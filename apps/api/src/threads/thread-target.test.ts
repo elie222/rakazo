@@ -875,7 +875,7 @@ describe("threadSnapshot", () => {
           threadId: "thread-1",
           trigger: { notIn: ["tickets"] },
           status: {
-            in: ["queued", "leased", "running", "waiting_input", "waiting_takeover", "failed"],
+            in: ["failed", "completed", "cancelled"],
           },
         }),
       }),

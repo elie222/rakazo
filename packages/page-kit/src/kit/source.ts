@@ -142,8 +142,9 @@ function entryFor(id: string): Entry {
       return () => {
         entry.listeners.delete(listener);
         if (entry.listeners.size > 0) return;
-        window.removeEventListener("message", onAnswer);
         document.removeEventListener("visibilitychange", onVisibility);
+        // Keep listening until an in-flight read settles so its reply updates the entry and clears inFlight.
+        if (!entry.inFlight) window.removeEventListener("message", onAnswer);
       };
     },
     refresh() {
@@ -152,7 +153,9 @@ function entryFor(id: string): Entry {
   };
   function onAnswer(event: MessageEvent) {
     const data = hostMessage(event);
-    if (entry.live && data?.type === ANSWER_MESSAGE && data.id === entry.id) settle(entry, data);
+    if (!entry.live || data?.type !== ANSWER_MESSAGE || data.id !== entry.id) return;
+    settle(entry, data);
+    if (entry.listeners.size === 0) window.removeEventListener("message", onAnswer);
   }
   function onVisibility() {
     catchUp(entry);

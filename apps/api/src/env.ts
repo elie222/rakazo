@@ -134,6 +134,10 @@ export interface AppEnv extends MessagingEnvironmentValues {
   voiceSummaryMinChars: number | undefined;
   sandboxSupervisorUrl: string;
   sandboxSupervisorToken: string | undefined;
+  /** Opt-in private URL of the Compose updater sidecar (RAKAZO_UPDATER_URL). */
+  updaterUrl: string | undefined;
+  /** Shared bearer token for the updater sidecar (RAKAZO_UPDATER_TOKEN). */
+  updaterToken: string | undefined;
   screenProxySecret: string;
   sandboxProvider: string;
   cloudAgentProvider: string;
@@ -153,6 +157,7 @@ export interface AppEnv extends MessagingEnvironmentValues {
   composioApiKey: string | undefined;
   /** Optional integrations.sh-compatible catalog base URL. */
   integrationsCatalogUrl: string | undefined;
+  pluginShareCardsUrl: string | undefined;
   pipedreamClientId: string | undefined;
   pipedreamClientSecret: string | undefined;
   pipedreamProjectId: string | undefined;
@@ -395,6 +400,8 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
     sandboxSupervisorUrl: source.SANDBOX_SUPERVISOR_URL ?? "http://127.0.0.1:7091",
     sandboxSupervisorToken:
       sandboxProvider === "docker" ? resolveSupervisorToken(source) : undefined,
+    updaterUrl: updaterUrlFromEnv(source.RAKAZO_UPDATER_URL),
+    updaterToken: optional(source.RAKAZO_UPDATER_TOKEN),
     screenProxySecret: resolveScreenProxySecret(source),
     sandboxProvider,
     cloudAgentProvider,
@@ -414,6 +421,7 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
     },
     composioApiKey: source.COMPOSIO_API_KEY,
     integrationsCatalogUrl: optional(source.INTEGRATIONS_CATALOG_URL),
+    pluginShareCardsUrl: optional(source.PLUGIN_SHARE_CARDS_URL),
     pipedreamClientId: optional(source.PIPEDREAM_CLIENT_ID),
     pipedreamClientSecret: optional(source.PIPEDREAM_CLIENT_SECRET),
     pipedreamProjectId: optional(source.PIPEDREAM_PROJECT_ID),
@@ -543,6 +551,21 @@ function applePrivateKey(source: NodeJS.ProcessEnv): string | undefined {
   } catch (cause) {
     throw new Error("APPLE_PRIVATE_KEY_FILE could not be read", { cause });
   }
+}
+
+function updaterUrlFromEnv(raw: string | undefined): string | undefined {
+  const value = optional(raw);
+  if (!value) return undefined;
+  let parsed: URL;
+  try {
+    parsed = new URL(value);
+  } catch {
+    throw new Error("RAKAZO_UPDATER_URL must be an http:// or https:// URL.");
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    throw new Error("RAKAZO_UPDATER_URL must be an http:// or https:// URL.");
+  }
+  return value.replace(/\/+$/, "");
 }
 
 function optional(value: string | undefined): string | undefined {

@@ -68,6 +68,7 @@ vi.mock("../appearance/appearance", () => ({
 }));
 vi.mock("../native/native", () => ({
   native: {},
+  useMobileTokens: () => ({ destructive: "red", success: "green", warning: "orange" }),
   useResolvedAppearance: () => "light",
   useThemedStyles: (factory: () => unknown) => factory(),
 }));
@@ -223,6 +224,10 @@ vi.mock("react-native", () => {
     useWindowDimensions: () => ({ width: 390 }),
     Alert: { alert: vi.fn() },
     Linking: { openURL: vi.fn() },
+    Platform: {
+      OS: "ios",
+      select: <T,>(values: { ios?: T; default?: T }) => values.ios ?? values.default,
+    },
   };
 });
 
@@ -1109,7 +1114,7 @@ it("adds an MCP server for the organization when its admin chooses it", async ()
       : fallback?.(proc, args),
   );
   await openMcpSource();
-  await press("Acme");
+  await press("Everyone in Acme Organization");
   await press("Bearer");
   const input = (placeholder: string) =>
     container.querySelector(`input[placeholder="${placeholder}"]`) as HTMLInputElement;

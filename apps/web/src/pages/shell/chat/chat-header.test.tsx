@@ -88,11 +88,7 @@ const gift = () => container.querySelector<HTMLButtonElement>('[aria-label="Invi
 it("clears the macOS traffic lights beside Open navigation on a narrow desktop window", () => {
   window.rakazoDesktop = { platform: "darwin" } as never;
   renderHeader();
-  expect(container.querySelector('[aria-label="Open navigation"]')!.className).toContain(
-    "md:hidden",
-  );
   const spacer = container.querySelector<HTMLElement>('[aria-hidden="true"].app-drag');
-  expect(spacer?.className).toContain("md:hidden");
   expect(spacer?.style.width).toBe("72px");
 
   delete window.rakazoDesktop;

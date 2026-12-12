@@ -15,6 +15,7 @@ export function CopyTextFallback({
   label: string;
 }) {
   const field = useRef<HTMLTextAreaElement>(null);
+  if (!open) return null;
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent initialFocus={field}>

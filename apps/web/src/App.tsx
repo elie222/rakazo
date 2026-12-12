@@ -54,13 +54,28 @@ import { QueryUserProvider, setQueryUser } from "./lib/query/query";
 import { rpc } from "./lib/query/rpc";
 import { useWorkspaceApps } from "./lib/use-lab";
 import { IntegrationCallbackPage } from "./pages/integrations/IntegrationCallback";
-import { IntegrationSetupPage } from "./pages/integrations/IntegrationSetup";
-import { McpOAuthCallbackPage } from "./pages/integrations/McpOAuthCallback";
-import { SlackInstallCallbackPage } from "./pages/integrations/SlackInstallCallback";
-import { SharedPagePage } from "./pages/SharedPage";
 import { ShellPage } from "./pages/Shell";
-import { ComputerSignInCallbackPage } from "./pages/settings/ComputerSignInCallback";
 import { AppRailLayout } from "./pages/shell/app-rail";
+
+const IntegrationSetupPage = lazyComponent(() =>
+  import("./pages/integrations/IntegrationSetup").then((module) => module.IntegrationSetupPage),
+);
+const McpOAuthCallbackPage = lazyComponent(() =>
+  import("./pages/integrations/McpOAuthCallback").then((module) => module.McpOAuthCallbackPage),
+);
+const SlackInstallCallbackPage = lazyComponent(() =>
+  import("./pages/integrations/SlackInstallCallback").then(
+    (module) => module.SlackInstallCallbackPage,
+  ),
+);
+const SharedPagePage = lazyComponent(() =>
+  import("./pages/SharedPage").then((module) => module.SharedPagePage),
+);
+const ComputerSignInCallbackPage = lazyComponent(() =>
+  import("./pages/settings/ComputerSignInCallback").then(
+    (module) => module.ComputerSignInCallbackPage,
+  ),
+);
 
 const AccountApiKeysPage = lazyComponent(() =>
   import("./pages/settings/AccountApiKeysPage").then((module) => module.default),
@@ -113,6 +128,11 @@ const AdminPage = lazyComponent(() =>
 );
 const AdminPluginsPage = lazyComponent(() =>
   import("./pages/plugins/AdminPluginsPage").then((module) => module.AdminPluginsPage),
+);
+const AdminBotTemplatesPage = lazyComponent(() =>
+  import("./pages/bot-templates/AdminBotTemplatesPage").then(
+    (module) => module.AdminBotTemplatesPage,
+  ),
 );
 const AdminAccessPage = lazyComponent(() =>
   import("./pages/auth/AdminAccessPage").then((module) => module.AdminAccessPage),
@@ -446,6 +466,16 @@ function SessionApp() {
                     <AdminPluginsPage />
                   ) : (
                     <Navigate to="/sign-in?next=/admin/plugins" replace />
+                  )
+                }
+              />
+              <Route
+                path="/admin/templates"
+                element={
+                  user ? (
+                    <AdminBotTemplatesPage />
+                  ) : (
+                    <Navigate to="/sign-in?next=/admin/templates" replace />
                   )
                 }
               />

@@ -49,6 +49,7 @@ function mapOneTool(item: unknown): ConnectorTool | undefined {
     batch: composioSessionToolBatch(name),
     outgoingDraft: composioOutgoingDraft(name),
     ...(returnsToolSchemas(name) ? { toolDiscovery: true } : {}),
+    ...(Array.isArray(raw.tags) && raw.tags.includes("readOnlyHint") ? { readOnly: true } : {}),
     ...composioToolLabel(name),
     route: { connectorId: "composio", toolName: name },
   };

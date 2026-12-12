@@ -1,5 +1,6 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type {
+  Bot,
   MailFolderView,
   MailLabelDto,
   MailMailboxDto,
@@ -7,27 +8,31 @@ import type {
 } from "@rakazo/contracts";
 import { MAIL_FOLDERS } from "@rakazo/contracts";
 import { followStream } from "@rakazo/core";
+import { writeSaved } from "@rakazo/core/query";
 import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
   Button,
+  buttonVariants,
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
   Empty,
+  EmptyContent,
   EmptyDescription,
   EmptyHeader,
   EmptyMedia,
   EmptyTitle,
   Field,
+  FieldGroup,
   FieldLabel,
   Input,
+  ListSearchInput,
   OptionSelect,
   SectionHeading,
   Spinner,
+  ToggleGroup,
+  ToggleGroupItem,
+  toast,
 } from "@rakazo/ui-web";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -41,18 +46,20 @@ import {
   PanelLeftOpen,
   Plus,
   Rows3,
-  Search,
   Send,
   SquarePen,
   Tag,
   Trash2,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { Link } from "react-router-dom";
+import { BotEmailAddressField } from "../../components/BotEmailAddressField";
+import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { IconTooltip } from "../../components/IconTooltip";
 import { Notice } from "../../components/Notice";
 import { WindowChrome } from "../../components/WindowChrome";
 import { desktopBridge } from "../../lib/platform/desktop";
-import { useSave, useSpaceQueries } from "../../lib/query/query";
+import { useQueryUserId, useSave, useSpaceQueries } from "../../lib/query/query";
 import { spaceChanged } from "../../lib/query/space-changes";
 import { errorText } from "../../lib/query/user-error";
 import { useEventListener } from "../../lib/use-event-listener";
@@ -102,6 +109,7 @@ export function MailPage() {
   const [layoutMode, setLayoutMode] = useState<MailLayoutMode>(readStoredLayout);
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(readStoredSidebarCollapsed);
   const [composing, setComposing] = useState(false);
+  const [claimingMailbox, setClaimingMailbox] = useState(false);
   const [creatingLabel, setCreatingLabel] = useState(false);
   const [newLabelName, setNewLabelName] = useState("");
   const [deletingLabel, setDeletingLabel] = useState<MailLabelDto | null>(null);
@@ -130,8 +138,27 @@ export function MailPage() {
     });
   };
 
+  const userId = useQueryUserId();
   const mailboxesQuery = useQuery(queries.mail.mailboxes.queryOptions());
   const mailboxes = mailboxesQuery.data ?? [];
+  const noMailboxes = mailboxesQuery.isSuccess && mailboxes.length === 0;
+  const botsQuery = useQuery({
+    ...queries.bots.list.queryOptions(),
+    enabled: noMailboxes,
+  });
+  const emailAddressesQuery = useQuery({
+    ...queries.bots.emailAddresses.queryOptions(),
+    enabled: noMailboxes,
+  });
+  const activeBots = useMemo(
+    () => (botsQuery.data ?? []).filter((bot) => !bot.archivedAt),
+    [botsQuery.data],
+  );
+  const claimableBots = useMemo(
+    () => activeBots.filter((bot) => !bot.ownerId || (Boolean(userId) && bot.ownerId === userId)),
+    [activeBots, userId],
+  );
+  const emailDomain = emailAddressesQuery.data?.domain ?? null;
 
   const activeMailboxId = useMemo(() => {
     if (selectedMailboxId && mailboxes.some((m) => m.id === selectedMailboxId)) {
@@ -191,17 +218,22 @@ export function MailPage() {
 
   const invalidateMail = () => void spaceChanged("mail", queryClient);
 
-  const stateMutation = useSave({
-    save: (
-      input: {
-        mailboxId: string;
-        threadId: string;
-        throughMessageId?: string;
-        read?: boolean;
-        archived?: boolean;
-      },
-      client,
-    ) => client.mail.setThreadState(input),
+  type ThreadStateInput = {
+    mailboxId: string;
+    threadId: string;
+    throughMessageId?: string;
+    read?: boolean;
+    archived?: boolean;
+  };
+  // Reading and archiving save apart, so an archive is not dropped while opening a conversation
+  // still marks it read.
+  const readSave = useSave({
+    save: (input: ThreadStateInput, client) => client.mail.setThreadState(input),
+    failed: t`Couldn't update conversation`,
+    onSaved: () => invalidateMail(),
+  });
+  const archiveSave = useSave({
+    save: (input: ThreadStateInput, client) => client.mail.setThreadState(input),
     failed: t`Couldn't update conversation`,
     onSaved: () => invalidateMail(),
   });
@@ -228,8 +260,19 @@ export function MailPage() {
   });
 
   const threadLabelsSave = useSave({
-    save: (input: { mailboxId: string; threadId: string; labelIds: string[] }, client) =>
-      client.mail.labels.setOnThread(input),
+    save: async (input: { mailboxId: string; threadId: string; labelIds: string[] }, client) => {
+      const labels = await client.mail.labels.setOnThread(input);
+      // The server replaces the whole set, so the next change has to start from what this one
+      // confirmed. It goes to the conversation it was made on, whichever one is open by now.
+      await writeSaved(
+        queryClient,
+        queries.mail.thread.queryKey({
+          input: { mailboxId: input.mailboxId, threadId: input.threadId },
+        }),
+        (detail) => (detail ? { ...detail, labels } : undefined),
+      );
+      return labels;
+    },
     failed: t`Couldn't update labels`,
     onSaved: () => invalidateMail(),
   });
@@ -238,7 +281,7 @@ export function MailPage() {
     setSelectedThreadId(summary.id);
     setSelectedThreadMailboxId(summary.mailboxId);
     if (summary.unread) {
-      stateMutation.run({
+      readSave.run({
         mailboxId: summary.mailboxId,
         threadId: summary.id,
         throughMessageId: summary.lastMessageId,
@@ -312,7 +355,9 @@ export function MailPage() {
           const lastMsg = openDetail.messages[openDetail.messages.length - 1];
           const isArchived = openDetail.messages.every((m) => Boolean(m.archivedAt));
           event.preventDefault();
-          stateMutation.run({
+          // A press while the last archive saves would be dropped, so it must not leave either.
+          if (archiveSave.pending) return;
+          archiveSave.run({
             mailboxId: openDetail.mailboxId,
             threadId: openDetail.id,
             throughMessageId: lastMsg?.id,
@@ -324,7 +369,7 @@ export function MailPage() {
         const focusedThread = clampedFocusIndex >= 0 ? threads[clampedFocusIndex] : undefined;
         if (focusedThread) {
           event.preventDefault();
-          stateMutation.run({
+          archiveSave.run({
             mailboxId: focusedThread.mailboxId,
             threadId: focusedThread.id,
             throughMessageId: focusedThread.lastMessageId,
@@ -567,12 +612,25 @@ export function MailPage() {
               <EmptyTitle>
                 <Trans>No bot mailboxes yet</Trans>
               </EmptyTitle>
-              <EmptyDescription>
-                <Trans>
-                  Give a bot an email address in its settings to read and send mail here.
-                </Trans>
-              </EmptyDescription>
+              {emailAddressesQuery.isSuccess && emailAddressesQuery.data === null ? (
+                <EmptyDescription>
+                  <Trans>Bot email addresses aren't enabled on this server.</Trans>
+                </EmptyDescription>
+              ) : null}
             </EmptyHeader>
+            {emailDomain && claimableBots.length > 0 ? (
+              <EmptyContent>
+                <Button onClick={() => setClaimingMailbox(true)}>
+                  <Trans>Give a bot an email address</Trans>
+                </Button>
+              </EmptyContent>
+            ) : emailDomain && botsQuery.isSuccess && claimableBots.length === 0 ? (
+              <EmptyContent>
+                <Link to="/app/new" className={buttonVariants()}>
+                  <Trans>Create a bot</Trans>
+                </Link>
+              </EmptyContent>
+            ) : null}
           </Empty>
         </div>
       ) : (
@@ -605,47 +663,46 @@ export function MailPage() {
                     )}
                   </Button>
                 </IconTooltip>
-                <div className="relative min-w-0 flex-1">
-                  <Search className="pointer-events-none absolute start-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
-                  <Input
-                    ref={searchInputRef}
-                    size="sm"
-                    value={search}
-                    onChange={(event) => setSearch(event.target.value)}
+                <div className="min-w-0 flex-1">
+                  <ListSearchInput
+                    inputRef={searchInputRef}
+                    query={search}
+                    setQuery={setSearch}
+                    label={t`Search mail`}
                     placeholder={t`Search mail…`}
-                    className="ps-8"
-                    aria-label={t`Search mail`}
                   />
                 </div>
-                <fieldset
-                  className="hidden items-center rounded-md border border-border p-0.5 md:flex"
+                <ToggleGroup
+                  variant="segmented"
+                  size="sm"
+                  spacing={1}
+                  className="hidden md:flex"
                   aria-label={t`Layout`}
+                  value={[layoutMode]}
+                  onValueChange={(next) => {
+                    const value = next[0];
+                    if (value === "list" || value === "split") updateLayoutMode(value);
+                  }}
                 >
                   <IconTooltip label={t`List view`}>
-                    <Button
-                      size="icon-xs"
-                      variant={layoutMode === "list" ? "secondary" : "ghost"}
+                    <ToggleGroupItem
+                      value="list"
                       aria-label={t`List view`}
-                      aria-pressed={layoutMode === "list"}
-                      onClick={() => updateLayoutMode("list")}
                       data-testid="mail-layout-list"
                     >
                       <Rows3 className="size-3.5" />
-                    </Button>
+                    </ToggleGroupItem>
                   </IconTooltip>
                   <IconTooltip label={t`Split view`}>
-                    <Button
-                      size="icon-xs"
-                      variant={layoutMode === "split" ? "secondary" : "ghost"}
+                    <ToggleGroupItem
+                      value="split"
                       aria-label={t`Split view`}
-                      aria-pressed={layoutMode === "split"}
-                      onClick={() => updateLayoutMode("split")}
                       data-testid="mail-layout-split"
                     >
                       <Columns2 className="size-3.5" />
-                    </Button>
+                    </ToggleGroupItem>
                   </IconTooltip>
-                </fieldset>
+                </ToggleGroup>
                 {activeMailbox ? (
                   <Button
                     size="icon"
@@ -691,7 +748,7 @@ export function MailPage() {
                     selectThread(thread);
                   }}
                   onToggleArchive={(item) => {
-                    stateMutation.run({
+                    archiveSave.run({
                       mailboxId: item.mailboxId,
                       threadId: item.id,
                       throughMessageId: item.lastMessageId,
@@ -699,7 +756,7 @@ export function MailPage() {
                     });
                   }}
                   onToggleRead={(item) => {
-                    stateMutation.run({
+                    readSave.run({
                       mailboxId: item.mailboxId,
                       threadId: item.id,
                       throughMessageId: item.lastMessageId,
@@ -732,12 +789,13 @@ export function MailPage() {
                   key={selectedThreadId}
                   detail={threadDetailQuery.data}
                   allLabels={labels}
-                  statePending={stateMutation.pending}
+                  archivePending={archiveSave.pending}
+                  readPending={readSave.pending}
                   labelsPending={threadLabelsSave.pending}
                   replyInputRef={replyInputRef}
                   onBack={() => setSelectedThreadId(null)}
                   onToggleArchive={(archived, throughMessageId) => {
-                    stateMutation.run({
+                    archiveSave.run({
                       mailboxId: threadDetailQuery.data!.mailboxId,
                       threadId: threadDetailQuery.data!.id,
                       throughMessageId,
@@ -745,7 +803,7 @@ export function MailPage() {
                     });
                   }}
                   onToggleRead={(read, throughMessageId) => {
-                    stateMutation.run({
+                    readSave.run({
                       mailboxId: threadDetailQuery.data!.mailboxId,
                       threadId: threadDetailQuery.data!.id,
                       throughMessageId,
@@ -784,43 +842,93 @@ export function MailPage() {
         />
       ) : null}
 
-      <AlertDialog
+      {emailDomain && claimableBots.length > 0 ? (
+        <ClaimBotEmailDialog
+          open={claimingMailbox}
+          onOpenChange={setClaimingMailbox}
+          bots={claimableBots}
+          domain={emailDomain}
+          onClaimed={(address) => {
+            toast.success(t`Claimed ${address}`);
+            setClaimingMailbox(false);
+          }}
+        />
+      ) : null}
+
+      <ConfirmDialog
         open={Boolean(deletingLabel)}
-        onOpenChange={(open) => {
-          if (!open) setDeletingLabel(null);
+        onCancel={() => setDeletingLabel(null)}
+        title={<Trans>Delete label?</Trans>}
+        description={
+          <Trans>This removes the label from all conversations without deleting any emails.</Trans>
+        }
+        confirmLabel={<Trans>Delete</Trans>}
+        onConfirm={() => {
+          if (deletingLabel) {
+            labelDelete.run({
+              mailboxId: deletingLabel.mailboxId,
+              labelId: deletingLabel.id,
+            });
+          }
         }}
-      >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>
-              <Trans>Delete label?</Trans>
-            </AlertDialogTitle>
-            <AlertDialogDescription>
-              <Trans>
-                This removes the label from all conversations without deleting any emails.
-              </Trans>
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>
-              <Trans>Cancel</Trans>
-            </AlertDialogCancel>
-            <AlertDialogAction
-              variant="destructive"
-              onClick={() => {
-                if (deletingLabel) {
-                  labelDelete.run({
-                    mailboxId: deletingLabel.mailboxId,
-                    labelId: deletingLabel.id,
-                  });
-                }
-              }}
-            >
-              <Trans>Delete</Trans>
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      />
     </div>
+  );
+}
+
+function ClaimBotEmailDialog({
+  open,
+  onOpenChange,
+  bots,
+  domain,
+  onClaimed,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  bots: readonly Bot[];
+  domain: string;
+  onClaimed: (address: string) => void;
+}) {
+  const { t } = useLingui();
+  const [selectedBotId, setSelectedBotId] = useState<string>(() => bots[0]?.id ?? "");
+  const selectedBot = bots.find((bot) => bot.id === selectedBotId) ?? bots[0];
+  if (!selectedBot) return null;
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>
+            <Trans>Give a bot an email address</Trans>
+          </DialogTitle>
+        </DialogHeader>
+        <FieldGroup>
+          {bots.length > 1 ? (
+            <Field>
+              <FieldLabel>
+                <Trans>Bot</Trans>
+              </FieldLabel>
+              <OptionSelect
+                aria-label={t`Bot`}
+                value={selectedBot.id}
+                onValueChange={setSelectedBotId}
+                options={bots.map((bot) => ({ value: bot.id, label: bot.name }))}
+              />
+            </Field>
+          ) : null}
+          <Field>
+            <FieldLabel>
+              <Trans>Email address</Trans>
+            </FieldLabel>
+            <BotEmailAddressField
+              bot={{ id: selectedBot.id, name: selectedBot.name }}
+              domain={domain}
+              address={null}
+              onClaimed={onClaimed}
+            />
+          </Field>
+        </FieldGroup>
+      </DialogContent>
+    </Dialog>
   );
 }

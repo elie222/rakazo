@@ -368,6 +368,13 @@ In **Settings → Models**, choose **Ollama Cloud**, paste an API key from ollam
 Each user can also connect their own OpenAI-compatible endpoint from **Connect a model** /
 **Settings → Models** on web and mobile. Choose **OpenAI-compatible**, enter the server base URL
 (for example `http://127.0.0.1:8000/v1`), the exact model id, and an optional API key.
+A remote gateway that serves the OpenAI API connects the same way:
+
+- **Server URL**: the gateway's API root, for example `https://gateway.example.com/v1`.
+- **API key**: the key the gateway issued.
+- **Model**: pick from the list the gateway returns, or choose **Other model…** and enter the
+  exact model id from the gateway's catalog.
+
 Add optional request headers under **Advanced**; values are stored encrypted, and only their names
 are shown afterwards.
 Public hosts and ordinary hostnames need HTTPS when they receive an API key or custom headers,
@@ -521,8 +528,8 @@ posts the finished video to the chat that asked for it, once; the bot then gets 
 turn to follow up. A video that fails, or is still unfinished after an hour, is
 marked failed and the bot gets a turn to say so. The bot can also call the tool
 again with `jobId` to check progress. Use the existing per-bot tool switches and action approval rules to
-control access. Both tools require approval by default. Ticket board runs keep
-these chat-only media tools unavailable so ticket work stays on the board.
+control access. Both tools require approval by default. Task runs keep
+these chat-only media tools unavailable so task work stays in Tasks.
 
 Each run allows at most two submissions (including failures). Submissions are
 never retried automatically: a lost response can mean the provider accepted and

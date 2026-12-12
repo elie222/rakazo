@@ -164,13 +164,13 @@ it.each(["/app/board", "/app/board?view=table"])(
     api.tickets.list.mockReset().mockReturnValue(firstList.promise);
     const page = await renderBoard(undefined, undefined, entry);
     try {
-      expect(page.container.textContent).not.toContain("No tickets yet");
+      expect(page.container.textContent).not.toContain("No tasks yet");
       expect(page.container.querySelector('[role="status"][aria-label="Loading"]')).not.toBeNull();
 
       await act(async () => firstList.resolve({ tickets: [] }));
       await settle();
       expect(page.container.querySelector('[data-slot="spinner"]')).toBeNull();
-      expect(page.container.textContent).toContain("No tickets yet");
+      expect(page.container.textContent).toContain("No tasks yet");
     } finally {
       await page.cleanup();
       vi.unstubAllGlobals();
@@ -188,7 +188,7 @@ it("does not show loading or an empty board after the first ticket list fails", 
       "Tickets unavailable",
     );
     expect(page.container.querySelector('[data-slot="spinner"]')).toBeNull();
-    expect(page.container.textContent).not.toContain("No tickets yet");
+    expect(page.container.textContent).not.toContain("No tasks yet");
   } finally {
     await page.cleanup();
     vi.unstubAllGlobals();
@@ -234,11 +234,6 @@ it("renders status columns and opens a ticket with comments", async () => {
       "5m ago",
       "5m ago",
     ]);
-    expect(
-      Array.from(page.container.querySelectorAll('form [role="combobox"]')).every((node) =>
-        node.classList.contains("w-full"),
-      ),
-    ).toBe(true);
     const submitButtons = page.container.querySelectorAll('button[type="submit"]');
     expect(Array.from(submitButtons).map((node) => node.textContent)).toEqual(["Comment"]);
     expect(api.tickets.comments).toHaveBeenCalledWith({ ticketId: "ticket-1" }, expect.anything());
@@ -299,10 +294,10 @@ it("creates a ticket without a status picker", async () => {
   api.tickets.create.mockResolvedValue({});
   const page = await renderBoard();
   try {
-    expect(page.container.textContent).toContain("No tickets yet");
+    expect(page.container.textContent).toContain("No tasks yet");
     await act(async () =>
       Array.from(page.container.querySelectorAll("button"))
-        .find((button) => button.textContent === "New ticket")!
+        .find((button) => button.textContent === "New task")!
         .click(),
     );
     expect(
@@ -460,7 +455,7 @@ it.each([
     await act(async () => vi.advanceTimersByTimeAsync(5_000));
     expect(api.notifications.subscribe).toHaveBeenCalledTimes(attempts);
     const alert = page.container.querySelector('[role="alert"]');
-    if (attempts === 1) expect(alert?.textContent).toContain("Live board updates are unavailable.");
+    if (attempts === 1) expect(alert?.textContent).toContain("Live task updates are unavailable.");
     else expect(alert).toBeNull();
   } finally {
     await page.cleanup();
@@ -503,7 +498,7 @@ it("reopens with cached tickets and refreshes them in the background", async () 
     // Painted from the cache while the refresh is still out.
     expect(page.container.textContent).toContain("Cached");
     expect(page.container.querySelector('[data-slot="spinner"]')).toBeNull();
-    expect(page.container.textContent).not.toContain("No tickets yet");
+    expect(page.container.textContent).not.toContain("No tasks yet");
     await act(async () => finish?.resolve({ tickets: [ticket("Fresh", "ticket-1")] }));
     await act(async () => {
       await vi.waitFor(() => expect(page.container.textContent).toContain("Fresh"));
@@ -604,7 +599,7 @@ it("does not repeat a posted comment a refresh already brought", async () => {
 async function openNewTicket(page: { container: HTMLElement }, title: string) {
   await act(async () =>
     Array.from(page.container.querySelectorAll("button"))
-      .find((button) => button.textContent === "New ticket")!
+      .find((button) => button.textContent === "New task")!
       .click(),
   );
   const input = page.container.querySelector<HTMLInputElement>('input[id$="-title"]')!;

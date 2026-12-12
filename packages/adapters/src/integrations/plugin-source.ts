@@ -1,3 +1,4 @@
+import { isTimeoutError } from "@rakazo/core";
 import type { PluginSourceRef } from "./plugin-connectors.js";
 
 function hasControlCharacters(value: string): boolean {
@@ -70,4 +71,70 @@ export function parsePluginSource(source: string): PluginSourceRef {
   if (subdir) safePath(subdir);
   url.pathname = url.hostname === "github.com" ? path.toLowerCase() : path;
   return { gitUrl: url.toString().replace(/\/$/, ""), ref, subdir };
+}
+
+const PLUGIN_SOURCE_ERROR_MESSAGES: Record<string, string> = {
+  "Plugin source must be an HTTPS git URL":
+    "Enter a public GitHub URL, like https://github.com/owner/repo.",
+  "Plugin source must use HTTPS": "Enter a public GitHub URL starting with https://.",
+  "Plugin source must not contain credentials":
+    "Remove any username or password from the GitHub URL.",
+  "Plugin source must not contain a query or custom port":
+    "Remove query parameters or port numbers from the GitHub URL.",
+  "Plugin source must identify an owner and repository":
+    "Enter a GitHub repository URL with an owner and repo name (https://github.com/owner/repo).",
+  "Plugin ref is invalid": "The branch, tag, or commit in that URL is not valid.",
+  "Plugin paths must stay inside the plugin directory":
+    "The subfolder path in that URL is not valid.",
+  "Only public github.com plugin sources are supported right now":
+    "Only public github.com repositories are supported.",
+  "Plugin directory has too many files":
+    "This repository has too many files. Link directly to a plugin or skill subfolder (e.g. /tree/main/my-plugin).",
+  "Plugin repository tree is incomplete":
+    "This repository is too large to read from GitHub. Host the plugin in a smaller repository.",
+  "Skill catalog has too many skills":
+    "This repository has too many skills. Link directly to a smaller subfolder.",
+  "Plugin file is too large":
+    "This plugin exceeds the size limit. Link to a smaller plugin or skill subfolder.",
+  "Plugin content is too large":
+    "This plugin exceeds the size limit. Link to a smaller plugin or skill subfolder.",
+  "Response is too large":
+    "This repository is too large to read from GitHub. Host the plugin in a smaller repository.",
+  "No plugin manifest or Agent Skills files found":
+    "No plugin.json or SKILL.md found in this repository. Point to a folder that contains one.",
+  "No plugin manifest found":
+    "No plugin.json or SKILL.md found in this repository. Point to a folder that contains one.",
+  "Unsupported plugin manifest":
+    "Unsupported plugin manifest. Expected plugin.json (Agent Plugins, Claude, Cursor, Codex, or Grok) or SKILL.md files.",
+  "Unsupported Agent Plugins schema": "Unsupported plugin.json schema version.",
+  "Plugin manifest must be an object": "The plugin.json manifest must be a JSON object.",
+  "Plugin manifest has invalid metadata or name":
+    "The plugin.json manifest has an invalid name or metadata.",
+  "Could not infer a name for this skill bundle":
+    "Could not determine a name for this skill bundle.",
+  "Plugin commit SHA did not match the requested pin":
+    "The commit SHA in that URL did not match the repository.",
+};
+
+/**
+ * Turns a known plugin validation or GitHub fetch failure into a clear user-facing message,
+ * falling back to `fallback` for unexpected or low-level network errors so internal details
+ * are never leaked.
+ */
+export function pluginSourceErrorMessage(error: unknown, fallback: string): string {
+  if (!(error instanceof Error)) return fallback;
+  if (isTimeoutError(error)) return "Timed out while reading from GitHub. Try again.";
+  if (error instanceof SyntaxError) return "A JSON file in this plugin is not valid JSON.";
+  const mapped = PLUGIN_SOURCE_ERROR_MESSAGES[error.message];
+  if (mapped) return mapped;
+  if (/^Plugin subdirectory ".+" not found$/.test(error.message)) {
+    return "The requested subfolder was not found in this repository.";
+  }
+  if (/HTTP 404\b/.test(error.message)) {
+    return "Repository or branch not found. Make sure it is a public GitHub repository.";
+  }
+  if (/HTTP (403|429)\b/.test(error.message)) {
+    return "GitHub rate-limited this request. Try again in a few minutes.";
+  }
+  return fallback;
 }

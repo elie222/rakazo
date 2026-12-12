@@ -46,8 +46,10 @@ Introduced in #3694, which also carries the regression test.
 On Android, wide code blocks and tables reserve the first motion events to
 distinguish sideways drags from vertical chat scrolling. Their viewports
 start at the physical left, and table layout preserves the user's scroll
-position where it still fits. Drop when an upstream release handles both
-behaviors in a vertical chat list (#6368, #6369).
+position where it still fits. A code block's header buttons (copy, wrap) claim
+their touch as checkboxes do, so the chat message's Pressable can't cancel the
+tap. Drop when an upstream release handles these behaviors in a vertical chat
+list inside a Pressable (#6368, #6369, #8404).
 
 ## `@expo__ui@58.1.1.patch`
 

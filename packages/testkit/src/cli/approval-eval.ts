@@ -261,6 +261,8 @@ export async function runApprovalSuite(
   const decisionHost = isDecisionHost(connection.provider) ? connection.provider : undefined;
   if (protocol === "decisions" && !decisionHost && !isJev)
     return notRun("The decision protocol needs a provider that serves decision models");
+  if (protocol === "decisions" && connection.baseUrl?.trim())
+    return notRun("The decision protocol uses each provider's fixed endpoint and ignores baseUrl");
   if (protocol === "llm" && (isJev || catalog))
     return notRun(
       "This is a decision model; it cannot run as a plain model, so drop --protocol llm",

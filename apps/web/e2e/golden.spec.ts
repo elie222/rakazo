@@ -103,9 +103,9 @@ test("takeover, routine, plugins, and export are reachable", async ({ page }, te
 
   await openBotPanel(page);
   await page.getByTestId("routine-create-button").click();
-  await page.locator("label:has-text('Name') input").fill("Monday briefing");
+  await page.getByLabel("Name").fill("Monday briefing");
   await page
-    .locator("label:has-text('Instruction') textarea")
+    .getByLabel("Instruction")
     .fill("write a file in your home called notes/result.txt that says routine-ok");
   await page.getByRole("button", { name: "Add trigger" }).click();
   await page.getByRole("menuitem", { name: "On a schedule" }).hover();
@@ -281,15 +281,13 @@ test("takeover, routine, plugins, and export are reachable", async ({ page }, te
   await page.getByRole("button", { name: "Add custom", exact: true }).click();
   const addItems = page.getByRole("menuitem");
   await expect(addItems).toHaveText([
-    "From GitHub",
     "MCP server",
     "OpenAPI",
     "GraphQL",
-    "GitHub",
-    "Linear",
-    "Notion",
-    "Postiz",
+    // Only editable-URL presets appear in the Add menu; fixed-URL apps live in the main list.
     "Executor",
+    "T3 Code",
+    "From GitHub",
     "Browse MCP servers",
     "Search by domain",
     "Manage MCP servers",

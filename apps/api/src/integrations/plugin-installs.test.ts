@@ -235,13 +235,14 @@ describe("confirmed plugin installation", () => {
       installPlugin({ ...deps, fetcher: unreadable }, actor, await input()),
     ).rejects.toMatchObject({
       code: "BAD_REQUEST",
-      message: "Could not load a supported plugin from this repository",
+      message:
+        "No plugin.json or SKILL.md found in this repository. Point to a folder that contains one.",
     });
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
   it.each(Object.entries(unreachable))(
     "tells the user when %s, without an error report",
-    async (_case, error) => {
+    async (label, error) => {
       const { deps, prisma } = setup();
       const sink = createTestSink();
       installLogger(createLogger({ service: "rakazo-api", sinks: [sink] }));
@@ -249,7 +250,10 @@ describe("confirmed plugin installation", () => {
         installPlugin({ ...deps, fetcher: failingFetcher(error) }, actor, await input()),
       ).rejects.toMatchObject({
         code: "BAD_REQUEST",
-        message: "Could not load a supported plugin from this repository",
+        message:
+          label === "the host times out"
+            ? "Timed out while reading from GitHub. Try again."
+            : "Could not load a supported plugin from this repository",
       });
       expect(prisma.$transaction).not.toHaveBeenCalled();
       expect(sink.events).toMatchObject([{ level: "warn", message: "plugin source not loaded" }]);
@@ -414,11 +418,20 @@ describe("plugin RPC boundary", () => {
     expect(prisma.capabilityInstall.create).not.toHaveBeenCalled();
   });
   it("previews an unreadable plugin or an unreachable host as a bad request", async () => {
-    for (const error of [new Error("No plugin manifest found"), ...Object.values(unreachable)]) {
+    const missingManifest = client(actor, failingFetcher(new Error("No plugin manifest found")));
+    await expect(missingManifest.rpc.capabilities.pluginPreview({ source })).rejects.toMatchObject({
+      code: "BAD_REQUEST",
+      message:
+        "No plugin.json or SKILL.md found in this repository. Point to a folder that contains one.",
+    });
+    for (const [label, error] of Object.entries(unreachable)) {
       const failing = client(actor, failingFetcher(error));
       await expect(failing.rpc.capabilities.pluginPreview({ source })).rejects.toMatchObject({
         code: "BAD_REQUEST",
-        message: "Could not preview a supported plugin from this repository",
+        message:
+          label === "the host times out"
+            ? "Timed out while reading from GitHub. Try again."
+            : "Could not preview a supported plugin from this repository",
       });
     }
   });

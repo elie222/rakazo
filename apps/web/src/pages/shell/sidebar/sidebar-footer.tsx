@@ -25,6 +25,7 @@ import {
   FolderOpen,
   Gauge,
   History,
+  LayoutTemplate,
   Link2,
   LogOut,
   Mail,
@@ -56,6 +57,7 @@ type Props = {
   onOpenChange: (open: boolean) => void;
   onIntegrations: () => void;
   onSkills: () => void;
+  onTemplates?: () => void;
   workspaceApps?: readonly WorkspaceAppDescriptor[];
   onWorkspaceApp?: (app: WorkspaceAppDescriptor) => void;
   links?: NavLink[];
@@ -85,9 +87,9 @@ type Props = {
   onQuitAndStopBots?: () => void;
 };
 
-// Marks are 24px wide, overlap by 2px, and need 2px for the outer ring.
+// Marks are 20px wide, overlap by 2px, and need 2px for the outer ring.
 export function sidebarMarkCount(availableWidth: number) {
-  return Math.max(0, Math.min(3, Math.floor((availableWidth - 26) / 22) + 1));
+  return Math.max(0, Math.min(3, Math.floor((availableWidth - 22) / 18) + 1));
 }
 
 export function SidebarFooter({
@@ -101,6 +103,7 @@ export function SidebarFooter({
   onOpenChange,
   onIntegrations,
   onSkills,
+  onTemplates,
   workspaceApps = [],
   onWorkspaceApp,
   links = [],
@@ -154,13 +157,13 @@ export function SidebarFooter({
   return (
     <div
       data-testid="sidebar-footer"
-      className={`flex shrink-0 items-center bg-transparent ${mini ? "flex-col gap-2 px-1 py-2" : "gap-3 ps-5 pe-2.5 py-3"}`}
+      className={`flex shrink-0 items-center bg-transparent ${mini ? "flex-col gap-2 px-1 py-2" : "gap-3 px-2.5 py-3"}`}
     >
       <Popover open={open} onOpenChange={onOpenChange}>
         <PopoverTrigger
           data-testid="user-menu-trigger"
           aria-label={t`Account menu for ${name}`}
-          className="grid size-9.5 shrink-0 place-items-center overflow-hidden rounded-full bg-secondary text-body font-semibold text-secondary-foreground outline-none hover:ring-2 hover:ring-foreground/15 focus-visible:ring-2 focus-visible:ring-ring"
+          className="grid size-9 shrink-0 place-items-center overflow-hidden rounded-full border border-border bg-secondary bg-clip-padding text-body font-semibold text-secondary-foreground outline-none hover:ring-2 hover:ring-foreground/15 focus-visible:ring-2 focus-visible:ring-ring"
         >
           {image && failedImage !== image ? (
             <img
@@ -241,6 +244,17 @@ export function SidebarFooter({
               <ScrollText className="text-muted-foreground" strokeWidth={1.75} />
               <Trans>Skills</Trans>
             </Button>
+            {onTemplates ? (
+              <Button
+                variant="ghost"
+                size="lg"
+                className="w-full justify-start gap-2.5 font-normal"
+                onClick={onTemplates}
+              >
+                <LayoutTemplate className="text-muted-foreground" strokeWidth={1.75} />
+                <Trans>Bot templates</Trans>
+              </Button>
+            ) : null}
             <Button
               variant="ghost"
               size="lg"
@@ -379,7 +393,7 @@ export function SidebarFooter({
           ref={pillRef}
           onClick={onIntegrations}
           size="lg"
-          className="min-w-0 flex-1 justify-between"
+          className="min-w-0 flex-1 justify-between border-border"
         >
           <span ref={labelRef} className="flex min-w-0 items-center gap-2">
             <Plug className="text-muted-foreground" strokeWidth={1.75} aria-hidden="true" />
@@ -389,6 +403,7 @@ export function SidebarFooter({
           </span>
           <AppMarkStack
             marks={logos.slice(0, markCount)}
+            size={20}
             // The secondary button's surface, at rest and on hover.
             ringClassName="ring-secondary group-hover/button:ring-[color-mix(in_oklch,var(--secondary),var(--foreground)_5%)]"
           />

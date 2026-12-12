@@ -364,12 +364,15 @@ async function runAcpTurn(
           replyText += text;
           return;
         }
-        case "agent_thought_chunk":
+        case "agent_thought_chunk": {
           if (!thinking) {
             thinking = true;
             push({ type: "thinking", active: true });
           }
+          const text = textOf(update.content);
+          if (text) push({ type: "thinking_delta", text });
           return;
+        }
         case "tool_call":
         case "tool_call_update": {
           const name = descriptor.reportedToolName

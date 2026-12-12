@@ -13,6 +13,7 @@ import {
   parsePluginDirectory,
   parsePluginSource,
   pluginPreviewDto,
+  pluginSourceErrorMessage,
   pluginSourceHeaders,
   previewPluginInstall,
 } from "./plugin-connectors.js";
@@ -308,15 +309,15 @@ describe("portable plugin parser", () => {
     const preview = parse([
       ...files(),
       {
-        path: "skills/interrogate/SKILL.md",
-        content: "---\nname: Interrogate\ndescription: Review a diff\n---\n\nReview it.\n",
+        path: "skills/grill-me/SKILL.md",
+        content: "---\nname: Grill Me\ndescription: Interview on a plan\n---\n\nInterview it.\n",
       },
-      { path: "commands/INTERROGATE.md", content: "Review the diff" },
-      { path: "commands/ interrogate.md", content: "Review the diff" },
+      { path: "commands/GRILL ME.md", content: "Interview on the plan" },
+      { path: "commands/ grill me.md", content: "Interview on the plan" },
     ]);
     expect(preview.skills.map((s) => s.name)).toEqual(["example-skill"]);
     expect(preview.skipped).toEqual([]);
-    expect(preview.builtinNames).toEqual(["Interrogate", " interrogate"]);
+    expect(preview.builtinNames).toEqual(["Grill Me", " grill me"]);
   });
   it("saves a preview that clients released before the built-in skip still read", () => {
     // PluginPreviewSchema as released, which installed clients parse saved plugin installs with.
@@ -366,13 +367,13 @@ describe("portable plugin parser", () => {
     });
     const preview = parse([
       ...files(),
-      { path: "commands/interrogate.md", content: "Review the diff" },
+      { path: "commands/grill me.md", content: "Interview on the plan" },
     ]);
     const saved = JSON.parse(JSON.stringify(pluginPreviewDto(preview)));
     const read = released.safeParse(saved);
     expect(read.success).toBe(true);
     expect(read.data?.skills.map((s) => s.name)).toEqual(["example-skill"]);
-    expect(saved.builtinNames).toEqual(["interrogate"]);
+    expect(saved.builtinNames).toEqual(["grill me"]);
   });
   it("classifies a root skill independently of nested catalog size", () => {
     expect(
@@ -995,6 +996,7 @@ describe("GitHub acquisition", () => {
     );
     expect(isTransientFetchError(new Error("Plugin directory has too many files"))).toBe(false);
     expect(isTransientFetchError(new Error("Request failed: HTTP 404"))).toBe(false);
+    expect(isTransientFetchError(new Error("Request failed: HTTP 403"))).toBe(true);
   });
   it("tells a fault in the loader from a source that could not be reached or read", () => {
     expect(isPluginLoadFault(new TypeError("Cannot read properties of undefined"))).toBe(true);
@@ -1006,6 +1008,36 @@ describe("GitHub acquisition", () => {
     );
     expect(isPluginLoadFault(new SyntaxError("Unexpected token in JSON"))).toBe(false);
     expect(isPluginLoadFault(new Error("No plugin manifest found"))).toBe(false);
+  });
+  it("maps known plugin source errors to user-facing messages and hides internal ones", () => {
+    const fallback = "Could not preview";
+    expect(
+      pluginSourceErrorMessage(new Error("Plugin directory has too many files"), fallback),
+    ).toContain("too many files");
+    expect(
+      pluginSourceErrorMessage(new Error('Plugin subdirectory "missing" not found'), fallback),
+    ).toContain("subfolder was not found");
+    expect(pluginSourceErrorMessage(new Error("Request failed: HTTP 404"), fallback)).toContain(
+      "public GitHub repository",
+    );
+    expect(pluginSourceErrorMessage(new Error("Request failed: HTTP 429"), fallback)).toContain(
+      "rate-limited",
+    );
+    expect(pluginSourceErrorMessage(new SyntaxError("Unexpected token"), fallback)).toContain(
+      "valid JSON",
+    );
+    expect(pluginSourceErrorMessage(new Error("Response is too large"), fallback)).toContain(
+      "smaller repository",
+    );
+    expect(
+      pluginSourceErrorMessage(
+        new DOMException("The operation timed out", "TimeoutError"),
+        fallback,
+      ),
+    ).toContain("Timed out");
+    expect(pluginSourceErrorMessage(new Error("connect ECONNREFUSED 10.0.0.1:443"), fallback)).toBe(
+      fallback,
+    );
   });
   it.each([
     { path: "../plugin.json", mode: "100644", type: "blob" },
@@ -1063,6 +1095,75 @@ describe("GitHub acquisition", () => {
     });
     expect(preview.source.subdir).toBe("one");
     expect(preview.skills).toHaveLength(1);
+  });
+  it("skips companion file downloads during previewOnly while keeping the same digest as install", async () => {
+    const { createHash } = await import("node:crypto");
+    const blobSha = (body: string) =>
+      createHash("sha1")
+        .update(`blob ${Buffer.byteLength(body)}\0`)
+        .update(body)
+        .digest("hex");
+    const skillMd =
+      "---\nname: last30days\ndescription: Research recent posts\n---\n\nRun scripts/fetch.py and scripts/rank.py.\n";
+    const fetchPy = "print('fetch')\n";
+    const rankPy = "print('rank')\n";
+    const fetchedUrls: string[] = [];
+    const read = async (url: string) => {
+      fetchedUrls.push(url);
+      if (url.includes("/commits?")) {
+        return JSON.stringify([{ sha: SHA, commit: { tree: { sha: TREE } } }]);
+      }
+      if (url.includes("/git/trees/")) {
+        return JSON.stringify({
+          tree: [
+            {
+              path: "SKILL.md",
+              type: "blob",
+              mode: "100644",
+              size: skillMd.length,
+              sha: blobSha(skillMd),
+            },
+            {
+              path: "scripts/fetch.py",
+              type: "blob",
+              mode: "100644",
+              size: fetchPy.length,
+              sha: blobSha(fetchPy),
+            },
+            {
+              path: "scripts/rank.py",
+              type: "blob",
+              mode: "100644",
+              size: rankPy.length,
+              sha: blobSha(rankPy),
+            },
+          ],
+        });
+      }
+      if (url.endsWith("/SKILL.md")) return skillMd;
+      if (url.endsWith("/scripts/fetch.py")) return fetchPy;
+      if (url.endsWith("/scripts/rank.py")) return rankPy;
+      throw new Error(`Unexpected URL: ${url}`);
+    };
+    const source = parsePluginSource("https://github.com/example/last30days");
+    const previewRepo = await fetchGitHubRepo(source, undefined, read, { previewOnly: true });
+    expect(fetchedUrls.some((url) => url.includes("/scripts/"))).toBe(false);
+    const preview = parsePluginDirectory(previewRepo);
+    expect(preview.skills).toHaveLength(1);
+    expect(Object.keys(preview.skills[0]!.files ?? {}).sort()).toEqual([
+      "scripts/fetch.py",
+      "scripts/rank.py",
+    ]);
+
+    fetchedUrls.length = 0;
+    const installRepo = await fetchGitHubRepo(source, undefined, read);
+    expect(fetchedUrls.filter((url) => url.includes("/scripts/"))).toHaveLength(2);
+    const installed = parsePluginDirectory(installRepo);
+    expect(installed.digest).toBe(preview.digest);
+    expect(installed.skills[0]!.files).toEqual({
+      "scripts/fetch.py": fetchPy,
+      "scripts/rank.py": rankPy,
+    });
   });
 });
 

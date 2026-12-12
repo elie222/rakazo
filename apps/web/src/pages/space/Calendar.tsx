@@ -2,23 +2,16 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import type { CalendarEntry, CalendarEntryStatus } from "@rakazo/contracts";
 import { ClientError, followStream } from "@rakazo/core";
 import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
   Badge,
   Button,
   buttonVariants,
   Dialog,
   DialogContent,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
   Empty,
-  EmptyDescription,
+  EmptyContent,
   EmptyHeader,
   EmptyMedia,
   EmptyTitle,
@@ -47,8 +40,10 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
+import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { IconTooltip } from "../../components/IconTooltip";
 import { Notice } from "../../components/Notice";
+import { AskBotButton } from "../../components/spaces/AskBotButton";
 import {
   addDaysLocal,
   entryDayKeys,
@@ -157,6 +152,8 @@ export function CalendarPage() {
     }),
     refetchOnWindowFocus: "always",
   });
+  const botsQuery = useQuery(queries.bots.list.queryOptions());
+  const bots = botsQuery.data ?? [];
 
   useEffect(
     () =>
@@ -272,10 +269,17 @@ export function CalendarPage() {
             </ToggleGroupItem>
           </ToggleGroup>
 
-          <Button size="sm" onClick={() => setCreating(true)}>
-            <Plus data-icon="inline-start" aria-hidden="true" />
-            <Trans>New</Trans>
-          </Button>
+          {!(
+            mode === "agenda" &&
+            !rangeQuery.error &&
+            !rangeQuery.isPending &&
+            entries.length === 0
+          ) ? (
+            <Button size="sm" onClick={() => setCreating(true)}>
+              <Plus data-icon="inline-start" aria-hidden="true" />
+              <Trans>New</Trans>
+            </Button>
+          ) : null}
         </div>
       </header>
 
@@ -356,12 +360,14 @@ export function CalendarPage() {
               <EmptyTitle>
                 <Trans>Nothing scheduled</Trans>
               </EmptyTitle>
-              <EmptyDescription>
-                <Trans>
-                  Entries, daily routines, and meetings for these two weeks appear here.
-                </Trans>
-              </EmptyDescription>
             </EmptyHeader>
+            <EmptyContent className="flex-row flex-wrap justify-center gap-2">
+              <Button onClick={() => setCreating(true)}>
+                <Plus data-icon="inline-start" aria-hidden="true" />
+                <Trans>New event</Trans>
+              </Button>
+              <AskBotButton bots={bots} prompt={t`Schedule an event on my calendar for `} />
+            </EmptyContent>
           </Empty>
         ) : (
           <div className="mx-auto flex max-w-2xl flex-col gap-6">
@@ -566,14 +572,14 @@ function CreateCalendarEntryDialog({
                 rows={3}
               />
             </Field>
-            <div className="flex justify-end gap-2 pt-2">
+            <DialogFooter>
               <Button type="button" variant="secondary" onClick={() => onOpenChange(false)}>
                 <Trans>Cancel</Trans>
               </Button>
               <Button type="submit" disabled={create.pending || !title.trim()}>
                 <Trans>Save</Trans>
               </Button>
-            </div>
+            </DialogFooter>
           </FieldGroup>
         </form>
       </DialogContent>
@@ -816,26 +822,14 @@ function CalendarEntryDetailDialog({
         </DialogContent>
       </Dialog>
 
-      <AlertDialog open={confirmDelete} onOpenChange={setConfirmDelete}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>
-              <Trans>Delete calendar entry?</Trans>
-            </AlertDialogTitle>
-            <AlertDialogDescription>
-              <Trans>This removes the entry from your calendar.</Trans>
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>
-              <Trans>Cancel</Trans>
-            </AlertDialogCancel>
-            <AlertDialogAction variant="destructive" onClick={() => remove.run(undefined)}>
-              <Trans>Delete</Trans>
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <ConfirmDialog
+        open={confirmDelete}
+        onCancel={() => setConfirmDelete(false)}
+        title={<Trans>Delete calendar entry?</Trans>}
+        description={<Trans>This removes the entry from your calendar.</Trans>}
+        confirmLabel={<Trans>Delete</Trans>}
+        onConfirm={() => remove.run(undefined)}
+      />
     </>
   );
 }

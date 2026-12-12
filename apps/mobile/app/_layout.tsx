@@ -1,4 +1,3 @@
-import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import { useLingui } from "@lingui/react/macro";
 import type { LinkFavicons } from "@rakazo/chat-ui/native";
@@ -10,6 +9,7 @@ import {
   RemoteImagesContext,
 } from "@rakazo/chat-ui/native";
 import { analyticsScreen } from "@rakazo/core";
+import { bestEffort } from "@rakazo/logging/best-effort";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
   DarkTheme,
@@ -24,7 +24,7 @@ import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
 import type { ReactNode } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { I18nManager, Platform, ScrollView, StyleSheet, View } from "react-native";
+import { I18nManager, LogBox, Platform, ScrollView, StyleSheet, View } from "react-native";
 import { Gesture, GestureDetector, GestureHandlerRootView } from "react-native-gesture-handler";
 import { KeyboardProvider } from "react-native-keyboard-controller";
 import type { SharedValue } from "react-native-reanimated";
@@ -42,6 +42,9 @@ import { MessageMenuHost } from "../components/messages/message-action-menu";
 import { MessageActionSheetHost } from "../components/messages/message-action-sheet-host";
 import { floatingHeaderOptions, glassHeaderOptions } from "../components/native/glass-title";
 import { NativeSymbol } from "../components/native/native-symbol";
+
+if (process.env.EXPO_PUBLIC_HIDE_LOGBOX === "1") LogBox.ignoreAllLogs();
+
 import { chatRouteHeader } from "../components/thread/header/chat-route-header";
 import { AppErrorBoundary } from "../components/ui/app-error-boundary";
 import {
@@ -74,7 +77,7 @@ import { startIncomingCalls } from "../lib/calls/incoming-calls";
 import { loadComposerEnterToSendPreference } from "../lib/composer/composer-enter-to-send-preference";
 import { loadComposerModelPickerPreference } from "../lib/composer/composer-model-picker-preference";
 import { useDeviceRuntime } from "../lib/devices/device-runtime";
-import { bootstrapI18n, refreshDeviceDateFormat } from "../lib/i18n/i18n";
+import { bootstrapI18n, i18n, refreshDeviceDateFormat } from "../lib/i18n/i18n";
 import { clearLastBot } from "../lib/inbox/last-bot";
 import { clearSavedChats } from "../lib/inbox/saved-chats";
 import { ThreadDockHeightContext } from "../lib/layout/content-bottom-inset";
@@ -112,7 +115,12 @@ import {
   subscribeRemoteImages,
 } from "../lib/preferences/remote-images-preference";
 import { loadResponseStreamingPreference } from "../lib/preferences/response-streaming";
-import { clearQueries, queryClient, resetRpcQueries } from "../lib/query/query";
+import {
+  clearQueries,
+  queryClient,
+  resetRpcQueries,
+  retryUnreachableQueries,
+} from "../lib/query/query";
 import { clearSavedReads, keepSavedReads } from "../lib/query/saved-reads";
 import {
   loadTrustedLinkSites,
@@ -128,6 +136,7 @@ configureForegroundNotifications();
 registerSessionDiskCache(clearSavedChats);
 registerSessionDiskCache(clearQueries);
 keepSavedReads(queryClient);
+retryUnreachableQueries();
 registerSessionDiskCache(clearSavedReads);
 subscribeAiConsentGranted(() => void resetRpcQueries("aiConsent/status"));
 registerSessionDiskCache((sameAccount) => {
@@ -425,16 +434,22 @@ function LayoutContent() {
   useEffect(() => {
     markMobileStartupMounted();
     void loadHapticsPreference();
+    // Chat-only preferences update subscribers asynchronously and do not need to block the splash.
+    bestEffort(
+      "load mobile chat startup preferences",
+      Promise.all([
+        trackMobileStartup("streaming", loadResponseStreamingPreference()),
+        trackMobileStartup("images", loadRemoteImagesPreference()),
+        trackMobileStartup("enterToSend", loadComposerEnterToSendPreference()),
+        trackMobileStartup("modelPicker", loadComposerModelPickerPreference()),
+      ]),
+    );
     void Promise.all([
       Promise.all([
         trackMobileStartup("server", loadApiBase()),
         trackMobileStartup("appearance", loadAppearancePreference()).finally(() =>
           setAppearanceReady(true),
         ),
-        trackMobileStartup("streaming", loadResponseStreamingPreference()),
-        trackMobileStartup("images", loadRemoteImagesPreference()),
-        trackMobileStartup("enterToSend", loadComposerEnterToSendPreference()),
-        trackMobileStartup("modelPicker", loadComposerModelPickerPreference()),
         trackMobileStartup("inbox", loadInboxWidth()),
       ]).catch(() => undefined),
       trackMobileStartup("language", bootstrapI18n()).catch(() => undefined),
@@ -574,6 +589,15 @@ function LayoutContent() {
                         }}
                       />
                       <Stack.Screen
+                        name="new-section"
+                        options={{
+                          title: t`New section`,
+                          presentation: "modal",
+                          gestureEnabled: true,
+                          headerBackVisible: false,
+                        }}
+                      />
+                      <Stack.Screen
                         name="new-space"
                         options={{
                           title: t`New private space`,
@@ -692,7 +716,7 @@ function LayoutContent() {
                         name="calendar/index"
                         options={glassHeaderOptions(t`Calendar`)}
                       />
-                      <Stack.Screen name="board" options={glassHeaderOptions(t`Board`)} />
+                      <Stack.Screen name="board" options={glassHeaderOptions(t`Tasks`)} />
                       <Stack.Screen name="collections/index" options={glassHeaderOptions(t`CRM`)} />
                       <Stack.Screen name="computer" options={{ title: t`Computer` }} />
                       <Stack.Screen

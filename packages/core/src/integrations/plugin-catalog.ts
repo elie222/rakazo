@@ -25,6 +25,8 @@ export type PluginCategory = (typeof PLUGIN_CATEGORIES)[number];
 /** The chip-less filter behind the uncategorized section's View all. */
 export const OTHER_PLUGINS = "other";
 
+export const BUILD_A_PLUGIN_DOCS_URL = "https://rakazo.com/docs/build-a-plugin/";
+
 /** Registries use their own coarse labels; these are the ones that already say what a plugin is for. */
 const REGISTRY_CATEGORIES: Record<string, PluginCategory> = {
   productivity: "productivity",
@@ -394,6 +396,23 @@ export function skillPacks(entries: readonly PluginMarketplaceEntry[], query = "
     if (!trimmed && entry.featured === false) return false;
     return matchesPluginQuery(entry, query);
   });
+}
+
+/** Hides already-installed skill packs from the default browse view; keeps them when searching. */
+export function browseSkillPacks(
+  packs: readonly PluginMarketplaceEntry[],
+  installedSkillSources: ReadonlySet<string>,
+  query: string,
+): PluginMarketplaceEntry[] {
+  if (query.trim()) return [...packs];
+  return packs.filter((entry) => !installedSkillSources.has(entry.installedSource.toLowerCase()));
+}
+
+/** Personal and organization skills shown in "Your skills" (user skills before built-ins; plugin skills are listed by pack). */
+export function sortOwnSkills<T extends { source: string }>(skills: readonly T[]): T[] {
+  return skills
+    .filter((skill) => skill.source !== "plugin")
+    .sort((a, b) => Number(a.source === "builtin") - Number(b.source === "builtin"));
 }
 
 const SKILL_DIRECTORY_QUERY_MIN = 2;

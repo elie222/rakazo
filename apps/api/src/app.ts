@@ -256,7 +256,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
   const runtimeEnv: RunRuntimeEnv = { ...env, inboundEmailDomain: env.inboundEmail?.domain };
   const logger = loggerOverride ?? createServiceLogger({ service: SERVICE_NAMES.api });
   installLogger(logger);
-  const poolMax = parsePositiveInteger(process.env.DB_POOL_MAX, 4);
+  const poolMax = parsePositiveInteger(process.env.DB_POOL_MAX, 8);
   configureProviderTransactionPool(poolMax);
   const created = prismaOverride
     ? { prisma: prismaOverride, pool: undefined }
@@ -805,8 +805,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     pluginSubmissionRoutes({
       prisma,
       email,
-      adminEmails: env.adminEmails,
-      webOrigin: env.webOrigin,
+      env,
       clientIp: requestClientIp,
       onEmailError,
     }),

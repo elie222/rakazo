@@ -1,3 +1,4 @@
+import type { ConnectorTool } from "@rakazo/adapter-kit";
 import {
   disabledBuiltinToolSet,
   FLEET_TOOL_NAMES,
@@ -8,6 +9,7 @@ import {
   BACKGROUND_HELPER_TRIGGER,
   isBackgroundRunTrigger,
   isOwnerStartedRun,
+  PERSON_RUN_TRIGGERS,
 } from "@rakazo/core";
 import { READ_USAGE } from "../../billing/read-usage.tool-definition.js";
 import { selectCloudAgentTools } from "../../cloud-agents/cloud-agent-tools-select.js";
@@ -18,6 +20,11 @@ import {
 import { PHONE_APP_USAGE_TOOL } from "../../devices/tools/phone-app-usage.tool-definition.js";
 import { READ_MEETING_TRANSCRIPT } from "../../meetings/meeting-chat.tool-definition.js";
 import { selectMemoryTools } from "../../memory/memory-tools.js";
+import {
+  BROADCAST_TEAM_CHAT_REPLY,
+  DELETE_TEAM_CHAT_MESSAGE,
+  GET_TEAM_CHAT_MESSAGE_LINK,
+} from "../../messaging/team-chat/team-chat-tools.tool-definition.js";
 import { filterImageReturningComputerTools } from "../../models/model-vision.js";
 import { ROUTINE_ITEMS_TOOL } from "../../routines/items/routine-items.tool-definition.js";
 import { agentConnectionTools, builtinAgentTools } from "../../tools/builtin.tool-definition.js";
@@ -27,6 +34,7 @@ import {
 } from "../../tools/builtin-computer.tool-definition.js";
 import { searchHistoryThisChat } from "../../tools/builtin-memory.tool-definition.js";
 import { scheduleCreateWithTeammates } from "../../tools/builtin-work.tool-definition.js";
+import { uniquifyInstalledToolName } from "../../tools/lazy-tool-catalog.js";
 import {
   filterBuiltinToolsForRun,
   filterBuiltinToolsForThread,
@@ -52,6 +60,7 @@ export const READ_ONLY_AGENT_TOOLS = new Set([
   "read_history",
   "read_memory_archive",
   READ_MEETING_TRANSCRIPT,
+  GET_TEAM_CHAT_MESSAGE_LINK,
   READ_USAGE,
   ROUTINE_ITEMS_TOOL,
   "read_email",
@@ -103,6 +112,16 @@ const COLLECTION_TOOL_NAMES = new Set(["collections", "save_collection"]);
 const PURCHASE_TOOL_NAMES = new Set(["request_purchase", "purchase_status", "paid_request"]);
 
 export const BUILTIN_AGENT_TOOL_NAMES = new Set(builtinAgentTools.map((tool) => tool.name));
+
+/**
+ * The name a connector tool runs under in a run, or undefined when it would reach a built-in.
+ * An installed tool runs by its route, so a colliding one takes the prefixed name.
+ */
+export function dispatchToolName(tool: ConnectorTool): string | undefined {
+  if (!BUILTIN_AGENT_TOOL_NAMES.has(tool.name)) return tool.name;
+  const installId = tool.route?.connectorId === "installed" ? tool.route.resourceId : undefined;
+  return installId && uniquifyInstalledToolName(installId, tool.name);
+}
 const BUILTIN_REASON_TOOL_NAMES: ReadonlySet<string> = new Set([
   ...BUILTIN_AGENT_TOOL_NAMES,
   ...agentConnectionTools.map((tool) => tool.name),
@@ -128,7 +147,11 @@ const BACKGROUND_DROPPED_TOOL_NAMES: ReadonlySet<string> = new Set([
   "message_agent",
   "generate_image",
   "generate_video",
+  BROADCAST_TEAM_CHAT_REPLY,
+  DELETE_TEAM_CHAT_MESSAGE,
 ]);
+
+const PERSON_TRIGGERS: ReadonlySet<string> = new Set(PERSON_RUN_TRIGGERS);
 
 /** Delegation stays one level deep; account settings and direct replies remain the parent's. */
 export const SUBAGENT_HIDDEN_TOOLS: ReadonlySet<string> = new Set([
@@ -140,7 +163,10 @@ export const SUBAGENT_HIDDEN_TOOLS: ReadonlySet<string> = new Set([
   "request_takeover",
   "update_bot",
   "update_preferences",
+  "suggest_approval_rule",
   "feedback",
+  BROADCAST_TEAM_CHAT_REPLY,
+  DELETE_TEAM_CHAT_MESSAGE,
 ]);
 
 /** Cross-owner agent connections only exist for chat-linked bots, in turns that can talk. */
@@ -184,6 +210,12 @@ export function selectBuiltinToolsForRun(options: {
   /** A routine with its owner's computer: only OWN_PROMPT_ONLY_TOOLS. */
   ownPromptOnly?: boolean;
   meetingTranscriptsAvailable?: boolean;
+  /** What the team chat conversation this run answers in supports; absent outside one. */
+  teamChatCapabilities?: {
+    broadcastReply?: boolean;
+    messageLinks?: boolean;
+    deleteOwnMessage?: boolean;
+  };
   memoryArchiveAvailable?: boolean;
   routineItemsEnabled?: boolean;
   /** False when the bot's computer provider is unavailable (e.g. SANDBOX_PROVIDER=none). */
@@ -292,6 +324,9 @@ export function selectBuiltinToolsForRun(options: {
         (Boolean(options.fleetManagement) &&
           (ownerStartedRun || approvalCardExpires(options.trigger)))) &&
       (ownerStartedRun || (tool.name !== "update_preferences" && tool.name !== "feedback")) &&
+      // Its card waits for the person talking to the bot; a routine or webhook has nobody to answer.
+      ((ownerStartedRun && PERSON_TRIGGERS.has(options.trigger ?? "")) ||
+        tool.name !== "suggest_approval_rule") &&
       (options.createBotsAllowed !== false || tool.name !== "spawn_bot") &&
       (options.paymentWalletEnabled || !PURCHASE_TOOL_NAMES.has(tool.name)) &&
       (options.mediaImagesEnabled || tool.name !== "generate_image") &&
@@ -334,6 +369,9 @@ export function selectBuiltinToolsForRun(options: {
         !["search_history", "read_history"].includes(tool.name)) &&
       (!options.ownPromptOnly || OWN_PROMPT_ONLY_TOOLS.has(tool.name)) &&
       (options.meetingTranscriptsAvailable || tool.name !== READ_MEETING_TRANSCRIPT) &&
+      (options.teamChatCapabilities?.broadcastReply || tool.name !== BROADCAST_TEAM_CHAT_REPLY) &&
+      (options.teamChatCapabilities?.messageLinks || tool.name !== GET_TEAM_CHAT_MESSAGE_LINK) &&
+      (options.teamChatCapabilities?.deleteOwnMessage || tool.name !== DELETE_TEAM_CHAT_MESSAGE) &&
       (options.memoryArchiveAvailable || tool.name !== "read_memory_archive") &&
       (!options.messagingChannelRun ||
         (!SCHEDULE_TOOL_NAMES.has(tool.name) &&

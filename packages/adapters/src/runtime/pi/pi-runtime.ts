@@ -58,8 +58,9 @@ import { withoutThinkingFrom } from "../thinking-signatures.js";
 import { withModelServerCheck } from "./models/pi-model-server-check.js";
 import { estimatePiImageTokens } from "./pi-image-context.js";
 import {
-  ANSWERED_ON_RESUME,
   buildTurnCheckpoint,
+  isAnsweredOnResumeCall,
+  isAnsweredOnResumeResult,
   isTurnEndingAfterToolBatch,
   serializeCapturedTurnCheckpoint,
   shouldRecordFinishedToolCall,
@@ -1013,6 +1014,13 @@ export class PiAgentRuntime implements AgentRuntime {
           }
           if (
             event.type === "message_update" &&
+            event.assistantMessageEvent.type === "thinking_delta"
+          ) {
+            const delta = event.assistantMessageEvent.delta;
+            if (delta) queue.push({ type: "thinking_delta", text: delta });
+          }
+          if (
+            event.type === "message_update" &&
             event.assistantMessageEvent.type === "text_delta"
           ) {
             const delta = event.assistantMessageEvent.delta;
@@ -1188,25 +1196,29 @@ export class PiAgentRuntime implements AgentRuntime {
                 const tool = tools.find((candidate) => candidate.name === call.name);
                 if (!tool) throw new Error("Pending checkpoint tool is no longer available");
                 const interaction =
-                  call.id === restored.pendingToolCallId && ANSWERED_ON_RESUME.has(call.name);
+                  call.id === restored.pendingToolCallId && isAnsweredOnResumeCall(call);
                 if (interaction) resumedAnsweredInteraction = true;
                 let result: AgentToolResult<JsonValue | undefined>;
                 try {
                   signal.throwIfAborted();
-                  const args = validateToolArguments(tool, {
-                    ...call,
-                    arguments: (tool.prepareArguments?.(call.arguments) ??
-                      call.arguments) as typeof call.arguments,
-                  });
-                  result = interaction
-                    ? {
-                        ...request.resumeToolResult,
-                        content: request.resumeToolResult?.content ?? [
-                          { type: "text", text: initialPrompt },
-                        ],
-                        details: undefined,
-                      }
-                    : await tool.execute(call.id, args, signal);
+                  // Already answered: do not validate or run it again. A use_tool wrapper may
+                  // store its arguments as JSON text, which validation would reject.
+                  if (interaction) {
+                    result = {
+                      ...request.resumeToolResult,
+                      content: request.resumeToolResult?.content ?? [
+                        { type: "text", text: initialPrompt },
+                      ],
+                      details: undefined,
+                    };
+                  } else {
+                    const args = validateToolArguments(tool, {
+                      ...call,
+                      arguments: (tool.prepareArguments?.(call.arguments) ??
+                        call.arguments) as typeof call.arguments,
+                    });
+                    result = await tool.execute(call.id, args, signal);
+                  }
                 } catch (error) {
                   signal.throwIfAborted();
                   result = {
@@ -1311,10 +1323,7 @@ export class PiAgentRuntime implements AgentRuntime {
               // ask_user result, carry the same choice text as the final user turn.
               if (resumedAnsweredInteraction && !historyPredatesCheckpoint && replayed.length > 0) {
                 const tail = agent.state.messages.at(-1);
-                const endsOnAnsweredResult =
-                  tail?.role === "toolResult" &&
-                  typeof tail.toolName === "string" &&
-                  ANSWERED_ON_RESUME.has(tail.toolName);
+                const endsOnAnsweredResult = isAnsweredOnResumeResult(tail, agent.state.messages);
                 if (!endsOnAnsweredResult) {
                   const choiceText = (request.resumeToolResult?.content ?? [])
                     .map((part) => part.text)

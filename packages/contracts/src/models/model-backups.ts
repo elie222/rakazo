@@ -82,15 +82,26 @@ export function connectionDisplayName(
       ? (credential.endpointName ?? providerName)
       : providerName;
   const label = credential.label.trim();
+  const folded = label.toLowerCase();
   if (
     !label ||
-    label === credential.provider ||
-    label === providerName ||
-    defaultNames.includes(label)
+    folded === credential.provider.toLowerCase() ||
+    folded === providerName.toLowerCase() ||
+    (credential.provider === OPENAI_COMPATIBLE_PROVIDER_ID && folded === "openai-compatible") ||
+    defaultNames.some((name) => name.toLowerCase() === folded)
   )
     return provider;
-  if (label.toLowerCase().startsWith(provider.toLowerCase())) return label;
+  if (folded.startsWith(provider.toLowerCase())) return label;
   return `${provider} (${label})`;
+}
+
+function isRedundantOAuthEmail(
+  credential: Pick<ModelCredential, "provider" | "label"> & { authKind?: string },
+  siblings?: readonly Pick<ModelCredential, "provider">[],
+): boolean {
+  if (!siblings || credential.authKind !== "oauth" || !credential.label.includes("@")) return false;
+  const provider = canonicalPiProviderId(credential.provider);
+  return siblings.filter((other) => canonicalPiProviderId(other.provider) === provider).length <= 1;
 }
 
 export function modelConnectionNames(
@@ -99,6 +110,11 @@ export function modelConnectionNames(
     "provider" | "providerName" | "subscriptionName" | "auth" | "managed"
   >,
   credential?: Pick<ModelCredential, "provider" | "label" | "endpointName"> & { authKind?: string },
+  /**
+   * The account's connections, when naming a row in a list. With only one sign-in for a provider,
+   * its automatic email label is omitted so the list stays scannable.
+   */
+  siblings?: readonly Pick<ModelCredential, "provider">[],
 ): { providerName: string; connectionName: string } {
   const providerName =
     !credential && entry.managed
@@ -106,9 +122,10 @@ export function modelConnectionNames(
       : providerDisplayName(entry, credential?.authKind);
   return {
     providerName,
-    connectionName: credential
-      ? connectionDisplayName(credential, providerName, [entry.providerName ?? entry.provider])
-      : providerName,
+    connectionName:
+      credential && !isRedundantOAuthEmail(credential, siblings)
+        ? connectionDisplayName(credential, providerName, [entry.providerName ?? entry.provider])
+        : providerName,
   };
 }
 
@@ -150,7 +167,7 @@ export function connectedBackupOptions(
   for (const [provider, models] of entries) {
     const owners = connections.get(provider) ?? [];
     const option = (entry: ModelCatalogEntry, connection?: ModelCredential) => {
-      const names = modelConnectionNames(entry, connection);
+      const names = modelConnectionNames(entry, connection, credentials);
       return {
         provider: entry.provider,
         modelId: entry.id,
@@ -164,6 +181,7 @@ export function connectedBackupOptions(
       if (!entry.creditOfferingId || (computerUse && entry.images === false)) continue;
       options.push({
         ...option(entry),
+        label: entry.offeringLabel ?? entry.label,
         creditOfferingId: entry.creditOfferingId,
         connectionName: "Rakazo credits",
       });
@@ -208,7 +226,9 @@ export function connectedBackupOptions(
           candidate.provider === credential.provider &&
           (candidate.id === modelId || (isCli && candidate.placeholder)),
       );
-      const providerName = entry?.providerName ?? credential.provider;
+      const providerEntry =
+        entry ?? catalog.find((candidate) => candidate.provider === credential.provider);
+      const providerName = providerEntry?.providerName ?? credential.provider;
       options.push({
         provider: credential.provider,
         modelId,

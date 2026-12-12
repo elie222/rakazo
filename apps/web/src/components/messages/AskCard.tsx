@@ -30,12 +30,14 @@ import {
   Input,
   Textarea,
 } from "@rakazo/ui-web";
-import { ArrowUp, Check, MoreHorizontal } from "lucide-react";
+import { ArrowUp, MoreHorizontal } from "lucide-react";
 import { useState } from "react";
 import type { RpcClient } from "../../lib/query/rpc";
 import { rpc as selectedSpaceRpc } from "../../lib/query/rpc";
 import { errorText } from "../../lib/query/user-error";
 import { BuiCard } from "../ai/primitives";
+import { ChatCard } from "./ChatCard";
+import { ChatCardStatus } from "./ChatCardStatus";
 import { OptionRow } from "./OptionRow";
 import { RoutineApprovalDetail } from "./RoutineApprovalDetail";
 import { SecretAskCard } from "./SecretAskCard";
@@ -105,6 +107,7 @@ function formatAnsweredState(
   if (!approval) return answer === "approved" ? t`Sent` : selectedAskActionLabel(answer, actions);
   if (outcome === "created") return t`Created`;
   if (outcome === "cancelled") return t`Cancelled`;
+  if (answer === "allow" && appliesNow(actions)) return t`Approved`;
   if (answer === "allow") return allowsSpace(actions) ? t`Allowed in this space` : t`Allowed once`;
   if (answer === "always" || answer === ALLOW_ANY_SITE_ANSWER) return t`Always allowed`;
   if (answer === "deny") return t`Denied`;
@@ -116,6 +119,11 @@ function formatAnsweredState(
  * from before it covered the space carry the older label.
  */
 const ALLOW_IN_SPACE = new Set(["Allow in this space", "Allow for this chat"]);
+
+/** Approving asks the bot to make the change itself, as a suggested rule or another bot's instructions. */
+function appliesNow(actions: AskBlock["actions"]): boolean {
+  return actions?.some((action) => action.id === "allow" && action.label === "Apply now") ?? false;
+}
 
 function allowsSpace(actions: AskBlock["actions"]): boolean {
   return actions?.some((action) => ALLOW_IN_SPACE.has(action.label)) ?? false;
@@ -298,13 +306,17 @@ function PromptAskCard({
           >
             {undone ? <Trans>Restored</Trans> : <Trans>Undo</Trans>}
           </Button>
-          {error ? <span className="text-destructive">{error}</span> : null}
+          {error ? (
+            <span role="alert" className="text-destructive">
+              {error}
+            </span>
+          ) : null}
         </div>
       </BuiCard>
     );
 
   return (
-    <BuiCard
+    <ChatCard
       data-testid={
         routineUpdate
           ? "routine-approval-card"
@@ -314,9 +326,9 @@ function PromptAskCard({
               ? "question-card"
               : undefined
       }
+      size={routineUpdate ? "md" : "xl"}
       className={cn(
-        "@container w-full min-w-0 px-5 py-4",
-        routineUpdate ? "max-w-md" : "max-w-xl",
+        "@container",
         answeredQuestion && !optionQuestion && "opacity-50 [&_button:disabled]:opacity-100",
       )}
     >
@@ -514,12 +526,13 @@ function PromptAskCard({
           </blockquote>
         )
       ) : answered ? (
-        <div className="mt-3.5 flex items-center gap-1.5 text-body font-medium text-muted-foreground">
-          {displayedAnswer === "deny" ||
-          approvalActions?.find((action) => action.id === displayedAnswer)?.outcome ===
-            "cancelled" ? null : (
-            <Check aria-hidden className="size-4" />
-          )}
+        <ChatCardStatus
+          checked={
+            displayedAnswer !== "deny" &&
+            approvalActions?.find((action) => action.id === displayedAnswer)?.outcome !==
+              "cancelled"
+          }
+        >
           {block.expired
             ? t`Expired`
             : block.instructionUpdate
@@ -532,11 +545,11 @@ function PromptAskCard({
                   approvalActions?.find((action) => action.id === displayedAnswer)?.outcome,
                   askActions,
                 )}
-        </div>
+        </ChatCardStatus>
       ) : !canAnswer ? (
-        <div className="mt-3.5 text-body font-medium text-muted-foreground">
+        <ChatCardStatus>
           <Trans>No longer active</Trans>
-        </div>
+        </ChatCardStatus>
       ) : inlineActions?.length ? (
         <div
           className={cn(
@@ -584,7 +597,11 @@ function PromptAskCard({
         </div>
       ) : null}
 
-      {error ? <p className="mt-3 text-body-sm text-destructive">{error}</p> : null}
-    </BuiCard>
+      {error ? (
+        <p role="alert" className="mt-3 text-body-sm text-destructive">
+          {error}
+        </p>
+      ) : null}
+    </ChatCard>
   );
 }

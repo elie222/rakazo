@@ -200,6 +200,7 @@ x-app-environment: &app-environment # Runtime
   PAID_SERVICES_API_KEY:
   PAID_SERVICES_BASE_URL:
   CREDENTIAL_PROXY_PROVIDER:
+  CREDENTIAL_PROXY_ALLOW_INSECURE_HTTP:
   CREDENTIAL_PROXY_BASE_URL:
   # Provider keys Pi reads itself when a model has no stored credential
   AI_GATEWAY_API_KEY:
@@ -620,6 +621,7 @@ services:
       DUB_API_KEY:
       CRISP_WEBSITE_ID:
       INTEGRATIONS_CATALOG_URL:
+      PLUGIN_SHARE_CARDS_URL:
       TEAM_CHAT_BOT_ID:
       SLACK_RAKAZO_BOT_ID:
       SPACE_TEARDOWN_TIMEOUT_MS:
@@ -631,6 +633,8 @@ services:
       VOICE_SUMMARY_MIN_CHARS:
       MAX_API_KEYS_PER_ACCOUNT:
       API_KEY_REQUESTS_PER_MINUTE:
+      RAKAZO_UPDATER_URL: ${RAKAZO_UPDATER_URL:-http://updater:7092}
+      RAKAZO_UPDATER_TOKEN: ${RAKAZO_UPDATER_TOKEN:-}
     ports:
       - "127.0.0.1:${RAKAZO_API_PORT:-3100}:3100"
     volumes:
@@ -639,6 +643,7 @@ services:
     networks:
       - app
       - data
+      - control
     depends_on:
       postgres:
         condition: service_healthy

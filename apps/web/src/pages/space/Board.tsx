@@ -18,6 +18,11 @@ import {
   DialogContent,
   DialogHeader,
   DialogTitle,
+  Empty,
+  EmptyContent,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
   Field,
   FieldGroup,
   FieldLabel,
@@ -28,11 +33,12 @@ import {
   toast,
 } from "@rakazo/ui-web";
 import { skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronLeft, MessageCircle } from "lucide-react";
+import { ChevronLeft, MessageCircle, Plus, SquareKanban } from "lucide-react";
 import { useEffect, useId, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { IconTooltip } from "../../components/IconTooltip";
 import { Notice } from "../../components/Notice";
+import { AskBotButton } from "../../components/spaces/AskBotButton";
 import { WindowChrome } from "../../components/WindowChrome";
 import { formatRelativeTime } from "../../lib/locale/relative-time";
 import { desktopBridge } from "../../lib/platform/desktop";
@@ -77,8 +83,9 @@ export function BoardPage() {
   const error = loadFailed
     ? errorText(loadFailed)
     : liveUnavailable
-      ? t`Live board updates are unavailable.`
+      ? t`Live task updates are unavailable.`
       : "";
+  const showEmpty = !error && ticketsQuery.isSuccess && tickets.length === 0;
   useEffect(
     () =>
       followStream(
@@ -112,11 +119,11 @@ export function BoardPage() {
             </Link>
           </IconTooltip>
           <h1 className="font-medium">
-            <Trans>Board</Trans>
+            <Trans>Tasks</Trans>
           </h1>
         </div>
         <OptionSelect<TicketListScope>
-          aria-label={t`Filter tickets`}
+          aria-label={t`Filter tasks`}
           className="app-no-drag w-auto max-w-full"
           value={scope}
           onValueChange={(value) => {
@@ -127,15 +134,15 @@ export function BoardPage() {
             setParams(next, { replace: true });
           }}
           options={[
-            { value: "board", label: t`All tickets` },
-            { value: "open", label: t`Open tickets` },
+            { value: "board", label: t`All tasks` },
+            { value: "open", label: t`Open tasks` },
             { value: "archived", label: t`Archived` },
           ]}
         />
         {scope !== "archived" ? (
           <>
             <OptionSelect
-              aria-label={t`Board view`}
+              aria-label={t`Tasks view`}
               className="app-no-drag w-auto max-w-full"
               value={view}
               onValueChange={(value) => {
@@ -149,13 +156,15 @@ export function BoardPage() {
                 { value: "table", label: t`Table` },
               ]}
             />
-            <Button
-              className="app-no-drag max-w-full whitespace-normal"
-              onClick={() => setSelectedId("new")}
-              disabled={bots.length === 0}
-            >
-              <Trans>New ticket</Trans>
-            </Button>
+            {!(showEmpty && scope === "board" && botsQuery.isSuccess) ? (
+              <Button
+                className="app-no-drag max-w-full whitespace-normal"
+                onClick={() => setSelectedId("new")}
+                disabled={bots.length === 0}
+              >
+                <Trans>New task</Trans>
+              </Button>
+            ) : null}
           </>
         ) : null}
       </header>
@@ -184,16 +193,59 @@ export function BoardPage() {
             onMove={(id, status) => change.run({ id, status })}
           />
         )}
-        {!error && (ticketsQuery.isPending || (ticketsQuery.isSuccess && tickets.length === 0)) ? (
-          <p className="pointer-events-none absolute inset-0 flex items-center justify-center text-body text-muted-foreground">
-            {ticketsQuery.isPending ? (
-              <Spinner />
-            ) : scope === "board" ? (
-              <Trans>No tickets yet</Trans>
-            ) : (
-              <Trans>No matching tickets</Trans>
-            )}
-          </p>
+        {!error && ticketsQuery.isPending ? (
+          <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+            <Spinner />
+          </div>
+        ) : showEmpty ? (
+          <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-6">
+            <Empty className="pointer-events-auto max-w-md flex-none bg-background/90 backdrop-blur-xs">
+              <EmptyHeader>
+                <EmptyMedia variant="icon">
+                  <SquareKanban aria-hidden="true" />
+                </EmptyMedia>
+                <EmptyTitle>
+                  {scope === "board" ? (
+                    <Trans>No tasks yet</Trans>
+                  ) : (
+                    <Trans>No matching tasks</Trans>
+                  )}
+                </EmptyTitle>
+              </EmptyHeader>
+              <EmptyContent className="flex-row flex-wrap justify-center gap-2">
+                {scope === "board" ? (
+                  bots.length > 0 ? (
+                    <>
+                      <Button onClick={() => setSelectedId("new")}>
+                        <Plus data-icon="inline-start" aria-hidden="true" />
+                        <Trans>New task</Trans>
+                      </Button>
+                      <AskBotButton
+                        bots={bots.filter((bot) => bot.conversationMode !== "private")}
+                        prompt={t`Create a task on the Tasks board for `}
+                      />
+                    </>
+                  ) : botsQuery.isSuccess ? (
+                    <Link to="/app/new" className={buttonVariants()}>
+                      <Trans>Create a bot</Trans>
+                    </Link>
+                  ) : null
+                ) : (
+                  <Button
+                    variant="secondary"
+                    onClick={() => {
+                      const next = new URLSearchParams(params);
+                      next.delete("tickets");
+                      setSelectedId(null);
+                      setParams(next, { replace: true });
+                    }}
+                  >
+                    <Trans>Show all tasks</Trans>
+                  </Button>
+                )}
+              </EmptyContent>
+            </Empty>
+          </div>
         ) : null}
       </main>
       {creating || selected ? (
@@ -348,7 +400,7 @@ function TicketDialog({
     >
       <DialogContent className="max-h-[90vh] overflow-y-auto rounded-2xl sm:max-w-[min(42rem,calc(100%_-_2rem))] sm:px-8">
         <DialogHeader>
-          <DialogTitle>{ticket?.title ?? t`New ticket`}</DialogTitle>
+          <DialogTitle>{ticket?.title ?? t`New task`}</DialogTitle>
         </DialogHeader>
         <form
           onSubmit={(event) => {

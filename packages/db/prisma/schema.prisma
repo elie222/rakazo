@@ -36,6 +36,7 @@ model AiDataDecline {
 }
 
 model User {
+  botTemplateShares BotTemplateShare[]
   oauthClients OauthClient[]
   oauthRefreshTokens OauthRefreshToken[]
   oauthAccessTokens OauthAccessToken[]
@@ -79,6 +80,7 @@ model User {
   /// emails then follow the language of the browser that asked for them.
   locale                      String?
   labs                        String[]                     @default([])
+  hiddenBuiltinSkills         String[]                     @default([])
   marketingEmailOptOutAt      DateTime?
   modelConnectStarts          Int                          @default(0)
   pendingCreditsConnect       Int?
@@ -904,6 +906,7 @@ model PluginSubmission {
   pinnedSource String?
   hasConnector Boolean   @default(false)
   skillCount   Int       @default(0)
+  actions      Json?
   reviewedAt   DateTime?
   createdAt    DateTime  @default(now())
   updatedAt    DateTime  @updatedAt
@@ -1164,6 +1167,8 @@ model DeploymentSettings {
   deploymentModelId               String?
   deploymentModelCredentialCipher String?
   computerHost                    String?
+  /// When host access last turned on. Null while it is off; other settings writes do not move it.
+  computerHostEnabledAt           DateTime?
   /// Provider id for new computers chosen in Settings; null keeps SANDBOX_PROVIDER.
   computerProvider                String?
   computerProviderCipher          String?
@@ -1408,6 +1413,7 @@ model Bot {
   mcpServers        BotMcpServer[]
   vaultCredentials  VaultCredentialBot[]
   agentImports      AgentImport[]
+  templateShares    BotTemplateShare[]
   groupMembers      ChatGroupMember[]
   botSecrets BotSecret[]
   assignedTickets   Ticket[]          @relation("TicketAssigneeBot")
@@ -2215,6 +2221,33 @@ model TaughtSkill {
   // Partial unique index taught_skills_bot_member_recording_key is created in SQL:
   // one recording session per bot, or per member on their own computer.
   @@map("taught_skills")
+}
+
+/// A bot shared as a template: its configuration only, listed for everyone on this server once
+/// an admin approves it. Deleting the bot or its owner's account removes the listing.
+model BotTemplateShare {
+  id         String    @id @default(cuid())
+  /// The listing's template id, the same for every version of the bot's template.
+  templateId String
+  botId      String
+  bot        Bot       @relation(fields: [botId], references: [id], onDelete: Cascade)
+  userId     String
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// `BotTemplateContentSchema`: what the owner saw before sharing.
+  template   Json
+  /// pending | approved | rejected
+  status     String    @default("pending")
+  reason     String?
+  /// Set on approval, one more than the bot's last approved version.
+  version    Int?
+  reviewedAt DateTime?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  @@index([botId, status])
+  @@index([templateId, status])
+  @@index([status, reviewedAt(sort: Desc)])
+  @@map("bot_template_shares")
 }
 
 model AgentImport {
@@ -3876,6 +3909,8 @@ model MeetingSession {
   recordingId  String?
   transcriptId String?
   transcript   String?   @db.Text
+  /// Who the provider saw in the call (MeetingAttendance JSON), kept and deleted with the transcript.
+  attendees    String?   @db.Text
   shareTranscript Boolean @default(false)
   sharedArtifact Artifact?
   error        String?

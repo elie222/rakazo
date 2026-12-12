@@ -3,13 +3,16 @@ import type { TicketListScope, TicketStatus } from "@rakazo/contracts";
 import { TICKET_LIST_SCOPES, ticketInScope } from "@rakazo/contracts";
 import { useIsFocused } from "expo-router";
 import { useState } from "react";
-import { ActivityIndicator, Alert, StyleSheet, Text, View } from "react-native";
+import { Alert, StyleSheet, View } from "react-native";
+import { AskBotButton } from "../components/bots/ask-bot-button";
 import {
   HeaderAddButtonFallback,
   HeaderFilterMenuFallback,
 } from "../components/native/header-filter-menu";
 import { NativeActionButton } from "../components/native/native-action-button";
+import { EmptyState } from "../components/ui/empty-state";
 import { LoadFailure } from "../components/ui/load-failure";
+import { LoadingIndicator } from "../components/ui/loading-indicator";
 import { useSpaceChanges } from "../lib/api/roster-signals";
 import { errorText } from "../lib/api/user-error";
 import { boardSections } from "../lib/board/board";
@@ -60,25 +63,25 @@ export default function BoardScreen() {
     onFailed: (cause, input) =>
       Alert.alert(
         "status" in input
-          ? t`Could not move the ticket`
+          ? t`Could not move the task`
           : input.archived
-            ? t`Could not archive the ticket`
-            : t`Could not restore the ticket`,
+            ? t`Could not archive the task`
+            : t`Could not restore the task`,
         errorText(cause, t`Try again.`),
       ),
   });
   useSpaceChanges("board", () => refreshRpcQueries("tickets/list"), useIsFocused());
   const labels: Record<TicketListScope, string> = {
-    board: t`All tickets`,
-    open: t`Open tickets`,
+    board: t`All tasks`,
+    open: t`Open tasks`,
     archived: t`Archived`,
   };
   useScreenHeader({
-    title: scope === "board" ? t`Board` : labels[scope],
+    title: scope === "board" ? t`Tasks` : labels[scope],
     actions: [
       {
         kind: "menu",
-        label: t`Filter tickets`,
+        label: t`Filter tasks`,
         symbol:
           scope === "board"
             ? "line.3.horizontal.decrease.circle"
@@ -96,7 +99,7 @@ export default function BoardScreen() {
       },
       {
         kind: "icon",
-        label: t`New ticket`,
+        label: t`New task`,
         symbol: "plus",
         onPress: () => setCreating(true),
         Fallback: HeaderAddButtonFallback,
@@ -120,28 +123,24 @@ export default function BoardScreen() {
     !tickets || tickets.length === 0 ? (
       <View style={[styles.centered, sideInsets]}>
         {!tickets && (list.isFetching || !list.error) ? (
-          <ActivityIndicator color={native.secondaryLabel} />
+          <LoadingIndicator />
         ) : error ? (
-          <LoadFailure message={error} onRetry={() => void list.refetch()} />
+          <LoadFailure message={error} centered onRetry={() => void list.refetch()} />
         ) : (
-          <View style={styles.empty}>
-            <Text style={styles.message}>
-              {scope === "board" ? t`No tickets yet.` : t`No matching tickets`}
-            </Text>
+          <EmptyState
+            message={scope === "board" ? t`No tasks yet.` : t`No matching tasks`}
+            action={
+              scope === "board"
+                ? { label: t`New task`, prominence: "primary", onPress: () => setCreating(true) }
+                : { label: t`Show all tasks`, onPress: () => setScope("board") }
+            }
+          >
             {scope === "board" ? (
-              <NativeActionButton
-                label={t`New ticket`}
-                fill={false}
-                onPress={() => setCreating(true)}
+              <AskBotButton
+                conversationMode="shared"
+                prompt={t`Create a task on the Tasks board for `}
               />
-            ) : (
-              <NativeActionButton
-                label={t`Show all tickets`}
-                fill={false}
-                prominence="secondary"
-                onPress={() => setScope("board")}
-              />
-            )}
+            ) : null}
             <NativeActionButton
               label={t`Refresh`}
               busy={refreshingEmpty}
@@ -149,7 +148,7 @@ export default function BoardScreen() {
               prominence="secondary"
               onPress={() => void refreshEmpty()}
             />
-          </View>
+          </EmptyState>
         )}
       </View>
     ) : (

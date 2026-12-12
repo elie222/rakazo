@@ -472,8 +472,14 @@ export async function resolveContainerRuntime(
 ): Promise<ContainerRuntime> {
   const ourCli = path.join(deps.dir, `container-${CONTAINER_RUNTIME_VERSION}`, "bin", "container");
   const running = await runningSystem(deps, ourCli);
-  const userVersion = await cliVersion(deps, USER_CONTAINER_CLI);
-  const userUsable = versionAtLeast(userVersion, MIN_CONTAINER_RUNTIME);
+  let userUsablePromise: Promise<boolean> | undefined;
+  const isUserUsable = () => {
+    if (deps.keepOurs) return Promise.resolve(false);
+    userUsablePromise ??= cliVersion(deps, USER_CONTAINER_CLI).then((version) =>
+      versionAtLeast(version, MIN_CONTAINER_RUNTIME),
+    );
+    return userUsablePromise;
+  };
   if (running) {
     const ours = running.installRoot !== "" && (await isInside(deps.dir, running.installRoot));
     const current = versionAtLeast(running.version, MIN_CONTAINER_RUNTIME);
@@ -481,10 +487,12 @@ export async function resolveContainerRuntime(
       throw new RuntimeTooOldError(
         `The running computer runtime is ${running.version ?? "of an unknown version"}; computers need ${MIN_CONTAINER_RUNTIME} or newer`,
       );
-    if (current && (!ours || !userUsable || deps.keepOurs)) {
+    if (current && (!ours || deps.keepOurs || !(await isUserUsable()))) {
       await ensureDefaultKernel(deps, running);
       return { cli: running.cli, ours };
     }
+    // Probe the installed CLI before stopping an outdated runtime so a slow CLI does not add downtime.
+    if (!current && !deps.keepOurs) await isUserUsable();
     deps.onLine(
       current
         ? "Handing computers over to the installed runtime"
@@ -499,7 +507,7 @@ export async function resolveContainerRuntime(
     "--timeout",
     String(SYSTEM_START_TIMEOUT_S),
   ];
-  if (userUsable && !deps.keepOurs) {
+  if (!deps.keepOurs && (await isUserUsable())) {
     deps.onLine("Starting the computer runtime");
     await runChecked(deps, USER_CONTAINER_CLI, start, RUNTIME_TIMEOUT_MS);
     return { cli: USER_CONTAINER_CLI, ours: false };

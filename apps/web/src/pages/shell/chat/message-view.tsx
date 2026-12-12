@@ -13,12 +13,14 @@ import { consecutiveImageRun } from "@rakazo/contracts";
 import type { ChildBotBlock, PeerExchange } from "@rakazo/core";
 import {
   blocksWithoutQuoteComments,
+  composerDraftKey,
   isPeerReceiptBlocks,
   isToolActivityBlock,
   messageAuthorName,
   otherAuthor,
 } from "@rakazo/core";
 import { skippedImageLabel } from "@rakazo/i18n/image-skip";
+import { restockNotifyText } from "@rakazo/i18n/restock-notify";
 import { BotAvatar, cn, resolvePersonaColorDef } from "@rakazo/ui-web";
 import { UserRound } from "lucide-react";
 import { memo, useCallback, useMemo } from "react";
@@ -33,7 +35,9 @@ import { OutgoingDraftCard } from "../../../components/messages/OutgoingDraftCar
 import { SubagentCard } from "../../../components/messages/SubagentCard";
 import {
   LIVE_TOOL_STEP_WINDOW,
+  StandaloneThinkingActivity,
   StandaloneToolActivity,
+  ThinkingDisclosure,
   ToolActivityDisclosure,
   ToolOnlyNarration,
   ToolSteps,
@@ -48,6 +52,7 @@ import {
   shouldRenderToolCard,
   toolStepCount,
 } from "../../../lib/chat/tool-activity-view";
+import { offerComposerText } from "../../../lib/composer/composer-draft";
 import { messageProviderLabel } from "../../../lib/integrations/messaging";
 import type { ArtifactTarget } from "../../../lib/pages/artifact-open";
 import type { PageBlock } from "../../../lib/pages/page-cards";
@@ -172,7 +177,11 @@ export const MessageView = memo(function MessageView({
     message.role === "bot" &&
     message.blocks.length > 0 &&
     message.blocks.every(
-      (block) => block.kind === "text" || block.kind === "progress" || block.kind === "steps",
+      (block) =>
+        block.kind === "text" ||
+        block.kind === "progress" ||
+        block.kind === "steps" ||
+        block.kind === "thinking",
     );
   const isLive = message.id.startsWith("progress:");
   const quoteMessageId = message.id.includes(":") ? undefined : message.id;
@@ -334,6 +343,15 @@ export const MessageView = memo(function MessageView({
               dir="auto"
             >
               {visibleNarrationBlocks.map((block, i) => {
+                if (block.kind === "thinking") {
+                  return (
+                    <ThinkingDisclosure
+                      key={i}
+                      text={block.text}
+                      live={isLive && i === visibleNarrationBlocks.length - 1}
+                    />
+                  );
+                }
                 if (block.kind === "steps") {
                   return (
                     <ToolActivityDisclosure
@@ -386,6 +404,18 @@ export const MessageView = memo(function MessageView({
         )}
       >
         {blocks.map((block, i) => {
+          if (block.kind === "thinking" && shouldRenderToolCard(block, showToolActivity)) {
+            const trailingOnlyActivity = blocks
+              .slice(i + 1)
+              .every((later) => later.kind === "progress" && later.activity === true);
+            return (
+              <StandaloneThinkingActivity
+                key={i}
+                text={block.text}
+                live={isLive && trailingOnlyActivity}
+              />
+            );
+          }
           if (block.kind === "steps" && shouldRenderToolCard(block, showToolActivity)) {
             return (
               <StandaloneToolActivity
@@ -544,7 +574,17 @@ export const MessageView = memo(function MessageView({
               />
             );
           }
-          if (block.kind === "products") return <ProductsBlockView key={i} items={block.items} />;
+          if (block.kind === "products")
+            return (
+              <ProductsBlockView
+                key={i}
+                items={block.items}
+                onNotifyRestock={(item) => {
+                  const text = restockNotifyText(item);
+                  if (text) offerComposerText(composerDraftKey(artifactTarget), text);
+                }}
+              />
+            );
           if (block.kind === "chart") {
             return (
               <div key={i} className="flex justify-start">
@@ -626,7 +666,10 @@ export const MessageView = memo(function MessageView({
             const pictures: GalleryImage[] = run.map((next) => ({
               artifactId: next.artifactId,
               name: next.name,
+              mimeType: next.mimeType,
               target: artifactTarget,
+              threadId: message.threadId,
+              messageId: message.id,
             }));
             return (
               <div
@@ -641,6 +684,8 @@ export const MessageView = memo(function MessageView({
                     target={artifactTarget}
                     artifactId={block.artifactId}
                     name={block.name}
+                    threadId={message.threadId}
+                    messageId={message.id}
                   />
                 ) : (
                   <MessageImageRow images={pictures} />

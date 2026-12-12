@@ -17,6 +17,7 @@ import {
 import { Check, Code2, Copy, Download, FileText, Play, X } from "lucide-react";
 import type { RefObject } from "react";
 import { useContext, useEffect, useEffectEvent, useRef, useState } from "react";
+import { speechRate } from "../../lib/calls/speech-rate-preference";
 import { useCopyText } from "../../lib/copy-text";
 import type { ArtifactTarget } from "../../lib/pages/artifact-open";
 import {
@@ -30,10 +31,12 @@ import { selectFilePreviewContents } from "../../lib/pages/file-preview-selectio
 import { errorText } from "../../lib/query/user-error";
 import { useNearViewport } from "../../lib/use-near-viewport";
 import { BuiCard } from "../ai/primitives";
+import { SpeechRateButton } from "../call/SpeechRateButton";
 import { IconTooltip } from "../IconTooltip";
 import { Notice } from "../Notice";
 import { PdfViewer } from "./PdfViewer";
 import { SandboxedHtmlViewer } from "./SandboxedHtmlViewer";
+import { TextArtifactPreview } from "./TextArtifactPreview";
 
 type ArtifactFileCardProps = {
   target: ArtifactTarget;
@@ -99,17 +102,19 @@ export function ArtifactFileCard(props: ArtifactFileCardProps) {
   if (!previewable) {
     return (
       <div>
-        <button
-          type="button"
-          onClick={() => void startDownload()}
-          className="rounded-2xl bg-card px-4 py-3 text-start text-body text-foreground hover:bg-accent"
-        >
-          <div className="font-medium">{props.name}</div>
-          <div className="mt-1 flex gap-2 text-muted-foreground">
-            <span>{props.mimeType}</span>
-            <span>{formatSize(props.size)}</span>
-          </div>
-        </button>
+        <BuiCard className="overflow-hidden">
+          <button
+            type="button"
+            onClick={() => void startDownload()}
+            className="w-full px-4 py-3 text-start text-body text-foreground hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/60"
+          >
+            <div className="font-medium">{props.name}</div>
+            <div className="mt-1 flex gap-2 text-muted-foreground">
+              <span>{props.mimeType}</span>
+              <span>{formatSize(props.size)}</span>
+            </div>
+          </button>
+        </BuiCard>
         {downloadError ? <DownloadError message={downloadError} /> : null}
       </div>
     );
@@ -307,12 +312,7 @@ function FilePreview({
         ) : kind === "pdf" ? (
           <PdfViewer bytes={state.bytes} title={name} />
         ) : state.text !== undefined && kind === "text" ? (
-          <pre
-            data-file-preview-body
-            className="px-8 py-10 font-mono text-body-sm leading-6 whitespace-pre-wrap break-words text-foreground sm:px-12 sm:py-12"
-          >
-            {state.text}
-          </pre>
+          <TextArtifactPreview text={state.text} name={name} />
         ) : state.text !== undefined ? (
           <article
             data-file-preview-body
@@ -377,16 +377,24 @@ function AudioArtifactPreview({ onDownload, ...props }: PlayableArtifactProps) {
   const { name } = props;
   const { state, loadMedia } = useArtifactPlayback(props);
   const audio = useRef<HTMLAudioElement>(null);
+  function applyRate() {
+    if (audio.current) audio.current.playbackRate = speechRate.get();
+  }
   useEffect(() => {
     if (state.status !== "ready") return;
     const player = audio.current;
+    applyRate();
+    const unsubscribe = speechRate.subscribe(applyRate);
     void bestEffort("Start attachment audio", player?.play());
-    return () => player?.pause();
+    return () => {
+      unsubscribe();
+      player?.pause();
+    };
   }, [state]);
 
   return (
     <>
-      <div className="flex items-center gap-3">
+      <div className="flex items-center gap-1.5">
         {state.status !== "ready" ? (
           <Button
             variant="ghost"
@@ -400,6 +408,7 @@ function AudioArtifactPreview({ onDownload, ...props }: PlayableArtifactProps) {
           </Button>
         ) : null}
         <span className="min-w-0 flex-1 truncate text-body font-medium">{name}</span>
+        <SpeechRateButton />
         <Button
           variant="ghost"
           size="icon-lg"
@@ -420,8 +429,11 @@ function AudioArtifactPreview({ onDownload, ...props }: PlayableArtifactProps) {
         // biome-ignore lint/a11y/useMediaCaption: Attachment playback has no caption track supplied by the author.
         <audio
           ref={audio}
+          onLoadedMetadata={applyRate}
+          onPlay={applyRate}
           src={state.src}
           controls
+          controlsList="noplaybackrate"
           preload="metadata"
           aria-label={name}
           className="mt-3 w-full"

@@ -177,6 +177,9 @@ export async function deleteAccountContent(
         where: { proposerUserId: userId, spaceId: { notIn: spaceIds } },
       });
       await tx.thread.deleteMany({ where: privateRows });
+      // Nothing cascades from the member, so their own collections and lessons go here too.
+      await tx.collection.deleteMany({ where: privateRows });
+      await tx.taughtSkill.deleteMany({ where: privateRows });
     });
 
     // Bot deletion cleans these best-effort; here a failure fails the account deletion, and the
