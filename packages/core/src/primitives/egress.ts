@@ -1,4 +1,3 @@
-import { trimEndChars } from "@rakazo/contracts";
 import { parse } from "tldts";
 
 /**
@@ -71,7 +70,7 @@ const DOMAIN_IN_TEXT =
 export function sitesInText(text: string): Set<string> {
   const sites = new Set<string>();
   for (const [match] of text.matchAll(URL_IN_TEXT)) {
-    const site = urlSite(trimEndChars(match, ".,;:!?)]}*~"));
+    const site = urlSite(trimUrlEnd(match));
     if (site) sites.add(site);
   }
   // A link grants only its own host: a domain in its path or query is not one the person named.
@@ -85,6 +84,36 @@ export function sitesInText(text: string): Set<string> {
     if ((parsed.isIcann || parsed.isPrivate) && parsed.domain) sites.add(parsed.domain);
   }
   return sites;
+}
+
+function trimUrlEnd(match: string): string {
+  let openParens = 0;
+  let closeParens = 0;
+  let openBrackets = 0;
+  let closeBrackets = 0;
+  for (let i = 0; i < match.length; i += 1) {
+    const ch = match[i];
+    if (ch === "(") openParens += 1;
+    else if (ch === ")") closeParens += 1;
+    else if (ch === "[") openBrackets += 1;
+    else if (ch === "]") closeBrackets += 1;
+  }
+  let end = match.length;
+  while (end > 0) {
+    const ch = match[end - 1];
+    if (ch === ")" && closeParens > openParens) {
+      closeParens -= 1;
+      end -= 1;
+    } else if (ch === "]" && closeBrackets > openBrackets) {
+      closeBrackets -= 1;
+      end -= 1;
+    } else if (".,;:!?}*~".includes(ch)) {
+      end -= 1;
+    } else {
+      break;
+    }
+  }
+  return match.slice(0, end);
 }
 
 function httpUrl(input: string): URL | undefined {

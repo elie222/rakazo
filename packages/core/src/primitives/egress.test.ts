@@ -83,6 +83,12 @@ describe("sitesInText", () => {
     expect([...sitesInText("see https://example.com/a!!).")]).toEqual(["example.com"]);
   });
 
+  it("preserves closing brackets on bare IPv6 URLs while stripping outer punctuation", () => {
+    expect([...sitesInText("Check http://[2001:db8::1]")]).toEqual(["[2001:db8::1]"]);
+    expect([...sitesInText("Check https://[2001:db8::1].")]).toEqual(["[2001:db8::1]"]);
+    expect([...sitesInText("See [http://[2001:db8::1]]")]).toEqual(["[2001:db8::1]"]);
+  });
+
   it("stays fast on a link full of punctuation", () => {
     expectLinearTime(() => sitesInText(`https://example.com/${"!".repeat(200_000)}a`));
   });
