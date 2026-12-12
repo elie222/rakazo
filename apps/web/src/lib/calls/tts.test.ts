@@ -2,7 +2,7 @@ import { MAX_VOICE_AUDIO_BYTES, VOICE_RESPONSE_TIMEOUT_MS } from "@rakazo/core";
 import type { Deferred } from "@rakazo/core/test-async";
 import { deferred } from "@rakazo/core/test-async";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { localVoice } from "./device-voice.js";
+import { canUseDeviceOutput, localVoice } from "./device-voice.js";
 import { speechRate } from "./speech-rate-preference.js";
 import { Speaker } from "./tts.js";
 import { invalidateVoiceConsent } from "./voice-consent.js";
@@ -67,6 +67,20 @@ function stubAudio(play: (audio: { onended: (() => void) | null }) => Promise<vo
 }
 
 describe("Speaker", () => {
+  it("pairs included transcription with an installed voice only when synthesis is unavailable", () => {
+    const status = {
+      configured: true,
+      provider: "example",
+      transcribe: true,
+      ready: false,
+      voiceId: "default",
+    };
+    expect(canUseDeviceOutput(status, false)).toBe(true);
+    expect(canUseDeviceOutput(status, true)).toBe(false);
+    expect(canUseDeviceOutput({ ...status, voiceId: "" }, false)).toBe(false);
+    expect(canUseDeviceOutput({ ...status, ready: true }, false)).toBe(false);
+  });
+
   it("uses a local voice in the caller's language, never a remote or unrelated voice", () => {
     const remote = { lang: "en-US", localService: false, default: true } as SpeechSynthesisVoice;
     const local = { lang: "en-GB", localService: true, name: "Daniel" } as SpeechSynthesisVoice;

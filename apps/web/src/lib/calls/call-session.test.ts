@@ -16,7 +16,11 @@ import { recheckSessionOnUnauthorized, rpc } from "../query/rpc.js";
 import { callAutoLanguage } from "./call-language-preference.js";
 import { pickUp } from "./call-pickup.js";
 import { endCall, getSnapshot, startCall, toggleMute } from "./call-session";
-import { dictation, usesServerDictation } from "./dictation.js";
+import {
+  dictation as composerDictation,
+  callDictation as dictation,
+  usesServerDictation,
+} from "./dictation.js";
 import { speaker } from "./tts.js";
 
 // The macro compiles away in the app build; tests run the source, so tag the template as-is.
@@ -33,6 +37,12 @@ vi.mock("./call-pickup.js", () => ({
 vi.mock("./dictation.js", () => ({
   usesServerDictation: vi.fn(() => false),
   dictation: {
+    get state() {
+      return { status: "idle" };
+    },
+    stop: vi.fn(),
+  },
+  callDictation: {
     recording: false,
     recordingOrStarting: false,
     listen: vi.fn(async () => undefined),
@@ -134,6 +144,22 @@ describe("call session", () => {
       expect.objectContaining({ expectedThreadId: "private-1" }),
     );
     expect(getSnapshot()).toBeNull();
+  });
+
+  it("keeps submitted composer audio while a call uses its installed voice language", async () => {
+    vi.spyOn(composerDictation, "state", "get").mockReturnValue({
+      status: "transcribing",
+      transcript: "",
+    });
+    await answeredCall({
+      botId: "call-bot",
+      botName: "Ada",
+      transcribe: true,
+      deviceVoice: { lang: "fr-FR" } as SpeechSynthesisVoice,
+    });
+    expect(listen).toHaveBeenCalledWith(expect.objectContaining({ deviceLanguage: "fr-FR" }));
+    endCall();
+    expect(composerDictation.stop).not.toHaveBeenCalled();
   });
 
   it("starts listening for the bot on the call", async () => {

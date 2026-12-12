@@ -182,6 +182,7 @@ export class Dictation {
   /** Silence may end an endpoint turn: prior text, or energy in this recording. */
   private endpointArmed = false;
   private onFinal: ((text: string) => void) | null = null;
+  private deviceLanguage?: string;
   /** Mode of the running session: an endpoint turn reports back even without words. */
   private mode: DictationMode | null = null;
 
@@ -258,6 +259,7 @@ export class Dictation {
   async listen(opts: {
     mode: DictationMode;
     callId?: string;
+    deviceLanguage?: string;
     transcribe?: boolean;
     autoLanguage?: boolean;
     endpointMs?: number;
@@ -265,6 +267,7 @@ export class Dictation {
   }): Promise<void> {
     this.stop("replace");
     this.requestCallId = opts.callId;
+    this.deviceLanguage = opts.deviceLanguage;
     const mine = this.token;
     const spaceId = selectedSpaceId();
     if (opts.autoLanguage && opts.transcribe === false) {
@@ -320,7 +323,7 @@ export class Dictation {
     let live = true;
     rec.continuous = true;
     rec.interimResults = true;
-    rec.lang = recognitionLanguage();
+    rec.lang = this.deviceLanguage ?? recognitionLanguage();
     // Chrome numbers results per session, so a restart starts over: keep the earlier text.
     let carried = "";
     let sessionStartedAt = Date.now();
@@ -666,7 +669,9 @@ export class Dictation {
           body: JSON.stringify({
             audioBase64,
             mimeType: blob.type,
-            language: autoLanguage ? undefined : transcriptionLanguage(),
+            language: autoLanguage
+              ? undefined
+              : (this.deviceLanguage?.split("-")[0]?.toLowerCase() ?? transcriptionLanguage()),
             callId: requestCallId,
           }),
           signal: abort.signal,
@@ -709,6 +714,7 @@ export class Dictation {
 
   submitHold() {
     if (this.media && this.media.state !== "inactive") {
+      this.set({ status: "transcribing", transcript: this.snapshot.transcript });
       this.media.stop();
       return;
     }
@@ -757,3 +763,5 @@ function readTranscriptionBody(response: Response, signal: AbortSignal) {
 }
 
 export const dictation = new Dictation();
+// Starting or ending a call must not abort a submitted recording from another chat.
+export const callDictation = new Dictation();

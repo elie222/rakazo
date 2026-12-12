@@ -592,7 +592,7 @@ export class LocalStackController extends StackLifecycle {
     // A successful stop during either file read invalidates the probe result.
     const stopGeneration = this.stopGeneration;
     if (this.stopInFlight()) return false;
-    const env = await readPrivateFile(path.join(this.deps.stackDir, STACK_ENV_FILE), 1024 * 1024);
+    const env = await readPrivateFile(path.join(this.deps.stackDir, STACK_ENV_FILE), "whole");
     if (
       env === null ||
       (await readPrivateFile(path.join(this.deps.stackDir, STACK_HOST_CONFIG_FILE), 256)) !==

@@ -722,6 +722,8 @@ describe("LocalStackController", () => {
     const stack = controller();
     expect(await stack.matchesDesiredStack()).toBe(true);
     const file = path.join(root, "stack", STACK_ENV_FILE);
+    await appendFile(file, "\n# settings\n".repeat(100_000));
+    expect(await stack.matchesDesiredStack()).toBe(true);
     await appendFile(file, "\nPHONE_CALLS_ENABLED=false\n");
     expect(await stack.matchesDesiredStack()).toBe(false);
     expect((await stack.start()).phase).toBe("ready");

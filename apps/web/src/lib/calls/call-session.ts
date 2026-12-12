@@ -42,7 +42,11 @@ import { recheckSessionOnUnauthorized, rpc } from "../query/rpc.js";
 import { errorText } from "../query/user-error";
 import { callAutoLanguage } from "./call-language-preference.js";
 import { pickUp } from "./call-pickup.js";
-import { dictation, usesServerDictation } from "./dictation.js";
+import {
+  dictation as composerDictation,
+  callDictation as dictation,
+  usesServerDictation,
+} from "./dictation.js";
 import { speaker } from "./tts.js";
 
 /** `ringing` until the call picks up; the rest describe the conversation. */
@@ -139,7 +143,7 @@ const interim = createInterimBargeIn(() => {
 const watchers = new Set<() => void>();
 
 callAutoLanguage.subscribe(() => {
-  if (transcribe === false) return;
+  if (transcribe === false || deviceVoice) return;
   chosenAutoLanguage = callAutoLanguage.get();
   // A turn the old choice could not open (no transcription for it) opens with the new one.
   if (state?.phase === "listening" && !micOpen && chosenAutoLanguage !== autoLanguage) {
@@ -188,6 +192,7 @@ export function startCall(call: {
 }): void {
   if (leaving) return;
   endCall();
+  if (composerDictation.state.status === "listening") composerDictation.stop("cancel");
   prepareCallAudio();
   callId = call.answered?.callId ?? newClientId();
   const startedCallId = callId;
@@ -201,7 +206,8 @@ export function startCall(call: {
   });
   transcribe = call.transcribe;
   deviceVoice = call.deviceVoice;
-  autoLanguage = transcribe !== false && (call.autoLanguage ?? callAutoLanguage.get());
+  autoLanguage =
+    !deviceVoice && transcribe !== false && (call.autoLanguage ?? callAutoLanguage.get());
   chosenAutoLanguage = autoLanguage;
   spokenMemory.clear();
   replySpeech.clear();
@@ -366,6 +372,7 @@ export function sessionChangedUnderPage(): boolean {
 /** The session is already gone: end the call without a hang-up the old user can no longer send. */
 function endCallSignedOut(): void {
   sessionEpoch += 1;
+  composerDictation.stop("cancel");
   dropCall();
 }
 
@@ -390,6 +397,7 @@ function reloadForNewSession(): void {
  */
 export async function endCallBeforeSignOut(): Promise<void> {
   leaving = true;
+  composerDictation.stop("cancel");
   endCall();
   await callSends.closesSettled();
   sessionEpoch += 1;
@@ -635,6 +643,7 @@ async function openMic() {
   try {
     await dictation.listen({
       mode: "endpoint",
+      deviceLanguage: deviceVoice?.lang,
       callId,
       transcribe,
       ...(autoLanguage ? { autoLanguage } : {}),

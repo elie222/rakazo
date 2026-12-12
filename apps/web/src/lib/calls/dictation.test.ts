@@ -1297,6 +1297,13 @@ describe("Dictation web speech", () => {
     expect(instances[0]?.lang).toBe("nl-NL");
   });
 
+  it("keeps the call language when the browser language differs", async () => {
+    vi.stubGlobal("navigator", { language: "es-CL" });
+    const dictation = new Dictation();
+    await dictation.listen({ mode: "endpoint", deviceLanguage: "fr-FR", onFinal: vi.fn() });
+    expect(instances[0]?.lang).toBe("fr-FR");
+  });
+
   it("hears the browser's regional variant of the app's language", async () => {
     vi.stubGlobal("navigator", { language: "es-CL" });
 

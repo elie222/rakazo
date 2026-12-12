@@ -57,8 +57,11 @@ async function hasSavedSetup(userDataDir: string): Promise<boolean> {
   }
 }
 
-/** Reads a bounded regular file without accepting a final symlink. */
-export async function readPrivateFile(file: string, maxBytes: number): Promise<string | null> {
+/** Reads a regular file without accepting a final symlink. */
+export async function readPrivateFile(
+  file: string,
+  maxBytes: number | "whole",
+): Promise<string | null> {
   let handle: Awaited<ReturnType<typeof open>> | undefined;
   try {
     const before = await lstat(file);
@@ -67,6 +70,7 @@ export async function readPrivateFile(file: string, maxBytes: number): Promise<s
     const after = await handle.stat();
     if (!after.isFile() || before.dev !== after.dev || before.ino !== after.ino) return null;
 
+    if (maxBytes === "whole") return await handle.readFile("utf8");
     const buffer = Buffer.alloc(maxBytes + 1);
     let offset = 0;
     while (offset < buffer.byteLength) {

@@ -35,7 +35,8 @@ vi.mock("@rakazo/core", async (importOriginal) => ({
 }));
 vi.mock("../calls/call-pickup.js", () => ({ pickUp: vi.fn(async () => undefined) }));
 vi.mock("../calls/dictation.js", () => ({
-  dictation: { listen: mocks.listen, stop: mocks.stop, subscribe: () => () => undefined },
+  dictation: { state: { status: "idle" }, stop: vi.fn() },
+  callDictation: { listen: mocks.listen, stop: mocks.stop, subscribe: () => () => undefined },
   usesServerDictation: () => false,
 }));
 vi.mock("../calls/tts.js", () => ({
