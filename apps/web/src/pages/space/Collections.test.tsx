@@ -147,8 +147,19 @@ async function openListMenu(container: HTMLElement) {
   act(() => trigger!.click());
 }
 
+async function waitForElement<T extends Element>(find: () => T | null | undefined): Promise<T> {
+  return act(() =>
+    vi.waitFor(() => {
+      const element = find();
+      expect(element).toBeTruthy();
+      return element!;
+    }),
+  );
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
+  window.localStorage.clear();
   api.notifications.subscribe.mockReturnValue(
     (async function* () {
       await new Promise(() => {});
@@ -167,6 +178,58 @@ beforeEach(() => {
     ...record,
     archivedAt: "2026-01-02T00:00:00.000Z",
   });
+});
+
+it("opens the first CRM list directly on /app/collections and switches via the header menu", async () => {
+  api.collections.list.mockResolvedValue([collection, secondCollection]);
+  const view = mount("/app/collections");
+  await act(async () => {
+    await vi.waitFor(() => {
+      expect(view.container.textContent).toContain("Follow up with Acme");
+    });
+  });
+
+  const switcher = view.container.querySelector(
+    'h2 button[aria-label="CRM list: Deals"]',
+  ) as HTMLButtonElement | null;
+  expect(switcher?.textContent).toContain("Deals");
+
+  act(() => switcher!.click());
+
+  const contactsItem = Array.from(document.body.querySelectorAll('[role="menuitemradio"]')).find(
+    (el) => el.textContent?.includes("Contacts"),
+  ) as HTMLElement | undefined;
+  expect(contactsItem).toBeTruthy();
+
+  await act(async () => {
+    contactsItem!.click();
+    await flush();
+  });
+
+  expect(view.pathname()).toBe("/app/collections/col-2");
+
+  // Navigating back to /app/collections with the same cached list keeps the newly selected list.
+  view.navigate("/app/collections");
+  await act(async () => {
+    await vi.waitFor(() => {
+      const afterBackSwitcher = view.container.querySelector(
+        'h2 button[aria-label="CRM list: Contacts"]',
+      );
+      expect(afterBackSwitcher?.textContent).toContain("Contacts");
+    });
+  });
+  view.unmount();
+
+  const revisited = mount("/app/collections");
+  await act(async () => {
+    await vi.waitFor(() => {
+      const revisitedSwitcher = revisited.container.querySelector(
+        'h2 button[aria-label="CRM list: Contacts"]',
+      );
+      expect(revisitedSwitcher?.textContent).toContain("Contacts");
+    });
+  });
+  revisited.unmount();
 });
 
 it("deletes a CRM list after confirmation and redirects to the CRM index", async () => {
@@ -288,5 +351,100 @@ it("deletes a CRM record from the record detail sheet after confirmation", async
     archived: true,
   });
   expect(document.body.querySelector('[data-slot="sheet-content"]')).toBeNull();
+  view.unmount();
+});
+
+it("keeps commas and spaces while a list without set options is typed", async () => {
+  const tagged = {
+    ...collection,
+    fields: [...collection.fields, { id: "tags", name: "Tags", type: "multi_select" as const }],
+  };
+  api.collections.list.mockResolvedValue([tagged]);
+  api.collections.records.save.mockResolvedValue(record);
+  const view = mount();
+  const card = await waitForElement(() =>
+    Array.from(view.container.querySelectorAll("button")).find((el) =>
+      el.textContent?.includes("Follow up with Acme"),
+    ),
+  );
+  await act(async () => {
+    card.click();
+    await flush();
+  });
+  const edit = await waitForElement(() =>
+    Array.from(document.body.querySelectorAll("button")).find(
+      (el) => el.textContent?.trim() === "Edit",
+    ),
+  );
+  act(() => edit.click());
+
+  const input = await waitForElement(() =>
+    document.body.querySelector<HTMLInputElement>("#rec-field-tags"),
+  );
+  const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+  for (const key of "Key account, EU") {
+    act(() => {
+      setValue.call(input, input.value + key);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  }
+  expect(input.value).toBe("Key account, EU");
+
+  await act(async () => {
+    input.form!.requestSubmit();
+    await flush();
+  });
+  expect(api.collections.records.save).toHaveBeenCalledWith(
+    expect.objectContaining({ values: { tags: ["Key account", "EU"] } }),
+  );
+  view.unmount();
+});
+
+it("starts a new record empty after another list's record was cancelled", async () => {
+  api.collections.list.mockResolvedValue([
+    {
+      ...collection,
+      fields: [...collection.fields, { id: "amount", name: "Amount", type: "text" }],
+    },
+    secondCollection,
+  ]);
+  api.collections.records.save.mockResolvedValue(record);
+  const view = mount();
+  const press = async (label: string) => {
+    const button = await waitForElement(() =>
+      Array.from(document.body.querySelectorAll("button")).find(
+        (el) => el.textContent?.trim() === label,
+      ),
+    );
+    await act(async () => {
+      button.click();
+      await flush();
+    });
+  };
+  const field = (id: string) =>
+    waitForElement(() => document.body.querySelector<HTMLInputElement>(`#rec-field-${id}`));
+  const type = async (id: string, value: string) => {
+    const input = await field(id);
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  };
+
+  await press("New record");
+  await type("title", "Acme");
+  await type("amount", "500");
+  await press("Cancel");
+  view.navigate("/app/collections/col-2");
+  await act(flush);
+  await press("New record");
+  expect((await field("title")).value).toBe("");
+
+  await type("title", "Jane");
+  await press("Save");
+  expect(api.collections.records.save).toHaveBeenCalledWith({
+    collectionId: "col-2",
+    values: { title: "Jane" },
+  });
   view.unmount();
 });

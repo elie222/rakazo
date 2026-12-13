@@ -147,6 +147,7 @@ describe("acpAgentRuntime", () => {
     );
     expect(events.map((event) => event.type)).toEqual([
       "thinking",
+      "thinking_delta",
       "text",
       "tool",
       "turn",
@@ -252,6 +253,38 @@ describe("acpAgentRuntime", () => {
     expect(second).not.toContain("Earlier question");
     expect(second).not.toContain("[User]: hello");
     expect(second.endsWith("next")).toBe(true);
+  });
+
+  it("does not show a continued session older messages that a narrower history reaches", async () => {
+    const runtime = acpAgentRuntime(fallback, descriptor(), { accessCheck: allowed });
+    const threadId = `thread-${randomUUID()}`;
+    const window: AgentRunRequest["history"] = [
+      { id: "m3", role: "user", content: "Recent question" },
+      { id: "m4", role: "assistant", content: "Recent answer" },
+    ];
+
+    await collect(runtime, request({ threadId, history: window, sourceMessageId: "m5" }));
+    // An in-chat routine's history leaves some messages out, so its window starts further back.
+    await collect(
+      runtime,
+      request({
+        threadId,
+        prompt: "routine task",
+        history: [
+          { id: "m1", role: "user", content: "Old resolved question" },
+          { id: "m2", role: "assistant", content: "Old answer" },
+          ...window,
+          { id: "m5", role: "user", content: "hello" },
+          { id: "m6", role: "user", content: "A teammate's aside", speaker: "Sam" },
+        ],
+      }),
+    );
+
+    expect(requests("session/resume")).toHaveLength(1);
+    const second = promptText();
+    expect(second).not.toContain("Old resolved question");
+    expect(second).toContain("[Sam]: A teammate's aside");
+    expect(second.endsWith("routine task")).toBe(true);
   });
 
   it("ends with the limit message when a turn past its limit gives no answer", async () => {

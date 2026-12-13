@@ -3,6 +3,7 @@ import type { CollectionField, CollectionRecord } from "@rakazo/contracts";
 export function collectionRecordTitle(
   fields: readonly CollectionField[],
   record: Pick<CollectionRecord, "values">,
+  untitled: string,
 ): string {
   const primary = fields.find((f) => f.primary);
   const candidates = [
@@ -16,12 +17,17 @@ export function collectionRecordTitle(
       return candidate.trim();
     }
   }
-  return "Untitled";
+  return untitled;
 }
 
-export function formatFieldValue(field: CollectionField, value: unknown): string {
+export function formatFieldValue(
+  field: CollectionField,
+  value: unknown,
+  yes: string,
+  no: string,
+): string {
   if (value === undefined || value === null || value === "") return "";
-  if (field.type === "boolean") return value ? "Yes" : "No";
+  if (field.type === "boolean") return value ? yes : no;
   if (field.type === "select") {
     const str = String(value);
     return field.options?.find((opt) => opt.id === str)?.label ?? str;
@@ -74,6 +80,16 @@ export function monthGridDays(anchor: Date): Date[] {
   return Array.from({ length: 42 }, (_, index) => addDaysLocal(start, index));
 }
 
+/** The last day an entry covers. An end at midnight is exclusive: the entry ended the day before. */
+export function entryLastDay(startsAt: string, endsAt: string | null): Date {
+  const startDay = startOfDayLocal(new Date(startsAt));
+  if (!endsAt) return startDay;
+  const endDate = new Date(endsAt);
+  const endDay = startOfDayLocal(endDate);
+  const lastDay = endDate.getTime() === endDay.getTime() ? addDaysLocal(endDay, -1) : endDay;
+  return lastDay.getTime() > startDay.getTime() ? lastDay : startDay;
+}
+
 export function entryDayKeys(
   startsAt: string,
   endsAt: string | null,
@@ -83,22 +99,7 @@ export function entryDayKeys(
   const startDate = new Date(startsAt);
   if (Number.isNaN(startDate.getTime())) return [];
   const startDay = startOfDayLocal(startDate);
-  let lastDay = startDay;
-
-  if (endsAt) {
-    const endDate = new Date(endsAt);
-    if (!Number.isNaN(endDate.getTime()) && endDate.getTime() > startDay.getTime()) {
-      const endMidnight =
-        endDate.getHours() === 0 &&
-        endDate.getMinutes() === 0 &&
-        endDate.getSeconds() === 0 &&
-        endDate.getMilliseconds() === 0;
-      const candidate = endMidnight
-        ? addDaysLocal(startOfDayLocal(endDate), -1)
-        : startOfDayLocal(endDate);
-      if (candidate.getTime() > lastDay.getTime()) lastDay = candidate;
-    }
-  }
+  const lastDay = entryLastDay(startsAt, endsAt);
 
   const rangeStart = startOfDayLocal(rangeDays[0]!);
   const rangeEnd = startOfDayLocal(rangeDays[rangeDays.length - 1]!);

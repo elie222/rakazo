@@ -12,6 +12,7 @@ import { getLogger } from "@rakazo/logging";
 import { z } from "zod";
 import { aiRecipient } from "../models/ai-consent.js";
 import { declinedAiRecipientKeys } from "../models/model-ai-recipient.js";
+import { readModelCredential } from "../models/model-credential-read.js";
 import {
   modelProviderAllowed,
   modelProviderAllowlist,
@@ -144,7 +145,7 @@ async function connectionProvider(
     where: { id: connection.secretId, userId, spaceId: null },
   });
   if (!row) return undefined;
-  const plaintext = await deps.secretStore.load(row.ciphertext, row.id);
+  const plaintext = await readModelCredential(deps.secretStore, row.ciphertext, row.id, "media");
   let secret: ReturnType<typeof parseModelSecret>;
   try {
     secret = parseModelSecret(plaintext);

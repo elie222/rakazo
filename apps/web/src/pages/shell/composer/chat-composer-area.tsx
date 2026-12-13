@@ -36,6 +36,7 @@ export function ChatComposerArea({
   modelPicker,
   onBotSaved,
   phoneCallsEnabled,
+  voiceCall,
   dictationTranscribe,
   artifactTarget,
   mentionTargets,
@@ -61,16 +62,21 @@ export function ChatComposerArea({
   /** The model picker's keyboard state, or null when the composer shows no model. */
   modelPicker: Omit<
     ComponentProps<typeof ComposerModelPicker>,
-    "bot" | "disabled" | "onSaved" | "onConnect"
+    "bot" | "disabled" | "onSaved" | "onConnect" | "onConnectProvider"
   > | null;
   onBotSaved: (bot: Bot) => void;
   phoneCallsEnabled: boolean;
+  voiceCall: ComposerProps["voiceCall"];
   dictationTranscribe: boolean | undefined;
   artifactTarget: ArtifactTarget;
   mentionTargets: ComposerProps["mentionTargets"];
   agentSkills: AgentSkillCatalogEntry[];
   onSlashOpen: () => void;
-  openSettings: (section: SettingsSection) => void;
+  openSettings: (
+    section: SettingsSection,
+    spaceId?: string | null,
+    provider?: string | null,
+  ) => void;
   openChatSettings: (kind: "bot" | "group", id: string) => void;
   setPanel: (panel: Panel) => void;
   setModelFocusRequest: (request: number) => void;
@@ -110,6 +116,7 @@ export function ChatComposerArea({
               disabled={recordingSkill}
               {...modelPicker}
               onConnect={() => openSettings("models")}
+              onConnectProvider={(provider) => openSettings("models", null, provider)}
               onSaved={onBotSaved}
             />
           ) : undefined
@@ -148,6 +155,7 @@ export function ChatComposerArea({
         onSend={composer.sendMessage}
         onStop={composer.stopRun}
         phoneCallsEnabled={phoneCallsEnabled}
+        voiceCall={voiceCall}
         dictationTranscribe={dictationTranscribe}
         artifactTarget={artifactTarget}
         replyTarget={replyTarget}

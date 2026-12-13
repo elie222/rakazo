@@ -11,7 +11,7 @@ const actor: Actor = {
 };
 
 describe("pinPage realtime signal", () => {
-  it("signals pages subscribers when pinPage changes pinnedAt", async () => {
+  it("signals pages and pins subscribers when pinPage adds a pin", async () => {
     const publishSpaceChange = vi.fn(async () => {});
     const row = {
       id: "page-1",
@@ -20,17 +20,17 @@ describe("pinPage realtime signal", () => {
       groupId: null,
       visibility: "private",
       currentVersion: 1,
-      pinnedAt: null,
+      sidebarPins: [],
       createdAt: new Date(0),
       updatedAt: new Date(0),
     };
     const tx = {
+      $queryRaw: vi.fn(async () => [{ id: "page-1" }]),
       page: {
         findUniqueOrThrow: vi.fn(async () => row),
-        update: vi.fn(async () => ({ ...row, pinnedAt: new Date(1000) })),
+        updateMany: vi.fn(async () => ({ count: 1 })),
       },
       sidebarPin: {
-        findUnique: vi.fn(async () => null),
         count: vi.fn(async () => 0),
         findFirst: vi.fn(async () => null),
         create: vi.fn(async () => ({ id: "pin-1" })),

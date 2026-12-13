@@ -46,7 +46,7 @@ export function usePaletteActions({
   openSettings: (section: SettingsSection) => void;
 }): CommandPaletteAction[] {
   const { t } = useLingui();
-  const settingsNavItems = useSettingsNavItems({
+  const { navItems } = useSettingsNavItems({
     messaging: messagingEnabled,
     wallet: Boolean(me?.paymentWalletProvider),
     computer: me?.computerSettingsEnabled === true && computersAreUnavailable(me?.sandboxProvider),
@@ -115,9 +115,10 @@ export function usePaletteActions({
       icon: ScrollText,
       onSelect: () => setOverlay({ kind: "skills" }),
     },
-    ...settingsNavItems.map(({ id, label, icon }) => ({
+    ...navItems.map(({ id, label, icon, keywords }) => ({
       id: `settings-${id}`,
       label: t`Settings: ${label}`,
+      keywords,
       icon,
       onSelect: () => openSettings(id),
     })),

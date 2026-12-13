@@ -78,7 +78,6 @@ export function AppOverlays({
           activeBotId={activeBotId}
           onClose={() => setOverlay(null)}
           onOpenMcp={() => setOverlay({ kind: "mcp" })}
-          onOpenTemplates={openTemplates}
           onOpenMessaging={
             messagingEnabled
               ? () => setOverlay({ kind: "settings", section: "messaging", spaceId: null })
@@ -207,7 +206,9 @@ export function SettingsOverlays({
           }}
           email={user?.email}
           section={overlay.section}
-          onSectionChange={(section) => setOverlay({ ...overlay, section })}
+          initialModelProvider={overlay.provider}
+          onClearInitialModelProvider={() => setOverlay({ ...overlay, provider: null })}
+          onSectionChange={(section) => setOverlay({ ...overlay, section, provider: null })}
           billingEnabled={bootstrapMe?.billingEnabled === true}
           sandboxProvider={bootstrapMe?.sandboxProvider}
           computerSettingsEnabled={bootstrapMe?.computerSettingsEnabled === true}

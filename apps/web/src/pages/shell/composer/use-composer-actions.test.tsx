@@ -6,7 +6,11 @@ import { THREAD_MESSAGE_TEXT_MAX_LENGTH } from "@rakazo/contracts";
 import { deferred, flush as flushTimer } from "@rakazo/core/test-async";
 import { act } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { composerHoldsUnsavedWork } from "../../../lib/composer/composer-draft";
+import {
+  clearComposerDrafts,
+  composerHoldsUnsavedWork,
+  forgetUnsavedDrafts,
+} from "../../../lib/composer/composer-draft";
 import { uploadArtifactFile } from "../../../lib/pages/artifact-open";
 import type { PageSession } from "../../../lib/pages/pages";
 import { createPageSession } from "../../../lib/pages/pages";
@@ -201,11 +205,14 @@ it("discards a deleted chat's attachments with their previews and unsaved-work f
   try {
     act(() => void latest.onAttachmentPick([file]));
     expect(composerHoldsUnsavedWork()).toBe(true);
+    forgetUnsavedDrafts({ botId: "bot-1" });
     act(() => latest.discardThreadAttachments("bot-1"));
+    act(() => void latest.onAttachmentPick([file]));
     expect(latest.activePendingAttachments).toEqual([]);
     expect(revoke).toHaveBeenCalledWith("blob:preview-a");
     expect(composerHoldsUnsavedWork()).toBe(false);
   } finally {
+    clearComposerDrafts();
     create.mockRestore();
     revoke.mockRestore();
   }
@@ -456,9 +463,12 @@ it("asks the chat to follow on submit, before the send lands", async () => {
     sent = latest.sendMessage("hello", [], "nonce-1");
   });
   expect(latest.sentCount).toBe(1);
+  expect(latest.pendingSendBotId).toBe("bot-1");
   finishSend();
   await act(async () => void (await sent));
   expect(latest.sentCount).toBe(1);
+  expect(latest.pendingSendBotId).toBeUndefined();
+  expect(latest.sentRunIds.current.has("run-1")).toBe(true);
 
   rpc.threads.sendWithRoutines.mockResolvedValue({ routineRunIds: ["routine-run"] });
   expect(await send("@digest", [digest])).toBe(true);

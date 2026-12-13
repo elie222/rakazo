@@ -500,7 +500,10 @@ describe("shared role editor", () => {
     );
     saved = { primary: { ...chat, thinkingLevel: "high" }, backups: [jev] };
     await render({ thinking: true });
-    expect(container.textContent).toContain("Thinking: High");
+    expect(container.querySelector('button[aria-label="Thinking: High (Chat)"]')?.textContent).toBe(
+      "High",
+    );
+    expect(container.textContent).not.toContain("Thinking:");
     await menu("Chat", "Manage provider");
     expect(onManage).toHaveBeenCalledWith("openrouter", "key");
     expect(
@@ -534,9 +537,11 @@ describe("shared role editor", () => {
     );
     saved = { primary: jev, backups: [chat] };
     await render({ thinking: true });
-    expect(container.querySelector('[data-testid="model-role-row-2"]')?.textContent).toContain(
-      "Thinking: Default",
+    const row = container.querySelector('[data-testid="model-role-row-2"]');
+    expect(row?.querySelector('button[aria-label="Thinking: High (Chat)"]')?.textContent).toBe(
+      "High",
     );
+    expect(row?.textContent).not.toContain("Default");
     await pickThinking("Chat", "Low");
     expect(api.setRole).toHaveBeenLastCalledWith(
       {

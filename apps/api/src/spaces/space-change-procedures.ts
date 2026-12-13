@@ -13,6 +13,7 @@ const SPACE_CHANGE_PROCEDURES: Record<string, readonly SpaceChangeKind[]> = {
   "routines.update": ["routines"],
   "routines.remove": ["routines"],
   "routines.testRun": ["runs"],
+  "routines.runFromPage": ["runs"],
   // These can queue a run.
   "threads.sendWithRoutines": ["runs"],
   "threads.react": ["runs"],
@@ -22,6 +23,7 @@ const SPACE_CHANGE_PROCEDURES: Record<string, readonly SpaceChangeKind[]> = {
   "threads.followUp": ["runs"],
   "skills.testRun": ["runs"],
   // Activity leaves out archived bots.
+  "bots.setAccess": ["runs", "routines", "artifacts", "memory"],
   "bots.restore": ["runs", "routines"],
   "bots.remove": ["runs", "routines"],
 };

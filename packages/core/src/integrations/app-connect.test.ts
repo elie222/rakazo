@@ -6,8 +6,10 @@ import {
   appConnectedInput,
   appConnectLabel,
   connectedAppBlock,
+  findOAuthSetupServer,
   matchAppCatalog,
 } from "./app-connect.js";
+import { mcpEndpointRequiresOAuthClient } from "./mcp-oauth-issuers.js";
 
 const entry: ConnectionCatalogItem = {
   connectorId: "catalog",
@@ -66,5 +68,36 @@ describe("appConnectLabel", () => {
       ConnectionLabelSchema.safeParse(appConnectLabel({ ...card, name: "B".repeat(200) })).success,
     ).toBe(true);
     expect(appConnectLabel({ ...card, name: " " })).toBe(card.provider);
+  });
+});
+
+describe("findOAuthSetupServer", () => {
+  it("matches the enabled manageable base server by normalized endpoint", () => {
+    const gmail = {
+      id: "srv-gmail",
+      endpoint: "https://gmailmcp.googleapis.com/mcp/v1",
+      enabled: true,
+      accountOfId: null,
+      manageable: true,
+    };
+    const disabled = { ...gmail, id: "srv-disabled", enabled: false };
+    const subAccount = { ...gmail, id: "srv-account", accountOfId: "srv-gmail" };
+    const readOnlyOrg = { ...gmail, id: "srv-org", manageable: false };
+    expect(
+      findOAuthSetupServer(
+        [disabled, subAccount, readOnlyOrg, gmail],
+        "https://gmailmcp.googleapis.com/mcp/v1",
+      ),
+    ).toBe(gmail);
+    expect(
+      findOAuthSetupServer([disabled, subAccount, readOnlyOrg], gmail.endpoint),
+    ).toBeUndefined();
+  });
+
+  it("identifies known pre-registered OAuth MCP endpoints", () => {
+    expect(mcpEndpointRequiresOAuthClient("https://gmailmcp.googleapis.com/mcp/v1")).toBe(true);
+    expect(mcpEndpointRequiresOAuthClient("https://mcp.slack.com/mcp")).toBe(true);
+    expect(mcpEndpointRequiresOAuthClient("https://mcp.stripe.com")).toBe(false);
+    expect(mcpEndpointRequiresOAuthClient("http://gmailmcp.googleapis.com/mcp/v1")).toBe(false);
   });
 });

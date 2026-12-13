@@ -1123,13 +1123,13 @@ it.each([
       root.render(<SpaceRpcProvider spaceId={bound}>{overlay()}</SpaceRpcProvider>),
     );
     await vi.waitFor(() => expect(button("Ada")).toBeDefined());
-    await vi.waitFor(() => expect(button("Acme")).toBeDefined());
-    expect(button("Globex")).toBeUndefined();
+    await vi.waitFor(() => expect(button("Everyone in Acme Organization")).toBeDefined());
+    expect(button("Everyone in Globex Organization")).toBeUndefined();
     await act(async () => {
       type("#mcp-name", "docs");
       type("#mcp-endpoint", "https://mcp.example.test/mcp");
     });
-    await act(async () => button("Acme")?.click());
+    await act(async () => button("Everyone in Acme Organization")?.click());
     // Every agent can use an organization server, so there is no agent choice.
     expect(button("Ada")).toBeUndefined();
     await act(async () => button("Add server")?.click());

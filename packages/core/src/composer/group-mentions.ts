@@ -201,10 +201,13 @@ export function mentionedGroupBotIds(input: GroupTargetInput): string[] {
   return [...targetIds];
 }
 
-/** Named members wake; a message that names nobody reaches every member. */
-export function resolveGroupTargetBotIds(input: GroupTargetInput): string[] {
+/** Explicit targets win over replies. Only an untargeted broadcast lets every member stay silent. */
+export function resolveGroupTargets(input: GroupTargetInput, replied?: string) {
   const mentioned = mentionedGroupBotIds(input);
-  return mentioned.length > 0 ? mentioned : input.members.map((member) => member.id);
+  if (mentioned.length) return { botIds: mentioned, namesNobody: false };
+  if (replied && input.members.some((member) => member.id === replied))
+    return { botIds: [replied], namesNobody: false };
+  return { botIds: input.members.map((member) => member.id), namesNobody: true };
 }
 
 export function inferHandoffTargetName(prompt: string): string | undefined {

@@ -199,6 +199,57 @@ function mcpFetch(
 }
 
 describe("MCP connector session cache", () => {
+  it("reads an app's view again when a request-mode server forgot the session", async () => {
+    const state = { failNext: false, initializations: 0 };
+    const legacy = mcpFetch(state);
+    let reads = 0;
+    vi.stubGlobal("fetch", async (input: string | URL | Request, init?: RequestInit) => {
+      const message = init?.method === "POST" ? await new Response(init.body).json() : undefined;
+      const reply = (result: unknown) => Response.json({ jsonrpc: "2.0", id: message.id, result });
+      if (message?.method === "server/discover")
+        return reply({ supportedVersions: ["2026-07-28"] });
+      if (message?.method !== "resources/read") return legacy(input, init);
+      reads += 1;
+      if (reads === 1) return new Response("Session not found", { status: 404 });
+      return reply({
+        contents: [{ uri: "ui://demo/view", mimeType: "text/html;profile=mcp-app", text: "<p/>" }],
+      });
+    });
+    const prisma = {
+      spacePolicy: { findUnique: async () => null },
+      mcpServer: NO_SHARED_SERVERS,
+      botMcpServer: { findFirst: vi.fn(async () => ASSIGNMENT) },
+    };
+    const connector = new McpConnector(prisma as never, {} as never, { network: TEST_NETWORK });
+    try {
+      const events: unknown[] = [];
+      for await (const event of connector.execute(
+        {
+          tool: "mcp__demo__echo",
+          args: {},
+          withApp: true,
+          route: {
+            connectorId: "mcp",
+            resourceId: SERVER.id,
+            toolName: "echo",
+            appResourceUri: "ui://demo/view",
+          },
+        } as never,
+        {
+          spaceId: "w1",
+          userId: "u1",
+          botId: "bot-1",
+          signal: new AbortController().signal,
+        } as never,
+      ))
+        events.push(event);
+      expect(events).toMatchObject([{ type: "result" }, { type: "app" }]);
+      expect(state.initializations).toBe(2);
+    } finally {
+      await connector.close();
+    }
+  });
+
   it.each([
     "revision",
     "discovery failure",
@@ -687,7 +738,7 @@ describe("MCP connector session cache", () => {
       },
       secret: { findFirst: vi.fn(async () => ({ id: record.id, ciphertext: record.ref })) },
     };
-    // Health writes succeed, so the only log lines are the ones this test is about.
+    // Health writes succeed, so they don't add unrelated failure logs.
     Object.assign(prisma, {
       mcpServer: { ...NO_SHARED_SERVERS, updateMany: vi.fn(async () => ({ count: 1 })) },
     });
@@ -712,7 +763,7 @@ describe("MCP connector session cache", () => {
       }
       expect(events).toMatchObject([{ type: "result" }]);
       expect(state.initializations).toBe(1);
-      expect(sink.events).toHaveLength(2);
+      expect(sink.events.filter((event) => event.level !== "info")).toHaveLength(2);
       const log = JSON.stringify(sink.events);
       expect(log).toContain("MCP secret revalidation failed");
       expect(log).not.toContain("private response value");

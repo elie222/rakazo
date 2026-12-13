@@ -30,6 +30,9 @@ contextBridge.exposeInMainWorld("rakazoDesktop", {
     get: () => ipcRenderer.invoke("desktop.appIcon.get"),
     set: (icon) => ipcRenderer.invoke("desktop.appIcon.set", icon),
   },
+  appearance: {
+    set: (preference) => ipcRenderer.invoke("desktop.appearance.set", preference),
+  },
   badge: {
     set: (count) => ipcRenderer.invoke("desktop.badge.set", count),
   },
@@ -56,6 +59,7 @@ contextBridge.exposeInMainWorld("rakazoDesktop", {
   server: {
     change: () => ipcRenderer.invoke("desktop.server.change"),
     saved: () => ipcRenderer.invoke("desktop.server.saved"),
+    openWindow: (serverUrl) => ipcRenderer.invoke("desktop.server.openWindow", serverUrl),
     switch: (serverUrl) => ipcRenderer.invoke("desktop.server.switch", serverUrl),
   },
   settings: {
@@ -155,6 +159,11 @@ contextBridge.exposeInMainWorld("rakazoDesktop", {
           open: (authorizationUrl, nonce) =>
             ipcRenderer.invoke("desktop.sso.open", authorizationUrl, nonce),
           cancel: (nonce) => ipcRenderer.invoke("desktop.sso.cancel", nonce),
+          onCallback: (listener) => {
+            const handler = (_event, nonce) => listener(nonce);
+            ipcRenderer.on("desktop.sso.callback", handler);
+            return () => ipcRenderer.off("desktop.sso.callback", handler);
+          },
           onComplete: (listener) => {
             // The IpcRendererEvent stays in the preload: the renderer only sees the result.
             const handler = (_event, result) => listener(result);
@@ -166,6 +175,13 @@ contextBridge.exposeInMainWorld("rakazoDesktop", {
     : {}),
   mcpBrowser: {
     clear: (serverId) => ipcRenderer.invoke("desktop.mcpBrowser.clear", serverId),
+    ...(process.argv.includes("--rakazo-sso-browser")
+      ? {
+          open: (serverId, authorizationUrl, sessionId) =>
+            ipcRenderer.invoke("desktop.mcpBrowser.open", serverId, authorizationUrl, sessionId),
+          cancel: (sessionId) => ipcRenderer.invoke("desktop.mcpBrowser.cancel", sessionId),
+        }
+      : {}),
     onOAuthCallback: (listener) => {
       // The IpcRendererEvent stays in the preload: the renderer only sees the code.
       const handler = (_event, callback) => listener(callback);

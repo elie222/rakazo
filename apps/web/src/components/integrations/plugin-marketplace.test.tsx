@@ -708,4 +708,25 @@ describe("integration fallback icons", () => {
     expect(initials).toHaveLength(2);
     for (const initial of initials) expect(initial.getAttribute("aria-hidden")).toBe("true");
   });
+
+  it("opens the same destination from both a connected CatalogTile card and its Added button", async () => {
+    const item = { connectorId: "composio", slug: "postiz", name: "Postiz" } as never;
+    const onOpenApp = vi.fn();
+    const onOpenDetail = vi.fn();
+    const context = {
+      connections: { connections: [], itemConnected: () => true, pending: null, connect: vi.fn() },
+      pluginForApp: new Map(),
+      onOpenApp,
+      onOpenDetail,
+    } as unknown as TileContext;
+    await act(async () =>
+      root.render(<CatalogTile item={item} label="Postiz" context={context} />),
+    );
+    const [card, added] = [...container.querySelectorAll("button")];
+    expect(added?.getAttribute("aria-label")).toBe("Added: Postiz");
+    await act(async () => card?.click());
+    await act(async () => added?.click());
+    expect(onOpenApp).toHaveBeenCalledTimes(2);
+    expect(onOpenDetail).not.toHaveBeenCalled();
+  });
 });

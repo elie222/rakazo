@@ -6,6 +6,7 @@ export const IT_MESSAGES: Record<string, string> = {
   "Revoke Local Computer Access": "Revoca accesso al computer locale",
   "Change Rakazo Server…": "Cambia server Rakazo…",
   "Switch Server": "Cambia server",
+  "Open Server in New Window": "Apri server in una nuova finestra",
   "Add Server…": "Aggiungi server…",
   "Hide {name}": "Nascondi {name}",
   "Hide Others": "Nascondi altre",
@@ -203,6 +204,8 @@ export const IT_MESSAGES: Record<string, string> = {
     "I servizi di Rakazo non si sono avviati. Controlla l'output qui sotto e riprova.",
   "The stack started but the web app did not answer. Retry, and check the output below.":
     "Lo stack è stato avviato ma l'app web non ha risposto. Riprova e controlla l'output qui sotto.",
+  "Check that the desktop stack’s .env file is readable and no larger than 4 MiB, then retry.":
+    "Verifica che il file .env dello stack locale dell’app desktop sia leggibile e non superi i 4 MiB, poi riprova.",
   "Could not prepare the local stack. Retry.": "Impossibile preparare lo stack locale. Riprova.",
   "Could not stop the local stack. Check that Docker is running, then try again.":
     "Impossibile arrestare lo stack locale. Verifica che Docker sia in esecuzione e riprova.",
