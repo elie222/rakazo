@@ -1,13 +1,19 @@
-import { MemoryRevisionConflictError } from "@rakazo/adapter-kit";
+import { MemoryDocumentLimitError, MemoryRevisionConflictError } from "@rakazo/adapter-kit";
 import {
   HistoryReadInputSchema,
   HistorySearchInputSchema,
   isDeletableMemoryDocument,
+  isOverlongSharedProjectPagePath,
+  isSharedProjectPagePath,
   MEMORY_ARCHIVE_PATH,
   MEMORY_INDEX_PATH,
   MEMORY_SUGGESTION_MAX_LENGTH,
+  memoryMaxBytes,
+  SHARED_MEMORY_MAX_DOCUMENTS,
+  SHARED_PROJECT_PAGE_MAX_PATH_LENGTH,
 } from "@rakazo/contracts";
 import { escapePromptData, REDACTED_MARKER, redactedRanges, redactSecrets } from "@rakazo/core";
+import { botMemoryMaxBytes } from "@rakazo/core/node/bot-memory-limit";
 import {
   canManageBotConversationMode,
   createMemorySuggestion,
@@ -243,22 +249,39 @@ export const memoryTools: ToolHandlers = {
         ? { scope: "member" as const, botId: bot.id, memberUserId: member }
         : { scope: "bot" as const, botId: bot.id };
     // A save may edit any document the memory already has, such as an imported one. A path it
-    // does not have means the index: a save never creates a document, so models cannot
-    // invent file names to get past the size cap.
+    // does not have means the index, so models cannot invent file names to get past the size
+    // cap. The one exception is a shared project page, and only up to a fixed number of pages.
     const requested = parsed.data.path?.trim() || MEMORY_INDEX_PATH;
     if (requested === MEMORY_ARCHIVE_PATH) return call.finish({ error: ARCHIVE_EDIT_REFUSAL });
+    const startsProjectPage = owner.scope === "user" && isSharedProjectPagePath(requested);
     const read = (path: string) => deps.memory.read({ ...owner, path }, context);
     // A concurrent save changes the revision, so re-read and apply the edit again.
     for (let attempt = 1; ; attempt += 1) {
       let snapshot = await read(requested);
-      if (!snapshot.documents[0] && requested !== MEMORY_INDEX_PATH)
-        snapshot = await read(MEMORY_INDEX_PATH);
+      let path = requested;
+      const documentLimitError = (count: number) => ({
+        error: `Shared memory already has ${count} documents, the most a bot may start, so ${requested} was not created and nothing was saved. Add to an existing page, or ask the user to delete one.`,
+      });
+      if (!snapshot.documents[0] && requested !== MEMORY_INDEX_PATH) {
+        if (owner.scope === "user" && isOverlongSharedProjectPagePath(requested)) {
+          return call.finish({
+            error: `Project page path is too long (maximum ${SHARED_PROJECT_PAGE_MAX_PATH_LENGTH} characters); use a shorter projects/<name>.md name.`,
+          });
+        }
+        if (startsProjectPage) {
+          const pages = (await deps.memory.read(owner, context)).documents.length;
+          if (pages >= SHARED_MEMORY_MAX_DOCUMENTS) return call.finish(documentLimitError(pages));
+        } else {
+          snapshot = await read(MEMORY_INDEX_PATH);
+          path = MEMORY_INDEX_PATH;
+        }
+      }
       const existing = snapshot.documents[0];
-      const path = existing?.path ?? MEMORY_INDEX_PATH;
+      path = existing?.path ?? path;
       const edit = editMemory(
         existing?.content ?? "",
         operations,
-        undefined,
+        memoryMaxBytes(owner.scope, path, botMemoryMaxBytes()),
         errorLines(ctx, existing?.content ?? ""),
       );
       if ("error" in edit) return call.finish(edit);
@@ -273,6 +296,7 @@ export const memoryTools: ToolHandlers = {
       // Without this, a model reads the unchanged add as a new copy and deletes the original.
       const result = {
         ok: true,
+        ...(owner.scope === "user" && path !== requested && { path }),
         ...(alreadySaved && {
           alreadySaved,
           note: ALREADY_SAVED_NOTE,
@@ -292,6 +316,9 @@ export const memoryTools: ToolHandlers = {
             path,
             content,
             expectedRevision: existing?.revision ?? 0,
+            ...(startsProjectPage && !existing
+              ? { maxDocuments: SHARED_MEMORY_MAX_DOCUMENTS }
+              : {}),
             sourceRunId: runId,
             sourceThreadId: thread.id,
           },
@@ -299,6 +326,9 @@ export const memoryTools: ToolHandlers = {
         );
         return call.finish(result);
       } catch (error) {
+        if (error instanceof MemoryDocumentLimitError) {
+          return call.finish(documentLimitError(error.count));
+        }
         if (!(error instanceof MemoryRevisionConflictError) || attempt >= 3) throw error;
       }
     }

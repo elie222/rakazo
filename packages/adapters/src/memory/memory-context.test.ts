@@ -447,6 +447,20 @@ describe("memory prompt budget", () => {
     );
   });
 
+  it("shows shared pages against their own limits", () => {
+    const { text } = buildAgentMemoryPrompt([
+      doc("user", "MEMORY.md", "x".repeat(5000), 2, NEW),
+      doc("user", "projects/website-redesign.md", "y".repeat(100), 1, NEW),
+      doc("user", "team.md", "z", 1, NEW),
+    ]);
+
+    expect(text).toContain("## Shared memory: MEMORY.md (revision 2, 5000 of 8192 bytes)");
+    expect(text).toContain(
+      "## Shared memory: projects/website-redesign.md (revision 1, 100 of 4096 bytes)",
+    );
+    expect(text).toContain("## Shared memory: team.md (revision 1)");
+  });
+
   it("renders empty private memory as a heading and reports it accurately", () => {
     const { text, plan } = buildAgentMemoryPrompt([
       doc("bot", "MEMORY.md", "", 1, OLD),

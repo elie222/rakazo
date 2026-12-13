@@ -1,5 +1,5 @@
 import type { AdapterContext } from "@rakazo/adapter-kit";
-import { MemoryRevisionConflictError } from "@rakazo/adapter-kit";
+import { MemoryDocumentLimitError, MemoryRevisionConflictError } from "@rakazo/adapter-kit";
 import { describe, expect, it, vi } from "vitest";
 import { MarkdownMemoryStore } from "./index.js";
 
@@ -95,5 +95,59 @@ describe("saving over a newer revision", () => {
         context,
       ),
     ).rejects.toBeInstanceOf(MemoryRevisionConflictError);
+  });
+
+  it("refuses creating a new document once maxDocuments is reached", async () => {
+    const create = vi.fn();
+    const tx = {
+      memoryDocument: {
+        findFirst: vi.fn().mockResolvedValue(null),
+        count: vi.fn().mockResolvedValue(16),
+        create,
+      },
+    };
+    const limited = new MarkdownMemoryStore({
+      $transaction: vi.fn(async (fn: (client: typeof tx) => unknown) => fn(tx)),
+    } as never);
+    await expect(
+      limited.commit(
+        { scope: "user", path: "projects/alpha.md", content: "# Alpha", maxDocuments: 16 },
+        context,
+      ),
+    ).rejects.toBeInstanceOf(MemoryDocumentLimitError);
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it("allows editing an existing document even when maxDocuments is reached", async () => {
+    const count = vi.fn();
+    const tx = {
+      memoryDocument: {
+        findFirst: vi.fn().mockResolvedValue({ id: "m", revision: 1 }),
+        count,
+        update: vi.fn().mockResolvedValue({
+          id: "m",
+          path: "projects/alpha.md",
+          revision: 2,
+          content: "updated",
+        }),
+      },
+      memoryRevision: { create: vi.fn().mockResolvedValue({}) },
+    };
+    const limited = new MarkdownMemoryStore({
+      $transaction: vi.fn(async (fn: (client: typeof tx) => unknown) => fn(tx)),
+    } as never);
+    await expect(
+      limited.commit(
+        {
+          scope: "user",
+          path: "projects/alpha.md",
+          content: "updated",
+          expectedRevision: 1,
+          maxDocuments: 16,
+        },
+        context,
+      ),
+    ).resolves.toMatchObject({ revision: 2 });
+    expect(count).not.toHaveBeenCalled();
   });
 });

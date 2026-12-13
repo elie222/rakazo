@@ -1,5 +1,5 @@
 import type { MemoryPromptBudget, MemoryPromptDocumentUse } from "@rakazo/contracts";
-import { MEMORY_INDEX_PATH } from "@rakazo/contracts";
+import { isSharedProjectPagePath, MEMORY_INDEX_PATH, memoryMaxBytes } from "@rakazo/contracts";
 import { byteLength, escapePromptData, truncateUtf8 } from "@rakazo/core";
 import { botMemoryMaxBytes } from "@rakazo/core/node/bot-memory-limit";
 
@@ -42,8 +42,7 @@ export const ARCHIVE_NARROW_TRUNCATED_NOTE = `${ARCHIVE_INACTIVE_NOTE} Results w
 const NEARLY_FULL_FREE_BYTES = 512;
 
 // The bot sees how full its memory is, so it tidies before a save is refused.
-function memoryUsage(used: number) {
-  const limit = botMemoryMaxBytes();
+function memoryUsage(used: number, limit: number) {
   const usage = `, ${used} of ${limit} bytes`;
   return limit - used < NEARLY_FULL_FREE_BYTES
     ? `${usage}, nearly full: make room in the same remember call by rewriting any dated history, all of it, as how things now stand, removing what ended or is outdated and merging duplicates, never by abbreviating`
@@ -87,7 +86,13 @@ export function buildAgentMemoryPrompt(
       continue;
     }
     const usage =
-      document.path === MEMORY_INDEX_PATH ? memoryUsage(byteLength(document.content)) : "";
+      document.path === MEMORY_INDEX_PATH ||
+      (document.scope === "user" && isSharedProjectPagePath(document.path))
+        ? memoryUsage(
+            byteLength(document.content),
+            memoryMaxBytes(document.scope, document.path, botMemoryMaxBytes()),
+          )
+        : "";
     const heading = `${sections.length === 0 ? "" : "\n\n"}## ${SCOPE_LABELS[document.scope]}: ${escapePromptData(document.path)} (revision ${document.revision}${usage})\n`;
     const headingBytes = byteLength(heading);
     if (headingBytes > remainingBytes) {

@@ -44,6 +44,14 @@ export class MemoryRevisionConflictError extends Error {
   }
 }
 
+/** Creating a new document would exceed the scope's document limit. */
+export class MemoryDocumentLimitError extends Error {
+  constructor(readonly count: number) {
+    super(`Memory already has ${count} documents.`);
+    this.name = "MemoryDocumentLimitError";
+  }
+}
+
 export interface MemoryEditContext extends AdapterContext {
   /** A person editing shared bot memory through settings, rather than a run writing its own memory. */
   manualEdit?: boolean;
@@ -57,6 +65,8 @@ export interface MemoryCommitRequest {
   content: string;
   /** When set, commit fails if the live document revision is no longer this value. */
   expectedRevision?: number;
+  /** When set, creating a new document fails if the scope already holds at least this many. */
+  maxDocuments?: number;
   sourceRunId?: string;
   sourceThreadId?: string;
 }
