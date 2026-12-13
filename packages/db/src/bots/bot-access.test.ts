@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { IsolationError } from "../database/scope.js";
 import {
   botAccessOf,
   botSpaceRoleOf,
@@ -7,6 +8,7 @@ import {
   visibleBotSql,
   visibleBotWhere,
 } from "./bot-access.js";
+import { assertCanChangeBot } from "./member-threads.js";
 
 describe("bot-access pure helpers", () => {
   it("normalizes access and spaceRole defaults", () => {
@@ -63,5 +65,33 @@ describe("bot-access pure helpers", () => {
     const memberSql = visibleBotSql("bob", false, "b");
     expect(memberSql.strings.join("?")).toContain(`"bot_members"`);
     expect(memberSql.values).toEqual(["bob", "bob"]);
+  });
+});
+
+describe("assertCanChangeBot in a member's private chat", () => {
+  const actor = { spaceId: "space-1", userId: "bob" };
+  const bot = {
+    id: "bot-1",
+    userId: "owner",
+    conversationMode: "private",
+    access: "selected",
+    spaceRole: "editor",
+  };
+  const db = (botMemberRole: string | null) =>
+    ({
+      spaceMember: { findUnique: async () => ({ role: "member" }) },
+      botMember: { findFirst: async () => (botMemberRole ? { role: botMemberRole } : null) },
+    }) as unknown as Parameters<typeof assertCanChangeBot>[0];
+
+  it("lets a selected person schedule in their own chat, where no edit role is offered", async () => {
+    await expect(
+      assertCanChangeBot(db("user"), actor, bot, { ignorePrivateMode: true }),
+    ).resolves.toBeUndefined();
+    await expect(assertCanChangeBot(db("user"), actor, bot)).rejects.toThrow(
+      "Only this bot's creator or a Space owner",
+    );
+    await expect(
+      assertCanChangeBot(db(null), actor, bot, { ignorePrivateMode: true }),
+    ).rejects.toBeInstanceOf(IsolationError);
   });
 });
