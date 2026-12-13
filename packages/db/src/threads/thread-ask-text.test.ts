@@ -94,6 +94,12 @@ describe("composer answers after a delegated wait notice", () => {
       eligible: true,
     },
     {
+      name: "a second status message",
+      intervening: { ...statusEcho, id: "second-status", seq: 2 },
+      echoSeq: 1,
+      eligible: false,
+    },
+    {
       name: "a real message before the notice",
       intervening: {
         id: "new-topic",
