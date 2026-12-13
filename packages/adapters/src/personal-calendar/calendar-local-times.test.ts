@@ -1,0 +1,109 @@
+import { CalendarOperation } from "@rakazo/contracts";
+import { expect, test } from "vitest";
+import { calendarOffsetError, calendarTimesIn } from "./calendar-local-times.js";
+
+const calendar = { source: "connected", accountId: "account", calendarId: "work" };
+
+test("calendar reads state each instant as the account zone's clock time and offset", () => {
+  const read = calendarTimesIn(
+    "list_calendar_events",
+    {
+      events: [
+        {
+          id: "timed",
+          calendar,
+          title: "Review",
+          start: "2024-01-15T17:00:00.000Z",
+          end: "2024-07-15T17:30:00-04:00",
+          allDay: false,
+          timeZone: "Europe/Paris",
+          recurrence: { seriesId: "series", originalStart: "2024-01-15T16:00:00Z" },
+        },
+        {
+          id: "day",
+          calendar,
+          title: "Holiday",
+          start: "2024-01-15",
+          end: "2024-01-16",
+          allDay: true,
+        },
+      ],
+    },
+    "America/New_York",
+  );
+  expect(read).toMatchObject({
+    events: [
+      {
+        start: "2024-01-15T12:00:00-05:00",
+        end: "2024-07-15T17:30:00-04:00",
+        timeZone: "Europe/Paris",
+        recurrence: { seriesId: "series", originalStart: "2024-01-15T11:00:00-05:00" },
+      },
+      { start: "2024-01-15", end: "2024-01-16" },
+    ],
+  });
+
+  const reminders = calendarTimesIn(
+    "list_reminders",
+    {
+      lists: [],
+      reminders: [
+        { id: "timed", title: "Call", due: "2024-01-15T04:30:00Z" },
+        { id: "day", title: "Renew", due: "2024-01-20" },
+        { id: "open", title: "Someday" },
+      ],
+    },
+    "Australia/Adelaide",
+  );
+  expect(reminders).toMatchObject({
+    reminders: [{ due: "2024-01-15T15:00:00+10:30" }, { due: "2024-01-20" }, { id: "open" }],
+  });
+});
+
+test("a calendar write is refused when its offset is not the zone's at that time", () => {
+  const event = (start: string, end: string, allDay = false) =>
+    calendarOffsetError(
+      CalendarOperation.parse({
+        action: "create_calendar_event",
+        input: {
+          calendar,
+          event: { title: "Review", timing: { allDay, start, end, timeZone: "America/New_York" } },
+        },
+      }),
+    );
+  expect(event("2024-01-15T10:00:00-05:00", "2024-01-15T11:00:00-05:00")).toBeUndefined();
+  expect(event("2024-11-03T01:30:00-04:00", "2024-11-03T01:30:00-05:00")).toBeUndefined();
+  expect(event("2024-01-15", "2024-01-16", true)).toBeUndefined();
+  expect(
+    calendarOffsetError(
+      CalendarOperation.parse({
+        action: "create_reminder",
+        input: {
+          list: { accountId: "account", listId: "list" },
+          title: "Call",
+          due: { at: "2024-01-15T15:00:00-00:00", timeZone: "UTC" },
+        },
+      }),
+    ),
+  ).toBeUndefined();
+  expect(event("2024-01-15T10:00:00-04:00", "2024-01-15T11:00:00-05:00")).toContain(
+    "start is written with offset -04:00, but that moment is 2024-01-15T09:00:00-05:00 in America/New_York",
+  );
+  expect(event("2024-01-15T10:00:00-05:00", "2024-01-15T16:00:00Z")).toContain(
+    "end is written with offset +00:00",
+  );
+
+  const reminder = (at: string) =>
+    calendarOffsetError(
+      CalendarOperation.parse({
+        action: "create_reminder",
+        input: {
+          list: { accountId: "account", listId: "list" },
+          title: "Call",
+          due: { at, timeZone: "Australia/Adelaide" },
+        },
+      }),
+    );
+  expect(reminder("2024-01-15T15:00:00+10:30")).toBeUndefined();
+  expect(reminder("2024-01-15T15:00:00+09:30")).toContain("due.at is written with offset +09:30");
+});

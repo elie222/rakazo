@@ -1,5 +1,5 @@
 import { routineWakeupJob, SecretStoreUnavailableError } from "@rakazo/adapter-kit";
-import { MISSING_MODEL_RUN_ERROR, ONCE_ROUTINE_CRON } from "@rakazo/core";
+import { MISSING_MODEL_RUN_ERROR, ONCE_ROUTINE_CRON, offsetDateTime } from "@rakazo/core";
 import { Prisma } from "@rakazo/db";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { McpEventRequestError } from "../mcp/events/event-client.js";
@@ -1574,7 +1574,7 @@ describe("updateScheduleFromTool", () => {
       name: "Groceries",
       active: true,
       crons: ["0 10 * * 1"],
-      nextRunAt: "2026-10-26T09:00:00.000Z",
+      nextRunAt: "2026-10-26T10:00:00+01:00",
       oneShot: false,
       timezone: "Europe/Berlin",
       schedule: "Every Monday at 10:00 AM",
@@ -1729,7 +1729,7 @@ describe("updateScheduleFromTool", () => {
     const first = new Date("2026-11-02T09:00:00.000Z");
     await expect(update({ schedule: { startAt: "2026-11-02" } })).resolves.toMatchObject({
       ok: true,
-      nextRunAt: first.toISOString(),
+      nextRunAt: "2026-11-02T10:00:00+01:00",
       nextRun: "Monday, 2026-11-02 10:00 (UTC+01:00)",
     });
     expect(updateMany).toHaveBeenCalledWith(
@@ -1793,7 +1793,10 @@ describe("updateScheduleFromTool", () => {
         timezone: from,
         nextRunAt: new Date(next),
       });
-      await expect(update({ timezone: to })).resolves.toMatchObject({ ok: true, nextRunAt: moved });
+      await expect(update({ timezone: to })).resolves.toMatchObject({
+        ok: true,
+        nextRunAt: offsetDateTime(new Date(moved), to),
+      });
     },
   );
 
@@ -1824,7 +1827,7 @@ describe("updateScheduleFromTool", () => {
       crons: ["0 9 * * 1"],
       oneShot: false,
       timezone: "UTC",
-      nextRunAt: "2026-11-02T09:00:00.000Z",
+      nextRunAt: "2026-11-02T09:00:00+00:00",
     });
   });
 
@@ -1866,7 +1869,7 @@ describe("updateScheduleFromTool", () => {
     });
     await expect(update({ endAt: "2026-12-31" })).resolves.toMatchObject({
       ok: true,
-      nextRunAt: "2026-10-26T09:00:00.000Z",
+      nextRunAt: "2026-10-26T10:00:00+01:00",
     });
     expect(updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -1896,7 +1899,7 @@ describe("updateScheduleFromTool", () => {
   it("resumes a paused repeat from now", async () => {
     const { enqueue, update } = setup({ ...weekly, active: false, nextRunAt: null });
     await expect(update({ active: true })).resolves.toMatchObject({
-      nextRunAt: "2026-10-26T09:00:00.000Z",
+      nextRunAt: "2026-10-26T10:00:00+01:00",
     });
     expect(enqueue).toHaveBeenCalledOnce();
   });

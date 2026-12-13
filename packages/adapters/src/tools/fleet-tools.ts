@@ -19,6 +19,7 @@ import {
   ClientError,
   messagingProviderNamed,
   ONCE_ROUTINE_CRON,
+  offsetDateTime,
   redactSecrets,
 } from "@rakazo/core";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
@@ -1111,7 +1112,7 @@ export async function createChildRoutine(
       routineId: existing.id,
       name: singleLine(existing.name),
       cron: existing.crons[0],
-      nextRunAt: existing.nextRunAt?.toISOString() ?? null,
+      nextRunAt: existing.nextRunAt ? offsetDateTime(existing.nextRunAt, existing.timezone) : null,
       oneShot: Boolean(runAt),
       ...(existing.endsAt ? { endAt: describeRoutineTiming(existing).endAt } : {}),
       ...eventsResult(existing),

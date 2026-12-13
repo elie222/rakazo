@@ -5,6 +5,8 @@ import { connectionIn } from "@rakazo/db";
 import { connectedContext } from "../integrations/connection-context.js";
 import type { RunContext } from "../runs/assembly/run-context.js";
 import type { ToolHandler } from "../runs/tools/run-tool-gate.js";
+import { userTimeZone } from "../tools/schedule-tools.js";
+import { calendarOffsetError, calendarTimesIn } from "./calendar-local-times.js";
 import { calendarWriteKey } from "./calendar-write-key.js";
 import { requestNativeCalendar } from "./native-calendar.js";
 
@@ -108,17 +110,27 @@ export const calendarTool: ToolHandler = async (ctx, call) => {
   if (!parsed.success)
     return call.finish({ error: parsed.error.issues[0]?.message ?? "Invalid calendar request." });
   const operation = parsed.data;
+  const offsetError = calendarOffsetError(operation);
+  if (offsetError) return call.finish({ error: offsetError });
+  const finish = async (result: CalendarResponse) => {
+    const timed =
+      operation.action === "list_calendar_events" || operation.action === "list_reminders";
+    if (result.status !== "ok" || !timed) return call.finish(outcome(result));
+    const timeZone = await userTimeZone(ctx.deps.prisma, ctx.run.userId);
+    return call.finish({
+      ...result,
+      data: calendarTimesIn(operation.action, result.data, timeZone),
+    });
+  };
   if (calendarOperationSource(operation) === "device") {
-    if (await ctx.trust.receivedOutsideMessage()) return call.finish(outcome(unavailable));
-    return call.finish(
-      outcome(
-        await requestNativeCalendar(
-          ctx.deps,
-          ctx.run,
-          { owner: ctx.workerId, fence: ctx.fence },
-          operation,
-          ctx.context.signal,
-        ),
+    if (await ctx.trust.receivedOutsideMessage()) return finish(unavailable);
+    return finish(
+      await requestNativeCalendar(
+        ctx.deps,
+        ctx.run,
+        { owner: ctx.workerId, fence: ctx.fence },
+        operation,
+        ctx.context.signal,
       ),
     );
   }
@@ -127,6 +139,6 @@ export const calendarTool: ToolHandler = async (ctx, call) => {
     operation.action === "list_calendar_events" ||
     operation.action === "create_calendar_event"
   )
-    return call.finish(outcome(await connectedCalendar(ctx, operation)));
-  return call.finish(outcome(unavailable));
+    return finish(await connectedCalendar(ctx, operation));
+  return finish(unavailable);
 };

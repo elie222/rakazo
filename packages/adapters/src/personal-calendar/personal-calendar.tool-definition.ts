@@ -6,9 +6,9 @@ const descriptions: Record<keyof typeof CalendarActions, string> = {
   list_calendars:
     "List calendars and their account identities and write permissions. Choose device for the owner's current phone or connected for cloud accounts.",
   list_calendar_events:
-    "List upcoming calendar occurrences in a date/time window of up to 31 days. Use an exact calendar reference returned by list_calendars.",
+    "List upcoming calendar occurrences in a date/time window of up to 31 days. Use an exact calendar reference returned by list_calendars. Times are the user's local clock time with its UTC offset: report them as written.",
   create_calendar_event:
-    "Create an event in one explicitly chosen writable calendar. Use list_calendars for its exact reference. Timed events use offset ISO timestamps and an IANA time zone. All-day events use dates with an exclusive end. Supports daily or weekly recurrence. If the selected calendar is unavailable, ask before choosing another. If the result is uncertain, check before trying again.",
+    "Create an event in one explicitly chosen writable calendar. Use list_calendars for its exact reference. Timed events use an IANA time zone and ISO timestamps carrying the offset that zone has at that time. All-day events use dates with an exclusive end. Supports daily or weekly recurrence. If the selected calendar is unavailable, ask before choosing another. If the result is uncertain, check before trying again.",
   list_reminders:
     "List reminder lists on the owner's phone, or list incomplete reminders inside one exact list. Use this to resolve the list and reminder before changing one.",
   create_reminder:
