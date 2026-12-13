@@ -1,5 +1,6 @@
 import type { PublicTask } from "@rakazo/contracts";
 import { describe, expect, it, vi } from "vitest";
+import { ApiError } from "./client.js";
 import { waitFor } from "./wait.js";
 
 const working = { id: "task_1", status: "working", updated_at: "1" } as PublicTask;
@@ -27,5 +28,37 @@ describe("waitFor", () => {
   it("gives up when the server stays unreachable", async () => {
     const delay = vi.fn(async () => {});
     await expect(waitFor(restarting(6), working, delay)).rejects.toThrow("Lost the connection");
+  });
+
+  it("retries transient HTTP ApiErrors such as 502, 503, and 429 before completing", async () => {
+    const errors = [
+      new ApiError(502, "Bad Gateway"),
+      new ApiError(503, "Service Unavailable"),
+      new ApiError(429, "Too Many Requests"),
+    ];
+    let calls = 0;
+    const client = {
+      async *followTask() {
+        const failure = errors[calls];
+        calls += 1;
+        if (failure) throw failure;
+        yield completed;
+      },
+    };
+    const delay = vi.fn(async () => {});
+    await expect(waitFor(client, working, delay)).resolves.toBe(completed);
+    expect(delay.mock.calls).toEqual([[1_000], [2_000], [4_000]]);
+  });
+
+  it("rethrows non-retryable client ApiErrors immediately", async () => {
+    const delay = vi.fn(async () => {});
+    const client = {
+      async *followTask(): AsyncGenerator<PublicTask> {
+        if (working.status === "working") throw new ApiError(404, "Not found");
+        yield completed;
+      },
+    };
+    await expect(waitFor(client, working, delay)).rejects.toThrow("Not found");
+    expect(delay).not.toHaveBeenCalled();
   });
 });

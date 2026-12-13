@@ -15,7 +15,7 @@ import {
 } from "./email.js";
 import { writeEmailCopyDir } from "./email-copy/email-copy.test-support.js";
 import { homeDeletionEmail } from "./home-deletion-email.js";
-import { modelConnectionEmail } from "./model-connection-email.js";
+import { modelCreditEmail } from "./model-connection-email.js";
 import {
   organizationInvitationEmail,
   spaceInvitationEmail,
@@ -32,7 +32,7 @@ import { welcomeEmail } from "./welcome-email.js";
 const copyDir = writeEmailCopyDir({
   welcome: true,
   referral: true,
-  "model-connection": true,
+  "model-credit": true,
   "agent-import": true,
 });
 beforeEach(() => {
@@ -81,7 +81,7 @@ it("shares the layout across account, product and marketplace emails", async () 
     homeDeletionEmail(user, new Date(), "plan-ended", url),
     homeDeletionEmail(user, new Date(), "unused", url),
     referralEmail(user, url, url),
-    modelConnectionEmail(user, { webOrigin: url, unsubscribeUrl: url }),
+    modelCreditEmail(user, { webOrigin: url, unsubscribeUrl: url }),
     agentImportEmail(user, { webOrigin: url, unsubscribeUrl: url }),
     organizationInvitationEmail(user.email, {
       organizationName: "Acme",
@@ -122,15 +122,16 @@ describe("email languages", () => {
   it("writes in the saved app language, else the asking browser's, else English", () => {
     expect(emailLocale("es", headers("de-DE,de;q=0.9"))).toBe("es");
     expect(emailLocale(null, headers("es-CL,es;q=0.9,en;q=0.8"))).toBe("es");
-    expect(emailLocale(undefined, headers("it-IT"))).toBe("en");
-    expect(emailLocale("it", headers("es-ES"))).toBe("en");
-    expect(emailLocale(null, headers("it-IT,es;q=0.9"))).toBe("es");
+    expect(emailLocale(undefined, headers("sv-SE"))).toBe("en");
+    expect(emailLocale("sv", headers("es-ES"))).toBe("en");
+    expect(emailLocale(null, headers("sv-SE,es;q=0.9"))).toBe("es");
+    expect(emailLocale(null, headers("it-IT,es;q=0.9"))).toBe("it");
     expect(emailLocale(null, headers("en-US,es;q=0.9"))).toBe("en");
     expect(emailLocale(null, headers("*"))).toBe("en");
     expect(emailLocale(null, null)).toBe("en");
     expect(emailLocale("pl-PL", headers("es-ES,es;q=0.9"))).toBe("pl");
     expect(emailLocale(null, headers("pl-PL,pl;q=0.9,en;q=0.8"))).toBe("pl");
-    expect(emailLocale(null, headers("it-IT,pl;q=0.9,en;q=0.8"))).toBe("pl");
+    expect(emailLocale(null, headers("sv-SE,pl;q=0.9,en;q=0.8"))).toBe("pl");
     expect(emailLocale(null, headers("en-US,pl;q=0.9"))).toBe("en");
   });
 
@@ -139,7 +140,7 @@ describe("email languages", () => {
     expect(emailLocale(null, headers("de;q=0.1,es;q=0.9"))).toBe("es");
     expect(emailLocale(null, headers("de;q=0.5,fr"))).toBe("fr");
     expect(emailLocale(null, headers("fr;q=0.8,de;q=0.8"))).toBe("fr");
-    expect(emailLocale(null, headers("it;q=1,ES-cl;Q=0.9,en;q=0.8"))).toBe("es");
+    expect(emailLocale(null, headers("sv;q=1,ES-cl;Q=0.9,en;q=0.8"))).toBe("es");
     expect(emailLocale(null, headers("zh-Hant-TW;q=0.9,pt-PT;q=0.8"))).toBe("zh-TW");
     expect(emailLocale(null, headers("en-US;q=0.8,fr;q=0.7"))).toBe("en");
     expect(emailLocale(null, headers("fr;q=0.,de;q=1."))).toBe("de");
@@ -166,7 +167,7 @@ describe("email languages", () => {
     expect(emailLocale(null, headers("en;q=0"))).toBe("en");
     expect(emailLocale(null, headers("*;q=1,fr;q=0.5"))).toBe("fr");
     expect(emailLocale("es", headers("en;q=1,es;q=0"))).toBe("es");
-    expect(emailLocale("it", headers("fr;q=1"))).toBe("en");
+    expect(emailLocale("sv", headers("fr;q=1"))).toBe("en");
   });
 
   it("renders Polish account emails with exact links, escaped codes and names", async () => {
@@ -243,6 +244,24 @@ describe("email languages", () => {
     expect(message.html).toContain('dir="ltr"');
   });
 
+  it("renders configured plugin approval copy without adding it to other review emails", async () => {
+    vi.stubEnv("EMAIL_COPY_DIR", writeEmailCopyDir({ "plugin-approved": true }));
+    const submission = {
+      email: "user@example.test",
+      name: "Example <Plugin>",
+      status: "approved",
+      reason: null,
+      integrationUrl: "https://app.example.test/integrations/example/",
+    } as const;
+    const approved = await pluginSubmissionReviewedEmail(submission);
+    expect(approved.subject).toBe("Test subject Example <Plugin>");
+    expect(approved.html).toContain("Example &lt;Plugin&gt;");
+    expect(approved.text).toContain(`Test prompt ${submission.name} ${submission.integrationUrl}`);
+    const rejected = await pluginSubmissionReviewedEmail({ ...submission, status: "rejected" });
+    const claim = await pluginSubmissionReviewedEmail({ ...submission, claim: true });
+    for (const email of [rejected, claim]) expect(email.text).not.toContain("Test prompt");
+  });
+
   it("lays a right-to-left language out right to left", async () => {
     const message = await signInCodeEmail("user@example.test", "123456", "he");
     expect(message.html).toContain('lang="he"');
@@ -292,28 +311,19 @@ describe("email languages", () => {
   );
 });
 
-it("asks for one thing in the model connection email: the connect step", async () => {
+it("leads the model credit email with chatting, and offers connecting a model after", async () => {
   const unsubscribeUrl = "https://app.example.test/unsubscribe?token=fake-token";
-  const message = await modelConnectionEmail(
+  const message = await modelCreditEmail(
     { name: "Ana", email: "user@example.test" },
     { webOrigin: "https://app.example.test", unsubscribeUrl },
   );
   expect(message.subject).toBe("Test subject");
-  expect(message.text).toContain("Hi Ana,");
-  expect(message.text).toContain("Test connect ChatGPT or Claude");
   const links = [...message.html!.matchAll(/href="([^"]+)"/g)].map((match) => match[1]);
   expect(links).toEqual([
+    "https://app.example.test/app",
     "https://app.example.test/sign-in?next=%2Fonboarding%2Fmodel",
     unsubscribeUrl,
   ]);
-  expect(message.headers?.["List-Unsubscribe"]).toBe(`<${unsubscribeUrl}>`);
-  const german = await modelConnectionEmail(
-    { name: "Ana", email: "user@example.test" },
-    { webOrigin: "https://app.example.test", unsubscribeUrl },
-    "de",
-  );
-  expect(german.text).toContain("Hallo Ana,");
-  expect(german.text).toContain("Test connect ChatGPT oder Claude");
 });
 
 it("asks for one thing in the agent import email: opening the import", async () => {

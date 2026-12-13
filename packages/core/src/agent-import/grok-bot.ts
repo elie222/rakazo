@@ -1,12 +1,20 @@
 // Reads the grok-bot-export v1 document a Grok Bot writes about itself. The export prompt,
 // reply repairs and export reading adapt OpenMausBot (Apache-2.0), which adapts Hermes'
 // agent-importers plugin (MIT); see NOTICE. Exports written for either import here.
-import type { AgentImportLeftover, AgentImportMemory, AgentImportSkill } from "@rakazo/contracts";
+import type {
+  AgentImportLeftover,
+  AgentImportMemory,
+  AgentImportSkill,
+  AgentImportWorkspaceFile,
+} from "@rakazo/contracts";
 import {
   AGENT_IMPORT_MAX_FILE_LENGTH,
   AGENT_IMPORT_MAX_TOTAL_LENGTH,
+  AGENT_IMPORT_MAX_WORKSPACE_FILE_BYTES,
+  AGENT_IMPORT_MAX_WORKSPACE_FILES,
   BOT_DESCRIPTION_MAX_LENGTH,
   BOT_NAME_MAX_LENGTH,
+  GROUP_NAME_MAX_LENGTH,
   THREAD_MESSAGE_TEXT_MAX_LENGTH,
 } from "@rakazo/contracts";
 import JSON5 from "json5";
@@ -14,7 +22,13 @@ import { messagingProviderNamed } from "../messaging/messaging-providers.js";
 import { isRecord } from "../primitives/records.js";
 import { nextCronDateAcrossStrict } from "../routines/schedule.js";
 import { buildSkillMd, parseSkillMd } from "../skills/agent-skill.js";
+import { GrokBotExportError } from "./bot-export-error.js";
 import { looksLikeCredential } from "./credentials.js";
+import {
+  isCredentialWorkspacePath,
+  isSafeWorkspaceImportPath,
+  utf8ByteLength,
+} from "./grok-bot-archive.js";
 import type { AgentImportParse } from "./types.js";
 import {
   agentImportLeftoverMessages,
@@ -28,16 +42,8 @@ export const GROK_BOT_EXPORT_FORMAT = "grok-bot-export";
 /** Raw pasted reply or chosen files, before one Bot is picked. */
 export const GROK_BOT_REPLY_MAX_LENGTH = AGENT_IMPORT_MAX_TOTAL_LENGTH;
 
-export type GrokBotExportErrorCode = "not_export" | "cut_off" | "too_large" | "newer_version";
-
-export class GrokBotExportError extends Error {
-  readonly code: GrokBotExportErrorCode;
-  constructor(code: GrokBotExportErrorCode) {
-    super(code);
-    this.name = "GrokBotExportError";
-    this.code = code;
-  }
-}
+export type { GrokBotExportErrorCode } from "./bot-export-error.js";
+export { GrokBotExportError } from "./bot-export-error.js";
 
 export type GrokBotSkill = { name: string; description: string; instructions: string };
 export type GrokBotRoutine = {
@@ -51,6 +57,18 @@ export type GrokBotRoutine = {
   details: string;
 };
 export type GrokBotApp = { name: string; mcpUrl: string; transport: string; headerNames: string[] };
+export type GrokBotWorkspaceFile = {
+  path: string;
+  content: string;
+  /** Optional relative path inside a .zip archive, resolved before sending to the server. */
+  archivePath?: string;
+};
+export type GrokBotGroup = {
+  exportId?: string;
+  name: string;
+  /** Explicit member references (bot export_id or exact bot name) from the archive. */
+  members: string[];
+};
 export type GrokBot = {
   exportId?: string;
   name: string;
@@ -62,6 +80,11 @@ export type GrokBot = {
   skills: GrokBotSkill[];
   routines: GrokBotRoutine[];
   apps: GrokBotApp[];
+  workspaceFiles?: GrokBotWorkspaceFile[];
+};
+export type GrokBotExportBundle = {
+  bots: GrokBot[];
+  groups: GrokBotGroup[];
 };
 
 type Json = Record<string, unknown>;
@@ -90,7 +113,15 @@ function oneLine(value: string): string {
   return out.replace(/\s+/g, " ").trim();
 }
 
-const BOT_FIELDS = ["instructions", "memories", "user_facts", "skills", "routines", "apps"];
+const BOT_FIELDS = [
+  "instructions",
+  "memories",
+  "user_facts",
+  "skills",
+  "routines",
+  "apps",
+  "workspace_files",
+];
 /**
  * The first property of an export document, after any whitespace following its `{`. Sticky,
  * so each brace reads only its own whitespace run and the scan stays linear.
@@ -181,7 +212,8 @@ function bracedObjects(source: string): { found: string[]; cutOff: boolean } {
 const isExportDocument = (value: unknown): value is Json =>
   isRecord(value) &&
   (value.format === undefined || value.format === GROK_BOT_EXPORT_FORMAT) &&
-  Array.isArray(value.bots);
+  (Array.isArray(value.bots) ||
+    (value.format === GROK_BOT_EXPORT_FORMAT && Array.isArray(value.groups)));
 const looksLikeBot = (value: unknown): value is Json =>
   isRecord(value) && Boolean(text(value.name)) && BOT_FIELDS.some((key) => key in value);
 
@@ -232,7 +264,88 @@ function readApp(app: unknown): GrokBotApp[] {
   ];
 }
 
+function readWorkspaceFiles(bot: Json): GrokBotWorkspaceFile[] {
+  const raw = [...list(bot.workspace_files), ...list(bot.workspaceFiles), ...list(bot.files)];
+  const files: GrokBotWorkspaceFile[] = [];
+  for (const entry of raw) {
+    if (!isRecord(entry)) continue;
+    const path = first(entry.path, entry.name);
+    if (!path) continue;
+    const archivePath = first(entry.archive_path, entry.archivePath) || undefined;
+    const content = typeof entry.content === "string" ? entry.content : "";
+    if (!archivePath && typeof entry.content !== "string") continue;
+    files.push({ path, content, ...(archivePath ? { archivePath } : {}) });
+  }
+  return files;
+}
+
+function readGroup(group: Json): GrokBotGroup | null {
+  const name = oneLine(first(group.name, group.title));
+  if (!name) return null;
+  const rawMembers = [
+    ...list(group.members),
+    ...list(group.member_ids),
+    ...list(group.memberIds),
+    ...list(group.member_export_ids),
+    ...list(group.memberExportIds),
+    ...list(group.bot_ids),
+    ...list(group.botIds),
+    ...list(group.bots),
+  ];
+  const members: string[] = [];
+  const seen = new Set<string>();
+  for (const entry of rawMembers) {
+    const ref = isRecord(entry)
+      ? first(entry.export_id, entry.exportId, entry.bot_id, entry.botId, entry.id, entry.name)
+      : text(entry);
+    const cleaned = ref.trim();
+    if (!cleaned || seen.has(cleaned)) continue;
+    seen.add(cleaned);
+    members.push(cleaned);
+  }
+  return {
+    exportId: first(group.export_id, group.exportId, group.id) || undefined,
+    name: name.slice(0, GROUP_NAME_MAX_LENGTH),
+    members,
+  };
+}
+
+export function mergeGrokGroups(groups: readonly GrokBotGroup[]): GrokBotGroup[] {
+  const merged = new Map<string | symbol, GrokBotGroup>();
+  const seenExact = new Set<string>();
+  for (const group of groups) {
+    if (!group.exportId) {
+      const exactKey = JSON.stringify([group.name.toLowerCase(), group.members]);
+      if (seenExact.has(exactKey)) continue;
+      seenExact.add(exactKey);
+      merged.set(Symbol(), { ...group, members: [...group.members] });
+      continue;
+    }
+    const key = `id:${group.exportId}`;
+    const existing = merged.get(key);
+    if (!existing) {
+      merged.set(key, { ...group, members: [...group.members] });
+      continue;
+    }
+    const seen = new Set(existing.members);
+    const members = [...existing.members];
+    for (const member of group.members) {
+      if (!seen.has(member)) {
+        seen.add(member);
+        members.push(member);
+      }
+    }
+    merged.set(key, {
+      exportId: existing.exportId,
+      name: existing.name || group.name,
+      members,
+    });
+  }
+  return [...merged.values()];
+}
+
 function readBot(bot: Json): GrokBot {
+  const workspaceFiles = readWorkspaceFiles(bot);
   return {
     exportId: first(bot.export_id) || undefined,
     name: oneLine(first(bot.name)),
@@ -288,6 +401,7 @@ function readBot(bot: Json): GrokBot {
           .map((app) => [JSON.stringify(app), app]),
       ).values(),
     ],
+    ...(workspaceFiles.length ? { workspaceFiles } : {}),
   };
 }
 
@@ -359,6 +473,11 @@ function mergeBots(bots: readonly GrokBot[]): GrokBot[] {
             skills: joinSkills(into.skills, bot.skills),
             routines: union(into.routines, bot.routines),
             apps: union(into.apps, bot.apps),
+            ...(into.workspaceFiles?.length || bot.workspaceFiles?.length
+              ? {
+                  workspaceFiles: union(into.workspaceFiles ?? [], bot.workspaceFiles ?? []),
+                }
+              : {}),
           }
         : bot,
     );
@@ -375,15 +494,23 @@ function mergeBots(bots: readonly GrokBot[]): GrokBot[] {
 }
 
 /** Refuses newer formats, then joins split parts by explicit identity. */
-function botsIn(documents: readonly Json[]): GrokBot[] {
+function bundleIn(documents: readonly Json[], { requireBots = true } = {}): GrokBotExportBundle {
   if (documents.some((document) => Number(document.version) > 1)) {
     throw new GrokBotExportError("newer_version");
   }
   const raw = documents.flatMap((document) =>
-    Array.isArray(document.bots) ? document.bots.filter(isRecord) : [document],
+    Array.isArray(document.bots)
+      ? document.bots.filter(isRecord)
+      : looksLikeBot(document)
+        ? [document]
+        : [],
+  );
+  const rawGroups = documents.flatMap((document) =>
+    Array.isArray(document.groups) ? document.groups.filter(isRecord) : [],
   );
   if (
     raw.length > 100 ||
+    rawGroups.length > 100 ||
     raw.some(
       (bot) =>
         [bot.skills, bot.apps, bot.plugins, bot.integrations, bot.routines].some(
@@ -402,7 +529,13 @@ function botsIn(documents: readonly Json[]): GrokBot[] {
     memories: distinct(bot.memories),
     userFacts: distinct(bot.userFacts),
   }));
-  if (bots.length === 0) throw new GrokBotExportError("not_export");
+  const groups = mergeGrokGroups(
+    rawGroups.flatMap((entry) => {
+      const group = readGroup(entry);
+      return group ? [group] : [];
+    }),
+  );
+  if (requireBots && bots.length === 0) throw new GrokBotExportError("not_export");
   // Memories split across documents of an imported file's size; only one entry too long for a
   // document of its own cannot come over.
   if (
@@ -413,7 +546,25 @@ function botsIn(documents: readonly Json[]): GrokBot[] {
     )
   )
     throw new GrokBotExportError("too_large");
-  return bots;
+  return { bots, groups };
+}
+
+/**
+ * The Bots and explicit groups in a reply or file: a bare document, a fenced one, or several
+ * with chat text around them. Key-shaped text the reader keeps is flagged or screened later,
+ * never silently imported.
+ */
+export function parseGrokBotBundle(
+  source: string,
+  options?: { requireBots?: boolean },
+): GrokBotExportBundle {
+  if (source.length > GROK_BOT_REPLY_MAX_LENGTH) throw new GrokBotExportError("too_large");
+  const documents = documentsIn(source.replace(/^\uFEFF/, ""));
+  if (documents.length === 0) {
+    const cutOff = source.split("{").length > source.split("}").length;
+    throw new GrokBotExportError(cutOff ? "cut_off" : "not_export");
+  }
+  return bundleIn(documents, options);
 }
 
 /**
@@ -422,13 +573,7 @@ function botsIn(documents: readonly Json[]): GrokBot[] {
  * imported.
  */
 export function parseGrokBotExport(source: string): GrokBot[] {
-  if (source.length > GROK_BOT_REPLY_MAX_LENGTH) throw new GrokBotExportError("too_large");
-  const documents = documentsIn(source.replace(/^\uFEFF/, ""));
-  if (documents.length === 0) {
-    const cutOff = source.split("{").length > source.split("}").length;
-    throw new GrokBotExportError(cutOff ? "cut_off" : "not_export");
-  }
-  return botsIn(documents);
+  return parseGrokBotBundle(source).bots;
 }
 
 /** The one document `grokBotExportJson` writes, read strictly: no repairs, no searching. */
@@ -440,11 +585,17 @@ export function readGrokBotExportJson(source: string): GrokBot[] {
     throw new GrokBotExportError("not_export");
   }
   if (!isExportDocument(document)) throw new GrokBotExportError("not_export");
-  return botsIn([document]);
+  return bundleIn([document]).bots;
 }
 
 /** One Bot as an export document; both readers read it back unchanged. */
 export function grokBotExportJson(bot: GrokBot): string {
+  // Never upload unsafe paths or credential-shaped inline workspace files to preview/create.
+  const workspaceFiles = bot.workspaceFiles?.filter((file) => {
+    if (file.archivePath) return false;
+    const safe = isSafeWorkspaceImportPath(file.path);
+    return Boolean(safe && !isCredentialWorkspacePath(safe) && !looksLikeCredential(file.content));
+  });
   return JSON.stringify({
     format: GROK_BOT_EXPORT_FORMAT,
     version: 1,
@@ -474,9 +625,26 @@ export function grokBotExportJson(bot: GrokBot): string {
           transport: app.transport,
           headers: Object.fromEntries(app.headerNames.map((name) => [name, ""])),
         })),
+        ...(workspaceFiles?.length
+          ? {
+              workspace_files: workspaceFiles.map((file) => ({
+                path: file.path,
+                content: file.content,
+              })),
+            }
+          : {}),
       },
     ],
   });
+}
+
+/** Joins split parts and drops duplicate memories/facts. Used by archive reading too. */
+export function mergeGrokBots(bots: readonly GrokBot[]): GrokBot[] {
+  return mergeBots(bots).map((bot) => ({
+    ...bot,
+    memories: distinct(bot.memories),
+    userFacts: distinct(bot.userFacts),
+  }));
 }
 
 const CLOCK_TRIGGERS = new Set(["", "schedule", "scheduled", "time", "cron", "interval"]);
@@ -714,6 +882,49 @@ export function parseGrokBot(
     ...memoryDocuments("USER", userFacts),
   ];
   const skills = grokSkills(bot);
+  const workspaceFiles: AgentImportWorkspaceFile[] = [];
+  const workspaceSkipped: AgentImportParse["skipped"] = [];
+  const seenWorkspacePaths = new Set<string>();
+  for (const file of bot.workspaceFiles ?? []) {
+    if (file.archivePath) continue;
+    const safePath = isSafeWorkspaceImportPath(file.path);
+    if (!safePath) {
+      workspaceSkipped.push({
+        path: isCredentialWorkspacePath(file.path)
+          ? "workspace file"
+          : `workspace: ${oneLine(file.path).slice(0, 80) || "file"}`,
+        reason: isCredentialWorkspacePath(file.path) ? "contains_key" : "unsupported",
+      });
+      continue;
+    }
+    if (isCredentialWorkspacePath(safePath) || looksLikeCredential(file.content)) {
+      workspaceSkipped.push({
+        path: isCredentialWorkspacePath(safePath) ? "workspace file" : `workspace/${safePath}`,
+        reason: "contains_key",
+      });
+      continue;
+    }
+    const size = utf8ByteLength(file.content);
+    if (
+      file.content.includes("\0") ||
+      file.content.length > AGENT_IMPORT_MAX_FILE_LENGTH ||
+      size > AGENT_IMPORT_MAX_WORKSPACE_FILE_BYTES ||
+      workspaceFiles.length >= AGENT_IMPORT_MAX_WORKSPACE_FILES
+    ) {
+      workspaceSkipped.push({ path: `workspace/${safePath}`, reason: "unsupported" });
+      continue;
+    }
+    const key = safePath.toLowerCase();
+    if (seenWorkspacePaths.has(key)) continue;
+    seenWorkspacePaths.add(key);
+    workspaceFiles.push({
+      id: `workspace:${safePath}`,
+      path: safePath,
+      title: safePath,
+      content: file.content,
+      size,
+    });
+  }
   const instructions = bot.instructions;
   return {
     suggestedName: bot.name.slice(0, BOT_NAME_MAX_LENGTH),
@@ -732,12 +943,14 @@ export function parseGrokBot(
       : [],
     memory,
     leftovers: leftovers.leftovers,
+    workspaceFiles,
     skills: skills.flatMap(({ item }) => (item ? [item] : [])),
     skipped: [
       ...skills.flatMap(({ item, path }) =>
         item ? [] : [{ path, reason: "invalid_skill" as const }],
       ),
       ...leftovers.skipped,
+      ...workspaceSkipped,
     ],
   };
 }

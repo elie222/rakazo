@@ -1,4 +1,4 @@
-import { ACTIVE_RUN_STATUSES, BACKGROUND_HELPER_TRIGGER } from "@rakazo/core";
+import { BACKGROUND_HELPER_TRIGGER, runStatusSources } from "@rakazo/core";
 import type { Prisma } from "../database/client.js";
 import { clearEndedRunState } from "./run-secrets.js";
 
@@ -20,7 +20,7 @@ export async function cancelRunsInTransaction<
   const cancelledIds = new Set(
     (
       await tx.run.updateManyAndReturn({
-        where: { id: { in: runs.map((run) => run.id) }, status: { in: [...ACTIVE_RUN_STATUSES] } },
+        where: { id: { in: runs.map((run) => run.id) }, status: runStatusSources("cancelled") },
         data: {
           status: "cancelled",
           completedAt: cancelledAt,

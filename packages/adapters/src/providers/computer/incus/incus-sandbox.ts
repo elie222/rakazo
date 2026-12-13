@@ -6,6 +6,8 @@ import type { ConnectionOptions } from "node:tls";
 import type {
   AdapterContext,
   ComputerRef,
+  PageBrowserCommand,
+  PageBrowserResult,
   UnreferencedMachine,
   UnreferencedMachineRecords,
 } from "@rakazo/adapter-kit";
@@ -25,7 +27,7 @@ import {
   deleteUnreferencedMachine,
   recordUnreferencedMachine,
 } from "../../../computers/sandbox/sandbox-cleanup.js";
-import { sandboxNotFoundError } from "../../../computers/sandbox/sandbox-errors.js";
+import { computerGoneError } from "../../../computers/sandbox/sandbox-errors.js";
 
 const DEFAULT_PROJECT = "default";
 // Pin a release tag or digest with INCUS_SANDBOX_COMPUTER_IMAGE in production.
@@ -233,6 +235,20 @@ export class IncusSandboxProvider extends ImageComputerSandbox {
     await this.removeOwned(instanceName(computer), computer.botId);
   }
 
+  /**
+   * The page tools on the computer's Chrome, through the image's `rakazo-page-browser` helper.
+   * The Incus exec websocket carries the request on stdin, so `browser_act` fills a saved login
+   * without the value reaching argv. This also tells the run the page tools exist: the tool
+   * selection offers them only when a provider implements `pageBrowser`.
+   */
+  async pageBrowser(
+    computer: ComputerRef,
+    request: PageBrowserCommand,
+    context: AdapterContext,
+  ): Promise<PageBrowserResult> {
+    return this.desktops.pageBrowser(computer, request, context);
+  }
+
   async deleteMachine(machine: UnreferencedMachine, signal: AbortSignal): Promise<void> {
     await this.remove(machine.machineId, signal);
   }
@@ -432,7 +448,7 @@ export class IncusSandboxProvider extends ImageComputerSandbox {
   protected async screenAddress(computer: ComputerRef, { signal }: AdapterContext) {
     const name = instanceName(computer);
     const instance = await this.instance(name, signal);
-    if (!instance) throw sandboxGone(name);
+    if (!instance) throw computerGoneError("Incus", name);
     const address = instanceAddress(instance);
     if (!address) throw new Error("Incus computer has no network address");
     return address;
@@ -446,7 +462,7 @@ export class IncusSandboxProvider extends ImageComputerSandbox {
     } catch {
       return error;
     }
-    return instance?.status === "Running" ? error : sandboxGone(name, error);
+    return instance?.status === "Running" ? error : computerGoneError("Incus", name, error);
   }
 
   private request(
@@ -582,8 +598,16 @@ export class IncusSandboxProvider extends ImageComputerSandbox {
         const [input] = await Promise.all([watchStdout(terminal.socket), control]);
         outputs = terminal.ended.then(() => input.close());
       } else {
-        const out = stream("1", (data) => data.byteLength && push({ type: "stdout", data }));
-        const err = stream("2", (data) => data.byteLength && push({ type: "stderr", data }));
+        // Incus ends these streams with the empty text frame it uses for a terminal, then
+        // keeps them open for the client to close, so the frame ends the output.
+        const out = stream("1", (data, binary, end) => {
+          if (data.byteLength) push({ type: "stdout", data });
+          else if (!binary) end();
+        });
+        const err = stream("2", (data, binary, end) => {
+          if (data.byteLength) push({ type: "stderr", data });
+          else if (!binary) end();
+        });
         control = stream("control").socket;
         const [input] = await Promise.all([
           stream("0").socket,
@@ -804,10 +828,6 @@ function instanceAddress(instance: IncusInstance): string | undefined {
 
 function isIncusStatus(error: unknown, status: number): boolean {
   return error instanceof IncusError && error.status === status;
-}
-
-function sandboxGone(name: string, cause?: unknown): Error {
-  return sandboxNotFoundError(`Incus computer ${name} no longer exists`, { cause });
 }
 
 function toBuffer(data: WebSocket.RawData): Buffer {

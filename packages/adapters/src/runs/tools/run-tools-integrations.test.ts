@@ -18,7 +18,7 @@ vi.mock("../../storage/thread-artifacts.js", () => ({
 function setup(events: ConnectorEvent[], artifacts: unknown = {}, secrets: string[] = []) {
   const ctx = {
     deps: {
-      prisma: {},
+      prisma: { spacePolicy: { findUnique: async () => null } },
       artifacts,
       events: { append: vi.fn() },
       connector: {
@@ -85,6 +85,22 @@ describe("connector tool with an MCP app", () => {
         csp: app.csp,
       },
     ]);
+  });
+
+  it("files a helper's widget under the group of the chat it works for", async () => {
+    const { ctx, call } = setup([
+      { type: "result", data: { content: [] } },
+      { type: "app", app },
+    ]);
+    // A helper runs on its own thread, which has no group.
+    (ctx as { fleetRun: unknown }).fleetRun = { groupId: "group-1" };
+
+    await connectorTool(ctx, call);
+
+    expect(storeMcpAppHtml).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ groupId: "group-1" }),
+    );
   });
 
   it("keeps secrets revealed in the run out of the card", async () => {

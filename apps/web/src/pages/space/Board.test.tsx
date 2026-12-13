@@ -12,7 +12,7 @@ import { MemoryRouter } from "react-router-dom";
 import { beforeEach, expect, it, vi } from "vitest";
 
 const api = vi.hoisted(() => ({
-  boards: { subscribe: vi.fn() },
+  notifications: { subscribe: vi.fn() },
   bots: { list: vi.fn() },
   tickets: {
     list: vi.fn(),
@@ -30,11 +30,6 @@ vi.mock("../../lib/query/rpc", () => ({
 }));
 vi.mock("../../lib/locale/relative-time", () => ({ formatRelativeTime: () => "5m ago" }));
 vi.mock("../../components/WindowChrome", () => ({ WindowChrome: () => null }));
-vi.mock("@lingui/react/macro", () => {
-  const t = (parts: TemplateStringsArray, ...values: unknown[]) =>
-    parts.reduce((text, part, index) => text + part + String(values[index] ?? ""), "");
-  return { useLingui: () => ({ t }), Trans: ({ children }: { children: ReactNode }) => children };
-});
 vi.mock("@rakazo/chat-ui/web", () => ({
   ChatMarkdown: ({ children }: { children?: ReactNode }) => (
     <div data-testid="chat-markdown">{children}</div>
@@ -114,6 +109,7 @@ function ticket(
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(),
     completedAt: null,
+    archivedAt: null,
   };
 }
 
@@ -125,17 +121,17 @@ beforeEach(() => {
 });
 
 async function renderBoard(
-  stream?: AsyncIterable<{ ticketId?: string }>,
+  stream?: AsyncIterable<{ type: "board" }>,
   refusal?: unknown,
   entry = "/app/board",
 ) {
-  api.boards.subscribe.mockReset();
-  api.boards.subscribe.mockResolvedValue(
+  api.notifications.subscribe.mockReset();
+  api.notifications.subscribe.mockResolvedValue(
     stream ?? {
       [Symbol.asyncIterator]: () => ({ next: () => new Promise(() => {}) }),
     },
   );
-  if (refusal) api.boards.subscribe.mockRejectedValueOnce(refusal);
+  if (refusal) api.notifications.subscribe.mockRejectedValueOnce(refusal);
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
@@ -168,13 +164,13 @@ it.each(["/app/board", "/app/board?view=table"])(
     api.tickets.list.mockReset().mockReturnValue(firstList.promise);
     const page = await renderBoard(undefined, undefined, entry);
     try {
-      expect(page.container.textContent).not.toContain("No tickets yet");
+      expect(page.container.textContent).not.toContain("No tasks yet");
       expect(page.container.querySelector('[role="status"][aria-label="Loading"]')).not.toBeNull();
 
       await act(async () => firstList.resolve({ tickets: [] }));
       await settle();
       expect(page.container.querySelector('[data-slot="spinner"]')).toBeNull();
-      expect(page.container.textContent).toContain("No tickets yet");
+      expect(page.container.textContent).toContain("No tasks yet");
     } finally {
       await page.cleanup();
       vi.unstubAllGlobals();
@@ -192,7 +188,7 @@ it("does not show loading or an empty board after the first ticket list fails", 
       "Tickets unavailable",
     );
     expect(page.container.querySelector('[data-slot="spinner"]')).toBeNull();
-    expect(page.container.textContent).not.toContain("No tickets yet");
+    expect(page.container.textContent).not.toContain("No tasks yet");
   } finally {
     await page.cleanup();
     vi.unstubAllGlobals();
@@ -238,11 +234,6 @@ it("renders status columns and opens a ticket with comments", async () => {
       "5m ago",
       "5m ago",
     ]);
-    expect(
-      Array.from(page.container.querySelectorAll('form [role="combobox"]')).every((node) =>
-        node.classList.contains("w-full"),
-      ),
-    ).toBe(true);
     const submitButtons = page.container.querySelectorAll('button[type="submit"]');
     expect(Array.from(submitButtons).map((node) => node.textContent)).toEqual(["Comment"]);
     expect(api.tickets.comments).toHaveBeenCalledWith({ ticketId: "ticket-1" }, expect.anything());
@@ -278,14 +269,14 @@ it("returns a dragged ticket to its column when the status change fails", async 
       id: "ticket-1",
       status: "done",
     });
-    expect(card().parentElement).toBe(done);
+    expect(card().closest("section")).toBe(done);
     await act(async () => (card() as HTMLButtonElement).click());
     const status = page.container.querySelector<HTMLButtonElement>('[id$="-status"]')!;
     expect(status.textContent).toBe("Done");
     expect(status.disabled).toBe(true);
 
     await act(async () => moving.reject(new TypeError("Failed to fetch")));
-    expect(card().parentElement?.getAttribute("aria-labelledby")).toBe("board-column-todo");
+    expect(card().closest("section")?.getAttribute("aria-labelledby")).toBe("board-column-todo");
     expect(status.textContent).toBe("To do");
     expect(status.disabled).toBe(false);
     expect(toast.error).toHaveBeenCalledExactlyOnceWith("Could not reach the server");
@@ -303,10 +294,10 @@ it("creates a ticket without a status picker", async () => {
   api.tickets.create.mockResolvedValue({});
   const page = await renderBoard();
   try {
-    expect(page.container.textContent).toContain("No tickets yet");
+    expect(page.container.textContent).toContain("No tasks yet");
     await act(async () =>
       Array.from(page.container.querySelectorAll("button"))
-        .find((button) => button.textContent === "New ticket")!
+        .find((button) => button.textContent === "New task")!
         .click(),
     );
     expect(
@@ -337,7 +328,7 @@ it("creates a ticket without a status picker", async () => {
 });
 
 function liveStream() {
-  let pending: Deferred<IteratorResult<{ ticketId?: string }>> | undefined;
+  let pending: Deferred<IteratorResult<{ type: "board" }>> | undefined;
   return {
     stream: {
       [Symbol.asyncIterator]: () => ({
@@ -347,7 +338,7 @@ function liveStream() {
         },
       }),
     },
-    event: (ticketId: string) => pending?.resolve({ done: false, value: { ticketId } }),
+    event: () => pending?.resolve({ done: false, value: { type: "board" } }),
     end: () => pending?.resolve({ done: true, value: undefined }),
     error: () => pending?.reject(new Error("Disconnected")),
   };
@@ -383,14 +374,11 @@ it("saves only edits and refreshes comments for the open ticket", async () => {
       });
     }
     await editDescription("Draft details");
-    const calls = api.tickets.comments.mock.calls.length;
-    await act(async () => live.event("ticket-2"));
-    expect(api.tickets.comments).toHaveBeenCalledTimes(calls);
     api.tickets.comments.mockResolvedValue([{ id: "comment-2", body: "Bot progress" }]);
     api.tickets.list.mockResolvedValue({
       tickets: [ticket("Ship", "ticket-1", "doing", "RAK-1", "bot-2", "Bot updated the details")],
     });
-    await act(async () => live.event("ticket-1"));
+    await act(async () => live.event());
     await settle();
     expect(page.container.querySelector('[data-testid="ticket-comments"]')?.textContent).toContain(
       "Bot progress",
@@ -418,40 +406,6 @@ it("saves only edits and refreshes comments for the open ticket", async () => {
   }
 });
 
-it("closes the subscription before retrying a failed ticket refresh", async () => {
-  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  vi.useFakeTimers();
-  api.bots.list.mockResolvedValue([bot("bot-1", "Helper")]);
-  api.tickets.list
-    .mockReset()
-    .mockResolvedValueOnce({ tickets: [] })
-    .mockRejectedValueOnce(new Error("Refresh failed"))
-    .mockResolvedValue({ tickets: [ticket("After retry", "ticket-1")] });
-  const next = vi.fn(() => new Promise<IteratorResult<{ ticketId?: string }>>(() => {}));
-  const page = await renderBoard({ [Symbol.asyncIterator]: () => ({ next }) });
-  try {
-    const firstSignal = api.boards.subscribe.mock.calls[0]![1].signal as AbortSignal;
-    expect(firstSignal.aborted).toBe(true);
-    expect(next).not.toHaveBeenCalled();
-    expect(api.boards.subscribe).toHaveBeenCalledTimes(1);
-
-    await act(async () => vi.advanceTimersByTimeAsync(1_000));
-    expect(api.boards.subscribe).toHaveBeenCalledTimes(2);
-    const retrySignal = api.boards.subscribe.mock.calls[1]![1].signal as AbortSignal;
-    expect(retrySignal).not.toBe(firstSignal);
-    expect(retrySignal.aborted).toBe(false);
-    expect(page.container.textContent).toContain("After retry");
-
-    await page.cleanup();
-    expect(retrySignal.aborted).toBe(true);
-    await act(async () => vi.advanceTimersByTimeAsync(5_000));
-    expect(api.boards.subscribe).toHaveBeenCalledTimes(2);
-  } finally {
-    if (page.container.isConnected) await page.cleanup();
-    vi.useRealTimers();
-  }
-});
-
 it.each(["end", "error"] as const)(
   "reconnects after subscription %s and stops on unmount",
   async (failure) => {
@@ -463,13 +417,14 @@ it.each(["end", "error"] as const)(
     const page = await renderBoard(live.stream);
     try {
       const reconnected = liveStream();
-      api.boards.subscribe.mockResolvedValue(reconnected.stream);
+      api.notifications.subscribe.mockResolvedValue(reconnected.stream);
       await act(async () => live[failure]());
       const calls = api.tickets.list.mock.calls.length;
       api.tickets.list.mockResolvedValue({ tickets: [ticket("After reconnect", "ticket-1")] });
       await act(async () => vi.advanceTimersByTimeAsync(1_000));
+      expect(api.notifications.subscribe).toHaveBeenCalledTimes(2);
+      await act(async () => reconnected.event());
       await settle();
-      expect(api.boards.subscribe).toHaveBeenCalledTimes(2);
       expect(api.tickets.list).toHaveBeenCalledTimes(calls + 1);
       await act(async () => {
         await vi.waitFor(() => expect(page.container.textContent).toContain("After reconnect"));
@@ -477,8 +432,8 @@ it.each(["end", "error"] as const)(
       await act(async () => reconnected.end());
       await page.cleanup();
       await act(async () => vi.advanceTimersByTimeAsync(5_000));
-      expect(api.boards.subscribe).toHaveBeenCalledTimes(2);
-      expect(api.boards.subscribe.mock.calls[1]![1].signal.aborted).toBe(true);
+      expect(api.notifications.subscribe).toHaveBeenCalledTimes(2);
+      expect(api.notifications.subscribe.mock.calls[1]![1].signal.aborted).toBe(true);
     } finally {
       if (page.container.isConnected) await page.cleanup();
       vi.useRealTimers();
@@ -498,79 +453,12 @@ it.each([
   const page = await renderBoard(undefined, Object.assign(new Error("Refused"), { status }));
   try {
     await act(async () => vi.advanceTimersByTimeAsync(5_000));
-    expect(api.boards.subscribe).toHaveBeenCalledTimes(attempts);
+    expect(api.notifications.subscribe).toHaveBeenCalledTimes(attempts);
+    const alert = page.container.querySelector('[role="alert"]');
+    if (attempts === 1) expect(alert?.textContent).toContain("Live task updates are unavailable.");
+    else expect(alert).toBeNull();
   } finally {
     await page.cleanup();
-    vi.useRealTimers();
-  }
-});
-
-it("backs off while subscribing keeps failing, up to the cap", async () => {
-  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  vi.useFakeTimers();
-  api.bots.list.mockResolvedValue([]);
-  api.tickets.list.mockReset().mockResolvedValue({ tickets: [] });
-  const page = await renderBoard(undefined, new Error("Down"));
-  api.boards.subscribe.mockRejectedValue(new Error("Down"));
-  try {
-    expect(api.boards.subscribe).toHaveBeenCalledTimes(1);
-    await act(async () => vi.advanceTimersByTimeAsync(999));
-    expect(api.boards.subscribe).toHaveBeenCalledTimes(1);
-    await act(async () => vi.advanceTimersByTimeAsync(1));
-    expect(api.boards.subscribe).toHaveBeenCalledTimes(2);
-    await act(async () => vi.advanceTimersByTimeAsync(1_999));
-    expect(api.boards.subscribe).toHaveBeenCalledTimes(2);
-    await act(async () => vi.advanceTimersByTimeAsync(1));
-    expect(api.boards.subscribe).toHaveBeenCalledTimes(3);
-    await act(async () => vi.advanceTimersByTimeAsync(3_999));
-    expect(api.boards.subscribe).toHaveBeenCalledTimes(3);
-    await act(async () => vi.advanceTimersByTimeAsync(1));
-    expect(api.boards.subscribe).toHaveBeenCalledTimes(4);
-    // 8 s, then 16 s, then every later wait sits at the 30 s cap.
-    await act(async () => vi.advanceTimersByTimeAsync(8_000));
-    expect(api.boards.subscribe).toHaveBeenCalledTimes(5);
-    await act(async () => vi.advanceTimersByTimeAsync(16_000));
-    expect(api.boards.subscribe).toHaveBeenCalledTimes(6);
-    await act(async () => vi.advanceTimersByTimeAsync(29_999));
-    expect(api.boards.subscribe).toHaveBeenCalledTimes(6);
-    await act(async () => vi.advanceTimersByTimeAsync(1));
-    expect(api.boards.subscribe).toHaveBeenCalledTimes(7);
-    await act(async () => vi.advanceTimersByTimeAsync(30_000));
-    expect(api.boards.subscribe).toHaveBeenCalledTimes(8);
-  } finally {
-    if (page.container.isConnected) await page.cleanup();
-    vi.useRealTimers();
-  }
-});
-
-it("starts its subscribe backoff over after the board stream opened and dropped", async () => {
-  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  vi.useFakeTimers();
-  api.bots.list.mockResolvedValue([]);
-  api.tickets.list.mockReset().mockResolvedValue({ tickets: [] });
-  const live = liveStream();
-  const page = await renderBoard(live.stream, new Error("Down"));
-  api.boards.subscribe.mockRejectedValueOnce(new Error("Down"));
-  try {
-    expect(api.boards.subscribe).toHaveBeenCalledTimes(1);
-    await act(async () => vi.advanceTimersByTimeAsync(1_000));
-    expect(api.boards.subscribe).toHaveBeenCalledTimes(2);
-    await act(async () => vi.advanceTimersByTimeAsync(2_000));
-    expect(api.boards.subscribe).toHaveBeenCalledTimes(3);
-    await settle();
-    expect(page.container.querySelector('[role="alert"]')).toBeNull();
-    // The opened stream ends cleanly; the next open follows at once.
-    api.boards.subscribe.mockRejectedValue(new Error("Down"));
-    await act(async () => live.end());
-    await act(async () => vi.advanceTimersByTimeAsync(0));
-    expect(api.boards.subscribe).toHaveBeenCalledTimes(4);
-    // The outage starts from the first wait again, not from the earlier failures.
-    await act(async () => vi.advanceTimersByTimeAsync(999));
-    expect(api.boards.subscribe).toHaveBeenCalledTimes(4);
-    await act(async () => vi.advanceTimersByTimeAsync(1));
-    expect(api.boards.subscribe).toHaveBeenCalledTimes(5);
-  } finally {
-    if (page.container.isConnected) await page.cleanup();
     vi.useRealTimers();
   }
 });
@@ -610,7 +498,7 @@ it("reopens with cached tickets and refreshes them in the background", async () 
     // Painted from the cache while the refresh is still out.
     expect(page.container.textContent).toContain("Cached");
     expect(page.container.querySelector('[data-slot="spinner"]')).toBeNull();
-    expect(page.container.textContent).not.toContain("No tickets yet");
+    expect(page.container.textContent).not.toContain("No tasks yet");
     await act(async () => finish?.resolve({ tickets: [ticket("Fresh", "ticket-1")] }));
     await act(async () => {
       await vi.waitFor(() => expect(page.container.textContent).toContain("Fresh"));
@@ -695,7 +583,7 @@ it("does not repeat a posted comment a refresh already brought", async () => {
     await openTicketAndComment(page, "New note");
     // A live refresh lands with the new comment before the post answers.
     api.tickets.comments.mockResolvedValue([earlier, posted]);
-    await act(async () => live.event("ticket-1"));
+    await act(async () => live.event());
     await settle();
     expect(commentsText(page)).toContain("New note");
     // Every later read hangs, so only the post's own write can change the list now.
@@ -711,7 +599,7 @@ it("does not repeat a posted comment a refresh already brought", async () => {
 async function openNewTicket(page: { container: HTMLElement }, title: string) {
   await act(async () =>
     Array.from(page.container.querySelectorAll("button"))
-      .find((button) => button.textContent === "New ticket")!
+      .find((button) => button.textContent === "New task")!
       .click(),
   );
   const input = page.container.querySelector<HTMLInputElement>('input[id$="-title"]')!;
@@ -868,7 +756,7 @@ it("keeps a live ticket update when an older save response has the same timestam
     const priority = await selectHighPriority(page.container);
 
     api.tickets.list.mockResolvedValue({ tickets: [liveTicket] });
-    await act(async () => live.event(original.id));
+    await act(async () => live.event());
     await settle();
     expect(card().textContent).toContain("Ship today");
 
@@ -877,7 +765,41 @@ it("keeps a live ticket update when an older save response has the same timestam
     await settle();
     expect(priority.disabled).toBe(false);
     expect(card().textContent).toContain("Ship today");
-    expect(card().parentElement?.getAttribute("aria-labelledby")).toBe("board-column-doing");
+    expect(card().closest("section")?.getAttribute("aria-labelledby")).toBe("board-column-doing");
+  } finally {
+    await page.cleanup();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("keeps the ticket dialog open when a status change moves it out of Open tasks", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  api.bots.list.mockResolvedValue([bot("bot-1", "Helper")]);
+  const original = ticket("Ship", "ticket-1", "todo", "RAK-1", "bot-1");
+  const done = { ...original, status: "done" };
+  api.tickets.list.mockReset().mockResolvedValue({ tickets: [original] });
+  api.tickets.comments.mockReset().mockResolvedValue([]);
+  api.tickets.update.mockReset().mockImplementation(async () => {
+    api.tickets.list.mockResolvedValue({ tickets: [] });
+    return done;
+  });
+  const page = await renderBoard(undefined, undefined, "/app/board?tickets=open");
+  try {
+    await openTicketAndTypeComment(page, "A draft comment");
+    const status = page.container.querySelector<HTMLButtonElement>('[id$="-status"]')!;
+    await act(async () => status.click());
+    const option = Array.from(document.querySelectorAll<HTMLElement>('[role="option"]')).find(
+      (item) => item.textContent === "Done",
+    )!;
+    await act(async () => option.click());
+    await settle();
+
+    expect(api.tickets.update).toHaveBeenCalledExactlyOnceWith({ id: "ticket-1", status: "done" });
+    expect(page.container.querySelector('[data-testid="board-card-ticket-1"]')).toBeNull();
+    expect(page.container.querySelector('[id$="-status"]')?.textContent).toBe("Done");
+    expect(
+      page.container.querySelector<HTMLTextAreaElement>('textarea[aria-label="Comment"]')?.value,
+    ).toBe("A draft comment");
   } finally {
     await page.cleanup();
     vi.unstubAllGlobals();

@@ -1,8 +1,23 @@
-// What a server offers on its sign-in form: a demo account, creating an account, a reset email.
+// What a server offers on its sign-in form: a demo account, creating an account, a reset email,
+// signing in with a password (else only its providers), an emailed code instead of a password, and
+// the providers it lists, as the server names them. `secondary` are those shown quietly below.
 shape SignInOptions
   demo: bool
   signUp: bool
   reset: bool
+  password: bool
+  emailCode: bool
+  providers: SignInProvider[]
+  secondary: SignInProvider[]
+
+shape SignInProvider
+  id: string
+  name: string
+
+// A provider's sign-in started: `url` is the page to open in the browser.
+shape ProviderStart
+  error: string
+  url: string
 
 // A sign-in or sign-up's outcome: `checkEmail` when the new account waits for its email to be
 // confirmed before it can sign in.

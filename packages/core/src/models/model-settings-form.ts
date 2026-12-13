@@ -91,6 +91,7 @@ type ListedCredential = Pick<
   ModelCredential,
   | "id"
   | "provider"
+  | "authKind"
   | "modelId"
   | "enabledModelIds"
   | "modelSettings"
@@ -102,9 +103,9 @@ type ListedEntry = Pick<
   "provider" | "id" | "label" | "placeholder" | "credentialIds" | "live"
 >;
 
-/** Every model a connection can run: a compatible connection's enabled ones, else its catalog's. */
+/** Every model a connection can run: a compatible or CLI connection's enabled ones, else its catalog's. */
 function servedModels(credential: ListedCredential, catalog: readonly ListedEntry[]) {
-  return credential.provider === OPENAI_COMPATIBLE_PROVIDER_ID
+  return credential.provider === OPENAI_COMPATIBLE_PROVIDER_ID || credential.authKind === "cli"
     ? (credential.enabledModelIds ?? (credential.modelId ? [credential.modelId] : [])).map(
         (id) => ({ id, label: id, entry: undefined }),
       )

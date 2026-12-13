@@ -157,7 +157,7 @@ describe("real Pi against an offline model HTTP endpoint", () => {
                 role: "user" as const,
                 content: `Old message ${index} ${"filler ".repeat(80)}`,
               })),
-              executeTool: async () => ({ original: "0".repeat(90_000) }),
+              executeTool: async () => ({ original: "0 ".repeat(45_000) }),
             },
           ),
         ),
@@ -272,7 +272,7 @@ describe("real Pi against an offline model HTTP endpoint", () => {
     {
       name: "live request",
       overrides: { prompt: "Required user request ".repeat(2000), tools: [] },
-      error: "Required context exceeds the model context budget",
+      error: Core.MODEL_REQUIRED_CONTEXT_ERROR,
     },
     {
       name: "required instructions",
@@ -392,7 +392,7 @@ describe("real Pi against an offline model HTTP endpoint", () => {
           runId: "independent-helper",
           prompt: "Save hello to notes.txt.",
           tools: [writeTool],
-          executeTool: async () => ({ original: "0".repeat(63_000) }),
+          executeTool: async () => ({ original: "0 ".repeat(31_500) }),
         }),
       ),
     );

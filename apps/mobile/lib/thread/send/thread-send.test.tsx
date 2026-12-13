@@ -33,7 +33,10 @@ vi.mock("../../notifications/live-notifications", () => ({
   resumeLiveNotifications: async () => undefined,
 }));
 vi.mock("../../notifications/focus-prompt", () => ({ cancelFocusPrompt: () => undefined }));
-vi.mock("./unsent-sends", () => ({ prepareUnsentSends: async () => undefined }));
+const { prepareUnsentSends } = vi.hoisted(() => ({
+  prepareUnsentSends: vi.fn(async (): Promise<void> => undefined),
+}));
+vi.mock("./unsent-sends", () => ({ prepareUnsentSends }));
 vi.mock("../../api/session", () => ({
   loadSessionToken: async () => "token",
 
@@ -60,11 +63,17 @@ const said = (id: string, text: string) => ({
 });
 
 /** The chat's sender with `messages` loaded, a composer holding what replies add to it. */
-async function chat(messages: object[]) {
+async function chat(
+  messages: object[],
+  shown: { botId: string; threadId: string } | object = {},
+  onScreen?: string,
+) {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const payloads: unknown[] = [];
   let sender!: Sender;
   let draft = "";
+  const snapRef = { current: { messages, ...shown } as object };
+  let attachmentKey = "bot:bot-1";
   const feedback = {
     setError: () => undefined,
     sendAttempt: (payload: unknown) => {
@@ -79,13 +88,14 @@ async function chat(messages: object[]) {
       readOnly: false,
       threadKey: "bot-1",
       history: {
-        snapRef: { current: { messages } },
+        snapRef,
         pinnedAroundRef: { current: null },
         jumpScrollTarget: { current: null },
       },
       scroll: { follow: () => undefined, behavior: { current: { onOwnSend: () => undefined } } },
       feedback,
       attachments: {
+        attachmentKey,
         pendingAttachments: [],
         setPendingAttachments: () => undefined,
         setAttachmentNotice: () => undefined,
@@ -99,6 +109,7 @@ async function chat(messages: object[]) {
       showLatest: () => undefined,
       markCaughtUp: () => undefined,
       openBotChat: () => undefined,
+      shownThreadIdRef: { current: onScreen },
     } as never);
     return null;
   }
@@ -110,7 +121,7 @@ async function chat(messages: object[]) {
       mentions: [],
       skill: null,
       replyTargetId: sender.replyTarget?.id,
-      replyQuote: sender.replyQuote,
+      replyQuotes: [],
       attachmentIds: [],
     }),
     addReply: (text: string) => {
@@ -135,6 +146,13 @@ async function chat(messages: object[]) {
     sender: () => sender,
     root,
     sent,
+    snapRef,
+    payloads,
+    moveChat: (key: string) =>
+      act(async () => {
+        attachmentKey = key;
+        root.render(createElement(Harness));
+      }),
     tapOnPage: (pageId: string, title: string, text: string) =>
       act(async () => {
         offerPageReply("bot-1", { text, page: { id: pageId, title } });
@@ -180,6 +198,30 @@ it("taps only valid sends and confirms delivery only for the visible chat", asyn
     navigation.focused = true;
     await act(async () => view.root.unmount());
     subscription.mockRestore();
+  }
+});
+
+it("binds a send to the chat on screen before its messages load", async () => {
+  const view = await chat([], {}, "private-1");
+  try {
+    view.sender().composerRef.current?.addReply("before the page loads");
+    expect(await view.sent()).toMatchObject({ expectedThreadId: "private-1" });
+  } finally {
+    await act(async () => view.root.unmount());
+  }
+});
+
+it("drops a send whose chat moved between private and shared while it was prepared", async () => {
+  const view = await chat([], { botId: "bot-1", threadId: "private-1" });
+  try {
+    prepareUnsentSends.mockImplementationOnce(async () => {
+      view.snapRef.current = { messages: [], botId: "bot-1", threadId: "shared-1" };
+    });
+    view.sender().composerRef.current?.addReply("for me only");
+    await act(async () => view.sender().send());
+    expect(view.payloads).toEqual([]);
+  } finally {
+    await act(async () => view.root.unmount());
   }
 });
 
@@ -249,14 +291,14 @@ it("sends a page's reply about that page: its card here, else a link, over an ea
   });
 
   // A message picked to reply to before the page opened gives way to the page.
-  await act(async () => twoPages.sender().setReplyTarget(said("m3", "hi") as never));
+  await act(async () => twoPages.sender().replyToMessage(said("m3", "hi") as never));
   await twoPages.tapOnPage("p-new", "New plan", "Ship it");
   expect(await twoPages.sent()).toMatchObject({ replyToMessageId: "m2", fromPage: true });
   await act(async () => twoPages.root.unmount());
 
   // The page's card isn't loaded here: the message names the page instead.
   const noCard = await chat([said("m3", "hi")]);
-  await act(async () => noCard.sender().setReplyTarget(said("m3", "hi") as never));
+  await act(async () => noCard.sender().replyToMessage(said("m3", "hi") as never));
   await noCard.tapOnPage("p-old", "Q3 [draft]", "Use option B");
   const linked = await noCard.sent();
   expect(linked).toMatchObject({ text: "[Q3 \\[draft\\]](page:p-old)\nUse option B" });
@@ -271,7 +313,7 @@ it("sends a page's reply about that page: its card here, else a link, over an ea
 it("keeps a reply the user picks after the page's reply lands", async () => {
   const picked = await chat([card("m1", "p-old"), said("m3", "hi")]);
   await picked.tapOnPage("p-old", "Old plan", "Use option B");
-  await act(async () => picked.sender().setReplyTarget(said("m3", "hi") as never));
+  await act(async () => picked.sender().replyToMessage(said("m3", "hi") as never));
   expect(await picked.sent()).toMatchObject({
     replyToMessageId: "m3",
     text: "Use option B",
@@ -297,6 +339,32 @@ it("forgets the page once the user clears its reply from the composer", async ()
   await act(async () => cleared.sender().composerRef.current?.addReply("now"));
   expect(await cleared.sent()).toMatchObject({ replyToMessageId: "m1", fromPage: true });
   await act(async () => cleared.root.unmount());
+});
+
+it("drops a picked reply and quotes when the bot moves this person to its other chat", async () => {
+  const view = await chat([said("m1", "private words"), said("m2", "more")]);
+  await act(async () => view.sender().replyToMessage(said("m1", "private words") as never));
+  await act(async () => view.sender().addQuote(said("m2", "more") as never, "more"));
+  await view.moveChat("bot:bot-1:thread-shared");
+  expect(view.sender().replyTarget).toBeNull();
+  expect(view.sender().replyQuotes).toEqual([]);
+  await act(async () => view.root.unmount());
+});
+
+it("stacks picked passages and sends them alone, each with its comment", async () => {
+  const view = await chat([said("m1", "first words"), said("m2", "second words")]);
+  await act(async () => view.sender().addQuote(said("m1", "first words") as never, "first"));
+  await act(async () => view.sender().addQuote(said("m2", "second words") as never, "second"));
+  await act(async () => view.sender().setQuoteComment(1, " why? "));
+  expect(await view.sent()).toMatchObject({
+    text: undefined,
+    replyToMessageId: undefined,
+    replyQuotes: [
+      { messageId: "m1", text: "first" },
+      { messageId: "m2", text: "second", comment: "why?" },
+    ],
+  });
+  await act(async () => view.root.unmount());
 });
 
 it("refuses text over the message limit with an alert and keeps the draft", async () => {

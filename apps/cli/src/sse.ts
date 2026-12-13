@@ -23,4 +23,6 @@ export async function* readEvents(
       else if (line.startsWith("event:")) event = line.slice(6).trim();
     }
   }
+  // A stream closed without the blank line still ends its event; a cut-off last line is dropped.
+  if (data.length) yield { event, data: data.join("\n") };
 }

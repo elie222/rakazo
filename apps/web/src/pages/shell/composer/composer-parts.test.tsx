@@ -6,8 +6,6 @@ import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 import { MentionPicker } from "./composer-parts";
 
-vi.mock("@lingui/react/macro", () => ({ useLingui: () => ({ t: String.raw }) }));
-
 async function renderLabels(options: ComposerMention[]) {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal("matchMedia", () => ({

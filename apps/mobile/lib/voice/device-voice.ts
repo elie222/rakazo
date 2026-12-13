@@ -2,9 +2,10 @@ import { bestEffort } from "@rakazo/logging/best-effort";
 import * as SecureStore from "expo-secure-store";
 import { rpc } from "../api/api";
 
-export const DEVICE_VOICE_KEY = "rakazo.device-voice";
+// New key so devices that silently defaulted to on-device voice without a provider reset to off.
+export const DEVICE_VOICE_KEY = "rakazo.device-voice.opt-in";
+const LEGACY_DEVICE_VOICE_KEY = "rakazo.device-voice";
 
-// Counts explicit choices, so a default worked out meanwhile never overwrites one.
 let choices = 0;
 let lastWrite: Promise<unknown> = Promise.resolve();
 let choiceSaving: Promise<unknown> | undefined;
@@ -17,16 +18,18 @@ function write(on: boolean): Promise<void> {
 }
 
 /**
- * Until someone picks a voice, the phone's own is used unless a hosted voice is already set up,
- * so earlier installs keep the provider they connected. The first answer is kept, so later
- * replies don't wait on the server to decide.
+ * Off until explicitly enabled in Voice settings. Upgrades preserve a legacy `"1"` choice when a
+ * hosted provider is already ready so opted-in local-only replies are never sent offsite; if no
+ * provider is ready, the old auto-default resets to off.
  */
 export async function loadDeviceVoiceEnabled(): Promise<boolean> {
-  // A choice still being written must be what this read sees, not a default written over it.
+  // A choice still being written must be what this read sees.
   if (choiceSaving) await choiceSaving;
   const seen = choices;
   const stored = await SecureStore.getItemAsync(DEVICE_VOICE_KEY);
   if (stored) return stored === "1";
+  const legacy = await SecureStore.getItemAsync(LEGACY_DEVICE_VOICE_KEY);
+  if (legacy !== "1") return false;
   let ready: boolean;
   try {
     ready = (await rpc("voice/status", { scope: "account" })).ready;
@@ -34,8 +37,8 @@ export async function loadDeviceVoiceEnabled(): Promise<boolean> {
     return true;
   }
   if (choices !== seen) return loadDeviceVoiceEnabled();
-  await write(!ready).catch(() => undefined);
-  return !ready;
+  await bestEffort("migrate legacy device voice preference", write(ready));
+  return ready;
 }
 
 export function saveDeviceVoiceEnabled(on: boolean): Promise<void> {

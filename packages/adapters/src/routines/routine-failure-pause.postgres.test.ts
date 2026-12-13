@@ -4,6 +4,7 @@ import type { PrismaClient } from "@rakazo/db";
 import { asSystem, createDb, provisionMessagingIdentity, runAsSystem } from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
+  failurePausedRunErrors,
   pauseRoutineAfterRepeatedFailures,
   ROUTINE_FAILURE_PAUSE_AFTER,
 } from "./routine-failure-pause.js";
@@ -149,5 +150,17 @@ describePostgres("pausing a routine whose runs keep failing (PostgreSQL)", () =>
     await fail();
     expect(await read()).toMatchObject({ active: false });
     expect(await pauseMessages()).toBe(2);
+  });
+
+  it("stops reading as paused by failures once turned back on", async () => {
+    const { routine, fail } = await fixture();
+    for (let index = 0; index < ROUTINE_FAILURE_PAUSE_AFTER; index += 1) await fail();
+    const lastRunErrors = async () =>
+      failurePausedRunErrors(system, await system.routine.findMany({ where: { id: routine.id } }));
+    expect((await lastRunErrors()).has(routine.id)).toBe(true);
+
+    await system.routine.update({ where: { id: routine.id }, data: { active: true } });
+    await system.routine.update({ where: { id: routine.id }, data: { active: false } });
+    expect(await lastRunErrors()).toEqual(new Map());
   });
 });

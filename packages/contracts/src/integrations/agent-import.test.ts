@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
   AGENT_IMPORT_MAX_FILE_LENGTH,
+  AGENT_IMPORT_MAX_FILES,
   AGENT_IMPORT_MAX_TOTAL_LENGTH,
   AgentImportPreviewInput,
 } from "./agent-import.js";
+import { AgentImportSetupStateInput } from "./agent-import-setup.js";
 
 const accepts = (files: { path: string; content: string }[]) =>
   AgentImportPreviewInput.safeParse({ files }).success;
@@ -60,4 +62,16 @@ describe("agent import files", () => {
       ]),
     ).toBe(false);
   });
+});
+
+it("accepts the status request for a complete imported checklist", () => {
+  const ids = Array.from({ length: AGENT_IMPORT_MAX_FILES }, (_, i) => `sample-${i + 1}`);
+  expect(
+    AgentImportSetupStateInput.safeParse({
+      botId: "sample-bot",
+      providers: ["sample-provider"],
+      serverIds: ids,
+      routineIds: ids,
+    }).success,
+  ).toBe(true);
 });

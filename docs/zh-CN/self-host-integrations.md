@@ -6,11 +6,16 @@
 
 ## 网页搜索与网页读取
 
-内置 `web_search` 和 `web_fetch` 默认使用无密钥 HTTP 搜索（DuckDuckGo HTML）和本地 Readability 提取。要选择 [Parallel Search MCP](https://docs.parallel.ai/integrations/mcp/search-mcp)，在 `.env` 中设置 `WEB_PROVIDER=parallel` 并重启 API 和 worker。相同的机器人工具会通过 HTTPS MCP 访问 `https://search.parallel.ai/mcp`，返回搜索摘录和提取后的页面 Markdown。无账号或 API 密钥时使用 Fast mode。
+未设置 `WEB_PROVIDER` 时，内置 `web_search` 和 `web_fetch` 使用 DuckDuckGo HTML 搜索和本地 Readability 提取。新建 `.env` 模板（`.env.example` 和 `.env.images.example`）默认设置 `WEB_PROVIDER=parallel,keyless-http`，使新的自托管实例优先使用 Parallel MCP 并在受限或故障时回退到 DuckDuckGo HTML 与本地 Readability；已有 `.env` 不会受影响。如需更改提供商，请在 API 和 worker 中设置 `WEB_PROVIDER`，然后重启这两个服务。
 
-该选项会把搜索查询和请求的页面 URL 发送给 Parallel，由其服务器抓取页面。会话统计使用以 `ENCRYPTION_KEY`（API 和 worker 共享）为密钥的内部 ID HMAC；密钥不同的部署会发送不同的会话 ID。轮换该密钥会重置会话 ID；仅开发环境使用的加密密钥回退同样适用于这里。匿名访问有服务限制；在 API 和 worker 上设置 `PARALLEL_API_KEY` 可以发送 Bearer 令牌并解除限制。限流和提供商错误会返回给机器人，不会切换提供商。按机器人禁用的网页工具保持禁用。设置 `WEB_PROVIDER=keyless-http` 或删除该配置即可回到默认。
+- `parallel` 使用新版 [Parallel MCP](https://docs.parallel.ai/integrations/mcp/quickstart) 的 Fast 模式进行搜索和页面提取。匿名访问的速率限制较低，可设置 `PARALLEL_API_KEY` 使用账户额度。
+- `keenable` 使用 [Keenable MCP](https://docs.keenable.ai) 进行搜索和页面提取。可设置 `KEENABLE_API_KEY` 提高速率限制。
+- `brave`、`exa`、`octen` 从对应服务搜索，并在本地提取页面。将相应服务的密钥设为 `WEB_SEARCH_API_KEY`。
+- `searxng` 使用自建实例搜索，并在本地提取页面。将实例的 `/search` 完整地址设为 `WEB_SEARCH_URL`，并在实例中启用 JSON 格式。
 
-要改用 [Keenable](https://docs.keenable.ai)，设置 `WEB_PROVIDER=keenable` 并重启 API 和 worker。相同工具会通过 HTTPS MCP 访问 `https://api.keenable.ai/mcp`，无需账号或 API 密钥，返回搜索摘要和页面 Markdown。该选项会把查询和页面 URL 发送给 Keenable，由其服务器抓取。匿名访问按 IP 限流；在 API 和 worker 上设置 `KEENABLE_API_KEY` 可以发送密钥并解除限制。错误处理、按机器人禁用工具和恢复默认的方式与 Parallel 相同。
+可以使用逗号分隔的列表按顺序尝试备用提供商。例如设置 `WEB_PROVIDER=parallel,brave,keyless-http`，并在 `WEB_SEARCH_API_KEY` 中配置 Brave 密钥。搜索遇到速率限制、临时 HTTP 错误或提供商超时时会自动转向下一个提供商。页面读取按相同顺序尝试已配置的读取器，并可最终回退到本地 Readability；Brave 的页面读取使用本地 Readability。由于 Brave、Exa 和 Octen 共用同一个密钥配置，每个列表最多只能包含其中之一。
+
+每个尝试过的搜索服务都会收到搜索查询，每个尝试过的远程页面读取器都会收到页面 URL。成功但返回空结果、取消请求或永久错误会直接结束搜索。各机器人的工具禁用设置仍然有效。移除 `WEB_PROVIDER` 即可恢复默认设置。
 
 ## 自托管记忆
 
@@ -27,6 +32,18 @@ Supermemory、Honcho 和 Hindsight 可以运行在你自己的网络中。在 **
 远程 MCP 服务器和已安装的 API / GraphQL 连接器默认使用公网 HTTPS。部署拥有者可以附加 localhost、同一局域网或 Docker 网络中的服务器。在 API 和 worker 上设置 `MCP_ALLOW_PRIVATE_ENDPOINT=true` 可为所有用户启用这些地址。它还允许机器人把[已保存的凭据](../bot-secrets.md)发送到私有地址上的 HTTPS 源。云元数据地址始终被阻止。公开部署请保持该配置未设置。
 
 使用 OAuth 的远程 MCP 服务器通常会在第一次 **Connect OAuth** 时把 Rakazo 注册到提供商。有些提供商只接受在其控制台创建的 client。对这类服务器，在添加时打开 **Advanced**，输入 client ID（以及机密 client 的 secret），并把那里显示的 **Redirect URI**（`<your web origin>/mcp/oauth/callback`）加入 client 的允许回调。client 与服务器的其他凭据一起加密保存，并在 **Disconnect** 后保留；切换到不同 client 会丢弃当前授权。首次使用时，client 会绑定到 MCP 服务器指向的授权服务器，之后 Rakazo 拒绝发送到其他位置。替换 client 会清除绑定。
+
+为避免替每个用户重复输入同一个 client，管理员可在 **Admin → Server defaults → MCP OAuth clients** 中添加一次：填写授权服务器的 HTTPS issuer URL、可以使用该 client 的 MCP 服务器、client ID，以及可选的 secret、scopes 和额外授权参数。secret 与其他部署凭据一样加密保存，之后不再显示。请在该 client 上注册 `<your web origin>/mcp/oauth/callback` 作为回调地址。
+
+只有列出的 MCP 服务器（按源匹配，不支持通配符），且其指向的授权服务器与保存的 issuer 完全一致时，才会使用该 client。任何人都能添加 MCP 服务器，因此没有这份列表时，指向同一授权服务器的服务器也可能用部署者的 client 登录。在服务器上手动填写的 client 优先，授权服务器已经注册的 client 同样优先。部署中的所有用户都能通过它登录，因此请使用专用 client。
+
+在管理员保存之前，API 和 worker 可以从 `MCP_OAUTH_DEFAULT_CLIENTS` 读取同样的 client，它是一个以 issuer URL 为键的 JSON 对象。一旦在 Settings 中保存了任何 client，环境变量中的 client 就不再生效；删除最后一个后恢复使用环境变量。
+
+```bash
+MCP_OAUTH_DEFAULT_CLIENTS='{"https://issuer.example.com":{"client_id":"your-client-id","client_secret":"your-client-secret","servers":["https://mcp.example.com"],"scope":"read write","authorization_params":"access_type=offline"}}'
+```
+
+可能使用默认 client 的服务器会直接发现其授权服务器：Rakazo 不会回退到 MCP 服务器自己提供的元数据，因此 API 和 worker 必须能访问 issuer 的元数据。这样 client secret 只会发给条目键所指的 issuer。
 
 另一些提供商会自行注册 client，但只接受它们已知的回调地址以及桌面应用使用的回环地址，并以 `invalid_redirect_uri` 拒绝 `<your web origin>/mcp/oauth/callback`。请从桌面应用连接这类服务器：它改为在回环地址上登录，并从自己的登录窗口读取结果。浏览器和移动应用无法这样做，会显示提供商的拒绝信息。
 
@@ -118,7 +135,7 @@ Photon 通过 API 的出站流接收消息，因此不需要公开 URL。如要�
 
 Slack 工作区安装需要在 API 和 worker 上设置 `SLACK_CLIENT_ID`、`SLACK_CLIENT_SECRET` 和 `SLACK_SIGNING_SECRET`。使用公开 API origin（`API_URL`）注册 OAuth 回调 `https://app.example.com/api/v1/messaging/install/slack/callback`。在 Slack 应用的 Manage Distribution 设置中启用分发，让其他工作区可以安装。启用 Slack Events API 投递到 `https://app.example.com/api/v1/messaging/webhook/slack`，订阅 `app_mention`、`message.im`、`message.channels`、`message.groups`、`message.mpim` 和 `app_uninstalled`。启用应用的 Messages tab。安装流程会请求它使用的消息/历史、频道/用户查询、文件读写和 reaction 写入 scope；修改 scope 后需要重新安装 Slack 应用。不使用 Socket Mode。
 
-在 Messaging 设置中选择 Slack 行的 **Connect**。工作区以默认 Space 中的第一个机器人应答，无论当前打开哪个 Space。每个 Slack 工作区属于一个 Rakazo Space 和一个安装拥有者；从另一个 Space 安装会被拒绝。要私聊该机器人，使用 **Link DMs** 并把代码私聊发给 Slack 应用。同一 Space 的队友可以用同样方式绑定自己的机器人。把 Slack 应用邀请进频道并提及它即可在频道中收到回复。机器人的外部会话提供 **Mentions only**、**Listen** 和房间指引。工作区设置和个人绑定在网页、桌面和移动端可用。移动端在系统浏览器中打开 Slack 授权；完成后返回应用。频道监听设置目前只在网页/桌面界面中。
+在 Messaging 设置中选择 Slack 行的 **Connect**，并从当前打开的 Space 中选择在工作区应答的机器人。工作区菜单中的 **Change bot** 会把它（包括频道及其设置）移到该 Space 中你的另一个机器人。每个 Slack 工作区属于一个 Rakazo Space 和一个安装拥有者；从另一个 Space 安装会被拒绝。要私聊该机器人，使用 **Link DMs** 并把代码私聊发给 Slack 应用。同一 Space 的队友可以用同样方式绑定自己的机器人。把 Slack 应用邀请进频道并提及它即可在频道中收到回复。机器人的外部会话提供 **Mentions only**、**Listen** 和房间指引。工作区设置和个人绑定在网页、桌面和移动端可用。移动端在系统浏览器中打开 Slack 授权；完成后返回应用。频道监听设置目前只在网页/桌面界面中。
 
 令牌用配置的密钥存储加密。worker 为每个出站操作解析安装，包括排队回复；断开安装会停止后续投递并解绑其个人私聊。Slack 签名的 `app_uninstalled` 事件也会移除安装。断开连接删除 Rakazo 本地凭据；要在 Slack 侧撤销安装，请在 Slack 中移除应用。安装拥有者必须保留 Space 成员身份和活跃机器人。工作区安装需要没有 Slack token rotation 的 workspace-level bot token；Enterprise Grid 组织级安装和轮换 token 会被明确拒绝。
 

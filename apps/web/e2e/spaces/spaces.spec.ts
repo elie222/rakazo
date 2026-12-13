@@ -80,11 +80,35 @@ test("a new space starts empty, is renamed in its settings, and is deleted with 
   await expect(sidebar.getByText("Temporary", { exact: true })).toBeVisible();
   await expect(sidebar.getByText("Typo space", { exact: true })).toHaveCount(0);
 
+  // The Space follows the account's memory provider until its owner gives it its own.
+  const memoryRow = settings.getByTestId("space-setting-memory");
+  await expect(memoryRow.getByText("Same as your account")).toBeVisible();
+  await memoryRow.getByRole("button", { name: "Customize Memory provider" }).click();
+  await expect(memoryRow.getByLabel("Provider", { exact: true })).toBeVisible();
+  await memoryRow.scrollIntoViewIfNeeded();
+  await captureScreenshot(page, testInfo, "space-settings-memory-provider");
+  await memoryRow.getByRole("button", { name: "Use account settings for Memory provider" }).click();
+  await expect(memoryRow.getByText("Same as your account")).toBeVisible();
+
   // Back leads to Spaces, which lists every Space and explains what one is.
   await settings.getByRole("button", { name: "Back", exact: true }).click();
   await expect(settings).toHaveAttribute("data-settings-section", "spaces");
   await expect(settings.getByTestId("settings-nav-spaces")).toHaveAttribute("aria-current", "page");
   await captureScreenshot(page, testInfo, "settings-spaces");
+
+  // Memory has each Space's shared memory first, then the account's optional memory provider.
+  await settings.getByTestId("settings-nav-memory").click();
+  const notes = settings.getByTestId("space-memory-documents");
+  await expect(notes.getByRole("heading", { name: "Shared memory" })).toBeVisible();
+  await expect(notes.getByRole("button", { name: /Temporary/ })).toBeVisible();
+  await captureScreenshot(page, testInfo, "settings-memory-spaces");
+  const personalSpace = notes.getByRole("button", { name: /Personal/ }).first();
+  await personalSpace.click();
+  await expect(notes.locator("textarea")).toBeVisible();
+  await captureScreenshot(page, testInfo, "settings-memory-note-editor");
+  await notes.getByRole("button", { name: "Back", exact: true }).click();
+  await expect(notes.locator("textarea")).toHaveCount(0);
+  await settings.getByTestId("settings-nav-spaces").click();
   await settings.getByRole("button", { name: "Manage Temporary" }).click();
   await expect(settings).toHaveAttribute("data-settings-section", "space");
 

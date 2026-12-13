@@ -4,6 +4,8 @@ import type { TableSortDirection } from "./table-utils";
 
 /** Every user-visible string the markdown renderer draws itself. */
 export type MarkdownCopy = {
+  /** Active UI locale for locale-aware table sorting (falls back to runtime default). */
+  locale?: string;
   /** Shared confirmation for every copy button. */
   copied: string;
   copyCode: string;

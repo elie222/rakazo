@@ -40,7 +40,7 @@ export function organizationModelConnectionRoutes({ deps, authed, codexCatalog }
           ? await Promise.all([
               deps.prisma.organizationModelConnection.findMany({
                 where: organizationModelConnectionIn(actor),
-                select: connectionSummary,
+                select: { ...connectionSummary, supportsImages: true },
                 orderBy: [{ createdAt: "asc" }, { id: "asc" }],
               }),
               managedOrganizationId(deps.prisma, actor),
@@ -66,14 +66,21 @@ export function organizationModelConnectionRoutes({ deps, authed, codexCatalog }
                 : null;
               if (input.id && !connection) throw new OrganizationModelConnectionNotFoundError();
               const result = await tx.spaceMember.updateMany({
-                where: { spaceId: actor.spaceId, userId: actor.userId },
+                where: {
+                  spaceId: actor.spaceId,
+                  userId: actor.userId,
+                  ...(input.expectedId ? { organizationModelConnectionId: input.expectedId } : {}),
+                },
                 data: {
                   organizationModelConnectionId: connection?.id ?? null,
                   organizationModelProvider: connection?.provider ?? null,
                   organizationModelId: connection?.modelId ?? null,
                 },
               });
-              if (!result.count) throw new OrganizationModelConnectionNotFoundError();
+              if (result.count) return;
+              if (input.expectedId)
+                throw new ClientError("CONFLICT", "The selected organization model changed.");
+              throw new OrganizationModelConnectionNotFoundError();
             },
             { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
           ),

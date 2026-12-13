@@ -11,7 +11,7 @@ const RELAY = path.join(__dirname, "..", "native", "watch");
 const SHARED = "WatchExchange.swift";
 /** Read by both the watch app and its complications. */
 const SHELF = "WatchShelf.swift";
-const WATCH_FILES = ["RakazoWatch.swift", "WatchVoice.swift", SHELF];
+const WATCH_FILES = ["RakazoWatch.swift", "WatchShortcuts.swift", "WatchVoice.swift", SHELF];
 
 function withAppleWatch(config) {
   config = withAppDelegate(config, (config) => {
@@ -88,7 +88,8 @@ function addWatchTarget(project, root, name, config) {
       GENERATE_INFOPLIST_FILE: "YES",
       // Merged into the generated one: registers the link a complication opens.
       INFOPLIST_FILE: `${TARGET}/Info.plist`,
-      INFOPLIST_KEY_CFBundleDisplayName: config.name,
+      // Quoted: a name with a space ("My App") otherwise breaks the project file.
+      INFOPLIST_KEY_CFBundleDisplayName: JSON.stringify(config.name),
       INFOPLIST_KEY_NSMicrophoneUsageDescription:
         '"Rakazo records your voice to send it as a message."',
       INFOPLIST_KEY_WKCompanionAppBundleIdentifier: config.ios.bundleIdentifier,

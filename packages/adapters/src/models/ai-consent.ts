@@ -59,5 +59,6 @@ function recipientName(provider: string, use: AiDataUse) {
   }
   if (provider === "cursor") return "Cursor";
   if (provider === "t3code") return "T3 Code";
+  if (provider === "openai-compatible") return "Custom AI server";
   return listPiCatalog().find((entry) => entry.provider === provider)?.providerName ?? provider;
 }

@@ -6,6 +6,7 @@ import type {
   SecretStore,
 } from "@rakazo/adapter-kit";
 import { resolveMeetingSigningKey } from "@rakazo/core/node/secrets-guard";
+import { isVitestRuntime } from "@rakazo/core/node/test-runtime";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   createThreadEvents,
@@ -19,6 +20,8 @@ import {
   verifyContentKeys,
 } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
+import type { Experiments } from "../analytics/experiments.js";
+import { addExperimentTags, createExperiments } from "../analytics/experiments.js";
 import { createProductAnalytics } from "../analytics/product-analytics.js";
 import type { ApnsVoipConfig } from "../calls/apns-voip.js";
 import { createApnsActivityProvider, createApnsVoipProvider } from "../calls/apns-voip-config.js";
@@ -31,6 +34,12 @@ import {
 } from "../meetings/meeting-provider.js";
 import { MeetingService } from "../meetings/meeting-service.js";
 import { ChatSdkMessagingSurface } from "../messaging/chat-sdk-surface.js";
+import type { DeploymentMessagingProviderCodec } from "../messaging/deployment-messaging-settings.js";
+import {
+  DeploymentMessagingSettings,
+  registeredDeploymentMessagingCodecs,
+} from "../messaging/deployment-messaging-settings.js";
+import { DeploymentMessagingSurface } from "../messaging/deployment-messaging-surface.js";
 import { installedMessaging } from "../messaging/messaging-composition.js";
 import type { MessagingEnvironmentValues } from "../messaging/messaging-platforms.js";
 import {
@@ -89,6 +98,7 @@ export type ServerFoundation = {
   realtime: RealtimeFanout;
   secrets: SecretStore;
   analytics: ProductAnalytics | undefined;
+  experiments: Experiments;
   events: ThreadEvents;
   /** The queue built from this client; a secret written or dropped before then gets no backup. */
   useJobs: (jobs: JobPublisher) => void;
@@ -104,6 +114,7 @@ export async function startServerFoundation(input: {
   prisma: PrismaClient;
   realtime: RealtimeFanout;
   encryptionKey: string;
+  runningExperiments: string | undefined;
 }): Promise<ServerFoundation> {
   const logger = getLogger();
   let prisma = input.prisma;
@@ -131,7 +142,8 @@ export async function startServerFoundation(input: {
     logger.error("Stored space keys need master keys that are not configured", undefined, {
       masterKeyIds: unreadableMasterKeys,
     });
-  const analytics = createProductAnalytics();
+  const experiments = createExperiments(input.runningExperiments);
+  const analytics = addExperimentTags(createProductAnalytics(), experiments);
   const events = createThreadEvents(prisma, realtime, {
     analytics,
     runSecretWriter: createRunSecretWriter(secrets),
@@ -141,6 +153,7 @@ export async function startServerFoundation(input: {
     realtime,
     secrets,
     analytics,
+    experiments,
     events,
     useJobs: (jobs) => {
       secretCleanupJobs = jobs;
@@ -197,18 +210,34 @@ export function configuredMessaging(input: {
   deploymentModelConfigured: boolean;
   openSignup: boolean;
   pollInboundMessages: boolean;
+  deploymentCodecs?: readonly DeploymentMessagingProviderCodec[];
 }) {
   const { env } = input;
   const platforms = messagingPlatformsFromEnv(env, {
     pollInboundMessages: input.pollInboundMessages,
   }).filter((platform) => platform.provider !== "slack" || !env.slackClientId);
-  const legacy = isMessagingSurfaceEnabled(platforms, {
+  const envSurface = isMessagingSurfaceEnabled(platforms, {
     deploymentModelConfigured: input.deploymentModelConfigured,
     openSignup: input.openSignup,
   })
     ? new ChatSdkMessagingSurface(platforms)
     : undefined;
-  return installedMessaging(input.prisma, input.secrets, env, legacy, input.jobs);
+  const codecs = input.deploymentCodecs ?? registeredDeploymentMessagingCodecs();
+  const allowDeployment =
+    codecs.length > 0 &&
+    (!isVitestRuntime() || input.deploymentCodecs !== undefined) &&
+    (!input.openSignup || input.deploymentModelConfigured);
+  const surface = allowDeployment
+    ? new DeploymentMessagingSurface(
+        new DeploymentMessagingSettings(input.prisma, input.secrets, codecs),
+        {
+          pollInboundMessages: input.pollInboundMessages,
+          inboundOrigin: env.inboundOrigin,
+        },
+        envSurface,
+      )
+    : envSurface;
+  return installedMessaging(input.prisma, input.secrets, env, surface, input.jobs);
 }
 
 /** The configured meeting and calendar providers and the services over them. */

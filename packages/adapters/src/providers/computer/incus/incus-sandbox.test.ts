@@ -12,6 +12,7 @@ import {
   settleMachineCleanup,
   untilAborted,
 } from "../../../computers/sandbox/sandbox-test-support.js";
+import { ComputerBrowserProvider } from "../../../computers/screens/computer-browser.js";
 import { IncusError, incusTlsOptions, ociImageSource } from "./incus-sandbox.js";
 import { FakeIncus, providerFor, running } from "./incus-sandbox.test-support.js";
 
@@ -97,6 +98,7 @@ describe("IncusSandboxProvider", () => {
       .map(([key]) => key);
     expect(environment.sort()).toEqual(
       [
+        "environment.GOMODCACHE",
         "environment.PIP_CACHE_DIR",
         "environment.PLAYWRIGHT_BROWSERS_PATH",
         "environment.UV_CACHE_DIR",
@@ -108,6 +110,24 @@ describe("IncusSandboxProvider", () => {
     // Every request and stream is scoped to the configured project.
     expect(fake.requests.every((entry) => entry.path.includes("project=computers"))).toBe(true);
     await expect(provider.isRunning(created, context)).resolves.toBe(true);
+  });
+
+  it("offers the page tools and runs them on the computer", async () => {
+    // The run offers browser_navigate, browser_snapshot and browser_act only when the sandbox
+    // provider implements pageBrowser; that is also what makes fill_secret reachable.
+    const provider = providerFor();
+    expect(new ComputerBrowserProvider({ sandbox: provider }).describe().capabilities.page).toBe(
+      true,
+    );
+    const desktops = (
+      provider as unknown as {
+        desktops: { pageBrowser: (...args: unknown[]) => Promise<unknown> };
+      }
+    ).desktops;
+    const run = vi.spyOn(desktops, "pageBrowser").mockResolvedValue({ ok: true });
+    const request = { command: "snapshot" as const };
+    await expect(provider.pageBrowser(computer, request, context)).resolves.toEqual({ ok: true });
+    expect(run).toHaveBeenCalledWith(computer, request, context);
   });
 
   it("defaults to the Docker computer's ceilings", async () => {

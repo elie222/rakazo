@@ -1,12 +1,45 @@
-import type { MessageAuthor, MessageBlock, ToolHistory } from "@rakazo/contracts";
-import { splitToolHistory } from "@rakazo/core";
+import type { MessageAuthor, MessageBlock, ReplyQuote, ToolHistory } from "@rakazo/contracts";
+import { CHAT_MOVED_ERROR_CODE, ReplyQuotesSchema } from "@rakazo/contracts";
+import { ClientError, splitToolHistory } from "@rakazo/core";
 import type { PrismaClient } from "../database/client.js";
 import { Prisma } from "../database/client.js";
+import { readJsonColumn } from "../database/json-column.js";
 import {
   THREAD_LOCK_TRANSACTION_OPTIONS,
   withTransactionRetry,
 } from "../database/transaction-retry.js";
 import { markThreadReadForAuthor, markThreadUnreadForMembers } from "./thread-reads.js";
+
+/** Find a newer message that supersedes a failed reply. Saved peer updates carry no work. */
+export function findNewerReplyInput(
+  tx: Pick<Prisma.TransactionClient, "message">,
+  { threadId, afterSeq }: { threadId: string; afterSeq: number },
+) {
+  return tx.message.findFirst({
+    where: {
+      threadId,
+      role: "user",
+      seq: { gt: afterSeq },
+      NOT: {
+        runId: null,
+        authorUserId: null,
+        blocks: { array_contains: [{ kind: "bot_message_received" }] },
+      },
+    },
+    select: { id: true },
+  });
+}
+
+/** The passages a stored reply quotes, for showing it; none when the column is empty or unreadable. */
+export function storedReplyQuotes(message: { id: string; replyQuotes?: unknown }): ReplyQuote[] {
+  if (message.replyQuotes == null) return [];
+  return readJsonColumn(
+    ReplyQuotesSchema,
+    message.replyQuotes,
+    { table: "messages", column: "replyQuotes", id: message.id },
+    { fallback: [] },
+  );
+}
 
 /**
  * What a group turn reads of its thread: one channel's messages, or only the message that woke
@@ -27,6 +60,7 @@ const HISTORY_MESSAGE_SELECT_BASE = (botId: string) =>
     createdAt: true,
     replyToMessageId: true,
     replyQuote: true,
+    replyQuotes: true,
     replyTo: { select: { id: true, threadId: true, role: true, botId: true, blocks: true } },
     clientNonce: true,
     steeringMessages: { where: { botId, runId: null }, select: { id: true } },
@@ -61,6 +95,12 @@ export function routineReadableSql(ownerId: string, botId: string): Prisma.Sql {
         AND owned.trigger IN (${Prisma.join(OWNER_TURN_TRIGGERS)}))))`;
 }
 
+function afterCompactionCursorSql(threadId: string): Prisma.Sql {
+  return Prisma.sql`m.seq > COALESCE((
+    SELECT t."historyCompactedUpToSeq" FROM threads t WHERE t.id = ${threadId}
+  ), -1)`;
+}
+
 /**
  * Group turns use channel inputs and their own outputs, never private thread history.
  * `steeringMessages` is non-empty for a message still waiting for its own run, which the caller
@@ -74,9 +114,10 @@ export async function loadRunHistoryMessages(
   /**
    * A routine run acts with its owner's accounts and nobody is there to vouch for anyone else's
    * words, so it reads only what its owner wrote and this bot replied in turns they started, plus
-   * the latest replies of the routine's earlier runs, however far back they are.
+   * the latest replies of the routine's earlier runs. Both reads start after the thread's
+   * compaction cursor.
    */
-  routine?: { routineId: string; earlierResults: number },
+  routine?: { routineId: string; earlierResults: number; ownerMessages?: number },
   options?: {
     /**
      * Skip selecting and decrypting `toolHistory` (and its run-owner lookup) when the caller
@@ -86,15 +127,25 @@ export async function loadRunHistoryMessages(
   },
 ) {
   const includeToolHistory = options?.includeToolHistory ?? true;
+  const routineWindow = Prisma.sql`m."threadId" = ${run.threadId}
+    AND ${afterCompactionCursorSql(run.threadId)} AND ${routineReadableSql(run.userId, run.botId)}`;
   const readableIds = routine
     ? (
         await prisma.$queryRaw<Array<{ id: string }>>`
-          SELECT m.id FROM messages m
-          WHERE m."threadId" = ${run.threadId} AND ${routineReadableSql(run.userId, run.botId)}
-          ORDER BY m.seq DESC
-          LIMIT ${limit}`
+          (SELECT m.id FROM messages m
+           WHERE ${routineWindow}
+           ORDER BY m.seq DESC LIMIT ${limit})
+          ${
+            routine.ownerMessages && limit > 0
+              ? Prisma.sql`UNION
+            (SELECT m.id FROM messages m
+             WHERE ${routineWindow} AND m.role = 'user'
+             ORDER BY m.seq DESC LIMIT ${routine.ownerMessages})`
+              : Prisma.empty
+          }`
       ).map(({ id }) => id)
     : undefined;
+  const recentLimit = limit > 0 ? limit + (routine?.ownerMessages ?? 0) : 0;
   const recentWhere = {
     threadId: run.threadId,
     ...(readableIds ? { id: { in: readableIds } } : {}),
@@ -118,14 +169,14 @@ export async function loadRunHistoryMessages(
     ? await prisma.message.findMany({
         where: recentWhere,
         orderBy: { seq: "desc" },
-        take: limit,
+        take: recentLimit,
         select: HISTORY_MESSAGE_SELECT(run.botId),
       })
     : (
         await prisma.message.findMany({
           where: recentWhere,
           orderBy: { seq: "desc" },
-          take: limit,
+          take: recentLimit,
           select: HISTORY_MESSAGE_SELECT_BASE(run.botId),
         })
       ).map((message) => ({ ...message, toolHistory: null as string | null }));
@@ -140,9 +191,14 @@ export async function loadRunHistoryMessages(
   const messages = [...recent, ...earlier.filter((message) => !recentIds.has(message.id))]
     .sort((left, right) => right.seq - left.seq)
     // What a message replied to may be anyone's, so a routine reads no reply targets.
-    .map((message) =>
-      routine ? { ...message, replyToMessageId: null, replyQuote: null, replyTo: null } : message,
-    );
+    .map((message) => ({
+      ...message,
+      ...(routine
+        ? { replyToMessageId: null, replyQuote: null, replyQuotes: null, replyTo: null }
+        : {}),
+      // A result already in the recent window uses that window's replay budget.
+      earlierRoutineResult: !recentIds.has(message.id),
+    }));
   return includeToolHistory ? withOwnToolHistory(prisma, run, messages) : messages;
 }
 
@@ -160,6 +216,7 @@ async function earlierRoutineResults(
     CROSS JOIN LATERAL (
       SELECT m.id FROM messages m
       WHERE m."runId" = r.id AND m."threadId" = ${run.threadId} AND m.role = 'bot'
+        AND ${afterCompactionCursorSql(run.threadId)}
       ORDER BY m.seq DESC
       LIMIT 1
     ) last_reply
@@ -315,6 +372,7 @@ export interface CreateThreadMessageInput {
   authorUserId?: string;
   replyToMessageId?: string;
   replyQuote?: string;
+  replyQuotes?: ReplyQuote[];
   runId?: string;
   clientNonce?: string;
   nativeCalendarSessionId?: string;
@@ -368,23 +426,49 @@ export async function createThreadMessageInTransaction(
   // Kept calls never stay in the blocks clients read; they go in their own encrypted column.
   const split = splitToolHistory(input.blocks);
   const toolHistory = input.toolHistory ?? split.toolHistory;
-  return tx.message.create({
-    data: {
-      threadId: input.threadId,
-      seq: thread.nextMessageSeq - 1,
-      role: input.role,
-      blocks: split.blocks as Prisma.InputJsonValue,
-      ...(toolHistory ? { toolHistory: JSON.stringify(toolHistory) } : {}),
-      botId: input.botId,
-      authorUserId: input.authorUserId,
-      replyToMessageId: input.replyToMessageId,
-      replyQuote: input.replyQuote,
-      runId: input.runId,
-      clientNonce: input.clientNonce,
-      nativeCalendarSessionId: input.nativeCalendarSessionId,
-      nativeCalendarDeviceDigest: input.nativeCalendarDeviceDigest,
-    },
-  });
+  return tx.message
+    .create({
+      data: {
+        threadId: input.threadId,
+        seq: thread.nextMessageSeq - 1,
+        role: input.role,
+        blocks: split.blocks as Prisma.InputJsonValue,
+        ...(toolHistory ? { toolHistory: JSON.stringify(toolHistory) } : {}),
+        botId: input.botId,
+        authorUserId: input.authorUserId,
+        replyToMessageId: input.replyToMessageId,
+        replyQuote: input.replyQuote,
+        ...(input.replyQuotes ? { replyQuotes: input.replyQuotes } : {}),
+        runId: input.runId,
+        clientNonce: input.clientNonce,
+        nativeCalendarSessionId: input.nativeCalendarSessionId,
+        nativeCalendarDeviceDigest: input.nativeCalendarDeviceDigest,
+      },
+    })
+    .catch((error: unknown) => {
+      // Row security takes no person's message into a bot's shared chat once the bot gives each
+      // member a private chat: the bot switched after this send found its chat.
+      if (input.role === "user" && databaseErrorCode(error) === "42501") throw new ChatMovedError();
+      throw error;
+    });
+}
+
+/**
+ * A send or upload aimed at a chat the client no longer should show: the bot switched between
+ * one shared chat and private chats after the chat was loaded.
+ */
+export class ChatMovedError extends ClientError {
+  constructor() {
+    super("CONFLICT", "This chat changed. Open it again to send.", CHAT_MOVED_ERROR_CODE);
+  }
+}
+
+function databaseErrorCode(error: unknown): unknown {
+  const fields = error as {
+    cause?: { originalCode?: unknown };
+    meta?: { driverAdapterError?: { cause?: { originalCode?: unknown } } };
+  } | null;
+  return fields?.meta?.driverAdapterError?.cause?.originalCode ?? fields?.cause?.originalCode;
 }
 
 /** One lookup for every author on a page. A deleted account has no author. */

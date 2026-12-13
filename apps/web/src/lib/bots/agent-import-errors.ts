@@ -37,6 +37,12 @@ export function agentImportErrorText(error: unknown): string | undefined {
       return t`An imported API key could not be used. Untick it and try again.`;
     case "name_required":
       return t`This bot has no name. Review it to give it one.`;
+    case "workspace_file_blocked":
+      return t`A selected workspace file cannot be imported. Untick it and try again.`;
+    case "group_too_few_members":
+      return t`Needs at least 2 imported bots.`;
+    case "group_too_many_members":
+      return t`Groups can have at most 10 bots.`;
     default:
       return undefined;
   }

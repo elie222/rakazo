@@ -7,7 +7,7 @@ import type {
 import { describe, expect, it } from "vitest";
 import { answerableAskMessageIds, dismissableAskMessageIds } from "../asks/answerable-ask.js";
 import { projectMessages, withLiveStreamingProgress } from "../messages/events.js";
-import { prependThreadHistoryPage } from "../messages/message-pages.js";
+import { prependThreadHistoryPage, recordThreadImageSkips } from "../messages/message-pages.js";
 import type { LiveThreadMessage, LiveThreadSnapshot } from "./thread-snapshot-events.js";
 import {
   activeThreadRuns,
@@ -240,6 +240,30 @@ describe("thread event reduction", () => {
     expect(next?.olderCursor).toBeNull();
   });
 
+  it("applies a live image skip to an older page that read before the skip", () => {
+    const initial = snapshot([message("new", [], 3)], 3);
+    const image = {
+      kind: "image",
+      artifactId: "image-1",
+      mimeType: "image/png",
+      name: "one.png",
+    } as const;
+    const older: ThreadMessage = { ...message("old", [image], 2), role: "user" };
+    const skippedImage = { ...image, skipModel: true as const };
+    const updated = reduceThreadSnapshot(initial, {
+      type: "thread.message.updated",
+      seq: 4,
+      payload: { messageId: older.id, role: "user", blocks: [skippedImage] },
+    });
+    expect(updated?.messages).toEqual(initial.messages);
+    const paged = prependThreadHistoryPage(updated, {
+      threadId: initial.threadId,
+      messages: [older],
+      olderCursor: null,
+    });
+    expect(paged?.messages[0]).toEqual({ ...older, blocks: [skippedImage] });
+  });
+
   it("ignores a stale older page after the conversation was cleared", () => {
     const cleared = snapshot([], null);
     const next = prependThreadHistoryPage(cleared, {
@@ -248,6 +272,21 @@ describe("thread event reduction", () => {
       olderCursor: null,
     });
     expect(next).toBe(cleared);
+  });
+
+  it("keeps an acknowledged image skip when a snapshot read before the answer arrives", () => {
+    const image = {
+      kind: "image",
+      artifactId: "image-1",
+      mimeType: "image/png",
+      name: "one.png",
+    } as const;
+    const initial = snapshot([{ ...message("m-1", [image], 1), role: "user" }]);
+    const confirmed = recordThreadImageSkips(initial, "m-1", [image.artifactId]);
+
+    const refreshed = mergeThreadSnapshot(confirmed, initial, true);
+
+    expect(refreshed.messages[0]?.blocks).toEqual([{ ...image, skipModel: true }]);
   });
 
   it("merges a refreshed recent page with loaded history and drops stale live messages", () => {
@@ -372,13 +411,18 @@ describe("thread event reduction", () => {
     ]);
   });
 
-  it("keeps streamed text when a feedback receipt arrives mid-reply", () => {
-    const receipt = {
+  it.each([
+    {
       kind: "feedback_receipt",
       reportKind: "bug",
       reportId: "report-1",
       description: "The preview stayed blank.",
-    } as const;
+    } as const,
+    {
+      kind: "products",
+      items: [{ title: "Kettle", images: ["https://images.example.test/photo.png"] }],
+    } as const,
+  ])("keeps streamed text when $kind arrives mid-reply", (receipt) => {
     const before = event({
       type: "thread.progress",
       seq: 4,
@@ -881,6 +925,23 @@ describe("thread event reduction", () => {
     expect(waiting?.activeRuns?.map((run) => ({ id: run.id, status: run.status }))).toEqual([
       { id: "run-user", status: "running" },
       { id: "run-peer", status: "waiting_takeover" },
+    ]);
+  });
+
+  it("keeps who a peer takeover run waits on from its request", () => {
+    const initial: ThreadSnapshot = { ...snapshot([]), run: null, activeRuns: [] };
+    const waiting = reduceThreadSnapshot(
+      initial,
+      event({
+        type: "computer.takeover.requested",
+        seq: 12,
+        runId: "run-ticket",
+        botId: "bot-peer",
+        payload: { reason: "Sign in", takeoverRequested: true, userId: "user-2" },
+      }),
+    );
+    expect(waiting?.activeRuns).toEqual([
+      expect.objectContaining({ id: "run-ticket", status: "waiting_takeover", userId: "user-2" }),
     ]);
   });
 
@@ -2255,7 +2316,7 @@ describe("thread event reduction from sparse live events", () => {
     ]);
   });
 
-  it("does not infer an owner from a legacy waiting event or takeover payload", () => {
+  it("does not infer an owner from a legacy waiting event or takeover request", () => {
     const legacy = reduceThreadSnapshot(liveSnapshot(), {
       type: "run.waiting_input",
       runId: "run-1",
@@ -2265,7 +2326,7 @@ describe("thread event reduction from sparse live events", () => {
     const takeover = reduceThreadSnapshot(liveSnapshot(), {
       type: "computer.takeover.requested",
       runId: "run-2",
-      payload: { userId: "owner" },
+      payload: { reason: "Sign in" },
     });
     expect(takeover?.run).toMatchObject({ id: "run-2", status: "waiting_takeover" });
     expect(takeover?.run?.userId).toBeUndefined();
@@ -2428,6 +2489,30 @@ describe("thread event reduction from sparse live events", () => {
       payload: { error: "Model timed out", retryable: true },
     });
     expect(next?.run).toMatchObject({ id: run.id, status: "failed", retryable: true });
+  });
+
+  it("keeps retry eligibility when a peer update arrives without starting a run", () => {
+    const run = { id: "run-a", botId: "bot-a", status: "failed", retryable: true };
+    const next = reduceThreadSnapshot(
+      { ...liveSnapshot([]), run },
+      {
+        type: "thread.message.created",
+        seq: 11,
+        payload: {
+          messageId: "saved-update",
+          role: "user",
+          blocks: [
+            {
+              kind: "bot_message_received",
+              fromBotId: "bot-peer",
+              fromBotName: "Reviewer",
+              text: "I filed the review.",
+            },
+          ],
+        },
+      },
+    );
+    expect(next?.run?.retryable).toBe(true);
   });
 
   it.each([

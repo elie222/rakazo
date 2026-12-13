@@ -130,7 +130,7 @@ An unchanged Caddy matcher would add X-Frame-Options to the new runtime and bloc
 - **One screen viewer at a time.** Wuying allows one session per end user. Opening the computer
   panel in a second browser, or the Wuying client, signs the other one out. Rakazo reconnects a
   dropped screen at most once every 30 seconds; after that, or in a background tab, it waits for
-  **Retry screen**.
+  **Reconnect**.
 - **Gateway call limits.** Each call is capped at one minute, 16 KiB of command output and 1,000
   folder entries. Commands allowed longer than 50 seconds run detached, with output in
   `%USERPROFILE%\rakazo\.runs` read back every second, so they still stream.

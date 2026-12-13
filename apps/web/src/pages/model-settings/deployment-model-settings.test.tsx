@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { i18n } from "@lingui/core";
 import type { DeploymentModelSettings as Settings } from "@rakazo/contracts";
 import { deferred, flush } from "@rakazo/core/test-async";
 import type * as UiWeb from "@rakazo/ui-web";
@@ -9,22 +10,23 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { DeploymentModelSettings } from "./deployment-model-settings";
 
-vi.mock("@lingui/react/macro", () => {
-  const t = (strings: TemplateStringsArray, ...values: unknown[]) =>
-    strings.reduce((text, part, index) => text + part + (values[index] ?? ""), "");
-  return {
-    useLingui: () => ({ t }),
-    Trans: ({ children }: { children: ReactNode }) => children,
-  };
-});
+const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
 vi.mock("@rakazo/ui-web", async (importOriginal) => ({
+  toast,
   Button: ({ size: _size, ...props }: ComponentProps<"button"> & { size?: string }) => (
     <button {...props} />
   ),
   Field: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
+  FieldDescription: (await importOriginal<typeof UiWeb>()).FieldDescription,
   FieldGroup: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
   FieldLabel: ({ children, htmlFor }: ComponentProps<"label">) => (
     <label htmlFor={htmlFor}>{children}</label>
+  ),
+  FormActions: ({ children, destructive }: { children?: ReactNode; destructive?: ReactNode }) => (
+    <div>
+      {destructive}
+      {children}
+    </div>
   ),
   Input: (props: ComponentProps<"input">) => <input {...props} />,
   OptionSelect: (await importOriginal<typeof UiWeb>()).OptionSelect,
@@ -75,6 +77,7 @@ let host: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
 
 beforeEach(() => {
+  i18n.loadAndActivate({ locale: "en", messages: {} });
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   vi.clearAllMocks();
   host = document.createElement("div");
@@ -207,5 +210,5 @@ it("says why the settings were not saved", async () => {
   await render();
   await choose("Model", "Large");
   await act(async () => host.querySelector("form")?.requestSubmit());
-  expect(host.querySelector('[role="alert"]')?.textContent).toBe("Could not save model settings");
+  expect(toast.error).toHaveBeenCalledWith("Could not save model settings");
 });

@@ -1,4 +1,5 @@
-import type { Bot, Group } from "@rakazo/contracts";
+import type { Bot, ChatAlert, Group } from "@rakazo/contracts";
+import { externalConversationAsksPath } from "@rakazo/contracts";
 import { chatSnoozed } from "@rakazo/core";
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import type { NavigateFunction, NavigateOptions, To } from "react-router-dom";
@@ -77,6 +78,16 @@ export function useShellNavigation() {
     overlay,
     setOverlay,
   };
+}
+
+/** Where an alert opens: a team-chat conversation's own page, a group, or the bot's chat. */
+export function chatAlertRoute(
+  alert: Pick<ChatAlert, "botId" | "groupId"> &
+    Partial<Pick<ChatAlert, "spaceId" | "externalConversationId">>,
+): string {
+  if (alert.externalConversationId && alert.spaceId)
+    return externalConversationAsksPath(alert.externalConversationId, alert.spaceId);
+  return alert.groupId ? `/app/g/${alert.groupId}` : `/app/${alert.botId}`;
 }
 
 /** The chat to land on: the first one in the list, so not a snoozed one while any other is listed. */

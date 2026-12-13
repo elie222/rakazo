@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 import { flush } from "@rakazo/core/test-async";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import type { ReactNode } from "react";
 import { act, createElement } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
@@ -9,9 +8,6 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { SharedPagePage } from "./SharedPage";
 
-vi.mock("@lingui/react/macro", () => ({
-  Trans: ({ children }: { children: ReactNode }) => children,
-}));
 vi.mock("../lib/pages/pages", () => ({
   usePageContent: () => undefined,
   usePageDocument: () => ({ document: null, failed: false, retry: () => undefined }),

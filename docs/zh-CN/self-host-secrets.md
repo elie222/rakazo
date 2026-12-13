@@ -55,16 +55,17 @@ openssl rand -hex 32   # BETTER_AUTH_SECRET、ENCRYPTION_KEY、SCREEN_PROXY_SECR
 
 来自 `.env.images.example`（镜像安装器）。未使用时留空：
 
-| 变量                                                           | 需要的场景                                                                |
-| -------------------------------------------------------------- | ------------------------------------------------------------------------- |
-| `OPENROUTER_API_KEY`                                           | 部署级 OpenRouter 模型                                                    |
-| `TYPESAFE_API_KEY`                                             | 可选 TypeSafe Jev Auto Review 校验器（`RAKAZO_AUTO_REVIEW_PROVIDER=jev`） |
-| `COMPOSIO_API_KEY`                                             | Composio 托管目录                                                         |
-| `E2B_API_KEY` / `DAYTONA_API_KEY` / `BOAT_API_KEY`             | `SANDBOX_PROVIDER` 不是 `docker` 时的远程计算机                           |
-| `EMAIL_PROVIDER` / `EMAIL_API_KEY` / `SMTP_URL` / `EMAIL_FROM` | 可选账号邮件，通过 Resend API 或 SMTP                                     |
-| `BOT_EMAIL_SMTP_URL`                                           | 机器人发件使用的独立 TLS SMTP 连接；见 bot email                          |
-| `EXPO_ACCESS_TOKEN`                                            | Expo 项目启用增强推送安全时的移动端推送                                   |
-| 消息令牌（Slack、Telegram 等）                                 | 仅启用对应平台时                                                          |
+| 变量                                                                      | 需要的场景                                                                                |
+| ------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| `OPENROUTER_API_KEY`                                                      | 部署级 OpenRouter 模型                                                                    |
+| `TYPESAFE_API_KEY`                                                        | 可选 TypeSafe Jev Auto Review 校验器（`RAKAZO_AUTO_REVIEW_PROVIDER=jev`）                 |
+| `COMPOSIO_API_KEY`                                                        | Composio 托管目录                                                                         |
+| `DIGITALOCEAN_ACTION_GATEWAY_TOKEN`                                       | DigitalOcean Action Gateway 托管目录                                                      |
+| `E2B_API_KEY` / `DAYTONA_API_KEY` / `BOAT_API_KEY` / `DIGITALOCEAN_TOKEN` | `SANDBOX_PROVIDER` 不是 `docker` 时的远程计算机                                           |
+| `EMAIL_PROVIDER` / `EMAIL_API_KEY` / `SMTP_URL` / `EMAIL_FROM`            | 可选账号邮件，通过 Resend API 或 SMTP                                                     |
+| `BOT_EMAIL_SMTP_URL`                                                      | 机器人发件使用的独立 TLS SMTP 连接；见[机器人邮件](../self-host-inbound-email.md#sending) |
+| `EXPO_ACCESS_TOKEN`                                                       | Expo 项目启用增强推送安全时的移动端推送                                                   |
+| 消息令牌（Slack、Telegram 等）                                            | 仅启用对应平台时                                                                          |
 
 可选的 `APNS_VOIP_KEY_ID`、`APNS_VOIP_TEAM_ID` 和 `APNS_VOIP_PRIVATE_KEY` 用于 [iOS VoIP 来电](../self-host-clients.md#mobile-incoming-calls)。`.p8` 内容应保存在密钥管理器中。
 

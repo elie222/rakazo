@@ -1,7 +1,7 @@
 import type { ToolAsk } from "@rakazo/adapter-kit";
 import type { ToolQuestion, ToolQuestionAnswer } from "@rakazo/contracts";
 import { checkToolQuestionValues } from "@rakazo/contracts";
-import { deadlineSignal, displayName } from "@rakazo/core";
+import { deadlineSignal, displayName, isAbortError } from "@rakazo/core";
 import { createSealedBoxKey } from "@rakazo/core/node/sealed-box";
 import { takeToolQuestionAnswer } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
@@ -100,7 +100,7 @@ async function askInRun(
       throw error;
     }
     // The wait ended; a failure that is not that ending still leaves a trace.
-    if (error !== wait.reason && !(error instanceof DOMException && error.name === "AbortError"))
+    if (error !== wait.reason && !(error instanceof DOMException && isAbortError(error)))
       getLogger().warn("tool_question.wait_failed", { "run.id": run.id, error });
   }
   // The wait ended, the server withdrew the question or the run stopped: the card closes as

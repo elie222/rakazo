@@ -1,5 +1,5 @@
 import type { BotAvatarSet, BotColorDef } from "@rakazo/contracts";
-import { BOT_COLOR_LIST, BOT_COLORS } from "@rakazo/contracts";
+import { BOT_COLOR_LIST, BOT_COLORS, isBotAvatarFileUrl } from "@rakazo/contracts";
 import type { AvatarEyes, LogoAvatarActivity } from "@rakazo/core";
 import {
   avatarEyeRects,
@@ -21,8 +21,9 @@ import {
   shippedBotAvatarShapePath,
 } from "@rakazo/core";
 import type { ComponentProps, CSSProperties } from "react";
-import { memo, useLayoutEffect, useMemo, useSyncExternalStore } from "react";
+import { memo, useLayoutEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { useBotAvatarActivity } from "./bot-avatar-activity.js";
+import { useAvatarGaze } from "./hooks/use-avatar-gaze.js";
 import { useAvatarMotionVisibility } from "./hooks/use-avatar-motion-visibility.js";
 import { syncAvatarAnimations } from "./lib/sync-avatar-animations.js";
 import { cn } from "./lib/utils.js";
@@ -52,9 +53,8 @@ export function parseBotAvatar(
   imageUrl?: string;
 } {
   if (!rawColor) return { color: "#F97316", isImage: false };
-  // Only data: image URLs are rendered. Arbitrary http(s)/blob values in `color`
-  // must not become <img src> (SSRF / tracking when other members view the bot).
-  if (rawColor.startsWith("data:image/")) {
+  // Arbitrary URLs would let someone track other members viewing the bot.
+  if (rawColor.startsWith("data:image/") || isBotAvatarFileUrl(rawColor)) {
     return { color: "#F97316", isImage: true, imageUrl: rawColor };
   }
   if (rawColor.includes("::shape_")) {
@@ -99,16 +99,19 @@ export const BotAvatar = memo(function BotAvatar({
   className,
 }: BotAvatarProps) {
   const isWorking = isRunWorking(status);
+  const [failedImage, setFailedImage] = useState<string>();
 
   const parsed = useMemo(() => parseBotAvatar(color, identity), [color, identity]);
-  const effectiveId = identity || parsed.color || "agent";
+  const { imageUrl, shapeIndex } = parsed;
+  const avatarColor = parsed.isImage ? DEFAULT_BOT_AVATAR_COLOR : parsed.color;
+  const effectiveId = identity || avatarColor || "agent";
 
   const colorDef = useMemo(
-    () => resolvePersonaColorDef(effectiveId, parsed.color),
-    [effectiveId, parsed.color],
+    () => resolvePersonaColorDef(effectiveId, avatarColor),
+    [effectiveId, avatarColor],
   );
 
-  if (parsed.isImage && parsed.imageUrl) {
+  if (imageUrl && imageUrl !== failedImage) {
     return (
       <div
         className={cn("rakazo-bot-avatar relative shrink-0 select-none", className)}
@@ -116,7 +119,12 @@ export const BotAvatar = memo(function BotAvatar({
         style={{ width: size, height: size }}
       >
         <div className="rakazo-bot-avatar-picture relative flex h-full w-full items-center justify-center overflow-hidden rounded-full border border-border bg-secondary">
-          <img src={parsed.imageUrl} alt="" className="h-full w-full object-cover" />
+          <img
+            src={imageUrl}
+            alt=""
+            className="h-full w-full object-cover"
+            onError={() => setFailedImage(imageUrl)}
+          />
         </div>
         {isWorking ? (
           <svg
@@ -145,7 +153,7 @@ export const BotAvatar = memo(function BotAvatar({
     );
   }
 
-  if (parsed.shapeIndex === undefined && avatarSet === "rakazo") {
+  if (shapeIndex === undefined && avatarSet === "rakazo") {
     const Avatar = activity === undefined ? LiveLogoAvatar : LogoAvatar;
     return (
       <Avatar
@@ -160,7 +168,7 @@ export const BotAvatar = memo(function BotAvatar({
       />
     );
   }
-  if (parsed.shapeIndex === undefined) {
+  if (shapeIndex === undefined) {
     return (
       <OrganicAvatar
         color={colorDef.hex}
@@ -176,7 +184,7 @@ export const BotAvatar = memo(function BotAvatar({
     <MascotAvatar
       color={colorDef.hex}
       seed={avatarIdentitySeed(effectiveId)}
-      body={shippedBotAvatarShapePath(parsed.shapeIndex)}
+      body={shippedBotAvatarShapePath(shapeIndex)}
       viewBox={VIEWBOX}
       eyes={SHIPPED_BOT_AVATAR_EYES}
       size={size}
@@ -253,6 +261,8 @@ function MascotAvatar({
     () => false,
   );
   const { ref, visible } = useAvatarMotionVisibility(!reducedMotion);
+  // Like the logo set: an avatar too small to read as a face stays still.
+  useAvatarGaze(ref, size >= 24 && !isWorking && visible && !reducedMotion, viewBoxWidth(viewBox));
   const morphMs = 4800 + (seed % 24) * 100;
   // The CSS loops take their timing from the shape family alone; this offset keeps two
   // different bots of one family from moving in unison while copies of one bot still match.
@@ -297,6 +307,7 @@ function MascotAvatar({
         <path
           key={mode}
           className={`rakazo-mascot-avatar-body rakazo-mascot-avatar-body-${mode}`}
+          data-avatar-gaze={mode === "idle" ? "head" : undefined}
           d={body}
           fill={color}
           style={
@@ -320,16 +331,22 @@ function MascotAvatar({
           ) : null}
         </path>
       ))}
-      <g transform={`rotate(${eyeTilt})`}>
-        {(["idle", "working"] as const).map((mode) => (
-          <g
-            key={mode}
-            className={`rakazo-mascot-avatar-eyes rakazo-mascot-avatar-eyes-${mode} ${eyeFill(color)}`}
-            style={{ transformOrigin: eyeOrigin }}
-          >
-            <BarEyes eyes={eyes} />
-          </g>
-        ))}
+      <g
+        className="rakazo-mascot-avatar-gaze"
+        data-avatar-gaze="eyes"
+        style={{ transformOrigin: eyeOrigin }}
+      >
+        <g transform={`rotate(${eyeTilt})`}>
+          {(["idle", "working"] as const).map((mode) => (
+            <g
+              key={mode}
+              className={`rakazo-mascot-avatar-eyes rakazo-mascot-avatar-eyes-${mode} ${eyeFill(color)}`}
+              style={{ transformOrigin: eyeOrigin }}
+            >
+              <BarEyes eyes={eyes} />
+            </g>
+          ))}
+        </g>
       </g>
     </svg>
   );

@@ -9,7 +9,11 @@ import {
 } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 import * as z from "zod";
-import { readJsonColumn } from "../database/json-column.js";
+import {
+  JsonColumnMismatchError,
+  readJsonColumn,
+  reportJsonColumnOnce,
+} from "../database/json-column.js";
 import type { Prisma } from "../generated/prisma/client.js";
 
 type Db = Prisma.TransactionClient;
@@ -72,7 +76,17 @@ export async function savePageState(
     where: { pageId_userId: { pageId: page.id, userId } },
     select: { id: true, values: true },
   });
-  const saved = row ? storedEntries(row, "reject") : [];
+  // An unreadable row cannot be merged, so the new values replace it; merging the read fallback
+  // would write back a value the row never held.
+  let saved: PageStateEntries = [];
+  if (row) {
+    try {
+      saved = storedEntries(row, "reject");
+    } catch (error) {
+      if (!(error instanceof JsonColumnMismatchError)) throw error;
+      reportJsonColumnOnce("Replacing unreadable page reader state", error.row);
+    }
+  }
   const merged = fitPageState(saved, values);
   if (row && isDeepStrictEqual(Object.fromEntries(merged), Object.fromEntries(saved))) return;
   const checked = PageStateSchema.safeParse(Object.fromEntries(merged));

@@ -37,7 +37,7 @@ const STUCK_CANDIDATE_SELECT = {
   userId: true,
   taskId: true,
   bot: { select: { name: true, color: true, avatarSet: true, notifyOnFinish: true } },
-  thread: { select: { groupId: true } },
+  thread: { select: { groupId: true, externalConversationId: true } },
 } as const;
 
 type StuckCandidate<Status extends ExpirableWaitStatus = StuckWorkStatus> = {
@@ -50,7 +50,7 @@ type StuckCandidate<Status extends ExpirableWaitStatus = StuckWorkStatus> = {
   userId: string;
   taskId: string;
   bot: { name: string; color: string; avatarSet: string; notifyOnFinish: boolean };
-  thread: { groupId: string | null };
+  thread: { groupId: string | null; externalConversationId: string | null };
 };
 
 /**
@@ -235,7 +235,13 @@ async function remindStuckRun(
   const delivery = await sendStuckNotice(deps.notifications, run, message);
   if (delivery === "delivered") {
     // After the push, so a failed push that is retried does not alert open apps twice.
-    publishChatAlert(deps.events, run, message, run.thread.groupId);
+    publishChatAlert(
+      deps.events,
+      run,
+      message,
+      run.thread.groupId,
+      run.thread.externalConversationId,
+    );
     await withTransactionRetry(() =>
       deps.prisma.$transaction(
         (tx) => markStuckNoticeDelivered(tx, claimId, run),
@@ -317,9 +323,57 @@ async function markStuckNoticeDelivered(
   run: StuckCandidate,
 ) {
   await tx.$queryRaw`SELECT id FROM threads WHERE id = ${run.threadId} FOR UPDATE`;
-  await tx.event.update({
+  const payload = deliveredNotice(run);
+  const updated = await tx.event.updateMany({
     where: { id: eventId },
-    data: { payload: deliveredNotice(run) },
+    data: { payload },
+  });
+  if (updated.count > 0) return;
+  // A slower push can finish after another sweep expired and deleted its pending claim,
+  // or after the chat was cleared / run moved on. Only record delivery if the run is still
+  // in the same stuck episode.
+  const current = await tx.run.findUnique({
+    where: { id: run.id },
+    select: { status: true, updatedAt: true },
+  });
+  if (
+    !current ||
+    current.status !== run.status ||
+    current.updatedAt.getTime() !== run.updatedAt.getTime()
+  ) {
+    return;
+  }
+  const existing = await tx.event.findMany({
+    where: {
+      runId: run.id,
+      type: "thread.meta",
+      payload: { path: ["notice"], equals: STUCK_WORK_NOTICE },
+    },
+    select: { payload: true },
+  });
+  if (existing.some((notice) => noticeIsDelivered(notice.payload, run.updatedAt))) return;
+  await tx.event.deleteMany({
+    where: {
+      runId: run.id,
+      type: "thread.meta",
+      AND: [
+        { payload: { path: ["notice"], equals: STUCK_WORK_NOTICE } },
+        { payload: { path: ["updatedAt"], equals: run.updatedAt.toISOString() } },
+        { payload: { path: ["state"], equals: "pending" } },
+      ],
+    },
+  });
+  await appendEventInTransaction(tx, {
+    spaceId: run.spaceId,
+    threadId: run.threadId,
+    botId: run.botId,
+    type: "thread.meta",
+    runId: run.id,
+    payload: {
+      notice: STUCK_WORK_NOTICE,
+      updatedAt: run.updatedAt.toISOString(),
+      state: "delivered",
+    },
   });
 }
 
@@ -390,7 +444,13 @@ async function expireOne(
     botId: run.botId,
     threadId: run.threadId,
   };
-  publishChatAlert(deps.events, run, message, run.thread.groupId);
+  publishChatAlert(
+    deps.events,
+    run,
+    message,
+    run.thread.groupId,
+    run.thread.externalConversationId,
+  );
   if (deps.notifications) await sendStuckNotice(deps.notifications, run, message);
 }
 

@@ -54,6 +54,25 @@ it("writes this release's page-browser files once, and again when they differ", 
   );
 });
 
+it("ignores PYTHONPATH when unpacking page-browser files", () => {
+  root = mkdtempSync(path.join(tmpdir(), "page-browser-install-"));
+  const poisoned = path.join(root, "poison");
+  execFileSync("mkdir", ["-p", `${root}/usr/local/bin`, poisoned]);
+  writeFileSync(path.join(poisoned, "gzip.py"), 'raise RuntimeError("hijacked via PYTHONPATH")\n');
+
+  const script = installPageBrowserFilesCommand()
+    .replaceAll("/usr/local", `${root}/usr/local`)
+    .replaceAll('"sudo -n"', '""');
+  expect(script).toContain("python3 -I -c");
+  execFileSync("bash", ["-c", script], {
+    encoding: "utf8",
+    env: { ...process.env, PYTHONPATH: poisoned },
+  });
+  expect(readFileSync(`${root}/usr/local/bin/rakazo-page-browser`, "utf8")).toBe(
+    readFileSync(path.join(computer, "rakazo-page-browser"), "utf8"),
+  );
+});
+
 it("installs agent-browser with the computer image's pinned script", () => {
   expect(installAgentBrowserCommand()).toContain(
     shellQuote(readFileSync(path.join(computer, "install-agent-browser.sh"), "utf8")),
