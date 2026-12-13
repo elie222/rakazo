@@ -435,7 +435,6 @@ export function useModelSettings(onClose: () => void, scope: SettingsScope) {
     if (!credential) return;
     cancelOAuthAttempt();
     setError(null);
-    const left = leftFormRef.current;
     setPending("disconnect");
     try {
       await rpc.models.disconnect({
@@ -448,8 +447,7 @@ export function useModelSettings(onClose: () => void, scope: SettingsScope) {
       await refresh();
       toast.success(t`Disconnected ${disconnectName}`);
     } catch (err) {
-      if (left === leftFormRef.current)
-        setError(errorText(err, t`Could not disconnect this provider`));
+      setError(errorText(err, t`Could not disconnect this provider`));
     } finally {
       setPending(null);
     }
