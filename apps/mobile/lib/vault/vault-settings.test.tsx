@@ -510,6 +510,27 @@ it("filters by kind only once there are two kinds, and searches only a long list
   expect(container.querySelector('input[aria-label="Search"]')).not.toBeNull();
 });
 
+it("keeps the search box while a search is active, after the list gets short", async () => {
+  state.credentials = Array.from({ length: 8 }, (_, index) =>
+    credential({ name: `key-${index}`, title: `Key ${index}` }),
+  );
+  await render();
+  const search = () => container.querySelector<HTMLInputElement>('input[aria-label="Search"]');
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+      search(),
+      "Key 7",
+    );
+    search()!.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  expect(rows()).toEqual(["Key 7: API key · api.github.com"]);
+
+  await act(async () => button("Remove", menu("Key 7"))!.click());
+  await act(async () => alertButton("Remove").onPress?.());
+  expect(rows()).toEqual([]);
+  expect(search()?.value).toBe("Key 7");
+});
+
 it("edits a Space's own vault through that Space", async () => {
   state.spaceId = "space-work";
   await render();

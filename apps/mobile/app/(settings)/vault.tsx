@@ -505,7 +505,7 @@ function VaultItems({ spaceId }: { spaceId: string | undefined }) {
             </View>
           </MenuView>
         ) : null}
-        {items && items.length >= VAULT_SEARCH_MIN_ITEMS ? (
+        {items && (items.length >= VAULT_SEARCH_MIN_ITEMS || query.trim()) ? (
           <ListSearchInput query={query} setQuery={setQuery} />
         ) : null}
         {kinds.length > 1 ? (
