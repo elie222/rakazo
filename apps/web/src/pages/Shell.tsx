@@ -728,7 +728,7 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
         }
         footerLogos={footerLogos}
         user={session.data?.user}
-        billingEnabled={bootstrapMe?.billingEnabled ?? false}
+        billingEnabled={bootstrapMe?.billingEnabled}
         navLinks={desktopBridge() ? [] : (bootstrapMe?.navLinks ?? [])}
         openSettings={openSettings}
         openIntegrations={() => setOverlay({ kind: "integrations" })}

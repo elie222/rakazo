@@ -115,6 +115,41 @@ it("submits feedback to the API when billing is enabled (cloud)", async () => {
   expect(feedback.submit).toHaveBeenCalledWith({ kind: "bug", description: "Sidebar flickers" });
   expect(toastSuccess).toHaveBeenCalledWith("Thanks for your feedback");
   expect(onOpenChange).toHaveBeenCalledWith(false);
+
+  // Reopening the mounted dialog stays interactive for a second report.
+  const textarea2 = container.querySelector("textarea")!;
+  expect(textarea2.disabled).toBe(false);
+  expect(textarea2.value).toBe("");
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(
+      textarea2,
+      "Second report",
+    );
+    textarea2.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () => submit.click());
+  await act(flush);
+  expect(feedback.submit).toHaveBeenCalledTimes(2);
+  expect(feedback.submit).toHaveBeenLastCalledWith({
+    kind: "feedback",
+    description: "Second report",
+  });
+});
+
+it("clears the draft when Cancel is clicked", async () => {
+  const { onOpenChange } = await render(true);
+  const textarea = container.querySelector("textarea")!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(
+      textarea,
+      "Draft text",
+    );
+    textarea.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  const cancel = [...container.querySelectorAll("button")].find((b) => b.textContent === "Cancel")!;
+  await act(async () => cancel.click());
+  expect(onOpenChange).toHaveBeenCalledWith(false);
+  expect(textarea.value).toBe("");
 });
 
 it("offers GitHub issue and email links for self-hosted deployments", async () => {

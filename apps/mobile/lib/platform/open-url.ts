@@ -20,11 +20,12 @@ export async function openExternalUrl(url: string): Promise<void> {
   );
 }
 
-/** Opens the system mail composer for a fixed support address. */
-export async function openMailto(address: string): Promise<void> {
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(address)) return;
-  await bestEffort(
+/** Opens the system mail composer for a fixed support address. Returns false if unavailable. */
+export async function openMailto(address: string): Promise<boolean> {
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(address)) return false;
+  const opened = await bestEffort(
     "open mail composer",
-    new Promise((resolve) => resolve(Linking.openURL(`mailto:${address}`))),
+    new Promise((resolve) => resolve(Linking.openURL(`mailto:${address}`))).then(() => true),
   );
+  return opened === true;
 }

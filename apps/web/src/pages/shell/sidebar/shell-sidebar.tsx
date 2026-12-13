@@ -106,7 +106,7 @@ export function ShellSidebar({
   archived,
   footerLogos,
   user,
-  billingEnabled = false,
+  billingEnabled,
   navLinks,
   openSettings,
   openIntegrations,
@@ -428,7 +428,7 @@ function ShellSidebarFooter({
   mini: boolean;
   logos: Array<{ name: string; logo?: string | null }>;
   user: User | undefined;
-  billingEnabled: boolean;
+  billingEnabled?: boolean;
   workspaceApps: readonly WorkspaceAppDescriptor[];
   navLinks: NavLink[];
   closeMobileSidebar: () => void;
@@ -564,10 +564,14 @@ function ShellSidebarFooter({
               }
             : undefined
         }
-        onFeedback={() => {
-          setMenuOpen(false);
-          setFeedbackOpen(true);
-        }}
+        onFeedback={
+          billingEnabled !== undefined
+            ? () => {
+                setMenuOpen(false);
+                setFeedbackOpen(true);
+              }
+            : undefined
+        }
         onLogOut={() => {
           setLogOutError(null);
           void logOut();
@@ -636,11 +640,13 @@ function ShellSidebarFooter({
       {referral ? (
         <InviteDialog referral={referral} open={inviteOpen} onOpenChange={setInviteOpen} />
       ) : null}
-      <FeedbackDialog
-        billingEnabled={billingEnabled}
-        open={feedbackOpen}
-        onOpenChange={setFeedbackOpen}
-      />
+      {billingEnabled !== undefined ? (
+        <FeedbackDialog
+          billingEnabled={billingEnabled}
+          open={feedbackOpen}
+          onOpenChange={setFeedbackOpen}
+        />
+      ) : null}
     </>
   );
 }

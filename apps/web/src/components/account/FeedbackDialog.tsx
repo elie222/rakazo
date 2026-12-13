@@ -39,29 +39,28 @@ export function FeedbackDialog({
     save: (payload: { kind: FeedbackKind; description: string }, rpc) =>
       rpc.feedback.submit(payload),
     failed: t`Could not send feedback`,
-    closesScreen: true,
     onSaved: () => {
       toast.success(t`Thanks for your feedback`);
       setDescription("");
       setKind("feedback");
+      submit.reset();
       onOpenChange(false);
     },
   });
   const saving = submit.pending;
 
+  function handleOpenChange(next: boolean) {
+    if (saving) return;
+    onOpenChange(next);
+    if (!next) {
+      setDescription("");
+      setKind("feedback");
+      submit.reset();
+    }
+  }
+
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(next) => {
-        if (saving) return;
-        onOpenChange(next);
-        if (!next) {
-          setDescription("");
-          setKind("feedback");
-          submit.reset();
-        }
-      }}
-    >
+    <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent className="sm:max-w-sm">
         <DialogHeader>
           <DialogTitle>
@@ -110,7 +109,7 @@ export function FeedbackDialog({
                 type="button"
                 variant="secondary"
                 disabled={saving}
-                onClick={() => onOpenChange(false)}
+                onClick={() => handleOpenChange(false)}
               >
                 <Trans>Cancel</Trans>
               </Button>

@@ -606,29 +606,35 @@ export default function Account() {
             title={t`Changelog`}
             onPress={() => void openExternalUrl(CHANGELOG_URL)}
           />
-          <SettingsRow
-            accessibilityRole="button"
-            chevron={me?.billingEnabled ? "right" : undefined}
-            leading={icon({ ios: "bubble.left", android: "chatbubble-ellipses-outline" })}
-            title={t`Send feedback`}
-            onPress={() => {
-              if (me?.billingEnabled) {
-                router.push("/feedback");
-                return;
-              }
-              Alert.alert(t`Send feedback`, undefined, [
-                {
-                  text: t`Open a GitHub issue`,
-                  onPress: () => void openExternalUrl(FEEDBACK_ISSUE_URL),
-                },
-                {
-                  text: t`Email us`,
-                  onPress: () => void openMailto(SUPPORT_EMAIL),
-                },
-                { text: t`Cancel`, style: "cancel" },
-              ]);
-            }}
-          />
+          {me ? (
+            <SettingsRow
+              accessibilityRole="button"
+              chevron={me.billingEnabled ? "right" : undefined}
+              leading={icon({ ios: "bubble.left", android: "chatbubble-ellipses-outline" })}
+              title={t`Send feedback`}
+              onPress={() => {
+                if (me.billingEnabled) {
+                  router.push("/feedback");
+                  return;
+                }
+                Alert.alert(t`Send feedback`, t`Open a GitHub issue or email ${SUPPORT_EMAIL}.`, [
+                  {
+                    text: t`Open a GitHub issue`,
+                    onPress: () => void openExternalUrl(FEEDBACK_ISSUE_URL),
+                  },
+                  {
+                    text: t`Email us`,
+                    onPress: () => {
+                      void openMailto(SUPPORT_EMAIL).then((opened) => {
+                        if (!opened) Alert.alert(t`Email us`, SUPPORT_EMAIL);
+                      });
+                    },
+                  },
+                  { text: t`Cancel`, style: "cancel" },
+                ]);
+              }}
+            />
+          ) : null}
           {selfHosted() ? (
             <SettingsRow
               accessibilityRole="button"
