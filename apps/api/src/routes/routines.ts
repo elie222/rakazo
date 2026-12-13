@@ -346,12 +346,13 @@ export function routinesRoutes(ctx: RouterContext) {
         if (input.emailSenders) {
           await assertEmailTrigger(deps.prisma, deps.env.inboundEmailDomain, bot.id);
         }
-        await assertRoutineTriggers(
-          deps.prisma,
-          context.actor,
-          input.modelProvider ?? bot.modelProvider,
-          input,
-        );
+        if (input.active)
+          await assertRoutineTriggers(
+            deps.prisma,
+            context.actor,
+            input.modelProvider ?? bot.modelProvider,
+            input,
+          );
         await assertRoutineModel(deps, context.actor, input, codexCatalog);
         const data = routineRowData(
           context.actor,
@@ -370,7 +371,7 @@ export function routinesRoutes(ctx: RouterContext) {
         if (endError) throw new ClientError("BAD_REQUEST", endError);
         const row = await saveInboundTrigger(
           deps.prisma,
-          hasRoutineEvents(input)
+          input.active && hasRoutineEvents(input)
             ? { ...context.actor, botId: bot.id, modelProvider: input.modelProvider }
             : null,
           (tx) => tx.routine.create({ data }),

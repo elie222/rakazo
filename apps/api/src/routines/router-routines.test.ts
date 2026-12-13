@@ -1005,8 +1005,48 @@ describe("creator-only inbound event triggers", () => {
       isDeploymentOwner: false,
     } satisfies Actor;
     const client = createRouterClient(createRouter(deps), { context: { actor } as never });
-    return { client, create, update, existing };
+    return { client, create, update, existing, deps };
   }
+
+  it.skipIf(process.platform !== "linux")(
+    "creates a paused webhook inheriting a personal model but rejects activation",
+    async () => {
+      const { client, create, update, existing, deps } = fixture("owner", "owner");
+      Object.assign(deps.prisma.bot, {
+        findFirst: async () => ({
+          id: "bot-1",
+          spaceId: "space-1",
+          userId: "owner",
+          archivedAt: null,
+          modelProvider: "antigravity-cli",
+          modelId: "personal",
+          thread: { id: "thread-1" },
+        }),
+      });
+      vi.stubEnv("RAKAZO_CLI_PROFILE_ROOT", "/fixture");
+      try {
+        const input = {
+          botId: "bot-1",
+          name: "Inbound",
+          prompt: "Handle event.",
+          webhookEnabled: true,
+        };
+        const row = await client.routines.create({ ...input, active: false });
+        expect(row).toMatchObject({ active: false, webhookEnabled: true });
+        Object.assign(existing, { active: false, webhookEnabled: true, crons: [] });
+        await expect(client.routines.update({ routineId: row.id, active: true })).rejects.toThrow(
+          "Choose a different model",
+        );
+        await expect(client.routines.create({ ...input, active: true })).rejects.toThrow(
+          "Choose a different model",
+        );
+        expect(create).toHaveBeenCalledOnce();
+        expect(update).not.toHaveBeenCalled();
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    },
+  );
 
   it.skipIf(process.platform !== "linux")(
     "can edit a paused webhook on a personal model but cannot resume it",

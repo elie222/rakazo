@@ -71,6 +71,7 @@ import {
   enabledOpenAiCompatibleModelIds,
   findConnectedModelCredential,
   hasHostedModelCredits,
+  isCatalogModelChoice,
   ModelConnectionGoneError,
   PINNED_PROVIDER_NOT_CONNECTED,
   UNKNOWN_PROVIDER_MODEL,
@@ -82,6 +83,7 @@ import { connectionModelSettings } from "../../models/model-settings.js";
 import { scheduledRunNonce } from "../../routines/routine-coalescing.js";
 import { codexLiveModel } from "../../runtime/pi/models/pi-codex-catalog.js";
 import { LOCAL_PROVIDER_ID } from "../../runtime/pi/models/pi-local-provider.js";
+import { creditsCanPriceModel } from "../../runtime/pi/models/pi-models.js";
 import {
   CHATGPT_OAUTH_PROVIDER,
   isRetiredModelCredentialError,
@@ -692,7 +694,11 @@ export async function resolveConnectedModelKey(
       if (
         modelCreditOfferings() ||
         provider !== deployment.provider ||
-        modelId !== deployment.model ||
+        (modelId !== deployment.model &&
+          !(
+            isCatalogModelChoice(provider, modelId) &&
+            creditsCanPriceModel({ provider, id: modelId })
+          )) ||
         !(await hasHostedModelCredits(deps.prisma, scope, provider, true))
       )
         throw new UnavailableModelForAuthError("Selected credit offering is unavailable");

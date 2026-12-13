@@ -7,6 +7,8 @@ import {
   resolveRunModel,
 } from "../runs/turn/run-model.js";
 
+import { creditsCanPriceModel, listPiCatalog } from "../runtime/pi/models/pi-models.js";
+
 vi.mock("@rakazo/db", async (original) => ({
   ...(await original<typeof Db>()),
   organizationForMember: async () => ({ organizationId: "organization-example" }),
@@ -67,31 +69,37 @@ function setup() {
 }
 afterEach(() => vi.unstubAllEnvs());
 describe("explicit model credit funding", () => {
-  it.each(["offering", "deployment"])(
+  it.each(["offering", "deployment", "catalog"])(
     "keeps a pinned summary on the verified credit funding of its original answer (%s)",
     async (route) => {
       const { deps, load } = setup();
       const provider = route === "offering" ? offering.provider : "openrouter";
-      if (route === "deployment") {
+      if (route !== "offering") {
         vi.stubEnv("MODEL_CREDIT_OFFERINGS", undefined);
         vi.stubEnv("PI_DEFAULT_PROVIDER", provider);
         vi.stubEnv("PI_DEFAULT_MODEL", offering.modelId);
         vi.stubEnv("OPENROUTER_API_KEY", "fake-included-checker-key");
         deps.deploymentModelKey = "fake-included-checker-key";
       }
+      const modelId =
+        route === "catalog"
+          ? listPiCatalog().find(
+              (entry) => entry.provider === provider && creditsCanPriceModel(entry),
+            )!.id
+          : offering.modelId;
       const target = { ...scope, botId: "bot", summaryOf: { threadId: "thread", runId: "run" } };
       const source = {
         modelPinned: true,
         trigger: "routine",
         modelProvider: provider,
-        modelId: offering.modelId,
+        modelId,
       };
       const answer = {
         ...scope,
         botId: target.botId,
         runId: target.summaryOf.runId,
         provider,
-        model: offering.modelId,
+        model: modelId,
         billing: "credits",
         fundingSource: "customer",
         operationKind: "answer",
@@ -112,12 +120,17 @@ describe("explicit model credit funding", () => {
       const model = await resolveRunModel(deps, target);
       expect(model).toMatchObject({
         provider,
-        id: offering.modelId,
+        id: modelId,
         billing: "credits",
         callObserver: expect.any(Object),
       });
       if (route === "offering") expect(model.connectionId).toBe(`credits:${offering.id}`);
       load.mockClear();
+      if (route === "catalog") {
+        source.modelId = answer.model = "not-a-priced-catalog-model";
+        await expect(resolveRunModel(deps, target)).rejects.toThrow();
+        source.modelId = answer.model = modelId;
+      }
       answer.runId = "other";
       await expect(resolveRunModel(deps, target)).rejects.toThrow();
       answer.runId = target.summaryOf.runId;
@@ -126,7 +139,7 @@ describe("explicit model credit funding", () => {
       answer.userId = target.userId;
       answer.model = "other";
       await expect(resolveRunModel(deps, target)).rejects.toThrow();
-      answer.model = offering.modelId;
+      answer.model = modelId;
       answer.billing = "api_key";
       await expect(resolveRunModel(deps, target)).rejects.toThrow();
       answer.billing = "credits";
