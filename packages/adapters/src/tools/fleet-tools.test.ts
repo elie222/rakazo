@@ -1419,7 +1419,9 @@ describe("updateChildBot", () => {
       }),
     ).rejects.toThrow("write reached");
     expect(findFirst).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { id: "img-1", spaceId: "space-1" } }),
+      expect.objectContaining({
+        where: expect.objectContaining({ id: "img-1", spaceId: "space-1" }),
+      }),
     );
     expect(update).toHaveBeenCalledWith(
       expect.objectContaining({

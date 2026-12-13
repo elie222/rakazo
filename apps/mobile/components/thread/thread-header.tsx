@@ -161,9 +161,10 @@ export function useThreadHeader({
                 ...profileActions,
               ]
             : undefined,
-        restore: readOnly
-          ? { onPress: () => void restoreConversation(), pending: restoring }
-          : undefined,
+        restore:
+          readOnly && (canManageAccess ?? true)
+            ? { onPress: () => void restoreConversation(), pending: restoring }
+            : undefined,
       }),
     }),
     [

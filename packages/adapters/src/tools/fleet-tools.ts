@@ -23,6 +23,7 @@ import {
 } from "@rakazo/core";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
+  artifactVisibilityFilters,
   assertCanChangeBot,
   commitBotUpdate,
   createGroupRepos,
@@ -1164,7 +1165,9 @@ function repoRefusal(error: unknown): { error: string } {
   if (error instanceof IsolationError) {
     return { error: error.message === DEFAULT_ISOLATION_MESSAGE ? NOT_FOUND : error.message };
   }
-  if (error instanceof SpaceDeletionInProgressError) return { error: error.message };
+  if (error instanceof SpaceDeletionInProgressError || error instanceof ClientError) {
+    return { error: error.message };
+  }
   throw error;
 }
 
@@ -1415,11 +1418,16 @@ export function spaceImageLoader(
   deps: Pick<ExecutorDeps, "prisma" | "artifacts">,
   spaceId: string,
   context: AdapterContext,
+  userId?: string,
 ) {
   return async (id: string) => {
     if (!deps.artifacts) return null;
+    const actorUserId = userId ?? context.userId;
+    const visibility = actorUserId
+      ? await artifactVisibilityFilters(deps.prisma, { spaceId, userId: actorUserId })
+      : [];
     const row = await deps.prisma.artifact.findFirst({
-      where: { id, spaceId },
+      where: { id, spaceId, ...(visibility.length ? { AND: visibility } : {}) },
       select: { mimeType: true, storageKey: true },
     });
     if (!row || !isAttachmentImageMimeType(row.mimeType)) return null;
@@ -1459,7 +1467,7 @@ export async function updateOwnBotFromTool(
     artifactId: args.artifact_id,
     useAttachedImage: args.use_attached_image,
     sourceImageArtifactIds,
-    loadArtifact: spaceImageLoader(deps, run.spaceId, context),
+    loadArtifact: spaceImageLoader(deps, run.spaceId, context, run.userId),
   });
   if ("error" in avatar && avatar.error !== "missing") {
     return { error: avatar.error };
