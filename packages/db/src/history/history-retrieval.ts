@@ -572,6 +572,23 @@ export async function searchHistory(
           : coverageNote;
     const nextBeforeSeq =
       byOffset || !hasMore ? null : rows.length > size ? page.at(-1)!.seq : (cursor as number);
+    const searched = {
+      ...(input.queries ? { queries } : browsing ? {} : { query }),
+      ...(input.botId ? { botId: input.botId } : {}),
+      ...(input.kinds ? { kinds: input.kinds } : {}),
+      limit,
+      ...(input.after !== undefined ? { after: input.after } : {}),
+      ...(input.before !== undefined ? { before: input.before } : {}),
+    };
+    // Nothing here does not mean nothing anywhere: a message the bot sent or received in
+    // another chat, such as a teammate's direct message, is found by the same search there.
+    const otherChats =
+      !page.length &&
+      !hasMore &&
+      !continued &&
+      !myChats &&
+      scope.allowMyChats === true &&
+      !scope.channelId;
     return {
       untrusted: true as const,
       query: byOffset ? undefined : query,
@@ -602,19 +619,15 @@ export async function searchHistory(
           : {}),
       })),
       nextBeforeSeq,
-      nextSearch:
-        !hasMore || capped
+      nextSearch: otherChats
+        ? { ...searched, scope: "my_chats" as const }
+        : !hasMore || capped
           ? null
           : {
-              ...(input.queries ? { queries } : browsing ? {} : { query }),
+              ...searched,
               ...(byOffset ? { offset: nextOffset } : { beforeSeq: nextBeforeSeq! }),
               ...(byOffset && input.beforeSeq !== undefined ? { beforeSeq: input.beforeSeq } : {}),
               ...(input.scope ? { scope: input.scope } : {}),
-              ...(input.botId ? { botId: input.botId } : {}),
-              ...(input.kinds ? { kinds: input.kinds } : {}),
-              limit,
-              ...(input.after !== undefined ? { after: input.after } : {}),
-              ...(input.before !== undefined ? { before: input.before } : {}),
             },
     };
   };
