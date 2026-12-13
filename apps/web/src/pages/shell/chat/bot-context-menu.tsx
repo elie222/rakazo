@@ -64,8 +64,8 @@ export function BotContextMenu({
   onDuplicate: () => void;
   onExportChat: () => void;
   onClear: () => void;
-  onArchive: () => void;
-  onDelete: () => void;
+  onArchive?: () => void;
+  onDelete?: () => void;
 }) {
   const { t, i18n } = useLingui();
   const presetLabels: Record<SnoozePreset, string> = {
@@ -170,14 +170,18 @@ export function BotContextMenu({
         <Eraser />
         {t`Clear conversation`}
       </ContextMenuItem>
-      <ContextMenuItem onClick={onArchive}>
-        <Archive />
-        {t`Archive`}
-      </ContextMenuItem>
-      <ContextMenuItem variant="destructive" onClick={onDelete}>
-        <Trash2 />
-        {t`Delete`}
-      </ContextMenuItem>
+      {onArchive ? (
+        <ContextMenuItem onClick={onArchive}>
+          <Archive />
+          {t`Archive`}
+        </ContextMenuItem>
+      ) : null}
+      {onDelete ? (
+        <ContextMenuItem variant="destructive" onClick={onDelete}>
+          <Trash2 />
+          {t`Delete`}
+        </ContextMenuItem>
+      ) : null}
     </ContextMenuContent>
   );
 }

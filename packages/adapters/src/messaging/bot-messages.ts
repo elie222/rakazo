@@ -205,14 +205,28 @@ export async function messageBot(
 
   const candidates = await deps.prisma.bot.findMany({
     where: { spaceId: run.spaceId, archivedAt: null },
-    select: { id: true, name: true, conversationMode: true, thread: { select: { id: true } } },
+    select: {
+      id: true,
+      name: true,
+      conversationMode: true,
+      access: true,
+      thread: { select: { id: true } },
+    },
   });
-  const target = resolveBotAddress(candidates, {
+  const senderRow = candidates.find((bot) => bot.id === sender.id);
+  if (senderRow?.access === "selected") {
+    return {
+      ok: false as const,
+      error: "bots with restricted access cannot send messages to other bots",
+    };
+  }
+  const reachable = candidates.filter((bot) => bot.access !== "selected");
+  const target = resolveBotAddress(reachable, {
     botId: input.bot_id,
     name: input.confirm_name,
   });
   if (!target) {
-    return { ok: false as const, error: unresolvedBotError(candidates, sender.id) };
+    return { ok: false as const, error: unresolvedBotError(reachable, sender.id) };
   }
   if (target.id === sender.id) return { ok: false as const, error: "a bot cannot message itself" };
   const route = await botMessageRoute(deps.prisma, run, target);

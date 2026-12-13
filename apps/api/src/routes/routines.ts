@@ -42,6 +42,7 @@ import {
 } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import {
+  assertCanChangeBot,
   IsolationError,
   isPrivateBot,
   isRecordNotFound,
@@ -256,6 +257,7 @@ export function routinesRoutes(ctx: RouterContext) {
       create: authed.routines.create.handler(async ({ context, input }) => {
         assertRoutineSchedule(input);
         const bot = await repos.getBot(context.actor, input.botId);
+        await assertCanChangeBot(deps.prisma, context.actor, bot, { ignorePrivateMode: true });
         // Webhook, GitHub, and email deliveries run as the bot's creator and select only their routines.
         if (
           (input.webhookEnabled || input.githubEnabled || input.emailSenders) &&
@@ -316,6 +318,7 @@ export function routinesRoutes(ctx: RouterContext) {
           }
         }
         const bot = await repos.getBot(context.actor, existing.botId);
+        await assertCanChangeBot(deps.prisma, context.actor, bot, { ignorePrivateMode: true });
         const active = input.active ?? existing.active;
         const crons = input.crons ?? existing.crons;
         const timezone = input.timezone ?? existing.timezone;
@@ -663,6 +666,8 @@ export function routinesRoutes(ctx: RouterContext) {
           },
         });
         if (!existing) throw new IsolationError();
+        const bot = await repos.getBot(context.actor, existing.botId, { includeArchived: true });
+        await assertCanChangeBot(deps.prisma, context.actor, bot, { ignorePrivateMode: true });
         await deps.prisma.routine.delete({ where: { id: existing.id } });
         await deps.jobs.cancel(routineJobKey(existing.id));
         await postRoutineNotice(deps, {

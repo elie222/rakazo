@@ -510,6 +510,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     titleName,
     groupMembers,
     currentBotStatus,
+    canManageAccess: currentBot?.canManageAccess,
     composingBots,
     onShowPins: pins.show,
     onCleared: history.clear,

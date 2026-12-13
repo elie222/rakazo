@@ -212,18 +212,26 @@ export function ChatContextMenu({
         dialogs.setClearTarget(target);
         onClose();
       }}
-      onArchive={() => {
-        onClose();
-        const request = bot
-          ? rpc.bots.archive({ botId: bot.id })
-          : rpc.groups.archive({ groupId: group!.id });
-        void request.then(() => refreshBots(true));
-      }}
-      onDelete={() => {
-        if (bot) dialogs.setDeleteTarget(bot);
-        else dialogs.setDeleteGroupTarget(group!);
-        onClose();
-      }}
+      onArchive={
+        !bot || (bot.canManageAccess ?? true)
+          ? () => {
+              onClose();
+              const request = bot
+                ? rpc.bots.archive({ botId: bot.id })
+                : rpc.groups.archive({ groupId: group!.id });
+              void request.then(() => refreshBots(true));
+            }
+          : undefined
+      }
+      onDelete={
+        !bot || (bot.canManageAccess ?? true)
+          ? () => {
+              if (bot) dialogs.setDeleteTarget(bot);
+              else dialogs.setDeleteGroupTarget(group!);
+              onClose();
+            }
+          : undefined
+      }
     />
   );
 }

@@ -218,7 +218,17 @@ export function messagingLinkableBotsWhere(userId: string) {
   return {
     archivedAt: null,
     space: { memberships: { some: { userId } } },
-    OR: [{ userId }, { conversationMode: "private" }],
+    OR: [
+      { userId },
+      {
+        conversationMode: "private",
+        OR: [
+          { access: "space" },
+          { members: { some: { userId } } },
+          { space: { memberships: { some: { userId, role: "owner" } } } },
+        ],
+      },
+    ],
   } satisfies Prisma.BotWhereInput;
 }
 
@@ -230,8 +240,10 @@ export async function lockLinkableBot(
   tx: Prisma.TransactionClient,
   input: { botId: string; spaceId: string; userId: string },
 ): Promise<boolean> {
-  const [bot] = await tx.$queryRaw<Array<{ userId: string; conversationMode: string }>>`
-    SELECT "userId", "conversationMode" FROM bots
+  const [bot] = await tx.$queryRaw<
+    Array<{ userId: string; conversationMode: string; access: string }>
+  >`
+    SELECT "userId", "conversationMode", "access" FROM bots
     WHERE id = ${input.botId} AND "spaceId" = ${input.spaceId} AND "archivedAt" IS NULL
     FOR SHARE`;
   if (!bot) return false;
@@ -239,9 +251,15 @@ export async function lockLinkableBot(
   if (!isPrivateBot(bot)) return false;
   const member = await tx.spaceMember.findFirst({
     where: { spaceId: input.spaceId, userId: input.userId },
-    select: { id: true },
+    select: { role: true },
   });
-  return member !== null;
+  if (!member) return false;
+  if (bot.access !== "selected" || member.role === "owner") return true;
+  const botMember = await tx.botMember.findFirst({
+    where: { botId: input.botId, spaceId: input.spaceId, userId: input.userId },
+    select: { userId: true },
+  });
+  return botMember !== null;
 }
 
 /**

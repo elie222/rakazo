@@ -15,12 +15,14 @@ import {
   AVAILABILITY_SELECT,
   allowConnectedTool,
   allowSignedInMcpServer,
+  assertEditableBotInSpace,
   assertMcpServerAllowed,
   assertNameFreeWhereAvailable,
   assertOwnsSpacesAllowing,
   assertThreadVisible,
   assertToolAllowed,
   availableInSpace,
+  canViewBot,
   IsolationError,
   isUniqueViolation,
   lockManagedOrganization,
@@ -102,16 +104,13 @@ export function mcpRoutes(ctx: RouterContext) {
       async (tx, decision) => {
         if (!decision.assign) throw new IsolationError();
         const [bot, server] = await Promise.all([
-          tx.bot.findFirst({
-            where: { id: input.botId, spaceId: actor.spaceId },
-            select: { id: true },
-          }),
+          assertEditableBotInSpace(tx, actor, input.botId),
           tx.mcpServer.findFirst({
             where: { id: input.serverId, ...personalOrOrganizationItemIn(actor), enabled: true },
             select: { id: true },
           }),
         ]);
-        if (!bot || !server) throw new IsolationError();
+        if (!server) throw new IsolationError();
         const owner = { botId: bot.id, serverId: server.id, userId: actor.userId };
         const assignment = await tx.botMcpServer.upsert({
           where: { botId_serverId_userId: owner },
@@ -796,17 +795,11 @@ export function mcpRoutes(ctx: RouterContext) {
           return rows.map(mcpAssignmentDto);
         }),
         list: authed.mcp.assignments.list.handler(async ({ context, input }) => {
-          const bot = await deps.prisma.bot.findFirst({
-            where: {
-              id: input.botId,
-              spaceId: context.actor.spaceId,
-            },
-            select: { id: true },
-          });
-          if (!bot) throw new IsolationError();
+          if (!(await canViewBot(deps.prisma, context.actor, input.botId)))
+            throw new IsolationError();
           const rows = await deps.prisma.botMcpServer.findMany({
             where: {
-              botId: bot.id,
+              botId: input.botId,
               spaceId: context.actor.spaceId,
               userId: context.actor.userId,
               server: personalOrOrganizationItemIn(context.actor),
@@ -833,14 +826,7 @@ export function mcpRoutes(ctx: RouterContext) {
         }),
         replace: authed.mcp.assignments.replace.handler(async ({ context, input }) => {
           const { rows, seqs } = await deps.prisma.$transaction(async (tx) => {
-            const bot = await tx.bot.findFirst({
-              where: {
-                id: input.botId,
-                spaceId: context.actor.spaceId,
-              },
-              select: { id: true },
-            });
-            if (!bot) throw new IsolationError();
+            const bot = await assertEditableBotInSpace(tx, context.actor, input.botId);
             const servers = await tx.mcpServer.findMany({
               where: {
                 id: { in: input.assignments.map((assignment) => assignment.serverId) },

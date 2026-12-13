@@ -23,12 +23,14 @@ import {
   AnswerTooLongError,
   answerToolQuestion,
   appendEventInTransaction,
+  canViewBot,
   createExternalConversationRepos,
   createThreadMessageInTransaction,
   IsolationError,
   isUniqueViolation,
   loadMessageAuthor,
   lockSpaceGroup,
+  runAsTenant,
   storedMessageBlocks,
   THREAD_LOCK_TRANSACTION_OPTIONS,
   touchGroupUpdatedAt,
@@ -266,10 +268,20 @@ export function threadsRoutes(ctx: RouterContext) {
       subscribe: authed.threads.subscribe.handler(async function* ({ context, input }) {
         const target = await resolveThreadTarget(deps.prisma, context.actor, input);
         const classifyRun = createThreadRunClassifier(deps.prisma);
+        const baseStillAuthorized = context.stillAuthorized;
+        const stillAuthorized =
+          target.kind === "bot"
+            ? async () => {
+                if (baseStillAuthorized && !(await baseStillAuthorized())) return false;
+                return runAsTenant(context.actor, () =>
+                  canViewBot(deps.prisma, context.actor, target.botId),
+                );
+              }
+            : baseStillAuthorized;
         // Filter before the event becomes a frame. A dropped peer or background event still
         // re-checks the session, and it must not restart the silence window.
         const events = withHeartbeats(
-          context,
+          { ...context, stillAuthorized },
           (signal) => deps.events.follow(target.threadId, input.cursor, signal),
           async (event) => {
             switch (await classifyRun(event.runId)) {

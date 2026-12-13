@@ -1111,6 +1111,7 @@ model SpaceMember {
   modelRoleChoices SpaceModelRoleChoice[]
   settingOverrides SpaceSettingOverride[]
   threadReads      ThreadRead[]
+  botMembers       BotMember[]
 
   @@unique([spaceId, userId])
   @@index([organizationId, userId])
@@ -1393,6 +1394,11 @@ model Bot {
   replyMode              String  @default("chat")
   /// "shared": one chat every member sees. "private": each member gets their own chat and memory.
   conversationMode       String  @default("shared")
+  /// "space": every Space member can reach the bot. "selected": bot owner, Space owners, and `bot_members`.
+  access                 String  @default("space")
+  /// Role for Space members when `access = "space"` (and not private): "editor" (default) or "user".
+  spaceRole              String  @default("editor")
+  members           BotMember[]
   memberThreads     Thread[]          @relation("BotMemberThreads")
   memberComputers   Computer[]        @relation("BotMemberComputers")
   memberMemoryDocuments MemberMemoryDocument[]
@@ -1425,6 +1431,7 @@ model Bot {
   emailLabels       EmailLabel[]
   phoneCalls        PhoneCall[]
 
+  @@unique([id, spaceId])
   @@unique([spaceId, spawnKey])
   @@index([spaceId, userId, archivedAt, pinned, updatedAt])
   @@index([sectionId])
@@ -1434,6 +1441,22 @@ model Bot {
   @@map("bots")
   messagingInstallations MessagingInstallation[]
   messagingInstallSessions MessagingInstallSession[]
+}
+
+model BotMember {
+  spaceId   String
+  botId     String
+  userId    String
+  /// "editor": can use & edit bot settings/tools/routines (cannot manage sharing/archive/delete). "user": can use/chat only.
+  role      String   @default("user")
+  createdAt DateTime @default(now())
+
+  bot         Bot         @relation(fields: [botId, spaceId], references: [id, spaceId], onDelete: Cascade)
+  spaceMember SpaceMember @relation(fields: [spaceId, userId], references: [spaceId, userId], onDelete: Cascade)
+
+  @@id([botId, userId])
+  @@index([spaceId, userId])
+  @@map("bot_members")
 }
 
 model BotSection {

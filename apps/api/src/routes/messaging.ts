@@ -3,6 +3,7 @@ import { MessagingInstallRefusedError } from "@rakazo/adapter-kit";
 import { ClientError, displayName } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import {
+  assertCanChangeBot,
   crossSpaceCommunicationAllowed,
   formatMessagingLinkCode,
   isPrivateBot,
@@ -17,7 +18,7 @@ import {
 import type { RouterContext } from "./context.js";
 
 export function messagingRoutes(ctx: RouterContext) {
-  const { deps, authed } = ctx;
+  const { deps, repos, authed } = ctx;
   return {
     messaging: {
       installations: {
@@ -32,6 +33,10 @@ export function messagingRoutes(ctx: RouterContext) {
         }),
         start: authed.messaging.installations.start.handler(async ({ context, input }) => {
           if (!deps.messagingInstallations) throw new ORPCError("BAD_REQUEST");
+          if (input.botId) {
+            const bot = await repos.getBot(context.actor, input.botId);
+            await assertCanChangeBot(deps.prisma, context.actor, bot);
+          }
           return { url: await deps.messagingInstallations.start(context.actor, input.botId) };
         }),
         complete: authed.messaging.installations.complete.handler(async ({ context, input }) => {
@@ -52,6 +57,10 @@ export function messagingRoutes(ctx: RouterContext) {
         }),
         setBot: authed.messaging.installations.setBot.handler(async ({ context, input }) => {
           if (!deps.messagingInstallations) throw new ORPCError("BAD_REQUEST");
+          if (input.botId) {
+            const bot = await repos.getBot(context.actor, input.botId);
+            await assertCanChangeBot(deps.prisma, context.actor, bot);
+          }
           await deps.messagingInstallations.setBot(context.actor, input.id, input.botId);
           return { ok: true as const };
         }),

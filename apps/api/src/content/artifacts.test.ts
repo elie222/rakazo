@@ -495,7 +495,23 @@ describe("markUpArtifact", () => {
         spaceId: "space-1",
         botId: "bot-1",
         groupId: null,
-        AND: [{ OR: [{ memberUserId: null }, { memberUserId: "user-1" }] }],
+        AND: [
+          { OR: [{ memberUserId: null }, { memberUserId: "user-1" }] },
+          {
+            OR: [
+              { botId: null },
+              {
+                bot: {
+                  OR: [
+                    { access: "space" },
+                    { userId: "user-1" },
+                    { members: { some: { userId: "user-1" } } },
+                  ],
+                },
+              },
+            ],
+          },
+        ],
       },
     });
     expect(put).toHaveBeenCalledWith(
