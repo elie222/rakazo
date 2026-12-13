@@ -843,7 +843,9 @@ export function mcpRoutes(ctx: RouterContext) {
         }),
         replace: authed.mcp.assignments.replace.handler(async ({ context, input }) => {
           const { rows, seqs } = await withMcpApprovalTransaction(deps.prisma, async (tx) => {
-            const bot = await assertEditableBotInSpace(tx, context.actor, input.botId);
+            const bot = await assertEditableBotInSpace(tx, context.actor, input.botId, {
+              ignorePrivateMode: true,
+            });
             await lockMcpAssignments(tx, context.actor);
             const serverIds = input.assignments.map(({ serverId }) => serverId);
             await lockApprovalServers(tx, context.actor, serverIds);

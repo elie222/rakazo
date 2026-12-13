@@ -51,6 +51,7 @@ import {
   botAccessOf,
   canEditBotRecord,
   canManageBotAccessRecord,
+  canViewBotRecord,
   safeIsSpaceOwner,
   visibleBotWhere,
 } from "./bot-access.js";
@@ -396,14 +397,7 @@ export function createRepos(
       ? await safeIsSpaceOwner(prisma, actor)
       : false;
     const where = { ...spaceBots, AND: [visibleBotWhere(actor.userId, spaceOwner)] };
-    const visibleRows = spaceOwner
-      ? spaceRows
-      : spaceRows.filter(
-          (bot) =>
-            botAccessOf(bot) === "space" ||
-            bot.userId === actor.userId ||
-            Boolean(bot.members?.length),
-        );
+    const visibleRows = spaceRows.filter((bot) => canViewBotRecord(bot, actor.userId, spaceOwner));
     const rows = (
       await readWithViewerThreads(prisma, where, actor.userId, () => read(where), visibleRows)
     ).map(withViewerThread);

@@ -92,6 +92,17 @@ export function visibleBotWhere(userId: string, isOwner: boolean): Prisma.BotWhe
   };
 }
 
+/** `visibleBotWhere` for rows already loaded with the viewer's `members` row. */
+export function canViewBotRecord(
+  bot: { userId: string; access?: string | null; members?: unknown[] },
+  userId: string,
+  isOwner: boolean,
+): boolean {
+  return (
+    isOwner || botAccessOf(bot) === "space" || bot.userId === userId || Boolean(bot.members?.length)
+  );
+}
+
 /**
  * Narrow SQL visibility predicate for raw SQL branches (`search.ts` and the `artifacts.ts` CTE).
  */
