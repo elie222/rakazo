@@ -90,18 +90,19 @@ export function settleComposerDraftSubmission(
 ): void {
   if (pendingSubmissions.get(threadKey) !== submission) return;
   pendingSubmissions.delete(threadKey);
-  if (
-    !accepted ||
-    readComposerDraft(threadKey) !== savedDraftOf(submission) ||
-    readBindingRecord(threadKey) !== submission.bindingRecord
-  )
-    return;
+  if (!accepted) return;
+  const matches =
+    readComposerDraft(threadKey) === savedDraftOf(submission) &&
+    readBindingRecord(threadKey) === submission.bindingRecord;
+  // An accepted in-memory send can retire without erasing another tab's saved edit.
+  if (!matches && (!unsavedDrafts.has(threadKey) || submission.appended)) return;
   if (submission.appended) {
     writeComposerDraft(threadKey, submission.appended);
     replacedDrafts.emit(threadKey, submission.appended);
     return;
   }
-  writeComposerDraft(threadKey, "");
+  if (matches) writeComposerDraft(threadKey, "");
+  else unsavedDrafts.delete(threadKey);
   for (const listener of acceptedListeners.get(threadKey) ?? []) listener(submission.text);
 }
 
@@ -332,8 +333,7 @@ export function writeComposerDraft(
 ): void {
   pendingSubmissions.delete(threadKey);
   if (!threadKey) return;
-  if (draft) unsavedDrafts.add(threadKey);
-  else unsavedDrafts.delete(threadKey);
+  unsavedDrafts.add(threadKey);
   if (!storage) return;
   try {
     // Plain-text callers preserve bindings only when they are resubmitting the

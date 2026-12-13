@@ -5,7 +5,7 @@ import {
   SERVER_BUILD_HEADER,
 } from "@rakazo/contracts";
 import { toast } from "@rakazo/ui-web";
-import { getSnapshot as activeCall } from "../calls/call-session";
+import { callInProgress } from "../calls/call-activity";
 import {
   composerHoldsUnsavedWork,
   composerHoldsWorkInFlight,
@@ -260,8 +260,8 @@ export function clientUpdates(): ReturnType<typeof createClientUpdates> {
       return response.ok ? (await response.text()).trim() : null;
     },
     reload: recoveryReload,
-    holdsUnsavedWork: () => activeCall() !== null || composerHoldsUnsavedWork(),
-    holdsWorkInFlight: () => activeCall() !== null || composerHoldsWorkInFlight(),
+    holdsUnsavedWork: () => callInProgress() || composerHoldsUnsavedWork(),
+    holdsWorkInFlight: () => callInProgress() || composerHoldsWorkInFlight(),
     offerReload: () =>
       toast(t`Update required`, {
         id: "client-update-required",

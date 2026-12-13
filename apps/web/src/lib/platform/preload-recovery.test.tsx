@@ -5,7 +5,14 @@ import { act, Suspense } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ErrorBoundary } from "../../components/ErrorBoundary";
-import { setComposerUnsavedWork, writeComposerDraft } from "../composer/composer-draft";
+import {
+  beginComposerDraftSubmission,
+  readComposerDraft,
+  setComposerUnsavedWork,
+  settleComposerDraftSubmission,
+  subscribeComposerDraftAccepted,
+  writeComposerDraft,
+} from "../composer/composer-draft";
 import {
   importChunk,
   installPreloadRecovery,
@@ -143,7 +150,9 @@ describe("preload recovery", () => {
       throw new DOMException("Storage is restricted", "SecurityError");
     });
     const failure = new TypeError("Importing a module script failed.");
-    await expect(importChunk(() => Promise.reject(failure))).rejects.toBe(failure);
+    const caught = vi.fn();
+    expect(await renderLazy(() => Promise.reject(failure), caught)).toBe("failed");
+    expect(caught.mock.calls[0]?.[0]).toBe(failure);
     expect(reload).not.toHaveBeenCalled();
   });
 
@@ -181,11 +190,11 @@ describe("preload recovery", () => {
     await expect(importChunk(async () => ({ value: 1 }))).resolves.toEqual({ value: 1 });
   });
 
-  async function renderLazy(failChunk: () => Promise<() => ReactNode>) {
+  async function renderLazy(failChunk: () => Promise<() => ReactNode>, onCaughtError = vi.fn()) {
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
     const Section = lazyComponent(failChunk);
     const container = document.createElement("div");
-    const root = createRoot(container);
+    const root = createRoot(container, { onCaughtError });
     await act(async () => {
       root.render(
         <ErrorBoundary fallback="failed">
@@ -250,6 +259,58 @@ describe("preload recovery", () => {
     expect(await renderLazy(failChunk)).toBe("loading");
   });
 
+  it("retires an accepted memory-only draft without deleting another tab's edit", async () => {
+    const { reload, failChunk } = createTarget();
+    writeComposerDraft("chat", "other edit");
+    const accepted = vi.fn();
+    const unsubscribe = subscribeComposerDraftAccepted("chat", accepted);
+    const full = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new DOMException("Storage is full", "QuotaExceededError");
+    });
+    try {
+      const sent = beginComposerDraftSubmission("chat", "sent");
+      settleComposerDraftSubmission("chat", sent, true);
+      expect(accepted).toHaveBeenCalledWith("sent");
+      expect(readComposerDraft("chat")).toBe("other edit");
+      expect(await renderLazy(failChunk)).toBe("loading");
+      expect(reload).toHaveBeenCalledOnce();
+    } finally {
+      full.mockRestore();
+      unsubscribe();
+      writeComposerDraft("chat", "");
+    }
+  });
+
+  it("protects a cleared draft until deletion succeeds", async () => {
+    const { failChunk } = createTarget();
+    writeComposerDraft("chat", "discard");
+    const denied = vi.spyOn(Storage.prototype, "removeItem").mockImplementation(() => {
+      throw new DOMException("Denied", "SecurityError");
+    });
+    try {
+      writeComposerDraft("chat", "");
+      expect(await renderLazy(failChunk)).toBe("failed");
+    } finally {
+      denied.mockRestore();
+      writeComposerDraft("chat", "");
+    }
+    expect(await renderLazy(failChunk)).toBe("loading");
+  });
+
+  it("honors a reload started by the previous build for one cooldown", () => {
+    const now = vi.spyOn(Date, "now").mockReturnValue(100_000);
+    try {
+      createTarget(new Map([["rk:preload-recovery", "1"]]));
+      expect(recoveryReload()).toBe(false);
+      now.mockReturnValue(129_999);
+      expect(recoveryReload()).toBe(false);
+      now.mockReturnValue(130_000);
+      expect(recoveryReload()).toBe(true);
+    } finally {
+      now.mockRestore();
+    }
+  });
+
   it("restarts the cooldown when the clock moves backward", () => {
     const now = vi.spyOn(Date, "now").mockReturnValue(100_000);
     try {
@@ -278,7 +339,7 @@ describe("preload recovery", () => {
   it("does not reload for an error that is not a missing chunk", async () => {
     const { reload } = createTarget();
 
-    await expect(importChunk(() => Promise.reject(new Error("boom")))).rejects.toThrow("boom");
+    expect(await renderLazy(() => Promise.reject(new Error("boom")))).toBe("failed");
     expect(reload).not.toHaveBeenCalled();
   });
 
