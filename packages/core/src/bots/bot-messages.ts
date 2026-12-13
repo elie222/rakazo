@@ -137,11 +137,15 @@ export function addressedBot<T extends BotAddress>(
   // Indented code starts only after a blank line; an indented line within a paragraph is prose.
   let afterBreak = true;
   for (const raw of text.split("\n")) {
-    const marker = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(raw);
+    const match = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(raw);
+    const marker = match ? { run: match[1]!, rest: match[2]! } : undefined;
     if (fence) {
       // Only a bare fence of the same kind, at least as long, closes the block.
       const closes =
-        marker?.[1]![0] === fence.char && marker[1]!.length >= fence.length && !marker[2]!.trim();
+        marker !== undefined &&
+        marker.run[0] === fence.char &&
+        marker.run.length >= fence.length &&
+        !marker.rest.trim();
       if (closes) {
         fence = undefined;
         afterBreak = true;
@@ -149,7 +153,7 @@ export function addressedBot<T extends BotAddress>(
       continue;
     }
     if (marker) {
-      fence = { char: marker[1]![0]!, length: marker[1]!.length };
+      fence = { char: marker.run[0]!, length: marker.run.length };
       continue;
     }
     const line = raw.trim();
