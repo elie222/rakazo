@@ -146,15 +146,18 @@ vi.mock("./avatar-studio-popover", () => ({
     value,
     avatarSet,
     onChange,
+    disabled,
   }: {
     value: string;
     avatarSet?: BotAvatarSet;
     onChange: (value: string, avatarSet?: BotAvatarSet) => void;
+    disabled?: boolean;
   }) => (
     <>
       <button
         type="button"
         aria-label="Avatar color"
+        disabled={disabled}
         data-color={value}
         onClick={() => onChange(value === "blue" ? "ink" : "blue")}
       />
@@ -682,6 +685,17 @@ describe("BotSettings description saves", () => {
       description: "Invoices",
     });
     expect(onSave.mock.lastCall?.[0]).not.toHaveProperty("instructions");
+  });
+});
+
+describe("BotSettings for someone who can only use the bot", () => {
+  it("locks the picture, description and tools like the other settings", async () => {
+    await render("Billing", { canEdit: false, disabledBuiltinTools: ["remember"] });
+    const locked = (selector: string) =>
+      container.querySelector<HTMLButtonElement | HTMLTextAreaElement>(selector)?.disabled;
+    expect(locked('[aria-label="Avatar color"]')).toBe(true);
+    expect(descriptionField().disabled).toBe(true);
+    expect(locked('[aria-label="Enable Remember"]')).toBe(true);
   });
 });
 

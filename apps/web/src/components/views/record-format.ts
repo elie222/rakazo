@@ -3,6 +3,7 @@ import type { CollectionField, CollectionRecord } from "@rakazo/contracts";
 export function collectionRecordTitle(
   fields: readonly CollectionField[],
   record: Pick<CollectionRecord, "values">,
+  untitled: string,
 ): string {
   const primary = fields.find((f) => f.primary);
   const candidates = [
@@ -16,12 +17,17 @@ export function collectionRecordTitle(
       return candidate.trim();
     }
   }
-  return "Untitled";
+  return untitled;
 }
 
-export function formatFieldValue(field: CollectionField, value: unknown): string {
+export function formatFieldValue(
+  field: CollectionField,
+  value: unknown,
+  yes: string,
+  no: string,
+): string {
   if (value === undefined || value === null || value === "") return "";
-  if (field.type === "boolean") return value ? "Yes" : "No";
+  if (field.type === "boolean") return value ? yes : no;
   if (field.type === "select") {
     const str = String(value);
     return field.options?.find((opt) => opt.id === str)?.label ?? str;

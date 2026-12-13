@@ -635,6 +635,7 @@ export function BotSettings({
               size={76}
               onGenerate={canGenerateAvatar ? askForPictures : undefined}
               avatarSet={avatarSet}
+              disabled={!canEdit}
               onChange={(newColor, nextAvatarSet) => {
                 setColor(newColor);
                 if (nextAvatarSet !== undefined) setAvatarSet(nextAvatarSet);
@@ -873,11 +874,13 @@ export function BotSettings({
               description={description}
               onDescriptionChange={setDescription}
               onCommit={() => void enqueueSave()}
+              disabled={!canEdit}
             />
             {changed.tools ? (
               <ToolsGroup
                 ids={ids}
                 disabledBuiltinTools={disabledBuiltinTools}
+                disabled={!canEdit}
                 onDisable={disableBuiltinTool}
                 onEnable={(toolName) => {
                   const next = disabledBuiltinTools.filter((entry) => entry !== toolName);
