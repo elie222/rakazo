@@ -133,13 +133,22 @@ export function addressedBot<T extends BotAddress>(
   bots: readonly T[],
 ): { bot: T; text: string } | undefined {
   const names = bots.map((bot) => bot.name);
-  let found: { start: number; end: number; line: string; text: string } | undefined;
+  let found:
+    | { start: number; end: number; line: string; lines: string[]; index: number }
+    | undefined;
+  const blank = (hidden: string) => hidden.replace(/[^\n]/g, "#");
   // Each bubble renders on its own, so an open code block in one cannot hide the next.
   for (const bubble of bubbles) {
     const original = bubble.replace(/\r\n?/g, "\n");
-    const shown = withoutMarkdownCode(
-      original.replace(/<!--[\s\S]*?(?:-->|$)/g, (comment) => comment.replace(/[^\n]/g, "#")),
-    ).split("\n");
+    // Code first, so comment syntax shown as code is not read as a comment. Comments and link
+    // targets are not shown, so a name in them addresses nobody.
+    const shown = withoutMarkdownCode(original)
+      .replace(/<!--[\s\S]*?(?:-->|$)/g, blank)
+      .replace(
+        /\]\([^)\n]*\)|<[a-z][a-z0-9+.-]{0,31}:[^>\s]*>|\b[a-z][a-z0-9+.-]{0,31}:\/\/\S+/gi,
+        blank,
+      )
+      .split("\n");
     const lines = original.split("\n");
     // Indented code starts only after a blank line; an indented line within a paragraph is prose.
     let afterBreak = true;
@@ -149,12 +158,13 @@ export function addressedBot<T extends BotAddress>(
       if (indentedCode) continue;
       const span = mentionSpans(raw, names).at(-1);
       if (span) {
-        found = { start: span.start, end: span.end, line: raw, text: paragraph(lines, index) };
+        found = { start: span.start, end: span.end, line: raw, lines, index };
       }
     }
   }
   if (!found) return undefined;
-  const { start, end, line, text } = found;
+  const { start, end, line } = found;
+  const text = paragraph(found.lines, found.index);
   // Resolved with the same matcher, so every case variant it accepts names its member.
   const named = bots.filter((bot) =>
     mentionSpans(line, [bot.name]).some(

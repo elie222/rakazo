@@ -688,6 +688,12 @@ describe("the member a reply addresses", () => {
       "b_3",
     );
     expect(addressedBot(["Use `@Critic` to tag."], bots)).toBeUndefined();
+    expect(
+      addressedBot(["@Writer, see [notes](https://example.test/@Critic)."], bots)?.bot.id,
+    ).toBe("b_1");
+    expect(
+      addressedBot(["Write `<!--` to start a comment.\n@Critic, review it."], bots)?.bot.id,
+    ).toBe("b_3");
     expect(addressedBot(["```\r\n@Critic, review it.\r\n```"], bots)).toBeUndefined();
     expect(addressedBot(["<!--\n@Critic, review it.\n-->"], bots)).toBeUndefined();
     expect(addressedBot(["@Critic`v2`, review it."], bots)?.bot.id).toBe("b_3");

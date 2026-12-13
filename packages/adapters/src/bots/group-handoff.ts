@@ -281,7 +281,11 @@ export async function handoffToAddressedMember(
   return withTransactionRetry(() =>
     handoffToGroupBot(deps, run, groupId, {
       bot_id: addressed.bot.id,
-      message: addressed.text.slice(0, BOT_MESSAGE_MAX_LENGTH),
+      message:
+        addressed.text.length > BOT_MESSAGE_MAX_LENGTH
+          ? // A paragraph's request tends to close it, so a long one keeps its end.
+            `…${addressed.text.slice(-(BOT_MESSAGE_MAX_LENGTH - 1))}`
+          : addressed.text,
       afterReply: { messageId: reply.messageId },
     }),
   );
