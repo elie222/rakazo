@@ -73,6 +73,14 @@ describe("record draft", () => {
     vi.unstubAllEnvs();
   });
 
+  it("keeps two-digit years and does not move impossible days", () => {
+    const early = createRecordDraft(fields, { title: "Lead", due: "0050-03-01" });
+    expect(isRecordDraftValid(fields, early)).toBe(true);
+    const impossible = createRecordDraft(fields, { title: "Lead", due: "2026-04-31" });
+    expect(impossible.values.due).toBe("2026-04-31");
+    expect(isRecordDraftValid(fields, impossible)).toBe(false);
+  });
+
   it("toggles multi-select option IDs without splitting IDs that contain commas", () => {
     const added = toggleMultiSelectOption([], "vip,gold");
     expect(added).toEqual(["vip,gold"]);

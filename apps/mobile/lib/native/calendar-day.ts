@@ -2,7 +2,10 @@ const pad = (value: number) => String(value).padStart(2, "0");
 
 export function localDateOfDay(day: string): Date {
   const [year, month, date] = day.split("-").map(Number);
-  return new Date(year ?? 1970, (month ?? 1) - 1, date ?? 1);
+  const local = new Date(1970, 0, 1);
+  // setFullYear keeps years 0-99 as given; the Date constructor maps them to 1900-1999.
+  local.setFullYear(year ?? 1970, (month ?? 1) - 1, date ?? 1);
+  return local;
 }
 
 export function dayOfLocalDate(date: Date): string {

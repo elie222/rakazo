@@ -18,6 +18,11 @@ describe("formatFieldValue", () => {
     );
   });
 
+  it("shows an impossible stored day as stored instead of the next month", () => {
+    const field: CollectionField = { id: "due", name: "Due", type: "date" };
+    expect(formatFieldValue(field, "2026-04-31", "Yes", "No")).toBe("2026-04-31");
+  });
+
   it("shows a date saved with a time as a readable day", () => {
     const field: CollectionField = { id: "due", name: "Due", type: "date" };
     const savedAt = new Date(2026, 5, 1, 9, 30).toISOString();

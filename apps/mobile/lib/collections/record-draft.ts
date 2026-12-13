@@ -30,7 +30,7 @@ function isFreeformMultiSelect(field: CollectionField): boolean {
 
 /** Reads a stored date, which may be a full date-time, as the viewer's calendar day. */
 export function recordDateDay(raw: string): string {
-  if (isValidCalendarDay(raw)) return raw.trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(raw.trim())) return raw.trim();
   const parsed = new Date(raw);
   return Number.isNaN(parsed.getTime()) ? raw.slice(0, 10) : dayOfLocalDate(parsed);
 }

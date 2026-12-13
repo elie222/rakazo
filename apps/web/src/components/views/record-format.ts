@@ -57,9 +57,14 @@ export function formatFieldValue(
 
 export function parseFieldDate(value: string): Date | null {
   const dateOnly = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value.trim());
-  const parsed = dateOnly
-    ? new Date(Number(dateOnly[1]), Number(dateOnly[2]) - 1, Number(dateOnly[3]))
-    : new Date(value);
+  if (dateOnly) {
+    const [year, month, day] = dateOnly.slice(1).map(Number) as [number, number, number];
+    const local = new Date(1970, 0, 1);
+    // setFullYear keeps years 0-99 as given; the Date constructor maps them to 1900-1999.
+    local.setFullYear(year, month - 1, day);
+    return local.getMonth() === month - 1 && local.getDate() === day ? local : null;
+  }
+  const parsed = new Date(value);
   return Number.isNaN(parsed.getTime()) ? null : parsed;
 }
 
