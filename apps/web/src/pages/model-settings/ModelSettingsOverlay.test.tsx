@@ -1253,6 +1253,43 @@ it("hides a credential in a refused save's message", async () => {
   }
 });
 
+it("leaves a refused save's message behind with its provider page", async () => {
+  models.connect.mockRejectedValue(new Error("In use by Helper"));
+  const view = await renderCompatible({
+    ...compatibleCredential,
+    enabledModelIds: ["model-a", "model-b"],
+  });
+  try {
+    await act(async () => {
+      modelCheckbox(view.container, "model-b").click();
+    });
+    await click(buttons(view.container, "Save")[0]);
+    expect(view.container.textContent).toContain("In use by Helper");
+    await click(view.container.querySelector('button[aria-label="Back"]'));
+    expect(view.container.textContent).not.toContain("In use by Helper");
+  } finally {
+    await view.unmount();
+  }
+});
+
+it("leaves a refused key's message behind with the closed connection form", async () => {
+  models.connect.mockRejectedValue(new Error("Incorrect API key provided"));
+  const view = await renderSettings();
+  try {
+    await click(buttons(view.container, "Add provider")[0]);
+    await choose("DeepSeek");
+    await typeInto(keyField(view.container), "sk-fixture-wrong");
+    await click(buttons(view.container, "Connect API key")[0]);
+    expect(view.container.textContent).toContain("Incorrect API key provided");
+    await click(
+      view.container.querySelector('[data-testid="model-connection"] button[aria-label="Close"]'),
+    );
+    expect(view.container.textContent).not.toContain("Incorrect API key provided");
+  } finally {
+    await view.unmount();
+  }
+});
+
 function baseUrlField(container: HTMLElement) {
   const input = container.querySelector("#model-base-url");
   if (!(input instanceof HTMLInputElement)) throw new Error("Missing server URL field");
