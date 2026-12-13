@@ -4,8 +4,8 @@ import type { ReactNode } from "react";
 import { act, Suspense } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
-
 import { ErrorBoundary } from "../../components/ErrorBoundary";
+import { setComposerUnsavedWork } from "../composer/composer-draft";
 import {
   importChunk,
   installPreloadRecovery,
@@ -19,6 +19,7 @@ const uninstalls: Array<() => void> = [];
 
 afterEach(() => {
   for (const uninstall of uninstalls.splice(0)) uninstall();
+  setComposerUnsavedWork({ sending: false, attachments: false });
   vi.unstubAllGlobals();
 });
 
@@ -200,6 +201,37 @@ describe("preload recovery", () => {
 
     expect(await renderLazy(failChunk)).toBe("loading");
     expect(reload).toHaveBeenCalledOnce();
+  });
+
+  it.each(["native", "vite"])("preserves attachments on a %s chunk failure", async (source) => {
+    const { reload, failChunk } = createTarget();
+    setComposerUnsavedWork({ sending: false, attachments: true });
+    const load =
+      source === "vite"
+        ? failChunk
+        : async () => {
+            throw new TypeError("Importing a module script failed.");
+          };
+    expect(await settled(importChunk(load))).toBe("rejected");
+    expect(reload).not.toHaveBeenCalled();
+    setComposerUnsavedWork({ sending: false, attachments: false });
+    expect(await settled(importChunk(load))).toBe("pending");
+    expect(reload).toHaveBeenCalledOnce();
+  });
+
+  it("restarts the cooldown when the clock moves backward", () => {
+    const now = vi.spyOn(Date, "now").mockReturnValue(100_000);
+    try {
+      const { reload } = createTarget(new Map([["rk:preload-recovery", "200000"]]));
+      expect(recoveryReload()).toBe(false);
+      now.mockReturnValue(129_999);
+      expect(recoveryReload()).toBe(false);
+      now.mockReturnValue(130_000);
+      expect(recoveryReload()).toBe(true);
+      expect(reload).toHaveBeenCalledOnce();
+    } finally {
+      now.mockRestore();
+    }
   });
 
   it("reloads for a chunk failure that Vite did not announce", async () => {

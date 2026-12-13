@@ -1,6 +1,8 @@
 import type { ComponentType } from "react";
 import { lazy, useLayoutEffect, useState } from "react";
 
+import { composerHoldsUnsavedWork } from "../composer/composer-draft";
+
 const PRELOAD_RECOVERY_KEY = "rk:preload-recovery";
 const PRELOAD_RECOVERY_STATE_KEY = "rk:preload-recovery-state";
 let restoredState: Record<string, unknown> = {};
@@ -49,7 +51,7 @@ const untilReload = new Promise<never>(() => {});
 export function importChunk<T>(load: () => Promise<T>): Promise<T> {
   return load().catch((error: unknown) => {
     // A chunk failure reloads even when no `vite:preloadError` announced it first.
-    if (reloading || (isChunkLoadError(error) && reloadOnce())) return untilReload;
+    if (reloading || (isChunkLoadError(error) && recoverChunk())) return untilReload;
     throw error;
   });
 }
@@ -60,6 +62,10 @@ const CHUNK_LOAD =
 
 export function isChunkLoadMessage(message: string): boolean {
   return CHUNK_LOAD.test(message);
+}
+
+function recoverChunk(): boolean {
+  return !composerHoldsUnsavedWork() && reloadOnce();
 }
 
 function isChunkLoadError(error: unknown): boolean {
@@ -103,7 +109,11 @@ export function installPreloadRecovery(
       // Background tabs can freeze timers, so check elapsed time on each failure.
       const now = Date.now();
       const last = Number(storage.getItem(PRELOAD_RECOVERY_KEY) ?? NaN);
-      if (last <= now && now - last < PRELOAD_RECOVERY_COOLDOWN_MS) return false;
+      if (now - last < PRELOAD_RECOVERY_COOLDOWN_MS) {
+        // A clock rollback starts a fresh cooldown instead of blocking until the clock catches up.
+        if (last > now) storage.setItem(PRELOAD_RECOVERY_KEY, String(now));
+        return false;
+      }
       storage.setItem(PRELOAD_RECOVERY_KEY, String(now));
     } catch {
       // Without a persistent loop guard, leave the failure to the app.
@@ -118,7 +128,7 @@ export function installPreloadRecovery(
     target.location.reload();
     return true;
   };
-  const onPreloadError = () => void reloadOnce();
+  const onPreloadError = () => void recoverChunk();
 
   target.addEventListener("vite:preloadError", onPreloadError);
   return () => {
