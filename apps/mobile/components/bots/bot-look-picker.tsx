@@ -51,27 +51,12 @@ export function BotLookPicker({
             {items.map((option) => (
               <Choice
                 key={option.item}
-                label={
-                  option.item === "none"
-                    ? key === "hat"
-                      ? t`No headwear`
-                      : t`No accessory`
-                    : avatarLabel(option.item)
-                }
+                label={avatarLabel(option.item, key)}
                 disabled={disabled}
                 selected={option.selected}
                 onPress={() => onChange(option.value)}
               >
-                {option.art ? (
-                  <AvatarArtwork xml={option.art} size={36} />
-                ) : (
-                  <BotAvatar
-                    identity={identity}
-                    color={option.value}
-                    avatarSet={avatarSet}
-                    size={36}
-                  />
-                )}
+                <AvatarArtwork xml={option.art} size={36} />
               </Choice>
             ))}
           </View>

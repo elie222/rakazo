@@ -1,8 +1,30 @@
 // A chat's avatar, drawn from shared bot art. A chat with no avatar shows its initial.
-use BotAvatar, Chat, LabeledChoice from "../shapes.contract"
+use BotAvatar, Chat from "../shapes.contract"
 use RosterAvatarPhoto from "../inbox/shapes.contract"
 
-fn avatarStyles(): LabeledChoice[] = [LabeledChoice(key="organic", label="Original"), LabeledChoice(key="rakazo", label="Rakazo"), LabeledChoice(key="graphic", label="Graphic"), LabeledChoice(key="matte", label="Matte"), LabeledChoice(key="birds", label="Birds")]
+shape AvatarPack
+  key: string
+  label: string
+  avatar: BotAvatar
+
+component AvatarPackPicker
+  props
+    value: string
+    label: string
+    busy: bool
+    pick: action
+    testId: string
+  resource packs = avatarPacks() as shape AvatarPack[] else empty()
+  view
+    row gap=4 align-items="center" flex-wrap="wrap"
+      for pack in packs key=pack.key
+        button appearance="none" press=pick(pack.key) disabled=busy aria-label=pack.label title=pack.label
+          aria-pressed=(value == pack.key) border-radius="radius.control" padding=4
+          background-color=(value == pack.key ? "secondary" : "transparent")
+          Avatar(avatar=pack.avatar, initial="", size=24)
+      select value=value change=pick disabled=busy aria-label=label min-width=0 testId=testId
+        for pack in packs key=pack.key
+          option pack.label value=pack.key
 
 fn eyeInk(tone: string): string = tone == "dark" ? "eye-dark" : tone == "light" ? "eye-light" : "eye-page"
 

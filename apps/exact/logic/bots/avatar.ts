@@ -2,6 +2,7 @@ import { BotAvatarSetSchema, isBotAvatarValue, resolveBotAvatarSet } from "@raka
 import {
   avatarEyeRects,
   avatarIdentitySeed,
+  avatarPackSamples,
   BOT_COLOR_LIST,
   botEyeTone,
   botLookWithColor,
@@ -24,7 +25,9 @@ import {
   SHIPPED_BOT_AVATAR_VIEWBOX,
   seededLogoAvatarColor,
   shippedBotAvatarShapePath,
+  wardrobeChoices,
 } from "@rakazo/core/avatar-art";
+import { avatarMessage } from "@rakazo/i18n/avatar-messages";
 import { avatarSetRequest } from "@rakazo/i18n/avatar-set-request";
 import type { Result, Sources } from "../../app.contract.d.ts";
 import { KEPT, reply, rpc, serverBase } from "../api/client.ts";
@@ -112,12 +115,22 @@ function avatarValue(color: string, shape: number, original = ""): string {
 
 export const avatarSources: Pick<
   Sources,
+  | "avatarPacks"
   | "botAppearanceChoices"
   | "botAppearancePreview"
   | "botAvatarRequest"
   | "createAvatarDesigner"
   | "saveBotAppearance"
 > = {
+  avatarPacks: () =>
+    BotAvatarSetSchema.options.map((key) => {
+      const sample = avatarPackSamples[0]!;
+      return {
+        key,
+        label: avatarMessage(key).message,
+        avatar: botAvatar(sample.identity, sample.color, key),
+      };
+    }),
   botAppearanceChoices: ([id, value, avatarSet]) => {
     const selected = botAvatar(id, value, avatarSet);
     const parsed = parseBotAvatarValue(value);
@@ -135,6 +148,19 @@ export const avatarSources: Pick<
   },
   botAppearancePreview: ([id, color, shape, avatarSet, original]) => ({
     avatar: botAvatar(id, avatarValue(color, shape, original), avatarSet),
+    wardrobe: wardrobeChoices(
+      resolveBotAvatarSet(avatarSet),
+      avatarValue(color, shape, original),
+      id,
+    ).map(({ key, items }) => ({
+      key,
+      label: avatarMessage(key).message,
+      selected: items.find((item) => item.selected)?.value ?? "",
+      choices: items.map((item) => ({
+        key: item.value,
+        label: avatarMessage(item.item, key).message,
+      })),
+    })),
     shapes: [
       {
         index: -1,
@@ -171,7 +197,18 @@ export const avatarSources: Pick<
     return { id, error };
   },
   saveBotAppearance: (
-    [id, spaceId, expectedColor, expectedSet, color, shape, changedSet, followDefault, photo],
+    [
+      id,
+      spaceId,
+      expectedColor,
+      expectedSet,
+      color,
+      shape,
+      changedSet,
+      followDefault,
+      photo,
+      wardrobe,
+    ],
     store,
   ) =>
     reply(async () => {
@@ -184,7 +221,7 @@ export const avatarSources: Pick<
           expectedAvatarSet: BotAvatarSetSchema.safeParse(expectedSet).data,
           avatarSet: BotAvatarSetSchema.safeParse(changedSet).data,
           followDefaultAvatarSet: followDefault || undefined,
-          color: photo || avatarValue(color, shape, expectedColor),
+          color: photo || avatarValue(color, shape, wardrobe || expectedColor),
         },
         { space: spaceId || undefined },
       );

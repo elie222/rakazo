@@ -84,33 +84,18 @@ export function BotLookPicker({
               <button
                 key={option.item}
                 type="button"
-                title={avatarLabel(option.item)}
-                aria-label={
-                  option.item === "none"
-                    ? key === "hat"
-                      ? t`No headwear`
-                      : t`No accessory`
-                    : avatarLabel(option.item)
-                }
+                title={avatarLabel(option.item, key)}
+                aria-label={avatarLabel(option.item, key)}
                 aria-pressed={option.selected}
                 className="grid aspect-square place-items-center rounded-lg bg-secondary/50 hover:bg-accent aria-pressed:bg-secondary aria-pressed:ring-1 aria-pressed:ring-foreground"
                 onClick={() => onChange(option.value)}
               >
-                {option.art ? (
-                  <img
-                    width={33}
-                    height={33}
-                    alt=""
-                    src={`data:image/svg+xml,${encodeURIComponent(option.art)}`}
-                  />
-                ) : (
-                  <BotAvatar
-                    identity={identity}
-                    avatarSet={avatarSet}
-                    color={option.value}
-                    size={32}
-                  />
-                )}
+                <img
+                  width={33}
+                  height={33}
+                  alt=""
+                  src={`data:image/svg+xml,${encodeURIComponent(option.art)}`}
+                />
               </button>
             ))}
           </div>

@@ -10,11 +10,13 @@ export function AvatarPackPicker({
   value,
   onChange,
   children,
+  disabled,
   label,
 }: {
   value?: BotAvatarSet;
   onChange: (set: BotAvatarSet) => void;
   children?: ReactNode;
+  disabled?: boolean;
   label: string;
 }) {
   const packs = avatarPackOptions(value, onChange);
@@ -22,6 +24,7 @@ export function AvatarPackPicker({
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
+        disabled={disabled}
         data-testid="bot-style-select"
         aria-label={label}
         className="flex items-center gap-2 rounded-lg px-2 py-1 text-label font-medium hover:bg-accent"

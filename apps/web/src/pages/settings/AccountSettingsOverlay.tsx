@@ -197,6 +197,10 @@ export function GeneralSettingsPanels({
   }
 
   const deviceTimezone = localTimezone();
+  const botStyle = useSave({
+    save: async (next: BotAvatarSet) => onBotAvatarSetChange?.(next),
+    failed: t`Couldn't update bot style`,
+  });
   const timezoneSave = useSave({
     save: async (next: string, client) => {
       await onTimezoneChange?.(next, client);
@@ -315,10 +319,9 @@ export function GeneralSettingsPanels({
             control={
               <AvatarPackPicker
                 label={t`Bot style`}
-                value={botAvatarSet}
-                onChange={(next) => {
-                  onBotAvatarSetChange(next).catch(() => toast.error(t`Couldn't update bot style`));
-                }}
+                value={botStyle.pending ? botStyle.input : botAvatarSet}
+                disabled={botStyle.pending}
+                onChange={(next) => botStyle.run(next)}
               >
                 {onOpenBot ? <CustomAvatarsOption onOpenBot={onOpenBot} /> : null}
               </AvatarPackPicker>

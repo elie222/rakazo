@@ -19,6 +19,7 @@ export function AvatarPackPicker({
   onChange: (set: BotAvatarSet) => void;
 }) {
   const tokens = useMobileTokens();
+  const sample = avatarPackSamples[0]!;
   const packs = avatarPackOptions(value, onChange);
   return (
     <MenuPickerMenu
@@ -30,9 +31,16 @@ export function AvatarPackPicker({
     >
       <View style={{ flexDirection: "row", gap: 6, alignItems: "center", paddingVertical: 8 }}>
         <Text style={{ flex: 1, fontSize: 16, color: tokens.foreground }}>{label}</Text>
-        {avatarPackSamples.map((sample) => (
-          <BotAvatar key={sample.identity} {...sample} avatarSet={value} size={28} />
-        ))}
+        <View style={{ flexDirection: "row", alignItems: "center" }}>
+          {packs.choices.map(({ key }) => (
+            <BotAvatar
+              key={key}
+              {...sample}
+              avatarSet={key}
+              size={key === (value ?? "organic") ? 30 : 22}
+            />
+          ))}
+        </View>
         <Text style={{ color: tokens.foreground }}>{packs.label}</Text>
         <NativeSymbol
           ios="chevron.up.chevron.down"

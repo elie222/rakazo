@@ -27,7 +27,7 @@ export {
 } from "./bot-avatar-shapes.js";
 export type { GroupAvatarSlot } from "./group-avatar-layout.js";
 export { groupAvatarLayout } from "./group-avatar-layout.js";
-export { illustratedAvatar } from "./illustrated-avatar.js";
+export { avatarPackSamples, illustratedAvatar, wardrobeChoices } from "./illustrated-avatar.js";
 export {
   LOGO_AVATAR_BODY_Y,
   LOGO_AVATAR_EYES,

@@ -60,12 +60,15 @@ export function wardrobeChoices(set: BotAvatarSet, value: string, identity: stri
   function group(key: keyof AvatarWardrobe, items: readonly string[]) {
     return {
       key,
-      items: items.map((item) => ({
-        item,
-        art: itemArt(key, item),
-        selected: wardrobe[key] === item,
-        value: wardrobeValue(color, { ...wardrobe, [key]: item }),
-      })),
+      items: items.map((item) => {
+        const value = wardrobeValue(color, { ...wardrobe, [key]: item });
+        return {
+          item,
+          selected: wardrobe[key] === item,
+          value,
+          art: itemArt(key, item) ?? illustratedAvatar(set, value, identity)!,
+        };
+      }),
     };
   }
   if (set === "birds") return [group("outfit", BIRD_OUTFITS)];

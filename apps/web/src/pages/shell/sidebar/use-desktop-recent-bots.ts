@@ -46,7 +46,7 @@ export function useDesktopRecentBots(
     const previousIcons = icons.current;
     const nextIcons = new Map<string, Promise<string | undefined>>();
     const renderer = recent.length
-      ? bestEffort("load tray artwork", import("../../../lib/platform/render-notification-icon.js"))
+      ? bestEffort("load tray artwork", import("../../../lib/platform/notification-icon.js"))
       : undefined;
     const rows = recent.map(async (bot) => {
       const artwork = await renderer;

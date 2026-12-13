@@ -1,6 +1,7 @@
 import type { Bot, ChatAlert, ProductEvent } from "@rakazo/contracts";
 import { chatAlertNeedsAttention } from "@rakazo/contracts";
 import { chatSnoozed, followStream } from "@rakazo/core";
+import { bestEffort } from "@rakazo/logging/best-effort";
 import type { RefObject } from "react";
 import { useCallback, useEffect, useRef } from "react";
 import { computerUpdates } from "../../lib/computers/computer-updates";
@@ -10,7 +11,6 @@ import {
   shouldNotifyBrowser,
 } from "../../lib/platform/browser-notifications";
 import { desktopBridge } from "../../lib/platform/desktop";
-import { notificationIcon, prepareNotificationIcons } from "../../lib/platform/notification-icon";
 import type { RpcClient } from "../../lib/query/rpc";
 import {
   isReadChangeKind,
@@ -111,7 +111,24 @@ export function useBrowserNotifications(
   meIdRef.current = meId;
   const soundEnabled = useRef(false);
   soundEnabled.current = notificationSounds === true;
-  useEffect(() => prepareNotificationIcons(bots), [bots]);
+  const icons = useRef<typeof import("../../lib/platform/notification-icon") | undefined>(
+    undefined,
+  );
+  useEffect(() => {
+    if (icons.current) return icons.current.prepareNotificationIcons(bots);
+    if (!bots.length) return;
+    let cancelled = false;
+    void bestEffort("load notification icons", import("../../lib/platform/notification-icon")).then(
+      (module) => {
+        if (cancelled || !module) return;
+        icons.current = module;
+        module.prepareNotificationIcons(bots);
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [bots]);
   const openChatRef = useRef(openChat);
   openChatRef.current = openChat;
   const rosterRef = useRef(roster);
@@ -143,7 +160,7 @@ export function useBrowserNotifications(
           : `${alert.threadId}:${isOpen && playSound && alert.kind === "help" ? "ask" : alert.kind}`;
       try {
         const bot = botsRef.current.find((candidate) => candidate.id === alert.botId);
-        const icon = bot ? notificationIcon(bot) : undefined;
+        const icon = bot ? icons.current?.notificationIcon(bot) : undefined;
         const notification = new Notification(alert.title, {
           body: alert.body,
           ...(icon ? { icon } : {}),
@@ -208,7 +225,7 @@ export function useBrowserNotifications(
         permission: Notification.permission,
         notifiedEventIds: notifiedBrowserEvents.current,
         show: (title, body, tag) => {
-          const icon = notificationIcon(currentBot);
+          const icon = icons.current?.notificationIcon(currentBot);
           const notification = new Notification(title, {
             body,
             tag,
