@@ -282,7 +282,7 @@ export function startCall(call: {
   emit();
 
   if (call.realtime && !call.answered && typeof WebSocket !== "undefined") {
-    const startTurnBasedFallback = () => {
+    const fallback = () => {
       if (!state || callId !== startedCallId) return;
       liveClient = null;
       set({ phase: "listening", connectedAt: state.connectedAt ?? Date.now(), caption: "" });
@@ -291,47 +291,34 @@ export function startCall(call: {
     void import("./live-voice-client.js")
       .then(({ openLiveVoiceClient }) => {
         if (!state || callId !== startedCallId) return;
+        const active = () => Boolean(state && callId === startedCallId);
         liveClient = openLiveVoiceClient({
           botId: call.botId,
           callId: startedCallId,
           language: autoLanguage ? undefined : recognitionLanguage(),
-          onReady: () => {
-            if (!state || callId !== startedCallId) return;
-            set({ phase: "listening", connectedAt: Date.now(), caption: "" });
-          },
-          onPhase: (phase) => {
-            if (!state || callId !== startedCallId) return;
-            set({ phase });
-          },
-          onTranscript: (speakerRole, text) => {
-            if (!state || callId !== startedCallId) return;
+          onReady: () =>
+            active() && set({ phase: "listening", connectedAt: Date.now(), caption: "" }),
+          onPhase: (phase) => active() && set({ phase }),
+          onTranscript: (role, text) => {
             const trimmed = text.trim();
-            if (!trimmed) return;
+            if (!state || !active() || !trimmed) return;
             set({
-              caption: speakerRole === "bot" ? trimmed : state.caption,
-              heard: speakerRole === "user" ? trimmed : "",
-              exchanges: [...state.exchanges, { role: speakerRole, text: trimmed }],
+              caption: role === "bot" ? trimmed : state.caption,
+              heard: role === "user" ? trimmed : "",
+              exchanges: [...state.exchanges, { role, text: trimmed }],
             });
           },
-          onMicError: (message) => {
-            if (!state || callId !== startedCallId) return;
-            set({ microphoneError: message, muted: true });
-          },
+          onMicError: (microphoneError) => active() && set({ microphoneError, muted: true }),
           onClosed: (reason) => {
-            if (!state || callId !== startedCallId) return;
+            if (!active()) return;
             liveClient = null;
-            if (reason?.beforeReady) {
-              startTurnBasedFallback();
-              return;
-            }
+            if (reason?.beforeReady) return fallback();
             if (reason?.error) set({ caption: reason.error });
             endCall();
           },
         });
       })
-      .catch(() => {
-        startTurnBasedFallback();
-      });
+      .catch(fallback);
     return;
   }
 

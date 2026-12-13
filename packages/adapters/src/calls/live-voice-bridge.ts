@@ -7,13 +7,9 @@ import type {
   RealtimeVoiceSession,
   RealtimeVoiceSessionRequest,
 } from "@rakazo/adapter-kit";
-import type {
-  Actor,
-  LiveVoiceClientMessage,
-  LiveVoiceServerMessage,
-  MessageBlock,
-} from "@rakazo/contracts";
-import { VOICE_LIVE_WS_PATH } from "@rakazo/contracts";
+import type { Actor, MessageBlock } from "@rakazo/contracts";
+import type { LiveVoiceClientMessage, LiveVoiceServerMessage } from "@rakazo/contracts/voice-live";
+import { VOICE_LIVE_WS_PATH } from "@rakazo/contracts/voice-live";
 import { callClientNonce, newClientId } from "@rakazo/core";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import { createThreadMessageInTransaction, runAsTenant, storedMessageBlocks } from "@rakazo/db";

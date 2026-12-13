@@ -90,7 +90,6 @@ export * from "./models/provider-settings.js";
 export * from "./models/voice.js";
 export * from "./models/voice-connection-ui.js";
 export * from "./models/voice-errors.js";
-export * from "./models/voice-live.js";
 export * from "./personal-calendar/personal-calendar.js";
 export * from "./phone-calls/phone-calls.js";
 export * from "./routines/routine.js";
