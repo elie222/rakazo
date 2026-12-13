@@ -495,9 +495,13 @@ export async function resolveRunCapabilities(
       )
     : undefined;
   // Shown only on a person's own turn, as current turn data, so it stays out of the cached prefix.
+  // The turn goes ahead without them if they can't be read.
   const groupDirectMessages =
     conversationThread.groupId && (run.trigger === "user" || run.trigger === "follow_up")
-      ? await loadGroupDirectMessages(deps.prisma, conversationThread.groupId, bot.id)
+      ? ((await bestEffort(
+          "group_direct_messages",
+          loadGroupDirectMessages(deps.prisma, conversationThread.groupId, bot.id),
+        )) ?? [])
       : [];
   const chatMember = parts.records.privateMemberUserId;
   const hasMessagingIdentity = (await deps.messaging?.hasIdentity(bot, chatMember)) ?? false;
