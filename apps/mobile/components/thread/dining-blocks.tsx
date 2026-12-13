@@ -49,32 +49,30 @@ function VenueRow({
           {venue.address}
         </Text>
       ) : null}
-      {venue.slots.length > 0 && !readOnly ? (
+      {venue.slots.length > 0 ? (
         <View style={styles.slots}>
           {venue.slots.map((slot: DiningSlot) => (
             <NativeActionButton
               key={`${slot.date}|${slot.time}`}
               label={diningSlotLabel(slot, block.date, i18n.locale)}
+              disabled={readOnly}
               prominence="secondary"
               size="compact"
               // The request waits in the composer for the person to send it.
               onPress={() =>
                 offerComposerText(
                   chatKey(target),
-                  bookTableText(
-                    { venue: venue.name, partySize: block.partySize, slot },
-                    i18n.locale,
-                  ),
+                  bookTableText({ venue, partySize: block.partySize, slot }, i18n.locale),
                 )
               }
             />
           ))}
         </View>
-      ) : venue.slots.length === 0 ? (
+      ) : (
         <Text
           style={[styles.detail, { color: tokens.mutedForeground }]}
         >{t`No open times seen`}</Text>
-      ) : null}
+      )}
       {url && (
         <Pressable accessibilityRole="link" onPress={() => open(url)}>
           <Text style={[styles.link, { color: tokens.foreground }]}>{t`Open page`}</Text>

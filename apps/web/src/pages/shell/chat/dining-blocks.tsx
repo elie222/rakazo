@@ -158,7 +158,7 @@ export function DiningCard({ block, draftKey }: { block: DiningBlock; draftKey: 
         setTapped({ venue: block.venues.indexOf(venue), slot: slotKey(slot) });
         sendComposerText(
           draftKey,
-          bookTableText({ venue: venue.name, partySize: block.partySize, slot }, i18n.locale),
+          bookTableText({ venue, partySize: block.partySize, slot }, i18n.locale),
         );
       }}
     />

@@ -5,7 +5,7 @@ import { storedMessageBlocks } from "@rakazo/db";
 export type TeamChatReply = NonNullable<Awaited<ReturnType<typeof loadTeamChatReply>>>;
 
 /**
- * A run's final reply, led by the product cards the bot showed earlier in the run, with the run's
+ * A run's final reply, led by the cards the bot showed earlier in the run, with the run's
  * pages, each once with its newest card, wherever in the run it was shown.
  */
 export async function loadTeamChatReply(prisma: Pick<PrismaClient, "message">, runId: string) {
@@ -16,11 +16,12 @@ export async function loadTeamChatReply(prisma: Pick<PrismaClient, "message">, r
   });
   const reply = rows.at(-1);
   if (!reply) return undefined;
-  const products: MessageBlock[] = [];
+  const cards: MessageBlock[] = [];
   const pages = new Map<string, MessageBlock>();
   for (const row of rows)
     for (const block of storedMessageBlocks(row)) {
-      if (block.kind === "products" && row !== reply) products.push(block);
+      if (row !== reply && (block.kind === "products" || block.kind === "dining"))
+        cards.push(block);
       if (block.kind === "page") {
         pages.delete(block.pageId);
         pages.set(block.pageId, block);
@@ -28,7 +29,7 @@ export async function loadTeamChatReply(prisma: Pick<PrismaClient, "message">, r
     }
   return {
     id: reply.id,
-    blocks: [...products, ...storedMessageBlocks(reply)],
+    blocks: [...cards, ...storedMessageBlocks(reply)],
     pages: [...pages.values()],
   };
 }

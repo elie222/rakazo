@@ -1,4 +1,5 @@
 import type { MessageBlock } from "@rakazo/contracts";
+import { diningTextLines } from "../messages/dining-text.js";
 import { productTextLines } from "../messages/product-text.js";
 import { stripDirectionalControls } from "../messages/text-safety.js";
 
@@ -85,11 +86,11 @@ export function teamChatResponseText(
   let reply = "";
   for (const block of blocks) {
     if (block.kind === "text") reply += block.text;
-    if (block.kind === "products") {
-      const products = productTextLines(block);
-      if (!products.length) continue;
+    if (block.kind === "products" || block.kind === "dining") {
+      const lines = block.kind === "products" ? productTextLines(block) : diningTextLines(block);
+      if (!lines.length) continue;
       if (reply.trim()) sections.push(reply.trim());
-      sections.push(products.join("\n"));
+      sections.push(lines.join("\n"));
       reply = "";
     }
   }

@@ -2629,6 +2629,32 @@ describe("delegated team-chat replies", () => {
     expect(t.world.outbound[0]!.body).toContain("Book the cheapest?");
   });
 
+  it("relays earlier and final restaurant availability once, in order", async () => {
+    const t = setup();
+    const dining = (name: string, time: string) => ({
+      kind: "dining",
+      partySize: 2,
+      date: "2027-03-14",
+      venues: [{ name, slots: [{ date: "2027-03-14", time }] }],
+    });
+    delegationChain(t.world, {
+      replies: [
+        { id: "first", blocks: [dining("Lantern", "19:00")] },
+        {
+          id: "last",
+          blocks: [{ kind: "text", text: "Another option:" }, dining("Garden", "20:00")],
+        },
+      ],
+    });
+    await t.delivery.deliverRun("run-c");
+
+    expect(requests(t).filter((request) => request.threadId === "slack:C1:1700.1")).toMatchObject([
+      {
+        body: "Lantern (open 2027-03-14 19:00)\n\nAnother option:\n\nGarden (open 2027-03-14 20:00)",
+      },
+    ]);
+  });
+
   it("relays earlier product cards before the answer, once", async () => {
     const t = setup();
     delegationChain(t.world, {
