@@ -37,14 +37,19 @@ const hostScreenAction = z.discriminatedUnion("kind", [
       .optional(),
     element: element.optional(),
   }),
-  z.object({
-    kind: z.literal("scroll"),
-    direction: z.enum(["up", "down", "left", "right"]),
-    amount: z.number().int().min(1).max(20).optional(),
-    element: element.optional(),
-    x: coordinate.optional(),
-    y: coordinate.optional(),
-  }),
+  z
+    .object({
+      kind: z.literal("scroll"),
+      direction: z.enum(["up", "down", "left", "right"]),
+      amount: z.number().int().min(1).max(20).optional(),
+      element: element.optional(),
+      x: coordinate.optional(),
+      y: coordinate.optional(),
+    })
+    .refine(
+      ({ element, x, y }) => element !== undefined || (x === undefined) === (y === undefined),
+      "scroll needs both x and y when targeting a point.",
+    ),
   z.object({
     kind: z.literal("menu"),
     path: z.array(z.string().min(1).max(200)).min(1).max(8),

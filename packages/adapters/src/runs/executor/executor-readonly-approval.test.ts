@@ -5933,12 +5933,15 @@ describe("user computer screen control", () => {
     expect(requests).toEqual([]);
   });
 
-  it("allows zero as a click target or coordinate", async () => {
+  it("preserves zero coordinates, element targets and untargeted scrolls", async () => {
     const { gateway, requests } = devices();
     const f = fixture({ ...ownRun, userDevices: gateway });
     const actions = [
       { kind: "click", element: 0 },
       { kind: "click", x: 0, y: 0 },
+      { kind: "scroll", direction: "up" },
+      { kind: "scroll", direction: "down", element: 0 },
+      { kind: "scroll", direction: "down", x: 0, y: 0 },
     ];
     f.setCalls([
       { name: "user_computer_act", args: { app: "TextEdit", actions }, executionId: "call-1" },
@@ -5976,6 +5979,9 @@ describe("user computer screen control", () => {
     [false, { kind: "click" }],
     [true, { kind: "click", x: 0 }],
     [false, { kind: "click", y: 0 }],
+    [false, { kind: "scroll", direction: "up", x: 0 }],
+    [false, { kind: "scroll", direction: "down", y: 0 }],
+    [true, { kind: "scroll", direction: "down", y: 0 }],
   ] as const)("refuses malformed actions with prior approval=%s: %j", async (approved, action) => {
     const { gateway, requests } = devices();
     const f = fixture({ ...ownRun, userDevices: gateway });
