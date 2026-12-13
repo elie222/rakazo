@@ -498,10 +498,10 @@ export async function gateToolCall(
     nextApprovedTool !== name &&
     !approvedEffectKey
   ) {
-    const mismatch = await userComputerCallRefusal(ctx, name, args);
-    if (mismatch) {
-      await auditToolCall(ctx, name, "denied", { reason: "user_computer_unsupported" });
-      return { result: refusal("user_computer_unsupported", mismatch) };
+    const rejected = await userComputerCallRefusal(ctx, name, args);
+    if (rejected) {
+      await auditToolCall(ctx, name, "denied", { reason: rejected.reason });
+      return { result: refusal(rejected.reason, rejected.message) };
     }
   }
   // A pay click counts against the user's spending limit, unless it pays with a wallet purchase,

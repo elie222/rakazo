@@ -136,6 +136,9 @@ export function openAiCompatibleModel(
             // `store: false` is already the default, and Google's endpoint rejects the field.
             supportsStore: false,
             supportsDeveloperRole: false,
+            // Responses can make optional fields required when `strict` is omitted.
+            // Let Pi send `strict: false` unless the tool opts into constrained sampling.
+            ...(apiProtocol === "responses" ? { supportsStrictMode: true } : {}),
             supportsReasoningEffort: reasoning,
             thinkingFormat: "openai",
           },

@@ -112,7 +112,7 @@ export function ChatModelPicker({
     >
       <ModelMarkIcon mark={mark} className="size-3.5 shrink-0 text-foreground" />
       <span className="min-w-0 truncate text-foreground">{model}</span>
-      {detail ? <span className="min-w-0 truncate">{detail}</span> : null}
+      {detail ? <span className="shrink-0 whitespace-nowrap">{detail}</span> : null}
       {textOnly ? <TextOnlyMark /> : null}
       <ChevronDownIcon className="size-3.5 shrink-0" aria-hidden="true" />
     </PopoverTrigger>

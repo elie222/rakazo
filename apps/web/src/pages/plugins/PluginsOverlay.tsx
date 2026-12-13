@@ -35,7 +35,7 @@ import {
   Spinner,
 } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
-import { ChevronDown, ChevronRight, LayoutTemplate, X } from "lucide-react";
+import { ChevronDown, ChevronRight, X } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import { IntegrationSetup } from "../../components/integrations/IntegrationSetup";
 import type {
@@ -70,14 +70,12 @@ export function PluginsOverlay({
   onConnectedAppsChange,
   onClose,
   onOpenMcp,
-  onOpenTemplates,
   onOpenMessaging,
   activeBotId,
 }: {
   onConnectedAppsChange?: (apps: ReturnType<typeof connectedAppMarks>) => void;
   onClose: () => void;
   onOpenMcp?: () => void;
-  onOpenTemplates?: () => void;
   onOpenMessaging?: () => void;
   activeBotId?: string;
 }) {
@@ -210,7 +208,10 @@ export function PluginsOverlay({
   /** A managed app whose brand also has a plugin opens one page with its skills. */
   function openApp(item: ConnectionCatalogItem) {
     const entry = pluginForApp.get(catalogItemKey(item));
-    if (entry) openPlugin(pluginSelection(entry));
+    // If the plugin's own connector is installed, PluginDetail hides the managed app's Manage link.
+    const hasPluginConnector =
+      entry && connectorInstalls.some((install) => install.source === entry.installedSource);
+    if (entry && !hasPluginConnector) openPlugin(pluginSelection(entry));
     else openDetail(item);
   }
 
@@ -249,8 +250,10 @@ export function PluginsOverlay({
     setDetailKey({ connectorId: item.connectorId, slug: item.slug });
   }
 
-  function closeDetail() {
-    setDetailKey(null);
+  function closeDetail(item?: ConnectionCatalogItem) {
+    setDetailKey((open) =>
+      !item || (open?.connectorId === item.connectorId && open.slug === item.slug) ? null : open,
+    );
   }
 
   const tileContext: TileContext = {
@@ -488,18 +491,6 @@ export function PluginsOverlay({
                   <ChevronRight />
                 </Button>
               ) : null}
-              {browsing && onOpenTemplates ? (
-                <Button
-                  variant="ghost"
-                  size="lg"
-                  className="-my-1 gap-2 px-2.5 text-body text-muted-foreground"
-                  data-testid="open-bot-templates"
-                  onClick={onOpenTemplates}
-                >
-                  <LayoutTemplate />
-                  <Trans>Templates</Trans>
-                </Button>
-              ) : null}
               <AddMenu
                 presets={presetsOutsideCatalog(sourcePresets, catalog)}
                 onGithub={() => openAddView("github")}
@@ -639,7 +630,7 @@ export function PluginsOverlay({
               item={detailItem}
               organizationName={organizationName}
               state={state}
-              onBack={closeDetail}
+              onBack={() => closeDetail()}
               onOpenChatApp={onOpenMessaging}
             />
           ) : view === "manage" ? (

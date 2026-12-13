@@ -34,8 +34,10 @@ export function chatExportFileName(name: string): string {
     .normalize("NFKC")
     .toLowerCase()
     .replace(/[^\p{L}\p{M}\p{N}]+/gu, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 80);
+    .replace(/^-+/, "")
+    .slice(0, 80)
+    .replace(/[\uD800-\uDBFF]$/, "")
+    .replace(/-+$/, "");
   return slug ? `${slug}-chat.md` : "chat.md";
 }
 
@@ -168,6 +170,7 @@ const BLOCK_MARKDOWN: { [K in MessageBlock["kind"]]: (block: Block<K>) => string
   image: omitted,
   // Work in progress and tool views: their outcome is in the reply.
   progress: omitted,
+  thinking: omitted,
   steps: omitted,
   computer: omitted,
   app: omitted,

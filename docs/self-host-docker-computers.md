@@ -39,6 +39,11 @@ browsers otherwise start only when needed. `0`, the default, leaves each to the 
 The supervisor reaches Docker at `/var/run/docker.sock` (or `//./pipe/docker_engine` on Windows). Set
 `DOCKER_SOCKET` for rootless Docker, Colima or another path; `DOCKER_HOST` wins when both are set.
 
+To stream screens, the supervisor joins the web container to each computer's network. If the web
+container starts while still on one, the supervisor takes it off and restarts it once. Otherwise
+Docker can publish the web port on that network, and the port stops answering when the network
+is removed.
+
 ## Restricted computer egress
 
 On a cloud VM, explicitly choose `SANDBOX_COMPUTER_EGRESS=restricted` after installing

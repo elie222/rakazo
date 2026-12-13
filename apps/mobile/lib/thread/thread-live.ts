@@ -49,6 +49,7 @@ export function useThreadLiveSubscription({
   userId,
   messageId,
   historyEpoch,
+  jumpGeneration,
   expandedHistoryThread,
   pinnedAroundRef,
   jumpScrollTarget,
@@ -76,6 +77,7 @@ export function useThreadLiveSubscription({
   /** A pending search jump, which loads its own page instead of the latest one. */
   messageId?: string;
   historyEpoch: RefObject<number>;
+  jumpGeneration?: RefObject<number>;
   expandedHistoryThread: RefObject<string | null>;
   pinnedAroundRef: RefObject<PinnedThreadWindow | null>;
   jumpScrollTarget: RefObject<string | null>;
@@ -98,8 +100,26 @@ export function useThreadLiveSubscription({
   const feedbackBoundary = useRef<FeedbackBoundary | null>(null);
   const visible = useRef(false);
   visible.current = foreground && focused;
+  const previousChat = useRef<{
+    botId?: string;
+    groupId?: string;
+    chatThreadId?: string;
+    sessionEpoch: number;
+  } | null>(null);
 
   useEffect(() => {
+    const previous = previousChat.current;
+    previousChat.current = { botId, groupId, chatThreadId, sessionEpoch };
+    if (
+      previous &&
+      jumpGeneration &&
+      (previous.botId !== botId ||
+        previous.groupId !== groupId ||
+        previous.sessionEpoch !== sessionEpoch ||
+        (previous.chatThreadId && chatThreadId && previous.chatThreadId !== chatThreadId))
+    ) {
+      jumpGeneration.current += 1;
+    }
     liveCursor.current = null;
     liveProjectionFloor.current = -1;
     completedRuns.current.clear();
@@ -270,6 +290,7 @@ export function useThreadLiveSubscription({
                   jumpScrollTarget.current = null;
                   jumpAnchor.current.release();
                   historyEpoch.current += 1;
+                  if (jumpGeneration) jumpGeneration.current += 1;
                 }
                 const previous = snapRef.current;
                 const reduced = reduceThreadSnapshot(previous, event);

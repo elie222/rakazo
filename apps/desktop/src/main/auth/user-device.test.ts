@@ -14,6 +14,7 @@ import {
   deletePairedDevice,
   readDeviceConsent,
   readPairedDevice,
+  remoteComputerRoot,
   saveDeviceConsent,
   savePairedDevice,
 } from "./user-device.js";
@@ -130,7 +131,7 @@ describe("remote computer access", () => {
       closed: boolean;
       cancelled: number;
       revoke: (reason?: "session-ended") => void;
-      authorize: () => Promise<boolean>;
+      authorize: (lifecycle?: boolean) => Promise<boolean>;
       browserEgress: Parameters<
         Parameters<typeof createUserDeviceAccess>[0]["connect"]
       >[2]["browserEgress"];
@@ -175,6 +176,54 @@ describe("remote computer access", () => {
     return { access, requests, clients };
   }
 
+  it.each([true, false])(
+    "records consent %s across a focus change without admitting work",
+    async (answer) => {
+      let active = true;
+      const confirm = vi.fn(async () => {
+        active = false;
+        return answer;
+      });
+      const { access, clients } = setup({ isActive: () => active, confirm });
+      await access.select(origin);
+      await access.pair();
+      const client = clients[0]!;
+      expect(await client.authorize()).toBe(false);
+      expect(await readDeviceConsent(userData, origin)).toMatchObject({
+        consent: answer ? "allowed" : "declined",
+      });
+      active = true;
+      expect(await client.authorize()).toBe(answer);
+      expect(confirm).toHaveBeenCalledOnce();
+    },
+  );
+
+  it("separates remote workspaces even for servers on different ports of one host", () => {
+    expect(remoteComputerRoot(userData, origin)).not.toBe(
+      remoteComputerRoot(userData, `${origin}:8443`),
+    );
+  });
+
+  it("keeps accepted work connected while another window is active and still honors revocation", async () => {
+    let active = true;
+    const { access, clients } = setup({ isActive: () => active });
+    await access.select(origin);
+    await access.pair();
+    const client = clients[0]!;
+    expect(await client.authorize()).toBe(true);
+    active = false;
+    expect(await client.authorize()).toBe(false);
+    expect(await client.authorize(true)).toBe(true);
+    expect(client.closed).toBe(false);
+    expect(client.cancelled).toBe(0);
+    active = true;
+    expect(await client.authorize()).toBe(true);
+    await access.setAllowed(origin, false);
+    expect(client.cancelled).toBe(1);
+    expect(await client.authorize()).toBe(false);
+    expect(await client.authorize(true)).toBe(false);
+  });
+
   it("does not pair or grant computer access to a cleartext remote server", async () => {
     const fetch = vi.fn();
     const confirm = vi.fn(async () => true);
@@ -187,6 +236,27 @@ describe("remote computer access", () => {
     expect(fetch).not.toHaveBeenCalled();
     expect(confirm).not.toHaveBeenCalled();
     expect(clients).toHaveLength(0);
+  });
+
+  it("does not prompt another server when focus changes during browser verification", async () => {
+    let active = true;
+    const confirmBrowserEgress = vi.fn(async () => true);
+    const { access } = setup({
+      isActive: () => active,
+      confirmBrowserEgress,
+      fetch: async (url) => {
+        if (url.endsWith("/api/devices/pair"))
+          return Response.json({ deviceId: "device-1", token: "device-token" });
+        active = false;
+        return Response.json({ name: "Test bot", revision: null });
+      },
+    });
+    await access.select(origin);
+    await access.pair();
+    await expect(
+      access.setBrowserEgress(origin, "bot-example", ["www.example.com"]),
+    ).resolves.toBeNull();
+    expect(confirmBrowserEgress).not.toHaveBeenCalled();
   });
 
   it("requires native approval per bot and revokes its live browser connections", async () => {
@@ -970,6 +1040,54 @@ describe("remote computer access", () => {
     await access.select(origin);
     await access.pair();
     expect(requests).toEqual([]);
+  });
+
+  it("waits for revocation before a reopened window reads the previous allowance", async () => {
+    const first = setup();
+    await first.access.select(origin);
+    await first.access.pair();
+    await first.access.setAllowed(origin, true);
+    const writing = deferred();
+    const finish = deferred();
+    const { writePrivateFile } =
+      await vi.importActual<typeof setupStore>("../setup/setup-store.js");
+    vi.mocked(setupStore.writePrivateFile).mockImplementationOnce(async (file, contents) => {
+      writing.resolve();
+      await finish.promise;
+      await writePrivateFile(file, contents);
+    });
+    const revoking = first.access.setAllowed(origin, false);
+    await writing.promise;
+    first.access.close();
+    const next = setup();
+    const reopening = next.access.select(origin);
+    finish.resolve();
+    await Promise.all([revoking, reopening]);
+    expect(next.access.state(origin)?.allowed).toBe(false);
+    expect(await next.clients[0]!.authorize()).toBe(false);
+  });
+
+  it("reuses an unfinished pairing after the server window closes and reopens", async () => {
+    const started = deferred();
+    const response = deferred<Response>();
+    const first = setup({
+      fetch: async () => {
+        started.resolve();
+        return response.promise;
+      },
+    });
+    await first.access.select(origin);
+    await started.promise;
+    first.access.close();
+    const next = setup();
+    const reopening = next.access.select(origin);
+    await next.access.pair();
+    response.resolve(Response.json({ deviceId: "first-device", token: "first-token" }));
+    await reopening;
+    await next.access.pair();
+    expect(first.clients).toHaveLength(0);
+    expect(next.clients).toMatchObject([{ origin, token: "first-token" }]);
+    expect(next.requests.some(({ url }) => url.endsWith("/api/devices/pair"))).toBe(false);
   });
 
   it("reconnects on launch, disconnects when switching servers, and stops on close", async () => {

@@ -1291,8 +1291,8 @@ describe("model role lists", () => {
     expect(container.querySelector('button[aria-label="Provider"]')).toBeNull();
     const main = section("Main model");
     expect([...main.querySelectorAll("button")].map((button) => button.textContent)).toEqual([
-      "1Model 1OpenRouter, Thinking: High",
-      "2Model 2OpenRouter",
+      "1Model 1OpenRouter, High",
+      "2Model 2OpenRouter, Medium",
       "Add fallback",
     ]);
     const approval = [...section("Approval model").querySelectorAll("button")];
@@ -1308,7 +1308,7 @@ describe("model role lists", () => {
     await renderModels();
     expect(
       [...section("Main model").querySelectorAll("button")].map((button) => button.textContent),
-    ).toEqual(["1Choose a model", "2Model 2OpenRouter"]);
+    ).toEqual(["1Choose a model", "2Model 2OpenRouter, Medium"]);
   });
 
   it("adds a fallback from the shared picker and saves it immediately", async () => {
@@ -1362,7 +1362,7 @@ describe("model role lists", () => {
     ]);
     expect(ids("Model 3")).toEqual(["thinking", "moveUp", "manage", "remove"]);
     expect(rowButton("Main model", "Model 1").getAttribute("data-accessibility-actions")).toBe(
-      "Thinking: Default,Thinking: Low,Thinking: Medium,Thinking: High,Move down,Manage provider,Remove",
+      "Thinking: Low,Thinking: Medium,Thinking: High,Move down,Manage provider,Remove",
     );
     await menuAction("Model 3", "moveUp");
     expect(rowTitles()).toEqual(["Model 1", "Model 3", "Model 2"]);
@@ -1391,15 +1391,14 @@ describe("model role lists", () => {
     await renderModels();
     const thinking = mocks.menus.get("Model 1")!.actions[0]!;
     expect(thinking.subactions!.map((action) => [action.title, action.state])).toEqual([
-      ["Default", "off"],
       ["Low", "off"],
       ["Medium", "off"],
       ["High", "on"],
     ]);
-    await menuAction("Model 1", "thinking:medium");
+    await menuAction("Model 1", "thinking:low");
     await menuAction("Model 1", "thinking:");
     expect(roleSaves()).toEqual([
-      { primary: { ...model(1), thinkingLevel: "medium" } },
+      { primary: { ...model(1), thinkingLevel: "low" } },
       { primary: { ...model(1), thinkingLevel: null } },
     ]);
     expect(mocks.rpc.mock.calls.some(([procedure]) => procedure === "models/setDefault")).toBe(
@@ -1411,7 +1410,7 @@ describe("model role lists", () => {
     mocks.primary = model(1);
     mocks.backups = [model(2), { ...model(3), thinkingLevel: "high" }];
     await renderModels();
-    expect(rowButton("Main model", "Model 3").textContent).toContain("Thinking: High");
+    expect(rowButton("Main model", "Model 3").textContent).toContain("OpenRouter, High");
     await menuAction("Model 3", "thinking:low");
     expect(roleSaves()).toEqual([{ backups: [model(2), { ...model(3), thinkingLevel: "low" }] }]);
   });
@@ -1976,7 +1975,7 @@ describe("several connections for one provider", () => {
     await renderModels();
     expect(
       [...section("Main model").querySelectorAll("button")].map((button) => button.textContent),
-    ).toEqual(["1Model 1OpenRouter", "2Model 1OpenRouter (Work)", "Add fallback"]);
+    ).toEqual(["1Model 1OpenRouter, High", "2Model 1OpenRouter (Work), Medium", "Add fallback"]);
     expect(
       [...section("Main model").querySelectorAll('[role="button"]')].map((button) =>
         button.getAttribute("aria-label"),

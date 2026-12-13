@@ -3424,7 +3424,8 @@ describe("BoatSandboxProvider", () => {
     const fetchMock = vi
       .fn()
       .mockResolvedValueOnce(forbidden("api_key_action_forbidden"))
-      .mockResolvedValueOnce(forbidden("forbidden"));
+      .mockResolvedValueOnce(forbidden("forbidden"))
+      .mockResolvedValueOnce(forbidden("api_key_action_forbidden"));
     vi.stubGlobal("fetch", fetchMock);
     const provider = new BoatSandboxProvider({ apiKey: "test-key" });
     const computer = {
@@ -3442,9 +3443,43 @@ describe("BoatSandboxProvider", () => {
       );
       // Any other refusal still fails, so the computer is kept for a retry.
       await expect(provider.destroy(computer, context)).rejects.toThrow("HTTP 403, forbidden");
+      await expect(
+        provider.destroy(computer, context, { requireRemoval: true }),
+      ).rejects.toMatchObject({
+        kind: "CONFLICT",
+      });
     } finally {
       installLogger(createLogger({ service: "test", level: "off", sinks: [] }));
     }
+  });
+
+  it("checks Boat ownership using a read before requesting deletion", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json({ sandbox: { id: "boat-test", access: "view" } }));
+    vi.stubGlobal("fetch", fetchMock);
+    const provider = new BoatSandboxProvider({ apiKey: "test-key" });
+    const computer = {
+      id: "boat-test",
+      providerRef: "boat-test",
+      botId: "bot-test",
+      kind: "boat" as const,
+    };
+
+    await expect(provider.assertDestroyConnection(computer, context.signal)).rejects.toMatchObject({
+      kind: "CONFLICT",
+    });
+    expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
+      expect.stringContaining("/sandboxes/boat-test"),
+      expect.objectContaining({ method: "GET" }),
+    );
+
+    fetchMock
+      .mockResolvedValueOnce(new Response(null, { status: 404 }))
+      .mockResolvedValueOnce(new Response(null, { status: 404 }));
+    await expect(
+      provider.assertDestroyConnection(computer, context.signal),
+    ).resolves.toBeUndefined();
   });
 });
 

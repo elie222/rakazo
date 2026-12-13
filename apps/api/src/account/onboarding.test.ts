@@ -176,7 +176,7 @@ it("marks an mcp_preset card connected only once the preset endpoint is connecte
   await markAppConnected(deps, actor, "bot", "github", "mcp_preset");
   expect(tx.message.update).not.toHaveBeenCalled();
 
-  installs.push({ source: "https://api.githubcopilot.com/mcp/readonly", secretId: null });
+  installs.push({ source: "https://api.githubcopilot.com/mcp/", secretId: null });
   await markAppConnected(deps, actor, "bot", "github", "mcp_preset");
   expect(tx.message.update).not.toHaveBeenCalled();
 
@@ -312,7 +312,9 @@ it("rejects a group the space does not have", async () => {
   ).rejects.toThrow();
   expect(tx.message.update).not.toHaveBeenCalled();
   expect(deps.prisma.bot.findFirst).toHaveBeenCalledWith(
-    expect.objectContaining({ where: { id: "bot", spaceId: actor.spaceId } }),
+    expect.objectContaining({
+      where: expect.objectContaining({ id: "bot", spaceId: actor.spaceId }),
+    }),
   );
 });
 

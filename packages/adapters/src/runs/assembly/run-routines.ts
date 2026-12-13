@@ -18,6 +18,7 @@ import type { Prisma } from "@rakazo/db";
 import {
   accountDeactivated,
   assertBotChatOpen,
+  canViewBot,
   isPrivateBot,
   isUniqueViolation,
   SpaceDeletionInProgressError,
@@ -202,6 +203,10 @@ export async function wakeRoutine(deps: ExecutorDeps, routineId: string, schedul
     return;
   }
   if (!bot?.thread) return;
+  if (
+    !(await canViewBot(deps.prisma, { spaceId: routine.spaceId, userId: routine.userId }, bot.id))
+  )
+    return skipOccurrence();
   const homeThreadId = await routineHomeThreadId(deps.prisma, routine, bot);
   if (!homeThreadId) return skipOccurrence();
   const thread = { id: homeThreadId };

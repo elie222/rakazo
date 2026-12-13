@@ -4,26 +4,47 @@ import type {
   TeamChatInboundMessage,
 } from "@rakazo/adapter-kit";
 import { teamChatEngageJob } from "@rakazo/adapter-kit";
-import type { TeamChat } from "@rakazo/adapters";
+import type { TeamChat, TranscriptFiles } from "@rakazo/adapters";
 import {
   TEAM_CHAT_ENGAGE_BACKUP_MS,
   TEAM_CHAT_ROUTING_MS,
   teamChatAttachmentNonce,
+  teamChatMirrorLeaseKey,
+  updateUnderLease,
+  voiceTranscriptsFor,
 } from "@rakazo/adapters";
-import { ATTACHMENT_MAX_COUNT } from "@rakazo/contracts";
-import type { Prisma, PrismaClient } from "@rakazo/db";
-import { isUniqueViolation, spacePaused } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
-import type { InboundAttachmentStore } from "./inbound-attachments.js";
-import { storeInboundAttachments } from "./inbound-attachments.js";
+import { ATTACHMENT_MAX_COUNT, isAttachmentAudioMimeType } from "@rakazo/contracts";
+import { deadlineSignal, withAbort } from "@rakazo/core";
+import type { HeldLease, Prisma, PrismaClient } from "@rakazo/db";
+import { isUniqueViolation, LeaseHeldError, spacePaused, withLease } from "@rakazo/db";
+import { bestEffort, getLogger } from "@rakazo/logging";
+import type { InboundAttachmentStore, InboundVoiceTranscriber } from "./inbound-attachments.js";
+import {
+  storeInboundAttachments,
+  transcribeStoredAttachments,
+  VOICE_TRANSCRIBE_BUDGET_MS,
+} from "./inbound-attachments.js";
 import type { MessagingReceipts } from "./messaging-receipts.js";
 
 export interface TeamChatBridgeDeps {
   prisma: PrismaClient;
-  teamChat: Pick<TeamChat, "mirrorTranscript" | "startAgentRun" | "scheduleAmbientIn">;
+  teamChat: Pick<
+    TeamChat,
+    "mirrorTranscript" | "startAgentRun" | "scheduleAmbientIn" | "storedFiles"
+  >;
   jobs: Pick<JobPublisher, "enqueueIn">;
   fetchThreadHistory?: (message: TeamChatInboundMessage) => Promise<TeamChatInboundMessage[]>;
   storeAttachment?: InboundAttachmentStore;
+  /** Transcribes the voice notes of live messages; thread history is never transcribed. */
+  transcribe?: InboundVoiceTranscriber;
+  /** A stored file's bytes, to transcribe a voice note thread history kept without its words. */
+  readAttachmentBytes?: (input: {
+    spaceId: string;
+    userId: string;
+    botId: string;
+    artifactId: string;
+    signal?: AbortSignal;
+  }) => Promise<Uint8Array | null>;
   providerId: string;
   botId: string;
   workspaceId?: string;
@@ -33,6 +54,11 @@ export interface TeamChatBridgeDeps {
 
 type TargetBot = { id: string; spaceId: string; userId: string };
 
+type LiveMessage = Parameters<TeamChatBridgeDeps["teamChat"]["mirrorTranscript"]>[0];
+
+/** Outlasts storing a message's files and transcribing them, with room for the mirror after. */
+const MIRROR_LEASE_MS = VOICE_TRANSCRIBE_BUDGET_MS + 15_000;
+
 export type TeamChatInboundTarget = {
   spaceId: string;
   userId: string;
@@ -41,6 +67,8 @@ export type TeamChatInboundTarget = {
   externalMessageId: string;
   /** Routine routing owns the message until it settles or its time runs out. */
   deferred: boolean;
+  /** The files this delivery stored for the message, with their transcripts. */
+  files?: TranscriptFiles;
 };
 
 /**
@@ -91,23 +119,158 @@ export class TeamChatBridge {
         this.handled(externalMessageId),
       );
     }
-    if (!recorded.threadMessageId) {
-      const files = await this.storeFiles(recorded.id, conversation, message.attachments ?? []);
-      await this.deps.teamChat.mirrorTranscript(
-        { ...recorded, externalConversation: conversation },
-        files,
-      );
-    }
-    if (recorded.status === "received")
-      await this.deps.teamChat.startAgentRun(recorded.id, ["received"]);
-    return {
+    const target = {
       spaceId: conversation.spaceId,
       userId: conversation.userId,
       botId: conversation.botId,
       threadId: conversation.thread.id,
       externalMessageId: recorded.id,
-      deferred: recorded.status === "deferred",
     };
+    const live = { ...recorded, externalConversation: conversation };
+    // A voice note mirrored without its words, by thread history or a backup job, still needs them.
+    const needsWords = recorded.voiceTranscripts === null && this.hearsVoice(message);
+    let files: TranscriptFiles | undefined;
+    if (!recorded.threadMessageId || needsWords) {
+      try {
+        files = await withLease(
+          this.deps.prisma,
+          teamChatMirrorLeaseKey(recorded.id),
+          { ttlMs: MIRROR_LEASE_MS },
+          (lease) => this.mirrorLive(live, message, lease),
+        );
+      } catch (error) {
+        if (!(error instanceof LeaseHeldError)) throw error;
+        // Another process is storing, transcribing and mirroring this message, and answers it
+        // after; its backup job takes over if that process stops.
+        return { ...target, deferred: false };
+      }
+      // The decision waits while a mirror lease is held, and runs once the mirror is done.
+      if (recorded.status === "observed")
+        await this.deps.prisma.$transaction((tx) =>
+          this.deps.teamChat.scheduleAmbientIn(tx, conversation.id),
+        );
+    }
+    // Routine routing reads the message's files, which an earlier delivery may have kept.
+    if (!files && recorded.status === "deferred")
+      files = await this.deps.teamChat.storedFiles(live, message.attachments ?? []);
+    if (recorded.status === "received")
+      await this.deps.teamChat.startAgentRun(recorded.id, ["received"]);
+    return {
+      ...target,
+      deferred: recorded.status === "deferred",
+      ...(files?.artifacts.length || files?.unavailable.length ? { files } : {}),
+    };
+  }
+
+  /** Whether the message carries audio that this bridge can transcribe. */
+  private hearsVoice(message: TeamChatInboundMessage): boolean {
+    return Boolean(
+      this.deps.transcribe &&
+        message.attachments?.some((attachment) => isAttachmentAudioMimeType(attachment.mimeType)),
+    );
+  }
+
+  /**
+   * Stores, transcribes and mirrors a live message under its mirror lease, as of what the lease's
+   * earlier holders committed: an unmirrored message is mirrored, and a voice note mirrored
+   * without its words gets them from the files kept for it. `live` takes the committed state, so
+   * a caller that finds nothing left to do reads the words another process kept.
+   */
+  private async mirrorLive(
+    live: LiveMessage & { voiceTranscripts: Prisma.JsonValue | null },
+    message: TeamChatInboundMessage,
+    lease: HeldLease,
+  ): Promise<TranscriptFiles | undefined> {
+    const current = await this.deps.prisma.externalMessage.findUnique({
+      where: { id: live.id },
+      select: { threadMessageId: true, voiceTranscripts: true },
+    });
+    if (!current) return undefined;
+    live.threadMessageId = current.threadMessageId;
+    live.voiceTranscripts = current.voiceTranscripts;
+    if (!current.threadMessageId) {
+      const files = await this.storeFiles(
+        live.id,
+        live.externalConversation,
+        message.attachments ?? [],
+        { transcribe: true, signal: lease.signal },
+      );
+      await this.deps.teamChat.mirrorTranscript(live, files, {
+        recordVoiceTranscripts: this.hearsVoice(message),
+        lease,
+      });
+      return files;
+    }
+    if (current.voiceTranscripts !== null || !this.hearsVoice(message)) return undefined;
+    return this.transcribeKept(live, message, lease);
+  }
+
+  /** Transcribes the voice notes already stored for a message and keeps their words. */
+  private async transcribeKept(
+    live: LiveMessage & { voiceTranscripts: Prisma.JsonValue | null },
+    message: TeamChatInboundMessage,
+    lease: HeldLease,
+  ): Promise<TranscriptFiles> {
+    const conversation = live.externalConversation;
+    const kept = await this.deps.teamChat.storedFiles(live, message.attachments ?? []);
+    const stored = await this.withKeptAudio(
+      conversation,
+      kept.artifacts.map((artifact) => ({ artifact, bytes: undefined })),
+      lease.signal,
+    );
+    const artifacts = await transcribeStoredAttachments(
+      this.deps.transcribe,
+      conversation,
+      stored,
+      lease.signal,
+    );
+    const files = { artifacts, unavailable: kept.unavailable };
+    // Kept even when empty, so a later redelivery does not transcribe it again.
+    await updateUnderLease(this.deps.prisma, lease, live.id, {
+      voiceTranscripts: voiceTranscriptsFor(files),
+    });
+    live.voiceTranscripts = voiceTranscriptsFor(files);
+    return files;
+  }
+
+  /**
+   * Reads the stored bytes of audio a delivery has no download for: a file kept by thread history,
+   * or by a delivery that stopped before mirroring, which the store hands back without them. Each
+   * read gets the transcription budget and stops with `signal`; one that does not finish in time
+   * leaves its file untranscribed.
+   */
+  private withKeptAudio<T extends { id: string; mimeType: string }>(
+    conversation: { spaceId: string; userId: string; botId: string },
+    stored: ReadonlyArray<{ artifact: T; bytes: Uint8Array | undefined }>,
+    signal?: AbortSignal,
+  ): Promise<Array<{ artifact: T; bytes: Uint8Array | undefined }>> {
+    const read = this.deps.readAttachmentBytes;
+    const readKept = async (artifactId: string) => {
+      if (!read) return undefined;
+      const bounded = deadlineSignal(VOICE_TRANSCRIBE_BUDGET_MS, signal);
+      const bytes = await bestEffort(
+        "read a kept voice note to transcribe",
+        withAbort(
+          read({
+            spaceId: conversation.spaceId,
+            userId: conversation.userId,
+            botId: conversation.botId,
+            artifactId,
+            signal: bounded,
+          }),
+          bounded,
+        ),
+      );
+      return bytes ?? undefined;
+    };
+    return Promise.all(
+      stored.map(async ({ artifact, bytes }) => ({
+        artifact,
+        bytes:
+          bytes ??
+          (isAttachmentAudioMimeType(artifact.mimeType) ? await readKept(artifact.id) : undefined),
+      })),
+    );
   }
 
   /**
@@ -147,7 +310,7 @@ export class TeamChatBridge {
                 status,
               },
             });
-        await this.scheduleIn(tx, recorded.id, conversation.id, status);
+        await this.scheduleIn(tx, recorded.id, conversation.id, status, message);
         return recorded;
       });
     // Two deliveries of one event can both miss the row; the second then finds the first's.
@@ -162,9 +325,15 @@ export class TeamChatBridge {
     externalMessageId: string,
     conversationId: string,
     status: "received" | "observed" | "deferred",
+    message: TeamChatInboundMessage,
   ): Promise<void> {
     if (status === "observed") {
-      await this.deps.teamChat.scheduleAmbientIn(tx, conversationId);
+      // A voice note is judged by its words, so the decision waits while it may be transcribed.
+      await this.deps.teamChat.scheduleAmbientIn(
+        tx,
+        conversationId,
+        this.hearsVoice(message) ? MIRROR_LEASE_MS : 0,
+      );
       return;
     }
     const due = status === "deferred" ? TEAM_CHAT_ROUTING_MS : TEAM_CHAT_ENGAGE_BACKUP_MS;
@@ -201,20 +370,32 @@ export class TeamChatBridge {
     externalMessageId: string,
     conversation: { spaceId: string; userId: string; botId: string },
     attachments: MessagingInboundAttachment[],
-    limit = ATTACHMENT_MAX_COUNT,
-    downloadDeadline?: number,
-  ) {
+    options: {
+      limit?: number;
+      downloadDeadline?: number;
+      transcribe?: boolean;
+      signal?: AbortSignal;
+    } = {},
+  ): Promise<TranscriptFiles> {
     const { stored, unavailable } = await storeInboundAttachments(
       this.deps.storeAttachment,
       conversation,
       attachments,
       {
         clientNonce: (index) => teamChatAttachmentNonce(externalMessageId, index),
-        limit,
-        downloadDeadline,
+        limit: options.limit ?? ATTACHMENT_MAX_COUNT,
+        downloadDeadline: options.downloadDeadline,
       },
     );
-    return { artifacts: stored.map(({ artifact }) => artifact), unavailable };
+    const artifacts = options.transcribe
+      ? await transcribeStoredAttachments(
+          this.deps.transcribe,
+          conversation,
+          await this.withKeptAudio(conversation, stored, options.signal),
+          options.signal,
+        )
+      : stored.map(({ artifact }) => artifact);
+    return { artifacts, unavailable };
   }
 
   private async backfillThreadHistory(message: TeamChatInboundMessage): Promise<void> {
@@ -298,13 +479,10 @@ export class TeamChatBridge {
         update: {},
       });
       if (recorded.threadMessageId) continue;
-      const files = await this.storeFiles(
-        recorded.id,
-        conversation,
-        message.attachments ?? [],
-        fileLimits[index],
+      const files = await this.storeFiles(recorded.id, conversation, message.attachments ?? [], {
+        limit: fileLimits[index],
         downloadDeadline,
-      );
+      });
       await this.deps.teamChat.mirrorTranscript(
         { ...recorded, externalConversation: conversation },
         files,

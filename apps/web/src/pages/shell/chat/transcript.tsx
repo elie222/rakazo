@@ -26,7 +26,7 @@ import {
 } from "@rakazo/core";
 import type { GroupAvatarMember } from "@rakazo/ui-web";
 import { Button, Spinner } from "@rakazo/ui-web";
-import { ArrowDown } from "lucide-react";
+import { ArrowDown, Reply } from "lucide-react";
 import type { CSSProperties, RefObject } from "react";
 import {
   Fragment,
@@ -66,6 +66,7 @@ import { MessageReactionChips } from "./message-reaction-chips";
 import { MessageView } from "./message-view";
 import { QuoteSelectionButton } from "./quote-selection-button";
 import { useReplyAnnouncement } from "./use-reply-announcement";
+import { useReplySwipe } from "./use-reply-swipe";
 
 /** Bubbles stop at a readable line length instead of stretching with wide windows. */
 export function bubbleFrameWidth(role: ThreadMessage["role"]) {
@@ -186,6 +187,7 @@ export const Transcript = memo(function Transcript({
   rpc: ReturnType<typeof createSpaceRpc>;
 }) {
   const { t } = useLingui();
+  const replySwipe = useReplySwipe(scrollRef, onReply);
   const [atEnd, setAtEnd] = useState(true);
   const following = useRef(true);
   // The messages loaded when the reader last sent: following stops at the first reply row after them.
@@ -194,6 +196,7 @@ export const Transcript = memo(function Transcript({
   const heldAt = useRef<number | null>(null);
   const jumpScrolling = useRef(false);
   const autoScrolling = useRef(false);
+  const touchScrollTop = useRef<number | null>(null);
   const lastScrollTop = useRef<number | null>(null);
   // Where the chat stood when an upward wheel started over a Page preview, until we know which
   // of the two it scrolled.
@@ -655,7 +658,18 @@ export const Transcript = memo(function Transcript({
               return;
             pauseFollowing(event.currentTarget.scrollTop);
           }}
-          onTouchStart={(event) => pauseFollowing(event.currentTarget.scrollTop)}
+          onTouchStart={(event) => {
+            touchScrollTop.current = event.currentTarget.scrollTop;
+            pauseFollowing(event.currentTarget.scrollTop);
+          }}
+          onTouchEnd={(event) => {
+            // Reply swipes have no scrollend. Leave scrolling to the element that consumed it.
+            if (
+              event.touches.length === 0 &&
+              touchScrollTop.current === event.currentTarget.scrollTop
+            )
+              followIfNearEnd();
+          }}
           onScrollEnd={() => {
             previewWheelTop.current = null;
             followIfNearEnd();
@@ -674,6 +688,7 @@ export const Transcript = memo(function Transcript({
             pauseFollowing(top);
           }}
           onScrollCapture={(event) => {
+            touchScrollTop.current = null;
             const wheelTop = previewWheelTop.current;
             if (
               wheelTop !== null &&
@@ -760,6 +775,7 @@ export const Transcript = memo(function Transcript({
             }
             const message = item.message;
             const peerReceipt = isPeerReceiptBlocks(message.blocks);
+            const swipe = peerReceipt ? undefined : replySwipe(message);
             const messageReactions = reactionView.reactions.get(message.id);
             return (
               <Fragment key={message.id}>
@@ -781,6 +797,7 @@ export const Transcript = memo(function Transcript({
                     }
                   >
                     <div
+                      {...swipe}
                       data-testid={peerReceipt ? undefined : "message-bubble-frame"}
                       className={
                         peerReceipt
@@ -810,6 +827,13 @@ export const Transcript = memo(function Transcript({
                                 } min-w-0 ${bubbleFrameWidth(message.role)}`
                       }
                     >
+                      {swipe ? (
+                        <Reply
+                          aria-hidden
+                          size={18}
+                          className="pointer-events-none absolute -left-8 top-2.5 hidden text-muted-foreground [[data-reply-ready]>&]:block"
+                        />
+                      ) : null}
                       <MessageView
                         artifactTarget={artifactTarget}
                         message={message}

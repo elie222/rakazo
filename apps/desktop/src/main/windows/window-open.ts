@@ -1,13 +1,7 @@
 import { createHash } from "node:crypto";
 import { MCP_SIGNIN_WINDOW_PREFIX } from "@rakazo/contracts";
 
-const OAUTH_POPUP_NAMES = new Set([
-  "rakazo-app-connect",
-  "rakazo-mcp-oauth",
-  "rakazo-sso-oauth",
-  "rakazo-model-oauth",
-  "rakazo-plugin-connect",
-]);
+const OAUTH_POPUP_NAMES = new Set(["rakazo-mcp-oauth", "rakazo-sso-oauth", "rakazo-model-oauth"]);
 
 /** A server id from a per-server MCP sign-in window name; null otherwise. */
 export function mcpOAuthPopupServerId(frameName: string): string | null {

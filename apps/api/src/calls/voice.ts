@@ -38,8 +38,10 @@ import {
   Prisma,
   runAsSystemInTransaction,
   runAsTenant,
+  safeIsSpaceOwner,
   saveVoicePreference,
   selectVoicePreference,
+  visibleBotWhere,
   voicePreferenceTarget,
   withTransactionRetry,
 } from "@rakazo/db";
@@ -357,8 +359,9 @@ export async function resolveVoiceTarget(
   let botVoiceId: string | null = null;
   if (input.botId) {
     if (input.botId.includes("\u0000")) throw new IsolationError();
+    const visible = visibleBotWhere(actor.userId, await safeIsSpaceOwner(deps.prisma, actor));
     const bot = await deps.prisma.bot.findFirst({
-      where: { id: input.botId, spaceId: actor.spaceId },
+      where: { id: input.botId, spaceId: actor.spaceId, AND: [visible] },
       select: { voiceId: true },
     });
     if (!bot) throw new IsolationError();

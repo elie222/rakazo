@@ -255,6 +255,7 @@ export class DaytonaSandboxProvider extends LinuxDesktopSandbox implements Sandb
     },
     context: AdapterContext,
   ): Promise<ComputerRef> {
+    context.signal.throwIfAborted();
     if (request.providerRef && request.providerKind === "daytona") {
       try {
         const { sandbox, started } = await withAbort(
@@ -292,6 +293,10 @@ export class DaytonaSandboxProvider extends LinuxDesktopSandbox implements Sandb
     }
     const machine = { provider: "daytona", machineId: sandbox.id, homeKey: request.botId };
     await recordUnreferencedMachine(this.machines, machine);
+    if (context.signal.aborted) {
+      await this.deleteAbandoned(sandbox.id, request.botId);
+      context.signal.throwIfAborted();
+    }
     this.boxes.set(sandbox.id, sandbox);
     this.checkedAt.set(sandbox.id, Date.now());
     return this.ref(sandbox, request.botId, true, false);

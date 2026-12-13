@@ -283,6 +283,25 @@ it.each([
   ["openrouter", "typesafe/jev-1.14", "https://openrouter.ai/api/alpha/decisions", "self-hosted"],
   ["openrouter", "typesafe/jev-1.14", "https://openrouter.ai/api/alpha/decisions", "personal"],
   ["openrouter", "typesafe/jev-1.14", "https://openrouter.ai/api/alpha/decisions", "included"],
+  [
+    "opencode-go",
+    "jev-1.14",
+    "https://opencode.ai/inference/go/systemone/v1/systemone",
+    "personal",
+  ],
+  [
+    "opencode-go",
+    "gemini-decision-1",
+    "https://opencode.ai/inference/go/systemone/v1/systemone",
+    "personal",
+  ],
+  [
+    "opencode-go",
+    "gpt-6-luna-decision",
+    "https://opencode.ai/inference/go/systemone/v1/systemone",
+    "personal",
+  ],
+  ["opencode", "jev-1.14", "https://opencode.ai/inference/systemone/v1/systemone", "personal"],
 ])(
   "sends a %s checker key only to its own endpoint (%s)",
   async (providerId, model, endpoint, funding) => {
@@ -513,23 +532,30 @@ it("keeps a decision-model checker on a data-retention connection to hosts that 
   });
 });
 
-it("refuses a decision-model checker whose host cannot restrict data retention", async () => {
-  vi.mocked(resolveModelKey).mockResolvedValueOnce({
-    apiKey: "fixture-model-key",
-    zeroDataRetention: true,
-  } as Awaited<ReturnType<typeof resolveModelKey>>);
-  await expect(
-    autoReviewCheckerProvider(
-      checkerDeps,
-      reviewScope,
-      { memberChecker: true, registerSecrets: vi.fn() },
-      { provider: "typesafe", model: "jev-1.14" },
-    ),
-  ).rejects.toMatchObject({
-    code: "DATA_RETENTION_UNSUPPORTED",
-    message: expect.stringContaining("cannot restrict data retention"),
-  });
-});
+it.each([
+  ["typesafe", "jev-1.14"],
+  ["opencode-go", "jev-1.14"],
+  ["opencode", "jev-1.14"],
+] as const)(
+  "refuses decision-model checker %s/%s whose host cannot restrict data retention",
+  async (provider, model) => {
+    vi.mocked(resolveModelKey).mockResolvedValueOnce({
+      apiKey: "fixture-model-key",
+      zeroDataRetention: true,
+    } as Awaited<ReturnType<typeof resolveModelKey>>);
+    await expect(
+      autoReviewCheckerProvider(
+        checkerDeps,
+        reviewScope,
+        { memberChecker: true, registerSecrets: vi.fn() },
+        { provider, model },
+      ),
+    ).rejects.toMatchObject({
+      code: "DATA_RETENTION_UNSUPPORTED",
+      message: expect.stringContaining("cannot restrict data retention"),
+    });
+  },
+);
 
 it("still builds a decision-model checker when data retention is not restricted", async () => {
   await expect(

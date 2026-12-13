@@ -28,11 +28,11 @@ import {
   McpReauthorizationRequiredError,
 } from "../mcp-oauth-errors.js";
 import { oauthMaterialSecrets } from "../mcp-oauth-secrets.js";
+import { mcpArgumentHeaders, mcpHeaderParams } from "../mcp-param-headers.js";
 import { McpResponseTooLargeError } from "../mcp-response-limit.js";
 import { secureFetch } from "../mcp-transport.js";
 import type { RemoteTransportDependencies } from "../remote-mcp.js";
 import { ConnectorRedirectError, RemoteRequestSentError } from "../remote-mcp.js";
-import { eventArgumentHeaders, eventHeaderParams } from "./event-headers.js";
 import {
   EventProtocol,
   eventList,
@@ -84,7 +84,7 @@ async function pollTypes(client: EventProtocol): Promise<EventType[]> {
     if (!result.success)
       throw new McpEventRequestError("The MCP server returned an invalid event list.");
     for (const type of result.data.events) {
-      if (type.delivery.includes("poll") && eventHeaderParams(type.inputSchema)) {
+      if (type.delivery.includes("poll") && mcpHeaderParams(type.inputSchema)) {
         types.set(type.name, type);
       }
     }
@@ -287,7 +287,7 @@ export class McpEventClient {
     if (type.inputSchema.required?.some((name) => !Object.hasOwn(args, name))) {
       throw new McpEventRequestError("Fill in the required MCP event arguments.");
     }
-    const headers = eventArgumentHeaders(eventHeaderParams(type.inputSchema) ?? [], args);
+    const headers = mcpArgumentHeaders(mcpHeaderParams(type.inputSchema) ?? [], args);
     if (!headers) throw new McpEventRequestError("Check the MCP event arguments.");
     return headers;
   }

@@ -36,6 +36,7 @@ export function ChatComposerArea({
   modelPicker,
   onBotSaved,
   phoneCallsEnabled,
+  voiceCall,
   dictationTranscribe,
   artifactTarget,
   mentionTargets,
@@ -65,6 +66,7 @@ export function ChatComposerArea({
   > | null;
   onBotSaved: (bot: Bot) => void;
   phoneCallsEnabled: boolean;
+  voiceCall: ComposerProps["voiceCall"];
   dictationTranscribe: boolean | undefined;
   artifactTarget: ArtifactTarget;
   mentionTargets: ComposerProps["mentionTargets"];
@@ -148,6 +150,7 @@ export function ChatComposerArea({
         onSend={composer.sendMessage}
         onStop={composer.stopRun}
         phoneCallsEnabled={phoneCallsEnabled}
+        voiceCall={voiceCall}
         dictationTranscribe={dictationTranscribe}
         artifactTarget={artifactTarget}
         replyTarget={replyTarget}

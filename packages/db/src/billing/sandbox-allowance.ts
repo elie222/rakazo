@@ -45,35 +45,10 @@ export async function sandboxAllowancePlan(
   organizationId: string,
   now = new Date(),
 ): Promise<{ limitCents: number; extraCents: number; since: Date; resetsAt: Date | null } | null> {
-  const [settings, organization] = await Promise.all([
-    prisma.deploymentSettings.findUnique({
-      where: { id: "default" },
-      select: { modelCreditsEnabled: true },
-    }),
-    prisma.organization.findUnique({
-      where: { id: organizationId },
-      select: {
-        modelCredits: { select: FREE_BYOK_ACCOUNT_SELECT },
-        billing: {
-          select: {
-            creditAmountCents: true,
-            status: true,
-            cancelAtPeriodEnd: true,
-            currentPeriodStartsAt: true,
-            currentPeriodEndsAt: true,
-            byokInterval: true,
-            byokTier: true,
-            byokPriceCents: true,
-          },
-        },
-      },
-    }),
-  ]);
-  if (!settings?.modelCreditsEnabled) return null;
-  const billing = organization?.billing;
-  const { live, periodStart, since } = allowancePeriod(billing, now);
-  const free = activeFreeByokTier(organization?.modelCredits, billing?.status ?? null, now);
-  const tier = free?.tier ?? byokTierOf(organization?.modelCredits?.mode, billing);
+  const plan = await allowanceInputs(prisma, organizationId, now);
+  if (!plan) return null;
+  const { billing, mode, free, live, periodStart, since } = plan;
+  const tier = free?.tier ?? byokTierOf(mode, billing);
   const creditShare = (cents: number) =>
     Math.floor((cents * CREDITS_SANDBOX_ALLOWANCE_PERCENT) / 100);
   if (billing?.status !== "trialing" && !tier && !billing?.creditAmountCents) {
@@ -153,43 +128,11 @@ async function grantedCreditPool(
     : null;
 }
 
-/** The monthly allowance period an organization's billing puts it in. */
-function allowancePeriod(
-  billing:
-    | {
-        status: string | null;
-        currentPeriodStartsAt: Date | null;
-        byokInterval: string | null;
-      }
-    | null
-    | undefined,
+async function allowanceInputs(
+  prisma: Pick<PrismaClient, "deploymentSettings" | "organization">,
+  organizationId: string,
   now: Date,
 ) {
-  const live = hasBillingAccess(billing?.status ?? null);
-  const periodStart =
-    live && billing?.currentPeriodStartsAt && billing.currentPeriodStartsAt <= now
-      ? billing.currentPeriodStartsAt
-      : null;
-  const since = periodStart
-    ? // A yearly plan's allowance still renews monthly, on the day its period began.
-      billing?.byokInterval === "year"
-      ? latestMonthlyAnniversary(periodStart, now)
-      : periodStart
-    : new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
-  return { live, periodStart, since };
-}
-
-/**
- * What the organization may spend on deployment-funded speech this period, in micros, and when
- * the period began: a share of its plan's monthly price. Without a paid plan, named grant, or trial, credit an
- * operator granted brings its share once, spent since the first grant; otherwise it gets nothing.
- * A deployment without model-credit billing never limits speech (null).
- */
-export async function speechAllowancePlan(
-  prisma: Pick<PrismaClient, "deploymentSettings" | "organization" | "accessGrant">,
-  organizationId: string,
-  now = new Date(),
-): Promise<{ limitMicros: bigint; since: Date } | null> {
   const [settings, organization] = await Promise.all([
     prisma.deploymentSettings.findUnique({
       where: { id: "default" },
@@ -216,10 +159,37 @@ export async function speechAllowancePlan(
   ]);
   if (!settings?.modelCreditsEnabled) return null;
   const billing = organization?.billing;
-  const { live, since } = allowancePeriod(billing, now);
+  const free = activeFreeByokTier(organization?.modelCredits, billing?.status ?? null, now);
+  const live = hasBillingAccess(billing?.status ?? null);
+  const periodStart =
+    live && billing?.currentPeriodStartsAt && billing.currentPeriodStartsAt <= now
+      ? billing.currentPeriodStartsAt
+      : null;
+  const since = periodStart
+    ? // A yearly plan's allowance still renews monthly, on the day its period began.
+      billing?.byokInterval === "year"
+      ? latestMonthlyAnniversary(periodStart, now)
+      : periodStart
+    : new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+  return { billing, mode: organization?.modelCredits?.mode, free, live, periodStart, since };
+}
+
+/**
+ * What the organization may spend on deployment-funded speech this period, in micros, and when
+ * the period began: a share of its plan's monthly price. Without a paid plan, named grant, or trial, credit an
+ * operator granted brings its share once, spent since the first grant; otherwise it gets nothing.
+ * A deployment without model-credit billing never limits speech (null).
+ */
+export async function speechAllowancePlan(
+  prisma: Pick<PrismaClient, "deploymentSettings" | "organization" | "accessGrant">,
+  organizationId: string,
+  now = new Date(),
+): Promise<{ limitMicros: bigint; since: Date } | null> {
+  const plan = await allowanceInputs(prisma, organizationId, now);
+  if (!plan) return null;
+  const { billing, free, live, since } = plan;
   // A paid tier counts only while its subscription is live; a lapsed one pays for nothing.
   const tier = byokTierOf(null, billing);
-  const free = activeFreeByokTier(organization?.modelCredits, billing?.status ?? null, now);
   const ended = billing?.currentPeriodEndsAt != null && billing.currentPeriodEndsAt <= now;
   const planCents = free
     ? (BYOK_TIERS[free.tier].monthlyPriceCents ?? 0)
@@ -249,37 +219,13 @@ export async function mediaAllowancePlan(
   organizationId: string,
   now = new Date(),
 ): Promise<{ limitMicros: number; since: Date; trial: boolean } | null> {
-  const [settings, organization] = await Promise.all([
-    prisma.deploymentSettings.findUnique({
-      where: { id: "default" },
-      select: { modelCreditsEnabled: true },
-    }),
-    prisma.organization.findUnique({
-      where: { id: organizationId },
-      select: {
-        modelCredits: { select: FREE_BYOK_ACCOUNT_SELECT },
-        billing: {
-          select: {
-            creditAmountCents: true,
-            status: true,
-            currentPeriodStartsAt: true,
-            currentPeriodEndsAt: true,
-            byokInterval: true,
-            byokTier: true,
-            byokPriceCents: true,
-          },
-        },
-      },
-    }),
-  ]);
-  if (!settings?.modelCreditsEnabled) return null;
-  const billing = organization?.billing;
-  const { live, since } = allowancePeriod(billing, now);
+  const plan = await allowanceInputs(prisma, organizationId, now);
+  if (!plan) return null;
+  const { billing, free, live, since } = plan;
   const trial = billing?.status === "trialing";
   const ended = billing?.currentPeriodEndsAt != null && billing.currentPeriodEndsAt <= now;
   const paid =
     live && !ended && !trial && Boolean(byokTierOf(null, billing) || billing?.creditAmountCents);
-  const free = activeFreeByokTier(organization?.modelCredits, billing?.status ?? null, now);
   // One cent is 10,000 micros.
   return { limitMicros: paid || free ? MEDIA_ALLOWANCE_CENTS * 10_000 : 0, since, trial };
 }

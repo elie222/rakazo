@@ -35,7 +35,11 @@ import { bestEffort } from "@rakazo/logging/best-effort";
 import type { RefObject } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { readSeenRunErrorIds, rememberSeenRunErrorId } from "../../../lib/chat/run-error-storage";
-import { setComposerUnsavedWork } from "../../../lib/composer/composer-draft";
+import {
+  chatWasDeleted,
+  setComposerUnsavedWork,
+  syncDraftDeletions,
+} from "../../../lib/composer/composer-draft";
 import { scheduleFocusPrompt } from "../../../lib/composer/focus-prompt";
 import {
   revokePendingAttachmentPreviews,
@@ -174,6 +178,8 @@ export function useComposerActions({
     return () => setComposerUnsavedWork({ sending: false, attachments: false });
   }, [sending, pendingAttachments.length]);
   const sendingRef = useRef(false);
+  const sentRunIds = useRef(new Set<string>());
+  const [pendingSendBotId, setPendingSendBotId] = useState<string>();
   const [sendFailure, setSendFailure] = useState<{
     message: string;
     imageConfirmation: boolean;
@@ -423,6 +429,8 @@ export function useComposerActions({
     (files: FileList | readonly File[] | null) => {
       const threadKey = activeGroupId.current ?? botAttachmentKey(activeBotId.current);
       if (!threadKey || !files?.length) return false;
+      if (chatWasDeleted(activeGroupId.current ? `group:${threadKey}` : `bot:${threadKey}`))
+        return false;
       const ATTACHMENT_MAX_COUNT = attachmentMaxCount(bootstrapMe);
       const existing = attachmentsForThread(pendingAttachments, threadKey);
       const next: PendingAttachment[] = [];
@@ -479,6 +487,7 @@ export function useComposerActions({
       return current.filter((attachment) => !discarded.includes(attachment));
     });
   }, []);
+  useEffect(() => syncDraftDeletions(discardThreadAttachments), [discardThreadAttachments]);
   const sendMessage = useCallback(
     async (
       draft: string,
@@ -674,9 +683,18 @@ export function useComposerActions({
           expectedThreadId,
         } as const;
         // The routines run in the same server operation as the message: both or neither.
+        setPendingSendBotId(botTarget);
         const sent = plan.shouldRunRoutines
           ? (await rpc.threads.sendWithRoutines({ ...payload, routineIds: plan.routineIds })).send
           : await rpc.threads.send(payload);
+        if (sent?.runId && botTarget) {
+          const ids = sentRunIds.current;
+          ids.add(sent.runId);
+          if (ids.size > 100) {
+            const oldest = ids.values().next().value;
+            if (oldest !== undefined) ids.delete(oldest);
+          }
+        }
         accepted = true;
         settlePendingSend(sent?.seq);
         if (sent && botTarget && activeBotId.current === botTarget) {
@@ -729,6 +747,7 @@ export function useComposerActions({
         }
         return isConfirmation ? false : accepted;
       } finally {
+        setPendingSendBotId(undefined);
         sendingRef.current = false;
         setSending(false);
       }
@@ -837,6 +856,8 @@ export function useComposerActions({
     setQuoteComment,
     clearReply,
     sending,
+    sentRunIds,
+    pendingSendBotId,
     pendingSends,
     sentCount,
     /** Laid over the transcript's own props: scroll on send, and the sends not stored yet. */

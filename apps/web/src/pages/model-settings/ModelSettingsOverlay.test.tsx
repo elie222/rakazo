@@ -626,7 +626,7 @@ it("leaves the key field empty until a key is saved", async () => {
   }
 });
 
-it("shows just the connection action when no model is available", async () => {
+it("keeps other Spaces accessible when this Space needs a first connection", async () => {
   vi.mocked(rpc.me).mockResolvedValue({
     ...account("deepseek", "deepseek-chat"),
     needsModel: true,
@@ -639,6 +639,7 @@ it("shows just the connection action when no model is available", async () => {
     expect(view.container.querySelector('[data-testid="model-role-approval"]')).toBeNull();
     expect(view.container.querySelector('[data-testid="model-role-computer"]')).toBeNull();
     expect(view.container.querySelector('[data-testid="model-providers"]')).toBeNull();
+    expect(view.container.querySelector('[data-testid="models-in-use"]')).not.toBeNull();
   } finally {
     await view.unmount();
   }
@@ -1683,8 +1684,15 @@ it("folds the key form behind Or paste an API key once a subscription is signed 
     await manage();
     expect(view.container.querySelector("#model-api-key")).toBeNull();
     await click(buttons(view.container, "Or paste an API key")[0]);
-    expect(keyField(view.container)).toBeTruthy();
+    const field = keyField(view.container);
+    const description = () =>
+      document.getElementById(field.getAttribute("aria-describedby") ?? "")?.textContent?.trim();
     expect(buttons(view.container, "Connect API key")).toHaveLength(1);
+    expect(description()).toBe("");
+    await typeInto(field, "fixture-key");
+    expect(description()).toBeTruthy();
+    await typeInto(field, "");
+    expect(description()).toBe("");
     expect(view.container.textContent).not.toContain("Replace API key");
   } finally {
     await view.unmount();

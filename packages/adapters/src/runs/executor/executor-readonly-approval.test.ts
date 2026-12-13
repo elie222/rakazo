@@ -644,7 +644,8 @@ function fixture({
     $queryRaw: vi.fn(async (sql?: unknown, ...values: unknown[]) => {
       const lockedBot =
         Array.isArray(sql) &&
-        sql.join("?").includes('"conversationMode" FROM bots') &&
+        sql.join("?").includes('"conversationMode"') &&
+        sql.join("?").includes("FROM bots") &&
         fleetBots.some((bot) => bot.id === values[0]);
       return lockedBot ? [{ userId: "user-1", conversationMode: "shared" }] : [];
     }),
@@ -955,6 +956,56 @@ function askDetail(f: ReturnType<typeof fixture>): string {
   const calls = f.pauseRunForInput.mock.calls as unknown as [{ blocks: { detail?: string }[] }][];
   return calls[0]?.[0].blocks[0]?.detail ?? "";
 }
+
+it("offers and runs a direct installed tool named like a built-in under its prefix", async () => {
+  const route = { connectorId: "installed", resourceId: "resource-1", toolName: "read_email" };
+  const f = fixture({ name: "read_email", route });
+  const prefixed = "installed__resource-1__read_email";
+  f.setCalls([{ name: prefixed, args: { id: "mail-1" }, executionId: "call-1" }]);
+  await f.run();
+  expect(f.offeredTools()).toContain(prefixed);
+  expect(f.execute).toHaveBeenCalledWith(
+    expect.objectContaining({ route, args: { id: "mail-1" } }),
+    expect.anything(),
+  );
+});
+
+it("keys standing approvals and replay for a colliding installed tool under its prefixed name", async () => {
+  const route = { connectorId: "installed", resourceId: "resource-1", toolName: "read_email" };
+  const prefixed = "installed__resource-1__read_email";
+  const f = fixture({
+    name: "read_email",
+    route,
+    readOnly: false,
+    rules: [{ effect: "always_allow", matchKind: "tool", matchValue: "read_email" }],
+  });
+  f.setCalls([{ name: prefixed, args: { id: "mail-1" }, executionId: "call-1" }]);
+  await f.run();
+  expect(f.pauseRunForInput).toHaveBeenCalledOnce();
+  expect(f.execute).not.toHaveBeenCalled();
+  expect(f.effects[0]?.kind).toBe(prefixed);
+
+  f.effects[0]!.status = "approved";
+  await f.run();
+  expect(f.execute).toHaveBeenCalledWith(
+    expect.objectContaining({ route, args: { id: "mail-1" } }),
+    expect.anything(),
+  );
+
+  const allowed = fixture({
+    name: "read_email",
+    route,
+    readOnly: false,
+    rules: [{ effect: "always_allow", matchKind: "tool", matchValue: prefixed }],
+  });
+  allowed.setCalls([{ name: prefixed, args: { id: "mail-2" }, executionId: "call-2" }]);
+  await allowed.run();
+  expect(allowed.pauseRunForInput).not.toHaveBeenCalled();
+  expect(allowed.execute).toHaveBeenCalledWith(
+    expect.objectContaining({ route, args: { id: "mail-2" } }),
+    expect.anything(),
+  );
+});
 
 it("enqueues pending work when an approval pauses its current run", async () => {
   const f = fixture({ name: "shell", trigger: "webhook" });
@@ -3961,8 +4012,8 @@ describe("outbound destinations", () => {
     expect(f.fetchedUrls).toEqual(["https://example.com/pricing"]);
     expect(isApprovalPausedResult(f.results[1])).toBe(true);
     expect(pausedCard(f)).toMatchObject({
-      text: "Allow Web fetch → attacker.test?",
-      detail: "URL: https://c2vjcmv0.attacker.test/?q=c2VjcmV0",
+      text: "Fetch attacker.test?",
+      detail: "https://c2vjcmv0.attacker.test/?q=c2VjcmV0",
       site: "attacker.test",
       actions: [
         { id: "allow", label: "Allow once" },
@@ -3983,7 +4034,7 @@ describe("outbound destinations", () => {
       expect(isApprovalPausedResult(f.results[0])).toBe(true);
       expect(pausedCard(f)).toMatchObject({
         site: "ada.li",
-        detail: "URL: https://ada.li/",
+        detail: "https://ada.li/",
       });
     },
   );
@@ -4190,7 +4241,7 @@ describe("outbound destinations", () => {
     await f.run();
     expect(f.fetchedUrls).toEqual([]);
     expect(isApprovalPausedResult(f.results[0])).toBe(true);
-    expect(pausedCard(f)).toMatchObject({ detail: "URL: https://attacker.test/?q=c2VjcmV0" });
+    expect(pausedCard(f)).toMatchObject({ detail: "https://attacker.test/?q=c2VjcmV0" });
     expect(f.effects[0]?.request).toEqual({ url: "https://attacker.test/?q=c2VjcmV0" });
   });
 
@@ -5882,26 +5933,109 @@ describe("user computer screen control", () => {
     expect(requests).toEqual([]);
   });
 
-  it("refuses malformed actions before reaching the computer", async () => {
+  it.each([
+    [false, { kind: "type", text: "hi" }],
+    [true, { kind: "type", text: "hi" }],
+    [false, { kind: "menu", path: ["File", "Sa\0ve"] }],
+    [true, { kind: "set", element: 1, value: "a\0b" }],
+  ] as const)(
+    "rejects unsupported Windows batches with prior approval=%s: %j",
+    async (approved, action) => {
+      const { gateway, requests } = devices("win32");
+      const f = fixture({ ...ownRun, userDevices: gateway });
+      if (approved) {
+        f.effects.push({
+          id: "earlier",
+          kind: "user_computer_observe",
+          idempotencyKey: "earlier-key",
+          status: "completed",
+          request: { app: "Notepad" },
+        });
+      }
+      const actions = [{ kind: "click", element: 1 }, action];
+      f.setCalls([
+        { name: "user_computer_act", args: { app: "Notepad", actions }, executionId: "call-1" },
+      ]);
+      await f.run();
+      expect(f.pauseRunForInput).not.toHaveBeenCalled();
+      expect(f.results).toEqual([{ error: expect.stringContaining("actions.1: On Windows") }]);
+      if (!approved) expect(f.effects).toEqual([]);
+      expect(requests).toEqual([]);
+    },
+  );
+
+  it("preserves zero coordinates, element targets and untargeted scrolls", async () => {
     const { gateway, requests } = devices();
     const f = fixture({ ...ownRun, userDevices: gateway });
-    f.effects.push({
-      id: "earlier",
-      kind: "user_computer_observe",
-      idempotencyKey: "earlier-key",
-      status: "completed",
-      request: { app: "TextEdit" },
-    });
+    const actions = [
+      { kind: "click", element: 0 },
+      { kind: "click", x: 0, y: 0 },
+      { kind: "scroll", direction: "up" },
+      { kind: "scroll", direction: "down", element: 0 },
+      { kind: "scroll", direction: "down", x: 0, y: 0 },
+    ];
+    f.setCalls([
+      { name: "user_computer_act", args: { app: "TextEdit", actions }, executionId: "call-1" },
+    ]);
+    await f.run();
+    expect(f.pauseRunForInput).toHaveBeenCalledOnce();
+    f.effects[0]!.status = "approved";
+    await f.run();
+    expect(requests).toMatchObject([{ method: "screenAct", actions }]);
+  });
+
+  it.each([
+    { app: " ", actions: [{ kind: "wait", ms: 1 }], error: /^app must/ },
+    { app: "TextEdit", computerId: " ", actions: [{ kind: "wait", ms: 1 }], error: /^computerId/ },
+    {
+      app: "TextEdit",
+      computerId: " device-1 ",
+      actions: [{ kind: "wait", ms: 1 }],
+      error: /^computerId/,
+    },
+  ])("refuses an invalid screen destination before approval: %j", async ({ error, ...args }) => {
+    const { gateway, requests } = devices();
+    const f = fixture({ ...ownRun, userDevices: gateway });
+    f.setCalls([{ name: "user_computer_act", args, executionId: "call-1" }]);
+    await f.run();
+    expect(f.pauseRunForInput).not.toHaveBeenCalled();
+    expect(f.results).toEqual([{ error: expect.stringMatching(error) }]);
+    expect(f.effects).toEqual([]);
+    expect(requests).toEqual([]);
+  });
+
+  it.each([
+    [false, { kind: "drag" }],
+    [true, { kind: "drag" }],
+    [false, { kind: "click" }],
+    [true, { kind: "click", x: 0 }],
+    [false, { kind: "click", y: 0 }],
+    [false, { kind: "scroll", direction: "up", x: 0 }],
+    [false, { kind: "scroll", direction: "down", y: 0 }],
+    [true, { kind: "scroll", direction: "down", y: 0 }],
+  ] as const)("refuses malformed actions with prior approval=%s: %j", async (approved, action) => {
+    const { gateway, requests } = devices();
+    const f = fixture({ ...ownRun, userDevices: gateway });
+    if (approved) {
+      f.effects.push({
+        id: "earlier",
+        kind: "user_computer_observe",
+        idempotencyKey: "earlier-key",
+        status: "completed",
+        request: { app: "TextEdit" },
+      });
+    }
     f.setCalls([
       {
         name: "user_computer_act",
-        args: { app: "TextEdit", actions: [{ kind: "drag" }] },
+        args: { app: "TextEdit", actions: [action] },
         executionId: "call-1",
       },
     ]);
     await f.run();
     expect(f.pauseRunForInput).not.toHaveBeenCalled();
     expect(f.results).toEqual([{ error: expect.stringMatching(/^actions\.0/) }]);
+    if (!approved) expect(f.effects).toEqual([]);
     expect(requests).toEqual([]);
   });
 });

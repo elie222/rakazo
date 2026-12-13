@@ -5,6 +5,7 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import type { ComponentProps, RefObject } from "react";
 import { Suspense, useDeferredValue, useEffect, useState } from "react";
 import { ErrorBoundary } from "../../components/ErrorBoundary";
+import { forgetBotDrafts, forgetUnsavedDrafts } from "../../lib/composer/composer-draft";
 import { PAGE_PARAM } from "../../lib/pages/pages";
 import { lazyComponent } from "../../lib/platform/preload-recovery";
 import { useSpaceQueries } from "../../lib/query/query";
@@ -149,7 +150,12 @@ export function ShellDialogs({
           bot={deleteTarget}
           onCancel={() => setDeleteTarget(null)}
           onConfirm={async (deleteMemories) => {
-            await rpc.bots.remove({ botId: deleteTarget.id, deleteMemories });
+            const { removedGroupIds = [] } = await rpc.bots.remove({
+              botId: deleteTarget.id,
+              deleteMemories,
+            });
+            forgetBotDrafts(deleteTarget.id, removedGroupIds);
+            for (const groupId of removedGroupIds) discardChatAttachments(groupId);
             discardChatAttachments(deleteTarget.id);
             setDeleteTarget(null);
             setPanel(null);
@@ -165,6 +171,7 @@ export function ShellDialogs({
           onCancel={() => setDeleteGroupTarget(null)}
           onConfirm={async () => {
             await rpc.groups.remove({ groupId: deleteGroupTarget.id });
+            forgetUnsavedDrafts({ groupId: deleteGroupTarget.id });
             discardChatAttachments(deleteGroupTarget.id);
             setDeleteGroupTarget(null);
             setPanel(null);
@@ -264,6 +271,7 @@ export function ShellDialogs({
           <Suspense fallback={null}>
             <CreateBotDialog
               avatarSet={me?.botAvatarSet ?? DEFAULT_NEW_BOT_AVATAR_SET}
+              bots={bots}
               spaces={spaces}
               currentSpaceId={shellSpaceId ?? me?.spaceId ?? null}
               onCancel={() => setCreateBotOpen(false)}

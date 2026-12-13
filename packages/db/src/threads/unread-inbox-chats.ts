@@ -13,11 +13,15 @@ const unreadInboxChat = Prisma.sql`r.unread
     AND (
       EXISTS (SELECT 1 FROM bots b WHERE b.id = t."botId"
         AND b."spaceId" = t."spaceId" AND b."archivedAt" IS NULL
-        AND b."conversationMode" = 'shared')
+        AND b."conversationMode" = 'shared'
+        AND (b."access" = 'space' OR b."userId" = r."userId" OR m.role LIKE '%owner%'
+          OR EXISTS (SELECT 1 FROM bot_members bm WHERE bm."botId" = b.id AND bm."spaceId" = b."spaceId" AND bm."userId" = r."userId")))
       -- A private bot lists each member's own chat in place of the shared one.
       OR (t."memberUserId" = r."userId" AND EXISTS (SELECT 1 FROM bots b WHERE b.id = t."memberBotId"
         AND b."spaceId" = t."spaceId" AND b."archivedAt" IS NULL
-        AND b."conversationMode" = 'private'))
+        AND b."conversationMode" = 'private'
+        AND (b."access" = 'space' OR b."userId" = r."userId" OR m.role LIKE '%owner%'
+          OR EXISTS (SELECT 1 FROM bot_members bm WHERE bm."botId" = b.id AND bm."spaceId" = b."spaceId" AND bm."userId" = r."userId"))))
       OR EXISTS (SELECT 1 FROM chat_groups g WHERE g.id = t."groupId"
         AND g."spaceId" = t."spaceId" AND g."archivedAt" IS NULL
         AND (SELECT count(*) FROM chat_group_members gm JOIN bots b ON b.id = gm."botId"
@@ -38,7 +42,7 @@ export function countUnreadInboxChats(
     const organizationId = await homeOrganizationId(prisma, { userId, spaceId });
     const [result] = await prisma.$queryRaw<Array<{ count: number }>>`
       WITH member_spaces AS (
-        SELECT m."spaceId" FROM space_members m
+        SELECT m."spaceId", m.role FROM space_members m
         JOIN member o ON o."organizationId" = m."organizationId" AND o."userId" = m."userId"
         WHERE m."userId" = ${userId}
           AND (m."organizationId" = ${organizationId} OR o.role = ${GUEST_ROLE})

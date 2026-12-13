@@ -93,7 +93,9 @@ function context(servoComputerId: string) {
     computer: { mode: "team", get: vi.fn(async () => ({ id: "computer-team" })) },
     context: {},
     secrets: [],
-    state: {},
+    state: {
+      reply: { messageSegments: [], currentTextSegment: "", narrationSoFar: "", workingNotes: [] },
+    },
   } as unknown as RunContext;
   return { ctx, listFiles, findMany };
 }

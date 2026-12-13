@@ -15,7 +15,7 @@ import type { PrismaClient } from "../generated/prisma/client.js";
  * A `gone` or `reconciled` end, noticed only later, is the run's `lastSeenAt` when there is one,
  * else when it was noticed.
  */
-export type ComputerRunEnd =
+type ComputerRunEnd =
   | "stopped"
   | "idle"
   | "active_limit"
@@ -105,8 +105,8 @@ export async function recordComputerRunSeen(
 
 /**
  * Closes the run of the stretch that began at `runningSince`, read before the stop. A restart
- * that lands before this write opens a run with a newer start, which stays open. Without a
- * start (deletion, or a row an older release activated) it closes every open run. Never fails
+ * that lands before this write opens a run with a newer start, which stays open. An explicit
+ * null means the stretch already ended. Deletion can close any orphaned runs. Never fails
  * the transition that calls it.
  */
 export async function recordComputerRunEnd(
@@ -114,6 +114,7 @@ export async function recordComputerRunEnd(
   computer: { id: string; runningSince?: Date | null },
   reason: ComputerRunEnd,
 ): Promise<void> {
+  if (computer.runningSince === null && reason !== "deleted") return;
   const endedAt = new Date();
   try {
     if (reason === "gone") {
