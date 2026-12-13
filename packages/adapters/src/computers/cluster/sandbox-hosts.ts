@@ -4,6 +4,7 @@ import { createAdapterContext } from "@rakazo/adapter-kit";
 import { ClientError } from "@rakazo/core";
 import type { Prisma, PrismaClient, SandboxHost } from "@rakazo/db";
 import { runAsSystem } from "@rakazo/db";
+import { bestEffort } from "@rakazo/logging";
 import { DockerSandboxProvider } from "../../providers/computer/docker/docker-sandbox.js";
 import { recordClusterEvent } from "./cluster-events.js";
 
@@ -17,14 +18,14 @@ export type HostSecrets = Pick<SecretStore, "put" | "load">;
 const HOST_NAME = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
 const HEALTH_TIMEOUT_MS = 5_000;
 
-export interface SandboxHostInput {
+interface SandboxHostInput {
   name: string;
   supervisorUrl: string;
   token?: string;
   labels?: Record<string, string>;
 }
 
-export interface SandboxHostView {
+interface SandboxHostView {
   name: string;
   supervisorUrl: string;
   labels: Record<string, string>;
@@ -55,11 +56,13 @@ function assertSupervisorUrl(value: string) {
 function labelsOf(value: Prisma.JsonValue): Record<string, string> {
   if (!value || typeof value !== "object" || Array.isArray(value)) return {};
   return Object.fromEntries(
-    Object.entries(value).filter((entry): entry is [string, string] => typeof entry[1] === "string"),
+    Object.entries(value).filter(
+      (entry): entry is [string, string] => typeof entry[1] === "string",
+    ),
   );
 }
 
-export function sandboxHostView(host: SandboxHost & { _count?: { computers: number } }) {
+function sandboxHostView(host: SandboxHost & { _count?: { computers: number } }) {
   return {
     name: host.name,
     supervisorUrl: host.supervisorUrl,
@@ -133,8 +136,13 @@ export async function findSandboxHost(prisma: PrismaClient, name: string) {
 }
 
 /** Removes a host no computer is pinned to. */
-export async function removeSandboxHost(prisma: PrismaClient, name: string, actor: string) {
-  await runAsSystem("an operator removes a sandbox host", async () => {
+export async function removeSandboxHost(
+  deps: { prisma: PrismaClient; secrets: Pick<SecretStore, "delete" | "isRemote"> },
+  name: string,
+  actor: string,
+) {
+  const { prisma } = deps;
+  const removed = await runAsSystem("an operator removes a sandbox host", async () => {
     const host = await findSandboxHost(prisma, name);
     const pinned = await prisma.computer.count({ where: { hostId: host.id } });
     if (pinned > 0)
@@ -144,12 +152,22 @@ export async function removeSandboxHost(prisma: PrismaClient, name: string, acto
       );
     await prisma.sandboxHost.delete({ where: { id: host.id } });
     await recordClusterEvent(prisma, { action: "host.removed", hostName: name, actor });
+    return host;
   });
+  // An inline token went with its row; one kept in a remote store is deleted there too.
+  if (deps.secrets.isRemote(removed.tokenCipher))
+    await bestEffort(
+      "delete a removed sandbox host's token",
+      deps.secrets.delete(removed.tokenCipher, removed.id),
+    );
 }
 
 /** One supervisor client per host, rebuilt when the host's URL or token changes. */
 export class SandboxHostClients {
-  private readonly clients = new Map<string, { version: string; provider: DockerSandboxProvider }>();
+  private readonly clients = new Map<
+    string,
+    { version: string; provider: DockerSandboxProvider }
+  >();
 
   constructor(
     private readonly prisma: PrismaClient,
@@ -182,9 +200,7 @@ export class SandboxHostClients {
       const health = await fetch(`${host.supervisorUrl}/health`, {
         signal: AbortSignal.timeout(HEALTH_TIMEOUT_MS),
       });
-      const bootId = health.ok
-        ? ((await health.json()) as { bootId?: string }).bootId
-        : undefined;
+      const bootId = health.ok ? ((await health.json()) as { bootId?: string }).bootId : undefined;
       const token = await this.secrets.load(host.tokenCipher, host.id);
       const res = await fetch(`${host.supervisorUrl}/diagnostics/egress`, {
         headers: { authorization: `Bearer ${token}` },
@@ -194,7 +210,9 @@ export class SandboxHostClients {
       if (!res.ok) return { error: `the supervisor answered ${res.status}` };
       const report = await res.text();
       if (!/Governed egress/.test(report))
-        return { error: "the supervisor does not govern egress (SANDBOX_COMPUTER_EGRESS=governed)" };
+        return {
+          error: "the supervisor does not govern egress (SANDBOX_COMPUTER_EGRESS=governed)",
+        };
       return { bootId };
     } catch (error) {
       return {

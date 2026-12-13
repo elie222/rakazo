@@ -24,7 +24,7 @@ import type { SandboxHostClients } from "./sandbox-hosts.js";
 export const CLUSTER_KIND = "cluster";
 
 /** Called after a pinned computer's machine changes on its host, to apply egress and log it. */
-export interface ClusterLifecycleHooks {
+interface ClusterLifecycleHooks {
   started?(homeKey: string, ref: ComputerRef): Promise<void>;
   stopped?(homeKey: string, action: "stopped" | "destroyed"): Promise<void>;
 }

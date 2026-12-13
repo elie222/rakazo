@@ -1,4 +1,3 @@
-import type { EgressDestination } from "@rakazo/contracts";
 import type { SandboxHost } from "@rakazo/db";
 import { runAsSystem } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
@@ -6,6 +5,7 @@ import { recordClusterEvent } from "./cluster-events.js";
 import type { ComputerEgressDeps } from "./computer-egress.js";
 import {
   allowComputerEgress,
+  grantDestinations,
   MAX_EGRESS_TTL_SECONDS,
   noteExpiredEgress,
   revokeComputerEgress,
@@ -74,7 +74,7 @@ export async function checkSandboxHost(deps: ComputerEgressDeps, host: SandboxHo
 }
 
 /** Replaces baseline grants close to their end with fresh ones for the same destinations. */
-export async function renewBaselineEgress(deps: ComputerEgressDeps) {
+async function renewBaselineEgress(deps: ComputerEgressDeps) {
   const ending = await runAsSystem("find baseline grants to renew", () =>
     deps.prisma.computerEgressGrant.findMany({
       where: {
@@ -87,7 +87,7 @@ export async function renewBaselineEgress(deps: ComputerEgressDeps) {
   for (const grant of ending) {
     await allowComputerEgress(deps, {
       computerId: grant.computerId,
-      destinations: grant.destinations as EgressDestination[],
+      destinations: grantDestinations(grant),
       ttlSeconds: MAX_EGRESS_TTL_SECONDS,
       source: "baseline",
       dns: grant.dns,

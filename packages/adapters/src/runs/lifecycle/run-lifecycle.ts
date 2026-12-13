@@ -26,12 +26,12 @@ import {
 } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { sanitizedError } from "@rakazo/logging/monitoring";
+import { closeRunEgress } from "../../computers/cluster/cluster.js";
 import {
   routineSleepNotAfter,
   scheduleComputerSleep,
   sleepDeferReason,
 } from "../../computers/computer-idle.js";
-import { closeRunEgress } from "../../computers/cluster/cluster.js";
 import type { ComputerExecutionLease } from "../../computers/computer-lifecycle.js";
 import {
   ComputerBusyError,

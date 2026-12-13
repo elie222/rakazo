@@ -11,8 +11,9 @@ export async function createSandboxProvider(
   opts: SandboxProviderOptions,
 ): Promise<SandboxProvider> {
   if (kind === "") return new NoneSandboxProvider();
-  if (!isKnownSandboxKind(kind)) {
-    throw new Error(`Unknown SANDBOX_PROVIDER "${kind}". Use ${knownSandboxKinds.join(" | ")}.`);
+  if (!isKnownSandboxKind(kind) || computerProviders[kind].placedOnly) {
+    const choices = knownSandboxKinds.filter((known) => !computerProviders[known].placedOnly);
+    throw new Error(`Unknown SANDBOX_PROVIDER "${kind}". Use ${choices.join(" | ")}.`);
   }
   const provider = computerProviders[kind];
   const signedIn = opts.accessToken ? provider.settings?.signIn?.credential : undefined;

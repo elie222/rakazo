@@ -11,6 +11,7 @@ import { Hono } from "hono";
 import { z } from "zod";
 import { computerControlEndpoint, controlDesktop } from "./computer-control.js";
 import { computerGpuMatches, resolveComputerGpu } from "./computer-gpu.js";
+import { computerHomeVolumeFor, homeVolumeMatches } from "./computer-homes.js";
 import {
   computerLocaleFields,
   computerLocaleMatches,
@@ -27,7 +28,6 @@ import {
   computerComputeGpusMatch,
   computerDnsMatches,
   computerHomeStorage,
-  computerHomeVolumeFor,
   computerMountsMatch,
   computerNetworkNameFor,
   computerNetworkOwnerFor,
@@ -35,7 +35,6 @@ import {
   containerNameFor,
   containerNetworkName,
   controlPortPublicationMatches,
-  homeVolumeMatches,
   hostComputerUser,
   resolveSpaceComputerLimit,
   screenPorts,

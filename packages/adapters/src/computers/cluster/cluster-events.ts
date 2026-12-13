@@ -3,7 +3,7 @@ import { runAsSystem } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 
 /** Every change to sandbox hosts, placements, computer lifecycle and egress lands here. */
-export type ClusterEventAction =
+type ClusterEventAction =
   | "host.registered"
   | "host.updated"
   | "host.removed"
@@ -22,7 +22,7 @@ export type ClusterEventAction =
   | "egress.refused"
   | "egress.observed";
 
-export interface ClusterEventInput {
+interface ClusterEventInput {
   action: ClusterEventAction;
   hostName?: string | null;
   botId?: string | null;
@@ -48,7 +48,7 @@ export async function recordClusterEvent(prisma: EventClient, input: ClusterEven
         destinations: (input.destinations ?? undefined) as Prisma.InputJsonValue | undefined,
         actor: input.actor ?? null,
         runId: input.runId ?? null,
-        detail: (input.detail ?? {}) as Prisma.InputJsonValue,
+        facts: (input.detail ?? {}) as Prisma.InputJsonValue,
       },
     }),
   );

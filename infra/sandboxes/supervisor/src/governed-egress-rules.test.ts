@@ -48,8 +48,7 @@ describe("governed egress rules", () => {
       now,
     );
     const rules = restore.split("\n").filter((line) => line.startsWith("-A"));
-    const tail =
-      '-m time --datestop 2026-01-01T00:10:00 -m comment --comment "grant:g1" -j ACCEPT';
+    const tail = '-m time --datestop 2026-01-01T00:10:00 -m comment --comment "grant:g1" -j ACCEPT';
     expect(rules).toEqual([
       `-A RKZ-abc1234 -d 203.0.113.5/32 -p tcp -m multiport --dports 443 ${tail}`,
       `-A RKZ-abc1234 -d 198.51.100.7/32 ${tail}`,

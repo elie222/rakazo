@@ -1,6 +1,6 @@
 import { lookup } from "node:dns/promises";
-import { getLogger } from "@rakazo/logging";
 import type { EgressGrant } from "@rakazo/contracts";
+import { getLogger } from "@rakazo/logging";
 import type Docker from "dockerode";
 import { computerBridgeNameFor } from "./computer-spec.js";
 import { computerDns, docker } from "./context.js";
@@ -225,7 +225,8 @@ export function watchGovernedNames() {
         const changed =
           live.length !== policy.grants.length ||
           names.some(
-            (name) => (resolved.get(name) ?? []).join() !== (policy.resolved.get(name) ?? []).join(),
+            (name) =>
+              (resolved.get(name) ?? []).join() !== (policy.resolved.get(name) ?? []).join(),
           );
         if (changed) await setComputerEgress(botId, live);
       })().catch((error) =>

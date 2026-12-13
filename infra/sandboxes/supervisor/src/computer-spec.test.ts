@@ -20,6 +20,7 @@ import {
 } from "@rakazo/core/node/desktop-runtime";
 import type Docker from "dockerode";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { homeVolumeMatches } from "./computer-homes.js";
 import {
   COMPUTER_IMAGE,
   COMPUTER_IMAGE_CONTEXT_FILES,
@@ -37,7 +38,6 @@ import {
   containerNameFor,
   containerNetworkName,
   controlPortPublicationMatches,
-  homeVolumeMatches,
   hostComputerUser,
   isIpv6NetworkUnavailable,
   isRegistryQualifiedImage,

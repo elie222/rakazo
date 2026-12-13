@@ -15,10 +15,9 @@ export function isEgressIpv4(value: string) {
 const hostnamePattern =
   /^(?=.{1,253}$)(?!-)[a-z0-9-]{1,63}(?<!-)(\.(?!-)[a-z0-9-]{1,63}(?<!-))*\.?$/i;
 
-export function parseEgressHost(value: string):
-  | { kind: "address"; cidr: string }
-  | { kind: "name"; name: string }
-  | undefined {
+export function parseEgressHost(
+  value: string,
+): { kind: "address"; cidr: string } | { kind: "name"; name: string } | undefined {
   const host = value.trim();
   const [address, prefix, ...rest] = host.split("/");
   if (address && isEgressIpv4(address) && rest.length === 0) {
@@ -41,7 +40,7 @@ export const EgressDestinationSchema = z.object({
   protocol: z.enum(["tcp", "udp", "any"]).optional(),
 });
 
-export const EgressGrantSchema = z.object({
+const EgressGrantSchema = z.object({
   id: z.string().regex(/^[A-Za-z0-9_.:-]{1,100}$/),
   destinations: z.array(EgressDestinationSchema).min(1).max(64),
   expiresAt: z.iso.datetime(),

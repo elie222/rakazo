@@ -18,7 +18,7 @@ import { acquireBootLease } from "../computers/computer-control.js";
  * when its owner presses them. Placed computers are each one bot's, so no other bot is waiting.
  */
 
-export interface ClusterLifecycleDeps {
+interface ClusterLifecycleDeps {
   prisma: PrismaClient;
   sandbox: SandboxProvider;
   home: AgentHomeStore;

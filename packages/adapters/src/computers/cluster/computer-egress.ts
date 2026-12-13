@@ -4,7 +4,7 @@ import type { EgressDestination } from "@rakazo/contracts";
 import { EgressDestinationSchema, isEgressIpv4 } from "@rakazo/contracts";
 import { ACTIVE_RUN_STATUSES, ClientError } from "@rakazo/core";
 import type { Computer, ComputerEgressGrant, PrismaClient, SandboxHost } from "@rakazo/db";
-import { runAsSystem } from "@rakazo/db";
+import { readJsonColumn, runAsSystem } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { z } from "zod";
 import { toComputerRef } from "../screens/computer-support.js";
@@ -18,10 +18,10 @@ import type { SandboxHostClients } from "./sandbox-hosts.js";
  * that restarted or missed a change converges on the next one.
  */
 
-export const MIN_EGRESS_TTL_SECONDS = 10;
+const MIN_EGRESS_TTL_SECONDS = 10;
 export const MAX_EGRESS_TTL_SECONDS = 24 * 60 * 60;
 
-export type EgressGrantSource = "operator" | "baseline" | "approval";
+type EgressGrantSource = "operator" | "baseline" | "approval";
 
 export interface ComputerEgressDeps {
   prisma: PrismaClient;
@@ -32,7 +32,22 @@ type PlacedComputer = Computer & { host: SandboxHost | null };
 
 const destinationsSchema = z.array(EgressDestinationSchema).min(1).max(64);
 
-export function parseEgressDestinations(value: unknown): EgressDestination[] {
+const StoredDestinations = z.array(EgressDestinationSchema);
+
+/** A grant's destinations as stored; a row in another shape opens nothing. */
+export function grantDestinations(grant: {
+  id: string;
+  destinations: unknown;
+}): EgressDestination[] {
+  return readJsonColumn(
+    StoredDestinations,
+    grant.destinations,
+    { table: "computer_egress_grants", column: "destinations", id: grant.id },
+    { fallback: [] },
+  );
+}
+
+function parseEgressDestinations(value: unknown): EgressDestination[] {
   const parsed = destinationsSchema.safeParse(value);
   if (!parsed.success)
     throw new ClientError(
@@ -79,7 +94,11 @@ function liveGrantsWhere(computerId: string, now = new Date()) {
 }
 
 function systemContext(computer: Computer, operation: string) {
-  return createAdapterContext({ userId: computer.userId, spaceId: computer.spaceId }, "", operation);
+  return createAdapterContext(
+    { userId: computer.userId, spaceId: computer.spaceId },
+    "",
+    operation,
+  );
 }
 
 /**
@@ -106,7 +125,7 @@ export async function syncComputerEgress(
     ref,
     grants.map((grant) => ({
       id: grant.id,
-      destinations: grant.destinations as EgressDestination[],
+      destinations: grantDestinations(grant),
       expiresAt: grant.expiresAt.toISOString(),
       ...(grant.dns ? { dns: true } : {}),
     })),
@@ -114,7 +133,7 @@ export async function syncComputerEgress(
   );
 }
 
-export interface AllowEgressInput {
+interface AllowEgressInput {
   computerId: string;
   destinations: EgressDestination[];
   ttlSeconds: number;
@@ -249,7 +268,7 @@ export async function revokeComputerEgress(
       botId: await servedBot(deps.prisma, computer),
       computerId: computer.id,
       egressIp: computer.egressIp,
-      destinations: closing.flatMap((grant) => grant.destinations as EgressDestination[]),
+      destinations: closing.flatMap(grantDestinations),
       actor: input.actor,
       runId: input.runId,
       detail: { grantIds: closing.map((grant) => grant.id), reason: input.reason },
@@ -379,6 +398,44 @@ export async function observeComputerEgressIp(
     detail: { echoUrl: url.toString(), previous: computer.egressIp },
   });
   return address;
+}
+
+/**
+ * Whether the computer can open a TCP connection to a destination now: an operator's check that
+ * the host enforces what the control plane granted. Records nothing; it changes nothing.
+ */
+export async function probeComputerEgress(
+  deps: ComputerEgressDeps,
+  input: { computerId: string; destination: string },
+) {
+  const destination = parseEgressDestination(input.destination);
+  const port = destination?.ports?.[0];
+  if (destination.ports?.length !== 1 || !port)
+    throw new ClientError("BAD_REQUEST", "Probe one destination as host:port.");
+  const computer = await loadPlaced(deps.prisma, input.computerId);
+  if (!computer.providerRef) throw new ClientError("CONFLICT", "The computer has not started.");
+  const provider = await deps.hosts.forHost(computer.host!);
+  let exit = -1;
+  for await (const event of provider.execute(
+    toComputerRef(computer),
+    {
+      // bash opens the socket itself, so the probe needs no tool the image might lack.
+      argv: [
+        "timeout",
+        "6",
+        "bash",
+        "-c",
+        'exec 3<>"/dev/tcp/$0/$1"',
+        destination.host,
+        String(port),
+      ],
+      timeoutMs: 15_000,
+    },
+    systemContext(computer, "computer.egress.probe"),
+  )) {
+    if (event.type === "exit") exit = event.code;
+  }
+  return { reachable: exit === 0, host: computer.host!.name };
 }
 
 /** The computer's grants as recorded, and the rules its host enforces now. */

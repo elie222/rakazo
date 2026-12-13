@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import {
   allowComputerEgress,
+  checkSandboxHost,
   createAgentHomeStore,
   createRunSandbox,
   GraphileJobPublisher,
@@ -13,19 +14,20 @@ import {
   parseEgressDestination,
   placeBot,
   placedComputerOf,
+  probeComputerEgress,
+  RemoteDiskAgentHomeStore,
+  RunJobPublisher,
+  RunStarter,
   readClusterEvents,
   readComputerEgress,
   registerSandboxHost,
-  RemoteDiskAgentHomeStore,
   removeSandboxHost,
   revokeComputerEgress,
-  RunJobPublisher,
-  RunStarter,
-  checkSandboxHost,
-  sandboxHostsOf,
   SandboxHostClients,
+  sandboxHostsOf,
 } from "@rakazo/adapters";
 import { createThreadEvents, runAsSystem } from "@rakazo/db";
+import { bestEffort } from "@rakazo/logging";
 import { z } from "zod";
 import {
   destroyPlacedComputer,
@@ -82,7 +84,10 @@ async function openClusterRuntime(context: AdminContext) {
   };
 }
 
-async function withRuntime<T>(context: AdminContext, work: (runtime: ClusterRuntime) => Promise<T>) {
+async function withRuntime<T>(
+  context: AdminContext,
+  work: (runtime: ClusterRuntime) => Promise<T>,
+) {
   const runtime = await openClusterRuntime(context);
   try {
     return await work(runtime);
@@ -131,7 +136,7 @@ function parseLabels(words: readonly string[]) {
   return labels;
 }
 
-export const clusterHostAddCommand: AdminCommand = {
+const clusterHostAddCommand: AdminCommand = {
   path: ["cluster", "host", "add"],
   usage: "<name> <supervisor-url> [label=value...] --token-stdin",
   flags: ["token-stdin"],
@@ -155,7 +160,7 @@ export const clusterHostAddCommand: AdminCommand = {
   },
 };
 
-export const clusterHostListCommand: AdminCommand = {
+const clusterHostListCommand: AdminCommand = {
   path: ["cluster", "host", "list"],
   usage: "",
   flags: [],
@@ -176,7 +181,7 @@ export const clusterHostListCommand: AdminCommand = {
         },
 };
 
-export const clusterHostCheckCommand: AdminCommand = {
+const clusterHostCheckCommand: AdminCommand = {
   path: ["cluster", "host", "check"],
   usage: "",
   flags: [],
@@ -192,7 +197,10 @@ export const clusterHostCheckCommand: AdminCommand = {
             context.prisma.sandboxHost.findMany({ orderBy: { name: "asc" } }),
           );
           const statuses = await Promise.all(
-            hosts.map(async (host) => ({ name: host.name, status: await checkSandboxHost(deps, host) })),
+            hosts.map(async (host) => ({
+              name: host.name,
+              status: await checkSandboxHost(deps, host),
+            })),
           );
           return result(statuses.map((host) => `${host.name}\t${host.status}`).join("\n"), {
             hosts: statuses,
@@ -200,7 +208,7 @@ export const clusterHostCheckCommand: AdminCommand = {
         },
 };
 
-export const clusterHostRemoveCommand: AdminCommand = {
+const clusterHostRemoveCommand: AdminCommand = {
   path: ["cluster", "host", "remove"],
   usage: "<name>",
   flags: [],
@@ -208,12 +216,12 @@ export const clusterHostRemoveCommand: AdminCommand = {
     !name || extra.length
       ? null
       : async (context) => {
-          await removeSandboxHost(context.prisma, name, OPERATOR);
+          await removeSandboxHost(context, name, OPERATOR);
           return result(`Host ${name} removed.`, { name });
         },
 };
 
-export const clusterPlaceCommand: AdminCommand = {
+const clusterPlaceCommand: AdminCommand = {
   path: ["cluster", "place"],
   usage: "<bot> <host>",
   flags: [],
@@ -233,7 +241,7 @@ export const clusterPlaceCommand: AdminCommand = {
           }),
 };
 
-export const clusterStatusCommand: AdminCommand = {
+const clusterStatusCommand: AdminCommand = {
   path: ["cluster", "status"],
   usage: "[--live]",
   flags: ["live"],
@@ -242,17 +250,30 @@ export const clusterStatusCommand: AdminCommand = {
       ? null
       : async (context) => {
           const placements = await listPlacements(
-            { prisma: context.prisma, hosts: new SandboxHostClients(context.prisma, context.secrets) },
+            {
+              prisma: context.prisma,
+              hosts: new SandboxHostClients(context.prisma, context.secrets),
+            },
             { live: flags.live },
           );
           const at = new Date().toISOString();
           const lines = placements.map((row) =>
-            [row.botName, row.host, row.computerId, row.state, row.egressIp ?? "-", `${row.liveGrants} grant(s)`].join("\t"),
+            [
+              row.botName,
+              row.host,
+              row.computerId,
+              row.state,
+              row.egressIp ?? "-",
+              `${row.liveGrants} grant(s)`,
+            ].join("\t"),
           );
-          return result([`# ${at}`, "bot\thost\tcomputer\tstate\tegress-ip\tegress", ...lines].join("\n"), {
-            at,
-            placements,
-          });
+          return result(
+            [`# ${at}`, "bot\thost\tcomputer\tstate\tegress-ip\tegress", ...lines].join("\n"),
+            {
+              at,
+              placements,
+            },
+          );
         },
 };
 
@@ -276,11 +297,11 @@ function lifecycleCommand(
   };
 }
 
-export const clusterStartCommand = lifecycleCommand("start", startPlacedComputer);
-export const clusterStopCommand = lifecycleCommand("stop", stopPlacedComputer);
-export const clusterDestroyCommand = lifecycleCommand("destroy", destroyPlacedComputer);
+const clusterStartCommand = lifecycleCommand("start", startPlacedComputer);
+const clusterStopCommand = lifecycleCommand("stop", stopPlacedComputer);
+const clusterDestroyCommand = lifecycleCommand("destroy", destroyPlacedComputer);
 
-export const clusterEgressAllowCommand: AdminCommand = {
+const clusterEgressAllowCommand: AdminCommand = {
   path: ["cluster", "egress", "allow"],
   usage: "<bot> <ttl-seconds> <destination...> [--dns]",
   flags: ["dns"],
@@ -299,16 +320,19 @@ export const clusterEgressAllowCommand: AdminCommand = {
           actor: OPERATOR,
           dns: flags.dns,
         });
-        return result(`Opened for ${bot.name} until ${grant.expiresAt.toISOString()} (${grant.id}).`, {
-          botId: bot.id,
-          grantId: grant.id,
-          expiresAt: grant.expiresAt.toISOString(),
-        });
+        return result(
+          `Opened for ${bot.name} until ${grant.expiresAt.toISOString()} (${grant.id}).`,
+          {
+            botId: bot.id,
+            grantId: grant.id,
+            expiresAt: grant.expiresAt.toISOString(),
+          },
+        );
       });
   },
 };
 
-export const clusterEgressRevokeCommand: AdminCommand = {
+const clusterEgressRevokeCommand: AdminCommand = {
   path: ["cluster", "egress", "revoke"],
   usage: "<bot> [grant-id]",
   flags: [],
@@ -328,7 +352,7 @@ export const clusterEgressRevokeCommand: AdminCommand = {
           }),
 };
 
-export const clusterEgressShowCommand: AdminCommand = {
+const clusterEgressShowCommand: AdminCommand = {
   path: ["cluster", "egress", "show"],
   usage: "<bot>",
   flags: [],
@@ -351,7 +375,10 @@ export const clusterEgressShowCommand: AdminCommand = {
               enforced && "rules" in enforced ? enforced.rules : enforced ? [enforced.error] : [];
             return result(
               [
-                ...view.map((grant) => `${grant.id}\t${grant.source}\t${JSON.stringify(grant.destinations)}\tuntil ${grant.expiresAt}`),
+                ...view.map(
+                  (grant) =>
+                    `${grant.id}\t${grant.source}\t${JSON.stringify(grant.destinations)}\tuntil ${grant.expiresAt}`,
+                ),
                 "# enforced on host:",
                 ...rules,
               ].join("\n"),
@@ -360,7 +387,7 @@ export const clusterEgressShowCommand: AdminCommand = {
           }),
 };
 
-export const clusterEgressObserveCommand: AdminCommand = {
+const clusterEgressObserveCommand: AdminCommand = {
   path: ["cluster", "egress", "observe"],
   usage: "<bot> <echo-url>",
   flags: [],
@@ -376,7 +403,32 @@ export const clusterEgressObserveCommand: AdminCommand = {
               echoUrl,
               actor: OPERATOR,
             });
-            return result(`${bot.name} egresses from ${address}.`, { botId: bot.id, egressIp: address });
+            return result(`${bot.name} egresses from ${address}.`, {
+              botId: bot.id,
+              egressIp: address,
+            });
+          }),
+};
+
+const clusterEgressProbeCommand: AdminCommand = {
+  path: ["cluster", "egress", "probe"],
+  usage: "<bot> <host:port>",
+  flags: [],
+  parse: ([botRef, destination, ...extra]) =>
+    !botRef || !destination || extra.length
+      ? null
+      : (context) =>
+          withRuntime(context, async (runtime) => {
+            const bot = await resolveBot(context, botRef);
+            const computer = await placedComputerOf(context.prisma, bot.id);
+            const probe = await probeComputerEgress(runtime, {
+              computerId: computer.id,
+              destination,
+            });
+            return result(
+              `${bot.name} -> ${destination}: ${probe.reachable ? "REACHABLE" : "BLOCKED"}`,
+              { botId: bot.id, destination, ...probe },
+            );
           }),
 };
 
@@ -399,7 +451,7 @@ function eventJson(event: Awaited<ReturnType<typeof readClusterEvents>>[number])
   return { ...event, seq: event.seq.toString(), at: event.at.toISOString() };
 }
 
-export const clusterEventsCommand: AdminCommand = {
+const clusterEventsCommand: AdminCommand = {
   path: ["cluster", "events"],
   usage: "[after-seq] [--follow]",
   flags: ["follow"],
@@ -419,7 +471,9 @@ export const clusterEventsCommand: AdminCommand = {
       // Follow: print as the log grows, woken by its NOTIFY rather than by polling.
       const print = (events: typeof first) => {
         for (const event of events)
-          process.stdout.write(`${flags.json ? JSON.stringify(eventJson(event)) : eventLine(event)}\n`);
+          process.stdout.write(
+            `${flags.json ? JSON.stringify(eventJson(event)) : eventLine(event)}\n`,
+          );
       };
       print(first);
       const client = await context.pool.connect();
@@ -433,7 +487,10 @@ export const clusterEventsCommand: AdminCommand = {
         process.once("SIGTERM", resolve);
         context.signal.addEventListener("abort", () => resolve(), { once: true });
       });
-      await client.query("UNLISTEN cluster_events").catch(() => undefined);
+      await bestEffort(
+        "stop following the cluster event log",
+        client.query("UNLISTEN cluster_events"),
+      );
       client.release();
       return result("", {});
     };
@@ -461,7 +518,7 @@ const FleetSchema = z.object({
   ),
 });
 
-export const clusterApplyCommand: AdminCommand = {
+const clusterApplyCommand: AdminCommand = {
   path: ["cluster", "apply"],
   usage: "<fleet.json>",
   flags: [],
@@ -529,7 +586,10 @@ export const clusterApplyCommand: AdminCommand = {
             }
             return result(
               applied
-                .map((entry) => `${entry.bot}\t${entry.host}\tplaced:${entry.placed}\tbaseline:${entry.baselineChanged}`)
+                .map(
+                  (entry) =>
+                    `${entry.bot}\t${entry.host}\tplaced:${entry.placed}\tbaseline:${entry.baselineChanged}`,
+                )
                 .join("\n"),
               { applied },
             );
@@ -541,6 +601,7 @@ export const CLUSTER_COMMANDS: readonly AdminCommand[] = [
   clusterDestroyCommand,
   clusterEgressAllowCommand,
   clusterEgressObserveCommand,
+  clusterEgressProbeCommand,
   clusterEgressRevokeCommand,
   clusterEgressShowCommand,
   clusterEventsCommand,

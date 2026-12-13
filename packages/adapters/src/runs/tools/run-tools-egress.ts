@@ -1,7 +1,10 @@
 import { ClientError } from "@rakazo/core";
 import { z } from "zod";
 import { sandboxHostsOf } from "../../computers/cluster/cluster.js";
-import { allowComputerEgress, parseEgressDestination } from "../../computers/cluster/computer-egress.js";
+import {
+  allowComputerEgress,
+  parseEgressDestination,
+} from "../../computers/cluster/computer-egress.js";
 import type { ToolHandler } from "./run-tool-gate.js";
 
 const requestEgressArgs = z.object({
@@ -20,9 +23,11 @@ export const requestEgress: ToolHandler = async (ctx, call) => {
   if (!input.success) return call.finish({ error: "Give destinations, minutes and a reason." });
   const hosts = sandboxHostsOf(ctx.deps.sandbox);
   const computer = ctx.bot.computer;
-  if (!hosts || !computer) return call.finish({ error: "This computer's network is not governed." });
+  if (!hosts || !computer)
+    return call.finish({ error: "This computer's network is not governed." });
   const effectId = call.applied?.effect.id;
-  if (!effectId) return call.finish({ error: "Opening network access needs the owner's approval." });
+  if (!effectId)
+    return call.finish({ error: "Opening network access needs the owner's approval." });
   try {
     const { grant, created } = await allowComputerEgress(
       { prisma: ctx.deps.prisma, hosts },

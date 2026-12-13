@@ -25,8 +25,8 @@ import {
   DesktopSandboxProvider,
 } from "../../providers/computer/desktop/desktop-sandbox.js";
 import type { RemoteDiskAgentHomeStore } from "../../storage/home-remote-disk.js";
-import { cancelComputerRunWork, providerKeepsHome } from "../computer-idle.js";
 import { withSandboxHosts } from "../cluster/cluster.js";
+import { cancelComputerRunWork, providerKeepsHome } from "../computer-idle.js";
 import { computerProviderDescriptor } from "../computer-provider-registry.js";
 import { manageComputerWorkspaceDirectories } from "../computer-workspace.js";
 import { HostComputerSandbox } from "../host/host-computer-sandbox.js";

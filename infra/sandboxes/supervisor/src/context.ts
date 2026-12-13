@@ -7,6 +7,7 @@ import { loadRootEnv } from "@rakazo/core/node/load-root-env";
 import { resolveSupervisorToken } from "@rakazo/core/node/secrets-guard";
 import Docker from "dockerode";
 import { resolveComputerGpu } from "./computer-gpu.js";
+import { resolveComputerHomes } from "./computer-homes.js";
 import { computerImageEnsurer } from "./computer-image.js";
 import {
   assertComputerMountSources,
@@ -15,7 +16,6 @@ import {
   resolveComputerComputeGpus,
   resolveComputerDns,
   resolveComputerEgressMode,
-  resolveComputerHomes,
   resolveComputerMounts,
   resolveScreenNetworkMode,
   resolveTeamScreenLimit,
@@ -48,8 +48,7 @@ if (computerEgressSetting === "governed" && screenNetworkMode === "internal") {
 // servers, so governed computers always name them: their lookups then leave through the
 // computer's network, where the control plane's grants decide whether they get out.
 export const computerDns =
-  resolveComputerDns() ??
-  (computerEgressSetting === "governed" ? GOVERNED_DEFAULT_DNS : undefined);
+  resolveComputerDns() ?? (computerEgressSetting === "governed" ? GOVERNED_DEFAULT_DNS : undefined);
 export const computerHomes = resolveComputerHomes();
 export const computerSubnets = resolveComputerSubnets();
 export const computerComputeGpus = resolveComputerComputeGpus();

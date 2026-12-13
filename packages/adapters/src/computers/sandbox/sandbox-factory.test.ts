@@ -180,9 +180,11 @@ describe("createSandboxProvider", () => {
 
   it("accepts only sandbox kinds, including none", async () => {
     expect(knownSandboxKinds).toContain("none");
-    for (const kind of knownSandboxKinds) {
+    for (const kind of knownSandboxKinds.filter((known) => known !== "cluster")) {
       await expect(createSandboxProvider(kind, {})).resolves.toBeDefined();
     }
+    // Placed computers come from a sandbox host, never from the deployment's setting.
+    await expect(createSandboxProvider("cluster", {})).rejects.toThrow(/Unknown SANDBOX_PROVIDER/);
     await expect(createSandboxProvider("not-a-provider", {})).rejects.toThrow(
       /Unknown SANDBOX_PROVIDER/,
     );

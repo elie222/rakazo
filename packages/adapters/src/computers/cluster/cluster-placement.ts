@@ -16,7 +16,7 @@ import { findSandboxHost } from "./sandbox-hosts.js";
  * on their host and are not copied between hosts.
  */
 
-export interface PlacementDeps {
+interface PlacementDeps {
   prisma: PrismaClient;
   sandbox: SandboxProvider;
   hosts: SandboxHostClients;
@@ -53,7 +53,11 @@ export async function placeBot(
     });
     if (!bot) throw new ClientError("NOT_FOUND", "No such bot.");
     const current = bot.computer;
-    if (current?.scope === "dedicated" && current.kind === CLUSTER_KIND && current.hostId === host.id)
+    if (
+      current?.scope === "dedicated" &&
+      current.kind === CLUSTER_KIND &&
+      current.hostId === host.id
+    )
       return { computerId: current.id, changed: false };
     await assertIdle(deps.prisma, bot.id);
 
@@ -119,9 +123,9 @@ export async function placeBot(
   });
 }
 
-export type PlacementState = "running" | "stopped" | "booting" | "unavailable" | string;
+type PlacementState = "running" | "stopped" | "booting" | "unavailable" | string;
 
-export interface PlacementView {
+interface PlacementView {
   botId: string;
   botName: string;
   host: string;
@@ -156,7 +160,8 @@ export async function listPlacements(
   return Promise.all(
     computers.map(async (computer) => {
       const bot = computer.bots[0];
-      let state: PlacementState = computer.host!.status === "unavailable" ? "unavailable" : computer.state;
+      let state: PlacementState =
+        computer.host!.status === "unavailable" ? "unavailable" : computer.state;
       if (options.live && state !== "unavailable" && computer.providerRef) {
         const provider = await deps.hosts.forHost(computer.host!);
         const context = createAdapterContext(

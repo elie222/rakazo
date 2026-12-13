@@ -2642,7 +2642,7 @@ model ClusterEvent {
   destinations Json?
   actor        String?
   runId        String?
-  detail       Json     @default("{}")
+  facts        Json     @default("{}")
 
   @@index([computerId, seq])
   @@index([botId, seq])

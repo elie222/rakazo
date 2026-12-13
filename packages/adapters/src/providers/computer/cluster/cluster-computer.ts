@@ -18,6 +18,7 @@ export const clusterComputer: ComputerProviderDefinition = {
     serverOwnsStoredTeamHome: true,
     storedHomeIsBackup: false,
   },
+  placedOnly: true,
   async create() {
     throw new Error("Cluster computers are started on the sandbox host their bot is placed on");
   },
