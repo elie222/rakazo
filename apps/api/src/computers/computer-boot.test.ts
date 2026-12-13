@@ -192,11 +192,18 @@ describe("computer boot", () => {
       { describe: () => ({ id: "test" }) } as never,
       { load: async () => ({ provider: "test", mountTokenId: "active" }) } as never,
     );
-    await recordUnavailableSandbox(
-      { ...deps, home },
-      { id: "computer-1", homeKey: "home", providerRef: "box", updatedAt: new Date() },
-      new SandboxPausedError("paused"),
-    );
+    for (const runningSince of [new Date(), null])
+      await recordUnavailableSandbox(
+        { ...deps, home },
+        {
+          id: "computer-1",
+          homeKey: "home",
+          providerRef: "box",
+          updatedAt: new Date(),
+          runningSince,
+        },
+        new SandboxPausedError("paused"),
+      );
     expect(updateMany).toHaveBeenCalledWith({
       where: expect.objectContaining({ homeDiskMountTokenId: "active" }),
       data: { runningSince: null },

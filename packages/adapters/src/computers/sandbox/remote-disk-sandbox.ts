@@ -414,7 +414,8 @@ export class RemoteDiskSandbox implements SandboxProvider {
         // or an unmounted guest whose local workspace is still live.
         const awake = await this.isSandboxAwake(computer, context, true);
         // A sleeping guest can still have buffered writes. Keep its credential through
-        // resume, until a normal awake stop can flush and unmount it.
+        // resume, until a normal awake stop can flush and unmount it. No timeout
+        // can establish that those writes reached the disk.
         deferRevoke = !awake;
         if (awake && (await this.isMountedForTeardown(computer, context))) {
           await this.unmountWorkspace(computer, context, false);

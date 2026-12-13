@@ -4090,6 +4090,33 @@ describe("computer replacement", () => {
     expect(prisma.run.findFirst).not.toHaveBeenCalled();
   });
 
+  it("keeps a parked lease for retry if Reset cannot destroy the guest", async () => {
+    const destroy = vi.fn().mockRejectedValue(new Error("provider unavailable"));
+    const updateMany = vi.fn().mockResolvedValue({ count: 1 });
+    const prisma = {
+      $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => fn(prisma)),
+      $queryRaw: vi.fn(async () => []),
+      space: { findUnique: vi.fn(async () => null) },
+      computer: {
+        findUniqueOrThrow: vi.fn().mockResolvedValue(
+          idleTakeoverComputer({
+            state: "suspended",
+            controlHolder: "none",
+            controlLeaseExpiresAt: new Date(0),
+          }),
+        ),
+        updateMany,
+      },
+      run: { findFirst: vi.fn().mockResolvedValue(null) },
+    } as unknown as PrismaClient;
+    await expect(
+      replaceComputer(replaceDeps(prisma, { destroy }), "computer-1", "reset", context),
+    ).rejects.toThrow("provider unavailable");
+    expect(updateMany).toHaveBeenLastCalledWith(
+      expect.objectContaining({ data: { state: "suspended" } }),
+    );
+  });
+
   it("hands an idle takeover back only as part of the reset claim", async () => {
     const setScreenControl = vi.fn().mockRejectedValue(new Error("provider unavailable"));
     const destroy = vi.fn();

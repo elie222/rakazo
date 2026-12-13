@@ -74,9 +74,10 @@ export async function switchBotComputer(
     if (bot.computer.scope === "dedicated" && bot.computer.providerRef) {
       const context = createAdapterContext(actor, bot.id, "computer.switch");
       const ref = toComputerRef(bot.computer);
-      if (bot.computer.state === "running") {
-        await checkpointAndStopComputer(deps, bot.computer, ref, context);
-      }
+      const reason =
+        bot.computer.state === "running"
+          ? await checkpointAndStopComputer(deps, bot.computer, ref, context)
+          : null;
       await expireComputerExecutionLeases(deps.prisma, {
         computerId: bot.computer.id,
         botId: bot.id,
@@ -85,7 +86,7 @@ export async function switchBotComputer(
         where: { id: bot.computer.id },
         data: stoppedComputer({ machine: "kept", control: "release" }),
       });
-      await recordComputerRunEnd(deps.prisma, bot.computer, "stopped");
+      if (reason) await recordComputerRunEnd(deps.prisma, bot.computer, reason);
       await endTeachingWithLease(deps, actor.spaceId, bot.computer.controlLeaseId);
     }
     return { bot: await deps.repos.setBotComputer(actor, bot.id, mode), switched: true };

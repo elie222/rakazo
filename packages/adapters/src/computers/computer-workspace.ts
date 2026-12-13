@@ -652,22 +652,23 @@ export async function checkpointAndStopComputer(
   computerRecord: { id: string; homeKey: string; scope: string; spaceId: string },
   computer: ComputerRef,
   context: AdapterContext,
-  onStop?: (alreadyPaused: boolean) => void,
-): Promise<void> {
+  onStop?: () => void,
+): Promise<"gone" | "stopped"> {
   let paused = false;
   try {
     await checkpointAndRecordComputerWorkspace(deps, computerRecord, computer, context);
   } catch (error) {
     if (isSandboxDamagedError(error)) {
-      onStop?.(false);
+      onStop?.();
       await deps.sandbox.stop(computer, context, { discardUnsaved: true });
-      return;
+      return "stopped";
     }
     if (!isSandboxPausedError(error)) throw error;
     paused = true;
   }
-  onStop?.(paused);
+  onStop?.();
   await deps.sandbox.stop(computer, context);
+  return paused ? "gone" : "stopped";
 }
 
 /** Writes one exported file; a streamed one goes to disk chunk by chunk. */

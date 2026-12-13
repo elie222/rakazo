@@ -627,6 +627,18 @@ export async function sleepComputerIfIdle(
         : checkpointedAt,
   });
 
+  const clearGone = async () => {
+    // Nothing is left to checkpoint or stop. Retrying would fail the same way every idle
+    // window, so clear the dead ref and let the next use boot from the last saved revision.
+    const cleared = await deps.prisma.computer.updateMany({
+      where: ownClaim(),
+      data: stoppedComputer({ machine: "gone", control: "release" }),
+    });
+    if (cleared.count === 1) {
+      await recordComputerRunEnd(deps.prisma, computer, "gone");
+      await endTeachingWithLease(deps, computer.spaceId, computer.controlLeaseId);
+    }
+  };
   // Read beside the save so the warning and the next run's note show what the last run left,
   // including when the save fails because build output outgrew it.
   const disk = measureComputerDisk(deps.sandbox, ref, ctx).then((measured) =>
@@ -664,19 +676,7 @@ export async function sleepComputerIfIdle(
       return;
     }
   } catch (error) {
-    if (isSandboxGoneError(error)) {
-      // Nothing is left to checkpoint or stop. Retrying would fail the same way every idle
-      // window, so clear the dead ref and let the next use boot from the last saved revision.
-      const cleared = await deps.prisma.computer.updateMany({
-        where: ownClaim(),
-        data: stoppedComputer({ machine: "gone", control: "release" }),
-      });
-      if (cleared.count === 1) {
-        await recordComputerRunEnd(deps.prisma, computer, "gone");
-        await endTeachingWithLease(deps, computer.spaceId, computer.controlLeaseId);
-      }
-      return;
-    }
+    if (isSandboxGoneError(error)) return clearGone();
     if (isSandboxPausedError(error)) {
       paused = true;
       // Finish the stop. A sleeping guest keeps its mount token until it can flush.
@@ -778,10 +778,12 @@ export async function sleepComputerIfIdle(
     try {
       await stop(damaged);
     } catch (error) {
-      if (paused || damaged || !limitReached || !cannotStop(error)) throw error;
+      if (isSandboxGoneError(error) || paused || damaged || !limitReached || !cannotStop(error))
+        throw error;
       await stop(true);
     }
   } catch (error) {
+    if (isSandboxGoneError(error)) return clearGone();
     const kept = await deps.prisma.computer.updateMany({
       where: ownClaim(),
       data: { ...(await disk), state: "running" },

@@ -1441,7 +1441,13 @@ export async function replaceComputer(
     existing.controlHolder === "user" &&
     existing.controlBotId === botId &&
     holdsUserControl(existing, context.userId);
-  if (!handBackIdleTakeover && existing.controlLeaseId && !hasActiveComputerControl(existing)) {
+  const retained = mode !== "update" && revokeOnResume(existing) && existing.state !== "booting";
+  if (
+    !retained &&
+    !handBackIdleTakeover &&
+    existing.controlLeaseId &&
+    !hasActiveComputerControl(existing)
+  ) {
     const expired = await expireComputerControl(deps, existing.id, existing.controlLeaseId);
     existing = await deps.prisma.computer.findUniqueOrThrow({ where: { id: computerId } });
     // Failed provider revoke keeps the lease for retry; do not wipe it and continue reset.
@@ -1715,11 +1721,13 @@ export async function replaceComputer(
     return provisionComputer(deps, computerId, context, controlHolder, onProgress);
   } catch (error) {
     const failedState: ComputerState =
-      previousState === "quarantined"
-        ? "quarantined"
-        : previousState === "running" && !tornDown
-          ? "running"
-          : "error";
+      retained && (previousState === "stopped" || previousState === "suspended")
+        ? previousState
+        : previousState === "quarantined"
+          ? "quarantined"
+          : previousState === "running" && !tornDown
+            ? "running"
+            : "error";
     await deps.prisma.computer
       .updateMany({
         where: {

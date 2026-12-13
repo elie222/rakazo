@@ -150,6 +150,32 @@ export function computerRoutes(ctx: RouterContext) {
   // Routes that start or change the computer make a member's own on first use; reads do not.
   const computerBot = (actor: Actor, botId: string) =>
     getComputerBot(deps, actor, botId, { create: true });
+  async function recordFailure(
+    actor: Actor,
+    botId: string,
+    computer: NonNullable<Awaited<ReturnType<typeof computerBot>>["computer"]>,
+    error: unknown,
+  ) {
+    const result = await recordUnavailableSandbox(deps, computer, error);
+    if (result !== "stale" || !isSandboxPausedError(error)) return result;
+    // A heartbeat can move updatedAt. Recheck the same guest once in case another Start won.
+    const current = (await getComputerBot(deps, actor, botId)).computer;
+    if (
+      !current ||
+      current.id !== computer.id ||
+      current.state !== "running" ||
+      !current.providerRef ||
+      current.providerRef !== computer.providerRef ||
+      current.kind !== computer.kind
+    )
+      return "stale";
+    const ref = await wakeableComputerRef(deps.prisma, current);
+    const paused = await bestEffort(
+      "check for provider pause",
+      deps.sandbox.isStopped?.(ref, computerContext(actor, botId, "boot")),
+    );
+    return paused ? recordUnavailableSandbox(deps, current, error) : "stale";
+  }
   return {
     computer: {
       status: authed.computer.status.handler(async ({ context, input }) =>
@@ -172,22 +198,8 @@ export function computerRoutes(ctx: RouterContext) {
             scheduleComputerSleep(deps.jobs, bot.computer.id);
             return computerStatus(deps, context.actor, input.botId);
           } catch (error) {
-            const result = await recordUnavailableSandbox(deps, bot.computer, error);
-            if (result === "stale") {
-              // A heartbeat may have moved updatedAt, or another Start already won.
-              const current = (await getComputerBot(deps, context.actor, bot.id)).computer;
-              if (
-                !current ||
-                current.id !== bot.computer.id ||
-                current.state !== "running" ||
-                current.providerRef !== bot.computer.providerRef ||
-                current.kind !== bot.computer.kind ||
-                !isSandboxPausedError(error) ||
-                !(await paused()) ||
-                (await recordUnavailableSandbox(deps, current, error)) === "stale"
-              )
-                return computerStatus(deps, context.actor, input.botId);
-            }
+            if ((await recordFailure(context.actor, bot.id, bot.computer, error)) === "stale")
+              return computerStatus(deps, context.actor, input.botId);
           }
         }
         const manualRunId = `boot:${randomUUID()}`;
@@ -290,10 +302,10 @@ export function computerRoutes(ctx: RouterContext) {
                 stopping = true;
                 await deps.sandbox.stop(ref, ctx);
               } else {
-                await checkpointAndStopComputer(deps, bot.computer, ref, ctx, (alreadyPaused) => {
-                  paused = alreadyPaused;
-                  stopping = true;
-                });
+                paused =
+                  (await checkpointAndStopComputer(deps, bot.computer, ref, ctx, () => {
+                    stopping = true;
+                  })) === "gone";
               }
             } catch (error) {
               // The sandbox is already gone: nothing left to checkpoint or stop.
@@ -767,7 +779,7 @@ export function computerRoutes(ctx: RouterContext) {
             ),
           )
           .catch(async (error: unknown) => {
-            await recordUnavailableSandbox(deps, computer, error);
+            await recordFailure(context.actor, bot.id, computer, error);
             return null;
           });
         if (!session) return { url: null };
@@ -824,7 +836,7 @@ export function computerRoutes(ctx: RouterContext) {
             if (error instanceof ComputerScreenUnavailableError) {
               throw new ClientError("CONFLICT", error.message);
             }
-            await recordUnavailableSandbox(deps, computer, error);
+            await recordFailure(context.actor, bot.id, computer, error);
             return null;
           });
         if (!session?.url) return { url: null };
@@ -887,7 +899,7 @@ export function computerRoutes(ctx: RouterContext) {
           )
           .catch(async (error: unknown) => {
             if (isSandboxGoneError(error) || isSandboxPausedError(error))
-              await recordUnavailableSandbox(deps, computer, error);
+              await recordFailure(context.actor, bot.id, computer, error);
             else getLogger().warn("computer.preview_failed", { error });
             return null;
           });

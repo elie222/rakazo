@@ -21,6 +21,7 @@ import {
   releaseComputerControlLease,
   releaseComputerExecutionLease,
   replaceComputer,
+  revokeOnResume,
   sandboxKindCapabilities,
   scheduleComputerControlExpiry,
   scheduleComputerSleep,
@@ -158,7 +159,10 @@ export async function computerStatus(
   ]);
   const status = toComputerStatus(botId, computer, work, shared, actor.userId);
   const otherBotControls = status.controlHolder === "user" && status.controlBotId !== botId;
-  const revokePending = bot.computer?.controlLeaseId && status.controlHolder !== "user";
+  const revokePending =
+    bot.computer?.controlLeaseId &&
+    status.controlHolder !== "user" &&
+    !revokeOnResume(bot.computer);
   return repairWork || otherBotControls || revokePending
     ? { ...status, repairBlocked: true }
     : status;

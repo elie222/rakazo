@@ -615,7 +615,11 @@ describe("sandbox idle", () => {
     const savedAt = new Date("2026-01-01T00:00:00.000Z");
 
     it("is marked suspended without being started when nothing changed since its save", async () => {
-      const harness = idleHarness({ stoppedAtProvider: true, homeRevisionAt: savedAt });
+      const harness = idleHarness({
+        stoppedAtProvider: true,
+        homeRevisionAt: savedAt,
+        runningSince: savedAt,
+      });
 
       await sleepComputerIfIdle(harness.deps, harness.computer.id);
 
@@ -940,7 +944,11 @@ describe("sandbox idle", () => {
 
   it("keeps the disk when the provider has paused before the first save", async () => {
     const paused = new SandboxPausedError("paused");
-    const harness = idleHarness({ probeError: paused, exportError: paused });
+    const harness = idleHarness({
+      probeError: paused,
+      exportError: paused,
+      runningSince: new Date(0),
+    });
     await sleepComputerIfIdle(harness.deps, harness.computer.id);
     expect(goneRuns(harness)).toEqual([harness.computer.id]);
     expect(harness.computer.state).toBe("suspended");
@@ -949,11 +957,28 @@ describe("sandbox idle", () => {
     expect(harness.jobs.enqueue).not.toHaveBeenCalled();
   });
 
+  it("clears a paused guest that disappears during stop", async () => {
+    const paused = new SandboxPausedError("paused");
+    const harness = idleHarness({
+      probeError: paused,
+      exportError: paused,
+      runningSince: new Date(0),
+    });
+    harness.sandbox.stop.mockRejectedValueOnce(
+      Object.assign(new Error("gone"), { name: "SandboxNotFoundError" }),
+    );
+    await sleepComputerIfIdle(harness.deps, harness.computer.id);
+    expect(harness.computer.state).toBe("stopped");
+    expect(harness.computer.providerRef).toBeNull();
+    expect(goneRuns(harness)).toEqual([harness.computer.id]);
+    expect(harness.jobs.enqueue).not.toHaveBeenCalled();
+  });
+
   it("stops a computer whose sandbox is gone instead of retrying the checkpoint", async () => {
     const gone = Object.assign(new Error("Paused sandbox computer not found"), {
       name: "SandboxNotFoundError",
     });
-    const harness = idleHarness({ exportError: gone });
+    const harness = idleHarness({ exportError: gone, runningSince: new Date(0) });
 
     await sleepComputerIfIdle(harness.deps, harness.computer.id);
 
@@ -988,7 +1013,7 @@ describe("sandbox idle", () => {
   });
 
   it("ends the computer's run when idle shutdown suspends it", async () => {
-    const harness = idleHarness();
+    const harness = idleHarness({ runningSince: new Date(Date.now() - 60_000) });
 
     await sleepComputerIfIdle(harness.deps, harness.computer.id);
 
@@ -1005,7 +1030,7 @@ describe("sandbox idle", () => {
   it("still suspends when the usage write fails", async () => {
     const sink = createTestSink();
     installLogger(createLogger({ service: "test", level: "debug", sinks: [sink] }));
-    const harness = idleHarness();
+    const harness = idleHarness({ runningSince: new Date(Date.now() - 60_000) });
     harness.prisma.computerRun.updateMany.mockRejectedValueOnce(new Error("database unavailable"));
 
     await expect(sleepComputerIfIdle(harness.deps, harness.computer.id)).resolves.toBeUndefined();
@@ -1017,7 +1042,7 @@ describe("sandbox idle", () => {
   });
 
   it("leaves the run open when a stop is called off", async () => {
-    const harness = idleHarness();
+    const harness = idleHarness({ runningSince: new Date(Date.now() - 60_000) });
     harness.prisma.run.findFirst.mockResolvedValueOnce({ id: "run" });
 
     await sleepComputerIfIdle(harness.deps, harness.computer.id);
