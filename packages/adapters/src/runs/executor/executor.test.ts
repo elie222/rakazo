@@ -1640,7 +1640,15 @@ describe("run notification preference", () => {
       },
       select: {
         bot: {
-          select: { id: true, name: true, color: true, avatarSet: true, notifyOnFinish: true },
+          select: {
+            id: true,
+            name: true,
+            color: true,
+            avatarSet: true,
+            notifyOnFinish: true,
+            userId: true,
+            access: true,
+          },
         },
         thread: { select: { groupId: true, externalConversationId: true, memberUserId: true } },
       },
