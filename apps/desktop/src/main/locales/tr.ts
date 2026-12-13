@@ -185,6 +185,8 @@ export const TR_MESSAGES: Record<string, string> = {
     "Rakazo hizmetleri başlamadı. Aşağıdaki çıktıyı inceleyip yeniden deneyin.",
   "The stack started but the web app did not answer. Retry, and check the output below.":
     "Yığın başladı ancak web uygulaması yanıt vermedi. Yeniden deneyin ve aşağıdaki çıktıyı inceleyin.",
+  "Check that the desktop stack’s .env file is readable and no larger than 4 MiB, then retry.":
+    "Masaüstü uygulamasının yerel yığınındaki .env dosyasının okunabilir olduğunu ve boyutunun 4 MiB’ı aşmadığını kontrol edip yeniden deneyin.",
   "Could not prepare the local stack. Retry.": "Yerel yığın hazırlanamadı. Yeniden deneyin.",
   "Could not stop the local stack. Check that Docker is running, then try again.":
     "Yerel yığın durdurulamadı. Docker’ın çalıştığını denetleyip yeniden deneyin.",

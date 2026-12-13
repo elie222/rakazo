@@ -57,6 +57,8 @@ import {
 } from "./endpoints/openai-compatible-url.js";
 import type { modelCredentialDto } from "./model-connect.js";
 import { compatibleModelThinkingLevels } from "./model-connect.js";
+import { readModelCredential } from "./model-credential-read.js";
+import { loadModelDetails } from "./model-display.js";
 import {
   MODEL_PROVIDER_NOT_ALLOWED_ERROR,
   modelProviderAllowed,
@@ -114,14 +116,38 @@ export async function connectionServesModel(
     secretStore: Pick<SecretStore, "load">;
     codexCatalog?: CodexLiveCatalog;
     reads?: CatalogReads;
+    mode?: "display" | "runnable";
   },
   userId: string,
   credential: { secretId: string },
   provider: string,
   modelId: string,
 ): Promise<boolean> {
-  if (isCatalogModelChoice(provider, modelId)) {
-    if (!modelAuthIsRestricted(provider, modelId)) return true;
+  const bundled = isCatalogModelChoice(provider, modelId);
+  if (bundled && !modelAuthIsRestricted(provider, modelId)) return true;
+  // Models no live catalog lists, such as decision models, are not tied to an account.
+  if (!bundled && !liveCatalogEntry(provider, modelId)) return true;
+  if (deps.mode === "display" && provider === CHATGPT_OAUTH_PROVIDER) {
+    const { secretId } = credential;
+    const details = await readOnce(
+      deps.reads,
+      `catalog-details:${userId}:${secretId}`,
+      async () => {
+        const row = await deps.prisma.secret.findFirst({
+          where: { id: secretId, userId, spaceId: null },
+          select: { id: true, ciphertext: true, modelDisplay: true },
+        });
+        return row && loadModelDetails(deps.prisma, deps.secretStore, userId, row, "catalog");
+      },
+    );
+    if (bundled && (!details || catalogModelAvailableForAuth(provider, modelId, details.kind)))
+      return true;
+    // Only a subscription can add models from its live account catalog.
+    return (
+      details?.kind === "oauth" && codexLiveListsModel(deps.codexCatalog, userId, details, modelId)
+    );
+  }
+  if (bundled) {
     return !(await validateStoredModelAuth(
       deps.prisma,
       deps.secretStore,
@@ -134,8 +160,6 @@ export async function connectionServesModel(
       deps.reads,
     ));
   }
-  // Models no live catalog lists, such as decision models, are not tied to an account.
-  if (!liveCatalogEntry(provider, modelId)) return true;
   return credentialLiveListsModel(
     deps.prisma,
     deps.secretStore,
@@ -241,14 +265,15 @@ export function spaceCanRunCatalogModel(
 /**
  * Auth kinds for the credentials `chooseModelCredential` would select in this space.
  * Each catalog model uses the preference that owns that model id, then the provider
- * preference, then the newest account credential. An unreadable selected secret stays
- * disconnected instead of falling through to an older key.
+ * preference, then the newest account credential. Only the display catalog may use saved
+ * settings without verifying that the selected credential still loads.
  */
 export async function modelCredentialAuthKindsForSpace(
   prisma: PrismaClient,
   secretStore: Pick<SecretStore, "load">,
   scope: Pick<Actor, "userId" | "spaceId">,
   hostedProvider?: string,
+  mode: "display" | "runnable" = "runnable",
 ): Promise<SpaceCatalogAuth> {
   const allowlist = modelProviderAllowlist();
   const providers =
@@ -354,27 +379,26 @@ export async function modelCredentialAuthKindsForSpace(
       userId: scope.userId,
       spaceId: null,
     },
-    select: { id: true, ciphertext: true },
+    select: { id: true, ciphertext: true, modelDisplay: true },
   });
-  const ciphertextById = new Map(secrets.map((secret) => [secret.id, secret.ciphertext]));
+  const byId = new Map(secrets.map((secret) => [secret.id, secret]));
   // Every catalog model of a provider shares one secret; load each once per operation.
   const kindBySecretId = new Map<string, Promise<ModelCredentialAuthKind | undefined>>();
-  const decryptKind = async (secretId: string): Promise<ModelCredentialAuthKind | undefined> => {
-    const ciphertext = ciphertextById.get(secretId);
-    if (!ciphertext) return undefined;
-    try {
-      const plaintext = await secretStore.load(ciphertext, secretId);
-      const kind = modelCredentialAuthKindFromPlaintext(plaintext);
-      const models = modelSettingsOf(plaintext);
-      if (models) empty.modelSettingsBySecretId![secretId] = models;
-      return kind;
-    } catch (error) {
-      if (error instanceof SecretStoreUnavailableError) throw error;
-      return undefined;
-    }
+  const lookupKind = async (secretId: string): Promise<ModelCredentialAuthKind | undefined> => {
+    const row = byId.get(secretId);
+    if (!row?.ciphertext) return undefined;
+    const details = await loadModelDetails(
+      prisma,
+      secretStore,
+      scope.userId,
+      row,
+      mode === "display" ? "catalog" : "selection",
+    );
+    if (details?.models) empty.modelSettingsBySecretId![secretId] = details.models;
+    return details?.kind;
   };
   const readKind = (secretId: string): Promise<ModelCredentialAuthKind | undefined> => {
-    if (!kindBySecretId.has(secretId)) kindBySecretId.set(secretId, decryptKind(secretId));
+    if (!kindBySecretId.has(secretId)) kindBySecretId.set(secretId, lookupKind(secretId));
     return kindBySecretId.get(secretId)!;
   };
 
@@ -505,21 +529,18 @@ export function loadStoredModelSecret(
     );
     if (!secret) return { status: "missing" };
     try {
-      const plaintext = await secretStore.load(secret.ciphertext, secret.id);
+      const plaintext = await readModelCredential(
+        secretStore,
+        secret.ciphertext,
+        secret.id,
+        "selection",
+      );
       return { status: "loaded", ciphertext: secret.ciphertext, plaintext };
     } catch (error) {
       if (error instanceof SecretStoreUnavailableError) throw error;
       return { status: "unreadable", ciphertext: secret.ciphertext };
     }
   });
-}
-
-function modelSettingsOf(plaintext: string) {
-  try {
-    return parseModelSecret(plaintext).models;
-  } catch {
-    return undefined;
-  }
 }
 
 /**
@@ -669,6 +690,8 @@ export type ConnectedModelResolution = {
   hostedProvider?: string;
   codexCatalog?: CodexLiveCatalog;
   reads?: CatalogReads;
+  /** Already read by the settings picker, keyed by the account's secret row. */
+  displayModelIds?: (secretId: string) => Promise<string[] | undefined>;
   /** Preview a connection save using the same runtime selection. */
   replacement?: { credentialId: string; secret: StoredModelSecret; defaultModel?: string | null };
 };
@@ -702,17 +725,26 @@ export async function findConnectedModelCredential(
   ) {
     selected = { ...selected, defaultModel: replacement.defaultModel };
   }
-  const readSecret = (credential: { id: string; secretId: string }) =>
-    credential.id === replacement?.credentialId
-      ? Promise.resolve(replacement.secret)
-      : loadModelSecret(prisma, secretStore, actor.userId, credential.secretId, resolution.reads);
+  const enabledModels = async (credential: { id: string; secretId: string }) => {
+    if (resolution.displayModelIds) return resolution.displayModelIds(credential.secretId);
+    const secret =
+      credential.id === replacement?.credentialId
+        ? replacement.secret
+        : await loadModelSecret(
+            prisma,
+            secretStore,
+            actor.userId,
+            credential.secretId,
+            resolution.reads,
+          );
+    return secret?.kind === "openai_compatible" ? secret.enabledModelIds : [];
+  };
   const id = usableModelId(modelId);
   if (!selected || provider !== OPENAI_COMPATIBLE_PROVIDER_ID || !id) return selected;
   if (selected.defaultModel === id) return selected;
-  const secret = await readSecret(selected);
   const preferred = {
     credential: selected,
-    enabledModelIds: secret?.kind === "openai_compatible" ? secret.enabledModelIds : [],
+    enabledModelIds: await enabledModels(selected),
     defaultModel: selected.defaultModel,
   };
   if (preferred.enabledModelIds?.includes(id)) return selected;
@@ -723,11 +755,10 @@ export async function findConnectedModelCredential(
   const candidates = [];
   for (const credential of credentials) {
     if (credential.id === selected.id) continue;
-    const candidate = await readSecret(credential);
     candidates.push({
       credential: { ...credential, defaultModel: null, thinkingLevel: null },
       defaultModel: null,
-      enabledModelIds: candidate?.kind === "openai_compatible" ? candidate.enabledModelIds : [],
+      enabledModelIds: await enabledModels(credential),
     });
   }
   return selectCompatibleModelCredential(preferred, candidates, id)?.credential ?? selected;

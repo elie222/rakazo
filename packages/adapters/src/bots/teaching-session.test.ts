@@ -39,6 +39,7 @@ function recordingDeps(skill: ReturnType<typeof skillRow>) {
     $executeRaw: vi.fn(),
     $queryRaw: vi.fn(async () => []),
     taughtSkill: {
+      findUnique: vi.fn(async () => current),
       findUniqueOrThrow: vi.fn(async () => current),
       update: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
         current = { ...current, ...data };

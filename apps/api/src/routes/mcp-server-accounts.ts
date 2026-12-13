@@ -446,11 +446,24 @@ export function movedToolKeys(
  * changes lock linked servers in, so the two can't deadlock. Runs before either is read. */
 export async function lockServerAndMoves(
   tx: Prisma.TransactionClient,
+  actor: Actor,
   serverId: string,
   moves: McpAccountMove[] | null,
 ) {
   const ids = [serverId, ...(moves ?? []).map((move) => move.id)].sort();
   for (const id of ids) await lockMcpOAuthMaterial(tx, id);
+  if (!moves?.length) return;
+  // Assignment saves lock rows by database ID. Take the parent and the planned
+  // accounts in that order before rechecking the parent and move plan.
+  await runAsSystemInTransaction(
+    tx,
+    ACCOUNT_MOVE_REASON,
+    () =>
+      tx.$queryRaw`SELECT id FROM mcp_servers WHERE "userId" = ${actor.userId}
+      AND "organizationId" IS NULL AND id = ANY(${ids}::text[])
+      AND (id = ${serverId} OR "accountOfId" = ${serverId})
+      ORDER BY id FOR UPDATE`,
+  );
 }
 
 /** Checks each moved account in its own Space, so one kept to a Space the caller is not in

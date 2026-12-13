@@ -18,14 +18,27 @@ sign-in or an app to connect.
 ### Start from a template
 
 **Bot templates** are ready-made bots for common jobs: a morning briefing, inbox triage, pull
-request reviews, and a weekly digest of topics you follow. Open them with **Templates** in
-**Connect apps** or **Skills**. Each template shows an example of what the bot sends and everything it adds before you
+request reviews, and a weekly digest of topics you follow. Open **Bot templates** from the account
+menu or **Skills**. Each template shows an example of what the bot sends and everything it adds before you
 choose **Create bot**.
 
 A template adds the bot's instructions, a skill to your library, and a routine that stays paused
 until you turn it on. Nothing is connected for you: the new chat asks for the apps the bot works
 with, and it still works without them where it can. Creating the same template again opens the bot
 you already made.
+
+### Share a bot as a template
+
+On a server with admins, the person who made a bot can choose **Share as template** in the bot's
+menu. Add a one-line summary, then **Send for review**. Sharing includes the bot's name,
+description and instructions, its scheduled routines and the skills they mention. It never includes chats, memory, files, connections, keys or
+approvals. A bot whose text holds keys, secrets, email addresses or home folder paths cannot be
+sent; an admin still reads everything else before approving, so leave other private details out.
+
+Once an admin approves it under **Admin** > **Shared bots**, it shows for everyone on the server in
+**Bot templates** under **Shared on this server**. Send it again after a change and
+the listed version stays until the new one is approved. **Stop sharing** takes it down, and archiving
+the bot hides it until you restore the bot; bots people already made from it stay.
 
 ## Talk to it
 

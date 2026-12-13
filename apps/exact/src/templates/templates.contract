@@ -75,9 +75,10 @@ component TemplatesScreen
               enabled=(shown.botId != "" or not busy), press=go, testId="template-create")
             if error != "" and errorFor == shown.id and not busy
               text error role="alert" color="destructive" font="-exact-subheadline" testId="template-error"
-            text shown.sample markup="markdown" white-space="pre-wrap" overflow-wrap="break-word" padding="12px 16px"
-              border="1px solid border" border-radius="radius.card" background-color="dialog" color="foreground"
-              testId="template-sample"
+            if shown.sample != ""
+              text shown.sample markup="markdown" white-space="pre-wrap" overflow-wrap="break-word" padding="12px 16px"
+                border="1px solid border" border-radius="radius.card" background-color="dialog" color="foreground"
+                testId="template-sample"
             SettingsSection(title="Adds")
               for p, i in shown.parts key=p.key
                 column

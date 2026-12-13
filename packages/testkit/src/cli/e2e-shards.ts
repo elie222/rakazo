@@ -3,6 +3,9 @@ import path from "node:path";
 import { capturePnpm } from "./process.js";
 
 const BROWSER_INTERACTION = /\b(?:goto|click|fill|press|type|waitFor|expect)\s*\(/g;
+const TEST_CASE = /\btest\s*\(/g;
+const MULTI_STEP_HELPER =
+  /\b(?:signup|completeOnboarding|openUserSettings|openEmailSignIn|createBot|sendMessage)\s*\(/g;
 
 type WeightedSpec = {
   file: string;
@@ -27,13 +30,15 @@ export function parseShard(shard: string): { index: number; total: number } | nu
 }
 
 /**
- * Estimates relative runtime of an E2E spec from browser interactions and size so
- * lightweight in-process specs do not starve a shard while heavy journeys pile up.
+ * Estimates relative runtime of an E2E spec from test count, multi-step helpers, browser
+ * interactions, and size so helper-heavy specs (like billing-paywall) do not pile onto one shard.
  */
 export function estimateSpecWeight(source: string): number {
+  const tests = source.match(TEST_CASE)?.length ?? 0;
+  const helpers = source.match(MULTI_STEP_HELPER)?.length ?? 0;
   const interactions = source.match(BROWSER_INTERACTION)?.length ?? 0;
   const lines = source.split("\n").length;
-  return Math.max(1, interactions * 4 + Math.ceil(lines / 40));
+  return Math.max(1, tests * 12 + helpers * 10 + interactions * 4 + Math.ceil(lines / 40));
 }
 
 /**

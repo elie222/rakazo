@@ -29,9 +29,7 @@ export function mountAuthCapabilities(
 ) {
   const setupAvailability = cacheFirstAccountAvailability(() => firstAccountAvailable(prisma));
   app.get("/api/auth/capabilities", async (c) => {
-    const registrationOpen = env.desktopStackToken
-      ? auth.registrationOpen(c.req.raw.headers)
-      : undefined;
+    const registrationOpen = !env.firstAccountSetup && auth.registrationOpen(c.req.raw.headers);
     return c.json({
       sso: env.oidc
         ? { name: env.oidc.name, availability: auth.ssoAvailability() ?? "checking" }
@@ -42,7 +40,8 @@ export function mountAuthCapabilities(
       resetUrl:
         env.passwordAuth !== false && email ? new URL("/reset-password", env.webOrigin).href : null,
       emailCode: auth.emailCodeSignIn,
-      registrationOpen: env.firstAccountSetup ? false : registrationOpen,
+      // Desktop admission can vary by request. Other deployments only need to signal closure.
+      registrationOpen: env.desktopStackToken || !registrationOpen ? registrationOpen : undefined,
       firstAccountSetup: env.firstAccountSetup ? await setupAvailability.read() : undefined,
       billing: Boolean(billing),
       passkeyRpId: auth.passkeyRpId,

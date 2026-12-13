@@ -58,20 +58,58 @@ export type CatalogMcpServer = {
   auth: IntegrationCatalogSurface["auth"];
 };
 
+function stripTrailingDots(value: string): string {
+  let end = value.length;
+  while (end > 0 && value.charCodeAt(end - 1) === 46) end--;
+  return end === value.length ? value : value.slice(0, end);
+}
+
+function isValidCatalogDomain(domain: string): boolean {
+  const labels = domain.split(".");
+  return (
+    labels.length >= 2 &&
+    labels.every(
+      (label) =>
+        label.length > 0 &&
+        label.length <= 63 &&
+        /^[a-z0-9-]+$/.test(label) &&
+        !label.startsWith("-") &&
+        !label.endsWith("-"),
+    )
+  );
+}
+
+/** True when `source` is hosted on `domain` or one of its subdomains, so the app author controls it. */
+export function isFirstPartyCatalogHost(source: string, domain: string): boolean {
+  const normalizedDomain = stripTrailingDots(domain.trim().toLowerCase());
+  if (!isValidCatalogDomain(normalizedDomain)) return false;
+  let hostname: string;
+  try {
+    const url = new URL(source);
+    if (url.protocol !== "https:") return false;
+    hostname = stripTrailingDots(url.hostname.toLowerCase());
+  } catch {
+    return false;
+  }
+  return hostname === normalizedDomain || hostname.endsWith(`.${normalizedDomain}`);
+}
+
 export function catalogMcpServers(
   results: readonly IntegrationCatalogResult[],
   {
     signInOnly = false,
     excludedNames = [],
-  }: { signInOnly?: boolean; excludedNames?: readonly string[] } = {},
+    firstPartyOnly = false,
+  }: { signInOnly?: boolean; excludedNames?: readonly string[]; firstPartyOnly?: boolean } = {},
 ): CatalogMcpServer[] {
   const excluded = new Set(excludedNames.map((name) => name.toLowerCase()));
   const servers = new Map<string, CatalogMcpServer>();
-  for (const { name, surfaces } of results) {
+  for (const { domain, name, surfaces } of results) {
     if (excluded.has(name.toLowerCase())) continue;
     for (const { kind, source, auth } of surfaces) {
       if (kind !== "mcp" || !source?.startsWith("https://")) continue;
       if (!McpRemoteEndpointSchema.safeParse(source).success || servers.has(source)) continue;
+      if (firstPartyOnly && !isFirstPartyCatalogHost(source, domain)) continue;
       if (signInOnly && (auth?.type === "bearer" || auth?.type === "header")) continue;
       if (auth?.type === "header" && !auth.headerName) continue;
       servers.set(source, { name, source, auth });
@@ -80,12 +118,10 @@ export function catalogMcpServers(
   return [...servers.values()];
 }
 
-/** The presets the Add menu offers directly: the featured ones and those whose address the person
- * enters. The rest are a search away. */
-export function addMenuPresets<T extends Pick<McpSourcePreset, "featured" | "url">>(
-  presets: readonly T[],
-): T[] {
-  return presets.filter(({ featured, url }) => featured || !url);
+/** The presets the Add menu offers directly: those whose address the person enters. Fixed-URL
+ * presets are already listed in the main browse view. */
+export function addMenuPresets<T extends { url?: string }>(presets: readonly T[]): T[] {
+  return presets.filter(({ url }) => !url);
 }
 
 /** How a source form signs in to a preset by default. */
@@ -119,6 +155,9 @@ export function addedMcpEndpoints(
     ...servers.map(({ endpoint }) => endpoint).filter((endpoint) => endpoint !== null),
   ]);
 }
+
+/** Debounce before auto-searching the public MCP directory when local catalogs have no match. */
+export const PUBLIC_MCP_SEARCH_DEBOUNCE_MS = 300;
 
 export function publicMcpCatalogQuery(value: string, requestedQuery: string | null) {
   const query = value.trim();

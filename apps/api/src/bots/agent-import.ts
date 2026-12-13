@@ -50,6 +50,7 @@ import {
   parseAgentImport,
   readAgentImportFolder,
   renameRoutineSkillMentions,
+  renameRoutineSkills,
   resolveAgentImportNames,
 } from "@rakazo/core";
 import type { McpServer as McpServerRow, Prisma, PrismaClient, Routine } from "@rakazo/db";
@@ -67,6 +68,7 @@ import {
 import { getLogger } from "@rakazo/logging";
 import { requestDigest } from "./agent-import-digest.js";
 import type { ImportRecord } from "./agent-import-setup.js";
+import { importedSkillNames, RENAMED_INSTRUCTIONS_TOO_LONG } from "./agent-import-skill-names.js";
 
 export { agentImportSetupState } from "./agent-import-setup.js";
 
@@ -195,6 +197,8 @@ export type Built = {
   routineInputs: Map<string, CreateRoutineInputType>;
   mcpConfigs: Map<string, ImportedMcpServer & { slug: string }>;
   connectedKeyIds: Set<string>;
+  /** Skills left out of the plan because the user has the same one, by the name theirs has. */
+  reusedSkills?: ReadonlyMap<string, string>;
 };
 
 /** Key values stay in `settings.keyValues` and never enter the plan. */
@@ -311,7 +315,7 @@ async function buildPlan(
       {
         id: routine.id,
         title: routine.title,
-        content: `${schedule}${renameRoutineSkillMentions(routine.prompt, previewSkillNames)}`,
+        content: `${schedule}${renameRoutineSkills(routine.prompt, previewSkillNames)}`,
         warnings: routine.warnings,
         status: { kind: "needs_setup" as const, needs },
       },
@@ -513,8 +517,9 @@ export async function writeImportedBot<PreparedKey>(
   };
   const retried = await already();
   if (retried) return { bot: retried, created: false };
-  const { plan, settings, leftoverInputs, routineInputs, mcpConfigs, connectedKeyIds } =
-    await input.build();
+  const built = await input.build();
+  const { plan, settings, leftoverInputs, routineInputs, mcpConfigs, connectedKeyIds } = built;
+  const { reusedSkills } = built;
   const chosen = selected(plan.instructions, input.selection.instructions);
   const instructions = importedInstructions(plan.source, chosen);
   if (instructions.length > BOT_INSTRUCTIONS_MAX_LENGTH) {
@@ -767,21 +772,18 @@ export async function writeImportedBot<PreparedKey>(
         setup.push({ kind: "mcp", serverId: row.id, name: row.slug, needs: status.needs });
       }
     }
-    // A skill renamed on a clash keeps its routines: `@garden` follows it to `garden-2`.
-    // Every known name is matched, so `@garden tools` is never read as `@garden`.
-    const originalNames = new Map(plan.skills.map((item) => [item.id, item.title]));
-    const renamed = new Map<string, string>([
-      ...taken.skillNames.map((name): [string, string] => [name, name]),
-      ...resolved.skills.flatMap((item): [string, string][] => {
-        const from = originalNames.get(item.id);
-        return from ? [[from, skillIds.includes(item.id) ? item.name : from]] : [];
-      }),
-    ]);
+    const renamed = importedSkillNames(taken.skillNames, plan, resolved, skillIds, reusedSkills);
+    const rewritten = instructions ? renameRoutineSkillMentions(instructions, renamed) : "";
+    // The editor sends the saved instructions back, so any past the limit could not be edited.
+    if (rewritten.length > BOT_INSTRUCTIONS_MAX_LENGTH)
+      throw refused("BAD_REQUEST", "instructions_too_long", RENAMED_INSTRUCTIONS_TOO_LONG);
+    if (rewritten && rewritten !== instructions)
+      await tx.bot.update({ where: { id: botId }, data: { instructions: rewritten } });
     for (const routine of routines) {
       const routineInput = {
         ...routine,
         botId,
-        prompt: renameRoutineSkillMentions(routine.prompt, renamed),
+        prompt: renameRoutineSkills(routine.prompt, renamed),
       };
       const row = await tx.routine.create({
         data: services.routineRowData(actor, routineInput, services.routineNextRunAt(routineInput)),

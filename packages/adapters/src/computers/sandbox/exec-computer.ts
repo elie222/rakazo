@@ -88,7 +88,7 @@ export class RawExecChannel {
   /** Set once the exec is stopping, so a resumed source cannot refill the queue. */
   private suppressStdout = false;
   private wake: (() => void) | undefined;
-  private ended = false;
+  private state: "open" | "ended" | "closed" = "open";
   private settle!: () => void;
   /** Settles once the exec exits, fails or is stopped. */
   readonly settled = new Promise<void>((resolve) => {
@@ -114,7 +114,7 @@ export class RawExecChannel {
   }
 
   get done(): boolean {
-    return this.ended;
+    return this.state !== "open";
   }
 
   /** Stdout bytes sitting in this exec's queue. Zero after `stop` or `close`. */
@@ -128,38 +128,43 @@ export class RawExecChannel {
   }
 
   push(event: RawExecEvent): void {
-    if (this.ended || (event.type === "stdout" && this.suppressStdout)) return;
+    if (this.state !== "open" || (event.type === "stdout" && this.suppressStdout)) return;
     this.queue.push(event);
     if (event.type === "stdout") this.noteStdout(event.data.byteLength);
     this.notify();
   }
 
   finish(code: number): void {
-    if (this.ended) return;
+    if (this.state !== "open") return;
     this.queue.push({ type: "exit", code });
     this.end();
   }
 
   fail(error: unknown): void {
-    if (this.ended) return;
+    if (this.state !== "open") return;
     this.failure = error;
     this.end();
   }
 
   /** Ends the exec with `code` after writing `message` to stderr. */
   stop(code: number, message: string): void {
-    if (!this.ended) {
-      this.suppressStdout = true;
-      this.dropQueue();
-    }
+    if (this.state !== "open") return;
+    // Transition before dropQueue() so a synchronous onPressure(false) callback cannot
+    // re-enter finish()/fail() and emit a duplicate exit event.
+    this.state = "ended";
+    this.disarm();
+    this.suppressStdout = true;
+    this.dropQueue();
+    this.queue.push({ type: "stderr", data: Buffer.from(message) });
+    this.queue.push({ type: "exit", code });
+    this.settle();
+    this.notify();
     this.onStop();
-    this.push({ type: "stderr", data: Buffer.from(message) });
-    this.finish(code);
   }
 
   /** Yields every event until the exec ends; check `failure` afterwards. */
   async *drain(): AsyncIterable<RawExecEvent> {
-    while (!this.ended || this.queue.length > 0) {
+    while (this.state === "open" || this.queue.length > 0) {
       const event = this.queue.shift();
       if (!event) {
         await new Promise<void>((resolve) => {
@@ -176,11 +181,12 @@ export class RawExecChannel {
   }
 
   close(): void {
+    if (this.state === "closed") return;
+    this.state = "closed";
     this.suppressStdout = true;
-    this.ended = true;
     this.dropQueue();
-    clearTimeout(this.timer);
-    this.signal.removeEventListener("abort", this.abort);
+    this.disarm();
+    this.settle();
     this.notify();
   }
 
@@ -204,8 +210,14 @@ export class RawExecChannel {
     this.releaseIfDrained();
   }
 
+  private disarm() {
+    clearTimeout(this.timer);
+    this.signal.removeEventListener("abort", this.abort);
+  }
+
   private end() {
-    this.ended = true;
+    this.state = "ended";
+    this.disarm();
     this.settle();
     this.notify();
   }

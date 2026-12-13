@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
+import { CURATED_SKILL_PACKS } from "@rakazo/core";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { BUILTIN_AGENT_SKILLS } from "../tools/builtin-skills.prompt.js";
@@ -13,6 +14,7 @@ import {
   parsePluginDirectory,
   parsePluginSource,
   pluginPreviewDto,
+  pluginSourceErrorMessage,
   pluginSourceHeaders,
   previewPluginInstall,
 } from "./plugin-connectors.js";
@@ -995,6 +997,7 @@ describe("GitHub acquisition", () => {
     );
     expect(isTransientFetchError(new Error("Plugin directory has too many files"))).toBe(false);
     expect(isTransientFetchError(new Error("Request failed: HTTP 404"))).toBe(false);
+    expect(isTransientFetchError(new Error("Request failed: HTTP 403"))).toBe(true);
   });
   it("tells a fault in the loader from a source that could not be reached or read", () => {
     expect(isPluginLoadFault(new TypeError("Cannot read properties of undefined"))).toBe(true);
@@ -1006,6 +1009,36 @@ describe("GitHub acquisition", () => {
     );
     expect(isPluginLoadFault(new SyntaxError("Unexpected token in JSON"))).toBe(false);
     expect(isPluginLoadFault(new Error("No plugin manifest found"))).toBe(false);
+  });
+  it("maps known plugin source errors to user-facing messages and hides internal ones", () => {
+    const fallback = "Could not preview";
+    expect(
+      pluginSourceErrorMessage(new Error("Plugin directory has too many files"), fallback),
+    ).toContain("too many files");
+    expect(
+      pluginSourceErrorMessage(new Error('Plugin subdirectory "missing" not found'), fallback),
+    ).toContain("subfolder was not found");
+    expect(pluginSourceErrorMessage(new Error("Request failed: HTTP 404"), fallback)).toContain(
+      "public GitHub repository",
+    );
+    expect(pluginSourceErrorMessage(new Error("Request failed: HTTP 429"), fallback)).toContain(
+      "rate-limited",
+    );
+    expect(pluginSourceErrorMessage(new SyntaxError("Unexpected token"), fallback)).toContain(
+      "valid JSON",
+    );
+    expect(pluginSourceErrorMessage(new Error("Response is too large"), fallback)).toContain(
+      "smaller repository",
+    );
+    expect(
+      pluginSourceErrorMessage(
+        new DOMException("The operation timed out", "TimeoutError"),
+        fallback,
+      ),
+    ).toContain("Timed out");
+    expect(pluginSourceErrorMessage(new Error("connect ECONNREFUSED 10.0.0.1:443"), fallback)).toBe(
+      fallback,
+    );
   });
   it.each([
     { path: "../plugin.json", mode: "100644", type: "blob" },
@@ -1154,5 +1187,38 @@ describe("example plugins", () => {
     expect(plugin.mcpServers.map((s) => s.name)).toEqual(servers);
     const builtins = BUILTIN_AGENT_SKILLS.map((s) => s.name.toLowerCase());
     expect(plugin.skills.some((s) => builtins.includes(s.name))).toBe(false);
+  });
+});
+
+describe("bundled curated skill packs", () => {
+  const bundled = CURATED_SKILL_PACKS.filter((entry) =>
+    entry.source.startsWith("rakazo://skills/"),
+  );
+
+  it("previews every bundled pack offline and enforces SHA pins", async () => {
+    expect(bundled.map((entry) => entry.name)).toEqual(["find-skills", "find-a-domain"]);
+    const fetcher = vi.fn();
+    for (const entry of bundled) {
+      const preview = await previewPluginInstall({ source: entry.source, fetcher });
+      expect(fetcher).not.toHaveBeenCalled();
+      expect(preview.skills).toHaveLength(1);
+      expect(preview.skills[0]?.name).toBe(entry.displayName);
+      expect(preview.skipped).toEqual([]);
+      expect(preview.builtinNames).toEqual([]);
+      expect(preview.resolvedSha).toMatch(/^[a-f0-9]{40}$/);
+
+      const pinned = await previewPluginInstall({
+        source: `${entry.source}@${preview.resolvedSha}`,
+        fetcher,
+      });
+      expect(pinned.digest).toBe(preview.digest);
+
+      await expect(
+        previewPluginInstall({ source: `${entry.source}@${"0".repeat(40)}`, fetcher }),
+      ).rejects.toThrow("Plugin commit SHA did not match the requested pin");
+    }
+    await expect(
+      previewPluginInstall({ source: "rakazo://skills/does-not-exist", fetcher }),
+    ).rejects.toThrow('Unknown bundled skill pack "does-not-exist"');
   });
 });

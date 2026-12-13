@@ -29,6 +29,7 @@ export function SidebarHeader({
   setMobileSidebarOpen,
   setPanel,
   navigate,
+  openNewSection,
   setNewSpaceOpen,
   openAgentImport,
   setCreateBotOpen,
@@ -45,6 +46,7 @@ export function SidebarHeader({
   setMobileSidebarOpen: (open: boolean) => void;
   setPanel: (panel: Panel) => void;
   navigate: (path: string) => void;
+  openNewSection: () => void;
   setNewSpaceOpen: (open: boolean) => void;
   openAgentImport: () => void;
   setCreateBotOpen: (open: boolean) => void;
@@ -87,7 +89,13 @@ export function SidebarHeader({
       className={`app-drag flex items-center ${mini ? `flex-col gap-1 px-0 ${miniPadding}` : "justify-between px-3 pt-2 pb-2.5"}`}
     >
       <div className={`flex items-center ${mini ? "flex-col gap-2" : "gap-2"}`}>
-        {hasWindowChrome ? <WindowChrome className={rail ? "md:hidden" : undefined} /> : null}
+        {hasWindowChrome ? (
+          mini ? (
+            <WindowChrome className={rail ? "md:hidden" : undefined} />
+          ) : (
+            <WindowChrome besideRail={rail} />
+          )
+        ) : null}
         {toggle}
       </div>
       {/* Fits beside the macOS window controls at the narrowest sidebar width. */}
@@ -171,6 +179,11 @@ export function SidebarHeader({
                   setCreateMenuOpen(false);
                   setMobileSidebarOpen(false);
                   setPanel("create-group");
+                }}
+                onCreateSection={() => {
+                  setCreateMenuOpen(false);
+                  setMobileSidebarOpen(false);
+                  openNewSection();
                 }}
                 onCreateSpace={() => {
                   setCreateMenuOpen(false);

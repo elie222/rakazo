@@ -123,6 +123,29 @@ export const integrationsRpc = {
   capabilities: {
     list: oc.output(z.array(CapabilityInstallSchema)),
     sourcePresets: oc.output(z.array(McpSourcePresetSchema)),
+    deviceFlow: {
+      begin: oc.input(z.object({ presetId: z.string().trim().min(1).max(64) })).output(
+        z.object({
+          sessionToken: z.string().min(1),
+          userCode: z.string().min(1),
+          verificationUri: z.url({ protocol: /^https$/ }),
+          expiresIn: z.number().int().positive(),
+          interval: z.number().int().positive(),
+        }),
+      ),
+      poll: oc.input(z.object({ sessionToken: z.string().min(1).max(8192) })).output(
+        z.discriminatedUnion("status", [
+          z.object({ status: z.literal("pending") }),
+          z.object({
+            status: z.literal("slow_down"),
+            interval: z.number().int().positive().optional(),
+          }),
+          z.object({ status: z.literal("expired") }),
+          z.object({ status: z.literal("denied") }),
+          z.object({ status: z.literal("connected"), install: CapabilityInstallSchema }),
+        ]),
+      ),
+    },
     catalogSearch: oc
       .input(
         z.object({

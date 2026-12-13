@@ -483,14 +483,8 @@ export async function claimRun(
   const current = await deps.prisma.run.findUniqueOrThrow({
     where: { id: run.id },
   });
-  if (
-    current.status === "queued" ||
-    current.status === "leased" ||
-    current.status === "waiting_input" ||
-    current.status === "waiting_takeover"
-  ) {
-    assertTransition(current.status as RunStatus, "running");
-  }
+  if (current.status !== "leased") return undefined;
+  assertTransition(current.status as RunStatus, "running");
   const started = await deps.prisma.run.updateMany({
     where: {
       id: run.id,

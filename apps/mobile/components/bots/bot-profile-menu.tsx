@@ -21,11 +21,14 @@ import { useLeaveDeletedChat } from "../../lib/thread/use-leave-deleted-chat";
 import type { BotProfileAction } from "./bot-actions-menu";
 import { BotProfileMenu, botActionsMenuItem } from "./bot-actions-menu";
 
-/** The bot's less common actions, in its profile's "…" menu. */
+/**
+ * The bot's less common actions, in its profile's "…" menu. `shareable` once this server has
+ * admins to review a bot shared as a template.
+ */
 export function useBotProfileActions(
   botId: string,
   name: string,
-  canManageAccess = true,
+  { shareable = false, canManageAccess = true } = {},
 ): BotProfileAction[] {
   const { t } = useLingui();
   const router = useRouter();
@@ -67,6 +70,16 @@ export function useBotProfileActions(
       },
     },
     { id: "export", text: exportChat.label, icon: "square.and.arrow.up", onPress: exportChat.run },
+    ...(shareable
+      ? [
+          {
+            id: "share-template",
+            text: t`Share as template`,
+            icon: "square.and.arrow.up.on.square" as const,
+            onPress: () => router.push({ pathname: "/bot-templates/share", params: { botId } }),
+          },
+        ]
+      : []),
     ...(canManageAccess
       ? [
           {

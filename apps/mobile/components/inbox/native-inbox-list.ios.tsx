@@ -14,7 +14,7 @@ import {
   scrollContentBackground,
 } from "@expo/ui/swift-ui/modifiers";
 import type { ReactNode } from "react";
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { findNodeHandle, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { AvatarViewport } from "../../lib/bots/avatar-life";
@@ -35,16 +35,19 @@ import { UnreadJumpOverlay } from "./unread-jump-overlay";
 /** Rows scrolled out of view freeze their avatars, as the list's visible rows tell it. */
 function useVisibleRows(viewport: AvatarViewport) {
   const [visible] = useState(() => new Set<string>());
-  return (key: string): ViewModifier[] => [
-    onAppear(() => {
-      visible.add(key);
-      viewport.update(visible);
-    }),
-    onDisappear(() => {
-      visible.delete(key);
-      viewport.update(visible);
-    }),
-  ];
+  return useCallback(
+    (key: string): ViewModifier[] => [
+      onAppear(() => {
+        visible.add(key);
+        viewport.update(visible);
+      }),
+      onDisappear(() => {
+        visible.delete(key);
+        viewport.update(visible);
+      }),
+    ],
+    [viewport, visible],
+  );
 }
 
 // Keys of the rows around the chats, which say which end of the list is on screen.
@@ -109,6 +112,7 @@ export function NativeInboxList<Item>({
   renderItem,
   isNativeRow,
   header,
+  headerKey,
   empty,
   footer,
   sideInsets,
@@ -162,8 +166,8 @@ export function NativeInboxList<Item>({
     return cached;
   };
   // Content around the rows (the activity strip, errors, the end of the list): hosted as is.
-  const hosted = (key: string, content: ReactNode) => (
-    <NativeListRowContext.Provider key={key} value={rowContext(key)}>
+  const hosted = (key: string, content: ReactNode, reactKey = key) => (
+    <NativeListRowContext.Provider key={reactKey} value={rowContext(key)}>
       <NativeRow>{content}</NativeRow>
     </NativeListRowContext.Provider>
   );
@@ -203,7 +207,9 @@ export function NativeInboxList<Item>({
       {/* Rows wait for the measured width: one laid out before it keeps its first size. */}
       {rowWidth === undefined ? null : (
         <>
-          {header ? hosted(HEADER_KEY, header) : null}
+          {header
+            ? hosted(HEADER_KEY, header, headerKey ? `${HEADER_KEY}:${headerKey}` : HEADER_KEY)
+            : null}
           {showEmpty ? hosted("empty", empty) : null}
           {data.map((item) => {
             const key = keyExtractor(item);

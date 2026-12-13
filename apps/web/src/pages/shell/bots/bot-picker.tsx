@@ -10,7 +10,7 @@ import {
   CommandSeparator,
   ListSearchInput,
 } from "@rakazo/ui-web";
-import { Import, Info, Lock, Plus, Users } from "lucide-react";
+import { FolderPlus, Import, Info, Lock, Plus, Users } from "lucide-react";
 import { useMemo, useState } from "react";
 import { IconTooltip } from "../../../components/IconTooltip";
 
@@ -21,6 +21,7 @@ export function BotCreatePicker({
   onImportAgent,
   onOpenBot,
   onCreateGroup,
+  onCreateSection,
   onCreateSpace,
 }: {
   bots: Bot[];
@@ -31,6 +32,7 @@ export function BotCreatePicker({
   onImportAgent: () => void;
   onOpenBot: (botId: string) => void;
   onCreateGroup: () => void;
+  onCreateSection: () => void;
   onCreateSpace: () => void;
 }) {
   const { t } = useLingui();
@@ -110,6 +112,17 @@ export function BotCreatePicker({
                 <Users size={16} strokeWidth={1.8} aria-hidden="true" />
               </span>
               <Trans>New group chat</Trans>
+            </CommandItem>
+            <CommandItem
+              value="create-section"
+              data-testid="create-new-section"
+              onSelect={() => onCreateSection()}
+              className="gap-2"
+            >
+              <span className="flex size-[22px] shrink-0 items-center justify-center">
+                <FolderPlus size={16} strokeWidth={1.8} aria-hidden="true" />
+              </span>
+              <Trans>New section</Trans>
             </CommandItem>
             <CommandItem
               value="create-space"

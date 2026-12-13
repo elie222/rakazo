@@ -99,7 +99,11 @@ export const ENCRYPTED_MODELS: Record<string, ModelSpec> = {
   },
   MeetingSession: {
     table: "meeting_sessions",
-    fields: { meetingUrl: { hidden: true }, transcript: { hidden: true } },
+    fields: {
+      meetingUrl: { hidden: true },
+      transcript: { hidden: true },
+      attendees: { hidden: true },
+    },
     space: { column: "spaceId" },
     ownerRelation: "user",
   },
@@ -168,6 +172,13 @@ export const ENCRYPTED_MODELS: Record<string, ModelSpec> = {
     space: { column: "spaceId" },
     ownerRelation: "user",
   },
+  /** A team chat message's voice note words. */
+  ExternalMessage: {
+    table: "external_messages",
+    fields: { voiceTranscripts: { plainKeys: NO_PLAINTEXT_KEYS } },
+    space: { parent: "external_conversations" },
+    ownerRelation: "externalConversation",
+  },
   CollectionRecord: {
     table: "collection_records",
     fields: { values: { plainKeys: NO_PLAINTEXT_KEYS } },
@@ -191,6 +202,7 @@ const PARENT_SOURCES: Record<string, SpaceSource> = {
   MemoryDocument: "memory_documents",
   MemberMemoryDocument: "member_memory_documents",
   Event: "events",
+  ExternalConversation: "external_conversations",
 };
 
 type RecordValue = Record<string, unknown>;
@@ -351,6 +363,21 @@ export function withContentEncryption(prisma: PrismaClient, ring: ContentKeyRing
             select[column] = true;
             result.strip.push(column);
           }
+      // A parent source (threads/events/...) result teaches the key ring its
+      // space/owner so a child write in the same transaction can resolve the
+      // context without a lookup that cannot see the uncommitted row. An
+      // id-only projection otherwise returns neither spaceId nor the owner
+      // column, so collect() skips remember() and the child seal throws
+      // "Cannot resolve the space for <source> row" (#8492). Add the context
+      // columns unless the caller selected them, and strip the added ones from
+      // the returned row so the projection is unchanged.
+      const parentSource = PARENT_SOURCES[model];
+      if (parentSource)
+        for (const column of ["id", "spaceId", ROW_OWNER[parentSource]]) {
+          if (!column || select[column]) continue;
+          select[column] = true;
+          result.strip.push(column);
+        }
       next.select = select;
     } else {
       if (spec) {

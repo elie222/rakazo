@@ -16,20 +16,84 @@ import {
   DropdownMenuTrigger,
   Input,
   OptionSelect,
+  Popover,
+  PopoverContent,
+  PopoverTitle,
+  PopoverTrigger,
   Spinner,
   Textarea,
 } from "@rakazo/ui-web";
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { Ellipsis } from "lucide-react";
+import { Ellipsis, MessageSquare } from "lucide-react";
 import { useRef, useState } from "react";
 import { promptDataConsent } from "../../lib/calls/voice-consent";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
 import { errorText } from "../../lib/query/user-error";
+import { IconTooltip } from "../IconTooltip";
+import { Notice } from "../Notice";
 
 type CommentAction =
   | { kind: "resolve"; id: string; resolved: boolean }
   | { kind: "ask"; id: string; retryOf?: string }
   | ({ kind: "add" } & PageCommentSubmission);
+
+export function PageCommentsPopover({
+  open,
+  onOpenChange,
+  page,
+  error = false,
+  sections,
+  onRevision,
+  onDraft,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  page?: PageReview;
+  error?: boolean;
+  sections: PageSectionAnchor[];
+  onRevision: (version: number, anchor: PageSectionAnchor) => void;
+  onDraft: (id: string) => void;
+}) {
+  const { t } = useLingui();
+  return (
+    <Popover open={open} onOpenChange={onOpenChange}>
+      <IconTooltip label={t`Comments`}>
+        <PopoverTrigger
+          aria-label={t`Comments`}
+          render={<Button variant="floating" size="icon-lg" />}
+        >
+          <MessageSquare className="size-4" strokeWidth={1.75} />
+        </PopoverTrigger>
+      </IconTooltip>
+      <PopoverContent
+        align="end"
+        className="max-h-[75dvh] w-[390px] max-w-[calc(100vw-24px)] overflow-y-auto"
+      >
+        <PopoverTitle>
+          <Trans>Comments</Trans>
+        </PopoverTitle>
+        {open ? (
+          page ? (
+            <PageReviewComments
+              page={page}
+              sections={sections}
+              onRevision={onRevision}
+              onDraft={onDraft}
+            />
+          ) : error ? (
+            <Notice tone="error">
+              <Trans>Could not load comments. Try again.</Trans>
+            </Notice>
+          ) : (
+            <div className="flex justify-center py-6">
+              <Spinner />
+            </div>
+          )
+        ) : null}
+      </PopoverContent>
+    </Popover>
+  );
+}
 
 export function PageReviewComments({
   page,

@@ -182,9 +182,9 @@ describe("connected backup model choices", () => {
         provider: "openai-compatible",
         modelId: "custom-model",
         label: "custom-model",
-        providerName: "openai-compatible",
+        providerName: "OpenAI-compatible",
         credentialId: "cred-openai-compatible",
-        connectionName: "openai-compatible (Local server)",
+        connectionName: "OpenAI-compatible (Local server)",
       },
     ]);
   });
@@ -263,7 +263,7 @@ describe("connected backup model choices", () => {
         provider: "openai-compatible",
         modelId: "custom-model",
         label: "custom-model",
-        providerName: "openai-compatible",
+        providerName: "OpenAI-compatible",
       },
       {
         provider: "openai-compatible",
@@ -383,12 +383,44 @@ describe("connected backup model choices", () => {
     ).toBe("OpenAI-compatible Work");
   });
 
-  it("does not duplicate the endpoint name in compatible backup options", () => {
+  it("does not duplicate the endpoint name or OpenAI-compatible label in compatible backup options", () => {
     expect(
       connectedBackupOptions(catalog, [
         { ...credentials[1]!, endpointName: "Hosted service", label: "Hosted service Work" },
+        {
+          ...credentials[1]!,
+          id: "cred-preset",
+          endpointName: "Concentrate AI",
+          label: "OpenAI-compatible",
+        },
       ]).map((option) => option.connectionName),
-    ).toEqual(["Hosted service Work"]);
+    ).toEqual(["Hosted service Work", "Concentrate AI"]);
+  });
+
+  it("omits a sole OAuth subscription's email in lists, and keeps it when multiple exist", () => {
+    const entry = {
+      provider: "openai-codex",
+      id: "gpt-5",
+      label: "GPT-5",
+      providerName: "OpenAI",
+      subscriptionName: "ChatGPT subscription",
+      billing: "",
+    };
+    const first = {
+      ...credentials[0]!,
+      id: "sub-1",
+      provider: "openai-codex",
+      authKind: "oauth" as const,
+      label: "one@example.com",
+    };
+    const second = { ...first, id: "sub-2", label: "two@example.com" };
+    expect(connectedBackupOptions([entry], [first]).map((o) => o.connectionName)).toEqual([
+      "ChatGPT subscription",
+    ]);
+    expect(connectedBackupOptions([entry], [first, second]).map((o) => o.connectionName)).toEqual([
+      "ChatGPT subscription (one@example.com)",
+      "ChatGPT subscription (two@example.com)",
+    ]);
   });
 
   it("moves a backup one place without changing the source list", () => {

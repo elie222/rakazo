@@ -66,11 +66,9 @@ export function useThreadHeader({
   // chat while exporting), not on every transcript update; a press runs the latest action.
   // Duplicate stays on the profile: it closes every screen first, which in split view would
   // take the chat list with it.
-  const latestActions = useBotProfileActions(
-    botId ?? "",
-    titleName || displayName || "",
-    canManageAccess ?? true,
-  ).filter((action) => action.id !== "duplicate");
+  const latestActions = useBotProfileActions(botId ?? "", titleName || displayName || "", {
+    canManageAccess: canManageAccess ?? true,
+  }).filter((action) => action.id !== "duplicate");
   const profileActionsRef = useRef(latestActions);
   profileActionsRef.current = latestActions;
   const actionLabels = latestActions.map((action) => action.text).join("\n");

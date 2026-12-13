@@ -317,6 +317,7 @@ function writeSavedFile(
   // An inbox makes room among inboxes and a chat among chats; only chats give way to bytes.
   folder.write(spaceFile(scope, target), text, {
     totalBytes: SAVED_CHATS_MAX_BYTES,
+    bytes,
     evictable: (name) => !isInbox(name),
     counts: [
       { matches: isInbox, max: SAVED_INBOXES },

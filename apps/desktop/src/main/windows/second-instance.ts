@@ -1,7 +1,15 @@
 import type { App, BrowserWindow } from "electron";
 import { desktop } from "../desktop-state.js";
-import type { ParsedDeepLink } from "./deep-link.js";
-import { extractDeepLinkFromArgv, navigateWindowToDeepLink, parseDeepLink } from "./deep-link.js";
+import type { ParsedDeepLink, ParsedMcpOAuthLink, ParsedSsoLink } from "./deep-link.js";
+import {
+  extractDeepLinkFromArgv,
+  extractMcpOAuthLinkFromArgv,
+  extractSsoLinkFromArgv,
+  navigateWindowToDeepLink,
+  parseDeepLink,
+  parseMcpOAuthLink,
+  parseSsoLink,
+} from "./deep-link.js";
 
 /** The window a duplicate launch raises: setup while onboarding, main after. */
 export function secondInstanceWindow(
@@ -25,14 +33,33 @@ export function registerDeepLinkHandlers(
     initialArgv,
     isOpening,
     reopen,
+    onSsoLink,
+    onMcpOAuthLink,
   }: {
     initialArgv: readonly string[];
     isOpening: () => boolean;
     reopen: () => void;
+    /** A sign-in the browser finished. Only an attempt already waiting for it takes it. */
+    onSsoLink: (link: ParsedSsoLink) => void;
+    /** An MCP OAuth sign-in the browser finished. Only an attempt already waiting for it takes it. */
+    onMcpOAuthLink?: (link: ParsedMcpOAuthLink) => void;
   },
 ) {
   let pending = extractDeepLinkFromArgv(initialArgv);
   let startupReady = false;
+
+  // The browser was in front; nothing of the link waits for a window, so the handover is immediate.
+  function returnSso(link: ParsedSsoLink) {
+    if (desktop.quitting) return;
+    revealWindow();
+    onSsoLink(link);
+  }
+
+  function returnMcpOAuth(link: ParsedMcpOAuthLink) {
+    if (desktop.quitting) return;
+    revealWindow();
+    onMcpOAuthLink?.(link);
+  }
 
   function applyPending() {
     if (pending === null || !startupReady || desktop.quitting || isOpening()) return;
@@ -58,8 +85,28 @@ export function registerDeepLinkHandlers(
     applyPending();
   }
 
-  app.on("second-instance", (_event, argv) => receive(extractDeepLinkFromArgv(argv)));
+  app.on("second-instance", (_event, argv) => {
+    const sso = extractSsoLinkFromArgv(argv);
+    if (sso !== null) returnSso(sso);
+    else {
+      const mcpOAuth = extractMcpOAuthLinkFromArgv(argv);
+      if (mcpOAuth !== null) returnMcpOAuth(mcpOAuth);
+      else receive(extractDeepLinkFromArgv(argv));
+    }
+  });
   app.on("open-url", (event, url) => {
+    const sso = parseSsoLink(url);
+    if (sso !== null) {
+      event.preventDefault();
+      returnSso(sso);
+      return;
+    }
+    const mcpOAuth = parseMcpOAuthLink(url);
+    if (mcpOAuth !== null) {
+      event.preventDefault();
+      returnMcpOAuth(mcpOAuth);
+      return;
+    }
     const link = parseDeepLink(url);
     if (link === null) return;
     event.preventDefault();

@@ -139,7 +139,7 @@ it("opens integrations and keeps the existing account actions and links", async 
     "Artifacts",
     "Mail",
     "Calendar",
-    "Board",
+    "Tasks",
     "CRM",
     "Get the mobile app",
     "Docs",
@@ -157,7 +157,7 @@ it("opens integrations and keeps the existing account actions and links", async 
 it("omits Board when unavailable", async () => {
   await render();
   expect(document.querySelector('[data-slot="popover-content"]')?.textContent).not.toContain(
-    "Board",
+    "Tasks",
   );
 });
 
@@ -221,11 +221,11 @@ it.each(["throw", "state"] as const)(
 
 it.each([
   [-20, 0],
-  [25, 0],
-  [26, 1],
-  [48, 2],
-  [69, 2],
-  [70, 3],
+  [21, 0],
+  [22, 1],
+  [40, 2],
+  [57, 2],
+  [58, 3],
   [200, 3],
 ])("fits marks into %ipx without consuming label or padding space", (width, count) => {
   expect(sidebarMarkCount(width)).toBe(count);

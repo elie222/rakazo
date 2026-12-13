@@ -1,4 +1,9 @@
-import type { MeetingPlatform, MeetingStatus, MeetingTurn } from "@rakazo/contracts";
+import type {
+  MeetingAttendance,
+  MeetingPlatform,
+  MeetingStatus,
+  MeetingTurn,
+} from "@rakazo/contracts";
 import type { AdapterDescriptor } from "./types.js";
 
 export interface MeetingJoinRequest {
@@ -23,7 +28,12 @@ export interface MeetingObservation {
 }
 
 export interface MeetingProvider {
-  describe(): AdapterDescriptor<{ platforms: readonly MeetingPlatform[]; offline?: boolean }>;
+  describe(): AdapterDescriptor<{
+    platforms: readonly MeetingPlatform[];
+    offline?: boolean;
+    /** It can say who was in the call, silent attendees included, through `downloadAttendees`. */
+    attendees?: boolean;
+  }>;
   join(input: MeetingJoinRequest, signal: AbortSignal): Promise<MeetingObservation>;
   find(sessionId: string, signal: AbortSignal): Promise<MeetingObservation | null>;
   get(externalId: string, signal: AbortSignal): Promise<MeetingObservation | null>;
@@ -38,6 +48,15 @@ export interface MeetingProvider {
     signal: AbortSignal,
     options?: { selfName?: string },
   ): Promise<MeetingTurn[]>;
+  /**
+   * Who was in the recorded call, or null when the provider has nothing ready to read. Never
+   * invents a name: anyone it cannot name makes it incomplete.
+   */
+  downloadAttendees?(
+    recordingId: string,
+    signal: AbortSignal,
+    options?: { selfName?: string },
+  ): Promise<MeetingAttendance | null>;
   deleteRecording(recordingId: string, signal: AbortSignal): Promise<void>;
   verifyWebhook(body: string, headers: Headers): MeetingObservation | "ignored" | "invalid";
 }

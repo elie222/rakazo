@@ -12,7 +12,7 @@ import type { MobileBot, MobileBotSection, MobileGroup } from "../../lib/api/mob
 import type { ResolvedAppearance } from "../../lib/appearance/appearance";
 import { AvatarRow } from "../../lib/bots/avatar-life";
 import type { InboxItem, InboxSpace } from "../../lib/inbox/inbox-spaces";
-import { canDeleteInboxSpace, inboxItemKey } from "../../lib/inbox/inbox-spaces";
+import { canDeleteInboxSpace, inboxItemKey, spaceHeadingKey } from "../../lib/inbox/inbox-spaces";
 import type { useInboxChatActions } from "../../lib/inbox/use-inbox-chat-actions";
 import { native, useThemedStyles } from "../../lib/native/native";
 import { NativeActionButton } from "../native/native-action-button";
@@ -20,7 +20,14 @@ import type { NativeRowMenu } from "../native/native-row";
 import { NativeRow } from "../native/native-row";
 import { NativeSymbol } from "../native/native-symbol";
 import { DragSafePressable } from "../ui/drag-safe-pressable";
-import { ArchivedChatsRow, BotRow, GroupRow, PinnedTiles, SectionToggle } from "./inbox-rows";
+import {
+  ArchivedChatsRow,
+  BotRow,
+  GroupRow,
+  PinnedTiles,
+  SectionChevron,
+  SectionToggle,
+} from "./inbox-rows";
 import { createInboxStyles } from "./inbox-styles";
 
 // Swipe actions and the context menu are iOS list behaviour; other platforms keep the long-press
@@ -31,7 +38,13 @@ type ChatActions = ReturnType<typeof useInboxChatActions>;
 // One empty list, so a row with no sections keeps its memoized render.
 const NO_SECTIONS: MobileBotSection[] = [];
 
-/** Stands where the rows would be in a Space with no chats, and opens the same New bot screen. */
+/**
+ * Stands where the rows would be in a Space with no chats, and opens the same New bot screen.
+ *
+ * The button spans the row at a fixed height: it is hosted inside a native list row, which
+ * measures it through the row, and left to its own content it collapses to a tall, icon-only
+ * pill on iOS.
+ */
 export function InboxNewBot({ onPress }: { onPress: () => void }) {
   const styles = useThemedStyles(createInboxStyles);
   const { t } = useLingui();
@@ -40,7 +53,8 @@ export function InboxNewBot({ onPress }: { onPress: () => void }) {
       <NativeActionButton
         label={t`New bot`}
         icon={{ ios: "plus", android: "add" }}
-        fill={false}
+        fill
+        style={styles.newBotButton}
         onPress={onPress}
       />
     </View>
@@ -145,6 +159,9 @@ function SpaceHeading({
   selected,
   busy,
   onPress,
+  collapsed,
+  count,
+  onToggle,
   menu,
   appearance,
 }: {
@@ -153,7 +170,13 @@ function SpaceHeading({
   hasGuests: boolean;
   selected: boolean;
   busy: boolean;
+  /** Selects the Space. */
   onPress: () => void;
+  /** Omitted when the Space has no rows under its heading to fold. */
+  collapsed?: boolean;
+  count?: number;
+  /** Folds or unfolds the Space's chats, from the chevron at the row's end. */
+  onToggle?: () => void;
   menu?: HeadingMenu;
   appearance: ResolvedAppearance;
 }) {
@@ -162,36 +185,53 @@ function SpaceHeading({
   return (
     <HeadingWithMenu space menu={menu} appearance={appearance}>
       {(press) => (
-        <DragSafePressable
-          accessibilityRole="button"
-          // The globe is drawn only; its meaning is read with the Space's name.
-          accessibilityLabel={hasGuests ? `${title}, ${t`Shared with guests`}` : title}
-          accessibilityState={{ selected, disabled: busy }}
-          disabled={busy}
-          onPress={onPress}
-          {...press}
-          style={({ pressed }) => [styles.spaceSelect, pressed && styles.rowPressed]}
-        >
-          <View style={styles.spaceTitleRow}>
-            {hasGuests ? (
-              <NativeSymbol
-                ios="globe"
-                android="globe-outline"
-                size={13}
-                color={native.secondaryLabel}
-              />
-            ) : null}
-            <Text style={styles.spaceTitle} numberOfLines={1}>
-              {title}
-            </Text>
-            <NativeSymbol
-              ios="chevron.down"
-              android="chevron-down"
-              size={11}
-              color={native.tertiaryLabel}
-            />
-          </View>
-        </DragSafePressable>
+        <>
+          <DragSafePressable
+            accessibilityRole="button"
+            // The globe is drawn only; its meaning is read with the Space's name.
+            accessibilityLabel={hasGuests ? `${title}, ${t`Shared with guests`}` : title}
+            accessibilityState={{ selected, disabled: busy }}
+            disabled={busy}
+            onPress={onPress}
+            {...press}
+            style={({ pressed }) => [styles.spaceSelect, pressed && styles.rowPressed]}
+          >
+            <View style={styles.spaceTitleRow}>
+              {hasGuests ? (
+                <NativeSymbol
+                  ios="globe"
+                  android="globe-outline"
+                  size={13}
+                  color={native.secondaryLabel}
+                />
+              ) : null}
+              <Text style={styles.spaceTitle} numberOfLines={1}>
+                {title}
+              </Text>
+            </View>
+          </DragSafePressable>
+          {onToggle && collapsed !== undefined ? (
+            <DragSafePressable
+              accessibilityRole="button"
+              accessibilityLabel={
+                collapsed ? t`Expand ${ph({ name: title })}` : t`Collapse ${ph({ name: title })}`
+              }
+              accessibilityState={{ expanded: !collapsed }}
+              accessibilityValue={
+                collapsed && count !== undefined ? { text: String(count) } : undefined
+              }
+              onPress={onToggle}
+              // The menu's hold covers the chevron too, so lifting after it must not fold.
+              onLongPress={press.onLongPress}
+              style={({ pressed }) => [styles.spaceFold, pressed && styles.rowPressed]}
+            >
+              {collapsed && count !== undefined ? (
+                <Text style={styles.sectionCount}>{count}</Text>
+              ) : null}
+              <SectionChevron collapsed={collapsed} />
+            </DragSafePressable>
+          ) : null}
+        </>
       )}
     </HeadingWithMenu>
   );
@@ -306,10 +346,13 @@ export function useInboxRenderItem({
   const styles = useThemedStyles(createInboxStyles);
   const { t } = useLingui();
   const router = useRouter();
+  const sectionsOf = useCallback(
+    (chatSpaceId: string | undefined) =>
+      spaces.find((space) => space.id === (chatSpaceId ?? spaceId))?.botSections ?? NO_SECTIONS,
+    [spaces, spaceId],
+  );
   return useCallback(
     ({ item }: { item: InboxItem }) => {
-      const sectionsOf = (chatSpaceId: string | undefined) =>
-        spaces.find((space) => space.id === (chatSpaceId ?? spaceId))?.botSections ?? NO_SECTIONS;
       return item.type === "pinned" ? (
         // The pinned tiles' avatars freeze with their row when it scrolls away.
         <AvatarRow id={inboxItemKey(item)}>
@@ -337,6 +380,15 @@ export function useInboxRenderItem({
             onPress={() => {
               if (item.space) void chooseInboxSpace(item.space.id);
             }}
+            collapsed={item.collapsed}
+            count={item.count}
+            onToggle={
+              item.collapsed === undefined
+                ? undefined
+                : () => {
+                    if (item.space) toggleCollapsed(spaceHeadingKey(item.space.id));
+                  }
+            }
             menu={
               sharing
                 ? undefined
@@ -448,6 +500,7 @@ export function useInboxRenderItem({
       organizeFromMenu,
       organizeGroup,
       router,
+      sectionsOf,
       sharing,
       snoozeChat,
       spaces,

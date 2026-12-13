@@ -471,8 +471,9 @@ describe("MCP transport seam", () => {
           ...TEST_NETWORK,
           fetch: vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
             const request = new Request(input, init);
-            requests.push(request);
             const message = request.method === "POST" ? await request.json() : undefined;
+            if (message?.method === "server/discover") return new Response(null, { status: 400 });
+            requests.push(request);
             if (message?.method === "initialize") {
               return Response.json(
                 {
@@ -594,6 +595,29 @@ describe("MCP transport seam", () => {
       expect(cancels).toBe(1);
     } finally {
       await safeFetch.close();
+    }
+  });
+
+  it("enforces allowedHosts on redirect targets in secureFetch", async () => {
+    const publicResolve = async () => [{ address: "203.0.113.10", family: 4 as const }];
+    const fetchImpl = vi.fn(
+      async () =>
+        new Response(null, {
+          status: 308,
+          headers: { location: "https://www.acme.example/api/mcp" },
+        }),
+    );
+    const restricted = secureFetch(
+      new URL("https://acme.example/api/mcp"),
+      { allowedHosts: ["acme.example"] },
+      {},
+      { fetch: fetchImpl, resolveHostname: publicResolve },
+    );
+    try {
+      await expect(restricted("https://acme.example/api/mcp")).rejects.toThrow("allowlist");
+      expect(fetchImpl).toHaveBeenCalledTimes(1);
+    } finally {
+      await restricted.close();
     }
   });
 

@@ -56,6 +56,7 @@ export const accountRpc = {
           version: z.string(),
           keys: z.array(z.string()).min(1).max(200),
           pageId: z.string().optional(),
+          routineId: z.string().optional(),
           /** The settings copy the reviewed recipients came from, as in `status`. */
           settingsScope: SettingsScopeSchema.optional(),
         }),

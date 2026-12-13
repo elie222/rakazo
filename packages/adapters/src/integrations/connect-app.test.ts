@@ -205,7 +205,7 @@ describe("built-in MCP presets", () => {
     name: "GitHub",
     description: "Read repositories, issues, and pull requests",
     site: "https://github.com",
-    url: "https://api.githubcopilot.com/mcp/readonly",
+    url: "https://api.githubcopilot.com/mcp/",
     featured: true,
     credentialHelpUrl: "https://github.com/settings/personal-access-tokens/new",
   };
@@ -218,10 +218,23 @@ describe("built-in MCP presets", () => {
     signIn: true,
     featured: true,
   };
+  const openPreset: McpSourcePreset = {
+    id: "open-docs",
+    name: "Open Docs",
+    description: "Search public documentation",
+    site: "https://docs.example.com",
+    url: "https://docs.example.com/mcp",
+    noAuth: true,
+  };
 
   function presetFixture(
-    installs: { source: string }[] = [],
-    servers: { endpoint: string | null; secretId: string | null }[] = [],
+    installs: { source: string; secretId: string | null; config?: unknown }[] = [],
+    servers: {
+      endpoint: string | null;
+      secretId: string | null;
+      name?: string;
+      slug?: string;
+    }[] = [],
   ) {
     const f = fixture([]);
     Object.assign(f.deps.prisma, {
@@ -247,11 +260,39 @@ describe("built-in MCP presets", () => {
   });
 
   it("treats an installed bearer preset as connected without posting a card", async () => {
-    const f = presetFixture([{ source: "https://api.githubcopilot.com/mcp/readonly" }]);
+    const f = presetFixture([
+      { source: "https://api.githubcopilot.com/mcp/", secretId: "secret-1" },
+    ]);
     const result = await connectApp(f.deps, [], f.context, f.target, "github", "effect", [
       githubPreset,
     ]);
     expect(result).toMatchObject({ status: "connected" });
+    expect(stored).toHaveLength(0);
+  });
+
+  it("asks for a token when a bearer preset is saved without one", async () => {
+    const endpoint = "https://api.githubcopilot.com/mcp/";
+    for (const f of [
+      presetFixture([], [{ endpoint, secretId: null }]),
+      presetFixture([{ source: endpoint, secretId: null }]),
+    ]) {
+      stored.length = 0;
+      expect(
+        await connectApp(f.deps, [], f.context, f.target, "github", "effect", [githubPreset]),
+      ).toMatchObject({ status: "pending" });
+      expect(stored[0]?.blocks[0]).toMatchObject({ kind: "app_connect", provider: "github" });
+    }
+  });
+
+  it("treats a preset that needs no sign-in as connected without a secret", async () => {
+    for (const f of [
+      presetFixture([], [{ endpoint: openPreset.url!, secretId: null }]),
+      presetFixture([{ source: openPreset.url!, secretId: null }]),
+    ]) {
+      expect(
+        await connectApp(f.deps, [], f.context, f.target, "open-docs", "effect", [openPreset]),
+      ).toMatchObject({ status: "connected" });
+    }
     expect(stored).toHaveLength(0);
   });
 
@@ -274,6 +315,83 @@ describe("built-in MCP presets", () => {
     expect(
       await connectApp(signedIn.deps, [], signedIn.context, signedIn.target, "linear", "e2", [
         linearPreset,
+      ]),
+    ).toMatchObject({ status: "connected" });
+    expect(stored).toHaveLength(0);
+  });
+
+  it("offers editable-URL presets and treats them as connected once signed in", async () => {
+    const t3Preset: McpSourcePreset = {
+      id: "t3code",
+      name: "T3 Code",
+      description: "Run coding tasks in your T3 Code environment",
+      urlPlaceholder: "https://…/mcp",
+      signIn: true,
+    };
+    const executorPreset: McpSourcePreset = {
+      id: "executor",
+      name: "Executor",
+      defaultUrl: "https://mcp.executor.sh/mcp",
+      signIn: true,
+    };
+
+    const empty = presetFixture();
+    expect(
+      await connectApp(empty.deps, [], empty.context, empty.target, "t3code", "e1", [t3Preset]),
+    ).toMatchObject({ status: "pending" });
+    expect(stored[0]?.blocks[0]).toMatchObject({
+      kind: "app_connect",
+      connectorId: MCP_PRESET_CONNECTOR_ID,
+      provider: "t3code",
+      name: "T3 Code",
+    });
+    stored.length = 0;
+
+    // A saved server without OAuth credentials is not yet connected.
+    const unsigned = presetFixture(
+      [],
+      [
+        {
+          endpoint: "https://user.t3.connect/mcp",
+          secretId: null,
+          name: "T3 Code",
+          slug: "t3-code",
+        },
+      ],
+    );
+    expect(
+      await connectApp(unsigned.deps, [], unsigned.context, unsigned.target, "T3 Code", "e2", [
+        t3Preset,
+      ]),
+    ).toMatchObject({ status: "pending" });
+    stored.length = 0;
+
+    // Once signed in, both a custom-URL server (matched by name/slug) and a defaultUrl server count.
+    const connected = presetFixture(
+      [],
+      [
+        {
+          endpoint: "https://user.t3.connect/mcp",
+          secretId: "secret-t3",
+          name: "T3 Code",
+          slug: "t3-code",
+        },
+        {
+          endpoint: "https://mcp.executor.sh/mcp",
+          secretId: "secret-exec",
+          name: "Custom Gateway",
+          slug: "custom-gateway",
+        },
+      ],
+    );
+    expect(
+      await connectApp(connected.deps, [], connected.context, connected.target, "t3code", "e3", [
+        t3Preset,
+      ]),
+    ).toMatchObject({ status: "connected" });
+    expect(
+      await connectApp(connected.deps, [], connected.context, connected.target, "executor", "e4", [
+        executorPreset,
       ]),
     ).toMatchObject({ status: "connected" });
     expect(stored).toHaveLength(0);

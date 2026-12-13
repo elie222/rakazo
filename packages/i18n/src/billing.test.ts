@@ -8,6 +8,7 @@ import {
   formatBillingDate,
   formatBillingPrice,
   formatMonthlyPrice,
+  formatResetWait,
 } from "./billing.js";
 
 beforeAll(() => {
@@ -40,6 +41,19 @@ it("labels the next billing date", () => {
   expect(billingDateLabel(status, "en")).toBe(`Renews ${day}`);
   expect(billingDateLabel({ ...status, cancelAtPeriodEnd: true }, "en")).toBe(`Ends ${day}`);
   expect(billingDateLabel({ ...status, state: "paused" }, "en")).toBeNull();
+});
+
+it("formats a future reset wait in a single localized unit", () => {
+  const now = Date.parse("2026-11-10T12:00:00Z");
+  const at = (minutes: number) => new Date(now + minutes * 60_000).toISOString();
+  expect(formatResetWait(at(1), now)).toBe("1 minute");
+  expect(formatResetWait(at(50), now)).toBe("50 minutes");
+  expect(formatResetWait(at(60), now)).toBe("1 hour");
+  expect(formatResetWait(at(12 * 60 + 35), now)).toBe("12 hours");
+  expect(formatResetWait(at(24 * 60), now)).toBe("1 day");
+  expect(formatResetWait(at(6 * 24 * 60 + 14 * 60), now)).toBe("6 days");
+  expect(formatResetWait(at(-5), now)).toBe("");
+  expect(formatResetWait(null, now)).toBe("");
 });
 
 it("finds the existing translations in the shared catalog", () => {

@@ -6,8 +6,11 @@ messaging, cloud coding agents and payments.
 ## Web search and page reading
 
 Builtin `web_search` and `web_fetch` use DuckDuckGo HTML search and local Readability
-extraction by default. To opt into another provider, configure the API and worker and
-restart both.
+extraction when `WEB_PROVIDER` is unset. New `.env` templates (`.env.example` and
+`.env.images.example`) set `WEB_PROVIDER=parallel,keyless-http` so new self-hosted
+installs try Parallel MCP first and fall back to DuckDuckGo HTML and local Readability;
+existing `.env` files are unchanged. To change providers, set `WEB_PROVIDER` on the API
+and worker and restart both.
 
 | `WEB_PROVIDER` | Search configuration                                                                                                                                                                 | Page reading      |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------- |

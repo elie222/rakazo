@@ -3864,6 +3864,11 @@ describe("Pi runtime reasoning efforts an endpoint refuses", () => {
       "minimal",
       ["minimal", "medium", "medium"],
     ],
+    [
+      '400: {"code":400,"message":"reasoning_effort \\"medium\\" is not supported by the chat template, supported levels: low, high, xhigh","type":"invalid_request_error"}',
+      "medium",
+      ["medium", "high", "high"],
+    ],
   ] as const)(
     "retries %s at %s with an accepted effort for the rest of the run",
     async (errorMessage, thinkingLevel, sentLevels) => {

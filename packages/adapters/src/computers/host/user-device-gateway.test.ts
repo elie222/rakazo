@@ -916,4 +916,68 @@ describe("device socket upgrade", () => {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
   });
+
+  it("orders competing upserts and deletes without blocking a replacement on old cleanup", async () => {
+    const { hub, prisma, connections } = setup();
+    const firstEntered = deferred<void>();
+    const releaseFirstUpsert = deferred<void>();
+    const releaseFirstDelete = deferred<void>();
+    const originalUpsert = prisma.userDeviceConnection.upsert.bind(prisma.userDeviceConnection);
+    const originalDeleteMany = prisma.userDeviceConnection.deleteMany.bind(
+      prisma.userDeviceConnection,
+    );
+    vi.spyOn(prisma.userDeviceConnection, "upsert").mockImplementationOnce((async (args: never) => {
+      firstEntered.resolve();
+      await releaseFirstUpsert.promise;
+      return originalUpsert(args);
+    }) as never);
+    vi.spyOn(prisma.userDeviceConnection, "deleteMany").mockImplementationOnce((async (
+      args: never,
+    ) => {
+      await releaseFirstDelete.promise;
+      return originalDeleteMany(args);
+    }) as never);
+
+    const first = new FakeSocket();
+    const attachFirst = hub.attach(device, first);
+    await firstEntered.promise;
+
+    // Replace while the first socket's upsert is actually in flight and its delete is paused.
+    const second = new FakeSocket();
+    const attachSecond = hub.attach(device, second);
+    releaseFirstUpsert.resolve();
+    const [firstId, secondId] = await Promise.all([attachFirst, attachSecond]);
+
+    expect(firstId).not.toBe(secondId);
+    // Replacement published without waiting on the old socket's deleteMany.
+    expect(connections.get(device.id)?.connectionId).toBe(secondId);
+    expect(
+      hub.holds({
+        deviceId: device.id,
+        connectionId: secondId,
+        userId: device.userId,
+      }),
+    ).toBe(true);
+
+    // Completing the old socket's deleteMany leaves the replacement row intact.
+    releaseFirstDelete.resolve();
+    await Promise.resolve();
+    expect(connections.get(device.id)?.connectionId).toBe(secondId);
+
+    // Closing a socket while its own upsert is in flight still removes its row once the upsert finishes.
+    const thirdEntered = deferred<void>();
+    const releaseThirdUpsert = deferred<void>();
+    vi.spyOn(prisma.userDeviceConnection, "upsert").mockImplementationOnce((async (args: never) => {
+      thirdEntered.resolve();
+      await releaseThirdUpsert.promise;
+      return originalUpsert(args);
+    }) as never);
+    const third = new FakeSocket();
+    const attachThird = hub.attach(device, third);
+    await thirdEntered.promise;
+    third.close();
+    releaseThirdUpsert.resolve();
+    await attachThird;
+    await vi.waitFor(() => expect(connections.get(device.id)).toBeUndefined());
+  });
 });

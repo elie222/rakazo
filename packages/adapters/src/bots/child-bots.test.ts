@@ -1195,6 +1195,49 @@ describe("destroyBot", () => {
     expect(previewWhere).toEqual({ members: { some: { botId: "bot-1" } } });
   });
 
+  it("keeps the bot and its messaging installation when strict provider removal fails", async () => {
+    const dedicated = { id: "computer-1", homeKey: "bot-1", kind: "boat", providerRef: "vm-1" };
+    const prisma = {
+      computer: { findUnique: vi.fn().mockResolvedValue(dedicated) },
+      run: { findMany: vi.fn().mockResolvedValue([]) },
+      routine: { findMany: vi.fn().mockResolvedValue([]) },
+      $transaction: vi.fn(),
+    };
+    const refused = new Error("provider refused removal");
+    const destroy = vi.fn().mockRejectedValue(refused);
+    const removeForBot = vi.fn();
+    const bot = {
+      id: "bot-1",
+      name: "Researcher",
+      userId: "user-1",
+      spaceId: "space-1",
+      archivedAt: null,
+    };
+
+    await expect(
+      destroyBot(
+        {
+          prisma: prisma as unknown as PrismaClient,
+          sandbox: { destroy } as unknown as SandboxProvider,
+          home: {} as AgentHomeStore,
+          jobs: { cancel: vi.fn() } as unknown as JobPublisher,
+          messagingInstallations: { removeForBot },
+        },
+        bot,
+        context,
+        { deleteMemories: true, strictTeardown: true },
+      ),
+    ).rejects.toBe(refused);
+
+    expect(destroy).toHaveBeenCalledWith(
+      expect.objectContaining({ providerRef: dedicated.providerRef }),
+      context,
+      { requireRemoval: true },
+    );
+    expect(removeForBot).not.toHaveBeenCalled();
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
   it("surfaces transaction failures instead of reporting deletion success", async () => {
     const transaction = vi.fn().mockRejectedValue(new Error("delete failed"));
     const prisma = {

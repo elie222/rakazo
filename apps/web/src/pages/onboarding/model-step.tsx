@@ -1,5 +1,5 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import { isUnlistedCompatibleModel } from "@rakazo/core";
+import { isUnlistedCompatibleModel, modelMark } from "@rakazo/core";
 import {
   Button,
   Disclosure,
@@ -12,16 +12,21 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@rakazo/ui-web";
+import { SparklesIcon } from "lucide-react";
+import { useState } from "react";
 import { FoundModelPicker } from "../../components/models/FoundModelPicker";
 import { ModelHeadersEditor } from "../../components/models/ModelHeadersEditor";
+import { ModelMarkIcon } from "../../components/models/ModelMarkIcon";
 import { SubscriptionSignInSteps } from "../../components/models/SubscriptionSignInSteps";
 import { CompatibleKeyField } from "../model-settings/compatible-key-field";
+import { ModelApiKeyAdvice } from "../model-settings/ModelApiKeyAdvice";
 import type { OnboardingModel } from "./use-onboarding-model";
 
 const CUSTOM_MODEL_OPTION = "__rakazo_custom_model__";
 
 export function ModelStep({ model, fieldId }: { model: OnboardingModel; fieldId: string }) {
   const { t } = useLingui();
+  const [showMoreProviders, setShowMoreProviders] = useState(false);
   const {
     acceptsKey,
     accountId,
@@ -60,46 +65,94 @@ export function ModelStep({ model, fieldId }: { model: OnboardingModel; fieldId:
     updateApiKey,
   } = model;
 
+  const selectedInRest = Boolean(
+    providerValue && providerOptions.rest.some((option) => option.value === providerValue),
+  );
+  const moreOpen = showMoreProviders || selectedInRest;
+
   return (
     <div>
       <h1 className="text-display font-medium text-foreground">
         <Trans>Connect a model</Trans>
       </h1>
       <div className="mt-8 block text-body font-medium text-foreground">
-        <span>
-          <Trans>Provider</Trans>
-        </span>
-        <Select
-          value={providerValue}
-          onValueChange={(value) => {
-            if (typeof value !== "string" || !value) return;
-            chooseProvider(value);
-          }}
-          items={providerItems}
-        >
-          <SelectTrigger aria-label={t`Provider`} className="mt-2 w-full">
-            <SelectValue placeholder={t`Choose a provider`} />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectGroup>
-              {providerOptions.main.map((option) => (
-                <SelectItem key={option.value} value={option.value}>
-                  {option.label}
-                </SelectItem>
-              ))}
-            </SelectGroup>
-            {providerOptions.main.length && providerOptions.rest.length ? (
-              <SelectSeparator />
-            ) : null}
-            <SelectGroup>
-              {providerOptions.rest.map((option) => (
-                <SelectItem key={option.value} value={option.value}>
-                  {option.label}
-                </SelectItem>
-              ))}
-            </SelectGroup>
-          </SelectContent>
-        </Select>
+        {providerOptions.main.length > 0 ? (
+          <div className="grid grid-cols-2 gap-2.5">
+            {providerOptions.main.map((option) => {
+              const active = providerValue === option.value;
+              const isCredits = option.value === "__rakazo_credits__";
+              const baseProvider = option.value.split(":")[0] ?? option.value;
+              const mark = isCredits ? undefined : modelMark({ provider: baseProvider });
+              return (
+                <button
+                  key={option.value}
+                  type="button"
+                  onClick={() => chooseProvider(option.value)}
+                  className={`flex items-center gap-2.5 rounded-xl border px-3.5 py-3 text-left text-body font-medium transition-colors ${
+                    active
+                      ? "border-foreground bg-foreground text-background"
+                      : "border-border bg-transparent text-foreground hover:bg-muted/60"
+                  }`}
+                >
+                  {isCredits ? (
+                    <SparklesIcon aria-hidden="true" className="h-4 w-4 shrink-0" />
+                  ) : (
+                    <ModelMarkIcon mark={mark} className="h-4 w-4 shrink-0" />
+                  )}
+                  <span className="truncate">{option.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        ) : null}
+        {providerOptions.rest.length > 0 ? (
+          moreOpen ? (
+            <div className="mt-5">
+              <span>
+                <Trans>More providers</Trans>
+              </span>
+              <Select
+                value={providerValue}
+                onValueChange={(value) => {
+                  if (typeof value !== "string" || !value) return;
+                  chooseProvider(value);
+                }}
+                items={providerItems}
+              >
+                <SelectTrigger aria-label={t`Provider`} className="mt-2 w-full">
+                  <SelectValue placeholder={t`Choose a provider`} />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectGroup>
+                    {providerOptions.main.map((option) => (
+                      <SelectItem key={option.value} value={option.value}>
+                        {option.label}
+                      </SelectItem>
+                    ))}
+                  </SelectGroup>
+                  {providerOptions.main.length && providerOptions.rest.length ? (
+                    <SelectSeparator />
+                  ) : null}
+                  <SelectGroup>
+                    {providerOptions.rest.map((option) => (
+                      <SelectItem key={option.value} value={option.value}>
+                        {option.label}
+                      </SelectItem>
+                    ))}
+                  </SelectGroup>
+                </SelectContent>
+              </Select>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setShowMoreProviders(true)}
+              className="mt-4 text-body font-medium text-muted-foreground transition-colors hover:text-foreground"
+            >
+              <Trans>More providers</Trans>
+            </button>
+          )
+        ) : null}
       </div>
       {provider ? (
         <>
@@ -153,6 +206,7 @@ export function ModelStep({ model, fieldId }: { model: OnboardingModel; fieldId:
               >
                 <Input
                   aria-label={t`API key`}
+                  aria-describedby={`${fieldId}-key-advice`}
                   value={apiKey}
                   onChange={(e) => updateApiKey(e.target.value)}
                   required={compatibleKeyRequired}
@@ -170,6 +224,7 @@ export function ModelStep({ model, fieldId }: { model: OnboardingModel; fieldId:
                 {subscriptionSignIn ? <Trans>Or paste an API key</Trans> : <Trans>API key</Trans>}
                 <Input
                   id={`${fieldId}-api-key`}
+                  aria-describedby={`${fieldId}-key-advice`}
                   value={apiKey}
                   onChange={(e) => updateApiKey(e.target.value)}
                   placeholder="sk-…"
@@ -179,6 +234,15 @@ export function ModelStep({ model, fieldId }: { model: OnboardingModel; fieldId:
                 />
               </label>
             )
+          ) : null}
+          {acceptsKey ? (
+            <ModelApiKeyAdvice
+              id={`${fieldId}-key-advice`}
+              show={
+                Boolean(apiKey.trim()) ||
+                (isOpenAiCompatible ? compatibleKeyRequired : !subscriptionSignIn)
+              }
+            />
           ) : null}
           {isOpenAiCompatible ? <CompatibleModelSelection model={model} /> : null}
           {!isOpenAiCompatible && acceptsKey && modelItems.length ? (

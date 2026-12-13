@@ -366,6 +366,20 @@ describe("mounted Kubernetes homes", () => {
     expect(importWorkspace).toHaveBeenCalledOnce();
     expect(exportWorkspace).toHaveBeenCalledOnce();
   });
+
+  it("skips a colliding file entry when a directory is already staged at the same path", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "rakazo-workspace-store-"));
+    roots.push(root);
+    const home = new LocalAgentHomeStore(root);
+    const { sandbox, exportWorkspace } = kubernetesSandbox(false);
+    exportWorkspace.mockImplementation(async function* () {
+      yield { path: "skills/shared/SKILL.md", content: Buffer.from("skill body") };
+      yield { path: "skills/shared\\", content: Buffer.from("colliding") };
+    } as never);
+
+    await checkpointComputerWorkspace(home, sandbox, "bot-1", computer, context);
+    expect(await home.readFile("bot-1", "skills/shared/SKILL.md", context)).toBe("skill body");
+  });
 });
 
 describe("Team run checkpoints", () => {

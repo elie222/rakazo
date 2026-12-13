@@ -37,52 +37,76 @@ function normalizeEndpoint(url: string | null | undefined): string | null {
   }
 }
 
+function presetKey(value: string): string {
+  return value.toLowerCase().replace(/[^a-z0-9]+/g, "");
+}
+
+function installPresetId(config: unknown): string | null {
+  if (!config || typeof config !== "object" || Array.isArray(config)) return null;
+  const preset = (config as { preset?: unknown }).preset;
+  return typeof preset === "string" && preset.trim() ? preset.trim().toLowerCase() : null;
+}
+
 /**
- * Fixed-URL built-in MCP presets as catalog entries, marked connected when the user (or their
- * organization) already has an active install or signed-in MCP server at that endpoint.
+ * Built-in MCP presets as catalog entries, marked connected when the user (or their organization)
+ * already has a matching install or MCP server with a saved credential (any saved one for a preset
+ * that needs no credential). Fixed-URL presets match by endpoint; editable-URL presets match by
+ * default endpoint, saved preset id, or server name/slug.
  */
 export async function mcpPresetCatalogItems(
   prisma: Pick<PrismaClient, "capabilityInstall" | "mcpServer">,
   scope: { spaceId: string; userId: string },
   presets: readonly McpSourcePreset[],
 ): Promise<ConnectorCatalogItem[]> {
-  const fixedPresets = presets.filter((preset): preset is McpSourcePreset & { url: string } =>
-    Boolean(preset.url),
-  );
-  if (fixedPresets.length === 0) return [];
+  if (presets.length === 0) return [];
   const where = personalOrOrganizationItemIn(scope);
   const [installs, servers] = await Promise.all([
     prisma.capabilityInstall.findMany({
       where: { ...where, kind: "mcp" },
-      select: { source: true },
+      select: { source: true, secretId: true, config: true },
     }),
     prisma.mcpServer.findMany({
       where: { ...where, enabled: true, endpoint: { not: null } },
-      select: { endpoint: true, secretId: true },
+      select: { endpoint: true, secretId: true, name: true, slug: true },
     }),
   ]);
-  const installUrls = new Set(
-    installs
-      .map((row) => normalizeEndpoint(row.source))
-      .filter((url): url is string => url !== null),
-  );
-  const serverUrls = new Set(
-    servers
-      .map((row) => normalizeEndpoint(row.endpoint))
-      .filter((url): url is string => url !== null),
-  );
-  const signedInServerUrls = new Set(
-    servers
-      .filter((row) => Boolean(row.secretId))
-      .map((row) => normalizeEndpoint(row.endpoint))
-      .filter((url): url is string => url !== null),
-  );
-  return fixedPresets.map((preset) => {
-    const normalized = normalizeEndpoint(preset.url);
-    const connected =
-      normalized !== null &&
-      (installUrls.has(normalized) ||
-        (preset.signIn ? signedInServerUrls.has(normalized) : serverUrls.has(normalized)));
+  const saved = [
+    ...installs.map((row) => ({
+      url: normalizeEndpoint(row.source),
+      secretId: row.secretId,
+      presetId: installPresetId(row.config),
+      nameKey: null as string | null,
+      slugKey: null as string | null,
+    })),
+    ...servers.map((row) => ({
+      url: normalizeEndpoint(row.endpoint),
+      secretId: row.secretId,
+      presetId: null as string | null,
+      nameKey: row.name ? presetKey(row.name) : null,
+      slugKey: row.slug ? presetKey(row.slug) : null,
+    })),
+  ];
+  const eligibleRows = (noAuth: boolean) =>
+    noAuth ? saved : saved.filter((row) => Boolean(row.secretId));
+  return presets.map((preset) => {
+    const rows = eligibleRows(Boolean(preset.noAuth));
+    const fixedUrl = normalizeEndpoint(preset.url);
+    let connected: boolean;
+    if (fixedUrl !== null) {
+      connected = rows.some((row) => row.url === fixedUrl);
+    } else {
+      const defaultUrl = normalizeEndpoint(preset.defaultUrl);
+      const id = preset.id.toLowerCase();
+      const idKey = presetKey(preset.id);
+      const nameKey = presetKey(preset.name);
+      connected = rows.some(
+        (row) =>
+          (defaultUrl !== null && row.url === defaultUrl) ||
+          row.presetId === id ||
+          row.nameKey === nameKey ||
+          row.slugKey === idKey,
+      );
+    }
     return mcpPresetCatalogItem(preset, connected);
   });
 }
@@ -105,7 +129,7 @@ export function appendPresetsOutsideCatalog(
 export async function isMcpPresetConnected(
   prisma: Pick<PrismaClient, "capabilityInstall" | "mcpServer">,
   scope: { spaceId: string; userId: string },
-  preset: McpSourcePreset & { url: string },
+  preset: McpSourcePreset,
 ): Promise<boolean> {
   const items = await mcpPresetCatalogItems(prisma, scope, [preset]);
   return items[0]?.connected === true;

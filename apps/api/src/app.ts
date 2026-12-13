@@ -805,8 +805,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     pluginSubmissionRoutes({
       prisma,
       email,
-      adminEmails: env.adminEmails,
-      webOrigin: env.webOrigin,
+      env,
       clientIp: requestClientIp,
       onEmailError,
     }),

@@ -2,6 +2,13 @@
 
 Talk to your bots instead of typing, have them read replies aloud, or call them.
 
+On mobile, [call a bot](#call-a-bot) with your connected voice or the voice included with
+your server, when available. If neither is ready, tap **Open Voice** to set one up.
+
+On Mac and supported browsers, you can start calls using built-in speech without a voice API key.
+Allow microphone and speech recognition access when prompted. Your browser or operating
+system may process speech online. The bot still receives the transcript.
+
 ## Set up a voice provider
 
 Your server may supply a default voice connection. To use your own, open **Settings → Voice**,
@@ -29,8 +36,9 @@ Voice settings apply to every [space](./spaces.md). A space can customize them i
 
 ## Talk instead of typing
 
-On web and desktop, hold the microphone in the composer and speak; release to send. Slide up to
-lock recording so you don't have to keep holding.
+On web and desktop, hold the microphone and speak. Slide up to lock recording hands-free.
+Release to send if the message box was empty. If you already typed something, chose a skill,
+or attached a file, you can review the dictation before sending.
 
 On mobile, tap the microphone to dictate into the message box. Tap **Stop dictating** to finish,
 then review or send the text.
@@ -43,20 +51,30 @@ then review or send the text.
 
 ## Call a bot
 
-On web and desktop, choose **Call** at the top of the chat. On mobile, open a one-to-one bot chat
-and tap the waveform **Call** button beside the empty message box. **Send** appears there instead
-when there's something to send. During a call you can
+In a one-to-one bot chat, choose the waveform next to the microphone in the empty message
+box (**Start voice chat** on web and desktop, **Call** on mobile). It changes to **Send**
+when you type or attach a file.
+
+On Mac and supported browsers, calls can use speech recognition and an installed voice for
+your language. Otherwise, **Start voice chat** opens Voice settings. Windows and Linux
+desktop apps need a provider that can transcribe.
+
+**This computer** enables in-app calls by default. On web or desktop connected to a
+[separately managed server](./self-host-models.md#calls), the server must enable calls
+for the waveform to appear.
+
+During a call you can
 **Mute**, open the **Transcript**, minimize the call and keep using the app, or **Hang up**. The
 transcript stays in the chat afterwards.
 
 To switch languages during a call, turn on **Detect call language automatically** in
-**Settings → Voice**. This setting applies on this device, to a call in progress from your next
-turn. It uses the configured transcription provider instead of the device or browser recognizer
+**Settings → Voice**. On calls with provider transcription, this takes effect on the next turn.
+It uses the configured transcription provider instead of the device or browser recognizer
 and asks before sharing audio. Supported languages and any charges depend on the provider.
 
-Bots can call you too: ask "call me at 5 to go over the day", or a bot may call when you've missed
-the same reminder several times. You'll see that the bot is calling you; answer or **Decline**. A
-missed call shows **Call back** in the chat.
+To receive calls from bots, connect a voice provider in **Settings → Voice**. Built-in speech alone
+supports calls you start. Once connected, try asking “Call me at 5 to go over the day.” You can
+answer or **Decline**. A missed call shows **Call back** in the chat.
 
 ## Have a bot phone a business
 
@@ -67,8 +85,9 @@ the bot while it's on the line. See [Phone calls](./self-host-phone-calls.md) fo
 
 ## On mobile
 
-Choose **Device voice** in a bot's settings to have the phone read its replies. Automatic call
-language still uses the configured provider to transcribe your microphone audio.
+To use the phone’s built-in voice instead, choose **This device** in **Settings → Voice**.
+System voice quality varies. Choose **Device voice** in a bot’s settings to change its voice.
+Automatic call language still uses the configured provider to transcribe your microphone audio.
 
 During calls, the microphone stays closed while the bot speaks and reopens after a short pause to
 avoid picking up the reply from the speaker. When the app is in English, on-device speech

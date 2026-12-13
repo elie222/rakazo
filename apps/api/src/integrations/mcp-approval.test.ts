@@ -12,15 +12,19 @@ vi.mock("@rakazo/db", async (original) => ({
   appendEventInTransaction: vi.fn(async () => ({ seq: 1 })),
 }));
 
-type MessageQuery = { where?: { blocks?: { array_contains?: unknown } } };
+type MessageQuery = {
+  where: { threadId: { in: string[] }; blocks?: { array_contains?: unknown } };
+};
 
 function fixture(blocks: unknown[]) {
   const tx = {
-    run: { findMany: vi.fn(async (): Promise<{ id: string; userId: string }[]> => []) },
+    $queryRaw: vi.fn(),
+    $executeRaw: vi.fn(),
+    run: { findMany: vi.fn(async (): Promise<{ id: string; threadId: string }[]> => []) },
     message: {
       findMany: vi.fn(
         async (_query: MessageQuery): Promise<unknown[]> => [
-          { id: "card-message", botId: "bot", blocks },
+          { id: "card-message", threadId: "group-thread", botId: "bot", blocks },
         ],
       ),
       update: vi.fn(),
@@ -41,7 +45,13 @@ function fixture(blocks: unknown[]) {
     email: "user@rakazo.test",
     isDeploymentOwner: true,
   };
-  return { deps, actor, tx };
+  const remove = () =>
+    revertConnectedMcpApprovals(
+      { ...tx, thread: deps.prisma.thread } as unknown as db.Prisma.TransactionClient,
+      actor,
+      [{ botId: "bot", serverId: "srv-a" }],
+    );
+  return { deps, actor, tx, remove };
 }
 
 describe("resolveMcpApprovalCards", () => {
@@ -97,7 +107,11 @@ describe("resolveMcpApprovalCards", () => {
     });
     expect(tx.message.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { threadId: "group-thread", blocks: { array_contains: [{ kind: "mcp_approval" }] } },
+        take: 101,
+        where: {
+          threadId: { in: ["group-thread"] },
+          blocks: { array_contains: [{ kind: "mcp_approval" }] },
+        },
       }),
     );
     expect(tx.message.update).toHaveBeenCalledWith({
@@ -182,8 +196,10 @@ describe("resolveMcpApprovalCards", () => {
   it("refuses a dismissal without a thread when only another member has an open card", async () => {
     const blocks = [{ kind: "mcp_approval", name: "A", serverId: "srv-a", status: "pending" }];
     const { deps, actor, tx } = fixture(blocks);
-    tx.message.findMany.mockResolvedValue([{ id: "card", botId: "bot", runId: "run", blocks }]);
-    tx.run.findMany.mockResolvedValue([{ id: "run", userId: "another-member" }]);
+    tx.message.findMany.mockResolvedValue([
+      { id: "card", threadId: "group-thread", botId: "bot", runId: "run", blocks },
+    ]);
+    tx.run.findMany.mockResolvedValue([{ id: "run", threadId: "group-thread" }]);
     await expect(
       resolveMcpApprovalCards(deps, actor, {
         botId: "bot",
@@ -197,8 +213,10 @@ describe("resolveMcpApprovalCards", () => {
   it("refuses a legacy approval when a teammate's card message lost a block", async () => {
     const blocks = [{ kind: "mcp_approval", serverId: "other-server" }, null];
     const { deps, actor, tx } = fixture(blocks);
-    tx.message.findMany.mockResolvedValue([{ id: "card", botId: "bot", runId: "run", blocks }]);
-    tx.run.findMany.mockResolvedValue([{ id: "run", userId: "another-member" }]);
+    tx.message.findMany.mockResolvedValue([
+      { id: "card", threadId: "group-thread", botId: "bot", runId: "run", blocks },
+    ]);
+    tx.run.findMany.mockResolvedValue([{ id: "run", threadId: "group-thread" }]);
     const assign = vi.fn();
     await expect(
       resolveMcpApprovalCards(
@@ -241,23 +259,8 @@ describe("resolveMcpApprovalCards", () => {
       { kind: "mcp_approval", name: "B", serverId: "srv-b", status: "connected" },
       { kind: "mcp_approval", name: "C", serverId: "srv-a", status: "dismissed" },
     ];
-    const { deps, actor, tx } = fixture(blocks);
-    await revertConnectedMcpApprovals(deps, actor, {
-      botId: "bot",
-      serverId: "srv-a",
-      status: "pending",
-    });
-    expect(deps.prisma.thread.findMany).toHaveBeenCalledWith({
-      where: {
-        spaceId: "space",
-        OR: [
-          { botId: "bot" },
-          { memberBotId: "bot", memberUserId: "user" },
-          { groupId: { not: null }, messages: { some: { botId: "bot" } } },
-        ],
-      },
-      select: { id: true, botId: true },
-    });
+    const { remove, tx } = fixture(blocks);
+    await remove();
     expect(tx.message.update).toHaveBeenCalledWith({
       where: { id: "card-message" },
       data: {
@@ -266,15 +269,68 @@ describe("resolveMcpApprovalCards", () => {
     });
   });
 
+  it("batches chat reads and repaints in thread order, skipping other members' cards", async () => {
+    const blocks = [{ kind: "mcp_approval", name: "A", serverId: "srv-a", status: "connected" }];
+    const { deps, remove, tx } = fixture(blocks);
+    const threads = Array.from({ length: 101 }, (_, i) => ({ id: String(i), botId: "bot" }));
+    deps.prisma.thread.findMany = vi.fn().mockResolvedValue(threads);
+    const card = (threadId: string, id: string) => ({
+      id,
+      threadId,
+      botId: "bot",
+      runId: id,
+      blocks,
+    });
+    const cards = [
+      card("0", "new"),
+      card("0", "theirs"),
+      card("0", "old"),
+      card("1", "second"),
+      card("100", "last"),
+    ];
+    tx.message.findMany.mockImplementation(async ({ where }) =>
+      cards.filter(({ threadId }) => where.threadId.in.includes(threadId)),
+    );
+    tx.run.findMany.mockResolvedValueOnce([{ id: "theirs", threadId: "0" }]);
+    const events = await remove();
+    expect(tx.message.findMany).toHaveBeenCalledTimes(4);
+    expect(tx.run.findMany).toHaveBeenCalledTimes(2);
+    expect(tx.message.update.mock.calls.map(([query]) => query.where.id)).toEqual([
+      "new",
+      "old",
+      "second",
+      "last",
+    ]);
+    expect(events.map((event) => event.threadId)).toEqual(["0", "0", "1", "100"]);
+  });
+
+  it("skips owner reads across pages of unrelated approvals in a long chat", async () => {
+    const blocks = [{ kind: "mcp_approval", name: "B", serverId: "srv-b", status: "connected" }];
+    const { remove, tx } = fixture(blocks);
+    const cards = Array.from({ length: 101 }, (_, index) => ({
+      id: String(index),
+      threadId: "group-thread",
+      botId: "bot",
+      runId: String(index),
+      blocks,
+      createdAt: new Date(2026, 0, 1, 0, 0, 101 - index),
+    }));
+    tx.message.findMany
+      .mockResolvedValueOnce(cards.slice())
+      .mockResolvedValueOnce(cards.slice(100));
+    await remove();
+    expect(tx.message.findMany).toHaveBeenCalledTimes(2);
+    expect(tx.run.findMany).not.toHaveBeenCalled();
+    expect(tx.message.update).not.toHaveBeenCalled();
+  });
+
   it("does not reset another bot's card in a shared group", async () => {
     const blocks = [{ kind: "mcp_approval", name: "A", serverId: "srv-a", status: "connected" }];
-    const { deps, actor, tx } = fixture(blocks);
-    tx.message.findMany.mockResolvedValue([{ id: "card-message", botId: "other-bot", blocks }]);
-    await revertConnectedMcpApprovals(deps, actor, {
-      botId: "bot",
-      serverId: "srv-a",
-      status: "pending",
-    });
+    const { remove, tx } = fixture(blocks);
+    tx.message.findMany.mockResolvedValue([
+      { id: "card-message", threadId: "group-thread", botId: "other-bot", blocks },
+    ]);
+    await remove();
     expect(tx.message.update).not.toHaveBeenCalled();
   });
 

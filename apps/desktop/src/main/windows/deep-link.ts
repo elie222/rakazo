@@ -1,3 +1,4 @@
+import { DESKTOP_MCP_OAUTH_STATE_PREFIX } from "@rakazo/contracts";
 import { isBotChatRouteId, isReservedAppSegment } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging";
 import type { BrowserWindow } from "electron";
@@ -14,6 +15,25 @@ export type ParsedDeepLink = {
   hash: string;
 };
 
+/** A single sign-on the browser finished: the page to open, the provider's refusal, and the one-time code to swap for the session. */
+export type ParsedSsoLink = {
+  nonce: string;
+  returnTo: string;
+  error: string | null;
+  code: string | null;
+};
+
+/** An MCP OAuth sign-in the browser finished: the session state and either a code or refusal. */
+export type ParsedMcpOAuthLink = {
+  state: string;
+  code: string | null;
+};
+
+const SSO_LINK = /^rakazo:\/\/sso(?:[?#].*)?$/i;
+const MCP_OAUTH_LINK = /^rakazo:\/\/mcp-oauth(?:[?#].*)?$/i;
+const SSO_NONCE = /^[a-zA-Z0-9_-]{1,64}$/;
+const SSO_CODE = /^[a-zA-Z0-9_-]{1,128}$/;
+
 /** Match the raw address before URL parsing can normalize path segments. */
 export function parseDeepLink(raw: string): ParsedDeepLink | null {
   if (CONTROL_OR_WHITESPACE.test(raw)) return null;
@@ -26,10 +46,54 @@ export function parseDeepLink(raw: string): ParsedDeepLink | null {
 
 /** Extracts the last valid `rakazo://` deep link from process/second-instance arguments. */
 export function extractDeepLinkFromArgv(argv: readonly string[]): ParsedDeepLink | null {
+  return lastLink(argv, parseDeepLink);
+}
+
+/** Match the raw address before URL parsing can normalize path segments. */
+export function parseSsoLink(raw: string): ParsedSsoLink | null {
+  if (CONTROL_OR_WHITESPACE.test(raw) || !SSO_LINK.test(raw)) return null;
+  const { searchParams } = new URL(raw);
+  const nonce = searchParams.get("nonce");
+  const returnTo = searchParams.get("returnTo");
+  if (!nonce || !SSO_NONCE.test(nonce) || !returnTo) return null;
+  const code = searchParams.get("code");
+  return {
+    nonce,
+    returnTo,
+    error: searchParams.get("error"),
+    code: code !== null && SSO_CODE.test(code) ? code : null,
+  };
+}
+
+/** Extracts the last valid `rakazo://sso` return from process/second-instance arguments. */
+export function extractSsoLinkFromArgv(argv: readonly string[]): ParsedSsoLink | null {
+  return lastLink(argv, parseSsoLink);
+}
+
+/** Match the raw address before URL parsing can normalize path segments. */
+export function parseMcpOAuthLink(raw: string): ParsedMcpOAuthLink | null {
+  if (CONTROL_OR_WHITESPACE.test(raw) || !MCP_OAUTH_LINK.test(raw)) return null;
+  const { searchParams } = new URL(raw);
+  if (searchParams.getAll("state").length !== 1) return null;
+  const state = searchParams.get("state")?.trim();
+  if (!state?.startsWith(DESKTOP_MCP_OAUTH_STATE_PREFIX)) return null;
+  const codes = searchParams.getAll("code");
+  if (codes.length > 1) return null;
+  const code = codes[0]?.trim();
+  if (code) return searchParams.has("error") ? null : { state, code };
+  return searchParams.get("error")?.trim() ? { state, code: null } : null;
+}
+
+/** Extracts the last valid `rakazo://mcp-oauth` return from process/second-instance arguments. */
+export function extractMcpOAuthLinkFromArgv(argv: readonly string[]): ParsedMcpOAuthLink | null {
+  return lastLink(argv, parseMcpOAuthLink);
+}
+
+function lastLink<T>(argv: readonly string[], parse: (raw: string) => T | null): T | null {
   for (let i = argv.length - 1; i >= 0; i--) {
     const arg = argv[i];
     if (arg === undefined) continue;
-    const parsed = parseDeepLink(arg);
+    const parsed = parse(arg);
     if (parsed !== null) return parsed;
   }
   return null;

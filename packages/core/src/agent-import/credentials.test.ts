@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { looksLikeCredential } from "./credentials.js";
+import { containsRandomToken, looksLikeCredential } from "./credentials.js";
 import { agentImportUncheckedByDefault, parseAgentImport } from "./index.js";
 
 // Synthetic values, built from parts so no scanner mistakes this file for a leak.
@@ -25,6 +25,9 @@ describe("credential shapes", () => {
     ["Hugging Face", join("h", "f_", body(34))],
     ["Stripe secret", join("sk", "_live_", body(24))],
     ["Stripe restricted", join("rk", "_live_", body(24))],
+    ["webhook signing secret", join("wh", "sec_", body(32).toLowerCase())],
+    ["server API", join("rk", "z_", body(24))],
+    ["page-app", join("rk", "pa_", body(24))],
     ["private key", join("-----BEGIN ", "OPENSSH PRIVATE", " KEY-----\nAAAA\n")],
     ["bearer", join("Authorization: Bearer ", body(40))],
     ["lowercase bearer", join("authorization: bearer ", body(40))],
@@ -38,6 +41,20 @@ describe("credential shapes", () => {
     ["hyphenated word with a digit", "sk-learn-compatible-estimator-v2-docs"],
   ])("finds a %s key inside Markdown", (_, value) => {
     expect(looksLikeCredential(`Use this:\n\n\`${value}\`\n`)).toBe(true);
+  });
+
+  it.each([
+    ["GitHub classic", join("gh", "p_", body(36))],
+    ["GitHub fine-grained", join("github", "_pat_", body(40))],
+    ["Slack", join("xo", "xb-", "1234567890-", body(20))],
+    ["GitLab", join("gl", "pat-", body(20))],
+    ["Hugging Face", join("h", "f_", body(34))],
+    ["Stripe secret", join("sk", "_live_", body(24))],
+    ["webhook signing secret", join("wh", "sec_", body(32).toLowerCase())],
+    ["server API", join("rk", "z_", body(24))],
+    ["page-app", join("rk", "pa_", body(24))],
+  ])("finds a %s key inside underscore emphasis", (_, value) => {
+    expect(looksLikeCredential(`Use _${value}_ to post it.`)).toBe(true);
   });
 
   it.each([
@@ -55,6 +72,29 @@ describe("credential shapes", () => {
     "placeholder-openrouter-key",
   ])("ignores %s", (text) => {
     expect(looksLikeCredential(text)).toBe(false);
+  });
+});
+
+it("finds AWS and Google keys next to an underscore", () => {
+  expect(looksLikeCredential("_AKIAABCDEFGHIJKLMNOP_")).toBe(true);
+  expect(looksLikeCredential(`KEY_AIza${"a1B2".repeat(8)}abc`)).toBe(true);
+});
+
+describe("bare random tokens", () => {
+  it("finds the key a bot webhook mints, alone or inside text", () => {
+    expect(containsRandomToken(body(43))).toBe(true);
+    expect(containsRandomToken(`Post to it with ${body(43)} in the header.`)).toBe(true);
+    expect(containsRandomToken(`https://example.com/hook?key=${body(43)}`)).toBe(true);
+    expect(containsRandomToken(`WEBHOOK_KEY=${body(43)}`)).toBe(true);
+  });
+
+  it.each([
+    "123e4567-e89b-12d3-a456-426614174000",
+    "da39a3ee5e6b4b0d3255bfef95601890afd80709",
+    "a-long-kebab-case-slug-with-no-capitals-2",
+    "https://example.com/Ab3dE5gH7jK9mN1pQ2rS4tU6vW8xY0zA/page",
+  ])("ignores %s", (text) => {
+    expect(containsRandomToken(text)).toBe(false);
   });
 });
 

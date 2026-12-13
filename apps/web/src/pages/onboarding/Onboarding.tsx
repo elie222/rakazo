@@ -54,6 +54,7 @@ export function OnboardingPage() {
         const next = me.needsModel ? "model" : "bot";
         setAfterSurvey(next);
         if (!linkedStep) goTo(me.needsSignupSurvey ? "survey" : next);
+        else if (linkedStep === "survey" && !me.needsSignupSurvey) goTo(next);
       })
       .catch(() => {
         if (signal.aborted) return;

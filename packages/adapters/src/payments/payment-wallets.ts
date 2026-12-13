@@ -251,6 +251,7 @@ export async function paymentWalletStatus(
   let failure: unknown;
   const stored = await deps.prisma
     .$transaction(async (tx) => {
+      await lockWallet(tx, actor.userId);
       const updated = await tx.paymentWallet.updateMany({
         where: { id: row.id, ciphertext: row.ciphertext },
         data: {

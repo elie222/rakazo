@@ -523,6 +523,11 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["bots/importSetupState"],
       ["bots/templates"],
       ["bots/createFromTemplate", { templateId: "morning-briefing", version: 1 }],
+      ["bots/templateSharing", { botId: "missing-bot" }],
+      ["bots/shareTemplate", { botId: "missing-bot", fingerprint: "seen", summary: "Summary" }],
+      ["bots/unshareTemplate", { botId: "missing-bot" }],
+      ["bots/templateShares", { status: "pending" }],
+      ["bots/reviewTemplateShare", { id: "missing-share", decision: "approve" }],
       ["bots/reorder"],
       ["bots/restoreInstructions"],
       ["bots/setComputer"],
@@ -669,6 +674,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["routines/update", { routineId: "missing-routine", name: "Nope" }],
       ["routines/remove", { routineId: "missing-routine" }],
       ["routines/testRun", { routineId: "missing-routine" }],
+      ["routines/runFromPage"],
       ["routines/history"],
       ["scratchpad/list", { botId: "missing-bot" }],
       ["scratchpad/create", { botId: "missing-bot", title: "Nope" }],
@@ -698,6 +704,8 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["agentSkills/remove", { skillId: "missing-skill" }],
       ["capabilities/list"],
       ["capabilities/sourcePresets"],
+      ["capabilities/deviceFlow/begin", { presetId: "github" }],
+      ["capabilities/deviceFlow/poll", { sessionToken: "invalid" }],
       ["capabilities/install", capabilityInput("Unauthenticated")],
       ["capabilities/remove", { id: "missing-capability" }],
       ["capabilities/catalogSearch"],
@@ -794,6 +802,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
         { mailboxId: "missing-bot", threadId: "missing-thread", labelIds: [] },
       ],
       ["pages/ask"],
+      ["pages/routineAction"],
       ["pages/readSource"],
       ["pages/followSource"],
       ["usage/list"],
@@ -2310,6 +2319,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
       expect(destroy).toHaveBeenCalledWith(
         expect.objectContaining({ providerRef }),
         expect.anything(),
+        { requireRemoval: true },
       );
       await expect(db.bot.findUnique({ where: { id: bot.id } })).resolves.not.toBeNull();
       await expect(

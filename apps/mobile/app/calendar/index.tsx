@@ -13,6 +13,7 @@ import {
   Text,
   View,
 } from "react-native";
+import { AskBotButton } from "../../components/bots/ask-bot-button";
 import { HeaderAddButtonFallback } from "../../components/native/header-filter-menu";
 import { EmptyState } from "../../components/ui/empty-state";
 import { LoadFailure } from "../../components/ui/load-failure";
@@ -247,13 +248,14 @@ export default function CalendarScreen() {
         ListEmptyComponent={
           <EmptyState
             title={t`Nothing scheduled`}
-            message={t`Upcoming events, daily routines, and meetings appear here.`}
             action={{
               label: t`New event`,
               prominence: "primary",
               onPress: () => setCreating(true),
             }}
-          />
+          >
+            <AskBotButton prompt={t`Schedule an event on my calendar for `} />
+          </EmptyState>
         }
         renderSectionHeader={({ section }) => (
           <Text style={styles.sectionHeader}>{section.title}</Text>

@@ -1,5 +1,6 @@
 import { Plural, Trans, useLingui } from "@lingui/react/macro";
-import type { AccountItem, Bot, BotSection } from "@rakazo/contracts";
+import type { AccountItem, AvailabilityKind, Bot, BotSection, Space } from "@rakazo/contracts";
+import { chooseSpaceId } from "@rakazo/core";
 import { botRemovalWarning } from "@rakazo/i18n/bot-removal";
 import {
   Button,
@@ -16,12 +17,14 @@ import {
   FieldLabel,
   FieldTitle,
   Input,
+  OptionSelect,
   RadioGroup,
   RadioGroupItem,
+  SectionHeading,
 } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
 import { Lock } from "lucide-react";
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
 import type { RpcClient } from "../../lib/query/rpc";
@@ -56,6 +59,11 @@ export function NewSpaceDialog({
   const [created, setCreated] = useState<{ id: string; items: AccountItem[] } | null>(null);
   const [chosen, setChosen] = useState<Set<string>>(new Set());
   const key = (item: AccountItem) => `${item.kind}:${item.id}`;
+  const itemGroups: { kind: AvailabilityKind; title: string }[] = [
+    { kind: "skill", title: t`Skills` },
+    { kind: "install", title: t`Plugins` },
+    { kind: "mcpServer", title: t`MCP servers` },
+  ];
   // Both steps end by leaving the name step, so a success keeps it held.
   const creation = useSave({
     save: async (trimmed: string, client) => {
@@ -101,33 +109,44 @@ export function NewSpaceDialog({
               <Trans>What can this space use?</Trans>
             </DialogTitle>
           </DialogHeader>
-          <div data-testid="new-space-items" className="max-h-80 space-y-1 overflow-y-auto">
-            {created.items.map((item) => (
-              <Field
-                key={key(item)}
-                orientation="horizontal"
-                className="gap-3 rounded-lg px-1 py-1.5"
-              >
-                <Checkbox
-                  id={`new-space-item-${key(item)}`}
-                  checked={chosen.has(key(item))}
-                  onCheckedChange={(checked) =>
-                    setChosen((current) => {
-                      const next = new Set(current);
-                      if (checked) next.add(key(item));
-                      else next.delete(key(item));
-                      return next;
-                    })
-                  }
-                />
-                <FieldLabel
-                  htmlFor={`new-space-item-${key(item)}`}
-                  className="min-w-0 flex-1 truncate font-normal text-foreground"
-                >
-                  {item.name}
-                </FieldLabel>
-              </Field>
-            ))}
+          <div data-testid="new-space-items" className="max-h-80 space-y-4 overflow-y-auto">
+            {itemGroups.map(({ kind, title }) => {
+              const items = created.items.filter((item) => item.kind === kind);
+              if (!items.length) return null;
+              return (
+                <section key={kind} aria-label={title} className="space-y-1">
+                  <SectionHeading variant="label" className="px-1">
+                    {title}
+                  </SectionHeading>
+                  {items.map((item) => (
+                    <Field
+                      key={key(item)}
+                      orientation="horizontal"
+                      className="gap-3 rounded-lg px-1 py-1.5"
+                    >
+                      <Checkbox
+                        id={`new-space-item-${key(item)}`}
+                        checked={chosen.has(key(item))}
+                        onCheckedChange={(checked) =>
+                          setChosen((current) => {
+                            const next = new Set(current);
+                            if (checked) next.add(key(item));
+                            else next.delete(key(item));
+                            return next;
+                          })
+                        }
+                      />
+                      <FieldLabel
+                        htmlFor={`new-space-item-${key(item)}`}
+                        className="min-w-0 flex-1 truncate font-normal text-foreground"
+                      >
+                        {item.name}
+                      </FieldLabel>
+                    </Field>
+                  ))}
+                </section>
+              );
+            })}
           </div>
           {error ? (
             <p role="alert" className="text-body text-destructive">
@@ -196,18 +215,35 @@ export function NewSpaceDialog({
 
 export function NewBotSectionDialog({
   bot,
+  spaces,
+  currentSpaceId = null,
   onCancel,
   onConfirm,
 }: {
-  bot: Pick<Bot, "name">;
+  bot?: Pick<Bot, "name">;
+  spaces?: readonly Space[];
+  currentSpaceId?: string | null;
   onCancel: () => void;
-  onConfirm: (name: string, client: RpcClient) => Promise<void>;
+  onConfirm: (name: string, client: RpcClient, spaceId?: string) => Promise<void>;
 }) {
   const { t } = useLingui();
   const nameId = useId();
+  const spaceSelectId = useId();
   const [name, setName] = useState("");
+  const pickSpace = !bot && Boolean(spaces && spaces.length > 1);
+  const [spaceId, setSpaceId] = useState(() =>
+    spaces ? chooseSpaceId(null, spaces, currentSpaceId) : "",
+  );
+  useEffect(() => {
+    if (!spaces || spaces.length === 0) return;
+    setSpaceId((current) => chooseSpaceId(current, spaces, currentSpaceId));
+  }, [spaces, currentSpaceId]);
   // The parent closes this dialog once the section exists, so a success keeps it held.
-  const save = useSave({ save: onConfirm, closesScreen: true });
+  const save = useSave({
+    save: (input: { name: string; spaceId?: string }, client) =>
+      onConfirm(input.name, client, input.spaceId),
+    closesScreen: true,
+  });
   const saving = save.pending;
   const error = save.error && errorText(save.error, t`Could not create section`);
 
@@ -220,17 +256,34 @@ export function NewBotSectionDialog({
             event.preventDefault();
             const trimmed = name.trim();
             if (!trimmed || saving) return;
-            save.run(trimmed);
+            save.run({ name: trimmed, ...(pickSpace && spaceId ? { spaceId } : {}) });
           }}
         >
           <DialogHeader>
             <DialogTitle>
               <Trans>New section</Trans>
             </DialogTitle>
-            <DialogDescription>
-              <Trans>Create a section and move {bot.name} into it.</Trans>
-            </DialogDescription>
+            {bot ? (
+              <DialogDescription>
+                <Trans>Create a section and move {bot.name} into it.</Trans>
+              </DialogDescription>
+            ) : null}
           </DialogHeader>
+          {pickSpace && spaces ? (
+            <Field>
+              <FieldLabel htmlFor={spaceSelectId} className="font-normal text-foreground/75">
+                <Trans>Space</Trans>
+              </FieldLabel>
+              <OptionSelect
+                id={spaceSelectId}
+                value={spaceId}
+                onValueChange={setSpaceId}
+                disabled={saving}
+                options={spaces.map((space) => ({ value: space.id, label: space.name }))}
+                data-testid="new-section-space"
+              />
+            </Field>
+          ) : null}
           <Field>
             <FieldLabel htmlFor={nameId} className="font-normal text-foreground/75">
               <Trans>Name</Trans>

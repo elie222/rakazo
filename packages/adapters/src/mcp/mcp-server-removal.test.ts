@@ -1,30 +1,14 @@
 import type * as db from "@rakazo/db";
 import type { Prisma } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
-import { removeMcpServerInTransaction } from "./mcp-server-removal.js";
+import { removeMcpServersInTransaction } from "./mcp-server-removal.js";
 
 vi.mock("@rakazo/db", async (original) => ({
   ...(await original<typeof db>()),
   appendEventInTransaction: vi.fn(async () => ({ seq: 7 })),
 }));
 
-/** PostgreSQL jsonb `@>` containment, which Prisma `array_contains` compiles to. */
-function jsonContains(value: unknown, needle: unknown): boolean {
-  if (Array.isArray(needle)) {
-    return (
-      Array.isArray(value) &&
-      needle.every((item) => value.some((candidate) => jsonContains(candidate, item)))
-    );
-  }
-  if (needle !== null && typeof needle === "object") {
-    if (value === null || typeof value !== "object" || Array.isArray(value)) return false;
-    const record = value as Record<string, unknown>;
-    return Object.entries(needle).every(([key, item]) => jsonContains(record[key], item));
-  }
-  return value === needle;
-}
-
-describe("removeMcpServerInTransaction", () => {
+describe("removeMcpServersInTransaction", () => {
   it("dismisses the server's cards, then deletes it and its credential", async () => {
     const blocks = [
       { kind: "mcp_approval", name: "A", serverId: "srv-a", status: "connected" },
@@ -39,35 +23,23 @@ describe("removeMcpServerInTransaction", () => {
         thread: { botId: "bot" },
         blocks,
       },
-      {
-        id: "mention",
-        botId: "bot",
-        threadId: "group-thread",
-        thread: { botId: "bot" },
-        blocks: [{ kind: "text", text: "server srv-a is gone" }],
-      },
-      {
-        id: "other-server",
-        botId: "bot",
-        threadId: "group-thread",
-        thread: { botId: "bot" },
-        blocks: [{ kind: "mcp_approval", name: "B", serverId: "srv-b", status: "connected" }],
-      },
     ];
     const tx = {
+      $executeRaw: vi.fn(),
+      $queryRaw: vi.fn(async (sql: TemplateStringsArray) =>
+        sql[0]?.includes("SELECT m.id") ? [{ id: "card-message", threadId: "group-thread" }] : [],
+      ),
       message: {
-        findMany: vi.fn(async (query: { where: { blocks: { array_contains: unknown } } }) =>
-          rows.filter((row) => jsonContains(row.blocks, query.where.blocks.array_contains)),
-        ),
+        findMany: vi.fn().mockResolvedValue(rows),
         update: vi.fn(),
       },
       mcpServer: { delete: vi.fn() },
       secret: { deleteMany: vi.fn() },
     };
-    const seqs = await removeMcpServerInTransaction(
+    const seqs = await removeMcpServersInTransaction(
       tx as unknown as Prisma.TransactionClient,
       { spaceId: "space", userId: "user" },
-      { id: "srv-a", secretId: "sec-a" },
+      [{ id: "srv-a", secretId: "sec-a" }],
     );
     expect(seqs).toEqual([{ threadId: "group-thread", seq: 7 }]);
     expect(tx.message.findMany).toHaveBeenCalledWith(

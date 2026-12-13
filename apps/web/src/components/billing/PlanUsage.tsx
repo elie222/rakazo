@@ -1,8 +1,8 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { BillingStatus, PlanLimits, PlanLimitWindow } from "@rakazo/contracts";
 import { modelCreditsUsd, planUsagePercent, planWindowRemainingPercent } from "@rakazo/contracts";
-import { formatFutureTimeUntil } from "@rakazo/core";
 import { writeSaved } from "@rakazo/core/query";
+import { formatResetWait } from "@rakazo/i18n/billing";
 import { Button, Progress } from "@rakazo/ui-web";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { RefreshCw } from "lucide-react";
@@ -51,11 +51,11 @@ export function useUsageHint(): string | null {
 }
 
 function WindowUsage({ window }: { window: PlanLimitWindow }) {
-  const { t, i18n } = useLingui();
+  const { t } = useLingui();
   const label = { session: t`Session`, week: t`Weekly`, month: t`Monthly` }[window.period];
   const remaining = Math.round(planWindowRemainingPercent(window));
   const low = remaining <= 10;
-  const reset = formatFutureTimeUntil(window.resetsAt, i18n.locale);
+  const reset = formatResetWait(window.resetsAt);
   return (
     <div className="min-w-0">
       <div className="flex items-baseline justify-between gap-2 text-body-sm">
@@ -152,11 +152,11 @@ export function IncludedUsageMeter({
   usage: NonNullable<BillingStatus["planUsage"]>;
   ending: boolean;
 }) {
-  const { t, i18n } = useLingui();
+  const { t } = useLingui();
   const usd = useFormatUsd();
   const used = Math.round(usage.usedPercent);
   const high = used >= 90;
-  const reset = formatFutureTimeUntil(usage.resetsAt, i18n.locale);
+  const reset = formatResetWait(usage.resetsAt);
   const resetText = reset ? (ending ? t`Ends in ${reset}` : t`Resets in ${reset}`) : null;
   const extraText = usage.extraUsd ? t`${usd(usage.extraUsd)} extra usage left` : null;
   return (
