@@ -2387,6 +2387,35 @@ describe("Team Computer wake", () => {
     return calls.map(([args]) => args).find((args) => args.data.state === "running")?.data;
   }
 
+  it.each([true, false])(
+    "only parks a spent lease after a confirmed rollback (stopped: %s)",
+    async (stopped) => {
+      const harness = wakeHarness(
+        "stopped",
+        undefined,
+        {},
+        {
+          controlLeaseId: "parked",
+          controlHolder: "none",
+          controlBotId: "original-bot",
+          controlLeaseExpiresAt: new Date(0),
+        },
+      );
+      const stop = vi.fn();
+      if (!stopped) stop.mockRejectedValue(new Error("stop failed"));
+      Object.assign(harness.sandbox, {
+        setScreenControl: vi.fn().mockRejectedValue(new Error("revoke failed")),
+        stop,
+      });
+      await expect(boot(harness)).rejects.toThrow();
+      expect(stop).toHaveBeenCalledOnce();
+      const writes = vi.mocked(harness.prisma.computer.updateMany).mock.calls;
+      const last = writes.at(-1)?.[0].data;
+      expect(last?.state).toBe(stopped ? "stopped" : "error");
+      expect(last).not.toHaveProperty("controlLeaseId");
+    },
+  );
+
   it("revokes a parked terminal only after resuming the retained guest", async () => {
     const harness = wakeHarness(
       "stopped",

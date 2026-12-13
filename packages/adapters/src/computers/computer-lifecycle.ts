@@ -784,6 +784,16 @@ export async function provisionComputer(
         ? provisioned
         : undefined;
     const parked = damaged && !rollbackError;
+    // A successful rollback put the same guest back to sleep with its spent lease.
+    const parkedAgain =
+      pendingRevoke &&
+      provisioned &&
+      !reconnecting &&
+      !rollbackError &&
+      !provisioned.fresh &&
+      provisioned.providerRef === existing.providerRef &&
+      provisioned.kind === existing.kind &&
+      (existing.state === "stopped" || existing.state === "suspended");
     let released = false;
     try {
       await deps.prisma.$transaction(async (tx) => {
@@ -799,9 +809,11 @@ export async function provisionComputer(
             state:
               damaged || ((reconnecting || rollbackError) && unsafeStop)
                 ? "quarantined"
-                : reconnecting && !existing.restorePending && !incomplete
-                  ? "running"
-                  : "error",
+                : parkedAgain
+                  ? existing.state
+                  : reconnecting && !existing.restorePending && !incomplete
+                    ? "running"
+                    : "error",
             ...(kept
               ? {
                   providerRef: kept.providerRef,
