@@ -11,7 +11,14 @@ function db(bot: { conversationMode: string; access: string }) {
     chatGroupMember: { findMany: async () => [{ botId: "shakespeare" }] },
     // Newest first, as the chat is read.
     message: {
+      findFirst: async () => ({ seq: 3 }),
       findMany: async () => [
+        {
+          id: "m4",
+          createdAt: at(55),
+          // An older or damaged row with no text is skipped, not a failed turn.
+          blocks: [{ kind: "bot_message_sent", toBotId: "shakespeare", toBotName: "Shakespeare" }],
+        },
         {
           id: "m3",
           createdAt: at(52),

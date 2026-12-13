@@ -1,6 +1,11 @@
 import type { AgentRunRequest } from "@rakazo/adapter-kit";
 import { isModelImageBlock, modelRoleConnectionId } from "@rakazo/contracts";
-import { BACKGROUND_HELPER_TRIGGER, isAppConnectionFollowUp, redactSecrets } from "@rakazo/core";
+import {
+  BACKGROUND_HELPER_TRIGGER,
+  isAppConnectionFollowUp,
+  redactSecrets,
+  truncatePlainText,
+} from "@rakazo/core";
 import { isDatabaseUnavailable, recordUsage } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { buildAgentMemoryPrompt } from "../../memory/memory-context.prompt.js";
@@ -38,6 +43,9 @@ import { claimRunSteering } from "./run-turn-images.js";
 import { appendToolCompletionAudit, toolCompletionOutcome } from "./tool-completion-audit.js";
 import { toolResultFingerprint } from "./tool-loop.js";
 import { keepToolStepResult } from "./tool-step-calls.js";
+
+/** A direct message in a group turn's data is shortened to this, after redaction. */
+const GROUP_DIRECT_MESSAGE_MAX_LENGTH = 600;
 
 export async function runModelTurn(
   services: RunExecutorServices,
@@ -188,7 +196,12 @@ function modelTurnRequest(
         ctx.source.myChatsAllowed
           ? groupDirectMessages.map((message) => ({
               ...message,
-              text: redactSecrets(message.text, runSecrets),
+              bot: redactSecrets(message.bot, runSecrets),
+              // Redacted whole, then shortened, so no secret is cut where the redactor can't see it.
+              text: truncatePlainText(
+                redactSecrets(message.text, runSecrets).trim(),
+                GROUP_DIRECT_MESSAGE_MAX_LENGTH,
+              ),
             }))
           : [],
       )
