@@ -351,4 +351,20 @@ describe("client updates", () => {
     await flush();
     expect(deps.servedBuild).not.toHaveBeenCalled();
   });
+
+  it("does not block updates when a checkbox, select, or button retains focus", async () => {
+    for (const active of [
+      { tagName: "INPUT", type: "checkbox", value: "on" },
+      { tagName: "SELECT", value: "option-a" },
+      { tagName: "BUTTON", value: "save" },
+    ]) {
+      const { deps, doc, reply, fire } = setup();
+      doc.activeElement = active as unknown as Element;
+      doc.visibilityState = "hidden";
+      reply(200, NEW);
+      fire("visibilitychange");
+      await flush();
+      expect(deps.reload).toHaveBeenCalledOnce();
+    }
+  });
 });
