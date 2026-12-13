@@ -157,8 +157,8 @@ export class ExeSandboxProvider extends ImageComputerSandbox {
     request: ScreenRequest,
     context: AdapterContext,
   ) {
-    const session = await super.connectScreen(computer, request, context);
-    return { ...session, headers: await this.proxyHeaders(computer, context) };
+    const headers = await this.proxyHeaders(computer, context);
+    return { ...(await super.connectScreen(computer, request, context)), headers };
   }
 
   override async connectTerminal(
@@ -166,8 +166,8 @@ export class ExeSandboxProvider extends ImageComputerSandbox {
     request: TerminalRequest,
     context: AdapterContext,
   ) {
-    const session = await super.connectTerminal(computer, request, context);
-    return { ...session, headers: await this.proxyHeaders(computer, context) };
+    const headers = await this.proxyHeaders(computer, context);
+    return { ...(await super.connectTerminal(computer, request, context)), headers };
   }
 
   /** exe.dev's proxy serves the VM's ports over HTTPS and lets in only the account's tokens. */
