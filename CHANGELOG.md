@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.28.1] - 2026-12-13
+
+### Fixed
+
+- **Windows:** The desktop app now finishes browser sign-in when Windows adds a trailing slash to the return link.
+- The Pages list shows your pinned pages first, in the same order as your sidebar.
+
 ## [0.28.0] - 2026-12-13
 
 ### Security

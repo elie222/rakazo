@@ -362,7 +362,7 @@ async function savePage(ctx: RunContext, call: ToolCall) {
         where: { id: page.id },
         data: {
           ...appIcon,
-          // compat-shim(after v0.27.0): v0.27.0 reads pinned pages from Page.pinnedAt.
+          // compat-shim(after v0.28.0): v0.28.0 reads pinned pages from Page.pinnedAt.
           ...(pin === undefined ? {} : { pinnedAt: pin ? new Date() : null }),
         },
       });
@@ -520,7 +520,7 @@ async function savePage(ctx: RunContext, call: ToolCall) {
             memberUserId: ctx.privateMemberUserId,
             title: title!,
             ...appIcon,
-            // compat-shim(after v0.27.0): v0.27.0 reads pinned pages from Page.pinnedAt.
+            // compat-shim(after v0.28.0): v0.28.0 reads pinned pages from Page.pinnedAt.
             ...(pin ? { pinnedAt: new Date() } : {}),
             versions: {
               create: {
@@ -561,7 +561,7 @@ async function savePage(ctx: RunContext, call: ToolCall) {
           currentVersion: version,
           title,
           ...appIcon,
-          // compat-shim(after v0.27.0): v0.27.0 reads pinned pages from Page.pinnedAt.
+          // compat-shim(after v0.28.0): v0.28.0 reads pinned pages from Page.pinnedAt.
           ...(pin === undefined ? {} : { pinnedAt: pin ? new Date() : null }),
           updatedAt: new Date(),
         },

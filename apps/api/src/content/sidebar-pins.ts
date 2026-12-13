@@ -149,7 +149,7 @@ export async function pinSidebarPage(
       where: { userId_pageId: { userId: actor.userId, pageId: page.id } },
       select: pinSelect,
     });
-    // compat-shim(after v0.27.0): v0.27.0 reads pinned pages from Page.pinnedAt.
+    // compat-shim(after v0.28.0): v0.28.0 reads pinned pages from Page.pinnedAt.
     if (page.pinnedAt === null) {
       await tx.page.update({ where: { id: page.id }, data: { pinnedAt: new Date() } });
     }
@@ -277,7 +277,7 @@ export async function unpinSidebarPage(
     const deleted = await tx.sidebarPin.deleteMany({
       where: { spaceId: actor.spaceId, userId: actor.userId, pageId },
     });
-    // compat-shim(after v0.27.0): v0.27.0 reads pinned pages from Page.pinnedAt.
+    // compat-shim(after v0.28.0): v0.28.0 reads pinned pages from Page.pinnedAt.
     const cleared = await tx.page.updateMany({
       where: { id: pageId, spaceId: actor.spaceId, userId: actor.userId, pinnedAt: { not: null } },
       data: { pinnedAt: null },
