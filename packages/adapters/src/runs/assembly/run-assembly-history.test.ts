@@ -2,6 +2,7 @@ import type { PrismaClient } from "@rakazo/db";
 import { loadRunHistory } from "@rakazo/db";
 import { describe, expect, it } from "vitest";
 import { readThreadHistory } from "./run-assembly-history.js";
+import { inboundHistorySource } from "./run-assembly-records.js";
 
 type ReadHistoryInput = Parameters<typeof readThreadHistory>;
 
@@ -43,27 +44,40 @@ async function routineHistory(messages: ReturnType<typeof reply>[], cursor: numb
 }
 
 it.each([
-  { cursor: 1, outsideWindow: false, usable: true },
-  { cursor: 2, outsideWindow: false, usable: false },
-  { cursor: 2, outsideWindow: true, usable: false },
-  { cursor: 3, outsideWindow: false, usable: false },
+  { video: true, cursor: 1, outsideWindow: false, usable: true },
+  { video: false, cursor: 2, outsideWindow: false, usable: false },
+  { video: true, cursor: 2, outsideWindow: true, usable: false },
+  { video: true, cursor: 3, outsideWindow: false, usable: false },
 ])(
   "isolates delivery prompts at summary cursor $cursor (outside window: $outsideWindow)",
-  async ({ cursor, outsideWindow, usable }) => {
+  async ({ video, cursor, outsideWindow, usable }) => {
     const rows = [
       { ...reply(3, "own", false, "user"), clientNonce: "delivery-group:message-2:0" },
       { ...reply(2, "sibling", false, "user"), clientNonce: "webhook:event" },
       reply(1, "covered"),
     ];
-    const run = {
+    const launch = {
       id: "turn",
+      spaceId: "space",
+      delegatedFromRunId: null,
       trigger: "webhook",
       threadId: "thread",
       botId: "bot",
       userId: "owner",
       sourceMessageId: "message-3",
     };
+    const run = video
+      ? {
+          ...launch,
+          id: "video",
+          spaceId: "space",
+          trigger: "media",
+          delegatedFromRunId: launch.id,
+          sourceMessageId: null,
+        }
+      : launch;
     const prisma = {
+      run: { findFirst: async () => launch },
       message: { findMany: async () => (outsideWindow ? rows.slice(0, 1) : rows) },
       steeringMessage: { findMany: async () => [] },
     } as unknown as PrismaClient;
@@ -75,7 +89,7 @@ it.each([
       undefined,
       {
         includeToolHistory: false,
-        inboundSource: { runId: run.id, messageId: run.sourceMessageId },
+        inboundSource: await inboundHistorySource(prisma, run),
       },
     );
     const { compactedHistory, threadContext } = await readThreadHistory(
@@ -97,7 +111,7 @@ it.each([
     expect(compactedHistory.summary).toBe(usable ? "Earlier context" : null);
     expect(threadContext.includeSemanticRecall).toBe(usable);
     const ids = compactedHistory.history.map(({ id }) => id);
-    expect(ids).toContain(run.sourceMessageId);
+    expect(ids).toContain(launch.sourceMessageId);
     expect(ids).not.toContain("message-2");
   },
 );

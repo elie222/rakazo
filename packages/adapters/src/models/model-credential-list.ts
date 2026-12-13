@@ -6,6 +6,7 @@ import { modelCredentialDto } from "./model-connect.js";
 import { loadModelDetails } from "./model-display.js";
 import { modelProviderAllowed, modelProviderAllowlist } from "./model-provider-allowlist.js";
 import { resolveMemberMainModel } from "./model-roles.js";
+import { revokedCliSecretId } from "./model-secret.js";
 
 type ListDeps = { prisma: PrismaClient; secretStore: Pick<SecretStore, "load"> };
 
@@ -99,6 +100,7 @@ export async function listModelCredentials(
       : listed;
     return {
       ...shown,
+      ...(row.secretId === revokedCliSecretId(row.id) ? { reconnectRequired: true } : {}),
       ...(shown.enabledModelIds
         ? {
             enabledModelIds: [

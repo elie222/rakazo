@@ -182,6 +182,43 @@ export function tracksRoutineItemsIn(
   );
 }
 
+export async function inboundHistorySource(
+  prisma: RunHold["deps"]["prisma"],
+  conversationRun: Pick<
+    RunHold["run"],
+    | "id"
+    | "trigger"
+    | "sourceMessageId"
+    | "delegatedFromRunId"
+    | "spaceId"
+    | "userId"
+    | "botId"
+    | "threadId"
+  >,
+) {
+  // Follow launch IDs for history only. A video wake does not inherit the launcher's authority.
+  const { botId, userId, spaceId, threadId } = conversationRun;
+  let source: Pick<
+    typeof conversationRun,
+    "id" | "trigger" | "sourceMessageId" | "delegatedFromRunId"
+  > = conversationRun;
+  const visited = new Set<string>();
+  while (source.trigger === "media") {
+    const id = source.delegatedFromRunId;
+    if (!id || visited.has(id)) throw new RunOriginUnauthorizedError();
+    visited.add(id);
+    const parent = await prisma.run.findFirst({
+      where: { id, botId, userId, spaceId, threadId },
+      select: { id: true, trigger: true, sourceMessageId: true, delegatedFromRunId: true },
+    });
+    if (!parent) throw new RunOriginUnauthorizedError();
+    source = parent;
+  }
+  return source.trigger === "webhook" && source.sourceMessageId
+    ? { runId: source.id, messageId: source.sourceMessageId }
+    : undefined;
+}
+
 export async function loadRunRecords(
   services: RunExecutorServices,
   hold: RunHold,
@@ -194,6 +231,7 @@ export async function loadRunRecords(
   if (isDelegatedRun(run.trigger) && run.delegatedFromRunId && !origin)
     throw new RunOriginUnauthorizedError();
   const conversationRun = origin ?? run;
+  const inboundSource = await inboundHistorySource(deps.prisma, conversationRun);
   const messagingSource =
     conversationRun.trigger === "messaging" && conversationRun.sourceMessageId
       ? await deps.prisma.message.findUnique({
@@ -282,10 +320,7 @@ export async function loadRunRecords(
         : undefined,
       {
         includeToolHistory: mayReplayToolHistory,
-        inboundSource:
-          conversationRun.trigger === "webhook" && conversationRun.sourceMessageId
-            ? { runId: conversationRun.id, messageId: conversationRun.sourceMessageId }
-            : undefined,
+        inboundSource,
       },
     ),
     run.trigger === "bot_message"

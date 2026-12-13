@@ -931,7 +931,7 @@ export function modelsRoutes(ctx: RouterContext) {
               if (existing.length === 0) return;
               if (lastConnection)
                 await assertInboundDisconnect(tx, context.actor.userId, input.provider);
-              const jobs = await prepareCliDisconnect(
+              const { jobs, retained } = await prepareCliDisconnect(
                 deps,
                 tx,
                 context.actor,
@@ -939,7 +939,10 @@ export function modelsRoutes(ctx: RouterContext) {
                 existing,
               );
               await tx.userModelCredential.deleteMany({
-                where: { userId: context.actor.userId, id: { in: ids } },
+                where: {
+                  userId: context.actor.userId,
+                  id: { in: ids.filter((id) => !retained.has(id)) },
+                },
               });
               for (const row of existing) {
                 await deleteUnreferencedCredentialSecret(tx, {

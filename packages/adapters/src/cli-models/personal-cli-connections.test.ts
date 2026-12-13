@@ -652,7 +652,7 @@ it.skipIf(process.platform !== "linux")(
   },
 );
 
-it.skipIf(process.platform !== "linux").each(["authorization", "save"])(
+it.skipIf(process.platform !== "linux").each(["authorization", "probe failure", "save"])(
   "refuses a login on a private volume replaced during %s",
   async (phase) => {
     const work = await mkdtemp(join(tmpdir(), "profile-swap-"));
@@ -666,11 +666,12 @@ it.skipIf(process.platform !== "linux").each(["authorization", "save"])(
       await mount();
     };
     const signIn = vi.spyOn(descriptor, "signInOwner").mockImplementation(async () => {
-      if (phase === "authorization") await swap();
+      if (phase !== "save") await swap();
     });
     const probe = vi
       .spyOn(probes, "probeAcpAgent")
       .mockResolvedValue({ models: [{ id: "choice", label: "Choice" }] });
+    if (phase === "probe failure") probe.mockRejectedValueOnce(new Error("probe failed"));
     const jobs = { enqueue: vi.fn(), cancel: vi.fn() } as unknown as JobPublisher;
     try {
       await mount();
@@ -681,7 +682,12 @@ it.skipIf(process.platform !== "linux").each(["authorization", "save"])(
         vi.fn(),
         new AbortController().signal,
       );
-      if (phase === "authorization") {
+      if (phase === "probe failure") {
+        await expect(pending).rejects.toThrow("probe failed");
+        expect(await readdir(join(work, "previous"), { recursive: true })).not.toContainEqual(
+          expect.stringMatching(/\/run$/),
+        );
+      } else if (phase === "authorization") {
         await expect(pending).rejects.toBeInstanceOf(ConnectionSetupError);
       } else {
         const login = await pending;

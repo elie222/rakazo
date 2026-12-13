@@ -66,7 +66,12 @@ import {
   selectedOrganizationModelConnection,
 } from "../../models/model-roles.js";
 import type { StoredModelSecret } from "../../models/model-secret.js";
-import { modelBilling, parseModelSecret, secretValuesToRedact } from "../../models/model-secret.js";
+import {
+  modelBilling,
+  parseModelSecret,
+  revokedCliSecretId,
+  secretValuesToRedact,
+} from "../../models/model-secret.js";
 import {
   enabledOpenAiCompatibleModelIds,
   findConnectedModelCredential,
@@ -433,6 +438,8 @@ async function resolveModelKeyMaterial(
       throw new UnavailableModelForAuthError("Model connection does not match provider");
     if (!modelProviderAllowed(modelProviderAllowlist(), credential.provider))
       throw new UnavailableModelForAuthError(MODEL_PROVIDER_NOT_ALLOWED_ERROR);
+    if (credential.secretId === revokedCliSecretId(credential.id))
+      throw new RetiredModelCredentialError("Connect that model provider again.");
     return withModelCredentialLock(credential.secretId, async () => {
       const row = await deps.prisma.secret.findFirst({
         where: { id: credential.secretId, userId, spaceId: null },

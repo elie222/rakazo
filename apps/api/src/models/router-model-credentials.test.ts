@@ -1599,10 +1599,51 @@ describe("model disconnect", () => {
   } satisfies Actor;
   const connection = (id: string) => ({
     id,
+    updatedAt: new Date(0),
     userId: actor.userId,
     provider: "openai-codex",
     label: id,
     secretId: `${id}-secret`,
+  });
+
+  it("revokes a viewer's login without clearing the bot's funding pin", async () => {
+    const secretId = `cli-profile-${retiredProfile}`;
+    const pin = {
+      name: "Shared",
+      modelCredentialId: "login",
+      userId: "owner",
+      access: "selected",
+      members: [{ role: "user" }],
+      space: { memberships: [{ role: "member" }] },
+    };
+    const enqueueIn = vi.fn();
+    const update = vi.fn();
+    const tx = {
+      $queryRaw: vi.fn(async () => [{ bypass: null }]),
+      bot: { findMany: async () => [pin] },
+      userModelCredential: { update },
+      secret: { findMany: async () => [{ id: secretId, ciphertext: "fixture" }] },
+    } as unknown as Parameters<typeof credentials.prepareCliDisconnect>[1];
+    const { retained } = await credentials.prepareCliDisconnect(
+      { jobs: { enqueueIn } } as unknown as RouterDeps,
+      tx,
+      actor,
+      profileProvider,
+      [{ id: "login", secretId, updatedAt: new Date(0) }],
+    );
+    expect(retained.has("login")).toBe(true);
+    expect(update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: "login", userId: actor.userId, secretId },
+        data: expect.objectContaining({ secretId: expect.not.stringMatching(/^cli-profile-/) }),
+      }),
+    );
+    expect(enqueueIn).toHaveBeenCalledWith(
+      tx,
+      expect.objectContaining({
+        payload: { userId: actor.userId, provider: profileProvider, profileId: retiredProfile },
+      }),
+    );
   });
 
   it("checks pins and queues the owner's recorded profile during a secret outage", async () => {
@@ -1612,12 +1653,19 @@ describe("model disconnect", () => {
     const deps = { secrets: { load }, jobs: { enqueueIn } } as unknown as RouterDeps;
     const tx = {
       $queryRaw: vi.fn(async () => [{ bypass: null }]),
-      bot: { findFirst: vi.fn().mockResolvedValueOnce({ name: "Pinned" }).mockResolvedValue(null) },
+      bot: {
+        findMany: vi
+          .fn()
+          .mockResolvedValueOnce([
+            { name: "Pinned", userId: actor.userId, space: { memberships: [] }, members: [] },
+          ])
+          .mockResolvedValue([]),
+      },
       secret: { findMany: async () => [{ id: secretId, ciphertext: "remote" }] },
     } as unknown as Parameters<typeof credentials.prepareCliDisconnect>[1];
     const disconnect = () =>
       credentials.prepareCliDisconnect(deps, tx, actor, profileProvider, [
-        { id: "login", secretId },
+        { id: "login", secretId, updatedAt: new Date(0) },
       ]);
     await expect(disconnect()).rejects.toMatchObject({ code: "CONFLICT" });
     expect(enqueueIn).not.toHaveBeenCalled();
@@ -1647,14 +1695,14 @@ describe("model disconnect", () => {
       } as unknown as RouterDeps;
       const tx = {
         $queryRaw: vi.fn(async () => [{ bypass: null }]),
-        bot: { findFirst: async () => null },
+        bot: { findMany: async () => [] },
         secret: { findMany: async () => (ciphertext ? [{ id: secretId, ciphertext }] : []) },
       } as unknown as Parameters<typeof credentials.prepareCliDisconnect>[1];
       const existing = [
-        { id: "login", secretId },
-        { id: "other", secretId: "cli-profile-invalid" },
+        { id: "login", secretId, updatedAt: new Date(0) },
+        { id: "other", secretId: "cli-profile-invalid", updatedAt: new Date(0) },
       ];
-      const jobs = await credentials.prepareCliDisconnect(
+      const { jobs } = await credentials.prepareCliDisconnect(
         deps,
         tx,
         actor,
@@ -1686,10 +1734,10 @@ describe("model disconnect", () => {
         });
       });
       const deps = { jobs: { enqueueIn }, secrets: { load } } as unknown as RouterDeps;
-      const findFirst = vi.fn().mockResolvedValue(null);
+      const findMany = vi.fn().mockResolvedValue([]);
       const tx = {
         $queryRaw: vi.fn(async () => [{ bypass: null }]),
-        bot: { findFirst },
+        bot: { findMany },
         secret: {
           findMany: async () =>
             existing.map(({ secretId }) => ({ id: secretId, ciphertext: "fake" })),
@@ -1699,14 +1747,14 @@ describe("model disconnect", () => {
         credentials.prepareCliDisconnect(deps, tx, actor, provider, existing);
       try {
         vi.stubEnv("RAKAZO_CLI_PROFILE_ROOT", root);
-        await expect(disconnect()).resolves.toHaveLength(1);
+        expect((await disconnect()).jobs).toHaveLength(1);
         expect(enqueueIn).toHaveBeenCalledWith(
           tx,
           expect.objectContaining({
             payload: { provider, userId: actor.userId, profileId: retiredProfile },
           }),
         );
-        expect(findFirst).toHaveBeenCalledWith(
+        expect(findMany).toHaveBeenCalledWith(
           expect.objectContaining({
             where: expect.objectContaining({
               modelCredentialId: { in: ["broken", "malformed", "invalid", "good"] },

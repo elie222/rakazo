@@ -156,6 +156,11 @@ function parsedModelIds(value: unknown): string[] | undefined {
     : undefined;
 }
 
+// A pin can outlive the owner's permission to change the bot. This pointer has no secret.
+export function revokedCliSecretId(credentialId: string) {
+  return `revoked-cli-${credentialId}`;
+}
+
 /** A saved login keeps its profile UUID in the credential's secret record ID. */
 export const CLI_PROFILE_PREFIX = "cli-profile-";
 

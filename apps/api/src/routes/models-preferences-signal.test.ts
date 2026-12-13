@@ -98,8 +98,18 @@ it.skipIf(process.platform !== "linux")(
         spaceModelRoleChoice: { deleteMany: async () => ({ count: 0 }) },
         secret: { findMany: async () => [{ id: "personal", ciphertext: "fixture" }] },
         bot: {
-          findFirst: vi.fn(async ({ where }: { where: { archivedAt?: null } }) =>
-            where.archivedAt === null && archivedAt ? null : { name: "Research", archivedAt },
+          findMany: vi.fn(async ({ where }: { where: { archivedAt?: null } }) =>
+            where.archivedAt === null && archivedAt
+              ? []
+              : [
+                  {
+                    name: "Research",
+                    archivedAt,
+                    userId: actor.userId,
+                    space: { memberships: [] },
+                    members: [],
+                  },
+                ],
           ),
         },
         $queryRaw: async () => [{ bypass: null, key: null, login: "app" }],
@@ -119,7 +129,7 @@ it.skipIf(process.platform !== "linux")(
       await expect(client.models.disconnect({ provider, credentialId: "first" })).rejects.toThrow(
         "Choose another model connection for Research",
       );
-      expect(tx.bot.findFirst).toHaveBeenCalledWith(
+      expect(tx.bot.findMany).toHaveBeenCalledWith(
         expect.objectContaining({
           where: expect.objectContaining({
             modelCredentialId: { in: ["first"] },

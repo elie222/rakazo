@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { serializeModelSecret } from "../../models/model-secret.js";
+import { revokedCliSecretId, serializeModelSecret } from "../../models/model-secret.js";
 import type { ExecutorDeps } from "../executor/executor-deps.js";
 import { resolveRunModel } from "./run-model.js";
 
@@ -62,8 +62,27 @@ function fixture() {
     },
     secretStore: { load: async (ciphertext: string) => ciphertext },
   } as unknown as ExecutorDeps;
-  return { deps, read, unavailableSecrets };
+  return { deps, read, unavailableSecrets, connections };
 }
+
+it("keeps a revoked pin off the other subscription and the deployment key", async () => {
+  const { deps, read, connections } = fixture();
+  const pinned = connections.get("connection-a")!;
+  pinned.provider = "antigravity-cli";
+  pinned.secretId = revokedCliSecretId(pinned.id);
+  connections.get("connection-b")!.provider = pinned.provider;
+  deps.prisma.bot.findFirst = vi
+    .fn()
+    .mockResolvedValue({
+      modelProvider: pinned.provider,
+      modelId: "personal",
+      modelCredentialId: pinned.id,
+    });
+  await expect(resolveRunModel(deps, { ...owner, botId: "bot-a" })).rejects.toThrow(
+    "Connect that model provider again.",
+  );
+  expect(read).not.toHaveBeenCalled();
+});
 
 it("uses each bot's named connection for the same Gemini model", async () => {
   const { deps } = fixture();

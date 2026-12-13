@@ -32,6 +32,7 @@ import {
   readModelCredential,
   releaseRoutineBackoffs,
   resolveCodexOAuthDefaultModel,
+  revokedCliSecretId,
   savedCliProfileId,
   updateStoredModelSecret,
   validateModelAuthAvailability,
@@ -65,9 +66,11 @@ import {
   sanitizeModelConnectionError,
 } from "@rakazo/core";
 import {
+  canEditBotRecord,
   deleteUnreferencedCredentialSecret,
   findNewestUserModelCredential,
   getModelRole,
+  isOwnerRole,
   modelCredentialProviderFilter,
   modelRoleTarget,
   Prisma,
@@ -913,10 +916,11 @@ export async function prepareCliDisconnect(
   tx: Prisma.TransactionClient,
   actor: Actor,
   provider: string,
-  existing: { id: string; secretId: string }[],
+  existing: { id: string; secretId: string; updatedAt: Date }[],
 ) {
+  const retained = new Set<string>();
   // A disconnected volume does not turn a previously saved profile into a host login.
-  if (!connectablePersonalCli(provider)?.descriptor.forOwnerHome) return [];
+  if (!connectablePersonalCli(provider)?.descriptor.forOwnerHome) return { jobs: [], retained };
   const secrets = await tx.secret.findMany({
     where: { userId: actor.userId, spaceId: null, id: { in: existing.map((row) => row.secretId) } },
     select: { id: true, ciphertext: true },
@@ -930,33 +934,53 @@ export async function prepareCliDisconnect(
     personalIds.push(id);
     if (profileId) jobs.push(ownerCliCleanupJob(provider, actor.userId, profileId));
   }
-  if (!personalIds.length) return [];
+  if (!personalIds.length) return { jobs: [], retained };
   // ON DELETE SET NULL would turn an explicit funding choice into automatic selection.
-  await runAsSystemInTransaction(
+  const member = { userId: actor.userId };
+  const pins = await runAsSystemInTransaction(
     tx,
     "check personal model pins across the member's Spaces",
-    async () => {
-      const pinned = await tx.bot.findFirst({
-        where: {
-          modelCredentialId: { in: personalIds },
-          space: { memberships: { some: { userId: actor.userId } } },
+    () =>
+      tx.bot.findMany({
+        where: { modelCredentialId: { in: personalIds }, space: { memberships: { some: member } } },
+        select: {
+          name: true,
+          archivedAt: true,
+          modelCredentialId: true,
+          userId: true,
+          conversationMode: true,
+          access: true,
+          spaceRole: true,
+          members: { where: member, select: { role: true } },
+          space: { select: { memberships: { where: member, select: { role: true } } } },
         },
-        select: { name: true, archivedAt: true },
         orderBy: [{ archivedAt: { sort: "asc", nulls: "first" } }, { id: "asc" }],
-      });
-      // The connection must still be explicit if a member later restores this bot.
-      if (pinned?.archivedAt)
-        throw new ClientError(
-          "CONFLICT",
-          `Restore ${pinned.name} and choose another model connection before disconnecting.`,
-        );
-      if (pinned)
-        throw new ClientError(
-          "CONFLICT",
-          `Choose another model connection for ${pinned.name} before disconnecting.`,
-        );
-    },
+      }),
   );
+  for (const pin of pins) {
+    const owner = isOwnerRole(pin.space.memberships[0]?.role ?? "");
+    if (!canEditBotRecord(pin, actor.userId, owner, pin.members[0]?.role)) {
+      if (pin.modelCredentialId) retained.add(pin.modelCredentialId);
+      continue;
+    }
+    if (pin.archivedAt)
+      throw new ClientError(
+        "CONFLICT",
+        `Restore ${pin.name} and choose another model connection before disconnecting.`,
+      );
+    throw new ClientError(
+      "CONFLICT",
+      `Choose another model connection for ${pin.name} before disconnecting.`,
+    );
+  }
+  // Revoke the login even when only another editor can remove its pin.
+  for (const { id, secretId, updatedAt } of existing) {
+    if (!retained.has(id)) continue;
+    await tx.userModelCredential.update({
+      where: { id, userId: actor.userId, secretId },
+      data: { secretId: revokedCliSecretId(id), updatedAt },
+    });
+  }
   for (const job of jobs) await deps.jobs.enqueueIn(tx, job);
-  return jobs;
+  return { jobs, retained };
 }

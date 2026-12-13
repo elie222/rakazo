@@ -157,22 +157,33 @@ export async function signInOwnerCli(
     bestEffort("remove unused personal CLI profile", finishOwnerCliCleanup(deps.jobs, cleanup));
   try {
     await using profile = await ownerCliHome(root, provider, ownerId, profileId);
-    await info.descriptor.signInOwner(profile.home, authorize, signal);
-    const catalog = await probeAcpAgent(info.descriptor.forOwnerHome(profile.home), { signal });
-    signal.throwIfAborted();
-    requireCliModels(catalog);
-    // Authorization can outlive a mount swap. The probe used the original descriptor,
-    // but the next turn will open the configured volume again.
-    const signedIn = await lstat(profile.home, { bigint: true });
-    const verifyProfile = async () => {
-      await using current = await existingOwnerCliHome(root, provider, ownerId, profileId);
-      const info = current && (await lstat(current.home, { bigint: true }));
-      if (!info || info.dev !== signedIn.dev || info.ino !== signedIn.ino)
-        throw new ConnectionSetupError("The personal CLI volume changed. Sign in again.");
-    };
     try {
+      await info.descriptor.signInOwner(profile.home, authorize, signal);
+      const catalog = await probeAcpAgent(info.descriptor.forOwnerHome(profile.home), { signal });
+      signal.throwIfAborted();
+      requireCliModels(catalog);
+      // Authorization can outlive a mount swap. The probe used the original descriptor,
+      // but the next turn will open the configured volume again.
+      const signedIn = await lstat(profile.home, { bigint: true });
+      const verifyProfile = async () => {
+        await using current = await existingOwnerCliHome(root, provider, ownerId, profileId);
+        const info = current && (await lstat(current.home, { bigint: true }));
+        if (!info || info.dev !== signedIn.dev || info.ino !== signedIn.ino)
+          throw new ConnectionSetupError("The personal CLI volume changed. Sign in again.");
+      };
       await verifyProfile();
       signal.throwIfAborted();
+      const cancel = () => {
+        void discard();
+      };
+      signal.addEventListener("abort", cancel, { once: true });
+      return {
+        profileId,
+        ...catalog,
+        discard,
+        verifyProfile,
+        claim: () => signal.removeEventListener("abort", cancel),
+      };
     } catch (error) {
       // Only this descriptor can still reach the abandoned login after a swap.
       await bestEffort(
@@ -181,17 +192,6 @@ export async function signInOwnerCli(
       );
       throw error;
     }
-    const cancel = () => {
-      void discard();
-    };
-    signal.addEventListener("abort", cancel, { once: true });
-    return {
-      profileId,
-      ...catalog,
-      discard,
-      verifyProfile,
-      claim: () => signal.removeEventListener("abort", cancel),
-    };
   } catch (error) {
     await discard();
     throw error;
