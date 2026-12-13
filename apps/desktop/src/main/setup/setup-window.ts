@@ -352,7 +352,16 @@ export function registerSetupIpc({
       if (setup.mode === "new") {
         await settleLocalStack();
         const managedUrl = managedLocalOpenUrl(setup.serverUrl, desktop.localStack.webUrl());
-        if (managedUrl === null || !(await desktop.localStack.matchesDesiredStack())) {
+        let ready = managedUrl !== null && (await desktop.localStack.matchesDesiredStack());
+        // A confirmed page link can reopen a managed server stopped with its last window.
+        if (managedUrl && !ready && alongside && !submitted && !desktop.quitting) {
+          pendingClose = "new";
+          await desktop.localStack.start();
+          ready =
+            managedLocalOpenUrl(setup.serverUrl, desktop.localStack.webUrl()) !== null &&
+            (await desktop.localStack.matchesDesiredStack());
+        }
+        if (managedUrl === null || !ready || desktop.quitting) {
           return {
             ok: false,
             error: t("The app-managed Rakazo services are not ready. Retry setup."),

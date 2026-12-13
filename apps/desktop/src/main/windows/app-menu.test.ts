@@ -8,6 +8,7 @@ import { pageAppDeepLink, parseDeepLink } from "./deep-link.js";
 import { openClosedPageServer, switchToListedServer } from "./server-switch.js";
 
 const mocks = vi.hoisted(() => ({
+  readSetup: vi.fn(),
   template: [] as MenuItemConstructorOptions[],
   showMessageBox: vi.fn(),
   leftBehindStopSettled: vi.fn<() => Promise<unknown> | null>(),
@@ -15,7 +16,7 @@ const mocks = vi.hoisted(() => ({
   pendingServerOpen: vi.fn<() => Promise<void> | null>(() => null),
 }));
 vi.mock("electron", () => ({
-  app: { name: "Rakazo" },
+  app: { name: "Rakazo", getPath: () => "unused" },
   dialog: { showMessageBox: mocks.showMessageBox },
   Menu: {
     buildFromTemplate: (template: MenuItemConstructorOptions[]) => {
@@ -26,6 +27,7 @@ vi.mock("electron", () => ({
   },
 }));
 vi.mock("../i18n.js", () => ({ t: (text: string) => text, desktopLocale: () => "en" }));
+vi.mock("../setup/setup-store.js", () => ({ readSetup: mocks.readSetup }));
 vi.mock("../setup/setup-window.js", () => ({
   leftBehindStopSettled: mocks.leftBehindStopSettled,
   destroySetupWindow: vi.fn(),
@@ -148,9 +150,11 @@ describe("the server menu", () => {
     expect(mocks.switchToSavedServer).toHaveBeenCalledExactlyOnceWith(selfHosted, true);
   });
 
-  it("reopens a closed managed page through the local stack checks", async () => {
+  it.each(["current", "startup"])("reopens a closed managed page from %s setup", async (source) => {
     const local = { mode: "new", serverUrl: "http://127.0.0.1:45173" } as const;
-    desktop.currentSetup = local;
+    desktop.currentSetup = source === "current" ? local : cloud;
+    if (source === "startup")
+      mocks.readSetup.mockResolvedValueOnce(local).mockResolvedValueOnce(local);
     const link = parseDeepLink(pageAppDeepLink(local.serverUrl, "bot-1", "page-1"))!;
     mocks.showMessageBox.mockResolvedValueOnce({ response: 1 });
     mocks.switchToSavedServer.mockResolvedValueOnce({ ok: true });

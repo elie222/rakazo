@@ -1,9 +1,10 @@
 import type { DesktopSetup } from "@rakazo/contracts";
-import { dialog } from "electron";
+import { app, dialog } from "electron";
 import { desktop } from "../desktop-state.js";
 import { t } from "../i18n.js";
 import { handleIpc } from "../ipc/ipc.js";
 import { sessionPartitionForServerUrl } from "../setup/setup-config.js";
+import { readSetup } from "../setup/setup-store.js";
 import { pendingServerOpen, showSetupWindow, switchToSavedServer } from "../setup/setup-window.js";
 import type { ParsedDeepLink } from "./deep-link.js";
 import { navigateWindowToDeepLink } from "./deep-link.js";
@@ -12,11 +13,16 @@ import { windowForServer } from "./server-windows.js";
 
 /** External links may only reopen a known destination after confirmation. */
 export async function openClosedPageServer(link: ParsedDeepLink, rebuildMenu: () => void) {
-  const saved = () =>
-    [desktop.currentSetup, ...desktop.savedServers].find(
-      (server) => server && sessionPartitionForServerUrl(server.serverUrl) === link.pageServer,
-    );
-  const server = saved();
+  const matches = (server: DesktopSetup | null) =>
+    server && sessionPartitionForServerUrl(server.serverUrl) === link.pageServer;
+  const saved = async () => {
+    const known = [desktop.currentSetup, ...desktop.savedServers].find(matches);
+    if (known) return known;
+    // A temporary remote window leaves managed startup on disk, outside the switch list.
+    const startup = await readSetup(app.getPath("userData"));
+    return startup?.mode === "new" && matches(startup) ? startup : null;
+  };
+  const server = await saved();
   if (!server) {
     await dialog.showMessageBox({
       type: "warning",
@@ -34,10 +40,13 @@ export async function openClosedPageServer(link: ParsedDeepLink, rebuildMenu: ()
   });
   if (response !== 1) return;
   // A different window may have started a switch while the prompt was open.
-  for (let pending = pendingServerOpen(); pending; pending = pendingServerOpen()) await pending;
-  if (desktop.quitting) return;
-  const target = saved();
-  if (!target) return;
+  let target: DesktopSetup | null;
+  do {
+    for (let pending = pendingServerOpen(); pending; pending = pendingServerOpen()) await pending;
+    if (desktop.quitting) return;
+    target = await saved();
+  } while (pendingServerOpen());
+  if (!target || desktop.quitting) return;
   if (!windowForServer(target.serverUrl)) await switchServer(target, rebuildMenu, true);
   const win = windowForServer(target.serverUrl);
   if (win && navigateWindowToDeepLink(win, link, target.serverUrl)) revealSecondInstanceWindow(win);

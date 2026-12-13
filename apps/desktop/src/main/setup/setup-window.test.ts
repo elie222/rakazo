@@ -192,7 +192,7 @@ it("checks the selected stack before saving a local connection", async () => {
   const selected = deferred<void>();
   const serverUrl = "http://127.0.0.1:47000";
   const matchesDesiredStack = vi.fn().mockResolvedValue(false);
-  settleLocalStack.mockImplementation(async () => {
+  settleLocalStack.mockImplementationOnce(async () => {
     await selected.promise;
     desktop.localStack = {
       webUrl: () => serverUrl,
@@ -213,6 +213,11 @@ it("checks the selected stack before saving a local connection", async () => {
     selected.resolve();
     await expect(save).resolves.toMatchObject({ ok: false });
     expect(matchesDesiredStack).toHaveBeenCalledOnce();
+    expect(desktop.localStack.start).not.toHaveBeenCalled();
+    const resume = switchToSavedServer({ mode: "new", serverUrl }, true);
+    await expect(resume).resolves.toMatchObject({ ok: false });
+    expect(desktop.localStack.start).toHaveBeenCalledOnce();
+    expect(matchesDesiredStack).toHaveBeenCalledTimes(3);
   } finally {
     desktop.localStack = previousStack;
   }
