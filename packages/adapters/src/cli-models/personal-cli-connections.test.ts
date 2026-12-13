@@ -361,9 +361,9 @@ describe("cliModelRuntime", () => {
     executeTool: vi.fn(),
   });
 
-  it.skipIf(process.platform !== "linux")(
-    "checks Space membership again at launch for a queued summary",
-    async () => {
+  it.skipIf(process.platform !== "linux").each(["summary", "turn"])(
+    "checks Space membership again at launch for a %s",
+    async (kind) => {
       const root = await mkdtemp(join(tmpdir(), "summary-cli-"));
       const start = vi.spyOn(acp, "startAcpAgent").mockImplementation(() => {
         throw new Error("mock CLI started");
@@ -398,13 +398,15 @@ describe("cliModelRuntime", () => {
         const request = sampleRequest(ANTIGRAVITY_CLI_PROVIDER_ID);
         request.model.connectionId = "connection";
         request.model.cliProfile = { ownerId: "member", profileId: "fixture", secretId: "sealed" };
-        request.auxiliaryResource = {
-          kind: "compaction",
-          spaceId: "space",
-          requesterId: "member",
-          sourceRunId: "source",
-        };
-        request.usageOperationKind = "compaction";
+        if (kind === "summary") {
+          request.auxiliaryResource = {
+            kind: "compaction",
+            spaceId: "space",
+            requesterId: "member",
+            sourceRunId: "source",
+          };
+          request.usageOperationKind = "compaction";
+        }
         const run = async () => {
           for await (const event of runtime.run(request, {})) return event;
         };

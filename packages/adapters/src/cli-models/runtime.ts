@@ -115,14 +115,13 @@ export function cliModelRuntime(
                     AND c.provider = ${descriptor.id} AND c."secretId" = ${profile.secretId}
                     AND u."deactivatedAt" IS NULL FOR SHARE OF c, u`;
                 if (!current) throw new ClientError("FORBIDDEN", "Connect your CLI account again.");
-                // A queued summary has no live run for member removal to cancel.
-                if (auxiliary) {
-                  const [member] = await tx.$queryRaw<Array<{ userId: string }>>`SELECT "userId"
-                    FROM space_members WHERE "spaceId" = ${auxiliary.spaceId}
-                      AND "userId" = ${profile.ownerId} FOR SHARE`;
-                  if (!member)
-                    throw new ClientError("FORBIDDEN", "Connect your CLI account again.");
-                }
+                // Membership may have ended while the profile was being mounted.
+                const [member] = await tx.$queryRaw<Array<{ userId: string }>>`SELECT sm."userId"
+                  FROM space_members sm JOIN bots b ON b."spaceId" = sm."spaceId"
+                  WHERE b.id = ${request.botId} AND sm."userId" = ${profile.ownerId}
+                    AND (${auxiliary?.spaceId ?? null}::text IS NULL OR sm."spaceId" = ${auxiliary?.spaceId ?? null})
+                  FOR SHARE OF sm`;
+                if (!member) throw new ClientError("FORBIDDEN", "Connect your CLI account again.");
                 return open();
               }),
             ),

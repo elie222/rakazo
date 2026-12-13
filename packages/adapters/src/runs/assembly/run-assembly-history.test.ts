@@ -77,7 +77,7 @@ it.each([
         }
       : launch;
     const prisma = {
-      run: { findFirst: async () => launch },
+      $queryRaw: async () => [launch],
       message: { findMany: async () => (outsideWindow ? rows.slice(0, 1) : rows) },
       steeringMessage: { findMany: async () => [] },
     } as unknown as PrismaClient;

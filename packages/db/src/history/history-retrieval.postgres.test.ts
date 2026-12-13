@@ -6,7 +6,7 @@ import { Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Prisma } from "../database/client.js";
 import { PrismaClient } from "../database/client.js";
-import { loadRunHistory } from "../threads/messages.js";
+import { loadRunHistory, videoHistoryOrigin } from "../threads/messages.js";
 import { readHistory, searchHistory } from "./history-retrieval.js";
 
 // Temporary synthetic tables shadow product tables. Never inspect existing chat content.
@@ -48,7 +48,8 @@ postgres("history retrieval (PostgreSQL)", () => {
       CREATE TEMP TABLE steering_messages ("messageId" text, "botId" text, "runId" text,
         UNIQUE ("messageId", "botId"));
       CREATE TEMP TABLE runs (id text PRIMARY KEY, "spaceId" text, "userId" text, "threadId" text, "botId" text,
-        "sourceMessageId" text, status text, "createdAt" timestamptz, "completedAt" timestamptz);
+        "sourceMessageId" text, status text, "createdAt" timestamptz, "completedAt" timestamptz, trigger text DEFAULT 'webhook', "delegatedFromRunId" text, "clientNonce" text);
+      CREATE TEMP TABLE external_effects (id text PRIMARY KEY, "spaceId" text, "runId" text, kind text, request jsonb);
       CREATE TEMP TABLE artifacts (id text PRIMARY KEY, "spaceId" text, "userId" text, "botId" text, "groupId" text,
         "runId" text, name text, "mimeType" text, size integer, "createdAt" timestamptz);
       INSERT INTO bots VALUES ('synthetic-bot','synthetic-space','synthetic-user',NULL);
@@ -168,6 +169,25 @@ postgres("history retrieval (PostgreSQL)", () => {
         ('sibling-file','synthetic-space','synthetic-user','synthetic-bot',NULL,'assigned','private.md','text/markdown',10,now()),
         ('own-file','synthetic-space','synthetic-user','synthetic-bot',NULL,'mine','visible.md','text/markdown',10,now());
     `);
+    await pool.query(`
+      INSERT INTO external_effects VALUES ('video','synthetic-space','assigned','media_generation_job','{"tool":"generate_video"}');
+      INSERT INTO runs VALUES
+        ('legacy','synthetic-space','synthetic-user','split-chat','synthetic-bot',NULL,'done',now(),now(),'media',NULL,'media-wake:video'),
+        ('wake','synthetic-space','synthetic-user','split-chat','synthetic-bot',NULL,'done',now(),now(),'media','assigned',NULL);
+      INSERT INTO messages VALUES
+        ('legacy-reply','split-chat',9,'bot','legacy',NULL,'2026-01-01','[{"kind":"text","text":"splitprobe"}]'),
+        ('video-reply','split-chat',10,'bot','wake',NULL,'2026-01-01','[{"kind":"text","text":"splitprobe"}]');
+    `);
+    for (const id of ["legacy", "wake"]) {
+      expect(await videoHistoryOrigin(prisma, { ...target, id })).toMatchObject({
+        id: "assigned",
+        sourceMessageId: "new-event",
+      });
+      expect(
+        await videoHistoryOrigin(prisma, { ...target, id, userId: "different" }),
+      ).toBeUndefined();
+    }
+    expect.soft(ids(await readHistory(prisma, target, { messageId: "video-reply" }))).toEqual([]);
     const files = async (messageId: string) =>
       (await readHistory(prisma, target, { messageId, textOffset: 0 })).runs.flatMap((run) =>
         run.artifacts.map((file) => file.id),
@@ -178,12 +198,13 @@ postgres("history retrieval (PostgreSQL)", () => {
     const replay = await loadRunHistory(
       prisma,
       { ...scope, id: "mine", threadId: target.threadId },
-      3,
+      5,
       undefined,
       undefined,
       { includeToolHistory: false, inboundSource: { runId: "mine", messageId: "own" } },
     );
-    expect(replay.messages.find((m) => m.id === "queued-reply")?.siblingDelivery).toBe(true);
+    for (const id of ["queued-reply", "legacy-reply", "video-reply"])
+      expect(replay.messages.find((m) => m.id === id)?.siblingDelivery).toBe(true);
   });
 
   it("hides waiting messages per bot in searches, anchors and neighbors until assigned", async () => {

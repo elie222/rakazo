@@ -19,6 +19,7 @@ import {
   readMessageBlocks,
   readSpacePolicy,
   teamChatRunFromOwner,
+  videoHistoryOrigin,
 } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import { cloudAgentForActor } from "../../cloud-agents/cloud-agent-service.js";
@@ -186,34 +187,14 @@ export async function inboundHistorySource(
   prisma: RunHold["deps"]["prisma"],
   conversationRun: Pick<
     RunHold["run"],
-    | "id"
-    | "trigger"
-    | "sourceMessageId"
-    | "delegatedFromRunId"
-    | "spaceId"
-    | "userId"
-    | "botId"
-    | "threadId"
+    "id" | "trigger" | "sourceMessageId" | "spaceId" | "userId" | "botId" | "threadId"
   >,
 ) {
-  // Follow launch IDs for history only. A video wake does not inherit the launcher's authority.
-  const { botId, userId, spaceId, threadId } = conversationRun;
-  let source: Pick<
-    typeof conversationRun,
-    "id" | "trigger" | "sourceMessageId" | "delegatedFromRunId"
-  > = conversationRun;
-  const visited = new Set<string>();
-  while (source.trigger === "media") {
-    const id = source.delegatedFromRunId;
-    if (!id || visited.has(id)) throw new RunOriginUnauthorizedError();
-    visited.add(id);
-    const parent = await prisma.run.findFirst({
-      where: { id, botId, userId, spaceId, threadId },
-      select: { id: true, trigger: true, sourceMessageId: true, delegatedFromRunId: true },
-    });
-    if (!parent) throw new RunOriginUnauthorizedError();
-    source = parent;
-  }
+  const source =
+    conversationRun.trigger === "media"
+      ? await videoHistoryOrigin(prisma, conversationRun)
+      : conversationRun;
+  if (!source) throw new RunOriginUnauthorizedError();
   return source.trigger === "webhook" && source.sourceMessageId
     ? { runId: source.id, messageId: source.sourceMessageId }
     : undefined;
