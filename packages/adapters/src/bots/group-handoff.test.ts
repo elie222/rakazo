@@ -294,7 +294,7 @@ describe("explicit group destinations", () => {
               kind: "handoff",
               fromBotId: "bot-a",
               toBotId: "bot-b",
-              text: "@bot-b Review the public plan",
+              text: "@bot-b\n\nReview the public plan",
               hop: 1,
             },
           ],

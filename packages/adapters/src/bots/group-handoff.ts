@@ -168,10 +168,11 @@ export async function handoffToGroupBot(
       kind: "handoff",
       fromBotId: run.botId,
       toBotId: targetId,
-      // History shows a handoff as its text alone, so the text names who takes over.
+      // History shows a handoff as its text alone, so the text names who takes over. On its own
+      // line, so a list or heading that starts the text still renders as one.
       text: mentionSpans(text, [target.name]).some((mention) => mention.start === 0)
         ? text
-        : `@${target.name} ${text}`,
+        : `@${target.name}\n\n${text}`,
       hop,
     };
     const message = await createThreadMessageInTransaction(tx, {
