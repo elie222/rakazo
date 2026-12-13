@@ -1,3 +1,4 @@
+import { ORPCError } from "@orpc/server";
 import { SecretStoreUnavailableError } from "@rakazo/adapter-kit";
 import type { PiOAuthConnected, PiOAuthPersist } from "@rakazo/adapters";
 import * as adapters from "@rakazo/adapters";
@@ -572,7 +573,7 @@ describe("model credential persistence", () => {
     expect(deps.secrets.put).toHaveBeenCalledOnce();
   });
 
-  it.skipIf(process.platform !== "linux").each(["refused", "saved", "superseded"])(
+  it.skipIf(process.platform !== "linux").each(["refused", "saved", "superseded", "conflict"])(
     "discards only an uncommitted personal sign-in (%s)",
     async (outcome) => {
       const provider = profileProvider;
@@ -585,7 +586,10 @@ describe("model credential persistence", () => {
         claim: vi.fn(),
         discard,
       });
-      const message = "Pick a model that the active trigger can use.";
+      const message =
+        outcome === "conflict"
+          ? "Connection changed"
+          : "Pick a model that the active trigger can use.";
       const persist = vi.spyOn(credentials, "persistModelCredential");
       const credentialId = outcome === "superseded" ? "cred-1" : null;
       if (credentialId) {
@@ -596,7 +600,9 @@ describe("model credential persistence", () => {
         Object.assign(deps.prisma, { secret: { findFirst: async () => null } });
         Object.assign(tx.userModelPreference, { findUnique: async () => null });
         persist.mockRejectedValue(new Error("stale login reached persistence"));
-      } else if (outcome === "refused")
+      } else if (outcome === "conflict")
+        persist.mockRejectedValue(new ORPCError("CONFLICT", { message }));
+      else if (outcome === "refused")
         persist.mockRejectedValue(new ClientError("BAD_REQUEST", message));
       else {
         Object.assign(deps, { jobs: { cancelIn: vi.fn() } });
@@ -625,7 +631,7 @@ describe("model credential persistence", () => {
           expect(persist).not.toHaveBeenCalled();
           expect(discard).toHaveBeenCalledOnce();
           expect(publishSpaceChange).not.toHaveBeenCalled();
-        } else if (outcome === "refused") {
+        } else if (outcome === "refused" || outcome === "conflict") {
           await expect(save()).rejects.toEqual(new ModelSignInError(message));
           expect(discard).toHaveBeenCalledOnce();
         } else {

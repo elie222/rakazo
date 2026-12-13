@@ -24,8 +24,19 @@ import {
   modelRoleTarget,
   runAsSystem,
   runAsSystemInTransaction,
+  visibleBotWhere,
 } from "@rakazo/db";
 import type { RouterDeps } from "../router.js";
+
+/** An account spans Spaces. Check ownership in each bot's Space, not the open one. */
+export function modelBotVisibility(userId: string): Prisma.BotWhereInput {
+  return {
+    OR: [
+      visibleBotWhere(userId, false),
+      { space: { memberships: { some: { userId, role: "owner" } } } },
+    ],
+  };
+}
 
 /**
  * The actor's active compatible bot, routine and role pins on `modelId`. Role rows come from the
@@ -45,6 +56,7 @@ async function dynamicModelPins(
   // A connection is the account's, so its pins are checked in every Space it is used in.
   const prisma = tx ?? deps.prisma;
   const space = { memberships: { some: { userId: actor.userId } } };
+  const visibility = modelBotVisibility(actor.userId);
   const read = () =>
     Promise.all([
       prisma.bot.findMany({
@@ -55,6 +67,7 @@ async function dynamicModelPins(
           // to this login remain protected even when locked or archived.
           ...(cliCredentialId
             ? {
+                AND: [visibility],
                 OR: [
                   { modelCredentialId: cliCredentialId, space },
                   {
@@ -74,7 +87,7 @@ async function dynamicModelPins(
         },
       }),
       prisma.routine.findMany({
-        where: { ...where, modelProvider: provider, bot: { archivedAt: null } },
+        where: { ...where, modelProvider: provider, bot: { archivedAt: null, ...visibility } },
         select: { ...pin, name: true },
       }),
       prisma.userModelRoleChoice.findMany({ where: { ...where, provider }, select: role }),

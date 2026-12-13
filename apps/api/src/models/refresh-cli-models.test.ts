@@ -105,6 +105,9 @@ it("refreshes the same secret without changing preferences or roles and reports 
         modelProvider: input.provider,
         modelId: { notIn: ["new"] },
         archivedAt: null,
+        OR: expect.arrayContaining([
+          { space: { memberships: { some: { userId: actor.userId, role: "owner" } } } },
+        ]),
       },
     }),
   );

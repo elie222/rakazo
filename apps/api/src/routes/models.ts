@@ -582,7 +582,7 @@ export function modelsRoutes(ctx: RouterContext) {
                         await login.discard();
                         if (
                           (error instanceof ORPCError || error instanceof ClientError) &&
-                          error.code === "BAD_REQUEST"
+                          (error.code === "BAD_REQUEST" || error.code === "CONFLICT")
                         )
                           throw new ModelSignInError(error.message);
                         throw error;

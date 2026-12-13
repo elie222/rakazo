@@ -11,6 +11,7 @@ import type { Actor, SettingsScope } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 import { accountPreferencesChangesScope, runAsSystem } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
+import { modelBotVisibility } from "../bots/model-pins.js";
 import type { RouterDeps } from "../router.js";
 import { modelConnectionTarget, releaseHeldModelRoutines } from "./model-credentials.js";
 
@@ -79,6 +80,7 @@ export async function refreshCliModels(
     modelProvider: provider,
     modelId: { notIn: ids },
   };
+  const visibleBot = { archivedAt: null, ...modelBotVisibility(actor.userId) };
   const roleWhere = {
     userId: actor.userId,
     provider,
@@ -92,17 +94,14 @@ export async function refreshCliModels(
     () =>
       Promise.all([
         deps.prisma.bot.findMany({
-          where: {
-            ...where,
-            archivedAt: null,
-          },
+          where: { ...where, ...visibleBot },
           select: { name: true, modelId: true, modelCredentialId: true },
         }),
         deps.prisma.routine.findMany({
           where: {
             userId: actor.userId,
             space: where.space,
-            bot: { archivedAt: null },
+            bot: visibleBot,
             OR: [
               { modelProvider: provider, modelId: where.modelId },
               {
