@@ -134,16 +134,28 @@ export function addressedBot<T extends BotAddress>(
   const names = bots.map((bot) => bot.name);
   let fence: { char: string; length: number } | undefined;
   let found: { end: number; line: string } | undefined;
+  // Indented code starts only after a blank line; an indented line within a paragraph is prose.
+  let afterBreak = true;
   for (const raw of text.split("\n")) {
-    const marker = /^ {0,3}(`{3,}|~{3,})/.exec(raw)?.[1];
-    if (marker) {
-      if (!fence) fence = { char: marker[0]!, length: marker.length };
-      // Only a fence of the same kind, at least as long, closes the block.
-      else if (marker[0] === fence.char && marker.length >= fence.length) fence = undefined;
+    const marker = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(raw);
+    if (fence) {
+      // Only a bare fence of the same kind, at least as long, closes the block.
+      const closes =
+        marker?.[1]![0] === fence.char && marker[1]!.length >= fence.length && !marker[2]!.trim();
+      if (closes) {
+        fence = undefined;
+        afterBreak = true;
+      }
       continue;
     }
-    if (fence || /^( {4}|\t)/.test(raw)) continue;
+    if (marker) {
+      fence = { char: marker[1]![0]!, length: marker[1]!.length };
+      continue;
+    }
     const line = raw.trim();
+    const indentedCode: boolean = afterBreak && /^( {4}|\t)/.test(raw);
+    afterBreak = !line || indentedCode;
+    if (indentedCode) continue;
     const span = mentionSpans(line, names).find((mention) => mention.start === 0);
     if (span) found = { end: span.end, line };
   }

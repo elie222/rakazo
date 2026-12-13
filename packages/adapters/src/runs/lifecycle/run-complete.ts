@@ -221,6 +221,13 @@ export async function completeRun(ctx: RunContext) {
   }
   const { screenRelease } = ctx.state.computerUse;
   if (screenRelease) screenRelease.keepWarm = true;
+  // The handoff belongs to this reply, so it lands before the next turn reads the chat.
+  if (thread.groupId && !ctx.state.handedOff && text && completed.messageId) {
+    await handoffAddressedMember(ctx, thread.groupId, {
+      messageId: completed.messageId,
+      text,
+    }).catch((error) => getLogger().error("group reply handoff", error));
+  }
   await enqueueSteeringContinuation(deps, completed.continuationRunId);
   if (botMessageOutcome) {
     // Prefer the final reply. If the turn only posted mid-turn progress, return that
@@ -234,12 +241,6 @@ export async function completeRun(ctx: RunContext) {
       botMessageOutcome.text,
       botMessageOutcome.intent,
     ).catch((error) => getLogger().error("bot message result return", error));
-  }
-  if (thread.groupId && !ctx.state.handedOff && text && completed.messageId) {
-    await handoffAddressedMember(ctx, thread.groupId, {
-      messageId: completed.messageId,
-      text,
-    }).catch((error) => getLogger().error("group reply handoff", error));
   }
   if (run.trigger === BACKGROUND_HELPER_TRIGGER) {
     await returnHelperOutcome(deps, run, { status: "completed", text }).catch((error) =>

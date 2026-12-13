@@ -664,6 +664,8 @@ describe("the member a reply addresses", () => {
     expect(addressedBot("As @Critic said, the ending works.", bots)).toBeUndefined();
     expect(addressedBot("```\n@Critic, review it.\n```", bots)).toBeUndefined();
     expect(addressedBot("    @Critic, review it.", bots)).toBeUndefined();
+    expect(addressedBot("```\n```js\n@Writer, still code\n```\n", bots)).toBeUndefined();
+    expect(addressedBot("Draft is above, and\n    @Critic, review it.", bots)?.bot.id).toBe("b_3");
     expect(
       addressedBot("````\n```\n@Writer, inner example\n```\n````\n@Critic, review it.", bots)?.bot
         .id,
