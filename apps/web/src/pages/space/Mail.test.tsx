@@ -338,6 +338,19 @@ it("archives another conversation from the list while a read receipt is still sa
   expect(stateChangesSent()).toEqual(readThenArchived(second.id));
 });
 
+it("holds the list's archive buttons while an archive saves, so a click in between is not dropped", async () => {
+  const saving = deferred<void>();
+  stateChangesWaitFor(saving);
+  await renderMail();
+
+  await click(() => rowButton(first.subject, "Archive"));
+  expect(rowButton(second.subject, "Archive")?.disabled).toBe(true);
+
+  await act(async () => saving.resolve());
+  await settle();
+  expect(rowButton(second.subject, "Archive")?.disabled).toBe(false);
+});
+
 it("stays on a conversation when e is pressed while its archive is still saving", async () => {
   stateChangesWaitFor(deferred<void>());
   await renderMail();

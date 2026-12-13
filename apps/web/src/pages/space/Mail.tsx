@@ -766,6 +766,8 @@ export function MailPage() {
                       read: item.unread,
                     });
                   }}
+                  archivePending={archiveSave.pending}
+                  readPending={readSave.pending}
                 />
               </div>
             </section>
