@@ -644,7 +644,8 @@ function fixture({
     $queryRaw: vi.fn(async (sql?: unknown, ...values: unknown[]) => {
       const lockedBot =
         Array.isArray(sql) &&
-        sql.join("?").includes('"conversationMode" FROM bots') &&
+        sql.join("?").includes('"conversationMode"') &&
+        sql.join("?").includes("FROM bots") &&
         fleetBots.some((bot) => bot.id === values[0]);
       return lockedBot ? [{ userId: "user-1", conversationMode: "shared" }] : [];
     }),

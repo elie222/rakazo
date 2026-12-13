@@ -1,6 +1,7 @@
 import type { Server } from "node:http";
 import { createServer } from "node:http";
 import type { RakazoDesktopOAuthCallback } from "@rakazo/contracts";
+import type { WebContents } from "electron";
 import { t } from "../i18n.js";
 import type { IpcHandler } from "../ipc/ipc.js";
 import { LOOPBACK_HOSTS, mcpLoopbackRefusalFrom } from "./oauth-callback.js";
@@ -147,7 +148,10 @@ export async function openBrowserAuth(
  * The `desktop.oauth.open` and `desktop.oauth.cancel` handlers, sharing the sign-ins in flight.
  * `cancelAll` ends every one, as the app quits.
  */
-export function createBrowserAuthHandlers(openExternal: (url: string) => Promise<unknown>) {
+export function createBrowserAuthHandlers(
+  openExternal: (url: string) => Promise<unknown>,
+  reveal?: (sender: WebContents) => void,
+) {
   const attempts = new Map<string, AbortController>();
   const open: IpcHandler<"desktop.oauth.open"> = async (event, url) => {
     if (typeof url !== "string" || url.length > 16_384) throw new Error("Invalid sign-in request.");
@@ -177,7 +181,9 @@ export function createBrowserAuthHandlers(openExternal: (url: string) => Promise
         onClose: stop,
         openExternal,
         onCallback: (callback) => {
-          if (!event.sender.isDestroyed()) event.sender.send("desktop.oauth.callback", callback);
+          if (event.sender.isDestroyed()) return;
+          reveal?.(event.sender);
+          event.sender.send("desktop.oauth.callback", callback);
         },
       });
     } catch {

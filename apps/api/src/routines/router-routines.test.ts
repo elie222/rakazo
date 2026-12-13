@@ -765,6 +765,19 @@ describe("routines.remove", () => {
     const cancel = vi.fn(async () => undefined);
     const router = createRouter({
       prisma: {
+        bot: {
+          findFirst: vi.fn(async ({ where }: { where: { id?: string; spaceId?: string } }) =>
+            where.id === routine.botId && where.spaceId === routine.spaceId
+              ? {
+                  id: routine.botId,
+                  userId: routine.userId,
+                  conversationMode: "shared",
+                  access: "space",
+                  spaceRole: "editor",
+                }
+              : null,
+          ),
+        },
         routine: {
           findFirst: vi.fn(async ({ where }: { where: Record<string, unknown> }) =>
             Object.entries(where).every(

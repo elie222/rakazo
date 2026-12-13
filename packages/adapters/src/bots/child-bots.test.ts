@@ -251,6 +251,7 @@ describe("spawned bot archival", () => {
       $transaction: vi.fn(async (callback: (tx: unknown) => Promise<void>) =>
         callback({
           ...noGroupMemberships(),
+          $queryRaw: vi.fn().mockResolvedValue([{ userId: "user-1", conversationMode: "shared" }]),
           run: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
           task: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
           routine: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
@@ -466,22 +467,23 @@ describe("spawned bot archival", () => {
       expect(botUpdate).not.toHaveBeenCalled();
     });
 
-    it("refuses under the row lock when the bot turned private after it was read", async () => {
-      const { archive, botUpdate } = archivable({
+    it("refuses a non-owner member for a shared bot as well", async () => {
+      const { archive, botUpdate, transaction } = archivable({
         conversationMode: "shared",
-        lockedMode: "private",
         role: "member",
       });
       await expect(archive("member-1", { botId: "target-1" })).resolves.toEqual({
-        error: FORBIDDEN,
+        error: "Only this bot's owner or a Space owner can perform this action.",
       });
+      expect(transaction).not.toHaveBeenCalled();
       expect(botUpdate).not.toHaveBeenCalled();
     });
 
     it.each([
       ["its creator", "creator-1", "member", "private"],
       ["a Space owner", "owner-1", "owner", "private"],
-      ["any member, for a shared bot", "member-1", "member", "shared"],
+      ["its creator, for a shared bot", "creator-1", "member", "shared"],
+      ["a Space owner, for a shared bot", "owner-1", "owner", "shared"],
     ])("archives for %s", async (_, userId, role, conversationMode) => {
       const { archive, botUpdate } = archivable({ conversationMode, role });
       await expect(archive(userId, { botId: "target-1" })).resolves.toEqual({
@@ -3027,6 +3029,7 @@ describe("archiveBot", () => {
       const transaction = vi.fn(async (callback: (tx: unknown) => Promise<void>) =>
         callback({
           ...noGroupMemberships(),
+          $queryRaw: vi.fn().mockResolvedValue([{ userId: "user-1", conversationMode: "shared" }]),
           run: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
           task: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
           routine: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },

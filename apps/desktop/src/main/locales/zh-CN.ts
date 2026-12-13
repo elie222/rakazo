@@ -5,6 +5,7 @@ export const ZH_CN_MESSAGES: Record<string, string> = {
   "Revoke Local Computer Access": "撤销本地电脑访问权限",
   "Change Rakazo Server…": "更换 Rakazo 服务器…",
   "Switch Server": "切换服务器",
+  "Open Server in New Window": "在新窗口中打开服务器",
   "Add Server…": "添加服务器…",
   "Hide {name}": "隐藏 {name}",
   "Hide Others": "隐藏其他",

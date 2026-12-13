@@ -214,6 +214,8 @@ export interface RakazoDesktop {
     saved?: () => Promise<string[]>;
     /** Opens one of `saved`; any other address is refused. Absent on older releases. */
     switch?: (serverUrl: string) => Promise<void>;
+    /** Opens or focuses a saved server without replacing the current window. */
+    openWindow?: (serverUrl: string) => Promise<void>;
   };
   /** Absent on older desktop releases, which have no Settings… menu item. */
   settings?: {

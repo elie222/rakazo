@@ -6,6 +6,7 @@ import {
   loadUiAppearances,
   writeUiAppearances,
 } from "../setup/setup-store.js";
+import { openServerUrls } from "../windows/server-windows.js";
 
 export type { DesktopAppearancePreference };
 
@@ -63,7 +64,13 @@ function effectivePreferredAppearance(): DesktopAppearancePreference {
 
 function applyEffectiveTheme(theme: DesktopThemeTarget | undefined): void {
   if (!theme) return;
-  const target: DesktopAppearancePreference = setupOpen ? "dark" : effectivePreferredAppearance();
+  // Electron's override changes prefers-color-scheme in every renderer. While
+  // servers coexist, leave that signal to the OS and let each page apply its preference.
+  const urls = openServerUrls();
+  const shared =
+    urls.length > 1 ||
+    (urls[0] && pendingWindow && appearanceOrigin(urls[0]) !== pendingWindow.origin);
+  const target = shared ? "system" : setupOpen ? "dark" : effectivePreferredAppearance();
   if (theme.themeSource !== target) {
     theme.themeSource = target;
   }
@@ -233,16 +240,14 @@ export function clearAppearanceForSender(
   sender: unknown,
   theme: DesktopThemeTarget | undefined = activeTheme,
 ): void {
-  let changed = false;
   if (pendingWindow && pendingWindow.sender === sender) {
     pendingWindow = null;
-    changed = true;
   }
   if (activeWindow && activeWindow.sender === sender) {
     activeWindow = null;
-    changed = true;
   }
-  if (changed) applyEffectiveTheme(theme);
+  // Closing a background server can leave the active one with its own native frame.
+  applyEffectiveTheme(theme);
 }
 
 /** Whether Setup currently forces dark chrome over the app window's appearance preference. */
