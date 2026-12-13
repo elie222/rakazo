@@ -38,6 +38,10 @@ function setup(
     declined?: boolean;
     /** The pictures go to the deployment's own service, not a connection of the member's. */
     hosted?: boolean;
+    /** This call already made its image, stored as the `generated` file. */
+    generated?: boolean;
+    /** The run can use a computer. */
+    computer?: boolean;
   } = {},
 ) {
   const provider = new FakeMediaGenerationProvider();
@@ -49,6 +53,7 @@ function setup(
     animation: { mimeType: "image/gif", storageKey: "key-animation" },
     broken: { mimeType: "image/jpeg", storageKey: "key-broken" },
     lost: { mimeType: "image/jpeg", storageKey: "key-lost" },
+    generated: { mimeType: "image/png", storageKey: "key-generated" },
   };
   const messages: {
     id: string;
@@ -88,6 +93,7 @@ function setup(
             ? options.marked
             : await picture(key);
   });
+  const copyEarlierFiles = vi.fn();
   const ctx = {
     deps: {
       prisma: {
@@ -110,7 +116,17 @@ function setup(
             Object.keys(options.steered ?? {}).map((messageId) => ({ messageId })),
           ),
         },
-        externalEffect: { findFirst: vi.fn(async () => null) },
+        externalEffect: {
+          findFirst: vi.fn(async () =>
+            options.generated
+              ? {
+                  id: "job",
+                  status: "media_completed",
+                  result: { provider: provider.id, artifactId: "generated" },
+                }
+              : null,
+          ),
+        },
         userModelCredential: { findFirst: vi.fn(async () => ({ provider: "openai" })) },
         aiDataDecline: {
           findMany: vi.fn(async () =>
@@ -146,6 +162,7 @@ function setup(
     },
     thread: { id: "thread", groupId: null, historyCompactionGeneration: 0 },
     source: {},
+    computer: { available: options.computer ?? false, copyEarlierFiles },
     context: { signal: new AbortController().signal },
     providers: {
       media: {
@@ -164,7 +181,7 @@ function setup(
       { name: "generate_image", args, executionId: "execution" } as unknown as ToolCall,
       recoverOnly,
     );
-  return { call, get, images: () => attachedSourceImages(ctx) };
+  return { call, get, copyEarlierFiles, images: () => attachedSourceImages(ctx) };
 }
 
 describe("generate_image with attached pictures", () => {
@@ -343,5 +360,27 @@ describe("generate_image with attached pictures", () => {
     const { call, get } = setup();
     await call({ prompt: "fix", use_attached_images: true }, true);
     expect(get).not.toHaveBeenCalled();
+  });
+});
+
+describe("generate_image on a computer", () => {
+  it("queues the image for the computer and returns where it will be", async () => {
+    const { call, copyEarlierFiles } = setup({ generated: true, computer: true });
+    expect(await call({ prompt: "a cat" })).toEqual({
+      status: "completed",
+      artifactId: "generated",
+      path: "attachments/generated.png",
+    });
+    expect(copyEarlierFiles).toHaveBeenCalledWith([
+      expect.objectContaining({ artifactId: "generated", mimeType: "image/png" }),
+    ]);
+  });
+  it("returns only the attachment without a computer", async () => {
+    const { call, copyEarlierFiles } = setup({ generated: true });
+    expect(await call({ prompt: "a cat" })).toEqual({
+      status: "completed",
+      artifactId: "generated",
+    });
+    expect(copyEarlierFiles).not.toHaveBeenCalled();
   });
 });

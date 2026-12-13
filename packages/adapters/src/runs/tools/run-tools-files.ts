@@ -14,6 +14,7 @@ import {
   ProductsInputSchema,
 } from "@rakazo/contracts";
 import {
+  attachmentComputerPath,
   BACKGROUND_HELPER_TRIGGER,
   cloudAgentHttpsUrl,
   containsSecret,
@@ -29,7 +30,7 @@ import {
 import { messageReplyPreview } from "@rakazo/core/message-quote";
 import type { Artifact, Prisma } from "@rakazo/db";
 import { loadRunSourceAttachmentMessages, storedMessageBlocks } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+import { bestEffort, getLogger } from "@rakazo/logging";
 import { z } from "zod";
 import {
   resolveDuplicateEffectGate,
@@ -258,6 +259,32 @@ class UnreadablePictureError extends Error {
 
 /** Generate an image or video, or with recoverOnly, only resume a job an earlier attempt started. */
 export async function callMediaTool(ctx: RunContext, call: ToolCall, recoverOnly = false) {
+  const result = await mediaToolResult(ctx, call, recoverOnly);
+  return result && "artifactId" in result && result.artifactId
+    ? { ...result, ...(await generatedFilePath(ctx, result.artifactId)) }
+    : result;
+}
+
+/**
+ * Queues a finished generation for the bot's computer, as history tools queue the files they list:
+ * it is copied before the next computer tool, so making it never starts a computer. A copy that
+ * fails is logged and skipped; the file is in chat either way.
+ */
+async function generatedFilePath(ctx: RunContext, artifactId: string): Promise<{ path?: string }> {
+  if (!ctx.computer.available) return {};
+  const row = await bestEffort(
+    "generated media lookup for the computer",
+    ctx.deps.prisma.artifact.findFirst({
+      where: { id: artifactId, spaceId: ctx.run.spaceId },
+      select: { name: true, mimeType: true, size: true },
+    }),
+  );
+  if (!row) return {};
+  ctx.computer.copyEarlierFiles([{ kind: "file", artifactId, ...row }]);
+  return { path: attachmentComputerPath(artifactId, row.mimeType) };
+}
+
+async function mediaToolResult(ctx: RunContext, call: ToolCall, recoverOnly: boolean) {
   const { deps, run, thread, context } = ctx;
   const { name, args, executionId, applied } = call;
   if (
