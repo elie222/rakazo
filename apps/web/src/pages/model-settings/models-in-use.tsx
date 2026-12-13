@@ -220,8 +220,9 @@ function SpaceModels({
     ).filter((level) => level !== "off");
 
   const me = meQuery.data;
+  // Without a usable main model the defaults are only built-in names, so nothing inherits them.
   const mainModel: Model | null =
-    me?.defaultProvider && me.defaultModel
+    me && !me.needsModel && me.defaultProvider && me.defaultModel
       ? {
           provider: me.defaultProvider,
           modelId: me.defaultModel,

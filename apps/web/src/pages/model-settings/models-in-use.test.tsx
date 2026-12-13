@@ -7,6 +7,7 @@ import { act } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { QueryUserProvider } from "../../lib/query/query";
 import { createQueryRoot } from "../../lib/query/query-root.test-support";
+import { spaceChanged } from "../../lib/query/space-changes";
 import { ModelsInUse } from "./models-in-use";
 
 function spaceFixture() {
@@ -61,6 +62,7 @@ const routine = (id: string, name: string, extra: Record<string, unknown> = {}) 
 
 let host: HTMLDivElement;
 let root: ReturnType<typeof createQueryRoot>;
+let queryClient: QueryClient;
 beforeEach(() => {
   vi.stubGlobal("fetch", async (request: Request, init: RequestInit) => {
     const id = new Headers(init.headers).get("x-rakazo-space-id");
@@ -104,7 +106,8 @@ beforeEach(() => {
   });
   host = document.createElement("div");
   document.body.append(host);
-  root = createQueryRoot(host, new QueryClient({ defaultOptions: { queries: { retry: false } } }));
+  queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  root = createQueryRoot(host, queryClient);
 });
 afterEach(async () => {
   await act(async () => root.unmount());
@@ -440,4 +443,44 @@ it("shows inherited thinking without turning it into a routine override", async 
   await click([...host.querySelectorAll("button")].find((node) => node.textContent === "Refresh"));
   expect(rowTexts()).toHaveLength(2);
   expect(rowTexts().join(" ")).not.toContain("Thinking:");
+});
+
+it("shows No model on inherited rows while the member still needs a main model", async () => {
+  clients.a.me.mockResolvedValue({
+    defaultProvider: "openrouter",
+    defaultModel: "mini",
+    needsModel: true,
+  });
+  clients.a["bots/list"].mockResolvedValue([
+    bot("b1", "Archie"),
+    bot("b2", "Scout", { modelProvider: "openrouter", modelId: "chat", modelCredentialId: "key" }),
+  ]);
+  clients.a["routines/listForMentions"].mockResolvedValue([
+    { botId: "b1", routines: [routine("r1", "Digest")] },
+  ]);
+  await render("space");
+  await open();
+  expect(rowTexts()).toEqual([
+    "ArchieNo modelFollows main model",
+    "DigestNo modelFollows bot",
+    "ScoutChat",
+  ]);
+});
+
+it("updates inherited thinking when only the main model's level changes", async () => {
+  const model = { provider: "openrouter", modelId: "chat" };
+  clients.a.me.mockResolvedValue({ defaultProvider: model.provider, defaultModel: model.modelId });
+  clients.a["models/role"].mockResolvedValue({ primary: { ...model, thinkingLevel: "high" } });
+  clients.a["bots/list"].mockResolvedValue([bot("b1", "Archie")]);
+  clients.a["routines/listForMentions"].mockResolvedValue([
+    { botId: "b1", routines: [routine("r1", "Digest")] },
+  ]);
+  await render("space");
+  await open();
+  expect(rowTexts().filter((text) => text?.includes("Thinking: High"))).toHaveLength(2);
+
+  clients.a["models/role"].mockResolvedValue({ primary: { ...model, thinkingLevel: "low" } });
+  await act(() => spaceChanged("preferences", queryClient));
+  await settle();
+  expect(rowTexts().filter((text) => text?.includes("Thinking: Low"))).toHaveLength(2);
 });
