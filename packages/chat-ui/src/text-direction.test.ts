@@ -16,4 +16,8 @@ describe("majorityDirection", () => {
     expect(majorityDirection("123 !")).toBe("auto");
     expect(majorityDirection("")).toBe("auto");
   });
+
+  it("does not let Arabic digits outvote Latin letters", () => {
+    expect(majorityDirection("Total: ١٢٣٤٥٦")).toBe("auto");
+  });
 });

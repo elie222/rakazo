@@ -86,9 +86,15 @@ function preserveSkippedTableText() {
   };
 }
 
-function hastAllText(node: HastNode): string {
+/** All descendant text, for direction counting. Unlike `hastText` below, mixed inline content
+ * counts: a sentence's links and emphasis are part of its script majority. Nested list items are
+ * excluded when counting for their parent item; each keeps its own direction. */
+function hastAllText(node: HastNode, skipNestedItems = false): string {
   if (node.type === "text") return node.value ?? "";
-  return (node.children ?? []).map(hastAllText).join("");
+  return (node.children ?? [])
+    .filter((child) => !(skipNestedItems && child.tagName === "li"))
+    .map((child) => hastAllText(child, skipNestedItems))
+    .join("");
 }
 
 function setMarkdownDirection() {
@@ -100,7 +106,7 @@ function setMarkdownDirection() {
         node.properties.dir = "ltr";
       } else if (/^(?:p|li|h[1-6])$/.test(tag)) {
         node.properties ??= {};
-        node.properties.dir = majorityDirection(hastAllText(node));
+        node.properties.dir = majorityDirection(hastAllText(node, tag === "li"));
       }
       for (const child of node.children ?? []) walk(child, tag);
     };

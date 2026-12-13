@@ -824,7 +824,18 @@ describe("web markdown direction", () => {
     expect([...items].map((item) => item.getAttribute("dir"))).toEqual(["auto", "rtl", "auto"]);
   });
 
-  it("sets direction independently on a loose list item and its paragraphs", () => {
+  it("keeps a nested list item's script out of its parent item's direction", () => {
+    const holder = renderDirection("- Setup\n  - OTG صفحة رواق موجودة على لينكدإن طويلة جدا");
+    const items = holder.querySelectorAll("li");
+    expect([...items].map((item) => item.getAttribute("dir"))).toEqual(["auto", "rtl"]);
+  });
+
+  it("pins a tight item that opens with inline code by its majority script", () => {
+    const holder = renderDirection("- `API` صفحة رواق طويلة جدا وواضحة تماما");
+    expect(holder.querySelector("li")?.getAttribute("dir")).toBe("rtl");
+  });
+
+  it("directs a loose list item and its paragraphs independently", () => {
     const holder = renderDirection("1. English\n\n2. عنصر عربي\n\n   Another paragraph.");
     const item = holder.querySelectorAll("ol > li")[1];
     // The item aggregates both paragraphs (Latin majority, so auto); each paragraph keeps its own.
