@@ -56,6 +56,7 @@ import {
 import { chooseBotAvatar } from "./bot-avatar-choice.js";
 import { botThreadPreviews } from "./bot-previews.js";
 import {
+  assertCanChangeBot,
   assertCanChangeLockedBot,
   conversationModeOf,
   ensureMemberThread,
@@ -475,27 +476,38 @@ export function createRepos(
       const { name } = input;
       return prisma.$transaction(async (tx) => {
         const spaceOwner = input.botId ? await safeIsSpaceOwner(tx, actor) : false;
-        const target = input.botId
-          ? await tx.bot.findFirst({
-              where: {
-                id: input.botId,
-                spaceId: actor.spaceId,
-                archivedAt: null,
-                AND: [visibleBotWhere(actor.userId, spaceOwner)],
-              },
-              select: { id: true },
-            })
-          : input.groupId
-            ? await tx.chatGroup.findFirst({
-                where: {
-                  id: input.groupId,
-                  spaceId: actor.spaceId,
-                  archivedAt: null,
-                },
-                select: { id: true },
-              })
-            : null;
-        if ((input.botId || input.groupId) && !target) throw new IsolationError();
+        let target: { id: string } | null = null;
+        if (input.botId) {
+          const targetBot = await tx.bot.findFirst({
+            where: {
+              id: input.botId,
+              spaceId: actor.spaceId,
+              archivedAt: null,
+              AND: [visibleBotWhere(actor.userId, spaceOwner)],
+            },
+            select: {
+              id: true,
+              userId: true,
+              conversationMode: true,
+              access: true,
+              spaceRole: true,
+            },
+          });
+          if (!targetBot) throw new IsolationError();
+          await assertCanChangeBot(tx, actor, targetBot);
+          target = targetBot;
+        } else if (input.groupId) {
+          const targetGroup = await tx.chatGroup.findFirst({
+            where: {
+              id: input.groupId,
+              spaceId: actor.spaceId,
+              archivedAt: null,
+            },
+            select: { id: true },
+          });
+          if (!targetGroup) throw new IsolationError();
+          target = targetGroup;
+        }
 
         // Sections belong to the space: a name another member already used is the same section
         // when filing a chat, or a conflict when creating a standalone section.
