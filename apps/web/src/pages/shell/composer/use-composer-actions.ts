@@ -35,7 +35,7 @@ import { bestEffort } from "@rakazo/logging/best-effort";
 import type { RefObject } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { readSeenRunErrorIds, rememberSeenRunErrorId } from "../../../lib/chat/run-error-storage";
-import { setComposerUnsavedWork } from "../../../lib/composer/composer-draft";
+import { setComposerUnsavedWork, syncDraftDeletions } from "../../../lib/composer/composer-draft";
 import { scheduleFocusPrompt } from "../../../lib/composer/focus-prompt";
 import {
   revokePendingAttachmentPreviews,
@@ -481,6 +481,7 @@ export function useComposerActions({
       return current.filter((attachment) => !discarded.includes(attachment));
     });
   }, []);
+  useEffect(() => syncDraftDeletions(discardThreadAttachments), [discardThreadAttachments]);
   const sendMessage = useCallback(
     async (
       draft: string,

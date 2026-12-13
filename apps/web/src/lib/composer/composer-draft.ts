@@ -52,6 +52,7 @@ function savedDraftOf(submission: ComposerDraftSubmission): string {
  * flight from that draft keeps its settlement: once accepted, only the added words remain.
  */
 export function appendComposerDraftText(threadKey: string, text: string): void {
+  if (chatWasDeleted(threadKey)) return;
   const saved = readComposerDraft(threadKey);
   const next = saved ? `${saved} ${text}` : text;
   const pending = pendingSubmissions.get(threadKey);
@@ -155,7 +156,7 @@ export function keepComposerRetryNonce(
   submission: ComposerDraftSubmission,
   nonce: string,
 ): void {
-  if (submission.appended) return;
+  if (submission.appended || chatWasDeleted(threadKey)) return;
   // Each edit replaces the object, even when only a mention changed.
   const memory = unsavedDrafts.get(threadKey);
   if (memory || submission.memory) {
@@ -218,7 +219,7 @@ export function beginDraftDictation(key: string) {
 let deletions: BroadcastChannel | undefined;
 
 /** Only a confirmed deletion invalidates drafts in other tabs. Roster changes include archives. */
-export function syncDraftDeletions() {
+export function syncDraftDeletions(discardAttachments: (id: string) => void) {
   let channel: BroadcastChannel;
   try {
     channel = new BroadcastChannel("rakazo.deleted-chat");
@@ -228,7 +229,9 @@ export function syncDraftDeletions() {
   }
   deletions = channel;
   channel.onmessage = ({ data }) => {
-    if (typeof data === "string" && /^(bot|group):[^:]+$/.test(data)) forgetChat(data);
+    if (typeof data !== "string" || !/^(bot|group):[^:]+$/.test(data)) return;
+    forgetChat(data);
+    discardAttachments(data.slice(data.indexOf(":") + 1));
   };
   return () => {
     channel.close();
@@ -248,7 +251,14 @@ export function forgetUnsavedDrafts(target: Parameters<typeof composerDraftKey>[
   deletions?.postMessage(chat);
 }
 
+// A send can settle before the roster unmounts a deleted chat's composer.
+const deletedChats = new Set<string>();
+export function chatWasDeleted(threadKey: string) {
+  return deletedChats.has(threadKey.split(":", 2).join(":"));
+}
+
 function forgetChat(chat: string) {
+  deletedChats.add(chat);
   const belongs = (key: string) => key === chat || key.startsWith(`${chat}:`);
   if (recording && belongs(recording.key)) recording = undefined;
   for (const key of pendingSubmissions.keys()) {
@@ -262,6 +272,7 @@ function forgetChat(chat: string) {
 /** Signing out leaves no saved draft, its mentions or its retry nonce for whoever uses this browser next. */
 export function clearComposerDrafts(): void {
   recording = undefined;
+  deletedChats.clear();
   pendingSubmissions.clear();
   unsavedDrafts.clear();
   try {
@@ -454,7 +465,7 @@ export function writeComposerDraft(
   editing?: Draft,
 ): void {
   pendingSubmissions.delete(threadKey);
-  if (!threadKey) return;
+  if (!threadKey || chatWasDeleted(threadKey)) return;
   if (!storage && !draft) {
     unsavedDrafts.delete(threadKey);
     return;

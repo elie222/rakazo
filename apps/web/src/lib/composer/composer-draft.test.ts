@@ -254,7 +254,8 @@ describe("composer drafts", () => {
   });
 
   it("drops only the deleted chat's draft and recording across tabs", async () => {
-    const close = syncDraftDeletions();
+    const discard = vi.fn();
+    const close = syncDraftDeletions(discard);
     const other = new BroadcastChannel("rakazo.deleted-chat");
     try {
       const active = beginDraftDictation("bot:removed:thread");
@@ -262,6 +263,7 @@ describe("composer drafts", () => {
       writeComposerDraft("group:kept", "keep", null);
       other.postMessage("bot:removed");
       await vi.waitFor(() => expect(active()).toBe(false));
+      expect(discard.mock.calls).toEqual([["removed"]]);
       expect(readComposerDraft("bot:removed:thread")).toBe("");
       expect(readComposerDraft("group:kept")).toBe("keep");
       other.postMessage("group:kept");

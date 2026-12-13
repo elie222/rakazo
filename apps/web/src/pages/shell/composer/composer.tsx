@@ -32,6 +32,7 @@ import { attachmentPickerAccept } from "../../../lib/composer/attachment-picker-
 import {
   appendComposerDraftText,
   beginComposerDraftSubmission,
+  chatWasDeleted,
   keepComposerRetryNonce,
   readComposerDraft,
   readComposerDraftBindings,
@@ -484,12 +485,10 @@ const ComposerBody = memo(function Composer({
   }
 
   async function send(imageHandling?: "file") {
-    if (!canSend || sending || disabled) return;
+    if (!canSend || sending || disabled || chatWasDeleted(draftKey)) return;
     setLargePaste(null);
     const revision = editRevision.current;
-    // Recovery rebuilds the draft from text alone, so only a plain-text send —
-    // no reply target, no attachments, no skill, no open page — can share its
-    // nonce with a retry. Anything else keeps the words without a nonce.
+    // Recovery rebuilds only plain text. Reusing a nonce for a different payload would lose edits.
     const nonceRecoverable =
       !replyTarget &&
       pendingAttachments.length === 0 &&
@@ -530,6 +529,7 @@ const ComposerBody = memo(function Composer({
       if (nonceRecoverable) keepComposerRetryNonce(draftKey, submission, clientNonce);
       return;
     }
+    if (chatWasDeleted(draftKey)) return;
     // A dictation queued behind this send, and no other edit since, joins the failed
     // words instead of going out alone; the send's error stays.
     if (queuedDictation.current === revision + 1 && editRevision.current === revision + 1) {
