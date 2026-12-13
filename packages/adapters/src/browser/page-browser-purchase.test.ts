@@ -296,6 +296,10 @@ describe("purchase detection in the page helper", () => {
       `<form><input type="tel" aria-label="Phone"><button>Book now</button></form>`,
     );
     expect(intent("Book now")?.reason).toBe("final_step");
+    const opener = page(
+      `<form><input type="tel" aria-label="Phone"></form><button>Book now</button>`,
+    );
+    expect(opener.intent("Book now")).toBeNull();
   });
 
   it("leaves a pension login, a one-time code and an investment login alone", () => {

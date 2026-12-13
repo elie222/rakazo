@@ -1,4 +1,5 @@
 import type { MessageBlock } from "@rakazo/contracts";
+import { isResultCard } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import { storedMessageBlocks } from "@rakazo/db";
 
@@ -20,8 +21,7 @@ export async function loadTeamChatReply(prisma: Pick<PrismaClient, "message">, r
   const pages = new Map<string, MessageBlock>();
   for (const row of rows)
     for (const block of storedMessageBlocks(row)) {
-      if (row !== reply && (block.kind === "products" || block.kind === "dining"))
-        cards.push(block);
+      if (row !== reply && isResultCard(block)) cards.push(block);
       if (block.kind === "page") {
         pages.delete(block.pageId);
         pages.set(block.pageId, block);

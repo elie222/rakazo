@@ -1,12 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import { useTimeout } from "@rakazo/chat-ui/hooks";
 import type { AgentSkillCatalogEntry, ThreadMessage } from "@rakazo/contracts";
-import type {
-  ComposerMention,
-  ComposerMentionRange,
-  ComposerOffer,
-  SlashActionId,
-} from "@rakazo/core";
+import type { ComposerMention, ComposerMentionRange, SlashActionId } from "@rakazo/core";
 import {
   composerMentionQuery,
   composerMentionsForPrompt,
@@ -402,13 +397,12 @@ const ComposerBody = memo(function Composer({
   // rather than a message picked before it.
   const clearReply = useRef(onClearReply);
   clearReply.current = onClearReply;
-  const offerSlots = useRef(new Map<string, string>());
-  const appendOffered = useRef((_offer: ComposerOffer) => {});
-  appendOffered.current = (offer: ComposerOffer) => {
+  const appendOffered = useRef<Parameters<typeof subscribeComposerOffer>[1]>(() => {});
+  appendOffered.current = (offer) => {
     clearReply.current?.();
     const current = compositionRef.current.text;
     editSelections.current = [{ start: current.length, end: current.length }];
-    const next = offeredDraft(current, offer, offerSlots.current);
+    const next = offeredDraft(current, offer);
     updateDraft(next);
     pendingCaret.current = { start: next.length, end: next.length };
   };
@@ -417,10 +411,7 @@ const ComposerBody = memo(function Composer({
     [pageSession],
   );
   // An app card in this chat offers its text the same way.
-  useEffect(
-    () => subscribeComposerOffer(draftKey, (offer) => appendOffered.current(offer)),
-    [draftKey],
-  );
+  useEffect(() => subscribeComposerOffer(draftKey, (o) => appendOffered.current(o)), [draftKey]);
   const [replyAnnouncement, setReplyAnnouncement] = useState("");
   // What the live region currently holds — a send disarming the reply clears
   // "reply" text, while an explicit cancel must keep "Reply cancelled".

@@ -1,5 +1,5 @@
 import type { MessageBlock } from "@rakazo/contracts";
-import { canonicalPiProviderId, MCP_APP_MIME_TYPE } from "@rakazo/contracts";
+import { canonicalPiProviderId, MCP_APP_MIME_TYPE, RESULT_CARD_KINDS } from "@rakazo/contracts";
 import {
   ACTIVE_RUN_STATUSES,
   BACKGROUND_HELPER_TRIGGER,
@@ -452,19 +452,9 @@ export async function returnHelperOutcome(
   if (committed.wakeRunId && deps.jobs) await wakeRun(deps.jobs, committed.wakeRunId);
 }
 
-type ShownBlock = Extract<
-  MessageBlock,
-  { kind: "file" | "image" | "app" | "products" | "dining" | "chart" | "page" }
->;
-const SHOWN_KINDS = new Set<MessageBlock["kind"]>([
-  "file",
-  "image",
-  "app",
-  "products",
-  "dining",
-  "chart",
-  "page",
-]);
+const SHOWN = ["file", "image", "app", ...RESULT_CARD_KINDS, "chart", "page"] as const;
+type ShownBlock = Extract<MessageBlock, { kind: (typeof SHOWN)[number] }>;
+const SHOWN_KINDS = new Set<MessageBlock["kind"]>(SHOWN);
 
 /**
  * What a helper showed that its parent chat shows too: files, images, widgets, product cards,

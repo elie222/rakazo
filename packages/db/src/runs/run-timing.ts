@@ -1,11 +1,11 @@
 import type { MessageBlock } from "@rakazo/contracts";
+import { RESULT_CARD_KINDS } from "@rakazo/contracts";
 import type { PrismaClient } from "../database/client.js";
 
 const RESPONSE_BLOCK_KINDS = new Set<string>([
   "card",
   "chart",
-  "products",
-  "dining",
+  ...RESULT_CARD_KINDS,
   "app",
   "ask",
   "choice",

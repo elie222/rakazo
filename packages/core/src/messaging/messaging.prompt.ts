@@ -1,4 +1,5 @@
 import type { MessageBlock } from "@rakazo/contracts";
+import { isResultCard } from "@rakazo/contracts";
 import { diningTextLines, productTextLines } from "../messages/product-text.js";
 import { stripDirectionalControls } from "../messages/text-safety.js";
 
@@ -86,7 +87,7 @@ export function teamChatResponseText(
   let reply = "";
   for (const block of blocks) {
     if (block.kind === "text") reply += block.text;
-    if (block.kind === "products" || block.kind === "dining") {
+    if (isResultCard(block)) {
       const lines =
         block.kind === "products" ? productTextLines(block) : diningTextLines(block, { markdown });
       if (!lines.length) continue;

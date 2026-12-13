@@ -360,7 +360,7 @@ function messageRows(message: LiveThreadMessage, at: number, reading: Reading): 
         break;
       }
       case "dining":
-        say(index, bubble, diningTextLines(block).join("\n"));
+        say(index, bubble, diningTextLines(block, { markdown: true }).join("\n"));
         break;
       default:
         break;

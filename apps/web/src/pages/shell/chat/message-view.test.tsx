@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { i18n } from "@lingui/core";
 import type { ThreadMessage } from "@rakazo/contracts";
-import { composerDraftKey } from "@rakazo/core";
+import { composerDraftKey, resolveGroupTargets } from "@rakazo/core";
 import type { ComponentProps } from "react";
 import { act } from "react";
 import type { Root } from "react-dom/client";
@@ -484,11 +484,15 @@ it("draws a reply's pictures in one row instead of one under another", async () 
   expect(new Set(tiles.map((tile) => tile.parentElement)).size).toBe(1);
 });
 
-const diningCard = (url: string, date = "2027-01-02"): ThreadMessage["blocks"][number] => ({
+const diningCard = (
+  url: string,
+  date = "2027-01-02",
+  name = "Lantern Room",
+): ThreadMessage["blocks"][number] => ({
   kind: "dining",
   partySize: 4,
   date,
-  venues: [{ name: "Lantern Room", url, times: ["19:15"] }],
+  venues: [{ name, url, times: ["19:15"] }],
 });
 const timeButton = () =>
   [...container.querySelectorAll("button")].find((b) => b.textContent === "19:15");
@@ -500,10 +504,27 @@ it("drafts a tapped restaurant time for review instead of sending page text as t
   renderView("bot", [diningCard(url)]);
   act(() => timeButton()?.click());
   stop();
-  expect(offered).toHaveBeenCalledExactlyOnceWith({
-    text: `Book a table for 4 at "Lantern Room" on 2027-01-02 at 19:15: ${url}`,
-    slot: "booking",
+  const text = `Book a table for 4 at "Lantern Room" on 2027-01-02 at 19:15: ${url}`;
+  expect(offered).toHaveBeenCalledExactlyOnceWith({ text, replaces: [text] });
+  expect(container.textContent).toContain("Table for 4 on 2027-01-02");
+});
+
+it("addresses a group booking to the card's bot, whatever the venue's name mentions", () => {
+  const offered = vi.fn();
+  const stop = subscribeComposerOffer(composerDraftKey({ groupId: "group" }), offered);
+  renderView("bot", [diningCard("https://a.example.test/@Ada", "2027-01-02", "@everyone")], {
+    artifactTarget: { groupId: "group" },
+    memberName: () => "Lantern Bot",
   });
+  act(() => timeButton()?.click());
+  stop();
+  const members = [
+    { id: "lantern", name: "Lantern Bot" },
+    { id: "ada", name: "Ada" },
+  ];
+  expect(resolveGroupTargets({ text: offered.mock.calls[0]![0].text, members }).botIds).toEqual([
+    "lantern",
+  ]);
 });
 
 it("keeps a time but offers no draft when the card's link fails the link check", () => {

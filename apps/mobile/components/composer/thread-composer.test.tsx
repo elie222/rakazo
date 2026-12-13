@@ -559,10 +559,13 @@ describe("thread composer isolation", () => {
     expect(props.send).not.toHaveBeenCalled();
   });
 
-  it("swaps a tapped booking for the next one, keeping the person's own words", () => {
+  it("swaps a tapped booking for the next one in a restored draft, keeping the person's own words", () => {
+    const replaces = ["Book 19:00", "Book 20:00"];
     type("note");
-    act(() => composer.current!.addReply({ text: "Book 19:00", slot: "booking" }));
-    act(() => composer.current!.addReply({ text: "Book 20:00", slot: "booking" }));
+    act(() => composer.current!.addReply({ text: "Book 19:00", replaces }));
+    render({ threadKey: "bot-2" });
+    render();
+    act(() => composer.current!.addReply({ text: "Book 20:00", replaces }));
     expect(composer.current!.snapshot().promptText).toBe("note Book 20:00");
   });
 

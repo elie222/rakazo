@@ -1,4 +1,5 @@
 import type { MessageBlock } from "@rakazo/contracts";
+import { isResultCard } from "@rakazo/contracts";
 import { messagingProviderLabel } from "../messaging/messaging-providers.js";
 import { diningTextLines, productTextLines } from "./product-text.js";
 
@@ -19,10 +20,7 @@ export function feedbackReceiptText(
 export function isMidTurnCardMessage(blocks: readonly MessageBlock[]): boolean {
   return (
     blocks.length > 0 &&
-    blocks.every(
-      (block) =>
-        block.kind === "feedback_receipt" || block.kind === "products" || block.kind === "dining",
-    )
+    blocks.every((block) => block.kind === "feedback_receipt" || isResultCard(block))
   );
 }
 

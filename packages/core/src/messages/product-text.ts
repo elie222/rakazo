@@ -44,6 +44,7 @@ export function diningCard(block: unknown) {
   return {
     partySize,
     date,
+    heading: `Table for ${partySize} on ${date}`,
     venues: venues.map((venue, index) => {
       const name = names[index]!;
       const href = productLinkHref(flatProductText(venue.url));
@@ -52,7 +53,7 @@ export function diningCard(block: unknown) {
         name,
         place: shared ? href?.replace(/^https:\/\//i, "") : undefined,
         href,
-        times: [...new Set(venue.times)],
+        times: [...new Set(venue.times)].sort(),
       };
     }),
   };
@@ -62,10 +63,10 @@ export function diningTextLines(block: unknown, { links = true, markdown = false
   const card = diningCard(block);
   if (!card) return [];
   return [
-    `Table for ${card.partySize} on ${card.date}`,
+    card.heading,
     ...card.venues.map(
       ({ name, href, times }) =>
-        `${markdown ? `\`${name.replaceAll("`", "'")}\`` : name}: ${times.join(", ")}${links && href ? ` (${href})` : ""}`,
+        `${markdown ? `\`${name.replaceAll("`", "'")}\`` : name}: ${times.join(", ")}${links && href ? ` (${markdown ? `<${new URL(href).href}>` : href})` : ""}`,
     ),
   ];
 }

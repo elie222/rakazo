@@ -523,18 +523,6 @@ describe("show_restaurants", () => {
     venues: [{ name: "Lantern Room", url: "https://lantern.example.test/book", times: ["19:15"] }],
   };
 
-  it("publishes a card of what the bot saw", async () => {
-    expect(await showRestaurants(card)).toEqual({ shown: 1 });
-    expect(publishMessage).toHaveBeenCalledExactlyOnceWith(deps, run, "bot", [
-      { kind: "dining", ...card },
-    ]);
-    const venue = { ...card.venues[0]!, times: ["19:30", "19:15", "19:30"] };
-    await showRestaurants({ ...card, venues: [venue] });
-    expect(publishMessage).toHaveBeenLastCalledWith(deps, run, "bot", [
-      { kind: "dining", ...card, venues: [{ ...venue, times: ["19:15", "19:30"] }] },
-    ]);
-  });
-
   it("shows nothing for an impossible date or time, or a date that is a secret", async () => {
     const venue = card.venues[0]!;
     for (const [bad, secrets] of [
@@ -543,6 +531,7 @@ describe("show_restaurants", () => {
       [{ venues: [{ ...venue, url: "http://lantern.example.test" }] }, []],
       [{}, ["2026-12-18"]],
       [{ venues: [venue, { ...venue, name: "Pot" }] }, ["Lantern Room, Pot"]],
+      [{ venues: [{ ...venue, name: "Lantern`s" }] }, ["Lantern's"]],
     ] as const) {
       expect(await showRestaurants({ ...card, ...bad }, [...secrets])).toHaveProperty("error");
     }

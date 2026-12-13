@@ -3,7 +3,7 @@ import { createKeyedListeners } from "@rakazo/core";
 import type { MobileMessage } from "../api/mobile-types";
 
 const offers = createKeyedListeners<
-  ComposerOffer | { text: string; slot: string; replyTo: MobileMessage }
+  ComposerOffer | { text: string; replaces: readonly string[]; replyTo: MobileMessage }
 >();
 
 /** Text a card in a chat hands to that chat's composer; the person still sends it. */

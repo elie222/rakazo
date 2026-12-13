@@ -1,3 +1,4 @@
+import { isResultCard } from "@rakazo/contracts";
 import { isApprovalAskBlock, isSecretAskBlock } from "@rakazo/core";
 import type { MobileMessage } from "../api/mobile-types";
 import { isCenteredAgentEvent, THREAD_COLUMN_GUTTER } from "./message-presentation";
@@ -29,8 +30,7 @@ export function messageRowLayout(
       block.kind === "app" ||
       block.kind === "page" ||
       block.kind === "phone_call" ||
-      block.kind === "products" ||
-      block.kind === "dining" ||
+      isResultCard(block) ||
       // An answered question still shows its options, so it keeps the card width too.
       (block.kind === "ask" &&
         Boolean(block.actions?.length) &&

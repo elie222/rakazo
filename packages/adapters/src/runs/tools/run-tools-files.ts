@@ -20,6 +20,7 @@ import {
   BACKGROUND_HELPER_TRIGGER,
   cloudAgentHttpsUrl,
   containsSecret,
+  diningTextLines,
   flatProductText,
   inferAttachmentMimeType,
   isBackgroundRunTrigger,
@@ -577,8 +578,7 @@ export const fileTools: ToolHandlers = {
     if (!parsed.success) return call.finish({ error: z.prettifyError(parsed.error) });
     const { clean, safeUrl } = shownFieldCleaners(secrets);
     const venues = parsed.data.venues.flatMap((venue) => {
-      const times = [...new Set(venue.times)].sort();
-      const shown = { ...venue, times, name: clean(venue.name), url: safeUrl(venue.url) };
+      const shown = { ...venue, name: clean(venue.name), url: safeUrl(venue.url) };
       return shown.name && shown.url ? [shown] : [];
     });
     const checked = DiningBlockSchema.safeParse({ ...parsed.data, kind: "dining", venues });
@@ -587,6 +587,7 @@ export const fileTools: ToolHandlers = {
       containsSecret(
         [
           selectableMessageText({ blocks: [checked.data] }),
+          diningTextLines(checked.data, { markdown: true }).join("\n"),
           messageReplyPreview([checked.data], "bot").text,
         ],
         secrets,

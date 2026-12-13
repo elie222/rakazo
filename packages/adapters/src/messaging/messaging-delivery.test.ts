@@ -2651,9 +2651,9 @@ describe("delegated team-chat replies", () => {
     expect(requests(t).filter((request) => request.threadId === "slack:C1:1700.1")).toMatchObject([
       {
         body: [
-          "Table for 2 on 2027-03-14\n`@alice Lantern`: 19:00 (https://book.example.test)",
+          "Table for 2 on 2027-03-14\n`@alice Lantern`: 19:00 (<https://book.example.test/>)",
           "Another option:",
-          "Table for 2 on 2027-03-14\n`Garden`: 20:00 (https://book.example.test)",
+          "Table for 2 on 2027-03-14\n`Garden`: 20:00 (<https://book.example.test/>)",
         ].join("\n\n"),
       },
     ]);

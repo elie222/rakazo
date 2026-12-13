@@ -14,17 +14,19 @@ export function DiningBlockView({
   block,
   message,
   target,
+  mention,
 }: {
   block: DiningBlock;
   message: MobileMessage;
   target: { botId: string } | { groupId: string };
+  mention: string | undefined;
 }) {
-  const { t, i18n } = useLingui();
+  const { t } = useLingui();
   const tokens = useMobileTokens();
   const readOnly = useThreadReadOnly();
   const open = useNativeLinkConfirm();
   const chat = "botId" in target ? target.botId : target.groupId;
-  const card = diningCardView(block, i18n.locale);
+  const card = diningCardView(block, mention);
   if (!card) return null;
   return (
     <View style={[styles.card, { backgroundColor: tokens.card, borderColor: tokens.border }]}>
@@ -35,9 +37,7 @@ export function DiningBlockView({
             {venue.name}
           </Text>
           {venue.place ? (
-            <Text style={[styles.detail, { color: tokens.mutedForeground }]}>
-              {venue.place}
-            </Text>
+            <Text style={[styles.detail, { color: tokens.mutedForeground }]}>{venue.place}</Text>
           ) : null}
           <View style={styles.times}>
             {venue.slots.map(({ time, label, draft }) => (
@@ -50,7 +50,7 @@ export function DiningBlockView({
                 size="compact"
                 onPress={() =>
                   draft &&
-                  offerComposerText(chat, { text: draft, slot: "booking", replyTo: message })
+                  offerComposerText(chat, { text: draft, replaces: card.drafts, replyTo: message })
                 }
               />
             ))}

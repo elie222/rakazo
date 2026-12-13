@@ -1,5 +1,5 @@
 import type { MessageBlock } from "@rakazo/contracts";
-import { peerReceiptMarksUnread } from "@rakazo/contracts";
+import { isResultCard, peerReceiptMarksUnread } from "@rakazo/contracts";
 import { clampBotMessage } from "../bots/bot-messages.js";
 import type { FoldedTranscript } from "../messages/message-visibility.js";
 
@@ -24,8 +24,7 @@ export function isPeerReplyBlock(block: { kind: unknown }) {
     block.kind === "file" ||
     block.kind === "image" ||
     block.kind === "chart" ||
-    block.kind === "products" ||
-    block.kind === "dining" ||
+    isResultCard(block) ||
     block.kind === "page"
   );
 }

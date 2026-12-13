@@ -32,19 +32,15 @@ export function legacyBotDraftKey(threadKey: string): string | null {
   return threadKey.slice(0, secondColon);
 }
 
-export type ComposerOffer = string | { text: string; slot: string };
+export type ComposerOffer = string | { text: string; replaces: readonly string[] };
 
 export const composerOfferText = (offer: ComposerOffer) =>
   typeof offer === "string" ? offer : offer.text;
 
-export function offeredDraft(
-  current: string,
-  offer: ComposerOffer,
-  slots: Map<string, string>,
-): string {
+export function offeredDraft(current: string, offer: ComposerOffer): string {
   const text = composerOfferText(offer);
-  const previous = typeof offer === "string" ? undefined : slots.get(offer.slot);
-  if (typeof offer !== "string") slots.set(offer.slot, text);
-  if (previous && current.includes(previous)) return current.replace(previous, () => text);
+  const previous =
+    typeof offer === "string" ? undefined : offer.replaces.find((draft) => current.includes(draft));
+  if (previous) return current.replace(previous, () => text);
   return current.trim() ? `${current.trimEnd()} ${text}` : text;
 }

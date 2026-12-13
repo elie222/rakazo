@@ -1,6 +1,10 @@
+import remarkGfm from "remark-gfm";
+import remarkParse from "remark-parse";
+import { unified } from "unified";
 import { describe, expect, it } from "vitest";
 import {
   diningCard,
+  diningTextLines,
   productLinkHref,
   productPhotos,
   productRestockCard,
@@ -31,12 +35,12 @@ describe("diningCard", () => {
       kind: "dining",
       partySize: 2,
       date: "2027-03-14",
-      venues: venues.map((venue) => ({ ...venue, times: ["19:00", "19:00"] })),
+      venues: venues.map((venue) => ({ ...venue, times: ["19:30", "19:00", "19:30"] })),
     });
 
   it("gives each client one row per venue: its name, checked link and times", () => {
     expect(card([{ name: "Lantern", url: "javascript:alert(1)" }])?.venues).toEqual([
-      { name: "Lantern", place: undefined, href: undefined, times: ["19:00"] },
+      { name: "Lantern", place: undefined, href: undefined, times: ["19:00", "19:30"] },
     ]);
   });
 
@@ -49,6 +53,24 @@ describe("diningCard", () => {
       "book.example.test/soho",
       "book.example.test/camden",
     ]);
+  });
+});
+
+describe("diningTextLines", () => {
+  type Node = { type: string; url?: string; children?: Node[] };
+  const links = (node: Node): string[] => [
+    ...(node.type === "link" ? [node.url!] : []),
+    ...(node.children ?? []).flatMap(links),
+  ];
+
+  it("writes a venue's link in Markdown as one link to its address", () => {
+    const url = "https://a.example.test/x)[y](https://evil.example.test)";
+    const venues = [{ name: "Lantern", url, times: ["19:00"] }];
+    const markdown = diningTextLines(
+      { kind: "dining", partySize: 2, date: "2027-03-14", venues },
+      { markdown: true },
+    ).join("\n");
+    expect(links(unified().use(remarkParse).use(remarkGfm).parse(markdown) as Node)).toEqual([url]);
   });
 });
 

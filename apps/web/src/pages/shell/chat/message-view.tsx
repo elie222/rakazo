@@ -9,7 +9,7 @@ import type {
   MessageReaction,
   ThreadMessage,
 } from "@rakazo/contracts";
-import { consecutiveImageRun } from "@rakazo/contracts";
+import { consecutiveImageRun, isResultCard } from "@rakazo/contracts";
 import type { ChildBotBlock, PeerExchange } from "@rakazo/core";
 import {
   blocksWithoutQuoteComments,
@@ -241,7 +241,7 @@ export const MessageView = memo(function MessageView({
   const textAnchorIndex = firstTextIndex;
   const canReadAloud =
     textAnchorIndex !== -1 ||
-    message.blocks.some((block) => ["feedback_receipt", "products", "dining"].includes(block.kind));
+    message.blocks.some((block) => block.kind === "feedback_receipt" || isResultCard(block));
   const hoverAnchorIndex =
     textAnchorIndex === -1 ? blocks.findIndex((block) => block.kind === "ask") : textAnchorIndex;
   const peerReceipt = isPeerReceiptBlocks(message.blocks);
@@ -591,8 +591,9 @@ export const MessageView = memo(function MessageView({
               <DiningBlockView
                 key={i}
                 block={block}
-                onBook={(text) => {
-                  offerComposerText(composerDraftKey(artifactTarget), { text, slot: "booking" });
+                mention={"groupId" in artifactTarget ? memberName?.(message.botId) : undefined}
+                onBook={(offer) => {
+                  offerComposerText(composerDraftKey(artifactTarget), offer);
                   onReply(message);
                 }}
               />

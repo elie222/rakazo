@@ -151,7 +151,6 @@ export function ThreadComposer({
   // Text past one line moves the model, dictation and send to a row under it until the box empties.
   const [wrapped, setWrapped] = useState(false);
   const draftRef = useRef(saved.text);
-  const offerSlots = useRef(new Map<string, string>());
   const nativeSelection = useRef({ start: saved.text.length, end: saved.text.length });
   const completedSelection = useRef<number | null>(null);
   const [selection, setSelection] = useState<{ start: number; end: number }>();
@@ -285,7 +284,7 @@ export function ThreadComposer({
     addReply: (offer) => {
       setSlashQuery(null);
       setMentionQuery(null);
-      draftRef.current = offeredDraft(draftRef.current, offer, offerSlots.current);
+      draftRef.current = offeredDraft(draftRef.current, offer);
       setDraft(draftRef.current);
       // Typing continues after the reply, not where the caret was left earlier.
       const end = draftRef.current.length;

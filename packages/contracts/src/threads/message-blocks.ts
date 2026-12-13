@@ -91,6 +91,12 @@ export const DiningInputSchema = z.strictObject({
 export const DiningBlockSchema = DiningInputSchema.extend({ kind: z.literal("dining") });
 export type DiningBlock = z.infer<typeof DiningBlockSchema>;
 
+export const RESULT_CARD_KINDS = ["products", "dining"] as const;
+export const isResultCard = (block: {
+  kind: unknown;
+}): block is Extract<MessageBlock, { kind: (typeof RESULT_CARD_KINDS)[number] }> =>
+  RESULT_CARD_KINDS.includes(block.kind as never);
+
 /** What a routine row in the chat says happened. */
 export const RoutineEventChange = z.enum([
   "created",

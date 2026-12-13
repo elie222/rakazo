@@ -1,5 +1,5 @@
 import type { MessageBlock } from "@rakazo/contracts";
-import { AGENT_IMPORT_ASK_ACTION_ID } from "@rakazo/contracts";
+import { AGENT_IMPORT_ASK_ACTION_ID, isResultCard } from "@rakazo/contracts";
 import { isRetiredImportSetup, isToolActivityBlock } from "@rakazo/core";
 import { MAX_QUOTABLE_SOURCE_LENGTH, visibleTextFromMarkdown } from "@rakazo/core/message-quote";
 
@@ -24,8 +24,7 @@ export function messageHasInlineControls(blocks: readonly MessageBlock[]): boole
       block.kind === "tool_question" ||
       block.kind === "import_setup" ||
       block.kind === "phone_call" ||
-      block.kind === "products" ||
-      block.kind === "dining",
+      isResultCard(block),
   );
 }
 

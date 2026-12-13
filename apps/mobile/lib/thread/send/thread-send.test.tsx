@@ -347,9 +347,7 @@ it("sends a booking tapped on a restaurant card as a reply to that card", async 
   const view = await chat([said("m1", "hi"), card("m2", "p")]);
   await act(async () => view.sender().replyToMessage(said("m1", "hi") as never));
   const replyTo = card("m2", "p") as never;
-  await act(async () =>
-    offerComposerText("bot-1", { text: "Book 19:00", slot: "booking", replyTo }),
-  );
+  await act(async () => offerComposerText("bot-1", { text: "Book 19:00", replaces: [], replyTo }));
   expect(await view.sent()).toMatchObject({ text: "Book 19:00", replyToMessageId: "m2" });
   await act(async () => view.root.unmount());
 });

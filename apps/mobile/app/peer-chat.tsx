@@ -1,5 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import { ChatMarkdown } from "@rakazo/chat-ui/native";
+import { isResultCard } from "@rakazo/contracts";
 import type { PeerConversation } from "@rakazo/core";
 import {
   diningTextLines,
@@ -207,7 +208,7 @@ export default function PeerChat() {
                     );
                   if (block.kind === "chart")
                     return <Text key={index} style={styles.muted}>{`[chart: ${block.name}]`}</Text>;
-                  if (block.kind === "products" || block.kind === "dining")
+                  if (isResultCard(block))
                     return (
                       <Text key={index} style={styles.muted}>
                         {(block.kind === "products"

@@ -8,15 +8,17 @@ import { useRef } from "react";
 
 export function DiningBlockView({
   block,
+  mention,
   onBook,
 }: {
   block: DiningBlock;
-  onBook: (text: string) => void;
+  mention: string | undefined;
+  onBook: (offer: { text: string; replaces: readonly string[] }) => void;
 }) {
-  const { t, i18n } = useLingui();
+  const { t } = useLingui();
   const container = useRef<HTMLDivElement>(null);
   const dialog = useLinkPrompt(container);
-  const card = diningCardView(block, i18n.locale);
+  const card = diningCardView(block, mention);
   if (!card) return null;
   return (
     <div
@@ -45,7 +47,7 @@ export function DiningBlockView({
                   className="tabular-nums"
                   aria-label={label}
                   disabled={!draft}
-                  onClick={() => draft && onBook(draft)}
+                  onClick={() => draft && onBook({ text: draft, replaces: card.drafts })}
                 >
                   {time}
                 </Button>
