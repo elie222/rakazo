@@ -104,6 +104,14 @@ export async function spawnBot(
     email: "",
     isDeploymentOwner: false,
   };
+  const parentRow =
+    typeof deps.prisma.bot?.findUnique === "function"
+      ? await deps.prisma.bot.findUnique({
+          where: { id: input.spawnedBy.id },
+          select: { access: true },
+        })
+      : null;
+  const parentRestricted = parentRow?.access === "selected";
   let duplicate = false;
   let created: Pick<Bot, "id" | "name" | "threadId">;
   try {
@@ -116,11 +124,15 @@ export async function spawnBot(
       parentBotId: input.spawnedBy.id,
       spawnKey: input.spawnKey,
       computerMode: input.computerMode,
-      initialMessage: {
-        role: "system",
-        blocks: [{ kind: "meta", text: `Created by ${input.spawnedBy.name}` }],
-        runId: input.runId,
-      },
+      ...(parentRestricted
+        ? {}
+        : {
+            initialMessage: {
+              role: "system",
+              blocks: [{ kind: "meta", text: `Created by ${input.spawnedBy.name}` }],
+              runId: input.runId,
+            },
+          }),
     });
   } catch (error) {
     const existing = await deps.prisma.bot.findUnique({

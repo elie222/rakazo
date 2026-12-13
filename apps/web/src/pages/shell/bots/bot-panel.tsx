@@ -855,6 +855,7 @@ export function BotSettings({
               <BotAccessSection
                 botId={bot.id}
                 refreshKey={`${bot.computerMode ?? ""}:${bot.updatedAt}`}
+                privateChats={bot.conversationMode === "private"}
               />
             ) : null}
             <InstructionSettings key={bot.id} bot={bot} canEdit={canEdit} />

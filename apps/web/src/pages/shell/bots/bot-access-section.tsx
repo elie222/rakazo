@@ -8,7 +8,15 @@ import { Notice } from "../../../components/Notice";
 import { useSave, useSpaceQueries } from "../../../lib/query/query";
 import { PanelSection, SettingsCard } from "./bot-settings-sections";
 
-export function BotAccessSection({ botId, refreshKey }: { botId: string; refreshKey?: string }) {
+export function BotAccessSection({
+  botId,
+  refreshKey,
+  privateChats = false,
+}: {
+  botId: string;
+  refreshKey?: string;
+  privateChats?: boolean;
+}) {
   const { t } = useLingui();
   const id = useId();
   const queries = useSpaceQueries();
@@ -93,7 +101,7 @@ export function BotAccessSection({ botId, refreshKey }: { botId: string; refresh
           />
         </Field>
 
-        {data.access === "space" ? (
+        {data.access === "space" && !privateChats ? (
           <Field orientation="horizontal" className="min-h-12 justify-between gap-3">
             <FieldLabel htmlFor={`${id}-space-role`} className="font-normal text-foreground">
               <Trans>Space members</Trans>
@@ -149,23 +157,29 @@ export function BotAccessSection({ botId, refreshKey }: { botId: string; refresh
               >
                 <span className="min-w-0 flex-1 truncate text-foreground">{member.name}</span>
                 <div className="flex shrink-0 items-center gap-1">
-                  <OptionSelect
-                    aria-label={t`Role for ${member.name}`}
-                    size="sm"
-                    value={member.role}
-                    disabled={save.pending}
-                    options={roleChoices}
-                    onValueChange={(next) => {
-                      if (!next || next === member.role) return;
-                      updateMembers(
-                        data.members.map((entry) =>
-                          entry.userId === member.userId
-                            ? { userId: entry.userId, role: next as BotMemberRole }
-                            : { userId: entry.userId, role: entry.role },
-                        ),
-                      );
-                    }}
-                  />
+                  {privateChats ? (
+                    <span className="px-1 text-label text-muted-foreground">
+                      <Trans>Can use</Trans>
+                    </span>
+                  ) : (
+                    <OptionSelect
+                      aria-label={t`Role for ${member.name}`}
+                      size="sm"
+                      value={member.role}
+                      disabled={save.pending}
+                      options={roleChoices}
+                      onValueChange={(next) => {
+                        if (!next || next === member.role) return;
+                        updateMembers(
+                          data.members.map((entry) =>
+                            entry.userId === member.userId
+                              ? { userId: entry.userId, role: next as BotMemberRole }
+                              : { userId: entry.userId, role: entry.role },
+                          ),
+                        );
+                      }}
+                    />
+                  )}
                   <Button
                     type="button"
                     variant="destructive-ghost"
