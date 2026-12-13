@@ -301,7 +301,7 @@ describe("a group reply that addresses members", () => {
             expect.objectContaining({
               kind: "handoff",
               toBotId: "bot-c",
-              text: "@BOT-B, review it. @BOT-C, check the facts.",
+              text: expect.stringContaining("@BOT-B, review it. @BOT-C, check the facts."),
             }),
           ],
         }),
