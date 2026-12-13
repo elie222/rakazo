@@ -136,14 +136,28 @@ describePostgres("caller and tenant scoping (PostgreSQL)", () => {
     await expect(reconnect()).rejects.toMatchObject({ code: "BAD_REQUEST" });
     // A teammate's preferred login cannot run this member's turn either.
     const teammateLogin = await login(userB);
-    await system.bot.update({
-      where: { id: teammate.id },
-      data: { modelCredentialId: teammateLogin.id },
+    const setPin = (modelCredentialId: string | null) =>
+      system.bot.update({ where: { id: teammate.id }, data: { modelCredentialId } });
+    await setPin(teammateLogin.id);
+    await expect(reconnect()).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    // The Space overrides both an unbound model and a teammate's preferred login.
+    const where = { spaceId: defaultSpaceId };
+    await system.spacePolicy.upsert({
+      where,
+      create: { ...where, ...TEXT_ONLY },
+      update: TEXT_ONLY,
     });
+    await expect(reconnect()).resolves.toBeUndefined();
+    await setPin(null);
+    await expect(reconnect()).resolves.toBeUndefined();
+    await setPin(current.id);
+    await expect(reconnect()).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    await setPin(teammateLogin.id);
+    await system.spacePolicy.delete({ where });
     await expect(reconnect()).rejects.toMatchObject({ code: "BAD_REQUEST" });
     await login();
     await expect(reconnect()).resolves.toBeUndefined();
-    await system.bot.update({ where: { id: teammate.id }, data: { modelCredentialId: null } });
+    await setPin(null);
     await expect(reconnect()).resolves.toBeUndefined();
     // A named connection cannot be replaced by the other login, even after archiving.
     for (const archivedAt of [null, new Date()]) {

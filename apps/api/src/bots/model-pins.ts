@@ -6,6 +6,7 @@ import {
   connectablePersonalCli,
   findConnectedModelCredential,
   validateConnectedModelChoice,
+  withoutModelLock,
 } from "@rakazo/adapters";
 import type { Actor, ModelDisconnectPreview } from "@rakazo/contracts";
 import {
@@ -46,14 +47,17 @@ async function dynamicModelPins(
         where: {
           modelId,
           modelProvider: provider,
-          // An active bot can use the member's profiles regardless of who created it.
-          // Explicit pins to this login survive archiving.
+          // A Space lock overrides active bots' preferences. Explicit pins
+          // to this login remain protected even when locked or archived.
           ...(cliCredentialId
             ? {
                 OR: [
-                  { userId: actor.userId, archivedAt: null },
                   { modelCredentialId: cliCredentialId, space },
-                  { archivedAt: null, space },
+                  {
+                    archivedAt: null,
+                    space: withoutModelLock,
+                    OR: [{ userId: actor.userId }, { space }],
+                  },
                 ],
               }
             : { userId: actor.userId, archivedAt: null }),
