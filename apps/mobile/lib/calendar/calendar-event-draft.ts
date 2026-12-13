@@ -1,4 +1,5 @@
-import { dayOfLocalDate, localDateOfDay } from "../native/calendar-day";
+import { localDateOfDay } from "@rakazo/core";
+import { dayOfLocalDate } from "../native/calendar-day";
 
 const ISO_DAY = /^(\d{4})-(\d{2})-(\d{2})$/;
 const CLOCK_TIME = /^(\d{2}):(\d{2})$/;

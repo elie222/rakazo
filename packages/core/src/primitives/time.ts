@@ -80,6 +80,28 @@ export function localDayOfIso(value: string): string | null {
   return `${String(instant.getFullYear()).padStart(4, "0")}-${pad(instant.getMonth() + 1)}-${pad(instant.getDate())}`;
 }
 
+/** A YYYY-MM-DD day as a local Date at its start. */
+export function localDateOfDay(day: string): Date {
+  const [year, month, date] = day.split("-").map(Number);
+  const local = new Date(1970, 0, 1);
+  // setFullYear keeps years 0-99 as given; the Date constructor maps them to 1900-1999.
+  local.setFullYear(year ?? 1970, (month ?? 1) - 1, date ?? 1);
+  return local;
+}
+
+/**
+ * A stored date value as the local Date of the day it names: ISO values as localDayOfIso reads
+ * them, other text as Date does. Null when it names no real date.
+ */
+export function parseLocalDate(value: string): Date | null {
+  const day = localDayOfIso(value);
+  if (day) return localDateOfDay(day);
+  // A well-formed ISO value localDayOfIso rejected names an impossible day Date would roll over.
+  if (ISO_DATE_TIME.test(value.trim())) return null;
+  const parsed = new Date(value);
+  return Number.isNaN(parsed.getTime()) ? null : parsed;
+}
+
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 export function zonedEndDateTime(value: string, timezone = "UTC"): Date | null {

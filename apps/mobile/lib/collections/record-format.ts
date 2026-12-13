@@ -1,6 +1,5 @@
 import type { CollectionField } from "@rakazo/contracts";
-import { localDayOfIso } from "@rakazo/core";
-import { localDateOfDay } from "../native/calendar-day";
+import { parseLocalDate } from "@rakazo/core";
 
 function optionLabel(field: CollectionField, value: unknown): string {
   const id = String(value);
@@ -21,9 +20,9 @@ export function formatFieldValue(
     return value.map((item) => optionLabel(field, item)).join(", ");
   }
   if (field.type === "date" && typeof value === "string") {
-    const day = localDayOfIso(value);
-    if (day) {
-      return localDateOfDay(day).toLocaleDateString(undefined, {
+    const date = parseLocalDate(value);
+    if (date) {
+      return date.toLocaleDateString(undefined, {
         month: "short",
         day: "numeric",
         year: "numeric",

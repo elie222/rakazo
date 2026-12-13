@@ -30,8 +30,7 @@ import { IconTooltip } from "../../components/IconTooltip";
 import {
   collectionRecordTitle,
   formatFieldValue,
-  localDateKey,
-  parseFieldDate,
+  fieldDateKey,
 } from "../../components/views/record-format";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
 
@@ -299,16 +298,14 @@ function RecordFieldEditor({
       </Field>
     );
   }
-  const date = field.type === "date" && typeof value === "string" ? parseFieldDate(value) : null;
+  const day = field.type === "date" && typeof value === "string" ? fieldDateKey(value) : null;
   return (
     <Field>
       <FieldLabel htmlFor={id}>{field.name}</FieldLabel>
       <Input
         id={id}
         type={field.type === "number" ? "number" : field.type === "date" ? "date" : "text"}
-        value={
-          value === undefined || value === null ? "" : date ? localDateKey(date) : String(value)
-        }
+        value={value === undefined || value === null ? "" : (day ?? String(value))}
         onChange={(e) =>
           onChange(
             field.type === "number"

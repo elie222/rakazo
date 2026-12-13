@@ -1,5 +1,5 @@
 import type { CollectionField, CollectionRecord } from "@rakazo/contracts";
-import { localDayOfIso } from "@rakazo/core";
+import { localDayOfIso, parseLocalDate } from "@rakazo/core";
 
 export function collectionRecordTitle(
   fields: readonly CollectionField[],
@@ -42,7 +42,7 @@ export function formatFieldValue(
       .join(", ");
   }
   if (field.type === "date" && typeof value === "string") {
-    const parsed = parseFieldDate(value);
+    const parsed = parseLocalDate(value);
     if (parsed) {
       return parsed.toLocaleDateString(undefined, {
         month: "short",
@@ -56,19 +56,12 @@ export function formatFieldValue(
   return String(value);
 }
 
-export function parseFieldDate(value: string): Date | null {
+/** The YYYY-MM-DD a date input shows for a stored date value, or null when it names no date. */
+export function fieldDateKey(value: string): string | null {
   const day = localDayOfIso(value);
-  if (day) {
-    const [year, month, date] = day.split("-").map(Number) as [number, number, number];
-    const local = new Date(1970, 0, 1);
-    // setFullYear keeps years 0-99 as given; the Date constructor maps them to 1900-1999.
-    local.setFullYear(year, month - 1, date);
-    return local;
-  }
-  // An ISO value localDayOfIso rejected is not a real date; other text is read as Date reads it.
-  if (/^\d{4}-\d{2}-\d{2}/.test(value.trim())) return null;
-  const parsed = new Date(value);
-  return Number.isNaN(parsed.getTime()) ? null : parsed;
+  if (day) return day;
+  const date = parseLocalDate(value);
+  return date ? localDateKey(date) : null;
 }
 
 export function startOfDayLocal(date: Date): Date {
