@@ -100,6 +100,19 @@ describe("built-in tool bridge", () => {
     );
   });
 
+  it("lists the handoff in a group, where it is the only way to start a teammate's turn", () => {
+    const { listed } = partitionTools(
+      selectBuiltinToolsForRun({
+        graphicalToolsAllowed: false,
+        groupId: "group-1",
+        trigger: "user",
+        semanticMemoryEnabled: false,
+        messagingChannelRun: false,
+      }),
+    );
+    expect(listed.map((tool) => tool.name)).toContain("handoff_to_bot");
+  });
+
   it("names only real built-ins as core", () => {
     for (const name of CORE_BUILTIN_TOOL_NAMES) expect(BUILTIN_AGENT_TOOL_NAMES).toContain(name);
   });
