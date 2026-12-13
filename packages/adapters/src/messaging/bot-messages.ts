@@ -343,7 +343,7 @@ export async function messageBot(
         if (!senderStillRunning)
           return { ok: false as const, error: "source run is no longer active" };
 
-        // Re-read the target inside the transaction: it can be archived between
+        // Re-read the target inside the transaction: it can be archived or restricted between
         // resolving it above and committing here.
         const stillAddressable = await tx.bot.findFirst({
           where: {
@@ -351,10 +351,19 @@ export async function messageBot(
             spaceId: run.spaceId,
             archivedAt: null,
           },
-          select: { id: true, conversationMode: true, replyMode: true },
+          select: { id: true, conversationMode: true, replyMode: true, access: true },
         });
-        if (!stillAddressable)
+        if (!stillAddressable || stillAddressable.access === "selected")
           return { ok: false as const, error: `${target.name} is no longer available` };
+        const senderStillOpen = await tx.bot.findFirst({
+          where: { id: run.botId, spaceId: run.spaceId, archivedAt: null },
+          select: { access: true },
+        });
+        if (senderStillOpen?.access === "selected")
+          return {
+            ok: false as const,
+            error: "bots with restricted access cannot send messages to other bots",
+          };
         // The bot can switch between shared and private chats since the route was chosen.
         if (isPrivateBot(stillAddressable) !== (route.memberUserId !== null))
           return {

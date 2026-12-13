@@ -15,6 +15,7 @@ import {
   AVAILABILITY_SELECT,
   allowConnectedTool,
   allowSignedInMcpServer,
+  assertCanChangeBot,
   assertEditableBotInSpace,
   assertMcpServerAllowed,
   assertNameFreeWhereAvailable,
@@ -148,12 +149,22 @@ export function mcpRoutes(ctx: RouterContext) {
   ) {
     const owner = { spaceId: actor.spaceId, userId: actor.userId };
     const requested = [...new Set(botIds)];
-    // Any bot in the Space can use the member's own servers, as assignments.replace allows.
+    // Any editable bot in the Space can use the member's own servers, as assignments.replace allows.
     const bots = await tx.bot.findMany({
       where: { spaceId: owner.spaceId, id: { in: requested } },
-      select: { id: true, archivedAt: true },
+      select: {
+        id: true,
+        userId: true,
+        conversationMode: true,
+        access: true,
+        spaceRole: true,
+        archivedAt: true,
+      },
     });
     if (bots.length !== requested.length) throw new IsolationError();
+    for (const bot of bots) {
+      await assertCanChangeBot(tx, actor, bot, { ignorePrivateMode: true });
+    }
     // A bot archived since the choice was loaded is no longer offered, so it gains nothing.
     const chosen = bots.filter((bot) => !bot.archivedAt).map((bot) => bot.id);
     // Archived bots are not offered to choose from, so their assignments stay for a restore.

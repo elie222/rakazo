@@ -114,6 +114,7 @@ export function ModelRow({
   thinkingOptions,
   thinkingLevel,
   onThinkingLevelChange,
+  disabled,
 }: {
   ids: string;
   containerRef: RefObject<HTMLDivElement | null>;
@@ -126,6 +127,7 @@ export function ModelRow({
   /** The level in use, the model's default while none is saved. */
   thinkingLevel: ThinkingLevel;
   onThinkingLevelChange: (level: string) => void;
+  disabled?: boolean;
 }) {
   return (
     <>
@@ -135,7 +137,7 @@ export function ModelRow({
           choices={choices}
           value={value}
           onChange={onModelChange}
-          disabled={locked !== undefined}
+          disabled={locked !== undefined || disabled}
           selectedLabel={locked}
         />
       </div>
@@ -148,6 +150,7 @@ export function ModelRow({
             id={`${ids}-thinking`}
             className="w-fit max-w-2/3"
             value={thinkingLevel}
+            disabled={disabled}
             onValueChange={onThinkingLevelChange}
             options={thinkingOptions.map((level) => ({
               value: level,
@@ -166,11 +169,13 @@ export function VoiceRow({
   voices,
   voiceId,
   onVoiceIdChange,
+  disabled,
 }: {
   ids: string;
   voices: ReadonlyArray<{ id: string; label: string }>;
   voiceId: string;
   onVoiceIdChange: (voiceId: string) => void;
+  disabled?: boolean;
 }) {
   const { t } = useLingui();
   return (
@@ -182,6 +187,7 @@ export function VoiceRow({
         id={`${ids}-voice`}
         className="w-fit max-w-2/3"
         value={voiceId}
+        disabled={disabled}
         onValueChange={onVoiceIdChange}
         options={[
           { value: "", label: t`Account default` },

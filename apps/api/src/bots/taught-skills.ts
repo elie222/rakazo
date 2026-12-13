@@ -100,7 +100,7 @@ async function assertCanChangeSkill(
   if (skill.memberUserId === actor.userId) return;
   const bot = await deps.prisma.bot.findFirst({
     where: { id: skill.botId, spaceId: actor.spaceId },
-    select: { userId: true, conversationMode: true },
+    select: { id: true, userId: true, conversationMode: true, access: true, spaceRole: true },
   });
   if (!bot) throw new IsolationError();
   await assertCanChangeBot(deps.prisma, actor, bot);

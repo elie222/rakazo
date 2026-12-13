@@ -33,7 +33,9 @@ import {
   ModelLockedError,
   readSpacePolicy,
   SpaceDeletionInProgressError,
+  safeIsSpaceOwner,
   storedMessageBlocks,
+  visibleBotWhere,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import type { FleetCardSummary } from "../approvals/approval-ask.js";
@@ -592,7 +594,7 @@ export async function listFleet(
   if (detail) return { bot: detail, bots: [], groups: [], sections: [], truncated: false };
   const [bots, groups, sections, fallback] = await Promise.all([
     prisma.bot.findMany({
-      where: activeBotsWhere(run),
+      where: await visibleActiveBotsWhere(prisma, run),
       select: {
         id: true,
         name: true,
@@ -748,6 +750,7 @@ export async function organizeBot(
       const target = await resolveBot(deps.prisma, run, args);
       if ("error" in target) return { error: target.error };
       if (!target.thread) return { error: NOT_FOUND };
+      await assertCanChangeBot(deps.prisma, actor, target);
       // A named section is always the user's own: found or created by name in their scope.
       if (section) {
         await createRepos(deps.prisma).createBotSection(actor, { botId: target.id, name: section });
@@ -755,6 +758,7 @@ export async function organizeBot(
       await commitBotUpdate({
         prisma: deps.prisma,
         notify: (threadId, seq) => deps.events.notify(threadId, seq),
+        actor,
         spaceId: run.spaceId,
         threadId: target.thread.id,
         botId: target.id,
@@ -1194,11 +1198,21 @@ const botSelect = {
   thinkingLevel: true,
   userId: true,
   conversationMode: true,
+  access: true,
+  spaceRole: true,
   thread: { select: { id: true } },
 } satisfies Prisma.BotSelect;
 
 function activeBotsWhere(run: FleetRun): Prisma.BotWhereInput {
   return { ...managedBotsWhere(run), archivedAt: null };
+}
+
+async function visibleActiveBotsWhere(
+  prisma: PrismaClient,
+  run: FleetRun,
+): Promise<Prisma.BotWhereInput> {
+  const spaceOwner = await safeIsSpaceOwner(prisma, actorOf(run));
+  return { ...activeBotsWhere(run), AND: [visibleBotWhere(run.userId, spaceOwner)] };
 }
 
 /** Exact ids or exact names, in the order given; every one must match exactly one active bot. */
@@ -1211,7 +1225,7 @@ async function resolveBots(
   const names = input.names ?? [];
   const rows = await prisma.bot.findMany({
     where: {
-      ...activeBotsWhere(run),
+      ...(await visibleActiveBotsWhere(prisma, run)),
       ...(ids.length ? { id: { in: ids } } : { name: { in: names } }),
     },
     select: { id: true, name: true },
@@ -1247,7 +1261,7 @@ export async function resolveBot(
   if (!id && !name) return refuse("Pass bot_id or bot_name.");
   const target = id ? { id } : { name };
   const bots = await prisma.bot.findMany({
-    where: { ...activeBotsWhere(run), ...target },
+    where: { ...(await visibleActiveBotsWhere(prisma, run)), ...target },
     select: botSelect,
     take: 2,
   });

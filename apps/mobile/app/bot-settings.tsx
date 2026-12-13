@@ -277,7 +277,6 @@ function BotSettings() {
         .catch(() => {
           if (current) setDeviceVoiceEnabled(false);
         });
-      const canEdit = bot?.canEdit ?? true;
       return () => {
         current = false;
       };
@@ -296,7 +295,6 @@ function BotSettings() {
         if (!current) return;
         failVoices();
       });
-    const canEdit = bot?.canEdit ?? true;
     return () => {
       current = false;
     };
@@ -563,16 +561,22 @@ function BotSettings() {
           </View>
         ) : null}
         <View style={{ alignItems: "center", gap: 4, marginTop: -16, marginBottom: -8 }}>
-          <ProfileEditDialog
-            label={t`Name`}
-            editLabel={t`Edit name`}
-            value={nameSetting.value}
-            maxLength={BOT_NAME_MAX_LENGTH}
-            large
-            onCommit={async (value) => {
-              if (value && botId && !saving.pending) nameSetting.set(value);
-            }}
-          />
+          {canEdit ? (
+            <ProfileEditDialog
+              label={t`Name`}
+              editLabel={t`Edit name`}
+              value={nameSetting.value}
+              maxLength={BOT_NAME_MAX_LENGTH}
+              large
+              onCommit={async (value) => {
+                if (value && botId && !saving.pending) nameSetting.set(value);
+              }}
+            />
+          ) : (
+            <Text style={{ fontSize: 22, fontWeight: "600", color: tokens.foreground }}>
+              {nameSetting.value}
+            </Text>
+          )}
         </View>
         <View style={{ marginTop: 24 }}>
           <SettingsGroup label={t`Notifications`}>
@@ -663,6 +667,7 @@ function BotSettings() {
                 <MenuPicker
                   choices={thinkingChoices}
                   label={t`Thinking`}
+                  disabled={!canEdit}
                   onChange={(level) =>
                     setThinkingLevel(savedThinkingLevel(level as ThinkingLevel) ?? "")
                   }
@@ -720,6 +725,7 @@ function BotSettings() {
                 {changed?.readAloud ? (
                   <SettingsSwitch
                     label={t`Read replies aloud`}
+                    disabled={!canEdit}
                     onChange={setAutoSpeak}
                     value={autoSpeak}
                   />

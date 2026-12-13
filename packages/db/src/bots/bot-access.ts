@@ -196,6 +196,7 @@ async function readBotAccessDetails(
       spaceRole: true,
       computerId: true,
       computerSwitching: true,
+      updatedAt: true,
       members: {
         select: { userId: true, role: true },
         orderBy: { createdAt: "asc" },
@@ -269,6 +270,7 @@ async function readBotAccessDetails(
     owners,
     spaceMembers,
     canRestrictReason,
+    updatedAt: bot.updatedAt.toISOString(),
   };
 }
 
@@ -308,6 +310,16 @@ export async function setBotAccess(
       throw new ClientError(
         "FORBIDDEN",
         "Only this bot's owner or a Space owner can manage access.",
+      );
+    }
+    if (
+      input.expectedUpdatedAt !== undefined &&
+      locked.updatedAt &&
+      locked.updatedAt.toISOString() !== input.expectedUpdatedAt
+    ) {
+      throw new ClientError(
+        "CONFLICT",
+        "Access settings changed while you were editing. Refresh and try again.",
       );
     }
 
@@ -352,6 +364,7 @@ export async function setBotAccess(
         where: { id: input.botId },
         data: {
           access: "selected",
+          updatedAt: new Date(),
           ...(input.spaceRole !== undefined ? { spaceRole: input.spaceRole } : {}),
         },
       });
@@ -371,6 +384,7 @@ export async function setBotAccess(
         where: { id: input.botId },
         data: {
           access: "space",
+          updatedAt: new Date(),
           spaceRole: input.spaceRole ?? botSpaceRoleOf(locked),
         },
       });

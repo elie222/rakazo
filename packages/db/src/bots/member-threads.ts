@@ -264,9 +264,10 @@ export async function lockBotForSettings(
       spaceRole: string;
       computerId: string | null;
       computerSwitching: boolean;
+      updatedAt: Date;
     }>
   >`
-    SELECT "userId", "conversationMode", "access", "spaceRole", "computerId", "computerSwitching" FROM bots
+    SELECT "userId", "conversationMode", "access", "spaceRole", "computerId", "computerSwitching", "updatedAt" FROM bots
     WHERE id = ${botId} AND "spaceId" = ${actor.spaceId} FOR UPDATE`;
   if (!bot) throw new IsolationError();
   return bot;

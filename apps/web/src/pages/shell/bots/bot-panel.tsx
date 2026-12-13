@@ -747,6 +747,7 @@ export function BotSettings({
                 onThinkingLevelChange={(level) =>
                   setThinkingLevel(savedThinkingLevel(level as ThinkingLevel) ?? "")
                 }
+                disabled={saving || !canEdit}
               />
               <SwitchRow
                 id={`${ids}-notify-finish`}
@@ -773,6 +774,7 @@ export function BotSettings({
                   id={`${ids}-auto-speak`}
                   label={<Trans>Read replies aloud</Trans>}
                   checked={autoSpeak}
+                  disabled={saving || !canEdit}
                   onChange={setAutoSpeak}
                 />
               ) : null}
@@ -781,6 +783,7 @@ export function BotSettings({
                   ids={ids}
                   voices={voices}
                   voiceId={voiceId}
+                  disabled={saving || !canEdit}
                   onVoiceIdChange={setVoiceId}
                 />
               ) : null}
@@ -846,7 +849,12 @@ export function BotSettings({
                 />
               ) : null}
             </SettingsCard>
-            {canManageAccess && settingsOpen ? <BotAccessSection botId={bot.id} /> : null}
+            {canManageAccess && settingsOpen ? (
+              <BotAccessSection
+                botId={bot.id}
+                refreshKey={`${bot.computerMode ?? ""}:${bot.updatedAt}`}
+              />
+            ) : null}
             <InstructionSettings key={bot.id} bot={bot} canEdit={canEdit} />
             <ErrorBoundary fallback={<SectionLoadFailed />}>
               <Suspense fallback={null}>

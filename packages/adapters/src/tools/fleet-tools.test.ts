@@ -121,8 +121,8 @@ function fakeFleet(input: {
     bot: {
       findMany: vi.fn(async ({ where }: { where: Record<string, unknown> }) =>
         bots.filter((bot) =>
-          Object.entries(where).every(([key, condition]) =>
-            matches(bot[key as keyof typeof bot], condition),
+          Object.entries(where).every(
+            ([key, condition]) => key === "AND" || matches(bot[key as keyof typeof bot], condition),
           ),
         ),
       ),

@@ -3,6 +3,7 @@ import { routineJobKey, routineWakeupJob } from "@rakazo/adapter-kit";
 import type { ChatPreferencesPatch, RoutineWatch } from "@rakazo/contracts";
 import { ROUTINE_NAME_MAX_LENGTH, RoutineWatchSchema, TimeZoneSchema } from "@rakazo/contracts";
 import {
+  ClientError,
   cronFromPreset,
   isOneShotRoutineCron,
   isOneShotRoutineCrons,
@@ -14,7 +15,13 @@ import {
   zonedDateTime,
 } from "@rakazo/core";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
-import { Prisma, runAsSystem, runAsSystemInTransaction } from "@rakazo/db";
+import {
+  assertCanChangeBot,
+  IsolationError,
+  Prisma,
+  runAsSystem,
+  runAsSystemInTransaction,
+} from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import type { McpEventClient } from "../mcp/events/event-client.js";
 import { mcpEventToolError, validateMcpRoutineEvent } from "../mcp/events/event-client.js";
@@ -664,6 +671,27 @@ export async function createScheduleFromTool(
 ) {
   const routineBotId = input.target?.botId ?? input.botId;
   const routineThreadId = input.target?.threadId ?? input.threadId;
+  if (typeof deps.prisma.bot?.findFirst === "function") {
+    const bot = await deps.prisma.bot.findFirst({
+      where: { id: routineBotId, spaceId: input.spaceId },
+      select: { id: true, userId: true, conversationMode: true, access: true, spaceRole: true },
+    });
+    if (bot) {
+      try {
+        await assertCanChangeBot(
+          deps.prisma,
+          { spaceId: input.spaceId, userId: input.userId },
+          bot,
+          { ignorePrivateMode: true },
+        );
+      } catch (error) {
+        if (error instanceof ClientError || error instanceof IsolationError) {
+          return { error: error.message };
+        }
+        throw error;
+      }
+    }
+  }
   const name = input.name.trim();
   const prompt = input.prompt.trim();
   if (!name) return { error: "name is required." };

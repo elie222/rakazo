@@ -3,12 +3,12 @@ import type { BotAccess, BotMemberRole, SetBotAccessInput } from "@rakazo/contra
 import { Button, Field, FieldLabel, OptionSelect } from "@rakazo/ui-web";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { X } from "lucide-react";
-import { useId } from "react";
+import { useEffect, useId } from "react";
 import { Notice } from "../../../components/Notice";
 import { useSave, useSpaceQueries } from "../../../lib/query/query";
 import { PanelSection, SettingsCard } from "./bot-settings-sections";
 
-export function BotAccessSection({ botId }: { botId: string }) {
+export function BotAccessSection({ botId, refreshKey }: { botId: string; refreshKey?: string }) {
   const { t } = useLingui();
   const id = useId();
   const queries = useSpaceQueries();
@@ -16,12 +16,20 @@ export function BotAccessSection({ botId }: { botId: string }) {
   const accessOptions = queries.bots.getAccess.queryOptions({ input: { botId } });
   const { data } = useQuery(accessOptions);
 
+  useEffect(() => {
+    if (refreshKey === undefined) return;
+    void queryClient.invalidateQueries({ queryKey: accessOptions.queryKey });
+  }, [refreshKey, queryClient, accessOptions.queryKey]);
+
   const save = useSave({
     save: (input: SetBotAccessInput, rpc) => rpc.bots.setAccess(input),
     failed: t`Could not update access`,
     stale: () => [queries.bots.list.key(), queries.bots.get.key({ input: { botId } })],
     onSaved: (updated) => {
       queryClient.setQueryData(accessOptions.queryKey, updated);
+    },
+    onFailed: () => {
+      void queryClient.invalidateQueries({ queryKey: accessOptions.queryKey });
     },
   });
 
@@ -41,6 +49,7 @@ export function BotAccessSection({ botId }: { botId: string }) {
       botId,
       access: "selected",
       members: next,
+      expectedUpdatedAt: data?.updatedAt,
     });
   }
 
@@ -70,6 +79,7 @@ export function BotAccessSection({ botId }: { botId: string }) {
               save.run({
                 botId,
                 access,
+                expectedUpdatedAt: data.updatedAt,
                 ...(access === "space"
                   ? { spaceRole: data.spaceRole }
                   : {
@@ -100,6 +110,7 @@ export function BotAccessSection({ botId }: { botId: string }) {
                   botId,
                   access: "space",
                   spaceRole: next as BotMemberRole,
+                  expectedUpdatedAt: data.updatedAt,
                 });
               }}
             />

@@ -872,7 +872,7 @@ export function createRepos(
           }
         }
       }
-      if (isPrivateBot(bot)) return viewerBot(actor, bot.id);
+      if (isPrivateBot(bot) || bot.userId !== actor.userId) return viewerBot(actor, bot.id);
       return {
         ...mapBot(bot),
         ...botHistory(bot),

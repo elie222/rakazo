@@ -61,6 +61,7 @@ export const BotAccessDetailsSchema = z.object({
   owners: z.array(BotAccessOwnerSchema),
   spaceMembers: z.array(BotAccessPersonSchema),
   canRestrictReason: BotRestrictReasonSchema.nullable(),
+  updatedAt: z.string(),
 });
 export type BotAccessDetails = z.infer<typeof BotAccessDetailsSchema>;
 
@@ -76,6 +77,7 @@ export const SetBotAccessInput = z.object({
       }),
     )
     .optional(),
+  expectedUpdatedAt: z.string().optional(),
 });
 export type SetBotAccessInput = z.infer<typeof SetBotAccessInput>;
 
