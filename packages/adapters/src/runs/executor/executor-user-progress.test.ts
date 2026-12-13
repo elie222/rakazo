@@ -1,6 +1,7 @@
 import type { AgentRunRequest, AgentRuntimeEvent, BackgroundJob } from "@rakazo/adapter-kit";
 import type { MessageBlock } from "@rakazo/contracts";
 import { AGENT_IMPORT_ASK_ACTION_ID, FIRST_BOT_SPAWN_KEY } from "@rakazo/contracts";
+import { speechFromBlocks } from "@rakazo/core";
 import { deferred } from "@rakazo/core/test-async";
 import type { AppendEventInput, Prisma } from "@rakazo/db";
 import {
@@ -100,6 +101,8 @@ async function runTurn(
     priorBotMessage?: boolean;
     /** A messaging run from a 1:1 chat instead of a group channel. */
     directChat?: boolean;
+    /** The clientNonce of the user message this run answers, such as a live-call nonce. */
+    sourceClientNonce?: string;
     /** The peer message answers a request this bot sent, so the user reads the reply. */
     repliesToRequest?: boolean;
     /** Whether a request match is confirmed rather than an inconclusive receipt lookup. */
@@ -312,7 +315,15 @@ async function runTurn(
       findUnique: vi.fn(async () =>
         run.trigger === "messaging" && !options.directChat
           ? { blocks: [{ kind: "channel_message", channelId: "channel-1" }] }
-          : null,
+          : options.sourceClientNonce
+            ? {
+                id: run.sourceMessageId,
+                clientNonce: options.sourceClientNonce,
+                role: "user",
+                blocks: [{ kind: "text", text: "Okay, say something long." }],
+                threadId: run.threadId,
+              }
+            : null,
       ),
       findFirst: vi.fn(async ({ where }: { where?: { runId?: string; role?: string } } = {}) =>
         options.priorBotMessage && where?.runId === run.id && where.role === "bot"
@@ -3043,5 +3054,54 @@ describe("monitor-only group handoffs", () => {
         blocks: [{ kind: "text", text: "The interview overlaps your dentist appointment." }],
       }),
     );
+  });
+});
+
+describe("text written before a step on a live voice call", () => {
+  const long =
+    "Alright, here's something long so you've got room to jump in — we've been going through " +
+    "several rounds of testing today, and I'll keep talking for a while so you can interrupt.";
+  const short = "Ready for your interrupt whenever you are.";
+  const events: AgentRuntimeEvent[] = [
+    { type: "text", text: long },
+    { type: "tool", name: "read_file", args: {}, executionId: "call-1" },
+    { type: "text", text: short },
+    { type: "done", text: "" },
+  ];
+  const blocksOf = (finalizeRun: Awaited<ReturnType<typeof runTurn>>["finalizeRun"]) =>
+    finalizeRun.mock.calls[0]![0].blocks as MessageBlock[];
+
+  it("keeps the long text in the reply, ahead of the step and the short text, with no step note", async () => {
+    const { finalizeRun } = await runTurn("", false, undefined, [], "fyi", {
+      runtimeEvents: events,
+      sourceClientNonce: "call:call-1:abc",
+    });
+    const blocks = blocksOf(finalizeRun);
+    expect(stepNotes(finalizeRun)).toEqual([]);
+    expect(
+      blocks.filter((block) => block.kind === "text").map((block) => block.text.trim()),
+    ).toEqual([long, short]);
+    const kinds = blocks.map((block) => block.kind);
+    expect(kinds.indexOf("text")).toBeLessThan(kinds.indexOf("steps"));
+    expect(kinds.lastIndexOf("text")).toBeGreaterThan(kinds.indexOf("steps"));
+    expect(speechFromBlocks(blocks).replace(/\s+/g, " ")).toBe(`${long} ${short}`);
+  });
+
+  it("leaves the call-end wrap-up run unchanged", async () => {
+    const { finalizeRun } = await runTurn("", false, undefined, [], "fyi", {
+      runtimeEvents: events,
+      trigger: "call_end",
+    });
+    expect(stepNotes(finalizeRun)).toEqual([long]);
+  });
+
+  it("leaves a chat turn unchanged: the text before the step stays its note", async () => {
+    const { finalizeRun } = await runTurn("", false, undefined, [], "fyi", {
+      runtimeEvents: events,
+    });
+    expect(stepNotes(finalizeRun)).toEqual([long]);
+    expect(blocksOf(finalizeRun).filter((block) => block.kind === "text")).toEqual([
+      { kind: "text", text: short },
+    ]);
   });
 });

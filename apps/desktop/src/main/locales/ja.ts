@@ -191,6 +191,8 @@ export const JA_MESSAGES: Record<string, string> = {
     "Rakazoのサービスが起動しませんでした。下の出力を確認してから再試行してください。",
   "The stack started but the web app did not answer. Retry, and check the output below.":
     "スタックは起動しましたが、Webアプリが応答しませんでした。再試行して、下の出力を確認してください。",
+  "Check that the desktop stack’s .env file is readable and no larger than 4 MiB, then retry.":
+    "デスクトップアプリのローカルスタックの .env ファイルが読み取り可能で、サイズが 4 MiB 以下であることを確認してから、再試行してください。",
   "Could not prepare the local stack. Retry.":
     "ローカルスタックを準備できませんでした。再試行してください。",
   "Could not stop the local stack. Check that Docker is running, then try again.":

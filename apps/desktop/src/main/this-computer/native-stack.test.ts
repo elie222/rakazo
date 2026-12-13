@@ -352,6 +352,7 @@ describe("NativeStackController", () => {
       ELECTRON_RUN_AS_NODE: "1",
       API_HOST: "127.0.0.1",
       API_PORT: "40001",
+      PHONE_CALLS_ENABLED: "true",
       SANDBOX_PROVIDER: "local-vm",
       LOCAL_VM_CLI: CLI,
       LOCAL_VM_COMPUTER_IMAGE: "ghcr.io/elie222/rakazo/computer:v1.0.0",

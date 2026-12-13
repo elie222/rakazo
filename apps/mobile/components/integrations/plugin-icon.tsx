@@ -4,20 +4,31 @@ import { ConnectorIcon } from "./connector-icon";
 
 const favicons = new Map<string, Promise<string | null>>();
 
+function siteOrigin(site: string): string | null {
+  try {
+    const url = new URL(site);
+    return url.protocol === "http:" || url.protocol === "https:" ? url.origin : null;
+  } catch {
+    return null;
+  }
+}
+
 function siteIcon(site: string): Promise<string | null> {
-  let icon = favicons.get(site);
+  const origin = siteOrigin(site);
+  if (!origin) return Promise.resolve(null);
+  let icon = favicons.get(origin);
   if (!icon) {
-    icon = loadLinkFavicon(site)
+    icon = loadLinkFavicon(origin)
       .then((answer) => {
         // A busy lookup answers "try again"; keep it out of the cache so a later view asks again.
-        if (answer.retry) favicons.delete(site);
+        if (answer.retry) favicons.delete(origin);
         return answer.icon;
       })
       .catch(() => {
-        favicons.delete(site);
+        favicons.delete(origin);
         return null;
       });
-    favicons.set(site, icon);
+    favicons.set(origin, icon);
   }
   return icon;
 }

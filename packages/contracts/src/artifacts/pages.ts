@@ -50,6 +50,15 @@ export const PAGE_ICON_COLORS = [
 export const PageIconColorSchema = z.enum(PAGE_ICON_COLORS);
 export type PageIconColor = z.infer<typeof PageIconColorSchema>;
 
+/** UI affordance only; the server still checks Page ownership and the run's destination. */
+export function pageOffersRoutine(page: {
+  botId: string | null;
+  groupId: string | null;
+  visibility: string;
+}): boolean {
+  return !!page.botId && !page.groupId && page.visibility === "private";
+}
+
 export const PageVisibilitySchema = z.enum(["private", "people", "link"]);
 export type PageVisibility = z.infer<typeof PageVisibilitySchema>;
 

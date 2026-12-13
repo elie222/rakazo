@@ -218,7 +218,17 @@ export function secureFetch(
   const safeRemoteFetch = createSafeRemoteFetch(
     network.fetch,
     network.resolveHostname,
-    { allowPrivateEndpoint: urlPolicy.allowPrivateEndpoint },
+    {
+      allowPrivateEndpoint: urlPolicy.allowPrivateEndpoint,
+      allowSafeRedirects: {
+        validateTarget: (nextUrl) => {
+          validateUrl(nextUrl, {
+            ...urlPolicy,
+            allowHttpLocalhost: nextUrl.origin === localOrigin,
+          });
+        },
+      },
+    },
     undefined,
     responseTimeouts,
   );

@@ -235,7 +235,8 @@ export function credentialProviderRoutes(ctx: RouterContext) {
         const scope = vaultScope(context.actor, input?.scope);
         await refreshed(scope);
         const logins: ProviderLogin[] = [];
-        for (const item of await listVaultItems(deps.prisma, deps.secrets, scope)) {
+        const items = await listVaultItems(deps.prisma, deps.secrets, scope, undefined, false);
+        for (const item of items) {
           if (BotSecretAuth.safeParse(item.auth).data?.type !== "login") continue;
           // A value no one can open is not a provider login, as the vault's own save reads it.
           const login = await providerLogin(scope, item.name).catch((error: unknown) => {

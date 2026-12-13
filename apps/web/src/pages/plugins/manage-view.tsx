@@ -1,7 +1,7 @@
 import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import type { CapabilityInstall, ConnectionCatalogItem, McpServer } from "@rakazo/contracts";
 import { mcpServerConnection, mcpServerNeedsSignIn } from "@rakazo/contracts";
-import { catalogItemAccounts, catalogItemKey } from "@rakazo/core";
+import { catalogItemAccounts, catalogItemKey, mcpPresetSite } from "@rakazo/core";
 import { Button } from "@rakazo/ui-web";
 import { ChevronRight, Trash2 } from "lucide-react";
 import { useId, useState } from "react";
@@ -150,7 +150,11 @@ function McpServerRow({
       className={`min-w-0 rounded-xl px-2.5 py-2 ${addingClient ? "sm:col-span-2" : ""}`}
     >
       <div className="flex items-center gap-3">
-        <ConnectorIcon name={server.name} logo={server.logo} />
+        <PluginLogo
+          name={server.name}
+          logo={server.logo}
+          site={mcpPresetSite(server.endpoint) ?? server.endpoint}
+        />
         <span className="min-w-0 flex-1">
           <span id={nameId} className="block truncate text-body-lg font-medium">
             {server.name}

@@ -1,3 +1,5 @@
+export { usePageRoutineConfirmation } from "./page-routine-action.js";
+
 import type { ListSearchOptions } from "@rakazo/core";
 import { listSearch } from "@rakazo/core";
 import { useEffect, useEffectEvent, useState } from "react";

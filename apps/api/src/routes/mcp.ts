@@ -32,11 +32,15 @@ import {
   personalOrOrganizationItemIn,
   serverSecretIn,
   serverSecretOwner,
+  THREAD_LOCK_TRANSACTION_OPTIONS,
+  withMcpApprovalTransaction,
 } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { markExpectedFailure } from "@rakazo/logging/hono";
 import {
   checkMcpSignInCard,
+  lockApprovalServers,
+  lockMcpAssignments,
   queueMcpConnectedRun,
   resolveMcpApprovalCards,
   revertConnectedMcpApprovals,
@@ -79,7 +83,7 @@ export function mcpRoutes(ctx: RouterContext) {
     mcpAwaitsOAuth,
     probeMcpServer,
     beginMcpProbe,
-    removeMcpServerInTransaction,
+    removeMcpServersInTransaction,
     prepareMcpServer,
     insertMcpServer,
     announceMcpServer,
@@ -160,23 +164,17 @@ export function mcpRoutes(ctx: RouterContext) {
     });
     // A bot named in the choice is never removed, even one restored since the read above.
     const removed = previous.map((row) => row.botId).filter((botId) => !requested.includes(botId));
+    const seqs = await revertConnectedMcpApprovals(
+      tx,
+      actor,
+      removed.map((botId) => ({ botId, serverId })),
+    );
     await tx.botMcpServer.deleteMany({ where: { ...owner, serverId, botId: { in: removed } } });
     await tx.botMcpServer.createMany({
       data: chosen.map((botId) => ({ ...owner, botId, serverId })),
       skipDuplicates: true,
     });
-    return (
-      await Promise.all(
-        removed.map((botId) =>
-          revertConnectedMcpApprovals(
-            onboardingDeps,
-            actor,
-            { botId, serverId, status: "pending" },
-            tx,
-          ),
-        ),
-      )
-    ).flat();
+    return seqs;
   }
 
   /** Adds a server for every bot, or for `botIds` alone when given, in one transaction; or,
@@ -334,6 +332,7 @@ export function mcpRoutes(ctx: RouterContext) {
         material,
       });
       const row = await persistPreparedSecret(deps.prisma, deps.secrets, written, () =>
+        // Read committed sees the previous advisory lock holder’s policy, names and endpoints.
         deps.prisma.$transaction(async (tx) => {
           // A rename claims a name; availability changes take that lock before the secret,
           // so this takes it first too and the two can never wait on each other.
@@ -346,7 +345,8 @@ export function mcpRoutes(ctx: RouterContext) {
           // After the owner locks, as a create takes them before the Space policy's.
           const toolKeys = accounts.movedToolKeys(existing, accountMoves);
           if (moves) await assertOwnsSpacesAllowing(tx, actor.userId, toolKeys);
-          await accounts.lockServerAndMoves(tx, input.id, accountMoves);
+          if (access && !access.allBots) await lockMcpAssignments(tx, actor);
+          await accounts.lockServerAndMoves(tx, actor, input.id, accountMoves);
           const current = await tx.mcpServer.findFirst({
             where: { id: input.id, ...managed },
           });
@@ -452,7 +452,7 @@ export function mcpRoutes(ctx: RouterContext) {
               ? await chooseMcpServerBots(tx, actor, existing.id, access.botIds)
               : [];
           return { updated, seqs, moved };
-        }),
+        }, THREAD_LOCK_TRANSACTION_OPTIONS),
       ).catch((error: unknown) => {
         // An organization's names are held by its index, so a rename onto one fails there.
         if (isUniqueViolation(error))
@@ -729,28 +729,32 @@ export function mcpRoutes(ctx: RouterContext) {
         }),
         agents: authed.mcp.servers.agents.handler(async ({ context, input }) => {
           const owner = { spaceId: context.actor.spaceId, userId: context.actor.userId };
-          const { server, assignments, seqs } = await deps.prisma.$transaction(async (tx) => {
-            const existing = await tx.mcpServer.findFirst({
-              where: { id: input.id, ...availableInSpace(context.actor) },
-              select: { id: true },
-            });
-            if (!existing) throw new IsolationError();
-            const server = await tx.mcpServer.update({
-              where: { id: existing.id },
-              data: { allBots: input.allBots },
-              include: { availableIn: AVAILABILITY_SELECT },
-            });
-            // Under allBots the assignments stay as they were, so choosing agents again restores them.
-            const seqs = input.allBots
-              ? []
-              : await chooseMcpServerBots(tx, context.actor, server.id, input.botIds);
-            // As assignments.all reads them: an archived bot's row stays but is not listed.
-            const assignments = await tx.botMcpServer.findMany({
-              where: { ...owner, serverId: server.id, bot: { archivedAt: null } },
-              orderBy: { createdAt: "asc" },
-            });
-            return { server, assignments, seqs };
-          });
+          const { server, assignments, seqs } = await withMcpApprovalTransaction(
+            deps.prisma,
+            async (tx) => {
+              await lockMcpAssignments(tx, context.actor);
+              const existing = await tx.mcpServer.findFirst({
+                where: { id: input.id, ...availableInSpace(context.actor) },
+                select: { id: true },
+              });
+              if (!existing) throw new IsolationError();
+              const server = await tx.mcpServer.update({
+                where: { id: existing.id },
+                data: { allBots: input.allBots },
+                include: { availableIn: AVAILABILITY_SELECT },
+              });
+              // Under allBots the assignments stay as they were, so choosing agents again restores them.
+              const seqs = input.allBots
+                ? []
+                : await chooseMcpServerBots(tx, context.actor, server.id, input.botIds);
+              // As assignments.all reads them: an archived bot's row stays but is not listed.
+              const assignments = await tx.botMcpServer.findMany({
+                where: { ...owner, serverId: server.id, bot: { archivedAt: null } },
+                orderBy: { createdAt: "asc" },
+              });
+              return { server, assignments, seqs };
+            },
+          );
           for (const event of seqs) await deps.events.notify(event.threadId, event.seq);
           const oauth = await mcpOAuth.summaryFor(server, context.actor);
           return {
@@ -776,8 +780,8 @@ export function mcpRoutes(ctx: RouterContext) {
           if (!server) throw new IsolationError();
           // Assignments cascade; the encrypted credential must go with the server.
           // Cards are closed first, including ones that were never assigned.
-          const seqs = await deps.prisma.$transaction((tx) =>
-            removeMcpServerInTransaction(tx, context.actor, server),
+          const seqs = await withMcpApprovalTransaction(deps.prisma, (tx) =>
+            removeMcpServersInTransaction(tx, context.actor, [server]),
           );
           for (const event of seqs) await deps.events.notify(event.threadId, event.seq);
           return { ok: true as const };
@@ -834,7 +838,7 @@ export function mcpRoutes(ctx: RouterContext) {
           return { ok: true as const };
         }),
         replace: authed.mcp.assignments.replace.handler(async ({ context, input }) => {
-          const { rows, seqs } = await deps.prisma.$transaction(async (tx) => {
+          const { rows, seqs } = await withMcpApprovalTransaction(deps.prisma, async (tx) => {
             const bot = await tx.bot.findFirst({
               where: {
                 id: input.botId,
@@ -843,14 +847,17 @@ export function mcpRoutes(ctx: RouterContext) {
               select: { id: true },
             });
             if (!bot) throw new IsolationError();
+            await lockMcpAssignments(tx, context.actor);
+            const serverIds = input.assignments.map(({ serverId }) => serverId);
+            await lockApprovalServers(tx, context.actor, serverIds);
             const servers = await tx.mcpServer.findMany({
               where: {
-                id: { in: input.assignments.map((assignment) => assignment.serverId) },
+                id: { in: serverIds },
                 ...personalOrOrganizationItemIn(context.actor),
               },
               select: { id: true },
             });
-            if (servers.length !== input.assignments.length) throw new IsolationError();
+            if (servers.length !== serverIds.length) throw new IsolationError();
             const previous = await tx.botMcpServer.findMany({
               where: {
                 botId: bot.id,
@@ -859,10 +866,15 @@ export function mcpRoutes(ctx: RouterContext) {
               },
               select: { serverId: true },
             });
-            const nextIds = new Set(input.assignments.map((assignment) => assignment.serverId));
+            const nextIds = new Set(serverIds);
             const removed = previous
               .map((row) => row.serverId)
               .filter((serverId) => !nextIds.has(serverId));
+            const seqs = await revertConnectedMcpApprovals(
+              tx,
+              context.actor,
+              removed.map((serverId) => ({ botId: bot.id, serverId })),
+            );
             await tx.botMcpServer.deleteMany({
               where: {
                 botId: bot.id,
@@ -881,18 +893,6 @@ export function mcpRoutes(ctx: RouterContext) {
                   allowedTools: assignment.allowedTools as Prisma.InputJsonValue,
                 })),
               });
-            const seqs = (
-              await Promise.all(
-                removed.map((serverId) =>
-                  revertConnectedMcpApprovals(
-                    onboardingDeps,
-                    context.actor,
-                    { botId: bot.id, serverId, status: "pending" },
-                    tx,
-                  ),
-                ),
-              )
-            ).flat();
             const rows = await tx.botMcpServer.findMany({
               where: {
                 botId: bot.id,

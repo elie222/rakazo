@@ -174,6 +174,8 @@ export const ZH_TW_MESSAGES: Record<string, string> = {
     "Rakazo 服務未能啟動。請查看下方輸出後再試一次。",
   "The stack started but the web app did not answer. Retry, and check the output below.":
     "服務堆疊已啟動，但網頁 App 沒有回應。請重試並查看下方輸出。",
+  "Check that the desktop stack’s .env file is readable and no larger than 4 MiB, then retry.":
+    "請確認桌面應用程式本機服務堆疊的 .env 檔案可讀取，且大小不超過 4 MiB，然後再試一次。",
   "Could not prepare the local stack. Retry.": "無法準備本機服務堆疊。請再試一次。",
   "Could not stop the local stack. Check that Docker is running, then try again.":
     "無法停止本機服務堆疊。請確認 Docker 正在執行後再試一次。",

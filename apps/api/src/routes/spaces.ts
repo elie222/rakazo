@@ -98,7 +98,7 @@ export function spacesRoutes(ctx: RouterContext) {
           deps.prisma,
           actor,
           await spacePolicyOwnTools(deps.prisma, actor, input),
-          () => ctx.chatCatalog(actor),
+          () => ctx.chatCatalog(actor, "runnable"),
         );
         await saveSpacePolicy(deps.prisma, actor, policy);
         // Members' open chats read the policy for their limits.
