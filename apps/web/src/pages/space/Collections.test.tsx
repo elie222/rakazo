@@ -432,3 +432,32 @@ it("starts a new record empty after another list's record was cancelled", async 
   });
   view.unmount();
 });
+
+it("shows a date saved with a time in the record edit form", async () => {
+  api.collections.list.mockResolvedValue([
+    {
+      ...collection,
+      fields: [...collection.fields, { id: "due", name: "Due", type: "date" as const }],
+    },
+  ]);
+  api.collections.records.list.mockResolvedValue([
+    { ...record, values: { ...record.values, due: "2026-12-01T10:00:00.000Z" } },
+  ]);
+  const view = mount();
+  await act(flush);
+  await act(flush);
+  await act(async () => {
+    Array.from(view.container.querySelectorAll("button"))
+      .find((el) => el.textContent?.includes("Follow up with Acme"))!
+      .click();
+    await flush();
+  });
+  act(() =>
+    Array.from(document.body.querySelectorAll("button"))
+      .find((el) => el.textContent?.trim() === "Edit")!
+      .click(),
+  );
+
+  expect(document.body.querySelector<HTMLInputElement>("#rec-field-due")!.value).toBe("2026-12-01");
+  view.unmount();
+});

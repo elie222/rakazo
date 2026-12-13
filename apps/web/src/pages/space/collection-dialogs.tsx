@@ -300,7 +300,13 @@ function RecordFieldEditor({
       <Input
         id={id}
         type={field.type === "number" ? "number" : field.type === "date" ? "date" : "text"}
-        value={value === undefined || value === null ? "" : String(value)}
+        value={
+          value === undefined || value === null
+            ? ""
+            : field.type === "date" && typeof value === "string"
+              ? value.slice(0, 10)
+              : String(value)
+        }
         onChange={(e) =>
           onChange(
             field.type === "number"
