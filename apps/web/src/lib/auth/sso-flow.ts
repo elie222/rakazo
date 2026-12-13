@@ -2,6 +2,7 @@ import { t } from "@lingui/core/macro";
 import type { DesktopSsoEvent, RakazoDesktop } from "@rakazo/contracts";
 import { DESKTOP_SSO_EVENT_PATH, DESKTOP_SSO_RETURN_URL } from "@rakazo/contracts";
 import { newClientId } from "@rakazo/core";
+import { bestEffort } from "@rakazo/logging/best-effort";
 import { CLIENT_BUILD_HEADERS } from "../platform/client-build";
 import { desktopBridge } from "../platform/desktop";
 
@@ -170,19 +171,15 @@ export async function runSsoFlow(
 }
 
 async function reportSso(attempt: string, name: DesktopSsoEvent, at: number) {
-  try {
-    await window.fetch(DESKTOP_SSO_EVENT_PATH, {
-      method: "POST",
-      credentials: "omit",
-      referrerPolicy: "no-referrer",
-      redirect: "error",
-      keepalive: true,
-      headers: { ...CLIENT_BUILD_HEADERS, "content-type": "application/json" },
-      body: JSON.stringify({ attempt, name, at }),
-    });
-  } catch {
-    // Reporting must never block sign-in, including against a server without this route.
-  }
+  await window.fetch(DESKTOP_SSO_EVENT_PATH, {
+    method: "POST",
+    credentials: "omit",
+    referrerPolicy: "no-referrer",
+    redirect: "error",
+    keepalive: true,
+    headers: { ...CLIENT_BUILD_HEADERS, "content-type": "application/json" },
+    body: JSON.stringify({ attempt, name, at }),
+  });
 }
 
 /**
@@ -201,7 +198,7 @@ async function signInThroughBrowser(
   let last = 0;
   const report = (name: DesktopSsoEvent) => {
     last = Math.max(Date.now(), last + 1);
-    return reportSso(measurementId, name, last);
+    return bestEffort("report desktop sign-in stage", reportSso(measurementId, name, last));
   };
   void report("desktop_sso_started");
   let timer: ReturnType<typeof setTimeout> | undefined;
