@@ -8,6 +8,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [0.28.1] - 2026-12-13
 
+### Security
+
+- Listing provider logins no longer decrypts unrelated contacts and cards in the vault.
+
 ### Fixed
 
 - **Windows:** The desktop app now finishes browser sign-in when Windows adds a trailing slash to the return link.
