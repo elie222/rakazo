@@ -1,7 +1,8 @@
 // The root file: the routes, who is signed in, and the signed-in app's navigation.
 use Page, Viewport, Session, Reply, Time from "./src/shapes.contract"
 use WebhookReturnRetry from "./src/vault/vault-identity.contract"
-use SignInOptions, SignInReply, SessionCheck, ProviderStart from "./src/auth/shapes.contract"
+use SignInOptions, SignInReply, SessionCheck, ProviderStart, ServerHeaders, ServerHeaderRow from "./src/auth/shapes.contract"
+use ModelHeaderValidation from "./src/models/shapes.contract"
 use Inbox, RosterAvatarPhoto, Signals, ArchivedChats, Alert, chatOf, routedChat from "./src/inbox/shapes.contract"
 use Created from "./src/bots/shapes.contract"
 use TemplateCreated from "./src/templates/shapes.contract"
@@ -228,6 +229,13 @@ component App
   state emailStep = false
   state codeSent = false
   state code = ""
+  // The header rows drafted for the server's access proxy, and what was saved for it.
+  state headerDrafts: ServerHeaderRow[] = []
+  state headerEdited = false
+  state headerScope = ""
+  state headerRevision = 0
+  state headerEpoch = 0
+  state headerError = ""
   resource time = exactTime() as shape Time
   resource page = exactPage() as shape Page
   resource viewport = exactViewport() as shape Viewport
@@ -244,12 +252,21 @@ component App
   // Windows share kept state, so session changes in one make the others read it again.
   state sessionEpoch = 0 persist
   resource session = session() with sessionEpoch as shape Session
-  resource options = signInOptions(serverText) as shape SignInOptions else empty()
+  resource savedHeaders = serverHeaders(serverText, headerEpoch) as shape ServerHeaders
+  resource options = signInOptions(serverText, headerEpoch) as shape SignInOptions else empty()
+  resource headerCheck = validateServerHeaders(headerRows, headerRevision) as shape ModelHeaderValidation else empty()
   mutation signedIn as shape SignInReply refreshes session then afterSignIn
   mutation resetRequested as shape Reply then afterReset
   mutation codeRequested as shape Reply then afterCode
+  mutation headersSaved as shape Reply then afterHeadersSaved
   derive serverText = server == "" ? session.server : server
-  derive authBusy = pending(signedIn) or pending(resetRequested) or pending(codeRequested)
+  // A draft belongs to the address it was started for; only then does the form show it, and
+  // saving binds it to the address it was entered for.
+  derive editingHeaders = headerEdited and headerScope == serverText.trim()
+  derive headerRows = editingHeaders ? headerDrafts : savedHeaders.rows
+  derive headersReady = current(headerCheck) and headerCheck.ready
+  derive headerProblem = headerCheck.revision == headerRevision and headerCheck.error != ""
+  derive authBusy = pending(signedIn) or pending(resetRequested) or pending(codeRequested) or pending(headersSaved)
   // A provider's sign-in returns to the app's own scheme, which a web page cannot receive.
   derive signInOptions = page.platform == "web" ? SignInOptions(demo=options.demo, signUp=options.signUp,
     reset=options.reset, password=options.password, emailCode=options.emailCode, providers=[], secondary=[]) : options
@@ -257,6 +274,11 @@ component App
     and not emailStep and authMode != "forgot")
 
   action editServer(v: string)
+    // A typed header belongs to the address it was entered for.
+    if editingHeaders and v.trim() != serverText.trim()
+      headerEdited = false
+      headerDrafts = []
+      headerRevision = headerRevision + 1
     server = v
     formEpoch = formEpoch + 1
     authMode = "in"
@@ -264,6 +286,36 @@ component App
     emailSent = false
     emailStep = false
     codeSent = false
+  // The first edit copies the rows the address already has, so typing changes what is saved. Each
+  // action binds the rows it starts from: a write lands when the action ends.
+  action addHeader
+    let base = editingHeaders ? headerDrafts : savedHeaders.rows
+    headerEdited = true
+    if base.length < 8
+      headerDrafts = base.concat([ServerHeaderRow(name="", value="")])
+    headersChanged()
+  action removeHeader(at: number)
+    let base = editingHeaders ? headerDrafts : savedHeaders.rows
+    headerEdited = true
+    headerDrafts = base.filter((h, i) => i != at)
+    headersChanged()
+  action editHeaderName(at: number, name: string)
+    let base = editingHeaders ? headerDrafts : savedHeaders.rows
+    headerEdited = true
+    headerDrafts = base.map((h, i) => i == at ? ServerHeaderRow(name=name, value=h.value) : h)
+    headersChanged()
+  action editHeaderValue(at: number, value: string)
+    let base = editingHeaders ? headerDrafts : savedHeaders.rows
+    headerEdited = true
+    headerDrafts = base.map((h, i) => i == at ? ServerHeaderRow(name=h.name, value=value) : h)
+    headersChanged()
+  action headersChanged
+    headerScope = serverText.trim()
+    headerError = ""
+    headerRevision = headerRevision + 1
+  action saveHeaders
+    if not authBusy and editingHeaders and headersReady
+      send headersSaved = saveServerHeaders(serverText, headerRows)
   action editName(v: string)
     name = v
   action editEmail(v: string)
@@ -327,6 +379,14 @@ component App
       if failure == ""
         code = ""
         codeSent = true
+  action afterHeadersSaved
+    let failure = match headersSaved { case some(r) => r.error, case none => "" }
+    headerError = failure
+    if failure == ""
+      headerEdited = false
+      headerDrafts = []
+      // The address is asked again, now that a request to it carries these headers.
+      headerEpoch = headerEpoch + 1
   // A provider's sign-in comes back as a link to `/sign-in`, which carries the session or why not.
   task finishReturn when top(nav).name == "signInReturn" key=top(nav).id
     after(1, takeReturn)
@@ -793,6 +853,11 @@ component App
           else if not session.signedIn
             SignIn(entry=e, mode=authMode, sent=emailSent, chooser=chooser, codeStep=codeSent, server=serverText,
               name=name, email=email, password=password, code=code, options=signInOptions, platform=page.platform,
+              headers=headerRows, headerEdited=editingHeaders, headersReady=headersReady, headerError=headerError,
+              headerProblem=headerProblem, headerProblemRow=headerCheck.row,
+              headerProblemText=(headerProblem ? headerCheck.error : ""),
+              addHeader=addHeader, removeHeader=removeHeader, editHeaderName=editHeaderName,
+              editHeaderValue=editHeaderValue, saveHeaders=saveHeaders,
               busy=authBusy, error=authError, editServer=editServer, editName=editName, editEmail=editEmail,
               editPassword=editPassword, editCode=editCode, submit=submitAuth, signInDemo=signInDemo,
               switchMode=switchAuthMode, chooseEmail=chooseEmail, backToChooser=backToChooser)

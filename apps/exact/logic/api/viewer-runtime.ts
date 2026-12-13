@@ -1,5 +1,6 @@
+import { serverRequestWithHeaders } from "@rakazo/contracts/server-headers";
 import type { Store } from "../../app.contract.d.ts";
-import { ApiError, rethrowBake, serverBase } from "./client.ts";
+import { ApiError, keptServerHeaders, rethrowBake, serverBase } from "./client.ts";
 
 const RUNTIME_TIMEOUT_MS = 15_000;
 
@@ -20,7 +21,11 @@ export function viewerRuntime(path: string, failure: string, { rememberFailure =
       const runtime: Runtime = kept?.url === url ? kept : { url, text: "", etag: null };
       kept = runtime;
       if (runtime.failure) return Promise.reject(runtime.failure);
-      runtime.pending ??= load(runtime, failure)
+      runtime.pending ??= load(
+        runtime,
+        failure,
+        serverRequestWithHeaders(keptServerHeaders(store), url),
+      )
         .catch((error: unknown) => {
           if (rememberFailure && error instanceof ApiError) runtime.failure = error;
           throw error;
@@ -36,11 +41,16 @@ export function viewerRuntime(path: string, failure: string, { rememberFailure =
   };
 }
 
-async function load(runtime: Runtime, failure: string): Promise<string> {
+async function load(
+  runtime: Runtime,
+  failure: string,
+  saved: { headers: Record<string, string>; redirect: "error" | null },
+): Promise<string> {
   let response: Response;
   try {
     response = await fetch(runtime.url, {
-      headers: runtime.etag ? { "if-none-match": runtime.etag } : {},
+      headers: { ...saved.headers, ...(runtime.etag ? { "if-none-match": runtime.etag } : {}) },
+      ...(saved.redirect ? { redirect: saved.redirect } : {}),
       exactTimeout: RUNTIME_TIMEOUT_MS,
     });
   } catch (error) {

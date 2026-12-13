@@ -98,7 +98,15 @@ export function draftRow(block: AskBlock, canAnswer: boolean): CardRow | null {
     fields: [
       ...(isPost
         ? []
-        : [valueField("to", "To", shown.kind === "email" ? "email" : "text", shown.to)]),
+        : [
+            valueField(
+              "to",
+              "To",
+              shown.kind === "email" ? "email" : "text",
+              // `isPost` is a boolean from another module, so the compiler cannot narrow `shown`.
+              "to" in shown ? shown.to : "",
+            ),
+          ]),
       ...(shown.kind === "email" ? [valueField("subject", "Subject", "text", shown.subject)] : []),
       valueField("body", "Message", "body", shown.body),
     ],

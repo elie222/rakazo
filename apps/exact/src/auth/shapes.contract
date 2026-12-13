@@ -29,3 +29,12 @@ shape SignInReply
 // name or email moved, so the app reads the session again.
 shape SessionCheck
   changed: bool
+
+// One header row on the sign-in form, in the order the form shows it.
+shape ServerHeaderRow
+  name: string
+  value: string
+
+// The headers saved for the server at one origin, as the sign-in form shows them.
+shape ServerHeaders
+  rows: ServerHeaderRow[]

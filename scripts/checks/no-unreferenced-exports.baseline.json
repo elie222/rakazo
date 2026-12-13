@@ -685,7 +685,6 @@
   "packages/contracts/src/models/model-connections.ts:CompatibleEndpointPresetSchema",
   "packages/contracts/src/models/model-connections.ts:ModelOAuthSignInModeSchema",
   "packages/contracts/src/models/model-connections.ts:ModelRoutingFieldSchema",
-  "packages/contracts/src/models/model-headers.ts:allowedModelHeaderName",
   "packages/contracts/src/models/voice-errors.ts:VOICE_ACCOUNT_ERROR_CODES",
   "packages/contracts/src/personal-calendar/personal-calendar.ts:CalendarFailure",
   "packages/contracts/src/routines/routine-watch.ts:ROUTINE_WATCH_KINDS",
