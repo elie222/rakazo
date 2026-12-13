@@ -15,6 +15,7 @@ import {
   nativeCalendarScope,
   PushSessionEndedError,
   settleCallRequest,
+  userTimeZone,
   validateCreditOfferingChoice,
 } from "@rakazo/adapters";
 import type {
@@ -397,13 +398,9 @@ export function accountRoutes(ctx: RouterContext) {
           return meDto(deps, context.actor);
         },
       ),
-      timeZones: authed.preferences.timeZones.handler(async ({ context }) => {
-        const user = await deps.prisma.user.findUnique({
-          where: { id: context.actor.userId },
-          select: { timezone: true },
-        });
-        return timeZoneOffsets(new Date(), user?.timezone);
-      }),
+      timeZones: authed.preferences.timeZones.handler(async ({ context }) =>
+        timeZoneOffsets(new Date(), await userTimeZone(deps.prisma, context.actor.userId)),
+      ),
     },
     // Retain wire compatibility for older clients, but app accounts have no server authority.
     deployment: {

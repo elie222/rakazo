@@ -206,8 +206,8 @@ export function GeneralSettingsPanels({
       if (queryUserId && !sameTimeZone(next, device))
         keepTimezone(queryUserId, { device, account: next });
     },
-    // Usage is grouped by day in the account's timezone, and the zone list names the saved zone.
-    stale: [queries.usage.breakdown.key(), queries.preferences.timeZones.key()],
+    // Usage is grouped by day in the account's timezone.
+    stale: [queries.usage.breakdown.key()],
     failed: t`Couldn't update your timezone`,
   });
   const { data: timeZones } = useQuery({
