@@ -27,7 +27,6 @@ type ComposerDraftSubmission = {
   text: string;
   bindingRecord: string | null;
   appended?: string;
-  senders?: Set<(text: string) => void>;
 };
 const unsavedDrafts = new Map<
   string,
@@ -90,8 +89,6 @@ export function beginComposerDraftSubmission(
   const submission = {
     text,
     bindingRecord: readBindingRecord(threadKey),
-    // Only the sending composer can confirm an edit that was never persisted.
-    senders: unsavedDrafts.has(threadKey) ? new Set(acceptedListeners.get(threadKey)) : undefined,
   };
   pendingSubmissions.set(threadKey, submission);
   return submission;
@@ -105,20 +102,24 @@ export function settleComposerDraftSubmission(
   if (pendingSubmissions.get(threadKey) !== submission) return;
   pendingSubmissions.delete(threadKey);
   if (!accepted) return;
-  const matches =
-    readStoredDraft(threadKey, getLocalStorage()) === savedDraftOf(submission) &&
-    readBindingRecord(threadKey) === submission.bindingRecord;
+  const stored = readStoredDraft(threadKey, getLocalStorage());
+  const sameBindings = readBindingRecord(threadKey) === submission.bindingRecord;
+  const matches = stored === savedDraftOf(submission) && sameBindings;
   // An accepted in-memory send can retire without erasing another tab's saved edit.
-  if (!matches && (!unsavedDrafts.has(threadKey) || submission.appended)) return;
+  if (!matches && unsavedDrafts.get(threadKey)?.text !== savedDraftOf(submission)) return;
   if (submission.appended) {
-    writeComposerDraft(threadKey, submission.appended);
+    // A failed append can leave only the accepted prefix in storage.
+    if (matches || (stored === submission.text && sameBindings)) {
+      if (!matches) writeComposerDraft(threadKey, "");
+      writeComposerDraft(threadKey, submission.appended);
+    } else unsavedDrafts.set(threadKey, { text: submission.appended, bindings: [] });
     replacedDrafts.emit(threadKey, submission.appended);
     return;
   }
   if (matches) writeComposerDraft(threadKey, "");
   else unsavedDrafts.delete(threadKey);
   for (const listener of acceptedListeners.get(threadKey) ?? []) {
-    if (!submission.senders || submission.senders.has(listener)) listener(submission.text);
+    listener(submission.text);
   }
 }
 
@@ -277,7 +278,7 @@ export function readComposerRetryNonce(
   threadKey: string,
   storage: DraftStorage | null = getLocalStorage(),
 ): string | null {
-  if (!storage || !threadKey) return null;
+  if (!storage || !threadKey || unsavedDrafts.has(threadKey)) return null;
   try {
     migrateLegacyBotDraft(threadKey, storage);
     return storage.getItem(composerNonceStorageKey(threadKey));
@@ -370,13 +371,16 @@ export function writeComposerDraft(
   }
   const previous = unsavedDrafts.get(threadKey);
   if (previous?.text === draft) bindings ??= previous.bindings;
-  unsavedDrafts.set(threadKey, { text: draft, bindings: bindings ?? [] });
+  const unchanged =
+    bindings === undefined && !previous && draft && draft === readStoredDraft(threadKey, storage);
+  const savedBindings = unchanged ? readComposerDraftBindings(threadKey, storage) : [];
+  unsavedDrafts.set(threadKey, { text: draft, bindings: bindings ?? savedBindings });
   if (!storage) return;
   try {
     // Plain-text callers preserve bindings only when they are resubmitting the
     // unchanged draft. New text without bindings cannot inherit old identities,
     // and a changed draft no longer matches the nonce its predecessor left.
-    if (bindings !== undefined || draft !== readStoredDraft(threadKey, storage) || !draft) {
+    if (!unchanged) {
       storage.removeItem(composerDraftBindingsKey(threadKey));
       storage.removeItem(composerNonceStorageKey(threadKey));
     }

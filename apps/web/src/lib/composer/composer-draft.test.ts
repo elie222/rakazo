@@ -16,6 +16,7 @@ import {
   settleComposerDraftSubmission,
   subscribeComposerOffer,
   writeComposerDraft,
+  writeComposerRetryNonce,
 } from "./composer-draft.js";
 
 function memoryStorage(initial: Record<string, string> = {}) {
@@ -101,6 +102,45 @@ describe("composer drafts", () => {
     } finally {
       writeComposerDraft("thread", "", storage);
       vi.unstubAllGlobals();
+    }
+  });
+
+  it("keeps only late dictation in memory when the combined draft cannot be saved", () => {
+    const storage = memoryStorage();
+    vi.stubGlobal("localStorage", storage);
+    try {
+      const sent = beginComposerDraftSubmission("dictated", "sent");
+      storage.setItem = () => {
+        throw new Error("full");
+      };
+      appendComposerDraftText("dictated", "more");
+      settleComposerDraftSubmission("dictated", sent, true);
+      expect(readComposerDraft("dictated")).toBe("more");
+      expect(storage.getItem(composerDraftStorageKey("dictated"))).toBeNull();
+    } finally {
+      writeComposerDraft("dictated", "", storage);
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("preserves saved mentions on a failed rewrite and ignores an older retry key after editing", () => {
+    const storage = memoryStorage();
+    const bindings = [
+      { start: 0, end: 4, mention: { kind: "bot" as const, id: "1", name: "Bob" } },
+    ];
+    writeComposerDraft("rewrite", "@Bob", storage, bindings);
+    writeComposerRetryNonce("rewrite", "older", storage);
+    const denied = () => {
+      throw new Error("denied");
+    };
+    const blocked = { ...storage, setItem: denied, removeItem: denied };
+    try {
+      writeComposerDraft("rewrite", "@Bob", blocked);
+      expect(readComposerDraftBindings("rewrite", blocked)).toEqual(bindings);
+      writeComposerDraft("rewrite", "new", blocked);
+      expect(readComposerRetryNonce("rewrite", blocked)).toBeNull();
+    } finally {
+      writeComposerDraft("rewrite", "", storage);
     }
   });
 
