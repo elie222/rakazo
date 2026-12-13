@@ -1699,6 +1699,17 @@ describe("computer deletion", () => {
     expect(mocks.docker.getNetwork).not.toHaveBeenCalled();
   });
 
+  it("refuses to start a computer that asks for governed egress on a host without it", async () => {
+    const { supervisorApp } = await import("./index.js");
+    const response = await supervisorApp.request("/computers", {
+      method: "POST",
+      headers: { ...headers, "x-rakazo-egress": "governed" },
+      body: JSON.stringify({ botId: "bot", spaceId: "space", homePath: "/data/homes/bot" }),
+    });
+    expect(response.status).toBe(409);
+    expect(mocks.docker.createContainer).not.toHaveBeenCalled();
+  });
+
   it("rejects another computer identity without removing its container", async () => {
     const { supervisorApp } = await import("./index.js");
     const { container } = computer("other");

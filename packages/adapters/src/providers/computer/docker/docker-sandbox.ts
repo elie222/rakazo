@@ -189,6 +189,8 @@ export class DockerSandboxProvider implements SandboxProvider {
       ...(context.botId ? { "x-rakazo-screen-id": context.botId } : {}),
       ...(context.screenLeaseId ? { "x-rakazo-screen-lease-id": context.screenLeaseId } : {}),
       ...(context.cancelRunWork ? { "x-rakazo-cancel-run-work": "1" } : {}),
+      // A sandbox host must govern its computers' egress; it refuses to start one otherwise.
+      ...(this.kind === "cluster" ? { "x-rakazo-egress": "governed" } : {}),
     };
   }
 

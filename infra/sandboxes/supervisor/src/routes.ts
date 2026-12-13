@@ -177,6 +177,10 @@ app.use("/computers", limitSupervisorRequestBody);
 app.use("/computers/*", limitSupervisorRequestBody);
 
 app.post("/computers", async (c) => {
+  // Checked at the start itself: the host may have restarted with other settings since the
+  // control plane last checked it, and a governed computer must never start ungoverned.
+  if (c.req.header("x-rakazo-egress") === "governed" && computerEgressMode !== "governed")
+    return c.json({ error: "this host does not govern computer egress" }, 409);
   const headers = identityHeaders(c);
   const body = z
     .object({

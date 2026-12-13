@@ -6,6 +6,7 @@ import {
 } from "@rakazo/adapter-kit";
 import type { RunStatus } from "@rakazo/contracts";
 import {
+  abortableDelay,
   assertTransition,
   BACKGROUND_HELPER_TRIGGER,
   displayName,
@@ -58,6 +59,8 @@ import {
 } from "./chat-wait.js";
 import { notifyRun } from "./run-notifications.js";
 import { RunOriginUnauthorizedError } from "./run-origin.js";
+
+const RUN_EGRESS_CLOSE_WAIT_MS = 5_000;
 
 /**
  * Avoid an expensive remote workspace export when a turn never touched the computer. A failed
@@ -650,9 +653,16 @@ export async function finishRunAttempt(
   // this reads then only repeats that.
   if (await runEndedForThisWorker(deps.prisma, { runId, leaseOwner: workerId })) {
     endRunConnectorState(runId);
-    // Not awaited: the handoff to the next run must not wait on a host that stopped answering.
-    // Upkeep closes an ended run's grants and resends the policy if this attempt does not finish.
-    void bestEffort("close the run's computer egress", closeRunEgress(deps, runId));
+    // Waited for briefly, so the next run on this computer does not start with this run's
+    // access; a host that stopped answering holds up the handoff no longer than that. Upkeep
+    // closes an ended run's grants and resends the policy if this attempt does not finish.
+    const closed = new AbortController();
+    await Promise.race([
+      bestEffort("close the run's computer egress", closeRunEgress(deps, runId)).finally(() =>
+        closed.abort(),
+      ),
+      abortableDelay(RUN_EGRESS_CLOSE_WAIT_MS, closed.signal),
+    ]);
   }
   if (!lease.retainComputer) {
     if (computerUse.screenRelease) {

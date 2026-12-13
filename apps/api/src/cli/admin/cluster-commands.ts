@@ -537,7 +537,7 @@ const clusterApplyCommand: AdminCommand = {
                   });
               }
               applied.push({
-                bot: bot.name,
+                bot: shown(bot.name),
                 botId: bot.id,
                 host: agent.host,
                 placed: placed.changed,
