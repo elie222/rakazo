@@ -5933,7 +5933,47 @@ describe("user computer screen control", () => {
     expect(requests).toEqual([]);
   });
 
-  it.each([false, true])("refuses malformed actions with prior approval=%s", async (approved) => {
+  it("allows zero as a click target or coordinate", async () => {
+    const { gateway, requests } = devices();
+    const f = fixture({ ...ownRun, userDevices: gateway });
+    const actions = [
+      { kind: "click", element: 0 },
+      { kind: "click", x: 0, y: 0 },
+    ];
+    f.setCalls([
+      { name: "user_computer_act", args: { app: "TextEdit", actions }, executionId: "call-1" },
+    ]);
+    await f.run();
+    expect(f.pauseRunForInput).toHaveBeenCalledOnce();
+    f.effects[0]!.status = "approved";
+    await f.run();
+    expect(requests).toMatchObject([{ method: "screenAct", actions }]);
+  });
+
+  it.each([
+    { app: " ", actions: [{ kind: "wait", ms: 1 }], error: /^app must/ },
+    { app: "TextEdit", computerId: " ", actions: [{ kind: "wait", ms: 1 }], error: /^computerId/ },
+  ])(
+    "refuses an invalid screen destination before approval: $error",
+    async ({ error, ...args }) => {
+      const { gateway, requests } = devices();
+      const f = fixture({ ...ownRun, userDevices: gateway });
+      f.setCalls([{ name: "user_computer_act", args, executionId: "call-1" }]);
+      await f.run();
+      expect(f.pauseRunForInput).not.toHaveBeenCalled();
+      expect(f.results).toEqual([{ error: expect.stringMatching(error) }]);
+      expect(f.effects).toEqual([]);
+      expect(requests).toEqual([]);
+    },
+  );
+
+  it.each([
+    [false, { kind: "drag" }],
+    [true, { kind: "drag" }],
+    [false, { kind: "click" }],
+    [true, { kind: "click", x: 0 }],
+    [false, { kind: "click", y: 0 }],
+  ] as const)("refuses malformed actions with prior approval=%s: %j", async (approved, action) => {
     const { gateway, requests } = devices();
     const f = fixture({ ...ownRun, userDevices: gateway });
     if (approved) {
@@ -5948,7 +5988,7 @@ describe("user computer screen control", () => {
     f.setCalls([
       {
         name: "user_computer_act",
-        args: { app: "TextEdit", actions: [{ kind: "drag" }] },
+        args: { app: "TextEdit", actions: [action] },
         executionId: "call-1",
       },
     ]);

@@ -1,7 +1,7 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import { z } from "zod";
 
-export const HOST_SCREEN_MAX_ACTIONS = 24;
+const HOST_SCREEN_MAX_ACTIONS = 24;
 /** Tree text the model reads per window; the driver walks at most this many elements. */
 export const HOST_SCREEN_MAX_TREE_CHARS = 40_000;
 export const HOST_SCREEN_MAX_ELEMENTS = 400;
@@ -12,15 +12,20 @@ const app = z.string().trim().min(1).max(200);
 const element = z.number().int().min(0).max(100_000);
 const coordinate = z.number().finite().min(0).max(20_000);
 
-export const hostScreenAction = z.discriminatedUnion("kind", [
-  z.object({
-    kind: z.literal("click"),
-    element: element.optional(),
-    x: coordinate.optional(),
-    y: coordinate.optional(),
-    button: z.enum(["left", "right"]).optional(),
-    double: z.boolean().optional(),
-  }),
+const hostScreenAction = z.discriminatedUnion("kind", [
+  z
+    .object({
+      kind: z.literal("click"),
+      element: element.optional(),
+      x: coordinate.optional(),
+      y: coordinate.optional(),
+      button: z.enum(["left", "right"]).optional(),
+      double: z.boolean().optional(),
+    })
+    .refine(
+      ({ element, x, y }) => element !== undefined || (x !== undefined && y !== undefined),
+      "click needs an element or both x and y.",
+    ),
   z.object({ kind: z.literal("type"), text: z.string().max(10_000), element: element.optional() }),
   z.object({ kind: z.literal("set"), element, value: z.string().max(10_000) }),
   z.object({
