@@ -24,8 +24,12 @@ import { LoadingIndicator } from "../../components/ui/loading-indicator";
 import { Chevron } from "../../components/ui/row-accessories";
 import { useSpaceChanges } from "../../lib/api/roster-signals";
 import { errorText } from "../../lib/api/user-error";
+import { isValidCalendarDay } from "../../lib/calendar/calendar-event-draft";
 import { CreateListSheet, RecordSheet } from "../../lib/collections/crm-sheets";
+import { recordDateDay } from "../../lib/collections/record-draft";
+import { useDateLocale } from "../../lib/i18n/i18n";
 import { useSideInsets } from "../../lib/layout/side-insets";
+import { formatCalendarDay } from "../../lib/native/calendar-day";
 import { native, useThemedStyles } from "../../lib/native/native";
 import { useScreenHeader } from "../../lib/navigation/screen-header";
 import { refreshRpcQueries, rpcQuery, useSave } from "../../lib/query/query";
@@ -50,9 +54,19 @@ function recordTitle(
   return untitled;
 }
 
-function formatValue(field: CollectionField, value: unknown, yes: string, no: string): string {
+function formatValue(
+  field: CollectionField,
+  value: unknown,
+  yes: string,
+  no: string,
+  dateLocale: string,
+): string {
   if (value === undefined || value === null || value === "") return "";
   if (field.type === "boolean") return value ? yes : no;
+  if (field.type === "date" && typeof value === "string") {
+    const day = recordDateDay(value);
+    if (isValidCalendarDay(day)) return formatCalendarDay(day, dateLocale);
+  }
   if (field.type === "select") {
     const str = String(value);
     return field.options?.find((opt) => opt.id === str)?.label ?? str;
@@ -66,6 +80,7 @@ const lastCollectionIdBySpace = new Map<string, string>();
 export default function CollectionsScreen() {
   useBackToSettings();
   const { t } = useLingui();
+  const dateLocale = useDateLocale();
   const { collectionId } = useLocalSearchParams<{ collectionId?: string }>();
   const styles = useThemedStyles(createStyles);
   const sideInsets = useSideInsets();
@@ -355,7 +370,7 @@ export default function CollectionsScreen() {
         renderItem={({ item }) => {
           const title = recordTitle(activeCollection.fields, item, untitled);
           const secondary = summaryField
-            ? formatValue(summaryField, item.values[summaryField.id], yes, no)
+            ? formatValue(summaryField, item.values[summaryField.id], yes, no, dateLocale)
             : "";
           return (
             <Pressable

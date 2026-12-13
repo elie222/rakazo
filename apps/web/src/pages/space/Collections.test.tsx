@@ -445,19 +445,18 @@ it("shows a date saved with a time in the record edit form as the viewer's day",
     { ...record, values: { ...record.values, due: "2026-12-01T20:00:00.000Z" } },
   ]);
   const view = mount();
-  await act(flush);
-  await act(flush);
-  await act(async () => {
-    Array.from(view.container.querySelectorAll("button"))
-      .find((el) => el.textContent?.includes("Follow up with Acme"))!
-      .click();
-    await flush();
-  });
-  act(() =>
-    Array.from(document.body.querySelectorAll("button"))
-      .find((el) => el.textContent?.trim() === "Edit")!
-      .click(),
-  );
+  const press = (matches: (text: string) => boolean) =>
+    act(() =>
+      vi.waitFor(() => {
+        const button = Array.from(document.body.querySelectorAll("button")).find((el) =>
+          matches(el.textContent ?? ""),
+        );
+        expect(button).toBeTruthy();
+        button!.click();
+      }),
+    );
+  await press((text) => text.includes("Follow up with Acme"));
+  await press((text) => text.trim() === "Edit");
 
   expect(document.body.querySelector<HTMLInputElement>("#rec-field-due")!.value).toBe("2026-12-02");
   view.unmount();
