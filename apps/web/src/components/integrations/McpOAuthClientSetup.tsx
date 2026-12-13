@@ -23,13 +23,11 @@ import { ErrorNotice } from "../ErrorNotice";
 export function McpOAuthClientSetup({
   server,
   authorizationServer,
-  card,
   onSaved,
   onCancel,
 }: {
   server: McpServer;
   authorizationServer?: string | null;
-  card?: { botId: string; threadId: string; messageId: string };
   onSaved: () => Promise<unknown>;
   onCancel?: () => void;
 }) {
@@ -60,14 +58,16 @@ export function McpOAuthClientSetup({
         await client.mcp.servers.update({ id: server.id, config });
       }
       // Sign in for the Space the client was saved in, whatever is selected by then.
-      return card
-        ? connectMcpOauth(server.id, input.spaceId, card)
-        : connectMcpOauth(server.id, input.spaceId);
+      return connectMcpOauth(server.id, input.spaceId);
     },
-    // A cancelled sign-in keeps the form open with its notice; the client is saved either way.
+    // A cancelled or non-OAuth sign-in keeps the form open with its notice; the client is saved either way.
     onSaved: async (result) => {
       if (result === "cancelled") {
         setCancelledNotice(errorDetails(t`Sign-in cancelled. Try again.`));
+        return;
+      }
+      if (result === "authorization_not_requested") {
+        setCancelledNotice(errorDetails(t`This server did not request browser authorization.`));
         return;
       }
       await onSaved();

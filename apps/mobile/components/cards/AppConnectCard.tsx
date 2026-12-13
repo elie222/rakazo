@@ -254,12 +254,13 @@ export function AppConnectCard({
   const finishOAuthSetup = useSave({
     save: async (_: undefined, send) => {
       if (!threadId) return;
-      void refreshRpcQueries("connections/list");
-      await send("onboarding/appConnected", appConnectedInput(botId, threadId, block, messageId));
-    },
-    onSaved: () => {
       setOauthSetupServer(null);
       setLocalStatus("connected");
+      void refreshRpcQueries("connections/list");
+      await bestEffort(
+        "notify connected app",
+        send("onboarding/appConnected", appConnectedInput(botId, threadId, block, messageId)),
+      );
     },
   });
 
@@ -350,7 +351,6 @@ export function AppConnectCard({
       {view.showAuthorize && oauthSetupServer && !readOnly && threadId && canAuthorize ? (
         <McpOAuthClientSetup
           server={oauthSetupServer}
-          card={messageId ? { botId, threadId, messageId } : undefined}
           stale={[["rpc", "mcp/servers/list"]]}
           onDone={() => finishOAuthSetup.run(undefined)}
           onCancel={() => setOauthSetupServer(null)}

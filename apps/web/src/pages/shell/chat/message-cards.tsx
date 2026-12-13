@@ -393,7 +393,6 @@ export function AppConnectCard({
         <Suspense fallback={null}>
           <LazyMcpOAuthClientSetup
             server={oauthSetupServer}
-            card={messageId ? { botId, threadId, messageId } : undefined}
             onSaved={finishConnect}
             onCancel={() => setOauthSetupServer(null)}
           />

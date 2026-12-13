@@ -28,14 +28,12 @@ const COPY_CONFIRMATION_MS = 1500;
 export function McpOAuthClientSetup({
   server,
   authorizationServer,
-  card,
   stale,
   onDone,
   onCancel,
 }: {
   server: McpServer;
   authorizationServer?: string | null;
-  card?: { botId: string; threadId: string; messageId: string };
   stale: readonly QueryKey[];
   onDone: () => void;
   onCancel?: () => void;
@@ -63,7 +61,11 @@ export function McpOAuthClientSetup({
       if (config && config.oauthClient !== undefined) {
         await send("mcp/servers/update", { id: server.id, config });
       }
-      return card ? signInToMcpServer(send, server.id, card) : signInToMcpServer(send, server.id);
+      const result = await signInToMcpServer(send, server.id);
+      if (result === "authorization_not_requested") {
+        throw new Error(t`This server did not request browser authorization.`);
+      }
+      return result;
     },
     stale,
     // A dismissed browser leaves the form open to try again.

@@ -58,16 +58,22 @@ export function mcpOAuthIssuerHint(
   return KNOWN_OAUTH_ISSUERS.get(new URL(trimmed).origin);
 }
 
-const PRE_REGISTERED_MCP_HOSTS = new Set(["mcp.slack.com", "mcp.hubspot.com", "mcp.asana.com"]);
+const PRE_REGISTERED_MCP_HOSTS = new Set([
+  "gmailmcp.googleapis.com",
+  "calendarmcp.googleapis.com",
+  "drivemcp.googleapis.com",
+  "docsmcp.googleapis.com",
+  "sheetsmcp.googleapis.com",
+  "slidesmcp.googleapis.com",
+  "mcp.slack.com",
+  "mcp.hubspot.com",
+  "mcp.asana.com",
+]);
 
 /** True for known MCP endpoints whose authorization server requires a pre-registered OAuth client. */
 export function mcpEndpointRequiresOAuthClient(endpoint: string | null | undefined): boolean {
   const trimmed = endpoint?.trim();
   if (!trimmed || !URL.canParse(trimmed)) return false;
   const { protocol, hostname } = new URL(trimmed);
-  if (protocol !== "https:") return false;
-  return (
-    PRE_REGISTERED_MCP_HOSTS.has(hostname) ||
-    (hostname.endsWith("mcp.googleapis.com") && hostname.length > "mcp.googleapis.com".length)
-  );
+  return protocol === "https:" && PRE_REGISTERED_MCP_HOSTS.has(hostname);
 }

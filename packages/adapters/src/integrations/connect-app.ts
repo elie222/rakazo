@@ -290,9 +290,16 @@ export async function connectApp(
     entry.connectorId === MCP_PRESET_CONNECTOR_ID
       ? presets.find((candidate) => candidate.id.toLowerCase() === entry.slug.toLowerCase())
       : undefined;
+  const presetUrl = preset?.url;
+  const hasDefaultClient =
+    presetUrl && mcpEndpointRequiresOAuthClient(presetUrl) && deps.hasDefaultMcpOAuthClient
+      ? ((await bestEffort(
+          "check default MCP OAuth client",
+          deps.hasDefaultMcpOAuthClient(presetUrl),
+        )) ?? false)
+      : false;
   const needsOAuthClient =
-    Boolean(preset?.url && mcpEndpointRequiresOAuthClient(preset.url)) &&
-    !((await deps.hasDefaultMcpOAuthClient?.(preset!.url!)) ?? false);
+    Boolean(presetUrl && mcpEndpointRequiresOAuthClient(presetUrl)) && !hasDefaultClient;
   if (needsOAuthClient) {
     const hasComposio = presets.some((candidate) => candidate.id === "composio");
     return {

@@ -153,13 +153,14 @@ export function connectedAppBlock(
     : block;
 }
 
-/** Find the manageable MCP server for a preset endpoint so inline OAuth client setup can configure it. */
+/** Find the oldest manageable MCP server for a preset endpoint, matching `mcp/servers/connect`. */
 export function findOAuthSetupServer<
   T extends {
     endpoint: string | null;
     enabled: boolean;
     accountOfId?: string | null;
     manageable?: boolean;
+    createdAt?: string;
   },
 >(servers: readonly T[], endpoint: string): T | undefined {
   let normalized: string;
@@ -168,16 +169,23 @@ export function findOAuthSetupServer<
   } catch {
     return undefined;
   }
-  return servers.find((server) => {
+  let match: T | undefined;
+  for (const server of servers) {
     if (!server.enabled || (server.accountOfId ?? null) !== null || server.manageable === false)
-      return false;
-    if (!server.endpoint) return false;
+      continue;
+    if (!server.endpoint) continue;
+    let candidate: string;
     try {
-      return new URL(server.endpoint).href === normalized;
+      candidate = new URL(server.endpoint).href;
     } catch {
-      return false;
+      continue;
     }
-  });
+    if (candidate !== normalized) continue;
+    if (!match || (server.createdAt && (!match.createdAt || server.createdAt < match.createdAt))) {
+      match = server;
+    }
+  }
+  return match;
 }
 
 /** Shared completion input for inline cards on every client. */
