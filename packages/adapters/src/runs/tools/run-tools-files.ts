@@ -503,7 +503,15 @@ export const fileTools: ToolHandlers = {
     });
     const checked = DiningBlockSchema.safeParse({ ...parsed.data, kind: "dining", venues });
     if (!checked.success) return call.finish({ error: z.prettifyError(checked.error) });
-    if (containsSecret(selectableMessageText({ blocks: [checked.data] }), secrets))
+    if (
+      containsSecret(
+        [
+          selectableMessageText({ blocks: [checked.data] }),
+          messageReplyPreview([checked.data], "bot").text,
+        ],
+        secrets,
+      )
+    )
       return call.finish({ error: "These restaurants contain a secret. Don't show them." });
     const message = await publishMessage(deps, run, "bot", [checked.data]);
     return call.finish({ shown: message === null ? 0 : checked.data.venues.length });

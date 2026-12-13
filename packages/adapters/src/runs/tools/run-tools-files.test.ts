@@ -542,6 +542,7 @@ describe("show_restaurants", () => {
       [{ venues: [{ ...venue, times: ["25:00"] }] }, []],
       [{ venues: [{ ...venue, url: "http://lantern.example.test" }] }, []],
       [{}, ["2026-12-18"]],
+      [{ venues: [venue, { ...venue, name: "Pot" }] }, ["Lantern Room, Pot"]],
     ] as const) {
       expect(await showRestaurants({ ...card, ...bad }, [...secrets])).toHaveProperty("error");
     }
