@@ -196,8 +196,16 @@ async function signInThroughBrowser(
   });
   let nonce: string | undefined;
   let release: (() => void) | undefined;
+  let finished = false;
   try {
-    const attempt = await Promise.race([sso.prepare(), cancellation, timeout]);
+    const prepared = sso.prepare();
+    void prepared.then(
+      (attempt) => {
+        if (finished) void sso.cancel(attempt.nonce);
+      },
+      () => {},
+    );
+    const attempt = await Promise.race([prepared, cancellation, timeout]);
     ({ nonce } = attempt);
     // Subscribe before the browser opens, as the return can arrive at any time.
     const returned = new Promise<URL>((resolve) => {
@@ -243,6 +251,7 @@ async function signInThroughBrowser(
     if (cancelled) return { data: null, error: null };
     throw error;
   } finally {
+    finished = true;
     if (cancelActiveAttempt === cancel) cancelActiveAttempt = undefined;
     clearTimeout(timer);
     release?.();

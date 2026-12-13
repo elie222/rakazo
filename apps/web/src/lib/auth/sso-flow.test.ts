@@ -517,3 +517,17 @@ it("retry cancels the attempt before it, even while begin is pending", async () 
     "https://rakazo.example.test/app",
   );
 });
+
+it("cancels a late-resolving prepare attempt when SSO is cancelled first", async () => {
+  const desktop = browserDesktop();
+  const pendingPrepare = deferred<{ nonce: string; challenge: string }>();
+  desktop.sso.prepare.mockReturnValueOnce(pendingPrepare.promise);
+
+  const flow = runSsoFlow(desktop.begin, ["/app"]);
+  cancelSsoFlow();
+  await expect(flow).resolves.toEqual({ data: null, error: null });
+  expect(desktop.sso.cancel).not.toHaveBeenCalled();
+
+  pendingPrepare.resolve({ nonce: "late-nonce", challenge: "challenge_late" });
+  await vi.waitFor(() => expect(desktop.sso.cancel).toHaveBeenCalledExactlyOnceWith("late-nonce"));
+});
