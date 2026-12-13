@@ -126,12 +126,14 @@ async function assertSpaceBots(
       `Groups require ${GROUP_MEMBER_MIN} to ${GROUP_MEMBER_MAX} distinct bots`,
     );
   }
-  const spaceOwner = Boolean(
-    await prisma.spaceMember.findFirst({
-      where: { spaceId: actor.spaceId, userId: actor.userId, role: "owner" },
-      select: { id: true },
-    }),
-  );
+  const spaceOwner =
+    typeof prisma.spaceMember?.findFirst === "function" &&
+    Boolean(
+      await prisma.spaceMember.findFirst({
+        where: { spaceId: actor.spaceId, userId: actor.userId, role: "owner" },
+        select: { id: true },
+      }),
+    );
   const bots = await prisma.bot.findMany({
     where: {
       id: { in: unique },
