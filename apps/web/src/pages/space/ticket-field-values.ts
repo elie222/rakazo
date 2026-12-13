@@ -5,7 +5,8 @@ import { parseTicketFieldValue } from "@rakazo/contracts";
 /** A value as people read it: numbers and dates in the active UI language. */
 export function formatTicketFieldValue(field: TicketField, value: TicketFieldValue): string {
   const locale = i18n.locale || "en";
-  if (field.type === "number") return new Intl.NumberFormat(locale).format(Number(value));
+  if (field.type === "number")
+    return new Intl.NumberFormat(locale, { maximumFractionDigits: 20 }).format(Number(value));
   if (field.type === "date")
     return new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeZone: "UTC" }).format(
       new Date(`${value}T00:00:00Z`),
