@@ -64,6 +64,7 @@ import {
 } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { aiConsentStatus, allowAiConsent, declineAiConsent } from "../account/ai-consent.js";
+import { submitFeedback } from "../account/feedback.js";
 import {
   createAccessGrant,
   listAccessGrants,
@@ -156,6 +157,17 @@ export function accountRoutes(ctx: RouterContext) {
     },
     health: os.health.handler(async () => ({ ok: true as const, version: "0.1.0" })),
     me: authed.me.handler(async ({ context }): Promise<Me> => meDto(deps, context.actor)),
+    feedback: {
+      submit: authed.feedback.submit.handler(({ context, input }) => {
+        if (!deps.billing) {
+          throw new ClientError(
+            "FORBIDDEN",
+            "In-app feedback is only available on hosted deployments.",
+          );
+        }
+        return submitFeedback(deps.prisma, context.actor, input);
+      }),
+    },
     cloudComputers: {
       size: {
         get: authed.cloudComputers.size.get.handler(

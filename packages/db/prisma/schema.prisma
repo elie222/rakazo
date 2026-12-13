@@ -1266,9 +1266,9 @@ model FeedbackReport {
   user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   spaceId     String
   space       Space    @relation(fields: [spaceId], references: [id], onDelete: Cascade)
-  botId       String
-  threadId    String
-  runId       String
+  botId       String?
+  threadId    String?
+  runId       String?
   kind        String
   description String
   createdAt   DateTime @default(now())
