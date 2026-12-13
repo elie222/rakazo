@@ -13,6 +13,8 @@ const files = vi.hoisted(() => ({
   unlink: vi.fn(async () => {}),
 }));
 vi.mock("node:fs/promises", () => files);
+vi.mock("node:os", () => ({ tmpdir: () => "/fake-tmp-dir" }));
+
 afterEach(() => {
   vi.useRealTimers();
   vi.clearAllMocks();
@@ -78,6 +80,10 @@ describe("worker health", () => {
     await vi.advanceTimersByTimeAsync(30_000);
     expect(onJobsDown).toHaveBeenCalledWith(JOBS_DOWN_LIMIT_MS + 30_000);
     await stop();
+  });
+
+  it("defaults WORKER_HEALTH_FILE to os.tmpdir instead of hardcoded /tmp", () => {
+    expect(WORKER_HEALTH_FILE).toBe("/fake-tmp-dir/rakazo-worker-health.json");
   });
 
   it("Docker probes reject stale heartbeats and stalled reconciliation", () => {
