@@ -42,6 +42,7 @@ import {
 import type { createRepos, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   assertCanChangeBot,
+  canViewBot,
   changeMessageBlocks,
   clearEndedRunState,
   ensureMemberThread,
@@ -85,6 +86,7 @@ async function getOwnedSkill(
     },
   });
   if (!skill) throw new IsolationError();
+  if (!(await canViewBot(deps.prisma, actor, skill.botId))) throw new IsolationError();
   return skill;
 }
 
