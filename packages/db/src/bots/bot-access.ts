@@ -95,7 +95,7 @@ export function visibleBotWhere(userId: string, isOwner: boolean): Prisma.BotWhe
  * Narrow SQL visibility predicate for raw SQL branches (`search.ts` and the `artifacts.ts` CTE).
  */
 export function visibleBotSql(
-  userId: string,
+  userId: string | null,
   isOwner: boolean,
   alias: "b" | "bots" = "b",
 ): Prisma.Sql {
