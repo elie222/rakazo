@@ -548,9 +548,10 @@ async function runAcpTurn(
       cachedSession = true;
     }
 
-    // What the turn's prompts read, for how large the session has grown.
+    // What the turn's measured prompts read, and the steps they took, for how large the session
+    // has grown.
     let readTokens = 0;
-    let prompts = 0;
+    let measuredSteps = 0;
     const send = async (prompt: Update[]) => {
       const prompting = agent.request<Update>("session/prompt", {
         sessionId: activeSessionId,
@@ -558,13 +559,15 @@ async function runAcpTurn(
       });
       inFlight = prompting;
       sentPrompt = true;
+      const callsBefore = toolCalls;
       try {
         const answer = await step(prompting);
-        // A prompt without usage says nothing of the session's size, so it is left out.
+        // A prompt without usage says nothing of the session's size, so it and its tool calls
+        // are left out.
         const read = tokensRead(answer.usage);
         if (read > 0) {
           readTokens += read;
-          prompts += 1;
+          measuredSteps += 1 + toolCalls - callsBefore;
         }
         return answer;
       } catch (error) {
@@ -642,10 +645,12 @@ async function runAcpTurn(
     }
     // Each prompt is a model step and so may each tool call be. Counting every call as one, even
     // one no step followed, errs low, so a session is never dropped early.
-    const stepTokens = prompts ? readTokens / (prompts + toolCalls) : 0;
+    const stepTokens = measuredSteps ? readTokens / measuredSteps : 0;
     // A paused turn continues in this session, which holds the message it is answering. A
-    // routine's own session is removed after its run anyway.
+    // routine's own session is removed after its run anyway. A CLI that cannot delete or close a
+    // session keeps the one it has, so retired sessions do not pile up on its disk.
     if (
+      endSession &&
       ownsChatSession &&
       !besideChat &&
       !host.pausePending &&

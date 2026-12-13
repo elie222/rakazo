@@ -243,7 +243,9 @@ async function handle(message) {
         agentCapabilities: {
           loadSession: true,
           promptCapabilities: { image: true },
-          sessionCapabilities: { resume: {}, delete: {} },
+          sessionCapabilities: process.env.FAKE_ACP_NO_CLEANUP
+            ? { resume: {} }
+            : { resume: {}, delete: {} },
         },
       };
     case "session/new": {

@@ -423,7 +423,8 @@ describe("acpAgentRuntime", () => {
     expect(second.text).toBe("ok");
     expect(requests("session/new")).toHaveLength(2);
     expect(requests("session/resume")).toHaveLength(0);
-    expect(promptText()).toContain("[User]: Earlier question");
+    expect(requests("session/prompt")).toHaveLength(2);
+    expect(promptText(1)).toContain("[User]: Earlier question");
   });
 
   it("keeps a large session while its turn waits for approval", async () => {
@@ -432,14 +433,45 @@ describe("acpAgentRuntime", () => {
 
     const executeTool = vi.fn().mockResolvedValueOnce(approvalPausedToolResult());
 
-    const { error } = await collect(
+    const paused = await collect(
       runtime,
       request({ threadId, executeTool, prompt: "Send a note bigcontext" }),
     );
 
-    expect(error).toBeUndefined();
+    expect(paused.error).toBeUndefined();
     expect(executeTool).toHaveBeenCalledTimes(1);
+    expect(requests("session/prompt")).toHaveLength(1);
     expect(requests("session/delete")).toHaveLength(0);
+
+    const resumed = await collect(runtime, request({ threadId, prompt: "again" }));
+    expect(resumed.error).toBeUndefined();
+    expect(resumed.text).toBe("ok");
+    expect(requests("session/new")).toHaveLength(1);
+    expect(requests("session/resume")).toHaveLength(1);
+  });
+
+  it("keeps a large session when the CLI cannot delete or close one", async () => {
+    const runtime = acpAgentRuntime(
+      fallback,
+      descriptor({
+        async launch({ files, instructions, toolServer, env }) {
+          return {
+            args: [FAKE_AGENT, recordFile, files, instructions, toolServer],
+            env: { ...env, FAKE_ACP_NO_CLEANUP: "1" },
+          };
+        },
+      }),
+      { accessCheck: allowed },
+    );
+    const threadId = `thread-${randomUUID()}`;
+
+    const first = await collect(runtime, request({ threadId, prompt: "bigcontext" }));
+    const second = await collect(runtime, request({ threadId, prompt: "again" }));
+
+    expect(first.error).toBeUndefined();
+    expect(second.error).toBeUndefined();
+    expect(requests("session/new")).toHaveLength(1);
+    expect(requests("session/resume")).toHaveLength(1);
   });
 
   it("starts over from the chat when the agent no longer has the session", async () => {
