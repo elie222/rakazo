@@ -667,7 +667,7 @@ export default function MessagingSettings() {
         {otherConnections.map((connection) => (
           <SettingsRow
             key={connection.id}
-            title={`${connection.peerOwnerLabel}'s ${connection.peerBotName}`}
+            title={t`${ph({ owner: connection.peerOwnerLabel })}'s ${ph({ peer: connection.peerBotName })}`}
             value={connection.status === "pending" ? t`Pending` : undefined}
             trailing={
               connection.status === "approved"
