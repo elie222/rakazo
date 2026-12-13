@@ -6,7 +6,7 @@ import { SandboxFileTooLargeError } from "@rakazo/adapter-kit";
 import { DesktopSandboxProvider } from "../../providers/computer/desktop/desktop-sandbox.js";
 import { WorkspacePathError } from "../screens/computer-support.js";
 import type { HostScreen } from "../screens/host-screen.js";
-import { HostScreenError } from "../screens/host-screen.js";
+import { HostScreenError, screenTargetError } from "../screens/host-screen.js";
 import { BrowserEgressRefusedError } from "./browser-egress-destination.js";
 import type { HostComputerFrame, HostComputerRequest } from "./host-computer-protocol.js";
 import {
@@ -221,6 +221,8 @@ export function createHostComputerRunner(options: {
         async run(input, sink) {
           const parsed = hostComputerRequest.safeParse(input);
           if (!parsed.success || pool !== hostComputerRequestPool(parsed.data)) return "invalid";
+          if (parsed.data.method === "screenAct" && screenTargetError(parsed.data.actions))
+            return "invalid";
           const lifecycle = isHostComputerLifecycle(parsed.data);
           if (signal.aborted || admission === "disabled" || (admission === "paused" && !lifecycle))
             return "disabled";

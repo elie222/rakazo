@@ -13,19 +13,14 @@ const element = z.number().int().min(0).max(100_000);
 const coordinate = z.number().finite().min(0).max(20_000);
 
 const hostScreenAction = z.discriminatedUnion("kind", [
-  z
-    .object({
-      kind: z.literal("click"),
-      element: element.optional(),
-      x: coordinate.optional(),
-      y: coordinate.optional(),
-      button: z.enum(["left", "right"]).optional(),
-      double: z.boolean().optional(),
-    })
-    .refine(
-      ({ element, x, y }) => element !== undefined || (x !== undefined && y !== undefined),
-      "click needs an element or both x and y.",
-    ),
+  z.object({
+    kind: z.literal("click"),
+    element: element.optional(),
+    x: coordinate.optional(),
+    y: coordinate.optional(),
+    button: z.enum(["left", "right"]).optional(),
+    double: z.boolean().optional(),
+  }),
   z.object({ kind: z.literal("type"), text: z.string().max(10_000), element: element.optional() }),
   z.object({ kind: z.literal("set"), element, value: z.string().max(10_000) }),
   z.object({
@@ -37,19 +32,14 @@ const hostScreenAction = z.discriminatedUnion("kind", [
       .optional(),
     element: element.optional(),
   }),
-  z
-    .object({
-      kind: z.literal("scroll"),
-      direction: z.enum(["up", "down", "left", "right"]),
-      amount: z.number().int().min(1).max(20).optional(),
-      element: element.optional(),
-      x: coordinate.optional(),
-      y: coordinate.optional(),
-    })
-    .refine(
-      ({ element, x, y }) => element !== undefined || (x === undefined) === (y === undefined),
-      "scroll needs both x and y when targeting a point.",
-    ),
+  z.object({
+    kind: z.literal("scroll"),
+    direction: z.enum(["up", "down", "left", "right"]),
+    amount: z.number().int().min(1).max(20).optional(),
+    element: element.optional(),
+    x: coordinate.optional(),
+    y: coordinate.optional(),
+  }),
   z.object({
     kind: z.literal("menu"),
     path: z.array(z.string().min(1).max(200)).min(1).max(8),
@@ -57,6 +47,18 @@ const hostScreenAction = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("wait"), ms: z.number().int().min(0).max(5_000) }),
 ]);
 export type HostScreenAction = z.infer<typeof hostScreenAction>;
+
+// Keep the wire format readable so desktops can reply to older servers with an error.
+export function screenTargetError(actions: readonly HostScreenAction[]): string | undefined {
+  for (const [index, action] of actions.entries()) {
+    if (action.kind !== "click" && action.kind !== "scroll") continue;
+    if (action.element !== undefined || (action.x !== undefined && action.y !== undefined))
+      continue;
+    if (action.kind === "click") return `actions.${index}: click needs an element or both x and y.`;
+    if (action.x !== undefined || action.y !== undefined)
+      return `actions.${index}: scroll needs both x and y when targeting a point.`;
+  }
+}
 
 export const hostScreenMethods = {
   screenObserve: { app, query: z.string().trim().min(1).max(200).optional() },

@@ -27,7 +27,7 @@ import type {
   HostScreenActResult,
   HostScreenObservation,
 } from "../../computers/screens/host-screen.js";
-import { hostScreenMethods } from "../../computers/screens/host-screen.js";
+import { hostScreenMethods, screenTargetError } from "../../computers/screens/host-screen.js";
 import { USE_TOOL } from "../../tools/builtin.tool-definition.js";
 import type { RunContext } from "../assembly/run-context.js";
 import { isRunTaintedBeyondOwnComputer } from "../assembly/run-context.js";
@@ -361,7 +361,7 @@ export function userComputerObserve(ctx: RunContext, call: ToolCall) {
 
 function parseScreenActions(value: unknown): HostScreenAction[] | string {
   const actions = hostScreenMethods.screenAct.actions.safeParse(value);
-  if (actions.success) return actions.data;
+  if (actions.success) return screenTargetError(actions.data) ?? actions.data;
   const issue = actions.error.issues[0];
   const where = issue?.path.length ? `actions.${issue.path.join(".")}: ` : "actions: ";
   return `${where}${issue?.message ?? "invalid"}`;
