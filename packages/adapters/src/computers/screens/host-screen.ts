@@ -60,6 +60,29 @@ export function screenTargetError(actions: readonly HostScreenAction[]): string 
   }
 }
 
+export function windowsScreenActionError(actions: readonly HostScreenAction[]): string | undefined {
+  for (const [index, action] of actions.entries()) {
+    switch (action.kind) {
+      case "click":
+        if (action.element === undefined)
+          return `actions.${index}: On Windows, click an element number; clicking a point would move the user's pointer.`;
+        if (action.double || action.button === "right")
+          return `actions.${index}: On Windows, double and right clicks would move the user's pointer. Click the element, or use set or menu instead.`;
+        break;
+      case "type":
+        return `actions.${index}: On Windows, type would take over the user's keyboard. Use set with the field's whole new text instead.`;
+      case "key":
+        if (action.element !== undefined)
+          return `actions.${index}: On Windows, keys go to whichever element has focus. Leave out element, or use set or click instead.`;
+        break;
+      case "scroll":
+        if (action.element === undefined && (action.x !== undefined || action.y !== undefined))
+          return `actions.${index}: On Windows, scroll an element number; scrolling at a point would move the user's pointer.`;
+        break;
+    }
+  }
+}
+
 export const hostScreenMethods = {
   screenObserve: { app, query: z.string().trim().min(1).max(200).optional() },
   screenAct: { app, actions: z.array(hostScreenAction).min(1).max(HOST_SCREEN_MAX_ACTIONS) },

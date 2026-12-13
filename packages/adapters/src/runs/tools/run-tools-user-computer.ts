@@ -27,7 +27,11 @@ import type {
   HostScreenActResult,
   HostScreenObservation,
 } from "../../computers/screens/host-screen.js";
-import { hostScreenMethods, screenTargetError } from "../../computers/screens/host-screen.js";
+import {
+  hostScreenMethods,
+  screenTargetError,
+  windowsScreenActionError,
+} from "../../computers/screens/host-screen.js";
 import { USE_TOOL } from "../../tools/builtin.tool-definition.js";
 import type { RunContext } from "../assembly/run-context.js";
 import { isRunTaintedBeyondOwnComputer } from "../assembly/run-context.js";
@@ -175,9 +179,12 @@ async function connectedUserComputer(ctx: RunContext, computerId?: string) {
 function userComputerMismatch(
   name: string,
   device: { platform?: string; screenOnly?: boolean },
+  actions?: readonly HostScreenAction[],
 ): string | undefined {
-  if (USER_COMPUTER_SCREEN_TOOLS.has(name))
-    return hasScreenControl(device.platform) ? undefined : NO_SCREEN_CONTROL;
+  if (USER_COMPUTER_SCREEN_TOOLS.has(name)) {
+    if (!hasScreenControl(device.platform)) return NO_SCREEN_CONTROL;
+    return device.platform === "win32" && actions ? windowsScreenActionError(actions) : undefined;
+  }
   return device.screenOnly ? SCREEN_ONLY : undefined;
 }
 
@@ -193,18 +200,16 @@ export async function userComputerCallRefusal(
   | { reason: "user_computer_invalid_arguments" | "user_computer_unsupported"; message: string }
   | undefined
 > {
-  if (name === USER_COMPUTER_ACT_TOOL) {
-    const actions = parseScreenActions(args.actions);
-    if (typeof actions === "string")
-      return { reason: "user_computer_invalid_arguments", message: actions };
-  }
+  const actions = name === USER_COMPUTER_ACT_TOOL ? parseScreenActions(args.actions) : undefined;
+  if (typeof actions === "string")
+    return { reason: "user_computer_invalid_arguments", message: actions };
   if (USER_COMPUTER_SCREEN_TOOLS.has(name) && !userComputerAppName(args.app))
     return { reason: "user_computer_invalid_arguments", message: INVALID_APP };
   const target = requestedComputer(args);
   if (target.error) return { reason: "user_computer_invalid_arguments", message: target.error };
   const connected = await connectedUserComputer(ctx, target.computerId);
   if (!connected || "error" in connected) return undefined;
-  const mismatch = userComputerMismatch(name, connected.device);
+  const mismatch = userComputerMismatch(name, connected.device, actions);
   return mismatch ? { reason: "user_computer_unsupported", message: mismatch } : undefined;
 }
 
@@ -392,7 +397,11 @@ async function userComputerScreen(ctx: RunContext, call: ToolCall, request: Scre
       error: target.computerId ? TARGET_UNAVAILABLE : USER_COMPUTER_UNAVAILABLE,
     });
   if ("error" in connected) return call.finish(connected);
-  const mismatch = userComputerMismatch(call.name, connected.device);
+  const mismatch = userComputerMismatch(
+    call.name,
+    connected.device,
+    request.method === "screenAct" ? request.actions : undefined,
+  );
   if (mismatch) return call.finish({ error: mismatch });
   const { owner, devices } = connected;
   const { deviceId } = connected.device;

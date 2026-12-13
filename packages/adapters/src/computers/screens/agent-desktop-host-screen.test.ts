@@ -222,7 +222,7 @@ describe("agent-desktop host screen", () => {
       [{ kind: "key", key: "a", element: 1 }, "Leave out element"],
       [{ kind: "scroll", direction: "down", x: 5, y: 5 }, "scroll an element number"],
     ] as const) {
-      const result = await screen.act(scope, "notepad", [action]);
+      const result = await screen.act(scope, "notepad", [{ kind: "click", element: 1 }, action]);
       expect(result).toMatchObject({ completed: 0, error: expect.stringContaining(message) });
     }
     expect(acted()).toEqual([]);

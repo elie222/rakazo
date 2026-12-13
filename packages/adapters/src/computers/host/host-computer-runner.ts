@@ -3,6 +3,7 @@ import { homedir } from "node:os";
 import path from "node:path";
 import type { AdapterContext, ComputerRef } from "@rakazo/adapter-kit";
 import { SandboxFileTooLargeError } from "@rakazo/adapter-kit";
+import { ClientError } from "@rakazo/core";
 import { DesktopSandboxProvider } from "../../providers/computer/desktop/desktop-sandbox.js";
 import { WorkspacePathError } from "../screens/computer-support.js";
 import type { HostScreen } from "../screens/host-screen.js";
@@ -102,7 +103,7 @@ export function createHostComputerRunner(options: {
         break;
       case "screenAct": {
         const error = screenTargetError(input.actions);
-        if (error) throw new HostScreenError(error);
+        if (error) throw new InvalidScreenTargetError(error);
         yield await screen().act(scope, input.app, input.actions);
         break;
       }
@@ -276,9 +277,19 @@ export function createHostComputerRunner(options: {
   };
 }
 
+class InvalidScreenTargetError extends ClientError {
+  constructor(message: string) {
+    super("BAD_REQUEST", message);
+  }
+}
+
 /** Only messages that reveal nothing beyond the caller's own request leave this computer. */
 function hostComputerErrorMessage(error: unknown) {
-  if (error instanceof HostScreenError || error instanceof BrowserEgressRefusedError)
+  if (
+    error instanceof InvalidScreenTargetError ||
+    error instanceof HostScreenError ||
+    error instanceof BrowserEgressRefusedError
+  )
     return error.message;
   if (error instanceof SandboxFileTooLargeError)
     return hostComputerFileTooLargeMessage(error.maxBytes);

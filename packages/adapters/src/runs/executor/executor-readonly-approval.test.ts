@@ -5933,6 +5933,35 @@ describe("user computer screen control", () => {
     expect(requests).toEqual([]);
   });
 
+  it.each([false, true])(
+    "rejects unsupported Windows batches with prior approval=%s",
+    async (approved) => {
+      const { gateway, requests } = devices("win32");
+      const f = fixture({ ...ownRun, userDevices: gateway });
+      if (approved) {
+        f.effects.push({
+          id: "earlier",
+          kind: "user_computer_observe",
+          idempotencyKey: "earlier-key",
+          status: "completed",
+          request: { app: "Notepad" },
+        });
+      }
+      const actions = [
+        { kind: "click", element: 1 },
+        { kind: "type", text: "hi" },
+      ];
+      f.setCalls([
+        { name: "user_computer_act", args: { app: "Notepad", actions }, executionId: "call-1" },
+      ]);
+      await f.run();
+      expect(f.pauseRunForInput).not.toHaveBeenCalled();
+      expect(f.results).toEqual([{ error: expect.stringContaining("actions.1: On Windows") }]);
+      if (!approved) expect(f.effects).toEqual([]);
+      expect(requests).toEqual([]);
+    },
+  );
+
   it("preserves zero coordinates, element targets and untargeted scrolls", async () => {
     const { gateway, requests } = devices();
     const f = fixture({ ...ownRun, userDevices: gateway });
