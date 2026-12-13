@@ -807,7 +807,7 @@ export async function queueSpaceDevSandboxCleanup(
   spaceId: string,
 ): Promise<void> {
   const [sandboxes, templates] = await Promise.all([
-    tx.devSandbox.findMany({
+    tx.devSandbox?.findMany({
       where: { spaceId, state: { not: "deleted" } },
       select: {
         id: true,
@@ -816,8 +816,8 @@ export async function queueSpaceDevSandboxCleanup(
         ownConnection: true,
         connectionUserId: true,
       },
-    }),
-    tx.devSandboxTemplate.findMany({
+    }) ?? [],
+    tx.devSandboxTemplate?.findMany({
       where: { spaceId },
       select: {
         kind: true,
@@ -825,7 +825,7 @@ export async function queueSpaceDevSandboxCleanup(
         ownConnection: true,
         connectionUserId: true,
       },
-    }),
+    }) ?? [],
   ]);
   for (const sandbox of sandboxes) {
     await jobs.cancelIn(tx, devSandboxCleanupJobKey(sandbox.id));
@@ -862,16 +862,17 @@ export async function queueBotDevSandboxCleanup(
   jobs: Pick<JobPublisher, "enqueueIn" | "cancelIn">,
   botId: string,
 ): Promise<void> {
-  const sandboxes = await tx.devSandbox.findMany({
-    where: { botId, state: { not: "deleted" } },
-    select: {
-      id: true,
-      kind: true,
-      providerRef: true,
-      ownConnection: true,
-      connectionUserId: true,
-    },
-  });
+  const sandboxes =
+    (await tx.devSandbox?.findMany({
+      where: { botId, state: { not: "deleted" } },
+      select: {
+        id: true,
+        kind: true,
+        providerRef: true,
+        ownConnection: true,
+        connectionUserId: true,
+      },
+    })) ?? [];
   for (const sandbox of sandboxes) {
     await jobs.cancelIn(tx, devSandboxCleanupJobKey(sandbox.id));
     if (sandbox.providerRef) {
