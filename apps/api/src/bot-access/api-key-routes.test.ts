@@ -14,7 +14,15 @@ const actor = {
   isDeploymentOwner: false,
 } satisfies Actor;
 
-function setup({ confirmed = true, existing = 0 } = {}) {
+function setup({
+  confirmed = true,
+  existing = 0,
+  maxApiKeysPerAccount,
+}: {
+  confirmed?: boolean;
+  existing?: number;
+  maxApiKeysPerAccount?: number;
+} = {}) {
   const deleteMany = vi.fn(async ({ where }: { where: { id: string; referenceId: string } }) => ({
     count: where.id === "key-1" && where.referenceId === actor.userId ? 1 : 0,
   }));
@@ -38,7 +46,11 @@ function setup({ confirmed = true, existing = 0 } = {}) {
       createApiKey,
       hasRecentIdentityConfirmation: vi.fn(async () => confirmed),
     },
-    env: { defaultProvider: "fake", defaultModel: "fake-model" },
+    env: {
+      defaultProvider: "fake",
+      defaultModel: "fake-model",
+      ...(maxApiKeysPerAccount !== undefined ? { maxApiKeysPerAccount } : {}),
+    },
   } as unknown as RouterDeps;
   const client = createRouterClient(createRouter(deps), {
     context: { actor, sessionId: "session-1" } as never,
@@ -72,6 +84,21 @@ describe("API key procedures", () => {
       kind: "CONFLICT",
     });
     expect(createApiKey).not.toHaveBeenCalled();
+  });
+
+  it("enforces a configured per-account key limit above or below the default", async () => {
+    const tighter = setup({ existing: 2, maxApiKeysPerAccount: 2 });
+    await expect(tighter.client.apiKeys.create({ name: "third" })).rejects.toMatchObject({
+      kind: "CONFLICT",
+    });
+    expect(tighter.createApiKey).not.toHaveBeenCalled();
+
+    const wider = setup({ existing: MAX_API_KEYS_PER_ACCOUNT, maxApiKeysPerAccount: 100 });
+    await expect(wider.client.apiKeys.create({ name: "fifty-first" })).resolves.toMatchObject({
+      id: "key-2",
+      name: "fifty-first",
+    });
+    expect(wider.createApiKey).toHaveBeenCalledWith(actor.userId, "fifty-first");
   });
 
   it("revokes only the caller's own key", async () => {

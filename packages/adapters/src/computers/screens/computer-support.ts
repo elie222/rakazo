@@ -205,6 +205,11 @@ function isTeamRootPath(value: string): boolean {
   );
 }
 
+/** An absolute path that does not start at the workspace home, such as /tmp/report.pdf. */
+export function outsideWorkspaceHome(value: string): boolean {
+  return /^[\\/]/.test(value) && expandHomePrefix(value) === value;
+}
+
 // A leading ~ or /home/rakazo means the workspace root, the same as a leading /.
 function expandHomePrefix(value: string): string {
   return value.replace(

@@ -894,6 +894,21 @@ describe("KubernetesSandboxProvider", () => {
     ]);
   });
 
+  it("reports a connection closing before status when importing a workspace", async () => {
+    const socket = execSocket();
+    const exec = vi.fn(async () => asExecSocket(socket));
+    async function* files() {
+      yield { path: "one", content: Buffer.from("1") };
+    }
+    const importing = providerFor({}, exec).importWorkspace(computer, files(), context);
+    const rejection = expect(importing).rejects.toThrow(
+      "Kubernetes exec connection closed before the command reported a status (close code 1000)",
+    );
+    await vi.waitFor(() => expect(socket.onclose).toBeTypeOf("function"));
+    socket.onclose?.({ code: 1000 });
+    await rejection;
+  });
+
   it("stops importing on cancellation", async () => {
     const controller = new AbortController();
     async function* files() {
@@ -1313,7 +1328,7 @@ function execSocket() {
     close: vi.fn(),
     pause: vi.fn(),
     resume: vi.fn(),
-    onclose: null as (() => void) | null,
+    onclose: null as ((event?: { code: number; reason?: string }) => void) | null,
     onerror: null as ((event: unknown) => void) | null,
   };
 }
@@ -1612,6 +1627,30 @@ describe("kubernetes raw exec backpressure", () => {
     },
   );
 
+  it("returns exit code 1 and stderr when the connection closes before status", async () => {
+    const socket = execSocket();
+    const exec = vi.fn(async () => asExecSocket(socket));
+    const events: ProcessEvent[] = [];
+    const consuming = (async () => {
+      for await (const event of providerFor({}, exec).execute(
+        computer,
+        { argv: ["true"] },
+        context,
+      ))
+        events.push(event);
+    })();
+    await vi.waitFor(() => expect(socket.onclose).toBeTypeOf("function"));
+    socket.onclose?.({ code: 1000, reason: "stream closed" });
+    await consuming;
+    expect(events).toEqual([
+      {
+        type: "stderr",
+        data: "Kubernetes exec connection closed before the command reported a status (close code 1000): stream closed\n",
+      },
+      { type: "exit", code: 1 },
+    ]);
+  });
+
   it.each(["status-then-close", "close-then-status"] as const)(
     "delivers buffered stdout when %s arrives while the source is paused",
     async (order) => {
@@ -1675,6 +1714,9 @@ describe("kubernetes raw exec backpressure", () => {
       expect(offset).toBe(chunks * STDOUT_CHUNK_BYTES);
       expect(marks).toEqual(Array.from({ length: chunks }, (_, index) => index));
       expect(events.at(-1)).toEqual({ type: "exit", code: 0 });
+      if (order === "status-then-close") {
+        expect(events.some((event) => event.type === "stderr")).toBe(false);
+      }
     },
   );
 

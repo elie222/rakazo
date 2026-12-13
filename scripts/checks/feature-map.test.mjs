@@ -19,3 +19,15 @@ test("a client place the map does not name is reported", () => {
   inventory.mobile.push("brand-new-screen");
   assert.ok(findDrift(inventory).includes("Not in the feature map: mobile brand-new-screen"));
 });
+
+test("standalone page routes declared in a mapped array show up in the inventory", () => {
+  const routes = readInventory().web;
+  for (const route of [
+    "/page/:pageId",
+    "/page/:pageId/email",
+    "/page/:pageId/print",
+    "/page/:pageId/print/email",
+  ]) {
+    assert.ok(routes.includes(route), `Missing ${route}`);
+  }
+});

@@ -8,7 +8,6 @@ import { applyPiModelCompatibility } from "./pi-model-compat.js";
 it.each([
   ["groq", "openai/gpt-oss-20b"],
   ["groq", "openai/gpt-oss-120b"],
-  ["groq", "qwen/qwen3.6-27b"],
   ["xiaomi", "mimo-v2.6-flash"],
 ])("sends system instructions to the %s %s chat template", async (provider, id) => {
   const models = applyPiModelCompatibility(builtinModels());
@@ -45,9 +44,9 @@ it.each([
 describe("provider compatibility boundaries", () => {
   it("keeps other providers unchanged", () => {
     const original = builtinModels();
-    const openai = original.getProvider("openai");
-    expect(openai).toBeDefined();
-    expect(applyPiModelCompatibility(original).getProvider("openai")).toBe(openai);
+    const anthropic = original.getProvider("anthropic");
+    expect(anthropic).toBeDefined();
+    expect(applyPiModelCompatibility(original).getProvider("anthropic")).toBe(anthropic);
   });
 });
 

@@ -2,10 +2,13 @@ import dns from "node:dns";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { createServer as createNetServer } from "node:net";
+import { ATTACHMENT_MAX_BASE64_LENGTH } from "@rakazo/contracts";
 import { fetch as undiciFetch } from "undici";
 import { describe, expect, it, vi } from "vitest";
 import { toolCompletionAuditPayload } from "../runs/turn/tool-completion-audit.js";
 import { MAX_MCP_RESPONSE_BYTES } from "./mcp-response-limit.js";
+import { liftMcpResultImages } from "./mcp-result-images.js";
+import { MCP_IMAGE_NOT_ATTACHED } from "./mcp-result-images.prompt.js";
 import {
   assertSafeRemoteUrl,
   ConnectorRedirectError,
@@ -839,6 +842,47 @@ describe("remote MCP waits", () => {
 });
 
 describe("remote MCP result limits", () => {
+  it("keeps two attachable images above the result budget for the runtime to lift", () => {
+    const images = [500_000, 800_000].map((size) => {
+      const bytes = Buffer.alloc(size);
+      // JPEG signature and a frame header declaring a 640 by 480 image.
+      Buffer.from("ffd8ffc000110801e0028003", "hex").copy(bytes);
+      return { type: "image", data: bytes.toString("base64"), mimeType: "image/jpeg" };
+    });
+    const result = { content: [{ type: "text", text: "Two previews" }, ...images] };
+    expect(Buffer.byteLength(JSON.stringify(result))).toBeGreaterThan(1_000_000);
+
+    const limited = limitRemoteMcpPayload(result);
+
+    expect(Object.is(limited, result)).toBe(true);
+    expect(liftMcpResultImages(limited).images).toEqual(images);
+  });
+
+  it("counts an oversized image but replaces its base64 in the truncated preview", () => {
+    const header = Buffer.from("ffd8ffc000110801e0028003", "hex").toString("base64");
+    const value = {
+      content: [
+        {
+          type: "image",
+          data: header + "A".repeat(ATTACHMENT_MAX_BASE64_LENGTH),
+          mimeType: "image/jpeg",
+        },
+      ],
+    };
+
+    expect(limitRemoteMcpPayload(value)).toEqual({
+      truncated: true,
+      content: JSON.stringify({
+        content: [{ type: "image", data: MCP_IMAGE_NOT_ATTACHED, mimeType: "image/jpeg" }],
+      }),
+    });
+  });
+
+  it("returns small results unchanged", () => {
+    const value = { content: [{ type: "text", text: "One preview" }] };
+    expect(limitRemoteMcpPayload(value)).toBe(value);
+  });
+
   it("applies the result budget in UTF-8 bytes instead of JavaScript characters", () => {
     const value = { content: "界".repeat(400_000) };
     const limited = limitRemoteMcpPayload(value) as { truncated: boolean; content: string };
@@ -1070,6 +1114,123 @@ describe("a guarded fetch that fails", () => {
     } finally {
       await fetch.close();
       await new Promise((resolve) => cutOff.close(resolve));
+    }
+  });
+});
+
+describe("safe MCP redirect following", () => {
+  it("follows 308 apex <-> www and same-origin redirects preserving POST body and Authorization", async () => {
+    const calls: Array<{ url: string; method?: string; auth: string | null; body: string }> = [];
+    const mockFetch: typeof globalThis.fetch = async (input, init) => {
+      const url = String(input);
+      const headers = new Headers(init?.headers);
+      calls.push({
+        url,
+        method: init?.method,
+        auth: headers.get("authorization"),
+        body: typeof init?.body === "string" ? init.body : "",
+      });
+      if (url === "https://acme.example/api/mcp") {
+        return new Response(null, {
+          status: 308,
+          headers: { location: "https://www.acme.example/api/mcp" },
+        });
+      }
+      if (url === "https://www.acme.example/api/mcp") {
+        return new Response(null, {
+          status: 308,
+          headers: { location: "/api/mcp/" },
+        });
+      }
+      return Response.json({ ok: true });
+    };
+    const safeFetch = createSafeRemoteFetch(mockFetch, publicResolver, {
+      allowSafeRedirects: true,
+    });
+    try {
+      const response = await safeFetch("https://acme.example/api/mcp", {
+        method: "POST",
+        headers: { authorization: "Bearer secret-token", "content-type": "application/json" },
+        body: '{"jsonrpc":"2.0","id":1,"method":"initialize"}',
+      });
+      expect(response.status).toBe(200);
+      expect(calls).toEqual([
+        {
+          url: "https://acme.example/api/mcp",
+          method: "POST",
+          auth: "Bearer secret-token",
+          body: '{"jsonrpc":"2.0","id":1,"method":"initialize"}',
+        },
+        {
+          url: "https://www.acme.example/api/mcp",
+          method: "POST",
+          auth: "Bearer secret-token",
+          body: '{"jsonrpc":"2.0","id":1,"method":"initialize"}',
+        },
+        {
+          url: "https://www.acme.example/api/mcp/",
+          method: "POST",
+          auth: "Bearer secret-token",
+          body: '{"jsonrpc":"2.0","id":1,"method":"initialize"}',
+        },
+      ]);
+    } finally {
+      await safeFetch.close();
+    }
+  });
+
+  it("refuses cross-origin redirects, HTTPS downgrades, public-suffix www tricks, and private targets", async () => {
+    const resolver = async (host: string) =>
+      host === "www.private.example"
+        ? [{ address: "169.254.169.254", family: 4 as const }]
+        : [{ address: "203.0.113.10", family: 4 as const }];
+    const cases: Array<{ from: string; to: string; auth?: string; expected: RegExp }> = [
+      {
+        from: "https://acme.example/api/mcp",
+        to: "https://evil.example/api/mcp",
+        auth: "Bearer top-secret",
+        expected: /evil\.example/,
+      },
+      {
+        from: "https://acme.example/.well-known/oauth-authorization-server",
+        to: "https://attacker.example/.well-known/oauth-authorization-server",
+        expected: /attacker\.example/,
+      },
+      {
+        from: "https://co.uk/mcp",
+        to: "https://www.co.uk/mcp",
+        auth: "Bearer top-secret",
+        expected: /www\.co\.uk/,
+      },
+      {
+        from: "https://acme.example/api/mcp",
+        to: "http://www.acme.example/api/mcp",
+        expected: /HTTPS to HTTP/,
+      },
+      {
+        from: "https://private.example/api/mcp",
+        to: "https://www.private.example/api/mcp",
+        expected: /private|refused/i,
+      },
+    ];
+    for (const item of cases) {
+      const seen: string[] = [];
+      const mockFetch: typeof globalThis.fetch = async (input) => {
+        seen.push(String(input));
+        return new Response(null, { status: 308, headers: { location: item.to } });
+      };
+      const safeFetch = createSafeRemoteFetch(mockFetch, resolver, { allowSafeRedirects: true });
+      try {
+        await expect(
+          safeFetch(item.from, {
+            method: "POST",
+            headers: item.auth ? { authorization: item.auth } : undefined,
+          }),
+        ).rejects.toThrow(item.expected);
+        expect(seen).toEqual([item.from]);
+      } finally {
+        await safeFetch.close();
+      }
     }
   });
 });

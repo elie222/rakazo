@@ -11,6 +11,7 @@ describe("MCP server deletion", () => {
     const deleteServer = vi.fn().mockResolvedValue({ id: "server-1" });
     const deleteSecrets = vi.fn().mockResolvedValue({ count: 0 });
     const prisma = {
+      spacePolicy: { findUnique: async () => null, findMany: async () => [] },
       space: { findUnique: async () => null },
       mcpServer: {
         findMany: vi.fn(async () => []),
@@ -19,7 +20,8 @@ describe("MCP server deletion", () => {
       },
       mcpServerSpace: { findMany: vi.fn(async () => []), count: vi.fn(async () => 0) },
       secret: { deleteMany: deleteSecrets },
-      message: { findMany: vi.fn().mockResolvedValue([]) },
+      $executeRaw: vi.fn(),
+      $queryRaw: vi.fn().mockResolvedValue([]),
       $transaction: vi.fn(async (run: (tx: unknown) => Promise<unknown>) => run(prisma)),
     } as unknown as PrismaClient;
     const deps = {
@@ -92,6 +94,7 @@ describe("MCP prepared credential updates", () => {
       ],
     ]);
     const prisma = {
+      spacePolicy: { findUnique: async () => null, findMany: async () => [] },
       space: { findUnique: async () => null },
       mcpServer: {
         findMany: vi.fn(async () => []),
@@ -228,6 +231,7 @@ describe("MCP pre-registered OAuth client", () => {
       };
     }
     const prisma = {
+      spacePolicy: { findUnique: async () => null, findMany: async () => [] },
       space: { findUnique: async () => null },
       mcpServer: {
         findMany: vi.fn(async () => []),
@@ -323,6 +327,7 @@ describe("MCP pre-registered OAuth client", () => {
       oauthClientId: "client-1.apps.example.test",
       oauthStatus: "none",
       hasSecret: true,
+      oauthRedirectUri: "http://127.0.0.1:5173/mcp/oauth/callback",
     });
     expect(JSON.stringify(created)).not.toContain("client-secret");
     expect(server()?.secretId).toBe("secret-1");
@@ -727,6 +732,20 @@ describe("MCP pre-registered OAuth client", () => {
           expect(material().files).toEqual({ GOOGLE_CREDENTIALS_PATH: template });
         });
 
+        it("refuses a credential file replacement from an older revision", async () => {
+          const { client, server, secrets } = harness(true, storedWithFile);
+
+          await expect(
+            client.mcp.servers.update({
+              ...base,
+              expectedRevision: 0,
+              config: { ...base.config, files: {} },
+            }),
+          ).rejects.toMatchObject({ code: "CONFLICT" });
+          expect(secrets.put).not.toHaveBeenCalled();
+          expect(server()?.files).toEqual({ GOOGLE_CREDENTIALS_PATH: true });
+        });
+
         it("rejects kept file references once the update removes the OAuth client", async () => {
           const { client, secrets } = harness(true, storedWithFile);
 
@@ -966,6 +985,7 @@ describe("MCP loopback endpoints", () => {
       updatedAt: new Date(0),
     }));
     const prisma = {
+      spacePolicy: { findUnique: async () => null, findMany: async () => [] },
       space: { findUnique: async () => null },
       mcpServer: {
         findMany: vi.fn(async () => []),

@@ -7,6 +7,14 @@
 
 ผลิตภัณฑ์ส่วนที่ต้องลงชื่อเข้าใช้ประกอบด้วย API ที่รันตลอดเวลา, Graphile Worker, Postgres และ computer provider (Docker supervisor, E2B, Daytona, CreateOS หรือ Boat) ไม่ใช่เว็บไซต์ static ส่วนเว็บไซต์การตลาดใน `apps/www` โฮสต์แยกได้
 
+## แพลตฟอร์มโฮสติ้ง
+
+เลือกวิธี deploy แบบคลิกเดียว
+
+- [deploy บน DigitalOcean](https://marketplace.digitalocean.com/apps/rakazo?refcode=de7fd0239eb7&action=deploy) (ลิงก์แนะนำ) เพื่อสร้าง Droplet ที่ติดตั้ง Rakazo ไว้แล้ว
+- [deploy บน Railway](https://railway.com/new/template/rakazo-template) ([คู่มือการตั้งค่า](../../infra/railway/README.md))
+- [deploy บน Render](https://render.com/deploy?repo=https://github.com/elie222/rakazo) ([คู่มือการตั้งค่า](../../infra/render/README.md))
+
 ## สิ่งที่ต้องมี
 
 - เซิร์ฟเวอร์ 2 vCPU และ RAM 4 GB ตัว Rakazo เองใช้ประมาณ 1 GB และ computer ของ bot ที่กำลังรันแต่ละตัวใช้ได้ถึง 2 GB (`RAKAZO_COMPUTER_MEMORY`) ถ้ามีหลาย bot ที่ทำงานหนักให้เพิ่มหน่วยความจำ หรือใช้ computer provider ระยะไกล
@@ -70,10 +78,6 @@ volume `secrets` เก็บ `ENCRYPTION_KEY` จึงต้องสำรอ
 ### เครือข่ายที่ถูกจำกัดหรือดาวน์โหลดผ่าน mirror
 
 ถ้าตัวติดตั้ง การดาวน์โหลดของ Compose หรือการดึง image ถูกบล็อก ให้ดู [คู่มือเครือข่ายที่ถูกจำกัด](../self-host-restricted-network.md) สำหรับการตั้งค่า mirror และไฟล์ local
-
-## แพลตฟอร์มโฮสติ้ง
-
-ถ้าต้องการรัน Rakazo โดยไม่ต้องดูแลเซิร์ฟเวอร์ ให้ [deploy บน Railway](https://railway.com/new/template/rakazo-template) ([คู่มือการตั้งค่า](../../infra/railway/README.md)) หรือ [deploy ไปที่ Render](https://render.com/deploy?repo=https://github.com/elie222/rakazo) ([คู่มือการตั้งค่า](../../infra/render/README.md))
 
 ## VPS ใดก็ได้: วาง user data
 

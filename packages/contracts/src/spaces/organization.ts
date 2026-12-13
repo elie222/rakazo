@@ -30,6 +30,8 @@ export const OrganizationMembersSchema = z.object({
   invitations: z.array(OrganizationInvitationSchema),
   /** True for the owner and admins: they invite, change roles and remove people. */
   canManage: z.boolean(),
+  /** Email domains new members must be on; empty lets anyone in. */
+  allowedDomains: z.array(z.string()),
 });
 export type OrganizationMembers = z.infer<typeof OrganizationMembersSchema>;
 
@@ -54,6 +56,8 @@ export const OrganizationListSchema = z.object({
       role: OrganizationRoleSchema,
       /** Everyone in it but guests, the user included. */
       memberCount: z.number().int().positive(),
+      /** A chat in it is unread for the user and not snoozed. Missing from an older server. */
+      hasUnread: z.boolean().optional(),
     }),
   ),
 });

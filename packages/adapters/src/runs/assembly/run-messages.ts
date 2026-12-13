@@ -8,6 +8,8 @@ import {
 import type { Prisma, RunLease } from "@rakazo/db";
 import {
   appendEventInTransaction,
+  assertRunCanWriteHistory,
+  changeMessageBlocks,
   createThreadMessageInTransaction,
   THREAD_LOCK_TRANSACTION_OPTIONS,
   withTransactionRetry,
@@ -93,6 +95,36 @@ export function redactBlocks(blocks: MessageBlock[], secrets: string[]): Message
   });
 }
 
+type CommittedRunMessage<T> = {
+  message: T;
+  eventSeq: number | undefined;
+  firstResponseRunId: string | undefined;
+};
+
+/**
+ * Runs one thread-locked message write with retry on Postgres serialization/deadlock aborts,
+ * then notifies realtime listeners once committed.
+ */
+async function commitAndNotifyRunMessage<T>(
+  deps: ExecutorDeps,
+  threadId: string,
+  write: (tx: Prisma.TransactionClient) => Promise<CommittedRunMessage<T>>,
+): Promise<T> {
+  // Concurrent runs in one thread contend for its sequence counters; Postgres aborts a
+  // deadlock victim, which commits nothing, so retry instead of failing the run.
+  const committed = await withTransactionRetry(() =>
+    deps.prisma.$transaction(write, THREAD_LOCK_TRANSACTION_OPTIONS),
+  );
+  if (committed.eventSeq !== undefined) {
+    await deps.events
+      .notify(threadId, committed.eventSeq, committed.firstResponseRunId)
+      .catch((error) => {
+        getLogger().error("thread message realtime notification", error);
+      });
+  }
+  return committed.message;
+}
+
 export async function publishMessage(
   deps: ExecutorDeps,
   run: { id: string; spaceId: string; threadId: string; botId: string; trigger: string },
@@ -110,46 +142,105 @@ export async function publishMessage(
     if (blocks.length === 0 && !stoppedHelper) return null;
   }
   const lease = runLeaseFor(deps, run.id);
-  // Concurrent runs in one thread contend for its sequence counters; Postgres aborts a
-  // deadlock victim, which commits nothing, so retry instead of failing the run.
-  const committed = await withTransactionRetry(() =>
-    deps.prisma.$transaction(async (tx) => {
-      // Only synthetic terminal helper writes may bypass the cancellation guard.
-      // Commit their event and durable message together so cleanup retries are safe.
-      let helperEvent: { seq: number } | undefined;
-      if (stoppedHelper) {
-        const { kind: _kind, ...payload } = stoppedHelper;
-        helperEvent = await appendEventInTransaction(tx, {
-          spaceId: run.spaceId,
-          threadId: run.threadId,
-          botId: run.botId,
-          runId: run.id,
-          type: "thread.subagent",
-          payload,
-          allowCancelledRun: true,
-          lease,
-        });
-      }
-      if (blocks.length === 0 && helperEvent)
-        return { message: null, eventSeq: helperEvent.seq, firstResponseRunId: undefined };
-      return persistMessageInTransaction(
-        tx,
-        run,
-        role,
-        blocks,
-        markUnread,
-        clientNonce,
-        Boolean(stoppedHelper),
+  return commitAndNotifyRunMessage(deps, run.threadId, async (tx) => {
+    // Only synthetic terminal helper writes may bypass the cancellation guard.
+    // Commit their event and durable message together so cleanup retries are safe.
+    let helperEvent: { seq: number } | undefined;
+    if (stoppedHelper) {
+      const { kind: _kind, ...payload } = stoppedHelper;
+      helperEvent = await appendEventInTransaction(tx, {
+        spaceId: run.spaceId,
+        threadId: run.threadId,
+        botId: run.botId,
+        runId: run.id,
+        type: "thread.subagent",
+        payload,
+        allowCancelledRun: true,
         lease,
-      );
-    }, THREAD_LOCK_TRANSACTION_OPTIONS),
-  );
-  await deps.events
-    .notify(run.threadId, committed.eventSeq, committed.firstResponseRunId)
-    .catch((error) => {
-      getLogger().error("thread message realtime notification", error);
+      });
+    }
+    if (blocks.length === 0 && helperEvent)
+      return { message: null, eventSeq: helperEvent.seq, firstResponseRunId: undefined };
+    return persistMessageInTransaction(
+      tx,
+      run,
+      role,
+      blocks,
+      markUnread,
+      clientNonce,
+      Boolean(stoppedHelper),
+      lease,
+    );
+  });
+}
+
+/**
+ * Posts `block` on `run`'s thread, or replaces the matching block on the newest bot message
+ * already posted by this same run. Acquires the thread row lock before reading so concurrent
+ * tool calls in one run serialize instead of posting duplicates.
+ */
+export async function publishOrReplaceRunBlock(
+  deps: ExecutorDeps,
+  run: { id: string; spaceId: string; threadId: string; botId: string; trigger: string },
+  block: MessageBlock,
+  matches: (existing: MessageBlock) => boolean,
+  markUnread: boolean | undefined = run.trigger === "bot_message" ? false : undefined,
+) {
+  if (isBackgroundRunTrigger(run.trigger)) return null;
+  const lease = runLeaseFor(deps, run.id);
+  return commitAndNotifyRunMessage(deps, run.threadId, async (tx) => {
+    // Lock the thread row first (matching clearThread and call-request) so concurrent
+    // calls in the same run serialize their find-or-create check.
+    await tx.$queryRaw`SELECT id FROM threads WHERE id = ${run.threadId} FOR UPDATE`;
+    await assertRunCanWriteHistory(tx, run.id, { lease });
+    const existing = await tx.message.findMany({
+      where: { threadId: run.threadId, runId: run.id, role: "bot" },
+      orderBy: { seq: "desc" },
+      select: { id: true, blocks: true },
     });
-  return committed.message;
+    for (const message of existing) {
+      let replaced = false;
+      const changed = changeMessageBlocks(message, (entry) => {
+        if (!replaced && matches(entry)) {
+          replaced = true;
+          return block;
+        }
+        return entry;
+      });
+      if (!replaced) continue;
+      if (!changed) {
+        return { message: null, eventSeq: undefined, firstResponseRunId: undefined };
+      }
+      const updated = await tx.message.update({
+        where: { id: message.id },
+        data: { blocks: changed.stored },
+      });
+      const event = await appendEventInTransaction(tx, {
+        spaceId: run.spaceId,
+        threadId: run.threadId,
+        botId: run.botId,
+        runId: run.id,
+        type: "thread.message.updated",
+        lease,
+        payload: { messageId: updated.id, role: "bot", blocks: changed.blocks },
+      });
+      return {
+        message: updated,
+        eventSeq: event.seq,
+        firstResponseRunId: event.firstResponse ? run.id : undefined,
+      };
+    }
+    return persistMessageInTransaction(
+      tx,
+      run,
+      "bot",
+      [block],
+      markUnread,
+      undefined,
+      false,
+      lease,
+    );
+  });
 }
 
 export async function persistMessageInTransaction(

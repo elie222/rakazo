@@ -1,7 +1,11 @@
 import type { PrismaClient } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import { mergeConnectedPlugins } from "../providers/integration/composio/composio-connector.js";
-import { persistLivePluginConnections, selectRunConnections } from "./connection-context.js";
+import {
+  persistLivePluginConnections,
+  selectRunConnections,
+  withAllowedConnections,
+} from "./connection-context.js";
 
 describe("run connection selection", () => {
   it("uses synchronized account statuses in the current run", async () => {
@@ -146,4 +150,27 @@ describe("run connection selection", () => {
       ),
     ).toEqual([{ ...pending, status: "connected" }, other]);
   });
+});
+
+it("drops apps the Space stopped allowing from a call's connections", async () => {
+  const policy = { restrictTools: true, allowedTools: ["app:github"] };
+  const prisma = {
+    spacePolicy: { findUnique: async () => policy },
+  } as unknown as PrismaClient;
+  const connection = (externalId: string) => ({
+    id: externalId,
+    connectorId: "composio",
+    externalId,
+    displayName: externalId,
+  });
+  const context = {
+    spaceId: "space",
+    connectedConnections: [connection("GitHub"), connection("slack")],
+  };
+  await expect(withAllowedConnections(prisma, context)).resolves.toEqual({
+    spaceId: "space",
+    connectedConnections: [connection("GitHub")],
+  });
+  policy.restrictTools = false;
+  await expect(withAllowedConnections(prisma, context)).resolves.toBe(context);
 });

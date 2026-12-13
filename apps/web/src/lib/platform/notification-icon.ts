@@ -8,24 +8,24 @@ const icons = new Map<string, { key: string; icon?: string }>();
 const avatarKey = (bot: AvatarBot) => `${bot.avatarSet ?? ""}\n${bot.color}`;
 
 // Chromium and Electron do not reliably draw SVG notification icons.
-function rasterize(svgUrl: string): Promise<string | undefined> {
+export function rasterizeAvatar(source: string, size = ICON_SIZE): Promise<string | undefined> {
   return new Promise((resolve) => {
     const image = new Image();
     image.onload = () => {
       try {
         const canvas = document.createElement("canvas");
-        canvas.width = ICON_SIZE;
-        canvas.height = ICON_SIZE;
+        canvas.width = size;
+        canvas.height = size;
         const context = canvas.getContext("2d");
         if (!context) return resolve(undefined);
-        context.drawImage(image, 0, 0, ICON_SIZE, ICON_SIZE);
+        context.drawImage(image, 0, 0, size, size);
         resolve(canvas.toDataURL("image/png"));
       } catch {
         resolve(undefined);
       }
     };
     image.onerror = () => resolve(undefined);
-    image.src = svgUrl;
+    image.src = source;
   });
 }
 
@@ -40,7 +40,7 @@ export function prepareNotificationIcons(bots: readonly AvatarBot[]) {
     icons.set(bot.id, entry);
     const source = notificationAvatarSource(bot);
     if (source.startsWith("data:image/svg+xml,")) {
-      void rasterize(source).then((icon) => {
+      void rasterizeAvatar(source).then((icon) => {
         entry.icon = icon;
       });
     } else {

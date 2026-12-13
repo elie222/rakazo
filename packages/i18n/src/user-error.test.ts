@@ -4,6 +4,10 @@ import { describe, expect, it } from "vitest";
 import { authErrorText, errorText } from "./user-error.js";
 
 describe("authErrorText", () => {
+  it("asks for a valid email when the server rejects its format", () => {
+    expect(authErrorText({ code: "INVALID_EMAIL" }, "Fallback")).toBe("Enter a valid email");
+  });
+
   it("maps PASSWORD_AUTH_DISABLED before the server message", () => {
     expect(
       authErrorText({ code: "PASSWORD_AUTH_DISABLED", message: "Server message" }, "Fallback"),

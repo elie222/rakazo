@@ -121,6 +121,66 @@ describe("LazyPhotonAdapter", () => {
     await adapter.stopPolling();
   });
 
+  it("lets the bot download files that arrive on the stream", async () => {
+    const adapter = new LazyPhotonAdapter({ ...credentials, pollInboundMessages: true });
+    const real = new Chat({
+      userName: "rakazo",
+      adapters: { imessage: adapter },
+      state: createMemoryState(),
+      concurrency: "concurrent",
+    });
+    const received: Message[] = [];
+    real.onDirectMessage(async (_thread, message) => {
+      received.push(message);
+    });
+    await real.initialize();
+    const threadId = "imessage:any;-;+15550001111";
+    const photo = Buffer.from("photo-bytes");
+    const memo = Buffer.from("memo-bytes");
+    // A Spectrum stream message: a reply wrapping a photo and a voice memo.
+    const raw = {
+      content: {
+        type: "reply",
+        content: {
+          type: "group",
+          items: [
+            {
+              content: {
+                type: "attachment",
+                name: "photo.jpg",
+                mimeType: "image/jpeg",
+                size: photo.length,
+                read: async () => photo,
+              },
+            },
+            { content: { type: "voice", mimeType: "audio/x-m4a", read: async () => memo } },
+          ],
+        },
+      },
+    };
+    // The metadata-only message Photon's adapter builds from it.
+    const message = new Message({
+      id: "msg-files",
+      threadId,
+      text: "",
+      formatted: parseMarkdown(""),
+      author: { userId: "+15550001111", userName: "", fullName: "", isBot: false, isMe: false },
+      metadata: { dateSent: new Date(), edited: false },
+      attachments: [
+        { type: "image", name: "photo.jpg", mimeType: "image/jpeg", size: photo.length },
+        { type: "audio", name: "voice", mimeType: "audio/x-m4a", size: 0 },
+      ],
+      raw,
+    });
+    await fake.chat!.processMessage(adapter, threadId, message, fake.listens[0]!.options);
+    const [image, voice] = received[0]!.attachments;
+    expect(await image!.fetchData!()).toEqual(photo);
+    expect(image!.size).toBe(photo.length);
+    expect(await voice!.fetchData!()).toEqual(memo);
+    expect(voice!.size).toBeUndefined();
+    await adapter.stopPolling();
+  });
+
   it("keeps stream failures from becoming unhandled rejections", async () => {
     const adapter = new LazyPhotonAdapter({ ...credentials, pollInboundMessages: true });
     await adapter.initialize(chat);

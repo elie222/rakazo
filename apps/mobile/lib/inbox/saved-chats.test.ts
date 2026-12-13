@@ -178,6 +178,13 @@ beforeEach(() => {
 });
 
 const verified = { ...scope };
+it("does not restore the old transcript when the same bot changes chats", () => {
+  const snapshot = thread(1);
+  writeSavedThread(scope, "bot:bot-a", snapshot);
+  expect(readSavedThread(scope, "bot:bot-a", "new-thread")).toBeNull();
+  expect(readSavedThread(scope, "bot:bot-a", snapshot.threadId)?.messages).toHaveLength(1);
+});
+
 it("round trips only what the inbox shows", () => {
   expect(readSavedInbox(scope)).toBeNull();
   writeSavedInbox(scope, navigation, me);
@@ -189,7 +196,9 @@ it("round trips only what the inbox shows", () => {
   const saved = readSavedThread(scope, "bot:bot-a")!;
   expect(saved.messages).toHaveLength(SAVED_CHAT_MESSAGES);
   expect(saved.run).toBeNull();
-  expect(saved).not.toHaveProperty("cursor");
+  // The event cursor is retained so a failed opening fetch can resume the subscription from
+  // the saved watermark instead of replaying from -1 (rakazo#8448).
+  expect(saved.cursor).toBe(42);
 });
 
 it.each([{ apiBase: "https://other.example.test" }, { userId: "user-b" }, { spaceId: "space-b" }])(

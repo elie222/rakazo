@@ -8,6 +8,7 @@ import {
 import type { PrismaClient } from "@rakazo/db";
 import { findModelCredential, findModelCredentialById } from "@rakazo/db";
 import { aiRecipient } from "./ai-consent.js";
+import { readModelCredential } from "./model-credential-read.js";
 import {
   ORGANIZATION_MODEL_CONNECTION_PREFIX,
   selectedOrganizationModelConnection,
@@ -49,7 +50,9 @@ export async function modelAiRecipient(
       model.id,
     );
     if (!row) return null;
-    baseUrl = await readBaseUrl(() => deps.secretStore.load(row.ciphertext, row.secretId));
+    baseUrl = await readBaseUrl(() =>
+      readModelCredential(deps.secretStore, row.ciphertext, row.secretId, "selection"),
+    );
   }
   if (model.credential) {
     const { secretId } = model.credential;
@@ -58,7 +61,9 @@ export async function modelAiRecipient(
       select: { ciphertext: true },
     });
     if (secret)
-      baseUrl = await readBaseUrl(() => deps.secretStore.load(secret.ciphertext, secretId));
+      baseUrl = await readBaseUrl(() =>
+        readModelCredential(deps.secretStore, secret.ciphertext, secretId, "selection"),
+      );
   }
   return aiRecipient({ provider: model.provider, baseUrl, use: "model" });
 }
@@ -79,6 +84,30 @@ export async function declinedAiRecipientKeys(prisma: PrismaClient, scope: Scope
     select: { recipientKey: true },
   });
   return new Set(rows.map((row) => row.recipientKey));
+}
+
+type RestoredModel = { provider: string; baseUrl?: string; connectionId?: string };
+
+/** Saved personal models can receive this turn after it resumes. */
+export async function restoredModelsIncludeDeclinedRecipient(
+  prisma: PrismaClient,
+  scope: Scope,
+  restored: { main: RestoredModel; computer?: RestoredModel },
+): Promise<boolean> {
+  const models = restored.computer ? [restored.main, restored.computer] : [restored.main];
+  const namedModels = models.filter(
+    ({ connectionId }) =>
+      connectionId &&
+      !connectionId.startsWith(ORGANIZATION_MODEL_CONNECTION_PREFIX) &&
+      !creditOfferingFromConnectionId(connectionId),
+  );
+  if (!namedModels.length) return false;
+
+  const declined = await declinedAiRecipientKeys(prisma, scope);
+  return namedModels.some(({ provider, baseUrl }) => {
+    const recipient = aiRecipient({ provider, baseUrl, use: "model" });
+    return recipient !== null && declined.has(recipient.key);
+  });
 }
 
 /** Leaves out the models whose recipient this member declined in the Space. */

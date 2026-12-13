@@ -8,7 +8,7 @@ import type {
 } from "@rakazo/contracts";
 import { BOT_NAME_MAX_LENGTH } from "@rakazo/contracts";
 import { looksLikeCredential } from "@rakazo/core";
-import { Checkbox, Input, Label, OptionSelect } from "@rakazo/ui-web";
+import { Checkbox, Input, Label, OptionSelect, SectionHeading } from "@rakazo/ui-web";
 import {
   Collapsible,
   CollapsibleContent,
@@ -173,6 +173,9 @@ export function AgentImportPlanReview({
     </span>
   );
 
+  const formatBytes = (bytes: number) =>
+    bytes < 1024 ? t`${bytes} B` : t`${(bytes / 1024).toFixed(1)} KB`;
+
   // Comes over differently than it was: its row starts open so that is seen before Create.
   const changed = (entries: readonly { warnings: AgentImportWarning[] }[]) =>
     entries.some((entry) =>
@@ -196,7 +199,7 @@ export function AgentImportPlanReview({
         defaultOpen={picked < total || needsChange}
       >
         <div className="flex items-center gap-3">
-          <h3 className={`min-w-0 flex-1 ${headingClass}`}>
+          <SectionHeading variant="title" className="min-w-0 flex-1">
             <CollapsibleTrigger className={triggerClass}>
               {title}
               <ChevronDown
@@ -204,7 +207,7 @@ export function AgentImportPlanReview({
                 className="size-4 shrink-0 -rotate-90 text-muted-foreground transition-transform group-aria-expanded:rotate-0 motion-reduce:transition-none"
               />
             </CollapsibleTrigger>
-          </h3>
+          </SectionHeading>
           <span className="text-body-sm text-muted-foreground">
             {picked === total ? total : t`${picked} of ${total}`}
           </span>
@@ -433,6 +436,18 @@ export function AgentImportPlanReview({
               changed(plan.routines),
             )
           : null}
+        {plan.workspaceFiles?.length
+          ? section(
+              "agent-import-workspace-files",
+              <Trans>Workspace files</Trans>,
+              plan.workspaceFiles,
+              <ul>
+                {plan.workspaceFiles.map((entry) =>
+                  item(entry.id, entry.title, entry.content, note(formatBytes(entry.size))),
+                )}
+              </ul>,
+            )
+          : null}
         {secretsAvailable ? (
           <section className={`py-1 ${sectionClass}`} data-testid="agent-import-keys">
             <Label className="min-h-9 gap-3 font-normal text-body text-foreground">
@@ -445,9 +460,9 @@ export function AgentImportPlanReview({
             </Label>
             {plan.apiKeys.length ? (
               <>
-                <h3 className={`mt-3 ${headingClass}`}>
+                <SectionHeading variant="title" className="mt-3">
                   <Trans>API keys</Trans>
-                </h3>
+                </SectionHeading>
                 <ul className="mt-2">
                   {plan.apiKeys.map((entry) => item(entry.id, entry.title, entry.provider))}
                 </ul>
@@ -462,7 +477,7 @@ export function AgentImportPlanReview({
             defaultOpen={plan.skipped.some((entry) => entry.reason === "not_copied")}
           >
             <div className="flex items-center gap-3">
-              <h3 className={`min-w-0 flex-1 ${headingClass}`}>
+              <SectionHeading variant="title" className="min-w-0 flex-1">
                 <CollapsibleTrigger className={triggerClass}>
                   <Trans>Not imported</Trans>
                   <ChevronDown
@@ -470,7 +485,7 @@ export function AgentImportPlanReview({
                     className="size-4 -rotate-90 text-muted-foreground transition-transform group-aria-expanded:rotate-0 motion-reduce:transition-none"
                   />
                 </CollapsibleTrigger>
-              </h3>
+              </SectionHeading>
               <span className="text-body-sm text-muted-foreground">{plan.skipped.length}</span>
             </div>
             <CollapsibleContent>

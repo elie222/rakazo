@@ -123,6 +123,24 @@ describe("GraphileJobPublisher.enqueue", () => {
     await publisher.close();
   });
 
+  it("retries makeWorkerUtils after an initial failure and closes cleanly", async () => {
+    const addJob = vi.fn(async () => undefined);
+    const release = vi.fn(async () => undefined);
+    vi.mocked(makeWorkerUtils)
+      .mockRejectedValueOnce(new Error("connection refused"))
+      .mockResolvedValueOnce({ addJob, release } as never);
+    const publisher = new GraphileJobPublisher({} as Pool);
+
+    await expect(publisher.enqueue(messagingReplyJob("run-1"))).rejects.toThrow(
+      "connection refused",
+    );
+    await publisher.enqueue(messagingReplyJob("run-2"));
+
+    expect(addJob).toHaveBeenCalledTimes(1);
+    await publisher.close();
+    expect(release).toHaveBeenCalledTimes(1);
+  });
+
   type KeyedJob = { attempts: number; maxAttempts: number; runAt: Date; lockedAt?: Date };
 
   // graphile-worker add_job: unsafe_dedupe on conflict bumps revision only.
@@ -793,20 +811,58 @@ describe("GraphileJobWorkerHost runner lifecycle", () => {
     expect(recovered.runner.stop).toHaveBeenCalled();
   });
 
-  it("does not restart when the runner fails for a reason other than the database", async () => {
+  it("leaves a runner failure that is not the database to the process, without restarting", async () => {
     const first = mockRunner();
     run.mockResolvedValueOnce(first.runner);
     const host = new GraphileJobWorkerHost({} as Pool, {
       sleep: async () => undefined,
     });
     await host.start(handlers());
-    const superviseTask = (host as unknown as { superviseTask: Promise<void> }).superviseTask;
+    // The worker exits on an unhandled rejection that is not a database outage.
+    const processListeners = process.listeners("unhandledRejection");
+    process.removeAllListeners("unhandledRejection");
+    const unhandled = deferred<unknown>();
+    process.once("unhandledRejection", unhandled.resolve);
+    try {
+      first.rejectLife(new Error("runner exploded"));
+      await expect(unhandled.promise).resolves.toMatchObject({ message: "runner exploded" });
+    } finally {
+      process.removeAllListeners("unhandledRejection");
+      for (const listener of processListeners) process.on("unhandledRejection", listener);
+    }
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(host.jobsDownSince()).toBeDefined();
 
-    first.rejectLife(new Error("runner exploded"));
-    await expect(superviseTask).rejects.toThrow("runner exploded");
+    await host.stop();
+  });
+
+  it("reports a workload down while its runner relaunches and live once it is back", async () => {
+    const runners = [mockRunner(), mockRunner(), mockRunner(), mockRunner()];
+    for (const { runner } of runners) run.mockResolvedValueOnce(runner);
+    const host = createReservedGraphileJobWorkerHost({} as Pool);
+    await host.start(handlers());
+    expect(host.jobsDownSince?.()).toBeUndefined();
+
+    runners[1]!.rejectLife(new Error("timeout exceeded when trying to connect"));
+    await vi.waitFor(() => expect(host.jobsDownSince?.()).toBeDefined());
+    await vi.waitFor(() => expect(run).toHaveBeenCalledTimes(4), { timeout: 2_000 });
+    expect(host.jobsDownSince?.()).toBeUndefined();
+
+    await host.stop();
+  });
+
+  it("reports a runner Graphile stopped by itself as down", async () => {
+    const graphile = mockRunner();
+    run.mockResolvedValueOnce(graphile.runner);
+    const host = new GraphileJobWorkerHost({} as Pool);
+    await host.start(handlers());
+
+    graphile.resolveLife();
+    await vi.waitFor(() => expect(host.jobsDownSince()).toBeDefined());
     expect(run).toHaveBeenCalledTimes(1);
 
     await host.stop();
+    expect(host.jobsDownSince()).toBeUndefined();
   });
 
   it("logs when history compaction fails permanently", async () => {

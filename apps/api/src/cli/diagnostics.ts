@@ -3,15 +3,18 @@
 import { readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { contentKeyProviderFromEnv, unwrapEnvFromKeyManager } from "@rakazo/adapters";
-import type { PrismaClient } from "@rakazo/db";
+import { normalizeRunError } from "@rakazo/core";
+import type { Pool, PrismaClient } from "@rakazo/db";
 import { createDb, runAsSystem } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import type { AppEnv } from "../env.js";
 import { loadEnv } from "../env.js";
-import type { DiagnosticsInput } from "../telemetry/diagnostics.js";
+import type { DiagnosticsInput, DiagnosticsJobQueue } from "../telemetry/diagnostics.js";
 import { renderDiagnostics } from "../telemetry/diagnostics.js";
 
 const RECENT_RUNS = 10;
+const GROUPED_FAILURES = 5000;
+const DAY_MS = 24 * 60 * 60_000;
 const serverFields = {
   id: true,
   spaceId: true,
@@ -41,14 +44,16 @@ async function report(): Promise<string> {
   const env = loadEnv();
   const { prisma, pool } = createDb(env.databaseUrl, { keyProvider: contentKeyProviderFromEnv() });
   try {
-    return renderDiagnostics(await runAsSystem("diagnostics report", () => collect(env, prisma)));
+    return renderDiagnostics(
+      await runAsSystem("diagnostics report", () => collect(env, prisma, pool)),
+    );
   } finally {
     await bestEffort("disconnect database client", prisma.$disconnect());
     await bestEffort("close database pool", pool.end());
   }
 }
 
-async function collect(env: AppEnv, prisma: PrismaClient): Promise<DiagnosticsInput> {
+async function collect(env: AppEnv, prisma: PrismaClient, pool: Pool): Promise<DiagnosticsInput> {
   const base = {
     env: {
       gitSha: env.gitSha,
@@ -72,26 +77,38 @@ async function collect(env: AppEnv, prisma: PrismaClient): Promise<DiagnosticsIn
     assignments: [],
     unassignedServers: [],
     runs: [],
+    failedRunsLastDay: 0,
+    runFailures: [],
   };
   try {
     await prisma.$queryRaw`SELECT 1`;
   } catch {
     return { ...base, database: { reachable: false } };
   }
-  const [bots, assignments, unassigned, runs, migrations] = await Promise.all([
-    prisma.bot.findMany({ select: { id: true, spaceId: true, userId: true, archivedAt: true } }),
-    prisma.botMcpServer.findMany({
-      select: { botId: true, spaceId: true, userId: true, server: { select: serverFields } },
-      orderBy: { createdAt: "asc" },
-    }),
-    prisma.mcpServer.findMany({ where: { assignments: { none: {} } }, select: serverFields }),
-    prisma.run.findMany({
-      select: { id: true, botId: true, status: true, trigger: true, createdAt: true },
-      orderBy: { createdAt: "desc" },
-      take: RECENT_RUNS,
-    }),
-    appliedMigrations(prisma),
-  ]);
+  const failedSince = { status: "failed", updatedAt: { gte: new Date(Date.now() - DAY_MS) } };
+  const [bots, assignments, unassigned, runs, migrations, jobQueue, failedRunsLastDay, failed] =
+    await Promise.all([
+      prisma.bot.findMany({ select: { id: true, spaceId: true, userId: true, archivedAt: true } }),
+      prisma.botMcpServer.findMany({
+        select: { botId: true, spaceId: true, userId: true, server: { select: serverFields } },
+        orderBy: { createdAt: "asc" },
+      }),
+      prisma.mcpServer.findMany({ where: { assignments: { none: {} } }, select: serverFields }),
+      prisma.run.findMany({
+        select: { id: true, botId: true, status: true, trigger: true, createdAt: true },
+        orderBy: { createdAt: "desc" },
+        take: RECENT_RUNS,
+      }),
+      appliedMigrations(prisma),
+      jobQueueHealth(pool),
+      prisma.run.count({ where: failedSince }),
+      prisma.run.findMany({
+        where: failedSince,
+        select: { error: true },
+        orderBy: { updatedAt: "desc" },
+        take: GROUPED_FAILURES,
+      }),
+    ]);
   const flatten = <T extends { availableIn: { spaceId: string }[] }>(server: T) => ({
     ...server,
     availableIn: server.availableIn.map((space) => space.spaceId),
@@ -113,7 +130,47 @@ async function collect(env: AppEnv, prisma: PrismaClient): Promise<DiagnosticsIn
     assignments: assignments.map((row) => ({ ...row, server: flatten(row.server) })),
     unassignedServers: unassigned.map(flatten),
     runs,
+    jobQueue,
+    failedRunsLastDay,
+    runFailures: failed.map(({ error }) => {
+      if (!error) return {};
+      const { kind, status } = normalizeRunError(error);
+      return { ...(kind ? { kind } : {}), ...(status !== undefined ? { status } : {}) };
+    }),
   };
+}
+
+// No access to Graphile's schema, or the worker never created it.
+const QUEUE_UNREADABLE = new Set(["42501", "42P01", "3F000"]);
+
+/** Graphile deletes finished jobs, so only waiting, locked and permanently failed ones show. */
+async function jobQueueHealth(pool: Pool): Promise<DiagnosticsJobQueue | undefined> {
+  try {
+    const { rows } = await pool.query<{
+      due: string;
+      oldest: number | null;
+      locked: string;
+      failed: string;
+    }>(`
+      SELECT
+        count(*) FILTER (WHERE is_available AND run_at <= now()) AS due,
+        extract(epoch FROM now() - min(run_at) FILTER (WHERE is_available AND run_at <= now()))::float8 AS oldest,
+        count(*) FILTER (WHERE locked_at < now() - interval '1 hour') AS locked,
+        count(*) FILTER (
+          WHERE attempts >= max_attempts AND updated_at > now() - interval '24 hours'
+        ) AS failed
+      FROM graphile_worker._private_jobs`);
+    const row = rows[0]!;
+    return {
+      dueUnclaimed: Number(row.due),
+      oldestDueSeconds: row.oldest,
+      lockedOverAnHour: Number(row.locked),
+      failedPermanentlyLastDay: Number(row.failed),
+    };
+  } catch (error) {
+    if (QUEUE_UNREADABLE.has((error as { code?: string }).code ?? "")) return undefined;
+    throw error;
+  }
 }
 
 /** The runtime login normally has no grant on the migration table; that is reported, not fatal. */

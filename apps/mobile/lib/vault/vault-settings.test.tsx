@@ -71,6 +71,7 @@ vi.mock("../api/api", () => ({
   captureApiRequestContext: async (spaceId: string) => ({ headers: { space: spaceId } }),
 }));
 vi.mock("../api/session", () => ({ currentSessionGeneration: () => 1 }));
+vi.mock("../platform/app-foreground", () => ({ useAppForeground: () => true }));
 vi.mock("expo-router", () => {
   // The same object on every render, as the app's navigation is.
   const navigation = { setOptions: (options: unknown) => state.setOptions(options) };
@@ -455,6 +456,9 @@ beforeEach(() => {
     }
     if (proc === "spaces/list") return { spaces: state.spaces };
     if (proc === "spaceSettings/overrides") return state.overrides;
+    // A deployment that names no credential provider.
+    if (proc === "credentialProviders/status")
+      return { available: false, origins: [], connections: [] };
     throw new Error(`Unexpected RPC: ${proc}`);
   });
   container = document.createElement("div");
@@ -893,7 +897,13 @@ it("shows an error when removing fails and keeps the item", async () => {
 });
 
 it("offers a retry when the vault fails to load", async () => {
-  state.rpc.mockRejectedValueOnce(new Error("offline"));
+  // Only the list fails, once: the screen also reads its credential providers.
+  const answer = state.rpc.getMockImplementation()!;
+  state.rpc.mockImplementation(async (proc: string, input: Record<string, unknown>) => {
+    if (proc !== "vault/list") return answer(proc, input);
+    state.rpc.mockImplementation(answer);
+    throw new Error("offline");
+  });
   await render();
   expect(rows()).toEqual([]);
 

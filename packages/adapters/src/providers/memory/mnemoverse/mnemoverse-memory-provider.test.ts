@@ -614,12 +614,10 @@ describe("Mnemoverse emoji limits", () => {
     expect(calls.map((call) => (call.body as { query: string }).query)).toEqual(["q".repeat(4999)]);
   });
 
-  it("does not cut an emoji in half in a recalled memory", async () => {
-    mnemoverse([{ id: "a", domain: BOT, content: `${"m".repeat(9999)}😀 tail` }]);
+  it("returns a recalled memory whole for the shared recall path to cut", async () => {
+    const content = `${"m".repeat(9999)}😀 tail`;
+    mnemoverse([{ id: "a", domain: BOT, content }]);
     const result = await recallOf("isolated");
-    expect(result).toEqual({
-      ok: true,
-      value: [expect.objectContaining({ memory: "m".repeat(9999) })],
-    });
+    expect(result).toEqual({ ok: true, value: [expect.objectContaining({ memory: content })] });
   });
 });

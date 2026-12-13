@@ -108,7 +108,7 @@ describe("run media sources", () => {
   });
 
   it("rebuilds a saved job's provider from its connection, and none once it is gone", async () => {
-    const source = { kind: "connection" as const, connectionId: "connection" };
+    const source = { kind: "connection" as const, connectionId: "connection", model: "m" };
     const live = deps({ id: "connection", provider: "openai" });
     expect((await mediaVideoProviderForSource(live, "owner", source))?.id).toBe("openai");
     expect(await mediaVideoProviderForSource(deps(null), "owner", source)).toBeUndefined();

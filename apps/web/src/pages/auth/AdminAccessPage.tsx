@@ -9,6 +9,7 @@ import {
   Field,
   FieldLabel,
   Input,
+  SectionHeading,
   Spinner,
   toast,
 } from "@rakazo/ui-web";
@@ -17,10 +18,12 @@ import { ChevronLeft } from "lucide-react";
 import type { FormEvent } from "react";
 import { useState } from "react";
 import { Link, Navigate } from "react-router-dom";
+import { CopyButton } from "../../components/CopyButton";
+import { ErrorNotice } from "../../components/ErrorNotice";
 import { PageLoading } from "../../components/PageLoading";
 import { WindowChrome } from "../../components/WindowChrome";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
-import { errorText } from "../../lib/query/user-error";
+import { errorDetails, errorText } from "../../lib/query/user-error";
 
 export function AdminAccessPage() {
   const { t } = useLingui();
@@ -44,10 +47,64 @@ export function AdminAccessPage() {
       </header>
       <main className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto max-w-3xl space-y-8 px-4 py-6">
+          <CreditCodesPanel />
           <AccessGrantsPanel />
         </div>
       </main>
     </div>
+  );
+}
+
+function CreditCodesPanel() {
+  const { t, i18n } = useLingui();
+  const codes = useQuery(useSpaceQueries().accessGrants.codes.queryOptions());
+  if (codes.isError)
+    return (
+      <ErrorNotice error={errorDetails(codes.error, t`Couldn't load credit links`)}>
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={codes.isFetching}
+          onClick={() => void codes.refetch()}
+        >
+          <Trans>Retry</Trans>
+        </Button>
+      </ErrorNotice>
+    );
+  const list = codes.data ?? [];
+  if (list.length === 0) return null;
+  return (
+    <section data-testid="credit-codes" className="space-y-3">
+      <SectionHeading>
+        <Trans>Credit links</Trans>
+      </SectionHeading>
+      <ul className="divide-y divide-border rounded-xl border border-border">
+        {list.map((item) => (
+          <li
+            key={item.code}
+            aria-label={item.code}
+            className="flex items-center gap-3 px-4 py-3 text-body-sm"
+          >
+            <div className="min-w-0 flex-1">
+              <div className="truncate font-mono text-body font-medium">{item.url}</div>
+              <div className="flex min-w-0 gap-3 text-muted-foreground">
+                <span>{formatBillingAmount(item.creditCents, "usd", i18n.locale)}</span>
+                <span>
+                  {item.maxClaims !== null ? (
+                    <Trans>
+                      {item.claims} / {item.maxClaims} claimed
+                    </Trans>
+                  ) : (
+                    <Plural value={item.claims} one="# claimed" other="# claimed" />
+                  )}
+                </span>
+              </div>
+            </div>
+            <CopyButton text={item.url} variant="secondary" fallbackTitle={t`Copy credit link`} />
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 

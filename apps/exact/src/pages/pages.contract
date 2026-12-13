@@ -1,0 +1,165 @@
+// A bot's or group's pages: each opens, and its menu renames, pins, copies the link, shares or
+// deletes it.
+use Reply, Time from "../shapes.contract"
+use PageItem, PageList, PageLink from "./shapes.contract"
+use SettingsButton, SettingsError from "../ui/settings.contract"
+
+fn pageNamed(pages: PageItem[], id: string): PageItem = match first(pages.filter(p => p.id == id)) { case some(p) => p, case none => PageItem(id=id, title="", sharing="", at=0, pinned=false, linked=false) }
+
+fn pageDetail(p: PageItem, time: Time): string = p.sharing == "" ? formatDate(p.at, time.utcOffset, "medium") : `${p.sharing}, ${formatDate(p.at, time.utcOffset, "medium")}`
+
+// The list, five more at a time. `place` names its menus, since a window can hold two lists.
+component PageRows
+  props
+    place: string
+    kind: string
+    ownerId: string
+    // Moves when the server says pages changed.
+    revision: number
+    time: Time
+    open: action
+    share: action
+  state shown = 5
+  // The page whose menu is open.
+  state aimed = ""
+  state draft = ""
+  resource pages = pageList(kind, ownerId, shown) with revision as shape PageList else empty()
+  resource link = pageLink(aimed, pageNamed(pages.items, aimed).linked) as shape PageLink else empty()
+  mutation changed as shape Reply queue refreshes pages
+  derive target = pageNamed(pages.items, aimed)
+  derive changeError = match changed { case some(r) => r.error, case none => "" }
+  derive pinned = pages.items.filter(p => p.pinned)
+  derive rest = pages.items.filter(p => not p.pinned)
+  action reload
+    refresh pages
+  action more
+    shown = shown + 5
+  action aim(id: string)
+    aimed = id
+  action editDraft(v: string)
+    draft = v
+  action askRename
+    draft = target.title
+    showModal(`rename-page-${place}`)
+  action saveName
+    if draft.trim() != "" and draft.trim() != target.title
+      send changed = renamePage(aimed, draft.trim())
+  action pin
+    send changed = pinPage(aimed, not target.pinned)
+  action copyLink
+    if link.url != ""
+      copyText(link.url)
+  action askDelete
+    showModal(`delete-page-${place}`)
+  action confirmDelete
+    send changed = removePage(aimed)
+  view
+    column gap=16
+      if failed(pages) and pages.items.length == 0
+        row justify-content="center" align-items="center" gap=12 padding="24px 0"
+          text "Can’t load pages." color="muted-foreground" testId=`pages-error-${place}`
+          SettingsButton(label="Try again", kind="secondary", enabled=true, press=reload, testId=`pages-retry-${place}`)
+      else if pending(pages) and pages.items.length == 0
+        row justify-content="center" padding="24px 0"
+          progress aria-label="Loading pages"
+      else if pages.items.length == 0
+        text (kind == "group" ? "Pages this group builds for you appear here." : "Pages this bot builds for you appear here.")
+          color="muted-foreground" text-align="center" padding="24px 0" testId=`pages-empty-${place}`
+      if pinned.length > 0
+        column gap=8
+          text "Pinned" font="-exact-subheadline" color="muted-foreground" padding="0 4px"
+          column border-radius="radius.card" overflow="hidden" background-color="card"
+            for p, i in pinned key=p.id
+              PageRow(place=place, page=p, detail=pageDetail(p, time), first=(i == 0), open=open, aim=aim)
+      if rest.length > 0
+        column border-radius="radius.card" overflow="hidden" background-color="card"
+          for p, i in rest key=p.id
+            PageRow(place=place, page=p, detail=pageDetail(p, time), first=(i == 0), open=open, aim=aim)
+      if pages.more
+        row justify-content="center"
+          SettingsButton(label="Show more", kind="secondary", enabled=(not pending(pages)), press=more,
+            testId=`pages-more-${place}`)
+      if changeError != "" and not pending(changed)
+        text changeError color="destructive" font="-exact-footnote" role="alert" testId=`pages-change-error-${place}`
+      column id=`page-menu-${place}` popover="auto" role="menu" aria-label=target.title
+        button press=open(aimed) popovertarget=`page-menu-${place}` popovertargetaction="hide" testId="page-menu-open"
+          text "Open"
+        button press=askRename popovertarget=`page-menu-${place}` popovertargetaction="hide" testId="page-menu-rename"
+          text "Rename"
+        button press=share(aimed) popovertarget=`page-menu-${place}` popovertargetaction="hide" testId="page-menu-share"
+          text "Share"
+        if target.linked
+          button press=copyLink disabled=(link.url == "") popovertarget=`page-menu-${place}` popovertargetaction="hide"
+            testId="page-menu-copy"
+            text "Copy link"
+        button press=pin popovertarget=`page-menu-${place}` popovertargetaction="hide" testId="page-menu-pin"
+          text (target.pinned ? "Unpin" : "Pin")
+        hr
+        button press=askDelete destructive=true popovertarget=`page-menu-${place}` popovertargetaction="hide"
+          testId="page-menu-delete"
+          text "Delete"
+      dialog id=`rename-page-${place}` role="alertdialog" aria-label="Rename"
+        text target.title
+        input value=draft input=editDraft placeholder="Title" aria-label="Title" maxlength=200 testId="page-new-title"
+        button press=saveName disabled=(draft.trim() == "" or draft.trim() == target.title)
+          commandfor=`rename-page-${place}` command="close" testId="page-rename-save"
+          text "Save"
+        button commandfor=`rename-page-${place}` command="close"
+          text "Cancel"
+      dialog id=`delete-page-${place}` role="alertdialog" aria-label=`Delete ${target.title}?`
+        text "Its link stops working. This cannot be undone."
+        button press=confirmDelete destructive=true commandfor=`delete-page-${place}` command="close"
+          testId="page-delete-confirm"
+          text "Delete"
+        button commandfor=`delete-page-${place}` command="close"
+          text "Cancel"
+
+// One page: a tap opens it, its button or a right-click opens its menu.
+component PageRow
+  props
+    place: string
+    page: PageItem
+    detail: string
+    first: bool
+    open: action
+    aim: action
+  view
+    column
+      if not first
+        box height=1 background-color="border"
+      row min-height="row.default" padding="6px 8px 6px 0" gap=4 align-items="center" box-sizing="border-box"
+        contextmenu=aim(page.id) contextPopover=`page-menu-${place}` testId=`page-${page.id}`
+        button press=open(page.id) appearance="none" flex=1 min-width=0 display="flex" align-items="center" gap=12
+          padding="0 0 0 14px" background-color="transparent" color="foreground" text-align="start"
+          testId=`page-open-${page.id}`
+          image "symbol:document" color="muted-foreground" aria-hidden="true"
+          column flex=1 min-width=0 gap=2
+            text page.title line-clamp=1 testId=`page-title-${page.id}`
+            text detail font="-exact-footnote" color="muted-foreground" line-clamp=1 testId=`page-detail-${page.id}`
+        button press=aim(page.id) popovertarget=`page-menu-${place}` appearance="none" width="control.sm"
+          height="control.sm" border-radius="radius.full" flex-shrink=0 display="flex" align-items="center"
+          justify-content="center" background-color="transparent" color="muted-foreground"
+          aria-label=`${page.title} options` testId=`page-more-${page.id}`
+          image "symbol:more"
+
+// The list as its own screen, from a bot's or group's settings.
+component PagesScreen
+  props
+    entry: Entry
+    kind: string
+    ownerId: string
+    revision: number
+    time: Time
+    open: action
+    share: action
+    back: action
+  view
+    column navigationKey=`${entry.id}` navigationScroll="page-list" position="absolute" inset=0
+      background-color="background" testId="pages-screen"
+      header display="flex" align-items="center" gap=8 padding="8px 16px"
+        button id="back" press=back aria-label="Back" testId="pages-back"
+          image "symbol:back"
+        text "Pages" role="heading" aria-level=2 flex=1
+      scroll id="page-list" flex=1 min-height=0
+        column padding="16px"
+          PageRows(place="route", kind=kind, ownerId=ownerId, revision=revision, time=time, open=open, share=share)

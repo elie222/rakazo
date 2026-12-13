@@ -23,6 +23,7 @@ import {
   taskAnswer,
   unsentText,
 } from "./openai-compat.js";
+import { PUBLIC_API_OPENAPI, publicApiOpenApi } from "./openapi.js";
 
 /** Messages are text; this bounds a body before it is parsed. */
 const MAX_PUBLIC_API_BODY_BYTES = 1024 * 1024;
@@ -140,7 +141,19 @@ const taskError = (status: number, message: string) => ({ error: { message, stat
  * `/api/v1`: the OpenAI-compatible chat endpoint and the task API, for scripts and other agents
  * holding one of the person's API keys.
  */
-export function mountPublicApiRoutes(app: Hono, access: BotAccess) {
+export function mountPublicApiRoutes(
+  app: Hono,
+  access: BotAccess,
+  apiKeyRequestsPerMinute?: number,
+) {
+  const openapi =
+    apiKeyRequestsPerMinute === undefined
+      ? PUBLIC_API_OPENAPI
+      : publicApiOpenApi(apiKeyRequestsPerMinute);
+  app.get("/api/v1/openapi.json", (c) =>
+    c.json(openapi, 200, { "cache-control": "public, max-age=300" }),
+  );
+
   for (const path of ["/api/v1/chat/*", "/api/v1/tasks", "/api/v1/tasks/*"])
     app.use(path, requestBodyLimit(MAX_PUBLIC_API_BODY_BYTES));
 
@@ -260,7 +273,11 @@ export function mountPublicApiRoutes(app: Hono, access: BotAccess) {
 }
 
 export async function prepareMcpAuthorization(
-  { webOrigin, authUrl }: { webOrigin: string; authUrl: string },
+  {
+    webOrigin,
+    authUrl,
+    apiKeyRequestsPerMinute,
+  }: { webOrigin: string; authUrl: string; apiKeyRequestsPerMinute?: number },
   prisma: PrismaClient,
 ) {
   const config = mcpOAuthConfig(webOrigin, authUrl);
@@ -268,22 +285,27 @@ export async function prepareMcpAuthorization(
   const { mcpOAuthAccess, mcpOAuthPlugins } = await import("@rakazo/auth/mcp-oauth");
   return {
     plugins: mcpOAuthPlugins(config, prisma),
-    access: (auth: Auth) => mcpOAuthAccess(auth, prisma, config),
+    access: (auth: Auth) => mcpOAuthAccess(auth, prisma, config, apiKeyRequestsPerMinute),
   };
 }
 
 /** The public API and MCP server for accessing a person's bots. */
-export function mountBotAccess(
+export async function mountBotAccess(
   app: Hono,
-  deps: Omit<BotAccessDeps, "taskCallbackRootKey" | "auth"> & { encryptionKey: string; auth: Auth },
+  deps: Omit<BotAccessDeps, "taskCallbackRootKey" | "auth"> & {
+    encryptionKey: string;
+    env?: { apiKeyRequestsPerMinute?: number };
+    auth: Auth;
+  },
   oauth: Awaited<ReturnType<typeof prepareMcpAuthorization>>,
 ) {
-  const { encryptionKey, ...rest } = deps;
+  await deps.auth.syncApiKeyRateLimit();
+  const { encryptionKey, env, ...rest } = deps;
   const access = createBotAccess({
     ...rest,
     taskCallbackRootKey: taskCallbackRootKey(encryptionKey),
   });
-  mountPublicApiRoutes(app, access);
+  mountPublicApiRoutes(app, access, env?.apiKeyRequestsPerMinute);
   mountMcpOAuthMetadata(app, oauth && deps.auth.handler);
   mountMcpRoute(app, access, oauth?.access(deps.auth));
 }

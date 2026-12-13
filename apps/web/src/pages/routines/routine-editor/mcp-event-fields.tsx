@@ -1,6 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import type { McpEventArgumentField } from "@rakazo/contracts";
-import { humanizeToolName } from "@rakazo/core";
+import { mcpEventLabel, readMcpEventArguments } from "@rakazo/core/routine-presets";
 import {
   Disclosure,
   Field,
@@ -53,27 +53,8 @@ export function useMcpEventCatalog(botId: string, watch: RoutineWatchDraft) {
   return { servers, server, events, event, serverStatus, eventStatus };
 }
 
-function argumentsObject(text: string): Record<string, unknown> | null {
-  try {
-    const value: unknown = JSON.parse(text.trim() || "{}");
-    return value && typeof value === "object" && !Array.isArray(value)
-      ? (value as Record<string, unknown>)
-      : null;
-  } catch {
-    return null;
-  }
-}
-
-export function mcpEventLabel(event: { name: string; title?: string }) {
-  return event.title?.trim() || readableName(event.name);
-}
-
-function readableName(name: string) {
-  return humanizeToolName(name.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/[._-]+/g, " "));
-}
-
 export function mcpFilterSummary(watch: RoutineWatchDraft, fields: McpEventArgumentField[] = []) {
-  const args = argumentsObject(watch.args);
+  const args = readMcpEventArguments(watch.args);
   if (!args) return null;
   const entries = Object.entries(args);
   const [first] = entries;
@@ -82,7 +63,7 @@ export function mcpFilterSummary(watch: RoutineWatchDraft, fields: McpEventArgum
     count: entries.length,
     single:
       field && entries.length === 1 && typeof first[1] === "string" && first[1].length <= 48
-        ? { label: field.title?.trim() || readableName(field.name), value: first[1] }
+        ? { label: mcpEventLabel(field), value: first[1] }
         : undefined,
   };
 }
@@ -99,7 +80,7 @@ export function McpEventFields({
   const { t } = useLingui();
   const id = useId();
   const { servers, server, events, event, serverStatus, eventStatus } = catalog;
-  const args = argumentsObject(watch.args);
+  const args = readMcpEventArguments(watch.args);
   const fields = args ? (event?.argumentFields ?? []) : [];
   const requiredInJson = event?.requiredArguments.filter(
     (name) => !fields.some((field) => field.name === name),
@@ -196,7 +177,7 @@ function McpArgumentField({
   onChange: (value: string | number | boolean | undefined) => void;
 }) {
   const { t } = useLingui();
-  const label = field.title?.trim() || readableName(field.name);
+  const label = mcpEventLabel(field);
   const options =
     field.choices?.map((choice) => ({ label: choice, value: choice })) ??
     (field.type === "boolean"

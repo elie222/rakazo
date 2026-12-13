@@ -42,7 +42,14 @@ export async function resolveVoiceCallPlan(
   if (deviceVoiceEnabled && autoLanguage) {
     return { kind: "device", transcribe: status.transcribe };
   }
-  if (!status.ready && !(purpose === "dictation" && status.transcribe)) {
+  if (purpose === "dictation") {
+    if (status.transcribe) return { kind: "provider", transcribe: true };
+    const canDictate = deviceVoiceEnabled
+      ? deviceDictationAvailable
+      : await deps.dictationAvailable();
+    return canDictate ? { kind: "device", transcribe: false } : { kind: "dictation" };
+  }
+  if (!status.ready) {
     return deviceVoiceEnabled ? { kind: "dictation" } : { kind: "settings" };
   }
 

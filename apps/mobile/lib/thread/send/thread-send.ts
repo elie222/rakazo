@@ -1,12 +1,17 @@
 import { useLingui } from "@lingui/react/macro";
 import type { LoginFieldInput, MessageReaction } from "@rakazo/contracts";
-import { messageTextFits, THREAD_MESSAGE_TEXT_MAX_LENGTH } from "@rakazo/contracts";
+import {
+  MAX_REPLY_QUOTES,
+  messageTextFits,
+  THREAD_MESSAGE_TEXT_MAX_LENGTH,
+} from "@rakazo/contracts";
 import type { SlashActionId } from "@rakazo/core";
 import {
   applyThreadSendReceipt,
   attachmentsForThread,
   newClientId,
   pageReply,
+  replyTextWithComments,
   resolveComposerSendPlan,
 } from "@rakazo/core";
 import { useNavigation, useRouter } from "expo-router";
@@ -36,6 +41,10 @@ import type { SendAttempt, useThreadFeedback } from "./thread-feedback";
 import { subscribeDelivered } from "./thread-feedback";
 import { prepareUnsentSends } from "./unsent-sends";
 
+/** A passage picked to quote in the next reply, with the comment written on it. */
+export type ArmedQuote = { message: MobileMessage; text: string; comment?: string };
+const NO_QUOTES: readonly ArmedQuote[] = [];
+
 /**
  * What the chat sends: composer messages with their reply and attachments, retries, ask
  * answers and reactions, and slash actions.
@@ -57,6 +66,7 @@ export function useThreadSend({
   showLatest,
   markCaughtUp,
   openBotChat,
+  shownThreadIdRef,
 }: {
   botId?: string;
   groupId?: string;
@@ -75,29 +85,37 @@ export function useThreadSend({
   /** Clears the "New" divider: the user has caught up. */
   markCaughtUp: () => void;
   openBotChat: (target: MobileBot, ring: boolean) => void;
+  /** The bot's chat on screen before its snapshot loads. */
+  shownThreadIdRef: RefObject<string | undefined>;
 }) {
   const { t } = useLingui();
   const router = useRouter();
   const navigation = useNavigation();
-  const { pendingAttachments, setPendingAttachments, setAttachmentNotice, importingShare } =
-    attachments;
+  const {
+    attachmentKey,
+    pendingAttachments,
+    setPendingAttachments,
+    setAttachmentNotice,
+    importingShare,
+  } = attachments;
   const { setError } = feedback;
   const composerRef = useRef<ThreadComposerHandle>(null);
   const [replyTarget, setReplyTarget] = useState<MobileMessage | null>(null);
-  const [replyQuote, setReplyQuote] = useState<string | null>(null);
+  const [replyQuotes, setReplyQuotes] = useState<readonly ArmedQuote[]>(NO_QUOTES);
   const [quoteTarget, setQuoteTarget] = useState<MobileMessage | null>(null);
   const replyPage = useRef<{ id: string; title: string } | null>(null);
   const preparingSend = useRef(false);
 
+  // attachmentKey tells a bot's shared and private chats apart, so a quote never crosses them.
   useEffect(() => {
-    setPendingAttachments((current) => attachmentsForThread(current, threadKey));
+    setPendingAttachments((current) => attachmentsForThread(current, attachmentKey));
     setReplyTarget(null);
-    setReplyQuote(null);
+    setReplyQuotes(NO_QUOTES);
     setQuoteTarget(null);
     replyPage.current = null;
     setAttachmentNotice(null);
     setError(null);
-  }, [threadKey]);
+  }, [threadKey, attachmentKey]);
 
   /** A reply tapped on one of this chat's pages lands in the composer unsent, about that page. */
   const receivePageReply = useCallback(() => {
@@ -107,9 +125,41 @@ export function useThreadSend({
     handle.addReply(reply.text);
     // The page is what it answers now, not a message picked before the page opened.
     setReplyTarget(null);
-    setReplyQuote(null);
+    setReplyQuotes(NO_QUOTES);
     replyPage.current = reply.page;
   }, [threadKey]);
+
+  /** Arms these quotes; the first one's message is the reply target. */
+  function armQuotes(quotes: readonly ArmedQuote[]) {
+    setReplyTarget(quotes[0]?.message ?? null);
+    setReplyQuotes(quotes.length ? quotes : NO_QUOTES);
+  }
+  /** A reply to a whole message quotes nothing, so it takes the place of any quotes. */
+  function replyToMessage(message: MobileMessage | null) {
+    setReplyTarget(message);
+    setReplyQuotes(NO_QUOTES);
+  }
+  function addQuote(message: MobileMessage, text: string) {
+    const quotes = replyTarget ? replyQuotes : NO_QUOTES;
+    if (quotes.some((quote) => quote.message.id === message.id && quote.text === text)) return;
+    if (quotes.length >= MAX_REPLY_QUOTES) {
+      setError(t`A reply can quote up to ${MAX_REPLY_QUOTES} passages.`);
+      return;
+    }
+    armQuotes([...quotes, { message, text }]);
+  }
+  function removeQuote(index: number) {
+    armQuotes(replyQuotes.filter((_, place) => place !== index));
+  }
+  function setQuoteComment(index: number, comment: string) {
+    armQuotes(
+      replyQuotes.map((quote, place) =>
+        place === index
+          ? { message: quote.message, text: quote.text, comment: comment || undefined }
+          : quote,
+      ),
+    );
+  }
   // An app card in this chat offers its text straight into the open composer.
   useEffect(
     () =>
@@ -149,15 +199,26 @@ export function useThreadSend({
     const originThreadKey = initialGroupTarget ?? initialBotTarget;
     const submitted = composerRef.current?.snapshot();
     if (!submitted) return;
-    const attachments = attachmentsForThread(pendingAttachments, originThreadKey);
+    // The chat on screen when the person pressed send; a switch between shared and private
+    // chats while the send is prepared stops it rather than sending into the other chat.
+    const shownThreadId = () =>
+      initialBotTarget && history.snapRef.current?.botId === initialBotTarget
+        ? history.snapRef.current.threadId
+        : initialBotTarget
+          ? shownThreadIdRef.current
+          : undefined;
+    const initialThreadId = shownThreadId();
+    // The chat the attachments were picked for, never another chat of the same bot.
+    const attachments = attachmentsForThread(pendingAttachments, attachmentKey);
     const plan = resolveComposerSendPlan({
       text: submitted.promptText,
       mentions: submitted.mentions,
-      hasAttachments: attachments.length > 0,
+      // Quotes are a message of their own.
+      hasAttachments: attachments.length > 0 || replyQuotes.length > 0,
     });
     if (plan.isNoOp) return;
     const typedSwitch =
-      initialBotTarget && attachments.length === 0
+      initialBotTarget && attachments.length === 0 && replyQuotes.length === 0
         ? findSwitchTarget(plan.trimmed, mentionBotsRef.current)
         : undefined;
     if (typedSwitch && typedSwitch.id !== initialBotTarget) {
@@ -176,6 +237,7 @@ export function useThreadSend({
     }
     if (
       !isCurrentTarget(initialBotTarget, initialGroupTarget) ||
+      shownThreadId() !== initialThreadId ||
       JSON.stringify(submitted) !== JSON.stringify(composerRef.current?.snapshot())
     )
       return;
@@ -190,29 +252,51 @@ export function useThreadSend({
       plan.shouldSend && !reroutedToGroup
         ? pageReply(plan.trimmed, messages, replyPage.current, replyTarget?.id)
         : { text: plan.trimmed };
-    if (plan.shouldSend && !messageTextFits(fromPage.text)) {
+    const pageCard = messages.find((message) => message.id === fromPage.replyToMessageId);
+    const sentQuotes = (pageCard || reroutedToGroup ? NO_QUOTES : replyQuotes).map(
+      ({ message, text, comment }) => ({
+        messageId: message.id,
+        text,
+        ...(comment?.trim() ? { comment: comment.trim() } : {}),
+      }),
+    );
+    if (
+      plan.shouldSend &&
+      !messageTextFits(
+        replyTextWithComments(
+          sentQuotes.map((quote) => quote.comment),
+          fromPage.text,
+        ),
+      )
+    ) {
       const limit = new Intl.NumberFormat(dateLocaleForUi()).format(THREAD_MESSAGE_TEXT_MAX_LENGTH);
       Alert.alert(t`Failed to send message`, t`Messages can be up to ${limit} characters.`);
       return;
     }
-    const pageCard = messages.find((message) => message.id === fromPage.replyToMessageId);
+    const typedText = fromPage.text === plan.trimmed ? submitted.promptText : fromPage.text;
     let attempt: SendAttempt;
     try {
       attempt = feedback.sendAttempt({
         originThreadKey: originThreadKey!,
-        displayText: fromPage.text === plan.trimmed ? submitted.promptText : fromPage.text,
+        displayText: sentQuotes.length
+          ? replyTextWithComments(
+              sentQuotes.map((quote) => quote.comment),
+              typedText,
+            )
+          : typedText,
         replyPreview: pageCard
           ? previewMessageText(pageCard)
-          : (replyQuote ?? (replyTarget ? previewMessageText(replyTarget) : null)),
+          : (sentQuotes[0]?.text ?? (replyTarget ? previewMessageText(replyTarget) : null)),
         initialBotTarget,
         botTarget,
         groupTarget,
         reroutedToGroup,
         plan: { ...plan, trimmed: fromPage.text },
         attachments,
-        replyTargetId: pageCard?.id ?? replyTarget?.id,
-        replyQuote: pageCard ? null : replyQuote,
+        replyTargetId: pageCard?.id ?? (sentQuotes.length ? undefined : replyTarget?.id),
+        ...(sentQuotes.length ? { replyQuotes: sentQuotes } : {}),
         fromPage: pageCard ? true : undefined,
+        expectedThreadId: botTarget ? initialThreadId : undefined,
       });
     } catch (error) {
       Alert.alert(t`Failed to send message`, errorText(error));
@@ -223,7 +307,7 @@ export function useThreadSend({
       current.filter((attachment) => !submitted.attachmentIds.includes(attachment.id)),
     );
     setReplyTarget(null);
-    setReplyQuote(null);
+    setReplyQuotes(NO_QUOTES);
     replyPage.current = null;
     setAttachmentNotice(null);
     followOwnSend();
@@ -349,9 +433,11 @@ export function useThreadSend({
   return {
     composerRef,
     replyTarget,
-    setReplyTarget,
-    replyQuote,
-    setReplyQuote,
+    replyToMessage,
+    replyQuotes: replyTarget ? replyQuotes : NO_QUOTES,
+    addQuote,
+    removeQuote,
+    setQuoteComment,
     quoteTarget,
     setQuoteTarget,
     receivePageReply,

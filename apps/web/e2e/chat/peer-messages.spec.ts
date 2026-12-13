@@ -48,7 +48,7 @@ test("shows peer lines in transcript and opens view-only peer chat", async ({ pa
     )
     .toBe(true);
 
-  await expect(page.getByRole("button", { name: "Send" })).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByTestId("composer-bar")).toBeVisible({ timeout: 60_000 });
 
   const transcript = page.getByTestId("transcript");
   const chip = transcript
@@ -290,29 +290,30 @@ test(
     await captureScreenshot(page, testInfo, "peer-line-read-only-chat");
     await view.getByRole("button", { name: "Close" }).click();
 
-    // A search hit on a folded reply expands its marker and scrolls to it.
-    await expect(page.getByRole("button", { name: "Send" })).toBeVisible({ timeout: 60_000 });
+    // The delivered result is searchable through Researcher's outgoing peer receipt.
+    await expect(page.getByTestId("composer-bar")).toBeVisible({ timeout: 60_000 });
     await page.getByTestId("sidebar-search-trigger").click();
     const search = page.getByTestId("sidebar-search").getByRole("textbox");
     await search.fill(foldedReplyText);
-    // Researcher's "Messaged Chief" receipt also matches; jump to the folded reply itself.
+    // Find the copy sent by Researcher, rather than the one received by Chief.
     await page
       .getByRole("button")
       .filter({
-        hasText: new RegExp(`Researcher\\s*${foldedReplyText} and come back with a result`),
+        hasText: new RegExp(`Researcher\\s*.*${foldedReplyText}`),
       })
       .first()
       .click();
-    await expect(reply).toBeInViewport();
+    await expect(line).toBeInViewport();
+    await expect(reply).toHaveCount(0);
     await captureScreenshot(page, testInfo, "peer-reply-search-jump");
     await expect(search).toHaveCount(0);
 
     // An ask from the woken run stays inline in the recipient's thread; its text folds.
-    await expect(page.getByRole("button", { name: "Send" })).toBeVisible({ timeout: 60_000 });
+    await expect(page.getByTestId("composer-bar")).toBeVisible({ timeout: 60_000 });
     await page.goto("/app");
     await chiefComposer.fill("message the bot named Researcher saying which city peer-fold-beta");
     await chiefComposer.press("Enter");
-    await expect(page.getByRole("button", { name: "Send" })).toBeVisible({ timeout: 60_000 });
+    await expect(page.getByTestId("composer-bar")).toBeVisible({ timeout: 60_000 });
     await page.goto(`/app/${researcher.id}`);
     const researcherTranscript = page.getByTestId("transcript");
     await expect(

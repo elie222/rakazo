@@ -2,6 +2,7 @@ import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import type { CapabilityInstall, McpServer, McpServerConnection } from "@rakazo/contracts";
 import { mcpServerConnection, mcpServerNeedsSignIn } from "@rakazo/contracts";
+import { mcpPresetSite } from "@rakazo/core";
 import { mcpServerStatusLabel } from "@rakazo/i18n/plugin-catalog";
 import { useRouter } from "expo-router";
 import type { ReactNode } from "react";
@@ -11,6 +12,7 @@ import type { PluginParams } from "../../lib/integrations/plugin-marketplace";
 import { native, useThemedStyles } from "../../lib/native/native";
 import { NativeActionButton } from "../native/native-action-button";
 import { NativeSymbol } from "../native/native-symbol";
+import { LoadFailure } from "../ui/load-failure";
 import { Chevron } from "../ui/row-accessories";
 import { ConnectorIcon } from "./connector-icon";
 import { createIntegrationsStyles, LOGO_SIZE } from "./integrations-styles";
@@ -120,7 +122,12 @@ export function SavedServerRow({
         onPress={() => router.push({ pathname: "/mcp-server", params: { id: server.id } })}
         style={({ pressed }) => [styles.rowLink, pressed && styles.dimmed]}
       >
-        <ConnectorIcon name={server.name} size={LOGO_SIZE} />
+        <PluginIcon
+          name={server.name}
+          logo={server.logo}
+          site={mcpPresetSite(server.endpoint) ?? server.endpoint}
+          size={LOGO_SIZE}
+        />
         <View style={styles.grow}>
           <Text numberOfLines={1} style={styles.title}>
             {server.name}
@@ -193,17 +200,7 @@ export function ConnectedApps({
   return (
     <View testID="connected-apps" style={styles.catalogStack}>
       <Text style={styles.section}>{t`Apps`}</Text>
-      {mcpError ? (
-        <View>
-          <Text style={styles.error}>{mcpError}</Text>
-          <NativeActionButton
-            label={t`Retry`}
-            fill={false}
-            onPress={onRetry}
-            prominence="secondary"
-          />
-        </View>
-      ) : null}
+      {mcpError ? <LoadFailure message={mcpError} onRetry={onRetry} /> : null}
       {connectedCatalog}
       {connectorPlugins.map((install) => {
         const servers = mcpServers.filter((server) => server.installId === install.id);

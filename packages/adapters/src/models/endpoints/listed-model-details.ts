@@ -58,6 +58,92 @@ export function listedModelDetails(entry: unknown): ListedModelDetails {
   );
 }
 
+/** Token prices in USD per 1M tokens, matching pi-ai's `Model["cost"]`. */
+export type ListedModelPricing = {
+  input: number;
+  output: number;
+  cacheRead: number;
+  cacheWrite: number;
+};
+
+function usdPerMillion(value: unknown): number | undefined {
+  const bucket = record(value);
+  const usd = record(bucket?.price)?.USD;
+  const units = bucket?.units;
+  if (
+    typeof usd !== "number" ||
+    !Number.isFinite(usd) ||
+    usd < 0 ||
+    typeof units !== "number" ||
+    !Number.isFinite(units) ||
+    units <= 0
+  )
+    return undefined;
+  return (usd / units) * 1_000_000;
+}
+
+function perTokenToPerMillion(value: unknown): number | undefined {
+  const num = typeof value === "string" ? Number(value) : value;
+  return typeof num === "number" && Number.isFinite(num) && num >= 0 ? num * 1_000_000 : undefined;
+}
+
+/**
+ * Reads per-1M-token USD pricing from standard `/v1/models` entries:
+ * - Concentrate-style `providers.<slug>.pricing[].tokens.{input,output,cache}`
+ * - OpenRouter-style `pricing.{prompt,completion,input_cache_read,input_cache_write}`
+ */
+export function listedModelPricing(
+  entry: unknown,
+  preferredProvider?: string,
+): ListedModelPricing | undefined {
+  const model = record(entry);
+  if (!model) return undefined;
+  const providers = record(model.providers);
+  if (providers) {
+    const candidates =
+      preferredProvider && preferredProvider in providers
+        ? [providers[preferredProvider]]
+        : Object.values(providers);
+    for (const provider of candidates) {
+      const tiers = Array.isArray(record(provider)?.pricing)
+        ? (record(provider)!.pricing as unknown[])
+        : [];
+      const tier = record(tiers.find((item) => !record(item)?.condition) ?? tiers[0]);
+      const tokens = record(tier?.tokens);
+      const input = usdPerMillion(tokens?.input);
+      const output = usdPerMillion(tokens?.output);
+      if (input !== undefined && input > 0 && output !== undefined) {
+        const cache = record(tokens?.cache);
+        const write = record(cache?.write);
+        return {
+          input,
+          output,
+          cacheRead: usdPerMillion(cache?.read) ?? 0,
+          cacheWrite:
+            usdPerMillion(write?.ephemeral_5m_input_tokens) ??
+            usdPerMillion(write?.ephemeral_1h_input_tokens) ??
+            usdPerMillion(cache?.write) ??
+            0,
+        };
+      }
+    }
+  }
+  const pricing = record(model.pricing);
+  if (pricing) {
+    const input = perTokenToPerMillion(pricing.prompt);
+    const output = perTokenToPerMillion(pricing.completion);
+    if (input !== undefined && input > 0 && output !== undefined) {
+      return {
+        input,
+        output,
+        cacheRead: perTokenToPerMillion(pricing.input_cache_read) ?? 0,
+        cacheWrite: perTokenToPerMillion(pricing.input_cache_write) ?? 0,
+      };
+    }
+  }
+  return undefined;
+}
+
 /** The fields a model list can describe, without the ones it left out. */
 export function listedDetails({
   contextWindow,

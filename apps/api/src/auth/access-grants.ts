@@ -1,5 +1,5 @@
 import { ORPCError } from "@orpc/server";
-import type { AccessGrant, AccessGrantInput, ByokTier } from "@rakazo/contracts";
+import type { AccessGrant, AccessGrantInput, ByokTier, CreditCodeSummary } from "@rakazo/contracts";
 import { AccessGrantInputSchema, ByokTierSchema } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 import type { Prisma, PrismaClient } from "@rakazo/db";
@@ -40,6 +40,28 @@ export async function listAccessGrants(prisma: PrismaClient): Promise<AccessGran
     include: WITH_CREATOR,
   });
   return rows.map(accessGrantDto);
+}
+
+export async function listCreditCodes(
+  prisma: PrismaClient,
+  codes: ReadonlyMap<string, CreditCode> | undefined,
+  webOrigin: string,
+): Promise<CreditCodeSummary[]> {
+  if (!codes || codes.size === 0) return [];
+  const entries = [...codes.values()];
+  const grouped = await prisma.accessGrant.groupBy({
+    by: ["code"],
+    where: { code: { in: entries.map((entry) => entry.code) } },
+    _count: { _all: true },
+  });
+  const counts = new Map(grouped.map((row) => [row.code, row._count._all]));
+  return entries.map((entry) => ({
+    code: entry.code,
+    url: new URL(`/redeem/${encodeURIComponent(entry.code)}`, webOrigin).href,
+    creditCents: entry.creditCents,
+    claims: counts.get(entry.code) ?? 0,
+    maxClaims: entry.maxClaims,
+  }));
 }
 
 export async function createAccessGrant(
@@ -140,7 +162,11 @@ export async function grantCreditCode(
     select: { email: true, emailVerified: true },
   });
   if (!user?.emailVerified)
-    throw new ClientError("FORBIDDEN", "Verify your email to redeem a code");
+    throw new ClientError(
+      "FORBIDDEN",
+      "Verify your email to redeem a code",
+      "CREDIT_CODE_EMAIL_UNVERIFIED",
+    );
   const email = user.email.toLowerCase();
   const redeemed = await prisma.accessGrant.findUnique({
     where: { code_email: { code, email } },

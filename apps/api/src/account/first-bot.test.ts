@@ -1,5 +1,6 @@
 import type { Actor, Bot } from "@rakazo/contracts";
 import { FIRST_BOT_SPAWN_KEY } from "@rakazo/contracts";
+import { BotCreationLockedError } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import type { FirstBotDeps } from "./first-bot.js";
 import { ensureFirstBot } from "./first-bot.js";
@@ -140,6 +141,13 @@ describe("ensureFirstBot", () => {
     await expect(run()).resolves.toEqual({ botId: "chief-other" });
     expect(deps.createBot).not.toHaveBeenCalled();
     expect(deps.promptFocus).not.toHaveBeenCalled();
+  });
+
+  it("opens the Space without Chief when its owner bars members from creating bots", async () => {
+    const { deps, run } = fixture();
+    deps.createBot.mockRejectedValueOnce(new BotCreationLockedError());
+    await expect(run()).resolves.toEqual({ botId: null });
+    expect(deps.introduce).not.toHaveBeenCalled();
   });
 
   it("still opens Chief when greeting it fails", async () => {

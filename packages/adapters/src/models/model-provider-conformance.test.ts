@@ -2,6 +2,7 @@ import { builtinModels } from "@earendil-works/pi-ai/providers/all";
 import { ConnectionSetupError } from "@rakazo/contracts";
 import { describe, expect, it } from "vitest";
 import { ANTIGRAVITY_CLI_PROVIDER_ID } from "../providers/agent-cli/antigravity/provider-id.js";
+import { KIMI_CODE_CLI_PROVIDER_ID } from "../providers/agent-cli/kimi-code/provider-id.js";
 import { OPENCODE_CLI_PROVIDER_ID } from "../providers/agent-cli/opencode/provider-id.js";
 import { CLAUDE_CODE_PROVIDER_ID } from "../providers/cli-model/claude-code/provider-id.js";
 import { LOCAL_PROVIDER_ID } from "../runtime/pi/models/pi-local-provider-id.js";
@@ -26,6 +27,7 @@ const outsideCatalog: readonly string[] = [
   CLAUDE_CODE_PROVIDER_ID,
   OPENCODE_CLI_PROVIDER_ID,
   ANTIGRAVITY_CLI_PROVIDER_ID,
+  KIMI_CODE_CLI_PROVIDER_ID,
   LOCAL_PROVIDER_ID,
 ];
 

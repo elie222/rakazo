@@ -1,7 +1,6 @@
 import { useEffect, useLayoutEffect, useState } from "react";
-import { rpc } from "../query/rpc";
 import type { ArtifactTarget } from "./artifact-open";
-import { decodeArtifactBase64 } from "./artifact-open";
+import { fetchArtifactBlob } from "./artifact-open";
 
 type ImageDownload = {
   promise: Promise<string>;
@@ -39,14 +38,10 @@ function acquireDownload(target: ArtifactTarget, artifactId: string) {
       objectUrl: null,
       settled: false,
       bytes: 0,
-      promise: rpc.artifacts
-        .get({ ...target, artifactId })
-        .then((artifact) => {
-          const bytes = decodeArtifactBase64(artifact.contentBase64);
-          entry.bytes = bytes.byteLength;
-          entry.objectUrl = URL.createObjectURL(
-            new Blob([new Uint8Array(bytes)], { type: artifact.mimeType }),
-          );
+      promise: fetchArtifactBlob(target, artifactId)
+        .then((blob) => {
+          entry.bytes = blob.size;
+          entry.objectUrl = URL.createObjectURL(blob);
           return entry.objectUrl;
         })
         .catch((error) => {

@@ -15,6 +15,7 @@ import {
   configuredBotEmailProvider,
   configuredEmailProvider,
   configuredMessaging,
+  configuredPhoneCalls,
   contentKeyProviderFromEnv,
   createAgentHomeStore,
   createArtifactStore,
@@ -43,6 +44,7 @@ import {
   openAiCompatAllowPublicHosts,
   PiAgentRuntime,
   PostgresRealtimeFanout,
+  RemoteDiskAgentHomeStore,
   RUN_DRAIN_MS,
   RunJobPublisher,
   RunStarter,
@@ -112,6 +114,7 @@ async function main() {
       publisher: pool,
     }),
     encryptionKey: resolveEncryptionKey(process.env),
+    runningExperiments: process.env.EXPERIMENTS,
   });
   const { prisma, realtime, secrets, analytics, events } = foundation;
   // Fail at boot rather than on the first catalog read, which would fail a run.
@@ -152,6 +155,7 @@ async function main() {
     prisma,
     secrets,
     unreferencedMachines: machineCleanupRecords(jobs),
+    remoteDiskHome: home instanceof RemoteDiskAgentHomeStore ? home : undefined,
   });
   const { messaging, installations: messagingInstallations } = configuredMessaging({
     prisma,
@@ -217,7 +221,10 @@ async function main() {
     events,
     webOrigin: env.webOrigin,
   });
+  const phoneCalls = await configuredPhoneCalls({ prisma, events, jobs, realtime, notifications });
   const { executor, jobHandlers, messagingDelivery, teamChat } = createRunRuntime(env, connectors, {
+    analytics,
+    phoneCalls,
     pageRevisionRuntime: new PiAgentRuntime(),
     mediaGeneration,
     meetingWork: meetingProvider && meetings.work.bind(meetings),
@@ -379,7 +386,21 @@ async function main() {
   }
   if (stopping) return;
   reconciler.start();
-  stopHealth = startWorkerHealth(reconciler.lastCompletedAt);
+  // Docker restarts an exited worker but not an unhealthy one. A runner that stays down while the
+  // database answers gets a fresh process; during an outage the runner relaunches by itself, and
+  // a restarted worker would only fail its startup against the same database.
+  stopHealth = startWorkerHealth(
+    {
+      reconciled: reconciler.lastCompletedAt,
+      jobsDownSince: () => jobHost.jobsDownSince?.(),
+    },
+    (downMs) => {
+      if (databaseOutage.unavailable || stopping) return;
+      logger.error("job runner stayed down; exiting", undefined, { "jobs.down_ms": downMs });
+      process.exitCode = 1;
+      void stopNow().finally(() => process.exit(1));
+    },
+  );
 
   logger.info("worker ready", { degraded: secrets.describe().capabilities.degraded ?? false });
 }

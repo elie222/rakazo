@@ -2,6 +2,8 @@ import * as z from "zod";
 import { Id } from "../ids.js";
 import { THREAD_MESSAGE_TEXT_MAX_LENGTH } from "../threads/thread.js";
 
+export const API_KEYS_PAGE_PATH = "/account/api-keys";
+
 /** The longest key name; the auth library's plugin is configured with it too. */
 export const API_KEY_NAME_LIMIT = 64;
 

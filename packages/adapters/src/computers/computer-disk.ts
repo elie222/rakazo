@@ -22,8 +22,8 @@ export async function measureComputerDisk(
   computer: ComputerRef,
   context: AdapterContext,
 ): Promise<ComputerDisk | undefined> {
-  if (sandboxKindCapabilities(computer.kind).nativeShell || computer.kind === "none")
-    return undefined;
+  const capabilities = sandboxKindCapabilities(computer.kind);
+  if (capabilities.nativeShell || capabilities.unavailable) return undefined;
   let stdout = "";
   let exitCode: number | undefined;
   try {

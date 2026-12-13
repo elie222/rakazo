@@ -23,6 +23,22 @@ describe("copyableMessageText", () => {
     ).toBe("first\nworking\nquestion?");
   });
 
+  it("copies a products card as its lines, keeping an emoji's joiners", () => {
+    const blocks = [
+      {
+        kind: "products",
+        items: [
+          {
+            title: "\u{1F469}\u200D\u{1F373} Chef\nknife",
+            price: "$40",
+            images: ["https://images.example.test/photo.png"],
+          },
+        ],
+      },
+    ] as ThreadMessage["blocks"];
+    expect(copyableMessageText(message(blocks))).toBe("\u{1F469}\u200D\u{1F373} Chef knife: $40");
+  });
+
   it("leaves out a block kind it does not know, as an older client does with a newer server's page", () => {
     // Clients read blocks without validating them, so a newer kind reaches this code as is.
     const page = { kind: "page", pageId: "page-1", version: 1, title: "Plan" };

@@ -40,6 +40,17 @@ export const SHIPPED_BOT_AVATAR_SHAPE_KEYS = [
   "cloud",
 ] as const;
 
+export const SHIPPED_BOT_AVATAR_SHAPE_NAMES = {
+  hex: "Hexagon",
+  wedge: "Wedge",
+  squircle: "Rounded square",
+  tablet: "Capsule",
+  pebble: "Pebble",
+  blob: "Round",
+  teardrop: "Teardrop",
+  cloud: "Cloud",
+} satisfies Record<(typeof SHIPPED_BOT_AVATAR_SHAPE_KEYS)[number], string>;
+
 const FALLBACK_SHAPE_PATH = SHIPPED_BOT_AVATAR_SHAPES.hex ?? "";
 
 export function shippedBotAvatarShapePath(shapeIndex: number): string {

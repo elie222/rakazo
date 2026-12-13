@@ -10,11 +10,6 @@ import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("@lingui/react/macro", () => {
-  const t = (parts: TemplateStringsArray, ...values: unknown[]) =>
-    parts.reduce((text, part, index) => `${text}${index > 0 ? values[index - 1] : ""}${part}`, "");
-  return { useLingui: () => ({ t }), Trans: ({ children }: { children: ReactNode }) => children };
-});
 // The alert dialog's Cancel closes it through onOpenChange, as Base UI does.
 let dismissDialog: (() => void) | undefined;
 vi.mock("@rakazo/ui-web", async (importOriginal) => {
@@ -109,6 +104,7 @@ function fakeBot(id: string, name: string): Bot {
     webhookConfigured: false,
     fleetManagement: false,
     replyMode: "chat",
+    conversationMode: "shared",
     spawnKey: null,
   };
 }

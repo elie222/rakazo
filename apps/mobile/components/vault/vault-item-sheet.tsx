@@ -12,14 +12,14 @@ import { siteHost } from "@rakazo/core";
 import { vaultBotsLine } from "@rakazo/i18n/vault";
 import * as Clipboard from "expo-clipboard";
 import { useState } from "react";
-import { Modal, ScrollView, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 import { formatActivityRelativeTime } from "../../lib/inbox/activity";
-import { useSheetPadding } from "../../lib/layout/side-insets";
 import { native, useThemedStyles } from "../../lib/native/native";
 import { readableItem, vaultKindLabel, vaultKindSymbol } from "../../lib/vault/vault";
+import { FormModalSheet } from "../native/form-modal-sheet";
 import { NativeActionButton } from "../native/native-action-button";
 import { NativeSymbol } from "../native/native-symbol";
-import { SheetBar, SheetBarBack, SheetBarClose } from "../native/sheet-bar";
+import { SheetBarBack, SheetBarClose } from "../native/sheet-bar";
 import { SettingsGroup, SettingsRow } from "../settings/settings-group";
 import { VaultTile } from "./vault-tile";
 
@@ -56,7 +56,6 @@ export function VaultItemSheet({
 }) {
   const { t } = useLingui();
   const styles = useThemedStyles(createStyles);
-  const sheetPadding = useSheetPadding();
   const readable = readableItem(item);
   const kind = readable ? vaultKind(readable.auth.type) : undefined;
   const symbol = kind ? vaultKindSymbol(kind) : { ios: "questionmark", android: "help" };
@@ -126,121 +125,117 @@ export function VaultItemSheet({
   }
 
   return (
-    <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
-      <View accessibilityViewIsModal style={[styles.sheet, sheetPadding]}>
-        <SheetBar
-          leading={
-            usesOpen ? (
-              <SheetBarBack label={t`Back`} onPress={() => setUsesOpen(false)} />
-            ) : (
-              <SheetBarClose label={t`Done`} onPress={onClose} />
-            )
-          }
-          trailing={
-            readable && !usesOpen ? (
-              <NativeActionButton
-                disabled={busy}
-                fill={false}
-                label={t`Edit`}
-                onPress={onEdit}
-                prominence="plain"
-              />
-            ) : null
-          }
-        />
-        <ScrollView contentContainerStyle={styles.content}>
-          <View style={styles.heading}>
-            <VaultTile origin={kind === "login" ? item.origin : undefined} style={styles.tile}>
-              <NativeSymbol ios={symbol.ios} android={symbol.android as never} size={20} />
-            </VaultTile>
-            <View style={styles.headingText}>
-              <Text accessibilityRole="header" style={styles.title} numberOfLines={2}>
-                {item.title}
-              </Text>
-              {usesOpen ? (
-                <Text style={styles.kind}>{t`Activity`}</Text>
-              ) : kind ? (
-                <Text style={styles.kind}>{vaultKindLabel(kind)}</Text>
-              ) : null}
-            </View>
-          </View>
+    <FormModalSheet
+      onClose={onClose}
+      contentContainerStyle={styles.content}
+      leading={
+        usesOpen ? (
+          <SheetBarBack label={t`Back`} onPress={() => setUsesOpen(false)} />
+        ) : (
+          <SheetBarClose label={t`Done`} onPress={onClose} />
+        )
+      }
+      trailing={
+        readable && !usesOpen ? (
+          <NativeActionButton
+            disabled={busy}
+            fill={false}
+            label={t`Edit`}
+            onPress={onEdit}
+            prominence="plain"
+          />
+        ) : null
+      }
+    >
+      <View style={styles.heading}>
+        <VaultTile origin={kind === "login" ? item.origin : undefined} style={styles.tile}>
+          <NativeSymbol ios={symbol.ios} android={symbol.android as never} size={20} />
+        </VaultTile>
+        <View style={styles.headingText}>
+          <Text accessibilityRole="header" style={styles.title} numberOfLines={2}>
+            {item.title}
+          </Text>
           {usesOpen ? (
-            // Every use on its own page; Back returns to the item.
-            <SettingsGroup>
-              {uses.map((use, index) => (
-                <SettingsRow
-                  key={`${use.at}-${index}`}
-                  title={use.botName}
-                  detail={[
-                    use.chat && use.chat.title !== use.botName ? use.chat.title : "",
-                    use.site ? siteHost(use.site) : "",
-                  ]
-                    .filter(Boolean)
-                    .join(" · ")}
-                  value={formatActivityRelativeTime(use.at)}
-                />
-              ))}
-            </SettingsGroup>
-          ) : (
-            <>
-              {notice ? <Text style={styles.unreadable}>{notice}</Text> : null}
-              {readable ? null : (
-                <Text style={styles.unreadable}>
-                  {t`These saved settings can't be read. Remove it and add it again.`}
-                </Text>
-              )}
-              <SettingsGroup>
-                {rows.map((row) => (
-                  <SettingsRow
-                    key={row.label}
-                    accessibilityRole="button"
-                    accessibilityHint={row.hidden ? t`Show` : t`Copy`}
-                    disabled={busy}
-                    title={row.label}
-                    value={row.value}
-                    onPress={row.hidden ? onShow : () => copy(row.value)}
-                    trailing={
-                      <NativeSymbol
-                        ios={row.hidden ? "eye" : "doc.on.doc"}
-                        android={row.hidden ? "eye-outline" : "copy-outline"}
-                        color={native.tertiaryLabel}
-                        size={16}
-                      />
-                    }
-                  />
-                ))}
-              </SettingsGroup>
-              {latest ? (
-                <SettingsGroup>
-                  <SettingsRow
-                    accessibilityRole="button"
-                    title={t`Used ${ph({ when: formatActivityRelativeTime(latest.at) })} by ${ph({ bot: latest.botName })}`}
-                    chevron="right"
-                    onPress={() => setUsesOpen(true)}
-                  />
-                </SettingsGroup>
-              ) : null}
-              <SettingsGroup>
-                <SettingsRow
-                  key="remove"
-                  accessibilityRole="button"
-                  destructive
-                  disabled={busy}
-                  onPress={onRemove}
-                  title={t`Remove`}
-                />
-              </SettingsGroup>
-            </>
-          )}
-        </ScrollView>
+            <Text style={styles.kind}>{t`Activity`}</Text>
+          ) : kind ? (
+            <Text style={styles.kind}>{vaultKindLabel(kind)}</Text>
+          ) : null}
+        </View>
       </View>
-    </Modal>
+      {usesOpen ? (
+        // Every use on its own page; Back returns to the item.
+        <SettingsGroup>
+          {uses.map((use, index) => (
+            <SettingsRow
+              key={`${use.at}-${index}`}
+              title={use.botName}
+              detail={[
+                use.chat && use.chat.title !== use.botName ? use.chat.title : "",
+                use.site ? siteHost(use.site) : "",
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+              value={formatActivityRelativeTime(use.at)}
+            />
+          ))}
+        </SettingsGroup>
+      ) : (
+        <>
+          {notice ? <Text style={styles.unreadable}>{notice}</Text> : null}
+          {readable ? null : (
+            <Text style={styles.unreadable}>
+              {t`These saved settings can't be read. Remove it and add it again.`}
+            </Text>
+          )}
+          <SettingsGroup>
+            {rows.map((row) => (
+              <SettingsRow
+                key={row.label}
+                accessibilityRole="button"
+                accessibilityHint={row.hidden ? t`Show` : t`Copy`}
+                disabled={busy}
+                title={row.label}
+                value={row.value}
+                onPress={row.hidden ? onShow : () => copy(row.value)}
+                trailing={
+                  <NativeSymbol
+                    ios={row.hidden ? "eye" : "doc.on.doc"}
+                    android={row.hidden ? "eye-outline" : "copy-outline"}
+                    color={native.tertiaryLabel}
+                    size={16}
+                  />
+                }
+              />
+            ))}
+          </SettingsGroup>
+          {latest ? (
+            <SettingsGroup>
+              <SettingsRow
+                accessibilityRole="button"
+                title={t`Used ${ph({ when: formatActivityRelativeTime(latest.at) })} by ${ph({ bot: latest.botName })}`}
+                chevron="right"
+                onPress={() => setUsesOpen(true)}
+              />
+            </SettingsGroup>
+          ) : null}
+          <SettingsGroup>
+            <SettingsRow
+              key="remove"
+              accessibilityRole="button"
+              destructive
+              disabled={busy}
+              onPress={onRemove}
+              title={t`Remove`}
+            />
+          </SettingsGroup>
+        </>
+      )}
+    </FormModalSheet>
   );
 }
 
 function createStyles() {
   return StyleSheet.create({
-    sheet: { flex: 1, backgroundColor: native.groupedPage },
     content: { paddingHorizontal: 20, paddingBottom: 40, gap: 24 },
     heading: { flexDirection: "row", alignItems: "center", gap: 12 },
     headingText: { flex: 1 },

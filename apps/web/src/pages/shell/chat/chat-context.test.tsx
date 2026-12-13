@@ -4,16 +4,11 @@ import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { rpc } from "../../../lib/query/rpc";
-import { ComposerReplyPreview, ReplyLine, TimeSeparator, UnreadDivider } from "./chat-context";
+import { fetchArtifactBlob } from "../../../lib/pages/artifact-open";
+import { ComposerReplyPreview, ReplyLine, TimeSeparator } from "./chat-context";
 
-vi.mock("../../../lib/query/rpc", () => ({ rpc: { artifacts: { get: vi.fn() } } }));
+vi.mock("../../../lib/pages/artifact-open", () => ({ fetchArtifactBlob: vi.fn() }));
 
-vi.mock("@lingui/react/macro", () => ({
-  useLingui: () => ({
-    t: (strings: TemplateStringsArray, ...values: unknown[]) => String.raw(strings, ...values),
-  }),
-}));
 let container: HTMLDivElement;
 let root: Root;
 beforeEach(() => {
@@ -44,23 +39,6 @@ it("renders an unselectable semantic separator", () => {
     ),
   );
   expect(container.querySelector("h3")?.textContent).toContain("4:05 PM");
-  expect(container.querySelector("h3")?.className).toContain("select-none");
-});
-it("marks new messages with a visible New and a spoken New messages", () => {
-  act(() => root.render(<UnreadDivider />));
-  const divider = container.querySelector('[data-testid="unread-divider"]');
-  expect(divider?.querySelector('[aria-hidden="true"]:not(.h-px)')?.textContent).toBe("New");
-  expect(divider?.querySelector(".sr-only")?.textContent).toBe("New messages");
-  expect(divider?.className).toContain("select-none");
-  const label = divider?.querySelector(".sr-only")?.parentElement;
-  expect(label?.className).toContain("text-unread");
-  expect(label?.className).not.toContain("opacity-50");
-  for (const line of divider?.querySelectorAll(".h-px") ?? [])
-    expect(line.className).toContain("bg-unread");
-});
-it("avoids extra top spacing after a time separator", () => {
-  act(() => root.render(<UnreadDivider afterSeparator />));
-  expect(container.querySelector('[data-testid="unread-divider"]')?.className).toContain("pt-0");
 });
 it("shows a compact composer quote and dismisses it", () => {
   const onDismiss = vi.fn();
@@ -156,10 +134,9 @@ it.each([
 ])(
   "renders attachment labels and authenticated thumbnails in both reply views",
   async (attachment, text, label, image) => {
-    vi.mocked(rpc.artifacts.get).mockResolvedValue({
-      contentBase64: "AA==",
-      mimeType: "image/png",
-    } as never);
+    vi.mocked(fetchArtifactBlob).mockResolvedValue(
+      new Blob([new Uint8Array([0])], { type: "image/png" }),
+    );
     vi.stubGlobal("URL", { createObjectURL: vi.fn(() => "blob:photo"), revokeObjectURL: vi.fn() });
     await act(async () =>
       root.render(
@@ -189,12 +166,11 @@ it.each([
     expect(container.querySelector("img")?.getAttribute("src") ?? null).toBe(
       image ? "blob:photo" : null,
     );
-    if (image)
-      expect(rpc.artifacts.get).toHaveBeenCalledWith({ botId: "bot", artifactId: "photo" });
+    if (image) expect(fetchArtifactBlob).toHaveBeenCalledWith({ botId: "bot" }, "photo");
   },
 );
 it("keeps image labels when fetching fails", async () => {
-  vi.mocked(rpc.artifacts.get).mockRejectedValue(new Error("unavailable"));
+  vi.mocked(fetchArtifactBlob).mockRejectedValue(new Error("unavailable"));
   await act(async () =>
     root.render(
       <ReplyLine
@@ -208,28 +184,10 @@ it("keeps image labels when fetching fails", async () => {
   expect(container.querySelector("img")).toBeNull();
 });
 
-it("prefers a selected excerpt over the photo caption in the composer", () => {
-  act(() =>
-    root.render(
-      <ComposerReplyPreview
-        author="You"
-        quote={"selected\ntext"}
-        text="Caption"
-        attachment={photo}
-        onDismiss={vi.fn()}
-      />,
-    ),
-  );
-  expect(container.textContent).toBe("You: selected text");
-});
-
 it("defers transcript thumbnails until near the viewport while the composer loads immediately", async () => {
-  vi.mocked(rpc.artifacts.get)
+  vi.mocked(fetchArtifactBlob)
     .mockClear()
-    .mockResolvedValue({
-      contentBase64: "AA==",
-      mimeType: "image/png",
-    } as never);
+    .mockResolvedValue(new Blob([new Uint8Array([0])], { type: "image/png" }));
   vi.stubGlobal("URL", { createObjectURL: vi.fn(() => "blob:photo"), revokeObjectURL: vi.fn() });
   let onIntersection!: IntersectionObserverCallback;
   const observe = vi.fn();
@@ -253,7 +211,7 @@ it("defers transcript thumbnails until near the viewport while the composer load
       />,
     ),
   );
-  expect(rpc.artifacts.get).not.toHaveBeenCalled();
+  expect(fetchArtifactBlob).not.toHaveBeenCalled();
   expect(observer).toHaveBeenCalledWith(expect.any(Function), { rootMargin: "320px" });
   expect(observe).toHaveBeenCalledOnce();
   act(() =>
@@ -262,17 +220,17 @@ it("defers transcript thumbnails until near the viewport while the composer load
       {} as IntersectionObserver,
     ),
   );
-  expect(rpc.artifacts.get).not.toHaveBeenCalled();
+  expect(fetchArtifactBlob).not.toHaveBeenCalled();
   await act(async () =>
     onIntersection(
       [{ isIntersecting: true }] as IntersectionObserverEntry[],
       {} as IntersectionObserver,
     ),
   );
-  expect(rpc.artifacts.get).toHaveBeenCalledOnce();
+  expect(fetchArtifactBlob).toHaveBeenCalledOnce();
   expect(container.querySelector("img")?.getAttribute("src")).toBe("blob:photo");
   expect(disconnect).toHaveBeenCalled();
-  vi.mocked(rpc.artifacts.get).mockClear();
+  vi.mocked(fetchArtifactBlob).mockClear();
   observer.mockClear();
   await act(async () =>
     root.render(
@@ -285,7 +243,7 @@ it("defers transcript thumbnails until near the viewport while the composer load
       />,
     ),
   );
-  expect(rpc.artifacts.get).toHaveBeenCalledOnce();
+  expect(fetchArtifactBlob).toHaveBeenCalledOnce();
   expect(observer).not.toHaveBeenCalled();
 });
 it("shows no quote on a message sent from an open page, even with its card not loaded", () => {

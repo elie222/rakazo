@@ -46,7 +46,12 @@ export const DEFAULT_THINKING_LEVEL = "medium" satisfies ThinkingLevel;
 export const ReplyModeSchema = z.enum(["chat", "messages"]);
 export type ReplyMode = z.infer<typeof ReplyModeSchema>;
 
-export const MemoryScope = z.enum(["bot", "user"]);
+/** One chat every member shares, or a private chat and memory for each member. */
+export const ConversationModeSchema = z.enum(["shared", "private"]);
+export type ConversationMode = z.infer<typeof ConversationModeSchema>;
+
+/** "member" is one member's private memory with a bot whose chats are private. */
+export const MemoryScope = z.enum(["bot", "user", "member"]);
 export type MemoryScope = z.infer<typeof MemoryScope>;
 
 /**

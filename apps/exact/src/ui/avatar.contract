@@ -1,6 +1,8 @@
-// A chat's face. A bot is its organic body in its own colour with two eyes, drawn from the same
-// art as the other clients (the data module supplies the path). A chat with no avatar shows its initial.
-use BotAvatar, Chat from "../shapes.contract"
+// A chat's avatar, drawn from shared bot art. A chat with no avatar shows its initial.
+use BotAvatar, Chat, LabeledChoice from "../shapes.contract"
+use RosterAvatarPhoto from "../inbox/shapes.contract"
+
+fn avatarStyles(): LabeledChoice[] = [LabeledChoice(key="organic", label="Original"), LabeledChoice(key="rakazo", label="Rakazo")]
 
 fn eyeInk(tone: string): string = tone == "dark" ? "eye-dark" : tone == "light" ? "eye-light" : "eye-page"
 
@@ -9,18 +11,36 @@ component Avatar
     avatar: BotAvatar
     initial: string
     size: number
+  inject
+    avatarPhotos: RosterAvatarPhoto[]
+  state failedPhoto = ""
+  derive resolvedPhoto = avatar.photo != "" or avatar.photoUrl == "" ? avatar.photo : match first(avatarPhotos.filter(photo => photo.url == avatar.photoUrl)) {
+    case some(photo) => photo.src, case none => ""
+  }
+  action photoFailed(src: string, _message: string)
+    if src == resolvedPhoto
+      failedPhoto = src
   view
     box width=size height=size flex-shrink=0 aria-hidden="true"
-      if avatar.path == ""
+      if resolvedPhoto != "" and resolvedPhoto != failedPhoto
+        box width=size height=size border-radius=(size * 0.23) overflow="hidden"
+          image resolvedPhoto width=size height=size object-fit="cover" aria-hidden="true" error=photoFailed(resolvedPhoto) testId="bot-avatar-photo"
+      else if avatar.path == ""
         box width=size height=size border-radius=(size / 2) display="flex" align-items="center"
           justify-content="center" background-color="secondary"
           text initial font-weight=600 font-size=(size * 0.4) color="foreground"
       else
-        svg width=size height=size viewBox="-60 -60 120 120"
-          path d=avatar.path fill=avatar.color stroke="glass-stroke" stroke-width=2
-          g transform=`rotate(${avatar.tilt})`
-            rect x=-14 y=-12 width=7 height=24 rx=3.5 fill=eyeInk(avatar.eye)
-            rect x=7 y=-12 width=7 height=24 rx=3.5 fill=eyeInk(avatar.eye)
+        box width=size height=size overflow="hidden" border-radius=(avatar.offset > 0 ? size * 0.23 : 0)
+          background-color=(avatar.offset > 0 ? "sidebar" : "transparent")
+          svg width=size height=size viewBox=avatar.frame
+            g transform=`translate(0 ${avatar.offset})`
+              path d=avatar.path fill=avatar.color stroke=(avatar.offset > 0 ? "none" : "glass-stroke") stroke-width=2
+              g transform=`rotate(${avatar.tilt})`
+                for eye in avatar.eyes key=eye.x
+                  if avatar.offset > 0
+                    ellipse cx=(eye.x + eye.width / 2) cy=(eye.y + eye.height / 2) rx=eye.rx ry=(eye.height / 2) fill=avatar.eye
+                  else
+                    rect x=eye.x y=eye.y width=eye.width height=eye.height rx=eye.rx fill=eyeInk(avatar.eye)
 
 // A chat's avatar wherever it is named: a bot's own, or a group's members together.
 component ChatAvatar

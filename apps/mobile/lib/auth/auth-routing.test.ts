@@ -1,10 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
-
-vi.mock("expo-router", () => ({
-  router: { dismissTo: vi.fn(), replace: vi.fn() },
-}));
-
 import { router } from "expo-router";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { explicitSignInRoute, initialAuthMode, replaceWithSignIn } from "./auth-routing.js";
 
 beforeEach(() => {

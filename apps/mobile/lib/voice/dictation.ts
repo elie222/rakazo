@@ -5,7 +5,12 @@
  * Its end of speech together with its final words is stronger, so that shortens the gap.
  */
 
-import { supportedSpeechTag } from "@rakazo/core";
+import {
+  combineTranscript,
+  joinTranscript,
+  normalizedTranscript,
+  supportedSpeechTag,
+} from "@rakazo/core";
 import { Platform } from "react-native";
 import { reportMobileError } from "../platform/monitoring";
 
@@ -84,9 +89,14 @@ type Session = {
   /** The words last reported, so a repeated result is not mistaken for new speech. */
   reported: string;
   subs: { remove: () => void }[];
-  /** Text from earlier recognizer sessions of the same utterance. */
+  /** Text from earlier recognizer sessions, plus phrases the running one has finalised. */
   carried: string;
-  /** Text of the recognizer session running now. */
+  /**
+   * The running session's first final settled where its replay of the carried text ends,
+   * so later phrases are new words and are appended as they are.
+   */
+  replayMerged: boolean;
+  /** Live words of the running recognizer session. */
   heard: string;
   /** The recognizer reported the end of speech, and has not heard the caller start again. */
   speechEnded: boolean;
@@ -208,6 +218,7 @@ export async function listen(opts: {
     reported: "",
     subs: [],
     carried: "",
+    replayMerged: false,
     heard: "",
     speechEnded: false,
     finalized: false,
@@ -266,7 +277,7 @@ function armSilence(session: Session): void {
  */
 function armGrace(session: Session): void {
   if (session.ownEndpoint || !session.speechEnded || !session.finalized) return;
-  if (!join(session.carried, session.heard)) return;
+  if (!transcript(session)) return;
   clearTimeout(session.grace);
   session.grace = setTimeout(() => finish(session, "idle"), END_OF_SPEECH_GRACE_MS);
 }
@@ -309,7 +320,8 @@ function watchQuiet(session: Session): void {
 
 function onResult(session: Session, event: ResultEvent): void {
   if (active !== session) return;
-  const heard = event.results?.[0]?.transcript ?? "";
+  // Collapsed spacing, so a final that only respaces the live words is not new speech.
+  const heard = normalizedTranscript(event.results?.[0]?.transcript ?? "");
   session.backoff = RESTART_MIN_MS;
   session.deadRestarts = 0;
   if (heard.trim()) watchQuiet(session);
@@ -319,13 +331,15 @@ function onResult(session: Session, event: ResultEvent): void {
   // of speech and the final are the recognizer catching up on the same phrase.
   if (heard.trim() && session.finalized) cancelGrace(session);
   if (event.isFinal) {
-    session.carried = join(session.carried, heard);
+    session.carried = transcript(session, heard);
+    // A final closes the phrase the session was hearing, even when it reports no words.
+    if (heard.trim() || session.heard.trim()) session.replayMerged = true;
     session.heard = "";
     session.finalized = true;
   } else {
     session.heard = heard;
   }
-  const text = join(session.carried, session.heard);
+  const text = transcript(session);
   if (!text) return;
   // With the caller's own pause limit, only new words count as being heard.
   if (session.ownEndpoint && text === session.reported) return;
@@ -344,7 +358,8 @@ function onEnd(session: Session): void {
   cancelGrace(session);
   // iOS ends a session on its own — on a pause, an interruption, or its own cap — and that
   // says nothing about whether the caller finished. Pick the microphone straight back up.
-  session.carried = join(session.carried, session.heard);
+  session.carried = transcript(session);
+  session.replayMerged = false;
   session.heard = "";
   session.deadRestarts += 1;
   if (session.deadRestarts > MAX_DEAD_RESTARTS) {
@@ -388,13 +403,19 @@ function giveUp(session: Session, reason: DictationGiveUp, code: string): void {
 
 function finish(session: Session, reason?: DictationGiveUp): void {
   if (active !== session) return;
-  const text = join(session.carried, session.heard).trim();
+  const text = transcript(session);
   const { onFinal } = session;
   stop();
   if (text) onFinal(text);
   else if (reason) session.onGiveUp?.(reason);
 }
 
-function join(left: string, right: string): string {
-  return `${left} ${right}`.replace(/\s+/g, " ").trim();
+/**
+ * A restarted recognizer may replay words it already reported, so only its first phrase is
+ * merged at the overlap. After that a repeated word is the caller repeating it.
+ */
+function transcript(session: Session, heard = session.heard): string {
+  return session.replayMerged
+    ? joinTranscript(session.carried, heard)
+    : combineTranscript(session.carried, heard);
 }

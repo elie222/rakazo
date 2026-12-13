@@ -19,9 +19,22 @@ const hotQueries = [
   },
   {
     name: "a bot's run lease fence",
-    index: "runs_botId_createdAt_idx",
-    sql: `SELECT max("leaseFence") FROM runs WHERE "botId" = $1`,
+    index: "runs_botId_leaseFence_idx",
+    sql: `SELECT "leaseFence" FROM runs WHERE "botId" = $1 ORDER BY "leaseFence" DESC LIMIT 1`,
   },
+  {
+    name: "a member's skills and their organization's",
+    index: "agent_skills_userId_idx",
+    sql: `SELECT id FROM agent_skills WHERE ("userId" = $1 AND ("spaceId" = $1 OR "allSpaces"
+      OR EXISTS (SELECT 1 FROM agent_skill_spaces s WHERE s."skillId" = agent_skills.id AND s."spaceId" = $1)))
+      OR "organizationId" = $1`,
+  },
+  {
+    name: "a member's connections and their organization's",
+    index: "connections_organizationId_idx",
+    sql: `SELECT id FROM connections WHERE ("spaceId" = $1 AND "userId" = $1) OR "organizationId" = $1`,
+  },
+
   {
     name: "live execution leases for woken bots",
     index: "computer_execution_leases_botId_expiresAt_idx",

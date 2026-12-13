@@ -24,7 +24,12 @@ describe("scratchpad tools store", () => {
     );
 
     expect(findMany).toHaveBeenCalledWith({
-      where: { spaceId: "ws", botId: "bot", status: { in: ["open", "parked"] } },
+      where: {
+        spaceId: "ws",
+        botId: "bot",
+        memberUserId: null,
+        status: { in: ["open", "parked"] },
+      },
       orderBy: [{ updatedAt: "desc" }, { createdAt: "desc" }],
     });
     expect(items).toEqual([
@@ -59,6 +64,7 @@ describe("scratchpad tools store", () => {
       data: {
         spaceId: "ws",
         botId: "bot",
+        memberUserId: null,
         userId: "user",
         title: "Ship PR",
         status: "open",
@@ -123,7 +129,7 @@ describe("scratchpad tools store", () => {
       { spaceId: "ws", botId: "bot", userId: "user", itemId: "item-1" },
     );
     expect(removed).toEqual({ ok: true, itemId: "item-1", title: "Draft" });
-    const scope = { id: "item-1", spaceId: "ws", botId: "bot" };
+    const scope = { id: "item-1", spaceId: "ws", botId: "bot", memberUserId: null };
     expect(findFirst).toHaveBeenCalledWith({ where: scope });
     expect(updateManyAndReturn).toHaveBeenCalledWith(expect.objectContaining({ where: scope }));
     expect(deleteMany).toHaveBeenCalledWith({ where: scope });

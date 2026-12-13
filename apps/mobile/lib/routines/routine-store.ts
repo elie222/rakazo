@@ -1,4 +1,5 @@
 import type { Routine, RpcInput } from "@rakazo/contracts";
+import { errorCode } from "@rakazo/core";
 import { fetchFresh, writeSaved } from "@rakazo/core/query";
 import type { QueryFunction } from "@tanstack/react-query";
 import { hashKey, useQuery } from "@tanstack/react-query";
@@ -8,6 +9,9 @@ import { captureApiRequestContext, rpc } from "../api/api";
 import { useSpaceChanges } from "../api/roster-signals";
 import { queryClient, rpcQuery } from "../query/query";
 import { createQueuedSave } from "../query/queued-save";
+import { WebhookKeyForbiddenError } from "./routine-draft";
+
+export { WebhookKeyForbiddenError };
 
 /** A failed list read is tried once more after this long before it counts as failed. */
 export const ROUTINES_RETRY_MS = 1_000;
@@ -155,7 +159,12 @@ export async function saveBotRoutine(
     const context = await requestContext;
     if (hashKey(routinesQuery(botId).queryKey) !== scope) throw new Error("Space changed");
     if (options.addsWebhook) {
-      await rpc("bots/ensureWebhookSecret", { botId }, { requestContext: context });
+      await rpc("bots/ensureWebhookSecret", { botId }, { requestContext: context }).catch(
+        (cause) => {
+          if (errorCode(cause) === "FORBIDDEN") throw new WebhookKeyForbiddenError(cause);
+          throw cause;
+        },
+      );
     }
     const saved =
       "create" in request

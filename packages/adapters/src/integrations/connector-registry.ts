@@ -110,7 +110,6 @@ export class ConnectorRegistry implements ConnectorProvider {
             (connection) =>
               connection.id === connectionId && connection.connectorId === connectorId,
           ),
-          connectedProviders: undefined,
         }
       : context;
     yield* provider.execute(

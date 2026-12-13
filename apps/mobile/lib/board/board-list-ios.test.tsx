@@ -8,7 +8,6 @@ import { BoardList } from "./board-list.ios";
 
 const { announce } = vi.hoisted(() => ({ announce: vi.fn() }));
 
-vi.mock("@lingui/react/macro", () => ({ useLingui: () => ({ t: String.raw }) }));
 vi.mock("react-native", () => ({
   AccessibilityInfo: { announceForAccessibility: announce },
 }));
@@ -57,6 +56,7 @@ function renderBoard(error: string, refreshFailures = 0) {
         error={error}
         refreshFailures={refreshFailures}
         onMove={vi.fn()}
+        onArchive={vi.fn()}
         onRefresh={vi.fn()}
       />,
     ),
@@ -79,8 +79,8 @@ afterEach(async () => {
 it("shows a failed refresh in the list footer and announces it to VoiceOver", async () => {
   await renderBoard("Try again.", 1);
 
-  expect(host.textContent).toContain("Could not refresh the board. Try again.");
-  expect(announce).toHaveBeenCalledExactlyOnceWith("Could not refresh the board. Try again.");
+  expect(host.textContent).toContain("Could not refresh tasks. Try again.");
+  expect(announce).toHaveBeenCalledExactlyOnceWith("Could not refresh tasks. Try again.");
 });
 
 it("announces every failed refresh, even when the message repeats", async () => {
@@ -88,7 +88,7 @@ it("announces every failed refresh, even when the message repeats", async () => 
   await renderBoard("Try again.", 2);
 
   expect(announce).toHaveBeenCalledTimes(2);
-  expect(announce).toHaveBeenLastCalledWith("Could not refresh the board. Try again.");
+  expect(announce).toHaveBeenLastCalledWith("Could not refresh tasks. Try again.");
 });
 
 it("announces nothing while the board has no error", async () => {
@@ -102,5 +102,5 @@ it("announces an error once, when it appears rather than on every render", async
   await renderBoard("Try again.", 1);
   await renderBoard("Try again.", 1);
 
-  expect(announce).toHaveBeenCalledExactlyOnceWith("Could not refresh the board. Try again.");
+  expect(announce).toHaveBeenCalledExactlyOnceWith("Could not refresh tasks. Try again.");
 });

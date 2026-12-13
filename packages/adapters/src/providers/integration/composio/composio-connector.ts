@@ -19,7 +19,14 @@ import { collectPages, filterCatalog } from "../../../integrations/connector-cat
 import { isLazyCatalogControlRoute } from "../../../tools/lazy-tool-catalog.js";
 import { connectedCalendarProvider } from "./calendar.js";
 import { composioAccountIdentity } from "./composio-account-identity.js";
-import { composioAccountTools, composioOwner, scopedAccounts } from "./composio-account-tools.js";
+import {
+  callUsesToolkit,
+  composioAccountTools,
+  composioOwner,
+  personalSessionConnections,
+  scopedAccountCallError,
+} from "./composio-account-tools.js";
+import { resolveComposioAppAction } from "./composio-app-action.js";
 import { COMPOSIO_MULTI_EXECUTE_TOOL } from "./composio-batch.js";
 import type { ToolkitDirectoryEntry } from "./composio-catalog-cache.js";
 import {
@@ -38,8 +45,13 @@ import {
   sanitizeIntegrationError,
   sanitizePayload,
   staleAccountIds,
-  withSharedAccessHint,
+  withRecoveryHint,
 } from "./composio-errors.js";
+import {
+  composioFileInputs,
+  returnsToolSchemas,
+  withComputerFileInputs,
+} from "./composio-file-inputs.js";
 import { asConnectorTools } from "./composio-tool-mapping.js";
 
 export type { PluginConnectionRow } from "./composio-connection-state.js";
@@ -57,6 +69,7 @@ export {
   isNoAuthToolkitError,
   isNoManagedAuthError,
   sanitizeIntegrationError,
+  withRecoveryHint,
   withSharedAccessHint,
 } from "./composio-errors.js";
 export { asConnectorTools } from "./composio-tool-mapping.js";
@@ -75,7 +88,8 @@ export type ComposioSession = Pick<
 /** The Composio SDK surface the connector uses; offline tests inject a stateful fake. */
 export type ComposioClient = {
   create(userId: string, config: ToolRouterCreateSessionConfig): Promise<ComposioSession>;
-  tools?: Pick<Composio["tools"], "proxyExecute">;
+  tools?: Pick<Composio["tools"], "proxyExecute" | "getRawComposioToolBySlug">;
+  files?: Pick<Composio["files"], "upload">;
   sessions: { use(sessionId: string): Promise<ComposioSession> };
   connectedAccounts: Pick<Composio["connectedAccounts"], "list" | "waitForConnection" | "delete">;
   getClient(): {
@@ -98,6 +112,11 @@ export type ComposioClient = {
         items: unknown[];
         next_cursor?: string | null;
       }>;
+      retrieve(
+        slug: string,
+        query: Record<string, never>,
+        options?: { signal?: AbortSignal },
+      ): Promise<unknown>;
     };
   };
   authConfigs: {
@@ -198,28 +217,6 @@ export function expandComposioMultiExecute(
     return [{ tool, args }];
   }
   return calls;
-}
-
-/** Composio tool slugs are prefixed with their toolkit slug, including multi-execute items. */
-function callUsesToolkit(call: ConnectorCall, toolkit: string, toolkits: string[]): boolean {
-  const prefix = `${composioSlugKey(toolkit)}_`;
-  const tools = Array.isArray(call.args?.tools) ? call.args.tools : [];
-  const slugs = [
-    call.tool,
-    ...tools.map((item) =>
-      item && typeof item === "object" ? (item as { tool_slug?: unknown }).tool_slug : undefined,
-    ),
-  ];
-  return slugs.some((slug) => {
-    if (typeof slug !== "string") return false;
-    const key = composioSlugKey(slug);
-    if (!key.startsWith(prefix)) return false;
-    // A longer connected toolkit owns its tools (e.g. GITHUB_MCP, not GITHUB).
-    return !toolkits.some((candidate) => {
-      const candidatePrefix = `${composioSlugKey(candidate)}_`;
-      return candidatePrefix.length > prefix.length && key.startsWith(candidatePrefix);
-    });
-  });
 }
 
 function accountPinCount(
@@ -602,6 +599,8 @@ export class ComposioConnector implements ComposioProvider {
     return asConnectorTools(tools);
   }
 
+  private readonly prepareFileInputs = composioFileInputs(() => this.sdk());
+
   private readonly accountTools = composioAccountTools(
     (context, app) => this.listAppTools(context, app),
     (context, connection) => this.sessionForExecute(composioOwner(context), [connection]),
@@ -618,10 +617,16 @@ export class ComposioConnector implements ComposioProvider {
         return undefined;
       }
     },
+    (tool, args, context) => this.prepareFileInputs(tool, args, context),
   );
 
-  resolveCall(call: ConnectorCall, context: AdapterContext) {
-    return this.accountTools.resolveCall(call, context);
+  async resolveCall(call: ConnectorCall, context: AdapterContext) {
+    return (
+      (await this.accountTools.resolveCall(call, context)) ??
+      (await resolveComposioAppAction(call, context, async (slug, signal) =>
+        (await this.sdk()).getClient().tools.retrieve(slug, {}, { signal }),
+      ))
+    );
   }
 
   async discoverTools(context: AdapterContext): Promise<ConnectorTool[]> {
@@ -633,8 +638,7 @@ export class ComposioConnector implements ComposioProvider {
   }
 
   private async discoverPersonalTools(context: AdapterContext): Promise<ConnectorTool[]> {
-    const scoped = new Set(scopedAccounts(context).map(({ id }) => id));
-    const connections = connectedComposioConnections(context).filter(({ id }) => !scoped.has(id));
+    const connections = personalSessionConnections(context);
     if (connections.length === 0) return [];
     try {
       const { session } = await this.sessionForExecute(context.userId, connections);
@@ -657,7 +661,12 @@ export class ComposioConnector implements ComposioProvider {
     }
     const executed = [];
     try {
-      const connections = connectedComposioConnections(context);
+      const scopedError = scopedAccountCallError(call, context);
+      if (scopedError) {
+        yield { type: "error", message: scopedError };
+        return;
+      }
+      const connections = personalSessionConnections(context);
       const { session, reconnect, connectedAccounts } = await this.sessionForExecute(
         context.userId,
         connections,
@@ -690,6 +699,10 @@ export class ComposioConnector implements ComposioProvider {
         };
         return;
       }
+      // Every file uploads before any call runs, so a bad path fails the batch without side effects.
+      for (const item of planned) {
+        item.args = await this.prepareFileInputs(item.tool, item.args, context);
+      }
       for (const item of planned) {
         const result = await session.execute(
           item.tool,
@@ -701,7 +714,7 @@ export class ComposioConnector implements ComposioProvider {
           const logIds = collectLogIds(executed);
           yield {
             type: "error",
-            message: withSharedAccessHint(
+            message: withRecoveryHint(
               sanitizeIntegrationError(
                 composioResultError(result.error || `${item.tool} failed`, result.data),
               ),
@@ -721,7 +734,11 @@ export class ComposioConnector implements ComposioProvider {
       yield {
         type: "result",
         data: {
-          data: sanitizePayload(result.data),
+          data: sanitizePayload(
+            planned.every(({ tool }) => returnsToolSchemas(tool))
+              ? withComputerFileInputs(result.data)
+              : result.data,
+          ),
           logId,
           ...(logIds.length > 1 ? { logIds: logIds.slice(1).map((id) => ({ logId: id })) } : {}),
         },
@@ -730,7 +747,7 @@ export class ComposioConnector implements ComposioProvider {
       const logIds = collectLogIds(executed);
       yield {
         type: "error",
-        message: withSharedAccessHint(sanitizeIntegrationError(error)),
+        message: withRecoveryHint(sanitizeIntegrationError(error)),
         ...(logIds.length > 0 ? { logIds } : {}),
       };
     }
@@ -968,18 +985,4 @@ function isComposioNotFoundError(error: unknown): boolean {
   if (!error || typeof error !== "object") return false;
   const candidate = error as { status?: unknown; statusCode?: unknown };
   return candidate.status === 404 || candidate.statusCode === 404;
-}
-
-function connectedComposioConnections(context: AdapterContext): ConnectedConnector[] {
-  return (
-    context.connectedConnections?.filter(
-      (connection) => connection.connectorId === "composio" && !connection.organizationId,
-    ) ??
-    (context.connectedProviders ?? []).map((externalId) => ({
-      id: `legacy:${externalId}`,
-      connectorId: "composio",
-      externalId,
-      displayName: externalId,
-    }))
-  );
 }

@@ -7,10 +7,6 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { SidebarHeader } from "./sidebar-header";
 
-vi.mock("@lingui/react/macro", () => ({
-  useLingui: () => ({ t: (parts: TemplateStringsArray) => parts.join("") }),
-  Trans: ({ children }: { children: ReactNode }) => children,
-}));
 vi.mock("../../../components/IconTooltip", () => ({
   IconTooltip: ({ children }: { children: ReactNode }) => children,
 }));
@@ -48,6 +44,7 @@ function renderHeader(mini = false) {
         setMobileSidebarOpen={noop}
         setPanel={noop}
         navigate={noop}
+        openNewSection={noop}
         setNewSpaceOpen={noop}
         openAgentImport={noop}
         setCreateBotOpen={noop}
@@ -68,7 +65,7 @@ it.each([
   expect(leadingActions.firstElementChild?.getAttribute("aria-label")).toBe("Minimize bots");
 
   const miniHeader = renderHeader(true);
-  expect(miniHeader.classList).toContain("pt-2");
+  expect(miniHeader.classList).toContain("pt-0.5");
   expect(miniHeader.classList).not.toContain("pt-5");
 });
 

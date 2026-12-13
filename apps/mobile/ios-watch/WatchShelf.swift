@@ -1,3 +1,4 @@
+import AppIntents
 import Foundation
 import SwiftUI
 
@@ -56,6 +57,27 @@ enum WatchShelf {
       let id = items.first(where: { $0.name == "id" })?.value
     else { return nil }
     return (kind, id)
+  }
+}
+
+struct ChatEntity: AppEntity {
+  static let typeDisplayRepresentation: TypeDisplayRepresentation = "Bot"
+  static let defaultQuery = ChatEntityQuery()
+  let chat: WatchShelfChat
+
+  var id: String { chat.id }
+  var displayRepresentation: DisplayRepresentation {
+    DisplayRepresentation(title: "\(chat.name)", subtitle: chat.space.map { "\($0)" })
+  }
+}
+
+struct ChatEntityQuery: EntityQuery {
+  func entities(for identifiers: [String]) async throws -> [ChatEntity] {
+    WatchShelf.load().filter { identifiers.contains($0.id) }.map(ChatEntity.init)
+  }
+
+  func suggestedEntities() async throws -> [ChatEntity] {
+    WatchShelf.load().map(ChatEntity.init)
   }
 }
 
