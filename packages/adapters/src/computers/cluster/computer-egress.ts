@@ -1,6 +1,6 @@
 import type { ComputerRef } from "@rakazo/adapter-kit";
 import type { EgressDestination } from "@rakazo/contracts";
-import { EgressDestinationSchema, isEgressIpv4 } from "@rakazo/contracts";
+import { EgressDestinationSchema, isEgressIpv4, MAX_EGRESS_GRANTS } from "@rakazo/contracts";
 import { ACTIVE_RUN_STATUSES, ClientError } from "@rakazo/core";
 import type { Computer, ComputerEgressGrant, PrismaClient, SandboxHost } from "@rakazo/db";
 import { isUniqueViolation, readJsonColumn, runAsSystem } from "@rakazo/db";
@@ -94,21 +94,29 @@ export async function syncComputerEgress(
   const computer = await loadPlaced(deps.prisma, computerId);
   const ref = started ?? (computer.providerRef ? toComputerRef(computer) : undefined);
   if (!ref) return undefined;
-  const grants = await runAsSystem("read live egress grants", () =>
-    deps.prisma.computerEgressGrant.findMany({
+  const { revision, grants } = await runAsSystem("read live egress grants", async () => {
+    // Taken before the read, from the one clock every process shares: a policy read after a
+    // revoke always carries a later revision than one read before it.
+    const [clock] = await deps.prisma.$queryRaw<{ micros: bigint }[]>`
+      SELECT (extract(epoch FROM clock_timestamp()) * 1000000)::bigint AS micros`;
+    const grants = await deps.prisma.computerEgressGrant.findMany({
       where: liveGrantsWhere(computer.id),
       orderBy: { createdAt: "asc" },
-    }),
-  );
+    });
+    return { revision: Number(clock!.micros), grants };
+  });
   const provider = await deps.hosts.forHost(computer.host!);
   return provider.setEgress(
     ref,
-    grants.map((grant) => ({
-      id: grant.id,
-      destinations: grantDestinations(grant),
-      expiresAt: grant.expiresAt.toISOString(),
-      ...(grant.dns ? { dns: true } : {}),
-    })),
+    {
+      revision,
+      grants: grants.map((grant) => ({
+        id: grant.id,
+        destinations: grantDestinations(grant),
+        expiresAt: grant.expiresAt.toISOString(),
+        ...(grant.dns ? { dns: true } : {}),
+      })),
+    },
     clusterContext(computer, "computer.egress.sync"),
   );
 }
@@ -138,6 +146,15 @@ export async function allowComputerEgress(
   const ttl = clampTtl(input.ttlSeconds);
   const computer = await loadPlaced(deps.prisma, input.computerId);
   const { grant, created } = await runAsSystem("open computer egress", async () => {
+    // A host applies at most this many at once; queuing more would refuse them all.
+    const live = await deps.prisma.computerEgressGrant.count({
+      where: liveGrantsWhere(computer.id),
+    });
+    if (live >= MAX_EGRESS_GRANTS)
+      throw new ClientError(
+        "CONFLICT",
+        `A computer holds at most ${MAX_EGRESS_GRANTS} grants; revoke one first.`,
+      );
     try {
       const grant = await deps.prisma.computerEgressGrant.create({
         data: {
@@ -233,8 +250,7 @@ export async function revokeComputerEgress(
     }
     return grants;
   });
-  // Sent even when nothing was live here, so a host holding stale rules is brought back.
-  await syncComputerEgress(deps, computer.id);
+  // Recorded before the host is told: the grants are closed on record even if it is down.
   if (closing.length) {
     await recordClusterEvent(deps.prisma, {
       action: "egress.revoked",
@@ -248,6 +264,8 @@ export async function revokeComputerEgress(
       facts: { grantIds: closing.map((grant) => grant.id), reason: input.reason },
     });
   }
+  // Sent even when nothing was live here, so a host holding stale rules is brought back.
+  await syncComputerEgress(deps, computer.id);
   return closing.length;
 }
 
@@ -341,6 +359,8 @@ export async function observeComputerEgressIp(
   const url = new URL(input.echoUrl);
   if (url.protocol !== "http:" && url.protocol !== "https:")
     throw new ClientError("BAD_REQUEST", "The echo URL must use http or https.");
+  if (url.username || url.password || url.search)
+    throw new ClientError("BAD_REQUEST", "The echo URL takes no credentials or query.");
   const computer = await loadPlaced(deps.prisma, input.computerId);
   if (!computer.providerRef) throw new ClientError("CONFLICT", "The computer has not started.");
   const provider = await deps.hosts.forHost(computer.host!);
@@ -371,7 +391,7 @@ export async function observeComputerEgressIp(
     computerId: computer.id,
     egressIp: address,
     actor: input.actor,
-    facts: { echoUrl: url.toString(), previous: computer.egressIp },
+    facts: { echo: url.origin, previous: computer.egressIp },
   });
   return address;
 }

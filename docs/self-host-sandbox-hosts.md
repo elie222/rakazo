@@ -28,7 +28,17 @@ Keep port 7091 on a private network (a tailnet or a VPN). It must never face the
 
 ## Stand up a host
 
-On the host, with Docker installed:
+The stack runs the `supervisor` and `egress-gate` images. Build them from a checkout of this
+repository on a machine of the host's architecture, and copy them to the host if you built them
+elsewhere:
+
+```bash
+docker build -t rakazo/supervisor:local -f infra/sandboxes/supervisor/Dockerfile .
+docker build -t rakazo/egress-gate:local infra/sandboxes/egress-gate
+docker save rakazo/supervisor:local rakazo/egress-gate:local | ssh host 'docker load'
+```
+
+Then, on the host:
 
 ```bash
 mkdir -p ~/rakazo-sandbox-host && cd ~/rakazo-sandbox-host
@@ -38,18 +48,15 @@ cat > sandbox-host.env <<EOF
 SANDBOX_HOST_ADDRESS=<the host's private address>
 SANDBOX_SUPERVISOR_TOKEN=$(openssl rand -hex 32)
 EOF
-docker compose -f docker-compose.sandbox-host.yml --env-file sandbox-host.env up -d
+docker compose -f docker-compose.sandbox-host.yml --env-file sandbox-host.env up -d --no-build
 ```
-
-Build the `supervisor` and `egress-gate` images from this repository (`docker compose ... build`) or
-load them from a machine of the same architecture.
 
 Then register it with the control plane, passing the token on stdin so it never appears in a
 process list or shell history:
 
 ```bash
 ssh host 'grep ^SANDBOX_SUPERVISOR_TOKEN= ~/rakazo-sandbox-host/sandbox-host.env | cut -d= -f2-' \
-  | docker compose exec -T api node dist/cli/admin.js cluster host add host-1 http://<address>:7091 site=lab --token-stdin
+  | docker compose exec -T api node dist/cli/admin.js cluster host add host-1 http://<address>:7091 --token-stdin
 ```
 
 The token is stored encrypted, like other deployment secrets.

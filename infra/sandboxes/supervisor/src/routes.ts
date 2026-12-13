@@ -155,12 +155,7 @@ app.use("*", async (c, next) => {
   await next();
 });
 
-/** Changes on every start, so a control plane can tell this process restarted and resend state. */
-const BOOT_ID = randomUUID();
-
-app.get("/health", (c) =>
-  c.json({ ok: true, image: COMPUTER_IMAGE, bootId: BOOT_ID, egress: computerEgressMode }),
-);
+app.get("/health", (c) => c.json({ ok: true, image: COMPUTER_IMAGE, egress: computerEgressMode }));
 app.get("/diagnostics/egress", (c) => c.text(computerEgressReport()));
 
 app.use("/computers", limitSupervisorRequestBody);
@@ -1208,9 +1203,9 @@ app.put("/computers/:id/egress", async (c) => {
     return c.json({ error: "egress is not governed on this host" }, 409);
   try {
     if (!botId) throw new ComputerIdentityError("missing computer identity");
-    const { grants } = EgressPolicySchema.parse(await c.req.json());
+    const { grants, revision } = EgressPolicySchema.parse(await c.req.json());
     await managedContainer(id, botId, spaceId);
-    return c.json(await setComputerEgress(botId, grants));
+    return c.json(await setComputerEgress(botId, grants, revision));
   } catch (error) {
     if (error instanceof z.ZodError) return c.json({ error: "invalid egress policy" }, 400);
     if (error instanceof ComputerIdentityError)

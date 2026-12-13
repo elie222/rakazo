@@ -33,6 +33,8 @@ interface ComputerPolicy {
 }
 
 const policies = new Map<string, ComputerPolicy>();
+/** The newest policy revision applied per computer since this process started. */
+const revisions = new Map<string, number>();
 let gateChain = Promise.resolve();
 
 /** One rule change at a time: each rebuilds a chain from the state the previous one left. */
@@ -166,9 +168,17 @@ export function ensureComputerEgressChain(botId: string) {
   });
 }
 
-/** Replaces a computer's grants with these, resolving any names now. */
-export function setComputerEgress(botId: string, grants: EgressGrant[]) {
+/**
+ * Replaces a computer's grants with these, resolving any names now. A policy older than one
+ * already applied changes nothing: it was read before a change the newer one carries.
+ */
+export function setComputerEgress(botId: string, grants: EgressGrant[], revision?: number) {
   return serialized(async () => {
+    const bridge = computerBridgeNameFor(botId);
+    const newest = revisions.get(botId);
+    if (revision !== undefined && newest !== undefined && revision < newest)
+      return { bridge, chain: computerChainFor(bridge), grants: [], stale: true };
+    if (revision !== undefined) revisions.set(botId, revision);
     const live = grants.filter((grant) => Date.parse(grant.expiresAt) > Date.now());
     const policy = {
       grants: live,
@@ -211,6 +221,7 @@ export function readComputerEgress(botId: string) {
 export function removeComputerEgress(botId: string) {
   return serialized(async () => {
     policies.delete(botId);
+    revisions.delete(botId);
     const chain = computerChainFor(computerBridgeNameFor(botId));
     const chains = await computerChains();
     if (!chains.includes(chain)) return;

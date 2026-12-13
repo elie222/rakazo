@@ -9,7 +9,6 @@ CREATE TABLE "sandbox_hosts" (
   "status" TEXT NOT NULL DEFAULT 'unknown',
   "statusAt" TIMESTAMP(3),
   "lastError" TEXT,
-  "bootId" TEXT,
   "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   "updatedAt" TIMESTAMP(3) NOT NULL,
   CONSTRAINT "sandbox_hosts_pkey" PRIMARY KEY ("id")

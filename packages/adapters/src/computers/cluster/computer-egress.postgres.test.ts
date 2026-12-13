@@ -69,10 +69,10 @@ describePostgres("governed computer egress (PostgreSQL)", () => {
   beforeEach(async () => {
     setEgress.mockReset();
     setEgress.mockImplementation(
-      async (_ref, grants: Array<{ id: string; expiresAt: string }>) => ({
+      async (_ref, policy: { grants: Array<{ id: string; expiresAt: string }> }) => ({
         bridge: "b",
         chain: "c",
-        grants: grants.map((grant) => ({ ...grant, addresses: [] })),
+        grants: policy.grants.map((grant) => ({ ...grant, addresses: [] })),
       }),
     );
     await prisma.computerEgressGrant.deleteMany({ where: { computerId } });
@@ -98,6 +98,22 @@ describePostgres("governed computer egress (PostgreSQL)", () => {
 
     await revokeComputerEgress(deps(), { computerId, grantId: first.grant.id, actor: "test" });
     await expect(open({ effectId })).rejects.toThrow(/already closed/);
+  });
+
+  it("sends each policy with a later revision than the last, and caps live grants", async () => {
+    await open();
+    await open();
+    const [first, second] = setEgress.mock.calls.map((call) => call[1].revision as number);
+    expect(second).toBeGreaterThan(first!);
+    await prisma.computerEgressGrant.createMany({
+      data: Array.from({ length: 30 }, () => ({
+        computerId,
+        destinations: [{ host: "203.0.113.9" }],
+        expiresAt: new Date(Date.now() + 60_000),
+        source: "operator",
+      })),
+    });
+    await expect(open()).rejects.toThrow(/at most 32 grants/);
   });
 
   it("takes a grant back when the host refuses it", async () => {

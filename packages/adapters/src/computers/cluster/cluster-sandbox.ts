@@ -107,8 +107,16 @@ export class ClusterSandbox implements SandboxProvider {
   }
 
   async provision(request: Parameters<SandboxProvider["provision"]>[0], context: AdapterContext) {
-    if (!(await this.placement(request.botId))) return this.inner.provision(request, context);
+    const host = await this.placement(request.botId);
+    if (!host) return this.inner.provision(request, context);
     const provider = await this.hostProvider(request.botId);
+    // Asked now, not from the last health check: a computer never starts on a host that has
+    // stopped governing egress since.
+    const { error } = await this.hosts.check(host);
+    if (error)
+      throw new SandboxUnavailableError({
+        cause: new Error(`sandbox host ${host.name}: ${error}`),
+      });
     const ref = await provider.provision(
       {
         ...request,

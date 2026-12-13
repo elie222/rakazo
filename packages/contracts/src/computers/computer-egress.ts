@@ -47,8 +47,16 @@ const EgressGrantSchema = z.object({
   dns: z.boolean().optional(),
 });
 
+/** The most grants a computer holds at once. */
+export const MAX_EGRESS_GRANTS = 32;
+
 export const EgressPolicySchema = z.object({
-  grants: z.array(EgressGrantSchema).max(32),
+  grants: z.array(EgressGrantSchema).max(MAX_EGRESS_GRANTS),
+  /**
+   * When the control plane read this policy (database clock, microseconds). A host keeps the
+   * newest it has applied, so a policy read before a revoke cannot land after it and reopen it.
+   */
+  revision: z.number().int().nonnegative().optional(),
 });
 
 export type EgressDestination = z.infer<typeof EgressDestinationSchema>;

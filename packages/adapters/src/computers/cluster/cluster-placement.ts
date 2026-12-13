@@ -22,7 +22,9 @@ interface PlacementDeps {
   hosts: SandboxHostClients;
 }
 
-async function assertIdle(prisma: PrismaClient, botId: string) {
+async function assertIdle(prisma: PrismaClient, botId: string, computer: Computer | null) {
+  if (computer?.state === "booting" || computer?.state === "suspending")
+    throw new ClientError("CONFLICT", "The bot's computer is starting or stopping; try again.");
   const active = await prisma.run.findFirst({
     where: { botId, status: { in: [...ACTIVE_RUN_STATUSES] }, ...computerUsingRuns() },
     select: { id: true },
@@ -35,7 +37,8 @@ async function assertIdle(prisma: PrismaClient, botId: string) {
  * on a host that is down is left there: moving off a dead host is when placement matters most.
  */
 async function releaseMachine(deps: PlacementDeps, computer: Computer, hostDown: boolean) {
-  if (!computer.providerRef) return false;
+  // A computer imported from another deployment names a machine on hosts this one never had.
+  if (!computer.providerRef || (computer.kind === CLUSTER_KIND && !computer.hostId)) return false;
   const destroying = deps.sandbox.destroy(
     toComputerRef(computer),
     clusterContext(computer, "computer.placement"),
@@ -66,7 +69,6 @@ export async function placeBot(
       current.hostId === host.id
     )
       return { computerId: current.id, changed: false };
-    await assertIdle(deps.prisma, bot.id);
 
     // The bot's own computer: the one it has, or the one a dedicated bot of its key would get.
     const own =
@@ -82,6 +84,7 @@ export async function placeBot(
               }),
             },
           });
+    await assertIdle(deps.prisma, bot.id, own);
     const previousHost = own?.hostId
       ? await deps.prisma.sandboxHost.findUnique({ where: { id: own.hostId } })
       : null;

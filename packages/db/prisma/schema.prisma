@@ -2595,8 +2595,6 @@ model SandboxHost {
   status        String     @default("unknown")
   statusAt      DateTime?
   lastError     String?
-  /// The supervisor process last seen; a new one has lost what it held in memory.
-  bootId        String?
   createdAt     DateTime   @default(now())
   updatedAt     DateTime   @updatedAt
   computers     Computer[]

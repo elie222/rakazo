@@ -18,7 +18,6 @@ export type HostSecrets = Pick<SecretStore, "put" | "load">;
 const HOST_NAME = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
 const HEALTH_TIMEOUT_MS = 5_000;
 const SupervisorHealthSchema = z.object({
-  bootId: z.string().optional(),
   egress: z.string().optional(),
 });
 
@@ -64,7 +63,7 @@ function sandboxHostView(host: SandboxHost & { _count?: { computers: number } })
 
 /** Adds a host, or changes one with the same name. A changed URL or token takes effect at once. */
 export async function registerSandboxHost(
-  deps: { prisma: PrismaClient; secrets: HostSecrets },
+  deps: { prisma: PrismaClient; secrets: Pick<SecretStore, "put" | "delete" | "isRemote"> },
   input: SandboxHostInput,
   actor: string,
 ) {
@@ -74,7 +73,7 @@ export async function registerSandboxHost(
       "A host name is lowercase letters, digits and dashes, at most 63 characters.",
     );
   const supervisorUrl = assertSupervisorUrl(input.supervisorUrl);
-  return runAsSystem("an operator registers a sandbox host", async () => {
+  const { host, retired } = await runAsSystem("an operator registers a sandbox host", async () => {
     const existing = await deps.prisma.sandboxHost.findUnique({ where: { name: input.name } });
     if (!existing && !input.token)
       throw new ClientError("BAD_REQUEST", "A new host needs its supervisor token.");
@@ -104,8 +103,16 @@ export async function registerSandboxHost(
       actor,
       facts: { supervisorUrl, tokenChanged: Boolean(input.token) },
     });
-    return host;
+    const retired = existing?.tokenCipher !== tokenCipher ? existing?.tokenCipher : undefined;
+    return { host, retired };
   });
+  // A replaced token kept in a remote store is deleted there; an inline one went with the row.
+  if (retired && deps.secrets.isRemote(retired))
+    await bestEffort(
+      "delete a sandbox host's replaced token",
+      deps.secrets.delete(retired, host.id),
+    );
+  return host;
 }
 
 export async function listSandboxHosts(prisma: PrismaClient) {
@@ -173,13 +180,13 @@ export class SandboxHostClients {
   }
 
   /** Whether the host's supervisor takes this deployment's token and governs egress. */
-  async check(host: SandboxHost): Promise<{ error?: string; bootId?: string }> {
+  async check(host: SandboxHost): Promise<{ error?: string }> {
     try {
       const health = await fetch(`${host.supervisorUrl}/health`, {
         signal: AbortSignal.timeout(HEALTH_TIMEOUT_MS),
       });
       if (!health.ok) return { error: `the supervisor answered ${health.status}` };
-      const { bootId, egress } = SupervisorHealthSchema.parse(await health.json());
+      const { egress } = SupervisorHealthSchema.parse(await health.json());
       if (egress !== "governed")
         return {
           error: "the supervisor does not govern egress (SANDBOX_COMPUTER_EGRESS=governed)",
@@ -191,7 +198,7 @@ export class SandboxHostClients {
       });
       if (authed.status === 401) return { error: "the supervisor refused this deployment's token" };
       if (!authed.ok) return { error: `the supervisor answered ${authed.status}` };
-      return { bootId };
+      return {};
     } catch (error) {
       return {
         error: `the supervisor is unreachable: ${error instanceof Error ? error.message : String(error)}`,

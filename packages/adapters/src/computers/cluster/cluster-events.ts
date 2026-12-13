@@ -80,9 +80,9 @@ export async function servedBot(prisma: Pick<PrismaClient, "bot">, computer: Pic
 
 /** The context for work the control plane does on a placed computer, on no one's behalf. */
 export function clusterContext(computer: Pick<Computer, "userId" | "spaceId">, operation: string) {
-  return createAdapterContext(
-    { userId: computer.userId, spaceId: computer.spaceId },
-    "",
-    operation,
-  );
+  return {
+    ...createAdapterContext({ userId: computer.userId, spaceId: computer.spaceId }, "", operation),
+    // A host call that hangs must not hold up the rest of the fleet's upkeep.
+    signal: AbortSignal.timeout(60_000),
+  };
 }

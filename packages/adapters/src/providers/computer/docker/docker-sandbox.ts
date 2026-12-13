@@ -698,11 +698,15 @@ export class DockerSandboxProvider implements SandboxProvider {
   }
 
   /** Replaces a governed computer's egress grants on its host (supervisor governed-egress.ts). */
-  async setEgress(computer: ComputerRef, grants: EgressGrant[], context: AdapterContext) {
+  async setEgress(
+    computer: ComputerRef,
+    policy: { grants: EgressGrant[]; revision: number },
+    context: AdapterContext,
+  ) {
     const res = await this.send(`/computers/${encodeURIComponent(computer.id)}/egress`, {
       method: "PUT",
       headers: { ...this.headers(context, computer.botId), "content-type": "application/json" },
-      body: JSON.stringify({ grants }),
+      body: JSON.stringify(policy),
       signal: context.signal,
     });
     if (!res.ok) {
