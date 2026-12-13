@@ -933,7 +933,6 @@ export async function selectRunTools(
     run.trigger === "created"
       ? strategicBuiltins
       : [...strategicBuiltins, ...strategicConnectorTools];
-  // Reasons come from the bot's own settings, not the handoff_to_bot entry added above.
   const unavailableToolReasons = unavailableBuiltinToolReasons(
     {
       groupId: conversationThread.groupId,
