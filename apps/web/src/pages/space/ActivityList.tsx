@@ -245,7 +245,8 @@ function ActivityFilters({
   filters: ActivityListFilters;
   onChange: (next: ActivityListFilters) => void;
 }) {
-  const { t } = useLingui();
+  const { t, i18n } = useLingui();
+  const day = (isoDate: string) => i18n.date(`${isoDate}T00:00:00`, { dateStyle: "medium" });
   const statusId = useId();
   const fromId = useId();
   const toId = useId();
@@ -335,13 +336,13 @@ function ActivityFilters({
           ) : null}
           {filters.dateRange.from ? (
             <FilterChip
-              label={t`From ${filters.dateRange.from}`}
+              label={t`From ${day(filters.dateRange.from)}`}
               onClear={() => onChange(clearActivityFilterField(filters, "from"))}
             />
           ) : null}
           {filters.dateRange.to ? (
             <FilterChip
-              label={t`To ${filters.dateRange.to}`}
+              label={t`To ${day(filters.dateRange.to)}`}
               onClear={() => onChange(clearActivityFilterField(filters, "to"))}
             />
           ) : null}
