@@ -28,7 +28,7 @@ import { BotProfileMenu, botActionsMenuItem } from "./bot-actions-menu";
 export function useBotProfileActions(
   botId: string,
   name: string,
-  shareable = false,
+  { shareable = false, canManageAccess = true, canClear = true } = {},
 ): BotProfileAction[] {
   const { t } = useLingui();
   const router = useRouter();
@@ -80,43 +80,57 @@ export function useBotProfileActions(
           },
         ]
       : []),
-    {
-      id: "archive",
-      text: t`Archive`,
-      icon: "archivebox",
-      onPress: () =>
-        void archiveBot(botId)
-          .then(leave)
-          .catch((error) => Alert.alert(t`Could not archive bot`, errorText(error, t`Try again.`))),
-    },
+    ...(canManageAccess
+      ? [
+          {
+            id: "archive",
+            text: t`Archive`,
+            icon: "archivebox",
+            onPress: () =>
+              void archiveBot(botId)
+                .then(leave)
+                .catch((error) =>
+                  Alert.alert(t`Could not archive bot`, errorText(error, t`Try again.`)),
+                ),
+          } satisfies BotProfileAction,
+        ]
+      : []),
     // Destructive actions sit together at the end.
-    {
-      id: "clear",
-      text: t`Clear conversation`,
-      icon: "eraser",
-      destructive: true,
-      onPress: () => confirmClearConversation(botId),
-    },
-    {
-      id: "delete",
-      text: t`Delete`,
-      icon: "trash",
-      destructive: true,
-      onPress: () => {
-        const confirmation = beginDelete();
-        if (!confirmation) return;
-        void confirmDeleteBot(
-          { id: botId, name },
-          (removedGroupIds, recoveryContext) => {
-            notifyArchivedChatsChanged();
-            void leaveDeletedChat(botId, removedGroupIds, recoveryContext);
-          },
-          confirmation.current,
-          undefined,
-          confirmation.finish,
-        );
-      },
-    },
+    ...(canClear
+      ? [
+          {
+            id: "clear",
+            text: t`Clear conversation`,
+            icon: "eraser",
+            destructive: true,
+            onPress: () => confirmClearConversation(botId),
+          } satisfies BotProfileAction,
+        ]
+      : []),
+    ...(canManageAccess
+      ? [
+          {
+            id: "delete",
+            text: t`Delete`,
+            icon: "trash",
+            destructive: true,
+            onPress: () => {
+              const confirmation = beginDelete();
+              if (!confirmation) return;
+              void confirmDeleteBot(
+                { id: botId, name },
+                (removedGroupIds, recoveryContext) => {
+                  notifyArchivedChatsChanged();
+                  void leaveDeletedChat(botId, removedGroupIds, recoveryContext);
+                },
+                confirmation.current,
+                undefined,
+                confirmation.finish,
+              );
+            },
+          } satisfies BotProfileAction,
+        ]
+      : []),
   ];
 }
 
