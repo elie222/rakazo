@@ -1,16 +1,13 @@
 import type { PageImages } from "@rakazo/contracts";
 import { PAGE_IMAGE_NAME, PAGE_IMAGES_MAX } from "@rakazo/contracts";
-import {
-  inferAttachmentMimeType,
-  resolveActionApprovalDetail,
-  siteAlwaysAllowed,
-} from "@rakazo/core";
+import { resolveActionApprovalDetail, siteAlwaysAllowed } from "@rakazo/core";
 import { normalizedHttpUrl, urlSite } from "@rakazo/core/egress";
 import type { Prisma } from "@rakazo/db";
 import { pageImagesNamedIn } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import { MAX_FETCH_URL_LENGTH } from "../../approvals/approval-ask.js";
 import { resolveBotWorkspacePath } from "../../computers/screens/computer-support.js";
+import { detectImageMimeType } from "../../media/image-mime-type.js";
 import type { EncodedPageImage } from "../../pages/page-image.js";
 import {
   encodePageImage,
@@ -125,7 +122,8 @@ export async function chatOrComputerFile(
       context,
       { maxBytes: PAGE_IMAGE_SOURCE_MAX_BYTES },
     );
-    return { bytes, mimeType: inferAttachmentMimeType(source) };
+    // A file on the computer is named by the bot, so its kind is read from its bytes.
+    return { bytes, mimeType: detectImageMimeType(bytes) ?? null };
   } catch {
     return "could not read a chat file with that artifactId or a computer file at that path";
   }

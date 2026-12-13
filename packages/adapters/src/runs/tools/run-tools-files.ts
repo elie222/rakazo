@@ -254,9 +254,7 @@ function namedSourceImages(
 ): Promise<MediaSourceImage[]> {
   return editableImages(
     sources.map((source, index) => async () => {
-      const file = await chatOrComputerFile(ctx, call, source).catch((cause: unknown) => {
-        throw new UnreadablePictureError({ cause }, `Picture ${index + 1} could not be read.`);
-      });
+      const file = await chatOrComputerFile(ctx, call, source);
       if (typeof file === "string")
         throw new UnreadablePictureError({}, `Picture ${index + 1}: ${file}.`);
       if (!file.mimeType || !isAttachmentImageMimeType(file.mimeType))
