@@ -113,20 +113,24 @@ function deliveryRoot(id: string, nonce: string | null | undefined) {
 
 /** Check the message itself and the inputs of the run that wrote a reply.
  * A queued input's own runId can point to unrelated work that was busy at delivery. */
-export function siblingDeliverySql(delivery: InboundDeliveryScope) {
+export function siblingDeliverySql(
+  delivery: InboundDeliveryScope,
+  row: "message" | "run" = "message",
+) {
+  const runId =
+    row === "run" ? Prisma.sql`r.id` : Prisma.sql`CASE WHEN m.role = 'bot' THEN m."runId" END`;
+  const threadId = row === "run" ? Prisma.sql`r."threadId"` : Prisma.sql`m."threadId"`;
   return Prisma.sql`EXISTS (
     SELECT 1 FROM (
-      SELECT m.id
-      UNION ALL SELECT r."sourceMessageId" FROM runs r
-        WHERE m.role = 'bot' AND r.id = m."runId"
-      UNION ALL SELECT s."messageId" FROM steering_messages s
-        WHERE m.role = 'bot' AND s."runId" = m."runId"
+      ${row === "message" ? Prisma.sql`SELECT m.id UNION ALL` : Prisma.empty}
+      SELECT origin."sourceMessageId" AS id FROM runs origin WHERE origin.id = ${runId}
+      UNION ALL SELECT s."messageId" FROM steering_messages s WHERE s."runId" = ${runId}
       UNION ALL SELECT linked.id FROM messages linked
-        WHERE m.role = 'bot' AND linked."runId" = m."runId" AND linked.role = 'user'
+        WHERE linked."runId" = ${runId} AND linked.role = 'user'
           AND NOT EXISTS (SELECT 1 FROM steering_messages waiting
-            WHERE waiting."messageId" = linked.id AND waiting."runId" IS DISTINCT FROM m."runId")
+            WHERE waiting."messageId" = linked.id AND waiting."runId" IS DISTINCT FROM ${runId})
     ) inputs JOIN messages source ON source.id = inputs.id
-    WHERE source."threadId" = m."threadId" AND source."authorUserId" IS NULL
+    WHERE source."threadId" = ${threadId} AND source."authorUserId" IS NULL
       AND source.id NOT IN (${Prisma.join(delivery.sources)})
       AND (${Prisma.join(
         delivery.roots.map(

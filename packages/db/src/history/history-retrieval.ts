@@ -731,6 +731,17 @@ export async function readHistory(
   const anchoredRunIds = rows.flatMap((row) =>
     row.role === "bot" && row.runId ? [row.runId] : [],
   );
+  // A visible input can share a continuation with a sibling group. Check the
+  // whole run before pagination, even when there is no reply to anchor its files.
+  const sourceIds = rows.map((row) => row.id);
+  const bySource: Prisma.RunWhereInput = { sourceMessageId: { in: sourceIds } };
+  if (scope.inboundDelivery && sourceIds.length) {
+    const allowed = await prisma.$queryRaw<{ id: string }[]>`
+      SELECT r.id FROM runs r
+      WHERE r."threadId" = ${scope.threadId} AND r."sourceMessageId" IN (${Prisma.join(sourceIds)})
+        AND NOT ${siblingDeliverySql(scope.inboundDelivery, "run")}`;
+    bySource.id = { in: allowed.map((run) => run.id) };
+  }
   // Source-less background runs require an authorized surviving output anchor.
   const runRows = await prisma.run.findMany({
     where: {
@@ -762,7 +773,7 @@ export async function readHistory(
               },
             ],
           }),
-      OR: [{ sourceMessageId: { in: rows.map((row) => row.id) } }, { id: { in: anchoredRunIds } }],
+      OR: [bySource, { id: { in: anchoredRunIds } }],
     },
     select: {
       id: true,

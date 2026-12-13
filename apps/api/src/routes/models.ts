@@ -128,12 +128,12 @@ export function modelsRoutes(ctx: RouterContext) {
     modelRoleCatalog,
     authed,
   } = ctx;
+  const publishPreferences = (userId: string) =>
+    deps.events?.publishSpaceChange?.(accountPreferencesChangesScope(userId), "preferences");
   const signalConnectionChange = (userId: string) =>
     bestEffort(
       "signal a model connection change",
-      Promise.resolve().then(() =>
-        deps.events?.publishSpaceChange?.(accountPreferencesChangesScope(userId), "preferences"),
-      ),
+      Promise.resolve().then(() => publishPreferences(userId)),
     );
   const validateRoleChoices: RouterContext["validateRoleChoices"] = (...args) =>
     ctx.validateRoleChoices(...args).catch((error: unknown) => {
@@ -249,10 +249,7 @@ export function modelsRoutes(ctx: RouterContext) {
         );
         // The save may have replaced this Space's organization model.
         if (role === "main" && primary !== undefined)
-          await deps.events?.publishSpaceChange?.(
-            accountPreferencesChangesScope(context.actor.userId),
-            "preferences",
-          );
+          await publishPreferences(context.actor.userId);
         return withImageInput(context.actor, role, { ...settings, ...deployment }, reads);
       }),
       replaceFallback: authed.models.replaceFallback.handler(async ({ context, input }) => {
@@ -272,10 +269,7 @@ export function modelsRoutes(ctx: RouterContext) {
           role,
           { replaceFallback: { key, choice } },
         );
-        await deps.events?.publishSpaceChange?.(
-          accountPreferencesChangesScope(actor.userId),
-          "preferences",
-        );
+        await publishPreferences(actor.userId);
         return { ok: true as const };
       }),
       media: authed.models.media.handler(async ({ context, input }) => {
@@ -335,10 +329,7 @@ export function modelsRoutes(ctx: RouterContext) {
           "main",
           { backups },
         );
-        await deps.events?.publishSpaceChange?.(
-          accountPreferencesChangesScope(context.actor.userId),
-          "preferences",
-        );
+        await publishPreferences(context.actor.userId);
         return { ok: true as const };
       }),
       connect: authed.models.connect.handler(async ({ context, input }) => {
@@ -351,10 +342,7 @@ export function modelsRoutes(ctx: RouterContext) {
           record(input.provider, { name: "model_connected" });
           await bestEffort(
             "signal a saved model connection",
-            deps.events?.publishSpaceChange?.(
-              accountPreferencesChangesScope(context.actor.userId),
-              "preferences",
-            ),
+            publishPreferences(context.actor.userId),
           );
           return saved;
         } catch (error) {
@@ -871,20 +859,14 @@ export function modelsRoutes(ctx: RouterContext) {
         }).catch((error: unknown) => {
           throw secretStoreOutage(error);
         });
-        await deps.events?.publishSpaceChange?.(
-          accountPreferencesChangesScope(context.actor.userId),
-          "preferences",
-        );
+        await publishPreferences(context.actor.userId);
         return { ok: true as const };
       }),
       saveModelSettings: authed.models.saveModelSettings.handler(async ({ context, input }) => {
         await saveConnectionModelSettings(deps, context.actor, input).catch((error: unknown) => {
           throw secretStoreOutage(error);
         });
-        await deps.events?.publishSpaceChange?.(
-          accountPreferencesChangesScope(context.actor.userId),
-          "preferences",
-        );
+        await publishPreferences(context.actor.userId);
         return { ok: true as const };
       }),
       rename: authed.models.rename.handler(async ({ context, input }) => {
@@ -894,10 +876,7 @@ export function modelsRoutes(ctx: RouterContext) {
         });
         if (renamed.count === 0)
           throw new ORPCError("NOT_FOUND", { message: "Connection not found" });
-        await deps.events?.publishSpaceChange?.(
-          accountPreferencesChangesScope(context.actor.userId),
-          "preferences",
-        );
+        await publishPreferences(context.actor.userId);
         return { ok: true as const };
       }),
       disconnectPreview: authed.models.disconnectPreview.handler(async ({ context, input }) =>

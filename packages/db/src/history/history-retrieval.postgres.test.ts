@@ -164,7 +164,16 @@ postgres("history retrieval (PostgreSQL)", () => {
       INSERT INTO messages VALUES ('new-event','split-chat',8,'user','assigned',NULL,'2026-01-01','[]');
       UPDATE runs SET "sourceMessageId" = 'new-event' WHERE id = 'assigned';
       DELETE FROM steering_messages WHERE "runId" = 'assigned';
+      INSERT INTO artifacts VALUES
+        ('sibling-file','synthetic-space','synthetic-user','synthetic-bot',NULL,'assigned','private.md','text/markdown',10,now()),
+        ('own-file','synthetic-space','synthetic-user','synthetic-bot',NULL,'mine','visible.md','text/markdown',10,now());
     `);
+    const files = async (messageId: string) =>
+      (await readHistory(prisma, target, { messageId, textOffset: 0 })).runs.flatMap((run) =>
+        run.artifacts.map((file) => file.id),
+      );
+    expect(await files("own")).toEqual(["own-file"]);
+    expect(await files("new-event")).toEqual([]);
     expect.soft(ids(await searchHistory(prisma, target, { query: "splitprobe" }))).toEqual(visible);
     const replay = await loadRunHistory(
       prisma,

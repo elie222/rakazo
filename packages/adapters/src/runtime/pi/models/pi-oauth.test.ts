@@ -2603,11 +2603,13 @@ describe("PiOAuthLogins across API processes", () => {
     const starter = apiProcess(store).logins;
     const receiver = apiProcess(store).logins;
     const persist = vi.fn();
+    const beforeCommit = deferred<void>();
     const afterCommit = deferred<void>();
     const saveProfile = vi.fn(
       async (
         connected: (tx: Pick<PrismaClient, "modelOAuthSession">, result: string) => Promise<void>,
       ) => {
+        await beforeCommit.promise;
         await connected(store.prisma, "owner-profile");
         await afterCommit.promise;
         return "owner-profile";
@@ -2635,12 +2637,25 @@ describe("PiOAuthLogins across API processes", () => {
       }
       expect(fixture.secrets.put).not.toHaveBeenCalled();
       await receiver.submit(loginId, member, "owner-code", persist);
+      await vi.waitFor(() => expect(fixture.rows.get(loginId)?.status).toBe("saving"));
+      await expect(receiver.submit(loginId, member, "retry", persist)).resolves.toEqual({
+        ok: true,
+      });
+      await expect(
+        receiver.submit(loginId, { ...member, userId: "other" }, "retry", persist),
+      ).rejects.toThrow();
+      beforeCommit.resolve();
       // The API holding the sign-in may stop immediately after the profile commits.
       await vi.waitFor(() => expect(fixture.rows.get(loginId)?.status).toBe("connected"));
+      await expect(receiver.submit(loginId, member, "retry", persist)).resolves.toEqual({
+        ok: true,
+      });
+      expect(fixture.secrets.put).toHaveBeenCalledOnce();
       expect(saveProfile).toHaveBeenCalledTimes(1);
       expect(persist).not.toHaveBeenCalled();
       expect(await receiver.finish(loginId, member)).toMatchObject({ value: "owner-profile" });
     } finally {
+      beforeCommit.resolve();
       afterCommit.resolve();
       await starter.abortAll();
       await receiver.abortAll();

@@ -217,7 +217,7 @@ type Session<T> = {
 };
 
 type Outcome<T> =
-  | { status: "pending" }
+  | { status: "pending"; savingCli?: boolean }
   | { status: "connected"; provider: string; value: T }
   | { status: "failed"; provider: string; error: string };
 
@@ -570,6 +570,13 @@ export class PiOAuthLogins<T = unknown> {
     if (!session) session = await this.resume(loginId, actor, persist);
     if (!session) {
       const outcome = await this.outcome(loginId, actor);
+      // A different process already accepted the code. Resume polling the same
+      // member's sign-in without submitting a second code or claiming the save.
+      if (
+        (outcome?.status === "pending" && outcome.savingCli) ||
+        (outcome?.status === "connected" && agentCli(outcome.provider)?.signInOwner)
+      )
+        return { ok: true };
       throw new ModelSignInError(outcome?.status === "failed" ? outcome.error : SIGN_IN_NOT_FOUND);
     }
     if (session.error) throw new ModelSignInError(session.error);
@@ -1060,7 +1067,10 @@ export class PiOAuthLogins<T = unknown> {
     if (row.leaseExpiresAt) {
       return row.leaseExpiresAt.getTime() < Date.now()
         ? { status: "failed", provider, error: SIGN_IN_INTERRUPTED }
-        : { status: "pending" };
+        : {
+            status: "pending",
+            savingCli: row.status === "saving" && !!agentCli(provider)?.signInOwner,
+          };
     }
     // A pasted-code sign-in nobody finished in time, on a process that has since stopped.
     return row.createdAt < pastedCodeCutoff()
