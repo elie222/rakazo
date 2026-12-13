@@ -406,7 +406,17 @@ describe("createGroup", () => {
       ],
     };
     const tx = {
-      $queryRaw: vi.fn(),
+      $queryRaw: vi.fn(async (sql: unknown) => {
+        const text = Array.isArray(sql)
+          ? sql.join("?")
+          : String((sql as { sql?: string })?.sql ?? "");
+        return text.includes("FROM bots")
+          ? [
+              { id: "build", access: "space" },
+              { id: "lead", access: "space" },
+            ]
+          : [];
+      }),
       spaceMember: {
         findUnique: vi.fn(async () => ({
           organizationId: "org-1",

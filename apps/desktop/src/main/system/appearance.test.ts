@@ -3,8 +3,11 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { deferred } from "@rakazo/core/test-async";
+import type { BrowserWindow } from "electron";
 import { describe, expect, it, vi } from "vitest";
+import { appWindowTargets, desktop } from "../desktop-state.js";
 import { readUiAppearances, writeUiAppearances } from "../setup/setup-store.js";
+import { commitServerWindow } from "../windows/server-windows.js";
 import { appWindowBackground } from "../windows/window-options.js";
 import type { DesktopAppearancePreference, DesktopThemeTarget } from "./appearance.js";
 import {
@@ -256,6 +259,57 @@ describe("desktop appearance sync", () => {
     // First-run failed switch with no surviving window resets to OS system.
     abandonPendingAppearance(null, theme);
     expect(theme.themeSource).toBe("system");
+  });
+
+  it("keeps System tied to the OS when another server chooses dark and regains focus", async () => {
+    const theme = createFakeTheme(false);
+    const system = "https://system.example";
+    const dark = "https://dark.example";
+    startDesktopAppearance({ [dark]: "dark" }, theme);
+    function open(url: string) {
+      const events = Object.assign(new EventEmitter(), {
+        webContents: {},
+        isDestroyed: () => false,
+      });
+      const win = events as unknown as BrowserWindow;
+      desktop.mainWindow = win;
+      appWindowTargets.set(win, url);
+      preparePendingAppearance(url, theme);
+      bindPendingAppearanceSender(win.webContents);
+      commitServerWindow(
+        true,
+        () => {},
+        () => {},
+      );
+      return events;
+    }
+    const first = open(system);
+    await commitPendingAppearance(theme);
+    const second = open(dark);
+    try {
+      expect(theme.themeSource).toBe("system");
+      await commitPendingAppearance(theme);
+      for (const [url, sender] of [
+        [system, first.webContents],
+        [dark, second.webContents],
+      ] as const) {
+        preparePendingAppearance(url, theme);
+        bindPendingAppearanceSender(sender);
+        await commitPendingAppearance(theme);
+        expect(theme.shouldUseDarkColors).toBe(false);
+      }
+      expect(appWindowUsesDarkColors(theme)).toBe(true);
+      setSetupAppearance(true, theme);
+      expect(theme.themeSource).toBe("system");
+      setSetupAppearance(false, theme);
+      first.emit("closed");
+      clearAppearanceForSender(first.webContents, theme);
+      expect(theme.themeSource).toBe("dark");
+    } finally {
+      first.emit("closed");
+      second.emit("closed");
+      clearAppearanceForSender(second.webContents, theme);
+    }
   });
 
   it("forces dark chrome while setup is visible and restores the app preference afterwards", async () => {

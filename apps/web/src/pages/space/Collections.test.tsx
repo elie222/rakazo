@@ -343,3 +343,45 @@ it("deletes a CRM record from the record detail sheet after confirmation", async
   expect(document.body.querySelector('[data-slot="sheet-content"]')).toBeNull();
   view.unmount();
 });
+
+it("keeps commas and spaces while a list without set options is typed", async () => {
+  const tagged = {
+    ...collection,
+    fields: [...collection.fields, { id: "tags", name: "Tags", type: "multi_select" as const }],
+  };
+  api.collections.list.mockResolvedValue([tagged]);
+  api.collections.records.save.mockResolvedValue(record);
+  const view = mount();
+  await act(flush);
+  await act(flush);
+  await act(async () => {
+    Array.from(view.container.querySelectorAll("button"))
+      .find((el) => el.textContent?.includes("Follow up with Acme"))!
+      .click();
+    await flush();
+  });
+  act(() =>
+    Array.from(document.body.querySelectorAll("button"))
+      .find((el) => el.textContent?.trim() === "Edit")!
+      .click(),
+  );
+
+  const input = document.body.querySelector<HTMLInputElement>("#rec-field-tags")!;
+  const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+  for (const key of "Key account, EU") {
+    act(() => {
+      setValue.call(input, input.value + key);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  }
+  expect(input.value).toBe("Key account, EU");
+
+  await act(async () => {
+    input.form!.requestSubmit();
+    await flush();
+  });
+  expect(api.collections.records.save).toHaveBeenCalledWith(
+    expect.objectContaining({ values: { tags: ["Key account", "EU"] } }),
+  );
+  view.unmount();
+});

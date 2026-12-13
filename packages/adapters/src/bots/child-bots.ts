@@ -104,6 +104,14 @@ export async function spawnBot(
     email: "",
     isDeploymentOwner: false,
   };
+  const parentRow =
+    typeof deps.prisma.bot?.findUnique === "function"
+      ? await deps.prisma.bot.findUnique({
+          where: { id: input.spawnedBy.id },
+          select: { access: true },
+        })
+      : null;
+  const parentRestricted = parentRow?.access === "selected";
   let duplicate = false;
   let created: Pick<Bot, "id" | "name" | "threadId">;
   try {
@@ -116,11 +124,15 @@ export async function spawnBot(
       parentBotId: input.spawnedBy.id,
       spawnKey: input.spawnKey,
       computerMode: input.computerMode,
-      initialMessage: {
-        role: "system",
-        blocks: [{ kind: "meta", text: `Created by ${input.spawnedBy.name}` }],
-        runId: input.runId,
-      },
+      ...(parentRestricted
+        ? {}
+        : {
+            initialMessage: {
+              role: "system",
+              blocks: [{ kind: "meta", text: `Created by ${input.spawnedBy.name}` }],
+              runId: input.runId,
+            },
+          }),
     });
   } catch (error) {
     const existing = await deps.prisma.bot.findUnique({
@@ -314,7 +326,7 @@ export async function archiveSpawnedBot(
   const actor = { spaceId: input.spaceId, userId: input.userId };
   try {
     // Checked first so a refused archive stops no work; the archive checks again under the row lock.
-    await assertCanChangeBot(deps.prisma, actor, target);
+    await assertCanChangeBot(deps.prisma, actor, target, { manageAccess: true });
     await archiveBot(deps, target, context, {
       actor,
       ...(self ? { keepRunId: input.runId } : {}),
@@ -397,7 +409,7 @@ export async function archiveBot(
         data: stoppedComputer({ machine: "kept", control: "keep" }),
       });
     }
-    if (options?.actor) await assertCanChangeLockedBot(tx, options.actor, bot.id);
+    if (options?.actor) await assertCanChangeLockedBot(tx, options.actor, bot.id, false, true);
     await tx.bot.update({
       where: { id: bot.id },
       data: { archivedAt: bot.archivedAt ?? now, pinned: false },

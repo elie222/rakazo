@@ -131,6 +131,7 @@ const invalidRequest = () => new ClientError("BAD_REQUEST", "Invalid sign-in req
 export function createSsoHandlers(
   openExternal: (url: string) => Promise<unknown>,
   exchange: SessionExchange,
+  reveal?: (sender: WebContents) => void,
 ) {
   const attempts = new Map<string, Attempt>();
 
@@ -177,7 +178,8 @@ export function createSsoHandlers(
     const attempt = attempts.get(nonce);
     if (attempt === undefined || attempt.webContents !== event.sender) throw invalidRequest();
     if (attempt.origin !== callerOrigin(event)) throw invalidRequest();
-    for (const [key, other] of attempts) if (key !== nonce) other.stop();
+    for (const [key, other] of attempts)
+      if (key !== nonce && other.webContents === event.sender) other.stop();
     try {
       // The server keeps its OAuth state in the browser it sends to the provider, so that
       // browser must start the sign-in through the server's own hand-off.
@@ -190,8 +192,9 @@ export function createSsoHandlers(
     }
   };
 
-  const cancel: IpcHandler<"desktop.sso.cancel"> = (_event, nonce) => {
-    if (typeof nonce === "string") attempts.get(nonce)?.stop();
+  const cancel: IpcHandler<"desktop.sso.cancel"> = (event, nonce) => {
+    const attempt = typeof nonce === "string" ? attempts.get(nonce) : undefined;
+    if (attempt?.webContents === event.sender) attempt.stop();
   };
 
   /** Applies every cookie the exchange hands back, in order, as the server set them on the browser. */
@@ -224,6 +227,7 @@ export function createSsoHandlers(
       return;
     }
     if (page.origin !== attempt.origin) return;
+    reveal?.(attempt.webContents);
     // The server names the provider's refusal beside the page to return to, and sets no session then.
     if (link.error !== null) page.searchParams.set("error", link.error);
     else if (link.code === null || !(await settleSession(attempt, link.code))) {

@@ -16,10 +16,12 @@ import { ClientError, deadlineSignal } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import {
   assertSpaceNotPaused,
+  isOwnerRole,
   runAsSystem,
   runAsTenant,
   SpacePausedError,
   spacePaused,
+  visibleBotWhere,
 } from "@rakazo/db";
 import { clientErrorStatus } from "../client-error-status.js";
 import type { createRouter } from "../router.js";
@@ -167,12 +169,13 @@ export function createBotAccess(deps: BotAccessDeps) {
     const memberships = await prisma.spaceMember.findMany({
       where: { userId: caller.userId, space: { deletingAt: null } },
       orderBy: [{ space: { isDefault: "desc" } }, { createdAt: "asc" }],
-      select: { spaceId: true, space: { select: { name: true, pausedAt: true } } },
+      select: { spaceId: true, role: true, space: { select: { name: true, pausedAt: true } } },
     });
-    return memberships.map(({ spaceId, space }) => ({
+    return memberships.map(({ spaceId, role, space }) => ({
       actor: { userId: caller.userId, spaceId, email: caller.email, isDeploymentOwner: false },
       spaceName: space.name,
       paused: Boolean(space.pausedAt),
+      isOwner: Boolean(role && isOwnerRole(role)),
     }));
   }
 
@@ -202,18 +205,33 @@ export function createBotAccess(deps: BotAccessDeps) {
     if (named.length > 1)
       throw new ClientError("BAD_REQUEST", "More than one bot has that name; use its id");
     const paused = (await spaceActors(caller)).filter((space) => space.paused);
-    if (
-      paused.length &&
-      (await runAsSystem("find a bot in a paused Space", () =>
+    if (paused.length) {
+      const ownerSpaceIds = paused.filter((space) => space.isOwner).map((s) => s.actor.spaceId);
+      const memberSpaceIds = paused.filter((space) => !space.isOwner).map((s) => s.actor.spaceId);
+      const pausedVisible = await runAsSystem("find a bot in a paused Space", () =>
         prisma.bot.count({
           where: {
-            OR: [{ id: ref }, { name: { equals: ref, mode: "insensitive" } }],
-            spaceId: { in: paused.map((space) => space.actor.spaceId) },
+            AND: [
+              { OR: [{ id: ref }, { name: { equals: ref, mode: "insensitive" } }] },
+              {
+                OR: [
+                  ...(ownerSpaceIds.length > 0 ? [{ spaceId: { in: ownerSpaceIds } }] : []),
+                  ...(memberSpaceIds.length > 0
+                    ? [
+                        {
+                          spaceId: { in: memberSpaceIds },
+                          AND: [visibleBotWhere(caller.userId, false)],
+                        },
+                      ]
+                    : []),
+                ],
+              },
+            ],
           },
         }),
-      ))
-    )
-      throw new SpacePausedError();
+      );
+      if (pausedVisible) throw new SpacePausedError();
+    }
     throw new ClientError("NOT_FOUND", "No bot with that id or name");
   }
 

@@ -14,7 +14,8 @@ function makeEvent() {
 describe("createMcpBrowserAuthHandlers", () => {
   it("opens the provider in the system browser and delivers the deep-link callback", async () => {
     const openExternal = vi.fn(async () => undefined);
-    const handlers = createMcpBrowserAuthHandlers(openExternal);
+    const reveal = vi.fn();
+    const handlers = createMcpBrowserAuthHandlers(openExternal, reveal);
     const { event, sender } = makeEvent();
 
     await handlers.open(
@@ -32,6 +33,7 @@ describe("createMcpBrowserAuthHandlers", () => {
     // A duplicate delivery is ignored once the attempt is consumed.
     handlers.complete({ state: "desktop-sess1", code: "code-2" });
 
+    expect(reveal).toHaveBeenCalledExactlyOnceWith(sender);
     expect(sender.send).toHaveBeenCalledExactlyOnceWith("desktop.mcpBrowser.callback", {
       serverId: "srv_1",
       code: "code-1",

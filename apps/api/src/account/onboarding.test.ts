@@ -312,7 +312,9 @@ it("rejects a group the space does not have", async () => {
   ).rejects.toThrow();
   expect(tx.message.update).not.toHaveBeenCalled();
   expect(deps.prisma.bot.findFirst).toHaveBeenCalledWith(
-    expect.objectContaining({ where: { id: "bot", spaceId: actor.spaceId } }),
+    expect.objectContaining({
+      where: expect.objectContaining({ id: "bot", spaceId: actor.spaceId }),
+    }),
   );
 });
 

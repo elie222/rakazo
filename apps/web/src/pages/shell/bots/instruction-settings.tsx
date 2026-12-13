@@ -13,7 +13,13 @@ import { errorText } from "../../../lib/query/user-error";
 
 type Change = { kind: "edit" } | { kind: "restore"; versionId: string } | { kind: "reload" };
 
-export function InstructionSettings({ bot }: { bot: ListedBot }) {
+export function InstructionSettings({
+  bot,
+  canEdit = true,
+}: {
+  bot: ListedBot;
+  canEdit?: boolean;
+}) {
   const { i18n, t } = useLingui();
   const queries = useSpaceQueries();
   const queryClient = useQueryClient();
@@ -126,7 +132,7 @@ export function InstructionSettings({ bot }: { bot: ListedBot }) {
                   </Disclosure>
                   <Button
                     variant="outline"
-                    disabled={pending}
+                    disabled={pending || !canEdit}
                     onClick={() => change.run({ kind: "restore", versionId: version.id })}
                   >
                     <Trans>Restore</Trans>
@@ -142,10 +148,10 @@ export function InstructionSettings({ bot }: { bot: ListedBot }) {
         className="min-h-20 max-h-96 resize-none field-sizing-content"
         value={instructions}
         maxLength={BOT_INSTRUCTIONS_MAX_LENGTH}
-        disabled={pending || !ready}
+        disabled={pending || !ready || !canEdit}
         onChange={(event) => setInstructions(event.target.value)}
         onBlur={() => {
-          if (ready && !conflict && instructions !== current.instructions)
+          if (ready && canEdit && !conflict && instructions !== current.instructions)
             change.run({ kind: "edit" });
         }}
       />

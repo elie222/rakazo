@@ -265,8 +265,10 @@ describe("native host computer transport", () => {
     await started.promise;
     await client.cancelRunWork(computer, "computer-id", "another-run", context);
     expect(await client.isRunning(computer, context)).toBe(true);
+    server.pause();
     await client.cancelRunWork(computer, "computer-id", "target-run", context);
     await rejected;
+    server.setEnabled(true);
     expect(await client.isRunning(computer, context)).toBe(true);
   });
 
@@ -424,7 +426,18 @@ describe("native host computer transport", () => {
     },
   );
 
-  it("revocation terminates running commands and refuses subsequent operations", async () => {
+  it("allows cleanup while paused but refuses new provisioning and revoked cleanup", async () => {
+    server.pause();
+    await client.stop(computer, context);
+    await client.destroy(computer, context);
+    await expect(
+      client.provision({ botId: "another", homePath: "/unused" }, context),
+    ).rejects.toThrow("unavailable");
+    server.setEnabled(false);
+    await expect(client.destroy(computer, context)).rejects.toThrow("unavailable");
+  });
+
+  it("pausing keeps a running command alive until revocation and refuses new operations", async () => {
     const events: ProcessEvent[] = [];
     let pid = 0;
     const started = deferred();
@@ -446,6 +459,9 @@ describe("native host computer transport", () => {
     })();
     const rejected = expect(running).rejects.toThrow();
     await started.promise;
+    server.pause();
+    await expect(client.readFile(computer, "file", context)).rejects.toThrow("unavailable");
+    expect(processExists(pid)).toBe(true);
     server.setEnabled(false);
     await rejected;
     await expect.poll(() => processExists(pid)).toBe(false);

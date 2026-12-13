@@ -108,12 +108,15 @@ function setup(
           where,
         }: {
           where: {
-            OR: [{ id: string }, { name: { equals: string } }];
-            spaceId: { in: string[] };
+            AND: [
+              { OR: [{ id: string }, { name: { equals: string } }] },
+              { OR: Array<{ spaceId: { in: string[] } }> },
+            ];
           };
         }) => {
-          const [{ id }, { name }] = where.OR;
-          return where.spaceId.in.filter((spaceId) =>
+          const [{ id }, { name }] = where.AND[0].OR;
+          const spaceIds = where.AND[1].OR.flatMap((branch) => branch.spaceId.in);
+          return spaceIds.filter((spaceId) =>
             BOTS[spaceId]?.some(
               (bot) => bot.id === id || bot.name.toLowerCase() === name.equals.toLowerCase(),
             ),

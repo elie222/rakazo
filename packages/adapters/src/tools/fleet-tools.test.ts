@@ -121,8 +121,8 @@ function fakeFleet(input: {
     bot: {
       findMany: vi.fn(async ({ where }: { where: Record<string, unknown> }) =>
         bots.filter((bot) =>
-          Object.entries(where).every(([key, condition]) =>
-            matches(bot[key as keyof typeof bot], condition),
+          Object.entries(where).every(
+            ([key, condition]) => key === "AND" || matches(bot[key as keyof typeof bot], condition),
           ),
         ),
       ),
@@ -1419,7 +1419,9 @@ describe("updateChildBot", () => {
       }),
     ).rejects.toThrow("write reached");
     expect(findFirst).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { id: "img-1", spaceId: "space-1" } }),
+      expect.objectContaining({
+        where: expect.objectContaining({ id: "img-1", spaceId: "space-1" }),
+      }),
     );
     expect(update).toHaveBeenCalledWith(
       expect.objectContaining({

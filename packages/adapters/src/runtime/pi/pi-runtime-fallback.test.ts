@@ -3914,6 +3914,41 @@ describe("Pi runtime reasoning efforts an endpoint refuses", () => {
       ]);
     },
   );
+
+  it("recovers from the output limit below a refused effort, not back at the one that ran out", async () => {
+    providerState.models.set(`${primary.provider}/${primary.id}`, { ...primary, reasoning: true });
+    const input = request();
+    input.model.thinkingLevel = "high";
+    input.model.maxTokens = 4_096;
+    const sent: string[] = [];
+    providerState.stream.mockImplementation(
+      (
+        target: Model<"openai-completions">,
+        _context: unknown,
+        options?: { reasoning?: ModelThinkingLevel },
+      ) => {
+        const effort = clampThinkingLevel(target, options?.reasoning ?? "off");
+        sent.push(effort);
+        if (effort === "high") return stream(target, message(target, [], "length"));
+        if (effort === "low")
+          return stream(target, message(target, [{ type: "text", text: "Done." }], "stop"));
+        return stream(
+          target,
+          message(
+            target,
+            [],
+            "error",
+            `400: {"message":"reasoning_effort \\"${effort}\\" is not supported, supported levels: low, high"}`,
+          ),
+        );
+      },
+    );
+
+    const events = await run(input);
+
+    expect(sent).toEqual(["high", "medium", "low"]);
+    expect(events.at(-1)).toEqual({ type: "done", text: "Done." });
+  });
 });
 
 describe("Pi runtime token pacer hook", () => {

@@ -6,6 +6,7 @@ import type { createRepos, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   assertCanChangeBot,
   assertCanChangeLockedBot,
+  botAccessOf,
   expireComputerExecutionLeases,
   hasActiveComputerControl,
   IsolationError,
@@ -38,13 +39,22 @@ export async function switchBotComputer(
   const bot = await deps.repos.getBot(actor, botId);
   await assertCanChangeBot(deps.prisma, actor, bot);
   if (!bot.computer) throw new IsolationError();
+  if (mode === "team" && botAccessOf(bot) === "selected") {
+    throw new ClientError("CONFLICT", "Bots with restricted access cannot use the Team Computer.");
+  }
   const currentMode = bot.computer.scope === "dedicated" ? "dedicated" : "team";
   if (currentMode === mode) {
     return { bot: await deps.repos.setBotComputer(actor, bot.id, mode), switched: false };
   }
   const claimed = await deps.prisma.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM computers WHERE id = ${bot.computerId} FOR UPDATE`;
-    await assertCanChangeLockedBot(tx, actor, bot.id);
+    const locked = await assertCanChangeLockedBot(tx, actor, bot.id);
+    if (mode === "team" && botAccessOf(locked) === "selected") {
+      throw new ClientError(
+        "CONFLICT",
+        "Bots with restricted access cannot use the Team Computer.",
+      );
+    }
     return tx.bot.updateMany({
       where: { id: bot.id, computerSwitching: false, computer: { maintenanceId: null } },
       data: { computerSwitching: true },

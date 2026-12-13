@@ -135,7 +135,7 @@ type ListCursor = { pin?: PinCursor; updatedAt: string; id: string };
 
 function encodeCursor(row: SummaryRow, pin: PinCursor | undefined): string {
   const cursor = {
-    // compat-shim(after v0.27.0): v0.27.0 reads a null pinnedAt as a cursor past the pinned pages.
+    // compat-shim(after v0.28.0): v0.28.0 reads a null pinnedAt as a cursor past the pinned pages.
     ...(pin ? { pin } : { pinnedAt: null }),
     updatedAt: row.updatedAt.toISOString(),
     id: row.id,
@@ -154,7 +154,7 @@ function decodeCursor(value: string): ListCursor {
     };
     const pin = parsed.pin;
     const valid =
-      // compat-shim(after v0.27.0): a v0.27.0 cursor inside the pinned section has no pin to resume from.
+      // compat-shim(after v0.28.0): a v0.28.0 cursor inside the pinned section has no pin to resume from.
       (parsed.pinnedAt === undefined || parsed.pinnedAt === null) &&
       validId(parsed.id) &&
       !Number.isNaN(Date.parse(parsed.updatedAt)) &&
@@ -367,7 +367,7 @@ export async function pinPage(
         });
         changed = deleted.count > 0;
       }
-      // compat-shim(after v0.27.0): v0.27.0 reads pinned pages from Page.pinnedAt.
+      // compat-shim(after v0.28.0): v0.28.0 reads pinned pages from Page.pinnedAt.
       const repaired = await tx.page.updateMany({
         where: { id: pageId, pinnedAt: pinned ? null : { not: null } },
         data: { pinnedAt: pinned ? new Date() : null },

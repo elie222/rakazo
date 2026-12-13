@@ -186,6 +186,38 @@ export function CreateRecordDialog({
   );
 }
 
+/** Keeps the typed text, since the list drops a comma or space before the next item is typed. */
+function ListInput({
+  id,
+  value,
+  onChange,
+  required,
+}: {
+  id: string;
+  value: string[];
+  onChange: (value: string[]) => void;
+  required?: boolean;
+}) {
+  const [text, setText] = useState(value.join(", "));
+  return (
+    <Input
+      id={id}
+      type="text"
+      value={text}
+      onChange={(e) => {
+        setText(e.target.value);
+        onChange(
+          e.target.value
+            .split(",")
+            .map((item) => item.trim())
+            .filter(Boolean),
+        );
+      }}
+      required={required}
+    />
+  );
+}
+
 function RecordFieldEditor({
   field,
   value,
@@ -255,20 +287,7 @@ function RecordFieldEditor({
     return (
       <Field>
         <FieldLabel htmlFor={id}>{field.name}</FieldLabel>
-        <Input
-          id={id}
-          type="text"
-          value={selected.join(", ")}
-          onChange={(e) =>
-            onChange(
-              e.target.value
-                .split(",")
-                .map((item) => item.trim())
-                .filter(Boolean),
-            )
-          }
-          required={field.required}
-        />
+        <ListInput id={id} value={selected} onChange={onChange} required={field.required} />
       </Field>
     );
   }

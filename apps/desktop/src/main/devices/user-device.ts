@@ -36,6 +36,11 @@ export interface DeviceTokenCipher {
   decrypt(value: Buffer): Promise<string>;
 }
 
+// A replacement must see the previous connection's final token and consent together.
+const closingWrites = new Map<string, Promise<void>>();
+// Cleanup removes prior proofs in this file's directory, even across window replacements.
+const egressSaves = new Map<string, Promise<boolean>>();
+
 const MAX_DEVICE_FILE_BYTES = 8 * 1024;
 const MAX_TOKEN_LENGTH = 1024;
 const BROWSER_EGRESS_CHANGED = "Browser routing changed. Try again.";
@@ -58,8 +63,16 @@ export interface SavedConsent {
 
 const optionalString = (value: unknown) => (typeof value === "string" ? value : null);
 
+function deviceKey(origin: string) {
+  return createHash("sha256").update(origin).digest("hex").slice(0, 32);
+}
+
+export function remoteComputerRoot(userDataDir: string, origin: string) {
+  return path.join(userDataDir, "computers", "servers", deviceKey(origin));
+}
+
 function deviceFile(userDataDir: string, origin: string, suffix = "") {
-  const key = createHash("sha256").update(origin).digest("hex").slice(0, 32);
+  const key = deviceKey(origin);
   return path.join(userDataDir, "devices", `${key}${suffix}.json`);
 }
 
@@ -156,6 +169,7 @@ export async function deviceName(platform = process.platform): Promise<string> {
 export function createUserDeviceAccess(deps: {
   userDataDir: string;
   cipher: DeviceTokenCipher;
+  isActive?: () => boolean;
   device: () => Promise<UserDevicePairRequest>;
   /** The native consent prompt. Resolves true only when the person clicks Allow. */
   confirm: (host: string) => Promise<boolean>;
@@ -177,7 +191,9 @@ export function createUserDeviceAccess(deps: {
     >,
   ) => { close(): void; cancelAll(): void };
 }) {
+  const isActive = deps.isActive ?? (() => true);
   let current: string | null = null;
+  let loading = false;
   let generation = 0;
   let client:
     | { origin: string; token: string; signal: AbortSignal; close(): void; cancelAll(): void }
@@ -201,7 +217,6 @@ export function createUserDeviceAccess(deps: {
     string,
     { committedKey?: string; controllers: Map<string, AbortController> }
   >();
-  const egressSaves = new Map<string, Promise<boolean>>();
   const egressChanges = new Map<string, number>();
   const egressActivations = new Map<string, AbortController>();
 
@@ -277,10 +292,20 @@ export function createUserDeviceAccess(deps: {
         // Whoever signed in next may have loaded the page before this arrived.
         if (current === origin) void pair();
       },
-      authorize: () => authorize(origin),
+      authorize: async (lifecycle) => {
+        if (client !== active) return false;
+        // A consented server can still stop its own work after focus moves.
+        if (lifecycle && isAllowed(origin)) return true;
+        return isActive() && (await authorize(origin)) && client === active && isActive();
+      },
       browserEgress: async (botId, approvedHosts, proof) => {
         const device = paired.get(origin);
-        if (!device?.deviceId || origin !== current || consent.get(origin)?.consent === "declined")
+        if (
+          !isActive() ||
+          !device?.deviceId ||
+          origin !== current ||
+          consent.get(origin)?.consent === "declined"
+        )
           return undefined;
         const file = egressFile(origin, device.userId, device.deviceId, botId);
         const consentChange = changes.get(origin);
@@ -292,6 +317,7 @@ export function createUserDeviceAccess(deps: {
         );
         if (
           raw === null ||
+          !isActive() ||
           client !== active ||
           egressActivations.get(key)?.signal.aborted ||
           consentChange !== changes.get(origin) ||
@@ -330,7 +356,9 @@ export function createUserDeviceAccess(deps: {
       for (const activation of egressActivations.values()) activation.abort();
       abortBrowserApprovals();
     }
-    const save = (consentSaves.get(origin) ?? Promise.resolve()).then(() =>
+    const previousWrite =
+      consentSaves.get(origin) ?? closingWrites.get(deviceFile(deps.userDataDir, origin));
+    const save = (previousWrite ?? Promise.resolve()).then(() =>
       saveDeviceConsent(deps.userDataDir, origin, saved).catch(async (error) => {
         if (choice === "allowed" && consent.get(origin) === saved) {
           if (previous?.consent === "declined") consent.set(origin, previous);
@@ -367,26 +395,30 @@ export function createUserDeviceAccess(deps: {
     if (consent.get(origin)?.consent === "declined") return false;
     await consentSaves.get(origin);
     if (consent.get(origin)?.consent === "declined") return false;
+    if (!isActive()) return false;
     if (isAllowed(origin)) return true;
     const seen = changes.get(origin);
+    const selection = generation;
     const answer = await ask(origin);
+    // Focus gates execution, but the answer belongs to this pairing until it ends.
+    if (selection !== generation || current !== origin) return false;
     // Turned off, revoked, or already answered while the prompt was open.
     if (changes.get(origin) !== seen) {
       await consentSaves.get(origin);
       return isAllowed(origin);
     }
     await decide(origin, answer ? "allowed" : "declined");
-    if (answer && current === origin && isAllowed(origin) && deps.prepareAccess)
+    if (answer && isActive() && current === origin && isAllowed(origin) && deps.prepareAccess)
       void bestEffort(
         "prepare computer app control",
-        deps.prepareAccess(() => current === origin && isAllowed(origin)),
+        deps.prepareAccess(() => isActive() && current === origin && isAllowed(origin)),
       );
     return answer && current === origin && isAllowed(origin);
   }
 
   function pair() {
     const origin = current;
-    if (origin === null) return Promise.resolve();
+    if (origin === null || loading) return Promise.resolve();
     void tieToSignIn(origin);
     if (consent.get(origin)?.consent === "declined") return Promise.resolve();
     return pairOnce(origin);
@@ -638,6 +670,7 @@ export function createUserDeviceAccess(deps: {
           "BAD_REQUEST",
           "This computer could not verify the bot for browser routing.",
         );
+      if (!isActive()) return null;
       if (!(await deps.confirmBrowserEgress?.(new URL(origin).host, approval.name, hosts)))
         return null;
       if (consent.get(origin)?.consent === "declined")
@@ -719,11 +752,17 @@ export function createUserDeviceAccess(deps: {
       disconnect();
       current = origin;
       if (origin === null) return;
+      // Revocation remains available while a replacement waits for the original token.
+      loading = true;
+      const closing = closingWrites.get(deviceFile(deps.userDataDir, origin));
+      if (closing) await closing;
+      if (selection !== generation) return;
       const [device, choice] = await Promise.all([
         readPairedDevice(deps.userDataDir, origin, deps.cipher),
         readDeviceConsent(deps.userDataDir, origin),
       ]);
       if (selection !== generation) return;
+      loading = false;
       if (consent.get(origin)?.consent !== "declined") consent.set(origin, choice);
       if (device) {
         paired.set(origin, { deviceId: device.deviceId, userId: device.userId });
@@ -753,6 +792,7 @@ export function createUserDeviceAccess(deps: {
         await saving;
         return;
       }
+      if (loading) return;
       const seen = changes.get(origin);
       if (!isAllowed(origin) && !(await ask(origin))) return;
       if (current !== origin || changes.get(origin) !== seen) return;
@@ -765,10 +805,24 @@ export function createUserDeviceAccess(deps: {
       if (current === origin && isAllowed(origin) && deps.prepareAccess)
         void bestEffort(
           "prepare computer app control",
-          deps.prepareAccess(() => current === origin && isAllowed(origin)),
+          deps.prepareAccess(() => isActive() && current === origin && isAllowed(origin)),
         );
     },
     close() {
+      const origins = new Set([...pairings.keys(), ...consentSaves.keys(), ...removals.keys()]);
+      for (const origin of origins) {
+        const file = deviceFile(deps.userDataDir, origin);
+        const writes = [
+          closingWrites.get(file),
+          pairings.get(origin),
+          consentSaves.get(origin),
+          removals.get(origin),
+        ];
+        const closing = Promise.allSettled(writes).then(() => {
+          if (closingWrites.get(file) === closing) closingWrites.delete(file);
+        });
+        closingWrites.set(file, closing);
+      }
       ++generation;
       current = null;
       disconnect();
