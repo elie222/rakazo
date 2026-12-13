@@ -100,9 +100,12 @@ export function createHostComputerRunner(options: {
       case "screenObserve":
         yield await screen().observe(scope, input.app, { query: input.query });
         break;
-      case "screenAct":
+      case "screenAct": {
+        const error = screenTargetError(input.actions);
+        if (error) throw new HostScreenError(error);
         yield await screen().act(scope, input.app, input.actions);
         break;
+      }
       case "environment":
         yield await provider.environment();
         break;
@@ -221,8 +224,6 @@ export function createHostComputerRunner(options: {
         async run(input, sink) {
           const parsed = hostComputerRequest.safeParse(input);
           if (!parsed.success || pool !== hostComputerRequestPool(parsed.data)) return "invalid";
-          if (parsed.data.method === "screenAct" && screenTargetError(parsed.data.actions))
-            return "invalid";
           const lifecycle = isHostComputerLifecycle(parsed.data);
           if (signal.aborted || admission === "disabled" || (admission === "paused" && !lifecycle))
             return "disabled";

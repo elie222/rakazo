@@ -124,7 +124,7 @@ describe("user device client", () => {
     await until(() => received.length === 2);
     for (const id of ["click", "scroll"]) {
       expect(received.find((message) => message.id === id)?.frame).toEqual({
-        error: "Local computer request is invalid",
+        error: expect.stringContaining(`actions.0: ${id} needs`),
       });
     }
   });
