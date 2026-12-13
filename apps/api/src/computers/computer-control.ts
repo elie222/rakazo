@@ -15,7 +15,9 @@ import {
   hasComputerRepairConflict,
   holdsUserControl,
   isSandboxGoneError,
+  isSandboxPausedError,
   memberComputerFor,
+  RemoteDiskAgentHomeStore,
   releaseComputerControlLease,
   releaseComputerExecutionLease,
   replaceComputer,
@@ -433,17 +435,38 @@ export async function computerScreenContext(
   return { ...context, screenLeaseId: screenLeaseIdForRun(lease, lease.runId) };
 }
 
-/**
- * The provider killed this sandbox (idle timeout) while the row still says running. Clear the
- * dead ref so the UI offers a boot instead of 500ing, and rethrow anything else. Leave any
- * active control lease alone: expireComputerControl owns that release (provider screen-control,
- * events, takeover continuation).
- */
-export async function clearGoneSandbox(
+/** Keep control leases for expireComputerControl. Only a lost machine loses its disk reference. */
+export async function recordUnavailableSandbox(
   deps: RouterDeps,
-  computer: { id: string; providerRef: string | null; runningSince?: Date | null },
+  computer: {
+    id: string;
+    homeKey: string;
+    providerRef: string | null;
+    runningSince?: Date | null;
+    updatedAt: Date;
+  },
   error: unknown,
 ): Promise<null> {
+  if (isSandboxPausedError(error)) {
+    // Idle stop owns flushing and revoking an active remote mount.
+    if (
+      deps.home instanceof RemoteDiskAgentHomeStore &&
+      (await deps.home.loadDisk(computer.homeKey))?.mountTokenId
+    )
+      return null;
+    const paused = await deps.prisma.computer.updateMany({
+      where: {
+        id: computer.id,
+        providerRef: computer.providerRef,
+        state: "running",
+        maintenanceId: null,
+        updatedAt: computer.updatedAt,
+      },
+      data: { state: "suspended", runningSince: null },
+    });
+    if (paused.count === 1) await recordComputerRunEnd(deps.prisma, computer, "gone");
+    return null;
+  }
   if (!isSandboxGoneError(error)) throw error;
   getLogger().warn(`computer ${computer.id} sandbox ${computer.providerRef} is gone`, { error });
   const cleared = await deps.prisma.computer.updateMany({

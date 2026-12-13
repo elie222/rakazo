@@ -86,3 +86,14 @@ export class SandboxConnectionRequiredError extends ClientError {
     this.name = "SandboxConnectionRequiredError";
   }
 }
+
+/** A provider-confirmed pause keeps the disk available for the next explicit start. */
+export class SandboxPausedError extends Error {}
+
+export function isSandboxPausedError(error: unknown): boolean {
+  if (isSandboxUnsafeStopError(error)) return false;
+  for (let current: unknown = error; current instanceof Error; current = current.cause) {
+    if (current instanceof SandboxPausedError) return true;
+  }
+  return false;
+}

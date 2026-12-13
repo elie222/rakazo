@@ -13,6 +13,7 @@ import {
   endTeachingWithLease,
   ensureComputerWorkspaceLayout,
   isSandboxGoneError,
+  isSandboxPausedError,
   provisionComputer,
   queueComputerUpdate,
   rateLimitEnds,
@@ -20,6 +21,7 @@ import {
   resolveBotUploadPath,
   resolveBotWorkspaceCwd,
   resolveBotWorkspacePath,
+  SandboxPausedError,
   sandboxKindCapabilities,
   scheduleComputerSleep,
   screenLeaseIdForRun,
@@ -64,7 +66,6 @@ import {
   assertComputerRepairTarget,
   assertNotAnotherPersonsControl,
   ComputerControlEndedError,
-  clearGoneSandbox,
   computerScreenContext,
   computerStatus,
   expireStaleComputerControl,
@@ -72,6 +73,7 @@ import {
   holdsComputerControl,
   holdsExpectedComputerControl,
   keepComputerAwake,
+  recordUnavailableSandbox,
   releaseComputerControl,
   renewComputerControl,
   runComputerReplace,
@@ -155,22 +157,21 @@ export function computerRoutes(ctx: RouterContext) {
       boot: authed.computer.boot.handler(async ({ context, input }) => {
         const bot = await computerBot(context.actor, input.botId);
         if (!bot.computer) throw new IsolationError();
+        const ctx = computerContext(context.actor, bot.id, "boot");
         if (bot.computer.state === "running" && bot.computer.providerRef) {
           try {
-            await ensureComputerWorkspaceLayout(
-              deps.sandbox,
-              await wakeableComputerRef(deps.prisma, bot.computer),
-              parseComputerMode(bot.computer.scope),
-              bot.id,
-              computerContext(context.actor, bot.id, "boot"),
-            );
+            const ref = await wakeableComputerRef(deps.prisma, bot.computer);
+            const mode = parseComputerMode(bot.computer.scope);
+            // Dedicated computers skip the team directory check, so nothing contacts the guest.
+            if (mode === "dedicated" && (await deps.sandbox.isStopped?.(ref, ctx)))
+              throw new SandboxPausedError("The provider paused this computer");
+            await ensureComputerWorkspaceLayout(deps.sandbox, ref, mode, bot.id, ctx);
             scheduleComputerSleep(deps.jobs, bot.computer.id);
             return computerStatus(deps, context.actor, input.botId);
           } catch (error) {
-            await clearGoneSandbox(deps, bot.computer, error);
+            await recordUnavailableSandbox(deps, bot.computer, error);
           }
         }
-        const ctx = computerContext(context.actor, bot.id, "boot");
         const manualRunId = `boot:${randomUUID()}`;
         const { lease, owned } = await acquireBootLease(deps.prisma, {
           computerId: bot.computer.id,
@@ -735,7 +736,7 @@ export function computerRoutes(ctx: RouterContext) {
               "terminal",
             ),
           )
-          .catch((error: unknown) => clearGoneSandbox(deps, computer, error));
+          .catch((error: unknown) => recordUnavailableSandbox(deps, computer, error));
         if (!session) return { url: null };
         await keepComputerAwake(deps, computer.id);
         return {
@@ -790,7 +791,7 @@ export function computerRoutes(ctx: RouterContext) {
             if (error instanceof ComputerScreenUnavailableError) {
               throw new ClientError("CONFLICT", error.message);
             }
-            return clearGoneSandbox(deps, computer, error);
+            return recordUnavailableSandbox(deps, computer, error);
           });
         if (!session?.url) return { url: null };
         if (!input.preview) scheduleComputerSleep(deps.jobs, bot.computer.id);
@@ -851,7 +852,8 @@ export function computerRoutes(ctx: RouterContext) {
             await computerScreenContext(deps.prisma, context.actor, computer.id, bot.id, "screen"),
           )
           .catch(async (error: unknown) => {
-            if (isSandboxGoneError(error)) return clearGoneSandbox(deps, computer, error);
+            if (isSandboxGoneError(error) || isSandboxPausedError(error))
+              return recordUnavailableSandbox(deps, computer, error);
             getLogger().warn("computer.preview_failed", { error });
             return null;
           });

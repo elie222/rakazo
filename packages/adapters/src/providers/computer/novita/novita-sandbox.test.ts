@@ -8,7 +8,10 @@ import {
 } from "novita-sandbox";
 import { describe, expect, it, vi } from "vitest";
 import { sandboxIdleMs } from "../../../computers/computer-idle.js";
-import { isSandboxGoneError } from "../../../computers/sandbox/sandbox-errors.js";
+import {
+  isSandboxGoneError,
+  SandboxPausedError,
+} from "../../../computers/sandbox/sandbox-errors.js";
 import { assertSandboxWorkspaceContract } from "../../../computers/sandbox/sandbox-test-support.js";
 import { NovitaSandboxProvider } from "./novita-sandbox.js";
 import { emulatedNovita, fakeNovita } from "./novita-sandbox.test-support.js";
@@ -285,7 +288,10 @@ describe("Novita adapter over the SDK emulator", () => {
     expect(emulator.requests).toContain(`pause ${computer.id} sync`);
 
     const restarted = emulatedNovita(emulator).provider();
-    await expect(restarted.readFile(computer, "state", ctx)).rejects.toThrow("paused");
+    await expect(restarted.readFile(computer, "state", ctx)).rejects.toBeInstanceOf(
+      SandboxPausedError,
+    );
+    expect(await restarted.isStopped(computer, ctx)).toBe(true);
     await expect(restarted.keepAlive(computer)).rejects.toBeInstanceOf(SandboxNotFoundError);
     expect(emulator.computers.get(computer.id)!.state).toBe("paused");
     expect(emulator.requests.filter((entry) => entry.startsWith("connect"))).toEqual([]);

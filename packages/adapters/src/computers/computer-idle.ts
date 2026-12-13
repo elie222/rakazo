@@ -36,7 +36,11 @@ import { postComputerNote, reportStuckComputer } from "./computer-notes.js";
 import { announceComputerStatus } from "./computer-status-events.js";
 import { checkpointComputerWorkspace } from "./computer-workspace.js";
 import { sandboxAllowanceUsedUp } from "./sandbox/sandbox-allowance.js";
-import { isSandboxDamagedError, isSandboxGoneError } from "./sandbox/sandbox-errors.js";
+import {
+  isSandboxDamagedError,
+  isSandboxGoneError,
+  isSandboxPausedError,
+} from "./sandbox/sandbox-errors.js";
 import { sandboxKindCapabilities, sandboxKindsWhere } from "./sandbox/sandbox-kind-capabilities.js";
 import {
   endTeachingWithLease,
@@ -670,7 +674,13 @@ export async function sleepComputerIfIdle(
       }
       return;
     }
-    if (isSandboxDamagedError(error) || error instanceof SandboxDiskTooLargeError) {
+    if (isSandboxPausedError(error)) {
+      // The disk survives the pause. Finish the normal stop so remote mounts are released.
+      getLogger().info("computer.checkpoint_skipped", {
+        "computer.id": computerId,
+        reason: "provider_paused",
+      });
+    } else if (isSandboxDamagedError(error) || error instanceof SandboxDiskTooLargeError) {
       // Nothing on it can run, or it cannot start to run anything, so no checkpoint can be taken,
       // now or later. Stop it anyway with its disk kept, rather than resume and fail on it every
       // idle window; Recover rebuilds it.
@@ -1177,10 +1187,11 @@ async function inspectBackgroundWork(
       ? await sandbox.inspectBackgroundWork(computer, computerId, context)
       : await probeBackgroundWork(sandbox, computer, computerId, context);
   } catch (error) {
-    // A gone or damaged sandbox, or one too large to start, runs nothing; the checkpoint below
+    // A gone, paused or damaged sandbox, or one too large to start, runs nothing; the checkpoint below
     // then stops the computer.
     if (
       isSandboxGoneError(error) ||
+      isSandboxPausedError(error) ||
       isSandboxDamagedError(error) ||
       error instanceof SandboxDiskTooLargeError
     )

@@ -41,6 +41,7 @@ import {
   shouldSkipPortableWorkspaceFile,
   teamBrowserProfileName,
 } from "./computer-workspace.js";
+import { SandboxPausedError } from "./sandbox/sandbox-errors.js";
 
 const context = {
   operationId: "workspace-test",
@@ -640,22 +641,31 @@ describe("checkpointAndStopComputer", () => {
     expect(stop.mock.calls[0]).toHaveLength(2);
   });
 
-  it("stops a damaged computer without its save", async () => {
-    const sandbox = sandboxFailingWith(new SandboxDamagedError());
-    const deps = {
-      sandbox,
-      home: {},
-      prisma: {
-        computer: {
-          findFirst: async () => ({ state: "running", restorePending: false, screenGeneration: 0 }),
+  it.each([new SandboxDamagedError(), new SandboxPausedError("paused")])(
+    "stops without a save for %s",
+    async (error) => {
+      const sandbox = sandboxFailingWith(error);
+      const deps = {
+        sandbox,
+        home: {},
+        prisma: {
+          computer: {
+            findFirst: async () => ({
+              state: "running",
+              restorePending: false,
+              screenGeneration: 0,
+            }),
+          },
         },
-      },
-    };
+      };
 
-    await checkpointAndStopComputer(deps as never, record, ref, context);
+      await checkpointAndStopComputer(deps as never, record, ref, context);
 
-    expect(sandbox.stop).toHaveBeenCalledWith(ref, context, { discardUnsaved: true });
-  });
+      if (error instanceof SandboxPausedError)
+        expect(sandbox.stop).toHaveBeenCalledWith(ref, context);
+      else expect(sandbox.stop).toHaveBeenCalledWith(ref, context, { discardUnsaved: true });
+    },
+  );
 
   it("leaves a computer whose save fails for another reason running", async () => {
     const sandbox = sandboxFailingWith(new Error("export failed"));

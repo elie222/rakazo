@@ -5,6 +5,8 @@ import type * as Adapters from "@rakazo/adapters";
 import {
   ComputerBusyError,
   ComputerRecoveryRequiredError,
+  RemoteDiskAgentHomeStore,
+  SandboxPausedError,
   screenLeaseIdForRun,
 } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
@@ -15,6 +17,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { RouterDeps } from "../router.js";
 import { createRouter } from "../router.js";
 import { handleRpcError } from "../rpc-errors.js";
+import { recordUnavailableSandbox } from "./computer-control.js";
 
 const lifecycle = vi.hoisted(() => ({
   realAcquire: undefined as typeof Adapters.acquireComputerExecutionLease | undefined,
@@ -60,10 +63,17 @@ function routerDeps(prisma: PrismaClient, publishSpaceChange: PublishSpaceChange
   } as unknown as RouterDeps;
 }
 
-async function boot(prisma: PrismaClient, publishSpaceChange?: PublishSpaceChange) {
-  const handler = new RPCHandler(createRouter(routerDeps(prisma, publishSpaceChange)), {
-    clientInterceptors: [onError((error, { path }) => handleRpcError(error, path))],
-  });
+async function boot(
+  prisma: PrismaClient,
+  publishSpaceChange?: PublishSpaceChange,
+  sandbox?: RouterDeps["sandbox"],
+) {
+  const handler = new RPCHandler(
+    createRouter({ ...routerDeps(prisma, publishSpaceChange), ...(sandbox && { sandbox }) }),
+    {
+      clientInterceptors: [onError((error, { path }) => handleRpcError(error, path))],
+    },
+  );
   const { response } = await handler.handle(
     new Request("https://api.example.test/rpc/computer/boot", {
       method: "POST",
@@ -88,6 +98,77 @@ beforeEach(() => {
 });
 
 describe("computer boot", () => {
+  it("resumes a dedicated computer the provider paused while recorded running", async () => {
+    lifecycle.provisionComputer.mockRejectedValue(new Error("stop after the lease"));
+    const computer = {
+      ...stoppedBot.computer,
+      state: "running",
+      scope: "dedicated",
+      kind: "instabox",
+      providerRef: "box",
+      homeKey: "home",
+      updatedAt: new Date(),
+    };
+    const prisma = {
+      spaceMember: { count: vi.fn(async () => 1) },
+      bot: { findFirst: vi.fn().mockResolvedValue({ ...stoppedBot, computer }) },
+      computer: {
+        findUnique: vi.fn(async () => null),
+        updateMany: vi.fn(async () => ({ count: 1 })),
+      },
+      $executeRaw: vi.fn(),
+    } as unknown as PrismaClient;
+    await boot(prisma, undefined, {
+      isStopped: async () => true,
+    } as unknown as RouterDeps["sandbox"]);
+    expect(lifecycle.provisionComputer).toHaveBeenCalledOnce();
+  });
+
+  it("preserves the paused machine and control lease and ignores a stale screen failure", async () => {
+    const updateMany = vi
+      .fn()
+      .mockResolvedValueOnce({ count: 1 })
+      .mockResolvedValueOnce({ count: 0 });
+    const prisma = { computer: { updateMany }, $executeRaw: vi.fn() };
+    const deps = routerDeps(prisma as unknown as PrismaClient);
+    const computer = {
+      id: "computer-1",
+      homeKey: "home",
+      providerRef: "box",
+      runningSince: new Date(),
+      updatedAt: new Date(),
+    };
+    const error = new SandboxPausedError("paused");
+    await recordUnavailableSandbox(deps, computer, error);
+    expect(updateMany).toHaveBeenCalledWith({
+      where: expect.objectContaining({
+        id: computer.id,
+        state: "running",
+        providerRef: "box",
+        updatedAt: computer.updatedAt,
+      }),
+      data: { state: "suspended", runningSince: null },
+    });
+    await recordUnavailableSandbox(deps, computer, error);
+    expect(prisma.$executeRaw).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves a mounted remote disk for idle stop to flush and unmount", async () => {
+    const updateMany = vi.fn();
+    const deps = routerDeps({ computer: { updateMany } } as unknown as PrismaClient);
+    const home = new RemoteDiskAgentHomeStore(
+      "/tmp/rakazo-router-test",
+      { describe: () => ({ id: "test" }) } as never,
+      { load: async () => ({ provider: "test", mountTokenId: "active" }) } as never,
+    );
+    await recordUnavailableSandbox(
+      { ...deps, home },
+      { id: "computer-1", homeKey: "home", providerRef: "box", updatedAt: new Date() },
+      new SandboxPausedError("paused"),
+    );
+    expect(updateMany).not.toHaveBeenCalled();
+  });
+
   it("refuses a private chat's computer routes when the bot's computer is on someone's own machine", async () => {
     const thread = { id: "member-chat", memberBotId: stoppedBot.id };
     const prisma = {

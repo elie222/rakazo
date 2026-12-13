@@ -42,6 +42,7 @@ import {
   unbilledComputerMaxActiveMs,
 } from "./computer-idle.js";
 import { EXECUTION_LEASE_MS } from "./computer-lifecycle.js";
+import { SandboxPausedError } from "./sandbox/sandbox-errors.js";
 import { BrowserStillRunningError } from "./screens/computer-screens.js";
 
 describe("sandbox idle", () => {
@@ -935,6 +936,16 @@ describe("sandbox idle", () => {
     vi.spyOn(Date, "now").mockReturnValue(now + 60 * 60 * 1000);
     await sweep();
     expect(findMany).toHaveBeenCalledOnce();
+  });
+
+  it("keeps the disk when the provider has paused before the first save", async () => {
+    const paused = new SandboxPausedError("paused");
+    const harness = idleHarness({ probeError: paused, exportError: paused });
+    await sleepComputerIfIdle(harness.deps, harness.computer.id);
+    expect(harness.computer.state).toBe("suspended");
+    expect(harness.computer.providerRef).toBe("computer");
+    expect(harness.home.commit).not.toHaveBeenCalled();
+    expect(harness.jobs.enqueue).not.toHaveBeenCalled();
   });
 
   it("stops a computer whose sandbox is gone instead of retrying the checkpoint", async () => {
