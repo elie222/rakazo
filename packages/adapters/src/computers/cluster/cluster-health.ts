@@ -150,7 +150,7 @@ async function renewBaselineEgress(deps: ComputerEgressDeps) {
     await bestEffort(
       "renew a baseline egress grant",
       (async () => {
-        await allowComputerEgress(deps, {
+        const renewed = await allowComputerEgress(deps, {
           computerId: grant.computerId,
           destinations: grantDestinations(grant),
           ttlSeconds: MAX_EGRESS_TTL_SECONDS,
@@ -159,12 +159,20 @@ async function renewBaselineEgress(deps: ComputerEgressDeps) {
           actor: "system:baseline",
           reason: "baseline renewed",
         });
-        await revokeComputerEgress(deps, {
+        const replaced = await revokeComputerEgress(deps, {
           computerId: grant.computerId,
           grantId: grant.id,
           actor: "system:baseline",
           reason: "replaced by a renewed baseline",
         });
+        // Revoked or replaced since it was read: the renewal must not bring it back.
+        if (replaced === 0)
+          await revokeComputerEgress(deps, {
+            computerId: grant.computerId,
+            grantId: renewed.grant.id,
+            actor: "system:baseline",
+            reason: "the baseline it renewed was closed meanwhile",
+          });
       })(),
     );
   }
@@ -172,7 +180,8 @@ async function renewBaselineEgress(deps: ComputerEgressDeps) {
 
 /**
  * One pass of the cluster's safety net: host health, each healthy host's grants resent, machines
- * left behind deleted, expired grants, grants of ended runs and baseline renewal. Hosts are checked together so one slow host does not hold up the others.
+ * left behind deleted, expired grants, grants of ended runs and baseline renewal. Hosts are
+ * checked together so one slow host does not hold up the others.
  */
 export async function reconcileSandboxHosts(deps: ComputerEgressDeps) {
   const hosts = await runAsSystem("list sandbox hosts", () => deps.prisma.sandboxHost.findMany());

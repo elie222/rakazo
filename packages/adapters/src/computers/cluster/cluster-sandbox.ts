@@ -17,6 +17,7 @@ import type {
 import { SandboxUnavailableError } from "@rakazo/adapter-kit";
 import type { PrismaClient } from "@rakazo/db";
 import { runAsSystem } from "@rakazo/db";
+import { bestEffort } from "@rakazo/logging";
 import { manageComputerWorkspaceDirectories } from "../computer-workspace.js";
 import type { SandboxHostClients } from "./sandbox-hosts.js";
 
@@ -125,7 +126,8 @@ export class ClusterSandbox implements SandboxProvider {
       context,
     );
     // The host started it with no egress; its grants follow before anyone uses it.
-    await this.hooks.started(request.botId, ref);
+    // The machine is up: a failed audit write must not report a boot with nothing to roll back.
+    await bestEffort("record a started computer", this.hooks.started(request.botId, ref));
     return ref;
   }
 
@@ -297,7 +299,8 @@ export class ClusterSandbox implements SandboxProvider {
     options?: { discardUnsaved?: boolean },
   ) {
     await (await this.route(computer)).stop(computer, context, options);
-    if (computer.kind === CLUSTER_KIND) await this.hooks.stopped(computer.botId, "stopped");
+    if (computer.kind === CLUSTER_KIND)
+      await bestEffort("record a stopped computer", this.hooks.stopped(computer.botId, "stopped"));
   }
 
   async assertDestroyConnection(computer: ComputerRef, signal: AbortSignal) {
@@ -306,7 +309,11 @@ export class ClusterSandbox implements SandboxProvider {
 
   async destroy(computer: ComputerRef, context: AdapterContext, options?: SandboxDestroyOptions) {
     await (await this.route(computer)).destroy(computer, context, options);
-    if (computer.kind === CLUSTER_KIND) await this.hooks.stopped(computer.botId, "destroyed");
+    if (computer.kind === CLUSTER_KIND)
+      await bestEffort(
+        "record a deleted computer",
+        this.hooks.stopped(computer.botId, "destroyed"),
+      );
   }
 
   get deleteMachine() {

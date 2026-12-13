@@ -17,7 +17,9 @@ A sandbox host runs two containers from `infra/compose/docker-compose.sandbox-ho
   rules on the host. The supervisor needs no root and no capabilities of its own.
 
 The host holds only its supervisor token and the computer image. It has no database access, no
-deployment keys and no model credentials. Homes live in a Docker volume per computer, on the host.
+deployment keys and no model credentials. Homes live in a Docker volume per bot, on the host. A
+volume outlives its machine, which is replaced on updates and recovery; moving a bot to another
+host leaves its home on the old one until you remove it (`docker volume rm rakazo-home-…`).
 
 Each computer on a sandbox host starts with **no network access**: no internet, no LAN, no host
 ports, no other computers, no DNS. It reaches only destinations its control plane grants, for as

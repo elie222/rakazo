@@ -33,6 +33,7 @@ import { withAdminSandbox } from "./admin-runtime.js";
  */
 
 const OPERATOR = "operator";
+const FOLLOW_LOOKBACK = 100n;
 
 interface ClusterRuntime {
   prisma: AdminContext["prisma"];
@@ -344,9 +345,19 @@ const clusterEventsCommand: AdminCommand = {
     if (extra.length || (after !== undefined && !/^\d+$/.test(after))) return null;
     return async (context) => {
       let cursor = after === undefined ? 0n : BigInt(after);
-      const read = async () => {
-        const events = await readClusterEvents(context.prisma, cursor);
-        if (events.length) cursor = events.at(-1)!.seq;
+      const seen = new Set<bigint>();
+      // Sequence numbers are taken at insert but commit in any order, so a follower looks back
+      // a little on each read and skips what it has already printed.
+      const read = async (lookback = 0n) => {
+        const from = cursor > lookback ? cursor - lookback : 0n;
+        const events = (await readClusterEvents(context.prisma, from)).filter(
+          (event) => !seen.has(event.seq),
+        );
+        for (const event of events) {
+          seen.add(event.seq);
+          if (event.seq > cursor) cursor = event.seq;
+        }
+        for (const seq of seen) if (seq < cursor - FOLLOW_LOOKBACK) seen.delete(seq);
         return events;
       };
       const first = await read();
@@ -364,7 +375,7 @@ const clusterEventsCommand: AdminCommand = {
       const client = await context.pool.connect();
       let draining = Promise.resolve();
       client.on("notification", () => {
-        draining = draining.then(async () => print(await read()));
+        draining = draining.then(async () => print(await read(FOLLOW_LOOKBACK)));
       });
       await client.query("LISTEN cluster_events");
       await new Promise<void>((resolve) => {
@@ -395,7 +406,7 @@ const FleetSchema = z.object({
       egress: z
         .object({
           /** Destinations open whenever the computer runs; empty means none. */
-          baseline: z.array(z.string()).default([]),
+          baseline: z.array(z.string()).max(64).default([]),
           dns: z.boolean().optional(),
         })
         .default({ baseline: [] }),
@@ -413,13 +424,18 @@ const clusterApplyCommand: AdminCommand = {
       : (context) =>
           withRuntime(context, async (runtime) => {
             let fleet: z.infer<typeof FleetSchema>;
+            let baselines: ReturnType<typeof parseEgressDestination>[][];
             try {
               fleet = FleetSchema.parse(JSON.parse(await readFile(file, "utf8")));
+              // Every destination is checked before anything changes, so a bad file moves no bot.
+              baselines = fleet.agents.map((agent) =>
+                agent.egress.baseline.map(parseEgressDestination),
+              );
             } catch (error) {
               throw new AdminCommandError(`The fleet file is not valid: ${String(error)}`);
             }
             const applied: Array<Record<string, unknown>> = [];
-            for (const agent of fleet.agents) {
+            for (const [index, agent] of fleet.agents.entries()) {
               const bot = await resolveBot(context, agent.bot, agent.spaceId);
               const placed = await placeBot(runtime, {
                 botId: bot.id,
@@ -427,7 +443,7 @@ const clusterApplyCommand: AdminCommand = {
                 actor: `${OPERATOR}:apply`,
               });
               const computer = await placedComputerOf(context.prisma, bot.id);
-              const destinations = agent.egress.baseline.map(parseEgressDestination);
+              const destinations = baselines[index]!;
               const current = await runAsSystem("read baseline grants", () =>
                 context.prisma.computerEgressGrant.findMany({
                   where: {

@@ -203,12 +203,9 @@ export async function allowComputerEgress(
       },
     });
   } catch (error) {
-    // Not enforced, so not open: take the grant back rather than leave a row the host lacks.
+    // Never enforced, so never open: remove the row, so a retry of the same approval can open it.
     await runAsSystem("withdraw an egress grant the host refused", () =>
-      deps.prisma.computerEgressGrant.update({
-        where: { id: grant.id },
-        data: { revokedAt: new Date() },
-      }),
+      deps.prisma.computerEgressGrant.delete({ where: { id: grant.id } }),
     );
     await recordClusterEvent(deps.prisma, {
       action: "egress.refused",
@@ -281,9 +278,9 @@ export async function revokeEndedRunEgress(deps: ComputerEgressDeps, runId?: str
         revokedAt: null,
         expiresAt: { gt: new Date() },
       },
+      // Live grants are few (at most 32 a computer), so every pair is read and none is skipped.
       distinct: ["computerId", "runId"],
       select: { computerId: true, runId: true },
-      take: 500,
     }),
   );
   const runIds = [...new Set(open.map((grant) => grant.runId!))];

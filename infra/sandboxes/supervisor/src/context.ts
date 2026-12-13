@@ -1,4 +1,5 @@
 import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { isIPv4 } from "node:net";
 import { homedir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -47,8 +48,9 @@ export const computerDns = resolveComputerDns();
 // Docker's embedded resolver forwards from the host's own network unless a computer names its
 // servers, so governed computers must name them: their lookups then leave through the
 // computer's network, where the control plane's grants decide whether they get out.
-if (computerEgressSetting === "governed" && !computerDns) {
-  throw new Error("SANDBOX_COMPUTER_EGRESS=governed needs SANDBOX_COMPUTER_DNS");
+// Governed networks and their DNS rules are IPv4-only.
+if (computerEgressSetting === "governed" && !computerDns?.every((server) => isIPv4(server))) {
+  throw new Error("SANDBOX_COMPUTER_EGRESS=governed needs IPv4 servers in SANDBOX_COMPUTER_DNS");
 }
 export const computerHomes = resolveComputerHomes();
 export const computerSubnets = resolveComputerSubnets();

@@ -116,17 +116,17 @@ describePostgres("governed computer egress (PostgreSQL)", () => {
     await expect(open()).rejects.toThrow(/at most 32 grants/);
   });
 
-  it("takes a grant back when the host refuses it", async () => {
+  it("takes a grant back when the host refuses it, so the approval can be retried", async () => {
+    const effectId = `effect-${randomUUID()}`;
     setEgress.mockRejectedValueOnce(new Error("host said no"));
-    await expect(open()).rejects.toThrow("host said no");
-    const grants = await prisma.computerEgressGrant.findMany({ where: { computerId } });
-    expect(grants).toHaveLength(1);
-    expect(grants[0]!.revokedAt).not.toBeNull();
+    await expect(open({ effectId })).rejects.toThrow("host said no");
+    expect(await prisma.computerEgressGrant.count({ where: { computerId } })).toBe(0);
     const refused = await prisma.clusterEvent.findFirst({
       where: { computerId, action: "egress.refused" },
       orderBy: { seq: "desc" },
     });
-    expect(refused?.facts).toMatchObject({ grantId: grants[0]!.id });
+    expect(refused?.facts).toMatchObject({ grantId: expect.any(String) });
+    expect((await open({ effectId })).created).toBe(true);
   });
 
   it("closes an ended run's grants, even when its host is down, and leaves the rest", async () => {

@@ -894,6 +894,12 @@ export function publishedLoopbackControlHostPort(portBindings: ControlPortBindin
   return bindings.find((binding) => validHostPort(binding.HostPort))?.HostPort;
 }
 
+/** Reuse only containers whose screen is published where SANDBOX_SCREEN_BIND says now. */
+export function screenPublicationMatches(portBindings: ControlPortBindings) {
+  const bindings = portBindings?.[`${screenPorts(0).viewPort}/tcp`];
+  return !bindings?.length || bindings.every((binding) => binding.HostIp === SCREEN_BIND);
+}
+
 /**
  * Reuse only containers whose configured control publication matches the setting.
  * Inspect HostConfig so stopped containers and Docker's automatic port allocation

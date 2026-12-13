@@ -38,6 +38,7 @@ import {
   hostComputerUser,
   resolveSpaceComputerLimit,
   screenPorts,
+  screenPublicationMatches,
   screenUrlWithToken,
   xdotoolCommand,
 } from "./computer-spec.js";
@@ -292,6 +293,7 @@ app.post("/computers", async (c) => {
           // And the bot browser's proxy auto-config.
           computerBrowserProxyPacMatches(info.Config.Env, computerBrowserProxyPacUrl) &&
           controlPublishOk &&
+          screenPublicationMatches(info.HostConfig.PortBindings) &&
           (!storage.homeVolume || homeVolumeMatches(info.HostConfig.Mounts, storage.homeVolume)) &&
           // A computer that cannot rejoin its network is replaced below instead.
           (!reconnect ||
@@ -1292,10 +1294,13 @@ app.delete("/computers/:id", async (c) => {
     if (!botId) throw new Error("missing computer identity");
     return await withBotLifecycleLock(botId, async () => {
       const found = await managedContainer(id, botId, spaceId).catch((error) => {
-        // A container already gone still leaves the bot's network, chain and home to remove.
+        // A container already gone still leaves the bot's network and chain to remove.
         if ((error as { statusCode?: number })?.statusCode === 404) return undefined;
         throw error;
       });
+      // A late delete for a container since replaced must leave the replacement's network alone.
+      if (!found && (await findBotContainer(botId, spaceId!)))
+        return c.json({ error: "computer not found" }, 404);
       if (found) {
         await withComputerScreenLock(id, async () => {
           await found.container.remove({ force: true }).catch((error) => {
@@ -1308,15 +1313,9 @@ app.delete("/computers/:id", async (c) => {
       if (screenNetworkMode !== "internal") {
         await removeBotNetwork(botId);
       }
+      // A volume home stays, as a bind-mounted one does: the machine is replaced on update and
+      // recovery, and its home must survive that.
       if (computerEgressMode === "governed") await removeComputerEgress(botId);
-      if (computerHomes === "volume") {
-        await docker
-          .getVolume(computerHomeVolumeFor(botId))
-          .remove()
-          .catch((error) => {
-            if ((error as { statusCode?: number })?.statusCode !== 404) throw error;
-          });
-      }
       return found ? c.json({ ok: true }) : c.json({ error: "computer not found" }, 404);
     });
   } catch (error) {

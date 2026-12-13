@@ -1657,6 +1657,7 @@ describe("computer deletion", () => {
       remove: vi.fn(),
     };
     mocks.docker.getContainer.mockReturnValue(container);
+    mocks.docker.listContainers.mockResolvedValue([]);
     mocks.docker.getNetwork.mockReturnValue({
       inspect: vi.fn().mockRejectedValue(dockerError(404)),
     });
@@ -1683,6 +1684,19 @@ describe("computer deletion", () => {
     if (status === 404)
       await expect(response.json()).resolves.toEqual({ error: "computer not found" });
     expect(container.remove).toHaveBeenCalledTimes(fail === "inspect" ? 0 : 1);
+  });
+
+  it("leaves a replacement alone when a delete for the container it replaced arrives late", async () => {
+    const { supervisorApp } = await import("./index.js");
+    const { container } = computer();
+    container.inspect.mockRejectedValue(dockerError(404));
+    mocks.docker.listContainers.mockResolvedValue([{ Id: "replacement" }]);
+    const response = await supervisorApp.request("/computers/computer", {
+      method: "DELETE",
+      headers,
+    });
+    expect(response.status).toBe(404);
+    expect(mocks.docker.getNetwork).not.toHaveBeenCalled();
   });
 
   it("rejects another computer identity without removing its container", async () => {

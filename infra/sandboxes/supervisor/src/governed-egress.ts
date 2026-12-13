@@ -133,8 +133,10 @@ async function resolveNames(names: readonly string[], previous?: Map<string, str
       try {
         resolved.set(name, [...new Set(await resolver.resolve4(name))].sort());
       } catch (error) {
-        // A failed refresh keeps what the name last resolved to rather than cutting it off.
-        const kept = previous?.get(name);
+        // A resolver that could not answer keeps what the name last resolved to; one that said
+        // the name or its addresses are gone closes them.
+        const gone = ["ENOTFOUND", "ENODATA"].includes((error as { code?: string }).code ?? "");
+        const kept = gone ? undefined : previous?.get(name);
         if (kept) resolved.set(name, kept);
         getLogger().warn("governed egress: name did not resolve", { name, error: String(error) });
       }
