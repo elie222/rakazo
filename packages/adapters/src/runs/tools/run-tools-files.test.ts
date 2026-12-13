@@ -509,3 +509,64 @@ describe("computer file helpers without a computer", () => {
     expect(get).not.toHaveBeenCalled();
   });
 });
+
+describe("show_restaurants", () => {
+  beforeEach(() => vi.mocked(publishMessage).mockReset());
+  const showRestaurants = (args: unknown, secrets: string[] = []) =>
+    fileTools.show_restaurants!(
+      { run, deps, secrets } as RunContext,
+      { args, finish: async (result: unknown) => result } as unknown as ToolCall,
+    );
+  const slots = [{ date: "2026-12-18", time: "19:15" }];
+
+  it("publishes a card of what the bot saw", async () => {
+    expect(
+      await showRestaurants({
+        partySize: 4,
+        date: "2026-12-18",
+        venues: [
+          {
+            name: "Lantern Room",
+            rating: 4.6,
+            url: "https://lantern.example.test/book",
+            photo: images[0],
+            slots,
+          },
+        ],
+      }),
+    ).toEqual({ shown: 1 });
+    expect(publishMessage).toHaveBeenCalledExactlyOnceWith(deps, run, "bot", [
+      {
+        kind: "dining",
+        partySize: 4,
+        date: "2026-12-18",
+        venues: [
+          {
+            name: "Lantern Room",
+            rating: 4.6,
+            url: "https://lantern.example.test/book",
+            photo: images[0],
+            categories: [],
+            slots,
+          },
+        ],
+      },
+    ]);
+  });
+
+  it("shows nothing for a link that is not https, an impossible date or an impossible time", async () => {
+    for (const bad of [
+      { date: "2026-02-30" },
+      { venues: [{ name: "A", slots: [{ date: "2026-12-18", time: "25:00" }] }] },
+    ]) {
+      const result = await showRestaurants({
+        partySize: 2,
+        date: "2026-12-18",
+        venues: [{ name: "A" }],
+        ...bad,
+      });
+      expect(result).toHaveProperty("error");
+    }
+    expect(publishMessage).not.toHaveBeenCalled();
+  });
+});

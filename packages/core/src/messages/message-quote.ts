@@ -196,6 +196,8 @@ function replyBlockText(block: MessageBlock): string {
     case "chart":
     case "routine_event":
       return block.name;
+    case "dining":
+      return block.venues.map((venue) => venue.name).join(", ");
     case "products":
       return block.items.map((item) => item.title).join(", ");
     case "app":

@@ -62,6 +62,7 @@ import { MessageMentions } from "../messages/bot-mention";
 import { MessageCaption } from "../messages/message-caption";
 import { NativeSymbol } from "../native/native-symbol";
 import { AskBlock } from "./ask-block";
+import { DiningBlockView } from "./dining-blocks";
 import { McpAppCard } from "./mcp-app-card";
 import type { MessageRowActions } from "./message-row";
 import { PeerReceiptLine } from "./peer-receipt-line";
@@ -136,6 +137,7 @@ function isOwnCardBlock(block: MessageBlock): boolean {
     isSpecialMessageBlock(block) ||
     block.kind === "page" ||
     block.kind === "products" ||
+    block.kind === "dining" ||
     block.kind === "app" ||
     block.kind === "feedback_receipt" ||
     block.kind === "tool_question"
@@ -183,6 +185,8 @@ function MessageBubbleBody(props: ComponentProps<typeof MessageBubbleContent>) {
           target={target}
         />
       );
+    if (first.kind === "dining")
+      return <DiningBlockView key={`dining-${index}`} block={first} target={target} />;
     if (first.kind === "app")
       return <McpAppCard key={`app-${index}`} block={first} target={target} />;
     return isSpecialMessageBlock(first) ? (

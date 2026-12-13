@@ -221,5 +221,20 @@ describe("selectBuiltinToolsForRun", () => {
     expect(offered).toContain("web_search");
     expect(offered).toContain("save_page");
     expect(offered).toContain("user_computer_shell");
+    expect(offered).not.toContain("show_restaurants");
+  });
+
+  it("offers the restaurant card whenever the page browser is offered", () => {
+    const offered = (pageBrowserAllowed: boolean) =>
+      selectBuiltinToolsForRun({
+        graphicalToolsAllowed: pageBrowserAllowed,
+        pageBrowserAllowed,
+        groupId: null,
+        trigger: "user",
+        semanticMemoryEnabled: false,
+        messagingChannelRun: false,
+      }).some((tool) => tool.name === "show_restaurants");
+    expect(offered(true)).toBe(true);
+    expect(offered(false)).toBe(false);
   });
 });

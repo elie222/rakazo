@@ -13,3 +13,11 @@ export function productLinks(args: Record<string, unknown>): string[] {
     ])
     .filter((link): link is string => typeof link === "string" && !!cloudAgentHttpsUrl(link));
 }
+
+/** The addresses a show_restaurants call writes into its photos and links. */
+export function restaurantLinks(args: Record<string, unknown>): string[] {
+  const venues = Array.isArray(args.venues) ? args.venues : [];
+  return venues
+    .flatMap((venue: Record<string, unknown> | null) => [venue?.url, venue?.photo])
+    .filter((link): link is string => typeof link === "string" && !!cloudAgentHttpsUrl(link));
+}

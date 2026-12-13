@@ -62,6 +62,7 @@ import type { ImportSetupTarget } from "../bots/import-setup-card";
 import { ImportSetupCard } from "../bots/import-setup-card";
 import { QuoteWells, ReplyLine } from "./chat-context";
 import { FALLBACK_BOT_COLOR, previewMessageText } from "./chat-shared";
+import { DiningCard } from "./dining-blocks";
 import type { GalleryImage } from "./image-gallery";
 import { MessageImageRow } from "./image-gallery";
 import {
@@ -585,6 +586,8 @@ export const MessageView = memo(function MessageView({
                 }}
               />
             );
+          if (block.kind === "dining")
+            return <DiningCard key={i} block={block} draftKey={composerDraftKey(artifactTarget)} />;
           if (block.kind === "chart") {
             return (
               <div key={i} className="flex justify-start">

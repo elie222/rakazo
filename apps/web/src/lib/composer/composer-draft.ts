@@ -357,8 +357,19 @@ const composerOffers = createKeyedListeners<string>();
 export const offerComposerText = composerOffers.emit;
 export const subscribeComposerOffer = composerOffers.subscribe;
 
+const composerSends = createKeyedListeners<string>();
+
+/** Text a card sends for the person in that chat: one tap is one message, sent like a typed one. */
+export const sendComposerText = composerSends.emit;
+export const subscribeComposerSend = composerSends.subscribe;
+
 /** Hands what a card offers the whole chat to the composer of the thread on screen. */
 export function forwardComposerOffers(chatKey: string, draftKey: string): () => void {
   if (chatKey === draftKey) return () => {};
-  return subscribeComposerOffer(chatKey, (text) => offerComposerText(draftKey, text));
+  const offers = subscribeComposerOffer(chatKey, (text) => offerComposerText(draftKey, text));
+  const sends = subscribeComposerSend(chatKey, (text) => sendComposerText(draftKey, text));
+  return () => {
+    offers();
+    sends();
+  };
 }

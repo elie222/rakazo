@@ -14,6 +14,7 @@ import { OutgoingDraft } from "../integrations/outgoing-draft.js";
 import { ToolQuestionSchema } from "../integrations/tool-question.js";
 import { PhoneCallEndReason, PhoneCallStatus } from "../phone-calls/phone-calls.js";
 import { MAX_CHART_DATA_ROWS } from "./chart-limits.js";
+import { DiningBlockSchema } from "./dining.js";
 
 export const MessageRole = z.enum(["user", "bot", "system"]);
 export const BotMessageIntent = z.enum(["request", "result", "question", "status", "fyi"]);
@@ -297,6 +298,7 @@ export const MessageBlock = z.discriminatedUnion("kind", [
     lines: z.number().int().nonnegative(),
     durationSeconds: z.number().int().nonnegative().optional(),
   }),
+  DiningBlockSchema,
   z.object({ kind: z.literal("meta"), text: z.string() }),
   z.object({
     kind: z.literal("feedback_receipt"),

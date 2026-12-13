@@ -108,6 +108,7 @@ export * from "./text/markdown-text.js";
 export * from "./text/trim-chars.js";
 export * from "./threads/attachments.js";
 export * from "./threads/chart-limits.js";
+export * from "./threads/dining.js";
 export * from "./threads/events.js";
 export * from "./threads/external-conversations.js";
 export * from "./threads/history.js";

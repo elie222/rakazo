@@ -41,6 +41,7 @@ import {
   subscribeComposerDraftAccepted,
   subscribeComposerDraftReplaced,
   subscribeComposerOffer,
+  subscribeComposerSend,
   writeComposerDraft,
   writeComposerRetryNonce,
 } from "../../../lib/composer/composer-draft";
@@ -254,24 +255,24 @@ const ComposerBody = memo(function Composer({
     onSlashAction,
   });
   const onCall = useCallSession() !== null;
+  // Dictation and a card's send tap ride the typed-message path: the words land in the draft and
+  // the normal send carries them, with its nonce, edit guards and recovery. Words added to a
+  // draft, a skill or attachments wait for the user to review and send; an armed reply or an
+  // open page is context and still sends.
+  function sendWords(text: string) {
+    const reviewFirst =
+      compositionRef.current.text.trim().length > 0 ||
+      selectedSkill !== null ||
+      pendingAttachments.length > 0;
+    if (!appendDictation(text) || reviewFirst) return;
+    retryNonce.current = newClientId();
+    queuedDictation.current = editRevision.current;
+    setDictationSendDue(editRevision.current);
+  }
   const talk = useHoldToTalk({
     transcribe: dictationTranscribe,
     disabled: disabled || onCall || !phoneCallsEnabled,
-    onText: (text) => {
-      // Dictation rides the typed-message path: the words land in the draft and
-      // the normal send carries them, with its nonce, edit guards and recovery.
-      // Words added to a draft, a skill or attachments wait for the user to review
-      // and send; an armed reply or an open page is context and still sends.
-      const reviewFirst =
-        compositionRef.current.text.trim().length > 0 ||
-        selectedSkill !== null ||
-        pendingAttachments.length > 0;
-      if (!appendDictation(text) || reviewFirst) return;
-      const clientNonce = newClientId();
-      retryNonce.current = clientNonce;
-      queuedDictation.current = editRevision.current;
-      setDictationSendDue(editRevision.current);
-    },
+    onText: sendWords,
   });
 
   const editRevision = useRef(0);
@@ -408,6 +409,9 @@ const ComposerBody = memo(function Composer({
     () => subscribeComposerOffer(draftKey, (text) => appendOffered.current(text)),
     [draftKey],
   );
+  const sendOffered = useRef(sendWords);
+  sendOffered.current = sendWords;
+  useEffect(() => subscribeComposerSend(draftKey, (text) => sendOffered.current(text)), [draftKey]);
   const [replyAnnouncement, setReplyAnnouncement] = useState("");
   // What the live region currently holds — a send disarming the reply clears
   // "reply" text, while an explicit cancel must keep "Reply cancelled".

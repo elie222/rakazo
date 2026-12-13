@@ -8,6 +8,7 @@ import {
   chatAppAskText,
   chatAppCardText,
   chatAppTakeoverText,
+  diningTextLines,
   nextBotMessageHop,
   pageLink,
   pageLinksAsTitles,
@@ -899,6 +900,7 @@ function extractText(
         if (block?.kind === "text" && typeof block.text === "string")
           return [pageLinksAsTitles(block.text, options.pageLink)];
         if (block?.kind === "products") return productTextLines(block);
+        if (block?.kind === "dining") return diningTextLines(block);
         if (options.asks && block?.kind === "ask") {
           const ask = chatAppAskText(block as MessageBlock, options.appUrl);
           return ask ? [ask] : [];

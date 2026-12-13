@@ -3,6 +3,7 @@ import { AGENT_IMPORT_ASK_ACTION_ID, MessageBlock } from "@rakazo/contracts";
 import {
   askOptionLetter,
   ClientError,
+  diningTextLines,
   formatCompactDuration,
   isDeliveryMessage,
   isPeerReceiptBlocks,
@@ -131,6 +132,11 @@ const BLOCK_MARKDOWN: { [K in MessageBlock["kind"]]: (block: Block<K>) => string
   ],
   card: (block) => [
     block.lines.map((line) => `✓ **${oneLine(line.k)}** → ${oneLine(line.v)}`).join("\n"),
+  ],
+  dining: (block) => [
+    diningTextLines(block)
+      .map((line) => `- ${line}`)
+      .join("\n"),
   ],
   products: (block) => [
     productTextLines(block)

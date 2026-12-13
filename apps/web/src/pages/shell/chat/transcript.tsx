@@ -820,6 +820,7 @@ export const Transcript = memo(function Transcript({
                                       block.kind === "page" ||
                                       block.kind === "computer" ||
                                       block.kind === "phone_call" ||
+                                      block.kind === "dining" ||
                                       block.kind === "routine_event",
                                   ) || pageView.pages.has(message.id)
                                     ? "w-full"

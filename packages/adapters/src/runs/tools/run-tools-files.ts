@@ -9,6 +9,8 @@ import {
 import type { MessageBlock } from "@rakazo/contracts";
 import {
   ATTACHMENT_MAX_BYTES,
+  DiningBlockSchema,
+  DiningInputSchema,
   isAttachmentImageMimeType,
   ProductItemSchema,
   ProductsInputSchema,
@@ -368,6 +370,34 @@ const MAX_PRODUCT_URL_LENGTH = 2_048;
 const INVISIBLE_TEXT = /^[\s\p{Default_Ignorable_Code_Point}]*$/u;
 
 /** Workspace files, attachments, plots and generated media. */
+/**
+ * Cleaners for text and links a card shows. Readers drop directional controls and collapse
+ * whitespace, which can rejoin a secret the supplied text split or change one written verbatim,
+ * so text is redacted both before and after.
+ */
+function shownFieldCleaners(secrets: string[]) {
+  const clean = (value: string | undefined) => {
+    const text = flatProductText(value && redactSecrets(value, secrets));
+    // Text of only invisible characters would show as a blank card, so treat it as missing.
+    return text && !INVISIBLE_TEXT.test(text) ? redactSecrets(text, secrets) : undefined;
+  };
+  const redact = (value: string) => redactSecrets(stripDirectionalControls(value), secrets);
+  const safeUrl = (raw: string | undefined) => {
+    if (!raw || redact(raw) !== raw || !cloudAgentHttpsUrl(raw)) return undefined;
+    const url = new URL(raw);
+    // Normalization and percent-decoding can expose a secret that wasn't present verbatim in the
+    // supplied URL.
+    const parts = [url.href, url.host, url.pathname, url.search, url.hash];
+    return parts.flatMap(percentDecodings).every((part) => redact(part) === part) &&
+      url.href.length <= MAX_PRODUCT_URL_LENGTH
+      ? url.href
+      : undefined;
+  };
+  const safeNumber = (value: number | undefined) =>
+    value === undefined || containsSecret(value, secrets) ? undefined : value;
+  return { clean, safeUrl, safeNumber };
+}
+
 export const fileTools: ToolHandlers = {
   async list_files(ctx, call) {
     const { deps } = ctx;
@@ -421,27 +451,7 @@ export const fileTools: ToolHandlers = {
   async show_products({ deps, run, secrets }, call) {
     const parsed = ProductsInputSchema.safeParse(call.args);
     if (!parsed.success) return call.finish({ error: z.prettifyError(parsed.error) });
-    // Readers drop directional controls and collapse whitespace, which can rejoin a secret the
-    // supplied text split or change one written verbatim, so redact the text both before and after.
-    const clean = (value: string | undefined) => {
-      const text = flatProductText(value && redactSecrets(value, secrets));
-      // Text of only invisible characters would show as a blank card, so treat it as missing.
-      return text && !INVISIBLE_TEXT.test(text) ? redactSecrets(text, secrets) : undefined;
-    };
-    const redact = (value: string) => redactSecrets(stripDirectionalControls(value), secrets);
-    const safeUrl = (raw: string | undefined) => {
-      if (!raw || redact(raw) !== raw || !cloudAgentHttpsUrl(raw)) return undefined;
-      const url = new URL(raw);
-      // Normalization and percent-decoding can expose a secret that wasn't present verbatim in the
-      // supplied URL.
-      const parts = [url.href, url.host, url.pathname, url.search, url.hash];
-      return parts.flatMap(percentDecodings).every((part) => redact(part) === part) &&
-        url.href.length <= MAX_PRODUCT_URL_LENGTH
-        ? url.href
-        : undefined;
-    };
-    const safeNumber = (value: number | undefined) =>
-      value === undefined || containsSecret(value, secrets) ? undefined : value;
+    const { clean, safeUrl, safeNumber } = shownFieldCleaners(secrets);
     const items = parsed.data.items.map(
       ({ title, price, badge, store, href, images, rating, reviews, inStock, variant }) => ({
         title: clean(title),
@@ -484,6 +494,32 @@ export const fileTools: ToolHandlers = {
       return call.finish({ error: "These products together contain a secret. Don't show them." });
     const message = await publishMessage(deps, run, "bot", [block]);
     return call.finish({ shown: message === null ? 0 : checked.data.items.length });
+  },
+  // Display only: nothing is fetched or booked here; the bot books in the browser.
+  async show_restaurants({ deps, run, secrets }, call) {
+    const parsed = DiningInputSchema.safeParse(call.args);
+    if (!parsed.success) return call.finish({ error: z.prettifyError(parsed.error) });
+    const { clean, safeUrl, safeNumber } = shownFieldCleaners(secrets);
+    const venues = parsed.data.venues.flatMap((venue) => {
+      const name = clean(venue.name);
+      if (!name) return [];
+      return {
+        ...venue,
+        name,
+        url: safeUrl(venue.url),
+        photo: safeUrl(venue.photo),
+        rating: safeNumber(venue.rating),
+        reviews: safeNumber(venue.reviews),
+        categories: venue.categories.flatMap((category) => clean(category) ?? []),
+        address: clean(venue.address),
+      };
+    });
+    const checked = DiningBlockSchema.safeParse({ ...parsed.data, kind: "dining", venues });
+    if (!checked.success) return call.finish({ error: z.prettifyError(checked.error) });
+    if (containsSecret(selectableMessageText({ blocks: [checked.data] }), secrets))
+      return call.finish({ error: "These restaurants contain a secret. Don't show them." });
+    const message = await publishMessage(deps, run, "bot", [checked.data]);
+    return call.finish({ shown: message === null ? 0 : checked.data.venues.length });
   },
   async attach_file(ctx, call) {
     const { deps, run, bot } = ctx;
