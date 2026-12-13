@@ -148,25 +148,33 @@ export class S3ObjectStorage implements ObjectStorage {
 
   /** The SDK loads on first use, so deployments without object storage never load it. */
   private connect() {
-    this.s3 ??= import("@aws-sdk/client-s3").then((sdk) => ({
-      sdk,
-      client:
-        this.client ??
-        new sdk.S3Client({
-          region: this.config.region,
-          endpoint: this.config.endpoint,
-          forcePathStyle: this.config.pathStyle,
-          credentials: {
-            accessKeyId: this.config.accessKeyId,
-            secretAccessKey: this.config.secretAccessKey,
-          },
-          // Checksums only where the protocol requires them; not every S3-compatible service
-          // accepts the newer optional ones.
-          requestChecksumCalculation: "WHEN_REQUIRED",
-          responseChecksumValidation: "WHEN_REQUIRED",
-          requestHandler: objectStorageRequestHandler(),
-        }),
-    }));
+    if (!this.s3) {
+      const pending = import("@aws-sdk/client-s3")
+        .then((sdk) => ({
+          sdk,
+          client:
+            this.client ??
+            new sdk.S3Client({
+              region: this.config.region,
+              endpoint: this.config.endpoint,
+              forcePathStyle: this.config.pathStyle,
+              credentials: {
+                accessKeyId: this.config.accessKeyId,
+                secretAccessKey: this.config.secretAccessKey,
+              },
+              // Checksums only where the protocol requires them; not every S3-compatible service
+              // accepts the newer optional ones.
+              requestChecksumCalculation: "WHEN_REQUIRED",
+              responseChecksumValidation: "WHEN_REQUIRED",
+              requestHandler: objectStorageRequestHandler(),
+            }),
+        }))
+        .catch((error: unknown) => {
+          if (this.s3 === pending) this.s3 = undefined;
+          throw error;
+        });
+      this.s3 = pending;
+    }
     return this.s3;
   }
 
