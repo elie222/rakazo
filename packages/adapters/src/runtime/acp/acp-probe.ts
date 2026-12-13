@@ -170,6 +170,9 @@ function extractModels(opened: Update, descriptor: AcpAgentDescriptor): ProbedCl
   if (!choice) {
     throw new ConnectionSetupError(`${descriptor.label} offers no model choice for its sessions.`);
   }
+  // An explicit empty list withdraws even a previously selected model. Missing
+  // or malformed options alone are not evidence of an empty catalog.
+  if (Array.isArray(choice.options) && choice.options.length === 0) return { models: [] };
   const models = flattenModelOptions(choice.options);
   const currentValue =
     typeof choice.currentValue === "string" && choice.currentValue.trim()

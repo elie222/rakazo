@@ -1206,6 +1206,23 @@ describe("probeAcpAgent", () => {
     expect(requests("session/prompt")).toHaveLength(0);
   });
 
+  it("distinguishes an empty model list from missing or malformed options", async () => {
+    const probe = (configOptions: unknown[]) =>
+      probeAcpAgent(
+        descriptor({
+          sessionMeta: () => ({ fake: { configOptions } }),
+        }),
+      );
+    await expect(probe([{ id: "model", options: [] }])).resolves.toEqual({ models: [] });
+    await expect(probe([{ id: "model", options: [], currentValue: "retired" }])).resolves.toEqual({
+      models: [],
+    });
+    await expect(probe([])).rejects.toBeInstanceOf(ConnectionSetupError);
+    await expect(probe([{ id: "model", options: [{}] }])).rejects.toBeInstanceOf(
+      ConnectionSetupError,
+    );
+  });
+
   it("reports a missing binary with the descriptor's install message", async () => {
     await expect(
       probeAcpAgent(

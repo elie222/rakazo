@@ -248,6 +248,8 @@ async function handle(message) {
       const sessionId = `ses-${randomUUID()}`;
       servers.set(sessionId, params.mcpServers[0]);
       appendFileSync(sessionsFile, `${sessionId}\n`);
+      if (params._meta?.fake?.configOptions)
+        return { sessionId, configOptions: params._meta.fake.configOptions };
       return { sessionId, configOptions: [modelOption("fake/default")] };
     }
     case "session/resume":

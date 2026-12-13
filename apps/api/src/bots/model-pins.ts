@@ -46,19 +46,24 @@ async function dynamicModelPins(
         where: {
           modelId,
           modelProvider: provider,
-          // An active teammate bot with no fixed connection also uses the member's
-          // profiles. Explicit pins to this login survive archiving.
+          // An active bot can use the member's profiles regardless of who created it.
+          // Explicit pins to this login survive archiving.
           ...(cliCredentialId
             ? {
                 OR: [
                   { userId: actor.userId, archivedAt: null },
                   { modelCredentialId: cliCredentialId, space },
-                  { modelCredentialId: null, archivedAt: null, space },
+                  { archivedAt: null, space },
                 ],
               }
             : { userId: actor.userId, archivedAt: null }),
         },
-        select: { ...pin, name: true, modelCredentialId: true },
+        select: {
+          ...pin,
+          name: true,
+          modelCredentialId: true,
+          ...(cliCredentialId ? { modelCredential: { select: { userId: true } } } : {}),
+        },
       }),
       prisma.routine.findMany({
         where: { ...where, modelProvider: provider, bot: { archivedAt: null } },
@@ -80,7 +85,13 @@ async function dynamicModelPins(
     : await runAsSystem(reason, read);
   return {
     named: [
-      ...bots.map(({ modelCredentialId, ...bot }) => ({ ...bot, credentialId: modelCredentialId })),
+      ...bots.map(({ modelCredentialId, modelCredential, ...bot }) => ({
+        ...bot,
+        // A teammate's preferred connection is unavailable to this member.
+        // Resolve the model across the member's own logins, as a turn would.
+        credentialId:
+          modelCredential && modelCredential.userId !== actor.userId ? null : modelCredentialId,
+      })),
       ...routines,
     ],
     backups: [...accountRoles.map((row) => ({ ...row, spaceId: null })), ...spaceRoles],

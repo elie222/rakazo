@@ -94,20 +94,20 @@ describePostgres("caller and tenant scoping (PostgreSQL)", () => {
       data: { userId, spaceId, kind: spaceId ? "mcp" : "model", ciphertext: randomUUID() },
     });
 
-  it("checks an active unbound teammate bot against the member's remaining CLI profiles", async () => {
+  it("checks unbound and teammate-preferred bots against the member's remaining CLI profiles", async () => {
     const { defaultSpaceId } = await createOrganizationForUser(system, {
       userId: userA,
       name: "Models",
     });
     const actor = { ...actorA, spaceId: defaultSpaceId };
     const provider = "antigravity-cli";
-    const login = async () =>
+    const login = async (userId = userA) =>
       system.userModelCredential.create({
         data: {
-          userId: userA,
+          userId,
           provider,
           label: "Fixture",
-          secretId: (await secret(userA, null)).id,
+          secretId: (await secret(userId, null)).id,
         },
       });
     const current = await login();
@@ -134,7 +134,16 @@ describePostgres("caller and tenant scoping (PostgreSQL)", () => {
     await expect(reconnect()).resolves.toBeUndefined();
     await system.bot.update({ where: { id: teammate.id }, data: { archivedAt: null } });
     await expect(reconnect()).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    // A teammate's preferred login cannot run this member's turn either.
+    const teammateLogin = await login(userB);
+    await system.bot.update({
+      where: { id: teammate.id },
+      data: { modelCredentialId: teammateLogin.id },
+    });
+    await expect(reconnect()).rejects.toMatchObject({ code: "BAD_REQUEST" });
     await login();
+    await expect(reconnect()).resolves.toBeUndefined();
+    await system.bot.update({ where: { id: teammate.id }, data: { modelCredentialId: null } });
     await expect(reconnect()).resolves.toBeUndefined();
     // A named connection cannot be replaced by the other login, even after archiving.
     for (const archivedAt of [null, new Date()]) {

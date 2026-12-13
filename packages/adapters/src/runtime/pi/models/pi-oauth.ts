@@ -558,21 +558,22 @@ export class PiOAuthLogins<T = unknown> {
     persist: PiOAuthPersist<T>,
   ): Promise<{ ok: true }> {
     const normalizedCode = code.trim();
+    // Reject invalid input before consuming the prompt or forwarding it to its owner.
+    if (!normalizedCode || normalizedCode.length > 8192 || /[\r\n\0]/.test(normalizedCode))
+      throw new ModelSignInError("Paste an authorization code or callback URL.");
     let session = this.ownSession(loginId, actor);
     if (
       !session &&
-      normalizedCode &&
       this.handoff?.realtime &&
       (await sendCliSignInCode(this.handoff, { ...actor, id: loginId }, normalizedCode))
     )
       return { ok: true };
-    if (!session && normalizedCode) session = await this.resume(loginId, actor, persist);
+    if (!session) session = await this.resume(loginId, actor, persist);
     if (!session) {
       const outcome = await this.outcome(loginId, actor);
       throw new ModelSignInError(outcome?.status === "failed" ? outcome.error : SIGN_IN_NOT_FOUND);
     }
     if (session.error) throw new ModelSignInError(session.error);
-    if (!normalizedCode) throw new ModelSignInError("Paste an authorization code or callback URL.");
     const resolve = session.submitCode;
     if (session.codeSubmitted) return { ok: true };
     if (!resolve) {

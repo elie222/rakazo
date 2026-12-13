@@ -157,15 +157,17 @@ export async function signInOwnerCli(
   try {
     await using profile = await ownerCliHome(root, provider, ownerId, profileId);
     await info.descriptor.signInOwner(profile.home, authorize, signal);
-    const models = await probeAcpAgent(info.descriptor.forOwnerHome(profile.home), { signal });
+    const catalog = await probeAcpAgent(info.descriptor.forOwnerHome(profile.home), { signal });
     signal.throwIfAborted();
+    if (!catalog.models.length)
+      throw new ClientError("BAD_REQUEST", "This CLI account returned no models.");
     const cancel = () => {
       void discard();
     };
     signal.addEventListener("abort", cancel, { once: true });
     return {
       profileId,
-      ...models,
+      ...catalog,
       discard,
       claim: () => signal.removeEventListener("abort", cancel),
     };

@@ -2590,6 +2590,13 @@ describe("PiOAuthLogins across API processes", () => {
       await expect(
         receiver.submit(loginId, { ...member, userId: "other" }, "foreign-code", persist),
       ).rejects.toThrow();
+      for (const process of [receiver, starter]) {
+        for (const invalid of ["first\nsecond", "first\rsecond", "first\0second"]) {
+          await expect(process.submit(loginId, member, invalid, persist)).rejects.toThrow(
+            /Paste an authorization code/,
+          );
+        }
+      }
       expect(fixture.secrets.put).not.toHaveBeenCalled();
       await receiver.submit(loginId, member, "owner-code", persist);
       // The API holding the sign-in may stop immediately after the profile commits.

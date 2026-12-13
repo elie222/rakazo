@@ -15,7 +15,6 @@ import type { RouterDeps } from "../router.js";
 import { modelConnectionTarget, releaseHeldModelRoutines } from "./model-credentials.js";
 
 export function cliCatalog({ models }: Awaited<ReturnType<typeof probeOwnerCliModels>>) {
-  if (!models.length) throw new ClientError("BAD_REQUEST", "This CLI account returned no models.");
   return {
     enabledModelIds: models.map(({ id }) => id),
     modelLabels: Object.fromEntries(models.map(({ id, label }) => [id, label])),

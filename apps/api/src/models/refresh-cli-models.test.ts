@@ -109,6 +109,23 @@ it("refreshes the same secret without changing preferences or roles and reports 
     }),
   );
 });
+
+it("records the loss of the last offered model and reports every affected assignment", async () => {
+  const { deps, update } = fixture();
+  expect(
+    await refreshCliModels(deps, actor, input, undefined, async () => ({ models: [] })),
+  ).toEqual({
+    affectedNames: ["Account · main model", "Inherited", "Morning", "Pinned", "Shared"],
+  });
+  const { data } = update.mock.calls[0]![0];
+  expect(parseModelSecret(data.ciphertext)).toMatchObject({
+    profileId: "original",
+    enabledModelIds: [],
+    modelLabels: {},
+    maxTokens: 2048,
+  });
+});
+
 it("does not report bot or routine pins masked by a Space model lock", async () => {
   const { deps } = fixture();
   const lock = { modelProvider: "another", modelId: "available" };
