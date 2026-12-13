@@ -409,7 +409,7 @@ export async function compactHistory(
   const resolveModel = deps.resolveModel;
   if (modelCreditOfferings() && !resolveModel)
     throw new Error("Approved model summaries require the metered model resolver");
-  const model = resolveModel
+  const model: AgentRunRequest["model"] = resolveModel
     ? // Their credentials are only readable as them.
       await runAsTenant({ spaceId, userId }, () =>
         resolveModel({
@@ -438,6 +438,9 @@ export async function compactHistory(
             billing: modelBilling({}),
           };
         })();
+  // A legacy job cannot authorize a personal login. Leave the cursor intact for
+  // the next completed turn, which enqueues compaction with its own run ID.
+  if (model.cliProfile && !sourceRunId) return;
   if (!deps.runtime.describe().capabilities.compaction || model.provider === "scripted") {
     getLogger().info(`history.compact skipped for thread ${threadId}: no usable summarizer model`);
     return;

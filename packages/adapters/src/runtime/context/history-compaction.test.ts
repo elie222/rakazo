@@ -721,6 +721,31 @@ describe("compactHistory", () => {
     });
   });
 
+  it("leaves a legacy job for the next authorized turn when a personal CLI is selected", async () => {
+    const model = {
+      provider: "personal",
+      id: "chosen",
+      cliProfile: { ownerId: "user-1", profileId: "profile", secretId: "secret" },
+    };
+    const harness = compactionHarness({
+      deploymentModelKey: "fallback",
+      resolveModel: async () => model,
+    });
+    await compactHistory(harness.deps, "thread-1", "user-1");
+    expect(harness.runtime.run).not.toHaveBeenCalled();
+    expect(harness.prisma.thread.updateMany).not.toHaveBeenCalled();
+    expect(harness.jobs.enqueue).not.toHaveBeenCalled();
+    expect(harness.saveMemory).not.toHaveBeenCalled();
+
+    await compactHistory(harness.deps, "thread-1", "user-1", "source");
+    expect(harness.runtime.run).toHaveBeenCalledOnce();
+    expect(harness.runtime.run.mock.calls[0]![0]).toMatchObject({
+      auxiliaryResource: { sourceRunId: "source", requesterId: "user-1" },
+      model,
+    });
+    expect(harness.thread.historyCompactedUpToSeq).toBe(49);
+  });
+
   it("bills the member whose turn asked for the summary, and skips one who has left", async () => {
     const resolveModel = vi.fn(async () => ({
       provider: "anthropic",
