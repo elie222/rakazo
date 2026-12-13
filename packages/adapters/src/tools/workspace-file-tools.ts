@@ -1,6 +1,7 @@
 import path from "node:path";
 import type {
   AdapterContext,
+  AgentToolExecutionObserver,
   ComputerFileEntry,
   ComputerRef,
   SandboxProvider,
@@ -239,13 +240,17 @@ export async function readFileFromTool(
   args: Record<string, unknown>,
   readStoppedFile?: (storedPath: string, maxBytes: number) => Promise<Uint8Array | undefined>,
   modelSeesImages = false,
+  readMedia?: AgentToolExecutionObserver["readMedia"],
+  uploadLimit = ATTACHMENT_MAX_BYTES,
 ) {
   const { botId, computerMode, computer, context, runSecrets } = workspace;
   const filePath = String(args.path ?? "");
   const storedPath = resolveBotWorkspacePath(computerMode, botId, filePath);
   // Read up to the picture limit whatever the name: the bytes decide.
-  const namedImage = inferAttachmentMimeType(filePath)?.startsWith("image/") === true;
-  const maxBytes = TOOL_IMAGE_MAX_BYTES;
+  const mime = inferAttachmentMimeType(filePath);
+  const namedImage = mime?.startsWith("image/") === true;
+  const media = mime && /^(audio|video)\//.test(mime) && readMedia;
+  const maxBytes = media ? Math.min(ATTACHMENT_MAX_BYTES, uploadLimit) : TOOL_IMAGE_MAX_BYTES;
   const tooLarge = (limit: number) =>
     namedImage
       ? imageTooLarge(computerMode, botId, storedPath)
@@ -266,6 +271,11 @@ export async function readFileFromTool(
     return { error: tooLarge(maxBytes), path: filePath, size: bytes.byteLength };
   }
   if (isToolImage(bytes)) return imageToolResult(bytes, { path: filePath }, modelSeesImages);
+  if (mime && media) {
+    if (args.offset != null || args.limit != null)
+      return { error: "Use seconds, not lines, for media." };
+    return { path: filePath, ...(await media(bytes, mime)) };
+  }
   let decoded: string;
   try {
     decoded = new TextDecoder("utf-8", { fatal: true }).decode(bytes);

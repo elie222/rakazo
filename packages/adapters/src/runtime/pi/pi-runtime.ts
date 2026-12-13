@@ -28,7 +28,8 @@ import { deliverFinishedShells } from "../../computers/sandbox/shell-command-str
 import { withAutomatedLabels } from "../../messaging/automated-messages.js";
 import { automated } from "../../messaging/automated-messages.prompt.js";
 import { withCloudflareAuth } from "../../models/endpoints/cloudflare-ai-gateway.js";
-import { withTurnMedia } from "../../models/endpoints/turn-media.js";
+import { fileMediaReads } from "../../models/endpoints/file-media.js";
+import { supportsFileMedia, withTurnMedia } from "../../models/endpoints/turn-media.js";
 import {
   CUT_REPLY_CONTINUATION_PROMPT,
   cutReplyAtLimitPrompt,
@@ -48,6 +49,7 @@ import {
   unresolvedTurnCheckpointCalls,
   withoutSavedToolEvidence,
 } from "../../runs/turn/turn-checkpoint.js";
+import { withFileMedia } from "../../tools/builtin-computer.tool-definition.js";
 import { imagePartCount, normalizedImageLimit } from "../context/context-pruning.js";
 import { ContextBudgetError } from "../context/context-selection.js";
 import { neutralizeSpeakerLabels } from "../context/history-speakers.js";
@@ -287,7 +289,13 @@ export class PiAgentRuntime implements AgentRuntime {
           return;
         }
         const { models, model, apiKey } = selectedModel;
-        const toolDefs = request.tools;
+        const files =
+          !request.turnCheckpoint &&
+          request.allowFileMedia &&
+          supportsFileMedia(model, request.model.billing)
+            ? fileMediaReads(signal)
+            : undefined;
+        const toolDefs = files ? request.tools.map(withFileMedia) : request.tools;
         const completionModel = modelForCompletion(
           model,
           request.model.maxTokens,
@@ -323,7 +331,17 @@ export class PiAgentRuntime implements AgentRuntime {
             }
           : undefined;
         let streamed = "";
+        const originalTarget = (target: RuntimeModelTarget) =>
+          mode === "main" &&
+          sameModelTarget(target.config, request.model) &&
+          target.config.baseUrl === request.model.baseUrl;
         const host: ToolHost = {
+          fileMedia: files
+            ? (id, args) =>
+                originalTarget(host.activeModel)
+                  ? (data, mime) => files.read(id, args, data, mime)
+                  : undefined
+            : undefined,
           queue,
           context,
           modelFetch: this.modelFetch,
@@ -435,13 +453,14 @@ export class PiAgentRuntime implements AgentRuntime {
           video = turnVideo(request.model, model.baseUrl, signal, this.modelFetch);
         }
         const media =
-          !restored && request.loadTurnMedia
+          !restored && (request.loadTurnMedia || files)
             ? withTurnMedia(
-                request.loadTurnMedia,
+                request.loadTurnMedia ?? (async () => []),
                 userPrompt,
                 model,
                 request.model.billing,
                 video?.upload,
+                files,
               )
             : undefined;
         const systemPrompt =
@@ -577,10 +596,7 @@ export class PiAgentRuntime implements AgentRuntime {
                 (preparedOptions, watchdog) => {
                   preparedOptions.signal?.throwIfAborted();
                   const useMedia =
-                    media &&
-                    sameModelTarget(target.config, request.model) &&
-                    target.config.baseUrl === request.model.baseUrl &&
-                    mode === "main";
+                    media && originalTarget(target) && (request.loadTurnMedia || files?.pending);
                   const window = effectiveContextWindow(
                     target.config.contextWindow ?? target.model.contextWindow,
                     request.contextBudgetTokens,
@@ -629,7 +645,7 @@ export class PiAgentRuntime implements AgentRuntime {
                         },
                       },
                     );
-                  if (!media || !reserve) return start(preparedOptions);
+                  if (!media || !originalTarget(target)) return start(preparedOptions);
                   const limit = normalizedImageLimit(target.config.maxImagesPerPrompt);
                   const slots =
                     limit === undefined
@@ -642,6 +658,10 @@ export class PiAgentRuntime implements AgentRuntime {
                               0,
                             ),
                         );
+                  // No context tax on text-only rounds before a successful read. Still cap
+                  // sampling up front, so e.g. a two-image endpoint gets two frames, not zero.
+                  files?.constrain(Math.floor(window / 3), slots);
+                  if (!reserve) return start(preparedOptions);
                   return media(preparedOptions, start, watchdog, reserve, slots);
                 },
                 target.config.cacheCapabilities?.retentionMode,

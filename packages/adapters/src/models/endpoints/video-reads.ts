@@ -28,14 +28,25 @@ async function segment(video: Video, args: unknown, slots: number, signal?: Abor
     end_seconds - start_seconds > 60
   )
     throw new Error("Invalid video interval");
-  if (!slots && !video.metadata.has_audio) throw new Error("No image slots");
+  return sampleSegment(video, start_seconds, end_seconds, slots, true, signal);
+}
+
+export async function sampleSegment(
+  video: Video,
+  start_seconds: number,
+  end_seconds: number,
+  slots: number,
+  audio: boolean,
+  signal?: AbortSignal,
+) {
+  if (!slots && !(audio && video.metadata.has_audio)) throw new Error("No media available");
   const { width, height } = video.metadata;
   const scale = Math.min(1, 768 / Math.max(width, height));
   const clip = await video.read(
     {
       start_seconds,
       end_seconds,
-      modalities: slots ? ["frames", "audio"] : ["audio"],
+      modalities: [...(slots ? ["frames"] : []), ...(audio ? ["audio"] : [])],
       frames: {
         fps: Math.min(2, Math.min(slots, 16) / (end_seconds - start_seconds)),
         size: {
@@ -58,7 +69,15 @@ async function segment(video: Video, args: unknown, slots: number, signal?: Abor
 }
 
 /** Stateless continuation state belongs to this turn, not the agent history or a fallback model. */
-export function videoReads(video: Video, mode: "native" | "function" = "native") {
+export function segmentLimits() {
+  return { remaining: 12 * 1024 * 1024, callsLeft: 8 };
+}
+
+export function videoReads(
+  video: Video,
+  mode: "native" | "function" = "native",
+  limits = segmentLimits(),
+) {
   const compatible = mode === "function";
   const id = crypto.randomUUID();
   const replay: unknown[] = [];
@@ -68,11 +87,12 @@ export function videoReads(video: Video, mode: "native" | "function" = "native")
   let spent = 0;
   let images = 0;
   let slots = Infinity;
-  let remaining = 12 * 1024 * 1024;
-  let callsLeft = 8;
   return {
+    get usage() {
+      return { tokens: spent, images };
+    },
     get tool() {
-      if (!callsLeft || tokens < 512) return undefined;
+      if (!limits.callsLeft || tokens < 512) return undefined;
       return compatible ? SEGMENT_TOOL : { type: "video_read", execution: "client" };
     },
     // Offsets from the attachment prompt survive trimming of older history.
@@ -113,7 +133,7 @@ export function videoReads(video: Video, mode: "native" | "function" = "native")
         )
       )
         return false;
-      if (!callsLeft || calls.length > 64) throw new Error("Unexpected video calls");
+      if (!limits.callsLeft || calls.length > 64) throw new Error("Unexpected video calls");
       // The calls, encrypted reasoning, echoed IDs and even failure results cost
       // context. If they cannot fit, withdraw the tool and retry without this batch.
       const overhead =
@@ -123,7 +143,7 @@ export function videoReads(video: Video, mode: "native" | "function" = "native")
           0,
         );
       if (overhead > tokens) {
-        callsLeft = 0;
+        limits.callsLeft = 0;
         return true;
       }
       tokens -= overhead;
@@ -137,8 +157,8 @@ export function videoReads(video: Video, mode: "native" | "function" = "native")
           !call.call_id
         )
           throw new Error("Invalid video reference");
-        const available = callsLeft > 0 && tokens > 0;
-        callsLeft = Math.max(0, callsLeft - 1);
+        const available = limits.callsLeft > 0 && tokens > 0;
+        limits.callsLeft = Math.max(0, limits.callsLeft - 1);
         const base = { execution: "client", call_id: call.call_id };
         if (call.type === "video_metadata_call") {
           results.push({ ...base, type: "video_metadata_call_output", output: video.metadata });
@@ -156,12 +176,12 @@ export function videoReads(video: Video, mode: "native" | "function" = "native")
               ? clip.filter((p) => p.type === "input_image").length
               : (clip.frames?.length ?? 0);
             const estimate = frames * (compatible ? 1024 : 2048) + Math.ceil(size / 512);
-            if (frames <= slots && size <= remaining && estimate <= tokens) {
+            if (frames <= slots && size <= limits.remaining && estimate <= tokens) {
               slots -= frames;
               images += frames;
               spent += estimate;
               tokens -= estimate;
-              remaining -= size;
+              limits.remaining -= size;
               media = clip;
             }
           } catch {

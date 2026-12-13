@@ -57,7 +57,7 @@ import {
 } from "../../media/media-sources.js";
 import { hostedMediaPrice } from "../../media/media-usage.js";
 import { mediaDelivery, scheduleMediaPoll } from "../../media/media-video-poll.js";
-import { attachWorkspaceFileToThread } from "../../storage/thread-artifacts.js";
+import { attachWorkspaceFileToThread, turnMediaLoader } from "../../storage/thread-artifacts.js";
 import type { RunWorkspace } from "../../tools/workspace-file-tools.js";
 import {
   listFilesFromTool,
@@ -380,6 +380,41 @@ export const fileTools: ToolHandlers = {
   async read_file(ctx, call) {
     const { deps } = ctx;
     const { args } = call;
+    const readMedia = call.observer?.readMedia;
+    if (args.attachmentId != null) {
+      const file =
+        typeof args.attachmentId === "string" &&
+        ctx.computer.historicalMedia?.get(args.attachmentId);
+      if (!file || !readMedia || args.path || args.offset != null || args.limit != null) {
+        return {
+          error:
+            "Use only an attachmentId from this chat's search_history or read_history in this turn.",
+        };
+      }
+      // Recheck space, MIME, storage length and upload limit just like an incoming attachment.
+      const load = turnMediaLoader(
+        {
+          prisma: deps.prisma,
+          artifacts: deps.artifacts,
+          maxUploadSizeBytes: Math.min(
+            file.size,
+            ATTACHMENT_MAX_BYTES,
+            deps.maxUploadSizeBytes ?? ATTACHMENT_MAX_BYTES,
+          ),
+        },
+        [file],
+        ctx.context,
+      );
+      try {
+        const [source] = (await load?.([file.mimeType])) ?? [];
+        if (source && source.data.byteLength === file.size)
+          return await readMedia(source.data, source.mimeType);
+      } catch {
+        ctx.context.signal.throwIfAborted();
+      }
+      return { error: "Original media unavailable or too large." };
+    }
+    if (typeof args.path !== "string" || !args.path) return { error: "A file path is required." };
     const workspace = runWorkspace(ctx, call);
     return readFileFromTool(
       deps.sandbox,
@@ -387,6 +422,8 @@ export const fileTools: ToolHandlers = {
       args,
       (path, maxBytes) => readStoppedRunFile(ctx, path, maxBytes),
       ctx.computer.modelSeesImages,
+      readMedia,
+      deps.maxUploadSizeBytes,
     );
   },
   async write_file(ctx, call) {

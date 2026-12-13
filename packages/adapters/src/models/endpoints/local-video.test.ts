@@ -19,7 +19,10 @@ const tail = {
 };
 const data = Buffer.from("clip");
 
-function fixture(audio: (path: string) => Promise<Buffer>) {
+function fixture(
+  audio: (path: string) => Promise<Buffer>,
+  jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xd9]),
+) {
   command.mockImplementation(async (helper, [staged, file, ...args]) => {
     expect(helper).toBe("/usr/local/bin/rakazo-media");
     if (file === "/usr/bin/ffprobe") {
@@ -38,7 +41,7 @@ function fixture(audio: (path: string) => Promise<Buffer>) {
     if (args.includes("-version")) return Buffer.alloc(0);
     expect(args[args.indexOf("-filter_threads") + 1]).toBe("1");
     expect(staged).toBe(args[args.indexOf("-i") + 1]);
-    if (args.includes("mjpeg")) return Buffer.from([0xff, 0xd8, 0xff, 0xd9]);
+    if (args.includes("mjpeg")) return jpeg;
     const path = args[args.indexOf("-i") + 1];
     if (!path) throw new Error("Missing clip path");
     return audio(path);
@@ -53,6 +56,23 @@ describe("local video reads", () => {
     expect(command).toHaveBeenCalledTimes(1);
     expect(command.mock.calls[0]?.[0]).toBe("/usr/local/bin/rakazo-media");
   });
+
+  it("keeps complete frames and audio when the container outlasts the video track", async () => {
+    const video = await fixture(async () => Buffer.alloc(48000));
+    const result = await video.read({ ...tail, frames: { fps: 2 } });
+    expect(result.frames).toMatchObject([{ timestamp_seconds: 1 }]);
+    expect(result.audio?.start_seconds).toBe(1);
+  });
+
+  it.each([{ bytes: [] }, { bytes: [0xff, 0xd8, 0xff, 0xd9, 0xff, 0xd8] }])(
+    "rejects an empty frame stream or truncated last JPEG (%#)",
+    async ({ bytes }) => {
+      const video = await fixture(async () => Buffer.alloc(48000), Buffer.from(bytes));
+      await expect(video.read({ ...tail, frames: { fps: 2 } })).rejects.toThrow(
+        "Unsupported video read",
+      );
+    },
+  );
 
   it.each([0, 598])(
     "keeps frames but not an audio-only result with %i PCM bytes",

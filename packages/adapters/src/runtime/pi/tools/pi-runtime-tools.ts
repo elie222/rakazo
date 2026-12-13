@@ -5,6 +5,7 @@ import type {
   AgentRunRequest,
   AgentRuntimeEvent,
   AgentToolCompletion,
+  AgentToolExecutionObserver,
   AgentToolExecutionResult,
   ConnectorTool,
   ModelCallObserver,
@@ -460,6 +461,12 @@ function toAgentTool(
         const limit = positiveIntegerArg(raw.limit);
         return {
           path: String(raw.path ?? ""),
+          ...(host.fileMedia &&
+            Object.fromEntries(
+              ["attachmentId", "start_seconds", "end_seconds", "media_mode"]
+                .filter((key) => raw[key] != null)
+                .map((key) => [key, raw[key]]),
+            )),
           // Values that are not positive integers are dropped so one bad
           // argument cannot fail the read; the executor revalidates.
           ...(offset !== undefined ? { offset } : {}),
@@ -707,6 +714,12 @@ function toAgentTool(
                   executionId,
                   tool.route,
                   {
+                    ...(tool.name === "read_file" &&
+                      !tool.route &&
+                      !host.agentNamespace &&
+                      host.fileMedia && {
+                        readMedia: host.fileMedia(toolCallId, args),
+                      }),
                     onShellStillRunning: (completion) => {
                       host.pendingShells.push(completion);
                     },
@@ -901,6 +914,10 @@ export interface ToolHost {
   abortTurn(): void;
   signal: AbortSignal;
   agentNamespace?: string;
+  fileMedia?: (
+    id: string,
+    args: Record<string, unknown>,
+  ) => AgentToolExecutionObserver["readMedia"];
   pausePending: boolean;
   captureCheckpoint?: (toolCallId: string, executionId: string) => Promise<void>;
   /** Shell commands that returned output and are still running. */

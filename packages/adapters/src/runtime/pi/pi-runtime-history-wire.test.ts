@@ -1,5 +1,7 @@
 import type { AgentRunRequest } from "@rakazo/adapter-kit";
 import { describe, expect, it, vi } from "vitest";
+import * as localMedia from "../../models/endpoints/local-video.js";
+import { computerTools } from "../../tools/builtin-computer.tool-definition.js";
 import { PiAgentRuntime } from "./pi-runtime.js";
 
 type WireMessage = { role: string; content: unknown };
@@ -661,5 +663,141 @@ describe("current-turn media on the wire", () => {
       { loadTurnMedia },
     );
     expect(loadTurnMedia).not.toHaveBeenCalled();
+  });
+});
+
+function finalMediaReply() {
+  const item = {
+    type: "message",
+    role: "assistant",
+    id: "msg_fixture",
+    status: "completed",
+    content: [{ type: "output_text", text: "Done.", annotations: [] }],
+  };
+  const events = [
+    { type: "response.created", response: { id: "resp_2", status: "in_progress" } },
+    {
+      type: "response.output_item.added",
+      output_index: 0,
+      item: { ...item, content: [], status: "in_progress" },
+    },
+    {
+      type: "response.content_part.added",
+      output_index: 0,
+      content_index: 0,
+      part: { type: "output_text", text: "", annotations: [] },
+    },
+    { type: "response.output_text.delta", output_index: 0, content_index: 0, delta: "Done." },
+    { type: "response.output_item.done", output_index: 0, item },
+    {
+      type: "response.completed",
+      response: {
+        id: "resp_2",
+        status: "completed",
+        output: [item],
+        usage: { input_tokens: 2, output_tokens: 1, total_tokens: 3 },
+      },
+    },
+  ];
+  return new Response(sse(events.map((event) => [event.type, event])), {
+    headers: { "content-type": "text/event-stream" },
+  });
+}
+function readMediaReply(args: Record<string, unknown>) {
+  const item = {
+    type: "function_call",
+    id: "fc_fixture",
+    call_id: "call_clip",
+    name: "read_file",
+    arguments: JSON.stringify(args),
+    status: "completed",
+  };
+  const events = [
+    { type: "response.created", response: { id: "resp_1", status: "in_progress" } },
+    {
+      type: "response.output_item.added",
+      output_index: 0,
+      item: { ...item, arguments: "", status: "in_progress" },
+    },
+    { type: "response.output_item.done", output_index: 0, item },
+    {
+      type: "response.completed",
+      response: {
+        id: "resp_1",
+        status: "completed",
+        output: [item],
+        usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2 },
+      },
+    },
+  ];
+  return new Response(sse(events.map((event) => [event.type, event])), {
+    headers: { "content-type": "text/event-stream" },
+  });
+}
+
+describe("on-demand file reads on the Responses wire", () => {
+  const tools = computerTools.filter((tool) => tool.name === "read_file");
+  it.each([{ path: "sound.wav" }, { attachmentId: "fixture" }])(
+    "sends the clip, not a transcript, on the same text-only turn: %j",
+    async (source) => {
+      const args = { ...source, start_seconds: 1, end_seconds: 2, media_mode: "audio" };
+      const audio_url = "data:audio/wav;base64,UkZGRg==";
+      const read = vi.fn(async () => ({ audio: { start_seconds: 1, audio_url } }));
+      vi.spyOn(localMedia, "openLocalMedia").mockResolvedValue({
+        metadata: { duration_seconds: 3, has_audio: true, width: 0, height: 0, source_fps: 0 },
+        read,
+      });
+      const persisted: unknown[] = [];
+      let rounds = 0;
+      const body = await wireBody(
+        astra,
+        () => (rounds++ ? finalMediaReply() : readMediaReply(args)),
+        {
+          tools,
+          allowFileMedia: true,
+          allowSilentEmpty: true,
+          executeTool: async (_name, params, _id, _route, observer) => {
+            persisted.push(params);
+            return observer?.readMedia?.(Buffer.from("fixture"), "audio/wav");
+          },
+          onTranscript: (text) => {
+            persisted.push(text);
+          },
+          onToolCompleted: (result) => {
+            persisted.push(result);
+          },
+        },
+      );
+      expect(rounds).toBe(2);
+      expect(persisted).toContainEqual(expect.objectContaining(args));
+      expect(JSON.stringify(persisted)).not.toContain("base64,");
+      expect(read).toHaveBeenCalledWith(
+        expect.objectContaining({ start_seconds: 1, end_seconds: 2, modalities: ["audio"] }),
+        expect.anything(),
+      );
+      expect(body.input).toContainEqual(
+        expect.objectContaining({
+          type: "function_call_output",
+          call_id: "call_clip",
+          output: [
+            expect.objectContaining({ type: "input_text" }),
+            { type: "input_audio", audio_url },
+          ],
+        }),
+      );
+    },
+  );
+  it("keeps normal schemas for ineligible runs or endpoints", async () => {
+    for (const [model, allowFileMedia] of [
+      [astra, false],
+      [{ ...astra, id: "gpt-5.4" }, true],
+    ] as const) {
+      const body = await wireBody(model, responsesReply, {
+        tools,
+        allowFileMedia,
+        allowSilentEmpty: true,
+      });
+      expect(JSON.stringify(body.tools)).not.toContain("media_mode");
+    }
   });
 });

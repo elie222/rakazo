@@ -3,6 +3,7 @@ import type { AgentRunRequest, ModelBilling } from "@rakazo/adapter-kit";
 import { OPENAI_COMPATIBLE_PROVIDER_ID } from "@rakazo/contracts";
 import { isRecord } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
+import type { fileMediaReads } from "./file-media.js";
 import { openLocalVideo } from "./local-video.js";
 import type { RoundTimer, StartStream } from "./video-reads.js";
 import { streamVideoReads, videoReads } from "./video-reads.js";
@@ -11,6 +12,18 @@ const audio = ["audio/mpeg", "audio/wav"];
 const videos = ["video/mp4", "video/quicktime", "video/3gpp"];
 const geminiMedia = [...audio, "audio/ogg", ...videos];
 
+export function supportsFileMedia(
+  model: Pick<Model<Api>, "api" | "provider" | "id">,
+  billing: ModelBilling | undefined,
+) {
+  return (
+    model.api === "openai-responses" &&
+    model.id === "gpt-6.3-astra" &&
+    model.provider === OPENAI_COMPATIBLE_PROVIDER_ID &&
+    billing === "custom_endpoint"
+  );
+}
+
 /** Encode at the transport boundary, not in history, session recordings or checkpoints. */
 export function withTurnMedia(
   load: NonNullable<AgentRunRequest["loadTurnMedia"]>,
@@ -18,12 +31,12 @@ export function withTurnMedia(
   model: Pick<Model<Api>, "api" | "provider" | "id">,
   billing: ModelBilling | undefined,
   upload?: (data: Uint8Array) => Promise<string | undefined>,
+  reads?: ReturnType<typeof fileMediaReads>,
 ) {
   const responses =
     model.api === "openai-responses" &&
     model.id === "gpt-6.3-astra" &&
-    ((model.provider === "openai" && billing === "api_key") ||
-      (model.provider === OPENAI_COMPATIBLE_PROVIDER_ID && billing === "custom_endpoint"));
+    ((model.provider === "openai" && billing === "api_key") || supportsFileMedia(model, billing));
   const gemini =
     model.api === "google-generative-ai" &&
     model.provider === "google" &&
@@ -53,6 +66,7 @@ export function withTurnMedia(
             local = videoReads(
               await openLocalVideo(data, signal),
               model.provider === OPENAI_COMPATIBLE_PROVIDER_ID ? "function" : "native",
+              reads?.limits,
             );
             parts.push(local.reference);
           } catch {
@@ -91,11 +105,32 @@ export function withTurnMedia(
       ...options,
       async onPayload(payload, requestedModel) {
         active = undefined;
-        const replacement = await options.onPayload?.(payload, requestedModel);
+        let replacement = await options.onPayload?.(payload, requestedModel);
         const body = replacement ?? payload;
         if (!isRecord(body)) return replacement;
-        const messages = responses ? body.input : body.contents;
-        if (!Array.isArray(messages)) return replacement;
+        const original = responses ? body.input : body.contents;
+        if (!Array.isArray(original)) return replacement;
+        // Recompute on each stateless continuation. A tool result is not a user attachment:
+        // it is bound by call ID even when prompt matching would be ambiguous.
+        const injected = reads?.pending ? reads.inject(original, budget, imageSlots) : undefined;
+        const messages = injected?.messages ?? original;
+        const available = injected?.budget ?? budget;
+        const slots = injected?.slots ?? imageSlots;
+        const stateless = () =>
+          local || injected
+            ? {
+                store: false,
+                previous_response_id: undefined,
+                parallel_tool_calls: false,
+                include: [
+                  ...new Set([
+                    ...(Array.isArray(body.include) ? body.include : []),
+                    "reasoning.encrypted_content",
+                  ]),
+                ],
+              }
+            : undefined;
+        if (injected) replacement = { ...body, input: messages, ...stateless() };
         // Tool output and steering can also have role=user. Never guess from position.
         const key = responses ? "content" : "parts";
         const matches = messages.filter(
@@ -115,21 +150,25 @@ export function withTurnMedia(
               : undefined;
         if (!target) return replacement;
         originalMatches ??= matches.length;
-        encoded ??= encode(budget, options.signal).catch(() => {
+        encoded ??= encode(available, options.signal).catch(() => {
           getLogger().warn("Turn media unavailable; keeping file attachments");
           return [];
         });
         const parts = await encoded;
         options.signal?.throwIfAborted();
-        if (!parts.length || inlineTokens > budget) return replacement;
+        if (!parts.length || inlineTokens > available) return replacement;
         const input = messages.map((item) =>
           item === target ? { ...item, [key]: [...item[key], ...parts] } : item,
         );
         if (
           local &&
-          !local.insert(input, messages.indexOf(target), budget - inlineTokens, imageSlots)
+          !local.insert(input, messages.indexOf(target), available - inlineTokens, slots)
         )
           return replacement;
+        reads?.constrain(
+          available - inlineTokens - (local?.usage.tokens ?? 0),
+          slots - (local?.usage.images ?? 0),
+        );
         const video = local
           ? local.tool
           : parts.some((part) => part.type === "input_video_reference")
@@ -142,17 +181,7 @@ export function withTurnMedia(
         active = local;
         return {
           ...body,
-          ...(local && {
-            store: false,
-            previous_response_id: undefined,
-            parallel_tool_calls: false,
-            include: [
-              ...new Set([
-                ...(Array.isArray(body.include) ? body.include : []),
-                "reasoning.encrypted_content",
-              ]),
-            ],
-          }),
+          ...stateless(),
           ...(video && { tools: [...tools, video] }),
           [responses ? "input" : "contents"]: input,
         };

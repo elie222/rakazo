@@ -166,6 +166,11 @@ function modelTurnRequest(
     verbatimMcpServers,
   } = turn.fallbacks;
   const { ctx } = turn;
+  const allowFileMedia =
+    (run.trigger === "user" ||
+      (run.trigger === "messaging" && ownerStartedRun && !turn.records.messagingChannelRun)) &&
+    !turnCheckpoint &&
+    !turn.records.conversationThread.groupId;
   const { script, state } = turn.ctx;
   const { effects } = turn.ctx.state;
   // The scripted runtime interprets the prompt as fixture commands.
@@ -273,13 +278,8 @@ function modelTurnRequest(
     history: runtimeHistory,
     currentTurnImages,
     allowHostedVideo: ownerStartedRun && requestsVideoUpload(turnBlocks),
-    loadTurnMedia:
-      (run.trigger === "user" ||
-        (run.trigger === "messaging" && ownerStartedRun && !turn.records.messagingChannelRun)) &&
-      !turnCheckpoint &&
-      !turn.records.conversationThread.groupId
-        ? turnMediaLoader(deps, turnBlocks, context)
-        : undefined,
+    allowFileMedia,
+    loadTurnMedia: allowFileMedia ? turnMediaLoader(deps, turnBlocks, context) : undefined,
     currentRunRequiresImageInput,
     currentTurnImageFileFallback: Boolean(
       currentTurnImages?.length &&

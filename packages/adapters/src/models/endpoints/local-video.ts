@@ -8,22 +8,33 @@ import { createStagingDirectory } from "../../storage/home.js";
 import { pcmToWav } from "../../voice/pcm-wav.js";
 
 const run = promisify(execFile);
-const input = [
-  "-v",
-  "error",
-  "-max_alloc",
-  "67108864",
-  "-protocol_whitelist",
-  "file",
-  "-f",
-  "mov",
-  "-enable_drefs",
-  "0",
-  "-max_pixels",
-  "8388608",
-  "-threads",
-  "1",
-];
+function inputOptions(mime: string) {
+  const format = new Map([
+    ["audio/wav", "wav"],
+    ["audio/mpeg", "mp3"],
+    ["audio/ogg", "ogg"],
+    ["audio/mp4", "mov"],
+    ["video/mp4", "mov"],
+    ["video/quicktime", "mov"],
+    ["video/3gpp", "mov"],
+  ]).get(mime);
+  check(format);
+  return [
+    "-v",
+    "error",
+    "-max_alloc",
+    "67108864",
+    "-protocol_whitelist",
+    "file",
+    "-f",
+    format,
+    ...(format === "mov" ? ["-enable_drefs", "0"] : []),
+    "-max_pixels",
+    "8388608",
+    "-threads",
+    "1",
+  ];
+}
 
 function check(condition: unknown): asserts condition {
   if (!condition) throw new Error("Unsupported video read");
@@ -58,10 +69,18 @@ async function withClip<T>(
   }
 }
 
-function metadata(bytes: Buffer) {
+function metadata(bytes: Buffer, audioOnly: boolean) {
   const info: unknown = JSON.parse(bytes.toString());
   check(isRecord(info) && isRecord(info.format) && Array.isArray(info.streams));
   const streams = info.streams.filter(isRecord);
+  const duration_seconds = Number(info.format.duration);
+  check(duration_seconds > 0 && duration_seconds <= 3600);
+  const has_audio = streams.some((s) => s.codec_type === "audio");
+  // Ignore attached cover art: an audio file must never produce frames.
+  if (audioOnly) {
+    check(has_audio);
+    return { duration_seconds, has_audio, width: 0, height: 0, source_fps: 0 };
+  }
   const video = streams.find((s) => s.codec_type === "video");
   check(
     video &&
@@ -71,13 +90,7 @@ function metadata(bytes: Buffer) {
   );
   const [n, d] = video.avg_frame_rate.split("/");
   const source_fps = Number(n) / Number(d);
-  const duration_seconds = Number(info.format.duration);
-  check(
-    source_fps > 0 &&
-      Number.isFinite(source_fps) &&
-      duration_seconds > 0 &&
-      duration_seconds <= 3600,
-  );
+  check(source_fps > 0 && Number.isFinite(source_fps));
   const rotated =
     Array.isArray(video.side_data_list) &&
     video.side_data_list.some((s) => isRecord(s) && Math.abs(Number(s.rotation)) === 90);
@@ -86,7 +99,7 @@ function metadata(bytes: Buffer) {
     source_fps,
     width: rotated ? video.height : video.width,
     height: rotated ? video.width : video.height,
-    has_audio: streams.some((s) => s.codec_type === "audio"),
+    has_audio,
   };
 }
 
@@ -128,7 +141,9 @@ const jpegEnd = Buffer.from([0xff, 0xd9]);
 function frames(bytes: Buffer, start: number, sample: ReturnType<typeof sampling>) {
   const result = [];
   let offset = 0;
-  for (let i = 0; i < sample.count; i++) {
+  // Container duration may include padding beyond the last video frame. FFmpeg
+  // limits the frame count but does not guarantee that many complete JPEGs.
+  for (let i = 0; i < sample.count && offset < bytes.length; i++) {
     const end = bytes.indexOf(jpegEnd, offset);
     check(end > offset && bytes[offset] === 0xff && bytes[offset + 1] === 0xd8);
     result.push({
@@ -137,6 +152,7 @@ function frames(bytes: Buffer, start: number, sample: ReturnType<typeof sampling
     });
     offset = end + 2;
   }
+  check(result.length > 0 && offset === bytes.length);
   return result;
 }
 
@@ -179,8 +195,18 @@ async function execute(
   }
 }
 
-/** Force the MP4 demuxer, disable external tracks and network protocols. */
-export async function openLocalVideo(data: Uint8Array, signal?: AbortSignal, launch: Start = run) {
+export function openLocalVideo(data: Uint8Array, signal?: AbortSignal, launch: Start = run) {
+  return openLocalMedia(data, "video/mp4", signal, launch);
+}
+
+/** Force a known demuxer; never allow external tracks or network protocols. */
+export async function openLocalMedia(
+  data: Uint8Array,
+  mime: string,
+  signal?: AbortSignal,
+  launch: Start = run,
+) {
+  const input = inputOptions(mime);
   const info = await withClip(data, signal, async (path) => {
     const stdout = await execute(
       launch,
@@ -196,7 +222,7 @@ export async function openLocalVideo(data: Uint8Array, signal?: AbortSignal, lau
       ],
       signal,
     );
-    const source = metadata(stdout);
+    const source = metadata(stdout, mime.startsWith("audio/"));
     await execute(launch, path, "ffmpeg", ["-version"], signal);
     return source;
   });
@@ -215,6 +241,7 @@ export async function openLocalVideo(data: Uint8Array, signal?: AbortSignal, lau
           modalities.length > 0 &&
           modalities.every((m) => m === "frames" || m === "audio"),
       );
+      check(info.width || !modalities.includes("frames"));
       const sample = modalities.includes("frames")
         ? sampling(call.frames, info, duration)
         : undefined;
