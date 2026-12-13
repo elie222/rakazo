@@ -147,6 +147,7 @@ describe("desktop push", () => {
     });
     const client = createRouterClient(
       createRouter({
+        prisma: { space: unpausedSpace },
         events: { followChatAlerts },
         pushTokens: { markDesktopLive },
         env: { desktopPushEnabled: true },
@@ -184,6 +185,7 @@ describe("desktop push", () => {
     });
     const client = createRouterClient(
       createRouter({
+        prisma: { space: unpausedSpace },
         events: { followChatAlerts },
         pushTokens: { markDesktopLive },
         env: { desktopPushEnabled: true },
@@ -207,6 +209,7 @@ describe("desktop push", () => {
     const markDesktopLive = vi.fn(async () => {});
     const client = createRouterClient(
       createRouter({
+        prisma: { space: unpausedSpace },
         events: {
           followChatAlerts: async function* () {
             yield alert;
@@ -227,6 +230,7 @@ describe("desktop push", () => {
     const token = "c".repeat(64);
     const enabled = createRouterClient(
       createRouter({
+        prisma: { space: unpausedSpace },
         pushTokens: { saveDesktop },
         env: { desktopPushEnabled: true },
       } as unknown as RouterDeps),
@@ -242,7 +246,11 @@ describe("desktop push", () => {
       code: "UNAUTHORIZED",
     });
     const disabled = createRouterClient(
-      createRouter({ pushTokens: { saveDesktop }, env: {} } as unknown as RouterDeps),
+      createRouter({
+        prisma: { space: unpausedSpace },
+        pushTokens: { saveDesktop },
+        env: {},
+      } as unknown as RouterDeps),
       { context: { actor, sessionId: "session-1" } },
     );
     await expect(disabled.notifications.registerDesktopPush({ token })).rejects.toMatchObject({

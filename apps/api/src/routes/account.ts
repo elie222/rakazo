@@ -64,6 +64,7 @@ import {
 } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { aiConsentStatus, allowAiConsent, declineAiConsent } from "../account/ai-consent.js";
+import { registerDesktopPush, whileDesktopLive } from "../account/desktop-push.js";
 import { submitFeedback } from "../account/feedback.js";
 import {
   createAccessGrant,
@@ -97,16 +98,13 @@ import {
 import type { RouterDeps } from "../router.js";
 import { updaterRoutes } from "../updater/updater-routes.js";
 import type { RouterContext } from "./context.js";
-import { HEARTBEAT, HEARTBEAT_MS, meDto, mergeStreams, withHeartbeats } from "./shared.js";
+import { HEARTBEAT, meDto, mergeStreams, withHeartbeats } from "./shared.js";
 
 const ROSTER_CHANGED = Symbol("roster changed");
 const ORGANIZATIONS_CHANGED = Symbol("organizations changed");
 
 const SIGNAL_FAILURE_HOLD_MS = 30_000;
 const defaultAutoReviewPreference = { enabled: true, skipApprovals: false };
-
-/** Three missed heartbeats, so a desktop app that quit or crashed gets pushes within a minute. */
-const DESKTOP_LIVE_MS = 3 * HEARTBEAT_MS;
 
 export function accountRoutes(ctx: RouterContext) {
   const { deps, os, authed } = ctx;
@@ -514,26 +512,6 @@ export function accountRoutes(ctx: RouterContext) {
         } = deps.events;
         if (!followChatAlerts) throw new ORPCError("NOT_FOUND");
         const { spaceId, userId } = context.actor;
-        // A desktop app on this stream shows the Space's alerts, so it gets no push for them.
-        const sessionId = deps.env?.desktopPushEnabled ? context.sessionId : undefined;
-        let markedAt = 0;
-        let written: Date | undefined;
-        const markLive = (live: boolean) => {
-          if (!sessionId) return undefined;
-          markedAt = Date.now();
-          // Clearing names this stream's own mark: after a reload or Space switch, a newer
-          // stream of the same session may have written its own since.
-          const previous = written;
-          written = live ? new Date(markedAt + DESKTOP_LIVE_MS) : undefined;
-          return deps.pushTokens
-            .markDesktopLive?.(
-              userId,
-              sessionId,
-              written ? { spaceId, until: written } : null,
-              written ? undefined : previous,
-            )
-            .catch((error) => getLogger().warn("desktop live mark failed", { error }));
-        };
         const rosterChanges = async function* (
           signal: AbortSignal,
         ): AsyncGenerator<typeof ROSTER_CHANGED> {
@@ -615,36 +593,29 @@ export function accountRoutes(ctx: RouterContext) {
             throw error;
           }
         };
-        try {
-          await markLive(true);
-          const frames = withHeartbeats(context, (signal) =>
-            mergeStreams(
-              followChatAlerts(userId, spaceId, signal),
-              rosterChanges(signal),
-              spaceChanges(signal),
-              spaceChanges(signal, "meetingCalendar"),
-              spaceChanges(signal, "nativeCalendar"),
-              // Only a paired phone acts on it; it reads its work with its own credential.
-              ...(context.nativeSessionId ? [spaceChanges(signal, "deviceWork")] : []),
-              spaceChanges(signal, "pages"),
-              spaceChanges(signal, "deploymentModel"),
-              spaceChanges(signal, "preferences"),
-              // Only provider logins change the vault behind the person's back.
-              ...(credentialProviderOriginsFor(userId).length ? [spaceChanges(signal, "vault")] : []),
-              organizationChanges(signal),
-            ),
-          );
-          for await (const next of frames) {
-            // Renewed by time, not by heartbeat: a busy stream may never reach one.
-            if (Date.now() - markedAt >= HEARTBEAT_MS) await markLive(true);
-            if (next === HEARTBEAT) yield { type: "heartbeat" as const };
-            else if (next === ROSTER_CHANGED) yield { type: "roster" as const };
-            else if (next === ORGANIZATIONS_CHANGED) yield { type: "organizations" as const };
-            else if ("spaceChange" in next) yield { type: next.spaceChange };
-            else if (next.spaceId === spaceId) yield { type: "alert" as const, alert: next };
-          }
-        } finally {
-          await markLive(false);
+        const frames = withHeartbeats(context, (signal) =>
+          mergeStreams(
+            followChatAlerts(userId, spaceId, signal),
+            rosterChanges(signal),
+            spaceChanges(signal),
+            spaceChanges(signal, "meetingCalendar"),
+            spaceChanges(signal, "nativeCalendar"),
+            // Only a paired phone acts on it; it reads its work with its own credential.
+            ...(context.nativeSessionId ? [spaceChanges(signal, "deviceWork")] : []),
+            spaceChanges(signal, "pages"),
+            spaceChanges(signal, "deploymentModel"),
+            spaceChanges(signal, "preferences"),
+            // Only provider logins change the vault behind the person's back.
+            ...(credentialProviderOriginsFor(userId).length ? [spaceChanges(signal, "vault")] : []),
+            organizationChanges(signal),
+          ),
+        );
+        for await (const next of whileDesktopLive(deps, context, frames)) {
+          if (next === HEARTBEAT) yield { type: "heartbeat" as const };
+          else if (next === ROSTER_CHANGED) yield { type: "roster" as const };
+          else if (next === ORGANIZATIONS_CHANGED) yield { type: "organizations" as const };
+          else if ("spaceChange" in next) yield { type: next.spaceChange };
+          else if (next.spaceId === spaceId) yield { type: "alert" as const, alert: next };
         }
       }),
       subscribeCalls: authed.notifications.subscribeCalls.handler(async function* ({ context }) {
@@ -720,20 +691,8 @@ export function accountRoutes(ctx: RouterContext) {
         }
         return { ok: true as const };
       }),
-      registerDesktopPush: authed.notifications.registerDesktopPush.handler(
-        async ({ context, input }) => {
-          if (!deps.env?.desktopPushEnabled || !deps.pushTokens.saveDesktop)
-            throw new ORPCError("NOT_FOUND");
-          if (!context.sessionId) throw new ORPCError("UNAUTHORIZED");
-          // A registration that lost a race with sign-out answers as signed out.
-          const saved = await deps.pushTokens.saveDesktop(
-            context.actor.userId,
-            input.token,
-            context.sessionId,
-          );
-          if (!saved) throw new ORPCError("UNAUTHORIZED");
-          return { ok: true as const };
-        },
+      registerDesktopPush: authed.notifications.registerDesktopPush.handler(({ context, input }) =>
+        registerDesktopPush(deps, context, input.token),
       ),
       unregisterPush: authed.notifications.unregisterPush.handler(async ({ context }) => {
         if (context.sessionId) {

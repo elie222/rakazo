@@ -1,0 +1,69 @@
+import { ORPCError } from "@orpc/server";
+import { getLogger } from "@rakazo/logging";
+import type { RouterDeps } from "../router.js";
+import { HEARTBEAT_MS } from "../routes/shared.js";
+
+/** Three missed heartbeats, so a desktop app that quit or crashed gets pushes within a minute. */
+const DESKTOP_LIVE_MS = 3 * HEARTBEAT_MS;
+
+type DesktopPushDeps = Pick<RouterDeps, "env" | "pushTokens">;
+
+/**
+ * Passes an alert stream's frames through while marking its session live for the stream's Space.
+ * A desktop app on the stream shows that Space's alerts itself, so it gets no push for them. The
+ * mark is renewed by time, not by heartbeat, since a busy stream may never reach one, and it is
+ * cleared when the stream ends.
+ */
+export async function* whileDesktopLive<T>(
+  deps: DesktopPushDeps,
+  context: { actor: { userId: string; spaceId: string }; sessionId?: string },
+  frames: AsyncIterable<T>,
+): AsyncGenerator<T> {
+  const sessionId = deps.env?.desktopPushEnabled ? context.sessionId : undefined;
+  const { userId, spaceId } = context.actor;
+  if (!sessionId) {
+    yield* frames;
+    return;
+  }
+  let markedAt = 0;
+  let written: Date | undefined;
+  const mark = (on: boolean) => {
+    markedAt = Date.now();
+    // Clearing names this stream's own mark: after a reload or Space switch, a newer stream of
+    // the same session may have written its own since.
+    const previous = written;
+    written = on ? new Date(markedAt + DESKTOP_LIVE_MS) : undefined;
+    return deps.pushTokens
+      .markDesktopLive?.(
+        userId,
+        sessionId,
+        written ? { spaceId, until: written } : null,
+        written ? undefined : previous,
+      )
+      .catch((error) => getLogger().warn("desktop live mark failed", { error }));
+  };
+  try {
+    await mark(true);
+    for await (const frame of frames) {
+      if (Date.now() - markedAt >= HEARTBEAT_MS) await mark(true);
+      yield frame;
+    }
+  } finally {
+    await mark(false);
+  }
+}
+
+/** Saves the calling session's desktop push token. A server that cannot push answers NOT_FOUND. */
+export async function registerDesktopPush(
+  deps: DesktopPushDeps,
+  context: { actor: { userId: string }; sessionId?: string },
+  token: string,
+) {
+  if (!deps.env?.desktopPushEnabled || !deps.pushTokens.saveDesktop)
+    throw new ORPCError("NOT_FOUND");
+  if (!context.sessionId) throw new ORPCError("UNAUTHORIZED");
+  // A registration that lost a race with sign-out answers as signed out.
+  if (!(await deps.pushTokens.saveDesktop(context.actor.userId, token, context.sessionId)))
+    throw new ORPCError("UNAUTHORIZED");
+  return { ok: true as const };
+}

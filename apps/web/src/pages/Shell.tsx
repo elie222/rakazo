@@ -239,11 +239,9 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
       notificationSounds: me?.chatPreferences?.notificationSounds,
       openChat: (chat) => {
         setMobileSidebarOpen(false);
-        const path = chatAlertRoute(chat);
-        // A desktop notification can come from another Space than this shell's.
         if (chat.spaceId && chat.spaceId !== shellSpaceId)
-          openSpaceChatRef.current(chat.spaceId, path);
-        else navigate(path);
+          openSpaceChatRef.current(chat.spaceId, chatAlertRoute(chat));
+        else navigate(chatAlertRoute(chat));
       },
       meId: userId,
       groupsRef,

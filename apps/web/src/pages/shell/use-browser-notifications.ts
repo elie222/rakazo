@@ -1,6 +1,12 @@
 import type { Bot, ChatAlert, ProductEvent } from "@rakazo/contracts";
 import { chatAlertNeedsAttention } from "@rakazo/contracts";
-import { abortableDelay, chatSnoozed, followStream, isRetryableError, retryDelayMs } from "@rakazo/core";
+import {
+  abortableDelay,
+  chatSnoozed,
+  followStream,
+  isRetryableError,
+  retryDelayMs,
+} from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import type { RefObject } from "react";
 import { useCallback, useEffect, useRef } from "react";
@@ -36,7 +42,7 @@ type ChatAlertOptions = {
   rpc: Pick<RpcClient, "notifications">;
   activeBotId: RefObject<string | undefined>;
   activeGroupId: RefObject<string | undefined>;
-  /** `spaceId` is set when the chat may belong to another Space than the shell's. */
+  /** A desktop notification's chat can belong to another Space than the shell's. */
   openChat: (
     chat: Pick<ChatAlert, "botId" | "groupId"> &
       Partial<Pick<ChatAlert, "spaceId" | "externalConversationId">>,
