@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { ErrorBoundary } from "../../components/ErrorBoundary";
 import {
   beginComposerDraftSubmission,
+  forgetUnsavedDrafts,
   readComposerDraft,
   setComposerUnsavedWork,
   settleComposerDraftSubmission,
@@ -297,19 +298,32 @@ describe("preload recovery", () => {
     expect(await renderLazy(failChunk)).toBe("loading");
   });
 
-  it("honors a reload started by the previous build for one cooldown", () => {
-    const now = vi.spyOn(Date, "now").mockReturnValue(100_000);
-    try {
-      createTarget(new Map([["rk:preload-recovery", "1"]]));
-      expect(recoveryReload()).toBe(false);
-      now.mockReturnValue(129_999);
-      expect(recoveryReload()).toBe(false);
-      now.mockReturnValue(130_000);
-      expect(recoveryReload()).toBe(true);
-    } finally {
-      now.mockRestore();
+  it("releases only cleared or deleted drafts when storage is unavailable", async () => {
+    const { failChunk } = createTarget();
+    for (const key of ["bot:a:private", "bot:a:shared", "group:a", "bot:ab"]) {
+      writeComposerDraft(key, "draft", null);
     }
+    forgetUnsavedDrafts({ botId: "a" });
+    writeComposerDraft("bot:ab", "", null);
+    expect(await renderLazy(failChunk)).toBe("failed");
+    forgetUnsavedDrafts({ groupId: "a" });
+    expect(await renderLazy(failChunk)).toBe("loading");
   });
+
+  it.each([29_999, 30_000])(
+    "counts the old build's cooldown from startup on first failure after %i ms",
+    (delay) => {
+      const now = vi.spyOn(Date, "now").mockReturnValue(100_000);
+      try {
+        const store = new Map([["rk:preload-recovery", "1"]]);
+        createTarget(store);
+        now.mockReturnValue(100_000 + delay);
+        expect(recoveryReload()).toBe(delay === 30_000);
+      } finally {
+        now.mockRestore();
+      }
+    },
+  );
 
   it("restarts the cooldown when the clock moves backward", () => {
     const now = vi.spyOn(Date, "now").mockReturnValue(100_000);

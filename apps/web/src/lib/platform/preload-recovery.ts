@@ -104,6 +104,9 @@ export function installPreloadRecovery(
   let storage: Storage;
   try {
     storage = target.sessionStorage;
+    // compat-shim(after v0.28.1): the old tab wrote a flag just before this page loaded.
+    if (storage.getItem(PRELOAD_RECOVERY_KEY) === "1")
+      storage.setItem(PRELOAD_RECOVERY_KEY, String(Date.now()));
   } catch {
     restoredState = {};
     return () => {};
@@ -116,13 +119,7 @@ export function installPreloadRecovery(
     try {
       // Background tabs can freeze timers, so check elapsed time on each failure.
       const now = Date.now();
-      const marker = storage.getItem(PRELOAD_RECOVERY_KEY);
-      // The previous build wrote a flag without a timestamp. Give it one cooldown.
-      if (marker === "1") {
-        storage.setItem(PRELOAD_RECOVERY_KEY, String(now));
-        return false;
-      }
-      const last = Number(marker ?? NaN);
+      const last = Number(storage.getItem(PRELOAD_RECOVERY_KEY) ?? NaN);
       if (now - last < PRELOAD_RECOVERY_COOLDOWN_MS) {
         // A clock rollback starts a fresh cooldown instead of blocking until the clock catches up.
         if (last > now) storage.setItem(PRELOAD_RECOVERY_KEY, String(now));

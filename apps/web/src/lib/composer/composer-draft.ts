@@ -1,5 +1,6 @@
 import type { ComposerMentionBinding } from "@rakazo/core";
 import {
+  composerDraftKey,
   createKeyedListeners,
   legacyBotDraftKey,
   validateComposerMentionBindings,
@@ -159,6 +160,14 @@ export function hasUnsentComposerDraft(storage: Storage | null = null): boolean 
     return true;
   }
   return false;
+}
+
+/** A deleted chat no longer has an in-memory draft to protect from a reload. */
+export function forgetUnsavedDrafts(target: Parameters<typeof composerDraftKey>[0]): void {
+  const chat = composerDraftKey(target);
+  for (const key of unsavedDrafts) {
+    if (key === chat || legacyBotDraftKey(key) === chat) unsavedDrafts.delete(key);
+  }
 }
 
 /** Signing out leaves no saved draft, its mentions or its retry nonce for whoever uses this browser next. */
@@ -333,6 +342,10 @@ export function writeComposerDraft(
 ): void {
   pendingSubmissions.delete(threadKey);
   if (!threadKey) return;
+  if (!storage && !draft) {
+    unsavedDrafts.delete(threadKey);
+    return;
+  }
   unsavedDrafts.add(threadKey);
   if (!storage) return;
   try {

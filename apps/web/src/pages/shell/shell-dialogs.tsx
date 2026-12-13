@@ -5,6 +5,7 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import type { ComponentProps, RefObject } from "react";
 import { Suspense, useDeferredValue, useEffect, useState } from "react";
 import { ErrorBoundary } from "../../components/ErrorBoundary";
+import { forgetUnsavedDrafts } from "../../lib/composer/composer-draft";
 import { PAGE_PARAM } from "../../lib/pages/pages";
 import { lazyComponent } from "../../lib/platform/preload-recovery";
 import { useSpaceQueries } from "../../lib/query/query";
@@ -150,6 +151,7 @@ export function ShellDialogs({
           onCancel={() => setDeleteTarget(null)}
           onConfirm={async (deleteMemories) => {
             await rpc.bots.remove({ botId: deleteTarget.id, deleteMemories });
+            forgetUnsavedDrafts({ botId: deleteTarget.id });
             discardChatAttachments(deleteTarget.id);
             setDeleteTarget(null);
             setPanel(null);
@@ -165,6 +167,7 @@ export function ShellDialogs({
           onCancel={() => setDeleteGroupTarget(null)}
           onConfirm={async () => {
             await rpc.groups.remove({ groupId: deleteGroupTarget.id });
+            forgetUnsavedDrafts({ groupId: deleteGroupTarget.id });
             discardChatAttachments(deleteGroupTarget.id);
             setDeleteGroupTarget(null);
             setPanel(null);
