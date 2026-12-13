@@ -71,6 +71,8 @@ function harness(
     },
     // What the run itself posted: its handoffs, for the after-reply wake.
     message: { findMany: vi.fn(async (_args: unknown) => [] as unknown[]) },
+    // The message the run answers, whose mentions a reply only copies.
+    run: { findUnique: vi.fn(async (_args: unknown) => null as unknown) },
   } as unknown as PrismaClient;
   return {
     deps: {
@@ -329,6 +331,34 @@ describe("a group reply that addresses members", () => {
       handoffToAddressedMembers(deps as never, run, "group-1", { bubbles: [] }),
     ).resolves.toMatchObject([{ ok: true, botId: "bot-c" }]);
     expect(runCreate).toHaveBeenCalledTimes(1);
+  });
+
+  it("wakes nobody for mentions copied from the message it answers", async () => {
+    const { deps, runCreate } = harness([{ kind: "text", text: "user request" }]);
+    (deps.prisma.run.findUnique as ReturnType<typeof vi.fn>).mockResolvedValue({
+      task: { prompt: "@BOT-C turn the sources into a draft." },
+      sourceMessage: {
+        id: "handoff-0",
+        blocks: [
+          {
+            kind: "handoff",
+            fromBotId: "bot-c",
+            toBotId: "bot-a",
+            text: "@BOT-A\n\n@BOT-C turn the sources into a draft.",
+          },
+        ],
+      },
+    });
+
+    await expect(
+      handoffToAddressedMembers(
+        deps as never,
+        run,
+        "group-1",
+        reply("Done. I handled: @BOT-C turn the sources into a draft."),
+      ),
+    ).resolves.toEqual([]);
+    expect(runCreate).not.toHaveBeenCalled();
   });
 
   it("starts nothing once the reply has been cleared from the chat", async () => {

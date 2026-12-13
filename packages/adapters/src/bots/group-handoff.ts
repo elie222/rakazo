@@ -285,9 +285,27 @@ export async function handoffToAddressedMembers(
       block.kind === "handoff" ? [{ messageId: message.id, ...block }] : [],
     ),
   );
-  const texts = [...reply.bubbles, ...handoffs.map((handoff) => handoff.text)];
   const anchor = reply.messageId ?? handoffs.at(-1)?.messageId;
-  if (!anchor || !texts.some((text) => text.includes("@"))) return [];
+  if (!anchor) return [];
+  // A mention copied from the message this run answers was already acted on; only the run's own
+  // words address anyone. Without this, two bots that quote each other wake each other forever.
+  const source = await deps.prisma.run.findUnique({
+    where: { id: run.id },
+    select: {
+      task: { select: { prompt: true } },
+      sourceMessage: { select: { id: true, blocks: true } },
+    },
+  });
+  const quoted = [
+    source?.task?.prompt,
+    ...(source?.sourceMessage ? storedMessageBlocks(source.sourceMessage) : []).map((block) =>
+      "text" in block && typeof block.text === "string" ? block.text : undefined,
+    ),
+  ].flatMap((text) => (text?.trim() ? [text.trim()] : []));
+  const texts = [...reply.bubbles, ...handoffs.map((handoff) => handoff.text)].map((text) =>
+    quoted.reduce((left, copied) => left.split(copied).join(" "), text),
+  );
+  if (!texts.some((text) => text.includes("@"))) return [];
   const members = await deps.prisma.chatGroupMember.findMany({
     where: { groupId, group: { spaceId: run.spaceId }, bot: { archivedAt: null } },
     select: { bot: { select: { id: true, name: true } } },
