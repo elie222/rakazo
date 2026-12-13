@@ -49,6 +49,7 @@ export {
   matchesArtifactDateFilter,
   matchesArtifactQuery,
 } from "../messages/attachments.js";
+export { diningTextLines } from "../messages/dining-text.js";
 export { previewSnippet } from "../messages/markdown-plain.js";
 export { projectMessageReactions } from "../messages/message-reactions.js";
 export {
@@ -65,7 +66,6 @@ export {
 export { copyableMessageText } from "../messages/message-text.js";
 export { canPinMessage, foldPeerReplies, jumpTargetId } from "../messages/message-visibility.js";
 export {
-  diningTextLines,
   flatProductText,
   productLinkHref,
   productPhotos,

@@ -1,7 +1,8 @@
 import type { MessageBlock } from "@rakazo/contracts";
 import { isResultCard } from "@rakazo/contracts";
 import { messagingProviderLabel } from "../messaging/messaging-providers.js";
-import { diningTextLines, productTextLines } from "./product-text.js";
+import { diningTextLines } from "./dining-text.js";
+import { productTextLines } from "./product-text.js";
 
 /** A relayed chat-app message with who sent it and over what. */
 export function channelMessageLine(

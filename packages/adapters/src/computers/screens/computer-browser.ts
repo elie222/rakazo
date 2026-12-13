@@ -280,6 +280,7 @@ export class ComputerBrowserProvider implements BrowserProvider {
           label?: unknown;
           amount?: unknown;
           amountFrom?: unknown;
+          bookingKey?: unknown;
           reason?: unknown;
           total?: unknown;
           items?: unknown;
@@ -299,6 +300,9 @@ export class ComputerBrowserProvider implements BrowserProvider {
         label: typeof found.label === "string" ? found.label : "",
         amount: typeof found.amount === "string" ? found.amount : "",
         amountSource: found.amountFrom === "button" ? "button" : "page",
+        ...(typeof found.bookingKey === "string" && found.bookingKey
+          ? { bookingKey: found.bookingKey }
+          : {}),
         ...(typeof found.total === "string" && found.total ? { total: found.total } : {}),
         ...(Array.isArray(found.items) ? { items: found.items.filter(isPurchaseItem) } : {}),
       },

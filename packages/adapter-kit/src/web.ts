@@ -138,6 +138,7 @@ export type BrowserActStep =
       kind: "click";
       ref: string;
       approved?: boolean;
+      bookingKey?: string;
       site?: string;
       label?: string;
       amount?: string;
@@ -205,6 +206,7 @@ export interface BrowserActResult {
 
 /** A purchase step as the page shows it: the label and amount are page text. */
 export interface BrowserPurchase {
+  bookingKey?: string;
   /** The page's host. An approval holds for this site only. */
   site: string;
   label: string;

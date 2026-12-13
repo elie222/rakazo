@@ -4,12 +4,7 @@ import { ChatMarkdown, MarkdownLongPressContext, withBlockMentions } from "@raka
 import type { LoginFieldInput, MessageBlock } from "@rakazo/contracts";
 import { isAttachmentAudioMimeType, isResultCard } from "@rakazo/contracts";
 import type { ChildBotBlock, PeerExchange } from "@rakazo/core";
-import {
-  isApprovalAskBlock,
-  isQuestionAskBlock,
-  memberName,
-  messagingProviderLabel,
-} from "@rakazo/core";
+import { isApprovalAskBlock, isQuestionAskBlock, messagingProviderLabel } from "@rakazo/core";
 import { fontWeight, typeScale } from "@rakazo/ui-tokens";
 import type { ComponentProps } from "react";
 import { memo, useContext, useMemo, useState } from "react";
@@ -191,13 +186,7 @@ function MessageBubbleBody(props: ComponentProps<typeof MessageBubbleContent>) {
       );
     if (first.kind === "dining")
       return (
-        <DiningBlockView
-          key={`dining-${index}`}
-          block={first}
-          message={message}
-          target={target}
-          mention={"groupId" in target ? memberName(props.members, message.botId) : undefined}
-        />
+        <DiningBlockView key={`dining-${index}`} block={first} message={message} target={target} />
       );
     if (first.kind === "app")
       return <McpAppCard key={`app-${index}`} block={first} target={target} />;

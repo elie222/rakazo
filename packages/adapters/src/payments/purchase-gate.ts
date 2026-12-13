@@ -13,6 +13,7 @@ export const PURCHASE_CHECKED_TOOLS: ReadonlySet<string> = new Set(["browser_act
  * for a screen click or key. `label` and `amount` are the page's own text.
  */
 export type PurchaseApproval = {
+  bookingKey?: string;
   steps: number[];
   site: string;
   label: string;
@@ -64,7 +65,7 @@ function withItems(
 /** A purchase approval as the persisted request holds it, or nothing when it is not one. */
 export function purchaseApprovalOf(value: unknown): PurchaseApproval | undefined {
   if (!value || typeof value !== "object") return undefined;
-  const { steps, site, label, amount, amountSource, total, items } = value as Record<
+  const { steps, site, label, amount, amountSource, total, items, bookingKey } = value as Record<
     string,
     unknown
   >;
@@ -79,6 +80,7 @@ export function purchaseApprovalOf(value: unknown): PurchaseApproval | undefined
     return undefined;
   return {
     steps: steps as number[],
+    ...(typeof bookingKey === "string" && bookingKey ? { bookingKey } : {}),
     site,
     label,
     amount,
@@ -90,6 +92,18 @@ export function purchaseApprovalOf(value: unknown): PurchaseApproval | undefined
 
 /** The card for a purchase. The button and total are read from the page, not chosen by the model. */
 export function purchaseCardSummary(purchase: PurchaseApproval): FleetCardSummary {
+  if (purchase.bookingKey && !purchase.amount && !purchase.total) {
+    return {
+      onceOnly: true,
+      title: purchase.site
+        ? `Confirm booking on ${cardName(purchase.site)}?`
+        : "Confirm this booking?",
+      lines: [
+        ...(purchase.label ? [`Button: "${purchase.label}"`] : []),
+        "Check the reservation details on the page before confirming.",
+      ],
+    };
+  }
   const items = purchase.items ?? [];
   const listed = items.length > CARD_ITEMS ? items.slice(0, CARD_ITEMS - 1) : items;
   return {
@@ -280,6 +294,7 @@ export async function detectPurchase(
     pageText(String(redactConnectorPayload(pageText(text, 1_000), ctx.secrets)), max);
   return {
     steps: found.steps,
+    ...(found.bookingKey ? { bookingKey: found.bookingKey } : {}),
     site: found.site,
     label: shown(found.label, 80),
     amount: shown(found.amount, 40),

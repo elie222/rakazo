@@ -666,6 +666,18 @@ class PurchaseTest(unittest.TestCase):
         # An API that sends no total is not held to one.
         self.assertTrue(self.act([approved], pays(FakeAgentBrowser(), "e8", {**PAY, "total": "$9"}))["ok"])
 
+    def test_booking_approval_is_for_one_selection_only(self):
+        booking = {**PAY, "label": "Reserve", "amount": "", "bookingState": ["19:00"]}
+        site = "shop.example.test"
+        browser = pays(FakeAgentBrowser(), "e8", booking)
+        check = page(browser).purchase_check({"actions": [{"kind": "click", "ref": "e8"}]})
+        self.assertNotIn("bookingState", check["purchase"])
+        step = {"approved": True, "site": site, "bookingKey": check["purchase"]["bookingKey"]}
+        self.assertIsNone(helper.purchase_refusal(step, site, booking, 0))
+        for changed in [{**booking, "bookingState": ["20:00"]}, PAY, None]:
+            self.assertEqual(helper.purchase_refusal(step, site, changed, 0)["error"], helper.PURCHASE_CHANGED)
+        self.assertIsNotNone(helper.purchase_refusal({"approved": True, "site": site}, site, booking, 0))
+
     def test_ambiguous_prices_never_authorize_a_purchase(self):
         for key in ("amount", "total"):
             buying = {**PAY, key: "?"}

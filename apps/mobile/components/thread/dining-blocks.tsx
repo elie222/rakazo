@@ -14,19 +14,17 @@ export function DiningBlockView({
   block,
   message,
   target,
-  mention,
 }: {
   block: DiningBlock;
   message: MobileMessage;
   target: { botId: string } | { groupId: string };
-  mention: string | undefined;
 }) {
-  const { t } = useLingui();
+  const { t, i18n } = useLingui();
   const tokens = useMobileTokens();
   const readOnly = useThreadReadOnly();
   const open = useNativeLinkConfirm();
   const chat = "botId" in target ? target.botId : target.groupId;
-  const card = diningCardView(block, mention);
+  const card = diningCardView(block, i18n.locale);
   if (!card) return null;
   return (
     <View style={[styles.card, { backgroundColor: tokens.card, borderColor: tokens.border }]}>

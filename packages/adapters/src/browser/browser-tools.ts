@@ -333,6 +333,7 @@ export async function browserActFromTool(
           label,
           amount,
           total: approved.total ?? "",
+          ...(approved.bookingKey ? { bookingKey: approved.bookingKey } : {}),
         };
       }
     }

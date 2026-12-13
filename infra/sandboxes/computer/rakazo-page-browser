@@ -10,6 +10,7 @@ Saved logins, cards and pay tokens go through page_secrets instead.
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import json
 import math
 import mimetypes
@@ -1089,6 +1090,8 @@ class PageBrowser:
                     "amountFrom": first.get("amountFrom", "page"), "reason": first.get("reason"),
                     **({"total": first["total"]} if first and first.get("total") else {}),
                     **({"items": first["items"]} if first and first.get("items") else {})} if first else None
+        if purchase and first and "bookingState" in first:
+            purchase["bookingKey"] = booking_key(first)
         return {"ok": True, "url": "", "title": "", **self.purchases().where(), "site": site, "purchase": purchase}
 
     # -- commands ---------------------------------------------------------------------------------
@@ -2004,8 +2007,27 @@ PURCHASE_HELPERS = r"""
   // so a plan toggle such as "Pay monthly" asks nothing.
   const PAY_WORD = /^pay (?!later\b|in\b|over\b|with\b)\S+$/;
   const BOOK_WORD = /^(?:book|reserve)(?: now| (?:a |the |my )?table)?$|^(?:הזמן|הזמינו|להזמנה)(?: עכשיו)?$/;
-  const asksPhone = (el) => [...((el.form || el.closest("form"))?.elements ?? [])].some((input) => visible(input)
-    && (input.type === "tel" || /\btel\b/i.test(input.getAttribute("autocomplete") || "")));
+  function bookingScope(el) {
+    return el.form || el.closest("form, [role=form], [role=dialog]") || el.parentElement;
+  }
+  function asksPhone(el) {
+    if (el.matches("a[href]:not([role=button])")) return false;
+    const scope = bookingScope(el);
+    if (!scope || scope === document.body) return false;
+    const fields = scope.elements || scope.querySelectorAll("input");
+    return [...fields].some((input) => (!input.form || input.form === scope) && visible(input)
+      && (input.type === "tel" || /\btel\b/i.test(input.getAttribute("autocomplete") || "")));
+  }
+  function bookingState(el) {
+    const scope = bookingScope(el) || document.body;
+    const fields = scope.elements || scope.querySelectorAll("input, select");
+    const choices = [...fields].filter((field) => field.matches(
+      "select, input[type=date], input[type=time], input[type=datetime-local], input:checked, input[type=number], input[role=combobox]"
+    ) || (field.matches("input:not([type=password])") && /date|time|slot|party|guests/i.test(field.name || field.id)))
+      .map((field) => [field.name, field.value, field.selectedIndex]);
+    const selected = [...scope.querySelectorAll('[aria-selected=true], [aria-pressed=true], [aria-checked=true]')];
+    return [location.href, scope.action, scope.innerText, choices, selected.map(wordsOf)];
+  }
   function submittedForm(el) {
     if (el instanceof HTMLButtonElement) return el.type === "submit" ? el.form : null;
     if (el instanceof HTMLInputElement) return ["submit", "image"].includes(el.type) ? el.form : null;
@@ -2178,12 +2200,14 @@ PURCHASE_HELPERS = r"""
   // `words`: everything the control says, so an amount only its aria label names is the one shown.
   // A button that names another amount than the page's total also reports the total, which the spending
   // limit counts if larger. `items`: the order lines the page lists, when it lists any.
-  function shownPurchase(reason, label, words = [label]) {
+  function shownPurchase(reason, label, words = [label], el) {
     const prices = [...new Set(words.map((word) => moneyIn(word)).filter(Boolean))];
     const named = prices.length > 1 ? "?" : prices[0] || "";
     const total = totalShown();
     const items = orderItems();
+    const booking = el && words.some((word) => BOOK_WORD.test(phrase(word)) || /\b(?:booking|reservation|book|reserve)\b/i.test(word));
     return { reason, label: cut(label, 80), amount: named || total, amountFrom: named ? "button" : "page",
+      ...(booking ? { bookingState: bookingState(el) } : {}),
       ...(named && total && total !== named ? { total } : {}), ...(items.length ? { items } : {}) };
   }
   // `frame`: the page shows a payment provider's card frame, which only the caller can vouch for.
@@ -2196,7 +2220,7 @@ PURCHASE_HELPERS = r"""
         || el.getAttribute("role") === "button" || pressable(el)) && isFinalStep(words, el)) reason = "final_step";
     else if (!selectsMethod(el) && (frame || pageCards().length) && pressable(el) && !inSurroundings(el)
         && !notPaying(words)) reason = "payment_page";
-    return reason ? shownPurchase(reason, words[0] || "", words) : null;
+    return reason ? shownPurchase(reason, words[0] || "", words, el) : null;
   }
   // The control a click at this spot of the page presses, unless it lands on a field, label or nothing.
   function pressedControl(hit) {
@@ -2262,7 +2286,7 @@ PURCHASE_HELPERS = r"""
       const active = enter ? document.activeElement : null;
       const typingIn = active?.form && [...active.form.elements].some(cardLike) ? active.form : null;
       const submit = typingIn && [...typingIn.elements].find((el) => submittedForm(el) === typingIn);
-      const focused = typingIn ? shownPurchase("card_form", submit ? wordsOf(submit)[0] || "" : "")
+      const focused = typingIn ? (submit && purchaseOf(submit, frame)) || shownPurchase("card_form", "")
         : active && active !== document.body ? purchaseOf(pressedControl(active) || active, frame) : null;
       if (focused) return { purchase: focused, frames: hasFrames() };
       // Enter in a field submits only that field's form.
@@ -2273,7 +2297,8 @@ PURCHASE_HELPERS = r"""
       const final = [...document.querySelectorAll("button, input, a, [role=button]")].find((el) =>
         pressable(el) && visible(el) && !el.matches(":disabled") && isFinalStep(wordsOf(el), el));
       const shown = Boolean(frame || pageCards().length || final);
-      return { purchase: shown ? shownPurchase("payment_page", final ? wordsOf(final)[0] || "" : "") : null,
+      const words = final ? wordsOf(final) : [];
+      return { purchase: shown ? shownPurchase("payment_page", words[0] || "", words, final) : null,
         frames: hasFrames() };
     },
   };
@@ -2538,9 +2563,18 @@ class Purchases:
             return self.signals_or_ask(enter)
 
 
+def booking_key(buying: dict[str, Any]) -> str | None:
+    if "bookingState" not in buying:
+        return None
+    return hashlib.sha256(json.dumps(buying["bookingState"], sort_keys=True).encode()).hexdigest()
+
+
 def purchase_refusal(step: dict[str, Any], site: str, buying: dict[str, Any] | None, completed: int) -> dict[str, Any] | None:
     """Why a click that buys is not made: bought only on the user's word, for this site, while the button
     and total still say what the card showed. An earlier step may have changed the page since the caller asked."""
+    if step.get("bookingKey") != booking_key(buying or {}):
+        return {"ok": False, "completed": completed, "uncertain": False,
+                "error": PURCHASE_CHANGED if step.get("approved") else PURCHASE_REFUSED}
     if not buying:
         return None
     if buying.get("amount") == "?" or buying.get("total") == "?":
@@ -2552,7 +2586,8 @@ def purchase_refusal(step: dict[str, Any], site: str, buying: dict[str, Any] | N
                                for key in ("label", "amount", "total"))
     if approved and not changed:
         return None
-    return {"ok": False, "completed": completed, "uncertain": False, "purchase": {**buying, "site": site},
+    return {"ok": False, "completed": completed, "uncertain": False,
+            "purchase": {**{k: v for k, v in buying.items() if k != "bookingState"}, "site": site},
             "error": PURCHASE_CHANGED if changed else PURCHASE_REFUSED}
 
 

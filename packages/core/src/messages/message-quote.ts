@@ -7,6 +7,7 @@ import remarkParse from "remark-parse";
 import { unified } from "unified";
 import { isQuestionAskBlock } from "../asks/ask-kind.js";
 import { blocksToAgentHistoryText } from "./attachments.js";
+import { diningCard } from "./dining-text.js";
 import {
   compactReplyExcerpt,
   MAX_QUOTABLE_SOURCE_LENGTH,
@@ -14,7 +15,6 @@ import {
   replyAttachment,
 } from "./message-replies.js";
 import { isDeliveryMessage } from "./message-visibility.js";
-import { diningCard } from "./product-text.js";
 
 const markdownParser = unified().use(remarkParse).use(remarkGfm);
 

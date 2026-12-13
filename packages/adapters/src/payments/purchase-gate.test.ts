@@ -254,6 +254,23 @@ describe("purchase detection for the page tools", () => {
     expect(check).toHaveBeenCalledTimes(3);
   });
 
+  it("asks about a free booking even after a wallet fill and rejects changed desktop slots", async () => {
+    const booking = { ...found, label: "Reserve", amount: "", bookingKey: "a".repeat(64) };
+    const ctx = contextWith(async () => ({ purchase: booking }));
+    ctx.state.walletHosts.add(booking.site);
+    const request = {
+      name: "computer_act",
+      args: { actions: [{ kind: "click", x: 1, y: 2 }] },
+    } as unknown as ToolRequest;
+    expect(await prepareToolRequest(ctx, request)).toBeUndefined();
+    expect(request.fleetSummary?.title).toContain("booking");
+    expect(purchaseApprovalOf(request.args.purchaseApproval)?.bookingKey).toBe(booking.bookingKey);
+    booking.bookingKey = "b".repeat(64);
+    expect(
+      await prepareToolRequest(ctx, { ...request, nextApprovedTool: "computer_act" }),
+    ).toMatchObject({ error: expect.stringContaining("changed") });
+  });
+
   it("shows no card only where this run typed an approved wallet card or token, and still approves the click", async () => {
     const check = vi.fn(async () => ({ purchase: { ...found, steps: [0] } }));
     const ctx = contextWith(check);

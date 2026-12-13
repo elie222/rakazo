@@ -8,17 +8,15 @@ import { useRef } from "react";
 
 export function DiningBlockView({
   block,
-  mention,
   onBook,
 }: {
   block: DiningBlock;
-  mention: string | undefined;
   onBook: (offer: { text: string; replaces: readonly string[] }) => void;
 }) {
-  const { t } = useLingui();
+  const { t, i18n } = useLingui();
   const container = useRef<HTMLDivElement>(null);
   const dialog = useLinkPrompt(container);
-  const card = diningCardView(block, mention);
+  const card = diningCardView(block, i18n.locale);
   if (!card) return null;
   return (
     <div

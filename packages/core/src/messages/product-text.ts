@@ -1,5 +1,5 @@
 import type { ProductItem } from "@rakazo/contracts";
-import { DiningBlockSchema, isRoutineWatchHttpsUrl, ProductsBlock } from "@rakazo/contracts";
+import { isRoutineWatchHttpsUrl, ProductsBlock } from "@rakazo/contracts";
 import { cloudAgentHttpsUrl } from "../integrations/cloud-agent.js";
 import { stripDirectionalControls } from "./text-safety.js";
 
@@ -34,41 +34,6 @@ export function productTextLines(block: unknown, { links = true } = {}): string[
       `${title}${variant ? ` (${variant})` : ""}${details ? `: ${details}` : ""}${store ? ` (${store})` : ""}${href ? ` (${href})` : ""}`,
     ];
   });
-}
-
-export function diningCard(block: unknown) {
-  const parsed = DiningBlockSchema.safeParse(block);
-  if (!parsed.success) return undefined;
-  const { partySize, date, venues } = parsed.data;
-  const names = venues.map((venue) => flatProductText(venue.name) ?? "");
-  return {
-    partySize,
-    date,
-    heading: `Table for ${partySize} on ${date}`,
-    venues: venues.map((venue, index) => {
-      const name = names[index]!;
-      const href = productLinkHref(flatProductText(venue.url));
-      const shared = names.indexOf(name) !== names.lastIndexOf(name);
-      return {
-        name,
-        place: shared ? href?.replace(/^https:\/\//i, "") : undefined,
-        href,
-        times: [...new Set(venue.times)].sort(),
-      };
-    }),
-  };
-}
-
-export function diningTextLines(block: unknown, { links = true, markdown = false } = {}): string[] {
-  const card = diningCard(block);
-  if (!card) return [];
-  return [
-    card.heading,
-    ...card.venues.map(
-      ({ name, href, times }) =>
-        `${markdown ? `\`${name.replaceAll("`", "'")}\`` : name}: ${times.join(", ")}${links && href ? ` (${markdown ? `<${new URL(href).href}>` : href})` : ""}`,
-    ),
-  ];
 }
 
 /** The store a card names: the one the bot gave, else the link's host, or nothing if it has neither. */

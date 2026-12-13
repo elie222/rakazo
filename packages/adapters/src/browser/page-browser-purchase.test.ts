@@ -8,6 +8,7 @@ type Purchase = {
   label: string;
   amount: string;
   amountFrom: "button" | "page";
+  bookingState?: unknown;
   items?: Array<{ name: string; amount: string }>;
 } | null;
 type Helper = {
@@ -300,6 +301,22 @@ describe("purchase detection in the page helper", () => {
       `<form><input type="tel" aria-label="Phone"></form><button>Book now</button>`,
     );
     expect(opener.intent("Book now")).toBeNull();
+  });
+
+  it("distinguishes a changed reservation from a link opening availability", () => {
+    const { intent, win } = page(
+      `<form><input type="tel"><input type="time" value="19:00"><button>Reserve</button>
+      <a href="/search">Book now</a></form>`,
+    );
+    const first = intent("Reserve")?.bookingState;
+    expect(first).toBeDefined();
+    win.document.querySelector<HTMLInputElement>('input[type="time"]')!.value = "20:00";
+    expect(intent("Reserve")?.bookingState).not.toEqual(first);
+    expect(intent("Book now")).toBeNull();
+    expect(
+      page(`<div><input type="tel"><button>Book now</button></div>`).intent("Book now")
+        ?.bookingState,
+    ).toBeDefined();
   });
 
   it("leaves a pension login, a one-time code and an investment login alone", () => {

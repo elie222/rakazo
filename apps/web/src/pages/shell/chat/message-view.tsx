@@ -591,7 +591,6 @@ export const MessageView = memo(function MessageView({
               <DiningBlockView
                 key={i}
                 block={block}
-                mention={"groupId" in artifactTarget ? memberName?.(message.botId) : undefined}
                 onBook={(offer) => {
                   offerComposerText(composerDraftKey(artifactTarget), offer);
                   onReply(message);

@@ -1,6 +1,7 @@
 import type { MessageBlock } from "@rakazo/contracts";
+import { diningTextLines } from "../messages/dining-text.js";
 import { feedbackReceiptText } from "../messages/message-text.js";
-import { diningTextLines, productTextLines } from "../messages/product-text.js";
+import { productTextLines } from "../messages/product-text.js";
 import { isToolActivityBlock } from "../runs/tool-activity.js";
 
 /** A fenced block becomes a mention of itself, with its language if known. */

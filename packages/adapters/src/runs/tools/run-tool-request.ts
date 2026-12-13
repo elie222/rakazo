@@ -728,6 +728,7 @@ export async function prepareToolRequest(
       if (
         !now ||
         now.site !== approved.site ||
+        now.bookingKey !== approved.bookingKey ||
         now.label !== approved.label ||
         now.amount === "?" ||
         now.total === "?" ||
@@ -763,7 +764,12 @@ export async function prepareToolRequest(
       args = { ...args, purchaseApproval: purchase };
       // The person approved paying at a site this run typed the approved card or pay token into: the
       // click still carries the approval to the page, with no card. Spent on the first purchase click there.
-      if (approved || request.cardUse || !ctx.state.walletHosts.delete(purchase.site)) {
+      if (
+        approved ||
+        request.cardUse ||
+        !ctx.state.walletHosts.delete(purchase.site) ||
+        purchase.bookingKey
+      ) {
         request.purchase = purchase;
         request.fleetSummary = request.cardUse
           ? cardUseSummary(request.cardUse, purchase)
