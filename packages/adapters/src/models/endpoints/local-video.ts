@@ -1,3 +1,4 @@
+import type { ExecFileOptionsWithBufferEncoding } from "node:child_process";
 import { execFile } from "node:child_process";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -32,6 +33,10 @@ function dimension(value: unknown, minimum = 1): value is number {
   return typeof value === "number" && Number.isInteger(value) && value >= minimum && value <= 8192;
 }
 
+// Per worker, fail fast rather than queue untrusted attachments behind other turns.
+const maxDecoders = 2;
+let activeDecoders = 0;
+
 /** A private, seekable copy for one operation. Neither the sender nor the model supplies a path. */
 async function withClip<T>(
   data: Uint8Array,
@@ -39,13 +44,17 @@ async function withClip<T>(
   use: (path: string) => Promise<T>,
 ) {
   signal?.throwIfAborted();
-  const dir = await createStagingDirectory();
+  if (activeDecoders >= maxDecoders) throw new Error("Video decoder busy");
+  activeDecoders++;
+  let dir: Awaited<ReturnType<typeof createStagingDirectory>> | undefined;
   try {
+    dir = await createStagingDirectory();
     const path = join(dir.path, "input.mp4");
     await writeFile(path, data, { mode: 0o600, signal });
     return await use(path);
   } finally {
-    await dir.remove();
+    activeDecoders--;
+    await dir?.remove();
   }
 }
 
@@ -131,18 +140,49 @@ function frames(bytes: Buffer, start: number, sample: ReturnType<typeof sampling
   return result;
 }
 
-/** Use the server's optional tools. Force the MP4 demuxer, disable external tracks and network protocols. */
-export async function openLocalVideo(data: Uint8Array, signal?: AbortSignal) {
-  const options = {
+type Start = (
+  tool: string,
+  args: string[],
+  options: ExecFileOptionsWithBufferEncoding,
+) => Promise<{ stdout: Buffer }> & { child: { kill(signal: "SIGKILL"): unknown } };
+
+async function execute(
+  start: Start,
+  tool: "ffprobe" | "ffmpeg",
+  args: string[],
+  signal?: AbortSignal,
+  maxBuffer = 65536,
+) {
+  signal?.throwIfAborted();
+  const task = start(tool, args, {
     // Only search system install locations, never a workspace or an inherited PATH.
     env: { PATH: "/usr/local/bin:/usr/bin:/bin:/opt/homebrew/bin" },
     encoding: "buffer",
     timeout: 10000,
     killSignal: "SIGKILL",
     windowsHide: true,
-  } as const;
+    maxBuffer,
+  });
+  // execFile's signal can reject before the child closes. Hold its slot and input until exit.
+  const stop = () => task.child.kill("SIGKILL");
+  signal?.addEventListener("abort", stop, { once: true });
+  try {
+    const { stdout } = await task;
+    signal?.throwIfAborted();
+    return stdout;
+  } catch (error) {
+    signal?.throwIfAborted();
+    throw error;
+  } finally {
+    signal?.removeEventListener("abort", stop);
+  }
+}
+
+/** Force the MP4 demuxer, disable external tracks and network protocols. */
+export async function openLocalVideo(data: Uint8Array, signal?: AbortSignal, launch: Start = run) {
   const info = await withClip(data, signal, async (path) => {
-    const { stdout } = await run(
+    const stdout = await execute(
+      launch,
       "ffprobe",
       [
         ...input,
@@ -152,10 +192,10 @@ export async function openLocalVideo(data: Uint8Array, signal?: AbortSignal) {
         "json",
         path,
       ],
-      { ...options, signal, maxBuffer: 65536 },
+      signal,
     );
     const source = metadata(stdout);
-    await run("ffmpeg", ["-version"], { ...options, signal, maxBuffer: 65536 });
+    await execute(launch, "ffmpeg", ["-version"], signal);
     return source;
   });
   return {
@@ -179,11 +219,14 @@ export async function openLocalVideo(data: Uint8Array, signal?: AbortSignal) {
       const audio = modalities.includes("audio") && info.has_audio;
       check(sample || audio);
       return withClip(data, signal, async (path) => {
-        const decode = async (args: string[]) => {
-          const { stdout } = await run(
+        const decode = (args: string[]) =>
+          execute(
+            launch,
             "ffmpeg",
             [
               ...input,
+              "-filter_threads",
+              "1",
               "-ss",
               start.toFixed(6),
               "-i",
@@ -195,10 +238,9 @@ export async function openLocalVideo(data: Uint8Array, signal?: AbortSignal) {
               ...args,
               "pipe:1",
             ],
-            { ...options, signal, maxBuffer: 6 * 1024 * 1024 },
+            signal,
+            6 * 1024 * 1024,
           );
-          return stdout;
-        };
         const result: {
           frames?: ReturnType<typeof frames>;
           audio?: { start_seconds: number; audio_url: string };
@@ -220,7 +262,11 @@ export async function openLocalVideo(data: Uint8Array, signal?: AbortSignal) {
         }
         if (audio) {
           const pcm = await decode(["-map", "0:a:0", "-ac", "1", "-ar", "24000", "-f", "s16le"]);
-          check(pcm.length >= 600);
+          // An audio stream can end before the video track.
+          if (pcm.length < 600) {
+            check(result.frames);
+            return result;
+          }
           const wav = pcmToWav(pcm, { sampleRate: 24000, channels: 1 });
           result.audio = {
             start_seconds: start,

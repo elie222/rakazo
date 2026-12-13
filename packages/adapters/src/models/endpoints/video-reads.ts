@@ -1,10 +1,15 @@
-import type { AssistantMessageEvent, SimpleStreamOptions } from "@earendil-works/pi-ai";
+import type {
+  AssistantMessage,
+  AssistantMessageEvent,
+  SimpleStreamOptions,
+} from "@earendil-works/pi-ai";
 import { AssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";
 import { isRecord } from "@rakazo/core";
 import type { openLocalVideo } from "./local-video.js";
 import { SEGMENT_TOOL, VIDEO_READ_UNAVAILABLE, videoAttachment } from "./video-reads.prompt.js";
 
 type Video = Awaited<ReturnType<typeof openLocalVideo>>;
+export type RoundTimer = { ping(): void; pause(): void };
 export type StartStream = (options: SimpleStreamOptions) => AssistantMessageEventStream;
 
 // A compatible Responses server may accept images and audio in ordinary function results
@@ -56,10 +61,25 @@ export function videoReads(video: Video, mode: "native" | "function" = "native")
   const compatible = mode === "function";
   const id = crypto.randomUUID();
   const replay: unknown[] = [];
+  const batches: { after: number; items: unknown[] }[] = [];
+  let after = 0;
+  let tokens = 65536;
   let remaining = 12 * 1024 * 1024;
   let callsLeft = 8;
   return {
-    tool: compatible ? SEGMENT_TOOL : { type: "video_read", execution: "client" },
+    get tool() {
+      if (!callsLeft || tokens < 512) return undefined;
+      return compatible ? SEGMENT_TOOL : { type: "video_read", execution: "client" };
+    },
+    // Offsets from the attachment prompt survive trimming of older history.
+    // Insert newest first so earlier rounds at the same offset stay first.
+    insert(input: unknown[], promptIndex: number, budget: number) {
+      tokens = Math.min(tokens, budget);
+      after = input.length - promptIndex;
+      for (const batch of batches.toReversed()) {
+        if (batch.after <= after) input.splice(promptIndex + batch.after, 0, ...batch.items);
+      }
+    },
     reference: compatible
       ? {
           type: "input_text",
@@ -78,13 +98,16 @@ export function videoReads(video: Video, mode: "native" | "function" = "native")
                 (item.type === "video_read_call" && item.status === "completed")),
         );
       if (!calls.length) return false;
+      // Non-conforming servers can ignore parallel_tool_calls:false. Let Pi
+      // run its tools first; don't consume or replay unrelated calls here.
       if (
-        calls.length > callsLeft ||
         output.some(
           (item) => isRecord(item) && item.type === "function_call" && !calls.includes(item),
         )
       )
-        throw new Error("Unsupported video call sequence");
+        return false;
+      if (!callsLeft || calls.length > 64) throw new Error("Unexpected video calls");
+      tokens -= Buffer.byteLength(JSON.stringify(output)) + 64 * calls.length;
       const results = [];
       for (const call of calls) {
         signal?.throwIfAborted();
@@ -94,25 +117,33 @@ export function videoReads(video: Video, mode: "native" | "function" = "native")
           !call.call_id
         )
           throw new Error("Invalid video reference");
-        callsLeft--;
+        const available = callsLeft > 0 && tokens > 0;
+        callsLeft = Math.max(0, callsLeft - 1);
         const base = { execution: "client", call_id: call.call_id };
         if (call.type === "video_metadata_call") {
           results.push({ ...base, type: "video_metadata_call_output", output: video.metadata });
           continue;
         }
         let media: unknown = VIDEO_READ_UNAVAILABLE;
-        try {
-          const clip = compatible
-            ? await segment(video, call.arguments, signal)
-            : await video.read(call, signal);
-          const size = Buffer.byteLength(JSON.stringify(clip));
-          if (size <= remaining) {
-            remaining -= size;
-            media = clip;
+        if (available)
+          try {
+            const clip = compatible
+              ? await segment(video, call.arguments, signal)
+              : await video.read(call, signal);
+            const size = Buffer.byteLength(JSON.stringify(clip));
+            // Account for decoded frames even when a solid-color JPEG is tiny.
+            const frames = Array.isArray(clip)
+              ? clip.filter((p) => p.type === "input_image").length
+              : (clip.frames?.length ?? 0);
+            const estimate = frames * (compatible ? 1024 : 2048) + Math.ceil(size / 512);
+            if (size <= remaining && estimate <= tokens) {
+              tokens -= estimate;
+              remaining -= size;
+              media = clip;
+            }
+          } catch {
+            signal?.throwIfAborted();
           }
-        } catch {
-          signal?.throwIfAborted();
-        }
         results.push(
           compatible
             ? { type: "function_call_output", call_id: call.call_id, output: media }
@@ -125,10 +156,36 @@ export function videoReads(video: Video, mode: "native" | "function" = "native")
         );
       }
       // Include encrypted reasoning and the original calls (including compression) in order.
-      replay.push(...output, ...results);
+      const items = [...output, ...results];
+      batches.push({ after, items });
+      replay.push(...items);
       return true;
     },
   };
+}
+
+// Pi must never dispatch the private segment helper to an application tool.
+function applicationEvents(events: AssistantMessageEvent[], message: AssistantMessage) {
+  const indices = message.content.flatMap((part, index) =>
+    part.type === "toolCall" && part.name === SEGMENT_TOOL.name ? [index] : [],
+  );
+  if (!indices.length) return events;
+  const clean = (m: AssistantMessage) => ({
+    ...m,
+    content: m.content.filter((_, i) => !indices.includes(i)),
+  });
+  return events
+    .filter((e) => !("contentIndex" in e && indices.includes(e.contentIndex)))
+    .map((e) => {
+      if (e.type === "done") return { ...e, message: clean(e.message) };
+      if (e.type === "error") return e;
+      if (e.type === "start") return { ...e, partial: clean(e.partial) };
+      return {
+        ...e,
+        partial: clean(e.partial),
+        contentIndex: e.contentIndex - indices.filter((i) => i < e.contentIndex).length,
+      };
+    });
 }
 
 /** Each round goes through the normal transport, reservation and usage observer. Pi only sees the final answer. */
@@ -136,12 +193,14 @@ export function streamVideoReads(
   options: SimpleStreamOptions,
   start: StartStream,
   current: () => ReturnType<typeof videoReads> | undefined,
+  timer?: RoundTimer,
 ) {
   let output: unknown[] = [];
   const send = () =>
     start({
       ...options,
       async onProviderStreamEvent(event, model) {
+        if (current()) timer?.ping();
         await options.onProviderStreamEvent?.(event, model);
         if (
           isRecord(event) &&
@@ -153,18 +212,34 @@ export function streamVideoReads(
       },
     });
   let stream = send();
+  let final: AssistantMessage | undefined;
   class VideoStream extends AssistantMessageEventStream {
     override async *[Symbol.asyncIterator](): AsyncGenerator<AssistantMessageEvent> {
       for (;;) {
         const pending: AssistantMessageEvent[] = [];
         for await (const event of stream) {
           if (!current()) yield event;
-          else pending.push(event);
+          else {
+            timer?.ping();
+            pending.push(event);
+          }
         }
         const reads = current();
         if (!reads) return;
-        if (pending.at(-1)?.type !== "done" || !(await reads.respond(output, options.signal))) {
+        timer?.pause();
+        const last = pending.at(-1);
+        if (last?.type !== "done") {
           yield* pending;
+          return;
+        }
+        if (!(await reads.respond(output, options.signal))) {
+          const visible =
+            reads.reference.type === "input_text"
+              ? applicationEvents(pending, last.message)
+              : pending;
+          const end = visible.at(-1);
+          if (end?.type === "done") final = end.message;
+          yield* visible;
           return;
         }
         options.signal?.throwIfAborted();
@@ -173,7 +248,7 @@ export function streamVideoReads(
       }
     }
     override result() {
-      return stream.result();
+      return final ? Promise.resolve(final) : stream.result();
     }
   }
   return new VideoStream();

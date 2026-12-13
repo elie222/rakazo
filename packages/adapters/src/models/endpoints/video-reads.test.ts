@@ -30,6 +30,7 @@ describe("client video reads", () => {
     };
     const reasoning = { type: "reasoning", encrypted_content: "fixture" };
     const rounds = [[meta], [reasoning, call], []];
+    const timer = { ping: vi.fn(), pause: vi.fn() };
     const stream = streamVideoReads(
       {},
       (options) => {
@@ -66,9 +67,12 @@ describe("client video reads", () => {
         return upstream;
       },
       () => reads,
+      timer,
     );
     const events = [];
     for await (const event of stream) events.push(event);
+    expect(timer.ping).toHaveBeenCalled();
+    expect(timer.pause).toHaveBeenCalledTimes(3);
     expect(events).toMatchObject([{ type: "done", message: { responseId: "0" } }]);
     expect(reads.replay).toEqual([
       meta,
@@ -102,10 +106,38 @@ describe("client video reads", () => {
     });
     expect(JSON.stringify(reads.replay)).not.toContain("private decoder details");
   });
+  it("replays reads after the tool output and steering that triggered each round", async () => {
+    const { reads, call } = fixture();
+    reads.insert(["history", "prompt"], 1, 9000);
+    await reads.respond([call]);
+    reads.insert(["prompt", "result", "steer"], 0, 9000);
+    const next = { ...call, call_id: "second" };
+    await reads.respond([next]);
+    const input: unknown[] = ["prompt", "result", "steer", "next tool"];
+    reads.insert(input, 0, 9000);
+    expect(input).toEqual([
+      "prompt",
+      call,
+      expect.objectContaining({ call_id: "clip" }),
+      "result",
+      "steer",
+      next,
+      expect.objectContaining({ call_id: "second" }),
+      "next tool",
+    ]);
+  });
+  it("withdraws the tool and answers excess calls without decoding them", async () => {
+    const { reads, call, read } = fixture();
+    await reads.respond(Array.from({ length: 9 }, (_, i) => ({ ...call, call_id: `c${i}` })));
+    expect(read).toHaveBeenCalledTimes(8);
+    expect(reads.tool).toBeUndefined();
+    expect(reads.replay.at(-1)).toMatchObject({ call_id: "c8", output: expect.any(String) });
+    expect(await reads.respond([])).toBe(false);
+  });
   it("stops before decoding a cancelled or excessive batch", async () => {
     const { reads, read, call } = fixture();
     await expect(reads.respond([call], AbortSignal.abort())).rejects.toThrow();
-    await expect(reads.respond(Array(9).fill(call))).rejects.toThrow();
+    await expect(reads.respond(Array(65).fill(call))).rejects.toThrow();
     expect(read).not.toHaveBeenCalled();
     expect(reads.replay).toEqual([]);
   });
@@ -128,7 +160,7 @@ describe("local video on compatible Responses servers", () => {
     expect(reads.reference.type).toBe("input_text");
     const other = { ...call, name: "another_tool" };
     expect(await reads.respond([other])).toBe(false);
-    await expect(reads.respond([call, other])).rejects.toThrow();
+    expect(await reads.respond([call, other])).toBe(false);
     expect(read).not.toHaveBeenCalled();
     await reads.respond([call]);
     expect(read).toHaveBeenCalledWith(
@@ -152,6 +184,51 @@ describe("local video on compatible Responses servers", () => {
         ],
       },
     ]);
+  });
+  it("passes only the ordinary tool to Pi on a mixed round", async () => {
+    const read = vi.fn(async () => clip);
+    const reads = videoReads({ metadata, read }, "function");
+    const ordinary = { ...call, name: "weather", call_id: "ordinary" };
+    const message = {
+      role: "assistant",
+      stopReason: "toolUse",
+      content: [call, ordinary].map((c) => ({
+        type: "toolCall",
+        id: c.call_id,
+        name: c.name,
+        arguments: {},
+      })),
+    } as AssistantMessage;
+    const stream = streamVideoReads(
+      {},
+      (options) => {
+        const upstream = createAssistantMessageEventStream();
+        void Promise.resolve(
+          options.onProviderStreamEvent?.(
+            { type: "response.completed", response: { output: [call, ordinary] } },
+            {} as Model<Api>,
+          ),
+        ).then(() => {
+          upstream.push({ type: "start", partial: message });
+          for (const contentIndex of [0, 1])
+            upstream.push({ type: "toolcall_start", contentIndex, partial: message });
+          upstream.push({ type: "done", reason: "toolUse", message });
+          upstream.end(message);
+        });
+        return upstream;
+      },
+      () => reads,
+    );
+    const events = [];
+    for await (const event of stream) events.push(event);
+    expect(events).toMatchObject([
+      { type: "start" },
+      { type: "toolcall_start", contentIndex: 0 },
+      { type: "done" },
+    ]);
+    expect(JSON.stringify(events)).not.toContain(call.name);
+    expect((await stream.result()).content).toEqual([message.content[1]]);
+    expect(read).not.toHaveBeenCalled();
   });
   it("does not accept a file selector or an unbounded segment, even without schema validation", async () => {
     const read = vi.fn(async () => clip);

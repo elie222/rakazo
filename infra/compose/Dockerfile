@@ -71,7 +71,7 @@ RUN /tmp/apt-security.sh
 # Node bundles its own CA roots, but agent CLIs the server starts (such as `agy`) verify TLS
 # against the system store, which the slim base image leaves empty.
 RUN apt-get update && apt-get upgrade -y --no-install-recommends \
-  && apt-get install -y --no-install-recommends ca-certificates openssl openssh-client fontconfig fonts-dejavu-core \
+  && apt-get install -y --no-install-recommends ca-certificates openssl openssh-client fontconfig fonts-dejavu-core ffmpeg \
   && rm -rf /var/lib/apt/lists/*
 # Managed stdio package installs need npm; the Node image bundles an older copy.
 RUN npm install --global --ignore-scripts npm@11.21.2 && npm cache clean --force
@@ -94,4 +94,12 @@ EXPOSE 3100 5173 7091
 # deploy-main.sh sends it only to an API whose image names one.
 LABEL org.rakazo.run-drain-signal=SIGUSR2
 USER node
+# Exercise both media tools as the worker user, including a frame after the audio ends.
+RUN clip="$(mktemp -d)" \
+  && ffmpeg -v error -f lavfi -i color=s=32x32:r=2:d=2 -f lavfi -i sine=d=0.25 \
+    -c:v mpeg4 -threads 1 -c:a aac "$clip/input.mp4" \
+  && ffprobe -v error -f mov -show_entries format=duration "$clip/input.mp4" \
+  && ffmpeg -v error -threads 1 -filter_threads 1 -ss 1 -i "$clip/input.mp4" \
+    -vf fps=1 -frames:v 1 -threads 1 -c:v mjpeg -f image2pipe "$clip/frame.jpg" \
+  && test -s "$clip/frame.jpg" && rm -r "$clip"
 CMD ["pnpm", "--filter", "@rakazo/api", "start"]

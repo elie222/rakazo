@@ -56,13 +56,14 @@ export function turnVideo(
       const file = await readBoundedJsonResponse<unknown>(response, 16_384, deadline);
       if (
         !isRecord(file) ||
-        file.filename !== filename ||
-        file.purpose !== "user_data" ||
         typeof file.id !== "string" ||
         !/^file-[a-zA-Z0-9_-]{1,128}$/.test(file.id)
       )
         return undefined;
+      // A valid upload receipt can still be unusable as model input. Keep its
+      // handle for cleanup, never an arbitrary path or an ID from a failed POST.
       fileId = file.id;
+      if (file.filename !== filename || file.purpose !== "user_data") return undefined;
       return fileId;
     },
     async dispose() {

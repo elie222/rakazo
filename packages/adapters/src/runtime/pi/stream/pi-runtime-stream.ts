@@ -43,6 +43,8 @@ export interface StreamIdleWatchdog {
   signal: AbortSignal;
   /** Re-arms the idle bound; invoke on response headers and each delivered event. */
   ping(): void;
+  /** Between provider rounds only the decoder's own deadline applies. */
+  pause(): void;
   /** Wraps the provider stream so every delivered event re-arms the idle bound. */
   wrap(stream: AssistantMessageEventStream): AssistantMessageEventStream;
   dispose(): void;
@@ -114,6 +116,10 @@ export function modelStreamIdleWatchdog(
   return {
     signal: controller.signal,
     ping,
+    pause() {
+      if (timer !== undefined) clearTimeout(timer);
+      timer = undefined;
+    },
     dispose,
     wrap(inner) {
       class Watched extends AssistantMessageEventStream {
@@ -237,7 +243,10 @@ export function reliableModelStream(
   options: ModelsSimpleStreamOptions | undefined,
   configuredMaxTokens: number | undefined,
   accessToken?: string | (() => string | undefined),
-  runStream?: (options: ModelsSimpleStreamOptions) => AssistantMessageEventStream,
+  runStream?: (
+    options: ModelsSimpleStreamOptions,
+    watchdog: StreamIdleWatchdog,
+  ) => AssistantMessageEventStream,
   cacheRetention?: ModelsSimpleStreamOptions["cacheRetention"],
 ): AssistantMessageEventStream {
   const watchdog = modelStreamIdleWatchdog(options?.signal);
@@ -262,7 +271,7 @@ export function reliableModelStream(
       cacheRetention,
     );
     const stream = runStream
-      ? runStream(preparedOptions)
+      ? runStream(preparedOptions, watchdog)
       : models.streamSimple(model, context, preparedOptions);
     return watchdog.wrap(stream);
   } catch (error) {

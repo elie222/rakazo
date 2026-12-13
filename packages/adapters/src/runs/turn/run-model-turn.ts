@@ -274,7 +274,10 @@ function modelTurnRequest(
     currentTurnImages,
     allowHostedVideo: ownerStartedRun && requestsVideoUpload(turnBlocks),
     loadTurnMedia:
-      run.trigger === "user" && !turnCheckpoint && !turn.records.conversationThread.groupId
+      (run.trigger === "user" ||
+        (run.trigger === "messaging" && ownerStartedRun && !turn.records.messagingChannelRun)) &&
+      !turnCheckpoint &&
+      !turn.records.conversationThread.groupId
         ? turnMediaLoader(deps, turnBlocks, context)
         : undefined,
     currentRunRequiresImageInput,

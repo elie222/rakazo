@@ -4,7 +4,7 @@ import { OPENAI_COMPATIBLE_PROVIDER_ID } from "@rakazo/contracts";
 import { isRecord } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
 import { openLocalVideo } from "./local-video.js";
-import type { StartStream } from "./video-reads.js";
+import type { RoundTimer, StartStream } from "./video-reads.js";
 import { streamVideoReads, videoReads } from "./video-reads.js";
 
 const audio = ["audio/mpeg", "audio/wav"];
@@ -32,6 +32,7 @@ export function withTurnMedia(
 
   // Stateless tool continuations replay the same parts, without reading the files again.
   let local: ReturnType<typeof videoReads> | undefined;
+  let inlineTokens = 512;
   const encode = async (signal?: AbortSignal) => {
     const files = await load(responses ? [...audio, "video/mp4"] : geminiMedia);
     const parts: Record<string, unknown>[] = [];
@@ -58,6 +59,8 @@ export function withTurnMedia(
         if (id) parts.push({ type: "input_video_reference", execution: "server", file_id: id });
         continue;
       }
+      // Estimate decoded media, not the token count of its base64 spelling.
+      inlineTokens += 256 + Math.ceil(data.byteLength / (mimeType.startsWith("video/") ? 32 : 128));
       const base64 = Buffer.from(data.buffer, data.byteOffset, data.byteLength).toString("base64");
       parts.push(
         responses
@@ -68,7 +71,7 @@ export function withTurnMedia(
     return parts;
   };
   let encoded: ReturnType<typeof encode> | undefined;
-  return (options: SimpleStreamOptions, start: StartStream) => {
+  return (options: SimpleStreamOptions, start: StartStream, timer?: RoundTimer, budget = 65536) => {
     let active: typeof local;
     const wrapped: SimpleStreamOptions = {
       ...options,
@@ -95,21 +98,21 @@ export function withTurnMedia(
         });
         const parts = await encoded;
         options.signal?.throwIfAborted();
-        if (!parts.length) return replacement;
-        const video =
-          local?.tool ??
-          (parts.some((part) => part.type === "input_video_reference")
+        if (!parts.length || inlineTokens > budget) return replacement;
+        const input = messages.map((item) =>
+          item === matches[0] ? { ...item, [key]: [...item[key], ...parts] } : item,
+        );
+        local?.insert(input, messages.indexOf(matches[0]), budget - inlineTokens);
+        const video = local
+          ? local.tool
+          : parts.some((part) => part.type === "input_video_reference")
             ? { type: "video_read", execution: "server" }
-            : undefined);
+            : undefined;
         const tools = Array.isArray(body.tools) ? body.tools : [];
         // Never shadow a tool from the application or replay its results as attachment reads.
         if (video && "name" in video && tools.some((t) => isRecord(t) && t.name === video.name))
           return replacement;
         active = local;
-        const input = messages.map((item) =>
-          item === matches[0] ? { ...item, [key]: [...item[key], ...parts] } : item,
-        );
-        if (local) input.splice(messages.indexOf(matches[0]) + 1, 0, ...local.replay);
         return {
           ...body,
           ...(local && {
@@ -128,6 +131,8 @@ export function withTurnMedia(
         };
       },
     };
-    return responses && !upload ? streamVideoReads(wrapped, start, () => active) : start(wrapped);
+    return responses && !upload
+      ? streamVideoReads(wrapped, start, () => active, timer)
+      : start(wrapped);
   };
 }

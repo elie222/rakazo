@@ -90,6 +90,7 @@ import {
   toPiImages,
   withoutSteeringMessages,
 } from "./pi-runtime-history.js";
+import { effectiveContextWindow } from "./pi-runtime-limits.js";
 import type { RuntimeModelTarget } from "./pi-runtime-models.js";
 import {
   cardOutputCeiling,
@@ -492,9 +493,15 @@ export class PiAgentRuntime implements AgentRuntime {
           ctx: Context,
           target: RuntimeModelTarget,
           outputTokens?: number,
+          transportTokens = 0,
         ) => {
           try {
-            const prepared = contextPolicy.prepareContext(ctx, target.model, outputTokens);
+            const prepared = contextPolicy.prepareContext(
+              ctx,
+              target.model,
+              outputTokens,
+              transportTokens,
+            );
             // The checkpoint keeps what the policy chose; the opening turn is added to each call.
             sentContext = { context: prepared, sourceLength: ctx.messages.length };
             return withLeadingUser(prepared);
@@ -566,9 +573,27 @@ export class PiAgentRuntime implements AgentRuntime {
                 withCloudflareAuth(target.config, options),
                 target.config.maxTokens,
                 () => target.credentials?.accessToken ?? target.apiKey,
-                (preparedOptions) => {
+                (preparedOptions, watchdog) => {
                   preparedOptions.signal?.throwIfAborted();
-                  const prepared = prepareContext(ctx, target, preparedOptions.maxTokens);
+                  const useMedia =
+                    media &&
+                    sameModelTarget(target.config, request.model) &&
+                    target.config.baseUrl === request.model.baseUrl &&
+                    mode === "main";
+                  const window = effectiveContextWindow(
+                    target.config.contextWindow ?? target.model.contextWindow,
+                    request.contextBudgetTokens,
+                  );
+                  let reserve = useMedia ? Math.min(65536, Math.floor(window / 3)) : 0;
+                  let prepared: Context;
+                  try {
+                    prepared = prepareContext(ctx, target, preparedOptions.maxTokens, reserve);
+                  } catch (error) {
+                    if (!reserve || !(error instanceof ContextBudgetError)) throw error;
+                    // A file-only turn is preferable to losing the user's entire prompt.
+                    reserve = 0;
+                    prepared = prepareContext(ctx, target, preparedOptions.maxTokens);
+                  }
                   const start = (streamOptions: typeof preparedOptions) =>
                     observedPiStream(
                       target.models,
@@ -603,11 +628,8 @@ export class PiAgentRuntime implements AgentRuntime {
                         },
                       },
                     );
-                  return media &&
-                    sameModelTarget(target.config, request.model) &&
-                    target.config.baseUrl === request.model.baseUrl &&
-                    mode === "main"
-                    ? media(preparedOptions, start)
+                  return media && reserve
+                    ? media(preparedOptions, start, watchdog, reserve)
                     : start(preparedOptions);
                 },
                 target.config.cacheCapabilities?.retentionMode,

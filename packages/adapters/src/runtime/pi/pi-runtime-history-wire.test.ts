@@ -484,6 +484,37 @@ describe("current-turn media on the wire", () => {
     });
   });
 
+  it("cleans up a valid file receipt even if the echoed metadata is wrong", async () => {
+    const calls: string[] = [];
+    const body = await wireBody(
+      astra,
+      responsesReply,
+      {
+        allowHostedVideo: true,
+        allowSilentEmpty: true,
+        prompt: "/upload-video Watch.",
+        loadTurnMedia: async () => [{ mimeType: "video/mp4", data: new Uint8Array([1]) }],
+      },
+      (url, init) => {
+        calls.push(`${init?.method} ${url.pathname}`);
+        return Response.json({
+          id: "file-created",
+          filename: "normalized.mp4",
+          purpose: "user_data",
+        });
+      },
+    );
+    expect(calls).toEqual(["POST /v1/files", "DELETE /v1/files/file-created"]);
+    expect(JSON.stringify(body)).not.toContain("file-created");
+  });
+  it("keeps oversized inline media out of a constrained context", async () => {
+    const body = await wireBody({ ...astra, contextWindow: 16000 }, responsesReply, {
+      allowSilentEmpty: true,
+      prompt: "Listen.",
+      loadTurnMedia: async () => [{ mimeType: "audio/mpeg", data: new Uint8Array(1024 * 1024) }],
+    });
+    expect(JSON.stringify(body.input)).not.toContain("input_audio");
+  });
   it.each(["unsupported", "malformed", "disconnected"])(
     "keeps audio without a dangling video when Files is %s",
     async (failure) => {

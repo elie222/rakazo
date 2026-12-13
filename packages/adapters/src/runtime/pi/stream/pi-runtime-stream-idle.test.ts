@@ -59,6 +59,19 @@ describe("Model stream idle watchdog", () => {
     vi.unstubAllEnvs();
   });
 
+  it("pauses between rounds without disabling the next idle bound", async () => {
+    vi.useFakeTimers();
+    const watchdog = modelStreamIdleWatchdog(undefined, 100);
+    watchdog.ping();
+    watchdog.pause();
+    await vi.advanceTimersByTimeAsync(500);
+    expect(watchdog.signal.aborted).toBe(false);
+    watchdog.ping();
+    await vi.advanceTimersByTimeAsync(101);
+    expect(watchdog.signal.aborted).toBe(true);
+    watchdog.dispose();
+  });
+
   it("allows prolonged inactivity when the idle timeout is disabled", async () => {
     vi.useFakeTimers();
     vi.stubEnv("MODEL_STREAM_IDLE_TIMEOUT_MS", "0");
