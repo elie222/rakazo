@@ -2,6 +2,7 @@ import { useLingui } from "@lingui/react/macro";
 import type { TicketField } from "@rakazo/contracts";
 import { TICKET_FIELD_TEXT_MAX_LENGTH } from "@rakazo/contracts";
 import { Input, OptionSelect } from "@rakazo/ui-web";
+import { isComposingKey } from "../shell/shell-shortcuts";
 
 /** A stand-in for no value that no choice can equal, since choices hold no NUL character. */
 const NO_CHOICE = "\u0000";
@@ -69,7 +70,7 @@ export function TicketFieldInput({
       onKeyDown={
         onCommit
           ? (event) => {
-              if (event.key !== "Enter") return;
+              if (event.key !== "Enter" || isComposingKey(event.nativeEvent)) return;
               event.preventDefault();
               commitTyped(event.currentTarget);
             }
