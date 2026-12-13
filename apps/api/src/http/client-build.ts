@@ -8,6 +8,7 @@ import {
   CLIENT_UPDATE_REQUIRED,
   CLIENT_UPDATE_REQUIRED_STATUS,
   clientUpdateRequired,
+  IPAD_HEADER,
   isBuildId,
   MOBILE_APP_HEADER,
   parseClientBuild,
@@ -62,7 +63,7 @@ export function clientBuildMiddleware(options: {
 
 function browserOS(ua: string) {
   if (/Android/i.test(ua)) return "android";
-  if (/iPhone|iPad|iPod/i.test(ua)) return "ios";
+  if (/iPhone|iPad|iPod|Macintosh.*Mobile\//i.test(ua)) return "ios";
   if (/Windows NT/i.test(ua)) return "windows";
   if (/Macintosh/i.test(ua)) return "macos";
   if (/CrOS/i.test(ua)) return "chromeos";
@@ -79,7 +80,7 @@ export function clientSurfaceLogging(): MiddlewareHandler {
       ? /\bRakazo\/(\d+\.\d+\.\d+)(?:\s|$)/i.exec(ua)?.[1]
       : undefined;
     const build = parseClientBuild(c.req.header(CLIENT_BUILD_HEADER));
-    const os = mobile?.[1] ?? browserOS(ua);
+    const os = mobile?.[1] ?? (c.req.header(IPAD_HEADER) === "1" ? "ios" : browserOS(ua));
     const version = mobile?.[2] ?? desktop ?? (build?.kind === "web" ? build.build : undefined);
     if (os) enrichLogContext({ "client.os": os });
     if (version && AnalyticsAppVersion.safeParse(version).success)

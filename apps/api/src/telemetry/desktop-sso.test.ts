@@ -23,12 +23,17 @@ it("records anonymous desktop stages with the installed version even when servin
       },
       body: JSON.stringify(data),
     });
-  const report = { name: "desktop_sso_started", attempt: "d3e24078-0cc3-4911-a2ce-24a738d89799" };
+  const report = {
+    at: Date.now(),
+    name: "desktop_sso_started",
+    attempt: "d3e24078-0cc3-4911-a2ce-24a738d89799",
+  };
   expect((await post(report)).status).toBe(204);
   expect(sink.events[0]).toMatchObject({
     "client.os": "windows",
     "client.app_version": "0.28.1",
     "desktop.sso.event": report.name,
+    "desktop.sso.observed_at": report.at,
     "desktop.sso.attempt": report.attempt,
   });
   expect((await post({ ...report, code: "private" })).status).toBe(400);
@@ -61,6 +66,10 @@ it("distinguishes the native version from a mobile bundle and falls back to web 
     "client.os": "ios",
     "client.app_version": "1.2.3+abcdef12",
   });
+  await app.request("/", {
+    headers: { "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X) Mobile/15E148" },
+  });
+  expect(sink.events[2]).toMatchObject({ "client.os": "ios" });
   expect(sink.events[1]).toMatchObject({
     "client.os": "android",
     "client.app_version": "20261213000100",

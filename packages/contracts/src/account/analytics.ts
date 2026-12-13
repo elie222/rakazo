@@ -37,7 +37,6 @@ export const AnalyticsAppVersion = z
   .max(40)
   .regex(/^\d+(\.\d+){0,3}(\+[0-9a-f]{8})?$/);
 export const AnalyticsOS = z.enum(["windows", "macos", "linux", "ios", "android", "chromeos"]);
-export const DESKTOP_SSO_EVENT_PATH = "/api/monitoring/desktop-sso";
 export const DesktopSsoEvent = z.enum([
   "desktop_sso_started",
   "desktop_sso_callback_received",

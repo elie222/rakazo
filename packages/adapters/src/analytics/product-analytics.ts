@@ -51,6 +51,7 @@ export function createProductAnalytics(
   }
   const endpoint = new URL("batch/", host.href.endsWith("/") ? host : `${host.href}/`);
   let pending: object[] = [];
+  let pendingReports = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let sending: Promise<void> | undefined;
   const flush = async (): Promise<void> => {
@@ -60,6 +61,7 @@ export function createProductAnalytics(
     if (!pending.length) return;
     const batch = pending;
     pending = [];
+    pendingReports = 0;
     const current = (async () => {
       try {
         const response = await fetchImpl(endpoint, {
@@ -97,6 +99,9 @@ export function createProductAnalytics(
       if (identity && (!(identity.at instanceof Date) || !Number.isFinite(identity.at.getTime())))
         return;
       const { name, ...properties } = parsed.data;
+      // Anonymous diagnostics cannot consume the queue reserved for ordinary product events.
+      const report = name.startsWith("desktop_sso_");
+      if (report && ++pendingReports > 16) return;
       const hash = identity
         ? createHmac("sha256", pseudonymSecret!).update(`${name}:${identity.id}`).digest("hex")
         : undefined;
@@ -108,13 +113,13 @@ export function createProductAnalytics(
           : randomUUID(),
         timestamp: (identity?.at ?? new Date()).toISOString(),
         properties: {
-          ...clientProperties(),
           ...properties,
+          ...clientProperties(),
           // PostHog reads an experiment's variant from `$feature/<key>`.
           ...Object.fromEntries(
             Object.entries(experiments ?? {}).map(([key, variant]) => [`$feature/${key}`, variant]),
           ),
-          source: "product",
+          source: report ? "desktop_client_report" : "product",
           $geoip_disable: true,
           $process_person_profile: false,
         },
@@ -158,7 +163,7 @@ function logAnalytics(): ProductAnalytics {
       const parsed = AnalyticsEvent.safeParse(input);
       if (parsed.success)
         getLogger().info("analytics event", {
-          "analytics.event": { ...clientProperties(), ...parsed.data },
+          "analytics.event": { ...parsed.data, ...clientProperties() },
           experiments,
         });
     },

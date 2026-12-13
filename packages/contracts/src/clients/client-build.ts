@@ -6,6 +6,8 @@
 
 /** Request header: `web/20261022093015`. */
 export const CLIENT_BUILD_HEADER = "x-rakazo-client-build";
+export const DESKTOP_SSO_EVENT_PATH = "/api/monitoring/desktop-sso";
+export const IPAD_HEADER = "x-rakazo-ipad";
 /** Native OS and app version, independent of the running JavaScript build. */
 export const MOBILE_APP_HEADER = "x-rakazo-mobile-app";
 /** Response header: the web build deployed beside the API. */

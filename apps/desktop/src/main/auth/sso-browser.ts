@@ -227,6 +227,7 @@ export function createSsoHandlers(
       return;
     }
     if (page.origin !== attempt.origin) return;
+    attempt.webContents.send("desktop.sso.callback", link.nonce);
     reveal?.(attempt.webContents);
     // The server names the provider's refusal beside the page to return to, and sets no session then.
     if (link.error !== null) page.searchParams.set("error", link.error);

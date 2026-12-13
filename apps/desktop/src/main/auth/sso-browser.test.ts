@@ -218,7 +218,8 @@ describe("desktop SSO through the browser", () => {
       httpOnly: true,
       sameSite: "lax",
     });
-    expect(page.send).toHaveBeenCalledExactlyOnceWith("desktop.sso.complete", {
+    expect(page.send).toHaveBeenNthCalledWith(1, "desktop.sso.callback", nonce);
+    expect(page.send).toHaveBeenNthCalledWith(2, "desktop.sso.complete", {
       nonce,
       url: RETURN,
     });
@@ -233,7 +234,8 @@ describe("desktop SSO through the browser", () => {
 
     expect(exchange).not.toHaveBeenCalled();
     expect(page.set).not.toHaveBeenCalled();
-    expect(page.send).toHaveBeenCalledExactlyOnceWith("desktop.sso.complete", {
+    expect(page.send).toHaveBeenNthCalledWith(1, "desktop.sso.callback", nonce);
+    expect(page.send).toHaveBeenNthCalledWith(2, "desktop.sso.complete", {
       nonce,
       url: `${RETURN}?error=INVALID_SIGN_IN_CODE`,
     });
@@ -249,7 +251,8 @@ describe("desktop SSO through the browser", () => {
 
     expect(exchange).not.toHaveBeenCalled();
     expect(page.set).not.toHaveBeenCalled();
-    expect(page.send).toHaveBeenCalledExactlyOnceWith("desktop.sso.complete", {
+    expect(page.send).toHaveBeenNthCalledWith(1, "desktop.sso.callback", nonce);
+    expect(page.send).toHaveBeenNthCalledWith(2, "desktop.sso.complete", {
       nonce,
       url: `${ORIGIN}/sign-in?error=access_denied`,
     });
@@ -271,7 +274,8 @@ describe("desktop SSO through the browser", () => {
     await handlers.complete(link(nonce, { code: "code_1" }));
 
     expect(page.set).not.toHaveBeenCalled();
-    expect(page.send).toHaveBeenCalledExactlyOnceWith("desktop.sso.complete", {
+    expect(page.send).toHaveBeenNthCalledWith(1, "desktop.sso.callback", nonce);
+    expect(page.send).toHaveBeenNthCalledWith(2, "desktop.sso.complete", {
       nonce,
       url: `${RETURN}?error=INVALID_SIGN_IN_CODE`,
     });
@@ -285,7 +289,8 @@ describe("desktop SSO through the browser", () => {
 
     await handlers.complete(link(nonce, { code: "code_1" }));
 
-    expect(page.send).toHaveBeenCalledExactlyOnceWith("desktop.sso.complete", {
+    expect(page.send).toHaveBeenNthCalledWith(1, "desktop.sso.callback", nonce);
+    expect(page.send).toHaveBeenNthCalledWith(2, "desktop.sso.complete", {
       nonce,
       url: `${RETURN}?error=INVALID_SIGN_IN_CODE`,
     });
@@ -316,7 +321,8 @@ describe("desktop SSO through the browser", () => {
     expect(page.set).not.toHaveBeenCalled();
 
     await handlers.complete(link(second, { code: "code_2" }));
-    expect(page.send).toHaveBeenCalledExactlyOnceWith("desktop.sso.complete", {
+    expect(page.send).toHaveBeenNthCalledWith(1, "desktop.sso.callback", second);
+    expect(page.send).toHaveBeenNthCalledWith(2, "desktop.sso.complete", {
       nonce: second,
       url: RETURN,
     });

@@ -52,7 +52,7 @@ type SsoResult = { nonce: string; url: string };
 
 /** A desktop release that signs in through the browser, with no popup path to fall back to. */
 function browserDesktop() {
-  const reports: { name: string; attempt: string }[] = [];
+  const reports: { name: string; attempt: string; at: number }[] = [];
   const fetch = async (_url: string, init: RequestInit) => {
     reports.push(JSON.parse(String(init.body)));
     throw new Error("Telemetry offline");
@@ -359,7 +359,10 @@ it.each<[string, string]>([
   expect(desktop.listening()).toBe(false);
   const attempt = desktop.reports[0]?.attempt;
   expect(attempt).not.toBe(nonce);
-  expect(desktop.reports).toEqual([
+  expect(desktop.reports.every(({ at }, i) => i === 0 || at > desktop.reports[i - 1]!.at)).toBe(
+    true,
+  );
+  expect(desktop.reports.map(({ name, attempt }) => ({ name, attempt }))).toEqual([
     { name: "desktop_sso_started", attempt },
     { name: "desktop_sso_callback_received", attempt },
     ...(landing.includes("error=") ? [] : [{ name: "desktop_sso_completed", attempt }]),
@@ -498,6 +501,32 @@ it("times out a browser sign-in that never returns, and ends the attempt in the 
     "desktop_sso_started",
     "desktop_sso_timed_out",
   ]);
+});
+
+it("records the matching return even if the native exchange stalls", async () => {
+  vi.useFakeTimers();
+  const desktop = browserDesktop();
+  let callback: ((nonce: string) => void) | undefined;
+  const unsubscribe = vi.fn();
+  Object.assign(desktop.sso, {
+    onCallback(listener: (nonce: string) => void) {
+      callback = listener;
+      return unsubscribe;
+    },
+  });
+  const flow = runSsoFlow(desktop.begin, ["/app"]);
+  const failure = expect(flow).rejects.toThrow("Could not continue");
+  await vi.advanceTimersByTimeAsync(0);
+  callback?.("other");
+  callback?.("attempt");
+  await vi.advanceTimersByTimeAsync(5 * 60_000);
+  await failure;
+  expect(desktop.reports.map((r) => r.name)).toEqual([
+    "desktop_sso_started",
+    "desktop_sso_callback_received",
+    "desktop_sso_timed_out",
+  ]);
+  expect(unsubscribe).toHaveBeenCalledOnce();
 });
 
 it("leaving the page cancels the browser attempt, so its late return cannot sign in", async () => {

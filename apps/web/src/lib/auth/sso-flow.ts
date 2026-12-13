@@ -169,7 +169,7 @@ export async function runSsoFlow(
   }
 }
 
-async function reportSso(attempt: string, name: DesktopSsoEvent) {
+async function reportSso(attempt: string, name: DesktopSsoEvent, at: number) {
   try {
     await window.fetch(DESKTOP_SSO_EVENT_PATH, {
       method: "POST",
@@ -178,7 +178,7 @@ async function reportSso(attempt: string, name: DesktopSsoEvent) {
       redirect: "error",
       keepalive: true,
       headers: { ...CLIENT_BUILD_HEADERS, "content-type": "application/json" },
-      body: JSON.stringify({ attempt, name }),
+      body: JSON.stringify({ attempt, name, at }),
     });
   } catch {
     // Reporting must never block sign-in, including against a server without this route.
@@ -197,7 +197,13 @@ async function signInThroughBrowser(
   callbacks: readonly URL[],
 ): Promise<SsoResult> {
   const measurementId = newClientId();
-  void reportSso(measurementId, "desktop_sso_started");
+  // Keep the observed order even when keepalive requests arrive out of order.
+  let last = 0;
+  const report = (name: DesktopSsoEvent) => {
+    last = Math.max(Date.now(), last + 1);
+    return reportSso(measurementId, name, last);
+  };
+  void report("desktop_sso_started");
   let timer: ReturnType<typeof setTimeout> | undefined;
   let cancelled = false;
   let rejectCancellation: (error: Error) => void = () => undefined;
@@ -212,15 +218,19 @@ async function signInThroughBrowser(
   cancelActiveAttempt = cancel;
   const timeout = new Promise<never>((_resolve, reject) => {
     timer = setTimeout(() => {
-      void reportSso(measurementId, "desktop_sso_timed_out");
+      void report("desktop_sso_timed_out");
       reject(new Error(t`Could not continue`));
     }, SSO_TIMEOUT_MS);
   });
   let nonce: string | undefined;
+  let releaseCallback: (() => void) | undefined;
   let release: (() => void) | undefined;
   try {
     const attempt = await Promise.race([sso.prepare(), cancellation, timeout]);
     ({ nonce } = attempt);
+    releaseCallback = sso.onCallback?.((returnedNonce) => {
+      if (returnedNonce === attempt.nonce) void report("desktop_sso_callback_received");
+    });
     // Subscribe before the browser opens, as the return can arrive at any time.
     const returned = new Promise<URL>((resolve) => {
       release = sso.onComplete((result) => {
@@ -259,8 +269,8 @@ async function signInThroughBrowser(
     const failure = await Promise.race([notOpened, cancellation, timeout]);
     if (failure !== null) return { data: null, error: failure };
     const page = await Promise.race([returned, cancellation, timeout]);
-    void reportSso(measurementId, "desktop_sso_callback_received");
-    if (!page.searchParams.has("error")) void reportSso(measurementId, "desktop_sso_completed");
+    if (!sso.onCallback) void report("desktop_sso_callback_received");
+    if (!page.searchParams.has("error")) void report("desktop_sso_completed");
     window.location.assign(page.href);
     return result;
   } catch (error) {
@@ -269,6 +279,7 @@ async function signInThroughBrowser(
   } finally {
     if (cancelActiveAttempt === cancel) cancelActiveAttempt = undefined;
     clearTimeout(timer);
+    releaseCallback?.();
     release?.();
     // After success the app holds no attempt any more; after anything else, none may linger.
     if (nonce !== undefined) void sso.cancel(nonce);

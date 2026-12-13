@@ -205,11 +205,14 @@ version. Client-reported fields are for diagnostics only.
 For desktop browser sign-in, group `desktop.sso.event` by `desktop.sso.attempt` in the
 API logs. Each attempt gets a fresh random ID independent of the sign-in nonce.
 The same events go to the configured analytics provider under a pseudonym for that
-attempt, separate from account identities. Count attempts rather than people.
+attempt, separate from account identities. These unverified client reports use
+`source=desktop_client_report` and a limited share of the analytics queue. Count
+attempts rather than people. Order by `desktop.sso.observed_at` (Unix milliseconds).
+The server uses receipt time if the client clock differs by more than five minutes.
 
 - `desktop_sso_started` marks the start of a browser sign-in attempt.
-- `desktop_sso_callback_received` means the desktop sign-in page received a matching
-  result from the app, including a refusal or a failed code exchange.
+- `desktop_sso_callback_received` means the app accepted the matching return before
+  exchanging the code. Older desktop builds can only report this after the exchange.
 - `desktop_sso_completed` means the app reported success and the page is navigating.
 - `desktop_sso_timed_out` means the five-minute wait elapsed. A closed browser can
   also cause this. Cancelling or replacing an attempt does not count as a timeout.
