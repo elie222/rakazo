@@ -148,15 +148,16 @@ type Start = (
 
 async function execute(
   start: Start,
+  path: string,
   tool: "ffprobe" | "ffmpeg",
   args: string[],
   signal?: AbortSignal,
   maxBuffer = 65536,
 ) {
   signal?.throwIfAborted();
-  const task = start(tool, args, {
-    // Only search system install locations, never a workspace or an inherited PATH.
-    env: { PATH: "/usr/local/bin:/usr/bin:/bin:/opt/homebrew/bin" },
+  // No fallback to an unsandboxed binary if the helper or a kernel policy is missing.
+  const task = start("/usr/local/bin/rakazo-media", [path, `/usr/bin/${tool}`, ...args], {
+    env: {},
     encoding: "buffer",
     timeout: 10000,
     killSignal: "SIGKILL",
@@ -183,6 +184,7 @@ export async function openLocalVideo(data: Uint8Array, signal?: AbortSignal, lau
   const info = await withClip(data, signal, async (path) => {
     const stdout = await execute(
       launch,
+      path,
       "ffprobe",
       [
         ...input,
@@ -195,7 +197,7 @@ export async function openLocalVideo(data: Uint8Array, signal?: AbortSignal, lau
       signal,
     );
     const source = metadata(stdout);
-    await execute(launch, "ffmpeg", ["-version"], signal);
+    await execute(launch, path, "ffmpeg", ["-version"], signal);
     return source;
   });
   return {
@@ -222,8 +224,10 @@ export async function openLocalVideo(data: Uint8Array, signal?: AbortSignal, lau
         const decode = (args: string[]) =>
           execute(
             launch,
+            path,
             "ffmpeg",
             [
+              "-nostdin",
               ...input,
               "-filter_threads",
               "1",

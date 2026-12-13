@@ -20,8 +20,10 @@ const tail = {
 const data = Buffer.from("clip");
 
 function fixture(audio: (path: string) => Promise<Buffer>) {
-  command.mockImplementation(async (file, args) => {
-    if (file === "ffprobe") {
+  command.mockImplementation(async (helper, [staged, file, ...args]) => {
+    expect(helper).toBe("/usr/local/bin/rakazo-media");
+    if (file === "/usr/bin/ffprobe") {
+      expect(staged).toBe(args.at(-1));
       return Buffer.from(
         JSON.stringify({
           format: { duration: "2" },
@@ -32,8 +34,10 @@ function fixture(audio: (path: string) => Promise<Buffer>) {
         }),
       );
     }
+    expect(file).toBe("/usr/bin/ffmpeg");
     if (args.includes("-version")) return Buffer.alloc(0);
     expect(args[args.indexOf("-filter_threads") + 1]).toBe("1");
+    expect(staged).toBe(args[args.indexOf("-i") + 1]);
     if (args.includes("mjpeg")) return Buffer.from([0xff, 0xd8, 0xff, 0xd9]);
     const path = args[args.indexOf("-i") + 1];
     if (!path) throw new Error("Missing clip path");
@@ -43,6 +47,13 @@ function fixture(audio: (path: string) => Promise<Buffer>) {
 }
 
 describe("local video reads", () => {
+  it("never retries a rejected probe with an unconfined decoder", async () => {
+    command.mockClear().mockRejectedValueOnce(new Error("sandbox unavailable"));
+    await expect(openLocalVideo(data, undefined, launch)).rejects.toThrow("sandbox unavailable");
+    expect(command).toHaveBeenCalledTimes(1);
+    expect(command.mock.calls[0]?.[0]).toBe("/usr/local/bin/rakazo-media");
+  });
+
   it.each([0, 598])(
     "keeps frames but not an audio-only result with %i PCM bytes",
     async (bytes) => {
