@@ -1328,6 +1328,11 @@ describe("call audio", () => {
     vi.mocked(setAudioModeAsync).mockClear();
     await setCallAudio(true);
     expect(routes()).toEqual([false]);
+
+    vi.mocked(setAudioModeAsync).mockRejectedValueOnce(new Error("route unavailable"));
+    await expect(setCallEarpiece(true)).rejects.toThrow("route unavailable");
+    await setCallAudio(true);
+    expect(routes()).toEqual([false, true, false]);
     await setCallAudio(false);
   });
 

@@ -222,10 +222,15 @@ export function setCallAudio(active: boolean): Promise<void> {
 /** Routes call audio to the earpiece or back to the loudspeaker, for the call in progress. */
 export function setCallEarpiece(earpiece: boolean): Promise<void> {
   if (!onCall) return Promise.resolve();
+  const previous = callEarpiece;
   callEarpiece = earpiece;
   return changeAudioMode(async () => {
     if (!onCall || callEarpiece !== earpiece) return;
     await setAudioModeAsync(callAudioMode());
+  }).catch((error: unknown) => {
+    // Keep the route that last applied, so a later mode change does not apply the failed one.
+    if (onCall && callEarpiece === earpiece) callEarpiece = previous;
+    throw error;
   });
 }
 

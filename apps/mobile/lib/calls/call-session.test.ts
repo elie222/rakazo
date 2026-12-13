@@ -1585,26 +1585,30 @@ describe("mobile call session", () => {
     expect(fake.spoken).toEqual(["Hello, Ada here."]);
   });
 
-  it("starts on the loudspeaker, routes to the earpiece on request, and reverts a failed route", async () => {
+  it("shows the audio route only once it applies, one change at a time", async () => {
     const fake = fakes();
+    const toEarpiece = deferred<void>();
+    const toSpeaker = deferred<void>();
     const earpiece = vi
       .fn<CallDeps["earpiece"]>()
-      .mockResolvedValueOnce(undefined)
-      .mockResolvedValueOnce(undefined)
-      .mockRejectedValueOnce(new Error("route unavailable"));
+      .mockImplementationOnce(() => toEarpiece.promise)
+      .mockImplementationOnce(() => toSpeaker.promise);
     startCall({ botId: "bot-1", botName: "Ada" }, { ...fake.deps, earpiece });
     await flush();
     expect(getSnapshot()?.earpiece).toBe(false);
 
     toggleEarpiece();
-    expect(getSnapshot()?.earpiece).toBe(true);
     toggleEarpiece();
     expect(getSnapshot()?.earpiece).toBe(false);
-    toggleEarpiece();
-    expect(getSnapshot()?.earpiece).toBe(true);
+    toEarpiece.resolve();
     await flush();
-    expect(getSnapshot()?.earpiece).toBe(false);
-    expect(earpiece.mock.calls).toEqual([[true], [false], [true]]);
+    expect(getSnapshot()?.earpiece).toBe(true);
+
+    toggleEarpiece();
+    toSpeaker.reject(new Error("route unavailable"));
+    await flush();
+    expect(getSnapshot()?.earpiece).toBe(true);
+    expect(earpiece.mock.calls).toEqual([[true], [false]]);
   });
 
   it("keeps the microphone closed through the opening cue when unmuting after a refused reply", async () => {

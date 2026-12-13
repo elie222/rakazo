@@ -412,16 +412,25 @@ export function toggleMute(): void {
   if (state.phase === "listening" && mic.kind !== "opening_call") void listen();
 }
 
+/** The call whose audio route is changing; taps wait until that change settles. */
+let routingCallId: string | null = null;
+
 export function toggleEarpiece(): void {
-  if (!state) return;
+  if (!state || routingCallId === callId) return;
   const earpiece = !state.earpiece;
   const routedCallId = callId;
-  set({ earpiece });
-  deps.earpiece(earpiece).catch((error: unknown) => {
-    reportMobileError(error, "voice.microphone", { source: "call-earpiece" });
-    if (state && callId === routedCallId && state.earpiece === earpiece)
-      set({ earpiece: !earpiece });
-  });
+  routingCallId = routedCallId;
+  deps
+    .earpiece(earpiece)
+    .then(
+      () => {
+        if (state && callId === routedCallId) set({ earpiece });
+      },
+      (error: unknown) => reportMobileError(error, "voice.microphone", { source: "call-earpiece" }),
+    )
+    .finally(() => {
+      if (routingCallId === routedCallId) routingCallId = null;
+    });
 }
 
 export function toggleTranscript(): void {
