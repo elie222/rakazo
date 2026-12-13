@@ -130,6 +130,10 @@ export function CreateRecordDialog({
   const { t } = useLingui();
   const [values, setValues] = useState<Record<string, unknown>>({});
 
+  useEffect(() => {
+    if (!open) setValues({});
+  }, [open]);
+
   const save = useSave({
     save: async (_: undefined, client) => {
       await client.collections.records.save({
@@ -140,7 +144,6 @@ export function CreateRecordDialog({
     failed: t`Could not save record`,
     onSaved: () => {
       toast.success(t`Saved`);
-      setValues({});
       onOpenChange(false);
       onSaved();
     },
