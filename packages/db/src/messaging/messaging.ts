@@ -451,13 +451,26 @@ function teamChatBatchMessageIds(batchContext: string | null): string[] | null {
  */
 export async function teamChatRunFromOwner(
   prisma: PrismaClient,
-  input: { externalConversationId: string; sourceClientNonce: string | null | undefined },
+  input: {
+    externalConversationId: string;
+    sourceClientNonce: string | null | undefined;
+    /** Personal model use also requires the event claimed by this exact run. */
+    run?: { id: string; userId: string; botId: string; spaceId: string };
+  },
 ): Promise<boolean> {
   const conversation = await prisma.externalConversation.findUnique({
     where: { id: input.externalConversationId },
-    select: { provider: true, workspaceId: true, userId: true, botId: true },
+    select: { provider: true, workspaceId: true, userId: true, botId: true, spaceId: true },
   });
   if (!conversation) return false;
+  const { run } = input;
+  if (
+    run &&
+    (run.userId !== conversation.userId ||
+      run.botId !== conversation.botId ||
+      run.spaceId !== conversation.spaceId)
+  )
+    return false;
   const prefix = teamChatRunClientNonce(conversation.provider, "");
   if (!input.sourceClientNonce?.startsWith(prefix)) return false;
   const waking = await prisma.externalMessage.findUnique({
@@ -467,9 +480,9 @@ export async function teamChatRunFromOwner(
         providerEventId: input.sourceClientNonce.slice(prefix.length),
       },
     },
-    select: { id: true, senderId: true, senderIsBot: true, batchContext: true },
+    select: { id: true, runId: true, senderId: true, senderIsBot: true, batchContext: true },
   });
-  if (!waking) return false;
+  if (!waking || (run && run.id !== waking.runId)) return false;
   const batchIds = teamChatBatchMessageIds(waking.batchContext)?.filter((id) => id !== waking.id);
   if (!batchIds) return false;
   const batch = batchIds.length

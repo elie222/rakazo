@@ -1,7 +1,12 @@
 import type { AgentRunRequest } from "@rakazo/adapter-kit";
 import { MessageBlock } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
-import { currentDbContext, routineActorVisibleWhere, runAsSystem } from "@rakazo/db";
+import {
+  currentDbContext,
+  routineActorVisibleWhere,
+  runAsSystem,
+  teamChatRunFromOwner,
+} from "@rakazo/db";
 import { USER_CLOUD_AGENT_KEY_PREFIX } from "../cloud-agents/cloud-agent-factory.js";
 import { routineTestRunNonce, scheduledRunNonce } from "../routines/routine-coalescing.js";
 import {
@@ -111,7 +116,10 @@ export async function ownerCliRun(prisma: PrismaClient, request: AgentRunRequest
     retryOfRunId: true,
     delegatedFromRunId: true,
     sourceMessageId: true,
-    sourceMessage: { select: { authorUserId: true, role: true } },
+    thread: { select: { externalConversationId: true } },
+    sourceMessage: {
+      select: { authorUserId: true, role: true, threadId: true, clientNonce: true },
+    },
   } as const;
   let origin = await prisma.run.findFirst({
     where: {
@@ -287,6 +295,22 @@ export async function ownerCliRun(prisma: PrismaClient, request: AgentRunRequest
         select: { id: true },
       }),
     );
+  }
+  // Team chat generates the prompt. Its linked event and the entire batch
+  // establish authorship, even when the generated message has no member author.
+  if (origin.trigger === "messaging" && origin.thread?.externalConversationId) {
+    const source = origin.sourceMessage;
+    if (
+      source?.role !== "user" ||
+      source.threadId !== origin.threadId ||
+      (source.authorUserId && source.authorUserId !== ownerId)
+    )
+      return false;
+    return teamChatRunFromOwner(prisma, {
+      externalConversationId: origin.thread.externalConversationId,
+      sourceClientNonce: source.clientNonce,
+      run: origin,
+    });
   }
   if (
     origin.trigger === "messaging" ||

@@ -1,7 +1,12 @@
 import type { AgentRunRequest } from "@rakazo/adapter-kit";
 import { BACKGROUND_HELPER_TRIGGER } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
-import { currentDbContext, routineActorVisibleWhere, runAsTenant } from "@rakazo/db";
+import {
+  currentDbContext,
+  routineActorVisibleWhere,
+  runAsTenant,
+  teamChatRunClientNonce,
+} from "@rakazo/db";
 import { expect, it, vi } from "vitest";
 import { ownerCliRun } from "./owner-cli-run.js";
 
@@ -15,6 +20,62 @@ const run = {
   trigger: "user",
   routineId: "routine",
 };
+
+it("authorizes only a verified owner team-chat batch linked to this run", async () => {
+  const provider = "team";
+  const origin = {
+    ...run,
+    threadId: request.threadId,
+    thread: { externalConversationId: "conversation" },
+    trigger: "messaging",
+    sourceMessage: {
+      role: "user",
+      authorUserId: null,
+      threadId: request.threadId,
+      clientNonce: teamChatRunClientNonce(provider, "event"),
+    },
+  };
+  const conversation = {
+    provider,
+    workspaceId: "workspace",
+    userId: run.userId,
+    botId: run.botId,
+    spaceId: run.spaceId,
+  };
+  const waking = {
+    id: "waking",
+    runId: run.id,
+    senderId: "owner",
+    senderIsBot: false,
+    batchContext: JSON.stringify({ messageIds: ["earlier"] }),
+  };
+  const earlier = { senderId: "owner", senderIsBot: false };
+  const db = {
+    run: { findFirst: async () => origin },
+    externalConversation: { findUnique: async () => conversation },
+    externalMessage: { findUnique: async () => waking, findMany: async () => [earlier] },
+    messagingInstallation: {
+      findUnique: async () => ({ ownerAddress: "owner", userId: run.userId, botId: run.botId }),
+    },
+    messagingIdentity: { findMany: async () => [] },
+  } as unknown as PrismaClient;
+  const allowed = () => ownerCliRun(db, request, run.userId);
+  expect(await allowed()).toBe(true);
+  earlier.senderId = "teammate";
+  expect(await allowed()).toBe(false);
+  earlier.senderId = "owner";
+  waking.senderIsBot = true;
+  expect(await allowed()).toBe(false);
+  waking.senderIsBot = false;
+  waking.runId = "unrelated";
+  expect(await allowed()).toBe(false);
+  waking.runId = run.id;
+  conversation.userId = "someone-else";
+  expect(await allowed()).toBe(false);
+  conversation.userId = run.userId;
+  origin.sourceMessage.clientNonce = "manual";
+  expect(await allowed()).toBe(false);
+});
 
 it("requires a live owner assignment for a personal ticket turn", async () => {
   const ticket = vi.fn().mockResolvedValue({ status: "todo" });

@@ -64,11 +64,13 @@ const plaintexts: Record<string, string> = {
  */
 async function runTurn({
   primary = PRIMARY,
+  primarySecret = plaintexts["secret-primary"],
   primaryConnected,
   backupConnected = true,
   creditPrimary = false,
 }: {
-  primary?: typeof PRIMARY;
+  primary?: typeof PRIMARY & { credentialId?: string };
+  primarySecret?: string;
   primaryConnected: boolean;
   backupConnected?: boolean;
   creditPrimary?: boolean;
@@ -306,7 +308,9 @@ async function runTurn({
       prisma,
       billingEnabled: creditPrimary,
       secretStore: {
-        load: vi.fn(async (_ciphertext: string, secretId: string) => plaintexts[secretId]),
+        load: vi.fn(async (_ciphertext: string, secretId: string) =>
+          secretId === "secret-primary" ? primarySecret : plaintexts[secretId],
+        ),
         put: vi.fn(async () => ({ ciphertext: "sealed-marker" })),
         delete: vi.fn(async () => undefined),
       },
@@ -372,6 +376,34 @@ describe("a main model that cannot start runs on the member's backup", () => {
         expect.objectContaining({
           outcome: "failed",
           error: "Connect your CLI account before running this bot.",
+        }),
+      );
+    },
+  );
+
+  it.skipIf(process.platform !== "linux")(
+    "keeps a withdrawn pinned CLI model from starting a paid backup",
+    async () => {
+      vi.stubEnv("RAKAZO_CLI_PROFILE_ROOT", "/fixture");
+      const provider = "antigravity-cli";
+      const { runtimeRun, finalizeRun } = await runTurn({
+        primary: {
+          provider,
+          modelId: "removed",
+          credentialId: connection(provider, "secret-primary").id,
+        },
+        primaryConnected: true,
+        primarySecret: serializeModelSecret({
+          kind: "cli",
+          profileId: "fixture",
+          enabledModelIds: [],
+        }),
+      });
+      expect(runtimeRun).not.toHaveBeenCalled();
+      expect(finalizeRun).toHaveBeenCalledWith(
+        expect.objectContaining({
+          outcome: "failed",
+          error: "Choose a model offered by this local CLI connection.",
         }),
       );
     },
