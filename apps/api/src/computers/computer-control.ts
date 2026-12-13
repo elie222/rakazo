@@ -446,14 +446,14 @@ export async function recordUnavailableSandbox(
     updatedAt: Date;
   },
   error: unknown,
-): Promise<null> {
+): Promise<"recorded" | "mounted" | "stale"> {
   if (isSandboxPausedError(error)) {
-    // Idle stop owns flushing and revoking an active remote mount.
+    // A mounted guest must keep its credentials until it can flush.
     if (
       deps.home instanceof RemoteDiskAgentHomeStore &&
       (await deps.home.loadDisk(computer.homeKey))?.mountTokenId
     )
-      return null;
+      return "mounted";
     const paused = await deps.prisma.computer.updateMany({
       where: {
         id: computer.id,
@@ -464,8 +464,9 @@ export async function recordUnavailableSandbox(
       },
       data: { state: "suspended", runningSince: null },
     });
-    if (paused.count === 1) await recordComputerRunEnd(deps.prisma, computer, "gone");
-    return null;
+    if (!paused.count) return "stale";
+    await recordComputerRunEnd(deps.prisma, computer, "gone");
+    return "recorded";
   }
   if (!isSandboxGoneError(error)) throw error;
   getLogger().warn(`computer ${computer.id} sandbox ${computer.providerRef} is gone`, { error });
@@ -473,8 +474,9 @@ export async function recordUnavailableSandbox(
     where: { id: computer.id, providerRef: computer.providerRef },
     data: stoppedComputer({ machine: "gone", control: "keep" }),
   });
-  if (cleared.count === 1) await recordComputerRunEnd(deps.prisma, computer, "gone");
-  return null;
+  if (!cleared.count) return "stale";
+  await recordComputerRunEnd(deps.prisma, computer, "gone");
+  return "recorded";
 }
 
 export async function keepComputerAwake(deps: RouterDeps, computerId: string) {

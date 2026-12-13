@@ -675,7 +675,7 @@ export async function sleepComputerIfIdle(
       return;
     }
     if (isSandboxPausedError(error)) {
-      // The disk survives the pause. Finish the normal stop so remote mounts are released.
+      // Finish the stop. A sleeping guest keeps its mount token until it can flush.
       getLogger().info("computer.checkpoint_skipped", {
         "computer.id": computerId,
         reason: "provider_paused",

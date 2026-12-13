@@ -428,6 +428,12 @@ describe("RemoteDiskSandbox", () => {
     await wrappedSleeping.stop(ref, ctx());
     expect(sleeping.executed).toHaveLength(0);
     expect(sleeping.stop).toHaveBeenCalledTimes(1);
+    expect(records.rows.get("home-1")?.mountTokenId).toBe("tok-replacement");
+    expect(disk.revoked).not.toContainEqual({ diskId: "dsk-1", tokenId: "tok-replacement" });
+    const awake = makeInnerSandbox({ kind: "boat", mounted: true });
+    await new RemoteDiskSandbox(awake.inner, home).stop(ref, ctx());
+    expect(awake.getMounted()).toBe(false);
+    expect(disk.revoked).toContainEqual({ diskId: "dsk-1", tokenId: "tok-replacement" });
   });
 
   it("propagates unmount failures on destroy and probe timeouts on hasMountedHome", async () => {

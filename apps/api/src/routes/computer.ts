@@ -59,7 +59,7 @@ import {
   recordComputerRunEnd,
   visibleBotWhere,
 } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+import { bestEffort, getLogger } from "@rakazo/logging";
 import {
   acquireBootLease,
   answerComputerRequest,
@@ -159,17 +159,34 @@ export function computerRoutes(ctx: RouterContext) {
         if (!bot.computer) throw new IsolationError();
         const ctx = computerContext(context.actor, bot.id, "boot");
         if (bot.computer.state === "running" && bot.computer.providerRef) {
+          const ref = await wakeableComputerRef(deps.prisma, bot.computer);
+          const paused = () =>
+            bestEffort("check for provider pause", deps.sandbox.isStopped?.(ref, ctx));
           try {
-            const ref = await wakeableComputerRef(deps.prisma, bot.computer);
             const mode = parseComputerMode(bot.computer.scope);
             // Dedicated computers skip the team directory check, so nothing contacts the guest.
-            if (mode === "dedicated" && (await deps.sandbox.isStopped?.(ref, ctx)))
+            if (mode === "dedicated" && (await paused()))
               throw new SandboxPausedError("The provider paused this computer");
             await ensureComputerWorkspaceLayout(deps.sandbox, ref, mode, bot.id, ctx);
             scheduleComputerSleep(deps.jobs, bot.computer.id);
             return computerStatus(deps, context.actor, input.botId);
           } catch (error) {
-            await recordUnavailableSandbox(deps, bot.computer, error);
+            const result = await recordUnavailableSandbox(deps, bot.computer, error);
+            if (result === "stale") {
+              // A heartbeat may have moved updatedAt, or another Start already won.
+              const current = (await getComputerBot(deps, context.actor, bot.id)).computer;
+              if (
+                !current ||
+                current.id !== bot.computer.id ||
+                current.state !== "running" ||
+                current.providerRef !== bot.computer.providerRef ||
+                current.kind !== bot.computer.kind ||
+                !isSandboxPausedError(error) ||
+                !(await paused()) ||
+                (await recordUnavailableSandbox(deps, current, error)) === "stale"
+              )
+                return computerStatus(deps, context.actor, input.botId);
+            }
           }
         }
         const manualRunId = `boot:${randomUUID()}`;
@@ -736,7 +753,10 @@ export function computerRoutes(ctx: RouterContext) {
               "terminal",
             ),
           )
-          .catch((error: unknown) => recordUnavailableSandbox(deps, computer, error));
+          .catch(async (error: unknown) => {
+            await recordUnavailableSandbox(deps, computer, error);
+            return null;
+          });
         if (!session) return { url: null };
         await keepComputerAwake(deps, computer.id);
         return {
@@ -791,7 +811,8 @@ export function computerRoutes(ctx: RouterContext) {
             if (error instanceof ComputerScreenUnavailableError) {
               throw new ClientError("CONFLICT", error.message);
             }
-            return recordUnavailableSandbox(deps, computer, error);
+            await recordUnavailableSandbox(deps, computer, error);
+            return null;
           });
         if (!session?.url) return { url: null };
         if (!input.preview) scheduleComputerSleep(deps.jobs, bot.computer.id);
@@ -853,8 +874,8 @@ export function computerRoutes(ctx: RouterContext) {
           )
           .catch(async (error: unknown) => {
             if (isSandboxGoneError(error) || isSandboxPausedError(error))
-              return recordUnavailableSandbox(deps, computer, error);
-            getLogger().warn("computer.preview_failed", { error });
+              await recordUnavailableSandbox(deps, computer, error);
+            else getLogger().warn("computer.preview_failed", { error });
             return null;
           });
         if (!observation || !(await stillWaiting())) return { image: null };

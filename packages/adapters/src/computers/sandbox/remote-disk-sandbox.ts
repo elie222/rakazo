@@ -406,11 +406,15 @@ export class RemoteDiskSandbox implements SandboxProvider {
     const record = inGuest ? await this.home.loadDisk(computer.botId) : undefined;
     const tokenToRevoke = record?.mountTokenId ?? undefined;
     let unmounted = false;
+    let deferRevoke = false;
 
     if (inGuest && tokenToRevoke && !options?.discardUnsaved) {
       // Never run unmount commands against an already-stopped/sleeping VM (which could wake it)
       // or an unmounted guest whose local workspace is still live.
       const awake = await this.isSandboxAwake(computer, context);
+      // A sleeping guest can still have buffered writes. Keep its credential through
+      // resume, until a normal awake stop can flush and unmount it.
+      deferRevoke = !awake;
       if (awake && (await this.isMountedForTeardown(computer, context))) {
         await this.unmountWorkspace(computer, context, false);
         unmounted = true;
@@ -448,7 +452,7 @@ export class RemoteDiskSandbox implements SandboxProvider {
       throw error;
     }
 
-    if (inGuest && tokenToRevoke) {
+    if (inGuest && tokenToRevoke && !deferRevoke) {
       await bestEffort(
         "revoke remote disk mount token on stop",
         this.home.revokeActiveMountToken(
