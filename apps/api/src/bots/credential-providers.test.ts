@@ -295,6 +295,22 @@ describe("credential provider settings", () => {
     expect(await client.credentialProviders.logins()).toMatchObject([{ fields: synced }]);
   });
 
+  it("does not open unrelated contacts to list provider logins", async () => {
+    const { client, db, secrets } = setup({ origins: "http://127.0.0.1:8080@user_a" });
+    db.vaultRows().push({
+      id: "contact-1",
+      userId: "user_a",
+      spaceId: null,
+      name: "contact",
+      origin: "",
+      auth: { type: "contact" },
+      ciphertext: "unused",
+    });
+    const load = vi.spyOn(secrets, "load");
+    expect(await client.credentialProviders.logins()).toEqual([]);
+    expect(load).not.toHaveBeenCalled();
+  });
+
   it("lists provider logins past a login saved before today's site rules", async () => {
     const listed = "http://127.0.0.1:8080";
     const { client, db, secrets } = setup({ origins: `${listed}@user_a` });
