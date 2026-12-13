@@ -8,6 +8,8 @@ import {
 } from "@rakazo/contracts";
 import { BACKGROUND_HELPER_TRIGGER, isMessagingChannelRun, messagingChannelId } from "@rakazo/core";
 import {
+  completionHistoryOrigin,
+  completionTriggers,
   connectionListIn,
   effectiveMemoryScope,
   expireRunToolQuestions,
@@ -19,7 +21,6 @@ import {
   readMessageBlocks,
   readSpacePolicy,
   teamChatRunFromOwner,
-  videoHistoryOrigin,
 } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import { cloudAgentForActor } from "../../cloud-agents/cloud-agent-service.js";
@@ -190,11 +191,14 @@ export async function inboundHistorySource(
     "id" | "trigger" | "sourceMessageId" | "spaceId" | "userId" | "botId" | "threadId"
   >,
 ) {
-  const source =
-    conversationRun.trigger === "media"
-      ? await videoHistoryOrigin(prisma, conversationRun)
-      : conversationRun;
-  if (!source) throw new RunOriginUnauthorizedError();
+  const source = completionTriggers.includes(conversationRun.trigger)
+    ? await completionHistoryOrigin(prisma, conversationRun)
+    : conversationRun;
+  if (!source) {
+    // Older jobs can lack a launch link and cloud replies can come from another bot.
+    if (conversationRun.trigger === "media") throw new RunOriginUnauthorizedError();
+    return undefined;
+  }
   return source.trigger === "webhook" && source.sourceMessageId
     ? { runId: source.id, messageId: source.sourceMessageId }
     : undefined;

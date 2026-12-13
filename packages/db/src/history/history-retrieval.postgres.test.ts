@@ -6,7 +6,7 @@ import { Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Prisma } from "../database/client.js";
 import { PrismaClient } from "../database/client.js";
-import { loadRunHistory, videoHistoryOrigin } from "../threads/messages.js";
+import { completionHistoryOrigin, loadRunHistory } from "../threads/messages.js";
 import { readHistory, searchHistory } from "./history-retrieval.js";
 
 // Temporary synthetic tables shadow product tables. Never inspect existing chat content.
@@ -178,13 +178,29 @@ postgres("history retrieval (PostgreSQL)", () => {
         ('legacy-reply','split-chat',9,'bot','legacy',NULL,'2026-01-01','[{"kind":"text","text":"splitprobe"}]'),
         ('video-reply','split-chat',10,'bot','wake',NULL,'2026-01-01','[{"kind":"text","text":"splitprobe"}]');
     `);
-    for (const id of ["legacy", "wake"]) {
-      expect(await videoHistoryOrigin(prisma, { ...target, id })).toMatchObject({
+    await pool.query(`
+      INSERT INTO runs SELECT kind,'synthetic-space','synthetic-user','split-chat','synthetic-bot',NULL,'done',now(),now(),kind,'assigned',NULL
+        FROM unnest(ARRAY['cloud_agent','purchase','phone_call']) kind;
+      INSERT INTO messages VALUES
+        ('job-reply','split-chat',11,'bot','purchase',NULL,'2026-01-01','[{"kind":"text","text":"splitprobe"}]');
+    `);
+    const afterCompletion = await loadRunHistory(
+      prisma,
+      { ...scope, id: "wake", threadId: target.threadId },
+      15,
+      undefined,
+      undefined,
+      { includeToolHistory: false, inboundSource: { runId: "assigned", messageId: "new-event" } },
+    );
+    expect.soft(afterCompletion.inboundDelivery?.sources.sort()).toEqual(["new-event", "sibling"]);
+    expect.soft(afterCompletion.messages.find((m) => m.id === "own")?.siblingDelivery).toBe(true);
+    for (const id of ["legacy", "wake", "cloud_agent", "purchase", "phone_call"]) {
+      expect.soft(await completionHistoryOrigin(prisma, { ...target, id })).toMatchObject({
         id: "assigned",
         sourceMessageId: "new-event",
       });
       expect(
-        await videoHistoryOrigin(prisma, { ...target, id, userId: "different" }),
+        await completionHistoryOrigin(prisma, { ...target, id, userId: "different" }),
       ).toBeUndefined();
     }
     expect.soft(ids(await readHistory(prisma, target, { messageId: "video-reply" }))).toEqual([]);
@@ -198,12 +214,12 @@ postgres("history retrieval (PostgreSQL)", () => {
     const replay = await loadRunHistory(
       prisma,
       { ...scope, id: "mine", threadId: target.threadId },
-      5,
+      10,
       undefined,
       undefined,
       { includeToolHistory: false, inboundSource: { runId: "mine", messageId: "own" } },
     );
-    for (const id of ["queued-reply", "legacy-reply", "video-reply"])
+    for (const id of ["queued-reply", "legacy-reply", "video-reply", "job-reply"])
       expect(replay.messages.find((m) => m.id === id)?.siblingDelivery).toBe(true);
   });
 

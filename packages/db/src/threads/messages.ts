@@ -111,6 +111,13 @@ function deliveryRoot(id: string, nonce: string | null | undefined) {
   return nonce?.startsWith(DELIVERY_GROUP) ? (nonce.split(":")[1] ?? id) : id;
 }
 
+export const completionTriggers: readonly string[] = [
+  "media",
+  "cloud_agent",
+  "purchase",
+  "phone_call",
+];
+
 /** Video wakes used to record only the job nonce. Follow the launch for history,
  * never for spending authority. UNION bounds cycles in malformed chains. */
 function historyRuns(runId: Prisma.Sql) {
@@ -122,15 +129,15 @@ function historyRuns(runId: Prisma.Sql) {
     FROM lineage w
     JOIN runs p ON p.id = COALESCE(w."delegatedFromRunId", (
       SELECT e."runId" FROM external_effects e
-      WHERE starts_with(w."clientNonce", 'media-wake:') AND e.id = substr(w."clientNonce", 12)
+      WHERE w.trigger = 'media' AND starts_with(w."clientNonce", 'media-wake:') AND e.id = substr(w."clientNonce", 12)
         AND e."spaceId" = w."spaceId" AND e.kind = 'media_generation_job' AND e.request->>'tool' = 'generate_video'
     ))
-    WHERE w.trigger = 'media' AND p."spaceId" = w."spaceId" AND p."threadId" = w."threadId"
+    WHERE w.trigger IN (${Prisma.join(completionTriggers)}) AND p."spaceId" = w."spaceId" AND p."threadId" = w."threadId"
       AND p."botId" = w."botId" AND p."userId" = w."userId"
   )`;
 }
 
-export async function videoHistoryOrigin(
+export async function completionHistoryOrigin(
   prisma: PrismaClient,
   wake: { id: string; spaceId: string; threadId: string; botId: string; userId: string },
 ) {
@@ -139,9 +146,16 @@ export async function videoHistoryOrigin(
   >`
     ${historyRuns(Prisma.sql`${wake.id}`)}
     SELECT id, trigger, "sourceMessageId" FROM lineage
-    WHERE trigger <> 'media' AND "spaceId" = ${wake.spaceId} AND "threadId" = ${wake.threadId}
+    WHERE trigger NOT IN (${Prisma.join(completionTriggers)}) AND "spaceId" = ${wake.spaceId} AND "threadId" = ${wake.threadId}
       AND "botId" = ${wake.botId} AND "userId" = ${wake.userId}`;
   return origin;
+}
+
+// Busy runs temporarily own messages still waiting for another turn.
+function linkedInputSql(runFilter: Prisma.Sql) {
+  return Prisma.sql`linked."runId" ${runFilter} AND linked.role = 'user'
+          AND NOT EXISTS (SELECT 1 FROM steering_messages waiting
+            WHERE waiting."messageId" = linked.id AND waiting."runId" IS DISTINCT FROM linked."runId")`;
 }
 
 /** Check the message itself and the inputs of the run that wrote a reply.
@@ -160,9 +174,7 @@ export function siblingDeliverySql(
       SELECT origin."sourceMessageId" AS id FROM lineage origin
       UNION ALL SELECT s."messageId" FROM steering_messages s WHERE s."runId" IN (SELECT id FROM lineage)
       UNION ALL SELECT linked.id FROM messages linked
-        WHERE linked."runId" IN (SELECT id FROM lineage) AND linked.role = 'user'
-          AND NOT EXISTS (SELECT 1 FROM steering_messages waiting
-            WHERE waiting."messageId" = linked.id AND waiting."runId" IS DISTINCT FROM linked."runId")
+        WHERE ${linkedInputSql(Prisma.sql`IN (SELECT id FROM lineage)`)}
     ) inputs JOIN messages source ON source.id = inputs.id
     WHERE source."threadId" = ${threadId} AND source."authorUserId" IS NULL
       AND source.id NOT IN (${Prisma.join(delivery.sources)})
@@ -282,6 +294,15 @@ export async function loadRunHistory(
       select: { message: { select: { id: true, clientNonce: true } } },
     });
     const sources = new Map(queued.map(({ message }) => [message.id, message.clientNonce]));
+    // Finalization removes the steering rows. Follow-ups still need every
+    // delivery in the batch, including inputs outside the replay window.
+    if (inbound.runId !== run.id) {
+      const linked = await prisma.$queryRaw<Array<{ id: string; clientNonce: string | null }>>`
+        SELECT linked.id, linked."clientNonce" FROM messages linked
+        WHERE linked."threadId" = ${run.threadId} AND linked."authorUserId" IS NULL
+          AND ${linkedInputSql(Prisma.sql`= ${inbound.runId}`)}`;
+      for (const message of linked) sources.set(message.id, message.clientNonce);
+    }
     if (!sources.has(inbound.messageId)) {
       const source =
         recent.find(({ id }) => id === inbound.messageId) ??

@@ -1,6 +1,6 @@
 import type { PrismaClient } from "@rakazo/db";
 import { loadRunHistory } from "@rakazo/db";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { readThreadHistory } from "./run-assembly-history.js";
 import { inboundHistorySource } from "./run-assembly-records.js";
 
@@ -44,13 +44,19 @@ async function routineHistory(messages: ReturnType<typeof reply>[], cursor: numb
 }
 
 it.each([
-  { video: true, cursor: 1, outsideWindow: false, usable: true },
-  { video: false, cursor: 2, outsideWindow: false, usable: false },
-  { video: true, cursor: 2, outsideWindow: true, usable: false },
-  { video: true, cursor: 3, outsideWindow: false, usable: false },
+  ...["cloud_agent", "purchase", "phone_call"].map((trigger) => ({
+    trigger,
+    cursor: 2,
+    outsideWindow: false,
+    usable: false,
+  })),
+  { trigger: "media", cursor: 1, outsideWindow: false, usable: true },
+  { trigger: "webhook", cursor: 2, outsideWindow: false, usable: false },
+  { trigger: "media", cursor: 2, outsideWindow: true, usable: false },
+  { trigger: "media", cursor: 3, outsideWindow: false, usable: false },
 ])(
-  "isolates delivery prompts at summary cursor $cursor (outside window: $outsideWindow)",
-  async ({ video, cursor, outsideWindow, usable }) => {
+  "isolates $trigger delivery prompts at summary cursor $cursor (outside window: $outsideWindow)",
+  async ({ trigger, cursor, outsideWindow, usable }) => {
     const rows = [
       { ...reply(3, "own", false, "user"), clientNonce: "delivery-group:message-2:0" },
       { ...reply(2, "sibling", false, "user"), clientNonce: "webhook:event" },
@@ -66,18 +72,19 @@ it.each([
       userId: "owner",
       sourceMessageId: "message-3",
     };
-    const run = video
-      ? {
-          ...launch,
-          id: "video",
-          spaceId: "space",
-          trigger: "media",
-          delegatedFromRunId: launch.id,
-          sourceMessageId: null,
-        }
-      : launch;
+    const run =
+      trigger !== "webhook"
+        ? {
+            ...launch,
+            id: "wake",
+            spaceId: "space",
+            trigger,
+            delegatedFromRunId: launch.id,
+            sourceMessageId: null,
+          }
+        : launch;
     const prisma = {
-      $queryRaw: async () => [launch],
+      $queryRaw: vi.fn().mockResolvedValueOnce([launch]).mockResolvedValue([]),
       message: { findMany: async () => (outsideWindow ? rows.slice(0, 1) : rows) },
       steeringMessage: { findMany: async () => [] },
     } as unknown as PrismaClient;

@@ -283,6 +283,7 @@ describe("loadRunHistoryMessages", () => {
     const prisma = {
       message: { findMany: async () => recent },
       steeringMessage: { findMany: steering },
+      $queryRaw: async () => [],
     } as unknown as PrismaClient;
     const {
       messages: history,
