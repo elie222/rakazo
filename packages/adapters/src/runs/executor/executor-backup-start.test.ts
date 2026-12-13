@@ -413,12 +413,26 @@ describe("a main model that cannot start runs on the member's backup", () => {
     },
   );
 
-  it.skipIf(process.platform !== "linux")(
-    "stops when the unpinned bot's selected CLI login disappears before startup",
-    async () => {
+  it.skipIf(process.platform !== "linux").each([
+    {
+      when: "before",
+      pinnedMain: false,
+      error: "Connect your CLI account before running this bot.",
+    },
+    { when: "after", pinnedMain: true, error: "Connect that model provider again." },
+  ])(
+    "stops an unpinned bot when its CLI login disappears $when the bot selects it",
+    async ({ pinnedMain, error }) => {
       vi.stubEnv("RAKAZO_CLI_PROFILE_ROOT", "/fixture");
+      const provider = "antigravity-cli";
+      // The first catalog read disconnects the login. Pinning only the account main
+      // defers that read until the bot selects its own unpinned connection.
       const { runtimeRun, finalizeRun } = await runTurn({
-        primary: { provider: "antigravity-cli", modelId: "chosen" },
+        primary: {
+          provider,
+          modelId: "chosen",
+          credentialId: pinnedMain ? connection(provider, "secret-primary").id : undefined,
+        },
         primaryConnected: true,
         primarySecret: serializeModelSecret({
           kind: "cli",
@@ -429,7 +443,7 @@ describe("a main model that cannot start runs on the member's backup", () => {
       });
       expect(runtimeRun).not.toHaveBeenCalled();
       expect(finalizeRun).toHaveBeenCalledWith(
-        expect.objectContaining({ outcome: "failed", error: "Connect that model provider again." }),
+        expect.objectContaining({ outcome: "failed", error }),
       );
     },
   );
