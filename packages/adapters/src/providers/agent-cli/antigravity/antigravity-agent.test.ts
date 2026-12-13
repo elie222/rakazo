@@ -80,7 +80,9 @@ describe("antigravityAgent", () => {
     "keeps each member's profile and keyring separate",
     async () => {
       const root = useTestHome();
-      mkdirSync(join(root, ".rakazo-cli-volume"), { mode: 0o700 });
+      const id = "00000000-0000-4000-8000-000000000001";
+      vi.stubEnv("RAKAZO_CLI_VOLUME_ID", id);
+      mkdirSync(join(root, ".rakazo-cli-volume", id), { recursive: true, mode: 0o700 });
       await using first = await ownerCliHome(root, antigravityAgent.id, "a", "test-profile");
       await using second = await ownerCliHome(root, antigravityAgent.id, "b", "test-profile");
       expect(realpathSync(first.home)).not.toBe(realpathSync(second.home));

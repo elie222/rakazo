@@ -256,6 +256,8 @@ export class PiOAuthLogins<T = unknown> {
       logModelSignIn(session, "storage_failed");
       session.abort.abort();
       this.detachSession(session);
+      // Subscription setup can fail after the CLI lease becomes visible to other replicas.
+      if (input.cliLogin) await this.forgetRow(session);
       throw error;
     } finally {
       session.setup.resolve();

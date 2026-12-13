@@ -35,6 +35,12 @@ import {
 } from "./personal-cli-connections.js";
 import { cliModelRuntime } from "./runtime.js";
 
+async function mountProfileVolume(root: string) {
+  const id = "00000000-0000-4000-8000-000000000001";
+  vi.stubEnv("RAKAZO_CLI_VOLUME_ID", id);
+  await mkdir(join(root, ".rakazo-cli-volume", id), { recursive: true, mode: 0o700 });
+}
+
 function fakePrisma(userCount: number, modelCreditsEnabled = false): PrismaClient {
   return {
     user: { count: vi.fn(async () => userCount) },
@@ -83,7 +89,7 @@ describe("personalCliCatalogEntries", () => {
         await expect(personalCliCatalogEntries(deps)).resolves.toEqual([]);
         await chmod(root, 0o700);
         await expect(personalCliCatalogEntries(deps)).resolves.toEqual([]);
-        await mkdir(join(root, ".rakazo-cli-volume"), { mode: 0o700 });
+        await mountProfileVolume(root);
         const entries = await personalCliCatalogEntries(deps);
         expect(entries).toEqual([
           expect.objectContaining({
@@ -370,7 +376,7 @@ describe("cliModelRuntime", () => {
       });
       try {
         vi.stubEnv("RAKAZO_CLI_PROFILE_ROOT", root);
-        await mkdir(join(root, ".rakazo-cli-volume"), { mode: 0o700 });
+        await mountProfileVolume(root);
         const home = await ownerCliHome(root, ANTIGRAVITY_CLI_PROVIDER_ID, "member", "fixture");
         await home[Symbol.asyncDispose]();
         const prisma = fakePrisma(1);
@@ -475,7 +481,7 @@ describe("cliModelRuntime", () => {
         const start = async () => {
           for await (const event of runtime.run(request, {})) return event;
         };
-        await mkdir(join(root, ".rakazo-cli-volume"), { mode: 0o700 });
+        await mountProfileVolume(root);
         await expect(start()).rejects.toMatchObject({
           kind: "FORBIDDEN",
           message: expect.not.stringContaining(root),
@@ -551,7 +557,7 @@ it.skipIf(process.platform !== "linux")(
     const enqueue = vi.fn().mockResolvedValue(undefined);
     const jobs = { enqueue, cancel: vi.fn() } as unknown as JobPublisher;
     try {
-      await mkdir(join(root, ".rakazo-cli-volume"), { mode: 0o700 });
+      await mountProfileVolume(root);
       await expect(
         signInOwnerCli(
           provider,
@@ -584,7 +590,7 @@ it.skipIf(process.platform !== "linux")(
     vi.stubEnv("RAKAZO_CLI_PROFILE_ROOT", root);
     try {
       await mkdir(root, { mode: 0o700 });
-      await mkdir(join(root, ".rakazo-cli-volume"), { mode: 0o700 });
+      await mountProfileVolume(root);
       await using _created = await ownerCliHome(root, provider, "member", "profile");
       const probe = vi.fn(async (agent: AcpAgentDescriptor) => {
         await rename(root, join(work, "mounted"));
@@ -632,7 +638,7 @@ it.skipIf(process.platform !== "linux")(
         kind: "SERVICE_UNAVAILABLE",
       });
       expect(probe).not.toHaveBeenCalled();
-      await mkdir(join(root, ".rakazo-cli-volume"), { mode: 0o700 });
+      await mountProfileVolume(root);
       await using _created = await ownerCliHome(root, provider, "member", "profile");
       await expect(probeOwnerCliModels(provider, "member", "profile", deps)).resolves.toEqual(
         models,
@@ -662,7 +668,7 @@ it.skipIf(process.platform !== "linux").each(["authorization", "probe failure", 
     vi.stubEnv("RAKAZO_CLI_PROFILE_ROOT", root);
     const provider = ANTIGRAVITY_CLI_PROVIDER_ID;
     const descriptor = connectablePersonalCli(provider)!.descriptor;
-    const mount = () => mkdir(join(root, ".rakazo-cli-volume"), { recursive: true, mode: 0o700 });
+    const mount = () => mountProfileVolume(root);
     const swap = async () => {
       await rename(root, join(work, "previous"));
       await mount();

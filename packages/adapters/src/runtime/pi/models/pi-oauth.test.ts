@@ -2487,6 +2487,42 @@ describe("PiOAuthLogins across API processes", () => {
     vi.useRealTimers();
   });
 
+  it("leaves no live sign-in on another replica when CLI subscription fails", async () => {
+    const fixture = handoffStore();
+    const realtime = new InMemoryRealtimeFanout();
+    const failure = new Error("subscription unavailable");
+    let id = "";
+    vi.spyOn(realtime, "subscribe").mockImplementation(async () => {
+      id = [...fixture.rows.keys()][0]!;
+      throw failure;
+    });
+    const store = { ...fixture.store!, realtime };
+    const { logins } = apiProcess(store);
+    const replica = apiProcess(store);
+    try {
+      await expect(
+        logins.begin({
+          ...member,
+          provider: ANTIGRAVITY_CLI_PROVIDER_ID,
+          persist: vi.fn(),
+          cliLogin: async (authorize) => {
+            await authorize("https://example.test/sign-in");
+            throw new Error("unexpected exchange");
+          },
+        }),
+      ).rejects.toBe(failure);
+      expect(id).toBeTruthy();
+      await expect(
+        replica.logins.submit(id, member, "fixture-code", vi.fn()),
+      ).rejects.toBeInstanceOf(ModelSignInError);
+      expect(fixture.rows.has(id)).toBe(false);
+    } finally {
+      await logins.abortAll();
+      await replica.logins.abortAll();
+      await realtime.close();
+    }
+  });
+
   it("releases a subscription that finishes opening after the CLI failed", async () => {
     vi.useFakeTimers();
     const fixture = handoffStore();

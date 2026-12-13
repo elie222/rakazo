@@ -6,6 +6,7 @@ import type { RealtimeFanout } from "@rakazo/adapter-kit";
 import { ConnectionSetupError } from "@rakazo/contracts";
 import { ClientError, WakeLatch } from "@rakazo/core";
 import { accountPreferencesChangesScope, spaceChangesTopic } from "@rakazo/db";
+import { z } from "zod";
 import { isPrivateDirectory, privateDirectory } from "./cli-process.js";
 
 /** The operator's private volume is shared by the API and worker. */
@@ -39,13 +40,21 @@ async function checkOwnerProfileRoot(root: string) {
 }
 
 async function requireVolumeMarker(volume: string) {
-  const mounted = await privateDirectory(join(volume, ".rakazo-cli-volume"), false).catch(
-    (error: NodeJS.ErrnoException) => {
-      if (error.code !== "ENOENT") throw error;
-      return false;
-    },
-  );
-  if (!mounted) throw new ConnectionSetupError("Mount the private CLI volume before signing in.");
+  // A different initialized volume can also have an empty owner directory.
+  // Check the operator's pinned identity before interpreting a missing login as retired.
+  const id = z.uuid().safeParse(process.env.RAKAZO_CLI_VOLUME_ID).data;
+  if (!id) throw new ConnectionSetupError("Configure the private CLI volume identity.");
+  const marker = join(volume, ".rakazo-cli-volume");
+  try {
+    if (
+      (await privateDirectory(marker, false)) &&
+      (await privateDirectory(join(marker, id), false))
+    )
+      return;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+  }
+  throw new ConnectionSetupError("Mount the private CLI volume before signing in.");
 }
 
 export async function checkOwnerSignInVolume(root: string) {
