@@ -925,3 +925,44 @@ describe("postgresAnswers", () => {
     server.close();
   });
 });
+
+describe("NativeStackController.killAndWait", () => {
+  it("skips SIGKILL on abort and ignores ESRCH if the process exits before SIGKILL", async () => {
+    const { deps } = harness();
+    const stack = new NativeStackController(deps);
+    const killAndWait = (
+      stack as unknown as {
+        killAndWait: (
+          pid: number,
+          stopSignal: NodeJS.Signals,
+          signal: AbortSignal,
+        ) => Promise<void>;
+      }
+    ).killAndWait.bind(stack);
+
+    const signals: Array<NodeJS.Signals | number | undefined> = [];
+    const killSpy = vi.spyOn(process, "kill").mockImplementation((_pid, sig) => {
+      signals.push(sig);
+      return true;
+    });
+    try {
+      const aborted = new AbortController();
+      aborted.abort();
+      await killAndWait(424242, "SIGINT", aborted.signal);
+      expect(signals).not.toContain("SIGKILL");
+
+      signals.length = 0;
+      killSpy.mockImplementation((_pid, sig) => {
+        signals.push(sig);
+        if (sig === "SIGKILL") throw Object.assign(new Error("ESRCH"), { code: "ESRCH" });
+        return true;
+      });
+      await expect(
+        killAndWait(424242, "SIGTERM", new AbortController().signal),
+      ).resolves.toBeUndefined();
+      expect(signals.at(-1)).toBe("SIGKILL");
+    } finally {
+      killSpy.mockRestore();
+    }
+  });
+});

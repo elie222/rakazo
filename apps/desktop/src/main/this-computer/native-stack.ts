@@ -894,7 +894,12 @@ export class NativeStackController extends StackLifecycle {
     for (let waited = 0; alive() && waited < STOP_GRACE_MS && !signal.aborted; waited += 250) {
       await sleep(250, signal);
     }
-    if (alive()) process.kill(pid, "SIGKILL");
+    if (signal.aborted || !alive()) return;
+    try {
+      process.kill(pid, "SIGKILL");
+    } catch {
+      // The process exited between the liveness check and SIGKILL.
+    }
   }
 
   private async rotateLogs() {
