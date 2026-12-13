@@ -2,6 +2,7 @@ import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import type { CapabilityInstall, ConnectionCatalogItem, McpServer } from "@rakazo/contracts";
 import { mcpServerConnection, mcpServerNeedsSignIn } from "@rakazo/contracts";
 import { catalogItemAccounts, catalogItemKey, mcpPresetSite } from "@rakazo/core";
+import { bestEffort } from "@rakazo/logging/best-effort";
 import { Button } from "@rakazo/ui-web";
 import { ChevronRight, Trash2 } from "lucide-react";
 import { useId, useState } from "react";
@@ -33,7 +34,6 @@ export function ManageView({
   confirmingSource,
   onRemoveSource,
   onOpenMcp,
-  onClientSetup,
   installedSelection,
   pluginServers,
   onOpenPlugin,
@@ -50,7 +50,6 @@ export function ManageView({
   confirmingSource: string | null;
   onRemoveSource: (install: CapabilityInstall) => void;
   onOpenMcp?: () => void;
-  onClientSetup?: (serverId: string) => void;
   installedSelection: (install: CapabilityInstall) => PluginSelection;
   pluginServers: (install: CapabilityInstall | undefined) => McpServer[];
   onOpenPlugin: (selection: PluginSelection) => void;
@@ -103,12 +102,7 @@ export function ManageView({
             ))}
             <div data-testid="registered-mcp-servers" className="contents">
               {standaloneServers.map((server) => (
-                <McpServerRow
-                  key={server.id}
-                  server={server}
-                  refresh={refresh}
-                  onClientSetup={onClientSetup}
-                />
+                <McpServerRow key={server.id} server={server} refresh={refresh} />
               ))}
             </div>
             <div data-testid="tool-sources" className="contents">
@@ -133,16 +127,16 @@ export function ManageView({
 function McpServerRow({
   server,
   refresh,
-  onClientSetup,
 }: {
   server: McpServer;
   refresh: PluginConnections["refresh"];
-  onClientSetup?: (serverId: string) => void;
 }) {
   // Saving the client ends the "needs a client" state before sign-in finishes, so the form stays
   // open on its own state.
   const [addingClient, setAddingClient] = useState(false);
   const nameId = useId();
+  // The client is saved either way; a list that cannot be read again must not stop sign-in.
+  const refreshRow = () => bestEffort("refresh apps after adding an MCP client", refresh());
   const needsClient = server.manageable !== false && mcpServerConnection(server) === "needs_client";
   return (
     <div
@@ -183,11 +177,10 @@ function McpServerRow({
       {addingClient ? (
         <McpOAuthClientSetup
           server={server}
-          onClientSaved={refresh}
+          onClientSaved={refreshRow}
           onSaved={async () => {
             setAddingClient(false);
-            onClientSetup?.(server.id);
-            await refresh();
+            await refreshRow();
           }}
           onCancel={() => setAddingClient(false)}
         />

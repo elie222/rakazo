@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
-import type { CapabilityInstall, ConnectionCatalogItem } from "@rakazo/contracts";
+import type { CapabilityInstall, ConnectionCatalogItem, McpServer } from "@rakazo/contracts";
+import { MCP_OAUTH_CLIENT_REQUIRED } from "@rakazo/contracts";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -7,6 +9,18 @@ import { ManageView } from "./manage-view";
 import type { TileContext } from "./parts";
 import type { PluginConnections } from "./use-plugin-connections";
 
+const api = vi.hoisted(() => ({ mcp: { servers: { update: vi.fn() } } }));
+const connectMcpOauth = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/query/rpc", () => ({
+  rpc: api,
+  rpcForSpace: () => api,
+  createSpaceRpc: () => api,
+  selectedSpaceId: () => "space-1",
+}));
+vi.mock("../../lib/integrations/mcp-connect", () => ({
+  connectMcpOauth,
+  mcpOAuthRedirectUri: () => "https://app.example.test/mcp/oauth/callback",
+}));
 vi.mock("./parts", () => ({
   ConnectionStatus: () => null,
   ConnectorIcon: () => null,
@@ -206,4 +220,67 @@ it("disables Remove for other connected apps while another uninstall is pending"
   expect(host.textContent).toContain("Removing…");
   const removeButton = host.querySelector<HTMLButtonElement>('button[aria-label="Remove Postiz"]');
   expect(removeButton?.disabled).toBe(true);
+});
+
+it("signs in after saving a client even when the list cannot be read again", async () => {
+  api.mcp.servers.update.mockResolvedValue({});
+  connectMcpOauth.mockResolvedValue("connected");
+  const server = {
+    id: "mcp-1",
+    slug: "custom",
+    name: "Custom MCP",
+    description: "",
+    transport: "streamable_http",
+    endpoint: "https://mcp.example.test/mcp",
+    headerKeys: [],
+    oauthStatus: "none",
+    oauthClientId: null,
+    enabled: true,
+    verbatimResults: false,
+    health: { status: "error", message: null, code: MCP_OAUTH_CLIENT_REQUIRED },
+  } as unknown as McpServer;
+  const state = {
+    mcpError: null,
+    mcpQuery: { refetch: vi.fn() },
+    sources: [],
+    pending: null,
+    refresh: vi.fn().mockRejectedValue(new Error("offline")),
+  } as unknown as PluginConnections;
+  await act(async () => {
+    root.render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ManageView
+          state={state}
+          tileContext={{} as TileContext}
+          connectedItems={[]}
+          connectorInstalls={[]}
+          standaloneServers={[server]}
+          appCount={1}
+          sourceError={null}
+          confirmingSource={null}
+          onRemoveSource={vi.fn()}
+          installedSelection={vi.fn()}
+          pluginServers={() => []}
+          onOpenPlugin={vi.fn()}
+          onBack={vi.fn()}
+        />
+      </QueryClientProvider>,
+    );
+  });
+  await act(async () =>
+    [...host.querySelectorAll("button")].find((b) => b.textContent === "Add client")!.click(),
+  );
+  const clientId = host.querySelector<HTMLInputElement>('input[id$="-client-id"]')!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+      clientId,
+      "test-client",
+    );
+    clientId.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () => clientId.form!.requestSubmit());
+
+  expect(api.mcp.servers.update).toHaveBeenCalledOnce();
+  expect(connectMcpOauth).toHaveBeenCalledWith("mcp-1", "space-1");
+  expect(host.querySelector('[data-testid="mcp-oauth-client-setup"]')).toBeNull();
 });

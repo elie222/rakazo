@@ -201,9 +201,7 @@ test("takes an OAuth client in the row of a custom MCP server that cannot regist
 
   const server = page.getByTestId("registered-mcp-server");
   await expect(server).toContainText("Needs an OAuth client ID");
-  await expect(
-    page.getByRole("alert").filter({ hasText: "Add one in Manage MCP servers" }),
-  ).toBeVisible();
+  await expect(page.getByRole("alert")).toHaveCount(0);
   await expect(server.getByRole("button", { name: "Add client", exact: true })).toBeVisible();
   await captureScreenshot(page, testInfo, "mcp-custom-oauth-client-required");
   await page.emulateMedia({ colorScheme: "dark" });
@@ -224,13 +222,7 @@ test("takes an OAuth client in the row of a custom MCP server that cannot regist
   await expect(server.getByRole("alert")).toBeVisible();
   await expect(server.getByLabel("Client ID", { exact: true })).toHaveValue("test-client");
   expect(listReadsAfterSave).toBeGreaterThan(0);
-  await expect(
-    page.getByRole("alert").filter({ hasText: "Add one in Manage MCP servers" }),
-  ).toBeVisible();
   await server.getByRole("button", { name: "Save and sign in", exact: true }).click();
   await expect(server.getByTestId("mcp-oauth-client-setup")).toBeHidden();
   await expect(server.getByRole("button", { name: "Add client", exact: true })).toBeHidden();
-  await expect(
-    page.getByRole("alert").filter({ hasText: "Add one in Manage MCP servers" }),
-  ).toBeHidden();
 });
