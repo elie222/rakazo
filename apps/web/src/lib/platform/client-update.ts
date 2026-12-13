@@ -24,6 +24,18 @@ export const CLIENT_UPDATE_CHECK_SPACING_MS = 30_000;
 /** A refused tab re-checks the served build each minute for this many minutes (a rollout). */
 export const CLIENT_UPDATE_REQUIRED_RETRIES = 10;
 const INPUT_EVENTS = ["keydown", "pointerdown", "input", "wheel", "touchstart"] as const;
+const NON_TEXT_INPUT_TYPES = new Set([
+  "button",
+  "checkbox",
+  "color",
+  "file",
+  "hidden",
+  "image",
+  "radio",
+  "range",
+  "reset",
+  "submit",
+]);
 
 /** `required`: the server refused this build. */
 type Moment = "hidden" | "navigation" | "idle" | "required";
@@ -89,10 +101,18 @@ export function createClientUpdates(deps: ClientUpdateDeps) {
 
   const editing = (): boolean => {
     const element = deps.document.activeElement as
-      | (Element & { value?: unknown; isContentEditable?: boolean })
+      | (Element & { value?: unknown; type?: unknown; isContentEditable?: boolean })
       | null;
     if (!element) return false;
-    if (typeof element.value === "string") return element.value !== "";
+    if (typeof element.value === "string") {
+      const tag = element.tagName?.toUpperCase();
+      if (tag && tag !== "TEXTAREA") {
+        if (tag !== "INPUT") return false;
+        const type = typeof element.type === "string" ? element.type.toLowerCase() : "text";
+        if (NON_TEXT_INPUT_TYPES.has(type)) return false;
+      }
+      return element.value !== "";
+    }
     return Boolean(element.isContentEditable && element.textContent);
   };
   const safe = (moment: Moment): boolean => {

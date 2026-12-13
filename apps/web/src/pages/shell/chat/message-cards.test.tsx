@@ -236,7 +236,7 @@ it.each([
         />,
       ),
     );
-    expect(host.querySelector("span.grid")?.textContent).toBe(initial);
+    expect(host.querySelector("[aria-hidden='true'].grid")?.textContent).toBe(initial);
   } finally {
     await act(async () => root.unmount());
     host.remove();

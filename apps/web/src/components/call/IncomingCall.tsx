@@ -65,12 +65,16 @@ function startRingtone(): () => void {
  */
 export function IncomingCall({
   bots,
+  ready,
+  deviceVoice,
   transcribe,
   onAnswered,
 }: {
   bots: readonly (Pick<Bot, "id" | "name" | "color" | "avatarSet" | "incomingCall"> & {
     threadId?: string;
   })[];
+  ready: boolean;
+  deviceVoice?: SpeechSynthesisVoice;
   transcribe?: boolean;
   onAnswered: (botId: string) => void;
 }) {
@@ -162,7 +166,7 @@ export function IncomingCall({
   };
 
   const answer = async () => {
-    if (isLeavingSession()) return;
+    if (!ready || isLeavingSession()) return;
     prepareCallAudio();
     setBusy(true);
     setError(null);
@@ -185,6 +189,7 @@ export function IncomingCall({
         botName: bot.name,
         botColor: bot.color,
         botAvatarSet: bot.avatarSet,
+        deviceVoice,
         transcribe,
         autoLanguage: callAutoLanguage.get(),
         answered: { callId: call.callId, opening: answered.opening },
@@ -234,6 +239,12 @@ export function IncomingCall({
       >
         {call.reason}
       </p>
+      {!ready ? (
+        <p
+          role="status"
+          className="text-body text-muted-foreground"
+        >{t`Voice chat isn’t ready on this device.`}</p>
+      ) : null}
       {error ? (
         <p role="alert" className="mb-4 text-center text-body text-destructive md:mb-0">
           {error}
@@ -250,7 +261,7 @@ export function IncomingCall({
           {t`Decline`}
         </Button>
         <Button
-          disabled={busy}
+          disabled={busy || !ready}
           className="h-14 bg-success text-body text-background hover:bg-success/90 md:h-11"
           onClick={() => void answer()}
         >

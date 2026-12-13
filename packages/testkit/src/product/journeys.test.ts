@@ -3231,10 +3231,19 @@ describeJourneys("required product journeys", () => {
 
     await sendGroupAndWait(app, ada, group.id, "@BotA hand this to Writer for the draft", botA.id);
     const handoffSnap = await rpc<Snap>(app, ada, "threads/get", { groupId: group.id });
+    const handoffAt = handoffSnap.messages.findIndex((message) =>
+      (message.blocks as Array<{ kind?: string }>).some((block) => block.kind === "handoff"),
+    );
+    expect(handoffAt).toBeGreaterThan(-1);
+    // What the bot wrote before handing off is its stage's result, posted ahead of the handoff.
     expect(
-      handoffSnap.messages.some((message) =>
-        (message.blocks as Array<{ kind?: string }>).some((block) => block.kind === "handoff"),
-      ),
+      handoffSnap.messages
+        .slice(0, handoffAt)
+        .some((message) =>
+          (message.blocks as Array<{ kind?: string; text?: string }>).some(
+            (block) => block.text === "handing this off in the group thread.",
+          ),
+        ),
     ).toBe(true);
 
     const groupAsk = await rpc<{ runId: string }>(app, ada, "threads/send", {

@@ -43,6 +43,8 @@ import {
   mcpClientCapabilities,
 } from "./mcp-elicitation.js";
 import { createMcpClient } from "./mcp-output-schema.js";
+import type { SafeRedirectOptions } from "./mcp-redirects.js";
+import { ConnectorRedirectError, sendWithSafeRedirects } from "./mcp-redirects.js";
 import { createMcpHttpConnection, DEFAULT_MCP_CLIENT_INFO } from "./mcp-request-mode.js";
 import { mcpRequestDecoration } from "./mcp-request-protocol.js";
 import { limitMcpResponseBody } from "./mcp-response-limit.js";
@@ -68,11 +70,16 @@ export const MCP_HTTP_TIMEOUTS = {
 } as const;
 
 export type { ResolveHostname } from "../network/network-address.js";
-export { limitRemoteMcpPayload };
+export { ConnectorRedirectError, limitRemoteMcpPayload };
 
 export interface RemoteUrlPolicy {
   /** Deployment-owner escape for loopback / LAN / Docker-network endpoints. Default off. */
   allowPrivateEndpoint?: boolean;
+}
+
+interface SafeRemoteFetchPolicy extends RemoteUrlPolicy {
+  /** Follow safe redirects (same-origin and HTTPS apex <-> www). Default off. */
+  allowSafeRedirects?: boolean | SafeRedirectOptions;
 }
 
 export interface RemoteTransportDependencies {
@@ -118,13 +125,6 @@ export class RemoteRequestSentError extends Error {
   constructor(message: string, options: { cause?: unknown } = {}) {
     super(message, options);
     this.name = "RemoteRequestSentError";
-  }
-}
-
-export class ConnectorRedirectError extends Error {
-  constructor() {
-    super("Connector redirects are not allowed");
-    this.name = "ConnectorRedirectError";
   }
 }
 
@@ -301,7 +301,10 @@ async function withRemoteMcpClient<T>(
 }
 
 async function remoteMcpConnection(options: RemoteMcpOptions, reusable = false) {
-  const policy = { allowPrivateEndpoint: options.allowPrivateEndpoint };
+  const policy: SafeRemoteFetchPolicy = {
+    allowPrivateEndpoint: options.allowPrivateEndpoint,
+    allowSafeRedirects: true,
+  };
   const resolve = options.resolveHostname ?? resolveHostname;
   const endpoint = await assertSafeRemoteUrl(options.endpoint, resolve, policy);
   const safeFetch = createSafeRemoteFetch(
@@ -672,7 +675,7 @@ function literalAddresses(hostname: string): ResolvedAddress[] | undefined {
 export function createSafeRemoteFetch(
   baseFetch?: typeof globalThis.fetch,
   resolve: ResolveHostname = resolveHostname,
-  policy: RemoteUrlPolicy = {},
+  policy: SafeRemoteFetchPolicy = {},
   /** Called once the destination is checked, just before the request is sent; a throw stops it. */
   beforeSend?: () => void,
   /** The HTTP client's waits for headers and between body chunks; its defaults otherwise. */
@@ -687,31 +690,33 @@ export function createSafeRemoteFetch(
   // Injected fetches are not given this Agent; they keep the original hostname
   // for TLS/SNI and pin TCP to the already-validated address through dns.lookup.
   const usePackageFetch = fetchPairedWithDispatcher(baseFetch) === dispatcherFetch;
+  const redirectPolicy: SafeRedirectOptions | undefined =
+    policy.allowSafeRedirects === true ? {} : policy.allowSafeRedirects || undefined;
   const safeFetch = async (input: string | URL | Request, init?: RequestInit) => {
     if (typeof input !== "string" && !(input instanceof URL)) {
       throw new Error("Connector fetch requires a URL, not a Request");
     }
-    const { url, addresses } = await inspectSafeRemoteUrl(String(input), resolve, policy);
-    beforeSend?.();
-    let response: Response;
-    try {
-      const requestInit = { ...init, redirect: "manual" as const };
-      response = usePackageFetch
-        ? await dispatcherFetch(url, {
-            ...requestInit,
-            dispatcher,
-          } as RequestInit & { dispatcher: Agent })
-        : await withPinnedDnsLookup(url.hostname, addresses, () =>
-            baseFetch!(url, requestInitWithHost(url, requestInit)),
-          );
-    } catch (error) {
-      throw transportFailure(url, error);
-    }
-    if (response.status >= 300 && response.status < 400) {
-      cancelResponseBody(response);
-      throw new ConnectorRedirectError();
-    }
-    return response;
+    return sendWithSafeRedirects(
+      String(input),
+      init,
+      redirectPolicy,
+      async (target, hopInit, firstHop) => {
+        const { url, addresses } = await inspectSafeRemoteUrl(target, resolve, policy);
+        if (firstHop) beforeSend?.();
+        try {
+          const response = usePackageFetch
+            ? await dispatcherFetch(url, { ...hopInit, dispatcher } as RequestInit & {
+                dispatcher: Agent;
+              })
+            : await withPinnedDnsLookup(url.hostname, addresses, () =>
+                baseFetch!(url, requestInitWithHost(url, hopInit)),
+              );
+          return { url, response };
+        } catch (error) {
+          throw transportFailure(url, error);
+        }
+      },
+    );
   };
   const result = safeFetch as SafeRemoteFetch;
   result.close = () => dispatcher.close();

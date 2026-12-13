@@ -25,7 +25,7 @@ import { openExternalUrl } from "../../lib/platform/open-url";
 import { refreshRpcQueries, rpcQuery, useSave } from "../../lib/query/query";
 import { useScreenQuery } from "../../lib/query/screen-query";
 import { useThreadReadOnly } from "../../lib/thread/thread-read-only";
-import { ConnectorIcon } from "../integrations/connector-icon";
+import { PluginIcon } from "../integrations/plugin-icon";
 import { NativeActionButton } from "../native/native-action-button";
 import { ThreadCard } from "./ThreadCard";
 
@@ -243,7 +243,7 @@ export function AppConnectCard({
       accessibilityLabel={t`${ph({ name: block.name })} connection`}
     >
       <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
-        <ConnectorIcon name={block.name} logo={block.logo} size={40} />
+        <PluginIcon name={block.name} logo={block.logo} site={preset?.site} size={40} />
         <View style={{ flex: 1, gap: 2 }}>
           <Text
             accessibilityActions={accessibilityActions}

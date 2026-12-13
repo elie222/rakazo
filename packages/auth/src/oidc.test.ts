@@ -2254,6 +2254,43 @@ describe.each(["google", "apple"] as const)("%s ordinary OAuth boundary", (provi
       `/callback/${callbackProvider}?code=offline-code&state=${url.searchParams.get("state")}`,
     );
   }
+  it("signs a returning desktop user in through a separate browser", async () => {
+    await linked();
+    cookies = "";
+    const verifier = "desktop-verifier-with-enough-entropy-for-the-test";
+    const challenge = createHash("sha256").update(verifier).digest("base64url");
+    const params = new URLSearchParams({ nonce: "n1", returnTo: `${origin}/app`, challenge });
+    const response = await request("/sign-in/social", {
+      provider: providerId,
+      callbackURL: `${DESKTOP_SSO_RETURN_URL}?${params}`,
+      disableRedirect: true,
+    });
+    const url = new URL(((await response.json()) as { url: string }).url);
+    const desktopCookies = cookies;
+    cookies = "";
+    const handoff = await request(
+      `/expo-authorization-proxy?${new URLSearchParams({ authorizationURL: url.href })}`,
+    );
+    expect(handoff.headers.get("location")).toBe(url.href);
+    const returned = new URL((await callback(url)).headers.get("location")!);
+    const exchange = () =>
+      request(
+        "/exact-sign-in/exchange",
+        { code: returned.searchParams.get("code"), verifier },
+        undefined,
+        { origin: null },
+      );
+    // Electron's main process has no Origin. Sending the desktop's state cookie triggers CSRF protection.
+    cookies = desktopCookies;
+    expect((await exchange()).status).toBe(403);
+    cookies = "";
+    const exchanged = await exchange();
+    expect(exchanged.status).toBe(200);
+    const { token } = (await exchanged.json()) as { token: string };
+    expect(await (await request("/get-session", undefined, token)).json()).toMatchObject({
+      user: { email: "owner@example.test" },
+    });
+  });
   it.each([undefined, 1])(
     "cached OAuth with auth_time %s never grants sensitive proof",
     async (authTime) => {

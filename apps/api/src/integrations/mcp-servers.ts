@@ -14,7 +14,7 @@ import {
   mcpServerHealthDto,
   mcpStdioRefusal,
   recordMcpServerHealth,
-  removeMcpServerInTransaction,
+  removeMcpServersInTransaction,
 } from "@rakazo/adapters";
 import type { Actor, McpServer, McpServerConfigInput, SpaceAvailability } from "@rakazo/contracts";
 import {
@@ -528,7 +528,7 @@ export function createMcpServers(deps: RouterDeps, mcpOAuth: McpOAuthBroker) {
     mcpAwaitsOAuth,
     probeMcpServer,
     beginMcpProbe,
-    removeMcpServerInTransaction,
+    removeMcpServersInTransaction,
     prepareMcpServer,
     insertMcpServer,
     announceMcpServer,

@@ -1,13 +1,17 @@
 import type { App, BrowserWindow } from "electron";
 import { desktop } from "../desktop-state.js";
-import type { ParsedDeepLink, ParsedSsoLink } from "./deep-link.js";
+import { sessionPartitionForServerUrl } from "../setup/setup-config.js";
+import type { ParsedDeepLink, ParsedMcpOAuthLink, ParsedSsoLink } from "./deep-link.js";
 import {
   extractDeepLinkFromArgv,
+  extractMcpOAuthLinkFromArgv,
   extractSsoLinkFromArgv,
   navigateWindowToDeepLink,
   parseDeepLink,
+  parseMcpOAuthLink,
   parseSsoLink,
 } from "./deep-link.js";
+import { openServerUrls, windowForServer } from "./server-windows.js";
 
 /** The window a duplicate launch raises: setup while onboarding, main after. */
 export function secondInstanceWindow(
@@ -32,12 +36,17 @@ export function registerDeepLinkHandlers(
     isOpening,
     reopen,
     onSsoLink,
+    onClosedPageServer,
+    onMcpOAuthLink,
   }: {
     initialArgv: readonly string[];
     isOpening: () => boolean;
     reopen: () => void;
+    onClosedPageServer: (link: ParsedDeepLink) => void;
     /** A sign-in the browser finished. Only an attempt already waiting for it takes it. */
     onSsoLink: (link: ParsedSsoLink) => void;
+    /** An MCP OAuth sign-in the browser finished. Only an attempt already waiting for it takes it. */
+    onMcpOAuthLink?: (link: ParsedMcpOAuthLink) => void;
   },
 ) {
   let pending = extractDeepLinkFromArgv(initialArgv);
@@ -46,12 +55,29 @@ export function registerDeepLinkHandlers(
   // The browser was in front; nothing of the link waits for a window, so the handover is immediate.
   function returnSso(link: ParsedSsoLink) {
     if (desktop.quitting) return;
-    revealWindow();
     onSsoLink(link);
+  }
+
+  function returnMcpOAuth(link: ParsedMcpOAuthLink) {
+    if (desktop.quitting) return;
+    onMcpOAuthLink?.(link);
   }
 
   function applyPending() {
     if (pending === null || !startupReady || desktop.quitting || isOpening()) return;
+    if (pending.pageServer) {
+      // A page can select an already-open server, never supply a navigation origin.
+      const key = pending.pageServer;
+      const url = openServerUrls().find((origin) => sessionPartitionForServerUrl(origin) === key);
+      const owner = url && windowForServer(url);
+      const page = pending;
+      pending = null;
+      if (!owner) return onClosedPageServer(page);
+      if (!navigateWindowToDeepLink(owner, page, url)) return;
+      if (owner === desktop.mainWindow) clearTimeout(desktop.warmWindowTimer);
+      revealSecondInstanceWindow(owner);
+      return;
+    }
     const win = secondInstanceWindow(desktop.setupWindow, desktop.mainWindow);
     if (win === null || win === desktop.setupWindow) return;
     if (navigateWindowToDeepLink(win, pending, desktop.currentTargetUrl)) pending = null;
@@ -67,6 +93,11 @@ export function registerDeepLinkHandlers(
 
   function receive(link: ParsedDeepLink | null) {
     if (desktop.quitting) return;
+    if (link?.pageServer) {
+      pending = link;
+      applyPending();
+      return;
+    }
     const revealed = revealWindow();
     if (link === null) return;
     pending = link;
@@ -77,13 +108,23 @@ export function registerDeepLinkHandlers(
   app.on("second-instance", (_event, argv) => {
     const sso = extractSsoLinkFromArgv(argv);
     if (sso !== null) returnSso(sso);
-    else receive(extractDeepLinkFromArgv(argv));
+    else {
+      const mcpOAuth = extractMcpOAuthLinkFromArgv(argv);
+      if (mcpOAuth !== null) returnMcpOAuth(mcpOAuth);
+      else receive(extractDeepLinkFromArgv(argv));
+    }
   });
   app.on("open-url", (event, url) => {
     const sso = parseSsoLink(url);
     if (sso !== null) {
       event.preventDefault();
       returnSso(sso);
+      return;
+    }
+    const mcpOAuth = parseMcpOAuthLink(url);
+    if (mcpOAuth !== null) {
+      event.preventDefault();
+      returnMcpOAuth(mcpOAuth);
       return;
     }
     const link = parseDeepLink(url);

@@ -45,6 +45,7 @@ describe("built-in tool bridge", () => {
       "attach_file",
       "connect_app",
       "find_tool",
+      "handoff_to_bot",
       "list_files",
       "message_bot",
       "message_user",
@@ -90,10 +91,11 @@ describe("built-in tool bridge", () => {
     // suggestions; attach_file says to read a file the bot did not make before sending it; with
     // create_child_routine offered, schedule_create says a job in a teammate's area goes on that
     // teammate; find_tool's name index lists show_products; a watch can wait for a product page's
-    // restock; the skill tools carry the create, patch, file and delete shapes in one tool, which
-    // is what the bytes over main's budget pay for: the two write tools it replaces, plus the
-    // file operations.
-    expect(definitionBytes(listed)).toBeLessThanOrEqual(40_982);
+    // restock; handoff_to_bot is listed for a bot that can work in a group, where it is the only
+    // way to start a teammate's turn; the skill tools carry the create, patch, file and delete
+    // shapes in one tool, which is what the bytes over main's budget pay for: the two write tools
+    // it replaces, plus the file operations.
+    expect(definitionBytes(listed)).toBeLessThanOrEqual(42_238);
     expect(deferred.map((tool) => tool.name)).toEqual(
       expect.arrayContaining([
         "render_plot",
@@ -103,6 +105,19 @@ describe("built-in tool bridge", () => {
         "scratchpad_add",
       ]),
     );
+  });
+
+  it("lists the handoff in a group, where it is the only way to start a teammate's turn", () => {
+    const { listed } = partitionTools(
+      selectBuiltinToolsForRun({
+        graphicalToolsAllowed: false,
+        groupId: "group-1",
+        trigger: "user",
+        semanticMemoryEnabled: false,
+        messagingChannelRun: false,
+      }),
+    );
+    expect(listed.map((tool) => tool.name)).toContain("handoff_to_bot");
   });
 
   it("names only real built-ins as core", () => {

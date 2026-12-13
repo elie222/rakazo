@@ -2,6 +2,7 @@ import { oc } from "@orpc/contract";
 import * as z from "zod";
 import { ApiKeyNameSchema, ApiKeySchema, CreatedApiKeySchema } from "../bot-access/bot-access.js";
 import { BotAvatarSetSchema } from "../bots/bot-avatar.js";
+import { FEEDBACK_DESCRIPTION_MAX_LENGTH, FEEDBACK_KINDS } from "../bots/builtin-tools.js";
 import { Id } from "../ids.js";
 import { LabFeatureSchema } from "../labs.js";
 import { botId } from "../rpc/inputs.js";
@@ -56,6 +57,7 @@ export const accountRpc = {
           version: z.string(),
           keys: z.array(z.string()).min(1).max(200),
           pageId: z.string().optional(),
+          routineId: z.string().optional(),
           /** The settings copy the reviewed recipients came from, as in `status`. */
           settingsScope: SettingsScopeSchema.optional(),
         }),
@@ -78,6 +80,16 @@ export const accountRpc = {
   },
   health: oc.output(z.object({ ok: z.literal(true), version: z.string() })),
   me: oc.output(MeSchema),
+  feedback: {
+    submit: oc
+      .input(
+        z.object({
+          kind: z.enum(FEEDBACK_KINDS),
+          description: z.string().trim().min(1).max(FEEDBACK_DESCRIPTION_MAX_LENGTH),
+        }),
+      )
+      .output(z.object({ id: Id })),
+  },
   preferences: {
     update: oc
       .input(
