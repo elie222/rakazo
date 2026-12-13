@@ -436,9 +436,13 @@ export function modelsRoutes(ctx: RouterContext) {
           throw probeRefusal(error, input);
         }
       }),
-      refreshCliModels: authed.models.refreshCliModels.handler(({ context, input }) =>
-        refreshCliModels(deps, context.actor, input, context.signal),
-      ),
+      refreshCliModels: authed.models.refreshCliModels.handler(async ({ context, input }) => {
+        try {
+          return await refreshCliModels(deps, context.actor, input, context.signal);
+        } catch (error) {
+          throw secretStoreOutage(error);
+        }
+      }),
       probeCli: authed.models.probeCli.handler(async ({ context, input }) => {
         try {
           return await probePersonalCliModels(

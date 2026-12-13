@@ -35,7 +35,7 @@ function fixture(profileId = "original", lockedModels = ["retired"]) {
     secret: { findFirst: async () => ({ ciphertext: snapshot(profileId, lockedModels) }), update },
   };
   const bots = vi.fn(async () => [
-    { name: "Shared", modelId: "retired", modelCredentialId: "foreign" },
+    { name: "Shared", modelId: "retired", modelCredentialId: "foreign", routines: [] },
   ]);
   const held = vi.fn(async () => []);
   const prisma = {

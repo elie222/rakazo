@@ -18,7 +18,10 @@ import { currentDbContext } from "@rakazo/db";
 import { createLogger, createTestSink, installLogger } from "@rakazo/logging";
 import { describe, expect, it, vi } from "vitest";
 import { ownerProfileDirectory } from "../../cli-models/owner-cli-profile.js";
-import { ownerCliCleanupJob } from "../../cli-models/personal-cli-connections.js";
+import {
+  finishOwnerCliCleanup,
+  ownerCliCleanupJob,
+} from "../../cli-models/personal-cli-connections.js";
 import type * as ComputerControl from "../../computers/screens/computer-control.js";
 import { expireComputerControl } from "../../computers/screens/computer-control.js";
 import {
@@ -104,7 +107,11 @@ it.skipIf(process.platform !== "linux")(
     const work = await mkdtemp(join(tmpdir(), "cli-cleanup-"));
     const root = join(work, "profiles");
     const offline = join(work, "offline");
-    const profile = { provider: "test-cli", userId: "test-owner", profileId: "retired" };
+    const profile = {
+      provider: "test-cli",
+      userId: "test-owner",
+      profileId: "00000000-0000-4000-8000-000000000002",
+    };
     const retired = ownerProfileDirectory(
       root,
       profile.provider,
@@ -113,9 +120,12 @@ it.skipIf(process.platform !== "linux")(
     );
     const current = ownerProfileDirectory(root, profile.provider, profile.userId, "current");
     const user = { findUnique: vi.fn().mockResolvedValue(null) };
-    const cleanup = createBackgroundJobHandlers({
+    const handlers = createBackgroundJobHandlers({
       prisma: { user, userModelCredential: { findFirst: async () => null } },
-    } as unknown as Parameters<typeof createBackgroundJobHandlers>[0])["cli.profile.cleanup"];
+    } as unknown as Parameters<typeof createBackgroundJobHandlers>[0]);
+    const cleanup = handlers["cli.profile.cleanup"];
+    const queue = new InMemoryJobQueue();
+    vi.useFakeTimers({ toFake: ["Date"] });
     const account = { deletedUserId: profile.userId };
     vi.stubEnv("RAKAZO_CLI_PROFILE_ROOT", root);
     try {
@@ -125,6 +135,11 @@ it.skipIf(process.platform !== "linux")(
       await mkdir(current, { recursive: true });
       await writeFile(join(retired, "login"), "fake login");
       await rename(root, offline);
+      await queue.start(handlers);
+      const job = ownerCliCleanupJob(profile.provider, profile.userId, profile.profileId);
+      await queue.enqueue(job);
+      await finishOwnerCliCleanup(queue, job);
+      await queue.awaitIdle();
       await expect(cleanup(profile, undefined, { number: 25, max: 25 })).rejects.toMatchObject({
         held: true,
       });
@@ -137,18 +152,23 @@ it.skipIf(process.platform !== "linux")(
       expect((await stat(retired)).isDirectory()).toBe(true);
       await rename(root, join(work, "stale"));
       await rename(offline, root);
-      await expect(cleanup(profile)).resolves.toBeUndefined();
+      vi.setSystemTime(Date.now() + 10 * 60_000);
+      await queue.awaitIdle();
+      await expect(stat(retired)).rejects.toMatchObject({ code: "ENOENT" });
+      expect(queue.failureCounts()).toEqual([]);
+      expect(queue.keyedJob(job.replaceKey)).toBeUndefined();
       // A retry after removal but before job acknowledgement is idempotent.
       await expect(cleanup(profile)).resolves.toBeUndefined();
       user.findUnique.mockResolvedValue({ id: profile.userId });
       await expect(cleanup(account)).rejects.toThrow("CLI owner has not been deleted");
-      await expect(stat(retired)).rejects.toMatchObject({ code: "ENOENT" });
       expect((await stat(current)).isDirectory()).toBe(true);
       user.findUnique.mockResolvedValue(null);
       await expect(cleanup(account)).resolves.toBeUndefined();
       await expect(stat(current)).rejects.toMatchObject({ code: "ENOENT" });
       await expect(cleanup(account)).resolves.toBeUndefined();
     } finally {
+      await queue.close();
+      vi.useRealTimers();
       vi.unstubAllEnvs();
       await rm(work, { recursive: true, force: true });
     }

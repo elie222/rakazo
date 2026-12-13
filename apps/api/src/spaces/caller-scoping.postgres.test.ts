@@ -95,6 +95,87 @@ describePostgres("caller and tenant scoping (PostgreSQL)", () => {
       data: { userId, spaceId, kind: spaceId ? "mcp" : "model", ciphertext: randomUUID() },
     });
 
+  it("reports only visible bots and the member's routines inheriting a lost main model", async () => {
+    const { defaultSpaceId: spaceId } = await createOrganizationForUser(system, {
+      userId: userA,
+      name: "Plans",
+    });
+    const actor = { ...actorA, spaceId };
+    const member = { spaceId, userId: userA };
+    const provider = "fixture-cli";
+    const { id: credentialId } = await system.userModelCredential.create({
+      data: { userId: userA, provider, label: "Fixture", secretId: (await secret(userA, null)).id },
+    });
+    const primary = {
+      userId: userA,
+      role: "main",
+      position: 0,
+      provider,
+      credentialId,
+      modelId: "old",
+    };
+    await system.userModelRoleChoice.create({ data: primary });
+    await system.spaceMember.update({
+      where: { spaceId_userId: member },
+      data: { role: "member" },
+    });
+    const sharedBot = await bot(spaceId, userB, { name: "Shared" });
+    await bot(spaceId, userB, { name: "Restricted", access: "selected" });
+    await bot(spaceId, userA, { name: "Archived", archivedAt: new Date() });
+    await bot(spaceId, userA, { name: "Pinned", ...TEXT_ONLY });
+    const routine = { ...member, botId: sharedBot.id, prompt: "fixture", crons: [] };
+    await system.routine.createMany({
+      data: [
+        { ...routine, name: "Daily" },
+        { ...routine, name: "Other member", userId: userB },
+        { ...routine, name: "Independent", ...TEXT_ONLY },
+      ],
+    });
+    const deps = {
+      prisma: runtime.prisma,
+      secrets: {
+        put: async (ciphertext: string) => ({ ciphertext }),
+        load: async () =>
+          JSON.stringify({ kind: "cli", profileId: "fixture", enabledModelIds: ["old"] }),
+      },
+    } as unknown as RouterDeps;
+    const refresh = () =>
+      runAsTenant(
+        actor,
+        async () =>
+          (
+            await refreshCliModels(
+              deps,
+              actor,
+              { provider, credentialId },
+              undefined,
+              async () => ({ models: [] }),
+            )
+          ).affectedNames,
+      );
+    const account = "Account · main model";
+    expect.soft(await refresh()).toEqual([account, "Daily", "Shared"]);
+    await system.spacePolicy.create({ data: { spaceId, ...TEXT_ONLY } });
+    expect.soft(await refresh()).toEqual([account]);
+    await system.spacePolicy.delete({ where: { spaceId } });
+    await system.spaceSettingOverride.create({ data: { ...member, setting: "models" } });
+    expect.soft(await refresh()).toEqual([account]);
+    await system.spaceModelRoleChoice.create({ data: { ...primary, spaceId } });
+    const local = "Plans · main model";
+    expect.soft(await refresh()).toEqual([account, "Daily", local, "Shared"]);
+    await system.spaceMember.update({
+      where: { spaceId_userId: member },
+      data: {
+        organizationModelConnectionId: "team",
+        organizationModelProvider: "other",
+        organizationModelId: "kept",
+      },
+    });
+    expect.soft(await refresh()).toEqual([account, local]);
+    await system.userModelCredential.delete({ where: { id: credentialId } });
+    await system.organization.delete({ where: { id: spaceId } });
+  });
+
   it("checks unbound and teammate-preferred bots against the member's remaining CLI profiles", async () => {
     const { defaultSpaceId } = await createOrganizationForUser(system, {
       userId: userA,

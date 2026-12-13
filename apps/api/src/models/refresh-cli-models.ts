@@ -9,6 +9,7 @@ import {
 } from "@rakazo/adapters";
 import type { Actor, SettingsScope } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
+import type { Prisma } from "@rakazo/db";
 import { accountPreferencesChangesScope, runAsSystem } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { modelBotVisibility } from "../bots/model-pins.js";
@@ -89,6 +90,7 @@ export async function refreshCliModels(
     OR: [{ credentialId }, { credentialId: null }],
   };
   const roleSelect = { role: true, position: true, modelId: true, credentialId: true } as const;
+  const override = { setting: "models" };
   const [bots, routines, accountRoles, spaceRoles] = await runAsSystem(
     "list member's affected model assignments",
     () =>
@@ -121,9 +123,12 @@ export async function refreshCliModels(
         deps.prisma.spaceModelRoleChoice.findMany({
           where: {
             ...roleWhere,
-            spaceMember: { settingOverrides: { some: { setting: "models" } } },
+            spaceMember: { settingOverrides: { some: override } },
           },
-          select: { ...roleSelect, spaceMember: { select: { space: { select: { name: true } } } } },
+          select: {
+            ...roleSelect,
+            spaceMember: { select: { space: { select: { id: true, name: true } } } },
+          },
         }),
       ]),
   );
@@ -155,12 +160,21 @@ export async function refreshCliModels(
         : await usesConnection(routine.modelId);
     if (affected) names.add(routine.name);
   }
-  for (const choice of [...spaceRoles, ...accountRoles]) {
+  const lostMain: Prisma.SpaceMemberWhereInput[] = [];
+  for (const choice of [
+    ...spaceRoles,
+    ...accountRoles.map((row) => ({ ...row, spaceMember: null })),
+  ]) {
     if (!(await usesConnection(choice.modelId, choice.credentialId))) continue;
-    const scope =
-      "spaceMember" in choice
-        ? (choice as (typeof spaceRoles)[number]).spaceMember.space.name
-        : "Account";
+    const space = choice.spaceMember?.space;
+    const scope = space?.name ?? "Account";
+    if (choice.role === "main" && choice.position === 0) {
+      lostMain.push(
+        space
+          ? { spaceId: space.id, settingOverrides: { some: override } }
+          : { settingOverrides: { none: override } },
+      );
+    }
     const purpose =
       choice.role === "approval"
         ? "approval model"
@@ -168,6 +182,33 @@ export async function refreshCliModels(
           ? "computer model"
           : "main model";
     names.add(`${scope} · ${purpose}${choice.position ? ` (backup ${choice.position})` : ""}`);
+  }
+  if (lostMain.length) {
+    const unpinned = { modelProvider: null, modelId: null };
+    const followers = await runAsSystem(
+      "list visible bots inheriting the member's main model",
+      () =>
+        deps.prisma.bot.findMany({
+          where: {
+            ...visibleBot,
+            ...unpinned,
+            space: {
+              ...withoutModelLock,
+              memberships: {
+                some: { userId: actor.userId, organizationModelConnectionId: null, OR: lostMain },
+              },
+            },
+          },
+          select: {
+            name: true,
+            routines: { where: { userId: actor.userId, ...unpinned }, select: { name: true } },
+          },
+        }),
+    );
+    for (const bot of followers) {
+      names.add(bot.name);
+      for (const routine of bot.routines) names.add(routine.name);
+    }
   }
   // Refresh only the snapshot. Reconnecting would rotate the secret, reorder preferences
   // and repair the main role before the member could see which choices need attention.

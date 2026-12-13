@@ -9,7 +9,7 @@ import type {
   JobWorkerHost,
   QueuedAhead,
 } from "@rakazo/adapter-kit";
-import { dispatchBackgroundJob } from "@rakazo/adapter-kit";
+import { dispatchBackgroundJob, jobDeferral, RetryJobLaterError } from "@rakazo/adapter-kit";
 import { runAsSystem } from "@rakazo/db";
 import { runCorrelatedJob, unwrapJobPayload, wrapJobPayload } from "@rakazo/logging";
 import type { OrderedJob } from "./named-queue-order.js";
@@ -260,9 +260,16 @@ export class InMemoryJobQueue implements JobPublisher, JobQueueOrder, JobWorkerH
       name: job.name,
       payload: unpacked.payload,
       correlation: unpacked.correlation,
-      // Nothing here retries a failed job, so every try is the last one.
+      deferral: jobDeferral,
+      // Failures are final. A held job hasn't used its attempt yet.
       run: () => dispatchJob(handlers, job.name, unpacked.payload, undefined, LAST_ATTEMPT),
-    }).catch(() => {
+    }).catch((error: unknown) => {
+      if (error instanceof RetryJobLaterError && error.held) {
+        // Keep its queue position, but never displace a newer job or restart a closing queue.
+        if (!this.closing && !this.existingJob(job.replaceKey))
+          this.schedule({ ...job, availableAt: new Date(Date.now() + error.delayMs) });
+        return;
+      }
       this.failures.set(job.name, (this.failures.get(job.name) ?? 0) + 1);
     });
     this.active.add(active);

@@ -5,6 +5,7 @@ import {
   messagingInboundSettleJob,
   messagingSendJob,
   messagingSendJobKey,
+  RetryJobLaterError,
 } from "@rakazo/adapter-kit";
 import type { Deferred } from "@rakazo/core/test-async";
 import { deferred } from "@rakazo/core/test-async";
@@ -87,6 +88,30 @@ describe("InMemoryJobQueue", () => {
     expect(JSON.stringify(counts)).not.toContain("fixture-private");
     counts[0]!.count = 99;
     expect(queue.failureCounts()[0]!.count).toBe(2);
+    await queue.close();
+  });
+
+  it("keeps a newer keyed job when the running one asks to wait", async () => {
+    vi.useFakeTimers();
+    const queue = new InMemoryJobQueue();
+    const target = handlers();
+    const replaceKey = "run:fixture";
+    const replacement = { name: "run.continue", payload: { runId: "new" }, replaceKey } as const;
+    vi.mocked(target["run.continue"]).mockImplementationOnce(async () => {
+      await queue.enqueue({ ...replacement, availableAt: new Date(Date.now() + 2_000) });
+      throw new RetryJobLaterError(1_000, { held: true });
+    });
+    await queue.start(target);
+    await queue.enqueue({ ...replacement, payload: { runId: "old" } });
+    await queue.awaitIdle();
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(target["run.continue"]).toHaveBeenCalledTimes(2);
+    expect(target["run.continue"]).toHaveBeenLastCalledWith(
+      replacement.payload,
+      undefined,
+      LAST_ATTEMPT,
+    );
+    expect(queue.failureCounts()).toEqual([]);
     await queue.close();
   });
 
