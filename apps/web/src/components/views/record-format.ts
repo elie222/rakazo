@@ -1,4 +1,5 @@
 import type { CollectionField, CollectionRecord } from "@rakazo/contracts";
+import { localDayOfIso } from "@rakazo/core";
 
 export function collectionRecordTitle(
   fields: readonly CollectionField[],
@@ -56,14 +57,16 @@ export function formatFieldValue(
 }
 
 export function parseFieldDate(value: string): Date | null {
-  const dateOnly = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value.trim());
-  if (dateOnly) {
-    const [year, month, day] = dateOnly.slice(1).map(Number) as [number, number, number];
+  const day = localDayOfIso(value);
+  if (day) {
+    const [year, month, date] = day.split("-").map(Number) as [number, number, number];
     const local = new Date(1970, 0, 1);
     // setFullYear keeps years 0-99 as given; the Date constructor maps them to 1900-1999.
-    local.setFullYear(year, month - 1, day);
-    return local.getMonth() === month - 1 && local.getDate() === day ? local : null;
+    local.setFullYear(year, month - 1, date);
+    return local;
   }
+  // An ISO value localDayOfIso rejected is not a real date; other text is read as Date reads it.
+  if (/^\d{4}-\d{2}-\d{2}/.test(value.trim())) return null;
   const parsed = new Date(value);
   return Number.isNaN(parsed.getTime()) ? null : parsed;
 }

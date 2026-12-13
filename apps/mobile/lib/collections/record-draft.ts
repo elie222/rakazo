@@ -1,6 +1,6 @@
 import type { CollectionField } from "@rakazo/contracts";
+import { localDayOfIso } from "@rakazo/core";
 import { isValidCalendarDay } from "../calendar/calendar-event-draft";
-import { dayOfLocalDate } from "../native/calendar-day";
 
 type RecordDraft = {
   values: Record<string, unknown>;
@@ -28,11 +28,12 @@ function isFreeformMultiSelect(field: CollectionField): boolean {
   return field.type === "multi_select" && (!field.options || field.options.length === 0);
 }
 
-/** Reads a stored date, which may be a full date-time, as the viewer's calendar day. */
-export function recordDateDay(raw: string): string {
-  if (/^\d{4}-\d{2}-\d{2}$/.test(raw.trim())) return raw.trim();
-  const parsed = new Date(raw);
-  return Number.isNaN(parsed.getTime()) ? raw.slice(0, 10) : dayOfLocalDate(parsed);
+/**
+ * Reads a stored date, which may be a full date-time, as the viewer's calendar day. Text that is
+ * not a real date keeps its first ten characters, so validation flags it without hiding it.
+ */
+function recordDateDay(raw: string): string {
+  return localDayOfIso(raw) ?? raw.trim().slice(0, 10);
 }
 
 /** Initializes a record draft from an existing record (keeping numbers and free-form lists as editable text). */

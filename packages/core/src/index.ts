@@ -153,6 +153,7 @@ export * from "./primitives/text-hash.js";
 export {
   formatShortHistoryDate,
   isEndOfZonedDay,
+  localDayOfIso,
   validTimezoneOrUtc,
   wallClock,
   zonedDateTime,
