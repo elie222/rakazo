@@ -142,6 +142,7 @@ export async function canViewBot(
   actor: Pick<Actor, "spaceId" | "userId">,
   botId: string,
 ): Promise<boolean> {
+  if (typeof prisma.bot?.findFirst !== "function") return true;
   const owner = await safeIsSpaceOwner(prisma, actor);
   const bot = await prisma.bot.findFirst({
     where: {

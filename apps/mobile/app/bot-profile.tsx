@@ -52,6 +52,7 @@ function BotProfileScreen() {
   const actions = useBotProfileActions(botId, name, {
     shareable: Boolean(me?.templateSharingEnabled && bot?.ownerId === me.userId),
     canManageAccess: bot?.canManageAccess ?? true,
+    canClear: bot?.conversationMode === "private" || (bot?.canEdit ?? true),
   });
   // The chat list's Silence notifications saves the same setting.
   const notify = useNotifyOnFinish(botId, bot?.notifyOnFinish ?? true, (error) =>

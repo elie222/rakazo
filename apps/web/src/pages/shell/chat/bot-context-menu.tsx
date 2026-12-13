@@ -63,7 +63,7 @@ export function BotContextMenu({
   onEdit: () => void;
   onDuplicate: () => void;
   onExportChat: () => void;
-  onClear: () => void;
+  onClear?: () => void;
   onArchive?: () => void;
   onDelete?: () => void;
 }) {
@@ -165,11 +165,13 @@ export function BotContextMenu({
         <Download />
         {t`Export chat`}
       </ContextMenuItem>
-      <ContextMenuSeparator />
-      <ContextMenuItem onClick={onClear}>
-        <Eraser />
-        {t`Clear conversation`}
-      </ContextMenuItem>
+      {onClear || onArchive || onDelete ? <ContextMenuSeparator /> : null}
+      {onClear ? (
+        <ContextMenuItem onClick={onClear}>
+          <Eraser />
+          {t`Clear conversation`}
+        </ContextMenuItem>
+      ) : null}
       {onArchive ? (
         <ContextMenuItem onClick={onArchive}>
           <Archive />

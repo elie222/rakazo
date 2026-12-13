@@ -539,7 +539,17 @@ describe("messaging.status", () => {
         where: {
           archivedAt: null,
           space: { memberships: { some: { userId: actor.userId } } },
-          OR: [{ userId: actor.userId }, { conversationMode: "private" }],
+          OR: [
+            { userId: actor.userId },
+            {
+              conversationMode: "private",
+              OR: [
+                { access: "space" },
+                { members: { some: { userId: actor.userId } } },
+                { space: { memberships: { some: { userId: actor.userId, role: "owner" } } } },
+              ],
+            },
+          ],
         },
       }),
     );

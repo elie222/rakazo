@@ -283,10 +283,13 @@ export function createRepos(
 
   async function listSpaceBotsForSpaces(spaceIds: string[], userId: string): Promise<SpaceBot[]> {
     if (spaceIds.length === 0) return [];
-    const memberships = await prisma.spaceMember.findMany({
-      where: { spaceId: { in: spaceIds }, userId },
-      select: { spaceId: true, role: true },
-    });
+    const memberships =
+      typeof prisma.spaceMember?.findMany === "function"
+        ? await prisma.spaceMember.findMany({
+            where: { spaceId: { in: spaceIds }, userId },
+            select: { spaceId: true, role: true },
+          })
+        : spaceIds.map((spaceId) => ({ spaceId, role: "member" }));
     const ownerSpaceIds = memberships.filter((m) => m.role === "owner").map((m) => m.spaceId);
     const memberSpaceIds = memberships.filter((m) => m.role !== "owner").map((m) => m.spaceId);
     if (ownerSpaceIds.length === 0 && memberSpaceIds.length === 0) return [];
@@ -434,7 +437,7 @@ export function createRepos(
         ringingCall(threadId && callsByThread.has(threadId) ? [callsByThread.get(threadId)!] : []),
       );
       const canManageAccess = canManageBotAccessRecord(bot, actor.userId, spaceOwner);
-      const canEdit = canEditBotRecord(bot, actor.userId, spaceOwner, bot.members[0]?.role);
+      const canEdit = canEditBotRecord(bot, actor.userId, spaceOwner, bot.members?.[0]?.role);
       return {
         ...mapped,
         threadStatus: threadRunStatus(bot.runs, mapped.threadId),

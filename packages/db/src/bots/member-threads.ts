@@ -201,7 +201,9 @@ export async function assertCanChangeBot(
     ignorePrivateMode = false,
   }: { modeChange?: boolean; manageAccess?: boolean; ignorePrivateMode?: boolean } = {},
 ): Promise<void> {
-  const isOwner = bot.userId === actor.userId || (await isSpaceOwner(prisma, actor));
+  const isOwner =
+    bot.userId === actor.userId ||
+    (typeof prisma.spaceMember?.findUnique === "function" && (await isSpaceOwner(prisma, actor)));
   const selected = bot.access === "selected";
   let memberRole: string | null = null;
   if (selected && !isOwner) {

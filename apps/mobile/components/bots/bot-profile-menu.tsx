@@ -28,7 +28,7 @@ import { BotProfileMenu, botActionsMenuItem } from "./bot-actions-menu";
 export function useBotProfileActions(
   botId: string,
   name: string,
-  { shareable = false, canManageAccess = true } = {},
+  { shareable = false, canManageAccess = true, canClear = true } = {},
 ): BotProfileAction[] {
   const { t } = useLingui();
   const router = useRouter();
@@ -96,13 +96,17 @@ export function useBotProfileActions(
         ]
       : []),
     // Destructive actions sit together at the end.
-    {
-      id: "clear",
-      text: t`Clear conversation`,
-      icon: "eraser",
-      destructive: true,
-      onPress: () => confirmClearConversation(botId),
-    },
+    ...(canClear
+      ? [
+          {
+            id: "clear",
+            text: t`Clear conversation`,
+            icon: "eraser",
+            destructive: true,
+            onPress: () => confirmClearConversation(botId),
+          } satisfies BotProfileAction,
+        ]
+      : []),
     ...(canManageAccess
       ? [
           {

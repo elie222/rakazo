@@ -208,10 +208,14 @@ export function ChatContextMenu({
             toast.error(errorText(error, t`Could not export chat`), { id: toastId }),
           );
       }}
-      onClear={() => {
-        dialogs.setClearTarget(target);
-        onClose();
-      }}
+      onClear={
+        !bot || bot.conversationMode === "private" || (bot.canEdit ?? true)
+          ? () => {
+              dialogs.setClearTarget(target);
+              onClose();
+            }
+          : undefined
+      }
       onArchive={
         !bot || (bot.canManageAccess ?? true)
           ? () => {
