@@ -683,7 +683,12 @@ async function loadModelSecret(
   secretId: string,
   reads?: CatalogReads,
 ): Promise<StoredModelSecret | undefined> {
-  const secret = await loadStoredModelSecret(prisma, secretStore, userId, secretId, reads);
+  return parsedModelSecret(
+    await loadStoredModelSecret(prisma, secretStore, userId, secretId, reads),
+  );
+}
+
+function parsedModelSecret(secret: LoadedModelSecret) {
   if (secret.status !== "loaded") return undefined;
   try {
     return parseModelSecret(secret.plaintext);
@@ -703,6 +708,8 @@ export type ConnectedModelResolution = {
   reads?: CatalogReads;
   /** Already read by the settings picker, keyed by the account's secret row. */
   displayDetails?: (secretId: string) => Promise<StoredModelSecret | ModelDisplay | undefined>;
+  /** A reconnect can recheck credentials against a snapshot without calling the store in a transaction. */
+  readSecret?: (secretId: string) => Promise<LoadedModelSecret>;
   /** Preview a connection save using the same runtime selection. */
   replacement?: { credentialId: string; secret: StoredModelSecret; defaultModel?: string | null };
 };
@@ -738,9 +745,16 @@ export async function findConnectedModelCredential(
   }
   const readDetails = (credential: { id: string; secretId: string }) => {
     if (resolution.displayDetails) return resolution.displayDetails(credential.secretId);
-    return credential.id === replacement?.credentialId
-      ? Promise.resolve(replacement.secret)
-      : loadModelSecret(prisma, secretStore, actor.userId, credential.secretId, resolution.reads);
+    if (credential.id === replacement?.credentialId) return Promise.resolve(replacement.secret);
+    if (resolution.readSecret)
+      return resolution.readSecret(credential.secretId).then(parsedModelSecret);
+    return loadModelSecret(
+      prisma,
+      secretStore,
+      actor.userId,
+      credential.secretId,
+      resolution.reads,
+    );
   };
   const enabledModels = async (credential: { id: string; secretId: string }) => {
     const secret = await readDetails(credential);

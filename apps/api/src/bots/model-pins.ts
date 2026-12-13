@@ -1,5 +1,9 @@
 import { ORPCError } from "@orpc/server";
-import type { CodexLiveCatalog, parseModelSecret } from "@rakazo/adapters";
+import type {
+  CodexLiveCatalog,
+  ConnectedModelResolution,
+  parseModelSecret,
+} from "@rakazo/adapters";
 import {
   assertModelProviderAllowed,
   assertPersonalCliAvailable,
@@ -126,6 +130,7 @@ export async function assertNoDanglingModelPins(
   actorDefault: string,
   replacingMainDefault?: { spaceId: string | null },
   tx?: Prisma.TransactionClient,
+  readSecret?: ConnectedModelResolution["readSecret"],
 ) {
   const provider = connection.provider ?? OPENAI_COMPATIBLE_PROVIDER_ID;
   const stored =
@@ -171,7 +176,7 @@ export async function assertNoDanglingModelPins(
       actor,
       provider,
       row.modelId,
-      { replacement: { credentialId: connection.id, secret, defaultModel } },
+      { readSecret, replacement: { credentialId: connection.id, secret, defaultModel } },
     );
     // A stale unbound CLI choice may already be unavailable on every account.
     // Reconnecting an unrelated login must not require repairing it first.
@@ -182,6 +187,7 @@ export async function assertNoDanglingModelPins(
         actor,
         provider,
         row.modelId,
+        { readSecret },
       );
       if (!current) continue;
     }

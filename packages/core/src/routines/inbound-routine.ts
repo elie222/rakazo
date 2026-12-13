@@ -3,7 +3,7 @@ import type {
   RoutineEventFilters,
   RoutineEventTrigger,
 } from "@rakazo/contracts";
-import { ROUTINE_EVENT_WHOLE_FIELDS } from "@rakazo/contracts";
+import { canonicalPiProviderId, ROUTINE_EVENT_WHOLE_FIELDS } from "@rakazo/contracts";
 
 export type InboundRoutine = { name: string; prompt: string };
 
@@ -19,7 +19,9 @@ export function groupByRoutineModel<
   for (const item of items) {
     const { modelProvider, modelId, thinkingLevel } = item;
     const key =
-      modelProvider && modelId ? JSON.stringify([modelProvider, modelId, thinkingLevel]) : "";
+      modelProvider && modelId
+        ? JSON.stringify([canonicalPiProviderId(modelProvider), modelId, thinkingLevel])
+        : "";
     const group = groups.get(key);
     if (group) group.push(item);
     else groups.set(key, [item]);

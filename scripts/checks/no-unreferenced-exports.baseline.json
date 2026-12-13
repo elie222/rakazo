@@ -352,7 +352,6 @@
   "packages/adapters/src/models/model-credential-refresh.ts:persistStoredModelSecret",
   "packages/adapters/src/models/model-secret.ts:StoredModelLimits",
   "packages/adapters/src/models/model-selection.ts:BotModelChangeResult",
-  "packages/adapters/src/models/model-selection.ts:LoadedModelSecret",
   "packages/adapters/src/models/model-selection.ts:StoredModelAuthRead",
   "packages/adapters/src/models/model-selection.ts:validateStoredModelAuth",
   "packages/adapters/src/models/model-settings.ts:compatibleModelDefaults",

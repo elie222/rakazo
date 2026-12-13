@@ -1,6 +1,6 @@
 import { ORPCError } from "@orpc/server";
 import { SecretStoreUnavailableError } from "@rakazo/adapter-kit";
-import type { CodexLiveCatalog } from "@rakazo/adapters";
+import type { CodexLiveCatalog, LoadedModelSecret } from "@rakazo/adapters";
 import {
   assertInboundCliReplacement,
   assertInboundMainModel,
@@ -17,6 +17,7 @@ import {
   keptModelSettings,
   listPiCatalog,
   liveCatalogEntry,
+  loadStoredModelSecret,
   modelCredentialDto,
   modelDisplay,
   ownerCliCleanupJob,
@@ -273,6 +274,7 @@ async function assertReconnectModelPins(
   saved: ReturnType<typeof parseModelSecret>,
   modelId: string,
   tx?: Prisma.TransactionClient,
+  snapshots = new Map<string, LoadedModelSecret>(),
 ) {
   const prisma = tx ?? deps.prisma;
   const target = await modelRoleTarget(prisma, actor, input.scope);
@@ -299,6 +301,25 @@ async function assertReconnectModelPins(
     modelId,
     replacingMainDefault,
     tx,
+    async (secretId) => {
+      const cached = snapshots.get(secretId);
+      if (!tx) {
+        if (cached) return cached;
+        const secret = await loadStoredModelSecret(prisma, deps.secrets, actor.userId, secretId);
+        snapshots.set(secretId, secret);
+        return secret;
+      }
+      const current = await tx.secret.findFirst({
+        where: { id: secretId, userId: actor.userId, spaceId: null },
+        select: { ciphertext: true },
+      });
+      if (
+        !cached ||
+        (cached.status === "missing" ? undefined : cached.ciphertext) !== current?.ciphertext
+      )
+        throw new ORPCError("CONFLICT", { message: "Model credentials changed; retry." });
+      return cached;
+    },
   );
 }
 
@@ -447,22 +468,27 @@ export async function persistModelCredential(
 ) {
   const prepared = await prepareModelCredential(deps, actor, input, codexCatalog);
   throwIfAborted(input.signal);
+  // Decrypt only the profiles needed for unbound pins before opening the transaction.
+  // Recheck pins and their source ciphertext on every attempt, including after a retry.
+  const snapshots = new Map<string, LoadedModelSecret>();
+  const checkPins = (tx?: Prisma.TransactionClient) =>
+    input.claimCliProfileId && input.credentialId
+      ? assertReconnectModelPins(
+          deps,
+          actor,
+          input,
+          { id: input.credentialId, provider: input.provider },
+          parseModelSecret(input.plaintext),
+          prepared.defaultModel ?? "",
+          tx,
+          snapshots,
+        )
+      : undefined;
+  await checkPins();
   const result = await withTransactionRetry(() =>
     deps.prisma.$transaction(
       async (tx) => {
-        // A teammate can pin the old model while sign-in finishes. Check the
-        // replacement against the same snapshot on every transaction attempt.
-        if (input.claimCliProfileId && input.credentialId) {
-          await assertReconnectModelPins(
-            deps,
-            actor,
-            input,
-            { id: input.credentialId, provider: input.provider },
-            parseModelSecret(input.plaintext),
-            prepared.defaultModel ?? "",
-            tx,
-          );
-        }
+        await checkPins(tx);
         const saved = await writeModelCredential(tx, actor, input, prepared);
         if (input.claimCliProfileId)
           await deps.jobs.cancelIn(
