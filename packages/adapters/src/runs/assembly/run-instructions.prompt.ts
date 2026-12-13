@@ -425,11 +425,17 @@ export const RAKAZO_PLATFORM_INSTRUCTION =
 
 const CURRENT_TURN_DATA_LABEL = "Current turn data from Rakazo";
 
-export function currentTurnDataPrompt(durableMemory?: string, openScratchpad?: string) {
-  if (!durableMemory && !openScratchpad) return undefined;
+export function currentTurnDataPrompt(
+  durableMemory?: string,
+  openScratchpad?: string,
+  /** In a group: the bot's latest messages with its members, from its own chat. */
+  directMessagesWithGroupMembers: readonly unknown[] = [],
+) {
+  if (!durableMemory && !openScratchpad && !directMessagesWithGroupMembers.length) return undefined;
   return `${CURRENT_TURN_DATA_LABEL} (JSON):\n${JSON.stringify({
     durableMemory: durableMemory ?? null,
     openScratchpad: openScratchpad ?? null,
+    ...(directMessagesWithGroupMembers.length ? { directMessagesWithGroupMembers } : {}),
   })}`;
 }
 

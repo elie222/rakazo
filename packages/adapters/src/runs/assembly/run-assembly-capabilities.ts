@@ -22,6 +22,7 @@ import {
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { createApprovedEffectReplayQueue } from "../../approvals/approval-effect.js";
 import { appendOutsideText, taskPromptIsOutside } from "../../approvals/review-target-sources.js";
+import { loadGroupDirectMessages } from "../../bots/group-direct-messages.js";
 import { loadGroupContext } from "../../bots/group-handoff.js";
 import { USER_CLOUD_AGENT_KEY_PREFIX } from "../../cloud-agents/cloud-agent-factory.js";
 import { recordComputerDisk } from "../../computers/computer-disk.js";
@@ -493,6 +494,11 @@ export async function resolveRunCapabilities(
         Boolean(people),
       )
     : undefined;
+  // Shown only on a person's own turn, as current turn data, so it stays out of the cached prefix.
+  const groupDirectMessages =
+    conversationThread.groupId && (run.trigger === "user" || run.trigger === "follow_up")
+      ? await loadGroupDirectMessages(deps.prisma, conversationThread.groupId, bot.id)
+      : [];
   const chatMember = parts.records.privateMemberUserId;
   const hasMessagingIdentity = (await deps.messaging?.hasIdentity(bot, chatMember)) ?? false;
   const paymentWalletEnabled = deps.paymentWallet
@@ -685,6 +691,7 @@ export async function resolveRunCapabilities(
   );
   return {
     groupContext,
+    groupDirectMessages,
     hasMessagingIdentity,
     paymentWalletEnabled,
     messagingContext,

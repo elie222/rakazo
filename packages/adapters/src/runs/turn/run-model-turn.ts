@@ -133,6 +133,7 @@ function modelTurnRequest(
     disabledBuiltinTools,
     emailInbox,
     groupContext,
+    groupDirectMessages,
     mainRunModel,
     messagingContext,
     ownerStartedRun,
@@ -180,7 +181,17 @@ function modelTurnRequest(
     : undefined;
   // Keep these snapshots on the live turn. Replayed history comes from stored chat messages.
   const turnData = currentTurnDataInPrompt
-    ? currentTurnDataPrompt(redactedMemoryContext, redactedScratchpadContext)
+    ? currentTurnDataPrompt(
+        redactedMemoryContext,
+        redactedScratchpadContext,
+        // The same grant that lets this run search the bot's other chats.
+        ctx.source.myChatsAllowed
+          ? groupDirectMessages.map((message) => ({
+              ...message,
+              text: redactSecrets(message.text, runSecrets),
+            }))
+          : [],
+      )
     : undefined;
   return {
     botId: bot.id,
