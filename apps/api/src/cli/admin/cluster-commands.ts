@@ -36,9 +36,12 @@ import { withAdminSandbox } from "./admin-runtime.js";
 const OPERATOR = "operator";
 const FOLLOW_LOOKBACK = 100n;
 
-/** A bot's name as its owner typed it, with control characters a terminal would act on replaced. */
-function shown(name: string) {
-  return Array.from(name, (char) => {
+/**
+ * Text that came from outside the operator (a bot's name, a host's error) with control
+ * characters a terminal would act on replaced.
+ */
+function shown(text: string) {
+  return Array.from(text, (char) => {
     const code = char.codePointAt(0)!;
     return code < 0x20 || (code >= 0x7f && code < 0xa0) ? "\uFFFD" : char;
   }).join("");
@@ -140,7 +143,7 @@ const clusterHostListCommand: AdminCommand = {
           const hosts = await listSandboxHosts(context.prisma);
           const lines = hosts.map(
             (host) =>
-              `${host.name}\t${host.status}\t${host.supervisorUrl}\t${host.computers} computer(s)${host.lastError ? `\t${host.lastError}` : ""}`,
+              `${host.name}\t${host.status}\t${host.supervisorUrl}\t${host.computers} computer(s)${host.lastError ? `\t${shown(host.lastError)}` : ""}`,
           );
           return result(lines.join("\n") || "No sandbox hosts.", { hosts });
         },
