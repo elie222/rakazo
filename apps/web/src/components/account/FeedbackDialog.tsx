@@ -17,8 +17,10 @@ import {
   ToggleGroupItem,
   toast,
 } from "@rakazo/ui-web";
-import { ExternalLink, Mail } from "lucide-react";
+import { Check, ExternalLink, Mail } from "lucide-react";
 import { useState } from "react";
+import { useCopyText } from "../../lib/copy-text";
+import { desktopBridge } from "../../lib/platform/desktop";
 import { useSave } from "../../lib/query/query";
 
 type FeedbackKind = "feedback" | "bug";
@@ -33,6 +35,8 @@ export function FeedbackDialog({
   onOpenChange: (open: boolean) => void;
 }) {
   const { t } = useLingui();
+  const [copied, copy] = useCopyText();
+  const isDesktop = Boolean(desktopBridge());
   const [kind, setKind] = useState<FeedbackKind>("feedback");
   const [description, setDescription] = useState("");
   const submit = useSave({
@@ -133,14 +137,34 @@ export function FeedbackDialog({
               />
               <Trans>Open a GitHub issue</Trans>
             </a>
-            <a
-              className={`${buttonVariants({ variant: "secondary", size: "lg" })} w-full justify-start gap-2.5`}
-              href={`mailto:${SUPPORT_EMAIL}`}
-            >
-              <Mail aria-hidden="true" className="text-muted-foreground" strokeWidth={1.75} />
-              <Trans>Email us</Trans>
-              <span className="ms-auto text-body-sm text-muted-foreground">{SUPPORT_EMAIL}</span>
-            </a>
+            {isDesktop ? (
+              <Button
+                type="button"
+                variant="secondary"
+                size="lg"
+                className="w-full justify-start gap-2.5"
+                onClick={() => copy(SUPPORT_EMAIL)}
+              >
+                {copied ? (
+                  <Check aria-hidden="true" className="text-muted-foreground" strokeWidth={1.75} />
+                ) : (
+                  <Mail aria-hidden="true" className="text-muted-foreground" strokeWidth={1.75} />
+                )}
+                <Trans>Email us</Trans>
+                <span className="ms-auto text-body-sm text-muted-foreground">
+                  {copied ? <Trans>Copied</Trans> : SUPPORT_EMAIL}
+                </span>
+              </Button>
+            ) : (
+              <a
+                className={`${buttonVariants({ variant: "secondary", size: "lg" })} w-full justify-start gap-2.5`}
+                href={`mailto:${SUPPORT_EMAIL}`}
+              >
+                <Mail aria-hidden="true" className="text-muted-foreground" strokeWidth={1.75} />
+                <Trans>Email us</Trans>
+                <span className="ms-auto text-body-sm text-muted-foreground">{SUPPORT_EMAIL}</span>
+              </a>
+            )}
           </div>
         )}
       </DialogContent>

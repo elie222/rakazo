@@ -46,6 +46,7 @@ vi.mock("@rakazo/ui-web", () => {
       </button>
     ),
     toast: { success: toastSuccess, error: toastError },
+    useCopyText: () => [false, vi.fn()] as const,
   };
 });
 
