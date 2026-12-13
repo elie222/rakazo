@@ -1808,11 +1808,11 @@ describePages("pages", () => {
     expect(stored.versions).toEqual([{ title: "Budget" }]);
   });
 
-  it("pages through pinned then unpinned pages one at a time with no gap or repeat, and finds titles", async () => {
+  it("pages through sidebar-pinned then unpinned pages one at a time with no gap or repeat, and finds titles", async () => {
     const cookie = await signup(app, `pages-walk-${stamp}@rakazo.test`, "Walker");
     const owner = await rpc<{ userId: string; spaceId: string }>(app, cookie, "me");
     const at = (minute: number) => new Date(Date.UTC(2026, 9, 1, 12, minute));
-    const made = async (title: string, updatedAt: Date, pinnedAt: Date | null) =>
+    const made = async (title: string, updatedAt: Date, pinPosition: number | null) =>
       (
         await db().page.create({
           data: {
@@ -1820,35 +1820,42 @@ describePages("pages", () => {
             userId: owner.userId,
             title,
             updatedAt,
-            pinnedAt,
             versions: {
               create: { version: 1, title, source: page(title), code: pageViewerCode(page(title)) },
             },
+            ...(pinPosition === null
+              ? {}
+              : {
+                  sidebarPins: {
+                    create: { spaceId: owner.spaceId, userId: owner.userId, position: pinPosition },
+                  },
+                }),
           },
         })
       ).id;
-    // Two pinned, then three unpinned of which two share one updatedAt.
+    // Two pinned in sidebar order, then three unpinned of which two share one updatedAt.
     const order = [
-      await made("Pinned later", at(1), at(9)),
-      await made("Pinned first", at(8), at(5)),
+      await made("Pinned first", at(1), 1024),
+      await made("Pinned second", at(8), 2048),
       await made("Newest", at(7), null),
     ];
     const tied = [await made("Tie A", at(3), null), await made("Tie B", at(3), null)];
     order.push(...tied.sort().reverse(), await made("Zeta oldest", at(2), null));
 
     const walked: string[] = [];
+    const pinned: string[] = [];
     let cursor: string | null = null;
     do {
-      const step: { items: { id: string }[]; nextCursor: string | null } = await rpc(
-        app,
-        cookie,
-        "pages/list",
-        { limit: 1, ...(cursor ? { cursor } : {}) },
-      );
+      const step: {
+        items: { id: string; pinned: boolean }[];
+        nextCursor: string | null;
+      } = await rpc(app, cookie, "pages/list", { limit: 1, ...(cursor ? { cursor } : {}) });
       walked.push(...step.items.map((item) => item.id));
+      pinned.push(...step.items.filter((item) => item.pinned).map((item) => item.id));
       cursor = step.nextCursor;
     } while (cursor && walked.length < 20);
     expect(walked).toEqual(order);
+    expect(pinned).toEqual(order.slice(0, 2));
 
     const found = await rpc<{ items: { title: string }[] }>(app, cookie, "pages/list", {
       query: "zETA",

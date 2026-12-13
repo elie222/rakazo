@@ -7,7 +7,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { IpcCaller } from "../ipc/ipc.js";
 import type { ParsedSsoLink } from "../windows/deep-link.js";
 import type { SessionExchange } from "./sso-browser.js";
-import { cookieChangeFrom, createSsoHandlers } from "./sso-browser.js";
+import { cookieChangeFrom, createSsoHandlers, sessionExchange } from "./sso-browser.js";
 
 const ORIGIN = "https://rakazo.example";
 const RETURN = `${ORIGIN}/app`;
@@ -189,15 +189,22 @@ describe("desktop SSO through the browser", () => {
   });
 
   it("swaps the returned code with the verifier, applies every cookie the server set in order, then tells the page where it landed", async () => {
-    const { exchange, handlers } = signedIn();
+    const fetcher = vi.fn(async (_url: string, _init?: RequestInit) =>
+      Response.json({ setCookies: SIGNED_IN }),
+    );
+    const handlers = createSsoHandlers(async () => undefined, sessionExchange(fetcher));
     const page = fakePage();
     const { nonce, challenge } = await handlers.prepare(page.event);
     await handlers.open(page.event, AUTHORIZATION, nonce);
 
     await handlers.complete(link(nonce, { code: "code_1" }));
 
-    expect(exchange).toHaveBeenCalledExactlyOnceWith(ORIGIN, "code_1", expect.any(String));
-    const verifier = exchange.mock.calls[0]![2];
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    const request = new Request(...fetcher.mock.calls[0]!);
+    expect(request.credentials).toBe("omit");
+    expect(request.url).toBe(`${ORIGIN}/api/auth/exact-sign-in/exchange`);
+    const { code, verifier } = (await request.json()) as { code: string; verifier: string };
+    expect(code).toBe("code_1");
     expect(createHash("sha256").update(verifier).digest("base64url")).toBe(challenge);
     expect(page.remove).toHaveBeenCalledExactlyOnceWith(ORIGIN, "__Secure-better-auth.state");
     expect(page.set.mock.calls.map(([cookie]) => [cookie.name, cookie.value])).toEqual([
@@ -217,7 +224,7 @@ describe("desktop SSO through the browser", () => {
     });
   });
 
-  it("lands the page without a session when the sign-in only linked a provider", async () => {
+  it("reports a missing sign-in code instead of silently opening the app signed out", async () => {
     const { exchange, handlers } = signedIn();
     const page = fakePage();
     const nonce = await prepareAndOpen(handlers, page);
@@ -228,7 +235,7 @@ describe("desktop SSO through the browser", () => {
     expect(page.set).not.toHaveBeenCalled();
     expect(page.send).toHaveBeenCalledExactlyOnceWith("desktop.sso.complete", {
       nonce,
-      url: RETURN,
+      url: `${RETURN}?error=INVALID_SIGN_IN_CODE`,
     });
   });
 
@@ -293,12 +300,12 @@ describe("desktop SSO through the browser", () => {
     await handlers.complete(link(first, { code: "code_1" }));
     expect(page.set).not.toHaveBeenCalled();
 
-    await handlers.complete(link(second));
+    await handlers.complete(link(second, { code: "code_2" }));
     expect(page.send).toHaveBeenCalledExactlyOnceWith("desktop.sso.complete", {
       nonce: second,
       url: RETURN,
     });
-    expect(exchange).not.toHaveBeenCalled();
+    expect(exchange).toHaveBeenCalledExactlyOnceWith(ORIGIN, "code_2", expect.any(String));
   });
 
   it("a browser that would not open ends the attempt, so no return can complete it", async () => {

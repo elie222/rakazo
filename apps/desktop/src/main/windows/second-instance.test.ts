@@ -191,16 +191,16 @@ describe("desktop deep-link events", () => {
     });
     const win = fakeWindow({ isMinimized: () => true });
     desktop.mainWindow = win;
-    const link = "rakazo://sso?nonce=6f1c&returnTo=https%3A%2F%2Frakazo.example%2Fapp";
+    const query = "?nonce=6f1c&returnTo=https%3A%2F%2Frakazo.example%2Fapp&code=code_1";
 
-    app.emit("open-url", { preventDefault: vi.fn() }, link);
-    app.emit("second-instance", {}, ["Rakazo", link]);
+    app.emit("open-url", { preventDefault: vi.fn() }, `rakazo://sso${query}`);
+    app.emit("second-instance", {}, ["Rakazo.exe", `rakazo://sso/${query}`]);
     expect(onSsoLink).toHaveBeenCalledTimes(2);
     expect(onSsoLink).toHaveBeenLastCalledWith({
       nonce: "6f1c",
       returnTo: "https://rakazo.example/app",
       error: null,
-      code: null,
+      code: "code_1",
     });
     expect(win.restore).toHaveBeenCalledTimes(2);
     expect(win.focus).toHaveBeenCalledTimes(2);
