@@ -1,0 +1,266 @@
+import type { LiveVoiceClientMessage, LiveVoiceServerMessage } from "@rakazo/contracts";
+import { VOICE_LIVE_SAMPLE_RATE, VOICE_LIVE_WS_PATH } from "@rakazo/contracts";
+import { bestEffort } from "@rakazo/logging/best-effort";
+
+export interface LiveVoiceClient {
+  setMuted(muted: boolean): void;
+  close(): void;
+}
+
+interface LiveVoiceClientOptions {
+  botId: string;
+  callId: string;
+  language?: string;
+  onReady: () => void;
+  onPhase: (phase: "listening" | "thinking" | "speaking") => void;
+  onTranscript: (speaker: "user" | "bot", text: string) => void;
+  onClosed: (reason?: { error?: string; farewell?: string; beforeReady: boolean }) => void;
+  onMicError: (message: string) => void;
+}
+
+function bytesToBase64(bytes: Uint8Array): string {
+  let binary = "";
+  for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]!);
+  return btoa(binary);
+}
+
+function base64ToInt16(base64: string): Int16Array {
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return new Int16Array(bytes.buffer, bytes.byteOffset, Math.floor(bytes.byteLength / 2));
+}
+
+/** Downsamples or resamples Float32 mono audio to 24 kHz 16-bit signed little-endian PCM. */
+function float32ToPcm16AtTargetRate(
+  input: Float32Array,
+  sourceRate: number,
+  targetRate: number,
+): Uint8Array {
+  const outputLength =
+    sourceRate === targetRate
+      ? input.length
+      : Math.max(1, Math.round((input.length * targetRate) / sourceRate));
+  const out = new Uint8Array(outputLength * 2);
+  const view = new DataView(out.buffer);
+  const ratio = sourceRate / targetRate;
+  for (let i = 0; i < outputLength; i++) {
+    const sample =
+      sourceRate === targetRate
+        ? input[i]!
+        : input[Math.min(input.length - 1, Math.floor(i * ratio))]!;
+    const clamped = Math.max(-1, Math.min(1, sample));
+    view.setInt16(
+      i * 2,
+      clamped < 0 ? Math.round(clamped * 0x8000) : Math.round(clamped * 0x7fff),
+      true,
+    );
+  }
+  return out;
+}
+
+function liveVoiceWsUrl(params: { botId: string; callId: string; language?: string }): string {
+  const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
+  const url = new URL(`${protocol}//${window.location.host}${VOICE_LIVE_WS_PATH}`);
+  url.searchParams.set("botId", params.botId);
+  url.searchParams.set("callId", params.callId);
+  if (params.language) url.searchParams.set("language", params.language);
+  return url.toString();
+}
+
+/**
+ * Bidirectional 24 kHz PCM16 Web Audio + WebSocket client for in-app live voice calls.
+ * Handles continuous mic capture, jitter-free playback scheduling, and instant barge-in flush.
+ */
+export function openLiveVoiceClient(options: LiveVoiceClientOptions): LiveVoiceClient {
+  let closed = false;
+  let ready = false;
+  let muted = false;
+  let ws: WebSocket | null = null;
+  let stream: MediaStream | null = null;
+  let audioCtx: AudioContext | null = null;
+  let processor: ScriptProcessorNode | null = null;
+  let sourceNode: MediaStreamAudioSourceNode | null = null;
+  let nextPlayAt = 0;
+  const playingSources = new Set<AudioBufferSourceNode>();
+
+  const send = (msg: LiveVoiceClientMessage) => {
+    if (!closed && ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify(msg));
+    }
+  };
+
+  const flushPlayback = () => {
+    for (const node of playingSources) {
+      try {
+        node.stop();
+        node.disconnect();
+      } catch {
+        // Already stopped.
+      }
+    }
+    playingSources.clear();
+    nextPlayAt = 0;
+  };
+
+  const schedulePlayback = (base64Pcm: string) => {
+    if (!audioCtx || closed) return;
+    if (audioCtx.state === "suspended") void audioCtx.resume();
+    const int16 = base64ToInt16(base64Pcm);
+    if (int16.length === 0) return;
+    const buffer = audioCtx.createBuffer(1, int16.length, VOICE_LIVE_SAMPLE_RATE);
+    const channel = buffer.getChannelData(0);
+    for (let i = 0; i < int16.length; i++) {
+      channel[i] = int16[i]! / 32768;
+    }
+    const node = audioCtx.createBufferSource();
+    node.buffer = buffer;
+    node.connect(audioCtx.destination);
+    const now = audioCtx.currentTime;
+    const startAt = Math.max(now + 0.02, nextPlayAt);
+    nextPlayAt = startAt + buffer.duration;
+    playingSources.add(node);
+    options.onPhase("speaking");
+    node.onended = () => {
+      playingSources.delete(node);
+      if (!closed && playingSources.size === 0) {
+        options.onPhase("listening");
+      }
+    };
+    node.start(startAt);
+  };
+
+  const teardown = (reason?: { error?: string; farewell?: string }) => {
+    if (closed) return;
+    closed = true;
+    flushPlayback();
+    processor?.disconnect();
+    sourceNode?.disconnect();
+    processor = null;
+    sourceNode = null;
+    if (stream) {
+      for (const track of stream.getTracks()) track.stop();
+      stream = null;
+    }
+    if (audioCtx) {
+      void bestEffort("live-voice.close-audio-context", audioCtx.close());
+      audioCtx = null;
+    }
+    if (ws) {
+      const socket = ws;
+      ws = null;
+      if (socket.readyState === WebSocket.OPEN) {
+        try {
+          socket.send(JSON.stringify({ type: "end" } satisfies LiveVoiceClientMessage));
+        } catch {
+          // Ignore send failure during close.
+        }
+        socket.close(1000);
+      } else if (socket.readyState === WebSocket.CONNECTING) {
+        socket.close();
+      }
+    }
+    if (reason) {
+      options.onClosed({ ...reason, beforeReady: !ready });
+    }
+  };
+
+  const startCapture = async () => {
+    if (closed || !navigator.mediaDevices?.getUserMedia) {
+      options.onMicError("Microphone access is not available in this browser.");
+      teardown({ error: "Microphone access is not available in this browser." });
+      return;
+    }
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+          channelCount: 1,
+        },
+      });
+    } catch {
+      if (!closed) {
+        options.onMicError("Allow microphone access to talk.");
+        teardown({ error: "Allow microphone access to talk." });
+      }
+      return;
+    }
+    if (closed) {
+      for (const track of stream.getTracks()) track.stop();
+      stream = null;
+      return;
+    }
+
+    audioCtx = new AudioContext({ sampleRate: VOICE_LIVE_SAMPLE_RATE });
+    if (audioCtx.state === "suspended") await audioCtx.resume();
+    sourceNode = audioCtx.createMediaStreamSource(stream);
+    // ScriptProcessorNode works across all browsers and Electron without separate worklet bundling.
+    processor = audioCtx.createScriptProcessor(2048, 1, 1);
+    const silentGain = audioCtx.createGain();
+    silentGain.gain.value = 0;
+    processor.onaudioprocess = (event) => {
+      if (closed || muted || !ready) return;
+      const input = event.inputBuffer.getChannelData(0);
+      const pcm = float32ToPcm16AtTargetRate(
+        input,
+        audioCtx?.sampleRate ?? VOICE_LIVE_SAMPLE_RATE,
+        VOICE_LIVE_SAMPLE_RATE,
+      );
+      send({ type: "audio", payload: bytesToBase64(pcm) });
+    };
+    sourceNode.connect(processor);
+    processor.connect(silentGain);
+    silentGain.connect(audioCtx.destination);
+  };
+
+  ws = new WebSocket(liveVoiceWsUrl(options));
+  ws.onmessage = (event) => {
+    if (closed || typeof event.data !== "string") return;
+    let msg: LiveVoiceServerMessage;
+    try {
+      msg = JSON.parse(event.data) as LiveVoiceServerMessage;
+    } catch {
+      return;
+    }
+    switch (msg.type) {
+      case "ready":
+        ready = true;
+        options.onReady();
+        void startCapture();
+        return;
+      case "audio":
+        schedulePlayback(msg.payload);
+        return;
+      case "speech_started":
+        flushPlayback();
+        options.onPhase("listening");
+        return;
+      case "transcript":
+        options.onTranscript(msg.speaker, msg.text);
+        return;
+      case "phase":
+        options.onPhase(msg.phase);
+        return;
+      case "closed":
+        teardown({ error: msg.error, farewell: msg.farewell });
+        return;
+    }
+  };
+  ws.onerror = () => {
+    if (!closed) teardown({ error: "Live voice connection lost." });
+  };
+  ws.onclose = () => {
+    if (!closed) teardown({ error: ready ? undefined : "Could not connect to live voice." });
+  };
+
+  return {
+    setMuted(next) {
+      muted = next;
+    },
+    close() {
+      teardown();
+    },
+  };
+}

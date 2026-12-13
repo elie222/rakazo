@@ -115,6 +115,7 @@ export function toVoiceStatus(cred: { provider: string; voiceId: string } | null
     configured: Boolean(cred),
     ready: Boolean(cred?.voiceId),
     transcribe: Boolean(entry?.transcribe && cred),
+    realtime: Boolean(entry?.realtime && cred),
     provider: cred?.provider ?? null,
     voiceId: cred?.voiceId ?? "",
   };
@@ -284,6 +285,7 @@ export async function effectiveVoiceStatus(deps: VoiceDeps, actor: Actor, scope?
     ...status,
     ready: status.ready && included.synthesize,
     transcribe: status.transcribe && included.transcribe,
+    realtime: Boolean(status.realtime && included.synthesize && included.transcribe),
   };
 }
 

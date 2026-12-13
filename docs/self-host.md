@@ -200,7 +200,11 @@ Compose bot homes mount only their own subdirectory of the application volume us
 - [Sign-in and accounts](./self-host-accounts.md): who can sign up, [setting up a team](./self-host-accounts.md#set-up-a-team),
   email, SSO, passkeys and passwords.
 - [Models](./self-host-models.md): model providers, local models, approvals, media generation and
-  voice.
+  [voice / live calls](./self-host-models.md#voice).
+- [Deployment speech](./deployment-voice.md): supply a shared server-wide default voice provider
+  (`DEPLOYMENT_VOICE`) for users without their own voice key.
+- [Phone calls](./self-host-phone-calls.md): outbound PSTN business phone calls via Twilio
+  (`TELEPHONY_*`).
 - [Tools and integrations](./self-host-integrations.md): web search, memory, MCP servers,
   messaging apps, cloud coding agents and payments.
 - [Bot email addresses](./self-host-inbound-email.md): an address for each bot, so mail you

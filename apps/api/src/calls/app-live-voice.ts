@@ -1,0 +1,154 @@
+import type { IncomingMessage } from "node:http";
+import type { Duplex } from "node:stream";
+import type {
+  JobPublisher,
+  RealtimeFanout,
+  RealtimeVoiceSession,
+  RealtimeVoiceSessionRequest,
+} from "@rakazo/adapter-kit";
+import { LiveVoiceBridge } from "@rakazo/adapters";
+import type { Actor } from "@rakazo/contracts";
+import type { PrismaClient, ThreadEvents } from "@rakazo/db";
+import { admitSpeech, runAsTenant, settleSpeech } from "@rakazo/db";
+import { bestEffort } from "@rakazo/logging";
+import { resolveThreadTarget } from "../threads/thread-target.js";
+import { hasCredentialVoiceConsent } from "../voice/credential-consent.js";
+import { hasDeploymentVoiceConsent } from "../voice/deployment-consent.js";
+import type { VoiceDeps } from "./voice.js";
+import {
+  loadDefaultVoiceCredential,
+  voiceContext,
+  voiceProviderFor,
+  withVoiceConnection,
+} from "./voice.js";
+
+type UpgradeListener = (request: IncomingMessage, socket: Duplex, head: Buffer) => void;
+
+async function openInAppRealtime(
+  deps: VoiceDeps,
+  actor: Actor,
+  request: Omit<RealtimeVoiceSessionRequest, "apiKey">,
+): Promise<{ provider: string; session: RealtimeVoiceSession }> {
+  return runAsTenant(actor, async () => {
+    const loaded = await loadDefaultVoiceCredential(deps, actor, undefined, request.signal);
+    if (!loaded) {
+      throw new Error(
+        "Connect a realtime voice provider (OpenAI, Google Gemini, or xAI) in Voice settings.",
+      );
+    }
+    const providerId = loaded.cred.provider;
+    const deploymentPolicy = loaded.deployment ? deps.env?.deploymentVoice : undefined;
+    if (deploymentPolicy) {
+      const allowed = await hasDeploymentVoiceConsent(deps.prisma, actor, deploymentPolicy, {
+        synthesize: true,
+        transcribe: true,
+      });
+      if (!allowed) {
+        throw new Error("Allow voice audio sharing before starting a live call.");
+      }
+    } else {
+      const consents = await Promise.all(
+        (["synthesize", "transcribe"] as const).map((operation) =>
+          hasCredentialVoiceConsent(deps.prisma, actor, providerId, loaded.apiKey, operation),
+        ),
+      );
+      if (!consents.every(Boolean)) {
+        throw new Error("Allow voice audio sharing in Voice settings before starting a live call.");
+      }
+    }
+    const provider = await voiceProviderFor(deps, providerId);
+    if (!provider.openRealtimeSession) {
+      throw new Error("Your configured voice provider does not support live speech-to-speech.");
+    }
+    const speechCostId = deploymentPolicy
+      ? await admitSpeech(
+          deps.prisma,
+          actor,
+          providerId,
+          "transcribe",
+          deploymentPolicy.pricing.transcribe,
+        )
+      : undefined;
+    const startedAt = Date.now();
+    const session = await withVoiceConnection(providerId, loaded.linked, () =>
+      provider.openRealtimeSession!(
+        { ...request, apiKey: loaded.apiKey, voiceId: request.voiceId ?? loaded.cred.voiceId },
+        voiceContext(actor, request.signal),
+      ),
+    );
+    if (!speechCostId || !deploymentPolicy) {
+      return { provider: providerId, session };
+    }
+    let settled = false;
+    const settleDeploymentSession = async () => {
+      if (settled) return;
+      settled = true;
+      const seconds = Math.max(1, Math.round((Date.now() - startedAt) / 1000));
+      const pricing = deploymentPolicy.pricing.transcribe;
+      await bestEffort(
+        "live-voice.settle-deployment-speech",
+        settleSpeech(
+          deps.prisma,
+          speechCostId,
+          pricing.unit === "seconds"
+            ? { model: pricing.model, unit: "seconds", units: seconds }
+            : undefined,
+        ),
+      );
+    };
+    return {
+      provider: providerId,
+      session: {
+        appendAudio: (payload) => session.appendAudio(payload),
+        instruct: (text) => session.instruct(text),
+        toolResult: (callId, output, respond) => session.toolResult(callId, output, respond),
+        close: async () => {
+          try {
+            await session.close();
+          } finally {
+            await settleDeploymentSession();
+          }
+        },
+      },
+    };
+  });
+}
+
+/** Composes `/api/voice/live` upgrades ahead of desktop device upgrades when calls are enabled. */
+export function apiLiveVoice(
+  enabled: boolean,
+  deps: VoiceDeps & {
+    prisma: PrismaClient;
+    events: ThreadEvents;
+    jobs: JobPublisher;
+    realtime: Pick<RealtimeFanout, "subscribe">;
+    authenticate: (request: Request) => Promise<Actor | null>;
+    trustedOrigin: (origin: string) => boolean;
+  },
+  fallback?: { handleUpgrade: UpgradeListener },
+): { upgrade?: { handleUpgrade: UpgradeListener }; close: () => Promise<void> } {
+  if (!enabled) return { upgrade: fallback, close: async () => undefined };
+  const bridge = new LiveVoiceBridge({
+    prisma: deps.prisma,
+    events: deps.events,
+    jobs: deps.jobs,
+    realtime: deps.realtime,
+    authenticate: deps.authenticate,
+    trustedOrigin: deps.trustedOrigin,
+    resolveBotThread: async (actor, botId) => {
+      const target = await resolveThreadTarget(deps.prisma, actor, { botId });
+      return target.kind === "bot" ? { botId: target.botId, threadId: target.threadId } : null;
+    },
+    openRealtime: (actor, request) => openInAppRealtime(deps, actor, request),
+  });
+  return {
+    upgrade: {
+      handleUpgrade: (request, socket, head) => {
+        if (bridge.handleUpgrade(request, socket, head)) return;
+        if (fallback) fallback.handleUpgrade(request, socket, head);
+        else socket.destroy();
+      },
+    },
+    close: () => bridge.close(),
+  };
+}

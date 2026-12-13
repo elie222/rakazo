@@ -48,6 +48,8 @@ import {
   recognitionLanguage,
   usesServerDictation,
 } from "./dictation.js";
+import type { LiveVoiceClient } from "./live-voice-client.js";
+import { openLiveVoiceClient } from "./live-voice-client.js";
 import { speaker } from "./tts.js";
 
 /** `ringing` until the call picks up; the rest describe the conversation. */
@@ -118,6 +120,7 @@ const replySpeech = createCallReplySpeech();
 let streamRunId: string | null = null;
 let unsubSpeech: (() => void) | null = null;
 let unsubDictation: (() => void) | null = null;
+let liveClient: LiveVoiceClient | null = null;
 const ending = createCallEnding(() => endCall());
 /** Pending echo guard: the microphone stays shut until it fires. */
 let guardTimer: ReturnType<typeof setTimeout> | null = null;
@@ -185,6 +188,8 @@ export function startCall(call: {
   botColor?: string;
   botAvatarSet?: BotAvatarSet;
   transcribe?: boolean;
+  /** True when the configured voice provider supports bidirectional realtime speech-to-speech. */
+  realtime?: boolean;
   deviceVoice?: SpeechSynthesisVoice;
   autoLanguage?: boolean;
   /** The bot called and the user picked up: no ringing, and the bot speaks first. */
@@ -276,6 +281,54 @@ export function startCall(call: {
   });
   watchThread(call.botId);
   emit();
+
+  if (call.realtime && !call.answered && typeof WebSocket !== "undefined") {
+    const startTurnBasedFallback = () => {
+      if (!state || callId !== startedCallId) return;
+      liveClient = null;
+      set({ phase: "listening", connectedAt: state.connectedAt ?? Date.now(), caption: "" });
+      void listen();
+    };
+    liveClient = openLiveVoiceClient({
+      botId: call.botId,
+      callId: startedCallId,
+      language: autoLanguage ? undefined : recognitionLanguage(),
+      onReady: () => {
+        if (!state || callId !== startedCallId) return;
+        set({ phase: "listening", connectedAt: Date.now(), caption: "" });
+      },
+      onPhase: (phase) => {
+        if (!state || callId !== startedCallId) return;
+        set({ phase });
+      },
+      onTranscript: (speakerRole, text) => {
+        if (!state || callId !== startedCallId) return;
+        const trimmed = text.trim();
+        if (!trimmed) return;
+        set({
+          caption: speakerRole === "bot" ? trimmed : state.caption,
+          heard: speakerRole === "user" ? trimmed : "",
+          exchanges: [...state.exchanges, { role: speakerRole, text: trimmed }],
+        });
+      },
+      onMicError: (message) => {
+        if (!state || callId !== startedCallId) return;
+        set({ microphoneError: message, muted: true });
+      },
+      onClosed: (reason) => {
+        if (!state || callId !== startedCallId) return;
+        liveClient = null;
+        if (reason?.beforeReady) {
+          startTurnBasedFallback();
+          return;
+        }
+        if (reason?.error) set({ caption: reason.error });
+        endCall();
+      },
+    });
+    return;
+  }
+
   const ringing = new AbortController();
   pickup = ringing;
   const ringingCallId = callId;
@@ -354,6 +407,8 @@ function dropCall(): void {
   unsubDictation?.();
   unsubSpeech = null;
   unsubDictation = null;
+  liveClient?.close();
+  liveClient = null;
   dictation.stop("cancel");
   speaker.stop();
   thread = null;
@@ -457,6 +512,10 @@ export function toggleMute(): void {
   if (!state) return;
   const muted = !state.muted;
   set({ muted, microphoneError: undefined });
+  if (liveClient) {
+    liveClient.setMuted(muted);
+    return;
+  }
   if (muted) {
     pendingTranscript = undefined;
     dictation.stop("cancel");
