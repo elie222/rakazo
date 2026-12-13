@@ -5,6 +5,7 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import { useState } from "react";
 import { Alert, Platform, ScrollView, StyleSheet } from "react-native";
 import { BoardLoadState } from "../../components/board/board-load-state";
+import { numberKeyboard } from "../../components/board/ticket-field-editor";
 import {
   SettingsGroup,
   SettingsInputRow,
@@ -45,7 +46,7 @@ export default function BoardFieldScreen() {
   const sideInsets = useSideInsets();
   const listRead = rpcQuery("tickets/list", {});
   const list = useScreenQuery(listRead);
-  const existing = list.data?.fields.find((field) => field.id === fieldId);
+  const existing = list.data?.fields?.find((field) => field.id === fieldId);
   const [edits, setEdits] = useState<Partial<FieldForm>>({});
   const [defaultDialog, setDefaultDialog] = useState<DefaultDialog | null>(null);
   const form: FieldForm = { ...fieldFormOf(existing), ...edits };
@@ -103,7 +104,7 @@ export default function BoardFieldScreen() {
     action: {
       label: t`Save`,
       busy: save.pending,
-      disabled: !form.name.trim() || (fieldId !== undefined && !existing),
+      disabled: !form.name.trim() || (fieldId !== undefined && !existing) || remove.pending,
       onPress: () => {
         const input = fieldSave(form, existing);
         if (input) save.run(input);
@@ -113,7 +114,13 @@ export default function BoardFieldScreen() {
   });
 
   if (fieldId && !existing) {
-    return <BoardLoadState error={list.error} onRetry={() => void list.refetch()} />;
+    return (
+      <BoardLoadState
+        error={list.error}
+        onRetry={() => void list.refetch()}
+        message={list.data ? t`This field no longer exists.` : undefined}
+      />
+    );
   }
   return (
     <>
@@ -183,9 +190,11 @@ export default function BoardFieldScreen() {
             <SettingsRow
               accessibilityRole="button"
               destructive
-              dimmed={remove.pending}
+              dimmed={remove.pending || save.pending}
               title={t`Delete field`}
-              onPress={() =>
+              onPress={() => {
+                // Each finished save closes this screen, so one must not follow the other.
+                if (save.pending) return;
                 Alert.alert(t`Delete field`, t`Its values are removed from every task.`, [
                   { text: t`Cancel`, style: "cancel" },
                   {
@@ -193,8 +202,8 @@ export default function BoardFieldScreen() {
                     style: "destructive",
                     onPress: () => remove.run(existing.id),
                   },
-                ])
-              }
+                ]);
+              }}
             />
           </SettingsGroup>
         ) : null}
@@ -208,7 +217,7 @@ export default function BoardFieldScreen() {
           error={defaultDialog.error}
           saving={save.pending}
           input={{
-            keyboardType: defaultDialog.input.field.type === "number" ? "decimal-pad" : "default",
+            keyboardType: defaultDialog.input.field.type === "number" ? numberKeyboard : "default",
             autoFocus: true,
           }}
           onChange={(text) => setDefaultDialog({ ...defaultDialog, text, error: null })}

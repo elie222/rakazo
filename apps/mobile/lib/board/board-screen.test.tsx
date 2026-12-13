@@ -164,7 +164,6 @@ it("keeps an older server's board tickets out of the archive view", async () => 
     { id: "board", label: "All tasks", selected: true },
     { id: "open", label: "Open tasks", selected: false },
     { id: "archived", label: "Archived", selected: false },
-    { id: "fields", label: "Task fields" },
   ]);
   await act(async () => filterMenu.onSelect("archived"));
 

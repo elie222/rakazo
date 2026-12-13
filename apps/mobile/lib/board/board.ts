@@ -7,6 +7,7 @@ import type {
   TicketStatus,
 } from "@rakazo/contracts";
 import { groupTicketsIntoLanes, TICKET_STATUSES } from "@rakazo/contracts";
+import { sliceWellFormed } from "@rakazo/core";
 import { formatCalendarDay } from "../native/calendar-day";
 
 /** The board's columns, in the order the web board shows them. */
@@ -37,6 +38,9 @@ function fieldValueText(
 }
 
 /** The values a ticket has for the fields, named and in field order. */
+// The row shows the start of a long value; the ticket's fields screen shows all of it.
+const SUMMARY_VALUE_MAX_CHARS = 40;
+
 export function ticketFieldSummary(
   ticket: Ticket,
   fields: readonly TicketField[],
@@ -45,7 +49,9 @@ export function ticketFieldSummary(
   return fields
     .flatMap((field) => {
       const value = ticket.fields[field.id];
-      return value === undefined ? [] : `${field.name}: ${fieldValueText(field, value, locale)}`;
+      if (value === undefined) return [];
+      const text = fieldValueText(field, value, locale);
+      return `${field.name}: ${text.length > SUMMARY_VALUE_MAX_CHARS ? `${sliceWellFormed(text, SUMMARY_VALUE_MAX_CHARS - 1)}…` : text}`;
     })
     .join("; ");
 }

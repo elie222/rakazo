@@ -1,9 +1,13 @@
 import { useLingui } from "@lingui/react/macro";
 import type { TicketField } from "@rakazo/contracts";
+import { Platform } from "react-native";
 import { dayOfLocalDate } from "../../lib/native/calendar-day";
 import { SettingsDateRow, settingsDateRowAvailable } from "../settings/settings-date-row";
 import { SettingsGroup, SettingsInputRow, SettingsSwitch } from "../settings/settings-group";
 import { MenuPicker } from "../ui/menu-picker";
+
+// The iOS decimal pad has no minus key, and numbers can be negative.
+export const numberKeyboard = Platform.OS === "ios" ? "numbers-and-punctuation" : "decimal-pad";
 
 /**
  * One field of a ticket in the control that suits it: a menu for a choice, a date picker for a
@@ -60,7 +64,7 @@ export function TicketFieldEditor({
         accessibilityLabel={field.name}
         autoCapitalize={field.type === "text" ? "sentences" : "none"}
         autoCorrect={field.type === "text"}
-        keyboardType={field.type === "number" ? "decimal-pad" : "default"}
+        keyboardType={field.type === "number" ? numberKeyboard : "default"}
         placeholder={field.type === "date" ? "YYYY-MM-DD" : undefined}
         value={draft}
         onChangeText={onChange}

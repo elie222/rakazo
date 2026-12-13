@@ -103,7 +103,8 @@ export default function BoardScreen() {
             label: t`Group by ${name}`,
             selected: grouped.includes(id),
           })),
-          { id: "fields", label: t`Task fields` },
+          // Servers without ticket fields leave them out of the list.
+          ...(list.data?.fields ? [{ id: "fields", label: t`Task fields` }] : []),
         ],
         onSelect: (id) => {
           const next = TICKET_LIST_SCOPES.find((value) => value === id);
@@ -205,6 +206,7 @@ export default function BoardScreen() {
       {content}
       <NewTicketSheet
         visible={creating}
+        fields={fields}
         onClose={() => setCreating(false)}
         onCreated={() => {
           if (scope === "archived") setScope("board");

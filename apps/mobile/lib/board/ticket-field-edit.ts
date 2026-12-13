@@ -1,5 +1,5 @@
 import { t } from "@lingui/core/macro";
-import type { Ticket, TicketField, UpdateTicketInput } from "@rakazo/contracts";
+import type { Ticket, TicketField, TicketFieldValue, UpdateTicketInput } from "@rakazo/contracts";
 import { parseTicketFieldValue } from "@rakazo/contracts";
 
 export type TicketFieldChanges = NonNullable<UpdateTicketInput["fields"]>;
@@ -24,7 +24,7 @@ export function parseFieldText(
 
 /**
  * What to send to give a ticket the edited values, only for the fields that differ from what it
- * has. `drafts` holds text by field id, with fields left out unchanged.
+ * has. `drafts` holds text by field id; fields left out are unchanged and not checked.
  */
 export function ticketFieldChanges(
   fields: readonly TicketField[],
@@ -33,7 +33,8 @@ export function ticketFieldChanges(
 ): { fields: TicketFieldChanges } | { error: string } {
   const changes: TicketFieldChanges = {};
   for (const field of fields) {
-    const draft = (drafts[field.id] ?? fieldDraft(ticket, field)).trim();
+    if (!(field.id in drafts)) continue;
+    const draft = drafts[field.id]!.trim();
     const current = ticket.fields[field.id];
     if (!draft) {
       if (field.required) {
@@ -48,4 +49,24 @@ export function ticketFieldChanges(
     if (parsed.value !== current) changes[field.id] = parsed.value;
   }
   return { fields: changes };
+}
+
+/** The values to create a ticket with, from text by field id; empty means none. */
+export function newTicketFieldValues(
+  fields: readonly TicketField[],
+  drafts: Readonly<Record<string, string>>,
+): { fields: Record<string, TicketFieldValue> } | { error: string } {
+  const values: Record<string, TicketFieldValue> = {};
+  for (const field of fields) {
+    const draft = (drafts[field.id] ?? "").trim();
+    if (!draft) {
+      if (!field.required) continue;
+      const name = field.name;
+      return { error: t`${name} is required.` };
+    }
+    const parsed = parseFieldText(field, draft);
+    if ("error" in parsed) return parsed;
+    values[field.id] = parsed.value;
+  }
+  return { fields: values };
 }
