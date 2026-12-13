@@ -308,7 +308,7 @@ export function sanitizeMarkdownUrl(url: string, allowRelative = false): string 
   if (protocol) return safeProtocols.has(protocol) ? value : undefined;
   if (
     allowRelative &&
-    (value.startsWith("/") ||
+    ((value.startsWith("/") && !/^\/[/\\]/.test(value)) ||
       value.startsWith("./") ||
       value.startsWith("../") ||
       value.startsWith("#"))
@@ -339,7 +339,7 @@ export function markdownLinkRequiresConfirmation(url: string, appOrigin?: string
     return false;
   }
   if (!httpUrlProtocols.has(parsed.protocol)) return false;
-  const explicitDestination = /^[a-z][a-z\d+.-]*:/i.test(value) || value.startsWith("//");
+  const explicitDestination = /^[a-z][a-z\d+.-]*:/i.test(value) || /^[/\\]{2}/.test(value);
   if (!explicitDestination) return false;
   if (!appOrigin) return true;
   try {
