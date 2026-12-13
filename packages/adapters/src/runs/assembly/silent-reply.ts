@@ -127,20 +127,6 @@ export function couldBecomeNoResponse(text: string): boolean {
   return NO_RESPONSE.startsWith(rest);
 }
 
-/**
- * For runs that must reply: drop stray sentinels at the edges of a reply with
- * prose, such as one a late follow-up message adds after the final answer.
- * A sentinel-only reply is left as is, so the run still says something.
- */
-export function stripStrayNoResponse(
-  assembled: string,
-  blocks: MessageBlock[],
-): { assembled: string; blocks: MessageBlock[] } {
-  const visible = assembled.trim() || joinedText(blocks).trim();
-  if (isExactNoResponse(visible)) return { assembled, blocks };
-  return withoutStraySentinelsAtEdges(assembled, blocks);
-}
-
 /** What a bot asked by another bot returns when it answers with only the sentinel. */
 export const PEER_NOTHING_NEW_REPLY = "Nothing new to add.";
 
@@ -153,7 +139,7 @@ export function peerReplyWithoutSentinel(
   blocks: MessageBlock[],
 ): { assembled: string; blocks: MessageBlock[] } {
   const visible = assembled.trim() || joinedText(blocks).trim();
-  if (!isExactNoResponse(visible)) return stripStrayNoResponse(assembled, blocks);
+  if (!isExactNoResponse(visible)) return stripNoResponseReply(assembled, blocks);
   return {
     assembled: PEER_NOTHING_NEW_REPLY,
     blocks: [

@@ -6,6 +6,7 @@ import {
   chooseOption,
   completeOnboarding,
   openUserSettings,
+  rpc,
   signup,
 } from "../helpers/helpers";
 
@@ -243,7 +244,22 @@ test("account menu shows the usage hint and Usage shows allowances and credits o
       },
     }),
   );
-  await page.route("**/rpc/usage/limits", (route) => route.fulfill({ json: { json: plans } }));
+  let refreshed = false;
+  await page.route("**/rpc/usage/limits", (route) => {
+    const body = route.request().postDataJSON() as {
+      json?: { refresh?: boolean; credentialId?: string };
+    } | null;
+    if (body?.json?.refresh && body.json.credentialId === "claude") refreshed = true;
+    return route.fulfill({
+      json: {
+        json: refreshed
+          ? plans.map((plan) =>
+              plan.credentialId === "claude" ? { ...plan, status: "stale" } : plan,
+            )
+          : plans,
+      },
+    });
+  });
   await page.route("**/rpc/usage/summary", (route) => route.fulfill({ json: { json: summary } }));
   await page.route("**/rpc/usage/breakdown", (route) => {
     const { json: input } = route.request().postDataJSON() as { json: UsageBreakdownInput };
@@ -281,7 +297,7 @@ test("account menu shows the usage hint and Usage shows allowances and credits o
   await page.getByTestId("user-menu-trigger").click();
   const usage = page.getByRole("button", { name: /^Usage/ });
   // ChatGPT is nearly out for this session, but Claude still has room.
-  await expect(usage).toContainText("64% used");
+  await expect(usage).toContainText("36% left");
   await captureScreenshot(page, testInfo, "usage-limits-account-menu");
 
   await usage.click();
@@ -290,11 +306,14 @@ test("account menu shows the usage hint and Usage shows allowances and credits o
   const cards = settings.getByTestId("plan-limits");
   await expect(cards).toHaveCount(2);
   await expect(cards.first()).toContainText("Claude");
+  await expect(cards.first()).toContainText("36% left");
   await expect(cards.first().getByRole("progressbar", { name: "Weekly" })).toHaveAttribute(
     "aria-valuenow",
-    "64",
+    "36",
   );
   await expect(cards.nth(1)).toContainText("work@example.com");
+  await cards.first().getByRole("button", { name: "Refresh Claude allowance" }).click();
+  await expect(cards.first().getByTestId("plan-limits-stale")).toBeVisible();
   await expect(settings.getByTestId("credit-balance")).toHaveCount(0);
   await expect(settings.getByRole("cell", { name: /Claude Sonnet 4.5/ })).toBeVisible();
   await expect(settings.getByRole("cell", { name: /Claude Sonnet 4.5/ })).toContainText(
@@ -394,4 +413,29 @@ test("account menu shows the usage hint and Usage shows allowances and credits o
   await openUserSettings(page, "usage");
   await expect(page.getByTestId("media-balance")).toContainText("$0.62 of $1.00 left");
   await captureScreenshot(page, testInfo, "usage-media-balance");
+});
+
+test("Usage adds up every Space, and breaks it down by Space once there are two", async ({
+  page,
+}, testInfo) => {
+  const inputs: UsageBreakdownInput[] = [];
+  await page.route("**/rpc/usage/breakdown", (route) => {
+    const { json: input } = route.request().postDataJSON() as { json: UsageBreakdownInput };
+    inputs.push(input);
+    return route.fulfill({ json: { json: { ...breakdown, range: input.range } } });
+  });
+  const stamp = Date.now();
+  await signup(page, `usage-spaces-${stamp}@rakazo.test`, "password12", "Usage spaces");
+  await completeOnboarding(page);
+  const work = await rpc<{ id: string }>(page, "spaces/create", { name: "Work" });
+
+  const settings = await openUserSettings(page, "usage");
+  const spaceFilter = settings.getByRole("combobox", { name: "Space" });
+  await expect(spaceFilter).toHaveText("All Spaces");
+  await expect.poll(() => inputs.at(-1)).toEqual({ range: "30d" });
+  await captureScreenshot(page, testInfo, "usage-all-spaces");
+
+  await chooseOption(spaceFilter, "Work");
+  await expect.poll(() => inputs.at(-1)).toEqual({ range: "30d", spaceId: work.id });
+  await captureScreenshot(page, testInfo, "usage-one-space");
 });

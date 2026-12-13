@@ -1,5 +1,3 @@
-// @vitest-environment jsdom
-
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -24,7 +22,6 @@ vi.mock("react-native", () => ({
     return null;
   },
 }));
-vi.mock("expo-secure-store", () => ({ setItemAsync: vi.fn().mockResolvedValue(undefined) }));
 vi.mock("@expo/ui/swift-ui", () => ({
   Host: (props: { children: ReactNode }) => {
     swiftHost(props);

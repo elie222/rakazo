@@ -357,6 +357,7 @@ describe("vault values under the envelope keys", () => {
         stored: { id: "c1" },
       },
       secrets: [] as string[],
+      providers: {},
       state: {},
     };
     const call = {

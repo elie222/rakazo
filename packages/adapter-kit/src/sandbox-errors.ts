@@ -73,6 +73,21 @@ export class SandboxUnavailableError extends Error {
 }
 
 /**
+ * The command's working directory does not exist on the computer, so nothing ran. `workspace`
+ * is the workspace root as commands on that computer see it.
+ */
+export class SandboxCwdMissingError extends Error {
+  readonly code = "SANDBOX_CWD_MISSING";
+  constructor(
+    readonly workspace: string,
+    options?: { cause?: unknown },
+  ) {
+    super("The working directory does not exist", options);
+    this.name = "SandboxCwdMissingError";
+  }
+}
+
+/**
  * The provider is down, slow, or limiting requests. Work waits and tries again, so it is logged
  * as a warning; the operator's own account refusing requests is still reported.
  */
@@ -105,7 +120,7 @@ export class WorkspaceTooLargeError extends Error {
 export class WorkspaceSaveFailedError extends Error {
   readonly code = "WORKSPACE_SAVE_FAILED";
   constructor(
-    readonly reason: "disk_full" | "disk_error" | "timed_out",
+    readonly reason: "disk_full" | "disk_error" | "timed_out" | "unreadable",
     options?: { cause?: unknown },
   ) {
     super("The computer's files could not be saved", options);

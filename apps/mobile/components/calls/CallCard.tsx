@@ -22,6 +22,7 @@ import { BotAvatar } from "../bots/bot-avatar";
 import { GlassIconButton } from "../native/glass-icon-button";
 import { GlassSurface } from "../native/glass-surface";
 import type { NativeSymbol } from "../native/native-symbol";
+import { SpeechRateButton } from "../voice/speech-rate-button";
 
 const BARS = [9, 15, 21, 15, 9];
 const TRANSCRIPT_LINES = 4;
@@ -146,6 +147,7 @@ export function CallCard() {
         </View>
       </View>
       <View style={styles.actions}>
+        <SpeechRateButton color={tokens.foreground} borderColor={tokens.border} />
         <RoundButton
           label={t`Settings`}
           ios="gearshape"

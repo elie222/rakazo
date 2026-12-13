@@ -1,0 +1,34 @@
+{
+  "logins": [
+    {
+      "id": "practice-login",
+      "title": "Practice login",
+      "fields": [
+        { "label": "username", "value": "tomsmith", "hidden": false },
+        { "label": "password", "value": "SuperSecretPassword!", "hidden": true }
+      ]
+    },
+    {
+      "id": "practice-2fa",
+      "title": "Practice login with a code",
+      "fields": [
+        { "label": "email", "value": "the email shown on the practice page", "hidden": false },
+        { "label": "password", "value": "pa$$w0rd", "hidden": true }
+      ],
+      "totp": "I65VU7K5ZQL7WB4E"
+    },
+    {
+      "id": "example-mail",
+      "title": "Example mail",
+      "fields": [
+        { "label": "username", "value": "alex@example.test", "hidden": false },
+        { "label": "password", "value": "not-a-real-password", "hidden": true }
+      ]
+    }
+  ],
+  "allow": [
+    { "login": "practice-login", "sites": ["https://the-internet.herokuapp.com"], "bots": "any" },
+    { "login": "practice-2fa", "sites": ["https://authenticationtest.com"], "bots": "any" },
+    { "login": "example-mail", "sites": ["https://mail.example.test"], "bots": ["some-other-bot"] }
+  ]
+}

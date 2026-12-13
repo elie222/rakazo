@@ -177,6 +177,14 @@ describePostgres("bounded latest bot roster runs (PostgreSQL)", () => {
     );
     // Three latest runs plus the Waiting bot's one foreground active run.
     expect(reads.slice(start).reduce((a, b) => a + b, 0)).toBe(4);
+
+    const filteredStart = reads.length;
+    const failed = bots[0]!;
+    const filtered = await runAsTenant(owner, () =>
+      createRepos(prisma).listBots(actorFor(owner.spaceId), { botId: failed.id }),
+    );
+    expect(filtered).toEqual([failed]);
+    expect(reads.slice(filteredStart).reduce((a, b) => a + b, 0)).toBe(1);
   });
   it("bounds cross-space rows and never includes another user's bots", async () => {
     const start = reads.length;

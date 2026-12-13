@@ -1,5 +1,5 @@
 import * as z from "zod";
-import { Id } from "../ids.js";
+import { ConversationModeSchema, Id } from "../ids.js";
 
 export const ScratchpadItemStatusSchema = z.enum(["open", "parked", "done"]);
 
@@ -22,4 +22,6 @@ export const CreateScratchpadItemInput = z.object({
   title: ScratchpadItemTitle,
   status: ScratchpadItemStatusSchema.default("open"),
   notes: z.string().max(4_000).default(""),
+  /** The mode the member drafted under, so a switch since refuses the item instead of moving it. */
+  conversationMode: ConversationModeSchema.optional(),
 });

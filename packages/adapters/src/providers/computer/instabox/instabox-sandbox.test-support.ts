@@ -2,6 +2,7 @@ import { CommandExitError, InstaboxError, InstaboxQuotaError } from "@insforge/i
 import type { UnreferencedMachineRecords } from "@rakazo/adapter-kit";
 import { parse } from "shell-quote";
 import { fakeWorkspaceArchive } from "../../../computers/sandbox/remote-desktop-sandbox.test-support.js";
+import { findEntryRecord } from "../../../computers/sandbox/workspace-shell.test-support.js";
 import {
   desktopCommandResponder,
   simpleCommand,
@@ -290,7 +291,7 @@ export class InstaboxEmulator implements InstaboxApi {
   }
 }
 
-/** `find -printf '%y %s %m %f\0'` over the emulated files, directories implied by their paths. */
+/** `find -printf FIND_ENTRY_FORMAT` over the emulated files, directories implied by their paths. */
 function listing(computer: EmulatedComputer, directory: string): string {
   const entries = new Map<string, string>();
   for (const [path, file] of computer.files) {
@@ -299,11 +300,11 @@ function listing(computer: EmulatedComputer, directory: string): string {
     entries.set(
       name!,
       rest.length
-        ? `d 4096 755 ${name}`
-        : `f ${file.content.byteLength} ${file.mode.toString(8)} ${name}`,
+        ? findEntryRecord("d", 4096, "755", name!)
+        : findEntryRecord("f", file.content.byteLength, file.mode, name!),
     );
   }
-  return [...entries.values()].map((entry) => `${entry}\0`).join("");
+  return [...entries.values()].join("");
 }
 
 /** Resolves at the deadline, on abort, or once killed. */

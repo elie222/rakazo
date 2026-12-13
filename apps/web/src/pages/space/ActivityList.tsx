@@ -1,7 +1,8 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import type { Bot, Group, RunActivityRow, RunStatus } from "@rakazo/contracts";
+import type { Bot, Group, RunActivityRow } from "@rakazo/contracts";
 import { activitySections } from "@rakazo/core";
-import { activityPreview, runStatusLabel } from "@rakazo/i18n/activity";
+import { ACTIVITY_STATUSES } from "@rakazo/core/activity-filters";
+import { activityBrowserRouteLabel, activityPreview, runStatusLabel } from "@rakazo/i18n/activity";
 import {
   BotAvatar,
   Button,
@@ -214,17 +215,6 @@ export function ActivityList({
   );
 }
 
-const STATUS_FILTERS: RunStatus[] = [
-  "running",
-  "queued",
-  "leased",
-  "waiting_input",
-  "waiting_takeover",
-  "completed",
-  "failed",
-  "cancelled",
-];
-
 function ActivityError({
   error,
   onRetry,
@@ -279,7 +269,7 @@ function ActivityFilters({
                 className="mt-1"
                 options={[
                   { value: "all", label: t`All statuses` },
-                  ...STATUS_FILTERS.map((status) => ({
+                  ...ACTIVITY_STATUSES.map((status) => ({
                     value: status,
                     label: runStatusLabel(status),
                   })),
@@ -436,11 +426,12 @@ function ActivityRow({
   const title = run.groupName ? `${run.botName}, ${run.groupName}` : run.botName;
   const label = runStatusLabel(run.status);
   const activityLabel = t`${title}, ${label}`;
+  const route = activityBrowserRouteLabel(run.browserEgressRoute);
   const preview = activityPreview(run);
   return (
     <button
       type="button"
-      aria-label={activityLabel}
+      aria-label={route ? `${activityLabel}, ${route}` : activityLabel}
       onClick={onOpen}
       className="flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-start hover:bg-accent"
     >

@@ -6,8 +6,15 @@
 
 /** Request header: `web/20261022093015`. */
 export const CLIENT_BUILD_HEADER = "x-rakazo-client-build";
+export const DESKTOP_SSO_EVENT_PATH = "/api/monitoring/desktop-sso";
+export const IPAD_HEADER = "x-rakazo-ipad";
+/** Native OS and app version, independent of the running JavaScript build. */
+export const MOBILE_APP_HEADER = "x-rakazo-mobile-app";
 /** Response header: the web build deployed beside the API. */
 export const SERVER_BUILD_HEADER = "x-rakazo-build";
+/** Request header naming the surface a request was made for, when it is not the app itself. */
+export const CLIENT_SURFACE_HEADER = "x-rakazo-client-surface";
+export const CLIENT_SURFACES = ["watch"] as const;
 /** Error code sent with HTTP 426 when the server no longer supports the client's build. */
 export const CLIENT_UPDATE_REQUIRED = "CLIENT_UPDATE_REQUIRED";
 export const CLIENT_UPDATE_REQUIRED_STATUS = 426;
@@ -20,6 +27,9 @@ export const IOS_APP_STORE_URL = "https://apps.apple.com/app/rakazo/id6801531099
 export const ANDROID_APK_URL =
   "https://github.com/elie222/rakazo/releases/download/android/rakazo.apk";
 export const ANDROID_APP_STORE_URL = "https://play.google.com/store/apps/details?id=com.rakazo.app";
+export const CHANGELOG_URL = "https://rakazo.com/changelog/";
+export const FEEDBACK_ISSUE_URL = "https://github.com/elie222/rakazo/issues/new";
+export const SUPPORT_EMAIL = "support@rakazo.com";
 
 const BUILD_ID = /^\d{14}$/;
 

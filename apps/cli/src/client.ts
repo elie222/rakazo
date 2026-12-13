@@ -46,10 +46,14 @@ export function createClient(config: CliConfig, fetchImpl: typeof fetch = fetch)
       body: body === undefined ? undefined : JSON.stringify(body),
     });
     if (!response.ok) {
-      const payload = (await response.json().catch(() => null)) as {
-        error?: { message?: string };
-      } | null;
-      throw new ApiError(response.status, payload?.error?.message ?? response.statusText);
+      let message = response.statusText;
+      try {
+        const payload = (await response.json()) as { error?: { message?: string } };
+        message = payload.error?.message ?? message;
+      } catch {
+        // A proxy or an HTML error page answered instead of the API: the status is all we have.
+      }
+      throw new ApiError(response.status, message);
     }
     return response;
   }

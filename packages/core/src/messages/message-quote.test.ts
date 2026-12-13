@@ -24,6 +24,23 @@ describe("visibleTextFromMarkdown", () => {
   });
 });
 
+it("uses product titles in a reply preview", () => {
+  expect(
+    messageReplyExcerpt(
+      [
+        {
+          kind: "products",
+          items: [
+            { title: "Kettle", images: ["https://images.example.test/photo.png"] },
+            { title: "Mug", images: ["https://images.example.test/photo.png"] },
+          ],
+        },
+      ],
+      "bot",
+    ),
+  ).toBe("Kettle, Mug");
+});
+
 describe("deriveMessageQuote", () => {
   it.each([
     ["formatted text", "we saw **42%** growth", "42% growth", "42% growth"],

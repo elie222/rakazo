@@ -102,6 +102,9 @@ function matches(row: Row, where: Row): boolean {
     if (expected && typeof expected === "object" && "not" in expected) {
       return actual !== expected.not;
     }
+    if (expected && typeof expected === "object" && "in" in expected) {
+      return Array.isArray(expected.in) && expected.in.includes(actual);
+    }
     return actual === expected;
   });
 }

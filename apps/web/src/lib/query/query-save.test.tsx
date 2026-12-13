@@ -27,6 +27,9 @@ vi.mock("./rpc", () => {
   };
 });
 
+const toastError = vi.hoisted(() => vi.fn());
+vi.mock("@rakazo/ui-web", () => ({ toast: { error: toastError } }));
+
 import { QueryUserProvider, useSave } from "./query";
 import type { RpcClient } from "./rpc";
 import { SpaceRpcProvider } from "./space-rpc";
@@ -37,13 +40,14 @@ const save = vi.fn<(name: string, rpc: RpcClient) => Promise<string>>();
 const onSaved = vi.fn();
 const onFailed = vi.fn();
 let closesScreen = false;
+let failed: string | undefined;
 let stale: Parameters<typeof useSave<string, string>>[0]["stale"] = [READ];
 let userId = "user-a";
 let boundSpaceId: string | null | undefined;
 let screen: ReturnType<typeof useSave<string, string>> & { name: unknown };
 function Screen() {
   const { data } = useQuery({ queryKey: READ, queryFn: read });
-  screen = { ...useSave({ save, stale, onSaved, onFailed, closesScreen }), name: data };
+  screen = { ...useSave({ save, stale, onSaved, failed, onFailed, closesScreen }), name: data };
   return null;
 }
 
@@ -69,6 +73,8 @@ beforeEach(async () => {
   userId = "user-a";
   boundSpaceId = undefined;
   closesScreen = false;
+  failed = undefined;
+  toastError.mockReset();
   stale = [READ];
   read.mockReset().mockResolvedValue("Before");
   save.mockReset();
@@ -159,6 +165,27 @@ it("reports a save that failed, leaves the reads alone, and forgets the failure 
   expect(read).toHaveBeenCalledTimes(1);
   await act(async () => screen.reset());
   expect(screen.error).toBeNull();
+});
+
+it("toasts a failure, in the save's own words when the error has none for the user", async () => {
+  failed = "Couldn't rename";
+  await render();
+  save.mockRejectedValueOnce(new Error("Name taken")).mockRejectedValueOnce(new Error(""));
+  await act(async () => screen.run("After"));
+  await settle();
+  await act(async () => screen.run("Again"));
+  await settle();
+  expect(toastError.mock.calls).toEqual([["Name taken"], ["Couldn't rename"]]);
+});
+
+it("toasts a failure in what follows a save that went through", async () => {
+  failed = "Couldn't rename";
+  await render();
+  save.mockResolvedValue("After");
+  onSaved.mockRejectedValueOnce(new Error("Could not open it"));
+  await act(async () => screen.run("After"));
+  await settle();
+  expect(toastError.mock.calls).toEqual([["Could not open it"]]);
 });
 
 it("reports a save that throws before its first request", async () => {

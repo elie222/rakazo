@@ -3,15 +3,11 @@
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import type { Bot } from "@rakazo/contracts";
-import type { ReactNode } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import type { CommandPaletteAction } from "./command-palette";
 import { CommandPalette } from "./command-palette";
-
-vi.mock("@lingui/react/macro", () => ({
-  Trans: ({ children }: { children: ReactNode }) => children,
-}));
 
 const bots = [
   { id: "bot-1", name: "First", description: "", preview: "", avatarSet: "default" },
@@ -49,9 +45,11 @@ afterEach(async () => {
 });
 
 async function open({
+  actions = [],
   bots: shown = bots,
   onSelectBot = () => {},
 }: {
+  actions?: CommandPaletteAction[];
   bots?: Bot[];
   onSelectBot?: (id: string) => void;
 } = {}) {
@@ -63,7 +61,7 @@ async function open({
           onOpenChange={() => {}}
           bots={shown}
           onSelectBot={onSelectBot}
-          actions={[]}
+          actions={actions}
         />
       </I18nProvider>,
     ),
@@ -88,6 +86,30 @@ it("names the search input so a screen reader announces it", async () => {
     input?.getAttribute("aria-label") ||
     [...(input?.labels ?? [])].map((label) => label.textContent).join(" ");
   expect(name?.trim()).toBe("Search");
+});
+
+it("matches an action by its alternate search terms", async () => {
+  await open({
+    actions: [
+      {
+        id: "computer",
+        label: "Computers & phones",
+        keywords: ["Pair phone", "Phone access"],
+        icon: () => null,
+        onSelect: () => {},
+      },
+    ],
+  });
+  const input = document.querySelector<HTMLInputElement>('[role="combobox"]')!;
+  for (const query of ["unrelated", "pair phone", "phone access"]) {
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, query);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(Boolean(document.querySelector('[data-testid="command-palette-action-computer"]'))).toBe(
+      query !== "unrelated",
+    );
+  }
 });
 
 it("shows no number shortcut hints in a browser", async () => {

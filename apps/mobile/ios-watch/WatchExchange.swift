@@ -64,6 +64,8 @@ struct WatchReply: Codable {
 enum WatchFailure: String, Codable, Error {
   case unlockPhone, signIn, consent, unavailable, reload, rejected, sendRejected
   case sendUnconfirmed, answerUnconfirmed, noVoice, voiceFailed, voiceAccount
+  /// Raised on the watch itself, never by the iPhone.
+  case microphone
 }
 
 struct WatchMessage: Codable, Identifiable {

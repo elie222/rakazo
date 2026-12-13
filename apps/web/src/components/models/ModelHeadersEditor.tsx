@@ -61,7 +61,7 @@ export function ModelHeadersEditor({
           <Button
             type="button"
             variant="ghost"
-            size="icon-xs"
+            size="icon"
             aria-label={t`Remove header`}
             aria-describedby={nameId(index)}
             onClick={() => onChange(visible.filter((_, i) => i !== index))}
@@ -72,7 +72,7 @@ export function ModelHeadersEditor({
       ))}
       <Button
         type="button"
-        variant="outline"
+        variant="secondary"
         size="sm"
         disabled={visible.length >= 8}
         onClick={() => onChange([...visible, { name: "", value: "" }])}

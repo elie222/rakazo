@@ -1,8 +1,11 @@
-import { execFileSync } from "node:child_process";
-import { writeFileSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import type { AdapterContext, ComputerRef, ProcessEvent } from "@rakazo/adapter-kit";
 import { SandboxUnavailableError } from "@rakazo/adapter-kit";
+import { deferred } from "@rakazo/core/test-async";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ExecComputer } from "../../../computers/sandbox/exec-computer.js";
 import {
@@ -10,6 +13,7 @@ import {
   assertSandboxWorkspaceContract,
   provisionPrepared,
 } from "../../../computers/sandbox/sandbox-test-support.js";
+import { ComputerBrowserProvider } from "../../../computers/screens/computer-browser.js";
 import { AppleContainerSandboxProvider, localVmFirewall } from "./apple-container-sandbox.js";
 import { fakeCli, removeFakeClis } from "./apple-container-sandbox.test-support.js";
 
@@ -41,6 +45,38 @@ async function collect(events: AsyncIterable<ProcessEvent>) {
 }
 
 describe("AppleContainerSandboxProvider", () => {
+  it("exposes page tools and sends saved login fills to the screen helper on stdin", async () => {
+    const { provider, calls } = fakeCli({ "rakazo-1": { botId: "bot-a" } });
+    const browser = new ComputerBrowserProvider({ sandbox: provider });
+    expect(browser.describe().capabilities.page).toBe(true);
+
+    const password = "fake-vault-password";
+    const actions = [
+      {
+        kind: "fill",
+        ref: "e1",
+        text: password,
+        origin: "https://example.test",
+        field: "password",
+      } as const,
+    ];
+    await expect(browser.act(ref("rakazo-1"), { actions }, context)).resolves.toMatchObject({
+      ok: true,
+      completed: 1,
+    });
+
+    const helper = calls().find(({ argv }) =>
+      argv.some((arg) => arg.includes("/usr/local/bin/rakazo-page-browser act")),
+    );
+    expect(helper?.argv).toContain("--interactive");
+    expect(helper?.argv).not.toContain("--tty");
+    expect(helper?.argv.at(-1)).toContain(
+      "DISPLAY=:20 RAKAZO_CDP_PORT=9241 HOME='/home/rakazo' RAKAZO_BROWSER_ARGS_STDIN=1",
+    );
+    expect(helper?.argv.at(-1)).not.toContain(password);
+    expect(helper?.stdin).toBe(`${JSON.stringify({ command: "act", actions })}\n`);
+  });
+
   it("starts the image command as the image user without privilege escalation", () => {
     const args = new AppleContainerSandboxProvider({ computerImage: "computer:test" }).runArgs(
       "rakazo-1",
@@ -120,6 +156,8 @@ describe("AppleContainerSandboxProvider", () => {
       "0",
       "--gid",
       "0",
+      "--workdir",
+      "/",
       "--interactive",
       name,
       "nft",
@@ -127,7 +165,119 @@ describe("AppleContainerSandboxProvider", () => {
       "-",
     ]);
     expect(apply!.stdin).toBe(localVmFirewall("192.168.70.1"));
-    expect(verify!.argv.slice(-4)).toEqual(["list", "table", "inet", "rakazo"]);
+    expect(verify!.argv).toEqual([
+      "exec",
+      "--uid",
+      "0",
+      "--gid",
+      "0",
+      "--workdir",
+      "/",
+      name,
+      "nft",
+      "list",
+      "table",
+      "inet",
+      "rakazo",
+    ]);
+  });
+
+  it("local-vm-lockdown-workdir-0700", async () => {
+    const fake = fakeCli({}, false, {}, { homeMode: "0700" });
+    const computer = await fake.provider.provision(
+      { botId: "bot-a", homePath: "/unused" },
+      context,
+    );
+    expect(computer).toMatchObject({ botId: "bot-a", kind: "local-vm", fresh: true });
+    const name = computer.providerRef!;
+    const [apply, verify] = firewallCalls(fake.calls());
+    expect(apply!.argv).toEqual([
+      "exec",
+      "--uid",
+      "0",
+      "--gid",
+      "0",
+      "--workdir",
+      "/",
+      "--interactive",
+      name,
+      "nft",
+      "-f",
+      "-",
+    ]);
+    expect(apply!.stdin).toBe(localVmFirewall("192.168.70.1"));
+    expect(verify!.argv).toEqual([
+      "exec",
+      "--uid",
+      "0",
+      "--gid",
+      "0",
+      "--workdir",
+      "/",
+      name,
+      "nft",
+      "list",
+      "table",
+      "inet",
+      "rakazo",
+    ]);
+    expect(fake.vms()[name]).toBeTruthy();
+
+    const denied = spawnSync(
+      fake.cli,
+      ["exec", "--uid", "0", "--gid", "0", "--workdir", "/home/rakazo", name, "nft", "-f", "-"],
+      { encoding: "utf8" },
+    );
+    expect(denied.status).toBe(13);
+    expect(denied.stderr).toContain("failed to change directory to '/home/rakazo'");
+    expect(denied.stderr).toContain('Code=13 "Permission denied"');
+
+    const inherited = spawnSync(
+      fake.cli,
+      ["exec", "--uid", "0", "--gid", "0", name, "nft", "list", "table", "inet", "rakazo"],
+      { encoding: "utf8" },
+    );
+    expect(inherited.status).toBe(13);
+    expect(inherited.stderr).toContain('Code=13 "Permission denied"');
+
+    const imageUser = spawnSync(
+      fake.cli,
+      ["exec", "--uid", "1000", "--workdir", "/home/rakazo", name, "true"],
+      { encoding: "utf8" },
+    );
+    expect(imageUser.status).not.toBe(13);
+    expect(imageUser.stderr ?? "").not.toContain("Permission denied");
+  });
+
+  it("locks down a VM when the image home is mode 0755", async () => {
+    const fake = fakeCli({}, false, {}, { homeMode: "0755" });
+    const computer = await fake.provider.provision(
+      { botId: "bot-a", homePath: "/unused" },
+      context,
+    );
+    expect(computer).toMatchObject({ kind: "local-vm", fresh: true });
+    const [apply, verify] = firewallCalls(fake.calls());
+    for (const argv of [apply!.argv, verify!.argv]) {
+      expect(argv.slice(argv.indexOf("--workdir"), argv.indexOf("--workdir") + 2)).toEqual([
+        "--workdir",
+        "/",
+      ]);
+    }
+    expect(apply!.stdin).toBe(localVmFirewall("192.168.70.1"));
+  });
+
+  it("removes the VM when a root exec cannot change directory", async () => {
+    const chdirDenied =
+      "Error: failed to change directory to '/home/rakazo' ... Code=13 \"Permission denied\"";
+    const fake = fakeCli({}, false, {}, { rootStartError: chdirDenied });
+    const provision = fake.provider.provision({ botId: "bot-a", homePath: "/unused" }, context);
+    await expect(provision).rejects.toThrow(
+      /could not lock down its network: Error: failed to change directory to '\/home\/rakazo'/,
+    );
+    await expect(provision).rejects.not.toThrow(/needs a computer image with nft/);
+    const name = fake.calls().find((call) => call.argv[0] === "run")!.argv[3];
+    expect(fake.vms()).toEqual({});
+    expect(fake.calls().map((call) => call.argv.join(" "))).toContain(`network rm ${name}`);
   });
 
   it.each(["exit", "throw"])(
@@ -242,7 +392,7 @@ describe("AppleContainerSandboxProvider", () => {
       { type: "exit", code: 7 },
     ]);
     const exec = fake.calls().at(-1)!.argv;
-    expect(exec.slice(0, 7)).toEqual([
+    expect(exec.slice(0, 8)).toEqual([
       "exec",
       "--interactive",
       "--uid",
@@ -250,6 +400,7 @@ describe("AppleContainerSandboxProvider", () => {
       "--gid",
       "1000",
       "--workdir",
+      "/home/rakazo",
     ]);
     expect(exec.slice(exec.indexOf("rakazo-1"), exec.indexOf("rakazo-1") + 4)).toEqual([
       "rakazo-1",
@@ -264,6 +415,72 @@ describe("AppleContainerSandboxProvider", () => {
       context,
     );
     expect(fake.calls().at(-1)!.stdin).toBe("secret notes");
+  });
+
+  it("pauses the container pipe while the reader is behind", async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "rakazo-exec-pressure-"));
+    const countPath = path.join(dir, "count");
+    const cli = path.join(dir, "container");
+    const chunkBytes = 1024 * 1024;
+    writeFileSync(
+      cli,
+      `#!/usr/bin/env node
+const fs = require("node:fs");
+const countPath = ${JSON.stringify(countPath)};
+process.stdout.on("error", () => {});
+const chunk = Buffer.alloc(${chunkBytes}, 97);
+let written = 0;
+function write() {
+  while (written < 64) {
+    const ok = process.stdout.write(chunk);
+    written += 1;
+    fs.writeFileSync(countPath, String(written));
+    if (!ok) {
+      process.stdout.once("drain", write);
+      return;
+    }
+  }
+  process.exit(0);
+}
+write();
+`,
+    );
+    chmodSync(cli, 0o755);
+    const provider = new AppleContainerSandboxProvider({
+      cli,
+      computerImage: "computer:test",
+    });
+    const gate = deferred();
+    let bytes = 0;
+    let exit = -1;
+    const consuming = (async () => {
+      let stalled = false;
+      for await (const event of provider.execute(ref("vm"), { argv: ["tar"] }, context)) {
+        if (event.type === "exit") exit = event.code;
+        if (event.type !== "stdout") continue;
+        bytes += event.data.length;
+        expect(event.data.charCodeAt(0)).toBe(97);
+        if (!stalled) {
+          stalled = true;
+          await gate.promise;
+        }
+      }
+    })();
+    const count = () => Number(readFileSync(countPath, "utf8"));
+    try {
+      await vi.waitFor(() => {
+        expect(count()).toBeGreaterThanOrEqual(8);
+        expect(count()).toBeLessThan(16);
+      });
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(count()).toBeLessThan(16);
+    } finally {
+      gate.resolve();
+      await consuming;
+      rmSync(dir, { recursive: true, force: true });
+    }
+    expect(bytes).toBe(64 * chunkBytes);
+    expect(exit).toBe(0);
   });
 
   it("ends an aborted command with exit 130", async () => {

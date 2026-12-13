@@ -189,6 +189,24 @@ test("create, switch, rename and delete an organization", async ({ page }, testI
   await expect(page.getByPlaceholder("Message Scout")).toBeVisible();
   await switchFromAvatarMenu(page, "Personal", personal.defaultSpaceId);
 
+  // The rail lists both organizations and marks unread chats waiting in the other one.
+  await inWork("threads/markUnread", { botId: scout.id });
+  await page.reload();
+  const rail = page.getByTestId("app-rail");
+  await expect(rail.getByRole("button", { name: "Personal", exact: true })).toHaveAttribute(
+    "aria-current",
+    "true",
+  );
+  const workInRail = rail.getByRole("button", { name: "Work (unread)", exact: true });
+  await expect(workInRail).toBeVisible();
+  await captureScreenshot(page, testInfo, "org-rail-unread");
+  await workInRail.click();
+  await expect.poll(() => selectedSpace(page)).toBe(work.defaultSpaceId);
+  await expect(rail.getByRole("button", { name: "Work", exact: true })).toHaveAttribute(
+    "aria-current",
+    "true",
+  );
+
   // A link to a chat in another organization opens it there.
   await page.goto(workChat);
   await expect.poll(() => selectedSpace(page)).toBe(work.defaultSpaceId);

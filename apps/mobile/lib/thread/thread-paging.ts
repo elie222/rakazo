@@ -130,15 +130,20 @@ export function useThreadPaging({
     if ((!botId && !groupId) || snap?.olderCursor == null || loadingOlder) return;
     loadingOlderContent.current = true;
     setLoadingOlder(true);
+    const before = snap.olderCursor;
     const epoch = historyEpoch.current;
     const pinned = pinnedAroundRef.current;
     try {
       const page = await rpc("threads/messages", {
         ...(groupId ? { groupId } : { botId: botId! }),
-        before: snap.olderCursor,
+        before,
         includePeerReceipts: true,
       });
-      if (epoch !== historyEpoch.current || pinnedAroundRef.current !== pinned) {
+      if (
+        epoch !== historyEpoch.current ||
+        pinnedAroundRef.current !== pinned ||
+        snapRef.current?.olderCursor !== before
+      ) {
         loadingOlderContent.current = false;
         return;
       }

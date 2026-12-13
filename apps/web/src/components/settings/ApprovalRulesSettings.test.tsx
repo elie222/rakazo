@@ -13,6 +13,7 @@ const rpcMock = vi.hoisted(() => ({
   autoReview: { get: vi.fn(), set: vi.fn() },
   spendingLimit: { get: vi.fn(), set: vi.fn(), payments: vi.fn() },
 }));
+const toastError = vi.hoisted(() => vi.fn());
 /** The space each mode change named. */
 const wrote = vi.hoisted(() => [] as (string | null)[]);
 vi.mock("../../lib/query/rpc", () => {
@@ -32,14 +33,6 @@ vi.mock("../../lib/query/rpc", () => {
     createSpaceRpc: clientFor,
     selectedSpaceId: () => null,
   };
-});
-vi.mock("@lingui/react/macro", () => {
-  const t = (parts: TemplateStringsArray, ...values: unknown[]) =>
-    parts.reduce(
-      (text, part, index) => text + part + (index < values.length ? values[index] : ""),
-      "",
-    );
-  return { useLingui: () => ({ t }), Trans: ({ children }: { children: ReactNode }) => children };
 });
 // Menus and popovers render open and inline, so a test clicks straight through them.
 vi.mock("@rakazo/ui-web", async () => {
@@ -93,6 +86,7 @@ vi.mock("@rakazo/ui-web", async () => {
       );
     },
     SectionHeading: ({ children }: { children?: ReactNode }) => <h3>{children}</h3>,
+    toast: { error: toastError },
     Popover: Plain,
     PopoverTrigger: Trigger,
     PopoverContent: Plain,
@@ -457,8 +451,7 @@ it("shows why adding a rule failed", async () => {
   try {
     await vi.waitFor(() => expect(button(container, "Add rule")!.disabled).toBe(false));
     await act(async () => button(container, "Shell")!.click());
-    await vi.waitFor(() => expect(container.textContent).toContain("Could not save"));
-    expect(container.querySelector('[role="alert"]')?.textContent).toContain("Could not save");
+    await vi.waitFor(() => expect(toastError).toHaveBeenCalledWith("Could not save"));
     expect(container.querySelector('[data-testid^="approval-rules-"]')).toBeNull();
   } finally {
     await act(async () => root.unmount());
@@ -508,7 +501,7 @@ it("saves a change once for two clicks in one tick, in the Space the page is bou
   }
 });
 
-it("names the change that failed, and forgets it when the next one starts", async () => {
+it("names the change that failed", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   rpcMock.approvalRules.list.mockResolvedValue([
     { id: "rule-1", effect: "deny", matchKind: "tool", matchValue: "shell" },
@@ -520,16 +513,11 @@ it("names the change that failed, and forgets it when the next one starts", asyn
   try {
     await vi.waitFor(() => expect(button(container, "Remove Shell")).toBeDefined());
     await act(async () => button(container, "Remove Shell")?.click());
-    await vi.waitFor(() => expect(container.textContent).toContain("Could not remove rule"));
+    await vi.waitFor(() => expect(toastError).toHaveBeenCalledWith("Could not remove rule"));
     expect(button(container, "Remove Shell")!.disabled).toBe(false);
 
     await act(async () => button(container, "Ask", group("deny"))?.click());
-    await vi.waitFor(() => expect(container.textContent).toContain("Could not save rule"));
-    expect(container.textContent).not.toContain("Could not remove rule");
-
-    rpcMock.autoReview.set.mockReturnValue(new Promise(() => undefined));
-    await act(async () => button(container, "Never ask")?.click());
-    expect(container.textContent).not.toContain("Could not save rule");
+    await vi.waitFor(() => expect(toastError).toHaveBeenLastCalledWith("Could not save rule"));
   } finally {
     await act(async () => root.unmount());
     container.remove();

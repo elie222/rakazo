@@ -27,3 +27,8 @@ export function flattenLists(markdown: string): string {
     })
     .join("\n");
 }
+
+/** The marker this renderer added does not belong to the message's quoted text. */
+export function withoutFlattenedListMarkers(selection: string): string {
+  return selection.replace(/^\u00a0*(?:•|\d*\.)\u00a0+/gm, "").trim();
+}

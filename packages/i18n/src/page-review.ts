@@ -1,6 +1,10 @@
 import { ph, t } from "@lingui/core/macro";
 import type { PageComment, PageVisibility } from "@rakazo/contracts";
 
+export function unavailablePageReviewText() {
+  return t`This page may not be shared with your account, or the link may be outdated. Ask the sender to check your access and the link.`;
+}
+
 export function pageSharingLabel(visibility?: PageVisibility) {
   if (visibility === "people") return t`Specific people`;
   if (visibility === "link") return t`Shared`;

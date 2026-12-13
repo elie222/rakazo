@@ -276,6 +276,35 @@ describe("stored turn safety", () => {
     expect(historyReplaysOutsideContent(history)).toBe(true);
   });
 
+  it("replays a turn without the usage its own request recorded", () => {
+    // Pi estimates the next request from the last recorded usage; a stored turn's usage measured
+    // an earlier, possibly much longer, request and left room for a one-token reply.
+    const recorded = turn("fetch_page", "Page text").replaceAll(
+      '"timestamp":0}',
+      '"timestamp":0,"usage":{"input":1,"output":1,"cacheRead":190000,"cacheWrite":1,"totalTokens":190003}}',
+    );
+    const replayed = toHistory(
+      [
+        { id: "ask", role: "user", content: "Check it." },
+        { id: "reply", role: "assistant", content: "Done.", transcript: recorded },
+      ],
+      "",
+      undefined,
+      new Set(["fetch_page"]),
+    );
+    const replies = replayed.filter((message) => message.role === "assistant");
+    expect(replies).toHaveLength(2);
+    for (const reply of replies) {
+      expect(reply.usage).toMatchObject({
+        input: 0,
+        output: 0,
+        cacheRead: 0,
+        cacheWrite: 0,
+        totalTokens: 0,
+      });
+    }
+  });
+
   it("replays from the reply when a tool the turn called is no longer offered", () => {
     const history: AgentRunRequest["history"] = [
       { id: "ask", role: "user", content: "Check it." },

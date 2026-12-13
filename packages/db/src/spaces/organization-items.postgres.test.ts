@@ -5,10 +5,13 @@ import { createDb } from "../database/client.js";
 import { runAsSystem, runAsTenant } from "../database/row-security.js";
 import { assertNameFreeWhereAvailable } from "./name-claims.js";
 import {
+  connectionIn,
+  connectionListIn,
   managedOrganizationId,
   organizationModelConnectionIn,
   organizationServerAt,
   personalOrOrganizationItemIn,
+  personalOrOrganizationItemListIn,
   serverSecretIn,
 } from "./organization-items.js";
 
@@ -185,6 +188,96 @@ describe.skipIf(!enabled)("an organization's MCP servers (PostgreSQL)", () => {
           data: { role: "member" },
         });
       }
+    });
+  });
+
+  it("lists the same skills and connections when the organization is looked up first", async () => {
+    const skill = (id: string, data: Record<string, unknown>) =>
+      prisma.agentSkill.create({
+        data: { id: `${id}-${suffix}`, name: id, description: id, content: id, ...data },
+      });
+    const connection = (id: string, data: Record<string, unknown>) =>
+      prisma.connection.create({
+        data: {
+          id: `${id}-${suffix}`,
+          connectorId: "tracker",
+          provider: "tracker",
+          displayName: id,
+          status: "connected",
+          ...data,
+        },
+      });
+    await runAsSystem("organization list fixture", async () => {
+      await skill("own", { userId: member, spaceId: memberOwn });
+      await skill("everywhere", { userId: member, spaceId: memberOwn, allSpaces: true });
+      await skill("guest-own", { userId: guest, spaceId: team });
+      await skill("shared", { organizationId });
+      await skill("Another shared", { organizationId });
+      await skill("elsewhere", { organizationId: otherOrganizationId });
+      await connection("own", { userId: member, spaceId: memberOwn });
+      await connection("guest-own", { userId: guest, spaceId: team });
+      await connection("shared", { organizationId });
+      await connection("elsewhere", { organizationId: otherOrganizationId });
+    });
+    const orderBy = [
+      { organizationId: { sort: "asc", nulls: "first" } },
+      { name: "asc" },
+      { id: "asc" },
+    ] as const;
+    const scopes = [
+      [team, admin],
+      [team, member],
+      [memberOwn, member],
+      [team, guest],
+      [outsiderSpace, outsider],
+      [outsiderSpace, member],
+    ] as const;
+    const listed = await Promise.all(
+      scopes.map(([spaceId, userId]) =>
+        runAsTenant({ spaceId, userId }, async () => {
+          const scope = { spaceId, userId };
+          const skills = async (where: object) =>
+            (
+              await prisma.agentSkill.findMany({
+                where,
+                orderBy: [...orderBy],
+                select: { id: true },
+              })
+            )
+              .map(({ id }) => id)
+              .filter((id) => id.endsWith(suffix));
+          const connections = async (where: object) =>
+            (
+              await prisma.connection.findMany({
+                where,
+                orderBy: { id: "asc" },
+                select: { id: true },
+              })
+            )
+              .map(({ id }) => id)
+              .filter((id) => id.endsWith(suffix));
+          return {
+            before: {
+              skills: await skills(personalOrOrganizationItemIn(scope)),
+              connections: await connections(connectionIn(scope)),
+            },
+            after: {
+              skills: await skills(await personalOrOrganizationItemListIn(prisma, scope)),
+              connections: await connections(await connectionListIn(prisma, scope)),
+            },
+          };
+        }),
+      ),
+    );
+    for (const { before, after } of listed) expect(after).toEqual(before);
+    expect(listed[2]?.after).toEqual({
+      skills: [
+        `everywhere-${suffix}`,
+        `own-${suffix}`,
+        `Another shared-${suffix}`,
+        `shared-${suffix}`,
+      ],
+      connections: [`own-${suffix}`, `shared-${suffix}`],
     });
   });
 

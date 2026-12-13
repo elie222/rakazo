@@ -278,6 +278,63 @@ describe.skipIf(!databaseUrl)("bot access with an API key, through the composed 
     expect(refresh.status).toBe(400);
   });
 
+  it("revokes an MCP client's refresh token, with and without a token type hint", async () => {
+    const revocations = async (clientId: string) =>
+      (
+        await handles.prisma.oauthRefreshToken.findMany({
+          where: { clientId },
+          select: { revoked: true },
+        })
+      ).map((row) => row.revoked !== null);
+    const revoked = async (token_type_hint?: string) => {
+      const { clientId, authorize, tokenUrl, resource } = await connectMcpClient();
+      const post = (url: string, params: Record<string, string>) =>
+        handles.app.request(url, {
+          method: "POST",
+          body: new URLSearchParams({ client_id: clientId, ...params }),
+        });
+      const { refresh_token } = await authorize();
+      expect(await revocations(clientId)).toEqual([false]);
+
+      const response = await post(`${origin}/api/auth/oauth2/revoke`, {
+        token: refresh_token,
+        ...(token_type_hint ? { token_type_hint } : {}),
+      });
+
+      // RFC 7009 answers a revocation with an empty body.
+      expect(response.status).toBe(200);
+      expect(await response.text()).toBe("");
+      expect(await revocations(clientId)).toEqual([true]);
+      const refreshed = await post(tokenUrl, {
+        grant_type: "refresh_token",
+        resource,
+        refresh_token,
+      });
+      expect(refreshed.status).toBe(400);
+    };
+
+    await revoked("refresh_token");
+    // Without a hint the endpoint tries the token as an access token, then as a refresh token.
+    await revoked();
+  });
+
+  it("answers an MCP access token at the revocation endpoint with unsupported_token_type", async () => {
+    const { clientId, authorize } = await connectMcpClient();
+    const { access_token } = await authorize();
+
+    const response = await handles.app.request(`${origin}/api/auth/oauth2/revoke`, {
+      method: "POST",
+      body: new URLSearchParams({
+        client_id: clientId,
+        token: access_token,
+        token_type_hint: "access_token",
+      }),
+    });
+
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ error: "unsupported_token_type" });
+  });
+
   it("limits signed-in MCP requests per account and client", async () => {
     const { authorize } = await connectMcpClient();
     const { access_token: token } = await authorize();

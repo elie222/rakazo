@@ -328,6 +328,25 @@ describe("connectionModelSettings", () => {
     expect(connectionModelSettings(secret, "zai", "glm-5.3")).toEqual({ maxTokens: 2_048 });
   });
 
+  it("lets a plan's default offering pinned to one host read images", () => {
+    const router = parseModelSecret(
+      JSON.stringify({
+        kind: "openai_compatible",
+        baseUrl: "https://router.example/v1",
+        apiKey: KEY,
+      }),
+    );
+    const settings = connectionModelSettings(
+      router,
+      "openai-compatible",
+      "example-host/example-model",
+    );
+    expect(settings.images).toBe(true);
+    expect(
+      modelAcceptsImageInput("openai-compatible", "example-host/example-model", settings.images),
+    ).toBe(true);
+  });
+
   it("keeps the catalog's image and thinking answer for models it knows", () => {
     const secret = withModelSettings(parseModelSecret(KEY), "glm-5.3", {
       images: true,
@@ -504,6 +523,33 @@ describe("listed-only models", () => {
     });
     expect(zai?.defaultCapabilities?.thinkingLevels?.length).toBeGreaterThan(1);
     expect(codex).toBe(account);
+  });
+
+  it("keeps a configured default model's reasoning capability unless explicitly disabled", () => {
+    const preset = {
+      ...liveCatalogEntry("openrouter", "@preset/deepseek-v4-1-flash-fp8")!,
+      reasoning: true,
+      thinkingLevels: ["off", "minimal", "low", "medium", "high"] as const,
+    };
+    const [untouched] = withLiveModelSettings(
+      { secretIdByProvider: { openrouter: "secret-or" }, secretIdByModel: {} },
+      [{ ...preset, thinkingLevels: [...preset.thinkingLevels] }],
+    );
+    expect(untouched?.reasoning).toBe(true);
+    expect(untouched?.thinkingLevels?.length).toBeGreaterThan(1);
+
+    const [disabled] = withLiveModelSettings(
+      {
+        secretIdByProvider: { openrouter: "secret-or" },
+        secretIdByModel: {},
+        modelSettingsBySecretId: {
+          "secret-or": { "@preset/deepseek-v4-1-flash-fp8": { reasoning: false } },
+        },
+      },
+      [{ ...preset, thinkingLevels: [...preset.thinkingLevels] }],
+    );
+    expect(disabled?.reasoning).toBe(false);
+    expect(disabled?.thinkingLevels).toEqual(["off"]);
   });
 
   it("follow their setting for image input while known models follow the catalog", () => {

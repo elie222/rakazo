@@ -4,6 +4,7 @@ import { createDb } from "../database/client.js";
 import { asSystem } from "../database/row-security.js";
 import {
   auditLogAccess,
+  exportAuditEvents,
   installAuditEventStore,
   listAuditEvents,
   pruneAuditEvents,
@@ -122,6 +123,17 @@ describePostgres("audit events (PostgreSQL)", () => {
       actorId: `audit-user-${suffix}-member`,
     });
     expect(await reader("stranger")).toBeNull();
+  });
+
+  it("yields no lines when exporting with a filter that holds a NUL byte", async () => {
+    const { id } = await prisma.auditEvent.create({
+      data: { organizationId, actorType: "system", action: "test.nul_filter", outcome: "success" },
+    });
+
+    const exported: string[] = [];
+    for await (const line of exportAuditEvents(prisma, organizationId, { actorId: `a\u0000${id}` }))
+      exported.push(line);
+    expect(exported).toEqual([]);
   });
 
   it("keeps a guest's Space vault use in the space, an account item's also in theirs", async () => {

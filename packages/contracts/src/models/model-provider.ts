@@ -1,6 +1,8 @@
 import { ConnectionSetupError } from "../integrations/connection-setup-error.js";
 
 export const MODEL_KEY_REJECTED_ERROR = "API key was rejected by the provider.";
+export const GOOGLE_KEY_AUTHENTICATION_ERROR =
+  "Google API key authentication failed. Copy the full key from Google AI Studio, or create a new key there.";
 
 /** A subscription sign-in whose code ran out before the person finished. */
 export const MODEL_SIGN_IN_EXPIRED_ERROR = "This code expired. Start again.";

@@ -50,6 +50,7 @@
   const checkButton = document.getElementById("check");
   const continueButton = document.getElementById("continue");
   const quitButton = document.getElementById("quit");
+  document.querySelector('label[for="mode-new"]').hidden = bridge?.thisComputer === false;
 
   const STACK_POLL_MS = 1000;
   /** How often setup looks for Docker again while it waits for the person to install or open it. */
@@ -543,9 +544,9 @@
           serverHeadersSection.open = true;
         }
       }
-      // A relaunch with the stack down starts it before this window opens; show that
-      // attempt instead of the saved mode, and follow it while it is still running.
-      const stack = await bridge.stack.state();
+      // Only resume a local start for local setup or onboarding. A running stack
+      // can belong to another server window.
+      const stack = state.saved?.mode === "existing" ? null : await bridge.stack.state();
       const attached = stack !== null && stack.phase !== "idle";
       if (attached) document.getElementById("mode-new").checked = true;
       syncPanels();

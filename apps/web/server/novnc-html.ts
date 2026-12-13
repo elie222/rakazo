@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import type { IncomingHttpHeaders } from "node:http";
 import type { Readable } from "node:stream";
 
@@ -65,6 +66,58 @@ export function rewrittenNovncHeaders(headers: IncomingHttpHeaders): IncomingHtt
     ...rest
   } = headers;
   return { ...rest, "cache-control": "no-store, no-transform" };
+}
+
+let stockClipboardModule: string | undefined;
+
+function stockClipboard() {
+  const bridge = readFileSync(
+    new URL("../../../infra/sandboxes/computer/clipboard-bridge.js", import.meta.url),
+    "utf8",
+  );
+  return `<script type="module">
+import UI from "./app/ui.js";
+${bridge}
+let active;
+let detach;
+const syncClipboard = () => {
+  const rfb = UI.rfb;
+  if (rfb === active) return;
+  detach?.();
+  active = rfb;
+  if (!rfb) return;
+  const paste = attachHostClipboardPaste(rfb, {
+    accepts: (event) => event.target instanceof HTMLCanvasElement,
+  });
+  const copy = attachRemoteClipboardCopy(rfb, { accepts: () => !rfb.viewOnly });
+  // noVNC maps the Mac Command key to a Linux modifier that editors do not use for Copy.
+  const copyChord = (event) => {
+    if (rfb.viewOnly || !(event.target instanceof HTMLCanvasElement) || !event.metaKey || event.altKey ||
+        event.ctrlKey || event.shiftKey || event.code !== "KeyC" || !isRfbConnected(rfb)) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    if (event.type === "keyup" || event.repeat) return;
+    const send = rfb.sendKey.bind(rfb);
+    releaseModifierKeys(send);
+    send(KEYSYM.Control_L, "ControlLeft", true);
+    send(0x63, "KeyC", true);
+    send(0x63, "KeyC", false);
+    send(KEYSYM.Control_L, "ControlLeft", false);
+  };
+  window.addEventListener("keydown", copyChord, true);
+  window.addEventListener("keyup", copyChord, true);
+  detach = () => {
+    paste();
+    copy();
+    window.removeEventListener("keydown", copyChord, true);
+    window.removeEventListener("keyup", copyChord, true);
+  };
+};
+new MutationObserver(syncClipboard).observe(document.documentElement, {
+  attributes: true, attributeFilter: ["class"],
+});
+syncClipboard();
+</script>`;
 }
 
 /**
@@ -221,6 +274,10 @@ export function injectNovncStorageShim(
   else observe();
 })();
 </script>`;
+  if (!viewOnly && /<script\b[^>]*\bsrc=["'](?:\.\/)?app\/ui\.js["']/i.test(html)) {
+    stockClipboardModule ??= stockClipboard();
+    html = html.replace("</head>", () => stockClipboardModule + "</head>");
+  }
   return html.includes("<head>")
     ? html.replace("<head>", `<head>${shim}`)
     : html.replace(/<script\b/i, `${shim}<script`);

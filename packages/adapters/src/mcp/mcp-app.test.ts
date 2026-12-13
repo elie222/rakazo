@@ -214,6 +214,7 @@ describe("installed MCP server with an app", () => {
     };
     const provider = new InstalledConnectorProvider(
       {
+        spacePolicy: { findUnique: async () => null },
         capabilityInstall: {
           findFirst: vi.fn().mockResolvedValue(install),
           findMany: vi.fn().mockResolvedValue([install]),

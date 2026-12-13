@@ -15,13 +15,14 @@ import { getLogger } from "@rakazo/logging";
 import { GUEST_ROLE, ownedOrganizationId } from "../billing/billing.js";
 import type { Prisma, PrismaClient } from "../database/client.js";
 import { JsonObject, readJsonColumn, warnJsonColumnOnce } from "../database/json-column.js";
-import { runAsSystem } from "../database/row-security.js";
+import { runAsSystem, runAsSystemInTransaction } from "../database/row-security.js";
 import { IsolationError } from "../database/scope.js";
 import { parseRetentionDays } from "../history/retention-days.js";
 import { organizationRole } from "../spaces/organization-members.js";
 import { securityEventMetadata, securityRequestCaller } from "./security-events.js";
 
 type AuditEventDb = Pick<PrismaClient, "auditEvent" | "space" | "user" | "member">;
+export type AuditEventTx = AuditEventDb & Pick<PrismaClient, "$queryRaw">;
 type AuditEventRow = Prisma.AuditEventGetPayload<object>;
 
 export interface AuditEventInput {
@@ -106,6 +107,18 @@ export async function tryRecordAuditEvent(input: AuditEventInput): Promise<boole
     });
     return false;
   }
+}
+
+/** Append an event in the caller's transaction, so it commits or rolls back with the change. */
+export async function recordAuditEventInTransaction(
+  tx: AuditEventTx,
+  input: AuditEventInput,
+): Promise<void> {
+  const caller = input.actor.type === "user" ? securityRequestCaller() : undefined;
+  await runAsSystemInTransaction(tx, "append an audit event", async () => {
+    const rows = await auditRows(tx, input, caller);
+    if (rows.length) await tx.auditEvent.createMany({ data: rows });
+  });
 }
 
 async function auditRows(
@@ -272,12 +285,23 @@ function filterWhere(
   };
 }
 
+/**
+ * No stored text holds a NUL byte, so a filter or cursor with one matches nothing. Answering that
+ * without a read keeps Postgres, which refuses the byte, from failing the query.
+ */
+function matchesNoEvent(input: AuditEventListInput): boolean {
+  return [input.spaceId, input.actorId, input.action, input.cursor].some((value) =>
+    value?.includes("\u0000"),
+  );
+}
+
 /** One organization's events, newest first. The caller has already authorized the organization. */
 export async function listAuditEvents(
   db: Pick<PrismaClient, "auditEvent">,
   organizationId: string,
   input: AuditEventListInput,
 ): Promise<AuditEventPage> {
+  if (matchesNoEvent(input)) return { events: [], nextCursor: null };
   const after = input.cursor
     ? await db.auditEvent.findFirst({
         where: { id: input.cursor, organizationId },

@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
+import { BoundedCommandOutput } from "@rakazo/core/node/sandbox-command";
 import type Docker from "dockerode";
 import type { z } from "zod";
 import { warnNearLimits } from "./computer-limits.js";
-import type { computerActionSchema } from "./supervisor-logic.js";
+import type { computerActionSchema, DockerStreamChunk } from "./supervisor-logic.js";
 import {
   containerActionSteps,
   createDockerStreamDemuxer,
@@ -12,6 +13,9 @@ import {
   sandboxTimeoutCommand,
 } from "./supervisor-logic.js";
 
+// Each UTF-16 unit encodes to at most three UTF-8 bytes. Leave room for the marker and timeout note.
+const STREAM_OUTPUT_HALF_CHARS = Math.floor((1024 * 1024 - 128) / 6);
+
 interface ContainerCommandOptions {
   workingDir?: string;
   env?: string[];
@@ -19,8 +23,8 @@ interface ContainerCommandOptions {
   signal?: AbortSignal;
   /** Written to stdin without closing it; requires `signal`, whose abort closes stdin. */
   stdin?: string;
-  /** Live stdout/stderr. The returned buffers are still the full demuxed result. */
-  onOutput?: (chunk: { stream: "stdout" | "stderr"; data: string }) => void;
+  /** Live output, including the timeout note. A pending callback holds the Docker reader. */
+  onOutput?: (chunk: DockerStreamChunk) => void | Promise<void>;
 }
 
 export async function runContainerCommand(
@@ -68,37 +72,47 @@ async function execContainerCommand(
   options.signal?.throwIfAborted();
   const stream = await exec.start({ hijack: true, stdin: Boolean(options.signal) });
   if (options.stdin !== undefined) stream.write(options.stdin);
-  const chunks: Buffer[] = [];
-  const demuxer = options.onOutput ? createDockerStreamDemuxer() : undefined;
-  const emitOutput = (chunk: Buffer | string) => {
-    const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
-    chunks.push(bytes);
-    if (!demuxer || !options.onOutput) return;
-    for (const piece of demuxer.push(bytes)) {
-      if (piece.data) options.onOutput(piece);
-    }
-  };
-  let onAbort: (() => void) | undefined;
+  const { onOutput, signal } = options;
+  const onAbort = () => stream.destroy();
+  signal?.addEventListener("abort", onAbort, { once: true });
+  let output: { stdout: string; stderr: string };
   try {
-    await new Promise<void>((resolve, reject) => {
-      stream.on("data", (data: Buffer | string) => emitOutput(data));
-      stream.on("end", resolve);
-      stream.on("error", reject);
-      onAbort = () => {
-        // The page helper watches stdin EOF and exits even inside a blocked CDP call.
-        stream.destroy();
-        reject(options.signal?.reason ?? new Error("command cancelled"));
-      };
-      options.signal?.addEventListener("abort", onAbort, { once: true });
-      if (options.signal?.aborted) onAbort();
-    });
-  } finally {
-    if (onAbort) options.signal?.removeEventListener("abort", onAbort);
-  }
-  if (demuxer && options.onOutput) {
-    for (const piece of demuxer.finish()) {
-      if (piece.data) options.onOutput(piece);
+    if (signal?.aborted) {
+      onAbort();
+      signal.throwIfAborted();
     }
+    if (onOutput) {
+      const captured = {
+        stdout: new BoundedCommandOutput(STREAM_OUTPUT_HALF_CHARS),
+        stderr: new BoundedCommandOutput(STREAM_OUTPUT_HALF_CHARS),
+      };
+      const demuxer = createDockerStreamDemuxer();
+      const emit = async (pieces: DockerStreamChunk[]) => {
+        for (const piece of pieces) {
+          if (!piece.data) continue;
+          captured[piece.stream].append(piece.data);
+          await onOutput(piece);
+        }
+      };
+      for await (const chunk of stream) {
+        await emit(demuxer.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)));
+      }
+      await emit(demuxer.finish());
+      output = { stdout: captured.stdout.text(), stderr: captured.stderr.text() };
+    } else {
+      const chunks: Buffer[] = [];
+      for await (const chunk of stream) {
+        chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+      }
+      output = demuxDockerStream(Buffer.concat(chunks));
+    }
+    // A destroyed stream can end without an error.
+    signal?.throwIfAborted();
+  } catch (error) {
+    signal?.throwIfAborted();
+    throw error;
+  } finally {
+    signal?.removeEventListener("abort", onAbort);
   }
   const inspect = await exec.inspect();
   const code = inspect.ExitCode ?? 0;
@@ -107,14 +121,13 @@ async function execContainerCommand(
       ? await consumeCompletionMarker(container, completionMarker)
       : false;
   const timedOut = sandboxCommandTimedOut(code, completedWithExit124);
-  const output = demuxDockerStream(Buffer.concat(chunks));
-  return {
-    stdout: output.stdout,
-    stderr: timedOut
-      ? `${output.stderr}${output.stderr.endsWith("\n") || output.stderr === "" ? "" : "\n"}command timed out after ${timeoutMs} ms\n`
-      : output.stderr,
-    code,
-  };
+  if (timedOut) {
+    const separator = output.stderr && !output.stderr.endsWith("\n") ? "\n" : "";
+    const note = `${separator}command timed out after ${timeoutMs} ms\n`;
+    await onOutput?.({ stream: "stderr", data: note });
+    output.stderr += note;
+  }
+  return { ...output, code };
 }
 
 async function consumeCompletionMarker(container: Docker.Container, marker: string) {

@@ -26,6 +26,7 @@ vi.mock("../api/api", () => ({
   }),
 }));
 vi.mock("../api/session", () => ({ currentSessionGeneration: () => 1 }));
+vi.mock("../layout/side-insets", () => ({ useSideInsets: () => ({}) }));
 vi.mock("../appearance/appearance", () => ({ mobileTokens: () => ({}) }));
 vi.mock("../native/native", () => ({
   native: {},
@@ -147,8 +148,10 @@ beforeEach(() => {
           teamChatAmbientEnabled: false,
           teamChatRules: "Answer launch questions.",
         },
+        { id: "bot-2", name: "Scout", teamChatAmbientEnabled: true, teamChatRules: null },
       ];
     }
+    if (path === "externalConversations/botChoices") return [];
     if (path === "spaces/list") {
       return {
         current: {
@@ -301,6 +304,30 @@ it("shows the bot's reply mode and rules until the room overrides them, then sav
 it("offers the inherited choice by the bot's name", async () => {
   await render();
   expect(container.textContent).toContain("Replies to: Same as Chief");
+  expect(rows()).not.toContain("Bot: Chief");
+});
+
+it("answers the room as another of the member's bots", async () => {
+  const answers = vi.mocked(rpc).getMockImplementation()!;
+  vi.mocked(rpc).mockImplementation(((path: string, ...rest: unknown[]) =>
+    path === "externalConversations/botChoices"
+      ? Promise.resolve([
+          { id: "bot-1", name: "Chief" },
+          { id: "bot-2", name: "Scout" },
+        ])
+      : (answers as (...args: unknown[]) => unknown)(path, ...rest)) as never);
+  await render();
+  expect(rows()).toContain("Bot: Chief");
+
+  await click("Bot: Scout");
+  // Inheriting now follows the chosen bot.
+  expect(rows()).toContain("Replies to: Every message");
+  await save();
+  expect(rpc).toHaveBeenCalledWith(
+    "externalConversations/updatePolicy",
+    expect.objectContaining({ externalConversationId: "room-1", botId: "bot-2" }),
+    pinned,
+  );
 });
 
 it("saves typed hours while the field still has focus", async () => {

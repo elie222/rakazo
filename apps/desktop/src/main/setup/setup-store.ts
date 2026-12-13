@@ -3,7 +3,9 @@ import { constants } from "node:fs";
 import { lstat, mkdir, open, rename, rm } from "node:fs/promises";
 import path from "node:path";
 import type { DesktopSetup } from "@rakazo/contracts";
+import { getLogger } from "@rakazo/logging";
 import {
+  parseStoredServers,
   parseStoredSetup,
   resolveStartupTarget,
   SETUP_FILE_NAME,
@@ -23,6 +25,15 @@ export async function readSetup(userDataDir: string): Promise<DesktopSetup | nul
   const raw = await readPrivateFile(setupFilePath(userDataDir), MAX_SETUP_BYTES);
   if (raw === null) return null;
   return parseStoredSetup(raw);
+}
+
+/** The current setup and the servers saved besides it; none when the file is missing or unusable. */
+export async function readSavedSetup(
+  userDataDir: string,
+): Promise<{ setup: DesktopSetup | null; servers: DesktopSetup[] }> {
+  const raw = await readPrivateFile(setupFilePath(userDataDir), MAX_SETUP_BYTES);
+  if (raw === null) return { setup: null, servers: [] };
+  return { setup: parseStoredSetup(raw), servers: parseStoredServers(raw) };
 }
 
 /** The startup target for what is saved here, readable or not. */
@@ -56,14 +67,15 @@ export async function readPrivateFile(file: string, maxBytes: number): Promise<s
     const after = await handle.stat();
     if (!after.isFile() || before.dev !== after.dev || before.ino !== after.ino) return null;
 
-    const buffer = Buffer.alloc(maxBytes + 1);
+    if (after.size > maxBytes) return null;
+    const buffer = Buffer.alloc(after.size + 1);
     let offset = 0;
     while (offset < buffer.byteLength) {
       const { bytesRead } = await handle.read(buffer, offset, buffer.byteLength - offset, offset);
       if (bytesRead === 0) break;
       offset += bytesRead;
     }
-    return offset > maxBytes ? null : buffer.subarray(0, offset).toString("utf8");
+    return offset !== after.size ? null : buffer.subarray(0, offset).toString("utf8");
   } catch {
     return null;
   } finally {
@@ -71,9 +83,21 @@ export async function readPrivateFile(file: string, maxBytes: number): Promise<s
   }
 }
 
-export async function writeSetup(userDataDir: string, setup: DesktopSetup): Promise<void> {
+/** Saves the setup with as many of `servers` as fit in what a read accepts; returns those. */
+export async function writeSetup(
+  userDataDir: string,
+  setup: DesktopSetup,
+  servers: readonly DesktopSetup[],
+): Promise<DesktopSetup[]> {
+  let kept = [...servers];
+  let contents = serializeSetup(setup, kept);
+  while (kept.length > 0 && Buffer.byteLength(contents) > MAX_SETUP_BYTES) {
+    kept = kept.slice(0, -1);
+    contents = serializeSetup(setup, kept);
+  }
   await mkdir(userDataDir, { recursive: true });
-  await writePrivateFile(setupFilePath(userDataDir), serializeSetup(setup));
+  await writePrivateFile(setupFilePath(userDataDir), contents);
+  return kept;
 }
 
 /**
@@ -109,6 +133,79 @@ export async function readUiLocale(userDataDir: string): Promise<string | null> 
 export async function writeUiLocale(userDataDir: string, locale: string): Promise<void> {
   await mkdir(userDataDir, { recursive: true });
   await writePrivateFile(path.join(userDataDir, UI_LOCALE_FILE_NAME), `${locale}\n`);
+}
+
+export type DesktopAppearancePreference = "system" | "light" | "dark";
+
+export function isDesktopAppearancePreference(
+  value: unknown,
+): value is DesktopAppearancePreference {
+  return value === "system" || value === "light" || value === "dark";
+}
+
+/** Appearance preferences keyed by server origin so instances keep independent native frames. */
+const UI_APPEARANCE_FILE_NAME = "ui-appearances.json";
+const MAX_UI_APPEARANCE_BYTES = 16 * 1024;
+
+type UiAppearancesLoad = {
+  appearances: Record<string, DesktopAppearancePreference>;
+  corruptError?: unknown;
+};
+
+/** Load per-server appearance preferences and flag unreadable files so saves do not erase them. */
+export async function loadUiAppearances(userDataDir: string): Promise<UiAppearancesLoad> {
+  const file = path.join(userDataDir, UI_APPEARANCE_FILE_NAME);
+  const raw = await readPrivateFile(file, MAX_UI_APPEARANCE_BYTES);
+  if (raw === null) {
+    try {
+      await lstat(file);
+      const corruptError = new Error("Unreadable or oversized ui-appearances.json");
+      getLogger().warn(corruptError.message);
+      return { appearances: {}, corruptError };
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException)?.code === "ENOENT") {
+        return { appearances: {} };
+      }
+      getLogger().warn("Failed to inspect ui-appearances.json", { error });
+      return { appearances: {}, corruptError: error };
+    }
+  }
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+      const corruptError = new Error("Invalid ui-appearances.json: expected a JSON object");
+      getLogger().warn(corruptError.message);
+      return { appearances: {}, corruptError };
+    }
+    const appearances: Record<string, DesktopAppearancePreference> = {};
+    for (const [origin, value] of Object.entries(parsed)) {
+      if (isDesktopAppearancePreference(value)) {
+        appearances[origin] = value;
+      }
+    }
+    return { appearances };
+  } catch (error) {
+    getLogger().warn("Ignoring corrupt ui-appearances.json", { error });
+    return { appearances: {}, corruptError: error };
+  }
+}
+
+/** Server-origin map of previously reported appearance preferences; empty before first save. */
+export async function readUiAppearances(
+  userDataDir: string,
+): Promise<Record<string, DesktopAppearancePreference>> {
+  return (await loadUiAppearances(userDataDir)).appearances;
+}
+
+export async function writeUiAppearances(
+  userDataDir: string,
+  appearances: Readonly<Record<string, string>>,
+): Promise<void> {
+  await mkdir(userDataDir, { recursive: true });
+  await writePrivateFile(
+    path.join(userDataDir, UI_APPEARANCE_FILE_NAME),
+    `${JSON.stringify(appearances)}\n`,
+  );
 }
 
 /** Removes saved setup so the next launch runs first-run again. */

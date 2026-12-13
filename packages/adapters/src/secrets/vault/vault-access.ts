@@ -8,7 +8,13 @@ import {
 } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 import type { Prisma, PrismaClient } from "@rakazo/db";
-import { currentDbContext, lockSpaceSettings, settingsTarget } from "@rakazo/db";
+import {
+  currentDbContext,
+  lockSpaceSettings,
+  runAsSystemInTransaction,
+  settingsTarget,
+} from "@rakazo/db";
+import { accountVaultSpaces } from "./vault-spaces.js";
 
 /**
  * The member a credential call acts for, in one Space. `vault` picks the account's vault or the
@@ -20,6 +26,11 @@ export type BotSecretScope = {
   vault?: SettingsScope;
   /** Set for a bot's run, which sees only the items it may use; the owner reads without one. */
   botId?: string;
+  /**
+   * The owner's account vault as every Space that uses it sees it: an item's bots are read and
+   * chosen across those Spaces instead of in this one alone.
+   */
+  everySpace?: boolean;
 };
 type VaultClient = Pick<PrismaClient, "spaceSettingOverride">;
 
@@ -150,6 +161,8 @@ export async function saveItemBots(
   bots: VaultItemBots | undefined,
 ) {
   if (!bots || scope.botId) return;
+  if (scope.everySpace && (await vaultFields(tx, scope)).spaceId === null)
+    return saveItemBotsInEverySpace(tx, scope, credentialId, bots);
   const owner = { userId: scope.userId, spaceId: scope.spaceId };
   // A choice of bots is never kept without the limit it serves, so the two can't drift apart.
   if (bots.allBots) {
@@ -182,6 +195,48 @@ export async function saveItemBots(
   await tx.vaultCredentialBot.createMany({
     data: botIds.map((botId) => ({ ...owner, credentialId, botId })),
     skipDuplicates: true,
+  });
+}
+
+/**
+ * Applies one choice of bots to an account item in every Space that uses the account vault: each
+ * Space limits it to the chosen bots it holds, so a Space none of them is in gives it to none.
+ */
+async function saveItemBotsInEverySpace(
+  tx: Prisma.TransactionClient,
+  scope: BotSecretScope,
+  credentialId: string,
+  bots: VaultItemBots,
+) {
+  await runAsSystemInTransaction(tx, "choose an account item's bots in every Space", async () => {
+    const spaces = await accountVaultSpaces(tx, scope.userId);
+    const spaceOf = new Map(
+      spaces.flatMap((space) => space.bots.map((bot) => [bot.id, space.spaceId] as const)),
+    );
+    if (bots.botIds?.some((id) => !spaceOf.has(id))) throw new VaultItemRefusedError(UNKNOWN_BOTS);
+    const limits = await tx.vaultCredentialLimit.findMany({
+      where: { userId: scope.userId, credentialId },
+      select: { spaceId: true },
+    });
+    const limited = new Set(limits.map((limit) => limit.spaceId));
+    for (const space of spaces) {
+      const botIds = bots.botIds?.filter((id) => spaceOf.get(id) === space.spaceId);
+      // The list shows a Space that doesn't limit the item as all its active bots. With all of
+      // them still chosen it stays unlimited, so bots added there later can use the item too.
+      if (
+        botIds &&
+        !bots.allBots &&
+        !limited.has(space.spaceId) &&
+        space.bots.every((bot) => bot.archived || botIds.includes(bot.id))
+      )
+        continue;
+      await saveItemBots(
+        tx,
+        { userId: scope.userId, spaceId: space.spaceId, vault: "account" },
+        credentialId,
+        { allBots: bots.allBots, ...(botIds ? { botIds } : {}) },
+      );
+    }
   });
 }
 

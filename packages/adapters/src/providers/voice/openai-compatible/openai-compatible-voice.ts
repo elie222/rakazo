@@ -15,7 +15,7 @@ import {
   DEFAULT_COMPATIBLE_TTS_MODEL,
   OPENAI_COMPATIBLE_PROVIDER_ID,
 } from "@rakazo/contracts";
-import { deadlineSignal, redactSecrets } from "@rakazo/core";
+import { deadlineSignal, isAbortError, isTimeoutError, redactSecrets } from "@rakazo/core";
 import {
   assertAllowedOpenAiCompatibleUrl,
   assertHttpsForKeyedOpenAiCompatibleUrl,
@@ -641,11 +641,15 @@ function mediaType(res: Response): string {
 }
 
 function isNetworkError(error: Error): boolean {
-  return error.name === "TypeError" || error.name === "AbortError" || error.name === "TimeoutError";
+  return error.name === "TypeError" || isAbortError(error) || isTimeoutError(error);
 }
 
 export const openAiCompatibleVoice: VoiceProviderDefinition = {
   customEndpoints: true,
+  endpoint: (credential, operation) => {
+    const server = openAiCompatibleVoiceServer(credential);
+    return (operation === "transcribe" ? server?.sttEndpoint : undefined) || server?.endpoint;
+  },
   validateConnection: ({ plaintext, baseUrl, ...connection }, { allowPrivateEndpoint }) => {
     serializeOpenAiCompatibleVoiceSecret(
       { ...connection, baseUrl: baseUrl ?? "", apiKey: plaintext },
@@ -656,6 +660,7 @@ export const openAiCompatibleVoice: VoiceProviderDefinition = {
   catalog: {
     name: "Self-hosted",
     description: "Any OpenAI-compatible speech server, like Kokoro or Whisper.",
+    serverEndpoint: true,
     transcribe: true,
     transcriptionVocabulary: true,
     freeformVoice: true,

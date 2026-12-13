@@ -27,6 +27,7 @@ import {
   saveApiBase,
   selectSpace,
 } from "./api-server.js";
+import { loadServerSession } from "./server-sessions.js";
 import {
   clearSessionToken,
   restoreSessionToken,
@@ -119,20 +120,43 @@ describe("mobile API server and Space selection", () => {
     await resetApiBase();
   });
 
-  it("keeps the previous server's revocation pending when switching servers signed in", async () => {
+  it("switching back to a server signs in with the session kept for it", async () => {
     const store = new Map<string, string>([["rakazo.session_token", "session-token"]]);
     mockSecureStore(store);
+    await selectSpace("space-home");
+    const fetchMock = vi.fn<typeof globalThis.fetch>(async () => jsonResponse({}));
+    vi.stubGlobal("fetch", fetchMock);
+    const home = currentApiBase();
 
     await expect(saveApiBase("https://second-server.example")).resolves.toMatchObject({ ok: true });
+    expect(await authHeaders(null)).not.toHaveProperty("authorization");
+    await restoreSessionToken("second-token");
+    await expect(resetApiBase()).resolves.toMatchObject({ ok: true });
 
-    // The old server keeps the session and the push registration after a local switch.
-    expect(pendingSignOutRecords(store)).toEqual([
-      { apiBase: "http://127.0.0.1:3100", token: "session-token" },
-    ]);
-    await resetApiBase();
+    expect(await authHeaders()).toMatchObject({
+      authorization: "Bearer session-token",
+      "x-rakazo-space-id": "space-home",
+    });
+    await expect(loadServerSession(home)).resolves.toEqual({ ok: true, value: null });
+    await expect(loadServerSession("https://second-server.example")).resolves.toMatchObject({
+      value: { token: "second-token" },
+    });
+    // Neither session is revoked; each server left stops pushing to this device.
+    expect(pendingSignOutRecords(store)).toEqual([]);
+    await vi.waitFor(() =>
+      expect(
+        fetchMock.mock.calls.map(([url, init]) => [
+          url,
+          new Headers(init?.headers).get("authorization"),
+        ]),
+      ).toEqual([
+        [`${home}/rpc/notifications/unregisterPush`, "Bearer session-token"],
+        ["https://second-server.example/rpc/notifications/unregisterPush", "Bearer second-token"],
+      ]),
+    );
   });
 
-  it("records the switch's revocation before discarding the old session", async () => {
+  it("keeps the previous session before discarding it", async () => {
     const store = new Map<string, string>([["rakazo.session_token", "session-token"]]);
     mockSecureStore(store);
 
@@ -140,13 +164,13 @@ describe("mobile API server and Space selection", () => {
 
     const recorded = vi
       .mocked(SecureStore.setItemAsync)
-      .mock.calls.findIndex(([key]) => key === "rakazo.pending_sign_out");
+      .mock.calls.findIndex(([key]) => key.startsWith("rakazo.server_session."));
     const discarded = vi
       .mocked(SecureStore.deleteItemAsync)
       .mock.calls.findIndex((call) => call[0] === "rakazo.session_token");
     expect(recorded).toBeGreaterThanOrEqual(0);
     expect(discarded).toBeGreaterThanOrEqual(0);
-    // A process kill between the two leaves the revocation durable, not neither.
+    // A process kill between the two leaves the session kept, not lost.
     const recordedOrder = vi.mocked(SecureStore.setItemAsync).mock.invocationCallOrder[
       recorded
     ] as number;
@@ -184,17 +208,17 @@ describe("mobile API server and Space selection", () => {
     }
   });
 
-  it("aborts a server switch when the revocation cannot be recorded", async () => {
+  it("aborts a server switch when the session cannot be kept", async () => {
     const store = new Map<string, string>();
     mockSecureStore(store);
     await saveApiBase("https://second-server.example");
     store.set("rakazo.session_token", "session-token");
     vi.mocked(SecureStore.setItemAsync).mockImplementation(async (key, value) => {
-      if (key === "rakazo.pending_sign_out") throw new Error("device locked");
+      if (key.startsWith("rakazo.server_session.")) throw new Error("device locked");
       store.set(key, value);
     });
 
-    // Without the record the old server keeps its session forever, so the switch stops.
+    // Without the kept copy the session would be lost, so the switch stops.
     await expect(resetApiBase()).resolves.toEqual({
       ok: false,
       error: "Could not save the previous server session",
@@ -207,7 +231,7 @@ describe("mobile API server and Space selection", () => {
       error: "Could not save the previous server session",
     });
     expect(store.get("rakazo.session_token")).toBe("session-token");
-    // Restore writable storage so the cleanup switch can record its own revocation.
+    // Restore writable storage so the cleanup switch can keep the session.
     vi.mocked(SecureStore.setItemAsync).mockImplementation(async (key, value) => {
       store.set(key, value);
     });
@@ -237,91 +261,6 @@ describe("mobile API server and Space selection", () => {
         : "https://second-server.example";
 
     await expect(saveApiBase(next)).resolves.toMatchObject({ ok: false });
-
-    expect(fetchMock.mock.calls).toEqual([]);
-    expect(pendingSignOutRecords(store)).toEqual([]);
-    expect(store.get("rakazo.session_token")).toBe("token-a");
-  });
-
-  it("delivers a provisional record a failed promotion left behind", async () => {
-    const store = new Map<string, string>([["rakazo.session_token", "token-a"]]);
-    mockSecureStore(store);
-    let pendingWrites = 0;
-    vi.mocked(SecureStore.setItemAsync).mockImplementation(async (key, value) => {
-      if (key === "rakazo.pending_sign_out") {
-        pendingWrites += 1;
-        // The switch's own write lands; the promotion at commit does not.
-        if (pendingWrites === 2) throw new Error("device locked");
-        store.set(key, value);
-        return;
-      }
-      store.set(key, value);
-    });
-
-    await expect(saveApiBase("https://second-server.example")).resolves.toMatchObject({ ok: true });
-    const stored = JSON.parse(store.get("rakazo.pending_sign_out") ?? "[]") as {
-      provisional?: boolean;
-    }[];
-    expect(stored.length).toBe(1);
-    expect(stored[0]?.provisional).toBe(true);
-
-    // An ordinary flush — not a launch — resolves the leftover record and delivers it.
-    const fetchMock = vi.fn<typeof globalThis.fetch>(async () => jsonResponse({}));
-    vi.stubGlobal("fetch", fetchMock);
-    await flushPendingSignOut();
-    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
-      "http://127.0.0.1:3100/api/auth/sign-out",
-    ]);
-    expect(pendingSignOutRecords(store)).toEqual([]);
-    await resetApiBase();
-  });
-
-  it("a reconcile suspended mid-read leaves a starting switch's record alone", async () => {
-    const store = new Map<string, string>([["rakazo.session_token", "token-a"]]);
-    store.set(
-      "rakazo.pending_sign_out",
-      JSON.stringify([
-        {
-          apiBase: "http://127.0.0.1:3100",
-          token: "token-a",
-          headers: {},
-          recordedAt: Date.now(),
-          provisional: true,
-        },
-      ]),
-    );
-    mockSecureStore(store);
-    let releaseSessionRead: Deferred | undefined;
-    let sessionReads = 0;
-    vi.mocked(SecureStore.getItemAsync).mockImplementation(async (key) => {
-      if (key === "rakazo.session_token") {
-        sessionReads += 1;
-        if (sessionReads === 1) {
-          releaseSessionRead = deferred();
-          await releaseSessionRead.promise;
-        }
-      }
-      return store.get(key) ?? null;
-    });
-    vi.mocked(SecureStore.deleteItemAsync).mockImplementation(async (key) => {
-      if (key === "rakazo.session_token") throw new Error("device locked");
-      store.delete(key);
-    });
-    vi.mocked(SecureStore.setItemAsync).mockImplementation(async (key, value) => {
-      if (key === "rakazo.session_token") throw new Error("device locked");
-      store.set(key, value);
-    });
-    const fetchMock = vi.fn<typeof globalThis.fetch>(async () => jsonResponse({}));
-    vi.stubGlobal("fetch", fetchMock);
-
-    // The reconcile suspends reading the session; the switch starts while it waits.
-    const settling = flushPendingSignOut(true);
-    await vi.waitFor(() => expect(sessionReads).toBeGreaterThanOrEqual(1));
-    const switching = saveApiBase("https://second-server.example");
-    await vi.waitFor(() => expect(sessionReads).toBeGreaterThanOrEqual(2));
-    releaseSessionRead?.resolve();
-    await settling;
-    await expect(switching).resolves.toMatchObject({ ok: false });
 
     expect(fetchMock.mock.calls).toEqual([]);
     expect(pendingSignOutRecords(store)).toEqual([]);
@@ -369,9 +308,10 @@ describe("mobile API server and Space selection", () => {
         change === "save" ? "https://third-server.example" : "http://127.0.0.1:3100",
       );
       expect(store.has("rakazo.session_token")).toBe(false);
-      expect(pendingSignOutRecords(store)).toEqual([
-        { apiBase: "https://old-server.example", token: "token-a" },
-      ]);
+      expect(pendingSignOutRecords(store)).toEqual([]);
+      await expect(loadServerSession("https://old-server.example")).resolves.toMatchObject({
+        value: { token: "token-a" },
+      });
       await resetApiBase();
     },
   );
@@ -479,10 +419,13 @@ describe("mobile API server and Space selection", () => {
       }
 
       if (during === "the call hang-up") {
-        // The switch reads the session after the hang-up, so it revokes the session it clears.
+        // The switch reads the session after the hang-up, so it keeps the session it clears.
         expect(result).toMatchObject({ ok: true });
         expect(store.has("rakazo.session_token")).toBe(false);
-        expect(pendingSignOutRecords(store).map((record) => record.token)).toEqual(["token-b"]);
+        expect(pendingSignOutRecords(store)).toEqual([]);
+        await expect(loadServerSession("http://127.0.0.1:3100")).resolves.toMatchObject({
+          value: { token: "token-b" },
+        });
       } else {
         // A session that changed after the read stops the switch before it clears anything.
         expect(result).toMatchObject({ ok: false });
@@ -768,7 +711,7 @@ describe("mobile API server and Space selection", () => {
     await resetApiBase();
   });
 
-  it("a reset that cannot store the old server again keeps its session revoked, not restored", async () => {
+  it("a reset that cannot store the old server again keeps its session for that server, not here", async () => {
     const store = new Map<string, string>();
     mockSecureStore(store);
     await saveApiBase("https://old-server.example");
@@ -792,16 +735,16 @@ describe("mobile API server and Space selection", () => {
     vi.stubGlobal("fetch", fetchMock);
     await flushPendingSignOut(true);
 
-    // The next launch opens the default server, so the old session is revoked, not restored.
+    // The next launch opens the default server, so the old session is kept for its own server.
     expect(result).toMatchObject({ ok: false });
     expect(store.has("rakazo.api_base")).toBe(false);
     expect(store.has("rakazo.session_token")).toBe(false);
-    const signOuts = fetchMock.mock.calls.filter(([url]) =>
-      String(url).endsWith("/api/auth/sign-out"),
-    );
-    expect(signOuts.map(([url]) => url)).toEqual(["https://old-server.example/api/auth/sign-out"]);
-    const [, init] = signOuts[0] as [string, RequestInit];
-    expect(init.headers).toMatchObject({ authorization: "Bearer token-a" });
+    expect(
+      fetchMock.mock.calls.filter(([url]) => String(url).endsWith("/api/auth/sign-out")),
+    ).toEqual([]);
+    await expect(loadServerSession("https://old-server.example")).resolves.toMatchObject({
+      value: { token: "token-a", spaceId: "space-old" },
+    });
     await resetApiBase();
   });
 
@@ -845,7 +788,7 @@ describe("mobile API server and Space selection", () => {
     await resetApiBase();
   });
 
-  it("a rolled-back switch keeps the revocation of a session it could only restore in memory", async () => {
+  it("a rolled-back switch keeps a session it could only restore in memory for the next launch", async () => {
     const store = new Map<string, string>();
     mockSecureStore(store);
     await restoreSessionToken("token-a");
@@ -861,70 +804,14 @@ describe("mobile API server and Space selection", () => {
       mockSecureStore(store);
     }
 
-    // A restart would not find token-a, so its revocation record stays for the next retry.
+    // A restart would not find token-a in the session key, so its kept copy stays to adopt.
     expect(result).toMatchObject({ ok: false });
     expect(store.has("rakazo.session_token")).toBe(false);
     expect(await authHeaders(null)).toMatchObject({ authorization: "Bearer token-a" });
-    expect(pendingSignOutRecords(store).map((record) => record.token)).toEqual(["token-a"]);
-  });
-
-  it("a flush keeps the revocation of a rolled-back session kept only in memory", async () => {
-    const store = new Map<string, string>();
-    mockSecureStore(store);
-    await restoreSessionToken("token-a");
-    vi.mocked(SecureStore.setItemAsync).mockImplementation(async (key, value) => {
-      if (key === "rakazo.api_base") throw new Error("device locked");
-      if (key === "rakazo.session_token") throw new Error("device locked");
-      store.set(key, value);
-    });
-    try {
-      await saveApiBase("https://second-server.example");
-    } finally {
-      mockSecureStore(store);
-    }
-    const fetchMock = vi.fn<typeof globalThis.fetch>(async () => jsonResponse({}));
-    vi.stubGlobal("fetch", fetchMock);
-    await flushPendingSignOut(true);
-
-    // token-a is still in use, so it is not revoked; a restart loses it, so the record stays.
-    expect(fetchMock).not.toHaveBeenCalled();
-    expect(pendingSignOutRecords(store).map((record) => record.token)).toEqual(["token-a"]);
-  });
-
-  it("a flush during a save of a memory-only session does not revoke it", async () => {
-    const store = new Map<string, string>();
-    mockSecureStore(store);
-    await restoreSessionToken("token-a");
-    vi.mocked(SecureStore.setItemAsync).mockImplementation(async (key, value) => {
-      if (key === "rakazo.api_base") throw new Error("device locked");
-      if (key === "rakazo.session_token") throw new Error("device locked");
-      store.set(key, value);
-    });
-    try {
-      await saveApiBase("https://second-server.example");
-    } finally {
-      mockSecureStore(store);
-    }
-    const fetchMock = vi.fn<typeof globalThis.fetch>(async () => jsonResponse({}));
-    vi.stubGlobal("fetch", fetchMock);
-    await flushPendingSignOut(true);
-    const saveHeld = deferred();
-    vi.mocked(SecureStore.setItemAsync).mockImplementation(async (key, value) => {
-      if (key === "rakazo.session_token") await saveHeld.promise;
-      store.set(key, value);
-    });
-    // The same token is saved again; a flush runs while its write is held.
-    const saving = saveSessionToken("token-a");
-    await flushPendingSignOut(true);
-    saveHeld.resolve();
-    await saving;
-    mockSecureStore(store);
-    await flushPendingSignOut(true);
-
-    // token-a is in use and now stored, so it is never revoked and its record is dropped.
-    expect(fetchMock).not.toHaveBeenCalled();
-    expect(store.get("rakazo.session_token")).toBe("token-a");
     expect(pendingSignOutRecords(store)).toEqual([]);
+    await loadApiBase();
+    expect(store.get("rakazo.session_token")).toBe("token-a");
+    await expect(loadServerSession(currentApiBase())).resolves.toEqual({ ok: true, value: null });
   });
 
   it("a hung session save defers only the current server's switch records", async () => {

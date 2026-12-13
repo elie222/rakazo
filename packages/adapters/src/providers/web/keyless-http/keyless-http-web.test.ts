@@ -1,9 +1,11 @@
 import type { AdapterContext, AgentToolExecutionResult } from "@rakazo/adapter-kit";
+import { WebProviderBusyError } from "@rakazo/adapter-kit";
 import { expectLinearTime } from "@rakazo/contracts/test-timing";
 import { deferred } from "@rakazo/core/test-async";
 import sharp from "sharp";
 import { describe, expect, it } from "vitest";
 import { IMAGE_MODEL_CANNOT_SEE } from "../../../media/tool-result-image.prompt.js";
+import { webWithProviderFallbacks } from "../../../web/web-fetch-fallback.js";
 import {
   clampMaxChars,
   clampMaxResults,
@@ -39,6 +41,36 @@ describe("web provider factory", () => {
 });
 
 describe("keyless HTTP web provider", () => {
+  it.each([
+    [202, '<form id="challenge-form" action="//duckduckgo.com/anomaly.js"></form>'],
+    [204, null],
+    [200, '<form id="challenge-form" action="//duckduckgo.com/anomaly.js"></form>'],
+  ])("fails over when HTTP %i does not deliver a search result page", async (status, html) => {
+    const primary = new KeylessHttpWebProvider({
+      fetch: async () => new Response(html, { status }),
+      resolveHostname: publicResolver,
+    });
+    const fallback = new FakeWebProvider();
+    fallback.searchHits = [{ url: "https://example.test/", title: "Fallback", snippet: "" }];
+    const chain = webWithProviderFallbacks([primary, fallback], [primary, fallback], primary);
+    const request = { query: "example" };
+    await expect(primary.search(request, ctx)).rejects.toThrow(WebProviderBusyError);
+    await expect(chain.search(request, ctx)).resolves.toEqual(fallback.searchHits);
+  });
+
+  it("ends the search on a genuine empty results page", async () => {
+    const primary = new KeylessHttpWebProvider({
+      fetch: async () =>
+        new Response(
+          '<div class="result result--no-result">No results for challenge anomaly.</div>',
+        ),
+      resolveHostname: publicResolver,
+    });
+    const fallback = new FakeWebProvider();
+    const provider = webWithProviderFallbacks([primary, fallback], [primary, fallback], primary);
+    await expect(provider.search({ query: "challenge anomaly" }, ctx)).resolves.toEqual([]);
+    expect(fallback.lastSearch).toBeUndefined();
+  });
   it.each(["Text/Plain; charset=utf-8", "text/markdown"])(
     "preserves literal %s content through the fetch tool",
     async (contentType) => {
