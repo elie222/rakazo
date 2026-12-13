@@ -134,6 +134,18 @@ function mount(initialEntry = "/app/collections/col-1") {
   };
 }
 
+async function pressWhenShown(matches: (text: string) => boolean) {
+  await act(() =>
+    vi.waitFor(() => {
+      const button = Array.from(document.body.querySelectorAll("button")).find((el) =>
+        matches(el.textContent ?? ""),
+      );
+      expect(button).toBeTruthy();
+      button!.click();
+    }),
+  );
+}
+
 async function openListMenu(container: HTMLElement) {
   let trigger: HTMLButtonElement | null = null;
   await act(async () => {
@@ -352,19 +364,8 @@ it("keeps commas and spaces while a list without set options is typed", async ()
   api.collections.list.mockResolvedValue([tagged]);
   api.collections.records.save.mockResolvedValue(record);
   const view = mount();
-  await act(flush);
-  await act(flush);
-  await act(async () => {
-    Array.from(view.container.querySelectorAll("button"))
-      .find((el) => el.textContent?.includes("Follow up with Acme"))!
-      .click();
-    await flush();
-  });
-  act(() =>
-    Array.from(document.body.querySelectorAll("button"))
-      .find((el) => el.textContent?.trim() === "Edit")!
-      .click(),
-  );
+  await pressWhenShown((text) => text.includes("Follow up with Acme"));
+  await pressWhenShown((text) => text.trim() === "Edit");
 
   const input = document.body.querySelector<HTMLInputElement>("#rec-field-tags")!;
   const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
@@ -445,18 +446,8 @@ it("shows a date saved with a time in the record edit form as the viewer's day",
     { ...record, values: { ...record.values, due: "2026-12-01T20:00:00.000Z" } },
   ]);
   const view = mount();
-  const press = (matches: (text: string) => boolean) =>
-    act(() =>
-      vi.waitFor(() => {
-        const button = Array.from(document.body.querySelectorAll("button")).find((el) =>
-          matches(el.textContent ?? ""),
-        );
-        expect(button).toBeTruthy();
-        button!.click();
-      }),
-    );
-  await press((text) => text.includes("Follow up with Acme"));
-  await press((text) => text.trim() === "Edit");
+  await pressWhenShown((text) => text.includes("Follow up with Acme"));
+  await pressWhenShown((text) => text.trim() === "Edit");
 
   expect(document.body.querySelector<HTMLInputElement>("#rec-field-due")!.value).toBe("2026-12-02");
   view.unmount();
