@@ -122,7 +122,6 @@ export function foldedPeerUpdateBlocks(
   return folded;
 }
 
-/** Resolve by id first, then an unambiguous exact name, then case-insensitively. */
 /**
  * The member a reply hands the next step to: the last prose line that starts with "@Name". A name
  * inside a sentence only refers to the member, and code shows an example. A name two members
@@ -133,23 +132,31 @@ export function addressedBot<T extends BotAddress>(
   bots: readonly T[],
 ): { bot: T; line: string } | undefined {
   const names = bots.map((bot) => bot.name);
-  let fenced = false;
-  let found: { name: string; line: string } | undefined;
+  let fence: { char: string; length: number } | undefined;
+  let found: { end: number; line: string } | undefined;
   for (const raw of text.split("\n")) {
-    if (/^ {0,3}(```|~~~)/.test(raw)) {
-      fenced = !fenced;
+    const marker = /^ {0,3}(`{3,}|~{3,})/.exec(raw)?.[1];
+    if (marker) {
+      if (!fence) fence = { char: marker[0]!, length: marker.length };
+      // Only a fence of the same kind, at least as long, closes the block.
+      else if (marker[0] === fence.char && marker.length >= fence.length) fence = undefined;
       continue;
     }
-    if (fenced || /^( {4}|\t)/.test(raw)) continue;
+    if (fence || /^( {4}|\t)/.test(raw)) continue;
     const line = raw.trim();
     const span = mentionSpans(line, names).find((mention) => mention.start === 0);
-    if (span) found = { name: span.name.toLowerCase(), line };
+    if (span) found = { end: span.end, line };
   }
   if (!found) return undefined;
-  const named = bots.filter((bot) => bot.name.trim().toLowerCase() === found.name);
-  return named.length === 1 ? { bot: named[0]!, line: found.line } : undefined;
+  const { end, line } = found;
+  // Resolved with the same matcher, so every case variant it accepts names its member.
+  const named = bots.filter((bot) =>
+    mentionSpans(line, [bot.name]).some((mention) => mention.start === 0 && mention.end === end),
+  );
+  return named.length === 1 ? { bot: named[0]!, line } : undefined;
 }
 
+/** Resolve by id first, then an unambiguous exact name, then case-insensitively. */
 export function resolveBotAddress<T extends BotAddress>(
   bots: readonly T[],
   input: { botId?: string; name?: string },

@@ -19,6 +19,7 @@ import {
   lockSpaceGroup,
   THREAD_LOCK_TRANSACTION_OPTIONS,
   touchGroupUpdatedAt,
+  withTransactionRetry,
 } from "@rakazo/db";
 import { runLeaseFor } from "../runs/assembly/run-messages.js";
 import type { ExecutorDeps } from "../runs/executor/executor-deps.js";
@@ -275,11 +276,15 @@ export async function handoffToAddressedMember(
     members.map((member) => member.bot),
   );
   if (!addressed || addressed.bot.id === run.botId) return;
-  return handoffToGroupBot(deps, run, groupId, {
-    bot_id: addressed.bot.id,
-    message: addressed.line.slice(0, BOT_MESSAGE_MAX_LENGTH),
-    afterReply: { messageId: reply.messageId },
-  });
+  // Nobody is left to retry a handoff that follows a finished reply; its delivery key makes a
+  // second attempt safe.
+  return withTransactionRetry(() =>
+    handoffToGroupBot(deps, run, groupId, {
+      bot_id: addressed.bot.id,
+      message: addressed.line.slice(0, BOT_MESSAGE_MAX_LENGTH),
+      afterReply: { messageId: reply.messageId },
+    }),
+  );
 }
 
 export async function loadGroupContext(

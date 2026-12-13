@@ -664,6 +664,14 @@ describe("the member a reply addresses", () => {
     expect(addressedBot("As @Critic said, the ending works.", bots)).toBeUndefined();
     expect(addressedBot("```\n@Critic, review it.\n```", bots)).toBeUndefined();
     expect(addressedBot("    @Critic, review it.", bots)).toBeUndefined();
+    expect(
+      addressedBot("````\n```\n@Writer, inner example\n```\n````\n@Critic, review it.", bots)?.bot
+        .id,
+    ).toBe("b_3");
+  });
+
+  it("finds the member under any case the group matcher accepts", () => {
+    expect(addressedBot("@ς, check it", [{ id: "b_9", name: "Σ" }])?.bot.id).toBe("b_9");
   });
 
   it("addresses nobody when two members share the name", () => {
