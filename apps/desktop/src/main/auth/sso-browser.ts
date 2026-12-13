@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import type { RakazoDesktopSsoAttempt, RakazoDesktopSsoResult } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
+import { getLogger } from "@rakazo/logging";
 import type { WebContents } from "electron";
 import { t } from "../i18n.js";
 import type { IpcHandler } from "../ipc/ipc.js";
@@ -227,7 +228,11 @@ export function createSsoHandlers(
       return;
     }
     if (page.origin !== attempt.origin) return;
-    attempt.webContents.send("desktop.sso.callback", link.nonce);
+    try {
+      attempt.webContents.send("desktop.sso.callback", link.nonce);
+    } catch {
+      getLogger().warn("Could not notify the sign-in page of the browser return");
+    }
     reveal?.(attempt.webContents);
     // The server names the provider's refusal beside the page to return to, and sets no session then.
     if (link.error !== null) page.searchParams.set("error", link.error);

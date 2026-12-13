@@ -225,6 +225,18 @@ describe("desktop SSO through the browser", () => {
     });
   });
 
+  it("installs the session even if the callback notification fails", async () => {
+    const { handlers } = signedIn();
+    const page = fakePage();
+    const nonce = await prepareAndOpen(handlers, page);
+    page.send.mockImplementationOnce(() => {
+      throw new Error("IPC unavailable");
+    });
+    await handlers.complete(link(nonce, { code: "code_1" }));
+    expect(page.set).toHaveBeenCalled();
+    expect(page.send).toHaveBeenLastCalledWith("desktop.sso.complete", { nonce, url: RETURN });
+  });
+
   it("reports a missing sign-in code instead of silently opening the app signed out", async () => {
     const { exchange, handlers } = signedIn();
     const page = fakePage();

@@ -70,6 +70,19 @@ it("distinguishes the native version from a mobile bundle and falls back to web 
     headers: { "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X) Mobile/15E148" },
   });
   expect(sink.events[2]).toMatchObject({ "client.os": "ios" });
+  await app.request("/", { headers: { [MOBILE_APP_HEADER]: "android" } });
+  expect(sink.events[3]).toMatchObject({ "client.os": "android" });
+  expect(sink.events[3]).not.toHaveProperty("client.app_version");
+  for (const version of ["0.2.0-beta.1", "unknown"]) {
+    await app.request("/", {
+      headers: {
+        "user-agent": `Rakazo/${version} Electron/45.2.3`,
+        [CLIENT_BUILD_HEADER]: "web/20261213000100",
+      },
+    });
+  }
+  expect(sink.events[4]).toMatchObject({ "client.app_version": "0.2.0-beta.1" });
+  expect(sink.events[5]).not.toHaveProperty("client.app_version");
   expect(sink.events[1]).toMatchObject({
     "client.os": "android",
     "client.app_version": "20261213000100",

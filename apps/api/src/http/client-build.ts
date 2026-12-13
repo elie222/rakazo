@@ -75,13 +75,16 @@ function browserOS(ua: string) {
 export function clientSurfaceLogging(): MiddlewareHandler {
   return async (c, next) => {
     const ua = c.req.header("user-agent") ?? "";
-    const mobile = /^(ios|android)\/(.{1,40})$/.exec(c.req.header(MOBILE_APP_HEADER) ?? "");
+    const mobile = /^(ios|android)(?:\/(.{1,40}))?$/.exec(c.req.header(MOBILE_APP_HEADER) ?? "");
     const desktop = ua.includes("Electron/")
-      ? /\bRakazo\/(\d+\.\d+\.\d+)(?:\s|$)/i.exec(ua)?.[1]
+      ? /\bRakazo\/(\S{1,40})(?:\s|$)/i.exec(ua)?.[1]
       : undefined;
     const build = parseClientBuild(c.req.header(CLIENT_BUILD_HEADER));
     const os = mobile?.[1] ?? (c.req.header(IPAD_HEADER) === "1" ? "ios" : browserOS(ua));
-    const version = mobile?.[2] ?? desktop ?? (build?.kind === "web" ? build.build : undefined);
+    const version =
+      mobile?.[2] ??
+      desktop ??
+      (!mobile && !ua.includes("Electron/") && build?.kind === "web" ? build.build : undefined);
     if (os) enrichLogContext({ "client.os": os });
     if (version && AnalyticsAppVersion.safeParse(version).success)
       enrichLogContext({ "client.app_version": version });

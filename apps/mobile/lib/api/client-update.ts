@@ -45,7 +45,7 @@ export function clientBuildHeaders(appVersion?: string): Record<string, string> 
   const build = mobileClientBuild();
   return {
     ...(build && { [CLIENT_BUILD_HEADER]: formatClientBuild("mobile", build) }),
-    ...(appVersion && { [MOBILE_APP_HEADER]: `${Platform.OS}/${appVersion}` }),
+    [MOBILE_APP_HEADER]: appVersion ? `${Platform.OS}/${appVersion}` : Platform.OS,
   };
 }
 
