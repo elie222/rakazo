@@ -26,6 +26,12 @@ const statusEcho = {
 describe("composer answers after a delegated wait notice", () => {
   it.each([
     { name: "the same run's status echo", latest: statusEcho, eligible: true },
+    {
+      name: "a status when replying to an unrelated message",
+      latest: statusEcho,
+      replyToMessageId: "unrelated",
+      eligible: false,
+    },
     { name: "another run's echo", latest: { ...statusEcho, runId: "other-run" }, eligible: false },
     { name: "an echo without a run", latest: { ...statusEcho, runId: null }, eligible: false },
     { name: "a user message", latest: { ...statusEcho, role: "user" }, eligible: false },
@@ -56,7 +62,7 @@ describe("composer answers after a delegated wait notice", () => {
     },
   ])(
     "only skips $name when it is a valid same-run status ($eligible)",
-    async ({ latest, eligible }) => {
+    async ({ latest, eligible, replyToMessageId }) => {
       const tx = {
         message: {
           findMany: vi.fn(async () => [pendingAsk]),
@@ -73,25 +79,31 @@ describe("composer answers after a delegated wait notice", () => {
           answeredByUserId: "user-1",
           answer: "Paris",
           beforeMessageSeq: 2,
+          replyToMessageId,
         }),
       ).resolves.toBe(eligible ? "ask-1" : null);
       expect(tx.message.findFirst).toHaveBeenCalledTimes(eligible ? 2 : 1);
     },
   );
 
+  const emojiReply = {
+    id: "reaction-1",
+    seq: 2,
+    role: "user",
+    runId: null,
+    replyToMessageId: "ask-1",
+    blocks: [{ kind: "text", text: "❤️" }],
+  };
   it.each([
+    { name: "a reaction after the notice", intervening: emojiReply, echoSeq: 1, eligible: true },
     {
-      name: "a reaction after the notice",
+      name: "a quoted emoji reply after the notice",
       intervening: {
-        id: "reaction-1",
-        seq: 2,
-        role: "user",
-        runId: null,
-        replyToMessageId: "ask-1",
-        blocks: [{ kind: "text", text: "❤️" }],
+        ...emojiReply,
+        replyQuotes: [{ messageId: "ask-1", quote: "Which city?", comment: "❤️" }],
       },
       echoSeq: 1,
-      eligible: true,
+      eligible: false,
     },
     {
       name: "a second status message",
@@ -118,10 +130,18 @@ describe("composer answers after a delegated wait notice", () => {
       message: {
         findMany: vi.fn(async () => [pendingAsk]),
         findFirst: vi.fn(
-          async ({ where }: { where: { seq: { lt: number } } }) =>
-            history
+          async ({
+            where,
+            select,
+          }: {
+            where: { seq: { lt: number } };
+            select: Record<string, boolean>;
+          }) => {
+            const row = history
               .filter((message) => message.seq < where.seq.lt)
-              .sort((a, b) => b.seq - a.seq)[0],
+              .sort((a, b) => b.seq - a.seq)[0];
+            return row && Object.fromEntries(Object.entries(row).filter(([key]) => select[key]));
+          },
         ),
       },
     };

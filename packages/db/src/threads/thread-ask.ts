@@ -836,7 +836,7 @@ export async function eligibleWaitingTextAnswer(
     // Reactions are projected beneath their target, not new transcript messages, and an unquoted
     // message also passes over newer questions that wait on other members.
     let beforeSeq = input.beforeMessageSeq;
-    let skippedWaitNotice = false;
+    let canSkipWaitNotice = input.replyToMessageId === undefined;
     while (true) {
       const latest = await tx.message.findFirst({
         where: {
@@ -851,6 +851,7 @@ export async function eligibleWaitingTextAnswer(
           runId: true,
           blocks: true,
           replyToMessageId: true,
+          replyQuotes: true,
         },
       });
       if (!latest) return null;
@@ -858,8 +859,8 @@ export async function eligibleWaitingTextAnswer(
       if (latest.id === found.messageId) break;
       // A delegated run echoes one status into its own chat after asking.
       if (!intact) return null;
-      if (!skippedWaitNotice && isRunStatusEcho(latest, blocks, input.runId)) {
-        skippedWaitNotice = true;
+      if (canSkipWaitNotice && isRunStatusEcho(latest, blocks, input.runId)) {
+        canSkipWaitNotice = false;
         beforeSeq = latest.seq;
         continue;
       }
