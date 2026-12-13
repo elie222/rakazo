@@ -65,9 +65,6 @@ export async function removeOwnerCliProfile(provider: string, ownerId: string, p
   );
 }
 
-/** A saved login keeps its profile UUID in the credential's secret record ID. */
-export const CLI_PROFILE_PREFIX = "cli-profile-";
-
 export function ownerCliCleanupJob(provider: string, userId: string, profileId: string) {
   return {
     name: "cli.profile.cleanup" as const,
@@ -162,8 +159,7 @@ export async function signInOwnerCli(
     await info.descriptor.signInOwner(profile.home, authorize, signal);
     const catalog = await probeAcpAgent(info.descriptor.forOwnerHome(profile.home), { signal });
     signal.throwIfAborted();
-    if (!catalog.models.length)
-      throw new ClientError("BAD_REQUEST", "This CLI account returned no models.");
+    requireCliModels(catalog);
     const cancel = () => {
       void discard();
     };
@@ -289,6 +285,13 @@ export async function assertPersonalCliAvailable(
   return info;
 }
 
+// A refresh can withdraw all models. A new connection needs at least one.
+function requireCliModels(catalog: ProbedCliModels) {
+  if (!catalog.models.length)
+    throw new ClientError("BAD_REQUEST", "This CLI account returned no models.");
+  return catalog;
+}
+
 /**
  * Verifies eligibility, host availability, and local CLI sign-in, then returns the models the CLI
  * offers for this personal account.
@@ -305,7 +308,7 @@ export async function probePersonalCliModels(
 ): Promise<ProbedCliModels> {
   const info = await assertPersonalCliAvailable(provider, deps);
   if (deps.probe) {
-    return deps.probe(info.descriptor, { signal });
+    return requireCliModels(await deps.probe(info.descriptor, { signal }));
   }
   if (signal?.aborted) {
     throw new ConnectionSetupError(`Cancelled checking ${info.descriptor.label}.`);
@@ -324,12 +327,14 @@ export async function probePersonalCliModels(
   entry.waiters += 1;
   const active = entry;
   try {
-    if (!signal) return await active.promise;
-    return await raceAbort(
-      active.promise,
-      signal,
-      () => new ConnectionSetupError(`Cancelled checking ${info.descriptor.label}.`),
-    );
+    const catalog = signal
+      ? await raceAbort(
+          active.promise,
+          signal,
+          () => new ConnectionSetupError(`Cancelled checking ${info.descriptor.label}.`),
+        )
+      : await active.promise;
+    return requireCliModels(catalog);
   } finally {
     active.waiters -= 1;
     if (active.waiters === 0) {

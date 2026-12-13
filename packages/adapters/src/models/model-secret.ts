@@ -156,12 +156,26 @@ function parsedModelIds(value: unknown): string[] | undefined {
     : undefined;
 }
 
+/** A saved login keeps its profile UUID in the credential's secret record ID. */
+export const CLI_PROFILE_PREFIX = "cli-profile-";
+
+// The random profile UUID is a cleanup locator, never a credential. Preserve
+// it on the connection even if its encrypted catalog is lost or unreadable.
+export function profileFromRecordId(id: string) {
+  return id.startsWith(CLI_PROFILE_PREFIX)
+    ? z.uuid().safeParse(id.slice(CLI_PROFILE_PREFIX.length)).data
+    : undefined;
+}
+
 /** A host login has no profile (null). Damaged records (undefined) still need pin checks. */
 export async function savedCliProfileId(
   secrets: Partial<Pick<SecretStore, "load">> | undefined,
-  ciphertext: string,
+  ciphertext: string | undefined,
   secretId: string,
 ) {
+  const recorded = profileFromRecordId(secretId);
+  if (recorded || ciphertext === undefined) return recorded;
+  // Older records may have their only cleanup locator in the encrypted catalog.
   if (!secrets?.load) throw new SecretStoreUnavailableError();
   try {
     const secret = parseModelSecret(

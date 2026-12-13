@@ -220,9 +220,23 @@ describe("model credential persistence", () => {
     },
   );
 
+  it("explains an empty host catalog when verifying the CLI connection", async () => {
+    const { deps, handler } = persistDeps();
+    Object.assign(deps.prisma, { user: { count: async () => 1 } });
+    const probe = vi.fn(async () => ({ models: [] }));
+    Object.assign(deps, { personalCli: { hostEligible: () => true, probe } });
+    const response = await call(handler, "models/probeCli", { provider: profileProvider });
+    expect(probe).toHaveBeenCalledOnce();
+    expect(response.status).toBe(400);
+    expect((await response.json()).json).toMatchObject({ code: "BAD_REQUEST" });
+  });
+
   it("claims a recoverable profile and records the outcome inside the credential transaction", async () => {
     const { deps, tx } = persistDeps();
     const cancelIn = vi.fn();
+    const discard = vi.fn();
+    Object.assign(deps.secrets, { delete: discard });
+    Object.assign(deps.prisma, { secret: { count: async () => 1 } });
     const invalidate = vi.fn(() => {
       throw new Error("cache unavailable");
     });
@@ -249,6 +263,7 @@ describe("model credential persistence", () => {
     expect(invalidate).toHaveBeenCalledOnce();
     expect(complete).toHaveBeenCalledWith(tx, saved);
     expect(cancelIn).toHaveBeenCalledWith(tx, expect.any(String));
+    expect(discard).not.toHaveBeenCalled();
     expect(deps.secrets.put).toHaveBeenCalledWith(expect.any(String), expect.anything(), {
       recordId: `cli-profile-${retiredProfile}`,
     });
@@ -449,64 +464,82 @@ describe("model credential persistence", () => {
     },
   );
 
-  it("protects a shared bot pinned after sign-in began but before the replacement commits", async () => {
-    const { deps, tx } = persistDeps();
-    const login = {
-      id: "login",
-      provider: profileProvider,
-      secretId: "previous",
-      userId: actor.userId,
-      label: "fixture",
-    };
-    const update = vi.fn().mockResolvedValue(login);
-    const empty = { findMany: async () => [] };
-    // The initial view has no pin. A teammate selects the previous model before the write.
-    Object.assign(deps.prisma, { bot: empty, routine: empty });
-    Object.assign(deps, { jobs: { cancelIn: vi.fn(), enqueueIn: vi.fn() } });
-    Object.assign(tx, {
-      $queryRaw: vi.fn().mockResolvedValue([]),
-      bot: {
+  it.each(["before", "during"])(
+    "discards the new catalog when a shared bot is pinned %s the replacement transaction",
+    async (timing) => {
+      const { deps, tx } = persistDeps();
+      const login = {
+        id: "login",
+        provider: profileProvider,
+        secretId: "previous",
+        userId: actor.userId,
+        label: "fixture",
+      };
+      const update = vi.fn().mockResolvedValue(login);
+      const empty = { findMany: async () => [] };
+      const pinned = {
         findMany: async () => [
           { name: "Shared", spaceId: actor.spaceId, modelId: "old", modelCredentialId: login.id },
         ],
-      },
-      routine: empty,
-      userVoiceCredential: { count: async () => 0 },
-    });
-    Object.assign(tx.userModelCredential, {
-      findFirst: async () => login,
-      update,
-      count: async () => 0,
-    });
-    Object.assign(tx.secret, {
-      findFirst: async () => ({ ciphertext: "snapshot" }),
-      create: async () => ({ id: "new" }),
-      deleteMany: vi.fn(),
-    });
-    await expect(
-      credentials.persistModelCredential(
-        deps,
-        actor,
-        {
-          provider: profileProvider,
-          credentialId: login.id,
-          modelId: "new",
-          makeDefault: false,
-          expectedSecret: { id: login.secretId, ciphertext: "snapshot" },
-          plaintext: JSON.stringify({
-            kind: "cli",
-            profileId: "replacement",
-            enabledModelIds: ["new"],
-          }),
-          claimCliProfileId: "replacement",
-          retireCliProfileId: retiredProfile,
-        },
-        {} as never,
-      ),
-    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
-    expect(update).not.toHaveBeenCalled();
-    expect(deps.jobs.enqueueIn).not.toHaveBeenCalled();
-  });
+      };
+      const unheld = { count: async () => 0 };
+      Object.assign(deps.prisma, {
+        bot: timing === "before" ? pinned : empty,
+        routine: empty,
+        secret: unheld,
+        botSecret: unheld,
+        vaultCredential: unheld,
+        integrationProviderConfig: unheld,
+      });
+      const discard = vi.fn();
+      Object.assign(deps.secrets, { delete: discard });
+      Object.assign(deps, { jobs: { cancelIn: vi.fn(), enqueueIn: vi.fn() } });
+      Object.assign(tx, {
+        $queryRaw: vi.fn().mockResolvedValue([]),
+        bot: pinned,
+        routine: empty,
+        userVoiceCredential: { count: async () => 0 },
+      });
+      Object.assign(tx.userModelCredential, {
+        findFirst: async () => login,
+        update,
+        count: async () => 0,
+      });
+      Object.assign(tx.secret, {
+        findFirst: async () => ({ ciphertext: "snapshot" }),
+        create: async () => ({ id: "new" }),
+        deleteMany: vi.fn(),
+      });
+      await expect(
+        credentials.persistModelCredential(
+          deps,
+          actor,
+          {
+            provider: profileProvider,
+            credentialId: login.id,
+            modelId: "new",
+            makeDefault: false,
+            expectedSecret: { id: login.secretId, ciphertext: "snapshot" },
+            plaintext: JSON.stringify({
+              kind: "cli",
+              profileId: "replacement",
+              enabledModelIds: ["new"],
+            }),
+            claimCliProfileId: "replacement",
+            retireCliProfileId: retiredProfile,
+          },
+          {} as never,
+        ),
+      ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+      expect(update).not.toHaveBeenCalled();
+      expect(deps.jobs.enqueueIn).not.toHaveBeenCalled();
+      expect(deps.prisma.$transaction).toHaveBeenCalledTimes(timing === "before" ? 0 : 1);
+      expect(discard).toHaveBeenCalledExactlyOnceWith(
+        "cipher",
+        expect.objectContaining({ recordId: "secret-1" }),
+      );
+    },
+  );
 
   it("keeps the current login identity when selecting another offered CLI model", async () => {
     const { deps, upsert, tx } = persistDeps();
@@ -1521,33 +1554,41 @@ describe("model disconnect", () => {
     }
   });
 
-  it("requires the account cleanup job before deleting an owner with a disabled mount", async () => {
-    const enqueue = vi.fn().mockRejectedValue(new Error("queue unavailable"));
-    const hooks = accountDeletionHooks({
-      spaceDeletion: {
-        jobs: { enqueue },
-        prisma: {
-          userModelCredential: {
-            findMany: async () => [{ provider: profileProvider, secretId: "fixture" }],
+  it.each(["fixture", `cli-profile-${retiredProfile}`])(
+    "requires account cleanup with a disabled mount for %s",
+    async (secretId) => {
+      const enqueue = vi.fn().mockRejectedValue(new Error("queue unavailable"));
+      const hooks = accountDeletionHooks({
+        spaceDeletion: {
+          jobs: { enqueue },
+          prisma: {
+            userModelCredential: {
+              findMany: async () => [{ provider: profileProvider, secretId }],
+            },
+            secret: { findFirst: async () => ({ ciphertext: "fake" }) },
           },
-          secret: { findFirst: async () => ({ ciphertext: "fake" }) },
+          secrets: {
+            load: async () => {
+              if (secretId !== "fixture") throw new SecretStoreUnavailableError();
+              return JSON.stringify({ kind: "cli", profileId: retiredProfile });
+            },
+          },
         },
-        secrets: { load: async () => JSON.stringify({ kind: "cli", profileId: retiredProfile }) },
-      },
-    } as unknown as Parameters<typeof accountDeletionHooks>[0]);
-    vi.stubEnv("RAKAZO_CLI_PROFILE_ROOT", undefined);
-    try {
-      await expect(hooks.beforeDeleteUser("member")).rejects.toThrow("queue unavailable");
-      expect(enqueue).toHaveBeenCalledWith(
-        expect.objectContaining({
-          name: "cli.profile.cleanup",
-          payload: { deletedUserId: "member" },
-        }),
-      );
-    } finally {
-      vi.unstubAllEnvs();
-    }
-  });
+      } as unknown as Parameters<typeof accountDeletionHooks>[0]);
+      vi.stubEnv("RAKAZO_CLI_PROFILE_ROOT", undefined);
+      try {
+        await expect(hooks.beforeDeleteUser("member")).rejects.toThrow("queue unavailable");
+        expect(enqueue).toHaveBeenCalledWith(
+          expect.objectContaining({
+            name: "cli.profile.cleanup",
+            payload: { deletedUserId: "member" },
+          }),
+        );
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    },
+  );
 
   const actor = {
     spaceId: "space-1",
@@ -1561,6 +1602,32 @@ describe("model disconnect", () => {
     provider: "openai-codex",
     label: id,
     secretId: `${id}-secret`,
+  });
+
+  it("checks pins and queues the owner's recorded profile during a secret outage", async () => {
+    const secretId = `cli-profile-${retiredProfile}`;
+    const enqueueIn = vi.fn();
+    const load = vi.fn().mockRejectedValue(new SecretStoreUnavailableError());
+    const deps = { secrets: { load }, jobs: { enqueueIn } } as unknown as RouterDeps;
+    const tx = {
+      $queryRaw: vi.fn(async () => [{ bypass: null }]),
+      bot: { findFirst: vi.fn().mockResolvedValueOnce({ name: "Pinned" }).mockResolvedValue(null) },
+      secret: { findMany: async () => [{ id: secretId, ciphertext: "remote" }] },
+    } as unknown as Parameters<typeof credentials.prepareCliDisconnect>[1];
+    const disconnect = () =>
+      credentials.prepareCliDisconnect(deps, tx, actor, profileProvider, [
+        { id: "login", secretId },
+      ]);
+    await expect(disconnect()).rejects.toMatchObject({ code: "CONFLICT" });
+    expect(enqueueIn).not.toHaveBeenCalled();
+    await disconnect();
+    expect(enqueueIn).toHaveBeenCalledExactlyOnceWith(
+      tx,
+      expect.objectContaining({
+        payload: { provider: profileProvider, userId: actor.userId, profileId: retiredProfile },
+      }),
+    );
+    expect(load).not.toHaveBeenCalled();
   });
 
   it.each([null, "corrupt"])(
