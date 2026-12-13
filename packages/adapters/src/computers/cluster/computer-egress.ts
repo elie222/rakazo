@@ -262,36 +262,39 @@ export async function revokeComputerEgress(
   input: { computerId: string; grantId?: string; runId?: string; actor: string; reason?: string },
 ) {
   const computer = await loadPlaced(deps.prisma, input.computerId);
+  const botId = await servedBot(deps.prisma, computer);
   const now = new Date();
-  const closing = await runAsSystem("close computer egress", async () => {
-    const where = {
-      ...liveGrantsWhere(computer.id, now),
-      ...(input.grantId ? { id: input.grantId } : {}),
-      ...(input.runId ? { runId: input.runId } : {}),
-    };
-    const grants = await deps.prisma.computerEgressGrant.findMany({ where });
-    if (grants.length) {
-      await deps.prisma.computerEgressGrant.updateMany({
-        where: { id: { in: grants.map((grant) => grant.id) }, revokedAt: null },
-        data: { revokedAt: now },
+  // Closed and recorded together, before the host is told: closed on record even if it is down.
+  const closing = await runAsSystem("close computer egress", () =>
+    deps.prisma.$transaction(async (tx) => {
+      const grants = await tx.computerEgressGrant.findMany({
+        where: {
+          ...liveGrantsWhere(computer.id, now),
+          ...(input.grantId ? { id: input.grantId } : {}),
+          ...(input.runId ? { runId: input.runId } : {}),
+        },
       });
-    }
-    return grants;
-  });
-  // Recorded before the host is told: the grants are closed on record even if it is down.
-  if (closing.length) {
-    await recordClusterEvent(deps.prisma, {
-      action: "egress.revoked",
-      hostName: computer.host!.name,
-      botId: await servedBot(deps.prisma, computer),
-      computerId: computer.id,
-      egressIp: computer.egressIp,
-      destinations: closing.flatMap(grantDestinations),
-      actor: input.actor,
-      runId: input.runId,
-      facts: { grantIds: closing.map((grant) => grant.id), reason: input.reason },
-    });
-  }
+      const closed = grants.length
+        ? await tx.computerEgressGrant.updateManyAndReturn({
+            where: { id: { in: grants.map((grant) => grant.id) }, revokedAt: null },
+            data: { revokedAt: now },
+          })
+        : [];
+      if (closed.length)
+        await recordClusterEvent(tx, {
+          action: "egress.revoked",
+          hostName: computer.host!.name,
+          botId,
+          computerId: computer.id,
+          egressIp: computer.egressIp,
+          destinations: closed.flatMap(grantDestinations),
+          actor: input.actor,
+          runId: input.runId,
+          facts: { grantIds: closed.map((grant) => grant.id), reason: input.reason },
+        });
+      return closed;
+    }),
+  );
   // Sent even when nothing was live here, so a host holding stale rules is brought back.
   await syncComputerEgress(deps, computer.id);
   return closing.length;
@@ -356,24 +359,28 @@ export async function noteExpiredEgress(deps: ComputerEgressDeps) {
     }),
   );
   for (const grant of expired) {
-    const marked = await runAsSystem("note an expired egress grant", () =>
-      deps.prisma.computerEgressGrant.updateMany({
-        where: { id: grant.id, revokedAt: null },
-        data: { revokedAt: grant.expiresAt },
+    const botId = await servedBot(deps.prisma, grant.computer);
+    // Marked and recorded together, so an expiry is never closed without its record.
+    await runAsSystem("note an expired egress grant", () =>
+      deps.prisma.$transaction(async (tx) => {
+        const marked = await tx.computerEgressGrant.updateMany({
+          where: { id: grant.id, revokedAt: null },
+          data: { revokedAt: grant.expiresAt },
+        });
+        if (marked.count !== 1) return;
+        await recordClusterEvent(tx, {
+          action: "egress.expired",
+          hostName: grant.computer.host?.name,
+          botId,
+          computerId: grant.computerId,
+          egressIp: grant.computer.egressIp,
+          destinations: grant.destinations,
+          runId: grant.runId,
+          actor: "system:expiry",
+          facts: { grantId: grant.id, expiresAt: grant.expiresAt.toISOString() },
+        });
       }),
     );
-    if (marked.count !== 1) continue;
-    await recordClusterEvent(deps.prisma, {
-      action: "egress.expired",
-      hostName: grant.computer.host?.name,
-      botId: await servedBot(deps.prisma, grant.computer),
-      computerId: grant.computerId,
-      egressIp: grant.computer.egressIp,
-      destinations: grant.destinations,
-      runId: grant.runId,
-      actor: "system:expiry",
-      facts: { grantId: grant.id, expiresAt: grant.expiresAt.toISOString() },
-    });
   }
   const computers = [...new Set(expired.map((grant) => grant.computerId))];
   for (const computerId of computers) {

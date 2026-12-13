@@ -10,6 +10,7 @@ import {
   revokeEndedRunEgress,
 } from "./computer-egress.js";
 import type { SandboxHostClients } from "./sandbox-hosts.js";
+import { removeSandboxHost } from "./sandbox-hosts.js";
 
 const databaseUrl = process.env.DATABASE_URL;
 const describePostgres = process.env.VERIFY_DATABASE && databaseUrl ? describe : describe.skip;
@@ -207,13 +208,28 @@ describePostgres("governed computer egress (PostgreSQL)", () => {
     });
   });
 
+  it("keeps a host that still holds a moved bot's machine unless told it is gone", async () => {
+    const secrets = { isRemote: () => false, delete: vi.fn() };
+    // The fixture's first computer was pinned there directly; only the moved machine remains.
+    await prisma.computer.updateMany({
+      where: { host: { name: hostNames[0] } },
+      data: { hostId: null },
+    });
+    await expect(removeSandboxHost({ prisma, secrets }, hostNames[0]!, "test")).rejects.toThrow(
+      /not deleted yet/,
+    );
+    await expect(
+      removeSandboxHost({ prisma, secrets }, hostNames[0]!, "test", { abandonLeftBehind: true }),
+    ).resolves.toEqual({ abandoned: 1 });
+  });
+
   it("does not move a bot while its computer is being switched", async () => {
     await prisma.bot.update({ where: { id: identity.botId }, data: { computerSwitching: true } });
     try {
       await expect(
         placeBot(
           { prisma, hosts, sandbox: { destroy: vi.fn() } as never },
-          { botId: identity.botId, hostName: hostNames[0]!, actor: "test" },
+          { botId: identity.botId, hostName: hostNames[1]!, actor: "test" },
         ),
       ).rejects.toThrow(/busy/);
     } finally {

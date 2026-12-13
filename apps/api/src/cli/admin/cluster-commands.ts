@@ -36,6 +36,14 @@ import { withAdminSandbox } from "./admin-runtime.js";
 const OPERATOR = "operator";
 const FOLLOW_LOOKBACK = 100n;
 
+/** A bot's name as its owner typed it, with control characters a terminal would act on replaced. */
+function shown(name: string) {
+  return Array.from(name, (char) => {
+    const code = char.codePointAt(0)!;
+    return code < 0x20 || (code >= 0x7f && code < 0xa0) ? "\uFFFD" : char;
+  }).join("");
+}
+
 interface ClusterRuntime {
   prisma: AdminContext["prisma"];
   sandbox: SandboxProvider;
@@ -127,14 +135,21 @@ const clusterHostListCommand: AdminCommand = {
 
 const clusterHostRemoveCommand: AdminCommand = {
   path: ["cluster", "host", "remove"],
-  usage: "<name>",
-  flags: [],
-  parse: ([name, ...extra]) =>
+  usage: "<name> [--force]",
+  flags: ["force"],
+  parse: ([name, ...extra], flags) =>
     !name || extra.length
       ? null
       : async (context) => {
-          await removeSandboxHost(context, name, OPERATOR);
-          return result(`Host ${name} removed.`, { name });
+          const { abandoned } = await removeSandboxHost(context, name, OPERATOR, {
+            abandonLeftBehind: Boolean(flags.force),
+          });
+          return result(
+            abandoned
+              ? `Host ${name} removed; ${abandoned} machine(s) left on it must be deleted there by hand.`
+              : `Host ${name} removed.`,
+            { name, abandoned },
+          );
         },
 };
 
@@ -151,8 +166,8 @@ const clusterPlaceCommand: AdminCommand = {
             const placed = await placeBot(runtime, { botId: bot.id, hostName, actor: OPERATOR });
             return result(
               placed.changed
-                ? `${bot.name} placed on ${hostName}.`
-                : `${bot.name} is already on ${hostName}.`,
+                ? `${shown(bot.name)} placed on ${hostName}.`
+                : `${shown(bot.name)} is already on ${hostName}.`,
               { botId: bot.id, host: hostName, ...placed },
             );
           }),
@@ -170,7 +185,7 @@ const clusterStatusCommand: AdminCommand = {
           const at = new Date().toISOString();
           const lines = placements.map((row) =>
             [
-              row.botName,
+              shown(row.botName),
               row.host,
               row.computerId,
               row.state,
@@ -208,7 +223,7 @@ const clusterEgressAllowCommand: AdminCommand = {
           dns: flags.dns,
         });
         return result(
-          `Opened for ${bot.name} until ${grant.expiresAt.toISOString()} (${grant.id}).`,
+          `Opened for ${shown(bot.name)} until ${grant.expiresAt.toISOString()} (${grant.id}).`,
           {
             botId: bot.id,
             grantId: grant.id,
@@ -235,7 +250,10 @@ const clusterEgressRevokeCommand: AdminCommand = {
               grantId,
               actor: OPERATOR,
             });
-            return result(`Closed ${closed} grant(s) for ${bot.name}.`, { botId: bot.id, closed });
+            return result(`Closed ${closed} grant(s) for ${shown(bot.name)}.`, {
+              botId: bot.id,
+              closed,
+            });
           }),
 };
 
@@ -290,7 +308,7 @@ const clusterEgressObserveCommand: AdminCommand = {
               echoUrl,
               actor: OPERATOR,
             });
-            return result(`${bot.name} egresses from ${address}.`, {
+            return result(`${shown(bot.name)} egresses from ${address}.`, {
               botId: bot.id,
               egressIp: address,
             });
@@ -313,7 +331,7 @@ const clusterEgressProbeCommand: AdminCommand = {
               destination,
             });
             return result(
-              `${bot.name} -> ${destination}: ${probe.reachable ? "REACHABLE" : "BLOCKED"}`,
+              `${shown(bot.name)} -> ${destination}: ${probe.reachable ? "REACHABLE" : "BLOCKED"}`,
               { botId: bot.id, destination, ...probe },
             );
           }),
@@ -381,15 +399,18 @@ const clusterEventsCommand: AdminCommand = {
       print(first);
       const client = await context.pool.connect();
       let draining = Promise.resolve();
-      client.on("notification", () => {
-        // A failed read is reported and the next notification tries again from the same cursor.
+      const wake = () => {
+        // A failed read is reported and the next wake reads again from the same cursor.
         draining = draining
           .then(async () => print(await read(FOLLOW_LOOKBACK)))
           .catch((error) => {
             process.stderr.write(`cluster events: ${String(error)}\n`);
           });
-      });
+      };
+      client.on("notification", wake);
       await client.query("LISTEN cluster_events");
+      // Anything committed between the first read and LISTEN notified no one here.
+      wake();
       await new Promise<void>((resolve) => {
         process.once("SIGINT", resolve);
         process.once("SIGTERM", resolve);

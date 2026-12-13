@@ -7,6 +7,7 @@ import { bestEffort } from "@rakazo/logging";
 import { z } from "zod";
 import { DockerSandboxProvider } from "../../providers/computer/docker/docker-sandbox.js";
 import { clusterContext, recordClusterEvent } from "./cluster-events.js";
+import { machinesLeftOn } from "./cluster-health.js";
 
 /**
  * Sandbox hosts: machines running the Docker supervisor that bots' computers can be pinned to.
@@ -138,6 +139,8 @@ export async function removeSandboxHost(
   deps: { prisma: PrismaClient; secrets: Pick<SecretStore, "delete" | "isRemote"> },
   name: string,
   actor: string,
+  /** For a host that is gone for good: remove it anyway, and log the machines left on it. */
+  options: { abandonLeftBehind?: boolean } = {},
 ) {
   const { prisma } = deps;
   const removed = await runAsSystem("an operator removes a sandbox host", async () => {
@@ -148,9 +151,27 @@ export async function removeSandboxHost(
         "CONFLICT",
         `${pinned} computer(s) are placed on ${name}; move or delete them first.`,
       );
+    // Upkeep deletes those only while the host is registered: removing it would strand them.
+    const left = await machinesLeftOn(prisma, host);
+    if (left.length > 0 && !options.abandonLeftBehind)
+      throw new ClientError(
+        "CONFLICT",
+        `${left.length} machine(s) a move left on ${name} are not deleted yet; bring the host back so upkeep can delete them, or pass --force if it is gone for good.`,
+      );
     await prisma.sandboxHost.delete({ where: { id: host.id } });
-    await recordClusterEvent(prisma, { action: "host.removed", hostName: name, actor });
-    return host;
+    await recordClusterEvent(prisma, {
+      action: "host.removed",
+      hostName: name,
+      actor,
+      ...(left.length
+        ? {
+            facts: {
+              abandoned: left.map(({ computerId, providerRef }) => ({ computerId, providerRef })),
+            },
+          }
+        : {}),
+    });
+    return { ...host, abandoned: left.length };
   });
   // An inline token went with its row; one kept in a remote store is deleted there too.
   if (deps.secrets.isRemote(removed.tokenCipher))
@@ -158,6 +179,7 @@ export async function removeSandboxHost(
       "delete a removed sandbox host's token",
       deps.secrets.delete(removed.tokenCipher, removed.id),
     );
+  return { abandoned: removed.abandoned };
 }
 
 /** One supervisor client per host, rebuilt when the host's URL or token changes. */

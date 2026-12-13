@@ -85,12 +85,19 @@ async function computerChains() {
   return listedComputerChains(await gateCommand(["iptables", "-w", "5", "-S"]));
 }
 
+/**
+ * Puts the jump first in the chain. A rule another tool inserted above it would decide packets
+ * before the bots' policy does, so a jump that is present but not first is moved back to the top.
+ */
 async function ensureJump(table: "iptables" | "ip6tables", chain: string, target: string) {
-  const present = await gateCommand([table, "-w", "5", "-C", chain, "-j", target]).then(
-    () => true,
-    () => false,
-  );
-  if (!present) await gateCommand([table, "-w", "5", "-I", chain, "1", "-j", target]);
+  const jump = `-A ${chain} -j ${target}`;
+  const rules = (await gateCommand([table, "-w", "5", "-S", chain]))
+    .split("\n")
+    .filter((line) => line.startsWith("-A "));
+  if (rules[0] === jump) return;
+  for (const _ of rules.filter((line) => line === jump))
+    await gateCommand([table, "-w", "5", "-D", chain, "-j", target]);
+  await gateCommand([table, "-w", "5", "-I", chain, "1", "-j", target]);
 }
 
 async function writeBase(chains: readonly string[]) {

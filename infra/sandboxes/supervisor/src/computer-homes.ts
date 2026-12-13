@@ -5,8 +5,8 @@ import { sanitizeIdentifier } from "./computer-spec.js";
 /**
  * Where computer homes live. `server` (the default) binds the directory the API created under the
  * shared data directory. `volume` gives each computer its own Docker volume on this host, for a
- * supervisor on a machine the API's data directory does not reach. Like a bound directory, the
- * volume outlives the container, which is replaced on updates and recovery.
+ * supervisor on a machine the API's data directory does not reach. The volume goes with the
+ * computer when it is deleted; a replacement starts from the saved workspace.
  */
 export type ComputerHomes = "server" | "volume";
 

@@ -1220,8 +1220,12 @@ app.put("/computers/:id/egress", async (c) => {
   try {
     if (!botId) throw new ComputerIdentityError("missing computer identity");
     const { grants, revision } = EgressPolicySchema.parse(await c.req.json());
-    await managedContainer(id, botId, spaceId);
-    return c.json(await setComputerEgress(botId, grants, revision));
+    // Under the bot's lifecycle lock, so a delete cannot clear the chain between this check and
+    // the write, leaving a replacement to start with this policy.
+    return await withBotLifecycleLock(botId, async () => {
+      await managedContainer(id, botId, spaceId);
+      return c.json(await setComputerEgress(botId, grants, revision));
+    });
   } catch (error) {
     if (error instanceof z.ZodError) return c.json({ error: "invalid egress policy" }, 400);
     if (error instanceof ComputerIdentityError)
@@ -1327,9 +1331,17 @@ app.delete("/computers/:id", async (c) => {
       if (screenNetworkMode !== "internal") {
         await removeBotNetwork(botId);
       }
-      // A volume home stays, as a bind-mounted one does: the machine is replaced on update and
-      // recovery, and its home must survive that.
       if (computerEgressMode === "governed") await removeComputerEgress(botId);
+      // A volume home goes with its machine: a replacement starts from the saved workspace, which
+      // would otherwise be laid over newer files, and a deleted bot leaves nothing on the host.
+      if (computerHomes === "volume") {
+        await docker
+          .getVolume(computerHomeVolumeFor(botId))
+          .remove()
+          .catch((error) => {
+            if ((error as { statusCode?: number })?.statusCode !== 404) throw error;
+          });
+      }
       return found ? c.json({ ok: true }) : c.json({ error: "computer not found" }, 404);
     });
   } catch (error) {

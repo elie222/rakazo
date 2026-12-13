@@ -98,9 +98,13 @@ function leftOnHost(event: { seq: bigint; facts: unknown }) {
  * Deletes machines left on a host when their bots moved off it while it was down. They hold
  * whatever grants their host last had until those expire, so they go as soon as it answers.
  */
-async function deleteLeftBehind(deps: ComputerEgressDeps, host: SandboxHost) {
+/** Machines a move left on a host that are not deleted yet, oldest first. */
+export async function machinesLeftOn(
+  prisma: ComputerEgressDeps["prisma"],
+  host: Pick<SandboxHost, "name">,
+) {
   const events = await runAsSystem("find machines left on a host", () =>
-    deps.prisma.clusterEvent.findMany({
+    prisma.clusterEvent.findMany({
       where: {
         OR: [
           { action: "placement.moved", facts: { path: ["from"], equals: host.name } },
@@ -124,12 +128,17 @@ async function deleteLeftBehind(deps: ComputerEgressDeps, host: SandboxHost) {
   const deleted = new Set(
     events.filter((event) => event.action === "computer.destroyed").map(leftOnHost),
   );
-  for (const event of events) {
-    if (event.action !== "placement.moved" || event.hostName === host.name) continue;
+  return events.flatMap((event) => {
+    if (event.action !== "placement.moved" || event.hostName === host.name) return [];
     const { leftOnHost: providerRef, leftFor } = leftBehind(event);
-    if (!providerRef || !event.computerId || deleted.has(providerRef)) continue;
-    const computerId = event.computerId;
-    if (returned(computerId, event.seq)) continue;
+    if (!providerRef || !event.computerId || deleted.has(providerRef)) return [];
+    if (returned(event.computerId, event.seq)) return [];
+    return [{ computerId: event.computerId, providerRef, leftFor }];
+  });
+}
+
+async function deleteLeftBehind(deps: ComputerEgressDeps, host: SandboxHost) {
+  for (const { computerId, providerRef, leftFor } of await machinesLeftOn(deps.prisma, host)) {
     await bestEffort(
       "delete a machine left on a host",
       (async () => {
