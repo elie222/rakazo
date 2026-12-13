@@ -5,7 +5,13 @@ import {
   UpdateAgentSkillInput,
 } from "@rakazo/contracts";
 import { byteLength } from "@rakazo/core";
-import { availableInSpace, JsonColumnMismatchError, Prisma, readJsonColumn } from "@rakazo/db";
+import {
+  availableInSpace,
+  JsonColumnMismatchError,
+  Prisma,
+  readJsonColumn,
+  reportJsonColumnOnce,
+} from "@rakazo/db";
 import { z } from "zod";
 
 type SkillFileOwner = { spaceId: string; userId: string };
@@ -24,12 +30,20 @@ const SkillFilesSchema = z
 /** The text files stored beside a skill's SKILL.md, keyed by relative path. */
 export function skillFiles(value: unknown, id?: string): Record<string, string> {
   if (value === null || value === undefined) return {};
-  // A read shows the files it can and reports the row once; it never guesses a file's text.
+  // A read shows the text files it can and reports the row once; it never guesses a file's text.
+  const readable =
+    value && typeof value === "object" && !Array.isArray(value)
+      ? Object.fromEntries(
+          Object.entries(value).filter(
+            (entry): entry is [string, string] => typeof entry[1] === "string",
+          ),
+        )
+      : {};
   return readJsonColumn(
     SkillFilesSchema,
     value,
     { table: "AgentSkill", column: "files", id: id ?? "unknown" },
-    { fallback: {} },
+    { fallback: readable },
   );
 }
 
@@ -50,6 +64,7 @@ export function skillFilesForWrite(
     };
   } catch (error) {
     if (error instanceof JsonColumnMismatchError) {
+      reportJsonColumnOnce("Stored skill files are malformed; refused an edit", error.row);
       return { error: "This skill's files are malformed. Repair them before editing." };
     }
     throw error;

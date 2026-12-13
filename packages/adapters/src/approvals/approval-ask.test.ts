@@ -353,6 +353,19 @@ describe("buildApprovalAskBlock", () => {
     expect(block.kind === "ask" ? block.detail : "").toContain(`(category: "${category}")`);
   });
 
+  it("redacts a protected value in a declared category before reshaping it", () => {
+    const content = "---\nname: Invoices\ndescription: Bills\ncategory: tok  en\n---\nBody";
+    const block = buildApprovalAskBlock(
+      "effect",
+      "skill_manage",
+      { operations: [{ action: "create", name: "Invoices", content }] },
+      ["tok  en"],
+    );
+
+    const detail = block.kind === "ask" ? (block.detail ?? "") : "";
+    expect(detail).not.toMatch(/tok\s+en/);
+  });
+
   it("shows the category SKILL.md declares when the override is blank", () => {
     const content = "---\nname: Invoices\ndescription: Bills\ncategory: Finance\n---\nBody";
     const block = buildApprovalAskBlock(

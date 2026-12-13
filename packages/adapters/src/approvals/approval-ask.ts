@@ -17,7 +17,6 @@ import {
   redactSecrets,
   SITE_SENDING_TOOLS,
   sanitizeMessagingLabel,
-  skillCategory,
   sliceWellFormed,
   toolAllowsStandingApproval,
 } from "@rakazo/core";
@@ -665,9 +664,15 @@ function skillManageCardLines(
     const target = filePath ? `${name} file ${quoted(filePath)}` : name;
     // The whole category, as it will be saved: the override, else the one SKILL.md declares.
     // Validation caps it at 80 characters.
+    // Read as written, so a protected value in it is redacted before anything reshapes it.
+    const declared =
+      action === "create" && typeof op.content === "string" ? parseSkillMd(op.content) : undefined;
+    const declaredCategory =
+      declared && !("error" in declared) && typeof declared.frontmatter.category === "string"
+        ? declared.frontmatter.category.trim()
+        : "";
     const savedCategory =
-      (typeof op.category === "string" && op.category.trim()) ||
-      (action === "create" && typeof op.content === "string" ? skillCategory(op.content) : "");
+      (typeof op.category === "string" && op.category.trim()) || declaredCategory;
     const category = savedCategory ? quoted(savedCategory) : "";
     // A rename also rewrites the routines that mention the skill, so the action line says so.
     const parsed =
