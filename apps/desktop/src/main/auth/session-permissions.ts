@@ -46,7 +46,12 @@ export function installSessionPermissions(
       );
       return;
     }
-    callback(permission === "notifications" || permission === "clipboard-sanitized-write");
+    // Fullscreen is only requested here; the check handler never sees it.
+    callback(
+      permission === "notifications" ||
+        permission === "clipboard-sanitized-write" ||
+        permission === "fullscreen",
+    );
   });
 
   targetSession.setPermissionCheckHandler((contents, permission, requestingOrigin, details) => {
