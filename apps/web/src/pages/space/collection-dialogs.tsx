@@ -29,8 +29,8 @@ import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { IconTooltip } from "../../components/IconTooltip";
 import {
   collectionRecordTitle,
-  formatFieldValue,
   fieldDateKey,
+  formatFieldValue,
 } from "../../components/views/record-format";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
 
