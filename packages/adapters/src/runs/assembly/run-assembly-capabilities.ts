@@ -750,7 +750,7 @@ export async function selectRunTools(
     privateMemberUserId,
   } = parts.records;
   const { connectedPlugins, semanticMemory } = parts.connected;
-  const { discovered, groupReplyOptional, history, semanticMemoryEnabled } = parts.turnContext;
+  const { discovered, history, semanticMemoryEnabled } = parts.turnContext;
   const {
     cloudAgent,
     cloudAgentCleanupEnabled,
@@ -844,10 +844,7 @@ export async function selectRunTools(
       paymentWalletEnabled,
       messagingChannelRun: nonOwnerChatRun,
       voiceCall,
-      // Every member already got a message that names nobody, so a handoff only repeats it.
-      disabledBuiltinTools: groupReplyOptional
-        ? [...(bot.disabledBuiltinTools ?? []), "handoff_to_bot"]
-        : bot.disabledBuiltinTools,
+      disabledBuiltinTools: bot.disabledBuiltinTools,
       fleetManagement: bot.fleetManagement,
       createBotsAllowed: await mayCreateBots(deps.prisma, run),
       hasTeammates: teammates.length > 0,

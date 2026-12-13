@@ -258,6 +258,59 @@ describe("group handoff ownership", () => {
   });
 });
 
+describe("a turn started by a message that names nobody", () => {
+  function untaggedHarness(memberStillWorking: boolean) {
+    const setup = harness([{ kind: "text", text: "Draft it, then fact-check it" }]);
+    const source = {
+      id: run.id,
+      trigger: "user",
+      thread: { groupId: "group-1" },
+      sourceMessageId: "message-user",
+      sourceMessage: { blocks: [{ kind: "text", text: "Draft it, then fact-check it" }] },
+    };
+    setup.tx.run.findFirst.mockImplementation((async (args: { where: { id?: string } }) =>
+      args.where.id === run.id
+        ? source
+        : memberStillWorking
+          ? { id: "run-b-own" }
+          : null) as never);
+    return setup;
+  }
+
+  it("hands the next stage to a member that has finished with the message", async () => {
+    const { deps, runCreate, tx } = untaggedHarness(false);
+
+    await expect(
+      handoffToGroupBot(deps as never, run, "group-1", { bot_id: "bot-b", message: "Fact-check" }),
+    ).resolves.toMatchObject({ ok: true, botId: "bot-b" });
+    expect(tx.run.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          botId: "bot-b",
+          OR: [
+            { sourceMessageId: "message-user" },
+            { steeringMessages: { some: { messageId: "message-user" } } },
+          ],
+        }),
+      }),
+    );
+    expect(runCreate).toHaveBeenCalledOnce();
+  });
+
+  it("refuses to repeat the message to a member still working on it", async () => {
+    const { deps, runCreate } = untaggedHarness(true);
+
+    await expect(
+      handoffToGroupBot(deps as never, run, "group-1", { bot_id: "bot-b", message: "Fact-check" }),
+    ).resolves.toEqual({
+      error:
+        "BOT-B is still working on the same message, so a handoff would only repeat it. Finish your own part instead.",
+    });
+    expect(runCreate).not.toHaveBeenCalled();
+    expect(deps.jobs.enqueue).not.toHaveBeenCalled();
+  });
+});
+
 describe("explicit group destinations", () => {
   function privateTurn() {
     const h = harness([{ kind: "text", text: "Private request" }]);
