@@ -6,6 +6,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.28.1] - 2026-12-13
+
+### Security
+
+- Listing provider logins no longer decrypts unrelated contacts and cards in the vault.
+
+### Changed
+
+- **Send feedback** is now available from the account menu on web and desktop and from Settings on mobile. Self-hosted users can report issues through GitHub or email.
+
+### Fixed
+
+- **Windows:** The desktop app now finishes browser sign-in when Windows adds a trailing slash to the return link.
+- The Pages list shows your pinned pages first, in the same order as your sidebar.
+- Editing a memory during export no longer causes a revision conflict when you edit the imported copy.
+
 ## [0.28.0] - 2026-12-13
 
 ### Security
