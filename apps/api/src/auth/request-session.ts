@@ -4,12 +4,11 @@ import { IsolationError, requireMembershipStatus, SpacePausedError, spacePaused 
 import { enrichLogContext, warnExpectedFailure } from "@rakazo/logging";
 import type { Hono, MiddlewareHandler } from "hono";
 
+import { noStore } from "../http/no-store.js";
+
 export function preventSessionResponseCaching(app: Hono) {
   for (const path of ["/api/auth/*", "/rpc/*"]) {
-    app.use(path, async (c, next) => {
-      await next();
-      c.header("cache-control", "no-store");
-    });
+    app.use(path, noStore);
   }
 }
 
