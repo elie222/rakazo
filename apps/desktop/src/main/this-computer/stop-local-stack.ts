@@ -77,7 +77,7 @@ export interface LeftBehindStop {
 
 export interface LeftBehindStopInput {
   mode: DesktopInstanceMode | null | undefined;
-  serverUrl: string | undefined;
+  serverUrls: readonly string[];
   previousMode: DesktopInstanceMode | null | undefined;
   stack: Pick<
     StackController,
@@ -121,12 +121,12 @@ async function stopStackUnlessChosen(
     !STARTING.has(input.stack.state().phase)
   )
     return;
-  const { serverUrl, stack } = input;
+  const { serverUrls, stack } = input;
   // Its own address entered as an existing server still needs it running. So does a loopback
   // spelling of it, but only when the stack itself answers there: another server can hold that
   // other address. It is asked without the token, so that other server proves nothing and the
   // stop follows, also when the stack itself failed to start.
-  if (serverUrl !== undefined) {
+  for (const serverUrl of serverUrls) {
     if (managedLocalOpenUrl(serverUrl, stack.webUrl()) !== null) return;
     if (await stack.servesAddress(serverUrl)) return;
   }

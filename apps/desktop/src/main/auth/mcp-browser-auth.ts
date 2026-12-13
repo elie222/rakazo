@@ -34,7 +34,7 @@ function isLoopbackRedirect(url: URL): boolean {
  */
 export function createMcpBrowserAuthHandlers(
   openExternal: (url: string) => Promise<unknown>,
-  onLoopbackReturn?: () => void,
+  reveal?: (sender: WebContents) => void,
 ) {
   const attempts = new Map<string, Attempt>();
 
@@ -42,6 +42,7 @@ export function createMcpBrowserAuthHandlers(
     if (attempts.get(state) !== attempt) return;
     attempt.controller.abort();
     if (!attempt.webContents.isDestroyed()) {
+      reveal?.(attempt.webContents);
       attempt.webContents.send("desktop.mcpBrowser.callback", {
         serverId: attempt.serverId,
         code,
@@ -103,12 +104,10 @@ export function createMcpBrowserAuthHandlers(
           openExternal,
           onCallback: ({ code, state }) => {
             if (state !== sessionId) return;
-            onLoopbackReturn?.();
             deliver(attempt, sessionId, code);
           },
           onRefusal: (state) => {
             if (state !== sessionId) return;
-            onLoopbackReturn?.();
             deliver(attempt, sessionId, null);
           },
         });

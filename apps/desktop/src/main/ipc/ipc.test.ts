@@ -1,3 +1,4 @@
+import { EventEmitter } from "node:events";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
@@ -6,6 +7,8 @@ import type { BrowserWindow, WebContents } from "electron";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { appWindowTargets, desktop } from "../desktop-state.js";
 import { reportDesktopError } from "../system/monitoring.js";
+import { createComputerAccessHandler } from "../this-computer/computer-access.js";
+import { commitServerWindow } from "../windows/server-windows.js";
 import type { IpcCaller } from "./ipc.js";
 import { handleIpc, sentFrom } from "./ipc.js";
 import type { IpcChannel, IpcChannelName } from "./ipc-channels.js";
@@ -13,10 +16,12 @@ import { ipcChannels, LIVE, REJECTS } from "./ipc-channels.js";
 
 type Listener = (event: IpcCaller & { returnValue?: unknown }, ...args: unknown[]) => unknown;
 const mocks = vi.hoisted(() => ({
+  showMessageBox: vi.fn(),
   invoke: new Map<string, Listener>(),
   sync: new Map<string, Listener>(),
 }));
 vi.mock("electron", () => ({
+  dialog: { showMessageBox: mocks.showMessageBox },
   ipcMain: {
     handle: (channel: string, listener: Listener) => mocks.invoke.set(channel, listener),
     on: (channel: string, listener: Listener) => mocks.sync.set(channel, listener),
@@ -41,6 +46,43 @@ function open() {
   appWindowTargets.set(app.win, APP_URL);
   return { app, setup };
 }
+
+it("keeps computer access paused when a server switch starts during consent", async () => {
+  const { app } = open();
+  const { localStack, hostComputer, currentSetup } = desktop;
+  let switching = false;
+  const activate = vi.fn();
+  const grant = vi.fn();
+  desktop.currentSetup = { mode: "new", serverUrl: APP_URL };
+  desktop.localStack = {
+    ...localStack,
+    webUrl: () => APP_URL,
+    matchesDesiredStack: async () => true,
+  };
+  desktop.hostComputer = {
+    isEnabled: () => false,
+    activate,
+    grant,
+  } as unknown as typeof hostComputer;
+  mocks.showMessageBox.mockImplementationOnce(async () => {
+    switching = true;
+    return { response: 1 };
+  });
+  try {
+    const request = createComputerAccessHandler({
+      isSwitching: () => switching,
+      persistHostChoice: vi.fn(),
+      installApplicationMenu: vi.fn(),
+      prepareAccess: vi.fn(),
+    });
+    expect(await request(app.event)).toBe(false);
+    expect(switching).toBe(true);
+    expect(activate).not.toHaveBeenCalled();
+    expect(grant).not.toHaveBeenCalled();
+  } finally {
+    Object.assign(desktop, { localStack, hostComputer, currentSetup });
+  }
+});
 
 /** Calls nobody may answer, for a window that is otherwise the right one. */
 function strangers(page: ReturnType<typeof fakeWindow>): [string, IpcCaller][] {
@@ -123,6 +165,31 @@ describe("sentFrom", () => {
     expect(sentFrom("setup", setup.event)).toBe(true);
     expect(sentFrom("app", setup.event)).toBe(false);
     expect(sentFrom("setup", app.event)).toBe(false);
+  });
+
+  it("lets a committed background page finish sign-in and end dictation without starting either", () => {
+    const { app } = open();
+    const events = Object.assign(new EventEmitter(), app.win);
+    desktop.mainWindow = events as unknown as BrowserWindow;
+    appWindowTargets.set(desktop.mainWindow, APP_URL);
+    commitServerWindow(
+      false,
+      () => {},
+      () => {},
+    );
+    desktop.mainWindow = fakeWindow("https://next.example.com").win;
+    try {
+      expect(sentFrom(ipcChannels["desktop.speech.start"].from, app.event)).toBe(false);
+      expect(sentFrom(ipcChannels["desktop.speech.stop"].from, app.event)).toBe(true);
+      expect(sentFrom(ipcChannels["desktop.speech.abort"].from, app.event)).toBe(true);
+      expect(sentFrom(ipcChannels["desktop.sso.prepare"].from, app.event)).toBe(false);
+      expect(sentFrom(ipcChannels["desktop.sso.open"].from, app.event)).toBe(true);
+      expect(sentFrom(ipcChannels["desktop.sso.cancel"].from, app.event)).toBe(true);
+      app.frame.url = "https://other.example.com";
+      expect(sentFrom(ipcChannels["desktop.sso.open"].from, app.event)).toBe(false);
+    } finally {
+      events.emit("closed");
+    }
   });
 
   it("refuses other windows, subframes and missing frames", () => {

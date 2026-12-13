@@ -168,6 +168,13 @@ function changeServerMenuItem(
         click: () => void switchServer(server, rebuildMenu),
       })),
       { type: "separator" },
+      {
+        label: t("Open Server in New Window"),
+        submenu: saved.map((server) => ({
+          label: new URL(server.serverUrl).host,
+          click: () => void switchServer(server, rebuildMenu, true),
+        })),
+      },
       { label: t("Add Server…"), ...openSetup },
     ],
   };

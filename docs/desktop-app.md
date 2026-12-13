@@ -26,6 +26,8 @@ The first time it opens, the app asks which server to use:
 
 To switch later, pick a previously used server in the app menu or use **Change Rakazo Server…**
 (Cmd+Shift+K, or Ctrl+Shift+K on Windows and Linux). Each server keeps its own sign-in.
+To keep the current server open, choose **Open Server in New Window** and pick another saved
+server. Choosing a server that already has a window brings it to the front.
 
 > [!NOTE]
 > A local server keeps running after you quit the app, so routines still run. Choose
@@ -52,6 +54,17 @@ Either way, the app asks **Allow bots to use this computer?** before access is g
 > [!WARNING]
 > With **Use this Mac**, bots can run commands without asking. Don't choose it for a server other
 > people use.
+
+### Recover files from an older desktop workspace
+
+Remote servers now keep separate bot folders. Older folders identify only the bot, and servers
+restored from the same backup can have identical bot IDs. Rakazo leaves those folders in place.
+
+If a remote bot starts with an empty workspace after upgrading, open the Rakazo application data
+folder and look under `computers/desktop-computers`. Check the contents to identify the files
+you need. In the intended server window, ask the bot to create a uniquely named empty file in its workspace.
+Find that file under `computers/servers` and copy only the files you recognize into the same
+folder. Keep the originals until you verify the copies.
 
 ## Route a bot’s browser through this computer
 
