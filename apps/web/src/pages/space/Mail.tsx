@@ -9,6 +9,7 @@ import type {
 import { MAIL_FOLDERS } from "@rakazo/contracts";
 import { followStream } from "@rakazo/core";
 import { writeSaved } from "@rakazo/core/query";
+import { bestEffort } from "@rakazo/logging/best-effort";
 import {
   Button,
   buttonVariants,
@@ -225,8 +226,6 @@ export function MailPage() {
     read?: boolean;
     archived?: boolean;
   };
-  // Reading and archiving save apart, so an archive is not dropped while opening a conversation
-  // still marks it read.
   // A conversation's read changes, the receipt sent on opening and the read toggle, go out one
   // after another, so a slow one is never overtaken and undone by the next.
   const readsSending = useRef(new Map<string, Promise<unknown>>());
@@ -235,6 +234,8 @@ export function MailPage() {
     readsSending.current.set(threadId, Promise.allSettled([sent]));
     return sent;
   };
+  // Reading and archiving save apart, so an archive is not dropped while opening a conversation
+  // still marks it read.
   const readSave = useSave({
     save: (input: ThreadStateInput, client) =>
       sendRead(input.threadId, () => client.mail.setThreadState(input)),
@@ -288,23 +289,25 @@ export function MailPage() {
 
   // Opening sends its read receipt apart from the read toggle, which drops a press while it
   // saves, so opening the next conversation before this one is saved still marks that one read.
+  // One that fails leaves the conversation unread on screen, where the toggle can retry it.
   const markOpenedRead = (summary: MailThreadSummaryDto) => {
-    void sendRead(summary.id, () =>
-      queries.mail.setThreadState.call({
-        mailboxId: summary.mailboxId,
-        threadId: summary.id,
-        throughMessageId: summary.lastMessageId,
-        read: true,
-      }),
-    ).then(invalidateMail, (error: unknown) =>
-      toast.error(errorText(error, t`Couldn't update conversation`)),
+    void bestEffort(
+      "Mark opened conversation read",
+      sendRead(summary.id, () =>
+        queries.mail.setThreadState.call({
+          mailboxId: summary.mailboxId,
+          threadId: summary.id,
+          throughMessageId: summary.lastMessageId,
+          read: true,
+        }),
+      ).then(invalidateMail),
     );
   };
 
   const selectThread = (summary: MailThreadSummaryDto) => {
     setSelectedThreadId(summary.id);
     setSelectedThreadMailboxId(summary.mailboxId);
-    if (summary.unread) markOpenedRead(summary);
+    if (summary.unread && summary.id !== selectedThreadId) markOpenedRead(summary);
   };
 
   const selectFolder = (next: MailFolderView) => {

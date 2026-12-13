@@ -142,6 +142,7 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount());
   container.remove();
+  window.localStorage.clear();
   vi.unstubAllGlobals();
 });
 
@@ -414,6 +415,18 @@ it("sends a read toggle on one conversation while another's read receipt is stil
     expect.objectContaining({ threadId: first.id, read: true }),
     expect.objectContaining({ threadId: second.id, read: false }),
   ]);
+});
+
+it("sends one read receipt when the open conversation is picked again in split view", async () => {
+  api.mail.threads.mockResolvedValue({ threads: [{ ...first, unread: true }, second] });
+  await renderMail();
+  await click(() => container.querySelector('button[aria-label="Split view"]'));
+
+  await openConversation(first.subject);
+  await openConversation(first.subject);
+  await settle();
+
+  expect(stateChangesSent()).toEqual([expect.objectContaining({ threadId: first.id, read: true })]);
 });
 
 it("holds the list's archive buttons while an archive saves, so a click in between is not dropped", async () => {
