@@ -71,13 +71,11 @@ it("keeps a revoked pin off the other subscription and the deployment key", asyn
   pinned.provider = "antigravity-cli";
   pinned.secretId = revokedCliSecretId(pinned.id);
   connections.get("connection-b")!.provider = pinned.provider;
-  deps.prisma.bot.findFirst = vi
-    .fn()
-    .mockResolvedValue({
-      modelProvider: pinned.provider,
-      modelId: "personal",
-      modelCredentialId: pinned.id,
-    });
+  deps.prisma.bot.findFirst = vi.fn().mockResolvedValue({
+    modelProvider: pinned.provider,
+    modelId: "personal",
+    modelCredentialId: pinned.id,
+  });
   await expect(resolveRunModel(deps, { ...owner, botId: "bot-a" })).rejects.toThrow(
     "Connect that model provider again.",
   );
