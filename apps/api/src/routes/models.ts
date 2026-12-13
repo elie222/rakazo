@@ -293,6 +293,10 @@ export function modelsRoutes(ctx: RouterContext) {
           role,
           { credentialId, modelId },
         );
+        await deps.events?.publishSpaceChange?.(
+          accountPreferencesChangesScope(actor.userId),
+          "preferences",
+        );
         return mediaModelsView(deps.prisma, await modelRoleTarget(deps.prisma, actor, scope));
       }),
       backups: authed.models.backups.handler(async ({ context }) =>
