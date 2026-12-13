@@ -6,7 +6,11 @@ import { THREAD_MESSAGE_TEXT_MAX_LENGTH } from "@rakazo/contracts";
 import { deferred, flush as flushTimer } from "@rakazo/core/test-async";
 import { act } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { composerHoldsUnsavedWork } from "../../../lib/composer/composer-draft";
+import {
+  clearComposerDrafts,
+  composerHoldsUnsavedWork,
+  forgetUnsavedDrafts,
+} from "../../../lib/composer/composer-draft";
 import { uploadArtifactFile } from "../../../lib/pages/artifact-open";
 import type { PageSession } from "../../../lib/pages/pages";
 import { createPageSession } from "../../../lib/pages/pages";
@@ -201,11 +205,14 @@ it("discards a deleted chat's attachments with their previews and unsaved-work f
   try {
     act(() => void latest.onAttachmentPick([file]));
     expect(composerHoldsUnsavedWork()).toBe(true);
+    forgetUnsavedDrafts({ botId: "bot-1" });
     act(() => latest.discardThreadAttachments("bot-1"));
+    act(() => void latest.onAttachmentPick([file]));
     expect(latest.activePendingAttachments).toEqual([]);
     expect(revoke).toHaveBeenCalledWith("blob:preview-a");
     expect(composerHoldsUnsavedWork()).toBe(false);
   } finally {
+    clearComposerDrafts();
     create.mockRestore();
     revoke.mockRestore();
   }

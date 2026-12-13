@@ -1,8 +1,10 @@
 import { MAX_TRANSCRIPTION_RESPONSE_BYTES, VOICE_RESPONSE_TIMEOUT_MS } from "@rakazo/core";
 import { deferred } from "@rakazo/core/test-async";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { voiceWorkInProgress } from "./call-activity";
 import {
   callInputAvailable,
+  dictation as composerDictation,
   Dictation,
   MAX_ENDPOINT_RECORDING_MS,
   transcriptionLanguage,
@@ -65,14 +67,16 @@ describe("Dictation recorder fallback", () => {
     const fetchMock = vi.fn(async () => Response.json({ text: "Synthetic transcript" }));
     stubRecorderFallback(fetchMock);
     const onFinal = vi.fn();
-    const dictation = new Dictation();
+    const dictation = composerDictation;
     await dictation.listen({ mode: "hold", transcribe: true, onFinal });
     dictation.submitHold();
     await vi.advanceTimersByTimeAsync(VOICE_RESPONSE_TIMEOUT_MS + 1);
     expect(fetchMock).not.toHaveBeenCalled();
     expect(dictation.state.status).toBe("transcribing");
+    expect(voiceWorkInProgress()).toBe(true);
     consent.resolve();
     await vi.waitFor(() => expect(onFinal).toHaveBeenCalledWith("Synthetic transcript"));
+    expect(voiceWorkInProgress()).toBe(false);
   });
   it("does not upload audio when voice disclosure is refused", async () => {
     const fetchMock = vi.fn();
