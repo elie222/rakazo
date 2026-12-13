@@ -1,4 +1,4 @@
-import { isLoopbackHost } from "@rakazo/contracts";
+import { isLocalhostOrLoopbackIp } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import {
   auditEventDto,
@@ -27,7 +27,7 @@ export interface AuditLogConfig {
 export function auditLogConfig(env: NodeJS.ProcessEnv = process.env): AuditLogConfig {
   const url = env.AUDIT_LOG_WEBHOOK_URL?.trim();
   const authorization = env.AUDIT_LOG_WEBHOOK_AUTHORIZATION?.trim();
-  if (url && new URL(url).protocol !== "https:" && !isLoopbackHost(new URL(url).hostname))
+  if (url && new URL(url).protocol !== "https:" && !isLocalhostOrLoopbackIp(new URL(url).hostname))
     throw new Error("AUDIT_LOG_WEBHOOK_URL must be an https URL");
   return {
     retentionDays: auditEventRetentionDays(env),

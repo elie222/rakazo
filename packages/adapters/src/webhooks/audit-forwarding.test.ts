@@ -136,6 +136,10 @@ describe("audit event forwarding", () => {
     expect(auditLogConfig({ AUDIT_LOG_WEBHOOK_URL: "http://127.0.0.5:9000/in" }).webhook).toEqual({
       url: "http://127.0.0.5:9000/in",
     });
+    // A *.localhost name is not guaranteed to resolve here, so it stays https-only.
+    expect(() =>
+      auditLogConfig({ AUDIT_LOG_WEBHOOK_URL: "http://siem.localhost:9000/in" }),
+    ).toThrow(/https/);
     expect(auditLogConfig({ AUDIT_EVENT_RETENTION_DAYS: "30" })).toEqual({ retentionDays: 30 });
   });
 });
