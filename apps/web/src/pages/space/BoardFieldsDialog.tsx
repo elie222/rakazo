@@ -142,7 +142,9 @@ function FieldEditor({
   const lacksValue = field
     ? tickets.some((ticket) => ticket.fields[field.id] === undefined)
     : tickets.length > 0;
-  const asksDefault = required && !field?.required && (lacksValue || serverAsksDefault);
+  // Only a save that turns required on, against both the opened and the live field, fills tasks.
+  const asksDefault =
+    required && !opened?.required && !field?.required && (lacksValue || serverAsksDefault);
   const parsedDefault = asksDefault
     ? parseRawTicketFieldValue({ name, type, choices }, defaultRaw)
     : null;
