@@ -277,17 +277,25 @@ export function MailPage() {
     onSaved: () => invalidateMail(),
   });
 
-  const selectThread = (summary: MailThreadSummaryDto) => {
-    setSelectedThreadId(summary.id);
-    setSelectedThreadMailboxId(summary.mailboxId);
-    if (summary.unread) {
-      readSave.run({
+  // Opening sends its read receipt apart from the read toggle, which drops a press while it
+  // saves, so opening the next conversation before this one is saved still marks that one read.
+  const markOpenedRead = (summary: MailThreadSummaryDto) => {
+    void queries.mail.setThreadState
+      .call({
         mailboxId: summary.mailboxId,
         threadId: summary.id,
         throughMessageId: summary.lastMessageId,
         read: true,
-      });
-    }
+      })
+      .then(invalidateMail, (error: unknown) =>
+        toast.error(errorText(error, t`Couldn't update conversation`)),
+      );
+  };
+
+  const selectThread = (summary: MailThreadSummaryDto) => {
+    setSelectedThreadId(summary.id);
+    setSelectedThreadMailboxId(summary.mailboxId);
+    if (summary.unread) markOpenedRead(summary);
   };
 
   const selectFolder = (next: MailFolderView) => {

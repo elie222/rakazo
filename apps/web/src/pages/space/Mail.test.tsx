@@ -338,6 +338,26 @@ it("archives another conversation from the list while a read receipt is still sa
   expect(stateChangesSent()).toEqual(readThenArchived(second.id));
 });
 
+it("marks the next opened conversation read while the last one's read receipt is still saving", async () => {
+  api.mail.threads.mockResolvedValue({
+    threads: [
+      { ...first, unread: true },
+      { ...second, unread: true },
+    ],
+  });
+  stateChangesWaitFor(deferred<void>());
+  await renderMail();
+  await openConversation(first.subject);
+  await click(() => container.querySelector('button[aria-label="Back"]'));
+
+  await openConversation(second.subject);
+
+  expect(stateChangesSent()).toEqual([
+    expect.objectContaining({ threadId: first.id, read: true }),
+    expect.objectContaining({ threadId: second.id, read: true }),
+  ]);
+});
+
 it("holds the list's archive buttons while an archive saves, so a click in between is not dropped", async () => {
   const saving = deferred<void>();
   stateChangesWaitFor(saving);
