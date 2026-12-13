@@ -14,7 +14,6 @@ import { OutgoingDraft } from "../integrations/outgoing-draft.js";
 import { ToolQuestionSchema } from "../integrations/tool-question.js";
 import { PhoneCallEndReason, PhoneCallStatus } from "../phone-calls/phone-calls.js";
 import { MAX_CHART_DATA_ROWS } from "./chart-limits.js";
-import { DiningBlockSchema } from "./dining.js";
 
 export const MessageRole = z.enum(["user", "bot", "system"]);
 export const BotMessageIntent = z.enum(["request", "result", "question", "status", "fyi"]);
@@ -71,6 +70,26 @@ export const ProductsInputSchema = z.strictObject({
 });
 export const ProductsBlock = ProductsInputSchema.extend({ kind: z.literal("products") });
 export type ProductItem = z.infer<typeof ProductItemSchema>;
+
+export const DiningInputSchema = z.strictObject({
+  partySize: z.number().int().min(1).max(20),
+  date: z.iso.date(),
+  venues: z
+    .array(
+      z.strictObject({
+        name: z.string().trim().min(1).max(200),
+        url: z.string().max(2_048),
+        times: z
+          .array(z.iso.time({ precision: -1 }))
+          .min(1)
+          .max(8),
+      }),
+    )
+    .min(1)
+    .max(10),
+});
+export const DiningBlockSchema = DiningInputSchema.extend({ kind: z.literal("dining") });
+export type DiningBlock = z.infer<typeof DiningBlockSchema>;
 
 /** What a routine row in the chat says happened. */
 export const RoutineEventChange = z.enum([

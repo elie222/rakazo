@@ -90,7 +90,7 @@ describe("built-in tool bridge", () => {
     // teammate; find_tool's name index lists show_products; a watch can wait for a product page's
     // restock; handoff_to_bot is listed for a bot that can work in a group, where it is the only
     // way to start a teammate's turn.
-    expect(definitionBytes(listed)).toBeLessThanOrEqual(40_544);
+    expect(definitionBytes(listed)).toBeLessThanOrEqual(40_562);
     expect(deferred.map((tool) => tool.name)).toEqual(
       expect.arrayContaining([
         "render_plot",

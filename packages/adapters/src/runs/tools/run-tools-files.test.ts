@@ -517,55 +517,33 @@ describe("show_restaurants", () => {
       { run, deps, secrets } as RunContext,
       { args, finish: async (result: unknown) => result } as unknown as ToolCall,
     );
-  const slots = [{ date: "2026-12-18", time: "19:15" }];
+  const card = {
+    partySize: 4,
+    date: "2026-12-18",
+    venues: [{ name: "Lantern Room", url: "https://lantern.example.test/book", times: ["19:15"] }],
+  };
 
   it("publishes a card of what the bot saw", async () => {
-    expect(
-      await showRestaurants({
-        partySize: 4,
-        date: "2026-12-18",
-        venues: [
-          {
-            name: "Lantern Room",
-            rating: 4.6,
-            url: "https://lantern.example.test/book",
-            photo: images[0],
-            slots,
-          },
-        ],
-      }),
-    ).toEqual({ shown: 1 });
+    expect(await showRestaurants(card)).toEqual({ shown: 1 });
     expect(publishMessage).toHaveBeenCalledExactlyOnceWith(deps, run, "bot", [
-      {
-        kind: "dining",
-        partySize: 4,
-        date: "2026-12-18",
-        venues: [
-          {
-            name: "Lantern Room",
-            rating: 4.6,
-            url: "https://lantern.example.test/book",
-            photo: images[0],
-            categories: [],
-            slots,
-          },
-        ],
-      },
+      { kind: "dining", ...card },
+    ]);
+    const venue = { ...card.venues[0]!, times: ["19:30", "19:15", "19:30"] };
+    await showRestaurants({ ...card, venues: [venue] });
+    expect(publishMessage).toHaveBeenLastCalledWith(deps, run, "bot", [
+      { kind: "dining", ...card, venues: [{ ...venue, times: ["19:15", "19:30"] }] },
     ]);
   });
 
-  it("shows nothing for a link that is not https, an impossible date or an impossible time", async () => {
-    for (const bad of [
-      { date: "2026-02-30" },
-      { venues: [{ name: "A", slots: [{ date: "2026-12-18", time: "25:00" }] }] },
-    ]) {
-      const result = await showRestaurants({
-        partySize: 2,
-        date: "2026-12-18",
-        venues: [{ name: "A" }],
-        ...bad,
-      });
-      expect(result).toHaveProperty("error");
+  it("shows nothing for an impossible date or time, or a date that is a secret", async () => {
+    const venue = card.venues[0]!;
+    for (const [bad, secrets] of [
+      [{ date: "2026-02-30" }, []],
+      [{ venues: [{ ...venue, times: ["25:00"] }] }, []],
+      [{ venues: [{ ...venue, url: "http://lantern.example.test" }] }, []],
+      [{}, ["2026-12-18"]],
+    ] as const) {
+      expect(await showRestaurants({ ...card, ...bad }, [...secrets])).toHaveProperty("error");
     }
     expect(publishMessage).not.toHaveBeenCalled();
   });

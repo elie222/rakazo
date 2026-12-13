@@ -11,6 +11,7 @@ import {
   canReactToThreadMessage,
   canRetryRun,
   copyableMessageText,
+  diningTextLines,
   dismissableAskMessageIds,
   foldPeerReplies,
   formatFileSize,
@@ -358,6 +359,9 @@ function messageRows(message: LiveThreadMessage, at: number, reading: Reading): 
         if (line) say(index, "note", line);
         break;
       }
+      case "dining":
+        say(index, bubble, diningTextLines(block).join("\n"));
+        break;
       default:
         break;
     }

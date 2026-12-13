@@ -151,6 +151,19 @@ describe("speakable", () => {
     ).toBe("Kettle: $32");
   });
 
+  it("reads a restaurant card's times, not its links", () => {
+    expect(
+      speechFromBlocks([
+        {
+          kind: "dining",
+          partySize: 2,
+          date: "2027-03-14",
+          venues: [{ name: "Lantern", url: "https://book.example.test", times: ["19:00"] }],
+        },
+      ]),
+    ).toBe("Table for 2 on 2027-03-14\nLantern: 19:00");
+  });
+
   it("leaves tool activity out of what a voice reads, keeping the bot's own narration", () => {
     expect(
       speechFromBlocks([

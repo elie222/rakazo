@@ -1,11 +1,13 @@
 // @vitest-environment jsdom
 import { i18n } from "@lingui/core";
 import type { ThreadMessage } from "@rakazo/contracts";
+import { composerDraftKey } from "@rakazo/core";
 import type { ComponentProps } from "react";
 import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { subscribeComposerOffer } from "../../../lib/composer/composer-draft";
 import { rpc } from "../../../lib/query/rpc";
 import { MessageView } from "./message-view";
 
@@ -349,6 +351,14 @@ it.each<ThreadMessage["blocks"]>([
       items: [{ title: "Kettle", price: "$32", images: ["https://images.example.test/photo.png"] }],
     },
   ],
+  [
+    {
+      kind: "dining",
+      partySize: 2,
+      date: "2027-03-14",
+      venues: [{ name: "Lantern", url: "https://book.example.test", times: ["19:00"] }],
+    },
+  ],
 ])("reads the message aloud from its menu (%j)", async (...blocks) => {
   const onSpeak = vi.fn();
   renderView("bot", blocks, { onSpeak, voiceReady: true });
@@ -472,4 +482,24 @@ it("draws a reply's pictures in one row instead of one under another", async () 
     "Show c.png",
   ]);
   expect(new Set(tiles.map((tile) => tile.parentElement)).size).toBe(1);
+});
+
+it("drafts a tapped restaurant time for review instead of sending page text as the user", () => {
+  const offered = vi.fn();
+  const stop = subscribeComposerOffer(composerDraftKey({ botId: "parent" }), offered);
+  const url = "https://lantern.example.test/book";
+  renderView("bot", [
+    {
+      kind: "dining",
+      partySize: 4,
+      date: "2027-01-02",
+      venues: [{ name: "Lantern Room", url, times: ["19:15"] }],
+    },
+  ]);
+  const time = [...container.querySelectorAll("button")].find((b) => b.textContent === "19:15");
+  act(() => time?.click());
+  stop();
+  expect(offered).toHaveBeenCalledExactlyOnceWith(
+    `Book a table for 4 at "Lantern Room" on 2027-01-02 at 19:15: ${url}`,
+  );
 });

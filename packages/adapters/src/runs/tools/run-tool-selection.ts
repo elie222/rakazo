@@ -484,10 +484,7 @@ export function filterPageBrowserTools<T extends { name: string }>(
   pageBrowserAllowed: boolean,
 ): T[] {
   if (pageBrowserAllowed) return tools;
-  // The restaurant card shows what the bot found in the browser, so it goes with it.
-  return tools.filter(
-    (tool) => !PAGE_BROWSER_TOOL_NAMES.has(tool.name) && tool.name !== "show_restaurants",
-  );
+  return tools.filter((tool) => !PAGE_BROWSER_TOOL_NAMES.has(tool.name));
 }
 
 /** The fleet tools this run was offered, the same decision as tool selection. */

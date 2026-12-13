@@ -2635,7 +2635,7 @@ describe("delegated team-chat replies", () => {
       kind: "dining",
       partySize: 2,
       date: "2027-03-14",
-      venues: [{ name, slots: [{ date: "2027-03-14", time }] }],
+      venues: [{ name, url: "https://book.example.test", times: [time] }],
     });
     delegationChain(t.world, {
       replies: [
@@ -2650,7 +2650,11 @@ describe("delegated team-chat replies", () => {
 
     expect(requests(t).filter((request) => request.threadId === "slack:C1:1700.1")).toMatchObject([
       {
-        body: "Lantern (open 2027-03-14 19:00)\n\nAnother option:\n\nGarden (open 2027-03-14 20:00)",
+        body: [
+          "Table for 2 on 2027-03-14\nLantern: 19:00 (https://book.example.test)",
+          "Another option:",
+          "Table for 2 on 2027-03-14\nGarden: 20:00 (https://book.example.test)",
+        ].join("\n\n"),
       },
     ]);
   });

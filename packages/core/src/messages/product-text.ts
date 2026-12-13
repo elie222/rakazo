@@ -1,5 +1,5 @@
 import type { ProductItem } from "@rakazo/contracts";
-import { isRoutineWatchHttpsUrl, ProductsBlock } from "@rakazo/contracts";
+import { DiningBlockSchema, isRoutineWatchHttpsUrl, ProductsBlock } from "@rakazo/contracts";
 import { cloudAgentHttpsUrl } from "../integrations/cloud-agent.js";
 import { stripDirectionalControls } from "./text-safety.js";
 
@@ -34,6 +34,19 @@ export function productTextLines(block: unknown, { links = true } = {}): string[
       `${title}${variant ? ` (${variant})` : ""}${details ? `: ${details}` : ""}${store ? ` (${store})` : ""}${href ? ` (${href})` : ""}`,
     ];
   });
+}
+
+export function diningTextLines(block: unknown, { links = true } = {}): string[] {
+  const parsed = DiningBlockSchema.safeParse(block);
+  if (!parsed.success) return [];
+  const { partySize, date, venues } = parsed.data;
+  return [
+    `Table for ${partySize} on ${date}`,
+    ...venues.map(
+      (venue) =>
+        `${flatProductText(venue.name) ?? ""}: ${venue.times.join(", ")}${links ? ` (${flatProductText(venue.url) ?? ""})` : ""}`,
+    ),
+  ];
 }
 
 /** The store a card names: the one the bot gave, else the link's host, or nothing if it has neither. */

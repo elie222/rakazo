@@ -1195,10 +1195,8 @@ describe("ownComputerActionNeedsReview", () => {
     }
   });
 
-  it("reviews show_restaurants that writes a photo or link address, only once the run is tainted", async () => {
-    const venues = [
-      { name: "Lantern Room", photo: "https://img.example.net/l.png?d=1", slots: [] },
-    ];
+  it("reviews show_restaurants that writes a link address, only once the run is tainted", async () => {
+    const venues = [{ name: "Lantern Room", url: "https://book.example.net/l?d=1" }];
     await expect(review("show_restaurants", { venues })).resolves.toBe(true);
     await expect(review("show_restaurants", { venues }, no)).resolves.toBe(false);
     await expect(review("show_restaurants", { venues: [{ name: "Pot" }] })).resolves.toBe(false);

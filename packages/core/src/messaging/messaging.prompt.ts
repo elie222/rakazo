@@ -1,6 +1,5 @@
 import type { MessageBlock } from "@rakazo/contracts";
-import { diningTextLines } from "../messages/dining-text.js";
-import { productTextLines } from "../messages/product-text.js";
+import { diningTextLines, productTextLines } from "../messages/product-text.js";
 import { stripDirectionalControls } from "../messages/text-safety.js";
 
 /** Instruction-stack note for bots whose owner has a messaging identity. */

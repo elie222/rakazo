@@ -62,7 +62,7 @@ import type { ImportSetupTarget } from "../bots/import-setup-card";
 import { ImportSetupCard } from "../bots/import-setup-card";
 import { QuoteWells, ReplyLine } from "./chat-context";
 import { FALLBACK_BOT_COLOR, previewMessageText } from "./chat-shared";
-import { DiningCard } from "./dining-blocks";
+import { DiningBlockView } from "./dining-blocks";
 import type { GalleryImage } from "./image-gallery";
 import { MessageImageRow } from "./image-gallery";
 import {
@@ -241,7 +241,7 @@ export const MessageView = memo(function MessageView({
   const textAnchorIndex = firstTextIndex;
   const canReadAloud =
     textAnchorIndex !== -1 ||
-    message.blocks.some((block) => block.kind === "feedback_receipt" || block.kind === "products");
+    message.blocks.some((block) => ["feedback_receipt", "products", "dining"].includes(block.kind));
   const hoverAnchorIndex =
     textAnchorIndex === -1 ? blocks.findIndex((block) => block.kind === "ask") : textAnchorIndex;
   const peerReceipt = isPeerReceiptBlocks(message.blocks);
@@ -587,7 +587,13 @@ export const MessageView = memo(function MessageView({
               />
             );
           if (block.kind === "dining")
-            return <DiningCard key={i} block={block} draftKey={composerDraftKey(artifactTarget)} />;
+            return (
+              <DiningBlockView
+                key={i}
+                block={block}
+                onBook={(text) => offerComposerText(composerDraftKey(artifactTarget), text)}
+              />
+            );
           if (block.kind === "chart") {
             return (
               <div key={i} className="flex justify-start">

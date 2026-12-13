@@ -41,7 +41,6 @@ import {
   subscribeComposerDraftAccepted,
   subscribeComposerDraftReplaced,
   subscribeComposerOffer,
-  subscribeComposerSend,
   writeComposerDraft,
   writeComposerRetryNonce,
 } from "../../../lib/composer/composer-draft";
@@ -259,21 +258,23 @@ const ComposerBody = memo(function Composer({
   const onCall = useCallSession() !== null;
   const hasExtras = selectedSkill !== null || pendingAttachments.length > 0;
   const hasDraft = draft.trim().length > 0 || hasExtras;
-  // Dictation and cards share draft recovery. Existing content needs review; reply and page context don't.
-  function sendWords(text: string, reviewRequired = false) {
-    const reviewFirst =
-      reviewRequired || compositionRef.current.text.trim().length > 0 || hasExtras;
-    if (!appendDictation(text)) return;
-    queuedDictation.current = editRevision.current;
-    if (reviewFirst) return;
-    retryNonce.current = newClientId();
-    setDictationSendDue(editRevision.current);
-  }
   const talk = useHoldToTalk({
     hasDraft,
     transcribe: dictationTranscribe,
     disabled: disabled || onCall || !phoneCallsEnabled,
-    onText: sendWords,
+    onText: (text, reviewRequired) => {
+      // Dictation rides the typed-message path: the words land in the draft and
+      // the normal send carries them, with its nonce, edit guards and recovery.
+      // Words added to a draft, a skill or attachments wait for the user to review
+      // and send; an armed reply or an open page is context and still sends.
+      const reviewFirst =
+        reviewRequired || compositionRef.current.text.trim().length > 0 || hasExtras;
+      if (!appendDictation(text)) return;
+      queuedDictation.current = editRevision.current;
+      if (reviewFirst) return;
+      retryNonce.current = newClientId();
+      setDictationSendDue(editRevision.current);
+    },
   });
 
   const editRevision = useRef(0);
@@ -410,9 +411,6 @@ const ComposerBody = memo(function Composer({
     () => subscribeComposerOffer(draftKey, (text) => appendOffered.current(text)),
     [draftKey],
   );
-  const sendOffered = useRef(sendWords);
-  sendOffered.current = sendWords;
-  useEffect(() => subscribeComposerSend(draftKey, (text) => sendOffered.current(text)), [draftKey]);
   const [replyAnnouncement, setReplyAnnouncement] = useState("");
   // What the live region currently holds — a send disarming the reply clears
   // "reply" text, while an explicit cancel must keep "Reply cancelled".

@@ -541,6 +541,13 @@ describe("local history retrieval", () => {
     expect(historySearchText(blocks)).toContain("Computer screenshot");
     expect(historySearchText(blocks)).not.toContain("tool calls this reply");
   });
+  it("returns a restaurant card's times to the bot", () => {
+    const dining = { kind: "dining", partySize: 2, date: "2027-03-14" };
+    const venues = [{ name: "Lantern", url: "https://book.example.test", times: ["19:00"] }];
+    expect(historyReadText([{ ...dining, venues }])).toBe(
+      "Table for 2 on 2027-03-14\nLantern: 19:00 (https://book.example.test)",
+    );
+  });
   it("matches a search on a tool step note and returns the step list", async () => {
     const { mock, prisma } = db();
     mock.$queryRaw.mockResolvedValue([

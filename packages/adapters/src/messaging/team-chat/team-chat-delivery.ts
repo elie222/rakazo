@@ -5,7 +5,7 @@ import { storedMessageBlocks } from "@rakazo/db";
 export type TeamChatReply = NonNullable<Awaited<ReturnType<typeof loadTeamChatReply>>>;
 
 /**
- * A run's final reply, led by the cards the bot showed earlier in the run, with the run's
+ * A run's final reply, led by the product cards the bot showed earlier in the run, with the run's
  * pages, each once with its newest card, wherever in the run it was shown.
  */
 export async function loadTeamChatReply(prisma: Pick<PrismaClient, "message">, runId: string) {

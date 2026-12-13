@@ -369,13 +369,9 @@ function percentDecodings(value: string): string[] {
 const MAX_PRODUCT_URL_LENGTH = 2_048;
 const INVISIBLE_TEXT = /^[\s\p{Default_Ignorable_Code_Point}]*$/u;
 
-/** Workspace files, attachments, plots and generated media. */
-/**
- * Cleaners for text and links a card shows. Readers drop directional controls and collapse
- * whitespace, which can rejoin a secret the supplied text split or change one written verbatim,
- * so text is redacted both before and after.
- */
 function shownFieldCleaners(secrets: string[]) {
+  // Readers drop directional controls and collapse whitespace, which can rejoin a secret the
+  // supplied text split or change one written verbatim, so redact the text both before and after.
   const clean = (value: string | undefined) => {
     const text = flatProductText(value && redactSecrets(value, secrets));
     // Text of only invisible characters would show as a blank card, so treat it as missing.
@@ -398,6 +394,7 @@ function shownFieldCleaners(secrets: string[]) {
   return { clean, safeUrl, safeNumber };
 }
 
+/** Workspace files, attachments, plots and generated media. */
 export const fileTools: ToolHandlers = {
   async list_files(ctx, call) {
     const { deps } = ctx;
@@ -495,24 +492,14 @@ export const fileTools: ToolHandlers = {
     const message = await publishMessage(deps, run, "bot", [block]);
     return call.finish({ shown: message === null ? 0 : checked.data.items.length });
   },
-  // Display only: nothing is fetched or booked here; the bot books in the browser.
   async show_restaurants({ deps, run, secrets }, call) {
     const parsed = DiningInputSchema.safeParse(call.args);
     if (!parsed.success) return call.finish({ error: z.prettifyError(parsed.error) });
-    const { clean, safeUrl, safeNumber } = shownFieldCleaners(secrets);
+    const { clean, safeUrl } = shownFieldCleaners(secrets);
     const venues = parsed.data.venues.flatMap((venue) => {
-      const name = clean(venue.name);
-      if (!name) return [];
-      return {
-        ...venue,
-        name,
-        url: safeUrl(venue.url),
-        photo: safeUrl(venue.photo),
-        rating: safeNumber(venue.rating),
-        reviews: safeNumber(venue.reviews),
-        categories: venue.categories.flatMap((category) => clean(category) ?? []),
-        address: clean(venue.address),
-      };
+      const times = [...new Set(venue.times)].sort();
+      const shown = { ...venue, times, name: clean(venue.name), url: safeUrl(venue.url) };
+      return shown.name && shown.url ? [shown] : [];
     });
     const checked = DiningBlockSchema.safeParse({ ...parsed.data, kind: "dining", venues });
     if (!checked.success) return call.finish({ error: z.prettifyError(checked.error) });

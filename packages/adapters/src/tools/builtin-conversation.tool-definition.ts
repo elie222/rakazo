@@ -271,7 +271,7 @@ export const conversationTools: ConnectorTool[] = [
   {
     name: "show_restaurants",
     description:
-      "Show a card of restaurants you found for one party and date. It only displays; it books nothing. Include only what you saw on the pages: details, links and open times (YYYY-MM-DD, 24-hour HH:MM). Tapping a time sends the person's request to book it, which you then do in the browser.",
+      "Show restaurants with the open times you saw on their booking pages (url) for one party and date. Tapping a time drafts a request to book it.",
     inputSchema: z.toJSONSchema(DiningInputSchema, { io: "input" }),
   },
   {

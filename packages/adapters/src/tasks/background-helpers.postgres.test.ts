@@ -160,6 +160,12 @@ describePostgres("a helper's widgets and cards in its parent chat (PostgreSQL)",
     items: [{ title: "Kettle", images: ["https://images.example.test/kettle.png"] }],
   };
   const chart: MessageBlock = { kind: "chart", name: "Results", spec: {}, data: [] };
+  const dining: MessageBlock = {
+    kind: "dining",
+    partySize: 2,
+    date: "2027-03-14",
+    venues: [{ name: "Lantern", url: "https://book.example.test", times: ["19:00"] }],
+  };
 
   it("shows the parent chat its widgets, cards and latest page, never its private text", async () => {
     const me = await provision("helper-widgets");
@@ -175,9 +181,9 @@ describePostgres("a helper's widgets and cards in its parent chat (PostgreSQL)",
       products,
       { kind: "steps", steps: [{ label: "Searched", count: 1 }] },
     ]);
-    await post(me, first, [chart, v2]);
+    await post(me, first, [chart, dining, v2]);
 
-    expect(await finish(first)).toEqual([app(artifactId), products, chart, v2]);
+    expect(await finish(first)).toEqual([app(artifactId), products, chart, dining, v2]);
 
     // Identical widget HTML is stored once, so a later helper shows the earlier run's artifact.
     const second = await helper(me, me.threadId);

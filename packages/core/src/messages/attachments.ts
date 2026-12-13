@@ -19,8 +19,7 @@ import { positiveIntFromEnv } from "../deployment/env-flag.js";
 import { sliceWellFormed } from "../primitives/utf8.js";
 import { isApprovalAskBlock, isSecretAskBlock } from "../runs/action-approval.js";
 import { skippedImageMarker } from "./attachments.prompt.js";
-import { diningTextLines } from "./dining-text.js";
-import { productTextLines } from "./product-text.js";
+import { diningTextLines, productTextLines } from "./product-text.js";
 
 export class AttachmentValidationError extends Error {
   constructor(message: string) {
