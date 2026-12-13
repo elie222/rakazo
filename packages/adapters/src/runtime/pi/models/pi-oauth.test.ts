@@ -22,6 +22,8 @@ import {
 } from "../../../models/model-secret.js";
 import { InMemoryRealtimeFanout } from "../../../notifications/realtime.js";
 import { ANTIGRAVITY_CLI_PROVIDER_ID } from "../../../providers/agent-cli/antigravity/provider-id.js";
+import { createSecretStore } from "../../../secrets/secret-store-factory.js";
+import { cliSignInTopic } from "./cli-sign-in-code.js";
 import { PiRuntimeCredentialStore } from "./pi-credentials.js";
 import type { PiOAuthBegin, PiOAuthConnected } from "./pi-oauth.js";
 import {
@@ -2599,7 +2601,10 @@ describe("PiOAuthLogins across API processes", () => {
   it("delivers a CLI login code to its owner on another API process", async () => {
     const fixture = handoffStore();
     const realtime = new InMemoryRealtimeFanout();
-    const store = { ...fixture.store!, realtime };
+    const publish = vi.spyOn(realtime, "publish");
+    const secrets = createSecretStore("fixture-key", {}, realtime);
+    const put = vi.spyOn(secrets, "put");
+    const store = { ...fixture.store!, realtime, secrets };
     const starter = apiProcess(store).logins;
     const receiver = apiProcess(store).logins;
     const persist = vi.fn();
@@ -2635,7 +2640,7 @@ describe("PiOAuthLogins across API processes", () => {
           );
         }
       }
-      expect(fixture.secrets.put).not.toHaveBeenCalled();
+      expect(put).not.toHaveBeenCalled();
       await receiver.submit(loginId, member, "owner-code", persist);
       await vi.waitFor(() => expect(fixture.rows.get(loginId)?.status).toBe("saving"));
       await expect(receiver.submit(loginId, member, "retry", persist)).resolves.toEqual({
@@ -2650,7 +2655,8 @@ describe("PiOAuthLogins across API processes", () => {
       await expect(receiver.submit(loginId, member, "retry", persist)).resolves.toEqual({
         ok: true,
       });
-      expect(fixture.secrets.put).toHaveBeenCalledOnce();
+      expect(put).toHaveBeenCalledOnce();
+      expect(publish).toHaveBeenCalledExactlyOnceWith(cliSignInTopic(loginId), "");
       expect(saveProfile).toHaveBeenCalledTimes(1);
       expect(persist).not.toHaveBeenCalled();
       expect(await receiver.finish(loginId, member)).toMatchObject({ value: "owner-profile" });
@@ -2659,6 +2665,7 @@ describe("PiOAuthLogins across API processes", () => {
       afterCommit.resolve();
       await starter.abortAll();
       await receiver.abortAll();
+      await secrets.close();
       await realtime.close();
     }
   });

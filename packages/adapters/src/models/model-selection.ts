@@ -20,6 +20,7 @@ import {
 import {
   assertPersonalCliAvailable,
   connectablePersonalCli,
+  hasOwnerCliProfiles,
 } from "../cli-models/personal-cli-connections.js";
 import { approvedModelCreditOffering, modelCreditOfferings } from "../model-credits/offerings.js";
 import { availableModelCreditOfferings } from "../model-credits/routing.js";
@@ -773,12 +774,16 @@ export async function findConnectedModelCredential(
       where: { userId: actor.userId, provider, id: { not: selected.id } },
       orderBy: [{ updatedAt: "desc" }, { createdAt: "desc" }, { id: "desc" }],
     });
-    for (const other of others)
-      if (offers(await readDetails(other)))
-        return { ...other, defaultModel: null, thinkingLevel: null };
-    // Keep the host-login path separate. An unavailable personal model has no
-    // connection, even when a stale preference still names it.
-    return first?.kind === "cli" && first.profileId ? null : selected;
+    // Only a host-only install can choose the server login implicitly. Saved profiles
+    // still count if the volume is later disabled.
+    const isHost = (secret: typeof first) => secret?.kind === "cli" && !secret.profileId;
+    let hostOnly = !hasOwnerCliProfiles(provider) && isHost(first);
+    for (const other of others) {
+      const details = await readDetails(other);
+      if (offers(details)) return { ...other, defaultModel: null, thinkingLevel: null };
+      hostOnly &&= isHost(details);
+    }
+    return hostOnly ? selected : null;
   }
   if (provider !== OPENAI_COMPATIBLE_PROVIDER_ID) return selected;
   if (selected.defaultModel === id) return selected;

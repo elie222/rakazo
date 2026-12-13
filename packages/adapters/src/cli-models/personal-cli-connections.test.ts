@@ -233,6 +233,8 @@ describe("CLI stored model connection", () => {
     const primary = row("primary");
     const other = row("other");
     const host = row("host");
+    let preferred = primary;
+    let connections = [primary, other, host];
     const snapshot = (id: string) =>
       serializeModelSecret({ kind: "cli", profileId: id, enabledModelIds: [id] });
     const prisma = {
@@ -241,11 +243,11 @@ describe("CLI stored model connection", () => {
           const match = [primary, host].find((candidate) => candidate.id === where.id);
           return match ? { ...match, userPreferences: [] } : null;
         },
-        findMany: async () => [primary, other, host],
+        findMany: async () => connections,
       },
       userModelPreference: {
         findMany: async () => [
-          { credential: primary, modelId: "other", thinkingLevel: null, updatedAt: new Date(0) },
+          { credential: preferred, modelId: "other", thinkingLevel: null, updatedAt: new Date(0) },
         ],
       },
       secret: {
@@ -273,6 +275,19 @@ describe("CLI stored model connection", () => {
     expect(await resolve("removed")).toBeNull();
     // A stale personal catalog must not silently switch the funding account.
     expect(await resolve("host-only")).toBeNull();
+    preferred = host;
+    vi.stubEnv("RAKAZO_CLI_PROFILE_ROOT", undefined);
+    expect(await resolve("host-only")).toBeNull();
+    connections = [host];
+    expect((await resolve("host-only"))?.id).toBe(host.id);
+    if (process.platform === "linux") {
+      vi.stubEnv("RAKAZO_CLI_PROFILE_ROOT", "/fixture");
+      expect(await resolve("host-only")).toBeNull();
+      connections = [primary, other, host];
+      expect((await resolve("other"))?.id).toBe(other.id);
+      expect(await resolve("host-only")).toBeNull();
+      expect(await resolve("host-only", "foreign")).toBeNull();
+    }
     expect((await resolve("host-only", host.id))?.id).toBe(host.id);
     expect(
       modelCredentialDto({ ...primary, defaultModel: "other" }, snapshot(primary.id))

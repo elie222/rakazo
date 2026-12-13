@@ -1015,13 +1015,14 @@ async function createWatchFromTool(
       },
     });
   };
-  const row =
-    input.timezone !== undefined
-      ? await insertWatch(deps.prisma, input.timezone)
-      : await deps.prisma.$transaction(async (tx) => {
-          const timezone = await sharedAccountZone(tx, input.userId);
-          return insertWatch(tx, timezone);
-        });
+  const row = await saveInboundTrigger(
+    deps.prisma,
+    hasRoutineEvents(input.events)
+      ? { userId: input.userId, spaceId: input.spaceId, botId: input.botId }
+      : null,
+    async (tx) => insertWatch(tx, input.timezone ?? (await sharedAccountZone(tx, input.userId))),
+    input.timezone === undefined,
+  ).catch(triggerSaveError);
   if ("error" in row) return { error: row.error };
   try {
     await deps.jobs.enqueue(routineWakeupJob(row.id, nextRunAt));

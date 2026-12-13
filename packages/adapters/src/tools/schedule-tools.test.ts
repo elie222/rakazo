@@ -2494,8 +2494,13 @@ describe("schedule tools with events", () => {
       },
       event: { create: vi.fn(async () => ({ seq: 1 })) },
     };
+    const main = { position: 0, role: "main", provider: "regular", modelId: "sample" };
     const prisma = accountZonePrisma(
       {
+        spacePolicy: { findUnique: async () => null },
+        spaceMember: { findUnique: async () => null },
+        spaceSettingOverride: { findUnique: async () => null },
+        userModelRoleChoice: { findMany: async () => [main] },
         routine: { create, findMany: noRoutines },
         user: { findUnique: vi.fn(async () => null) },
         bot: {
@@ -2518,25 +2523,16 @@ describe("schedule tools with events", () => {
       jobs: { enqueue },
       secretStore: { put },
     } as unknown as Parameters<typeof createScheduleFromTool>[0];
-    return { deps, create, enqueue, put, key, notices };
+    return { deps, create, enqueue, put, key, notices, main };
   }
 
   it.skipIf(process.platform !== "linux")(
     "refuses a webhook inheriting a personal main model before creating its key",
     async () => {
-      const { deps, create, put } = eventDeps();
+      const { deps, create, put, main } = eventDeps();
       vi.stubEnv("RAKAZO_CLI_PROFILE_ROOT", "/fixture");
       try {
-        Object.assign(deps.prisma, {
-          spacePolicy: { findUnique: async () => null },
-          spaceMember: { findUnique: async () => null },
-          spaceSettingOverride: { findUnique: async () => null },
-          userModelRoleChoice: {
-            findMany: async () => [
-              { position: 0, role: "main", provider: "antigravity-cli", modelId: "sample" },
-            ],
-          },
-        });
+        main.provider = "antigravity-cli";
         const result = await createScheduleFromTool(deps, {
           ...owner,
           ...scheduleCreateFields({ name: "Hook", prompt: "Check", on: { webhook: true } }),
@@ -2544,6 +2540,38 @@ describe("schedule tools with events", () => {
         expect(result).toEqual({ error: expect.stringContaining("Choose a different model") });
         expect(put).not.toHaveBeenCalled();
         expect(create).not.toHaveBeenCalled();
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    },
+  );
+
+  it.skipIf(process.platform !== "linux").each([undefined, "UTC"])(
+    "rechecks the model when a webhook watch is saved with timezone %s",
+    async (timezone) => {
+      const { deps, create, enqueue, put, main } = eventDeps();
+      vi.stubEnv("RAKAZO_CLI_PROFILE_ROOT", "/fixture");
+      try {
+        put.mockImplementationOnce(async () => {
+          main.provider = "antigravity-cli";
+          return { id: "secret-1", ciphertext: "sealed" };
+        });
+        const input = {
+          ...owner,
+          name: "Hook",
+          prompt: "Check",
+          schedule: { watch: { kind: "files", paths: ["inbox"] } },
+          on: { webhook: true },
+          timezone,
+        };
+        const result = await createScheduleFromTool(deps, input);
+        expect(put).toHaveBeenCalledOnce();
+        expect(result).toEqual({ error: expect.stringContaining("Choose a different model") });
+        expect(create).not.toHaveBeenCalled();
+        expect(enqueue).not.toHaveBeenCalled();
+        main.provider = "regular";
+        await expect(createScheduleFromTool(deps, input)).resolves.toMatchObject({ ok: true });
+        expect(enqueue).toHaveBeenCalledOnce();
       } finally {
         vi.unstubAllEnvs();
       }
