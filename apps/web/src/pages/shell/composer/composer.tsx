@@ -197,10 +197,11 @@ const ComposerBody = memo(function Composer({
   }
   function commitComposition(next: typeof composition, persist = true) {
     setLargePaste(null);
+    const previous = compositionRef.current;
     compositionRef.current = next;
     setComposition(next);
     editSelections.current = [];
-    if (persist) writeComposerDraft(draftKey, next.text, undefined, next.bindings);
+    if (persist) writeComposerDraft(draftKey, next.text, undefined, next.bindings, previous);
   }
   /** False when the words went to this chat's saved draft because it is no longer shown. */
   function appendDictation(text: string): boolean {

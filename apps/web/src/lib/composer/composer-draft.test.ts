@@ -167,6 +167,44 @@ describe("composer drafts", () => {
     }
   });
 
+  it.each([false, true])(
+    "retires the saved draft after a quota failure unless another tab rebound it (rebound: %s)",
+    (rebound) => {
+      const storage = memoryStorage();
+      vi.stubGlobal("localStorage", storage);
+      const bindings = [
+        { start: 0, end: 4, mention: { kind: "bot" as const, id: "first", name: "Bob" } },
+      ];
+      const set = storage.setItem;
+      try {
+        writeComposerDraft("quota", "@Bob", storage, bindings);
+        storage.setItem = () => {
+          throw new Error("full");
+        };
+        writeComposerDraft("quota", "@Bob hello", storage, bindings, { text: "@Bob", bindings });
+        const sent = beginComposerDraftSubmission("quota", "@Bob hello");
+        if (rebound) {
+          const other = JSON.stringify({
+            version: 1,
+            text: "@Bob",
+            bindings: [{ ...bindings[0], mention: { kind: "bot", id: "second", name: "Bob" } }],
+          });
+          set(composerDraftBindingsKey("quota"), other);
+          storage.setItem = set;
+          appendComposerDraftText("quota", "later");
+          expect(storage.getItem(composerDraftBindingsKey("quota"))).toBe(other);
+        }
+        settleComposerDraftSubmission("quota", sent, true);
+        expect(readComposerDraft("quota")).toBe(rebound ? "later" : "");
+        expect(storage.getItem(composerDraftStorageKey("quota"))).toBe(rebound ? "@Bob" : null);
+        if (rebound) expect(storage.getItem(composerDraftBindingsKey("quota"))).toContain("second");
+      } finally {
+        writeComposerDraft("quota", "", storage);
+        vi.unstubAllGlobals();
+      }
+    },
+  );
+
   it("keeps raw text and restores exact, versioned occurrence bindings", () => {
     const storage = memoryStorage();
     const bindings = [

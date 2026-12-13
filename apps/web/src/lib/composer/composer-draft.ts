@@ -29,7 +29,11 @@ type ComposerDraftSubmission = {
   appended?: string;
   memory?: MemoryDraft;
 };
-type MemoryDraft = { text: string; bindings: readonly ComposerMentionBinding[]; nonce?: string };
+type Draft = { text: string; bindings: readonly ComposerMentionBinding[] };
+type MemoryDraft = Draft & {
+  nonce?: string;
+  superseded?: { text: string; bindingRecord: string | null };
+};
 const unsavedDrafts = new Map<string, MemoryDraft>();
 const pendingSubmissions = new Map<string, ComposerDraftSubmission>();
 const acceptedListeners = new Map<string, Set<(text: string) => void>>();
@@ -53,16 +57,30 @@ export function appendComposerDraftText(threadKey: string, text: string): void {
   const pending = pendingSubmissions.get(threadKey);
   // Only a draft still holding the in-flight text and its mention bindings belongs to that
   // send; another tab can rebind the same text to another mention.
+  const memory = unsavedDrafts.get(threadKey);
   const inFlight =
     pending &&
-    savedDraftOf(pending) === saved &&
-    readBindingRecord(threadKey) === pending.bindingRecord
+    (memory
+      ? memory === pending.memory
+      : savedDraftOf(pending) === saved && readBindingRecord(threadKey) === pending.bindingRecord)
       ? pending
       : null;
-  writeComposerDraft(threadKey, next, undefined, readComposerDraftBindings(threadKey));
+  if (memory) {
+    // The persisted draft may now belong to another tab.
+    unsavedDrafts.set(threadKey, {
+      text: next,
+      bindings: memory.bindings,
+      superseded: memory.superseded,
+    });
+    pendingSubmissions.delete(threadKey);
+  } else {
+    const bindings = readComposerDraftBindings(threadKey);
+    writeComposerDraft(threadKey, next, undefined, bindings, { text: saved, bindings });
+  }
   if (inFlight) {
     inFlight.appended = inFlight.appended ? `${inFlight.appended} ${text}` : text;
-    inFlight.bindingRecord = readBindingRecord(threadKey);
+    inFlight.memory = unsavedDrafts.get(threadKey);
+    if (!inFlight.memory) inFlight.bindingRecord = readBindingRecord(threadKey);
     pendingSubmissions.set(threadKey, inFlight);
   }
   replacedDrafts.emit(threadKey, next);
@@ -82,7 +100,7 @@ export function beginComposerDraftSubmission(
   threadKey: string,
   text: string,
 ): ComposerDraftSubmission {
-  writeComposerDraft(threadKey, text);
+  if (unsavedDrafts.get(threadKey)?.text !== text) writeComposerDraft(threadKey, text);
   // The send that begins now carries its own nonce; a stored one is consumed.
   writeComposerRetryNonce(threadKey, null);
   const submission = {
@@ -102,22 +120,26 @@ export function settleComposerDraftSubmission(
   if (pendingSubmissions.get(threadKey) !== submission) return;
   pendingSubmissions.delete(threadKey);
   if (!accepted) return;
+  const { memory, appended } = submission;
+  if (memory !== unsavedDrafts.get(threadKey)) return;
   const stored = readStoredDraft(threadKey, getLocalStorage());
-  const sameBindings = readBindingRecord(threadKey) === submission.bindingRecord;
-  const matches = stored === savedDraftOf(submission) && sameBindings;
-  // An accepted in-memory send can retire without erasing another tab's saved edit.
-  if (!matches && unsavedDrafts.get(threadKey)?.text !== savedDraftOf(submission)) return;
-  if (submission.appended) {
-    // A failed append can leave only the accepted prefix in storage.
-    if (matches || (stored === submission.text && sameBindings)) {
-      if (!matches) writeComposerDraft(threadKey, "");
-      writeComposerDraft(threadKey, submission.appended);
-    } else unsavedDrafts.set(threadKey, { text: submission.appended, bindings: [] });
-    replacedDrafts.emit(threadKey, submission.appended);
+  const record = readBindingRecord(threadKey);
+  const saved = memory
+    ? memory.superseded
+    : { text: savedDraftOf(submission), bindingRecord: submission.bindingRecord };
+  const ownsSaved = saved && saved.text === stored && saved.bindingRecord === record;
+  if (!memory && !ownsSaved) return;
+  if (ownsSaved) {
+    // Free the accepted prefix first when the combined draft exceeded quota.
+    if (memory && appended) writeComposerDraft(threadKey, "");
+    writeComposerDraft(threadKey, appended ?? "");
+  } else if (appended) {
+    unsavedDrafts.set(threadKey, { text: appended, bindings: [] });
+  } else unsavedDrafts.delete(threadKey);
+  if (appended) {
+    replacedDrafts.emit(threadKey, appended);
     return;
   }
-  if (matches) writeComposerDraft(threadKey, "");
-  else unsavedDrafts.delete(threadKey);
   for (const listener of acceptedListeners.get(threadKey) ?? []) {
     listener(submission.text);
   }
@@ -190,6 +212,11 @@ export function beginDraftDictation(key: string) {
   const current = { key };
   recording = current;
   return () => recording === current;
+}
+
+export function forgetBotDrafts(botId: string, removedGroupIds: readonly string[] = []) {
+  forgetUnsavedDrafts({ botId });
+  for (const groupId of removedGroupIds) forgetUnsavedDrafts({ groupId });
 }
 
 /** A deleted chat no longer has an in-memory draft to protect from a reload. */
@@ -317,7 +344,7 @@ export function writeComposerRetryNonce(
 ): void {
   const memory = unsavedDrafts.get(threadKey);
   if (memory) memory.nonce = nonce ?? undefined;
-  if (!storage || !threadKey || (memory && nonce)) return;
+  if (!storage || !threadKey || memory) return;
   try {
     if (nonce === null) storage.removeItem(composerNonceStorageKey(threadKey));
     else storage.setItem(composerNonceStorageKey(threadKey), nonce);
@@ -381,11 +408,16 @@ function readStoredDraft(threadKey: string, storage: DraftStorage | null): strin
   }
 }
 
+function bindingRecordFor(text: string, bindings: readonly ComposerMentionBinding[]) {
+  return bindings.length ? JSON.stringify({ version: 1, text, bindings }) : null;
+}
+
 export function writeComposerDraft(
   threadKey: string,
   draft: string,
   storage: DraftStorage | null = getLocalStorage(),
   bindings?: readonly ComposerMentionBinding[],
+  editing?: Draft,
 ): void {
   pendingSubmissions.delete(threadKey);
   if (!threadKey) return;
@@ -398,27 +430,38 @@ export function writeComposerDraft(
   const unchanged =
     bindings === undefined && !previous && draft && draft === readStoredDraft(threadKey, storage);
   const savedBindings = unchanged ? readComposerDraftBindings(threadKey, storage) : [];
-  unsavedDrafts.set(threadKey, { text: draft, bindings: bindings ?? savedBindings });
+  const memory: MemoryDraft = {
+    text: draft,
+    bindings: bindings ?? savedBindings,
+    superseded: previous?.superseded,
+  };
+  unsavedDrafts.set(threadKey, memory);
   if (!storage) return;
   try {
     // Plain-text callers preserve bindings only when they are resubmitting the
     // unchanged draft. New text without bindings cannot inherit old identities,
     // and a changed draft no longer matches the nonce its predecessor left.
-    if (!unchanged) {
-      storage.removeItem(composerDraftBindingsKey(threadKey));
-      storage.removeItem(composerNonceStorageKey(threadKey));
-    }
+    if (!unchanged) storage.removeItem(composerNonceStorageKey(threadKey));
     if (draft.length === 0) storage.removeItem(composerDraftStorageKey(threadKey));
     else storage.setItem(composerDraftStorageKey(threadKey), draft);
-    if (bindings?.length && draft) {
-      storage.setItem(
-        composerDraftBindingsKey(threadKey),
-        JSON.stringify({ version: 1, text: draft, bindings }),
-      );
-    }
+    if (!unchanged) storage.removeItem(composerDraftBindingsKey(threadKey));
+    const record = bindings && draft && bindingRecordFor(draft, bindings);
+    if (record) storage.setItem(composerDraftBindingsKey(threadKey), record);
     unsavedDrafts.delete(threadKey);
   } catch {
-    // Keep the reload guard until this draft is saved or cleared.
+    // A failed edit replaces only the version this composer actually displayed.
+    const stored = readStoredDraft(threadKey, storage);
+    const bindingRecord = readBindingRecord(threadKey, storage);
+    if (stored === draft && (!bindingRecord || unchanged)) {
+      memory.superseded = { text: stored, bindingRecord };
+    } else if (
+      !previous &&
+      editing &&
+      stored === editing.text &&
+      bindingRecord === bindingRecordFor(stored, editing.bindings)
+    ) {
+      memory.superseded = { text: stored, bindingRecord };
+    }
   }
 }
 

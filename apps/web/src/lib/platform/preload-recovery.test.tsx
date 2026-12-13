@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { ErrorBoundary } from "../../components/ErrorBoundary";
 import {
   beginComposerDraftSubmission,
+  forgetBotDrafts,
   forgetUnsavedDrafts,
   readComposerDraft,
   setComposerUnsavedWork,
@@ -305,10 +306,10 @@ describe("preload recovery", () => {
 
   it("releases only cleared or deleted drafts when storage is unavailable", async () => {
     const { failChunk } = createTarget();
-    for (const key of ["bot:a:private", "bot:a:shared", "group:a", "bot:ab"]) {
+    for (const key of ["bot:a:private", "bot:a:shared", "group:a", "group:dissolved", "bot:ab"]) {
       writeComposerDraft(key, "draft", null);
     }
-    forgetUnsavedDrafts({ botId: "a" });
+    forgetBotDrafts("a", ["dissolved"]);
     writeComposerDraft("bot:ab", "", null);
     expect(await renderLazy(failChunk)).toBe("failed");
     forgetUnsavedDrafts({ groupId: "a" });
