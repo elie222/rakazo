@@ -62,6 +62,13 @@ export function screenTargetError(actions: readonly HostScreenAction[]): string 
 
 export function windowsScreenActionError(actions: readonly HostScreenAction[]): string | undefined {
   for (const [index, action] of actions.entries()) {
+    // The Windows driver passes these strings as process arguments.
+    if (
+      (action.kind === "key" && action.key.includes("\0")) ||
+      (action.kind === "set" && action.value.includes("\0")) ||
+      (action.kind === "menu" && action.path.some((label) => label.includes("\0")))
+    )
+      return `actions.${index}: On Windows, remove NUL characters from the action.`;
     switch (action.kind) {
       case "click":
         if (action.element === undefined)

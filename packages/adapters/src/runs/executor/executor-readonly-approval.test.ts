@@ -5933,9 +5933,14 @@ describe("user computer screen control", () => {
     expect(requests).toEqual([]);
   });
 
-  it.each([false, true])(
-    "rejects unsupported Windows batches with prior approval=%s",
-    async (approved) => {
+  it.each([
+    [false, { kind: "type", text: "hi" }],
+    [true, { kind: "type", text: "hi" }],
+    [false, { kind: "menu", path: ["File", "Sa\0ve"] }],
+    [true, { kind: "set", element: 1, value: "a\0b" }],
+  ] as const)(
+    "rejects unsupported Windows batches with prior approval=%s: %j",
+    async (approved, action) => {
       const { gateway, requests } = devices("win32");
       const f = fixture({ ...ownRun, userDevices: gateway });
       if (approved) {
@@ -5947,10 +5952,7 @@ describe("user computer screen control", () => {
           request: { app: "Notepad" },
         });
       }
-      const actions = [
-        { kind: "click", element: 1 },
-        { kind: "type", text: "hi" },
-      ];
+      const actions = [{ kind: "click", element: 1 }, action];
       f.setCalls([
         { name: "user_computer_act", args: { app: "Notepad", actions }, executionId: "call-1" },
       ]);
