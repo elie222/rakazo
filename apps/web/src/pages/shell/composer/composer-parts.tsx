@@ -57,7 +57,7 @@ function AttachmentImageThumb({
         <img
           src={url}
           alt={file.name}
-          className="max-h-[calc(100dvh-6rem)] max-w-full self-center rounded-md object-contain"
+          className="max-h-[calc(100dvh-6rem)] max-w-full self-center pointer-fine:max-h-[calc(100dvh-9.5rem)] rounded-md object-contain"
         />
       </DialogContent>
     </Dialog>
