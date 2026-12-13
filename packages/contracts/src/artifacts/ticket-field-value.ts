@@ -3,7 +3,7 @@ import { hasNoNulByte, NO_NUL_MESSAGE } from "../ids.js";
 
 // Apart from board.ts so the account export contract, which the app loads at startup, does not
 // pull in the whole board.
-const TICKET_FIELD_TYPES = ["text", "number", "date"] as const;
+export const TICKET_FIELD_TYPES = ["text", "number", "date"] as const;
 export const TicketFieldTypeSchema = z.enum(TICKET_FIELD_TYPES);
 export type TicketFieldType = z.infer<typeof TicketFieldTypeSchema>;
 
