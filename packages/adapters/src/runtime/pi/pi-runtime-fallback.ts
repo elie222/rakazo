@@ -209,6 +209,17 @@ const LOWEST_FIRST_THINKING_LEVELS: readonly ModelThinkingLevel[] = [
   "max",
 ];
 
+function lowerThinkingLevel(
+  model: RuntimeModelTarget["model"],
+  thinkingLevel: ModelThinkingLevel,
+): ModelThinkingLevel | undefined {
+  const supported = getSupportedThinkingLevels(model);
+  return LOWEST_FIRST_THINKING_LEVELS.slice(
+    0,
+    LOWEST_FIRST_THINKING_LEVELS.indexOf(thinkingLevel),
+  ).findLast((level) => supported.includes(level));
+}
+
 /**
  * A call that spent its whole output budget before writing anything gets one more try with
  * more room: double the budget within the model's ceiling, the input reserve and any output cap
@@ -233,11 +244,7 @@ function lengthRecovery(
     if (Number.isFinite(maxTokens) && maxTokens > sentMaxTokens) return { maxTokens };
   }
   if (thinkingLevel === "off") return undefined;
-  const supported = getSupportedThinkingLevels(target.model);
-  const lower = LOWEST_FIRST_THINKING_LEVELS.slice(
-    0,
-    LOWEST_FIRST_THINKING_LEVELS.indexOf(thinkingLevel),
-  ).findLast((level) => supported.includes(level));
+  const lower = lowerThinkingLevel(target.model, thinkingLevel);
   return lower ? { thinkingLevel: lower } : undefined;
 }
 
@@ -565,6 +572,13 @@ export function fallbackAwareModelStream(
             if (narrowedThinking) {
               state.thinkingLevelMaps ??= new Map();
               state.thinkingLevelMaps.set(connectionKey, narrowedThinking);
+              // A refused effort is otherwise rounded up, back to the one that ran out of room.
+              if (thinkingOverride) {
+                thinkingOverride = lowerThinkingLevel(
+                  { ...target.model, thinkingLevelMap: narrowedThinking },
+                  thinkingOverride,
+                );
+              }
               buffered = [];
               restart = true;
               break;
