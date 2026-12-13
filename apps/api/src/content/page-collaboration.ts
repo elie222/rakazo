@@ -1,12 +1,12 @@
 import { createHash } from "node:crypto";
 import type { ArtifactStore } from "@rakazo/adapter-kit";
+import { canStartPageRevision } from "@rakazo/adapters";
 import type { Actor, PageComment, PageImageSource, PageReview, PageState } from "@rakazo/contracts";
 import { PageRevisionStatus } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   cancelPageGrantRequests,
-  canPageRequestRevision,
   findPageVersionImage,
   IsolationError,
   lockPage,
@@ -139,7 +139,7 @@ export function getPageReview(
       currentVersion: page.currentVersion,
       version: reviewed,
       owner,
-      canRequestRevision: await canPageRequestRevision(tx, page),
+      canRequestRevision: await canStartPageRevision(tx, page, actor.userId),
       ...(latest ? { readerState: await readPageState(tx, pageId, actor.userId) } : {}),
     };
   });

@@ -8,6 +8,7 @@ import {
   teamChatRunClientNonce,
 } from "@rakazo/db";
 import { expect, it, vi } from "vitest";
+import { pageRevisionAuthorized } from "../pages/page-revision.js";
 import { ownerCliRun } from "./owner-cli-run.js";
 
 const request = { runId: "run", botId: "bot", threadId: "thread" } as AgentRunRequest;
@@ -20,6 +21,58 @@ const run = {
   trigger: "user",
   routineId: "routine",
 };
+
+it.skipIf(process.platform !== "linux")(
+  "denies a granted reviewer a personal CLI draft before enqueueing it",
+  async () => {
+    vi.stubEnv("RAKAZO_CLI_PROFILE_ROOT", "/fixture");
+    try {
+      const cli = "antigravity-cli";
+      const bot = { spaceId: run.spaceId, archivedAt: null, modelProvider: cli, modelId: "chosen" };
+      const page = {
+        id: "page",
+        userId: run.userId,
+        spaceId: run.spaceId,
+        visibility: "people",
+        currentVersion: 1,
+        user: { deactivatedAt: null },
+        bot,
+      };
+      const row = {
+        requesterId: "reviewer",
+        grantId: "grant",
+        status: "pending",
+        comment: { version: 1, resolvedAt: null, page },
+      } as Parameters<typeof pageRevisionAuthorized>[1];
+      let locked: { modelProvider: string; modelId: string } | null = null;
+      const db = {
+        pageGrant: { findFirst: async () => ({ id: "grant" }) },
+        spaceMember: {
+          findFirst: async () => ({ userId: run.userId }),
+          findUnique: async () => null,
+        },
+        spacePolicy: { findUnique: async () => locked },
+        spaceSettingOverride: { findUnique: async () => null },
+        userModelRoleChoice: {
+          findMany: async () => [
+            { role: "main", position: 0, provider: cli, modelId: "inherited" },
+          ],
+        },
+      } as unknown as PrismaClient;
+      expect(await pageRevisionAuthorized(db, row)).toBe(false);
+      expect(
+        await pageRevisionAuthorized(db, { ...row, requesterId: run.userId, grantId: null }),
+      ).toBe(true);
+      expect(await pageRevisionAuthorized(db, { ...row, status: "ready" })).toBe(true);
+      Object.assign(bot, { modelProvider: null, modelId: null });
+      expect(await pageRevisionAuthorized(db, row)).toBe(false);
+      locked = { modelProvider: "regular", modelId: "shared" };
+      expect(await pageRevisionAuthorized(db, row)).toBe(true);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  },
+);
 
 it("authorizes only a verified owner team-chat batch linked to this run", async () => {
   const provider = "team";

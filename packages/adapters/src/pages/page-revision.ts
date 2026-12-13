@@ -28,6 +28,7 @@ import {
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { checkPageSource } from "@rakazo/page-kit/validate";
 import { aiRecipient } from "../models/ai-consent.js";
+import { inboundRoutineModelRefusal } from "../models/model-roles.js";
 import { modelCreditBillingEnabled } from "../runs/turn/run-model.js";
 import { PAGE_REVISION_INSTRUCTIONS, pageRevisionPrompt } from "./page-revision.prompt.js";
 
@@ -92,11 +93,31 @@ function pageRevisionRecipient(pageId: string, model: AgentRunRequest["model"]) 
   return { ...recipient, key };
 }
 
+export async function canStartPageRevision(
+  tx: Prisma.TransactionClient,
+  page: Parameters<typeof canPageRequestRevision>[1],
+  requesterId: string,
+) {
+  if (!(await canPageRequestRevision(tx, page))) return false;
+  if (requesterId === page.userId) return true;
+  // A review grant does not authorize spending the page owner's personal plan.
+  return !(await inboundRoutineModelRefusal(
+    tx,
+    { spaceId: page.spaceId, userId: page.userId },
+    page.bot?.modelId ? page.bot.modelProvider : null,
+  ));
+}
+
 export async function pageRevisionAuthorized(tx: Prisma.TransactionClient, row: Request) {
   const { comment, requesterId, grantId } = row;
   const { page } = comment;
   if (comment.resolvedAt || page.currentVersion !== comment.version) return false;
-  if (!(await canPageRequestRevision(tx, page))) return false;
+  // An existing draft needs no new model call.
+  const allowed =
+    row.status === "pending"
+      ? await canStartPageRevision(tx, page, requesterId)
+      : await canPageRequestRevision(tx, page);
+  if (!allowed) return false;
   if (!grantId) return requesterId === page.userId;
   if (page.visibility !== "people") return false;
   return Boolean(
@@ -175,6 +196,7 @@ export function createPageRevisions(deps: Dependencies) {
                         const fresh = await read();
                         if (
                           fresh?.status !== "pending" ||
+                          (model.cliProfile && fresh.requesterId !== page.userId) ||
                           fresh.createdAt < pageRevisionPendingCutoff() ||
                           !(await pageRevisionAuthorized(prisma, fresh)) ||
                           (await spacePaused(prisma, page.spaceId)) ||
