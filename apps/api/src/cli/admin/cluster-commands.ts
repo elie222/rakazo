@@ -527,7 +527,8 @@ const clusterApplyCommand: AdminCommand = {
                     reason: "fleet baseline",
                     replaces: current[0]?.id,
                   });
-                for (const grant of current)
+                // The first was swapped out above; any others close here.
+                for (const grant of destinations.length ? current.slice(1) : current)
                   await revokeComputerEgress(runtime, {
                     computerId: computer.id,
                     grantId: grant.id,

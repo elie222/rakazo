@@ -305,7 +305,7 @@ async function main() {
           ),
       reconcileHomeStorage: homeStorageSweeper(home),
       reconcileSandboxHosts: sandboxHosts
-        ? () => reconcileSandboxHosts({ prisma, hosts: sandboxHosts })
+        ? () => reconcileSandboxHosts({ prisma, hosts: sandboxHosts, stopping: shutdown.signal })
         : undefined,
       reconcileDeadJobs: inMemoryJobs ? undefined : createDeadJobPruner(pool),
     },

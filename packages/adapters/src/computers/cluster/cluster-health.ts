@@ -10,7 +10,6 @@ import {
   grantDestinations,
   MAX_EGRESS_TTL_SECONDS,
   noteExpiredEgress,
-  revokeComputerEgress,
   revokeEndedRunEgress,
   syncComputerEgress,
 } from "./computer-egress.js";
@@ -67,7 +66,9 @@ export async function checkSandboxHost(deps: ComputerEgressDeps, host: SandboxHo
  * Resends every started computer's grants to a healthy host. Each send carries the whole set,
  * so a host that restarted, or missed a change while unreachable, converges within a pass.
  */
-async function resyncHostEgress(deps: ComputerEgressDeps, host: SandboxHost) {
+type UpkeepDeps = ComputerEgressDeps & { stopping?: AbortSignal };
+
+async function resyncHostEgress(deps: UpkeepDeps, host: SandboxHost) {
   const computers = await runAsSystem("list a host's started computers", () =>
     deps.prisma.computer.findMany({
       where: { hostId: host.id, providerRef: { not: null } },
@@ -75,6 +76,7 @@ async function resyncHostEgress(deps: ComputerEgressDeps, host: SandboxHost) {
     }),
   );
   for (const computer of computers) {
+    if (deps.stopping?.aborted) return;
     await bestEffort(
       "resend a computer's egress to its host",
       syncComputerEgress(deps, computer.id),
@@ -144,8 +146,9 @@ export async function machinesLeftOn(
   });
 }
 
-async function deleteLeftBehind(deps: ComputerEgressDeps, host: SandboxHost) {
+async function deleteLeftBehind(deps: UpkeepDeps, host: SandboxHost) {
   for (const { computerId, providerRef, leftFor } of await machinesLeftOn(deps.prisma, host)) {
+    if (deps.stopping?.aborted) return;
     await bestEffort(
       "delete a machine left on a host",
       (async () => {
@@ -173,7 +176,7 @@ async function deleteLeftBehind(deps: ComputerEgressDeps, host: SandboxHost) {
 }
 
 /** Replaces baseline grants close to their end with fresh ones for the same destinations. */
-async function renewBaselineEgress(deps: ComputerEgressDeps) {
+async function renewBaselineEgress(deps: UpkeepDeps) {
   const ending = await runAsSystem("find baseline grants to renew", () =>
     deps.prisma.computerEgressGrant.findMany({
       where: {
@@ -184,11 +187,14 @@ async function renewBaselineEgress(deps: ComputerEgressDeps) {
     }),
   );
   for (const grant of ending) {
+    if (deps.stopping?.aborted) return;
     // One computer whose host is down must not hold up the others' renewals.
     await bestEffort(
       "renew a baseline egress grant",
       (async () => {
-        const renewed = await allowComputerEgress(deps, {
+        // One swap: a baseline revoked since it was read is not brought back, and a computer at
+        // its limit can still renew.
+        await allowComputerEgress(deps, {
           computerId: grant.computerId,
           destinations: grantDestinations(grant),
           ttlSeconds: MAX_EGRESS_TTL_SECONDS,
@@ -196,23 +202,8 @@ async function renewBaselineEgress(deps: ComputerEgressDeps) {
           dns: grant.dns,
           actor: "system:baseline",
           reason: "baseline renewed",
-          // Renewal swaps one grant for another, so a computer at its limit can still renew.
           replaces: grant.id,
         });
-        const replaced = await revokeComputerEgress(deps, {
-          computerId: grant.computerId,
-          grantId: grant.id,
-          actor: "system:baseline",
-          reason: "replaced by a renewed baseline",
-        });
-        // Revoked or replaced since it was read: the renewal must not bring it back.
-        if (replaced === 0)
-          await revokeComputerEgress(deps, {
-            computerId: grant.computerId,
-            grantId: renewed.grant.id,
-            actor: "system:baseline",
-            reason: "the baseline it renewed was closed meanwhile",
-          });
       })(),
     );
   }
@@ -223,18 +214,21 @@ async function renewBaselineEgress(deps: ComputerEgressDeps) {
  * left behind deleted, expired grants, grants of ended runs and baseline renewal. Hosts are
  * checked together so one slow host does not hold up the others.
  */
-export async function reconcileSandboxHosts(deps: ComputerEgressDeps) {
+/** `stopping` is the worker's shutdown: a pass that sees it starts no further host calls. */
+export async function reconcileSandboxHosts(deps: UpkeepDeps) {
   const hosts = await runAsSystem("list sandbox hosts", () => deps.prisma.sandboxHost.findMany());
   if (hosts.length === 0) return;
   // Ended runs first, so no resync below carries their grants.
   await revokeEndedRunEgress(deps);
   await Promise.all(
     hosts.map(async (host) => {
+      if (deps.stopping?.aborted) return;
       if ((await checkSandboxHost(deps, host)) !== "healthy") return;
       await resyncHostEgress(deps, host);
       await deleteLeftBehind(deps, host);
     }),
   );
+  if (deps.stopping?.aborted) return;
   await noteExpiredEgress(deps);
   await renewBaselineEgress(deps);
 }

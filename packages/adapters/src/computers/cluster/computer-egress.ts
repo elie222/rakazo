@@ -150,10 +150,19 @@ export async function allowComputerEgress(
   const destinations = parseEgressDestinations(input.destinations);
   const ttl = clampTtl(input.ttlSeconds);
   const computer = await loadPlaced(deps.prisma, input.computerId);
+  const botId = await servedBot(deps.prisma, computer);
   const { grant, created } = await runAsSystem("open computer egress", () =>
     deps.prisma.$transaction(async (tx) => {
       // One opening at a time per computer, so the limit holds and an approval opens one grant.
       await tx.$queryRaw`SELECT id FROM computers WHERE id = ${computer.id} FOR UPDATE`;
+      // Read again under the lock: a move that committed meanwhile revoked this computer's
+      // grants, and one opened now would follow the bot to its new host.
+      const locked = await tx.computer.findUnique({
+        where: { id: computer.id },
+        select: { hostId: true },
+      });
+      if (locked?.hostId !== computer.hostId)
+        throw new ClientError("CONFLICT", "The bot was just moved; try again.");
       if (input.effectId) {
         const existing = await tx.computerEgressGrant.findUnique({
           where: { effectId: input.effectId },
@@ -200,11 +209,29 @@ export async function allowComputerEgress(
           reason: input.reason ?? null,
         },
       });
+      if (input.replaces) {
+        // Swapped in one step, so an interrupted swap never leaves both grants live.
+        const replaced = await tx.computerEgressGrant.updateManyAndReturn({
+          where: { id: input.replaces, computerId: computer.id, revokedAt: null },
+          data: { revokedAt: new Date() },
+        });
+        if (replaced.length !== 1)
+          throw new ClientError("CONFLICT", "The grant this replaces was closed meanwhile.");
+        await recordClusterEvent(tx, {
+          action: "egress.revoked",
+          hostName: computer.host!.name,
+          botId,
+          computerId: computer.id,
+          egressIp: computer.egressIp,
+          destinations: replaced.flatMap(grantDestinations),
+          actor: input.actor,
+          facts: { grantIds: [input.replaces], reason: "replaced", by: grant.id },
+        });
+      }
       return { grant, created: true };
     }),
   );
   if (!created) return { grant, created };
-  const botId = await servedBot(deps.prisma, computer);
   try {
     const applied = await syncComputerEgress(deps, computer.id);
     await recordClusterEvent(deps.prisma, {
@@ -437,12 +464,15 @@ export async function observeComputerEgressIp(
   if (exit !== 0 || !isEgressIpv4(address))
     throw new ClientError("SERVICE_UNAVAILABLE", "The computer could not reach the echo service.");
   const at = new Date();
-  await runAsSystem("record a computer's egress address", () =>
-    deps.prisma.computer.update({
-      where: { id: computer.id },
+  // Only while the computer is still the machine probed: a move meanwhile reset the address.
+  const recorded = await runAsSystem("record a computer's egress address", () =>
+    deps.prisma.computer.updateMany({
+      where: { id: computer.id, hostId: computer.hostId, providerRef: computer.providerRef },
       data: { egressIp: address, egressIpAt: at },
     }),
   );
+  if (recorded.count !== 1)
+    throw new ClientError("CONFLICT", "The bot was moved while its address was observed.");
   await recordClusterEvent(deps.prisma, {
     action: "egress.observed",
     hostName: computer.host!.name,

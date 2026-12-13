@@ -19,6 +19,7 @@ import { ClientError } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { runAsSystem } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
+import { cancelComputerRunWork, probeBackgroundWork } from "../computer-idle.js";
 import { manageComputerWorkspaceDirectories } from "../computer-workspace.js";
 import type { SandboxHostClients } from "./sandbox-hosts.js";
 
@@ -182,12 +183,16 @@ export class ClusterSandbox implements SandboxProvider {
     runId: string,
     context: AdapterContext,
   ) {
-    await (await this.route(computer)).cancelRunWork?.(computer, computerId, runId, context);
+    // The same fallbacks as the deployment's own computers: a host's Docker provider has no
+    // native hooks, so the Linux marker probe and command cleanup do the work.
+    return cancelComputerRunWork(await this.route(computer), computer, computerId, runId, context);
   }
 
   async inspectBackgroundWork(computer: ComputerRef, markerId: string, context: AdapterContext) {
     const provider = await this.route(computer);
-    return (await provider.inspectBackgroundWork?.(computer, markerId, context)) ?? "unknown";
+    return provider.inspectBackgroundWork
+      ? provider.inspectBackgroundWork(computer, markerId, context)
+      : probeBackgroundWork(provider, computer, markerId, context);
   }
 
   async connectScreen(computer: ComputerRef, request: ScreenRequest, context: AdapterContext) {
