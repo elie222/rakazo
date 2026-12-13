@@ -243,6 +243,7 @@ it("offers a retry when the model list fails to load", async () => {
     [...document.querySelectorAll("button")].find((each) => each.textContent === text);
   await act(async () => button("Try again")!.click());
   expect(button("OpenAI API")).toBeDefined();
+  expect(button("Try again")).toBeUndefined();
 });
 
 it("offers the plans when included AI is chosen with no credits on the account", async () => {

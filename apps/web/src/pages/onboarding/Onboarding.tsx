@@ -1,10 +1,8 @@
-import { Trans, useLingui } from "@lingui/react/macro";
-import { Button } from "@rakazo/ui-web";
+import { useLingui } from "@lingui/react/macro";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { AccountMenu } from "../../components/account/AccountMenu";
 import { SignupSurvey } from "../../components/account/SignupSurvey";
-import { Notice } from "../../components/Notice";
 import { PageLoading } from "../../components/PageLoading";
 import { useSignOut } from "../../lib/auth/sign-out";
 import { linkedPlanSearch } from "../../lib/billing/plan-selection";
@@ -34,6 +32,7 @@ export function OnboardingPage() {
   const [afterSurvey, setAfterSurvey] = useState<"model" | "bot" | null>(null);
   const [catalog, setCatalog] = useState<ModelCatalogEntry[]>([]);
   const [catalogFailed, setCatalogFailed] = useState(false);
+  const catalogRead = useRef<AbortController | null>(null);
   const model = useOnboardingModel({
     catalog,
     billingEnabled,
@@ -46,7 +45,7 @@ export function OnboardingPage() {
   useEffect(() => {
     const leaving = new AbortController();
     const { signal } = leaving;
-    void Promise.all([rpc.me(undefined, { signal }), loadCatalog(signal)])
+    void Promise.all([rpc.me(undefined, { signal }), loadCatalog()])
       .then(([me]) => {
         if (signal.aborted) return;
         setBillingEnabled(me.billingEnabled);
@@ -62,6 +61,7 @@ export function OnboardingPage() {
       });
     return () => {
       leaving.abort();
+      catalogRead.current?.abort();
       modelProbe.invalidate();
     };
   }, []);
@@ -72,15 +72,18 @@ export function OnboardingPage() {
     goTo(afterSurvey);
   }, [surveyDone, afterSurvey]);
 
-  // Without the catalog the model step has no providers to offer.
-  async function loadCatalog(signal?: AbortSignal) {
+  // Without the catalog the model step has no providers to offer. Only the latest read counts.
+  async function loadCatalog() {
+    catalogRead.current?.abort();
+    const read = new AbortController();
+    catalogRead.current = read;
     try {
-      const models = await rpc.models.list(undefined, { signal });
-      if (signal?.aborted) return;
+      const models = await rpc.models.list(undefined, { signal: read.signal });
+      if (read.signal.aborted) return;
       setCatalog(models);
       setCatalogFailed(false);
     } catch {
-      if (!signal?.aborted) setCatalogFailed(true);
+      if (!read.signal.aborted) setCatalogFailed(true);
     }
   }
 
@@ -126,16 +129,11 @@ export function OnboardingPage() {
       <div className="mx-auto w-full max-w-[560px]">
         {step === "survey" ? <SignupSurvey onDone={() => setSurveyDone(true)} /> : null}
         {step === "model" ? (
-          catalogFailed ? (
-            <Notice tone="error">
-              <Trans>Could not load models.</Trans>{" "}
-              <Button type="button" variant="text" onClick={() => void loadCatalog()}>
-                <Trans>Try again</Trans>
-              </Button>
-            </Notice>
-          ) : (
-            <ModelStep model={model} fieldId={fieldId} />
-          )
+          <ModelStep
+            model={model}
+            fieldId={fieldId}
+            onRetryCatalog={catalogFailed ? () => void loadCatalog() : undefined}
+          />
         ) : null}
         {step === "bot" ? (
           <FirstBotRetry error={error} onRetry={() => void createFirstBot()} />
