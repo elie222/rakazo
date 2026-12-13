@@ -101,6 +101,13 @@ describe("selectable bot icon sets", () => {
     expect(document.querySelector(`img[src="${photo}"]`)).toBeNull();
   });
 
+  it("keeps accessories when reselecting the bot's own shape", async () => {
+    await render("#FF781C::wear_coffee.wizard.pilot", "organic");
+    await click("Customize bot avatar");
+    await click("Own shape");
+    expect(changed).not.toHaveBeenCalled();
+  });
+
   it("keeps explicit original shapes and their chosen set while changing colour", async () => {
     await render("#8B5CF6::shape_2", "organic");
     await click("Customize bot avatar");

@@ -112,7 +112,7 @@ export function newBotLookInput(
   avatarSet: BotAvatarSet,
   look: NewBotLook,
 ): { color: string; id?: string; avatarFamily?: number } {
-  // The logo has no studio shapes, so a shape picked before the set was known is dropped.
+  // Only Original supports studio shapes, so a shape picked before the set was known is dropped.
   if (avatarSet !== "organic")
     return {
       color: parseWardrobe(look.color) ? look.color : botLookState(look.color).color,

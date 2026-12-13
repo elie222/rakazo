@@ -143,7 +143,9 @@ export const BotAvatar = memo(function BotAvatar(props: BotAvatarProps) {
     return (
       <View style={{ width: size, height: size }}>
         <AvatarArtwork xml={portrait} size={size} />
-        {isRunWorking(status) ? <WorkingDot size={size} muted={muted} /> : null}
+        {isRunWorking(status) && !props.composing && props.motion !== "running" ? (
+          <WorkingDot size={size} muted={muted} />
+        ) : null}
         {muted ? <MutedBadge size={size} /> : null}
       </View>
     );

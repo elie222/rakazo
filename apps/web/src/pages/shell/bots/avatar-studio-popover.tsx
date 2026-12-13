@@ -134,7 +134,7 @@ export function BotLookPicker({
                   label={t`Shape ${index + 1}`}
                   color={currentColor}
                   selected={isDefaultLook && identity === organicIdentity}
-                  onClick={() => onChange(currentColor, organicIdentity)}
+                  onClick={() => onChange(isDefaultLook ? value : currentColor, organicIdentity)}
                 />
               ))
             ) : (
@@ -144,6 +144,7 @@ export function BotLookPicker({
                 color={currentColor}
                 selected={isDefaultLook}
                 onClick={() => {
+                  if (isDefaultLook) return;
                   const next = defaultBotAvatarValue(value);
                   if (next !== value) onChange(next);
                 }}

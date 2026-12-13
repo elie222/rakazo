@@ -88,7 +88,7 @@ export function BotLookPicker({
                   key={organic}
                   label={t`Shape ${ph({ number: index + 1 })}`}
                   selected={defaultLook && identity === organic}
-                  onPress={() => onChange(color, organic)}
+                  onPress={() => onChange(defaultLook ? value : color, organic)}
                 >
                   <BotAvatar color={color} identity={organic} size={40} />
                 </Choice>
@@ -98,7 +98,9 @@ export function BotLookPicker({
                 disabled={disabled}
                 label={t`Default`}
                 selected={defaultLook}
-                onPress={() => onChange(color)}
+                onPress={() => {
+                  if (!defaultLook) onChange(color);
+                }}
               >
                 <BotAvatar color={color} identity={identity} size={40} />
               </Choice>

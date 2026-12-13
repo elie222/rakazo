@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
 
+import "../bots/avatar-animation.test-support";
 import type { AccountSecurity } from "@rakazo/contracts";
 import { deferred, flush } from "@rakazo/core/test-async";
+import { tokensForAppearance } from "@rakazo/ui-tokens";
 import { notifyManager } from "@tanstack/react-query";
 import * as SecureStore from "expo-secure-store";
 import type { ReactNode } from "react";
@@ -180,7 +182,6 @@ vi.mock("react-native-safe-area-context", () => ({
 }));
 vi.mock("../api/roster-signals", () => ({ useLiveStream: vi.fn() }));
 vi.mock("../../components/ui/app-mark", () => ({ AppMark: () => null }));
-vi.mock("../../components/bots/bot-avatar", () => ({ BotAvatar: () => null }));
 vi.mock("../../components/native/native-symbol", () => ({ NativeSymbol: () => null }));
 vi.mock("../../components/native/native-action-button", () => ({
   NativeActionButton: ({
@@ -389,7 +390,7 @@ vi.mock("../notifications/live-notifications", () => ({
 const { styles } = vi.hoisted(() => ({ styles: new Proxy({}, { get: () => ({}) }) }));
 vi.mock("../native/native", () => ({
   native: new Proxy({}, { get: () => "#000" }),
-  useMobileTokens: () => ({}),
+  useMobileTokens: () => tokensForAppearance("light"),
   useResolvedAppearance: () => "light",
   useThemedStyles: () => styles,
 }));

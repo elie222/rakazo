@@ -45,20 +45,13 @@ export function useDesktopRecentBots(
     let cancelled = false;
     const previousIcons = icons.current;
     const nextIcons = new Map<string, Promise<string | undefined>>();
+    const renderer = recent.length
+      ? bestEffort("load tray artwork", import("../../../lib/platform/render-notification-icon.js"))
+      : undefined;
     const rows = recent.map(async (bot) => {
-      const { notificationAvatarSource, rasterizeAvatar } = await import(
-        "../../../lib/platform/render-notification-icon.js"
-      );
-      const avatar = notificationAvatarSource(bot);
-      // Keep the native menu independent of network loads. Photo avatars use the bot's
-      // generated silhouette here, so a slow image never holds up a menu update.
-      const source = avatar.startsWith("data:image/svg+xml,")
-        ? avatar
-        : notificationAvatarSource({ ...bot, color: "" });
-      const image =
-        nextIcons.get(source) ?? previousIcons.get(source) ?? rasterizeAvatar(source, 32);
-      nextIcons.set(source, image);
-      return { id: bot.id, name: bot.name, unread: bot.unread, icon: await image };
+      const artwork = await renderer;
+      const icon = await artwork?.trayIcon(bot, previousIcons, nextIcons);
+      return { id: bot.id, name: bot.name, unread: bot.unread, icon };
     });
     icons.current = nextIcons;
     void bestEffort(

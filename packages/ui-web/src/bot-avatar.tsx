@@ -43,7 +43,13 @@ import { cn } from "./lib/utils.js";
 import { LogoAvatar } from "./logo-avatar.js";
 import "./styles.css";
 
-const IllustratedAvatar = lazy(() => import("./illustrated-avatar.js"));
+const IllustratedAvatar = lazy(() =>
+  import("./illustrated-avatar.js").catch(() => ({
+    default: ({ color, identity, size }: BotAvatarProps) => (
+      <BotAvatar color={color} identity={identity} size={size} activity="idle" />
+    ),
+  })),
+);
 
 export type { BotColorDef };
 export { BOT_COLOR_LIST, BOT_COLORS, DEFAULT_BOT_AVATAR_COLOR, resolvePersonaColorDef };
@@ -118,9 +124,12 @@ export const BotAvatar = memo(function BotAvatar({
   );
 
   const portrait = isIllustratedSet(avatarSet) && parseBotAvatarValue(color).kind === "color";
+  const moving = portrait && size >= 32;
+  const { ref, visible, reducedMotion } = useAvatarMotionVisibility<HTMLDivElement>(moving);
   if (portrait || (imageUrl && imageUrl !== failedImage)) {
     return (
       <div
+        ref={ref}
         className={cn("rakazo-bot-avatar relative shrink-0 select-none", className)}
         data-working={isWorking}
         style={{ width: size, height: size }}
@@ -128,6 +137,7 @@ export const BotAvatar = memo(function BotAvatar({
         {portrait ? (
           <Suspense fallback={null}>
             <IllustratedAvatar
+              animate={moving && visible && !reducedMotion}
               avatarSet={avatarSet}
               color={color}
               identity={effectiveId}
