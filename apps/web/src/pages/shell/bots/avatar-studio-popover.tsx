@@ -13,7 +13,6 @@ import { avatarLabel } from "@rakazo/i18n/avatar-label";
 import {
   BOT_COLORS,
   BotAvatar,
-  BotShapePreview,
   Dialog,
   DialogContent,
   DialogDescription,
@@ -26,6 +25,7 @@ import {
   TabsList,
   TabsTrigger,
 } from "@rakazo/ui-web";
+import { BotShapePreview } from "@rakazo/ui-web/components/ui/bot-shape-preview";
 import { Button } from "@rakazo/ui-web/components/ui/button";
 import { Check, Pencil, Sparkles, Upload, X } from "lucide-react";
 import type { ClipboardEvent, DragEvent } from "react";

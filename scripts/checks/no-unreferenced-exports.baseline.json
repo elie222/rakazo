@@ -976,6 +976,5 @@
   "packages/ui-tokens/src/index.ts:RADIUS",
   "packages/ui-tokens/src/index.ts:ResolveAppearancePreferenceOptions",
   "packages/ui-tokens/src/index.ts:isAppearancePreference",
-  "packages/ui-web/src/bot-avatar.tsx:BOT_SHAPES",
-  "packages/ui-web/src/bot-avatar.tsx:SHIPPED_SHAPE_KEYS"
+  "packages/ui-web/src/bot-avatar.tsx:BOT_SHAPES"
 ]
