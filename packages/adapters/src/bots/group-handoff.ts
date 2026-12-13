@@ -25,14 +25,6 @@ import { runLeaseFor } from "../runs/assembly/run-messages.js";
 import type { ExecutorDeps } from "../runs/executor/executor-deps.js";
 import { wakeRun } from "../runs/wakeups/wake-run.js";
 
-type GroupHandoffRunRef = {
-  id: string;
-  spaceId: string;
-  threadId: string;
-  botId: string;
-  userId: string;
-};
-
 function untaggedSourceMessageIds(source: {
   sourceMessageId: string | null;
   steeringMessages?: Array<{ messageId: string }>;
@@ -56,7 +48,7 @@ async function findBusyUntaggedTeammate(
     targetName: string;
     sourceMessageIds: string[];
   },
-) {
+): Promise<string | null> {
   if (params.sourceMessageIds.length === 0) return null;
   const siblingRun = await db.run.findFirst({
     where: {
@@ -72,9 +64,7 @@ async function findBusyUntaggedTeammate(
     select: { id: true },
   });
   if (!siblingRun) return null;
-  return {
-    error: `${params.targetName} is still handling this message; wait for its turn to finish before handing off a next stage`,
-  } as const;
+  return `${params.targetName} is still handling this message; wait for its turn to finish before handing off a next stage`;
 }
 
 /**
@@ -84,7 +74,13 @@ async function findBusyUntaggedTeammate(
  */
 export async function checkGroupHandoffTargetBusy(
   prisma: Pick<PrismaClient, "chatGroup" | "run">,
-  run: GroupHandoffRunRef,
+  run: {
+    id: string;
+    spaceId: string;
+    threadId: string;
+    botId: string;
+    userId: string;
+  },
   groupId: string,
   input: { bot_id?: string; confirm_name?: string },
 ): Promise<{ error: string } | null> {
@@ -121,18 +117,25 @@ export async function checkGroupHandoffTargetBusy(
     },
   });
   if (!activeSource?.groupReplyOptional) return null;
-  return findBusyUntaggedTeammate(prisma, {
+  const busyError = await findBusyUntaggedTeammate(prisma, {
     spaceId: run.spaceId,
     threadId: group.thread.id,
     targetId: target.id,
     targetName: target.name,
     sourceMessageIds: untaggedSourceMessageIds(activeSource),
   });
+  return busyError ? { error: busyError } : null;
 }
 
 export async function handoffToGroupBot(
   deps: Pick<ExecutorDeps, "prisma" | "events" | "jobs" | "runLease">,
-  run: GroupHandoffRunRef,
+  run: {
+    id: string;
+    spaceId: string;
+    threadId: string;
+    botId: string;
+    userId: string;
+  },
   groupId: string,
   input: {
     bot_id?: string;
@@ -252,14 +255,14 @@ export async function handoffToGroupBot(
     // teammate whose turn for that message (or a steered untagged follow-up) is still active;
     // once it finishes, a handoff can start the next stage.
     if (inGroup && activeSource.groupReplyOptional) {
-      const busy = await findBusyUntaggedTeammate(tx, {
+      const busyError = await findBusyUntaggedTeammate(tx, {
         spaceId: run.spaceId,
         threadId: targetThreadId,
         targetId,
         targetName: target.name,
         sourceMessageIds: untaggedSourceMessageIds(activeSource),
       });
-      if (busy) return busy;
+      if (busyError) return { error: busyError } as const;
     }
 
     let sourceBlocks: MessageBlock[] = [];
