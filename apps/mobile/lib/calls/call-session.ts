@@ -49,6 +49,8 @@ export type CallState = {
   muted: boolean;
   /** Call audio plays through the earpiece instead of the loudspeaker. */
   earpiece: boolean;
+  /** The call's audio is set up, so its route can change. */
+  routeReady: boolean;
   transcriptOpen: boolean;
   caption: string;
   heard: string;
@@ -262,6 +264,8 @@ export function startCall(
   endCall();
   callSessionGeneration = currentSessionGeneration();
   callId = call.answered?.callId ?? newClientId();
+  // A call answered from the phone's call screen also waits for the system to hand over audio.
+  routeStepsLeft = call.answered ? 2 : 1;
   autoLanguage = call.autoLanguage === true;
   // Every saved choice reaches chosenAutoLanguage, even with no call under way, so one saved
   // after the caller read `autoLanguage` stands.
@@ -284,6 +288,7 @@ export function startCall(
     phase: "listening",
     muted: false,
     earpiece: false,
+    routeReady: false,
     transcriptOpen: false,
     caption: "",
     heard: "",
@@ -303,10 +308,15 @@ export function startCall(
 async function openCall(openedCallId: string, greeting?: string): Promise<void> {
   deps.waitSound("preload");
   mic = { kind: "opening_call" };
-  await deps.audio(true).catch((error: unknown) => {
-    reportMobileError(error, "voice.microphone", { source: "call-audio" });
-  });
+  const audioOn = await deps.audio(true).then(
+    () => true,
+    (error: unknown) => {
+      reportMobileError(error, "voice.microphone", { source: "call-audio" });
+      return false;
+    },
+  );
   if (!state || callId !== openedCallId) return;
+  if (audioOn) routeStepDone(openedCallId);
   await deps.cue("start").catch(() => undefined);
   if (!state || callId !== openedCallId || ending.current.kind === "bot_ended") return;
   hapticSuccess();
@@ -412,11 +422,25 @@ export function toggleMute(): void {
   if (state.phase === "listening" && mic.kind !== "opening_call") void listen();
 }
 
+/** Steps left before the call's audio route can change: its own audio, then any system answer. */
+let routeStepsLeft = 0;
+
+function routeStepDone(readyCallId: string): void {
+  if (!state || callId !== readyCallId || routeStepsLeft === 0) return;
+  routeStepsLeft -= 1;
+  if (routeStepsLeft === 0) set({ routeReady: true });
+}
+
+/** The system finished answering this call and configuring its audio. */
+export function answeredCallAudioReady(readyCallId: string): void {
+  routeStepDone(readyCallId);
+}
+
 /** The call whose audio route is changing; taps wait until that change settles. */
 let routingCallId: string | null = null;
 
 export function toggleEarpiece(): void {
-  if (!state || routingCallId === callId) return;
+  if (!state?.routeReady || routingCallId === callId) return;
   const earpiece = !state.earpiece;
   const routedCallId = callId;
   routingCallId = routedCallId;

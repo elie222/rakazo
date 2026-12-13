@@ -34,8 +34,8 @@ const BARS = [9, 15, 21, 15, 9];
 const TRANSCRIPT_LINES = 4;
 const START_RETRY_MS = 3000;
 const START_ATTEMPTS = 20;
-// An iPad has no earpiece to route to.
-const HAS_EARPIECE = !(Platform.OS === "ios" && Platform.isPad);
+// Only phones have an earpiece to route to: not an iPad, and not the web build.
+const HAS_EARPIECE = Platform.OS === "android" || (Platform.OS === "ios" && !Platform.isPad);
 
 /** Fallback until the native call service owns the call. */
 function KeepCallAwake() {
@@ -173,7 +173,7 @@ export function CallCard() {
           border={tokens.border}
           onPress={toggleTranscript}
         />
-        {HAS_EARPIECE ? (
+        {HAS_EARPIECE && call.routeReady ? (
           <RoundButton
             label={call.earpiece ? t`Use speaker` : t`Use earpiece`}
             ios={call.earpiece ? "speaker" : "speaker.wave.2"}

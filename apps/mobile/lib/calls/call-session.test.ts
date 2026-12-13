@@ -49,6 +49,7 @@ import {
 } from "./call-language-preference";
 import type { CallDeps, CallEnded, DictationHandlers } from "./call-session";
 import {
+  answeredCallAudioReady,
   endCall,
   endCallBeforeSessionEnd,
   getSnapshot,
@@ -1595,6 +1596,7 @@ describe("mobile call session", () => {
       .mockImplementationOnce(() => toSpeaker.promise);
     startCall({ botId: "bot-1", botName: "Ada" }, { ...fake.deps, earpiece });
     await flush();
+    expect(getSnapshot()?.routeReady).toBe(true);
     expect(getSnapshot()?.earpiece).toBe(false);
 
     toggleEarpiece();
@@ -1609,6 +1611,26 @@ describe("mobile call session", () => {
     await flush();
     expect(getSnapshot()?.earpiece).toBe(true);
     expect(earpiece.mock.calls).toEqual([[true], [false]]);
+  });
+
+  it("offers the audio route of a call answered on the call screen only once the system hands over audio", async () => {
+    const fake = fakes();
+    const earpiece = vi.fn<CallDeps["earpiece"]>(async () => undefined);
+    startCall(
+      { botId: "bot-1", botName: "Ada", answered: { callId: "call-answered" } },
+      { ...fake.deps, earpiece },
+    );
+    await flush();
+    expect(getSnapshot()?.routeReady).toBe(false);
+    toggleEarpiece();
+    expect(earpiece).not.toHaveBeenCalled();
+
+    answeredCallAudioReady("other-call");
+    expect(getSnapshot()?.routeReady).toBe(false);
+    answeredCallAudioReady("call-answered");
+    expect(getSnapshot()?.routeReady).toBe(true);
+    toggleEarpiece();
+    expect(earpiece).toHaveBeenCalledWith(true);
   });
 
   it("keeps the microphone closed through the opening cue when unmuting after a refused reply", async () => {

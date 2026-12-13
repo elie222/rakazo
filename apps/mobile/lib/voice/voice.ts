@@ -154,8 +154,12 @@ const DICTATION_AUDIO = { playsInSilentMode: true, allowsRecording: true } as co
 
 let audioDisabled = false;
 let onCall = false;
-/** The caller chose the earpiece over the loudspeaker; each call starts on the loudspeaker. */
+/** The earpiece route last applied to the call in progress; each call starts on the loudspeaker. */
 let callEarpiece = false;
+/** Counts calls, so a route change from a call that ended never touches the next one. */
+let callGeneration = 0;
+/** Counts route changes, so only the newest one applies. */
+let routeRequest = 0;
 let dictating = false;
 let audioModeChange: Promise<void> = Promise.resolve();
 
@@ -193,18 +197,17 @@ export function callAudioActive(): boolean {
   return onCall;
 }
 
-function callAudioMode() {
-  return { ...CALL_AUDIO, shouldRouteThroughEarpiece: callEarpiece };
-}
-
 export function setCallAudio(active: boolean): Promise<void> {
   onCall = active;
-  if (!active) callEarpiece = false;
+  if (!active) {
+    callEarpiece = false;
+    callGeneration += 1;
+  }
   return changeAudioMode(async () => {
     if (onCall !== active) return;
     if (active) {
       await activateAudio();
-      await setAudioModeAsync(callAudioMode());
+      await setAudioModeAsync({ ...CALL_AUDIO, shouldRouteThroughEarpiece: callEarpiece });
       return;
     }
     if (dictating) {
@@ -219,18 +222,15 @@ export function setCallAudio(active: boolean): Promise<void> {
   });
 }
 
-/** Routes call audio to the earpiece or back to the loudspeaker, for the call in progress. */
+/** Routes the call in progress to the earpiece or the loudspeaker; it counts once it applies. */
 export function setCallEarpiece(earpiece: boolean): Promise<void> {
   if (!onCall) return Promise.resolve();
-  const previous = callEarpiece;
-  callEarpiece = earpiece;
+  const generation = callGeneration;
+  const request = ++routeRequest;
   return changeAudioMode(async () => {
-    if (!onCall || callEarpiece !== earpiece) return;
-    await setAudioModeAsync(callAudioMode());
-  }).catch((error: unknown) => {
-    // Keep the route that last applied, so a later mode change does not apply the failed one.
-    if (onCall && callEarpiece === earpiece) callEarpiece = previous;
-    throw error;
+    if (!onCall || generation !== callGeneration || request !== routeRequest) return;
+    await setAudioModeAsync({ ...CALL_AUDIO, shouldRouteThroughEarpiece: earpiece });
+    if (generation === callGeneration) callEarpiece = earpiece;
   });
 }
 

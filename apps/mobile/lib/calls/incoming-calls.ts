@@ -28,7 +28,13 @@ import {
   autoLanguageNeedsTranscription,
   setupWithCallAutoLanguage,
 } from "./call-language-preference";
-import { endCall, getSnapshot, startCall, subscribe as subscribeCall } from "./call-session";
+import {
+  answeredCallAudioReady,
+  endCall,
+  getSnapshot,
+  startCall,
+  subscribe as subscribeCall,
+} from "./call-session";
 
 type Ringing = NonNullable<ReturnType<typeof ringingCall>>;
 export function usesNativeIncomingCallRingtone() {
@@ -332,6 +338,7 @@ export async function respondToMobileCall(call: IncomingBotCall, action: "answer
         threadId: call.threadId,
       });
       await native?.finishAnswer(target.callId, true);
+      answeredCallAudioReady(target.callId);
     }
     handled.add(target.callId);
     if (action === "decline") await native?.endIncomingCall(target.callId);
