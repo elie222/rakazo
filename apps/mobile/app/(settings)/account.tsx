@@ -1,4 +1,4 @@
-import { ph } from "@lingui/core/macro";
+import { ph, plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import type {
   BillingStatus,
@@ -17,7 +17,9 @@ import {
   SUPPORT_EMAIL,
 } from "@rakazo/contracts";
 import { accountDisplay, formatCompactCount } from "@rakazo/core";
+import { usageModelCatalog, usageModelLabels } from "@rakazo/core/usage-model-labels";
 import { formatResetWait } from "@rakazo/i18n/billing";
+import { useQuery } from "@tanstack/react-query";
 import type { Href } from "expo-router";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import type { ComponentProps } from "react";
@@ -71,7 +73,7 @@ import { formatUpdateLabel, getAppVersionInfo } from "../../lib/platform/app-ver
 import { openExternalUrl, openMailto } from "../../lib/platform/open-url";
 import { openWriteReview, writeReviewUrl } from "../../lib/platform/store-review";
 import { openStoreListing, useStoreUpdateAvailable } from "../../lib/platform/store-update";
-import { useSave } from "../../lib/query/query";
+import { queryClient, rpcQuery, useSave } from "../../lib/query/query";
 import { ACCOUNT_SETTINGS } from "../../lib/query/settings-target";
 import { useApprovalSettings } from "../../lib/settings/approval-settings";
 import {
@@ -115,6 +117,15 @@ export default function Account() {
   const signOutStarted = useRef(false);
   const [signOutError, setSignOutError] = useState<string | null>(null);
   const [usage, setUsage] = useState<UsageSummary | null>(null);
+  // Names the usage rows, which only the usage view shows.
+  const chatModels = useQuery(
+    { ...rpcQuery("models/list"), enabled: focus === "usage" },
+    queryClient,
+  );
+  const mediaModels = useQuery(
+    { ...rpcQuery("models/media", {}), enabled: focus === "usage" },
+    queryClient,
+  );
   // Subscription allowances and a credit balance show only for members who have them.
   const [plans, setPlans] = useState<PlanLimits[]>([]);
   const [creditsUsd, setCreditsUsd] = useState<number | null>(null);
@@ -203,7 +214,6 @@ export default function Account() {
     }, []),
   );
 
-  const count = new Intl.NumberFormat(dateLocaleForUi(locale));
   const usd = new Intl.NumberFormat(dateLocaleForUi(locale), {
     style: "currency",
     currency: "USD",
@@ -223,7 +233,7 @@ export default function Account() {
       title={t`Usage`}
       detail={
         usage
-          ? t`${ph({ runs: count.format(usage.runs) })} runs, ${ph({ tokens: tokenCount(usage.totalTokens) })} tokens`
+          ? t`${plural(usage.runs, { one: "# run", other: "# runs" })}, ${ph({ tokens: tokenCount(usage.totalTokens) })} tokens`
           : undefined
       }
       value={cost(usage?.costUsd)}
@@ -310,17 +320,30 @@ export default function Account() {
       </SettingsGroup>
     );
   });
+  const modelLabels = usageModelLabels(
+    usage?.models ?? [],
+    usageModelCatalog(chatModels.data, mediaModels.data),
+    chatModels.data !== undefined
+      ? t`Unlisted model`
+      : chatModels.isError
+        ? t`Model name unavailable`
+        : t`Loading model name…`,
+  );
   const usageModels = usage?.models?.length ? (
     <SettingsGroup>
-      {usage.models.map((row) => (
-        <SettingsRow
-          key={`${row.provider}:${row.model}`}
-          accessible
-          title={row.model}
-          detail={`${row.provider}, ${t`${ph({ calls: count.format(row.modelCalls) })} calls, ${ph({ tokens: tokenCount(row.totalTokens) })} tokens`}`}
-          value={cost(row.costUsd)}
-        />
-      ))}
+      {usage.models.map((row, index) => {
+        const label = modelLabels.options[index]!;
+        const counts = t`${plural(row.modelCalls, { one: "# call", other: "# calls" })}, ${ph({ tokens: tokenCount(row.totalTokens) })} tokens`;
+        return (
+          <SettingsRow
+            key={label.key}
+            accessible
+            title={label.label}
+            detail={label.providerLabel ? `${label.providerLabel}, ${counts}` : counts}
+            value={cost(row.costUsd)}
+          />
+        );
+      })}
     </SettingsGroup>
   ) : null;
 

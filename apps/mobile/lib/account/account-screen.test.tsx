@@ -60,6 +60,7 @@ const { element, account } = vi.hoisted(() => ({
     push: vi.fn(),
     dismissTo: vi.fn(),
     focused: true,
+    params: {} as Record<string, string>,
     saveApiBase: vi.fn(),
     approvals: { mode: "ask", enabled: false, skipApprovals: false, checkerAvailable: true },
     rules: [] as { id: string }[],
@@ -162,7 +163,7 @@ vi.mock("expo-router", () => {
   return {
     useFocusEffect: (effect: () => undefined | (() => void)) => useEffect(effect, [effect]),
     useIsFocused: () => account.focused,
-    useLocalSearchParams: () => ({}),
+    useLocalSearchParams: () => account.params,
     useNavigation: () => ({ isFocused: () => account.focused }),
     useRouter: () => router,
   };
@@ -221,6 +222,7 @@ vi.mock("../../components/settings/settings-group", () => ({
   SettingsLabel: element("span"),
   SettingsRow: ({
     title,
+    detail,
     value,
     accessibilityRole,
     chevron,
@@ -228,6 +230,7 @@ vi.mock("../../components/settings/settings-group", () => ({
     onPress,
   }: {
     title: string;
+    detail?: string;
     value?: string;
     accessibilityRole?: string;
     chevron?: string;
@@ -240,6 +243,7 @@ vi.mock("../../components/settings/settings-group", () => ({
         type: "button",
         role: accessibilityRole,
         "data-chevron": chevron,
+        "data-detail": detail,
         "data-value": value,
         "data-row": "",
         disabled,
@@ -454,6 +458,7 @@ beforeEach(() => {
   account.messaging = { enabled: true };
   account.plans = [];
   account.billing = {};
+  account.params = {};
   haptics.enabled = true;
   storeUpdate.available = false;
   storeReview.url = null;
@@ -1219,6 +1224,25 @@ it("shows subscription allowances and credits only for members who have them", a
   expect(titles).toContain("Allowance unavailable right now.");
   expect(view.button("Session")!.dataset.value).toBe("62% left");
   expect(view.button("Credits")!.dataset.value).toBe("$12.50 left");
+});
+
+it("names usage models from the catalog and counts calls in the singular", async () => {
+  const fallback = vi.mocked(rpc).getMockImplementation()!;
+  const row = { inputTokens: 1, outputTokens: 1, totalTokens: 2, costUsd: 0, modelCalls: 1 };
+  vi.mocked(rpc).mockImplementation(async (...args) => {
+    if (args[0] === "models/media") throw new Error("offline");
+    return args[0] === "usage/summary"
+      ? ({ ...row, runs: 1, models: [{ ...row, provider: "acme", model: "acme-1" }] } as never)
+      : args[0] === "models/list"
+        ? ([{ provider: "acme", providerName: "Acme", id: "acme-1", label: "Acme One" }] as never)
+        : fallback(...args);
+  });
+  account.params = { focus: "usage" };
+  const view = await renderAccount();
+  await act(flush);
+  vi.mocked(rpc).mockImplementation(fallback);
+  expect(view.button("Acme One")?.dataset.detail).toBe("Acme, 1 call, 2 tokens");
+  expect(view.button("Usage")?.dataset.detail).toBe("1 run, 2 tokens");
 });
 
 it("shows the Server row in Account only when another server is saved or active", async () => {
