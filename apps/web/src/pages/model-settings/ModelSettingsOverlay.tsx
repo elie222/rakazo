@@ -48,6 +48,7 @@ export function ModelSettingsOverlay({
   onClose,
   embedded = false,
   scope,
+  initialProvider,
 }: {
   onClose: () => void;
   /** Render the content only, inside the shared Settings shell's scroller. */
@@ -57,6 +58,8 @@ export function ModelSettingsOverlay({
    * account-wide, so a Space shows only its role lists.
    */
   scope: SettingsScope;
+  /** Opens directly on this provider's connection setup form once the catalog loads. */
+  initialProvider?: string | null;
 }) {
   const { t } = useLingui();
   const model = useModelSettings(onClose, scope);
@@ -190,6 +193,26 @@ export function ModelSettingsOverlay({
     };
     setConnectionAt(at);
   }
+
+  const appliedInitialProvider = useRef<string | null>(null);
+  const openConnectionRef = useRef(openConnection);
+  openConnectionRef.current = openConnection;
+  useEffect(() => {
+    if (!initialProvider) {
+      appliedInitialProvider.current = null;
+      return;
+    }
+    if (loading || appliedInitialProvider.current === initialProvider) return;
+    const target = allProviders.find((entry) => entry.id === initialProvider);
+    if (!target) return;
+    appliedInitialProvider.current = initialProvider;
+    openConnectionRef.current(
+      target,
+      firstConnection ? { makeDefault: true, onConnected: async () => undefined } : null,
+      null,
+      firstConnection ? "main" : "providers:add",
+    );
+  }, [allProviders, firstConnection, initialProvider, loading]);
 
   function closeConnection(reason: ModelSignInCancelReason = "left") {
     cancelOAuthAttempt(reason);

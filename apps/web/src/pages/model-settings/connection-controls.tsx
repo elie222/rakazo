@@ -299,19 +299,27 @@ export function ConnectionControls({
         <div className="mt-5 first:mt-0 space-y-4">
           {cliProbeError ? <Notice tone="error">{cliProbeError}</Notice> : null}
           {cliProbeError && selected?.cliSetup?.signInCommand ? (
-            <div className="flex items-center gap-2 rounded-lg border border-border bg-muted/40 px-3 py-2">
-              <code className="min-w-0 flex-1 overflow-x-auto text-body-sm text-foreground">
-                {selected.cliSetup.signInCommand}
-              </code>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                aria-label={t`Copy command`}
-                onClick={() => void copyCommand(selected.cliSetup!.signInCommand)}
-              >
-                {commandCopied ? <Check className="size-4" /> : <Copy className="size-4" />}
-              </Button>
+            <div className="space-y-2">
+              <p className="text-body-sm text-muted-foreground">
+                <Trans>
+                  Self-hosting setup: install the CLI on the computer running Rakazo, run this
+                  command to sign in, then select Verify.
+                </Trans>
+              </p>
+              <div className="flex items-center gap-2 rounded-lg border border-border bg-muted/40 px-3 py-2">
+                <code className="min-w-0 flex-1 overflow-x-auto text-body-sm text-foreground">
+                  {selected.cliSetup.signInCommand}
+                </code>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  aria-label={t`Copy command`}
+                  onClick={() => void copyCommand(selected.cliSetup!.signInCommand)}
+                >
+                  {commandCopied ? <Check className="size-4" /> : <Copy className="size-4" />}
+                </Button>
+              </div>
             </div>
           ) : null}
           {cliProbing && cliModels.length === 0 ? (

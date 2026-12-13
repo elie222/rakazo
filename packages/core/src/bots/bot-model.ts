@@ -23,6 +23,12 @@ export function botModelKey(bot: {
     : "";
 }
 
+export type ConnectableCliProvider = {
+  provider: string;
+  label: string;
+  signInCommand?: string;
+};
+
 type SpaceDefault = {
   defaultProvider: string | null;
   defaultModel: string | null;
@@ -141,6 +147,19 @@ export function botModelState({
 
   const savedModelKey = (key: string) => (key === defaultModelKey ? "" : key);
 
+  const connectableCliProviders: ConnectableCliProvider[] = [];
+  const seenCliProviders = new Set<string>();
+  for (const item of catalog) {
+    if (item.auth !== "cli" || seenCliProviders.has(item.provider)) continue;
+    if (credentials.some((cred) => cred.provider === item.provider)) continue;
+    seenCliProviders.add(item.provider);
+    connectableCliProviders.push({
+      provider: item.provider,
+      label: item.providerName ?? item.label,
+      ...(item.cliSetup?.signInCommand ? { signInCommand: item.cliSetup.signInCommand } : {}),
+    });
+  }
+
   return {
     selectedModel,
     selectedModelKey,
@@ -148,6 +167,8 @@ export function botModelState({
     shownKey,
     defaultEntry,
     choices,
+    /** Local CLI providers the server offers that have not been connected yet. */
+    connectableCliProviders,
     /** The model key to save for a pick: "" for the Space default's, so the bot keeps following it. */
     savedModelKey,
     /** Re-selecting an explicit pin is a no-op, even if its row is also the Space default. */

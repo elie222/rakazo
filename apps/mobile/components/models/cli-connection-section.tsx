@@ -61,9 +61,14 @@ export function CliConnectionSection({
     <View style={styles.keySection}>
       {probeError ? <Text style={styles.error}>{probeError}</Text> : null}
       {probeError && signInCommand ? (
-        <Text selectable style={styles.secondary}>
-          {signInCommand}
-        </Text>
+        <>
+          <Text style={styles.secondary}>
+            {t`Self-hosting setup: install the CLI on the computer running Rakazo, run this command to sign in, then select Verify.`}
+          </Text>
+          <Text selectable style={styles.secondary}>
+            {signInCommand}
+          </Text>
+        </>
       ) : null}
       {probing && models.length === 0 ? <ActivityIndicator color={native.secondaryLabel} /> : null}
       {models.length > 0 ? (

@@ -303,6 +303,7 @@ async function renderSettings(
   embedded = true,
   queryClient = testQueryClient(),
   scope: "account" | "space" = "account",
+  initialProvider?: string | null,
 ) {
   const container = document.createElement("div");
   document.body.append(container);
@@ -310,7 +311,12 @@ async function renderSettings(
   const render = () =>
     root.render(
       <QueryClientProvider client={queryClient}>
-        <ModelSettingsOverlay embedded={embedded} scope={scope} onClose={() => undefined} />
+        <ModelSettingsOverlay
+          embedded={embedded}
+          scope={scope}
+          initialProvider={initialProvider}
+          onClose={() => undefined}
+        />
       </QueryClientProvider>,
     );
   await act(async () => {
@@ -2153,6 +2159,7 @@ it("probes, verifies, and connects a personal local CLI provider without asking 
       { signal: expect.any(AbortSignal) },
     );
     expect(view.container.textContent).toContain("Antigravity is not signed in.");
+    expect(view.container.textContent).toContain("Self-hosting setup:");
     expect(view.container.textContent).toContain(
       'agy acp --gemini-dir "$HOME/.rakazo-antigravity" --login',
     );
@@ -2175,6 +2182,40 @@ it("probes, verifies, and connects a personal local CLI provider without asking 
         enabledModelIds: ["gemini-3-pro", "gemini-3-flash"],
       }),
     );
+  } finally {
+    await view.unmount();
+  }
+});
+
+it("ModelSettingsOverlay opens directly on an initial local CLI provider", async () => {
+  models.list.mockResolvedValue([
+    {
+      provider: "antigravity-cli",
+      providerName: "Gemini (Antigravity CLI)",
+      id: "antigravity-cli",
+      label: "Gemini (Antigravity CLI)",
+      billing: "Uses your local Antigravity CLI sign-in and Google plan. Rakazo does not pay.",
+      auth: "cli",
+      authHint: "Gemini plan (local CLI)",
+      subscription: true,
+      placeholder: true,
+      images: true,
+      cliSetup: {
+        signInCommand: 'agy acp --gemini-dir "$HOME/.rakazo-antigravity" --login',
+      },
+    },
+  ]);
+  models.probeCli.mockRejectedValueOnce(new Error("Antigravity is not signed in."));
+
+  const view = await renderSettings(true, testQueryClient(), "account", "antigravity-cli");
+  try {
+    await act(flush);
+    expect(models.probeCli).toHaveBeenCalledWith(
+      { provider: "antigravity-cli" },
+      { signal: expect.any(AbortSignal) },
+    );
+    expect(view.container.textContent).toContain("Connect Gemini (Antigravity CLI)");
+    expect(view.container.textContent).toContain("Self-hosting setup:");
   } finally {
     await view.unmount();
   }

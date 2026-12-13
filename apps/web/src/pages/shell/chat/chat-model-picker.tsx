@@ -1,6 +1,6 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import { useListSearch } from "@rakazo/chat-ui/hooks";
-import type { ChatModelChoice, ModelMark } from "@rakazo/core";
+import type { ChatModelChoice, ConnectableCliProvider, ModelMark } from "@rakazo/core";
 import {
   collapseOlderModels,
   groupModelChoices,
@@ -43,6 +43,8 @@ export function ChatModelPicker({
   aside,
   staysOpen,
   onConnect,
+  connectProviders,
+  onConnectProvider,
   disabled,
   open: openProp,
   onOpenChange,
@@ -66,6 +68,9 @@ export function ChatModelPicker({
   staysOpen?: (key: string) => boolean;
   /** Offered at the end of the list, to connect a provider's models. */
   onConnect?: () => void;
+  /** Unconnected local CLI providers the server offers, listed to jump straight to their setup. */
+  connectProviders?: readonly ConnectableCliProvider[];
+  onConnectProvider?: (provider: string) => void;
   disabled?: boolean;
   /** Controls whether the list is open, for a caller that also opens it from the keyboard. */
   open?: boolean;
@@ -88,6 +93,15 @@ export function ChatModelPicker({
     () => collapseOlderModels(groupModelChoices(visible, ""), value, expanded),
     [visible, value, expanded],
   );
+  const visibleConnectProviders = useMemo(() => {
+    if (!connectProviders?.length) return [];
+    const needle = query.trim().toLowerCase();
+    if (!needle) return connectProviders;
+    return connectProviders.filter(
+      (item) =>
+        item.label.toLowerCase().includes(needle) || item.provider.toLowerCase().includes(needle),
+    );
+  }, [connectProviders, query]);
   const selected = choices.find((choice) => choice.key === value);
   const textOnly = selected?.images === false;
   const model = selectedLabel ?? selected?.label ?? t`Choose a model`;
@@ -227,6 +241,34 @@ export function ChatModelPicker({
                   ) : null}
                 </CommandGroup>
               ))}
+              {visibleConnectProviders.length && onConnectProvider ? (
+                <CommandGroup>
+                  {visibleConnectProviders.map((item) => {
+                    const itemMark = modelMark({ provider: item.provider, modelLabel: item.label });
+                    return (
+                      <CommandItem
+                        key={`connect:${item.provider}`}
+                        value={`connect:${item.provider}`}
+                        aria-label={`${item.label}, ${t`Connect`}`}
+                        onSelect={() => {
+                          openChange(false);
+                          onConnectProvider(item.provider);
+                        }}
+                      >
+                        {itemMark ? (
+                          <ModelMarkIcon mark={itemMark} className="size-3.5 shrink-0" />
+                        ) : (
+                          <PlusIcon aria-hidden="true" className="size-4 shrink-0" />
+                        )}
+                        <span className="min-w-0 flex-1 truncate">{item.label}</span>
+                        <span className="shrink-0 text-body-xs text-muted-foreground">
+                          <Trans>Connect</Trans>
+                        </span>
+                      </CommandItem>
+                    );
+                  })}
+                </CommandGroup>
+              ) : null}
               {onConnect ? (
                 <CommandGroup>
                   <CommandItem
