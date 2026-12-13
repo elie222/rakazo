@@ -19,6 +19,7 @@ function spaceFixture() {
     "routines/listForMentions": vi.fn(),
     "routines/update": vi.fn(),
     "models/credentials": vi.fn(),
+    "models/role": vi.fn(),
     "models/list": vi.fn(),
   };
 }
@@ -88,6 +89,7 @@ beforeEach(() => {
     client.me.mockResolvedValue({ defaultProvider: "openrouter", defaultModel: "mini" });
     client["spacePolicy/get"].mockResolvedValue(null);
     client["models/credentials"].mockResolvedValue(credentials);
+    client["models/role"].mockResolvedValue({ primary: null });
     client["models/list"].mockResolvedValue(catalog);
     client["bots/list"].mockResolvedValue([]);
     client["bots/update"].mockResolvedValue({});
@@ -390,4 +392,52 @@ it("does not use a personal connection's reasoning settings for an inherited org
   await open();
   expect(host.querySelector('button[aria-label="Archie options"]')).toBeNull();
   expect(host.querySelector('button[aria-label="Scout options"]')).not.toBeNull();
+});
+
+it("offers hosted-only models to bots but requires a connection for routine pins", async () => {
+  clients.a["models/credentials"].mockResolvedValue([]);
+  clients.a["models/list"].mockResolvedValue([{ ...catalog[0], managed: true }]);
+  clients.a["bots/list"].mockResolvedValue([bot("b1", "Archie")]);
+  clients.a["routines/listForMentions"].mockResolvedValue([
+    { botId: "b1", routines: [routine("r1", "Digest")] },
+  ]);
+  await render("space");
+  await open();
+  await pick("Change model for Archie", "Chat");
+  await click(host.querySelector('button[aria-label="Change model for Digest"]'));
+  expect(
+    [...document.querySelectorAll('[role="option"]')].some((row) =>
+      row.textContent?.startsWith("Chat"),
+    ),
+  ).toBe(false);
+});
+
+it("shows inherited thinking without turning it into a routine override", async () => {
+  const model = { provider: "openrouter", modelId: "chat" };
+  clients.a.me.mockResolvedValue({ defaultProvider: model.provider, defaultModel: model.modelId });
+  clients.a["models/role"].mockResolvedValue({ primary: { ...model, thinkingLevel: "high" } });
+  clients.a["bots/list"].mockResolvedValue([bot("b1", "Archie")]);
+  clients.a["routines/listForMentions"].mockResolvedValue([
+    { botId: "b1", routines: [routine("r1", "Digest")] },
+  ]);
+  await render("space");
+  await open();
+  expect(rowTexts().filter((text) => text?.includes("Thinking: High"))).toHaveLength(2);
+  expect(host.querySelector('button[aria-label="Digest options"]')).toBeNull();
+  clients.a["spacePolicy/get"].mockResolvedValue({ model });
+  clients.a["bots/list"].mockResolvedValue([bot("b1", "Archie", { thinkingLevel: "low" })]);
+  await click([...host.querySelectorAll("button")].find((node) => node.textContent === "Refresh"));
+  expect(rowTexts().filter((text) => text?.includes("Thinking: Low"))).toHaveLength(2);
+  expect(host.querySelector('button[aria-label="Archie options"]')).toBeNull();
+  clients.a["spacePolicy/get"].mockResolvedValue({ model: { ...model, modelId: "mini" } });
+  clients.a["bots/list"].mockResolvedValue([
+    bot("b1", "Archie", {
+      modelProvider: model.provider,
+      modelId: model.modelId,
+      thinkingLevel: "low",
+    }),
+  ]);
+  await click([...host.querySelectorAll("button")].find((node) => node.textContent === "Refresh"));
+  expect(rowTexts()).toHaveLength(2);
+  expect(rowTexts().join(" ")).not.toContain("Thinking:");
 });

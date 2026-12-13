@@ -1,6 +1,6 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { ListedBot, Routine, SettingsScope, ThinkingLevel } from "@rakazo/contracts";
-import { ROUTINE_MENTION_BATCH_MAX } from "@rakazo/contracts";
+import { backupChoiceKey, ROUTINE_MENTION_BATCH_MAX } from "@rakazo/contracts";
 import {
   catalogEntryFor,
   connectedModelChoices,
@@ -92,6 +92,7 @@ function ModelsInUseList({ userId, spaceId, scope, ...rest }: Props) {
               for (const queryKey of [
                 q.bots.list.key(),
                 q.me.key(),
+                q.models.role.key({ input: { role: "main" } }),
                 q.models.credentials.key(),
                 q.models.list.key(),
                 q.routines.listForMentions.key(),
@@ -154,6 +155,10 @@ function SpaceModels({
   const queries = spaceQueries(userId, spaceId);
   const fresh = { refetchOnMount: "always" } as const;
   const botsQuery = useQuery({ ...queries.bots.list.queryOptions(), ...fresh });
+  const role = useQuery({
+    ...queries.models.role.queryOptions({ input: { role: "main", expectedUserId: userId } }),
+    ...fresh,
+  });
   const meQuery = useQuery({ ...queries.me.queryOptions(), ...fresh });
   // A Space can use its own connections, so each Space offers the models its bots can run on.
   const credentialsQuery = useQuery({ ...queries.models.credentials.queryOptions(), ...fresh });
@@ -188,8 +193,12 @@ function SpaceModels({
   const label = (model: Model) =>
     catalogEntryFor(catalog, model.provider, model.modelId)?.label ?? t`Saved model`;
   // Bots can run on one connection of a provider that has several; routines run on the provider's.
-  const optionsFor = (byConnection: boolean): RoleModelOption[] =>
-    connectedModelChoices(credentials, catalog, { byConnection }).map((choice) => ({
+  const optionsFor = (target: "bot" | "routine"): RoleModelOption[] =>
+    connectedModelChoices(
+      credentials,
+      catalog,
+      target === "bot" ? { byConnection: true } : { connectedOnly: true },
+    ).map((choice) => ({
       ...(catalogEntryFor(catalog, choice.provider, choice.modelId) ?? { billing: "" }),
       provider: choice.provider,
       id: choice.modelId,
@@ -197,8 +206,8 @@ function SpaceModels({
       providerName: choice.providerLabel ?? providerLabel(choice.provider),
       ...(choice.credentialId ? { credentialId: choice.credentialId } : {}),
     }));
-  const botOptions = optionsFor(true);
-  const routineOptions = optionsFor(false);
+  const botOptions = optionsFor("bot");
+  const routineOptions = optionsFor("routine");
   const levelsFor = (model: Model, inherited = false) =>
     modelThinkingLevels(
       model.credentialId
@@ -221,7 +230,22 @@ function SpaceModels({
       : null;
   const lockedLabel = locked ? label({ provider: locked.provider, modelId: locked.modelId }) : null;
 
+  const primary = role.data?.primary;
+  const mainThinking =
+    primary && mainModel && backupChoiceKey(primary) === backupChoiceKey(mainModel)
+      ? primary.thinkingLevel
+      : null;
+  function displayedThinking(own: Model | null, level: ThinkingLevel | null) {
+    const selected = locked ?? own ?? mainModel;
+    if (!selected) return null;
+    if (level && (!own || backupChoiceKey(own) === backupChoiceKey(selected))) return level;
+    return mainModel && backupChoiceKey(mainModel) === backupChoiceKey(selected)
+      ? (mainThinking ?? null)
+      : null;
+  }
+
   const error =
+    role.error ??
     policy.error ??
     botsQuery.error ??
     meQuery.error ??
@@ -234,7 +258,14 @@ function SpaceModels({
         {errorText(error, t`Could not load bots`)}
       </Notice>
     );
-  if (policy.isPending || !botsQuery.data || !me || !credentialsQuery.data || !catalogQuery.data)
+  if (
+    role.isPending ||
+    policy.isPending ||
+    !botsQuery.data ||
+    !me ||
+    !credentialsQuery.data ||
+    !catalogQuery.data
+  )
     return null;
   if (!bots.length) return null;
 
@@ -249,6 +280,7 @@ function SpaceModels({
         {bots.map((bot) => {
           const own = ownModel(bot);
           const botModel = own ?? mainModel;
+          const botThinking = displayedThinking(own, bot.thinkingLevel);
           const botModelLabel = botModel ? label(botModel) : t`No model`;
           return (
             <SettingsGroup key={bot.id} as="ul" data-testid={`models-in-use-bot-${bot.id}`}>
@@ -260,8 +292,8 @@ function SpaceModels({
                 followLabel={t`Follow main model`}
                 options={botOptions}
                 current={own}
-                // A bot's level applies to the model it runs, its own or the main one.
-                thinking={botModel && !locked ? bot.thinkingLevel : null}
+                thinking={bot.thinkingLevel}
+                displayedThinking={botThinking}
                 levels={botModel && !locked ? levelsFor(botModel, !own) : []}
                 target={{ botId: bot.id }}
               />
@@ -277,7 +309,12 @@ function SpaceModels({
                     followLabel={t`Follow bot`}
                     options={routineOptions}
                     current={routineOwn}
-                    thinking={routineOwn && !locked ? routine.thinkingLevel : null}
+                    thinking={routine.thinkingLevel}
+                    displayedThinking={
+                      routineOwn
+                        ? displayedThinking(routineOwn, routine.thinkingLevel)
+                        : botThinking
+                    }
                     levels={routineOwn && !locked ? levelsFor(routineOwn) : []}
                     target={{ routineId: routine.id }}
                   />
@@ -301,6 +338,7 @@ function UsageRow({
   options,
   current,
   thinking,
+  displayedThinking,
   levels,
 }: {
   name: string;
@@ -314,6 +352,7 @@ function UsageRow({
   options: RoleModelOption[];
   current: Model | null;
   thinking: ThinkingLevel | null;
+  displayedThinking: ThinkingLevel | null;
   levels: ThinkingLevel[];
 }) {
   const { t } = useLingui();
@@ -377,9 +416,9 @@ function UsageRow({
           onConnect={() => undefined}
         />
       )}
-      {levels.length && thinking ? (
+      {displayedThinking ? (
         <span className="shrink-0 rounded-full bg-accent px-2 py-0.5 text-body-sm text-muted-foreground">
-          <Trans>Thinking: {thinkingLevelLabel(thinking)}</Trans>
+          <Trans>Thinking: {thinkingLevelLabel(displayedThinking)}</Trans>
         </span>
       ) : null}
       {levels.length ? (
