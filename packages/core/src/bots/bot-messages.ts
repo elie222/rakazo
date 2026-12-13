@@ -122,6 +122,28 @@ export function foldedPeerUpdateBlocks(
 }
 
 /** Resolve by id first, then an unambiguous exact name, then case-insensitively. */
+/**
+ * The member a reply hands the next step to: the last line that starts with "@Name". A name
+ * mentioned inside a sentence only refers to the member.
+ */
+export function addressedBot<T extends BotAddress>(
+  text: string,
+  bots: readonly T[],
+): { bot: T; line: string } | undefined {
+  const byLongestName = [...bots].sort((a, b) => b.name.length - a.name.length);
+  for (const line of text.split("\n").reverse()) {
+    const trimmed = line.trim();
+    if (!trimmed.startsWith("@")) continue;
+    const rest = trimmed.slice(1).toLowerCase();
+    const bot = byLongestName.find((candidate) => {
+      const name = candidate.name.trim().toLowerCase();
+      return name && rest.startsWith(name) && !/[\p{L}\p{N}_]/u.test(rest.charAt(name.length));
+    });
+    if (bot) return { bot, line: trimmed };
+  }
+  return undefined;
+}
+
 export function resolveBotAddress<T extends BotAddress>(
   bots: readonly T[],
   input: { botId?: string; name?: string },

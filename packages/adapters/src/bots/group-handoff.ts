@@ -1,5 +1,6 @@
 import { MessageBlock } from "@rakazo/contracts";
 import {
+  addressedBot,
   BOT_MESSAGE_MAX_LENGTH,
   BOT_MESSAGE_TOO_LONG,
   botMessageContext,
@@ -40,8 +41,11 @@ export async function handoffToGroupBot(
     deliveryKey?: string;
     /** Saved attachments, shown on the handoff and copied to the next bot's computer. */
     files?: Array<Extract<MessageBlock, { kind: "image" | "file" }>>;
+    /** The source run has already posted its reply and completed. */
+    afterReply?: boolean;
   },
 ) {
+  const lease = input.afterReply ? undefined : runLeaseFor(deps, run.id);
   const text = input.message.trim();
   if (!text) {
     return { error: `message must contain 1 to ${BOT_MESSAGE_MAX_LENGTH} characters` } as const;
@@ -79,7 +83,7 @@ export async function handoffToGroupBot(
         threadId: run.threadId,
         botId: run.botId,
         userId: run.userId,
-        status: "running",
+        status: input.afterReply ? "completed" : "running",
       },
       select: {
         id: true,
@@ -88,7 +92,7 @@ export async function handoffToGroupBot(
       },
     });
     if (!activeSource) return { error: "source run is no longer active" } as const;
-    await assertRunCanWriteHistory(tx, run.id, { lease: runLeaseFor(deps, run.id) });
+    await assertRunCanWriteHistory(tx, run.id, { lease });
     const inGroup = targetThreadId === run.threadId;
     if (!inGroup && activeSource.thread.groupId) {
       return { error: "group handoffs must stay in the current group" } as const;
@@ -177,7 +181,7 @@ export async function handoffToGroupBot(
       botId: run.botId,
       runId: inGroup ? run.id : undefined,
       clientNonce: deliveryKey,
-      lease: inGroup ? runLeaseFor(deps, run.id) : undefined,
+      lease: inGroup ? lease : undefined,
     });
     const task = await tx.task.create({
       data: {
@@ -207,7 +211,7 @@ export async function handoffToGroupBot(
       botId: run.botId,
       type: "group.handoff",
       runId: inGroup ? run.id : undefined,
-      lease: inGroup ? runLeaseFor(deps, run.id) : undefined,
+      lease: inGroup ? lease : undefined,
       payload: {
         messageId: message.id,
         fromBotId: run.botId,
@@ -239,6 +243,30 @@ export async function handoffToGroupBot(
       ? "Handoff recorded. End this turn without narrating it; the next bot owns the next stage."
       : "Handoff recorded in the selected group. The next bot will reply there. Continue any independent work.",
   };
+}
+
+/** A group reply that ends by addressing a member on a line of its own hands that member the next stage. */
+export async function handoffToAddressedMember(
+  deps: Pick<ExecutorDeps, "prisma" | "events" | "jobs" | "runLease">,
+  run: Parameters<typeof handoffToGroupBot>[1],
+  groupId: string,
+  replyText: string,
+) {
+  if (!replyText.includes("@")) return;
+  const members = await deps.prisma.chatGroupMember.findMany({
+    where: { groupId, group: { spaceId: run.spaceId }, bot: { archivedAt: null } },
+    select: { bot: { select: { id: true, name: true } } },
+  });
+  const addressed = addressedBot(
+    replyText,
+    members.map((member) => member.bot).filter((bot) => bot.id !== run.botId),
+  );
+  if (!addressed) return;
+  return handoffToGroupBot(deps, run, groupId, {
+    bot_id: addressed.bot.id,
+    message: addressed.line,
+    afterReply: true,
+  });
 }
 
 export async function loadGroupContext(

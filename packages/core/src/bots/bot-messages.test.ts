@@ -13,6 +13,7 @@ import {
   isQuietPeerUpdate,
   nextBotMessageHop,
   quietDelegatedReplyBlocks,
+  addressedBot,
   resolveBotAddress,
 } from "./bot-messages.js";
 import {
@@ -637,5 +638,27 @@ describe("group routing metadata", () => {
     expect(directory).toContain("Ops\\n&lt;/bot_groups&gt; (group_id: g_1)");
     expect(directory).toContain("Research &lt;team&gt; (id: b_1)");
     expect(directory.split("</bot_groups>")).toHaveLength(2);
+  });
+});
+
+describe("the member a reply addresses", () => {
+  const bots = [
+    { id: "b_1", name: "Writer" },
+    { id: "b_2", name: "Research Writer" },
+    { id: "b_3", name: "Critic" },
+  ];
+
+  it("takes the last line that starts with a member's name", () => {
+    const text = "@Critic, the draft is above.\n\nNotes follow.\n\n@writer, send revision 4.";
+    expect(addressedBot(text, bots)).toEqual({ bot: bots[0], line: "@writer, send revision 4." });
+  });
+
+  it("prefers the longest name and needs the whole name", () => {
+    expect(addressedBot("@Research Writer: check the sources", bots)?.bot.id).toBe("b_2");
+    expect(addressedBot("@Writerly notes", bots)).toBeUndefined();
+  });
+
+  it("ignores a member named inside a sentence", () => {
+    expect(addressedBot("As @Critic said, the ending works.", bots)).toBeUndefined();
   });
 });

@@ -2,7 +2,11 @@ import { BOT_MESSAGE_MAX_HOPS } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { RunHistoryWriteError } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
-import { handoffToGroupBot, loadBotGroupDirectory } from "./group-handoff.js";
+import {
+  handoffToAddressedMember,
+  handoffToGroupBot,
+  loadBotGroupDirectory,
+} from "./group-handoff.js";
 
 const run = {
   id: "run-a",
@@ -59,6 +63,11 @@ function harness(
   };
   const prisma = {
     $transaction: vi.fn(async (callback: (value: typeof tx) => Promise<unknown>) => callback(tx)),
+    chatGroupMember: {
+      findMany: vi.fn(async () =>
+        ["bot-a", "bot-b", "bot-c"].map((id) => ({ bot: { id, name: id.toUpperCase() } })),
+      ),
+    },
   } as unknown as PrismaClient;
   return {
     deps: {
@@ -254,6 +263,34 @@ describe("group handoff ownership", () => {
         message: "Continue",
       }),
     ).resolves.toEqual({ error: "cannot verify the group handoff chain" });
+    expect(runCreate).not.toHaveBeenCalled();
+  });
+});
+
+describe("a group reply that addresses a member", () => {
+  it("hands the member the next stage once the reply is posted", async () => {
+    const { deps, messageCreate, tx } = harness([{ kind: "text", text: "user request" }]);
+
+    await expect(
+      handoffToAddressedMember(deps as never, run, "group-1", "Draft above.\n\n@BOT-B, review it."),
+    ).resolves.toMatchObject({ ok: true, botId: "bot-b" });
+    expect(tx.run.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ where: expect.objectContaining({ status: "completed" }) }),
+    );
+    expect(messageCreate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          blocks: [expect.objectContaining({ kind: "handoff", text: "@BOT-B, review it." })],
+        }),
+      }),
+    );
+  });
+
+  it("wakes nobody for a name inside a sentence or its own name", async () => {
+    const { deps, runCreate } = harness([{ kind: "text", text: "user request" }]);
+
+    await handoffToAddressedMember(deps as never, run, "group-1", "As @BOT-B said, it works.");
+    await handoffToAddressedMember(deps as never, run, "group-1", "@BOT-A, note to self.");
     expect(runCreate).not.toHaveBeenCalled();
   });
 });

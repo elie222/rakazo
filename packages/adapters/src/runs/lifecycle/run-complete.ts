@@ -16,6 +16,7 @@ import {
   withoutLastToolStepNotes,
 } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
+import { handoffToAddressedMember } from "../../bots/group-handoff.js";
 import { resolveBotWorkspacePath } from "../../computers/screens/computer-support.js";
 import {
   answeredSteeringMessageIds,
@@ -231,6 +232,11 @@ export async function completeRun(ctx: RunContext) {
       botMessageOutcome.text,
       botMessageOutcome.intent,
     ).catch((error) => getLogger().error("bot message result return", error));
+  }
+  if (thread.groupId && !ctx.state.handedOff && text) {
+    await handoffToAddressedMember(deps, run, thread.groupId, text).catch((error) =>
+      getLogger().error("group reply handoff", error),
+    );
   }
   if (run.trigger === BACKGROUND_HELPER_TRIGGER) {
     await returnHelperOutcome(deps, run, { status: "completed", text }).catch((error) =>
