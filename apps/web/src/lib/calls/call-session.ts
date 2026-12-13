@@ -49,7 +49,6 @@ import {
   usesServerDictation,
 } from "./dictation.js";
 import type { LiveVoiceClient } from "./live-voice-client.js";
-import { openLiveVoiceClient } from "./live-voice-client.js";
 import { speaker } from "./tts.js";
 
 /** `ringing` until the call picks up; the rest describe the conversation. */
@@ -289,43 +288,50 @@ export function startCall(call: {
       set({ phase: "listening", connectedAt: state.connectedAt ?? Date.now(), caption: "" });
       void listen();
     };
-    liveClient = openLiveVoiceClient({
-      botId: call.botId,
-      callId: startedCallId,
-      language: autoLanguage ? undefined : recognitionLanguage(),
-      onReady: () => {
+    void import("./live-voice-client.js")
+      .then(({ openLiveVoiceClient }) => {
         if (!state || callId !== startedCallId) return;
-        set({ phase: "listening", connectedAt: Date.now(), caption: "" });
-      },
-      onPhase: (phase) => {
-        if (!state || callId !== startedCallId) return;
-        set({ phase });
-      },
-      onTranscript: (speakerRole, text) => {
-        if (!state || callId !== startedCallId) return;
-        const trimmed = text.trim();
-        if (!trimmed) return;
-        set({
-          caption: speakerRole === "bot" ? trimmed : state.caption,
-          heard: speakerRole === "user" ? trimmed : "",
-          exchanges: [...state.exchanges, { role: speakerRole, text: trimmed }],
+        liveClient = openLiveVoiceClient({
+          botId: call.botId,
+          callId: startedCallId,
+          language: autoLanguage ? undefined : recognitionLanguage(),
+          onReady: () => {
+            if (!state || callId !== startedCallId) return;
+            set({ phase: "listening", connectedAt: Date.now(), caption: "" });
+          },
+          onPhase: (phase) => {
+            if (!state || callId !== startedCallId) return;
+            set({ phase });
+          },
+          onTranscript: (speakerRole, text) => {
+            if (!state || callId !== startedCallId) return;
+            const trimmed = text.trim();
+            if (!trimmed) return;
+            set({
+              caption: speakerRole === "bot" ? trimmed : state.caption,
+              heard: speakerRole === "user" ? trimmed : "",
+              exchanges: [...state.exchanges, { role: speakerRole, text: trimmed }],
+            });
+          },
+          onMicError: (message) => {
+            if (!state || callId !== startedCallId) return;
+            set({ microphoneError: message, muted: true });
+          },
+          onClosed: (reason) => {
+            if (!state || callId !== startedCallId) return;
+            liveClient = null;
+            if (reason?.beforeReady) {
+              startTurnBasedFallback();
+              return;
+            }
+            if (reason?.error) set({ caption: reason.error });
+            endCall();
+          },
         });
-      },
-      onMicError: (message) => {
-        if (!state || callId !== startedCallId) return;
-        set({ microphoneError: message, muted: true });
-      },
-      onClosed: (reason) => {
-        if (!state || callId !== startedCallId) return;
-        liveClient = null;
-        if (reason?.beforeReady) {
-          startTurnBasedFallback();
-          return;
-        }
-        if (reason?.error) set({ caption: reason.error });
-        endCall();
-      },
-    });
+      })
+      .catch(() => {
+        startTurnBasedFallback();
+      });
     return;
   }
 

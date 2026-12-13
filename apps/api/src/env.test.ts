@@ -124,9 +124,9 @@ describe("loadEnv", () => {
     expect(loadEnv(source).inboundEmail).toEqual({ domain: "bots.example.xn--p1ai", secret });
   });
 
-  it("keeps calls off unless explicitly enabled", () => {
-    expect(loadEnv(base).phoneCallsEnabled).toBe(false);
-    for (const value of ["false", "1", ""]) {
+  it("enables calls by default and honors explicit opt-out", () => {
+    expect(loadEnv(base).phoneCallsEnabled).toBe(true);
+    for (const value of ["false", "FALSE", "0", "off", "no"]) {
       expect(loadEnv({ ...base, PHONE_CALLS_ENABLED: value }).phoneCallsEnabled).toBe(false);
     }
     expect(loadEnv({ ...base, PHONE_CALLS_ENABLED: "true" }).phoneCallsEnabled).toBe(true);
