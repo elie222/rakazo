@@ -1,7 +1,11 @@
 import type * as Db from "@rakazo/db";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ExecutorDeps } from "../runs/executor/executor-deps.js";
-import { resolveConnectedModelKey, resolveModelKey } from "../runs/turn/run-model.js";
+import {
+  resolveConnectedModelKey,
+  resolveModelKey,
+  resolveRunModel,
+} from "../runs/turn/run-model.js";
 
 vi.mock("@rakazo/db", async (original) => ({
   ...(await original<typeof Db>()),
@@ -63,6 +67,80 @@ function setup() {
 }
 afterEach(() => vi.unstubAllEnvs());
 describe("explicit model credit funding", () => {
+  it.each(["offering", "deployment"])(
+    "keeps a pinned summary on the verified credit funding of its original answer (%s)",
+    async (route) => {
+      const { deps, load } = setup();
+      const provider = route === "offering" ? offering.provider : "openrouter";
+      if (route === "deployment") {
+        vi.stubEnv("MODEL_CREDIT_OFFERINGS", undefined);
+        vi.stubEnv("PI_DEFAULT_PROVIDER", provider);
+        vi.stubEnv("PI_DEFAULT_MODEL", offering.modelId);
+        vi.stubEnv("OPENROUTER_API_KEY", "fake-included-checker-key");
+        deps.deploymentModelKey = "fake-included-checker-key";
+      }
+      const target = { ...scope, botId: "bot", summaryOf: { threadId: "thread", runId: "run" } };
+      const source = {
+        modelPinned: true,
+        trigger: "routine",
+        modelProvider: provider,
+        modelId: offering.modelId,
+      };
+      const answer = {
+        ...scope,
+        botId: target.botId,
+        runId: target.summaryOf.runId,
+        provider,
+        model: offering.modelId,
+        billing: "credits",
+        fundingSource: "customer",
+        operationKind: "answer",
+      };
+      Object.assign(deps.prisma, {
+        spacePolicy: { findUnique: async () => null },
+        run: { findFirst: async () => source },
+        usageRecord: {
+          findFirst: async ({ where }: { where: Partial<typeof answer> }) =>
+            Object.entries(where).every(
+              ([key, value]) => answer[key as keyof typeof answer] === value,
+            )
+              ? answer
+              : null,
+        },
+      });
+      vi.mocked(deps.prisma.userModelCredential.findFirst).mockResolvedValue(null);
+      const model = await resolveRunModel(deps, target);
+      expect(model).toMatchObject({
+        provider,
+        id: offering.modelId,
+        billing: "credits",
+        callObserver: expect.any(Object),
+      });
+      if (route === "offering") expect(model.connectionId).toBe(`credits:${offering.id}`);
+      load.mockClear();
+      answer.runId = "other";
+      await expect(resolveRunModel(deps, target)).rejects.toThrow();
+      answer.runId = target.summaryOf.runId;
+      answer.userId = "other";
+      await expect(resolveRunModel(deps, target)).rejects.toThrow();
+      answer.userId = target.userId;
+      answer.model = "other";
+      await expect(resolveRunModel(deps, target)).rejects.toThrow();
+      answer.model = offering.modelId;
+      answer.billing = "api_key";
+      await expect(resolveRunModel(deps, target)).rejects.toThrow();
+      answer.billing = "credits";
+      answer.operationKind = "summary";
+      await expect(resolveRunModel(deps, target)).rejects.toThrow();
+      answer.operationKind = "answer";
+      vi.mocked(deps.prisma.space.findFirst).mockResolvedValue({
+        organization: { modelCredits: { mode: "personal", balanceMicros: 0n } },
+      } as never);
+      await expect(resolveRunModel(deps, target)).rejects.toThrow();
+      expect(load).not.toHaveBeenCalled();
+    },
+  );
+
   it("uses the approved deployment connection even when a personal connection exists", async () => {
     const { deps, load } = setup();
     const { credential, resolved } = await resolveConnectedModelKey(

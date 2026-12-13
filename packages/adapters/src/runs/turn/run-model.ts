@@ -659,8 +659,44 @@ export async function resolveConnectedModelKey(
         registerSecrets,
       ),
     };
-  const creditOfferingId = creditOfferingFromConnectionId(credentialId);
-  if (creditOfferingId) {
+  const billingEnabled = await modelCreditBillingEnabled(deps);
+  // A pinned model alone cannot authorize credits. Reuse them only for the original
+  // answer on this member's exact model, and recheck access before loading a key.
+  const creditSummary =
+    billingEnabled &&
+    !credentialId &&
+    scope.botId &&
+    scope.summaryOf &&
+    (
+      await deps.prisma.usageRecord.findFirst({
+        where: {
+          userId: scope.userId,
+          spaceId: scope.spaceId,
+          botId: scope.botId,
+          runId: scope.summaryOf.runId,
+          provider,
+          model: modelId,
+          operationKind: "answer",
+          fundingSource: "customer",
+        },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        select: { billing: true },
+      })
+    )?.billing === "credits";
+  const creditOfferingId = creditSummary
+    ? approvedModelCreditOffering(provider, modelId)?.id
+    : creditOfferingFromConnectionId(credentialId);
+  if (creditOfferingId || creditSummary) {
+    if (!creditOfferingId) {
+      const deployment = resolveDeploymentModel();
+      if (
+        modelCreditOfferings() ||
+        provider !== deployment.provider ||
+        modelId !== deployment.model ||
+        !(await hasHostedModelCredits(deps.prisma, scope, provider, true))
+      )
+        throw new UnavailableModelForAuthError("Selected credit offering is unavailable");
+    }
     const resolved = await resolveModelKey(
       deps,
       scope.userId,
@@ -673,8 +709,6 @@ export async function resolveConnectedModelKey(
     );
     return { credential: null, resolved };
   }
-  const billingEnabled = await modelCreditBillingEnabled(deps);
-  // A completed event records the model, not consent to use the server's key or credits.
   const hostedProvider =
     billingEnabled && !scope.summaryOf ? resolveDeploymentModel().provider : undefined;
   const validationError = await validateConnectedModelChoice(
