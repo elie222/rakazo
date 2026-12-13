@@ -130,6 +130,8 @@ export function createJobReconciler(
     reconcileNativeCalendarRetention?: () => Promise<void>;
     reconcileRoutineItemRetention?: () => Promise<void>;
     reconcileHomeStorage?: () => Promise<void>;
+    /** Sandbox hosts' health, and egress grants that expired, ended with their run or renew. */
+    reconcileSandboxHosts?: () => Promise<void>;
     reconcileIdleComputers?: () => Promise<void>;
     reconcileDeadJobs?: () => Promise<void>;
     /** Gives chat messages whose backup job was lost a new one. */
@@ -179,6 +181,7 @@ export function createJobReconciler(
     deps.reconcileNativeCalendarRetention,
     deps.reconcileRoutineItemRetention,
     deps.reconcileHomeStorage,
+    deps.reconcileSandboxHosts,
     deps.reconcileIdleComputers,
     deps.reconcileDeadJobs,
     deps.reconcileChatDelivery,

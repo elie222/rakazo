@@ -1,4 +1,4 @@
-import { lookup } from "node:dns/promises";
+import { Resolver } from "node:dns/promises";
 import type { EgressGrant } from "@rakazo/contracts";
 import { getLogger } from "@rakazo/logging";
 import type Docker from "dockerode";
@@ -23,8 +23,9 @@ import {
  * which only ever runs iptables commands the supervisor sends it.
  */
 
-export const EGRESS_GATE_LABEL = "rakazo.egressGate=true";
-const NAME_REFRESH_MS = 60_000;
+const EGRESS_GATE_LABEL = "rakazo.egressGate=true";
+const REFRESH_MS = 60_000;
+const GATE_TIMEOUT_MS = 30_000;
 
 interface ComputerPolicy {
   grants: EgressGrant[];
@@ -54,10 +55,12 @@ async function egressGate(): Promise<Docker.Container> {
   return docker.getContainer(gate.Id);
 }
 
-async function gateCommand(argv: string[], env: string[] = []) {
+async function gateCommand(argv: string[], stdin?: string) {
   const result = await execContainerCommand(await egressGate(), argv, {
     workingDir: "/",
-    env: ["PATH=/usr/sbin:/usr/bin:/sbin:/bin", ...env],
+    env: ["PATH=/usr/sbin:/usr/bin:/sbin:/bin"],
+    timeoutMs: GATE_TIMEOUT_MS,
+    ...(stdin === undefined ? {} : { stdin, signal: AbortSignal.timeout(GATE_TIMEOUT_MS) }),
   });
   if (result.code !== 0) {
     throw new Error(`egress gate: ${argv[0]} failed: ${result.stderr.trim() || result.stdout}`);
@@ -65,13 +68,14 @@ async function gateCommand(argv: string[], env: string[] = []) {
   return result.stdout;
 }
 
-/** Feeds rules to iptables-restore without flushing anything they do not declare. */
+/**
+ * Feeds rules to iptables-restore without flushing anything they do not declare. They go over
+ * stdin, which the exec leaves open, so `head -c` hands restore exactly these bytes and an end.
+ */
 function restore(rules: string, family: "4" | "6" = "4") {
   const binary = family === "4" ? "iptables-restore" : "ip6tables-restore";
-  return gateCommand(
-    ["sh", "-c", `printf '%s' "$RULES" | ${binary} -w 5 --noflush`],
-    [`RULES=${rules}`],
-  );
+  const bytes = Buffer.byteLength(rules);
+  return gateCommand(["sh", "-c", `head -c ${bytes} | ${binary} -w 5 --noflush`], rules);
 }
 
 async function computerChains() {
@@ -116,13 +120,16 @@ export function ensureGovernedBase() {
   return baseReady;
 }
 
+/** Names resolve through the computers' own servers, so the chain holds the addresses they get. */
+const resolver = new Resolver({ timeout: 5_000, tries: 2 });
+if (computerDns?.length) resolver.setServers(computerDns);
+
 async function resolveNames(names: readonly string[], previous?: Map<string, string[]>) {
   const resolved = new Map<string, string[]>();
   await Promise.all(
     names.map(async (name) => {
       try {
-        const answers = await lookup(name, { all: true, family: 4 });
-        resolved.set(name, [...new Set(answers.map((answer) => answer.address))].sort());
+        resolved.set(name, [...new Set(await resolver.resolve4(name))].sort());
       } catch (error) {
         // A failed refresh keeps what the name last resolved to rather than cutting it off.
         const kept = previous?.get(name);
@@ -146,14 +153,16 @@ async function writeComputerChain(botId: string, policy: ComputerPolicy) {
 }
 
 /**
- * Makes sure a computer's chain exists before it starts. A chain left from before (the computer
- * resuming) keeps its grants; a new one denies everything.
+ * Makes sure a computer's chain and the base jumps exist before it starts. A chain left from
+ * before (the computer resuming) keeps its grants; a new one denies everything.
  */
 export function ensureComputerEgressChain(botId: string) {
   return serialized(async () => {
     const chain = computerChainFor(computerBridgeNameFor(botId));
-    if ((await computerChains()).includes(chain)) return;
-    await writeComputerChain(botId, policies.get(botId) ?? { grants: [], resolved: new Map() });
+    const chains = await computerChains();
+    if (chains.includes(chain)) await writeBase(chains);
+    else
+      await writeComputerChain(botId, policies.get(botId) ?? { grants: [], resolved: new Map() });
   });
 }
 
@@ -211,28 +220,40 @@ export function removeComputerEgress(botId: string) {
   });
 }
 
+/** Re-resolves a computer's names, rewriting its chain only if they moved or grants ended. */
+function refreshComputerEgress(botId: string) {
+  return serialized(async () => {
+    // Read inside the queue, so a policy the control plane replaced meanwhile is the one kept.
+    const policy = policies.get(botId);
+    if (!policy) return;
+    const live = policy.grants.filter((grant) => Date.parse(grant.expiresAt) > Date.now());
+    const names = policyNames(live);
+    const resolved = await resolveNames(names, policy.resolved);
+    const moved = names.some(
+      (name) => (resolved.get(name) ?? []).join() !== (policy.resolved.get(name) ?? []).join(),
+    );
+    if (live.length === policy.grants.length && !moved) return;
+    await writeComputerChain(botId, { grants: live, resolved });
+    if (live.length) policies.set(botId, { grants: live, resolved });
+    else policies.delete(botId);
+  });
+}
+
 /**
- * Re-resolves the names in live grants so a destination whose addresses move stays reachable,
- * and rewrites chains whose grants have all expired so the kernel drops their dead rules.
+ * Every minute: put back the base jumps if something on the host (a firewall reload) removed
+ * them, so computers never fall back to Docker's open forwarding, and re-resolve names in live
+ * grants so a destination whose addresses move stays reachable.
  */
-export function watchGovernedNames() {
+export function watchGovernedEgress() {
   const timer = setInterval(() => {
-    for (const [botId, policy] of policies) {
-      const live = policy.grants.filter((grant) => Date.parse(grant.expiresAt) > Date.now());
-      const names = policyNames(live);
-      void (async () => {
-        const resolved = await resolveNames(names, policy.resolved);
-        const changed =
-          live.length !== policy.grants.length ||
-          names.some(
-            (name) =>
-              (resolved.get(name) ?? []).join() !== (policy.resolved.get(name) ?? []).join(),
-          );
-        if (changed) await setComputerEgress(botId, live);
-      })().catch((error) =>
+    void serialized(async () => writeBase(await computerChains())).catch((error) =>
+      getLogger().error("governed egress: base rules could not be checked", { error }),
+    );
+    for (const botId of policies.keys()) {
+      void refreshComputerEgress(botId).catch((error) =>
         getLogger().error("governed egress refresh failed", { "bot.id": botId, error }),
       );
     }
-  }, NAME_REFRESH_MS);
+  }, REFRESH_MS);
   timer.unref();
 }

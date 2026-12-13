@@ -21,7 +21,6 @@ import {
   resolveTeamScreenLimit,
 } from "./computer-spec.js";
 import { resolveComputerSubnets } from "./computer-subnets.js";
-import { GOVERNED_DEFAULT_DNS } from "./governed-egress-rules.js";
 
 loadRootEnv();
 
@@ -44,11 +43,13 @@ if (computerEgressSetting === "governed" && screenNetworkMode === "internal") {
     "SANDBOX_COMPUTER_EGRESS=governed needs a network per computer; SANDBOX_SCREEN_NETWORK=internal shares one",
   );
 }
+export const computerDns = resolveComputerDns();
 // Docker's embedded resolver forwards from the host's own network unless a computer names its
-// servers, so governed computers always name them: their lookups then leave through the
+// servers, so governed computers must name them: their lookups then leave through the
 // computer's network, where the control plane's grants decide whether they get out.
-export const computerDns =
-  resolveComputerDns() ?? (computerEgressSetting === "governed" ? GOVERNED_DEFAULT_DNS : undefined);
+if (computerEgressSetting === "governed" && !computerDns) {
+  throw new Error("SANDBOX_COMPUTER_EGRESS=governed needs SANDBOX_COMPUTER_DNS");
+}
 export const computerHomes = resolveComputerHomes();
 export const computerSubnets = resolveComputerSubnets();
 export const computerComputeGpus = resolveComputerComputeGpus();

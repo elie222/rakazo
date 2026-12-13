@@ -17,62 +17,57 @@ import type {
 import { SandboxUnavailableError } from "@rakazo/adapter-kit";
 import type { PrismaClient } from "@rakazo/db";
 import { runAsSystem } from "@rakazo/db";
-import type { DockerSandboxProvider } from "../../providers/computer/docker/docker-sandbox.js";
-
+import { manageComputerWorkspaceDirectories } from "../computer-workspace.js";
 import type { SandboxHostClients } from "./sandbox-hosts.js";
 
 export const CLUSTER_KIND = "cluster";
 
-/** Called after a pinned computer's machine changes on its host, to apply egress and log it. */
 interface ClusterLifecycleHooks {
-  started?(homeKey: string, ref: ComputerRef): Promise<void>;
-  stopped?(homeKey: string, action: "stopped" | "destroyed"): Promise<void>;
+  started(homeKey: string, ref: ComputerRef): Promise<void>;
+  stopped(homeKey: string, action: "stopped" | "destroyed"): Promise<void>;
 }
 
 /**
  * Sends each computer pinned to a sandbox host (kind "cluster") to that host's supervisor, and
- * every other computer to the deployment's own sandbox. A computer is pinned when its row names a
- * host; which one is read from its home key, the only name a provision request carries.
+ * every other computer to the deployment's own sandbox. A provision request names only the home
+ * key, so the pin is looked up by it.
  */
 export class ClusterSandbox implements SandboxProvider {
-  readonly pageBrowser: NonNullable<SandboxProvider["pageBrowser"]>;
+  readonly pageBrowser?: SandboxProvider["pageBrowser"];
   readonly configureBrowserEgress: NonNullable<SandboxProvider["configureBrowserEgress"]>;
 
   constructor(
-    private readonly inner: SandboxProvider,
+    readonly inner: SandboxProvider,
     private readonly prisma: PrismaClient,
     readonly hosts: SandboxHostClients,
-    private readonly hooks: ClusterLifecycleHooks = {},
+    private readonly hooks: ClusterLifecycleHooks,
   ) {
-    this.pageBrowser = async (computer, request, context) => {
-      const provider = await this.route(computer);
-      return provider.pageBrowser
-        ? provider.pageBrowser(computer, request, context)
-        : {
-            ok: false,
-            uncertain: false,
-            fallback: "computer_act",
-            error: "Page browser is unavailable on this computer.",
-          };
-    };
+    // Bots are offered page tools only where the deployment's own computers have them.
+    if (inner.pageBrowser)
+      this.pageBrowser = async (computer, request, context) => {
+        const provider = await this.route(computer);
+        return provider.pageBrowser
+          ? provider.pageBrowser(computer, request, context)
+          : {
+              ok: false,
+              uncertain: false,
+              fallback: "computer_act",
+              error: "Page browser is unavailable on this computer.",
+            };
+      };
     this.configureBrowserEgress = async (computer, route, context) =>
       (await (await this.route(computer)).configureBrowserEgress?.(computer, route, context)) ??
       false;
   }
 
-  /** The host a home key's computer is pinned to, if any. */
   private async placement(homeKey: string) {
     const computer = await runAsSystem("route a computer to its sandbox host", () =>
-      this.prisma.computer.findUnique({
-        where: { homeKey },
-        select: { hostId: true, host: true },
-      }),
+      this.prisma.computer.findUnique({ where: { homeKey }, select: { host: true } }),
     );
     return computer?.host ?? undefined;
   }
 
-  /** The host's supervisor client for a pinned computer; an unreachable host fails like one. */
-  async hostProvider(homeKey: string): Promise<DockerSandboxProvider> {
+  private async hostProvider(homeKey: string): Promise<SandboxProvider> {
     const host = await this.placement(homeKey);
     if (!host) throw new Error("This computer is not placed on a sandbox host.");
     if (host.status === "unavailable")
@@ -113,7 +108,7 @@ export class ClusterSandbox implements SandboxProvider {
 
   async provision(request: Parameters<SandboxProvider["provision"]>[0], context: AdapterContext) {
     if (!(await this.placement(request.botId))) return this.inner.provision(request, context);
-    const provider: SandboxProvider = await this.hostProvider(request.botId);
+    const provider = await this.hostProvider(request.botId);
     const ref = await provider.provision(
       {
         ...request,
@@ -122,7 +117,7 @@ export class ClusterSandbox implements SandboxProvider {
       context,
     );
     // The host started it with no egress; its grants follow before anyone uses it.
-    await this.hooks.started?.(request.botId, ref);
+    await this.hooks.started(request.botId, ref);
     return ref;
   }
 
@@ -146,9 +141,12 @@ export class ClusterSandbox implements SandboxProvider {
     request: WorkspaceDirectoryRequest,
     context: AdapterContext,
   ) {
-    const provider = await this.route(computer);
-    if (!provider.workspaceDirectories) throw new Error("Workspace directories are unsupported.");
-    return provider.workspaceDirectories(computer, request, context);
+    return manageComputerWorkspaceDirectories(
+      await this.route(computer),
+      computer,
+      request,
+      context,
+    );
   }
 
   async environment(computer: ComputerRef, context: AdapterContext) {
@@ -291,7 +289,7 @@ export class ClusterSandbox implements SandboxProvider {
     options?: { discardUnsaved?: boolean },
   ) {
     await (await this.route(computer)).stop(computer, context, options);
-    if (computer.kind === CLUSTER_KIND) await this.hooks.stopped?.(computer.botId, "stopped");
+    if (computer.kind === CLUSTER_KIND) await this.hooks.stopped(computer.botId, "stopped");
   }
 
   async assertDestroyConnection(computer: ComputerRef, signal: AbortSignal) {
@@ -300,7 +298,7 @@ export class ClusterSandbox implements SandboxProvider {
 
   async destroy(computer: ComputerRef, context: AdapterContext, options?: SandboxDestroyOptions) {
     await (await this.route(computer)).destroy(computer, context, options);
-    if (computer.kind === CLUSTER_KIND) await this.hooks.stopped?.(computer.botId, "destroyed");
+    if (computer.kind === CLUSTER_KIND) await this.hooks.stopped(computer.botId, "destroyed");
   }
 
   get deleteMachine() {

@@ -26,6 +26,7 @@ import {
   SandboxUnresponsiveError,
   WorkspaceTooLargeError,
 } from "@rakazo/adapter-kit";
+import type { EgressGrant } from "@rakazo/contracts";
 import { COMPUTER_UNRESPONSIVE_ERROR } from "@rakazo/contracts";
 import {
   cancelResponseBody,
@@ -697,7 +698,7 @@ export class DockerSandboxProvider implements SandboxProvider {
   }
 
   /** Replaces a governed computer's egress grants on its host (supervisor governed-egress.ts). */
-  async setEgress(computer: ComputerRef, grants: unknown[], context: AdapterContext) {
+  async setEgress(computer: ComputerRef, grants: EgressGrant[], context: AdapterContext) {
     const res = await this.send(`/computers/${encodeURIComponent(computer.id)}/egress`, {
       method: "PUT",
       headers: { ...this.headers(context, computer.botId), "content-type": "application/json" },

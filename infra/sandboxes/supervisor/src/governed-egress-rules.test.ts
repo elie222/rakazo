@@ -36,10 +36,7 @@ describe("governed egress rules", () => {
         {
           id: "g1",
           expiresAt: later,
-          destinations: [
-            { host: "203.0.113.5", ports: [443] },
-            { host: "api.example.com", protocol: "any" },
-          ],
+          destinations: [{ host: "203.0.113.5", ports: [443] }, { host: "api.example.com" }],
         },
         { id: "old", expiresAt: "2025-12-31T23:00:00.000Z", destinations: [{ host: "1.2.3.4" }] },
       ],

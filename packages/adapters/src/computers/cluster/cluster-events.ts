@@ -1,4 +1,5 @@
-import type { Prisma, PrismaClient } from "@rakazo/db";
+import { createAdapterContext } from "@rakazo/adapter-kit";
+import type { Computer, Prisma, PrismaClient } from "@rakazo/db";
 import { runAsSystem } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 
@@ -18,7 +19,6 @@ type ClusterEventAction =
   | "egress.allowed"
   | "egress.revoked"
   | "egress.expired"
-  | "egress.applied"
   | "egress.refused"
   | "egress.observed";
 
@@ -31,7 +31,7 @@ interface ClusterEventInput {
   destinations?: unknown;
   actor?: string | null;
   runId?: string | null;
-  detail?: Record<string, unknown>;
+  facts?: Record<string, unknown>;
 }
 
 type EventClient = Pick<PrismaClient, "clusterEvent"> | Prisma.TransactionClient;
@@ -48,7 +48,7 @@ export async function recordClusterEvent(prisma: EventClient, input: ClusterEven
         destinations: (input.destinations ?? undefined) as Prisma.InputJsonValue | undefined,
         actor: input.actor ?? null,
         runId: input.runId ?? null,
-        facts: (input.detail ?? {}) as Prisma.InputJsonValue,
+        facts: (input.facts ?? {}) as Prisma.InputJsonValue,
       },
     }),
   );
@@ -60,19 +60,29 @@ export async function recordClusterEvent(prisma: EventClient, input: ClusterEven
   });
 }
 
-export async function readClusterEvents(
-  prisma: Pick<PrismaClient, "clusterEvent">,
-  options: { after?: bigint; limit?: number; computerId?: string; botId?: string } = {},
-) {
+export async function readClusterEvents(prisma: Pick<PrismaClient, "clusterEvent">, after = 0n) {
   return runAsSystem("read cluster events", () =>
     prisma.clusterEvent.findMany({
-      where: {
-        ...(options.after !== undefined ? { seq: { gt: options.after } } : {}),
-        ...(options.computerId ? { computerId: options.computerId } : {}),
-        ...(options.botId ? { botId: options.botId } : {}),
-      },
+      where: { seq: { gt: after } },
       orderBy: { seq: "asc" },
-      take: Math.min(options.limit ?? 500, 5000),
+      take: 500,
     }),
+  );
+}
+
+/** The bot a placed computer serves: its own dedicated one. */
+export async function servedBot(prisma: Pick<PrismaClient, "bot">, computer: Pick<Computer, "id">) {
+  const bot = await runAsSystem("find a computer's bot", () =>
+    prisma.bot.findFirst({ where: { computerId: computer.id }, select: { id: true } }),
+  );
+  return bot?.id ?? null;
+}
+
+/** The context for work the control plane does on a placed computer, on no one's behalf. */
+export function clusterContext(computer: Pick<Computer, "userId" | "spaceId">, operation: string) {
+  return createAdapterContext(
+    { userId: computer.userId, spaceId: computer.spaceId },
+    "",
+    operation,
   );
 }

@@ -1,6 +1,6 @@
 import type { SandboxHost } from "@rakazo/db";
 import { runAsSystem } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+import { bestEffort } from "@rakazo/logging";
 import { recordClusterEvent } from "./cluster-events.js";
 import type { ComputerEgressDeps } from "./computer-egress.js";
 import {
@@ -48,7 +48,7 @@ export async function checkSandboxHost(deps: ComputerEgressDeps, host: SandboxHo
       action: status === "healthy" ? "host.healthy" : "host.unavailable",
       hostName: host.name,
       actor: "system:health",
-      detail: { error, previous: host.status, computers: computers.length, bootId },
+      facts: { error, previous: host.status, computers: computers.length, bootId },
     });
   }
   if (status === "unavailable") {
@@ -65,9 +65,10 @@ export async function checkSandboxHost(deps: ComputerEgressDeps, host: SandboxHo
     return status;
   }
   for (const computer of computers.filter((entry) => entry.providerRef)) {
-    await syncComputerEgress(deps, computer.id).catch((syncError) =>
-      // A computer whose machine went with the host is started afresh, with its grants, on use.
-      getLogger().warn("cluster.egress_resync_failed", { "computer.id": computer.id, syncError }),
+    // A computer whose machine went with the host is started afresh, with its grants, on use.
+    await bestEffort(
+      "resend a computer's egress to its host",
+      syncComputerEgress(deps, computer.id),
     );
   }
   return status;
@@ -85,49 +86,39 @@ async function renewBaselineEgress(deps: ComputerEgressDeps) {
     }),
   );
   for (const grant of ending) {
-    await allowComputerEgress(deps, {
-      computerId: grant.computerId,
-      destinations: grantDestinations(grant),
-      ttlSeconds: MAX_EGRESS_TTL_SECONDS,
-      source: "baseline",
-      dns: grant.dns,
-      actor: "system:baseline",
-      reason: "baseline renewed",
-    });
-    await revokeComputerEgress(deps, {
-      computerId: grant.computerId,
-      grantId: grant.id,
-      actor: "system:baseline",
-      reason: "replaced by a renewed baseline",
-    });
+    // One computer whose host is down must not hold up the others' renewals.
+    await bestEffort(
+      "renew a baseline egress grant",
+      (async () => {
+        await allowComputerEgress(deps, {
+          computerId: grant.computerId,
+          destinations: grantDestinations(grant),
+          ttlSeconds: MAX_EGRESS_TTL_SECONDS,
+          source: "baseline",
+          dns: grant.dns,
+          actor: "system:baseline",
+          reason: "baseline renewed",
+        });
+        await revokeComputerEgress(deps, {
+          computerId: grant.computerId,
+          grantId: grant.id,
+          actor: "system:baseline",
+          reason: "replaced by a renewed baseline",
+        });
+      })(),
+    );
   }
 }
 
 /**
- * The cluster's safety net: host health, expired grants, baseline renewal. Hosts are checked
- * together so one slow host does not hold up the others.
+ * One pass of the cluster's safety net: host health, expired grants, grants of ended runs and
+ * baseline renewal. Hosts are checked together so one slow host does not hold up the others.
  */
-export function startClusterSweeper(deps: ComputerEgressDeps, intervalMs = 15_000) {
-  let running = false;
-  const sweep = async () => {
-    if (running) return;
-    running = true;
-    try {
-      const hosts = await runAsSystem("list sandbox hosts", () =>
-        deps.prisma.sandboxHost.findMany(),
-      );
-      await Promise.all(hosts.map((host) => checkSandboxHost(deps, host)));
-      await noteExpiredEgress(deps);
-      await revokeEndedRunEgress(deps);
-      await renewBaselineEgress(deps);
-    } catch (error) {
-      getLogger().error("cluster.sweep_failed", { error });
-    } finally {
-      running = false;
-    }
-  };
-  void sweep();
-  const timer = setInterval(() => void sweep(), intervalMs);
-  timer.unref();
-  return () => clearInterval(timer);
+export async function reconcileSandboxHosts(deps: ComputerEgressDeps) {
+  const hosts = await runAsSystem("list sandbox hosts", () => deps.prisma.sandboxHost.findMany());
+  if (hosts.length === 0) return;
+  await Promise.all(hosts.map((host) => checkSandboxHost(deps, host)));
+  await noteExpiredEgress(deps);
+  await revokeEndedRunEgress(deps);
+  await renewBaselineEgress(deps);
 }

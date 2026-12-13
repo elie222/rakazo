@@ -1,22 +1,18 @@
 import type { ComputerRef } from "@rakazo/adapter-kit";
-import { createAdapterContext } from "@rakazo/adapter-kit";
 import type { EgressDestination } from "@rakazo/contracts";
 import { EgressDestinationSchema, isEgressIpv4 } from "@rakazo/contracts";
 import { ACTIVE_RUN_STATUSES, ClientError } from "@rakazo/core";
 import type { Computer, ComputerEgressGrant, PrismaClient, SandboxHost } from "@rakazo/db";
-import { readJsonColumn, runAsSystem } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+import { isUniqueViolation, readJsonColumn, runAsSystem } from "@rakazo/db";
+import { bestEffort } from "@rakazo/logging";
 import { z } from "zod";
 import { toComputerRef } from "../screens/computer-support.js";
-import { recordClusterEvent } from "./cluster-events.js";
+import { clusterContext, recordClusterEvent, servedBot } from "./cluster-events.js";
 import { CLUSTER_KIND } from "./cluster-sandbox.js";
 import type { SandboxHostClients } from "./sandbox-hosts.js";
 
-/**
- * Governed egress for computers on sandbox hosts. Grants are rows here; the host enforces the
- * live ones, each until its expiry. Every change resends the computer's whole set, so a host
- * that restarted or missed a change converges on the next one.
- */
+// Grants are rows here; the host enforces the live ones until their expiry. Every change resends
+// the computer's whole set, so a host that restarted or missed a change converges on the next.
 
 const MIN_EGRESS_TTL_SECONDS = 10;
 export const MAX_EGRESS_TTL_SECONDS = 24 * 60 * 60;
@@ -81,24 +77,8 @@ async function loadPlaced(prisma: PrismaClient, computerId: string): Promise<Pla
   return computer;
 }
 
-/** The bot a placed computer serves: its own dedicated one. */
-async function servedBot(prisma: PrismaClient, computer: Computer) {
-  const bot = await runAsSystem("find a computer's bot", () =>
-    prisma.bot.findFirst({ where: { computerId: computer.id }, select: { id: true } }),
-  );
-  return bot?.id ?? null;
-}
-
 function liveGrantsWhere(computerId: string, now = new Date()) {
   return { computerId, revokedAt: null, expiresAt: { gt: now } };
-}
-
-function systemContext(computer: Computer, operation: string) {
-  return createAdapterContext(
-    { userId: computer.userId, spaceId: computer.spaceId },
-    "",
-    operation,
-  );
 }
 
 /**
@@ -129,7 +109,7 @@ export async function syncComputerEgress(
       expiresAt: grant.expiresAt.toISOString(),
       ...(grant.dns ? { dns: true } : {}),
     })),
-    systemContext(computer, "computer.egress.sync"),
+    clusterContext(computer, "computer.egress.sync"),
   );
 }
 
@@ -148,7 +128,7 @@ interface AllowEgressInput {
 
 /**
  * Opens destinations for a computer until the TTL runs out. With an effect id, a second call for
- * the same approval returns the first grant and opens nothing new.
+ * the same approval returns the first grant while it is open, and opens nothing new.
  */
 export async function allowComputerEgress(
   deps: ComputerEgressDeps,
@@ -158,12 +138,6 @@ export async function allowComputerEgress(
   const ttl = clampTtl(input.ttlSeconds);
   const computer = await loadPlaced(deps.prisma, input.computerId);
   const { grant, created } = await runAsSystem("open computer egress", async () => {
-    if (input.effectId) {
-      const existing = await deps.prisma.computerEgressGrant.findUnique({
-        where: { effectId: input.effectId },
-      });
-      if (existing) return { grant: existing, created: false };
-    }
     try {
       const grant = await deps.prisma.computerEgressGrant.create({
         data: {
@@ -180,14 +154,14 @@ export async function allowComputerEgress(
       });
       return { grant, created: true };
     } catch (error) {
-      // A concurrent call for the same approval created it first.
-      if (input.effectId && (error as { code?: string })?.code === "P2002") {
-        const existing = await deps.prisma.computerEgressGrant.findUniqueOrThrow({
-          where: { effectId: input.effectId },
-        });
-        return { grant: existing, created: false };
-      }
-      throw error;
+      if (!input.effectId || !isUniqueViolation(error)) throw error;
+      // This approval already opened a grant: report it only while it still opens anything.
+      const existing = await deps.prisma.computerEgressGrant.findUniqueOrThrow({
+        where: { effectId: input.effectId },
+      });
+      if (existing.revokedAt || existing.expiresAt <= new Date())
+        throw new ClientError("CONFLICT", "The egress this approval opened has already closed.");
+      return { grant: existing, created: false };
     }
   });
   if (!created) return { grant, created };
@@ -203,7 +177,7 @@ export async function allowComputerEgress(
       destinations,
       actor: input.actor,
       runId: input.runId,
-      detail: {
+      facts: {
         grantId: grant.id,
         source: input.source,
         expiresAt: grant.expiresAt.toISOString(),
@@ -227,7 +201,7 @@ export async function allowComputerEgress(
       destinations,
       actor: input.actor,
       runId: input.runId,
-      detail: { grantId: grant.id, error: error instanceof Error ? error.message : String(error) },
+      facts: { grantId: grant.id, error: error instanceof Error ? error.message : String(error) },
     });
     throw error;
   }
@@ -271,7 +245,7 @@ export async function revokeComputerEgress(
       destinations: closing.flatMap(grantDestinations),
       actor: input.actor,
       runId: input.runId,
-      detail: { grantIds: closing.map((grant) => grant.id), reason: input.reason },
+      facts: { grantIds: closing.map((grant) => grant.id), reason: input.reason },
     });
   }
   return closing.length;
@@ -303,12 +277,16 @@ export async function revokeEndedRunEgress(deps: ComputerEgressDeps, runId?: str
   );
   const going = new Set(active.map((run) => run.id));
   for (const { computerId, runId } of open.filter((grant) => !going.has(grant.runId!))) {
-    await revokeComputerEgress(deps, {
-      computerId,
-      runId: runId ?? undefined,
-      actor: "system:run-ended",
-      reason: "the run that opened it ended",
-    });
+    // Closed in the database before the host is told; a host that is down catches up on return.
+    await bestEffort(
+      "close an ended run's egress",
+      revokeComputerEgress(deps, {
+        computerId,
+        runId: runId ?? undefined,
+        actor: "system:run-ended",
+        reason: "the run that opened it ended",
+      }),
+    );
   }
 }
 
@@ -342,14 +320,12 @@ export async function noteExpiredEgress(deps: ComputerEgressDeps) {
       destinations: grant.destinations,
       runId: grant.runId,
       actor: "system:expiry",
-      detail: { grantId: grant.id, expiresAt: grant.expiresAt.toISOString() },
+      facts: { grantId: grant.id, expiresAt: grant.expiresAt.toISOString() },
     });
   }
   const computers = [...new Set(expired.map((grant) => grant.computerId))];
   for (const computerId of computers) {
-    await syncComputerEgress(deps, computerId).catch((error) =>
-      getLogger().warn("cluster.egress_resync_failed", { "computer.id": computerId, error }),
-    );
+    await bestEffort("clear expired egress on a host", syncComputerEgress(deps, computerId));
   }
   return expired.length;
 }
@@ -373,7 +349,7 @@ export async function observeComputerEgressIp(
   for await (const event of provider.execute(
     toComputerRef(computer),
     { argv: ["curl", "-fsS", "-m", "10", url.toString()], timeoutMs: 20_000 },
-    systemContext(computer, "computer.egress.observe"),
+    clusterContext(computer, "computer.egress.observe"),
   )) {
     if (event.type === "stdout") stdout += event.data;
     if (event.type === "exit") exit = event.code;
@@ -395,7 +371,7 @@ export async function observeComputerEgressIp(
     computerId: computer.id,
     egressIp: address,
     actor: input.actor,
-    detail: { echoUrl: url.toString(), previous: computer.egressIp },
+    facts: { echoUrl: url.toString(), previous: computer.egressIp },
   });
   return address;
 }
@@ -431,7 +407,7 @@ export async function probeComputerEgress(
       ],
       timeoutMs: 15_000,
     },
-    systemContext(computer, "computer.egress.probe"),
+    clusterContext(computer, "computer.egress.probe"),
   )) {
     if (event.type === "exit") exit = event.code;
   }
@@ -449,7 +425,7 @@ export async function readComputerEgress(deps: ComputerEgressDeps, computerId: s
   );
   const enforced = computer.providerRef
     ? await (await deps.hosts.forHost(computer.host!))
-        .readEgress(toComputerRef(computer), systemContext(computer, "computer.egress.read"))
+        .readEgress(toComputerRef(computer), clusterContext(computer, "computer.egress.read"))
         .catch((error) => ({ error: error instanceof Error ? error.message : String(error) }))
     : undefined;
   return { computer, grants, enforced };

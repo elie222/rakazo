@@ -1,23 +1,16 @@
 import { readFile } from "node:fs/promises";
+import type { SandboxProvider } from "@rakazo/adapter-kit";
 import {
   allowComputerEgress,
   checkSandboxHost,
-  createAgentHomeStore,
-  createRunSandbox,
-  GraphileJobPublisher,
   listPlacements,
   listSandboxHosts,
   MAX_EGRESS_TTL_SECONDS,
-  machineCleanupRecords,
   observeComputerEgressIp,
-  PostgresRealtimeFanout,
   parseEgressDestination,
   placeBot,
   placedComputerOf,
   probeComputerEgress,
-  RemoteDiskAgentHomeStore,
-  RunJobPublisher,
-  RunStarter,
   readClusterEvents,
   readComputerEgress,
   registerSandboxHost,
@@ -26,74 +19,41 @@ import {
   SandboxHostClients,
   sandboxHostsOf,
 } from "@rakazo/adapters";
-import { createThreadEvents, runAsSystem } from "@rakazo/db";
+import { runAsSystem } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import { z } from "zod";
-import {
-  destroyPlacedComputer,
-  startPlacedComputer,
-  stopPlacedComputer,
-} from "../../cluster/cluster-lifecycle.js";
 import type { AdminCommand, AdminContext, AdminResult } from "./admin-command.js";
 import { AdminCommandError } from "./admin-command.js";
+import { withAdminSandbox } from "./admin-runtime.js";
 
 /**
  * Operator commands for sandbox hosts (docs/self-host-sandbox-hosts.md): the host registry,
- * placing bots on hosts, their computers' lifecycle and egress, the cluster event log, and
- * applying a fleet file.
+ * placing bots on hosts, their egress, the cluster event log, and applying a fleet file.
+ * Starting, stopping and deleting a placed computer go through the app as for any computer.
  */
 
 const OPERATOR = "operator";
 
-type ClusterRuntime = Awaited<ReturnType<typeof openClusterRuntime>>;
-
-async function openClusterRuntime(context: AdminContext) {
-  const { env, pool, prisma, secrets, useJobs } = context;
-  const realtime = new PostgresRealtimeFanout({
-    connectionString: env.realtimeDatabaseUrl,
-    publisher: pool,
-  });
-  const starter = new RunStarter(realtime);
-  const jobs = new RunJobPublisher(prisma, new GraphileJobPublisher(pool, prisma), starter);
-  useJobs?.(jobs);
-  const home = createAgentHomeStore(env.dataDir, prisma, process.env, env.workspaceSaveLimits);
-  const sandbox = await createRunSandbox(env.sandboxProvider, {
-    ...env.sandboxOptions,
-    supervisorUrl: env.sandboxSupervisorUrl,
-    supervisorToken: env.sandboxSupervisorToken,
-    dataDir: env.dataDir,
-    prisma,
-    secrets,
-    unreferencedMachines: machineCleanupRecords(jobs),
-    remoteDiskHome: home instanceof RemoteDiskAgentHomeStore ? home : undefined,
-  });
-  const hosts = sandboxHostsOf(sandbox) ?? new SandboxHostClients(prisma, secrets);
-  return {
-    prisma,
-    sandbox,
-    hosts,
-    home,
-    jobs,
-    events: createThreadEvents(prisma, realtime),
-    dataDir: env.dataDir,
-    async close() {
-      await starter.stop();
-      await jobs.close();
-      await realtime.close();
-    },
-  };
+interface ClusterRuntime {
+  prisma: AdminContext["prisma"];
+  sandbox: SandboxProvider;
+  hosts: SandboxHostClients;
 }
 
-async function withRuntime<T>(
-  context: AdminContext,
-  work: (runtime: ClusterRuntime) => Promise<T>,
-) {
-  const runtime = await openClusterRuntime(context);
-  try {
-    return await work(runtime);
-  } finally {
-    await runtime.close();
-  }
+/** The deployment's sandbox, with the sandbox-host router in front of it. */
+function withRuntime<T>(context: AdminContext, work: (runtime: ClusterRuntime) => Promise<T>) {
+  return withAdminSandbox(context, ({ sandbox }) =>
+    work({
+      prisma: context.prisma,
+      sandbox,
+      hosts: sandboxHostsOf(sandbox) ?? new SandboxHostClients(context.secrets),
+    }),
+  );
+}
+
+/** Host clients alone, for commands that never touch a computer through the deployment. */
+function egressDeps(context: AdminContext) {
+  return { prisma: context.prisma, hosts: new SandboxHostClients(context.secrets) };
 }
 
 /** A bot by id, or by exact name when only one bot has it. */
@@ -126,35 +86,21 @@ async function readStdin() {
   return Buffer.concat(chunks).toString("utf8").trim();
 }
 
-function parseLabels(words: readonly string[]) {
-  const labels: Record<string, string> = {};
-  for (const word of words) {
-    const [key, ...rest] = word.split("=");
-    if (!key || rest.length === 0) return null;
-    labels[key] = rest.join("=");
-  }
-  return labels;
-}
-
 const clusterHostAddCommand: AdminCommand = {
   path: ["cluster", "host", "add"],
-  usage: "<name> <supervisor-url> [label=value...] --token-stdin",
+  usage: "<name> <supervisor-url> --token-stdin",
   flags: ["token-stdin"],
-  parse: ([name, supervisorUrl, ...rest], flags) => {
-    const labels = parseLabels(rest);
-    if (!name || !supervisorUrl || !labels) return null;
+  parse: ([name, supervisorUrl, ...extra], flags) => {
+    if (!name || !supervisorUrl || extra.length) return null;
     return async (context) => {
       // Read from stdin so the token never appears in a process list or shell history.
       const token = flags["token-stdin"] ? await readStdin() : undefined;
       const host = await registerSandboxHost(
         { prisma: context.prisma, secrets: context.secrets },
-        { name, supervisorUrl, token, labels: rest.length ? labels : undefined },
+        { name, supervisorUrl, token },
         OPERATOR,
       );
-      const status = await checkSandboxHost(
-        { prisma: context.prisma, hosts: new SandboxHostClients(context.prisma, context.secrets) },
-        host,
-      );
+      const status = await checkSandboxHost(egressDeps(context), host);
       return result(`Host ${name} registered (${status}).`, { name, status });
     };
   },
@@ -171,40 +117,9 @@ const clusterHostListCommand: AdminCommand = {
           const hosts = await listSandboxHosts(context.prisma);
           const lines = hosts.map(
             (host) =>
-              `${host.name}\t${host.status}\t${host.supervisorUrl}\t${host.computers} computer(s)\t${Object.entries(
-                host.labels,
-              )
-                .map(([key, value]) => `${key}=${value}`)
-                .join(",")}${host.lastError ? `\t${host.lastError}` : ""}`,
+              `${host.name}\t${host.status}\t${host.supervisorUrl}\t${host.computers} computer(s)${host.lastError ? `\t${host.lastError}` : ""}`,
           );
           return result(lines.join("\n") || "No sandbox hosts.", { hosts });
-        },
-};
-
-const clusterHostCheckCommand: AdminCommand = {
-  path: ["cluster", "host", "check"],
-  usage: "",
-  flags: [],
-  parse: (args) =>
-    args.length
-      ? null
-      : async (context) => {
-          const deps = {
-            prisma: context.prisma,
-            hosts: new SandboxHostClients(context.prisma, context.secrets),
-          };
-          const hosts = await runAsSystem("list sandbox hosts", () =>
-            context.prisma.sandboxHost.findMany({ orderBy: { name: "asc" } }),
-          );
-          const statuses = await Promise.all(
-            hosts.map(async (host) => ({
-              name: host.name,
-              status: await checkSandboxHost(deps, host),
-            })),
-          );
-          return result(statuses.map((host) => `${host.name}\t${host.status}`).join("\n"), {
-            hosts: statuses,
-          });
         },
 };
 
@@ -249,13 +164,7 @@ const clusterStatusCommand: AdminCommand = {
     args.length
       ? null
       : async (context) => {
-          const placements = await listPlacements(
-            {
-              prisma: context.prisma,
-              hosts: new SandboxHostClients(context.prisma, context.secrets),
-            },
-            { live: flags.live },
-          );
+          const placements = await listPlacements(egressDeps(context), { live: flags.live });
           const at = new Date().toISOString();
           const lines = placements.map((row) =>
             [
@@ -276,30 +185,6 @@ const clusterStatusCommand: AdminCommand = {
           );
         },
 };
-
-function lifecycleCommand(
-  word: "start" | "stop" | "destroy",
-  run: (runtime: ClusterRuntime, botId: string) => Promise<Record<string, unknown>>,
-): AdminCommand {
-  return {
-    path: ["cluster", word],
-    usage: "<bot>",
-    flags: [],
-    parse: ([botRef, ...extra]) =>
-      !botRef || extra.length
-        ? null
-        : (context) =>
-            withRuntime(context, async (runtime) => {
-              const bot = await resolveBot(context, botRef);
-              const done = await run(runtime, bot.id);
-              return result(`${bot.name}: ${word} done.`, { botId: bot.id, ...done });
-            }),
-  };
-}
-
-const clusterStartCommand = lifecycleCommand("start", startPlacedComputer);
-const clusterStopCommand = lifecycleCommand("stop", stopPlacedComputer);
-const clusterDestroyCommand = lifecycleCommand("destroy", destroyPlacedComputer);
 
 const clusterEgressAllowCommand: AdminCommand = {
   path: ["cluster", "egress", "allow"],
@@ -458,9 +343,9 @@ const clusterEventsCommand: AdminCommand = {
   parse: ([after, ...extra], flags) => {
     if (extra.length || (after !== undefined && !/^\d+$/.test(after))) return null;
     return async (context) => {
-      let cursor = after === undefined ? undefined : BigInt(after);
+      let cursor = after === undefined ? 0n : BigInt(after);
       const read = async () => {
-        const events = await readClusterEvents(context.prisma, { after: cursor });
+        const events = await readClusterEvents(context.prisma, cursor);
         if (events.length) cursor = events.at(-1)!.seq;
         return events;
       };
@@ -598,7 +483,6 @@ const clusterApplyCommand: AdminCommand = {
 
 export const CLUSTER_COMMANDS: readonly AdminCommand[] = [
   clusterApplyCommand,
-  clusterDestroyCommand,
   clusterEgressAllowCommand,
   clusterEgressObserveCommand,
   clusterEgressProbeCommand,
@@ -606,11 +490,8 @@ export const CLUSTER_COMMANDS: readonly AdminCommand[] = [
   clusterEgressShowCommand,
   clusterEventsCommand,
   clusterHostAddCommand,
-  clusterHostCheckCommand,
   clusterHostListCommand,
   clusterHostRemoveCommand,
   clusterPlaceCommand,
-  clusterStartCommand,
   clusterStatusCommand,
-  clusterStopCommand,
 ];

@@ -38,6 +38,7 @@ export const BUILTIN_TOOL_NAMES = [
   "open_path",
   "launch_app",
   "request_takeover",
+  "request_egress",
   "ask_user",
   "connect_app",
   "message_user",

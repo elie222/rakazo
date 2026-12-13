@@ -16,7 +16,7 @@ export function withSandboxHosts(
   inner: SandboxProvider,
   deps: { prisma: PrismaClient; secrets: HostSecrets },
 ) {
-  const hosts = new SandboxHostClients(deps.prisma, deps.secrets);
+  const hosts = new SandboxHostClients(deps.secrets);
   const egressDeps = { prisma: deps.prisma, hosts };
   const computerOf = (homeKey: string) =>
     runAsSystem("find a placed computer", () =>
@@ -42,7 +42,7 @@ export function withSandboxHosts(
         computerId: computer.id,
         egressIp: computer.egressIp,
         actor: "system:lifecycle",
-        detail: { providerRef: ref.providerRef, fresh: ref.fresh ?? false },
+        facts: { providerRef: ref.providerRef, fresh: ref.fresh ?? false },
       });
     },
     async stopped(homeKey, action) {
@@ -65,7 +65,7 @@ export function sandboxHostsOf(sandbox: SandboxProvider) {
   return sandbox instanceof ClusterSandbox ? sandbox.hosts : undefined;
 }
 
-/** Closes what a finished run opened. Its grants would expire anyway; this closes them now. */
+/** Closes the egress a finished run opened, rather than leaving it to expire. */
 export async function closeRunEgress(
   deps: { prisma: PrismaClient; sandbox: SandboxProvider },
   runId: string,

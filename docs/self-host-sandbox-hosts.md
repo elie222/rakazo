@@ -59,26 +59,29 @@ The token is stored encrypted, like other deployment secrets.
 All commands run with `docker compose exec api node dist/cli/admin.js`; add `--json` for
 machine-readable output.
 
-| Command                                                        | Does                                                                 |
-| -------------------------------------------------------------- | -------------------------------------------------------------------- |
-| `cluster host add <name> <url> [label=value...] --token-stdin` | Register a host                                                      |
-| `cluster host list` / `cluster host check`                     | Hosts, their health and computers                                    |
-| `cluster host remove <name>`                                   | Unregister a host with no computers on it                            |
-| `cluster place <bot> <host>`                                   | Give a bot its own computer on a host (moves it if placed elsewhere) |
-| `cluster start` / `stop` / `destroy <bot>`                     | A placed bot's computer lifecycle                                    |
-| `cluster status [--live]`                                      | bot → host → computer → state → egress address                       |
-| `cluster egress allow <bot> <ttl-seconds> <dest...> [--dns]`   | Open destinations for a time                                         |
-| `cluster egress revoke <bot> [grant-id]`                       | Close one grant, or all                                              |
-| `cluster egress show <bot>`                                    | Grants on record and the rules the host enforces                     |
-| `cluster egress probe <bot> <host:port>`                       | Can the computer connect there now?                                  |
-| `cluster egress observe <bot> <echo-url>`                      | Record the computer's egress address as an echo service sees it      |
-| `cluster events [after-seq] [--follow]`                        | The append-only cluster audit log                                    |
-| `cluster apply <fleet.json>`                                   | Apply placements and baseline egress from a file                     |
+| Command                                                      | Does                                                                 |
+| ------------------------------------------------------------ | -------------------------------------------------------------------- |
+| `cluster host add <name> <url> --token-stdin`                | Register a host                                                      |
+| `cluster host list`                                          | Hosts, their health and computers                                    |
+| `cluster host remove <name>`                                 | Unregister a host with no computers on it                            |
+| `cluster place <bot> <host>`                                 | Give a bot its own computer on a host (moves it if placed elsewhere) |
+| `cluster status [--live]`                                    | bot → host → computer → state → egress address                       |
+| `cluster egress allow <bot> <ttl-seconds> <dest...> [--dns]` | Open destinations for a time                                         |
+| `cluster egress revoke <bot> [grant-id]`                     | Close one grant, or all                                              |
+| `cluster egress show <bot>`                                  | Grants on record and the rules the host enforces                     |
+| `cluster egress probe <bot> <host:port>`                     | Can the computer connect there now?                                  |
+| `cluster egress observe <bot> <echo-url>`                    | Record the computer's egress address as an echo service sees it      |
+| `cluster events [after-seq] [--follow]`                      | The append-only cluster audit log                                    |
+| `cluster apply <fleet.json>`                                 | Apply placements and baseline egress from a file                     |
+
+A placed bot's computer starts, stops and is deleted like any other: from the app, or with
+`computer delete`.
 
 A destination is an IPv4 address, a CIDR or a DNS name, with optional ports:
-`10.0.0.5`, `10.0.0.0/24:443`, `api.example.com:443,8443`. A name opens DNS to the computer's
-resolvers for the grant's lifetime; its addresses are resolved on the host and re-resolved every
-minute. Grants last from 10 seconds to 24 hours.
+`10.0.0.5`, `10.0.0.0/24:443`, `api.example.com:443,8443`. Ports open TCP; a destination
+without ports is open on every protocol. A name opens DNS to the computer's
+resolvers (`SANDBOX_COMPUTER_DNS`, default `1.1.1.1,1.0.0.1`) for the grant's lifetime; its
+addresses are resolved through those resolvers on the host and re-resolved every minute. Grants last from 10 seconds to 24 hours.
 
 ### Fleet file
 
@@ -103,7 +106,7 @@ the run and closes when that run ends or its time is up, whichever is first.
 
 ### When a host goes down
 
-The worker checks each host every 15 seconds. A host that stops answering is marked `unavailable`,
+The worker checks each host every 30 seconds. A host that stops answering is marked `unavailable`,
 and so are its computers; starting them is refused while it is down. Other hosts are unaffected.
 When it answers again it is marked healthy and every live grant is sent to it again.
 
@@ -111,7 +114,7 @@ When it answers again it is marked healthy and every live grant is sent to it ag
 
 `cluster_events` records each host registration and health change, placement, computer start, stop
 and deletion, and every grant, revocation, expiry and refusal, with the host, bot, computer, actor,
-run and destinations. Rows cannot be changed or deleted by the app's database login. Follow it with
+run and destinations. Rows cannot be changed, and the app's database login cannot delete them. Follow it with
 `cluster events --follow`, or read it from Postgres; new rows also `NOTIFY cluster_events`.
 
 A [Space transfer](./self-host-space-transfer.md) leaves hosts, grants and this log behind: place

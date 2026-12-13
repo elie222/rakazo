@@ -37,7 +37,6 @@ export const EgressDestinationSchema = z.object({
     message: "host must be an IPv4 address, an IPv4 CIDR or a DNS name",
   }),
   ports: z.array(z.number().int().min(1).max(65535)).min(1).max(15).optional(),
-  protocol: z.enum(["tcp", "udp", "any"]).optional(),
 });
 
 const EgressGrantSchema = z.object({

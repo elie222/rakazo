@@ -6,7 +6,6 @@ CREATE TABLE "sandbox_hosts" (
   "name" TEXT NOT NULL,
   "supervisorUrl" TEXT NOT NULL,
   "tokenCipher" TEXT NOT NULL,
-  "labels" JSONB NOT NULL DEFAULT '{}',
   "status" TEXT NOT NULL DEFAULT 'unknown',
   "statusAt" TIMESTAMP(3),
   "lastError" TEXT,
@@ -61,8 +60,6 @@ CREATE TABLE "cluster_events" (
   "facts" JSONB NOT NULL DEFAULT '{}',
   CONSTRAINT "cluster_events_pkey" PRIMARY KEY ("seq")
 );
-CREATE INDEX "cluster_events_computerId_seq_idx" ON "cluster_events"("computerId", "seq");
-CREATE INDEX "cluster_events_botId_seq_idx" ON "cluster_events"("botId", "seq");
 
 -- Operators' tables: written and read as system only.
 ALTER TABLE "sandbox_hosts" ENABLE ROW LEVEL SECURITY;
@@ -74,19 +71,14 @@ CREATE POLICY computer_egress_grants_system ON "computer_egress_grants"
 ALTER TABLE "cluster_events" ENABLE ROW LEVEL SECURITY;
 CREATE POLICY cluster_events_system ON "cluster_events"
   USING ((SELECT app_rls_bypass()));
--- The log is append-only: rows are never rewritten or removed, whatever the role's grants.
+-- Append-only, as audit_events: rows are never rewritten. The runtime role also loses UPDATE
+-- and DELETE (database-access.ts), so only the database owner can prune old entries.
 CREATE FUNCTION cluster_events_append_only() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
   RAISE EXCEPTION 'cluster_events is append-only';
 END $$;
-CREATE TRIGGER cluster_events_no_change BEFORE UPDATE OR DELETE ON "cluster_events"
+CREATE TRIGGER cluster_events_no_update BEFORE UPDATE ON "cluster_events"
   FOR EACH ROW EXECUTE FUNCTION cluster_events_append_only();
-DO $$
-BEGIN
-  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'rakazo_app') THEN
-    REVOKE UPDATE, DELETE ON TABLE "cluster_events" FROM rakazo_app;
-  END IF;
-END $$;
 
 -- Followers of the log LISTEN here instead of polling; the payload is only the new seq.
 CREATE FUNCTION cluster_events_notify() RETURNS trigger LANGUAGE plpgsql AS $$

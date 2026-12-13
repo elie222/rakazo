@@ -1,12 +1,12 @@
 import { randomUUID } from "node:crypto";
 import type { SecretStore } from "@rakazo/adapter-kit";
-import { createAdapterContext } from "@rakazo/adapter-kit";
 import { ClientError } from "@rakazo/core";
-import type { Prisma, PrismaClient, SandboxHost } from "@rakazo/db";
+import type { PrismaClient, SandboxHost } from "@rakazo/db";
 import { runAsSystem } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
+import { z } from "zod";
 import { DockerSandboxProvider } from "../../providers/computer/docker/docker-sandbox.js";
-import { recordClusterEvent } from "./cluster-events.js";
+import { clusterContext, recordClusterEvent } from "./cluster-events.js";
 
 /**
  * Sandbox hosts: machines running the Docker supervisor that bots' computers can be pinned to.
@@ -17,26 +17,24 @@ export type HostSecrets = Pick<SecretStore, "put" | "load">;
 
 const HOST_NAME = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
 const HEALTH_TIMEOUT_MS = 5_000;
+const SupervisorHealthSchema = z.object({
+  bootId: z.string().optional(),
+  egress: z.string().optional(),
+});
 
 interface SandboxHostInput {
   name: string;
   supervisorUrl: string;
   token?: string;
-  labels?: Record<string, string>;
 }
 
 interface SandboxHostView {
   name: string;
   supervisorUrl: string;
-  labels: Record<string, string>;
   status: string;
   statusAt: Date | null;
   lastError: string | null;
   computers: number;
-}
-
-function systemContext(operation: string) {
-  return createAdapterContext({ userId: "system", spaceId: "system" }, "", operation);
 }
 
 function assertSupervisorUrl(value: string) {
@@ -53,20 +51,10 @@ function assertSupervisorUrl(value: string) {
   return url.toString().replace(/\/$/, "");
 }
 
-function labelsOf(value: Prisma.JsonValue): Record<string, string> {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
-  return Object.fromEntries(
-    Object.entries(value).filter(
-      (entry): entry is [string, string] => typeof entry[1] === "string",
-    ),
-  );
-}
-
 function sandboxHostView(host: SandboxHost & { _count?: { computers: number } }) {
   return {
     name: host.name,
     supervisorUrl: host.supervisorUrl,
-    labels: labelsOf(host.labels),
     status: host.status,
     statusAt: host.statusAt,
     lastError: host.lastError,
@@ -93,25 +81,28 @@ export async function registerSandboxHost(
     const id = existing?.id ?? randomUUID();
     const tokenCipher = input.token
       ? (
-          await deps.secrets.put(input.token, systemContext("sandbox-host.register"), {
-            recordId: id,
-          })
+          await deps.secrets.put(
+            input.token,
+            clusterContext({ userId: "system", spaceId: "system" }, "sandbox-host.register"),
+            {
+              recordId: id,
+            },
+          )
         ).ref
       : existing!.tokenCipher;
-    const labels = (input.labels ?? labelsOf(existing?.labels ?? {})) as Prisma.InputJsonValue;
     const host = existing
       ? await deps.prisma.sandboxHost.update({
           where: { id },
-          data: { supervisorUrl, tokenCipher, labels, status: "unknown", lastError: null },
+          data: { supervisorUrl, tokenCipher, status: "unknown", lastError: null },
         })
       : await deps.prisma.sandboxHost.create({
-          data: { id, name: input.name, supervisorUrl, tokenCipher, labels },
+          data: { id, name: input.name, supervisorUrl, tokenCipher },
         });
     await recordClusterEvent(deps.prisma, {
       action: existing ? "host.updated" : "host.registered",
       hostName: host.name,
       actor,
-      detail: { supervisorUrl, labels, tokenChanged: Boolean(input.token) },
+      facts: { supervisorUrl, tokenChanged: Boolean(input.token) },
     });
     return host;
   });
@@ -169,10 +160,7 @@ export class SandboxHostClients {
     { version: string; provider: DockerSandboxProvider }
   >();
 
-  constructor(
-    private readonly prisma: PrismaClient,
-    private readonly secrets: HostSecrets,
-  ) {}
+  constructor(private readonly secrets: HostSecrets) {}
 
   async forHost(host: SandboxHost) {
     const version = `${host.supervisorUrl}|${host.tokenCipher}`;
@@ -184,35 +172,25 @@ export class SandboxHostClients {
     return provider;
   }
 
-  async forHostId(hostId: string) {
-    const host = await runAsSystem("load a sandbox host", () =>
-      this.prisma.sandboxHost.findUniqueOrThrow({ where: { id: hostId } }),
-    );
-    return { host, provider: await this.forHost(host) };
-  }
-
-  /**
-   * Whether the host's supervisor answers with this deployment's token and governs egress.
-   * Resolves to an error message when it does not.
-   */
+  /** Whether the host's supervisor takes this deployment's token and governs egress. */
   async check(host: SandboxHost): Promise<{ error?: string; bootId?: string }> {
     try {
       const health = await fetch(`${host.supervisorUrl}/health`, {
         signal: AbortSignal.timeout(HEALTH_TIMEOUT_MS),
       });
-      const bootId = health.ok ? ((await health.json()) as { bootId?: string }).bootId : undefined;
-      const token = await this.secrets.load(host.tokenCipher, host.id);
-      const res = await fetch(`${host.supervisorUrl}/diagnostics/egress`, {
-        headers: { authorization: `Bearer ${token}` },
-        signal: AbortSignal.timeout(HEALTH_TIMEOUT_MS),
-      });
-      if (res.status === 401) return { error: "the supervisor refused this deployment's token" };
-      if (!res.ok) return { error: `the supervisor answered ${res.status}` };
-      const report = await res.text();
-      if (!/Governed egress/.test(report))
+      if (!health.ok) return { error: `the supervisor answered ${health.status}` };
+      const { bootId, egress } = SupervisorHealthSchema.parse(await health.json());
+      if (egress !== "governed")
         return {
           error: "the supervisor does not govern egress (SANDBOX_COMPUTER_EGRESS=governed)",
         };
+      const token = await this.secrets.load(host.tokenCipher, host.id);
+      const authed = await fetch(`${host.supervisorUrl}/diagnostics/egress`, {
+        headers: { authorization: `Bearer ${token}` },
+        signal: AbortSignal.timeout(HEALTH_TIMEOUT_MS),
+      });
+      if (authed.status === 401) return { error: "the supervisor refused this deployment's token" };
+      if (!authed.ok) return { error: `the supervisor answered ${authed.status}` };
       return { bootId };
     } catch (error) {
       return {

@@ -158,7 +158,9 @@ app.use("*", async (c, next) => {
 /** Changes on every start, so a control plane can tell this process restarted and resend state. */
 const BOOT_ID = randomUUID();
 
-app.get("/health", (c) => c.json({ ok: true, image: COMPUTER_IMAGE, bootId: BOOT_ID }));
+app.get("/health", (c) =>
+  c.json({ ok: true, image: COMPUTER_IMAGE, bootId: BOOT_ID, egress: computerEgressMode }),
+);
 app.get("/diagnostics/egress", (c) => c.text(computerEgressReport()));
 
 app.use("/computers", limitSupervisorRequestBody);
@@ -1294,14 +1296,20 @@ app.delete("/computers/:id", async (c) => {
   try {
     if (!botId) throw new Error("missing computer identity");
     return await withBotLifecycleLock(botId, async () => {
-      const { container } = await managedContainer(id, botId, spaceId);
-      await withComputerScreenLock(id, async () => {
-        await container.remove({ force: true }).catch((error) => {
-          // Already gone is deleted; any other failure may leave the computer running.
-          if ((error as { statusCode?: number })?.statusCode !== 404) throw error;
-        });
-        clearComputerScreenRegistry(computerScreens, computerScreenBoots, id);
+      const found = await managedContainer(id, botId, spaceId).catch((error) => {
+        // A container already gone still leaves the bot's network, chain and home to remove.
+        if ((error as { statusCode?: number })?.statusCode === 404) return undefined;
+        throw error;
       });
+      if (found) {
+        await withComputerScreenLock(id, async () => {
+          await found.container.remove({ force: true }).catch((error) => {
+            // Already gone is deleted; any other failure may leave the computer running.
+            if ((error as { statusCode?: number })?.statusCode !== 404) throw error;
+          });
+          clearComputerScreenRegistry(computerScreens, computerScreenBoots, id);
+        });
+      }
       if (screenNetworkMode !== "internal") {
         await removeBotNetwork(botId);
       }
@@ -1314,7 +1322,7 @@ app.delete("/computers/:id", async (c) => {
             if ((error as { statusCode?: number })?.statusCode !== 404) throw error;
           });
       }
-      return c.json({ ok: true });
+      return found ? c.json({ ok: true }) : c.json({ error: "computer not found" }, 404);
     });
   } catch (error) {
     if (error instanceof ComputerIdentityError)

@@ -49,6 +49,7 @@ import {
   RunJobPublisher,
   RunStarter,
   RunWorkerHost,
+  reconcileSandboxHosts,
   resolvePiSessionRoot,
   resolveSandboxProvider,
   runRuntimeEnvFromProcess,
@@ -57,7 +58,6 @@ import {
   sandboxHostsOf,
   sandboxProviderOptionsFromEnv,
   shutdownPiTelemetry,
-  startClusterSweeper,
   startServerFoundation,
   UserDevices,
   userDeviceForwardSecret,
@@ -159,12 +159,7 @@ async function main() {
     unreferencedMachines: machineCleanupRecords(jobs),
     remoteDiskHome: home instanceof RemoteDiskAgentHomeStore ? home : undefined,
   });
-  // Sandbox hosts' health, and egress grants that expired or whose run ended.
   const sandboxHosts = sandboxHostsOf(sandbox);
-  const stopClusterSweeper = sandboxHosts
-    ? startClusterSweeper({ prisma, hosts: sandboxHosts })
-    : undefined;
-  shutdown.signal.addEventListener("abort", () => stopClusterSweeper?.(), { once: true });
   const { messaging, installations: messagingInstallations } = configuredMessaging({
     prisma,
     secrets,
@@ -309,6 +304,9 @@ async function main() {
             executor.notifyRoutineRetryAttemptsExhausted(runId),
           ),
       reconcileHomeStorage: homeStorageSweeper(home),
+      reconcileSandboxHosts: sandboxHosts
+        ? () => reconcileSandboxHosts({ prisma, hosts: sandboxHosts })
+        : undefined,
       reconcileDeadJobs: inMemoryJobs ? undefined : createDeadJobPruner(pool),
     },
     { messagingDelivery, teamChat },

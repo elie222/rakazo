@@ -2591,7 +2591,6 @@ model SandboxHost {
   supervisorUrl String
   /// The supervisor's bearer token, encrypted with the deployment key.
   tokenCipher   String
-  labels        Json       @default("{}")
   /// unknown | healthy | unavailable
   status        String     @default("unknown")
   statusAt      DateTime?
@@ -2644,8 +2643,6 @@ model ClusterEvent {
   runId        String?
   facts        Json     @default("{}")
 
-  @@index([computerId, seq])
-  @@index([botId, seq])
   @@map("cluster_events")
 }
 

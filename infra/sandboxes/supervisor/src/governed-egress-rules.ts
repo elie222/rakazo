@@ -33,8 +33,6 @@ export const GOVERNED_CHAIN = "RAKAZO-GOVERNED";
 export const GOVERNED_INPUT_CHAIN = "RAKAZO-GOVERNED-IN";
 export const COMPUTER_CHAIN_PREFIX = "RKZ-";
 const BRIDGE_PREFIX = "rakazo-c";
-/** Public resolvers governed computers ask when SANDBOX_COMPUTER_DNS names none. */
-export const GOVERNED_DEFAULT_DNS = ["1.1.1.1", "1.0.0.1"];
 
 const MAX_ADDRESSES_PER_NAME = 16;
 
@@ -66,16 +64,11 @@ export function iptablesDatestop(expiresAt: Date) {
   return expiresAt.toISOString().slice(0, 19);
 }
 
-function portMatch(destination: EgressDestination): string[] {
-  const protocol = destination.protocol ?? (destination.ports?.length ? "tcp" : "any");
-  const protocols = protocol === "any" && destination.ports?.length ? ["tcp", "udp"] : [protocol];
-  return protocols.map((proto) => {
-    const parts: string[] = [];
-    if (proto !== "any") parts.push(`-p ${proto}`);
-    if (destination.ports?.length)
-      parts.push(`-m multiport --dports ${[...new Set(destination.ports)].join(",")}`);
-    return parts.join(" ");
-  });
+/** Ports open TCP to them; a destination without ports is open on every protocol. */
+function portMatch(destination: EgressDestination) {
+  return destination.ports?.length
+    ? ` -p tcp -m multiport --dports ${[...new Set(destination.ports)].join(",")}`
+    : "";
 }
 
 export interface ComputerChainRules {
@@ -119,8 +112,7 @@ export function computerChainRules(
       if (parsed.kind === "name") usesNames = true;
       for (const cidr of cidrs) {
         addresses.add(cidr);
-        for (const match of portMatch(destination))
-          lines.push(`-A ${chain} -d ${cidr}${match ? ` ${match}` : ""} ${tail}`);
+        lines.push(`-A ${chain} -d ${cidr}${portMatch(destination)} ${tail}`);
       }
     }
     if (grant.dns || usesNames) {
@@ -146,7 +138,7 @@ export function governedBaseRules(computerChains: readonly string[]) {
       .sort()
       .map((chain) => `-A ${GOVERNED_CHAIN} -i ${bridgeForComputerChain(chain)} -j ${chain}`),
     `-A ${GOVERNED_CHAIN} -i ${BRIDGE_PREFIX}+ -j DROP`,
-    `-A ${GOVERNED_INPUT_CHAIN} -i ${BRIDGE_PREFIX}+ -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT`,
+    `-A ${GOVERNED_INPUT_CHAIN} -i ${BRIDGE_PREFIX}+ -m conntrack --ctstate ESTABLISHED,RELATED --ctdir REPLY -j ACCEPT`,
     // The same grants open the host's own addresses: a service on the host is a destination too.
     ...[...computerChains]
       .sort()

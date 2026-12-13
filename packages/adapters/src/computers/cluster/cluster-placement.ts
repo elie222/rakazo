@@ -1,10 +1,10 @@
 import type { SandboxProvider } from "@rakazo/adapter-kit";
-import { createAdapterContext } from "@rakazo/adapter-kit";
 import { ACTIVE_RUN_STATUSES, ClientError, computerUsingRuns, stoppedComputer } from "@rakazo/core";
 import type { Computer, PrismaClient } from "@rakazo/db";
 import { computerScopeKey, ensureComputerRecord, runAsSystem } from "@rakazo/db";
+import { bestEffort } from "@rakazo/logging";
 import { toComputerRef } from "../screens/computer-support.js";
-import { recordClusterEvent } from "./cluster-events.js";
+import { clusterContext, recordClusterEvent } from "./cluster-events.js";
 import { CLUSTER_KIND } from "./cluster-sandbox.js";
 import type { SandboxHostClients } from "./sandbox-hosts.js";
 import { findSandboxHost } from "./sandbox-hosts.js";
@@ -30,15 +30,22 @@ async function assertIdle(prisma: PrismaClient, botId: string) {
   if (active) throw new ClientError("CONFLICT", "The bot is working; stop it first.");
 }
 
-/** Deletes a computer's machine wherever it runs now, so it can start afresh elsewhere. */
-async function releaseMachine(deps: PlacementDeps, computer: Computer) {
-  if (!computer.providerRef) return;
-  const context = createAdapterContext(
-    { userId: computer.userId, spaceId: computer.spaceId },
-    "",
-    "computer.placement",
+/**
+ * Deletes a computer's machine wherever it runs now, so it can start afresh elsewhere. A machine
+ * on a host that is down is left there: moving off a dead host is when placement matters most.
+ */
+async function releaseMachine(deps: PlacementDeps, computer: Computer, hostDown: boolean) {
+  if (!computer.providerRef) return false;
+  const destroying = deps.sandbox.destroy(
+    toComputerRef(computer),
+    clusterContext(computer, "computer.placement"),
   );
-  await deps.sandbox.destroy(toComputerRef(computer), context);
+  if (!hostDown) {
+    await destroying;
+    return false;
+  }
+  await bestEffort("delete a computer on a host that is down", destroying);
+  return true;
 }
 
 export async function placeBot(
@@ -78,7 +85,9 @@ export async function placeBot(
     const previousHost = own?.hostId
       ? await deps.prisma.sandboxHost.findUnique({ where: { id: own.hostId } })
       : null;
-    if (own) await releaseMachine(deps, own);
+    const leftBehind = own
+      ? await releaseMachine(deps, own, previousHost?.status === "unavailable")
+      : false;
     const computer = await deps.prisma.$transaction(async (tx) => {
       const record =
         own ??
@@ -115,15 +124,14 @@ export async function placeBot(
       botId: bot.id,
       computerId: computer.id,
       actor: input.actor,
-      detail: {
+      facts: {
         from: previousHost?.name ?? (current ? `${current.scope}:${current.kind}` : null),
+        ...(leftBehind ? { leftOnHost: own?.providerRef } : {}),
       },
     });
     return { computerId: computer.id, changed: true };
   });
 }
-
-type PlacementState = "running" | "stopped" | "booting" | "unavailable" | string;
 
 interface PlacementView {
   botId: string;
@@ -132,8 +140,7 @@ interface PlacementView {
   hostStatus: string;
   computerId: string;
   providerRef: string | null;
-  /** The row's state, or `unavailable` while its host is down; with `live`, what the host says. */
-  state: PlacementState;
+  state: string;
   egressIp: string | null;
   egressIpAt: Date | null;
   liveGrants: number;
@@ -160,17 +167,11 @@ export async function listPlacements(
   return Promise.all(
     computers.map(async (computer) => {
       const bot = computer.bots[0];
-      let state: PlacementState =
-        computer.host!.status === "unavailable" ? "unavailable" : computer.state;
+      let state = computer.host!.status === "unavailable" ? "unavailable" : computer.state;
       if (options.live && state !== "unavailable" && computer.providerRef) {
         const provider = await deps.hosts.forHost(computer.host!);
-        const context = createAdapterContext(
-          { userId: computer.userId, spaceId: computer.spaceId },
-          "",
-          "cluster.status",
-        );
         state = await provider
-          .isRunning(toComputerRef(computer), context)
+          .isRunning(toComputerRef(computer), clusterContext(computer, "cluster.status"))
           .then((running) => (running ? "running" : "stopped"))
           .catch(() => "unavailable");
       }
