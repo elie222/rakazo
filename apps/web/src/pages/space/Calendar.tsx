@@ -474,6 +474,15 @@ function CreateCalendarEntryDialog({
   const [endsAt, setEndsAt] = useState("");
   const [notes, setNotes] = useState("");
 
+  useEffect(() => {
+    if (!open) return;
+    setTitle("");
+    setAllDay(false);
+    setStartsAt(toLocalDateTimeInput(new Date().toISOString()));
+    setEndsAt("");
+    setNotes("");
+  }, [open]);
+
   const create = useSave({
     save: async (_: undefined, client) => {
       const startIso = parseLocalInputToIso(startsAt, allDay);
@@ -492,8 +501,6 @@ function CreateCalendarEntryDialog({
     failed: t`Could not create entry`,
     onSaved: () => {
       toast.success(t`Saved`);
-      setTitle("");
-      setNotes("");
       onOpenChange(false);
       onSaved();
     },
