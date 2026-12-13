@@ -9,10 +9,11 @@ import {
   screenNetworkMode,
 } from "./context.js";
 import { EgressNotEnforced, verifyRestrictedEgress } from "./egress-probe.js";
+import { ensureGovernedBase } from "./governed-egress.js";
 
 // `auto` starts open and becomes restricted once the probe shows the host rules are in place.
 export let computerEgressMode: ComputerEgressMode =
-  computerEgressSetting === "restricted" ? "restricted" : "open";
+  computerEgressSetting === "auto" ? "open" : computerEgressSetting;
 // Enforcement is host-side (DOCKER-USER/INPUT on rakazo-c* bridges); the flag only
 // names the interfaces. Refuse restricted computers until a probe shows the host
 // rules are in place. Only success is cached, so installing the rules needs no restart.
@@ -33,6 +34,10 @@ export async function ensureComputerEgress() {
     throw error;
   }
   if (!needsCheck) return;
+  if (computerEgressSetting === "governed") {
+    await ensureGovernedBase();
+    return;
+  }
 
   if (!egressAttempt) {
     egressCheck = "pending";
@@ -64,6 +69,9 @@ export function computerEgressReport() {
   const rules = "Run infra/compose/restrict-computer-egress.sh on a supported Docker host.";
   if (screenNetworkMode === "internal") {
     return `${setting}Computers use a shared network. Per-computer egress is not verified.\n`;
+  }
+  if (computerEgressSetting === "governed") {
+    return `${setting}Governed egress. Computers reach only destinations their control plane grants.\n`;
   }
   if (computerEgressSetting === "open") {
     return `${setting}Open egress. Computers may reach the host, LAN and cloud metadata.\n`;

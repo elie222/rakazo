@@ -1,0 +1,59 @@
+# A sandbox host: a machine that runs computers for a Rakazo control plane elsewhere.
+# It holds only its own supervisor token and the computer image: no database, no model or
+# provider keys. See docs/self-host-sandbox-hosts.md.
+#
+#   docker compose -f docker-compose.sandbox-host.yml --env-file sandbox-host.env up -d
+#
+# The supervisor and the egress gate use the host network. The supervisor listens only on
+# SANDBOX_HOST_ADDRESS, which must be a private address (a tailnet or LAN address) that the
+# control plane can reach; computers' screens are published on the same address.
+name: rakazo-sandbox-host
+
+services:
+  supervisor:
+    image: ${RAKAZO_SUPERVISOR_IMAGE:-rakazo/supervisor:local}
+    build:
+      context: ../..
+      dockerfile: infra/sandboxes/supervisor/Dockerfile
+    network_mode: host
+    environment:
+      DATA_DIR: /data
+      SUPERVISOR_HOST: ${SANDBOX_HOST_ADDRESS:?Set SANDBOX_HOST_ADDRESS to this host's private address}
+      SUPERVISOR_PORT: ${SANDBOX_HOST_PORT:-7091}
+      DOCKER_SOCKET: /var/run/docker.sock
+      SANDBOX_SUPERVISOR_TOKEN: ${SANDBOX_SUPERVISOR_TOKEN:?Set SANDBOX_SUPERVISOR_TOKEN}
+      SANDBOX_SCREEN_NETWORK: published
+      SANDBOX_SCREEN_BIND: ${SANDBOX_HOST_ADDRESS}
+      SANDBOX_SCREEN_HOST: ${SANDBOX_HOST_ADDRESS}
+      SANDBOX_COMPUTER_EGRESS: governed
+      SANDBOX_COMPUTER_HOMES: volume
+      SANDBOX_COMPUTER_DNS: ${SANDBOX_COMPUTER_DNS:-}
+      SANDBOX_COMPUTER_SUBNETS: ${SANDBOX_COMPUTER_SUBNETS:-}
+      RAKAZO_COMPUTER_IMAGE: ${RAKAZO_COMPUTER_IMAGE:-ghcr.io/elie222/rakazo/computer:latest}
+      RAKAZO_COMPUTER_MEMORY: ${RAKAZO_COMPUTER_MEMORY:-2g}
+      RAKAZO_COMPUTER_SWAP: ${RAKAZO_COMPUTER_SWAP:-0}
+      RAKAZO_COMPUTER_CPUS: ${RAKAZO_COMPUTER_CPUS:-2}
+      RAKAZO_COMPUTER_PIDS_LIMIT: ${RAKAZO_COMPUTER_PIDS_LIMIT:-2048}
+      SANDBOX_COMMAND_TIMEOUT_MS: ${SANDBOX_COMMAND_TIMEOUT_MS:-300000}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - data:/data
+    depends_on:
+      - egress-gate
+    restart: unless-stopped
+
+  egress-gate:
+    image: ${RAKAZO_EGRESS_GATE_IMAGE:-rakazo/egress-gate:local}
+    build:
+      context: ../sandboxes/egress-gate
+    network_mode: host
+    cap_drop: [ALL]
+    cap_add: [NET_ADMIN, NET_RAW]
+    init: true
+    read_only: true
+    tmpfs: [/run]
+    restart: unless-stopped
+
+volumes:
+  data:

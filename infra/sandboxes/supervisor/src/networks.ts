@@ -416,7 +416,7 @@ export async function ensureBotNetwork(botId: string, owner: string) {
     ).catch(async (error) => {
       // Existing networks and concurrent provision requests are both safe.
       if (!/already exists/i.test(String(error))) throw error;
-      if (computerEgressMode === "restricted") {
+      if (computerEgressMode !== "open") {
         await rekeyRestrictedBotNetwork(computerNetworkNameFor(botId), botId, owner);
       }
     });

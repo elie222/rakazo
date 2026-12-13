@@ -26,6 +26,7 @@ import {
   computerComputeGpusMatch,
   computerDnsMatches,
   computerHomeStorage,
+  computerHomeVolumeFor,
   computerMountsMatch,
   computerNetworkNameFor,
   computerNetworkOwnerFor,
@@ -45,6 +46,7 @@ import {
   computerComputeGpus,
   computerDns,
   computerGpu,
+  computerHomes,
   computerMounts,
   controlViaLoopback,
   dataDir,
@@ -60,6 +62,13 @@ import {
   runContainerCommand,
   writeContainerFile,
 } from "./exec.js";
+import {
+  ensureComputerEgressChain,
+  readComputerEgress,
+  removeComputerEgress,
+  setComputerEgress,
+} from "./governed-egress.js";
+import { egressPolicySchema } from "./governed-egress-rules.js";
 import { assertComputerHomeWritable } from "./home-ownership.js";
 import {
   assertBotHomePath,
@@ -171,6 +180,8 @@ app.post("/computers", async (c) => {
     });
     return await withBotLifecycleLock(body.botId, async () => {
       await ensureComputerEgress();
+      // Before anything can start: a governed computer with no chain yet gets one that denies all.
+      if (computerEgressMode === "governed") await ensureComputerEgressChain(body.botId);
       // Docker resolves the render node anew on every start, so check it again now.
       const gpu = computerGpu && resolveComputerGpu();
       const runtimeInfo = await inspectSupervisorContainer();
@@ -182,19 +193,25 @@ app.post("/computers", async (c) => {
       const networkMode = computerNetworkName(body.botId, runtimeInfo);
       const networkOwner = computerNetworkOwnerFor(dataDir, runtimeInfo);
       const serviceHomePath = path.resolve(body.homePath);
-      assertBotHomePath(serviceHomePath, body.botId);
       const hostUid = process.getuid?.();
       const hostGid = process.getgid?.();
-      // The API normally creates the home. A non-root standalone supervisor may
-      // do so as the same user, but a root supervisor must never create or chown
-      // user-controlled paths at runtime; Compose data-init handles legacy data.
-      if (hostUid !== 0) await mkdir(serviceHomePath, { recursive: true });
-      const storage = await computerHomeStorage(
-        serviceHomePath,
-        dataDir,
-        runtimeInfo,
-        async () => (await docker.version()).ApiVersion,
-      );
+      const volumeHome = computerHomes === "volume";
+      if (!volumeHome) {
+        assertBotHomePath(serviceHomePath, body.botId);
+        // The API normally creates the home. A non-root standalone supervisor may
+        // do so as the same user, but a root supervisor must never create or chown
+        // user-controlled paths at runtime; Compose data-init handles legacy data.
+        if (hostUid !== 0) await mkdir(serviceHomePath, { recursive: true });
+      }
+      // A volume home lives only on this host; the API's path names nothing here.
+      const storage = volumeHome
+        ? { homePath: "", homeVolume: { name: computerHomeVolumeFor(body.botId), subpath: "" } }
+        : await computerHomeStorage(
+            serviceHomePath,
+            dataDir,
+            runtimeInfo,
+            async () => (await docker.version()).ApiVersion,
+          );
       const computerUser = runtimeInfo ? COMPUTER_USER : hostComputerUser(hostUid, hostGid);
       const existing = await findBotContainer(body.botId, body.spaceId);
       if (existing) {
@@ -208,7 +225,7 @@ app.post("/computers", async (c) => {
           networkMode === computerNetworkNameFor(body.botId) ? networkMode : undefined;
         let endpoint = botNetwork ? info.NetworkSettings?.Networks?.[botNetwork] : undefined;
         let botNetworkInfo =
-          botNetwork && (computerEgressMode === "restricted" || !info.State.Running)
+          botNetwork && (computerEgressMode !== "open" || !info.State.Running)
             ? await inspectNetworkIfPresent(botNetwork)
             : undefined;
         // An IPv4-only network left by the daemon fallback outlives a crash (no
@@ -218,7 +235,7 @@ app.post("/computers", async (c) => {
         // IPv4 create per resume.
         let recreateForIpv6 = false;
         if (
-          computerEgressMode !== "restricted" &&
+          computerEgressMode === "open" &&
           botNetwork &&
           endpoint &&
           !info.State.Running &&
@@ -250,7 +267,7 @@ app.post("/computers", async (c) => {
         const restrictedBridgeOk =
           !botNetwork ||
           reconnect ||
-          computerEgressMode !== "restricted" ||
+          computerEgressMode === "open" ||
           botNetworkInfo?.Options?.["com.docker.network.bridge.name"] ===
             computerBridgeNameFor(body.botId);
         if (
@@ -320,7 +337,8 @@ app.post("/computers", async (c) => {
           runtimeInfo || hostUid === undefined || hostGid === undefined || hostUid === 0
             ? COMPUTER_GID
             : hostGid;
-        await assertComputerHomeWritable(serviceHomePath, effectiveUid, effectiveGid);
+        if (!volumeHome)
+          await assertComputerHomeWritable(serviceHomePath, effectiveUid, effectiveGid);
         const name = containerNameFor(body.botId);
         const createdNetwork =
           screenNetworkMode === "internal"
@@ -1175,6 +1193,50 @@ async function stopOrKill(container: Docker.Container): Promise<void> {
   }
 }
 
+/**
+ * A governed computer's grants (governed-egress.ts). PUT replaces them all, so the control plane
+ * can resend its whole policy after a restart; an empty list closes the computer off again.
+ */
+app.put("/computers/:id/egress", async (c) => {
+  const id = c.req.param("id");
+  const { botId, spaceId } = identityHeaders(c);
+  if (computerEgressMode !== "governed")
+    return c.json({ error: "egress is not governed on this host" }, 409);
+  try {
+    if (!botId) throw new ComputerIdentityError("missing computer identity");
+    const { grants } = egressPolicySchema.parse(await c.req.json());
+    await managedContainer(id, botId, spaceId);
+    return c.json(await setComputerEgress(botId, grants));
+  } catch (error) {
+    if (error instanceof z.ZodError) return c.json({ error: "invalid egress policy" }, 400);
+    if (error instanceof ComputerIdentityError)
+      return c.json({ error: "invalid computer identity" }, 403);
+    if ((error as { statusCode?: number })?.statusCode === 404)
+      return c.json({ error: "computer not found" }, 404);
+    logRequestFailure(error);
+    return c.json({ error: "egress policy failed to apply" }, 500);
+  }
+});
+
+app.get("/computers/:id/egress", async (c) => {
+  const id = c.req.param("id");
+  const { botId, spaceId } = identityHeaders(c);
+  if (computerEgressMode !== "governed")
+    return c.json({ error: "egress is not governed on this host" }, 409);
+  try {
+    if (!botId) throw new ComputerIdentityError("missing computer identity");
+    await managedContainer(id, botId, spaceId);
+    return c.json(await readComputerEgress(botId));
+  } catch (error) {
+    if (error instanceof ComputerIdentityError)
+      return c.json({ error: "invalid computer identity" }, 403);
+    if ((error as { statusCode?: number })?.statusCode === 404)
+      return c.json({ error: "computer not found" }, 404);
+    logRequestFailure(error);
+    return c.json({ error: "egress policy failed to read" }, 500);
+  }
+});
+
 app.post("/computers/:id/stop", async (c) => {
   const id = c.req.param("id");
   const { botId, spaceId } = identityHeaders(c);
@@ -1240,6 +1302,15 @@ app.delete("/computers/:id", async (c) => {
       });
       if (screenNetworkMode !== "internal") {
         await removeBotNetwork(botId);
+      }
+      if (computerEgressMode === "governed") await removeComputerEgress(botId);
+      if (computerHomes === "volume") {
+        await docker
+          .getVolume(computerHomeVolumeFor(botId))
+          .remove()
+          .catch((error) => {
+            if ((error as { statusCode?: number })?.statusCode !== 404) throw error;
+          });
       }
       return c.json({ ok: true });
     });

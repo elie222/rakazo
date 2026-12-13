@@ -6,6 +6,7 @@ import { createRootLogger } from "@rakazo/logging/axiom";
 import { computerResourceLimits } from "./computer-spec.js";
 import { computerEgressSetting, screenNetworkMode } from "./context.js";
 import { ensureComputerEgress } from "./egress.js";
+import { watchGovernedNames } from "./governed-egress.js";
 import { reclaimIdleComputerNetworks, watchWebPeerStarts } from "./networks.js";
 import { supervisorApp } from "./routes.js";
 
@@ -23,6 +24,7 @@ async function startSupervisor() {
       logger.error("computer egress probe failed", error),
     );
   }
+  if (computerEgressSetting === "governed") watchGovernedNames();
   void reclaimIdleComputerNetworks().catch((error) => {
     logger.error("computer network reclaim failed", error);
   });
