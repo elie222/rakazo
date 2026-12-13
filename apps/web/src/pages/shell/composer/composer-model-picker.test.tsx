@@ -98,7 +98,7 @@ describe("ComposerModelPicker", () => {
     );
     await vi.waitFor(() => {
       const option = document.querySelector('[role="option"][aria-label^="Fast"]');
-      expect(option?.getAttribute("aria-label")).toBe(`Fast (${name})`);
+      expect(option?.getAttribute("aria-label")).toBe(`Fast (${name}), Space default`);
     });
   });
 

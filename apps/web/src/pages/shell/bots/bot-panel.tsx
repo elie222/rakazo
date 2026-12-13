@@ -305,6 +305,7 @@ export function BotSettings({
     selectedModel,
     shownKey,
     choices: modelChoices,
+    spaceDefaultKey,
     thinkingLevels: thinkingOptions,
     defaultThinkingLevel,
     pickedModelKey,
@@ -739,6 +740,7 @@ export function BotSettings({
                 locked={lockedModelLabel}
                 choices={modelChoices}
                 value={shownKey}
+                defaultKey={spaceDefaultKey}
                 onModelChange={(key) => {
                   const picked = pickedModelKey(key);
                   if (picked === undefined) return;

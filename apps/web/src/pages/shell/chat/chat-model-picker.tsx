@@ -8,6 +8,7 @@ import {
   modelMark,
 } from "@rakazo/core";
 import {
+  Badge,
   Command,
   CommandEmpty,
   CommandGroup,
@@ -36,6 +37,7 @@ export function ChatModelPicker({
   choices,
   value,
   onChange,
+  defaultKey,
   compact = false,
   selectedLabel,
   mark,
@@ -53,6 +55,8 @@ export function ChatModelPicker({
   choices: readonly ChatModelChoice[];
   value: string;
   onChange: (key: string) => void;
+  /** The Space default's model, listed first under its name and connection and labeled as the default. */
+  defaultKey?: string;
   compact?: boolean;
   /** What the button calls the selected choice, when that differs from its row in the list. */
   selectedLabel?: string;
@@ -85,8 +89,13 @@ export function ChatModelPicker({
   // Older versions of each model wait behind Show more, one provider at a time.
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
   const sections = useMemo(
-    () => collapseOlderModels(groupModelChoices(visible, ""), value, expanded),
-    [visible, value, expanded],
+    () =>
+      collapseOlderModels(
+        groupModelChoices(defaultFirst(visible, defaultKey), ""),
+        value,
+        expanded,
+      ),
+    [visible, value, expanded, defaultKey],
   );
   const selected = choices.find((choice) => choice.key === value);
   const textOnly = selected?.images === false;
@@ -197,7 +206,11 @@ export function ChatModelPicker({
                   {section.data.map((choice) => (
                     <CommandItem
                       key={choice.key}
-                      aria-label={choice.label}
+                      aria-label={
+                        choice.key === defaultKey
+                          ? t`${choice.title ?? choice.label}, Space default`
+                          : choice.label
+                      }
                       value={choice.key}
                       data-checked={choice.key === value}
                       aria-describedby={choice.images === false ? imagesHintId : undefined}
@@ -206,9 +219,16 @@ export function ChatModelPicker({
                         if (!staysOpen?.(choice.key)) openChange(false);
                       }}
                     >
-                      <span className="min-w-0 flex-1 truncate">
+                      <span
+                        className={`min-w-0 flex-1 ${choice.key === defaultKey ? "break-words" : "truncate"}`}
+                      >
                         {choice.title ?? choice.label}
                       </span>
+                      {choice.key === defaultKey ? (
+                        <Badge variant="secondary" className="shrink-0">
+                          {t`Space default`}
+                        </Badge>
+                      ) : null}
                       {choice.images === false ? (
                         <span className="shrink-0 text-muted-foreground">
                           <TextOnlyMark />
@@ -252,6 +272,25 @@ export function ChatModelPicker({
       ) : null}
     </Popover>
   );
+}
+
+/** The choices with the Space default's moved ahead of the rest, ahead of a disconnected pinned model too. */
+function defaultFirst(choices: readonly ChatModelChoice[], defaultKey: string | undefined) {
+  const index = defaultKey ? choices.findIndex((choice) => choice.key === defaultKey) : -1;
+  if (index < 0) return choices;
+  return [asDefault(choices[index]!), ...choices.filter((_, other) => other !== index)];
+}
+
+/**
+ * The Space default's row, out of its connection's section and first in the list: its model's
+ * name with the account it runs on ("Claude Haiku 5.5 (Personal)"), or the connection's name
+ * when the connection has no account label.
+ */
+function asDefault(choice: ChatModelChoice): ChatModelChoice {
+  const name = choice.title ?? choice.modelLabel?.replace(/^[^:]+: /, "") ?? choice.label;
+  const connection = choice.providerLabel;
+  const account = connection?.match(/\(([^)]+)\)$/)?.[1] ?? connection;
+  return { ...choice, providerLabel: undefined, title: account ? `${name} (${account})` : name };
 }
 
 /** A provider section's maker, when its models share one. */

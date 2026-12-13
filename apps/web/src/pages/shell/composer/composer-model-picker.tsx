@@ -92,6 +92,7 @@ export function ComposerModelPicker({
     selectedName,
     selectedMark,
     choices,
+    spaceDefaultKey,
     thinkingLevels,
     defaultThinkingLevel,
     pickedModelKey,
@@ -138,6 +139,7 @@ export function ComposerModelPicker({
       compact
       choices={choices}
       value={shownKey}
+      defaultKey={spaceDefaultKey}
       // The button names the model alone; the list keeps each row's full name.
       selectedLabel={selectedName}
       mark={selectedMark}
