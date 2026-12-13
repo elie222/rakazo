@@ -1,13 +1,15 @@
 import { t } from "@lingui/core/macro";
 import { Trans } from "@lingui/react/macro";
 import type { BotAvatarSet } from "@rakazo/contracts";
-import { resolveBotAvatarSet } from "@rakazo/contracts";
+import { parseWardrobe } from "@rakazo/contracts";
 import {
   botLookState,
   botLookWithColor,
   botLookWithShape,
   SHIPPED_BOT_AVATAR_SHAPE_KEYS,
+  wardrobeChoices,
 } from "@rakazo/core";
+import { avatarLabel } from "@rakazo/i18n/avatar-label";
 import {
   BOT_COLORS,
   BotAvatar,
@@ -28,6 +30,7 @@ import { Button } from "@rakazo/ui-web/components/ui/button";
 import { Check, Pencil, Sparkles, Upload, X } from "lucide-react";
 import type { ClipboardEvent, DragEvent } from "react";
 import { useRef, useState } from "react";
+import { AvatarPackPicker } from "./avatar-pack-picker";
 
 /**
  * The shape grid and color row for a bot's look. With `organicIdentities`, the grid also offers
@@ -60,22 +63,59 @@ export function BotLookPicker({
     <div className="space-y-4">
       {/* Only one bot's own editor overrides the account's set; a new bot takes the default. */}
       {onAvatarSetChange ? (
-        <Tabs
-          value={avatarSet}
-          onValueChange={(next) =>
-            onAvatarSetChange(resolveBotAvatarSet(next), defaultBotAvatarValue(value))
-          }
-        >
-          <TabsList className="w-full" aria-label={t`Icon set`}>
-            <TabsTrigger value="organic" className="flex-1">
-              <Trans>Original</Trans>
-            </TabsTrigger>
-            <TabsTrigger value="rakazo" className="flex-1">
-              <Trans>Rakazo</Trans>
-            </TabsTrigger>
-          </TabsList>
-        </Tabs>
+        <div className="flex items-center justify-between text-label">
+          <Trans>Icon set</Trans>
+          <AvatarPackPicker
+            label={t`Icon set`}
+            value={avatarSet}
+            onChange={(next) =>
+              onAvatarSetChange(next, parseWardrobe(value) ? value : defaultBotAvatarValue(value))
+            }
+          />
+        </div>
       ) : null}
+      {wardrobeChoices(avatarSet, value, identity ?? "").map(({ key, items }) => (
+        <div key={key}>
+          <div className="mb-1 text-caption font-medium tracking-wider text-muted-foreground uppercase">
+            {avatarLabel(key)}
+          </div>
+          <div className="grid grid-cols-7 gap-1">
+            {items.map((option) => (
+              <button
+                key={option.item}
+                type="button"
+                title={avatarLabel(option.item)}
+                aria-label={
+                  option.item === "none"
+                    ? key === "hat"
+                      ? t`No headwear`
+                      : t`No accessory`
+                    : avatarLabel(option.item)
+                }
+                aria-pressed={option.selected}
+                className="grid aspect-square place-items-center rounded-lg bg-secondary/50 hover:bg-accent aria-pressed:bg-secondary aria-pressed:ring-1 aria-pressed:ring-foreground"
+                onClick={() => onChange(option.value)}
+              >
+                {option.art ? (
+                  <img
+                    width={33}
+                    height={33}
+                    alt=""
+                    src={`data:image/svg+xml,${encodeURIComponent(option.art)}`}
+                  />
+                ) : (
+                  <BotAvatar
+                    identity={identity}
+                    avatarSet={avatarSet}
+                    color={option.value}
+                    size={32}
+                  />
+                )}
+              </button>
+            ))}
+          </div>
+        </div>
+      ))}
       {avatarSet === "organic" ? (
         <div>
           {organicIdentities ? null : (
@@ -263,7 +303,7 @@ export function AvatarStudioPopover({
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent
           showCloseButton={false}
-          className="w-[360px] max-w-full gap-4 rounded-3xl p-5 sm:max-w-[360px]"
+          className="max-h-[90dvh] overflow-y-auto w-[380px] max-w-full gap-4 rounded-3xl p-5 sm:max-w-[380px]"
           data-testid="avatar-studio"
         >
           <DialogHeader className="flex-row items-center justify-between space-y-0">
@@ -289,7 +329,7 @@ export function AvatarStudioPopover({
             <BotAvatar
               color={value}
               identity={identity}
-              size={78}
+              size={92}
               status={status}
               avatarSet={avatarSet}
             />

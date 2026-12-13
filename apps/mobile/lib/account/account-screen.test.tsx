@@ -173,6 +173,7 @@ vi.mock("react-native-safe-area-context", () => ({
 }));
 vi.mock("../api/roster-signals", () => ({ useLiveStream: vi.fn() }));
 vi.mock("../../components/ui/app-mark", () => ({ AppMark: () => null }));
+vi.mock("../../components/bots/bot-avatar", () => ({ BotAvatar: () => null }));
 vi.mock("../../components/native/native-symbol", () => ({ NativeSymbol: () => null }));
 vi.mock("../../components/native/native-action-button", () => ({
   NativeActionButton: ({
@@ -526,53 +527,50 @@ function holdPreferenceSave() {
   return { saving, reads };
 }
 
-function botStyleButton(screen: HTMLElement, label: string) {
-  const picker = screen.querySelector('[aria-label="Bot style"]')!;
-  return Array.from(picker.querySelectorAll("button")).find((node) => node.textContent === label)!;
+function botStyleButton(screen: HTMLElement) {
+  return screen.querySelector<HTMLButtonElement>('[aria-label="Bot style"] button')!;
 }
-
+async function pickStyle(screen: HTMLElement, label: string) {
+  await act(async () => botStyleButton(screen).click());
+  await act(async () =>
+    screen.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!.click(),
+  );
+}
 it("saves an Original choice even when the saved style is absent", async () => {
   const { screen } = await renderAccount(General);
-  const original = () => botStyleButton(screen, "Original");
-  expect(original().getAttribute("aria-pressed")).toBe("false");
+
   const { saving, reads } = holdPreferenceSave();
   const before = reads();
-  await act(async () => original().click());
+  await pickStyle(screen, "Original");
   expect(rpc).toHaveBeenCalledWith(
     "preferences/update",
     { botAvatarSet: "organic" },
     expect.anything(),
   );
-  expect(original().getAttribute("aria-pressed")).toBe("true");
-  expect(
-    screen.querySelector('[aria-label="Bot style"][data-disabled]')?.getAttribute("data-disabled"),
-  ).toBe("true");
+  expect(botStyleButton(screen).textContent).toContain("Original");
+  expect(String(botStyleButton(screen).disabled)).toBe("true");
   account.me = { ...account.me, botAvatarSet: "organic" };
   await act(async () => saving.resolve({}));
   await act(flush);
   expect(reads()).toBe(before + 1);
-  expect(original().getAttribute("aria-pressed")).toBe("true");
-  expect(
-    screen.querySelector('[aria-label="Bot style"][data-disabled]')?.getAttribute("data-disabled"),
-  ).toBe("false");
+  expect(botStyleButton(screen).textContent).toContain("Original");
+  expect(String(botStyleButton(screen).disabled)).toBe("false");
 });
 
 it("puts the bot style back and releases it when the save fails", async () => {
   account.me = { ...account.me, botAvatarSet: "rakazo" };
   const { screen } = await renderAccount(General);
   const { saving } = holdPreferenceSave();
-  await act(async () => botStyleButton(screen, "Original").click());
-  await act(async () => botStyleButton(screen, "Rakazo").click());
+  await pickStyle(screen, "Original");
+  await act(async () => botStyleButton(screen).click());
   expect(
     vi.mocked(rpc).mock.calls.filter(([method]) => method === "preferences/update"),
   ).toHaveLength(1);
   await act(async () => saving.reject(new Error("offline")));
   await act(flush);
   expect(Alert.alert).toHaveBeenCalledWith("Couldn't update bot style");
-  expect(botStyleButton(screen, "Rakazo").getAttribute("aria-pressed")).toBe("true");
-  expect(
-    screen.querySelector('[aria-label="Bot style"][data-disabled]')?.getAttribute("data-disabled"),
-  ).toBe("false");
+  expect(botStyleButton(screen).textContent).toContain("Rakazo");
+  expect(String(botStyleButton(screen).disabled)).toBe("false");
 });
 
 async function renderAccount(Screen: () => ReactNode = Account) {

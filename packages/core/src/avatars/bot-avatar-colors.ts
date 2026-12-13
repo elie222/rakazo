@@ -1,5 +1,5 @@
 import type { BotColorDef } from "@rakazo/contracts";
-import { BOT_COLOR_LIST, parseBotAvatarValue } from "@rakazo/contracts";
+import { BOT_COLOR_LIST, parseBotAvatarValue, parseWardrobe } from "@rakazo/contracts";
 
 /** Shared identity color for Avatar Studio reset/fallback (Executive Violet). */
 export const DEFAULT_BOT_AVATAR_COLOR = BOT_COLOR_LIST.find((color) => color.id === "violet")!.hex;
@@ -32,6 +32,7 @@ export function resolvePersonaColorDef(
   explicitColor?: string | null,
 ): BotColorDef {
   if (explicitColor) {
+    explicitColor = parseWardrobe(explicitColor)?.color ?? explicitColor;
     const clean = explicitColor.toLowerCase();
     const foundById = BOT_COLOR_LIST.find((c) => c.id === clean || c.name.toLowerCase() === clean);
     if (foundById) return foundById;

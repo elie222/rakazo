@@ -1,5 +1,5 @@
 import type { BotAvatarSet, BotColorDef } from "@rakazo/contracts";
-import { BOT_COLOR_LIST, BOT_COLORS, isBotAvatarFileUrl } from "@rakazo/contracts";
+import { BOT_COLOR_LIST, BOT_COLORS, isBotAvatarFileUrl, parseWardrobe } from "@rakazo/contracts";
 import type { AvatarEyes, LogoAvatarActivity } from "@rakazo/core";
 import {
   avatarEyeRects,
@@ -8,6 +8,7 @@ import {
   avatarSharedTimeMs,
   botEyeTone,
   DEFAULT_BOT_AVATAR_COLOR,
+  illustratedAvatar,
   isRunWorking,
   ORGANIC_AVATAR_EYES,
   ORGANIC_AVATAR_VIEWBOX,
@@ -68,7 +69,7 @@ export function parseBotAvatar(
       isImage: false,
     };
   }
-  return { color: rawColor, isImage: false };
+  return { color: parseWardrobe(rawColor)?.color ?? rawColor, isImage: false };
 }
 
 const AVATAR_HEX = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
@@ -111,21 +112,34 @@ export const BotAvatar = memo(function BotAvatar({
     [effectiveId, avatarColor],
   );
 
-  if (imageUrl && imageUrl !== failedImage) {
+  const portrait = useMemo(
+    () => illustratedAvatar(avatarSet, color, effectiveId, size >= 32),
+    [avatarSet, color, effectiveId, size],
+  );
+  if (portrait || (imageUrl && imageUrl !== failedImage)) {
     return (
       <div
         className={cn("rakazo-bot-avatar relative shrink-0 select-none", className)}
         data-working={isWorking}
         style={{ width: size, height: size }}
       >
-        <div className="rakazo-bot-avatar-picture relative flex h-full w-full items-center justify-center overflow-hidden rounded-full border border-border bg-secondary">
+        {portrait ? (
           <img
-            src={imageUrl}
             alt=""
-            className="h-full w-full object-cover"
-            onError={() => setFailedImage(imageUrl)}
+            width={size}
+            height={size}
+            src={`data:image/svg+xml,${encodeURIComponent(portrait)}`}
           />
-        </div>
+        ) : (
+          <div className="rakazo-bot-avatar-picture relative flex h-full w-full items-center justify-center overflow-hidden rounded-full border border-border bg-secondary">
+            <img
+              src={imageUrl}
+              alt=""
+              className="h-full w-full object-cover"
+              onError={() => setFailedImage(imageUrl)}
+            />
+          </div>
+        )}
         {isWorking ? (
           <svg
             className="rakazo-bot-avatar-ring rakazo-bot-avatar-ring-working absolute pointer-events-none"

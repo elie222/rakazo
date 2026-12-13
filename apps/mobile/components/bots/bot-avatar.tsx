@@ -17,6 +17,7 @@ import {
   avatarWorkingDot,
   botAvatarActivity,
   botEyeInk,
+  illustratedAvatar,
   isRunWorking,
   ORGANIC_AVATAR_EYES,
   ORGANIC_AVATAR_VIEWBOX,
@@ -33,7 +34,7 @@ import Animated, {
   useAnimatedStyle,
   useReducedMotion,
 } from "react-native-reanimated";
-import Svg, { G, Path, Rect } from "react-native-svg";
+import Svg, { G, Path, Rect, SvgXml } from "react-native-svg";
 import type { AvatarLife } from "../../lib/bots/avatar-life";
 import { useAvatarOnScreen, useLife, usePoke, useSettling } from "../../lib/bots/avatar-life";
 import { mobileBotAvatarPresentation } from "../../lib/bots/bot-avatar";
@@ -132,6 +133,17 @@ export interface BotAvatarProps {
 
 /** Missing set metadata deliberately preserves every existing avatar. */
 export const BotAvatar = memo(function BotAvatar(props: BotAvatarProps) {
+  const portrait = illustratedAvatar(props.avatarSet, props.color, props.identity || props.color);
+  if (portrait) {
+    const { size = 54, muted = false, status } = props;
+    return (
+      <View style={{ width: size, height: size }}>
+        <SvgXml xml={portrait} width={size} height={size} />
+        {isRunWorking(status) ? <WorkingDot size={size} muted={muted} /> : null}
+        {muted ? <MutedBadge size={size} /> : null}
+      </View>
+    );
+  }
   if (usesLogoAvatar(props)) {
     return <RakazoBotAvatar {...props} />;
   }

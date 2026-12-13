@@ -15,6 +15,7 @@ import {
   SHIPPED_BOT_AVATAR_VIEWBOX,
   shippedBotAvatarShapePath,
 } from "./bot-avatar-shapes.js";
+import { illustratedAvatar } from "./illustrated-avatar.js";
 import {
   LOGO_AVATAR_BODY_Y,
   LOGO_AVATAR_EYES,
@@ -31,6 +32,8 @@ export function notificationAvatarSource(bot: {
   avatarSet?: string | null;
 }): string {
   if (isBotAvatarFileUrl(bot.color)) return bot.color;
+  const portrait = illustratedAvatar(bot.avatarSet ?? undefined, bot.color, bot.id);
+  if (portrait) return `data:image/svg+xml,${encodeURIComponent(portrait)}`;
   const parsed = BotAvatarValueSchema.safeParse(bot.color).success
     ? parseBotAvatarValue(bot.color)
     : null;

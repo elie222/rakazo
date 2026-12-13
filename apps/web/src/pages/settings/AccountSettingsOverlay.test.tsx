@@ -607,9 +607,10 @@ it("keeps bot style available without a saved value and saves an explicit Origin
     });
     const picker = container.querySelector('[data-testid="bot-style-select"]');
     expect(picker).not.toBeNull();
-    const original = Array.from(picker!.querySelectorAll("button")).find(
-      (button) => button.textContent === "Original",
-    )!;
+    await act(async () => (picker as HTMLButtonElement).click());
+    const original = Array.from(
+      document.querySelectorAll<HTMLButtonElement>('[data-testid="avatar-packs"] button'),
+    ).find((button) => button.textContent === "Original")!;
     expect(original.getAttribute("aria-pressed")).toBe("false");
     await act(async () => original.click());
     expect(onChange).toHaveBeenCalledWith("organic");

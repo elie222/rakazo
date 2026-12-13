@@ -7,9 +7,12 @@ import {
   botLookWithColor,
   botLookWithShape,
   SHIPPED_BOT_AVATAR_SHAPE_KEYS,
+  wardrobeChoices,
 } from "@rakazo/core";
+import { avatarLabel } from "@rakazo/i18n/avatar-label";
 import type { ReactNode } from "react";
 import { Pressable, Text, View } from "react-native";
+import { SvgXml } from "react-native-svg";
 import { useMobileTokens } from "../../lib/native/native";
 import { BotAvatar } from "./bot-avatar";
 
@@ -41,6 +44,39 @@ export function BotLookPicker({
 
   return (
     <View style={{ gap: 20 }}>
+      {wardrobeChoices(avatarSet, value, identity ?? "").map(({ key, items }) => (
+        <View key={key}>
+          <Label>{avatarLabel(key)}</Label>
+          <View accessibilityRole="radiogroup" style={grid}>
+            {items.map((option) => (
+              <Choice
+                key={option.item}
+                label={
+                  option.item === "none"
+                    ? key === "hat"
+                      ? t`No headwear`
+                      : t`No accessory`
+                    : avatarLabel(option.item)
+                }
+                disabled={disabled}
+                selected={option.selected}
+                onPress={() => onChange(option.value)}
+              >
+                {option.art ? (
+                  <SvgXml xml={option.art} width={36} height={36} />
+                ) : (
+                  <BotAvatar
+                    identity={identity}
+                    color={option.value}
+                    avatarSet={avatarSet}
+                    size={36}
+                  />
+                )}
+              </Choice>
+            ))}
+          </View>
+        </View>
+      ))}
       {avatarSet === "organic" ? (
         <View>
           {labeled ? <Label>{t`Shape`}</Label> : null}
