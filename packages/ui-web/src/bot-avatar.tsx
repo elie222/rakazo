@@ -26,15 +26,7 @@ import {
   shippedBotAvatarShapePath,
 } from "@rakazo/core";
 import type { ComponentProps, CSSProperties } from "react";
-import {
-  lazy,
-  memo,
-  Suspense,
-  useLayoutEffect,
-  useMemo,
-  useState,
-  useSyncExternalStore,
-} from "react";
+import { lazy, memo, Suspense, useLayoutEffect, useMemo, useState } from "react";
 import { useBotAvatarActivity } from "./bot-avatar-activity.js";
 import { useAvatarGaze } from "./hooks/use-avatar-gaze.js";
 import { useAvatarMotionVisibility } from "./hooks/use-avatar-motion-visibility.js";
@@ -283,12 +275,7 @@ function MascotAvatar({
   isWorking: boolean;
   className?: string;
 }) {
-  const reducedMotion = useSyncExternalStore(
-    subscribeToReducedMotion,
-    reducedMotionSnapshot,
-    () => false,
-  );
-  const { ref, visible } = useAvatarMotionVisibility(!reducedMotion);
+  const { ref, visible, reducedMotion } = useAvatarMotionVisibility(true);
   // Like the logo set: an avatar too small to read as a face stays still.
   useAvatarGaze(ref, size >= 24 && !isWorking && visible && !reducedMotion, viewBoxWidth(viewBox));
   const morphMs = 4800 + (seed % 24) * 100;
@@ -394,18 +381,6 @@ function eyeFill(bodyHex: string): string {
   if (tone === "dark") return "fill-foreground dark:fill-background";
   if (tone === "light") return "fill-background dark:fill-foreground";
   return "fill-background";
-}
-
-const reducedMotionMedia = "(prefers-reduced-motion: reduce)";
-
-function reducedMotionSnapshot(): boolean {
-  return window.matchMedia(reducedMotionMedia).matches;
-}
-
-function subscribeToReducedMotion(onChange: () => void): () => void {
-  const media = window.matchMedia(reducedMotionMedia);
-  media.addEventListener("change", onChange);
-  return () => media.removeEventListener("change", onChange);
 }
 
 export function BotShapePreview({

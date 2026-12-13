@@ -66,6 +66,7 @@ import { PeerMessagesOverlay } from "./PeerMessagesOverlay";
 let scrollHeight: MockInstance<() => number>;
 let clientHeight: MockInstance<() => number>;
 beforeEach(() => {
+  document.documentElement.dataset.theme = "light";
   scrollHeight = vi.spyOn(HTMLElement.prototype, "scrollHeight", "get");
   clientHeight = vi.spyOn(HTMLElement.prototype, "clientHeight", "get");
 });
@@ -76,6 +77,7 @@ let queryClient: QueryClient | undefined;
 afterEach(() => {
   act(() => root?.unmount());
   queryClient?.clear();
+  delete document.documentElement.dataset.theme;
   document.body.innerHTML = "";
   api.messages.mockReset();
 });

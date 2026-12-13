@@ -2,6 +2,7 @@ import { useLingui } from "@lingui/react/macro";
 import { ChatMarkdown } from "@rakazo/chat-ui/native";
 import type { PeerConversation } from "@rakazo/core";
 import {
+  botNameColor,
   displayName,
   loadPeerHistory,
   newestPageCards,
@@ -54,6 +55,8 @@ export default function PeerChat() {
     botColor?: string;
     peerBotColor?: string;
   }>();
+  const botTint = botNameColor(params.botColor, tokens);
+  const peerTint = botNameColor(params.peerBotColor, tokens);
   const botId = params.botId ?? "";
   const peerBotId = params.peerBotId ?? "";
   const botName = displayName(params.botName, t`Bot`);
@@ -121,17 +124,11 @@ export default function PeerChat() {
           headerLeft: () => <SheetCloseButton onPress={() => router.back()} />,
           headerTitle: () => (
             <View style={styles.pill}>
-              <Text
-                numberOfLines={1}
-                style={[styles.name, { color: params.botColor ?? tokens.foreground }]}
-              >
+              <Text numberOfLines={1} style={[styles.name, { color: botTint }]}>
                 {botName}
               </Text>
               <Text style={styles.muted}>⇄</Text>
-              <Text
-                numberOfLines={1}
-                style={[styles.name, { color: params.peerBotColor ?? tokens.foreground }]}
-              >
+              <Text numberOfLines={1} style={[styles.name, { color: peerTint }]}>
                 {peerName}
               </Text>
             </View>
@@ -186,7 +183,7 @@ export default function PeerChat() {
                     style={[
                       styles.speaker,
                       {
-                        color: (sent ? params.botColor : params.peerBotColor) ?? tokens.foreground,
+                        color: sent ? botTint : peerTint,
                       },
                     ]}
                     numberOfLines={1}

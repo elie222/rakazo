@@ -2,12 +2,14 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import { ChatMarkdown } from "@rakazo/chat-ui/web";
 import type { BotAvatarSet } from "@rakazo/contracts";
 import {
+  botNameColor,
   loadPeerHistory,
   newestPageCards,
   pageCardSuperseded,
   peerConversations,
   resolvePersonaColorDef,
 } from "@rakazo/core";
+import { webTokensForAppearance } from "@rakazo/ui-tokens";
 import {
   BotAvatar,
   Button,
@@ -26,6 +28,7 @@ import { PageBlockCard } from "../../components/pages/PageBlockCard";
 import { WindowChrome } from "../../components/WindowChrome";
 import { TRANSCRIPT_CONTENT_PADDING } from "../../lib/chat/transcript-layout";
 import { transcriptIsNearEnd } from "../../lib/chat/transcript-scroll";
+import { useAppTheme } from "../../lib/pages/pages";
 import { desktopBridge, windowChromeKind } from "../../lib/platform/desktop";
 import { useSpaceQueries } from "../../lib/query/query";
 import { rpc } from "../../lib/query/rpc";
@@ -58,8 +61,9 @@ export function PeerMessagesOverlay({
   onClose: () => void;
 }) {
   const { t } = useLingui();
-  const botTint = resolvePersonaColorDef(botId, botColor).hex;
-  const peerTint = resolvePersonaColorDef(peerBotId, peerBotColor).hex;
+  const tokens = webTokensForAppearance(useAppTheme());
+  const botTint = botNameColor(resolvePersonaColorDef(botId, botColor).hex, tokens);
+  const peerTint = botNameColor(resolvePersonaColorDef(peerBotId, peerBotColor).hex, tokens);
   const desktop = desktopBridge();
   const chromeKind = windowChromeKind(desktop);
   const hasWindowChrome = chromeKind !== "none";
