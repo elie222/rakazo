@@ -303,7 +303,7 @@ export function Select({
           value={chosen ? current : placeholderValue}
           disabled={disabled === true}
           data-empty={!chosen || undefined}
-          aria-label={label ? undefined : placeholder}
+          aria-label={label ? undefined : (placeholder ?? `Select ${id}`)}
           onChange={(event) => onChange?.(event.target.value)}
         >
           {!chosen ? (
