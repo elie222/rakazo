@@ -267,6 +267,7 @@ describe("a turn started by a message that names nobody", () => {
       thread: { groupId: "group-1" },
       sourceMessageId: "message-user",
       sourceMessage: { blocks: [{ kind: "text", text: "Draft it, then fact-check it" }] },
+      steeringMessages: [{ messageId: "message-later" }],
     };
     setup.tx.run.findFirst.mockImplementation((async (args: { where: { id?: string } }) =>
       args.where.id === run.id
@@ -288,8 +289,10 @@ describe("a turn started by a message that names nobody", () => {
         where: expect.objectContaining({
           botId: "bot-b",
           OR: [
-            { sourceMessageId: "message-user" },
-            { steeringMessages: { some: { messageId: "message-user" } } },
+            { sourceMessageId: { in: ["message-user", "message-later"] } },
+            {
+              steeringMessages: { some: { messageId: { in: ["message-user", "message-later"] } } },
+            },
           ],
         }),
       }),

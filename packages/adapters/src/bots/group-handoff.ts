@@ -87,6 +87,7 @@ export async function handoffToGroupBot(
         thread: { select: { groupId: true } },
         sourceMessageId: true,
         sourceMessage: { select: { blocks: true } },
+        steeringMessages: { select: { messageId: true } },
       },
     });
     if (!activeSource) return { error: "source run is no longer active" } as const;
@@ -147,16 +148,19 @@ export async function handoffToGroupBot(
     if (targetId === run.botId) return { error: "cannot hand off to yourself" } as const;
     // A message that names nobody already started a run for every member: repeating it to one
     // still working on it only duplicates that run. A finished member can take the next stage.
-    if (inGroup && activeSource.sourceMessageId) {
-      const sameMessage = activeSource.sourceMessageId;
+    const sameMessages = [
+      ...(activeSource.sourceMessageId ? [activeSource.sourceMessageId] : []),
+      ...(activeSource.steeringMessages ?? []).map((steering) => steering.messageId),
+    ];
+    if (inGroup && sameMessages.length) {
       const working = await tx.run.findFirst({
         where: {
           threadId: targetThreadId,
           botId: targetId,
           status: { in: [...ACTIVE_RUN_STATUSES] },
           OR: [
-            { sourceMessageId: sameMessage },
-            { steeringMessages: { some: { messageId: sameMessage } } },
+            { sourceMessageId: { in: sameMessages } },
+            { steeringMessages: { some: { messageId: { in: sameMessages } } } },
           ],
         },
         select: { id: true },
