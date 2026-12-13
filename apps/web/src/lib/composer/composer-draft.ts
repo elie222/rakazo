@@ -23,7 +23,12 @@ try {
 }
 
 /** `appended`: words added from outside the composer while this send was in flight. */
-type ComposerDraftSubmission = { text: string; bindingRecord: string | null; appended?: string };
+type ComposerDraftSubmission = {
+  text: string;
+  bindingRecord: string | null;
+  appended?: string;
+  senders?: Set<(text: string) => void>;
+};
 const unsavedDrafts = new Set<string>();
 const pendingSubmissions = new Map<string, ComposerDraftSubmission>();
 const acceptedListeners = new Map<string, Set<(text: string) => void>>();
@@ -79,7 +84,12 @@ export function beginComposerDraftSubmission(
   writeComposerDraft(threadKey, text);
   // The send that begins now carries its own nonce; a stored one is consumed.
   writeComposerRetryNonce(threadKey, null);
-  const submission = { text, bindingRecord: readBindingRecord(threadKey) };
+  const submission = {
+    text,
+    bindingRecord: readBindingRecord(threadKey),
+    // A reopened composer cannot have loaded a draft that never reached storage.
+    senders: unsavedDrafts.has(threadKey) ? new Set(acceptedListeners.get(threadKey)) : undefined,
+  };
   pendingSubmissions.set(threadKey, submission);
   return submission;
 }
@@ -104,7 +114,9 @@ export function settleComposerDraftSubmission(
   }
   if (matches) writeComposerDraft(threadKey, "");
   else unsavedDrafts.delete(threadKey);
-  for (const listener of acceptedListeners.get(threadKey) ?? []) listener(submission.text);
+  for (const listener of acceptedListeners.get(threadKey) ?? []) {
+    if (!submission.senders || submission.senders.has(listener)) listener(submission.text);
+  }
 }
 
 /**

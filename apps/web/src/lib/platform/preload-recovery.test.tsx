@@ -270,7 +270,11 @@ describe("preload recovery", () => {
     });
     try {
       const sent = beginComposerDraftSubmission("chat", "sent");
+      const reopened = vi.fn();
+      const close = subscribeComposerDraftAccepted("chat", reopened);
       settleComposerDraftSubmission("chat", sent, true);
+      close();
+      expect(reopened).not.toHaveBeenCalled();
       expect(accepted).toHaveBeenCalledWith("sent");
       expect(readComposerDraft("chat")).toBe("other edit");
       expect(await renderLazy(failChunk)).toBe("loading");

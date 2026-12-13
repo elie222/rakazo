@@ -11,6 +11,7 @@ import { IconTooltip } from "../../../components/IconTooltip";
 import { InviteDialog } from "../../../components/spaces/InviteDialog";
 import { WindowChrome } from "../../../components/WindowChrome";
 import { desktopBridge, windowChromeKind } from "../../../lib/platform/desktop";
+import { usePreloadRecoveryState } from "../../../lib/platform/preload-recovery";
 import { MessagePinsMenu } from "./message-pins";
 
 const MeetingsDialog = lazyOverlay(() =>
@@ -126,7 +127,8 @@ function MeetingsControl({ botId }: { botId: string }) {
   const [searchParams, setSearchParams] = useSearchParams();
   const returningToCalendar =
     routeBotId === botId && searchParams.get(MEETING_CALENDAR_RETURN_PARAM) === "1";
-  const [view, setView] = useState<"closed" | "meetings" | "calendar">(
+  const [view, setView] = usePreloadRecoveryState<"closed" | "meetings" | "calendar">(
+    `meetings:${botId}`,
     returningToCalendar ? "calendar" : "closed",
   );
   useEffect(() => {
