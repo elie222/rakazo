@@ -239,14 +239,20 @@ apply/rollback over that private HTTP API. On the published-images stack (`docke
 button on `/admin` (to disable it, remove `COMPOSE_PROFILES=updater` and run
 `docker compose --env-file .env -f docker-compose.images.yml rm -sf updater`). On production Compose
 (`docker-compose.prod.yml`), both the profile and `RAKAZO_UPDATER_URL=http://updater:7092` remain
-opt-in so CI-managed servers do not run the sidecar. UI-triggered updates pull the newest official
-`main` build (`sha-<commit>`) and never accept custom fork repositories.
+opt-in so CI-managed servers do not run the sidecar.
+
+**Update server** sends `channel: "main"` to `/plan` and `/apply`. It targets the newest commit
+on the official `main` branch, even while its images are still publishing. If a required image
+is missing, the updater stops before recreating any services. Try again in a few minutes.
+The button accepts only the official repository. Scheduled updates and requests to the official
+repository without a channel select stable releases.
 
 The API cannot update itself — its image has no `.git`, and nothing inside the container would
 restart it — so the work happens in a separate `updater` container that outlives the recreate:
 
-- _Official repository:_ resolves the newest stable release and its source commit with
-  `git ls-remote --tags`, pins the corresponding full `sha-<commit>` image tag in `.env`, keeps the
+- _Official repository:_ resolves the head of `main` with `git ls-remote --heads` for the admin
+  button or the newest stable release with `git ls-remote --tags` for the default channel.
+  It pins the corresponding full `sha-<commit>` image tag in `.env`, keeps the
   outgoing tag in `RAKAZO_IMAGE_TAG_PREVIOUS`, explicitly pulls the new image, then runs
   `up -d --wait --pull never`. No build runs on the server.
 - _Fork (Advanced):_ a fork has no published images, so the sidecar fast-forwards the checkout in
@@ -388,8 +394,8 @@ fetch("http://127.0.0.1:7092/rollback", {
 For a manual stable update using the second command, change the path to `/apply` and add
 `"content-type": "application/json"` to its headers and
 `body: JSON.stringify({repoUrl: "https://github.com/elie222/rakazo", branch: "main"})` to its
-fetch options. The official repository still selects stable releases; `main` here does not select
-a main-build image. Keep the updater profile running with an interval of `0` to use only these
+fetch options. This request omits `channel`, so it selects a stable release even with
+`branch: "main"`. Keep the updater profile running with an interval of `0` to use only these
 manual controls. Operator-initiated `/apply` does not use the scheduler's stable-source gate,
 so review release notes and database compatibility before manually moving an edge or unknown
 build to stable. Review the result's recovery advice if an update or rollback fails; neither

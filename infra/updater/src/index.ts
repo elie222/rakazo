@@ -630,7 +630,7 @@ export function createUpdaterApp(
    * leaves the deployment's `.env` pointing at an image the host does not have.
    */
   async function execute(input: {
-    request: { repoUrl: string; branch: string };
+    request: { repoUrl: string; branch: string; channel?: UpdateRequest["channel"] };
     strategy: "pull" | "build";
     recoveryAllowed?: boolean;
     imageEnvironment?: Record<string, string>;
@@ -760,7 +760,15 @@ export function createUpdaterApp(
 
       for (const step of composeSteps) {
         if (!(await runStep(record, step, composeEnv))) {
-          const primaryError = record.error ?? `${step.label} failed.`;
+          const missingMainImage =
+            step.id === "pull" &&
+            input.request.channel === "main" &&
+            /manifest unknown|failed to resolve reference "[^"\n]+": (?:\S+: )?not found\b/i.test(
+              record.steps.at(-1)?.output ?? "",
+            );
+          const primaryError = missingMainImage
+            ? "An image for the latest main commit is unavailable. It may still be publishing."
+            : (record.error ?? `${step.label} failed.`);
           // The failed revision may have changed Compose or files it references. The old image
           // must be recreated from the old checkout, using the same configured Compose target.
           const checkoutRestored = await restoreCheckout();
@@ -795,7 +803,11 @@ export function createUpdaterApp(
               ? `${primaryError} The updater restored the previously running ${input.fromTag} image${envRestored ? " and its environment pin" : ", but could not restore the environment pin"}. Read the failed step output before retrying.`
               : `${primaryError} Automatic recovery to ${input.fromTag} ${checkoutRestored ? "also failed" : "was skipped because the previous checkout could not be restored"}${envRestored ? "" : ", and the environment pin could not be restored"}. The runtime may contain a mix of versions; use the recorded commands to recover it manually.`;
           } else {
-            record.restartAdvice = `${primaryError} No service was recreated${envRestored ? ", and the prior environment pin was restored" : ", but the prior environment pin could not be restored"}. Read the failed step output before retrying.`;
+            const nextStep =
+              missingMainImage && envRestored
+                ? "Try again in a few minutes."
+                : "Read the failed step output before retrying.";
+            record.restartAdvice = `${primaryError} No service was recreated${envRestored ? ", and the prior environment pin was restored" : ", but the prior environment pin could not be restored"}. ${nextStep}`;
           }
           record.error = primaryError;
           return record;
