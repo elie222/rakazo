@@ -30,6 +30,8 @@ export function MailThreadList({
   onSelectThread,
   onToggleArchive,
   onToggleRead,
+  archivePending,
+  readPending,
 }: {
   layoutMode: MailLayoutMode;
   isPending: boolean;
@@ -42,6 +44,8 @@ export function MailThreadList({
   onSelectThread: (thread: MailThreadSummaryDto, index: number) => void;
   onToggleArchive: (thread: MailThreadSummaryDto) => void;
   onToggleRead: (thread: MailThreadSummaryDto) => void;
+  archivePending: boolean;
+  readPending: boolean;
 }) {
   const { t } = useLingui();
 
@@ -233,6 +237,7 @@ export function MailThreadList({
                   <Button
                     variant="ghost"
                     size="icon-xs"
+                    disabled={archivePending}
                     aria-label={item.archived ? t`Move to inbox` : t`Archive`}
                     onClick={(event) => {
                       event.stopPropagation();
@@ -250,6 +255,7 @@ export function MailThreadList({
                   <Button
                     variant="ghost"
                     size="icon-xs"
+                    disabled={readPending}
                     aria-label={item.unread ? t`Mark as read` : t`Mark as unread`}
                     onClick={(event) => {
                       event.stopPropagation();
