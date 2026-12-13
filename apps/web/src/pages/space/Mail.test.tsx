@@ -378,6 +378,44 @@ it("sends Mark as unread only after the opened conversation's read receipt is an
   ]);
 });
 
+it("sends a reopened conversation's read receipt only after its Mark as unread is answered", async () => {
+  await renderMail();
+  api.mail.threads.mockResolvedValue({ threads: [{ ...first, unread: true }, second] });
+  await openConversation(first.subject);
+  const unreading = deferred<void>();
+  stateChangesWaitFor(unreading);
+  await click(() => container.querySelector('main button[aria-label="Mark as unread"]'));
+  await click(() => container.querySelector('button[aria-label="Back"]'));
+  await act(async () => void client.invalidateQueries());
+  await settle();
+
+  await openConversation(first.subject);
+  expect(stateChangesSent()).toHaveLength(1);
+
+  await act(async () => unreading.resolve());
+  await settle();
+  expect(stateChangesSent()).toEqual([
+    expect.objectContaining({ threadId: first.id, read: false }),
+    expect.objectContaining({ threadId: first.id, read: true }),
+  ]);
+});
+
+it("sends a read toggle on one conversation while another's read receipt is still saving", async () => {
+  api.mail.threads.mockResolvedValue({ threads: [{ ...first, unread: true }, second] });
+  stateChangesWaitFor(deferred<void>());
+  await renderMail();
+  await openConversation(first.subject);
+  await click(() => container.querySelector('button[aria-label="Back"]'));
+
+  await openConversation(second.subject);
+  await click(() => container.querySelector('main button[aria-label="Mark as unread"]'));
+
+  expect(stateChangesSent()).toEqual([
+    expect.objectContaining({ threadId: first.id, read: true }),
+    expect.objectContaining({ threadId: second.id, read: false }),
+  ]);
+});
+
 it("holds the list's archive buttons while an archive saves, so a click in between is not dropped", async () => {
   const saving = deferred<void>();
   stateChangesWaitFor(saving);
