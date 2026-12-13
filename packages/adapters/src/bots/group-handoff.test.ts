@@ -269,7 +269,7 @@ describe("group handoff ownership", () => {
 });
 
 describe("a group reply that addresses a member", () => {
-  const reply = (text: string) => ({ messageId: "reply-1", text });
+  const reply = (text: string) => ({ messageId: "reply-1", bubbles: [text] });
 
   it("hands the member the next stage once the reply is posted", async () => {
     const { deps, messageCreate, tx } = harness([{ kind: "text", text: "user request" }]);

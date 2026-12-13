@@ -264,15 +264,15 @@ export async function handoffToAddressedMember(
   deps: Pick<ExecutorDeps, "prisma" | "events" | "jobs" | "runLease">,
   run: Parameters<typeof handoffToGroupBot>[1],
   groupId: string,
-  reply: { messageId: string; text: string },
+  reply: { messageId: string; bubbles: string[] },
 ) {
-  if (!reply.text.includes("@")) return;
+  if (!reply.bubbles.some((bubble) => bubble.includes("@"))) return;
   const members = await deps.prisma.chatGroupMember.findMany({
     where: { groupId, group: { spaceId: run.spaceId }, bot: { archivedAt: null } },
     select: { bot: { select: { id: true, name: true } } },
   });
   const addressed = addressedBot(
-    reply.text,
+    reply.bubbles,
     members.map((member) => member.bot),
   );
   if (!addressed || addressed.bot.id === run.botId) return;

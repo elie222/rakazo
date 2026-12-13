@@ -2,6 +2,7 @@ import type { BotMessageIntent, MessageBlock } from "@rakazo/contracts";
 import { mentionSpans } from "../composer/group-mentions.js";
 import { noteLastToolStep } from "../messages/events.js";
 import { truncatePlainText } from "../messages/markdown-plain.js";
+import { withoutMarkdownCode } from "../messages/page-links.js";
 import { isToolActivityBlock } from "../runs/tool-activity.js";
 
 export const BOT_MESSAGE_MAX_LENGTH = 8_000;
@@ -123,45 +124,33 @@ export function foldedPeerUpdateBlocks(
 }
 
 /**
- * The member a reply hands the next step to: the last prose line that starts with "@Name". A name
- * inside a sentence only refers to the member, and code shows an example. A name two members
- * share addresses neither.
+ * The member a reply hands the next step to: the last line of prose, across the reply's bubbles,
+ * that starts with "@Name". A name inside a sentence only refers to the member; code and hidden
+ * comments show nothing to act on. A name two members share addresses neither.
  */
 export function addressedBot<T extends BotAddress>(
-  text: string,
+  bubbles: readonly string[],
   bots: readonly T[],
 ): { bot: T; line: string } | undefined {
   const names = bots.map((bot) => bot.name);
-  let fence: { char: string; length: number } | undefined;
   let found: { end: number; line: string } | undefined;
-  // Indented code starts only after a blank line; an indented line within a paragraph is prose.
-  let afterBreak = true;
-  for (const raw of text.split("\n")) {
-    const match = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(raw);
-    const marker = match ? { run: match[1]!, rest: match[2]! } : undefined;
-    if (fence) {
-      // Only a bare fence of the same kind, at least as long, closes the block.
-      const closes =
-        marker !== undefined &&
-        marker.run[0] === fence.char &&
-        marker.run.length >= fence.length &&
-        !marker.rest.trim();
-      if (closes) {
-        fence = undefined;
-        afterBreak = true;
-      }
-      continue;
+  // Each bubble renders on its own, so an open code block in one cannot hide the next.
+  for (const bubble of bubbles) {
+    const original = bubble.replace(/\r\n?/g, "\n");
+    const shown = withoutMarkdownCode(
+      original.replace(/<!--[\s\S]*?(?:-->|$)/g, (comment) => comment.replace(/[^\n]/g, "x")),
+    ).split("\n");
+    const lines = original.split("\n");
+    // Indented code starts only after a blank line; an indented line within a paragraph is prose.
+    let afterBreak = true;
+    for (const [index, raw] of shown.entries()) {
+      const trimmed = raw.trim();
+      const indentedCode: boolean = afterBreak && /^( {4}|\t)/.test(raw);
+      afterBreak = !trimmed || indentedCode;
+      if (indentedCode) continue;
+      const span = mentionSpans(trimmed, names).find((mention) => mention.start === 0);
+      if (span) found = { end: span.end, line: lines[index]!.trim() };
     }
-    if (marker) {
-      fence = { char: marker.run[0]!, length: marker.run.length };
-      continue;
-    }
-    const line = raw.trim();
-    const indentedCode: boolean = afterBreak && /^( {4}|\t)/.test(raw);
-    afterBreak = !line || indentedCode;
-    if (indentedCode) continue;
-    const span = mentionSpans(line, names).find((mention) => mention.start === 0);
-    if (span) found = { end: span.end, line };
   }
   if (!found) return undefined;
   const { end, line } = found;

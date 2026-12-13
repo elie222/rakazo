@@ -225,8 +225,7 @@ export async function completeRun(ctx: RunContext) {
   if (thread.groupId && !ctx.state.handedOff && text && completed.messageId) {
     await handoffAddressedMember(ctx, thread.groupId, {
       messageId: completed.messageId,
-      // Each posted bubble on its own line: the assembled reply can join them mid-line.
-      text: replyBlocks.flatMap((block) => (block.kind === "text" ? [block.text] : [])).join("\n"),
+      bubbles: replyBlocks.flatMap((block) => (block.kind === "text" ? [block.text] : [])),
     }).catch((error) => getLogger().error("group reply handoff", error));
   }
   await enqueueSteeringContinuation(deps, completed.continuationRunId);
@@ -530,7 +529,7 @@ async function broadcastSentEarlier(ctx: RunContext): Promise<boolean> {
 async function handoffAddressedMember(
   ctx: RunContext,
   groupId: string,
-  reply: { messageId: string; text: string },
+  reply: { messageId: string; bubbles: string[] },
 ) {
   if (!ctx.tools.offered.some((tool) => tool.name === "handoff_to_bot")) return;
   if (toolRequiresApproval("handoff_to_bot", false)) return;

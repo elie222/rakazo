@@ -650,34 +650,46 @@ describe("the member a reply addresses", () => {
 
   it("takes the last line that starts with a member's name", () => {
     const text = "@Critic, the draft is above.\n\nNotes follow.\n\n@writer, send revision 4.";
-    expect(addressedBot(text, bots)).toEqual({ bot: bots[0], line: "@writer, send revision 4." });
+    expect(addressedBot([text], bots)).toEqual({ bot: bots[0], line: "@writer, send revision 4." });
   });
 
   it("prefers the longest name and needs the whole name", () => {
-    expect(addressedBot("@Research Writer: check the sources", bots)?.bot.id).toBe("b_2");
-    expect(addressedBot("@Writerly notes", bots)).toBeUndefined();
-    expect(addressedBot("@Writer-bot notes", bots)).toBeUndefined();
-    expect(addressedBot("@Writer你看下", bots)?.bot.id).toBe("b_1");
+    expect(addressedBot(["@Research Writer: check the sources"], bots)?.bot.id).toBe("b_2");
+    expect(addressedBot(["@Writerly notes"], bots)).toBeUndefined();
+    expect(addressedBot(["@Writer-bot notes"], bots)).toBeUndefined();
+    expect(addressedBot(["@Writer你看下"], bots)?.bot.id).toBe("b_1");
   });
 
   it("ignores a name inside a sentence or in code", () => {
-    expect(addressedBot("As @Critic said, the ending works.", bots)).toBeUndefined();
-    expect(addressedBot("```\n@Critic, review it.\n```", bots)).toBeUndefined();
-    expect(addressedBot("    @Critic, review it.", bots)).toBeUndefined();
-    expect(addressedBot("```\n```js\n@Writer, still code\n```\n", bots)).toBeUndefined();
-    expect(addressedBot("Draft is above, and\n    @Critic, review it.", bots)?.bot.id).toBe("b_3");
+    expect(addressedBot(["As @Critic said, the ending works."], bots)).toBeUndefined();
+    expect(addressedBot(["```\n@Critic, review it.\n```"], bots)).toBeUndefined();
+    expect(addressedBot(["    @Critic, review it."], bots)).toBeUndefined();
+    expect(addressedBot(["```\n```js\n@Writer, still code\n```\n"], bots)).toBeUndefined();
+    expect(addressedBot(["Draft is above, and\n    @Critic, review it."], bots)?.bot.id).toBe(
+      "b_3",
+    );
     expect(
-      addressedBot("````\n```\n@Writer, inner example\n```\n````\n@Critic, review it.", bots)?.bot
+      addressedBot(["````\n```\n@Writer, inner example\n```\n````\n@Critic, review it."], bots)?.bot
         .id,
     ).toBe("b_3");
   });
 
   it("finds the member under any case the group matcher accepts", () => {
-    expect(addressedBot("@ς, check it", [{ id: "b_9", name: "Σ" }])?.bot.id).toBe("b_9");
+    expect(addressedBot(["@ς, check it"], [{ id: "b_9", name: "Σ" }])?.bot.id).toBe("b_9");
+  });
+
+  it("reads each bubble on its own, and skips inline code, CRLF fences and hidden comments", () => {
+    expect(addressedBot(["Example:\n```", "@Critic, review it."], bots)?.bot.id).toBe("b_3");
+    expect(addressedBot(["```@Writer``` is how to tag.\n@Critic, review it."], bots)?.bot.id).toBe(
+      "b_3",
+    );
+    expect(addressedBot(["`@Critic`, review it."], bots)).toBeUndefined();
+    expect(addressedBot(["```\r\n@Critic, review it.\r\n```"], bots)).toBeUndefined();
+    expect(addressedBot(["<!--\n@Critic, review it.\n-->"], bots)).toBeUndefined();
   });
 
   it("addresses nobody when two members share the name", () => {
-    expect(addressedBot("@Critic, review it.", [...bots, { id: "b_4", name: "critic" }])).toBe(
+    expect(addressedBot(["@Critic, review it."], [...bots, { id: "b_4", name: "critic" }])).toBe(
       undefined,
     );
   });
