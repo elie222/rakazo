@@ -431,15 +431,21 @@ export const MessageView = memo(function MessageView({
           if (block.kind === "handoff") {
             const from = memberName?.(block.fromBotId) ?? t`bot`;
             const to = memberName?.(block.toBotId) ?? t`bot`;
+            // A handoff carries the next stage's full instructions, so it reads like a reply.
             return (
-              <div
-                key={i}
-                className="flex items-center justify-center gap-2 py-1 text-body text-muted-foreground"
-              >
-                <span>
-                  ↪ {to} ← {from}
+              <div key={i} className="flex max-w-full flex-col items-start gap-1">
+                <span className="px-1 text-caption text-muted-foreground">
+                  {from} → {to}
                 </span>
-                <span>{block.text}</span>
+                <div
+                  data-testid="message-handoff"
+                  className="max-w-full rounded-2xl bg-muted px-4 py-2.5 text-body-lg text-foreground"
+                  dir="auto"
+                >
+                  <ChatMarkdown renderMention={renderMention} onOpenPage={openPage}>
+                    {block.text}
+                  </ChatMarkdown>
+                </div>
               </div>
             );
           }
