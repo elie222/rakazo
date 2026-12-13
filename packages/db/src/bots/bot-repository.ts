@@ -51,6 +51,7 @@ import {
   botAccessOf,
   canEditBotRecord,
   canManageBotAccessRecord,
+  canViewBotRecord,
   safeIsSpaceOwner,
   visibleBotWhere,
 } from "./bot-access.js";
@@ -248,8 +249,9 @@ async function readWithViewerThreads<
   where: Prisma.BotWhereInput,
   userId: string,
   read: () => Promise<Row[]>,
+  firstRows?: Row[],
 ): Promise<Row[]> {
-  const rows = await read();
+  const rows = firstRows ?? (await read());
   if (!rows.some((row) => isPrivateBot(row) && row.memberThreads.length === 0)) return rows;
   await ensureViewerMemberThreads(prisma, where, userId);
   return read();
@@ -362,14 +364,12 @@ export function createRepos(
     actor: Actor,
     options: { archived?: boolean; botId?: string; detail?: boolean },
   ): Promise<Bot[]> {
-    const spaceOwner = await safeIsSpaceOwner(prisma, actor);
-    const where = {
+    const spaceBots = {
       id: options.botId,
       spaceId: actor.spaceId,
       archivedAt: options.archived ? { not: null } : null,
-      AND: [visibleBotWhere(actor.userId, spaceOwner)],
     } satisfies Prisma.BotWhereInput;
-    const read = () =>
+    const read = (where: Prisma.BotWhereInput) =>
       prisma.bot.findMany({
         where,
         omit: {
@@ -391,9 +391,16 @@ export function createRepos(
         },
         orderBy: [{ pinned: "desc" }, { position: "asc" }, { createdAt: "asc" }],
       });
-    const rows = (await readWithViewerThreads(prisma, where, actor.userId, read)).map(
-      withViewerThread,
-    );
+    // The request already read the membership; look up its role only when another person's bot needs it.
+    const spaceRows = await read(spaceBots);
+    const spaceOwner = spaceRows.some((bot) => bot.userId !== actor.userId)
+      ? await safeIsSpaceOwner(prisma, actor)
+      : false;
+    const where = { ...spaceBots, AND: [visibleBotWhere(actor.userId, spaceOwner)] };
+    const visibleRows = spaceRows.filter((bot) => canViewBotRecord(bot, actor.userId, spaceOwner));
+    const rows = (
+      await readWithViewerThreads(prisma, where, actor.userId, () => read(where), visibleRows)
+    ).map(withViewerThread);
     const threadIds = rows.flatMap((bot) => (bot.thread ? [bot.thread.id] : []));
     const profile = options.detail && rows[0]?.avatarSetPinned ? rows[0] : undefined;
     const [bots, callMessages, { previews, newestAt }, avatarOwner] = await Promise.all([
