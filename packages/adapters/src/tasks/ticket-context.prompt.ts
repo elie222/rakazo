@@ -1,8 +1,8 @@
 import { byteLength, escapePromptData, sliceWellFormed, truncateUtf8 } from "@rakazo/core";
+import { FIELD_VALUE_PREVIEW_CHARS } from "./ticket-field-names.js";
 
 const MAX_TICKET_CONTEXT_BYTES = 4 * 1024;
 // ticket_get returns full values; a reference only needs enough to recognise the ticket.
-const FIELD_VALUE_MAX_CHARS = 100;
 
 export type TicketContextEntry = {
   ref: string;
@@ -39,8 +39,8 @@ export function renderTicketContext(
             Object.fromEntries(
               fieldEntries.map(([name, value]) => [
                 name,
-                typeof value === "string" && value.length > FIELD_VALUE_MAX_CHARS
-                  ? `${sliceWellFormed(value, FIELD_VALUE_MAX_CHARS - 1)}…`
+                typeof value === "string" && value.length > FIELD_VALUE_PREVIEW_CHARS
+                  ? `${sliceWellFormed(value, FIELD_VALUE_PREVIEW_CHARS - 1)}…`
                   : value,
               ]),
             ),
