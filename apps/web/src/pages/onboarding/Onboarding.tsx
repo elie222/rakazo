@@ -62,6 +62,7 @@ export function OnboardingPage() {
     return () => {
       leaving.abort();
       catalogRead.current?.abort();
+      catalogRead.current = null;
       modelProbe.invalidate();
     };
   }, []);
@@ -72,9 +73,10 @@ export function OnboardingPage() {
     goTo(afterSurvey);
   }, [surveyDone, afterSurvey]);
 
-  // Without the catalog the model step has no providers to offer. Only the latest read counts.
+  // Without the catalog the model step has no providers to offer. One read at a time, so a
+  // second click cannot cancel or overrule the read already running.
   async function loadCatalog() {
-    catalogRead.current?.abort();
+    if (catalogRead.current) return;
     const read = new AbortController();
     catalogRead.current = read;
     try {
@@ -84,6 +86,8 @@ export function OnboardingPage() {
       setCatalogFailed(false);
     } catch {
       if (!read.signal.aborted) setCatalogFailed(true);
+    } finally {
+      if (catalogRead.current === read) catalogRead.current = null;
     }
   }
 
