@@ -3,7 +3,16 @@ import type { AgentSkillCatalogEntry } from "@rakazo/contracts";
 import type { ComposerMention, SLASH_ACTIONS, SlashActionId } from "@rakazo/core";
 import { mentionChipKey, truncateSlashDescription } from "@rakazo/core";
 import { Button, Dialog, DialogContent, DialogTitle, DialogTrigger } from "@rakazo/ui-web";
-import { ArrowUp, AudioLines, Box, Paperclip, Settings, Square, X } from "lucide-react";
+import {
+  ArrowUp,
+  AudioLines,
+  Box,
+  MessagesSquare,
+  Paperclip,
+  Settings,
+  Square,
+  X,
+} from "lucide-react";
 import type { CSSProperties, ReactNode, RefObject } from "react";
 import { useState } from "react";
 import { IconTooltip } from "../../../components/IconTooltip";
@@ -273,7 +282,15 @@ export function SlashPicker({
               index === activeIndex ? "bg-accent" : ""
             }`}
           >
-            <Settings size={16} strokeWidth={1.7} className="shrink-0 text-muted-foreground" />
+            {action.id === "side-chat" ? (
+              <MessagesSquare
+                size={16}
+                strokeWidth={1.7}
+                className="shrink-0 text-muted-foreground"
+              />
+            ) : (
+              <Settings size={16} strokeWidth={1.7} className="shrink-0 text-muted-foreground" />
+            )}
             <span className="text-body text-foreground">{label}</span>
           </button>
         );

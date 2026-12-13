@@ -268,6 +268,22 @@ export function threadsRoutes(ctx: RouterContext) {
         });
         return exportChat(deps.prisma, context.actor.spaceId, target);
       }),
+      sideQuestion: authed.threads.sideQuestion.handler(async ({ context, input }) => {
+        if (!deps.sideQuestions) {
+          throw new ClientError("SERVICE_UNAVAILABLE", "Side questions are unavailable.");
+        }
+        const { threadId } = await resolveThreadTarget(deps.prisma, context.actor, {
+          botId: input.botId,
+        });
+        return {
+          answer: await deps.sideQuestions(
+            context.actor,
+            { botId: input.botId, threadId },
+            input,
+            context.signal,
+          ),
+        };
+      }),
       subscribe: authed.threads.subscribe.handler(async function* ({ context, input }) {
         const target = await resolveThreadTarget(deps.prisma, context.actor, input);
         const classifyRun = createThreadRunClassifier(deps.prisma);

@@ -91,6 +91,7 @@ import { routinesRoutes } from "./routes/routines.js";
 import { spacesRoutes } from "./routes/spaces.js";
 import { spendingLimitRoutes } from "./routes/spending-limit.js";
 import { threadsRoutes } from "./routes/threads.js";
+import type { createSideQuestions } from "./threads/side-question.js";
 
 export { botIntroPrompt } from "./bots/hidden-turns.prompt.js";
 export { nextConnectionLabel } from "./models/model-credentials.js";
@@ -104,6 +105,7 @@ export interface RouterDeps {
   phoneCalls?: PhoneCallService;
   meetingCalendar?: MeetingCalendarService;
   meetingAnswers?: ReturnType<typeof createMeetingAnswers>;
+  sideQuestions?: ReturnType<typeof createSideQuestions>;
   pushTokens: PushTokenStore;
   /** Absent when the deployment cannot update a phone's live status card. */
   workActivities?: Pick<WorkActivities, "register" | "registerStarts" | "endSession">;

@@ -46,7 +46,7 @@ export function createMeetingAnswers(deps: MeetingAnswerDeps) {
     if (deps.billingEnabled && !(await memberHasModelAccess(deps.prisma, scope))) {
       throw new ClientError("FORBIDDEN", "An active plan is required to use this bot’s model.");
     }
-    const model = await resolveMeetingModel(deps, scope);
+    const model = await resolveAnswerModel(deps, scope);
     const catalog = listPiCatalog().find(
       (entry) => entry.provider === model.provider && entry.id === model.id,
     );
@@ -154,7 +154,8 @@ export function createMeetingAnswers(deps: MeetingAnswerDeps) {
   };
 }
 
-async function resolveMeetingModel(
+/** The bot's own model for a one-off answer; refuses when only the scripted stand-in is set. */
+export async function resolveAnswerModel(
   deps: Pick<MeetingAnswerDeps, "runtime" | "resolveModel">,
   scope: MeetingModelScope,
 ) {

@@ -6,18 +6,23 @@ import type {
   ThreadMessage,
   ThreadSnapshot,
 } from "@rakazo/contracts";
-import { chatThreadKey, messageAuthorName, shownBotThreadId } from "@rakazo/core";
+import type { SlashActionId } from "@rakazo/core";
+import { chatThreadKey, messageAuthorName, shownBotThreadId, sideChatQuestion } from "@rakazo/core";
 import type { ComponentProps } from "react";
 import { useEffect } from "react";
 import { forwardComposerOffers } from "../../../lib/composer/composer-draft";
 import type { ArtifactTarget } from "../../../lib/pages/artifact-open";
 import type { Panel } from "../right-panel-state";
 import type { SettingsSection } from "../shell-overlay-url";
+import { seedSideChat } from "../side-chat/side-chat-seed";
 import { Composer } from "./composer";
 import { ComposerModelPicker } from "./composer-model-picker";
 import type { useComposerActions } from "./use-composer-actions";
 
 type ComposerProps = ComponentProps<typeof Composer>;
+
+/** The side chat reads one bot's chat; a group has no single bot to ask yet. */
+const GROUP_HIDDEN_SLASH_ACTIONS: readonly SlashActionId[] = ["side-chat"];
 
 /** The open chat's composer, under the transcript, with the teaching notice above it. */
 export function ChatComposerArea({
@@ -96,6 +101,13 @@ export function ChatComposerArea({
       bot: t`Bot`,
     });
   const replyTargetName = replyTarget ? authorOf(replyTarget) : undefined;
+  const sendMessage: ComposerProps["onSend"] = async (text, ...rest) => {
+    const question = inGroup || !active ? null : sideChatQuestion(text);
+    if (question === null) return composer.sendMessage(text, ...rest);
+    if (active && question) seedSideChat(active.id, question);
+    setPanel("side-chat");
+    return true;
+  };
   return (
     // Let messages continue behind the composer's rounded top corners.
     <div className="pointer-events-none relative z-30 -mt-7">
@@ -152,7 +164,7 @@ export function ChatComposerArea({
         fileInputRef={composer.fileInputRef}
         onAttachmentPick={composer.onAttachmentPick}
         onRemoveAttachment={composer.removeAttachment}
-        onSend={composer.sendMessage}
+        onSend={sendMessage}
         onStop={composer.stopRun}
         phoneCallsEnabled={phoneCallsEnabled}
         voiceCall={voiceCall}
@@ -170,7 +182,12 @@ export function ChatComposerArea({
         mentionTargets={mentionTargets}
         agentSkills={agentSkills}
         onSlashOpen={onSlashOpen}
+        hiddenSlashActions={inGroup ? GROUP_HIDDEN_SLASH_ACTIONS : undefined}
         onSlashAction={(action) => {
+          if (action === "side-chat") {
+            setPanel("side-chat");
+            return;
+          }
           if (action === "chat-settings") {
             setPanel(inGroup ? "group-settings" : "settings");
             return;

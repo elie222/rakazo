@@ -1,0 +1,99 @@
+// @vitest-environment jsdom
+
+import type { Bot } from "@rakazo/contracts";
+import { flush } from "@rakazo/core/test-async";
+import type { ComponentProps, ReactNode } from "react";
+import { act } from "react";
+import type { Root } from "react-dom/client";
+import { createRoot } from "react-dom/client";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import type { createSpaceRpc } from "../../../lib/query/rpc";
+
+const toastError = vi.hoisted(() => vi.fn());
+vi.mock("@rakazo/ui-web", () => ({
+  Button: ({
+    variant: _variant,
+    size: _size,
+    ...props
+  }: ComponentProps<"button"> & { variant?: string; size?: string }) => (
+    <button type="button" {...props} />
+  ),
+  Spinner: () => <span>Answering</span>,
+  Textarea: (props: ComponentProps<"textarea">) => <textarea {...props} />,
+  toast: { error: toastError },
+}));
+vi.mock("@rakazo/chat-ui/web", () => ({
+  ChatMarkdown: ({ children }: { children: ReactNode }) => <p>{children}</p>,
+}));
+
+import { SideChatPanel } from "./side-chat-panel";
+import { seedSideChat } from "./side-chat-seed";
+
+const sideQuestion = vi.fn();
+const rpc = { threads: { sideQuestion } } as unknown as ReturnType<typeof createSpaceRpc>;
+const bot = { id: "bot-fixture", name: "Ada" } as Bot;
+
+let container: HTMLDivElement;
+let root: Root;
+
+beforeEach(() => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+});
+
+afterEach(async () => {
+  await act(async () => root.unmount());
+  container.remove();
+  sideQuestion.mockReset();
+  toastError.mockReset();
+  vi.unstubAllGlobals();
+});
+
+async function mount() {
+  await act(async () => root.render(<SideChatPanel rpc={rpc} bot={bot} onClose={() => {}} />));
+  await act(flush);
+}
+
+async function ask(text: string) {
+  const field = container.querySelector("textarea")!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(field, text);
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () => {
+    container.querySelector("form")!.requestSubmit();
+  });
+  await act(flush);
+}
+
+it("asks a /btw question from the composer, then sends earlier turns with a follow-up", async () => {
+  sideQuestion.mockResolvedValueOnce({ answer: "Service level agreement." });
+  seedSideChat(bot.id, "What is an SLA?");
+  await mount();
+  expect(sideQuestion).toHaveBeenLastCalledWith({
+    botId: bot.id,
+    question: "What is an SLA?",
+    turns: [],
+  });
+  expect(container.textContent).toContain("Service level agreement.");
+
+  sideQuestion.mockResolvedValueOnce({ answer: "Usually yearly." });
+  await ask("How often is it reviewed?");
+  expect(sideQuestion).toHaveBeenLastCalledWith({
+    botId: bot.id,
+    question: "How often is it reviewed?",
+    turns: [{ question: "What is an SLA?", answer: "Service level agreement." }],
+  });
+  expect(container.textContent).toContain("Usually yearly.");
+});
+
+it("puts a failed question back in the field", async () => {
+  await mount();
+  sideQuestion.mockRejectedValueOnce(new Error("offline"));
+  await ask("Still there?");
+  expect(toastError).toHaveBeenCalledOnce();
+  expect(container.querySelector("textarea")!.value).toBe("Still there?");
+  expect(container.querySelector("li")).toBeNull();
+});

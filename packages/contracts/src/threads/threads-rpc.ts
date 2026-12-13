@@ -22,6 +22,7 @@ import {
 } from "./external-conversations.js";
 import { MessageReactionSchema } from "./reactions.js";
 import { SEARCH_QUERY_MAX_LENGTH, SearchQueryOutputSchema } from "./search.js";
+import { sideQuestionInput } from "./side-question.js";
 import { ChatAlertSchema, ThreadMessagePageSchema, ThreadSnapshotSchema } from "./thread.js";
 import { PinnedMessageSchema } from "./thread-message.js";
 import {
@@ -94,6 +95,8 @@ export const threadsRpc = {
     exportMarkdown: oc
       .input(threadTarget)
       .output(z.object({ fileName: z.string(), markdown: z.string() })),
+    /** Answers a side question with the bot's model; nothing is added to the chat. */
+    sideQuestion: oc.input(sideQuestionInput).output(z.object({ answer: z.string() })),
     subscribe: oc
       .input(threadTarget.safeExtend({ cursor: z.number().int().min(-1) }))
       .output(eventIterator(ProductEventSchema)),
