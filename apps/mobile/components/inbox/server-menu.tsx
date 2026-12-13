@@ -1,11 +1,9 @@
 import { useLingui } from "@lingui/react/macro";
-import type { OrganizationList } from "@rakazo/contracts";
-import { useNavigation, useRouter } from "expo-router";
-import { useRef, useState } from "react";
+import { useNavigation } from "expo-router";
+import type { ReactNode } from "react";
 import { Alert } from "react-native";
-import { currentApiBase } from "../../lib/api/api";
 import { saveApiBase } from "../../lib/api/api-server";
-import { displaySavedServer, probeApiBase } from "../../lib/api/endpoint";
+import { probeApiBase } from "../../lib/api/endpoint";
 import type { SavedServer } from "../../lib/api/saved-servers";
 import { savedServers } from "../../lib/api/saved-servers";
 import {
@@ -15,84 +13,68 @@ import {
   serverMenuEntries,
   serverMenuTarget,
 } from "../../lib/api/server-menu";
-import { currentSessionGeneration } from "../../lib/api/session";
-import { organizationSwitchActions, organizationSwitchEpoch } from "../../lib/spaces/organizations";
 import { confirmUnsentSendLoss } from "../../lib/thread/send/unsent-send-warning";
-import { InboxTitleMenu } from "./inbox-title-menu";
-import { useOrganizationMenuAction } from "./organization-menu";
+import { RowMenu } from "../ui/row-menu";
+import type { useAccountSwitching } from "./account-switching";
 
-export function ServerTitleMenu({
+type SwitchLock = Pick<ReturnType<typeof useAccountSwitching>, "run" | "canAct">;
+
+/** Wraps the Account screen's server row: switches saved servers or adds a custom server. */
+export function ServerRowMenu({
   current,
   servers,
-  organizations,
+  switchLock,
+  disabled = false,
+  onAddServer,
+  onSwitched,
+  children,
 }: {
   current: string;
   servers: readonly SavedServer[];
-  organizations: OrganizationList | undefined;
+  switchLock: SwitchLock;
+  disabled?: boolean;
+  onAddServer: () => void;
+  onSwitched?: () => void;
+  children: ReactNode;
 }) {
   const { t } = useLingui();
   const navigation = useNavigation();
-  const router = useRouter();
-  const onOrganization = useOrganizationMenuAction(organizations);
-  const [switching, setSwitching] = useState(false);
-  const busy = useRef(false);
-  const title = displaySavedServer(current);
 
-  async function switchTo(target: SavedServer) {
-    const generation = currentSessionGeneration();
-    const organizationEpoch = organizationSwitchEpoch();
-    const stillCurrent = () =>
-      navigation.isFocused() &&
-      currentApiBase() === current &&
-      currentSessionGeneration() === generation &&
-      organizationSwitchEpoch() === organizationEpoch &&
-      serverMenuTarget(target.apiBase, savedServers()) === target;
-    busy.current = true;
-    setSwitching(true);
-    try {
+  const switchTo = (target: SavedServer) =>
+    switchLock.run(async (stillCurrent) => {
+      const listed = () =>
+        stillCurrent() && serverMenuTarget(target.apiBase, savedServers()) === target;
       const probed = await probeApiBase(target.apiBase, fetch, target.headers);
-      if (!stillCurrent()) return;
+      if (!listed()) return;
       if (!probed.ok) {
         Alert.alert(t`Could not switch servers`, probed.error);
         return;
       }
-      if (!(await confirmUnsentSendLoss("server-switch")) || !stillCurrent()) return;
+      if (!(await confirmUnsentSendLoss("server-switch")) || !listed()) return;
       const saved = await saveApiBase(probed.url, target.headers);
-      if (!saved.ok && navigation.isFocused())
-        Alert.alert(t`Could not switch servers`, saved.error);
-    } finally {
-      busy.current = false;
-      setSwitching(false);
-    }
-  }
+      if (!navigation.isFocused()) return;
+      if (saved.ok) onSwitched?.();
+      else Alert.alert(t`Could not switch servers`, saved.error);
+    });
 
   return (
-    <InboxTitleMenu
-      title={title}
-      label={t`Server: ${title}`}
-      hint={t`Switch servers`}
-      testID="server-menu"
-      busy={switching}
-      actions={serverMenuActions(
-        current,
-        serverMenuEntries(current, servers),
-        organizationSwitchActions(organizations),
-        t`Add server…`,
-      )}
+    <RowMenu
+      actions={serverMenuActions(current, serverMenuEntries(current, servers), {
+        addServer: t`Add server…`,
+      })}
       onAction={(action) => {
-        if (busy.current || !navigation.isFocused() || currentApiBase() !== current) return;
+        if (disabled || !switchLock.canAct()) return;
         if (action === ADD_SERVER) {
-          router.push({ pathname: "/server", params: { mode: "add" } });
+          onAddServer();
           return;
         }
-        if (!action.startsWith(SERVER_ACTION_PREFIX)) {
-          onOrganization(action);
-          return;
-        }
+        if (!action.startsWith(SERVER_ACTION_PREFIX)) return;
         const apiBase = action.slice(SERVER_ACTION_PREFIX.length);
         const target = serverMenuTarget(apiBase, savedServers());
         if (target && apiBase !== current) void switchTo(target);
       }}
-    />
+    >
+      {children}
+    </RowMenu>
   );
 }

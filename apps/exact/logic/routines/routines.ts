@@ -1,3 +1,5 @@
+import type { Routine, RoutineWatch, RpcInput, ThinkingLevel } from "@rakazo/contracts";
+import { parseModelOptionKey } from "@rakazo/core/model-providers";
 import type { CronPresetInput, CronUnit } from "@rakazo/core/routine-presets";
 import {
   CRON_FREQ_LABELS,
@@ -6,29 +8,49 @@ import {
   cronFromPreset,
   cronIntervalAmounts,
   defaultCronPreset,
+  isOneShotRoutineCrons,
   ROUTINE_DEFAULT_NAME,
   ROUTINE_DEFAULT_PROMPT,
   ROUTINE_NAME_MAX_LENGTH,
   ROUTINE_SCHEDULE_TIMES,
+  ROUTINE_WATCH_DEFAULT_MINUTES,
+  ROUTINE_WATCH_MIN_MINUTES,
+  routineCanEnd,
+  routineComputerUpdate,
   routineDraftEndsAt,
-  routineRepeats,
+  routineEndUpdate,
+  routineEventTriggered,
+  routineNeedsOneShotArm,
   routineScheduleUsesTime,
+  routineWatchNarrowable,
   wallClock,
+  zonedDateTime,
 } from "@rakazo/core/routine-presets";
-import type { Sources } from "../../app.contract.d.ts";
+import type { Result, Sources } from "../../app.contract.d.ts";
 import { Refusal, reply, rpc } from "../api/client.ts";
+import { openedRoutines, routineEdit, routineRow } from "./routine-edit.ts";
+import { routineEventFiltersFromDraft } from "./routine-event-filters.ts";
+import { mcpWatchInput } from "./routine-mcp-events.ts";
 
-type ScheduleDraft = { freq: string; time: string; amount: string; unit: string; cron: string };
+type Draft = Result<"routineEdit">["draft"];
+type ScheduleDraft = Draft["schedules"][number];
 
 const UNITS: CronUnit[] = ["minutes", "hours", "days"];
 // Every amount a select can hold: each unit's choices, and one kept from another unit.
 const AMOUNTS = cronIntervalAmounts("minutes");
 
-function preset(schedule: ScheduleDraft): CronPresetInput | null {
+function preset(schedule: Pick<ScheduleDraft, "freq" | "time" | "amount" | "unit" | "cron">) {
   const freq = CRON_FREQS.find((value) => value === schedule.freq);
   if (freq === undefined) return null;
   const unit = UNITS.find((value) => value === schedule.unit) ?? "minutes";
-  return { freq, time: schedule.time, n: Number(schedule.amount), unit, cron: schedule.cron };
+  const input: CronPresetInput = {
+    freq,
+    time: schedule.time,
+    n: Number(schedule.amount),
+    unit,
+    cron: schedule.cron,
+  };
+  return input;
 }
 
 // Every expression a preset can write, so switching to Advanced starts from the schedule as drafted.
@@ -80,23 +102,163 @@ function draftCrons(schedules: ScheduleDraft[]): string[] {
   });
 }
 
+function eventTriggered(draft: Draft): boolean {
+  return routineEventTriggered({
+    webhookEnabled: draft.webhook,
+    githubEnabled: draft.github,
+    messageProvider: draft.message || null,
+    emailSenders: draft.email === "owner" || draft.email === "domain" ? draft.email : null,
+  });
+}
+
+const WATCH_KINDS = [
+  { value: "files", label: "Files or folders on the computer" },
+  { value: "http", label: "An HTTPS endpoint" },
+  { value: "command", label: "A command's output" },
+  { value: "tool", label: "An integration tool" },
+  { value: "mcp", label: "An MCP event" },
+] as const;
+
+function lines(text: string, separator: string): string[] {
+  return text
+    .split(separator)
+    .map((item) => item.trim())
+    .filter(Boolean);
+}
+
+function httpsUrl(text: string): boolean {
+  try {
+    const url = new URL(text);
+    return url.protocol === "https:" && !url.username && !url.password && !url.hash && !url.port;
+  } catch {
+    return false;
+  }
+}
+
+function toolArgs(text: string): Record<string, unknown> {
+  let args: unknown;
+  try {
+    args = JSON.parse(text.trim() || "{}");
+  } catch {
+    throw new Refusal("Tool arguments must be JSON");
+  }
+  if (!args || typeof args !== "object" || Array.isArray(args)) {
+    throw new Refusal("Tool arguments must be a JSON object");
+  }
+  return args as Record<string, unknown>;
+}
+
+/** The change trigger as the api takes it, or a refusal naming what is missing. */
+function watchInput(watch: Draft["watch"], saved: RoutineWatch | null): RoutineWatch {
+  const every = Math.round(Number(watch.every) || ROUTINE_WATCH_DEFAULT_MINUTES);
+  const base = {
+    everyMinutes: Math.min(1440, Math.max(ROUTINE_WATCH_MIN_MINUTES, every)),
+    loud: watch.loud,
+  };
+  if (watch.kind === "mcp") return mcpWatchInput(watch, base.everyMinutes, saved);
+  const fields = lines(watch.track, ",");
+  const track = fields.length ? { track: fields } : {};
+  if (watch.kind === "files") {
+    const paths = lines(watch.paths, "\n");
+    if (!paths.length) throw new Refusal("Add a file or folder to watch");
+    return { ...base, kind: "files", paths };
+  }
+  if (watch.kind === "command") {
+    if (!watch.command.trim()) throw new Refusal("Add a command to run");
+    return { ...base, kind: "command", command: watch.command.trim(), ...track };
+  }
+  if (watch.kind === "http") {
+    if (!httpsUrl(watch.url.trim())) throw new Refusal("Enter an HTTPS URL");
+    return { ...base, kind: "http", url: watch.url.trim(), ...track };
+  }
+  if (!watch.tool.trim()) throw new Refusal("Pick a tool to check");
+  return { ...base, kind: "tool", tool: watch.tool.trim(), args: toolArgs(watch.args), ...track };
+}
+
+function routineModel(draft: Draft) {
+  const model = draft.modelKey ? parseModelOptionKey(draft.modelKey) : null;
+  return {
+    modelProvider: model?.provider ?? null,
+    modelId: model?.modelId ?? null,
+    thinkingLevel: (model && draft.thinking ? draft.thinking : null) as ThinkingLevel | null,
+  };
+}
+
+function updateInput(
+  routine: Routine,
+  draft: Draft,
+  crons: string[],
+  watch: RoutineWatch | null,
+  scheduling: boolean,
+): RpcInput<"routines/update"> {
+  const name = draft.name.trim() || ROUTINE_DEFAULT_NAME;
+  const prompt = draft.prompt.trim() || ROUTINE_DEFAULT_PROMPT;
+  const repeats = routineCanEnd(crons, watch !== null, eventTriggered(draft));
+  const needsRunTime = routineNeedsOneShotArm(routine, crons);
+  if (scheduling && needsRunTime && !draft.runAtLocal) throw new Refusal("Choose a run time.");
+  const armOneShot = draft.runAtLocal !== "" && needsRunTime;
+  const runAt = armOneShot ? zonedDateTime(draft.runAtLocal, routine.timezone) : null;
+  if (armOneShot && (!runAt || runAt.getTime() <= Date.now()))
+    throw new Refusal("Run time must be in the future.");
+  const model = routineModel(draft);
+  const email = draft.email === "owner" || draft.email === "domain" ? draft.email : null;
+  return {
+    routineId: routine.id,
+    name,
+    prompt,
+    crons,
+    // On or off only when this save changes it, so a stale draft cannot undo a change made elsewhere.
+    ...(runAt
+      ? { runAt: runAt.toISOString(), active: true }
+      : draft.active !== routine.active
+        ? { active: draft.active }
+        : {}),
+    webhookEnabled: draft.webhook,
+    githubEnabled: draft.github,
+    messageProvider: draft.message || null,
+    emailSenders: email,
+    watch,
+    ...(draft.inChat !== routine.inChat ? { inChat: draft.inChat } : {}),
+    ...routineComputerUpdate(routine, {
+      // The fallback prompt is not text the owner saw, so it is never approved.
+      useComputer: draft.useComputer && Boolean(draft.prompt.trim()),
+      name,
+      prompt,
+      eventTriggered: eventTriggered(draft),
+    }),
+    ...(model.modelProvider !== routine.modelProvider ||
+    model.modelId !== routine.modelId ||
+    model.thinkingLevel !== routine.thinkingLevel
+      ? model
+      : {}),
+    ...routineEndUpdate(routine, draft.endsOn, repeats),
+  };
+}
+
 export const routineSources: Pick<
   Sources,
   | "routines"
   | "routineTimezone"
   | "routineScheduleOptions"
-  | "routineScheduleRepeats"
-  | "createRoutine"
+  | "routineTiming"
+  | "routineEdit"
+  | "saveRoutine"
+  | "setRoutineActive"
+  | "removeRoutine"
+  | "runRoutine"
+  | "stopRoutineRun"
 > = {
   routines: async ([botId], store) => {
-    const routines = await rpc(store, "routines/list", { botId });
-    return routines.map((routine) => ({
-      id: routine.id,
-      name: routine.name,
-      active: routine.active,
-      next: routine.nextRunAt ? Date.parse(routine.nextRunAt) : 0,
-    }));
+    const routines = await rpc(store, "routines/list", { botId, includeActiveRuns: true });
+    return routines.map(routineRow);
   },
+
+  stopRoutineRun: ([botId, routineId, runId], store) =>
+    reply(async () => {
+      await rpc(store, "routines/stopRun", { botId, routineId, runId });
+    }),
+
+  routineEdit,
 
   // The account's zone, or this device's when the account names none.
   routineTimezone: async ([deviceZone], store) => {
@@ -125,27 +287,89 @@ export const routineSources: Pick<
       defaultAmount: String(base.n),
       defaultUnit: base.unit,
       defaultCron: cronFromPreset(base),
+      watchKinds: WATCH_KINDS.map((kind) => ({ ...kind, timed: false })),
+      watchMinutes: String(ROUTINE_WATCH_DEFAULT_MINUTES),
     };
   },
 
-  // Whether the drafted schedules repeat, so an end date applies (a sole @once does not).
-  routineScheduleRepeats: ([schedules]) => routineRepeats(draftCrons(schedules), false),
+  // Whether the draft repeats, so an end date applies: not a sole @once, nor an outside event.
+  routineTiming: ([draft, needsRunTime]) => {
+    const crons = draftCrons(draft.schedules);
+    return {
+      canNarrowWatch:
+        draft.watch.on &&
+        routineWatchNarrowable({
+          kind: draft.watch.kind,
+          track: lines(draft.watch.track, ","),
+        }),
+      canEnd: routineCanEnd(crons, draft.watch.on, eventTriggered(draft)),
+      needsRunTime: needsRunTime && isOneShotRoutineCrons(crons),
+    };
+  },
 
-  createRoutine: ([botId, name, prompt, active, schedules, endsOn, timezone], store) =>
+  saveRoutine: ([botId, routineId, draft, timezone, scheduling], store) =>
     reply(async () => {
-      if (schedules.some((schedule) => schedule.freq === "Advanced" && !schedule.cron.trim())) {
+      if (
+        draft.schedules.some((schedule) => schedule.freq === "Advanced" && !schedule.cron.trim())
+      ) {
         throw new Refusal("Enter a cron expression.");
       }
-      const crons = draftCrons(schedules);
+      const opened = routineId ? openedRoutines.get(routineId) : undefined;
+      if (routineId && !opened) throw new Refusal("This routine no longer exists.");
+      const crons = draftCrons(draft.schedules);
+      const watch = draft.watch.on ? watchInput(draft.watch, opened?.watch ?? null) : null;
+      if (!crons.length && !watch && !eventTriggered(draft)) {
+        throw new Refusal("Add a trigger to run this routine.");
+      }
+      const conditions = routineEventFiltersFromDraft(draft, watch);
+      const update = opened ? updateInput(opened, draft, crons, watch, scheduling) : null;
+      if ((draft.webhook || draft.github) && !(opened?.webhookEnabled || opened?.githubEnabled)) {
+        await rpc(store, "bots/ensureWebhookSecret", { botId });
+      }
+      if (update) {
+        await rpc(store, "routines/update", {
+          ...update,
+          ...(conditions.edited ? { eventFilters: conditions.filters } : {}),
+        });
+        return;
+      }
+      const zone = draft.timezone || timezone;
       await rpc(store, "routines/create", {
         botId,
-        name: name.trim() || ROUTINE_DEFAULT_NAME,
-        prompt: prompt.trim() || ROUTINE_DEFAULT_PROMPT,
+        name: draft.name.trim() || ROUTINE_DEFAULT_NAME,
+        prompt: draft.prompt.trim() || ROUTINE_DEFAULT_PROMPT,
         crons,
-        timezone,
-        active,
+        timezone: zone,
+        active: draft.active,
         notify: true,
-        endsAt: routineDraftEndsAt(endsOn, routineRepeats(crons, false), timezone),
+        webhookEnabled: draft.webhook,
+        githubEnabled: draft.github,
+        messageProvider: draft.message || null,
+        emailSenders: draft.email === "owner" || draft.email === "domain" ? draft.email : null,
+        watch,
+        ...(Object.keys(conditions.filters).length ? { eventFilters: conditions.filters } : {}),
+        inChat: draft.inChat,
+        endsAt: routineDraftEndsAt(
+          draft.endsOn,
+          routineCanEnd(crons, watch !== null, eventTriggered(draft)),
+          zone,
+        ),
+        ...routineModel(draft),
       });
+    }),
+
+  setRoutineActive: ([routineId, active], store) =>
+    reply(async () => {
+      await rpc(store, "routines/update", { routineId, active });
+    }),
+
+  removeRoutine: ([routineId], store) =>
+    reply(async () => {
+      await rpc(store, "routines/remove", { routineId });
+    }),
+
+  runRoutine: ([routineId], store) =>
+    reply(async () => {
+      await rpc(store, "routines/testRun", { routineId });
     }),
 };

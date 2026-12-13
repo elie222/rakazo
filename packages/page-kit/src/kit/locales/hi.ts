@@ -39,6 +39,8 @@ export const hi: Messages = {
   asOf: "{date} तक",
   updating: "अपडेट हो रहा है…",
   refreshFailed: "रीफ़्रेश विफल रहा, अंतिम मान दिखाया जा रहा है",
+  refresh: "रीफ़्रेश करें",
+  notConnected: "लाइव डेटा देखने के लिए ऐप कनेक्ट करें",
   noDataToChart: "चार्ट के लिए कोई डेटा नहीं",
   noData: "कोई डेटा नहीं",
   edge: "{from} से {to}",

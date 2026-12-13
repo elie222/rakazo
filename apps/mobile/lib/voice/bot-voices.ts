@@ -1,12 +1,12 @@
 import type { SpeechLocale } from "@rakazo/core";
 import { speechLocaleTag } from "@rakazo/core";
+import { isNoveltyVoice, pickUnusedVoice } from "@rakazo/core/voice-assignment";
 import { File, Paths } from "expo-file-system";
 import { getLocales } from "expo-localization";
 import type * as ExpoSpeech from "expo-speech";
 import type { Voice } from "expo-speech";
 import { Platform } from "react-native";
 import { getActiveUiLocale } from "../i18n/i18n";
-import { pickUnusedVoice } from "./voice-assignment";
 
 // Assignments stay on this device.
 function assignmentsFile(): File {
@@ -53,40 +53,6 @@ function isNetworkVoice(voice: ListedVoice): boolean {
   if (voice.requiresNetwork === true) return true;
   if (voice.localService === false) return true;
   return /network/i.test(voice.identifier) || /network/i.test(voice.name ?? "");
-}
-
-const NOVELTY_VOICE_NAMES = new Set([
-  "albert",
-  "badnews",
-  "bahh",
-  "bells",
-  "boing",
-  "bubbles",
-  "cellos",
-  "deranged",
-  "goodnews",
-  "hysterical",
-  "jester",
-  "junior",
-  "organ",
-  "princess",
-  "ralph",
-  "superstar",
-  "trinoids",
-  "whisper",
-  "wobble",
-  "zarvox",
-]);
-
-function noveltyKey(voice: { identifier: string; name?: string }): string {
-  const named = voice.name?.trim();
-  const source = named && named !== voice.identifier ? named : voice.identifier;
-  const leaf = source.split(/[./]/).pop() ?? source;
-  return leaf.toLowerCase().replace(/[^a-z0-9]/g, "");
-}
-
-function isNoveltyVoice(voice: { identifier: string; name?: string }): boolean {
-  return NOVELTY_VOICE_NAMES.has(noveltyKey(voice));
 }
 
 /** Languages whose main regional voice is a good fallback when the device's own has none. */
@@ -176,8 +142,16 @@ export function voiceForBot(botId: string): Promise<string | undefined> {
   });
 }
 
+let voiceChoices = 0;
+
+/** Counts the voices picked for bots, so speech that looked one up can tell it is stale. */
+export function botVoiceChoices(): number {
+  return voiceChoices;
+}
+
 export function setVoiceForBot(botId: string, voiceId: string): Promise<void> {
   return serialized(async () => {
     saveAssignments({ ...(await loadAssignments()), [botId]: voiceId });
+    voiceChoices += 1;
   });
 }

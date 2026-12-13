@@ -38,12 +38,6 @@ export function openAiCompatibleConnectReady(input: {
   );
 }
 
-export function openAiCompatibleProbeSuccessMessage(modelCount: number): string {
-  return modelCount
-    ? `Found ${modelCount} model${modelCount === 1 ? "" : "s"}.`
-    : "Server found. Enter a model name.";
-}
-
 /** The request path people paste from provider docs instead of the base URL. */
 const PASTED_ENDPOINT_SUFFIX = /\/(?:chat\/completions|completions|responses|models|embeddings)$/i;
 

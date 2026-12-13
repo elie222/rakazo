@@ -1,4 +1,4 @@
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { ThreadSnapshot } from "@rakazo/contracts";
@@ -22,13 +22,14 @@ describeAttachments("chat attachments", () => {
   let app: App;
   let stop: () => Promise<void>;
   const stamp = Date.now();
-  const dataDir = mkdtempSync(path.join(tmpdir(), "rakazo-attachments-"));
+  let dataDir = "";
   const tinyPng = Buffer.from(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
     "base64",
   );
 
   beforeAll(async () => {
+    dataDir = mkdtempSync(path.join(tmpdir(), "rakazo-attachments-"));
     const { createApp } = await import("@rakazo/api/app");
     const handles = await createApp({
       databaseUrl: process.env.DATABASE_URL!,
@@ -42,7 +43,11 @@ describeAttachments("chat attachments", () => {
   });
 
   afterAll(async () => {
-    await stop?.();
+    try {
+      await stop?.();
+    } finally {
+      if (dataDir) rmSync(dataDir, { recursive: true, force: true });
+    }
   });
 
   it("uploads, sends with image/file, and rejects invalid attachments", async () => {
@@ -178,6 +183,52 @@ describeAttachments("chat attachments", () => {
       contentBase64: Buffer.alloc(10 * 1024 * 1024 + 1, 1).toString("base64"),
     });
     expect(oversize.status).toBeGreaterThanOrEqual(400);
+  });
+
+  async function createUploadClient(emailPrefix: string, label: string) {
+    const cookie = await signup(app, `${emailPrefix}-${stamp}@rakazo.test`, label);
+    const bot = await rpc<{ id: string }>(app, cookie, "bots/create", {
+      name: "Attacher",
+      title: "Attacher",
+      description: label,
+      instructions: "",
+      notifyOnFinish: true,
+    });
+    return async (name: string) => {
+      const response = await raw(app, cookie, "artifacts/create", {
+        botId: bot.id,
+        name,
+        mimeType: "text/plain",
+        contentBase64: Buffer.from("hello attachment").toString("base64"),
+      });
+      expect(response.status).toBe(200);
+      return ((await response.json()) as { json: { name: string; version: number } }).json;
+    };
+  }
+
+  it("stores an upload whose name holds a NUL byte, and versions later ones by the stored name", async () => {
+    const upload = await createUploadClient("attach-nul", "NUL Name User");
+
+    // Postgres refuses a NUL in text, so the row keeps the name with it replaced.
+    const first = await upload("notes\u0000.txt");
+    expect(first.name).toBe("notes\uFFFD.txt");
+    expect(first.version).toBe(1);
+    // The lock and the lookup go by the stored name, so either spelling joins the same file.
+    expect(await upload("notes\u0000.txt")).toMatchObject({ version: 2 });
+    expect(await upload("notes\uFFFD.txt")).toMatchObject({ version: 3 });
+  });
+
+  it("keeps underscore and percent literal when matching artifact version families", async () => {
+    const upload = await createUploadClient("attach-literal", "Literal Name User");
+
+    // Underscore and percent are literal characters, never wildcards, even after stripping controls.
+    expect(await upload("report-2026.txt")).toMatchObject({ name: "report-2026.txt", version: 1 });
+    expect(await upload("report_\u202E2026.txt")).toMatchObject({
+      name: "report_2026.txt",
+      version: 1,
+    });
+    expect(await upload("report%2026.txt")).toMatchObject({ name: "report%2026.txt", version: 1 });
+    expect(await upload("REPORT_2026.txt")).toMatchObject({ name: "REPORT_2026.txt", version: 2 });
   });
 
   it("attaches a workspace file into the thread", async () => {

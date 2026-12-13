@@ -47,6 +47,8 @@ export async function listScratchpadItems(
   input: {
     spaceId: string;
     botId: string;
+    /** A member's private chat keeps its own notes; null is the bot's shared scratchpad. */
+    memberUserId?: string | null;
     status?: ScratchpadStatus;
     includeDone?: boolean;
   },
@@ -60,6 +62,7 @@ export async function listScratchpadItems(
     where: {
       spaceId: input.spaceId,
       botId: input.botId,
+      memberUserId: input.memberUserId ?? null,
       ...statusFilter,
     },
     orderBy: [{ updatedAt: "desc" }, { createdAt: "desc" }],
@@ -72,6 +75,8 @@ export async function addScratchpadItemFromTool(
   input: {
     spaceId: string;
     botId: string;
+    /** A member's private chat keeps its own notes; null is the bot's shared scratchpad. */
+    memberUserId?: string | null;
     userId: string;
     title: string;
     status?: string;
@@ -99,6 +104,7 @@ export async function addScratchpadItemFromTool(
       spaceId: input.spaceId,
       botId: input.botId,
       userId: input.userId,
+      memberUserId: input.memberUserId ?? null,
       title,
       status,
       notes,
@@ -107,9 +113,17 @@ export async function addScratchpadItemFromTool(
   return { item: mapScratchpadItem(row) };
 }
 
-/** Items are the bot's, shared by every member of its space. */
-function scratchpadItemScope(input: { spaceId: string; botId: string }, id: string) {
-  return { id, spaceId: input.spaceId, botId: input.botId };
+/** Items are the bot's, shared by every member of its space, except a private chat's own. */
+function scratchpadItemScope(
+  input: { spaceId: string; botId: string; memberUserId?: string | null },
+  id: string,
+) {
+  return {
+    id,
+    spaceId: input.spaceId,
+    botId: input.botId,
+    memberUserId: input.memberUserId ?? null,
+  };
 }
 
 export async function updateScratchpadItemFromTool(
@@ -117,6 +131,8 @@ export async function updateScratchpadItemFromTool(
   input: {
     spaceId: string;
     botId: string;
+    /** A member's private chat keeps its own notes; null is the bot's shared scratchpad. */
+    memberUserId?: string | null;
     userId: string;
     itemId: string;
     title?: string;
@@ -170,6 +186,8 @@ export async function completeScratchpadItemFromTool(
   input: {
     spaceId: string;
     botId: string;
+    /** A member's private chat keeps its own notes; null is the bot's shared scratchpad. */
+    memberUserId?: string | null;
     userId: string;
     itemId: string;
   },
@@ -185,6 +203,8 @@ export async function removeScratchpadItemFromTool(
   input: {
     spaceId: string;
     botId: string;
+    /** A member's private chat keeps its own notes; null is the bot's shared scratchpad. */
+    memberUserId?: string | null;
     userId: string;
     itemId: string;
   },
@@ -209,12 +229,15 @@ export async function listScratchpadItemsFromTool(
   input: {
     spaceId: string;
     botId: string;
+    /** A member's private chat keeps its own notes; null is the bot's shared scratchpad. */
+    memberUserId?: string | null;
     includeDone?: boolean;
   },
 ) {
   const items = await listScratchpadItems(deps, {
     spaceId: input.spaceId,
     botId: input.botId,
+    memberUserId: input.memberUserId,
     includeDone: input.includeDone,
   });
   return { items };

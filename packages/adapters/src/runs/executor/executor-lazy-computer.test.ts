@@ -7,24 +7,26 @@ import {
 } from "@rakazo/adapter-kit";
 import type { MessageBlock } from "@rakazo/contracts";
 import { COMPUTER_DAMAGED_ERROR, COMPUTER_START_FAILED_ERROR } from "@rakazo/contracts";
+import { deferred, flush } from "@rakazo/core/test-async";
 import { createLogger, createTestSink, installLogger } from "@rakazo/logging";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type * as ComputerLifecycleModule from "../../computers/computer-lifecycle.js";
+import { NoneSandboxProvider } from "../../providers/computer/none/none-sandbox.js";
 import { VaultKeyUnavailableError } from "../../secrets/bot-secrets.js";
 import * as runMessages from "../assembly/run-messages.js";
+import { COMPUTER_TOOL_NAMES } from "../tools/run-tool-selection.js";
 import { createRunExecutor } from "./executor.js";
+import { executorDeps, fakePrisma, fakeRuntime } from "./executor.test-support.js";
 
 const sink = createTestSink();
 
 const provisionComputer = vi.hoisted(() => vi.fn());
 
-vi.mock("../../computers/computer-lifecycle.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof ComputerLifecycleModule>()),
-  acquireComputerExecutionLease: async () => null,
-  waitForRunComputerLease: async () => null,
-  acquireDedicatedScreenLeaseFence: async () => null,
-  provisionComputer,
-}));
+vi.mock("../../computers/computer-lifecycle.js", async (importOriginal) =>
+  (await import("./executor.test-support.js")).fakeComputerLifecycle(importOriginal, {
+    fenced: ["run"],
+    provisionComputer,
+  }),
+);
 
 const COMPUTER: ComputerRef = {
   id: "sandbox-1",
@@ -33,14 +35,29 @@ const COMPUTER: ComputerRef = {
   providerRef: "sandbox-1",
 };
 
+const COMPUTER_ROW = {
+  state: "running",
+  providerRef: COMPUTER.providerRef as string | null,
+  kind: COMPUTER.kind,
+  homeKey: COMPUTER.botId,
+  controlHolder: "none",
+  controlLeaseId: null as string | null,
+  controlLeaseExpiresAt: null as Date | null,
+};
+
+const HELD_FOR_TAKEOVER_MINUTES = 24 * 60;
+const minutesUntil = (date: Date) => Math.round((date.getTime() - Date.now()) / 60_000);
+
 /** A routine run whose model makes the given tool calls, then answers. */
 async function runRoutine(
   toolCalls: Array<{ name: string; args: Record<string, unknown> }>,
   options: {
     takeover?: boolean;
     takeoverReleased?: boolean;
+    scope?: "dedicated" | "team";
     native?: boolean;
     nativeUnavailable?: boolean;
+    noSandbox?: boolean;
     toolFailure?: "abort" | "recover";
     attachments?: "file" | "image";
     steering?: boolean;
@@ -54,6 +71,8 @@ async function runRoutine(
     /** User stop already flipped the run to cancelled before the turn ends. */
     cancelRun?: boolean;
     onRunStarted?: () => void;
+    /** Awaited before each write to the computer's lease lands. */
+    onLeaseWrite?: (expiresAt: Date) => Promise<void> | void;
   } = {},
 ) {
   const attachment: Extract<MessageBlock, { kind: "file" | "image" }> = {
@@ -79,7 +98,9 @@ async function runRoutine(
     leaseFence: 0,
     leaseExpiresAt: null as Date | null,
     wakeAt: null as Date | null,
+    checkpoint: null as string | null,
   };
+  const computerLease = { runId: run.id, fence: 7, expiresAt: new Date(Date.now() + 5 * 60_000) };
   const toolResults: unknown[] = [];
   const steeringInputs: unknown[] = [];
   // A test-owned signal cannot be aborted mid-run, so the runtime fake trips this
@@ -119,7 +140,7 @@ async function runRoutine(
   const prisma = {
     $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => fn(prisma)),
     $queryRaw: vi.fn(async () => []),
-    space: { findUnique: vi.fn(async () => null) },
+    space: { findUnique: vi.fn(async () => null), findFirst: vi.fn(async () => null) },
     spaceMember: { findUnique: vi.fn(async () => ({ id: "member-1" })) },
     run: {
       findUnique: vi.fn(async () => run),
@@ -165,7 +186,7 @@ async function runRoutine(
         memoryScope: null,
         computer: {
           id: "computer-1",
-          scope: "dedicated",
+          scope: options.scope ?? "dedicated",
           kind: options.native ? "desktop" : "e2b",
           homeKey: "home-1",
         },
@@ -214,12 +235,34 @@ async function runRoutine(
     },
     task: { findUniqueOrThrow: vi.fn(async () => ({ id: run.taskId, prompt: "Sweep the inbox" })) },
     computer: {
+      findUnique: vi.fn(async () => COMPUTER_ROW),
       updateMany: vi.fn(async () => ({ count: 1 })),
       findFirst: vi.fn(async () => ({
         state: "running",
         restorePending: false,
         screenGeneration: 0,
       })),
+    },
+    computerExecutionLease: {
+      updateMany: vi.fn(
+        async ({
+          where,
+          data,
+        }: {
+          where: { runId?: string; fence?: number; expiresAt?: { gt: Date } };
+          data: { expiresAt: Date };
+        }) => {
+          await options.onLeaseWrite?.(data.expiresAt);
+          if (
+            where.runId !== computerLease.runId ||
+            where.fence !== computerLease.fence ||
+            (where.expiresAt && computerLease.expiresAt <= where.expiresAt.gt)
+          )
+            return { count: 0 };
+          computerLease.expiresAt = data.expiresAt;
+          return { count: 1 };
+        },
+      ),
     },
     connection: { findMany: vi.fn(async () => []) },
     userModelPreference: { findFirst: vi.fn(async () => null) },
@@ -278,17 +321,17 @@ async function runRoutine(
       { id: "steering-1", messageId: "message-2", text: "Look at this", blocks: [attachment] },
     ]),
     finalizeRun,
-    pauseRunForTakeover: vi.fn(async () =>
-      options.takeoverReleased ? { continuationRunId: run.id } : false,
-    ),
+    pauseRunForTakeover: vi.fn(async () => {
+      if (options.takeoverReleased) return { continuationRunId: run.id };
+      Object.assign(run, { status: "waiting_takeover", leaseOwner: null, leaseExpiresAt: null });
+      return true;
+    }),
   };
-  const executorInput = {
-    prisma: withEmptyModels(prisma),
+  const executorInput = executorDeps({
+    prisma: fakePrisma(prisma),
     deploymentModelKey: "fake-deployment-key",
-    runtime: { describe: () => ({ capabilities: { scripted: false } }), run: runtimeRun },
-    sandbox,
-    home: { commit: vi.fn(async () => "fixture-revision") },
-    memory: { read: async () => ({ documents: [] }) },
+    runtime: fakeRuntime(runtimeRun),
+    sandbox: options.noSandbox ? new NoneSandboxProvider() : sandbox,
     memoryProviders: {
       resolve: async () => {
         if (options.setupError) throw options.setupError;
@@ -299,14 +342,11 @@ async function runRoutine(
     events,
     jobs: { enqueue },
     notifications: { send: vi.fn(async () => undefined) },
-    secrets: [],
     shutdownSignal: options.shutdownSignal
       ? AbortSignal.any([options.shutdownSignal, shutdownRelay.signal])
       : undefined,
-  };
-  const executor = createRunExecutor(
-    executorInput as unknown as Parameters<typeof createRunExecutor>[0],
-  );
+  });
+  const executor = createRunExecutor(executorInput);
 
   await executor.continueRun(
     run.id,
@@ -321,15 +361,16 @@ async function runRoutine(
   const sleepJobs = enqueue.mock.calls
     .map((call) => (call as unknown[])[0] as { name: string })
     .filter((job) => job.name === "computer.sleep");
-  const resumeOnNextWorker = async () => {
-    const resumedRuntime = vi.fn(async function* () {
+  const resumeOnNextWorker = async (tool?: { name: string; args: Record<string, unknown> }) => {
+    const resumedRuntime = vi.fn(async function* (request: AgentRunRequest) {
+      if (tool) await request.executeTool?.(tool.name, tool.args, "exec-resumed");
       yield { type: "text-delta" as const, text: "Resumed." };
       yield { type: "done" as const, text: "Resumed." };
     });
     const resumedFinalize = vi.fn(async () => ({ continuationRunId: null }));
     const resumed = createRunExecutor({
-      ...(executorInput as object),
-      runtime: { describe: () => ({ capabilities: { scripted: false } }), run: resumedRuntime },
+      ...executorInput,
+      runtime: fakeRuntime(resumedRuntime),
       events: { ...events, finalizeRun: resumedFinalize },
       shutdownSignal: undefined,
     } as unknown as Parameters<typeof createRunExecutor>[0]);
@@ -345,7 +386,9 @@ async function runRoutine(
     runtimeRun,
     steeringInputs,
     prisma,
+    events,
     run,
+    computerLease,
     resumeOnNextWorker,
   };
 }
@@ -600,6 +643,7 @@ describe("run computer provisioning", () => {
   });
 
   it("queues the continuation when release wins the race with the takeover pause", async () => {
+    // Publishing locks rows with raw SQL, which the fake Prisma client answers with none.
     const publish = vi.spyOn(runMessages, "publishMessage").mockResolvedValue(null);
     try {
       const { enqueue, finalizeRun } = await runRoutine([], {
@@ -610,6 +654,229 @@ describe("run computer provisioning", () => {
         expect.objectContaining({ name: "run.continue", payload: { runId: "run-1" } }),
       );
       expect(finalizeRun).not.toHaveBeenCalled();
+    } finally {
+      publish.mockRestore();
+    }
+  });
+
+  it.each(["dedicated", "team"] as const)(
+    "leaves a %s computer untouched through a takeover and saves it after the resumed turn",
+    async (scope) => {
+      const publish = vi.spyOn(runMessages, "publishMessage").mockResolvedValue(null);
+      try {
+        const { computerLease, events, finalizeRun, prisma, resumeOnNextWorker, run, sandbox } =
+          await runRoutine(
+            [{ name: "list_files", args: { path: "" } }],
+            // Copied onto the computer by the first turn only.
+            { attachments: "file", steering: true, takeover: true, scope },
+          );
+        const suspending = expect.objectContaining({
+          data: expect.objectContaining({ state: "suspending" }),
+        });
+
+        expect(run.status).toBe("waiting_takeover");
+        expect(finalizeRun).not.toHaveBeenCalled();
+        expect(sandbox.writeFile).toHaveBeenCalledOnce();
+        // Saving would close the page the user was asked to handle.
+        expect(sandbox.exportWorkspace).not.toHaveBeenCalled();
+        expect(prisma.computer.updateMany).not.toHaveBeenCalledWith(suspending);
+        // The card invites the user in, so the computer is already held for them.
+        const card = publish.mock.calls.findIndex(([, , , blocks]) =>
+          blocks.some((block) => block.kind === "computer"),
+        );
+        const cardOrder = publish.mock.invocationCallOrder[card]!;
+        const leaseWrites = prisma.computerExecutionLease.updateMany.mock;
+        expect(leaseWrites.calls).toHaveLength(1);
+        expect(minutesUntil(computerLease.expiresAt)).toBe(HELD_FOR_TAKEOVER_MINUTES);
+        expect(leaseWrites.invocationCallOrder[0]).toBeLessThan(cardOrder);
+        expect(cardOrder).toBeLessThan(events.pauseRunForTakeover.mock.invocationCallOrder[0]!);
+
+        Object.assign(run, { status: "queued", checkpoint: "takeover" });
+        // Reading the computer marks nothing changed, so only the takeover calls for a save.
+        const resumed = await resumeOnNextWorker({ name: "list_files", args: { path: "" } });
+
+        expect(sandbox.exportWorkspace).toHaveBeenCalledOnce();
+        expect(resumed.finalizeRun).toHaveBeenCalledWith(
+          expect.objectContaining({ outcome: "completed" }),
+        );
+        if (scope === "team") expect(prisma.computer.updateMany).toHaveBeenCalledWith(suspending);
+      } finally {
+        publish.mockRestore();
+      }
+    },
+  );
+
+  it.each([
+    { checkpoint: "takeover", state: "running", providerRef: "sandbox-1", saves: 1 },
+    { checkpoint: "takeover-skipped", state: "running", providerRef: "sandbox-1", saves: 1 },
+    { checkpoint: "takeover", state: "suspended", providerRef: "sandbox-1", saves: 0 },
+    { checkpoint: "takeover-skipped", state: "running", providerRef: null, saves: 0 },
+  ])(
+    "saves $saves times after a text-only $checkpoint resume of a $state computer ($providerRef)",
+    async ({ checkpoint, state, providerRef, saves }) => {
+      const publish = vi.spyOn(runMessages, "publishMessage").mockResolvedValue(null);
+      try {
+        const { prisma, resumeOnNextWorker, run, sandbox } = await runRoutine([], {
+          takeover: true,
+        });
+        expect(run.status).toBe("waiting_takeover");
+        provisionComputer.mockClear();
+        prisma.computer.findUnique.mockResolvedValue({ ...COMPUTER_ROW, state, providerRef });
+
+        Object.assign(run, { status: "queued", checkpoint });
+        const resumed = await resumeOnNextWorker();
+
+        expect(resumed.finalizeRun).toHaveBeenCalledWith(
+          expect.objectContaining({ outcome: "completed" }),
+        );
+        expect(sandbox.exportWorkspace).toHaveBeenCalledTimes(saves);
+        expect(provisionComputer).not.toHaveBeenCalled();
+      } finally {
+        publish.mockRestore();
+      }
+    },
+  );
+
+  it.each([
+    { scope: "dedicated", retaken: "before" },
+    { scope: "dedicated", retaken: "during" },
+    { scope: "team", retaken: "before" },
+    { scope: "team", retaken: "during" },
+  ] as const)(
+    "does not save a $scope computer the user retook $retaken the closing check of a text-only resume",
+    async ({ scope, retaken }) => {
+      const publish = vi.spyOn(runMessages, "publishMessage").mockResolvedValue(null);
+      try {
+        const { prisma, resumeOnNextWorker, run, sandbox } = await runRoutine([], {
+          takeover: true,
+          scope,
+        });
+        if (retaken === "before")
+          prisma.computer.findUnique.mockResolvedValue({
+            ...COMPUTER_ROW,
+            controlHolder: "user",
+            controlLeaseId: "control-1",
+            controlLeaseExpiresAt: new Date(Date.now() + 60_000),
+          });
+        else prisma.computer.updateMany.mockResolvedValue({ count: 0 });
+
+        Object.assign(run, { status: "queued", checkpoint: "takeover" });
+        const resumed = await resumeOnNextWorker();
+
+        expect(resumed.finalizeRun).toHaveBeenCalledWith(
+          expect.objectContaining({ outcome: "completed" }),
+        );
+        expect(sandbox.exportWorkspace).not.toHaveBeenCalled();
+        const claims = (prisma.computer.updateMany.mock.calls as unknown[][]).filter(
+          ([args]) => (args as { data: { state?: string } }).data.state === "suspending",
+        );
+        expect(claims).toHaveLength(retaken === "during" ? 1 : 0);
+      } finally {
+        publish.mockRestore();
+      }
+    },
+  );
+
+  it.each(["dedicated", "team"] as const)(
+    "does not save a %s computer the user retook after a resumed turn listed its files",
+    async (scope) => {
+      const publish = vi.spyOn(runMessages, "publishMessage").mockResolvedValue(null);
+      try {
+        const { prisma, resumeOnNextWorker, run, sandbox } = await runRoutine([], {
+          takeover: true,
+          scope,
+        });
+        sandbox.listFiles.mockImplementationOnce(async () => {
+          // The user takes the screen, so the closing save's claim finds no free computer.
+          prisma.computer.updateMany.mockResolvedValue({ count: 0 });
+          return [];
+        });
+
+        Object.assign(run, { status: "queued", checkpoint: "takeover" });
+        const resumed = await resumeOnNextWorker({ name: "list_files", args: { path: "" } });
+
+        expect(sandbox.listFiles).toHaveBeenCalledOnce();
+        expect(resumed.finalizeRun).toHaveBeenCalledWith(
+          expect.objectContaining({ outcome: "completed" }),
+        );
+        expect(sandbox.exportWorkspace).not.toHaveBeenCalled();
+        expect(prisma.computer.updateMany).toHaveBeenCalledWith(
+          expect.objectContaining({
+            where: expect.objectContaining({
+              OR: expect.arrayContaining([{ controlHolder: { not: "user" } }]),
+            }),
+            data: expect.objectContaining({ state: "suspending" }),
+          }),
+        );
+      } finally {
+        publish.mockRestore();
+      }
+    },
+  );
+
+  it("keeps heartbeats from shortening the computer's takeover hold", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    const renewal = deferred();
+    const leaseMinutes: number[] = [];
+    // The first beat lands as the takeover begins, the second once the computer is held.
+    provisionComputer.mockImplementation(async () => {
+      vi.advanceTimersByTime(60_000);
+      return COMPUTER;
+    });
+    const publish = vi.spyOn(runMessages, "publishMessage").mockImplementation(async () => {
+      vi.advanceTimersByTime(60_000);
+      return null;
+    });
+    const running = runRoutine([], {
+      takeover: true,
+      onLeaseWrite: (expiresAt) => {
+        leaseMinutes.push(minutesUntil(expiresAt));
+        // The first beat's renewal is slow to land.
+        return leaseMinutes.length === 1 ? renewal.promise : undefined;
+      },
+    });
+    try {
+      await vi.waitFor(() => expect(leaseMinutes).toEqual([5]));
+      for (let turn = 0; turn < 5; turn += 1) await flush();
+      expect(leaseMinutes).toEqual([5]);
+
+      renewal.resolve();
+      const { computerLease, prisma, run } = await running;
+
+      expect(run.status).toBe("waiting_takeover");
+      expect(publish).toHaveBeenCalledOnce();
+      expect(leaseMinutes).toEqual([5, HELD_FOR_TAKEOVER_MINUTES]);
+      expect(minutesUntil(computerLease.expiresAt)).toBe(HELD_FOR_TAKEOVER_MINUTES);
+      // The run's own lease is renewed as the takeover begins, then by both beats.
+      const runRenewals = prisma.run.updateMany.mock.calls.filter(
+        ([{ data }]) => Object.keys(data).join() === "leaseExpiresAt",
+      );
+      expect(runRenewals).toHaveLength(3);
+    } finally {
+      renewal.resolve();
+      await running;
+      publish.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it("does not save the computer after a turn that ran while the user has the screen", async () => {
+    const publish = vi.spyOn(runMessages, "publishMessage").mockResolvedValue(null);
+    try {
+      const { resumeOnNextWorker, run, sandbox } = await runRoutine([], {
+        attachments: "file",
+        takeover: true,
+      });
+      expect(run.status).toBe("waiting_takeover");
+
+      const held = await resumeOnNextWorker({ name: "list_files", args: { path: "" } });
+
+      // Each turn copied the attachment, so the held one had something to save.
+      expect(sandbox.writeFile).toHaveBeenCalledTimes(2);
+      expect(held.finalizeRun).toHaveBeenCalledWith(
+        expect.objectContaining({ outcome: "completed" }),
+      );
+      expect(sandbox.exportWorkspace).not.toHaveBeenCalled();
     } finally {
       publish.mockRestore();
     }
@@ -858,24 +1125,37 @@ describe("run computer provisioning", () => {
     expect(run.status).toBe("cancelled");
     expect(continueJobs(enqueue)).toEqual([]);
   });
+
+  it("hides computer tools and prompts when the deployment uses NoneSandboxProvider", async () => {
+    const { finalizeRun, runtimeRun, toolResults } = await runRoutine(
+      [
+        { name: "shell", args: { command: "pwd" } },
+        { name: "render_plot", args: { spec: {} } },
+      ],
+      { noSandbox: true, attachments: "file" },
+    );
+
+    expect(provisionComputer).not.toHaveBeenCalled();
+    expect(finalizeRun).toHaveBeenCalledWith(expect.objectContaining({ outcome: "completed" }));
+    expect(toolResults).toEqual([
+      { error: "shell is not available because no computer is configured for this bot." },
+      { error: "render_plot is not available because no computer is configured for this bot." },
+    ]);
+    const request = runtimeRun.mock.calls[0]?.[0] as AgentRunRequest;
+    const offeredNames = request.tools.map((tool) => tool.name);
+    for (const name of COMPUTER_TOOL_NAMES) expect(offeredNames).not.toContain(name);
+    expect(request.instructions).not.toContain("You have a persistent");
+    expect(request.instructions).not.toContain("Use the computer");
+    expect(request.instructions).not.toContain("private home");
+    expect(request.instructions).not.toContain("request_takeover");
+    expect(request.instructions).not.toContain("render_plot");
+    expect(request.instructions).not.toContain("When your shell commands need a secret value");
+    expect(request.prompt).not.toContain("Attachments will be copied");
+  });
 });
 
 function continueJobs(enqueue: { mock: { calls: unknown[][] } }) {
   return enqueue.mock.calls
     .map((call) => call[0] as { name?: string })
     .filter((job) => job?.name === "run.continue");
-}
-
-/** Models the run reads but these tests do not care about behave as empty tables. */
-function withEmptyModels<T extends object>(prisma: T): T {
-  const empty = {
-    findMany: async () => [],
-    findFirst: async () => null,
-    findUnique: async () => null,
-    count: async () => 0,
-    updateMany: async () => ({ count: 0 }),
-  };
-  return new Proxy(prisma, {
-    get: (target, key) => (key in target ? target[key as keyof T] : empty),
-  });
 }

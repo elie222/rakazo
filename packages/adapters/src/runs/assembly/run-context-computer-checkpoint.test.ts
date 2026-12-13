@@ -1,5 +1,6 @@
 import type { ConnectorTool } from "@rakazo/adapter-kit";
 import { toolEffectIdempotencyKey } from "@rakazo/core/node/approval-effect-key";
+import type * as DbModule from "@rakazo/db";
 import type { PrismaClient } from "@rakazo/db";
 import { loadRunTurnState, retireIntroTurnCheckpoint } from "@rakazo/db";
 import { expect, it, vi } from "vitest";
@@ -9,8 +10,17 @@ import type { RunContext } from "./run-context.js";
 import {
   nextMutatingEffectOccurrence,
   restoreTurnCheckpointEffects,
+  saveTurnCheckpoint,
   seedIntroEffectOccurrences,
 } from "./run-context.js";
+
+const saved = vi.hoisted(() => ({ blob: "" }));
+vi.mock("@rakazo/db", async (importOriginal) => ({
+  ...(await importOriginal<typeof DbModule>()),
+  saveRunTurnCheckpoint: async (...args: unknown[]) => {
+    saved.blob = String(args[4]);
+  },
+}));
 
 function fixture(tools: ConnectorTool[] = []) {
   return {
@@ -172,4 +182,31 @@ it("reports a pinned turn whose pending tool is offline as unavailable, not inco
     ),
   ).toThrow(PausedTurnToolsUnavailableError);
   expect(restoreTurnCheckpointEffects(fixture(), checkpoint("desktop_run"), model)).toBeUndefined();
+});
+
+it("keeps this routine's staged decisions when the run resumes", async () => {
+  const routineItems = { routineId: "routine", spaceId: "space", botId: "bot", userId: "user" };
+  const paused = Object.assign(fixture([tool("browser_act")]), { deps: {}, run: {} });
+  paused.tools.routineItems = routineItems;
+  paused.state.routineItemNotes = [{ key: "feed/123", decision: "skipped" }];
+  await saveTurnCheckpoint(paused, checkpoint("browser_act"));
+
+  const resumed = fixture([tool("browser_act")]);
+  resumed.tools.routineItems = routineItems;
+  expect(restoreTurnCheckpointEffects(resumed, saved.blob, model)).toBe(saved.blob);
+  expect(resumed.state.routineItemNotes).toEqual(paused.state.routineItemNotes);
+});
+
+it("drops a checkpoint that used item tracking once item tracking is turned off", async () => {
+  const paused = Object.assign(fixture([tool("browser_act")]), { deps: {}, run: {} });
+  paused.tools.routineItems = {
+    routineId: "routine",
+    spaceId: "space",
+    botId: "bot",
+    userId: "user",
+  };
+  await saveTurnCheckpoint(paused, checkpoint("browser_act"));
+
+  const resumed = fixture([tool("browser_act")]);
+  expect(restoreTurnCheckpointEffects(resumed, saved.blob, model)).toBeUndefined();
 });

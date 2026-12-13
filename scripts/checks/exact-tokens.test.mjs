@@ -39,7 +39,7 @@ const ALLOWED = [
     'image "assets/logo.png" alt="" width=72 height=72 border-radius=18',
   ],
   // A member's avatar, sized as the avatar, not as a control.
-  ["src/settings/settings.contract", 'box width=36 height=36 border-radius="radius.full"'],
+  ["src/ui/person.contract", 'box width=36 height=36 border-radius="radius.full"'],
   // The Settings window's own title row, as tall as the window's title bar rather than a list row.
   ["src/settings/settings.contract", 'row height=52 flex-shrink=0 padding="0 32px"'],
 ];

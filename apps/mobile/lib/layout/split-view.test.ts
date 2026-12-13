@@ -3,7 +3,6 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("./fold-regions", () => ({ useFoldRegions: () => [] }));
 
 vi.mock("react-native", () => ({ useWindowDimensions: () => ({ width: 0, height: 0 }) }));
-vi.mock("expo-secure-store", () => ({ getItemAsync: vi.fn(), setItemAsync: vi.fn() }));
 
 const { closesSplitPane, inboxPaneWidth, inboxPaneWidthDuringDrag, splitsWindow } = await import(
   "./split-view"

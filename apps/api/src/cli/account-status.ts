@@ -88,6 +88,7 @@ try {
     const outcome = await setAccountActive(
       {
         prisma,
+        jobs,
         pushTokens: new PrismaPushTokenStore(prisma, env.encryptionKey),
         devices: {
           prisma,

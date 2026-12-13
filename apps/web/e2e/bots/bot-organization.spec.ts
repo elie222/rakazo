@@ -228,6 +228,9 @@ test("chat composer controls are vertically centered", async ({ page }, testInfo
 
   const bar = page.getByTestId("composer-bar");
   const composer = page.getByRole("combobox", { name: "Message Chief" });
+  await expect(bar.getByTestId("call-button")).toBeVisible();
+  await captureScreenshot(page, testInfo, "composer-voice-chat");
+  await composer.fill("Short note");
   const centers = await bar.evaluate((composerBar) =>
     ["Attach file", "Message Chief", "Hold to talk", "Send"].map((label) => {
       const element = composerBar.querySelector<HTMLElement>(`[aria-label="${label}"]`);
@@ -239,7 +242,6 @@ test("chat composer controls are vertically centered", async ({ page }, testInfo
 
   expect(Math.max(...centers) - Math.min(...centers)).toBeLessThanOrEqual(1);
 
-  await composer.fill("Short note");
   await expect(bar).toHaveAttribute("data-expanded", "false");
   await captureScreenshot(page, testInfo, "composer-one-line");
 
@@ -322,6 +324,7 @@ test("group chats share every context-menu action", async ({ page }, testInfo) =
     "Mark as Unread",
     "Edit Profile",
     "Duplicate",
+    "Export chat",
     "Clear conversation",
     "Archive",
     "Delete",

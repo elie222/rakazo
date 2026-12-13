@@ -18,6 +18,9 @@ import {
 } from "@rakazo/core";
 import {
   Button,
+  Field,
+  FieldLabel,
+  FormActions,
   Input,
   OptionSelect,
   SectionHeading,
@@ -28,25 +31,35 @@ import {
   SelectTrigger,
   SelectValue,
   Textarea,
+  toast,
 } from "@rakazo/ui-web";
 import { RotateCcw } from "lucide-react";
 import { useId, useMemo, useRef, useState } from "react";
-import { SuccessPop } from "../../components/ai/primitives";
 import { useSave } from "../../lib/query/query";
 import type { RpcClient } from "../../lib/query/rpc";
-import { errorText } from "../../lib/query/user-error";
 
 export function ExternalConversationSettings({
   conversation,
-  bot,
+  bots,
+  botChoices,
   onSave,
 }: {
   conversation: ExternalConversation;
-  bot: Bot;
-  onSave: (policy: ExternalConversationPolicy, client: RpcClient) => Promise<void>;
+  /** The Space's bots, to show what the chosen one does by default. */
+  bots: Bot[];
+  /** The bots this conversation can answer as; the picker shows only when there is a choice. */
+  botChoices: Array<{ id: string; name: string }>;
+  onSave: (
+    policy: ExternalConversationPolicy,
+    botId: string | undefined,
+    client: RpcClient,
+  ) => Promise<void>;
 }) {
   const { t } = useLingui();
   const fieldId = useId();
+  // Unset until picked, so a channel moved elsewhere meanwhile is not moved back on Save.
+  const [botEdit, setBotId] = useState<string>();
+  const botId = botEdit ?? conversation.botId;
   const [mode, setMode] = useState<ListenMode>(() =>
     listenMode(conversation.teamChatAmbientEnabled),
   );
@@ -57,15 +70,16 @@ export function ExternalConversationSettings({
   // What each sender's hours field shows while it is being edited, so it can be
   // cleared and retyped; the field shows the policy again once it loses focus.
   const [hoursDrafts, setHoursDrafts] = useState<Record<string, string>>({});
-  const [saved, setSaved] = useState(false);
   const save = useSave({
-    save: ({ policy }: { policy: ExternalConversationPolicy; json: string }, client) =>
-      onSave(policy, client),
-    // Only the draft the save carried is confirmed; one edited meanwhile stays unsaved,
-    // without a false "Saved" marker.
+    save: (
+      { policy, botId }: { policy: ExternalConversationPolicy; botId?: string; json: string },
+      client,
+    ) => onSave(policy, botId, client),
+    // Only the draft the save carried is confirmed; one edited meanwhile stays unsaved.
     onSaved: (_, { json }) => {
-      if (latestDraftJson.current === json) setSaved(true);
+      if (latestDraftJson.current === json) toast.success(t`Saved`);
     },
+    failed: t`Could not save`,
   });
   // The draft this render would save; an edit made while a save is in flight
   // changes it, and that newer draft is still unsaved when the save lands.
@@ -73,6 +87,7 @@ export function ExternalConversationSettings({
     teamChatAmbientEnabled: ambientValue(mode),
     teamChatRules: rules,
     automatedSenderPolicies: policies,
+    botId,
   });
   const latestDraftJson = useRef(draftJson);
   latestDraftJson.current = draftJson;
@@ -80,6 +95,10 @@ export function ExternalConversationSettings({
     () => roomAutomatedSenders(policies, conversation.automatedSenders),
     [conversation.automatedSenders, policies],
   );
+  const bot =
+    bots.find((candidate) => candidate.id === botId) ??
+    bots.find((candidate) => candidate.id === conversation.botId);
+  if (!bot) return null;
   const botName = bot.name;
   const replyChoices: Array<{ value: ListenMode; label: string }> = [
     { value: "inherit", label: t`Same as ${botName}` },
@@ -95,7 +114,6 @@ export function ExternalConversationSettings({
   };
 
   function updatePolicies(update: (current: AutomatedSenderPolicies) => AutomatedSenderPolicies) {
-    setSaved(false);
     setPolicies(update);
   }
 
@@ -110,6 +128,22 @@ export function ExternalConversationSettings({
         </p>
       </div>
 
+      {botChoices.length > 1 ? (
+        <div className="mb-4 flex items-center justify-between gap-3">
+          <span id={`${fieldId}-bot`} className="text-body text-foreground">
+            <Trans>Bot</Trans>
+          </span>
+          <OptionSelect
+            size="sm"
+            aria-labelledby={`${fieldId}-bot`}
+            value={botId}
+            onValueChange={setBotId}
+            className="w-fit max-w-[165px]"
+            options={botChoices.map((choice) => ({ value: choice.id, label: choice.name }))}
+          />
+        </div>
+      ) : null}
+
       <div className="flex items-center justify-between gap-3">
         <span id={`${fieldId}-replies`} className="text-body text-foreground">
           <Trans>Replies to</Trans>
@@ -119,7 +153,6 @@ export function ExternalConversationSettings({
           onValueChange={(next) => {
             if (!next) return;
             setMode(next as ListenMode);
-            setSaved(false);
           }}
           items={replyChoices}
         >
@@ -140,9 +173,11 @@ export function ExternalConversationSettings({
         </Select>
       </div>
 
-      <label htmlFor={`${fieldId}-rules`} className="mt-6 block text-body text-muted-foreground">
-        <span className="flex min-h-7 items-center justify-between gap-3">
-          <Trans>Instructions for this room</Trans>
+      <Field className="mt-6">
+        <div className="flex min-h-7 items-center justify-between gap-3">
+          <FieldLabel htmlFor={`${fieldId}-rules`} className="font-normal text-muted-foreground">
+            <Trans>Instructions for this room</Trans>
+          </FieldLabel>
           {rules !== null ? (
             <Button
               variant="ghost"
@@ -150,7 +185,6 @@ export function ExternalConversationSettings({
               type="button"
               onClick={() => {
                 setRules(null);
-                setSaved(false);
               }}
               className="shrink-0 text-muted-foreground"
             >
@@ -158,7 +192,7 @@ export function ExternalConversationSettings({
               <Trans>Reset</Trans>
             </Button>
           ) : null}
-        </span>
+        </div>
         <Textarea
           id={`${fieldId}-rules`}
           value={rules ?? ""}
@@ -166,19 +200,18 @@ export function ExternalConversationSettings({
           onChange={(event) => {
             // An emptied field follows the bot again, as its placeholder shows.
             setRules(event.target.value || null);
-            setSaved(false);
           }}
           placeholder={bot.teamChatRules || undefined}
           rows={6}
-          className="mt-2 min-h-36 resize-y"
+          className="min-h-36 resize-y"
         />
-      </label>
+      </Field>
 
       {senders.length > 0 ? (
         <div className="mt-6 border-t border-border pt-5">
-          <h3 className="text-body text-muted-foreground">
+          <SectionHeading variant="label">
             <Trans>Automated senders</Trans>
-          </h3>
+          </SectionHeading>
           <div className="mt-2 divide-y divide-border">
             {senders.map((sender) => {
               const policy = senderPolicy(policies, sender);
@@ -203,11 +236,16 @@ export function ExternalConversationSettings({
                     />
                   </div>
                   {policy.mode === "rollup" ? (
-                    <label
-                      htmlFor={`${fieldId}-${sender.id}-rollup`}
-                      className="mt-2 flex items-center justify-end gap-2 text-label text-muted-foreground"
+                    <Field
+                      orientation="horizontal"
+                      className="mt-2 justify-end gap-2 text-label text-muted-foreground"
                     >
-                      <Trans>Every</Trans>
+                      <FieldLabel
+                        htmlFor={`${fieldId}-${sender.id}-rollup`}
+                        className="flex-none text-label font-normal text-muted-foreground"
+                      >
+                        <Trans>Every</Trans>
+                      </FieldLabel>
                       <Input
                         id={`${fieldId}-${sender.id}-rollup`}
                         aria-label={t`${sender.name} rollup hours`}
@@ -227,8 +265,10 @@ export function ExternalConversationSettings({
                         size="sm"
                         className="w-16 px-2 text-end"
                       />
-                      <Trans>hours</Trans>
-                    </label>
+                      <span>
+                        <Trans>hours</Trans>
+                      </span>
+                    </Field>
                   ) : null}
                 </div>
               );
@@ -236,30 +276,24 @@ export function ExternalConversationSettings({
           </div>
         </div>
       ) : null}
-      {save.error ? (
-        <p className="mt-3 text-body-sm text-destructive">
-          {errorText(save.error, t`Could not save`)}
-        </p>
-      ) : null}
-      <div className="mt-6 flex min-h-10 items-center gap-3">
+      <FormActions className="mt-6 min-h-10">
         <Button
           disabled={save.pending}
           onClick={() => {
-            setSaved(false);
             save.run({
               policy: {
                 teamChatAmbientEnabled: ambientValue(mode),
                 teamChatRules: rules,
                 automatedSenderPolicies: policies,
               },
+              botId: botEdit === conversation.botId ? undefined : botEdit,
               json: draftJson,
             });
           }}
         >
           {save.pending ? <Trans>Saving...</Trans> : <Trans>Save</Trans>}
         </Button>
-        {saved ? <SuccessPop label={t`Saved`} /> : null}
-      </div>
+      </FormActions>
     </div>
   );
 }

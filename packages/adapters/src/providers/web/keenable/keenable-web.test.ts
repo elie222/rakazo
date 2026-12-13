@@ -1,4 +1,5 @@
 import type { AdapterContext } from "@rakazo/adapter-kit";
+import { WebProviderBusyError } from "@rakazo/adapter-kit";
 import { deferred } from "@rakazo/core/test-async";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createWebProvider, resolveWebProviderKind } from "../../../web/web-provider-factory.js";
@@ -304,5 +305,48 @@ describe("optional Keenable web provider", () => {
     expect(peer.requests.findLast((request) => request.method === "POST")!.signal.aborted).toBe(
       true,
     );
+  });
+
+  it("types a call over the limit with the wait it gives", async () => {
+    const peer = keenableMcpFixture({
+      result: {
+        isError: true,
+        content: [{ type: "text", text: "Error: Too many requests Retry after: 12s" }],
+      },
+    });
+    const failure = await new KeenableWebProvider(peer.network)
+      .fetch({ url: "https://example.test/page" }, context)
+      .catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(WebProviderBusyError);
+    expect(failure).toMatchObject({ code: "WEB_PROVIDER_BUSY", retryAfterMs: 12_000 });
+  });
+
+  it("types an HTTP 429 as busy", async () => {
+    const peer = keenableMcpFixture({
+      call: async () => Response.json({ error: "limited" }, { status: 429 }),
+    });
+    await expect(
+      new KeenableWebProvider(peer.network).search({ query: "q" }, context),
+    ).rejects.toBeInstanceOf(WebProviderBusyError);
+  });
+
+  it("reads the page directly when the selected provider is rate limited", async () => {
+    vi.stubEnv("KEENABLE_API_KEY", "");
+    const peer = keenableMcpFixture({
+      result: { isError: true, content: [{ type: "text", text: "Error: limit Retry after: 5s" }] },
+    });
+    const fetch = vi.fn<typeof globalThis.fetch>(async (input, init) =>
+      String(input).startsWith("https://example.test/")
+        ? new Response("plain page text", { headers: { "content-type": "text/plain" } })
+        : peer.fetch(input, init),
+    );
+    const provider = createWebProvider("keenable", { ...peer.network, fetch });
+    expect(
+      await webFetchFromTool(provider, context, { url: "https://example.test/page" }),
+    ).toMatchObject({ url: "https://example.test/page", text: "plain page text" });
+    expect(peer.calls).toHaveLength(1);
+
+    await webFetchFromTool(provider, context, { url: "https://example.test/other" });
+    expect(peer.calls).toHaveLength(1);
   });
 });

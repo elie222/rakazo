@@ -3,6 +3,7 @@ import { fileURLToPath } from "node:url";
 import { setupI18n } from "@lingui/core";
 import { formatter } from "@lingui/format-po";
 import { RUN_ERROR_LIMIT_MESSAGES } from "@rakazo/core";
+import { importNeedMessage } from "@rakazo/i18n/import-need";
 import { describe, expect, it } from "vitest";
 import { UI_LOCALES } from "./ui-locale";
 
@@ -37,6 +38,22 @@ describe("lingui catalogs", () => {
       expect(translated, locale).not.toBe('""');
       expect(translated, locale).not.toBe('"Could not log out. Try again."');
     }
+  });
+
+  it("finds the existing translation for a shared import checklist label", async () => {
+    const filename = fileURLToPath(
+      new URL("../../../../../packages/i18n/locales/fr/messages.po", import.meta.url),
+    );
+    const catalog = await formatter().parse(readFileSync(filename, "utf8"), {
+      locale: "fr",
+      sourceLocale: "en",
+      filename,
+    });
+    const label = importNeedMessage({ kind: "api_key", provider: "Acme" });
+    const i18n = setupI18n();
+    i18n.load("fr", { [label.id]: catalog[label.id]?.translation ?? "" });
+    i18n.activate("fr");
+    expect(i18n._(label)).toBe("Clé API pour Acme");
   });
 
   it("translates dictation and voice errors into Spanish", () => {

@@ -13,6 +13,7 @@ import { SettingsGroup, SettingsRow } from "../components/settings/settings-grou
 import { LongPressMenu } from "../components/ui/long-press-menu";
 import { rpc } from "../lib/api/api";
 import { formatActivityRelativeTime } from "../lib/inbox/activity";
+import { useSideInsets } from "../lib/layout/side-insets";
 import { useMobileTokens, useResolvedAppearance } from "../lib/native/native";
 import { PageLoadFailure } from "../lib/pages/page-load-failure";
 import { getLatestPage, removePage, renamePage } from "../lib/pages/pages";
@@ -20,6 +21,7 @@ import { usePagedPages } from "../lib/pages/use-paged-pages";
 
 /** The bot's pages, pinned first and then most recently updated. */
 export default function PagesScreen() {
+  const sideInsets = useSideInsets();
   const { botId, groupId } = useLocalSearchParams<{ botId?: string; groupId?: string }>();
   const router = useRouter();
   const { t } = useLingui();
@@ -111,12 +113,18 @@ export default function PagesScreen() {
         colorScheme={colorScheme}
         title={page.title}
         actions={[
-          { id: "open", title: t`Open` },
-          { id: "rename", title: t`Rename` },
-          { id: "share", title: t`Share` },
-          ...(page.visibility === "link" ? [{ id: "copy", title: t`Copy link` }] : []),
-          { id: "pin", title: page.pinned ? t`Unpin` : t`Pin` },
-          { id: "delete", title: t`Delete`, attributes: { destructive: true } },
+          { id: "open", title: t`Open`, image: "arrow.up.forward.app" },
+          { id: "rename", title: t`Rename`, image: "pencil" },
+          { id: "share", title: t`Share`, image: "square.and.arrow.up" },
+          ...(page.visibility === "link"
+            ? [{ id: "copy", title: t`Copy link`, image: "link" as const }]
+            : []),
+          {
+            id: "pin",
+            title: page.pinned ? t`Unpin` : t`Pin`,
+            image: page.pinned ? "pin.slash" : "pin",
+          },
+          { id: "delete", title: t`Delete`, image: "trash", attributes: { destructive: true } },
         ]}
         onPressAction={(event) => act(page, event.nativeEvent.event)}
       >
@@ -138,7 +146,7 @@ export default function PagesScreen() {
   const rest = listed.items.filter((page) => !page.pinned);
   const displayedProblem = problem ?? (listed.paginationFailed ? t`Could not load pages.` : null);
   return (
-    <ScrollView contentInsetAdjustmentBehavior="automatic">
+    <ScrollView style={sideInsets} contentInsetAdjustmentBehavior="automatic">
       {displayedProblem ? (
         <Text accessibilityRole="alert" style={[styles.problem, { color: tokens.destructive }]}>
           {displayedProblem}

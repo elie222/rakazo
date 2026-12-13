@@ -98,3 +98,20 @@ it("shows nothing before a query, a position for a match, and No matches when no
   type("   ");
   expect(status()).toBeUndefined();
 });
+
+it("does not step to the next match on an IME composition Enter", () => {
+  scopeElement.innerHTML = '<div data-message-id="m1">alpha alpha</div>';
+  type("alpha");
+  expect(status()).toBe("1/2");
+  const input = container.querySelector("input") as HTMLInputElement;
+  for (const init of [{ isComposing: true }, { keyCode: 229 }]) {
+    act(() => {
+      input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, ...init }));
+    });
+    expect(status()).toBe("1/2");
+  }
+  act(() => {
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  });
+  expect(status()).toBe("2/2");
+});

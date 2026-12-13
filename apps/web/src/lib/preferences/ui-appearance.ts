@@ -1,14 +1,24 @@
+import { bestEffort } from "@rakazo/logging/best-effort";
 import type { AppearancePreference, ResolvedAppearance } from "@rakazo/ui-tokens";
 import {
-  persistAppearancePreference,
+  normalizeAppearancePreference,
   resolveAppearance,
-  resolveAppearancePreference,
+  UI_APPEARANCE_STORAGE_KEY,
   webTokensForAppearance,
 } from "@rakazo/ui-tokens";
+import { createStoredPreference } from "./stored-preference";
 
 export type { AppearancePreference, ResolvedAppearance };
 
 const THEME_COLOR_META = 'meta[name="theme-color"]';
+
+export const uiAppearancePreference = createStoredPreference({
+  key: UI_APPEARANCE_STORAGE_KEY,
+  parse: normalizeAppearancePreference,
+  serialize: (preference) => preference,
+});
+
+uiAppearancePreference.subscribe(() => applyUiAppearance());
 
 export function readSystemAppearance(
   media: Pick<MediaQueryList, "matches"> | null = typeof window !== "undefined"
@@ -34,28 +44,27 @@ export function applyResolvedAppearance(
   }
 }
 
+function syncDesktopAppearance(preference: AppearancePreference): void {
+  if (typeof window === "undefined") return;
+  const set = window.rakazoDesktop?.appearance?.set;
+  if (!set) return;
+  void bestEffort("sync desktop window appearance", set(preference));
+}
+
 export function applyUiAppearance(
-  preference: AppearancePreference = resolveAppearancePreference(),
+  preference: AppearancePreference = uiAppearancePreference.get(),
   system: ResolvedAppearance = readSystemAppearance(),
 ): ResolvedAppearance {
   const resolved = resolveAppearance(preference, system);
   applyResolvedAppearance(resolved);
+  syncDesktopAppearance(preference);
   return resolved;
-}
-
-export function setUiAppearance(preference: AppearancePreference): ResolvedAppearance {
-  persistAppearancePreference(preference);
-  return applyUiAppearance(preference);
-}
-
-export function getUiAppearancePreference(): AppearancePreference {
-  return resolveAppearancePreference();
 }
 
 /** Keep `data-theme` in sync when the OS scheme changes and preference is System. */
 export function watchSystemAppearance(
   onChange: (system: ResolvedAppearance) => void = () => {
-    if (resolveAppearancePreference() === "system") applyUiAppearance("system");
+    if (uiAppearancePreference.get() === "system") applyUiAppearance("system");
   },
 ): () => void {
   if (typeof window === "undefined" || typeof window.matchMedia !== "function") {

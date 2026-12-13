@@ -1,0 +1,30 @@
+name: PR metadata
+
+# Holds a pull request's title, description and file scope to the conventions in AGENTS.md
+# (scripts/checks/pr-metadata.mjs). Bots write their own titles and descriptions.
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-metadata-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    if: github.event.pull_request.user.type != 'Bot'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      # The checkout is the merge commit, so its first parent is the base branch.
+      - run: BASE_SHA="$(git rev-parse HEAD^1)" node scripts/checks/pr-metadata.mjs
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}

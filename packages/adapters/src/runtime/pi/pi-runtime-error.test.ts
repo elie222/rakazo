@@ -105,6 +105,7 @@ vi.mock("./models/pi-openai-compatible-provider.js", () => ({
 
 import { rejectedRequestsOf } from "../provider-request-shape.js";
 import { PiAgentRuntime } from "./pi-runtime.js";
+import { sanitizeSensitiveText } from "./pi-runtime-errors.js";
 
 function consume(
   model: { provider: string; id: string; baseUrl?: string; allowPrivateEndpoint?: boolean } = {
@@ -203,6 +204,9 @@ describe("Pi runtime errors", () => {
     '500: {"message":"unexpected tokens remaining in message header: Some(\\"analysis\\")"}',
     'unexpected tokens remaining in message header: Some("credit limit, timeout, model not found")',
     '400 {"type":"error","error":{"type":"api_error","message":"Upstream request failed: [api_error] Upstream response was not valid JSON"}}',
+    "Model returned invalid JSON arguments for function: shell",
+    "OpenAI API error (400): Model returned invalid JSON arguments for function: shell",
+    '400: {"error":{"message":"Model returned invalid JSON arguments for function: shell"}}',
     MODEL_OUTPUT_LIMIT_ERROR,
     "Upstream error from Example: HttpError: HTTP 400: Tool calls cutoff by max_tokens.",
   ])("marks unusable model output as the model's failure: %s", async (message) => {
@@ -431,5 +435,17 @@ describe("Pi runtime errors after every backup failed", () => {
     await expect(failure).rejects.not.toBeInstanceOf(TransientModelError);
     await expect(failure).rejects.not.toBeInstanceOf(ModelAccountError);
     await expect(failure).rejects.not.toBeInstanceOf(ModelOutputError);
+  });
+});
+
+describe("sensitive text", () => {
+  it("hides an sk- key but not a word that contains sk-", () => {
+    expect(sanitizeSensitiveText("key sk-proj-abc123DEF456 here")).toBe("key [redacted] here");
+    expect(sanitizeSensitiveText("OPENAI_KEY_sk-proj-abc123 token-sk-abc123DEF456")).toBe(
+      "OPENAI_KEY_[redacted] token-[redacted]",
+    );
+    expect(sanitizeSensitiveText("Keep the ask-first rule, and the desk-top note.")).toBe(
+      "Keep the ask-first rule, and the desk-top note.",
+    );
   });
 });

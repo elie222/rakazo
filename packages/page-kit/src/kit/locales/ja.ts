@@ -39,6 +39,8 @@ export const ja: Messages = {
   asOf: "{date}時点",
   updating: "更新中…",
   refreshFailed: "更新に失敗しました。最後の値を表示しています",
+  refresh: "更新",
+  notConnected: "ライブデータを見るにはアプリを接続してください",
   noDataToChart: "グラフにするデータがありません",
   noData: "データなし",
   edge: "{from} から {to}",

@@ -142,7 +142,18 @@ function conversationText(message: { id: string; blocks: unknown }): {
   const list = storedMessageBlocks(message);
   const received = receivedBotMessage(list);
   if (received) return { content: received.text.trim(), speaker: received.fromBotName };
-  return { content: messageBlocksText(list).trim() };
+  const foldedReply = list
+    .flatMap((block) => (block.kind === "steps" && block.peerReply ? [block.peerReply] : []))
+    .at(-1);
+  // What this bot told another bot is its own words, named for the bot it went to.
+  const sent = list.flatMap((block) =>
+    block.kind === "bot_message_sent" ? [`[to ${block.toBotName}] ${block.text.trim()}`] : [],
+  );
+  return {
+    content: [(foldedReply ?? messageBlocksText(list)).trim(), ...sent]
+      .filter(Boolean)
+      .join("\n\n"),
+  };
 }
 
 /**

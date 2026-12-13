@@ -238,6 +238,12 @@ describe("useBrowserNotifications chat alerts", () => {
     expect(shown()).toHaveLength(1);
   });
 
+  it("treats a bot's alert from a team-chat conversation as another chat", async () => {
+    await open({ botId: "bot-b" });
+    await send({ kind: "help", externalConversationId: "conv-1", threadId: "thread-c" });
+    expect(shown()).toHaveLength(1);
+  });
+
   it("skips the open group's alerts", async () => {
     focused = false;
     await open({ groupId: "group-g" });

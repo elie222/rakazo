@@ -6,6 +6,7 @@ import { useQuery } from "@tanstack/react-query";
 import { ChevronRight } from "lucide-react";
 import { formatRelativeTime } from "../../lib/locale/relative-time";
 import { useSpaceQueries } from "../../lib/query/query";
+import { Notice } from "../Notice";
 import { SettingsPageHeader } from "../settings/SettingsPageHeader";
 
 function useVaultItemUses(scope: SettingsScope, name: string) {
@@ -15,14 +16,12 @@ function useVaultItemUses(scope: SettingsScope, name: string) {
 
 function ActivityError({ retry }: { retry: () => void }) {
   return (
-    <div role="alert" className="flex items-center gap-3 text-body-sm">
-      <span className="text-destructive">
-        <Trans>Could not load activity</Trans>
-      </span>
-      <Button type="button" variant="outline" size="sm" onClick={retry}>
+    <Notice tone="error">
+      <Trans>Could not load activity</Trans>
+      <Button type="button" variant="secondary" size="xs" className="ms-2" onClick={retry}>
         <Trans>Retry</Trans>
       </Button>
-    </div>
+    </Notice>
   );
 }
 

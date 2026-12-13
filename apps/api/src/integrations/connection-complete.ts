@@ -13,8 +13,15 @@ import {
   tryLockProviderConnectionScope,
 } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
+import { spaceToolKey } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
-import { IsolationError, ProviderTransactionBusyError, recordSecurityEvent } from "@rakazo/db";
+import {
+  allowConnectedTool,
+  IsolationError,
+  ProviderTransactionBusyError,
+  recordSecurityEvent,
+  ToolNotAllowedError,
+} from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { connectionCreatedEvent } from "../auth/security-audit.js";
 import type { RouterDeps } from "../router.js";
@@ -64,6 +71,7 @@ export async function completeConnection(
   let connectedNow = false;
   let duplicateFound = false;
   let expiredNow = false;
+  let refused = false;
   if (settling(existing)) {
     // Hold the provider lock across remote completion, account-id resolution,
     // providerRef persistence, and any overlapping revokeUnreferencedAccounts cleanup
@@ -325,6 +333,32 @@ export async function completeConnection(
             return match;
           }
         }
+        // An organization's connection serves every Space it reaches; each Space's runs filter it
+        // by their own policy, so the Space this sign-in finished in never revokes it.
+        if (current.status !== "connected" && !organizationId) {
+          try {
+            await allowConnectedTool(tx, context.actor, [spaceToolKey("app", current.provider)]);
+          } catch (error) {
+            if (!(error instanceof ToolNotAllowedError)) throw error;
+            // The app was blocked mid sign-in: end the row and remove the account it authorized.
+            await tx.connection.update({
+              where: { id: current.id },
+              data: { status: "revoked", ...(providerRef ? { providerRef } : {}) },
+            });
+            if (providerRef)
+              await deps.jobs.enqueueIn(
+                tx,
+                connectionCleanupJob({
+                  ...owner,
+                  connectorId: current.connectorId,
+                  provider: current.provider,
+                  ref: providerRef,
+                }),
+              );
+            refused = true;
+            return current;
+          }
+        }
         const updated = await tx.connection.updateMany({
           where: { id: current.id, status: current.status },
           data: {
@@ -355,6 +389,10 @@ export async function completeConnection(
       if (error instanceof ProviderTransactionBusyError) return existing;
       throw error;
     });
+  }
+  if (refused) {
+    await publishConnectionChange(deps, context.actor, organizationId);
+    throw new ToolNotAllowedError();
   }
   // Clients poll this procedure, so it records the credential once, on the transition.
   if (connectedNow) {

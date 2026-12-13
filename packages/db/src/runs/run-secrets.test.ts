@@ -62,7 +62,11 @@ describe("clearEndedRunState", () => {
     // An effect with no card may belong to a tool that is still running; it keeps its status.
     expect(prisma.externalEffect.updateMany).toHaveBeenCalledOnce();
     expect(prisma.externalEffect.updateMany).toHaveBeenCalledWith({
-      where: { id: { in: ["effect-open"] }, runId: { in: ["run-1"] }, status: "intended" },
+      where: {
+        id: { in: ["effect-open"] },
+        runId: { in: ["run-1"] },
+        status: { in: ["intended"] },
+      },
       data: { status: "denied" },
     });
   });
@@ -83,7 +87,11 @@ describe("clearEndedRunState", () => {
     };
     await clearEndedRunState(prisma as unknown as PrismaClient, ["run-1"]);
     expect(prisma.externalEffect.updateMany).toHaveBeenCalledWith({
-      where: { id: { in: ["effect-open"] }, runId: { in: ["run-1"] }, status: "intended" },
+      where: {
+        id: { in: ["effect-open"] },
+        runId: { in: ["run-1"] },
+        status: { in: ["intended"] },
+      },
       data: { status: "denied" },
     });
   });

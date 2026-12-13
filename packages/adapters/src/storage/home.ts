@@ -158,6 +158,16 @@ export class LocalAgentHomeStore implements AgentHomeStore {
     return this.withBotWrite(botId, async () => this.writeRevision(botId));
   }
 
+  async withRevisionWrite<T>(
+    botId: string,
+    publish: (revision: string, writeMarker: () => Promise<string>) => Promise<T>,
+  ): Promise<T> {
+    return this.withBotWrite(botId, () => {
+      const revision = newRevision();
+      return publish(revision, () => this.writeRevision(botId, revision));
+    });
+  }
+
   async restore(
     botId: string,
     _revision: string,

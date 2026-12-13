@@ -3,13 +3,7 @@ import type {
   ConnectionCatalogItem,
   PluginMarketplaceEntry,
 } from "@rakazo/contracts";
-import { PluginPreviewSchema } from "@rakazo/contracts";
-import {
-  installedPluginParts,
-  installedPluginSelection,
-  matchesPluginQuery,
-  pluginSite,
-} from "@rakazo/core";
+import { installedPluginParts, installedPluginSelection, pluginSite } from "@rakazo/core";
 
 /** What the plugin screen needs, from a catalog entry or a pasted GitHub URL. */
 export type PluginParams = {
@@ -44,10 +38,6 @@ export function gitImportParams(url: string): PluginParams {
   return { source, installedSource: source, name: source.split("/").pop() || source };
 }
 
-export function skillPacks(entries: PluginMarketplaceEntry[], query: string) {
-  return entries.filter((entry) => !entry.hasConnector && matchesPluginQuery(entry, query));
-}
-
 /** The plugin screen connects this managed app instead of the plugin's own connector. */
 export function managedPluginParams(
   entry: PluginMarketplaceEntry,
@@ -60,13 +50,6 @@ export function managedPluginParams(
     managedConnectorId: app.connectorId,
     managedSlug: app.slug,
   };
-}
-
-/** Skills an install added; none when only its connector was added. */
-export function pluginSkillCount(install: CapabilityInstall): number {
-  if (!installedPluginParts(install.config).includes("skills")) return 0;
-  const parsed = PluginPreviewSchema.safeParse(install.config);
-  return parsed.success ? parsed.data.skills.length : 0;
 }
 
 export function hasPluginConnector(install: CapabilityInstall): boolean {
@@ -90,3 +73,5 @@ export function installedPluginParams(
   const { organization, ...selection } = installedPluginSelection(install, entries);
   return { ...selection, ...(organization ? { organization: "1" } : {}) };
 }
+
+export { pluginSkillCount, skillPacks } from "@rakazo/core";

@@ -8,13 +8,29 @@ const mocks = vi.hoisted(() => ({
   root: vi.fn(),
   text: vi.fn(),
   toggle: vi.fn(),
+  setPlaybackRate: vi.fn(),
   share: vi.fn(),
   dispose: vi.fn(),
   icon: vi.fn(),
   listeners: [] as Array<(state: Record<string, unknown>) => void>,
 }));
 vi.mock("react-native", () => ({
-  Pressable: (props: { children?: ReactNode }) => {
+  Pressable: (props: {
+    children?: ReactNode;
+    accessibilityRole?: string;
+    accessibilityLabel?: string;
+    onPress?: () => void;
+  }) => {
+    if (props.accessibilityRole === "button")
+      return createElement(
+        "button",
+        {
+          type: "button",
+          "aria-label": props.accessibilityLabel,
+          onClick: props.onPress,
+        },
+        props.children,
+      );
     mocks.root(props);
     return createElement("div", null, props.children);
   },
@@ -47,7 +63,7 @@ vi.mock("../../lib/messages/attachment-audio", () => ({
     setState: (state: Record<string, unknown>) => void,
   ) => {
     mocks.listeners.push(setState);
-    return { toggle: mocks.toggle, dispose: mocks.dispose };
+    return { toggle: mocks.toggle, dispose: mocks.dispose, setPlaybackRate: mocks.setPlaybackRate };
   },
 }));
 vi.mock("../native/glass-icon-button", () => ({
@@ -121,7 +137,10 @@ it("names each clip's play and pause controls, with a fallback for a blank name"
   const firstListener = mocks.listeners.length;
   const buttons = () =>
     [...container.querySelectorAll("button")].map((button) => button.getAttribute("aria-label"));
-  const playbackLabels = () => buttons().filter((label) => !label?.startsWith("Share "));
+  const playbackLabels = () =>
+    buttons().filter(
+      (label) => label?.startsWith("Play ") || label === "Play" || label?.startsWith("Pause"),
+    );
   try {
     await act(async () =>
       root.render(
@@ -147,6 +166,11 @@ it("names each clip's play and pause controls, with a fallback for a blank name"
       }
     });
     expect(playbackLabels()).toEqual(["Pause first.m4a", "Pause second.m4a", "Pause"]);
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>('[aria-label="Playback speed: 1×"]')!.click(),
+    );
+    expect(container.querySelectorAll('[aria-label="Playback speed: 1.25×"]')).toHaveLength(3);
+    expect(mocks.setPlaybackRate).toHaveBeenLastCalledWith(1.25);
   } finally {
     await act(async () => root.unmount());
     vi.unstubAllGlobals();

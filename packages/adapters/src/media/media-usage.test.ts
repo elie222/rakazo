@@ -65,9 +65,27 @@ describe("hosted media pricing", () => {
     ).toEqual({ charge: { organizationId: "org", micros: 40_000 } });
   });
 
+  it("prices an edit above a plain image, so pictures sent in cannot overrun the balance", async () => {
+    const nearlySpent = prisma({ billing: true, status: "active", chargedMicros: 960_000 });
+    expect(await priceMediaGeneration(nearlySpent, provider, "space", "image")).toEqual({
+      charge: { organizationId: "org", micros: 40_000 },
+    });
+    expect(
+      await priceMediaGeneration(nearlySpent, provider, "space", "image", undefined, 3),
+    ).toHaveProperty("error");
+  });
+
   it("refuses once the media balance cannot cover the price", async () => {
     const spent = prisma({ billing: true, status: "active", chargedMicros: 980_000 });
     expect(await priceMediaGeneration(spent, provider, "space", "image")).toHaveProperty("error");
+  });
+
+  it("lets a generation through once its own hold is what uses up the balance", async () => {
+    const full = prisma({ billing: true, status: "active", chargedMicros: 1_000_000 });
+    const heldBy = { id: "job", createdAt: new Date() };
+    expect(await priceMediaGeneration(full, provider, "space", "image", heldBy)).toEqual({
+      charge: { organizationId: "org", micros: 40_000 },
+    });
   });
 
   it("counts videos still running against the balance", async () => {
@@ -105,7 +123,10 @@ describe("hosted media pricing", () => {
   });
 
   it("never prices media made with the owner's own connection", () => {
-    const own = { record: { kind: "connection", connectionId: "c" } as const, provider };
+    const own = {
+      record: { kind: "connection", connectionId: "c", model: "m" } as const,
+      provider,
+    };
     expect(hostedMediaPrice(prisma({ billing: true }), own, "space")).toBeUndefined();
   });
   it("stops offering hosted media one generation of which costs more than the monthly balance", async () => {

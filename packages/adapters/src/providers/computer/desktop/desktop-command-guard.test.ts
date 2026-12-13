@@ -36,6 +36,26 @@ describe("desktop-protection guard", () => {
     "sudo -u rakazo pkill chromium",
     "find ~/.browser-profiles -name 'Singleton*' -exec rm {} \\;",
     'git commit -m "say \\"hi\\"" && pkill chromium',
+    "ssh gpu-box true; systemctl restart display",
+    "ssh gpu-box 'uptime' && sudo systemctl restart display",
+    "bash -c 'true; ssh gpu-box '; systemctl restart display; echo '",
+    'ssh gpu-box "$(systemctl restart display)"',
+    "ssh gpu-box `systemctl restart display`",
+    "ssh -o 'ProxyCommand=systemctl restart display' gpu-box true",
+    "ssh gpu-box -o ProxyCommand='systemctl restart display' true",
+    "ssh gpu-box <<'EOF'\nsystemctl restart display\nEOF",
+    "ssh localhost systemctl restart display",
+    "ssh rakazo@127.0.0.1 'systemctl restart display'",
+    "ssh -o HostName=localhost gpu-box systemctl restart display",
+    "ssh -F ./config gpu-box systemctl restart display",
+    "ssh gpu-box true -o 'ProxyCommand=systemctl restart display'",
+    "ssh gpu-box true # '\nsystemctl restart display\n# '",
+    "ssh gpu-box true # ' ; systemctl restart display",
+    "ssh 0 systemctl restart display",
+    "ssh 2130706433 systemctl restart display",
+    "ssh ip6-localhost systemctl restart display",
+    "ssh localhost. systemctl restart display",
+    "ssh ::ffff:127.0.0.1 systemctl restart display",
   ])("refuses %s", (command) => {
     expect(protectedComputerLifecycleRefusal(command)).toBeDefined();
   });
@@ -51,6 +71,10 @@ describe("desktop-protection guard", () => {
     "systemctl status chromium",
     "ls -la ~/.browser-profiles",
     "rm -rf build dist",
+    "ssh gpu-box 'sudo systemctl daemon-reload && sudo systemctl restart llama-server'",
+    'ssh -p 2222 -i ~/.ssh/id admin@gpu-box "systemctl restart llama-server" && echo done',
+    "ssh gpu-box sudo systemctl restart llama-server",
+    "ssh -t admin@10.0.0.5 'sudo systemctl restart llama-server'",
   ])("runs %s", (command) => {
     expect(protectedComputerLifecycleRefusal(command)).toBeUndefined();
   });

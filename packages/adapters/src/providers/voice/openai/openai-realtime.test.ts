@@ -1,0 +1,206 @@
+import { once } from "node:events";
+import type { IncomingMessage } from "node:http";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import type { AdapterContext, RealtimeVoiceEvent } from "@rakazo/adapter-kit";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { WebSocket } from "ws";
+import { WebSocketServer } from "ws";
+import { OPENAI_REALTIME_MODEL, openOpenAIRealtimeSession } from "./openai-realtime.js";
+
+const context = {
+  operationId: "op",
+  traceId: "trace",
+  spaceId: "space",
+  userId: "user",
+  signal: new AbortController().signal,
+} as AdapterContext;
+
+describe("OpenAI realtime session", () => {
+  let http: ReturnType<typeof createServer>;
+  let wss: WebSocketServer;
+  let url: string;
+  let upgrades: IncomingMessage[];
+  let rejectUpgrade: boolean;
+  let sockets: WebSocket[];
+  let received: Record<string, unknown>[];
+  let events: RealtimeVoiceEvent[];
+
+  beforeEach(async () => {
+    upgrades = [];
+    sockets = [];
+    received = [];
+    events = [];
+    rejectUpgrade = false;
+    http = createServer();
+    wss = new WebSocketServer({ noServer: true });
+    http.on("upgrade", (request, socket, head) => {
+      upgrades.push(request);
+      if (rejectUpgrade) {
+        socket.end("HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\n\r\n");
+        return;
+      }
+      wss.handleUpgrade(request, socket, head, (ws) => {
+        sockets.push(ws);
+        ws.on("message", (data) => {
+          const event = JSON.parse(data.toString()) as Record<string, unknown>;
+          received.push(event);
+          if (event.type === "session.update") {
+            ws.send(JSON.stringify({ type: "session.updated", session: event.session }));
+          }
+        });
+      });
+    });
+    await new Promise<void>((resolve) => http.listen(0, "127.0.0.1", resolve));
+    url = `ws://127.0.0.1:${(http.address() as AddressInfo).port}/v1/realtime`;
+  });
+
+  afterEach(async () => {
+    for (const ws of wss.clients) ws.terminate();
+    wss.close();
+    http.closeAllConnections();
+    await new Promise<void>((resolve) => http.close(() => resolve()));
+  });
+
+  function open(overrides: { voiceId?: string } = {}) {
+    return openOpenAIRealtimeSession(
+      {
+        apiKey: "sk-test",
+        instructions: "Call the bank.",
+        voiceId: overrides.voiceId,
+        language: "fr-FR",
+        tools: [
+          {
+            name: "end_call",
+            description: "Hang up.",
+            parameters: { type: "object", properties: {} },
+          },
+        ],
+        onEvent: (event) => events.push(event),
+      },
+      context,
+      { url },
+    );
+  }
+
+  async function nextMessage(type: string) {
+    while (!received.some((event) => event.type === type)) {
+      await once(sockets[0]!, "message");
+    }
+    return received.find((event) => event.type === type)!;
+  }
+
+  async function until(predicate: () => boolean) {
+    while (!predicate()) await new Promise((resolve) => setImmediate(resolve));
+  }
+
+  it("configures a μ-law session with the tools and resolves once it is updated", async () => {
+    const session = await open({ voiceId: "onyx" });
+    expect(upgrades[0]!.url).toBe(`/v1/realtime?model=${OPENAI_REALTIME_MODEL}`);
+    expect(upgrades[0]!.headers.authorization).toBe("Bearer sk-test");
+    expect(received[0]).toEqual({
+      type: "session.update",
+      session: {
+        type: "realtime",
+        model: OPENAI_REALTIME_MODEL,
+        instructions: "Call the bank.",
+        output_modalities: ["audio"],
+        audio: {
+          input: {
+            format: { type: "audio/pcmu" },
+            transcription: { model: "gpt-4o-mini-transcribe", language: "fr" },
+            turn_detection: {
+              type: "semantic_vad",
+              create_response: true,
+              interrupt_response: true,
+            },
+          },
+          output: { format: { type: "audio/pcmu" }, voice: "marin" },
+        },
+        tools: [
+          {
+            type: "function",
+            name: "end_call",
+            description: "Hang up.",
+            parameters: { type: "object", properties: {} },
+          },
+        ],
+        tool_choice: "auto",
+      },
+    });
+    await session.close();
+  });
+
+  it("carries audio, speech, transcripts and tool calls, and reports the close once", async () => {
+    const session = await open({ voiceId: "cedar" });
+    expect(
+      (received[0]!.session as { audio: { output: { voice: string } } }).audio.output.voice,
+    ).toBe("cedar");
+    const server = sockets[0]!;
+
+    session.appendAudio("AAEC");
+    expect(await nextMessage("input_audio_buffer.append")).toEqual({
+      type: "input_audio_buffer.append",
+      audio: "AAEC",
+    });
+
+    for (const event of [
+      { type: "input_audio_buffer.speech_started" },
+      { type: "conversation.item.input_audio_transcription.completed", transcript: " " },
+      { type: "conversation.item.input_audio_transcription.completed", transcript: "Hello?" },
+      { type: "response.created" },
+      { type: "response.output_audio.delta", delta: "/w==" },
+      { type: "response.output_audio_transcript.done", transcript: "Hi, I'm an AI." },
+      {
+        type: "response.done",
+        response: {
+          output: [
+            { type: "message" },
+            { type: "function_call", call_id: "call-1", name: "end_call", arguments: "{}" },
+          ],
+        },
+      },
+    ]) {
+      server.send(JSON.stringify(event));
+    }
+    await until(() => events.some((event) => event.type === "tool_call"));
+    expect(events).toEqual([
+      { type: "speech_started" },
+      { type: "transcript", speaker: "party", text: "Hello?" },
+      { type: "audio", payload: "/w==" },
+      { type: "transcript", speaker: "agent", text: "Hi, I'm an AI." },
+      { type: "tool_call", callId: "call-1", name: "end_call", arguments: "{}" },
+    ]);
+
+    session.toolResult("call-1", "ok", true);
+    await nextMessage("response.create");
+    expect(received.slice(-2)).toEqual([
+      {
+        type: "conversation.item.create",
+        item: { type: "function_call_output", call_id: "call-1", output: "ok" },
+      },
+      { type: "response.create" },
+    ]);
+    expect(received.some((event) => event.type === "response.cancel")).toBe(false);
+
+    server.close(1011);
+    await until(() => events.some((event) => event.type === "closed"));
+    await session.close();
+    expect(events.filter((event) => event.type === "closed")).toEqual([
+      { type: "closed", error: "The voice service hung up (1011)." },
+    ]);
+  });
+
+  it("reports a close it asked for without an error", async () => {
+    const session = await open();
+    await session.close();
+    await session.close();
+    expect(events).toEqual([{ type: "closed" }]);
+  });
+
+  it("fails to open when the key is refused", async () => {
+    rejectUpgrade = true;
+    await expect(open()).rejects.toThrow();
+    expect(events).toEqual([]);
+  });
+});

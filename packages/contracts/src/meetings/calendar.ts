@@ -9,6 +9,7 @@ export const DESKTOP_MEETING_CALENDAR_DENIED = "rakazo-calendar-denied";
 export const DESKTOP_MEETING_CALENDAR_UNAVAILABLE = "rakazo-calendar-unavailable";
 export const DESKTOP_MEETING_CALENDAR_FAILED = "rakazo-calendar-failed";
 export const MOBILE_MEETING_CALENDAR_CALLBACK_URL = "rakazo://meeting-calendar-oauth";
+export const EXACT_MEETING_CALENDAR_CALLBACK_URL = "rakazo-exact://meeting-calendar-oauth";
 
 export const MeetingCalendarOAuthErrorSchema = z.enum(["denied", "unavailable", "failed"]);
 export type MeetingCalendarOAuthError = z.infer<typeof MeetingCalendarOAuthErrorSchema>;
@@ -26,6 +27,8 @@ const MeetingCalendarOccurrenceSchema = z.object({
   scheduled: z.boolean(),
   quotaReached: z.boolean().optional(),
 });
+
+export type MeetingCalendarOccurrence = z.infer<typeof MeetingCalendarOccurrenceSchema>;
 
 const MeetingCalendarUpcomingSchema = z.object({
   available: z.boolean(),
@@ -46,7 +49,7 @@ export const meetingCalendarRpc = {
     begin: oc
       .input(
         z.discriminatedUnion("client", [
-          bot.extend({ client: z.enum(["web", "mobile"]) }),
+          bot.extend({ client: z.enum(["web", "mobile", "exact"]) }),
           bot.extend({
             client: z.literal("desktop"),
             loopbackPort: z.number().int().min(49_152).max(65_535),

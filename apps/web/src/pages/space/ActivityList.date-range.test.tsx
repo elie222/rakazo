@@ -3,16 +3,11 @@
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import { notifyManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import type { ReactNode } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
 
 // The test alias for the macro package has no Trans, so it renders its children as the web build does.
-vi.mock("@lingui/react/macro", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@lingui/react/macro")>()),
-  Trans: ({ children }: { children: ReactNode }) => children,
-}));
 
 const runs = vi.hoisted(() => ({ list: vi.fn() }));
 vi.mock("../../lib/query/rpc", () => ({

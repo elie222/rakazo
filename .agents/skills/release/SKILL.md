@@ -24,6 +24,7 @@ Pick the version: patch for fixes, minor when users get new capability or self-h
 - Order: `### Security`, `### Added`, `### Changed`, `### Removed`, `### Fixed`, then `### Self-host upgrade notes` for anything an operator must do (new required settings, commands to rerun, behavior that changes by default).
 - Include what a user or self-hoster would notice. Drop refactors, tests, CI, internal tooling, docs-only and marketing-site changes, and fixes to bugs that never shipped in a release.
 - One entry per change, merging PRs that are steps of one feature. Say what changed for the reader in plain words, link the relevant doc, and name settings exactly.
+- When a change applies only to specific apps or platforms, lead with a bold scope prefix (such as **Desktop:**, **macOS:**, **Windows:**, **Web:**, **Mobile:**, **iOS:**, **Android:**, or **Self-host:**). Leave cross-platform changes untagged.
 - Every security fix gets an entry. Public repo rules apply: no metrics, private hosts, or account details.
 
 ## 3. Release PR

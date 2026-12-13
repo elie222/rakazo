@@ -18,6 +18,7 @@
   },
   "dependencies": {
     "@rakazo/contracts": "workspace:*",
+    "@rakazo/core": "workspace:*",
     "@rakazo/ui-tokens": "workspace:*",
     "esbuild": "0.28.2",
     "lucide-react": "1.70.0",
@@ -26,7 +27,6 @@
     "sucrase": "3.35.1"
   },
   "devDependencies": {
-    "@rakazo/core": "workspace:*",
     "@types/react": "19.3.0",
     "@types/react-dom": "19.3.0",
     "typescript": "7.0.2",

@@ -706,10 +706,13 @@ describe("send_email", () => {
     });
     expect(send).toHaveBeenCalledWith({
       from: '"Scout Bot" <scout@bots.test>',
-      replyTo: "scout@bots.test",
+      replyTo: expect.stringMatching(/^scout\+t\.[^@]+@bots\.test$/),
       to: ["Support@shop.test"],
       subject: "Order 42",
       text: expect.not.stringContaining("hunter2-secret"),
+      headers: {
+        "Message-ID": expect.stringMatching(/^<[^@]+@bots\.test>$/),
+      },
     });
     expect(saved).toEqual([
       expect.objectContaining({ sent: true, fromAddress: "scout@bots.test", key: "sent:effect-1" }),
@@ -750,6 +753,7 @@ describe("send_email", () => {
       expect.objectContaining({
         subject: "Re: Your ticket",
         headers: {
+          "Message-ID": expect.stringMatching(/^<[^@]+@bots\.test>$/),
           "In-Reply-To": "<t-2@shop.test>",
           References: "<t-1@shop.test> <t-2@shop.test>",
         },

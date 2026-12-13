@@ -57,6 +57,7 @@ function ticket(overrides: Record<string, unknown> = {}) {
     createdAt: NOW,
     updatedAt: NOW,
     completedAt: null,
+    archivedAt: null,
     ...overrides,
   };
 }
@@ -75,7 +76,7 @@ describe("ticket tools", () => {
     });
 
     expect(findMany).toHaveBeenCalledWith({
-      where: { spaceId: "ws", boardId: "board-1", status: "doing" },
+      where: { spaceId: "ws", boardId: "board-1", archivedAt: null, status: "doing" },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       take: 51,
     });
@@ -92,7 +93,7 @@ describe("ticket tools", () => {
 
     expect(findMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { spaceId: "ws", boardId: "board-1", status: { not: "closed" } },
+        where: { spaceId: "ws", boardId: "board-1", archivedAt: null, status: { not: "closed" } },
         take: 51,
       }),
     );
@@ -112,6 +113,22 @@ describe("ticket tools", () => {
 
     const listed = (result as { tickets: { description: string }[] }).tickets[0]!;
     expect(listed.description).toBe(`${"x".repeat(198)}…`);
+  });
+
+  it("can list archived tickets regardless of whether their status is closed", async () => {
+    const findMany = vi.fn(async () => [ticket({ status: "closed", archivedAt: NOW })]);
+    const prisma = { ...boardSpace(), ticket: { findMany } };
+
+    await expect(
+      listBoardTickets({ prisma } as never, { spaceId: "ws", archived: true }),
+    ).resolves.toEqual({
+      tickets: [expect.objectContaining({ status: "closed", archivedAt: NOW.toISOString() })],
+    });
+    expect(findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { spaceId: "ws", boardId: "board-1", archivedAt: { not: null } },
+      }),
+    );
   });
 
   it("pages older tickets with a cursor and rejects a bad one", async () => {
@@ -144,6 +161,7 @@ describe("ticket tools", () => {
       where: {
         spaceId: "ws",
         boardId: "board-1",
+        archivedAt: null,
         status: { not: "closed" },
         OR: [
           { createdAt: { lt: rows[49]!.createdAt } },
@@ -299,8 +317,8 @@ describe("ticket tools", () => {
   });
 });
 
-function mutationDeps() {
-  let current = ticket();
+function mutationDeps(initial = ticket()) {
+  let current = initial;
   const changes = vi.fn(async (_change: { wakeAssignee: boolean }) => {});
   const tx = {
     board: { update: vi.fn(async () => ({ nextNumber: 2 })) },
@@ -343,6 +361,47 @@ function mutationDeps() {
 }
 
 describe("ticket mutations", () => {
+  it("archives and restores a ticket without changing its status or reference", async () => {
+    const { deps } = mutationDeps();
+    const input = { spaceId: "ws", userId: "user-1", id: "t1" };
+    const archived = await updateTicket(deps, { ...input, archived: true });
+    expect(archived).toHaveProperty("ticket.archivedAt", expect.any(String));
+    await expect(updateTicket(deps, { ...input, archived: false })).resolves.toEqual({
+      ticket: expect.objectContaining({ ref: "RAK-1", status: "todo", archivedAt: null }),
+    });
+  });
+
+  it("wakes the existing assignee once when an archived ticket is restored", async () => {
+    const { deps, changes } = mutationDeps(ticket({ archivedAt: NOW }));
+    const restore = { spaceId: "ws", userId: "user-1", id: "t1", archived: false };
+
+    await updateTicket(deps, restore);
+    await updateTicket(deps, restore);
+
+    expect(changes).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({ assigneeBotId: "bot-1", wakeAssignee: true }),
+    );
+    expect(changes).toHaveBeenNthCalledWith(2, expect.objectContaining({ wakeAssignee: false }));
+  });
+
+  it("restores another member's archived ticket without waking that member's bot", async () => {
+    const s = mutationDeps(ticket({ archivedAt: NOW }));
+    s.prisma.bot.findFirst.mockResolvedValue(null as never);
+
+    await expect(
+      updateTicket(s.deps, { spaceId: "ws", userId: "user-2", id: "t1", archived: false }),
+    ).resolves.toEqual({ ticket: expect.objectContaining({ archivedAt: null }) });
+
+    expect(s.prisma.bot.findFirst).toHaveBeenCalledWith({
+      where: { id: "bot-1", spaceId: "ws", userId: "user-2", archivedAt: null },
+      select: { id: true },
+    });
+    expect(s.changes).toHaveBeenCalledWith(
+      expect.objectContaining({ assigneeBotId: "bot-1", wakeAssignee: false }),
+    );
+  });
+
   it.each([
     ["create", "title", TICKET_TITLE_MAX_LENGTH],
     ["create", "description", TICKET_DESCRIPTION_MAX_LENGTH],

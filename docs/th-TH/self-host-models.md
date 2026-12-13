@@ -127,16 +127,23 @@ CLI รันในโฟลเดอร์ทำงานส่วนตัว�
 สิ่งที่ต้องมี:
 
 - API และ worker รันจาก source checkout บนคอมพิวเตอร์ของคุณเอง ในนามผู้ใช้ OS คนเดียวกับ CLI เช่นเดียวกับ OpenCode วิธีนี้ใช้ได้กับเครื่องของคุณเองเท่านั้น
-- `agy` ใน `PATH` ของผู้ใช้นั้น และ sign-in ครั้งหนึ่งใน terminal ในนามผู้ใช้นั้นด้วย `agy acp --login` Rakazo หาการ sign-in นั้นใน `~/.gemini` ค่าเริ่มต้น จึงไม่ต้องตั้ง `GEMINI_HOME` ตอน sign-in
+- `agy` รุ่นปัจจุบันใน `PATH` ของผู้ใช้นั้น โดย `agy acp --help` ต้องแสดง `--gemini-dir` และ `--process-per-session`
 - มีบัญชีเดียวบนเซิร์ฟเวอร์ เหมือนเส้นทาง CLI อื่น
+
+เข้าสู่ระบบด้วยผู้ใช้ที่รัน Rakazo ถ้าเคยเข้าสู่ระบบด้วยโปรไฟล์ Antigravity เริ่มต้นสำหรับ Rakazo ให้เข้าสู่ระบบด้วยโปรไฟล์ใหม่นี้หนึ่งครั้ง ถ้ามี `.rakazo-antigravity` อยู่แล้ว ให้ตรวจสอบก่อนเข้าสู่ระบบว่าเป็นไดเรกทอรีส่วนตัวที่ผู้ใช้นี้เป็นเจ้าของ ใช้สิทธิ์ `700` บน macOS และ Linux หากเป็น symlink ให้เปลี่ยนเป็นไดเรกทอรี บน macOS หรือ Linux ให้รัน:
+
+```sh
+mkdir -p -m 700 "$HOME/.rakazo-antigravity"
+agy acp --gemini-dir "$HOME/.rakazo-antigravity" --login
+```
+
+บน Windows ให้รันคำสั่ง `agy` เดียวกันใน PowerShell Rakazo เริ่ม CLI ด้วยโปรไฟล์นี้ โดยให้ CLI จัดการการเข้าสู่ระบบ การตั้งค่า และเซสชันเอง โปรไฟล์นี้แยก hook, MCP server และ skill ของ Antigravity ที่คุณใช้ประจำออกจาก bot
 
 ```env
 PI_DEFAULT_PROVIDER=antigravity-cli
 PI_DEFAULT_CREDENTIALS=host
 PI_DEFAULT_MODEL=<a model the CLI offers>
 ```
-
-CLI รันด้วยโฟลเดอร์ home ของ Rakazo เองแทน `~/.gemini` ซึ่งลิงก์ไปเฉพาะไฟล์ที่เก็บการ sign-in ของมัน hook, MCP server, skill และการตั้งค่าอื่นของ Antigravity ของคุณจึงไม่เข้าไปใน turn ของ bot การ sign-in ที่ CLI บันทึกไว้ตรงนั้นตอน refresh จะถูกแทนด้วยลิงก์อีกครั้งก่อน turn ถัดไป การ sign-out หรือสลับบัญชีด้วย `agy` จึงมีผลกับ bot ของคุณ
 
 ถ้า model id ไม่ใช่โมเดลที่ CLI มีให้ error ของ run จะแสดงรายการที่มี bot บน Antigravity ใช้หน้าจอ computer ของตัวเองและเห็นภาพที่คนส่งมาได้ เหมือนบน OpenCode การใช้งานนับรวมในแผน Google ของคุณ และ Rakazo ไม่แสดงค่าใช้จ่ายของ run เหล่านี้ การใช้งานของคุณอยู่ภายใต้ [ข้อกำหนดของ Antigravity จาก Google](https://antigravity.google/terms)
 

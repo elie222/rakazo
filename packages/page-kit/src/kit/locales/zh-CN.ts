@@ -39,6 +39,8 @@ export const zhCN: Messages = {
   asOf: "截至{date}",
   updating: "正在更新…",
   refreshFailed: "刷新失败，显示的是上次的数值",
+  refresh: "刷新",
+  notConnected: "连接应用以查看实时数据",
   noDataToChart: "没有可绘制的数据",
   noData: "无数据",
   edge: "{from} 到 {to}",

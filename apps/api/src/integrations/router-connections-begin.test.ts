@@ -32,9 +32,12 @@ describe("connections.begin", () => {
     const updateMany = vi.fn().mockResolvedValue({ count: 1 });
     const create = vi.fn();
     const prisma = {
+      spacePolicy: { findUnique: async () => null },
       $transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) => {
         const tx = {
           $executeRaw: vi.fn().mockResolvedValue(undefined),
+          $queryRaw: vi.fn().mockResolvedValue([]),
+          spacePolicy: { findUnique: async () => null },
           connection: {
             findMany: vi.fn().mockResolvedValue([{ id: "conn-old", status: "revoked" }]),
             update,
@@ -150,6 +153,7 @@ describe("connections.begin", () => {
     const rootUpdateMany = vi.fn().mockResolvedValue({ count: 1 });
     const tx = {
       $executeRaw: vi.fn().mockResolvedValue(undefined),
+      spacePolicy: { findUnique: async () => null },
       connection: {
         findMany: vi.fn().mockResolvedValue([]),
         create: vi.fn().mockResolvedValue({ id: "conn-1", status: "pending" }),
@@ -157,6 +161,7 @@ describe("connections.begin", () => {
       },
     };
     const prisma = {
+      spacePolicy: { findUnique: async () => null },
       connection: { updateMany: rootUpdateMany },
       $transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) => fn(tx)),
     } as unknown as PrismaClient;
@@ -246,6 +251,7 @@ describe("connections.begin", () => {
       $executeRaw: vi.fn().mockResolvedValue(undefined),
       // The scope's lock, free unless a test says another flow holds it.
       $queryRaw: vi.fn().mockResolvedValue([{ locked: true }]),
+      spacePolicy: { findUnique: async () => null },
       connection: {
         findMany: vi.fn().mockResolvedValue([]),
         create: vi.fn().mockResolvedValue({ id: "conn-1", status: "pending" }),
@@ -260,6 +266,7 @@ describe("connections.begin", () => {
     };
     const prisma = {
       connection: root,
+      spacePolicy: { findUnique: async () => null },
       $transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) => fn(tx)),
     } as unknown as PrismaClient;
     const begin = vi.fn(async () => ({ state, authorizationUrl }));
@@ -290,7 +297,11 @@ describe("connections.begin", () => {
     const managed = vi.fn(() => undefined);
     const begin = (deps: object, connectorId?: string) =>
       beginConnection(
-        { connectors: { defaultConnectorId: "first-connector", managed }, ...deps } as never,
+        {
+          prisma: { spacePolicy: { findUnique: async () => null } },
+          connectors: { defaultConnectorId: "first-connector", managed },
+          ...deps,
+        } as never,
         { actor: { spaceId: "workspace-1", userId: "user-1" } as Actor },
         { connectorId, provider: "gmail", displayName: "Gmail" },
       );
@@ -726,12 +737,14 @@ describe("connections.begin", () => {
     const rootUpdateMany = vi.fn().mockResolvedValue({ count: 1 });
     const tx = {
       $executeRaw: vi.fn().mockResolvedValue(undefined),
+      spacePolicy: { findUnique: async () => null },
       connection: {
         findMany: vi.fn().mockResolvedValue([]),
         create: vi.fn().mockResolvedValue({ id: "conn-1", status: "pending" }),
       },
     };
     const prisma = {
+      spacePolicy: { findUnique: async () => null },
       connection: { updateMany: rootUpdateMany },
       $transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) => fn(tx)),
     } as unknown as PrismaClient;
@@ -790,7 +803,7 @@ describe("integration setup authorization", () => {
     async ({ owner, configured, needsSetup }) => {
       const lookup = vi.fn(async () => configured);
       const deps = {
-        prisma: {},
+        prisma: { spacePolicy: { findUnique: async () => null } },
         env: { webOrigin: "https://example.test" },
         integrationSettings: { configured: lookup },
       } as unknown as RouterDeps;
@@ -824,7 +837,7 @@ describe("integration setup authorization", () => {
   it("rejects provider credentials from a non-owner before verification or persistence", async () => {
     const save = vi.fn();
     const deps = {
-      prisma: {},
+      prisma: { spacePolicy: { findUnique: async () => null } },
       env: { webOrigin: "https://example.test" },
       integrationSettings: { save },
     } as unknown as RouterDeps;
@@ -870,7 +883,7 @@ describe("connection tool listing", () => {
     const connector = { discoverTools, ...(hasCatalog ? { listAppTools } : {}) };
     const client = createRouterClient(
       createRouter({
-        prisma: { connection: { findMany } },
+        prisma: { spacePolicy: { findUnique: async () => null }, connection: { findMany } },
         connectors: { managed: () => connector },
       } as unknown as RouterDeps),
       {
@@ -904,7 +917,6 @@ describe("connection tool listing", () => {
               providerRef: "account-1",
             },
           ],
-          connectedProviders: ["example"],
         }),
       );
     }
@@ -937,6 +949,7 @@ describe("connection tool listing", () => {
     const client = createRouterClient(
       createRouter({
         prisma: {
+          spacePolicy: { findUnique: async () => null },
           connection: { findMany: async () => [{ id: "connection-1" }, { id: "connection-2" }] },
         },
         connectors: { managed: () => ({ listAppTools }) },
@@ -975,6 +988,7 @@ describe("connection tool listing", () => {
     const client = createRouterClient(
       createRouter({
         prisma: {
+          spacePolicy: { findUnique: async () => null },
           connection: { findMany: async () => [{ id: "connection-1" }, { id: "connection-2" }] },
         },
         connectors: { managed: () => ({ listAppTools }) },
@@ -995,7 +1009,10 @@ describe("connection tool listing", () => {
   it("returns an RPC error when the app tool catalog fails to load", async () => {
     const handler = new RPCHandler(
       createRouter({
-        prisma: { connection: { findMany: async () => [{ id: "connection-1" }] } },
+        prisma: {
+          spacePolicy: { findUnique: async () => null },
+          connection: { findMany: async () => [{ id: "connection-1" }] },
+        },
         connectors: {
           managed: () => ({
             listAppTools: vi.fn().mockRejectedValue(new Error("Upstream catalog unavailable")),
@@ -1029,7 +1046,10 @@ describe("connection tool listing", () => {
     });
     const client = createRouterClient(
       createRouter({
-        prisma: { connection: { findMany: async () => [{ id: "connection-1" }] } },
+        prisma: {
+          spacePolicy: { findUnique: async () => null },
+          connection: { findMany: async () => [{ id: "connection-1" }] },
+        },
         connectors: { managed: () => ({ discoverTools: vi.fn(), listAppTools }) },
       } as unknown as RouterDeps),
       {

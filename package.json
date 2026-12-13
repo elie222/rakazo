@@ -6,7 +6,7 @@
   "license": "Apache-2.0",
   "packageManager": "pnpm@12.18.0",
   "engines": {
-    "node": "^24.15.0 || >=26.0.0"
+    "node": "^24.24.0 || >=26.15.0"
   },
   "scripts": {
     "dev": "node scripts/dev.mjs",
@@ -30,6 +30,7 @@
     "test:e2e": "tsx packages/testkit/src/cli/harness.ts --e2e",
     "test:mobile-screenshots": "pnpm --filter @rakazo/db generate && tsx packages/testkit/src/screenshots/mobile-screenshots.ts",
     "ios:screenshots": "pnpm --filter @rakazo/db generate && tsx packages/testkit/src/screenshots/ios-app-screenshots.ts",
+    "onboarding:capture": "pnpm --filter @rakazo/db generate && tsx packages/testkit/src/screenshots/onboarding-gallery.ts",
     "test:topology": "tsx packages/testkit/src/cli/topology.ts",
     "test:canary": "tsx packages/testkit/src/cli/canary.ts",
     "test:pi": "vitest run packages/testkit/src/model-emulator.test.ts packages/testkit/src/runtime/pi-offline.test.ts",

@@ -6,7 +6,6 @@ import { describe, expect, it } from "vitest";
 import {
   isPiSessionRecordingEnabled,
   PI_SESSION_MAX_FILES_PER_BOT,
-  PI_SESSION_RETENTION_DAYS,
   PiJsonlSessionRecorder,
   piSessionBotRoot,
   piSessionsRoot,
@@ -217,8 +216,6 @@ describe("Pi JSONL sessions", () => {
       await expect(readFile(newest, "utf8")).resolves.toBe("{}\n");
       await expect(readFile(middle, "utf8")).resolves.toBe("{}\n");
       expect(await readdir(piSessionUserRoot(sessionsRoot, "user-1"))).toHaveLength(2);
-      expect(PI_SESSION_RETENTION_DAYS).toBe(30);
-      expect(PI_SESSION_MAX_FILES_PER_BOT).toBe(100);
     } finally {
       await rm(root, { recursive: true, force: true });
     }

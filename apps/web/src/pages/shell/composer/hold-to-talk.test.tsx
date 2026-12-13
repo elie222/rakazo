@@ -1,6 +1,5 @@
 // @vitest-environment jsdom
 
-import type { ReactNode } from "react";
 import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
@@ -14,11 +13,6 @@ import {
   TAP_MS,
   useHoldToTalk,
 } from "./hold-to-talk";
-
-vi.mock("@lingui/react/macro", () => {
-  const t = (parts: TemplateStringsArray, ...values: unknown[]) => String.raw(parts, ...values);
-  return { useLingui: () => ({ t }), Trans: ({ children }: { children: ReactNode }) => children };
-});
 
 const watchers = new Set<(snapshot: DictationSnapshot) => void>();
 let onFinal: ((text: string) => void) | null = null;
@@ -53,8 +47,8 @@ vi.mock("../../../lib/calls/dictation", () => ({
   },
 }));
 
-function Harness({ onText }: { onText: (text: string) => void }) {
-  const talk = useHoldToTalk({ transcribe: false, onText });
+function Harness({ onText, hasDraft }: { hasDraft?: boolean; onText: (text: string) => void }) {
+  const talk = useHoldToTalk({ draftKey: "bot:one", transcribe: false, hasDraft, onText });
   return (
     <div>
       <HoldToTalkStrip talk={talk} />
@@ -114,7 +108,7 @@ describe("hold to talk", () => {
     pointer(mic, "pointerup");
 
     expect(dictation.submitHold).toHaveBeenCalledOnce();
-    expect(onText).toHaveBeenCalledWith("buy milk tomorrow");
+    expect(onText).toHaveBeenCalledWith("buy milk tomorrow", false);
     expect(container?.querySelector('[data-testid="hold-to-talk-strip"]')).toBeNull();
   });
 
@@ -141,7 +135,48 @@ describe("hold to talk", () => {
     expect(container?.textContent).toContain("call the plumber");
 
     act(() => button("Send recording").click());
-    expect(onText).toHaveBeenCalledWith("call the plumber");
+    expect(onText).toHaveBeenCalledWith("call the plumber", false);
+  });
+
+  it("still offers draft review after the initial attachment is removed", () => {
+    act(() => root?.render(<Harness onText={onText} hasDraft />));
+    const mic = button("Hold to talk");
+    pointer(mic, "pointerdown");
+    pointer(mic, "pointermove", 400 - LOCK_DISTANCE_PX - 1);
+    heard("review this");
+    act(() => root?.render(<Harness onText={onText} />));
+    act(() => button("Add to draft").click());
+    expect(onText).toHaveBeenCalledWith("review this", true);
+  });
+
+  it("keeps Add to draft after an attachment is removed during transcription", () => {
+    const mic = button("Hold to talk");
+    pointer(mic, "pointerdown");
+    pointer(mic, "pointermove", 400 - LOCK_DISTANCE_PX - 1);
+    act(() => root?.render(<Harness onText={onText} hasDraft />));
+    vi.mocked(dictation.submitHold).mockImplementationOnce(() =>
+      emit({ status: "transcribing", transcript: "" }),
+    );
+    act(() => button("Add to draft").click());
+    act(() => root?.render(<Harness onText={onText} />));
+    act(() => onFinal?.("review this"));
+    expect(onText).toHaveBeenCalledWith("review this", true);
+  });
+
+  it("puts interrupted words in an empty draft even after the user releases the mic", () => {
+    const mic = button("Hold to talk");
+    pointer(mic, "pointerdown");
+    act(() =>
+      emit({
+        status: "idle",
+        transcript: "unfinished words",
+        permissionDenied: true,
+        error: "Denied",
+      }),
+    );
+    pointer(mic, "pointerup");
+    expect(onText).toHaveBeenCalledExactlyOnceWith("unfinished words", true);
+    expect(dictation.submitHold).not.toHaveBeenCalled();
   });
 
   it("discards a locked recording", () => {

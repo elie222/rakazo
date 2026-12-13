@@ -62,6 +62,6 @@ export const organizationVaultRpc = {
   create: oc
     .input(z.object({ origin: OrganizationLoginOrigin, name: loginName, botIds }))
     .output(login),
-  setAgents: oc.input(loginId.extend({ botIds })).output(login),
+  setAgents: oc.input(loginId.extend({ botIds, expectedBotIds: botIds.optional() })).output(login),
   remove: oc.input(loginId).output(z.object({ ok: z.literal(true) })),
 };

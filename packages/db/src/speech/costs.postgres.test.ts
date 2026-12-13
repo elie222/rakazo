@@ -305,4 +305,40 @@ suite("operator speech costs (PostgreSQL)", () => {
       });
     }
   });
+
+  it("repairs NUL bytes and unpaired surrogates in raw speech cost writes", async () => {
+    const id = await runAsTenant(actor, () =>
+      admitSpeech(
+        db.prisma,
+        { ...actor, callId: "call\u0000\uD800id" },
+        "test-provider",
+        "synthesize",
+        price,
+      ),
+    );
+    await runAsTenant(actor, () =>
+      settleSpeech(
+        db.prisma,
+        id,
+        { model: price.model, unit: price.unit, units: 10 },
+        "req\u0000id",
+      ),
+    );
+    const evidence = {
+      costMicros: 15n,
+      source: "invoice\u0000source",
+      reference: "line\u0000ref",
+    };
+    await runAsSystem("reconcile speech cost", () => confirmSpeechCost(db.prisma, id, evidence));
+    // Re-confirming the same raw evidence stays idempotent after sanitization.
+    await runAsSystem("reconcile speech cost", () => confirmSpeechCost(db.prisma, id, evidence));
+
+    expect(await system.speechCost.findUnique({ where: { id } })).toMatchObject({
+      callId: "call\uFFFD\uFFFDid",
+      providerRequestId: "req\uFFFDid",
+      state: "confirmed",
+      confirmationSource: "invoice\uFFFDsource",
+      confirmationReference: "line\uFFFDref",
+    });
+  });
 });

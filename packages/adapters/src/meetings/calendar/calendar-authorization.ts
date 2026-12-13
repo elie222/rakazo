@@ -45,7 +45,7 @@ export class CalendarAuthorization {
 
   async begin(
     { spaceId, userId }: Owner,
-    client: "web" | "mobile" | "desktop",
+    client: "web" | "mobile" | "desktop" | "exact",
     options?: {
       botId?: string;
       loopbackPort?: number;
@@ -85,10 +85,12 @@ export class CalendarAuthorization {
         "Desktop calendar sign-in requires a public HTTPS address.",
       );
     }
+    if (client === "exact" && !options?.sessionId)
+      throw new ClientError("BAD_REQUEST", "Start the calendar sign-in again.");
     const authorization = {
       id: state,
       expiresAt: new Date(this.now().getTime() + OAUTH_SESSION_MS),
-      sessionId: client === "desktop" ? options?.sessionId : null,
+      sessionId: client === "desktop" || client === "exact" ? options?.sessionId : null,
       botId: client === "web" ? (options?.botId ?? null) : null,
     };
     await prisma.meetingCalendarAuthorization.upsert({
@@ -176,7 +178,8 @@ export class CalendarAuthorization {
       async (lease) => {
         await prisma.$transaction(async (tx) => {
           await assertLeaseHeld(tx, lease);
-          if (this.desktopLoopback(state) && !sessionId) {
+          const sessionBound = state.startsWith("exact-") || this.desktopLoopback(state) !== null;
+          if (sessionBound && !sessionId) {
             throw new ClientError("BAD_REQUEST", "Start the calendar sign-in again.");
           }
           const consumed = await tx.meetingCalendarAuthorization.deleteMany({
@@ -184,7 +187,7 @@ export class CalendarAuthorization {
               ...scope,
               id: state,
               expiresAt: { gt: this.now() },
-              sessionId: this.desktopLoopback(state) ? sessionId : null,
+              sessionId: sessionBound ? sessionId : null,
             },
           });
           if (!consumed.count) {
