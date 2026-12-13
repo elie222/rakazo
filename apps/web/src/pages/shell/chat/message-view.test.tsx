@@ -484,22 +484,37 @@ it("draws a reply's pictures in one row instead of one under another", async () 
   expect(new Set(tiles.map((tile) => tile.parentElement)).size).toBe(1);
 });
 
+const diningCard = (url: string, date = "2027-01-02"): ThreadMessage["blocks"][number] => ({
+  kind: "dining",
+  partySize: 4,
+  date,
+  venues: [{ name: "Lantern Room", url, times: ["19:15"] }],
+});
+const timeButton = () =>
+  [...container.querySelectorAll("button")].find((b) => b.textContent === "19:15");
+
 it("drafts a tapped restaurant time for review instead of sending page text as the user", () => {
   const offered = vi.fn();
   const stop = subscribeComposerOffer(composerDraftKey({ botId: "parent" }), offered);
   const url = "https://lantern.example.test/book";
-  renderView("bot", [
-    {
-      kind: "dining",
-      partySize: 4,
-      date: "2027-01-02",
-      venues: [{ name: "Lantern Room", url, times: ["19:15"] }],
-    },
-  ]);
-  const time = [...container.querySelectorAll("button")].find((b) => b.textContent === "19:15");
-  act(() => time?.click());
+  renderView("bot", [diningCard(url)]);
+  act(() => timeButton()?.click());
   stop();
-  expect(offered).toHaveBeenCalledExactlyOnceWith(
-    `Book a table for 4 at "Lantern Room" on 2027-01-02 at 19:15: ${url}`,
-  );
+  expect(offered).toHaveBeenCalledExactlyOnceWith({
+    text: `Book a table for 4 at "Lantern Room" on 2027-01-02 at 19:15: ${url}`,
+    slot: "booking",
+  });
+});
+
+it("keeps a time but offers no draft when the card's link fails the link check", () => {
+  renderView("bot", [diningCard("http://lantern.example.test/book")]);
+  expect(timeButton()?.disabled).toBe(true);
+});
+
+it("skips a stored restaurant card with an invalid date and keeps the rest of the message", () => {
+  renderView("bot", [
+    { kind: "text", text: "Here you go" },
+    diningCard("https://lantern.example.test/book", "soon"),
+  ]);
+  expect(container.textContent).toContain("Here you go");
 });

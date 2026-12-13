@@ -136,7 +136,7 @@ const BLOCK_MARKDOWN: { [K in MessageBlock["kind"]]: (block: Block<K>) => string
     block.lines.map((line) => `✓ **${oneLine(line.k)}** → ${oneLine(line.v)}`).join("\n"),
   ],
   dining: (block) => [
-    diningTextLines(block)
+    diningTextLines(block, { markdown: true })
       .map((line) => `- ${line}`)
       .join("\n"),
   ],

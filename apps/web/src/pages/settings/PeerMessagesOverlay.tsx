@@ -2,6 +2,7 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import { ChatMarkdown } from "@rakazo/chat-ui/web";
 import type { BotAvatarSet } from "@rakazo/contracts";
 import {
+  diningTextLines,
   loadPeerHistory,
   newestPageCards,
   pageCardSuperseded,
@@ -233,6 +234,10 @@ export function PeerMessagesOverlay({
                           />
                         ) : block.kind === "products" ? (
                           <ProductsBlockView key={index} items={block.items} />
+                        ) : block.kind === "dining" ? (
+                          <p key={index} className="whitespace-pre-line">
+                            {diningTextLines(block, { links: false }).join("\n")}
+                          </p>
                         ) : block.kind === "page" ? (
                           <PageBlockCard
                             key={index}

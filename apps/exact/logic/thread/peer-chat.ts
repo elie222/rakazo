@@ -1,5 +1,5 @@
 import type { MessageBlock } from "@rakazo/contracts";
-import { loadPeerHistory, peerConversations } from "@rakazo/core/thread-cards";
+import { diningTextLines, loadPeerHistory, peerConversations } from "@rakazo/core/thread-cards";
 import type { Result, Store } from "../../app.contract.d.ts";
 import { KEPT, reply, rpc, serverBase } from "../api/client.ts";
 import { productCards } from "./product-cards.ts";
@@ -91,7 +91,9 @@ export async function peerChat(
       return {
         id: `${message.messageId}:${index}`,
         mine: message.direction === "sent",
-        text: message.text.trim(),
+        text: [message.text.trim(), ...blocks.flatMap((block) => diningTextLines(block))]
+          .filter(Boolean)
+          .join("\n"),
         attachments: attachments(blocks),
         cards: blocks.flatMap<PeerChat["lines"][number]["cards"][number]>((block, blockIndex) => {
           const id = `peer:${message.messageId}:${blockIndex}`;

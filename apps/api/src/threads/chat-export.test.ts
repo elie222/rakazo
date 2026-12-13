@@ -114,6 +114,13 @@ describe("chat export", () => {
     ).toBe(["✓ **Flight** → LH 400", "- Desk lamp: $40 (Lumen)"].join("\n\n"));
   });
 
+  it("writes a restaurant name as code so its markup stays text", () => {
+    const venues = [{ name: "**Lantern** <b>", url: "https://a.example.test", times: ["19:00"] }];
+    expect(blocksMarkdown([{ kind: "dining", partySize: 2, date: "2027-03-14", venues }])).toBe(
+      "- Table for 2 on 2027-03-14\n- `**Lantern** <b>`: 19:00 (https://a.example.test)",
+    );
+  });
+
   it("writes what a secret card asks for and never its value", () => {
     const markdown = blocksMarkdown([
       {

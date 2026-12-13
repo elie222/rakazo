@@ -1,7 +1,10 @@
 import { t } from "@lingui/core/macro";
-import type { DiningBlock } from "@rakazo/contracts";
+import { diningCard } from "@rakazo/core";
 
-export function diningHeading({ partySize, date }: DiningBlock, locale: string): string {
+export function diningHeading(
+  { partySize, date }: { partySize: number; date: string },
+  locale: string,
+): string {
   const day = new Intl.DateTimeFormat(locale, {
     weekday: "short",
     day: "numeric",
@@ -11,10 +14,23 @@ export function diningHeading({ partySize, date }: DiningBlock, locale: string):
   return t`Table for ${partySize}, ${day}`;
 }
 
-export function bookTableText(
-  { partySize, date }: DiningBlock,
-  { name, url }: DiningBlock["venues"][number],
-  time: string,
-): string {
-  return t`Book a table for ${partySize} at "${name}" on ${date} at ${time}: ${url}`;
+export function diningCardView(block: unknown, locale: string) {
+  const card = diningCard(block);
+  if (!card) return undefined;
+  const { partySize, date } = card;
+  return {
+    heading: diningHeading(card, locale),
+    venues: card.venues.map(({ name, place, href, times }) => ({
+      name,
+      place,
+      href,
+      slots: times.map((time) => ({
+        time,
+        label: t`Book ${time} at ${name}`,
+        draft: href
+          ? t`Book a table for ${partySize} at "${name}" on ${date} at ${time}: ${href}`
+          : undefined,
+      })),
+    })),
+  };
 }

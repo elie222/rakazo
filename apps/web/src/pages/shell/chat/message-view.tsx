@@ -591,7 +591,10 @@ export const MessageView = memo(function MessageView({
               <DiningBlockView
                 key={i}
                 block={block}
-                onBook={(text) => offerComposerText(composerDraftKey(artifactTarget), text)}
+                onBook={(text) => {
+                  offerComposerText(composerDraftKey(artifactTarget), { text, slot: "booking" });
+                  onReply(message);
+                }}
               />
             );
           if (block.kind === "chart") {

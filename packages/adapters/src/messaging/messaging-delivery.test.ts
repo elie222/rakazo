@@ -2549,7 +2549,7 @@ describe("delegated team-chat replies", () => {
       kind: "direct",
       status: "delivered",
       replyThreadId: "1700.1",
-      externalConversation: { conversationId: "slack:C1" },
+      externalConversation: { provider: "slack", conversationId: "slack:C1" },
     });
     addRun(world, {
       id: "run-b",
@@ -2639,7 +2639,7 @@ describe("delegated team-chat replies", () => {
     });
     delegationChain(t.world, {
       replies: [
-        { id: "first", blocks: [dining("Lantern", "19:00")] },
+        { id: "first", blocks: [dining("@alice Lantern", "19:00")] },
         {
           id: "last",
           blocks: [{ kind: "text", text: "Another option:" }, dining("Garden", "20:00")],
@@ -2651,9 +2651,9 @@ describe("delegated team-chat replies", () => {
     expect(requests(t).filter((request) => request.threadId === "slack:C1:1700.1")).toMatchObject([
       {
         body: [
-          "Table for 2 on 2027-03-14\nLantern: 19:00 (https://book.example.test)",
+          "Table for 2 on 2027-03-14\n`@alice Lantern`: 19:00 (https://book.example.test)",
           "Another option:",
-          "Table for 2 on 2027-03-14\nGarden: 20:00 (https://book.example.test)",
+          "Table for 2 on 2027-03-14\n`Garden`: 20:00 (https://book.example.test)",
         ].join("\n\n"),
       },
     ]);

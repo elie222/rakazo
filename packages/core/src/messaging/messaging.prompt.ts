@@ -80,13 +80,15 @@ export function teamChatResponseText(
   blocks: MessageBlock[],
   botName = "Bot",
   allowSilence = false,
+  markdown = false,
 ): string {
   const sections: string[] = [];
   let reply = "";
   for (const block of blocks) {
     if (block.kind === "text") reply += block.text;
     if (block.kind === "products" || block.kind === "dining") {
-      const lines = block.kind === "products" ? productTextLines(block) : diningTextLines(block);
+      const lines =
+        block.kind === "products" ? productTextLines(block) : diningTextLines(block, { markdown });
       if (!lines.length) continue;
       if (reply.trim()) sections.push(reply.trim());
       sections.push(lines.join("\n"));

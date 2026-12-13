@@ -31,3 +31,20 @@ export function legacyBotDraftKey(threadKey: string): string | null {
   if (secondColon <= 4 || secondColon === threadKey.length - 1) return null;
   return threadKey.slice(0, secondColon);
 }
+
+export type ComposerOffer = string | { text: string; slot: string };
+
+export const composerOfferText = (offer: ComposerOffer) =>
+  typeof offer === "string" ? offer : offer.text;
+
+export function offeredDraft(
+  current: string,
+  offer: ComposerOffer,
+  slots: Map<string, string>,
+): string {
+  const text = composerOfferText(offer);
+  const previous = typeof offer === "string" ? undefined : slots.get(offer.slot);
+  if (typeof offer !== "string") slots.set(offer.slot, text);
+  if (previous && current.includes(previous)) return current.replace(previous, () => text);
+  return current.trim() ? `${current.trimEnd()} ${text}` : text;
+}

@@ -49,6 +49,7 @@ vi.mock("../../notifications/work-activity", () => ({ startWorkActivity: vi.fn()
 const { useThreadSend } = await import("./thread-send");
 const { deliverSend } = feedbackModule;
 const { offerPageReply } = await import("../../pages/pages");
+const { offerComposerText } = await import("../../composer/composer-offer");
 
 type Sender = ReturnType<typeof useThreadSend>;
 const card = (id: string, pageId: string): { id: string; role: "bot"; blocks: MessageBlock[] } => ({
@@ -124,7 +125,8 @@ async function chat(
       replyQuotes: [],
       attachmentIds: [],
     }),
-    addReply: (text: string) => {
+    addReply: (offer: string | { text: string }) => {
+      const text = typeof offer === "string" ? offer : offer.text;
       draft = draft ? `${draft} ${text}` : text;
     },
     reset: () => {
@@ -339,6 +341,17 @@ it("forgets the page once the user clears its reply from the composer", async ()
   await act(async () => cleared.sender().composerRef.current?.addReply("now"));
   expect(await cleared.sent()).toMatchObject({ replyToMessageId: "m1", fromPage: true });
   await act(async () => cleared.root.unmount());
+});
+
+it("sends a booking tapped on a restaurant card as a reply to that card", async () => {
+  const view = await chat([said("m1", "hi"), card("m2", "p")]);
+  await act(async () => view.sender().replyToMessage(said("m1", "hi") as never));
+  const replyTo = card("m2", "p") as never;
+  await act(async () =>
+    offerComposerText("bot-1", { text: "Book 19:00", slot: "booking", replyTo }),
+  );
+  expect(await view.sent()).toMatchObject({ text: "Book 19:00", replyToMessageId: "m2" });
+  await act(async () => view.root.unmount());
 });
 
 it("drops a picked reply and quotes when the bot moves this person to its other chat", async () => {

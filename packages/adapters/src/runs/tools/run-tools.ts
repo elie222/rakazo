@@ -46,6 +46,7 @@ import { prepareToolRequest, resolveToolRequest } from "./run-tool-request.js";
 import {
   BUILTIN_AGENT_TOOL_NAMES,
   COMPUTER_TOOL_NAMES,
+  needsPageBrowser,
   PAGE_BROWSER_TOOL_NAMES,
   PRIVATE_CHAT_HIDDEN_TOOLS,
   SUBAGENT_HIDDEN_TOOLS,
@@ -345,7 +346,7 @@ async function dispatchTool(
   if (COMPUTER_TOOL_NAMES.has(name) && ctx.computer?.available === false) {
     return refuse(refusal("computer_unavailable", computerUnavailableToolReason(name)));
   }
-  if (PAGE_BROWSER_TOOL_NAMES.has(name) && !ctx.computer.pageBrowserAllowed) {
+  if (needsPageBrowser(name) && !ctx.computer.pageBrowserAllowed) {
     return refuse(
       refusal("page_browser_unavailable", "Page browser is unavailable on this computer."),
     );

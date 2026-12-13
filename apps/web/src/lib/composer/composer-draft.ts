@@ -1,4 +1,4 @@
-import type { ComposerMentionBinding } from "@rakazo/core";
+import type { ComposerMentionBinding, ComposerOffer } from "@rakazo/core";
 import {
   createKeyedListeners,
   legacyBotDraftKey,
@@ -351,7 +351,7 @@ export function writeComposerDraft(
   }
 }
 
-const composerOffers = createKeyedListeners<string>();
+const composerOffers = createKeyedListeners<ComposerOffer>();
 
 /** Text a card in the chat hands to that chat's composer; the person still sends it. */
 export const offerComposerText = composerOffers.emit;

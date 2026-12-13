@@ -1,10 +1,10 @@
 import { useLingui } from "@lingui/react/macro";
 import { useNativeLinkConfirm } from "@rakazo/chat-ui/native";
 import type { DiningBlock } from "@rakazo/contracts";
-import { productLinkHref } from "@rakazo/core";
-import { bookTableText, diningHeading } from "@rakazo/i18n/dining";
+import { diningCardView } from "@rakazo/i18n/dining";
 import { fontWeight, typeScale } from "@rakazo/ui-tokens";
 import { Pressable, StyleSheet, Text, View } from "react-native";
+import type { MobileMessage } from "../../lib/api/mobile-types";
 import { offerComposerText } from "../../lib/composer/composer-offer";
 import { useMobileTokens } from "../../lib/native/native";
 import { useThreadReadOnly } from "../../lib/thread/thread-read-only";
@@ -12,9 +12,11 @@ import { NativeActionButton } from "../native/native-action-button";
 
 export function DiningBlockView({
   block,
+  message,
   target,
 }: {
   block: DiningBlock;
+  message: MobileMessage;
   target: { botId: string } | { groupId: string };
 }) {
   const { t, i18n } = useLingui();
@@ -22,39 +24,44 @@ export function DiningBlockView({
   const readOnly = useThreadReadOnly();
   const open = useNativeLinkConfirm();
   const chat = "botId" in target ? target.botId : target.groupId;
+  const card = diningCardView(block, i18n.locale);
+  if (!card) return null;
   return (
     <View style={[styles.card, { backgroundColor: tokens.card, borderColor: tokens.border }]}>
-      <Text style={[styles.detail, { color: tokens.mutedForeground }]}>
-        {diningHeading(block, i18n.locale)}
-      </Text>
-      {block.venues.map((venue, index) => {
-        const href = productLinkHref(venue.url);
-        return (
-          <View key={index} style={styles.row}>
-            <Text numberOfLines={1} style={[styles.title, { color: tokens.foreground }]}>
-              {venue.name}
+      <Text style={[styles.detail, { color: tokens.mutedForeground }]}>{card.heading}</Text>
+      {card.venues.map((venue, index) => (
+        <View key={index} style={styles.row}>
+          <Text numberOfLines={1} style={[styles.title, { color: tokens.foreground }]}>
+            {venue.name}
+          </Text>
+          {venue.place ? (
+            <Text style={[styles.detail, { color: tokens.mutedForeground }]}>
+              {venue.place}
             </Text>
-            <View style={styles.times}>
-              {venue.times.map((time) => (
-                <NativeActionButton
-                  key={time}
-                  label={time}
-                  accessibilityLabel={t`Book ${time} at ${venue.name}`}
-                  disabled={readOnly}
-                  prominence="secondary"
-                  size="compact"
-                  onPress={() => offerComposerText(chat, bookTableText(block, venue, time))}
-                />
-              ))}
-            </View>
-            {href && (
-              <Pressable accessibilityRole="link" onPress={() => open(href)}>
-                <Text style={[styles.link, { color: tokens.foreground }]}>{t`Open page`}</Text>
-              </Pressable>
-            )}
+          ) : null}
+          <View style={styles.times}>
+            {venue.slots.map(({ time, label, draft }) => (
+              <NativeActionButton
+                key={time}
+                label={time}
+                accessibilityLabel={label}
+                disabled={readOnly || !draft}
+                prominence="secondary"
+                size="compact"
+                onPress={() =>
+                  draft &&
+                  offerComposerText(chat, { text: draft, slot: "booking", replyTo: message })
+                }
+              />
+            ))}
           </View>
-        );
-      })}
+          {venue.href && (
+            <Pressable accessibilityRole="link" onPress={() => venue.href && open(venue.href)}>
+              <Text style={[styles.link, { color: tokens.foreground }]}>{t`Open page`}</Text>
+            </Pressable>
+          )}
+        </View>
+      ))}
     </View>
   );
 }

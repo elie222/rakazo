@@ -1,6 +1,6 @@
 import { I18nProvider } from "@lingui/react";
 import type { ThreadMessage } from "@rakazo/contracts";
-import { composerDraftKey } from "@rakazo/core";
+import { composerDraftKey, composerOfferText } from "@rakazo/core";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -77,7 +77,13 @@ const messages: ThreadMessage[] = [
 /** Stands in for the composer: shows what the app offered to it. */
 function Offered() {
   const [text, setText] = useState("");
-  useEffect(() => subscribeComposerOffer(composerDraftKey({ botId: BOT.botId }), setText), []);
+  useEffect(
+    () =>
+      subscribeComposerOffer(composerDraftKey({ botId: BOT.botId }), (offer) =>
+        setText(composerOfferText(offer)),
+      ),
+    [],
+  );
   return text ? (
     <output data-testid="composer-offer" className="m-4 block text-body">
       {text}

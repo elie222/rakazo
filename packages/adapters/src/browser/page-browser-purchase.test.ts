@@ -291,6 +291,13 @@ describe("purchase detection in the page helper", () => {
     expect(intent(label)).toBeNull();
   });
 
+  it("takes a plain Book now on a free reservation form that asks for a phone", () => {
+    const { intent } = page(
+      `<form><input type="tel" aria-label="Phone"><button>Book now</button></form>`,
+    );
+    expect(intent("Book now")?.reason).toBe("final_step");
+  });
+
   it("leaves a pension login, a one-time code and an investment login alone", () => {
     const pension =
       page(`<form><label>ת.ז.<input name="id"></label><label>טלפון<input type="tel" name="phone"></label>

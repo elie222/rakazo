@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  diningCard,
   productLinkHref,
   productPhotos,
   productRestockCard,
@@ -21,6 +22,33 @@ describe("productTextLines", () => {
         ],
       }),
     ).toEqual(["Boots (Size 42): $80, out of stock (Shop)", "Boots: out of stock", "Boots: $80"]);
+  });
+});
+
+describe("diningCard", () => {
+  const card = (venues: { name: string; url: string }[]) =>
+    diningCard({
+      kind: "dining",
+      partySize: 2,
+      date: "2027-03-14",
+      venues: venues.map((venue) => ({ ...venue, times: ["19:00", "19:00"] })),
+    });
+
+  it("gives each client one row per venue: its name, checked link and times", () => {
+    expect(card([{ name: "Lantern", url: "javascript:alert(1)" }])?.venues).toEqual([
+      { name: "Lantern", place: undefined, href: undefined, times: ["19:00"] },
+    ]);
+  });
+
+  it("tells same-name branches apart by their booking page", () => {
+    const venues = card([
+      { name: "Lantern", url: "https://book.example.test/soho" },
+      { name: "Lantern", url: "https://book.example.test/camden" },
+    ])?.venues;
+    expect(venues?.map((venue) => venue.place)).toEqual([
+      "book.example.test/soho",
+      "book.example.test/camden",
+    ]);
   });
 });
 

@@ -559,6 +559,13 @@ describe("thread composer isolation", () => {
     expect(props.send).not.toHaveBeenCalled();
   });
 
+  it("swaps a tapped booking for the next one, keeping the person's own words", () => {
+    type("note");
+    act(() => composer.current!.addReply({ text: "Book 19:00", slot: "booking" }));
+    act(() => composer.current!.addReply({ text: "Book 20:00", slot: "booking" }));
+    expect(composer.current!.snapshot().promptText).toBe("note Book 20:00");
+  });
+
   it("moves the caret after an added reply", () => {
     type("then");
     select(1);

@@ -279,6 +279,7 @@ export class MessagingDelivery extends MessagingOutboundQueue {
       const body = extractText(onlyAsks ? askBlocks(message) : message.blocks, linkedPages, {
         asks,
         appCards: true,
+        markdown: platform?.outbound?.markdown,
         pageLink: this.pageLink(run.spaceId, platform),
         appUrl:
           this.deps.webOrigin &&
@@ -389,7 +390,13 @@ export class MessagingDelivery extends MessagingOutboundQueue {
     const platform = this.platformFor(identity.provider);
     const pageLink = this.pageLink(run.spaceId, platform);
     const messages = replies
-      .map((message) => ({ message, text: extractText(message.blocks, linkedPages, { pageLink }) }))
+      .map((message) => ({
+        message,
+        text: extractText(message.blocks, linkedPages, {
+          pageLink,
+          markdown: platform?.outbound?.markdown,
+        }),
+      }))
       .filter((entry) => entry.text);
     if (messages.length === 0) return undefined;
     // One row per platform-sized part, like the DM path: the adapter truncates an oversized body
@@ -777,10 +784,16 @@ export class MessagingDelivery extends MessagingOutboundQueue {
     allowSilence: boolean,
   ): string {
     const blocks = reply?.blocks ?? [];
-    const link = this.pageLink(run.spaceId, this.platformFor(provider));
+    const platform = this.platformFor(provider);
+    const link = this.pageLink(run.spaceId, platform);
     const cards = extractText(reply?.pages ?? [], linkedPageIds([{ blocks }]), { pageLink: link });
     // A reply that only shows a page still sends it.
-    const text = teamChatResponseText(blocks, run.bot.name, allowSilence || Boolean(cards));
+    const text = teamChatResponseText(
+      blocks,
+      run.bot.name,
+      allowSilence || Boolean(cards),
+      platform?.outbound?.markdown,
+    );
     return [pageLinksAsTitles(text, link), cards].filter(Boolean).join("\n");
   }
 
@@ -891,6 +904,7 @@ function extractText(
     appCards?: boolean;
     appUrl?: string | undefined;
     pageLink?: PageLinker | undefined;
+    markdown?: boolean | undefined;
   } = {},
 ): string {
   if (!Array.isArray(blocks)) return "";
@@ -900,7 +914,8 @@ function extractText(
         if (block?.kind === "text" && typeof block.text === "string")
           return [pageLinksAsTitles(block.text, options.pageLink)];
         if (block?.kind === "products") return productTextLines(block);
-        if (block?.kind === "dining") return diningTextLines(block);
+        if (block?.kind === "dining")
+          return diningTextLines(block, { markdown: Boolean(options.markdown) });
         if (options.asks && block?.kind === "ask") {
           const ask = chatAppAskText(block as MessageBlock, options.appUrl);
           return ask ? [ask] : [];

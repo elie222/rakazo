@@ -463,6 +463,9 @@ export const PAGE_BROWSER_TOOL_NAMES = new Set([
   "browser_act",
 ]);
 
+export const needsPageBrowser = (name: string) =>
+  PAGE_BROWSER_TOOL_NAMES.has(name) || name === "show_restaurants";
+
 /** Built-in tools that run on, read from, or write to the bot's own computer. */
 export const COMPUTER_TOOL_NAMES: ReadonlySet<string> = new Set([
   "computer_observe",
@@ -484,9 +487,7 @@ export function filterPageBrowserTools<T extends { name: string }>(
   pageBrowserAllowed: boolean,
 ): T[] {
   if (pageBrowserAllowed) return tools;
-  return tools.filter(
-    (tool) => !PAGE_BROWSER_TOOL_NAMES.has(tool.name) && tool.name !== "show_restaurants",
-  );
+  return tools.filter((tool) => !needsPageBrowser(tool.name));
 }
 
 /** The fleet tools this run was offered, the same decision as tool selection. */

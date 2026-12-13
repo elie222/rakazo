@@ -186,7 +186,9 @@ function MessageBubbleBody(props: ComponentProps<typeof MessageBubbleContent>) {
         />
       );
     if (first.kind === "dining")
-      return <DiningBlockView key={`dining-${index}`} block={first} target={target} />;
+      return (
+        <DiningBlockView key={`dining-${index}`} block={first} message={message} target={target} />
+      );
     if (first.kind === "app")
       return <McpAppCard key={`app-${index}`} block={first} target={target} />;
     return isSpecialMessageBlock(first) ? (

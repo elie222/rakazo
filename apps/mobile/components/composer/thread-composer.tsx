@@ -10,6 +10,7 @@ import type {
   ComposerMentionBinding,
   ComposerMentionQuery,
   ComposerMentionRange,
+  ComposerOffer,
   SlashActionId,
 } from "@rakazo/core";
 import {
@@ -22,6 +23,7 @@ import {
   composerSlashOptions,
   composerSlashQuery,
   filterComposerMentionTargets,
+  offeredDraft,
   removeComposerSlashQuery,
   resolveComposerMentionBackspace,
   resolveComposerMentionEdit,
@@ -70,7 +72,7 @@ export type ThreadComposerHandle = {
   reset: () => void;
   insert: (text: string) => void;
   /** A page's reply, added on the same line as the web composer does. */
-  addReply: (text: string) => void;
+  addReply: (offer: ComposerOffer) => void;
 };
 
 const DRAFT_SAVE_DELAY_MS = 500;
@@ -149,6 +151,7 @@ export function ThreadComposer({
   // Text past one line moves the model, dictation and send to a row under it until the box empties.
   const [wrapped, setWrapped] = useState(false);
   const draftRef = useRef(saved.text);
+  const offerSlots = useRef(new Map<string, string>());
   const nativeSelection = useRef({ start: saved.text.length, end: saved.text.length });
   const completedSelection = useRef<number | null>(null);
   const [selection, setSelection] = useState<{ start: number; end: number }>();
@@ -279,11 +282,10 @@ export function ThreadComposer({
       draftRef.current = current ? `${current}\n${text}` : text;
       setDraft(draftRef.current);
     },
-    addReply: (text) => {
+    addReply: (offer) => {
       setSlashQuery(null);
       setMentionQuery(null);
-      const current = draftRef.current;
-      draftRef.current = current.trim() ? `${current.trimEnd()} ${text}` : text;
+      draftRef.current = offeredDraft(draftRef.current, offer, offerSlots.current);
       setDraft(draftRef.current);
       // Typing continues after the reply, not where the caret was left earlier.
       const end = draftRef.current.length;

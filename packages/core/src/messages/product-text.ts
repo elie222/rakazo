@@ -36,15 +36,36 @@ export function productTextLines(block: unknown, { links = true } = {}): string[
   });
 }
 
-export function diningTextLines(block: unknown, { links = true } = {}): string[] {
+export function diningCard(block: unknown) {
   const parsed = DiningBlockSchema.safeParse(block);
-  if (!parsed.success) return [];
+  if (!parsed.success) return undefined;
   const { partySize, date, venues } = parsed.data;
+  const names = venues.map((venue) => flatProductText(venue.name) ?? "");
+  return {
+    partySize,
+    date,
+    venues: venues.map((venue, index) => {
+      const name = names[index]!;
+      const href = productLinkHref(flatProductText(venue.url));
+      const shared = names.indexOf(name) !== names.lastIndexOf(name);
+      return {
+        name,
+        place: shared ? href?.replace(/^https:\/\//i, "") : undefined,
+        href,
+        times: [...new Set(venue.times)],
+      };
+    }),
+  };
+}
+
+export function diningTextLines(block: unknown, { links = true, markdown = false } = {}): string[] {
+  const card = diningCard(block);
+  if (!card) return [];
   return [
-    `Table for ${partySize} on ${date}`,
-    ...venues.map(
-      (venue) =>
-        `${flatProductText(venue.name) ?? ""}: ${venue.times.join(", ")}${links ? ` (${flatProductText(venue.url) ?? ""})` : ""}`,
+    `Table for ${card.partySize} on ${card.date}`,
+    ...card.venues.map(
+      ({ name, href, times }) =>
+        `${markdown ? `\`${name.replaceAll("`", "'")}\`` : name}: ${times.join(", ")}${links && href ? ` (${href})` : ""}`,
     ),
   ];
 }

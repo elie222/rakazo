@@ -87,6 +87,12 @@ describe("peer exchanges", () => {
       items: [{ title: "Kettle", images: ["https://images.example.test/photo.png"] }],
     },
     { kind: "page", pageId: "page", title: "Summary", version: 1 },
+    {
+      kind: "dining",
+      partySize: 2,
+      date: "2027-03-14",
+      venues: [{ name: "Lantern", url: "https://a.example.test", times: ["19:00"] }],
+    },
   ] satisfies ThreadMessage["blocks"])(
     "preserves $kind replies and their mixed text despite an echo",
     (block) => {

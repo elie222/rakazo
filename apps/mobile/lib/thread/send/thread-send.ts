@@ -164,7 +164,10 @@ export function useThreadSend({
   useEffect(
     () =>
       threadKey
-        ? subscribeComposerOffer(threadKey, (text) => composerRef.current?.addReply(text))
+        ? subscribeComposerOffer(threadKey, (offer) => {
+            composerRef.current?.addReply(offer);
+            if (typeof offer !== "string" && "replyTo" in offer) replyToMessage(offer.replyTo);
+          })
         : undefined,
     [threadKey],
   );

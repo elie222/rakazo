@@ -1,13 +1,19 @@
 import { useLingui } from "@lingui/react/macro";
 import { useTimeout } from "@rakazo/chat-ui/hooks";
 import type { AgentSkillCatalogEntry, ThreadMessage } from "@rakazo/contracts";
-import type { ComposerMention, ComposerMentionRange, SlashActionId } from "@rakazo/core";
+import type {
+  ComposerMention,
+  ComposerMentionRange,
+  ComposerOffer,
+  SlashActionId,
+} from "@rakazo/core";
 import {
   composerMentionQuery,
   composerMentionsForPrompt,
   composerSelectedMentions,
   mentionChipKey,
   newClientId,
+  offeredDraft,
   replyAttachment,
   resolveComposerMentionEdit,
   resolveMentionPickerKey,
@@ -393,12 +399,13 @@ const ComposerBody = memo(function Composer({
   // rather than a message picked before it.
   const clearReply = useRef(onClearReply);
   clearReply.current = onClearReply;
-  const appendOffered = useRef((_text: string) => {});
-  appendOffered.current = (text: string) => {
+  const offerSlots = useRef(new Map<string, string>());
+  const appendOffered = useRef((_offer: ComposerOffer) => {});
+  appendOffered.current = (offer: ComposerOffer) => {
     clearReply.current?.();
     const current = compositionRef.current.text;
     editSelections.current = [{ start: current.length, end: current.length }];
-    const next = current.trim() ? `${current.trimEnd()} ${text}` : text;
+    const next = offeredDraft(current, offer, offerSlots.current);
     updateDraft(next);
     pendingCaret.current = { start: next.length, end: next.length };
   };
@@ -408,7 +415,7 @@ const ComposerBody = memo(function Composer({
   );
   // An app card in this chat offers its text the same way.
   useEffect(
-    () => subscribeComposerOffer(draftKey, (text) => appendOffered.current(text)),
+    () => subscribeComposerOffer(draftKey, (offer) => appendOffered.current(offer)),
     [draftKey],
   );
   const [replyAnnouncement, setReplyAnnouncement] = useState("");

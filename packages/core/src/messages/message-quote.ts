@@ -14,6 +14,7 @@ import {
   replyAttachment,
 } from "./message-replies.js";
 import { isDeliveryMessage } from "./message-visibility.js";
+import { diningCard } from "./product-text.js";
 
 const markdownParser = unified().use(remarkParse).use(remarkGfm);
 
@@ -197,7 +198,7 @@ function replyBlockText(block: MessageBlock): string {
     case "routine_event":
       return block.name;
     case "dining":
-      return block.venues.map((venue) => venue.name).join(", ");
+      return (diningCard(block)?.venues ?? []).map((venue) => venue.name).join(", ");
     case "products":
       return block.items.map((item) => item.title).join(", ");
     case "app":

@@ -117,6 +117,11 @@ describe("dispatchTool audit outcomes", () => {
     expect(gateToolCall).not.toHaveBeenCalled();
     expect(audited).toEqual([]);
   });
+  it("refuses show_restaurants when the run cannot browse pages", async () => {
+    const ctx = { ...dispatchContext(false), computer: { pageBrowserAllowed: false } };
+    const result = await applyTool(ctx as never, "show_restaurants", {}, "call-1");
+    expect(result).toEqual({ error: "Page browser is unavailable on this computer." });
+  });
   it("marks a replayed outside tool result before handing it to the model", async () => {
     const ctx = dispatchContext(false);
     vi.mocked(gateToolCall).mockResolvedValueOnce({
