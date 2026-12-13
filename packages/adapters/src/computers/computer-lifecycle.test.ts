@@ -2393,6 +2393,7 @@ describe("Team Computer wake", () => {
         {},
         {
           controlLeaseId: "old",
+          controlBotId: "original-bot",
           controlHolder: "user",
           controlLeaseExpiresAt: new Date(0),
         },
@@ -2412,6 +2413,11 @@ describe("Team Computer wake", () => {
         expect(harness.sandbox.prepare).not.toHaveBeenCalled();
       }
       expect(revoke).toHaveBeenCalledTimes(2);
+      expect(revoke.mock.calls[1]?.[2]).toMatchObject({
+        botId: "original-bot",
+        operationId: "computer.control-expire",
+      });
+      expect(revoke.mock.calls[1]?.[2]).not.toHaveProperty("screenLeaseId");
       expect(revoke.mock.invocationCallOrder[1]).toBeGreaterThan(
         vi.mocked(harness.sandbox.provision).mock.invocationCallOrder[0]!,
       );

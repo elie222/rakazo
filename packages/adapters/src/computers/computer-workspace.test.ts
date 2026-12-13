@@ -659,7 +659,9 @@ describe("checkpointAndStopComputer", () => {
         },
       };
 
-      await checkpointAndStopComputer(deps as never, record, ref, context);
+      const onStop = vi.fn();
+      await checkpointAndStopComputer(deps as never, record, ref, context, onStop);
+      expect(onStop).toHaveBeenCalledWith(error instanceof SandboxPausedError);
 
       if (error instanceof SandboxPausedError)
         expect(sandbox.stop).toHaveBeenCalledWith(ref, context);

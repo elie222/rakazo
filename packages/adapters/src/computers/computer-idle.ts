@@ -630,6 +630,7 @@ export async function sleepComputerIfIdle(
   const disk = measureComputerDisk(deps.sandbox, ref, ctx).then((measured) =>
     measured ? diskUpdate(measured) : {},
   );
+  let paused = false;
   let damaged = false;
   try {
     const revision = await checkpointComputerWorkspace(
@@ -675,6 +676,7 @@ export async function sleepComputerIfIdle(
       return;
     }
     if (isSandboxPausedError(error)) {
+      paused = true;
       // Finish the stop. A sleeping guest keeps its mount token until it can flush.
       getLogger().info("computer.checkpoint_skipped", {
         "computer.id": computerId,
@@ -807,7 +809,7 @@ export async function sleepComputerIfIdle(
     return;
   }
   const reason = allowanceUsed ? "allowance" : limitReached ? "active_limit" : "idle";
-  await recordComputerRunEnd(deps.prisma, computer, reason);
+  await recordComputerRunEnd(deps.prisma, computer, paused ? "gone" : reason);
   await endTeachingWithLease(deps, computer.spaceId, computer.controlLeaseId);
   getLogger().info("computer.suspended", {
     "computer.id": computerId,
@@ -849,8 +851,7 @@ async function suspendStoppedComputer(
   if (await changedSinceSave(deps.prisma, computer, savedAt)) return false;
   const remoteDiskHome = deps.home instanceof RemoteDiskAgentHomeStore ? deps.home : undefined;
   // A provider-stopped VM that still holds an active remote-disk mount token never ran
-  // `archil unmount`; skip the fast path so idle stop wakes it, flushes buffered writes,
-  // unmounts cleanly, and revokes the token.
+  // unmount. Let the disk adapter manage the credential through stop and resume.
   if (remoteDiskHome && (await remoteDiskHome.loadDisk(computer.homeKey))?.mountTokenId) {
     return false;
   }
@@ -861,6 +862,7 @@ async function suspendStoppedComputer(
       maintenanceId: null,
       providerRef: computer.providerRef,
       updatedAt: computer.updatedAt,
+      homeDiskMountTokenId: null,
       executionLeases: await noBlockingExecutionLease(deps.prisma, computer.id, new Date()),
     },
     data: {

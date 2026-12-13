@@ -460,6 +460,8 @@ export async function recordUnavailableSandbox(
         providerRef: computer.providerRef,
         state: "running",
         maintenanceId: null,
+        // Mount registration preserves the lifecycle stamp.
+        homeDiskMountTokenId: null,
         updatedAt: computer.updatedAt,
       },
       data: { state: "suspended", runningSince: null },

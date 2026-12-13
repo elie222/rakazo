@@ -288,7 +288,8 @@ export function computerRoutes(ctx: RouterContext) {
                 stopping = true;
                 await deps.sandbox.stop(ref, ctx);
               } else {
-                await checkpointAndStopComputer(deps, bot.computer, ref, ctx, () => {
+                await checkpointAndStopComputer(deps, bot.computer, ref, ctx, (alreadyPaused) => {
+                  if (alreadyPaused) end = "gone";
                   stopping = true;
                 });
               }

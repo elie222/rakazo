@@ -171,6 +171,7 @@ describe("computer boot", () => {
         id: computer.id,
         state: "running",
         providerRef: "box",
+        homeDiskMountTokenId: null,
         updatedAt: computer.updatedAt,
       }),
       data: { state: "suspended", runningSince: null },

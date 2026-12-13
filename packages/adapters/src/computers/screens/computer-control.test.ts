@@ -27,6 +27,14 @@ describe("computer control leases", () => {
     expect(hasActiveComputerControl({ ...active, controlLeaseExpiresAt: now }, now)).toBe(false);
   });
 
+  it("leaves the spent lease to the Start that owns the boot stamp", async () => {
+    const harness = controlHarness({ controlLeaseExpiresAt: new Date(0) });
+    harness.computer.state = "booting";
+    expect(await expireComputerControl(harness.deps, "computer-id", "lease-1")).toBe(false);
+    expect(harness.prisma.computer.updateMany).not.toHaveBeenCalled();
+    expect(harness.setScreenControl).not.toHaveBeenCalled();
+  });
+
   it("reschedules an early delivery without revoking control", async () => {
     const expiresAt = new Date("2026-01-01T00:00:01.000Z");
     const harness = controlHarness({ controlLeaseExpiresAt: expiresAt });

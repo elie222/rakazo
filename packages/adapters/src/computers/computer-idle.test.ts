@@ -942,6 +942,7 @@ describe("sandbox idle", () => {
     const paused = new SandboxPausedError("paused");
     const harness = idleHarness({ probeError: paused, exportError: paused });
     await sleepComputerIfIdle(harness.deps, harness.computer.id);
+    expect(goneRuns(harness)).toEqual([harness.computer.id]);
     expect(harness.computer.state).toBe("suspended");
     expect(harness.computer.providerRef).toBe("computer");
     expect(harness.home.commit).not.toHaveBeenCalled();

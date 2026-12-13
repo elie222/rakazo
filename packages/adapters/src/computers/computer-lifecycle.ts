@@ -67,6 +67,7 @@ import {
 import { sandboxKindCapabilities } from "./sandbox/sandbox-kind-capabilities.js";
 import {
   clearInactiveUserComputerControl,
+  controlExpiryContext,
   endTeachingWithLease,
   expireComputerControl,
   hasActiveComputerControl,
@@ -288,7 +289,9 @@ export async function provisionComputer(
   if (existing.controlLeaseId && !hasActiveComputerControl(existing)) {
     const leaseId = existing.controlLeaseId;
     try {
-      await expireComputerControl(deps, existing.id, leaseId);
+      if (existing.state === "booting" && existing.controlLeaseExpiresAt?.getTime() === 0)
+        pendingRevoke = leaseId;
+      else await expireComputerControl(deps, existing.id, leaseId);
     } catch (error) {
       // Expiry fenced the lease, but a paused guest cannot revoke its input until resumed.
       if (!isSandboxPausedError(error)) throw error;
@@ -617,7 +620,9 @@ export async function provisionComputer(
       existing.providerRef === ref.providerRef &&
       existing.kind === ref.kind
     ) {
-      await revokeScreenControl(deps, existing, context, pendingRevoke, { clearGoneRef: false });
+      await revokeScreenControl(deps, existing, controlExpiryContext(existing), pendingRevoke, {
+        clearGoneRef: false,
+      });
     }
     // The account may have disconnected its own connection since the allowance check above.
     if (
