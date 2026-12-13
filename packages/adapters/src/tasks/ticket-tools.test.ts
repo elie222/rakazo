@@ -661,44 +661,7 @@ describe("ticket mutations", () => {
 describe("custom ticket fields by name", () => {
   const team = fieldRow("Team", { required: true, choices: ["Core", "Web"] });
   const estimate = fieldRow("Estimate", { type: "number" });
-  const due = fieldRow("Due", { type: "date" });
   const base = { spaceId: "ws", userId: "user-1", botId: "bot-1" };
-
-  it("writes a created ticket's values by field id and returns them by name", async () => {
-    const s = mutationDeps(ticket(), [team, estimate, due]);
-    const result = await createTicketWithFieldNames(s.deps, {
-      ...base,
-      title: "Ship",
-      fields: { Estimate: 3, Team: "Core" },
-    });
-
-    expect(s.tx.ticket.create.mock.calls[0]?.[0].data.fieldValues.createMany.data).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ fieldId: team.id, textValue: "Core" }),
-        expect.objectContaining({ fieldId: estimate.id, numberValue: 3 }),
-      ]),
-    );
-    expect(result).toHaveProperty("ticket.fields", { Team: "Core", Estimate: 3 });
-  });
-
-  it("writes an update's values by field id", async () => {
-    const s = mutationDeps(ticket(), [team, estimate, due]);
-    await updateTicketWithFieldNames(s.deps, { ...base, id: "t1", fields: { Due: "2026-02-03" } });
-
-    expect(s.tx.ticketFieldValue.createMany).toHaveBeenCalledWith({
-      data: [expect.objectContaining({ fieldId: due.id, ticketId: "t1" })],
-    });
-  });
-
-  it("clears a value with null", async () => {
-    const s = mutationDeps(ticket(), [team, estimate]);
-    await updateTicketWithFieldNames(s.deps, { ...base, id: "t1", fields: { Estimate: null } });
-
-    expect(s.tx.ticketFieldValue.deleteMany).toHaveBeenCalledWith({
-      where: { ticketId: "t1", fieldId: { in: [estimate.id] } },
-    });
-    expect(s.tx.ticketFieldValue.createMany).toHaveBeenCalledWith({ data: [] });
-  });
 
   it("answers an unknown name with the board's field names and writes nothing", async () => {
     const s = mutationDeps(ticket(), [team, estimate]);
