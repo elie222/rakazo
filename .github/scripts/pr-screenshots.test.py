@@ -229,27 +229,26 @@ class RetainTest(unittest.TestCase):
         self.assertEqual(shots.retain_section(shots.START + "Author text", current, self.sha), current)
 
 
-class PromptTest(unittest.TestCase):
+class ContextTest(unittest.TestCase):
     PR = {"title": "Fix", "body": "", "changed_files": ["apps/web/src/a.tsx"], "preview_url": "https://x"}
 
     def test_keeps_a_small_diff_whole(self):
-        text = shots.prompt("Do it.", self.PR, "+line\n")
-        self.assertTrue(text.startswith("Do it.\n\n<pull_request>\n"))
+        text = shots.context(self.PR, "+line\n")
+        self.assertTrue(text.startswith("<pull_request>\n"))
         self.assertTrue(text.endswith("<diff>\n+line\n\n</diff>\n"))
 
-    def test_fits_huge_inputs_in_one_environment_variable(self):
+    def test_fits_huge_inputs_in_the_context_budget(self):
         pr = {**self.PR, "body": "\u00e9\"" * 70_000, "changed_files": [f"f{i}" for i in range(5000)]}
-        text = shots.prompt("Do it.", pr, '"\\\n' * 200_000)
-        self.assertLessEqual(len(json.dumps(text)), shots.MAX_PROMPT_JSON)
-        self.assertLess(len(json.dumps(text, ensure_ascii=False).encode()), 128 * 1024)
+        text = shots.context(pr, '"\\\n' * 200_000)
+        self.assertLessEqual(len(json.dumps(text)), shots.MAX_CONTEXT_JSON)
         self.assertTrue(text.endswith("\n</diff>\n"))
         self.assertIn('"f299"', text)
         self.assertNotIn('"f300"', text)
 
 
     def test_an_emoji_body_alone_cannot_overflow(self):
-        text = shots.prompt("Do it.", {**self.PR, "body": "\U0001f600" * 8_000}, "")
-        self.assertLessEqual(len(json.dumps(text)), shots.MAX_PROMPT_JSON)
+        text = shots.context({**self.PR, "body": "\U0001f600" * 8_000}, "")
+        self.assertLessEqual(len(json.dumps(text)), shots.MAX_CONTEXT_JSON)
 
 class EfficiencyTest(unittest.TestCase):
     sha = "a" * 40
@@ -274,9 +273,9 @@ class EfficiencyTest(unittest.TestCase):
         self.assertEqual(shots.evidence(pages, self.sha), body)
         self.assertEqual(shots.evidence(pages, "b" * 40), "")
 
-    def test_evidence_cannot_overflow_prompt(self):
-        pr = {**PromptTest.PR, "existing_e2e_screenshots": '"' * 100_000}
-        self.assertLessEqual(shots.json_size(shots.prompt("Do it.", pr, "x" * 200_000)), shots.MAX_PROMPT_JSON)
+    def test_evidence_cannot_overflow_context(self):
+        pr = {**ContextTest.PR, "existing_e2e_screenshots": '"' * 100_000}
+        self.assertLessEqual(shots.json_size(shots.context(pr, "x" * 200_000)), shots.MAX_CONTEXT_JSON)
 
 
 class PullRequestDiscoveryTest(unittest.TestCase):

@@ -1,6 +1,9 @@
+import { i18n } from "@lingui/core";
 import { ph, t } from "@lingui/core/macro";
 import type { RoutineRun, RunActivityRow } from "@rakazo/contracts";
 import { formatShortHistoryDate, routineRunLateness } from "@rakazo/core";
+import { activityBrowserRouteMessage, activityPreviewText } from "./activity-preview.js";
+import { runStatusMessages } from "./run-status.js";
 
 /** "5m ago" for the last week, then a short date in `locale`. */
 export function formatRelativeTime(iso: string, locale: string, now = new Date()): string {
@@ -27,37 +30,21 @@ export function routineRunLateLabel(run: RoutineRun): string | undefined {
 }
 
 export function runStatusLabel(status: RunActivityRow["status"]): string {
-  switch (status) {
-    case "queued":
-      return t`Queued`;
-    case "leased":
-      return t`Starting`;
-    case "running":
-      return t`Running`;
-    case "waiting_input":
-      return t`Needs input`;
-    case "waiting_takeover":
-      return t`Needs takeover`;
-    case "completed":
-      return t`Done`;
-    case "failed":
-      return t`Failed`;
-    case "cancelled":
-      return t`Cancelled`;
-    default:
-      return status;
-  }
+  const message = runStatusMessages[status];
+  if (!message) return status;
+  return i18n.locale ? i18n._(message) : message.message;
+}
+
+export function activityBrowserRouteLabel(route: RunActivityRow["browserEgressRoute"]) {
+  const message = activityBrowserRouteMessage(route);
+  if (!message) return undefined;
+  return i18n.locale ? i18n._(message) : message.message;
 }
 
 /** What a run is about: its prompt, or who sent the agent message that started it. */
 export function activityPreview(run: RunActivityRow): string {
-  if (run.trigger !== "bot_message") return run.promptSnippet;
-  if (!run.agentMessage) return run.promptSnippet;
-  if (run.agentMessage.kind === "unknown") return t`Message from another agent`;
-  const name = run.agentMessage.fromBotName.trim() || t`Another agent`;
-  const text = run.agentMessage.text;
-  if (run.agentMessage.kind === "update") {
-    return text ? t`Update from ${name}: ${text}` : t`Update from ${name}`;
-  }
-  return text ? t`${name} asked: ${text}` : t`${name} asked`;
+  return activityPreviewText(
+    run,
+    i18n.locale ? (message, values) => i18n._({ ...message, values }) : undefined,
+  );
 }

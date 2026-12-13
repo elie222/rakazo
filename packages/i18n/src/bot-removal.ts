@@ -4,9 +4,9 @@ import { i18n } from "@lingui/core";
 export function botRemovalWarning(groups: readonly { name: string }[] | null): string {
   if (groups === null)
     return i18n._({
-      id: "oHABLZ",
+      id: "L2MJBg",
       message:
-        "Groups left with fewer than two bots are deleted too, including their messages, files, and pages.",
+        "Groups left with fewer than two active bots are deleted too, including their messages, files, and pages.",
     });
   if (groups.length === 0) return "";
   const names = groups.map((group) => group.name).join(", ");

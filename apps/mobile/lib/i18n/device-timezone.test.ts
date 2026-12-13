@@ -6,11 +6,6 @@ import { checkDeviceTimezone, resetDeviceTimezoneForTests } from "./device-timez
 
 const device = vi.hoisted(() => ({ zone: "Asia/Tokyo" as string | undefined }));
 vi.mock("../routines/routine", () => ({ deviceTimeZone: () => device.zone }));
-const stored = vi.hoisted(() => new Map<string, string>());
-vi.mock("expo-secure-store", () => ({
-  getItemAsync: vi.fn(async (key: string) => stored.get(key) ?? null),
-  setItemAsync: vi.fn(async (key: string, value: string) => void stored.set(key, value)),
-}));
 vi.mock("react-native", () => ({ Alert: { alert: vi.fn() } }));
 vi.mock("../api/api", () => ({ rpc: vi.fn(async () => ({})) }));
 
@@ -26,7 +21,6 @@ function lastPrompt() {
 
 beforeEach(() => {
   device.zone = "Asia/Tokyo";
-  stored.clear();
   resetDeviceTimezoneForTests();
 });
 

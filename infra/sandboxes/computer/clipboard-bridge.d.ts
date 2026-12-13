@@ -87,6 +87,7 @@ export function attachMobilePaste(
 export function attachRemoteClipboardCopy(
   rfb: EventTargetLike | null | undefined,
   options?: {
+    accepts?: () => boolean;
     clipboard?: { writeText?: (text: string) => Promise<void> } | null;
   },
 ): () => void;
@@ -98,5 +99,5 @@ export function attachHostClipboardPaste(
     sendKey?: (keysym: number, code: string, down?: boolean) => void;
     _rfbConnectionState?: string;
   },
-  options?: { target?: EventTargetLike },
+  options?: { target?: EventTargetLike; accepts?: (event: Event) => boolean },
 ): () => void;

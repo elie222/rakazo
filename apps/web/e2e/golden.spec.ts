@@ -103,9 +103,9 @@ test("takeover, routine, plugins, and export are reachable", async ({ page }, te
 
   await openBotPanel(page);
   await page.getByTestId("routine-create-button").click();
-  await page.locator("label:has-text('Name') input").fill("Monday briefing");
+  await page.getByLabel("Name").fill("Monday briefing");
   await page
-    .locator("label:has-text('Instruction') textarea")
+    .getByLabel("Instruction")
     .fill("write a file in your home called notes/result.txt that says routine-ok");
   await page.getByRole("button", { name: "Add trigger" }).click();
   await page.getByRole("menuitem", { name: "On a schedule" }).hover();
@@ -156,11 +156,11 @@ test("takeover, routine, plugins, and export are reachable", async ({ page }, te
     .getByText("Gmail", { exact: true })
     .locator("xpath=ancestor::*[.//button][1]");
   await gmailRow.getByRole("button", { name: "Add Gmail", exact: true }).click();
-  await expect(gmailRow.getByRole("button", { name: "Added", exact: true })).toBeVisible();
+  await expect(gmailRow.getByRole("button", { name: "Added: Gmail", exact: true })).toBeVisible();
   await expect(page.getByTestId("connection-tile-gmail")).toBeVisible();
   await captureScreenshot(page, testInfo, "11a-connected-plugins");
 
-  await gmailRow.getByRole("button", { name: "Added", exact: true }).click();
+  await gmailRow.getByRole("button", { name: "Added: Gmail", exact: true }).click();
   const detail = page.getByTestId("connection-detail");
   await expect(detail).toBeVisible();
   await expect(page.getByTestId("connection-accounts")).toBeVisible();
@@ -206,7 +206,9 @@ test("takeover, routine, plugins, and export are reachable", async ({ page }, te
   await page.getByRole("button", { name: "Connect apps", exact: true }).click();
   await expect(page.getByPlaceholder("Search apps")).toBeVisible();
   const gmailTileAgain = page.getByTestId("connection-tile-gmail");
-  await expect(gmailTileAgain.getByRole("button", { name: "Added", exact: true })).toBeVisible();
+  await expect(
+    gmailTileAgain.getByRole("button", { name: "Added: Gmail", exact: true }),
+  ).toBeVisible();
   await gmailTileAgain.click();
   const detailAgain = page.getByTestId("connection-detail");
   await expect(detailAgain.getByLabel("Account label")).toHaveCount(2);
@@ -237,7 +239,7 @@ test("takeover, routine, plugins, and export are reachable", async ({ page }, te
   await linearRow.getByRole("button", { name: "Add Linear", exact: true }).click();
   const popup = await connectPopup;
   await popup.close();
-  await expect(linearRow.getByRole("button", { name: "Added", exact: true })).toBeVisible();
+  await expect(linearRow.getByRole("button", { name: "Added: Linear", exact: true })).toBeVisible();
   // This is Linear's first detail open, so a cached successful read cannot bypass the mock.
   const toolsRoute = "**/rpc/connections/tools";
   const toolsResponse = deferred<void>();
@@ -261,7 +263,7 @@ test("takeover, routine, plugins, and export are reachable", async ({ page }, te
   });
   const linearDetail = page.getByTestId("connection-detail");
   try {
-    await linearRow.getByRole("button", { name: "Added", exact: true }).click();
+    await linearRow.getByRole("button", { name: "Added: Linear", exact: true }).click();
     await expect(
       linearDetail.getByRole("status", { name: "Loading tool permissions…" }),
     ).toBeVisible();
@@ -281,15 +283,13 @@ test("takeover, routine, plugins, and export are reachable", async ({ page }, te
   await page.getByRole("button", { name: "Add custom", exact: true }).click();
   const addItems = page.getByRole("menuitem");
   await expect(addItems).toHaveText([
-    "From GitHub",
     "MCP server",
     "OpenAPI",
     "GraphQL",
-    "GitHub",
-    "Linear",
-    "Notion",
-    "Postiz",
+    // Only editable-URL presets appear in the Add menu; fixed-URL apps live in the main list.
     "Executor",
+    "T3 Code",
+    "From GitHub",
     "Browse MCP servers",
     "Search by domain",
     "Manage MCP servers",
@@ -414,13 +414,15 @@ test("sign-in, spawn, and stop work in the shell", async ({ page }, testInfo) =>
     if (message.type() === "error") browserErrors.push(message.text());
   });
   page.on("requestfailed", (request) => {
-    // Leaving a page closes its live streams. Refetching can replace in-flight account and skill reads.
+    // Leaving a page closes its live streams and can cancel a voice status read the shell starts again.
+    // Refetching can replace in-flight account and skill reads.
     const pathname = new URL(request.url()).pathname;
     if (
       (pathname === "/rpc/notifications/subscribe" ||
         pathname === "/rpc/notifications/subscribeCalls" ||
         pathname === "/rpc/me" ||
-        pathname === "/rpc/agentSkills/list") &&
+        pathname === "/rpc/agentSkills/list" ||
+        pathname === "/rpc/voice/status") &&
       request.failure()?.errorText === "net::ERR_ABORTED"
     )
       return;
@@ -460,17 +462,19 @@ test("sign-in, spawn, and stop work in the shell", async ({ page }, testInfo) =>
     timeout: 30_000,
   });
   await expect(composer).toHaveAttribute("placeholder", "Message Chief");
-  await expect(page.getByRole("button", { name: "Send", exact: true })).toBeVisible();
+  await expect(page.getByTestId("call-button")).toBeVisible();
   const holdToTalk = page
     .getByTestId("composer-bar")
     .getByRole("button", { name: "Hold to talk", exact: true });
   await expect(holdToTalk).toBeVisible();
   await composer.fill("Use the newer report and keep the answer short.");
-  await expect(holdToTalk).toHaveCount(0);
+  await expect(holdToTalk).toBeVisible();
   // Stop can arrive over the live stream before the first send returns; Send stays disabled
   // until then, and Tab would skip it.
   await expect(page.getByRole("button", { name: "Send", exact: true })).toBeEnabled();
   await composer.press("Tab");
+  await expect(holdToTalk).toBeFocused();
+  await page.keyboard.press("Tab");
   await expect(page.getByRole("button", { name: "Send", exact: true })).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(
@@ -479,7 +483,7 @@ test("sign-in, spawn, and stop work in the shell", async ({ page }, testInfo) =>
   await expect(page.getByRole("button", { name: "Stop", exact: true })).toBeVisible();
   await captureScreenshot(page, testInfo, "14-active-bot-work");
   await page.setViewportSize({ width: 390, height: 844 });
-  await expect(page.getByRole("button", { name: "Send", exact: true })).toBeVisible();
+  await expect(page.getByTestId("call-button")).toBeVisible();
   await expect(page.getByRole("button", { name: "Stop", exact: true })).toBeVisible();
   await expect(composer).toHaveAttribute("placeholder", "Message Chief");
   await captureScreenshot(page, testInfo, "14-active-bot-work-mobile");
@@ -500,14 +504,13 @@ test("sign-in, spawn, and stop work in the shell", async ({ page }, testInfo) =>
   });
   await page.getByRole("button", { name: "Stop", exact: true }).click();
   await stopRequestStarted;
-  await expect(page.getByRole("button", { name: "Send", exact: true })).toBeDisabled();
+  await expect(page.getByTestId("call-button")).toBeDisabled();
   await expect(page.getByRole("button", { name: "Stop", exact: true })).toBeDisabled();
   releaseStopRequest();
-  // Idle Send stays disabled with an empty draft; wait for Stop to leave instead.
   await expect(page.getByRole("button", { name: "Stop", exact: true })).toHaveCount(0, {
     timeout: 30_000,
   });
-  await expect(page.getByRole("button", { name: "Send", exact: true })).toBeVisible();
+  await expect(page.getByTestId("call-button")).toBeVisible();
 
   await page.context().clearCookies();
   await page.goto("/sign-in");

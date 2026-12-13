@@ -11,6 +11,7 @@ import type {
 import {
   AnalyticsSurface,
   canonicalPiProviderId,
+  GOOGLE_KEY_AUTHENTICATION_ERROR,
   MODEL_KEY_REJECTED_ERROR,
   OPENAI_COMPATIBLE_PROVIDER_ID,
 } from "@rakazo/contracts";
@@ -137,7 +138,8 @@ export function modelConnectProperties(
 
 export function modelConnectErrorKind(error: unknown): AnalyticsErrorKind {
   const message = error instanceof Error ? error.message : "";
-  if (message === MODEL_KEY_REJECTED_ERROR) return "auth";
+  if (message === MODEL_KEY_REJECTED_ERROR || message === GOOGLE_KEY_AUTHENTICATION_ERROR)
+    return "auth";
   return normalizeRunError(message).kind ?? "other";
 }
 

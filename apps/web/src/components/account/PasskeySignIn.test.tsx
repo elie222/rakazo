@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import type { ComponentProps, ReactNode } from "react";
+import type { ComponentProps } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -8,10 +8,6 @@ import type * as Passkeys from "../../lib/auth/passkeys";
 import { cancelPasskeyRequest } from "../../lib/auth/passkeys";
 import { PasskeySignIn } from "./PasskeySignIn";
 
-vi.mock("@lingui/react/macro", () => ({
-  useLingui: () => ({ t: (strings: TemplateStringsArray) => strings.join("") }),
-  Trans: ({ children }: { children: ReactNode }) => children,
-}));
 vi.mock("@rakazo/ui-web", () => ({
   Button: ({
     variant: _variant,

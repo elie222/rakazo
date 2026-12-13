@@ -237,4 +237,17 @@ describe("ResizableSidePanel keyboard", () => {
     pressEscape(byId("elsewhere"));
     expect(panelOpen()).toBe(true);
   });
+
+  it("ignores Escape while a popover or dialog is open above the panel", () => {
+    openFromButton("settings");
+    const popover = document.createElement("div");
+    popover.setAttribute("data-slot", "popover-content");
+    document.body.append(popover);
+    try {
+      pressEscape(byId("close"));
+      expect(panelOpen()).toBe(true);
+    } finally {
+      popover.remove();
+    }
+  });
 });

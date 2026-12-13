@@ -94,7 +94,7 @@ EMAIL_EMULATOR=true
 
 Rakazo 还可以发送带退订链接的产品邮件：新账号首次登录后的欢迎邮件、开启计费推荐时的推荐邮件，以及配置计费后在套餐开始后发送的提醒（连接模型、导入智能体）。本仓库不包含这些邮件的文案，因此只有在你提供对应文案（并配置上述任一提供商）时，每封邮件才会发送。
 
-文案是一个文件夹，每封邮件一个 `<email>.json` 文件（`welcome`、`referral`、`model-connection`、`agent-import`）。每个文件把一种应用语言（`en`、`de`、`pt-BR`……）映射到该邮件按键组织的字符串：
+文案是一个文件夹，每封邮件一个 `<email>.json` 文件（`welcome`、`referral`、`model-connection`、`model-credit`、`agent-import`）。每个文件把一种应用语言（`en`、`de`、`pt-BR`……）映射到该邮件按键组织的字符串：
 
 ```json
 {

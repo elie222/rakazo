@@ -1,5 +1,20 @@
 import { describe, expect, it } from "vitest";
-import { parsePlotData } from "./plot-spec.js";
+import { interactivePlotSpec, parsePlotData } from "./plot-spec.js";
+
+describe("interactivePlotSpec", () => {
+  it("adds a default tooltip to the first mark of a chart without a tooltip policy", () => {
+    const marks = [{ type: "dot", options: { x: "name" } }, { type: "line" }];
+    expect(interactivePlotSpec({ marks }).marks).toEqual([
+      { type: "dot", options: { x: "name", tip: true } },
+      { type: "line" },
+    ]);
+  });
+
+  it("keeps an explicit tooltip choice on a later mark", () => {
+    const marks = [{ type: "dot" }, { type: "line", options: { tip: false } }];
+    expect(interactivePlotSpec({ marks }).marks).toEqual(marks);
+  });
+});
 
 describe("parsePlotData blank lines", () => {
   it("ignores a trailing blank line in CSV", () => {

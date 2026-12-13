@@ -8,7 +8,7 @@ it("reads and validates computers through the browser transport", async () => {
   const devices = [{ deviceId: "fixture-device", name: "Laptop", connected: true }];
   const fetchMock = vi.fn(async () => Response.json({ devices }));
   vi.stubGlobal("fetch", fetchMock);
-  await expect(listUserDevices()).resolves.toEqual(devices);
+  await expect(listUserDevices()).resolves.toEqual({ devices, phones: [] });
   expect(fetchMock).toHaveBeenCalledWith(USER_DEVICE_PATH, {
     signal: expect.any(AbortSignal),
   });

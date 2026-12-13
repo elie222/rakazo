@@ -81,3 +81,41 @@ test("a chat's pictures open in one lightbox that moves between them", async ({
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).toHaveCount(0);
 });
+
+test("the sender can skip one image and still open it in the thread", async ({
+  page,
+}, testInfo) => {
+  await signup(page, `image-skip-${Date.now()}@rakazo.test`, "password12", "Image Sender");
+  await completeOnboarding(page);
+  const composer = page.getByRole("combobox", { name: /Message/ });
+  await page.locator('input[type="file"]').setInputFiles(images);
+  for (const image of images) {
+    await expect(page.getByRole("button", { name: `Remove ${image.name}` })).toBeVisible();
+  }
+  await composer.fill("Pictures to compare");
+  await composer.press("Enter");
+
+  const row = page
+    .getByTestId("transcript")
+    .locator("[data-message-id]")
+    .filter({
+      has: page
+        .getByTestId("message-user-bubble")
+        .getByText("Pictures to compare", { exact: true }),
+    });
+  await expect(row.getByRole("img", { name: "first.png" })).toBeVisible();
+  await row.getByTestId("message-user-bubble").hover();
+  await row.getByRole("button", { name: "More", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Skip first.png for the model" }).click();
+
+  const skipped = row.getByText("first.png will be skipped in future turns");
+  await expect(skipped).toBeVisible();
+  await expect(row.getByText("second.png will be skipped in future turns")).toHaveCount(0);
+  await page.reload();
+  await expect(skipped).toBeVisible();
+  await skipped.evaluate((label) => label.scrollIntoView({ block: "center" }));
+  await expect(skipped).toBeInViewport({ ratio: 1 });
+  await captureScreenshot(page, testInfo, "chat-skipped-image");
+  await row.getByRole("button", { name: "Show first.png" }).click();
+  await expect(page.getByRole("dialog", { name: "first.png" })).toBeVisible();
+});

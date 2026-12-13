@@ -115,7 +115,7 @@ export function SpaceBotsModelButton({ mainModelKey }: { mainModelKey: string })
           ))}
         </ul>
         <Button
-          variant="outline"
+          variant="secondary"
           size="sm"
           disabled={switchAll.pending}
           onClick={() => switchAll.run(pinned)}

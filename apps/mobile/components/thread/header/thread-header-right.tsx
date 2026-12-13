@@ -1,18 +1,40 @@
 import { t } from "@lingui/core/macro";
 import type { ImperativeRouter, NativeStackNavigationOptions } from "expo-router";
-import { Pressable } from "react-native";
+import { Pressable, View } from "react-native";
 import { iosAtLeast } from "../../../lib/native/native-controls";
+import type { BotProfileAction } from "../../bots/bot-actions-menu";
+import { BotProfileMenu, botActionsMenuItem } from "../../bots/bot-actions-menu";
 import { NativeSymbol } from "../../native/native-symbol";
+import { trailingHeaderOptions } from "../../native/sheet-header";
 
 export function openInvite(router: ImperativeRouter) {
   router.push("/invite");
 }
 
 /**
- * A chat header's right side: the group's settings button in a group, the invite gift in a bot
- * chat when the account can invite. The bot's own actions live in its profile, which the title
- * opens. The chat route declares it when the screen is created, so the title is centred against
- * it from the first frame; both use this one builder so the item never changes shape.
+ * What a one-to-one chat's "…" menu leads with, ahead of the bot's own actions. The route's
+ * first frame shows just these, so the button is there before the chat renders.
+ */
+export function chatMenuLead(
+  router: ImperativeRouter,
+  { botId, name, onShowPins }: { botId: string; name: string; onShowPins?: () => void },
+): BotProfileAction[] {
+  return [
+    {
+      id: "profile",
+      text: t`View profile`,
+      icon: "person.crop.circle",
+      onPress: () => router.push({ pathname: "/bot-profile", params: { botId, name } }),
+    },
+    ...(onShowPins
+      ? [{ id: "pins", text: t`Pinned messages`, icon: "pin" as const, onPress: onShowPins }]
+      : []),
+  ];
+}
+
+/**
+ * Chat actions keep their shape from the route's first frame through the live header. A
+ * one-to-one chat gathers its actions, pinned messages among them, in one "…" menu.
  */
 export function threadHeaderRight({
   inGroup,
@@ -20,46 +42,79 @@ export function threadHeaderRight({
   color,
   onGroupSettings,
   onInvite,
+  onShowPins,
+  menu,
+  restore,
 }: {
   inGroup: boolean;
   readOnly: boolean;
   color: string;
   onGroupSettings: () => void;
-  /** Opens the invite sheet; absent when the account cannot invite. */
   onInvite?: () => void;
+  onShowPins?: () => void;
+  menu?: readonly BotProfileAction[];
+  restore?: { onPress: () => void; pending?: boolean };
 }): NativeStackNavigationOptions {
-  const label = inGroup ? t`Group settings` : t`Invite a friend`;
-  const onPress = inGroup ? onGroupSettings : onInvite;
-  // Undefined, not an empty list, so an older iOS header keeps a Restore button set elsewhere.
-  if (readOnly || !onPress) return { headerRight: undefined, unstable_headerRightItems: undefined };
+  const onChatAction = readOnly ? undefined : inGroup ? onGroupSettings : onInvite;
+  const chatAction = onChatAction
+    ? ({
+        title: inGroup ? t`Group settings` : t`Invite a friend`,
+        ios: inGroup ? "gearshape" : "gift",
+        android: inGroup ? "settings-outline" : "gift-outline",
+        onPress: onChatAction,
+      } as const)
+    : null;
+  const pinsAction =
+    onShowPins && !menu
+      ? ({
+          title: t`Pinned messages`,
+          ios: "pin",
+          android: "pin-outline",
+          onPress: onShowPins,
+        } as const)
+      : null;
+  const actions = [chatAction, pinsAction].filter((action) => action !== null);
+  const restoreOptions = restore
+    ? trailingHeaderOptions(t`Restore`, restore.onPress, restore.pending)
+    : undefined;
+  const menuLabel = t`Chat actions`;
+  if (!actions.length && !menu?.length) {
+    return restoreOptions ?? { headerRight: undefined, unstable_headerRightItems: undefined };
+  }
   return {
-    ...(iosAtLeast(26)
-      ? {
-          unstable_headerRightItems: () => [
-            {
-              type: "button" as const,
-              label,
-              accessibilityLabel: label,
-              icon: { type: "sfSymbol" as const, name: inGroup ? "gearshape" : "gift" },
-              onPress,
-            },
-          ],
-        }
-      : { unstable_headerRightItems: undefined }),
+    unstable_headerRightItems: iosAtLeast(26)
+      ? () => [
+          ...(restoreOptions?.unstable_headerRightItems?.() ?? []),
+          // Listed from the trailing edge, so the "…" menu sits rightmost.
+          ...(menu?.length ? [botActionsMenuItem(menu, menuLabel)] : []),
+          ...actions.map(
+            ({ title, ios, onPress }) =>
+              ({
+                type: "button",
+                label: title,
+                accessibilityLabel: title,
+                icon: { type: "sfSymbol", name: ios },
+                onPress,
+              }) as const,
+          ),
+        ]
+      : undefined,
     headerRight: () => (
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={label}
-        hitSlop={8}
-        onPress={onPress}
-      >
-        <NativeSymbol
-          ios={inGroup ? "gearshape" : "gift"}
-          android={inGroup ? "settings-outline" : "gift-outline"}
-          size={21}
-          color={color}
-        />
-      </Pressable>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 16 }}>
+        {actions.toReversed().map(({ title, ios, android, onPress }) => (
+          <Pressable
+            key={ios}
+            accessibilityRole="button"
+            accessibilityLabel={title}
+            hitSlop={8}
+            onPress={onPress}
+          >
+            <NativeSymbol ios={ios} android={android} size={21} color={color} />
+          </Pressable>
+        ))}
+        {menu?.length ? <BotProfileMenu actions={menu} label={menuLabel} color={color} /> : null}
+        {restoreOptions?.headerRight?.()}
+      </View>
     ),
   };
 }

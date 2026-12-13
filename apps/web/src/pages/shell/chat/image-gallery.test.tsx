@@ -3,18 +3,12 @@ import { act, StrictMode } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { fetchArtifactBlob } from "../../../lib/pages/artifact-open";
 import { useArtifactImage } from "../../../lib/pages/use-artifact-image";
-import { rpc } from "../../../lib/query/rpc";
 import type { GalleryImage } from "./image-gallery";
 import { ImageGalleryProvider, MessageImageRow, useOpenImage } from "./image-gallery";
 
-vi.mock("../../../lib/query/rpc", () => ({ rpc: { artifacts: { get: vi.fn() } } }));
-
-vi.mock("@lingui/react/macro", () => ({
-  useLingui: () => ({
-    t: (strings: TemplateStringsArray, ...values: unknown[]) => String.raw(strings, ...values),
-  }),
-}));
+vi.mock("../../../lib/pages/artifact-open", () => ({ fetchArtifactBlob: vi.fn() }));
 
 const images: GalleryImage[] = ["one", "two", "three"].map((name) => ({
   artifactId: name,
@@ -40,10 +34,7 @@ beforeEach(() => {
     revokeObjectURL: () => undefined,
   });
   Element.prototype.scrollIntoView = vi.fn();
-  vi.mocked(rpc.artifacts.get).mockResolvedValue({
-    contentBase64: btoa("image"),
-    mimeType: "image/png",
-  } as never);
+  vi.mocked(fetchArtifactBlob).mockResolvedValue(new Blob(["image"], { type: "image/png" }));
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -52,7 +43,7 @@ afterEach(() => {
   act(() => root.unmount());
   container.remove();
   vi.unstubAllGlobals();
-  vi.mocked(rpc.artifacts.get).mockReset();
+  vi.mocked(fetchArtifactBlob).mockReset();
 });
 
 function previewName() {
@@ -113,6 +104,29 @@ it("opens a lone image without navigation", async () => {
   expect(previewName()).toBe("one");
   expect(document.querySelector('[aria-label="Next image"]')).toBeNull();
   expect(document.querySelector('[aria-label="Show one"]')).toBeNull();
+});
+
+it("offers to mark up a chat picture, but not a GIF or one shown outside a chat", async () => {
+  const open = async (image: GalleryImage) => {
+    await act(async () => {
+      root.render(
+        <ImageGalleryProvider images={[image]}>
+          <Opener image={image} />
+        </ImageGalleryProvider>,
+      );
+    });
+    await act(async () => {
+      container.querySelector("button")?.click();
+    });
+  };
+  await open({ ...images[0]!, mimeType: "image/png" });
+  expect(document.querySelector('[aria-label="Mark up"]')).not.toBeNull();
+  await open({ ...images[0]!, mimeType: "image/gif" });
+  expect(document.querySelector('[aria-label="Mark up"]')).toBeNull();
+  await open(images[0]!);
+  expect(document.querySelector('[aria-label="Mark up"]')).toBeNull();
+  await open({ ...images[0]!, mimeType: "image/png", messageId: "progress:run" });
+  expect(document.querySelector('[aria-label="Mark up"]')).toBeNull();
 });
 
 it("closes when the empty surface beside the picture is clicked", async () => {
@@ -188,8 +202,8 @@ it("fetches only thumbnails near the selected picture", async () => {
   const fetched = [
     ...new Set(
       vi
-        .mocked(rpc.artifacts.get)
-        .mock.calls.map(([input]) => (input as { artifactId: string }).artifactId)
+        .mocked(fetchArtifactBlob)
+        .mock.calls.map(([, artifactId]) => artifactId)
         .filter((id) => id.startsWith("lazy-")),
     ),
   ].sort();
@@ -250,7 +264,7 @@ it("reuses opened pictures after they leave the thumbnail strip", async () => {
   for (let step = 0; step < 4; step += 1) await press("ArrowRight");
   for (let step = 0; step < 4; step += 1) await press("ArrowLeft");
   expect(previewName()).toBe("kept-5");
-  const fetched = vi.mocked(rpc.artifacts.get).mock.calls.map(([input]) => input.artifactId);
+  const fetched = vi.mocked(fetchArtifactBlob).mock.calls.map(([, artifactId]) => artifactId);
   expect(fetched.filter((id) => id === "kept-5")).toHaveLength(1);
   expect(fetched.filter((id) => id === "kept-2")).toHaveLength(2);
 });
@@ -353,7 +367,7 @@ it("waits for the row to come near the viewport before downloading its pictures"
     disconnect() {}
   }
   vi.stubGlobal("IntersectionObserver", FakeObserver as unknown as typeof IntersectionObserver);
-  vi.mocked(rpc.artifacts.get).mockClear();
+  vi.mocked(fetchArtifactBlob).mockClear();
   const pair: GalleryImage[] = ["one", "two"].map((name) => ({
     artifactId: name,
     name: `${name}.png`,
@@ -368,10 +382,10 @@ it("waits for the row to come near the viewport before downloading its pictures"
   });
   // A tile still shows which picture it stands for while it waits.
   expect(container.textContent).toContain("one.png");
-  expect(vi.mocked(rpc.artifacts.get)).not.toHaveBeenCalled();
+  expect(vi.mocked(fetchArtifactBlob)).not.toHaveBeenCalled();
 
   await act(async () => {
     observers[0]?.([{ isIntersecting: true }] as IntersectionObserverEntry[], {} as never);
   });
-  expect(vi.mocked(rpc.artifacts.get)).toHaveBeenCalledTimes(2);
+  expect(vi.mocked(fetchArtifactBlob)).toHaveBeenCalledTimes(2);
 });

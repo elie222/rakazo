@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatCurrentTimeInstruction } from "./current-time.prompt.js";
+import { formatCurrentTimeInstruction, unknownTimeZoneInstruction } from "./current-time.prompt.js";
 
 describe("formatCurrentTimeInstruction", () => {
   it("anchors the present moment in UTC with the weekday and no sub-second noise", () => {
@@ -75,5 +75,14 @@ describe("formatCurrentTimeInstruction", () => {
     expect(match).not.toBeNull();
     const stamped = Date.parse(`${match![1]}Z`);
     expect(Math.abs(stamped - before)).toBeLessThan(5_000);
+  });
+});
+
+describe("unknownTimeZoneInstruction", () => {
+  it("applies only without a usable saved time zone", () => {
+    expect(unknownTimeZoneInstruction(null)).toContain("UTC");
+    expect(unknownTimeZoneInstruction("Not/AZone")).toContain("UTC");
+    expect(unknownTimeZoneInstruction("Europe/Berlin")).toBeUndefined();
+    expect(unknownTimeZoneInstruction(undefined)).toBeUndefined();
   });
 });

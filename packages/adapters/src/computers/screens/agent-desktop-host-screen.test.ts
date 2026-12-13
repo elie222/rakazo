@@ -5,6 +5,7 @@ import {
   createAgentDesktopHostScreen,
   SCREEN_DRIVER_BLOCKED_MESSAGE,
 } from "./agent-desktop-host-screen.js";
+import type { HostScreenAction } from "./host-screen.js";
 import { HOST_SCREEN_MAX_ELEMENTS, HostScreenError } from "./host-screen.js";
 
 const scope = { botId: "bot-1", signal: new AbortController().signal };
@@ -89,6 +90,47 @@ describe("agent-desktop host screen", () => {
     expect(calls).toContainEqual(expect.arrayContaining(["find", "--text=--save"]));
   });
 
+  it("finds a field beyond the row cap after a locator timeout and sets it by its fresh reference", async () => {
+    const { screen, calls } = cli({
+      find: () => refused("TIMEOUT"),
+      snapshot: () =>
+        ok({
+          ...snapshot,
+          tree: {
+            role: "window",
+            children: [
+              ...Array.from({ length: HOST_SCREEN_MAX_ELEMENTS }, () => ({
+                role: "statictext",
+                name: "Old message",
+              })),
+              { role: "textfield", name: "Message editor", ref_id: "@s0000000a:e721" },
+            ],
+          },
+        }),
+    });
+    const observed = await screen.observe(scope, "notepad", { query: "message EDITOR" });
+    expect(observed.tree).toBe('- [721] textfield "Message editor"');
+    await expect(
+      screen.act(scope, "notepad", [{ kind: "set", element: 721, value: "Draft" }]),
+    ).resolves.toMatchObject({ completed: 1 });
+    expect(calls).toContainEqual(["set-value", "--", "@s0000000a:e721", "Draft"]);
+  });
+
+  it("keeps a timed out lookup inconclusive if the snapshot has no match", async () => {
+    const { screen } = cli({ find: () => refused("TIMEOUT") });
+    await expect(screen.observe(scope, "notepad", { query: "Missing editor" })).rejects.toThrow(
+      "didn't respond in time",
+    );
+  });
+
+  it("propagates a denied lookup without taking a fallback snapshot", async () => {
+    const { screen, calls } = cli({ find: () => refused("PERM_DENIED") });
+    await expect(screen.observe(scope, "notepad", { query: "Text editor" })).rejects.toThrow(
+      "doesn't let Rakazo",
+    );
+    expect(calls.map(([command]) => command)).not.toContain("snapshot");
+  });
+
   it("drives only the exact program named, never a near match or itself", async () => {
     const { screen, calls } = cli({ launch: () => refused("APP_NOT_FOUND") });
     await expect(screen.observe(scope, "Photoshop")).rejects.toThrow(
@@ -170,7 +212,7 @@ describe("agent-desktop host screen", () => {
     ]);
   });
 
-  it("refuses gestures that would take the pointer or keyboard, and says what works instead", async () => {
+  it("rejects unsupported actions before starting the batch", async () => {
     const { screen, acted } = cli();
     await screen.observe(scope, "notepad");
     for (const [action, message] of [
@@ -179,9 +221,12 @@ describe("agent-desktop host screen", () => {
       [{ kind: "click", element: 1, button: "right" }, "double and right clicks"],
       [{ kind: "type", text: "Hello", element: 1 }, "Use set with the field's whole new text"],
       [{ kind: "key", key: "a", element: 1 }, "Leave out element"],
+      [{ kind: "key", key: "a\0b" }, "NUL"],
+      [{ kind: "set", element: 1, value: "a\0b" }, "NUL"],
+      [{ kind: "menu", path: ["File", "Sa\0ve"] }, "NUL"],
       [{ kind: "scroll", direction: "down", x: 5, y: 5 }, "scroll an element number"],
-    ] as const) {
-      const result = await screen.act(scope, "notepad", [action]);
+    ] satisfies [HostScreenAction, string][]) {
+      const result = await screen.act(scope, "notepad", [{ kind: "click", element: 1 }, action]);
       expect(result).toMatchObject({ completed: 0, error: expect.stringContaining(message) });
     }
     expect(acted()).toEqual([]);

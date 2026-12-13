@@ -138,6 +138,14 @@ describe("billing checkout return", () => {
     expect(syncForActor).not.toHaveBeenCalled();
   });
 
+  it("hands Exact checkout back to its own app without a session", async () => {
+    const { app, syncForActor } = mount(() => null, { actor: null });
+    const res = await app.request(`${BILLING_RETURN_PATH}?client=exact`);
+    expect(res.status).toBe(303);
+    expect(res.headers.get("location")).toBe("rakazo-exact://billing-checkout");
+    expect(syncForActor).not.toHaveBeenCalled();
+  });
+
   it("sends a signed-out visitor to the web origin", async () => {
     const { app, syncForActor } = mount(() => null, { actor: null });
     const res = await app.request(BILLING_RETURN_PATH);

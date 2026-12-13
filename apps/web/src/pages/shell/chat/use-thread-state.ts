@@ -26,11 +26,35 @@ export function useThreadState(streamResponses: boolean) {
   const historyEpoch = useRef(0);
   const messageScroll = useRef<HTMLDivElement>(null);
   const pinnedAroundRef = useRef<PinnedAround | null>(null);
+  const progressFrameRef = useRef<number | null>(null);
 
-  function commitSnapshot(next: ThreadSnapshot | null) {
+  function commitSnapshot(next: ThreadSnapshot | null, defer = false) {
     snapshotRef.current = next;
+    if (defer && typeof requestAnimationFrame === "function") {
+      if (progressFrameRef.current === null) {
+        progressFrameRef.current = requestAnimationFrame(() => {
+          progressFrameRef.current = null;
+          setSnapshot(withLiveStreamingProgress(snapshotRef.current, streamResponsesRef.current));
+        });
+      }
+      return;
+    }
+    if (progressFrameRef.current !== null && typeof cancelAnimationFrame === "function") {
+      cancelAnimationFrame(progressFrameRef.current);
+      progressFrameRef.current = null;
+    }
     setSnapshot(withLiveStreamingProgress(next, streamResponsesRef.current));
   }
+
+  useEffect(
+    () => () => {
+      if (progressFrameRef.current !== null && typeof cancelAnimationFrame === "function") {
+        cancelAnimationFrame(progressFrameRef.current);
+        progressFrameRef.current = null;
+      }
+    },
+    [],
+  );
 
   useEffect(() => {
     setSnapshot(withLiveStreamingProgress(snapshotRef.current, streamResponses));

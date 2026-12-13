@@ -1,6 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import type { ThinkingLevel } from "@rakazo/contracts";
-import { botModelPick, botModelState, modelOptionKey } from "@rakazo/core";
+import { botModelKey, botModelPick, botModelState } from "@rakazo/core";
 import { localizeModelEntry } from "@rakazo/i18n/model-provider";
 import { thinkingLevelLabel } from "@rakazo/i18n/thinking-level";
 import { useLocalSearchParams, useRouter } from "expo-router";
@@ -37,10 +37,7 @@ export default function ChatModelScreen() {
   });
 
   const ready = bot.data && me.data && catalog.data && credentials.data;
-  const savedKey =
-    bot.data?.modelProvider && bot.data.modelId
-      ? modelOptionKey(bot.data.modelProvider, bot.data.modelId)
-      : "";
+  const savedKey = bot.data ? botModelKey(bot.data) : "";
   const pendingKey = save.pending ? save.input?.modelKey : undefined;
   const state = ready
     ? botModelState({
@@ -66,8 +63,8 @@ export default function ChatModelScreen() {
       selectedKey={state?.shownKey ?? ""}
       error={failure && !choices ? errorText(failure, t`Could not load model settings`) : null}
       onSelect={(choice) => {
-        const modelKey = state?.savedModelKey(choice.key);
-        if (!state || modelKey === state.selectedModelKey) return;
+        const modelKey = state?.pickedModelKey(choice.key);
+        if (modelKey === undefined) return;
         // A new model starts on its own default thinking, as it does from the bot's settings.
         save.run({ modelKey, thinkingLevel: null });
       }}

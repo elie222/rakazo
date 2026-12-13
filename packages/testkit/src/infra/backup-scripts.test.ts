@@ -962,6 +962,8 @@ describe("production backup deployment and archive behavior", () => {
       ["a.yml", "ops/b.yml"],
     ],
     ["OTHER_RAKAZO_COMPOSE_FILE=no.yml\nRAKAZO_COMPOSE_FILE=\n", ["docker-compose.images.yml"]],
+    ["RAKAZO_COMPOSE_FILE= # empty value before comment\n", ["docker-compose.images.yml"]],
+    ['RAKAZO_COMPOSE_FILE="a.yml:ops/\\"b\\".yml" # escaped quote\r\n', ["a.yml", 'ops/"b".yml']],
     ["exported=no\nexport RAKAZO_COMPOSE_FILE=a.yml:ops/b.yml\n", ["a.yml", "ops/b.yml"]],
   ])("reads the file list the updater uses from the deployment environment: %j", (env, files) => {
     const f = fixture();
@@ -1470,7 +1472,7 @@ const realAge = ["age", "age-keygen"].every(
 );
 
 describe.skipIf(!realAge)("encrypted production backups with real age", { timeout: 20_000 }, () => {
-  it("round-trips through a real age identity", () => {
+  backupIt("round-trips through a real age identity", () => {
     const f = fixture();
     const tools = path.join(f.root, "real-age");
     mkdirSync(tools);

@@ -13,6 +13,7 @@ import {
 } from "../../lib/voice/voice";
 import { GlassSurface } from "../native/glass-surface";
 import { NativeSymbol } from "../native/native-symbol";
+import { SpeechRateButton } from "../voice/speech-rate-button";
 
 /**
  * Pause / Resume / Stop for a reply that is being spoken. Rendered only while
@@ -40,6 +41,7 @@ export function VoicePlayerBar({
       <Text numberOfLines={1} style={[styles.name, { color: speakerColor }]}>
         {playback.speaker?.name || t`Bot`}
       </Text>
+      <SpeechRateButton color={tokens.foreground} />
       {paused ? (
         <VoiceControlButton
           accessibilityLabel={t`Play`}

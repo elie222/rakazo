@@ -86,20 +86,6 @@ export function ModelPickerList({
     initialScroll.current.cancelled = true;
     setRetryingScroll(false);
   }, []);
-  useTimeout(
-    () => {
-      const state = initialScroll.current;
-      if (!state.cancelled && state.target) {
-        list.current?.scrollToLocation({
-          sectionIndex: state.target.sectionIndex,
-          itemIndex: state.target.itemIndex,
-          viewPosition: 0.5,
-          animated: false,
-        });
-      }
-    },
-    retryingScroll ? 100 : null,
-  );
   const rows = [
     ...(choices ?? []).map((choice) => ({ choice, connect: false })),
     ...(connectChoices ?? []).map((choice) => ({
@@ -169,6 +155,28 @@ export function ModelPickerList({
       : models;
   }, [choices, visible, providerLabel, selectedKey, expanded, latestOnly]);
   const opensAtTop = Boolean(header);
+  const sectionsRef = useRef(sections);
+  useLayoutEffect(() => {
+    sectionsRef.current = sections;
+  }, [sections]);
+  const scrollToTarget = useCallback((target: { sectionIndex: number; itemIndex: number }) => {
+    const section = sectionsRef.current[target.sectionIndex];
+    if (!section || target.itemIndex < 0 || target.itemIndex >= section.data.length) return;
+    list.current?.scrollToLocation({
+      sectionIndex: target.sectionIndex,
+      itemIndex: target.itemIndex,
+      viewPosition: 0.5,
+      animated: false,
+    });
+  }, []);
+  useTimeout(
+    () => {
+      setRetryingScroll(false);
+      const state = initialScroll.current;
+      if (!state.cancelled && state.target) scrollToTarget(state.target);
+    },
+    retryingScroll ? 100 : null,
+  );
   useLayoutEffect(() => {
     const state = initialScroll.current;
     // A header holds settings meant to be seen first, so the list opens at the top.
@@ -202,14 +210,9 @@ export function ModelPickerList({
         viewableItems.some((item) => item.index !== null && item.item.key === state.target?.key)
       )
         return;
-      list.current?.scrollToLocation({
-        sectionIndex: state.target.sectionIndex,
-        itemIndex: state.target.itemIndex,
-        viewPosition: 0.5,
-        animated: false,
-      });
+      scrollToTarget(state.target);
     },
-    [],
+    [scrollToTarget],
   );
 
   const retryInitialSelection = useCallback(
@@ -323,7 +326,7 @@ export function ModelPickerList({
           >
             <SettingsRow
               accessibilityRole="button"
-              accessibilityLabel={item.label}
+              accessibilityLabel={item.detail ? `${item.label}, ${item.detail}` : item.label}
               accessibilityHint={item.images === false ? t`Can't read images` : undefined}
               accessibilityState={{ selected }}
               onPress={() => onSelect(item)}

@@ -21,6 +21,15 @@ export const OutgoingDraftValues = z.discriminatedUnion("kind", [
       .max(16_000)
       .refine((body) => body.trim().length > 0),
   }),
+  z.strictObject({
+    kind: z.literal("post"),
+    // A public post has no recipient. A reply keeps the post it answers, which the card never edits.
+    replyTo: z.string().min(1).max(254).regex(/^\S+$/).optional(),
+    body: z
+      .string()
+      .max(16_000)
+      .refine((body) => body.trim().length > 0),
+  }),
 ]);
 export type OutgoingDraftValues = z.infer<typeof OutgoingDraftValues>;
 
@@ -32,7 +41,17 @@ const argumentKey = z
 export const OutgoingDraft = z.object({
   source: z.string().min(1).max(80),
   values: OutgoingDraftValues,
-  keys: z.object({ to: argumentKey, body: argumentKey, subject: argumentKey.optional() }),
+  keys: z.object({
+    to: argumentKey.optional(),
+    body: argumentKey,
+    subject: argumentKey.optional(),
+    replyTo: argumentKey.optional(),
+  }),
+  // The post a reply answers, so the person can read it before approving a public reply.
+  replyLink: z
+    .url({ protocol: /^https$/ })
+    .max(2048)
+    .optional(),
   batch: z
     .object({
       items: argumentKey,
@@ -64,7 +83,14 @@ export function outgoingDraftPresentation(
           ? "pending"
           : "inactive";
   const shown = card.status === "answered" ? stored : edited;
-  return { status, shown, isEmail: shown.kind === "email" };
+  const isPost = shown.kind === "post";
+  return {
+    status,
+    shown,
+    isEmail: shown.kind === "email",
+    isPost,
+    isReply: isPost && Boolean(shown.replyTo),
+  };
 }
 
 export function outgoingDraftAnswer(values: OutgoingDraftValues): string {

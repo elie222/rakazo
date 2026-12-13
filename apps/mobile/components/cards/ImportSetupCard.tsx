@@ -12,19 +12,18 @@ import type { Href } from "expo-router";
 import { useRouter } from "expo-router";
 import { useEffect, useRef } from "react";
 import type { ViewProps } from "react-native";
-import { StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 import type { ImportSetupBlock } from "../../lib/cards/import-setup";
 import { importSetupDetail } from "../../lib/cards/import-setup";
-import { threadCardWidth } from "../../lib/messages/message-presentation";
-import { native, useMobileTokens } from "../../lib/native/native";
+import { useMobileTokens } from "../../lib/native/native";
 import { rpcQuery } from "../../lib/query/query";
 import { useScreenQuery } from "../../lib/query/screen-query";
 import { useThreadReadOnly } from "../../lib/thread/thread-read-only";
 import { NativeActionButton } from "../native/native-action-button";
 import { NativeSymbol } from "../native/native-symbol";
+import { ThreadCard } from "./ThreadCard";
 
 const styles = StyleSheet.create({
-  card: { borderRadius: 18, paddingHorizontal: 16, paddingVertical: 14, gap: 4 },
   complete: { flexDirection: "row", alignItems: "center", gap: 8 },
   title: typeScale.cardTitle,
   row: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 48, paddingVertical: 6 },
@@ -54,7 +53,6 @@ export function ImportSetupCard({
   const router = useRouter();
   const readOnly = useThreadReadOnly();
   const tokens = useMobileTokens();
-  const { width: windowWidth } = useWindowDimensions();
   const retired = isRetiredImportSetup(block);
   // Read again on return from a routine or model screen, and when the thread brings a new block.
   const query = useScreenQuery(
@@ -71,14 +69,10 @@ export function ImportSetupCard({
   }, [block, retired, refetch]);
 
   if (retired) return null;
-  const cardStyle = [
-    styles.card,
-    { width: threadCardWidth(windowWidth), backgroundColor: native.fill },
-  ];
 
   if (isImportSetupComplete(block, state)) {
     return (
-      <View testID="import-setup-card" style={[cardStyle, styles.complete]}>
+      <ThreadCard testID="import-setup-card" sizing="thread" style={styles.complete}>
         <NativeSymbol
           ios="checkmark.circle.fill"
           android="checkmark-circle"
@@ -92,7 +86,7 @@ export function ImportSetupCard({
         >
           {t`Setup complete`}
         </Text>
-      </View>
+      </ThreadCard>
     );
   }
 
@@ -107,7 +101,7 @@ export function ImportSetupCard({
   }
 
   return (
-    <View testID="import-setup-card" style={cardStyle}>
+    <ThreadCard testID="import-setup-card" sizing="thread" gap={4}>
       <Text
         accessibilityRole="header"
         accessibilityActions={accessibilityActions}
@@ -158,6 +152,6 @@ export function ImportSetupCard({
           </View>
         );
       })}
-    </View>
+    </ThreadCard>
   );
 }

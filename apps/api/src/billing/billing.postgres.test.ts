@@ -76,6 +76,7 @@ describePostgres("billing service (PostgreSQL)", () => {
     await expect(billing.status(owner)).resolves.toEqual({
       access: false,
       canManage: true,
+      canEndTrial: true,
       trialAvailable: true,
       trialDays: TRIAL_DAYS,
       state: "none",

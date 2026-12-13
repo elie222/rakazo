@@ -97,21 +97,18 @@ jobs:
               '{title, head_sha: .head.sha, body: (.body // ""), changed_files: ($files | split("\n") | map(select(. != ""))), preview_url: $url, existing_e2e_screenshots: $evidence}' \
               > "$dir/pr.json"
           gh pr diff "$pr" --repo "$GITHUB_REPOSITORY" > "$dir/full.diff" 2>/dev/null || echo "(diff unavailable)" > "$dir/full.diff"
-          # Not a job output: GitHub drops an output that contains anything matching a secret.
-          python3 .github/scripts/pr-screenshots.py prompt .github/prompts/pr-screenshots.md \
-            "$dir/pr.json" "$dir/full.diff" > "$dir/prompt.txt"
+          python3 .github/scripts/pr-screenshots.py context "$dir/pr.json" "$dir/full.diff" > "$dir/context.txt"
           {
             echo "pr=$pr"
             echo "preview_url=$preview_url"
-            echo "prompt_file=$dir/prompt.txt"
           } >> "$GITHUB_OUTPUT"
-      - name: Hand over the prompt
+      - name: Hand over pull request context
         if: steps.pr.outputs.pr != ''
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: pr-screenshot-prompt-${{ github.run_id }}-${{ github.run_attempt }}-${{ inputs.pull_request }}
+          name: pr-screenshot-context-${{ github.run_id }}-${{ github.run_attempt }}-${{ inputs.pull_request }}
           path: |
-            ${{ steps.pr.outputs.prompt_file }}
+            ${{ runner.temp }}/pr-screenshots/context.txt
             ${{ runner.temp }}/pr-screenshots/full.diff
           retention-days: 1
 
@@ -138,25 +135,15 @@ jobs:
       pull-requests: read
     outputs:
       pr: ${{ needs.screenshot-context.outputs.pr }}
-      result: ${{ steps.claude.outputs.structured_output || steps.codex.outputs.result }}
+      result: ${{ steps.claude.outputs.result || steps.codex.outputs.result }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
-          name: pr-screenshot-prompt-${{ github.run_id }}-${{ github.run_attempt }}-${{ inputs.pull_request }}
-          path: ${{ runner.temp }}/prompt
-      - name: Read the prompt
-        id: prompt
-        run: |
-          delimiter="PROMPT_$(openssl rand -hex 16)"
-          {
-            echo "text<<$delimiter"
-            cat "$RUNNER_TEMP/prompt/prompt.txt"
-            echo
-            echo "$delimiter"
-          } >> "$GITHUB_OUTPUT"
+          name: pr-screenshot-context-${{ github.run_id }}-${{ github.run_attempt }}-${{ inputs.pull_request }}
+          path: ${{ runner.temp }}/screenshot-context
       - name: Recheck the queued commit
         id: current
         env:
@@ -206,22 +193,26 @@ jobs:
               "--headless", "--isolated", "--browser", "chromium", "--viewport-size", "1440x900",
               "--output-dir", "/srv/pr-screenshots", "--allowed-origins", $origin]}}}' \
             > "$RUNNER_TEMP/pr-screenshots-mcp.json"
-      - id: claude
+      - name: Install Claude Code
         if: steps.current.outputs.current == 'true' && env.SCREENSHOT_AGENT == 'claude'
-        uses: anthropics/claude-code-action@c0949c50a78c1ec8ce2647db36629b870e715d0c # v1
-        with:
-          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-          github_token: ${{ github.token }}
-          # Fork authors lack write access; the agent has only browser tools and a read-only token.
-          allowed_non_write_users: "*"
-          prompt: ${{ steps.prompt.outputs.text }}
-          claude_args: >-
-            --model ${{ vars.PR_SCREENSHOT_MODEL || 'claude-sonnet-5-5' }}
-            --max-turns 90
-            --mcp-config ${{ runner.temp }}/pr-screenshots-mcp.json
-            --allowedTools ${{ steps.browser.outputs.tools }}
-            --disallowedTools Read,Grep,Glob,Bash,Edit,Write,MultiEdit,NotebookEdit,WebFetch,WebSearch,Task,mcp__playwright__browser_evaluate,mcp__playwright__browser_run_code_unsafe,mcp__playwright__browser_file_upload,mcp__playwright__browser_drop,mcp__playwright__browser_network_request,mcp__playwright__browser_network_requests
-            --json-schema '${{ steps.browser.outputs.schema }}'
+        run: npm install --prefix "$RUNNER_TEMP/claude-cli" --no-save --no-package-lock @anthropic-ai/claude-code@2.1.334
+      - name: Run Claude screenshot agent
+        id: claude
+        if: steps.current.outputs.current == 'true' && env.SCREENSHOT_AGENT == 'claude'
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          MODEL: ${{ vars.PR_SCREENSHOT_MODEL || 'claude-sonnet-5-5' }}
+          BROWSER_TOOLS: ${{ steps.browser.outputs.tools }}
+          SCHEMA: ${{ steps.browser.outputs.schema }}
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/claude-workspace"
+          cd "$RUNNER_TEMP/claude-workspace"
+          bash "$GITHUB_WORKSPACE/.github/scripts/run-claude-inference.sh" \
+            --model "$MODEL" --max-turns 90 \
+            --tools "" --mcp-config "$RUNNER_TEMP/pr-screenshots-mcp.json" --allowedTools "$BROWSER_TOOLS" \
+            --append-system-prompt-file "$GITHUB_WORKSPACE/.github/prompts/pr-screenshots.md" \
+            --json-schema "$SCHEMA" --print < "$RUNNER_TEMP/screenshot-context/context.txt"
       # The agent gets a shell, so it runs as its own user that can read the pull request and
       # nothing of the runner's: the login stays with the credential proxy, the runner's home is
       # closed to other users, and its shell commands run in Codex's read-only, offline sandbox.
@@ -243,7 +234,7 @@ jobs:
           fi
           rm -rf pr-checkout/.git
           sudo cp -R pr-checkout /srv/pr-checkout
-          sudo install -m 644 "$RUNNER_TEMP/prompt/full.diff" /srv/pr-checkout.diff
+          sudo install -m 644 "$RUNNER_TEMP/screenshot-context/full.diff" /srv/pr-checkout.diff
           sudo chown -R root:root /srv/pr-checkout
           sudo chmod -R a+rX,go-w /srv/pr-checkout
           chmod 700 "$HOME"
@@ -309,7 +300,6 @@ jobs:
         if: steps.auth.outputs.ready == 'true'
         env:
           CODEX_HOME: /home/codex-screenshots/.codex
-          PROMPT: ${{ steps.prompt.outputs.text }}
           MODEL: ${{ vars.PR_SCREENSHOT_MODEL }}
         run: |
           set -euo pipefail
@@ -319,7 +309,13 @@ jobs:
           [[ -z $MODEL ]] || args+=(--model "$MODEL")
           # No inherited environment or credentials: the proxy adds the login to model requests.
           status=0
-          { printf '%s\n\n' "$PROMPT"; cat .github/prompts/pr-screenshots-shell.md; } | timeout --kill-after=30s 30m sudo -n -H -u codex-screenshots env -i \
+          {
+            cat .github/prompts/pr-screenshots.md
+            printf '\n'
+            cat "$RUNNER_TEMP/screenshot-context/context.txt"
+            printf '\n'
+            cat .github/prompts/pr-screenshots-shell.md
+          } | timeout --kill-after=30s 30m sudo -n -H -u codex-screenshots env -i \
             PATH="$PATH" HOME=/home/codex-screenshots CODEX_HOME="$CODEX_HOME" \
             "$codex" exec --ephemeral --skip-git-repo-check \
             -C /srv/pr-screenshot-agent "${args[@]}" \
@@ -353,14 +349,14 @@ jobs:
           sudo rm -rf /home/codex-screenshots/.codex /srv/pr-screenshot-agent /srv/pr-checkout /srv/pr-checkout.diff
           rm -rf "$RUNNER_TEMP/screenshot-codex" "$RUNNER_TEMP/codex-mcp.json"
       - name: Collect screenshots
-        if: steps.claude.outputs.structured_output != '' || steps.codex.outputs.result != ''
+        if: steps.claude.outputs.result != '' || steps.codex.outputs.result != ''
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/shots"
           sudo find /srv/pr-screenshots -maxdepth 1 -type f -name '*.png' -size -5242881c -exec cp -t "$RUNNER_TEMP/shots" {} +
           sudo chown -R "$(id -u):$(id -g)" "$RUNNER_TEMP/shots"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        if: steps.claude.outputs.structured_output != '' || steps.codex.outputs.result != ''
+        if: steps.claude.outputs.result != '' || steps.codex.outputs.result != ''
         with:
           name: pr-screenshots-${{ inputs.pull_request }}
           path: ${{ runner.temp }}/shots

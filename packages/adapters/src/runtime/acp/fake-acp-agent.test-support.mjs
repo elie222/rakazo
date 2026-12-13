@@ -8,6 +8,7 @@
 //   "permission"  asks permission to run a tool of its own
 //   "fail"        answers the prompt with an error
 //   "silent"      ends the turn without a reply
+//   "twice"       calls get_weather twice, then ends the turn without a reply
 // anything else gets the reply "ok".
 import { randomUUID } from "node:crypto";
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
@@ -98,6 +99,53 @@ async function prompt(params) {
     });
     await new Promise(() => {});
   }
+  if (text.includes("wrong-session-permission")) {
+    const decision = await ask("session/request_permission", {
+      sessionId: `${sessionId}-other`,
+      toolCall: { toolCallId: "call-5", title: "rakazo_get_weather" },
+      options: [
+        { optionId: "once", kind: "allow_once", name: "Allow" },
+        { optionId: "no", kind: "reject_once", name: "Reject" },
+      ],
+    });
+    update(sessionId, {
+      sessionUpdate: "agent_message_chunk",
+      content: { type: "text", text: JSON.stringify(decision) },
+    });
+    return { stopReason: "end_turn" };
+  }
+  if (text.includes("own-permission-prefixed")) {
+    const decision = await ask("session/request_permission", {
+      sessionId,
+      toolCall: { toolCallId: "call-6", title: "mcp_rakazo_get_weather" },
+      options: [
+        null,
+        { optionId: 123, kind: "allow_once", name: "Invalid" },
+        { optionId: "always", kind: "allow_always", name: "Always" },
+        { optionId: "no", kind: "reject_once", name: "Reject" },
+      ],
+    });
+    update(sessionId, {
+      sessionUpdate: "agent_message_chunk",
+      content: { type: "text", text: JSON.stringify(decision) },
+    });
+    return { stopReason: "end_turn" };
+  }
+  if (text.includes("own-permission")) {
+    const decision = await ask("session/request_permission", {
+      sessionId,
+      toolCall: { toolCallId: "call-7", title: "rakazo_get_weather" },
+      options: [
+        { optionId: "once", kind: "allow_once", name: "Allow" },
+        { optionId: "no", kind: "reject_once", name: "Reject" },
+      ],
+    });
+    update(sessionId, {
+      sessionUpdate: "agent_message_chunk",
+      content: { type: "text", text: JSON.stringify(decision) },
+    });
+    return { stopReason: "end_turn" };
+  }
   if (text.includes("permission")) {
     await ask("session/request_permission", {
       sessionId,
@@ -114,6 +162,12 @@ async function prompt(params) {
     content: { type: "text", text: "hmm" },
   });
   if (text.includes("silent")) return { stopReason: "end_turn" };
+  if (text.includes("twice")) {
+    for (const city of ["Paris", "Rome"]) {
+      record({ type: "tool_result", result: await callTool(sessionId, "get_weather", { city }) });
+    }
+    return { stopReason: "end_turn" };
+  }
   // Rakazo's continuation after an approval: call the approved request as listed, as a model would.
   const approved = text.includes("approved the exact tool request")
     ? /^(\w+): (\{.*\})$/m.exec(text)

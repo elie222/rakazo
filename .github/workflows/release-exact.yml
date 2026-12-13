@@ -117,7 +117,7 @@ jobs:
           spctl --assess --type execute --verbose=2 "${apps[0]}"
           hdiutil detach "$mount" -quiet
           trap cleanup EXIT
-          cp "${installers[0]}" "$RUNNER_TEMP/exact-installer/Rakazo-Rust-$ALPHA_VERSION-mac-arm64.dmg"
+          cp "${installers[0]}" "$RUNNER_TEMP/exact-installer/Rakazo-Exact-$ALPHA_VERSION-mac-arm64.dmg"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: exact-mac-installer
@@ -140,7 +140,7 @@ jobs:
         run: |
           set -euo pipefail
           tag="exact-v$ALPHA_VERSION"
-          asset="Rakazo-Rust-$ALPHA_VERSION-mac-arm64.dmg"
+          asset="Rakazo-Exact-$ALPHA_VERSION-mac-arm64.dmg"
           # A tag that already exists must name the commit this run built.
           if tagged="$(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq .sha 2>/dev/null)"; then
             test "$tagged" = "$GITHUB_SHA" || { echo "$tag points to $tagged, not $GITHUB_SHA" >&2; exit 1; }
@@ -153,5 +153,5 @@ jobs:
           fi
           gh release create "$tag" "$asset" \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --prerelease --latest=false \
-            --title "Rakazo Rust $ALPHA_VERSION" \
-            --notes "Rakazo Rust alpha for Apple silicon Macs running macOS 14 or later. Install the app from the disk image, then sign in using your Rakazo server."
+            --title "Rakazo Exact $ALPHA_VERSION" \
+            --notes "Rakazo Exact alpha for Apple silicon Macs running macOS 14 or later. Install the app from the disk image, then sign in using your Rakazo server."

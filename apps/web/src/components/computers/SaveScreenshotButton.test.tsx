@@ -18,10 +18,9 @@ vi.mock("../../lib/pages/artifact-open", async (importOriginal) => ({
   ...(await importOriginal<typeof ArtifactOpen>()),
   downloadArtifactBytes: download,
 }));
-vi.mock("@lingui/react/macro", () => ({
-  useLingui: () => ({ t: (parts: TemplateStringsArray) => parts.join("") }),
-}));
+const toastError = vi.hoisted(() => vi.fn());
 vi.mock("@rakazo/ui-web", () => ({
+  toast: { error: toastError },
   Button: ({
     variant: _variant,
     size: _size,
@@ -52,14 +51,13 @@ afterEach(() => {
   container.remove();
   preview.mockReset();
   download.mockReset();
+  toastError.mockReset();
   vi.unstubAllGlobals();
 });
 
 function button() {
   return container.querySelector<HTMLButtonElement>('button[aria-label="Save screenshot"]')!;
 }
-
-const alert = () => container.querySelector('[role="alert"]')?.textContent ?? null;
 
 it("saves what the bot's screen shows right now under a dated name", async () => {
   preview.mockResolvedValue({ image: "data:image/png;base64,AQID" });
@@ -69,7 +67,7 @@ it("saves what the bot's screen shows right now under a dated name", async () =>
   expect(name).toMatch(/^screen-\d{4}-\d{2}-\d{2}-\d{2}-\d{2}-\d{2}\.png$/);
   expect(mimeType).toBe("image/png");
   expect([...bytes]).toEqual([1, 2, 3]);
-  expect(alert()).toBeNull();
+  expect(toastError).not.toHaveBeenCalled();
 });
 
 it("names the file for the image type the computer sent", () => {
@@ -84,25 +82,30 @@ it("names the file for the image type the computer sent", () => {
 it("says so, and saves nothing, when the computer has no screen to show", async () => {
   preview.mockResolvedValueOnce({ image: null });
   await act(async () => button().click());
-  expect(alert()).toBe("Could not save screenshot");
+  expect(toastError).toHaveBeenCalledWith("Could not save screenshot");
   expect(download).not.toHaveBeenCalled();
-
-  // A later try that works clears the message.
-  preview.mockResolvedValueOnce({ image: "data:image/png;base64,AQID" });
-  await act(async () => button().click());
-  expect(alert()).toBeNull();
-  expect(download).toHaveBeenCalledOnce();
 });
 
 it("says so when the request fails, and refuses something that is not an image", async () => {
   preview.mockRejectedValueOnce(new Error("offline"));
   await act(async () => button().click());
-  expect(alert()).toBe("Could not save screenshot");
+  expect(toastError).toHaveBeenCalledTimes(1);
 
   preview.mockResolvedValueOnce({ image: "data:text/html;base64,AQID" });
   await act(async () => button().click());
-  expect(alert()).toBe("Could not save screenshot");
+  expect(toastError.mock.calls).toEqual([
+    ["Could not save screenshot"],
+    ["Could not save screenshot"],
+  ]);
   expect(download).not.toHaveBeenCalled();
+});
+
+it("says so when the picture arrives but cannot be downloaded", async () => {
+  preview.mockResolvedValue({ image: "data:image/png;base64,AQID" });
+  download.mockRejectedValueOnce(new Error("blocked"));
+  await act(async () => button().click());
+  expect(toastError).toHaveBeenCalledExactlyOnceWith("Could not save screenshot");
+  expect(button().disabled).toBe(false);
 });
 
 it("takes one picture however fast it is pressed", async () => {

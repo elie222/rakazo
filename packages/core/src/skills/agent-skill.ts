@@ -441,13 +441,34 @@ export function renameRoutineSkillMentions(
 ): string {
   const pattern = routineSkillMentionPattern([...renames.keys()]);
   if (!pattern) return prompt;
-  const next = new Map(
-    [...renames].map(([from, to]) => [from.trim().toLowerCase(), from === to ? undefined : to]),
-  );
+  const next = changedSkillNames(renames);
   return prompt.replace(pattern, (match, lead: string, name: string) => {
     const to = next.get(name.toLowerCase());
     return to ? `${lead}@${to}` : match;
   });
+}
+
+/**
+ * Points a routine prompt at its skills' new names: the one it forces with `/old` or
+ * `Use skill: old`, which runs whichever skill has that name, and its `@old` mentions.
+ */
+export function renameRoutineSkills(prompt: string, renames: ReadonlyMap<string, string>): string {
+  const renamed = renameRoutineSkillMentions(prompt, renames);
+  const text = renamed.trimStart();
+  const forced = extractForcedSkillName(text);
+  const to = forced && changedSkillNames(renames).get(forced.name.toLowerCase());
+  if (!forced || !to) return renamed;
+  // The name ends the forcing line, whatever spacing or slashes come before it.
+  const line = FORCE_SKILL_PREFIX.exec(text)![0].trimEnd();
+  const start = renamed.length - text.length + line.length - forced.name.length;
+  return `${renamed.slice(0, start)}${to}${renamed.slice(start + forced.name.length)}`;
+}
+
+/** Each name that changes, in lower case; a name mapped to itself has no new name. */
+function changedSkillNames(renames: ReadonlyMap<string, string>): Map<string, string | undefined> {
+  return new Map(
+    [...renames].map(([from, to]) => [from.trim().toLowerCase(), from === to ? undefined : to]),
+  );
 }
 
 /** Lists each reference in prompt order, including repeats, for checking a rewrite. */

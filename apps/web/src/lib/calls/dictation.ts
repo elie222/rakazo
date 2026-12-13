@@ -1,7 +1,11 @@
 import { t } from "@lingui/core/macro";
+import { secureHttpOrigin } from "@rakazo/contracts/network-host";
 import {
   cancelResponseBody,
+  combineTranscript,
+  isAbortError,
   MAX_TRANSCRIPTION_RESPONSE_BYTES,
+  normalizedTranscript,
   readJsonObjectWithin,
   recognitionLocaleTag,
   speechLocaleTag,
@@ -21,6 +25,7 @@ export type DictationSnapshot = {
   status: "idle" | "listening" | "transcribing";
   transcript: string;
   error?: string;
+  permissionDenied?: boolean;
 };
 
 type SpeechRecognitionCtor = new () => SpeechRecognitionLike;
@@ -95,6 +100,17 @@ export function usesServerDictation(transcribe: boolean | undefined): boolean {
   );
 }
 
+export function callInputAvailable(transcribe: boolean, automatic: boolean): boolean {
+  if (!automatic && !usesServerDictation(transcribe)) return webSpeechAvailable();
+  return (
+    transcribe &&
+    typeof navigator !== "undefined" &&
+    typeof navigator.mediaDevices?.getUserMedia === "function" &&
+    typeof MediaRecorder === "function" &&
+    Boolean(audioContextCtor())
+  );
+}
+
 /** Connected server transcription should take over after Web Speech cannot run. */
 export function webSpeechNeedsServerFallback(
   error: string | undefined,
@@ -128,76 +144,11 @@ export function transcriptionLanguage(): string | undefined {
   return tag ? tag.split("-")[0]?.toLowerCase() : undefined;
 }
 
-function normalizedTranscript(text: string): string {
-  return text.trim().replace(/\s+/g, " ");
-}
-
-/**
- * Scripts written without spaces between words. Every character there is a letter, so
- * the whole-word rule cannot tell where a word ends; they count as word boundaries.
- * The prolonged sound mark (U+30FC) is Script=Common but is used inside Japanese words.
- */
-const UNSPACED_SCRIPT =
-  /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}ー]/u;
-
-function isUnspacedCharacter(char: string | undefined): boolean {
-  return char !== undefined && UNSPACED_SCRIPT.test(char);
-}
-
-/** Last code point of a string, read from its last two UTF-16 units only. */
-function lastCharacter(text: string): string | undefined {
-  return Array.from(text.slice(-2)).at(-1);
-}
-
-function startsWithWholePrefix(text: string, prefix: string): boolean {
-  const head = prefix.toLowerCase();
-  const tail = text.toLowerCase();
-  if (!tail.startsWith(head)) return false;
-  // Index by code point. A supplementary-plane letter is two UTF-16 units, and
-  // the first half alone is not a letter.
-  const point = tail.codePointAt(head.length);
-  if (point === undefined) return true;
-  const next = String.fromCodePoint(point);
-  if (isUnspacedCharacter(next) || isUnspacedCharacter(lastCharacter(head))) return true;
-  // Punctuation ends the retained word. Letters, numbers, and "_" continue it.
-  return !/[\p{L}\p{N}_]/u.test(next);
-}
-
-/** Join carried Web Speech with a restarted session at their longest whole-word overlap. */
-export function combineTranscript(prefix: string, speechText: string): string {
-  const head = normalizedTranscript(prefix);
-  const tail = speechText.trim();
-  if (!head) return tail;
-  if (!tail) return head;
-  if (startsWithWholePrefix(tail, head)) return tail;
-  const normalizedTail = normalizedTranscript(tail);
-  for (let start = 0; start < head.length; start += 1) {
-    const before = lastCharacter(head.slice(0, start));
-    const overlap = head.slice(start);
-    if (start > 0 && !/\s/u.test(before ?? "")) {
-      // No spaces to mark a word start: a short overlap there may be coincidence
-      // ("今日" then "日本" is not "今日本"), so it needs a clause break or 3+ characters.
-      const unspaced =
-        isUnspacedCharacter(before) ||
-        isUnspacedCharacter(String.fromCodePoint(overlap.codePointAt(0) ?? 0));
-      if (!unspaced) continue;
-      if (!/[。、！？，!?,.]/u.test(before ?? "") && Array.from(overlap).length < 3) continue;
-    }
-    if (startsWithWholePrefix(normalizedTail, overlap)) {
-      return head.slice(0, start) + normalizedTail;
-    }
-  }
-  const first = String.fromCodePoint(normalizedTail.codePointAt(0) ?? 0);
-  if (isUnspacedCharacter(lastCharacter(head)) && isUnspacedCharacter(first)) {
-    return head + normalizedTail;
-  }
-  return `${head} ${normalizedTail}`;
-}
-
 function speechRecognitionCtor(): SpeechRecognitionCtor | undefined {
   if (typeof window === "undefined") return undefined;
   // The desktop app listens through the operating system's recognizer instead.
-  if (desktopBridge()?.speech) return DesktopSpeechRecognition;
+  if (desktopBridge()?.speech)
+    return secureHttpOrigin(window.location?.href) ? DesktopSpeechRecognition : undefined;
   if (electronSpeechHost()) return undefined;
   const host = window as Window & {
     SpeechRecognition?: SpeechRecognitionCtor;
@@ -233,6 +184,7 @@ export class Dictation {
   /** Silence may end an endpoint turn: prior text, or energy in this recording. */
   private endpointArmed = false;
   private onFinal: ((text: string) => void) | null = null;
+  private deviceLanguage?: string;
   /** Mode of the running session: an endpoint turn reports back even without words. */
   private mode: DictationMode | null = null;
 
@@ -263,6 +215,10 @@ export class Dictation {
   }
 
   stop(reason: "submit" | "cancel" | "replace" = "cancel") {
+    this.endSession(reason, IDLE);
+  }
+
+  private endSession(reason: "submit" | "cancel" | "replace", next: DictationSnapshot) {
     this.token += 1;
     this.transcribeAbort?.abort();
     this.transcribeAbort = null;
@@ -299,12 +255,13 @@ export class Dictation {
     this.endpointArmed = false;
     this.onFinal = null;
     this.mode = null;
-    if (this.snapshot.status !== "idle" || this.snapshot.error) this.set(IDLE);
+    if (this.snapshot.status !== "idle" || this.snapshot.error || next.error) this.set(next);
   }
 
   async listen(opts: {
     mode: DictationMode;
     callId?: string;
+    deviceLanguage?: string;
     transcribe?: boolean;
     autoLanguage?: boolean;
     endpointMs?: number;
@@ -312,6 +269,7 @@ export class Dictation {
   }): Promise<void> {
     this.stop("replace");
     this.requestCallId = opts.callId;
+    this.deviceLanguage = opts.deviceLanguage;
     const mine = this.token;
     const spaceId = selectedSpaceId();
     if (opts.autoLanguage && opts.transcribe === false) {
@@ -367,7 +325,7 @@ export class Dictation {
     let live = true;
     rec.continuous = true;
     rec.interimResults = true;
-    rec.lang = recognitionLanguage();
+    rec.lang = this.deviceLanguage ?? recognitionLanguage();
     // Chrome numbers results per session, so a restart starts over: keep the earlier text.
     let carried = "";
     let sessionStartedAt = Date.now();
@@ -408,16 +366,11 @@ export class Dictation {
       }
       live = false;
       const code = event.error;
-      this.set({
-        ...IDLE,
-        error:
-          // macOS asks only once; after a refusal, only System Settings can allow it again.
-          code === "not-allowed" && desktopBridge()?.speech
-            ? t`Allow Rakazo to use Speech Recognition and the microphone in System Settings.`
-            : code
-              ? t`Dictation failed: ${code}`
-              : t`Dictation failed.`,
-      });
+      if (code === "not-allowed") {
+        this.permissionDenied();
+        return;
+      }
+      this.set({ ...IDLE, error: code ? t`Dictation failed: ${code}` : t`Dictation failed.` });
     };
     rec.onend = () => {
       if (!live || this.token !== mine) return;
@@ -510,6 +463,21 @@ export class Dictation {
     }
   }
 
+  private permissionDenied() {
+    const prefix = normalizedTranscript(this.snapshot.transcript);
+    const hold = this.mode === "hold";
+    const onFinal = this.onFinal;
+    this.endSession("cancel", {
+      ...IDLE,
+      transcript: hold ? prefix : "",
+      permissionDenied: true,
+      error: desktopBridge()?.speech
+        ? t`Allow Rakazo to use Speech Recognition and the microphone in System Settings.`
+        : t`Allow microphone access in your device or browser settings.`,
+    });
+    if (!hold && prefix) onFinal?.(prefix);
+  }
+
   private async listenRecorder(
     mine: number,
     mode: DictationMode,
@@ -523,6 +491,9 @@ export class Dictation {
         audio: { echoCancellation: true, noiseSuppression: true },
       });
     } catch (error) {
+      if (this.token !== mine) return;
+      if (error instanceof Error && error.name === "NotAllowedError")
+        return this.permissionDenied();
       this.failListening(mine, errorText(error, t`Microphone failed`));
       return;
     }
@@ -700,7 +671,9 @@ export class Dictation {
           body: JSON.stringify({
             audioBase64,
             mimeType: blob.type,
-            language: autoLanguage ? undefined : transcriptionLanguage(),
+            language: autoLanguage
+              ? undefined
+              : (this.deviceLanguage?.split("-")[0]?.toLowerCase() ?? transcriptionLanguage()),
             callId: requestCallId,
           }),
           signal: abort.signal,
@@ -730,7 +703,7 @@ export class Dictation {
       // means the deadline timer fired. Browsers may reject fetch as AbortError
       // instead of signal.reason; surface the timeout either way.
       if (this.token !== mine) return;
-      if (abort.signal.aborted || (error instanceof Error && error.name === "AbortError")) {
+      if (abort.signal.aborted || isAbortError(error)) {
         this.failListening(mine, timedOutMessage);
         return;
       }
@@ -743,6 +716,7 @@ export class Dictation {
 
   submitHold() {
     if (this.media && this.media.state !== "inactive") {
+      this.set({ status: "transcribing", transcript: this.snapshot.transcript });
       this.media.stop();
       return;
     }
@@ -791,3 +765,5 @@ function readTranscriptionBody(response: Response, signal: AbortSignal) {
 }
 
 export const dictation = new Dictation();
+// Starting or ending a call must not abort a submitted recording from another chat.
+export const callDictation = new Dictation();
