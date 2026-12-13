@@ -113,7 +113,16 @@ const TicketFieldNameSchema = z
   .refine(hasNoNulByte, NO_NUL_MESSAGE);
 
 const TicketFieldChoicesSchema = z
-  .array(z.string().trim().min(1).max(TICKET_FIELD_CHOICE_MAX_LENGTH).refine(hasNoNulByte))
+  .array(
+    z
+      .string()
+      .trim()
+      .min(1)
+      .max(TICKET_FIELD_CHOICE_MAX_LENGTH)
+      .refine(hasNoNulByte)
+      // Editors list one choice per line.
+      .regex(/^[^\r\n]*$/, "A choice fits on one line."),
+  )
   .max(TICKET_FIELD_CHOICES_MAX)
   .refine((choices) => new Set(choices).size === choices.length, {
     message: "Choices must be unique",

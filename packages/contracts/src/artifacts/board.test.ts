@@ -111,12 +111,15 @@ describe("ticket field inputs", () => {
     expect(() => CreateTicketFieldInput.parse({ name: "Te\u0000am", type: "text" })).toThrow();
   });
 
-  it("rejects duplicate and blank choices", () => {
+  it("rejects duplicate, blank and multiline choices", () => {
     expect(() =>
       CreateTicketFieldInput.parse({ name: "Team", type: "text", choices: ["A", "A"] }),
     ).toThrow();
     expect(() =>
       CreateTicketFieldInput.parse({ name: "Team", type: "text", choices: [" "] }),
+    ).toThrow();
+    expect(() =>
+      CreateTicketFieldInput.parse({ name: "Team", type: "text", choices: ["Core\nWeb"] }),
     ).toThrow();
   });
 });
