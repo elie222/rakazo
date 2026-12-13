@@ -531,6 +531,9 @@ export function modelsRoutes(ctx: RouterContext) {
                           input.provider,
                           target?.id ?? null,
                         );
+                        // A sign-in in another Space replaces the connection's secret ID.
+                        if (current?.secretId !== target?.secretId)
+                          throw new ModelSignInError("Model credentials changed; retry.");
                         const retained = await prepareModelReconnectSettings(deps, actor, current);
                         const preference =
                           current &&
@@ -547,6 +550,7 @@ export function modelsRoutes(ctx: RouterContext) {
                           [input.modelId, preference?.modelId, login.defaultModelId].find(
                             (id): id is string => !!id && ids.includes(id),
                           ) ?? ids[0];
+                        const cli = connectablePersonalCli(input.provider);
                         const secret = {
                           kind: "cli" as const,
                           profileId: login.profileId,
@@ -566,11 +570,8 @@ export function modelsRoutes(ctx: RouterContext) {
                             claimCliProfileId: login.profileId,
                             completeCliSignIn,
                             modelId,
-                            label:
-                              input.label ??
-                              connectablePersonalCli(input.provider)?.connection.displayName,
-                            supportsImages: connectablePersonalCli(input.provider)?.descriptor
-                              .acceptsImages,
+                            label: input.label ?? cli?.connection.displayName,
+                            supportsImages: cli?.descriptor.acceptsImages,
                             makeDefault: input.makeDefault,
                             scope: input.scope,
                             signal,

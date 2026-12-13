@@ -3,7 +3,7 @@ import type { AuthInteraction, Credential, OAuthCredential } from "@earendil-wor
 import { builtinModels } from "@earendil-works/pi-ai/providers/all";
 import type { RealtimeFanout, SecretStore } from "@rakazo/adapter-kit";
 import type { ModelOAuthBegin, ModelSignInCancelReason, SettingsScope } from "@rakazo/contracts";
-import { retry } from "@rakazo/core";
+import { ClientError, retry } from "@rakazo/core";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import { runAsSystem, runAsTenant } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
@@ -391,10 +391,11 @@ export class PiOAuthLogins<T = unknown> {
           void this.finalize(session, credential);
         },
         (error: unknown) => {
-          const message = error instanceof Error ? error.message : "Subscription sign-in failed.";
-          signInStarted.reject(error instanceof Error ? error : new Error(message));
+          signInStarted.reject(
+            error instanceof Error ? error : new Error("Subscription sign-in failed."),
+          );
           // Cancelled, replaced or shut down: whoever stopped it has dealt with the outcome.
-          if (!abort.signal.aborted) void this.fail(session, message);
+          if (!abort.signal.aborted) void this.fail(session, error);
         },
       );
 
@@ -403,9 +404,7 @@ export class PiOAuthLogins<T = unknown> {
         input.signal?.addEventListener("abort", abortFromRequest, {
           once: true,
         });
-      void done.catch((error: unknown) =>
-        this.fail(session, error instanceof Error ? error.message : "Subscription sign-in failed."),
-      );
+      void done.catch((error: unknown) => this.fail(session, error));
       this.pending.set(loginId, session);
       this.activeByScope.set(scope, session);
       return {
@@ -798,14 +797,19 @@ export class PiOAuthLogins<T = unknown> {
     }
   }
 
-  /** The provider's message can quote its response: it is read here, and only a fixed text and
-   *  class leave. */
-  private async fail(session: Session<T>, message: string): Promise<void> {
+  /** Only a CLI's explicit client refusal is safe to display. Provider errors can quote secrets. */
+  private async fail(session: Session<T>, error: unknown): Promise<void> {
     if (session.state !== "pending") return;
-    const end = signInFailure(message);
+    const end = signInFailure(
+      error instanceof Error ? error.message : "Subscription sign-in failed.",
+    );
+    const cli = agentCli(session.provider)?.signInOwner;
     session.state = "failed";
-    session.error = signInFailureText(end);
-    if (agentCli(session.provider)?.signInOwner) session.abort.abort();
+    session.error =
+      cli && error instanceof ClientError && error.kind === "BAD_REQUEST"
+        ? error.message
+        : signInFailureText(end);
+    if (cli) session.abort.abort();
     this.releaseLease(session);
     await session.setup.promise;
     if (

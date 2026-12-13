@@ -1,5 +1,6 @@
 import type { AgentRunRequest } from "@rakazo/adapter-kit";
 import { MessageBlock } from "@rakazo/contracts";
+import { ACTIVE_RUN_STATUSES } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import {
   currentDbContext,
@@ -181,7 +182,9 @@ export async function ownerCliRun(prisma: PrismaClient, request: AgentRunRequest
           spaceId: origin.spaceId,
           space,
           botId: message.botId,
-          status: { in: ["running", "completed"] },
+          // Delivery already required a running sender. It can pause or resume
+          // before the recipient starts, but failure and cancellation revoke it.
+          status: { in: [...ACTIVE_RUN_STATUSES, "completed"] },
           ...(message.runId
             ? { threadId: origin.threadId, thread: { group } }
             : { thread: { groupId: null } }),

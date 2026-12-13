@@ -226,7 +226,7 @@ it("follows an in-group handoff back to the member who authorized its source", a
         botId: source.botId,
         spaceId: next.spaceId,
         threadId: next.threadId,
-        status: { in: ["running", "completed"] },
+        status: { in: expect.arrayContaining(["running", "completed"]) },
       }),
     }),
   );
@@ -292,6 +292,21 @@ it("requires a private source and a live destination for direct-to-group handoff
   ] as const) {
     find.mockResolvedValueOnce(next).mockResolvedValueOnce(sender);
     expect(await ownerCliRun(db, request, run.userId)).toBe(allowed);
+  }
+  for (const [status, allowed] of [
+    ["waiting_input", true],
+    ["waiting_takeover", true],
+    ["queued", true],
+    ["leased", true],
+    ["failed", false],
+    ["cancelled", false],
+  ] as const) {
+    find
+      .mockResolvedValueOnce(next)
+      .mockImplementationOnce(async ({ where }) =>
+        where.status.in.includes(status) ? { ...source, status } : null,
+      );
+    expect(await ownerCliRun(db, request, run.userId), status).toBe(allowed);
   }
   destination.mockResolvedValueOnce(null);
   find.mockResolvedValueOnce(next).mockResolvedValueOnce(source);

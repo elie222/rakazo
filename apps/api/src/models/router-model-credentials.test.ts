@@ -572,7 +572,7 @@ describe("model credential persistence", () => {
     expect(deps.secrets.put).toHaveBeenCalledOnce();
   });
 
-  it.skipIf(process.platform !== "linux").each(["refused", "saved"])(
+  it.skipIf(process.platform !== "linux").each(["refused", "saved", "superseded"])(
     "discards only an uncommitted personal sign-in (%s)",
     async (outcome) => {
       const provider = profileProvider;
@@ -587,7 +587,17 @@ describe("model credential persistence", () => {
       });
       const message = "Pick a model that the active trigger can use.";
       const persist = vi.spyOn(credentials, "persistModelCredential");
-      if (outcome === "refused") persist.mockRejectedValue(new ClientError("BAD_REQUEST", message));
+      const credentialId = outcome === "superseded" ? "cred-1" : null;
+      if (credentialId) {
+        const target = { id: credentialId, provider, userId: actor.userId };
+        tx.userModelCredential.findFirst
+          .mockResolvedValueOnce({ ...target, secretId: "original" })
+          .mockResolvedValue({ ...target, secretId: "newer-login" });
+        Object.assign(deps.prisma, { secret: { findFirst: async () => null } });
+        Object.assign(tx.userModelPreference, { findUnique: async () => null });
+        persist.mockRejectedValue(new Error("stale login reached persistence"));
+      } else if (outcome === "refused")
+        persist.mockRejectedValue(new ClientError("BAD_REQUEST", message));
       else {
         Object.assign(deps, { jobs: { cancelIn: vi.fn() } });
         Object.assign(tx, { $queryRaw: async () => [], routine: { findFirst: async () => null } });
@@ -606,11 +616,16 @@ describe("model credential persistence", () => {
         Object.assign(deps.oauthLogins, { begin });
         await call(handler, "models/beginOAuth", {
           provider,
-          credentialId: null,
+          credentialId,
           makeDefault: outcome === "refused",
         });
         const save = await begin.mock.calls[0]![0].cliLogin(vi.fn(), new AbortController().signal);
-        if (outcome === "refused") {
+        if (outcome === "superseded") {
+          await expect(save()).rejects.toBeInstanceOf(ModelSignInError);
+          expect(persist).not.toHaveBeenCalled();
+          expect(discard).toHaveBeenCalledOnce();
+          expect(publishSpaceChange).not.toHaveBeenCalled();
+        } else if (outcome === "refused") {
           await expect(save()).rejects.toEqual(new ModelSignInError(message));
           expect(discard).toHaveBeenCalledOnce();
         } else {
