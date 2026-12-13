@@ -48,9 +48,22 @@ const untilReload = new Promise<never>(() => {});
  */
 export function importChunk<T>(load: () => Promise<T>): Promise<T> {
   return load().catch((error: unknown) => {
-    if (reloading) return untilReload;
+    // A chunk failure reloads even when no `vite:preloadError` announced it first.
+    if (reloading || (isChunkLoadError(error) && reloadOnce())) return untilReload;
     throw error;
   });
+}
+
+/** A lazy chunk that did not load, in Chrome, Safari and Firefox wording. */
+const CHUNK_LOAD =
+  /^(?:Failed to fetch dynamically imported module|Importing a module script failed|error loading dynamically imported module)/;
+
+export function isChunkLoadMessage(message: string): boolean {
+  return CHUNK_LOAD.test(message);
+}
+
+function isChunkLoadError(error: unknown): boolean {
+  return error instanceof Error && isChunkLoadMessage(error.message);
 }
 
 /** `React.lazy` for a named export, held pending like `importChunk` during recovery. */
@@ -60,13 +73,7 @@ export function lazyComponent<Props>(load: () => Promise<ComponentType<Props>>) 
 
 type PreloadRecoveryWindow = Pick<
   Window,
-  | "addEventListener"
-  | "clearTimeout"
-  | "location"
-  | "navigator"
-  | "removeEventListener"
-  | "sessionStorage"
-  | "setTimeout"
+  "addEventListener" | "location" | "navigator" | "removeEventListener" | "sessionStorage"
 >;
 
 /**
@@ -90,15 +97,14 @@ export function installPreloadRecovery(
     return () => {};
   }
   restoredState = readPreloadRecoveryState(storage);
-  const clearRecovery = target.setTimeout(
-    () => storage.removeItem(PRELOAD_RECOVERY_KEY),
-    PRELOAD_RECOVERY_COOLDOWN_MS,
-  );
   reloadOnce = () => {
-    if (reloading) return false;
-    if (!target.navigator.onLine || storage.getItem(PRELOAD_RECOVERY_KEY)) return false;
+    if (reloading || !target.navigator.onLine) return false;
     try {
-      storage.setItem(PRELOAD_RECOVERY_KEY, "1");
+      // Background tabs can freeze timers, so check elapsed time on each failure.
+      const now = Date.now();
+      const last = Number(storage.getItem(PRELOAD_RECOVERY_KEY) ?? NaN);
+      if (last <= now && now - last < PRELOAD_RECOVERY_COOLDOWN_MS) return false;
+      storage.setItem(PRELOAD_RECOVERY_KEY, String(now));
     } catch {
       // Without a persistent loop guard, leave the failure to the app.
       return false;
@@ -118,7 +124,6 @@ export function installPreloadRecovery(
   return () => {
     reloading = false;
     reloadOnce = () => false;
-    target.clearTimeout(clearRecovery);
     target.removeEventListener("vite:preloadError", onPreloadError);
   };
 }
