@@ -822,6 +822,25 @@ it("connects the main model from the empty default row as the space default", as
   }
 });
 
+it("clears a refused key's message once a new key is typed", async () => {
+  models.connect.mockRejectedValueOnce(new Error("Incorrect API key provided"));
+  vi.mocked(rpc.me).mockResolvedValue({
+    ...account("deepseek", "deepseek-chat"),
+    needsModel: true,
+  });
+  const view = await renderSettings();
+  try {
+    await pick("Connect a model", "DeepSeek");
+    await typeInto(keyField(view.container), "sk-fixture-wrong");
+    await click(buttons(view.container, "Connect API key")[0]);
+    expect(view.container.textContent).toContain("Incorrect API key provided");
+    await typeInto(keyField(view.container), "sk-fixture-right");
+    expect(view.container.textContent).not.toContain("Incorrect API key provided");
+  } finally {
+    await view.unmount();
+  }
+});
+
 it("shows a Space only its own role lists and makes a new connection its main model there", async () => {
   vi.mocked(rpc.me).mockResolvedValue({
     ...account("deepseek", "deepseek-chat"),
