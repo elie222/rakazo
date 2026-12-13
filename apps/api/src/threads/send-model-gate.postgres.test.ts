@@ -10,10 +10,12 @@ import {
   createThreadMessage,
   provisionMessagingIdentity,
   runAsSystem,
+  runAsTenant,
 } from "@rakazo/db";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { RouterDeps } from "../router.js";
 import { createRouter } from "../router.js";
+import { botsRunOwnModels } from "../routes/shared.js";
 
 const databaseUrl = process.env.DATABASE_URL;
 const enabled = process.env.VERIFY_DATABASE === "1" && Boolean(databaseUrl);
@@ -24,6 +26,7 @@ describe.skipIf(!enabled)("send model gate with a bot's own model (PostgreSQL)",
   let close: () => Promise<void>;
   let actor: Actor;
   let botId: string;
+  let deps: RouterDeps;
   let call: (path: string, input: Record<string, unknown>) => Promise<Response>;
   const enqueue = vi.fn().mockResolvedValue(undefined);
 
@@ -50,7 +53,7 @@ describe.skipIf(!enabled)("send model gate with a bot's own model (PostgreSQL)",
     await system.userModelCredential.create({
       data: { userId: actor.userId, provider: "openrouter", label: "Key", secretId: "fixture" },
     });
-    const deps = {
+    deps = {
       prisma,
       events: createThreadEvents(prisma),
       jobs: { enqueue, cancel: vi.fn(), close: async () => undefined },
@@ -158,6 +161,34 @@ describe.skipIf(!enabled)("send model gate with a bot's own model (PostgreSQL)",
     );
     expect(enqueue).not.toHaveBeenCalled();
     expect(await userMessages(thread.id)).toBe(1);
+  });
+
+  it("shares credential reads only for matching choices within one send", async () => {
+    const beta = await system.bot.create({
+      data: { spaceId: actor.spaceId, userId: actor.userId, name: "Beta", color: "primary" },
+    });
+    await useModel(botId, "openrouter");
+    await useModel(beta.id, "openrouter");
+    let reads = 0;
+    const reader = prisma.$extends({
+      query: {
+        userModelCredential: {
+          async findMany({ args, query }) {
+            reads++;
+            return query(args);
+          },
+        },
+      },
+    }) as PrismaClient;
+    const check = () =>
+      runAsTenant(actor, () =>
+        botsRunOwnModels({ ...deps, prisma: reader }, actor, [botId, beta.id]),
+      );
+    expect(await check()).toBe(true);
+    expect(reads).toBe(1);
+    await useModel(beta.id, "anthropic");
+    expect(await check()).toBe(false);
+    expect(reads).toBe(3);
   });
 
   it("lets a group send through only when every bot it wakes runs its own model", async () => {
