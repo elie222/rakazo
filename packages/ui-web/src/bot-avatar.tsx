@@ -102,7 +102,7 @@ export interface BotAvatarProps {
 }
 
 export const BotAvatar = memo(function BotAvatar({
-  color,
+  color = "#F97316",
   avatarSet,
   activity,
   size = 36,
