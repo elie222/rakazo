@@ -248,6 +248,25 @@ it("restores the destination chat's draft on a warm link to another chat", () =>
   expect(attachments.activePendingAttachments.map((item) => item.id)).toEqual(["b1"]);
 });
 
+it("drops the skipped-file notice on a warm link to another chat", async () => {
+  const scope = (threadKey: string) => ({
+    apiBase: "https://example.test",
+    userId: "user-8",
+    threadKey,
+  });
+  vi.mocked(pickDocuments).mockResolvedValueOnce({
+    attachments: [],
+    skipped: [{ name: "big.zip", reason: "over 25 MB" }],
+  });
+  mount(<Probe botId="bot-a" draftScope={scope("bot-a")} />);
+  await act(async () => attachments.attachFrom("file"));
+  expect(attachments.attachmentNotice).not.toBeNull();
+
+  act(() => root.render(<Probe botId="bot-b" draftScope={scope("bot-b")} />));
+
+  expect(attachments.attachmentNotice).toBeNull();
+});
+
 it("bounds retained drafts for inactive chats, dropping the oldest", () => {
   const uploadConfig = { maxUploadSizeBytes: 3, maxAttachmentsPerMessage: 1 };
   const scope = (threadKey: string) => ({
