@@ -191,6 +191,10 @@ export async function userComputerCallRefusal(
   name: string,
   args: Record<string, unknown>,
 ): Promise<string | undefined> {
+  if (name === USER_COMPUTER_ACT_TOOL) {
+    const actions = parseScreenActions(args.actions);
+    if (typeof actions === "string") return actions;
+  }
   const target = requestedComputer(args);
   if (target.error) return undefined;
   const connected = await connectedUserComputer(ctx, target.computerId);
@@ -345,17 +349,21 @@ export function userComputerObserve(ctx: RunContext, call: ToolCall) {
   });
 }
 
+function parseScreenActions(value: unknown): HostScreenAction[] | string {
+  const actions = screenActions.safeParse(value);
+  if (actions.success) return actions.data;
+  const issue = actions.error.issues[0];
+  const where = issue?.path.length ? `actions.${issue.path.join(".")}: ` : "actions: ";
+  return `${where}${issue?.message ?? "invalid"}`;
+}
+
 export function userComputerAct(ctx: RunContext, call: ToolCall) {
-  const actions = screenActions.safeParse(call.args.actions);
-  if (!actions.success) {
-    const issue = actions.error.issues[0];
-    const where = issue?.path.length ? `actions.${issue.path.join(".")}: ` : "actions: ";
-    return call.finish({ error: `${where}${issue?.message ?? "invalid"}` });
-  }
+  const actions = parseScreenActions(call.args.actions);
+  if (typeof actions === "string") return call.finish({ error: actions });
   return userComputerScreen(ctx, call, {
     method: "screenAct",
     app: userComputerAppName(call.args.app),
-    actions: actions.data,
+    actions,
   });
 }
 

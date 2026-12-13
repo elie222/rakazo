@@ -5933,16 +5933,18 @@ describe("user computer screen control", () => {
     expect(requests).toEqual([]);
   });
 
-  it("refuses malformed actions before reaching the computer", async () => {
+  it.each([false, true])("refuses malformed actions with prior approval=%s", async (approved) => {
     const { gateway, requests } = devices();
     const f = fixture({ ...ownRun, userDevices: gateway });
-    f.effects.push({
-      id: "earlier",
-      kind: "user_computer_observe",
-      idempotencyKey: "earlier-key",
-      status: "completed",
-      request: { app: "TextEdit" },
-    });
+    if (approved) {
+      f.effects.push({
+        id: "earlier",
+        kind: "user_computer_observe",
+        idempotencyKey: "earlier-key",
+        status: "completed",
+        request: { app: "TextEdit" },
+      });
+    }
     f.setCalls([
       {
         name: "user_computer_act",
@@ -5953,6 +5955,7 @@ describe("user computer screen control", () => {
     await f.run();
     expect(f.pauseRunForInput).not.toHaveBeenCalled();
     expect(f.results).toEqual([{ error: expect.stringMatching(/^actions\.0/) }]);
+    if (!approved) expect(f.effects).toEqual([]);
     expect(requests).toEqual([]);
   });
 });
