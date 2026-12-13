@@ -118,6 +118,7 @@ async function ownBotInSpace(
 }
 const LIST_TICKETS_LIMIT = 50;
 const LIST_DESCRIPTION_CHARS = 200;
+const LIST_FIELD_VALUE_CHARS = 100;
 
 /**
  * The page key is the ticket's `createdAt` with `id` as the tiebreaker, because
@@ -168,7 +169,12 @@ function toTicketListItem(
   useIdRef = false,
 ) {
   const dto = toTicketDto(row, ticketPrefix);
-  const values = ticketValuesByName(fields, dto.fields);
+  const values = Object.fromEntries(
+    Object.entries(ticketValuesByName(fields, dto.fields)).map(([name, value]) => [
+      name,
+      typeof value === "string" ? truncateText(value, LIST_FIELD_VALUE_CHARS) : value,
+    ]),
+  );
   return {
     id: dto.id,
     ref: useIdRef ? dto.id : dto.ref,
