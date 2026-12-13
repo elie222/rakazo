@@ -6,7 +6,7 @@ const descriptions: Record<keyof typeof CalendarActions, string> = {
   list_calendars:
     "List calendars and their account identities and write permissions. Choose device for the owner's current phone or connected for cloud accounts.",
   list_calendar_events:
-    "List upcoming calendar occurrences in a date/time window of up to 31 days. Use an exact calendar reference returned by list_calendars. Times are the user's local clock time with its UTC offset: report them as written.",
+    "List upcoming calendar occurrences in a date/time window of up to 31 days. Use an exact calendar reference returned by list_calendars. Times are in the account's time zone with its UTC offset: use them as written instead of converting from a zone name.",
   create_calendar_event:
     "Create an event in one explicitly chosen writable calendar. Use list_calendars for its exact reference. Timed events use an IANA time zone and ISO timestamps carrying the offset that zone has at that time. All-day events use dates with an exclusive end. Supports daily or weekly recurrence. If the selected calendar is unavailable, ask before choosing another. If the result is uncertain, check before trying again.",
   list_reminders:
@@ -25,3 +25,13 @@ export const personalCalendarTools: ConnectorTool[] = Object.entries(CalendarAct
     readOnly: name.startsWith("list_"),
   }),
 );
+
+/** What the model reads when a write's offset is not the one its zone has at that instant. */
+export function calendarOffsetRefusal(
+  field: string,
+  sent: string,
+  local: string,
+  timeZone: string,
+): string {
+  return `${field} is written with offset ${sent}, but that moment is ${local} in ${timeZone}. Nothing was saved. Send the local clock time you mean with the offset ${timeZone} has then.`;
+}

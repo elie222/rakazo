@@ -27,6 +27,14 @@ test("calendar reads state each instant as the account zone's clock time and off
           end: "2024-01-16",
           allDay: true,
         },
+        {
+          id: "day-boundaries",
+          calendar,
+          title: "Offsite",
+          start: "2024-01-15T00:00:00.000Z",
+          end: "2024-01-16T00:00:00.000Z",
+          allDay: true,
+        },
       ],
     },
     "America/New_York",
@@ -40,6 +48,7 @@ test("calendar reads state each instant as the account zone's clock time and off
         recurrence: { seriesId: "series", originalStart: "2024-01-15T11:00:00-05:00" },
       },
       { start: "2024-01-15", end: "2024-01-16" },
+      { start: "2024-01-15T00:00:00.000Z", end: "2024-01-16T00:00:00.000Z" },
     ],
   });
 

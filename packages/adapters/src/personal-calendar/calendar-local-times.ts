@@ -1,6 +1,7 @@
 import type { CalendarOperation } from "@rakazo/contracts";
 import { CalendarResults } from "@rakazo/contracts";
 import { offsetDateTime } from "@rakazo/core";
+import { calendarOffsetRefusal } from "./personal-calendar.tool-definition.js";
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -12,17 +13,22 @@ export function calendarTimesIn(action: string, data: unknown, timeZone: string)
     const result = CalendarResults.list_calendar_events.parse(data);
     return {
       ...result,
-      events: result.events.map((event) => ({
-        ...event,
-        start: local(event.start),
-        end: local(event.end),
-        ...(event.recurrence?.originalStart && {
-          recurrence: {
-            ...event.recurrence,
-            originalStart: local(event.recurrence.originalStart),
-          },
-        }),
-      })),
+      // An all-day event is a date, even when a provider could only give its UTC boundaries.
+      events: result.events.map((event) =>
+        event.allDay
+          ? event
+          : {
+              ...event,
+              start: local(event.start),
+              end: local(event.end),
+              ...(event.recurrence?.originalStart && {
+                recurrence: {
+                  ...event.recurrence,
+                  originalStart: local(event.recurrence.originalStart),
+                },
+              }),
+            },
+      ),
     };
   }
   if (action === "list_reminders") {
@@ -47,7 +53,7 @@ function offsetError(field: string, value: string, timeZone: string) {
   const actual = local.slice(-6);
   const sent = written[2] ? `${written[2]}${written[3]}:${written[4]}` : "+00:00";
   if (sent.replace("-00:00", "+00:00") === actual) return undefined;
-  return `${field} is written with offset ${sent}, but that moment is ${local} in ${timeZone}. Nothing was saved. Send the local clock time you mean with the offset ${timeZone} has then.`;
+  return calendarOffsetRefusal(field, sent, local, timeZone);
 }
 
 /** Why a calendar write is refused: a time whose offset is not the one its zone has then. */
