@@ -5,6 +5,7 @@ const RESPONSE_BLOCK_KINDS = new Set<string>([
   "card",
   "chart",
   "products",
+  "dining",
   "app",
   "ask",
   "choice",
