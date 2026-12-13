@@ -765,7 +765,7 @@ export function BotSettings({
                 id={`${ids}-own-computer`}
                 label={<Trans>Own computer</Trans>}
                 checked={computerMode === "dedicated"}
-                disabled={saving || !canEdit}
+                disabled={saving || !canEdit || bot.access === "selected"}
                 onChange={(checked) => setComputerMode(checked ? "dedicated" : "team")}
               />
               {/* Read only once the settings are open: listing versions reads object storage. */}

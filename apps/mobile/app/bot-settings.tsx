@@ -679,7 +679,7 @@ function BotSettings() {
               <SettingsSwitch
                 label={t`Own computer`}
                 value={computerMode === "dedicated"}
-                disabled={!canEdit}
+                disabled={!canEdit || bot?.access === "selected"}
                 onChange={(value) => setComputerMode(value ? "dedicated" : "team")}
               />
               {computerMaintenanceRows}
