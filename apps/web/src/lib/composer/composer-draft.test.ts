@@ -9,6 +9,7 @@ import {
   composerDraftStorageKey,
   composerHoldsUnsavedWork,
   forwardComposerOffers,
+  keepComposerRetryNonce,
   offerComposerText,
   readComposerDraft,
   readComposerDraftBindings,
@@ -141,6 +142,28 @@ describe("composer drafts", () => {
       expect(readComposerRetryNonce("rewrite", blocked)).toBeNull();
     } finally {
       writeComposerDraft("rewrite", "", storage);
+    }
+  });
+
+  it("keeps a retry key only for the same memory draft, including its mentions", () => {
+    const storage = memoryStorage();
+    storage.setItem = () => {
+      throw new Error("full");
+    };
+    vi.stubGlobal("localStorage", storage);
+    try {
+      const sent = beginComposerDraftSubmission("retry", "@Bob");
+      settleComposerDraftSubmission("retry", sent, false);
+      keepComposerRetryNonce("retry", sent, "first");
+      expect(readComposerRetryNonce("retry")).toBe("first");
+      writeComposerDraft("retry", "@Bob", storage, [
+        { start: 0, end: 4, mention: { kind: "bot", id: "1", name: "Bob" } },
+      ]);
+      keepComposerRetryNonce("retry", sent, "first");
+      expect(readComposerRetryNonce("retry")).toBeNull();
+    } finally {
+      writeComposerDraft("retry", "", storage);
+      vi.unstubAllGlobals();
     }
   });
 

@@ -27,11 +27,10 @@ type ComposerDraftSubmission = {
   text: string;
   bindingRecord: string | null;
   appended?: string;
+  memory?: MemoryDraft;
 };
-const unsavedDrafts = new Map<
-  string,
-  { text: string; bindings: readonly ComposerMentionBinding[] }
->();
+type MemoryDraft = { text: string; bindings: readonly ComposerMentionBinding[]; nonce?: string };
+const unsavedDrafts = new Map<string, MemoryDraft>();
 const pendingSubmissions = new Map<string, ComposerDraftSubmission>();
 const acceptedListeners = new Map<string, Set<(text: string) => void>>();
 const replacedDrafts = createKeyedListeners<string>();
@@ -89,6 +88,7 @@ export function beginComposerDraftSubmission(
   const submission = {
     text,
     bindingRecord: readBindingRecord(threadKey),
+    memory: unsavedDrafts.get(threadKey),
   };
   pendingSubmissions.set(threadKey, submission);
   return submission;
@@ -133,8 +133,13 @@ export function keepComposerRetryNonce(
   submission: ComposerDraftSubmission,
   nonce: string,
 ): void {
+  // Each edit replaces the object, even when only a mention changed.
+  const memory = unsavedDrafts.get(threadKey);
+  if (memory || submission.memory) {
+    if (memory && memory === submission.memory) memory.nonce = nonce;
+    return;
+  }
   if (
-    !unsavedDrafts.has(threadKey) &&
     readComposerDraft(threadKey) === submission.text &&
     readBindingRecord(threadKey) === submission.bindingRecord
   )
@@ -155,12 +160,12 @@ export function setComposerUnsavedWork(work: { sending: boolean; attachments: bo
 
 /** A pending send, attachments or a draft that could not be saved. */
 export function composerHoldsUnsavedWork(): boolean {
-  return composerHoldsWorkInFlight() || attachmentWork || unsavedDrafts.size > 0;
+  return composerBlocksRequiredReload() || attachmentWork;
 }
 
-/** A send waiting for its answer. Unlike picked attachments, it finishes on its own. */
-export function composerHoldsWorkInFlight(): boolean {
-  return pendingSubmissions.size > 0 || sendingWork;
+/** A refused build can still save a draft locally while a send waits for its answer. */
+export function composerBlocksRequiredReload(): boolean {
+  return pendingSubmissions.size > 0 || sendingWork || unsavedDrafts.size > 0;
 }
 
 /** Unsaved composer work, or saved text in any composer that has not been sent. */
@@ -179,16 +184,31 @@ export function hasUnsentComposerDraft(storage: Storage | null = null): boolean 
   return false;
 }
 
+// The microphone has one recording at a time. Its result can outlive the composer.
+let recording: { key: string } | undefined;
+export function beginDraftDictation(key: string) {
+  const current = { key };
+  recording = current;
+  return () => recording === current;
+}
+
 /** A deleted chat no longer has an in-memory draft to protect from a reload. */
 export function forgetUnsavedDrafts(target: Parameters<typeof composerDraftKey>[0]): void {
   const chat = composerDraftKey(target);
+  const belongs = (key: string) => key === chat || key.startsWith(`${chat}:`);
+  if (recording && belongs(recording.key)) recording = undefined;
+  for (const key of pendingSubmissions.keys()) {
+    if (belongs(key)) pendingSubmissions.delete(key);
+  }
   for (const key of unsavedDrafts.keys()) {
-    if (key === chat || legacyBotDraftKey(key) === chat) unsavedDrafts.delete(key);
+    if (belongs(key)) unsavedDrafts.delete(key);
   }
 }
 
 /** Signing out leaves no saved draft, its mentions or its retry nonce for whoever uses this browser next. */
 export function clearComposerDrafts(): void {
+  recording = undefined;
+  pendingSubmissions.clear();
   unsavedDrafts.clear();
   try {
     const keys = Array.from({ length: localStorage.length }, (_, index) => localStorage.key(index));
@@ -278,7 +298,9 @@ export function readComposerRetryNonce(
   threadKey: string,
   storage: DraftStorage | null = getLocalStorage(),
 ): string | null {
-  if (!storage || !threadKey || unsavedDrafts.has(threadKey)) return null;
+  const memory = unsavedDrafts.get(threadKey);
+  if (memory) return memory.nonce ?? null;
+  if (!storage || !threadKey) return null;
   try {
     migrateLegacyBotDraft(threadKey, storage);
     return storage.getItem(composerNonceStorageKey(threadKey));
@@ -293,7 +315,9 @@ export function writeComposerRetryNonce(
   nonce: string | null,
   storage: DraftStorage | null = getLocalStorage(),
 ): void {
-  if (!storage || !threadKey) return;
+  const memory = unsavedDrafts.get(threadKey);
+  if (memory) memory.nonce = nonce ?? undefined;
+  if (!storage || !threadKey || (memory && nonce)) return;
   try {
     if (nonce === null) storage.removeItem(composerNonceStorageKey(threadKey));
     else storage.setItem(composerNonceStorageKey(threadKey), nonce);

@@ -7,8 +7,8 @@ import {
 import { toast } from "@rakazo/ui-web";
 import { voiceWorkInProgress } from "../calls/call-activity";
 import {
+  composerBlocksRequiredReload,
   composerHoldsUnsavedWork,
-  composerHoldsWorkInFlight,
   hasUnsentComposerDraft,
 } from "../composer/composer-draft";
 import { onRpcResponse } from "../query/rpc";
@@ -53,11 +53,8 @@ export type ClientUpdateDeps = {
   reload: () => boolean;
   /** Work a reload would lose at any moment: a call, a send in flight, attachments in memory. */
   holdsUnsavedWork: () => boolean;
-  /**
-   * The part of it that finishes on its own: a call or a send in flight. A refused build waits only
-   * for this, since the server rejects the requests that would send attachments.
-   */
-  holdsWorkInFlight: () => boolean;
+  /** Protect calls, pending sends and unsaved drafts. A refused build cannot send attachments. */
+  blocksRequiredReload: () => boolean;
   /** A refused build is waiting on work: let the user reload now instead. */
   offerReload: () => void;
   /** Also saved-but-unsent text, which blocks only the idle reload. */
@@ -117,7 +114,7 @@ export function createClientUpdates(deps: ClientUpdateDeps) {
   };
   const safe = (moment: Moment): boolean => {
     if (moment === "hidden" && deps.document.visibilityState !== "hidden") return false;
-    const held = moment === "required" ? deps.holdsWorkInFlight() : deps.holdsUnsavedWork();
+    const held = moment === "required" ? deps.blocksRequiredReload() : deps.holdsUnsavedWork();
     if (editing() || held) return false;
     if (hasOpenDialog(deps.document)) {
       return false;
@@ -261,7 +258,7 @@ export function clientUpdates(): ReturnType<typeof createClientUpdates> {
     },
     reload: recoveryReload,
     holdsUnsavedWork: () => voiceWorkInProgress() || composerHoldsUnsavedWork(),
-    holdsWorkInFlight: () => voiceWorkInProgress() || composerHoldsWorkInFlight(),
+    blocksRequiredReload: () => voiceWorkInProgress() || composerBlocksRequiredReload(),
     offerReload: () =>
       toast(t`Update required`, {
         id: "client-update-required",

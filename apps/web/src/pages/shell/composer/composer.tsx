@@ -259,6 +259,7 @@ const ComposerBody = memo(function Composer({
   const hasExtras = selectedSkill !== null || pendingAttachments.length > 0;
   const hasDraft = draft.trim().length > 0 || hasExtras;
   const talk = useHoldToTalk({
+    draftKey,
     hasDraft,
     transcribe: dictationTranscribe,
     disabled: disabled || onCall || !phoneCallsEnabled,
