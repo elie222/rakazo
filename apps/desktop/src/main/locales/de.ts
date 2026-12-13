@@ -71,6 +71,9 @@ export const DE_MESSAGES: Record<string, string> = {
   "Could not reach the update server.": "Der Update-Server ist nicht erreichbar.",
   "Allow local computer access?": "Zugriff auf den lokalen Computer erlauben?",
   "Allow bots to use this computer?": "Bots die Nutzung dieses Computers erlauben?",
+  "Let a bot browse through this computer?":
+    "Einem Bot erlauben, über diesen Computer im Web zu surfen?",
+  "Approved sites": "Zugelassene Websites",
   Cancel: "Abbrechen",
   Allow: "Erlauben",
   "Bots on {host} can run commands, read and change files, and launch apps with your account’s permissions. You can revoke access in Settings.":
@@ -189,6 +192,8 @@ export const DE_MESSAGES: Record<string, string> = {
     "Die Rakazo-Dienste wurden nicht gestartet. Sieh dir die Ausgabe unten an und versuche es erneut.",
   "The stack started but the web app did not answer. Retry, and check the output below.":
     "Der Stack wurde gestartet, aber die Web-App hat nicht geantwortet. Versuche es erneut und sieh dir die Ausgabe unten an.",
+  "Check that the desktop stack’s .env file is readable and no larger than 4 MiB, then retry.":
+    "Prüfe, ob die .env-Datei des lokalen Desktop-Stacks lesbar und höchstens 4 MiB groß ist. Versuche es dann erneut.",
   "Could not prepare the local stack. Retry.":
     "Der lokale Stack konnte nicht vorbereitet werden. Versuche es erneut.",
   "Could not stop the local stack. Check that Docker is running, then try again.":

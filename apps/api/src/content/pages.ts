@@ -54,22 +54,24 @@ type PageDeps = {
   events?: ThreadEvents;
 };
 
-const summarySelect = {
-  id: true,
-  title: true,
-  botId: true,
-  groupId: true,
-  visibility: true,
-  currentVersion: true,
-  pinnedAt: true,
-  chatUpdates: true,
-  icon: true,
-  iconColor: true,
-  createdAt: true,
-  updatedAt: true,
-} satisfies Prisma.PageSelect;
+function summarySelect(userId: string) {
+  return {
+    id: true,
+    title: true,
+    botId: true,
+    groupId: true,
+    visibility: true,
+    currentVersion: true,
+    chatUpdates: true,
+    icon: true,
+    iconColor: true,
+    createdAt: true,
+    updatedAt: true,
+    sidebarPins: { where: { userId }, select: { id: true } },
+  } satisfies Prisma.PageSelect;
+}
 
-type SummaryRow = Prisma.PageGetPayload<{ select: typeof summarySelect }>;
+type SummaryRow = Prisma.PageGetPayload<{ select: ReturnType<typeof summarySelect> }>;
 
 function pageSummary(row: SummaryRow): PageSummary {
   return {
@@ -80,7 +82,7 @@ function pageSummary(row: SummaryRow): PageSummary {
     visibility:
       row.visibility === "link" || row.visibility === "people" ? row.visibility : "private",
     currentVersion: row.currentVersion,
-    pinned: row.pinnedAt !== null,
+    pinned: row.sidebarPins.length > 0,
     chatUpdates: row.chatUpdates,
     icon: row.icon,
     iconColor: PageIconColorSchema.safeParse(row.iconColor).data ?? null,
@@ -108,7 +110,7 @@ async function stillThere<T>(write: Promise<T>): Promise<T> {
 async function requirePage(prisma: PrismaClient, actor: Actor, pageId: string) {
   const row = await prisma.page.findFirst({
     where: { id: pageId, spaceId: actor.spaceId, userId: actor.userId },
-    select: { ...summarySelect, shareSecretId: true },
+    select: { ...summarySelect(actor.userId), shareSecretId: true },
   });
   if (!row) throw new IsolationError();
   return row;
@@ -129,43 +131,55 @@ export class PageListCursorError extends ClientError {
   }
 }
 
-type ListCursor = { pinnedAt: string | null; updatedAt: string; id: string };
+/** A cursor in the pinned section carries the pin it stopped at; otherwise the last unpinned page. */
+type PinCursor = { position: number; createdAt: string; id: string };
+type ListCursor = { pin?: PinCursor; updatedAt: string; id: string };
 
-function encodeCursor(row: SummaryRow): string {
-  const cursor: ListCursor = {
-    pinnedAt: row.pinnedAt?.toISOString() ?? null,
+function encodeCursor(row: SummaryRow, pin: PinCursor | undefined): string {
+  const cursor = {
+    // compat-shim(after v0.27.0): v0.27.0 reads a null pinnedAt as a cursor past the pinned pages.
+    ...(pin ? { pin } : { pinnedAt: null }),
     updatedAt: row.updatedAt.toISOString(),
     id: row.id,
   };
   return Buffer.from(JSON.stringify(cursor)).toString("base64url");
 }
 
+function validId(value: unknown): value is string {
+  return typeof value === "string" && !value.includes("\u0000");
+}
+
 function decodeCursor(value: string): ListCursor {
   try {
-    const parsed = JSON.parse(Buffer.from(value, "base64url").toString("utf8")) as ListCursor;
+    const parsed = JSON.parse(Buffer.from(value, "base64url").toString("utf8")) as ListCursor & {
+      pinnedAt?: unknown;
+    };
+    const pin = parsed.pin;
     const valid =
-      typeof parsed.id === "string" &&
-      !parsed.id.includes("\u0000") &&
+      // compat-shim(after v0.27.0): a v0.27.0 cursor inside the pinned section has no pin to resume from.
+      (parsed.pinnedAt === undefined || parsed.pinnedAt === null) &&
+      validId(parsed.id) &&
       !Number.isNaN(Date.parse(parsed.updatedAt)) &&
-      (parsed.pinnedAt === null || !Number.isNaN(Date.parse(parsed.pinnedAt)));
-    if (valid) return parsed;
+      (pin === undefined ||
+        (Number.isFinite(pin.position) &&
+          !Number.isNaN(Date.parse(pin.createdAt)) &&
+          validId(pin.id)));
+    if (valid) return { ...(pin ? { pin } : {}), updatedAt: parsed.updatedAt, id: parsed.id };
   } catch {}
   throw new PageListCursorError();
 }
 
-/** Rows after the cursor in (pinned first by pin time, then newest update, then id) order. */
-function afterCursor(cursor: ListCursor): Prisma.PageWhereInput {
-  const updatedAt = new Date(cursor.updatedAt);
-  const sameUpdate: Prisma.PageWhereInput = {
-    OR: [{ updatedAt: { lt: updatedAt } }, { updatedAt, id: { lt: cursor.id } }],
-  };
-  if (cursor.pinnedAt === null) return { pinnedAt: null, ...sameUpdate };
-  const pinnedAt = new Date(cursor.pinnedAt);
-  return {
-    OR: [{ pinnedAt: null }, { pinnedAt: { lt: pinnedAt } }, { pinnedAt, ...sameUpdate }],
-  };
+/** Pins after the cursor in sidebar order: position, then pin time, then id. */
+function afterPin(pin: PinCursor): Prisma.SidebarPinWhereInput[] {
+  const createdAt = new Date(pin.createdAt);
+  return [
+    { position: { gt: pin.position } },
+    { position: pin.position, createdAt: { gt: createdAt } },
+    { position: pin.position, createdAt, id: { gt: pin.id } },
+  ];
 }
 
+/** Pinned pages first in sidebar order, then the rest by newest update, then id. */
 export async function listPages(
   prisma: PrismaClient,
   actor: Actor,
@@ -175,27 +189,55 @@ export async function listPages(
   const cursor = input.cursor ? decodeCursor(input.cursor) : undefined;
   // Postgres stores no NUL byte in text, so a title filter containing one matches no page.
   if (input.query?.includes("\u0000")) return { items: [], nextCursor: null };
+  const select = summarySelect(actor.userId);
   const where: Prisma.PageWhereInput = {
     spaceId: actor.spaceId,
     userId: actor.userId,
     ...(input.groupId ? { groupId: input.groupId } : {}),
     ...(input.botId ? { botId: input.botId, ...(input.groupId ? {} : { groupId: null }) } : {}),
-    ...(cursor ? { AND: [afterCursor(cursor)] } : {}),
     ...(input.query
       ? { title: { contains: escapeSearchWildcards(input.query), mode: "insensitive" } }
       : {}),
   };
-  const rows = await prisma.page.findMany({
-    where,
-    select: summarySelect,
-    orderBy: [{ pinnedAt: { sort: "desc", nulls: "last" } }, { updatedAt: "desc" }, { id: "desc" }],
-    take: limit + 1,
-  });
+  const rows: Array<{ page: SummaryRow; pin?: PinCursor }> = [];
+  if (!cursor || cursor.pin) {
+    const pins = await prisma.sidebarPin.findMany({
+      where: {
+        spaceId: actor.spaceId,
+        userId: actor.userId,
+        page: where,
+        ...(cursor?.pin ? { OR: afterPin(cursor.pin) } : {}),
+      },
+      select: { id: true, position: true, createdAt: true, page: { select } },
+      orderBy: [{ position: "asc" }, { createdAt: "asc" }, { id: "asc" }],
+      take: limit + 1,
+    });
+    for (const { id, position, createdAt, page } of pins)
+      if (page) rows.push({ page, pin: { position, createdAt: createdAt.toISOString(), id } });
+  }
+  if (rows.length <= limit) {
+    const after = cursor && !cursor.pin ? new Date(cursor.updatedAt) : undefined;
+    const unpinned = await prisma.page.findMany({
+      where: {
+        ...where,
+        sidebarPins: { none: { userId: actor.userId } },
+        // A page unpinned since the pinned read is already listed above.
+        ...(rows.length ? { id: { notIn: rows.map((row) => row.page.id) } } : {}),
+        ...(cursor && after
+          ? { OR: [{ updatedAt: { lt: after } }, { updatedAt: after, id: { lt: cursor.id } }] }
+          : {}),
+      },
+      select,
+      orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
+      take: limit + 1 - rows.length,
+    });
+    for (const page of unpinned) rows.push({ page });
+  }
   const page = rows.slice(0, limit);
   const last = page.at(-1);
   return {
-    items: page.map(pageSummary),
-    nextCursor: rows.length > limit && last ? encodeCursor(last) : null,
+    items: page.map((row) => pageSummary(row.page)),
+    nextCursor: rows.length > limit && last ? encodeCursor(last.page, last.pin) : null,
   };
 }
 
@@ -275,7 +317,7 @@ export async function renamePage(
       prisma.page.update({
         where: { id: pageId },
         data: { title, updatedAt: new Date() },
-        select: summarySelect,
+        select: summarySelect(actor.userId),
       }),
     ),
   );
@@ -291,66 +333,55 @@ export async function pinPage(
   events?: ThreadEvents,
 ) {
   await requirePage(prisma, actor, pageId);
-  const {
-    page: nextPage,
-    pageChanged,
-    pinsChanged,
-  } = await stillThere(
+  const { page, pinsChanged } = await stillThere(
     prisma.$transaction(async (tx) => {
+      // Lock the page before its pins, in the same order as pinSidebarPage, so overlapping pins wait.
+      await tx.$queryRaw`SELECT "id" FROM "pages" WHERE "id" = ${pageId} FOR UPDATE`;
       const current = await tx.page.findUniqueOrThrow({
         where: { id: pageId },
-        select: summarySelect,
+        select: summarySelect(actor.userId),
       });
-      const needsPageUpdate = (current.pinnedAt !== null) !== pinned;
-      const savedPage = needsPageUpdate
-        ? await tx.page.update({
-            where: { id: pageId },
-            data: { pinnedAt: pinned ? new Date() : null },
-            select: summarySelect,
-          })
-        : current;
-      let pinMutated = false;
-      if (pinned) {
-        const existing = await tx.sidebarPin.findUnique({
-          where: { userId_pageId: { userId: actor.userId, pageId } },
-          select: { id: true },
+      let changed = false;
+      if (pinned && current.sidebarPins.length === 0) {
+        const count = await tx.sidebarPin.count({
+          where: { spaceId: actor.spaceId, userId: actor.userId },
         });
-        if (!existing) {
-          const count = await tx.sidebarPin.count({
-            where: { spaceId: actor.spaceId, userId: actor.userId },
-          });
-          if (count >= MAX_SIDEBAR_PINS) {
-            throw new SidebarPinLimitError();
-          }
-          const last = await tx.sidebarPin.findFirst({
-            where: { spaceId: actor.spaceId, userId: actor.userId },
-            orderBy: { position: "desc" },
-            select: { position: true },
-          });
-          await tx.sidebarPin.create({
-            data: {
-              spaceId: actor.spaceId,
-              userId: actor.userId,
-              pageId,
-              position: (last?.position ?? 0) + 1024,
-            },
-          });
-          pinMutated = true;
+        if (count >= MAX_SIDEBAR_PINS) {
+          throw new SidebarPinLimitError();
         }
-      } else {
+        const last = await tx.sidebarPin.findFirst({
+          where: { spaceId: actor.spaceId, userId: actor.userId },
+          orderBy: { position: "desc" },
+          select: { position: true },
+        });
+        await tx.sidebarPin.create({
+          data: {
+            spaceId: actor.spaceId,
+            userId: actor.userId,
+            pageId,
+            position: (last?.position ?? 0) + 1024,
+          },
+        });
+        changed = true;
+      } else if (!pinned) {
         const deleted = await tx.sidebarPin.deleteMany({
           where: { spaceId: actor.spaceId, userId: actor.userId, pageId },
         });
-        pinMutated = deleted.count > 0;
+        changed = deleted.count > 0;
       }
-      return { page: savedPage, pageChanged: needsPageUpdate, pinsChanged: pinMutated };
+      // compat-shim(after v0.27.0): v0.27.0 reads pinned pages from Page.pinnedAt.
+      const repaired = await tx.page.updateMany({
+        where: { id: pageId, pinnedAt: pinned ? null : { not: null } },
+        data: { pinnedAt: pinned ? new Date() : null },
+      });
+      return { page: current, pinsChanged: changed || repaired.count > 0 };
     }),
   );
-  if (events) {
-    if (pageChanged) await signalPage(prisma, events, pageId);
-    if (pinsChanged) await events.publishSpaceChange?.(actor.spaceId, "pins");
+  if (events && pinsChanged) {
+    await signalPage(prisma, events, pageId);
+    await events.publishSpaceChange?.(actor.spaceId, "pins");
   }
-  return pageSummary(nextPage);
+  return { ...pageSummary(page), pinned };
 }
 
 export async function setPageChatUpdates(
@@ -364,7 +395,11 @@ export async function setPageChatUpdates(
   if (row.chatUpdates === chatUpdates) return pageSummary(row);
   const updated = pageSummary(
     await stillThere(
-      prisma.page.update({ where: { id: pageId }, data: { chatUpdates }, select: summarySelect }),
+      prisma.page.update({
+        where: { id: pageId },
+        data: { chatUpdates },
+        select: summarySelect(actor.userId),
+      }),
     ),
   );
   // Other tabs and devices label the menu item from their list row, so they read it again.

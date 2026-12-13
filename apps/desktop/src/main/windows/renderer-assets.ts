@@ -59,6 +59,7 @@ export function immutableRendererAsset(file: string) {
 
 /** The headers the web server would send, including its CSP, since this replaces that server. */
 export function bundledRendererHeaders(file: string, requestUrl: string): Headers {
+  const { pathname } = new URL(requestUrl);
   const headers = new Headers({
     "cache-control": immutableRendererAsset(file)
       ? "public, max-age=31536000, immutable"
@@ -66,13 +67,8 @@ export function bundledRendererHeaders(file: string, requestUrl: string): Header
     "content-type": contentType(file),
     "x-content-type-options": "nosniff",
   });
-  if (new URL(requestUrl).pathname !== COMPUTER_SCREEN_RUNTIME_PATH)
-    headers.set("x-frame-options", "SAMEORIGIN");
-  const policy = contentSecurityPolicyFor(
-    new URL(requestUrl).pathname,
-    undefined,
-    wuyingScreenPolicy,
-  );
+  if (pathname !== COMPUTER_SCREEN_RUNTIME_PATH) headers.set("x-frame-options", "SAMEORIGIN");
+  const policy = contentSecurityPolicyFor(pathname, undefined, wuyingScreenPolicy);
   if (policy) {
     headers.set("content-security-policy", policy);
     // Reports go to /api on this origin, which is forwarded to the API like every other call.

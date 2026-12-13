@@ -13,7 +13,7 @@
   },
   "dependencies": {
     "@babel/core": "7.29.13",
-    "@better-auth/passkey": "1.7.28",
+    "@better-auth/passkey": "1.7.30",
     "@lingui/babel-plugin-lingui-macro": "6.12.0",
     "@lingui/conf": "6.12.0",
     "@lingui/core": "6.12.0",
@@ -41,7 +41,7 @@
     "@ui-sdk/core": "0.1.0-beta.24",
     "@ui-sdk/react": "0.1.0-beta.24",
     "@vitejs/plugin-react": "6.2.1",
-    "better-auth": "1.7.28",
+    "better-auth": "1.7.30",
     "lucide-react": "1.70.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",

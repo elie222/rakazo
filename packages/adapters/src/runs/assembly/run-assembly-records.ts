@@ -1,4 +1,4 @@
-import type { SemanticMemoryProvider } from "@rakazo/adapter-kit";
+import type { AgentRunModel, SemanticMemoryProvider } from "@rakazo/adapter-kit";
 import {
   commandVariableName,
   hasLab,
@@ -24,9 +24,9 @@ import { bestEffort } from "@rakazo/logging";
 import { cloudAgentForActor } from "../../cloud-agents/cloud-agent-service.js";
 import { screenLeaseIdForRun } from "../../computers/computer-lifecycle.js";
 import {
-  computerCheckpointResolver,
   isLostPinnedModel,
   PINNED_COMPUTER_MODEL_LOST_RUN_ERROR,
+  turnCheckpointModelResolver,
 } from "../../computers/computer-model-settings.js";
 import { privateChatComputer } from "../../computers/member-computers.js";
 import { formatAgentEnvironmentInstruction } from "../../computers/sandbox/agent-environment.prompt.js";
@@ -52,7 +52,10 @@ import {
 } from "../../providers/integration/composio/composio-connector.js";
 import { routineRunUsesOwnerComputer } from "../../routines/routine-owner-computer.js";
 import { LEGACY_HISTORY_WINDOW_SIZE } from "../../runtime/context/history-compaction.js";
-import { restoreComputerModels } from "../../runtime/pi/tools/pi-runtime-computer-mode.js";
+import {
+  restoreComputerModels,
+  restoreTurnModel,
+} from "../../runtime/pi/tools/pi-runtime-computer-mode.js";
 import {
   loadCommandVariables,
   loadLoginPasswordRedactions,
@@ -68,14 +71,12 @@ import {
   RunOriginUnauthorizedError,
 } from "../lifecycle/run-origin.js";
 import { runReplaysToolHistory } from "../turn/tool-step-calls.js";
-import { restoreTurnCheckpoint } from "../turn/turn-checkpoint.js";
 import type { HistoryReach } from "./run-instructions.prompt.js";
 
 export async function loadSavedTurn(services: RunExecutorServices, hold: RunHold) {
   const { resolveConnectedModel } = services;
   const { deps, run, secrets: runSecrets } = hold;
-  // A saved computer turn owns both identities. Resolve them before consulting
-  // today's main selection, whose connection may have changed while paused.
+  // The checkpoint can pin accounts independently of the current model settings.
   let saved: Awaited<ReturnType<typeof loadRunTurnState>> | undefined;
   let checkpointLoadError: Error | undefined;
   try {
@@ -101,27 +102,27 @@ export async function loadSavedTurn(services: RunExecutorServices, hold: RunHold
       connectionId,
     );
   const checkpointIdentity = { provider: run.modelProvider ?? "", id: run.modelId ?? "" };
-  const checkpointModelResolver = computerCheckpointResolver(
+  const checkpointModelResolver = turnCheckpointModelResolver(
     turnCheckpoint,
     checkpointIdentity,
     resolveCheckpointModel,
   );
-  const savedComputerMode = checkpointModelResolver
-    ? restoreTurnCheckpoint(turnCheckpoint!, checkpointIdentity).computerMode
-    : undefined;
-  let pinnedComputerModels: Awaited<ReturnType<typeof restoreComputerModels>> | undefined;
-  let pinnedComputerFailure: string | undefined;
-  if (savedComputerMode) {
+  const { computerMode: savedComputerMode, backupModel: savedBackup } =
+    checkpointModelResolver?.checkpoint ?? {};
+  let pinnedTurnModels: { main: AgentRunModel; computer?: AgentRunModel } | undefined;
+  let pinnedTurnFailure: string | undefined;
+  if (savedComputerMode || savedBackup) {
     try {
-      pinnedComputerModels = await restoreComputerModels(
-        { resolveFallbackModel: checkpointModelResolver },
-        savedComputerMode,
-      );
+      const resolver = { resolveFallbackModel: checkpointModelResolver };
+      if (savedComputerMode)
+        pinnedTurnModels = await restoreComputerModels(resolver, savedComputerMode);
+      else if (savedBackup)
+        pinnedTurnModels = { main: await restoreTurnModel(resolver, savedBackup) };
     } catch (error) {
       const unlisted = error instanceof Error && error.message === UNKNOWN_PROVIDER_MODEL;
       // A paused turn whose model or account is gone cannot resume; retrying will not help.
       if (isLostPinnedModel(error))
-        pinnedComputerFailure = unlisted
+        pinnedTurnFailure = unlisted
           ? new PausedTurnModelUnlistedError().message
           : PINNED_COMPUTER_MODEL_LOST_RUN_ERROR;
       // A failed catalog read reports this too, so setup tries again before giving up.
@@ -137,8 +138,8 @@ export async function loadSavedTurn(services: RunExecutorServices, hold: RunHold
     resolveCheckpointModel,
     checkpointModelResolver,
     savedComputerMode,
-    pinnedComputerModels,
-    pinnedComputerFailure,
+    pinnedTurnModels,
+    pinnedTurnFailure,
   };
 }
 
@@ -188,7 +189,7 @@ export async function loadRunRecords(
 ) {
   const { contextStrategy, credentialProxy } = services;
   const { deps, run, secrets: runSecrets } = hold;
-  const { pinnedComputerModels } = parts.saved;
+  const { pinnedTurnModels } = parts.saved;
   const origin = await loadRunOrigin(deps.prisma, run);
   if (isDelegatedRun(run.trigger) && run.delegatedFromRunId && !origin)
     throw new RunOriginUnauthorizedError();
@@ -302,7 +303,7 @@ export async function loadRunRecords(
         },
       }),
     ),
-    pinnedComputerModels ? Promise.resolve(null) : resolveMemberMainModel(deps, run),
+    pinnedTurnModels ? Promise.resolve(null) : resolveMemberMainModel(deps, run),
     deps.prisma.deploymentSettings.findUnique({
       where: { id: "default" },
     }),
@@ -400,9 +401,9 @@ export async function loadRunRecords(
       }
     : ownChoice;
   const hasModelOverride = Boolean(modelChoice.modelProvider && modelChoice.modelId);
-  const overrideCredential =
-    !pinnedComputerModels && hasModelOverride && modelChoice.modelProvider
-      ? await findConnectedModelCredential(
+  const [overrideCredential, privateMemberUserId] = await Promise.all([
+    !pinnedTurnModels && hasModelOverride && modelChoice.modelProvider
+      ? findConnectedModelCredential(
           deps.prisma,
           deps.secretStore,
           run,
@@ -410,8 +411,9 @@ export async function loadRunRecords(
           modelChoice.modelId,
           { preferredCredentialId: modelChoice.modelCredentialId },
         )
-      : null;
-  const privateMemberUserId = await privateMemberOfRun(deps.prisma, run, thread);
+      : Promise.resolve(null),
+    privateMemberOfRun(deps.prisma, run, thread),
+  ]);
   const memberComputer = privateMemberUserId
     ? await privateChatComputer(deps.prisma, bot, privateMemberUserId)
     : undefined;
@@ -458,9 +460,9 @@ export async function loadRunRecords(
     // A saved turn can't switch models midway, so a lock set since it started ends it.
     lockedTurnError:
       policy.model &&
-      pinnedComputerModels &&
-      (pinnedComputerModels.main.provider !== policy.model.provider ||
-        pinnedComputerModels.main.id !== policy.model.modelId)
+      pinnedTurnModels &&
+      (pinnedTurnModels.main.provider !== policy.model.provider ||
+        pinnedTurnModels.main.id !== policy.model.modelId)
         ? new ModelLockedError().message
         : undefined,
     overrideCredential,

@@ -14,6 +14,7 @@ import {
   botModelKey,
   botModelState,
   DEFAULT_BOT_AVATAR_COLOR,
+  isServerUnreachable,
   MODEL_SEARCH_THRESHOLD,
 } from "@rakazo/core";
 import { localizeModelEntry } from "@rakazo/i18n/model-provider";
@@ -50,10 +51,12 @@ import type { MobileModel, MobileModelCredential } from "../lib/api/mobile-types
 import { errorText } from "../lib/api/user-error";
 import { botReadsIn, useBotSetting, useNotifyOnFinish } from "../lib/bots/bot-setting";
 import { CallKeyboardContext } from "../lib/calls/call-keyboard-context";
+import { loadSpeechRate, speechRate } from "../lib/calls/speech-rate-preference";
 import { COMPUTER_LIFECYCLE_TIMEOUT_MS } from "../lib/computers/computer";
 import { useDateLocale } from "../lib/i18n/i18n";
 import { useSideInsets } from "../lib/layout/side-insets";
 import { native, useMobileTokens } from "../lib/native/native";
+import { useScreenHeader } from "../lib/navigation/screen-header";
 import { formRead, rpcQuery, useSave } from "../lib/query/query";
 import { useScreenQuery } from "../lib/query/screen-query";
 import { notifyConversationCleared } from "../lib/thread/conversation-cleared";
@@ -113,7 +116,10 @@ function BotSettings() {
   const catalog = catalogQuery.data ?? NO_MODELS;
   const credentials = credentialsQuery.data ?? NO_CREDENTIALS;
   const modelMetaReady = Boolean(meQuery.data && catalogQuery.data && credentialsQuery.data);
-  const modelMetaFailure = meQuery.error ?? catalogQuery.error ?? credentialsQuery.error;
+  const modelMetaFailure =
+    [meQuery.error, catalogQuery.error, credentialsQuery.error].find(
+      (failure): failure is Error => Boolean(failure) && !isServerUnreachable(failure),
+    ) ?? null;
   const modelMetaError =
     modelMetaFailure && !modelMetaReady
       ? errorText(modelMetaFailure, t`Could not load model settings`)
@@ -314,13 +320,16 @@ function BotSettings() {
     try {
       // Native speech loads only when a voice is previewed, as in lib/voice.
       const Speech = await import("expo-speech");
+      // A sample never waits on storage; it plays at the speed this device already knows.
+      void loadSpeechRate();
+      const rate = speechRate();
       if (choice !== voiceChoice.current) return;
       await Speech.stop();
       if (choice !== voiceChoice.current) return;
       const sampleName = nameSetting.value.trim();
       Speech.speak(
         sampleName ? t`Hi, I'm ${ph({ name: sampleName })}.` : t`Hi, this is how I'll sound.`,
-        { voice: voice.identifier },
+        { voice: voice.identifier, rate },
       );
     } catch {
       // The choice is already saved. A sample that cannot play is not a failed save.
@@ -407,7 +416,12 @@ function BotSettings() {
       }
     },
     onSaved: () => router.back(),
-    onFailed: (failure) => setError(errorText(failure, t`Could not save bot`)),
+    onFailed: (failure) => {
+      const message = errorText(failure, t`Could not save bot`);
+      setError(message);
+      // Save sits in the header, so the form's message may be scrolled out of view.
+      Alert.alert(message);
+    },
     closesScreen: true,
   });
   const pending = saving.pending || restoring.pending;
@@ -446,6 +460,17 @@ function BotSettings() {
           (selectedModel?.modelId ?? null) !== (bot.modelId ?? null) ||
           (selectedModel?.credentialId ?? null) !== (bot.modelCredentialId ?? null) ||
           (thinkingLevel || null) !== (bot.thinkingLevel ?? null))));
+
+  useScreenHeader({
+    action: dirty
+      ? {
+          label: t`Save`,
+          disabled: !nameSetting.value.trim(),
+          busy: pending || settingsSaving,
+          onPress: save,
+        }
+      : null,
+  });
 
   const hasVoiceMenu = !voiceError && voices.length > 1;
   const voiceRowContent = (
@@ -867,14 +892,6 @@ function BotSettings() {
         ) : null}
         {shownError ? (
           <Text style={{ color: tokens.destructive, marginTop: 16 }}>{shownError}</Text>
-        ) : null}
-        {dirty ? (
-          <NativeActionButton
-            disabled={!nameSetting.value.trim() || pending || settingsSaving || !bot}
-            label={pending ? t`Saving…` : t`Save`}
-            onPress={save}
-            style={{ marginTop: 24 }}
-          />
         ) : null}
       </ScrollView>
       {avatarOpen ? (

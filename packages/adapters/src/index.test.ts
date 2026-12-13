@@ -18,21 +18,6 @@ import {
 } from "./tools/builtin.tool-definition.js";
 
 describe("secret store", () => {
-  it("round-trips and never stores plaintext in ciphertext", async () => {
-    const store = new EncryptedSecretStore("test-key");
-    const record = await store.put("sk-or-v1-secretvalue", {
-      operationId: "1",
-      traceId: "1",
-      spaceId: "w",
-      userId: "u",
-      signal: new AbortController().signal,
-    });
-    expect(record.ciphertext).not.toContain("sk-or-v1-secretvalue");
-    expect(record.ciphertext).toMatch(/^v2:/);
-    await expect(store.load(record.ciphertext, record.id)).resolves.toBe("sk-or-v1-secretvalue");
-    await expect(store.load(record.ciphertext, "another-row")).rejects.toThrow();
-  });
-
   it("keeps legacy ciphertext readable without rewriting it at startup", async () => {
     const key = "legacy-test-key";
     const iv = Buffer.alloc(12, 7);

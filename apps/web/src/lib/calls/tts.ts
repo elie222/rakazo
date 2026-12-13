@@ -6,11 +6,14 @@ import {
   readVoiceAudio,
   readVoiceError,
   requestDeadline,
+  toUtterances,
   VOICE_RESPONSE_TIMEOUT_MS,
   withAbort,
 } from "@rakazo/core";
 import { rpc, selectedSpaceId, withSpaceHeaders } from "../query/rpc.js";
 import { errorText, voiceAccountErrorText } from "../query/user-error.js";
+import { speakOnDevice } from "./device-voice.js";
+import { speechRate } from "./speech-rate-preference.js";
 
 import { ensureVoiceConsent, invalidateVoiceConsent } from "./voice-consent.js";
 
@@ -26,6 +29,7 @@ export interface SpeechSnapshot {
 
 interface SpeakOptions {
   callId?: string;
+  deviceVoice?: SpeechSynthesisVoice;
   spaceId?: string | null;
   /** Which copy of the voice settings to use; omitted means whichever applies in the space. */
   scope?: SettingsScope;
@@ -109,8 +113,20 @@ export class Speaker {
   }
 
   private element(): HTMLAudioElement {
-    this.audio ??= new Audio();
+    if (!this.audio) {
+      this.audio = new Audio();
+      // A speed picked while a clip plays applies to that clip at once.
+      speechRate.subscribe(() => this.applySpeechRate());
+    }
     return this.audio;
+  }
+
+  private applySpeechRate() {
+    if (!this.audio) return;
+    const rate = speechRate.get();
+    // Loading a new source resets the rate to the default one, so set both.
+    this.audio.defaultPlaybackRate = rate;
+    this.audio.playbackRate = rate;
   }
 
   private teardownAudio() {
@@ -177,17 +193,22 @@ export class Speaker {
 
   private newFeed(opts: SpeakOptions): SpeechFeed {
     const spaceId = opts.spaceId ?? selectedSpaceId();
-    return createSpeechFeed<Blob>({
-      prepare: (text, signal) => withAbort(this.prepare(text, opts, signal, spaceId), signal),
-      render: (utterance, signal) => this.render(utterance, opts, signal, spaceId),
-      play: async (blob, utterance, signal) => {
+    const voice = opts.deviceVoice;
+    return createSpeechFeed<Blob | SpeechSynthesisVoice>({
+      prepare: async (text, signal) =>
+        voice ? toUtterances(text) : withAbort(this.prepare(text, opts, signal, spaceId), signal),
+      render: async (utterance, signal) => voice ?? this.render(utterance, opts, signal, spaceId),
+      play: async (clip, utterance, signal) => {
         this.set({
           status: "speaking",
           botId: opts.botId,
           messageId: this.messageId,
           caption: utterance,
         });
-        const end = await this.play(blob, signal);
+        const end =
+          clip instanceof Blob
+            ? await this.play(clip, signal)
+            : await speakOnDevice(utterance, clip, signal);
         if (end === "failed" || end === "blocked") throw new PlaybackError(end === "blocked");
       },
     });
@@ -263,6 +284,7 @@ export class Speaker {
       const url = URL.createObjectURL(blob);
       const audio = this.element();
       audio.src = url;
+      this.applySpeechRate();
       this.objectUrl = url;
       let settled = false;
       const done = (end: PlaybackEnd) => {

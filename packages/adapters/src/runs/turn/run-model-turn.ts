@@ -287,6 +287,7 @@ function modelTurnRequest(
       provider: choice.provider,
       id: choice.modelId,
       connectionId: modelRoleConnectionId(choice),
+      thinkingLevel: choice.thinkingLevel,
     })),
     resolveFallbackModel:
       checkpointModelResolver || fallbackModelKeys.size

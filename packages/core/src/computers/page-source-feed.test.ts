@@ -82,6 +82,17 @@ describe("a live source's feed", () => {
     clock.at += 60_000;
     expect(feed.acts(60, false)).toBe(true);
   });
+
+  it("does not act on a tick while one of two overlapping reads is still in flight", () => {
+    const { clock, feed } = setup();
+    feed.begin(true);
+    feed.begin(true);
+    clock.at += 120_000;
+    feed.end();
+    expect(feed.acts(60, false)).toBe(false);
+    feed.end();
+    expect(feed.acts(60, false)).toBe(true);
+  });
 });
 
 describe("a page's live-source follower", () => {
@@ -113,5 +124,76 @@ describe("a page's live-source follower", () => {
     opened[0]!.end();
     await follower.read("sales", () => {});
     expect(opened).toHaveLength(2);
+  });
+
+  it("drops a tick reading that lands after the page is no longer current or stopped", async () => {
+    let current = true;
+    let onFrame: ((frame: { type: string; everySeconds?: number }) => void) | undefined;
+    const pending: Array<(reading: { value: number }) => void> = [];
+    const pushed: unknown[] = [];
+    const follower = createPageSourceFollower({
+      read: () => new Promise<{ value: number }>((resolve) => pending.push(resolve)),
+      follow: (_id, frame) => {
+        onFrame = frame;
+        return () => {};
+      },
+      current: () => current,
+      hidden: () => false,
+    });
+
+    const initial = follower.read("sales", (reading) => pushed.push(reading));
+    pending.shift()!({ value: 1 });
+    await initial;
+
+    onFrame!({ type: "tick", everySeconds: 0 });
+    expect(pending).toHaveLength(1);
+    current = false;
+    pending.shift()!({ value: 2 });
+    await Promise.resolve();
+    expect(pushed).toEqual([]);
+
+    current = true;
+    onFrame!({ type: "tick", everySeconds: 0 });
+    expect(pending).toHaveLength(1);
+    follower.stop();
+    pending.shift()!({ value: 3 });
+    await Promise.resolve();
+    expect(pushed).toEqual([]);
+  });
+
+  it("does not clear a newer terminal stop when an older stale tick settles", async () => {
+    const frames: Array<(frame: { type: string; everySeconds?: number }) => void> = [];
+    const pending: Array<(reading: { value?: number; error?: string }) => void> = [];
+    const pushed: unknown[] = [];
+    const follower = createPageSourceFollower({
+      read: () =>
+        new Promise<{ value?: number; error?: string }>((resolve) => pending.push(resolve)),
+      follow: (_id, frame) => {
+        frames.push(frame);
+        return () => {};
+      },
+      current: () => true,
+      hidden: () => false,
+    });
+
+    const first = follower.read("sales", (reading) => pushed.push(reading));
+    pending.shift()!({ value: 1 });
+    await first;
+
+    // Start a tick on generation 0, then stop and restart with a terminal error.
+    frames[0]!({ type: "tick", everySeconds: 0 });
+    const staleTick = pending.shift()!;
+    follower.stop();
+
+    const restarted = follower.read("sales", (reading) => pushed.push(reading));
+    pending.shift()!({ error: "not_connected" });
+    await restarted;
+
+    // Resolving the old stale tick must not clear the terminal stop from the newer read.
+    staleTick({ value: 2 });
+    await Promise.resolve();
+    frames[1]!({ type: "tick", everySeconds: 0 });
+    expect(pending).toHaveLength(0);
+    expect(pushed).toEqual([]);
   });
 });

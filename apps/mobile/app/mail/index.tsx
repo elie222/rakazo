@@ -1,10 +1,9 @@
 import { useLingui } from "@lingui/react/macro";
 import type { MailFolderView, MailThreadSummaryDto } from "@rakazo/contracts";
 import { MAIL_FOLDERS } from "@rakazo/contracts";
-import { Stack, useIsFocused } from "expo-router";
+import { Stack, useIsFocused, useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
-  ActivityIndicator,
   Alert,
   FlatList,
   Pressable,
@@ -19,14 +18,17 @@ import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { HeaderFilterMenuFallback } from "../../components/native/header-filter-menu";
 import { NativeActionButton } from "../../components/native/native-action-button";
+import { EmptyState } from "../../components/ui/empty-state";
 import { LoadFailure } from "../../components/ui/load-failure";
+import { LoadingIndicator } from "../../components/ui/loading-indicator";
 import { useSpaceChanges } from "../../lib/api/roster-signals";
 import { errorText } from "../../lib/api/user-error";
 import { useSideInsets } from "../../lib/layout/side-insets";
-import { native, useThemedStyles } from "../../lib/native/native";
+import { presentMessageActionSheet } from "../../lib/messages/message-action-sheet";
+import { native, useResolvedAppearance, useThemedStyles } from "../../lib/native/native";
 import { iosAtLeast } from "../../lib/native/native-controls";
 import { useScreenHeader } from "../../lib/navigation/screen-header";
-import { refreshRpcQueries, rpcQuery, useSave } from "../../lib/query/query";
+import { accountRpcQuery, refreshRpcQueries, rpcQuery, useSave } from "../../lib/query/query";
 import { useScreenQuery } from "../../lib/query/screen-query";
 import { useBackToSettings } from "../../lib/settings/back-to-settings";
 
@@ -47,6 +49,8 @@ function formatMailTime(iso: string): string {
 export default function MailScreen() {
   useBackToSettings();
   const { t } = useLingui();
+  const router = useRouter();
+  const colorScheme = useResolvedAppearance();
   const styles = useThemedStyles(createStyles);
   const sideInsets = useSideInsets();
   const insets = useSafeAreaInsets();
@@ -64,6 +68,32 @@ export default function MailScreen() {
   const mailboxesRead = rpcQuery("mail/mailboxes");
   const mailboxesQuery = useScreenQuery(mailboxesRead);
   const mailboxes = mailboxesQuery.data ?? [];
+  const noMailboxes = mailboxesQuery.isSuccess && mailboxes.length === 0;
+  const botsQuery = useScreenQuery(rpcQuery("bots/list"), {
+    enabled: noMailboxes,
+    onForeground: false,
+  });
+  const meQuery = useScreenQuery(accountRpcQuery("me"), {
+    enabled: noMailboxes,
+    onForeground: false,
+  });
+  const emailAddressesQuery = useScreenQuery(rpcQuery("bots/emailAddresses"), {
+    enabled: noMailboxes,
+    onForeground: false,
+  });
+  const activeBots = useMemo(
+    () => (botsQuery.data ?? []).filter((bot) => !bot.archivedAt),
+    [botsQuery.data],
+  );
+  const claimableBots = useMemo(
+    () =>
+      activeBots.filter(
+        (bot) =>
+          !bot.ownerId || (Boolean(meQuery.data?.userId) && bot.ownerId === meQuery.data?.userId),
+      ),
+    [activeBots, meQuery.data?.userId],
+  );
+  const emailDomain = emailAddressesQuery.data?.domain ?? null;
 
   const activeMailboxId = useMemo(() => {
     if (selectedMailboxId && mailboxes.some((m) => m.id === selectedMailboxId)) {
@@ -272,7 +302,7 @@ export default function MailScreen() {
   if (mailboxesQuery.isPending && !mailboxesQuery.data) {
     return (
       <View style={styles.center}>
-        <ActivityIndicator />
+        <LoadingIndicator />
       </View>
     );
   }
@@ -287,13 +317,50 @@ export default function MailScreen() {
   }
 
   if (mailboxes.length === 0) {
+    const emptyAction =
+      emailDomain && claimableBots.length > 0
+        ? {
+            label: t`Give a bot an email address`,
+            prominence: "primary" as const,
+            onPress: () => {
+              if (claimableBots.length === 1) {
+                router.push({
+                  pathname: "/bot-profile",
+                  params: { botId: claimableBots[0]!.id },
+                });
+                return;
+              }
+              presentMessageActionSheet({
+                title: t`Choose a bot`,
+                cancel: t`Cancel`,
+                more: t`More`,
+                colorScheme,
+                actions: claimableBots.map((bot) => ({
+                  text: bot.name,
+                  onPress: () =>
+                    router.push({ pathname: "/bot-profile", params: { botId: bot.id } }),
+                })),
+              });
+            },
+          }
+        : emailDomain && botsQuery.isSuccess && claimableBots.length === 0
+          ? {
+              label: t`Create a bot`,
+              prominence: "primary" as const,
+              onPress: () => router.push("/new-bot"),
+            }
+          : undefined;
     return (
-      <View style={[styles.center, sideInsets]}>
-        <Text style={styles.emptyTitle}>{t`No bot mailboxes yet`}</Text>
-        <Text style={styles.emptyDetail}>
-          {t`Give a bot an email address in its settings to read and send mail here.`}
-        </Text>
-      </View>
+      <EmptyState
+        title={t`No bot mailboxes yet`}
+        message={
+          emailAddressesQuery.isSuccess && emailAddressesQuery.data === null
+            ? t`Bot email addresses aren't enabled on this server.`
+            : undefined
+        }
+        action={emptyAction}
+        style={[styles.screen, sideInsets]}
+      />
     );
   }
 
@@ -307,7 +374,7 @@ export default function MailScreen() {
         {readerHeaderBack}
         {threadDetailQuery.isPending && !detail ? (
           <View style={styles.center}>
-            <ActivityIndicator />
+            <LoadingIndicator />
           </View>
         ) : threadDetailQuery.isError && !detail ? (
           <LoadFailure
@@ -382,7 +449,7 @@ export default function MailScreen() {
       {readerHeaderBack}
       {threadsQuery.isPending && !threadsQuery.data ? (
         <View style={styles.center}>
-          <ActivityIndicator />
+          <LoadingIndicator />
         </View>
       ) : threadsQuery.isError && !threadsQuery.data ? (
         <LoadFailure
@@ -397,11 +464,7 @@ export default function MailScreen() {
           refreshControl={
             <RefreshControl refreshing={refreshing} onRefresh={() => void handleRefresh()} />
           }
-          ListEmptyComponent={
-            <View style={styles.emptyList}>
-              <Text style={styles.emptyTitle}>{t`No conversations`}</Text>
-            </View>
-          }
+          ListEmptyComponent={<EmptyState title={t`No conversations`} />}
           renderItem={({ item }) => (
             <Pressable onPress={() => openThread(item)} style={styles.threadRow}>
               <View style={styles.rowBetween}>

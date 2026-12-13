@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 import { beforeEach, expect, it, vi } from "vitest";
 import type { ChatSplit } from "./chat-route-header";
 import { chatRouteHeader } from "./chat-route-header";

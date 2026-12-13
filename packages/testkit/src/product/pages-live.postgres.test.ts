@@ -37,6 +37,15 @@ const message = (subject: string, label: string) => ({
   internalDate: String(Date.UTC(2026, 0, 1)),
 });
 
+/** Composio tools carry no read-only metadata, so the test declares the one Gmail read it uses. */
+class ReadDeclaringComposio extends ComposioConnector {
+  override async discoverTools(...args: Parameters<ComposioConnector["discoverTools"]>) {
+    return (await super.discoverTools(...args)).map((tool) =>
+      tool.name === "GMAIL_FETCH_EMAILS" ? { ...tool, readOnly: true } : tool,
+    );
+  }
+}
+
 describeLive("live page sources", () => {
   let app: App;
   let stop: () => Promise<void>;
@@ -54,7 +63,7 @@ describeLive("live page sources", () => {
       sandboxProvider: "fake",
       agentRuntime: "scripted",
       modelConnectionFetch: createModelConnectionFixtureFetch(listPiCatalog()),
-      composio: new ComposioConnector({ client: fake }),
+      composio: new ReadDeclaringComposio({ client: fake }),
     });
     app = handles.app;
     stop = handles.stop;
@@ -176,7 +185,7 @@ describeLive("live page sources", () => {
   });
 
   it("takes the tool and arguments from the saved version, never from the request", async () => {
-    const owner = await signup(app, `live-version-${stamp}@example.test`, "Owner");
+    const owner = await signup(app, `live-version-owner-${stamp}@example.test`, "Owner");
     const bot = await createBot(app, owner, "Version bot");
     const reader = await viewer("version", { connected: true, subject: "From version one" });
     fake.mailboxFor(reader.id)?.messages.push(message("From version two", "SECOND"));
@@ -199,9 +208,10 @@ describeLive("live page sources", () => {
     expect(JSON.stringify(await rpc(app, reader.cookie, "pages/readSource", input))).toContain(
       "From version two",
     );
-    expect(
-      JSON.stringify(await rpc(app, reader.cookie, "pages/readSource", { ...input, version: 1 })),
-    ).toContain("From version one");
+    // The grant starts at the version current when it was given.
+    expect((await refusal(await read(reader.cookie, { ...input, version: 1 }))).code).toBe(
+      PAGE_SOURCE_ERROR_CODES.forbidden,
+    );
 
     // A request that names a tool or arguments is refused before anything runs.
     const executed = fake.executions.length;
@@ -221,7 +231,6 @@ describeLive("live page sources", () => {
     const ran = fake.executions.slice(before);
     expect(ran.map((run) => [run.tool, run.args])).toEqual([
       ["GMAIL_FETCH_EMAILS", { label_ids: ["SECOND"] }],
-      ["GMAIL_FETCH_EMAILS", { label_ids: ["LIVE"] }],
     ]);
   });
 

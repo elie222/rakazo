@@ -29,7 +29,7 @@ import { readBoundedJsonResponse } from "@rakazo/core";
 import { z } from "zod";
 import { stripeInvoiceRefund } from "./stripe-invoice-refund.js";
 
-export const STRIPE_API_VERSION = "2026-09-30.endive";
+const STRIPE_API_VERSION = "2026-09-30.endive";
 const WEBHOOK_TOLERANCE_SECONDS = 300;
 const MAX_RETRIES = 2;
 const MAX_RETRY_DELAY_MS = 5_000;

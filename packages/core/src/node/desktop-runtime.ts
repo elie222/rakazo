@@ -414,6 +414,27 @@ function browserSessionBusLines(index: number | undefined, env: DesktopEnvironme
   return [`if [ -r ${bus} ]; then . ${bus}; else unset DBUS_SESSION_BUS_ADDRESS; fi`];
 }
 
+function browserEgressPath(screenId: string) {
+  return `/tmp/rakazo/browser-egress-${browserKeyForScreen(screenId)}`;
+}
+
+function clearBrowserEgressCommand(screenId: string, keepLease = false) {
+  const file = shellQuote(browserEgressPath(screenId));
+  return [
+    `if [ -f ${file} ]; then`,
+    `  egress_pid=$(sed -n '2p' ${file})`,
+    `  egress_instance=$(sed -n '4p' ${file})`,
+    // Chromium caches the PAC. Keep its lease until Chromium is confirmed stopped.
+    keepLease
+      ? `  egress_lease=$(sed -n '1p' ${file}); printf '%s\\n' "$egress_lease" >${file}`
+      : `  rm -f -- ${file}`,
+    '  if [ -n "$egress_pid" ] && [ -n "$egress_instance" ]; then',
+    '    rakazo-browser-egress --stop "$egress_pid" "$egress_instance" 2>/dev/null || true',
+    "  fi",
+    "fi",
+  ].join("\n");
+}
+
 function browserLauncherCommand(
   index: number | undefined,
   screenId: string,
@@ -430,6 +451,12 @@ function browserLauncherCommand(
       : []),
     "browser=$(command -v rakazo-browser || command -v google-chrome || command -v google-chrome-stable || command -v chromium || command -v chromium-browser)",
     `export DISPLAY=${layout.display} HOME=${shellQuote(env.homeDir)}`,
+    'if [[ ! -v RAKAZO_BROWSER_PROXY_PAC_URL || -z "$RAKAZO_BROWSER_PROXY_PAC_URL" ]]; then',
+    `  if [ -f ${shellQuote(browserEgressPath(screenId))} ]; then`,
+    `    RAKAZO_BROWSER_PROXY_PAC_URL=$(sed -n '3p' ${shellQuote(browserEgressPath(screenId))})`,
+    "    export RAKAZO_BROWSER_PROXY_PAC_URL",
+    "  fi",
+    "fi",
     // The boot portal draws on displayStart; other screens use their own portal bus
     // and must not fall back to the image's boot bus.
     ...browserSessionBusLines(index, env),
@@ -994,10 +1021,14 @@ function registryLockCommand(screenId: string) {
   ];
 }
 
-function acceptLeaseCommand(leaseId?: string, release = false) {
+function acceptLeaseCommand(
+  leaseId?: string,
+  release = false,
+  readCurrent = 'sed -n "2p" "$slot"',
+) {
   return [
     `incoming=${shellQuote(leaseId ?? "")}`,
-    'current=$(sed -n "2p" "$slot" 2>/dev/null || true)',
+    `current=$(${readCurrent} 2>/dev/null || true)`,
     'if [ -n "$incoming" ] && [ -n "$current" ] && [ "$incoming" != "$current" ]; then',
     // biome-ignore lint/suspicious/noTemplateCurlyInString: shell parameter expansion
     "  incoming_fence=${incoming##*:}; current_fence=${current##*:}",
@@ -1008,6 +1039,32 @@ function acceptLeaseCommand(leaseId?: string, release = false) {
       : '  [ "$incoming_fence" -gt "$current_fence" ] || exit 75',
     "fi",
   ];
+}
+
+function readBrowserEgressLease(screenId: string) {
+  return `sed -n '1p' ${shellQuote(browserEgressPath(screenId))}`;
+}
+
+export const BROWSER_EGRESS_PROXY_CONFIGURED_EXIT = 79;
+
+export function configureBrowserEgressCommand(
+  screenId: string,
+  leaseId: string,
+  env: DesktopEnvironment,
+) {
+  const marker = shellQuote(browserEgressPath(screenId));
+  return [
+    ...registryLockCommand(screenId),
+    ...acceptLeaseCommand(leaseId),
+    ...acceptLeaseCommand(leaseId, false, readBrowserEgressLease(screenId)),
+    "flock -u 9; exec 9>&-",
+    `if [ -n "\${RAKAZO_BROWSER_PROXY_PAC_URL:-}" ]; then exit ${BROWSER_EGRESS_PROXY_CONFIGURED_EXIT}; fi`,
+    "command -v rakazo-browser >/dev/null && command -v rakazo-browser-egress >/dev/null || exit 78",
+    clearBrowserEgressCommand(screenId, true),
+    stopBrowserCommand(screenId, env),
+    `rm -f -- ${marker}`,
+    `exec rakazo-browser-egress ${marker}`,
+  ].join("\n");
 }
 
 export function desktopWorkCommand(
@@ -1035,8 +1092,10 @@ export function managedDesktopCommand(
   env: DesktopEnvironment,
   viewToken: string,
 ) {
+  const marker = shellQuote(browserEgressPath(screenId));
   return [
     ...registryLockCommand(screenId),
+    ...acceptLeaseCommand(leaseId, false, readBrowserEgressLease(screenId)),
     ...acceptLeaseCommand(leaseId),
     'index=$(sed -n "1p" "$slot" 2>/dev/null || true)',
     'view_token=$(sed -n "3p" "$slot" 2>/dev/null || true)',
@@ -1064,6 +1123,15 @@ print(index)
     'printf "%s\\n%s\\n%s\\n" "$index" "$incoming" "$view_token" >"$slot.next"',
     'mv "$slot.next" "$slot"',
     "flock -u 9; exec 9>&-",
+    ...(leaseId
+      ? [
+          `if [ -f ${marker} ] && { [ "$(${readBrowserEgressLease(screenId)})" != "$incoming" ] || [ -z "$(sed -n '2p' ${marker})" ]; }; then`,
+          clearBrowserEgressCommand(screenId, true),
+          stopBrowserCommand(screenId, env),
+          `rm -f -- ${marker}`,
+          "fi",
+        ]
+      : []),
     `bash -eu -c ${shellQuote(renderEnsureScreenCommand(undefined, screenId, TOKEN_PLACEHOLDER, env).replace(shellQuote(TOKEN_PLACEHOLDER), '"$2"'))} desktop "$index" "$view_token"`,
     'printf "RAKAZO_DESKTOP=%s:%s\\n" "$index" "$view_token"',
   ].join("\n");
@@ -1088,22 +1156,48 @@ export function releaseDesktopCommand(
   screenId: string,
   leaseId: string | undefined,
   env: DesktopEnvironment,
+  options?: { keepView: boolean },
 ) {
+  const retireRoute = [
+    // Setup can be interrupted before it installs a route. Keep the existing cloud browser.
+    `if [ -f ${shellQuote(browserEgressPath(screenId))} ]; then`,
+    clearBrowserEgressCommand(screenId, true),
+    stopBrowserCommand(screenId, env),
+    clearBrowserEgressCommand(screenId),
+    "fi",
+  ];
   return [
     ...registryLockCommand(screenId),
-    '[ -f "$slot" ] || exit 0',
+    'if [ ! -f "$slot" ]; then',
+    ...acceptLeaseCommand(leaseId, true, readBrowserEgressLease(screenId)),
+    '  [ -n "$incoming" ] && [ -n "$current" ] || exit 0',
+    "  flock -u 9; exec 9>&-",
+    ...retireRoute,
+    "  exit 0",
+    "fi",
+    ...acceptLeaseCommand(leaseId, true, readBrowserEgressLease(screenId)),
+    'if [ -n "$incoming" ] && [ -n "$current" ] && ! (',
+    ...acceptLeaseCommand(leaseId, true),
+    "); then",
+    "  flock -u 9; exec 9>&-",
+    ...retireRoute,
+    "  exit 75",
+    "fi",
     ...acceptLeaseCommand(leaseId, true),
     'index=$(sed -n "1p" "$slot")',
     "flock -u 9; exec 9>&-",
-    `bash -eu -c ${shellQuote(renderStopExtraScreenCommand(undefined, screenId, env))} desktop "$index"`,
-    // Chromium has stopped. Publish that before clearing the slot so a later
-    // lock or removal failure is not read as a browser that is still running.
-    // set -e leaves that failure non-zero, and the slot is removed only while
-    // the shared registry lock is held.
-    'printf "RAKAZO_DESKTOP_RELEASED=%s\\n" "$index"',
-    'exec 9>"$dir/.lock"',
-    "flock -w 120 9",
-    'rm -f -- "$slot"',
+    ...(options?.keepView
+      ? [desktopControlForIndex(env, false), ...retireRoute]
+      : [
+          clearBrowserEgressCommand(screenId, true),
+          `bash -eu -c ${shellQuote(renderStopExtraScreenCommand(undefined, screenId, env))} desktop "$index"`,
+          clearBrowserEgressCommand(screenId),
+          // Report Chromium stopped even if clearing the slot fails.
+          'printf "RAKAZO_DESKTOP_RELEASED=%s\\n" "$index"',
+          'exec 9>"$dir/.lock"',
+          "flock -w 120 9",
+          'rm -f -- "$slot"',
+        ]),
   ].join("\n");
 }
 
@@ -1125,8 +1219,13 @@ export function desktopControlCommand(
     ...acceptLeaseCommand(leaseId, !interactive),
     'index=$(sed -n "1p" "$slot")',
     "flock -u 9; exec 9>&-",
-    `bash -eu -c ${shellQuote([...layoutVariables(undefined, env), interactiveScreenCommand(interactive, token, commandLayout(undefined, env))].join("\n"))} desktop "$index"`,
+    desktopControlForIndex(env, interactive, token),
   ].join("\n");
+}
+
+function desktopControlForIndex(env: DesktopEnvironment, interactive: boolean, token?: string) {
+  const control = interactiveScreenCommand(interactive, token, commandLayout(undefined, env));
+  return `bash -eu -c ${shellQuote([...layoutVariables(undefined, env), control].join("\n"))} desktop "$index"`;
 }
 
 /** Open a terminal on this bot's assigned display; it requires the display's current control token. */

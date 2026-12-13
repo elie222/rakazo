@@ -13,6 +13,7 @@ import type {
   UpdateCollectionInput,
 } from "@rakazo/contracts";
 import {
+  CALENDAR_COLLECTION_KIND,
   CollectionFieldSchema,
   CollectionRecordKeyKindSchema,
   CollectionRecordValuesSchema,
@@ -38,7 +39,7 @@ export interface CollectionActor {
   privateWritesOnly?: boolean;
 }
 
-export const CALENDAR_COLLECTION_KIND = "calendar";
+export { CALENDAR_COLLECTION_KIND };
 
 export const DEFAULT_CALENDAR_FIELDS: CollectionField[] = [
   { id: "title", name: "Title", type: "text", primary: true, required: true },
@@ -405,18 +406,29 @@ export async function archiveCollection(
   archived = true,
   events?: ThreadEvents,
 ): Promise<Collection> {
-  await requireVisibleCollection(prisma, actor, collectionId, {
+  const existing = await requireVisibleCollection(prisma, actor, collectionId, {
     allowArchived: true,
     forWrite: true,
   });
-  const row = await prisma.collection.update({
-    where: { id: collectionId },
-    data: { archivedAt: archived ? new Date() : null },
-    include: {
-      _count: {
-        select: { records: { where: { archivedAt: null } } },
+  if (archived && existing.kind === CALENDAR_COLLECTION_KIND) {
+    throw new ClientError("BAD_REQUEST", "System calendar collection cannot be archived");
+  }
+  const row = await prisma.$transaction(async (tx) => {
+    const updated = await tx.collection.update({
+      where: { id: collectionId },
+      data: { archivedAt: archived ? new Date() : null },
+      include: {
+        _count: {
+          select: { records: { where: { archivedAt: null } } },
+        },
       },
-    },
+    });
+    if (archived) {
+      await tx.sidebarPin.deleteMany({
+        where: { spaceId: actor.spaceId, collectionId },
+      });
+    }
+    return updated;
   });
   await events?.publishSpaceChange?.(actor.spaceId, "collections");
   if (archived) {

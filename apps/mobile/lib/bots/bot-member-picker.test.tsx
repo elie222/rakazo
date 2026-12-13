@@ -13,6 +13,7 @@ import GroupSettings from "../../app/group-settings";
 import { BotMemberPicker } from "../../components/bots/bot-member-picker";
 import type { MobileBot, MobileGroup } from "../api/mobile-types";
 import { notifyArchivedChatsChanged } from "../inbox/archived/archived-chats";
+import { headerButton } from "../navigation/screen-header.test-support";
 import { queryClient } from "../query/query";
 
 const { rpc, back, push, replace } = vi.hoisted(() => ({
@@ -35,6 +36,7 @@ vi.mock("../api/api", () => ({
   }),
 }));
 vi.mock("../search/search-inbox", () => ({ removeFromSearchInbox: vi.fn() }));
+vi.mock("../navigation/screen-header", () => import("../navigation/screen-header.test-support"));
 vi.mock("expo-router", () => ({
   Stack: { Screen: () => null },
   useRouter: () => ({ back, push, replace }),
@@ -165,9 +167,9 @@ function switches() {
   return [...container.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')];
 }
 async function click(label: string) {
-  const button = [...container.querySelectorAll("button")].find(
-    (item) => item.textContent === label,
-  );
+  const button =
+    headerButton(label) ??
+    [...container.querySelectorAll("button")].find((item) => item.textContent === label);
   expect(button).toBeDefined();
   await act(async () => button!.click());
 }

@@ -5,12 +5,13 @@ import { isDeletableMemoryDocument } from "@rakazo/contracts";
 import { fetchFresh } from "@rakazo/core/query";
 import { useLocalSearchParams, usePreventRemove, useRouter } from "expo-router";
 import { useEffect, useState } from "react";
-import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, TextInput } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { Alert, StyleSheet, Text, TextInput } from "react-native";
 import { NativeActionButton } from "../../components/native/native-action-button";
+import { SettingsScreen } from "../../components/settings/settings-screen";
+import { LoadFailure } from "../../components/ui/load-failure";
+import { LoadingIndicator } from "../../components/ui/loading-indicator";
 import { errorText } from "../../lib/api/user-error";
 import { mobileTokens } from "../../lib/appearance/appearance";
-import { useSideInsets } from "../../lib/layout/side-insets";
 import { native, useThemedStyles } from "../../lib/native/native";
 import { useScreenHeader } from "../../lib/navigation/screen-header";
 import { formRead, queryClient, rpcQuery, useSave } from "../../lib/query/query";
@@ -29,7 +30,6 @@ export default function MemoryNoteScreen() {
     readOnly?: string;
   }>();
   const router = useRouter();
-  const sideInsets = useSideInsets();
   const styles = useThemedStyles(createStyles);
   const { t } = useLingui();
   const [note, setNote] = useState<MemoryDocument | null>(null);
@@ -194,60 +194,44 @@ export default function MemoryNoteScreen() {
   });
 
   return (
-    <SafeAreaView edges={["bottom"]} style={styles.screen}>
-      <ScrollView
-        style={sideInsets}
-        contentContainerStyle={styles.content}
-        contentInsetAdjustmentBehavior="automatic"
-        keyboardShouldPersistTaps="handled"
-      >
-        {state === "loading" ? (
-          <ActivityIndicator color={native.secondaryLabel} accessibilityLabel={t`Loading…`} />
-        ) : null}
-        {note ? (
-          <TextInput
-            value={draft}
-            onChangeText={setDraft}
-            accessibilityLabel={note.path}
-            editable={writable}
-            multiline
-            textAlignVertical="top"
-            style={styles.editor}
-          />
-        ) : null}
-        {state === "gone" ? (
-          <Text style={styles.secondary}>{t`This note no longer exists`}</Text>
-        ) : null}
-        {error ? (
-          <Text accessibilityRole="alert" style={styles.error}>
-            {error}
-          </Text>
-        ) : null}
-        {state === "failed" ? (
-          <NativeActionButton
-            fill={false}
-            label={t`Retry`}
-            onPress={() => void refetch()}
-            prominence="secondary"
-          />
-        ) : null}
-        {note && state !== "gone" && !locked && isDeletableMemoryDocument(note.path) ? (
-          <NativeActionButton
-            disabled={busy || closing}
-            fill={false}
-            label={t`Delete`}
-            onPress={confirmDelete}
-            prominence="destructive"
-          />
-        ) : null}
-      </ScrollView>
-    </SafeAreaView>
+    <SettingsScreen contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+      {state === "loading" ? <LoadingIndicator accessibilityLabel={t`Loading…`} /> : null}
+      {note ? (
+        <TextInput
+          value={draft}
+          onChangeText={setDraft}
+          accessibilityLabel={note.path}
+          editable={writable}
+          multiline
+          textAlignVertical="top"
+          style={styles.editor}
+        />
+      ) : null}
+      {state === "gone" ? (
+        <Text style={styles.secondary}>{t`This note no longer exists`}</Text>
+      ) : null}
+      {state === "failed" && error ? (
+        <LoadFailure message={error} onRetry={() => void refetch()} />
+      ) : error ? (
+        <Text accessibilityRole="alert" style={styles.error}>
+          {error}
+        </Text>
+      ) : null}
+      {note && state !== "gone" && !locked && isDeletableMemoryDocument(note.path) ? (
+        <NativeActionButton
+          disabled={busy || closing}
+          fill={false}
+          label={t`Delete`}
+          onPress={confirmDelete}
+          prominence="destructive"
+        />
+      ) : null}
+    </SettingsScreen>
   );
 }
 
 function createStyles() {
   return StyleSheet.create({
-    screen: { flex: 1, backgroundColor: native.page },
     content: { padding: 16, gap: 14 },
     editor: {
       minHeight: 320,

@@ -24,7 +24,9 @@ import {
   composioAccountTools,
   composioOwner,
   personalSessionConnections,
+  scopedAccountCallError,
 } from "./composio-account-tools.js";
+import { resolveComposioAppAction } from "./composio-app-action.js";
 import { COMPOSIO_MULTI_EXECUTE_TOOL } from "./composio-batch.js";
 import type { ToolkitDirectoryEntry } from "./composio-catalog-cache.js";
 import {
@@ -110,6 +112,11 @@ export type ComposioClient = {
         items: unknown[];
         next_cursor?: string | null;
       }>;
+      retrieve(
+        slug: string,
+        query: Record<string, never>,
+        options?: { signal?: AbortSignal },
+      ): Promise<unknown>;
     };
   };
   authConfigs: {
@@ -613,8 +620,13 @@ export class ComposioConnector implements ComposioProvider {
     (tool, args, context) => this.prepareFileInputs(tool, args, context),
   );
 
-  resolveCall(call: ConnectorCall, context: AdapterContext) {
-    return this.accountTools.resolveCall(call, context);
+  async resolveCall(call: ConnectorCall, context: AdapterContext) {
+    return (
+      (await this.accountTools.resolveCall(call, context)) ??
+      (await resolveComposioAppAction(call, context, async (slug, signal) =>
+        (await this.sdk()).getClient().tools.retrieve(slug, {}, { signal }),
+      ))
+    );
   }
 
   async discoverTools(context: AdapterContext): Promise<ConnectorTool[]> {
@@ -649,7 +661,12 @@ export class ComposioConnector implements ComposioProvider {
     }
     const executed = [];
     try {
-      const connections = personalSessionConnections(context, call);
+      const scopedError = scopedAccountCallError(call, context);
+      if (scopedError) {
+        yield { type: "error", message: scopedError };
+        return;
+      }
+      const connections = personalSessionConnections(context);
       const { session, reconnect, connectedAccounts } = await this.sessionForExecute(
         context.userId,
         connections,

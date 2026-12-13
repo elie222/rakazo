@@ -7,7 +7,7 @@ import {
   replyLabel,
   replyLineLabel,
 } from "@rakazo/core";
-import { cn } from "@rakazo/ui-web";
+import { cn, SectionHeading } from "@rakazo/ui-web";
 import { X } from "lucide-react";
 import { useEffect, useRef } from "react";
 import type { ArtifactTarget } from "../../../lib/pages/artifact-open";
@@ -49,12 +49,13 @@ function ReplyThumbnail({
 export function TimeSeparator({ createdAt, locale }: { createdAt: string; locale: string }) {
   const { t } = useLingui();
   return (
-    <h3
+    <SectionHeading
+      variant="label"
       data-testid="time-separator"
-      className="mt-5 select-none text-center text-label font-normal text-muted-foreground"
+      className="mt-5 select-none text-center font-normal"
     >
       {formatTimeSeparator(createdAt, locale, { today: t`Today`, yesterday: t`Yesterday` })}
-    </h3>
+    </SectionHeading>
   );
 }
 

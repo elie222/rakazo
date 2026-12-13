@@ -185,6 +185,24 @@ describe("starting a background helper", () => {
     );
   });
 
+  it("keeps each source message's pictures on a message of its own, so the newest stays last", async () => {
+    const h = harness();
+    h.ctx.run.sourceMessageId = "user-message";
+    const older = { kind: "image", artifactId: "older", mimeType: "image/png" };
+    const newer = { kind: "image", artifactId: "newer", mimeType: "image/png" };
+    h.tx.steeringMessage.findMany.mockResolvedValue([{ messageId: "steering-message" }]);
+    h.tx.message.findMany.mockResolvedValue([
+      { id: "user-message", blocks: [older] },
+      { id: "steering-message", blocks: [newer] },
+    ]);
+    await startBackgroundHelper(h.ctx, START);
+    const sent = vi
+      .mocked(createThreadMessageInTransaction)
+      .mock.calls.filter(([, input]) => input.threadId === "helper-thread")
+      .map(([, input]) => input.blocks);
+    expect(sent).toEqual([[older], [newer]]);
+  });
+
   it("keeps its card running when the turn that started it ends", async () => {
     const h = harness();
     await startBackgroundHelper(h.ctx, START);

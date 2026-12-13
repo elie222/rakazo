@@ -107,7 +107,7 @@ it("keeps the search field editable after a failed search and distinguishes no m
   const host = document.body.appendChild(document.createElement("div"));
   const root = createRoot(host);
   const show = () => act(async () => root.render(<PagesList botId="bot-1" />));
-  const input = () => host.querySelector<HTMLInputElement>('input[type="search"]');
+  const input = () => host.querySelector<HTMLInputElement>('input[aria-label="Find a page"]');
   const type = (value: string) =>
     act(async () => {
       const field = input()!;

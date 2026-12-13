@@ -91,6 +91,8 @@ export type ToolChoiceExpect = z.infer<typeof ExpectSchema>;
 
 const BotSetupSchema = z
   .object({
+    name: z.string().optional(),
+    description: z.string().optional(),
     instructions: z.string().optional(),
     notifyOnFinish: z.boolean().optional(),
     autoSpeak: z.boolean().optional(),
@@ -126,6 +128,7 @@ export const ToolChoiceCaseSchema = z
      */
     from: z
       .union([
+        z.object({ created: z.literal(true) }).strict(),
         z.object({ member: z.string().min(1) }).strict(),
         z.object({ routine: z.string().min(1) }).strict(),
         z
@@ -188,6 +191,20 @@ export const ToolChoiceCaseSchema = z
     ({ from, priorTurns }) =>
       !(from && "member" in from && priorTurns?.some((turn) => typeof turn !== "string")),
     { message: "Direct peer history cannot seed a group conversation" },
+  )
+  .refine(
+    ({ from, priorTurns, clearBeforePrompt }) =>
+      !(from && "created" in from && (priorTurns?.length || clearBeforePrompt)),
+    { message: "Creation intro cases cannot have priorTurns or clearBeforePrompt" },
+  )
+  .refine(
+    ({ from, bot }) =>
+      !(
+        from &&
+        "created" in from &&
+        (bot?.autoSpeak !== undefined || bot?.thinkingLevel !== undefined)
+      ),
+    { message: "Creation intro cases only support bot settings accepted by bots/create" },
   )
   .refine(
     ({ kind, expect }) =>
@@ -580,18 +597,22 @@ export function toolChoiceEvalCase(definition: ToolChoiceCase): EvalCase {
         : undefined;
   const sender = !from
     ? undefined
-    : "member" in from
-      ? `${from.member}, another bot in a group with this bot`
-      : "peer" in from
-        ? `${from.peer.name}, another of the user's bots`
-        : undefined;
+    : "created" in from
+      ? "bot creation (no user message; the bot saw only its initial profile and creation prompt)"
+      : "member" in from
+        ? `${from.member}, another bot in a group with this bot`
+        : "peer" in from
+          ? `${from.peer.name}, another of the user's bots`
+          : undefined;
   const finalStep: Step = !from
     ? { ask: parsed.prompt }
-    : "member" in from
-      ? { fromMember: from.member, text: parsed.prompt }
-      : "routine" in from
-        ? { wakeRoutine: true }
-        : { fromPeer: parsed.prompt };
+    : "created" in from
+      ? { createdIntro: true }
+      : "member" in from
+        ? { fromMember: from.member, text: parsed.prompt }
+        : "routine" in from
+          ? { wakeRoutine: true }
+          : { fromPeer: parsed.prompt };
   return {
     id: parsed.id,
     purpose: `[${parsed.area}/${parsed.kind}] ${parsed.purpose}`,

@@ -12,7 +12,11 @@ import {
 import { desktopBridge } from "../../lib/platform/desktop";
 import { notificationIcon, prepareNotificationIcons } from "../../lib/platform/notification-icon";
 import type { RpcClient } from "../../lib/query/rpc";
-import { isReadChangeKind, spaceChanged } from "../../lib/query/space-changes";
+import {
+  isReadChangeKind,
+  refreshOnboardingChecklist,
+  spaceChanged,
+} from "../../lib/query/space-changes";
 import {
   organizationsChanged,
   organizationUnreadMayHaveChanged,
@@ -157,6 +161,8 @@ export function useBrowserNotifications(
       (frame) => {
         if (frame.type === "roster") {
           rosterRef.current?.changed();
+          void spaceChanged("browserRouting");
+          void refreshOnboardingChecklist();
           void organizationUnreadMayHaveChanged();
         } else if (frame.type === "organizations") {
           void organizationsChanged();

@@ -24,6 +24,7 @@ import {
   EmptyTitle,
   ListSearchInput,
   OptionSelect,
+  SectionHeading,
   Select,
   SelectContent,
   SelectGroup,
@@ -60,6 +61,7 @@ import { IconTooltip } from "../../components/IconTooltip";
 import { VideoPreview } from "../../components/messages/ArtifactFileCard";
 import { PdfViewer } from "../../components/messages/PdfViewer";
 import { SandboxedHtmlViewer } from "../../components/messages/SandboxedHtmlViewer";
+import { TextArtifactPreview } from "../../components/messages/TextArtifactPreview";
 import { Notice } from "../../components/Notice";
 import { WindowChrome } from "../../components/WindowChrome";
 import { takeInitialBootstrap } from "../../lib/bootstrap";
@@ -781,7 +783,7 @@ function ArtifactCard({
       </Link>
       <IconTooltip label={t`Delete ${artifact.name}`}>
         <Button
-          variant="ghost"
+          variant="destructive-ghost"
           size="icon-sm"
           aria-label={t`Delete ${artifact.name}`}
           onClick={(event) => {
@@ -789,7 +791,7 @@ function ArtifactCard({
             event.stopPropagation();
             onRequestDelete(artifact);
           }}
-          className="absolute bottom-3 end-3 bg-card text-muted-foreground opacity-0 hover:bg-destructive/10 hover:text-destructive group-hover:opacity-100 group-focus-within:opacity-100"
+          className="absolute bottom-3 end-3 bg-card opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"
         >
           <Trash2 strokeWidth={1.9} />
         </Button>
@@ -847,7 +849,7 @@ function ArtifactRow({
       </Link>
       <IconTooltip label={t`Delete ${artifact.name}`}>
         <Button
-          variant="ghost"
+          variant="destructive-ghost"
           size="icon-sm"
           aria-label={t`Delete ${artifact.name}`}
           onClick={(event) => {
@@ -855,7 +857,7 @@ function ArtifactRow({
             event.stopPropagation();
             onRequestDelete(artifact);
           }}
-          className="absolute inset-y-0 end-2 my-auto text-muted-foreground opacity-0 hover:bg-destructive/10 hover:text-destructive group-hover:opacity-100 group-focus-within:opacity-100"
+          className="absolute inset-y-0 end-2 my-auto opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"
         >
           <Trash2 strokeWidth={1.9} />
         </Button>
@@ -951,9 +953,9 @@ function PreviewPane({
     >
       <header className="flex items-center gap-3 border-b border-border px-6 py-3">
         <div className="min-w-0 flex-1">
-          <h2 className="truncate text-body-lg font-semibold">
+          <SectionHeading as="h2" variant="title" className="truncate">
             {state.status === "ready" ? state.artifact.name : null}
-          </h2>
+          </SectionHeading>
           {state.status === "ready" && state.artifact.description ? (
             <p className="truncate text-body-sm text-muted-foreground">
               {state.artifact.description}
@@ -1085,14 +1087,7 @@ function ArtifactPreview({
     case "text":
       return (
         <div className="h-full overflow-auto bg-background">
-          <pre
-            data-file-preview-body
-            // biome-ignore lint/a11y/noNoninteractiveTabindex: Focus the file body for keyboard selection.
-            tabIndex={0}
-            className="px-8 py-10 font-mono text-body-sm leading-6 whitespace-pre-wrap break-words text-foreground"
-          >
-            {new TextDecoder("utf-8").decode(bytes)}
-          </pre>
+          <TextArtifactPreview text={new TextDecoder("utf-8").decode(bytes)} name={artifact.name} />
         </div>
       );
     case "pdf":

@@ -1,4 +1,4 @@
-import type { AgentRunRequest } from "@rakazo/adapter-kit";
+import type { AgentRunModel, AgentRunRequest } from "@rakazo/adapter-kit";
 import { isModelCredentialRejected } from "@rakazo/adapter-kit";
 import type { ModelRoleChoice } from "@rakazo/contracts";
 import {
@@ -21,7 +21,6 @@ import {
   ORGANIZATION_MODEL_CONNECTION_PREFIX,
 } from "../../models/model-roles.js";
 import { isRetiredModelCredentialError } from "../../runtime/pi/models/pi-oauth.js";
-import type { restoreComputerModels } from "../../runtime/pi/tools/pi-runtime-computer-mode.js";
 import type { ExecutorDeps } from "../executor/executor-deps.js";
 import {
   isTerminalModelSetupError,
@@ -107,7 +106,7 @@ export async function startRunModel(
     fixedPersonalConnection?: boolean;
     adminSettings?: SavedDeploymentModel | null;
   },
-  restored: Awaited<ReturnType<typeof restoreComputerModels>> | undefined,
+  restored: { main: AgentRunModel; computer?: AgentRunModel } | undefined,
   backups: ReturnType<typeof runModelBackups>,
   registerSecrets: (values: string[]) => void,
 ) {

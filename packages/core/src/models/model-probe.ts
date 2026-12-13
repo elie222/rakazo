@@ -8,6 +8,18 @@ import {
 
 export const MODEL_DISCOVERY_DELAY_MS = 450;
 
+/**
+ * Found models are offered with none chosen until the user picks one or chooses to type an id;
+ * a typed id the server did not list keeps the text field.
+ */
+export function offersFoundModels(
+  rows: readonly string[],
+  modelId: string,
+  typing: boolean,
+): boolean {
+  return rows.length > 0 && !typing && (!modelId || rows.includes(modelId));
+}
+
 export function isUnlistedCompatibleModel(modelId: string, models: readonly string[]): boolean {
   const id = modelId.trim();
   return Boolean(id && models.length && !models.includes(id));

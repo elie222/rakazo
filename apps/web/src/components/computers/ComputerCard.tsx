@@ -8,7 +8,7 @@ import {
   TAKEOVER_COMPUTER_PENDING_STATE,
   TAKEOVER_COMPUTER_SKIPPED_STATE,
 } from "@rakazo/core";
-import { Button, toast } from "@rakazo/ui-web";
+import { Button, FormActions, Skeleton, toast } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
 import { Laptop, Monitor } from "lucide-react";
 import type { ReactNode } from "react";
@@ -138,9 +138,9 @@ function PendingComputerCard({
           <img src={image} alt="" className="block h-auto w-full" draggable={false} />
         </button>
       ) : preview.isPending && botId && runId ? (
-        <div className="mt-3 aspect-[16/10] w-full animate-pulse rounded-lg bg-foreground/5" />
+        <Skeleton className="mt-3 aspect-[16/10] w-full rounded-lg" />
       ) : null}
-      <div className="mt-3 flex flex-wrap items-center justify-end gap-2">
+      <FormActions className="mt-3">
         {runId ? (
           <>
             <Button
@@ -172,7 +172,7 @@ function PendingComputerCard({
         >
           <Trans>Take control</Trans>
         </Button>
-      </div>
+      </FormActions>
     </div>
   );
 }

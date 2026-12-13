@@ -2,6 +2,7 @@ import { chmod, lstat, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "
 import os from "node:os";
 import path from "node:path";
 import type { ServerUpdateRun } from "@rakazo/contracts";
+import { pollUntil } from "@rakazo/core";
 import { deferred } from "@rakazo/core/test-async";
 import { afterEach, describe, expect, it } from "vitest";
 import type { UpdaterCommandRunner } from "./index.js";
@@ -745,6 +746,65 @@ describe("updater orchestration", () => {
     expect(response.status).toBe(400);
     await expect(response.json()).resolves.toMatchObject({
       error: expect.stringMatching(/verified/),
+    });
+  });
+
+  it("plans and applies the official main branch build when channel is main", async () => {
+    const fixture = await deployment("RAKAZO_IMAGE_TAG=v1.0.0\n");
+    const run: UpdaterCommandRunner = async (command, args) => {
+      if (command === "git" && args.includes("ls-remote") && args.includes("--heads")) {
+        return ok(`${targetCommit}\trefs/heads/main\n`);
+      }
+      return ok();
+    };
+    const app = createUpdaterApp(fixture.config, { run });
+
+    const plan = await request(app, "/plan", {
+      repoUrl: "https://github.com/elie222/rakazo",
+      branch: "main",
+      channel: "main",
+    });
+    expect(plan.status).toBe(200);
+    await expect(plan.json()).resolves.toMatchObject({
+      strategy: "pull",
+      targetTag: `sha-${targetCommit}`,
+      targetCommit,
+      upToDate: false,
+    });
+
+    const applied = await request(app, "/apply?async=1", {
+      repoUrl: "https://github.com/elie222/rakazo",
+      branch: "main",
+      channel: "main",
+    });
+    expect(applied.status).toBe(202);
+    await expect(applied.json()).resolves.toEqual({ started: true });
+
+    const state = await pollUntil(
+      async () => {
+        const response = await app.request("/state", {
+          headers: { authorization: `Bearer ${token}` },
+        });
+        const body = (await response.json()) as {
+          running: boolean;
+          currentTag: string;
+          lastRun: ServerUpdateRun | null;
+        };
+        return body.running || body.lastRun === null ? undefined : body;
+      },
+      {
+        timeoutMs: 2_000,
+        intervalMs: 10,
+        onTimeout: () => {
+          throw new Error("background update did not finish");
+        },
+      },
+    );
+    expect(state.currentTag).toBe(`sha-${targetCommit}`);
+    expect(state.lastRun).toMatchObject({
+      ok: true,
+      toCommit: targetCommit,
+      toTag: `sha-${targetCommit}`,
     });
   });
 });

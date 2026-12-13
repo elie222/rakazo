@@ -177,6 +177,11 @@ export function useModelSettings(onClose: () => void, scope: SettingsScope) {
   } = {}) {
     const refreshRevision = ++refreshRevisionRef.current;
     const selectionRevision = keepForm ? -1 : selectionRevisionRef.current;
+    if (!reuse) {
+      const filters = { queryKey: queries.models.forRole.key() };
+      await queryClient.cancelQueries(filters);
+      await queryClient.invalidateQueries(filters);
+    }
     const [nextCatalog, nextCredentials, nextMe] = await Promise.all([
       fetchFresh(queryClient, catalogQuery, { reuse }),
       fetchFresh(queryClient, credentialsQuery, { reuse }),

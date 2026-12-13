@@ -10,6 +10,7 @@
 			request>headers>Proxy-Authorization delete
 			request>headers>Cookie delete
 			request>headers>Referer delete
+			request>headers>X-Rakazo-Egress-Host delete
 			resp_headers>Set-Cookie delete
 			# Native sign-in redirects carry the session cookie in the app callback URL.
 			resp_headers>Location delete

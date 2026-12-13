@@ -6,6 +6,7 @@ import {
   SandboxRateLimitError,
   TransientModelError,
 } from "@rakazo/adapter-kit";
+import { MODEL_REQUIRED_CONTEXT_ERROR, modelFallbackFailure } from "@rakazo/core";
 import type * as DbModule from "@rakazo/db";
 import { countUnreadInboxChats } from "@rakazo/db";
 import { createLogger, createTestSink, installLogger } from "@rakazo/logging";
@@ -1194,6 +1195,24 @@ describe("reporting a failed run", () => {
   ])("logs %s as a warning, not an error report", async (_label, error) => {
     expect(await failedRunLog(error)).toEqual([
       expect.objectContaining({ level: "warn", "run.failure": error.name, reason: error.message }),
+    ]);
+  });
+
+  it("logs the active backup’s classification on a server fault", async () => {
+    const backup = { provider: "openai-compatible", modelId: "local-model" };
+    const error = new Error(
+      modelFallbackFailure(MODEL_REQUIRED_CONTEXT_ERROR, [
+        { ...backup, reason: "502: Bad Gateway", status: "failed" },
+      ]),
+    );
+
+    expect(await failedRunLog(error, { switchToBackup: backup })).toEqual([
+      expect.objectContaining({
+        level: "error",
+        "run.failureStatus": 502,
+        "run.toolStarted": false,
+        "error.fingerprint": ["run.failed", backup.provider, "unclassified", "502"],
+      }),
     ]);
   });
 

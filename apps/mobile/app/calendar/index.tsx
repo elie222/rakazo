@@ -5,7 +5,6 @@ import { useQuery } from "@tanstack/react-query";
 import { useIsFocused, useRouter } from "expo-router";
 import { useEffect, useMemo, useState } from "react";
 import {
-  ActivityIndicator,
   Alert,
   Pressable,
   RefreshControl,
@@ -14,9 +13,11 @@ import {
   Text,
   View,
 } from "react-native";
+import { AskBotButton } from "../../components/bots/ask-bot-button";
 import { HeaderAddButtonFallback } from "../../components/native/header-filter-menu";
-import { NativeActionButton } from "../../components/native/native-action-button";
+import { EmptyState } from "../../components/ui/empty-state";
 import { LoadFailure } from "../../components/ui/load-failure";
+import { LoadingIndicator } from "../../components/ui/loading-indicator";
 import { useSpaceChanges } from "../../lib/api/roster-signals";
 import { errorText } from "../../lib/api/user-error";
 import { NewCalendarEventSheet } from "../../lib/calendar/new-event-sheet";
@@ -209,7 +210,7 @@ export default function CalendarScreen() {
   if (query.isPending && !query.data) {
     return (
       <View style={styles.center}>
-        <ActivityIndicator />
+        <LoadingIndicator />
       </View>
     );
   }
@@ -245,18 +246,16 @@ export default function CalendarScreen() {
           />
         }
         ListEmptyComponent={
-          <View style={styles.empty}>
-            <Text style={styles.emptyTitle}>{t`Nothing scheduled`}</Text>
-            <Text style={styles.emptyBody}>
-              {t`Upcoming events, daily routines, and meetings appear here.`}
-            </Text>
-            <NativeActionButton
-              label={t`New event`}
-              fill={false}
-              onPress={() => setCreating(true)}
-              style={styles.emptyAction}
-            />
-          </View>
+          <EmptyState
+            title={t`Nothing scheduled`}
+            action={{
+              label: t`New event`,
+              prominence: "primary",
+              onPress: () => setCreating(true),
+            }}
+          >
+            <AskBotButton prompt={t`Schedule an event on my calendar for `} />
+          </EmptyState>
         }
         renderSectionHeader={({ section }) => (
           <Text style={styles.sectionHeader}>{section.title}</Text>

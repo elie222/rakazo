@@ -69,6 +69,8 @@ export const HE_MESSAGES: Record<string, string> = {
   "Could not reach the update server.": "לא ניתן היה להתחבר לשרת העדכונים.",
   "Allow local computer access?": "לאפשר גישה למחשב המקומי?",
   "Allow bots to use this computer?": "לאפשר לבוטים להשתמש במחשב הזה?",
+  "Let a bot browse through this computer?": "לאפשר לבוט לגלוש באינטרנט דרך המחשב הזה?",
+  "Approved sites": "אתרים מורשים",
   Cancel: "ביטול",
   Allow: "אישור",
   "Bots on {host} can run commands, read and change files, and launch apps with your account’s permissions. You can revoke access in Settings.":
@@ -180,6 +182,8 @@ export const HE_MESSAGES: Record<string, string> = {
     "שירותי Rakazo לא הופעלו. יש לעיין בפלט שלמטה ולנסות שוב.",
   "The stack started but the web app did not answer. Retry, and check the output below.":
     "ה-Stack הופעל, אבל אפליקציית האינטרנט לא הגיבה. יש לנסות שוב ולעיין בפלט שלמטה.",
+  "Check that the desktop stack’s .env file is readable and no larger than 4 MiB, then retry.":
+    "יש לוודא שניתן לקרוא את קובץ ‎.env‎ של ה-Stack המקומי במחשב ושגודלו אינו עולה על ‎4 MiB‎, ואז לנסות שוב.",
   "Could not prepare the local stack. Retry.":
     "לא ניתן היה להכין את ה-Stack המקומי. כדאי לנסות שוב.",
   "Could not stop the local stack. Check that Docker is running, then try again.":

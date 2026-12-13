@@ -1,6 +1,6 @@
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import { mcpOAuthIssuerHint } from "@rakazo/core";
+import { MCP_OAUTH_CLIENT_GUIDE_URL, mcpOAuthIssuerHint } from "@rakazo/core";
 import { native } from "../../lib/native/native";
 import { openExternalUrl } from "../../lib/platform/open-url";
 import { NativeSymbol } from "../native/native-symbol";
@@ -69,6 +69,21 @@ export function McpOAuthClientGroup({
           onPress={() => void openExternalUrl(issuerHint.helpUrl)}
         />
       ) : null}
+      <SettingsRow
+        key="client-guide"
+        accessibilityRole="link"
+        title={t`Setup guide`}
+        tinted
+        trailing={
+          <NativeSymbol
+            ios="arrow.up.right"
+            android="open-outline"
+            color={native.tertiaryLabel}
+            size={15}
+          />
+        }
+        onPress={() => void openExternalUrl(MCP_OAUTH_CLIENT_GUIDE_URL)}
+      />
       <SettingsInputRow
         key="client-id"
         accessibilityLabel={t`OAuth client ID (optional)`}

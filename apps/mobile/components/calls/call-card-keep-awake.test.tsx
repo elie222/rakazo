@@ -8,8 +8,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { rpc } from "../../lib/api/api";
 import type { CallDeps } from "../../lib/calls/call-session";
 import { endCall, startCall, toggleTranscript, useCallActive } from "../../lib/calls/call-session";
+import { saveSpeechRate } from "../../lib/calls/speech-rate-preference";
 import { hapticImpact } from "../../lib/native/haptics";
 import { CallCard } from "./CallCard";
+import { VoicePlayerBar } from "./voice-player-bar";
 
 vi.mock("../../lib/native/haptics", () => ({
   hapticImpact: vi.fn(),
@@ -115,7 +117,11 @@ vi.mock("../../lib/api/session", () => ({
     return () => sessionChange.listeners.delete(listener);
   },
 }));
-vi.mock("../../lib/native/native", () => ({ useMobileTokens: () => ({}) }));
+vi.mock("../../lib/native/native", () => ({
+  useMobileTokens: () => ({}),
+  useThemedStyles: (create: () => unknown) => create(),
+}));
+vi.mock("../../lib/appearance/appearance", () => ({ mobileTokens: () => ({}) }));
 vi.mock("../bots/bot-avatar", () => ({ BotAvatar: () => null }));
 vi.mock("../native/native-symbol", () => ({ NativeSymbol: () => null }));
 vi.mock("expo-file-system", () => ({ File: class {} }));
@@ -123,6 +129,9 @@ const idlePlayback = vi.hoisted(() => ({ status: "idle" }));
 vi.mock("../../lib/voice/voice", () => ({
   subscribeVoicePlayback: () => () => undefined,
   getVoicePlaybackState: () => idlePlayback,
+  pauseVoicePlayback: vi.fn(),
+  resumeVoicePlayback: vi.fn(),
+  stopVoicePlayback: vi.fn(),
   createSpeechOwner: () => Symbol("SpeechOwner"),
   speakText: vi.fn(),
   stopSpeaking: vi.fn(),
@@ -207,6 +216,33 @@ describe("CallCard background lifetime", () => {
     expect(render).not.toHaveBeenCalled();
     act(() => endCall());
     expect(render).toHaveBeenCalledExactlyOnceWith(false);
+  });
+
+  it("keeps call and read-aloud speed buttons in sync", async () => {
+    idlePlayback.status = "playing";
+    try {
+      await act(async () => {
+        startCall({ botId: "bot-1", botName: "Ada" }, deps);
+        root.render(
+          <>
+            <CallCard />
+            <VoicePlayerBar />
+          </>,
+        );
+      });
+      const speeds = (rate: string) =>
+        container.querySelectorAll<HTMLButtonElement>(`[aria-label="Playback speed: ${rate}×"]`);
+      expect(speeds("1")).toHaveLength(2);
+      await act(async () => speeds("1")[0]!.click());
+      expect(speeds("1.25")).toHaveLength(2);
+      await act(async () => speeds("1.25")[1]!.click());
+      expect(speeds("1.5")).toHaveLength(2);
+    } finally {
+      idlePlayback.status = "idle";
+      await act(async () => {
+        await saveSpeechRate(1);
+      });
+    }
   });
 
   it("uses explicit hang-up feedback only when the Hang up button is pressed", async () => {

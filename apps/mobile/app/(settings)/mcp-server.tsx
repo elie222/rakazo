@@ -14,7 +14,7 @@ import {
 import { mcpServerStatusLabel } from "@rakazo/i18n/plugin-catalog";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Alert, StyleSheet, Text, View } from "react-native";
 import { BotAvatar } from "../../components/bots/bot-avatar";
 import { McpHeaderGroup } from "../../components/integrations/mcp-header-group";
 import { McpOAuthClientGroup } from "../../components/integrations/mcp-oauth-client-group";
@@ -30,13 +30,15 @@ import {
   SettingsRow,
   SettingsSwitch,
 } from "../../components/settings/settings-group";
+import { SettingsScreen } from "../../components/settings/settings-screen";
+import { LoadFailure } from "../../components/ui/load-failure";
+import { LoadingIndicator } from "../../components/ui/loading-indicator";
 import { selectedSpaceId } from "../../lib/api/api";
 import { errorText } from "../../lib/api/user-error";
 import { mobileTokens } from "../../lib/appearance/appearance";
 import { signInToMcpServer } from "../../lib/integrations/mcp-oauth";
-import { useSideInsets } from "../../lib/layout/side-insets";
 import { announceToScreenReader } from "../../lib/native/announce";
-import { native, useThemedStyles } from "../../lib/native/native";
+import { useThemedStyles } from "../../lib/native/native";
 import { useScreenHeader } from "../../lib/navigation/screen-header";
 import { formRead, rpcQuery, useSave } from "../../lib/query/query";
 import { useScreenQuery } from "../../lib/query/screen-query";
@@ -53,7 +55,6 @@ export default function McpServerRoute() {
 
 function McpServerScreen({ id }: { id: string }) {
   const router = useRouter();
-  const sideInsets = useSideInsets();
   const styles = useThemedStyles(createStyles);
   const { t } = useLingui();
   const serversRead = formRead(rpcQuery("mcp/servers/list"));
@@ -220,16 +221,12 @@ function McpServerScreen({ id }: { id: string }) {
   // Only the API knows the web origin its callback is served from; an older one leaves it out.
 
   return (
-    <ScrollView
-      style={[styles.screen, sideInsets]}
+    <SettingsScreen
       contentContainerStyle={styles.content}
-      contentInsetAdjustmentBehavior="automatic"
       keyboardShouldPersistTaps="handled"
       keyboardDismissMode="on-drag"
     >
-      {!server && servers.isFetching ? (
-        <ActivityIndicator color={native.secondaryLabel} accessibilityLabel={t`Loading…`} />
-      ) : null}
+      {!server && servers.isFetching ? <LoadingIndicator accessibilityLabel={t`Loading…`} /> : null}
       {server && state ? (
         <>
           <SettingsGroup>
@@ -282,11 +279,10 @@ function McpServerScreen({ id }: { id: string }) {
                 <SettingsFooter>{t`No configurable tools.`}</SettingsFooter>
               )
             ) : (
-              <ActivityIndicator
+              <LoadingIndicator
                 accessible
                 accessibilityRole="progressbar"
                 accessibilityLabel={t`Loading tool permissions…`}
-                color={native.secondaryLabel}
               />
             )
           ) : null}
@@ -465,22 +461,19 @@ function McpServerScreen({ id }: { id: string }) {
           ) : null}
         </>
       ) : null}
-      {error ? (
-        <Text accessibilityRole="alert" style={styles.error}>
-          {error}
-        </Text>
-      ) : null}
-      {loadFailure && !servers.isFetching ? (
-        <NativeActionButton
-          fill={false}
-          label={t`Retry`}
-          onPress={() => {
+      {loadFailure && !servers.isFetching && error ? (
+        <LoadFailure
+          message={error}
+          onRetry={() => {
             void servers.refetch();
             void botsQuery.refetch();
             void assignments.refetch();
           }}
-          prominence="secondary"
         />
+      ) : error ? (
+        <Text accessibilityRole="alert" style={styles.error}>
+          {error}
+        </Text>
       ) : null}
       {server && manageable ? (
         <NativeActionButton
@@ -491,13 +484,12 @@ function McpServerScreen({ id }: { id: string }) {
           prominence="destructive"
         />
       ) : null}
-    </ScrollView>
+    </SettingsScreen>
   );
 }
 
 function createStyles() {
   return StyleSheet.create({
-    screen: { flex: 1, backgroundColor: native.groupedPage },
     content: { padding: 16, gap: 20 },
     segment: { paddingHorizontal: 16, paddingVertical: 10 },
     error: { color: mobileTokens().destructive, fontSize: 13 },

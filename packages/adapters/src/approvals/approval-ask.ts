@@ -98,7 +98,8 @@ export function buildApprovalAskBlock(
         : undefined,
       status: "pending",
       actions: [
-        { id: "allow", label: "Send" },
+        // The label is what a chat's history and export record as the answer.
+        { id: "allow", label: draft.values.kind === "post" ? "Post" : "Send" },
         { id: "deny", label: "Discard" },
       ],
     };
@@ -140,7 +141,10 @@ export function buildApprovalAskBlock(
               // button names the action instead of a generic allow.
               {
                 id: "allow",
-                label: toolName === "set_child_instructions" ? "Apply now" : "Allow once",
+                label:
+                  toolName === "set_child_instructions" || toolName === "suggest_approval_rule"
+                    ? "Apply now"
+                    : "Allow once",
               },
               { id: "deny", label: "Deny" },
             ]
@@ -262,11 +266,21 @@ export function buildApprovalAskBlock(
     kind: "ask",
     approvalEffectId: effectId,
     text: truncate(
-      redactSecrets(toolName === "create_space" ? `${summary}?` : `Allow ${summary}?`, secrets),
+      redactSecrets(
+        toolName === "create_space" || (SITE_SENDING_TOOLS.has(toolName) && fetchSite)
+          ? `${summary}?`
+          : `Allow ${summary}?`,
+        secrets,
+      ),
       MAX_APPROVAL_SUMMARY_LENGTH,
     ),
     detail: safeDetail,
     ...(fetchSite ? { site: fetchSite } : {}),
+    // Fetches can ask about many sites, so the owner can stop being asked about any of them. A
+    // flag rather than an action, so apps that predate it keep showing the usual card.
+    ...(toolName === "web_fetch" && fetchSite && !onceOnly && fullScopeShown
+      ? { anySite: true as const }
+      : {}),
     status: "pending",
     actions:
       toolName === "create_space"
@@ -352,7 +366,11 @@ function describeApprovalAction(
   if (toolName === "attach_file" && args.screenshot === true) {
     return "sharing a screenshot of the bot's full display in this chat";
   }
-  const target = webFetchSite(toolName, args) ?? pickScopeLabel(args);
+  const fetchSite = webFetchSite(toolName, args);
+  if (fetchSite) {
+    return toolName === "web_fetch" ? `Fetch ${fetchSite}` : `Request ${fetchSite}`;
+  }
+  const target = pickScopeLabel(args);
   const action = readableToolName(redactSecrets(toolName, secrets));
   return target ? `${action} → ${target}` : action;
 }
@@ -440,6 +458,18 @@ function formatApprovalDetail(
       if (last.length) later.push([heading, ...last].join("\n"));
     }
     if (groups.length) lines.push([...groups, ...later].join("\n\n"));
+  } else if (SITE_SENDING_TOOLS.has(toolName) && typeof args.url === "string" && args.url.trim()) {
+    const redactedUrl = redactSecrets(args.url, secrets);
+    const method =
+      typeof args.method === "string" && args.method.trim()
+        ? redactSecrets(args.method.trim().toUpperCase(), secrets)
+        : undefined;
+    lines.push(method ? `${method} ${redactedUrl}` : redactedUrl);
+    const rest = argumentLines(redactLeaves(args, secrets) as Record<string, unknown>, secrets, [
+      "headers",
+      "body",
+    ]);
+    lines.push(...rest.first, ...rest.last);
   } else {
     const { first, last } = shown(args);
     lines.push(...first, ...last);
@@ -494,6 +524,8 @@ export function readableToolName(name: string): string {
   const words = name
     // A connected server's tools carry our `mcp__` namespace, which means nothing to the reader.
     .replace(/^mcp__/, "")
+    // An installed app's tools carry `installed__<installId>__`, whose id is no more readable.
+    .replace(/^installed__.+?__/, "")
     .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
     .split(/[\s_.-]+/)
     .filter(Boolean);
@@ -629,16 +661,27 @@ function outgoingDraftForApproval(
   return undefined;
 }
 
+function draftKeys(
+  descriptor: NonNullable<ConnectorTool["outgoingDraft"]>,
+  args: Record<string, unknown>,
+): OutgoingDraft["keys"] {
+  if (descriptor.kind === "post") {
+    // A new post has no reply key at all, so editing it can never add one.
+    const { replyTo, ...keys } = descriptor.keys;
+    return replyTo && Object.hasOwn(args, replyTo) ? { ...keys, replyTo } : keys;
+  }
+  return descriptor.recipientAlias && !Object.hasOwn(args, descriptor.keys.to)
+    ? { ...descriptor.keys, to: descriptor.recipientAlias }
+    : descriptor.keys;
+}
+
 function previewOutgoingDraft(
   descriptor: NonNullable<ConnectorTool["outgoingDraft"]>,
   args: Record<string, unknown>,
   secrets: string[],
 ) {
-  const { kind, source, defaults = {}, recipientAlias } = descriptor;
-  const keys =
-    recipientAlias && !Object.hasOwn(args, descriptor.keys.to)
-      ? { ...descriptor.keys, to: recipientAlias }
-      : descriptor.keys;
+  const { kind, source, defaults = {} } = descriptor;
+  const keys = draftKeys(descriptor, args);
   const editable = new Set(Object.values(keys));
   // Attachments, extra recipients, formatting and other options stay on the full approval card.
   if (
@@ -650,9 +693,10 @@ function previewOutgoingDraft(
     return undefined;
   const values = {
     kind,
-    to: args[keys.to],
+    ...(keys.to ? { to: args[keys.to] } : {}),
     body: kind === "email" && !Object.hasOwn(args, keys.body) ? "" : args[keys.body],
     ...(keys.subject ? { subject: args[keys.subject] } : {}),
+    ...(keys.replyTo ? { replyTo: args[keys.replyTo] } : {}),
   };
   // A redacted preview must never stand in for the exact message the person reviews.
   if (
@@ -661,5 +705,10 @@ function previewOutgoingDraft(
     )
   )
     return undefined;
-  return OutgoingDraft.safeParse({ source, keys, values }).data;
+  const replyLink =
+    descriptor.kind === "post" && descriptor.postLink && typeof values.replyTo === "string"
+      ? `${descriptor.postLink}${encodeURIComponent(values.replyTo)}`
+      : undefined;
+  return OutgoingDraft.safeParse({ source, keys, values, ...(replyLink ? { replyLink } : {}) })
+    .data;
 }

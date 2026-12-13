@@ -9,7 +9,7 @@ import {
   Input,
   SectionHeading,
 } from "@rakazo/ui-web";
-import { ChevronLeft } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 import type { Dispatch, SetStateAction } from "react";
 import type { McpServerDraft } from "./McpServerForm";
 import { McpHeaderFields, McpOAuthClientFields } from "./McpServerForm";
@@ -47,7 +47,7 @@ export function McpServerAccountForm({
           disabled={saving}
           onClick={onBack}
         >
-          <ChevronLeft />
+          <ArrowLeft className="rtl:rotate-180" />
         </Button>
         <SectionHeading variant="heading">
           <Trans>Add {server.name} account</Trans>

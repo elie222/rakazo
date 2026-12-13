@@ -24,7 +24,7 @@ test("create group from + and see two bots in one transcript", async ({ page }, 
   const writerId = await createBot(page, "Research Writer");
 
   await openNewGroup(page);
-  await page.locator("label:has-text('Name') input").fill("Draft team");
+  await page.getByLabel("Name").fill("Draft team");
   const panel = page.getByTestId("side-panel");
   await panel.getByRole("checkbox", { name: "Add Researcher to the group" }).click();
   await panel.getByRole("checkbox", { name: "Add Research Writer to the group" }).click();
@@ -255,7 +255,7 @@ test("create group from + and see two bots in one transcript", async ({ page }, 
   const reviewSnapshotIntercepted = new Promise<void>((resolve) => {
     sawReviewSnapshot = resolve;
   });
-  await page.route("**/rpc/threads/get", async (route) => {
+  await page.route("**/rpc/threads/{get,head}", async (route) => {
     if (route.request().postData()?.includes(reviewGroup.id) !== true) {
       await route.continue();
       return;
@@ -270,7 +270,7 @@ test("create group from + and see two bots in one transcript", async ({ page }, 
   await expect(page.getByTestId("transcript").getByTestId("ask-answer")).toHaveCount(0);
   releaseReviewSnapshot();
   await expect(page.getByRole("combobox", { name: "Message Review team" })).toBeVisible();
-  await page.unroute("**/rpc/threads/get");
+  await page.unroute("**/rpc/threads/{get,head}");
   await sidebar.getByRole("button", { name: /^Draft team/ }).click();
   await expect(cityAnswer).toBeVisible();
 

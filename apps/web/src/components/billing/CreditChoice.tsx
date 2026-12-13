@@ -127,7 +127,6 @@ export function CreditChoice({
   const annualCents = offer ? offer.annualPriceCents : status.byokAnnualPriceCents;
   // A tier offered monthly only bills monthly whatever was picked before.
   const interval = annualCents ? chosenInterval : "month";
-  const credit = formatBillingAmount(amount, "usd", i18n.locale);
   const [pending, setPending] = useState(false);
   const { logOut, signingOut } = useSignOut("/sign-in", toast.error);
   // A choice that answers after the plans were closed must not leave the app.
@@ -284,7 +283,7 @@ export function CreditChoice({
           }
         />
         <PlanCard
-          title={<Trans>Credits</Trans>}
+          title={<Trans>AI included</Trans>}
           price={
             <CreditAmountSelect
               monthly
@@ -292,13 +291,13 @@ export function CreditChoice({
               onChange={(next) => setAmount(ModelCreditAmountSchema.parse(next))}
             />
           }
-          detail={<Trans>All {credit} goes to model usage.</Trans>}
-          features={[...features, t`Models at provider cost`]}
+          detail={<Trans>No API key needed. AI usage included.</Trans>}
+          features={features}
           action={
             <Button
               className="w-full"
               disabled={pending || !status.canManage || !status.creditPurchasesEnabled}
-              aria-label={t`Subscribe to credits`}
+              aria-label={t`Subscribe to AI included`}
               onClick={() => void choose(false)}
             >
               <Trans>Subscribe</Trans>

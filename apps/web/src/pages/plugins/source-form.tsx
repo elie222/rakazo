@@ -1,5 +1,6 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { IntegrationCatalogSurface, McpSourcePreset } from "@rakazo/contracts";
+import { presetAuth } from "@rakazo/core";
 import {
   Button,
   Field,
@@ -10,7 +11,7 @@ import {
   SectionHeading,
 } from "@rakazo/ui-web";
 import { Disclosure } from "@rakazo/ui-web/components/ui/disclosure";
-import { ChevronLeft } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 import { useState } from "react";
 import { McpRedirectUriField } from "../../components/integrations/McpOAuthClientSetup";
 import { PluginLogo } from "../../components/integrations/plugin-marketplace";
@@ -47,7 +48,7 @@ export function useSourceForm() {
     setSourceName(preset?.name ?? "");
     setSourceUrl(preset?.url ?? preset?.defaultUrl ?? "");
     setCredential("");
-    setAuthType(preset?.signIn ? "oauth" : preset ? "bearer" : "none");
+    setAuthType(presetAuth(preset));
     setAuthName("x-api-key");
     setOauthClientId("");
     setOauthClientSecret("");
@@ -176,7 +177,7 @@ export function SourceFormView({
               disabled={installing}
               onClick={onBack}
             >
-              <ChevronLeft />
+              <ArrowLeft className="rtl:rotate-180" />
             </Button>
             <PluginLogo
               name={sourcePreset.name}
@@ -249,6 +250,9 @@ export function SourceFormView({
                     : "https://example.com/openapi.json")
               }
             />
+            {sourcePreset?.connectHint ? (
+              <FieldDescription>{sourcePreset.connectHint}</FieldDescription>
+            ) : null}
             {unreviewed ? (
               <FieldDescription>
                 <Trans>Not reviewed by Rakazo. Only add it if you trust this address.</Trans>
@@ -286,7 +290,7 @@ export function SourceFormView({
             />
           </Field>
         ) : null}
-        {(!custom || authType !== "none") && authType !== "oauth" ? (
+        {authType === "bearer" || authType === "header" ? (
           <Field>
             <FieldLabel htmlFor="source-credential">
               {sourcePreset?.credentialHelpUrl ? (

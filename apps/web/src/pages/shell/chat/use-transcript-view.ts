@@ -50,7 +50,6 @@ export function useTranscriptView({
     () => dismissableAskMessageIds(activeSnapshot, meId),
     [activeSnapshot, meId],
   );
-  const workingRuns = currentRuns.filter((run) => isRunWorking(run.status));
   const transcript = useMemo(
     () => foldPeerReplies(activeSnapshot?.messages ?? [], { includePeerReceipts: true }),
     [activeSnapshot?.messages],
@@ -68,16 +67,24 @@ export function useTranscriptView({
     },
     [bots, transcriptMembers],
   );
-  const workingBots: GroupAvatarMember[] = workingRuns.map((run) => {
-    const bot = resolveBot(run.botId);
-    return {
-      botId: run.botId,
-      color: bot?.color ?? FALLBACK_BOT_COLOR,
-      avatarSet: bot?.avatarSet,
-      name: bot?.name,
-      status: run.status,
-    };
-  });
+  const workingRuns = useMemo(
+    () => currentRuns.filter((run) => isRunWorking(run.status)),
+    [currentRuns],
+  );
+  const workingBots: GroupAvatarMember[] = useMemo(
+    () =>
+      workingRuns.map((run) => {
+        const bot = resolveBot(run.botId);
+        return {
+          botId: run.botId,
+          color: bot?.color ?? FALLBACK_BOT_COLOR,
+          avatarSet: bot?.avatarSet,
+          name: bot?.name,
+          status: run.status,
+        };
+      }),
+    [workingRuns, resolveBot],
+  );
   const resolveMemberName = useCallback(
     (botId: string | undefined) =>
       groupTranscriptMemberName({

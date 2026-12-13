@@ -20,6 +20,7 @@ vi.mock("../../components/settings/settings-group", () => ({
       Share with organization
     </button>
   ),
+  useStackedSettings: () => false,
 }));
 vi.mock("../native/announce", () => ({ announceToScreenReader: vi.fn() }));
 
@@ -40,6 +41,7 @@ vi.mock("../appearance/appearance", () => ({
 }));
 vi.mock("../native/native", () => ({
   native: {},
+  useMobileTokens: () => ({ primary: "#000", destructive: "#f00" }),
   useThemedStyles: (create: () => unknown) => create(),
 }));
 vi.mock("../api/api", () => ({
@@ -102,7 +104,10 @@ vi.mock("react-native", () => {
       />
     ),
     Alert: { alert: mocks.alert },
-    Platform: { OS: "ios" },
+    Platform: {
+      OS: "ios",
+      select: <T,>(values: { ios?: T; default?: T }) => values.ios ?? values.default,
+    },
     StyleSheet: { create: (styles: unknown) => styles },
   };
 });

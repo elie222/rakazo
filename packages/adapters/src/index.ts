@@ -51,6 +51,7 @@ export * from "./cloud-agents/cloud-agent-service.js";
 export * from "./cloud-agents/cloud-agent-tools.js";
 export * from "./cloud-agents/cloud-agent-tools-select.js";
 export * from "./computers/bot-computer-switch.js";
+export * from "./computers/browser-egress-access.js";
 export * from "./computers/computer-disk.js";
 export * from "./computers/computer-idle.js";
 export * from "./computers/computer-lifecycle.js";
@@ -96,11 +97,13 @@ export {
   submitDeviceResult,
 } from "./devices/execution/device-invocations.js";
 export * from "./devices/registry/paired-phones.js";
+export * from "./devices/transport/browser-egress-relay.js";
 export * from "./email/email-emulator.js";
 export * from "./email/email-provider.js";
 export * from "./email/inbound-email.js";
 export * from "./email/lifecycle-email.js";
 export * from "./ingress/ingress-factory.js";
+export { isMcpPresetConnected, mcpPresetCatalogItems } from "./integrations/connect-app.js";
 export * from "./integrations/connection-cleanup.js";
 export {
   connectedContext,
@@ -130,9 +133,11 @@ export * from "./mcp/mcp-server-tool.js";
 export { mcpToolName } from "./mcp/mcp-tool-permissions.js";
 export * from "./mcp/mcp-transport.js";
 export * from "./mcp/remote-mcp.js";
+export * from "./media/image-markup.js";
 export * from "./media/media-generation-factory.js";
 export * from "./media/media-generation-provider.js";
 export * from "./media/media-model-choices.js";
+export { imageConnectionProvider } from "./media/media-sources.js";
 export * from "./media/media-usage.js";
 export * from "./media/media-video-poll.js";
 export * from "./meetings/calendar/calendar-notifications.js";
@@ -185,7 +190,9 @@ export * from "./models/model-ai-recipient.js";
 export * from "./models/model-connect.js";
 export * from "./models/model-connect-check.js";
 export * from "./models/model-credential-list.js";
+export { readModelCredential } from "./models/model-credential-read.js";
 export * from "./models/model-credential-refresh.js";
+export { modelDisplay } from "./models/model-display.js";
 export * from "./models/model-provider-allowlist.js";
 export * from "./models/model-roles.js";
 export * from "./models/model-secret.js";

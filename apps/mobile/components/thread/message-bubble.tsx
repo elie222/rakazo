@@ -1,19 +1,14 @@
-import { ph, t } from "@lingui/core/macro";
+import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { ChatMarkdown, MarkdownLongPressContext, withBlockMentions } from "@rakazo/chat-ui/native";
 import type { LoginFieldInput, MessageBlock } from "@rakazo/contracts";
 import { isAttachmentAudioMimeType } from "@rakazo/contracts";
 import type { ChildBotBlock, PeerExchange } from "@rakazo/core";
-import {
-  isApprovalAskBlock,
-  isQuestionAskBlock,
-  messagingProviderLabel,
-  selectedAskActionLabel,
-} from "@rakazo/core";
+import { isApprovalAskBlock, isQuestionAskBlock, messagingProviderLabel } from "@rakazo/core";
 import { fontWeight, typeScale } from "@rakazo/ui-tokens";
 import type { ComponentProps } from "react";
 import { memo, useContext, useMemo, useState } from "react";
-import type { TextProps } from "react-native";
+import type { PressableProps, TextProps } from "react-native";
 import { Alert, Pressable, Text, View } from "react-native";
 import type { MobileBot, MobileMessage, MobileSnapshot } from "../../lib/api/mobile-types";
 import { blockText } from "../../lib/api/mobile-types";
@@ -21,8 +16,6 @@ import { errorText } from "../../lib/api/user-error";
 import { mobileTokens } from "../../lib/appearance/appearance";
 import type { MobileArtifactTarget } from "../../lib/artifacts/artifact-open";
 import { openMobileArtifact } from "../../lib/artifacts/artifact-open";
-import { allowsSpace } from "../../lib/cards/ask-action-label";
-import { plainAskTitle } from "../../lib/cards/ask-title";
 import { attachmentGroups } from "../../lib/messages/attachment-groups";
 import { isInlineImageBlock } from "../../lib/messages/inline-image";
 import {
@@ -45,6 +38,7 @@ import { PageCard } from "../../lib/pages/page-card";
 import { botDisplayName, speakerColorFor } from "../../lib/thread/thread-message-text";
 import { AppConnectCard } from "../cards/AppConnectCard";
 import { AskActions } from "../cards/AskActions";
+import { AskTitle } from "../cards/AskTitle";
 import { AskReceiptView } from "../cards/ask-receipt";
 import { ChoiceCard } from "../cards/ChoiceCard";
 import { ComputerCard } from "../cards/ComputerCard";
@@ -54,6 +48,11 @@ import { ImportSetupCard } from "../cards/ImportSetupCard";
 import { McpApprovalCard } from "../cards/McpApprovalCard";
 import { OutgoingDraftCard } from "../cards/OutgoingDraftCard";
 import { RoutineApprovalDetail } from "../cards/routine-approval-detail";
+import {
+  formatApprovalAnswer,
+  isSettledApproval,
+  SettledApprovalRow,
+} from "../cards/SettledApprovalRow";
 import { ToolQuestionCard } from "../cards/ToolQuestionCard";
 import { AttachmentFile } from "../media/attachment-file";
 import { AudioAttachment } from "../media/audio-attachment";
@@ -69,25 +68,6 @@ import { PeerReceiptLine } from "./peer-receipt-line";
 import { ProductsBlockView } from "./products-block";
 import { RoutineEventRows } from "./routine-event-row";
 import { isSpecialMessageBlock, SpecialMessageCard } from "./special-message-card";
-
-type AskAction = NonNullable<Extract<MessageBlock, { kind: "ask" }>["actions"]>[number];
-
-function formatApprovalAnswer(
-  answer: string | undefined,
-  actions: AskAction[] | undefined,
-  approval: boolean,
-): string {
-  if (!answer) return t`Answered`;
-  const selectedAction = actions?.find((action) => action.id === answer);
-  const outcome = selectedAction?.outcome;
-  if (approval && outcome === "created") return t`Created`;
-  if (approval && outcome === "cancelled") return t`Cancelled`;
-  if (approval && answer === "allow")
-    return allowsSpace(actions) ? t`Allowed in this space` : t`Allowed once`;
-  if (approval && answer === "always") return t`Always allowed`;
-  if (approval && answer === "deny") return t`Denied`;
-  return t`Answered: ${ph({ answer: selectedAskActionLabel(answer, actions) })}`;
-}
 
 export type MessageActionProps = Pick<
   TextProps,
@@ -172,6 +152,7 @@ export function hasSenderLabelContent(message: { blocks: MessageBlock[] }): bool
 
 function MessageBubbleBody(props: ComponentProps<typeof MessageBubbleContent>) {
   const { message } = props;
+  const target = props.groupId ? { groupId: props.groupId } : { botId: props.botId };
   const pieces = splitMessageBlocks(message.blocks, isOwnCardBlock);
   if (pieces[0] === message.blocks) return <MessageBubbleContent {...props} />;
   const firstContent = pieces.findIndex(pieceShowsSender);
@@ -189,7 +170,7 @@ function MessageBubbleBody(props: ComponentProps<typeof MessageBubbleContent>) {
           key={`question-${index}`}
           block={first}
           messageId={message.id}
-          target={props.groupId ? { groupId: props.groupId } : { botId: props.botId }}
+          target={target}
           canAnswer={props.canAnswer}
         />
       );
@@ -199,16 +180,11 @@ function MessageBubbleBody(props: ComponentProps<typeof MessageBubbleContent>) {
           key={`products-${index}`}
           items={first.items}
           actionProps={props.actionProps}
+          target={target}
         />
       );
     if (first.kind === "app")
-      return (
-        <McpAppCard
-          key={`app-${index}`}
-          block={first}
-          target={props.groupId ? { groupId: props.groupId } : { botId: props.botId }}
-        />
-      );
+      return <McpAppCard key={`app-${index}`} block={first} target={target} />;
     return isSpecialMessageBlock(first) ? (
       <SpecialMessageCard
         key={first.kind === "subagent" ? first.agentId : `${first.kind}-${index}`}
@@ -265,7 +241,8 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
   peerExchange,
   onOpenPeerChat,
   actionProps,
-  doubleTapSurface = false,
+  attachmentSwipe,
+  surfaceGestures = false,
   userBubble,
 }: {
   onHelperToggle?: MessageRowActions["helperToggle"];
@@ -299,7 +276,8 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
   peerExchange?: PeerExchange;
   onOpenPeerChat: (peer: { peerBotId: string; peerBotName: string }) => void;
   actionProps: MessageActionProps;
-  doubleTapSurface?: boolean;
+  attachmentSwipe?: Pick<PressableProps, "onPressIn" | "onMoveShouldSetResponderCapture">;
+  surfaceGestures?: boolean;
   userBubble?: UserBubble;
 }) {
   const colorScheme = useResolvedAppearance();
@@ -413,9 +391,12 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
       block.kind === "channel_message",
   );
   if (channelMessage) {
+    const Surface = surfaceGestures ? View : Pressable;
     return (
-      <Pressable
+      <Surface
         {...actionProps}
+        accessible
+        onLongPress={surfaceGestures ? undefined : actionProps.onLongPress}
         style={{ width: "100%", paddingVertical: 4, alignItems: "center" }}
       >
         <Text style={{ color: tokens.mutedForeground, fontSize: 12, textAlign: "center" }}>
@@ -424,7 +405,7 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
         <Text style={{ color: tokens.mutedForeground, fontSize: 13.5, textAlign: "center" }}>
           {channelMessage.fromLabel}: {channelMessage.text}
         </Text>
-      </Pressable>
+      </Surface>
     );
   }
   const routineEvents = message.blocks.filter(
@@ -475,124 +456,130 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
       separateAnswers?.has(askBlock) || (answeredQuestion && Boolean(askBlock.answer?.trim()));
     return (
       <View style={{ gap: 8, width: "100%" }}>
-        <View
-          style={{
-            // No percentage width: the iOS menu host has no definite width to resolve it against.
-            maxWidth: 576,
-            borderRadius: 18,
-            backgroundColor: askBlock.outgoingDraft ? undefined : tokens.card,
-            paddingHorizontal: askBlock.outgoingDraft ? 0 : 16,
-            paddingVertical: askBlock.outgoingDraft ? 0 : 14,
-          }}
-        >
-          {askBlock.outgoingDraft ? (
-            <OutgoingDraftCard
-              block={askBlock}
-              messageId={message.id}
-              runId={message.runId}
-              target={artifactTarget}
-              canAnswer={canAnswer}
-            />
-          ) : isUndoableChange(askBlock) ? (
-            <ChangeUndo block={askBlock} />
-          ) : (
-            <>
-              {askBlock.text ? (
-                <Text
-                  {...actionProps}
-                  style={{
-                    color: answeredQuestion ? tokens.mutedForeground : tokens.foreground,
-                    ...typeScale.cardTitle,
-                  }}
-                >
-                  {askBlock.instructionUpdate
-                    ? t`Update instructions?`
-                    : plainAskTitle(askBlock.text)}
-                </Text>
-              ) : null}
-              {askBlock.routineUpdate ? (
-                <RoutineApprovalDetail review={askBlock.routineUpdate} />
-              ) : askBlock.receipt ? (
-                <AskReceiptView receipt={askBlock.receipt} />
-              ) : askBlock.detail ? (
-                <Text
-                  {...(askBlock.text ? {} : actionProps)}
-                  style={{
-                    color:
-                      askBlock.detailFormat === "text" && !answeredQuestion
-                        ? tokens.foreground
-                        : tokens.mutedForeground,
-                    marginTop: askBlock.text ? 8 : 0,
-                    // Commands and an approval's tool arguments read as code; a bot's own note
-                    // under its question reads at the size of the question and its options.
-                    ...(askBlock.detailFormat === "code" ||
-                    (!askBlock.detailFormat && askBlock.approvalEffectId)
-                      ? { ...typeScale.caption, fontFamily: "Menlo" }
-                      : typeScale.body),
-                  }}
-                >
-                  {askBlock.detail}
-                </Text>
-              ) : null}
-              {question && (answered || canAnswer) ? (
-                <AskActions
-                  actions={askOptions(askBlock)}
-                  approval={false}
-                  disabled={answered}
-                  selectedAnswer={answered ? askBlock.answer : undefined}
-                  answerIsSeparate={separateAnswers?.has(askBlock)}
-                  accessibilityActions={actionProps.accessibilityActions}
-                  onAccessibilityAction={actionProps.onAccessibilityAction}
-                  onAnswer={(answer) => onAnswer(message, answer)}
-                />
-              ) : null}
-              {hideAnswerStatus ? null : answered ? (
-                <Text
-                  {...actionProps}
-                  style={{
-                    color:
-                      question || askBlock.answer === "deny"
-                        ? tokens.mutedForeground
-                        : tokens.success,
-                    marginTop: 12,
-                    ...typeScale.secondary,
-                    fontWeight: fontWeight.medium,
-                  }}
-                >
-                  {askBlock.expired
-                    ? t`Expired`
-                    : askBlock.instructionUpdate
-                      ? askBlock.answer === "deny"
-                        ? t`Dismissed`
-                        : t`Allowed once`
-                      : formatApprovalAnswer(
-                          askBlock.answer,
-                          askBlock.actions,
-                          isApprovalAskBlock(askBlock),
-                        )}
-                </Text>
-              ) : question && canAnswer ? null : canAnswer && onAnswer ? (
-                <AskActions
-                  actions={askBlock.actions}
-                  site={askBlock.site}
-                  approval={isApprovalAskBlock(askBlock)}
-                  instructions={askBlock.instructionUpdate?.after}
-                  routineUpdate={Boolean(askBlock.routineUpdate)}
-                  accessibilityActions={actionProps.accessibilityActions}
-                  onAccessibilityAction={actionProps.onAccessibilityAction}
-                  onAnswer={(answer) => onAnswer(message, answer)}
-                />
-              ) : (
-                <Text
-                  {...actionProps}
-                  style={{ color: tokens.mutedForeground, marginTop: 12, ...typeScale.caption }}
-                >
-                  {t`No longer active`}
-                </Text>
-              )}
-            </>
-          )}
-        </View>
+        {isSettledApproval(askBlock) ? (
+          <SettledApprovalRow
+            askBlock={askBlock}
+            statusLabel={formatApprovalAnswer(askBlock.answer, askBlock.actions, true)}
+            tokens={tokens}
+            actionProps={actionProps}
+          />
+        ) : (
+          <View
+            style={{
+              // No percentage width: the iOS menu host has no definite width to resolve it against.
+              maxWidth: 576,
+              borderRadius: 18,
+              backgroundColor: askBlock.outgoingDraft ? undefined : tokens.card,
+              paddingHorizontal: askBlock.outgoingDraft ? 0 : 16,
+              paddingVertical: askBlock.outgoingDraft ? 0 : 14,
+            }}
+          >
+            {askBlock.outgoingDraft ? (
+              <OutgoingDraftCard
+                block={askBlock}
+                messageId={message.id}
+                runId={message.runId}
+                target={artifactTarget}
+                canAnswer={canAnswer}
+              />
+            ) : isUndoableChange(askBlock) ? (
+              <ChangeUndo block={askBlock} />
+            ) : (
+              <>
+                {askBlock.text ? (
+                  <AskTitle
+                    block={askBlock}
+                    muted={answeredQuestion}
+                    textProps={actionProps}
+                    onAnswer={
+                      canAnswer && onAnswer ? (answer) => onAnswer(message, answer) : undefined
+                    }
+                  />
+                ) : null}
+                {askBlock.routineUpdate ? (
+                  <RoutineApprovalDetail review={askBlock.routineUpdate} />
+                ) : askBlock.receipt ? (
+                  <AskReceiptView receipt={askBlock.receipt} />
+                ) : askBlock.detail ? (
+                  <Text
+                    {...(askBlock.text ? {} : actionProps)}
+                    style={{
+                      color:
+                        askBlock.detailFormat === "text" && !answeredQuestion
+                          ? tokens.foreground
+                          : tokens.mutedForeground,
+                      marginTop: askBlock.text ? 8 : 0,
+                      // Commands and an approval's tool arguments read as code; a bot's own note
+                      // under its question reads at the size of the question and its options.
+                      ...(askBlock.detailFormat === "code" ||
+                      (!askBlock.detailFormat && askBlock.approvalEffectId)
+                        ? { ...typeScale.caption, fontFamily: "Menlo" }
+                        : typeScale.body),
+                    }}
+                  >
+                    {askBlock.detail}
+                  </Text>
+                ) : null}
+                {question && (answered || canAnswer) ? (
+                  <AskActions
+                    actions={askOptions(askBlock)}
+                    approval={false}
+                    disabled={answered}
+                    selectedAnswer={answered ? askBlock.answer : undefined}
+                    answerIsSeparate={separateAnswers?.has(askBlock)}
+                    accessibilityActions={actionProps.accessibilityActions}
+                    onAccessibilityAction={actionProps.onAccessibilityAction}
+                    onAnswer={(answer) => onAnswer(message, answer)}
+                  />
+                ) : null}
+                {hideAnswerStatus ? null : answered ? (
+                  <Text
+                    {...actionProps}
+                    style={{
+                      color:
+                        question || askBlock.answer === "deny"
+                          ? tokens.mutedForeground
+                          : tokens.success,
+                      marginTop: 12,
+                      ...typeScale.secondary,
+                      fontWeight: fontWeight.medium,
+                    }}
+                  >
+                    {askBlock.expired
+                      ? t`Expired`
+                      : askBlock.instructionUpdate
+                        ? askBlock.answer === "deny"
+                          ? t`Dismissed`
+                          : t`Allowed once`
+                        : formatApprovalAnswer(
+                            askBlock.answer,
+                            askBlock.actions,
+                            isApprovalAskBlock(askBlock),
+                          )}
+                  </Text>
+                ) : question && canAnswer ? null : canAnswer && onAnswer ? (
+                  <AskActions
+                    actions={askBlock.actions}
+                    site={askBlock.site}
+                    approval={isApprovalAskBlock(askBlock)}
+                    instructions={askBlock.instructionUpdate?.after}
+                    routineUpdate={Boolean(askBlock.routineUpdate)}
+                    accessibilityActions={actionProps.accessibilityActions}
+                    onAccessibilityAction={actionProps.onAccessibilityAction}
+                    onAnswer={(answer) => onAnswer(message, answer)}
+                  />
+                ) : (
+                  <Text
+                    {...actionProps}
+                    style={{ color: tokens.mutedForeground, marginTop: 12, ...typeScale.caption }}
+                  >
+                    {t`No longer active`}
+                  </Text>
+                )}
+              </>
+            )}
+          </View>
+        )}
         {appConnectBlocks.map((block, index) => (
           <AppConnectCard
             key={`${block.provider}-${index}`}
@@ -619,23 +606,17 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
     );
   }
   const attachments = attachmentGroups(message.blocks);
-  const caption = message.blocks
-    .flatMap((block) => {
-      if (block.kind === "channel_message" && block.text) {
-        return [
-          `${block.fromLabel} (${messagingProviderLabel(block.provider, block.transport)}): ${block.text}`,
-        ];
-      }
-      return block.kind === "text" && block.text ? [block.text] : [];
-    })
-    .join("\n");
   if (attachments.length > 0) {
+    const caption = message.blocks
+      .flatMap((block) => (block.kind === "text" && block.text ? [block.text] : []))
+      .join("\n");
     const speaker =
       message.role === "bot"
         ? (botDisplayName(members, bots, message.botId) ?? botName)
         : authorName;
     const speakerColor =
       message.role === "bot" ? speakerColorFor(bots, members, message.botId) : undefined;
+    const attachmentActions = { ...actionProps, onPressIn: attachmentSwipe?.onPressIn };
     const hasInlineImages = attachments.some(
       (group) => group.kind === "pictures" || isInlineImageBlock(group.attachment),
     );
@@ -648,7 +629,10 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
       gap: 8,
     } as const;
     return (
-      <View style={hasInlineImages ? { maxWidth: "100%", gap: 8 } : bubbleStyle}>
+      <View
+        onMoveShouldSetResponderCapture={attachmentSwipe?.onMoveShouldSetResponderCapture}
+        style={hasInlineImages ? { maxWidth: "100%", gap: 8 } : bubbleStyle}
+      >
         {(showSpeaker && speaker) || caption ? (
           <View style={hasInlineImages ? bubbleStyle : undefined}>
             {showSpeaker && speaker ? (
@@ -677,7 +661,7 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
               threadTarget={artifactTarget}
               images={group.pictures}
               onOpen={onPreviewImage}
-              actionProps={actionProps}
+              actionProps={attachmentActions}
               maxWidth={imageStackMaxWidth}
             />
           ) : (
@@ -695,7 +679,7 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
                     name={group.attachment.name ?? t`Image`}
                     mimeType={group.attachment.mimeType ?? "image/png"}
                     labelColor={outgoing ? tokens.chatUserForeground : tokens.foreground}
-                    pressableProps={actionProps}
+                    pressableProps={attachmentActions}
                     onOpen={() =>
                       onPreviewImage({
                         artifactId: group.attachment.artifactId!,
@@ -706,7 +690,7 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
                   />
                 ) : (
                   <Pressable
-                    {...actionProps}
+                    {...attachmentActions}
                     onPress={() =>
                       group.attachment.artifactId
                         ? void openMobileArtifact(
@@ -733,7 +717,7 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
               ) : group.attachment.artifactId &&
                 isAttachmentAudioMimeType(group.attachment.mimeType ?? "") ? (
                 <AudioAttachment
-                  pressableProps={actionProps}
+                  pressableProps={attachmentActions}
                   target={artifactTarget}
                   artifactId={group.attachment.artifactId}
                   name={group.attachment.name ?? t`File`}
@@ -746,7 +730,7 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
                   target={artifactTarget}
                   color={outgoing ? tokens.chatUserForeground : tokens.foreground}
                   secondaryColor={outgoing ? tokens.chatUserForeground : tokens.mutedForeground}
-                  pressableProps={actionProps}
+                  pressableProps={attachmentActions}
                   onPreviewFile={onPreviewFile}
                 />
               )}
@@ -804,7 +788,7 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
           speaker={showSpeaker && index === firstContent ? speaker : undefined}
           speakerColor={showSpeaker && index === firstContent ? speakerColor : undefined}
           actionProps={actionProps}
-          doubleTapSurface={doubleTapSurface}
+          surfaceGestures={surfaceGestures}
           userBubble={userBubble}
         />
       ))}
@@ -864,7 +848,7 @@ function MessageTextCard({
   speaker,
   speakerColor,
   actionProps,
-  doubleTapSurface = false,
+  surfaceGestures = false,
   userBubble,
 }: {
   message: MobileMessage;
@@ -872,7 +856,7 @@ function MessageTextCard({
   speaker?: string;
   speakerColor?: string;
   actionProps: MessageActionProps;
-  doubleTapSurface?: boolean;
+  surfaceGestures?: boolean;
   userBubble?: UserBubble;
 }) {
   const colorScheme = useResolvedAppearance();
@@ -897,7 +881,7 @@ function MessageTextCard({
       ]
     : actionProps.accessibilityActions;
   // The menu wrapper owns surface gestures; links and code controls remain responders.
-  const Surface = doubleTapSurface ? View : Pressable;
+  const Surface = surfaceGestures ? View : Pressable;
   return (
     <Surface
       {...actionProps}
@@ -909,7 +893,7 @@ function MessageTextCard({
         if (bot) userMentions?.onOpenBot(bot.id, bot.name);
         else actionProps.onAccessibilityAction?.(event);
       }}
-      onLongPress={doubleTapSurface ? undefined : actionProps.onLongPress}
+      onLongPress={surfaceGestures ? undefined : actionProps.onLongPress}
       style={{
         flexShrink: 1,
         minWidth: 0,

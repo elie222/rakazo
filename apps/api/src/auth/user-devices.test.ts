@@ -8,11 +8,11 @@ import {
   UserDevices,
   userDeviceForwardSecret,
 } from "@rakazo/adapters";
-import { PAIRING_KEY_TAKEN } from "@rakazo/contracts";
+import { BROWSER_EGRESS_BOTS_PATH, PAIRING_KEY_TAKEN } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import { installSecurityEventStore } from "@rakazo/db";
 import { Hono } from "hono";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { endUserDeviceSession, mountUserDeviceRoutes } from "./user-devices.js";
 
 interface Row {
@@ -128,6 +128,19 @@ function fakePrisma() {
       create: async ({ data }: { data: (typeof events)[number] }) => events.push(data),
     },
     $executeRaw: async () => 1,
+    $queryRaw: async (query: TemplateStringsArray, ...params: string[]): Promise<unknown[]> => {
+      if (query.join("").includes("FROM bots")) {
+        const [id, userId] = params;
+        const bot = await (prisma as unknown as PrismaClient).bot.findFirst({
+          where: { id, userId },
+          select: { spaceId: true, browserEgress: true },
+        });
+        return bot ? [bot] : [];
+      }
+      if (!query.join("").includes("FROM user_devices")) return [];
+      const [id, userId, kind] = params;
+      return rows.filter((row) => matches(row, { id, userId, kind, revokedAt: null }));
+    },
     $transaction: (run: (tx: unknown) => Promise<unknown>) => run(prisma),
   };
   return {
@@ -159,17 +172,19 @@ class FakeSocket extends EventEmitter implements UserDeviceSocket {
 const secret = userDeviceForwardSecret("test-key");
 const hubs: UserDeviceHub[] = [];
 
-function setup() {
+function setup(browserEgressEnabled = true) {
   const db = fakePrisma();
   installSecurityEventStore(db.prisma);
   const hub = new UserDeviceHub({ prisma: db.prisma, address: "http://127.0.0.1:3100" });
   hubs.push(hub);
   const app = new Hono();
+  const devices = new UserDevices({ prisma: db.prisma, forwardSecret: secret, hub });
   mountUserDeviceRoutes(app, {
     prisma: db.prisma,
     hub,
-    devices: new UserDevices({ prisma: db.prisma, forwardSecret: secret, hub }),
+    devices,
     forwardSecret: secret,
+    browserEgressEnabled,
     pairingSecret: "test-pairing-secret",
     session: async (request) => {
       const userId = request.headers.get("x-test-user");
@@ -193,7 +208,6 @@ function setup() {
       },
       body: JSON.stringify(init.body ?? { name: "Laptop", platform: "darwin" }),
     });
-  const devices = new UserDevices({ prisma: db.prisma, forwardSecret: secret, hub });
   const attach = async (deviceId: string, userId = "user-1") => {
     const socket = new FakeSocket();
     await hub.attach({ id: deviceId, userId, name: "Laptop", platform: "darwin" }, socket);
@@ -206,6 +220,180 @@ afterEach(async () => {
   installSecurityEventStore(undefined);
   await Promise.all(hubs.splice(0).map((hub) => hub.close()));
 });
+
+it("requires fresh desktop confirmation to activate browser routing after revocation", async () => {
+  const { app, pair, prisma, store } = setup();
+  const { token, deviceId } = await (await pair("user-1")).json();
+  const bot: { name: string; spaceId: string; browserEgress: object | null } = {
+    name: "Test bot",
+    spaceId: "space-example",
+    browserEgress: null,
+  };
+  const updateMany = vi.fn(async ({ data }: { data: { browserEgress: object } }) => {
+    bot.browserEgress = data.browserEgress;
+    return { count: 1 };
+  });
+  Object.assign(prisma, { bot: { findFirst: async () => bot, updateMany } });
+  const path = `${BROWSER_EGRESS_BOTS_PATH}/bot-example`;
+  const bearer = { authorization: `Bearer ${token}` };
+  const headers = { ...bearer, "x-test-user": "user-1" };
+  expect((await app.request(path, { headers: bearer })).status).toBe(401);
+  const approval = await app.request(path, { headers });
+  expect(await approval.json()).toEqual({ name: "Test bot", revision: null, setting: null });
+  const hosts = ["www.example.com"];
+  const nonce = "4e951aa7-1a45-4389-acf7-979ff67be227";
+  let confirmed = false;
+  const proof = vi.spyOn(store.devices, "request").mockImplementation(async function* <T>(
+    ...[, request]: Parameters<UserDevices["request"]>
+  ) {
+    if (request.method !== "browserEgressStatus") throw new Error("Expected a consent check");
+    yield (
+      confirmed && request.consent.expectedRevision === null && request.consent.nonce === nonce
+        ? hosts
+        : []
+    ) as T;
+  });
+  const activate = (credential: Record<string, string>, expectedRevision: string | null = null) =>
+    app.request(path, {
+      method: "POST",
+      headers: { "content-type": "application/json", ...credential },
+      body: JSON.stringify({ hosts, expectedRevision, nonce }),
+    });
+  expect((await activate({ "x-test-user": "user-1" })).status).toBe(401);
+  expect((await activate(bearer)).status).toBe(401);
+  expect((await activate({ ...bearer, "x-test-user": "user-2" })).status).toBe(403);
+  expect((await activate(headers)).status).toBe(403);
+  expect(updateMany).not.toHaveBeenCalled();
+  confirmed = true;
+  expect((await activate(headers)).status).toBe(204);
+  expect(bot.browserEgress).toMatchObject({ deviceId, hosts });
+  expect(await (await app.request(path, { headers })).json()).toMatchObject({
+    setting: { deviceId, hosts },
+  });
+  const saved = bot.browserEgress;
+  expect((await activate(headers)).status).toBe(204);
+  expect(bot.browserEgress).toEqual(saved);
+  const cleared = { revision: "24686078-c41e-4994-bdaa-5dd3721869bd" };
+  bot.browserEgress = cleared;
+  expect((await activate(headers)).status).toBe(409);
+  expect((await activate(headers, cleared.revision)).status).toBe(403);
+  expect(bot.browserEgress).toEqual(cleared);
+  expect(updateMany).toHaveBeenCalledOnce();
+  expect(proof).toHaveBeenCalledTimes(3);
+});
+
+it("authenticates desktop activation before checking whether routing is enabled", async () => {
+  const { app, pair } = setup(false);
+  const { token } = await (await pair("user-1")).json();
+  const path = `${BROWSER_EGRESS_BOTS_PATH}/bot-example`;
+  expect((await app.request(path, { method: "POST" })).status).toBe(401);
+  const response = await app.request(path, {
+    method: "POST",
+    headers: { authorization: `Bearer ${token}`, "x-test-user": "user-1" },
+  });
+  expect(response.status).toBe(400);
+});
+
+it("preserves the working route if the replacement computer is revoked during approval", async () => {
+  const { app, pair, prisma, rows, store } = setup();
+  const original = await (await pair("user-1")).json();
+  const replacement = await (await pair("user-1")).json();
+  const hosts = ["www.example.com"];
+  const working = {
+    deviceId: original.deviceId,
+    hosts,
+    revision: "24686078-c41e-4994-bdaa-5dd3721869bd",
+    consent: { expectedRevision: null, nonce: "4e951aa7-1a45-4389-acf7-979ff67be227" },
+  };
+  const updateMany = vi.fn(async () => ({ count: 1 }));
+  Object.assign(prisma, {
+    bot: {
+      findFirst: async () => ({ browserEgress: working, spaceId: "space-example" }),
+      updateMany,
+    },
+  });
+  vi.spyOn(store.devices, "request").mockImplementation(async function* <T>() {
+    rows.find(({ id }) => id === replacement.deviceId)!.revokedAt = new Date();
+    yield hosts as T;
+  });
+
+  const response = await app.request(`${BROWSER_EGRESS_BOTS_PATH}/bot-example`, {
+    method: "POST",
+    headers: {
+      authorization: `Bearer ${replacement.token}`,
+      "x-test-user": "user-1",
+      "content-type": "application/json",
+    },
+    body: JSON.stringify({
+      hosts,
+      expectedRevision: working.revision,
+      nonce: working.consent.nonce,
+    }),
+  });
+  expect(response.status).toBe(403);
+  expect(updateMany).not.toHaveBeenCalled();
+});
+
+it.each(["before", "after"])(
+  "withdraws an approval %s its write without clearing newer approvals",
+  async (when) => {
+    const { app, pair, prisma, store } = setup();
+    const { token, deviceId } = await (await pair("user-1")).json();
+    const bot = { spaceId: "space-example", browserEgress: null as object | null };
+    const updateMany = vi.fn(async ({ data }: { data: { browserEgress: object } }) => {
+      bot.browserEgress = data.browserEgress;
+      return { count: 1 };
+    });
+    Object.assign(prisma, { bot: { findFirst: async () => bot, updateMany } });
+    const hosts = ["www.example.com"];
+    const proof = { expectedRevision: null, nonce: "4e951aa7-1a45-4389-acf7-979ff67be227" };
+    const request = (method: "POST" | "DELETE", body: object) =>
+      app.request(`${BROWSER_EGRESS_BOTS_PATH}/bot-example`, {
+        method,
+        headers: {
+          authorization: `Bearer ${token}`,
+          "x-test-user": "user-1",
+          "content-type": "application/json",
+        },
+        body: JSON.stringify(body),
+      });
+    vi.spyOn(store.devices, "request").mockImplementation(async function* <T>() {
+      if (when === "before") expect((await request("DELETE", proof)).status).toBe(204);
+      yield hosts as T;
+    });
+
+    expect((await request("POST", { ...proof, hosts })).status).toBe(when === "before" ? 409 : 204);
+    if (when === "after") expect((await request("DELETE", proof)).status).toBe(204);
+    expect(bot.browserEgress).toEqual({ revision: expect.any(String) });
+    expect((await request("POST", { ...proof, hosts })).status).toBe(409);
+
+    const newer = {
+      deviceId,
+      hosts,
+      revision: "24686078-c41e-4994-bdaa-5dd3721869bd",
+      consent: { expectedRevision: null, nonce: "34686078-c41e-4994-bdaa-5dd3721869bd" },
+    };
+    bot.browserEgress = newer;
+    expect((await request("DELETE", proof)).status).toBe(204);
+    expect(bot.browserEgress).toEqual(newer);
+
+    const replacement = await (await pair("user-1")).json();
+    const pending = { expectedRevision: newer.revision, nonce: proof.nonce };
+    const replacementRequest = (method: "POST" | "DELETE", body: object) =>
+      app.request(`${BROWSER_EGRESS_BOTS_PATH}/bot-example`, {
+        method,
+        headers: {
+          authorization: `Bearer ${replacement.token}`,
+          "x-test-user": "user-1",
+          "content-type": "application/json",
+        },
+        body: JSON.stringify(body),
+      });
+    expect((await replacementRequest("DELETE", pending)).status).toBe(204);
+    expect(bot.browserEgress).toEqual({ ...newer, activationRevision: expect.any(String) });
+    expect((await replacementRequest("POST", { ...pending, hosts })).status).toBe(409);
+  },
+);
 
 describe("device pairing", () => {
   it("keeps the computer pairing limit apart from phones, which the owner can remove", async () => {

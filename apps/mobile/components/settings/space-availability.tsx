@@ -6,8 +6,8 @@ import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { Text, View } from "react-native";
 import { errorText } from "../../lib/api/user-error";
-import { mobileTokens } from "../../lib/appearance/appearance";
 import { announceToScreenReader } from "../../lib/native/announce";
+import { useMobileTokens } from "../../lib/native/native";
 import { queryClient, rpcQuery, useSave } from "../../lib/query/query";
 import { MenuPicker } from "../ui/menu-picker";
 
@@ -38,6 +38,7 @@ export function SpaceAvailabilityPicker({
   stale: readonly QueryKey[];
 }) {
   const { t } = useLingui();
+  const tokens = useMobileTokens();
   const spaces = useOwnSpaces();
   const saveFailure = (failure: Error) =>
     errorText(failure, t`Could not change where this is available`);
@@ -74,7 +75,7 @@ export function SpaceAvailabilityPicker({
         }}
       />
       {error ? (
-        <Text accessibilityRole="alert" style={{ color: mobileTokens().destructive, fontSize: 13 }}>
+        <Text accessibilityRole="alert" style={{ color: tokens.destructive, fontSize: 13 }}>
           {error}
         </Text>
       ) : null}

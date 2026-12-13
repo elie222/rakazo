@@ -3,6 +3,7 @@ import { ORPCError } from "@orpc/server";
 import type { TransactionalEmail } from "@rakazo/adapter-kit";
 import type { PluginRepoFetcher } from "@rakazo/adapters";
 import {
+  assertNoMcpEndpointCredential,
   fetchAnonymousGitHubRepo,
   NotRemoteMcpServerError,
   parsePluginSource,
@@ -18,13 +19,18 @@ import {
   pluginSubmissionReviewedEmail,
 } from "@rakazo/auth";
 import type {
+  ApprovedPluginAction,
+  ApprovedPluginListing,
   IntegrationClaim,
   PluginMarketplaceEntry,
   PluginSubmission,
+  PluginSubmissionCounts,
   PluginSubmissionReview,
   PluginSubmissionStatus,
 } from "@rakazo/contracts";
 import {
+  APPROVED_PLUGINS_PATH,
+  ApprovedPluginActionSchema,
   INTEGRATION_CLAIM_CONFIRM_PATH,
   INTEGRATION_CLAIMS_PATH,
   INTEGRATIONS_DIRECTORY_URL,
@@ -36,9 +42,13 @@ import {
   PluginSubmissionInputSchema,
   PluginSubmissionPreviewInputSchema,
   PluginSubmissionPreviewSchema,
+  pluginShareImagePath,
+  pluginSharePath,
 } from "@rakazo/contracts";
 import { ClientError, deadlineSignal, pluginCategory } from "@rakazo/core";
 import type { PluginSubmission as PluginSubmissionRow, Prisma, PrismaClient } from "@rakazo/db";
+import { readJsonColumn } from "@rakazo/db";
+import { bestEffort, getLogger } from "@rakazo/logging";
 import type { Context } from "hono";
 import { Hono } from "hono";
 import { readBoundedBody } from "../http/http-body.js";
@@ -46,6 +56,7 @@ import { throttleKey, windowCounter } from "../http/window-counter.js";
 import type { RouterDeps } from "../router.js";
 import { assertMcpRemoteEndpoint } from "./mcp-servers.js";
 import { rethrowUnlessPluginSourceFailed } from "./plugin-installs.js";
+import { pluginShareBadges, renderPluginShareImage } from "./plugin-share-image.js";
 
 const PLUGIN_REGISTRY = "Rakazo";
 const MAX_BODY_BYTES = 32 * 1024;
@@ -105,6 +116,8 @@ function parseSubmissionEndpoint(source: string): string {
   if (!endpoint.success || !endpoint.data.startsWith("https://")) {
     throw new ClientError("BAD_REQUEST", "Use a GitHub repository or an https MCP server URL");
   }
+  // A submission is stored and mailed to admins, so a key in the URL must never reach either.
+  assertNoMcpEndpointCredential(endpoint.data);
   return endpoint.data;
 }
 
@@ -144,8 +157,10 @@ export function withListedServers(
   prisma: PrismaClient,
   fetcher: PluginRepoFetcher,
 ): PluginRepoFetcher {
-  return async (ref, signal) => {
-    if (!ref.gitUrl.startsWith(LISTED_SERVER_SOURCE)) return fetcher(ref, signal);
+  return async (ref, signal, options) => {
+    if (!ref.gitUrl.startsWith(LISTED_SERVER_SOURCE)) {
+      return options ? fetcher(ref, signal, options) : fetcher(ref, signal);
+    }
     const row = await prisma.pluginSubmission.findFirst({
       where: {
         id: ref.gitUrl.slice(LISTED_SERVER_SOURCE.length),
@@ -175,6 +190,9 @@ function emailMatchesWebsite(email: string, website: string): boolean {
 function websiteHost(website: string): string {
   return new URL(website).hostname.toLowerCase().replace(/^www\./, "");
 }
+
+const escapeHtml = (text: string) =>
+  text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 const hashToken = (token: string) => createHash("sha256").update(token).digest("hex");
 
@@ -358,8 +376,7 @@ async function confirmedLinkedClaim(
 export function pluginSubmissionRoutes(
   deps: EmailDeps & {
     prisma: PrismaClient;
-    adminEmails: readonly string[];
-    webOrigin: string;
+    env: { adminEmails: readonly string[]; webOrigin: string; pluginShareCardsUrl?: string };
     clientIp: (c: Context) => string | undefined;
   },
 ) {
@@ -370,8 +387,8 @@ export function pluginSubmissionRoutes(
   const receipts = windowCounter(EMAIL_WINDOW_MS);
   const adminNotices = windowCounter(EMAIL_WINDOW_MS);
   const notifyAdmins = (row: PluginSubmissionRow) => {
-    const reviewUrl = new URL("/admin/plugins", deps.webOrigin).href;
-    for (const admin of deps.adminEmails) {
+    const reviewUrl = new URL("/admin/plugins", deps.env.webOrigin).href;
+    for (const admin of deps.env.adminEmails) {
       if (adminNotices(admin.trim().toLowerCase()) > ADMIN_NOTICES_PER_EMAIL_PER_DAY) continue;
       sendLater(deps, pluginSubmissionAdminEmail(admin, row, reviewUrl));
     }
@@ -515,7 +532,7 @@ export function pluginSubmissionRoutes(
     if (canSendEmail) {
       const locale = emailLocale(null, c.req.raw.headers);
       if (result.claim?.token) {
-        const url = new URL(INTEGRATION_CLAIM_CONFIRM_PATH, deps.webOrigin);
+        const url = new URL(INTEGRATION_CLAIM_CONFIRM_PATH, deps.env.webOrigin);
         url.searchParams.set("token", result.claim.token);
         sendLater(deps, integrationClaimConfirmEmail(email, url.href, locale));
       } else if (result.plugin) {
@@ -555,9 +572,56 @@ export function pluginSubmissionRoutes(
     return c.redirect(`${integrationPageUrl(row.claim)}claim/?confirmed`, 303);
   });
 
-  // The marketing site reads this when it builds; a few minutes of staleness is fine.
+  const cardsUrl = deps.env.pluginShareCardsUrl;
+  // Only a deployment with share cards has a card for each approved plugin.
+  const sharedPlugin = (id: string | undefined) =>
+    cardsUrl && id
+      ? deps.prisma.pluginSubmission.findFirst({
+          where: { id, status: "approved", pinnedSource: { not: null } },
+          select: { id: true, name: true },
+        })
+      : null;
+
+  app.get(pluginShareImagePath(":id"), async (c) => {
+    const plugin = await sharedPlugin(c.req.param("id"));
+    if (!plugin || !cardsUrl) return c.notFound();
+    const image = await renderPluginShareImage(cardsUrl, plugin.id, plugin.name);
+    return c.body(new Uint8Array(image), 200, {
+      "content-type": "image/jpeg",
+      "cache-control": "public, max-age=86400",
+    });
+  });
+
+  // Social sites read the card from this page; a person who opens it goes on to the directory.
+  app.get(pluginSharePath(":id"), async (c) => {
+    const plugin = await sharedPlugin(c.req.param("id"));
+    if (!plugin) return c.notFound();
+    const title = escapeHtml(`${plugin.name} is now on Rakazo`);
+    const url = escapeHtml(new URL(pluginSharePath(plugin.id), deps.env.webOrigin).href);
+    const image = escapeHtml(new URL(pluginShareImagePath(plugin.id), deps.env.webOrigin).href);
+    const directory = escapeHtml(INTEGRATIONS_DIRECTORY_URL);
+    return c.html(
+      `<!doctype html><html><head><meta charset="utf-8"><title>${title}</title>` +
+        `<meta property="og:type" content="website"><meta property="og:url" content="${url}">` +
+        `<meta property="og:title" content="${title}"><meta property="og:image" content="${image}">` +
+        '<meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">' +
+        `<meta name="twitter:card" content="summary_large_image"><meta name="twitter:image" content="${image}">` +
+        `<meta http-equiv="refresh" content="0;url=${directory}"></head>` +
+        `<body><a href="${directory}">${title}</a></body></html>`,
+      200,
+      { "cache-control": "public, max-age=3600" },
+    );
+  });
+
+  // The marketing site reads these when it builds; a few minutes of staleness is fine.
   app.get(INTEGRATION_CLAIMS_PATH, async (c) =>
     c.json({ claims: await approvedIntegrationClaims(deps.prisma) }, 200, {
+      "cache-control": "public, max-age=300",
+    }),
+  );
+
+  app.get(APPROVED_PLUGINS_PATH, async (c) =>
+    c.json({ plugins: await approvedPublicPluginListings(deps.prisma) }, 200, {
       "cache-control": "public, max-age=300",
     }),
   );
@@ -578,6 +642,23 @@ export async function listPluginSubmissions(
   return rows.map(pluginSubmissionDto);
 }
 
+export async function countPluginSubmissions(
+  prisma: PrismaClient,
+): Promise<PluginSubmissionCounts> {
+  const rows = await prisma.pluginSubmission.groupBy({
+    by: ["status"],
+    where: { status: { in: ["pending", "approved", "rejected"] } },
+    _count: { _all: true },
+  });
+  const counts: PluginSubmissionCounts = { pending: 0, approved: 0, rejected: 0 };
+  for (const row of rows) {
+    if (row.status === "pending" || row.status === "approved" || row.status === "rejected") {
+      counts[row.status] = row._count._all;
+    }
+  }
+  return counts;
+}
+
 export async function reviewPluginSubmission(
   deps: EmailDeps & Pick<RouterDeps, "prisma" | "pluginRepoFetcher" | "remoteConnectors" | "env">,
   input: PluginSubmissionReview,
@@ -590,9 +671,10 @@ export async function reviewPluginSubmission(
   // A claim only changes how its page reads, so there is no plugin to check.
   if (input.decision === "approve" && row.endpoint) {
     await assertMcpRemoteEndpoint(row.endpoint, deps);
-    await readRemoteMcpDetails(row.endpoint, {
+    const details = await readRemoteMcpDetails(row.endpoint, {
       signal,
       resolveHostname: deps.remoteConnectors?.resolveHostname,
+      includeTools: true,
     }).catch((error) => {
       if (signal?.aborted) throw error;
       throw new ClientError("BAD_REQUEST", "This URL did not answer as an MCP server");
@@ -602,6 +684,7 @@ export async function reviewPluginSubmission(
       pinnedSource: `${LISTED_SERVER_SOURCE}${row.id}@${resolvedSha}`,
       hasConnector: true,
       skillCount: 0,
+      actions: details.tools ?? [],
     };
   } else if (input.decision === "approve" && row.source) {
     // Approval lists the commit that was checked, the same way the other registries pin theirs.
@@ -620,10 +703,17 @@ export async function reviewPluginSubmission(
     if (!preview.skills.length && !preview.mcpServers.length) {
       throw new ORPCError("BAD_REQUEST", { message: "This plugin has no skills or MCP servers" });
     }
+    const actions = await collectPluginActions(
+      preview.skills,
+      preview.mcpServers.map((server) => server.endpoint),
+      deps,
+      signal,
+    );
     listing = {
       pinnedSource: sourceString(preview.source, preview.resolvedSha),
       hasConnector: preview.mcpServers.length > 0,
       skillCount: preview.skills.length,
+      actions,
     };
   }
   const status = input.decision === "approve" ? "approved" : "rejected";
@@ -640,32 +730,76 @@ export async function reviewPluginSubmission(
     where: { id: row.id },
     include: { integrationClaim: submissionRelations.integrationClaim },
   });
-  const claim = reviewed.integrationClaim;
-  const integrationUrl =
-    claim?.status === "approved" && claim.claim
-      ? integrationPageUrl(claim.claim)
-      : INTEGRATIONS_DIRECTORY_URL;
-  // The decision is saved: the author's language (English without an account) only shapes the email.
-  sendLater(
-    deps,
-    deps.prisma.user
-      .findUnique({ where: { email: row.email }, select: { locale: true } })
-      .catch(() => null)
-      .then((author) =>
-        pluginSubmissionReviewedEmail(
-          {
-            email: row.email,
-            name: row.name,
-            status,
-            reason,
-            claim: row.claim !== null,
-            integrationUrl,
-          },
-          emailLocale(author?.locale),
-        ),
-      ),
-  );
+  if (deps.email) {
+    try {
+      const built = await decisionEmail(deps, reviewed);
+      void deps.email.send(built).catch((e) => deps.onEmailError?.(e));
+    } catch (error) {
+      deps.onEmailError?.(error);
+    }
+  }
   return pluginSubmissionDto(reviewed);
+}
+
+type DecisionEmailDeps = Pick<RouterDeps, "prisma"> & {
+  env: Pick<RouterDeps["env"], "webOrigin" | "pluginShareCardsUrl">;
+};
+
+/** The author's decision email; an approved plugin's also offers its card to share and site badges. */
+async function decisionEmail(
+  deps: DecisionEmailDeps,
+  row: Prisma.PluginSubmissionGetPayload<{
+    include: { integrationClaim: typeof submissionRelations.integrationClaim };
+  }>,
+): Promise<TransactionalEmail> {
+  const approved = row.status === "approved";
+  const claim = row.integrationClaim;
+  const cardsUrl = deps.env.pluginShareCardsUrl;
+  // A deployment's cards that fail to load leave the email without them rather than unsent.
+  const badges =
+    approved && row.pinnedSource && cardsUrl
+      ? await bestEffort("load plugin share cards", pluginShareBadges(cardsUrl))
+      : undefined;
+  // The author's language (English without an account) only shapes the email.
+  const author = await deps.prisma.user
+    .findUnique({ where: { email: row.email }, select: { locale: true } })
+    .catch(() => null);
+  return pluginSubmissionReviewedEmail(
+    {
+      email: row.email,
+      name: row.name,
+      status: approved ? "approved" : "rejected",
+      reason: row.reason,
+      claim: row.claim !== null,
+      integrationUrl:
+        claim?.status === "approved" && claim.claim
+          ? integrationPageUrl(claim.claim)
+          : INTEGRATIONS_DIRECTORY_URL,
+      share: badges
+        ? {
+            page: new URL(pluginSharePath(row.id), deps.env.webOrigin).href,
+            image: new URL(pluginShareImagePath(row.id), deps.env.webOrigin).href,
+            badges,
+          }
+        : undefined,
+    },
+    emailLocale(author?.locale),
+  );
+}
+
+/** Sends an approved plugin's email again, such as after the email gains something to share. */
+export async function resendPluginApprovalEmail(
+  deps: DecisionEmailDeps & Pick<RouterDeps, "email">,
+  id: string,
+): Promise<string> {
+  const row = await deps.prisma.pluginSubmission.findFirst({
+    where: { id, status: "approved", pinnedSource: { not: null } },
+    include: { integrationClaim: submissionRelations.integrationClaim },
+  });
+  if (!row) throw new ClientError("NOT_FOUND", "No approved plugin submission has that id");
+  if (!deps.email) throw new ClientError("BAD_REQUEST", "This deployment sends no email");
+  await deps.email.send(await decisionEmail(deps, row));
+  return row.name;
 }
 
 /** Newest approval per repository and folder. */
@@ -699,6 +833,147 @@ export async function approvedPluginEntries(
         installedSource,
         hasConnector: row.hasConnector,
         skillCount: row.skillCount,
+      },
+    ];
+  });
+}
+
+const ApprovedPluginActionsSchema = ApprovedPluginActionSchema.array();
+const MAX_STORED_ACTIONS = 100;
+
+function cleanActionText(value: string, maxCodePoints: number): string {
+  return [...value.replaceAll("\0", "").trim()].slice(0, maxCodePoints).join("");
+}
+
+async function collectPluginActions(
+  skills: ReadonlyArray<{ name: string; description?: string }>,
+  endpoints: readonly string[],
+  deps: Pick<RouterDeps, "remoteConnectors">,
+  signal?: AbortSignal,
+): Promise<ApprovedPluginAction[]> {
+  const seen = new Set<string>();
+  const actions: ApprovedPluginAction[] = [];
+  const add = (action: ApprovedPluginAction) => {
+    const name = cleanActionText(action.name, 120);
+    if (!name || seen.has(name) || actions.length >= MAX_STORED_ACTIONS) return;
+    seen.add(name);
+    actions.push({
+      name,
+      description: cleanActionText(action.description, 300),
+      readOnly: action.readOnly,
+    });
+  };
+  for (const skill of skills) {
+    add({ name: skill.name, description: skill.description ?? "", readOnly: false });
+  }
+  for (const endpoint of endpoints) {
+    if (actions.length >= MAX_STORED_ACTIONS) break;
+    const details = await bestEffort(
+      "read public MCP tools for plugin listing",
+      readRemoteMcpDetails(endpoint, {
+        signal,
+        resolveHostname: deps.remoteConnectors?.resolveHostname,
+        includeTools: true,
+      }),
+    );
+    for (const tool of details?.tools ?? []) add(tool);
+  }
+  return actions;
+}
+
+/** Backfills stored skills and public MCP tools for approved plugins that do not have them yet. */
+export async function refreshApprovedPluginActions(
+  deps: Pick<RouterDeps, "prisma" | "pluginRepoFetcher" | "remoteConnectors">,
+  signal?: AbortSignal,
+): Promise<{ checked: number; updated: number; failed: number }> {
+  const rows = await deps.prisma.pluginSubmission.findMany({
+    where: { status: "approved", pinnedSource: { not: null } },
+    orderBy: { reviewedAt: "desc" },
+  });
+  let checked = 0;
+  let updated = 0;
+  let failed = 0;
+  for (const row of rows) {
+    if (row.actions !== null && row.actions !== undefined) continue;
+    checked += 1;
+    try {
+      let actions: ApprovedPluginAction[] = [];
+      if (row.endpoint) {
+        const details = await bestEffort(
+          "read remote MCP details during actions backfill",
+          readRemoteMcpDetails(row.endpoint, {
+            signal,
+            resolveHostname: deps.remoteConnectors?.resolveHostname,
+            includeTools: true,
+          }),
+        );
+        actions = details?.tools ?? [];
+      } else if (row.pinnedSource) {
+        const preview = await previewPluginInstall({
+          source: row.pinnedSource,
+          signal,
+          fetcher: deps.pluginRepoFetcher,
+        });
+        actions = await collectPluginActions(
+          preview.skills,
+          preview.mcpServers.map((server) => server.endpoint),
+          deps,
+          signal,
+        );
+      }
+      await deps.prisma.pluginSubmission.update({
+        where: { id: row.id },
+        data: { actions },
+      });
+      updated += 1;
+    } catch (error) {
+      getLogger().warn("failed to backfill plugin actions", {
+        "plugin.submission_id": row.id,
+        "error.message": error instanceof Error ? error.message : String(error),
+      });
+      failed += 1;
+    }
+  }
+  return { checked, updated, failed };
+}
+
+/** The newest approved plugin per public URL slug, for the marketing site's directory. */
+async function approvedPublicPluginListings(
+  prisma: PrismaClient,
+): Promise<ApprovedPluginListing[]> {
+  const rows = await prisma.pluginSubmission.findMany({
+    where: { status: "approved", pinnedSource: { not: null } },
+    orderBy: { reviewedAt: "desc" },
+  });
+  const listedSources = new Set<string>();
+  const slugs = new Set<string>();
+  return rows.flatMap((row) => {
+    const installedSource = sourceString(parsePluginSource(row.pinnedSource!), undefined);
+    if (listedSources.has(installedSource)) return [];
+    listedSources.add(installedSource);
+    const slug = pluginSlug(row.name);
+    if (!slug || slugs.has(slug)) return [];
+    slugs.add(slug);
+    const actions =
+      row.actions == null
+        ? []
+        : readJsonColumn(
+            ApprovedPluginActionsSchema,
+            row.actions,
+            { table: "plugin_submissions", column: "actions", id: row.id },
+            { fallback: [] },
+          );
+    return [
+      {
+        slug,
+        name: row.name,
+        description: row.description,
+        logo: row.logo,
+        website: row.website,
+        category: pluginCategory({ name: slug, category: null }),
+        hasConnector: row.hasConnector,
+        skillCount: row.skillCount,
+        actions,
       },
     ];
   });

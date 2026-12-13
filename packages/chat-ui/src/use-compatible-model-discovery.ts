@@ -15,7 +15,7 @@ export function useCompatibleModelDiscovery(
   draft: DiscoveryDraft | null,
   options: {
     request: (input: DiscoveryRequest) => Promise<{ models: string[] }>;
-    onModels: (models: string[]) => void;
+    onModels?: (models: string[]) => void;
     errorMessage: (error: unknown) => string;
   },
 ) {
@@ -32,7 +32,7 @@ export function useCompatibleModelDiscovery(
       baseUrl: discovery.baseUrl,
       apiKey: discovery.apiKey ?? "",
       request: () => options.request(discovery),
-      onSuccess: options.onModels,
+      onSuccess: (models) => options.onModels?.(models),
       onError: (err) => setProbeError(options.errorMessage(err)),
     });
   }

@@ -220,7 +220,9 @@ export function threadsRoutes(ctx: RouterContext) {
   return {
     threads: {
       head: authed.threads.head.handler(async ({ context, input }) => {
-        const target = await resolveThreadTarget(deps.prisma, context.actor, input);
+        const target = await resolveThreadTarget(deps.prisma, context.actor, input, {
+          includeArchived: true,
+        });
         return threadHead(deps.prisma, target);
       }),
       get: authed.threads.get.handler(async ({ context, input }) => {
@@ -767,7 +769,9 @@ export function threadsRoutes(ctx: RouterContext) {
       }),
       markRead: authed.threads.markRead.handler(async ({ context, input }) => {
         const target = await resolveThreadTarget(deps.prisma, context.actor, input);
-        const unreadAfterSeq = await markThreadRead(deps.prisma, context.actor, target);
+        const unreadAfterSeq = await markThreadRead(deps.prisma, context.actor, target, {
+          displayedSeq: input.displayedSeq,
+        });
         return { ok: true as const, unreadAfterSeq };
       }),
       markUnread: authed.threads.markUnread.handler(async ({ context, input }) => {

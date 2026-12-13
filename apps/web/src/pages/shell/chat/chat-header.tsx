@@ -2,7 +2,7 @@ import { useLingui } from "@lingui/react/macro";
 import type { Bot, Group, ThreadSnapshot } from "@rakazo/contracts";
 import { MEETING_CALENDAR_RETURN_PARAM } from "@rakazo/contracts";
 import { BotAvatar, Button, GroupAvatar } from "@rakazo/ui-web";
-import { Gift, Menu, Phone, Video } from "lucide-react";
+import { Gift, Menu, Video } from "lucide-react";
 import { lazy, Suspense, useEffect, useState } from "react";
 import { useParams, useSearchParams } from "react-router-dom";
 import { useBilling } from "../../../components/billing/SubscriptionGate";
@@ -14,34 +14,25 @@ import { MessagePinsMenu } from "./message-pins";
 
 const MeetingsDialog = lazy(() => import("../meetings/meetings-dialog"));
 
-/** The floating header over the transcript: navigation, the chat's name, call and invite. */
+/** The floating header over the transcript: navigation, the chat's name, meetings and invite. */
 export function ChatHeader({
   inGroup,
   active,
   activeGroup,
   activeSnapshot,
-  phoneCallsEnabled,
   meetingsEnabled,
-  voiceReady,
-  inCall,
   panelOpen,
   onOpenNavigation,
   onTogglePanel,
-  onCall,
 }: {
   inGroup: boolean;
   active: Bot | undefined;
   activeGroup: Group | undefined;
   activeSnapshot: ThreadSnapshot | null;
-  phoneCallsEnabled: boolean;
   meetingsEnabled?: boolean;
-  /** False while the voice status loads or no voice is connected; the button then opens voice settings. */
-  voiceReady: boolean;
-  inCall: boolean;
   panelOpen: boolean;
   onOpenNavigation: () => void;
   onTogglePanel: () => void;
-  onCall: (bot: Bot) => void;
 }) {
   const { t } = useLingui();
   const referral = useBilling().status?.referral;
@@ -62,7 +53,7 @@ export function ChatHeader({
           onClick={onOpenNavigation}
           className="app-no-drag md:hidden"
         >
-          <Menu strokeWidth={1.75} className="size-4.5" />
+          <Menu strokeWidth={1.75} className="size-4" />
         </Button>
         <MessagePinsMenu />
       </div>
@@ -70,10 +61,11 @@ export function ChatHeader({
       {inGroup || active ? (
         <Button
           variant="floating"
+          size="lg"
           data-testid="bot-settings-trigger"
           aria-expanded={panelOpen}
           onClick={onTogglePanel}
-          className="app-no-drag h-auto min-w-0 gap-2 py-1 ps-1 pe-3.5"
+          className="app-no-drag min-w-0 gap-2 ps-1.5 pe-3.5"
         >
           {inGroup ? (
             <GroupAvatar
@@ -101,22 +93,6 @@ export function ChatHeader({
         <div />
       )}
       <div className="flex items-center justify-self-end gap-2">
-        {phoneCallsEnabled && !inGroup && active ? (
-          <IconTooltip label={inCall ? t`Open call` : t`Call`}>
-            <Button
-              variant="floating"
-              size="icon-lg"
-              data-testid="call-button"
-              aria-label={inCall ? t`Open call` : t`Call`}
-              onClick={() => onCall(active)}
-              data-active={inCall ? "" : undefined}
-              data-voice-ready={voiceReady ? "" : undefined}
-              className="app-no-drag"
-            >
-              <Phone strokeWidth={1.75} className="size-4.5" />
-            </Button>
-          </IconTooltip>
-        ) : null}
         {meetingsEnabled && !inGroup && active ? (
           <MeetingsControl key={active.id} botId={active.id} />
         ) : null}
@@ -129,7 +105,7 @@ export function ChatHeader({
               onClick={() => setInviteOpen(true)}
               className="app-no-drag"
             >
-              <Gift strokeWidth={1.75} className="size-4.5" />
+              <Gift strokeWidth={1.75} className="size-4" />
             </Button>
           </IconTooltip>
         ) : null}
@@ -166,7 +142,7 @@ function MeetingsControl({ botId }: { botId: string }) {
           onClick={() => setView("meetings")}
           className="app-no-drag"
         >
-          <Video strokeWidth={1.75} className="size-4.5" />
+          <Video strokeWidth={1.75} className="size-4" />
         </Button>
       </IconTooltip>
       {view !== "closed" ? (

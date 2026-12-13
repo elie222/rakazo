@@ -33,6 +33,7 @@ import {
   createChildRoutine,
   createFleetGroup,
   listFleet,
+  modelLabel,
   organizeBot,
   setChildBotModel,
   setChildInstructions,
@@ -468,3 +469,26 @@ export const fleetTools: ToolHandlers = {
   },
   archive_bot: archiveBot,
 };
+
+/**
+ * Every way an own update_bot call can name the model this bot runs on now: its id,
+ * provider/id, and the label update_bot's read shows. A bot without its own model runs on the
+ * space default, read fresh rather than from this run, which may record an earlier attempt.
+ */
+export async function currentModelNames(
+  ctx: RunContext,
+  bot: { modelProvider: string | null; modelId: string | null },
+): Promise<string[]> {
+  const pinned = Boolean(bot.modelProvider && bot.modelId);
+  const { provider, model } = pinned
+    ? { provider: bot.modelProvider, model: bot.modelId }
+    : await (await fleetPrepareDeps(ctx.deps, ctx.run)).modelChange.defaultModel();
+  if (!provider || !model) return pinned ? [] : ["default"];
+  const label = modelLabel(provider, model);
+  return [
+    model,
+    `${provider}/${model}`,
+    label,
+    ...(pinned ? [] : ["default", `${label} (default)`]),
+  ];
+}

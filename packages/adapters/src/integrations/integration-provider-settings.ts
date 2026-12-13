@@ -91,6 +91,13 @@ export class IntegrationProviderSettings {
     );
   }
 
+  /** The providers this deployment has credentials for. */
+  async configuredIds(): Promise<IntegrationProviderId[]> {
+    const saved = await this.prisma.integrationProviderConfig.findMany({ select: { id: true } });
+    const ids = new Set(saved.map(({ id }) => id));
+    return INTEGRATION_PROVIDER_IDS.filter((id) => ids.has(id) || this.fallbacks[id]);
+  }
+
   async resolve(id: string): Promise<ManagedConnectorProvider | undefined> {
     return (await this.prepare(id)).provider;
   }

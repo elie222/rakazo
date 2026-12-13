@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { allowsProtectedBrowserAddresses } from "./protected-browser-proxy.js";
+import { allowsPublicAddresses } from "../../../network/public-addresses.js";
 
 describe("protected browser destination policy", () => {
   it("rejects a DNS answer set containing an assigned public IPv4 address", () => {
     expect(
-      allowsProtectedBrowserAddresses(
+      allowsPublicAddresses(
         [
           { address: "93.184.216.35", family: 4 },
           { address: "::ffff:93.184.216.34", family: 6 },
@@ -27,7 +27,7 @@ describe("protected browser destination policy", () => {
 
   it("rejects an assigned public IPv6 address written in a different form", () => {
     expect(
-      allowsProtectedBrowserAddresses([{ address: "2001:4860::1", family: 6 }], {
+      allowsPublicAddresses([{ address: "2001:4860::1", family: 6 }], {
         fixture: [
           {
             address: "2001:4860:0:0:0:0:0:1",

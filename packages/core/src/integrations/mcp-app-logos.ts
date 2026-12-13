@@ -52,6 +52,12 @@ const logosByHost = new Map([
 
 export function mcpAppLogo(endpoint: string | null): string | null {
   if (!endpoint) return null;
-  const url = URL.parse(endpoint);
-  return url?.protocol === "https:" ? (logosByHost.get(url.hostname) ?? null) : null;
+  // URL.parse is missing from browsers the app still supports, and this runs as the catalog loads.
+  let url: URL;
+  try {
+    url = new URL(endpoint);
+  } catch {
+    return null;
+  }
+  return url.protocol === "https:" ? (logosByHost.get(url.hostname) ?? null) : null;
 }

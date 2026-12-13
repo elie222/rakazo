@@ -13,12 +13,6 @@ import {
 import { fetchFresh, writeSaved } from "@rakazo/core/query";
 import {
   Button,
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -30,7 +24,7 @@ import {
   toast,
 } from "@rakazo/ui-web";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Ellipsis, Plus, X } from "lucide-react";
+import { ArrowLeft, Ellipsis, Plus } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { ErrorNotice } from "../../components/ErrorNotice";
@@ -43,6 +37,7 @@ import {
   useOwnSpaces,
 } from "../../components/integrations/space-availability";
 import { Notice } from "../../components/Notice";
+import { OverlayDialog } from "../../components/OverlayDialog";
 import { connectMcpOauth, MCP_OAUTH_CHANNEL } from "../../lib/integrations/mcp-connect";
 import { desktopBridge } from "../../lib/platform/desktop";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
@@ -584,110 +579,99 @@ export function McpServersOverlay({
   }
 
   return (
-    <Dialog
-      open
-      onOpenChange={(open) => {
-        if (!open) onClose();
-      }}
-    >
-      <DialogContent showCloseButton={false} size="md">
-        <DialogHeader className="flex-row items-center justify-between gap-3 border-b border-border px-6 py-5">
-          {toolsServer ? (
-            <div className="flex min-w-0 items-center gap-3">
-              <Button
-                ref={toolViewFocus}
-                type="button"
-                variant="ghost"
-                size="icon"
-                aria-label={t`Back`}
-                onClick={() => setToolView({ serverId: toolsServer.id, open: false })}
-              >
-                <ArrowLeft className="rtl:rotate-180" />
-              </Button>
-              <div className="min-w-0">
-                <DialogTitle>
-                  <Trans>Tool permissions</Trans>
-                </DialogTitle>
-                <DialogDescription className="truncate">{toolsServer.name}</DialogDescription>
-              </div>
-            </div>
-          ) : (
-            <DialogTitle className="text-heading2 text-foreground">
-              <Trans>MCP servers</Trans>
-            </DialogTitle>
-          )}
-          <div className="flex items-center gap-1">
-            {formOpen || accountOf || toolsServer ? null : (
-              <Button type="button" size="sm" onClick={() => setAdding(true)}>
-                <Plus />
-                <Trans>Add server</Trans>
-              </Button>
-            )}
-            <DialogClose
-              render={<Button variant="ghost" size="icon-sm" aria-label={t`Close MCP servers`} />}
+    <>
+      <OverlayDialog
+        onClose={onClose}
+        size="md"
+        headerBorder
+        contentClassName="bg-dialog"
+        headerClassName="items-center px-6 py-5 sm:px-6 sm:pt-5"
+        bodyClassName="px-6 py-5 sm:px-6"
+        closeLabel={t`Close MCP servers`}
+        headerLeading={
+          toolsServer ? (
+            <Button
+              ref={toolViewFocus}
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              className="-ms-2 text-muted-foreground"
+              aria-label={t`Back`}
+              onClick={() => setToolView({ serverId: toolsServer.id, open: false })}
             >
-              <X />
-            </DialogClose>
-          </div>
-        </DialogHeader>
-        {shownError && !toolsServer ? (
-          <div className="mx-6 mt-5 rounded-xl border border-destructive/40 bg-destructive/10 p-3">
-            <ErrorNotice error={shownError} />
-          </div>
-        ) : null}
-        <div className="rk-scroll min-h-0 overflow-y-auto px-6 py-5">
-          {toolsServer ? (
-            <McpServerTools key={toolsServer.id} server={toolsServer} />
-          ) : accountOf ? (
-            <McpServerAccountForm
-              server={accountOf}
-              draft={draft}
-              setDraft={setDraft}
-              saving={saving}
-              onBack={resetForm}
-              onSave={() => void saveAccount(accountOf)}
-            />
-          ) : formOpen ? (
-            <McpServerForm
-              draft={draft}
-              setDraft={setDraft}
-              editing={editing}
-              canGoBack={servers.length > 0}
-              saving={saving}
-              stdioEnabled={stdioEnabled}
-              bots={bots}
-              assignmentsReady={assignmentsReady}
-              organizationName={organizationName}
-              accountOfName={servers.find((server) => server.id === editing?.accountOfId)?.name}
-              oauthClientIdInput={oauthClientIdInput}
-              onBack={resetForm}
-              onSave={() => void saveServer()}
-            />
-          ) : (
-            <ul className="-my-3 divide-y divide-border">
-              {topLevel.flatMap((server) => [
-                renderServer(server),
-                ...accountsOf(server).map((account) => renderServer(account, true)),
-              ])}
-            </ul>
-          )}
-        </div>
-        {deleting ? (
-          <ConfirmDialog
-            onCancel={() => setDeleting(null)}
-            title={
-              reachesOtherSpaces(deleting.availability, spaceCount) ? (
-                <Trans>Remove from every space?</Trans>
-              ) : (
-                t`Delete ${deleting.name}?`
-              )
-            }
-            onConfirm={() => void deleteServer(deleting)}
-            confirmLabel={<Trans>Delete</Trans>}
+              <ArrowLeft className="rtl:rotate-180" />
+            </Button>
+          ) : undefined
+        }
+        title={toolsServer ? <Trans>Tool permissions</Trans> : <Trans>MCP servers</Trans>}
+        description={toolsServer?.name}
+        headerActions={
+          formOpen || accountOf || toolsServer ? null : (
+            <Button type="button" size="sm" onClick={() => setAdding(true)}>
+              <Plus />
+              <Trans>Add server</Trans>
+            </Button>
+          )
+        }
+        banner={
+          shownError && !toolsServer ? (
+            <div className="shrink-0 px-6 pt-5 sm:px-8">
+              <ErrorNotice error={shownError} />
+            </div>
+          ) : null
+        }
+      >
+        {toolsServer ? (
+          <McpServerTools key={toolsServer.id} server={toolsServer} />
+        ) : accountOf ? (
+          <McpServerAccountForm
+            server={accountOf}
+            draft={draft}
+            setDraft={setDraft}
+            saving={saving}
+            onBack={resetForm}
+            onSave={() => void saveAccount(accountOf)}
           />
-        ) : null}
-      </DialogContent>
-    </Dialog>
+        ) : formOpen ? (
+          <McpServerForm
+            draft={draft}
+            setDraft={setDraft}
+            editing={editing}
+            canGoBack={servers.length > 0}
+            saving={saving}
+            stdioEnabled={stdioEnabled}
+            bots={bots}
+            assignmentsReady={assignmentsReady}
+            organizationName={organizationName}
+            accountOfName={servers.find((server) => server.id === editing?.accountOfId)?.name}
+            oauthClientIdInput={oauthClientIdInput}
+            onBack={resetForm}
+            onSave={() => void saveServer()}
+          />
+        ) : (
+          <ul className="-my-3 divide-y divide-border">
+            {topLevel.flatMap((server) => [
+              renderServer(server),
+              ...accountsOf(server).map((account) => renderServer(account, true)),
+            ])}
+          </ul>
+        )}
+      </OverlayDialog>
+      {deleting ? (
+        <ConfirmDialog
+          onCancel={() => setDeleting(null)}
+          title={
+            reachesOtherSpaces(deleting.availability, spaceCount) ? (
+              <Trans>Remove from every space?</Trans>
+            ) : (
+              t`Delete ${deleting.name}?`
+            )
+          }
+          onConfirm={() => void deleteServer(deleting)}
+          confirmLabel={<Trans>Delete</Trans>}
+        />
+      ) : null}
+    </>
   );
 }
 

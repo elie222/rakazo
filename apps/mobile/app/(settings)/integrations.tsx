@@ -20,13 +20,13 @@ import {
   matchesWordPrefixes,
   pluginBrands,
   pluginCategories,
+  presetsOutsideCatalog,
 } from "@rakazo/core";
 import { pluginCategoryLabel } from "@rakazo/i18n/plugin-catalog";
 import { useFocusEffect, useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, ScrollView, Text, useWindowDimensions, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { BotTemplateIcon } from "../../components/bots/bot-template-icon";
 import { AddCustomForm, AddCustomMenu } from "../../components/integrations/add-custom-integration";
 import {
   ConnectedApps,
@@ -46,7 +46,7 @@ import { useConnectionActions } from "../../components/integrations/use-connecti
 import { useCustomSourceForm } from "../../components/integrations/use-custom-source-form";
 import { NativeActionButton } from "../../components/native/native-action-button";
 import { NativeMenuPicker } from "../../components/native/native-menu-picker";
-import { Chevron } from "../../components/ui/row-accessories";
+import { LoadFailure } from "../../components/ui/load-failure";
 import { selectedSpaceId } from "../../lib/api/api";
 import { useLiveStream } from "../../lib/api/roster-signals";
 import { errorText } from "../../lib/api/user-error";
@@ -204,7 +204,7 @@ export default function Integrations() {
     pending: sourcePending,
     formProps,
   } = useCustomSourceForm({
-    sourcePresets: sourcePresets.filter(({ url }) => !url || !addedEndpoints.has(url)),
+    sourcePresets: presetsOutsideCatalog(sourcePresets, catalog),
     stale,
     authorizeMcp,
     setOauthServerId,
@@ -259,8 +259,9 @@ export default function Integrations() {
   const directPresets =
     category || !directReady
       ? []
-      : browseMcpPresets(sourcePresets, query).filter(
-          ({ name }) => !catalog.some((item) => item.name.toLowerCase() === name.toLowerCase()),
+      : presetsOutsideCatalog(
+          browseMcpPresets(sourcePresets, query, { catalogEmpty: catalogReady && !catalog.length }),
+          catalog,
         );
   const showFeatured = !query.trim();
   const catalogApps = useMemo(() => filterConnectionCatalogItems(catalog, query), [catalog, query]);
@@ -499,18 +500,6 @@ export default function Integrations() {
                 onRetry={retry}
               />
             ) : null}
-            {!detailItem && !filtering ? (
-              <Pressable
-                testID="open-bot-templates"
-                accessibilityRole="button"
-                onPress={() => router.push("/bot-templates")}
-                style={({ pressed }) => [styles.row, pressed && styles.pressed]}
-              >
-                <BotTemplateIcon size={LOGO_SIZE} />
-                <Text style={[styles.title, styles.grow]}>{t`Templates`}</Text>
-                <Chevron />
-              </Pressable>
-            ) : null}
             {!detailItem && savedServerMatches.length ? (
               <View testID="connected-apps" style={styles.catalogStack}>
                 {savedServerMatches.map((server) => (
@@ -525,17 +514,7 @@ export default function Integrations() {
               </View>
             ) : null}
 
-            {catalogError ? (
-              <View style={styles.catalogStack}>
-                <Text style={styles.error}>{catalogError}</Text>
-                <NativeActionButton
-                  label={t`Retry`}
-                  fill={false}
-                  onPress={retry}
-                  prominence="secondary"
-                />
-              </View>
-            ) : null}
+            {catalogError ? <LoadFailure message={catalogError} onRetry={retry} /> : null}
 
             {detailItem ? (
               <IntegrationDetail

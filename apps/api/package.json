@@ -23,7 +23,7 @@
     "wrap-env": "tsx src/cli/wrap-env.ts"
   },
   "dependencies": {
-    "@hono/node-server": "2.1.6",
+    "@hono/node-server": "2.1.11",
     "@modelcontextprotocol/sdk": "1.32.2",
     "@orpc/server": "1.16.2",
     "@rakazo/adapter-kit": "workspace:*",
@@ -37,8 +37,9 @@
     "@rakazo/page-kit": "workspace:*",
     "@rakazo/ui-tokens": "workspace:*",
     "fflate": "0.8.3",
-    "hono": "4.13.17",
+    "hono": "4.13.24",
     "mermaid": "11.17.2",
+    "sharp": "0.35.5",
     "tsx": "4.23.15",
     "zod": "4.6.7"
   },

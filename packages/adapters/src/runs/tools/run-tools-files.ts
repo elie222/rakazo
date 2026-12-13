@@ -1,5 +1,5 @@
 import path from "node:path";
-import type { ComputerFile } from "@rakazo/adapter-kit";
+import type { ComputerFile, MediaSourceImage } from "@rakazo/adapter-kit";
 import {
   isSandboxProviderOutage,
   SandboxFileTooLargeError,
@@ -7,8 +7,14 @@ import {
   SecretStoreUnavailableError,
 } from "@rakazo/adapter-kit";
 import type { MessageBlock } from "@rakazo/contracts";
-import { ATTACHMENT_MAX_BYTES, ProductItemSchema, ProductsInputSchema } from "@rakazo/contracts";
 import {
+  ATTACHMENT_MAX_BYTES,
+  isAttachmentImageMimeType,
+  ProductItemSchema,
+  ProductsInputSchema,
+} from "@rakazo/contracts";
+import {
+  BACKGROUND_HELPER_TRIGGER,
   cloudAgentHttpsUrl,
   containsSecret,
   flatProductText,
@@ -22,6 +28,7 @@ import {
 } from "@rakazo/core";
 import { messageReplyPreview } from "@rakazo/core/message-quote";
 import type { Artifact, Prisma } from "@rakazo/db";
+import { loadRunSourceAttachmentMessages, storedMessageBlocks } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { z } from "zod";
 import {
@@ -33,14 +40,21 @@ import {
   resolveBotWorkspacePath,
   teamBotWorkspaceDirectory,
 } from "../../computers/screens/computer-support.js";
+import { MAX_INPUT_PIXELS } from "../../media/image-markup.js";
+import { GENERATED_IMAGE_MIME_TYPES } from "../../media/media-generation-provider.js";
 import {
   generateMediaFromTool,
+  IMAGE_EDITS_UNAVAILABLE,
   MEDIA_JOB_KIND,
   MEDIA_UNAVAILABLE,
   VIDEO_JOB_UNAVAILABLE,
 } from "../../media/media-generation-tools.js";
 import type { MediaSource, ResolvedMediaSource } from "../../media/media-sources.js";
-import { mediaVideoProviderForSource, readMediaJobSource } from "../../media/media-sources.js";
+import {
+  mediaRecipientDeclined,
+  mediaVideoProviderForSource,
+  readMediaJobSource,
+} from "../../media/media-sources.js";
 import { hostedMediaPrice } from "../../media/media-usage.js";
 import { mediaDelivery, scheduleMediaPoll } from "../../media/media-video-poll.js";
 import { attachWorkspaceFileToThread } from "../../storage/thread-artifacts.js";
@@ -131,6 +145,117 @@ function settledArtifactId(result: unknown): string | undefined {
   return typeof result.artifactId === "string" ? result.artifactId : undefined;
 }
 
+/** The pictures a message offers its bot, leaving out any its sender kept out of model turns. */
+function modelPictureIds(blocks: MessageBlock[]): string[] {
+  return blocks.flatMap((block) =>
+    block.kind === "image" && !block.skipModel ? [block.artifactId] : [],
+  );
+}
+
+/** A picture to change and up to three that show the change are enough for any edit. */
+const SOURCE_IMAGES_MAX = 4;
+/** The most bytes of pictures, as they are sent, held in worker memory for one edit call. */
+const SOURCE_IMAGES_MAX_BYTES = 20 * 1024 * 1024;
+const PICTURES_TOO_LARGE = `The attached pictures are too large to edit: together they are over ${SOURCE_IMAGES_MAX_BYTES / (1024 * 1024)} MB.`;
+
+/**
+ * The pictures of the newest message this run took in with any (its source, a reply to its
+ * question or one sent while it worked, or what a helper was started with), in the order they
+ * were attached.
+ */
+async function attachedPictureIds(ctx: RunContext): Promise<unknown[]> {
+  const { deps, run, thread } = ctx;
+  const messages = await loadRunSourceAttachmentMessages(deps.prisma, {
+    threadId: thread.id,
+    runId: run.id,
+    sourceMessageId: run.sourceMessageId,
+  });
+  // A helper's source is a card in its parent's chat; its pictures came on a message of its own.
+  const started =
+    run.trigger === BACKGROUND_HELPER_TRIGGER
+      ? await deps.prisma.message.findMany({
+          where: { threadId: thread.id, role: "user", runId: run.id },
+          select: { id: true, blocks: true },
+          orderBy: { seq: "asc" },
+        })
+      : [];
+  const ids = [...started, ...messages]
+    .map((message) => modelPictureIds(storedMessageBlocks(message)))
+    .findLast((attached) => attached.length);
+  return (ids ?? []).slice(0, SOURCE_IMAGES_MAX);
+}
+
+/** The pictures of the newest message with any, as sent; the bytes are read only here. */
+export async function attachedSourceImages(
+  ctx: RunContext,
+  pictureIds?: unknown[],
+): Promise<MediaSourceImage[]> {
+  const { deps, run, context } = ctx;
+  if (!deps.artifacts) return [];
+  const images: MediaSourceImage[] = [];
+  let totalBytes = 0;
+  for (const id of pictureIds ?? (await attachedPictureIds(ctx))) {
+    if (images.length === SOURCE_IMAGES_MAX) break;
+    // A stored block's fields are unchecked, and a filter on an undefined id matches any file.
+    const row =
+      typeof id === "string"
+        ? await deps.prisma.artifact.findFirst({
+            where: { id, spaceId: run.spaceId },
+            select: { mimeType: true, storageKey: true, size: true },
+          })
+        : null;
+    // The first picture is the one to change, so a missing one must not leave a later one in its place.
+    if (!row) throw new UnreadablePictureError({});
+    if (!isAttachmentImageMimeType(row.mimeType)) continue;
+    if (typeof row.size === "number" && totalBytes + row.size > SOURCE_IMAGES_MAX_BYTES)
+      throw new UnreadablePictureError({}, PICTURES_TOO_LARGE);
+    const bytes = await deps.artifacts.get(row.storageKey, context).catch((cause: unknown) => {
+      throw new UnreadablePictureError({ cause });
+    });
+    if (totalBytes + bytes.byteLength > SOURCE_IMAGES_MAX_BYTES)
+      throw new UnreadablePictureError({}, PICTURES_TOO_LARGE);
+    // Converting or turning a picture can make it larger, and it is that one that is held and sent.
+    const image = await editableImage(bytes, row.mimeType);
+    totalBytes += image.bytes.byteLength;
+    if (totalBytes > SOURCE_IMAGES_MAX_BYTES)
+      throw new UnreadablePictureError({}, PICTURES_TOO_LARGE);
+    images.push(image);
+  }
+  return images;
+}
+
+/**
+ * Image models edit PNG, JPEG and WebP, turned upright as the marked copy is; a GIF goes as its
+ * first frame in PNG.
+ */
+async function editableImage(bytes: Uint8Array, mimeType: string): Promise<MediaSourceImage> {
+  // sharp is a native addon; load it only when a picture needs reading or converting.
+  const { default: sharp } = await import("sharp");
+  const input = { limitInputPixels: MAX_INPUT_PIXELS };
+  try {
+    if (!GENERATED_IMAGE_MIME_TYPES.has(mimeType))
+      return {
+        bytes: await sharp(bytes, { ...input, animated: false })
+          .png()
+          .toBuffer(),
+        mimeType: "image/png",
+      };
+    const { orientation = 1 } = await sharp(bytes, input).metadata();
+    return orientation === 1
+      ? { bytes, mimeType }
+      : { bytes: await sharp(bytes, input).rotate().toBuffer(), mimeType };
+  } catch (error) {
+    throw new UnreadablePictureError({ cause: error });
+  }
+}
+
+/** Attached pictures an edit cannot take, so the bot is told why rather than the tool failing. */
+class UnreadablePictureError extends Error {
+  constructor(options: ErrorOptions, message = "An attached picture could not be read.") {
+    super(message, options);
+  }
+}
+
 /** Generate an image or video, or with recoverOnly, only resume a job an earlier attempt started. */
 export async function callMediaTool(ctx: RunContext, call: ToolCall, recoverOnly = false) {
   const { deps, run, thread, context } = ctx;
@@ -159,11 +284,35 @@ export async function callMediaTool(ctx: RunContext, call: ToolCall, recoverOnly
   }
   if (!source) return { error: MEDIA_UNAVAILABLE };
   const mediaGeneration = source.provider;
+  // A recovery submits nothing, so it reads no pictures.
+  let images: MediaSourceImage[] | undefined;
+  if (name === "generate_image" && args.use_attached_images === true && !recoverOnly) {
+    if (!mediaGeneration.capabilities.imageEdits) return { error: IMAGE_EDITS_UNAVAILABLE };
+    // Admission comes first: no picture is read for a service declined or a balance that cannot pay.
+    if (await mediaRecipientDeclined(deps.prisma, run, source.record, mediaGeneration.id))
+      return { error: MEDIA_UNAVAILABLE };
+    const pictureIds = await attachedPictureIds(ctx);
+    if (!pictureIds.length) return { error: "No picture is attached to this message." };
+    const admitted = await hostedMediaPrice(deps.prisma, source, run.spaceId)?.(
+      "image",
+      undefined,
+      pictureIds.length,
+    );
+    if (admitted && "error" in admitted) return { error: admitted.error };
+    try {
+      images = await attachedSourceImages(ctx, pictureIds);
+    } catch (error) {
+      if (error instanceof UnreadablePictureError) return { error: error.message };
+      throw error;
+    }
+    if (!images.length) return { error: "No picture is attached to this message." };
+  }
   const result = await generateMediaFromTool({
     name,
     args,
     executionId: applied?.effect.id ?? executionId,
     recoverOnly,
+    images,
     provider: mediaGeneration,
     source: source.record,
     prisma: deps.prisma,
@@ -294,7 +443,7 @@ export const fileTools: ToolHandlers = {
     const safeNumber = (value: number | undefined) =>
       value === undefined || containsSecret(value, secrets) ? undefined : value;
     const items = parsed.data.items.map(
-      ({ title, price, badge, store, href, images, rating, reviews }) => ({
+      ({ title, price, badge, store, href, images, rating, reviews, inStock, variant }) => ({
         title: clean(title),
         price: clean(price),
         badge: clean(badge),
@@ -303,6 +452,8 @@ export const fileTools: ToolHandlers = {
         images: [...new Set(images.flatMap((image) => safeUrl(image) ?? []))],
         rating: safeNumber(rating),
         reviews: safeNumber(reviews),
+        inStock,
+        variant: clean(variant),
       }),
     );
     // Drop any item cleaning left unusable (no photo, or a field the item schema no longer accepts),

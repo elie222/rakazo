@@ -193,9 +193,9 @@ it("badges built-in skills and leaves plugin skills to their plugin", async () =
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const catalog: AgentSkillCatalogEntry[] = [
     {
-      id: "builtin:interrogate",
-      name: "Interrogate",
-      description: "Review a change",
+      id: "builtin:Grill Me",
+      name: "Grill Me",
+      description: "Interview me relentlessly about a plan or design until we align.",
       source: "builtin",
       readOnly: true,
     },
@@ -234,16 +234,17 @@ it("badges built-in skills and leaves plugin skills to their plugin", async () =
   };
   try {
     await show(root, <AgentSkills />);
-    expect(button("Interrogate").textContent).toContain("Built-in");
+    expect(button("Grill Me").textContent).toContain("Built-in");
     // Plugin skills are listed by their plugin in the Skills dialog, not one by one here.
     expect(container.textContent).not.toContain("Triage mail");
     expect(button("greeting").textContent).not.toContain("Built-in");
     expect(button("greeting").textContent).not.toContain("Plugin");
-    await act(async () => button("Interrogate").click());
+    await act(async () => button("Grill Me").click());
     expect(container.querySelector("textarea")?.readOnly).toBe(true);
     expect(container.textContent).toContain("Built-in");
     expect(button("Close")).toBeTruthy();
-    expect(container.textContent).not.toContain("Delete");
+    expect(button("Remove")).toBeTruthy();
+    expect(container.textContent).not.toContain("Save");
   } finally {
     await act(async () => root.unmount());
     container.remove();

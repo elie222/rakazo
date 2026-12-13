@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { AssistantMessage, Context, Message, ToolCall } from "@earendil-works/pi-ai";
+import type { AssistantMessage, Message, ToolCall } from "@earendil-works/pi-ai";
 import type { AgentRunRequest, AgentSteeringMessage } from "@rakazo/adapter-kit";
 import { TOOL_STEP_CALLS_KEPT, toolStepOutcomeText } from "@rakazo/core";
 import {
@@ -10,7 +10,6 @@ import {
 } from "../../runs/turn/tool-step-calls.js";
 import { USE_TOOL } from "../../tools/builtin.tool-definition.js";
 import {
-  CONVERSATION_START,
   earlierImagesNote,
   imageNotKeptNote,
   REPLAYED_SCREENSHOT_LEAD,
@@ -444,21 +443,6 @@ export function isHistoryReply(message: Message | undefined): boolean {
     (message?.role === "assistant" || message?.role === "toolResult") &&
     Boolean((message as Message & { rakazoHistory?: true }).rakazoHistory)
   );
-}
-
-/**
- * Every provider needs the first message to be the user's (Bedrock rejects anything else, and
- * chat templates assume it), but a window or a trim can start on one of this bot's replies.
- * Called on each model call, so it holds whatever the context policy kept.
- */
-export function withLeadingUser(context: Context): Context {
-  const first = context.messages.findIndex((message) => (message.role as string) !== "system");
-  if (first < 0 || context.messages[first]!.role === "user") return context;
-  const start: Message = { role: "user", content: CONVERSATION_START, timestamp: 0 };
-  return {
-    ...context,
-    messages: [...context.messages.slice(0, first), start, ...context.messages.slice(first)],
-  };
 }
 
 export function withoutSteeringMessages(

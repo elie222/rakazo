@@ -2,6 +2,7 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import { useTimeout } from "@rakazo/chat-ui/hooks";
 import type { PageVisibility } from "@rakazo/contracts";
 import { pageSharingLabel } from "@rakazo/i18n/page-review";
+import { Skeleton } from "@rakazo/ui-web";
 import type { CSSProperties } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { formatRelativeTime } from "../../lib/locale/relative-time";
@@ -179,15 +180,23 @@ function PagePreview({
           ) : null}
           {drawn ? null : (
             // The page's shape until it draws, so the card never sits empty; still once it can't load.
-            <div
-              className={`pointer-events-none absolute inset-0 flex flex-col gap-3 bg-card px-6 pt-6 ${failed ? "" : "motion-safe:animate-pulse"}`}
-            >
-              <div className="h-5 w-2/5 rounded-[6px] bg-foreground/[0.06]" />
-              <div className="h-3 w-3/5 rounded-[5px] bg-foreground/[0.05]" />
+            <div className="pointer-events-none absolute inset-0 flex flex-col gap-3 bg-card px-6 pt-6">
+              <Skeleton
+                className={`h-5 w-2/5 rounded-[6px] ${failed ? "animate-none" : "motion-reduce:animate-none"}`}
+              />
+              <Skeleton
+                className={`h-3 w-3/5 rounded-[5px] ${failed ? "animate-none" : "motion-reduce:animate-none"}`}
+              />
               <div className="mt-2 grid grid-cols-3 gap-2">
-                <div className="h-12 rounded-sm bg-foreground/[0.05]" />
-                <div className="h-12 rounded-sm bg-foreground/[0.05]" />
-                <div className="h-12 rounded-sm bg-foreground/[0.05]" />
+                <Skeleton
+                  className={`h-12 rounded-sm ${failed ? "animate-none" : "motion-reduce:animate-none"}`}
+                />
+                <Skeleton
+                  className={`h-12 rounded-sm ${failed ? "animate-none" : "motion-reduce:animate-none"}`}
+                />
+                <Skeleton
+                  className={`h-12 rounded-sm ${failed ? "animate-none" : "motion-reduce:animate-none"}`}
+                />
               </div>
               {failed ? (
                 <p className="text-center text-muted-foreground text-body">{t`This page couldn't load`}</p>

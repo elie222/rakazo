@@ -270,6 +270,13 @@ export class FakeComposioClient implements ComposioClient {
             next_cursor: end < tools.length ? String(end) : null,
           };
         },
+        retrieve: async (slug) => {
+          const tool = toolsFor(slug.split("_")[0] ?? "").find(
+            (candidate) => candidate.type === "function" && candidate.function.name === slug,
+          );
+          if (!tool) throw Object.assign(new Error(`Tool ${slug} not found`), { status: 404 });
+          return tool;
+        },
       },
     };
   }

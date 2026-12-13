@@ -70,31 +70,39 @@ export function subscribeConfirmedSpaceSwitch(listener: () => void): () => void 
 function noteConfirmedSpaceSwitch(): void {
   for (const listener of [...confirmedSpaceSwitchListeners]) listener();
 }
+async function readSecureItem(
+  key: string,
+): Promise<{ ok: true; value: string | null } | { ok: false }> {
+  try {
+    return { ok: true, value: await SecureStore.getItemAsync(key) };
+  } catch {
+    return { ok: false };
+  }
+}
+
 export async function loadApiBase() {
   let apiBase = defaultApiBase();
-  try {
-    const stored = await SecureStore.getItemAsync(ENDPOINT_KEY);
-    if (stored) {
-      const parsed = normalizeApiBase(stored);
-      if (parsed.ok) {
-        apiBase = parsed.url;
-      }
+  const [storedEndpoint, storedSpace] = await Promise.all([
+    readSecureItem(ENDPOINT_KEY),
+    readSecureItem(SPACE_KEY),
+  ]);
+  if (storedEndpoint.ok && storedEndpoint.value) {
+    const parsed = normalizeApiBase(storedEndpoint.value);
+    if (parsed.ok) {
+      apiBase = parsed.url;
     }
-  } catch {
-    // SecureStore is unavailable in some test / web hosts.
   }
-  await loadServerHeaders(apiBase);
-  await loadSavedServers();
-  await loadParkedAccounts();
+  await Promise.all([loadServerHeaders(apiBase), loadSavedServers(), loadParkedAccounts()]);
   setCachedApiBase(apiBase);
-  try {
-    const storedSpace = (await SecureStore.getItemAsync(SPACE_KEY)) ?? "";
-    setSelectedSpace(storedSpace);
-    // A deletion fallback must override the now-invalid saved Space even when
-    // the device failed to replace that value before the previous process exited.
-    await recoverSpaceRollback(apiBase);
-  } catch {
-    // Keep any in-memory selection when SecureStore is temporarily unavailable.
+  if (storedSpace.ok) {
+    setSelectedSpace(storedSpace.value ?? "");
+    try {
+      // A deletion fallback must override the now-invalid saved Space even when
+      // the device failed to replace that value before the previous process exited.
+      await recoverSpaceRollback(apiBase);
+    } catch {
+      // Keep any in-memory selection when SecureStore is temporarily unavailable.
+    }
   }
   // Only a session kept per server: a parked account waits to be picked, so a relaunch after
   // signing out never opens another account.

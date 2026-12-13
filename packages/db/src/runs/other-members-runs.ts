@@ -7,11 +7,20 @@ export async function otherMembersRuns(
   userId: string,
   messages: { runId: string | null }[],
 ): Promise<Set<string>> {
-  const ids = messages.flatMap(({ runId }) => (runId ? [runId] : []));
-  if (!ids.length) return new Set();
-  const rows = await tx.run.findMany({
-    where: { threadId, id: { in: ids }, userId: { not: userId } },
-    select: { id: true },
-  });
+  const rows = await otherMembersRunsInThreads(tx, [threadId], userId, messages);
   return new Set(rows.map(({ id }) => id));
+}
+
+export async function otherMembersRunsInThreads(
+  tx: Prisma.TransactionClient,
+  threadIds: string[],
+  userId: string,
+  messages: { runId: string | null }[],
+) {
+  const ids = [...new Set(messages.flatMap(({ runId }) => (runId ? [runId] : [])))];
+  if (!ids.length) return [];
+  return tx.run.findMany({
+    where: { threadId: { in: threadIds }, id: { in: ids }, userId: { not: userId } },
+    select: { id: true, threadId: true },
+  });
 }

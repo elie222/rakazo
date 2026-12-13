@@ -20,7 +20,6 @@ import type { ActionApprovalRule } from "@rakazo/core";
 import {
   connectorKindFromToolName,
   connectorToolApprovalIdentity,
-  isAbandonedRequest,
   isAbortError,
   isTimeoutError,
   redactSecrets,
@@ -61,14 +60,17 @@ import { fetchSafeHttpRequest } from "../web/web-ssrf.js";
 import { endWatchPastItsEnd } from "./routine-end.js";
 import type { RoutineMcpEventBatch, RoutineMcpEvents } from "./routine-mcp-watch.js";
 import { checkRoutineMcpWatch, storedMcpWatchState } from "./routine-mcp-watch.js";
+import { checkRestockPage, compareRestockObservation } from "./routine-restock-watch.js";
 import { storedRoutineFilter } from "./routine-triggers.js";
 import {
   ROUTINE_WATCH_NOTE_START,
   routineMcpEventNote,
+  routineRestockNote,
   routineWatchNote,
 } from "./routine-watch.prompt.js";
 import { resolveWatchArgs } from "./routine-watch-args.js";
 import {
+  httpFailureKind,
   RoutineWatchError,
   RoutineWatchRetry,
   RoutineWatchToolFailure,
@@ -195,6 +197,8 @@ export function describeRoutineWatch(watch: RoutineWatch): string {
   if (watch.kind === "command") return `\`${watch.command ?? ""}\``;
   // A status URL can contain an access token, so do not copy it into messages.
   if (watch.kind === "http") return "HTTPS endpoint";
+  if (watch.kind === "restock")
+    return watch.variant ? `product restock (${watch.variant})` : "product restock";
   return watch.tool ?? "";
 }
 
@@ -209,6 +213,12 @@ export async function checkRoutineWatch(
   if (watch.kind === "mcp")
     return checkRoutineMcpWatch(deps.mcpEvents, routine, watch.mcpEvent, now, filter);
   const previous = parseRoutineWatchState(routine.watchState);
+  if (watch.kind === "restock")
+    return compareRestockObservation(
+      previous,
+      await checkRestockPage(deps.http, watch, routine.id),
+      now,
+    );
   const reading =
     watch.kind === "http"
       ? await readHttp(deps, watch, routine.id)
@@ -285,37 +295,6 @@ async function readHttp(
     ? readJsonItems(data, watch.track).fingerprint
     : sha256(stableStringify(data));
   return { fingerprint, detail: null };
-}
-
-const HTTP_FAILURE_CODES: Record<string, string> = {
-  ENOTFOUND: "dns",
-  EAI_AGAIN: "dns",
-  ECONNREFUSED: "connection",
-  ECONNRESET: "connection",
-  EHOSTUNREACH: "connection",
-  ENETUNREACH: "connection",
-  ETIMEDOUT: "timeout",
-  UND_ERR_CONNECT_TIMEOUT: "timeout",
-  UND_ERR_HEADERS_TIMEOUT: "timeout",
-  UND_ERR_BODY_TIMEOUT: "timeout",
-  CERT_HAS_EXPIRED: "tls",
-  ERR_TLS_CERT_ALTNAME_INVALID: "tls",
-  DEPTH_ZERO_SELF_SIGNED_CERT: "tls",
-  UNABLE_TO_VERIFY_LEAF_SIGNATURE: "tls",
-};
-
-/** Only fixed categories leave this boundary: error names, codes, and messages may contain secrets. */
-function httpFailureKind(error: unknown): string {
-  if (isEgressRefused(error)) return "destination_refused";
-  if (isAbandonedRequest(error)) return "timeout";
-  let current = error;
-  for (let depth = 0; current !== null && typeof current === "object" && depth < 4; depth += 1) {
-    const { code, cause } = current as { code?: unknown; cause?: unknown };
-    if (typeof code === "string" && Object.hasOwn(HTTP_FAILURE_CODES, code))
-      return HTTP_FAILURE_CODES[code]!;
-    current = cause;
-  }
-  return "transport";
 }
 
 function clip(text: string): string {
@@ -594,9 +573,18 @@ async function readTool(
   const args = resolveWatchArgs(watch.args ?? {}, now, routine.timezone);
   const call = { tool: toolName, args, executionId: ctx.operationId };
   const tool = tools.find((candidate) => candidate.name === toolName);
-  const resolved = tool
-    ? { call: { ...call, route: tool.route }, tool }
-    : await connector.resolveCall?.(call, ctx).catch(() => undefined);
+  let resolved: Awaited<ReturnType<NonNullable<ConnectorProvider["resolveCall"]>>>;
+  try {
+    resolved = tool
+      ? { call: { ...call, route: tool.route }, tool }
+      : await connector.resolveCall?.(call, ctx);
+  } catch (error) {
+    getLogger().warn("routine watch tool lookup failed", {
+      "routine.id": routine.id,
+      reason: error instanceof Error ? error.name : "unknown",
+    });
+    throw new RoutineWatchToolFailure("Could not look up the integration's tool.");
+  }
   // An integration that could not list its tools leaves them out, so a missing tool can pass.
   if (!resolved) {
     throw new RoutineWatchToolFailure(`No connected integration has a tool named ${toolName}.`);
@@ -636,12 +624,20 @@ async function readTool(
       failure = toolResultText(result.error ?? data);
   }
   if (failure) throw new RoutineWatchToolFailure(`${toolName} failed: ${clip(failure)}`);
-  if (watch.track) return readItems(data, watch.track);
-  // The fingerprint covers the whole result; only the note the bot reads is unwrapped.
+  // Strip Composio's per-call log references before tracking or fingerprinting; only the note the
+  // bot reads is unwrapped.
+  const compared = resolved.call.route?.connectorId === "composio" ? withoutCallLogs(data) : data;
+  if (watch.track) return readItems(compared, watch.track);
   return {
-    fingerprint: sha256(stableStringify(data ?? null)),
+    fingerprint: sha256(stableStringify(compared ?? null)),
     detail: clip(toolResultText(data)),
   };
+}
+
+function withoutCallLogs(data: unknown): unknown {
+  if (!data || typeof data !== "object" || Array.isArray(data)) return data;
+  const { logId: _logId, logIds: _logIds, ...rest } = data as Record<string, unknown>;
+  return rest;
 }
 
 function errorText(error: unknown): string {
@@ -713,7 +709,8 @@ export async function tickRoutineWatch(
       if (error instanceof VaultKeyUnavailableError)
         getLogger().warn("routine.watch_deferred", { "routine.id": routine.id, error });
       // These wait a full interval and record the failure, so the next check can tell.
-      const remoteCheck = watch?.kind === "http" || watch?.kind === "mcp";
+      const remoteCheck =
+        watch?.kind === "http" || watch?.kind === "mcp" || watch?.kind === "restock";
       const recorded = watch && (remoteCheck || oneMoreCheck);
       const retryAt = recorded
         ? nextRoutineWatchAt(watch, now)
@@ -731,6 +728,7 @@ export async function tickRoutineWatch(
                   fingerprint: previous?.fingerprint ?? null,
                   ...(mcp ? { mcp } : {}),
                   ...(oneMoreCheck && previous?.entries ? { entries: previous.entries } : {}),
+                  ...(previous?.restock ? { restock: previous.restock } : {}),
                   detail: error.message,
                 } satisfies StoredRoutineWatchState,
               }
@@ -740,7 +738,8 @@ export async function tickRoutineWatch(
       if (deferred.count === 1) {
         await deps.jobs.enqueue(routineWakeupJob(routine.id, retryAt));
         if (remoteCheck && previous?.retrying !== true) {
-          const label = watch.kind === "http" ? "HTTPS" : "MCP event";
+          const label =
+            watch.kind === "http" ? "HTTPS" : watch.kind === "restock" ? "restock" : "MCP event";
           await postRoutineWatchMessage(deps, {
             spaceId: routine.spaceId,
             ...target,
@@ -767,6 +766,7 @@ export async function tickRoutineWatch(
           fingerprint: corruptState ? null : (previous?.fingerprint ?? null),
           ...(mcp ? { mcp } : {}),
           ...(!corruptState && previous?.entries ? { entries: previous.entries } : {}),
+          ...(previous?.restock ? { restock: previous.restock } : {}),
           detail: reason,
         } satisfies StoredRoutineWatchState,
       },
@@ -794,7 +794,13 @@ export async function tickRoutineWatch(
       nextRunAt,
       note: outcome.batch
         ? routineMcpEventNote(outcome.batch)
-        : routineWatchNote(describeRoutineWatch(watch), outcome.state.detail),
+        : watch.kind === "restock"
+          ? routineRestockNote(watch.variant, outcome.state.detail)
+          : routineWatchNote(
+              describeRoutineWatch(watch),
+              outcome.state.detail,
+              watch.kind === "tool",
+            ),
     };
   }
   if (await endWatchPastItsEnd(deps, routine, nextRunAt, scheduledAt)) return { run: false };
@@ -879,10 +885,21 @@ export async function validateRoutineWatch(
   const ctx = deps.prisma ? await toolContext(deps.prisma, routine) : context(routine);
   const name = watch.tool ?? "";
   const args = resolveWatchArgs(watch.args ?? {}, new Date());
-  const tool =
-    (await deps.connector.discoverTools(ctx)).find((tool) => tool.name === name) ??
-    (await deps.connector.resolveCall?.({ tool: name, args, executionId: ctx.operationId }, ctx))
-      ?.tool;
+  let tool = (await deps.connector.discoverTools(ctx)).find((item) => item.name === name);
+  if (!tool && deps.connector.resolveCall) {
+    try {
+      tool = (
+        await deps.connector.resolveCall({ tool: name, args, executionId: ctx.operationId }, ctx)
+      )?.tool;
+    } catch (error) {
+      if (isAbortError(error)) throw error;
+      getLogger().warn("routine watch tool lookup failed during validation", {
+        tool: name,
+        error: error instanceof Error ? error.name : "Error",
+      });
+      throw new RoutineWatchError("Could not look up the integration's tool.");
+    }
+  }
   if (!tool) throw new RoutineWatchError(`No connected integration has a tool named ${name}.`);
   assertWatchToolReadOnly(name, declaredRead(tool));
 }

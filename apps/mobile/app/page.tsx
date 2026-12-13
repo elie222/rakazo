@@ -1,6 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import { useNativeLinkConfirm } from "@rakazo/chat-ui/native";
 import type { PageDetail } from "@rakazo/contracts";
+import { pageOffersRoutine } from "@rakazo/contracts";
 import {
   pageAskAnswer,
   pageAskRequest,
@@ -8,6 +9,7 @@ import {
   pageCopyResult,
   pageLinkRequest,
   pageReplyText,
+  pageRoutineActionRequest,
   pageSourceAnswer,
   pageSourceRequest,
   pageStateRequest,
@@ -21,10 +23,12 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { SandboxedHtmlPreview } from "../components/media/sandboxed-html-preview";
 import { NativeActionButton } from "../components/native/native-action-button";
 import { currentApiBase } from "../lib/api/api";
+import { useSideInsets } from "../lib/layout/side-insets";
 import { useMobileTokens, useResolvedAppearance } from "../lib/native/native";
 import { HEADER_CONTROL_SIZE } from "../lib/native/native-controls";
 import { askPageBot } from "../lib/pages/page-ask";
 import { PageLoadFailure } from "../lib/pages/page-load-failure";
+import { usePageRoutineAction } from "../lib/pages/page-routine-action";
 import { createPageSourceReader } from "../lib/pages/page-source";
 import { usePageStateSaver } from "../lib/pages/page-state";
 import {
@@ -48,6 +52,7 @@ export default function PageScreen() {
   const router = useRouter();
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
+  const sideInsets = useSideInsets();
   const { t } = useLingui();
   const tokens = useMobileTokens();
   const theme = useResolvedAppearance();
@@ -65,6 +70,7 @@ export default function PageScreen() {
   // loads again (a theme change too) is a new WebView, so it gets a reader of its own, whose
   // pushes reach it and not the one that unmounted.
   const asking = useRef<AbortController | null>(null);
+  const { prepare: offerRoutine } = usePageRoutineAction();
   const sources = useRef<ReturnType<typeof createPageSourceReader> | null>(null);
   const focusedOnce = useRef(false);
   useFocusEffect(
@@ -93,6 +99,7 @@ export default function PageScreen() {
           {
             reply: pageChat(page) !== null,
             ask: pageAsks(page),
+            runRoutine: pageOffersRoutine(page),
             live: true,
             state: page.readerState,
           },
@@ -156,6 +163,13 @@ export default function PageScreen() {
         return;
       }
       if (!allowed) return;
+      const routineId = pageRoutineActionRequest(message);
+      if (routineId && page?.id === pageId && pageOffersRoutine(page)) {
+        tappedAt.current = null;
+        const signal = asking.current?.signal;
+        if (signal) void offerRoutine({ pageId, version: page.version, routineId }, signal);
+        return;
+      }
       const reply = message?.type === "rakazo-page:reply" ? pageReplyText(message.text) : null;
       const chat = reply && page ? pageChat(page) : null;
       const url = pageLinkRequest(message);
@@ -182,11 +196,11 @@ export default function PageScreen() {
           .then((ok) => answer(pageCopyResult(copy.id, ok !== false)));
       }
     },
-    [openLink, loaded, navigation, pageId, router, saving, stateSaver],
+    [openLink, loaded, navigation, offerRoutine, pageId, router, saving, stateSaver],
   );
 
   return (
-    <View style={[styles.screen, { backgroundColor: pageBackground }]}>
+    <View style={[styles.screen, { backgroundColor: pageBackground }, sideInsets]}>
       {loaded.status === "ready" ? (
         // The page starts below the round buttons; its own top padding keeps the title clear.
         <View
@@ -241,7 +255,7 @@ export default function PageScreen() {
           {t`Your changes aren't saved. Check your connection.`}
         </Text>
       ) : null}
-      <View pointerEvents="box-none" style={[styles.controls, { top: insets.top + 6 }]}>
+      <View pointerEvents="box-none" style={[styles.controls, { top: insets.top + 6 }, sideInsets]}>
         <NativeActionButton
           accessibilityLabel={t`Close`}
           icon={{ ios: "xmark", android: "close", size: 20 }}

@@ -9,14 +9,6 @@ import {
   meetingPlatformLabel,
 } from "@rakazo/i18n/meeting";
 import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
   Button,
   DropdownMenu,
   DropdownMenuContent,
@@ -29,6 +21,7 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { CalendarDays, ChevronDown, Ellipsis } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { ConfirmDialog } from "../../../components/ConfirmDialog";
 import { ErrorNotice } from "../../../components/ErrorNotice";
 import { connectMeetingCalendar } from "../../../lib/integrations/meeting-calendar-connect";
 import { useSave, useSpaceQueries } from "../../../lib/query/query";
@@ -241,33 +234,20 @@ export function MeetingCalendar({
           )}
         </div>
       ) : null}
-      <AlertDialog open={confirmDisconnect} onOpenChange={setConfirmDisconnect}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>
-              <Trans>Disconnect calendar?</Trans>
-            </AlertDialogTitle>
-            <AlertDialogDescription>
-              <Trans>Your bot will be removed from upcoming meetings on this calendar.</Trans>
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>
-              <Trans>Cancel</Trans>
-            </AlertDialogCancel>
-            <AlertDialogAction
-              variant="destructive"
-              disabled={save.pending}
-              onClick={() => {
-                setConfirmDisconnect(false);
-                save.run({ action: "disconnect" });
-              }}
-            >
-              <Trans>Disconnect calendar</Trans>
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <ConfirmDialog
+        open={confirmDisconnect}
+        onCancel={() => setConfirmDisconnect(false)}
+        title={<Trans>Disconnect calendar?</Trans>}
+        description={
+          <Trans>Your bot will be removed from upcoming meetings on this calendar.</Trans>
+        }
+        confirmDisabled={save.pending}
+        confirmLabel={<Trans>Disconnect calendar</Trans>}
+        onConfirm={() => {
+          setConfirmDisconnect(false);
+          save.run({ action: "disconnect" });
+        }}
+      />
     </section>
   );
 }

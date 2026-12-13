@@ -2,11 +2,7 @@ import type { MessageBlock } from "@rakazo/contracts";
 import { isToolActivityBlock } from "@rakazo/core";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { builtinAgentTools } from "../../tools/builtin.tool-definition.js";
-import {
-  longWorkProgressGuidance,
-  midTaskMessageFromPrompt,
-  midTaskMessagePrompt,
-} from "../assembly/run-replies.prompt.js";
+import { longWorkProgressGuidance, midTaskMessagePrompt } from "../assembly/run-replies.prompt.js";
 import {
   assistantTurnSeparator,
   botMessageOutcomeFromMidTurn,
@@ -230,25 +226,5 @@ describe("midTaskMessagePrompt", () => {
     expect(prompt).toContain("\n\nStill working?\n\n");
     expect(prompt).toContain("continue the task");
     expect(prompt).not.toMatch(/reply|answer/);
-  });
-});
-
-describe("midTaskMessageFromPrompt", () => {
-  it("labels where the message came from", () => {
-    expect(midTaskMessageFromPrompt("Hi", undefined)).toMatchInlineSnapshot(`
-      "A message arrived from another member of this chat while you were working:
-
-      Hi"
-    `);
-    expect(midTaskMessageFromPrompt("Hi", "messaging")).toMatchInlineSnapshot(`
-      "A message arrived from a connected chat while you were working:
-
-      Hi"
-    `);
-    expect(midTaskMessageFromPrompt("Hi", "webhook")).toMatchInlineSnapshot(`
-      "A message arrived from a webhook while you were working:
-
-      Hi"
-    `);
   });
 });

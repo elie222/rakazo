@@ -6,15 +6,15 @@ import { fetchSafeWebBytes } from "./web-ssrf.js";
 const PAGE_MAX_BYTES = 256 * 1024;
 /** Many sites declare only a large PNG app icon. MAX_INPUT_PIXELS is what bounds decoding. */
 const ICON_MAX_BYTES = 256 * 1024;
-const FETCH_TIMEOUT_MS = 4_000;
+const FETCH_TIMEOUT_MS = 2_500;
 const MAX_REDIRECTS = 3;
 const ALLOWED_PORTS = [80, 443] as const;
 const MAX_ICON_FETCHES = 3;
 const MAX_CONCURRENT = 4;
 const MAX_WAITING = 32;
-const MAX_WAIT_MS = 4_000;
+const MAX_WAIT_MS = 2_000;
 /** One budget for a whole lookup, so a slow site cannot hold a slot for every fetch's timeout. */
-const LOOKUP_DEADLINE_MS = 8_000;
+const LOOKUP_DEADLINE_MS = 6_000;
 const MAX_CACHED_ORIGINS = 2_000;
 /**
  * Icons are usually a few KB, but a noisy 64 px PNG can reach about 22 KB as base64, so the origin

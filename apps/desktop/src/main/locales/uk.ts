@@ -71,6 +71,9 @@ export const UK_MESSAGES: Record<string, string> = {
   "Could not reach the update server.": "Не вдалося зв'язатися із сервером оновлень.",
   "Allow local computer access?": "Дозволити доступ до локального комп'ютера?",
   "Allow bots to use this computer?": "Дозволити ботам використовувати цей комп'ютер?",
+  "Let a bot browse through this computer?":
+    "Дозволити боту переглядати вебсайти через цей комп’ютер?",
+  "Approved sites": "Дозволені сайти",
   Cancel: "Скасувати",
   Allow: "Дозволити",
   "Bots on {host} can run commands, read and change files, and launch apps with your account’s permissions. You can revoke access in Settings.":
@@ -184,6 +187,8 @@ export const UK_MESSAGES: Record<string, string> = {
     "Служби Rakazo не запустилися. Перегляньте вивід нижче й повторіть.",
   "The stack started but the web app did not answer. Retry, and check the output below.":
     "Стек запустився, але вебзастосунок не відповів. Повторіть і перегляньте вивід нижче.",
+  "Check that the desktop stack’s .env file is readable and no larger than 4 MiB, then retry.":
+    "Перевірте, чи можна прочитати файл .env локального стека настільної програми та чи не перевищує його розмір 4 МіБ. Потім повторіть спробу.",
   "Could not prepare the local stack. Retry.": "Не вдалося підготувати локальний стек. Повторіть.",
   "Could not stop the local stack. Check that Docker is running, then try again.":
     "Не вдалося зупинити локальний стек. Перевірте, що Docker працює, і спробуйте ще раз.",

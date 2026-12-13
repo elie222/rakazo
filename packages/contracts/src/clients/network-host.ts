@@ -42,6 +42,12 @@ const NON_PUBLIC_IPV4 = ranges([
   ["240.0.0.0", 4], // reserved, including 255.255.255.255 broadcast
 ]);
 
+const DOCUMENTATION_IPV4 = ranges([
+  ["192.0.2.0", 24],
+  ["198.51.100.0", 24],
+  ["203.0.113.0", 24],
+]);
+
 /** Ranges a person's own network uses: loopback, RFC 1918, and CGNAT (Tailscale). */
 const PRIVATE_NETWORK_IPV4 = ranges([
   ["10.0.0.0", 8],
@@ -128,6 +134,20 @@ export function isNonPublicAddress(address: string): boolean {
   if (first === 0x2001 && group(v6, 1) < 0x200) return true;
   const embedded = embeddedIpv4(v6);
   return embedded !== undefined && inRanges(embedded, NON_PUBLIC_IPV4);
+}
+
+/** Addresses reserved for documentation, including IPv4 embedded in IPv6. */
+export function isDocumentationAddress(address: string): boolean {
+  const value = canonical(address);
+  const v4 = parseIpv4(value);
+  if (v4 !== undefined) return inRanges(v4, DOCUMENTATION_IPV4);
+  const v6 = parseIpv6(value);
+  if (v6 === undefined) return false;
+  const first = group(v6, 0);
+  const second = group(v6, 1);
+  if ((first === 0x2001 && second === 0x0db8) || (first === 0x3fff && second < 0x1000)) return true;
+  const embedded = embeddedIpv4(v6);
+  return embedded !== undefined && inRanges(embedded, DOCUMENTATION_IPV4);
 }
 
 /**

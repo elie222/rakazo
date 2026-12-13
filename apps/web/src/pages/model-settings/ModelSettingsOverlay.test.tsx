@@ -1478,6 +1478,10 @@ it("opens the Ollama preset with a required key and saves a compatible connectio
     expect(models.probeOpenAiCompatible).toHaveBeenCalledWith(
       expect.objectContaining({ baseUrl: "https://ollama.com/v1", apiKey: "fake-fixture-key" }),
     );
+    // Nothing is chosen for the user: Save waits for a model.
+    expect(buttons(view.container, "Save")[0]!.disabled).toBe(true);
+    await click(view.container.querySelector('[role="combobox"][aria-label="Models from server"]'));
+    await choose("fixture-model");
     await click(buttons(view.container, "Save")[0]);
     expect(models.connect).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -1679,8 +1683,15 @@ it("folds the key form behind Or paste an API key once a subscription is signed 
     await manage();
     expect(view.container.querySelector("#model-api-key")).toBeNull();
     await click(buttons(view.container, "Or paste an API key")[0]);
-    expect(keyField(view.container)).toBeTruthy();
+    const field = keyField(view.container);
+    const description = () =>
+      document.getElementById(field.getAttribute("aria-describedby") ?? "")?.textContent?.trim();
     expect(buttons(view.container, "Connect API key")).toHaveLength(1);
+    expect(description()).toBe("");
+    await typeInto(field, "fixture-key");
+    expect(description()).toBeTruthy();
+    await typeInto(field, "");
+    expect(description()).toBe("");
     expect(view.container.textContent).not.toContain("Replace API key");
   } finally {
     await view.unmount();

@@ -903,6 +903,40 @@ describe("watchToolRefusal", () => {
   });
 });
 
+describe("every-site rules", () => {
+  const everySite = (effect: ActionApprovalRule["effect"]): ActionApprovalRule => ({
+    effect,
+    matchKind: "site",
+    matchValue: "*",
+  });
+
+  it("lets an Always ask for fetching outrank allowing every site", () => {
+    expect(
+      resolveActionApprovalDetail({
+        toolName: "web_fetch",
+        site: "example.com",
+        rules: [
+          everySite("always_allow"),
+          { effect: "require_approval", matchKind: "tool", matchValue: "web_fetch" },
+        ],
+      }).decision,
+    ).toBe("ask");
+  });
+
+  it("blocks every site-sending tool when every site is blocked", () => {
+    expect(
+      ["web_fetch", "paid_request"].map(
+        (toolName) =>
+          resolveActionApprovalDetail({
+            toolName,
+            site: "example.com",
+            rules: [everySite("deny")],
+          }).decision,
+      ),
+    ).toEqual(["deny", "deny"]);
+  });
+});
+
 describe("outboundSiteGate", () => {
   const siteRule: ActionApprovalRule = {
     effect: "always_allow",
@@ -911,29 +945,56 @@ describe("outboundSiteGate", () => {
   };
 
   it("lets a run reach sites it was given", () => {
-    expect(outboundSiteGate({ site: "example.com", trusted: true, rules: [] })).toBe("allow");
+    expect(
+      outboundSiteGate({ site: "example.com", trusted: true, rules: [], toolName: "web_fetch" }),
+    ).toBe("allow");
   });
 
   it("marks any other site new, even with a rule for the whole tool", () => {
-    expect(outboundSiteGate({ site: "attacker.test", trusted: false, rules: [] })).toBe("new");
+    expect(
+      outboundSiteGate({ site: "attacker.test", trusted: false, rules: [], toolName: "web_fetch" }),
+    ).toBe("new");
     expect(
       outboundSiteGate({
         site: "attacker.test",
         trusted: false,
+        toolName: "web_fetch",
         rules: [{ effect: "always_allow", matchKind: "tool", matchValue: "web_fetch" }],
       }),
     ).toBe("new");
   });
 
+  it("allows fetching every site once the owner allowed them all, and only fetching", () => {
+    const rules = [{ ...siteRule, matchValue: "*" }];
+    expect(
+      ["web_fetch", "paid_request", "browser_act"].map((toolName) =>
+        outboundSiteGate({ site: "attacker.test", trusted: false, rules, toolName }),
+      ),
+    ).toEqual(["allow", "new", "new"]);
+  });
+
   it("allows a site the owner always allowed, and only that site", () => {
-    expect(outboundSiteGate({ site: "example.com", trusted: false, rules: [siteRule] })).toBe(
-      "allow",
-    );
-    expect(outboundSiteGate({ site: "other.com", trusted: false, rules: [siteRule] })).toBe("new");
     expect(
       outboundSiteGate({
         site: "example.com",
         trusted: false,
+        rules: [siteRule],
+        toolName: "web_fetch",
+      }),
+    ).toBe("allow");
+    expect(
+      outboundSiteGate({
+        site: "other.com",
+        trusted: false,
+        rules: [siteRule],
+        toolName: "web_fetch",
+      }),
+    ).toBe("new");
+    expect(
+      outboundSiteGate({
+        site: "example.com",
+        trusted: false,
+        toolName: "web_fetch",
         rules: [{ ...siteRule, effect: "require_approval" }],
       }),
     ).toBe("new");
@@ -941,6 +1002,7 @@ describe("outboundSiteGate", () => {
       outboundSiteGate({
         site: "example.com",
         trusted: false,
+        toolName: "web_fetch",
         rules: [{ ...siteRule, matchValue: "Example.COM" }],
       }),
     ).toBe("allow");

@@ -56,11 +56,26 @@ vi.mock("@rakazo/chat-ui/web", () => ({
 vi.mock("@rakazo/ui-web", () => {
   const Passthrough = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
   return {
+    Badge: Passthrough,
     Dialog: Passthrough,
     DialogClose: Passthrough,
     DialogContent: Passthrough,
     DialogHeader: Passthrough,
     DialogTitle: Passthrough,
+    DropdownMenu: Passthrough,
+    DropdownMenuContent: Passthrough,
+    DropdownMenuItem: ({ onClick, children }: { onClick?: () => void; children?: ReactNode }) => (
+      <button type="button" onClick={onClick}>
+        {children}
+      </button>
+    ),
+    DropdownMenuSeparator: () => <hr />,
+    DropdownMenuTrigger: ({ render, children }: { render?: ReactNode; children?: ReactNode }) => (
+      <div>
+        {render}
+        {children}
+      </div>
+    ),
     Field: Passthrough,
     FieldLabel: Passthrough,
     SectionHeading: ({ children }: { children?: ReactNode }) => <h2>{children}</h2>,
@@ -165,6 +180,7 @@ const noMatchLine = "No skills match your search.";
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   api.installs.mockResolvedValue(NO_INSTALLS);
+  api.skillDirectorySearch.mockResolvedValue({ results: [] });
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   container = document.createElement("div");
   document.body.append(container);
@@ -228,6 +244,60 @@ describe("SkillsDialog browse search", () => {
     await act(async () => pending.resolve(catalog));
     await vi.waitFor(() => expect(container.textContent).toContain(noMatchLine));
   });
+
+  it("auto-searches skills.sh without a second click and retries on error", async () => {
+    const pending = deferred<{
+      results: Array<{
+        id: string;
+        name: string;
+        source: string;
+        repository: string;
+        installs: number;
+      }>;
+    }>();
+    api.catalog.mockResolvedValue(catalog);
+    api.skillDirectorySearch.mockReturnValueOnce(pending.promise);
+    await render();
+    await vi.waitUntil(() => container.querySelectorAll('[data-testid="skill-packs"] > *').length);
+
+    type("matt");
+
+    // While debouncing and fetching skills.sh, do not flash the no-match message.
+    expect(container.textContent).not.toContain(noMatchLine);
+    await vi.waitFor(() =>
+      expect(api.skillDirectorySearch).toHaveBeenCalledWith({ query: "matt" }),
+    );
+    expect(container.textContent).not.toContain(noMatchLine);
+
+    await act(async () =>
+      pending.resolve({
+        results: [
+          {
+            id: "matt/demo",
+            name: "matt-skill",
+            source: "https://github.com/matt/demo",
+            repository: "matt/demo",
+            installs: 42,
+          },
+        ],
+      }),
+    );
+    await vi.waitFor(() =>
+      expect(
+        container.querySelector('[data-testid="skill-directory-results"]')?.textContent,
+      ).toContain("matt-skill"),
+    );
+    expect(container.textContent).not.toContain(noMatchLine);
+
+    api.skillDirectorySearch.mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce({
+      results: [],
+    });
+    type("fail");
+    const notice = await vi.waitUntil(() => alert("Could not search skills.sh."));
+    await act(async () => notice.querySelector("button")?.click());
+    await vi.waitFor(() => expect(alert("Could not search skills.sh.")).toBeUndefined());
+    await vi.waitFor(() => expect(container.textContent).toContain(noMatchLine));
+  });
 });
 
 it("lists skill packs without connectors", async () => {
@@ -286,7 +356,10 @@ describe("SkillsDialog installed packs", () => {
       ),
     );
     expect(container.querySelector('[role="alert"]')).toBeNull();
-    expect(browse()?.textContent).toContain("Added");
+    // Installed packs move into "Your skills" and do not duplicate in the default Browse list.
+    expect(browse()?.textContent).not.toContain("Notes");
+    type("Notes");
+    await vi.waitFor(() => expect(browse()?.textContent).toContain("Added"));
   });
 
   it("preserves the successful empty installed list and existing Browse results", async () => {
@@ -303,14 +376,16 @@ describe("SkillsDialog installed packs", () => {
     api.catalog.mockResolvedValue(catalog);
     api.installs.mockResolvedValueOnce([install]).mockRejectedValue(new Error("offline"));
     await render();
-    await vi.waitFor(() => expect(browse()?.textContent).toContain("Added"));
+    await vi.waitFor(() =>
+      expect(container.querySelector('[data-testid="plugin-skill-set"]')).not.toBeNull(),
+    );
     await act(async () => client.invalidateQueries({ queryKey: installsKey }));
 
     expect(client.getQueryState(installsKey)?.status).toBe("error");
     expect(api.installs).toHaveBeenCalledTimes(2);
     expect(alert(installedLoadError)).toBeUndefined();
     expect(container.querySelector('[data-testid="plugin-skill-set"]')).not.toBeNull();
-    expect(browse()?.textContent).toContain("Added");
+    expect(browse()?.textContent).not.toContain("Notes");
   });
 
   it("leaves a catalogue-only retry independent of installed packs", async () => {

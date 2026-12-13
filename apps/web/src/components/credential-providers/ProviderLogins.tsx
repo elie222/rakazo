@@ -12,6 +12,7 @@ import {
   Input,
   OptionSelect,
 } from "@rakazo/ui-web";
+import { Trash2 } from "lucide-react";
 import type { ReactNode } from "react";
 import { useId, useState } from "react";
 import { useSave } from "../../lib/query/query";
@@ -347,12 +348,12 @@ function ProviderLoginPage({
           destructive={
             <Button
               type="button"
-              variant="ghost"
-              className="text-destructive hover:text-destructive"
+              variant="destructive-secondary"
               data-testid="vault-item-remove"
               disabled={locked}
               onClick={() => setConfirmingRemove(true)}
             >
+              <Trash2 data-icon="inline-start" />
               <Trans>Remove</Trans>
             </Button>
           }

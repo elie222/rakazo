@@ -23,6 +23,7 @@ vi.mock("../layout/side-insets", () => ({ useSideInsets: () => ({}) }));
 vi.mock("../appearance/appearance", () => ({ mobileTokens: () => ({ destructive: "#f00" }) }));
 vi.mock("../native/native", () => ({
   native: { groupedPage: "#fff", secondaryLabel: "#888" },
+  useMobileTokens: () => ({ destructive: "#f00" }),
   useThemedStyles: (create: () => unknown) => create(),
 }));
 vi.mock("../api/api", () => ({
@@ -112,6 +113,7 @@ vi.mock("../../components/settings/settings-group", () => ({
       {detail}
     </button>
   ),
+  useStackedSettings: () => false,
 }));
 vi.mock("../../components/native/native-action-button", () => ({
   NativeActionButton: ({ label, onPress }: { label: string; onPress: () => void }) => (
@@ -144,6 +146,10 @@ vi.mock("react-native", () => {
       <span role="status" aria-label={accessibilityLabel} />
     ),
     Alert: { alert: vi.fn() },
+    Platform: {
+      OS: "ios",
+      select: <T,>(values: { ios?: T; default?: T }) => values.ios ?? values.default,
+    },
     StyleSheet: { create: (styles: unknown) => styles },
   };
 });

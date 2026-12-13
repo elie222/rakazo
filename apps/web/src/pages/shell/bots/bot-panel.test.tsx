@@ -19,6 +19,8 @@ vi.mock("../../../lib/query/rpc", () => {
     bots: {
       get: vi.fn(),
       update: vi.fn(),
+      browserEgress: vi.fn(async () => ({ available: false, setting: null })),
+      clearBrowserEgress: vi.fn(async () => null),
       restoreInstructions: vi.fn(),
       // Saved instructions mark the roster stale; nothing here reads it.
       list: vi.fn(async () => []),
@@ -67,7 +69,9 @@ vi.mock("@rakazo/ui-web", async (importOriginal) => {
       <button type="button" {...props} />
     ),
     Input: (props: ComponentProps<"input">) => <input {...props} />,
+    Label: original.Label,
     Textarea: (props: ComponentProps<"textarea">) => <textarea {...props} />,
+    toast: { success: vi.fn(), error: vi.fn() },
     OptionSelect,
     AlertDialog: original.AlertDialog,
     AlertDialogAction: original.AlertDialogAction,
@@ -124,6 +128,14 @@ vi.mock("@rakazo/ui-web", async (importOriginal) => {
       ...props
     }: Omit<ComponentProps<"button">, "onSelect"> & { value: string; onSelect: () => void }) => (
       <button type="button" role="option" data-value={value} onClick={onSelect} {...props} />
+    ),
+    Field: ({ children, ...props }: ComponentProps<"div"> & { orientation?: string }) => (
+      <div {...props}>{children}</div>
+    ),
+    FieldLabel: ({ children, htmlFor, ...props }: ComponentProps<"label">) => (
+      <label htmlFor={htmlFor} {...props}>
+        {children}
+      </label>
     ),
     ListSearchInput: () => null,
   };
@@ -336,6 +348,29 @@ it("shows the profile and folds the settings away", async () => {
       (node) => node.firstChild?.textContent,
     ),
   ).toEqual(["Model", "Notifications", "Own computer"]);
+});
+
+it.each([
+  [true, "Paired computer"],
+  [false, "Cloud"],
+])("lets the owner clear a saved browser route with eligibility %s", async (available, label) => {
+  vi.mocked(rpc.bots.browserEgress).mockResolvedValueOnce({
+    available,
+    setting: { deviceId: "device-example", hosts: ["www.example.com"] },
+  });
+  await render();
+  await openSettings();
+  await act(flush);
+  const route = [...container.querySelectorAll("button")].find(
+    (button) => button.textContent === label,
+  );
+  expect(route).toBeDefined();
+  await act(async () => route?.click());
+  const clear = [...document.querySelectorAll("button")].find(
+    (button) => button.textContent === "Use cloud only",
+  );
+  await act(async () => clear?.click());
+  expect(rpc.bots.clearBrowserEgress).toHaveBeenCalledWith({ botId: bot().id });
 });
 
 it("asks once before switching who sees the bot's chats", async () => {

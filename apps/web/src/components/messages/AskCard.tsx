@@ -2,21 +2,32 @@ import { t } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import { ChatMarkdown } from "@rakazo/chat-ui/web";
 import type { AskReceipt, LoginFieldInput, ThreadMessage } from "@rakazo/contracts";
-import { AGENT_IMPORT_ASK_ACTION_ID, BOT_INSTRUCTIONS_MAX_LENGTH } from "@rakazo/contracts";
 import {
+  AGENT_IMPORT_ASK_ACTION_ID,
+  ALLOW_ANY_SITE_ANSWER,
+  BOT_INSTRUCTIONS_MAX_LENGTH,
+} from "@rakazo/contracts";
+import {
+  approvalMenuAnswers,
   askOptionLetter,
   inlineCustomAskAnswer,
+  isApprovalAccepted,
   isApprovalAskBlock,
   isQuestionAskBlock,
   isSecretAskBlock,
+  isSettledApprovalBlock,
   receiptItems,
   resolveAskChoice,
   selectedAskActionLabel,
+  settledApprovalTitle,
 } from "@rakazo/core";
-import { alwaysAllowActionLabel } from "@rakazo/i18n/approval-action";
+import { allowEverySiteLabel, alwaysAllowActionLabel } from "@rakazo/i18n/approval-action";
 import { routineApprovalActionLabel } from "@rakazo/i18n/routine-approval";
 import {
   Button,
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
   cn,
   DropdownMenu,
   DropdownMenuContent,
@@ -25,12 +36,14 @@ import {
   Input,
   Textarea,
 } from "@rakazo/ui-web";
-import { ArrowUp, Check, MoreHorizontal } from "lucide-react";
+import { ArrowUp, Check, ChevronRight, MoreHorizontal, X } from "lucide-react";
 import { useState } from "react";
 import type { RpcClient } from "../../lib/query/rpc";
 import { rpc as selectedSpaceRpc } from "../../lib/query/rpc";
 import { errorText } from "../../lib/query/user-error";
 import { BuiCard } from "../ai/primitives";
+import { ChatCard } from "./ChatCard";
+import { ChatCardStatus } from "./ChatCardStatus";
 import { OptionRow } from "./OptionRow";
 import { RoutineApprovalDetail } from "./RoutineApprovalDetail";
 import { SecretAskCard } from "./SecretAskCard";
@@ -100,8 +113,9 @@ function formatAnsweredState(
   if (!approval) return answer === "approved" ? t`Sent` : selectedAskActionLabel(answer, actions);
   if (outcome === "created") return t`Created`;
   if (outcome === "cancelled") return t`Cancelled`;
+  if (answer === "allow" && appliesNow(actions)) return t`Approved`;
   if (answer === "allow") return allowsSpace(actions) ? t`Allowed in this space` : t`Allowed once`;
-  if (answer === "always") return t`Always allowed`;
+  if (answer === "always" || answer === ALLOW_ANY_SITE_ANSWER) return t`Always allowed`;
   if (answer === "deny") return t`Denied`;
   return t`Answered: ${answer}`;
 }
@@ -111,6 +125,11 @@ function formatAnsweredState(
  * from before it covered the space carry the older label.
  */
 const ALLOW_IN_SPACE = new Set(["Allow in this space", "Allow for this chat"]);
+
+/** Approving asks the bot to make the change itself, as a suggested rule or another bot's instructions. */
+function appliesNow(actions: AskBlock["actions"]): boolean {
+  return actions?.some((action) => action.id === "allow" && action.label === "Apply now") ?? false;
+}
 
 function allowsSpace(actions: AskBlock["actions"]): boolean {
   return actions?.some((action) => ALLOW_IN_SPACE.has(action.label)) ?? false;
@@ -129,6 +148,7 @@ function approvalActionLabel(
   if (id === "allow" && fallback === "Apply now") return t`Apply now`;
   if (id === "allow") return t`Allow once`;
   if (id === "always") return alwaysAllowActionLabel(fallback, site);
+  if (id === ALLOW_ANY_SITE_ANSWER) return allowEverySiteLabel();
   if (id === "deny") return t`Deny`;
   return fallback;
 }
@@ -146,6 +166,8 @@ export type AskCardProps = {
   rpc?: RpcClient;
   /** Opens the agent import, for the option a first bot's opening question offers. */
   onOpenAgentImport?: () => void;
+  /** Opens the approval settings, offered in an approval card's menu. */
+  onOpenApprovalSettings?: () => void;
 };
 
 /** A question, approval or protected-input request from the bot. */
@@ -164,6 +186,7 @@ function PromptAskCard({
   onAnswer,
   rpc = selectedSpaceRpc,
   onOpenAgentImport,
+  onOpenApprovalSettings,
 }: AskCardProps) {
   const { t } = useLingui();
   const [editing, setEditing] = useState(false);
@@ -232,10 +255,18 @@ function PromptAskCard({
   }
 
   const { instructionUpdate, settingsUpdate, routineUpdate } = block;
-  const always = routineUpdate && displayActions?.find((action) => action.id === "always");
-  const inlineActions = always
-    ? displayActions?.filter((action) => action !== always)
-    : displayActions;
+  const menuAnswers = approvalMenuAnswers(block);
+  const standing = menuAnswers.map((id) => ({
+    id,
+    label: displayActions?.find((action) => action.id === id)?.label ?? "",
+  }));
+  const openApprovalSettings = approvalActions ? onOpenApprovalSettings : undefined;
+  const inlineActions = displayActions?.filter((action) => !menuAnswers.includes(action.id));
+  const showMenu =
+    canAnswer &&
+    !answered &&
+    Boolean(inlineActions?.length) &&
+    (standing.length > 0 || Boolean(openApprovalSettings));
   const undo = instructionUpdate?.undoVersionId
     ? {
         label: t`Instructions updated`,
@@ -281,13 +312,92 @@ function PromptAskCard({
           >
             {undone ? <Trans>Restored</Trans> : <Trans>Undo</Trans>}
           </Button>
-          {error ? <span className="text-destructive">{error}</span> : null}
+          {error ? (
+            <span role="alert" className="text-destructive">
+              {error}
+            </span>
+          ) : null}
         </div>
       </BuiCard>
     );
 
+  if (isSettledApprovalBlock(block, answered)) {
+    const accepted = isApprovalAccepted(block, displayedAnswer);
+    const statusLabel = block.expired
+      ? t`Expired`
+      : formatAnsweredState(
+          displayedAnswer,
+          true,
+          approvalActions?.find((action) => action.id === displayedAnswer)?.outcome,
+          askActions,
+        );
+    const title = settledApprovalTitle(block.text);
+    const icon = accepted ? (
+      <Check aria-hidden className="size-3.5 shrink-0" />
+    ) : (
+      <X aria-hidden className="size-3.5 shrink-0" />
+    );
+    if (!block.detail) {
+      return (
+        <div
+          data-testid="settled-approval"
+          className="flex min-h-7 max-w-lg flex-wrap items-center gap-x-2 gap-y-0.5 py-0.5 text-body-sm text-muted-foreground"
+        >
+          {icon}
+          <span className="min-w-0 break-words font-medium text-muted-foreground">{title}</span>
+          <span className="shrink-0 text-muted-foreground">{statusLabel}</span>
+        </div>
+      );
+    }
+    return (
+      <Collapsible data-testid="settled-approval" className="max-w-lg">
+        <CollapsibleTrigger className="group flex min-h-7 max-w-full cursor-pointer items-center gap-2 rounded-md py-0.5 pe-1.5 text-start text-body-sm text-muted-foreground outline-none transition-colors duration-150 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background">
+          <ChevronRight
+            aria-hidden
+            size={14}
+            strokeWidth={1.8}
+            className="shrink-0 transition-transform duration-150 group-data-panel-open:rotate-90 motion-reduce:transition-none"
+          />
+          {icon}
+          <span className="min-w-0 truncate font-medium group-data-panel-open:overflow-visible group-data-panel-open:whitespace-normal">
+            {title}
+          </span>
+          <span className="shrink-0 text-muted-foreground">{statusLabel}</span>
+        </CollapsibleTrigger>
+        <CollapsibleContent>
+          <pre
+            data-testid="ask-detail"
+            className={
+              block.detailFormat === "text"
+                ? "ms-5 mt-1 max-h-60 overflow-auto whitespace-pre-wrap break-words border-s border-border py-1 ps-3 font-sans text-body-sm leading-[1.5] text-muted-foreground"
+                : "ms-5 mt-1 max-h-60 overflow-auto whitespace-pre-wrap break-all border-s border-border py-1 ps-3 font-mono text-body-sm leading-[1.5] text-muted-foreground"
+            }
+          >
+            {block.detail}
+          </pre>
+        </CollapsibleContent>
+      </Collapsible>
+    );
+  }
+
+  const detailLines =
+    block.detail && block.site && !block.detailFormat && !block.instructionUpdate
+      ? block.detail.split("\n")
+      : undefined;
+  const collapsibleDetail =
+    detailLines && detailLines.length > 1 && /^(?:[A-Z]+\s+)?https?:\/\//.test(detailLines[0]!)
+      ? { lead: detailLines[0]!, rest: detailLines.slice(1).join("\n") }
+      : undefined;
+  const compactDetail =
+    Boolean(block.detail) &&
+    !collapsibleDetail &&
+    block.detailFormat !== "text" &&
+    !block.instructionUpdate &&
+    !block.detail!.includes("\n") &&
+    block.detail!.length <= 240;
+
   return (
-    <BuiCard
+    <ChatCard
       data-testid={
         routineUpdate
           ? "routine-approval-card"
@@ -297,36 +407,96 @@ function PromptAskCard({
               ? "question-card"
               : undefined
       }
+      size={routineUpdate ? "md" : approvalActions && !block.instructionUpdate ? "lg" : "xl"}
       className={cn(
-        "w-full min-w-0 px-5 py-4",
-        routineUpdate ? "max-w-md" : "max-w-xl",
+        "@container",
         answeredQuestion && !optionQuestion && "opacity-50 [&_button:disabled]:opacity-100",
       )}
     >
-      <div
-        className={cn(
-          "text-body-lg leading-[1.5] text-foreground",
-          routineUpdate && "font-semibold",
-          optionQuestion && optionsClosed && "text-foreground/55",
-        )}
-      >
-        {block.instructionUpdate ? (
-          <Trans>Update instructions?</Trans>
-        ) : (
-          <ChatMarkdown>{block.text}</ChatMarkdown>
-        )}
+      <div className="flex items-start gap-2">
+        <div
+          className={cn(
+            "min-w-0 flex-1 text-body-lg leading-[1.5] text-foreground",
+            routineUpdate && "font-semibold",
+            optionQuestion && optionsClosed && "text-foreground/55",
+          )}
+        >
+          {block.instructionUpdate ? (
+            <Trans>Update instructions?</Trans>
+          ) : (
+            <ChatMarkdown>{block.text}</ChatMarkdown>
+          )}
+        </div>
+        {showMenu ? (
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              aria-label={
+                standing.some((action) => action.id === pendingAction)
+                  ? t`Sending…`
+                  : t`More approval options`
+              }
+              render={
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  className="-me-2 -mt-0.5 shrink-0"
+                  disabled={submitting}
+                />
+              }
+            >
+              <MoreHorizontal aria-hidden />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              {standing.map((action) => (
+                <DropdownMenuItem key={action.id} onClick={() => void submitAnswer(action.id)}>
+                  {(routineUpdate && routineApprovalActionLabel(action.id)) ||
+                    approvalActionLabel(action.id, action.label, undefined, block.site)}
+                </DropdownMenuItem>
+              ))}
+              {openApprovalSettings ? (
+                <DropdownMenuItem onClick={openApprovalSettings}>
+                  <Trans>Approval settings…</Trans>
+                </DropdownMenuItem>
+              ) : null}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        ) : null}
       </div>
       {routineUpdate ? (
         <RoutineApprovalDetail review={routineUpdate} />
       ) : block.receipt ? (
         <AskReceiptView receipt={block.receipt} />
+      ) : collapsibleDetail ? (
+        <div data-testid="ask-detail" className="mt-1.5 space-y-1.5">
+          <div className="break-all font-mono text-body-sm leading-[1.5] text-muted-foreground">
+            {collapsibleDetail.lead}
+          </div>
+          <Collapsible>
+            <CollapsibleTrigger className="group flex min-h-6 w-fit cursor-pointer items-center gap-1 rounded-md py-0.5 pe-1.5 text-label font-medium text-muted-foreground outline-none transition-colors duration-150 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background">
+              <ChevronRight
+                aria-hidden
+                size={13}
+                strokeWidth={1.8}
+                className="shrink-0 transition-transform duration-150 group-data-panel-open:rotate-90 motion-reduce:transition-none"
+              />
+              <Trans>Details</Trans>
+            </CollapsibleTrigger>
+            <CollapsibleContent>
+              <pre className="mt-1 max-h-60 overflow-auto whitespace-pre-wrap break-words border-s border-border py-1 ps-3 font-mono text-body-sm leading-[1.5] text-muted-foreground">
+                {collapsibleDetail.rest}
+              </pre>
+            </CollapsibleContent>
+          </Collapsible>
+        </div>
       ) : block.detail ? (
         <pre
           data-testid="ask-detail"
           className={
             block.detailFormat === "text"
               ? "mt-3 max-h-72 overflow-auto whitespace-pre-wrap break-words font-sans text-body-lg leading-[1.5] text-foreground"
-              : "mt-2.5 max-h-72 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-background px-3 py-2 font-mono text-body-sm leading-[1.6] text-foreground"
+              : compactDetail
+                ? "mt-1.5 max-h-32 overflow-auto whitespace-pre-wrap break-all font-mono text-body-sm leading-[1.5] text-muted-foreground"
+                : "mt-2.5 max-h-72 overflow-auto whitespace-pre-wrap break-words rounded-lg border border-border/60 bg-background/50 px-3 py-2 font-mono text-body-sm leading-[1.55] text-foreground/90"
           }
         >
           {block.detail}
@@ -461,12 +631,13 @@ function PromptAskCard({
           </blockquote>
         )
       ) : answered ? (
-        <div className="mt-3.5 flex items-center gap-1.5 text-body font-medium text-muted-foreground">
-          {displayedAnswer === "deny" ||
-          approvalActions?.find((action) => action.id === displayedAnswer)?.outcome ===
-            "cancelled" ? null : (
-            <Check aria-hidden className="size-4" />
-          )}
+        <ChatCardStatus
+          checked={
+            displayedAnswer !== "deny" &&
+            approvalActions?.find((action) => action.id === displayedAnswer)?.outcome !==
+              "cancelled"
+          }
+        >
           {block.expired
             ? t`Expired`
             : block.instructionUpdate
@@ -479,13 +650,21 @@ function PromptAskCard({
                   approvalActions?.find((action) => action.id === displayedAnswer)?.outcome,
                   askActions,
                 )}
-        </div>
+        </ChatCardStatus>
       ) : !canAnswer ? (
-        <div className="mt-3.5 text-body font-medium text-muted-foreground">
+        <ChatCardStatus>
           <Trans>No longer active</Trans>
-        </div>
+        </ChatCardStatus>
       ) : inlineActions?.length ? (
-        <div className="mt-3.5 flex flex-wrap gap-2">
+        <div
+          className={cn(
+            "mt-3.5 flex gap-2",
+            // A narrow card stacks an approval's answers at one width rather than wrapping them.
+            approvalActions && !routineUpdate && !block.instructionUpdate
+              ? "flex-col @xs:flex-row @xs:flex-wrap"
+              : "flex-wrap",
+          )}
+        >
           {inlineActions.map((action) => (
             <Button
               key={action.id}
@@ -520,32 +699,14 @@ function PromptAskCard({
               )}
             </Button>
           ))}
-          {always ? (
-            <DropdownMenu>
-              <DropdownMenuTrigger
-                aria-label={pendingAction === "always" ? t`Sending…` : t`More approval options`}
-                render={
-                  <Button
-                    variant="outline"
-                    size="icon-sm"
-                    className="ms-auto"
-                    disabled={submitting}
-                  />
-                }
-              >
-                <MoreHorizontal aria-hidden />
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end">
-                <DropdownMenuItem onClick={() => void submitAnswer(always.id)}>
-                  {routineApprovalActionLabel(always.id)}
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          ) : null}
         </div>
       ) : null}
 
-      {error ? <p className="mt-3 text-body-sm text-destructive">{error}</p> : null}
-    </BuiCard>
+      {error ? (
+        <p role="alert" className="mt-3 text-body-sm text-destructive">
+          {error}
+        </p>
+      ) : null}
+    </ChatCard>
   );
 }

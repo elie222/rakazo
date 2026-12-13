@@ -26,6 +26,7 @@ import { LoadFailure } from "../../components/ui/load-failure";
 import { MenuPickerMenu } from "../../components/ui/menu-picker";
 import { errorText } from "../../lib/api/user-error";
 import { CallKeyboardContext } from "../../lib/calls/call-keyboard-context";
+import { useSideInsets } from "../../lib/layout/side-insets";
 import { native, useMobileTokens, useThemedStyles } from "../../lib/native/native";
 import { useScreenHeader } from "../../lib/navigation/screen-header";
 import { formRead, queryClient, rpcQuery, useSave } from "../../lib/query/query";
@@ -38,6 +39,7 @@ export default function TeamConversationSettings() {
 }
 
 function RoomSettings({ conversationId }: { conversationId: string }) {
+  const sideInsets = useSideInsets();
   const rootAvoidsKeyboard = useContext(CallKeyboardContext);
   const { t } = useLingui();
   const router = useRouter();
@@ -91,7 +93,7 @@ function RoomSettings({ conversationId }: { conversationId: string }) {
 
   if (!loaded) {
     return loadError ? (
-      <View style={styles.content}>
+      <View style={[styles.content, sideInsets]}>
         <LoadFailure
           message={loadError}
           onRetry={() => {
@@ -136,6 +138,7 @@ function RoomSettings({ conversationId }: { conversationId: string }) {
 
   return (
     <ScrollView
+      style={sideInsets}
       contentInsetAdjustmentBehavior="automatic"
       contentContainerStyle={styles.content}
       automaticallyAdjustKeyboardInsets={!rootAvoidsKeyboard}

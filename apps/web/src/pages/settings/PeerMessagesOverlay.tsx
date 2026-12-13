@@ -144,9 +144,7 @@ export function PeerMessagesOverlay({
           </DialogTitle>
           <DialogClose
             aria-label={t`Close`}
-            render={
-              <Button variant="ghost" size="icon-sm" className="app-no-drag justify-self-end" />
-            }
+            render={<Button variant="ghost" size="icon" className="app-no-drag justify-self-end" />}
           >
             <XIcon />
           </DialogClose>

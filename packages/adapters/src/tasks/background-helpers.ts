@@ -224,12 +224,12 @@ export async function startBackgroundHelper(
       runId,
       sourceMessageId: run.sourceMessageId,
     });
-    const attachments = sources.flatMap((source) =>
-      storedMessageBlocks(source).filter(
+    // One message per source message, as they came, so the helper reads the newest one's pictures.
+    for (const source of sources) {
+      const attachments = storedMessageBlocks(source).filter(
         (block) => block.kind === "file" || block.kind === "image",
-      ),
-    );
-    if (attachments.length) {
+      );
+      if (!attachments.length) continue;
       const input = await createThreadMessageInTransaction(tx, {
         threadId: helperThread.id,
         role: "user",

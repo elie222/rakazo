@@ -1,4 +1,5 @@
 import type { PluginPreview } from "@rakazo/contracts";
+import { isAbortError, isTimeoutError } from "@rakazo/core";
 import type { ParsedPlugin } from "./plugin-connectors.js";
 
 /** Public preview deliberately excludes skill bodies and all header values. */
@@ -31,4 +32,23 @@ export function pluginPreviewDto(plugin: ParsedPlugin): PluginPreview {
       staticHeaderKeys: Object.keys(headers),
     })),
   };
+}
+
+/** Timeouts, aborts, rate limits and server errors say nothing about the plugin itself. */
+export function isTransientFetchError(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  if (isAbortError(error) || isTimeoutError(error)) return true;
+  return /HTTP (403|408|429|5\d\d)|fetch failed|timed? ?out|aborted|ECONN|ENOTFOUND|EAI_AGAIN/i.test(
+    error.message,
+  );
+}
+
+/**
+ * Whether a failed plugin load is a fault in our own code. Loading parses the address, fetches
+ * it and parses what came back, and reads no store, so any other failure is about the source.
+ * The fetch client reports a network failure as a TypeError too, with the cause attached.
+ */
+export function isPluginLoadFault(error: unknown): boolean {
+  if (error instanceof TypeError) return error.cause === undefined;
+  return error instanceof ReferenceError || error instanceof RangeError;
 }

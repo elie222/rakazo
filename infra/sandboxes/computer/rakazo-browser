@@ -67,6 +67,14 @@ for arg in "$@"; do
   esac
 done
 
+# The default URL handler uses the same launcher as the screen. That launcher passes an
+# explicit profile, so its call back into this wrapper does not redispatch.
+SCREEN_LAUNCHER="/tmp/rakazo/browser-launch-$DISPLAY_NUM"
+if [ "$USER_DATA_DIR_SET" -eq 0 ] && [ -z "${RAKAZO_BROWSER_PROFILE:-}" ] \
+  && [ -s "/tmp/rakazo/browser-profile-$DISPLAY_NUM" ] && [ -x "$SCREEN_LAUNCHER" ]; then
+  exec "$SCREEN_LAUNCHER" "$@"
+fi
+
 clear_crash_state() {
   f="$1"
   [ -f "$f" ] || return 0
@@ -432,9 +440,11 @@ if [ -n "${LD_PRELOAD:-}" ]; then
   unset _kept _rest _entry
 fi
 
-# Without a GPU, --disable-gpu keeps Chromium from probing one. WebGL still
-# needs SwiftShader: --disable-software-rasterizer blocks it, and current
-# Chromium allows that fallback only with --enable-unsafe-swiftshader.
+# Without a GPU, WebGL renders in software on Mesa (ANGLE over desktop GL).
+# Chromium blocklists Mesa's software driver, so --ignore-gpu-blocklist is
+# needed or there is no WebGL at all. SwiftShader stays allowed only as the
+# fallback if Mesa fails: it names itself in WebGL, and sites read that name
+# as an automated browser.
 # With a render node passed in, ANGLE on Vulkan renders on that GPU; under Xvfb
 # the default and EGL paths fall back to software and lose WebGL. A GPU that
 # the image's Mesa cannot drive would lose WebGL on Vulkan too, so that path
@@ -451,19 +461,19 @@ gpu_usable() {
   done
   return 1
 }
-GPU_FLAGS="--disable-gpu --enable-unsafe-swiftshader"
+GPU_FLAGS="--use-gl=angle --use-angle=gl --ignore-gpu-blocklist --enable-unsafe-swiftshader"
 if gpu_usable; then
   # SwiftShader stays allowed so WebGL falls back to software if the GPU fails later.
   GPU_FLAGS="--use-angle=vulkan --enable-features=Vulkan,VulkanFromANGLE,DefaultANGLEVulkan --enable-unsafe-swiftshader"
-  # Per-screen launchers pass the software flags too; drop them here.
-  for arg in "$@"; do
-    shift
-    case "$arg" in
-      --disable-gpu|--enable-unsafe-swiftshader) ;;
-      *) set -- "$@" "$arg" ;;
-    esac
-  done
 fi
+# A caller may still pass the old software flags; --disable-gpu would bring SwiftShader back.
+for arg in "$@"; do
+  shift
+  case "$arg" in
+    --disable-gpu|--enable-unsafe-swiftshader) ;;
+    *) set -- "$@" "$arg" ;;
+  esac
+done
 # The account's language arrives as LANGUAGE, which Chrome on Linux reads for its
 # own language (it ignores --lang). For the languages pages see, it reads LANGUAGE
 # only when it creates a profile and keeps that profile's list afterwards, so a
@@ -495,7 +505,7 @@ PROXY_PAC_URL="${RAKAZO_BROWSER_PROXY_PAC_URL:-}"
 case "$PROXY_PAC_URL" in
   *[[:space:]]*) PROXY_PAC_URL="" ;;
 esac
-FLAGS="--test-type --no-sandbox --disable-dev-shm-usage $GPU_FLAGS $LANGUAGE_FLAGS --no-first-run --no-default-browser-check --disable-session-crashed-bubble --hide-crash-restore-bubble --password-store=basic --restore-last-session --start-maximized --remote-debugging-address=127.0.0.1 --remote-debugging-port=$DEBUG_PORT"
+FLAGS="--no-sandbox --disable-dev-shm-usage $GPU_FLAGS $LANGUAGE_FLAGS --no-first-run --no-default-browser-check --disable-session-crashed-bubble --hide-crash-restore-bubble --password-store=basic --restore-last-session --start-maximized --remote-debugging-address=127.0.0.1 --remote-debugging-port=$DEBUG_PORT"
 if [ "$USER_DATA_DIR_SET" -eq 0 ]; then
   exec "$BIN" $FLAGS ${PROXY_PAC_URL:+"--proxy-pac-url=$PROXY_PAC_URL"} --user-data-dir="$PROFILE" "$@"
 fi

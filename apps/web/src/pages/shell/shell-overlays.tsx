@@ -4,14 +4,12 @@ import { parseLabs, withLab } from "@rakazo/contracts";
 import type { connectedAppMarks } from "@rakazo/core";
 import { chatThreadKey } from "@rakazo/core";
 import type { RefObject } from "react";
-import { useEffect } from "react";
 import { lazyOverlay } from "../../components/ErrorBoundary";
-import { authClient } from "../../lib/auth/auth";
 import { setLabs } from "../../lib/bootstrap";
 import { invalidateVoiceConsent } from "../../lib/calls/voice-consent";
 import { appendComposerDraftText } from "../../lib/composer/composer-draft";
 import type { SpaceQueries } from "../../lib/query/query";
-import { queryClient, useSpaceQueries } from "../../lib/query/query";
+import { queryClient } from "../../lib/query/query";
 import type { createSpaceRpc, RpcClient } from "../../lib/query/rpc";
 import { FALLBACK_BOT_COLOR } from "./chat/chat-shared";
 import type { ShellOverlay } from "./shell-overlay-url";
@@ -72,19 +70,6 @@ export function AppOverlays({
     : activeBot
       ? chatThreadKey(`bot:${activeBot.id}`, activeThreadId ?? activeBot.threadId)
       : null;
-  const userId = authClient.useSession().data?.user.id;
-  const queries = useSpaceQueries();
-  useEffect(() => {
-    if (!userId) return;
-    // Warm the integrations catalog in the background so opening Connect apps does not wait.
-    void queryClient.prefetchQuery(
-      queries.marketplace.catalog.queryOptions({ input: { query: "" }, staleTime: 60_000 }),
-    );
-    void queryClient.prefetchQuery({
-      ...queries.capabilities.sourcePresets.queryOptions(),
-      staleTime: 60_000,
-    });
-  }, [queries, userId]);
   return (
     <>
       {overlay?.kind === "integrations" ? (
@@ -93,7 +78,6 @@ export function AppOverlays({
           activeBotId={activeBotId}
           onClose={() => setOverlay(null)}
           onOpenMcp={() => setOverlay({ kind: "mcp" })}
-          onOpenTemplates={openTemplates}
           onOpenMessaging={
             messagingEnabled
               ? () => setOverlay({ kind: "settings", section: "messaging", spaceId: null })

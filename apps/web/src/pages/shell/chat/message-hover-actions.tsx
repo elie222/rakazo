@@ -82,6 +82,20 @@ function MessageHoverActionsWithSkip({
   return <MessageActions {...props} skipImage={{ ...save, images }} />;
 }
 
+function PinMessageMenuItem({ message }: { message: ThreadMessage }) {
+  const messagePins = useMessagePins();
+  const pinned = messagePins?.ids.has(message.id) ?? false;
+  if (!messagePins?.setPin || (!pinned && !canPinMessage(message))) return null;
+  return (
+    <DropdownMenuItem
+      onClick={() => messagePins.setPin?.({ messageId: message.id, pinned: !pinned })}
+    >
+      {pinned ? <PinOff size={14} /> : <Pin size={14} />}
+      {pinned ? <Trans>Unpin message</Trans> : <Trans>Pin message</Trans>}
+    </DropdownMenuItem>
+  );
+}
+
 function MessageActions({
   message,
   side,
@@ -100,8 +114,6 @@ function MessageActions({
   };
 }) {
   const { t } = useLingui();
-  const messagePins = useMessagePins();
-  const pinned = messagePins?.ids.has(message.id) ?? false;
   const [copiedNow, copy, copyFailed, resetCopy, copyFailedText] = useCopyText();
   // The text the last successful copy put on the clipboard: a message that changes during the
   // confirmation no longer shows as copied.
@@ -208,58 +220,55 @@ function MessageActions({
             )}
           </DropdownMenuTrigger>
           <DropdownMenuContent align={side === "end" ? "start" : "end"} className="w-auto">
-            {canMarkMessageUnread(message) && !markedUnread ? (
-              <DropdownMenuItem
-                onClick={() => {
-                  setMoreOpen(false);
-                  onMarkUnread(message);
-                }}
-              >
-                <MessageSquareDot size={14} strokeWidth={1.7} />
-                <Trans>Mark as unread</Trans>
-              </DropdownMenuItem>
-            ) : null}
-            {messagePins?.setPin && (pinned || canPinMessage(message)) ? (
-              <DropdownMenuItem
-                onClick={() => messagePins.setPin?.({ messageId: message.id, pinned: !pinned })}
-              >
-                {pinned ? <PinOff size={14} /> : <Pin size={14} />}
-                {pinned ? <Trans>Unpin message</Trans> : <Trans>Pin message</Trans>}
-              </DropdownMenuItem>
-            ) : null}
-            {skipImage
-              ? skipImage.images.map((image) => (
+            {moreOpen ? (
+              <>
+                {canMarkMessageUnread(message) && !markedUnread ? (
                   <DropdownMenuItem
-                    key={image.artifactId}
-                    disabled={skipImage.pending}
-                    onClick={() => skipImage.run(image.artifactId)}
+                    onClick={() => {
+                      setMoreOpen(false);
+                      onMarkUnread(message);
+                    }}
                   >
-                    <ImageOff size={14} />
-                    {imageSkipActionLabel(image.name)}
+                    <MessageSquareDot size={14} strokeWidth={1.7} />
+                    <Trans>Mark as unread</Trans>
                   </DropdownMenuItem>
-                ))
-              : null}
-            <DropdownMenuItem onClick={copyMessage}>
-              <Copy size={14} strokeWidth={1.7} />
-              <Trans>Copy</Trans>
-            </DropdownMenuItem>
-            {canMarkMessageUnread(message) ? (
-              <DropdownMenuItem onClick={copyMessageId}>
-                <Hash size={14} strokeWidth={1.7} />
-                <Trans>Copy id</Trans>
-              </DropdownMenuItem>
-            ) : null}
-            {speech && !speech.speaking ? (
-              <DropdownMenuItem
-                disabled={speech.disabled}
-                onClick={() => {
-                  setMoreOpen(false);
-                  speech.onSpeak();
-                }}
-              >
-                <Volume2 size={14} strokeWidth={1.7} />
-                <Trans>Read aloud</Trans>
-              </DropdownMenuItem>
+                ) : null}
+                <PinMessageMenuItem message={message} />
+                {skipImage
+                  ? skipImage.images.map((image) => (
+                      <DropdownMenuItem
+                        key={image.artifactId}
+                        disabled={skipImage.pending}
+                        onClick={() => skipImage.run(image.artifactId)}
+                      >
+                        <ImageOff size={14} />
+                        {imageSkipActionLabel(image.name)}
+                      </DropdownMenuItem>
+                    ))
+                  : null}
+                <DropdownMenuItem onClick={copyMessage}>
+                  <Copy size={14} strokeWidth={1.7} />
+                  <Trans>Copy</Trans>
+                </DropdownMenuItem>
+                {canMarkMessageUnread(message) ? (
+                  <DropdownMenuItem onClick={copyMessageId}>
+                    <Hash size={14} strokeWidth={1.7} />
+                    <Trans>Copy id</Trans>
+                  </DropdownMenuItem>
+                ) : null}
+                {speech && !speech.speaking ? (
+                  <DropdownMenuItem
+                    disabled={speech.disabled}
+                    onClick={() => {
+                      setMoreOpen(false);
+                      speech.onSpeak();
+                    }}
+                  >
+                    <Volume2 size={14} strokeWidth={1.7} />
+                    <Trans>Read aloud</Trans>
+                  </DropdownMenuItem>
+                ) : null}
+              </>
             ) : null}
           </DropdownMenuContent>
         </DropdownMenu>

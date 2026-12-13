@@ -18,6 +18,8 @@ import {
 } from "@rakazo/core";
 import {
   Button,
+  Field,
+  FieldLabel,
   FormActions,
   Input,
   OptionSelect,
@@ -171,9 +173,11 @@ export function ExternalConversationSettings({
         </Select>
       </div>
 
-      <label htmlFor={`${fieldId}-rules`} className="mt-6 block text-body text-muted-foreground">
-        <span className="flex min-h-7 items-center justify-between gap-3">
-          <Trans>Instructions for this room</Trans>
+      <Field className="mt-6">
+        <div className="flex min-h-7 items-center justify-between gap-3">
+          <FieldLabel htmlFor={`${fieldId}-rules`} className="font-normal text-muted-foreground">
+            <Trans>Instructions for this room</Trans>
+          </FieldLabel>
           {rules !== null ? (
             <Button
               variant="ghost"
@@ -188,7 +192,7 @@ export function ExternalConversationSettings({
               <Trans>Reset</Trans>
             </Button>
           ) : null}
-        </span>
+        </div>
         <Textarea
           id={`${fieldId}-rules`}
           value={rules ?? ""}
@@ -199,9 +203,9 @@ export function ExternalConversationSettings({
           }}
           placeholder={bot.teamChatRules || undefined}
           rows={6}
-          className="mt-2 min-h-36 resize-y"
+          className="min-h-36 resize-y"
         />
-      </label>
+      </Field>
 
       {senders.length > 0 ? (
         <div className="mt-6 border-t border-border pt-5">
@@ -232,11 +236,16 @@ export function ExternalConversationSettings({
                     />
                   </div>
                   {policy.mode === "rollup" ? (
-                    <label
-                      htmlFor={`${fieldId}-${sender.id}-rollup`}
-                      className="mt-2 flex items-center justify-end gap-2 text-label text-muted-foreground"
+                    <Field
+                      orientation="horizontal"
+                      className="mt-2 justify-end gap-2 text-label text-muted-foreground"
                     >
-                      <Trans>Every</Trans>
+                      <FieldLabel
+                        htmlFor={`${fieldId}-${sender.id}-rollup`}
+                        className="flex-none text-label font-normal text-muted-foreground"
+                      >
+                        <Trans>Every</Trans>
+                      </FieldLabel>
                       <Input
                         id={`${fieldId}-${sender.id}-rollup`}
                         aria-label={t`${sender.name} rollup hours`}
@@ -256,8 +265,10 @@ export function ExternalConversationSettings({
                         size="sm"
                         className="w-16 px-2 text-end"
                       />
-                      <Trans>hours</Trans>
-                    </label>
+                      <span>
+                        <Trans>hours</Trans>
+                      </span>
+                    </Field>
                   ) : null}
                 </div>
               );

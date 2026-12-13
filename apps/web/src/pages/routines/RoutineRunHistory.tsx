@@ -9,7 +9,7 @@ import {
 } from "@rakazo/core";
 import { routineRunLateLabel, runStatusLabel } from "@rakazo/i18n/activity";
 import { translateRunError } from "@rakazo/i18n/run-error";
-import { Button, SectionHeading, Spinner } from "@rakazo/ui-web";
+import { Button, Disclosure, SectionHeading, Spinner } from "@rakazo/ui-web";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { ChevronRight } from "lucide-react";
 import { Link } from "react-router-dom";
@@ -122,10 +122,9 @@ function RunRow({ run }: { run: RoutineRun }) {
       {run.status === "failed" && run.error ? (
         <div className="-mt-1 pb-2 text-destructive">
           <p>{normalizeRunError(run.error, translateRunError, locale).summary}</p>
-          <details key={run.error} className="mt-1">
-            <summary className="w-fit cursor-pointer">{t`Details`}</summary>
+          <Disclosure key={run.error} className="mt-1" summary={t`Details`}>
             <pre className="mt-2 whitespace-pre-wrap break-words text-label">{run.error}</pre>
-          </details>
+          </Disclosure>
         </div>
       ) : null}
     </li>

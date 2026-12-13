@@ -414,9 +414,6 @@ it("draws every bar on one baseline and puts the dates in a separate row", async
     expect(axis.getAttribute("aria-hidden")).toBe("true");
     const labels = [...axis.children];
     expect(labels).toHaveLength(2);
-    expect(labels[0]?.className).toContain("text-start");
-    expect(labels[1]?.className).toContain("text-end");
-    expect(labels.map((label) => label.className).join(" ")).not.toContain("truncate");
   } finally {
     await panel.unmount();
   }

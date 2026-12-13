@@ -37,6 +37,7 @@ import {
   toolResultFingerprint,
 } from "./tool-loop.js";
 import type { ToolRefusal } from "./tool-refusal.js";
+import { refusalCode } from "./tool-refusal.js";
 import {
   keepToolStepResult,
   keptToolArguments,
@@ -147,7 +148,9 @@ export async function onToolCalled(ctx: RunContext, event: RuntimeEvent<"tool">)
     const outcome = toolCompletionOutcome(completion);
     if (outcome) reply.toolOutcomes.set(event.executionId, outcome);
     keepToolStepResult(reply, completion, ctx.secrets);
-    await appendToolCompletionAudit(deps, audit, completion, ctx.secrets);
+    await appendToolCompletionAudit(deps, audit, completion, ctx.secrets, {
+      refused: refusalCode(result) !== undefined,
+    });
     return isToolPauseResult(result);
   } catch (error) {
     reply.toolOutcomes.set(event.executionId, "failed");

@@ -12,6 +12,8 @@ import {
   routineEndUpdate,
   routineItemTrackingUpdate,
 } from "@rakazo/core";
+import type { BotChatConnection } from "@rakazo/core/messaging-providers";
+import { botChatApps } from "@rakazo/core/messaging-providers";
 import type { ComponentProps, Dispatch, RefObject, SetStateAction } from "react";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { REVEAL_MS } from "../../components/vault/VaultItemDetail";
@@ -43,7 +45,8 @@ export function useRoutineEditor({
   refreshThread,
   openGroup,
   setPanel,
-  messageProviders,
+  chatConnections,
+  messagingProviders,
 }: {
   rpc: ReturnType<typeof createSpaceRpc>;
   active: Bot | undefined;
@@ -51,7 +54,10 @@ export function useRoutineEditor({
   timezone: string | null | undefined;
   /** The deployment's published inbound origin; unset means the app's own. */
   inboundOrigin?: string;
-  messageProviders: string[];
+  /** The person's chat apps and the bots each reaches. */
+  chatConnections: BotChatConnection[];
+  /** The chat apps this server receives now. */
+  messagingProviders: string[];
   setBots: Dispatch<SetStateAction<Bot[]>>;
   refreshThread: (botId: string) => Promise<ThreadSnapshot>;
   openGroup: (groupId: string) => void;
@@ -189,7 +195,7 @@ export function useRoutineEditor({
           configured: active.webhookConfigured || Boolean(routineWebhookSecret),
         },
         githubPath: appBotInboundUrl(inboundOrigin, active.id, "github"),
-        messageProviders,
+        messageProviders: botChatApps(active.id, chatConnections, messagingProviders),
         saving: savingRoutine,
         running: runningRoutine,
         error: routineError,

@@ -36,7 +36,7 @@ test("a failed run is visible once without returning after reload", async ({ pag
   const error = page.getByTestId("composer-error");
   await expect(error).toBeVisible({ timeout: 30_000 });
   await expect(error).toContainText("The model provider returned an error.");
-  const details = error.locator("summary");
+  const details = error.getByRole("button", { name: "Details" });
   await details.focus();
   await expect(details).toBeFocused();
   await details.press("Enter");
@@ -227,7 +227,7 @@ test("a model server Rakazo cannot reach says so, with what the check found", as
     "Your model provider couldn't be reached. Check that it's running.",
     { timeout: 30_000 },
   );
-  await error.locator("summary").click();
+  await error.getByRole("button", { name: "Details" }).click();
   await expect(error.locator("pre")).toHaveText(runError);
   await captureScreenshot(page, testInfo, "model-server-unreachable-details");
 });

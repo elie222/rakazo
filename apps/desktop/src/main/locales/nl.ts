@@ -71,6 +71,8 @@ export const NL_MESSAGES: Record<string, string> = {
   "Could not reach the update server.": "De updateserver is niet bereikbaar.",
   "Allow local computer access?": "Toegang tot de lokale computer toestaan?",
   "Allow bots to use this computer?": "Bots toestaan deze computer te gebruiken?",
+  "Let a bot browse through this computer?": "Een bot toestaan om via deze computer te surfen?",
+  "Approved sites": "Goedgekeurde websites",
   Cancel: "Annuleer",
   Allow: "Sta toe",
   "Bots on {host} can run commands, read and change files, and launch apps with your account’s permissions. You can revoke access in Settings.":
@@ -188,6 +190,8 @@ export const NL_MESSAGES: Record<string, string> = {
     "De Rakazo-services zijn niet gestart. Bekijk de uitvoer hieronder en probeer het opnieuw.",
   "The stack started but the web app did not answer. Retry, and check the output below.":
     "De stack is gestart, maar de web-app reageerde niet. Probeer het opnieuw en bekijk de uitvoer hieronder.",
+  "Check that the desktop stack’s .env file is readable and no larger than 4 MiB, then retry.":
+    "Controleer of het .env-bestand van de lokale stack van de desktopapp leesbaar en niet groter dan 4 MiB is. Probeer het daarna opnieuw.",
   "Could not prepare the local stack. Retry.":
     "De lokale stack kon niet worden voorbereid. Probeer het opnieuw.",
   "Could not stop the local stack. Check that Docker is running, then try again.":

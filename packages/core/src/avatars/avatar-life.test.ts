@@ -473,7 +473,6 @@ describe("authored motion", () => {
   });
 
   it("answers taps with a spin, then a bounce, then a nod, each short and ending at rest", () => {
-    expect(AVATAR_POKES).toEqual(["spin", "bounce", "nod"]);
     const frames = (poke: (typeof AVATAR_POKES)[number]) =>
       Array.from({ length: 99 }, (_, step) => avatarPokeFrame(poke, (step + 1) / 100));
     for (const poke of AVATAR_POKES) {

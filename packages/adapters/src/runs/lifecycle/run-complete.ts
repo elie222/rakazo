@@ -26,6 +26,7 @@ import {
   returnBotMessageOutcome,
   returnDelegatedReplyQuietly,
 } from "../../messaging/bot-messages.js";
+import { BROADCAST_TEAM_CHAT_REPLY } from "../../messaging/team-chat/team-chat-tools.tool-definition.js";
 import { clearRoutineBackoff } from "../../routines/routine-backoff.js";
 import { deleteSpentRoutine } from "../../routines/routine-end.js";
 import { isStrategicInitiativeRun } from "../../routines/strategic-initiative.js";
@@ -70,6 +71,14 @@ import {
   finalBlocksAfterMidTurnProgress,
 } from "./user-progress.js";
 
+async function hasEarlierBotMessage(ctx: RunContext): Promise<boolean> {
+  const earlier = await ctx.deps.prisma.message.findFirst({
+    where: { runId: ctx.runId, role: "bot" },
+    select: { id: true },
+  });
+  return Boolean(earlier);
+}
+
 /**
  * Silence needs the send to still call the reply optional (a person who names the member while
  * it works makes it required) and nothing of this run already in the chat, such as an ask card.
@@ -81,11 +90,7 @@ async function groupSilenceStillAllowed(ctx: RunContext) {
     select: { groupReplyOptional: true },
   });
   if (current?.groupReplyOptional !== true) return false;
-  const earlier = await prisma.message.findFirst({
-    where: { runId: ctx.runId, role: "bot" },
-    select: { id: true },
-  });
-  return !earlier;
+  return !(await hasEarlierBotMessage(ctx));
 }
 
 /** Finalization deletes steering claims, so collect them before either completion path. */
@@ -134,7 +139,7 @@ export async function completeRun(ctx: RunContext) {
   await ctx.computer.checkpoint.flush();
   ctx.state.terminalCheckpointComplete = true;
 
-  const { blocks: replyBlocks, text, groupSilentEnd } = await finalReply(ctx);
+  const { blocks: replyBlocks, text, silentEnd } = await finalReply(ctx);
   if (!(await renewRunLease(deps, runId, ctx.workerId, ctx.fence))) return;
   const botMessageOutcome =
     run.trigger === "bot_message"
@@ -171,6 +176,7 @@ export async function completeRun(ctx: RunContext) {
       : blocks;
   // An answer that could not reach its requester is the only copy, so the user hears of it.
   const marksUnread =
+    !silentEnd &&
     (!ctx.allowSilentEmptyRun || blocks.length > 0 || reply.publishedMidTurnUserMessage) &&
     completionMarksUnread(
       run.trigger,
@@ -193,7 +199,7 @@ export async function completeRun(ctx: RunContext) {
     routineItemNotes: ctx.state.routineItemNotes?.filter(
       ({ key }) => !containsSecret(key, ctx.secrets),
     ),
-    markUnread: !groupSilentEnd && marksUnread,
+    markUnread: marksUnread,
     // Only a reply that holds the whole turn stands for it; earlier messages of this run would
     // sit between the turn's prompt and the reply.
     ...(reply.transcript && blocks.length > 0 && !reply.publishedMidTurnUserMessage
@@ -243,6 +249,7 @@ export async function completeRun(ctx: RunContext) {
       kind: "completion",
       title: `${displayName(bot.name, "Bot")} finished`,
       body: notifyBody,
+      ...(text && completed.messageId ? { messageId: completed.messageId } : {}),
       botId: bot.id,
       threadId: thread.id,
       runId: run.id,
@@ -377,6 +384,11 @@ async function finalReply(ctx: RunContext) {
   // A member a group message named nobody for may end silently with the sentinel, a placeholder
   // such as a lone dot, or nothing at all, as long as it did no work: tool steps or a posted
   // message are still shown.
+  // A bot whose owner opted it into messages mode (`bot.replyMode === "messages"`, distinct from
+  // the per-run `ctx.replyMode`) may end a confirmed peer result, status, or FYI that answers its
+  // own request silently on an exact NO_RESPONSE when the run did no tool work and has not
+  // interacted with the user. Default chat-mode bots never suppress confirmed request replies, so
+  // peer content cannot steer a normal bot into hiding an answer the owner asked for.
   const groupSilentEnd =
     ctx.groupReplyOptional &&
     !ctx.allowSilentEmptyRun &&
@@ -387,13 +399,35 @@ async function finalReply(ctx: RunContext) {
     !reply.publishedTerminalSubagent &&
     reply.messageSegments.every((block) => block.kind === "text") &&
     (await groupSilenceStillAllowed(ctx));
+  const peer = ctx.source.peerMessage;
+  const peerSilentEnd =
+    run.trigger === "bot_message" &&
+    ctx.bot.replyMode === "messages" &&
+    !ctx.allowSilentEmptyRun &&
+    !ctx.groupReplyOptional &&
+    peer?.confirmedRequestReply === true &&
+    isQuietPeerUpdate(peer.intent, false) &&
+    isNoResponseReply(reply.assembled, reply.messageSegments) &&
+    !reply.publishedMidTurnUserMessage &&
+    !reply.publishedTerminalSubagent &&
+    !reply.steeringReplyPending &&
+    reply.messageSegments.every((block) => block.kind === "text") &&
+    !(await hasEarlierBotMessage(ctx));
+  const silentEnd = groupSilentEnd || peerSilentEnd;
+  const answeredByBroadcast =
+    Boolean(ctx.state.teamChatBroadcastSent) ||
+    (!ctx.allowSilentEmptyRun &&
+      !ctx.groupReplyOptional &&
+      run.trigger === "messaging" &&
+      isNoResponseReply(reply.assembled, reply.messageSegments) &&
+      (await broadcastSentEarlier(ctx)));
   const peerNeedsAnswer =
     !ctx.allowSilentEmptyRun &&
     !ctx.groupReplyOptional &&
     (ctx.source.peerMessage?.intent === "request" ||
       ctx.source.peerMessage?.intent === "question") &&
     !reply.publishedMidTurnUserMessage;
-  const silentReply = groupSilentEnd
+  const silentReply = silentEnd
     ? { assembled: "", blocks: [] }
     : peerNeedsAnswer
       ? peerReplyWithoutSentinel(reply.assembled, reply.messageSegments)
@@ -404,10 +438,14 @@ async function finalReply(ctx: RunContext) {
     // "…" fallback so we do not add a junk final bubble.
     completionBlocks = completionMessageSegments(completionBlocks, {
       allowSilentEmpty:
-        ctx.allowSilentEmptyRun || reply.publishedMidTurnUserMessage || groupSilentEnd,
+        ctx.allowSilentEmptyRun ||
+        reply.publishedMidTurnUserMessage ||
+        silentEnd ||
+        answeredByBroadcast,
       emptyResponseText: ctx.emptyResponseText,
       suppressOutput: ctx.state.handedOff || isBackgroundRunTrigger(run.trigger),
-      skipEmptyFallback: reply.publishedTerminalSubagent || reply.publishedMidTurnUserMessage,
+      skipEmptyFallback:
+        reply.publishedTerminalSubagent || reply.publishedMidTurnUserMessage || answeredByBroadcast,
     });
   }
   const blocks = ctx.state.handedOff
@@ -432,7 +470,7 @@ async function finalReply(ctx: RunContext) {
   ) {
     throw new Error(TOOL_STEPS_WITHOUT_RESPONSE);
   }
-  return { blocks, text, groupSilentEnd };
+  return { blocks, text, silentEnd };
 }
 
 // Last, and never fatal: the run is already finalized, so a failure here must not reach
@@ -462,4 +500,17 @@ async function enqueueHistoryCompaction(ctx: RunContext) {
   } catch (error) {
     getLogger().error("history.compact enqueue failed", error);
   }
+}
+
+/** An earlier attempt of this run, before a restart, shared its answer to the channel. */
+async function broadcastSentEarlier(ctx: RunContext): Promise<boolean> {
+  const sent = await ctx.deps.prisma.externalEffect.count({
+    where: {
+      runId: ctx.runId,
+      kind: BROADCAST_TEAM_CHAT_REPLY,
+      status: "completed",
+      result: { path: ["ok"], equals: true },
+    },
+  });
+  return sent > 0;
 }

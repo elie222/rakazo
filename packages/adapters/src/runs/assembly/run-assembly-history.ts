@@ -9,6 +9,7 @@ import {
 import { loadAgentMemory } from "../../memory/memory-context.js";
 import { latestEndedDate } from "../../memory/memory-expiry.js";
 import { reportRecallFailure } from "../../memory/memory-failures.js";
+import { runRecallQuery } from "../../memory/recall-query.js";
 import { PARTIAL_REPLY_NOTE } from "../../messaging/automated-messages.prompt.js";
 import {
   historyWindowSize,
@@ -269,7 +270,11 @@ export async function loadTurnContext(
     (compacted || recallsEachRun)
       ? semanticMemory.recall(
           {
-            query: task.prompt,
+            query: runRecallQuery({
+              trigger: run.trigger,
+              taskPrompt: task.prompt,
+              peerMessageText: peerMessage?.text,
+            }),
             includeExternal: false,
             scope: memoryScope,
             botId: bot.id,

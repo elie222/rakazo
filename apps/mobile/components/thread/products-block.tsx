@@ -8,7 +8,8 @@ import {
   useNativeLinkConfirm,
 } from "@rakazo/chat-ui/native";
 import type { ProductItem } from "@rakazo/contracts";
-import { productLinkHref, productPhotos, productStoreName } from "@rakazo/core";
+import { productLinkHref, productPhotos, productRestockCard, productStoreName } from "@rakazo/core";
+import { restockNotifyText } from "@rakazo/i18n/restock-notify";
 import type { ColorTokens } from "@rakazo/ui-tokens";
 import { darkTokens, fontWeight, typeScale } from "@rakazo/ui-tokens";
 import type { ReactNode } from "react";
@@ -24,7 +25,9 @@ import {
   useWindowDimensions,
   View,
 } from "react-native";
+import { offerComposerText } from "../../lib/composer/composer-offer";
 import { useMobileTokens } from "../../lib/native/native";
+import { useThreadReadOnly } from "../../lib/thread/thread-read-only";
 import { NativeActionButton } from "../native/native-action-button";
 import type { MessageActionProps } from "./message-bubble";
 
@@ -35,11 +38,21 @@ const CARD_MAX_WIDTH = 280;
 export function ProductsBlockView({
   items,
   actionProps,
+  target,
 }: {
   items: readonly ProductItem[];
   actionProps: MessageActionProps;
+  /** The chat whose composer a sold-out item's restock watch is offered to. */
+  target: { botId: string } | { groupId: string };
 }) {
   const { t } = useLingui();
+  const readOnly = useThreadReadOnly();
+  const onNotifyRestock = readOnly
+    ? undefined
+    : (item: ProductItem) => {
+        const text = restockNotifyText(item);
+        if (text) offerComposerText("botId" in target ? target.botId : target.groupId, text);
+      };
   const tokens = useMobileTokens();
   const { width: screenWidth } = useWindowDimensions();
   // The bot writes the photo URL, which can carry chat text to its host, so photos follow the
@@ -81,6 +94,7 @@ export function ProductsBlockView({
             item={item}
             width={cardWidth}
             actionProps={actionProps}
+            onNotifyRestock={onNotifyRestock}
             tokens={tokens}
             loads={loads}
             onFail={(src) => setFailed((current) => new Set(current).add(src))}
@@ -107,6 +121,7 @@ function ProductCard({
   item,
   width,
   actionProps,
+  onNotifyRestock,
   tokens,
   loads,
   onFail,
@@ -114,67 +129,86 @@ function ProductCard({
   item: ProductItem;
   width: number;
   actionProps: MessageActionProps;
+  onNotifyRestock?: (item: ProductItem) => void;
   tokens: ColorTokens;
   loads: (src: string) => boolean;
   onFail: (src: string) => void;
 }) {
   // Swiping between a product's photos would fight the swipe between products, so the card shows
   // the first photo that loads.
+  const { t } = useLingui();
   const photo = productPhotos(item).find(loads);
+  const stock = productRestockCard(item);
+  const badge = stock.outOfStockBadge ? t`Out of stock` : item.badge;
+  const notify = stock.watchUrl ? onNotifyRestock : undefined;
   return (
-    <ProductLink
-      href={productLinkHref(item.href)}
-      actionProps={actionProps}
+    <View
       style={[styles.card, { width, backgroundColor: tokens.card, borderColor: tokens.border }]}
     >
-      <View
-        style={[
-          styles.photo,
-          { height: Math.round(width * 0.55) },
-          { backgroundColor: photo ? tokens.faviconPlate : tokens.muted },
-        ]}
-      >
-        {photo ? (
-          <Image
-            key={photo}
-            source={{ uri: photo }}
-            resizeMode="contain"
-            accessibilityIgnoresInvertColors
-            onError={() => onFail(photo)}
-            style={styles.photoImage}
-          />
-        ) : (
-          <StoreMark item={item} size={56} radius={16} tokens={tokens} />
-        )}
-        {item.badge && (
-          <Text numberOfLines={1} style={styles.badge}>
-            {item.badge}
-          </Text>
-        )}
-      </View>
-      <View style={styles.details}>
-        <Text numberOfLines={1} style={[styles.title, { color: tokens.foreground }]}>
-          {item.title}
-        </Text>
-        <ProductMeta item={item} tokens={tokens} />
-        {item.price && (
-          <Text numberOfLines={1} style={[styles.title, { color: tokens.foreground }]}>
-            {item.price}
-          </Text>
-        )}
-        {productStoreName(item) && (
-          <View style={styles.store}>
-            <StoreMark item={item} size={20} radius={6} tokens={tokens} />
-            <Text
-              numberOfLines={1}
-              style={[styles.detail, styles.shrink, { color: tokens.mutedForeground }]}
-            >
-              {productStoreName(item)}
+      <ProductLink href={productLinkHref(item.href)} actionProps={actionProps} style={styles.link}>
+        <View
+          style={[
+            styles.photo,
+            { height: Math.round(width * 0.55) },
+            { backgroundColor: photo ? tokens.faviconPlate : tokens.muted },
+          ]}
+        >
+          {photo ? (
+            <Image
+              key={photo}
+              source={{ uri: photo }}
+              resizeMode="contain"
+              accessibilityIgnoresInvertColors
+              onError={() => onFail(photo)}
+              style={styles.photoImage}
+            />
+          ) : (
+            <StoreMark item={item} size={56} radius={16} tokens={tokens} />
+          )}
+          {badge && (
+            <Text numberOfLines={1} style={styles.badge}>
+              {badge}
             </Text>
-          </View>
-        )}
-      </View>
-    </ProductLink>
+          )}
+        </View>
+        <View style={styles.details}>
+          <Text numberOfLines={1} style={[styles.title, { color: tokens.foreground }]}>
+            {item.title}
+          </Text>
+          {item.variant && (
+            <Text numberOfLines={1} style={[styles.detail, { color: tokens.mutedForeground }]}>
+              {item.variant}
+            </Text>
+          )}
+          <ProductMeta item={item} tokens={tokens} />
+          {item.price && (
+            <Text numberOfLines={1} style={[styles.title, { color: tokens.foreground }]}>
+              {item.price}
+            </Text>
+          )}
+          {productStoreName(item) && (
+            <View style={styles.store}>
+              <StoreMark item={item} size={20} radius={6} tokens={tokens} />
+              <Text
+                numberOfLines={1}
+                style={[styles.detail, styles.shrink, { color: tokens.mutedForeground }]}
+              >
+                {productStoreName(item)}
+              </Text>
+            </View>
+          )}
+        </View>
+      </ProductLink>
+      {notify && (
+        <NativeActionButton
+          label={t`Notify me`}
+          prominence="secondary"
+          size="compact"
+          onPress={() => notify(item)}
+          style={styles.notify}
+        />
+      )}
+    </View>
   );
 }
 
@@ -284,6 +318,8 @@ const styles = StyleSheet.create({
   strip: { flexDirection: "row", gap: CARD_GAP },
   showPhotos: { marginTop: 8 },
   card: { borderRadius: 24, borderWidth: StyleSheet.hairlineWidth, overflow: "hidden" },
+  link: { flexGrow: 1 },
+  notify: { alignSelf: "flex-start", marginHorizontal: 16, marginBottom: 16 },
   photo: { alignItems: "center", justifyContent: "center", padding: 12 },
   photoImage: { width: "100%", height: "100%" },
   badge: {

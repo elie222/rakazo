@@ -120,7 +120,7 @@ it.each([
   },
   {
     name: "credits",
-    label: "Subscribe to credits",
+    label: "Subscribe to AI included",
     status: { byokFreeUntil: null },
     call: pinned.purchaseCredits,
   },

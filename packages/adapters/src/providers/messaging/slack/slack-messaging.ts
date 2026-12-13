@@ -1,5 +1,11 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { replaceBareMentions } from "@chat-adapter/shared";
-import type { MessagingInboundMessage, MessagingOutbound } from "@rakazo/adapter-kit";
+import type { SlackAdapter } from "@chat-adapter/slack";
+import type {
+  MessagingCapabilities,
+  MessagingInboundMessage,
+  MessagingOutbound,
+} from "@rakazo/adapter-kit";
 import type { Adapter } from "chat";
 import { convertEmojiPlaceholders } from "chat";
 import { boundInboundMarkdown } from "../../../messaging/chat-sdk-surface.js";
@@ -11,6 +17,27 @@ import {
   MESSAGING_SEND_TIMEOUT_MS,
   stringField,
 } from "../../../messaging/messaging-platform-descriptor.js";
+
+/** What Slack supports, for both the deployment's own bot and workspace installs. */
+export const SLACK_MESSAGING_CAPABILITIES: MessagingCapabilities = {
+  direct: true,
+  groups: true,
+  receipt: "reaction",
+  broadcastReply: true,
+  messageLinks: true,
+  deleteOwnMessage: true,
+};
+
+/**
+ * A Slack message timestamp. Anything else is refused before the adapter sees it: its
+ * `ephemeral:` ids would make a delete post to the URL they carry.
+ */
+const SLACK_MESSAGE_TS_RE = /^\d+\.\d+$/;
+
+/** A request Slack would refuse every time, caught before it is sent. */
+class SlackRequestError extends Error {
+  override readonly name = "SlackRequestError";
+}
 
 export const slackMessaging = defineMessagingPlatform({
   env: {
@@ -30,29 +57,77 @@ export const slackMessaging = defineMessagingPlatform({
         timeout: MESSAGING_SEND_TIMEOUT_MS,
       },
     };
+    let loaded: SlackAdapter | undefined;
+    // Set while a post should also show in the channel; the adapter has no option for it.
+    const broadcastReply = new AsyncLocalStorage<boolean>();
     const adapter = lazyChatAdapter("slack", async () => {
       const { createSlackAdapter } = await import("@chat-adapter/slack");
       const slack = createSlackAdapter(config);
+      // The adapter posts through this client, whichever workspace token it resolves.
+      const { chat } = (slack as unknown as { _client: Pick<SlackAdapter["client"], "chat"> })
+        ._client;
+      const postMessage = chat.postMessage.bind(chat);
+      chat.postMessage = ((args: Parameters<typeof postMessage>[0]) =>
+        postMessage(
+          broadcastReply.getStore() ? ({ ...args, reply_broadcast: true } as typeof args) : args,
+        )) as typeof chat.postMessage;
       boundInboundMarkdown(slack);
       // Slack's reactions.add fails with already_reacted when a replayed inbound reacts twice.
       const addReaction = slack.addReaction.bind(slack);
+      const deleteMessage = slack.deleteMessage.bind(slack);
       Object.assign(slack, {
         addReaction: (threadId, messageId, emoji) =>
           addReaction(threadId, messageId, emoji).catch((error: unknown) => {
             if (slackPlatformError(error) !== "already_reacted") throw error;
           }),
-      } satisfies Pick<Adapter, "addReaction">);
+        deleteMessage: async (threadId, messageId) => {
+          if (!SLACK_MESSAGE_TS_RE.test(messageId))
+            throw new SlackRequestError("Invalid Slack message timestamp");
+          // A message already gone is what the delete asked for.
+          await deleteMessage(threadId, messageId).catch((error: unknown) => {
+            if (slackPlatformError(error) !== "message_not_found") throw error;
+          });
+        },
+      } satisfies Pick<Adapter, "addReaction" | "deleteMessage">);
+      loaded = slack;
       return slack;
     });
+    // The surface initializes the adapter before calling these.
+    const slackClient = () => {
+      if (!loaded) throw new Error("Slack adapter is not initialized");
+      return loaded;
+    };
     return {
       provider: "slack",
       outbound: slackOutbound,
-      capabilities: { direct: true, groups: true, receipt: "reaction" },
+      capabilities: SLACK_MESSAGING_CAPABILITIES,
       adapter,
       fetchChannelName: slackChannelNames(adapter),
       enrichTeamRoom: enrichSlackTeamRoom,
       redeliveryKeys: slackRedeliveryKeys,
-      isPermanentSendError: (error) => SLACK_PERMANENT_ERRORS.has(slackPlatformError(error) ?? ""),
+      isPermanentSendError: (error) =>
+        error instanceof SlackRequestError ||
+        SLACK_PERMANENT_ERRORS.has(slackPlatformError(error) ?? ""),
+      postBroadcast: async (threadId, message) => {
+        const slack = slackClient();
+        if (!slack.decodeThreadId(threadId).threadTs)
+          throw new SlackRequestError("Only a thread reply can be broadcast");
+        // The adapter's own post resolves mentions and formats the message as any reply.
+        const sent = await broadcastReply.run(true, () => slack.postMessage(threadId, message));
+        return { id: typeof sent.id === "string" ? sent.id : "" };
+      },
+      getMessageLink: async (threadId, handle) => {
+        if (!SLACK_MESSAGE_TS_RE.test(handle)) return null;
+        const slack = slackClient();
+        const { channel } = slack.decodeThreadId(threadId);
+        const result = await slack.client.chat
+          .getPermalink({ token: env.slackBotToken, channel, message_ts: handle })
+          .catch((error: unknown) => {
+            if (SLACK_MISSING_MESSAGE_ERRORS.has(slackPlatformError(error) ?? "")) return null;
+            throw error;
+          });
+        return httpsUrl(result?.permalink);
+      },
     };
   },
 });
@@ -110,7 +185,10 @@ export const slackOutbound: MessagingOutbound = {
   split: (body) => splitMarkdown(body, { limit: SLACK_MARKDOWN_LIMIT, sent: slackPayloads }),
 };
 
-/** Slack errors a retry cannot fix: the bot cannot reach the channel or its token is dead. */
+/**
+ * Slack errors a retry cannot fix: the bot cannot reach the channel, its token is dead, or the
+ * message is not one it may delete.
+ */
 const SLACK_PERMANENT_ERRORS = new Set([
   "channel_not_found",
   "not_in_channel",
@@ -118,7 +196,24 @@ const SLACK_PERMANENT_ERRORS = new Set([
   "invalid_auth",
   "account_inactive",
   "token_revoked",
+  "cant_delete_message",
 ]);
+
+/** Slack's answers for a message it has no link for. */
+const SLACK_MISSING_MESSAGE_ERRORS = new Set([
+  "message_not_found",
+  "channel_not_found",
+  "thread_not_found",
+]);
+
+function httpsUrl(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  try {
+    return new URL(value).protocol === "https:" ? value : null;
+  } catch {
+    return null;
+  }
+}
 
 /** Slack's marker for a dispatched event; it turns Slack's retries into no-ops. */
 function slackRedeliveryKeys(payload: unknown): string[] {

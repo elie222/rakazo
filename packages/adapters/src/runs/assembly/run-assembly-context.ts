@@ -29,6 +29,7 @@ import { builtinAgentSkillRecords } from "../../tools/skill-tools.js";
 import type { RunExecutorServices, RunHold } from "../lifecycle/run-attempt.js";
 import { buildApprovalContinuation } from "../lifecycle/run-effects.js";
 import { createReplyState } from "../lifecycle/run-progress.js";
+import { approvalRuleCallArgs, SUGGEST_APPROVAL_RULE } from "../tools/run-tools-approval-rules.js";
 import { offlineUserComputerCalls } from "../tools/run-tools-user-computer.js";
 import { withLatestStepScreenshot, withRecentTurnImages } from "../turn/run-turn-images.js";
 import { missingTurnImagesInstruction } from "../turn/run-turn-images.prompt.js";
@@ -391,45 +392,66 @@ export async function buildTurnPrompt(
     if (checkpointModelResolver && !turnCheckpoint)
       throw new Error("Pinned computer mode checkpoint cannot be restored");
   }
+  const listedTools = partitionTools(tools).listed;
   const approvalContinuation = turnCheckpoint
     ? undefined
     : buildApprovalContinuation(
-        approvedEffects,
+        approvedEffects.map((effect) =>
+          effect.kind === SUGGEST_APPROVAL_RULE
+            ? { ...effect, request: approvalRuleCallArgs(effect.request) }
+            : effect,
+        ),
         (request) => redactSecrets(JSON.stringify(request), runSecrets),
-        { exposedToolNames: new Set(partitionTools(tools).listed.map((tool) => tool.name)) },
+        {
+          exposedToolNames: new Set(listedTools.map((tool) => tool.name)),
+          exposedTools: listedTools,
+        },
       );
-  const replyContext = (await loadReplyContext(deps.prisma, thread.id, run.sourceMessageId))?.note;
-  let userTimeZone: string | null | undefined;
-  try {
-    userTimeZone = (
-      await deps.prisma.user.findUnique({
+  const lateSince = current.lateSince ?? firstLateSince;
+  const [replyContextRow, userTimeZone, routine, sharedSpaceNote] = await Promise.all([
+    loadReplyContext(deps.prisma, thread.id, run.sourceMessageId),
+    deps.prisma.user
+      .findUnique({
         where: { id: run.userId },
         select: { timezone: true },
       })
-    )?.timezone;
-  } catch {
-    // Timezone is optional context; a lookup failure must not prevent a run.
-  }
+      .then(
+        (row) => row?.timezone,
+        () => undefined,
+      ),
+    // Daily check-ins share the routine trigger but belong to no routine.
+    run.trigger === "routine" && run.routineId
+      ? bestEffort(
+          "load the routine for its run's prompt",
+          deps.prisma.routine.findUnique({
+            where: { id: run.routineId },
+            select: {
+              name: true,
+              timezone: true,
+              crons: true,
+              watch: true,
+              endsAt: true,
+              active: true,
+              nextRunAt: true,
+            },
+          }),
+        )
+      : Promise.resolve(undefined),
+    // Other members' account names are text the owner of a routine with their computer never approved.
+    (people || parts.records.privateMemberUserId) && !ownerComputerRoutine
+      ? loadSharedSpaceNote(
+          deps.prisma,
+          run.spaceId,
+          parts.records.privateMemberUserId ?? run.userId,
+          Boolean(parts.records.privateMemberUserId),
+          !parts.records.computerOff,
+        )
+      : Promise.resolve(undefined),
+  ]);
+  const replyContext = replyContextRow?.note;
   let routineNote: string | undefined;
   let lateRoutineNote: string | undefined;
-  const lateSince = current.lateSince ?? firstLateSince;
-  // Daily check-ins share the routine trigger but belong to no routine.
   if (run.trigger === "routine" && run.routineId) {
-    const routine = await bestEffort(
-      "load the routine for its run's prompt",
-      deps.prisma.routine.findUnique({
-        where: { id: run.routineId },
-        select: {
-          name: true,
-          timezone: true,
-          crons: true,
-          watch: true,
-          endsAt: true,
-          active: true,
-          nextRunAt: true,
-        },
-      }),
-    );
     // The name is not part of what the owner approved, and any of their runs can rename it.
     routineNote = routineRunInstruction(
       ownerComputerRoutine ? undefined : routine?.name,
@@ -439,17 +461,6 @@ export async function buildTurnPrompt(
     if (routine && lateSince)
       lateRoutineNote = lateRoutineRunInstruction(lateSince, executionStartedAt, routine.timezone);
   }
-  // Other members' account names are text the owner of a routine with their computer never approved.
-  const sharedSpaceNote =
-    (people || parts.records.privateMemberUserId) && !ownerComputerRoutine
-      ? await loadSharedSpaceNote(
-          deps.prisma,
-          run.spaceId,
-          parts.records.privateMemberUserId ?? run.userId,
-          Boolean(parts.records.privateMemberUserId),
-          !parts.records.computerOff,
-        )
-      : undefined;
   const prompt = [
     replyContext,
     parts.meetingContext,

@@ -16,7 +16,12 @@ import {
 } from "@rakazo/contracts";
 import { ownKeySubscriptionCents, subscribedTier, tierPriceCents } from "@rakazo/core";
 import { writeSaved } from "@rakazo/core/query";
-import { formatBillingAmount, formatBillingDate, formatMonthlyPrice } from "@rakazo/i18n/billing";
+import {
+  formatBillingAmount,
+  formatBillingDate,
+  formatMonthlyPrice,
+  planUsageLabel,
+} from "@rakazo/i18n/billing";
 import { computerUsageDetails, tierComputerDescription } from "@rakazo/i18n/computer-usage";
 import { useIsFocused, useRouter } from "expo-router";
 import { useEffect, useRef, useState } from "react";
@@ -201,7 +206,9 @@ export default function BillingScreen() {
               : plan === "byok"
                 ? t`Your subscription or API key`
                 : plan === "credits"
-                  ? t`Rakazo credits`
+                  ? status.planUsage
+                    ? t`AI included`
+                    : t`Rakazo credits`
                   : t`None`
           }
         />
@@ -365,32 +372,63 @@ export default function BillingScreen() {
       ) : null}
       {credits ? (
         <SettingsGroup
-          label={t`Credits`}
+          label={status.planUsage ? t`AI usage` : t`Credits`}
           footer={
-            recurring ? t`Monthly credits expire at renewal. Top-ups do not expire.` : undefined
+            status.planUsage
+              ? status.cancelAtPeriodEnd
+                ? t`Ends ${ph({ date: formatDate(status.planUsage.resetsAt) })}`
+                : t`Resets ${ph({ date: formatDate(status.planUsage.resetsAt) })}`
+              : recurring
+                ? t`Monthly credits expire at renewal. Top-ups do not expire.`
+                : undefined
           }
         >
-          <SettingsRow
-            title={t`Available credits`}
-            value={new Intl.NumberFormat(locale, {
-              style: "currency",
-              currency: "USD",
-            }).format(status.balanceUsd ?? 0)}
-          />
+          {status.planUsage ? (
+            <>
+              <SettingsRow
+                title={t`Used this month`}
+                value={t`${ph({ percent: Math.round(status.planUsage.usedPercent) })}%`}
+              />
+              {status.planUsage.extraUsd ? (
+                <SettingsRow
+                  title={t`Extra usage left`}
+                  value={new Intl.NumberFormat(locale, {
+                    style: "currency",
+                    currency: "USD",
+                  }).format(status.planUsage.extraUsd)}
+                />
+              ) : null}
+            </>
+          ) : (
+            <SettingsRow
+              title={t`Available credits`}
+              value={new Intl.NumberFormat(locale, {
+                style: "currency",
+                currency: "USD",
+              }).format(status.balanceUsd ?? 0)}
+            />
+          )}
           {status.canManage && recurring ? (
             <>
               <MenuView
-                actions={creditAmountChoices(amount).map((value) => ({
-                  id: String(value),
-                  title: monthly(value),
-                  state: amount === value ? ("on" as const) : ("off" as const),
-                }))}
+                actions={creditAmountChoices(
+                  HeldCreditAmountSchema.catch(amount).parse(status.monthlyAmountCents),
+                ).map((value) => {
+                  const usage = planUsageLabel(value, locale);
+                  return {
+                    id: String(value),
+                    title: usage
+                      ? t`${ph({ price: monthly(value) })}, ${ph({ usage })}`
+                      : monthly(value),
+                    state: amount === value ? ("on" as const) : ("off" as const),
+                  };
+                })}
                 onPressAction={({ nativeEvent }) =>
                   setAmount(HeldCreditAmountSchema.parse(Number(nativeEvent.event)))
                 }
               >
                 <SettingsRow
-                  title={t`Monthly credits`}
+                  title={t`Monthly plan`}
                   value={monthly(amount)}
                   chevron="down"
                   disabled={pending}
@@ -434,7 +472,7 @@ export default function BillingScreen() {
               }
             >
               <SettingsRow
-                title={t`Add credits`}
+                title={status.planUsage ? t`Add extra usage` : t`Add credits`}
                 chevron="right"
                 disabled={pending || !status.creditPurchasesEnabled}
               />

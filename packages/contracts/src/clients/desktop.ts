@@ -40,6 +40,20 @@ export interface RakazoDesktopOAuthCallback {
   state?: string;
 }
 
+/** A single sign-on attempt the desktop app started: the nonce names it, the challenge rides on its return link. */
+export interface RakazoDesktopSsoAttempt {
+  nonce: string;
+  /** Hash of the verifier the app keeps, which alone can swap the code the return carries. */
+  challenge: string;
+}
+
+/** Where a single sign-in the app started in the browser ended: an app page, `error` included. */
+export interface RakazoDesktopSsoResult {
+  nonce: string;
+  /** Same origin as the page that started the sign-in. */
+  url: string;
+}
+
 /**
  * A per-server MCP sign-in window is named this prefix plus its server id, so
  * the desktop shell can give it that server's own browser session.
@@ -129,6 +143,10 @@ export interface RakazoDesktop {
     /** False when the icon could not be applied or saved. */
     set: (icon: AppIcon) => Promise<boolean>;
   };
+  /** Absent on older desktop releases, whose native frame ignores in-app light/dark switches. */
+  appearance?: {
+    set: (preference: "system" | "light" | "dark") => Promise<void>;
+  };
   /** Optional for compatibility with older desktop releases. */
   badge?: {
     set: (count: number) => Promise<boolean>;
@@ -153,6 +171,8 @@ export interface RakazoDesktop {
     state: () => Promise<RakazoDesktopDevice | null>;
     /** Turning it on asks with a native prompt the page cannot answer. */
     setAllowed: (allowed: boolean) => Promise<RakazoDesktopDevice | null>;
+    /** The native app confirms approved sites before granting the bot a browser route. */
+    setBrowserEgress?: (botId: string, hosts: string[]) => Promise<string | null>;
   };
   /** Absent on older desktop releases, whose menus carry no app commands. */
   menu?: {
@@ -221,8 +241,16 @@ export interface RakazoDesktop {
     /** Empties that jar, cache included, so the next sign-in looks like a first visit. */
     clear: (serverId: string) => Promise<void>;
     /**
-     * Codes captured from that browser's redirect to the app callback, which has
-     * no app session of its own. Returns an unsubscribe function.
+     * Opens the MCP sign-in in the user's default browser, returning via `rakazo://mcp-oauth`
+     * or a temporary loopback listener. Absent where `rakazo://` links do not return to this
+     * app or on older desktop releases, which sign in through an in-app popup.
+     */
+    open?: (serverId: string, authorizationUrl: string, sessionId: string) => Promise<void>;
+    /** Ends an in-flight system-browser MCP sign-in attempt. */
+    cancel?: (sessionId: string) => Promise<void>;
+    /**
+     * Codes captured from the system browser or a legacy per-server popup.
+     * Returns an unsubscribe function.
      */
     onOAuthCallback: (listener: (callback: RakazoDesktopMcpOAuthCallback) => void) => () => void;
   };
@@ -253,6 +281,24 @@ export interface RakazoDesktop {
      * Returns an unsubscribe function.
      */
     onCallback: (listener: (callback: RakazoDesktopOAuthCallback) => void) => () => void;
+  };
+  /**
+   * Single sign-on through the user's browser, where an identity provider's passkey prompt can
+   * complete: the in-app popup cannot serve a passkey for a domain other than Rakazo's own.
+   * Absent when the app is not the default handler for rakazo:// links.
+   */
+  sso?: {
+    /**
+     * Starts a sign-in attempt. The app keeps the verifier that answers the challenge, so this page
+     * cannot swap the one-time code the return carries for a session.
+     */
+    prepare: () => Promise<RakazoDesktopSsoAttempt>;
+    /** Opens the provider's sign-in in the default browser for a prepared attempt. The result arrives through `onComplete`. */
+    open: (authorizationUrl: string, nonce: string) => Promise<void>;
+    /** Ends the attempt, so a return that arrives afterwards is ignored. */
+    cancel: (nonce: string) => Promise<void>;
+    /** The browser returned to the app with the finished sign-in. Returns an unsubscribe function. */
+    onComplete: (listener: (result: RakazoDesktopSsoResult) => void) => () => void;
   };
 }
 

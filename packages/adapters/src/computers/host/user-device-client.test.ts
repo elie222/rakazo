@@ -136,6 +136,64 @@ describe("user device client", () => {
     expect(values.at(-1)).toMatchObject({ type: "exit", code: 0 });
   });
 
+  it("checks desktop approval while all browser tunnel slots are occupied", async () => {
+    const release = deferred<undefined>();
+    const grant = {
+      approvedHosts: ["www.example.com"],
+      consent: { expectedRevision: null, nonce: "4e951aa7-1a45-4389-acf7-979ff67be227" },
+    };
+    client = startUserDeviceClient({
+      serverUrl,
+      token,
+      root,
+      onRevoked: revoked,
+      authorize: async () => false,
+      browserEgress: async (botId, hosts) =>
+        botId === "busy-bot"
+          ? release.promise
+          : { hosts: new Set(hosts), signal: new AbortController().signal },
+    });
+    try {
+      const ws = await connection();
+      const received = frames(ws);
+      for (let index = 0; index <= 32; index++) {
+        ws.send(
+          JSON.stringify({
+            type: "request",
+            id: `tunnel-${index}`,
+            request: {
+              ...grant,
+              method: "browserEgress",
+              botId: "busy-bot",
+              host: "www.example.com",
+              ticket: "test-ticket",
+            },
+          }),
+        );
+      }
+      await until(() =>
+        received.some((frame) => frame.id === "tunnel-32" && "error" in frame.frame),
+      );
+      expect(received.find((frame) => frame.id === "tunnel-32")?.frame.error).toBe(
+        "Local computer is busy. Try again shortly.",
+      );
+
+      ws.send(
+        JSON.stringify({
+          type: "request",
+          id: "status",
+          request: { ...grant, method: "browserEgressStatus", botId: "next-bot" },
+        }),
+      );
+      await until(() => received.some((frame) => frame.id === "status"));
+      expect(received.find((frame) => frame.id === "status")?.frame).toEqual({
+        value: grant.approvedHosts,
+      });
+    } finally {
+      release.resolve(undefined);
+    }
+  });
+
   it("stops a cancelled command without answering for it, and keeps serving", async () => {
     start();
     const ws = await connection();

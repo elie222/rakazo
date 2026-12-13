@@ -10,17 +10,17 @@ import { useState } from "react";
 import { StyleSheet, Text, TextInput, View } from "react-native";
 import { errorText } from "../../lib/api/user-error";
 import type { MobileArtifactTarget } from "../../lib/artifacts/artifact-open";
-import { native, useMobileTokens } from "../../lib/native/native";
+import { useMobileTokens } from "../../lib/native/native";
 import { useSave } from "../../lib/query/query";
 import { useThreadReadOnly } from "../../lib/thread/thread-read-only";
 import { NativeActionButton } from "../native/native-action-button";
 import { NativeSwitch } from "../native/native-switch";
 import { MenuPicker } from "../ui/menu-picker";
+import { ThreadCard, ThreadCardActions } from "./ThreadCard";
 
 type ToolQuestionBlock = Extract<MessageBlock, { kind: "tool_question" }>;
 
 const styles = StyleSheet.create({
-  card: { maxWidth: 576, borderRadius: 18, paddingHorizontal: 16, paddingVertical: 14, gap: 10 },
   field: { gap: 4 },
   row: { flexDirection: "row", alignItems: "center", gap: 12 },
   input: {
@@ -30,7 +30,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 9,
   },
-  actions: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
 });
 
 const KEYBOARDS = {
@@ -157,7 +156,7 @@ export function ToolQuestionCard({
   const status = toolQuestionShownStatus(block.status, sent);
   const open = status === "pending" && canAnswer && !readOnly;
   return (
-    <View testID="tool-question-card" style={[styles.card, { backgroundColor: native.fill }]}>
+    <ThreadCard testID="tool-question-card" gap={10}>
       <Text style={[typeScale.caption, { color: tokens.mutedForeground }]}>{question.source}</Text>
       <Text style={[typeScale.body, { color: tokens.foreground }]}>{question.message}</Text>
       {open ? (
@@ -171,7 +170,7 @@ export function ToolQuestionCard({
               onChange={(value) => setValues((now) => ({ ...now, [field.name]: value }))}
             />
           ))}
-          <View style={styles.actions}>
+          <ThreadCardActions>
             <NativeActionButton
               label={t`Accept`}
               busy={answer.pending && answer.input?.action === "accept"}
@@ -184,7 +183,7 @@ export function ToolQuestionCard({
               disabled={answer.pending}
               onPress={() => answer.run({ action: "decline" })}
             />
-          </View>
+          </ThreadCardActions>
           {answer.error ? (
             <Text
               accessibilityRole="alert"
@@ -207,6 +206,6 @@ export function ToolQuestionCard({
           {status === "accepted" ? t`Sent` : status === "declined" ? t`Declined` : t`Expired`}
         </Text>
       )}
-    </View>
+    </ThreadCard>
   );
 }

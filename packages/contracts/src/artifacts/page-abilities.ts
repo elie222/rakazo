@@ -1,4 +1,5 @@
 import * as z from "zod";
+import { Id } from "../ids.js";
 
 /**
  * What a page version may ask its host for beyond showing itself and saving reader state. The
@@ -47,6 +48,23 @@ export const PageAskEventSchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("failed"), message: z.string().max(500) }),
 ]);
 export type PageAskEvent = z.infer<typeof PageAskEventSchema>;
+
+/** The key a page names one of its bot's routines by: what the host bridge passes on. */
+export const PAGE_ROUTINE_KEY = /^[a-zA-Z0-9_-]{1,128}$/;
+
+export const PageRoutineActionInput = z.strictObject({
+  pageId: Id,
+  version: z.number().int().positive(),
+  routineId: Id,
+});
+export type PageRoutineAction = z.infer<typeof PageRoutineActionInput>;
+export const PageRoutineActionRevision = z.string().regex(/^[0-9a-f]{64}$/);
+export const PageRoutineActionPreview = z.strictObject({
+  name: z.string(),
+  revision: PageRoutineActionRevision,
+});
+
+export type PageRoutinePreview = z.infer<typeof PageRoutineActionPreview>;
 
 export const PAGE_NOTIFY_TITLE_MAX_LENGTH = 120;
 export const PAGE_NOTIFY_BODY_MAX_LENGTH = 400;

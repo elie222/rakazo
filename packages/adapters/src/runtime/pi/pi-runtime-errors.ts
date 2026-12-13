@@ -7,6 +7,7 @@ import {
 import { OPENAI_COMPATIBLE_PROVIDER_ID } from "@rakazo/contracts";
 import {
   MODEL_OUTPUT_LIMIT_ERROR,
+  modelFallbackFailure,
   normalizeRunError,
   parseModelFallbackFailure,
 } from "@rakazo/core";
@@ -102,6 +103,18 @@ export function sanitizeSensitiveText(message: string) {
 }
 
 export function sanitizeError(message: string) {
+  const fallback = parseModelFallbackFailure(message);
+  if (fallback) {
+    return modelFallbackFailure(
+      sanitizeSensitiveText(fallback.primaryError),
+      fallback.backups.map((backup) => ({
+        ...backup,
+        provider: sanitizeSensitiveText(backup.provider),
+        modelId: sanitizeSensitiveText(backup.modelId),
+        reason: sanitizeSensitiveText(backup.reason),
+      })),
+    );
+  }
   return sanitizeSensitiveText(message);
 }
 

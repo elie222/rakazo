@@ -6,6 +6,7 @@ import {
   Checkbox,
   Dialog,
   DialogContent,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
   Field,
@@ -33,6 +34,8 @@ import {
 import type { RefObject } from "react";
 import { useEffect, useState } from "react";
 import { IconTooltip } from "../../../components/IconTooltip";
+import { WindowChrome } from "../../../components/WindowChrome";
+import { desktopBridge } from "../../../lib/platform/desktop";
 import { useSave } from "../../../lib/query/query";
 import { EmailBodyFrame } from "./EmailBodyFrame";
 
@@ -65,24 +68,28 @@ function parseRecipientInput(raw: string): string[] {
 export function ThreadViewer({
   detail,
   allLabels,
-  statePending,
+  archivePending,
+  readPending,
   labelsPending,
   onBack,
   onToggleArchive,
   onToggleRead,
   onUpdateLabels,
   onSent,
+  besideRail = false,
   replyInputRef,
 }: {
   detail: MailThreadDetailDto;
   allLabels: readonly MailLabelDto[];
-  statePending: boolean;
+  archivePending: boolean;
+  readPending: boolean;
   labelsPending: boolean;
   onBack: () => void;
   onToggleArchive: (archived: boolean, throughMessageId: string) => void;
   onToggleRead: (read: boolean, throughMessageId: string) => void;
   onUpdateLabels: (labelIds: string[]) => void;
   onSent: () => void;
+  besideRail?: boolean;
   replyInputRef?: RefObject<HTMLTextAreaElement | null>;
 }) {
   const { t } = useLingui();
@@ -124,6 +131,9 @@ export function ThreadViewer({
     <div className="flex h-full flex-col">
       <header className="flex items-center justify-between gap-3 border-b border-border px-6 py-3.5">
         <div className="flex min-w-0 items-center gap-2">
+          {besideRail && desktopBridge() ? (
+            <WindowChrome besideRail className="max-md:hidden" />
+          ) : null}
           <IconTooltip label={t`Back (Esc)`}>
             <Button variant="ghost" size="icon" aria-label={t`Back`} onClick={onBack}>
               <ArrowLeft className="size-4" />
@@ -140,7 +150,7 @@ export function ThreadViewer({
               <Button
                 variant="ghost"
                 size="icon"
-                disabled={statePending}
+                disabled={archivePending}
                 aria-label={isArchived ? t`Move to inbox` : t`Archive`}
                 onClick={() => onToggleArchive(!isArchived, latest.id)}
               >
@@ -155,7 +165,7 @@ export function ThreadViewer({
               <Button
                 variant="ghost"
                 size="icon"
-                disabled={statePending}
+                disabled={readPending}
                 aria-label={hasUnread ? t`Mark as read` : t`Mark as unread`}
                 onClick={() => onToggleRead(hasUnread, latest.id)}
               >
@@ -184,11 +194,14 @@ export function ThreadViewer({
                       return (
                         <div
                           key={label.id}
-                          className="flex items-center gap-2 rounded-md px-2 py-1.5 text-body-sm hover:bg-accent"
+                          className={`flex items-center gap-2 rounded-md px-2 py-1.5 text-body-sm hover:bg-accent ${
+                            labelsPending ? "pointer-events-none" : ""
+                          }`}
                         >
                           <Checkbox
                             id={checkboxId}
                             checked={checked}
+                            disabled={labelsPending}
                             onCheckedChange={(next) => {
                               const updated = next
                                 ? [...currentLabelIds, label.id]
@@ -198,7 +211,9 @@ export function ThreadViewer({
                           />
                           <label
                             htmlFor={checkboxId}
-                            className="min-w-0 flex-1 cursor-pointer truncate"
+                            className={`min-w-0 flex-1 truncate ${
+                              labelsPending ? "cursor-not-allowed opacity-50" : "cursor-pointer"
+                            }`}
                           >
                             {label.name}
                           </label>
@@ -362,7 +377,7 @@ export function ComposeMailDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent size="md">
+      <DialogContent className="max-h-[calc(100%-2rem)] overflow-y-auto sm:max-w-[600px]">
         <DialogHeader>
           <DialogTitle>
             <Trans>New email</Trans>
@@ -439,21 +454,19 @@ export function ComposeMailDialog({
                 required
               />
             </Field>
-            <div className="flex justify-end gap-2 pt-2">
-              <Button type="button" variant="secondary" onClick={() => onOpenChange(false)}>
-                <Trans>Cancel</Trans>
-              </Button>
-              <Button
-                type="submit"
-                disabled={
-                  sendSave.pending || toList.length === 0 || !subject.trim() || !text.trim()
-                }
-              >
-                <Send className="size-3.5" data-icon="inline-start" />
-                <Trans>Send</Trans>
-              </Button>
-            </div>
           </FieldGroup>
+          <DialogFooter className="mt-4">
+            <Button type="button" variant="secondary" onClick={() => onOpenChange(false)}>
+              <Trans>Cancel</Trans>
+            </Button>
+            <Button
+              type="submit"
+              disabled={sendSave.pending || toList.length === 0 || !subject.trim() || !text.trim()}
+            >
+              <Send className="size-3.5" data-icon="inline-start" />
+              <Trans>Send</Trans>
+            </Button>
+          </DialogFooter>
         </form>
       </DialogContent>
     </Dialog>

@@ -67,3 +67,107 @@ test("an admin can retry a failed access check on server defaults", async ({ pag
   await expect(retry).toHaveCount(0);
   await expect(page).toHaveURL(/\/admin\/defaults$/);
 });
+
+test("an admin can trigger a server update when the updater sidecar is enabled", async ({
+  page,
+}, testInfo) => {
+  await signup(page, `admin-update-${Date.now()}@rakazo.test`, "password12", "Demo Admin");
+  await completeOnboarding(page);
+  await page.route("**/rpc/me", (route) => makeAdmin(route, "me"));
+  await page.route("**/rpc/bootstrap", (route) => makeAdmin(route, "bootstrap"));
+  await page.route("**/rpc/releaseFreshness", (route) => route.fulfill({ json: { json: null } }));
+
+  let phase: "idle" | "running" | "done" = "idle";
+  await page.route("**/rpc/updater/status", (route) => {
+    const body =
+      phase === "idle"
+        ? {
+            available: true,
+            running: false,
+            currentTag: "sha-1111111111111111111111111111111111111111",
+            previousTag: "v0.18.0",
+            revision: "1111111111111111111111111111111111111111",
+            lastRun: null,
+          }
+        : phase === "running"
+          ? {
+              available: true,
+              running: true,
+              currentTag: "sha-1111111111111111111111111111111111111111",
+              previousTag: "v0.18.0",
+              revision: "1111111111111111111111111111111111111111",
+              lastRun: null,
+            }
+          : {
+              available: true,
+              running: false,
+              currentTag: "sha-2222222222222222222222222222222222222222",
+              previousTag: "sha-1111111111111111111111111111111111111111",
+              revision: "2222222222222222222222222222222222222222",
+              lastRun: {
+                startedAt: "2026-12-10T20:00:00.000Z",
+                finishedAt: "2026-12-10T20:01:00.000Z",
+                ok: true,
+                fromCommit: "1111111111111111111111111111111111111111",
+                toCommit: "2222222222222222222222222222222222222222",
+                fromTag: "sha-1111111111111111111111111111111111111111",
+                toTag: "sha-2222222222222222222222222222222222222222",
+                strategy: "pull",
+                repoUrl: "https://github.com/elie222/rakazo",
+                branch: "main",
+                restart: "recreated",
+                restartAdvice: "Updated.",
+                error: null,
+                steps: [],
+              },
+            };
+    return route.fulfill({ json: { json: body } });
+  });
+  await page.route("**/rpc/updater/check", (route) =>
+    route.fulfill({
+      json: {
+        json:
+          phase === "done"
+            ? {
+                upToDate: true,
+                currentTag: "sha-2222222222222222222222222222222222222222",
+                targetTag: "sha-2222222222222222222222222222222222222222",
+                targetCommit: "2222222222222222222222222222222222222222",
+                reason: "Up to date.",
+              }
+            : {
+                upToDate: false,
+                currentTag: "sha-1111111111111111111111111111111111111111",
+                targetTag: "sha-2222222222222222222222222222222222222222",
+                targetCommit: "2222222222222222222222222222222222222222",
+                reason: "Latest main build: 2222222.",
+              },
+      },
+    }),
+  );
+  await page.route("**/rpc/updater/apply", (route) => {
+    phase = "running";
+    return route.fulfill({ json: { json: { started: true } } });
+  });
+
+  await page.goto("/admin");
+  const section = page.getByTestId("server-update-section");
+  await expect(section.getByText("Update available")).toBeVisible();
+  const updateButton = section.getByRole("button", { name: "Update server" });
+  await expect(updateButton).toBeEnabled();
+
+  for (const theme of ["dark", "light"]) {
+    await page.evaluate((theme) => localStorage.setItem("rakazo.uiAppearance", theme), theme);
+    await page.reload();
+    await expect(section.getByRole("button", { name: "Update server" })).toBeVisible();
+    await captureScreenshot(page, testInfo, `admin-server-update-${theme}`);
+  }
+
+  await section.getByRole("button", { name: "Update server" }).click();
+  await expect(section.getByText("Updating server…")).toBeVisible();
+  phase = "done";
+  await expect(section.getByText("Server updated. Reload to use the new version.")).toBeVisible({
+    timeout: 10_000,
+  });
+  await expect(section.getByRole("button", { name: "Reload" })).toBeVisible();
+});

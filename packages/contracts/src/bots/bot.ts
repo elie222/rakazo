@@ -39,6 +39,8 @@ export const BotSchema = z.object({
   meetingsEnabled: z.boolean().optional(),
   id: Id,
   spaceId: Id,
+  /** The member who made the bot; only they can share it as a template. */
+  ownerId: Id.optional(),
   name: z.string(),
   /** Always empty; installed mobile apps still read it. */
   title: z.string(),

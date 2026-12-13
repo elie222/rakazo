@@ -99,7 +99,10 @@ export function setupModelSettings(
       return where.spaceId_userId_setting;
     }),
   };
-  const spaceMember = { updateMany: vi.fn(async () => ({ count: 0 })) };
+  const spaceMember = {
+    updateMany: vi.fn(async () => ({ count: 0 })),
+    findUnique: vi.fn(async () => null),
+  };
   const tx = {
     userModelRoleChoice,
     spaceModelRoleChoice,

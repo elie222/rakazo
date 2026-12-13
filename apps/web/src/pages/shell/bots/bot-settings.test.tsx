@@ -33,7 +33,11 @@ vi.mock("../../../lib/query/rpc", () => {
       })),
     },
     // This server receives no email, so the panel offers no address.
-    bots: { emailAddress: vi.fn(async () => null), get: vi.fn(async () => bot) },
+    bots: {
+      browserEgress: vi.fn(async () => ({ available: false, setting: null })),
+      emailAddress: vi.fn(async () => null),
+      get: vi.fn(async () => bot),
+    },
   };
   return {
     rpc,
@@ -82,6 +86,14 @@ vi.mock("@rakazo/ui-web", async (importOriginal) => ({
   Popover: ({ children }: { children: ReactNode }) => <div>{children}</div>,
   PopoverTrigger: (props: ComponentProps<"button">) => <button type="button" {...props} />,
   PopoverContent: () => null,
+  Field: ({ children, ...props }: ComponentProps<"div"> & { orientation?: string }) => (
+    <div {...props}>{children}</div>
+  ),
+  FieldLabel: ({ children, htmlFor, ...props }: ComponentProps<"label">) => (
+    <label htmlFor={htmlFor} {...props}>
+      {children}
+    </label>
+  ),
   ListSearchInput: () => null,
 }));
 vi.mock("./memory-suggestions-section", () => ({ MemorySuggestionsSection: () => null }));
@@ -221,7 +233,9 @@ describe("BotSettings rarely changed settings", () => {
       fleetManagement: false,
     });
     const speechToggle = container.querySelector<HTMLButtonElement>('[id$="-auto-speak"]');
-    const speechRow = speechToggle?.closest("label");
+    const speechRow = container.querySelector<HTMLLabelElement>(
+      `label[for="${speechToggle?.id ?? ""}"]`,
+    );
     expect(speechRow?.htmlFor).toBe(speechToggle?.id);
     expect(speechRow?.textContent).toBe("Read replies aloud");
     expect(container.querySelector('label[for$="-daily-check-ins"]')?.textContent?.trim()).toBe(
@@ -550,4 +564,29 @@ it("puts the picture request in the chat's composer and closes the panel", async
   unsubscribe();
   expect(offered).toHaveBeenCalledWith(expect.stringContaining("profile picture"));
   expect(onClose).toHaveBeenCalled();
+});
+
+it("offers Share as template only to the member who made the bot", async () => {
+  const { rpc } = (await import("../../../lib/query/rpc")) as unknown as {
+    rpc: { me: ReturnType<typeof vi.fn> };
+  };
+  rpc.me.mockResolvedValue({ userId: "user-1", templateSharingEnabled: true });
+  const offered = () =>
+    [...document.querySelectorAll("button, [role='menuitem']")].some(
+      (item) => item.textContent?.trim() === "Share as template",
+    );
+
+  await renderSettings(
+    vi.fn(async () => undefined),
+    { ...bot, ownerId: "user-2" },
+  );
+  expect(offered()).toBe(false);
+  await act(async () => root.unmount());
+  root = createRoot(container);
+  await renderSettings(
+    vi.fn(async () => undefined),
+    { ...bot, ownerId: "user-1" },
+  );
+  expect(offered()).toBe(true);
+  rpc.me.mockResolvedValue({});
 });

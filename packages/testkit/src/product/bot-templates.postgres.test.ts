@@ -2,12 +2,18 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { ComposioConnector, FakeComposioClient } from "@rakazo/adapters";
-import type { Bot, BotTemplateListing, MessageBlock } from "@rakazo/contracts";
+import type {
+  Bot,
+  BotTemplateListing,
+  BotTemplateShare,
+  BotTemplateSharing,
+  MessageBlock,
+} from "@rakazo/contracts";
 import { BOT_TEMPLATE_CHANGED } from "@rakazo/contracts";
 import { buildSkillMd, findBotTemplate } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { createDb } from "@rakazo/db";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { sessionCookieHeader } from "../index.js";
 import { asSystem } from "../system-db.js";
 
@@ -16,6 +22,10 @@ type Created = { bot: Bot; created: boolean };
 
 const hasDb = process.env.VERIFY_DATABASE === "1" && Boolean(process.env.DATABASE_URL);
 const describeIntegration = hasDb ? describe : describe.skip;
+
+// Reviews shared bots; set before the app reads its environment.
+const adminEmail = `template-admin-${Date.now()}@rakazo.test`;
+process.env.RAKAZO_ADMIN_EMAILS = adminEmail;
 
 const briefing = findBotTemplate("morning-briefing")!;
 const triage = findBotTemplate("inbox-triage")!;
@@ -67,7 +77,11 @@ describeIntegration("bot templates", () => {
     );
 
     const before = await rpc<BotTemplateListing[]>(app, cookie, "bots/templates");
-    expect(before.find((item) => item.id === briefing.id)).toEqual({ ...briefing, botId: null });
+    expect(before.find((item) => item.id === briefing.id)).toEqual({
+      ...briefing,
+      botId: null,
+      community: false,
+    });
 
     const { bot, created } = await rpc<Created>(app, cookie, "bots/createFromTemplate", {
       templateId: briefing.id,
@@ -225,6 +239,300 @@ describeIntegration("bot templates", () => {
     }
     expect(await count()).toEqual(before);
   });
+
+  it("lists a bot its maker shares once an admin approves it, as a versioned template", async () => {
+    const cookie = await signup(app, `template-share-${stamp}@rakazo.test`);
+    const owner = await ownerOf(cookie);
+    const digest = buildSkillMd({
+      name: "Weekly digest",
+      description: "How to write the digest",
+      body: "Lead with decisions.",
+    });
+    await rpc(app, cookie, "agentSkills/create", { content: digest });
+    // Not mentioned by the bot, so it stays out of the template.
+    await rpc(app, cookie, "agentSkills/create", {
+      content: buildSkillMd({ name: "Private notes", description: "Mine", body: "Mine." }),
+    });
+    const bot = await db.bot.create({
+      data: { ...owner, name: "Digest bot", color: "gray", instructions: "Write calm digests." },
+    });
+    await db.routine.createMany({
+      data: [
+        {
+          ...owner,
+          botId: bot.id,
+          name: "Friday digest",
+          prompt: "Send the week's digest with @Weekly digest.",
+          crons: ["0 16 * * 5"],
+        },
+        // Started by the owner's own webhook, so it has no schedule to share.
+        { ...owner, botId: bot.id, name: "On push", prompt: "Summarize it.", crons: [] },
+      ],
+    });
+
+    const sharing = await rpc<BotTemplateSharing>(app, cookie, "bots/templateSharing", {
+      botId: bot.id,
+    });
+    expect(sharing).toEqual({
+      fingerprint: expect.any(String),
+      latest: null,
+      listed: false,
+    });
+
+    const share = {
+      botId: bot.id,
+      fingerprint: sharing.fingerprint,
+      summary: "A calm Friday digest.",
+    };
+    // Nothing personal goes into a listing.
+    const leaky = await raw(app, cookie, "bots/shareTemplate", {
+      ...share,
+      summary: "Mail me at owner@rakazo.test",
+    });
+    expect(leaky.status).toBe(422);
+
+    const pending = await rpc<BotTemplateShare>(app, cookie, "bots/shareTemplate", share);
+    expect(pending.status).toBe("pending");
+    const viewer = await signup(app, `template-viewer-${stamp}@rakazo.test`);
+    const listed = async () =>
+      (await rpc<BotTemplateListing[]>(app, viewer, "bots/templates")).filter(
+        (item) => item.community,
+      );
+    expect(await listed()).toEqual([]);
+    // Someone else can neither share the bot nor review it.
+    expect((await raw(app, viewer, "bots/shareTemplate", share)).status).toBe(404);
+    expect((await raw(app, viewer, "bots/templateShares", {})).status).toBe(403);
+
+    const admin = await signup(app, adminEmail);
+    await db.user.update({ where: { email: adminEmail }, data: { emailVerified: true } });
+    const queue = await rpc<BotTemplateShare[]>(app, admin, "bots/templateShares", {});
+    expect(queue.map((item) => item.id)).toContain(pending.id);
+    await rpc(app, admin, "bots/reviewTemplateShare", { id: pending.id, decision: "approve" });
+
+    const [first] = await listed();
+    expect(first).toEqual({
+      id: expect.any(String),
+      version: 1,
+      name: "Digest bot",
+      summary: "A calm Friday digest.",
+      description: "",
+      instructions: "Write calm digests.",
+      skills: [
+        {
+          name: "Weekly digest",
+          description: "How to write the digest",
+          body: "Lead with decisions.",
+        },
+      ],
+      routines: [
+        {
+          name: "Friday digest",
+          prompt: "Send the week's digest with @Weekly digest.",
+          crons: ["0 16 * * 5"],
+        },
+      ],
+      apps: [],
+      community: true,
+      botId: null,
+    });
+    const { bot: copy } = await rpc<Created>(app, viewer, "bots/createFromTemplate", {
+      templateId: first!.id,
+      version: 1,
+    });
+    const copyOwner = await ownerOf(viewer);
+    expect(copy.instructions).toBe("Write calm digests.");
+    const copied = await db.agentSkill.findMany({ where: copyOwner, select: { name: true } });
+    expect(copied).toEqual([{ name: "Weekly digest" }]);
+    const routines = await db.routine.findMany({ where: { botId: copy.id } });
+    expect(routines.map((row) => [row.name, row.active])).toEqual([["Friday digest", false]]);
+
+    // A new version replaces the listed one only once it is approved.
+    await db.bot.update({ where: { id: bot.id }, data: { instructions: "Write short digests." } });
+    // A request sent from what the owner saw before the change is refused.
+    expect((await raw(app, cookie, "bots/shareTemplate", share)).status).toBe(409);
+    const next = await rpc<BotTemplateShare>(app, cookie, "bots/shareTemplate", {
+      ...share,
+      fingerprint: await fingerprintOf(cookie, bot.id),
+    });
+    expect((await listed()).map((item) => item.version)).toEqual([1]);
+    await rpc(app, admin, "bots/reviewTemplateShare", { id: next.id, decision: "approve" });
+    const [second] = await listed();
+    expect([second!.id, second!.version, second!.instructions]).toEqual([
+      first!.id,
+      2,
+      "Write short digests.",
+    ]);
+    expect(second!.botId).toBe(copy.id);
+
+    await rpc(app, cookie, "bots/unshareTemplate", { botId: bot.id });
+    expect(await listed()).toEqual([]);
+  });
+
+  it("refuses to share a bot without instructions as the sender's mistake", async () => {
+    const cookie = await signup(app, `template-empty-${stamp}@rakazo.test`);
+    const bot = await db.bot.create({
+      data: { ...(await ownerOf(cookie)), name: "Blank bot", color: "gray" },
+    });
+    const sharing = await rpc<BotTemplateSharing>(app, cookie, "bots/templateSharing", {
+      botId: bot.id,
+    });
+    const sent = await raw(app, cookie, "bots/shareTemplate", {
+      botId: bot.id,
+      fingerprint: sharing.fingerprint,
+      summary: "Nothing yet.",
+    });
+    expect(sent.status).toBe(422);
+    expect(await db.botTemplateShare.count({ where: { botId: bot.id } })).toBe(0);
+  });
+
+  it("keeps one request per bot and one decision per request when sent at once", async () => {
+    const cookie = await signup(app, `template-race-${stamp}@rakazo.test`);
+    const bot = await db.bot.create({
+      data: { ...(await ownerOf(cookie)), name: "Race bot", color: "gray", instructions: "Hi." },
+    });
+    const share = {
+      botId: bot.id,
+      fingerprint: await fingerprintOf(cookie, bot.id),
+      summary: "Says hi.",
+    };
+    const sent = await Promise.all(
+      Array.from({ length: 8 }, () => raw(app, cookie, "bots/shareTemplate", share)),
+    );
+    expect(sent.every((res) => res.status === 200)).toBe(true);
+    const pending = await db.botTemplateShare.findMany({
+      where: { botId: bot.id, status: "pending" },
+    });
+    expect(pending).toHaveLength(1);
+
+    const admin = await adminCookie();
+    const reviews = await Promise.all(
+      [0, 1].map(() =>
+        raw(app, admin, "bots/reviewTemplateShare", { id: pending[0]!.id, decision: "approve" }),
+      ),
+    );
+    expect(reviews.map((res) => res.status).sort()).toEqual([200, 409]);
+    expect(await db.botTemplateShare.count({ where: { botId: bot.id } })).toBe(1);
+  });
+
+  it("lists a bot shared again after it stopped under a new id, not an old version", async () => {
+    const cookie = await signup(app, `template-again-${stamp}@rakazo.test`);
+    const bot = await db.bot.create({
+      data: { ...(await ownerOf(cookie)), name: "Again bot", color: "gray", instructions: "One." },
+    });
+    const share = { botId: bot.id, summary: "Again." };
+    const admin = await adminCookie();
+    const approve = async () => {
+      const sent = await rpc<BotTemplateShare>(app, cookie, "bots/shareTemplate", {
+        ...share,
+        fingerprint: await fingerprintOf(cookie, bot.id),
+      });
+      await rpc(app, admin, "bots/reviewTemplateShare", { id: sent.id, decision: "approve" });
+      const rows = await db.botTemplateShare.findMany({ where: { botId: bot.id } });
+      return rows[0]!;
+    };
+    const first = await approve();
+    await rpc(app, cookie, "bots/unshareTemplate", { botId: bot.id });
+    await db.bot.update({ where: { id: bot.id }, data: { instructions: "Two." } });
+    const second = await approve();
+    expect(second.templateId).not.toBe(first.templateId);
+    // A preview of the version taken down cannot create the new content.
+    const viewer = await signup(app, `template-again-viewer-${stamp}@rakazo.test`);
+    const stale = await raw(app, viewer, "bots/createFromTemplate", {
+      templateId: first.templateId,
+      version: first.version,
+    });
+    expect(stale.status).toBe(404);
+  });
+
+  it("takes an archived bot's listing down until the bot is restored", async () => {
+    const cookie = await signup(app, `template-archive-${stamp}@rakazo.test`);
+    const bot = await db.bot.create({
+      data: { ...(await ownerOf(cookie)), name: "Archive bot", color: "gray", instructions: "Hi." },
+    });
+    const admin = await adminCookie();
+    const sent = await rpc<BotTemplateShare>(app, cookie, "bots/shareTemplate", {
+      botId: bot.id,
+      fingerprint: await fingerprintOf(cookie, bot.id),
+      summary: "Says hi.",
+    });
+    await rpc(app, admin, "bots/reviewTemplateShare", { id: sent.id, decision: "approve" });
+    const { templateId } = await db.botTemplateShare.findFirstOrThrow({ where: { id: sent.id } });
+    const viewer = await signup(app, `template-archive-viewer-${stamp}@rakazo.test`);
+    const listed = async () =>
+      (await rpc<BotTemplateListing[]>(app, viewer, "bots/templates")).some(
+        (item) => item.id === templateId,
+      );
+    expect(await listed()).toBe(true);
+
+    await rpc(app, cookie, "bots/archive", { botId: bot.id });
+    expect(await listed()).toBe(false);
+    const create = await raw(app, viewer, "bots/createFromTemplate", { templateId, version: 1 });
+    expect(create.status).toBe(404);
+
+    await rpc(app, cookie, "bots/restore", { botId: bot.id });
+    expect(await listed()).toBe(true);
+  });
+
+  it("stops sharing a bot whose new request is being sent at the same moment", async () => {
+    const cookie = await signup(app, `template-stop-race-${stamp}@rakazo.test`);
+    const bot = await db.bot.create({
+      data: { ...(await ownerOf(cookie)), name: "Stop bot", color: "gray", instructions: "Hi." },
+    });
+    const share = {
+      botId: bot.id,
+      fingerprint: await fingerprintOf(cookie, bot.id),
+      summary: "Says hi.",
+    };
+    const admin = await adminCookie();
+    const sent = await rpc<BotTemplateShare>(app, cookie, "bots/shareTemplate", share);
+    await rpc(app, admin, "bots/reviewTemplateShare", { id: sent.id, decision: "approve" });
+    const { templateId } = await db.botTemplateShare.findFirstOrThrow({ where: { id: sent.id } });
+    // A send holding the bot, about to add its request under the listed id, as shareTemplate does.
+    let stopped: Promise<unknown> = Promise.resolve();
+    await db.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT id FROM bots WHERE id = ${bot.id} FOR UPDATE`;
+      let done = false;
+      stopped = rpc(app, cookie, "bots/unshareTemplate", { botId: bot.id }).finally(() => {
+        done = true;
+      });
+      await vi.waitFor(
+        async () => {
+          if (done) return;
+          const [waiting] = await db.$queryRaw<Array<{ count: bigint }>>`
+            SELECT count(*) AS count FROM pg_locks WHERE NOT granted`;
+          if (!(Number(waiting?.count) > 0)) throw new Error("Stop sharing never waited");
+        },
+        { interval: 50, timeout: 5_000 },
+      );
+      await tx.botTemplateShare.create({
+        data: { templateId, botId: bot.id, userId: bot.userId, template: sent.template },
+      });
+    });
+    await stopped;
+    // Otherwise the request survives under the old id and an approval lists it as version 1.
+    expect(await db.botTemplateShare.count({ where: { botId: bot.id } })).toBe(0);
+  });
+
+  /** What the owner's share form reads, and sends back with the request. */
+  async function fingerprintOf(cookie: string, botId: string) {
+    const sharing = await rpc<BotTemplateSharing>(app, cookie, "bots/templateSharing", { botId });
+    return sharing.fingerprint;
+  }
+
+  /** The admin signs up in the first sharing test, or here when run alone. */
+  async function adminCookie() {
+    if (!(await db.user.findUnique({ where: { email: adminEmail } }))) {
+      await signup(app, adminEmail);
+    }
+    await db.user.update({ where: { email: adminEmail }, data: { emailVerified: true } });
+    const response = await app.request("/api/auth/sign-in/email", {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: "http://127.0.0.1:5173" },
+      body: JSON.stringify({ email: adminEmail, password: "test-password-123" }),
+    });
+    expect(response.status).toBeLessThan(400);
+    return sessionCookieHeader(response);
+  }
 
   async function ownerOf(cookie: string) {
     const me = await rpc<{ userId: string; spaceId: string }>(app, cookie, "me");

@@ -798,6 +798,15 @@ describe.skipIf(!enabled)("private chats per member (API, PostgreSQL)", () => {
       }),
     ).rejects.toMatchObject(moved);
     await expect(
+      as(bob).artifacts.markUp({
+        botId,
+        artifactId: `artifact-${suffix}`,
+        marks: [{ kind: "pin", at: [0.5, 0.5] }],
+        clientNonce: `marked-${suffix}`,
+        expectedThreadId: privateChat,
+      }),
+    ).rejects.toMatchObject(moved);
+    await expect(
       as(bob).scratchpad.create({ botId, title: "private plan", conversationMode: "private" }),
     ).rejects.toMatchObject(moved);
     expect(await as(carol).scratchpad.list({ botId })).not.toContainEqual(

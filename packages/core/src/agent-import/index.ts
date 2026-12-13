@@ -61,7 +61,7 @@ export {
   readAgentImportConfig,
   stripAgentImportSecrets,
 } from "./config.js";
-export { looksLikeCredential } from "./credentials.js";
+export { containsRandomToken, looksLikeCredential } from "./credentials.js";
 export { AGENT_IMPORT_PROMPT } from "./document.js";
 export type {
   GrokBot,
@@ -453,7 +453,7 @@ export function importedInstructions(
   source: AgentImportSource,
   items: readonly Pick<AgentImportInstruction, "title" | "content" | "role">[],
 ): string {
-  return source === "rakazo"
+  return source === "rakazo" || source === "template"
     ? items.map((item) => item.content).join("")
     : combineImportedInstructions(items);
 }

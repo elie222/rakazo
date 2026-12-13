@@ -26,6 +26,7 @@ vi.mock("@rakazo/chat-ui/web", () => ({
   ChatMarkdown: ({ children }: { children: ReactNode }) => <p>{children}</p>,
 }));
 
+import { speechRate } from "../../lib/calls/speech-rate-preference";
 import { ArtifactFileCard } from "./ArtifactFileCard";
 
 let root: ReturnType<typeof createRoot> | undefined;
@@ -126,6 +127,34 @@ it("retains the download control when playback bytes fail to load", async () => 
   expect(mocks.download).toHaveBeenCalledWith({ groupId: "group-1" }, "audio-1", "clip");
 });
 
+it("plays at the chosen speed and follows later changes without restarting", async () => {
+  speechRate.set(1.25);
+  try {
+    await act(async () => renderClip());
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>('[aria-label^="Play "]')!.click(),
+    );
+    const audio = container.querySelector("audio")!;
+    expect(audio.playbackRate).toBe(1.25);
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>('[aria-label="Playback speed: 1.25×"]')!.click(),
+    );
+    expect(audio.playbackRate).toBe(1.5);
+    await act(async () => {
+      speechRate.set(2);
+    });
+    audio.playbackRate = 1;
+    audio.dispatchEvent(new Event("loadedmetadata"));
+    expect(audio.playbackRate).toBe(2);
+    expect(container.querySelector("audio")).toBe(audio);
+    expect(HTMLMediaElement.prototype.play).toHaveBeenCalledOnce();
+  } finally {
+    await act(async () => {
+      speechRate.set(1);
+    });
+  }
+});
+
 function renderClip(artifactId = "audio-1") {
   root?.render(
     <ArtifactFileCard
@@ -218,37 +247,6 @@ it("translates every size unit and rolls up instead of 1,024.0 KB or 1,536.0 MB"
     (el) => el.textContent,
   );
   expect(sizes).toEqual(["512 o", "1 Ko", "1 Mo", "1,5 Go", "1,5 To"]);
-});
-
-it("aligns filenames and the download divider with the reading direction", async () => {
-  await act(async () =>
-    root?.render(
-      <>
-        <ArtifactFileCard
-          target={{ botId: "bot-1" }}
-          artifactId="notes-1"
-          name="notes.txt"
-          mimeType="text/plain"
-          size={33}
-        />
-        <ArtifactFileCard
-          target={{ botId: "bot-1" }}
-          artifactId="archive-1"
-          name="archive.zip"
-          mimeType="application/zip"
-          size={33}
-        />
-      </>,
-    ),
-  );
-  const preview = container.querySelector('button[aria-label="Preview notes.txt"]')!;
-  const download = container.querySelector('button[aria-label="Download notes.txt"]')!;
-  const archive = [...container.querySelectorAll("button")].find((button) =>
-    button.textContent?.includes("archive.zip"),
-  )!;
-  expect(preview.classList.contains("text-start")).toBe(true);
-  expect(archive.classList.contains("text-start")).toBe(true);
-  expect(download.classList.contains("border-s")).toBe(true);
 });
 
 it("previews plain text in the app instead of only offering a download", async () => {

@@ -13,7 +13,12 @@ import {
   HeldCreditAmountSchema,
 } from "@rakazo/contracts";
 import { tierPriceCents } from "@rakazo/core";
-import { formatBillingAmount, formatBillingPrice, formatMonthlyPrice } from "@rakazo/i18n/billing";
+import {
+  formatBillingAmount,
+  formatBillingPrice,
+  formatMonthlyPrice,
+  planUsageLabel,
+} from "@rakazo/i18n/billing";
 import { tierComputerSummary } from "@rakazo/i18n/computer-usage";
 import {
   Select,
@@ -148,23 +153,35 @@ export function ByokIntervalToggle({
 
 export function CreditAmountSelect({
   value,
+  held,
   onChange,
   monthly = false,
   compact = false,
 }: {
   value: HeldCreditAmount;
+  /** The plan's own amount, kept on offer when it is retired so a change can be undone. */
+  held?: HeldCreditAmount;
   onChange: (amount: HeldCreditAmount) => void;
+  /** A monthly plan, priced per month beside how much usage it includes. */
   monthly?: boolean;
   /** As tall as the buttons around it, for a row of controls. */
   compact?: boolean;
 }) {
   const { t, i18n } = useLingui();
-  const items = creditAmountChoices(value).map((amount) => ({
+  const items = creditAmountChoices(held ?? value).map((amount) => ({
     value: amount,
     label: monthly
       ? formatMonthlyPrice(amount, i18n.locale)
       : formatBillingAmount(amount, "usd", i18n.locale),
+    usage: monthly ? planUsageLabel(amount, i18n.locale) : null,
   }));
+  const chosen = items.find((item) => item.value === value);
+  const row = (item: (typeof items)[number]) => (
+    <span className="flex flex-1 justify-between gap-4">
+      <span>{item.label}</span>
+      {item.usage ? <span className="text-muted-foreground">{item.usage}</span> : null}
+    </span>
+  );
   return (
     <Select
       value={value}
@@ -174,17 +191,21 @@ export function CreditAmountSelect({
       items={items}
     >
       <SelectTrigger
-        aria-label={monthly ? t`Monthly credits` : t`Credit amount`}
+        aria-label={monthly ? t`Monthly plan` : t`Amount`}
         size={compact ? "default" : "xl"}
-        className="w-full"
+        className={compact ? "min-w-56" : "w-full"}
       >
-        <SelectValue />
+        {monthly && chosen ? row(chosen) : <SelectValue />}
       </SelectTrigger>
-      <SelectContent alignItemWithTrigger={false} align="start">
+      <SelectContent
+        alignItemWithTrigger={false}
+        align="start"
+        className="w-auto min-w-(--anchor-width)"
+      >
         <SelectGroup>
           {items.map((item) => (
             <SelectItem key={item.value} value={item.value} className="py-2 text-body-lg">
-              {item.label}
+              {monthly ? row(item) : item.label}
             </SelectItem>
           ))}
         </SelectGroup>

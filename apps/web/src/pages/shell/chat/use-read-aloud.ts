@@ -37,12 +37,16 @@ export function useReadAloud({
   snapshot,
   callBotId,
   activeBotId,
+  sentRunIds,
+  pendingSendBotId,
   openVoiceSettings,
 }: {
   active: Bot | undefined;
   snapshot: ThreadSnapshot | null;
   callBotId: string | undefined;
   activeBotId: RefObject<string | undefined>;
+  sentRunIds: RefObject<ReadonlySet<string>>;
+  pendingSendBotId: string | undefined;
   openVoiceSettings: () => void;
 }) {
   const openVoiceSettingsRef = useRef(openVoiceSettings);
@@ -57,6 +61,7 @@ export function useReadAloud({
   const [speakingMessageId, setSpeakingMessageId] = useState<string | null>(null);
   const autoSpoken = useRef<string | null>(null);
   const autoSpokenBotId = useRef<string | null>(null);
+  const hiddenReplyAwaitingReceipt = useRef<string | null>(null);
 
   useEffect(() => {
     const unsubSpeech = speaker.subscribe((state) => {
@@ -71,6 +76,7 @@ export function useReadAloud({
     if (!active || !snapshot || snapshot.botId !== active.id) return;
     const lastBot = [...snapshot.messages].reverse().find((message) => message.role === "bot");
     if (autoSpokenBotId.current !== active.id) {
+      hiddenReplyAwaitingReceipt.current = null;
       autoSpokenBotId.current = active.id;
       autoSpoken.current = lastBot?.id ?? null;
       return;
@@ -84,7 +90,17 @@ export function useReadAloud({
     if (!lastBot || lastBot.id === autoSpoken.current) return;
     const text = speechFromBlocks(lastBot.blocks);
     if (!text) return;
+    const sentHere = lastBot.runId && sentRunIds.current.has(lastBot.runId);
+    const hidden =
+      document.visibilityState !== "visible" || hiddenReplyAwaitingReceipt.current === lastBot.id;
+    // Live events can finish the reply before this tab receives the send's run ID.
+    if (hidden && !sentHere && lastBot.runId && pendingSendBotId === active.id) {
+      hiddenReplyAwaitingReceipt.current = lastBot.id;
+      return;
+    }
+    hiddenReplyAwaitingReceipt.current = null;
     autoSpoken.current = lastBot.id;
+    if (hidden && !sentHere) return;
     readAloud(text, { botId: active.id, messageId: lastBot.id }, openVoiceSettingsRef);
   }, [
     snapshot?.messages,
@@ -93,6 +109,8 @@ export function useReadAloud({
     active?.autoSpeak,
     active?.id,
     callBotId,
+    pendingSendBotId,
+    sentRunIds,
   ]);
 
   const speakingMessageIdRef = useRef(speakingMessageId);

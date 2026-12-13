@@ -8,6 +8,7 @@ import type {
   ControlLeaseRef,
   PortableFile,
   ProcessEvent,
+  SandboxDestroyOptions,
   SandboxProvider,
   ScreenRequest,
   WorkspaceDirectoryRequest,
@@ -153,6 +154,7 @@ const QUIESCE_WORKSPACE_BROWSERS_AND_UNMOUNT = [
 export class RemoteDiskSandbox implements SandboxProvider {
   readonly ownsReference?: SandboxProvider["ownsReference"];
   readonly pageBrowser?: SandboxProvider["pageBrowser"];
+  readonly configureBrowserEgress?: SandboxProvider["configureBrowserEgress"];
   readonly connectTerminal?: SandboxProvider["connectTerminal"];
   readonly isRunning?: SandboxProvider["isRunning"];
   readonly isStopped?: SandboxProvider["isStopped"];
@@ -171,6 +173,7 @@ export class RemoteDiskSandbox implements SandboxProvider {
       this.pageBrowser = (computer, request, context) =>
         inner.pageBrowser!(computer, request, context);
     }
+    this.configureBrowserEgress = inner.configureBrowserEgress?.bind(inner);
     if (inner.connectTerminal) {
       this.connectTerminal = (computer, request, context) =>
         inner.connectTerminal!(computer, request, context);
@@ -457,10 +460,14 @@ export class RemoteDiskSandbox implements SandboxProvider {
     }
   }
 
+  async assertDestroyConnection(computer: ComputerRef, signal: AbortSignal) {
+    await this.inner.assertDestroyConnection?.(computer, signal);
+  }
+
   async destroy(
     computer: ComputerRef,
     context: AdapterContext,
-    options?: { discardUnsaved?: boolean },
+    options?: SandboxDestroyOptions,
   ): Promise<void> {
     const inGuest = canMountInGuest(computer.kind);
     const record = inGuest ? await this.home.loadDisk(computer.botId) : undefined;

@@ -2,6 +2,7 @@ import type { AdapterContext } from "@rakazo/adapter-kit";
 import { ATTACHMENT_MAX_BYTES } from "@rakazo/contracts";
 import { describe, expect, it, vi } from "vitest";
 import { OpenRouterMediaGenerationProvider } from "./openrouter-media.js";
+import { clearOpenRouterMediaModelsForTest } from "./openrouter-media-models.js";
 
 const context: AdapterContext = {
   spaceId: "space",
@@ -29,6 +30,16 @@ function setup(
     provider: new OpenRouterMediaGenerationProvider({ apiKey: "fake-key", ...models, fetch }),
   };
 }
+const listing = (input: string[]) =>
+  json({
+    data: [
+      {
+        id: "image/model",
+        name: "Image",
+        architecture: { input_modalities: input, output_modalities: ["image"] },
+      },
+    ],
+  });
 const both = { imageModel: "image/model", videoModel: "video/model" };
 
 describe("OpenRouter media generation", () => {
@@ -48,6 +59,42 @@ describe("OpenRouter media generation", () => {
       model: "image/model",
       prompt: "draw",
       n: 1,
+    });
+  });
+  it("says a model whose listing takes no picture in cannot edit, and tries an unlisted or custom one", async () => {
+    clearOpenRouterMediaModelsForTest();
+    const { provider } = setup(both, listing(["text"]));
+    expect(await provider.acceptsImageEdits()).toBe(false);
+    clearOpenRouterMediaModelsForTest();
+    const custom = new OpenRouterMediaGenerationProvider({
+      apiKey: "fake-key",
+      ...both,
+      baseUrl: "https://images.example.test/v1",
+      fetch: vi.fn<typeof globalThis.fetch>().mockResolvedValue(listing(["text"])),
+    });
+    expect(await custom.acceptsImageEdits()).toBe(true);
+    clearOpenRouterMediaModelsForTest();
+  });
+  it("sends attached pictures to edit as input references", async () => {
+    const { fetch, provider } = setup(
+      both,
+      json({ data: [{ b64_json: Buffer.from(PNG).toString("base64"), media_type: "image/png" }] }),
+    );
+    expect(provider.capabilities.imageEdits).toBe(true);
+    await provider.generateImage(
+      { prompt: "fix 1", images: [{ bytes: new Uint8Array(PNG), mimeType: "image/png" }] },
+      context,
+    );
+    expect(JSON.parse(fetch.mock.calls[0]![1]?.body as string)).toEqual({
+      model: "image/model",
+      prompt: "fix 1",
+      n: 1,
+      input_references: [
+        {
+          type: "image_url",
+          image_url: { url: `data:image/png;base64,${Buffer.from(PNG).toString("base64")}` },
+        },
+      ],
     });
   });
   it("submits a four-second video job", async () => {
@@ -186,7 +233,12 @@ describe("OpenRouter media generation", () => {
   });
   it("refuses unconfigured kinds and bad input before HTTP", async () => {
     const { fetch, provider } = setup({ videoModel: "video/model" });
-    expect(provider.capabilities).toEqual({ images: false, video: true, offline: false });
+    expect(provider.capabilities).toEqual({
+      images: false,
+      imageEdits: false,
+      video: true,
+      offline: false,
+    });
     await expect(provider.generateImage({ prompt: "draw" }, context)).rejects.toMatchObject({
       code: "unsupported",
     });

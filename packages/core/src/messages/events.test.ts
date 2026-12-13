@@ -1,6 +1,10 @@
 import type { MessageBlock } from "@rakazo/contracts";
 import { describe, expect, it } from "vitest";
-import { modelFallbackFailure, normalizeRunError } from "../runs/run-error.js";
+import {
+  MODEL_CONTEXT_TOO_SMALL_ERROR,
+  modelFallbackFailure,
+  normalizeRunError,
+} from "../runs/run-error.js";
 import {
   appendTextSegment,
   appendToolCallSegment,
@@ -216,6 +220,32 @@ describe("reduceLiveMessageBlocks", () => {
       { kind: "progress", text: "Checking the totals", activity: true },
     ]);
   });
+
+  it("accumulates live thinking deltas and splits them around tool steps", () => {
+    let blocks = reduceLiveMessageBlocks([], {
+      type: "progress",
+      payload: { thinkingDelta: "First " },
+    });
+    blocks = reduceLiveMessageBlocks(blocks, {
+      type: "progress",
+      payload: { thinkingDelta: "thought." },
+    });
+    blocks = reduceLiveMessageBlocks(blocks, { type: "tool", name: "web_fetch" });
+    blocks = reduceLiveMessageBlocks(blocks, {
+      type: "progress",
+      payload: { text: "Fetching docs", activity: true },
+    });
+    blocks = reduceLiveMessageBlocks(blocks, {
+      type: "progress",
+      payload: { thinkingDelta: "Second thought." },
+    });
+    expect(blocks).toEqual([
+      { kind: "thinking", text: "First thought." },
+      { kind: "steps", steps: [{ label: "Web fetch", count: 1 }] },
+      { kind: "thinking", text: "Second thought." },
+      { kind: "progress", text: "Fetching docs", activity: true },
+    ]);
+  });
 });
 
 describe("runFailureError", () => {
@@ -238,6 +268,44 @@ describe("runFailureError", () => {
     const long = runFailureError({ type: "run.failed", payload: { error: "x".repeat(400) } });
     expect(long).toHaveLength(301);
     expect(long?.endsWith("…")).toBe(true);
+  });
+
+  it("preserves paused endpoint recovery when a provider body is too long to display", () => {
+    const error = `409: ${JSON.stringify({
+      detail: "x".repeat(400),
+      message: "The endpoint is paused.",
+    })}`;
+    const displayed = runFailureError({ type: "run.failed", payload: { error } });
+    expect(normalizeRunError(displayed!)).toMatchObject({ status: 409, recovery: "model" });
+  });
+
+  it("keeps model recovery when the size diagnosis is beyond the display limit", () => {
+    const error = `400: ${JSON.stringify({
+      detail: "x".repeat(400),
+      message: "The prompt exceeds the available context size.",
+    })}`;
+    const displayed = runFailureError({ type: "run.failed", payload: { error } });
+    expect(normalizeRunError(displayed!)).toMatchObject({ kind: "context", recovery: "model" });
+  });
+
+  it("preserves output-cap guidance when the parameter is beyond the display limit", () => {
+    const error = `400: ${JSON.stringify({
+      message: "Maximum allowed value is 512.",
+      detail: "x".repeat(400),
+      param: "max_completion_tokens",
+    })}`;
+    const displayed = runFailureError({ type: "run.failed", payload: { error } });
+    expect(normalizeRunError(displayed!).summary).toBe(MODEL_CONTEXT_TOO_SMALL_ERROR);
+  });
+
+  it("clamps a long quota diagnostic with an invalid reset timestamp", () => {
+    const error = `429: ${JSON.stringify({
+      message: "Rate limit reached.",
+      metadata: { "retry-after": "8640000000001", detail: "x".repeat(400) },
+    })}`;
+    const displayed = runFailureError({ type: "run.failed", payload: { error } });
+    expect(displayed).toHaveLength(301);
+    expect(normalizeRunError(displayed!).resetAt).toBeUndefined();
   });
 
   it("clamps each model's diagnostic so an exhausted backup chain stays readable", () => {

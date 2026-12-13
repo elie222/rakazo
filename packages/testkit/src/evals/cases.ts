@@ -42,7 +42,9 @@ export type Step =
   /** A request from the case's peer bot, delivered through message_bot's product path. */
   | { fromPeer: string; setup?: true }
   /** A member posts a handoff through the real group delivery path. */
-  | { fromMember: string; text: string };
+  | { fromMember: string; text: string }
+  /** Wait for the bot's real creation-intro run (`trigger: "created"`). */
+  | { createdIntro: true };
 export type Evidence = {
   text: string;
   /** The final step's chat messages from the subject's run, in order; tool-only ones are empty. */

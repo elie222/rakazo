@@ -21,6 +21,54 @@ export function messagingProviderName(provider: string): string {
   return PROVIDER_NAMES[provider] ?? provider;
 }
 
+/** A chat app one of the person's bots answers: their own link, or a workspace's channels. */
+export type BotChatConnection = { botId: string; provider: string };
+
+/**
+ * Every chat app the person's bots answer, from the messaging status and the Space's workspaces.
+ * A link to an app now reached only through workspaces, made without one, no longer receives.
+ */
+export function chatConnections(
+  status:
+    | {
+        identities: readonly (BotChatConnection & { workspaceSpaceId?: string })[];
+        channelBots?: readonly BotChatConnection[];
+        workspaceProviders?: readonly string[];
+      }
+    | undefined,
+  installations: readonly BotChatConnection[] = [],
+): BotChatConnection[] {
+  const retired = status?.workspaceProviders ?? [];
+  return [
+    ...(status?.identities ?? []).filter(
+      (identity) => identity.workspaceSpaceId || !retired.includes(identity.provider),
+    ),
+    ...installations,
+    ...(status?.channelBots ?? []),
+  ];
+}
+
+/**
+ * The chat apps whose messages can start a bot's routines: those connected to that bot that this
+ * server still receives, one per name, since two lines of one app would offer the same choice.
+ */
+export function botChatApps(
+  botId: string,
+  connections: readonly BotChatConnection[],
+  receiving: readonly string[],
+): string[] {
+  const names = new Set<string>();
+  const apps: string[] = [];
+  for (const connection of connections) {
+    const name = messagingProviderName(connection.provider);
+    if (connection.botId !== botId || !receiving.includes(connection.provider)) continue;
+    if (names.has(name)) continue;
+    names.add(name);
+    apps.push(connection.provider);
+  }
+  return apps;
+}
+
 /** Whether a provider id belongs to Telegram (including named extra bots like `telegram-work`). */
 export function isTelegramProvider(provider: string): boolean {
   return provider === "telegram" || provider.startsWith("telegram-");

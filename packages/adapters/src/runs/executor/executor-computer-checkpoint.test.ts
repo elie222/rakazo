@@ -505,6 +505,45 @@ async function paused(tail: ToolCall[] = []) {
   fake.stream.mockReset();
   return { ...f, effect: effect!, checkpoint: checkpoint! };
 }
+it("resumes a tool approval on the backup connection selected after overflow", async () => {
+  const f = fixture();
+  f.prisma.userModelRoleChoice.findMany.mockImplementation(async ({ where }) =>
+    where.role === "main"
+      ? [
+          {
+            position: 1,
+            provider: "openrouter",
+            modelId: "main-a",
+            credentialId: "backup-account",
+            thinkingLevel: null,
+          },
+        ]
+      : [],
+  );
+  vi.mocked(resolveModelKey).mockResolvedValueOnce({
+    apiKey: "fake-primary-key",
+    connectionId: "main-account",
+    contextWindow: 128,
+    redact: [],
+    acceptsImages: true,
+  });
+  fake.stream.mockImplementation((target: Model<"openai-completions">) => respond(target, [click]));
+  await f.run();
+  expect(fake.stream.mock.calls.map((call) => call[2].apiKey)).toEqual(["fixture-key"]);
+  const action = f.effects.find((effect) => effect.kind === "browser_act");
+  expect(action).toMatchObject({ status: "intended" });
+
+  action!.status = "approved";
+  f.runtimeRun.mockClear();
+  fake.stream
+    .mockReset()
+    .mockImplementation((target: Model<"openai-completions">) => respond(target));
+  await f.run();
+
+  expect(f.runtimeRun.mock.calls[0]?.[0].model.connectionId).toBe("backup-account");
+  expect(f.browserAct).toHaveBeenCalledOnce();
+});
+
 it("keeps account backups disabled when a named bot connection resumes", async () => {
   const f = fixture();
   f.choice.credentialId = "main-account";

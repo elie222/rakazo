@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { rm } from "node:fs/promises";
+import { rm, stat } from "node:fs/promises";
 import path from "node:path";
 import { startHostComputerServer } from "@rakazo/adapters/host-computer-server";
 import type { HostScreen } from "@rakazo/adapters/host-screen";
@@ -37,11 +37,21 @@ export async function prepareHostComputer(
     token = randomBytes(32).toString("hex");
     server = await startHostComputerServer({ ...options, token });
   }
-  try {
-    await writePrivateFile(configFile, JSON.stringify({ token, port: server.port }));
-  } catch (error) {
-    await server.close();
-    throw error;
+  const nextConfig = JSON.stringify({ token, port: server.port });
+  const hasStrictPermissions =
+    nextConfig === raw &&
+    (process.platform === "win32" ||
+      (await stat(configFile).then(
+        (info) => (info.mode & 0o777) === 0o600,
+        () => false,
+      )));
+  if (!hasStrictPermissions) {
+    try {
+      await writePrivateFile(configFile, nextConfig);
+    } catch (error) {
+      await server.close();
+      throw error;
+    }
   }
   let allowed = (await readPrivateFile(consentFile, 128)) === token;
   let active = false;

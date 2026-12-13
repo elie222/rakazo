@@ -13,6 +13,7 @@ import { SettingsGroup, SettingsRow } from "../components/settings/settings-grou
 import { LongPressMenu } from "../components/ui/long-press-menu";
 import { rpc } from "../lib/api/api";
 import { formatActivityRelativeTime } from "../lib/inbox/activity";
+import { useSideInsets } from "../lib/layout/side-insets";
 import { useMobileTokens, useResolvedAppearance } from "../lib/native/native";
 import { PageLoadFailure } from "../lib/pages/page-load-failure";
 import { getLatestPage, removePage, renamePage, setPageChatUpdates } from "../lib/pages/pages";
@@ -20,6 +21,7 @@ import { usePagedPages } from "../lib/pages/use-paged-pages";
 
 /** The bot's pages, pinned first and then most recently updated. */
 export default function PagesScreen() {
+  const sideInsets = useSideInsets();
   const { botId, groupId } = useLocalSearchParams<{ botId?: string; groupId?: string }>();
   const router = useRouter();
   const { t } = useLingui();
@@ -127,7 +129,7 @@ export default function PagesScreen() {
             title: page.pinned ? t`Unpin` : t`Pin`,
             image: page.pinned ? "pin.slash" : "pin",
           },
-          // compat-shim(after v0.23.0): a server from before chat updates sends none and can't mute.
+          // compat-shim(after v0.28.0): a server from before chat updates sends none and can't mute.
           ...(typeof page.chatUpdates === "boolean"
             ? [
                 {
@@ -159,7 +161,7 @@ export default function PagesScreen() {
   const rest = listed.items.filter((page) => !page.pinned);
   const displayedProblem = problem ?? (listed.paginationFailed ? t`Could not load pages.` : null);
   return (
-    <ScrollView contentInsetAdjustmentBehavior="automatic">
+    <ScrollView style={sideInsets} contentInsetAdjustmentBehavior="automatic">
       {displayedProblem ? (
         <Text accessibilityRole="alert" style={[styles.problem, { color: tokens.destructive }]}>
           {displayedProblem}

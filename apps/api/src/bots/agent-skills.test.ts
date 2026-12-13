@@ -86,15 +86,24 @@ function setup(rows: SavedSkillRow[] = []) {
       return { count: 1 };
     }),
   };
+  let hiddenBuiltinSkills: string[] = [];
+  const user = {
+    findUnique: vi.fn(async () => ({ hiddenBuiltinSkills: [...hiddenBuiltinSkills] })),
+    update: vi.fn(async ({ data }: { data: { hiddenBuiltinSkills: string[] } }) => {
+      hiddenBuiltinSkills = [...data.hiddenBuiltinSkills];
+      return { hiddenBuiltinSkills };
+    }),
+  };
   const tx = {
     agentSkill,
     routine,
+    user,
     $executeRaw: vi.fn(async () => 0),
     $queryRaw: vi.fn(async () => []),
   };
   const $transaction = vi.fn(async (run: (client: typeof tx) => unknown) => run(tx));
   const space = { findFirst: vi.fn(async () => null) };
-  const prisma = { agentSkill, space, $transaction } as unknown as PrismaClient;
+  const prisma = { agentSkill, space, user, $transaction } as unknown as PrismaClient;
   const publishSpaceChange = vi.fn(async () => undefined);
   return {
     agentSkill,
@@ -106,39 +115,36 @@ function setup(rows: SavedSkillRow[] = []) {
   };
 }
 
-const interrogates = <T extends { name: string }>(skills: T[]) =>
-  skills.filter((skill) => skill.name.trim().toLowerCase() === "interrogate");
+const grillMes = <T extends { name: string }>(skills: T[]) =>
+  skills.filter((skill) => skill.name.trim().toLowerCase() === "grill me");
 
 describe("built-in skill precedence in the API", () => {
-  it.each(["interrogate", " Interrogate "])(
-    "keeps %j listed, readable and mutable",
-    async (name) => {
-      const { service } = setup([savedSkill(name)]);
-      expect(interrogates(await service.list(actor))).toEqual([
-        expect.objectContaining({ id: "saved-1", name, readOnly: false }),
-      ]);
-      expect(interrogates(await service.listWithContent(actor))).toEqual([
-        expect.objectContaining({ id: "saved-1", content: expect.stringContaining("Saved steps") }),
-      ]);
-      await expect(service.get(actor, { name: " INTERROGATE " })).resolves.toMatchObject({
-        id: "saved-1",
-        source: "user",
-      });
-      await expect(service.get(actor, { skillId: "saved-1" })).resolves.toMatchObject({ name });
-      await expect(
-        service.update(actor, { skillId: "saved-1", description: "Updated recipe" }),
-      ).resolves.toMatchObject({ name: name.trim(), description: "Updated recipe" });
-      await expect(service.remove(actor, "saved-1")).resolves.toEqual({ ok: true });
-      await expect(service.get(actor, { name: "Interrogate" })).resolves.toMatchObject({
-        id: "builtin:Interrogate",
-        readOnly: true,
-      });
-    },
-  );
+  it.each(["grill me", " Grill Me "])("keeps %j listed, readable and mutable", async (name) => {
+    const { service } = setup([savedSkill(name)]);
+    expect(grillMes(await service.list(actor))).toEqual([
+      expect.objectContaining({ id: "saved-1", name, readOnly: false }),
+    ]);
+    expect(grillMes(await service.listWithContent(actor))).toEqual([
+      expect.objectContaining({ id: "saved-1", content: expect.stringContaining("Saved steps") }),
+    ]);
+    await expect(service.get(actor, { name: " GRILL ME " })).resolves.toMatchObject({
+      id: "saved-1",
+      source: "user",
+    });
+    await expect(service.get(actor, { skillId: "saved-1" })).resolves.toMatchObject({ name });
+    await expect(
+      service.update(actor, { skillId: "saved-1", description: "Updated recipe" }),
+    ).resolves.toMatchObject({ name: name.trim(), description: "Updated recipe" });
+    await expect(service.remove(actor, "saved-1")).resolves.toEqual({ ok: true });
+    await expect(service.get(actor, { name: "Grill Me" })).resolves.toMatchObject({
+      id: "builtin:Grill Me",
+      readOnly: true,
+    });
+  });
 
   it("preserves plugin precedence and read-only enforcement", async () => {
-    const { service, agentSkill } = setup([savedSkill(" Interrogate ", "plugin")]);
-    await expect(service.get(actor, { name: "interrogate" })).resolves.toMatchObject({
+    const { service, agentSkill } = setup([savedSkill(" Grill Me ", "plugin")]);
+    await expect(service.get(actor, { name: "grill me" })).resolves.toMatchObject({
       id: "saved-1",
       source: "plugin",
       readOnly: true,
@@ -151,16 +157,24 @@ describe("built-in skill precedence in the API", () => {
     expect(agentSkill.deleteMany).not.toHaveBeenCalled();
   });
 
+  it("lets a user remove a built-in skill so it disappears from list and get", async () => {
+    const { service } = setup();
+    await expect(service.remove(actor, "builtin:Grill Me")).resolves.toEqual({ ok: true });
+    expect(grillMes(await service.list(actor))).toEqual([]);
+    await expect(service.get(actor, { skillId: "builtin:Grill Me" })).rejects.toThrow();
+    await expect(service.get(actor, { name: "Grill Me" })).rejects.toThrow();
+  });
+
   it.each([{ spaceId: "other-space" }, { userId: "other-user" }])(
     "does not let foreign skills shadow the builtin: %j",
     async (foreignOwner) => {
-      const { service } = setup([{ ...savedSkill(" Interrogate "), ...foreignOwner }]);
-      await expect(service.get(actor, { name: "interrogate" })).resolves.toMatchObject({
-        id: "builtin:Interrogate",
+      const { service } = setup([{ ...savedSkill(" Grill Me "), ...foreignOwner }]);
+      await expect(service.get(actor, { name: "grill me" })).resolves.toMatchObject({
+        id: "builtin:Grill Me",
         readOnly: true,
       });
-      expect(interrogates(await service.list(actor))).toEqual([
-        expect.objectContaining({ id: "builtin:Interrogate" }),
+      expect(grillMes(await service.list(actor))).toEqual([
+        expect.objectContaining({ id: "builtin:Grill Me" }),
       ]);
       await expect(service.get(actor, { skillId: "saved-1" })).rejects.toThrow();
     },

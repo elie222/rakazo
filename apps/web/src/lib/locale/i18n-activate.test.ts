@@ -263,6 +263,22 @@ describe("activateUiLocale", () => {
     expect(store.get(UI_LOCALE_STORAGE_KEY)).toBe("ko");
   });
 
+  it("keeps the chosen language when its catalog fails to load", async () => {
+    const store = stubLocaleStorage();
+    const loaders = Object.fromEntries(
+      UI_LOCALES.map((locale) => [locale, async () => ({ messages: {} })]),
+    ) as Record<UiLocale, () => Promise<{ messages: Record<string, string> }>>;
+    loaders.de = async () => {
+      throw new Error("de chunk failed");
+    };
+    setCatalogLoadersForTests(loaders);
+
+    await expect(setUiLocale("de")).resolves.toBe("en");
+    expect(getActiveUiLocale()).toBe("en");
+    // The choice outlives a failed chunk load, so the next launch can load it again.
+    expect(store.get(UI_LOCALE_STORAGE_KEY)).toBe("de");
+  });
+
   it("tells the desktop app the language it activated, even when the desktop refuses", async () => {
     const loaders = Object.fromEntries(
       UI_LOCALES.map((locale) => [locale, async () => ({ messages: {} })]),

@@ -425,7 +425,14 @@ describe("messagingPlatformsFromEnv", () => {
       platforms.map((platform) => [platform.provider, platform.capabilities]),
     );
     expect(capabilities.sendblue).toEqual({ direct: true, groups: true, receipt: "typing" });
-    expect(capabilities.slack).toEqual({ direct: true, groups: true, receipt: "reaction" });
+    expect(capabilities.slack).toEqual({
+      direct: true,
+      groups: true,
+      receipt: "reaction",
+      broadcastReply: true,
+      messageLinks: true,
+      deleteOwnMessage: true,
+    });
     expect(capabilities.whatsapp).toEqual({
       direct: true,
       groups: false,

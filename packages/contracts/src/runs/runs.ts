@@ -73,6 +73,7 @@ export type RunErrorKind = (typeof RUN_ERROR_KINDS)[number];
 
 /** A limit that resets later than this is a quota to wait out, not a rate limit to retry. */
 const PROVIDER_QUOTA_MIN_RESET_MS = 60 * 60_000;
+const MAX_DATE_TIMESTAMP_MS = 8_640_000_000_000_000;
 
 /**
  * When a provider error says its exhausted limit resets, if that is over an hour away. Gateways
@@ -87,7 +88,11 @@ export function providerQuotaResetAt(text: string, now = Date.now()): number | u
     : delay
       ? now + Number(delay) * 1000
       : undefined;
-  return resetAt !== undefined && resetAt - now > PROVIDER_QUOTA_MIN_RESET_MS ? resetAt : undefined;
+  return resetAt !== undefined &&
+    Math.abs(resetAt) <= MAX_DATE_TIMESTAMP_MS &&
+    resetAt - now > PROVIDER_QUOTA_MIN_RESET_MS
+    ? resetAt
+    : undefined;
 }
 
 export const RoutineRunSchema = z.object({
@@ -122,7 +127,7 @@ export const RunActivityChatFilterSchema = z.object({
 });
 export type RunActivityChatFilter = z.infer<typeof RunActivityChatFilterSchema>;
 
-export const RunActivityRowSchema = z.object({
+const RunActivityRowSchema = z.object({
   runId: Id,
   botId: Id,
   botName: z.string(),
@@ -131,6 +136,7 @@ export const RunActivityRowSchema = z.object({
   threadId: Id,
   status: RunStatus,
   trigger: RunTriggerSchema,
+  browserEgressRoute: z.enum(["desktop", "cloud"]).optional(),
   notificationsEnabled: z.boolean(),
   promptSnippet: z.string(),
   agentMessage: z

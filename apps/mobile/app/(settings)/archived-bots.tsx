@@ -1,9 +1,10 @@
 import { useLingui } from "@lingui/react/macro";
 import { useFocusEffect, useRouter } from "expo-router";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { ActivityIndicator, Alert, ScrollView, Text, View } from "react-native";
+import { Alert, ScrollView, Text, View } from "react-native";
 import { ArchivedBotList } from "../../components/inbox/archived-bot-list";
-import { NativeActionButton } from "../../components/native/native-action-button";
+import { LoadFailure } from "../../components/ui/load-failure";
+import { LoadingIndicator } from "../../components/ui/loading-indicator";
 import { captureApiRequestContext, rpc } from "../../lib/api/api";
 import { selectSpace } from "../../lib/api/api-server";
 import type { MobileBot, MobileGroup } from "../../lib/api/mobile-types";
@@ -266,12 +267,7 @@ export default function ArchivedBots() {
   }
 
   const failure = error ? (
-    <>
-      <Text accessibilityRole="alert" style={{ color: tokens.destructive }}>
-        {error}
-      </Text>
-      <NativeActionButton label={t`Try again`} onPress={() => void loadChats()} fill={false} />
-    </>
+    <LoadFailure message={error} actionLabel={t`Try again`} onRetry={() => void loadChats()} />
   ) : null;
   if (!bots?.length && !groups.length)
     return (
@@ -284,7 +280,7 @@ export default function ArchivedBots() {
           (bots ? (
             <Text style={{ color: tokens.mutedForeground }}>{t`No archived chats`}</Text>
           ) : (
-            <ActivityIndicator color={tokens.foreground} />
+            <LoadingIndicator color={tokens.foreground} />
           ))}
       </ScrollView>
     );
