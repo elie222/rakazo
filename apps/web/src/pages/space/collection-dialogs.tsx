@@ -27,7 +27,12 @@ import { Pencil, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { IconTooltip } from "../../components/IconTooltip";
-import { collectionRecordTitle, formatFieldValue } from "../../components/views/record-format";
+import {
+  collectionRecordTitle,
+  formatFieldValue,
+  localDateKey,
+  parseFieldDate,
+} from "../../components/views/record-format";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
 
 export function CreateCollectionDialog({
@@ -294,6 +299,7 @@ function RecordFieldEditor({
       </Field>
     );
   }
+  const date = field.type === "date" && typeof value === "string" ? parseFieldDate(value) : null;
   return (
     <Field>
       <FieldLabel htmlFor={id}>{field.name}</FieldLabel>
@@ -301,11 +307,7 @@ function RecordFieldEditor({
         id={id}
         type={field.type === "number" ? "number" : field.type === "date" ? "date" : "text"}
         value={
-          value === undefined || value === null
-            ? ""
-            : field.type === "date" && typeof value === "string"
-              ? value.slice(0, 10)
-              : String(value)
+          value === undefined || value === null ? "" : date ? localDateKey(date) : String(value)
         }
         onChange={(e) =>
           onChange(

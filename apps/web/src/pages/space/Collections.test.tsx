@@ -433,7 +433,8 @@ it("starts a new record empty after another list's record was cancelled", async 
   view.unmount();
 });
 
-it("shows a date saved with a time in the record edit form", async () => {
+it("shows a date saved with a time in the record edit form as the viewer's day", async () => {
+  vi.stubEnv("TZ", "Asia/Tokyo");
   api.collections.list.mockResolvedValue([
     {
       ...collection,
@@ -441,7 +442,7 @@ it("shows a date saved with a time in the record edit form", async () => {
     },
   ]);
   api.collections.records.list.mockResolvedValue([
-    { ...record, values: { ...record.values, due: "2026-12-01T10:00:00.000Z" } },
+    { ...record, values: { ...record.values, due: "2026-12-01T20:00:00.000Z" } },
   ]);
   const view = mount();
   await act(flush);
@@ -458,6 +459,7 @@ it("shows a date saved with a time in the record edit form", async () => {
       .click(),
   );
 
-  expect(document.body.querySelector<HTMLInputElement>("#rec-field-due")!.value).toBe("2026-12-01");
+  expect(document.body.querySelector<HTMLInputElement>("#rec-field-due")!.value).toBe("2026-12-02");
   view.unmount();
+  vi.unstubAllEnvs();
 });

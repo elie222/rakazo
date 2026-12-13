@@ -35,11 +35,8 @@ export function formatFieldValue(field: CollectionField, value: unknown): string
       .join(", ");
   }
   if (field.type === "date" && typeof value === "string") {
-    const dateOnly = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value.trim());
-    const parsed = dateOnly
-      ? new Date(Number(dateOnly[1]), Number(dateOnly[2]) - 1, Number(dateOnly[3]))
-      : new Date(value);
-    if (!Number.isNaN(parsed.getTime())) {
+    const parsed = parseFieldDate(value);
+    if (parsed) {
       return parsed.toLocaleDateString(undefined, {
         month: "short",
         day: "numeric",
@@ -50,6 +47,14 @@ export function formatFieldValue(field: CollectionField, value: unknown): string
   if (Array.isArray(value)) return value.map(String).join(", ");
   if (typeof value === "object") return JSON.stringify(value);
   return String(value);
+}
+
+export function parseFieldDate(value: string): Date | null {
+  const dateOnly = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value.trim());
+  const parsed = dateOnly
+    ? new Date(Number(dateOnly[1]), Number(dateOnly[2]) - 1, Number(dateOnly[3]))
+    : new Date(value);
+  return Number.isNaN(parsed.getTime()) ? null : parsed;
 }
 
 export function startOfDayLocal(date: Date): Date {
