@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { deferred } from "@rakazo/core/test-async";
 import type { ReactNode } from "react";
 import { act, Suspense } from "react";
 import { createRoot } from "react-dom/client";
@@ -230,7 +231,7 @@ describe("preload recovery", () => {
     expect(await renderLazy(load)).toBe("failed");
     expect(reload).not.toHaveBeenCalled();
     setComposerUnsavedWork({ sending: false, attachments: false });
-    expect(await renderLazy(load)).toBe("loading");
+    await renderLazy(load);
     expect(reload).toHaveBeenCalledOnce();
   });
 
@@ -344,13 +345,21 @@ describe("preload recovery", () => {
     }
   });
 
+  it("ignores a native rejection after the lazy view closed", async () => {
+    const { reload } = createTarget();
+    const load = deferred<() => ReactNode>();
+    await renderLazy(() => load.promise);
+    await act(async () => load.reject(new TypeError("Importing a module script failed.")));
+    expect(reload).not.toHaveBeenCalled();
+  });
+
   it("reloads for a chunk failure that Vite did not announce", async () => {
     const { reload } = createTarget();
     const missingChunk = async (): Promise<() => ReactNode> => {
       throw new TypeError("Failed to fetch dynamically imported module: https://x/assets/a.js");
     };
 
-    expect(await renderLazy(missingChunk)).toBe("loading");
+    await renderLazy(missingChunk);
     expect(reload).toHaveBeenCalledOnce();
   });
 

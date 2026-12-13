@@ -7,6 +7,7 @@ import {
   clearComposerDrafts,
   composerDraftBindingsKey,
   composerDraftStorageKey,
+  composerHoldsUnsavedWork,
   forwardComposerOffers,
   offerComposerText,
   readComposerDraft,
@@ -72,8 +73,37 @@ describe("composer drafts", () => {
 
   it("tolerates missing storage", () => {
     expect(readComposerDraft("bot:1", null)).toBe("");
-    expect(() => writeComposerDraft("bot:1", "hi", null)).not.toThrow();
+    writeComposerDraft("bot:1", "hi", null);
+    expect(readComposerDraft("bot:1", null)).toBe("hi");
+    writeComposerDraft("bot:1", "", null);
   });
+  it("keeps mention identities across a failed save, rejected send and reopen", () => {
+    const storage = memoryStorage();
+    vi.stubGlobal("localStorage", storage);
+    const set = storage.setItem;
+    storage.setItem = (key, value) => {
+      if (key === composerDraftBindingsKey("thread")) throw new Error("full");
+      set(key, value);
+    };
+    const bindings = [
+      { start: 0, end: 4, mention: { kind: "bot" as const, id: "1", name: "Bob" } },
+    ];
+    try {
+      writeComposerDraft("thread", "@Bob", storage, bindings);
+      const sent = beginComposerDraftSubmission("thread", "@Bob");
+      settleComposerDraftSubmission("thread", sent, false);
+      expect(composerHoldsUnsavedWork()).toBe(true);
+      expect(readComposerDraftBindings("thread")).toEqual(bindings);
+      storage.setItem = set;
+      writeComposerDraft("thread", "@Bob", storage);
+      expect(composerHoldsUnsavedWork()).toBe(false);
+      expect(readComposerDraftBindings("thread")).toEqual(bindings);
+    } finally {
+      writeComposerDraft("thread", "", storage);
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("keeps raw text and restores exact, versioned occurrence bindings", () => {
     const storage = memoryStorage();
     const bindings = [

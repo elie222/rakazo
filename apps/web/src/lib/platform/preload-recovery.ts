@@ -63,23 +63,13 @@ export function isChunkLoadMessage(message: string): boolean {
   return CHUNK_LOAD.test(message);
 }
 
-function isChunkLoadError(error: unknown): boolean {
-  return error instanceof Error && isChunkLoadMessage(error.message);
+/** Recover only when React commits a failed view. An abandoned import has no boundary to notify. */
+export function recoverFailedView(error: unknown): void {
+  if (error instanceof Error && isChunkLoadMessage(error.message)) reloadOnce("chunk");
 }
 
-/** `React.lazy` for a named export, held pending like `importChunk` during recovery. */
 export function lazyComponent<Props>(load: () => Promise<ComponentType<Props>>) {
-  // Only lazy views need native recovery. Optional imports (charts, locale, monitoring)
-  // can handle rejection locally and may already have been superseded.
-  return lazy(() =>
-    importChunk(load).then(
-      (component) => ({ default: component }),
-      (error: unknown) => {
-        if (isChunkLoadError(error) && reloadOnce("chunk")) return untilReload;
-        throw error;
-      },
-    ),
-  );
+  return lazy(() => importChunk(load).then((component) => ({ default: component })));
 }
 
 type PreloadRecoveryWindow = Pick<

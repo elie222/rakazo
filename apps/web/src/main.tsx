@@ -11,7 +11,7 @@ import { DesktopUpdatesProvider } from "./components/DesktopUpdates";
 import { I18nBootstrap } from "./components/I18nBootstrap";
 import { captureReferral } from "./lib/billing/referral";
 import { webLogoAvatarActivity } from "./lib/bots/logo-avatar-activity";
-import { callInProgress } from "./lib/calls/call-activity";
+import { voiceWorkInProgress } from "./lib/calls/call-activity";
 import { applyUiDirection } from "./lib/locale/apply-ui-direction";
 import { resolveUiLocale } from "./lib/locale/ui-locale";
 import { clientUpdates } from "./lib/platform/client-update";
@@ -25,7 +25,7 @@ import { lockStandaloneZoom } from "./pwa/standalone";
 import "./styles.css";
 
 markOnce("rk:renderer:module-evaluated");
-installPreloadRecovery(window, undefined, callInProgress);
+installPreloadRecovery(window, undefined, voiceWorkInProgress);
 clientUpdates().install();
 registerServiceWorker();
 lockStandaloneZoom();

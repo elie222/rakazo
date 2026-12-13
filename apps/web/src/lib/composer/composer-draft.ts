@@ -29,7 +29,10 @@ type ComposerDraftSubmission = {
   appended?: string;
   senders?: Set<(text: string) => void>;
 };
-const unsavedDrafts = new Set<string>();
+const unsavedDrafts = new Map<
+  string,
+  { text: string; bindings: readonly ComposerMentionBinding[] }
+>();
 const pendingSubmissions = new Map<string, ComposerDraftSubmission>();
 const acceptedListeners = new Map<string, Set<(text: string) => void>>();
 const replacedDrafts = createKeyedListeners<string>();
@@ -87,7 +90,7 @@ export function beginComposerDraftSubmission(
   const submission = {
     text,
     bindingRecord: readBindingRecord(threadKey),
-    // A reopened composer cannot have loaded a draft that never reached storage.
+    // Only the sending composer can confirm an edit that was never persisted.
     senders: unsavedDrafts.has(threadKey) ? new Set(acceptedListeners.get(threadKey)) : undefined,
   };
   pendingSubmissions.set(threadKey, submission);
@@ -103,7 +106,7 @@ export function settleComposerDraftSubmission(
   pendingSubmissions.delete(threadKey);
   if (!accepted) return;
   const matches =
-    readComposerDraft(threadKey) === savedDraftOf(submission) &&
+    readStoredDraft(threadKey, getLocalStorage()) === savedDraftOf(submission) &&
     readBindingRecord(threadKey) === submission.bindingRecord;
   // An accepted in-memory send can retire without erasing another tab's saved edit.
   if (!matches && (!unsavedDrafts.has(threadKey) || submission.appended)) return;
@@ -130,6 +133,7 @@ export function keepComposerRetryNonce(
   nonce: string,
 ): void {
   if (
+    !unsavedDrafts.has(threadKey) &&
     readComposerDraft(threadKey) === submission.text &&
     readBindingRecord(threadKey) === submission.bindingRecord
   )
@@ -177,7 +181,7 @@ export function hasUnsentComposerDraft(storage: Storage | null = null): boolean 
 /** A deleted chat no longer has an in-memory draft to protect from a reload. */
 export function forgetUnsavedDrafts(target: Parameters<typeof composerDraftKey>[0]): void {
   const chat = composerDraftKey(target);
-  for (const key of unsavedDrafts) {
+  for (const key of unsavedDrafts.keys()) {
     if (key === chat || legacyBotDraftKey(key) === chat) unsavedDrafts.delete(key);
   }
 }
@@ -310,6 +314,8 @@ export function readComposerDraftBindings(
   threadKey: string,
   storage: DraftStorage | null = getLocalStorage(),
 ): ComposerMentionBinding[] {
+  const unsaved = unsavedDrafts.get(threadKey);
+  if (unsaved) return [...unsaved.bindings];
   if (!storage || !threadKey) return [];
   const key = composerDraftBindingsKey(threadKey);
   try {
@@ -337,6 +343,10 @@ export function readComposerDraft(
   threadKey: string,
   storage: DraftStorage | null = getLocalStorage(),
 ): string {
+  return unsavedDrafts.get(threadKey)?.text ?? readStoredDraft(threadKey, storage);
+}
+
+function readStoredDraft(threadKey: string, storage: DraftStorage | null): string {
   if (!storage || !threadKey) return "";
   try {
     migrateLegacyBotDraft(threadKey, storage);
@@ -358,13 +368,15 @@ export function writeComposerDraft(
     unsavedDrafts.delete(threadKey);
     return;
   }
-  unsavedDrafts.add(threadKey);
+  const previous = unsavedDrafts.get(threadKey);
+  if (previous?.text === draft) bindings ??= previous.bindings;
+  unsavedDrafts.set(threadKey, { text: draft, bindings: bindings ?? [] });
   if (!storage) return;
   try {
     // Plain-text callers preserve bindings only when they are resubmitting the
     // unchanged draft. New text without bindings cannot inherit old identities,
     // and a changed draft no longer matches the nonce its predecessor left.
-    if (bindings !== undefined || draft !== readComposerDraft(threadKey, storage) || !draft) {
+    if (bindings !== undefined || draft !== readStoredDraft(threadKey, storage) || !draft) {
       storage.removeItem(composerDraftBindingsKey(threadKey));
       storage.removeItem(composerNonceStorageKey(threadKey));
     }
