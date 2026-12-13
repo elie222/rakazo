@@ -1,6 +1,5 @@
 use BotAvatar, Page, Reply from "../shapes.contract"
 use Avatar, avatarStyles from "../ui/avatar.contract"
-use Segments from "../ui/segments.contract"
 use NextIcon from "../ui/icons.contract"
 use SettingsButton, SettingsError, SettingsRow, SettingsSection from "../ui/settings.contract"
 
@@ -57,7 +56,7 @@ component BotAppearance
   state color = ""
   state shapeIndex = -1
   resource options = botAppearanceChoices(botId, savedValue, avatarSet) as shape AppearanceChoices else empty()
-  resource preview = botAppearancePreview(botId, color, shapeIndex, style) as shape AppearancePreview else empty()
+  resource preview = botAppearancePreview(botId, color, shapeIndex, style, initialValue) as shape AppearancePreview else empty()
   resource photo = avatarPhoto(savedAvatar.photoUrl, accountSessionRevision) as shape AvatarPhoto else empty()
   resource generation = botAvatarRequest(spaceId) with accountSessionRevision as shape string else empty()
   resource page = exactPage() as shape Page
@@ -164,7 +163,7 @@ component BotAppearance
     SettingsSection(title="")
       SettingsRow(label="Avatar", first=true)
         if open
-          Avatar(avatar=BotAvatar((current(preview) and vector ? preview.avatar : savedAvatar), photo=previewPhoto, photoUrl=""), initial="", size=28)
+          Avatar(avatar=(current(preview) and vector ? preview.avatar : BotAvatar(savedAvatar, photo=previewPhoto, photoUrl="")), initial="", size=28)
         else
           button press=openEditor disabled=(busy or not current(options)) aria-label="Edit avatar" testId="bot-appearance-open"
             appearance="none" display="flex" align-items="center" justify-content="flex-end" gap=10
@@ -192,8 +191,9 @@ component BotAppearance
             SettingsError(message=photoProblem, testId="bot-photo-error")
           if vector
             row justify-content="flex-start"
-              Segments(choices=avatarStyles(), value=style, label="Icon set", enabled=(not busy), off=[],
-                pick=selectStyle, testId="bot-appearance-style")
+              select value=style change=selectStyle disabled=busy aria-label="Icon set" testId="bot-appearance-style"
+                for pack in avatarStyles() key=pack.key
+                  option pack.label value=pack.key
             if keepsMatchingDefault and not styleChanged
               row justify-content="flex-start"
                 button appearance="none" background-color=(followAccount ? "secondary" : "transparent")

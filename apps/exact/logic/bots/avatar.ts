@@ -4,7 +4,9 @@ import {
   avatarIdentitySeed,
   BOT_COLOR_LIST,
   botEyeTone,
+  botLookWithColor,
   botLookWithShape,
+  illustratedAvatar,
   LOGO_AVATAR_BODY_Y,
   LOGO_AVATAR_EYES,
   LOGO_AVATAR_VIEWBOX,
@@ -70,16 +72,18 @@ export function botAvatar(id: string, value: string, avatarSet?: string): BotAva
     };
   }
   const seed = avatarIdentitySeed(id);
+  const portrait = illustratedAvatar(avatarSet, value, id);
   return {
     path: organicAvatarPath(seed),
     frame: ORGANIC_AVATAR_VIEWBOX,
     eyes: avatarEyeRects(ORGANIC_AVATAR_EYES),
     color,
     eye,
-    photo:
-      parsed.kind === "image" &&
-      !parsed.imageUrl.startsWith("/") &&
-      isBotAvatarValue(parsed.imageUrl)
+    photo: portrait
+      ? `data:image/svg+xml,${encodeURIComponent(portrait)}`
+      : parsed.kind === "image" &&
+          !parsed.imageUrl.startsWith("/") &&
+          isBotAvatarValue(parsed.imageUrl)
         ? parsed.imageUrl
         : "",
     photoUrl: parsed.kind === "image" && parsed.imageUrl.startsWith("/") ? parsed.imageUrl : "",
@@ -100,7 +104,9 @@ export const NO_AVATAR: BotAvatar = {
   offset: 0,
 };
 
-function avatarValue(color: string, shape: number): string {
+function avatarValue(color: string, shape: number, original = ""): string {
+  if (shape < 0 && parseBotAvatarValue(original).kind === "color")
+    return botLookWithColor(original, color);
   return shape < 0 ? color : botLookWithShape(color, shape);
 }
 
@@ -127,10 +133,14 @@ export const avatarSources: Pick<
       colors,
     };
   },
-  botAppearancePreview: ([id, color, shape, avatarSet]) => ({
-    avatar: botAvatar(id, avatarValue(color, shape), avatarSet),
+  botAppearancePreview: ([id, color, shape, avatarSet, original]) => ({
+    avatar: botAvatar(id, avatarValue(color, shape, original), avatarSet),
     shapes: [
-      { index: -1, title: "Automatic shape", avatar: botAvatar(id, color, avatarSet) },
+      {
+        index: -1,
+        title: "Automatic shape",
+        avatar: botAvatar(id, avatarValue(color, -1, original), avatarSet),
+      },
       ...SHIPPED_BOT_AVATAR_SHAPE_KEYS.map((key, index) => ({
         index,
         title: SHIPPED_BOT_AVATAR_SHAPE_NAMES[key],
@@ -174,7 +184,7 @@ export const avatarSources: Pick<
           expectedAvatarSet: BotAvatarSetSchema.safeParse(expectedSet).data,
           avatarSet: BotAvatarSetSchema.safeParse(changedSet).data,
           followDefaultAvatarSet: followDefault || undefined,
-          color: photo || avatarValue(color, shape),
+          color: photo || avatarValue(color, shape, expectedColor),
         },
         { space: spaceId || undefined },
       );

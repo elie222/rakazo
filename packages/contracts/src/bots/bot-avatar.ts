@@ -169,6 +169,11 @@ export type ParsedBotAvatar =
   | { kind: "color"; color: string }
   | { kind: "other"; raw: string };
 
+export function botPaletteColor(key: string) {
+  const clean = key.toLowerCase();
+  return BOT_COLOR_LIST.find((item) => item.id === clean || item.name.toLowerCase() === clean);
+}
+
 export function parseBotAvatarValue(raw: string): ParsedBotAvatar {
   if (raw.startsWith("data:image/") || isBotAvatarFileUrl(raw)) {
     return { kind: "image", imageUrl: raw };
@@ -184,6 +189,8 @@ export function parseBotAvatarValue(raw: string): ParsedBotAvatar {
   const dressed = parseWardrobe(raw);
   if (dressed) return { kind: "color", color: dressed.color };
   if (HEX_COLOR.test(raw)) return { kind: "color", color: raw };
+  const palette = botPaletteColor(raw);
+  if (palette) return { kind: "color", color: palette.hex };
   return { kind: "other", raw };
 }
 

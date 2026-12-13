@@ -1,7 +1,7 @@
 import { isBotAvatarValue, parseBotAvatarValue } from "@rakazo/contracts";
 import { expect, it } from "vitest";
 import { botLookWithColor, newBotLookInput } from "../bots/bot-look.js";
-import { illustratedAvatar, wardrobeChoices } from "./illustrated-avatar.js";
+import { illustratedAvatar, restoredAvatarColor, wardrobeChoices } from "./illustrated-avatar.js";
 
 it("keeps the bot's outfit and accessory across recoloring, creation and pack changes", () => {
   const id = "bot";
@@ -34,5 +34,18 @@ it("keeps uploaded avatars and explicit studio shapes; never embeds arbitrary in
     "#fff::wear_mail.none.<script>",
   ]) {
     expect(illustratedAvatar("graphic", value, "bot")).toBeUndefined();
+    expect(wardrobeChoices("graphic", value, "bot")).toEqual([]);
+    expect(restoredAvatarColor({ id: "bot", color: value, avatarSet: "graphic" })).toBe(value);
+  }
+});
+
+it("restores an automatic wardrobe and imported palette color under a new bot id", () => {
+  for (const avatarSet of ["birds", "graphic", "matte"]) {
+    const color = restoredAvatarColor({ id: "old", color: "violet", avatarSet });
+    expect(isBotAvatarValue(color)).toBe(true);
+    const before = illustratedAvatar(avatarSet, "violet", "old");
+    expect(before).toBeDefined();
+    expect(illustratedAvatar(avatarSet, color, "new")).toEqual(before);
+    expect(restoredAvatarColor({ id: "new", color, avatarSet })).toBe(color);
   }
 });

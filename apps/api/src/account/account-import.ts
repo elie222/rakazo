@@ -31,6 +31,7 @@ import {
   resolveBotAvatarSet,
 } from "@rakazo/contracts";
 import { organicAvatarFamily, STOPPED_HELPER_RESULT } from "@rakazo/core";
+import { restoredAvatarColor } from "@rakazo/core/illustrated-avatar";
 import {
   createRepos,
   createSpaceForMember,
@@ -1010,7 +1011,7 @@ class AccountImporter implements ArchiveSink {
       instructions: record.instructions,
       notifyOnFinish: record.notifyOnFinish,
       fleetManagement: record.fleetManagement,
-      color: record.color,
+      color: restoredAvatarColor(record),
       avatarSet: resolveBotAvatarSet(record.avatarSet),
       // Bot ids pick the avatar shape; keep the look the bot had.
       avatarFamily: organicAvatarFamily(record.id),

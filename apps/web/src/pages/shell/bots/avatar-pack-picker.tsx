@@ -1,7 +1,6 @@
 import type { BotAvatarSet } from "@rakazo/contracts";
-import { BotAvatarSetSchema } from "@rakazo/contracts";
 import { avatarPackSamples as samples } from "@rakazo/core/illustrated-avatar";
-import { avatarLabel } from "@rakazo/i18n/avatar-label";
+import { avatarPackOptions } from "@rakazo/i18n/avatar-label";
 import { BotAvatar } from "@rakazo/ui-web";
 import { Popover, PopoverContent, PopoverTrigger } from "@rakazo/ui-web/components/ui/popover";
 import { Check, ChevronsUpDown } from "lucide-react";
@@ -18,6 +17,7 @@ export function AvatarPackPicker({
   children?: ReactNode;
   label: string;
 }) {
+  const packs = avatarPackOptions(value, onChange);
   const [open, setOpen] = useState(false);
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -26,8 +26,8 @@ export function AvatarPackPicker({
         aria-label={label}
         className="flex items-center gap-2 rounded-lg px-2 py-1 text-label font-medium hover:bg-accent"
       >
-        <BotAvatar size={30} avatarSet={value} color={samples[0]!} identity="portrait-0" />
-        {avatarLabel(value ?? "organic")}
+        <BotAvatar size={30} avatarSet={value} {...samples[0]!} />
+        {packs.label}
         <ChevronsUpDown size={14} className="text-muted-foreground" />
       </PopoverTrigger>
       <PopoverContent
@@ -36,31 +36,31 @@ export function AvatarPackPicker({
         data-testid="avatar-packs"
         aria-label={label}
       >
-        {BotAvatarSetSchema.options.map((set) => (
+        {packs.choices.map(({ key: set, label }) => (
           <button
             type="button"
             key={set}
-            aria-pressed={value === set}
-            aria-label={avatarLabel(set)}
+            aria-pressed={packs.value === set}
+            aria-label={label}
             onClick={() => {
               setOpen(false);
-              if (set !== value) onChange(set);
+              packs.select(set);
             }}
             className="flex items-center gap-2 rounded-lg p-2 text-label font-medium hover:bg-accent aria-pressed:bg-secondary"
           >
             <div className="flex gap-1">
-              {samples.map((color, i) => (
+              {samples.map(({ color, identity }) => (
                 <BotAvatar
                   key={color}
                   size={36}
                   color={color}
                   avatarSet={set}
-                  identity={`portrait-${i}`}
+                  identity={identity}
                 />
               ))}
             </div>
-            {avatarLabel(set)}
-            {set === value ? <Check size={16} className="ml-auto" /> : null}
+            {label}
+            {set === packs.value ? <Check size={16} className="ml-auto" /> : null}
           </button>
         ))}
         {children}

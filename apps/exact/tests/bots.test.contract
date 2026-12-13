@@ -130,7 +130,7 @@ test "a bot can choose its own avatar icon set"
   clock data
   clock settle
   tap "bot-appearance-open"
-  tap "bot-appearance-style-rakazo"
+  type "bot-appearance-style" "rakazo"
   clock settle
   expect tree missing "bot-appearance-shape-1"
   answer fetch "https://rakazo.test/rpc/bots/update" with 200 {"json":{"id":"b1"}}

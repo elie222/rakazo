@@ -2,7 +2,7 @@
 use BotAvatar, Chat, LabeledChoice from "../shapes.contract"
 use RosterAvatarPhoto from "../inbox/shapes.contract"
 
-fn avatarStyles(): LabeledChoice[] = [LabeledChoice(key="organic", label="Original"), LabeledChoice(key="rakazo", label="Rakazo")]
+fn avatarStyles(): LabeledChoice[] = [LabeledChoice(key="organic", label="Original"), LabeledChoice(key="rakazo", label="Rakazo"), LabeledChoice(key="graphic", label="Graphic"), LabeledChoice(key="matte", label="Matte"), LabeledChoice(key="birds", label="Birds")]
 
 fn eyeInk(tone: string): string = tone == "dark" ? "eye-dark" : tone == "light" ? "eye-light" : "eye-page"
 

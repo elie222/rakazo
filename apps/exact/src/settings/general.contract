@@ -79,9 +79,10 @@ component GeneralPane
         if page.platform == "ios"
           AppIconLink(go=go)
         if prefs.botStyle != ""
-          ChoiceRow(label="Bot style", first=false)
-            Segments(choices=avatarStyles(), value=prefs.botStyle, label="Bot style", enabled=(not busy), off=[],
-              pick=pickStyle, testId="bot-style")
+          SettingsRow(label="Bot style", first=false)
+            select value=prefs.botStyle change=pickStyle disabled=busy aria-label="Bot style" min-width=0 testId="bot-style"
+              for pack in avatarStyles() key=pack.key
+                option pack.label value=pack.key
           if avatarDesignerLink != ""
             box height=1 background-color="border"
             link href=avatarDesignerLink target="main" display="flex" align-items="center" gap=12 min-height="row.default"

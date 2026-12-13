@@ -15,7 +15,7 @@ export const avatarPackSamples = [
   wardrobeValue("#FF781C", { prop: "mail", hat: "none", outfit: "pilot" }),
   wardrobeValue("#1CC3B0", { prop: "coffee", hat: "sprout", outfit: "gardener" }),
   wardrobeValue("#A97EFE", { prop: "record", hat: "headphones", outfit: "dj" }),
-];
+].map((color, index) => ({ color, identity: `portrait-${index}` }));
 const defaultHats: Partial<Record<AvatarWardrobe["prop"], AvatarWardrobe["hat"]>> = {
   coffee: "sprout",
   camera: "flower",
@@ -37,10 +37,26 @@ function avatarWardrobe(identity: string, value: string): AvatarWardrobe {
   };
 }
 
+/** Restoring a bot assigns a new id, so pin the outfit its old id selected. */
+export function restoredAvatarColor({
+  id,
+  color,
+  avatarSet,
+}: {
+  id: string;
+  color: string;
+  avatarSet?: string | null;
+}) {
+  if (!isIllustratedSet(avatarSet) || parseWardrobe(color)) return color;
+  const parsed = parseBotAvatarValue(color);
+  return parsed.kind === "color" ? wardrobeValue(parsed.color, avatarWardrobe(id, color)) : color;
+}
+
 export function wardrobeChoices(set: BotAvatarSet, value: string, identity: string) {
-  const wardrobe = avatarWardrobe(identity, value);
   const parsed = parseBotAvatarValue(value);
-  const color = resolvePersonaColorDef(identity, "color" in parsed ? parsed.color : undefined).hex;
+  if (parsed.kind !== "color") return [];
+  const wardrobe = avatarWardrobe(identity, value);
+  const color = resolvePersonaColorDef(identity, parsed.color).hex;
   function group(key: keyof AvatarWardrobe, items: readonly string[]) {
     return {
       key,
