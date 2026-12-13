@@ -8,6 +8,7 @@ import type {
   BackgroundJob,
   JobPublisher,
   JobQueueOrder,
+  JobTransaction,
   SandboxProvider,
 } from "@rakazo/adapter-kit";
 import { memoryRetainTurnJob, SandboxUnresponsiveError } from "@rakazo/adapter-kit";
@@ -17,6 +18,7 @@ import { currentDbContext } from "@rakazo/db";
 import { createLogger, createTestSink, installLogger } from "@rakazo/logging";
 import { describe, expect, it, vi } from "vitest";
 import { ownerProfileDirectory } from "../../cli-models/owner-cli-profile.js";
+import { ownerCliCleanupJob } from "../../cli-models/personal-cli-connections.js";
 import type * as ComputerControl from "../../computers/screens/computer-control.js";
 import { expireComputerControl } from "../../computers/screens/computer-control.js";
 import {
@@ -28,6 +30,7 @@ import { compactHistory } from "../../runtime/context/history-compaction.js";
 import type { EncryptedSecretStore } from "../../secrets/secrets.js";
 import { createRunExecutor } from "../executor/executor.js";
 import { createBackgroundJobHandlers } from "./background-job-handlers.js";
+import { InMemoryJobQueue } from "./in-memory-job-queue.js";
 
 vi.mock("../../memory/conversation-memory.js", () => ({
   abandonRetainedConversation: vi.fn(async () => undefined),
@@ -48,6 +51,54 @@ const unpaused = () => ({ findUnique: vi.fn(async () => ({ pausedAt: null })) })
 const missing = () => ({ findUnique: vi.fn(async () => null) });
 
 it.skipIf(process.platform !== "linux")(
+  "keeps a saved login when the in-memory sign-in backup fires a day later",
+  async () => {
+    const root = await mkdtemp(join(tmpdir(), "cli-backup-"));
+    const queue = new InMemoryJobQueue();
+    const provider = "test-cli";
+    const userId = "test-owner";
+    const profileId = "00000000-0000-4000-8000-000000000001";
+    const saved = ownerProfileDirectory(root, provider, userId, profileId);
+    const other = ownerProfileDirectory(root, provider, "other-owner", profileId);
+    const backup = ownerCliCleanupJob(provider, userId, profileId);
+    const credential = { userId, provider, secretId: `cli-profile-${profileId}` };
+    const userModelCredential = {
+      findFirst: async ({ where }: { where: typeof credential }) =>
+        where.userId === userId &&
+        where.provider === provider &&
+        where.secretId === credential.secretId
+          ? { id: "connected" }
+          : null,
+    };
+    vi.stubEnv("RAKAZO_CLI_PROFILE_ROOT", root);
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      await mkdir(join(root, ".rakazo-cli-volume"), { mode: 0o700 });
+      await mkdir(saved, { recursive: true });
+      await mkdir(other, { recursive: true });
+      const handlers = createBackgroundJobHandlers({
+        prisma: { userModelCredential },
+      } as unknown as Parameters<typeof createBackgroundJobHandlers>[0]);
+      await queue.start(handlers);
+      const tomorrow = new Date(Date.now() + 24 * 60 * 60_000);
+      await queue.enqueue({ ...backup, availableAt: tomorrow });
+      await queue.cancelIn({} as JobTransaction, backup.replaceKey);
+      vi.setSystemTime(tomorrow);
+      await queue.awaitIdle();
+      expect(queue.failureCounts()).toEqual([]);
+      await handlers["cli.profile.cleanup"]({ ...backup.payload, userId: "other-owner" });
+      await expect(stat(other)).rejects.toMatchObject({ code: "ENOENT" });
+      expect((await stat(saved)).isDirectory()).toBe(true);
+    } finally {
+      await queue.close();
+      vi.useRealTimers();
+      vi.unstubAllEnvs();
+      await rm(root, { recursive: true, force: true });
+    }
+  },
+);
+
+it.skipIf(process.platform !== "linux")(
   "keeps a retired profile queued while its volume is unavailable and removes it after recovery",
   async () => {
     const work = await mkdtemp(join(tmpdir(), "cli-cleanup-"));
@@ -63,7 +114,7 @@ it.skipIf(process.platform !== "linux")(
     const current = ownerProfileDirectory(root, profile.provider, profile.userId, "current");
     const user = { findUnique: vi.fn().mockResolvedValue(null) };
     const cleanup = createBackgroundJobHandlers({
-      prisma: { user },
+      prisma: { user, userModelCredential: { findFirst: async () => null } },
     } as unknown as Parameters<typeof createBackgroundJobHandlers>[0])["cli.profile.cleanup"];
     const account = { deletedUserId: profile.userId };
     vi.stubEnv("RAKAZO_CLI_PROFILE_ROOT", root);

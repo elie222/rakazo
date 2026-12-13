@@ -477,6 +477,8 @@ async function finalReply(ctx: RunContext) {
 // the failure path, where a second finalizeRun would match no rows and silently
 // skip the completion notification.
 async function enqueueHistoryCompaction(ctx: RunContext) {
+  // A split delivery cannot summarize the thread. Leave any eligible job under its key.
+  if (ctx.source.firstSiblingSeq != null) return;
   const { deps, run, thread } = ctx;
   try {
     const updatedThread = await deps.prisma.thread.findUniqueOrThrow({

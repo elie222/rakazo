@@ -65,6 +65,9 @@ export async function removeOwnerCliProfile(provider: string, ownerId: string, p
   );
 }
 
+/** A saved login keeps its profile UUID in the credential's secret record ID. */
+export const CLI_PROFILE_PREFIX = "cli-profile-";
+
 export function ownerCliCleanupJob(provider: string, userId: string, profileId: string) {
   return {
     name: "cli.profile.cleanup" as const,

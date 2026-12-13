@@ -321,6 +321,7 @@ export interface RunSource {
   channelId: string | undefined;
   historySearchBeforeSeq: number;
   inboundDelivery?: InboundDeliveryScope;
+  firstSiblingSeq?: number;
   /** See historyMyChatsAllowed; claimed outside steering still revokes it per call. */
   myChatsAllowed: boolean;
   conversationThreadId?: string;

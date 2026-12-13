@@ -7,6 +7,7 @@ import {
   assertModelProviderAllowed,
   buildModelConnectPlaintext,
   CHATGPT_OAUTH_PROVIDER,
+  CLI_PROFILE_PREFIX,
   codexLiveListsModel,
   compatibleEndpointPreset,
   compatibleThinkingLevels,
@@ -137,7 +138,6 @@ export function nextConnectionLabel(base: string, taken: readonly string[]): str
 
 // The random profile UUID is a cleanup locator, never a credential. Preserve
 // it on the connection even if its encrypted catalog is lost or unreadable.
-const CLI_PROFILE_PREFIX = "cli-profile-";
 function profileFromRecordId(id: string) {
   return id.startsWith(CLI_PROFILE_PREFIX)
     ? z.uuid().safeParse(id.slice(CLI_PROFILE_PREFIX.length)).data

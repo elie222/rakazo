@@ -28,6 +28,7 @@ import { expireApprovalCard } from "../../approvals/approval-expiry.js";
 import { expireTaughtSkillTeaching } from "../../bots/teaching-session.js";
 import { settleCallRequest } from "../../calls/call-request.js";
 import {
+  CLI_PROFILE_PREFIX,
   removeOwnerCliAccounts,
   removeOwnerCliProfile,
 } from "../../cli-models/personal-cli-connections.js";
@@ -221,7 +222,17 @@ export function createBackgroundJobHandlers(deps: {
       }
       try {
         if ("deletedUserId" in payload) await removeOwnerCliAccounts(payload.deletedUserId);
-        else await removeOwnerCliProfile(payload.provider, payload.userId, payload.profileId);
+        else {
+          // A transactional cancellation still dispatches on the in-memory queue.
+          const { userId, provider, profileId } = payload;
+          const saved = await runAsSystem("check whether the CLI profile is still connected", () =>
+            deps.prisma.userModelCredential.findFirst({
+              where: { userId, provider, secretId: CLI_PROFILE_PREFIX + profileId },
+              select: { id: true },
+            }),
+          );
+          if (!saved) await removeOwnerCliProfile(provider, userId, profileId);
+        }
       } catch (cause) {
         // This job may be the only remaining reference to a retired login.
         throw new RetryJobLaterError(10 * 60_000, { held: true, cause });
