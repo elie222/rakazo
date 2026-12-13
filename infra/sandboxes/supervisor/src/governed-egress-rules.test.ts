@@ -1,10 +1,9 @@
+import { EgressPolicySchema, parseEgressHost } from "@rakazo/contracts";
 import { describe, expect, it } from "vitest";
 import {
   computerChainRules,
-  egressPolicySchema,
   governedBaseRules,
   listedComputerChains,
-  parseDestinationHost,
 } from "./governed-egress-rules.js";
 
 const now = new Date("2026-01-01T00:00:00Z");
@@ -12,14 +11,14 @@ const later = "2026-01-01T00:10:00.000Z";
 
 describe("governed egress rules", () => {
   it("parses addresses, CIDRs and names, refusing anything else", () => {
-    expect(parseDestinationHost("10.1.2.3")).toEqual({ kind: "address", cidr: "10.1.2.3/32" });
-    expect(parseDestinationHost("10.1.0.0/16")).toEqual({ kind: "address", cidr: "10.1.0.0/16" });
-    expect(parseDestinationHost("API.Example.com.")).toEqual({
+    expect(parseEgressHost("10.1.2.3")).toEqual({ kind: "address", cidr: "10.1.2.3/32" });
+    expect(parseEgressHost("10.1.0.0/16")).toEqual({ kind: "address", cidr: "10.1.0.0/16" });
+    expect(parseEgressHost("API.Example.com.")).toEqual({
       kind: "name",
       name: "api.example.com",
     });
     for (const bad of ["10.1.2.3/33", "::1", "a b", "-x.com", "x.com/1", "http://x.com"])
-      expect(parseDestinationHost(bad)).toBeUndefined();
+      expect(parseEgressHost(bad)).toBeUndefined();
   });
 
   it("denies everything when there are no grants", () => {
@@ -75,6 +74,14 @@ describe("governed egress rules", () => {
     ]);
     // Only replies to connections opened toward a computer pass without a grant.
     expect(rules[0]).toContain("--ctdir REPLY -j RETURN");
+    // Reaching the host itself goes through the same chains.
+    const input = governedBaseRules(["RKZ-aaa1111"])
+      .split("\n")
+      .filter((line) => line.startsWith("-A RAKAZO-GOVERNED-IN "));
+    expect(input.slice(-2)).toEqual([
+      "-A RAKAZO-GOVERNED-IN -i rakazo-caaa1111 -j RKZ-aaa1111",
+      "-A RAKAZO-GOVERNED-IN -i rakazo-c+ -j DROP",
+    ]);
   });
 
   it("reads computer chains from iptables -S", () => {
@@ -85,7 +92,7 @@ describe("governed egress rules", () => {
 
   it("refuses grant ids that could break out of the rule comment", () => {
     expect(
-      egressPolicySchema.safeParse({
+      EgressPolicySchema.safeParse({
         grants: [{ id: 'x" -j ACCEPT', expiresAt: later, destinations: [{ host: "1.2.3.4" }] }],
       }).success,
     ).toBe(false);

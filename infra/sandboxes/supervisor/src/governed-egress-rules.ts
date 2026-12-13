@@ -1,5 +1,6 @@
 import { isIPv4 } from "node:net";
-import { z } from "zod";
+import type { EgressDestination, EgressGrant } from "@rakazo/contracts";
+import { parseEgressHost } from "@rakazo/contracts";
 
 /**
  * Governed egress (SANDBOX_COMPUTER_EGRESS=governed): a computer has no outbound network until
@@ -17,7 +18,8 @@ import { z } from "zod";
  *   RKZ-<h>
  *     -d <address> [-p <proto> --dports …] -m time --datestop <grant expiry> -j ACCEPT
  *     -j DROP
- *   INPUT -j RAKAZO-GOVERNED-IN: computers never open connections to the host itself.
+ *   INPUT -j RAKAZO-GOVERNED-IN: the same per-computer chains, so a computer reaches the host
+ *   itself (its LAN address, a local service) only where a grant names it.
  *
  * The supervisor runs on the host network and reaches computers from the host, so no bridge
  * peer is exempt: a computer's only path out is its own chain.
@@ -34,54 +36,7 @@ const BRIDGE_PREFIX = "rakazo-c";
 /** Public resolvers governed computers ask when SANDBOX_COMPUTER_DNS names none. */
 export const GOVERNED_DEFAULT_DNS = ["1.1.1.1", "1.0.0.1"];
 
-const MAX_GRANTS = 32;
-const MAX_DESTINATIONS = 64;
 const MAX_ADDRESSES_PER_NAME = 16;
-
-const hostnamePattern =
-  /^(?=.{1,253}$)(?!-)[a-z0-9-]{1,63}(?<!-)(\.(?!-)[a-z0-9-]{1,63}(?<!-))*\.?$/i;
-
-/** An IPv4 address or CIDR, or a DNS name resolved when the grant is applied. */
-export function parseDestinationHost(value: string):
-  | { kind: "address"; cidr: string }
-  | { kind: "name"; name: string }
-  | undefined {
-  const host = value.trim();
-  const [address, prefix, ...rest] = host.split("/");
-  if (address && isIPv4(address) && rest.length === 0) {
-    if (prefix === undefined) return { kind: "address", cidr: `${address}/32` };
-    const bits = Number(prefix);
-    if (/^\d{1,2}$/.test(prefix) && bits >= 0 && bits <= 32)
-      return { kind: "address", cidr: `${address}/${bits}` };
-    return undefined;
-  }
-  if (!host.includes("/") && !host.includes(":") && hostnamePattern.test(host))
-    return { kind: "name", name: host.toLowerCase().replace(/\.$/, "") };
-  return undefined;
-}
-
-export const egressDestinationSchema = z.object({
-  host: z.string().refine((value) => parseDestinationHost(value) !== undefined, {
-    message: "host must be an IPv4 address, an IPv4 CIDR or a DNS name",
-  }),
-  ports: z.array(z.number().int().min(1).max(65535)).max(15).optional(),
-  protocol: z.enum(["tcp", "udp", "any"]).optional(),
-});
-
-export const egressGrantSchema = z.object({
-  id: z.string().regex(/^[A-Za-z0-9_.:-]{1,100}$/),
-  destinations: z.array(egressDestinationSchema).min(1).max(MAX_DESTINATIONS),
-  expiresAt: z.iso.datetime(),
-  /** Also let the computer ask its DNS servers. Implied when a destination is a name. */
-  dns: z.boolean().optional(),
-});
-
-export const egressPolicySchema = z.object({
-  grants: z.array(egressGrantSchema).max(MAX_GRANTS),
-});
-
-export type EgressDestination = z.infer<typeof egressDestinationSchema>;
-export type EgressGrant = z.infer<typeof egressGrantSchema>;
 
 /** Addresses a name resolved to when its grant was applied. */
 export type ResolvedNames = ReadonlyMap<string, readonly string[]>;
@@ -100,7 +55,7 @@ export function policyNames(grants: readonly EgressGrant[]) {
   const names = new Set<string>();
   for (const grant of grants)
     for (const destination of grant.destinations) {
-      const parsed = parseDestinationHost(destination.host);
+      const parsed = parseEgressHost(destination.host);
       if (parsed?.kind === "name") names.add(parsed.name);
     }
   return [...names].sort();
@@ -152,7 +107,7 @@ export function computerChainRules(
     const addresses = new Set<string>();
     let usesNames = false;
     for (const destination of grant.destinations) {
-      const parsed = parseDestinationHost(destination.host);
+      const parsed = parseEgressHost(destination.host);
       if (!parsed) continue;
       const cidrs =
         parsed.kind === "address"
@@ -192,6 +147,10 @@ export function governedBaseRules(computerChains: readonly string[]) {
       .map((chain) => `-A ${GOVERNED_CHAIN} -i ${bridgeForComputerChain(chain)} -j ${chain}`),
     `-A ${GOVERNED_CHAIN} -i ${BRIDGE_PREFIX}+ -j DROP`,
     `-A ${GOVERNED_INPUT_CHAIN} -i ${BRIDGE_PREFIX}+ -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT`,
+    // The same grants open the host's own addresses: a service on the host is a destination too.
+    ...[...computerChains]
+      .sort()
+      .map((chain) => `-A ${GOVERNED_INPUT_CHAIN} -i ${bridgeForComputerChain(chain)} -j ${chain}`),
     `-A ${GOVERNED_INPUT_CHAIN} -i ${BRIDGE_PREFIX}+ -j DROP`,
     "COMMIT",
     "",

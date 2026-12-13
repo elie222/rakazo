@@ -1,4 +1,5 @@
 import type { AgentRunRequest } from "@rakazo/adapter-kit";
+import { CLUSTER_KIND } from "../../computers/cluster/cluster-sandbox.js";
 import type { MessageBlock } from "@rakazo/contracts";
 import { APP_USAGE_TODAY, disabledBuiltinToolSet } from "@rakazo/contracts";
 import {
@@ -856,6 +857,7 @@ export async function selectRunTools(
       followUpFromUser: sourceMessage?.role === "user",
       userComputer: userComputerShell,
       userComputerScreen,
+      governedEgress: bot.computer?.kind === CLUSTER_KIND,
       phoneAppUsage,
       emailInbox,
       emailClaimable: Boolean(deps.inboundEmailDomain) && !emailName && run.userId === bot.userId,

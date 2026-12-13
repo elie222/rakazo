@@ -1,5 +1,6 @@
 import { lookup } from "node:dns/promises";
 import { getLogger } from "@rakazo/logging";
+import type { EgressGrant } from "@rakazo/contracts";
 import type Docker from "dockerode";
 import { computerBridgeNameFor } from "./computer-spec.js";
 import { computerDns, docker } from "./context.js";
@@ -7,7 +8,6 @@ import { execContainerCommand } from "./exec.js";
 import {
   computerChainFor,
   computerChainRules,
-  type EgressGrant,
   GOVERNED_CHAIN,
   GOVERNED_INPUT_CHAIN,
   governedBaseRules,

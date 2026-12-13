@@ -82,6 +82,7 @@ const OUTSIDE_RUN_SAFE_BUILTIN_TOOLS = new Set([
 ]);
 
 const APPROVAL_REQUIRED_BUILTIN_TOOLS = new Set([
+  "request_egress",
   "create_calendar_event",
   "create_reminder",
   "complete_reminder",
@@ -109,6 +110,8 @@ const APPROVAL_REQUIRED_BUILTIN_TOOLS = new Set([
   "set_child_bot_model",
 ]);
 const EXPLICIT_APPROVAL_BUILTIN_TOOLS = new Set([
+  // Opens the computer's network: the owner sees the destinations and time, every time.
+  "request_egress",
   // Permanent: the owner sees the exact address before it is theirs for good.
   "claim_email_address",
   // Calls a stranger in the user's name: the owner sees who, why and what it may say, every time.

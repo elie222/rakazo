@@ -6,6 +6,7 @@ import type { AdminCommand, AdminContext, AdminResult } from "./admin-command.js
 import { billingAnalyticsBackfillCommand } from "./billing-analytics-backfill.js";
 import { billingCancelCommand, billingRefundCommand } from "./billing-commands.js";
 import { botWebhookKeyCommand } from "./bot-webhook-key.js";
+import { CLUSTER_COMMANDS } from "./cluster-commands.js";
 import { computerDeleteCommand } from "./computer-delete.js";
 import {
   messagingEnableCommand,
@@ -32,6 +33,7 @@ export const ADMIN_COMMANDS: readonly AdminCommand[] = [
   billingCancelCommand,
   billingRefundCommand,
   botWebhookKeyCommand,
+  ...CLUSTER_COMMANDS,
   computerDeleteCommand,
   messagingEnableCommand,
   messagingPauseCommand,

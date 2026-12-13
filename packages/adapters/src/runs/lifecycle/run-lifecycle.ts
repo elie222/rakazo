@@ -31,6 +31,7 @@ import {
   scheduleComputerSleep,
   sleepDeferReason,
 } from "../../computers/computer-idle.js";
+import { closeRunEgress } from "../../computers/cluster/cluster.js";
 import type { ComputerExecutionLease } from "../../computers/computer-lifecycle.js";
 import {
   ComputerBusyError,
@@ -649,6 +650,7 @@ export async function finishRunAttempt(
   // this reads then only repeats that.
   if (await runEndedForThisWorker(deps.prisma, { runId, leaseOwner: workerId })) {
     endRunConnectorState(runId);
+    await bestEffort("close the run's computer egress", closeRunEgress(deps, runId));
   }
   if (!lease.retainComputer) {
     if (computerUse.screenRelease) {

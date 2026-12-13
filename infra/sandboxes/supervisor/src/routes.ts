@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { mkdir } from "node:fs/promises";
 import path from "node:path";
+import { EgressPolicySchema } from "@rakazo/contracts";
 import { boundedSandboxCommandTimeoutMs } from "@rakazo/core/node/sandbox-command";
 import { getLogger } from "@rakazo/logging";
 import { requestLogging } from "@rakazo/logging/hono";
@@ -68,7 +69,6 @@ import {
   removeComputerEgress,
   setComputerEgress,
 } from "./governed-egress.js";
-import { egressPolicySchema } from "./governed-egress-rules.js";
 import { assertComputerHomeWritable } from "./home-ownership.js";
 import {
   assertBotHomePath,
@@ -156,7 +156,10 @@ app.use("*", async (c, next) => {
   await next();
 });
 
-app.get("/health", (c) => c.json({ ok: true, image: COMPUTER_IMAGE }));
+/** Changes on every start, so a control plane can tell this process restarted and resend state. */
+const BOOT_ID = randomUUID();
+
+app.get("/health", (c) => c.json({ ok: true, image: COMPUTER_IMAGE, bootId: BOOT_ID }));
 app.get("/diagnostics/egress", (c) => c.text(computerEgressReport()));
 
 app.use("/computers", limitSupervisorRequestBody);
@@ -1204,7 +1207,7 @@ app.put("/computers/:id/egress", async (c) => {
     return c.json({ error: "egress is not governed on this host" }, 409);
   try {
     if (!botId) throw new ComputerIdentityError("missing computer identity");
-    const { grants } = egressPolicySchema.parse(await c.req.json());
+    const { grants } = EgressPolicySchema.parse(await c.req.json());
     await managedContainer(id, botId, spaceId);
     return c.json(await setComputerEgress(botId, grants));
   } catch (error) {

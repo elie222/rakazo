@@ -1,0 +1,399 @@
+import type { ComputerRef } from "@rakazo/adapter-kit";
+import { createAdapterContext } from "@rakazo/adapter-kit";
+import type { EgressDestination } from "@rakazo/contracts";
+import { EgressDestinationSchema, isEgressIpv4 } from "@rakazo/contracts";
+import { ACTIVE_RUN_STATUSES, ClientError } from "@rakazo/core";
+import type { Computer, ComputerEgressGrant, PrismaClient, SandboxHost } from "@rakazo/db";
+import { runAsSystem } from "@rakazo/db";
+import { getLogger } from "@rakazo/logging";
+import { z } from "zod";
+import { toComputerRef } from "../screens/computer-support.js";
+import { recordClusterEvent } from "./cluster-events.js";
+import { CLUSTER_KIND } from "./cluster-sandbox.js";
+import type { SandboxHostClients } from "./sandbox-hosts.js";
+
+/**
+ * Governed egress for computers on sandbox hosts. Grants are rows here; the host enforces the
+ * live ones, each until its expiry. Every change resends the computer's whole set, so a host
+ * that restarted or missed a change converges on the next one.
+ */
+
+export const MIN_EGRESS_TTL_SECONDS = 10;
+export const MAX_EGRESS_TTL_SECONDS = 24 * 60 * 60;
+
+export type EgressGrantSource = "operator" | "baseline" | "approval";
+
+export interface ComputerEgressDeps {
+  prisma: PrismaClient;
+  hosts: SandboxHostClients;
+}
+
+type PlacedComputer = Computer & { host: SandboxHost | null };
+
+const destinationsSchema = z.array(EgressDestinationSchema).min(1).max(64);
+
+export function parseEgressDestinations(value: unknown): EgressDestination[] {
+  const parsed = destinationsSchema.safeParse(value);
+  if (!parsed.success)
+    throw new ClientError(
+      "BAD_REQUEST",
+      "Destinations are IPv4 addresses, IPv4 CIDRs or DNS names, with optional ports.",
+    );
+  return parsed.data;
+}
+
+/** "host", "host:443", "host:80,443" or "10.0.0.0/8:22" → a destination. */
+export function parseEgressDestination(value: string): EgressDestination {
+  const match = /^(.+?)(?::(\d+(?:,\d+)*))?$/.exec(value.trim());
+  const host = match?.[1] ?? value;
+  const ports = match?.[2]?.split(",").map(Number);
+  return parseEgressDestinations([{ host, ...(ports ? { ports } : {}) }])[0]!;
+}
+
+function clampTtl(ttlSeconds: number) {
+  if (!Number.isFinite(ttlSeconds) || ttlSeconds < MIN_EGRESS_TTL_SECONDS)
+    throw new ClientError("BAD_REQUEST", `A grant lasts at least ${MIN_EGRESS_TTL_SECONDS}s.`);
+  return Math.min(Math.floor(ttlSeconds), MAX_EGRESS_TTL_SECONDS);
+}
+
+async function loadPlaced(prisma: PrismaClient, computerId: string): Promise<PlacedComputer> {
+  const computer = await runAsSystem("load a governed computer", () =>
+    prisma.computer.findUnique({ where: { id: computerId }, include: { host: true } }),
+  );
+  if (!computer) throw new ClientError("NOT_FOUND", "No such computer.");
+  if (computer.kind !== CLUSTER_KIND || !computer.host)
+    throw new ClientError("CONFLICT", "Egress is governed only on computers placed on a host.");
+  return computer;
+}
+
+/** The bot a placed computer serves: its own dedicated one. */
+async function servedBot(prisma: PrismaClient, computer: Computer) {
+  const bot = await runAsSystem("find a computer's bot", () =>
+    prisma.bot.findFirst({ where: { computerId: computer.id }, select: { id: true } }),
+  );
+  return bot?.id ?? null;
+}
+
+function liveGrantsWhere(computerId: string, now = new Date()) {
+  return { computerId, revokedAt: null, expiresAt: { gt: now } };
+}
+
+function systemContext(computer: Computer, operation: string) {
+  return createAdapterContext({ userId: computer.userId, spaceId: computer.spaceId }, "", operation);
+}
+
+/**
+ * Sends the computer's live grants to its host. A computer that has never started has nothing to
+ * send them to yet: its host's default is no egress, and the start sends them.
+ */
+export async function syncComputerEgress(
+  deps: ComputerEgressDeps,
+  computerId: string,
+  /** The machine just started, before its row records it. */
+  started?: ComputerRef,
+) {
+  const computer = await loadPlaced(deps.prisma, computerId);
+  const ref = started ?? (computer.providerRef ? toComputerRef(computer) : undefined);
+  if (!ref) return undefined;
+  const grants = await runAsSystem("read live egress grants", () =>
+    deps.prisma.computerEgressGrant.findMany({
+      where: liveGrantsWhere(computer.id),
+      orderBy: { createdAt: "asc" },
+    }),
+  );
+  const provider = await deps.hosts.forHost(computer.host!);
+  return provider.setEgress(
+    ref,
+    grants.map((grant) => ({
+      id: grant.id,
+      destinations: grant.destinations as EgressDestination[],
+      expiresAt: grant.expiresAt.toISOString(),
+      ...(grant.dns ? { dns: true } : {}),
+    })),
+    systemContext(computer, "computer.egress.sync"),
+  );
+}
+
+export interface AllowEgressInput {
+  computerId: string;
+  destinations: EgressDestination[];
+  ttlSeconds: number;
+  source: EgressGrantSource;
+  actor: string;
+  reason?: string;
+  dns?: boolean;
+  runId?: string;
+  /** The approved action this opening carries out; at most one grant per approval. */
+  effectId?: string;
+}
+
+/**
+ * Opens destinations for a computer until the TTL runs out. With an effect id, a second call for
+ * the same approval returns the first grant and opens nothing new.
+ */
+export async function allowComputerEgress(
+  deps: ComputerEgressDeps,
+  input: AllowEgressInput,
+): Promise<{ grant: ComputerEgressGrant; created: boolean }> {
+  const destinations = parseEgressDestinations(input.destinations);
+  const ttl = clampTtl(input.ttlSeconds);
+  const computer = await loadPlaced(deps.prisma, input.computerId);
+  const { grant, created } = await runAsSystem("open computer egress", async () => {
+    if (input.effectId) {
+      const existing = await deps.prisma.computerEgressGrant.findUnique({
+        where: { effectId: input.effectId },
+      });
+      if (existing) return { grant: existing, created: false };
+    }
+    try {
+      const grant = await deps.prisma.computerEgressGrant.create({
+        data: {
+          computerId: computer.id,
+          destinations,
+          dns: input.dns ?? false,
+          expiresAt: new Date(Date.now() + ttl * 1000),
+          source: input.source,
+          effectId: input.effectId ?? null,
+          runId: input.runId ?? null,
+          actor: input.actor,
+          reason: input.reason ?? null,
+        },
+      });
+      return { grant, created: true };
+    } catch (error) {
+      // A concurrent call for the same approval created it first.
+      if (input.effectId && (error as { code?: string })?.code === "P2002") {
+        const existing = await deps.prisma.computerEgressGrant.findUniqueOrThrow({
+          where: { effectId: input.effectId },
+        });
+        return { grant: existing, created: false };
+      }
+      throw error;
+    }
+  });
+  if (!created) return { grant, created };
+  const botId = await servedBot(deps.prisma, computer);
+  try {
+    const applied = await syncComputerEgress(deps, computer.id);
+    await recordClusterEvent(deps.prisma, {
+      action: "egress.allowed",
+      hostName: computer.host!.name,
+      botId,
+      computerId: computer.id,
+      egressIp: computer.egressIp,
+      destinations,
+      actor: input.actor,
+      runId: input.runId,
+      detail: {
+        grantId: grant.id,
+        source: input.source,
+        expiresAt: grant.expiresAt.toISOString(),
+        reason: input.reason,
+        applied: applied ? applied.grants.find((entry) => entry.id === grant.id) : "on next start",
+      },
+    });
+  } catch (error) {
+    // Not enforced, so not open: take the grant back rather than leave a row the host lacks.
+    await runAsSystem("withdraw an egress grant the host refused", () =>
+      deps.prisma.computerEgressGrant.update({
+        where: { id: grant.id },
+        data: { revokedAt: new Date() },
+      }),
+    );
+    await recordClusterEvent(deps.prisma, {
+      action: "egress.refused",
+      hostName: computer.host!.name,
+      botId,
+      computerId: computer.id,
+      destinations,
+      actor: input.actor,
+      runId: input.runId,
+      detail: { grantId: grant.id, error: error instanceof Error ? error.message : String(error) },
+    });
+    throw error;
+  }
+  return { grant, created };
+}
+
+/**
+ * Closes grants now: one by id, every grant a run opened, or all of the computer's. The host
+ * stops forwarding at once, including connections already open.
+ */
+export async function revokeComputerEgress(
+  deps: ComputerEgressDeps,
+  input: { computerId: string; grantId?: string; runId?: string; actor: string; reason?: string },
+) {
+  const computer = await loadPlaced(deps.prisma, input.computerId);
+  const now = new Date();
+  const closing = await runAsSystem("close computer egress", async () => {
+    const where = {
+      ...liveGrantsWhere(computer.id, now),
+      ...(input.grantId ? { id: input.grantId } : {}),
+      ...(input.runId ? { runId: input.runId } : {}),
+    };
+    const grants = await deps.prisma.computerEgressGrant.findMany({ where });
+    if (grants.length) {
+      await deps.prisma.computerEgressGrant.updateMany({
+        where: { id: { in: grants.map((grant) => grant.id) }, revokedAt: null },
+        data: { revokedAt: now },
+      });
+    }
+    return grants;
+  });
+  // Sent even when nothing was live here, so a host holding stale rules is brought back.
+  await syncComputerEgress(deps, computer.id);
+  if (closing.length) {
+    await recordClusterEvent(deps.prisma, {
+      action: "egress.revoked",
+      hostName: computer.host!.name,
+      botId: await servedBot(deps.prisma, computer),
+      computerId: computer.id,
+      egressIp: computer.egressIp,
+      destinations: closing.flatMap((grant) => grant.destinations as EgressDestination[]),
+      actor: input.actor,
+      runId: input.runId,
+      detail: { grantIds: closing.map((grant) => grant.id), reason: input.reason },
+    });
+  }
+  return closing.length;
+}
+
+/**
+ * Closes the live grants of runs that have ended: one run's when it finishes, or, from the
+ * sweeper, any whose run ended without closing them. A run still going keeps its grants.
+ */
+export async function revokeEndedRunEgress(deps: ComputerEgressDeps, runId?: string) {
+  const open = await runAsSystem("find egress ended runs opened", () =>
+    deps.prisma.computerEgressGrant.findMany({
+      where: {
+        ...(runId ? { runId } : { runId: { not: null } }),
+        revokedAt: null,
+        expiresAt: { gt: new Date() },
+      },
+      distinct: ["computerId", "runId"],
+      select: { computerId: true, runId: true },
+      take: 500,
+    }),
+  );
+  const runIds = [...new Set(open.map((grant) => grant.runId!))];
+  const active = await runAsSystem("check which runs are still going", () =>
+    deps.prisma.run.findMany({
+      where: { id: { in: runIds }, status: { in: [...ACTIVE_RUN_STATUSES] } },
+      select: { id: true },
+    }),
+  );
+  const going = new Set(active.map((run) => run.id));
+  for (const { computerId, runId } of open.filter((grant) => !going.has(grant.runId!))) {
+    await revokeComputerEgress(deps, {
+      computerId,
+      runId: runId ?? undefined,
+      actor: "system:run-ended",
+      reason: "the run that opened it ended",
+    });
+  }
+}
+
+/**
+ * Records grants whose time ran out. The host's kernel already stopped them at that instant;
+ * this only notes it and clears the host's dead rules.
+ */
+export async function noteExpiredEgress(deps: ComputerEgressDeps) {
+  const now = new Date();
+  const expired = await runAsSystem("find expired egress grants", () =>
+    deps.prisma.computerEgressGrant.findMany({
+      where: { revokedAt: null, expiresAt: { lte: now } },
+      include: { computer: { include: { host: true } } },
+      take: 500,
+    }),
+  );
+  for (const grant of expired) {
+    const marked = await runAsSystem("note an expired egress grant", () =>
+      deps.prisma.computerEgressGrant.updateMany({
+        where: { id: grant.id, revokedAt: null },
+        data: { revokedAt: grant.expiresAt },
+      }),
+    );
+    if (marked.count !== 1) continue;
+    await recordClusterEvent(deps.prisma, {
+      action: "egress.expired",
+      hostName: grant.computer.host?.name,
+      botId: await servedBot(deps.prisma, grant.computer),
+      computerId: grant.computerId,
+      egressIp: grant.computer.egressIp,
+      destinations: grant.destinations,
+      runId: grant.runId,
+      actor: "system:expiry",
+      detail: { grantId: grant.id, expiresAt: grant.expiresAt.toISOString() },
+    });
+  }
+  const computers = [...new Set(expired.map((grant) => grant.computerId))];
+  for (const computerId of computers) {
+    await syncComputerEgress(deps, computerId).catch((error) =>
+      getLogger().warn("cluster.egress_resync_failed", { "computer.id": computerId, error }),
+    );
+  }
+  return expired.length;
+}
+
+/**
+ * Has the computer fetch an IP-echo service and records the address it was seen from. The echo
+ * service must already be reachable: a computer with no egress has no way to ask.
+ */
+export async function observeComputerEgressIp(
+  deps: ComputerEgressDeps,
+  input: { computerId: string; echoUrl: string; actor: string },
+) {
+  const url = new URL(input.echoUrl);
+  if (url.protocol !== "http:" && url.protocol !== "https:")
+    throw new ClientError("BAD_REQUEST", "The echo URL must use http or https.");
+  const computer = await loadPlaced(deps.prisma, input.computerId);
+  if (!computer.providerRef) throw new ClientError("CONFLICT", "The computer has not started.");
+  const provider = await deps.hosts.forHost(computer.host!);
+  let stdout = "";
+  let exit = -1;
+  for await (const event of provider.execute(
+    toComputerRef(computer),
+    { argv: ["curl", "-fsS", "-m", "10", url.toString()], timeoutMs: 20_000 },
+    systemContext(computer, "computer.egress.observe"),
+  )) {
+    if (event.type === "stdout") stdout += event.data;
+    if (event.type === "exit") exit = event.code;
+  }
+  const address = stdout.trim().split(/\s+/)[0] ?? "";
+  if (exit !== 0 || !isEgressIpv4(address))
+    throw new ClientError("SERVICE_UNAVAILABLE", "The computer could not reach the echo service.");
+  const at = new Date();
+  await runAsSystem("record a computer's egress address", () =>
+    deps.prisma.computer.update({
+      where: { id: computer.id },
+      data: { egressIp: address, egressIpAt: at },
+    }),
+  );
+  await recordClusterEvent(deps.prisma, {
+    action: "egress.observed",
+    hostName: computer.host!.name,
+    botId: await servedBot(deps.prisma, computer),
+    computerId: computer.id,
+    egressIp: address,
+    actor: input.actor,
+    detail: { echoUrl: url.toString(), previous: computer.egressIp },
+  });
+  return address;
+}
+
+/** The computer's grants as recorded, and the rules its host enforces now. */
+export async function readComputerEgress(deps: ComputerEgressDeps, computerId: string) {
+  const computer = await loadPlaced(deps.prisma, computerId);
+  const grants = await runAsSystem("read egress grants", () =>
+    deps.prisma.computerEgressGrant.findMany({
+      where: liveGrantsWhere(computer.id),
+      orderBy: { createdAt: "asc" },
+    }),
+  );
+  const enforced = computer.providerRef
+    ? await (await deps.hosts.forHost(computer.host!))
+        .readEgress(toComputerRef(computer), systemContext(computer, "computer.egress.read"))
+        .catch((error) => ({ error: error instanceof Error ? error.message : String(error) }))
+    : undefined;
+  return { computer, grants, enforced };
+}

@@ -918,6 +918,9 @@ importers:
       '@hono/node-server':
         specifier: 2.1.11
         version: 2.1.11(hono@4.13.24)
+      '@rakazo/contracts':
+        specifier: workspace:*
+        version: link:../../../packages/contracts
       '@rakazo/core':
         specifier: workspace:*
         version: link:../../../packages/core

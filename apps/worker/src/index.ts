@@ -33,6 +33,8 @@ import {
   createRunReconciler,
   createRunRuntime,
   createRunSandbox,
+  sandboxHostsOf,
+  startClusterSweeper,
   createTicketChangeNotifier,
   drainRuns,
   emailProviderConfigFromEnv,
@@ -157,6 +159,12 @@ async function main() {
     unreferencedMachines: machineCleanupRecords(jobs),
     remoteDiskHome: home instanceof RemoteDiskAgentHomeStore ? home : undefined,
   });
+  // Sandbox hosts' health, and egress grants that expired or whose run ended.
+  const sandboxHosts = sandboxHostsOf(sandbox);
+  const stopClusterSweeper = sandboxHosts
+    ? startClusterSweeper({ prisma, hosts: sandboxHosts })
+    : undefined;
+  shutdown.signal.addEventListener("abort", () => stopClusterSweeper?.(), { once: true });
   const { messaging, installations: messagingInstallations } = configuredMessaging({
     prisma,
     secrets,

@@ -1,0 +1,197 @@
+import type { SandboxProvider } from "@rakazo/adapter-kit";
+import { createAdapterContext } from "@rakazo/adapter-kit";
+import { ACTIVE_RUN_STATUSES, ClientError, computerUsingRuns, stoppedComputer } from "@rakazo/core";
+import type { Computer, PrismaClient } from "@rakazo/db";
+import { computerScopeKey, ensureComputerRecord, runAsSystem } from "@rakazo/db";
+import { toComputerRef } from "../screens/computer-support.js";
+import { recordClusterEvent } from "./cluster-events.js";
+import { CLUSTER_KIND } from "./cluster-sandbox.js";
+import type { SandboxHostClients } from "./sandbox-hosts.js";
+import { findSandboxHost } from "./sandbox-hosts.js";
+
+/**
+ * Placement: pinning a bot's own computer to a sandbox host. The bot gets a dedicated computer
+ * (it never waits on another bot's lease), started on that host the next time it is needed.
+ * Moving a bot to another host deletes its computer on the old one, home included: homes stay
+ * on their host and are not copied between hosts.
+ */
+
+export interface PlacementDeps {
+  prisma: PrismaClient;
+  sandbox: SandboxProvider;
+  hosts: SandboxHostClients;
+}
+
+async function assertIdle(prisma: PrismaClient, botId: string) {
+  const active = await prisma.run.findFirst({
+    where: { botId, status: { in: [...ACTIVE_RUN_STATUSES] }, ...computerUsingRuns() },
+    select: { id: true },
+  });
+  if (active) throw new ClientError("CONFLICT", "The bot is working; stop it first.");
+}
+
+/** Deletes a computer's machine wherever it runs now, so it can start afresh elsewhere. */
+async function releaseMachine(deps: PlacementDeps, computer: Computer) {
+  if (!computer.providerRef) return;
+  const context = createAdapterContext(
+    { userId: computer.userId, spaceId: computer.spaceId },
+    "",
+    "computer.placement",
+  );
+  await deps.sandbox.destroy(toComputerRef(computer), context);
+}
+
+export async function placeBot(
+  deps: PlacementDeps,
+  input: { botId: string; hostName: string; actor: string },
+) {
+  return runAsSystem("an operator places a bot on a sandbox host", async () => {
+    const host = await findSandboxHost(deps.prisma, input.hostName);
+    const bot = await deps.prisma.bot.findUnique({
+      where: { id: input.botId },
+      include: { computer: true },
+    });
+    if (!bot) throw new ClientError("NOT_FOUND", "No such bot.");
+    const current = bot.computer;
+    if (current?.scope === "dedicated" && current.kind === CLUSTER_KIND && current.hostId === host.id)
+      return { computerId: current.id, changed: false };
+    await assertIdle(deps.prisma, bot.id);
+
+    // The bot's own computer: the one it has, or the one a dedicated bot of its key would get.
+    const own =
+      current?.scope === "dedicated"
+        ? current
+        : await deps.prisma.computer.findUnique({
+            where: {
+              scopeKey: computerScopeKey({
+                mode: "dedicated",
+                spaceId: bot.spaceId,
+                userId: bot.userId,
+                botId: bot.id,
+              }),
+            },
+          });
+    const previousHost = own?.hostId
+      ? await deps.prisma.sandboxHost.findUnique({ where: { id: own.hostId } })
+      : null;
+    if (own) await releaseMachine(deps, own);
+    const computer = await deps.prisma.$transaction(async (tx) => {
+      const record =
+        own ??
+        (await ensureComputerRecord(tx, {
+          mode: "dedicated",
+          spaceId: bot.spaceId,
+          userId: bot.userId,
+          botId: bot.id,
+          kind: CLUSTER_KIND,
+        }));
+      const placed = await tx.computer.update({
+        where: { id: record.id },
+        data: {
+          ...stoppedComputer({ machine: "gone", control: "release" }),
+          kind: CLUSTER_KIND,
+          hostId: host.id,
+          screenUrl: null,
+          screenGeneration: { increment: 1 },
+          egressIp: null,
+          egressIpAt: null,
+        },
+      });
+      // Grants were for the old machine and its network identity.
+      await tx.computerEgressGrant.updateMany({
+        where: { computerId: record.id, revokedAt: null },
+        data: { revokedAt: new Date() },
+      });
+      await tx.bot.update({ where: { id: bot.id }, data: { computerId: placed.id } });
+      return placed;
+    });
+    await recordClusterEvent(deps.prisma, {
+      action: previousHost ? "placement.moved" : "placement.set",
+      hostName: host.name,
+      botId: bot.id,
+      computerId: computer.id,
+      actor: input.actor,
+      detail: {
+        from: previousHost?.name ?? (current ? `${current.scope}:${current.kind}` : null),
+      },
+    });
+    return { computerId: computer.id, changed: true };
+  });
+}
+
+export type PlacementState = "running" | "stopped" | "booting" | "unavailable" | string;
+
+export interface PlacementView {
+  botId: string;
+  botName: string;
+  host: string;
+  hostStatus: string;
+  computerId: string;
+  providerRef: string | null;
+  /** The row's state, or `unavailable` while its host is down; with `live`, what the host says. */
+  state: PlacementState;
+  egressIp: string | null;
+  egressIpAt: Date | null;
+  liveGrants: number;
+}
+
+/** Every placed bot: agent → host → computer → state → egress address. */
+export async function listPlacements(
+  deps: Pick<PlacementDeps, "prisma" | "hosts">,
+  options: { live?: boolean } = {},
+): Promise<PlacementView[]> {
+  const computers = await runAsSystem("list placed computers", () =>
+    deps.prisma.computer.findMany({
+      where: { kind: CLUSTER_KIND, hostId: { not: null } },
+      include: {
+        host: true,
+        bots: { select: { id: true, name: true } },
+        _count: {
+          select: { egressGrants: { where: { revokedAt: null, expiresAt: { gt: new Date() } } } },
+        },
+      },
+      orderBy: { createdAt: "asc" },
+    }),
+  );
+  return Promise.all(
+    computers.map(async (computer) => {
+      const bot = computer.bots[0];
+      let state: PlacementState = computer.host!.status === "unavailable" ? "unavailable" : computer.state;
+      if (options.live && state !== "unavailable" && computer.providerRef) {
+        const provider = await deps.hosts.forHost(computer.host!);
+        const context = createAdapterContext(
+          { userId: computer.userId, spaceId: computer.spaceId },
+          "",
+          "cluster.status",
+        );
+        state = await provider
+          .isRunning(toComputerRef(computer), context)
+          .then((running) => (running ? "running" : "stopped"))
+          .catch(() => "unavailable");
+      }
+      return {
+        botId: bot?.id ?? "",
+        botName: bot?.name ?? "",
+        host: computer.host!.name,
+        hostStatus: computer.host!.status,
+        computerId: computer.id,
+        providerRef: computer.providerRef,
+        state,
+        egressIp: computer.egressIp,
+        egressIpAt: computer.egressIpAt,
+        liveGrants: computer._count.egressGrants,
+      };
+    }),
+  );
+}
+
+/** The placed computer a bot uses. */
+export async function placedComputerOf(prisma: PrismaClient, botId: string) {
+  const bot = await runAsSystem("find a bot's placed computer", () =>
+    prisma.bot.findUnique({ where: { id: botId }, include: { computer: true } }),
+  );
+  if (!bot) throw new ClientError("NOT_FOUND", "No such bot.");
+  if (bot.computer?.kind !== CLUSTER_KIND || !bot.computer.hostId)
+    throw new ClientError("CONFLICT", "The bot is not placed on a sandbox host.");
+  return bot.computer;
+}

@@ -259,6 +259,8 @@ export function selectBuiltinToolsForRun(options: {
   followUpFromUser?: boolean;
   /** The person who started this run has their desktop connected (see userComputerOwner). */
   userComputer?: boolean;
+  /** The bot's computer is on a sandbox host and reaches only destinations it is granted. */
+  governedEgress?: boolean;
   /** Their connected desktop can look at and drive its apps. */
   userComputerScreen?: boolean;
   /** One of their paired phones lets bots read its app usage. */
@@ -351,6 +353,7 @@ export function selectBuiltinToolsForRun(options: {
       (emailMailbox || !EMAIL_INBOX_TOOL_NAMES.has(tool.name)) &&
       ((emailMailbox && options.emailSend) || tool.name !== "send_email") &&
       (emailClaimOffered || tool.name !== "claim_email_address") &&
+      (options.governedEgress || tool.name !== "request_egress") &&
       (options.userComputer || tool.name !== "user_computer_shell") &&
       (options.userComputer || options.userComputerScreen || tool.name !== "user_computer_list") &&
       (options.userComputerScreen || !USER_COMPUTER_SCREEN_TOOLS.has(tool.name)) &&

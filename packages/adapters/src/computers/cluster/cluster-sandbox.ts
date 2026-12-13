@@ -1,0 +1,309 @@
+import type {
+  AdapterContext,
+  CommandRequest,
+  ComputerActionRequest,
+  ComputerInput,
+  ComputerRef,
+  ControlLeaseRef,
+  PortableFile,
+  ProcessEvent,
+  SandboxDestroyOptions,
+  SandboxProvider,
+  ScreenRequest,
+  TerminalRequest,
+  WorkspaceDirectoryRequest,
+  WorkspaceExportLimits,
+} from "@rakazo/adapter-kit";
+import { SandboxUnavailableError } from "@rakazo/adapter-kit";
+import type { PrismaClient } from "@rakazo/db";
+import { runAsSystem } from "@rakazo/db";
+import type { DockerSandboxProvider } from "../../providers/computer/docker/docker-sandbox.js";
+
+import type { SandboxHostClients } from "./sandbox-hosts.js";
+
+export const CLUSTER_KIND = "cluster";
+
+/** Called after a pinned computer's machine changes on its host, to apply egress and log it. */
+export interface ClusterLifecycleHooks {
+  started?(homeKey: string, ref: ComputerRef): Promise<void>;
+  stopped?(homeKey: string, action: "stopped" | "destroyed"): Promise<void>;
+}
+
+/**
+ * Sends each computer pinned to a sandbox host (kind "cluster") to that host's supervisor, and
+ * every other computer to the deployment's own sandbox. A computer is pinned when its row names a
+ * host; which one is read from its home key, the only name a provision request carries.
+ */
+export class ClusterSandbox implements SandboxProvider {
+  readonly pageBrowser: NonNullable<SandboxProvider["pageBrowser"]>;
+  readonly configureBrowserEgress: NonNullable<SandboxProvider["configureBrowserEgress"]>;
+
+  constructor(
+    private readonly inner: SandboxProvider,
+    private readonly prisma: PrismaClient,
+    readonly hosts: SandboxHostClients,
+    private readonly hooks: ClusterLifecycleHooks = {},
+  ) {
+    this.pageBrowser = async (computer, request, context) => {
+      const provider = await this.route(computer);
+      return provider.pageBrowser
+        ? provider.pageBrowser(computer, request, context)
+        : {
+            ok: false,
+            uncertain: false,
+            fallback: "computer_act",
+            error: "Page browser is unavailable on this computer.",
+          };
+    };
+    this.configureBrowserEgress = async (computer, route, context) =>
+      (await (await this.route(computer)).configureBrowserEgress?.(computer, route, context)) ??
+      false;
+  }
+
+  /** The host a home key's computer is pinned to, if any. */
+  private async placement(homeKey: string) {
+    const computer = await runAsSystem("route a computer to its sandbox host", () =>
+      this.prisma.computer.findUnique({
+        where: { homeKey },
+        select: { hostId: true, host: true },
+      }),
+    );
+    return computer?.host ?? undefined;
+  }
+
+  /** The host's supervisor client for a pinned computer; an unreachable host fails like one. */
+  async hostProvider(homeKey: string): Promise<DockerSandboxProvider> {
+    const host = await this.placement(homeKey);
+    if (!host) throw new Error("This computer is not placed on a sandbox host.");
+    if (host.status === "unavailable")
+      throw new SandboxUnavailableError({ cause: new Error(`sandbox host ${host.name} is down`) });
+    return this.hosts.forHost(host);
+  }
+
+  private async route(computer: Pick<ComputerRef, "kind" | "botId">): Promise<SandboxProvider> {
+    return computer.kind === CLUSTER_KIND ? this.hostProvider(computer.botId) : this.inner;
+  }
+
+  ownsReference(computer: Pick<ComputerRef, "kind" | "providerRef">) {
+    return computer.kind === CLUSTER_KIND || (this.inner.ownsReference?.(computer) ?? true);
+  }
+
+  billsWhileRunning(computer: Pick<ComputerRef, "kind">) {
+    return computer.kind !== CLUSTER_KIND && (this.inner.billsWhileRunning?.(computer) ?? false);
+  }
+
+  async keepsHome(computer: ComputerRef) {
+    if (computer.kind === CLUSTER_KIND) return true;
+    return (await this.inner.keepsHome?.(computer)) ?? false;
+  }
+
+  describe() {
+    return this.inner.describe();
+  }
+
+  async provisionKind(homeKey?: string) {
+    if (homeKey && (await this.placement(homeKey))) return CLUSTER_KIND;
+    return (await this.inner.provisionKind?.(homeKey)) ?? this.inner.describe().id;
+  }
+
+  async ownConnection(homeKey: string) {
+    if (await this.placement(homeKey)) return false;
+    return (await this.inner.ownConnection?.(homeKey)) ?? false;
+  }
+
+  async provision(request: Parameters<SandboxProvider["provision"]>[0], context: AdapterContext) {
+    if (!(await this.placement(request.botId))) return this.inner.provision(request, context);
+    const provider: SandboxProvider = await this.hostProvider(request.botId);
+    const ref = await provider.provision(
+      {
+        ...request,
+        providerRef: request.providerKind === CLUSTER_KIND ? request.providerRef : undefined,
+      },
+      context,
+    );
+    // The host started it with no egress; its grants follow before anyone uses it.
+    await this.hooks.started?.(request.botId, ref);
+    return ref;
+  }
+
+  async isRunning(computer: ComputerRef, context: AdapterContext) {
+    const provider = await this.route(computer);
+    return (await provider.isRunning?.(computer, context)) ?? false;
+  }
+
+  async isStopped(computer: ComputerRef, context: AdapterContext) {
+    const provider = await this.route(computer);
+    return (await provider.isStopped?.(computer, context)) ?? false;
+  }
+
+  async hasMountedHome(computer: ComputerRef, context: AdapterContext) {
+    if (computer.kind === CLUSTER_KIND) return false;
+    return (await this.inner.hasMountedHome?.(computer, context)) ?? false;
+  }
+
+  async workspaceDirectories(
+    computer: ComputerRef,
+    request: WorkspaceDirectoryRequest,
+    context: AdapterContext,
+  ) {
+    const provider = await this.route(computer);
+    if (!provider.workspaceDirectories) throw new Error("Workspace directories are unsupported.");
+    return provider.workspaceDirectories(computer, request, context);
+  }
+
+  async environment(computer: ComputerRef, context: AdapterContext) {
+    return (await this.route(computer)).environment?.(computer, context);
+  }
+
+  async prepare(computer: ComputerRef, context: AdapterContext) {
+    return (await this.route(computer)).prepare(computer, context);
+  }
+
+  async *execute(
+    computer: ComputerRef,
+    request: CommandRequest,
+    context: AdapterContext,
+  ): AsyncIterable<ProcessEvent> {
+    yield* (await this.route(computer)).execute(computer, request, context);
+  }
+
+  async cancelRunWork(
+    computer: ComputerRef,
+    computerId: string,
+    runId: string,
+    context: AdapterContext,
+  ) {
+    await (await this.route(computer)).cancelRunWork?.(computer, computerId, runId, context);
+  }
+
+  async inspectBackgroundWork(computer: ComputerRef, markerId: string, context: AdapterContext) {
+    const provider = await this.route(computer);
+    return (await provider.inspectBackgroundWork?.(computer, markerId, context)) ?? "unknown";
+  }
+
+  async connectScreen(computer: ComputerRef, request: ScreenRequest, context: AdapterContext) {
+    return (await this.route(computer)).connectScreen(computer, request, context);
+  }
+
+  async connectTerminal(computer: ComputerRef, request: TerminalRequest, context: AdapterContext) {
+    const provider = await this.route(computer);
+    if (!provider.connectTerminal) throw new Error("This computer has no terminal.");
+    return provider.connectTerminal(computer, request, context);
+  }
+
+  async setScreenControl(
+    computer: ComputerRef,
+    interactive: boolean,
+    context: AdapterContext,
+    controlToken?: string,
+  ) {
+    await (await this.route(computer)).setScreenControl?.(
+      computer,
+      interactive,
+      context,
+      controlToken,
+    );
+  }
+
+  async sendInput(
+    computer: ComputerRef,
+    input: ComputerInput,
+    lease: ControlLeaseRef,
+    context: AdapterContext,
+  ) {
+    return (await this.route(computer)).sendInput(computer, input, lease, context);
+  }
+
+  async observe(computer: ComputerRef, context: AdapterContext) {
+    return (await this.route(computer)).observe(computer, context);
+  }
+
+  async act(computer: ComputerRef, request: ComputerActionRequest, context: AdapterContext) {
+    return (await this.route(computer)).act(computer, request, context);
+  }
+
+  async listFiles(computer: ComputerRef, path: string, context: AdapterContext) {
+    return (await this.route(computer)).listFiles(computer, path, context);
+  }
+
+  async listStoppedFiles(
+    computer: ComputerRef,
+    path: string,
+    context: AdapterContext,
+    options?: { savedAt?: Date },
+  ) {
+    return (await this.route(computer)).listStoppedFiles?.(computer, path, context, options);
+  }
+
+  async readFile(
+    computer: ComputerRef,
+    path: string,
+    context: AdapterContext,
+    options?: { maxBytes?: number },
+  ) {
+    return (await this.route(computer)).readFile(computer, path, context, options);
+  }
+
+  async readStoppedFile(
+    computer: ComputerRef,
+    path: string,
+    context: AdapterContext,
+    options: { maxBytes: number; savedAt?: Date },
+  ) {
+    return (await this.route(computer)).readStoppedFile?.(computer, path, context, options);
+  }
+
+  async writeFile(computer: ComputerRef, file: PortableFile, context: AdapterContext) {
+    return (await this.route(computer)).writeFile(computer, file, context);
+  }
+
+  async *exportWorkspace(
+    computer: ComputerRef,
+    context: AdapterContext,
+    limits?: WorkspaceExportLimits,
+  ) {
+    yield* (await this.route(computer)).exportWorkspace(computer, context, limits);
+  }
+
+  async importWorkspace(
+    computer: ComputerRef,
+    files: AsyncIterable<PortableFile>,
+    context: AdapterContext,
+  ) {
+    return (await this.route(computer)).importWorkspace(computer, files, context);
+  }
+
+  async snapshot(computer: ComputerRef, context: AdapterContext) {
+    return (await this.route(computer)).snapshot(computer, context);
+  }
+
+  async keepAlive(computer: ComputerRef) {
+    await (await this.route(computer)).keepAlive?.(computer);
+  }
+
+  async releaseScreen(computer: ComputerRef, context: AdapterContext) {
+    await (await this.route(computer)).releaseScreen?.(computer, context);
+  }
+
+  async stop(
+    computer: ComputerRef,
+    context: AdapterContext,
+    options?: { discardUnsaved?: boolean },
+  ) {
+    await (await this.route(computer)).stop(computer, context, options);
+    if (computer.kind === CLUSTER_KIND) await this.hooks.stopped?.(computer.botId, "stopped");
+  }
+
+  async assertDestroyConnection(computer: ComputerRef, signal: AbortSignal) {
+    await (await this.route(computer)).assertDestroyConnection?.(computer, signal);
+  }
+
+  async destroy(computer: ComputerRef, context: AdapterContext, options?: SandboxDestroyOptions) {
+    await (await this.route(computer)).destroy(computer, context, options);
+    if (computer.kind === CLUSTER_KIND) await this.hooks.stopped?.(computer.botId, "destroyed");
+  }
+
+  get deleteMachine() {
+    return this.inner.deleteMachine?.bind(this.inner);
+  }
+}

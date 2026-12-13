@@ -134,9 +134,14 @@ export class DockerSandboxProvider implements SandboxProvider {
   /** One check per computer, shared by every caller that needs it meanwhile. */
   private readonly healthChecks = new Map<string, Promise<void>>();
 
+  /**
+   * `kind` is what the computers this instance starts are stored as: "cluster" when the
+   * supervisor is one of several sandbox hosts (computers/cluster).
+   */
   constructor(
     private readonly supervisorUrl: string,
     supervisorToken?: string,
+    private readonly kind: "docker" | "cluster" = "docker",
   ) {
     this.supervisorToken = supervisorToken ?? resolveSupervisorToken(process.env);
   }
@@ -218,7 +223,7 @@ export class DockerSandboxProvider implements SandboxProvider {
     return {
       id: body.id,
       botId: request.botId,
-      kind: "docker",
+      kind: this.kind,
       providerRef: body.id,
       fresh: body.resumed !== true,
       ...(body.started === true ? { started: true } : {}),
@@ -234,7 +239,7 @@ export class DockerSandboxProvider implements SandboxProvider {
   }
 
   async isRunning(computer: ComputerRef, context: AdapterContext): Promise<boolean> {
-    if (computer.kind !== "docker") return false;
+    if (computer.kind !== this.kind) return false;
     return (await this.containerRunning(computer, context)) === true;
   }
 
@@ -689,6 +694,44 @@ export class DockerSandboxProvider implements SandboxProvider {
     } finally {
       deadline.dispose();
     }
+  }
+
+  /** Replaces a governed computer's egress grants on its host (supervisor governed-egress.ts). */
+  async setEgress(computer: ComputerRef, grants: unknown[], context: AdapterContext) {
+    const res = await this.send(`/computers/${encodeURIComponent(computer.id)}/egress`, {
+      method: "PUT",
+      headers: { ...this.headers(context, computer.botId), "content-type": "application/json" },
+      body: JSON.stringify({ grants }),
+      signal: context.signal,
+    });
+    if (!res.ok) {
+      throw new Error(
+        `sandbox egress failed: ${res.status} ${await safeBody(res, context.signal)}`.trim(),
+      );
+    }
+    return readSandboxJson<{
+      bridge: string;
+      chain: string;
+      grants: Array<{ id: string; expiresAt: string; addresses: string[] }>;
+    }>(res, context.signal);
+  }
+
+  /** The egress rules a governed computer's host enforces now. */
+  async readEgress(computer: ComputerRef, context: AdapterContext) {
+    const res = await this.send(`/computers/${encodeURIComponent(computer.id)}/egress`, {
+      method: "GET",
+      headers: this.headers(context, computer.botId),
+      signal: context.signal,
+    });
+    if (!res.ok) {
+      throw new Error(
+        `sandbox egress read failed: ${res.status} ${await safeBody(res, context.signal)}`.trim(),
+      );
+    }
+    return readSandboxJson<{ bridge: string; chain: string; present: boolean; rules: string[] }>(
+      res,
+      context.signal,
+    );
   }
 
   async stop(

@@ -380,6 +380,26 @@ export const computerTools: ConnectorTool[] = [
     },
   },
   {
+    name: "request_egress",
+    description:
+      "This computer has no network access except what this tool opens. Ask the owner to open outbound access to specific destinations (host or IPv4, optional ports) for a limited time; access closes when this task ends.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        destinations: {
+          type: "array",
+          items: { type: "string", description: "host, host:443 or 203.0.113.0/24:80,443" },
+          minItems: 1,
+          maxItems: 16,
+        },
+        minutes: { type: "integer", minimum: 1, maximum: 120 },
+        reason: { type: "string", maxLength: 500 },
+      },
+      required: ["destinations", "minutes", "reason"],
+      additionalProperties: false,
+    },
+  },
+  {
     name: "request_takeover",
     description:
       "Ask the user to take over the computer screen for CAPTCHA, payment, passkeys, or other protected input request_secret cannot take. Never ask the user to paste protected values in chat.",
