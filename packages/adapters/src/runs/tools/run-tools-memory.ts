@@ -76,14 +76,8 @@ export function withoutBlankFields(args: Record<string, unknown>): Record<string
 async function readHistoryTool(ctx: RunContext, call: ToolCall) {
   const { deps, run } = ctx;
   const { name, args } = call;
-  const crossChat =
-    name === "search_history"
-      ? args.scope === "my_chats"
-      : typeof args.threadId === "string" &&
-        args.threadId !== (ctx.source.conversationThreadId ?? run.threadId);
   // Channel or webhook text claimed mid-turn revokes the grant for the rest of the run.
-  const allowMyChats =
-    crossChat && ctx.source.myChatsAllowed && !(await ctx.trust.receivedOutsideMessage());
+  const allowMyChats = ctx.source.myChatsAllowed && !(await ctx.trust.receivedOutsideMessage());
   const scope = {
     spaceId: run.spaceId,
     threadId: ctx.source.conversationThreadId ?? run.threadId,
