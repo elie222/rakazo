@@ -55,6 +55,7 @@ import { loadSpeechRate, speechRate } from "../lib/calls/speech-rate-preference"
 import { COMPUTER_LIFECYCLE_TIMEOUT_MS } from "../lib/computers/computer";
 import { useDateLocale } from "../lib/i18n/i18n";
 import { useSideInsets } from "../lib/layout/side-insets";
+import { connectableCliChoices, connectableCliHref } from "../lib/models/model-connection-request";
 import { native, useMobileTokens } from "../lib/native/native";
 import { useScreenHeader } from "../lib/navigation/screen-header";
 import { formRead, rpcQuery, useSave } from "../lib/query/query";
@@ -216,11 +217,16 @@ function BotSettings() {
     selectedModel,
     shownKey,
     choices: modelChoices,
+    connectableCliProviders,
     thinkingLevels: thinkingOptions,
     defaultThinkingLevel,
     pickedModelKey,
     savedThinkingLevel,
   } = modelState;
+  const connectChoices = connectableCliChoices(connectableCliProviders) ?? [];
+  const allModelChoices = connectChoices.length
+    ? [...modelChoices, ...connectChoices]
+    : modelChoices;
 
   const lockedModel = memberLimits(useScreenQuery(rpcQuery("spacePolicy/get")).data).model;
   const lockedModelLabel = lockedModel
@@ -241,6 +247,15 @@ function BotSettings() {
   }, [focus]);
 
   function selectModel(key: string) {
+    const connectChoice = connectChoices.find((choice) => choice.key === key);
+    if (connectChoice) {
+      const href = connectableCliHref(connectChoice, {
+        needsModel: me?.needsModel,
+        credentialCount: credentials.length,
+      });
+      if (href) router.push(href);
+      return;
+    }
     const saved = pickedModelKey(key);
     if (saved === undefined) return;
     setModelKey(saved);
@@ -646,13 +661,13 @@ function BotSettings() {
                 />
               ) : (
                 <MenuPicker
-                  choices={modelChoices}
+                  choices={allModelChoices}
                   label={t`Model`}
                   showLabel={false}
                   onChange={selectModel}
                   disabled={!canEdit}
                   onPress={
-                    modelChoices.length > MODEL_SEARCH_THRESHOLD
+                    allModelChoices.length > MODEL_SEARCH_THRESHOLD
                       ? () =>
                           router.push({
                             pathname: "/bot-model",

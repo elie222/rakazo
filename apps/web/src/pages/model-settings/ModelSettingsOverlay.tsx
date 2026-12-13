@@ -61,7 +61,7 @@ export function ModelSettingsOverlay({
   scope: SettingsScope;
   /** Opens directly on this provider's connection setup form once the catalog loads. */
   initialProvider?: string | null;
-  /** Clears `initialProvider` from the URL once setup is closed or completed. */
+  /** Clears `initialProvider` from the URL once it has been consumed. */
   onClearInitialProvider?: () => void;
 }) {
   const { t } = useLingui();
@@ -191,7 +191,6 @@ export function ModelSettingsOverlay({
       onConnected: async (choice) => {
         setConnectionAt(null);
         intentRef.current = null;
-        if (initialProvider) onClearInitialProvider?.();
         await intent?.onConnected(choice);
       },
     };
@@ -221,6 +220,7 @@ export function ModelSettingsOverlay({
       null,
       firstConnection ? "main" : "providers:add",
     );
+    onClearInitialProvider?.();
   }, [
     allProviders,
     credentialByProvider,
@@ -234,7 +234,6 @@ export function ModelSettingsOverlay({
     cancelOAuthAttempt(reason);
     intentRef.current = null;
     setConnectionAt(null);
-    if (initialProvider) onClearInitialProvider?.();
   }
 
   function openProvider(credentialId: string) {

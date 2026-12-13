@@ -84,24 +84,43 @@ export function ChatModelPicker({
   const imagesHintId = useId();
   const [openState, setOpen] = useState(false);
   const open = openProp ?? openState;
-  const { query, setQuery, showSearch, visible } = useListSearch(choices, {
-    text: modelChoiceSearchText,
+  const connectChoices = useMemo(
+    () =>
+      (connectProviders ?? []).map((item) => ({
+        key: `connect:${item.provider}`,
+        label: item.label,
+        provider: item.provider,
+      })),
+    [connectProviders],
+  );
+  const rows = useMemo(
+    () => [
+      ...choices.map((choice) => ({ choice, connect: false as const })),
+      ...connectChoices.map((choice) => ({ choice, connect: true as const })),
+    ],
+    [choices, connectChoices],
+  );
+  const { query, setQuery, showSearch, visible } = useListSearch(rows, {
+    text: (row) => modelChoiceSearchText(row.choice),
   });
   // Older versions of each model wait behind Show more, one provider at a time.
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
   const sections = useMemo(
-    () => collapseOlderModels(groupModelChoices(visible, ""), value, expanded),
+    () =>
+      collapseOlderModels(
+        groupModelChoices(
+          visible.flatMap((row) => (row.connect ? [] : [row.choice])),
+          "",
+        ),
+        value,
+        expanded,
+      ),
     [visible, value, expanded],
   );
-  const visibleConnectProviders = useMemo(() => {
-    if (!connectProviders?.length) return [];
-    const needle = query.trim().toLowerCase();
-    if (!needle) return connectProviders;
-    return connectProviders.filter(
-      (item) =>
-        item.label.toLowerCase().includes(needle) || item.provider.toLowerCase().includes(needle),
-    );
-  }, [connectProviders, query]);
+  const visibleConnectProviders = useMemo(
+    () => visible.flatMap((row) => (row.connect ? [row.choice] : [])),
+    [visible],
+  );
   const selected = choices.find((choice) => choice.key === value);
   const textOnly = selected?.images === false;
   const model = selectedLabel ?? selected?.label ?? t`Choose a model`;
@@ -244,15 +263,16 @@ export function ChatModelPicker({
               {visibleConnectProviders.length && onConnectProvider ? (
                 <CommandGroup>
                   {visibleConnectProviders.map((item) => {
-                    const itemMark = modelMark({ provider: item.provider, modelLabel: item.label });
+                    const provider = item.provider ?? "";
+                    const itemMark = modelMark({ provider, modelLabel: item.label });
                     return (
                       <CommandItem
-                        key={`connect:${item.provider}`}
-                        value={`connect:${item.provider}`}
+                        key={item.key}
+                        value={item.key}
                         aria-label={`${item.label}, ${t`Connect`}`}
                         onSelect={() => {
                           openChange(false);
-                          onConnectProvider(item.provider);
+                          if (provider) onConnectProvider(provider);
                         }}
                       >
                         {itemMark ? (

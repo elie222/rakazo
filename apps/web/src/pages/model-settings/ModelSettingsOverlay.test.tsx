@@ -2226,7 +2226,6 @@ it("ModelSettingsOverlay opens directly on an initial local CLI provider", async
     expect(view.container.textContent).toContain(
       'agy acp --gemini-dir "$HOME/.rakazo-antigravity" --login',
     );
-    await click(view.container.querySelector('button[aria-label="Close"]'));
     expect(onClearInitialProvider).toHaveBeenCalledOnce();
   } finally {
     await view.unmount();
