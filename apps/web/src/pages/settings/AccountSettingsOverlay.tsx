@@ -392,10 +392,18 @@ export function GeneralSettingsPanels({
               variant="segmented"
               className="grid min-w-0 grid-cols-2"
             >
-              <ToggleGroupItem value="bot" data-testid="user-bubble-color-bot">
+              <ToggleGroupItem
+                value="bot"
+                data-testid="user-bubble-color-bot"
+                className="h-auto min-h-8 py-1 whitespace-normal"
+              >
                 <Trans>Match bot color</Trans>
               </ToggleGroupItem>
-              <ToggleGroupItem value="neutral" data-testid="user-bubble-color-neutral">
+              <ToggleGroupItem
+                value="neutral"
+                data-testid="user-bubble-color-neutral"
+                className="h-auto min-h-8 py-1 whitespace-normal"
+              >
                 <Trans>Neutral</Trans>
               </ToggleGroupItem>
             </ToggleGroup>
