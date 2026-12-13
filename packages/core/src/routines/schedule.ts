@@ -440,6 +440,11 @@ export function resolveRoutineNextRunAt(
 export class InvalidRecurringCronError extends RangeError {}
 
 export function nextCronDate(cron: string, from: Date, timezone = "UTC"): Date {
+  return cronRunsAfter(cron, timezone)(from);
+}
+
+/** nextCronDate for one schedule, parsed once for callers that step through many runs. */
+export function cronRunsAfter(cron: string, timezone = "UTC"): (from: Date) => Date {
   if (isOneShotRoutineCron(cron)) {
     throw new Error("nextCronDate does not apply to one-shot routines");
   }
@@ -456,15 +461,17 @@ export function nextCronDate(cron: string, from: Date, timezone = "UTC"): Date {
     if (!(error instanceof Error)) throw error;
     throw new InvalidRecurringCronError(error.message, { cause: error });
   }
-  let wall = wallTime(from.getTime(), zone);
-  for (;;) {
-    const match = schedule.nextRun(new Date(wall));
-    if (!match) throw new InvalidRecurringCronError(`Cron expression has no future run: ${cron}`);
-    wall = match.getTime();
-    const next = instantOfWallTime(wall, zone);
-    // In the second pass of a repeated hour, the times left in it already ran in the first.
-    if (next > from.getTime()) return new Date(next);
-  }
+  return (from) => {
+    let wall = wallTime(from.getTime(), zone);
+    for (;;) {
+      const match = schedule.nextRun(new Date(wall));
+      if (!match) throw new InvalidRecurringCronError(`Cron expression has no future run: ${cron}`);
+      wall = match.getTime();
+      const next = instantOfWallTime(wall, zone);
+      // In the second pass of a repeated hour, the times left in it already ran in the first.
+      if (next > from.getTime()) return new Date(next);
+    }
+  };
 }
 
 /** The preset of an interval step that recurs from the scheduled fire, or undefined. */
