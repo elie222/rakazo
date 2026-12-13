@@ -25,6 +25,7 @@ import { TOOL_RESULT_TEXT_LIMIT } from "../runtime/pi/pi-runtime-limits.js";
 import type { TicketChangeNotifier } from "./ticket-changes.js";
 import {
   describeTicketFields,
+  FIELD_VALUE_PREVIEW_CHARS,
   ticketValuesById,
   ticketValuesByName,
 } from "./ticket-field-names.js";
@@ -118,7 +119,6 @@ async function ownBotInSpace(
 }
 const LIST_TICKETS_LIMIT = 50;
 const LIST_DESCRIPTION_CHARS = 200;
-const LIST_FIELD_VALUE_CHARS = 100;
 
 /**
  * The page key is the ticket's `createdAt` with `id` as the tiebreaker, because
@@ -172,7 +172,7 @@ function toTicketListItem(
   const values = Object.fromEntries(
     Object.entries(ticketValuesByName(fields, dto.fields)).map(([name, value]) => [
       name,
-      typeof value === "string" ? truncateText(value, LIST_FIELD_VALUE_CHARS) : value,
+      typeof value === "string" ? truncateText(value, FIELD_VALUE_PREVIEW_CHARS) : value,
     ]),
   );
   return {

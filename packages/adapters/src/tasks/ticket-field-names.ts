@@ -1,6 +1,9 @@
 import type { TicketField, TicketFieldValue } from "@rakazo/contracts";
 import { parseTicketFieldValue } from "@rakazo/contracts";
 
+/** How much of a text value a bot sees where many tickets are shown at once. */
+export const FIELD_VALUE_PREVIEW_CHARS = 100;
+
 type ValuesById = Record<string, TicketFieldValue>;
 
 // Leaves room for the tickets in a list result, which shares the tool result limit.
