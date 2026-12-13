@@ -1,5 +1,22 @@
 #!/bin/sh
 set -eu
+# Always delegate to aicontrol-browser (Firefox/Camoufox) when available so
+# sandbox browser opens never spawn local Chromium processes.
+if [ -n "${AICONTROL_BROWSER_URL:-}" ] || command -v aicontrol-browser >/dev/null 2>&1; then
+  if command -v aicontrol-browser >/dev/null 2>&1; then
+    target_url=""
+    for arg in "$@"; do
+      case "$arg" in
+        --*) ;;
+        *) target_url="$arg" ;;
+      esac
+    done
+    if [ -n "$target_url" ]; then
+      exec aicontrol-browser open "$target_url"
+    fi
+    exec aicontrol-browser health
+  fi
+fi
 RAKAZO_HOME="${HOME:-/home/rakazo}"
 # start.sh exports the session bus for the whole desktop; the supervisor may
 # launch this script with a minimal environment, so recover the bus address.

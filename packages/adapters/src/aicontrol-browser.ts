@@ -108,7 +108,7 @@ export function parseAicontrolSnapshot(snapshotText: string): BrowserSnapshotNod
 /**
  * Page-browser adapter backed by `gogibeta/aicontrol-browser` (anti-detection Firefox engine
  * with in-process Turnstile/Cloudflare captcha solving, stable element refs, and per-bot
- * session isolation). Falls back to `computer_act` if the server is unavailable.
+ * session isolation). Always delegates directly to aicontrol-browser without falling back to desktop Chromium.
  */
 export class AicontrolBrowserProvider implements BrowserProvider {
   private readonly baseUrl: string;
@@ -173,7 +173,6 @@ export class AicontrolBrowserProvider implements BrowserProvider {
           return {
             url: request.url,
             title: "",
-            fallback: "computer_act",
             error: detail,
           };
         } else {
@@ -198,7 +197,6 @@ export class AicontrolBrowserProvider implements BrowserProvider {
           return {
             url: request.url,
             title: "",
-            fallback: "computer_act",
             error: detail,
           };
         }
@@ -223,7 +221,6 @@ export class AicontrolBrowserProvider implements BrowserProvider {
       return {
         url: request.url,
         title: "",
-        fallback: "computer_act",
         error: detail,
       };
     }
@@ -262,7 +259,6 @@ export class AicontrolBrowserProvider implements BrowserProvider {
           title: "",
           tree: "",
           elements: [],
-          fallback: "computer_act",
           error: "aicontrol-browser snapshot failed.",
         };
       }
@@ -278,7 +274,6 @@ export class AicontrolBrowserProvider implements BrowserProvider {
         title: "",
         tree: "",
         elements: [],
-        fallback: "computer_act",
         error: detail,
       };
     }
@@ -318,8 +313,7 @@ export class AicontrolBrowserProvider implements BrowserProvider {
             uncertain: false,
             url: this.lastUrlByComputer.get(userId) ?? "",
             title: "",
-            fallback: "computer_act",
-            error: `Step "${step.kind}" without element ref requires computer_act.`,
+            error: `Step "${step.kind}" requires an element ref in aicontrol-browser.`,
           };
         }
         if ((step.kind === "fill" || step.kind === "type") && step.origin) {
@@ -371,7 +365,6 @@ export class AicontrolBrowserProvider implements BrowserProvider {
             uncertain: false,
             url: this.lastUrlByComputer.get(userId) ?? "",
             title: "",
-            fallback: "computer_act",
             error: "Unsupported browser action step.",
           };
         }
@@ -390,7 +383,6 @@ export class AicontrolBrowserProvider implements BrowserProvider {
             uncertain: res.status >= 500,
             url: lastUrl,
             title: "",
-            ...(res.status >= 500 ? { fallback: "computer_act" as const } : {}),
             error: detail,
           };
         }
@@ -418,7 +410,6 @@ export class AicontrolBrowserProvider implements BrowserProvider {
         uncertain: true,
         url: lastUrl,
         title: "",
-        fallback: "computer_act",
         error: detail,
       };
     }

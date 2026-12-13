@@ -147,14 +147,14 @@ describe("AicontrolBrowserProvider", () => {
     expect(acted.error).toContain("does not match expected");
   });
 
-  it("falls back cleanly to computer_act when aicontrol-browser is unreachable", async () => {
+  it("reports an error without falling back to computer_act when aicontrol-browser is unreachable", async () => {
     const fetchFn = vi.fn(async () => {
       throw new Error("ECONNREFUSED");
     }) as unknown as typeof fetch;
 
     const provider = new AicontrolBrowserProvider({ fetchFn });
     const nav = await provider.navigate(computer, { url: "https://example.com" }, context);
-    expect(nav.fallback).toBe("computer_act");
+    expect(nav.fallback).toBeUndefined();
     expect(nav.error).toContain("ECONNREFUSED");
   });
 
