@@ -17,7 +17,15 @@ import {
   truncatePlainText,
 } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
-import { chatMutedByDefault, memberVisibleWhere, Prisma, runAttentionHears } from "@rakazo/db";
+import {
+  chatMutedByDefault,
+  memberVisibleWhere,
+  Prisma,
+  runAttentionHears,
+  safeIsSpaceOwner,
+  visibleBotSql,
+  visibleBotWhere,
+} from "@rakazo/db";
 
 const RECENT_LIMIT = 20;
 // Background ticket work belongs on the board, not in the activity list. A background helper and
@@ -131,10 +139,11 @@ export async function listSpaceRuns(
     filter === "active" ? ACTIVE_RUN_STATUSES : TERMINAL_STATUSES;
   if (status && !sectionStatuses.includes(status)) return [];
   const statuses = status ? [status] : [...sectionStatuses];
+  const spaceOwner = await safeIsSpaceOwner(prisma, actor);
   const rows = await prisma.run.findMany({
     where: {
       spaceId: actor.spaceId,
-      bot: { archivedAt: null },
+      bot: { archivedAt: null, AND: [visibleBotWhere(actor.userId, spaceOwner)] },
       // Another member's private chat never shows up in anyone else's activity, nor a direct
       // chat the bot's current mode hides.
       thread: memberVisibleWhere(actor.userId),
@@ -150,7 +159,7 @@ export async function listSpaceRuns(
       trigger: { notIn: [...ACTIVITY_HIDDEN_TRIGGERS] },
       status: { in: statuses },
       ...(filter === "recent"
-        ? { id: { in: await latestFinishedRunPerChat(prisma, actor, statuses, chats) } }
+        ? { id: { in: await latestFinishedRunPerChat(prisma, actor, statuses, spaceOwner, chats) } }
         : chats
           ? {
               OR: [
@@ -230,6 +239,7 @@ async function latestFinishedRunPerChat(
   prisma: PrismaClient,
   actor: Actor,
   statuses: RunStatus[],
+  spaceOwner: boolean,
   chats?: RunActivityChatFilter,
 ): Promise<string[]> {
   const rows = await prisma.$queryRaw<Array<{ id: string }>>`
@@ -240,6 +250,7 @@ async function latestFinishedRunPerChat(
       JOIN bots b ON b.id = r."botId"
       WHERE r."spaceId" = ${actor.spaceId}
         AND b."archivedAt" IS NULL
+        AND ${visibleBotSql(actor.userId, spaceOwner, "b")}
         AND (
           t."groupId" IS NOT NULL
           OR (t."memberUserId" IS NULL AND b."conversationMode" <> 'private')

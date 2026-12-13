@@ -14,8 +14,10 @@ import {
   checkpointAndRecordComputerWorkspace,
   ObjectAgentHomeStore,
   PrismaAgentHomeRecords,
+  sandboxNotFoundError,
   teamBrowserProfileName,
 } from "@rakazo/adapters";
+import { ClientError } from "@rakazo/core";
 import type { PrismaClient, SpaceKeyRecord, SpaceKeyStore } from "@rakazo/db";
 import {
   asSystem,
@@ -24,7 +26,9 @@ import {
   computerScopeKey,
   createDb,
   createThreadEvents,
+  ensureComputerRecord,
   LocalKeyProvider,
+  leaveSpace,
   legacyTeamHomeKey,
   lockSpaceForContentCreation,
   runAsSystem,
@@ -57,6 +61,12 @@ describePostgres("account deletion on bot computers (PostgreSQL)", () => {
     userId: "test",
     signal: new AbortController().signal,
   };
+  const jobs = {
+    cancel: vi.fn(),
+    enqueue: vi.fn(),
+    enqueueManyIn: vi.fn(),
+  } as unknown as JobPublisher;
+  const cancelForDeletedUser = vi.fn(async () => undefined);
   const deleteAccount = (
     userId: string,
     secrets?: SpaceDeletionDeps["secrets"],
@@ -70,8 +80,9 @@ describePostgres("account deletion on bot computers (PostgreSQL)", () => {
           memoryProviders: { resolve: async () => null },
           sandbox: sandbox as unknown as SandboxProvider,
           home,
-          jobs: { cancel: vi.fn() } as unknown as JobPublisher,
+          jobs,
           artifacts: { remove } as unknown as ArtifactStore,
+          billing: { cancelForDeletedUser },
           events: createThreadEvents(prisma),
           dataDir: root,
         },
@@ -114,6 +125,7 @@ describePostgres("account deletion on bot computers (PostgreSQL)", () => {
     records = new PrismaAgentHomeRecords(system, memoryRing());
     home = new ObjectAgentHomeStore(root, storage, records);
     sandbox = fakeSandbox();
+    cancelForDeletedUser.mockClear();
     await seed();
     return async () => {
       await system.organization.deleteMany({
@@ -447,25 +459,149 @@ describePostgres("account deletion on bot computers (PostgreSQL)", () => {
     );
   });
 
-  it("finishes on a retry after a provider fails, and a third run changes nothing", async () => {
-    sandbox.failDestroy.add(`sb-dedicated-${suffix}`);
+  it("keeps the computer when teardown is inconclusive and finishes after the provider confirms deletion", async () => {
+    const dedicatedRef = `sb-dedicated-${suffix}`;
+    const dedicated = { where: { id: `${dedicatedRef}-row` } };
+    sandbox.failDestroy.add(dedicatedRef);
     await expect(deleteAccount(ids.leaver)).rejects.toThrow("provider unavailable");
     // A computer the provider could not confirm gone keeps its handle (and a dedicated one its
     // bot), so the retry can destroy it.
-    expect(
-      await system.computer.findUnique({ where: { id: `sb-dedicated-${suffix}-row` } }),
-    ).toMatchObject({ providerRef: `sb-dedicated-${suffix}` });
+    expect(await system.computer.findUnique(dedicated)).toMatchObject({
+      providerRef: dedicatedRef,
+    });
     expect(await system.bot.findUnique({ where: { id: ids.dedicatedBot } })).not.toBeNull();
 
     sandbox.failDestroy.clear();
+    sandbox.beforeDestroy = async (providerRef) => {
+      if (providerRef === dedicatedRef)
+        throw sandboxNotFoundError("The computer's provider connection is no longer configured");
+    };
+    await expect(deleteAccount(ids.leaver)).rejects.toThrow("provider connection");
+    expect(await system.computer.findUnique(dedicated)).toMatchObject({
+      providerRef: dedicatedRef,
+    });
+    expect(await storedFiles(ids.dedicatedBot)).toContain("a");
+
+    sandbox.beforeDestroy = undefined;
+    // The provider treats its already deleted computers as successful deletes on retry.
+    const personalRef = `sb-personal-${suffix}`;
+    sandbox.absent.add(dedicatedRef);
+    sandbox.absent.add(personalRef);
+    const previousAttempts = sandbox.destroyAttempts.length;
     await deleteAccount(ids.leaver);
+    expect(sandbox.destroyAttempts.slice(previousAttempts)).toEqual(
+      expect.arrayContaining([dedicatedRef, personalRef]),
+    );
+    expect(sandbox.destroyed).not.toContain(dedicatedRef);
+    expect(sandbox.destroyed).not.toContain(personalRef);
+
+    const completedAttempts = [...sandbox.destroyAttempts];
     await deleteAccount(ids.leaver);
+    expect(sandbox.destroyAttempts).toEqual(completedAttempts);
 
     expect(await system.computer.findMany({ where: { userId: ids.leaver } })).toEqual([]);
     expect(await system.bot.findMany({ where: { userId: ids.leaver } })).toEqual([]);
     expect(await system.bot.findUnique({ where: { id: ids.stayerBot } })).not.toBeNull();
     expect(await storedFiles(legacyTeamHomeKey(ids.sharedSpace))).toContain(
       `bots/${ids.stayerBot}/work.txt`,
+    );
+  });
+
+  it.each(["sb-dedicated", "sb-own"])(
+    "reopens Spaces and leaves billing active when %s needs its connection restored",
+    async (computer) => {
+      const ref = `${computer}-${suffix}`;
+      sandbox.assertDestroyConnection = async ({ providerRef }) => {
+        if (providerRef === ref)
+          throw new ClientError(
+            "CONFLICT",
+            "Reconnect the original computer provider and try again",
+          );
+      };
+
+      await expect(deleteAccount(ids.leaver)).rejects.toMatchObject({ kind: "CONFLICT" });
+      expect(cancelForDeletedUser).not.toHaveBeenCalled();
+      expect(await system.space.findUnique({ where: { id: ids.personalSpace } })).toMatchObject({
+        deletingAt: null,
+        deletionClaimId: null,
+      });
+      expect(await system.computer.findUnique({ where: { id: `${ref}-row` } })).toMatchObject({
+        providerRef: ref,
+      });
+      expect(await storedFiles(ids.dedicatedBot)).toContain("a");
+      expect(sandbox.destroyAttempts).toEqual([]);
+    },
+  );
+
+  it("allows a shared computer to transfer without its departing owner's connection", async () => {
+    const ref = `sb-own-${suffix}`;
+    await system.spaceMember.update({
+      where: { spaceId_userId: { spaceId: ids.sharedSpace, userId: ids.leaver } },
+      data: { role: "member" },
+    });
+    sandbox.assertDestroyConnection = async ({ providerRef }) => {
+      if (providerRef === ref) throw new Error("original connection unavailable");
+    };
+
+    await deleteAccount(ids.leaver);
+    expect(await system.computer.findUnique({ where: { id: `${ref}-row` } })).toMatchObject({
+      providerRef: ref,
+      userId: ids.stayer,
+    });
+    expect(sandbox.destroyAttempts).not.toContain(ref);
+  });
+
+  it("checks a computer before billing if the only successor leaves during preflight", async () => {
+    const ref = `sb-own-${suffix}`;
+    await system.spaceMember.update({
+      where: { spaceId_userId: { spaceId: ids.sharedSpace, userId: ids.stayer } },
+      data: { role: "member" },
+    });
+    let successorLeft = false;
+    sandbox.assertDestroyConnection = async ({ providerRef }) => {
+      if (providerRef === `sb-solo-${suffix}` && !successorLeft) {
+        successorLeft = true;
+        await leaveSpace({ prisma, jobs }, { spaceId: ids.sharedSpace, userId: ids.stayer });
+      }
+      if (providerRef === ref) throw new ClientError("CONFLICT", "Computer connection unavailable");
+    };
+
+    await expect(deleteAccount(ids.leaver)).rejects.toMatchObject({ kind: "CONFLICT" });
+    expect(cancelForDeletedUser).not.toHaveBeenCalled();
+    expect(sandbox.destroyAttempts).toEqual([]);
+    expect(successorLeft).toBe(true);
+    expect(await system.space.findUnique({ where: { id: ids.personalSpace } })).toMatchObject({
+      deletionClaimId: null,
+    });
+  });
+
+  it("lets the retirement job handle a surviving member's private computer", async () => {
+    const computer = await ensureComputerRecord(system, {
+      mode: "member",
+      spaceId: ids.sharedSpace,
+      userId: ids.stayer,
+      botId: ids.leaverBot,
+      kind: "e2b",
+    });
+    const providerRef = `sb-private-${suffix}`;
+    await system.computer.update({ where: { id: computer.id }, data: { providerRef } });
+    sandbox.failDestroy.add(providerRef);
+    sandbox.assertDestroyConnection = async (ref) => {
+      if (ref.providerRef === providerRef) throw new Error("provider unavailable");
+    };
+
+    await deleteAccount(ids.leaver);
+
+    expect(await system.bot.findUnique({ where: { id: ids.leaverBot } })).toBeNull();
+    expect(await system.computer.findUnique({ where: { id: computer.id } })).toMatchObject({
+      scopeKey: `retired:${computer.id}`,
+      memberBotId: null,
+      providerRef,
+    });
+    expect(jobs.enqueue).toHaveBeenCalledWith(
+      expect.objectContaining({
+        payload: expect.objectContaining({ computerId: computer.id }),
+      }),
     );
   });
 
@@ -630,10 +766,16 @@ function fakeSandbox(exportedPaths: string[] = []) {
   return {
     destroyed,
     failDestroy,
+    absent: new Set<string>(),
+    destroyAttempts: [] as string[],
     beforeDestroy: undefined as ((providerRef: string) => Promise<void>) | undefined,
+    assertDestroyConnection: undefined as ((computer: ComputerRef) => Promise<void>) | undefined,
     async destroy(computer: ComputerRef) {
+      this.destroyAttempts.push(computer.providerRef);
       await this.beforeDestroy?.(computer.providerRef);
       if (failDestroy.has(computer.providerRef)) throw new Error("provider unavailable");
+      if (this.absent.has(computer.providerRef)) return;
+      this.absent.add(computer.providerRef);
       destroyed.push(computer.providerRef);
     },
     async releaseScreen() {},

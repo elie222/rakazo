@@ -28,6 +28,7 @@ import {
   removePageAppData,
 } from "./page-apps/page-app-files.js";
 import { launchedPageAppId } from "./page-apps/page-app-launch.js";
+import { pageAppDeepLink } from "./windows/deep-link.js";
 import { systemWindowBackground } from "./windows/window-options.js";
 
 /** Set when a Windows or Linux launcher started Rakazo as this app; macOS apps are bundles. */
@@ -159,7 +160,7 @@ async function start() {
         canOpenInRakazo: botId !== null,
         openInRakazo: () => {
           if (botId === null) return;
-          const link = `rakazo://app/${encodeURIComponent(botId)}?page=${encodeURIComponent(pageId)}`;
+          const link = pageAppDeepLink(server, botId, pageId);
           void bestEffort("open page in Rakazo", shell.openExternal(link));
         },
         reload: () => controller.refresh(true),

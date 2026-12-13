@@ -6,6 +6,7 @@ export const ID_MESSAGES: Record<string, string> = {
   "Revoke Local Computer Access": "Cabut Akses Komputer Lokal",
   "Change Rakazo Server…": "Ubah Server Rakazo…",
   "Switch Server": "Ganti Server",
+  "Open Server in New Window": "Buka server di jendela baru",
   "Add Server…": "Tambah Server…",
   "Hide {name}": "Sembunyikan {name}",
   "Hide Others": "Sembunyikan Lainnya",
@@ -199,6 +200,8 @@ export const ID_MESSAGES: Record<string, string> = {
     "Layanan Rakazo tidak dapat dimulai. Periksa output di bawah, lalu coba lagi.",
   "The stack started but the web app did not answer. Retry, and check the output below.":
     "Stack sudah dimulai tetapi aplikasi web tidak merespons. Coba lagi dan periksa output di bawah.",
+  "Check that the desktop stack’s .env file is readable and no larger than 4 MiB, then retry.":
+    "Pastikan file .env stack lokal aplikasi desktop dapat dibaca dan ukurannya tidak lebih dari 4 MiB, lalu coba lagi.",
   "Could not prepare the local stack. Retry.": "Tidak dapat menyiapkan stack lokal. Coba lagi.",
   "Could not stop the local stack. Check that Docker is running, then try again.":
     "Tidak dapat menghentikan stack lokal. Pastikan Docker berjalan, lalu coba lagi.",

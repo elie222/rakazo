@@ -34,6 +34,8 @@ import {
 import type { RefObject } from "react";
 import { useEffect, useState } from "react";
 import { IconTooltip } from "../../../components/IconTooltip";
+import { WindowChrome } from "../../../components/WindowChrome";
+import { desktopBridge } from "../../../lib/platform/desktop";
 import { useSave } from "../../../lib/query/query";
 import { EmailBodyFrame } from "./EmailBodyFrame";
 
@@ -74,6 +76,7 @@ export function ThreadViewer({
   onToggleRead,
   onUpdateLabels,
   onSent,
+  besideRail = false,
   replyInputRef,
 }: {
   detail: MailThreadDetailDto;
@@ -86,6 +89,7 @@ export function ThreadViewer({
   onToggleRead: (read: boolean, throughMessageId: string) => void;
   onUpdateLabels: (labelIds: string[]) => void;
   onSent: () => void;
+  besideRail?: boolean;
   replyInputRef?: RefObject<HTMLTextAreaElement | null>;
 }) {
   const { t } = useLingui();
@@ -127,6 +131,9 @@ export function ThreadViewer({
     <div className="flex h-full flex-col">
       <header className="flex items-center justify-between gap-3 border-b border-border px-6 py-3.5">
         <div className="flex min-w-0 items-center gap-2">
+          {besideRail && desktopBridge() ? (
+            <WindowChrome besideRail className="max-md:hidden" />
+          ) : null}
           <IconTooltip label={t`Back (Esc)`}>
             <Button variant="ghost" size="icon" aria-label={t`Back`} onClick={onBack}>
               <ArrowLeft className="size-4" />

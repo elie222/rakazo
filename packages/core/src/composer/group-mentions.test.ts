@@ -6,7 +6,7 @@ import {
   inferHandoffTargetName,
   memberName,
   mentionedGroupBotIds,
-  resolveGroupTargetBotIds,
+  resolveGroupTargets,
 } from "./group-mentions.js";
 
 const members = [
@@ -37,7 +37,23 @@ describe("hasMentionToken", () => {
   });
 });
 
-describe("resolveGroupTargetBotIds", () => {
+describe("resolveGroupTargets", () => {
+  const resolveGroupTargetBotIds = (input: Parameters<typeof resolveGroupTargets>[0]) =>
+    resolveGroupTargets(input).botIds;
+  it("allows silence only on broadcasts without a named member or member reply", () => {
+    expect(resolveGroupTargets({ text: "hi", members }, "outsider")).toEqual({
+      botIds: ["a", "b", "c"],
+      namesNobody: true,
+    });
+    expect(resolveGroupTargets({ text: "hi", members }, "a")).toEqual({
+      botIds: ["a"],
+      namesNobody: false,
+    });
+    expect(resolveGroupTargets({ text: "@BotB", members }, "a")).toEqual({
+      botIds: ["b"],
+      namesNobody: false,
+    });
+  });
   it("returns mentioned bots from text", () => {
     expect(
       resolveGroupTargetBotIds({

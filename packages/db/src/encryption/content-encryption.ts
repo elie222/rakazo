@@ -172,6 +172,13 @@ export const ENCRYPTED_MODELS: Record<string, ModelSpec> = {
     space: { column: "spaceId" },
     ownerRelation: "user",
   },
+  /** A team chat message's voice note words. */
+  ExternalMessage: {
+    table: "external_messages",
+    fields: { voiceTranscripts: { plainKeys: NO_PLAINTEXT_KEYS } },
+    space: { parent: "external_conversations" },
+    ownerRelation: "externalConversation",
+  },
   CollectionRecord: {
     table: "collection_records",
     fields: { values: { plainKeys: NO_PLAINTEXT_KEYS } },
@@ -195,6 +202,7 @@ const PARENT_SOURCES: Record<string, SpaceSource> = {
   MemoryDocument: "memory_documents",
   MemberMemoryDocument: "member_memory_documents",
   Event: "events",
+  ExternalConversation: "external_conversations",
 };
 
 type RecordValue = Record<string, unknown>;

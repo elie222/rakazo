@@ -23,6 +23,7 @@ import {
 } from "@rakazo/core";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
+  artifactVisibilityFilters,
   assertCanChangeBot,
   botChatMutedFor,
   commitBotUpdate,
@@ -35,8 +36,10 @@ import {
   ownNotifyChangeFor,
   readSpacePolicy,
   SpaceDeletionInProgressError,
+  safeIsSpaceOwner,
   setBotNotifyFor,
   storedMessageBlocks,
+  visibleBotWhere,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { bestEffort } from "@rakazo/logging/best-effort";
@@ -600,7 +603,7 @@ export async function listFleet(
   if (detail) return { bot: detail, bots: [], groups: [], sections: [], truncated: false };
   const [bots, groups, sections, fallback] = await Promise.all([
     prisma.bot.findMany({
-      where: activeBotsWhere(run),
+      where: await visibleActiveBotsWhere(prisma, run),
       select: {
         id: true,
         name: true,
@@ -756,6 +759,7 @@ export async function organizeBot(
       const target = await resolveBot(deps.prisma, run, args);
       if ("error" in target) return { error: target.error };
       if (!target.thread) return { error: NOT_FOUND };
+      await assertCanChangeBot(deps.prisma, actor, target);
       // A named section is always the user's own: found or created by name in their scope.
       if (section) {
         await createRepos(deps.prisma).createBotSection(actor, { botId: target.id, name: section });
@@ -763,6 +767,7 @@ export async function organizeBot(
       await commitBotUpdate({
         prisma: deps.prisma,
         notify: (threadId, seq) => deps.events.notify(threadId, seq),
+        actor,
         spaceId: run.spaceId,
         threadId: target.thread.id,
         botId: target.id,
@@ -1180,7 +1185,9 @@ function repoRefusal(error: unknown): { error: string } {
   if (error instanceof IsolationError) {
     return { error: error.message === DEFAULT_ISOLATION_MESSAGE ? NOT_FOUND : error.message };
   }
-  if (error instanceof SpaceDeletionInProgressError) return { error: error.message };
+  if (error instanceof SpaceDeletionInProgressError || error instanceof ClientError) {
+    return { error: error.message };
+  }
   throw error;
 }
 
@@ -1214,11 +1221,21 @@ const botSelect = {
   thinkingLevel: true,
   userId: true,
   conversationMode: true,
+  access: true,
+  spaceRole: true,
   thread: { select: { id: true } },
 } satisfies Prisma.BotSelect;
 
 function activeBotsWhere(run: FleetRun): Prisma.BotWhereInput {
   return { ...managedBotsWhere(run), archivedAt: null };
+}
+
+async function visibleActiveBotsWhere(
+  prisma: PrismaClient,
+  run: FleetRun,
+): Promise<Prisma.BotWhereInput> {
+  const spaceOwner = await safeIsSpaceOwner(prisma, actorOf(run));
+  return { ...activeBotsWhere(run), AND: [visibleBotWhere(run.userId, spaceOwner)] };
 }
 
 /** Exact ids or exact names, in the order given; every one must match exactly one active bot. */
@@ -1231,7 +1248,7 @@ async function resolveBots(
   const names = input.names ?? [];
   const rows = await prisma.bot.findMany({
     where: {
-      ...activeBotsWhere(run),
+      ...(await visibleActiveBotsWhere(prisma, run)),
       ...(ids.length ? { id: { in: ids } } : { name: { in: names } }),
     },
     select: { id: true, name: true },
@@ -1267,7 +1284,7 @@ export async function resolveBot(
   if (!id && !name) return refuse("Pass bot_id or bot_name.");
   const target = id ? { id } : { name };
   const bots = await prisma.bot.findMany({
-    where: { ...activeBotsWhere(run), ...target },
+    where: { ...(await visibleActiveBotsWhere(prisma, run)), ...target },
     select: botSelect,
     take: 2,
   });
@@ -1421,11 +1438,16 @@ export function spaceImageLoader(
   deps: Pick<ExecutorDeps, "prisma" | "artifacts">,
   spaceId: string,
   context: AdapterContext,
+  userId?: string,
 ) {
   return async (id: string) => {
     if (!deps.artifacts) return null;
+    const actorUserId = userId ?? context.userId;
+    const visibility = actorUserId
+      ? await artifactVisibilityFilters(deps.prisma, { spaceId, userId: actorUserId })
+      : [];
     const row = await deps.prisma.artifact.findFirst({
-      where: { id, spaceId },
+      where: { id, spaceId, ...(visibility.length ? { AND: visibility } : {}) },
       select: { mimeType: true, storageKey: true },
     });
     if (!row || !isAttachmentImageMimeType(row.mimeType)) return null;
@@ -1465,7 +1487,7 @@ export async function updateOwnBotFromTool(
     artifactId: args.artifact_id,
     useAttachedImage: args.use_attached_image,
     sourceImageArtifactIds,
-    loadArtifact: spaceImageLoader(deps, run.spaceId, context),
+    loadArtifact: spaceImageLoader(deps, run.spaceId, context, run.userId),
   });
   if ("error" in avatar && avatar.error !== "missing") {
     return { error: avatar.error };

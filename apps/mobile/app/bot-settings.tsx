@@ -514,6 +514,7 @@ function BotSettings() {
     voiceRowContent
   );
 
+  const canEdit = bot?.canEdit ?? true;
   return (
     <>
       <Stack.Screen options={glassHeaderOptions(t`Chat settings`)} />
@@ -531,6 +532,7 @@ function BotSettings() {
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={t`Edit avatar`}
+              disabled={!canEdit}
               onPress={() => setAvatarOpen(true)}
               style={{ padding: 4 }}
             >
@@ -541,38 +543,47 @@ function BotSettings() {
                 size={64}
                 status={bot.status}
               />
-              <View
-                style={{
-                  position: "absolute",
-                  right: 0,
-                  bottom: 0,
-                  padding: 4,
-                  borderRadius: 12,
-                  backgroundColor: tokens.card,
-                }}
-              >
-                <NativeSymbol ios="pencil" android="pencil" size={12} color={tokens.foreground} />
-              </View>
+              {canEdit ? (
+                <View
+                  style={{
+                    position: "absolute",
+                    right: 0,
+                    bottom: 0,
+                    padding: 4,
+                    borderRadius: 12,
+                    backgroundColor: tokens.card,
+                  }}
+                >
+                  <NativeSymbol ios="pencil" android="pencil" size={12} color={tokens.foreground} />
+                </View>
+              ) : null}
             </Pressable>
           </View>
         ) : null}
         <View style={{ alignItems: "center", gap: 4, marginTop: -16, marginBottom: -8 }}>
-          <ProfileEditDialog
-            label={t`Name`}
-            editLabel={t`Edit name`}
-            value={nameSetting.value}
-            maxLength={BOT_NAME_MAX_LENGTH}
-            large
-            onCommit={async (value) => {
-              if (value && botId && !saving.pending) nameSetting.set(value);
-            }}
-          />
+          {canEdit ? (
+            <ProfileEditDialog
+              label={t`Name`}
+              editLabel={t`Edit name`}
+              value={nameSetting.value}
+              maxLength={BOT_NAME_MAX_LENGTH}
+              large
+              onCommit={async (value) => {
+                if (value && botId && !saving.pending) nameSetting.set(value);
+              }}
+            />
+          ) : (
+            <Text style={{ fontSize: 22, fontWeight: "600", color: tokens.foreground }}>
+              {nameSetting.value}
+            </Text>
+          )}
         </View>
         <View style={{ marginTop: 24 }}>
           <SettingsGroup label={t`Notifications`}>
             <SettingsSwitch
               label={t`When it finishes or needs input`}
               value={notify.value}
+              // Each member's own mute, so a member who cannot edit the bot still sets it.
               disabled={saving.pending}
               onChange={notify.set}
             />
@@ -620,7 +631,7 @@ function BotSettings() {
                 botId={botId}
                 section="memory"
                 conversationMode={conversationMode.value}
-                canEditBotMemory={bot?.canChangeConversationMode ?? true}
+                canEditBotMemory={canEdit}
               />
             ) : null}
             <SettingsGroup label={t`Model`} footer={modelMetaError ?? undefined}>
@@ -640,6 +651,7 @@ function BotSettings() {
                   label={t`Model`}
                   showLabel={false}
                   onChange={selectModel}
+                  disabled={!canEdit}
                   onPress={
                     modelChoices.length > MODEL_SEARCH_THRESHOLD
                       ? () =>
@@ -656,6 +668,7 @@ function BotSettings() {
                 <MenuPicker
                   choices={thinkingChoices}
                   label={t`Thinking`}
+                  disabled={!canEdit}
                   onChange={(level) =>
                     setThinkingLevel(savedThinkingLevel(level as ThinkingLevel) ?? "")
                   }
@@ -667,6 +680,7 @@ function BotSettings() {
               <SettingsSwitch
                 label={t`Own computer`}
                 value={computerMode === "dedicated"}
+                disabled={!canEdit || bot?.access === "selected"}
                 onChange={(value) => setComputerMode(value ? "dedicated" : "team")}
               />
               {computerMaintenanceRows}
@@ -712,6 +726,7 @@ function BotSettings() {
                 {changed?.readAloud ? (
                   <SettingsSwitch
                     label={t`Read replies aloud`}
+                    disabled={!canEdit}
                     onChange={setAutoSpeak}
                     value={autoSpeak}
                   />
@@ -724,7 +739,7 @@ function BotSettings() {
                 <SettingsSwitch
                   label={t`Reply in short texts`}
                   value={replyMode.value === "messages"}
-                  disabled={saving.pending}
+                  disabled={saving.pending || !canEdit}
                   onChange={(value) => {
                     if (!botId) return;
                     setError(null);
@@ -741,7 +756,7 @@ function BotSettings() {
                   <SettingsSwitch
                     label={t`Daily check-ins on unfinished work`}
                     value={dailyCheckIns.value}
-                    disabled={saving.pending}
+                    disabled={saving.pending || !canEdit}
                     onChange={(value) => {
                       if (!botId) return;
                       setError(null);
@@ -753,7 +768,7 @@ function BotSettings() {
                   <SettingsSwitch
                     label={t`Allow cross-space bot communication`}
                     value={crossSpace.value}
-                    disabled={saving.pending}
+                    disabled={saving.pending || !canEdit}
                     onChange={(value) => {
                       if (!botId) return;
                       setError(null);
@@ -770,7 +785,7 @@ function BotSettings() {
                       fleet.set(value);
                     }}
                     value={fleet.value}
-                    disabled={saving.pending}
+                    disabled={saving.pending || !canEdit}
                   />
                 ) : null}
               </SettingsGroup>
@@ -842,7 +857,7 @@ function BotSettings() {
                 label={t`Instructions`}
                 maxLength={BOT_INSTRUCTIONS_MAX_LENGTH}
                 value={instructions}
-                editable={!pending}
+                editable={canEdit && !pending}
                 onChangeText={setInstructions}
                 backgroundColor={native.groupedCell}
                 fontSize={17}
@@ -853,6 +868,7 @@ function BotSettings() {
                 label={t`How other bots see it`}
                 value={description}
                 maxLength={BOT_DESCRIPTION_MAX_LENGTH}
+                editable={canEdit && !pending}
                 onChangeText={setDescription}
                 placeholder={t`What this bot is for`}
                 fontSize={17}

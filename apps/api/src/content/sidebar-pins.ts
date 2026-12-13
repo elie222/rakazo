@@ -2,7 +2,7 @@ import type { Actor, SidebarPin, SidebarPinTarget } from "@rakazo/contracts";
 import { PageIconColorSchema } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
-import { isUniqueViolation, signalPage } from "@rakazo/db";
+import { isUniqueViolation, signalPage, signalPageUsers } from "@rakazo/db";
 import { requireSpaceMembership } from "./space-membership.js";
 
 const POSITION_STEP = 1024;
@@ -149,12 +149,11 @@ export async function pinSidebarPage(
       where: { userId_pageId: { userId: actor.userId, pageId: page.id } },
       select: pinSelect,
     });
-    if (existing) {
-      if (page.pinnedAt === null) {
-        await tx.page.update({ where: { id: page.id }, data: { pinnedAt: new Date() } });
-      }
-      return existing;
+    // compat-shim(after v0.28.0): v0.28.0 reads pinned pages from Page.pinnedAt.
+    if (page.pinnedAt === null) {
+      await tx.page.update({ where: { id: page.id }, data: { pinnedAt: new Date() } });
     }
+    if (existing) return existing;
     const count = await tx.sidebarPin.count({
       where: { spaceId: actor.spaceId, userId: actor.userId },
     });
@@ -182,9 +181,6 @@ export async function pinSidebarPage(
         where: { userId_pageId: { userId: actor.userId, pageId: page.id } },
         select: pinSelect,
       });
-    }
-    if (page.pinnedAt === null) {
-      await tx.page.update({ where: { id: page.id }, data: { pinnedAt: new Date() } });
     }
     return row;
   });
@@ -281,6 +277,7 @@ export async function unpinSidebarPage(
     const deleted = await tx.sidebarPin.deleteMany({
       where: { spaceId: actor.spaceId, userId: actor.userId, pageId },
     });
+    // compat-shim(after v0.28.0): v0.28.0 reads pinned pages from Page.pinnedAt.
     const cleared = await tx.page.updateMany({
       where: { id: pageId, spaceId: actor.spaceId, userId: actor.userId, pinnedAt: { not: null } },
       data: { pinnedAt: null },
@@ -355,6 +352,8 @@ export async function reorderSidebarPins(
   });
 
   await publishPinsChanged(prisma, events, actor);
+  // Page lists put pinned pages in sidebar order.
+  if (events) await signalPageUsers(events, [actor.userId]);
   return reordered.flatMap((row) => {
     const pin = toSidebarPin(row);
     return pin ? [pin] : [];

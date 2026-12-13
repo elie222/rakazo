@@ -12,7 +12,7 @@ import {
   synthesizeVoice,
   withVoiceConnection,
 } from "./voice.js";
-import { accountVoiceCatalog, voiceCredentialLink } from "./voice-model-connection.js";
+import { accountVoiceCatalog, voiceCredentialDetails } from "./voice-model-connection.js";
 
 const actor = { userId: "user-1", spaceId: "space-1" } as Actor;
 
@@ -52,6 +52,11 @@ function modelConnectionDeps(
         }),
       },
       secret: {
+        findMany: vi.fn(async ({ where }: { where: { id: { in: string[] } } }) =>
+          where.id.in
+            .filter((id) => id in plaintexts)
+            .map((id) => ({ id, ciphertext: `cipher:${id}` })),
+        ),
         findFirst: vi.fn(async ({ where }: { where: { id: string } }) =>
           where.id in plaintexts ? { id: where.id, ciphertext: `cipher:${where.id}` } : null,
         ),
@@ -163,52 +168,62 @@ describe("synthesizeVoice through a model connection", () => {
   });
 });
 
-describe("voiceCredentialLink", () => {
+describe("voiceCredentialDetails", () => {
   const linked = { provider: "xai", secretId: "voice-secret" };
-  const depsWith = (plaintexts: Record<string, string>) => {
-    const deps = modelConnectionDeps(plaintexts);
-    return { deps: deps as unknown as VoiceDeps, load: deps.secrets.load, raw: deps };
-  };
-
-  it("tells a key from a link, and names the model connection a link uses", async () => {
-    const named = depsWith({ "voice-secret": adapters.modelConnectionVoiceSecret("model-1") });
-    expect(await voiceCredentialLink(named.deps, actor, linked)).toEqual({
-      hasKey: false,
-      modelCredentialId: "model-1",
-    });
-    const unnamed = depsWith({ "voice-secret": adapters.modelConnectionVoiceSecret() });
-    expect(await voiceCredentialLink(unnamed.deps, actor, linked)).toEqual({
-      hasKey: false,
-      modelCredentialId: undefined,
-    });
-    const keyed = depsWith({ "voice-secret": "xai-test-key" });
-    expect(await voiceCredentialLink(keyed.deps, actor, linked)).toEqual({ hasKey: true });
-  });
-
-  it("does not decrypt other providers' keys and counts an unreadable secret as a key", async () => {
-    const hosted = depsWith({ "voice-secret": adapters.modelConnectionVoiceSecret() });
-    expect(
-      await voiceCredentialLink(hosted.deps, actor, {
-        provider: "openai",
-        secretId: "voice-secret",
+  it("batches account secrets, preserves order and skips unrelated keys", async () => {
+    const deps = modelConnectionDeps({
+      "voice-secret": adapters.modelConnectionVoiceSecret("model-1"),
+      unnamed: adapters.modelConnectionVoiceSecret(),
+      keyed: "xai-test-key",
+      broken: "broken",
+      server: adapters.serializeOpenAiCompatibleVoiceSecret({
+        baseUrl: "https://voice.example.test/v1",
+        apiKey: "test-key",
       }),
-    ).toEqual({ hasKey: true });
-    expect(hosted.load).not.toHaveBeenCalled();
-
-    const broken = depsWith({ "voice-secret": adapters.modelConnectionVoiceSecret() });
-    broken.load.mockImplementation(() => {
+    });
+    deps.secrets.load.mockImplementationOnce(() => {
       throw new Error("bad ciphertext");
     });
-    expect(await voiceCredentialLink(broken.deps, actor, linked)).toEqual({ hasKey: true });
-    const missing = depsWith({});
-    expect(await voiceCredentialLink(missing.deps, actor, linked)).toEqual({ hasKey: true });
+    const rows = [
+      { ...linked, secretId: "broken" },
+      linked,
+      { provider: "openai", secretId: "hosted" },
+      { ...linked, secretId: "unnamed" },
+      { ...linked, secretId: "keyed" },
+      { ...linked, secretId: "missing" },
+      { provider: "openai-compatible", secretId: "server" },
+    ];
+    expect(await voiceCredentialDetails(deps as unknown as VoiceDeps, actor, rows)).toEqual([
+      { hasKey: true },
+      { hasKey: false, modelCredentialId: "model-1" },
+      { hasKey: true },
+      { hasKey: false },
+      { hasKey: true },
+      { hasKey: true },
+      {
+        hasKey: true,
+        server: expect.objectContaining({ endpoint: "https://voice.example.test/v1" }),
+      },
+    ]);
+    expect(deps.prisma.secret.findMany).toHaveBeenCalledExactlyOnceWith({
+      where: {
+        userId: actor.userId,
+        spaceId: null,
+        id: { in: ["broken", "voice-secret", "unnamed", "keyed", "missing", "server"] },
+      },
+      select: { id: true, ciphertext: true },
+    });
+    expect(deps.secrets.load).toHaveBeenCalledTimes(5);
   });
 
-  it("lets the credentials read report a database failure", async () => {
-    const { deps, raw } = depsWith({});
+  it("keeps server settings optional but reports a failed link lookup", async () => {
+    const deps = modelConnectionDeps({});
     const outage = new Error("database unavailable");
-    raw.prisma.secret.findFirst.mockRejectedValue(outage);
-    await expect(voiceCredentialLink(deps, actor, linked)).rejects.toBe(outage);
+    deps.prisma.secret.findMany.mockRejectedValue(outage);
+    const read = (provider: string) =>
+      voiceCredentialDetails(deps as unknown as VoiceDeps, actor, [{ ...linked, provider }]);
+    await expect(read("openai-compatible")).resolves.toEqual([{ hasKey: true }]);
+    await expect(read(linked.provider)).rejects.toBe(outage);
   });
 });
 

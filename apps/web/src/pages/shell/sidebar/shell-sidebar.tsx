@@ -21,6 +21,7 @@ import {
 import { Search, SlidersHorizontal } from "lucide-react";
 import type { ReactNode, Ref, UIEvent } from "react";
 import { useEffect, useState } from "react";
+import { FeedbackDialog } from "../../../components/account/FeedbackDialog";
 import { OnboardingChecklist } from "../../../components/account/OnboardingChecklist";
 import { PasskeyOffer } from "../../../components/account/PasskeyOffer";
 import { useUsageHint } from "../../../components/billing/PlanUsage";
@@ -34,7 +35,7 @@ import {
   switchAccount,
 } from "../../../lib/auth/account-switching";
 import { useSignOut } from "../../../lib/auth/sign-out";
-import { desktopBridge, windowChromeKind } from "../../../lib/platform/desktop";
+import { desktopBridge } from "../../../lib/platform/desktop";
 import type { BotsSidebarDensity } from "../../../lib/preferences/bots-sidebar-density-pref";
 import type { SpaceQueries } from "../../../lib/query/query";
 import { useQueryUserId } from "../../../lib/query/query";
@@ -43,7 +44,7 @@ import { switchOrganization, useOrganizations } from "../../../lib/spaces/organi
 import { useWorkspaceApps } from "../../../lib/use-lab";
 import { ActivityList } from "../../space/ActivityList";
 import { SpaceSearchResults } from "../../space/SpaceSearch";
-import { SIDEBAR_TOOLTIP_DELAY_MS, useAppRail } from "../app-rail";
+import { isWideAppRail, SIDEBAR_TOOLTIP_DELAY_MS, useAppRail } from "../app-rail";
 import type { ChatMenuState } from "../chat/chat-context-menu";
 import type { Panel } from "../right-panel-state";
 import type { SettingsSection } from "../shell-overlay-url";
@@ -105,6 +106,7 @@ export function ShellSidebar({
   archived,
   footerLogos,
   user,
+  billingEnabled,
   navLinks,
   openSettings,
   openIntegrations,
@@ -144,6 +146,7 @@ export function ShellSidebar({
   archived: ReactNode;
   footerLogos: Array<{ name: string; logo?: string | null }>;
   user: User | undefined;
+  billingEnabled?: boolean;
   navLinks: NavLink[];
   openSettings: (section: SettingsSection) => void;
   openIntegrations: () => void;
@@ -153,7 +156,7 @@ export function ShellSidebar({
 }) {
   const { t } = useLingui();
   const rail = useAppRail();
-  const hasWindowChrome = windowChromeKind(desktopBridge()) !== "none";
+  const wideRail = isWideAppRail();
   const workspaceApps = useWorkspaceApps();
   const {
     query,
@@ -204,7 +207,7 @@ export function ShellSidebar({
               : // The sidebar is fixed to the window edge, so it steps aside for the rail there.
                 `h-full overflow-hidden border-sidebar-border ${
                   rail
-                    ? hasWindowChrome
+                    ? wideRail
                       ? "data-[side=left]:left-18 data-[side=right]:right-18"
                       : "data-[side=left]:left-13 data-[side=right]:right-13"
                     : ""
@@ -390,6 +393,7 @@ export function ShellSidebar({
             mini={mini}
             logos={footerLogos}
             user={user}
+            billingEnabled={billingEnabled}
             workspaceApps={workspaceApps}
             navLinks={navLinks}
             closeMobileSidebar={() => setMobileOpen(false)}
@@ -410,6 +414,7 @@ function ShellSidebarFooter({
   mini,
   logos,
   user,
+  billingEnabled,
   workspaceApps,
   navLinks,
   closeMobileSidebar,
@@ -423,6 +428,7 @@ function ShellSidebarFooter({
   mini: boolean;
   logos: Array<{ name: string; logo?: string | null }>;
   user: User | undefined;
+  billingEnabled?: boolean;
   workspaceApps: readonly WorkspaceAppDescriptor[];
   navLinks: NavLink[];
   closeMobileSidebar: () => void;
@@ -470,6 +476,7 @@ function ShellSidebarFooter({
     };
   }, [menuOpen]);
   const [inviteOpen, setInviteOpen] = useState(false);
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
   const [creatingOrganization, setCreatingOrganization] = useState(false);
   const referral = billing?.referral;
   const [logOutError, setLogOutError] = useState<string | null>(null);
@@ -557,6 +564,14 @@ function ShellSidebarFooter({
               }
             : undefined
         }
+        onFeedback={
+          billingEnabled !== undefined
+            ? () => {
+                setMenuOpen(false);
+                setFeedbackOpen(true);
+              }
+            : undefined
+        }
         onLogOut={() => {
           setLogOutError(null);
           void logOut();
@@ -594,6 +609,14 @@ function ShellSidebarFooter({
             : undefined
         }
         servers={servers}
+        onOpenServerWindow={
+          desktopBridge()?.server?.openWindow
+            ? (serverUrl) => {
+                setMenuOpen(false);
+                void desktopBridge()?.server?.openWindow?.(serverUrl);
+              }
+            : undefined
+        }
         onSwitchServer={(serverUrl) => {
           setMenuOpen(false);
           void desktopBridge()?.server?.switch?.(serverUrl);
@@ -624,6 +647,13 @@ function ShellSidebarFooter({
       />
       {referral ? (
         <InviteDialog referral={referral} open={inviteOpen} onOpenChange={setInviteOpen} />
+      ) : null}
+      {billingEnabled !== undefined ? (
+        <FeedbackDialog
+          billingEnabled={billingEnabled}
+          open={feedbackOpen}
+          onOpenChange={setFeedbackOpen}
+        />
       ) : null}
     </>
   );

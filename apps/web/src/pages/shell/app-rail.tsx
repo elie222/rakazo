@@ -78,7 +78,12 @@ export const SIDEBAR_TOOLTIP_DELAY_MS = 100;
 /** Matches the sidebar header's 36px icon controls so the top row aligns across rail and sidebar. */
 const RAIL_TILE = "app-no-drag size-9 rounded-lg focus-visible:ring-inset";
 
-/** As wide as the macOS window controls, which sit at its top on desktop. */
+/** Only frameless DOM window controls widen the rail to 72px; macOS and web share the 52px rail. */
+export function isWideAppRail(desktop = desktopBridge()) {
+  return windowChromeKind(desktop) === "controls";
+}
+
+/** Narrow icon rail; on macOS the native traffic lights span past its border, while frameless controls widen it to fit. */
 function AppRail({
   apps,
   organizations,
@@ -93,7 +98,8 @@ function AppRail({
   const { t } = useLingui();
   const userId = useQueryUserId();
   const { pathname } = useLocation();
-  const hasWindowChrome = windowChromeKind(desktopBridge()) !== "none";
+  const desktop = desktopBridge();
+  const hasWindowChrome = windowChromeKind(desktop) !== "none";
   const hasApps = apps.length > 0;
   const appMeta: Record<WorkspaceAppId, { label: string; icon: ReactNode }> = {
     mail: { label: workspaceAppLabel("mail"), icon: <Mail strokeWidth={1.75} /> },
@@ -103,14 +109,19 @@ function AppRail({
   };
   const activeAppId =
     apps.find((app) => matchPath({ path: app.webPath, end: false }, pathname) !== null)?.id ?? null;
+  const railSizing = isWideAppRail(desktop)
+    ? "w-18 pt-5"
+    : hasWindowChrome
+      ? "w-13 pt-5"
+      : "w-13 pt-2";
   return (
     <TooltipProvider delay={SIDEBAR_TOOLTIP_DELAY_MS}>
       <nav
         data-testid="app-rail"
         aria-label={t`Sections`}
-        className={`app-drag hidden shrink-0 flex-col items-center gap-1.5 overflow-y-auto border-e border-sidebar-border bg-sidebar pb-3 md:flex ${hasWindowChrome ? "w-18 pt-5" : "w-13 pt-2"}`}
+        className={`app-drag hidden shrink-0 flex-col items-center gap-1.5 overflow-y-auto border-e border-sidebar-border bg-sidebar pb-3 md:flex ${railSizing}`}
       >
-        {hasWindowChrome ? <WindowChrome className="mb-2" /> : null}
+        {hasWindowChrome ? <WindowChrome className="mb-2" inRail /> : null}
         {organizations.map((organization) => (
           <OrganizationButton
             key={organization.id}

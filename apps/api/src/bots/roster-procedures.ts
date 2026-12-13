@@ -43,6 +43,7 @@ export const ROSTER_PROCEDURES: Record<string, RosterScope> = {
       ? { spaceIds: [actor.spaceId], userIds: [actor.userId] }
       : actorOnly(actor, input, undefined);
   },
+  "bots.setAccess": actorSpace,
   "bots.restoreInstructions": actorSpace,
   "bots.setComputer": actorSpace,
   "bots.archive": actorSpace,

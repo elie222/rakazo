@@ -412,7 +412,8 @@ describe("a bot that becomes shared", () => {
     const tx = {
       $queryRaw: vi.fn(async (strings: TemplateStringsArray) => {
         const sql = strings.join("");
-        if (sql.includes("computerSwitching")) return [{ computerSwitching: false }];
+        if (sql.includes("computerSwitching"))
+          return [{ userId: "user-1", conversationMode: "private", computerSwitching: false }];
         if (sql.includes("taught_skills") || sql.includes("count(*)")) return [];
         if (sql.includes("FROM bots")) return [{ userId: "user-1", conversationMode: "private" }];
         return [{ id: "thread-alice", nextMessageSeq: 2 }];

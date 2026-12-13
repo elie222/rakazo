@@ -19,9 +19,11 @@ import {
   applyWindowThemeColor,
   loadAppUrl,
   PROBE_TIMEOUT_MS,
+  probeDocument,
   refreshAppWindowBackground,
   resolveSessionForTarget,
 } from "./app-window.js";
+import { commitServerWindow } from "./server-windows.js";
 import { systemWindowBackground } from "./window-options.js";
 
 /** A hidden probe window whose navigation never finishes. */
@@ -42,6 +44,7 @@ const ORIGIN = "https://app.example.com";
 const state = vi.hoisted(() => {
   const partitioned = {
     kind: "partition" as const,
+    fetch: vi.fn(async () => new Response(null, { status: 200 })),
     cookies: { get: vi.fn(async () => [] as { name: string }[]) },
   };
   return {
@@ -143,6 +146,21 @@ function legacyFlagPath() {
 
 const defaultChoice = { partition: null, value: state.defaultSession };
 
+it("probes a protected destination outside existing window header hooks and refuses automatic redirects", async () => {
+  const headers = { "X-Proxy": "example" };
+  const previous = desktop.currentSetup;
+  desktop.currentSetup = { mode: "existing", serverUrl: ORIGIN, headers };
+  try {
+    expect(await probeDocument(TARGET)).toBeNull();
+    expect(state.partitioned.fetch).toHaveBeenCalledWith(
+      TARGET,
+      expect.objectContaining({ headers, redirect: "manual", credentials: "omit" }),
+    );
+  } finally {
+    desktop.currentSetup = previous;
+  }
+});
+
 describe("legacy session probe", () => {
   beforeEach(() => {
     vi.useFakeTimers();
@@ -159,6 +177,47 @@ describe("legacy session probe", () => {
   afterEach(() => {
     vi.useRealTimers();
   });
+
+  it.each(["https://app.example.com:8443", "https://other.example.com", "http://localhost:5173"])(
+    "isolates another legacy origin while %s uses the default session",
+    async (other) => {
+      const events = Object.assign(new EventEmitter(), {
+        isDestroyed: () => false,
+        webContents: { session: state.defaultSession },
+      });
+      const win = events as unknown as BrowserWindow;
+      const exists = state.existsSync;
+      let isolated = false;
+      state.existsSync = (file) =>
+        String(file) === legacyFlagPath() ||
+        (isolated && String(file).includes("isolated-partition-"));
+      desktop.mainWindow = win;
+      appWindowTargets.set(win, other);
+      commitServerWindow(
+        false,
+        () => {},
+        () => {},
+      );
+      try {
+        const target = await resolveSessionForTarget(TARGET);
+        expect(target).toMatchObject(isolatedChoice());
+        expect(state.writeFile).not.toHaveBeenCalled();
+        events.emit("closed");
+        await expect(resolveSessionForTarget(TARGET)).resolves.toEqual(defaultChoice);
+        await target.commitIsolation?.();
+        expect(state.writeFile).toHaveBeenCalledWith(
+          expect.stringContaining("isolated-partition-"),
+          expect.any(String),
+          "utf8",
+        );
+        isolated = true;
+        await expect(resolveSessionForTarget(TARGET)).resolves.toEqual(isolatedChoice());
+      } finally {
+        events.emit("closed");
+        state.existsSync = exists;
+      }
+    },
+  );
 
   it("finishes a hung load within the limit and does not treat that as no legacy data", async () => {
     const pending = resolveSessionForTarget(TARGET);

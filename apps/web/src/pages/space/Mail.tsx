@@ -428,7 +428,7 @@ export function MailPage() {
         <aside className="hidden w-56 shrink-0 flex-col border-e border-border bg-sidebar md:flex">
           <div className="flex items-center justify-between gap-2 px-4 pt-4 pb-3">
             <div className="flex items-center gap-2">
-              {desktopBridge() && !rail ? <WindowChrome /> : null}
+              {desktopBridge() ? <WindowChrome besideRail={rail} /> : null}
               <SectionHeading variant="heading">
                 <Trans>Mail</Trans>
               </SectionHeading>
@@ -647,6 +647,9 @@ export function MailPage() {
               }`}
             >
               <div className="flex items-center gap-2 border-b border-border px-3 py-2.5">
+                {desktopBridge() && sidebarCollapsed && rail ? (
+                  <WindowChrome besideRail className="max-md:hidden" />
+                ) : null}
                 <IconTooltip label={sidebarCollapsed ? t`Show sidebar ([)` : t`Hide sidebar ([)`}>
                   <Button
                     variant="ghost"
@@ -792,6 +795,7 @@ export function MailPage() {
                   archivePending={archiveSave.pending}
                   readPending={readSave.pending}
                   labelsPending={threadLabelsSave.pending}
+                  besideRail={sidebarCollapsed && showDetailFullScreen && rail}
                   replyInputRef={replyInputRef}
                   onBack={() => setSelectedThreadId(null)}
                   onToggleArchive={(archived, throughMessageId) => {

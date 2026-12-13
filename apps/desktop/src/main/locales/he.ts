@@ -5,6 +5,7 @@ export const HE_MESSAGES: Record<string, string> = {
   "Revoke Local Computer Access": "ביטול הגישה למחשב המקומי",
   "Change Rakazo Server…": "החלפת שרת Rakazo…",
   "Switch Server": "החלפת שרת",
+  "Open Server in New Window": "פתיחת שרת בחלון חדש",
   "Add Server…": "הוספת שרת…",
   "Hide {name}": "הסתרת {name}",
   "Hide Others": "הסתרת אחרים",
@@ -182,6 +183,8 @@ export const HE_MESSAGES: Record<string, string> = {
     "שירותי Rakazo לא הופעלו. יש לעיין בפלט שלמטה ולנסות שוב.",
   "The stack started but the web app did not answer. Retry, and check the output below.":
     "ה-Stack הופעל, אבל אפליקציית האינטרנט לא הגיבה. יש לנסות שוב ולעיין בפלט שלמטה.",
+  "Check that the desktop stack’s .env file is readable and no larger than 4 MiB, then retry.":
+    "יש לוודא שניתן לקרוא את קובץ ‎.env‎ של ה-Stack המקומי במחשב ושגודלו אינו עולה על ‎4 MiB‎, ואז לנסות שוב.",
   "Could not prepare the local stack. Retry.":
     "לא ניתן היה להכין את ה-Stack המקומי. כדאי לנסות שוב.",
   "Could not stop the local stack. Check that Docker is running, then try again.":

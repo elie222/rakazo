@@ -26,10 +26,9 @@ import {
   isQuestionAskBlock,
   MODEL_REQUIRED_SEND_ERROR,
   memberMessageAlerts,
-  mentionedGroupBotIds,
   messageBypassesTakeoverWait,
   QUEUE_HOLDING_RUN_STATUSES,
-  resolveGroupTargetBotIds,
+  resolveGroupTargets,
   runReadsThreadHistory,
 } from "@rakazo/core";
 import { messageReplyPreview } from "@rakazo/core/message-quote";
@@ -318,26 +317,19 @@ export async function lockAndLoadGroupMembers(
   }));
 }
 
-/**
- * The members a group send wakes. A message that names nobody and replies to a member's message
- * goes to that member alone; one that names nobody and replies to no member reaches everyone,
- * and `namesNobody` then lets each member stay silent.
- */
 function groupSendTargets(
   members: Array<{ botId: string; name: string }>,
   input: { text?: string; mentions?: MentionTargetInput[] },
   replied: string | undefined,
 ) {
-  const targeting = {
-    text: input.text ?? "",
-    members: members.map((member) => ({ id: member.botId, name: member.name })),
-    explicitMentions: splitMentionTargets(input.mentions).botMentionIds,
-  };
-  const named = mentionedGroupBotIds(targeting).length > 0;
-  if (!named && replied && members.some((member) => member.botId === replied)) {
-    return { botIds: [replied], namesNobody: false };
-  }
-  return { botIds: resolveGroupTargetBotIds(targeting), namesNobody: !named };
+  return resolveGroupTargets(
+    {
+      text: input.text ?? "",
+      members: members.map((member) => ({ id: member.botId, name: member.name })),
+      explicitMentions: splitMentionTargets(input.mentions).botMentionIds,
+    },
+    replied,
+  );
 }
 
 export function latestWaitingRun<T extends { id: string; status: string; updatedAt: Date }>(

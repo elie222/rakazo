@@ -182,7 +182,7 @@ describe("another private bot", () => {
     const prisma = {
       $transaction: vi.fn(async (work: (tx: unknown) => unknown) => work(prisma)),
       $queryRaw: vi.fn(async (sql: TemplateStringsArray) =>
-        sql.join("?").includes('"conversationMode" FROM bots')
+        sql.join("?").includes('"conversationMode"') && sql.join("?").includes("FROM bots")
           ? [{ userId: "creator-1", conversationMode: lockedMode }]
           : [{ id: "thread-child" }],
       ),

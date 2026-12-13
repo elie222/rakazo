@@ -154,6 +154,36 @@ it("opens integrations and keeps the existing account actions and links", async 
     "Account menu for Demo User",
   );
 });
+
+it("triggers onFeedback when Send feedback is clicked", async () => {
+  const onFeedback = vi.fn();
+  await act(async () =>
+    root.render(
+      <DesktopUpdatesProvider>
+        <SidebarFooter
+          name="Demo User"
+          initials="DU"
+          open
+          onOpenChange={() => {}}
+          onIntegrations={() => {}}
+          onSkills={() => {}}
+          onArtifacts={() => {}}
+          onSettings={() => {}}
+          onFeedback={onFeedback}
+          onLogOut={() => {}}
+          signingOut={false}
+          logOutError={null}
+        />
+        <Toaster />
+      </DesktopUpdatesProvider>,
+    ),
+  );
+  const button = [...document.querySelectorAll("button")].find(
+    (row) => row.textContent === "Send feedback",
+  )!;
+  await act(async () => button.click());
+  expect(onFeedback).toHaveBeenCalledOnce();
+});
 it("omits Board when unavailable", async () => {
   await render();
   expect(document.querySelector('[data-slot="popover-content"]')?.textContent).not.toContain(
@@ -371,6 +401,7 @@ it("switches to another signed-in account or adds one from the account row", asy
 
 it("lists the desktop app's other servers even where accounts cannot be switched", async () => {
   const onSwitchServer = vi.fn();
+  const onOpenServerWindow = vi.fn();
   await act(async () =>
     root.render(
       <DesktopUpdatesProvider>
@@ -389,6 +420,7 @@ it("lists the desktop app's other servers even where accounts cannot be switched
           logOutError={null}
           servers={["https://rakazo.example.test"]}
           onSwitchServer={onSwitchServer}
+          onOpenServerWindow={onOpenServerWindow}
         />
       </DesktopUpdatesProvider>,
     ),
@@ -401,7 +433,11 @@ it("lists the desktop app's other servers even where accounts cannot be switched
   expect(items.map((item) => item.textContent)).toEqual([
     "Demo Useraccount@rakazo.test",
     "rakazo.example.test",
+    "",
   ]);
+  await act(async () => items[2]!.click());
+  expect(onOpenServerWindow).toHaveBeenCalledWith("https://rakazo.example.test");
+  expect(onSwitchServer).not.toHaveBeenCalled();
   await act(async () => items[1]!.click());
   expect(onSwitchServer).toHaveBeenCalledWith("https://rakazo.example.test");
 });

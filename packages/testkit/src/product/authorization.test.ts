@@ -347,6 +347,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
   it("rejects unauthenticated calls to every protected RPC family", async () => {
     const calls = exhaustiveProtectedCalls([
       ["me"],
+      ["feedback/submit", { kind: "feedback", description: "Test" }],
       ["apiKeys/list"],
       ["apiKeys/settingsPage"],
       ["apiKeys/create", { name: "script" }],
@@ -506,6 +507,8 @@ describeWithDatabase("API authorization and resource isolation", () => {
         },
       ],
       ["bots/update", { botId: "missing-bot", name: "Nope" }],
+      ["bots/getAccess", { botId: "missing-bot" }],
+      ["bots/setAccess", { botId: "missing-bot", access: "space" }],
       ["bots/archive", { botId: "missing-bot" }],
       ["bots/restore", { botId: "missing-bot" }],
       ["bots/remove", { botId: "missing-bot" }],
@@ -673,6 +676,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["routines/update", { routineId: "missing-routine", name: "Nope" }],
       ["routines/remove", { routineId: "missing-routine" }],
       ["routines/testRun", { routineId: "missing-routine" }],
+      ["routines/runFromPage"],
       ["routines/history"],
       ["scratchpad/list", { botId: "missing-bot" }],
       ["scratchpad/create", { botId: "missing-bot", title: "Nope" }],
@@ -800,6 +804,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
         { mailboxId: "missing-bot", threadId: "missing-thread", labelIds: [] },
       ],
       ["pages/ask"],
+      ["pages/routineAction"],
       ["pages/readSource"],
       ["pages/followSource"],
       ["usage/list"],
@@ -1093,6 +1098,8 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["bots/clearBrowserEgress", { botId: ownerBot.id }],
       ["bots/duplicate", { botId: ownerBot.id }],
       ["bots/update", { botId: ownerBot.id, name: "Stolen Bot" }],
+      ["bots/getAccess", { botId: ownerBot.id }],
+      ["bots/setAccess", { botId: ownerBot.id, access: "space" }],
       ["bots/archive", { botId: ownerBot.id }],
       ["bots/restore", { botId: ownerBot.id }],
       ["bots/emailAddress", { botId: ownerBot.id }],
@@ -2314,6 +2321,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
       expect(destroy).toHaveBeenCalledWith(
         expect.objectContaining({ providerRef }),
         expect.anything(),
+        { requireRemoval: true },
       );
       await expect(db.bot.findUnique({ where: { id: bot.id } })).resolves.not.toBeNull();
       await expect(

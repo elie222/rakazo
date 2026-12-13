@@ -446,6 +446,52 @@ describePostgres("account export (PostgreSQL)", () => {
     }
   });
 
+  it("leaves out memory revisions saved after the document was read", async () => {
+    const source = await readAccountExport(prisma, exporter);
+    const owned = source.spaces.find((space) => space.id === ownedSpace)!;
+    const revisions: number[] = [];
+    const doc = await runAsSystem("test fixture", () =>
+      prisma.memoryDocument.create({
+        data: {
+          spaceId: ownedSpace,
+          userId: exporter,
+          scope: "user",
+          path: "live.md",
+          content: "first",
+        },
+      }),
+    );
+    try {
+      await runAsSystem("test fixture", () =>
+        prisma.memoryRevision.create({
+          data: { documentId: doc.id, revision: 1, content: "first" },
+        }),
+      );
+      for await (const record of owned.records()) {
+        if (record.type === "memory_document" && record.id === doc.id) {
+          await runAsSystem("test fixture", () =>
+            prisma.$transaction(async (tx) => {
+              await tx.memoryDocument.update({
+                where: { id: doc.id },
+                data: { revision: 2, content: "second" },
+              });
+              await tx.memoryRevision.create({
+                data: { documentId: doc.id, revision: 2, content: "second" },
+              });
+            }),
+          );
+        }
+        if (record.type === "memory_revision" && record.documentId === doc.id)
+          revisions.push(record.revision);
+      }
+      expect(revisions).toEqual([1]);
+    } finally {
+      await runAsSystem("test fixture", () =>
+        prisma.memoryDocument.delete({ where: { id: doc.id } }),
+      );
+    }
+  });
+
   it("leaves out a page version saved after the page was read", async () => {
     const source = await readAccountExport(prisma, exporter);
     const owned = source.spaces.find((space) => space.id === ownedSpace)!;

@@ -67,14 +67,15 @@ export async function readPrivateFile(file: string, maxBytes: number): Promise<s
     const after = await handle.stat();
     if (!after.isFile() || before.dev !== after.dev || before.ino !== after.ino) return null;
 
-    const buffer = Buffer.alloc(maxBytes + 1);
+    if (after.size > maxBytes) return null;
+    const buffer = Buffer.alloc(after.size + 1);
     let offset = 0;
     while (offset < buffer.byteLength) {
       const { bytesRead } = await handle.read(buffer, offset, buffer.byteLength - offset, offset);
       if (bytesRead === 0) break;
       offset += bytesRead;
     }
-    return offset > maxBytes ? null : buffer.subarray(0, offset).toString("utf8");
+    return offset !== after.size ? null : buffer.subarray(0, offset).toString("utf8");
   } catch {
     return null;
   } finally {

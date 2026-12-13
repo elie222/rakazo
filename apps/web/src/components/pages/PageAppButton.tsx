@@ -13,7 +13,7 @@ import {
   Button,
 } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
-import { AppWindow, MonitorDown } from "lucide-react";
+import { AppWindow, AppWindowMac } from "lucide-react";
 import { useState } from "react";
 import { pageAppIconPngs, pageAppIconSvg, svgDataUrl } from "../../lib/pages/page-app-icon";
 import { desktopBridge } from "../../lib/platform/desktop";
@@ -21,6 +21,7 @@ import { useSave } from "../../lib/query/query";
 import { selectedSpaceId } from "../../lib/query/rpc";
 import { useBoundSpaceId } from "../../lib/query/space-rpc";
 import { isStandalone } from "../../pwa/standalone";
+import { IconTooltip } from "../IconTooltip";
 
 const INSTALLED_KEY = ["desktop", "page-apps"] as const;
 
@@ -38,26 +39,31 @@ type InstallablePage = {
  * installed as an app keeps that window as one of its own, where the browser offers no install.
  */
 export function PageAppButton({ page, className }: { page: InstallablePage; className?: string }) {
-  if (desktopBridge()) return <DesktopPageAppButton page={page} className={className} />;
+  if (desktopBridge()) {
+    return <DesktopPageAppButton page={page} className={className} />;
+  }
   return isStandalone() ? null : <BrowserPageAppButton pageId={page.id} className={className} />;
 }
 
 function BrowserPageAppButton({ pageId, className }: { pageId: string; className?: string }) {
   const { t } = useLingui();
   const boundSpaceId = useBoundSpaceId();
+  const label = t`Install as app`;
   return (
-    <Button
-      variant="ghost"
-      size="icon"
-      className={className}
-      aria-label={t`Install app`}
-      onClick={() => {
-        const spaceId = boundSpaceId === undefined ? selectedSpaceId() : boundSpaceId;
-        window.open(pageWebAppUrl(pageId, spaceId), "_blank", "noopener");
-      }}
-    >
-      <MonitorDown strokeWidth={1.5} />
-    </Button>
+    <IconTooltip label={label}>
+      <Button
+        variant="floating"
+        size="icon-lg"
+        className={className}
+        aria-label={label}
+        onClick={() => {
+          const spaceId = boundSpaceId === undefined ? selectedSpaceId() : boundSpaceId;
+          window.open(pageWebAppUrl(pageId, spaceId), "_blank", "noopener");
+        }}
+      >
+        <AppWindowMac className="size-4" strokeWidth={1.75} />
+      </Button>
+    </IconTooltip>
   );
 }
 
@@ -97,33 +103,40 @@ function DesktopPageAppButton({ page, className }: { page: InstallablePage; clas
   // Until the desktop says which apps it has, Install could add a second app for the same page.
   if (!bridge || !installed.isSuccess) return null;
   const app = installed.data?.find((each) => each.pageId === page.id);
-  if (app)
+  if (app) {
+    const label = t`Open desktop app`;
     return (
-      <Button
-        variant="ghost"
-        size="icon"
-        className={className}
-        aria-label={t`Open app`}
-        onClick={() => void bridge.open(app.appId)}
-      >
-        <AppWindow strokeWidth={1.5} />
-      </Button>
+      <IconTooltip label={label}>
+        <Button
+          variant="floating"
+          size="icon-lg"
+          className={className}
+          aria-label={label}
+          onClick={() => void bridge.open(app.appId)}
+        >
+          <AppWindow className="size-4" strokeWidth={1.75} />
+        </Button>
+      </IconTooltip>
     );
+  }
   const abilityLabels: Record<PageAbility, string> = {
     ask: t`Ask the bot questions`,
     notify: t`Show notifications`,
   };
+  const installLabel = t`Install as desktop app`;
   return (
     <>
-      <Button
-        variant="ghost"
-        size="icon"
-        className={className}
-        aria-label={t`Install app`}
-        onClick={() => setConfirming(true)}
-      >
-        <MonitorDown strokeWidth={1.5} />
-      </Button>
+      <IconTooltip label={installLabel}>
+        <Button
+          variant="floating"
+          size="icon-lg"
+          className={className}
+          aria-label={installLabel}
+          onClick={() => setConfirming(true)}
+        >
+          <AppWindowMac className="size-4" strokeWidth={1.75} />
+        </Button>
+      </IconTooltip>
       <AlertDialog
         open={confirming}
         onOpenChange={(open) => !install.pending && setConfirming(open)}

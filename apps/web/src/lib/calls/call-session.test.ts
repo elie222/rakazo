@@ -16,7 +16,11 @@ import { recheckSessionOnUnauthorized, rpc } from "../query/rpc.js";
 import { callAutoLanguage } from "./call-language-preference.js";
 import { pickUp } from "./call-pickup.js";
 import { endCall, getSnapshot, startCall, toggleMute } from "./call-session";
-import { dictation, usesServerDictation } from "./dictation.js";
+import {
+  dictation as composerDictation,
+  callDictation as dictation,
+  usesServerDictation,
+} from "./dictation.js";
 import { speaker } from "./tts.js";
 
 // The macro compiles away in the app build; tests run the source, so tag the template as-is.
@@ -31,8 +35,15 @@ vi.mock("./call-pickup.js", () => ({
 }));
 
 vi.mock("./dictation.js", () => ({
+  recognitionLanguage: () => "zh-TW",
   usesServerDictation: vi.fn(() => false),
   dictation: {
+    get state() {
+      return { status: "idle" };
+    },
+    stop: vi.fn(),
+  },
+  callDictation: {
     recording: false,
     recordingOrStarting: false,
     listen: vi.fn(async () => undefined),
@@ -136,6 +147,22 @@ describe("call session", () => {
     expect(getSnapshot()).toBeNull();
   });
 
+  it("keeps submitted composer audio and the caller’s script with a regional fallback voice", async () => {
+    vi.spyOn(composerDictation, "state", "get").mockReturnValue({
+      status: "transcribing",
+      transcript: "",
+    });
+    await answeredCall({
+      botId: "call-bot",
+      botName: "Ada",
+      transcribe: true,
+      deviceVoice: { lang: "zh-CN" } as SpeechSynthesisVoice,
+    });
+    expect(listen).toHaveBeenCalledWith(expect.objectContaining({ deviceLanguage: "zh-TW" }));
+    endCall();
+    expect(composerDictation.stop).not.toHaveBeenCalled();
+  });
+
   it("starts listening for the bot on the call", async () => {
     await answeredCall({ botId: "call-bot", botName: "Ada", transcribe: true });
     await Promise.resolve();
@@ -147,6 +174,26 @@ describe("call session", () => {
       muted: false,
     });
     expect(listen).toHaveBeenCalledWith(expect.objectContaining({ transcribe: true }));
+  });
+
+  it("mutes on denied microphone access and retries when the caller unmutes", async () => {
+    await answeredCall({ botId: "call-bot", botName: "Ada", transcribe: false });
+    const watcher = vi.mocked(dictation.subscribe).mock.calls.at(-1)?.[0];
+    watcher?.({
+      status: "idle",
+      transcript: "",
+      error: "Permission required",
+      permissionDenied: true,
+    });
+    const speech = vi.mocked(speaker.subscribe).mock.calls.at(-1)?.[0];
+    speech?.({ status: "speaking", caption: "Hello" });
+    speech?.({ status: "idle" });
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(getSnapshot()).toMatchObject({ muted: true, microphoneError: "Permission required" });
+    expect(listen).toHaveBeenCalledOnce();
+    toggleMute();
+    expect(listen).toHaveBeenCalledTimes(2);
+    expect(getSnapshot()).toMatchObject({ muted: false, microphoneError: undefined });
   });
 
   it("releases the microphone after an empty give-up without retrying automatically", async () => {
@@ -181,28 +228,57 @@ describe("call session", () => {
     expect(getSnapshot()?.phase).toBe("listening");
   });
 
-  it("detects the language from the next turn when that is switched on mid-call", async () => {
-    await answeredCall({ botId: "call-bot", botName: "Ada", transcribe: true });
-    expect(listen).toHaveBeenLastCalledWith(expect.not.objectContaining({ autoLanguage: true }));
-    vi.mocked(dictation.stop).mockClear();
-    try {
-      callAutoLanguage.set(true);
-      // The turn already listening keeps its mode instead of being cut off.
-      expect(listen).toHaveBeenCalledOnce();
-      expect(dictation.stop).not.toHaveBeenCalled();
+  it.each([undefined, { lang: "fr-FR" } as SpeechSynthesisVoice])(
+    "detects the language from the next turn with provider transcription (device voice: %j)",
+    async (deviceVoice) => {
+      await answeredCall({ botId: "call-bot", botName: "Ada", transcribe: true, deviceVoice });
+      expect(listen).toHaveBeenLastCalledWith(expect.not.objectContaining({ autoLanguage: true }));
+      vi.mocked(dictation.stop).mockClear();
+      try {
+        callAutoLanguage.set(true);
+        // The turn already listening keeps its mode instead of being cut off.
+        expect(listen).toHaveBeenCalledOnce();
+        expect(dictation.stop).not.toHaveBeenCalled();
 
-      await heard("");
-      expect(listen).toHaveBeenCalledTimes(2);
-      expect(listen).toHaveBeenLastCalledWith(
-        expect.objectContaining({ autoLanguage: true, transcribe: true }),
-      );
-    } finally {
-      callAutoLanguage.set(false);
-    }
-  });
+        await heard("");
+        expect(listen).toHaveBeenCalledTimes(2);
+        expect(listen).toHaveBeenLastCalledWith(
+          expect.objectContaining({ autoLanguage: true, transcribe: true }),
+        );
+      } finally {
+        callAutoLanguage.set(false);
+      }
+    },
+  );
 
-  it("listens again when the language choice that stopped the microphone is switched back", async () => {
-    await answeredCall({ botId: "call-bot", botName: "Ada", transcribe: false });
+  it.each([false, true])(
+    "keeps device recognition when detection changes before or during a call (initial auto: %s)",
+    async (autoLanguage) => {
+      await answeredCall({
+        botId: "call-bot",
+        botName: "Ada",
+        transcribe: false,
+        deviceVoice: {} as SpeechSynthesisVoice,
+        autoLanguage,
+      });
+      try {
+        expect(listen).toHaveBeenLastCalledWith(
+          expect.not.objectContaining({ autoLanguage: true }),
+        );
+        callAutoLanguage.set(true);
+        await heard("");
+        expect(listen).toHaveBeenCalledTimes(2);
+        expect(listen).toHaveBeenLastCalledWith(
+          expect.not.objectContaining({ autoLanguage: true }),
+        );
+      } finally {
+        callAutoLanguage.set(false);
+      }
+    },
+  );
+
+  it("recovers from an unsupported language choice when transcription availability was unknown", async () => {
+    await answeredCall({ botId: "call-bot", botName: "Ada" });
     const watcher = vi.mocked(dictation.subscribe).mock.calls.at(-1)?.[0];
     try {
       callAutoLanguage.set(true);

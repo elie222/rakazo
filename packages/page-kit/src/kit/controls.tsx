@@ -131,6 +131,20 @@ export function ReplyButton({
   );
 }
 
+/** Asks the signed-in app to offer the owner a confirmation. */
+export function RunRoutineButton({ label, routineId }: { label: string; routineId: string }) {
+  const available =
+    typeof document !== "undefined" && document.documentElement.hasAttribute("data-run-routine");
+  const id = text(routineId);
+  return (
+    <Button
+      label={label}
+      disabled={!available || !id}
+      onClick={() => window.parent?.postMessage({ type: "rakazo-page:run-routine", id }, "*")}
+    />
+  );
+}
+
 /** Copies its text, says so for a moment, and shows the text to select when copying is blocked. */
 export function CopyButton({
   label,

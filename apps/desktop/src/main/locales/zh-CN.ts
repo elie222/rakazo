@@ -5,6 +5,7 @@ export const ZH_CN_MESSAGES: Record<string, string> = {
   "Revoke Local Computer Access": "撤销本地电脑访问权限",
   "Change Rakazo Server…": "更换 Rakazo 服务器…",
   "Switch Server": "切换服务器",
+  "Open Server in New Window": "在新窗口中打开服务器",
   "Add Server…": "添加服务器…",
   "Hide {name}": "隐藏 {name}",
   "Hide Others": "隐藏其他",
@@ -171,6 +172,8 @@ export const ZH_CN_MESSAGES: Record<string, string> = {
     "Rakazo 服务未能启动。请查看下方输出后重试。",
   "The stack started but the web app did not answer. Retry, and check the output below.":
     "服务栈已启动，但网页应用没有响应。请重试并查看下方输出。",
+  "Check that the desktop stack’s .env file is readable and no larger than 4 MiB, then retry.":
+    "请确认桌面应用本地服务栈的 .env 文件可读且大小不超过 4 MiB，然后重试。",
   "Could not prepare the local stack. Retry.": "无法准备本地服务栈。请重试。",
   "Could not stop the local stack. Check that Docker is running, then try again.":
     "无法停止本地服务栈。请确认 Docker 正在运行后重试。",
