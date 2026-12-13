@@ -385,3 +385,50 @@ it("keeps commas and spaces while a list without set options is typed", async ()
   );
   view.unmount();
 });
+
+it("starts a new record empty after another list's record was cancelled", async () => {
+  api.collections.list.mockResolvedValue([
+    {
+      ...collection,
+      fields: [...collection.fields, { id: "amount", name: "Amount", type: "text" }],
+    },
+    secondCollection,
+  ]);
+  api.collections.records.save.mockResolvedValue(record);
+  const view = mount();
+  await act(flush);
+  await act(flush);
+  const press = (label: string) =>
+    act(async () => {
+      Array.from(document.body.querySelectorAll("button"))
+        .find((el) => el.textContent?.trim() === label)!
+        .click();
+      await flush();
+    });
+  const field = (id: string) => document.body.querySelector<HTMLInputElement>(`#rec-field-${id}`)!;
+  const type = (id: string, value: string) =>
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+        field(id),
+        value,
+      );
+      field(id).dispatchEvent(new Event("input", { bubbles: true }));
+    });
+
+  await press("New record");
+  type("title", "Acme");
+  type("amount", "500");
+  await press("Cancel");
+  view.navigate("/app/collections/col-2");
+  await act(flush);
+  await press("New record");
+  expect(field("title").value).toBe("");
+
+  type("title", "Jane");
+  await press("Save");
+  expect(api.collections.records.save).toHaveBeenCalledWith({
+    collectionId: "col-2",
+    values: { title: "Jane" },
+  });
+  view.unmount();
+});
