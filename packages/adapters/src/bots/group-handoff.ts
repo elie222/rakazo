@@ -41,8 +41,8 @@ export async function handoffToGroupBot(
     deliveryKey?: string;
     /** Saved attachments, shown on the handoff and copied to the next bot's computer. */
     files?: Array<Extract<MessageBlock, { kind: "image" | "file" }>>;
-    /** The source run has already posted its reply and completed. */
-    afterReply?: boolean;
+    /** The source run has completed, and the handoff follows this reply of its. */
+    afterReply?: { messageId: string };
   },
 ) {
   const lease = input.afterReply ? undefined : runLeaseFor(deps, run.id);
@@ -92,6 +92,16 @@ export async function handoffToGroupBot(
       },
     });
     if (!activeSource) return { error: "source run is no longer active" } as const;
+    // A cleared chat takes the reply with it; the stage it addressed is gone too.
+    if (
+      input.afterReply &&
+      !(await tx.message.findFirst({
+        where: { id: input.afterReply.messageId, threadId: run.threadId, runId: run.id },
+        select: { id: true },
+      }))
+    ) {
+      return { error: "the reply is no longer in the chat" } as const;
+    }
     await assertRunCanWriteHistory(tx, run.id, { lease });
     const inGroup = targetThreadId === run.threadId;
     if (!inGroup && activeSource.thread.groupId) {
@@ -245,27 +255,30 @@ export async function handoffToGroupBot(
   };
 }
 
-/** A group reply that ends by addressing a member on a line of its own hands that member the next stage. */
+/**
+ * A group reply that addresses a member on a line of its own hands that member the next stage.
+ * The caller has checked that the run may call handoff_to_bot.
+ */
 export async function handoffToAddressedMember(
   deps: Pick<ExecutorDeps, "prisma" | "events" | "jobs" | "runLease">,
   run: Parameters<typeof handoffToGroupBot>[1],
   groupId: string,
-  replyText: string,
+  reply: { messageId: string; text: string },
 ) {
-  if (!replyText.includes("@")) return;
+  if (!reply.text.includes("@")) return;
   const members = await deps.prisma.chatGroupMember.findMany({
     where: { groupId, group: { spaceId: run.spaceId }, bot: { archivedAt: null } },
     select: { bot: { select: { id: true, name: true } } },
   });
   const addressed = addressedBot(
-    replyText,
-    members.map((member) => member.bot).filter((bot) => bot.id !== run.botId),
+    reply.text,
+    members.map((member) => member.bot),
   );
-  if (!addressed) return;
+  if (!addressed || addressed.bot.id === run.botId) return;
   return handoffToGroupBot(deps, run, groupId, {
     bot_id: addressed.bot.id,
-    message: addressed.line,
-    afterReply: true,
+    message: addressed.line.slice(0, BOT_MESSAGE_MAX_LENGTH),
+    afterReply: { messageId: reply.messageId },
   });
 }
 

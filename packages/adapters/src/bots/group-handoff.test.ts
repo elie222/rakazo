@@ -47,6 +47,7 @@ function harness(
       create: runCreate,
     },
     message: {
+      findFirst: vi.fn(async (_args: unknown) => ({ id: "reply-1" }) as { id: string } | null),
       findUnique: vi.fn(async (_args: unknown) => existing ?? null),
       create: messageCreate,
     },
@@ -268,11 +269,18 @@ describe("group handoff ownership", () => {
 });
 
 describe("a group reply that addresses a member", () => {
+  const reply = (text: string) => ({ messageId: "reply-1", text });
+
   it("hands the member the next stage once the reply is posted", async () => {
     const { deps, messageCreate, tx } = harness([{ kind: "text", text: "user request" }]);
 
     await expect(
-      handoffToAddressedMember(deps as never, run, "group-1", "Draft above.\n\n@BOT-B, review it."),
+      handoffToAddressedMember(
+        deps as never,
+        run,
+        "group-1",
+        reply("Draft above.\n\n@BOT-B, review it."),
+      ),
     ).resolves.toMatchObject({ ok: true, botId: "bot-b" });
     expect(tx.run.findFirst).toHaveBeenCalledWith(
       expect.objectContaining({ where: expect.objectContaining({ status: "completed" }) }),
@@ -289,8 +297,28 @@ describe("a group reply that addresses a member", () => {
   it("wakes nobody for a name inside a sentence or its own name", async () => {
     const { deps, runCreate } = harness([{ kind: "text", text: "user request" }]);
 
-    await handoffToAddressedMember(deps as never, run, "group-1", "As @BOT-B said, it works.");
-    await handoffToAddressedMember(deps as never, run, "group-1", "@BOT-A, note to self.");
+    await handoffToAddressedMember(
+      deps as never,
+      run,
+      "group-1",
+      reply("As @BOT-B said, it works."),
+    );
+    await handoffToAddressedMember(
+      deps as never,
+      run,
+      "group-1",
+      reply("@BOT-B, earlier note.\n@BOT-A, note to self."),
+    );
+    expect(runCreate).not.toHaveBeenCalled();
+  });
+
+  it("starts nothing once the reply has been cleared from the chat", async () => {
+    const { deps, runCreate, tx } = harness([{ kind: "text", text: "user request" }]);
+    tx.message.findFirst.mockResolvedValue(null);
+
+    await expect(
+      handoffToAddressedMember(deps as never, run, "group-1", reply("@BOT-B, review it.")),
+    ).resolves.toEqual({ error: "the reply is no longer in the chat" });
     expect(runCreate).not.toHaveBeenCalled();
   });
 });

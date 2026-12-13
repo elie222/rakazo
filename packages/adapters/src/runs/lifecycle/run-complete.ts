@@ -13,6 +13,8 @@ import {
   isQuietPeerUpdate,
   quietDelegatedReplyBlocks,
   redactSecrets,
+  resolveActionApprovalForTools,
+  toolRequiresApproval,
   withoutLastToolStepNotes,
 } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
@@ -233,10 +235,11 @@ export async function completeRun(ctx: RunContext) {
       botMessageOutcome.intent,
     ).catch((error) => getLogger().error("bot message result return", error));
   }
-  if (thread.groupId && !ctx.state.handedOff && text) {
-    await handoffToAddressedMember(deps, run, thread.groupId, text).catch((error) =>
-      getLogger().error("group reply handoff", error),
-    );
+  if (thread.groupId && !ctx.state.handedOff && text && completed.messageId) {
+    await handoffAddressedMember(ctx, thread.groupId, {
+      messageId: completed.messageId,
+      text,
+    }).catch((error) => getLogger().error("group reply handoff", error));
   }
   if (run.trigger === BACKGROUND_HELPER_TRIGGER) {
     await returnHelperOutcome(deps, run, { status: "completed", text }).catch((error) =>
@@ -519,4 +522,23 @@ async function broadcastSentEarlier(ctx: RunContext): Promise<boolean> {
     },
   });
   return sent > 0;
+}
+
+/** An addressed reply acts as handoff_to_bot, so only where the run could call it unasked. */
+async function handoffAddressedMember(
+  ctx: RunContext,
+  groupId: string,
+  reply: { messageId: string; text: string },
+) {
+  if (!ctx.tools.offered.some((tool) => tool.name === "handoff_to_bot")) return;
+  if (toolRequiresApproval("handoff_to_bot", false)) return;
+  const rules = resolveActionApprovalForTools({
+    tools: [{ name: "handoff_to_bot" }],
+    rules: await ctx.trust.loadApprovalRules(),
+  });
+  if (rules.decision !== "allow") return;
+  const result = await handoffToAddressedMember(ctx.deps, ctx.run, groupId, reply);
+  if (result && "error" in result) {
+    getLogger().info("group reply handoff refused", { reason: result.error });
+  }
 }

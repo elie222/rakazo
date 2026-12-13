@@ -1,4 +1,5 @@
 import type { BotMessageIntent, MessageBlock } from "@rakazo/contracts";
+import { mentionSpans } from "../composer/group-mentions.js";
 import { noteLastToolStep } from "../messages/events.js";
 import { truncatePlainText } from "../messages/markdown-plain.js";
 import { isToolActivityBlock } from "../runs/tool-activity.js";
@@ -123,25 +124,30 @@ export function foldedPeerUpdateBlocks(
 
 /** Resolve by id first, then an unambiguous exact name, then case-insensitively. */
 /**
- * The member a reply hands the next step to: the last line that starts with "@Name". A name
- * mentioned inside a sentence only refers to the member.
+ * The member a reply hands the next step to: the last prose line that starts with "@Name". A name
+ * inside a sentence only refers to the member, and code shows an example. A name two members
+ * share addresses neither.
  */
 export function addressedBot<T extends BotAddress>(
   text: string,
   bots: readonly T[],
 ): { bot: T; line: string } | undefined {
-  const byLongestName = [...bots].sort((a, b) => b.name.length - a.name.length);
-  for (const line of text.split("\n").reverse()) {
-    const trimmed = line.trim();
-    if (!trimmed.startsWith("@")) continue;
-    const rest = trimmed.slice(1).toLowerCase();
-    const bot = byLongestName.find((candidate) => {
-      const name = candidate.name.trim().toLowerCase();
-      return name && rest.startsWith(name) && !/[\p{L}\p{N}_]/u.test(rest.charAt(name.length));
-    });
-    if (bot) return { bot, line: trimmed };
+  const names = bots.map((bot) => bot.name);
+  let fenced = false;
+  let found: { name: string; line: string } | undefined;
+  for (const raw of text.split("\n")) {
+    if (/^ {0,3}(```|~~~)/.test(raw)) {
+      fenced = !fenced;
+      continue;
+    }
+    if (fenced || /^( {4}|\t)/.test(raw)) continue;
+    const line = raw.trim();
+    const span = mentionSpans(line, names).find((mention) => mention.start === 0);
+    if (span) found = { name: span.name.toLowerCase(), line };
   }
-  return undefined;
+  if (!found) return undefined;
+  const named = bots.filter((bot) => bot.name.trim().toLowerCase() === found.name);
+  return named.length === 1 ? { bot: named[0]!, line: found.line } : undefined;
 }
 
 export function resolveBotAddress<T extends BotAddress>(

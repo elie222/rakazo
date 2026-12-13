@@ -2,6 +2,7 @@ import type { MessageBlock } from "@rakazo/contracts";
 import { BOT_DESCRIPTION_MAX_LENGTH } from "@rakazo/contracts";
 import { describe, expect, it } from "vitest";
 import {
+  addressedBot,
   BOT_DIRECTORY_DESCRIPTIONS_MAX_LENGTH,
   BOT_MESSAGE_MAX_HOPS,
   BOT_MESSAGE_MAX_LENGTH,
@@ -13,7 +14,6 @@ import {
   isQuietPeerUpdate,
   nextBotMessageHop,
   quietDelegatedReplyBlocks,
-  addressedBot,
   resolveBotAddress,
 } from "./bot-messages.js";
 import {
@@ -656,9 +656,19 @@ describe("the member a reply addresses", () => {
   it("prefers the longest name and needs the whole name", () => {
     expect(addressedBot("@Research Writer: check the sources", bots)?.bot.id).toBe("b_2");
     expect(addressedBot("@Writerly notes", bots)).toBeUndefined();
+    expect(addressedBot("@Writer-bot notes", bots)).toBeUndefined();
+    expect(addressedBot("@Writer你看下", bots)?.bot.id).toBe("b_1");
   });
 
-  it("ignores a member named inside a sentence", () => {
+  it("ignores a name inside a sentence or in code", () => {
     expect(addressedBot("As @Critic said, the ending works.", bots)).toBeUndefined();
+    expect(addressedBot("```\n@Critic, review it.\n```", bots)).toBeUndefined();
+    expect(addressedBot("    @Critic, review it.", bots)).toBeUndefined();
+  });
+
+  it("addresses nobody when two members share the name", () => {
+    expect(addressedBot("@Critic, review it.", [...bots, { id: "b_4", name: "critic" }])).toBe(
+      undefined,
+    );
   });
 });
