@@ -142,6 +142,7 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount());
   container.remove();
+  window.localStorage.clear();
   vi.unstubAllGlobals();
 });
 
@@ -336,6 +337,121 @@ it("archives another conversation from the list while a read receipt is still sa
   await click(() => rowButton(second.subject, "Archive"));
 
   expect(stateChangesSent()).toEqual(readThenArchived(second.id));
+});
+
+it("marks the next opened conversation read while the last one's read receipt is still saving", async () => {
+  api.mail.threads.mockResolvedValue({
+    threads: [
+      { ...first, unread: true },
+      { ...second, unread: true },
+    ],
+  });
+  stateChangesWaitFor(deferred<void>());
+  await renderMail();
+  await openConversation(first.subject);
+  await click(() => container.querySelector('button[aria-label="Back"]'));
+
+  await openConversation(second.subject);
+
+  expect(stateChangesSent()).toEqual([
+    expect.objectContaining({ threadId: first.id, read: true }),
+    expect.objectContaining({ threadId: second.id, read: true }),
+  ]);
+});
+
+it("sends Mark as unread only after the opened conversation's read receipt is answered", async () => {
+  const receipt = deferred<void>();
+  api.mail.threads.mockResolvedValue({ threads: [{ ...first, unread: true }, second] });
+  stateChangesWaitFor(receipt);
+  await renderMail();
+  await openConversation(first.subject);
+  api.mail.setThreadState.mockResolvedValue(undefined);
+
+  await click(() => container.querySelector('main button[aria-label="Mark as unread"]'));
+  await settle();
+  expect(stateChangesSent()).toHaveLength(1);
+
+  await act(async () => receipt.resolve());
+  await settle();
+  expect(stateChangesSent()).toEqual([
+    expect.objectContaining({ threadId: first.id, read: true }),
+    expect.objectContaining({ threadId: first.id, read: false }),
+  ]);
+});
+
+it("sends a reopened conversation's read receipt only after its Mark as unread is answered", async () => {
+  await renderMail();
+  api.mail.threads.mockResolvedValue({ threads: [{ ...first, unread: true }, second] });
+  await openConversation(first.subject);
+  const unreading = deferred<void>();
+  stateChangesWaitFor(unreading);
+  await click(() => container.querySelector('main button[aria-label="Mark as unread"]'));
+  await click(() => container.querySelector('button[aria-label="Back"]'));
+  await act(async () => void client.invalidateQueries());
+  await settle();
+
+  await openConversation(first.subject);
+  expect(stateChangesSent()).toHaveLength(1);
+
+  await act(async () => unreading.resolve());
+  await settle();
+  expect(stateChangesSent()).toEqual([
+    expect.objectContaining({ threadId: first.id, read: false }),
+    expect.objectContaining({ threadId: first.id, read: true }),
+  ]);
+});
+
+it("sends a read toggle on one conversation while another's read receipt is still saving", async () => {
+  api.mail.threads.mockResolvedValue({ threads: [{ ...first, unread: true }, second] });
+  stateChangesWaitFor(deferred<void>());
+  await renderMail();
+  await openConversation(first.subject);
+  await click(() => container.querySelector('button[aria-label="Back"]'));
+
+  await openConversation(second.subject);
+  await click(() => container.querySelector('main button[aria-label="Mark as unread"]'));
+
+  expect(stateChangesSent()).toEqual([
+    expect.objectContaining({ threadId: first.id, read: true }),
+    expect.objectContaining({ threadId: second.id, read: false }),
+  ]);
+});
+
+it("sends one read receipt when the open conversation is picked again before it is answered", async () => {
+  api.mail.threads.mockResolvedValue({ threads: [{ ...first, unread: true }, second] });
+  const receipt = deferred<void>();
+  stateChangesWaitFor(receipt);
+  await renderMail();
+  await click(() => container.querySelector('button[aria-label="Split view"]'));
+
+  await openConversation(first.subject);
+  await openConversation(first.subject);
+  await act(async () => receipt.resolve());
+  await settle();
+
+  expect(stateChangesSent()).toEqual([expect.objectContaining({ threadId: first.id, read: true })]);
+});
+
+it("marks a newer reply read when its open conversation is picked again", async () => {
+  api.mail.threads.mockResolvedValue({ threads: [{ ...first, unread: true }, second] });
+  const receipt = deferred<void>();
+  stateChangesWaitFor(receipt);
+  await renderMail();
+  await click(() => container.querySelector('button[aria-label="Split view"]'));
+  await openConversation(first.subject);
+
+  const replied = { ...first, unread: true, lastMessageId: "message-reply" };
+  api.mail.threads.mockResolvedValue({ threads: [replied, second] });
+  await act(async () => void client.invalidateQueries());
+  await settle();
+  await openConversation(first.subject);
+
+  await act(async () => receipt.resolve());
+  await settle();
+  expect(stateChangesSent()).toEqual([
+    expect.objectContaining({ threadId: first.id, throughMessageId: first.lastMessageId }),
+    expect.objectContaining({ threadId: first.id, throughMessageId: "message-reply" }),
+  ]);
 });
 
 it("holds the list's archive buttons while an archive saves, so a click in between is not dropped", async () => {
