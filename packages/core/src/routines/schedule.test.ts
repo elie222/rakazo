@@ -34,6 +34,7 @@ import {
   polishPluralCategory,
   presetFromCron,
   resolveRoutineNextRunAt,
+  routineScheduleTimes,
   russianInterval,
   unevenInterval,
 } from "./schedule.js";
@@ -616,6 +617,22 @@ describe("nextCronDateAcrossStrict", () => {
     const from = new Date("2026-08-24T00:00:00.000Z");
     expect(nextCronDateAcrossStrict([ONCE_ROUTINE_CRON], from, "UTC")).toBeNull();
     expect(nextCronDateAcrossStrict([], from, "UTC")).toBeNull();
+  });
+});
+
+describe("routineScheduleTimes", () => {
+  it("puts a schedule's own time in order among the standard times", () => {
+    expect(routineScheduleTimes("7:30 AM")).toEqual([
+      "6:00 AM",
+      "7:00 AM",
+      "7:30 AM",
+      "8:00 AM",
+      "9:00 AM",
+      "12:00 PM",
+      "3:00 PM",
+      "6:00 PM",
+      "9:00 PM",
+    ]);
   });
 });
 
