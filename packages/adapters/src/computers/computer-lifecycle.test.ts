@@ -2357,7 +2357,10 @@ describe("Team Computer wake", () => {
     return { ref, prisma, sandbox, execute, findMany };
   }
 
-  async function boot(harness: ReturnType<typeof wakeHarness>, bootContext = context) {
+  async function boot(
+    harness: ReturnType<typeof wakeHarness>,
+    bootContext: AdapterContext = context,
+  ) {
     const dataDir = await mkdtemp(path.join(tmpdir(), "rakazo-team-wake-"));
     try {
       return await provisionComputer(
@@ -2404,11 +2407,15 @@ describe("Team Computer wake", () => {
       const revoke = vi.fn().mockRejectedValueOnce(new SandboxPausedError("paused"));
       if (!succeeds) revoke.mockRejectedValue(new Error("revoke failed"));
       Object.assign(harness.sandbox, { setScreenControl: revoke, stop: vi.fn() });
+      const start = boot(harness, {
+        ...context,
+        screenLeaseId: screenLeaseIdForRun(null, "new-start", 2),
+      });
       if (succeeds) {
-        await boot(harness);
+        await start;
         expect(activation(harness)).toMatchObject({ controlLeaseId: null });
       } else {
-        await expect(boot(harness)).rejects.toThrow("revoke failed");
+        await expect(start).rejects.toThrow("revoke failed");
         expect(activation(harness)).toBeUndefined();
         expect(harness.sandbox.prepare).not.toHaveBeenCalled();
       }
