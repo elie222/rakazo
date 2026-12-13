@@ -5,6 +5,7 @@ import { X } from "lucide-react";
 import type { ComponentProps, Dispatch, ReactNode, SetStateAction } from "react";
 import { memo, Suspense } from "react";
 import { ErrorBoundary, SectionLoadFailed } from "../../components/ErrorBoundary";
+import { forgetUnsavedDrafts } from "../../lib/composer/composer-draft";
 import { lazyComponent } from "../../lib/platform/preload-recovery";
 import type { createSpaceRpc } from "../../lib/query/rpc";
 import type { RoutineEditor as RoutineEditorComponent } from "../routines/RoutineEditor";
@@ -190,6 +191,7 @@ export const ShellSidePanel = memo(function ShellSidePanel({
                   }}
                   onRemove={async () => {
                     await rpc.groups.remove({ groupId: activeGroup.id });
+                    forgetUnsavedDrafts({ groupId: activeGroup.id });
                     discardChatAttachments(activeGroup.id);
                     const remainingGroups = groups.filter((group) => group.id !== activeGroup.id);
                     setGroups(remainingGroups);
