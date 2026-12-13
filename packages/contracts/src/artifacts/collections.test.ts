@@ -14,6 +14,10 @@ it("names a new field after its label without reusing an id", () => {
   expect(newCollectionFieldId("First name", ["title"])).toBe("first_name");
   expect(newCollectionFieldId("Email", ["email", "email_2"])).toBe("email_3");
   expect(newCollectionFieldId("電話", ["field"])).toBe("field_2");
+  expect(newCollectionFieldId("__Lead -- score__", [])).toBe("lead_score");
+  // Long runs of separators stay fast and never leave a trailing underscore.
+  const long = newCollectionFieldId(`${"a".repeat(75)} b${"_".repeat(50_000)}`, []);
+  expect(long).toBe("a".repeat(75));
 });
 
 it("keeps option ids through renames, removals and new lines", () => {

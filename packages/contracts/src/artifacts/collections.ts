@@ -225,12 +225,14 @@ const ID_MAX = 80;
 
 function slugId(label: string, fallback: string): string {
   const slug = label
+    .slice(0, ID_MAX * 4)
     .normalize("NFKD")
     .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "_")
-    .replace(/^_+|_+$/g, "")
+    .split(/[^a-z0-9]+/)
+    .filter(Boolean)
+    .join("_")
     .slice(0, ID_MAX - 4);
-  return slug || fallback;
+  return (slug.endsWith("_") ? slug.slice(0, -1) : slug) || fallback;
 }
 
 function uniqueId(base: string, taken: ReadonlySet<string>): string {
