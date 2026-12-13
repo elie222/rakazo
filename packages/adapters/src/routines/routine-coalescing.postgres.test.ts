@@ -161,7 +161,7 @@ describePostgres("routine timer coalescing (PostgreSQL)", () => {
     } as unknown as Parameters<typeof createRunExecutor>[0]);
     await executor.wakeRoutine(routine.id, scheduledAt.toISOString());
     const oneShot = await system.run.findFirstOrThrow({ where: { routineId: routine.id } });
-    expect(oneShot.clientNonce).toBeNull();
+    expect(oneShot.clientNonce).toBe(`routine-once:${routine.id}:${scheduledAt.toISOString()}`);
     let duplicateId: string | null = null;
     for (let tick = 0; tick < 3; tick++) {
       const dueAt = new Date(scheduledAt.getTime() + tick);
