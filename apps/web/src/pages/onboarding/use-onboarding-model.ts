@@ -21,6 +21,7 @@ import { useCopyText } from "../../lib/copy-text";
 import type { ModelCatalogEntry } from "../../lib/models/model-auth";
 import { useModelOAuthSignIn } from "../../lib/models/use-model-oauth-signin";
 import { analyticsSurface } from "../../lib/platform/desktop";
+import { useSave } from "../../lib/query/query";
 import { rpc } from "../../lib/query/rpc";
 import { useModelConnectionForm } from "../model-settings/use-model-connection-form";
 
@@ -125,10 +126,44 @@ export function useOnboardingModel({
       headerRows !== null && !ModelHeaderRowsSchema.safeParse(headerRows).success ? "" : modelId,
     keyRequired: compatibleKeyRequired,
   });
+  const connect = useSave({
+    save: async (_input: undefined, client) => {
+      if (isOpenAiCompatible) {
+        await client.models.connect({
+          provider,
+          baseUrl: baseUrl.trim(),
+          apiProtocol,
+          headers: modelHeadersInput(headerRows),
+          modelId: modelId.trim(),
+          apiKey: apiKey.trim() || undefined,
+          label: selected?.providerName ?? provider,
+          surface: analyticsSurface(),
+        });
+      } else if (apiKey) {
+        await client.models.connect({
+          provider,
+          apiKey,
+          ...modelRoutingInput(selected?.routingFields, {
+            accountId,
+            gatewayId,
+            projectId,
+            region,
+          }),
+          modelId,
+          label: selected?.providerName ?? provider,
+          surface: analyticsSurface(),
+        });
+      }
+    },
+    onSaved: onConnected,
+    onFailed: (err) => setError(connectionErrorText(err, t`Could not save model`)),
+    closesScreen: true,
+  });
   const canSaveModel = Boolean(
     selected &&
       modelId.trim() &&
       !oauthPending &&
+      !connect.pending &&
       routingReady &&
       (isOpenAiCompatible ? openAiCompatibleReady : acceptsKey && apiKey.trim()),
   );
@@ -227,40 +262,10 @@ export function useOnboardingModel({
     );
   }
 
-  async function saveModel() {
+  function saveModel() {
     if (!canSaveModel) return;
     setError(null);
-    try {
-      if (isOpenAiCompatible) {
-        await rpc.models.connect({
-          provider,
-          baseUrl: baseUrl.trim(),
-          apiProtocol,
-          headers: modelHeadersInput(headerRows),
-          modelId: modelId.trim(),
-          apiKey: apiKey.trim() || undefined,
-          label: selected?.providerName ?? provider,
-          surface: analyticsSurface(),
-        });
-      } else if (apiKey) {
-        await rpc.models.connect({
-          provider,
-          apiKey,
-          ...modelRoutingInput(selected?.routingFields, {
-            accountId,
-            gatewayId,
-            projectId,
-            region,
-          }),
-          modelId,
-          label: selected?.providerName ?? provider,
-          surface: analyticsSurface(),
-        });
-      }
-      onConnected();
-    } catch (err) {
-      setError(connectionErrorText(err, t`Could not save model`));
-    }
+    connect.run(undefined);
   }
 
   async function fundWithCredits() {
