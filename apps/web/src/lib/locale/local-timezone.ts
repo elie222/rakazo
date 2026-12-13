@@ -1,5 +1,5 @@
 import type { TimeZoneOffset } from "@rakazo/core";
-import { canonicalTimeZone, utcOffsetLabel } from "@rakazo/core";
+import { utcOffsetLabel } from "@rakazo/core";
 
 /**
  * Timezones to offer in pickers, always including `current`. With the server's list each reads
@@ -24,7 +24,7 @@ export function timezoneOptions(
     .sort((a, b) => a.localeCompare(b))
     .map((zone) => {
       const name = zone.replaceAll("_", " ");
-      const offset = known.get(zone) ?? known.get(canonicalTimeZone(zone));
+      const offset = known.get(zone);
       return {
         value: zone,
         label:

@@ -14,6 +14,7 @@ describe("timezoneOptions", () => {
     const options = timezoneOptions("US/Pacific", [
       { zone: "America/Los_Angeles", offsetMinutes: -480 },
       { zone: "Asia/Kolkata", offsetMinutes: 330 },
+      { zone: "US/Pacific", offsetMinutes: -480 },
       { zone: "UTC", offsetMinutes: 0 },
     ]);
     expect(options).toEqual([
