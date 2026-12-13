@@ -11,6 +11,7 @@ import {
   effectiveApprovalModel,
   effectiveModelRole,
   inboundRoutineModelRefusal,
+  requireConfiguredModel,
   resolveMemberMainModel,
   selectConfiguredModel,
 } from "./model-roles.js";
@@ -764,11 +765,17 @@ it.skipIf(process.platform !== "linux")(
       provider,
       id: modelId,
       credential: { id: profile.id },
+      fixedPersonalConnection: true,
     });
     enabledModelIds.pop();
     const unavailable = await resolve();
     expect(unavailable).toMatchObject({ provider, modelId, credential: null });
-    expect(() => selectConfiguredModel({ ...defaults, main: unavailable })).toThrow(
+    expect(selectConfiguredModel({ ...defaults, main: unavailable })).toMatchObject({
+      provider: undefined,
+      id: null,
+      credential: null,
+    });
+    expect(() => requireConfiguredModel({ ...defaults, main: unavailable })).toThrow(
       UnavailableModelForAuthError,
     );
     expect(
@@ -788,7 +795,7 @@ it("keeps deployment fallback for host-only CLI choices", () => {
   expect(selectConfiguredModel({ ...defaults, override })).toMatchObject({ id: main.modelId });
   vi.stubEnv("RAKAZO_CLI_PROFILE_ROOT", "/fixture");
   if (process.platform === "linux")
-    expect(() => selectConfiguredModel({ ...defaults, override })).toThrow(
+    expect(() => requireConfiguredModel({ ...defaults, override })).toThrow(
       UnavailableModelForAuthError,
     );
 });

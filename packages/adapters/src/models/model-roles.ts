@@ -564,17 +564,15 @@ export function selectConfiguredModel(input: {
 }) {
   const { override: bot, overrideCredential, main } = input;
   const hasOverride = Boolean(bot?.modelProvider && usableModelId(bot.modelId));
-  // Check the inherited main only after ruling out a working override.
-  // A missing personal CLI model must stop here before deployment fallback.
-  const runnable = (
+  // A personal CLI choice still wins when disconnected. It cannot fall through to another model.
+  const takesPrecedence = (
     provider: string | null | undefined,
     credential: ModelCredential,
     modelId?: string | null,
   ) => {
     if (credential) return true;
     if (!provider) return false;
-    if (hasOwnerCliProfiles(provider))
-      throw new UnavailableModelForAuthError("Connect your CLI account before running this bot.");
+    if (hasOwnerCliProfiles(provider)) return true;
     return Boolean(
       input.hostedProvider &&
         (modelCreditOfferings()
@@ -583,12 +581,13 @@ export function selectConfiguredModel(input: {
     );
   };
   // The override provider, model and credential must win together.
-  const useOverride = hasOverride && runnable(bot?.modelProvider, overrideCredential, bot?.modelId);
+  const useOverride =
+    hasOverride && takesPrecedence(bot?.modelProvider, overrideCredential, bot?.modelId);
   const useMain =
     !useOverride &&
     main !== null &&
     (Boolean(main.credentialId || main.creditOfferingId || main.organizationConnectionId) ||
-      runnable(main.provider, main.credential, main.modelId));
+      takesPrecedence(main.provider, main.credential, main.modelId));
   const fallback = deploymentModelRole("main", input.defaults).primary;
   const selected = useOverride
     ? {
@@ -606,6 +605,19 @@ export function selectConfiguredModel(input: {
             : modelRoleConnectionId(main),
         }
       : { provider: fallback?.provider, id: fallback?.modelId ?? null, credential: null };
+  const personalCli =
+    (useOverride || useMain) && selected.provider && hasOwnerCliProfiles(selected.provider);
+  // Availability checks can skip this choice without dropping other bots' consent recipients.
+  if (personalCli && !selected.credential)
+    return {
+      provider: undefined,
+      id: null,
+      credential: null,
+      thinkingLevel: null,
+      connectionId: undefined,
+      fixedPersonalConnection: undefined,
+      missingCliConnection: true as const,
+    };
   // The main model's effort belongs to that model, so an override of the same model keeps it.
   const mainThinking =
     main &&
@@ -616,8 +628,8 @@ export function selectConfiguredModel(input: {
       : null;
   return {
     ...selected,
-    ...((useOverride && overrideCredential && overrideCredential.id === bot?.modelCredentialId) ||
-    (useMain && main.credentialId && hasOwnerCliProfiles(main.provider))
+    ...(personalCli ||
+    (useOverride && overrideCredential && overrideCredential.id === bot?.modelCredentialId)
       ? { fixedPersonalConnection: true }
       : {}),
     // Preserve bot thinking for the main model; drop it for an unavailable override.
@@ -627,4 +639,12 @@ export function selectConfiguredModel(input: {
         : (((bot?.thinkingLevel ?? mainThinking) as AgentRunRequest["model"]["thinkingLevel"]) ??
           null),
   };
+}
+
+/** An executing turn must stop before runtime defaults or backups can replace a personal choice. */
+export function requireConfiguredModel(input: Parameters<typeof selectConfiguredModel>[0]) {
+  const selected = selectConfiguredModel(input);
+  if (selected.missingCliConnection)
+    throw new UnavailableModelForAuthError("Connect your CLI account before running this bot.");
+  return selected;
 }

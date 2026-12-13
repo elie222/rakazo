@@ -45,7 +45,7 @@ import { resolveDeploymentModel } from "../../models/deployment-model.js";
 import {
   memberHoldsUnspentCreditGrant,
   ORGANIZATION_MODEL_CONNECTION_PREFIX,
-  selectConfiguredModel,
+  requireConfiguredModel,
 } from "../../models/model-roles.js";
 import {
   findConnectedModelCredential,
@@ -182,7 +182,7 @@ export async function startTurnModel(
           connectionId: pinnedTurnModels.main.connectionId,
           fixedPersonalConnection: pinnedTurnModels.main.fixedPersonalConnection,
         }
-      : selectConfiguredModel({
+      : requireConfiguredModel({
           override: modelChoice,
           overrideCredential,
           main,
