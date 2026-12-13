@@ -1,6 +1,6 @@
 import type { ModelCatalogEntry, ModelCredential, ThinkingLevel } from "@rakazo/contracts";
 import { modelMark } from "../models/model-marks.js";
-import type { ConnectedModelChoice } from "../models/model-providers.js";
+import type { ChatModelChoice, ConnectedModelChoice } from "../models/model-providers.js";
 import {
   chatModelChoices,
   connectedModelChoices,
@@ -28,6 +28,27 @@ export type ConnectableCliProvider = {
   label: string;
   signInCommand?: string;
 };
+
+const CONNECT_CLI_KEY_PREFIX = "connect:";
+
+/** Picker rows for unconnected local CLI providers, shared by web and mobile model lists. */
+export function connectableCliChoices(
+  providers: readonly ConnectableCliProvider[] | undefined,
+): ChatModelChoice[] {
+  return (providers ?? []).map((item) => ({
+    key: `${CONNECT_CLI_KEY_PREFIX}${item.provider}`,
+    label: item.label,
+    provider: item.provider,
+  }));
+}
+
+/** Extracts the provider id from a choice built by `connectableCliChoices`, or undefined. */
+export function connectableCliProviderId(
+  choice: Pick<ChatModelChoice, "key" | "provider">,
+): string | undefined {
+  if (!choice.key.startsWith(CONNECT_CLI_KEY_PREFIX)) return undefined;
+  return choice.provider || choice.key.slice(CONNECT_CLI_KEY_PREFIX.length) || undefined;
+}
 
 type SpaceDefault = {
   defaultProvider: string | null;

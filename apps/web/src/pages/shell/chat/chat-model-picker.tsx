@@ -3,6 +3,8 @@ import { useListSearch } from "@rakazo/chat-ui/hooks";
 import type { ChatModelChoice, ConnectableCliProvider, ModelMark } from "@rakazo/core";
 import {
   collapseOlderModels,
+  connectableCliChoices,
+  connectableCliProviderId,
   groupModelChoices,
   modelChoiceSearchText,
   modelMark,
@@ -84,15 +86,7 @@ export function ChatModelPicker({
   const imagesHintId = useId();
   const [openState, setOpen] = useState(false);
   const open = openProp ?? openState;
-  const connectChoices = useMemo(
-    () =>
-      (connectProviders ?? []).map((item) => ({
-        key: `connect:${item.provider}`,
-        label: item.label,
-        provider: item.provider,
-      })),
-    [connectProviders],
-  );
+  const connectChoices = useMemo(() => connectableCliChoices(connectProviders), [connectProviders]);
   const rows = useMemo(
     () => [
       ...choices.map((choice) => ({ choice, connect: false as const })),
@@ -263,7 +257,7 @@ export function ChatModelPicker({
               {visibleConnectProviders.length && onConnectProvider ? (
                 <CommandGroup>
                   {visibleConnectProviders.map((item) => {
-                    const provider = item.provider ?? "";
+                    const provider = connectableCliProviderId(item) ?? "";
                     const itemMark = modelMark({ provider, modelLabel: item.label });
                     return (
                       <CommandItem

@@ -1,6 +1,10 @@
 import type { ModelRoleChoice } from "@rakazo/contracts";
-import type { ChatModelChoice, ConnectableCliProvider, ModelProviderAuth } from "@rakazo/core";
-import { isFirstModelConnection } from "@rakazo/core";
+import type { ChatModelChoice, ModelProviderAuth } from "@rakazo/core";
+import {
+  connectableCliChoices,
+  connectableCliProviderId,
+  isFirstModelConnection,
+} from "@rakazo/core";
 import type { Href } from "expo-router";
 import type { SettingsTarget } from "../query/settings-target";
 import { ACCOUNT_SETTINGS } from "../query/settings-target";
@@ -50,29 +54,22 @@ export function closeModelConnection(id: string): void {
   requests.delete(id);
 }
 
-const CONNECT_CLI_KEY_PREFIX = "connect:";
-
-export function connectableCliChoices(
-  providers: readonly ConnectableCliProvider[] | undefined,
-): ChatModelChoice[] | undefined {
-  return providers?.map((item) => ({
-    key: `${CONNECT_CLI_KEY_PREFIX}${item.provider}`,
-    label: item.label,
-    provider: item.provider,
-  }));
-}
+export { connectableCliChoices };
 
 /** Returns the connection screen href when `choice` is an unconnected local CLI provider row. */
 export function connectableCliHref(
   choice: Pick<ChatModelChoice, "key" | "provider">,
   options: { needsModel?: boolean; credentialCount: number },
 ): Href | null {
-  if (!choice.key.startsWith(CONNECT_CLI_KEY_PREFIX) || !choice.provider) return null;
+  const provider = connectableCliProviderId(choice);
+  if (!provider) return null;
   const requestId = openModelConnection({
-    provider: choice.provider,
+    provider,
     credentialId: null,
     makeDefault: isFirstModelConnection("account", options.needsModel, options.credentialCount),
     target: ACCOUNT_SETTINGS,
+    // Return to the picker once connected so the user can choose the newly available model.
+    onSaved: () => undefined,
   });
   return { pathname: "/model-connection", params: { requestId } };
 }

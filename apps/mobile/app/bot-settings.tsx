@@ -223,10 +223,7 @@ function BotSettings() {
     pickedModelKey,
     savedThinkingLevel,
   } = modelState;
-  const connectChoices = connectableCliChoices(connectableCliProviders) ?? [];
-  const allModelChoices = connectChoices.length
-    ? [...modelChoices, ...connectChoices]
-    : modelChoices;
+  const connectChoices = connectableCliChoices(connectableCliProviders);
 
   const lockedModel = memberLimits(useScreenQuery(rpcQuery("spacePolicy/get")).data).model;
   const lockedModelLabel = lockedModel
@@ -530,6 +527,8 @@ function BotSettings() {
   );
 
   const canEdit = bot?.canEdit ?? true;
+  const visibleModelChoices =
+    canEdit && connectChoices.length ? [...modelChoices, ...connectChoices] : modelChoices;
   return (
     <>
       <Stack.Screen options={glassHeaderOptions(t`Chat settings`)} />
@@ -661,13 +660,13 @@ function BotSettings() {
                 />
               ) : (
                 <MenuPicker
-                  choices={allModelChoices}
+                  choices={visibleModelChoices}
                   label={t`Model`}
                   showLabel={false}
                   onChange={selectModel}
                   disabled={!canEdit}
                   onPress={
-                    allModelChoices.length > MODEL_SEARCH_THRESHOLD
+                    canEdit && visibleModelChoices.length > MODEL_SEARCH_THRESHOLD
                       ? () =>
                           router.push({
                             pathname: "/bot-model",
