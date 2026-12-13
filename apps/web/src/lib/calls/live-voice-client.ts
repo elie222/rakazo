@@ -7,6 +7,61 @@ export interface LiveVoiceClient {
   close(): void;
 }
 
+interface LiveVoiceSessionHost {
+  botId: string;
+  callId: string;
+  language?: string;
+  isActive: () => boolean;
+  onUpdate: (patch: {
+    phase?: "listening" | "thinking" | "speaking";
+    connectedAt?: number;
+    caption?: string;
+    heard?: string;
+    muted?: boolean;
+    microphoneError?: string;
+    exchange?: { role: "user" | "bot"; text: string };
+  }) => void;
+  onFallback: () => void;
+  onEnd: () => void;
+}
+
+/** Wires a live voice client into the shared call session state store. */
+export function startLiveVoiceSession(host: LiveVoiceSessionHost): LiveVoiceClient {
+  return openLiveVoiceClient({
+    botId: host.botId,
+    callId: host.callId,
+    language: host.language,
+    onReady: () => {
+      if (host.isActive()) {
+        host.onUpdate({ phase: "listening", connectedAt: Date.now(), caption: "" });
+      }
+    },
+    onPhase: (phase) => {
+      if (host.isActive()) host.onUpdate({ phase });
+    },
+    onTranscript: (role, text) => {
+      const trimmed = text.trim();
+      if (!host.isActive() || !trimmed) return;
+      host.onUpdate({
+        ...(role === "bot" ? { caption: trimmed } : { heard: trimmed }),
+        exchange: { role, text: trimmed },
+      });
+    },
+    onMicError: (microphoneError) => {
+      if (host.isActive()) host.onUpdate({ microphoneError, muted: true });
+    },
+    onClosed: (reason) => {
+      if (!host.isActive()) return;
+      if (reason?.beforeReady) {
+        host.onFallback();
+        return;
+      }
+      if (reason?.error) host.onUpdate({ caption: reason.error });
+      host.onEnd();
+    },
+  });
+}
+
 interface LiveVoiceClientOptions {
   botId: string;
   callId: string;
@@ -72,7 +127,7 @@ function liveVoiceWsUrl(params: { botId: string; callId: string; language?: stri
  * Bidirectional 24 kHz PCM16 Web Audio + WebSocket client for in-app live voice calls.
  * Handles continuous mic capture, jitter-free playback scheduling, and instant barge-in flush.
  */
-export function openLiveVoiceClient(options: LiveVoiceClientOptions): LiveVoiceClient {
+function openLiveVoiceClient(options: LiveVoiceClientOptions): LiveVoiceClient {
   let closed = false;
   let ready = false;
   let muted = false;

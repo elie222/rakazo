@@ -282,38 +282,31 @@ export function startCall(call: {
   emit();
 
   if (call.realtime && !call.answered && typeof WebSocket !== "undefined") {
+    const active = () => Boolean(state && callId === startedCallId);
     const fallback = () => {
-      if (!state || callId !== startedCallId) return;
+      if (!active() || !state) return;
       liveClient = null;
       set({ phase: "listening", connectedAt: state.connectedAt ?? Date.now(), caption: "" });
       void listen();
     };
     void import("./live-voice-client.js")
-      .then(({ openLiveVoiceClient }) => {
-        if (!state || callId !== startedCallId) return;
-        const active = () => Boolean(state && callId === startedCallId);
-        liveClient = openLiveVoiceClient({
+      .then(({ startLiveVoiceSession }) => {
+        if (!active()) return;
+        liveClient = startLiveVoiceSession({
           botId: call.botId,
           callId: startedCallId,
           language: autoLanguage ? undefined : recognitionLanguage(),
-          onReady: () =>
-            active() && set({ phase: "listening", connectedAt: Date.now(), caption: "" }),
-          onPhase: (phase) => active() && set({ phase }),
-          onTranscript: (role, text) => {
-            const trimmed = text.trim();
-            if (!state || !active() || !trimmed) return;
+          isActive: active,
+          onUpdate: ({ exchange, ...patch }) => {
+            if (!state) return;
             set({
-              caption: role === "bot" ? trimmed : state.caption,
-              heard: role === "user" ? trimmed : "",
-              exchanges: [...state.exchanges, { role, text: trimmed }],
+              ...patch,
+              ...(exchange ? { exchanges: [...state.exchanges, exchange] } : {}),
             });
           },
-          onMicError: (microphoneError) => active() && set({ microphoneError, muted: true }),
-          onClosed: (reason) => {
-            if (!active()) return;
+          onFallback: fallback,
+          onEnd: () => {
             liveClient = null;
-            if (reason?.beforeReady) return fallback();
-            if (reason?.error) set({ caption: reason.error });
             endCall();
           },
         });
