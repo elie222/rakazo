@@ -6,16 +6,12 @@ import type {
   RealtimeVoiceSessionRequest,
 } from "@rakazo/adapter-kit";
 import { getLogger } from "@rakazo/logging";
-import WebSocket from "ws";
-import { VoiceProviderUnavailableError, voiceRequestError } from "../../../voice/voice-http.js";
+import { openRealtimeSocket } from "../../../voice/realtime-ws.js";
 import { pcm16ToUlaw, resamplePcm16, ulawToPcm16 } from "./google-audio.js";
 
 export const GOOGLE_REALTIME_MODEL = "models/gemini-2.5-flash-native-audio-preview-12-2025";
 const REALTIME_URL =
   "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent";
-const OPEN_TIMEOUT_MS = 15_000;
-const CLOSE_TIMEOUT_MS = 5_000;
-const MAX_MESSAGE_BYTES = 4 * 1024 * 1024;
 const DEFAULT_VOICE = "Aoede";
 const GEMINI_INPUT_RATE = 16_000;
 const GEMINI_OUTPUT_RATE = 24_000;
@@ -76,28 +72,11 @@ export function openGoogleRealtimeSession(
   const url = new URL(options.url ?? REALTIME_URL);
   const format: RealtimeAudioFormat = request.audioFormat ?? "pcmu_8k";
   const log = getLogger();
-  const signals = [request.signal, context.signal].filter((s): s is AbortSignal => !!s);
-  if (signals.some((s) => s.aborted)) {
-    return Promise.reject(new VoiceProviderUnavailableError("The call was cancelled."));
-  }
-
-  const ws = new WebSocket(url, {
-    headers: { "x-goog-api-key": request.apiKey },
-    maxPayload: MAX_MESSAGE_BYTES,
-    handshakeTimeout: OPEN_TIMEOUT_MS,
-    followRedirects: false,
-    perMessageDeflate: false,
-  });
-  let opened = false;
-  let closedOnPurpose = false;
-  let closeReported = false;
-  let lastError: string | undefined;
+  const voiceName = request.voiceId?.trim() || DEFAULT_VOICE;
+  const toolNameByCallId = new Map<string, string>();
   let partyTranscript = "";
   let agentTranscript = "";
 
-  const send = (payload: Record<string, unknown>) => {
-    if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(payload));
-  };
   const emit = (event: RealtimeVoiceEvent) => request.onEvent(event);
   const flushTranscript = (speaker: "party" | "agent") => {
     const text = (speaker === "party" ? partyTranscript : agentTranscript).trim();
@@ -105,206 +84,158 @@ export function openGoogleRealtimeSession(
     else agentTranscript = "";
     if (text) emit({ type: "transcript", speaker, text });
   };
-  const onAbort = () => {
-    closedOnPurpose = true;
-    ws.close(1000);
-  };
-  for (const signal of signals) signal.addEventListener("abort", onAbort, { once: true });
 
-  const voiceName = request.voiceId?.trim() || DEFAULT_VOICE;
-  const toolNameByCallId = new Map<string, string>();
-
-  const session: RealtimeVoiceSession = {
-    appendAudio: (payload) => {
-      send({
-        realtimeInput: {
-          mediaChunks: [
-            {
-              mimeType: `audio/pcm;rate=${GEMINI_INPUT_RATE}`,
-              data: encodeInboundForGemini(payload, format),
-            },
-          ],
-        },
-      });
-    },
-    instruct: (text) => {
-      send({
-        clientContent: {
-          turns: [{ role: "user", parts: [{ text }] }],
-          turnComplete: true,
-        },
-      });
-    },
-    toolResult: (callId, output) => {
-      const name = toolNameByCallId.get(callId) ?? "";
-      toolNameByCallId.delete(callId);
-      send({
-        toolResponse: {
-          functionResponses: [
-            {
-              id: callId,
-              name,
-              response: { output },
-            },
-          ],
-        },
-      });
-    },
-    close: async () => {
-      closedOnPurpose = true;
-      if (ws.readyState === WebSocket.CLOSED) return;
-      const closed = new Promise<void>((resolve) => ws.once("close", () => resolve()));
-      ws.close(1000);
-      const timer = setTimeout(() => ws.terminate(), CLOSE_TIMEOUT_MS);
-      await closed;
-      clearTimeout(timer);
-    },
-  };
-
-  return new Promise<RealtimeVoiceSession>((resolve, reject) => {
-    const openTimer = setTimeout(() => {
-      lastError = "The voice service did not start the call in time.";
-      ws.terminate();
-    }, OPEN_TIMEOUT_MS);
-
-    ws.on("unexpected-response", (req, res) => {
-      lastError = `handshake ${res.statusCode ?? 0}`;
-      clearTimeout(openTimer);
-      reject(voiceRequestError(res.statusCode ?? 0, "Google Gemini", "starting a call", null));
-      res.resume();
-      req.destroy();
-    });
-
-    ws.on("open", () => {
-      const setup: Record<string, unknown> = {
-        model,
-        generationConfig: {
-          responseModalities: ["AUDIO"],
-          speechConfig: {
-            voiceConfig: {
-              prebuiltVoiceConfig: { voiceName },
+  return openRealtimeSocket<RealtimeVoiceSession>(
+    {
+      providerName: "Google Gemini",
+      url,
+      headers: { "x-goog-api-key": request.apiKey },
+      signal: request.signal,
+      onOpen: (handle) => {
+        const setup: Record<string, unknown> = {
+          model,
+          generationConfig: {
+            responseModalities: ["AUDIO"],
+            speechConfig: {
+              voiceConfig: {
+                prebuiltVoiceConfig: { voiceName },
+              },
             },
           },
-        },
-        systemInstruction: {
-          parts: [{ text: request.instructions }],
-        },
-        inputAudioTranscription: {},
-        outputAudioTranscription: {},
-      };
-      if (request.tools.length > 0) {
-        setup.tools = [
-          {
-            functionDeclarations: request.tools.map((tool) => ({
-              name: tool.name,
-              description: tool.description,
-              parameters: tool.parameters,
-            })),
+          systemInstruction: {
+            parts: [{ text: request.instructions }],
           },
-        ];
-      }
-      send({ setup });
-    });
-
-    ws.on("message", (data) => {
-      let msg: GeminiLiveServerMessage;
-      try {
-        msg = JSON.parse(data.toString()) as GeminiLiveServerMessage;
-      } catch {
-        log.warn("Google Gemini realtime sent an unreadable event");
-        return;
-      }
-
-      if (msg.setupComplete !== undefined) {
-        if (!opened) {
-          opened = true;
-          clearTimeout(openTimer);
-          resolve(session);
+          inputAudioTranscription: {},
+          outputAudioTranscription: {},
+        };
+        if (request.tools.length > 0) {
+          setup.tools = [
+            {
+              functionDeclarations: request.tools.map((tool) => ({
+                name: tool.name,
+                description: tool.description,
+                parameters: tool.parameters,
+              })),
+            },
+          ];
         }
-        return;
-      }
-
-      if (msg.error) {
-        log.warn("Google Gemini realtime error", {
-          code: msg.error.code,
-          status: msg.error.status,
-        });
-        if (!opened) {
-          lastError =
-            msg.error.message || msg.error.status || "The voice service refused the call.";
-          ws.close(1000);
+        handle.send({ setup });
+      },
+      onMessage: (raw, handle) => {
+        let msg: GeminiLiveServerMessage;
+        try {
+          msg = JSON.parse(raw) as GeminiLiveServerMessage;
+        } catch {
+          log.warn("Google Gemini realtime sent an unreadable event");
+          return;
         }
-        return;
-      }
 
-      if (msg.toolCall?.functionCalls) {
-        flushTranscript("party");
-        for (const call of msg.toolCall.functionCalls) {
-          if (!call.id || !call.name) continue;
-          toolNameByCallId.set(call.id, call.name);
-          emit({
-            type: "tool_call",
-            callId: call.id,
-            name: call.name,
-            arguments: JSON.stringify(call.args ?? {}),
+        if (msg.setupComplete !== undefined) {
+          handle.markOpened();
+          return;
+        }
+
+        if (msg.error) {
+          log.warn("Google Gemini realtime error", {
+            code: msg.error.code,
+            status: msg.error.status,
           });
+          handle.failBeforeOpen(
+            msg.error.message || msg.error.status || "The voice service refused the call.",
+          );
+          return;
         }
-      }
 
-      const content = msg.serverContent;
-      if (!content) return;
-
-      if (content.interrupted) {
-        flushTranscript("agent");
-        emit({ type: "speech_started" });
-      }
-      if (content.inputTranscription?.text) {
-        partyTranscript += content.inputTranscription.text;
-      }
-      if (content.outputTranscription?.text) {
-        flushTranscript("party");
-        agentTranscript += content.outputTranscription.text;
-      }
-      for (const part of content.modelTurn?.parts ?? []) {
-        if (part.inlineData?.data && part.inlineData.mimeType?.startsWith("audio/")) {
+        if (msg.toolCall?.functionCalls) {
           flushTranscript("party");
-          emit({
-            type: "audio",
-            payload: encodeOutboundFromGemini(part.inlineData.data, format),
-          });
+          for (const call of msg.toolCall.functionCalls) {
+            if (!call.id || !call.name) continue;
+            toolNameByCallId.set(call.id, call.name);
+            emit({
+              type: "tool_call",
+              callId: call.id,
+              name: call.name,
+              arguments: JSON.stringify(call.args ?? {}),
+            });
+          }
         }
-      }
-      if (content.turnComplete || content.generationComplete) {
+
+        const content = msg.serverContent;
+        if (!content) return;
+
+        if (content.interrupted) {
+          flushTranscript("agent");
+          emit({ type: "speech_started" });
+        }
+        if (content.inputTranscription?.text) {
+          partyTranscript += content.inputTranscription.text;
+        }
+        if (content.outputTranscription?.text) {
+          flushTranscript("party");
+          agentTranscript += content.outputTranscription.text;
+        }
+        for (const part of content.modelTurn?.parts ?? []) {
+          if (part.inlineData?.data && part.inlineData.mimeType?.startsWith("audio/")) {
+            flushTranscript("party");
+            emit({
+              type: "audio",
+              payload: encodeOutboundFromGemini(part.inlineData.data, format),
+            });
+          }
+        }
+        if (content.turnComplete || content.generationComplete) {
+          flushTranscript("party");
+          flushTranscript("agent");
+        }
+      },
+      onClose: (closedOnPurpose, error) => {
         flushTranscript("party");
         flushTranscript("agent");
-      }
-    });
-
-    ws.on("error", (error) => {
-      log.warn("Google Gemini realtime socket error", { error });
-      lastError ??= error.message;
-    });
-
-    ws.on("close", (code) => {
-      clearTimeout(openTimer);
-      for (const signal of signals) signal.removeEventListener("abort", onAbort);
-      if (!opened) {
-        reject(
-          new VoiceProviderUnavailableError(undefined, {
-            cause: new Error(lastError ?? `closed ${code}`),
-          }),
+        emit(closedOnPurpose ? { type: "closed" } : { type: "closed", error });
+      },
+    },
+    context,
+    (handle) => ({
+      appendAudio: (payload) => {
+        handle.send(
+          {
+            realtimeInput: {
+              mediaChunks: [
+                {
+                  mimeType: `audio/pcm;rate=${GEMINI_INPUT_RATE}`,
+                  data: encodeInboundForGemini(payload, format),
+                },
+              ],
+            },
+          },
+          { dropIfBackedUp: true },
         );
-        return;
-      }
-      flushTranscript("party");
-      flushTranscript("agent");
-      if (closeReported) return;
-      closeReported = true;
-      emit(
-        closedOnPurpose
-          ? { type: "closed" }
-          : { type: "closed", error: lastError ?? `The voice service hung up (${code}).` },
-      );
-    });
-  });
+      },
+      instruct: (text) => {
+        handle.send({
+          clientContent: {
+            turns: [{ role: "user", parts: [{ text }] }],
+            turnComplete: true,
+          },
+        });
+      },
+      toolResult: (callId, output, respond) => {
+        const name = toolNameByCallId.get(callId) ?? "";
+        toolNameByCallId.delete(callId);
+        handle.send({
+          toolResponse: {
+            functionResponses: [
+              {
+                id: callId,
+                name,
+                response: { output },
+                ...(respond ? {} : { scheduling: "SILENT" }),
+              },
+            ],
+          },
+        });
+      },
+      close: () => handle.close(),
+    }),
+  );
 }

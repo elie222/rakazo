@@ -38,7 +38,7 @@ import {
   webLogoAvatarActivity,
 } from "../bots/logo-avatar-activity.js";
 import { reportClientError } from "../platform/monitoring";
-import { recheckSessionOnUnauthorized, rpc } from "../query/rpc.js";
+import { recheckSessionOnUnauthorized, rpc, selectedSpaceId } from "../query/rpc.js";
 import { errorText } from "../query/user-error";
 import { callAutoLanguage } from "./call-language-preference.js";
 import { pickUp } from "./call-pickup.js";
@@ -120,6 +120,7 @@ let streamRunId: string | null = null;
 let unsubSpeech: (() => void) | null = null;
 let unsubDictation: (() => void) | null = null;
 let liveClient: LiveVoiceClient | null = null;
+let liveMode = false;
 const ending = createCallEnding(() => endCall());
 /** Pending echo guard: the microphone stays shut until it fires. */
 let guardTimer: ReturnType<typeof setTimeout> | null = null;
@@ -147,7 +148,7 @@ const interim = createInterimBargeIn(() => {
 const watchers = new Set<() => void>();
 
 callAutoLanguage.subscribe(() => {
-  if (transcribe === false) return;
+  if (transcribe === false || liveMode) return;
   chosenAutoLanguage = callAutoLanguage.get();
   // A turn the old choice could not open (no transcription for it) opens with the new one.
   if (state?.phase === "listening" && !micOpen && chosenAutoLanguage !== autoLanguage) {
@@ -240,52 +241,57 @@ export function startCall(call: {
     heard: "",
     exchanges: [],
   };
-  unsubSpeech = speaker.subscribe((speech) => {
-    if (!state || state.phase === "ringing") return;
-    if (openingPending && speech.status === "idle") openingPending = false;
-    if (speech.status === "speaking" || (autoLanguage && speech.status === "preparing")) {
-      bargedIn = false;
-      set({ phase: "speaking", caption: speech.caption ?? "" });
-      if (micOpen && (autoLanguage ? dictation.recordingOrStarting : dictation.recording)) {
+  const subscribeLegacyAudio = () => {
+    unsubSpeech = speaker.subscribe((speech) => {
+      if (!state || state.phase === "ringing" || liveMode) return;
+      if (openingPending && speech.status === "idle") openingPending = false;
+      if (speech.status === "speaking" || (autoLanguage && speech.status === "preparing")) {
+        bargedIn = false;
+        set({ phase: "speaking", caption: speech.caption ?? "" });
+        if (micOpen && (autoLanguage ? dictation.recordingOrStarting : dictation.recording)) {
+          dictation.stop("cancel");
+          micOpen = false;
+        }
+        // Only device recognition may listen while a reply is playing.
+        void openMic();
+      } else if (speech.status === "idle" && state.phase !== "listening" && !bargedIn) {
+        set({ caption: "" });
+        // Everything written so far was said, but the run is still writing: wait for the rest
+        // with the microphone as it was while speaking.
+        if (replyStillWritten()) set({ phase: "thinking" });
+        else guardThenListen();
+      }
+      if (speech.error) set({ caption: speech.error });
+    });
+    unsubDictation = dictation.subscribe((heard) => {
+      if (!state || liveMode) return;
+      if (state.phase === "speaking" && dictation.recording) {
         dictation.stop("cancel");
         micOpen = false;
+        return;
       }
-      // Only device recognition may listen while a reply is playing.
-      void openMic();
-    } else if (speech.status === "idle" && state.phase !== "listening" && !bargedIn) {
-      set({ caption: "" });
-      // Everything written so far was said, but the run is still writing: wait for the rest
-      // with the microphone as it was while speaking.
-      if (replyStillWritten()) set({ phase: "thinking" });
-      else guardThenListen();
-    }
-    if (speech.error) set({ caption: speech.error });
-  });
-  unsubDictation = dictation.subscribe((heard) => {
-    if (!state) return;
-    if (state.phase === "speaking" && dictation.recording) {
-      dictation.stop("cancel");
-      micOpen = false;
-      return;
-    }
-    if (heard.status === "listening") {
-      set({ heard: pendingCallSecretAsk(thread) ? "" : heard.transcript });
-      watchInterim(heard.transcript);
-    } else interim.clear();
-    if (heard.error) {
-      if (heard.status === "idle") micOpen = false;
-      if (heard.permissionDenied) set({ microphoneError: heard.error, muted: true });
-      else set({ caption: heard.error });
-    }
-  });
+      if (heard.status === "listening") {
+        set({ heard: pendingCallSecretAsk(thread) ? "" : heard.transcript });
+        watchInterim(heard.transcript);
+      } else interim.clear();
+      if (heard.error) {
+        if (heard.status === "idle") micOpen = false;
+        if (heard.permissionDenied) set({ microphoneError: heard.error, muted: true });
+        else set({ caption: heard.error });
+      }
+    });
+  };
   watchThread(call.botId);
   emit();
 
   if (call.realtime && !call.answered && typeof WebSocket !== "undefined") {
+    liveMode = true;
     const active = () => Boolean(state && callId === startedCallId);
     const fallback = () => {
       if (!active() || !state) return;
+      liveMode = false;
       liveClient = null;
+      subscribeLegacyAudio();
       set({ phase: "listening", connectedAt: state.connectedAt ?? Date.now(), caption: "" });
       void listen();
     };
@@ -295,8 +301,10 @@ export function startCall(call: {
         liveClient = startLiveVoiceSession({
           botId: call.botId,
           callId: startedCallId,
+          spaceId: selectedSpaceId(),
           language: autoLanguage ? undefined : recognitionLanguage(),
           isActive: active,
+          isMuted: () => Boolean(state?.muted || pendingCallSecretAsk(thread)),
           onUpdate: ({ exchange, ...patch }) => {
             if (!state) return;
             set({
@@ -306,6 +314,7 @@ export function startCall(call: {
           },
           onFallback: fallback,
           onEnd: () => {
+            liveMode = false;
             liveClient = null;
             endCall();
           },
@@ -314,6 +323,8 @@ export function startCall(call: {
       .catch(fallback);
     return;
   }
+
+  subscribeLegacyAudio();
 
   const ringing = new AbortController();
   pickup = ringing;
@@ -393,6 +404,7 @@ function dropCall(): void {
   unsubDictation?.();
   unsubSpeech = null;
   unsubDictation = null;
+  liveMode = false;
   liveClient?.close();
   liveClient = null;
   dictation.stop("cancel");
@@ -498,8 +510,8 @@ export function toggleMute(): void {
   if (!state) return;
   const muted = !state.muted;
   set({ muted, microphoneError: undefined });
-  if (liveClient) {
-    liveClient.setMuted(muted);
+  if (liveMode) {
+    liveClient?.setMuted(muted);
     return;
   }
   if (muted) {
@@ -887,6 +899,7 @@ function reactToThread() {
       const options = { botId, messageId: lastBot.id, callId, deviceVoice };
       // The rest follows the sentences still playing; with nothing left, the turn ends once
       // they have played.
+      if (liveMode) return;
       if (!said) {
         if (!speaker.isSpeaking()) guardThenListen();
       } else if (streamed) void speaker.queue(said, options);

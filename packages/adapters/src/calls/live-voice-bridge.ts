@@ -12,7 +12,12 @@ import type { LiveVoiceClientMessage, LiveVoiceServerMessage } from "@rakazo/con
 import { VOICE_LIVE_WS_PATH } from "@rakazo/contracts/voice-live";
 import { callClientNonce, newClientId } from "@rakazo/core";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
-import { createThreadMessageInTransaction, runAsTenant, storedMessageBlocks } from "@rakazo/db";
+import {
+  appendEventInTransaction,
+  createThreadMessageInTransaction,
+  runAsTenant,
+  storedMessageBlocks,
+} from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import type { WebSocket } from "ws";
 import { WebSocketServer } from "ws";
@@ -22,7 +27,7 @@ import { LIVE_VOICE_TOOLS } from "./live-voice.tool-definition.js";
 
 const MAX_CLIENT_MESSAGE_BYTES = 512 * 1024;
 const BOT_HANDOFF_TIMEOUT_MS = 45_000;
-const RECENT_HISTORY_LIMIT = 10;
+const CALL_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 
 interface LiveVoiceBridgeDeps {
   prisma: PrismaClient;
@@ -35,13 +40,14 @@ interface LiveVoiceBridgeDeps {
     actor: Actor,
     botId: string,
   ) => Promise<{ botId: string; threadId: string } | null>;
+  assertCanSend?: (actor: Actor, botId: string) => Promise<void>;
   openRealtime: (
     actor: Actor,
     request: Omit<RealtimeVoiceSessionRequest, "apiKey">,
-  ) => Promise<{ provider: string; session: RealtimeVoiceSession }>;
+  ) => Promise<{ provider: string; session: RealtimeVoiceSession; maxDurationSeconds?: number }>;
 }
 
-function toFetchRequest(request: IncomingMessage): Request {
+function toFetchRequest(request: IncomingMessage, spaceId?: string): Request {
   const headers = new Headers();
   for (const [key, value] of Object.entries(request.headers)) {
     if (Array.isArray(value)) {
@@ -50,6 +56,7 @@ function toFetchRequest(request: IncomingMessage): Request {
       headers.set(key, value);
     }
   }
+  if (spaceId) headers.set("x-rakazo-space-id", spaceId);
   const host = request.headers.host ?? "localhost";
   const url = `http://${host}${request.url ?? "/"}`;
   return new Request(url, { method: "GET", headers });
@@ -57,6 +64,17 @@ function toFetchRequest(request: IncomingMessage): Request {
 
 function rejectUpgrade(socket: Duplex, status: number, message: string): void {
   socket.end(`HTTP/1.1 ${status} ${message}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
+}
+
+function parseJsonObject(raw: string): Record<string, unknown> | null {
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : null;
+  } catch {
+    return null;
+  }
 }
 
 function blockText(blocks: Prisma.JsonValue): string {
@@ -95,11 +113,17 @@ export class LiveVoiceBridge {
       rejectUpgrade(socket, 400, "Bad Request");
       return true;
     }
-    const callId = parsed.searchParams.get("callId")?.trim() || newClientId();
+    const rawCallId = parsed.searchParams.get("callId")?.trim();
+    if (rawCallId && !CALL_ID_PATTERN.test(rawCallId)) {
+      rejectUpgrade(socket, 400, "Bad Request");
+      return true;
+    }
+    const callId = rawCallId || newClientId();
     const language = parsed.searchParams.get("language")?.trim() || undefined;
+    const spaceId = parsed.searchParams.get("spaceId")?.trim() || undefined;
 
     void this.deps
-      .authenticate(toFetchRequest(request))
+      .authenticate(toFetchRequest(request, spaceId))
       .then((actor) => {
         if (!actor) {
           rejectUpgrade(socket, 401, "Unauthorized");
@@ -130,7 +154,9 @@ export class LiveVoiceBridge {
     const log = getLogger();
     const controller = new AbortController();
     let providerSession: RealtimeVoiceSession | null = null;
+    let durationTimer: ReturnType<typeof setTimeout> | null = null;
     let closed = false;
+    let hasUserSpoken = false;
 
     const sendClient = (message: LiveVoiceServerMessage) => {
       if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(message));
@@ -139,6 +165,10 @@ export class LiveVoiceBridge {
     const cleanup = async (error?: string, farewell?: string) => {
       if (closed) return;
       closed = true;
+      if (durationTimer) {
+        clearTimeout(durationTimer);
+        durationTimer = null;
+      }
       controller.abort();
       this.active.delete(closeForShutdown);
       if (ws.readyState === ws.OPEN) {
@@ -172,27 +202,11 @@ export class LiveVoiceBridge {
         if (!target) {
           throw new Error("Live voice is only available in one-to-one bot chats.");
         }
-        const [bot, recentMessages] = await Promise.all([
-          this.deps.prisma.bot.findFirst({
-            where: { id: target.botId, spaceId: actor.spaceId },
-            select: { id: true, name: true, instructions: true, voiceId: true },
-          }),
-          this.deps.prisma.message.findMany({
-            where: { threadId: target.threadId },
-            orderBy: { createdAt: "desc" },
-            take: RECENT_HISTORY_LIMIT,
-            select: { role: true, blocks: true },
-          }),
-        ]);
+        const bot = await this.deps.prisma.bot.findFirst({
+          where: { id: target.botId, spaceId: actor.spaceId },
+          select: { id: true, name: true, instructions: true, voiceId: true },
+        });
         if (!bot) throw new Error("Bot not found.");
-        const recentTranscript = recentMessages
-          .reverse()
-          .map((m) => {
-            const text = blockText(m.blocks);
-            return text ? `${m.role === "user" ? "User" : bot.name}: ${text}` : "";
-          })
-          .filter(Boolean)
-          .join("\n");
         return {
           bot,
           threadId: target.threadId,
@@ -200,7 +214,6 @@ export class LiveVoiceBridge {
           instructions: liveVoiceInstructions({
             botName: bot.name,
             botInstructions: bot.instructions,
-            recentTranscript,
           }),
         };
       });
@@ -208,30 +221,35 @@ export class LiveVoiceBridge {
       const persistTranscript = async (speaker: "user" | "bot", text: string) => {
         const trimmed = text.trim();
         if (!trimmed) return;
+        const blocks = [{ kind: "text" as const, text: trimmed }];
         await bestEffort(
           "live-voice.persist-transcript",
-          runAsTenant(actor, () =>
-            this.deps.prisma.$transaction(async (tx) => {
-              await createThreadMessageInTransaction(tx, {
+          runAsTenant(actor, async () => {
+            const committed = await this.deps.prisma.$transaction(async (tx) => {
+              const message = await createThreadMessageInTransaction(tx, {
                 threadId: setup.threadId,
                 role: speaker,
                 botId: speaker === "bot" ? setup.bot.id : undefined,
                 authorUserId: speaker === "user" ? actor.userId : undefined,
-                blocks: [{ kind: "text", text: trimmed }],
+                blocks,
                 clientNonce: callClientNonce(params.callId),
               });
-            }),
-          ),
+              const event = await appendEventInTransaction(tx, {
+                spaceId: actor.spaceId,
+                threadId: setup.threadId,
+                botId: setup.bot.id,
+                type: "thread.message.created",
+                payload: { messageId: message.id, role: speaker, blocks },
+              });
+              return { event };
+            });
+            await this.deps.events.notify(setup.threadId, committed.event.seq);
+          }),
         );
       };
 
       const handleBotTool = async (toolCallId: string, name: string, rawArgs: string) => {
-        let args: Record<string, unknown> = {};
-        try {
-          args = JSON.parse(rawArgs) as Record<string, unknown>;
-        } catch {
-          args = {};
-        }
+        const args = parseJsonObject(rawArgs) ?? {};
 
         if (name === "end_call") {
           const farewell = typeof args.farewell === "string" ? args.farewell.trim() : undefined;
@@ -247,6 +265,15 @@ export class LiveVoiceBridge {
           return;
         }
 
+        if (!hasUserSpoken) {
+          providerSession?.toolResult(
+            toolCallId,
+            "Wait for the caller to speak before starting bot work.",
+            false,
+          );
+          return;
+        }
+
         const requestText = typeof args.request === "string" ? args.request.trim() : "";
         if (!requestText) {
           providerSession?.toolResult(toolCallId, "No request provided.", true);
@@ -255,6 +282,9 @@ export class LiveVoiceBridge {
 
         sendClient({ type: "phase", phase: "thinking" });
         try {
+          if (this.deps.assertCanSend) {
+            await runAsTenant(actor, () => this.deps.assertCanSend!(actor, setup.bot.id));
+          }
           const reply = await this.delegateToBot(
             actor,
             setup.bot.id,
@@ -281,12 +311,16 @@ export class LiveVoiceBridge {
             return;
           case "transcript": {
             const speaker = event.speaker === "party" ? "user" : "bot";
+            if (speaker === "user") hasUserSpoken = true;
             sendClient({ type: "transcript", speaker, text: event.text });
             void persistTranscript(speaker, event.text);
             return;
           }
           case "tool_call":
-            void handleBotTool(event.callId, event.name, event.arguments);
+            void bestEffort(
+              "live-voice.tool-call",
+              handleBotTool(event.callId, event.name, event.arguments),
+            );
             return;
           case "closed":
             void cleanup(event.error);
@@ -310,17 +344,23 @@ export class LiveVoiceBridge {
         return;
       }
 
+      if (opened.maxDurationSeconds && opened.maxDurationSeconds > 0) {
+        durationTimer = setTimeout(() => {
+          void cleanup("Call duration limit reached.");
+        }, opened.maxDurationSeconds * 1000);
+      }
+
       ws.on("message", (data, isBinary) => {
         if (isBinary || closed) return;
-        let msg: LiveVoiceClientMessage;
-        try {
-          msg = JSON.parse(data.toString()) as LiveVoiceClientMessage;
-        } catch {
-          return;
-        }
-        if (msg.type === "audio" && typeof msg.payload === "string" && msg.payload.length > 0) {
-          providerSession?.appendAudio(msg.payload);
-        } else if (msg.type === "end") {
+        const parsed = parseJsonObject(data.toString()) as LiveVoiceClientMessage | null;
+        if (!parsed) return;
+        if (
+          parsed.type === "audio" &&
+          typeof parsed.payload === "string" &&
+          parsed.payload.length
+        ) {
+          providerSession?.appendAudio(parsed.payload);
+        } else if (parsed.type === "end") {
           void cleanup();
         }
       });
@@ -358,11 +398,13 @@ export class LiveVoiceBridge {
         clientNonce: callClientNonce(callId),
       }),
     );
-    if (sent.taskId && sent.runId) {
-      await wakeRun(this.deps.jobs, sent.runId);
+    // Only wait on the run if this message created a fresh run (taskId is set);
+    // otherwise the message was queued behind work already holding the chat.
+    if (!sent.taskId || !sent.runId) {
+      return "Your request is queued in the chat.";
     }
+    await wakeRun(this.deps.jobs, sent.runId);
     const runId = sent.runId;
-    if (!runId) return "Sent to the chat.";
 
     return new Promise<string>((resolve) => {
       let settled = false;
@@ -390,7 +432,7 @@ export class LiveVoiceBridge {
           }),
         );
         if (!run) return;
-        if (run.status === "waiting_for_approval" || run.status === "waiting_for_user") {
+        if (run.status === "waiting_input" || run.status === "waiting_takeover") {
           finish("I need your approval or answer in the chat to finish that.");
           return;
         }
@@ -398,7 +440,7 @@ export class LiveVoiceBridge {
           finish(run.errorMessage || "That action could not be completed.");
           return;
         }
-        if (run.status === "succeeded") {
+        if (run.status === "completed") {
           const latest = await runAsTenant(actor, () =>
             this.deps.prisma.message.findFirst({
               where: { threadId, role: "bot", runId },

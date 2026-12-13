@@ -1,15 +1,14 @@
 interface LiveVoicePromptInput {
   botName: string;
   botInstructions?: string | null;
-  recentTranscript?: string;
 }
 
-/** System instructions for an in-app live speech-to-speech session with a bot. */
-export function liveVoiceInstructions({
-  botName,
-  botInstructions,
-  recentTranscript,
-}: LiveVoicePromptInput): string {
+/**
+ * System instructions for an in-app live speech-to-speech session with a bot.
+ * Kept stable per bot (no per-call chat history) so the prompt prefix stays cacheable
+ * and untrusted prior messages cannot steer live tool calls.
+ */
+export function liveVoiceInstructions({ botName, botInstructions }: LiveVoicePromptInput): string {
   const parts = [
     `You are ${botName}, speaking live in a voice conversation with the user.`,
     "Keep replies natural, warm, and concise—suited to being heard aloud rather than read.",
@@ -20,10 +19,6 @@ export function liveVoiceInstructions({
   const custom = botInstructions?.trim();
   if (custom) {
     parts.push(`Persona and instructions for ${botName}:\n${custom}`);
-  }
-  const history = recentTranscript?.trim();
-  if (history) {
-    parts.push(`Recent chat history for context:\n${history}`);
   }
   return parts.join("\n\n");
 }

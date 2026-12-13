@@ -54,6 +54,7 @@ import { readBoundedBody } from "../http/http-body.js";
 import { crossSiteCookieRequest } from "../http/rpc-route.js";
 import { hasCredentialVoiceConsent } from "../voice/credential-consent.js";
 import type { DeploymentVoice } from "../voice/deployment-config.js";
+import { deploymentVoiceStatus } from "../voice/deployment-config.js";
 import { hasDeploymentVoiceConsent } from "../voice/deployment-consent.js";
 import {
   decodeAudioBase64,
@@ -281,12 +282,7 @@ export async function effectiveVoiceStatus(deps: VoiceDeps, actor: Actor, scope?
     provider: included.deployment.provider,
     voiceId: included.deployment.voiceId,
   });
-  return {
-    ...status,
-    ready: status.ready && included.synthesize,
-    transcribe: status.transcribe && included.transcribe,
-    realtime: Boolean(status.realtime && included.synthesize && included.transcribe),
-  };
+  return deploymentVoiceStatus(status, included);
 }
 
 export async function loadDefaultVoiceCredential(

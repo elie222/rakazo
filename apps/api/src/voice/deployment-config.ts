@@ -41,6 +41,33 @@ const deploymentVoiceSchema = z
 
 export type DeploymentVoice = z.infer<typeof deploymentVoiceSchema>;
 
+/** True when a deployment voice policy opts into unmetered second-based metering for live calls. */
+export function deploymentSupportsRealtime(deployment: DeploymentVoice): boolean {
+  return (
+    deployment.allowUnmeteredUsage === true && deployment.pricing.transcribe.unit === "seconds"
+  );
+}
+
+/** Applies deployment allowance and realtime policy to a default voice status. */
+export function deploymentVoiceStatus<
+  T extends { ready: boolean; transcribe: boolean; realtime?: boolean },
+>(
+  status: T,
+  included: { deployment: DeploymentVoice; synthesize: boolean; transcribe: boolean },
+): T {
+  return {
+    ...status,
+    ready: status.ready && included.synthesize,
+    transcribe: status.transcribe && included.transcribe,
+    realtime: Boolean(
+      status.realtime &&
+        included.synthesize &&
+        included.transcribe &&
+        deploymentSupportsRealtime(included.deployment),
+    ),
+  };
+}
+
 /** Deliberately omit validation details: they can contain secret input values. */
 export function deploymentVoiceFromEnv(
   value: string | undefined,
