@@ -7,6 +7,7 @@ import type {
   SetBotAccessInput,
 } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
+import { isOwnerRole } from "../billing/billing.js";
 import type { PrismaClient } from "../database/client.js";
 import { Prisma } from "../database/client.js";
 import { IsolationError } from "../database/scope.js";
@@ -245,7 +246,7 @@ async function readBotAccessDetails(
     };
     personByUserId.set(row.userId, person);
     const isBotOwner = row.userId === bot.userId;
-    const isRowSpaceOwner = row.role === "owner";
+    const isRowSpaceOwner = isOwnerRole(row.role);
     if (isBotOwner || isRowSpaceOwner) {
       ownerIds.add(row.userId);
       owners.push({ ...person, isBotOwner, isSpaceOwner: isRowSpaceOwner });
@@ -356,7 +357,7 @@ export async function setBotAccess(
           throw new ClientError("BAD_REQUEST", "All selected people must belong to this Space.");
         }
         // Implicit owners (bot owner and Space owners) do not need explicit bot_members rows.
-        if (entry.userId === locked.userId || spaceRole === "owner") continue;
+        if (entry.userId === locked.userId || isOwnerRole(spaceRole)) continue;
         deduped.set(entry.userId, entry.role);
       }
 

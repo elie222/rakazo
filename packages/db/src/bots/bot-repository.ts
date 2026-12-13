@@ -17,6 +17,7 @@ import {
   resolveBotAvatarSet,
 } from "@rakazo/contracts";
 import { ClientError, displayName, phoneCallSettings, ringingCall } from "@rakazo/core";
+import { isOwnerRole } from "../billing/billing.js";
 import type { ComputerMode } from "../computers/computers.js";
 import {
   ensureComputerRecord,
@@ -291,8 +292,8 @@ export function createRepos(
             select: { spaceId: true, role: true },
           })
         : spaceIds.map((spaceId) => ({ spaceId, role: "member" }));
-    const ownerSpaceIds = memberships.filter((m) => m.role === "owner").map((m) => m.spaceId);
-    const memberSpaceIds = memberships.filter((m) => m.role !== "owner").map((m) => m.spaceId);
+    const ownerSpaceIds = memberships.filter((m) => isOwnerRole(m.role)).map((m) => m.spaceId);
+    const memberSpaceIds = memberships.filter((m) => !isOwnerRole(m.role)).map((m) => m.spaceId);
     if (ownerSpaceIds.length === 0 && memberSpaceIds.length === 0) return [];
     const where: Prisma.BotWhereInput = {
       archivedAt: null,
@@ -906,7 +907,7 @@ export function createRepos(
                 AND: [visibleBotWhere(actor.userId, spaceOwner)],
               },
               orderBy: [{ pinned: "desc" }, { position: "asc" }, { createdAt: "asc" }],
-              select: { id: true },
+              select: { id: true, position: true },
             });
             if (
               expectedBotIds &&
@@ -919,9 +920,15 @@ export function createRepos(
             if (existing.size !== botIds.length || botIds.some((id) => !existing.has(id))) {
               throw new IsolationError();
             }
+            // Reuse the visible bots' existing sorted position slots so hidden bots do not shift.
+            const sortedSlots = bots.map((bot) => bot.position).sort((a, b) => a - b);
+            const hasDistinctSlots = new Set(sortedSlots).size === sortedSlots.length;
+            const positions = hasDistinctSlots ? sortedSlots : botIds.map((_, index) => index);
             // Rosters are small. Write every position together so a partial list cannot be saved.
             await Promise.all(
-              botIds.map((id, position) => tx.bot.update({ where: { id }, data: { position } })),
+              botIds.map((id, index) =>
+                tx.bot.update({ where: { id }, data: { position: positions[index]! } }),
+              ),
             );
           },
           { isolationLevel: "Serializable" },

@@ -1,6 +1,7 @@
 import { createHash, randomBytes, randomInt } from "node:crypto";
 import { displayName } from "@rakazo/core";
 import { bootstrapUserSpace } from "../account/bootstrap-user.js";
+import { isOwnerRole } from "../billing/billing.js";
 import { createRepos } from "../bots/bot-repository.js";
 import { isPrivateBot } from "../bots/member-threads.js";
 import type { PrismaClient } from "../database/client.js";
@@ -225,7 +226,7 @@ export function messagingLinkableBotsWhere(userId: string) {
         OR: [
           { access: "space" },
           { members: { some: { userId } } },
-          { space: { memberships: { some: { userId, role: "owner" } } } },
+          { space: { memberships: { some: { userId, role: { contains: "owner" } } } } },
         ],
       },
     ],
@@ -254,7 +255,7 @@ export async function lockLinkableBot(
     select: { role: true },
   });
   if (!member) return false;
-  if (bot.access !== "selected" || member.role === "owner") return true;
+  if (bot.access !== "selected" || isOwnerRole(member.role)) return true;
   const botMember = await tx.botMember.findFirst({
     where: { botId: input.botId, spaceId: input.spaceId, userId: input.userId },
     select: { userId: true },

@@ -130,7 +130,7 @@ async function assertSpaceBots(
     typeof prisma.spaceMember?.findFirst === "function" &&
     Boolean(
       await prisma.spaceMember.findFirst({
-        where: { spaceId: actor.spaceId, userId: actor.userId, role: "owner" },
+        where: { spaceId: actor.spaceId, userId: actor.userId, role: { contains: "owner" } },
         select: { id: true },
       }),
     );

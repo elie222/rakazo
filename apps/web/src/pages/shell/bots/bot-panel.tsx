@@ -614,9 +614,11 @@ export function BotSettings({
                   <Trans>Share as template</Trans>
                 </DropdownMenuItem>
               ) : null}
-              <DropdownMenuItem variant="destructive" onClick={onClear}>
-                <Trans>Clear conversation</Trans>
-              </DropdownMenuItem>
+              {canEdit || bot.conversationMode === "private" ? (
+                <DropdownMenuItem variant="destructive" onClick={onClear}>
+                  <Trans>Clear conversation</Trans>
+                </DropdownMenuItem>
+              ) : null}
             </DropdownMenuContent>
           </DropdownMenu>
           {headerButtons}

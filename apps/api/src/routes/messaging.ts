@@ -4,6 +4,7 @@ import { ClientError, displayName } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import {
   assertCanChangeBot,
+  canViewBot,
   crossSpaceCommunicationAllowed,
   formatMessagingLinkCode,
   isPrivateBot,
@@ -157,7 +158,7 @@ export function messagingRoutes(ctx: RouterContext) {
             {},
           openSignup: deps.messaging?.openSignup ?? false,
           identities: await Promise.all(
-            identities.map((identity) => messagingIdentityDto(deps.prisma, identity)),
+            identities.map((identity) => messagingIdentityDto(deps.prisma, userId, identity)),
           ),
           ...(bots && {
             linkableBots: bots
@@ -266,7 +267,7 @@ export function messagingRoutes(ctx: RouterContext) {
                 });
               }),
             );
-            return messagingIdentityDto(deps.prisma, updated);
+            return messagingIdentityDto(deps.prisma, context.actor.userId, updated);
           } catch (error) {
             // The target chat is already linked elsewhere.
             if (isUniqueViolation(error)) {
@@ -544,6 +545,7 @@ function acrossChatIdentities<T>(fn: () => Promise<T>): Promise<T> {
 
 async function messagingIdentityDto(
   prisma: PrismaClient,
+  userId: string,
   identity: {
     id: string;
     provider: string;
@@ -554,12 +556,18 @@ async function messagingIdentityDto(
     spaceId: string;
   },
 ) {
-  const bot = await acrossChatIdentities(() =>
-    prisma.bot.findUnique({
+  const bot = await acrossChatIdentities(async () => {
+    if (
+      typeof prisma.bot?.findFirst === "function" &&
+      !(await canViewBot(prisma, { spaceId: identity.spaceId, userId }, identity.botId))
+    ) {
+      return null;
+    }
+    return prisma.bot.findUnique({
       where: { id: identity.botId },
       select: { name: true },
-    }),
-  );
+    });
+  });
   return {
     id: identity.id,
     provider: identity.provider,

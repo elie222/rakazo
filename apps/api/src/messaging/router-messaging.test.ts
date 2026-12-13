@@ -546,7 +546,11 @@ describe("messaging.status", () => {
               OR: [
                 { access: "space" },
                 { members: { some: { userId: actor.userId } } },
-                { space: { memberships: { some: { userId: actor.userId, role: "owner" } } } },
+                {
+                  space: {
+                    memberships: { some: { userId: actor.userId, role: { contains: "owner" } } },
+                  },
+                },
               ],
             },
           ],

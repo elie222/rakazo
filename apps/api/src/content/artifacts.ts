@@ -30,6 +30,7 @@ import type { PrismaClient } from "@rakazo/db";
 import {
   artifactVisibilityFilters,
   artifactVisibilitySql,
+  assertEditableBotInSpace,
   ChatMovedError,
   HIDDEN_ARTIFACT_MIME_TYPES,
   IsolationError,
@@ -777,11 +778,12 @@ export async function deleteArtifactFamily(
   const visibility = await artifactVisibilityFilters(deps.prisma, actor);
   const anchor = await deps.prisma.artifact.findFirst({
     where: { id: input.familyId, spaceId: actor.spaceId, AND: visibility, ...NOT_STEP_SCREENSHOT },
-    select: { id: true, rootArtifactId: true, botId: true },
+    select: { id: true, rootArtifactId: true, botId: true, memberUserId: true },
   });
   if (!anchor) throw new IsolationError();
+  if (anchor.botId && anchor.memberUserId === null)
+    await assertEditableBotInSpace(deps.prisma, actor, anchor.botId);
   const rootId = anchor.rootArtifactId ?? anchor.id;
-
   for (;;) {
     const members = await deps.prisma.artifact.findMany({
       where: {

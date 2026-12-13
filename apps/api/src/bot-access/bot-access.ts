@@ -16,6 +16,7 @@ import { ClientError, deadlineSignal } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import {
   assertSpaceNotPaused,
+  isOwnerRole,
   runAsSystem,
   runAsTenant,
   SpacePausedError,
@@ -174,7 +175,7 @@ export function createBotAccess(deps: BotAccessDeps) {
       actor: { userId: caller.userId, spaceId, email: caller.email, isDeploymentOwner: false },
       spaceName: space.name,
       paused: Boolean(space.pausedAt),
-      isOwner: role === "owner",
+      isOwner: Boolean(role && isOwnerRole(role)),
     }));
   }
 
