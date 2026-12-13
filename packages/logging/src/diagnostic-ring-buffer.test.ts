@@ -1,5 +1,13 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { DiagnosticRingBuffer } from "./diagnostic-ring-buffer.js";
+import {
+  DiagnosticRingBuffer,
+  mergeDiagnosticEntries,
+  readSharedDiagnosticEntries,
+  resolveSharedDiagnosticLogPath,
+} from "./diagnostic-ring-buffer.js";
 import type { LogEvent } from "./types.js";
 
 function makeEvent(overrides: Partial<LogEvent> = {}): LogEvent {
@@ -117,5 +125,88 @@ describe("DiagnosticRingBuffer", () => {
     buf.clear();
     expect(buf.snapshot()).toEqual([]);
     expect(buf.stats()).toEqual({ capacity: 4, stored: 0, evicted: 0 });
+  });
+
+  it("captures info-level failed tool completions and browser failure metadata", () => {
+    const buf = new DiagnosticRingBuffer(8);
+    buf.write(
+      makeEvent({
+        level: "info",
+        "service.name": "rakazo-worker",
+        message: "agent.tool.completed",
+        tool: "browser_navigate",
+        "tool.outcome": "error",
+        "tool.duration_ms": 1420,
+        "thread.id": "thread-9",
+      }),
+    );
+    buf.write(
+      makeEvent({
+        level: "warn",
+        "service.name": "rakazo-worker",
+        message: "browser.aicontrol.failed",
+        browserOp: "browser_navigate",
+        status: 502,
+        host: "example.com",
+        "error.detail": "upstream timeout",
+      }),
+    );
+
+    const entries = buf.snapshot();
+    expect(entries).toHaveLength(2);
+    expect(entries[0]?.level).toBe("warn");
+    expect(entries[0]?.op).toBe("browser_navigate");
+    expect(entries[0]?.meta).toMatchObject({
+      tool: "browser_navigate",
+      outcome: "error",
+      durationMs: "1420",
+      threadId: "thread-9",
+    });
+    expect(entries[1]?.op).toBe("browser_navigate");
+    expect(entries[1]?.errorMsg).toBe("upstream timeout");
+    expect(entries[1]?.meta).toMatchObject({
+      browserOp: "browser_navigate",
+      status: "502",
+      host: "example.com",
+    });
+  });
+
+  it("persists and merges cross-service diagnostic entries via shared DATA_DIR log", () => {
+    const tmpDir = mkdtempSync(path.join(os.tmpdir(), "rakazo-diag-"));
+    try {
+      const sharedPath = resolveSharedDiagnosticLogPath(tmpDir);
+      expect(sharedPath).toBe(path.join(tmpDir, "diagnostics", "events.jsonl"));
+
+      const workerBuf = new DiagnosticRingBuffer(8, { persistPath: sharedPath });
+      workerBuf.write(
+        makeEvent({
+          timestamp: "2026-12-13T01:00:01.000Z",
+          level: "warn",
+          "service.name": "rakazo-worker",
+          message: "browser.aicontrol.failed",
+          browserOp: "browser_snapshot",
+        }),
+      );
+
+      const apiBuf = new DiagnosticRingBuffer(8, { persistPath: sharedPath });
+      apiBuf.write(
+        makeEvent({
+          timestamp: "2026-12-13T01:00:02.000Z",
+          level: "error",
+          "service.name": "rakazo-api",
+          message: "rpc failed",
+          "rpc.path": "chat.send",
+        }),
+      );
+
+      const persisted = readSharedDiagnosticEntries(tmpDir);
+      expect(persisted).toHaveLength(2);
+
+      const merged = mergeDiagnosticEntries(apiBuf.snapshot(), persisted);
+      expect(merged).toHaveLength(2);
+      expect(merged.map((e) => e.service)).toEqual(["rakazo-worker", "rakazo-api"]);
+    } finally {
+      rmSync(tmpDir, { recursive: true, force: true });
+    }
   });
 });

@@ -8,6 +8,7 @@ import type Docker from "dockerode";
 import type { Context } from "hono";
 import { Hono } from "hono";
 import { z } from "zod";
+import { cleanChromiumBloatInHome } from "./browser-cache-cleanup.js";
 import { computerControlEndpoint, controlDesktop } from "./computer-control.js";
 import {
   computerLocaleFields,
@@ -1402,6 +1403,7 @@ app.post("/system/cleanup", async (c) => {
               // Not present
             }
           }
+          cachesCleaned += await cleanChromiumBloatInHome(path.join(homesRoot, bot));
         }
       } catch {
         // homes dir optional

@@ -3,5 +3,8 @@
   "AutofillAddressEnabled": false,
   "AutofillCreditCardEnabled": false,
   "DefaultPopupsSetting": 1,
-  "CommandLineFlagSecurityWarningsEnabled": false
+  "CommandLineFlagSecurityWarningsEnabled": false,
+  "ComponentUpdatesEnabled": false,
+  "DiskCacheSize": 33554432,
+  "MediaCacheSize": 33554432
 }

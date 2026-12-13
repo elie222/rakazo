@@ -1,5 +1,8 @@
 import { createConsoleSink } from "./console-sink.js";
-import { getDiagnosticRingBuffer } from "./diagnostic-ring-buffer.js";
+import {
+  getDiagnosticRingBuffer,
+  resolveSharedDiagnosticLogPath,
+} from "./diagnostic-ring-buffer.js";
 import { createLogger } from "./logger.js";
 import type { LogFormat, Logger, LogLevel, LogSink } from "./types.js";
 import { LOG_LEVELS } from "./types.js";
@@ -31,15 +34,19 @@ export function createServiceLogger(options: {
   env?: NodeJS.ProcessEnv;
   extraSinks?: LogSink[];
 }): Logger {
-  const resolved = resolveLogEnv(options.env);
+  const source = options.env ?? process.env;
+  const resolved = resolveLogEnv(source);
+  const ring = getDiagnosticRingBuffer();
+  if (source.NODE_ENV !== "test") {
+    const sharedPath = resolveSharedDiagnosticLogPath(source.DATA_DIR);
+    if (sharedPath) {
+      ring.configurePersistence(sharedPath);
+    }
+  }
   return createLogger({
     service: options.service,
     level: resolved.level,
-    sinks: [
-      createConsoleSink({ format: resolved.format }),
-      getDiagnosticRingBuffer(),
-      ...(options.extraSinks ?? []),
-    ],
+    sinks: [createConsoleSink({ format: resolved.format }), ring, ...(options.extraSinks ?? [])],
   });
 }
 

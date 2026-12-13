@@ -714,6 +714,18 @@ export const appContract = {
             ),
           })
           .optional(),
+        services: z.record(z.string(), z.number().int().nonnegative()).optional(),
+        storage: z
+          .array(
+            z.object({
+              mount: z.string(),
+              totalMb: z.number(),
+              usedMb: z.number(),
+              freeMb: z.number(),
+              usedPct: z.number(),
+            }),
+          )
+          .optional(),
         recentRunErrors: z.array(
           z.object({
             runId: z.string(),

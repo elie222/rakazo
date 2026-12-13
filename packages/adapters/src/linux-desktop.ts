@@ -485,6 +485,9 @@ export const BROWSER_POLICY = JSON.stringify({
   AutofillCreditCardEnabled: false,
   DefaultPopupsSetting: 1,
   CommandLineFlagSecurityWarningsEnabled: false,
+  ComponentUpdatesEnabled: false,
+  DiskCacheSize: 33554432,
+  MediaCacheSize: 33554432,
 });
 
 /** Managed policy directories for Chromium, Ubuntu's Chromium, Google Chrome, and Brave. */

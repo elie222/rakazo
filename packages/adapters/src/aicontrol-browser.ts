@@ -10,11 +10,35 @@ import type {
   BrowserSnapshotResult,
   ComputerRef,
 } from "@rakazo/adapter-kit";
+import { getLogger } from "@rakazo/logging";
 import type { FakeBrowserProviderOptions } from "./fake-browser.js";
 import { FakeBrowserProvider } from "./fake-browser.js";
 
 const DEFAULT_AICONTROL_URL = "http://127.0.0.1:9377";
 const DEFAULT_REQUEST_TIMEOUT_MS = 30_000;
+
+function safeHost(rawUrl: string | undefined): string | undefined {
+  if (!rawUrl) return undefined;
+  try {
+    return new URL(rawUrl).host || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function logBrowserFailure(
+  browserOp: string,
+  detail: string,
+  extra?: { status?: number; url?: string },
+): void {
+  const host = safeHost(extra?.url);
+  getLogger().warn("browser.aicontrol.failed", {
+    browserOp,
+    "error.detail": detail,
+    ...(extra?.status !== undefined ? { status: extra.status } : {}),
+    ...(host ? { host } : {}),
+  });
+}
 
 export type AicontrolBrowserProviderOptions = FakeBrowserProviderOptions & {
   /** Base URL for the aicontrol-browser HTTP server (default: AICONTROL_BROWSER_URL or http://127.0.0.1:9377). */
@@ -144,11 +168,13 @@ export class AicontrolBrowserProvider implements BrowserProvider {
           this.tabByComputer.delete(userId);
           tabId = undefined;
         } else if (!res.ok) {
+          const detail = res.data?.error || `aicontrol-browser navigate failed (${res.status})`;
+          logBrowserFailure("browser_navigate", detail, { status: res.status, url: request.url });
           return {
             url: request.url,
             title: "",
             fallback: "computer_act",
-            error: res.data?.error || `aicontrol-browser navigate failed (${res.status})`,
+            error: detail,
           };
         } else {
           navData = res.data;
@@ -163,11 +189,17 @@ export class AicontrolBrowserProvider implements BrowserProvider {
         );
         const createdId = created.data?.tabId || created.data?.id;
         if (!created.ok || !createdId) {
+          const detail =
+            created.data?.error || `aicontrol-browser tab create failed (${created.status})`;
+          logBrowserFailure("browser_navigate.create_tab", detail, {
+            status: created.status,
+            url: request.url,
+          });
           return {
             url: request.url,
             title: "",
             fallback: "computer_act",
-            error: created.data?.error || `aicontrol-browser tab create failed (${created.status})`,
+            error: detail,
           };
         }
         tabId = createdId;
@@ -186,11 +218,13 @@ export class AicontrolBrowserProvider implements BrowserProvider {
       };
     } catch (error) {
       context.signal.throwIfAborted();
+      const detail = error instanceof Error ? error.message : String(error);
+      logBrowserFailure("browser_navigate", detail, { url: request.url });
       return {
         url: request.url,
         title: "",
         fallback: "computer_act",
-        error: error instanceof Error ? error.message : String(error),
+        error: detail,
       };
     }
   }
@@ -220,8 +254,12 @@ export class AicontrolBrowserProvider implements BrowserProvider {
     try {
       const snap = await this.fetchSnapshot(userId, tabId, request.query, context.signal);
       if (!snap) {
+        const lastUrl = this.lastUrlByComputer.get(userId) ?? "";
+        logBrowserFailure("browser_snapshot", "aicontrol-browser snapshot failed.", {
+          url: lastUrl,
+        });
         return {
-          url: this.lastUrlByComputer.get(userId) ?? "",
+          url: lastUrl,
           title: "",
           tree: "",
           elements: [],
@@ -233,13 +271,16 @@ export class AicontrolBrowserProvider implements BrowserProvider {
       return snap;
     } catch (error) {
       context.signal.throwIfAborted();
+      const lastUrl = this.lastUrlByComputer.get(userId) ?? "";
+      const detail = error instanceof Error ? error.message : String(error);
+      logBrowserFailure("browser_snapshot", detail, { url: lastUrl });
       return {
-        url: this.lastUrlByComputer.get(userId) ?? "",
+        url: lastUrl,
         title: "",
         tree: "",
         elements: [],
         fallback: "computer_act",
-        error: error instanceof Error ? error.message : String(error),
+        error: detail,
       };
     }
   }
@@ -339,14 +380,20 @@ export class AicontrolBrowserProvider implements BrowserProvider {
 
         if (!res.ok) {
           if (res.status === 404) this.tabByComputer.delete(userId);
+          const lastUrl = this.lastUrlByComputer.get(userId) ?? "";
+          const detail = res.data?.error || `aicontrol-browser ${step.kind} failed (${res.status})`;
+          logBrowserFailure(`browser_act.${step.kind}`, detail, {
+            status: res.status,
+            url: lastUrl,
+          });
           return {
             ok: false,
             completed,
             uncertain: res.status >= 500,
-            url: this.lastUrlByComputer.get(userId) ?? "",
+            url: lastUrl,
             title: "",
             ...(res.status >= 500 ? { fallback: "computer_act" as const } : {}),
-            error: res.data?.error || `aicontrol-browser ${step.kind} failed (${res.status})`,
+            error: detail,
           };
         }
         completed += 1;
@@ -364,14 +411,17 @@ export class AicontrolBrowserProvider implements BrowserProvider {
       };
     } catch (error) {
       context.signal.throwIfAborted();
+      const lastUrl = this.lastUrlByComputer.get(userId) ?? "";
+      const detail = error instanceof Error ? error.message : String(error);
+      logBrowserFailure("browser_act", detail, { url: lastUrl });
       return {
         ok: false,
         completed,
         uncertain: true,
-        url: this.lastUrlByComputer.get(userId) ?? "",
+        url: lastUrl,
         title: "",
         fallback: "computer_act",
-        error: error instanceof Error ? error.message : String(error),
+        error: detail,
       };
     }
   }

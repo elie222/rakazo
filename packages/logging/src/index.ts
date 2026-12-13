@@ -16,6 +16,10 @@ export {
   type DiagnosticLogEntry,
   DiagnosticRingBuffer,
   getDiagnosticRingBuffer,
+  MAX_SHARED_DIAGNOSTIC_ENTRIES,
+  mergeDiagnosticEntries,
+  readSharedDiagnosticEntries,
+  resolveSharedDiagnosticLogPath,
 } from "./diagnostic-ring-buffer.js";
 export { createServiceLogger, resolveLogEnv, SERVICE_NAMES } from "./env.js";
 export {
