@@ -153,6 +153,33 @@ export function connectedAppBlock(
     : block;
 }
 
+/** Find the manageable MCP server for a preset endpoint so inline OAuth client setup can configure it. */
+export function findOAuthSetupServer<
+  T extends {
+    endpoint: string | null;
+    enabled: boolean;
+    accountOfId?: string | null;
+    manageable?: boolean;
+  },
+>(servers: readonly T[], endpoint: string): T | undefined {
+  let normalized: string;
+  try {
+    normalized = new URL(endpoint).href;
+  } catch {
+    return undefined;
+  }
+  return servers.find((server) => {
+    if (!server.enabled || (server.accountOfId ?? null) !== null || server.manageable === false)
+      return false;
+    if (!server.endpoint) return false;
+    try {
+      return new URL(server.endpoint).href === normalized;
+    } catch {
+      return false;
+    }
+  });
+}
+
 /** Shared completion input for inline cards on every client. */
 export function appConnectedInput(
   botId: string,

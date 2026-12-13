@@ -7,8 +7,10 @@ import type { McpSourcePreset } from "@rakazo/contracts";
 import { spaceToolKey } from "@rakazo/contracts";
 import {
   appConnectCard,
+  MCP_PRESET_CONNECTOR_ID,
   matchAppCatalog,
   matchesAppConnection,
+  mcpEndpointRequiresOAuthClient,
   mcpPresetCatalogItem,
   presetsOutsideCatalog,
 } from "@rakazo/core";
@@ -137,7 +139,11 @@ export async function isMcpPresetConnected(
 
 /** Catalog data is the only source of card content; serialize dedupe with the message write. */
 export async function connectApp(
-  deps: { prisma: PrismaClient; events: ThreadEvents },
+  deps: {
+    prisma: PrismaClient;
+    events: ThreadEvents;
+    hasDefaultMcpOAuthClient?: (endpoint: string) => Promise<boolean>;
+  },
   providers: ManagedConnectorProvider[],
   context: AdapterContext,
   target: { id: string; spaceId: string; threadId: string; botId: string },
@@ -274,10 +280,30 @@ export async function connectApp(
       committed.firstResponse ? target.id : undefined,
     );
   const shown = committed ? "Connection card shown." : "Connection card already shown.";
+  if (reconnect) {
+    return {
+      status: "pending",
+      message: `${shown} The saved connection gives this app no tools, so the user must reconnect it. Wait for them to do so.`,
+    };
+  }
+  const preset =
+    entry.connectorId === MCP_PRESET_CONNECTOR_ID
+      ? presets.find((candidate) => candidate.id.toLowerCase() === entry.slug.toLowerCase())
+      : undefined;
+  const needsOAuthClient =
+    Boolean(preset?.url && mcpEndpointRequiresOAuthClient(preset.url)) &&
+    !((await deps.hasDefaultMcpOAuthClient?.(preset!.url!)) ?? false);
+  if (needsOAuthClient) {
+    const hasComposio = presets.some((candidate) => candidate.id === "composio");
+    return {
+      status: "pending",
+      message: hasComposio
+        ? `${shown} Connecting directly requires an OAuth client ID and secret (clicking Connect on the card opens an inline setup form with the redirect URI and setup links). Alternatively, the user can connect Composio for 1-click sign-in without creating an OAuth app — mention both options and wait for them.`
+        : `${shown} Connecting requires an OAuth client ID and secret (clicking Connect on the card opens an inline setup form with the redirect URI and setup links). Wait for the user to finish setup.`,
+    };
+  }
   return {
     status: "pending",
-    message: reconnect
-      ? `${shown} The saved connection gives this app no tools, so the user must reconnect it. Wait for them to do so.`
-      : `${shown} Wait for the user to connect the app.`,
+    message: `${shown} Wait for the user to connect the app.`,
   };
 }

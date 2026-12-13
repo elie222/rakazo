@@ -28,12 +28,14 @@ const COPY_CONFIRMATION_MS = 1500;
 export function McpOAuthClientSetup({
   server,
   authorizationServer,
+  card,
   stale,
   onDone,
   onCancel,
 }: {
   server: McpServer;
   authorizationServer?: string | null;
+  card?: { botId: string; threadId: string; messageId: string };
   stale: readonly QueryKey[];
   onDone: () => void;
   onCancel?: () => void;
@@ -61,7 +63,7 @@ export function McpOAuthClientSetup({
       if (config && config.oauthClient !== undefined) {
         await send("mcp/servers/update", { id: server.id, config });
       }
-      return signInToMcpServer(send, server.id);
+      return card ? signInToMcpServer(send, server.id, card) : signInToMcpServer(send, server.id);
     },
     stale,
     // A dismissed browser leaves the form open to try again.
@@ -73,8 +75,15 @@ export function McpOAuthClientSetup({
   const canSubmit = Boolean(trimmedId) && !missingSecret && !saveAndSignIn.pending;
   const secretLabel = hint?.requiresClientSecret ? t`Client secret` : t`Client secret (optional)`;
 
+  const instructions = hint
+    ? hint.requiresClientSecret
+      ? t`Create a ${ph({ name: hint.name })} OAuth web client with this redirect URI, then enter its client ID and secret.`
+      : t`Create a ${ph({ name: hint.name })} OAuth client with this redirect URI, then enter its client ID.`
+    : t`Register an OAuth client with this redirect URI, then enter its client ID.`;
+
   return (
     <View style={styles.container}>
+      <Text style={styles.instructions}>{instructions}</Text>
       {redirectUri ? (
         <Pressable
           accessibilityRole="button"
@@ -220,6 +229,7 @@ function createStyles() {
       backgroundColor: native.groupedCell,
     },
     grow: { flex: 1, minWidth: 0, gap: 2 },
+    instructions: { color: native.secondaryLabel, fontSize: 13, lineHeight: 18 },
     label: { color: native.secondaryLabel, fontSize: 12, fontWeight: "500" },
     uri: { color: native.label, fontSize: 13 },
     helpLink: { flexDirection: "row", alignItems: "center", gap: 4, alignSelf: "flex-start" },

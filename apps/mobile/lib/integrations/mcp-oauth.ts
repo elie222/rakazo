@@ -6,8 +6,15 @@ import type { SaveSend } from "../query/query";
 export type McpSignIn = "connected" | "cancelled" | RpcOutput<"mcp/oauth/begin">["status"];
 
 /** Signs in to an MCP server in the in-app browser, which the web callback hands back to the app. */
-export async function signInToMcpServer(send: SaveSend, serverId: string): Promise<McpSignIn> {
-  return finishMcpSignIn(send, await send("mcp/oauth/begin", { serverId, client: "mobile" }));
+export async function signInToMcpServer(
+  send: SaveSend,
+  serverId: string,
+  card?: { botId: string; threadId: string; messageId: string },
+): Promise<McpSignIn> {
+  return finishMcpSignIn(
+    send,
+    await send("mcp/oauth/begin", { serverId, client: "mobile", ...(card ? { card } : {}) }),
+  );
 }
 
 /** Runs a sign-in the server started, such as one from connecting a catalog server. */
