@@ -1272,18 +1272,21 @@ it("leaves a refused save's message behind with its provider page", async () => 
   }
 });
 
-it("leaves a refused key's message behind with the closed connection form", async () => {
-  models.connect.mockRejectedValue(new Error("Incorrect API key provided"));
+it("leaves a refused key's message behind with a connection form closed while it saves", async () => {
+  const finishSave = deferred<unknown>();
+  models.connect.mockImplementationOnce(() => finishSave.promise);
   const view = await renderSettings();
   try {
     await click(buttons(view.container, "Add provider")[0]);
     await choose("DeepSeek");
     await typeInto(keyField(view.container), "sk-fixture-wrong");
     await click(buttons(view.container, "Connect API key")[0]);
-    expect(view.container.textContent).toContain("Incorrect API key provided");
     await click(
       view.container.querySelector('[data-testid="model-connection"] button[aria-label="Close"]'),
     );
+    await act(async () => {
+      finishSave.reject(new Error("Incorrect API key provided"));
+    });
     expect(view.container.textContent).not.toContain("Incorrect API key provided");
   } finally {
     await view.unmount();

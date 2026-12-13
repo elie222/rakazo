@@ -195,7 +195,7 @@ export function ModelSettingsOverlay({
     cancelOAuthAttempt(reason);
     intentRef.current = null;
     setConnectionAt(null);
-    model.setError(null);
+    model.leaveForm();
   }
 
   function openProvider(credentialId: string) {
@@ -524,7 +524,7 @@ export function ModelSettingsOverlay({
             footer={connectionFooter}
             models={providerModels(pageCredential)}
             onBack={() => {
-              model.setError(null);
+              model.leaveForm();
               setPage(null);
             }}
             onOpenModel={(modelId) => openModel(pageCredential.id, modelId, page)}
