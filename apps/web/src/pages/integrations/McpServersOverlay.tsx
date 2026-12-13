@@ -502,11 +502,12 @@ export function McpServersOverlay({
         {canManage ? (
           <div className="flex shrink-0 items-center gap-1">
             {/* An account is available wherever its server is. */}
-            {server.installId || server.organization || account ? null : (
+            {server.installId || account ? null : (
               <AvailabilityControl
                 kind="mcpServer"
                 id={server.id}
                 availability={server.availability}
+                within={server.organization ? (organization?.spaceIds ?? []) : undefined}
                 onChanged={() => serversQuery.refetch()}
               />
             )}

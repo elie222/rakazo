@@ -29,7 +29,7 @@ import {
   resolveMcpOAuthFileTemplate,
 } from "@rakazo/contracts";
 import type { McpServer, PrismaClient, ThreadEvents } from "@rakazo/db";
-import { personalOrOrganizationItemIn, serverSecretIn, usableMcpServerIn } from "@rakazo/db";
+import { mcpServerIn, serverSecretIn, usableMcpServerIn } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { sanitizedError } from "@rakazo/logging/monitoring";
 import { catalogToolPrefix } from "../approvals/approval-effect.js";
@@ -1067,7 +1067,7 @@ export class McpConnector implements ConnectorProvider {
       where: {
         id: server.id,
         revision: server.revision,
-        ...personalOrOrganizationItemIn(context),
+        ...mcpServerIn(context),
       },
       select: { secretId: true },
     });

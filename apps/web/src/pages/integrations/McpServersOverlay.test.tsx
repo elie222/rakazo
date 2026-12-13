@@ -29,9 +29,15 @@ const api = vi.hoisted(() => ({
   bots: { list: access.bots },
   me: vi.fn(),
 }));
-// One space, so no "Available in" choice appears.
+const availabilityControls = vi.hoisted(
+  () => [] as Array<{ id: string; within?: readonly string[] }>,
+);
+// One space, so no "Available in" choice appears; which spaces each server offers is recorded.
 vi.mock("../../components/integrations/space-availability", () => ({
-  AvailabilityControl: () => null,
+  AvailabilityControl: (props: { id: string; within?: readonly string[] }) => {
+    availabilityControls.push({ id: props.id, within: props.within });
+    return null;
+  },
   AvailabilityLabel: () => null,
   reachesOtherSpaces: () => false,
   useOwnSpaces: () => [],
@@ -1082,6 +1088,39 @@ it("shows an organization server the member cannot manage without its actions", 
     expect(host.querySelector("#mcp-name")).toBeNull();
     expect(host.querySelector('button[aria-label="Actions for Shared"]')).toBeNull();
     expect(host.textContent).not.toContain("Reconnect OAuth");
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
+it("offers an organization admin only the organization's Spaces for its server", async () => {
+  api.me.mockReset().mockResolvedValue({ spaceId: "space_1" });
+  organizations.current = {
+    organizations: [
+      {
+        id: "org_1",
+        name: "Acme",
+        role: "admin",
+        memberCount: 3,
+        spaceIds: ["space_1", "space_3"],
+      },
+      { id: "org_2", name: "Globex", role: "admin", memberCount: 3, spaceIds: ["space_2"] },
+    ],
+    activeOrganizationId: "org_1",
+  };
+  const shared = { ...oauthServer("Shared"), organization: true, manageable: true };
+  mocks.list.mockReset().mockResolvedValue([shared, oauthServer("Mine")]);
+  availabilityControls.length = 0;
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  try {
+    await act(async () =>
+      root.render(<SpaceRpcProvider spaceId="space_1">{overlay()}</SpaceRpcProvider>),
+    );
+    await vi.waitFor(() => expect(host.textContent).toContain("Organization"));
+    const offered = new Map(availabilityControls.map((control) => [control.id, control.within]));
+    expect(offered.get(shared.id)).toEqual(["space_1", "space_3"]);
+    expect(offered.get(oauthServer("Mine").id)).toBeUndefined();
   } finally {
     await act(async () => root.unmount());
   }

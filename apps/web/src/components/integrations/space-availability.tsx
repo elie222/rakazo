@@ -46,15 +46,19 @@ export function AvailabilityControl({
   kind,
   id,
   availability,
+  within,
   onChanged,
 }: {
   kind: AvailabilityKind;
   id: string;
   availability?: SpaceAvailability;
+  /** Offer only these spaces, such as an organization's for its own item. */
+  within?: readonly string[];
   onChanged: () => Promise<unknown> | unknown;
 }) {
   const { t } = useLingui();
-  const spaces = useOwnSpaces();
+  const own = useOwnSpaces();
+  const spaces = within ? own.filter((space) => within.includes(space.id)) : own;
   const change = useSave({
     save: async (next: SpaceAvailability, rpc) => {
       await rpc.availability.set({ kind, id, ...next });

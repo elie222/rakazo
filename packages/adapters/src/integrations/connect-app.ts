@@ -19,6 +19,7 @@ import {
   appendEventInTransaction,
   assertToolAllowed,
   createThreadMessageInTransaction,
+  mcpServerIn,
   personalOrOrganizationItemIn,
   storedMessageBlocks,
   THREAD_LOCK_TRANSACTION_OPTIONS,
@@ -61,14 +62,13 @@ export async function mcpPresetCatalogItems(
   presets: readonly McpSourcePreset[],
 ): Promise<ConnectorCatalogItem[]> {
   if (presets.length === 0) return [];
-  const where = personalOrOrganizationItemIn(scope);
   const [installs, servers] = await Promise.all([
     prisma.capabilityInstall.findMany({
-      where: { ...where, kind: "mcp" },
+      where: { ...personalOrOrganizationItemIn(scope), kind: "mcp" },
       select: { source: true, secretId: true, config: true },
     }),
     prisma.mcpServer.findMany({
-      where: { ...where, enabled: true, endpoint: { not: null } },
+      where: { ...mcpServerIn(scope), enabled: true, endpoint: { not: null } },
       select: { endpoint: true, secretId: true, name: true, slug: true },
     }),
   ]);
