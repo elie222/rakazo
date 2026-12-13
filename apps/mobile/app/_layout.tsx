@@ -204,7 +204,7 @@ function SplitFrame({ children }: { children: ReactNode }) {
   const paneStyle = useAnimatedStyle(() => ({ width: paneWidth.value }));
   const handleStyle = useAnimatedStyle(() => ({ left: paneWidth.value - DIVIDER_GRAB_WIDTH / 2 }));
   return (
-    <View style={{ flex: 1, flexDirection: "row" }}>
+    <View style={{ flex: 1, flexDirection: "row", backgroundColor: tokens.background }}>
       {showsInbox ? (
         <Animated.View style={paneStyle}>
           <InboxPane
@@ -469,7 +469,7 @@ function LayoutContent() {
   }, []);
 
   return (
-    <GestureHandlerRootView style={{ flex: 1 }}>
+    <GestureHandlerRootView style={{ flex: 1, backgroundColor: navigationTheme.colors.background }}>
       <KeyboardProvider>
         {ready ? (
           <ChatContentProviders
@@ -478,9 +478,9 @@ function LayoutContent() {
           >
             <ThemeProvider value={navigationTheme}>
               <StatusBar style={resolved === "light" ? "dark" : "light"} />
-              <CallKeyboardContext.Provider value={call}>
-                <CallKeyboardFrame call={call}>
-                  <SplitFrame>
+              <SplitFrame>
+                <CallKeyboardContext.Provider value={call}>
+                  <CallKeyboardFrame call={call}>
                     <Stack
                       screenLayout={({ navigation, options, children }) => (
                         <AvatarScreenFocus navigation={navigation}>
@@ -730,19 +730,24 @@ function LayoutContent() {
                         }}
                       />
                     </Stack>
-                  </SplitFrame>
-                  <ScrollView
-                    keyboardShouldPersistTaps="handled"
-                    onLayout={({ nativeEvent }) => {
-                      bottomControlsHeight.value = nativeEvent.layout.height;
-                    }}
-                    style={{ flexGrow: 0, flexShrink: 1, maxHeight: "50%" }}
-                  >
-                    <CallCard />
-                    <VoicePlayerBar style={{ marginTop: 8, marginBottom: insets.bottom + 8 }} />
-                  </ScrollView>
-                </CallKeyboardFrame>
-              </CallKeyboardContext.Provider>
+                    <ScrollView
+                      keyboardShouldPersistTaps="handled"
+                      onLayout={({ nativeEvent }) => {
+                        bottomControlsHeight.value = nativeEvent.layout.height;
+                      }}
+                      style={{
+                        flexGrow: 0,
+                        flexShrink: 1,
+                        maxHeight: "50%",
+                        backgroundColor: navigationTheme.colors.background,
+                      }}
+                    >
+                      <CallCard />
+                      <VoicePlayerBar style={{ marginTop: 8, marginBottom: insets.bottom + 8 }} />
+                    </ScrollView>
+                  </CallKeyboardFrame>
+                </CallKeyboardContext.Provider>
+              </SplitFrame>
               <BotDeletionProgress bottomControlsHeight={bottomControlsHeight} />
               <ComputerUpdateProgress />
               <MessageMenuHost />
