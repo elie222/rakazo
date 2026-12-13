@@ -216,6 +216,17 @@ export function loadParkedAccounts(): Promise<void> {
   return enqueue(readParkedAccounts);
 }
 
+/**
+ * The parked accounts as stored, read again when they could not be; undefined while they still
+ * cannot be, which a change that must reach every account treats as a failure, not an empty list.
+ */
+export function readableParkedAccounts(): Promise<ParkedAccount[] | undefined> {
+  return enqueue(async () => {
+    if (!readable) await readParkedAccounts();
+    return readable ? parked : undefined;
+  });
+}
+
 /** Changes the list; only from a task `enqueue` runs. */
 async function writeParkedAccounts(
   update: (current: ParkedAccount[]) => ParkedAccount[],

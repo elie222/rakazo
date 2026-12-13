@@ -62,8 +62,14 @@ export function ServerRowMenu({
   const remove = (apiBase: string) =>
     switchLock.run(async (stillCurrent) => {
       if (!stillCurrent()) return;
-      if (!(await forgetSavedServer(apiBase)) && navigation.isFocused())
-        Alert.alert(t`Could not remove the server`);
+      const outcome = await forgetSavedServer(apiBase);
+      if (outcome === "removed" || !navigation.isFocused()) return;
+      Alert.alert(
+        t`Could not remove the server`,
+        outcome === "signedOut"
+          ? t`You were signed out of it, so using it again needs a new sign-in. Try removing it again.`
+          : undefined,
+      );
     });
 
   return (

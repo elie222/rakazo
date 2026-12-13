@@ -153,7 +153,7 @@ describe("saved servers across a server switch", () => {
     await resetApiBase();
     fetchMock.mockClear();
 
-    await expect(forgetSavedServer(ONE)).resolves.toBe(true);
+    await expect(forgetSavedServer(ONE)).resolves.toBe("removed");
 
     expect(listed()).toEqual([]);
     await expect(loadServerSession(ONE)).resolves.toEqual({ ok: true, value: null });
@@ -373,7 +373,7 @@ describe("signed-in accounts", () => {
     await signInAs("d-token", "d");
     await resetApiBase();
 
-    await expect(forgetSavedServer(ONE)).resolves.toBe(true);
+    await expect(forgetSavedServer(ONE)).resolves.toBe("removed");
 
     expect(accounts()).toEqual([]);
     await vi.waitFor(() =>
@@ -383,5 +383,47 @@ describe("signed-in accounts", () => {
           .sort(),
       ).toEqual(["Bearer c-token", "Bearer d-token"]),
     );
+  });
+
+  it("keeps a server listed while the accounts parked on this device cannot be read", async () => {
+    const calls = signOutCalls();
+    await saveApiBase(ONE, ACCESS);
+    await signInAs("c-token", "c");
+    await switchAccount(here(), null);
+    await resetApiBase();
+    const read = vi.mocked(SecureStore.getItemAsync).getMockImplementation()!;
+    const unreadable = async (key: string) => {
+      if (key === "rakazo.parked_accounts") throw new Error("locked");
+      return read(key);
+    };
+    vi.mocked(SecureStore.getItemAsync).mockImplementation(unreadable);
+    await loadParkedAccounts();
+    expect(parkedAccounts()).toEqual([]);
+
+    await expect(forgetSavedServer(ONE)).resolves.toBe("failed");
+    expect(listed()).toEqual([ONE]);
+    expect(calls()).toEqual([]);
+
+    // Once the accounts can be read, removing it reaches the one parked there.
+    vi.mocked(SecureStore.getItemAsync).mockImplementation(read);
+    await expect(forgetSavedServer(ONE)).resolves.toBe("removed");
+    expect(listed()).toEqual([]);
+    await vi.waitFor(() => expect(calls().map(([, auth]) => auth)).toContain("Bearer c-token"));
+  });
+
+  it("says a server's sessions were signed out when the list could not drop it", async () => {
+    signOutCalls();
+    await saveApiBase(ONE, ACCESS);
+    await signInAs("c-token", "c");
+    await switchAccount(here(), null);
+    await resetApiBase();
+    vi.mocked(SecureStore.deleteItemAsync).mockImplementation(async (key) => {
+      if (key === SAVED_KEY) throw new Error("locked");
+      store.delete(key);
+    });
+
+    await expect(forgetSavedServer(ONE)).resolves.toBe("signedOut");
+    expect(listed()).toEqual([ONE]);
+    expect(accounts()).toEqual([]);
   });
 });

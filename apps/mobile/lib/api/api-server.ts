@@ -44,6 +44,7 @@ import {
   loadServerSession,
   noteSessionAccount,
   parkedAccounts,
+  readableParkedAccounts,
   saveServerSession,
 } from "./server-sessions";
 import {
@@ -482,8 +483,11 @@ async function revokeServerSessions(
   apiBase: string,
   headers: Record<string, string>,
 ): Promise<boolean> {
+  // An account list that could not be read may hold accounts on this server too.
+  const accounts = await readableParkedAccounts();
+  if (!accounts) return false;
   let revoked = await revokeServerSession(apiBase, headers);
-  for (const account of parkedAccounts().filter((entry) => entry.apiBase === apiBase)) {
+  for (const account of accounts.filter((entry) => entry.apiBase === apiBase)) {
     revoked = (await revokeServerSession(apiBase, account.headers, account.userId)) && revoked;
   }
   return revoked;
@@ -565,13 +569,16 @@ async function adoptServerSession(apiBase: string, account?: string | null): Pro
   else if (!userId) await revokeServerSession(apiBase, serverHeaders(apiBase));
 }
 /**
- * Removes a server from the list and signs out of the session kept for it. False when either could
- * not be done; the server then stays listed.
+ * Removes a server from the list after signing out of every session kept for it. Anything but
+ * `removed` leaves the server listed; `signedOut` when its sessions were all signed out first, so
+ * using it again needs a new sign-in.
  */
-export async function forgetSavedServer(apiBase: string): Promise<boolean> {
+export async function forgetSavedServer(
+  apiBase: string,
+): Promise<"removed" | "signedOut" | "failed"> {
   const headers = savedServers().find((entry) => entry.apiBase === apiBase)?.headers ?? {};
-  if (!(await revokeServerSessions(apiBase, headers))) return false;
-  return removeSavedServer(apiBase);
+  if (!(await revokeServerSessions(apiBase, headers))) return "failed";
+  return (await removeSavedServer(apiBase)) ? "removed" : "signedOut";
 }
 /** Returns the restored token, or "" when it is kept only in memory and a restart would lose it. */
 async function restoreCredentials(previousToken: string, previousSpace: string): Promise<string> {
