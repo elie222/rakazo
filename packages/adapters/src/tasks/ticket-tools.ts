@@ -338,20 +338,17 @@ async function applyTicketUpdate(
   data: UpdateTicketInput,
   botId: string | undefined,
 ) {
+  const fields = data.fields && Object.keys(data.fields).length ? data.fields : undefined;
   return prisma.$transaction(async (tx) => {
     // The board lock comes before the ticket lock, the order a field change takes them in.
-    if (data.fields) await tx.$queryRaw`SELECT id FROM boards WHERE id = ${boardId} FOR SHARE`;
+    if (fields) await tx.$queryRaw`SELECT id FROM boards WHERE id = ${boardId} FOR SHARE`;
     await tx.$queryRaw`SELECT id FROM tickets WHERE id = ${data.id} AND "spaceId" = ${spaceId} FOR UPDATE`;
     const current = await tx.ticket.findFirst({
       where: { id: data.id, spaceId, boardId },
     });
     if (!current) return null;
-    if (data.fields) {
-      const { set, clear } = resolveFieldValues(
-        await listTicketFields(tx, boardId),
-        data.fields,
-        false,
-      );
+    if (fields) {
+      const { set, clear } = resolveFieldValues(await listTicketFields(tx, boardId), fields, false);
       await tx.ticketFieldValue.deleteMany({
         where: { ticketId: current.id, fieldId: { in: [...clear, ...set.map((v) => v.fieldId)] } },
       });
@@ -363,7 +360,7 @@ async function applyTicketUpdate(
       where: { id: current.id },
       data: {
         // Values live in their own table, so a field-only edit names the time itself.
-        ...(data.fields ? { updatedAt: new Date() } : {}),
+        ...(fields ? { updatedAt: new Date() } : {}),
         ...(data.title !== undefined ? { title: data.title } : {}),
         ...(data.description !== undefined ? { description: data.description } : {}),
         ...(data.priority !== undefined ? { priority: data.priority ?? "normal" } : {}),
