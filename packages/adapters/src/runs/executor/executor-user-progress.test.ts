@@ -3109,6 +3109,40 @@ describe("text written before a step on a live voice call", () => {
     expect(speechFromBlocks(blocks).replace(/\s+/g, " ")).toContain("is [redacted] saved.");
   });
 
+  it("hides a secret split across a step with no whitespace on either side", async () => {
+    const { finalizeRun, append, messages } = await runTurn(
+      "Done.",
+      false,
+      ["The token is hunter", "abcxyz saved."],
+      ["hunterabcxyz"],
+      "fyi",
+      { sourceClientNonce: "call:call-1:abc" },
+    );
+    const blocks = blocksOf(finalizeRun);
+    const progressDeltas = append.mock.calls
+      .map(([event]) => event)
+      .filter((event) => event.type === "thread.progress")
+      .map(
+        (event) =>
+          (event.payload as { text?: string; delta?: string }).delta ??
+          (event.payload as { text?: string }).text ??
+          "",
+      )
+      .join("");
+    const where = Object.entries({
+      events: append.mock.calls,
+      stream: progressDeltas,
+      messages,
+      blocks,
+      speech: speechFromBlocks(blocks),
+    })
+      .filter(([, value]) => /abcxyz|hunter/.test(JSON.stringify(value)))
+      .map(([name]) => name);
+    expect(where).toEqual([]);
+    expect(progressDeltas).toContain("is [redacted] saved.");
+    expect(speechFromBlocks(blocks).replace(/\s+/g, " ")).toContain("is [redacted] saved.");
+  });
+
   it("leaves the call-end wrap-up run unchanged", async () => {
     const { finalizeRun } = await runTurn("", false, undefined, [], "fyi", {
       runtimeEvents: events,

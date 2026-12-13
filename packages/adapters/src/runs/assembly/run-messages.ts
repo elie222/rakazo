@@ -58,12 +58,52 @@ function redactedArguments(json: string, secrets: string[]): string {
 }
 
 /**
+ * The ranges of `joined` that secrets cover, also when a secret is split by the blank line a new
+ * turn starts with. That line is added only between text with no whitespace on either side, so
+ * the text is matched once as written and once without it.
+ */
+function redactedRangesAcrossTurns(
+  texts: string[],
+  joined: string,
+  secrets: string[],
+): Array<[number, number]> {
+  const ranges = redactedRanges(joined, secrets);
+  const breaks: number[] = [];
+  let plain = "";
+  let before = "";
+  for (const text of texts) {
+    const isBreak = text.startsWith("\n\n") && !/^\s/.test(text.slice(2)) && /\S$/.test(before);
+    if (isBreak) breaks.push(plain.length);
+    plain += isBreak ? text.slice(2) : text;
+    before += text;
+  }
+  if (breaks.length === 0) return ranges;
+  const toJoined = (index: number, inclusive: boolean) =>
+    index + 2 * breaks.filter((at) => (inclusive ? at <= index : at < index)).length;
+  const all = [
+    ...ranges,
+    ...redactedRanges(plain, secrets).map(([from, to]): [number, number] => [
+      toJoined(from, true),
+      toJoined(to, false),
+    ]),
+  ].sort((a, b) => a[0] - b[0]);
+  // Overlapping ranges make one, as in `redactedRanges`; ranges that only touch stay apart.
+  const merged: Array<[number, number]> = [];
+  for (const range of all) {
+    const last = merged.at(-1);
+    if (last && range[0] < last[1]) last[1] = Math.max(last[1], range[1]);
+    else merged.push([...range]);
+  }
+  return merged;
+}
+
+/**
  * Redacts text blocks as one text, so a secret split across a tool step is hidden in both
  * blocks. The marker goes where the secret starts and the rest of it is dropped from the next block.
  */
 function redactAcrossTexts(texts: string[], secrets: string[]): string[] {
   const joined = texts.join("");
-  const ranges = redactedRanges(joined, secrets);
+  const ranges = redactedRangesAcrossTurns(texts, joined, secrets);
   let blockStart = 0;
   return texts.map((text) => {
     const start = blockStart;

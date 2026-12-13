@@ -246,6 +246,32 @@ describe("redactBlocks", () => {
     ]);
   });
 
+  it("hides a secret split by the blank line a new turn starts with", () => {
+    const blocks: MessageBlock[] = [
+      { kind: "text", text: "The token is hunter" },
+      { kind: "steps", steps: [{ label: "Read a file", count: 1 }] },
+      { kind: "text", text: "\n\nabcxyz saved." },
+    ];
+    expect(redactBlocks(blocks, ["hunterabcxyz"])).toEqual([
+      { kind: "text", text: "The token is [redacted]" },
+      blocks[1],
+      { kind: "text", text: " saved." },
+    ]);
+  });
+
+  it("still matches a blank line the model wrote inside a secret", () => {
+    const blocks: MessageBlock[] = [
+      { kind: "text", text: "The token is hunter" },
+      { kind: "steps", steps: [{ label: "Read a file", count: 1 }] },
+      { kind: "text", text: "\n\nabcxyz saved." },
+    ];
+    expect(redactBlocks(blocks, ["hunter\n\nabcxyz"])).toEqual([
+      { kind: "text", text: "The token is [redacted]" },
+      blocks[1],
+      { kind: "text", text: " saved." },
+    ]);
+  });
+
   it("redacts a secret inside one text block as before", () => {
     expect(redactBlocks([{ kind: "text", text: "Use hunter now." }], ["hunter"])).toEqual([
       { kind: "text", text: "Use [redacted] now." },

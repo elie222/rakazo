@@ -863,38 +863,58 @@ export function createStreamingRedactor(secrets: string[]) {
   const maxLength = values.reduce((longest, value) => Math.max(longest, value.length), 0);
   let buffer = "";
   let covered = 0;
+  // Text the caller adds between chunks (a break between two turns) and where it goes in
+  // `buffer`. It stays out of matching, so it can't split a secret, and is shown with the text.
+  let breaks: Array<{ at: number; text: string }> = [];
+
+  /** `buffer[from, to)` with the breaks inside it, and one at `to` when `includeEnd`. */
+  const withBreaks = (from: number, to: number, includeEnd = false) => {
+    let text = "";
+    let at = from;
+    for (const entry of breaks) {
+      if (entry.at < from || entry.at > to || (entry.at === to && !includeEnd)) continue;
+      text += buffer.slice(at, entry.at) + entry.text;
+      at = entry.at;
+    }
+    return text + buffer.slice(at, to);
+  };
 
   const drain = (final: boolean) => {
     let output: string;
+    let cut = buffer.length;
     if (values.length === 0) {
-      output = buffer;
+      output = withBreaks(0, buffer.length);
       buffer = "";
     } else {
       // A match a later chunk completes starts in the last maxLength - 1 units, so text before
       // that is final. A stretch reaching past it is shown now and its rest kept as `covered`: a
       // later match starting inside it extends the same placeholder, so nothing is held for long.
-      const cut = final ? buffer.length : Math.max(0, buffer.length - maxLength + 1);
+      cut = final ? buffer.length : Math.max(0, buffer.length - maxLength + 1);
       let offset = covered;
       output = "";
       for (const [start, end] of matcher.ranges(buffer)) {
         if (start >= cut) break;
-        if (start >= offset) output += `${buffer.slice(offset, start)}${REDACTED_MARKER}`;
+        if (start >= offset) output += `${withBreaks(offset, start, true)}${REDACTED_MARKER}`;
         offset = Math.max(offset, end);
       }
-      output += buffer.slice(Math.min(offset, cut), cut);
+      output += withBreaks(Math.min(offset, cut), cut);
       covered = Math.max(0, offset - cut);
       buffer = buffer.slice(cut);
     }
+    breaks = breaks.flatMap((entry) => (entry.at >= cut ? [{ ...entry, at: entry.at - cut }] : []));
     // No-secret path emits the whole buffer; hold a trailing high until the next chunk.
     if (!final && endsWithHighSurrogate(output)) {
       buffer = output.slice(-1) + buffer;
+      breaks = breaks.map((entry) => ({ ...entry, at: entry.at + 1 }));
       output = output.slice(0, -1);
     }
     return sanitizeUtf16ForJson(output);
   };
 
   return {
-    push(chunk: string) {
+    /** `separator` is shown before `chunk` but never matched, so a secret can span it. */
+    push(chunk: string, separator = "") {
+      if (separator) breaks.push({ at: buffer.length, text: separator });
       buffer += chunk;
       return drain(false);
     },
