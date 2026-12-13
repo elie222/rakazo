@@ -382,7 +382,12 @@ const clusterEventsCommand: AdminCommand = {
       const client = await context.pool.connect();
       let draining = Promise.resolve();
       client.on("notification", () => {
-        draining = draining.then(async () => print(await read(FOLLOW_LOOKBACK)));
+        // A failed read is reported and the next notification tries again from the same cursor.
+        draining = draining
+          .then(async () => print(await read(FOLLOW_LOOKBACK)))
+          .catch((error) => {
+            process.stderr.write(`cluster events: ${String(error)}\n`);
+          });
       });
       await client.query("LISTEN cluster_events");
       await new Promise<void>((resolve) => {

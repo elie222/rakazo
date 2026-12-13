@@ -59,6 +59,8 @@ CREATE TABLE "cluster_events" (
   "facts" JSONB NOT NULL DEFAULT '{}',
   CONSTRAINT "cluster_events_pkey" PRIMARY KEY ("seq")
 );
+-- Upkeep finds a host's placements and deletions by action and host, not by scanning the log.
+CREATE INDEX "cluster_events_action_hostName_idx" ON "cluster_events"("action", "hostName");
 
 -- Operators' tables: written and read as system only.
 ALTER TABLE "sandbox_hosts" ENABLE ROW LEVEL SECURITY;

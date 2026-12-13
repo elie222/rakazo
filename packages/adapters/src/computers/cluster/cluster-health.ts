@@ -210,6 +210,8 @@ async function renewBaselineEgress(deps: ComputerEgressDeps) {
 export async function reconcileSandboxHosts(deps: ComputerEgressDeps) {
   const hosts = await runAsSystem("list sandbox hosts", () => deps.prisma.sandboxHost.findMany());
   if (hosts.length === 0) return;
+  // Ended runs first, so no resync below carries their grants.
+  await revokeEndedRunEgress(deps);
   await Promise.all(
     hosts.map(async (host) => {
       if ((await checkSandboxHost(deps, host)) !== "healthy") return;
@@ -218,6 +220,5 @@ export async function reconcileSandboxHosts(deps: ComputerEgressDeps) {
     }),
   );
   await noteExpiredEgress(deps);
-  await revokeEndedRunEgress(deps);
   await renewBaselineEgress(deps);
 }

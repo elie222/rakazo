@@ -15,6 +15,7 @@ import type {
   WorkspaceExportLimits,
 } from "@rakazo/adapter-kit";
 import { SandboxUnavailableError } from "@rakazo/adapter-kit";
+import { ClientError } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { runAsSystem } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
@@ -195,7 +196,8 @@ export class ClusterSandbox implements SandboxProvider {
 
   async connectTerminal(computer: ComputerRef, request: TerminalRequest, context: AdapterContext) {
     const provider = await this.route(computer);
-    if (!provider.connectTerminal) throw new Error("This computer has no terminal.");
+    if (!provider.connectTerminal)
+      throw new ClientError("BAD_REQUEST", "This computer has no terminal.");
     return provider.connectTerminal(computer, request, context);
   }
 

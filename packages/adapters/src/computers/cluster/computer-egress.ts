@@ -4,7 +4,7 @@ import { EgressDestinationSchema, isEgressIpv4, MAX_EGRESS_GRANTS } from "@rakaz
 import { ACTIVE_RUN_STATUSES, ClientError } from "@rakazo/core";
 import type { Computer, ComputerEgressGrant, PrismaClient, SandboxHost } from "@rakazo/db";
 import { readJsonColumn, runAsSystem } from "@rakazo/db";
-import { bestEffort } from "@rakazo/logging";
+import { bestEffort, getLogger } from "@rakazo/logging";
 import { z } from "zod";
 import { toComputerRef } from "../screens/computer-support.js";
 import { clusterContext, recordClusterEvent, servedBot } from "./cluster-events.js";
@@ -99,10 +99,13 @@ export async function syncComputerEgress(
     // revoke always carries a later revision than one read before it.
     const [clock] = await deps.prisma.$queryRaw<{ micros: bigint }[]>`
       SELECT (extract(epoch FROM clock_timestamp()) * 1000000)::bigint AS micros`;
-    const grants = await deps.prisma.computerEgressGrant.findMany({
+    const live = await deps.prisma.computerEgressGrant.findMany({
       where: liveGrantsWhere(computer.id),
       orderBy: { createdAt: "asc" },
     });
+    // A run's grant goes only while the run does: its cleanup may not have run yet.
+    const ended = await endedRuns(deps.prisma, live);
+    const grants = live.filter((grant) => !grant.runId || !ended.has(grant.runId));
     return { revision: Number(clock!.micros), grants };
   });
   const provider = await deps.hosts.forHost(computer.host!);
@@ -164,6 +167,14 @@ export async function allowComputerEgress(
           return { grant: existing, created: false };
         }
       }
+      if (input.runId) {
+        const run = await tx.run.findUnique({
+          where: { id: input.runId },
+          select: { status: true },
+        });
+        if (!run || !(ACTIVE_RUN_STATUSES as readonly string[]).includes(run.status))
+          throw new ClientError("CONFLICT", "The run that asked for this has ended.");
+      }
       // A host applies at most this many at once; queuing more would refuse them all.
       const live = await tx.computerEgressGrant.count({
         where: {
@@ -214,6 +225,15 @@ export async function allowComputerEgress(
       },
     });
   } catch (error) {
+    // A baseline is the operator's standing policy: it stays, and reaches the host on the next
+    // resync once the host answers again.
+    if (input.source === "baseline") {
+      getLogger().warn("cluster.egress_baseline_pending", {
+        "computer.id": computer.id,
+        error: error instanceof Error ? error.message : String(error),
+      });
+      return { grant, created };
+    }
     // Never enforced, so never open: remove the row, so a retry of the same approval can open it.
     await runAsSystem("withdraw an egress grant the host refused", () =>
       deps.prisma.computerEgressGrant.delete({ where: { id: grant.id } }),
@@ -281,6 +301,17 @@ export async function revokeComputerEgress(
  * Closes the live grants of runs that have ended: one run's when it finishes, or, from the
  * sweeper, any whose run ended without closing them. A run still going keeps its grants.
  */
+async function endedRuns(prisma: PrismaClient, grants: ReadonlyArray<{ runId: string | null }>) {
+  const runIds = [...new Set(grants.flatMap((grant) => (grant.runId ? [grant.runId] : [])))];
+  if (!runIds.length) return new Set<string>();
+  const active = await prisma.run.findMany({
+    where: { id: { in: runIds }, status: { in: [...ACTIVE_RUN_STATUSES] } },
+    select: { id: true },
+  });
+  const going = new Set(active.map((run) => run.id));
+  return new Set(runIds.filter((id) => !going.has(id)));
+}
+
 export async function revokeEndedRunEgress(deps: ComputerEgressDeps, runId?: string) {
   const open = await runAsSystem("find egress ended runs opened", () =>
     deps.prisma.computerEgressGrant.findMany({
@@ -294,15 +325,10 @@ export async function revokeEndedRunEgress(deps: ComputerEgressDeps, runId?: str
       select: { computerId: true, runId: true },
     }),
   );
-  const runIds = [...new Set(open.map((grant) => grant.runId!))];
-  const active = await runAsSystem("check which runs are still going", () =>
-    deps.prisma.run.findMany({
-      where: { id: { in: runIds }, status: { in: [...ACTIVE_RUN_STATUSES] } },
-      select: { id: true },
-    }),
+  const ended = await runAsSystem("check which runs have ended", () =>
+    endedRuns(deps.prisma, open),
   );
-  const going = new Set(active.map((run) => run.id));
-  for (const { computerId, runId } of open.filter((grant) => !going.has(grant.runId!))) {
+  for (const { computerId, runId } of open.filter((grant) => ended.has(grant.runId!))) {
     // Closed in the database before the host is told; a host that is down catches up on return.
     await bestEffort(
       "close an ended run's egress",

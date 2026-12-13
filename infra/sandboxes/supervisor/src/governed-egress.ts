@@ -185,7 +185,8 @@ export function setComputerEgress(botId: string, grants: EgressGrant[], revision
   return serialized(async () => {
     const bridge = computerBridgeNameFor(botId);
     const newest = revisions.get(botId);
-    if (revision !== undefined && newest !== undefined && revision < newest)
+    // Revisions only grow: one no newer than the last applied was read before it.
+    if (revision !== undefined && newest !== undefined && revision <= newest)
       return { bridge, chain: computerChainFor(bridge), grants: [], stale: true };
     if (revision !== undefined) revisions.set(botId, revision);
     const live = grants.filter((grant) => Date.parse(grant.expiresAt) > Date.now());
@@ -241,14 +242,16 @@ export function removeComputerEgress(botId: string) {
 }
 
 /** Re-resolves a computer's names, rewriting its chain only if they moved or grants ended. */
-function refreshComputerEgress(botId: string) {
+async function refreshComputerEgress(botId: string) {
+  const policy = policies.get(botId);
+  if (!policy) return;
+  const live = policy.grants.filter((grant) => Date.parse(grant.expiresAt) > Date.now());
+  const names = policyNames(live);
+  // Resolved outside the queue, so a slow resolver never holds up another computer's revocation.
+  const resolved = names.length ? await resolveNames(names, policy.resolved) : policy.resolved;
   return serialized(async () => {
-    // Read inside the queue, so a policy the control plane replaced meanwhile is the one kept.
-    const policy = policies.get(botId);
-    if (!policy) return;
-    const live = policy.grants.filter((grant) => Date.parse(grant.expiresAt) > Date.now());
-    const names = policyNames(live);
-    const resolved = await resolveNames(names, policy.resolved);
+    // Replaced meanwhile: the new policy was resolved when it was applied.
+    if (policies.get(botId) !== policy) return;
     const moved = names.some(
       (name) => (resolved.get(name) ?? []).join() !== (policy.resolved.get(name) ?? []).join(),
     );
@@ -265,15 +268,23 @@ function refreshComputerEgress(botId: string) {
  * grants so a destination whose addresses move stays reachable.
  */
 export function watchGovernedEgress() {
+  let refreshing = false;
   const timer = setInterval(() => {
     void serialized(async () => writeBase(await computerChains())).catch((error) =>
       getLogger().error("governed egress: base rules could not be checked", { error }),
     );
-    for (const botId of policies.keys()) {
-      void refreshComputerEgress(botId).catch((error) =>
-        getLogger().error("governed egress refresh failed", { "bot.id": botId, error }),
-      );
-    }
+    // One pass at a time: passes slower than the interval are skipped, never queued up.
+    if (refreshing) return;
+    refreshing = true;
+    void Promise.allSettled(
+      [...policies.keys()].map((botId) =>
+        refreshComputerEgress(botId).catch((error) =>
+          getLogger().error("governed egress refresh failed", { "bot.id": botId, error }),
+        ),
+      ),
+    ).finally(() => {
+      refreshing = false;
+    });
   }, REFRESH_MS);
   timer.unref();
 }

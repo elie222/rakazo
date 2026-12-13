@@ -142,7 +142,20 @@ describePostgres("governed computer egress (PostgreSQL)", () => {
   });
 
   it("closes an ended run's grants, even when its host is down, and leaves the rest", async () => {
-    const ended = await open({ runId: `run-${randomUUID()}` });
+    // A run that has ended may not open egress at all.
+    await expect(open({ runId: `run-${randomUUID()}` })).rejects.toThrow(/has ended/);
+    // One opened while its run went: the sweep closes it once the run has ended.
+    const ended = {
+      grant: await prisma.computerEgressGrant.create({
+        data: {
+          computerId,
+          destinations: [{ host: "203.0.113.5", ports: [443] }],
+          expiresAt: new Date(Date.now() + 600_000),
+          source: "approval",
+          runId: `run-${randomUUID()}`,
+        },
+      }),
+    };
     const operator = await open();
     setEgress.mockRejectedValue(new Error("host is down"));
     await revokeEndedRunEgress(deps());

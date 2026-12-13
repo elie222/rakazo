@@ -2641,6 +2641,7 @@ model ClusterEvent {
   runId        String?
   facts        Json     @default("{}")
 
+  @@index([action, hostName])
   @@map("cluster_events")
 }
 
