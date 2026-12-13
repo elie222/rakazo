@@ -553,15 +553,6 @@ export async function resolveMemberMainModel(
   return { ...primary, credential };
 }
 
-export function missingCliConnection(choice: ModelChoice | null, credential: ModelCredential) {
-  return !credential &&
-    choice?.modelProvider &&
-    usableModelId(choice.modelId) &&
-    hasOwnerCliProfiles(choice.modelProvider)
-    ? "Connect your CLI account before running this bot."
-    : undefined;
-}
-
 /** Select configuration without loading secrets or applying a runtime-specific fallback. */
 export function selectConfiguredModel(input: {
   /** The bot's or the run's own model; null follows the main model. */
@@ -573,22 +564,24 @@ export function selectConfiguredModel(input: {
 }) {
   const { override: bot, overrideCredential, main } = input;
   const hasOverride = Boolean(bot?.modelProvider && usableModelId(bot.modelId));
-  const refusal = missingCliConnection(bot, overrideCredential);
-  if (refusal) throw new UnavailableModelForAuthError(refusal);
-  // A model runs on its own connection, or on the deployment's for its funded provider.
+  // Check the inherited main only after ruling out a working override.
+  // A missing personal CLI model must stop here before deployment fallback.
   const runnable = (
     provider: string | null | undefined,
     credential: ModelCredential,
     modelId?: string | null,
-  ) =>
-    Boolean(
-      credential ||
-        (provider &&
-          input.hostedProvider &&
-          (modelCreditOfferings()
-            ? modelId && approvedModelCreditOffering(provider, modelId)
-            : provider === input.hostedProvider)),
+  ) => {
+    if (credential) return true;
+    if (!provider) return false;
+    if (hasOwnerCliProfiles(provider))
+      throw new UnavailableModelForAuthError("Connect your CLI account before running this bot.");
+    return Boolean(
+      input.hostedProvider &&
+        (modelCreditOfferings()
+          ? modelId && approvedModelCreditOffering(provider, modelId)
+          : provider === input.hostedProvider),
     );
+  };
   // The override provider, model and credential must win together.
   const useOverride = hasOverride && runnable(bot?.modelProvider, overrideCredential, bot?.modelId);
   const useMain =

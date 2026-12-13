@@ -44,7 +44,6 @@ import { approvedModelCreditOffering } from "../../model-credits/offerings.js";
 import { resolveDeploymentModel } from "../../models/deployment-model.js";
 import {
   memberHoldsUnspentCreditGrant,
-  missingCliConnection,
   ORGANIZATION_MODEL_CONNECTION_PREFIX,
   selectConfiguredModel,
 } from "../../models/model-roles.js";
@@ -52,6 +51,7 @@ import {
   findConnectedModelCredential,
   PINNED_PROVIDER_NOT_CONNECTED,
   pinnedModelCredentialError,
+  UnavailableModelForAuthError,
 } from "../../models/model-selection.js";
 import { modelAcceptsImageInput } from "../../models/model-vision.js";
 import { paymentWalletConnected } from "../../payments/payment-wallets.js";
@@ -171,29 +171,31 @@ export async function startTurnModel(
     await failRunBeforeModel(pinError, pinError === PINNED_PROVIDER_NOT_CONNECTED);
     return;
   }
-  const refusal = !pinnedTurnModels && missingCliConnection(modelChoice, overrideCredential);
-  if (refusal) {
-    await failRunBeforeModel(refusal, true);
+  let selected: Parameters<typeof startRunModel>[2];
+  try {
+    selected = pinnedTurnModels
+      ? {
+          provider: pinnedTurnModels.main.provider,
+          id: pinnedTurnModels.main.id,
+          thinkingLevel: pinnedTurnModels.main.thinkingLevel,
+          credential: null,
+          connectionId: pinnedTurnModels.main.connectionId,
+          fixedPersonalConnection: pinnedTurnModels.main.fixedPersonalConnection,
+        }
+      : selectConfiguredModel({
+          override: modelChoice,
+          overrideCredential,
+          main,
+          hostedProvider: (await modelCreditBillingEnabled(deps))
+            ? resolveDeploymentModel().provider
+            : undefined,
+          defaults,
+        });
+  } catch (error) {
+    if (!(error instanceof UnavailableModelForAuthError)) throw error;
+    await failRunBeforeModel(error.message, true);
     return;
   }
-  const selected = pinnedTurnModels
-    ? {
-        provider: pinnedTurnModels.main.provider,
-        id: pinnedTurnModels.main.id,
-        thinkingLevel: pinnedTurnModels.main.thinkingLevel,
-        credential: null,
-        connectionId: pinnedTurnModels.main.connectionId,
-        fixedPersonalConnection: pinnedTurnModels.main.fixedPersonalConnection,
-      }
-    : selectConfiguredModel({
-        override: modelChoice,
-        overrideCredential,
-        main,
-        hostedProvider: (await modelCreditBillingEnabled(deps))
-          ? resolveDeploymentModel().provider
-          : undefined,
-        defaults,
-      });
   const selectedProvider = selected.provider ?? runtimeFallback?.provider;
   const selectedModelId = selected.id ?? runtimeFallback?.id;
   if (

@@ -11,10 +11,10 @@ import {
   effectiveApprovalModel,
   effectiveModelRole,
   inboundRoutineModelRefusal,
-  missingCliConnection,
   resolveMemberMainModel,
   selectConfiguredModel,
 } from "./model-roles.js";
+import { UnavailableModelForAuthError } from "./model-selection.js";
 
 type SelectionInput = Parameters<typeof selectConfiguredModel>[0];
 
@@ -737,14 +737,58 @@ it("skips a cheaper offering whose provider the deployment does not allow", () =
   ).toEqual({ provider: "allowed-provider", modelId: "mid-model" });
 });
 
-it("preserves deployment fallback unless member profiles are enabled", () => {
-  const choice = { modelProvider: "antigravity-cli", modelId: "fixture", thinkingLevel: null };
-  try {
-    vi.stubEnv("RAKAZO_CLI_PROFILE_ROOT", undefined);
-    expect(missingCliConnection(choice, null)).toBeUndefined();
+it.skipIf(process.platform !== "linux")(
+  "refuses an inherited CLI main model when the last profile stops offering it",
+  async () => {
     vi.stubEnv("RAKAZO_CLI_PROFILE_ROOT", "/fixture");
-    if (process.platform === "linux") expect(missingCliConnection(choice, null)).toBeTruthy();
-  } finally {
-    vi.unstubAllEnvs();
-  }
+    const provider = "antigravity-cli";
+    const modelId = "chosen";
+    const profile = credential(provider, null);
+    const enabledModelIds = [modelId];
+    const prisma = {
+      ...roleClient([{ role: "main", position: 0, provider, modelId, thinkingLevel: null }]),
+      spaceMember: { findUnique: async () => null },
+      userModelPreference: { findMany: async () => [] },
+      userModelCredential: { findMany: async () => [profile] },
+      secret: {
+        findFirst: async () => ({
+          id: profile.secretId,
+          ciphertext: JSON.stringify({ kind: "cli", profileId: "fixture", enabledModelIds }),
+        }),
+      },
+    } as unknown as PrismaClient;
+    const resolve = () =>
+      resolveMemberMainModel({ prisma, secretStore: { load: async (value) => value } }, scope);
+
+    expect(selectConfiguredModel({ ...defaults, main: await resolve() })).toMatchObject({
+      provider,
+      id: modelId,
+      credential: { id: profile.id },
+    });
+    enabledModelIds.pop();
+    const unavailable = await resolve();
+    expect(unavailable).toMatchObject({ provider, modelId, credential: null });
+    expect(() => selectConfiguredModel({ ...defaults, main: unavailable })).toThrow(
+      UnavailableModelForAuthError,
+    );
+    expect(
+      selectConfiguredModel({ ...defaults, main: unavailable, override: bot, overrideCredential }),
+    ).toMatchObject({ id: bot.modelId, credential: overrideCredential });
+  },
+);
+
+it("keeps deployment fallback for host-only CLI choices", () => {
+  vi.stubEnv("RAKAZO_CLI_PROFILE_ROOT", undefined);
+  const provider = "antigravity-cli";
+  const override = { modelProvider: provider, modelId: "fixture", thinkingLevel: null };
+  const missing = { provider, modelId: override.modelId, credential: null };
+  expect(selectConfiguredModel({ ...defaults, main: missing })).toMatchObject({
+    id: "settings-model",
+  });
+  expect(selectConfiguredModel({ ...defaults, override })).toMatchObject({ id: main.modelId });
+  vi.stubEnv("RAKAZO_CLI_PROFILE_ROOT", "/fixture");
+  if (process.platform === "linux")
+    expect(() => selectConfiguredModel({ ...defaults, override })).toThrow(
+      UnavailableModelForAuthError,
+    );
 });

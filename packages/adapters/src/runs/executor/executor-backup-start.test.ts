@@ -63,10 +63,12 @@ const plaintexts: Record<string, string> = {
  * `primaryConnected` keeps PRIMARY's connection; `backupConnected` keeps BACKUP's.
  */
 async function runTurn({
+  primary = PRIMARY,
   primaryConnected,
   backupConnected = true,
   creditPrimary = false,
 }: {
+  primary?: typeof PRIMARY;
   primaryConnected: boolean;
   backupConnected?: boolean;
   creditPrimary?: boolean;
@@ -100,7 +102,7 @@ async function runTurn({
   };
   const state = {
     credentials: [
-      ...(primaryConnected ? [connection(PRIMARY.provider, "secret-primary")] : []),
+      ...(primaryConnected ? [connection(primary.provider, "secret-primary")] : []),
       ...(backupConnected ? [connection(BACKUP.provider, "secret-backup")] : []),
     ],
     secrets: ["secret-primary", "secret-backup"].map((id) => ({
@@ -280,7 +282,7 @@ async function runTurn({
         role: "main",
         position: 0,
         thinkingLevel: null,
-        ...(creditPrimary ? { ...BACKUP, creditOfferingId: "approved" } : PRIMARY),
+        ...(creditPrimary ? { ...BACKUP, creditOfferingId: "approved" } : primary),
       },
       {
         userId: USER_ID,
@@ -357,6 +359,24 @@ describe("a main model that cannot start runs on the member's backup", () => {
       false,
     );
   });
+  it.skipIf(process.platform !== "linux")(
+    "fails the turn before starting another model for a missing personal CLI main",
+    async () => {
+      vi.stubEnv("RAKAZO_CLI_PROFILE_ROOT", "/fixture");
+      const { runtimeRun, finalizeRun } = await runTurn({
+        primary: { provider: "antigravity-cli", modelId: "chosen" },
+        primaryConnected: false,
+      });
+      expect(runtimeRun).not.toHaveBeenCalled();
+      expect(finalizeRun).toHaveBeenCalledWith(
+        expect.objectContaining({
+          outcome: "failed",
+          error: "Connect your CLI account before running this bot.",
+        }),
+      );
+    },
+  );
+
   it("starts on the backup when the main model has no connection", async () => {
     const { request, run, finalizeRun } = await runTurn({ primaryConnected: false });
 
