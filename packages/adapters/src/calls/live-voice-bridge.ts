@@ -27,7 +27,13 @@ import { LIVE_VOICE_TOOLS } from "./live-voice.tool-definition.js";
 
 const MAX_CLIENT_MESSAGE_BYTES = 512 * 1024;
 const BOT_HANDOFF_TIMEOUT_MS = 45_000;
-const CALL_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
+const AUTH_TIMEOUT_MS = 10_000;
+const MAX_PENDING_UPGRADES = 32;
+const MAX_SESSIONS_PER_USER = 2;
+/** 24 kHz mono PCM16 is ~64 KB/s base64; allow 128 KB/s sustained with 256 KB burst. */
+const INBOUND_AUDIO_BYTES_PER_SEC = 128 * 1024;
+const INBOUND_AUDIO_BURST_BYTES = 256 * 1024;
+const SAFE_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 
 interface LiveVoiceBridgeDeps {
   prisma: PrismaClient;
@@ -63,7 +69,9 @@ function toFetchRequest(request: IncomingMessage, spaceId?: string): Request {
 }
 
 function rejectUpgrade(socket: Duplex, status: number, message: string): void {
-  socket.end(`HTTP/1.1 ${status} ${message}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
+  if (!socket.destroyed) {
+    socket.end(`HTTP/1.1 ${status} ${message}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
+  }
 }
 
 function parseJsonObject(raw: string): Record<string, unknown> | null {
@@ -95,12 +103,25 @@ export class LiveVoiceBridge {
     maxPayload: MAX_CLIENT_MESSAGE_BYTES,
   });
   private readonly active = new Set<() => Promise<void>>();
+  private readonly userSessions = new Map<string, number>();
+  private pendingUpgrades = 0;
 
   constructor(private readonly deps: LiveVoiceBridgeDeps) {}
 
   handleUpgrade = (request: IncomingMessage, socket: Duplex, head: Buffer): boolean => {
-    const parsed = new URL(request.url ?? "/", "http://live-voice");
+    let parsed: URL;
+    try {
+      parsed = new URL(request.url ?? "/", "http://live-voice");
+    } catch {
+      return false;
+    }
     if (parsed.pathname !== VOICE_LIVE_WS_PATH) return false;
+
+    // Prevent unhandled socket 'error' events from crashing Node if the client resets during auth.
+    const onSocketError = () => {
+      socket.destroy();
+    };
+    socket.on("error", onSocketError);
 
     const origin = request.headers.origin;
     if (origin && !this.deps.trustedOrigin(origin)) {
@@ -114,27 +135,70 @@ export class LiveVoiceBridge {
       return true;
     }
     const rawCallId = parsed.searchParams.get("callId")?.trim();
-    if (rawCallId && !CALL_ID_PATTERN.test(rawCallId)) {
+    if (rawCallId && !SAFE_ID_PATTERN.test(rawCallId)) {
       rejectUpgrade(socket, 400, "Bad Request");
       return true;
     }
+    const rawSpaceId = parsed.searchParams.get("spaceId")?.trim();
+    if (rawSpaceId && !SAFE_ID_PATTERN.test(rawSpaceId)) {
+      rejectUpgrade(socket, 400, "Bad Request");
+      return true;
+    }
+    if (this.pendingUpgrades >= MAX_PENDING_UPGRADES) {
+      rejectUpgrade(socket, 503, "Service Unavailable");
+      return true;
+    }
+
     const callId = rawCallId || newClientId();
     const language = parsed.searchParams.get("language")?.trim() || undefined;
-    const spaceId = parsed.searchParams.get("spaceId")?.trim() || undefined;
+    const spaceId = rawSpaceId || undefined;
+
+    let fetchReq: Request;
+    try {
+      fetchReq = toFetchRequest(request, spaceId);
+    } catch {
+      rejectUpgrade(socket, 400, "Bad Request");
+      return true;
+    }
+
+    this.pendingUpgrades += 1;
+    let settled = false;
+    const finishPending = () => {
+      if (settled) return false;
+      settled = true;
+      this.pendingUpgrades = Math.max(0, this.pendingUpgrades - 1);
+      clearTimeout(authTimer);
+      socket.off("close", onEarlyClose);
+      return true;
+    };
+    const onEarlyClose = () => {
+      finishPending();
+    };
+    socket.once("close", onEarlyClose);
+    const authTimer = setTimeout(() => {
+      if (finishPending()) rejectUpgrade(socket, 504, "Gateway Timeout");
+    }, AUTH_TIMEOUT_MS);
 
     void this.deps
-      .authenticate(toFetchRequest(request, spaceId))
+      .authenticate(fetchReq)
       .then((actor) => {
+        if (!finishPending() || socket.destroyed) return;
         if (!actor) {
           rejectUpgrade(socket, 401, "Unauthorized");
           return;
         }
+        const current = this.userSessions.get(actor.userId) ?? 0;
+        if (current >= MAX_SESSIONS_PER_USER) {
+          rejectUpgrade(socket, 429, "Too Many Requests");
+          return;
+        }
+        socket.off("error", onSocketError);
         this.wss.handleUpgrade(request, socket, head, (ws) => {
           void this.runSession(ws, actor, { botId, callId, language });
         });
       })
       .catch(() => {
-        rejectUpgrade(socket, 500, "Internal Server Error");
+        if (finishPending()) rejectUpgrade(socket, 500, "Internal Server Error");
       });
 
     return true;
@@ -157,6 +221,29 @@ export class LiveVoiceBridge {
     let durationTimer: ReturnType<typeof setTimeout> | null = null;
     let closed = false;
     let hasUserSpoken = false;
+    let transcriptChain = Promise.resolve();
+
+    // Token bucket capping inbound audio bytes/sec per session to protect API CPU.
+    let audioBudget = INBOUND_AUDIO_BURST_BYTES;
+    let lastAudioAt = Date.now();
+    const allowInboundAudio = (bytes: number): boolean => {
+      const now = Date.now();
+      audioBudget = Math.min(
+        INBOUND_AUDIO_BURST_BYTES,
+        audioBudget + ((now - lastAudioAt) / 1000) * INBOUND_AUDIO_BYTES_PER_SEC,
+      );
+      lastAudioAt = now;
+      if (bytes > audioBudget) return false;
+      audioBudget -= bytes;
+      return true;
+    };
+
+    this.userSessions.set(actor.userId, (this.userSessions.get(actor.userId) ?? 0) + 1);
+    const releaseUserSlot = () => {
+      const remaining = (this.userSessions.get(actor.userId) ?? 1) - 1;
+      if (remaining <= 0) this.userSessions.delete(actor.userId);
+      else this.userSessions.set(actor.userId, remaining);
+    };
 
     const sendClient = (message: LiveVoiceServerMessage) => {
       if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(message));
@@ -171,6 +258,13 @@ export class LiveVoiceBridge {
       }
       controller.abort();
       this.active.delete(closeForShutdown);
+      releaseUserSlot();
+      if (providerSession) {
+        const current = providerSession;
+        providerSession = null;
+        await bestEffort("live-voice.close-provider", current.close());
+      }
+      await bestEffort("live-voice.flush-transcripts", transcriptChain);
       if (ws.readyState === ws.OPEN) {
         sendClient({
           type: "closed",
@@ -178,11 +272,6 @@ export class LiveVoiceBridge {
           ...(farewell ? { farewell } : {}),
         });
         ws.close(1000);
-      }
-      if (providerSession) {
-        const current = providerSession;
-        providerSession = null;
-        await bestEffort("live-voice.close-provider", current.close());
       }
     };
 
@@ -202,6 +291,9 @@ export class LiveVoiceBridge {
         if (!target) {
           throw new Error("Live voice is only available in one-to-one bot chats.");
         }
+        if (this.deps.assertCanSend) {
+          await this.deps.assertCanSend(actor, target.botId);
+        }
         const bot = await this.deps.prisma.bot.findFirst({
           where: { id: target.botId, spaceId: actor.spaceId },
           select: { id: true, name: true, instructions: true, voiceId: true },
@@ -218,33 +310,42 @@ export class LiveVoiceBridge {
         };
       });
 
-      const persistTranscript = async (speaker: "user" | "bot", text: string) => {
+      const persistTranscript = (speaker: "user" | "bot", text: string) => {
         const trimmed = text.trim();
         if (!trimmed) return;
         const blocks = [{ kind: "text" as const, text: trimmed }];
-        await bestEffort(
-          "live-voice.persist-transcript",
-          runAsTenant(actor, async () => {
-            const committed = await this.deps.prisma.$transaction(async (tx) => {
-              const message = await createThreadMessageInTransaction(tx, {
-                threadId: setup.threadId,
-                role: speaker,
-                botId: speaker === "bot" ? setup.bot.id : undefined,
-                authorUserId: speaker === "user" ? actor.userId : undefined,
-                blocks,
-                clientNonce: callClientNonce(params.callId),
+        transcriptChain = transcriptChain.then(() =>
+          bestEffort(
+            "live-voice.persist-transcript",
+            runAsTenant(actor, async () => {
+              const target = await this.deps.resolveBotThread(actor, params.botId);
+              if (!target || target.threadId !== setup.threadId) return;
+              const committed = await this.deps.prisma.$transaction(async (tx) => {
+                const message = await createThreadMessageInTransaction(tx, {
+                  threadId: setup.threadId,
+                  role: speaker,
+                  botId: speaker === "bot" ? setup.bot.id : undefined,
+                  authorUserId: speaker === "user" ? actor.userId : undefined,
+                  blocks,
+                  clientNonce: callClientNonce(params.callId),
+                });
+                const event = await appendEventInTransaction(tx, {
+                  spaceId: actor.spaceId,
+                  threadId: setup.threadId,
+                  botId: setup.bot.id,
+                  type: "thread.message.created",
+                  payload: {
+                    messageId: message.id,
+                    role: speaker,
+                    blocks,
+                    callId: params.callId,
+                  },
+                });
+                return { event };
               });
-              const event = await appendEventInTransaction(tx, {
-                spaceId: actor.spaceId,
-                threadId: setup.threadId,
-                botId: setup.bot.id,
-                type: "thread.message.created",
-                payload: { messageId: message.id, role: speaker, blocks },
-              });
-              return { event };
-            });
-            await this.deps.events.notify(setup.threadId, committed.event.seq);
-          }),
+              await this.deps.events.notify(setup.threadId, committed.event.seq);
+            }),
+          ).then(() => undefined),
         );
       };
 
@@ -268,8 +369,8 @@ export class LiveVoiceBridge {
         if (!hasUserSpoken) {
           providerSession?.toolResult(
             toolCallId,
-            "Wait for the caller to speak before starting bot work.",
-            false,
+            "Wait for the caller to finish speaking before starting bot work.",
+            true,
           );
           return;
         }
@@ -280,11 +381,25 @@ export class LiveVoiceBridge {
           return;
         }
 
+        // Re-verify bot access and teaching guard before delegating work.
+        try {
+          await runAsTenant(actor, async () => {
+            const target = await this.deps.resolveBotThread(actor, params.botId);
+            if (!target || target.threadId !== setup.threadId) {
+              throw new Error("You no longer have access to this chat.");
+            }
+            if (this.deps.assertCanSend) {
+              await this.deps.assertCanSend(actor, setup.bot.id);
+            }
+          });
+        } catch (error) {
+          const message = error instanceof Error ? error.message : "Action refused.";
+          await cleanup(message);
+          return;
+        }
+
         sendClient({ type: "phase", phase: "thinking" });
         try {
-          if (this.deps.assertCanSend) {
-            await runAsTenant(actor, () => this.deps.assertCanSend!(actor, setup.bot.id));
-          }
           const reply = await this.delegateToBot(
             actor,
             setup.bot.id,
@@ -307,13 +422,14 @@ export class LiveVoiceBridge {
             sendClient({ type: "audio", payload: event.payload });
             return;
           case "speech_started":
+            hasUserSpoken = true;
             sendClient({ type: "speech_started" });
             return;
           case "transcript": {
             const speaker = event.speaker === "party" ? "user" : "bot";
             if (speaker === "user") hasUserSpoken = true;
             sendClient({ type: "transcript", speaker, text: event.text });
-            void persistTranscript(speaker, event.text);
+            persistTranscript(speaker, event.text);
             return;
           }
           case "tool_call":
@@ -359,6 +475,7 @@ export class LiveVoiceBridge {
           typeof parsed.payload === "string" &&
           parsed.payload.length
         ) {
+          if (!allowInboundAudio(parsed.payload.length)) return;
           providerSession?.appendAudio(parsed.payload);
         } else if (parsed.type === "end") {
           void cleanup();

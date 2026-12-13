@@ -838,8 +838,8 @@ function watchInterim(text: string) {
  * card's phase indicator is the only feedback, so nothing talks over the caller.
  */
 function reactToThread() {
-  // Nothing is spoken before the call picks up, or over the bot's opening.
-  if (!state || state.phase === "ringing" || openingPending) return;
+  // Nothing is spoken before the call picks up, during a live realtime session, or over the bot's opening.
+  if (!state || liveMode || state.phase === "ringing" || openingPending) return;
   // The bot already said goodbye: neither its marker nor the work it files after it is spoken.
   if (ending.current.kind === "bot_ended") return;
   if (pendingCallSecretAsk(thread)) {

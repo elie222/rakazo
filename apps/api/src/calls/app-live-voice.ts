@@ -80,6 +80,22 @@ async function openInAppRealtime(
         "Your configured voice provider does not support live speech-to-speech.",
       );
     }
+    const pricing = deploymentPolicy?.pricing.transcribe;
+    const maxDurationSeconds =
+      deploymentPolicy && pricing
+        ? pricing.microsPerUnit > 0
+          ? Math.min(
+              MAX_DEPLOYMENT_LIVE_SECONDS,
+              Math.floor(pricing.maxRequestMicros / pricing.microsPerUnit),
+            )
+          : MAX_DEPLOYMENT_LIVE_SECONDS
+        : undefined;
+    if (deploymentPolicy && (!maxDurationSeconds || maxDurationSeconds < 1)) {
+      throw new ClientError(
+        "BAD_REQUEST",
+        "Deployment voice reservation is too small for a live call.",
+      );
+    }
     const speechCostId = deploymentPolicy
       ? await admitSpeech(
           deps.prisma,
@@ -89,33 +105,22 @@ async function openInAppRealtime(
           deploymentPolicy.pricing.transcribe,
         )
       : undefined;
-    const startedAt = Date.now();
     const session = await withVoiceConnection(providerId, loaded.linked, () =>
       provider.openRealtimeSession!(
         { ...request, apiKey: loaded.apiKey, voiceId: request.voiceId ?? loaded.cred.voiceId },
         voiceContext(actor, request.signal),
       ),
     );
-    if (!speechCostId || !deploymentPolicy) {
+    if (!speechCostId || !deploymentPolicy || !pricing || !maxDurationSeconds) {
       return { provider: providerId, session };
     }
-    const pricing = deploymentPolicy.pricing.transcribe;
-    // Cap call duration to the single reservation so a deployment-funded session cannot exceed it.
-    const maxDurationSeconds =
-      pricing.microsPerUnit > 0
-        ? Math.max(
-            1,
-            Math.min(
-              MAX_DEPLOYMENT_LIVE_SECONDS,
-              Math.floor(pricing.maxRequestMicros / pricing.microsPerUnit),
-            ),
-          )
-        : MAX_DEPLOYMENT_LIVE_SECONDS;
+    const startedAt = Date.now();
     let settled = false;
     const settleDeploymentSession = async () => {
       if (settled) return;
       settled = true;
-      const seconds = Math.max(1, Math.round((Date.now() - startedAt) / 1000));
+      const elapsed = Math.max(1, Math.round((Date.now() - startedAt) / 1000));
+      const seconds = Math.min(maxDurationSeconds, elapsed);
       await bestEffort(
         "live-voice.settle-deployment-speech",
         runAsTenant(actor, () =>
