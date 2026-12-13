@@ -98,12 +98,12 @@ it.skipIf(process.platform !== "linux")(
         },
         billingEnabled: false,
       } as unknown as ExecutorDeps;
-      const backups = async (trigger: string, messagingAuthorId?: string) => {
+      const backups = async (trigger: string, messagingAuthorId?: string, modelPinned = false) => {
         const run = {
           id: "run",
           userId: "user",
           spaceId: "space",
-          modelPinned: false,
+          modelPinned,
           trigger,
           messagingAuthorId,
         };
@@ -113,6 +113,7 @@ it.skipIf(process.platform !== "linux")(
       };
       expect(await backups("user")).toEqual(["personal", "regular", "last"]);
       expect(await backups("webhook")).toEqual(["regular", "last"]);
+      expect(await backups("webhook", undefined, true)).toEqual([]);
       expect(await backups("messaging")).toEqual(["regular", "last"]);
       expect(await backups("messaging", "other")).toEqual(["regular", "last"]);
       expect(await backups("messaging", "user")).toEqual(["personal", "regular", "last"]);

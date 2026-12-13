@@ -47,10 +47,10 @@ export function runModelBackups(
   fixedPrimaryConnection = false,
 ) {
   let backupChoices: Promise<ModelRoleChoice[]> | undefined;
-  // A fixed primary connection must not silently switch to an account backup.
+  // Keep model and connection pins through both startup and mid-turn fallback.
   const load = () =>
     (backupChoices ??=
-      scripted || fixedPrimaryConnection
+      scripted || run.modelPinned || fixedPrimaryConnection
         ? Promise.resolve([])
         : effectiveModelRole(deps.prisma, run, "main", defaults)
             .then(({ backups }) => {
@@ -72,7 +72,6 @@ export function runModelBackups(
   // A main model with no connection, or whose provider refused its sign-in, runs on the
   // first backup that starts. A pinned run asked for its model and keeps it.
   const startOnBackup = async () => {
-    if (run.modelPinned) return undefined;
     for (const choice of await load()) {
       try {
         const backup = await resolveConnectedModelKey(

@@ -579,6 +579,14 @@ export class PiOAuthLogins<T = unknown> {
     if (!resolve) {
       throw new ModelSignInError("This sign-in is not waiting for a pasted code.");
     }
+    if (session.stopCliSubscription && this.handoff) {
+      // The owner races other replicas too. Consume only the first code stored
+      // for this live session, even if its notification never arrives.
+      if (!(await sendCliSignInCode(this.handoff, { ...actor, id: loginId }, normalizedCode)))
+        throw new ModelSignInError(SIGN_IN_NOT_FOUND);
+      await this.receiveCliCode(session);
+      return { ok: true };
+    }
     session.codeSubmitted = true;
     // The code is in: this process owns the exchange, and no other may resume it.
     if (session.stored && !session.lease && !(await this.claim(session))) {

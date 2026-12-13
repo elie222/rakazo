@@ -2560,6 +2560,38 @@ describe("PiOAuthLogins across API processes", () => {
     },
   );
 
+  it("keeps the first CLI code when the owner misses a notification and receives a retry", async () => {
+    const fixture = handoffStore();
+    const realtime = new InMemoryRealtimeFanout();
+    vi.spyOn(realtime, "publish").mockResolvedValue(undefined);
+    const store = { ...fixture.store!, realtime };
+    const owner = apiProcess(store).logins;
+    const other = apiProcess(store).logins;
+    const received = deferred<string>();
+    try {
+      const { loginId } = await owner.begin({
+        ...member,
+        provider: ANTIGRAVITY_CLI_PROVIDER_ID,
+        persist: keep,
+        cliLogin: async (authorize) => {
+          received.resolve(await authorize("https://example.test/authorize"));
+          return async (connected) => {
+            await connected(store.prisma, "owner-profile");
+            return "owner-profile";
+          };
+        },
+      });
+      await other.submit(loginId, member, "first-code", keep);
+      await owner.submit(loginId, member, "retry-code", keep);
+      await expect(received.promise).resolves.toBe("first-code");
+      expect(fixture.secrets.put).toHaveBeenCalledTimes(1);
+    } finally {
+      await owner.abortAll();
+      await other.abortAll();
+      await realtime.close();
+    }
+  });
+
   it("delivers a CLI login code to its owner on another API process", async () => {
     const fixture = handoffStore();
     const realtime = new InMemoryRealtimeFanout();
