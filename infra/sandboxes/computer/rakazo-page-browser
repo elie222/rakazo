@@ -2044,7 +2044,9 @@ PURCHASE_HELPERS = r"""
   const ONLY_NUMBER = new RegExp(`^${NUMBER}$`);
   const ONLY_CURRENCY = new RegExp(`^(?:[$€£₪¥]|USD|EUR|GBP|ILS|NIS|${SHEKEL_WORD})$`, "i");
   const ONLY_FRACTION = /^[.,]\d{1,2}$/;
+  const ONLY_CENTS = /^\d{1,2}$/;
   const FRACTION_CURRENCY = new RegExp(`^[.,]\\d{1,2}\\s?(?:[$€£₪¥]|USD|EUR|GBP|ILS|NIS|${SHEKEL_WORD})$`, "i");
+  const CENTS_CURRENCY = new RegExp(`^\\d{1,2}\\s?(?:[$€£₪¥]|USD|EUR|GBP|ILS|NIS|${SHEKEL_WORD})$`, "i");
   const moneyIn = (text) => {
     const value = String(text);
     if (value.length > 1000) return "?";
@@ -2055,57 +2057,96 @@ PURCHASE_HELPERS = r"""
   function splitMoneyAt(lines, i) {
     const first = lines[i] || "";
     const direct = moneyIn(first);
-    if (direct) {
-      if (direct === "?") return "?";
-      const second = tidy(lines[i + 1] || "");
-      if (ONLY_FRACTION.test(second) && /\d$/.test(direct) && !/[.,]\d{1,2}$/.test(direct)) {
-        return moneyIn(`${direct}${second}`);
-      }
-      return direct;
-    }
     const a = tidy(first);
     const b = tidy(lines[i + 1] || "");
     const c = tidy(lines[i + 2] || "");
+    if (direct) {
+      if (direct === "?") return "?";
+      if (/[.,]$/.test(a) && ONLY_CENTS.test(b)) return moneyIn(`${a}${b}`);
+      if (ONLY_FRACTION.test(b) && /\d$/.test(direct) && !/[.,]\d{1,2}$/.test(direct)) {
+        return moneyIn(`${direct}${b}`);
+      }
+      return direct;
+    }
     if (!a || !b) return "";
+    if (ONLY_NUMBER.test(a) && /[.,]$/.test(a)) {
+      if (CENTS_CURRENCY.test(b)) return moneyIn(`${a}${b}`);
+      if (ONLY_CENTS.test(b) && ONLY_CURRENCY.test(c)) return moneyIn(`${a}${b} ${c}`);
+    }
     if (ONLY_NUMBER.test(a) && ONLY_CURRENCY.test(b)) return moneyIn(`${a} ${b}`);
     if (ONLY_CURRENCY.test(a) && ONLY_NUMBER.test(b)) {
+      if (/[.,]$/.test(b) && ONLY_CENTS.test(c)) return moneyIn(`${a}${b}${c}`);
       return ONLY_FRACTION.test(c) ? moneyIn(`${a}${b}${c}`) : moneyIn(`${a}${b}`);
     }
     if (ONLY_NUMBER.test(a) && FRACTION_CURRENCY.test(b)) return moneyIn(`${a}${b}`);
     if (ONLY_NUMBER.test(a) && ONLY_FRACTION.test(b) && ONLY_CURRENCY.test(c)) return moneyIn(`${a}${b} ${c}`);
     return "";
   }
+  const TOTAL_DOM_BUDGET_MS = 50;
   function totalInDom() {
+    const until = performance.now() + TOTAL_DOM_BUDGET_MS;
     const all = [...(document.body?.querySelectorAll("*") || [])];
-    for (let i = all.length - 1; i >= Math.max(0, all.length - 20000); i--) {
+    const start = Math.max(0, all.length - 20000);
+    for (let i = all.length - 1; i >= start; i--) {
+      if (((all.length - 1 - i) & 255) === 0 && performance.now() > until) return "";
       const el = all[i];
       if ((el.textContent || "").length > 200 || el.closest(CONTROLS) || el.closest(PAGE_EDGES) || !seen(el) || inkless(el)) continue;
-      const own = shownText(el);
-      if (!isTotalText(own)) continue;
-      if ([...el.querySelectorAll("*")].some((child) => seen(child) && isTotalText(shownText(child)))) continue;
-      for (let node = el, depth = 0; node && node !== document.body && depth < 3; node = node.parentElement, depth++) {
+      if (!isTotalText(shownText(el))) continue;
+      // Walking backwards in preorder reaches the innermost matching label before its ancestors.
+      // Climb through any split-label wrapper whose visible children all belong to the total label.
+      let label = el;
+      for (let step = 0; step < 2 && label.parentElement && label.parentElement !== document.body; step++) {
+        const parent = label.parentElement;
+        if ((parent.textContent || "").length > 200 || !seen(parent)) break;
+        const parentText = shownText(parent);
+        if (moneyIn(parentText) || !isTotalText(parentText)) break;
+        const children = [...parent.children].filter((child) => seen(child) && /\p{L}/u.test(shownText(child)));
+        if (!children.length || !children.every((child) => TOTAL.test(shownText(child)))) break;
+        label = parent;
+      }
+      const own = shownText(label);
+      for (let node = label, depth = 0; node && node !== document.body && depth < 3; node = node.parentElement, depth++) {
         if ((node.textContent || "").length > 300 || !seen(node)) break;
         const text = shownText(node);
         const amount = moneyIn(text);
-        if (amount === "?") break;
+        if (amount === "?") return depth === 0 ? "?" : "";
         if (!amount) continue;
         if (depth === 0 || !/\p{L}/u.test(text.replace(amount, "").replace(own, ""))) return amount;
+        break;
       }
+      return "";
     }
     return "";
   }
   // The amount next to the last total line; multiple prices on one line are ambiguous.
   function totalShown() {
     const rawLines = String(document.body?.innerText || "").split("\n").filter((line) => line.trim() !== "");
-    const lines = rawLines.length > 4000 ? [...rawLines.slice(0, 1000), ...rawLines.slice(-3000)] : rawLines;
+    const windows = rawLines.length > 4000 ? [rawLines.slice(0, 1000), rawLines.slice(-3000)] : [rawLines];
     let found = "";
-    lines.forEach((line, i) => {
-      if (!isTotalText(tidy(line.slice(0, 200)))) return;
-      const next = tidy(lines[i + 1] || "");
-      const onLine = moneyIn(line) || (ONLY_CURRENCY.test(next) ? moneyIn(`${line} ${next}`) : "");
-      found = onLine || splitMoneyAt(lines, i + 1) || found;
-    });
-    return found || totalInDom();
+    let fromSameLine = false;
+    for (const lines of windows) {
+      lines.forEach((line, i) => {
+        if (!isTotalText(tidy(line.slice(0, 200)))) return;
+        const next = tidy(lines[i + 1] || "");
+        const onLine = moneyIn(line) || (ONLY_CURRENCY.test(next) ? moneyIn(`${line} ${next}`) : "");
+        if (onLine) {
+          found = onLine;
+          fromSameLine = true;
+          return;
+        }
+        const fromNext = splitMoneyAt(lines, i + 1);
+        if (fromNext) {
+          found = fromNext;
+          fromSameLine = false;
+        }
+      });
+    }
+    if (found === "?") return "?";
+    if (!fromSameLine) {
+      const fromRow = totalInDom();
+      if (fromRow) return fromRow;
+    }
+    return found;
   }
   // Cookie notices and site menus come around every page; they are not the checkout.
   function inSurroundings(el) {
@@ -2384,6 +2425,10 @@ class Purchases:
         self.client.close()
 
     def ask(self, session: str, world: int | None, call: str) -> Any:
+        timeout_s = getattr(self, "_ask_timeout", None)
+        if timeout_s is not None:
+            return page_secrets.eval_json(self.client, session, f"{PURCHASE_HELPERS}, window.__rakazoPurchase.{call}",
+                                          context_id=world, timeout_s=timeout_s)
         return page_secrets.eval_json(self.client, session, f"{PURCHASE_HELPERS}, window.__rakazoPurchase.{call}",
                                       context_id=world)
 
@@ -2451,14 +2496,22 @@ class Purchases:
                     continue
         return found
 
-    def with_page_total(self, purchase: dict[str, Any]) -> dict[str, Any]:
+    def with_page_total(self, purchase: dict[str, Any], deadline: float = float("inf")) -> dict[str, Any]:
         """A purchase found inside a child frame that names no amount inherits the top page's summary."""
         if purchase.get("amount"):
             return purchase
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return purchase
+        previous = getattr(self, "_ask_timeout", None)
+        if remaining < float("inf"):
+            self._ask_timeout = max(0.1, min(10.0, remaining))
         try:
             top = self.ask(self.session, None, "pageSummary()")
         except Exception:  # noqa: BLE001
             return purchase
+        finally:
+            self._ask_timeout = previous
         if not isinstance(top, dict):
             return purchase
         merged = dict(purchase)
@@ -2481,7 +2534,7 @@ class Purchases:
             except Exception:  # noqa: BLE001
                 continue
             if isinstance(inside, dict) and isinstance(inside.get("purchase"), dict):
-                return self.with_page_total(inside["purchase"])
+                return self.with_page_total(inside["purchase"], deadline)
         return None
 
     def signals_or_ask(self, enter: bool) -> dict[str, Any] | None:
@@ -2530,7 +2583,7 @@ class Purchases:
                 }, session_id=session))
                 # Nothing paying in the frame itself: the page around it may still be the checkout.
                 if isinstance(value, dict):
-                    return "buy", self.with_page_total(value) if depth == 0 else value
+                    return "buy", self.with_page_total(value, deadline) if depth == 0 else value
                 return "unknown", None
             if not is_frame:
                 return "unknown", None
@@ -2548,7 +2601,7 @@ class Purchases:
                 # The box is where the frame is in the viewport, scroll included.
                 verdict, value = self.at_point(child, inner, x - box[0], y - box[1], deadline, depth + 1)
                 if verdict == "buy" and isinstance(value, dict) and depth == 0:
-                    return verdict, self.with_page_total(value)
+                    return verdict, self.with_page_total(value, deadline)
                 return verdict, value
         except Deadline:
             raise

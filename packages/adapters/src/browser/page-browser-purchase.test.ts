@@ -410,6 +410,41 @@ describe("purchase detection in the page helper", () => {
     );
     expect(rtlAmountFirst.intent("אישור תשלום")?.amount).toBe("659.26 ₪");
 
+    // Amount-first RTL total row followed by a separate split fee row keeps the total row's amount.
+    const rtlFollowedByFee = page(
+      `<div class="total-row"><span>659.26 ₪</span>\n<span>סה"כ לתשלום</span></div>\n<div class="fee-row"><span>29.90</span>\n<span>₪</span>\n<span>דמי משלוח</span></div>\n<button type="button">אישור תשלום</button>`,
+    );
+    expect(rtlFollowedByFee.intent("אישור תשלום")?.amount).toBe("659.26 ₪");
+
+    // Amount-first RTL row whose Hebrew total label is split across child spans still reads the total.
+    const rtlSplitLabel = page(
+      `<div class="total-row"><span>659.26 ₪</span>\n<span class="label"><span>סה"כ</span> <span>לתשלום</span></span></div>\n<button type="button">אישור תשלום</button>`,
+    );
+    expect(rtlSplitLabel.intent("אישור תשלום")?.amount).toBe("659.26 ₪");
+
+    // Split prices with a trailing decimal separator retain their cents.
+    const trailingSepCurrencyFirst = page(
+      `<p>סה"כ לתשלום</p>\n<span>₪</span>\n<span>659.</span>\n<span>26</span>\n<button type="button">אישור תשלום</button>`,
+    );
+    expect(trailingSepCurrencyFirst.intent("אישור תשלום")?.amount).toBe("₪659.26");
+    const trailingSepInline = page(
+      `<p>סה"כ לתשלום</p>\n<span>₪659.</span>\n<span>26</span>\n<button type="button">אישור תשלום</button>`,
+    );
+    expect(trailingSepInline.intent("אישור תשלום")?.amount).toBe("₪659.26");
+    const trailingSepCurrencyAfter = page(
+      `<p>סה"כ לתשלום</p>\n<span>659.</span>\n<span>26</span>\n<span>₪</span>\n<button type="button">אישור תשלום</button>`,
+    );
+    expect(trailingSepCurrencyAfter.intent("אישור תשלום")?.amount).toBe("659.26 ₪");
+
+    // A page past the 4,000-line window cutoff never stitches a head label to a tail price.
+    const head = Array.from({ length: 999 }, (_, i) => `item ${i}`).join("\n");
+    const middle = Array.from({ length: 50 }, (_, i) => `skipped ${i}`).join("\n");
+    const tail = Array.from({ length: 2999 }, (_, i) => `tail ${i}`).join("\n");
+    const windowGap = page(
+      `<p>${head}\nTotal\n${middle}\n$12.00\n${tail}</p><button type="button">Pay now</button>`,
+    );
+    expect(windowGap.intent("Pay now")?.amount).toBe("");
+
     // Never steal a sibling fee when the total line itself names no amount.
     const unrelatedSibling = page(
       `<div><span>דמי משלוח</span>\n<span>29.90 ₪</span>\n<span>סה"כ לתשלום</span></div>\n<button type="button">אישור תשלום</button>`,

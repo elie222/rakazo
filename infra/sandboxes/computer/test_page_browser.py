@@ -1065,6 +1065,8 @@ class DesktopPurchaseTest(unittest.TestCase):
                 found.click({"x": 0, "y": 0, "width": 10, "height": 10}, False),
                 {**frame_pay, "amount": "659.26 ₪", "items": summary["items"]},
             )
+        # No summary lookup runs once the purchase-check deadline has already expired.
+        self.assertEqual(found.with_page_total(frame_pay, deadline=time.monotonic() - 1.0), frame_pay)
 
 
 class ActTest(unittest.TestCase):
