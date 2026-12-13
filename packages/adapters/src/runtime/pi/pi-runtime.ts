@@ -48,6 +48,7 @@ import {
   unresolvedTurnCheckpointCalls,
   withoutSavedToolEvidence,
 } from "../../runs/turn/turn-checkpoint.js";
+import { imagePartCount, normalizedImageLimit } from "../context/context-pruning.js";
 import { ContextBudgetError } from "../context/context-selection.js";
 import { neutralizeSpeakerLabels } from "../context/history-speakers.js";
 import type { RuntimeContextDecision } from "../context/runtime-context.js";
@@ -628,9 +629,20 @@ export class PiAgentRuntime implements AgentRuntime {
                         },
                       },
                     );
-                  return media && reserve
-                    ? media(preparedOptions, start, watchdog, reserve)
-                    : start(preparedOptions);
+                  if (!media || !reserve) return start(preparedOptions);
+                  const limit = normalizedImageLimit(target.config.maxImagesPerPrompt);
+                  const slots =
+                    limit === undefined
+                      ? Infinity
+                      : Math.max(
+                          0,
+                          limit -
+                            prepared.messages.reduce(
+                              (sum, message) => sum + imagePartCount(message),
+                              0,
+                            ),
+                        );
+                  return media(preparedOptions, start, watchdog, reserve, slots);
                 },
                 target.config.cacheCapabilities?.retentionMode,
               ),

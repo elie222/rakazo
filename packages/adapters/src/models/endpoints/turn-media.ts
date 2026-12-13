@@ -8,7 +8,8 @@ import type { RoundTimer, StartStream } from "./video-reads.js";
 import { streamVideoReads, videoReads } from "./video-reads.js";
 
 const audio = ["audio/mpeg", "audio/wav"];
-const geminiMedia = [...audio, "audio/ogg", "video/mp4", "video/quicktime", "video/3gpp"];
+const videos = ["video/mp4", "video/quicktime", "video/3gpp"];
+const geminiMedia = [...audio, "audio/ogg", ...videos];
 
 /** Encode at the transport boundary, not in history, session recordings or checkpoints. */
 export function withTurnMedia(
@@ -33,12 +34,20 @@ export function withTurnMedia(
   // Stateless tool continuations replay the same parts, without reading the files again.
   let local: ReturnType<typeof videoReads> | undefined;
   let inlineTokens = 512;
-  const encode = async (signal?: AbortSignal) => {
-    const files = await load(responses ? [...audio, "video/mp4"] : geminiMedia);
+  const encode = async (budget: number, signal?: AbortSignal) => {
+    const accepted = responses ? [...audio, ...(upload ? ["video/mp4"] : videos)] : geminiMedia;
+    const files = (await load(accepted)).filter((file) => accepted.includes(file.mimeType));
+    // Check the entire turn before even the first upload, independent of attachment order.
+    for (const { mimeType, data } of files) {
+      const video = videos.includes(mimeType);
+      if (!responses || !video)
+        inlineTokens += 256 + Math.ceil(data.byteLength / (video ? 32 : 128));
+    }
+    if (inlineTokens > budget) return [];
     const parts: Record<string, unknown>[] = [];
     for (const { mimeType, data } of files) {
-      if (responses && mimeType === "video/mp4") {
-        if (files.filter((file) => file.mimeType === "video/mp4").length !== 1) continue;
+      if (responses && videos.includes(mimeType)) {
+        if (files.filter((file) => videos.includes(file.mimeType)).length !== 1) continue;
         if (!upload) {
           try {
             local = videoReads(
@@ -59,8 +68,6 @@ export function withTurnMedia(
         if (id) parts.push({ type: "input_video_reference", execution: "server", file_id: id });
         continue;
       }
-      // Estimate decoded media, not the token count of its base64 spelling.
-      inlineTokens += 256 + Math.ceil(data.byteLength / (mimeType.startsWith("video/") ? 32 : 128));
       const base64 = Buffer.from(data.buffer, data.byteOffset, data.byteLength).toString("base64");
       parts.push(
         responses
@@ -71,7 +78,14 @@ export function withTurnMedia(
     return parts;
   };
   let encoded: ReturnType<typeof encode> | undefined;
-  return (options: SimpleStreamOptions, start: StartStream, timer?: RoundTimer, budget = 65536) => {
+  let originalMatches: number | undefined;
+  return (
+    options: SimpleStreamOptions,
+    start: StartStream,
+    timer?: RoundTimer,
+    budget = 65536,
+    imageSlots = Infinity,
+  ) => {
     let active: typeof local;
     const wrapped: SimpleStreamOptions = {
       ...options,
@@ -91,8 +105,17 @@ export function withTurnMedia(
             Array.isArray(item[key]) &&
             item[key].some((part) => isRecord(part) && part.text === prompt),
         );
-        if (matches.length !== 1) return replacement;
-        encoded ??= encode(options.signal).catch(() => {
+        // On the first request the current prompt is last. Never reassign a clip to
+        // a later steering message or tool output on a continuation.
+        const target =
+          matches.length === 1
+            ? matches[0]
+            : (!encoded || matches.length === originalMatches) && matches.at(-1) === messages.at(-1)
+              ? matches.at(-1)
+              : undefined;
+        if (!target) return replacement;
+        originalMatches ??= matches.length;
+        encoded ??= encode(budget, options.signal).catch(() => {
           getLogger().warn("Turn media unavailable; keeping file attachments");
           return [];
         });
@@ -100,9 +123,13 @@ export function withTurnMedia(
         options.signal?.throwIfAborted();
         if (!parts.length || inlineTokens > budget) return replacement;
         const input = messages.map((item) =>
-          item === matches[0] ? { ...item, [key]: [...item[key], ...parts] } : item,
+          item === target ? { ...item, [key]: [...item[key], ...parts] } : item,
         );
-        local?.insert(input, messages.indexOf(matches[0]), budget - inlineTokens);
+        if (
+          local &&
+          !local.insert(input, messages.indexOf(target), budget - inlineTokens, imageSlots)
+        )
+          return replacement;
         const video = local
           ? local.tool
           : parts.some((part) => part.type === "input_video_reference")

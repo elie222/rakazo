@@ -134,6 +134,16 @@ describe("client video reads", () => {
     expect(reads.replay.at(-1)).toMatchObject({ call_id: "c8", output: expect.any(String) });
     expect(await reads.respond([])).toBe(false);
   });
+  it("does not replay an oversized response even when the media is omitted", async () => {
+    const { reads, call, read } = fixture();
+    reads.insert(["prompt"], 0, 1024);
+    expect(
+      await reads.respond([{ type: "reasoning", encrypted_content: "x".repeat(1200) }, call]),
+    ).toBe(true);
+    expect(reads.replay).toEqual([]);
+    expect(reads.tool).toBeUndefined();
+    expect(read).not.toHaveBeenCalled();
+  });
   it("stops before decoding a cancelled or excessive batch", async () => {
     const { reads, read, call } = fixture();
     await expect(reads.respond([call], AbortSignal.abort())).rejects.toThrow();
@@ -184,6 +194,24 @@ describe("local video on compatible Responses servers", () => {
         ],
       },
     ]);
+  });
+  it("shares image slots across reads and never replays above a reduced limit", async () => {
+    const read = vi.fn(async () => ({
+      frames: [{ timestamp_seconds: 1, image_url: "data:image/jpeg;base64,AAAA" }],
+    }));
+    const reads = videoReads({ metadata: { ...metadata, has_audio: false }, read }, "function");
+    reads.insert(["prompt"], 0, 9000, 1);
+    await reads.respond([call]);
+    expect(read).toHaveBeenCalledWith(
+      expect.objectContaining({ frames: expect.objectContaining({ fps: 0.5 }) }),
+      undefined,
+    );
+    await reads.respond([{ ...call, call_id: "second" }]);
+    expect(read).toHaveBeenCalledTimes(1);
+    const input = ["prompt"];
+    expect(reads.insert(input, 0, 9000, 0)).toBe(false);
+    expect(reads.insert(input, 0, 50, 1)).toBe(false);
+    expect(input).toEqual(["prompt"]);
   });
   it("passes only the ordinary tool to Pi on a mixed round", async () => {
     const read = vi.fn(async () => clip);

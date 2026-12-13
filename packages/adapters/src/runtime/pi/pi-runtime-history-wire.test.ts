@@ -507,6 +507,34 @@ describe("current-turn media on the wire", () => {
     expect(calls).toEqual(["POST /v1/files", "DELETE /v1/files/file-created"]);
     expect(JSON.stringify(body)).not.toContain("file-created");
   });
+  it("does not upload a video before checking the accompanying audio budget", async () => {
+    const files = vi.fn(() => new Response(null, { status: 400 }));
+    await wireBody(
+      { ...astra, contextWindow: 16000 },
+      responsesReply,
+      {
+        allowHostedVideo: true,
+        allowSilentEmpty: true,
+        prompt: "/upload-video Watch.",
+        loadTurnMedia: async () => [
+          { mimeType: "video/mp4", data: new Uint8Array([4]) },
+          { mimeType: "audio/wav", data: new Uint8Array(1024 * 1024) },
+        ],
+      },
+      files,
+    );
+    expect(files).not.toHaveBeenCalled();
+  });
+  it("attaches audio to the current prompt when history contains the same text", async () => {
+    const body = await wireBody(astra, responsesReply, {
+      allowSilentEmpty: true,
+      history: directChat,
+      prompt: "Thanks.",
+      loadTurnMedia: async () => [{ mimeType: "audio/wav", data: new Uint8Array([1]) }],
+    });
+    expect(JSON.stringify(body.input?.at(-1))).toContain("input_audio");
+    expect(JSON.stringify(body.input?.slice(0, -1))).not.toContain("input_audio");
+  });
   it("keeps oversized inline media out of a constrained context", async () => {
     const body = await wireBody({ ...astra, contextWindow: 16000 }, responsesReply, {
       allowSilentEmpty: true,
@@ -563,7 +591,13 @@ describe("current-turn media on the wire", () => {
         loadTurnMedia,
         allowSilentEmpty: true,
       });
-      expect(loadTurnMedia).toHaveBeenCalledWith(["audio/mpeg", "audio/wav", "video/mp4"]);
+      expect(loadTurnMedia).toHaveBeenCalledWith([
+        "audio/mpeg",
+        "audio/wav",
+        "video/mp4",
+        "video/quicktime",
+        "video/3gpp",
+      ]);
     },
   );
 

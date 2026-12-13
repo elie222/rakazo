@@ -14,7 +14,7 @@ export type StartStream = (options: SimpleStreamOptions) => AssistantMessageEven
 
 // A compatible Responses server may accept images and audio in ordinary function results
 // without implementing the separate video_read protocol. Never try both for the same clip.
-async function segment(video: Video, args: unknown, signal?: AbortSignal) {
+async function segment(video: Video, args: unknown, slots: number, signal?: AbortSignal) {
   if (typeof args !== "string" || args.length > 512) throw new Error("Invalid video arguments");
   const range: unknown = JSON.parse(args);
   if (!isRecord(range) || Object.keys(range).length !== 2) throw new Error("Invalid video range");
@@ -28,15 +28,16 @@ async function segment(video: Video, args: unknown, signal?: AbortSignal) {
     end_seconds - start_seconds > 60
   )
     throw new Error("Invalid video interval");
+  if (!slots && !video.metadata.has_audio) throw new Error("No image slots");
   const { width, height } = video.metadata;
   const scale = Math.min(1, 768 / Math.max(width, height));
   const clip = await video.read(
     {
       start_seconds,
       end_seconds,
-      modalities: ["frames", "audio"],
+      modalities: slots ? ["frames", "audio"] : ["audio"],
       frames: {
-        fps: Math.min(2, 16 / (end_seconds - start_seconds)),
+        fps: Math.min(2, Math.min(slots, 16) / (end_seconds - start_seconds)),
         size: {
           width: Math.max(1, Math.round(width * scale)),
           height: Math.max(1, Math.round(height * scale)),
@@ -64,6 +65,9 @@ export function videoReads(video: Video, mode: "native" | "function" = "native")
   const batches: { after: number; items: unknown[] }[] = [];
   let after = 0;
   let tokens = 65536;
+  let spent = 0;
+  let images = 0;
+  let slots = Infinity;
   let remaining = 12 * 1024 * 1024;
   let callsLeft = 8;
   return {
@@ -73,12 +77,15 @@ export function videoReads(video: Video, mode: "native" | "function" = "native")
     },
     // Offsets from the attachment prompt survive trimming of older history.
     // Insert newest first so earlier rounds at the same offset stay first.
-    insert(input: unknown[], promptIndex: number, budget: number) {
-      tokens = Math.min(tokens, budget);
+    insert(input: unknown[], promptIndex: number, budget: number, imageSlots = Infinity) {
+      if (images > imageSlots || spent > budget) return false;
+      slots = imageSlots - images;
+      tokens = Math.min(65536, budget) - spent;
       after = input.length - promptIndex;
       for (const batch of batches.toReversed()) {
         if (batch.after <= after) input.splice(promptIndex + batch.after, 0, ...batch.items);
       }
+      return true;
     },
     reference: compatible
       ? {
@@ -107,7 +114,20 @@ export function videoReads(video: Video, mode: "native" | "function" = "native")
       )
         return false;
       if (!callsLeft || calls.length > 64) throw new Error("Unexpected video calls");
-      tokens -= Buffer.byteLength(JSON.stringify(output)) + 64 * calls.length;
+      // The calls, encrypted reasoning, echoed IDs and even failure results cost
+      // context. If they cannot fit, withdraw the tool and retry without this batch.
+      const overhead =
+        Buffer.byteLength(JSON.stringify(output)) +
+        calls.reduce(
+          (sum, call) => sum + 512 + Buffer.byteLength(JSON.stringify(call.call_id) ?? ""),
+          0,
+        );
+      if (overhead > tokens) {
+        callsLeft = 0;
+        return true;
+      }
+      tokens -= overhead;
+      spent += overhead;
       const results = [];
       for (const call of calls) {
         signal?.throwIfAborted();
@@ -128,7 +148,7 @@ export function videoReads(video: Video, mode: "native" | "function" = "native")
         if (available)
           try {
             const clip = compatible
-              ? await segment(video, call.arguments, signal)
+              ? await segment(video, call.arguments, slots, signal)
               : await video.read(call, signal);
             const size = Buffer.byteLength(JSON.stringify(clip));
             // Account for decoded frames even when a solid-color JPEG is tiny.
@@ -136,7 +156,10 @@ export function videoReads(video: Video, mode: "native" | "function" = "native")
               ? clip.filter((p) => p.type === "input_image").length
               : (clip.frames?.length ?? 0);
             const estimate = frames * (compatible ? 1024 : 2048) + Math.ceil(size / 512);
-            if (size <= remaining && estimate <= tokens) {
+            if (frames <= slots && size <= remaining && estimate <= tokens) {
+              slots -= frames;
+              images += frames;
+              spent += estimate;
               tokens -= estimate;
               remaining -= size;
               media = clip;
