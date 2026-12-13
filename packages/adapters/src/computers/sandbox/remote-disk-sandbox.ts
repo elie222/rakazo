@@ -408,20 +408,20 @@ export class RemoteDiskSandbox implements SandboxProvider {
     let unmounted = false;
     let deferRevoke = false;
 
-    if (inGuest && tokenToRevoke && !options?.discardUnsaved) {
-      // Never run unmount commands against an already-stopped/sleeping VM (which could wake it)
-      // or an unmounted guest whose local workspace is still live.
-      const awake = await this.isSandboxAwake(computer, context);
-      // A sleeping guest can still have buffered writes. Keep its credential through
-      // resume, until a normal awake stop can flush and unmount it.
-      deferRevoke = !awake;
-      if (awake && (await this.isMountedForTeardown(computer, context))) {
-        await this.unmountWorkspace(computer, context, false);
-        unmounted = true;
-      }
-    }
-
     try {
+      if (inGuest && tokenToRevoke && !options?.discardUnsaved) {
+        // Never run unmount commands against an already-stopped/sleeping VM (which could wake it)
+        // or an unmounted guest whose local workspace is still live.
+        const awake = await this.isSandboxAwake(computer, context, true);
+        // A sleeping guest can still have buffered writes. Keep its credential through
+        // resume, until a normal awake stop can flush and unmount it.
+        deferRevoke = !awake;
+        if (awake && (await this.isMountedForTeardown(computer, context))) {
+          await this.unmountWorkspace(computer, context, false);
+          unmounted = true;
+        }
+      }
+
       await this.inner.stop(computer, context, options);
     } catch (error) {
       // If the sandbox is already gone at the provider, still revoke its captured mount token.
@@ -612,11 +612,16 @@ export class RemoteDiskSandbox implements SandboxProvider {
     }
   }
 
-  private async isSandboxAwake(computer: ComputerRef, context: AdapterContext): Promise<boolean> {
+  private async isSandboxAwake(
+    computer: ComputerRef,
+    context: AdapterContext,
+    reportGone = false,
+  ): Promise<boolean> {
     if (this.inner.isStopped) {
       try {
         if (await this.inner.isStopped(computer, context)) return false;
-      } catch {
+      } catch (error) {
+        if (reportGone && isSandboxGoneError(error)) throw error;
         // Fall through to isRunning or assume awake so a live VM still flushes.
       }
     }

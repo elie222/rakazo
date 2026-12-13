@@ -449,11 +449,10 @@ export async function recordUnavailableSandbox(
 ): Promise<"recorded" | "mounted" | "stale"> {
   if (isSandboxPausedError(error)) {
     // A mounted guest must keep its credentials until it can flush.
-    if (
-      deps.home instanceof RemoteDiskAgentHomeStore &&
-      (await deps.home.loadDisk(computer.homeKey))?.mountTokenId
-    )
-      return "mounted";
+    const token =
+      deps.home instanceof RemoteDiskAgentHomeStore
+        ? (await deps.home.loadDisk(computer.homeKey))?.mountTokenId
+        : null;
     const paused = await deps.prisma.computer.updateMany({
       where: {
         id: computer.id,
@@ -461,14 +460,15 @@ export async function recordUnavailableSandbox(
         state: "running",
         maintenanceId: null,
         // Mount registration preserves the lifecycle stamp.
-        homeDiskMountTokenId: null,
+        homeDiskMountTokenId: token ?? null,
         updatedAt: computer.updatedAt,
       },
-      data: { state: "suspended", runningSince: null },
+      // A mounted guest stays eligible for idle cleanup, but its billed stretch ended.
+      data: token ? { runningSince: null } : { state: "suspended", runningSince: null },
     });
     if (!paused.count) return "stale";
     await recordComputerRunEnd(deps.prisma, computer, "gone");
-    return "recorded";
+    return token ? "mounted" : "recorded";
   }
   if (!isSandboxGoneError(error)) throw error;
   getLogger().warn(`computer ${computer.id} sandbox ${computer.providerRef} is gone`, { error });

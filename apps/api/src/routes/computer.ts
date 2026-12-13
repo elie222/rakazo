@@ -44,11 +44,12 @@ import {
   ACTIVE_RUN_STATUSES,
   ClientError,
   computerUsingRuns,
+  controlAfterPause,
   scrollDirection,
   stoppedComputer,
 } from "@rakazo/core";
 import { addScreenProxyCapability } from "@rakazo/core/node/screen-capability";
-import type { ComputerRunEnd, Prisma, PrismaClient } from "@rakazo/db";
+import type { Prisma, PrismaClient } from "@rakazo/db";
 import {
   expireComputerExecutionLeases,
   IsolationError,
@@ -277,26 +278,27 @@ export function computerRoutes(ctx: RouterContext) {
         });
         let stopping = false;
         try {
-          let end: ComputerRunEnd = "stopped";
+          let paused = bot.computer.state === "stopped" || bot.computer.state === "suspended";
+          let gone = false;
           if (bot.computer.providerRef) {
             const ctx = computerContext(context.actor, bot.id, "stop");
             const ref = toComputerRef(bot.computer);
             try {
-              if (bot.computer.state === "stopped" || bot.computer.state === "suspended") {
+              if (paused) {
                 // It was saved when it went down and its provider keeps the disk, so a save would
                 // only wake it.
                 stopping = true;
                 await deps.sandbox.stop(ref, ctx);
               } else {
                 await checkpointAndStopComputer(deps, bot.computer, ref, ctx, (alreadyPaused) => {
-                  if (alreadyPaused) end = "gone";
+                  paused = alreadyPaused;
                   stopping = true;
                 });
               }
             } catch (error) {
               // The sandbox is already gone: nothing left to checkpoint or stop.
               if (!isSandboxGoneError(error)) throw error;
-              end = "gone";
+              gone = true;
             }
           }
           const stopped = await deps.prisma.computer.updateMany({
@@ -306,10 +308,20 @@ export function computerRoutes(ctx: RouterContext) {
               providerRef: bot.computer.providerRef,
               kind: bot.computer.kind,
             },
-            data: stoppedComputer({ machine: "kept", control: "release" }),
+            data:
+              paused && !gone && bot.computer.providerRef
+                ? {
+                    ...stoppedComputer({ machine: "kept", control: "keep" }),
+                    ...controlAfterPause(controlLeaseId),
+                  }
+                : stoppedComputer({ machine: gone ? "gone" : "kept", control: "release" }),
           });
           if (stopped.count !== 1) return computerStatus(deps, context.actor, input.botId);
-          await recordComputerRunEnd(deps.prisma, bot.computer, end);
+          await recordComputerRunEnd(
+            deps.prisma,
+            bot.computer,
+            gone || paused ? "gone" : "stopped",
+          );
           await endTeachingWithLease(deps, context.actor.spaceId, controlLeaseId);
         } catch (error) {
           // A failed save, or a stop the provider put off, leaves the computer up: hand it back

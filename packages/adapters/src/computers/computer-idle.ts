@@ -18,7 +18,7 @@ import {
   WorkspaceTooLargeError,
 } from "@rakazo/adapter-kit";
 import { COMPUTER_ALLOWANCE_USED_ERROR } from "@rakazo/contracts";
-import { RELEASED_CONTROL, stoppedComputer, withAbort } from "@rakazo/core";
+import { controlAfterPause, RELEASED_CONTROL, stoppedComputer, withAbort } from "@rakazo/core";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   createGroupRepos,
@@ -502,9 +502,11 @@ export async function sleepComputerIfIdle(
     try {
       await expireComputerControl(deps, computer.id, computer.controlLeaseId);
     } catch (error) {
-      scheduleComputerSleep(deps.jobs, computer.id, undefined, rateLimitEnds(error));
-      if (deferSleep(error, computer)) return;
-      throw error;
+      if (!isSandboxPausedError(error)) {
+        scheduleComputerSleep(deps.jobs, computer.id, undefined, rateLimitEnds(error));
+        if (deferSleep(error, computer)) return;
+        throw error;
+      }
     }
     computer = await loadComputer(deps.prisma, computerId);
     if (!computer?.providerRef || !mayNeedSleep(computer)) return;
@@ -776,7 +778,7 @@ export async function sleepComputerIfIdle(
     try {
       await stop(damaged);
     } catch (error) {
-      if (damaged || !limitReached || !cannotStop(error)) throw error;
+      if (paused || damaged || !limitReached || !cannotStop(error)) throw error;
       await stop(true);
     }
   } catch (error) {
@@ -799,7 +801,7 @@ export async function sleepComputerIfIdle(
       ...(await disk),
       state: "suspended",
       runningSince: null,
-      ...RELEASED_CONTROL,
+      ...(paused ? controlAfterPause(computer.controlLeaseId) : RELEASED_CONTROL),
     },
   });
   if (suspended.count !== 1) {
@@ -868,7 +870,7 @@ async function suspendStoppedComputer(
     data: {
       state: "suspended",
       runningSince: null,
-      ...RELEASED_CONTROL,
+      ...controlAfterPause(computer.controlLeaseId),
     },
   });
   if (suspended.count !== 1) return false;

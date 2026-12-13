@@ -181,8 +181,12 @@ describe("computer boot", () => {
   });
 
   it("leaves a mounted remote disk for idle stop to flush and unmount", async () => {
-    const updateMany = vi.fn();
-    const deps = routerDeps({ computer: { updateMany } } as unknown as PrismaClient);
+    const updateMany = vi.fn().mockResolvedValue({ count: 1 });
+    const end = vi.fn();
+    const deps = routerDeps({
+      computer: { updateMany },
+      $executeRaw: end,
+    } as unknown as PrismaClient);
     const home = new RemoteDiskAgentHomeStore(
       "/tmp/rakazo-router-test",
       { describe: () => ({ id: "test" }) } as never,
@@ -193,7 +197,11 @@ describe("computer boot", () => {
       { id: "computer-1", homeKey: "home", providerRef: "box", updatedAt: new Date() },
       new SandboxPausedError("paused"),
     );
-    expect(updateMany).not.toHaveBeenCalled();
+    expect(updateMany).toHaveBeenCalledWith({
+      where: expect.objectContaining({ homeDiskMountTokenId: "active" }),
+      data: { runningSince: null },
+    });
+    expect(end).toHaveBeenCalledOnce();
   });
 
   it("refuses a private chat's computer routes when the bot's computer is on someone's own machine", async () => {
@@ -458,7 +466,7 @@ describe("computer boot", () => {
 });
 
 describe("computer stop", () => {
-  async function stopDamaged(stop: ReturnType<typeof vi.fn>) {
+  async function stopGuest(stop: ReturnType<typeof vi.fn>, paused = false) {
     const computer = {
       id: "computer-1",
       state: "running",
@@ -466,9 +474,11 @@ describe("computer stop", () => {
       kind: "boat",
       homeKey: "home-1",
       scope: "dedicated",
-      controlLeaseId: null,
+      controlLeaseId: paused ? "lease" : null,
+      controlBotId: paused ? "bot-1" : null,
     };
     const prisma = {
+      $executeRaw: vi.fn(),
       spaceMember: { count: vi.fn(async () => 1) },
       bot: { findFirst: vi.fn().mockResolvedValue({ ...stoppedBot, computer }) },
       computer: {
@@ -489,12 +499,14 @@ describe("computer stop", () => {
     const sandbox = {
       // biome-ignore lint/correctness/useYield: the damaged computer fails before its first file
       exportWorkspace: async function* () {
+        if (paused) throw new SandboxPausedError("paused");
         throw new SandboxDamagedError();
       },
       stop,
     };
     const deps = {
       ...routerDeps(prisma),
+      events: { draftRecordingsOfLease: vi.fn() },
       sandbox,
       home: {},
       jobs: { enqueue: vi.fn(), cancel: vi.fn() },
@@ -510,9 +522,22 @@ describe("computer stop", () => {
     return { response, prisma };
   }
 
+  it("ends access but retains the paused guest's lease for teardown on resume", async () => {
+    const { response, prisma } = await stopGuest(vi.fn(), true);
+    expect(response?.status).toBe(200);
+    const data = vi.mocked(prisma.computer.updateMany).mock.calls.at(-1)?.[0].data;
+    expect(data).toMatchObject({
+      state: "stopped",
+      controlHolder: "none",
+      controlLeaseExpiresAt: new Date(0),
+    });
+    expect(data).not.toHaveProperty("controlLeaseId");
+    expect(data).not.toHaveProperty("controlBotId");
+  });
+
   it("stops a damaged computer and records it stopped", async () => {
     const stop = vi.fn().mockResolvedValue(undefined);
-    const { response, prisma } = await stopDamaged(stop);
+    const { response, prisma } = await stopGuest(stop);
 
     expect(response?.status).toBe(200);
     expect(stop).toHaveBeenCalledWith(expect.anything(), expect.anything(), {
@@ -534,7 +559,7 @@ describe("computer stop", () => {
 
   it("marks a damaged computer whose stop fails as errored", async () => {
     const stop = vi.fn().mockRejectedValue(new Error("Boat refused the stop"));
-    const { response, prisma } = await stopDamaged(stop);
+    const { response, prisma } = await stopGuest(stop);
 
     expect(response?.status).toBe(500);
     expect(stop).toHaveBeenCalledOnce();

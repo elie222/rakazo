@@ -15,7 +15,7 @@ import type { PrismaClient } from "../generated/prisma/client.js";
  * A `gone` or `reconciled` end, noticed only later, is the run's `lastSeenAt` when there is one,
  * else when it was noticed.
  */
-export type ComputerRunEnd =
+type ComputerRunEnd =
   | "stopped"
   | "idle"
   | "active_limit"

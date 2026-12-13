@@ -436,6 +436,26 @@ describe("RemoteDiskSandbox", () => {
     expect(disk.revoked).toContainEqual({ diskId: "dsk-1", tokenId: "tok-replacement" });
   });
 
+  it("revokes the retained mount when a repeated stop finds the guest deleted", async () => {
+    const { disk, records, home } = await setupStore();
+    const guest = makeInnerSandbox({ kind: "boat", sleeping: true });
+    const sandbox = new RemoteDiskSandbox(guest.inner, home);
+    const ref: ComputerRef = {
+      id: "c1",
+      botId: "home-1",
+      kind: "boat",
+      providerRef: "sbx-1",
+      fresh: true,
+    };
+    await sandbox.prepare(ref, ctx());
+    const tokenId = records.rows.get("home-1")!.mountTokenId;
+    const gone = Object.assign(new Error("deleted"), { name: "SandboxNotFoundError" });
+    vi.mocked(guest.inner.isStopped!).mockRejectedValueOnce(gone);
+    await expect(sandbox.stop(ref, ctx())).rejects.toBe(gone);
+    expect(disk.revoked).toContainEqual({ diskId: "dsk-1", tokenId });
+    expect(records.rows.get("home-1")?.mountTokenId).toBeNull();
+  });
+
   it("propagates unmount failures on destroy and probe timeouts on hasMountedHome", async () => {
     const { home } = await setupStore();
     const busy = makeInnerSandbox({ kind: "boat", failUnmount: true });

@@ -1248,6 +1248,24 @@ describe("maximum active lifetime", () => {
     expect(harness.computer.runningSince).toBeNull();
   });
 
+  it("never discards a paused guest's buffered writes on a refused stop past the limit", async () => {
+    const paused = new SandboxPausedError("paused");
+    const harness = idleHarness({
+      billsWhileRunning: true,
+      runningSince: longAgo,
+      exportError: paused,
+      probeError: paused,
+    });
+    harness.sandbox.stop.mockRejectedValueOnce(new SandboxUnresponsiveError("refused"));
+    await sleepComputerIfIdle(harness.deps, harness.computer.id);
+    expect(harness.sandbox.stop).toHaveBeenCalledOnce();
+    expect(harness.sandbox.stop).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.anything(),
+      undefined,
+    );
+  });
+
   it("forces a refused stop past the limit", async () => {
     const harness = idleHarness({ billsWhileRunning: true, runningSince: longAgo });
     harness.sandbox.stop.mockRejectedValueOnce(

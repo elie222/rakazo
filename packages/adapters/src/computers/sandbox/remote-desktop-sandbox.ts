@@ -16,7 +16,7 @@ import type {
 } from "@rakazo/adapter-kit";
 import { SandboxFileTooLargeError } from "@rakazo/adapter-kit";
 import type { ComputerSize } from "@rakazo/contracts";
-import { retry } from "@rakazo/core";
+import { deadlineSignal, retry, withAbort } from "@rakazo/core";
 import { boundedSandboxCommandTimeoutMs } from "@rakazo/core/node/sandbox-command";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { installPageBrowserCommand, privatePageInput } from "../../browser/page-browser-install.js";
@@ -437,12 +437,16 @@ export class RemoteDesktopSandboxProvider extends LinuxDesktopSandbox implements
     const sdk = this.config.sdk;
     if (computer.kind !== this.config.id || !sdk[check]) return false;
     try {
-      return await sdk[check](sandboxId(computer), {
-        apiKey: this.config.apiKey,
-        signal: context.signal,
-      });
+      const signal = deadlineSignal(15_000, context.signal);
+      return await withAbort(
+        sdk[check](sandboxId(computer), {
+          apiKey: this.config.apiKey,
+          signal,
+        }),
+        signal,
+      );
     } catch (error) {
-      if (isSandboxGoneError(error)) return false;
+      if (check === "isRunning" && isSandboxGoneError(error)) return false;
       throw error;
     }
   }

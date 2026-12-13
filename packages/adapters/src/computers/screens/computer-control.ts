@@ -149,6 +149,20 @@ export function controlExpiryContext(computer: {
   };
 }
 
+/** Start owns the spent lease until the guest can revoke it, including during boot reclaim. */
+export function revokeOnResume(computer: {
+  state: string;
+  controlHolder: string;
+  controlLeaseExpiresAt: Date | null;
+}): boolean {
+  return (
+    computer.controlLeaseExpiresAt?.getTime() === 0 &&
+    (computer.state === "booting" ||
+      (computer.controlHolder === "none" &&
+        (computer.state === "stopped" || computer.state === "suspended")))
+  );
+}
+
 /** Ends a lease its page stopped renewing; a renewed one is checked again when it would lapse. */
 export async function expireComputerControl(
   deps: ControlDeps,
@@ -160,7 +174,7 @@ export async function expireComputerControl(
   if (!computer || computer.controlLeaseId !== leaseId) return false;
   // Start owns revocation of a spent lease while resuming. Even a no-op write
   // would advance updatedAt and invalidate its boot claim.
-  if (computer.state === "booting" && computer.controlLeaseExpiresAt?.getTime() === 0) return false;
+  if (revokeOnResume(computer)) return false;
   if (computer.controlLeaseExpiresAt && computer.controlLeaseExpiresAt.getTime() > now.getTime()) {
     await scheduleComputerControlExpiry(
       deps.jobs,

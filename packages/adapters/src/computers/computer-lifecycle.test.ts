@@ -2387,6 +2387,31 @@ describe("Team Computer wake", () => {
     return calls.map(([args]) => args).find((args) => args.data.state === "running")?.data;
   }
 
+  it("revokes a parked terminal only after resuming the retained guest", async () => {
+    const harness = wakeHarness(
+      "stopped",
+      undefined,
+      {},
+      {
+        controlLeaseId: "parked",
+        controlHolder: "none",
+        controlBotId: "original-bot",
+        controlLeaseExpiresAt: new Date(0),
+      },
+    );
+    const revoke = vi.fn();
+    Object.assign(harness.sandbox, { setScreenControl: revoke });
+    await boot(harness);
+    expect(revoke).toHaveBeenCalledOnce();
+    expect(revoke.mock.invocationCallOrder[0]).toBeGreaterThan(
+      vi.mocked(harness.sandbox.provision).mock.invocationCallOrder[0]!,
+    );
+    expect(revoke.mock.invocationCallOrder[0]).toBeLessThan(
+      vi.mocked(harness.sandbox.prepare).mock.invocationCallOrder[0]!,
+    );
+    expect(activation(harness)).toMatchObject({ controlLeaseId: null });
+  });
+
   it.each([true, false])(
     "revokes spent input before using a resumed guest (revocation succeeds: %s)",
     async (succeeds) => {

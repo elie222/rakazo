@@ -72,6 +72,7 @@ import {
   expireComputerControl,
   hasActiveComputerControl,
   holdsUserControl,
+  revokeOnResume,
   revokeScreenControl,
 } from "./screens/computer-control.js";
 import { toComputerRef } from "./screens/computer-support.js";
@@ -289,8 +290,7 @@ export async function provisionComputer(
   if (existing.controlLeaseId && !hasActiveComputerControl(existing)) {
     const leaseId = existing.controlLeaseId;
     try {
-      if (existing.state === "booting" && existing.controlLeaseExpiresAt?.getTime() === 0)
-        pendingRevoke = leaseId;
+      if (revokeOnResume(existing)) pendingRevoke = leaseId;
       else await expireComputerControl(deps, existing.id, leaseId);
     } catch (error) {
       // Expiry fenced the lease, but a paused guest cannot revoke its input until resumed.
