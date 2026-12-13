@@ -23,6 +23,7 @@ import { GlassIconButton } from "../native/glass-icon-button";
 import { GlassSurface } from "../native/glass-surface";
 import type { NativeSymbol } from "../native/native-symbol";
 import { SpeechRateButton } from "../voice/speech-rate-button";
+import { showsVoicePlayerBar } from "./voice-player-bar";
 
 const BARS = [9, 15, 21, 15, 9];
 const TRANSCRIPT_LINES = 4;
@@ -111,7 +112,7 @@ export function CallCard() {
   return (
     <GlassSurface
       shape="roundedRectangle"
-      style={[styles.card, { marginBottom: playback.status === "idle" ? insets.bottom + 8 : 0 }]}
+      style={[styles.card, { marginBottom: showsVoicePlayerBar(playback) ? 0 : insets.bottom + 8 }]}
       fallbackStyle={[
         styles.cardFallback,
         {
