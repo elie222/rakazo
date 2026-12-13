@@ -749,6 +749,41 @@ describe("updater orchestration", () => {
     });
   });
 
+  it.each([
+    [
+      `failed to resolve reference "ghcr.io/elie222/rakazo/computer:sha-${targetCommit}": not found`,
+      true,
+    ],
+    ["manifest unknown", true],
+    ['failed to resolve reference "example.test/image:latest": proxy host not found', false],
+  ] as const)(
+    "reports a failed main image pull without recreating services: %s",
+    async (output, missing) => {
+      const fixture = await deployment("RAKAZO_IMAGE_TAG=latest\n");
+      const run: UpdaterCommandRunner = async (command, args) => {
+        if (command === "git" && args.includes("--heads"))
+          return ok(`${targetCommit}\trefs/heads/main\n`);
+        if (args.includes("pull")) return failed(output);
+        return ok();
+      };
+      const app = createUpdaterApp(fixture.config, { run });
+      const response = await request(app, "/apply?async=1", {
+        repoUrl: "https://github.com/elie222/rakazo",
+        branch: "main",
+        channel: "main",
+      });
+      expect(response.status).toBe(202);
+      await app.waitForActiveRun();
+      const state = await app.request("/state", { headers: authorized });
+      const { lastRun } = (await state.json()) as { lastRun: ServerUpdateRun };
+      expect(lastRun.steps).toMatchObject([{ id: "pull", ok: false, output }]);
+      expect(lastRun.restartAdvice).toContain("No service was recreated");
+      expect(lastRun.restartAdvice.includes("main")).toBe(missing);
+      expect(lastRun.restartAdvice.includes("Try again in a few minutes")).toBe(missing);
+      expect(await readFile(fixture.config.envFile, "utf8")).toContain("RAKAZO_IMAGE_TAG=latest");
+    },
+  );
+
   it("plans and applies the official main branch build when channel is main", async () => {
     const fixture = await deployment("RAKAZO_IMAGE_TAG=v1.0.0\n");
     const run: UpdaterCommandRunner = async (command, args) => {
