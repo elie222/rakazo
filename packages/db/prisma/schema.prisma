@@ -3817,6 +3817,7 @@ model TicketField {
   values    TicketFieldValue[]
 
   @@unique([boardId, name])
+  @@index([spaceId])
   @@map("ticket_fields")
 }
 
@@ -3834,6 +3835,7 @@ model TicketFieldValue {
 
   @@id([ticketId, fieldId])
   @@index([fieldId])
+  @@index([spaceId])
   @@map("ticket_field_values")
 }
 
