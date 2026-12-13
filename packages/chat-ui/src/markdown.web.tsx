@@ -66,6 +66,7 @@ import { MarkdownTable, MarkdownTableSourceContext } from "./markdown-table";
 import { isMermaidFence, mermaidSvgImage } from "./mermaid";
 import { useMermaidSvg } from "./mermaid.web";
 import { PAGE_ICON } from "./page-icon";
+import { majorityDirection } from "./text-direction";
 
 function preserveSkippedTableText() {
   return (tree: HastNode) => {
@@ -85,6 +86,11 @@ function preserveSkippedTableText() {
   };
 }
 
+function hastAllText(node: HastNode): string {
+  if (node.type === "text") return node.value ?? "";
+  return (node.children ?? []).map(hastAllText).join("");
+}
+
 function setMarkdownDirection() {
   return (tree: HastNode) => {
     const walk = (node: HastNode, parentTag?: string) => {
@@ -94,7 +100,7 @@ function setMarkdownDirection() {
         node.properties.dir = "ltr";
       } else if (/^(?:p|li|h[1-6])$/.test(tag)) {
         node.properties ??= {};
-        node.properties.dir = "auto";
+        node.properties.dir = majorityDirection(hastAllText(node));
       }
       for (const child of node.children ?? []) walk(child, tag);
     };
@@ -735,7 +741,7 @@ class PlainTextOnFailure extends Component<{ text: string; children: ReactNode }
 
   override render() {
     return this.state.failed ? (
-      <p dir="auto" className="whitespace-pre-wrap">
+      <p dir={majorityDirection(this.props.text)} className="whitespace-pre-wrap">
         {this.props.text}
       </p>
     ) : (

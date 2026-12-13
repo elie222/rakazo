@@ -14,6 +14,23 @@ export function isRtlText(text: string): boolean {
   return RTL_LETTER.test(FIRST_LETTER.exec(text)?.[0] ?? "");
 }
 
+const RTL_LETTERS =
+  /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF\u{10800}-\u{10FFF}\u{1E800}-\u{1EFFF}]/gu;
+const LETTERS = /\p{L}/gu;
+
+/**
+ * Direction for mixed-script text whose paragraph direction should follow its majority script.
+ * `dir="auto"` follows the first letter, so an Arabic sentence opening with a Latin label, number
+ * or URL is laid out LTR and its segments reorder. Majority RTL pins `rtl`; anything else keeps
+ * `auto`, so first-letter resolution still decides balanced and LTR-majority text.
+ */
+export function majorityDirection(text: string): "rtl" | "auto" {
+  const rtl = text.match(RTL_LETTERS)?.length ?? 0;
+  if (rtl === 0) return "auto";
+  const letters = text.match(LETTERS)?.length ?? 0;
+  return rtl > letters - rtl ? "rtl" : "auto";
+}
+
 /**
  * Reading direction of a table, taken from the first letter of its header row
  * (falling back to the first body row that contains a letter when headers are

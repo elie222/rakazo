@@ -1,5 +1,6 @@
 import { t } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
+import { majorityDirection } from "@rakazo/chat-ui/text-direction";
 import { ChatMarkdown } from "@rakazo/chat-ui/web";
 import type { AskReceipt, LoginFieldInput, ThreadMessage } from "@rakazo/contracts";
 import {
@@ -367,6 +368,7 @@ function PromptAskCard({
         <CollapsibleContent>
           <pre
             data-testid="ask-detail"
+            dir={majorityDirection(block.detail)}
             className={
               block.detailFormat === "text"
                 ? "ms-5 mt-1 max-h-60 overflow-auto whitespace-pre-wrap break-words border-s border-border py-1 ps-3 font-sans text-body-sm leading-[1.5] text-muted-foreground"
@@ -482,7 +484,10 @@ function PromptAskCard({
               <Trans>Details</Trans>
             </CollapsibleTrigger>
             <CollapsibleContent>
-              <pre className="mt-1 max-h-60 overflow-auto whitespace-pre-wrap break-words border-s border-border py-1 ps-3 font-mono text-body-sm leading-[1.5] text-muted-foreground">
+              <pre
+                dir={majorityDirection(collapsibleDetail.rest)}
+                className="mt-1 max-h-60 overflow-auto whitespace-pre-wrap break-words border-s border-border py-1 ps-3 font-mono text-body-sm leading-[1.5] text-muted-foreground"
+              >
                 {collapsibleDetail.rest}
               </pre>
             </CollapsibleContent>
@@ -491,6 +496,7 @@ function PromptAskCard({
       ) : block.detail ? (
         <pre
           data-testid="ask-detail"
+          dir={majorityDirection(block.detail)}
           className={
             block.detailFormat === "text"
               ? "mt-3 max-h-72 overflow-auto whitespace-pre-wrap break-words font-sans text-body-lg leading-[1.5] text-foreground"
@@ -625,6 +631,7 @@ function PromptAskCard({
         answerIsSeparate ? null : (
           <blockquote
             data-testid="ask-answer"
+            dir={majorityDirection(typedAnswer)}
             className="mt-3 whitespace-pre-wrap break-words border-s-2 border-border ps-3 text-body-lg leading-[1.5] text-muted-foreground"
           >
             {typedAnswer}
