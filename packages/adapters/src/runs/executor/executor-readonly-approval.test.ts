@@ -5953,19 +5953,22 @@ describe("user computer screen control", () => {
   it.each([
     { app: " ", actions: [{ kind: "wait", ms: 1 }], error: /^app must/ },
     { app: "TextEdit", computerId: " ", actions: [{ kind: "wait", ms: 1 }], error: /^computerId/ },
-  ])(
-    "refuses an invalid screen destination before approval: $error",
-    async ({ error, ...args }) => {
-      const { gateway, requests } = devices();
-      const f = fixture({ ...ownRun, userDevices: gateway });
-      f.setCalls([{ name: "user_computer_act", args, executionId: "call-1" }]);
-      await f.run();
-      expect(f.pauseRunForInput).not.toHaveBeenCalled();
-      expect(f.results).toEqual([{ error: expect.stringMatching(error) }]);
-      expect(f.effects).toEqual([]);
-      expect(requests).toEqual([]);
+    {
+      app: "TextEdit",
+      computerId: " device-1 ",
+      actions: [{ kind: "wait", ms: 1 }],
+      error: /^computerId/,
     },
-  );
+  ])("refuses an invalid screen destination before approval: %j", async ({ error, ...args }) => {
+    const { gateway, requests } = devices();
+    const f = fixture({ ...ownRun, userDevices: gateway });
+    f.setCalls([{ name: "user_computer_act", args, executionId: "call-1" }]);
+    await f.run();
+    expect(f.pauseRunForInput).not.toHaveBeenCalled();
+    expect(f.results).toEqual([{ error: expect.stringMatching(error) }]);
+    expect(f.effects).toEqual([]);
+    expect(requests).toEqual([]);
+  });
 
   it.each([
     [false, { kind: "drag" }],

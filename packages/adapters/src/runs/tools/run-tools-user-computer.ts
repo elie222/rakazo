@@ -219,10 +219,16 @@ const NO_SCREEN_CONTROL =
   "That computer has no screen control. Use user_computer_list and pass the computerId of a Mac or Windows computer.";
 
 function requestedComputer(args: Record<string, unknown>): { computerId?: string; error?: string } {
-  if (args.computerId === undefined) return {};
-  if (typeof args.computerId !== "string" || !args.computerId.trim() || args.computerId.length > 64)
-    return { error: "computerId must be a non-empty computer id from user_computer_list." };
-  return { computerId: args.computerId };
+  const { computerId } = args;
+  if (computerId === undefined) return {};
+  if (
+    typeof computerId !== "string" ||
+    !computerId ||
+    computerId.length > 64 ||
+    computerId !== computerId.trim()
+  )
+    return { error: "computerId must match an id from user_computer_list exactly." };
+  return { computerId };
 }
 
 /**
