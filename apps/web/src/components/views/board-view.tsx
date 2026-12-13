@@ -110,9 +110,9 @@ export function CollectionBoardView({
             </div>
             <div className="flex flex-col gap-2">
               {items.map((record) => {
-                const title = collectionRecordTitle(fields, record);
+                const title = collectionRecordTitle(fields, record, t`Untitled`);
                 const meta = summaryField
-                  ? formatFieldValue(summaryField, record.values[summaryField.id])
+                  ? formatFieldValue(summaryField, record.values[summaryField.id], t`Yes`, t`No`)
                   : "";
                 return (
                   <button
