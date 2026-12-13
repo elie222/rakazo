@@ -114,6 +114,18 @@ describePostgres("governed computer egress (PostgreSQL)", () => {
       })),
     });
     await expect(open()).rejects.toThrow(/at most 32 grants/);
+    // A renewal swaps one grant for another, so a computer at its limit can still renew.
+    const [firstGrant] = await prisma.computerEgressGrant.findMany({ where: { computerId } });
+    await expect(
+      allowComputerEgress(deps(), {
+        computerId,
+        destinations: [{ host: "203.0.113.5", ports: [443] }],
+        ttlSeconds: 600,
+        source: "baseline",
+        actor: "test",
+        replaces: firstGrant!.id,
+      }),
+    ).resolves.toMatchObject({ created: true });
   });
 
   it("takes a grant back when the host refuses it, so the approval can be retried", async () => {
@@ -175,6 +187,27 @@ describePostgres("governed computer egress (PostgreSQL)", () => {
       where: { computerId: placed.computerId, action: "placement.moved" },
       orderBy: { seq: "desc" },
     });
-    expect(moved?.facts).toMatchObject({ from: hostNames[0], leftOnHost: "machine-2" });
+    expect(moved?.facts).toMatchObject({
+      from: hostNames[0],
+      leftOnHost: "machine-2",
+      leftFor: { homeKey: computer.homeKey },
+    });
+  });
+
+  it("does not move a bot while its computer is being switched", async () => {
+    await prisma.bot.update({ where: { id: identity.botId }, data: { computerSwitching: true } });
+    try {
+      await expect(
+        placeBot(
+          { prisma, hosts, sandbox: { destroy: vi.fn() } as never },
+          { botId: identity.botId, hostName: hostNames[0]!, actor: "test" },
+        ),
+      ).rejects.toThrow(/busy/);
+    } finally {
+      await prisma.bot.update({
+        where: { id: identity.botId },
+        data: { computerSwitching: false },
+      });
+    }
   });
 });

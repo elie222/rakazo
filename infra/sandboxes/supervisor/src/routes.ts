@@ -11,7 +11,7 @@ import { Hono } from "hono";
 import { z } from "zod";
 import { computerControlEndpoint, controlDesktop } from "./computer-control.js";
 import { computerGpuMatches, resolveComputerGpu } from "./computer-gpu.js";
-import { computerHomeVolumeFor, homeVolumeMatches } from "./computer-homes.js";
+import { computerHomeVolumeFor, homeMountMatches } from "./computer-homes.js";
 import {
   computerLocaleFields,
   computerLocaleMatches,
@@ -65,6 +65,7 @@ import {
 } from "./exec.js";
 import {
   ensureComputerEgressChain,
+  ensureGovernedBase,
   readComputerEgress,
   removeComputerEgress,
   setComputerEgress,
@@ -157,7 +158,20 @@ app.use("*", async (c, next) => {
 });
 
 app.get("/health", (c) => c.json({ ok: true, image: COMPUTER_IMAGE, egress: computerEgressMode }));
-app.get("/diagnostics/egress", (c) => c.text(computerEgressReport()));
+app.get("/diagnostics/egress", async (c) => {
+  // Governed computers start only once the gate holds the base rules, so the check installs them.
+  if (computerEgressMode === "governed") {
+    try {
+      await ensureGovernedBase();
+    } catch (error) {
+      return c.text(
+        `egress gate not ready: ${error instanceof Error ? error.message : String(error)}`,
+        503,
+      );
+    }
+  }
+  return c.text(computerEgressReport());
+});
 
 app.use("/computers", limitSupervisorRequestBody);
 app.use("/computers/*", limitSupervisorRequestBody);
@@ -294,7 +308,7 @@ app.post("/computers", async (c) => {
           computerBrowserProxyPacMatches(info.Config.Env, computerBrowserProxyPacUrl) &&
           controlPublishOk &&
           screenPublicationMatches(info.HostConfig.PortBindings) &&
-          (!storage.homeVolume || homeVolumeMatches(info.HostConfig.Mounts, storage.homeVolume)) &&
+          homeMountMatches(info, storage) &&
           // A computer that cannot rejoin its network is replaced below instead.
           (!reconnect ||
             (await reconnectBotComputer(existing, body.botId, networkOwner, Boolean(endpoint))))

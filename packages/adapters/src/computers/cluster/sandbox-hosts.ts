@@ -197,6 +197,7 @@ export class SandboxHostClients {
         signal: AbortSignal.timeout(HEALTH_TIMEOUT_MS),
       });
       if (authed.status === 401) return { error: "the supervisor refused this deployment's token" };
+      if (authed.status === 503) return { error: (await authed.text()).slice(0, 300) };
       if (!authed.ok) return { error: `the supervisor answered ${authed.status}` };
       return {};
     } catch (error) {

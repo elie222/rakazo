@@ -60,12 +60,14 @@ export async function recordClusterEvent(prisma: EventClient, input: ClusterEven
   });
 }
 
+export const CLUSTER_EVENTS_PAGE = 500;
+
 export async function readClusterEvents(prisma: Pick<PrismaClient, "clusterEvent">, after = 0n) {
   return runAsSystem("read cluster events", () =>
     prisma.clusterEvent.findMany({
       where: { seq: { gt: after } },
       orderBy: { seq: "asc" },
-      take: 500,
+      take: CLUSTER_EVENTS_PAGE,
     }),
   );
 }

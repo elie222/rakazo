@@ -75,15 +75,23 @@ async function resyncHostEgress(deps: ComputerEgressDeps, host: SandboxHost) {
   }
 }
 
-const LeftBehindFacts = z.object({ leftOnHost: z.string().optional() });
+const LeftBehindFacts = z.object({
+  leftOnHost: z.string().optional(),
+  // Who the machine belonged to, so it can be deleted even once its computer record is gone.
+  leftFor: z.object({ homeKey: z.string(), userId: z.string(), spaceId: z.string() }).optional(),
+});
 
-function leftOnHost(event: { seq: bigint; facts: unknown }) {
+function leftBehind(event: { seq: bigint; facts: unknown }) {
   return readJsonColumn(
     LeftBehindFacts,
     event.facts,
     { table: "cluster_events", column: "facts", id: event.seq.toString() },
     { fallback: {} },
-  ).leftOnHost;
+  );
+}
+
+function leftOnHost(event: { seq: bigint; facts: unknown }) {
+  return leftBehind(event).leftOnHost;
 }
 
 /**
@@ -96,32 +104,46 @@ async function deleteLeftBehind(deps: ComputerEgressDeps, host: SandboxHost) {
       where: {
         OR: [
           { action: "placement.moved", facts: { path: ["from"], equals: host.name } },
+          { action: { in: ["placement.set", "placement.moved"] }, hostName: host.name },
           { action: "computer.destroyed", hostName: host.name },
         ],
       },
-      select: { seq: true, action: true, computerId: true, facts: true },
+      select: { seq: true, action: true, hostName: true, computerId: true, facts: true },
+      orderBy: { seq: "asc" },
     }),
   );
+  // Placed back on this host since: the machine there is the computer's own again.
+  const returned = (computerId: string, after: bigint) =>
+    events.some(
+      (later) =>
+        later.seq > after &&
+        later.computerId === computerId &&
+        later.hostName === host.name &&
+        later.action.startsWith("placement."),
+    );
   const deleted = new Set(
     events.filter((event) => event.action === "computer.destroyed").map(leftOnHost),
   );
   for (const event of events) {
-    const providerRef = event.action === "placement.moved" ? leftOnHost(event) : undefined;
+    if (event.action !== "placement.moved" || event.hostName === host.name) continue;
+    const { leftOnHost: providerRef, leftFor } = leftBehind(event);
     if (!providerRef || !event.computerId || deleted.has(providerRef)) continue;
     const computerId = event.computerId;
+    if (returned(computerId, event.seq)) continue;
     await bestEffort(
       "delete a machine left on a host",
       (async () => {
         const computer = await runAsSystem("load a moved computer", () =>
           deps.prisma.computer.findUnique({ where: { id: computerId } }),
         );
-        if (computer) {
-          const provider = await deps.hosts.forHost(host);
-          await provider.destroy(
-            { id: providerRef, botId: computer.homeKey, kind: CLUSTER_KIND, providerRef },
-            clusterContext(computer, "computer.left_behind.delete"),
-          );
-        }
+        const owner = computer ?? leftFor;
+        // No one to name it by: leave it rather than record a delete that did not happen.
+        if (!owner) return;
+        const provider = await deps.hosts.forHost(host);
+        await provider.destroy(
+          { id: providerRef, botId: owner.homeKey, kind: CLUSTER_KIND, providerRef },
+          clusterContext(owner, "computer.left_behind.delete"),
+        );
         await recordClusterEvent(deps.prisma, {
           action: "computer.destroyed",
           hostName: host.name,
@@ -158,6 +180,8 @@ async function renewBaselineEgress(deps: ComputerEgressDeps) {
           dns: grant.dns,
           actor: "system:baseline",
           reason: "baseline renewed",
+          // Renewal swaps one grant for another, so a computer at its limit can still renew.
+          replaces: grant.id,
         });
         const replaced = await revokeComputerEgress(deps, {
           computerId: grant.computerId,

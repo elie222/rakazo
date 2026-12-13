@@ -1,5 +1,6 @@
 import { Resolver } from "node:dns/promises";
 import type { EgressGrant } from "@rakazo/contracts";
+import { isNonPublicAddress } from "@rakazo/contracts";
 import { getLogger } from "@rakazo/logging";
 import type Docker from "dockerode";
 import { computerBridgeNameFor } from "./computer-spec.js";
@@ -131,7 +132,13 @@ async function resolveNames(names: readonly string[], previous?: Map<string, str
   await Promise.all(
     names.map(async (name) => {
       try {
-        resolved.set(name, [...new Set(await resolver.resolve4(name))].sort());
+        const answers = await resolver.resolve4(name);
+        // An approved name opens the internet only: whoever runs its DNS cannot point it at
+        // this host, its network or a metadata service. Those take an address destination.
+        const reachable = answers.filter((address) => !isNonPublicAddress(address));
+        if (reachable.length < answers.length)
+          getLogger().warn("governed egress: name resolved to a non-public address", { name });
+        resolved.set(name, [...new Set(reachable)].sort());
       } catch (error) {
         // A resolver that could not answer keeps what the name last resolved to; one that said
         // the name or its addresses are gone closes them.

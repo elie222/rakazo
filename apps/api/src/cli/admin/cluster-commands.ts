@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import type { SandboxProvider } from "@rakazo/adapter-kit";
 import {
   allowComputerEgress,
+  CLUSTER_EVENTS_PAGE,
   checkSandboxHost,
   listPlacements,
   listSandboxHosts,
@@ -349,13 +350,19 @@ const clusterEventsCommand: AdminCommand = {
       // Sequence numbers are taken at insert but commit in any order, so a follower looks back
       // a little on each read and skips what it has already printed.
       const read = async (lookback = 0n) => {
-        const from = cursor > lookback ? cursor - lookback : 0n;
-        const events = (await readClusterEvents(context.prisma, from)).filter(
-          (event) => !seen.has(event.seq),
-        );
-        for (const event of events) {
-          seen.add(event.seq);
-          if (event.seq > cursor) cursor = event.seq;
+        const events: Awaited<ReturnType<typeof readClusterEvents>> = [];
+        let from = cursor > lookback ? cursor - lookback : 0n;
+        // Every page waiting, not just the first: a backlog prints before the follow starts.
+        for (;;) {
+          const page = await readClusterEvents(context.prisma, from);
+          for (const event of page) {
+            if (seen.has(event.seq)) continue;
+            seen.add(event.seq);
+            events.push(event);
+            if (event.seq > cursor) cursor = event.seq;
+          }
+          if (page.length < CLUSTER_EVENTS_PAGE) break;
+          from = page.at(-1)!.seq;
         }
         for (const seq of seen) if (seq < cursor - FOLLOW_LOOKBACK) seen.delete(seq);
         return events;

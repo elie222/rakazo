@@ -5,8 +5,8 @@ import { sanitizeIdentifier } from "./computer-spec.js";
 /**
  * Where computer homes live. `server` (the default) binds the directory the API created under the
  * shared data directory. `volume` gives each computer its own Docker volume on this host, for a
- * supervisor on a machine the API's data directory does not reach; the volume goes with the
- * computer when it is deleted.
+ * supervisor on a machine the API's data directory does not reach. Like a bound directory, the
+ * volume outlives the container, which is replaced on updates and recovery.
  */
 export type ComputerHomes = "server" | "volume";
 
@@ -36,5 +36,19 @@ export function homeVolumeMatches(
         (mount.VolumeOptions?.Subpath ?? "") === volume.subpath &&
         !mount.ReadOnly,
     ) ?? false
+  );
+}
+
+/**
+ * The container mounts the kind of home this start asks for: that volume, or no volume at all,
+ * so switching a host's homes back to server directories replaces computers made with volumes.
+ */
+export function homeMountMatches(
+  info: Pick<Docker.ContainerInspectInfo, "HostConfig">,
+  storage: { homeVolume?: { name: string; subpath: string } },
+) {
+  if (storage.homeVolume) return homeVolumeMatches(info.HostConfig.Mounts, storage.homeVolume);
+  return !info.HostConfig.Mounts?.some(
+    (mount) => mount.Target === "/home/rakazo" && mount.Type === "volume",
   );
 }

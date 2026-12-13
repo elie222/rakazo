@@ -84,13 +84,18 @@ machine-readable output.
 | `cluster apply <fleet.json>`                                 | Apply placements and baseline egress from a file                     |
 
 A placed bot's computer starts, stops and is deleted like any other: from the app, or with
-`computer delete`.
+`computer delete`. Only shared bots can be placed: a private bot's chats each use the member's own
+computer. A bot is not moved while it is working, while its computer is starting or stopping, or
+while a person is using its computer.
 
 A destination is an IPv4 address, a CIDR or a DNS name, with optional ports:
 `10.0.0.5`, `10.0.0.0/24:443`, `api.example.com:443,8443`. Ports open TCP; a destination
 without ports is open on every protocol. A name opens DNS to the computer's
 resolvers (`SANDBOX_COMPUTER_DNS`, default `1.1.1.1,1.0.0.1`) for the grant's lifetime; its
-addresses are resolved through those resolvers on the host and re-resolved every minute. Grants last from 10 seconds to 24 hours.
+addresses are resolved through those resolvers on the host and re-resolved every minute. A name
+opens only public addresses: an answer pointing at a private, loopback or link-local address is
+dropped, so reaching your own network takes an address destination. Grants last from 10 seconds
+to 24 hours.
 
 ### Fleet file
 

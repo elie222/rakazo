@@ -3,7 +3,7 @@ import type { EgressDestination } from "@rakazo/contracts";
 import { EgressDestinationSchema, isEgressIpv4, MAX_EGRESS_GRANTS } from "@rakazo/contracts";
 import { ACTIVE_RUN_STATUSES, ClientError } from "@rakazo/core";
 import type { Computer, ComputerEgressGrant, PrismaClient, SandboxHost } from "@rakazo/db";
-import { isUniqueViolation, readJsonColumn, runAsSystem } from "@rakazo/db";
+import { readJsonColumn, runAsSystem } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import { z } from "zod";
 import { toComputerRef } from "../screens/computer-support.js";
@@ -132,6 +132,8 @@ interface AllowEgressInput {
   runId?: string;
   /** The approved action this opening carries out; at most one grant per approval. */
   effectId?: string;
+  /** A grant this one replaces, so it does not count against the limit. */
+  replaces?: string;
 }
 
 /**
@@ -145,18 +147,36 @@ export async function allowComputerEgress(
   const destinations = parseEgressDestinations(input.destinations);
   const ttl = clampTtl(input.ttlSeconds);
   const computer = await loadPlaced(deps.prisma, input.computerId);
-  const { grant, created } = await runAsSystem("open computer egress", async () => {
-    // A host applies at most this many at once; queuing more would refuse them all.
-    const live = await deps.prisma.computerEgressGrant.count({
-      where: liveGrantsWhere(computer.id),
-    });
-    if (live >= MAX_EGRESS_GRANTS)
-      throw new ClientError(
-        "CONFLICT",
-        `A computer holds at most ${MAX_EGRESS_GRANTS} grants; revoke one first.`,
-      );
-    try {
-      const grant = await deps.prisma.computerEgressGrant.create({
+  const { grant, created } = await runAsSystem("open computer egress", () =>
+    deps.prisma.$transaction(async (tx) => {
+      // One opening at a time per computer, so the limit holds and an approval opens one grant.
+      await tx.$queryRaw`SELECT id FROM computers WHERE id = ${computer.id} FOR UPDATE`;
+      if (input.effectId) {
+        const existing = await tx.computerEgressGrant.findUnique({
+          where: { effectId: input.effectId },
+        });
+        if (existing) {
+          if (existing.revokedAt || existing.expiresAt <= new Date())
+            throw new ClientError(
+              "CONFLICT",
+              "The egress this approval opened has already closed.",
+            );
+          return { grant: existing, created: false };
+        }
+      }
+      // A host applies at most this many at once; queuing more would refuse them all.
+      const live = await tx.computerEgressGrant.count({
+        where: {
+          ...liveGrantsWhere(computer.id),
+          ...(input.replaces ? { id: { not: input.replaces } } : {}),
+        },
+      });
+      if (live >= MAX_EGRESS_GRANTS)
+        throw new ClientError(
+          "CONFLICT",
+          `A computer holds at most ${MAX_EGRESS_GRANTS} grants; revoke one first.`,
+        );
+      const grant = await tx.computerEgressGrant.create({
         data: {
           computerId: computer.id,
           destinations,
@@ -170,17 +190,8 @@ export async function allowComputerEgress(
         },
       });
       return { grant, created: true };
-    } catch (error) {
-      if (!input.effectId || !isUniqueViolation(error)) throw error;
-      // This approval already opened a grant: report it only while it still opens anything.
-      const existing = await deps.prisma.computerEgressGrant.findUniqueOrThrow({
-        where: { effectId: input.effectId },
-      });
-      if (existing.revokedAt || existing.expiresAt <= new Date())
-        throw new ClientError("CONFLICT", "The egress this approval opened has already closed.");
-      return { grant: existing, created: false };
-    }
-  });
+    }),
+  );
   if (!created) return { grant, created };
   const botId = await servedBot(deps.prisma, computer);
   try {

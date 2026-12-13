@@ -1,7 +1,13 @@
 import type { SandboxProvider } from "@rakazo/adapter-kit";
 import { ACTIVE_RUN_STATUSES, ClientError, computerUsingRuns, stoppedComputer } from "@rakazo/core";
-import type { Computer, PrismaClient } from "@rakazo/db";
-import { computerScopeKey, ensureComputerRecord, runAsSystem } from "@rakazo/db";
+import type { Computer, PrismaClient, SandboxHost } from "@rakazo/db";
+import {
+  computerScopeKey,
+  ensureComputerRecord,
+  hasActiveComputerControl,
+  isPrivateBot,
+  runAsSystem,
+} from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import { toComputerRef } from "../screens/computer-support.js";
 import { clusterContext, recordClusterEvent } from "./cluster-events.js";
@@ -25,6 +31,8 @@ interface PlacementDeps {
 async function assertIdle(prisma: PrismaClient, botId: string, computer: Computer | null) {
   if (computer?.state === "booting" || computer?.state === "suspending")
     throw new ClientError("CONFLICT", "The bot's computer is starting or stopping; try again.");
+  if (computer?.controlBotId === botId && hasActiveComputerControl(computer))
+    throw new ClientError("CONFLICT", "A person is using the bot's computer; release it first.");
   const active = await prisma.run.findFirst({
     where: { botId, status: { in: [...ACTIVE_RUN_STATUSES] }, ...computerUsingRuns() },
     select: { id: true },
@@ -62,6 +70,12 @@ export async function placeBot(
       include: { computer: true },
     });
     if (!bot) throw new ClientError("NOT_FOUND", "No such bot.");
+    // A private bot's chats each run on that member's own computer, which placement never reaches.
+    if (isPrivateBot(bot))
+      throw new ClientError(
+        "BAD_REQUEST",
+        "Private bots use each member's computer; place a shared bot.",
+      );
     const current = bot.computer;
     if (
       current?.scope === "dedicated" &&
@@ -84,56 +98,89 @@ export async function placeBot(
               }),
             },
           });
-    await assertIdle(deps.prisma, bot.id, own);
-    const previousHost = own?.hostId
-      ? await deps.prisma.sandboxHost.findUnique({ where: { id: own.hostId } })
-      : null;
-    const leftBehind = own
-      ? await releaseMachine(deps, own, previousHost?.status === "unavailable")
-      : false;
-    const computer = await deps.prisma.$transaction(async (tx) => {
-      const record =
-        own ??
-        (await ensureComputerRecord(tx, {
-          mode: "dedicated",
-          spaceId: bot.spaceId,
-          userId: bot.userId,
-          botId: bot.id,
-          kind: CLUSTER_KIND,
-        }));
-      const placed = await tx.computer.update({
-        where: { id: record.id },
-        data: {
-          ...stoppedComputer({ machine: "gone", control: "release" }),
-          kind: CLUSTER_KIND,
-          hostId: host.id,
-          screenUrl: null,
-          screenGeneration: { increment: 1 },
-          egressIp: null,
-          egressIpAt: null,
-        },
-      });
-      // Grants were for the old machine and its network identity.
-      await tx.computerEgressGrant.updateMany({
-        where: { computerId: record.id, revokedAt: null },
-        data: { revokedAt: new Date() },
-      });
-      await tx.bot.update({ where: { id: bot.id }, data: { computerId: placed.id } });
-      return placed;
+    // The claim a computer switch takes: no run starts on this bot until the move is done.
+    const claimed = await deps.prisma.bot.updateMany({
+      where: { id: bot.id, computerSwitching: false },
+      data: { computerSwitching: true },
     });
-    await recordClusterEvent(deps.prisma, {
-      action: previousHost ? "placement.moved" : "placement.set",
-      hostName: host.name,
-      botId: bot.id,
-      computerId: computer.id,
-      actor: input.actor,
-      facts: {
-        from: previousHost?.name ?? (current ? `${current.scope}:${current.kind}` : null),
-        ...(leftBehind ? { leftOnHost: own?.providerRef } : {}),
+    if (claimed.count !== 1)
+      throw new ClientError("CONFLICT", "The bot's computer is busy; try again in a moment.");
+    try {
+      return await moveBot(deps, { bot, current, own, host, actor: input.actor });
+    } finally {
+      await deps.prisma.bot.updateMany({
+        where: { id: bot.id },
+        data: { computerSwitching: false },
+      });
+    }
+  });
+}
+
+async function moveBot(
+  deps: PlacementDeps,
+  input: {
+    bot: { id: string; spaceId: string; userId: string };
+    current: Computer | null;
+    own: Computer | null;
+    host: SandboxHost;
+    actor: string;
+  },
+) {
+  const { bot, current, own, host } = input;
+  await assertIdle(deps.prisma, bot.id, own);
+  const previousHost = own?.hostId
+    ? await deps.prisma.sandboxHost.findUnique({ where: { id: own.hostId } })
+    : null;
+  const leftBehind = own
+    ? await releaseMachine(deps, own, previousHost?.status === "unavailable")
+    : false;
+  const computer = await deps.prisma.$transaction(async (tx) => {
+    const record =
+      own ??
+      (await ensureComputerRecord(tx, {
+        mode: "dedicated",
+        spaceId: bot.spaceId,
+        userId: bot.userId,
+        botId: bot.id,
+        kind: CLUSTER_KIND,
+      }));
+    const placed = await tx.computer.update({
+      where: { id: record.id },
+      data: {
+        ...stoppedComputer({ machine: "gone", control: "release" }),
+        kind: CLUSTER_KIND,
+        hostId: host.id,
+        screenUrl: null,
+        screenGeneration: { increment: 1 },
+        egressIp: null,
+        egressIpAt: null,
       },
     });
-    return { computerId: computer.id, changed: true };
+    // Grants were for the old machine and its network identity.
+    await tx.computerEgressGrant.updateMany({
+      where: { computerId: record.id, revokedAt: null },
+      data: { revokedAt: new Date() },
+    });
+    await tx.bot.update({ where: { id: bot.id }, data: { computerId: placed.id } });
+    return placed;
   });
+  await recordClusterEvent(deps.prisma, {
+    action: previousHost ? "placement.moved" : "placement.set",
+    hostName: host.name,
+    botId: bot.id,
+    computerId: computer.id,
+    actor: input.actor,
+    facts: {
+      from: previousHost?.name ?? (current ? `${current.scope}:${current.kind}` : null),
+      ...(leftBehind && own
+        ? {
+            leftOnHost: own.providerRef,
+            leftFor: { homeKey: own.homeKey, userId: own.userId, spaceId: own.spaceId },
+          }
+        : {}),
+    },
+  });
+  return { computerId: computer.id, changed: true };
 }
 
 interface PlacementView {
