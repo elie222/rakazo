@@ -1,4 +1,4 @@
-import { BOT_MESSAGE_MAX_HOPS } from "@rakazo/core";
+import { ACTIVE_RUN_STATUSES, BOT_MESSAGE_MAX_HOPS } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { RunHistoryWriteError } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
@@ -255,6 +255,99 @@ describe("group handoff ownership", () => {
       }),
     ).resolves.toEqual({ error: "cannot verify the group handoff chain" });
     expect(runCreate).not.toHaveBeenCalled();
+  });
+
+  it("refuses to hand off an untagged group message to a teammate whose run for it is still active", async () => {
+    const { deps, messageCreate, runCreate, tx } = harness([
+      { kind: "text", text: "Draft then fact-check this" },
+    ]);
+    tx.run.findFirst
+      .mockResolvedValueOnce({
+        id: run.id,
+        trigger: "user",
+        groupReplyOptional: true,
+        sourceMessageId: "msg-untagged",
+        thread: { groupId: "group-1" },
+        sourceMessage: {
+          blocks: [{ kind: "text", text: "Draft then fact-check this" }],
+          role: "user",
+        },
+      } as never)
+      .mockResolvedValueOnce({ id: "run-b-active" } as never);
+
+    await expect(
+      handoffToGroupBot(deps as never, run, "group-1", {
+        bot_id: "bot-b",
+        message: "Fact-check the draft",
+      }),
+    ).resolves.toEqual({
+      error:
+        "BOT-B is still handling this message; wait for its turn to finish before handing off a next stage",
+    });
+
+    expect(tx.run.findFirst).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        where: {
+          spaceId: run.spaceId,
+          threadId: run.threadId,
+          botId: "bot-b",
+          status: { in: [...ACTIVE_RUN_STATUSES] },
+          OR: [
+            { sourceMessageId: "msg-untagged" },
+            { steeringMessages: { some: { messageId: "msg-untagged" } } },
+          ],
+        },
+      }),
+    );
+    expect(messageCreate).not.toHaveBeenCalled();
+    expect(runCreate).not.toHaveBeenCalled();
+    expect(deps.jobs.enqueue).not.toHaveBeenCalled();
+  });
+
+  it("allows handing off a next stage from an untagged group turn once the teammate's run for that message has finished", async () => {
+    const { deps, messageCreate, runCreate, tx } = harness([
+      { kind: "text", text: "Draft then fact-check this" },
+    ]);
+    tx.run.findFirst
+      .mockResolvedValueOnce({
+        id: run.id,
+        trigger: "user",
+        groupReplyOptional: true,
+        sourceMessageId: "msg-untagged",
+        thread: { groupId: "group-1" },
+        sourceMessage: {
+          blocks: [{ kind: "text", text: "Draft then fact-check this" }],
+          role: "user",
+        },
+      } as never)
+      .mockResolvedValueOnce(null as never);
+
+    await expect(
+      handoffToGroupBot(deps as never, run, "group-1", {
+        bot_id: "bot-b",
+        message: "Fact-check the draft above",
+      }),
+    ).resolves.toMatchObject({ ok: true, botId: "bot-b", runId: "run-b" });
+
+    expect(messageCreate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          blocks: [
+            expect.objectContaining({
+              kind: "handoff",
+              fromBotId: "bot-a",
+              toBotId: "bot-b",
+              hop: 1,
+            }),
+          ],
+        }),
+      }),
+    );
+    expect(runCreate).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ trigger: "follow_up" }) }),
+    );
+    expect(deps.jobs.enqueue).toHaveBeenCalledOnce();
   });
 });
 

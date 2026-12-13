@@ -1,5 +1,6 @@
 import { MessageBlock } from "@rakazo/contracts";
 import {
+  ACTIVE_RUN_STATUSES,
   BOT_MESSAGE_MAX_LENGTH,
   BOT_MESSAGE_TOO_LONG,
   botMessageContext,
@@ -84,6 +85,8 @@ export async function handoffToGroupBot(
       },
       select: {
         id: true,
+        groupReplyOptional: true,
+        sourceMessageId: true,
         thread: { select: { groupId: true } },
         sourceMessage: { select: { blocks: true } },
       },
@@ -144,6 +147,30 @@ export async function handoffToGroupBot(
     if (!target) return { error: "handoff target is not a group member" } as const;
     const targetId = target.id;
     if (targetId === run.botId) return { error: "cannot hand off to yourself" } as const;
+
+    // An untagged group message already started every member, so refuse handing off to a
+    // teammate whose turn for that same message is still active; once it finishes, a handoff
+    // can start the next stage.
+    if (inGroup && activeSource.groupReplyOptional && activeSource.sourceMessageId) {
+      const siblingRun = await tx.run.findFirst({
+        where: {
+          spaceId: run.spaceId,
+          threadId: targetThreadId,
+          botId: targetId,
+          status: { in: [...ACTIVE_RUN_STATUSES] },
+          OR: [
+            { sourceMessageId: activeSource.sourceMessageId },
+            { steeringMessages: { some: { messageId: activeSource.sourceMessageId } } },
+          ],
+        },
+        select: { id: true },
+      });
+      if (siblingRun) {
+        return {
+          error: `${target.name} is still handling this message; wait for its turn to finish before handing off a next stage`,
+        } as const;
+      }
+    }
 
     let sourceBlocks: MessageBlock[] = [];
     if (activeSource.sourceMessage) {
