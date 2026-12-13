@@ -40,9 +40,12 @@ import {
   claimSession,
   findSession,
   forgetSession,
+  holdSessionForPause,
   keepSession,
   noteReplyElsewhere,
+  releasePauseHold,
   releaseSession,
+  sessionHeldForPause,
   sessionKey,
   takeReplyElsewhere,
 } from "./acp-sessions.js";
@@ -646,14 +649,20 @@ async function runAcpTurn(
     // Each prompt is a model step and so may each tool call be. Counting every call as one, even
     // one no step followed, errs low, so a session is never dropped early.
     const stepTokens = measuredSteps ? readTokens / measuredSteps : 0;
-    // A paused turn continues in this session, which holds the message it is answering. A
-    // routine's own session is removed after its run anyway. A CLI that cannot delete or close a
-    // session keeps the one it has, so retired sessions do not pile up on its disk.
+    // A paused turn continues in this session, which holds the message it is answering, so no
+    // turn retires it while one waits; a routine's own session is removed after its run anyway.
+    // A CLI that cannot delete or close a session keeps the one it has, so retired sessions do
+    // not pile up on its disk.
+    if (ownsChatSession && !besideChat) {
+      if (host.pausePending) holdSessionForPause(key, request.runId);
+      else releasePauseHold(key, request.runId);
+    }
     if (
       endSession &&
       ownsChatSession &&
       !besideChat &&
       !host.pausePending &&
+      !sessionHeldForPause(key, request.runId) &&
       stepTokens > SESSION_STEP_TOKENS_LIMIT
     ) {
       forgetSession(key);

@@ -450,6 +450,33 @@ describe("acpAgentRuntime", () => {
     expect(requests("session/resume")).toHaveLength(1);
   });
 
+  it("keeps a session a paused turn will continue while another turn of the chat runs", async () => {
+    const runtime = acpAgentRuntime(fallback, descriptor(), { accessCheck: allowed });
+    const threadId = `thread-${randomUUID()}`;
+    const runId = randomUUID();
+    const executeTool = vi.fn().mockResolvedValueOnce(approvalPausedToolResult());
+
+    const paused = await collect(
+      runtime,
+      request({ threadId, runId, executeTool, prompt: "Send a note" }),
+    );
+    const meanwhile = await collect(runtime, request({ threadId, prompt: "bigcontext" }));
+
+    expect(paused.error).toBeUndefined();
+    expect(meanwhile.error).toBeUndefined();
+    expect(requests("session/delete")).toHaveLength(0);
+
+    const resumed = await collect(runtime, request({ threadId, runId, prompt: "again" }));
+    expect(resumed.error).toBeUndefined();
+    expect(requests("session/new")).toHaveLength(1);
+    expect(requests("session/resume")).toHaveLength(2);
+
+    // Once the paused turn has finished, a large session is retired as usual.
+    const later = await collect(runtime, request({ threadId, prompt: "bigcontext" }));
+    expect(later.error).toBeUndefined();
+    expect(requests("session/delete")).toHaveLength(1);
+  });
+
   it("keeps a large session when the CLI cannot delete or close one", async () => {
     const runtime = acpAgentRuntime(
       fallback,
