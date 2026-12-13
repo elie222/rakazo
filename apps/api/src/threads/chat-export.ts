@@ -30,12 +30,14 @@ class ChatTooLongError extends ClientError {
 
 /** `ada-chat.md`: the chat's name in any script, `chat.md` when it has no letters or digits. */
 export function chatExportFileName(name: string): string {
-  const words = name
+  const slug = name
     .normalize("NFKC")
     .toLowerCase()
     .replace(/[^\p{L}\p{M}\p{N}]+/gu, "-")
-    .replace(/^-+/, "");
-  const slug = Array.from(words).slice(0, 80).join("").replace(/-+$/, "");
+    .replace(/^-+/, "")
+    .slice(0, 80)
+    .replace(/[\uD800-\uDBFF]$/, "")
+    .replace(/-+$/, "");
   return slug ? `${slug}-chat.md` : "chat.md";
 }
 
