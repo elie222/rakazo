@@ -420,7 +420,7 @@ async function* spaceRecords(
       };
       for (let revision = -1; ; ) {
         const revisions = await prisma.memoryRevision.findMany({
-          where: { documentId: document.id, revision: { gt: revision } },
+          where: { documentId: document.id, revision: { gt: revision, lte: document.revision } },
           orderBy: { revision: "asc" },
           take: PAGE,
         });
