@@ -29,6 +29,7 @@ import {
 } from "./page-apps/page-app-files.js";
 import { launchedPageAppId } from "./page-apps/page-app-launch.js";
 import { pageAppDeepLink } from "./windows/deep-link.js";
+import { revealSecondInstanceWindow } from "./windows/second-instance.js";
 import { systemWindowBackground } from "./windows/window-options.js";
 
 /** Set when a Windows or Linux launcher started Rakazo as this app; macOS apps are bundles. */
@@ -124,8 +125,8 @@ async function start() {
       const notification = new Notification({ title: heading, body });
       notifications.add(notification);
       notification.on("click", () => {
-        openWindow()?.show();
-        openWindow()?.focus();
+        const current = openWindow();
+        if (current) revealSecondInstanceWindow(current);
       });
       notification.on("close", () => notifications.delete(notification));
       notification.show();
