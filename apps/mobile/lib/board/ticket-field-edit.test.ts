@@ -1,6 +1,6 @@
 import type { Ticket, TicketField } from "@rakazo/contracts";
 import { describe, expect, it } from "vitest";
-import { fieldDraft, ticketFieldChanges } from "./ticket-field-edit";
+import { fieldDraft, newTicketFieldValues, ticketFieldChanges } from "./ticket-field-edit";
 
 const field = (
   id: string,
@@ -44,6 +44,14 @@ describe("ticketFieldChanges", () => {
     expect(result).toEqual({ fields: { note: null } });
   });
 
+  it("leaves fields that were not edited alone, even a required one without a value", () => {
+    const withRequired = [...fields, field("team", "text", { required: true })];
+
+    expect(ticketFieldChanges(withRequired, ticket({}), { size: "2" })).toEqual({
+      fields: { size: 2 },
+    });
+  });
+
   it("refuses to empty a required field", () => {
     const required = [field("note", "text", { required: true, name: "Note" })];
 
@@ -68,5 +76,21 @@ describe("ticketFieldChanges", () => {
       fields: { size: "L" },
     });
     expect(ticketFieldChanges(choice, ticket({}), { size: "XL" })).toHaveProperty("error");
+  });
+});
+
+describe("newTicketFieldValues", () => {
+  it("keeps the values given and leaves empty optional fields out", () => {
+    const fields = [field("note", "text"), field("size", "number")];
+
+    expect(newTicketFieldValues(fields, { note: " ", size: "-2" })).toEqual({
+      fields: { size: -2 },
+    });
+  });
+
+  it("refuses to create without a required value", () => {
+    const fields = [field("team", "text", { required: true, name: "Team" })];
+
+    expect(newTicketFieldValues(fields, {})).toEqual({ error: "Team is required." });
   });
 });

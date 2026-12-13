@@ -103,6 +103,7 @@ export function BoardList({
                   {summary(ticket) ? (
                     <Text
                       modifiers={[
+                        lineLimit(1),
                         font({ textStyle: "footnote" }),
                         foregroundStyle({ type: "hierarchical", style: "secondary" }),
                       ]}
