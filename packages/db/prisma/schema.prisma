@@ -82,6 +82,7 @@ model User {
   labs                        String[]                     @default([])
   hiddenBuiltinSkills         String[]                     @default([])
   marketingEmailOptOutAt      DateTime?
+  homeNoticeRetryAfter        DateTime?
   modelConnectStarts          Int                          @default(0)
   pendingCreditsConnect       Int?
   /// When an organization this person owns first subscribed; uses up every trial kind.

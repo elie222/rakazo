@@ -598,6 +598,29 @@ describe("MCP transport seam", () => {
     }
   });
 
+  it("enforces allowedHosts on redirect targets in secureFetch", async () => {
+    const publicResolve = async () => [{ address: "203.0.113.10", family: 4 as const }];
+    const fetchImpl = vi.fn(
+      async () =>
+        new Response(null, {
+          status: 308,
+          headers: { location: "https://www.acme.example/api/mcp" },
+        }),
+    );
+    const restricted = secureFetch(
+      new URL("https://acme.example/api/mcp"),
+      { allowedHosts: ["acme.example"] },
+      {},
+      { fetch: fetchImpl, resolveHostname: publicResolve },
+    );
+    try {
+      await expect(restricted("https://acme.example/api/mcp")).rejects.toThrow("allowlist");
+      expect(fetchImpl).toHaveBeenCalledTimes(1);
+    } finally {
+      await restricted.close();
+    }
+  });
+
   it.each(["localhost", "127.0.0.1", "[::1]"])(
     "refuses HTTP %s without the private-endpoint escape even when the hostname is local",
     async (host) => {

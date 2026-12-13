@@ -87,6 +87,9 @@ export function sessionExchange(fetcher: FetchLike): SessionExchange {
   return async (origin, code, verifier) => {
     const response = await fetcher(new URL(EXCHANGE_PATH, origin).href, {
       method: "POST",
+      // Electron sends default-session cookies even without an Origin, which fails CSRF
+      // checks on returning installs. Only the code and verifier authenticate this request.
+      credentials: "omit",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ code, verifier }),
     });
@@ -227,7 +230,7 @@ export function createSsoHandlers(
     reveal?.(attempt.webContents);
     // The server names the provider's refusal beside the page to return to, and sets no session then.
     if (link.error !== null) page.searchParams.set("error", link.error);
-    else if (link.code !== null && !(await settleSession(attempt, link.code))) {
+    else if (link.code === null || !(await settleSession(attempt, link.code))) {
       page.searchParams.set("error", "INVALID_SIGN_IN_CODE");
     }
     const result: RakazoDesktopSsoResult = { nonce: link.nonce, url: page.href };
