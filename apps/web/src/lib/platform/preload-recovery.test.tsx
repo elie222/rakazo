@@ -5,7 +5,7 @@ import { act, Suspense } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ErrorBoundary } from "../../components/ErrorBoundary";
-import { setComposerUnsavedWork } from "../composer/composer-draft";
+import { setComposerUnsavedWork, writeComposerDraft } from "../composer/composer-draft";
 import {
   importChunk,
   installPreloadRecovery,
@@ -23,7 +23,12 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function createTarget(store = new Map<string, string>(), onLine = true, state = {}) {
+function createTarget(
+  store = new Map<string, string>(),
+  onLine = true,
+  state = {},
+  inCall = () => false,
+) {
   let listener: EventListener | undefined;
   const reload = vi.fn();
   const target = {
@@ -39,7 +44,7 @@ function createTarget(store = new Map<string, string>(), onLine = true, state = 
       removeItem: (key: string) => store.delete(key),
     },
   };
-  uninstalls.push(installPreloadRecovery(target as unknown as Window, () => state));
+  uninstalls.push(installPreloadRecovery(target as unknown as Window, () => state, inCall));
   /** What Vite's preload helper does when a chunk is missing: announce it, then reject unless cancelled. */
   const failChunk = async <T,>(): Promise<T> => {
     const event = new Event("vite:preloadError", { cancelable: true });
@@ -212,11 +217,37 @@ describe("preload recovery", () => {
         : async () => {
             throw new TypeError("Importing a module script failed.");
           };
-    expect(await settled(importChunk(load))).toBe("rejected");
+    expect(await renderLazy(load)).toBe("failed");
     expect(reload).not.toHaveBeenCalled();
     setComposerUnsavedWork({ sending: false, attachments: false });
-    expect(await settled(importChunk(load))).toBe("pending");
+    expect(await renderLazy(load)).toBe("loading");
     expect(reload).toHaveBeenCalledOnce();
+  });
+
+  it("leaves optional native import errors with their caller", async () => {
+    const { reload } = createTarget();
+    const failure = new TypeError("Importing a module script failed.");
+    await expect(importChunk(() => Promise.reject(failure))).rejects.toBe(failure);
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  it("protects a call and a draft that failed to persist until both are safe", async () => {
+    let calling = true;
+    const { reload, failChunk } = createTarget(new Map(), true, {}, () => calling);
+    expect(await renderLazy(failChunk)).toBe("failed");
+    calling = false;
+    const full = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new DOMException("Storage is full", "QuotaExceededError");
+    });
+    try {
+      writeComposerDraft("chat", "still editing");
+      expect(await renderLazy(failChunk)).toBe("failed");
+      expect(reload).not.toHaveBeenCalled();
+    } finally {
+      full.mockRestore();
+      writeComposerDraft("chat", "");
+    }
+    expect(await renderLazy(failChunk)).toBe("loading");
   });
 
   it("restarts the cooldown when the clock moves backward", () => {

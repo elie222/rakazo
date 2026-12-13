@@ -23,6 +23,7 @@ try {
 
 /** `appended`: words added from outside the composer while this send was in flight. */
 type ComposerDraftSubmission = { text: string; bindingRecord: string | null; appended?: string };
+const unsavedDrafts = new Set<string>();
 const pendingSubmissions = new Map<string, ComposerDraftSubmission>();
 const acceptedListeners = new Map<string, Set<(text: string) => void>>();
 const replacedDrafts = createKeyedListeners<string>();
@@ -133,9 +134,9 @@ export function setComposerUnsavedWork(work: { sending: boolean; attachments: bo
   attachmentWork = work.attachments;
 }
 
-/** A send waiting for its answer, or attachments that only exist in memory. */
+/** A pending send, attachments or a draft that could not be saved. */
 export function composerHoldsUnsavedWork(): boolean {
-  return composerHoldsWorkInFlight() || attachmentWork;
+  return composerHoldsWorkInFlight() || attachmentWork || unsavedDrafts.size > 0;
 }
 
 /** A send waiting for its answer. Unlike picked attachments, it finishes on its own. */
@@ -161,6 +162,7 @@ export function hasUnsentComposerDraft(storage: Storage | null = null): boolean 
 
 /** Signing out leaves no saved draft, its mentions or its retry nonce for whoever uses this browser next. */
 export function clearComposerDrafts(): void {
+  unsavedDrafts.clear();
   try {
     const keys = Array.from({ length: localStorage.length }, (_, index) => localStorage.key(index));
     for (const key of keys) {
@@ -329,7 +331,10 @@ export function writeComposerDraft(
   bindings?: readonly ComposerMentionBinding[],
 ): void {
   pendingSubmissions.delete(threadKey);
-  if (!storage || !threadKey) return;
+  if (!threadKey) return;
+  if (draft) unsavedDrafts.add(threadKey);
+  else unsavedDrafts.delete(threadKey);
+  if (!storage) return;
   try {
     // Plain-text callers preserve bindings only when they are resubmitting the
     // unchanged draft. New text without bindings cannot inherit old identities,
@@ -346,8 +351,9 @@ export function writeComposerDraft(
         JSON.stringify({ version: 1, text: draft, bindings }),
       );
     }
+    unsavedDrafts.delete(threadKey);
   } catch {
-    // Quota or private-mode failures: the draft still lives in memory.
+    // Keep the reload guard until this draft is saved or cleared.
   }
 }
 

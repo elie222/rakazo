@@ -40,7 +40,7 @@ export function usePreloadRecoveryState<T>(key: string, initial: T) {
 
 const PRELOAD_RECOVERY_COOLDOWN_MS = 30_000;
 let reloading = false;
-let reloadOnce: () => boolean = () => false;
+let reloadOnce: (source: "chunk" | "update") => boolean = () => false;
 const untilReload = new Promise<never>(() => {});
 
 /**
@@ -50,8 +50,7 @@ const untilReload = new Promise<never>(() => {});
  */
 export function importChunk<T>(load: () => Promise<T>): Promise<T> {
   return load().catch((error: unknown) => {
-    // A chunk failure reloads even when no `vite:preloadError` announced it first.
-    if (reloading || (isChunkLoadError(error) && recoverChunk())) return untilReload;
+    if (reloading) return untilReload;
     throw error;
   });
 }
@@ -64,17 +63,23 @@ export function isChunkLoadMessage(message: string): boolean {
   return CHUNK_LOAD.test(message);
 }
 
-function recoverChunk(): boolean {
-  return !composerHoldsUnsavedWork() && reloadOnce();
-}
-
 function isChunkLoadError(error: unknown): boolean {
   return error instanceof Error && isChunkLoadMessage(error.message);
 }
 
 /** `React.lazy` for a named export, held pending like `importChunk` during recovery. */
 export function lazyComponent<Props>(load: () => Promise<ComponentType<Props>>) {
-  return lazy(() => importChunk(load).then((component) => ({ default: component })));
+  // Only lazy views need native recovery. Optional imports (charts, locale, monitoring)
+  // can handle rejection locally and may already have been superseded.
+  return lazy(() =>
+    importChunk(load).then(
+      (component) => ({ default: component }),
+      (error: unknown) => {
+        if (isChunkLoadError(error) && reloadOnce("chunk")) return untilReload;
+        throw error;
+      },
+    ),
+  );
 }
 
 type PreloadRecoveryWindow = Pick<
@@ -94,6 +99,7 @@ type PreloadRecoveryWindow = Pick<
 export function installPreloadRecovery(
   target: PreloadRecoveryWindow = window,
   getState: () => Record<string, unknown> = () => overlayState,
+  inCall: () => boolean = () => false,
 ): () => void {
   let storage: Storage;
   try {
@@ -103,8 +109,10 @@ export function installPreloadRecovery(
     return () => {};
   }
   restoredState = readPreloadRecoveryState(storage);
-  reloadOnce = () => {
+  reloadOnce = (source) => {
     if (reloading || !target.navigator.onLine) return false;
+    // Client updates apply their own policy for builds the server no longer accepts.
+    if (source === "chunk" && (inCall() || composerHoldsUnsavedWork())) return false;
     try {
       // Background tabs can freeze timers, so check elapsed time on each failure.
       const now = Date.now();
@@ -128,7 +136,7 @@ export function installPreloadRecovery(
     target.location.reload();
     return true;
   };
-  const onPreloadError = () => void recoverChunk();
+  const onPreloadError = () => void reloadOnce("chunk");
 
   target.addEventListener("vite:preloadError", onPreloadError);
   return () => {
@@ -152,5 +160,5 @@ export function recoveringByReload(): boolean {
  * the guard refused.
  */
 export function recoveryReload(): boolean {
-  return reloadOnce();
+  return reloadOnce("update");
 }
