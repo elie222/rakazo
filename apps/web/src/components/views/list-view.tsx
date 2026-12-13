@@ -1,4 +1,4 @@
-import { Trans } from "@lingui/react/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import type { CollectionField, CollectionRecord } from "@rakazo/contracts";
 import { Empty, EmptyContent, EmptyHeader, EmptyMedia, EmptyTitle } from "@rakazo/ui-web";
 import { List } from "lucide-react";
@@ -18,6 +18,7 @@ export function CollectionListView({
   filtered?: boolean;
   emptyAction?: ReactNode;
 }) {
+  const { t } = useLingui();
   const secondaryField = fields.find((f) => !f.primary && f.type !== "relation");
 
   if (records.length === 0) {
@@ -43,9 +44,9 @@ export function CollectionListView({
   return (
     <div className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card">
       {records.map((record) => {
-        const title = collectionRecordTitle(fields, record);
+        const title = collectionRecordTitle(fields, record, t`Untitled`);
         const secondary = secondaryField
-          ? formatFieldValue(secondaryField, record.values[secondaryField.id])
+          ? formatFieldValue(secondaryField, record.values[secondaryField.id], t`Yes`, t`No`)
           : "";
         return (
           <button
