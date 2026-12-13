@@ -399,7 +399,10 @@ export function createRepos(
     const visibleRows = spaceOwner
       ? spaceRows
       : spaceRows.filter(
-          (bot) => bot.access === "space" || bot.userId === actor.userId || bot.members.length > 0,
+          (bot) =>
+            botAccessOf(bot) === "space" ||
+            bot.userId === actor.userId ||
+            Boolean(bot.members?.length),
         );
     const rows = (
       await readWithViewerThreads(prisma, where, actor.userId, () => read(where), visibleRows)
