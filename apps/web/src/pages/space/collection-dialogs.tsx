@@ -130,6 +130,10 @@ export function CreateRecordDialog({
   const { t } = useLingui();
   const [values, setValues] = useState<Record<string, unknown>>({});
 
+  useEffect(() => {
+    if (!open) setValues({});
+  }, [open]);
+
   const save = useSave({
     save: async (_: undefined, client) => {
       await client.collections.records.save({
@@ -140,7 +144,6 @@ export function CreateRecordDialog({
     failed: t`Could not save record`,
     onSaved: () => {
       toast.success(t`Saved`);
-      setValues({});
       onOpenChange(false);
       onSaved();
     },
@@ -183,6 +186,38 @@ export function CreateRecordDialog({
         </form>
       </DialogContent>
     </Dialog>
+  );
+}
+
+/** Keeps the typed text, since the list drops a comma or space before the next item is typed. */
+function ListInput({
+  id,
+  value,
+  onChange,
+  required,
+}: {
+  id: string;
+  value: string[];
+  onChange: (value: string[]) => void;
+  required?: boolean;
+}) {
+  const [text, setText] = useState(value.join(", "));
+  return (
+    <Input
+      id={id}
+      type="text"
+      value={text}
+      onChange={(e) => {
+        setText(e.target.value);
+        onChange(
+          e.target.value
+            .split(",")
+            .map((item) => item.trim())
+            .filter(Boolean),
+        );
+      }}
+      required={required}
+    />
   );
 }
 
@@ -255,20 +290,7 @@ function RecordFieldEditor({
     return (
       <Field>
         <FieldLabel htmlFor={id}>{field.name}</FieldLabel>
-        <Input
-          id={id}
-          type="text"
-          value={selected.join(", ")}
-          onChange={(e) =>
-            onChange(
-              e.target.value
-                .split(",")
-                .map((item) => item.trim())
-                .filter(Boolean),
-            )
-          }
-          required={field.required}
-        />
+        <ListInput id={id} value={selected} onChange={onChange} required={field.required} />
       </Field>
     );
   }
@@ -364,7 +386,7 @@ export function RecordDetailSheet({
     },
   });
 
-  const title = collectionRecordTitle(collection.fields, record);
+  const title = collectionRecordTitle(collection.fields, record, t`Untitled`);
   const displayFields = collection.fields.filter((f) => f.type !== "relation");
   const relations = relationsQuery.data ?? [];
   const activities = activitiesQuery.data ?? [];
@@ -400,7 +422,7 @@ export function RecordDetailSheet({
             <div className="flex flex-col gap-5">
               <dl className="divide-y divide-border rounded-xl border border-border bg-card">
                 {displayFields.map((field) => {
-                  const formatted = formatFieldValue(field, record.values[field.id]);
+                  const formatted = formatFieldValue(field, record.values[field.id], t`Yes`, t`No`);
                   return (
                     <div
                       key={field.id}

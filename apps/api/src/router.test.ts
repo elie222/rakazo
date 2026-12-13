@@ -1373,7 +1373,13 @@ describe("memory documents", () => {
   const actor = { userId: "user-1", spaceId: "space-1", email: "user@rakazo.test" };
 
   function memoryClient(
-    doc: { id: string; path: string; scope: string; botId: string | null } | null,
+    doc: {
+      id: string;
+      path: string;
+      scope: string;
+      botId: string | null;
+      bot?: Record<string, unknown>;
+    } | null,
     session: typeof actor | null = actor,
     memberDoc: { id: string; path: string; botId: string } | null = null,
   ) {
@@ -1405,11 +1411,22 @@ describe("memory documents", () => {
       path: "projects/retired.md",
       scope: "bot",
       botId: "bot-1",
+      bot: {
+        id: "bot-1",
+        userId: "user-1",
+        conversationMode: "shared",
+        access: "space",
+        spaceRole: "editor",
+      },
     });
     await expect(client.memory.remove({ documentId: "doc-1" })).resolves.toEqual({ ok: true });
     expect(memoryDocument.findFirst).toHaveBeenCalledWith({
       where: { id: "doc-1", spaceId: "space-1" },
-      include: { bot: { select: { userId: true, conversationMode: true } } },
+      include: {
+        bot: {
+          select: { id: true, userId: true, conversationMode: true, access: true, spaceRole: true },
+        },
+      },
     });
     expect(memory.remove).toHaveBeenCalledWith(
       { id: "doc-1", scope: "bot", botId: "bot-1", path: "projects/retired.md" },

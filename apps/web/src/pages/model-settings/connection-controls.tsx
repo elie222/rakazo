@@ -12,11 +12,12 @@ import {
   Switch,
 } from "@rakazo/ui-web";
 import { Check, Copy } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { SubscriptionSignInSteps } from "../../components/models/SubscriptionSignInSteps";
 import { Notice } from "../../components/Notice";
 import { useCopyText } from "../../lib/copy-text";
 import { CompatibleKeyField } from "./compatible-key-field";
+import { ModelApiKeyAdvice } from "./ModelApiKeyAdvice";
 
 import type { ModelSettingsState } from "./use-model-settings";
 
@@ -113,6 +114,7 @@ export function ConnectionControls({
   | "zeroDataRetention"
 >) {
   const { t } = useLingui();
+  const adviceId = useId();
   const [commandCopied, copyCommand] = useCopyText();
   // Signed in with a subscription, a key is an alternative, so it stays folded until asked for.
   const [keyShownFor, setKeyShownFor] = useState<string | null>(null);
@@ -223,12 +225,17 @@ export function ConnectionControls({
               </FieldLabel>
               <Input
                 id="model-api-key"
+                aria-describedby={adviceId}
                 value={apiKey}
                 onChange={(event) => updateApiKey(event.target.value)}
                 placeholder={credential?.hasKey ? t`Paste a replacement key` : "sk-…"}
                 type="password"
                 autoComplete="new-password"
                 size="lg"
+              />
+              <ModelApiKeyAdvice
+                id={adviceId}
+                show={!subscriptionSignIn || Boolean(apiKey.trim())}
               />
             </Field>
           ) : null}
@@ -398,6 +405,7 @@ export function CompatibleKeyInput({
   updateApiKey,
 }: Pick<ModelSettingsState, "apiKey" | "credential" | "compatibleKeyRequired" | "updateApiKey">) {
   const { t } = useLingui();
+  const adviceId = useId();
   return (
     <div className="mt-5">
       <CompatibleKeyField
@@ -406,6 +414,7 @@ export function CompatibleKeyInput({
       >
         <Input
           aria-label={t`API key`}
+          aria-describedby={adviceId}
           value={apiKey}
           onChange={(event) => updateApiKey(event.target.value)}
           required={compatibleKeyRequired}
@@ -422,6 +431,7 @@ export function CompatibleKeyInput({
           className="mt-2 text-foreground"
         />
       </CompatibleKeyField>
+      <ModelApiKeyAdvice id={adviceId} show={compatibleKeyRequired || Boolean(apiKey.trim())} />
     </div>
   );
 }

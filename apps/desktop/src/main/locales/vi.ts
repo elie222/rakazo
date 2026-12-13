@@ -5,6 +5,7 @@ export const VI_MESSAGES: Record<string, string> = {
   "Revoke Local Computer Access": "Thu hồi quyền truy cập máy tính cục bộ",
   "Change Rakazo Server…": "Đổi máy chủ Rakazo…",
   "Switch Server": "Chuyển máy chủ",
+  "Open Server in New Window": "Mở máy chủ trong cửa sổ mới",
   "Add Server…": "Thêm máy chủ…",
   "Hide {name}": "Ẩn {name}",
   "Hide Others": "Ẩn ứng dụng khác",
@@ -184,6 +185,8 @@ export const VI_MESSAGES: Record<string, string> = {
     "Các dịch vụ Rakazo không khởi động. Xem kết quả bên dưới rồi thử lại.",
   "The stack started but the web app did not answer. Retry, and check the output below.":
     "Hệ thống đã khởi động nhưng ứng dụng web không phản hồi. Thử lại và xem kết quả bên dưới.",
+  "Check that the desktop stack’s .env file is readable and no larger than 4 MiB, then retry.":
+    "Kiểm tra xem có thể đọc tệp .env của máy chủ cục bộ trong ứng dụng máy tính và kích thước tệp không vượt quá 4 MiB, rồi thử lại.",
   "Could not prepare the local stack. Retry.": "Không chuẩn bị được máy chủ cục bộ. Thử lại.",
   "Could not stop the local stack. Check that Docker is running, then try again.":
     "Không dừng được máy chủ cục bộ. Kiểm tra Docker đang chạy rồi thử lại.",

@@ -360,13 +360,23 @@ describe("user device client", () => {
   });
 
   it("stops for good when the server revokes the device", async () => {
-    start();
+    const close = vi.fn(async () => {});
+    client = startUserDeviceClient({
+      serverUrl,
+      token,
+      root,
+      onRevoked: revoked,
+      authorize: async () => true,
+      screen: { observe: vi.fn(), act: vi.fn(), close },
+    });
     const ws = await connection();
     ws.send(JSON.stringify({ type: "revoked" }));
     await once(ws, "close");
     await new Promise((resolve) => setTimeout(resolve, 150));
     expect(revoked).toHaveBeenCalledTimes(1);
     expect(revoked).toHaveBeenCalledWith(undefined);
+    client.close();
+    expect(close).toHaveBeenCalledOnce();
     expect(upgrades).toHaveLength(1);
   });
 

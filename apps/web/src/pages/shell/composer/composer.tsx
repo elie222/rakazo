@@ -101,6 +101,7 @@ const ComposerBody = memo(function Composer({
   onSend,
   onStop,
   phoneCallsEnabled,
+  voiceCall,
   dictationTranscribe,
   replyTarget,
   replyQuotes,
@@ -146,6 +147,7 @@ const ComposerBody = memo(function Composer({
   ) => Promise<boolean>;
   onStop: () => Promise<void>;
   phoneCallsEnabled?: boolean;
+  voiceCall?: ComponentProps<typeof ComposerActions>["voiceCall"];
   /** Hold-to-talk falls back to the voice provider's transcription; undefined while unknown. */
   dictationTranscribe?: boolean;
   artifactTarget: ArtifactTarget;
@@ -255,21 +257,20 @@ const ComposerBody = memo(function Composer({
     onSlashAction,
   });
   const onCall = useCallSession() !== null;
-  // Dictation and a card's send tap ride the typed-message path: the words land in the draft and
-  // the normal send carries them, with its nonce, edit guards and recovery. Words added to a
-  // draft, a skill or attachments wait for the user to review and send; an armed reply or an
-  // open page is context and still sends.
-  function sendWords(text: string) {
+  const hasExtras = selectedSkill !== null || pendingAttachments.length > 0;
+  const hasDraft = draft.trim().length > 0 || hasExtras;
+  // Dictation and cards share draft recovery. Existing content needs review; reply and page context don't.
+  function sendWords(text: string, reviewRequired = false) {
     const reviewFirst =
-      compositionRef.current.text.trim().length > 0 ||
-      selectedSkill !== null ||
-      pendingAttachments.length > 0;
-    if (!appendDictation(text) || reviewFirst) return;
-    retryNonce.current = newClientId();
+      reviewRequired || compositionRef.current.text.trim().length > 0 || hasExtras;
+    if (!appendDictation(text)) return;
     queuedDictation.current = editRevision.current;
+    if (reviewFirst) return;
+    retryNonce.current = newClientId();
     setDictationSendDue(editRevision.current);
   }
   const talk = useHoldToTalk({
+    hasDraft,
     transcribe: dictationTranscribe,
     disabled: disabled || onCall || !phoneCallsEnabled,
     onText: sendWords,
@@ -335,7 +336,7 @@ const ComposerBody = memo(function Composer({
   // send waits one render for the state appendDictation just queued.
   // The due send holds the edit revision the dictation left.
   const [dictationSendDue, setDictationSendDue] = useState<number | null>(null);
-  // The same due revision for send(), which reads it after its own await.
+  // A failed send can recover both automatic and review-only dictation.
   const queuedDictation = useRef<number | null>(null);
   // A dictation that finishes while an earlier send is in flight waits for it;
   // any edit in the meantime cancels the automatic send. It runs after the
@@ -362,7 +363,7 @@ const ComposerBody = memo(function Composer({
   const dictateKey = useRef({ talk, available: false });
   dictateKey.current = {
     talk,
-    available: Boolean(phoneCallsEnabled) && !disabled && !onCall && draft.trim().length === 0,
+    available: Boolean(phoneCallsEnabled) && !disabled && !onCall,
   };
   useEventListener(window, "keydown", (event) => {
     if (event.repeat || event.altKey || event.shiftKey || event.key?.toLowerCase() !== "d") return;
@@ -425,8 +426,7 @@ const ComposerBody = memo(function Composer({
     onDropFiles: pickAttachments,
   });
   const quoted = Boolean(replyTarget && replyQuotes?.length);
-  const canSend =
-    draft.trim().length > 0 || selectedSkill !== null || pendingAttachments.length > 0 || quoted;
+  const canSend = hasDraft || quoted;
 
   function markEdited() {
     setLargePaste(null);
@@ -951,10 +951,11 @@ const ComposerBody = memo(function Composer({
           secondRow={grid.secondRow}
           talk={talk}
           running={running}
-          showTalk={Boolean(phoneCallsEnabled) && draft.trim().length === 0}
+          showTalk={Boolean(phoneCallsEnabled)}
+          voiceCall={!disabled && !canSend && !imeComposing ? voiceCall : undefined}
           talkDisabled={disabled || onCall}
           sendDisabled={sending || !canSend || disabled}
-          stopDisabled={sending}
+          sending={sending}
           sendColors={sendColors}
           modelPicker={modelPicker}
           onSend={() => void send()}

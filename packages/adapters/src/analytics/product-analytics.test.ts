@@ -1,4 +1,5 @@
 import { AnalyticsEvent, AnalyticsScreenInput } from "@rakazo/contracts";
+import { deferred } from "@rakazo/core/test-async";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createProductAnalytics } from "./product-analytics.js";
 
@@ -228,5 +229,35 @@ describe("content-free product analytics", () => {
     expect(
       AnalyticsEvent.safeParse({ name: "tool_connected", displayName: "Work Gmail" }).success,
     ).toBe(false);
+  });
+
+  it("waits for a second queued batch when multiple flushes overlap", async () => {
+    const first = deferred<Response>();
+    const second = deferred<Response>();
+    const fetch = vi
+      .fn<typeof globalThis.fetch>()
+      .mockReturnValueOnce(first.promise)
+      .mockReturnValueOnce(second.promise);
+    const analytics = createProductAnalytics(env, fetch)!;
+
+    analytics.capture("u1", { name: "signed_in" });
+    const flush1 = analytics.flush();
+    expect(fetch).toHaveBeenCalledTimes(1);
+
+    analytics.capture("u2", { name: "signed_in" });
+    const flush2 = analytics.flush();
+    let flush3Done = false;
+    const flush3 = analytics.flush().then(() => {
+      flush3Done = true;
+    });
+
+    first.resolve(new Response(null, { status: 200 }));
+    await flush1;
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+    expect(flush3Done).toBe(false);
+
+    second.resolve(new Response(null, { status: 200 }));
+    await Promise.all([flush2, flush3]);
+    expect(flush3Done).toBe(true);
   });
 });

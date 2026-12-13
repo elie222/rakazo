@@ -40,11 +40,11 @@ export function createProductAnalytics(
   const flush = async (): Promise<void> => {
     if (timer) clearTimeout(timer);
     timer = undefined;
-    if (sending) await sending;
+    while (sending) await sending;
     if (!pending.length) return;
     const batch = pending;
     pending = [];
-    sending = (async () => {
+    const current = (async () => {
       try {
         const response = await fetchImpl(endpoint, {
           method: "POST",
@@ -60,8 +60,12 @@ export function createProductAnalytics(
         getLogger().warn("Product analytics delivery failed.");
       }
     })();
-    await sending;
-    sending = undefined;
+    sending = current;
+    try {
+      await current;
+    } finally {
+      if (sending === current) sending = undefined;
+    }
   };
   const distinctId = (userId: string) =>
     `product:${createHmac("sha256", pseudonymSecret!).update(`user:${userId}`).digest("hex")}`;

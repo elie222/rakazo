@@ -10,6 +10,7 @@ const channels: [string, IpcChannel][] = Object.entries(ipcChannels);
 /** The preload of the window whose page may call: one for an app window, replaced or not. */
 const PRELOADS = {
   app: "preload/preload.cjs",
+  appOrBackground: "preload/preload.cjs",
   appOrReplaced: "preload/preload.cjs",
   setup: "preload/setup-preload.cjs",
   pageApp: "preload/page-app-preload.cjs",

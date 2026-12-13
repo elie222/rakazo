@@ -66,7 +66,7 @@ async function flushFocus() {
   await act(() => vi.advanceTimersByTimeAsync(50));
 }
 function render(bots: Bot[]) {
-  act(() => root.render(<IncomingCall bots={bots} onAnswered={vi.fn()} />));
+  act(() => root.render(<IncomingCall ready bots={bots} onAnswered={vi.fn()} />));
 }
 beforeEach(() => {
   vi.useFakeTimers();
@@ -213,7 +213,9 @@ it("hangs up an answer that lands after the call view is gone", async () => {
   vi.mocked(rpc.threads.endCall).mockResolvedValue({ ok: true });
   const onAnswered = vi.fn();
   act(() =>
-    root.render(<IncomingCall bots={[bot("call-1", start + 45_000)]} onAnswered={onAnswered} />),
+    root.render(
+      <IncomingCall ready bots={[bot("call-1", start + 45_000)]} onAnswered={onAnswered} />,
+    ),
   );
   act(() =>
     [...container.querySelectorAll("button")]
@@ -290,7 +292,9 @@ it("sends nothing for an answer that lands while the page reloads for another se
   vi.mocked(rpc.threads.answerCall).mockReturnValue(deliver.promise);
   const onAnswered = vi.fn();
   act(() =>
-    root.render(<IncomingCall bots={[bot("call-1", start + 45_000)]} onAnswered={onAnswered} />),
+    root.render(
+      <IncomingCall ready bots={[bot("call-1", start + 45_000)]} onAnswered={onAnswered} />,
+    ),
   );
   act(() =>
     [...container.querySelectorAll("button")]
@@ -318,7 +322,7 @@ it("hangs up an answer that lands while a lazy route hides the call view", async
   }
   const view = (loading: boolean) => (
     <Suspense fallback={null}>
-      <IncomingCall bots={[bot("call-1", start + 45_000)]} onAnswered={onAnswered} />
+      <IncomingCall ready bots={[bot("call-1", start + 45_000)]} onAnswered={onAnswered} />
       <Route loading={loading} />
     </Suspense>
   );

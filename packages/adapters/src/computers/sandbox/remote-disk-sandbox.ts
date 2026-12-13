@@ -8,6 +8,7 @@ import type {
   ControlLeaseRef,
   PortableFile,
   ProcessEvent,
+  SandboxDestroyOptions,
   SandboxProvider,
   ScreenRequest,
   WorkspaceDirectoryRequest,
@@ -459,10 +460,14 @@ export class RemoteDiskSandbox implements SandboxProvider {
     }
   }
 
+  async assertDestroyConnection(computer: ComputerRef, signal: AbortSignal) {
+    await this.inner.assertDestroyConnection?.(computer, signal);
+  }
+
   async destroy(
     computer: ComputerRef,
     context: AdapterContext,
-    options?: { discardUnsaved?: boolean },
+    options?: SandboxDestroyOptions,
   ): Promise<void> {
     const inGuest = canMountInGuest(computer.kind);
     const record = inGuest ? await this.home.loadDisk(computer.botId) : undefined;

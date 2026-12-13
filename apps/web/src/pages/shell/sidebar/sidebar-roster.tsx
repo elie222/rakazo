@@ -2,6 +2,7 @@ import { i18n } from "@lingui/core";
 import { plural, t } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { Bot, BotSection, Group, Me, Space, ThreadSnapshot } from "@rakazo/contracts";
+import { formatShortHistoryDate } from "@rakazo/core";
 import type { RosterDropAction, RosterDropTarget } from "@rakazo/core/bot-sections";
 import {
   BotAvatar,
@@ -701,7 +702,7 @@ export function formatRosterTime(isoDate?: string | null, now = new Date()): str
     if (dayDiff >= 2 && dayDiff < 7) {
       return d.toLocaleDateString(locale, { weekday: "short" });
     }
-    return d.toLocaleDateString(locale, { month: "short", day: "numeric" });
+    return formatShortHistoryDate(d, now, locale);
   } catch {
     return "";
   }

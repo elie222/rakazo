@@ -810,22 +810,22 @@ describe("run tool selection", () => {
     expect(disabled).toEqual(baseline.filter((name) => name !== "web_search"));
   });
 
-  it("offers group messaging to bots outside group threads", () => {
-    expect(toolNames("user")).toContain("handoff_to_bot");
-    for (const trigger of ["bot_message", "routine", "webhook", "follow_up"]) {
-      expect(toolNames(trigger)).toContain("handoff_to_bot");
-      expect(toolNames(trigger, "group-1")).toContain("handoff_to_bot");
-    }
-    expect(
+  it("offers group handoffs in a group, and outside one to a bot that is in a group", () => {
+    const outside = (trigger: string, hasGroups?: boolean) =>
       selectBuiltinToolsForRun({
         graphicalToolsAllowed: false,
         groupId: null,
-        trigger: "follow_up",
+        trigger,
         followUpFromUser: true,
         semanticMemoryEnabled: false,
         messagingChannelRun: false,
-      }).map((tool) => tool.name),
-    ).toContain("handoff_to_bot");
+        hasGroups,
+      }).map((tool) => tool.name);
+    for (const trigger of ["user", "bot_message", "routine", "webhook", "follow_up"]) {
+      expect(outside(trigger, true)).toContain("handoff_to_bot");
+      expect(outside(trigger)).not.toContain("handoff_to_bot");
+      expect(toolNames(trigger, "group-1")).toContain("handoff_to_bot");
+    }
     expect(toolNames("user", "group-1")).not.toContain("message_bot");
     expect(toolNames("user")).toContain("message_bot");
   });
@@ -1640,7 +1640,15 @@ describe("run notification preference", () => {
       },
       select: {
         bot: {
-          select: { id: true, name: true, color: true, avatarSet: true, notifyOnFinish: true },
+          select: {
+            id: true,
+            name: true,
+            color: true,
+            avatarSet: true,
+            notifyOnFinish: true,
+            userId: true,
+            access: true,
+          },
         },
         thread: { select: { groupId: true, externalConversationId: true, memberUserId: true } },
       },
@@ -5151,20 +5159,25 @@ describe("call_user availability", () => {
   const options = {
     graphicalToolsAllowed: false,
     groupId: null,
-    trigger: "user_message",
+    trigger: "user",
     semanticMemoryEnabled: false,
     messagingChannelRun: false,
     phoneCallsEnabled: true,
   };
   const offered = (patch = {}) =>
     selectBuiltinToolsForRun({ ...options, ...patch }).some((tool) => tool.name === "call_user");
-  it("requires the server flag and a private non-ticket turn", () => {
+  it("requires the server flag and a private owner-started turn", () => {
     expect(offered()).toBe(true);
     expect(offered({ phoneCallsEnabled: false })).toBe(false);
     expect(offered({ phoneCallsEnabled: undefined })).toBe(false);
     expect(offered({ groupId: "group-1" })).toBe(false);
     expect(offered({ messagingChannelRun: true })).toBe(false);
     expect(offered({ trigger: "tickets" })).toBe(false);
+    expect(offered({ trigger: "webhook" })).toBe(false);
+    expect(offered({ trigger: "bot_message" })).toBe(false);
+    expect(offered({ trigger: "routine" })).toBe(true);
+    expect(offered({ trigger: "follow_up", followUpFromUser: false })).toBe(false);
+    expect(offered({ trigger: "follow_up", followUpFromUser: true })).toBe(true);
     expect(offered({ voiceCall: true })).toBe(false);
   });
 });
