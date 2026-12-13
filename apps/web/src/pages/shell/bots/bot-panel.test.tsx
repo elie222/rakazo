@@ -121,6 +121,9 @@ vi.mock("@rakazo/ui-web", async (importOriginal) => {
     Command: ({ children }: { children: ReactNode }) => <div>{children}</div>,
     CommandList: ({ children }: { children: ReactNode }) => <div>{children}</div>,
     CommandEmpty: () => null,
+    Tooltip: ({ children }: { children: ReactNode }) => <>{children}</>,
+    TooltipTrigger: ({ render }: { render: ReactNode }) => render,
+    TooltipContent: () => null,
     CommandGroup: ({ children }: { children: ReactNode }) => <div>{children}</div>,
     CommandItem: ({
       value,
