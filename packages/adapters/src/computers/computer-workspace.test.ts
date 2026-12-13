@@ -614,32 +614,40 @@ describe("checkpointAndStopComputer", () => {
     };
   }
 
-  it("saves a healthy computer, then stops it as before", async () => {
-    const stop = vi.fn().mockResolvedValue(undefined);
-    const sandbox = { exportWorkspace: async function* () {}, stop };
-    const commit = vi.fn().mockResolvedValue("revision-1");
-    const updateMany = vi.fn().mockResolvedValue({ count: 1 });
-    const deps = {
-      sandbox,
-      home: { commit },
-      prisma: {
-        computer: {
-          updateMany,
-          findFirst: async () => ({ state: "running", restorePending: false, screenGeneration: 0 }),
+  it.each([undefined, "paused"])(
+    "records the stop outcome after saving a healthy computer (%s)",
+    async (outcome) => {
+      const stop = vi.fn().mockResolvedValue(outcome);
+      const sandbox = { exportWorkspace: async function* () {}, stop };
+      const commit = vi.fn().mockResolvedValue("revision-1");
+      const updateMany = vi.fn().mockResolvedValue({ count: 1 });
+      const deps = {
+        sandbox,
+        home: { commit },
+        prisma: {
+          computer: {
+            updateMany,
+            findFirst: async () => ({
+              state: "running",
+              restorePending: false,
+              screenGeneration: 0,
+            }),
+          },
         },
-      },
-    };
+      };
 
-    await checkpointAndStopComputer(deps as never, record, ref, context);
+      const reason = await checkpointAndStopComputer(deps as never, record, ref, context);
+      expect(reason).toBe(outcome === "paused" ? "gone" : "stopped");
 
-    expect(commit).toHaveBeenCalledOnce();
-    expect(updateMany).toHaveBeenCalledWith({
-      where: { id: "computer-1" },
-      data: { homeRevision: "revision-1", homeRevisionAt: expect.any(Date) },
-    });
-    expect(stop.mock.calls).toEqual([[ref, context]]);
-    expect(stop.mock.calls[0]).toHaveLength(2);
-  });
+      expect(commit).toHaveBeenCalledOnce();
+      expect(updateMany).toHaveBeenCalledWith({
+        where: { id: "computer-1" },
+        data: { homeRevision: "revision-1", homeRevisionAt: expect.any(Date) },
+      });
+      expect(stop.mock.calls).toEqual([[ref, context]]);
+      expect(stop.mock.calls[0]).toHaveLength(2);
+    },
+  );
 
   it.each([new SandboxDamagedError(), new SandboxPausedError("paused")])(
     "stops without a save for %s",

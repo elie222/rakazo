@@ -667,8 +667,8 @@ export async function checkpointAndStopComputer(
     paused = true;
   }
   onStop?.();
-  await deps.sandbox.stop(computer, context);
-  return paused ? "gone" : "stopped";
+  const result = await deps.sandbox.stop(computer, context);
+  return paused || result === "paused" ? "gone" : "stopped";
 }
 
 /** Writes one exported file; a streamed one goes to disk chunk by chunk. */

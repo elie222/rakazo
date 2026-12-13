@@ -776,7 +776,7 @@ export async function sleepComputerIfIdle(
     // it anyway, keeping its last good copy, rather than leave it running. Past its limit a
     // computer whose stop was refused is stopped the same way.
     try {
-      await stop(damaged);
+      if ((await stop(damaged)) === "paused") paused = true;
     } catch (error) {
       if (isSandboxGoneError(error) || paused || damaged || !limitReached || !cannotStop(error))
         throw error;
