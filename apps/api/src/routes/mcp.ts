@@ -110,7 +110,7 @@ export function mcpRoutes(ctx: RouterContext) {
       async (tx, decision) => {
         if (!decision.assign) throw new IsolationError();
         const [bot, server] = await Promise.all([
-          assertEditableBotInSpace(tx, actor, input.botId),
+          assertEditableBotInSpace(tx, actor, input.botId, { ignorePrivateMode: true }),
           tx.mcpServer.findFirst({
             where: { id: input.serverId, ...personalOrOrganizationItemIn(actor), enabled: true },
             select: { id: true },

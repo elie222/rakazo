@@ -69,13 +69,14 @@ export async function assertEditableBotInSpace(
   db: Pick<PrismaClient, "bot" | "spaceMember"> & Partial<Pick<PrismaClient, "botMember">>,
   actor: Pick<Actor, "spaceId" | "userId">,
   botId: string,
+  options?: Parameters<typeof assertCanChangeBot>[3],
 ): Promise<{ id: string }> {
   const bot = await db.bot.findFirst({
     where: { id: botId, spaceId: actor.spaceId },
     select: { id: true, userId: true, conversationMode: true, access: true, spaceRole: true },
   });
   if (!bot) throw new IsolationError();
-  await assertCanChangeBot(db, actor, bot);
+  await assertCanChangeBot(db, actor, bot, options);
   return { id: bot.id };
 }
 
