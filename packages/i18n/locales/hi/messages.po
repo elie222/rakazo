@@ -1539,6 +1539,10 @@ msgstr "दूसरी साइटें जोड़ें"
 msgid "Add passkey"
 msgstr "पासकी जोड़ें"
 
+#: apps/web/src/pages/shell/bots/bot-access-section.tsx
+msgid "Add person"
+msgstr "व्यक्ति जोड़ें"
+
 #: apps/mobile/app/(settings)/models.tsx
 #: apps/mobile/components/models/model-providers.tsx
 #: apps/web/src/pages/model-settings/providers-section.tsx
@@ -1583,6 +1587,10 @@ msgstr "स्किल जोड़ें"
 msgid "Add the OAuth client's authorization server."
 msgstr "OAuth क्लाइंट का प्राधिकरण सर्वर जोड़ें।"
 
+#: apps/web/src/pages/shell/composer/hold-to-talk.tsx
+msgid "Add to draft"
+msgstr "ड्राफ़्ट में जोड़ें"
+
 #: apps/web/src/components/teach/SkillDraftCard.tsx
 msgid "Add to routine"
 msgstr "रूटीन में जोड़ें"
@@ -1603,7 +1611,6 @@ msgid "Added"
 msgstr "जोड़ा गया"
 
 #: apps/mobile/app/(settings)/integrations.tsx
-#: apps/mobile/app/(settings)/plugin.tsx
 #: apps/mobile/app/(settings)/skills.tsx
 #: apps/mobile/components/integrations/integration-catalog-search.tsx
 #: apps/mobile/components/integrations/integration-plugins.tsx
@@ -1613,6 +1620,7 @@ msgid "Added"
 msgstr "जोड़ा गया"
 
 #: apps/web/src/components/integrations/plugin-marketplace.tsx
+#: apps/web/src/pages/plugins/parts.tsx
 msgid "Added: {name}"
 msgstr "जोड़ा गया: {name}"
 
@@ -1823,6 +1831,10 @@ msgstr "हर साइट की अनुमति दें"
 msgid "Allow in this space"
 msgstr "इस स्पेस में अनुमति दें"
 
+#: apps/web/src/lib/calls/dictation.ts
+msgid "Allow microphone access in your device or browser settings."
+msgstr "अपने डिवाइस या ब्राउज़र की सेटिंग्स में माइक्रोफ़ोन एक्सेस की अनुमति दें।"
+
 #: apps/mobile/lib/voice/voice-clip.ts
 msgid "Allow microphone access to call a bot."
 msgstr "बॉट को कॉल करने के लिए माइक्रोफ़ोन एक्सेस की अनुमति दें।"
@@ -1877,11 +1889,12 @@ msgstr "अनुमत डोमेन"
 msgid "Allowed domains"
 msgstr "अनुमत डोमेन"
 
-#: apps/mobile/components/thread/message-bubble.tsx
+#: apps/mobile/components/cards/SettledApprovalRow.tsx
 #: apps/web/src/components/messages/AskCard.tsx
 msgid "Allowed in this space"
 msgstr "इस स्पेस में अनुमत"
 
+#: apps/mobile/components/cards/SettledApprovalRow.tsx
 #: apps/mobile/components/thread/message-bubble.tsx
 #: apps/web/src/components/messages/AskCard.tsx
 msgid "Allowed once"
@@ -1931,7 +1944,7 @@ msgstr "इन टूल को हमेशा अनुमति दें"
 msgid "Always allow this tool"
 msgstr "इस टूल को हमेशा अनुमति दें"
 
-#: apps/mobile/components/thread/message-bubble.tsx
+#: apps/mobile/components/cards/SettledApprovalRow.tsx
 #: apps/web/src/components/messages/AskCard.tsx
 msgid "Always allowed"
 msgstr "हमेशा अनुमत"
@@ -2009,13 +2022,13 @@ msgctxt "incoming call"
 msgid "Answer"
 msgstr "कॉल उठाएँ"
 
-#: apps/mobile/components/thread/message-bubble.tsx
+#: apps/mobile/components/cards/SettledApprovalRow.tsx
 #: apps/web/src/components/messages/AskCard.tsx
 msgid "Answered"
 msgstr "उत्तर दिया गया"
 
+#: apps/mobile/components/cards/SettledApprovalRow.tsx
 #: apps/mobile/components/thread/ask-block.tsx
-#: apps/mobile/components/thread/message-bubble.tsx
 #: apps/web/src/components/messages/AskCard.tsx
 msgid "Answered: {answer}"
 msgstr "उत्तर: {answer}"
@@ -2177,7 +2190,7 @@ msgid "Approve this server to let your agent use its tools."
 msgstr "अपने एजेंट को इसके टूल उपयोग करने देने के लिए इस सर्वर को अनुमोदित करें।"
 
 #: apps/mobile/components/cards/OutgoingDraftCard.tsx
-#: apps/mobile/components/thread/message-bubble.tsx
+#: apps/mobile/components/cards/SettledApprovalRow.tsx
 #: apps/web/src/components/messages/AskCard.tsx
 #: apps/web/src/components/messages/OutgoingDraftCard.tsx
 #: apps/web/src/pages/bot-templates/SharedBotsPanel.tsx
@@ -2813,6 +2826,11 @@ msgstr "क्लाउड से ब्राउज़ कर रहा है"
 msgid "FrKJfi"
 msgstr "पेयर किए गए कंप्यूटर से ब्राउज़ कर रहा है"
 
+#: apps/mobile/app/(settings)/feedback/index.tsx
+#: apps/web/src/components/account/FeedbackDialog.tsx
+msgid "Bug"
+msgstr "बग"
+
 #: apps/mobile/components/cards/feedback-receipt-card.tsx
 #: apps/web/src/pages/shell/chat/message-view.tsx
 msgid "Bug report sent"
@@ -2862,7 +2880,6 @@ msgid "Calendar sign-in is temporarily unavailable."
 msgstr "कैलेंडर साइन-इन अभी उपलब्ध नहीं है।"
 
 #: apps/mobile/components/composer/thread-composer.tsx
-#: apps/web/src/pages/shell/chat/chat-header.tsx
 msgid "Call"
 msgstr "कॉल करें"
 
@@ -2930,6 +2947,14 @@ msgstr "कॉल, डिक्टेशन और ज़ोर से पढ़
 msgid "Camera"
 msgstr "कैमरा"
 
+#: apps/web/src/pages/shell/bots/bot-access-section.tsx
+msgid "Can edit"
+msgstr "संपादित कर सकते हैं"
+
+#: apps/web/src/pages/shell/bots/bot-access-section.tsx
+msgid "Can use"
+msgstr "उपयोग कर सकते हैं"
+
 #: apps/web/src/components/pages/SharePopover.tsx
 msgid "Can view without signing in"
 msgstr "साइन इन किए बिना देख सकते हैं"
@@ -2945,6 +2970,7 @@ msgid "Can't read images"
 msgstr "तस्वीरें नहीं पढ़ सकता"
 
 #: apps/mobile/app/_layout.tsx
+#: apps/mobile/app/(settings)/account.tsx
 #: apps/mobile/app/(settings)/ai-data-sharing.tsx
 #: apps/mobile/app/(settings)/archived-bots.tsx
 #: apps/mobile/app/(settings)/billing.tsx
@@ -3013,9 +3039,11 @@ msgstr "तस्वीरें नहीं पढ़ सकता"
 #: apps/mobile/lib/inbox/sections/confirm-delete-section.ts
 #: apps/mobile/lib/inbox/use-inbox-chat-actions.ts
 #: apps/mobile/lib/models/model-disconnect.ts
+#: apps/mobile/lib/pages/page-routine-action.tsx
 #: apps/mobile/lib/personal-calendar/device-calendar.ts
 #: apps/mobile/lib/thread/send/unsent-send-warning.ts
 #: apps/mobile/lib/thread/thread-voice.ts
+#: apps/web/src/components/account/FeedbackDialog.tsx
 #: apps/web/src/components/account/PasskeySettings.tsx
 #: apps/web/src/components/billing/SpendingLimitSettings.tsx
 #: apps/web/src/components/bot-templates/share-bot-template-dialog.tsx
@@ -3068,6 +3096,10 @@ msgstr "नया समूह रद्द करें"
 msgid "Cancel open invites"
 msgstr "खुले आमंत्रण रद्द करें"
 
+#: apps/mobile/app/pair.tsx
+msgid "Cancel pairing, finish your edits, then open the pairing link again."
+msgstr "पेयरिंग रद्द करें, अपने बदलाव पूरे करें, फिर पेयरिंग लिंक दोबारा खोलें।"
+
 #: apps/mobile/components/composer/reply-dismiss-button.ios.tsx
 #: apps/mobile/components/composer/reply-dismiss-button.tsx
 #: apps/web/src/pages/shell/chat/chat-context.tsx
@@ -3088,7 +3120,7 @@ msgstr "रद्द"
 msgid "Cancelled"
 msgstr "रद्द"
 
-#: apps/mobile/components/thread/message-bubble.tsx
+#: apps/mobile/components/cards/SettledApprovalRow.tsx
 #: apps/web/src/components/messages/AskCard.tsx
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Cancelled"
@@ -3439,6 +3471,10 @@ msgstr "फ़ोल्डर चुनें"
 msgid "Choose how to use Rakazo"
 msgstr "चुनें कि Rakazo का उपयोग कैसे करें"
 
+#: apps/web/src/components/computers/PhonePairingSettings.tsx
+msgid "Choose Same network to pair a phone on trusted Wi-Fi over plain HTTP."
+msgstr "भरोसेमंद Wi-Fi पर बिना एन्क्रिप्शन वाले HTTP से फ़ोन पेयर करने के लिए उसी नेटवर्क पर चुनें।"
+
 #: apps/mobile/lib/api/client-update.ts
 msgid "Choose where you installed Rakazo."
 msgstr "चुनें कि आपने Rakazo कहाँ से इंस्टॉल किया था।"
@@ -3746,7 +3782,7 @@ msgid "Comment on: {excerpt}"
 msgstr "इस पर टिप्पणी करें: {excerpt}"
 
 #: apps/mobile/app/page-review.tsx
-#: apps/web/src/components/pages/PageReviewHost.tsx
+#: apps/web/src/components/pages/PageReviewComments.tsx
 msgid "Comments"
 msgstr "टिप्पणियाँ"
 
@@ -3848,6 +3884,10 @@ msgstr "कंप्यूटर-उपयोग मॉडल…"
 #: apps/web/src/pages/settings/settings-nav.ts
 msgid "Computers"
 msgstr "कंप्यूटर"
+
+#: apps/web/src/pages/settings/settings-nav.ts
+msgid "Computers & phones"
+msgstr "कंप्यूटर और फ़ोन"
 
 #: apps/web/src/components/computers/ComputersUnavailableHint.tsx
 msgid "Computers are available. Reload or open a bot to continue."
@@ -4208,6 +4248,7 @@ msgstr "संदर्भ सहेजने और याद करने क�
 #: apps/mobile/components/integrations/mcp-oauth-client-group.tsx
 #: apps/mobile/components/integrations/mcp-oauth-client-setup.tsx
 #: apps/mobile/components/messages/code-copy-button.tsx
+#: apps/web/src/components/account/FeedbackDialog.tsx
 #: apps/web/src/components/BotEmailAddressField.tsx
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 #: apps/web/src/components/CopyButton.tsx
@@ -4936,6 +4977,10 @@ msgstr "कैलेंडर लोड नहीं हो सका।"
 msgid "Could not load chats"
 msgstr "चैट लोड नहीं हो सकीं"
 
+#: apps/web/src/components/pages/PageReviewComments.tsx
+msgid "Could not load comments. Try again."
+msgstr "टिप्पणियाँ लोड नहीं हो सकीं। फिर कोशिश करें।"
+
 #: packages/i18n/src/computer-usage.ts
 msgid "Could not load computer hours"
 msgstr "कंप्यूटर घंटे लोड नहीं हो सके"
@@ -5209,6 +5254,11 @@ msgstr "ट्रांसक्रिप्ट खुल नहीं सका
 msgid "Could not open this PDF."
 msgstr "यह PDF नहीं खोली जा सकी।"
 
+#: apps/mobile/lib/pages/page-routine-action.tsx
+#: apps/web/src/components/pages/use-page-routine-action.tsx
+msgid "Could not open this routine"
+msgstr "यह रूटीन नहीं खुल सका"
+
 #: apps/mobile/lib/devices/paired-phone.ts
 msgid "Could not pair this phone"
 msgstr "इस फ़ोन को पेयर नहीं किया जा सका"
@@ -5423,6 +5473,8 @@ msgid "Could not revoke phone"
 msgstr "फ़ोन की पेयरिंग रद्द नहीं हो सकी"
 
 #: apps/mobile/app/routine.tsx
+#: apps/mobile/lib/pages/page-routine-action.tsx
+#: apps/web/src/components/pages/use-page-routine-action.tsx
 #: apps/web/src/pages/shell/use-routine-editor.ts
 msgid "Could not run routine"
 msgstr "रूटीन चलाया नहीं जा सका"
@@ -5602,6 +5654,11 @@ msgstr "भेजा नहीं जा सका"
 #: apps/mobile/components/vault/vault-item-editor.tsx
 msgid "Could not send answer"
 msgstr "जवाब नहीं भेजा जा सका"
+
+#: apps/mobile/app/(settings)/feedback/index.tsx
+#: apps/web/src/components/account/FeedbackDialog.tsx
+msgid "Could not send feedback"
+msgstr "फ़ीडबैक नहीं भेजा जा सका"
 
 #: apps/mobile/app/mail/index.tsx
 msgid "Could not send reply"
@@ -5791,6 +5848,10 @@ msgstr "फिर से कोशिश नहीं की जा सकी"
 msgid "Could not update"
 msgstr "अपडेट नहीं हो सका"
 
+#: apps/web/src/pages/shell/bots/bot-access-section.tsx
+msgid "Could not update access"
+msgstr "पहुँच अपडेट नहीं हो सकी"
+
 #: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 msgid "Could not update allowed domains"
@@ -5851,6 +5912,7 @@ msgstr "सूचनाएँ अपडेट नहीं हो सकीं"
 msgid "Could not update phone access"
 msgstr "फ़ोन की पहुँच अपडेट नहीं हो सकी"
 
+#: apps/web/src/components/pages/PageViewHost.tsx
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Could not update pin"
 msgstr "पिन की स्थिति अपडेट नहीं हो सकी"
@@ -5886,6 +5948,11 @@ msgstr "स्थानीय CLI की पुष्टि नहीं हो 
 #: apps/web/src/pages/settings/AppIconPicker.tsx
 msgid "Couldn't change the app icon"
 msgstr "ऐप आइकन नहीं बदला जा सका"
+
+#: apps/mobile/lib/pages/page-routine-action.tsx
+#: apps/web/src/components/pages/use-page-routine-action.tsx
+msgid "Couldn’t confirm the routine started"
+msgstr "रूटीन शुरू होने की पुष्टि नहीं हो सकी"
 
 #: apps/web/src/components/messages/OutgoingDraftCard.tsx
 msgid "Couldn’t copy the draft"
@@ -6141,7 +6208,7 @@ msgstr "स्पेस बनाएं"
 msgid "Create your account"
 msgstr "अपना खाता बनाएं"
 
-#: apps/mobile/components/thread/message-bubble.tsx
+#: apps/mobile/components/cards/SettledApprovalRow.tsx
 #: apps/web/src/components/messages/AskCard.tsx
 msgid "Created"
 msgstr "बनाया गया"
@@ -6641,7 +6708,7 @@ msgstr "डिलीट किया जा रहा है…"
 msgid "Deletion code"
 msgstr "हटाने का कोड"
 
-#: apps/mobile/components/thread/message-bubble.tsx
+#: apps/mobile/components/cards/SettledApprovalRow.tsx
 #: apps/web/src/components/messages/AskCard.tsx
 msgid "Denied"
 msgstr "अस्वीकृत"
@@ -6679,6 +6746,7 @@ msgid "Desktop update"
 msgstr "डेस्कटॉप अपडेट"
 
 #: apps/mobile/components/thread/thread-error-notice.tsx
+#: apps/web/src/components/messages/AskCard.tsx
 #: apps/web/src/pages/routines/RoutineRunHistory.tsx
 #: apps/web/src/pages/shell/composer/composer-error.tsx
 msgid "Details"
@@ -6987,6 +7055,7 @@ msgid "Download CSV"
 msgstr "CSV डाउनलोड करें"
 
 #: apps/web/src/components/pages/DownloadPdfButton.tsx
+#: apps/web/src/components/pages/PageView.tsx
 msgid "Download PDF"
 msgstr "PDF डाउनलोड करें"
 
@@ -7154,6 +7223,11 @@ msgstr "ईमेल भेज दिया गया"
 #: apps/web/src/pages/auth/PasswordResetUnavailable.tsx
 msgid "Email setup guide"
 msgstr "ईमेल सेटअप गाइड"
+
+#: apps/mobile/app/(settings)/account.tsx
+#: apps/web/src/components/account/FeedbackDialog.tsx
+msgid "Email us"
+msgstr "हमें ईमेल करें"
 
 #: packages/i18n/src/user-error.ts
 msgid "Email verification required"
@@ -7407,6 +7481,10 @@ msgstr "यहाँ हर कोई इस स्पेस की चैट, �
 msgid "Everyone in {organizationName} Organization"
 msgstr "{organizationName} संगठन में सभी"
 
+#: apps/web/src/pages/shell/bots/bot-access-section.tsx
+msgid "Everyone in Space"
+msgstr "कार्यस्थान में सभी"
+
 #: apps/mobile/app/(settings)/messaging.tsx
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 msgid "Everyone in this bot's space can read the chats it gets from {app}."
@@ -7448,6 +7526,7 @@ msgid "expired"
 msgstr "समाप्त"
 
 #: apps/mobile/components/cards/OutgoingDraftCard.tsx
+#: apps/mobile/components/cards/SettledApprovalRow.tsx
 #: apps/mobile/components/cards/ToolQuestionCard.tsx
 #: apps/mobile/components/thread/message-bubble.tsx
 #: apps/web/src/components/messages/AskCard.tsx
@@ -7575,6 +7654,11 @@ msgstr "रोकने में विफल"
 #: apps/web/src/lib/platform/browser-notifications.ts
 msgid "Failed."
 msgstr "विफल।"
+
+#: apps/mobile/app/(settings)/feedback/index.tsx
+#: apps/web/src/components/account/FeedbackDialog.tsx
+msgid "Feedback"
+msgstr "फ़ीडबैक"
 
 #: apps/mobile/components/cards/feedback-receipt-card.tsx
 #: apps/web/src/pages/shell/chat/message-view.tsx
@@ -8140,6 +8224,10 @@ msgid "High"
 msgstr "उच्च"
 
 #: apps/web/src/pages/shell/composer/hold-to-talk.tsx
+msgid "Hold to add to your draft"
+msgstr "अपने ड्राफ़्ट में जोड़ने के लिए दबाए रखें"
+
+#: apps/web/src/pages/shell/composer/hold-to-talk.tsx
 msgid "Hold to talk"
 msgstr "बोलने के लिए दबाए रखें"
 
@@ -8354,10 +8442,6 @@ msgstr "स्टॉक में"
 msgid "In the meeting"
 msgstr "मीटिंग में"
 
-#: apps/mobile/app/pair.tsx
-msgid "In the Rakazo desktop app, open Settings → Computers → Phone access to scan the QR code or paste a pairing link below."
-msgstr "Rakazo डेस्कटॉप ऐप में, QR कोड स्कैन करने या नीचे पेयरिंग लिंक पेस्ट करने के लिए सेटिंग्स → कंप्यूटर → फ़ोन की पहुँच खोलें।"
-
 #: apps/mobile/app/(settings)/plugin.tsx
 #: apps/web/src/components/integrations/plugin-marketplace.tsx
 msgid "In this bot"
@@ -8427,8 +8511,12 @@ msgid "Install {0}?"
 msgstr "{0} इंस्टॉल करें?"
 
 #: apps/web/src/components/pages/PageAppButton.tsx
-msgid "Install app"
-msgstr "ऐप इंस्टॉल करें"
+msgid "Install as app"
+msgstr "ऐप के रूप में इंस्टॉल करें"
+
+#: apps/web/src/components/pages/PageAppButton.tsx
+msgid "Install as desktop app"
+msgstr "डेस्कटॉप ऐप के रूप में इंस्टॉल करें"
 
 #: apps/mobile/app/(settings)/plugin.tsx
 #: apps/web/src/components/integrations/plugin-marketplace.tsx
@@ -9241,6 +9329,8 @@ msgstr "निजी बनाएँ"
 msgid "Make shared"
 msgstr "साझा बनाएँ"
 
+#: apps/mobile/app/(settings)/plugin.tsx
+#: apps/web/src/components/integrations/plugin-marketplace.tsx
 #: apps/web/src/pages/settings/BillingSettingsPanel.tsx
 msgid "Manage"
 msgstr "प्रबंधित करें"
@@ -9514,9 +9604,11 @@ msgstr "OpenClaw की सुविधाओं का ज़िक्र ह�
 msgid "Mentions: {mentions}"
 msgstr "ज़िक्र: {mentions}"
 
+#: apps/mobile/app/(settings)/feedback/index.tsx
 #: apps/mobile/components/cards/OutgoingDraftCard.tsx
 #: apps/mobile/components/thread/thread-pins.ts
 #: apps/mobile/lib/thread/thread-message-text.ts
+#: apps/web/src/components/account/FeedbackDialog.tsx
 #: apps/web/src/components/messages/OutgoingDraftCard.tsx
 #: apps/web/src/pages/shell/chat/chat-shared.ts
 #: apps/web/src/pages/shell/chat/message-pins.tsx
@@ -10224,7 +10316,11 @@ msgid "Next week"
 msgstr "अगले हफ़्ते"
 
 #: apps/mobile/app/collections/index.tsx
+#: apps/web/src/components/views/board-view.tsx
+#: apps/web/src/components/views/list-view.tsx
+#: apps/web/src/components/views/table-view.tsx
 #: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
+#: apps/web/src/pages/space/collection-dialogs.tsx
 msgid "No"
 msgstr "नहीं"
 
@@ -10820,6 +10916,10 @@ msgstr "हर महीने की 1 तारीख को {time} बजे"
 msgid "On the button"
 msgstr "बटन पर"
 
+#: apps/mobile/app/pair.tsx
+msgid "On your computer, open Settings → Computers & phones. Turn on Phone access and choose Pair phone. Scan the QR code with your camera or paste the link below."
+msgstr "अपने कंप्यूटर पर सेटिंग्स → कंप्यूटर और फ़ोन खोलें। फ़ोन की पहुँच चालू करें और फ़ोन पेयर करें चुनें। अपने कैमरे से QR कोड स्कैन करें या नीचे लिंक पेस्ट करें।"
+
 #: packages/i18n/src/cron.ts
 msgid "One-time"
 msgstr "एक बार"
@@ -10854,10 +10954,6 @@ msgstr "केवल वही कोड दर्ज करें जो {codeH
 msgid "Only enter a code {host} sent you."
 msgstr "केवल वही कोड दर्ज करें जो {host} ने आपको भेजा है।"
 
-#: apps/mobile/app/pair.tsx
-msgid "Only for Rakazo running locally on your computer. If you use a server, enter its address on the previous screen instead."
-msgstr "केवल आपके कंप्यूटर पर लोकल रूप से चल रहे Rakazo के लिए। अगर आप सर्वर का उपयोग करते हैं, तो उसके बजाय पिछली स्क्रीन पर उसका पता दर्ज करें।"
-
 #: apps/mobile/components/routines/routine-email-trigger.tsx
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Only me"
@@ -10885,10 +10981,6 @@ msgstr "केवल ये साइटें (वैकल्पिक)"
 #: apps/web/src/pages/shell/bots/agent-import-plan.tsx
 msgid "Only this bot"
 msgstr "केवल यह बॉट"
-
-#: apps/web/src/components/computers/PhonePairingSettings.tsx
-msgid "Only this computer can reach your local server."
-msgstr "सिर्फ़ यह कंप्यूटर आपके स्थानीय सर्वर से कनेक्ट हो सकता है।"
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Only when it contains"
@@ -10923,6 +11015,11 @@ msgstr "खोलें"
 msgid "Open {0}"
 msgstr "{0} खोलें"
 
+#. placeholder {0}: new URL(server).host
+#: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
+msgid "Open {0} in a new window"
+msgstr "{0} को नई विंडो में खोलें"
+
 #: apps/mobile/app/(settings)/messaging.tsx
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 msgid "Open {app}"
@@ -10944,15 +11041,20 @@ msgstr "{name} खोलें"
 msgid "Open {title}"
 msgstr "{title} खोलें"
 
-#: apps/web/src/components/pages/PageAppButton.tsx
-msgid "Open app"
-msgstr "ऐप खोलें"
+#: apps/mobile/app/(settings)/account.tsx
+#: apps/web/src/components/account/FeedbackDialog.tsx
+msgid "Open a GitHub issue"
+msgstr "GitHub इश्यू खोलें"
+
+#: apps/mobile/app/(settings)/account.tsx
+msgid "Open a GitHub issue or email {SUPPORT_EMAIL}."
+msgstr "GitHub इश्यू खोलें या {SUPPORT_EMAIL} पर ईमेल करें।"
 
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Open bot"
 msgstr "बॉट खोलें"
 
-#: apps/web/src/pages/shell/chat/chat-header.tsx
+#: apps/web/src/pages/shell/composer/composer-parts.tsx
 msgid "Open call"
 msgstr "कॉल खोलें"
 
@@ -10973,6 +11075,10 @@ msgstr "कंप्यूटर सेटिंग्स खोलें"
 #: apps/mobile/app/routine.tsx
 msgid "Open conversation"
 msgstr "बातचीत खोलें"
+
+#: apps/web/src/components/pages/PageAppButton.tsx
+msgid "Open desktop app"
+msgstr "डेस्कटॉप ऐप खोलें"
 
 #: apps/mobile/app/_layout.tsx
 #: apps/web/src/components/messages/markdown-link-prompt.tsx
@@ -10996,6 +11102,10 @@ msgstr "CRM में खोलें"
 #: apps/web/src/pages/shell/computers/computer-panel.tsx
 msgid "Open in full window"
 msgstr "पूरी विंडो में खोलें"
+
+#: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
+msgid "Open in new window"
+msgstr "नई विंडो में खोलें"
 
 #: apps/web/src/components/pages/SharePopover.tsx
 msgid "Open link"
@@ -11204,6 +11314,7 @@ msgstr "अपना आकार"
 #: apps/web/src/components/pages/SharePopover.tsx
 #: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 #: apps/web/src/components/spaces/SpaceMembersSettings.tsx
+#: apps/web/src/pages/shell/bots/bot-access-section.tsx
 #: apps/web/src/pages/space/board-views.tsx
 #: apps/web/src/pages/space/Board.tsx
 #: packages/i18n/src/identity-display.ts
@@ -11313,6 +11424,7 @@ msgid "Pair a phone"
 msgstr "फ़ोन पेयर करें"
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
+#: apps/web/src/pages/settings/settings-nav.ts
 msgid "Pair phone"
 msgstr "फ़ोन पेयर करें"
 
@@ -11323,6 +11435,7 @@ msgstr "पहले कंप्यूटर सेटिंग्स में
 #: apps/mobile/app/_layout.tsx
 #: apps/mobile/app/pair.tsx
 #: apps/mobile/app/server.tsx
+#: apps/mobile/app/sign-in.tsx
 msgid "Pair with computer"
 msgstr "कंप्यूटर से पेयर करें"
 
@@ -11337,6 +11450,10 @@ msgstr "पेयर किया गया फ़ोन"
 #: apps/mobile/lib/auth/phone-pairing.ts
 msgid "Pairing did not return a session"
 msgstr "पेयरिंग से कोई सेशन नहीं मिला"
+
+#: apps/mobile/app/pair.tsx
+msgid "Pairing is for Rakazo running on your computer. For a separate server, enter its address on the Server screen."
+msgstr "पेयरिंग आपके कंप्यूटर पर चल रहे Rakazo के लिए है। किसी अलग सर्वर के लिए, सर्वर स्क्रीन पर उसका पता डालें।"
 
 #: apps/mobile/app/pair.tsx
 msgid "Pairing link"
@@ -11503,6 +11620,7 @@ msgid "Phone"
 msgstr "फ़ोन"
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
+#: apps/web/src/pages/settings/settings-nav.ts
 msgid "Phone access"
 msgstr "फ़ोन की पहुँच"
 
@@ -11585,6 +11703,7 @@ msgid "Pin message"
 msgstr "संदेश पिन करें"
 
 #: apps/mobile/app/collections/index.tsx
+#: apps/web/src/components/pages/PageViewHost.tsx
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Pin to sidebar"
 msgstr "साइडबार में पिन करें"
@@ -12333,8 +12452,10 @@ msgstr "हटाएं"
 
 #. placeholder {0}: attachment.file.name
 #. placeholder {0}: device.name
-#. placeholder {0}: phone.name
+#. placeholder {0}: item.name
 #: apps/web/src/components/computers/ComputerDeviceSettings.tsx
+#: apps/web/src/pages/plugins/manage-view.tsx
+#: apps/web/src/pages/shell/bots/bot-access-section.tsx
 #: apps/web/src/pages/shell/composer/composer-parts.tsx
 msgid "Remove {0}"
 msgstr "{0} हटाएं"
@@ -12450,6 +12571,10 @@ msgstr "समाप्ति तिथि हटाएँ"
 #: apps/web/src/pages/space/KnowledgeSection.tsx
 msgid "Remove from every space?"
 msgstr "हर स्पेस से हटाएँ?"
+
+#: apps/web/src/pages/shell/bots/bot-access-section.tsx
+msgid "Remove from group chats to limit access."
+msgstr "पहुँच सीमित करने के लिए ग्रुप चैट से हटाएं।"
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Remove Git event"
@@ -12897,7 +13022,6 @@ msgid "Review {0}"
 msgstr "{0} की समीक्षा करें"
 
 #: apps/mobile/app/page.tsx
-#: apps/web/src/components/pages/PageViewHost.tsx
 msgid "Review page"
 msgstr "पेज की समीक्षा करें"
 
@@ -12938,6 +13062,11 @@ msgstr "रद्द किया गया"
 msgid "Right"
 msgstr "दाएँ"
 
+#. placeholder {0}: member.name
+#: apps/web/src/pages/shell/bots/bot-access-section.tsx
+msgid "Role for {0}"
+msgstr "{0} की भूमिका"
+
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
 msgid "Root filesystem"
 msgstr "रूट फ़ाइल सिस्टम"
@@ -12972,6 +13101,11 @@ msgstr "रूटीन \"{name}\" समाप्त हुआ"
 #: apps/mobile/app/routine.tsx
 msgid "Routine link is incomplete"
 msgstr "रूटीन लिंक अधूरा है"
+
+#: apps/mobile/lib/pages/page-routine-action.tsx
+#: apps/web/src/components/pages/use-page-routine-action.tsx
+msgid "Routine started"
+msgstr "रूटीन शुरू हो गया"
 
 #: apps/mobile/app/_layout.tsx
 #: apps/mobile/app/(settings)/agent-import.tsx
@@ -13016,9 +13150,16 @@ msgid "Run in the chat"
 msgstr "चैट में चलाएँ"
 
 #: apps/mobile/app/routine.tsx
+#: apps/mobile/lib/pages/page-routine-action.tsx
+#: apps/web/src/components/pages/use-page-routine-action.tsx
 #: apps/web/src/pages/routines/RoutineEditor.tsx
 msgid "Run now"
 msgstr "अभी चलाएँ"
+
+#: apps/mobile/lib/pages/page-routine-action.tsx
+#: apps/web/src/components/pages/use-page-routine-action.tsx
+msgid "Run this routine?"
+msgstr "यह रूटीन चलाएँ?"
 
 #: apps/web/src/pages/shell/use-routine-editor.ts
 msgid "Run time must be in the future."
@@ -13443,15 +13584,6 @@ msgstr "रन खोजें"
 msgid "Search skills"
 msgstr "स्किल खोजें"
 
-#. placeholder {0}: directorySearch.term
-#: apps/web/src/components/integrations/skills-dialog.tsx
-msgid "Search skills.sh for “{0}”"
-msgstr "skills.sh में “{0}” खोजें"
-
-#: apps/mobile/app/(settings)/skills.tsx
-msgid "Search skills.sh for “{query}”"
-msgstr "skills.sh में “{query}” खोजें"
-
 #: apps/mobile/app/(settings)/approval-rule-add.tsx
 #: apps/web/src/components/settings/ApprovalRulesSettings.tsx
 msgid "Search tools"
@@ -13537,6 +13669,10 @@ msgstr "टेक्स्ट चुनें"
 msgid "Selected"
 msgstr "चुनी गई"
 
+#: apps/web/src/pages/shell/bots/bot-access-section.tsx
+msgid "Selected people"
+msgstr "चुने हुए लोग"
+
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
 msgid "Self-hosted"
 msgstr "सेल्फ़-होस्टेड"
@@ -13545,12 +13681,14 @@ msgstr "सेल्फ़-होस्टेड"
 msgid "Self-hosting guide"
 msgstr "सेल्फ़-होस्टिंग गाइड"
 
+#: apps/mobile/app/(settings)/feedback/index.tsx
 #: apps/mobile/app/mail/index.tsx
 #: apps/mobile/components/cards/AskActions.tsx
 #: apps/mobile/components/cards/OutgoingDraftCard.tsx
 #: apps/mobile/components/cards/PhoneCallCard.tsx
 #: apps/mobile/components/composer/thread-composer.tsx
 #: apps/mobile/components/media/image-markup.tsx
+#: apps/web/src/components/account/FeedbackDialog.tsx
 #: apps/web/src/components/messages/AskCard.tsx
 #: apps/web/src/components/messages/OutgoingDraftCard.tsx
 #: apps/web/src/components/phone-calls/PhoneCallCard.tsx
@@ -13598,6 +13736,13 @@ msgstr "{name} को डेटा भेजें?"
 msgid "Send deletion code"
 msgstr "हटाने का कोड भेजें"
 
+#: apps/mobile/app/(settings)/_layout.tsx
+#: apps/mobile/app/(settings)/account.tsx
+#: apps/web/src/components/account/FeedbackDialog.tsx
+#: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
+msgid "Send feedback"
+msgstr "फ़ीडबैक भेजें"
+
 #: apps/mobile/app/(settings)/bot-templates/share.tsx
 #: apps/web/src/components/bot-templates/share-bot-template-dialog.tsx
 msgid "Send for review"
@@ -13633,7 +13778,9 @@ msgstr "Enter से भेजें"
 msgid "sender"
 msgstr "प्रेषक"
 
+#: apps/mobile/app/(settings)/feedback/index.tsx
 #: apps/mobile/components/thread/failed-send-bubble.tsx
+#: apps/web/src/components/account/FeedbackDialog.tsx
 #: apps/web/src/components/bot-templates/share-bot-template-dialog.tsx
 #: apps/web/src/components/messages/AskCard.tsx
 #: apps/web/src/components/messages/SecretAskCard.tsx
@@ -13820,6 +13967,7 @@ msgstr "आकार {number}"
 #: apps/mobile/app/pages.tsx
 #: apps/web/src/components/pages/PagesList.tsx
 #: apps/web/src/components/pages/SharePopover.tsx
+#: apps/web/src/pages/shell/bots/bot-access-section.tsx
 msgid "Share"
 msgstr "शेयर करें"
 
@@ -14422,6 +14570,10 @@ msgstr "स्पेस बन गया"
 msgid "Space limit reached"
 msgstr "कार्यस्थान की सीमा पूरी हो गई"
 
+#: apps/web/src/pages/shell/bots/bot-access-section.tsx
+msgid "Space members"
+msgstr "कार्यस्थान के सदस्य"
+
 #: apps/mobile/app/(settings)/_layout.tsx
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/pages/settings/settings-nav.ts
@@ -14539,6 +14691,10 @@ msgstr "कनेक्शन अपने MCP क्लाइंट से श�
 #: apps/mobile/app/paywall.tsx
 msgid "Start using Rakazo"
 msgstr "Rakazo का उपयोग शुरू करें"
+
+#: apps/web/src/pages/shell/composer/composer-parts.tsx
+msgid "Start voice chat"
+msgstr "आवाज़ चैट शुरू करें"
 
 #: apps/mobile/app/(settings)/billing.tsx
 #: apps/web/src/components/billing/ModelCredits.tsx
@@ -14791,6 +14947,10 @@ msgstr "{place} के समय पर स्विच करें?"
 msgid "Switch to {tierTargetName}?"
 msgstr "{tierTargetName} पर स्विच करें?"
 
+#: apps/web/src/pages/shell/bots/bot-access-section.tsx
+msgid "Switch to Own computer to limit access."
+msgstr "पहुँच सीमित करने के लिए अपना कंप्यूटर पर स्विच करें।"
+
 #: apps/mobile/app/(settings)/billing.tsx
 #: apps/web/src/components/billing/ModelCredits.tsx
 msgid "Switch to yearly"
@@ -14918,6 +15078,11 @@ msgstr "शुरुआती उपयोगकर्ता बनने के
 #: apps/mobile/app/paywall.tsx
 msgid "Thanks for being an early user. Running Rakazo in the cloud has real costs, so it's now paid. It's still free if you self-host."
 msgstr "शुरुआती उपयोगकर्ता बनने के लिए धन्यवाद। Rakazo को क्लाउड में चलाने का असली खर्च होता है, इसलिए अब यह पेड है। अगर आप सेल्फ़-होस्ट करते हैं तो यह अब भी मुफ़्त है।"
+
+#: apps/mobile/app/(settings)/feedback/index.tsx
+#: apps/web/src/components/account/FeedbackDialog.tsx
+msgid "Thanks for your feedback"
+msgstr "आपके फ़ीडबैक के लिए धन्यवाद"
 
 #: apps/mobile/components/bots/bot-email.tsx
 #: apps/web/src/components/BotEmailAddressField.tsx
@@ -15846,10 +16011,12 @@ msgstr "विश्वसनीय साइटें"
 #: apps/mobile/components/thread/failed-send-bubble.tsx
 #: apps/mobile/components/ui/app-error-boundary.tsx
 #: apps/mobile/lib/pages/page-load-failure.tsx
+#: apps/mobile/lib/pages/page-routine-action.tsx
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
 #: apps/web/src/components/pages/PageNotice.tsx
 #: apps/web/src/components/pages/PageReviewHost.tsx
 #: apps/web/src/components/pages/PagesList.tsx
+#: apps/web/src/components/pages/use-page-routine-action.tsx
 #: apps/web/src/pages/model-settings/compatible-model-fields.tsx
 #: apps/web/src/pages/onboarding/first-bot.tsx
 #: apps/web/src/pages/onboarding/model-step.tsx
@@ -15928,8 +16095,10 @@ msgstr "बंद करें"
 msgid "Turn on"
 msgstr "चालू करें"
 
+#: apps/mobile/app/(settings)/feedback/index.tsx
 #: apps/mobile/components/vault/vault-item-editor.tsx
 #: apps/mobile/components/vault/vault-item-sheet.tsx
+#: apps/web/src/components/account/FeedbackDialog.tsx
 #: apps/web/src/components/vault/VaultItemDetail.tsx
 #: apps/web/src/components/vault/VaultItemEditor.tsx
 msgid "Type"
@@ -16003,6 +16172,7 @@ msgid "Unpin"
 msgstr "पिन हटाएं"
 
 #: apps/mobile/app/collections/index.tsx
+#: apps/web/src/components/pages/PageViewHost.tsx
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Unpin from sidebar"
 msgstr "साइडबार से अनपिन करें"
@@ -16051,6 +16221,11 @@ msgid "until {end}"
 msgstr "{end} तक"
 
 #: apps/mobile/app/collections/index.tsx
+#: apps/web/src/components/views/board-view.tsx
+#: apps/web/src/components/views/calendar-view.tsx
+#: apps/web/src/components/views/list-view.tsx
+#: apps/web/src/components/views/table-view.tsx
+#: apps/web/src/pages/space/collection-dialogs.tsx
 msgid "Untitled"
 msgstr "बिना शीर्षक"
 
@@ -16245,6 +16420,11 @@ msgstr "2 से 64 अक्षर इस्तेमाल करें"
 #: apps/mobile/app/sign-in.tsx
 msgid "Use a custom server"
 msgstr "कस्टम सर्वर उपयोग करें"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/model-provider.ts
+msgid "Use a dedicated API key and set a spending limit with your provider if available."
+msgstr "एक अलग API कुंजी का उपयोग करें और अगर उपलब्ध हो तो अपने प्रोवाइडर के पास खर्च सीमा सेट करें।"
 
 #: apps/mobile/components/models/compatible-endpoint-form.tsx
 #: apps/web/src/pages/model-settings/compatible-model-fields.tsx
@@ -16547,6 +16727,10 @@ msgstr "आवाज़ सेटिंग्स में कनेक्टे
 msgid "Voice chat"
 msgstr "आवाज़ चैट"
 
+#: apps/web/src/components/call/IncomingCall.tsx
+msgid "Voice chat isn’t ready on this device."
+msgstr "इस डिवाइस पर आवाज़ चैट तैयार नहीं है।"
+
 #: apps/web/src/lib/calls/voice-consent.ts
 msgid "Voice data sharing was not allowed."
 msgstr "आवाज़ का डेटा साझा करने की अनुमति नहीं दी गई।"
@@ -16677,6 +16861,11 @@ msgstr "आप Rakazo से सबसे ज़्यादा किसमे�
 msgid "What do you want me on first?"
 msgstr "आप मुझसे सबसे पहले किस पर काम करवाना चाहते हैं?"
 
+#: apps/mobile/app/(settings)/feedback/index.tsx
+#: apps/web/src/components/account/FeedbackDialog.tsx
+msgid "What happened or what would you like to see?"
+msgstr "क्या हुआ, या आप क्या देखना चाहेंगे?"
+
 #: apps/web/src/pages/bot-templates/SharedBotsPanel.tsx
 msgid "What it adds"
 msgstr "यह क्या जोड़ता है"
@@ -16797,6 +16986,10 @@ msgstr "यह पेज कौन खोल सकता है"
 msgid "Who can start it"
 msgstr "कौन शुरू कर सकता है"
 
+#: apps/web/src/pages/shell/bots/bot-access-section.tsx
+msgid "Who can use"
+msgstr "कौन उपयोग कर सकता है"
+
 #: apps/mobile/app/page-share.tsx
 msgid "Who can view"
 msgstr "कौन देख सकता है"
@@ -16908,7 +17101,11 @@ msgid "Yearly −{percent}%"
 msgstr "वार्षिक −{percent}%"
 
 #: apps/mobile/app/collections/index.tsx
+#: apps/web/src/components/views/board-view.tsx
+#: apps/web/src/components/views/list-view.tsx
+#: apps/web/src/components/views/table-view.tsx
 #: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
+#: apps/web/src/pages/space/collection-dialogs.tsx
 msgid "Yes"
 msgstr "हाँ"
 
