@@ -25,6 +25,10 @@ export interface UnreferencedMachine {
   homeKey?: string;
 }
 
+/** A guest already asleep before teardown finished keeps its pending input cleanup. */
+// biome-ignore lint/suspicious/noConfusingVoidType: providers that complete teardown return Promise<void>.
+export type SandboxStopResult = void | "paused";
+
 export type SandboxDestroyOptions = {
   discardUnsaved?: boolean;
   /** Keep the computer's reference if the provider refuses removal. */
