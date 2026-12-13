@@ -28,6 +28,8 @@ describe("pageLinksAsTitles", () => {
       ),
     ).toBe("Use `[a](page:p1)` or ``[b](page:p2)``, see c.\n```md\n[d](page:p4)\n```\nand e ` f");
     expect(pageLinksAsTitles("```\n[open](page:p1)")).toBe("```\n[open](page:p1)");
+    expect(pageLinksAsTitles("[see `code](page:p1)`")).toBe("[see `code](page:p1)`");
+    expect(pageLinksAsTitles("[Fix `arr[0]` bug](page:p1)")).toBe("Fix `arr[0]` bug");
   });
 
   it("leaves tilde fences as written and keeps a backslash that escapes nothing", () => {

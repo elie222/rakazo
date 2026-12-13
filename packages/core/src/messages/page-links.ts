@@ -126,6 +126,12 @@ export function pageLinksAsTitles(
       if (next === "\\" && ESCAPABLE.test(text[end + 1] ?? "")) {
         title += text[end + 1];
         end += 2;
+      } else if (next === "`" && skips?.[end]) {
+        const skip = skips[end];
+        const span = text.slice(end, skip);
+        if (span.includes("\n")) break;
+        title += span;
+        end = skip;
       } else if (next === "]") {
         closed = true;
         break;
