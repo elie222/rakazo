@@ -15,7 +15,6 @@ import {
   flushPendingTools,
   flushProgress,
   publishMidTurnNarration,
-  publishNarrationBeforeAsk,
   showNarrationStatus,
   tryFlushPendingTools,
   withReplyToolOutcomes,
@@ -80,13 +79,12 @@ export async function onToolCalled(ctx: RunContext, event: RuntimeEvent<"tool">)
   // The call a paused turn resumes on already shows as a step in the reply it saved.
   if (!reply.toolCalls.some((call) => call.executionId === event.executionId))
     showToolStep(ctx, event);
-  // A handoff in a group ends the turn with no reply of its own, so the stage's result is
-  // posted now, where the next member reads it.
-  const handsOffStage = event.name === "handoff_to_bot" && Boolean(thread.groupId);
-  if (handsOffStage) await publishNarrationBeforeAsk(ctx);
-  // Text before ask_user stays pending: the run pauses next, and the question needs it.
+  // Text before ask_user stays pending: the run pauses next, and the question needs it. So does
+  // text before a group handoff, which the handoff posts (see handoff_to_bot).
   const heldNote =
-    handsOffStage || event.name === "message_user" || event.name === "ask_user"
+    event.name === "message_user" ||
+    event.name === "ask_user" ||
+    (event.name === "handoff_to_bot" && thread.groupId)
       ? undefined
       : await publishMidTurnNarration(ctx);
   // A step without a note of its own replaces the earlier one in the live view, so its status
