@@ -358,6 +358,26 @@ it("marks the next opened conversation read while the last one's read receipt is
   ]);
 });
 
+it("sends Mark as unread only after the opened conversation's read receipt is answered", async () => {
+  const receipt = deferred<void>();
+  api.mail.threads.mockResolvedValue({ threads: [{ ...first, unread: true }, second] });
+  stateChangesWaitFor(receipt);
+  await renderMail();
+  await openConversation(first.subject);
+  api.mail.setThreadState.mockResolvedValue(undefined);
+
+  await click(() => container.querySelector('main button[aria-label="Mark as unread"]'));
+  await settle();
+  expect(stateChangesSent()).toHaveLength(1);
+
+  await act(async () => receipt.resolve());
+  await settle();
+  expect(stateChangesSent()).toEqual([
+    expect.objectContaining({ threadId: first.id, read: true }),
+    expect.objectContaining({ threadId: first.id, read: false }),
+  ]);
+});
+
 it("holds the list's archive buttons while an archive saves, so a click in between is not dropped", async () => {
   const saving = deferred<void>();
   stateChangesWaitFor(saving);

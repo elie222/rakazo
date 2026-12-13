@@ -227,8 +227,14 @@ export function MailPage() {
   };
   // Reading and archiving save apart, so an archive is not dropped while opening a conversation
   // still marks it read.
+  // Read receipts sent on opening and not yet answered, which a read toggle must land after so
+  // an outstanding receipt cannot undo a "Mark as unread".
+  const openReadsSent = useRef<Promise<unknown>>(Promise.resolve());
   const readSave = useSave({
-    save: (input: ThreadStateInput, client) => client.mail.setThreadState(input),
+    save: async (input: ThreadStateInput, client) => {
+      await openReadsSent.current;
+      return client.mail.setThreadState(input);
+    },
     failed: t`Couldn't update conversation`,
     onSaved: () => invalidateMail(),
   });
@@ -280,7 +286,7 @@ export function MailPage() {
   // Opening sends its read receipt apart from the read toggle, which drops a press while it
   // saves, so opening the next conversation before this one is saved still marks that one read.
   const markOpenedRead = (summary: MailThreadSummaryDto) => {
-    void queries.mail.setThreadState
+    const sent = queries.mail.setThreadState
       .call({
         mailboxId: summary.mailboxId,
         threadId: summary.id,
@@ -290,6 +296,7 @@ export function MailPage() {
       .then(invalidateMail, (error: unknown) =>
         toast.error(errorText(error, t`Couldn't update conversation`)),
       );
+    openReadsSent.current = Promise.all([openReadsSent.current, sent]);
   };
 
   const selectThread = (summary: MailThreadSummaryDto) => {
