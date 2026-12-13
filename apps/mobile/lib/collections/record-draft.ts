@@ -32,7 +32,7 @@ function isFreeformMultiSelect(field: CollectionField): boolean {
 export function recordDateDay(raw: string): string {
   if (isValidCalendarDay(raw)) return raw.trim();
   const parsed = new Date(raw);
-  return Number.isNaN(parsed.getTime()) ? raw : dayOfLocalDate(parsed);
+  return Number.isNaN(parsed.getTime()) ? raw.slice(0, 10) : dayOfLocalDate(parsed);
 }
 
 /** Initializes a record draft from an existing record (keeping numbers and free-form lists as editable text). */

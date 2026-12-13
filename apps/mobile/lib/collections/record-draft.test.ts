@@ -63,6 +63,9 @@ describe("record draft", () => {
     const draft = createRecordDraft(fields, { due: "2026-12-01T20:00:00.000Z" });
     vi.unstubAllEnvs();
     expect(draft.values.due).toBe("2026-12-02");
+    expect(createRecordDraft(fields, { due: "2026-12-01T20:00:00Z[UTC]" }).values.due).toBe(
+      "2026-12-01",
+    );
   });
 
   it("toggles multi-select option IDs without splitting IDs that contain commas", () => {
