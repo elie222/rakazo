@@ -464,8 +464,9 @@ export function writeComposerDraft(
   bindings?: readonly ComposerMentionBinding[],
   editing?: Draft,
 ): void {
-  pendingSubmissions.delete(threadKey);
   if (!threadKey || chatWasDeleted(threadKey)) return;
+  const pending = pendingSubmissions.get(threadKey);
+  pendingSubmissions.delete(threadKey);
   if (!storage && !draft) {
     unsavedDrafts.delete(threadKey);
     return;
@@ -502,6 +503,14 @@ export function writeComposerDraft(
     // Removing stale metadata may fail after the text itself was saved or cleared.
     if (textWritten && !draft) {
       unsavedDrafts.delete(threadKey);
+    } else if (
+      pending &&
+      !pending.memory &&
+      stored === savedDraftOf(pending) &&
+      bindingRecord === pending.bindingRecord
+    ) {
+      // The composer clears optimistically, but the previous send still owns this saved revision.
+      memory.superseded = { text: stored, bindingRecord };
     } else if (stored === draft && (textWritten || !bindingRecord || unchanged)) {
       memory.superseded = { text: stored, bindingRecord };
     } else if (

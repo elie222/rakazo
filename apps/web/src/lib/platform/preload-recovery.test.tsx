@@ -317,13 +317,17 @@ describe("preload recovery", () => {
   });
 
   it.each([29_999, 30_000])(
-    "counts the old build's cooldown from startup on first failure after %i ms",
+    "counts the cooldown from startup after a slow reload on first failure after %i ms",
     (delay) => {
       const now = vi.spyOn(Date, "now").mockReturnValue(100_000);
       try {
-        const store = new Map([["rk:preload-recovery", "1"]]);
+        const store = new Map<string, string>();
         createTarget(store);
-        now.mockReturnValue(100_000 + delay);
+        expect(recoveryReload()).toBe(true);
+        uninstalls.pop()?.();
+        now.mockReturnValue(160_000);
+        createTarget(store);
+        now.mockReturnValue(160_000 + delay);
         expect(recoveryReload()).toBe(delay === 30_000);
       } finally {
         now.mockRestore();

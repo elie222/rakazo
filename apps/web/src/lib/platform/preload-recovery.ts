@@ -94,7 +94,7 @@ export function installPreloadRecovery(
   let storage: Storage;
   try {
     storage = target.sessionStorage;
-    // compat-shim(after v0.28.1): the old tab wrote a flag just before this page loaded.
+    // Start the cooldown on arrival. Navigation itself can take longer than the cooldown.
     if (storage.getItem(PRELOAD_RECOVERY_KEY) === "1")
       storage.setItem(PRELOAD_RECOVERY_KEY, String(Date.now()));
   } catch {
@@ -115,7 +115,7 @@ export function installPreloadRecovery(
         if (last > now) storage.setItem(PRELOAD_RECOVERY_KEY, String(now));
         return false;
       }
-      storage.setItem(PRELOAD_RECOVERY_KEY, String(now));
+      storage.setItem(PRELOAD_RECOVERY_KEY, "1");
     } catch {
       // Without a persistent loop guard, leave the failure to the app.
       return false;

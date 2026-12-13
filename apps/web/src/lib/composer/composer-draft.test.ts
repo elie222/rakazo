@@ -82,6 +82,26 @@ describe("composer drafts", () => {
     expect(readComposerDraft("bot:1", null)).toBe("hi");
     writeComposerDraft("bot:1", "", null);
   });
+  it("retires the sent draft when typing the next message during a send exceeds quota", () => {
+    const storage = memoryStorage();
+    vi.stubGlobal("localStorage", storage);
+    try {
+      const first = beginComposerDraftSubmission("thread", "one");
+      storage.setItem = () => {
+        throw new Error("full");
+      };
+      writeComposerDraft("thread", "two", storage, [], { text: "", bindings: [] });
+      settleComposerDraftSubmission("thread", first, true);
+      expect(readComposerDraft("thread")).toBe("two");
+      const second = beginComposerDraftSubmission("thread", "two");
+      settleComposerDraftSubmission("thread", second, true);
+      expect(readComposerDraft("thread")).toBe("");
+    } finally {
+      clearComposerDrafts();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("keeps mention identities across a failed save, rejected send and reopen", () => {
     const storage = memoryStorage();
     vi.stubGlobal("localStorage", storage);
