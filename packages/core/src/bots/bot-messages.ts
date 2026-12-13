@@ -144,7 +144,7 @@ export function addressedBots<T extends BotAddress>(
     const shown = withoutMarkdownCode(original)
       .replace(/<!--[\s\S]*?(?:-->|$)/g, blank)
       .replace(
-        /\]\([^)\n]*\)|<[a-z][a-z0-9+.-]{0,31}:[^>\s]*>|\b[a-z][a-z0-9+.-]{0,31}:\/\/\S+/gi,
+        /\]\([^()\n]*\)|<[a-z][a-z0-9+.-]{0,31}:[^>\s]*>|\b[a-z][a-z0-9+.-]{0,31}:\/\/\S+/gi,
         blank,
       )
       .split("\n");

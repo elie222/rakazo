@@ -70,9 +70,15 @@ function harness(
       ),
     },
     // What the run itself posted: its handoffs, for the after-reply wake.
-    message: { findMany: vi.fn(async (_args: unknown) => [] as unknown[]) },
+    message: {
+      findMany: vi.fn(async (_args: unknown) => [] as unknown[]),
+      findFirst: vi.fn(async (_args: unknown) => null as unknown),
+    },
     // The message the run answers, whose mentions a reply only copies.
-    run: { findUnique: vi.fn(async (_args: unknown) => null as unknown) },
+    run: {
+      findUnique: vi.fn(async (_args: unknown) => null as unknown),
+      count: vi.fn(async (_args: unknown) => 0),
+    },
   } as unknown as PrismaClient;
   return {
     deps: {
@@ -359,6 +365,19 @@ describe("a group reply that addresses members", () => {
       ),
     ).resolves.toEqual([]);
     expect(runCreate).not.toHaveBeenCalled();
+  });
+
+  it("stops once the group turn has started its most bot turns", async () => {
+    const { deps, runCreate } = harness([{ kind: "text", text: "user request" }]);
+    (deps.prisma.run.count as ReturnType<typeof vi.fn>).mockResolvedValue(BOT_MESSAGE_MAX_HOPS - 1);
+
+    await expect(
+      handoffToAddressedMembers(deps as never, run, "group-1", reply("@BOT-B and @BOT-C, go.")),
+    ).resolves.toMatchObject([
+      { ok: true, botId: "bot-b" },
+      { error: "this group turn has started its most bot turns" },
+    ]);
+    expect(runCreate).toHaveBeenCalledTimes(1);
   });
 
   it("starts nothing once the reply has been cleared from the chat", async () => {

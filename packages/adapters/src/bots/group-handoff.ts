@@ -1,6 +1,7 @@
 import { MessageBlock } from "@rakazo/contracts";
 import {
   addressedBots,
+  BOT_MESSAGE_MAX_HOPS,
   BOT_MESSAGE_MAX_LENGTH,
   BOT_MESSAGE_TOO_LONG,
   botMessageContext,
@@ -311,27 +312,47 @@ export async function handoffToAddressedMembers(
     select: { bot: { select: { id: true, name: true } } },
   });
   const woken = new Set(handoffs.map((handoff) => handoff.toBotId));
-  const results = [];
-  for (const addressed of addressedBots(
+  const recipients = addressedBots(
     texts,
     members.map((member) => member.bot),
-  )) {
-    if (addressed.bot.id === run.botId || woken.has(addressed.bot.id)) continue;
+  ).filter((addressed) => addressed.bot.id !== run.botId && !woken.has(addressed.bot.id));
+  if (!recipients.length) return [];
+  // The hop limit bounds one chain; this bounds them all, since each reply can wake several.
+  const lastPerson = await deps.prisma.message.findFirst({
+    where: { threadId: run.threadId, role: "user" },
+    orderBy: { createdAt: "desc" },
+    select: { createdAt: true },
+  });
+  let started = await deps.prisma.run.count({
+    where: {
+      threadId: run.threadId,
+      trigger: "follow_up",
+      ...(lastPerson ? { createdAt: { gt: lastPerson.createdAt } } : {}),
+    },
+  });
+  const results = [];
+  for (const addressed of recipients) {
+    if (started >= BOT_MESSAGE_MAX_HOPS) {
+      results.push({ error: "this group turn has started its most bot turns" } as const);
+      break;
+    }
     // Nobody is left to retry a handoff that follows a finished reply; its delivery key makes a
-    // second attempt safe.
-    results.push(
-      await withTransactionRetry(() =>
-        handoffToGroupBot(deps, run, groupId, {
-          bot_id: addressed.bot.id,
-          message:
-            addressed.text.length > BOT_MESSAGE_MAX_LENGTH
-              ? // A paragraph's request tends to close it, so a long one keeps its end.
-                `…${addressed.text.slice(-(BOT_MESSAGE_MAX_LENGTH - 1))}`
-              : addressed.text,
-          afterReply: { messageId: anchor },
-        }),
-      ),
-    );
+    // second attempt safe. One recipient's failure does not cost the others theirs.
+    const result = await withTransactionRetry(() =>
+      handoffToGroupBot(deps, run, groupId, {
+        bot_id: addressed.bot.id,
+        message:
+          addressed.text.length > BOT_MESSAGE_MAX_LENGTH
+            ? // A paragraph's request tends to close it, so a long one keeps its end.
+              `…${addressed.text.slice(-(BOT_MESSAGE_MAX_LENGTH - 1))}`
+            : addressed.text,
+        afterReply: { messageId: anchor },
+      }),
+    ).catch((error: unknown) => ({
+      error: error instanceof Error ? error.message : String(error),
+    }));
+    if ("ok" in result) started++;
+    results.push(result);
   }
   return results;
 }
