@@ -207,6 +207,7 @@ export function SettingsOverlays({
           email={user?.email}
           section={overlay.section}
           initialModelProvider={overlay.provider}
+          onClearInitialModelProvider={() => setOverlay({ ...overlay, provider: null })}
           onSectionChange={(section) => setOverlay({ ...overlay, section, provider: null })}
           billingEnabled={bootstrapMe?.billingEnabled === true}
           sandboxProvider={bootstrapMe?.sandboxProvider}

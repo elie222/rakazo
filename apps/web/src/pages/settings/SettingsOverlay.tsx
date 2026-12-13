@@ -63,6 +63,7 @@ export function SettingsOverlay({
   name,
   section: requestedSection,
   initialModelProvider,
+  onClearInitialModelProvider,
   onSectionChange,
   onNameSaved,
   timezone,
@@ -98,6 +99,7 @@ export function SettingsOverlay({
   section: SettingsSection;
   /** Opens Models directly on this provider's connection setup form. */
   initialModelProvider?: string | null;
+  onClearInitialModelProvider?: () => void;
   onSectionChange: (section: SettingsSection) => void;
   onNameSaved?: () => Promise<void>;
   timezone: string | null;
@@ -512,6 +514,7 @@ export function SettingsOverlay({
                       embedded
                       scope="account"
                       initialProvider={initialModelProvider}
+                      onClearInitialProvider={onClearInitialModelProvider}
                       onClose={requestClose}
                     />
                   ) : null}

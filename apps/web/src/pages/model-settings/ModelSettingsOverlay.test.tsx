@@ -304,6 +304,7 @@ async function renderSettings(
   queryClient = testQueryClient(),
   scope: "account" | "space" = "account",
   initialProvider?: string | null,
+  onClearInitialProvider?: () => void,
 ) {
   const container = document.createElement("div");
   document.body.append(container);
@@ -315,6 +316,7 @@ async function renderSettings(
           embedded={embedded}
           scope={scope}
           initialProvider={initialProvider}
+          onClearInitialProvider={onClearInitialProvider}
           onClose={() => undefined}
         />
       </QueryClientProvider>,
@@ -2159,7 +2161,6 @@ it("probes, verifies, and connects a personal local CLI provider without asking 
       { signal: expect.any(AbortSignal) },
     );
     expect(view.container.textContent).toContain("Antigravity is not signed in.");
-    expect(view.container.textContent).toContain("Self-hosting setup:");
     expect(view.container.textContent).toContain(
       'agy acp --gemini-dir "$HOME/.rakazo-antigravity" --login',
     );
@@ -2207,7 +2208,14 @@ it("ModelSettingsOverlay opens directly on an initial local CLI provider", async
   ]);
   models.probeCli.mockRejectedValueOnce(new Error("Antigravity is not signed in."));
 
-  const view = await renderSettings(true, testQueryClient(), "account", "antigravity-cli");
+  const onClearInitialProvider = vi.fn();
+  const view = await renderSettings(
+    true,
+    testQueryClient(),
+    "account",
+    "antigravity-cli",
+    onClearInitialProvider,
+  );
   try {
     await act(flush);
     expect(models.probeCli).toHaveBeenCalledWith(
@@ -2215,7 +2223,11 @@ it("ModelSettingsOverlay opens directly on an initial local CLI provider", async
       { signal: expect.any(AbortSignal) },
     );
     expect(view.container.textContent).toContain("Connect Gemini (Antigravity CLI)");
-    expect(view.container.textContent).toContain("Self-hosting setup:");
+    expect(view.container.textContent).toContain(
+      'agy acp --gemini-dir "$HOME/.rakazo-antigravity" --login',
+    );
+    await click(view.container.querySelector('button[aria-label="Close"]'));
+    expect(onClearInitialProvider).toHaveBeenCalledOnce();
   } finally {
     await view.unmount();
   }

@@ -49,6 +49,7 @@ export function ModelSettingsOverlay({
   embedded = false,
   scope,
   initialProvider,
+  onClearInitialProvider,
 }: {
   onClose: () => void;
   /** Render the content only, inside the shared Settings shell's scroller. */
@@ -60,6 +61,8 @@ export function ModelSettingsOverlay({
   scope: SettingsScope;
   /** Opens directly on this provider's connection setup form once the catalog loads. */
   initialProvider?: string | null;
+  /** Clears `initialProvider` from the URL once setup is closed or completed. */
+  onClearInitialProvider?: () => void;
 }) {
   const { t } = useLingui();
   const model = useModelSettings(onClose, scope);
@@ -188,6 +191,7 @@ export function ModelSettingsOverlay({
       onConnected: async (choice) => {
         setConnectionAt(null);
         intentRef.current = null;
+        if (initialProvider) onClearInitialProvider?.();
         await intent?.onConnected(choice);
       },
     };
@@ -203,6 +207,11 @@ export function ModelSettingsOverlay({
       return;
     }
     if (loading || appliedInitialProvider.current === initialProvider) return;
+    if (credentialByProvider.has(initialProvider)) {
+      appliedInitialProvider.current = initialProvider;
+      onClearInitialProvider?.();
+      return;
+    }
     const target = allProviders.find((entry) => entry.id === initialProvider);
     if (!target) return;
     appliedInitialProvider.current = initialProvider;
@@ -212,12 +221,20 @@ export function ModelSettingsOverlay({
       null,
       firstConnection ? "main" : "providers:add",
     );
-  }, [allProviders, firstConnection, initialProvider, loading]);
+  }, [
+    allProviders,
+    credentialByProvider,
+    firstConnection,
+    initialProvider,
+    loading,
+    onClearInitialProvider,
+  ]);
 
   function closeConnection(reason: ModelSignInCancelReason = "left") {
     cancelOAuthAttempt(reason);
     intentRef.current = null;
     setConnectionAt(null);
+    if (initialProvider) onClearInitialProvider?.();
   }
 
   function openProvider(credentialId: string) {

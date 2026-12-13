@@ -1,4 +1,5 @@
 import { Trans, useLingui } from "@lingui/react/macro";
+import { cliSelfHostSetupAdvice } from "@rakazo/i18n/model-provider";
 import {
   Button,
   Disclosure,
@@ -300,12 +301,7 @@ export function ConnectionControls({
           {cliProbeError ? <Notice tone="error">{cliProbeError}</Notice> : null}
           {cliProbeError && selected?.cliSetup?.signInCommand ? (
             <div className="space-y-2">
-              <p className="text-body-sm text-muted-foreground">
-                <Trans>
-                  Self-hosting setup: install the CLI on the computer running Rakazo, run this
-                  command to sign in, then select Verify.
-                </Trans>
-              </p>
+              <p className="text-body-sm text-muted-foreground">{cliSelfHostSetupAdvice()}</p>
               <div className="flex items-center gap-2 rounded-lg border border-border bg-muted/40 px-3 py-2">
                 <code className="min-w-0 flex-1 overflow-x-auto text-body-sm text-foreground">
                   {selected.cliSetup.signInCommand}
