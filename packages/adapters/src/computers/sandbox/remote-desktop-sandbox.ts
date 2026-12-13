@@ -437,7 +437,8 @@ export class RemoteDesktopSandboxProvider extends LinuxDesktopSandbox implements
     const sdk = this.config.sdk;
     if (computer.kind !== this.config.id || !sdk[check]) return false;
     try {
-      const signal = deadlineSignal(15_000, context.signal);
+      const signal =
+        check === "isStopped" ? deadlineSignal(15_000, context.signal) : context.signal;
       return await withAbort(
         sdk[check](sandboxId(computer), {
           apiKey: this.config.apiKey,
