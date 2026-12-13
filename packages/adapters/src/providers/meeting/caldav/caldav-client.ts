@@ -16,12 +16,12 @@ export interface CalDavAccount {
   homeUrl?: string;
 }
 
-export interface CalDavCalendar {
+interface CalDavCalendar {
   url: string;
   name: string;
 }
 
-export interface CalDavObject {
+interface CalDavObject {
   url: string;
   data: string;
 }

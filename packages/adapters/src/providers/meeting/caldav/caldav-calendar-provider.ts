@@ -27,9 +27,9 @@ export interface ScheduledMeetingBots {
   cancel(sessionId: string, externalId: string | null, signal: AbortSignal): Promise<void>;
 }
 
-export type CalDavFetch = (input: URL, init: RequestInit) => Promise<Response>;
+type CalDavFetch = (input: URL, init: RequestInit) => Promise<Response>;
 
-export interface CalDavCalendarOptions {
+interface CalDavCalendarOptions {
   accounts: MeetingCalendarAccountStore;
   bots: ScheduledMeetingBots;
   /** The meeting provider that runs the reserved participants, such as `recall`. */

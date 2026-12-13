@@ -14,13 +14,13 @@ export interface ICalOccurrence {
   declined: boolean;
 }
 
-export interface ICalWindow {
+interface ICalWindow {
   from: Date;
   through: Date;
 }
 
 /** Recognizes a supported meeting link in free text. Returns the link as written. */
-export type MeetingLinkMatcher = (candidate: string) => boolean;
+type MeetingLinkMatcher = (candidate: string) => boolean;
 
 const MAX_OCCURRENCES_SCANNED = 20_000;
 const MAX_CALENDAR_OBJECT_CHARS = 1024 * 1024;
@@ -55,7 +55,7 @@ function zoneOffsetMs(utc: number, timeZone: string) {
  * Some servers name an IANA zone in TZID without sending its VTIMEZONE. ical.js then reads
  * the time as floating, so convert it with the runtime's zone data instead.
  */
-export function toUtc(time: ICAL.Time): Date {
+function toUtc(time: ICAL.Time): Date {
   // ical.js keeps the unresolved TZID here; its typings omit it.
   const tzid = (time as ICAL.Time & { timezone?: unknown }).timezone;
   if (typeof tzid !== "string") return time.toJSDate();
@@ -70,7 +70,7 @@ export function toUtc(time: ICAL.Time): Date {
   }
 }
 
-export function utcRecurrenceId(time: ICAL.Time): string {
+function utcRecurrenceId(time: ICAL.Time): string {
   return toUtc(time).toISOString();
 }
 
@@ -80,7 +80,7 @@ function textValue(component: ICAL.Component, name: string): string {
 }
 
 /** Finds the first supported meeting link in the fields calendar apps use for joining details. */
-export function findMeetingUrl(component: ICAL.Component, matches: MeetingLinkMatcher) {
+function findMeetingUrl(component: ICAL.Component, matches: MeetingLinkMatcher) {
   const fields = [
     textValue(component, "url"),
     ...component.getAllProperties("conference").map((property) => {
