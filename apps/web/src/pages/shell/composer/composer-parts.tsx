@@ -3,9 +3,10 @@ import type { AgentSkillCatalogEntry } from "@rakazo/contracts";
 import type { ComposerMention, SLASH_ACTIONS, SlashActionId } from "@rakazo/core";
 import { mentionChipKey, truncateSlashDescription } from "@rakazo/core";
 import { Button, Dialog, DialogContent, DialogTitle, DialogTrigger } from "@rakazo/ui-web";
-import { ArrowUp, Box, Paperclip, Settings, Square, X } from "lucide-react";
+import { ArrowUp, AudioLines, Box, Paperclip, Settings, Square, X } from "lucide-react";
 import type { CSSProperties, ReactNode, RefObject } from "react";
 import { useState } from "react";
+import { IconTooltip } from "../../../components/IconTooltip";
 import type { PendingAttachment } from "../chat/chat-shared";
 import { MentionOptionIcon, slashActionLabel } from "./composer-mentions";
 import type { useHoldToTalk } from "./hold-to-talk";
@@ -281,16 +282,17 @@ export function SlashPicker({
   );
 }
 
-/** Hold-to-talk, Send, and while a reply runs, Stop. */
+/** Dictation sits beside the primary action. Stop stays separate while a reply runs. */
 export function ComposerActions({
   actionsRef,
   secondRow,
   talk,
   running,
   showTalk,
+  voiceCall,
   talkDisabled,
   sendDisabled,
-  stopDisabled,
+  sending,
   sendColors,
   modelPicker,
   onSend,
@@ -301,11 +303,11 @@ export function ComposerActions({
   secondRow: string;
   talk: ReturnType<typeof useHoldToTalk>;
   running: boolean;
-  /** Hold-to-talk shows beside Send while the draft is empty. */
+  voiceCall?: { open: () => void; ready: boolean; active: boolean };
   showTalk: boolean;
   talkDisabled: boolean;
   sendDisabled: boolean | undefined;
-  stopDisabled: boolean;
+  sending: boolean;
   /** The bot's color, as your messages to it wear it; the send button matches them. */
   sendColors?: { background: string; foreground: string };
   modelPicker?: ReactNode;
@@ -320,7 +322,7 @@ export function ComposerActions({
         "--chat-user-foreground": sendColors.foreground,
       } as CSSProperties)
     : undefined;
-  // An empty draft keeps the quiet disabled look either way; the bot's color shows once it can go.
+  const callLabel = voiceCall?.active ? t`Open call` : t`Start voice chat`;
   const sendClassName = `shrink-0 rounded-full transition-transform active:scale-95 disabled:bg-primary-disabled disabled:text-foreground/30 disabled:opacity-100 ${sendColors ? "bg-chat-user text-chat-user-foreground hover:bg-chat-user/90" : ""}`;
   return (
     <div
@@ -330,43 +332,48 @@ export function ComposerActions({
       {talk.recording?.locked ? null : modelPicker}
       {talk.recording?.locked ? (
         <HoldToTalkControls talk={talk} />
-      ) : running ? (
-        <>
-          {showTalk ? <HoldToTalkControls talk={talk} disabled={talkDisabled} /> : null}
-          <Button
-            size="icon"
-            aria-label={t`Send`}
-            disabled={sendDisabled}
-            onClick={onSend}
-            style={sendStyle}
-            className={sendClassName}
-          >
-            <ArrowUp size={16} strokeWidth={2.2} />
-          </Button>
-          <Button
-            variant="outline"
-            size="icon"
-            aria-label={t`Stop`}
-            disabled={stopDisabled}
-            onClick={onStop}
-            className="rounded-full border border-border bg-muted text-foreground/80 shadow-sm transition-colors hover:bg-accent hover:text-foreground"
-          >
-            <Square size={11} strokeWidth={0} fill="currentColor" />
-          </Button>
-        </>
       ) : (
         <>
           {showTalk ? <HoldToTalkControls talk={talk} disabled={talkDisabled} /> : null}
-          <Button
-            size="icon"
-            aria-label={t`Send`}
-            disabled={sendDisabled}
-            onClick={onSend}
-            style={sendStyle}
-            className={sendClassName}
-          >
-            <ArrowUp size={16} strokeWidth={2.2} />
-          </Button>
+          {voiceCall ? (
+            <IconTooltip label={callLabel}>
+              <Button
+                size="icon"
+                aria-label={callLabel}
+                data-testid="call-button"
+                data-voice-ready={voiceCall.ready ? "" : undefined}
+                disabled={sending || Boolean(talk.recording) || talk.transcribing}
+                onClick={voiceCall.open}
+                style={sendStyle}
+                className={sendClassName}
+              >
+                <AudioLines className="size-[18px]" strokeWidth={2.4} />
+              </Button>
+            </IconTooltip>
+          ) : (
+            <Button
+              size="icon"
+              aria-label={t`Send`}
+              disabled={sendDisabled}
+              onClick={onSend}
+              style={sendStyle}
+              className={sendClassName}
+            >
+              <ArrowUp size={16} strokeWidth={2.2} />
+            </Button>
+          )}
+          {running ? (
+            <Button
+              variant="outline"
+              size="icon"
+              aria-label={t`Stop`}
+              disabled={sending}
+              onClick={onStop}
+              className="rounded-full border border-border bg-muted text-foreground/80 shadow-sm transition-colors hover:bg-accent hover:text-foreground"
+            >
+              <Square size={11} strokeWidth={0} fill="currentColor" />
+            </Button>
+          ) : null}
         </>
       )}
     </div>

@@ -82,6 +82,7 @@ model User {
   labs                        String[]                     @default([])
   hiddenBuiltinSkills         String[]                     @default([])
   marketingEmailOptOutAt      DateTime?
+  homeNoticeRetryAfter        DateTime?
   modelConnectStarts          Int                          @default(0)
   pendingCreditsConnect       Int?
   /// When an organization this person owns first subscribed; uses up every trial kind.
@@ -3467,6 +3468,9 @@ model ExternalMessage {
   senderName             String
   senderIsBot            Boolean               @default(false)
   content                String
+  /// The words of the message's voice notes, by artifact, for the bot to read with `content`.
+  /// Null for a message without one. Encrypted with the Space's content key.
+  voiceTranscripts       Json?
   replyThreadId          String?
   batchContext           String?
   engagementReason       String?

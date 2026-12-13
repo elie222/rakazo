@@ -2083,6 +2083,66 @@ describePages("pages", () => {
       .map((line) => JSON.parse(line) as PageAskEvent);
     expect(events.at(-1)).toMatchObject({ kind: "answer", text: expect.any(String) });
   });
+
+  it("starts a Page's routine once, recovers that run after the Page changes, and asks again when a skill changed", async () => {
+    const owner = await signup(app, `page-runner-${stamp}@example.test`, "Runner");
+    const bot = await createBot(app, owner, "Run bot");
+    const skill = (body: string) => `---\nname: garden\ndescription: Waters\n---\n\n${body}\n`;
+    const { id: skillId } = await rpc<{ id: string }>(app, owner, "agentSkills/create", {
+      content: skill("Water the beds."),
+    });
+    const routine = await rpc<{ id: string }>(app, owner, "routines/create", {
+      botId: bot.id,
+      name: "Refresh",
+      prompt: "@garden now",
+      crons: ["0 9 * * 1"],
+      timezone: "UTC",
+      notify: false,
+      active: false,
+    });
+    const source = page("Garden");
+    await sendAndWait(app, owner, bot.id, {
+      text: `call save_page with ${JSON.stringify({ title: "Garden", source })}`,
+    });
+    const { pageId } = (await lastResult(bot.id)) as { pageId: string };
+    const confirm = async (version: number) => {
+      const target = { pageId, version, routineId: routine.id };
+      const { revision } = await rpc<{ revision: string }>(
+        app,
+        owner,
+        "pages/routineAction",
+        target,
+      );
+      return (clientNonce: string) => ({ ...target, revision, clientNonce });
+    };
+
+    const first = await confirm(1);
+    const nonce = randomUUID();
+    const started = await rpc<{ runId: string }>(app, owner, "routines/runFromPage", first(nonce));
+    await db().page.update({
+      where: { id: pageId },
+      data: {
+        currentVersion: 2,
+        versions: { create: { title: "Garden", source, code: pageViewerCode(source), version: 2 } },
+      },
+    });
+    // The reply was lost and the Page was published again: the retry still finds its run.
+    await expect(rpc(app, owner, "routines/runFromPage", first(nonce))).resolves.toMatchObject({
+      runId: started.runId,
+    });
+    // A new run for the old version is refused.
+    expect((await raw(app, owner, "routines/runFromPage", first(randomUUID()))).status).toBe(409);
+
+    // Editing a skill the prompt names changes what would run, so the confirmation is stale.
+    const second = await confirm(2);
+    await rpc(app, owner, "agentSkills/update", {
+      skillId,
+      content: skill("Water nothing."),
+    });
+    expect((await raw(app, owner, "routines/runFromPage", second(randomUUID()))).status).toBe(409);
+    const third = await confirm(2);
+    await rpc(app, owner, "routines/runFromPage", third(randomUUID()));
+  });
 });
 
 async function createBot(app: App, cookie: string, name: string) {

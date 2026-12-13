@@ -109,6 +109,26 @@ describePostgres("space deletion lease (PostgreSQL)", () => {
       deleteSpaceWithContent(deps(sandbox), actor, spaceId),
     );
 
+  it("releases a new claim when the computer provider refuses access", async () => {
+    const person = await owner();
+    const providerRef = `sb-unreachable-${sequence}-${suffix}`;
+    await computerIn(person, providerRef);
+    const refused = new Error("computer provider refused access");
+    const sandbox = {
+      destroy: vi.fn(),
+      assertDestroyConnection: vi.fn().mockRejectedValue(refused),
+    };
+
+    await expect(remove(sandbox, person, person.spaceId)).rejects.toBe(refused);
+    expect(sandbox.destroy).not.toHaveBeenCalled();
+    expect(await system.space.findUnique({ where: { id: person.spaceId } })).toMatchObject({
+      deletionClaimId: null,
+    });
+    expect(await system.computer.findFirst({ where: { spaceId: person.spaceId } })).toMatchObject({
+      providerRef,
+    });
+  });
+
   it("preserves a linked Space when its calendar provider is unavailable", async () => {
     const person = await owner();
     await system.meetingCalendarConnection.create({

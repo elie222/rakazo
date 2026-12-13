@@ -378,7 +378,7 @@ async function finishPoll(
             taskId: task.id,
             status: "queued",
             trigger: "cloud_agent",
-            // compat-shim(after v0.26.0): old writers can advance the generation without
+            // compat-shim(after v0.28.0): old writers can advance the generation without
             // recording its origin. Never borrow authority from an earlier reply.
             delegatedFromRunId:
               saved.generation === 0
