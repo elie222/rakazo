@@ -46,7 +46,7 @@ function setup(
 ) {
   const provider = new FakeMediaGenerationProvider();
   Object.assign(provider.capabilities, { imageEdits: options.imageEdits ?? true });
-  const rows: Record<string, { mimeType: string; storageKey: string }> = {
+  const rows: Record<string, { mimeType: string; storageKey: string; botId?: string }> = {
     original: { mimeType: "image/jpeg", storageKey: "key-original" },
     marked: { mimeType: "image/png", storageKey: "key-marked" },
     notes: { mimeType: "application/pdf", storageKey: "key-notes" },
@@ -54,6 +54,7 @@ function setup(
     broken: { mimeType: "image/jpeg", storageKey: "key-broken" },
     lost: { mimeType: "image/jpeg", storageKey: "key-lost" },
     generated: { mimeType: "image/png", storageKey: "key-generated" },
+    elsewhere: { mimeType: "image/png", storageKey: "key-marked", botId: "other-bot" },
   };
   const messages: {
     id: string;
@@ -94,6 +95,10 @@ function setup(
             : await picture(key);
   });
   const copyEarlierFiles = vi.fn();
+  const readFile = vi.fn(async (_computer: unknown, path: string) => {
+    if (!path.endsWith("frame.png")) throw new Error("not found");
+    return picture("key-marked");
+  });
   const ctx = {
     deps: {
       prisma: {
@@ -144,13 +149,29 @@ function setup(
         },
         artifact: {
           // As in Prisma, an undefined id filters nothing, so any file matches.
-          findFirst: vi.fn(async ({ where }: { where: { id?: string } }) =>
-            where.id === undefined ? rows.original : (rows[where.id] ?? null),
+          findFirst: vi.fn(
+            async ({
+              where,
+            }: {
+              where: { id?: string | { in: string[] }; OR?: { botId?: string }[] };
+            }) => {
+              if (typeof where.id !== "object")
+                return where.id === undefined ? rows.original : (rows[where.id] ?? null);
+              // A file the bot may see, as chatResourceScope scopes it to the bot's own.
+              const id = where.id.in[0]!;
+              const row = rows[id];
+              const visible = where.OR?.some((scope) => scope.botId === (row?.botId ?? "bot"));
+              return row && visible ? { ...row, size: 100 } : null;
+            },
           ),
         },
       },
       artifacts: { get },
+      sandbox: { readFile },
     },
+    bot: { id: "bot" },
+    privateMemberUserId: null,
+    tools: { offered: [{ name: "read_file" }] },
     run: {
       id: "run",
       spaceId: "space",
@@ -162,7 +183,12 @@ function setup(
     },
     thread: { id: "thread", groupId: null, historyCompactionGeneration: 0 },
     source: {},
-    computer: { available: options.computer ?? false, copyEarlierFiles },
+    computer: {
+      available: options.computer ?? false,
+      mode: "private",
+      get: async () => "computer",
+      copyEarlierFiles,
+    },
     context: { signal: new AbortController().signal },
     providers: {
       media: {
@@ -181,7 +207,13 @@ function setup(
       { name: "generate_image", args, executionId: "execution" } as unknown as ToolCall,
       recoverOnly,
     );
-  return { call, get, copyEarlierFiles, images: () => attachedSourceImages(ctx) };
+  return {
+    call,
+    get,
+    readFile,
+    copyEarlierFiles,
+    images: () => attachedSourceImages(ctx),
+  };
 }
 
 describe("generate_image with attached pictures", () => {
@@ -359,6 +391,30 @@ describe("generate_image with attached pictures", () => {
   it("reads no pictures to recover an earlier attempt", async () => {
     const { call, get } = setup();
     await call({ prompt: "fix", use_attached_images: true }, true);
+    expect(get).not.toHaveBeenCalled();
+  });
+});
+
+describe("generate_image with named pictures", () => {
+  it("edits the pictures the bot names, in order, instead of the attached ones", async () => {
+    const { call, get, readFile } = setup({ generated: true, computer: true });
+    expect(
+      await call({ prompt: "same face", images: ["frames/frame.png", "generated"] }),
+    ).toMatchObject({ status: "completed" });
+    expect(readFile).toHaveBeenCalledWith(
+      "computer",
+      expect.stringMatching(/frames\/frame\.png$/),
+      expect.anything(),
+      expect.anything(),
+    );
+    expect(get.mock.calls).toEqual([["key-generated", expect.anything()]]);
+    expect(readFile.mock.invocationCallOrder[0]).toBeLessThan(get.mock.invocationCallOrder[0]!);
+  });
+  it("refuses a chat file the bot may not see", async () => {
+    const { call, get } = setup();
+    expect(await call({ prompt: "fix", images: ["elsewhere"] })).toEqual({
+      error: "Picture 1: no chat file with that artifactId.",
+    });
     expect(get).not.toHaveBeenCalled();
   });
 });

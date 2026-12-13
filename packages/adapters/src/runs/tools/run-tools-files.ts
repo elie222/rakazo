@@ -77,6 +77,7 @@ import { listStoppedRunFiles, readStoppedRunFile } from "./run-stopped-file.js";
 import type { ToolCall, ToolHandlers } from "./run-tool-gate.js";
 import { captureBotScreen, recordComputerAction } from "./run-tools-computer.js";
 import { attachFileNotFoundError, attachFileOutsideHomeError } from "./run-tools-files.prompt.js";
+import { chatOrComputerFile } from "./run-tools-page-images.js";
 
 export type AttachmentBlock = Extract<MessageBlock, { kind: "image" | "file" }>;
 
@@ -186,43 +187,91 @@ async function attachedPictureIds(ctx: RunContext): Promise<unknown[]> {
   return (ids ?? []).slice(0, SOURCE_IMAGES_MAX);
 }
 
-/** The pictures of the newest message with any, as sent; the bytes are read only here. */
-export async function attachedSourceImages(
-  ctx: RunContext,
-  pictureIds?: unknown[],
+type StoredPicture = { bytes: Uint8Array; mimeType: string };
+
+/**
+ * Reads each picture in order, skipping one a read leaves out, and makes it editable within the
+ * bytes one edit may hold; a read is given the bytes held so far.
+ */
+async function editableImages(
+  reads: ((held: number) => Promise<StoredPicture | undefined>)[],
 ): Promise<MediaSourceImage[]> {
-  const { deps, run, context } = ctx;
-  if (!deps.artifacts) return [];
   const images: MediaSourceImage[] = [];
   let totalBytes = 0;
-  for (const id of pictureIds ?? (await attachedPictureIds(ctx))) {
+  for (const read of reads) {
     if (images.length === SOURCE_IMAGES_MAX) break;
-    // A stored block's fields are unchecked, and a filter on an undefined id matches any file.
-    const row =
-      typeof id === "string"
-        ? await deps.prisma.artifact.findFirst({
-            where: { id, spaceId: run.spaceId },
-            select: { mimeType: true, storageKey: true, size: true },
-          })
-        : null;
-    // The first picture is the one to change, so a missing one must not leave a later one in its place.
-    if (!row) throw new UnreadablePictureError({});
-    if (!isAttachmentImageMimeType(row.mimeType)) continue;
-    if (typeof row.size === "number" && totalBytes + row.size > SOURCE_IMAGES_MAX_BYTES)
-      throw new UnreadablePictureError({}, PICTURES_TOO_LARGE);
-    const bytes = await deps.artifacts.get(row.storageKey, context).catch((cause: unknown) => {
-      throw new UnreadablePictureError({ cause });
-    });
-    if (totalBytes + bytes.byteLength > SOURCE_IMAGES_MAX_BYTES)
+    const picture = await read(totalBytes);
+    if (!picture) continue;
+    if (totalBytes + picture.bytes.byteLength > SOURCE_IMAGES_MAX_BYTES)
       throw new UnreadablePictureError({}, PICTURES_TOO_LARGE);
     // Converting or turning a picture can make it larger, and it is that one that is held and sent.
-    const image = await editableImage(bytes, row.mimeType);
+    const image = await editableImage(picture.bytes, picture.mimeType);
     totalBytes += image.bytes.byteLength;
     if (totalBytes > SOURCE_IMAGES_MAX_BYTES)
       throw new UnreadablePictureError({}, PICTURES_TOO_LARGE);
     images.push(image);
   }
   return images;
+}
+
+/** The pictures of the newest message with any, as sent; the bytes are read only here. */
+export async function attachedSourceImages(
+  ctx: RunContext,
+  pictureIds?: unknown[],
+): Promise<MediaSourceImage[]> {
+  const { deps, run, context } = ctx;
+  const artifacts = deps.artifacts;
+  if (!artifacts) return [];
+  const ids = pictureIds ?? (await attachedPictureIds(ctx));
+  return editableImages(
+    ids.map((id) => async (held) => {
+      // A stored block's fields are unchecked, and a filter on an undefined id matches any file.
+      const row =
+        typeof id === "string"
+          ? await deps.prisma.artifact.findFirst({
+              where: { id, spaceId: run.spaceId },
+              select: { mimeType: true, storageKey: true, size: true },
+            })
+          : null;
+      // The first picture is the one to change, so a missing one must not leave a later one in its place.
+      if (!row) throw new UnreadablePictureError({});
+      if (!isAttachmentImageMimeType(row.mimeType)) return undefined;
+      if (typeof row.size === "number" && held + row.size > SOURCE_IMAGES_MAX_BYTES)
+        throw new UnreadablePictureError({}, PICTURES_TOO_LARGE);
+      const bytes = await artifacts.get(row.storageKey, context).catch((cause: unknown) => {
+        throw new UnreadablePictureError({ cause });
+      });
+      return { bytes, mimeType: row.mimeType };
+    }),
+  );
+}
+
+/** The pictures the bot named: chat files it may see, or files on its computer. */
+function namedSourceImages(
+  ctx: RunContext,
+  call: ToolCall,
+  sources: string[],
+): Promise<MediaSourceImage[]> {
+  return editableImages(
+    sources.map((source, index) => async () => {
+      const file = await chatOrComputerFile(ctx, call, source);
+      if (typeof file === "string")
+        throw new UnreadablePictureError({}, `Picture ${index + 1}: ${file}.`);
+      if (!file.mimeType || !isAttachmentImageMimeType(file.mimeType))
+        throw new UnreadablePictureError({}, `Picture ${index + 1} is not a picture.`);
+      return { bytes: file.bytes, mimeType: file.mimeType };
+    }),
+  );
+}
+
+/** The images input: undefined when none are named, or a string saying what is wrong with it. */
+function namedPictures(value: unknown): string[] | string | undefined {
+  if (value === undefined || (Array.isArray(value) && value.length === 0)) return undefined;
+  if (!Array.isArray(value) || !value.every((item) => typeof item === "string" && item.trim()))
+    return "images must be a list of chat file artifactIds or computer paths.";
+  if (value.length > SOURCE_IMAGES_MAX)
+    return `At most ${SOURCE_IMAGES_MAX} pictures can be edited at once.`;
+  return value.map((item: string) => item.trim());
 }
 
 /**
@@ -313,12 +362,14 @@ async function mediaToolResult(ctx: RunContext, call: ToolCall, recoverOnly: boo
   const mediaGeneration = source.provider;
   // A recovery submits nothing, so it reads no pictures.
   let images: MediaSourceImage[] | undefined;
-  if (name === "generate_image" && args.use_attached_images === true && !recoverOnly) {
+  const named = name === "generate_image" && !recoverOnly ? namedPictures(args.images) : undefined;
+  if (typeof named === "string") return { error: named };
+  if (name === "generate_image" && (named || args.use_attached_images === true) && !recoverOnly) {
     if (!mediaGeneration.capabilities.imageEdits) return { error: IMAGE_EDITS_UNAVAILABLE };
     // Admission comes first: no picture is read for a service declined or a balance that cannot pay.
     if (await mediaRecipientDeclined(deps.prisma, run, source.record, mediaGeneration.id))
       return { error: MEDIA_UNAVAILABLE };
-    const pictureIds = await attachedPictureIds(ctx);
+    const pictureIds = named ?? (await attachedPictureIds(ctx));
     if (!pictureIds.length) return { error: "No picture is attached to this message." };
     const admitted = await hostedMediaPrice(deps.prisma, source, run.spaceId)?.(
       "image",
@@ -327,7 +378,9 @@ async function mediaToolResult(ctx: RunContext, call: ToolCall, recoverOnly: boo
     );
     if (admitted && "error" in admitted) return { error: admitted.error };
     try {
-      images = await attachedSourceImages(ctx, pictureIds);
+      images = named
+        ? await namedSourceImages(ctx, call, named)
+        : await attachedSourceImages(ctx, pictureIds);
     } catch (error) {
       if (error instanceof UnreadablePictureError) return { error: error.message };
       throw error;
