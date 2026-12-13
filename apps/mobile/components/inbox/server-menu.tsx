@@ -2,12 +2,13 @@ import { useLingui } from "@lingui/react/macro";
 import { useNavigation } from "expo-router";
 import type { ReactNode } from "react";
 import { Alert } from "react-native";
-import { saveApiBase } from "../../lib/api/api-server";
+import { forgetSavedServer, saveApiBase } from "../../lib/api/api-server";
 import { probeApiBase } from "../../lib/api/endpoint";
 import type { SavedServer } from "../../lib/api/saved-servers";
 import { savedServers } from "../../lib/api/saved-servers";
 import {
   ADD_SERVER,
+  REMOVE_SERVER_PREFIX,
   SERVER_ACTION_PREFIX,
   serverMenuActions,
   serverMenuEntries,
@@ -19,7 +20,7 @@ import type { useAccountSwitching } from "./account-switching";
 
 type SwitchLock = Pick<ReturnType<typeof useAccountSwitching>, "run" | "canAct">;
 
-/** Wraps the Account screen's server row: switches saved servers or adds a custom server. */
+/** Wraps the Account screen's server row: switches, adds or removes saved servers. */
 export function ServerRowMenu({
   current,
   servers,
@@ -57,15 +58,29 @@ export function ServerRowMenu({
       else Alert.alert(t`Could not switch servers`, saved.error);
     });
 
+  // Under the same lock as switching, so a switch cannot restore a session this is signing out.
+  const remove = (apiBase: string) =>
+    switchLock.run(async (stillCurrent) => {
+      if (!stillCurrent()) return;
+      if (!(await forgetSavedServer(apiBase)) && navigation.isFocused())
+        Alert.alert(t`Could not remove the server`);
+    });
+
   return (
     <RowMenu
       actions={serverMenuActions(current, serverMenuEntries(current, servers), {
         addServer: t`Add server…`,
+        removeServer: t`Remove server`,
       })}
       onAction={(action) => {
         if (disabled || !switchLock.canAct()) return;
         if (action === ADD_SERVER) {
           onAddServer();
+          return;
+        }
+        if (action.startsWith(REMOVE_SERVER_PREFIX)) {
+          const apiBase = action.slice(REMOVE_SERVER_PREFIX.length);
+          if (apiBase !== current) void remove(apiBase);
           return;
         }
         if (!action.startsWith(SERVER_ACTION_PREFIX)) return;

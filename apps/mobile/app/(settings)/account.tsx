@@ -45,7 +45,7 @@ import { RowMenu } from "../../components/ui/row-menu";
 import { currentApiBase, rpc } from "../../lib/api/api";
 import { displaySavedServer } from "../../lib/api/endpoint";
 import type { MobileMe } from "../../lib/api/mobile-types";
-import { savedServers } from "../../lib/api/saved-servers";
+import { savedServers, subscribeSavedServers } from "../../lib/api/saved-servers";
 import {
   accountSwitchActions,
   addAccountAction,
@@ -101,7 +101,7 @@ export default function Account() {
   const [me, setMe] = useState<MobileMe | null>(null);
   const parked = useSyncExternalStore(subscribeParkedAccounts, parkedAccounts);
   const current = currentApiBase();
-  const servers = savedServers();
+  const servers = useSyncExternalStore(subscribeSavedServers, savedServers);
   const signedIn = useSyncExternalStore(subscribeParkedAccounts, () =>
     currentSessionAccount(current),
   );

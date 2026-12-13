@@ -17,7 +17,7 @@ import Profile from "../../app/(settings)/profile";
 import type * as Api from "../api/api";
 import { rpc } from "../api/api";
 import type * as ApiServer from "../api/api-server";
-import { recordSavedServer, removeSavedServer } from "../api/saved-servers";
+import { recordSavedServer, removeSavedServer, savedServers } from "../api/saved-servers";
 import type * as Session from "../api/session";
 import { currentSessionGeneration } from "../api/session";
 import type * as ApiAuth from "../auth/api-auth";
@@ -1239,6 +1239,29 @@ it("shows the Server row in Account only when another server is saved or active"
     await act(async () => addServer!.click());
     expect(account.push).toHaveBeenCalledWith({ pathname: "/server", params: { mode: "add" } });
   } finally {
+    await removeSavedServer(custom);
+  }
+});
+
+it("removes a saved server from the Server row's menu and drops it from the screen at once", async () => {
+  const custom = "https://custom.example.test";
+  const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("{}"));
+  await recordSavedServer(custom, {});
+  try {
+    const view = await renderAccount();
+    const remove = view.screen.querySelector(
+      `[data-menu-action="remove-server:${custom}"]`,
+    ) as HTMLButtonElement | null;
+    expect(remove).not.toBeNull();
+    await act(async () => {
+      remove!.click();
+      await flush();
+    });
+    await vi.waitFor(() => expect(savedServers()).toEqual([]));
+    await act(async () => flush());
+    expect(view.button("Server")).toBeUndefined();
+  } finally {
+    fetchSpy.mockRestore();
     await removeSavedServer(custom);
   }
 });

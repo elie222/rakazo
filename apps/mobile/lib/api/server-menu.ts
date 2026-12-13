@@ -6,6 +6,7 @@ import type { SavedServer } from "./saved-servers";
 import type { ParkedAccount, SignedInAccount } from "./server-sessions";
 
 export const SERVER_ACTION_PREFIX = "server:";
+export const REMOVE_SERVER_PREFIX = "remove-server:";
 export const ACCOUNT_ACTION_PREFIX = "account:";
 export const ADD_SERVER = "add-server";
 export const ADD_ACCOUNT = "add-account";
@@ -87,12 +88,21 @@ export function showsServerRow(current: string, entries: readonly SavedServer[])
   return usesCustomApiBase(current) || entries.some((entry) => entry.apiBase !== current);
 }
 
-/** Servers to switch between from the Account screen, plus adding another server. */
+/** Servers to switch between from the Account screen, adding another, and removing saved ones. */
 export function serverMenuActions(
   current: string,
   entries: readonly SavedServer[],
-  titles: { addServer: string },
+  titles: { addServer: string; removeServer: string },
 ): MenuAction[] {
+  // A native menu row has no long press of its own, so saved servers are removed from a submenu.
+  // The server in use stays, like under Recent servers; the default server is never saved.
+  const removable: MenuAction[] = entries
+    .filter((entry) => entry.apiBase !== current && entry.apiBase !== defaultServer.apiBase)
+    .map((entry) => ({
+      id: `${REMOVE_SERVER_PREFIX}${entry.apiBase}`,
+      title: displaySavedServer(entry.apiBase),
+      attributes: { destructive: true },
+    }));
   return [
     {
       id: "servers",
@@ -105,5 +115,15 @@ export function serverMenuActions(
       })),
     },
     { id: ADD_SERVER, title: titles.addServer, image: "plus" },
+    ...(removable.length > 0
+      ? [
+          {
+            id: "remove-servers",
+            title: titles.removeServer,
+            image: "trash" as const,
+            subactions: removable,
+          },
+        ]
+      : []),
   ];
 }
