@@ -48,7 +48,10 @@ function MemberPicker({
   if (selected.some((id) => !everPicked.has(id))) {
     setEverPicked(new Set([...everPicked, ...selected]));
   }
-  const selectable = useMemo(() => bots.filter((bot) => !bot.archivedAt), [bots]);
+  const selectable = useMemo(
+    () => bots.filter((bot) => !bot.archivedAt && bot.access !== "selected"),
+    [bots],
+  );
   // The filter field only exists in the expanded view; never let a stale
   // query hide members when the list is collapsed.
   const needle = expanded ? query.trim().toLowerCase() : "";

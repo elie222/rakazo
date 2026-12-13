@@ -34,10 +34,6 @@ export function messagingRoutes(ctx: RouterContext) {
         }),
         start: authed.messaging.installations.start.handler(async ({ context, input }) => {
           if (!deps.messagingInstallations) throw new ORPCError("BAD_REQUEST");
-          if (input.botId) {
-            const bot = await repos.getBot(context.actor, input.botId);
-            await assertCanChangeBot(deps.prisma, context.actor, bot, { ignorePrivateMode: true });
-          }
           return { url: await deps.messagingInstallations.start(context.actor, input.botId) };
         }),
         complete: authed.messaging.installations.complete.handler(async ({ context, input }) => {
@@ -58,10 +54,6 @@ export function messagingRoutes(ctx: RouterContext) {
         }),
         setBot: authed.messaging.installations.setBot.handler(async ({ context, input }) => {
           if (!deps.messagingInstallations) throw new ORPCError("BAD_REQUEST");
-          if (input.botId) {
-            const bot = await repos.getBot(context.actor, input.botId);
-            await assertCanChangeBot(deps.prisma, context.actor, bot, { ignorePrivateMode: true });
-          }
           await deps.messagingInstallations.setBot(context.actor, input.id, input.botId);
           return { ok: true as const };
         }),

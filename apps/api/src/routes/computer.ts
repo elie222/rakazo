@@ -46,14 +46,16 @@ import {
   stoppedComputer,
 } from "@rakazo/core";
 import { addScreenProxyCapability } from "@rakazo/core/node/screen-capability";
-import type { ComputerRunEnd, Prisma } from "@rakazo/db";
+import type { ComputerRunEnd, Prisma, PrismaClient } from "@rakazo/db";
 import {
   expireComputerExecutionLeases,
   IsolationError,
   isPrivateBot,
   isRecordNotFound,
+  isSpaceOwner,
   parseComputerMode,
   recordComputerRunEnd,
+  visibleBotWhere,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import {
@@ -120,12 +122,23 @@ function transferMaxBytes(deps: RouterContext["deps"], kind: string) {
 }
 
 /** Updates of the Space's computers, and of this person's own computers for private bots. */
-function updatesVisibleTo(actor: Actor): Prisma.ComputerWhereInput {
+async function updatesVisibleTo(
+  prisma: PrismaClient,
+  actor: Actor,
+): Promise<{ computerWhere: Prisma.ComputerWhereInput; botVisibility: Prisma.BotWhereInput }> {
+  const botVisibility = visibleBotWhere(actor.userId, await isSpaceOwner(prisma, actor));
   return {
-    OR: [
-      { bots: { some: { archivedAt: null } } },
-      { scope: "member", userId: actor.userId, memberBot: { archivedAt: null } },
-    ],
+    botVisibility,
+    computerWhere: {
+      OR: [
+        { bots: { some: { archivedAt: null, ...botVisibility } } },
+        {
+          scope: "member",
+          userId: actor.userId,
+          memberBot: { archivedAt: null, ...botVisibility },
+        },
+      ],
+    },
   };
 }
 
@@ -350,16 +363,17 @@ export function computerRoutes(ctx: RouterContext) {
         }
       }),
       updates: authed.computer.updates.handler(async ({ context }) => {
+        const { computerWhere, botVisibility } = await updatesVisibleTo(deps.prisma, context.actor);
         const rows = await deps.prisma.computerUpdate.findMany({
           where: {
             status: { in: ["queued", "running", "interrupted", "failed"] },
-            computer: { spaceId: context.actor.spaceId, ...updatesVisibleTo(context.actor) },
+            computer: { spaceId: context.actor.spaceId, ...computerWhere },
           },
           include: {
             computer: {
               include: {
                 bots: {
-                  where: { archivedAt: null },
+                  where: { archivedAt: null, ...botVisibility },
                   select: { id: true, name: true },
                 },
                 memberBot: { select: { id: true, name: true } },
@@ -374,11 +388,12 @@ export function computerRoutes(ctx: RouterContext) {
         throw new ORPCError("FORBIDDEN");
       }),
       dismissUpdate: authed.computer.dismissUpdate.handler(async ({ context, input }) => {
+        const { computerWhere } = await updatesVisibleTo(deps.prisma, context.actor);
         const dismissed = await deps.prisma.computerUpdate.updateMany({
           where: {
             id: input.id,
             status: "failed",
-            computer: { spaceId: context.actor.spaceId, ...updatesVisibleTo(context.actor) },
+            computer: { spaceId: context.actor.spaceId, ...computerWhere },
           },
           data: { status: "dismissed" },
         });

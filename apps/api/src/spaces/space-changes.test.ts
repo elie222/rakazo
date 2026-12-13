@@ -129,7 +129,11 @@ describe("computer.dismissUpdate", () => {
     const publishSpaceChange = vi.fn(async () => {});
     const client = createRouterClient(
       createRouter({
-        prisma: { computerUpdate: { updateMany }, space: unpausedSpace },
+        prisma: {
+          computerUpdate: { updateMany },
+          space: unpausedSpace,
+          spaceMember: { findUnique: vi.fn(async () => ({ role: "member" })) },
+        },
         events: { publishSpaceChange },
       } as unknown as RouterDeps),
       { context: { actor } },
