@@ -232,6 +232,23 @@ export async function allowComputerEgress(
         "computer.id": computer.id,
         error: error instanceof Error ? error.message : String(error),
       });
+      // Recorded now, so the grant upkeep later delivers has its who and what on record.
+      await recordClusterEvent(deps.prisma, {
+        action: "egress.allowed",
+        hostName: computer.host!.name,
+        botId,
+        computerId: computer.id,
+        egressIp: computer.egressIp,
+        destinations,
+        actor: input.actor,
+        facts: {
+          grantId: grant.id,
+          source: input.source,
+          expiresAt: grant.expiresAt.toISOString(),
+          reason: input.reason,
+          applied: "when the host answers",
+        },
+      });
       return { grant, created };
     }
     // Never enforced, so never open: remove the row, so a retry of the same approval can open it.
@@ -270,8 +287,8 @@ export async function revokeComputerEgress(
       const grants = await tx.computerEgressGrant.findMany({
         where: {
           ...liveGrantsWhere(computer.id, now),
-          ...(input.grantId ? { id: input.grantId } : {}),
-          ...(input.runId ? { runId: input.runId } : {}),
+          ...(input.grantId !== undefined ? { id: input.grantId } : {}),
+          ...(input.runId !== undefined ? { runId: input.runId } : {}),
         },
       });
       const closed = grants.length

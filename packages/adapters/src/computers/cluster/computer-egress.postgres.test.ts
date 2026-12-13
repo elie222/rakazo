@@ -168,7 +168,7 @@ describePostgres("governed computer egress (PostgreSQL)", () => {
   it("moves a bot off a host that is down, leaving its machine there", async () => {
     const sandbox = { destroy: vi.fn(async () => {}) };
     const first = await placeBot(
-      { prisma, hosts, sandbox: sandbox as never },
+      { prisma, hosts, home: {} as never, sandbox: sandbox as never },
       { botId: identity.botId, hostName: hostNames[0]!, actor: "test" },
     );
     await prisma.computer.update({
@@ -185,7 +185,7 @@ describePostgres("governed computer egress (PostgreSQL)", () => {
       throw new Error("host is down");
     });
     const placed = await placeBot(
-      { prisma, hosts, sandbox: { destroy } as never },
+      { prisma, hosts, home: {} as never, sandbox: { destroy } as never },
       { botId: identity.botId, hostName: hostNames[1]!, actor: "test" },
     );
     expect(placed.changed).toBe(true);
@@ -228,7 +228,7 @@ describePostgres("governed computer egress (PostgreSQL)", () => {
     try {
       await expect(
         placeBot(
-          { prisma, hosts, sandbox: { destroy: vi.fn() } as never },
+          { prisma, hosts, home: {} as never, sandbox: { destroy: vi.fn() } as never },
           { botId: identity.botId, hostName: hostNames[1]!, actor: "test" },
         ),
       ).rejects.toThrow(/busy/);

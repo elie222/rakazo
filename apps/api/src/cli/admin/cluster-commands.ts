@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import type { SandboxProvider } from "@rakazo/adapter-kit";
+import type { AgentHomeStore, SandboxProvider } from "@rakazo/adapter-kit";
 import {
   allowComputerEgress,
   CLUSTER_EVENTS_PAGE,
@@ -47,18 +47,31 @@ function shown(name: string) {
 interface ClusterRuntime {
   prisma: AdminContext["prisma"];
   sandbox: SandboxProvider;
+  home: AgentHomeStore;
   hosts: SandboxHostClients;
 }
 
-/** The deployment's sandbox, with the sandbox-host router in front of it. */
+/**
+ * The deployment's sandbox, with the sandbox-host router in front of it. Placing a bot needs that
+ * router: without it (the desktop or fake provider) a placed bot would start on this machine.
+ */
 function withRuntime<T>(context: AdminContext, work: (runtime: ClusterRuntime) => Promise<T>) {
-  return withAdminSandbox(context, ({ sandbox }) =>
+  return withAdminSandbox(context, ({ sandbox, home }) =>
     work({
       prisma: context.prisma,
       sandbox,
+      home,
       hosts: sandboxHostsOf(sandbox) ?? new SandboxHostClients(context.secrets),
     }),
   );
+}
+
+/** Placing needs the router: without it (desktop or fake provider) a placed bot runs here. */
+function assertRoutesToHosts(runtime: ClusterRuntime) {
+  if (!sandboxHostsOf(runtime.sandbox))
+    throw new AdminCommandError(
+      "This deployment's computer provider does not run computers on sandbox hosts.",
+    );
 }
 
 /** Host clients alone, for commands that never touch a computer through the deployment. */
@@ -162,6 +175,7 @@ const clusterPlaceCommand: AdminCommand = {
       ? null
       : (context) =>
           withRuntime(context, async (runtime) => {
+            assertRoutesToHosts(runtime);
             const bot = await resolveBot(context, botRef);
             const placed = await placeBot(runtime, { botId: bot.id, hostName, actor: OPERATOR });
             return result(
@@ -239,7 +253,8 @@ const clusterEgressRevokeCommand: AdminCommand = {
   usage: "<bot> [grant-id]",
   flags: [],
   parse: ([botRef, grantId, ...extra]) =>
-    !botRef || extra.length
+    // An empty id (an unset variable in a script) must not mean "every grant".
+    !botRef || grantId?.trim() === "" || extra.length
       ? null
       : (context) =>
           withRuntime(context, async (runtime) => {
@@ -367,9 +382,12 @@ const clusterEventsCommand: AdminCommand = {
       const seen = new Set<bigint>();
       // Sequence numbers are taken at insert but commit in any order, so a follower looks back
       // a little on each read and skips what it has already printed.
+      const floor = cursor;
       const read = async (lookback = 0n) => {
         const events: Awaited<ReturnType<typeof readClusterEvents>> = [];
-        let from = cursor > lookback ? cursor - lookback : 0n;
+        // Never before where the operator asked to start.
+        let from = cursor - lookback;
+        if (from < floor) from = floor;
         // Every page waiting, not just the first: a backlog prints before the follow starts.
         for (;;) {
           const page = await readClusterEvents(context.prisma, from);
@@ -456,6 +474,7 @@ const clusterApplyCommand: AdminCommand = {
       ? null
       : (context) =>
           withRuntime(context, async (runtime) => {
+            assertRoutesToHosts(runtime);
             let fleet: z.infer<typeof FleetSchema>;
             let baselines: ReturnType<typeof parseEgressDestination>[][];
             try {

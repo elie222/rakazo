@@ -1,4 +1,4 @@
-import type { SandboxProvider } from "@rakazo/adapter-kit";
+import type { AgentHomeStore, SandboxProvider } from "@rakazo/adapter-kit";
 import { ACTIVE_RUN_STATUSES, ClientError, computerUsingRuns, stoppedComputer } from "@rakazo/core";
 import type { Computer, PrismaClient, SandboxHost } from "@rakazo/db";
 import {
@@ -9,6 +9,7 @@ import {
   runAsSystem,
 } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
+import { checkpointAndStopComputer } from "../computer-workspace.js";
 import { toComputerRef } from "../screens/computer-support.js";
 import { clusterContext, recordClusterEvent } from "./cluster-events.js";
 import { CLUSTER_KIND } from "./cluster-sandbox.js";
@@ -25,6 +26,7 @@ import { findSandboxHost } from "./sandbox-hosts.js";
 interface PlacementDeps {
   prisma: PrismaClient;
   sandbox: SandboxProvider;
+  home: AgentHomeStore;
   hosts: SandboxHostClients;
 }
 
@@ -47,17 +49,20 @@ async function assertIdle(prisma: PrismaClient, botId: string, computer: Compute
 async function releaseMachine(deps: PlacementDeps, computer: Computer, hostDown: boolean) {
   // A computer imported from another deployment names a machine on hosts this one never had.
   if (!computer.providerRef || (computer.kind === CLUSTER_KIND && !computer.hostId)) return false;
-  // Removal must be confirmed: the reference is cleared next, and nothing would find it again.
-  const destroying = deps.sandbox.destroy(
-    toComputerRef(computer),
-    clusterContext(computer, "computer.placement"),
-    { requireRemoval: true },
-  );
+  const ref = toComputerRef(computer);
+  const context = clusterContext(computer, "computer.placement");
   if (!hostDown) {
-    await destroying;
+    // Saved first, as a computer switch does: the bot starts from this on its new host.
+    if (computer.state === "running") await checkpointAndStopComputer(deps, computer, ref, context);
+    // Removal must be confirmed: the reference is cleared next, and nothing would find it again.
+    await deps.sandbox.destroy(ref, context, { requireRemoval: true });
     return false;
   }
-  await bestEffort("delete a computer on a host that is down", destroying);
+  // A host that is down keeps what it had: the bot starts from its last saved workspace.
+  await bestEffort(
+    "delete a computer on a host that is down",
+    deps.sandbox.destroy(ref, context, { requireRemoval: true }),
+  );
   return true;
 }
 

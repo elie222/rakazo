@@ -650,7 +650,9 @@ export async function finishRunAttempt(
   // this reads then only repeats that.
   if (await runEndedForThisWorker(deps.prisma, { runId, leaseOwner: workerId })) {
     endRunConnectorState(runId);
-    await bestEffort("close the run's computer egress", closeRunEgress(deps, runId));
+    // Not awaited: the handoff to the next run must not wait on a host that stopped answering.
+    // Upkeep closes an ended run's grants and resends the policy if this attempt does not finish.
+    void bestEffort("close the run's computer egress", closeRunEgress(deps, runId));
   }
   if (!lease.retainComputer) {
     if (computerUse.screenRelease) {
