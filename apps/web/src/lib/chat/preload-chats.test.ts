@@ -103,4 +103,21 @@ describe("preload-chats", () => {
     ]);
     expect(fetched).toHaveLength(PRELOADED_CHATS);
   });
+
+  it("preserves a newer cached snapshot when a slower prefetch resolves with an older cursor", async () => {
+    const pending = deferred<ThreadSnapshot>();
+    const rpc = { threads: { get: vi.fn(() => pending.promise) } } as unknown as RpcClient;
+    const queries = fakeQueries("space-stale");
+    const target = { botId: "bot-1" };
+    const key = queries.threads.get.queryKey({ input: target });
+
+    const prefetched = prefetchThread(queries, rpc, target);
+    const newer = { ...snap(target), cursor: 10 };
+    queryClient.setQueryData(key, newer);
+
+    pending.resolve({ ...snap(target), cursor: 4 });
+    await prefetched;
+
+    expect(queryClient.getQueryData(key)).toBe(newer);
+  });
 });
