@@ -25,6 +25,7 @@ import { Chevron } from "../../components/ui/row-accessories";
 import { useSpaceChanges } from "../../lib/api/roster-signals";
 import { errorText } from "../../lib/api/user-error";
 import { CreateListSheet, RecordSheet } from "../../lib/collections/crm-sheets";
+import { formatFieldValue } from "../../lib/collections/record-format";
 import { useSideInsets } from "../../lib/layout/side-insets";
 import { native, useThemedStyles } from "../../lib/native/native";
 import { useScreenHeader } from "../../lib/navigation/screen-header";
@@ -48,17 +49,6 @@ function recordTitle(
     if (typeof candidate === "string" && candidate.trim().length > 0) return candidate.trim();
   }
   return untitled;
-}
-
-function formatValue(field: CollectionField, value: unknown, yes: string, no: string): string {
-  if (value === undefined || value === null || value === "") return "";
-  if (field.type === "boolean") return value ? yes : no;
-  if (field.type === "select") {
-    const str = String(value);
-    return field.options?.find((opt) => opt.id === str)?.label ?? str;
-  }
-  if (Array.isArray(value)) return value.map(String).join(", ");
-  return String(value);
 }
 
 const lastCollectionIdBySpace = new Map<string, string>();
@@ -355,7 +345,7 @@ export default function CollectionsScreen() {
         renderItem={({ item }) => {
           const title = recordTitle(activeCollection.fields, item, untitled);
           const secondary = summaryField
-            ? formatValue(summaryField, item.values[summaryField.id], yes, no)
+            ? formatFieldValue(summaryField, item.values[summaryField.id], yes, no)
             : "";
           return (
             <Pressable
