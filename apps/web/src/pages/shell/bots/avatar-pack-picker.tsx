@@ -1,6 +1,6 @@
 import type { BotAvatarSet } from "@rakazo/contracts";
 import { BotAvatarSetSchema } from "@rakazo/contracts";
-import { avatarPackSamples as samples } from "@rakazo/core";
+import { avatarPackSamples as samples } from "@rakazo/core/illustrated-avatar";
 import { avatarLabel } from "@rakazo/i18n/avatar-label";
 import { BotAvatar } from "@rakazo/ui-web";
 import { Popover, PopoverContent, PopoverTrigger } from "@rakazo/ui-web/components/ui/popover";

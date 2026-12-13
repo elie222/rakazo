@@ -3,6 +3,7 @@ import {
   AVATAR_HATS,
   AVATAR_PROPS,
   BIRD_OUTFITS,
+  isIllustratedSet,
   parseBotAvatarValue,
   parseWardrobe,
   wardrobeValue,
@@ -81,7 +82,7 @@ export function illustratedAvatar(
   identity: string,
   animate = false,
 ) {
-  if (set !== "graphic" && set !== "matte" && set !== "birds") return;
+  if (!isIllustratedSet(set)) return;
   const parsed = parseBotAvatarValue(value);
   if (parsed.kind !== "color") return;
   const { prop, hat, outfit } = avatarWardrobe(identity, value);

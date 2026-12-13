@@ -1,5 +1,10 @@
 import type { BotAvatarSet, BotColorDef } from "@rakazo/contracts";
-import { BOT_COLOR_LIST, BOT_COLORS, isBotAvatarFileUrl, parseWardrobe } from "@rakazo/contracts";
+import {
+  BOT_COLOR_LIST,
+  BOT_COLORS,
+  isIllustratedSet,
+  parseBotAvatarValue,
+} from "@rakazo/contracts";
 import type { AvatarEyes, LogoAvatarActivity } from "@rakazo/core";
 import {
   avatarEyeRects,
@@ -8,7 +13,6 @@ import {
   avatarSharedTimeMs,
   botEyeTone,
   DEFAULT_BOT_AVATAR_COLOR,
-  illustratedAvatar,
   isRunWorking,
   ORGANIC_AVATAR_EYES,
   ORGANIC_AVATAR_VIEWBOX,
@@ -22,7 +26,15 @@ import {
   shippedBotAvatarShapePath,
 } from "@rakazo/core";
 import type { ComponentProps, CSSProperties } from "react";
-import { memo, useLayoutEffect, useMemo, useState, useSyncExternalStore } from "react";
+import {
+  lazy,
+  memo,
+  Suspense,
+  useLayoutEffect,
+  useMemo,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { useBotAvatarActivity } from "./bot-avatar-activity.js";
 import { useAvatarGaze } from "./hooks/use-avatar-gaze.js";
 import { useAvatarMotionVisibility } from "./hooks/use-avatar-motion-visibility.js";
@@ -30,6 +42,8 @@ import { syncAvatarAnimations } from "./lib/sync-avatar-animations.js";
 import { cn } from "./lib/utils.js";
 import { LogoAvatar } from "./logo-avatar.js";
 import "./styles.css";
+
+const IllustratedAvatar = lazy(() => import("./illustrated-avatar.js"));
 
 export type { BotColorDef };
 export { BOT_COLOR_LIST, BOT_COLORS, DEFAULT_BOT_AVATAR_COLOR, resolvePersonaColorDef };
@@ -53,23 +67,14 @@ export function parseBotAvatar(
   isImage: boolean;
   imageUrl?: string;
 } {
-  if (!rawColor) return { color: "#F97316", isImage: false };
-  // Arbitrary URLs would let someone track other members viewing the bot.
-  if (rawColor.startsWith("data:image/") || isBotAvatarFileUrl(rawColor)) {
-    return { color: "#F97316", isImage: true, imageUrl: rawColor };
+  const parsed = parseBotAvatarValue(rawColor);
+  if (parsed.kind === "image") {
+    return { color: "#F97316", isImage: true, imageUrl: parsed.imageUrl };
   }
-  if (rawColor.includes("::shape_")) {
-    const parts = rawColor.split("::shape_");
-    const rawShapeIdx = parts[1] ?? "0";
-    const parsedShapeIdx = /^\d+$/.test(rawShapeIdx) ? Number(rawShapeIdx) : 0;
-    const shapeIdx = Number.isSafeInteger(parsedShapeIdx) ? parsedShapeIdx : 0;
-    return {
-      color: parts[0] || "#F97316",
-      shapeIndex: shapeIdx % SHIPPED_SHAPE_KEYS.length,
-      isImage: false,
-    };
+  if (parsed.kind === "shape") {
+    return { color: parsed.color, shapeIndex: parsed.shapeIndex, isImage: false };
   }
-  return { color: parseWardrobe(rawColor)?.color ?? rawColor, isImage: false };
+  return { color: parsed.kind === "color" ? parsed.color : rawColor || "#F97316", isImage: false };
 }
 
 const AVATAR_HEX = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
@@ -112,10 +117,7 @@ export const BotAvatar = memo(function BotAvatar({
     [effectiveId, avatarColor],
   );
 
-  const portrait = useMemo(
-    () => illustratedAvatar(avatarSet, color, effectiveId, size >= 32),
-    [avatarSet, color, effectiveId, size],
-  );
+  const portrait = isIllustratedSet(avatarSet) && parseBotAvatarValue(color).kind === "color";
   if (portrait || (imageUrl && imageUrl !== failedImage)) {
     return (
       <div
@@ -124,12 +126,14 @@ export const BotAvatar = memo(function BotAvatar({
         style={{ width: size, height: size }}
       >
         {portrait ? (
-          <img
-            alt=""
-            width={size}
-            height={size}
-            src={`data:image/svg+xml,${encodeURIComponent(portrait)}`}
-          />
+          <Suspense fallback={null}>
+            <IllustratedAvatar
+              avatarSet={avatarSet}
+              color={color}
+              identity={effectiveId}
+              size={size}
+            />
+          </Suspense>
         ) : (
           <div className="rakazo-bot-avatar-picture relative flex h-full w-full items-center justify-center overflow-hidden rounded-full border border-border bg-secondary">
             <img

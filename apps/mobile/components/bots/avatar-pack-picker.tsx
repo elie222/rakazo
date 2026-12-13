@@ -1,6 +1,6 @@
 import type { BotAvatarSet } from "@rakazo/contracts";
 import { BotAvatarSetSchema } from "@rakazo/contracts";
-import { avatarPackSamples } from "@rakazo/core";
+import { avatarPackSamples } from "@rakazo/core/illustrated-avatar";
 import { avatarLabel } from "@rakazo/i18n/avatar-label";
 import { useState } from "react";
 import { Pressable, Text, View } from "react-native";

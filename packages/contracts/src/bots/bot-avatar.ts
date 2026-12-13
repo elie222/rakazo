@@ -9,6 +9,10 @@ export function resolveBotAvatarSet(value?: string | null): BotAvatarSet {
   return BotAvatarSetSchema.options.find((set) => set === value) ?? "organic";
 }
 
+export function isIllustratedSet(set?: string | null) {
+  return set === "graphic" || set === "matte" || set === "birds";
+}
+
 export interface BotColorDef {
   id: string;
   name: string;

@@ -646,12 +646,14 @@ describe("bot settings device voice menu", () => {
     await act(async () =>
       container.querySelector<HTMLButtonElement>('[aria-label="Edit avatar"]')!.click(),
     );
-    const setMenu = () => container.querySelector('[data-menu="Icon set"]')!;
+    const setMenu = () => container.querySelector('[aria-label="Icon set"]')!;
+    const trigger = () => setMenu().querySelector("button")!;
     const option = (label: string) =>
       [...setMenu().querySelectorAll<HTMLButtonElement>("button")].find(
         (button) => button.textContent === label,
       )!;
-    expect(option("Original").dataset.state).toBe("on");
+    expect(trigger().textContent).toContain("Original");
+    await act(async () => trigger().click());
     expect(mocks.rpc).not.toHaveBeenCalled();
     await act(async () => option("Rakazo").click());
     mocks.rpc.mockResolvedValueOnce({ avatarSet: "rakazo" });
@@ -667,7 +669,8 @@ describe("bot settings device voice menu", () => {
     await act(async () =>
       container.querySelector<HTMLButtonElement>('[aria-label="Edit avatar"]')!.click(),
     );
-    expect(option("Rakazo").dataset.state).toBe("on");
+    expect(trigger().textContent).toContain("Rakazo");
+    await act(async () => trigger().click());
     await act(async () => option("Original").click());
     mocks.rpc.mockResolvedValueOnce({ avatarSet: "organic" });
     await act(async () => headerButton("Save")!.click());

@@ -1,33 +1,10 @@
-import { notificationAvatarSource } from "@rakazo/core";
+import { isBotAvatarFileUrl, isBotAvatarValue } from "@rakazo/contracts";
 
 type AvatarBot = { id: string; color: string; avatarSet?: string | null };
 
-const ICON_SIZE = 96;
 const icons = new Map<string, { key: string; icon?: string }>();
 
 const avatarKey = (bot: AvatarBot) => `${bot.avatarSet ?? ""}\n${bot.color}`;
-
-// Chromium and Electron do not reliably draw SVG notification icons.
-export function rasterizeAvatar(source: string, size = ICON_SIZE): Promise<string | undefined> {
-  return new Promise((resolve) => {
-    const image = new Image();
-    image.onload = () => {
-      try {
-        const canvas = document.createElement("canvas");
-        canvas.width = size;
-        canvas.height = size;
-        const context = canvas.getContext("2d");
-        if (!context) return resolve(undefined);
-        context.drawImage(image, 0, 0, size, size);
-        resolve(canvas.toDataURL("image/png"));
-      } catch {
-        resolve(undefined);
-      }
-    };
-    image.onerror = () => resolve(undefined);
-    image.src = source;
-  });
-}
 
 /** Renders these bots' icons ahead of their notifications and forgets every other bot. */
 export function prepareNotificationIcons(bots: readonly AvatarBot[]) {
@@ -38,14 +15,23 @@ export function prepareNotificationIcons(bots: readonly AvatarBot[]) {
     if (icons.get(bot.id)?.key === key) continue;
     const entry: { key: string; icon?: string } = { key };
     icons.set(bot.id, entry);
-    const source = notificationAvatarSource(bot);
-    if (source.startsWith("data:image/svg+xml,")) {
-      void rasterizeAvatar(source).then((icon) => {
-        entry.icon = icon;
-      });
-    } else {
-      entry.icon = source;
+    if (
+      isBotAvatarFileUrl(bot.color) ||
+      (bot.color.startsWith("data:image/") && isBotAvatarValue(bot.color))
+    ) {
+      entry.icon = bot.color;
+      continue;
     }
+    void import("./render-notification-icon.js")
+      .then(({ notificationAvatarSource, rasterizeAvatar }) =>
+        rasterizeAvatar(notificationAvatarSource(bot)),
+      )
+      .then((icon) => {
+        entry.icon = icon;
+      })
+      .catch(() => {
+        if (icons.get(bot.id) === entry) icons.delete(bot.id);
+      });
   }
 }
 

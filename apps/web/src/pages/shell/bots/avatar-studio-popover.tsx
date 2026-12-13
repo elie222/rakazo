@@ -7,8 +7,8 @@ import {
   botLookWithColor,
   botLookWithShape,
   SHIPPED_BOT_AVATAR_SHAPE_KEYS,
-  wardrobeChoices,
 } from "@rakazo/core";
+import { wardrobeChoices } from "@rakazo/core/illustrated-avatar";
 import { avatarLabel } from "@rakazo/i18n/avatar-label";
 import {
   BOT_COLORS,

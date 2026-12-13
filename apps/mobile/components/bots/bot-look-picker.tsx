@@ -7,14 +7,14 @@ import {
   botLookWithColor,
   botLookWithShape,
   SHIPPED_BOT_AVATAR_SHAPE_KEYS,
-  wardrobeChoices,
 } from "@rakazo/core";
+import { wardrobeChoices } from "@rakazo/core/illustrated-avatar";
 import { avatarLabel } from "@rakazo/i18n/avatar-label";
 import type { ReactNode } from "react";
 import { Pressable, Text, View } from "react-native";
-import { SvgXml } from "react-native-svg";
+
 import { useMobileTokens } from "../../lib/native/native";
-import { BotAvatar } from "./bot-avatar";
+import { AvatarArtwork, BotAvatar } from "./bot-avatar";
 
 /**
  * The shape grid and color row for a bot's look, as on web. With `organicIdentities`, the grid
@@ -63,7 +63,7 @@ export function BotLookPicker({
                 onPress={() => onChange(option.value)}
               >
                 {option.art ? (
-                  <SvgXml xml={option.art} width={36} height={36} />
+                  <AvatarArtwork xml={option.art} size={36} />
                 ) : (
                   <BotAvatar
                     identity={identity}

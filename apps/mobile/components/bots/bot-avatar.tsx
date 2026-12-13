@@ -17,7 +17,6 @@ import {
   avatarWorkingDot,
   botAvatarActivity,
   botEyeInk,
-  illustratedAvatar,
   isRunWorking,
   ORGANIC_AVATAR_EYES,
   ORGANIC_AVATAR_VIEWBOX,
@@ -27,6 +26,7 @@ import {
   SHIPPED_BOT_AVATAR_VIEWBOX,
   usesLogoAvatar,
 } from "@rakazo/core";
+import { illustratedAvatar } from "@rakazo/core/illustrated-avatar";
 import { memo, useSyncExternalStore } from "react";
 import { Image, Pressable, View } from "react-native";
 import Animated, {
@@ -131,6 +131,10 @@ export interface BotAvatarProps {
   pokeable?: boolean;
 }
 
+export function AvatarArtwork({ xml, size }: { xml: string; size: number }) {
+  return <SvgXml xml={xml} width={size} height={size} />;
+}
+
 /** Missing set metadata deliberately preserves every existing avatar. */
 export const BotAvatar = memo(function BotAvatar(props: BotAvatarProps) {
   const portrait = illustratedAvatar(props.avatarSet, props.color, props.identity || props.color);
@@ -138,7 +142,7 @@ export const BotAvatar = memo(function BotAvatar(props: BotAvatarProps) {
     const { size = 54, muted = false, status } = props;
     return (
       <View style={{ width: size, height: size }}>
-        <SvgXml xml={portrait} width={size} height={size} />
+        <AvatarArtwork xml={portrait} size={size} />
         {isRunWorking(status) ? <WorkingDot size={size} muted={muted} /> : null}
         {muted ? <MutedBadge size={size} /> : null}
       </View>
