@@ -292,6 +292,7 @@ export function BoardColumns({
                   <Button
                     variant="ghost"
                     size="sm"
+                    className="max-w-full"
                     aria-expanded={open}
                     onClick={() =>
                       setCollapsed((current) => {
@@ -302,8 +303,12 @@ export function BoardColumns({
                     }
                   >
                     <ChevronDown className={open ? "" : "-rotate-90 rtl:rotate-90"} />
-                    {laneLabel(lane)}
-                    <span className="font-normal text-muted-foreground">{lane.tickets.length}</span>
+                    <span className="min-w-0 truncate" title={laneLabel(lane)}>
+                      {laneLabel(lane)}
+                    </span>
+                    <span className="shrink-0 font-normal text-muted-foreground">
+                      {lane.tickets.length}
+                    </span>
                   </Button>
                 </h2>
                 {open ? (
