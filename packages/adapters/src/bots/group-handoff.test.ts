@@ -3,7 +3,7 @@ import type { PrismaClient } from "@rakazo/db";
 import { RunHistoryWriteError } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import {
-  handoffToAddressedMember,
+  handoffToAddressedMembers,
   handoffToGroupBot,
   loadBotGroupDirectory,
 } from "./group-handoff.js";
@@ -69,6 +69,8 @@ function harness(
         ["bot-a", "bot-b", "bot-c"].map((id) => ({ bot: { id, name: id.toUpperCase() } })),
       ),
     },
+    // What the run itself posted: its handoffs, for the after-reply wake.
+    message: { findMany: vi.fn(async (_args: unknown) => [] as unknown[]) },
   } as unknown as PrismaClient;
   return {
     deps: {
@@ -268,42 +270,65 @@ describe("group handoff ownership", () => {
   });
 });
 
-describe("a group reply that addresses a member", () => {
+describe("a group reply that addresses members", () => {
   const reply = (text: string) => ({ messageId: "reply-1", bubbles: [text] });
 
-  it("hands the member the next stage once the reply is posted", async () => {
-    const { deps, messageCreate, tx } = harness([{ kind: "text", text: "user request" }]);
+  it("hands each named member the next stage once the reply is posted", async () => {
+    const { deps, messageCreate, runCreate, tx } = harness([
+      { kind: "text", text: "user request" },
+    ]);
 
     await expect(
-      handoffToAddressedMember(
+      handoffToAddressedMembers(
         deps as never,
         run,
         "group-1",
-        reply("Draft above.\n\n@BOT-B, review it."),
+        reply("Draft above.\n\n@BOT-B, review it. @BOT-C, check the facts."),
       ),
-    ).resolves.toMatchObject({ ok: true, botId: "bot-b" });
+    ).resolves.toMatchObject([
+      { ok: true, botId: "bot-b" },
+      { ok: true, botId: "bot-c" },
+    ]);
     expect(tx.run.findFirst).toHaveBeenCalledWith(
       expect.objectContaining({ where: expect.objectContaining({ status: "completed" }) }),
     );
+    expect(runCreate).toHaveBeenCalledTimes(2);
     expect(messageCreate).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
-          blocks: [expect.objectContaining({ kind: "handoff", text: "@BOT-B, review it." })],
+          clientNonce: "group-handoff:run-a:bot-c",
+          blocks: [
+            expect.objectContaining({
+              kind: "handoff",
+              toBotId: "bot-c",
+              text: "@BOT-B, review it. @BOT-C, check the facts.",
+            }),
+          ],
         }),
       }),
     );
   });
 
-  it("wakes nobody when the last mention is its own name", async () => {
+  it("wakes the others its handoff names, but not the member it handed to or itself", async () => {
     const { deps, runCreate } = harness([{ kind: "text", text: "user request" }]);
+    (deps.prisma.message.findMany as ReturnType<typeof vi.fn>).mockResolvedValue([
+      {
+        id: "handoff-1",
+        blocks: [
+          {
+            kind: "handoff",
+            fromBotId: "bot-a",
+            toBotId: "bot-b",
+            text: "@BOT-B @BOT-C @BOT-A: go.",
+          },
+        ],
+      },
+    ]);
 
-    await handoffToAddressedMember(
-      deps as never,
-      run,
-      "group-1",
-      reply("@BOT-B, earlier note.\n@BOT-A, note to self."),
-    );
-    expect(runCreate).not.toHaveBeenCalled();
+    await expect(
+      handoffToAddressedMembers(deps as never, run, "group-1", { bubbles: [] }),
+    ).resolves.toMatchObject([{ ok: true, botId: "bot-c" }]);
+    expect(runCreate).toHaveBeenCalledTimes(1);
   });
 
   it("starts nothing once the reply has been cleared from the chat", async () => {
@@ -311,8 +336,8 @@ describe("a group reply that addresses a member", () => {
     tx.message.findFirst.mockResolvedValue(null);
 
     await expect(
-      handoffToAddressedMember(deps as never, run, "group-1", reply("@BOT-B, review it.")),
-    ).resolves.toEqual({ error: "the reply is no longer in the chat" });
+      handoffToAddressedMembers(deps as never, run, "group-1", reply("@BOT-B, review it.")),
+    ).resolves.toEqual([{ error: "the reply is no longer in the chat" }]);
     expect(runCreate).not.toHaveBeenCalled();
   });
 });

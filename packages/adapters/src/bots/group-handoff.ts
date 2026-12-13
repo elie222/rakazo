@@ -1,6 +1,6 @@
 import { MessageBlock } from "@rakazo/contracts";
 import {
-  addressedBot,
+  addressedBots,
   BOT_MESSAGE_MAX_LENGTH,
   BOT_MESSAGE_TOO_LONG,
   botMessageContext,
@@ -17,6 +17,7 @@ import {
   createThreadMessageInTransaction,
   IsolationError,
   lockSpaceGroup,
+  storedMessageBlocks,
   THREAD_LOCK_TRANSACTION_OPTIONS,
   touchGroupUpdatedAt,
   withTransactionRetry,
@@ -112,8 +113,15 @@ export async function handoffToGroupBot(
       return { error: "source bot is no longer a group member" } as const;
     }
 
-    // A group stage has one owner; an outside turn can send several independent tasks.
-    const deliveryKey = `group-handoff:${inGroup ? run.id : (input.deliveryKey ?? run.id)}`;
+    // A group stage has one owner, except that a finished reply wakes each member it names; an
+    // outside turn can send several independent tasks.
+    const deliveryKey = `group-handoff:${
+      inGroup
+        ? input.afterReply
+          ? `${run.id}:${input.bot_id}`
+          : run.id
+        : (input.deliveryKey ?? run.id)
+    }`;
     const existing = await tx.message.findUnique({
       where: { threadId_clientNonce: { threadId: targetThreadId, clientNonce: deliveryKey } },
       select: {
@@ -257,38 +265,57 @@ export async function handoffToGroupBot(
 }
 
 /**
- * A group reply that @mentions a member hands that member the next stage, as a person's mention would.
- * The caller has checked that the run may call handoff_to_bot.
+ * Each member a group reply or this run's handoff @mentions takes the next stage, as a person's
+ * mentions would wake them; a member the run already handed to is not woken twice. The caller
+ * has checked that the run may call handoff_to_bot.
  */
-export async function handoffToAddressedMember(
+export async function handoffToAddressedMembers(
   deps: Pick<ExecutorDeps, "prisma" | "events" | "jobs" | "runLease">,
   run: Parameters<typeof handoffToGroupBot>[1],
   groupId: string,
-  reply: { messageId: string; bubbles: string[] },
+  reply: { messageId?: string; bubbles: string[] },
 ) {
-  if (!reply.bubbles.some((bubble) => bubble.includes("@"))) return;
+  const posted = await deps.prisma.message.findMany({
+    where: { threadId: run.threadId, runId: run.id },
+    orderBy: { createdAt: "asc" },
+    select: { id: true, blocks: true },
+  });
+  const handoffs = posted.flatMap((message) =>
+    storedMessageBlocks(message).flatMap((block) =>
+      block.kind === "handoff" ? [{ messageId: message.id, ...block }] : [],
+    ),
+  );
+  const texts = [...reply.bubbles, ...handoffs.map((handoff) => handoff.text)];
+  const anchor = reply.messageId ?? handoffs.at(-1)?.messageId;
+  if (!anchor || !texts.some((text) => text.includes("@"))) return [];
   const members = await deps.prisma.chatGroupMember.findMany({
     where: { groupId, group: { spaceId: run.spaceId }, bot: { archivedAt: null } },
     select: { bot: { select: { id: true, name: true } } },
   });
-  const addressed = addressedBot(
-    reply.bubbles,
+  const woken = new Set(handoffs.map((handoff) => handoff.toBotId));
+  const results = [];
+  for (const addressed of addressedBots(
+    texts,
     members.map((member) => member.bot),
-  );
-  if (!addressed || addressed.bot.id === run.botId) return;
-  // Nobody is left to retry a handoff that follows a finished reply; its delivery key makes a
-  // second attempt safe.
-  return withTransactionRetry(() =>
-    handoffToGroupBot(deps, run, groupId, {
-      bot_id: addressed.bot.id,
-      message:
-        addressed.text.length > BOT_MESSAGE_MAX_LENGTH
-          ? // A paragraph's request tends to close it, so a long one keeps its end.
-            `…${addressed.text.slice(-(BOT_MESSAGE_MAX_LENGTH - 1))}`
-          : addressed.text,
-      afterReply: { messageId: reply.messageId },
-    }),
-  );
+  )) {
+    if (addressed.bot.id === run.botId || woken.has(addressed.bot.id)) continue;
+    // Nobody is left to retry a handoff that follows a finished reply; its delivery key makes a
+    // second attempt safe.
+    results.push(
+      await withTransactionRetry(() =>
+        handoffToGroupBot(deps, run, groupId, {
+          bot_id: addressed.bot.id,
+          message:
+            addressed.text.length > BOT_MESSAGE_MAX_LENGTH
+              ? // A paragraph's request tends to close it, so a long one keeps its end.
+                `…${addressed.text.slice(-(BOT_MESSAGE_MAX_LENGTH - 1))}`
+              : addressed.text,
+          afterReply: { messageId: anchor },
+        }),
+      ),
+    );
+  }
+  return results;
 }
 
 export async function loadGroupContext(

@@ -124,18 +124,17 @@ export function foldedPeerUpdateBlocks(
 }
 
 /**
- * The member a reply hands the next step to: the last member it @mentions, anywhere in its prose,
- * as a person's @mention wakes a bot. `text` is the paragraph that names them. Code and hidden
- * comments show nothing to act on. A name two members share addresses neither.
+ * The members a reply hands the next step to: every member it @mentions anywhere in its prose, as
+ * a person's @mentions wake each bot they name, in the order of their last mention. Each comes
+ * with the paragraph that last names them. Code, hidden comments and link targets show nothing
+ * to act on. A name two members share addresses neither.
  */
-export function addressedBot<T extends BotAddress>(
+export function addressedBots<T extends BotAddress>(
   bubbles: readonly string[],
   bots: readonly T[],
-): { bot: T; text: string } | undefined {
+): { bot: T; text: string }[] {
   const names = bots.map((bot) => bot.name);
-  let found:
-    | { start: number; end: number; line: string; lines: string[]; index: number }
-    | undefined;
+  const found = new Map<T, { lines: string[]; index: number }>();
   const blank = (hidden: string) => hidden.replace(/[^\n]/g, "#");
   // Each bubble renders on its own, so an open code block in one cannot hide the next.
   for (const bubble of bubbles) {
@@ -156,22 +155,19 @@ export function addressedBot<T extends BotAddress>(
       const indentedCode: boolean = afterBreak && /^( {4}|\t)/.test(raw);
       afterBreak = !raw.trim() || indentedCode;
       if (indentedCode) continue;
-      const span = mentionSpans(raw, names).at(-1);
-      if (span) {
-        found = { start: span.start, end: span.end, line: raw, lines, index };
+      for (const span of mentionSpans(raw, names)) {
+        const mention = raw.slice(span.start, span.end);
+        // Resolved with the same matcher, so every case variant it accepts names its member.
+        const named = bots.filter((bot) =>
+          mentionSpans(mention, [bot.name]).some((match) => match.end === mention.length),
+        );
+        if (named.length !== 1) continue;
+        found.delete(named[0]!);
+        found.set(named[0]!, { lines, index });
       }
     }
   }
-  if (!found) return undefined;
-  const { start, end, line } = found;
-  const text = paragraph(found.lines, found.index);
-  // Resolved with the same matcher, so every case variant it accepts names its member.
-  const named = bots.filter((bot) =>
-    mentionSpans(line, [bot.name]).some(
-      (mention) => mention.start === start && mention.end === end,
-    ),
-  );
-  return named.length === 1 ? { bot: named[0]!, text } : undefined;
+  return [...found].map(([bot, at]) => ({ bot, text: paragraph(at.lines, at.index) }));
 }
 
 /** The lines around `index` up to the nearest blank line on each side. */
