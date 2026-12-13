@@ -7,8 +7,9 @@ import { EXPERIMENTS } from "@rakazo/contracts";
 export function createExperiments<C extends ExperimentCatalog = typeof EXPERIMENTS>(
   runningKeys: string | undefined,
   catalog: C = EXPERIMENTS as ExperimentCatalog as C,
-) {
+): Experiments {
   type Key = keyof C & string;
+  const keys = Object.keys(catalog) as Key[];
   const live = new Set(
     (runningKeys ?? "")
       .split(",")
@@ -27,12 +28,32 @@ export function createExperiments<C extends ExperimentCatalog = typeof EXPERIMEN
   function tags(key: Key, subjectId: string): Record<string, string> | undefined {
     return live.has(key) ? { [key]: variant(key, subjectId) } : undefined;
   }
-  return { running: (key: Key) => live.has(key), variant, tags };
+  return {
+    keys: keys as string[],
+    running: (key: string) => live.has(key as Key),
+    variant: ((key: string, subjectId: string) => variant(key as Key, subjectId)) as (
+      key: string,
+      subjectId: string,
+    ) => string,
+    tags: ((key: string, subjectId: string) => tags(key as Key, subjectId)) as (
+      key: string,
+      subjectId: string,
+    ) => Record<string, string> | undefined,
+  };
 }
 
-export type Experiments = ReturnType<typeof createExperiments<typeof EXPERIMENTS>>;
+/** The shape returned by `createExperiments` for any catalog. Kept loose on key type so
+ * `addExperimentTags` can accept experiments built from any catalog, including test fixtures. */
+export type Experiments = {
+  keys: string[];
+  running: (key: string) => boolean;
+  variant: (key: string, subjectId: string) => string;
+  tags: (key: string, subjectId: string) => Record<string, string> | undefined;
+};
 
-const surveyOrderEvents = new Set<AnalyticsEvent["name"]>([
+/** Events every experiment's outcome tag is attached to. All events a running test should be
+ * judged on join this list so tagging is consistent regardless of which variant a subject got. */
+const experimentOutcomeEvents = new Set<AnalyticsEvent["name"]>([
   "account_created",
   "screen_viewed",
   "signup_survey_answered",
@@ -47,25 +68,23 @@ export function addExperimentTags(
   analytics: ProductAnalytics | undefined,
   experiments: Experiments,
 ): ProductAnalytics | undefined {
-  const surveyOrder = experiments.running("signup-survey-order");
-  const walkthrough = experiments.running("onboarding-walkthrough");
-  if (!analytics || (!surveyOrder && !walkthrough)) return analytics;
+  if (!analytics || experiments.keys.length === 0) return analytics;
+  const running = experiments.keys.filter((key) => experiments.running(key));
+  if (!running.length) return analytics;
   return {
     ...analytics,
     capture(userId, event, identity, tags) {
       let extra: Record<string, string> | undefined;
-      if (surveyOrder) {
-        // Outcomes join to this signup cohort. Accounts outside it are never enrolled by an outcome.
-        const eligibleSignup =
-          event.name !== "account_created" ||
-          event.surface === "web" ||
-          event.surface === "desktop";
-        if (eligibleSignup && surveyOrderEvents.has(event.name)) {
-          extra = { ...extra, ...experiments.tags("signup-survey-order", userId) };
+      if (
+        event.name !== "account_created" ||
+        event.surface === "web" ||
+        event.surface === "desktop"
+      ) {
+        for (const key of running) {
+          if (experimentOutcomeEvents.has(event.name)) {
+            extra = { ...extra, ...experiments.tags(key, userId) };
+          }
         }
-      }
-      if (walkthrough && surveyOrderEvents.has(event.name)) {
-        extra = { ...extra, ...experiments.tags("onboarding-walkthrough", userId) };
       }
       analytics.capture(userId, event, identity, extra ? { ...tags, ...extra } : tags);
     },
