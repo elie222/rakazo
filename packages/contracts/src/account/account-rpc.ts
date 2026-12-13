@@ -16,6 +16,7 @@ import {
   AccountChatPreferencesPatchSchema,
   AppLocaleSchema,
   AvatarStyleSchema,
+  TimeZoneOffsetSchema,
   TimeZoneSchema,
 } from "./preferences.js";
 import { SecurityEventListInputSchema, SecurityEventSchema } from "./security-events.js";
@@ -110,6 +111,8 @@ export const accountRpc = {
       .output(MeSchema),
     /** Saves a detected timezone only while none is saved, so it never replaces a choice. */
     adoptTimezone: oc.input(z.object({ timezone: TimeZoneSchema })).output(MeSchema),
+    /** The zones an account can be set to, as the server's own zone data has them right now. */
+    timeZones: oc.output(z.array(TimeZoneOffsetSchema)),
   },
   bootstrap: oc
     .input(z.object({ botId: Id.optional(), groupId: Id.optional() }))

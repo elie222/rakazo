@@ -31,6 +31,7 @@ import {
   approvalPreferenceFromMode,
   ClientError,
   callRequestClientNonce,
+  timeZoneOffsets,
 } from "@rakazo/core";
 import { urlSite } from "@rakazo/core/egress";
 import {
@@ -385,6 +386,7 @@ export function accountRoutes(ctx: RouterContext) {
           return meDto(deps, context.actor);
         },
       ),
+      timeZones: authed.preferences.timeZones.handler(() => timeZoneOffsets(new Date())),
     },
     // Retain wire compatibility for older clients, but app accounts have no server authority.
     deployment: {

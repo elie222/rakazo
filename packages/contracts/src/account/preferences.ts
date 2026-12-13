@@ -47,6 +47,12 @@ export const TimeZoneSchema = z
   .max(64)
   .refine(isValidTimeZone, { message: "Unknown timezone" });
 
+/** A zone the server can schedule in, with the offset from UTC the server applies to it now. */
+export const TimeZoneOffsetSchema = z.object({
+  zone: z.string(),
+  offsetMinutes: z.number().int(),
+});
+
 /** An app language code, such as "es", "pt-BR" or "zh-TW". */
 export const AppLocaleSchema = z.enum([
   "en",

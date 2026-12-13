@@ -210,6 +210,10 @@ export function GeneralSettingsPanels({
     stale: [queries.usage.breakdown.key()],
     failed: t`Couldn't update your timezone`,
   });
+  const { data: timeZones } = useQuery({
+    ...queries.preferences.timeZones.queryOptions(),
+    enabled: Boolean(onTimezoneChange),
+  });
   const timezonePending = timezoneSave.pending;
   const selectedTimezone = timezone ?? deviceTimezone;
 
@@ -388,12 +392,9 @@ export function GeneralSettingsPanels({
                   data-testid="timezone-select"
                   value={selectedTimezone}
                   disabled={timezonePending}
-                  options={timezoneOptions(selectedTimezone).map((zone) => ({
-                    value: zone,
-                    label: zone.replaceAll("_", " "),
-                  }))}
+                  options={timezoneOptions(selectedTimezone, timeZones)}
                   onValueChange={(zone) => chooseTimezone(zone)}
-                  className="w-56 max-w-full"
+                  className="w-72 max-w-full"
                 />
               }
             >
