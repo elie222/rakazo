@@ -65,7 +65,7 @@ import {
   syncCreditPurchases,
   unexpiredCreditAccount,
 } from "@rakazo/db";
-import { bestEffort, getLogger } from "@rakazo/logging";
+import { bestEffort, getLogger, runWithLogContext } from "@rakazo/logging";
 import { applyAccessGrants, grantCreditCode } from "../auth/access-grants.js";
 import type { ScheduleLifecycleEmail } from "../email/lifecycle-email.js";
 import { createByokPlanChanger } from "./byok-plan-changes.js";
@@ -247,7 +247,14 @@ export function createBillingService(deps: {
     await pull(account.customerId);
   }
 
-  async function pull(customerId: string): Promise<void> {
+  // A member refreshing the provider snapshot need not be the owner who made the purchase.
+  function pull(customerId: string): Promise<void> {
+    return runWithLogContext({ "client.os": undefined, "client.app_version": undefined }, () =>
+      pullSnapshot(customerId),
+    );
+  }
+
+  async function pullSnapshot(customerId: string): Promise<void> {
     if (modelCredits && provider.listCreditPurchases) {
       const account = await prisma.billingAccount.findUnique({ where: { customerId } });
       if (account) {

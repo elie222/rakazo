@@ -1,7 +1,9 @@
 import { t } from "@lingui/core/macro";
-import type { RakazoDesktop } from "@rakazo/contracts";
-import { DESKTOP_SSO_RETURN_URL } from "@rakazo/contracts";
+import type { DesktopSsoEvent, RakazoDesktop } from "@rakazo/contracts";
+import { DESKTOP_SSO_EVENT_PATH, DESKTOP_SSO_RETURN_URL } from "@rakazo/contracts";
 import { newClientId } from "@rakazo/core";
+import { bestEffort } from "@rakazo/logging/best-effort";
+import { CLIENT_BUILD_HEADERS } from "../platform/client-build";
 import { desktopBridge } from "../platform/desktop";
 
 type SsoResult = {
@@ -168,6 +170,18 @@ export async function runSsoFlow(
   }
 }
 
+async function reportSso(attempt: string, name: DesktopSsoEvent, at: number) {
+  await window.fetch(DESKTOP_SSO_EVENT_PATH, {
+    method: "POST",
+    credentials: "omit",
+    referrerPolicy: "no-referrer",
+    redirect: "error",
+    keepalive: true,
+    headers: { ...CLIENT_BUILD_HEADERS, "content-type": "application/json" },
+    body: JSON.stringify({ attempt, name, at }),
+  });
+}
+
 /**
  * The desktop app prepares the attempt and keeps the verifier that answers its challenge, so
  * this page cannot swap the one-time code the return carries. The app swaps it for the session
@@ -179,6 +193,14 @@ async function signInThroughBrowser(
   begin: Begin,
   callbacks: readonly URL[],
 ): Promise<SsoResult> {
+  const measurementId = newClientId();
+  // Keep the observed order even when keepalive requests arrive out of order.
+  let last = 0;
+  const report = (name: DesktopSsoEvent) => {
+    last = Math.max(Date.now(), last + 1);
+    return bestEffort("report desktop sign-in stage", reportSso(measurementId, name, last));
+  };
+  void report("desktop_sso_started");
   let timer: ReturnType<typeof setTimeout> | undefined;
   let cancelled = false;
   let rejectCancellation: (error: Error) => void = () => undefined;
@@ -192,13 +214,20 @@ async function signInThroughBrowser(
   cancelActiveAttempt?.();
   cancelActiveAttempt = cancel;
   const timeout = new Promise<never>((_resolve, reject) => {
-    timer = setTimeout(() => reject(new Error(t`Could not continue`)), SSO_TIMEOUT_MS);
+    timer = setTimeout(() => {
+      void report("desktop_sso_timed_out");
+      reject(new Error(t`Could not continue`));
+    }, SSO_TIMEOUT_MS);
   });
   let nonce: string | undefined;
+  let releaseCallback: (() => void) | undefined;
   let release: (() => void) | undefined;
   try {
     const attempt = await Promise.race([sso.prepare(), cancellation, timeout]);
     ({ nonce } = attempt);
+    releaseCallback = sso.onCallback?.((returnedNonce) => {
+      if (returnedNonce === attempt.nonce) void report("desktop_sso_callback_received");
+    });
     // Subscribe before the browser opens, as the return can arrive at any time.
     const returned = new Promise<URL>((resolve) => {
       release = sso.onComplete((result) => {
@@ -237,6 +266,8 @@ async function signInThroughBrowser(
     const failure = await Promise.race([notOpened, cancellation, timeout]);
     if (failure !== null) return { data: null, error: failure };
     const page = await Promise.race([returned, cancellation, timeout]);
+    if (!sso.onCallback) void report("desktop_sso_callback_received");
+    if (!page.searchParams.has("error")) void report("desktop_sso_completed");
     window.location.assign(page.href);
     return result;
   } catch (error) {
@@ -245,6 +276,7 @@ async function signInThroughBrowser(
   } finally {
     if (cancelActiveAttempt === cancel) cancelActiveAttempt = undefined;
     clearTimeout(timer);
+    releaseCallback?.();
     release?.();
     // After success the app holds no attempt any more; after anything else, none may linger.
     if (nonce !== undefined) void sso.cancel(nonce);
