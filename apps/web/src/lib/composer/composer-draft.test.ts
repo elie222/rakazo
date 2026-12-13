@@ -4,10 +4,12 @@ import { describe, expect, it, vi } from "vitest";
 import {
   appendComposerDraftText,
   beginComposerDraftSubmission,
+  beginDraftDictation,
   clearComposerDrafts,
   composerDraftBindingsKey,
   composerDraftStorageKey,
   composerHoldsUnsavedWork,
+  forgetUnsavedDrafts,
   forwardComposerOffers,
   keepComposerRetryNonce,
   offerComposerText,
@@ -16,6 +18,7 @@ import {
   readComposerRetryNonce,
   settleComposerDraftSubmission,
   subscribeComposerOffer,
+  syncDraftDeletions,
   writeComposerDraft,
   writeComposerRetryNonce,
 } from "./composer-draft.js";
@@ -173,7 +176,11 @@ describe("composer drafts", () => {
       const storage = memoryStorage();
       vi.stubGlobal("localStorage", storage);
       const bindings = [
-        { start: 0, end: 4, mention: { kind: "bot" as const, id: "first", name: "Bob" } },
+        {
+          start: 0,
+          end: 4,
+          mention: { kind: "bot" as const, id: "first", name: "Bob", pickerMetadata: true },
+        },
       ];
       const set = storage.setItem;
       try {
@@ -181,7 +188,11 @@ describe("composer drafts", () => {
         storage.setItem = () => {
           throw new Error("full");
         };
-        writeComposerDraft("quota", "@Bob hello", storage, bindings, { text: "@Bob", bindings });
+        const reopened = readComposerDraftBindings("quota", storage);
+        writeComposerDraft("quota", "@Bob hello", storage, reopened, {
+          text: "@Bob",
+          bindings: reopened,
+        });
         const sent = beginComposerDraftSubmission("quota", "@Bob hello");
         if (rebound) {
           const other = JSON.stringify({
@@ -204,6 +215,64 @@ describe("composer drafts", () => {
       }
     },
   );
+
+  it("does not replay the original send after dictation changes an unsaved draft", () => {
+    writeComposerDraft("voice", "first", null);
+    const sent = beginComposerDraftSubmission("voice", "first");
+    appendComposerDraftText("voice", "second");
+    settleComposerDraftSubmission("voice", sent, false);
+    keepComposerRetryNonce("voice", sent, "original");
+    try {
+      expect(readComposerDraft("voice")).toBe("first second");
+      expect(readComposerRetryNonce("voice")).toBeNull();
+    } finally {
+      writeComposerDraft("voice", "", null);
+    }
+  });
+
+  it("retires accepted text when removing the previous mention record failed", () => {
+    const storage = memoryStorage();
+    vi.stubGlobal("localStorage", storage);
+    try {
+      writeComposerDraft("partial", "@Bob", storage, [
+        { start: 0, end: 4, mention: { kind: "bot", name: "Bob", id: "1" } },
+      ]);
+      const remove = storage.removeItem;
+      storage.removeItem = (key) => {
+        if (key === composerDraftBindingsKey("partial")) throw new Error("denied");
+        remove(key);
+      };
+      writeComposerDraft("partial", "hello", storage, []);
+      const sent = beginComposerDraftSubmission("partial", "hello");
+      settleComposerDraftSubmission("partial", sent, true);
+      expect(storage.getItem(composerDraftStorageKey("partial"))).toBeNull();
+      expect(composerHoldsUnsavedWork()).toBe(false);
+    } finally {
+      writeComposerDraft("partial", "", null);
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("drops only the deleted chat's draft and recording across tabs", async () => {
+    const close = syncDraftDeletions();
+    const other = new BroadcastChannel("rakazo.deleted-chat");
+    try {
+      const active = beginDraftDictation("bot:removed:thread");
+      writeComposerDraft("bot:removed:thread", "text", null);
+      writeComposerDraft("group:kept", "keep", null);
+      other.postMessage("bot:removed");
+      await vi.waitFor(() => expect(active()).toBe(false));
+      expect(readComposerDraft("bot:removed:thread")).toBe("");
+      expect(readComposerDraft("group:kept")).toBe("keep");
+      other.postMessage("group:kept");
+      await vi.waitFor(() => expect(composerHoldsUnsavedWork()).toBe(false));
+    } finally {
+      close?.();
+      other.close();
+      forgetUnsavedDrafts({ botId: "removed" });
+      forgetUnsavedDrafts({ groupId: "kept" });
+    }
+  });
 
   it("keeps raw text and restores exact, versioned occurrence bindings", () => {
     const storage = memoryStorage();

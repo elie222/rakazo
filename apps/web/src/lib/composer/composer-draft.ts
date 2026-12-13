@@ -155,6 +155,7 @@ export function keepComposerRetryNonce(
   submission: ComposerDraftSubmission,
   nonce: string,
 ): void {
+  if (submission.appended) return;
   // Each edit replaces the object, even when only a mention changed.
   const memory = unsavedDrafts.get(threadKey);
   if (memory || submission.memory) {
@@ -214,6 +215,27 @@ export function beginDraftDictation(key: string) {
   return () => recording === current;
 }
 
+let deletions: BroadcastChannel | undefined;
+
+/** Only a confirmed deletion invalidates drafts in other tabs. Roster changes include archives. */
+export function syncDraftDeletions() {
+  let channel: BroadcastChannel;
+  try {
+    channel = new BroadcastChannel("rakazo.deleted-chat");
+  } catch {
+    // A restricted browser still handles deletions in this tab.
+    return;
+  }
+  deletions = channel;
+  channel.onmessage = ({ data }) => {
+    if (typeof data === "string" && /^(bot|group):[^:]+$/.test(data)) forgetChat(data);
+  };
+  return () => {
+    channel.close();
+    if (deletions === channel) deletions = undefined;
+  };
+}
+
 export function forgetBotDrafts(botId: string, removedGroupIds: readonly string[] = []) {
   forgetUnsavedDrafts({ botId });
   for (const groupId of removedGroupIds) forgetUnsavedDrafts({ groupId });
@@ -222,6 +244,11 @@ export function forgetBotDrafts(botId: string, removedGroupIds: readonly string[
 /** A deleted chat no longer has an in-memory draft to protect from a reload. */
 export function forgetUnsavedDrafts(target: Parameters<typeof composerDraftKey>[0]): void {
   const chat = composerDraftKey(target);
+  forgetChat(chat);
+  deletions?.postMessage(chat);
+}
+
+function forgetChat(chat: string) {
   const belongs = (key: string) => key === chat || key.startsWith(`${chat}:`);
   if (recording && belongs(recording.key)) recording = undefined;
   for (const key of pendingSubmissions.keys()) {
@@ -361,6 +388,17 @@ function readBindingRecord(threadKey: string, storage = getLocalStorage()): stri
   }
 }
 
+function decodeBindings(text: string, raw: string) {
+  try {
+    const record = JSON.parse(raw);
+    if (record?.version === 1 && record.text === text)
+      return validateComposerMentionBindings(text, record.bindings);
+  } catch {
+    // A partial or obsolete record cannot identify a mention.
+  }
+  return null;
+}
+
 /** Bindings are optional metadata; a stale record must never replace the raw text. */
 export function readComposerDraftBindings(
   threadKey: string,
@@ -374,13 +412,9 @@ export function readComposerDraftBindings(
     migrateLegacyBotDraft(threadKey, storage);
     const raw = readBindingRecord(threadKey, storage);
     if (!raw) return [];
-    const record = JSON.parse(raw);
-    const text = readComposerDraft(threadKey, storage);
-    if (record?.version !== 1 || record.text !== text) {
-      storage.removeItem(key);
-      return [];
-    }
-    return validateComposerMentionBindings(text, record.bindings);
+    const bindings = decodeBindings(readComposerDraft(threadKey, storage), raw);
+    if (!bindings) storage.removeItem(key);
+    return bindings ?? [];
   } catch {
     try {
       storage.removeItem(key);
@@ -437,6 +471,7 @@ export function writeComposerDraft(
   };
   unsavedDrafts.set(threadKey, memory);
   if (!storage) return;
+  let textWritten = false;
   try {
     // Plain-text callers preserve bindings only when they are resubmitting the
     // unchanged draft. New text without bindings cannot inherit old identities,
@@ -444,6 +479,7 @@ export function writeComposerDraft(
     if (!unchanged) storage.removeItem(composerNonceStorageKey(threadKey));
     if (draft.length === 0) storage.removeItem(composerDraftStorageKey(threadKey));
     else storage.setItem(composerDraftStorageKey(threadKey), draft);
+    textWritten = true;
     if (!unchanged) storage.removeItem(composerDraftBindingsKey(threadKey));
     const record = bindings && draft && bindingRecordFor(draft, bindings);
     if (record) storage.setItem(composerDraftBindingsKey(threadKey), record);
@@ -452,13 +488,17 @@ export function writeComposerDraft(
     // A failed edit replaces only the version this composer actually displayed.
     const stored = readStoredDraft(threadKey, storage);
     const bindingRecord = readBindingRecord(threadKey, storage);
-    if (stored === draft && (!bindingRecord || unchanged)) {
+    // Removing stale metadata may fail after the text itself was saved or cleared.
+    if (textWritten && !draft) {
+      unsavedDrafts.delete(threadKey);
+    } else if (stored === draft && (textWritten || !bindingRecord || unchanged)) {
       memory.superseded = { text: stored, bindingRecord };
     } else if (
       !previous &&
       editing &&
       stored === editing.text &&
-      bindingRecord === bindingRecordFor(stored, editing.bindings)
+      JSON.stringify(bindingRecord ? decodeBindings(stored, bindingRecord) : []) ===
+        JSON.stringify(validateComposerMentionBindings(stored, editing.bindings))
     ) {
       memory.superseded = { text: stored, bindingRecord };
     }
