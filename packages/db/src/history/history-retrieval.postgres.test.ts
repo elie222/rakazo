@@ -62,17 +62,40 @@ postgres("history retrieval (PostgreSQL)", () => {
       ANALYZE messages;
       ALTER TABLE bots ADD COLUMN name text DEFAULT 'History bot';
       ALTER TABLE chat_groups ADD COLUMN name text DEFAULT 'History group';
+      ALTER TABLE messages ADD COLUMN "botId" text, ADD COLUMN "replyQuote" text,
+        ADD COLUMN "replyQuotes" jsonb, ADD COLUMN "toolHistory" text;
+      ALTER TABLE steering_messages ADD COLUMN id text, ADD COLUMN "userId" text, ADD COLUMN "originTrigger" text;
     `);
   });
   afterAll(async () => {
     await prisma?.$disconnect();
     await pool?.end();
   });
+  it("keeps memory for a delayed single delivery and isolates a split outside the window", async () => {
+    await pool.query(`
+      INSERT INTO threads VALUES ('delayed-chat','synthetic-space','synthetic-user','synthetic-bot');
+      INSERT INTO messages VALUES
+        ('single','delayed-chat',1,'user',NULL,NULL,'2026-01-01','[]',NULL,'webhook:one'),
+        ('split','delayed-chat',2,'user',NULL,NULL,'2026-01-01','[]',NULL,'webhook:two'),
+        ('other','delayed-chat',3,'user',NULL,NULL,'2026-01-01','[]',NULL,'delivery-group:split:0'),
+        ('typed','delayed-chat',4,'user',NULL,NULL,'2026-01-01','[]','synthetic-user','delivery-group:single:0');
+    `);
+    const delayed = (messageId: string) =>
+      loadRunHistory(
+        prisma,
+        { ...scope, threadId: "delayed-chat", id: "delayed-run" },
+        1,
+        undefined,
+        undefined,
+        { includeToolHistory: false, inboundSource: { runId: "delayed-run", messageId } },
+      );
+    expect((await delayed("single")).firstSiblingSeq).toBeUndefined();
+    expect((await delayed("split")).firstSiblingSeq).toBeDefined();
+    expect((await delayed("other")).firstSiblingSeq).toBeDefined();
+  });
+
   it("hides sibling deliveries from search, direct reads and adjacent messages after assignment", async () => {
     await pool.query(`
-      ALTER TABLE messages ADD COLUMN "botId" text, ADD COLUMN "replyQuote" text,
-        ADD COLUMN "replyQuotes" jsonb, ADD COLUMN "toolHistory" text;
-      ALTER TABLE steering_messages ADD COLUMN id text, ADD COLUMN "userId" text, ADD COLUMN "originTrigger" text;
       INSERT INTO threads VALUES ('split-chat','synthetic-space','synthetic-user','synthetic-bot');
       INSERT INTO runs VALUES
         ('direct','synthetic-space','synthetic-user','split-chat','synthetic-bot','root','done',now(),now()),

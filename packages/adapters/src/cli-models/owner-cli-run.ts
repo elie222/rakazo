@@ -108,6 +108,7 @@ export async function ownerCliRun(prisma: PrismaClient, request: AgentRunRequest
     status: true,
     clientNonce: true,
     routineId: true,
+    retryOfRunId: true,
     delegatedFromRunId: true,
     sourceMessageId: true,
     sourceMessage: { select: { authorUserId: true, role: true } },
@@ -223,7 +224,12 @@ export async function ownerCliRun(prisma: PrismaClient, request: AgentRunRequest
   if (origin.trigger === "routine") {
     // An unread handover is requeued with its original message. The scheduler's
     // completed run, not the steering row alone, proves who authorized the work.
-    if (!origin.routineId && !origin.clientNonce && origin.sourceMessageId) {
+    if (
+      !origin.routineId &&
+      !origin.clientNonce &&
+      !origin.retryOfRunId &&
+      origin.sourceMessageId
+    ) {
       origin = await prisma.run.findFirst({
         where: {
           id: { not: origin.id },
@@ -243,15 +249,31 @@ export async function ownerCliRun(prisma: PrismaClient, request: AgentRunRequest
     const manual = origin.clientNonce?.startsWith(routineTestRunNonce(origin, ""));
     // After deletion a manual run proves consent only for its own summary.
     // Daily check-ins default on and any member can enable them on a shared bot.
-    if (!origin.routineId)
+    if (!origin.routineId) {
+      if (origin.id === request.runId || origin.status !== "completed") return false;
+      // An automatic retry has no nonce of its own. Its failed scheduler run
+      // outlives the routine and proves the same owner authorized this work.
+      if (origin.retryOfRunId) {
+        const first = await prisma.run.findFirst({
+          where: {
+            id: origin.retryOfRunId,
+            spaceId: origin.spaceId,
+            botId: origin.botId,
+            threadId: origin.threadId,
+            userId: ownerId,
+            trigger: "routine",
+            status: "failed",
+            retryOfRunId: null,
+          },
+          select: { clientNonce: true },
+        });
+        return Boolean(first && scheduledRunNonce(first.clientNonce));
+      }
       return (
-        origin.id !== request.runId &&
-        origin.status === "completed" &&
-        (Boolean(scheduledRunNonce(origin.clientNonce)) ||
-          (resource?.kind === "compaction" &&
-            resource.sourceRunId === origin.id &&
-            manual === true))
+        Boolean(scheduledRunNonce(origin.clientNonce)) ||
+        (resource?.kind === "compaction" && resource.sourceRunId === origin.id && manual === true)
       );
+    }
     return Boolean(
       await prisma.routine.findFirst({
         where: {

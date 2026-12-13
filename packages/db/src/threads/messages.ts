@@ -251,6 +251,7 @@ export async function loadRunHistory(
           where: { id: inbound.messageId, threadId: run.threadId },
           select: { clientNonce: true },
         }));
+      if (!source) firstSiblingSeq = -1;
       sources.set(inbound.messageId, source?.clientNonce ?? null);
     }
     const roots = new Set(Array.from(sources, ([id, nonce]) => deliveryRoot(id, nonce)));
@@ -269,9 +270,25 @@ export async function loadRunHistory(
           AND m.id IN (${Prisma.join(candidates)}) AND ${siblingDeliverySql(inboundDelivery)}`;
       for (const row of hidden) siblingIds.add(row.id);
     }
-    // The root precedes every other group. If it has already left the window,
-    // we cannot rule out sibling instructions in a shared summary.
-    if (Array.from(roots).some((id) => !recentIds.has(id))) firstSiblingSeq = -1;
+    // A delayed delivery may have left the window without ever being split.
+    // A non-root source proves a split. For older root inputs, check their other
+    // groups before withholding memory and the summary.
+    const older = Array.from(roots).filter((id) => !recentIds.has(id));
+    if (
+      older.length &&
+      (older.some((id) => !sources.has(id)) ||
+        (await prisma.message.findFirst({
+          where: {
+            threadId: run.threadId,
+            role: "user",
+            authorUserId: null,
+            id: { notIn: inboundDelivery.sources },
+            OR: older.map((id) => ({ clientNonce: { startsWith: deliveryGroupPrefix(id) } })),
+          },
+          select: { id: true },
+        })))
+    )
+      firstSiblingSeq = -1;
     for (const { id, clientNonce, authorUserId, seq } of recent) {
       // Members can supply the same prefix. Webhook deliveries have no member author.
       if (authorUserId || sources.has(id)) continue;

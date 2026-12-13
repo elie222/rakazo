@@ -10,7 +10,6 @@ import type { AdapterContext, RealtimeFanout } from "@rakazo/adapter-kit";
 import {
   carriedBotModelPin,
   carriedRoutineModelPin,
-  inboundModelRefusal,
   ObjectStorageUnavailableError,
   resolveBotWorkspacePath,
 } from "@rakazo/adapters";
@@ -904,9 +903,8 @@ class AccountImporter implements ArchiveSink {
                 ? { watch: record.eventFilters.watch }
                 : {}),
             },
-            ...(record.messageProvider && inboundModelRefusal(record.modelProvider)
-              ? {}
-              : carriedRoutineModelPin(record)),
+            // Run now uses this pin while paused. Enabling the chat trigger rechecks it.
+            ...carriedRoutineModelPin(record),
             watch: jsonValue(record.watch),
             endsAt: record.endsAt ? new Date(record.endsAt) : null,
             createdAt: new Date(record.createdAt),

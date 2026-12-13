@@ -1,9 +1,9 @@
 import { createRouterClient } from "@orpc/server";
+import { serializeModelSecret } from "@rakazo/adapters";
 import { currentDbContext } from "@rakazo/db";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const adapters = vi.hoisted(() => ({
-  validateConnectedModelChoice: vi.fn(async () => undefined),
   postRoutineNotice: vi.fn(async (_deps: unknown, _input: Record<string, unknown>) => true),
 }));
 vi.mock("@rakazo/adapters", async (importOriginal) => ({
@@ -85,6 +85,17 @@ function client(
             { userId: "user-1", member: { user: { name: "Riley", email: "riley@example.test" } } },
           ]),
         },
+        userModelCredential: {
+          findMany: async () => [
+            {
+              id: "connection",
+              userId: actor.userId,
+              provider: "antigravity-cli",
+              secretId: "secret",
+            },
+          ],
+        },
+        secret: { findFirst: async () => ({ id: "secret", ciphertext: "fixture" }) },
         userModelPreference: {
           findMany: vi.fn(async () => []),
           findFirst: async () => ({
@@ -93,6 +104,10 @@ function client(
             credential: { provider: mainModel() },
           }),
         },
+      },
+      secrets: {
+        load: async () =>
+          serializeModelSecret({ kind: "cli", profileId: "fixture", enabledModelIds: ["sample"] }),
       },
       billing: { modelCreditsEnabled: false },
       env: { sandboxProvider: "fake" },
@@ -127,6 +142,31 @@ describe("routine rows from the routines API", () => {
     });
     expect(JSON.stringify(adapters.postRoutineNotice.mock.calls)).not.toContain("SECRET PROMPT");
   });
+
+  it.skipIf(process.platform !== "linux").each(["create", "update"])(
+    "rejects an unoffered personal model on routine %s",
+    async (action) => {
+      vi.stubEnv("RAKAZO_CLI_PROFILE_ROOT", "/fixture");
+      try {
+        const model = { modelProvider: "antigravity-cli", modelId: "not-offered" };
+        const api = client().routines;
+        const save =
+          action === "create"
+            ? api.create({
+                botId: routine.botId,
+                name: routine.name,
+                prompt: routine.prompt,
+                crons: routine.crons,
+                ...model,
+              })
+            : api.update({ routineId: routine.id, ...model });
+        await expect(save).rejects.toThrow("Connect that model provider first");
+        expect(adapters.postRoutineNotice).not.toHaveBeenCalled();
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    },
+  );
 
   it.skipIf(process.platform !== "linux")(
     "rechecks the bot at the write when its model changed during resume",

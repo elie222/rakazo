@@ -13,7 +13,7 @@ import type { AccountExportRecord, Actor } from "@rakazo/contracts";
 import { PAGE_SOURCE_MAX_BYTES } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import { asSystem, createDb, createOrganizationForUser } from "@rakazo/db";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { AccountImportError, importAccount } from "./account-import.js";
 import {
   buildArchive,
@@ -604,6 +604,30 @@ describePostgres("account import (PostgreSQL)", () => {
     });
     expect(board.tickets[0]!.comments[0]).toMatchObject({ authorUserId: userId, body: "On it" });
   });
+
+  it.skipIf(process.platform !== "linux")(
+    "keeps the personal model for manual tests of a paused chat routine",
+    async () => {
+      vi.stubEnv("RAKAZO_CLI_PROFILE_ROOT", "/fixture");
+      try {
+        const pin = {
+          modelProvider: "antigravity-cli",
+          modelId: "sample",
+          thinkingLevel: "high" as const,
+        };
+        const records = sourceRecords().map((record) =>
+          record.type === "routine" ? { ...record, ...pin } : record,
+        );
+        const result = await runImport(archive(records));
+        const saved = await system.routine.findFirstOrThrow({
+          where: { spaceId: result.spaces[0]!.id },
+        });
+        expect(saved).toMatchObject({ ...pin, active: false, messageProvider: "slack" });
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    },
+  );
 
   it("keeps a private bot private, an archived one too, and an older archive's bot shared", async () => {
     const records = sourceRecords().map((record) =>

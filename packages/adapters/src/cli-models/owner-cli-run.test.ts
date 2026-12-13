@@ -556,6 +556,53 @@ it("checks the completed manual source of a deleted routine before compacting", 
   expect(await ownerCliRun(db, request, run.userId)).toBe(false);
 });
 
+it("checks the original scheduler run before a retired routine retry can authorize a completion", async () => {
+  const wake = { ...run, trigger: "media", delegatedFromRunId: "retry" };
+  const retry = {
+    ...run,
+    id: "retry",
+    threadId: request.threadId,
+    trigger: "routine",
+    routineId: null,
+    status: "completed",
+    clientNonce: null,
+    retryOfRunId: "first",
+  };
+  const first = {
+    ...retry,
+    id: "first",
+    status: "failed",
+    retryOfRunId: null,
+    clientNonce: "routine-once:fixture",
+  };
+  for (const source of [
+    first,
+    { ...first, clientNonce: "routine-run:member:manual" },
+    { ...first, userId: "other" },
+    { ...first, threadId: "other" },
+    { ...first, botId: "other" },
+    { ...first, spaceId: "other" },
+    { ...first, trigger: "webhook" },
+    { ...first, status: "cancelled" },
+    { ...first, retryOfRunId: "nested" },
+    { ...first, id: "unrelated" },
+    null,
+  ]) {
+    const find = vi
+      .fn()
+      .mockResolvedValueOnce(wake)
+      .mockResolvedValueOnce(retry)
+      .mockImplementationOnce(async ({ where }) =>
+        source &&
+        Object.entries(where).every(([key, value]) => source[key as keyof typeof source] === value)
+          ? source
+          : null,
+      );
+    const db = { run: { findFirst: find } } as unknown as PrismaClient;
+    expect(await ownerCliRun(db, request, run.userId)).toBe(source === first);
+  }
+});
+
 it.each(["routine-once", "routine-timer", "routine-watch"])(
   "keeps a completed %s authority only for its continuation",
   async (prefix) => {

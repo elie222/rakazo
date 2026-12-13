@@ -39,21 +39,21 @@ async function dynamicModelPins(
   const role = { modelId: true, role: true, position: true, credentialId: true } as const;
   // A connection is the account's, so its pins are checked in every Space it is used in.
   const prisma = tx ?? deps.prisma;
+  const space = { memberships: { some: { userId: actor.userId } } };
   const read = () =>
     Promise.all([
       prisma.bot.findMany({
         where: {
           modelId,
           modelProvider: provider,
-          // Explicit pins survive archiving, including a teammate's bot using this login.
+          // An active teammate bot with no fixed connection also uses the member's
+          // profiles. Explicit pins to this login survive archiving.
           ...(cliCredentialId
             ? {
                 OR: [
                   { userId: actor.userId, archivedAt: null },
-                  {
-                    modelCredentialId: cliCredentialId,
-                    space: { memberships: { some: { userId: actor.userId } } },
-                  },
+                  { modelCredentialId: cliCredentialId, space },
+                  { modelCredentialId: null, archivedAt: null, space },
                 ],
               }
             : { userId: actor.userId, archivedAt: null }),
