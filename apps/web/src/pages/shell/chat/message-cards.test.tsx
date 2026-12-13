@@ -374,8 +374,11 @@ it("opens inline OAuth client setup on a preset card when the server requires a 
     const connectBtn = host.querySelector<HTMLButtonElement>("button");
     await act(async () => connectBtn?.click());
 
-    const form = host.querySelector<HTMLFormElement>('[data-testid="mcp-oauth-client-setup"]');
-    expect(form).not.toBeNull();
+    const form = await vi.waitFor(() => {
+      const el = host.querySelector<HTMLFormElement>('[data-testid="mcp-oauth-client-setup"]');
+      expect(el).not.toBeNull();
+      return el!;
+    });
     expect(host.textContent).toContain("Create a Google OAuth web client");
     expect(host.textContent).toContain("Create Google OAuth client");
 

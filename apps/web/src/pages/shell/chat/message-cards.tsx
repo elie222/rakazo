@@ -17,11 +17,10 @@ import { bestEffort } from "@rakazo/logging/best-effort";
 import { Button, Dialog, DialogClose, DialogContent, DialogTitle, Input } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
 import { X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { BuiCard, SuccessPop } from "../../../components/ai/primitives";
 import { ErrorNotice } from "../../../components/ErrorNotice";
 import { AppLogo } from "../../../components/integrations/AppLogo";
-import { McpOAuthClientSetup } from "../../../components/integrations/McpOAuthClientSetup";
 import { OptionRow } from "../../../components/messages/OptionRow";
 import { useCopyText } from "../../../lib/copy-text";
 import { connectMcpEndpoint, connectMcpOauth } from "../../../lib/integrations/mcp-connect";
@@ -36,6 +35,12 @@ import { errorCode, errorDetails, errorText } from "../../../lib/query/user-erro
 import { useEventListener } from "../../../lib/use-event-listener";
 import { useNearViewport } from "../../../lib/use-near-viewport";
 import { galleryImageKey, ImageLightbox, useOpenImage } from "./image-gallery";
+
+const LazyMcpOAuthClientSetup = lazy(() =>
+  importChunk(() => import("../../../components/integrations/McpOAuthClientSetup")).then((mod) => ({
+    default: mod.McpOAuthClientSetup,
+  })),
+);
 
 export function ChoiceCard({
   botId,
@@ -385,12 +390,14 @@ export function AppConnectCard({
         </div>
       ) : null}
       {status !== "connected" && oauthSetupServer && canAuthorize ? (
-        <McpOAuthClientSetup
-          server={oauthSetupServer}
-          card={messageId ? { botId, threadId, messageId } : undefined}
-          onSaved={finishConnect}
-          onCancel={() => setOauthSetupServer(null)}
-        />
+        <Suspense fallback={null}>
+          <LazyMcpOAuthClientSetup
+            server={oauthSetupServer}
+            card={messageId ? { botId, threadId, messageId } : undefined}
+            onSaved={finishConnect}
+            onCancel={() => setOauthSetupServer(null)}
+          />
+        </Suspense>
       ) : null}
       {status !== "connected" && needsForm && !oauthSetupServer && canAuthorize ? (
         <form
