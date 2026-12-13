@@ -2789,6 +2789,31 @@ it("terminal cancellation wins over a runtime's open thinking marker", async () 
   );
 });
 
+describe("text written before a group handoff", () => {
+  it("posts the stage's result before the next member is woken", async () => {
+    const draft = `Revision 3. ${"Ruben watches the hole in the shared wall. ".repeat(15)}`.trim();
+    const { messages } = await runTurn("", false, "", [], "request", {
+      group: { optional: false },
+      runtimeEvents: [
+        { type: "text", text: draft },
+        {
+          type: "tool",
+          name: "handoff_to_bot",
+          args: { bot_id: "bot-critic", message: "Review revision 3" },
+          executionId: "handoff-1",
+        },
+        { type: "done" },
+      ],
+    });
+    expect(draft.length).toBeGreaterThan(500);
+    expect(
+      messages.map((message) =>
+        message.blocks.map((block) => ("text" in block ? block.text : "")).join(""),
+      ),
+    ).toContain(draft);
+  });
+});
+
 describe("a group member the message named nobody for", () => {
   const text = (value: string): AgentRuntimeEvent => ({ type: "text", text: value });
   const tool: AgentRuntimeEvent = {

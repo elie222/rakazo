@@ -110,7 +110,7 @@ export function mcpRoutes(ctx: RouterContext) {
       async (tx, decision) => {
         if (!decision.assign) throw new IsolationError();
         const [bot, server] = await Promise.all([
-          assertEditableBotInSpace(tx, actor, input.botId),
+          assertEditableBotInSpace(tx, actor, input.botId, { ignorePrivateMode: true }),
           tx.mcpServer.findFirst({
             where: { id: input.serverId, ...personalOrOrganizationItemIn(actor), enabled: true },
             select: { id: true },
@@ -843,7 +843,9 @@ export function mcpRoutes(ctx: RouterContext) {
         }),
         replace: authed.mcp.assignments.replace.handler(async ({ context, input }) => {
           const { rows, seqs } = await withMcpApprovalTransaction(deps.prisma, async (tx) => {
-            const bot = await assertEditableBotInSpace(tx, context.actor, input.botId);
+            const bot = await assertEditableBotInSpace(tx, context.actor, input.botId, {
+              ignorePrivateMode: true,
+            });
             await lockMcpAssignments(tx, context.actor);
             const serverIds = input.assignments.map(({ serverId }) => serverId);
             await lockApprovalServers(tx, context.actor, serverIds);

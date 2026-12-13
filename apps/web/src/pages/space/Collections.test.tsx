@@ -134,18 +134,6 @@ function mount(initialEntry = "/app/collections/col-1") {
   };
 }
 
-async function pressWhenShown(matches: (text: string) => boolean) {
-  await act(() =>
-    vi.waitFor(() => {
-      const button = Array.from(document.body.querySelectorAll("button")).find((el) =>
-        matches(el.textContent ?? ""),
-      );
-      expect(button).toBeTruthy();
-      button!.click();
-    }),
-  );
-}
-
 async function openListMenu(container: HTMLElement) {
   let trigger: HTMLButtonElement | null = null;
   await act(async () => {
@@ -157,6 +145,16 @@ async function openListMenu(container: HTMLElement) {
     });
   });
   act(() => trigger!.click());
+}
+
+async function waitForElement<T extends Element>(find: () => T | null | undefined): Promise<T> {
+  return act(() =>
+    vi.waitFor(() => {
+      const element = find();
+      expect(element).toBeTruthy();
+      return element!;
+    }),
+  );
 }
 
 beforeEach(() => {
@@ -364,10 +362,25 @@ it("keeps commas and spaces while a list without set options is typed", async ()
   api.collections.list.mockResolvedValue([tagged]);
   api.collections.records.save.mockResolvedValue(record);
   const view = mount();
-  await pressWhenShown((text) => text.includes("Follow up with Acme"));
-  await pressWhenShown((text) => text.trim() === "Edit");
+  const card = await waitForElement(() =>
+    Array.from(view.container.querySelectorAll("button")).find((el) =>
+      el.textContent?.includes("Follow up with Acme"),
+    ),
+  );
+  await act(async () => {
+    card.click();
+    await flush();
+  });
+  const edit = await waitForElement(() =>
+    Array.from(document.body.querySelectorAll("button")).find(
+      (el) => el.textContent?.trim() === "Edit",
+    ),
+  );
+  act(() => edit.click());
 
-  const input = document.body.querySelector<HTMLInputElement>("#rec-field-tags")!;
+  const input = await waitForElement(() =>
+    document.body.querySelector<HTMLInputElement>("#rec-field-tags"),
+  );
   const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
   for (const key of "Key account, EU") {
     act(() => {
@@ -397,35 +410,37 @@ it("starts a new record empty after another list's record was cancelled", async 
   ]);
   api.collections.records.save.mockResolvedValue(record);
   const view = mount();
-  await act(flush);
-  await act(flush);
-  const press = (label: string) =>
-    act(async () => {
-      Array.from(document.body.querySelectorAll("button"))
-        .find((el) => el.textContent?.trim() === label)!
-        .click();
+  const press = async (label: string) => {
+    const button = await waitForElement(() =>
+      Array.from(document.body.querySelectorAll("button")).find(
+        (el) => el.textContent?.trim() === label,
+      ),
+    );
+    await act(async () => {
+      button.click();
       await flush();
     });
-  const field = (id: string) => document.body.querySelector<HTMLInputElement>(`#rec-field-${id}`)!;
-  const type = (id: string, value: string) =>
+  };
+  const field = (id: string) =>
+    waitForElement(() => document.body.querySelector<HTMLInputElement>(`#rec-field-${id}`));
+  const type = async (id: string, value: string) => {
+    const input = await field(id);
     act(() => {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
-        field(id),
-        value,
-      );
-      field(id).dispatchEvent(new Event("input", { bubbles: true }));
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
     });
+  };
 
   await press("New record");
-  type("title", "Acme");
-  type("amount", "500");
+  await type("title", "Acme");
+  await type("amount", "500");
   await press("Cancel");
   view.navigate("/app/collections/col-2");
   await act(flush);
   await press("New record");
-  expect(field("title").value).toBe("");
+  expect((await field("title")).value).toBe("");
 
-  type("title", "Jane");
+  await type("title", "Jane");
   await press("Save");
   expect(api.collections.records.save).toHaveBeenCalledWith({
     collectionId: "col-2",
@@ -446,10 +461,23 @@ it("shows a date saved with a time in the record edit form as the viewer's day",
     { ...record, values: { ...record.values, due: "2026-12-01T20:00:00.000Z" } },
   ]);
   const view = mount();
-  await pressWhenShown((text) => text.includes("Follow up with Acme"));
-  await pressWhenShown((text) => text.trim() === "Edit");
+  const card = await waitForElement(() =>
+    Array.from(view.container.querySelectorAll("button")).find((el) =>
+      el.textContent?.includes("Follow up with Acme"),
+    ),
+  );
+  act(() => card.click());
+  const edit = await waitForElement(() =>
+    Array.from(document.body.querySelectorAll("button")).find(
+      (el) => el.textContent?.trim() === "Edit",
+    ),
+  );
+  act(() => edit.click());
 
-  expect(document.body.querySelector<HTMLInputElement>("#rec-field-due")!.value).toBe("2026-12-02");
+  const due = await waitForElement(() =>
+    document.body.querySelector<HTMLInputElement>("#rec-field-due"),
+  );
+  expect(due.value).toBe("2026-12-02");
   view.unmount();
   vi.unstubAllEnvs();
 });
