@@ -68,7 +68,7 @@ function resolveFieldValues(
   const clear: string[] = [];
   for (const [fieldId, value] of Object.entries(input)) {
     const field = byId.get(fieldId);
-    if (!field) throw new TicketFieldInputError(`Unknown field ${fieldId}.`);
+    if (!field) throw new TicketFieldInputError("A field is no longer on this board.");
     if (value === null) {
       if (field.required)
         throw new TicketFieldInputError(`${field.name} is required and cannot be cleared.`);
