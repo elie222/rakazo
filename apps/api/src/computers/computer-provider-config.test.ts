@@ -1,13 +1,17 @@
 import type { BackgroundJob, SandboxProvider } from "@rakazo/adapter-kit";
+import { SecretStoreUnavailableError } from "@rakazo/adapter-kit";
 import {
   computerProviderDescriptors,
+  computerSignInClient,
   recordSecretCleanup,
   retrySecretCleanup,
   secretCleanupJobKey,
 } from "@rakazo/adapters";
 import type { PrismaClient } from "@rakazo/db";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  beginAccountComputerSignIn,
+  completeAccountComputerSignIn,
   effectiveSandboxProvider,
   getAccountComputerSettings,
   getComputerProviderSettings,
@@ -102,6 +106,7 @@ function makeDeps(
       sandboxProvider: "docker",
       adminEmails: options.admin === false ? [] : ["admin@example.com"],
       computerSettingsEnabled: options.computerSettingsEnabled ?? true,
+      webOrigin: "https://rakazo.example",
     },
     resolveHostname: vi.fn(async () => [{ address: "93.184.216.34", family: 4 }]),
     verifyConnection: vi.fn(async () => undefined),
@@ -604,6 +609,103 @@ it.each(computerProviderDescriptors())(
     expect(await getComputerProviderSettings(deps, actor)).toEqual(saved);
   },
 );
+
+describe("signing in to an account's computer provider", () => {
+  const other = { userId: "user-2", spaceId: "space-1", email: "other@example.com" } as never;
+
+  function signInDeps() {
+    const made = makeAccountDeps();
+    Object.assign(made.deps.env, {
+      computerSignInClients: [
+        computerSignInClient("test-sign-in", { boatOAuthClientId: "fake-client" })!,
+      ],
+      computerSignInKey: "fake-state-key",
+    });
+    const fetch = vi.fn(async (url: string, _init: RequestInit) =>
+      url.endsWith("/token")
+        ? Response.json({ access_token: "fake-access", refresh_token: "fake-refresh" })
+        : new Response(null, { status: 200 }),
+    );
+    vi.stubGlobal("fetch", fetch);
+    return { ...made, fetch };
+  }
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("offers sign-in only for providers the deployment registered an app with", async () => {
+    const { deps } = signInDeps();
+    const { providers } = await getAccountComputerSettings(deps, actor);
+    expect(providers.map(({ id, capabilities }) => [id, capabilities.signIn])).toEqual([
+      ["desktop", false],
+      ["test-sign-in", true],
+    ]);
+    await expect(beginAccountComputerSignIn(deps, actor, "desktop")).rejects.toThrow(
+      "cannot be connected by signing in",
+    );
+  });
+
+  it("saves the sign-in as the account's connection, finished only by the user who started it", async () => {
+    const { deps, state, rows } = signInDeps();
+    const { url } = await beginAccountComputerSignIn(deps, actor, "test-sign-in");
+    const params = new URL(url).searchParams;
+    expect(params.get("redirect_uri")).toBe("https://rakazo.example/computers/sign-in/callback");
+    const callback = { state: params.get("state")!, code: "fake-code" };
+
+    await expect(completeAccountComputerSignIn(deps, other, callback)).rejects.toThrow("expired");
+    const saved = await completeAccountComputerSignIn(deps, actor, callback);
+    expect(saved).toMatchObject({ provider: "test-sign-in", signedIn: "active", values: {} });
+    expect(JSON.stringify(saved)).not.toContain("fake-access");
+    expect(rows.map((row) => row.userId)).toEqual(["user-1"]);
+    expect(JSON.parse(state.secrets.get(rows[0]!.id)!).grant).toMatchObject({
+      accessToken: "fake-access",
+      refreshToken: "fake-refresh",
+    });
+  });
+
+  it("ends the sign-in at the provider when the account leaves it", async () => {
+    const { deps, fetch } = signInDeps();
+    const { url } = await beginAccountComputerSignIn(deps, actor, "test-sign-in");
+    await completeAccountComputerSignIn(deps, actor, {
+      state: new URL(url).searchParams.get("state")!,
+      code: "fake-code",
+    });
+    await updateAccountComputerSettings(deps, actor, { provider: "default", values: {} });
+    const revoke = fetch.mock.calls.find(([target]) => target.endsWith("/revoke"));
+    expect(new URLSearchParams(String(revoke?.[1].body)).get("token")).toBe("fake-refresh");
+  });
+
+  it("keeps a sign-in it cannot read while the secret store is down, rather than drop it unrevoked", async () => {
+    const { deps, fetch, rows } = signInDeps();
+    const { url } = await beginAccountComputerSignIn(deps, actor, "test-sign-in");
+    await completeAccountComputerSignIn(deps, actor, {
+      state: new URL(url).searchParams.get("state")!,
+      code: "fake-code",
+    });
+    vi.mocked(deps.secrets.load).mockRejectedValue(new SecretStoreUnavailableError());
+    await expect(
+      updateAccountComputerSettings(deps, actor, { provider: "default", values: {} }),
+    ).rejects.toBeInstanceOf(SecretStoreUnavailableError);
+    expect(rows).toHaveLength(1);
+    expect(fetch.mock.calls.some(([target]) => target.endsWith("/revoke"))).toBe(false);
+  });
+
+  it("ends a sign-in it could not save, since Settings could never disconnect it", async () => {
+    const { deps, fetch, rows } = signInDeps();
+    const { url } = await beginAccountComputerSignIn(deps, actor, "test-sign-in");
+    vi.mocked(deps.secrets.put).mockRejectedValueOnce(new Error("secret store unavailable"));
+    await expect(
+      completeAccountComputerSignIn(deps, actor, {
+        state: new URL(url).searchParams.get("state")!,
+        code: "fake-code",
+      }),
+    ).rejects.toThrow("secret store unavailable");
+    expect(rows).toEqual([]);
+    const revoke = fetch.mock.calls.find(([target]) => target.endsWith("/revoke"));
+    expect(new URLSearchParams(String(revoke?.[1].body)).get("token")).toBe("fake-refresh");
+  });
+});
 
 it("answers a provider this build does not have with a client error and saves nothing", async () => {
   const unknown = { provider: "a-provider-since-removed", values: { apiKey: "test-key" } };

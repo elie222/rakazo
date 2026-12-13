@@ -3,7 +3,6 @@
 import type { ScratchpadItem } from "@rakazo/contracts";
 import { deferred, flush } from "@rakazo/core/test-async";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import type { ReactNode } from "react";
 import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
@@ -18,11 +17,8 @@ vi.mock("../../lib/query/rpc", () => ({
   createSpaceRpc: () => rpcMock,
   selectedSpaceId: () => null,
 }));
-vi.mock("@lingui/react/macro", () => ({
-  useLingui: () => ({ t: (parts: TemplateStringsArray) => parts.join("") }),
-  Trans: ({ children }: { children: ReactNode }) => children,
-}));
 
+import { openWorkFoldedPreference } from "../../lib/preferences/open-work-folded-pref";
 import { rpc } from "../../lib/query/rpc";
 import { ScratchpadSection } from "./ScratchpadSection";
 
@@ -34,13 +30,15 @@ afterEach(() => {
   rpcMock.scratchpad.list.mockReset().mockResolvedValue([]);
   rpcMock.scratchpad.create.mockReset();
   rpcMock.scratchpad.remove.mockReset();
+  openWorkFoldedPreference.set(false);
+  localStorage.clear();
 });
 
 async function mount(root: Root, botId: string) {
   await act(async () =>
     root.render(
       <QueryClientProvider client={queryClient}>
-        <ScratchpadSection botId={botId} />
+        <ScratchpadSection botId={botId} conversationMode="shared" />
       </QueryClientProvider>,
     ),
   );
@@ -74,7 +72,7 @@ it("hides the entire empty section", async () => {
   }
 });
 
-it("renders open and parked work without status chrome and removes a wrapped item", async () => {
+it("keeps parked work behind Show more, without status chrome, and removes a wrapped item", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const title =
     "Review the proposed settings and document the remaining decisions before the next design review";
@@ -94,6 +92,12 @@ it("renders open and parked work without status chrome and removes a wrapped ite
   const root = createRoot(container);
   try {
     await mount(root, "bot-fixture");
+    expect(container.textContent).not.toContain(title);
+    await act(async () =>
+      [...container.querySelectorAll("button")]
+        .find((node) => node.textContent === "Show more")!
+        .click(),
+    );
     expect(container.querySelector('[aria-label="New open-work item"]')).toBeNull();
     await act(async () =>
       container.querySelector<HTMLButtonElement>('[aria-label="Add open work"]')!.click(),
@@ -103,7 +107,7 @@ it("renders open and parked work without status chrome and removes a wrapped ite
     expect(container.textContent).toContain("Compare both themes");
     expect(container.textContent).not.toContain("parked");
     expect(container.querySelector('[aria-label="Park"]')).toBeNull();
-    expect(container.querySelector('[aria-label="Reopen"]')).toBeNull();
+    expect(container.querySelector('[aria-label="Reopen"]')).not.toBeNull();
     expect(container.querySelector('[aria-label="Complete"]')).not.toBeNull();
     const remove = container.querySelector<HTMLButtonElement>('[aria-label="Remove"]')!;
     expect(remove).not.toBeNull();
@@ -114,6 +118,39 @@ it("renders open and parked work without status chrome and removes a wrapped ite
   } finally {
     await act(async () => root.unmount());
     container.remove();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("reopens a parked item from behind Show more", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const parked = { ...workItem("parked", "Old idea"), status: "parked" as const };
+  rpcMock.scratchpad.list.mockResolvedValue([parked, workItem("a", "First")]);
+  rpcMock.scratchpad.update.mockReset().mockResolvedValue({ ...parked, status: "open" });
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  try {
+    await mount(root, "bot-fixture");
+    expect(host.querySelector('[aria-label="Reopen"]')).toBeNull();
+    await act(async () =>
+      [...host.querySelectorAll("button")]
+        .find((node) => node.textContent === "Show more")!
+        .click(),
+    );
+    rpcMock.scratchpad.list.mockResolvedValue([
+      { ...parked, status: "open" },
+      workItem("a", "First"),
+    ]);
+    await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="Reopen"]')!.click());
+    await act(flush);
+    expect(rpcMock.scratchpad.update).toHaveBeenCalledExactlyOnceWith({
+      itemId: "parked",
+      status: "open",
+    });
+    expect(host.querySelector('[aria-label="Reopen"]')).toBeNull();
+    expect(host.textContent).toContain("Old idea");
+  } finally {
+    await act(async () => root.unmount());
     vi.unstubAllGlobals();
   }
 });
@@ -260,8 +297,69 @@ it.each(["remove", "complete"])("keeps the draft after the last item is %s", asy
     expect(rpcMock.scratchpad.create).toHaveBeenCalledWith({
       botId: "bot-fixture",
       title: added.title,
+      conversationMode: "shared",
     });
     expect(host.textContent).toContain(added.title);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    vi.unstubAllGlobals();
+  }
+});
+
+function openWorkToggle(host: HTMLElement) {
+  const toggle = [...host.querySelectorAll<HTMLButtonElement>("button[aria-expanded]")].find(
+    (node) => node.textContent?.startsWith("Open work"),
+  )!;
+  const list = host.querySelector<HTMLElement>(
+    `#${CSS.escape(toggle.getAttribute("aria-controls")!)}`,
+  )!;
+  return { toggle, list };
+}
+
+it("folds open work behind its heading with a count of the unparked items, and keeps the choice", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  rpcMock.scratchpad.list.mockResolvedValue([
+    workItem("a", "Reconcile the invoices"),
+    workItem("b", "Draft the weekly summary"),
+    { ...workItem("c", "Plan the offsite"), status: "parked" as const },
+  ]);
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  try {
+    await mount(root, "bot-fixture");
+    const { toggle, list } = openWorkToggle(host);
+    expect(list.hidden).toBe(false);
+    await act(async () => toggle.click());
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(list.hidden).toBe(true);
+    expect(toggle.textContent).toBe("Open work2");
+    expect(localStorage.getItem("rakazo.openWorkFolded")).toBe("folded");
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("opens folded open work when adding an item", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  openWorkFoldedPreference.set(true);
+  rpcMock.scratchpad.list.mockResolvedValue([workItem("a", "Reconcile the invoices")]);
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  try {
+    await mount(root, "bot-fixture");
+    expect(openWorkToggle(host).toggle.getAttribute("aria-expanded")).toBe("false");
+    await act(async () =>
+      host.querySelector<HTMLButtonElement>('[aria-label="Add open work"]')!.click(),
+    );
+    const { toggle, list } = openWorkToggle(host);
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    expect(list.hidden).toBe(false);
+    expect(host.querySelector('[aria-label="New open-work item"]')).not.toBeNull();
   } finally {
     await act(async () => root.unmount());
     host.remove();

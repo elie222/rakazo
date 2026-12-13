@@ -25,6 +25,7 @@ import {
 } from "../../composer/pick-attachments";
 import { attachmentCountSkipReason } from "../../composer/pick-attachments-filter";
 import { useFileDrop } from "../../composer/use-file-drop";
+import { reportMobileError } from "../../platform/monitoring";
 
 export type PendingAttachment = PickedAttachment & { threadKey: string };
 
@@ -96,11 +97,26 @@ export function useThreadAttachments({
 }) {
   const { t } = useLingui();
   const threadKey = groupId ?? botId;
+  // The chat an attachment belongs to: its draft scope, which tells a bot's shared and private
+  // chats apart, so a file picked in one never lands or sends in the other.
+  const attachmentKey = draftScope?.threadKey ?? threadKey;
+  // The committed chat's key, read after an await: set at commit, so a render that React
+  // discards never moves it.
+  const attachmentKeyRef = useRef(attachmentKey);
+  useLayoutEffect(() => {
+    attachmentKeyRef.current = attachmentKey;
+  }, [attachmentKey]);
   const [pendingAttachments, setPendingAttachments] = useState<PendingAttachment[]>(() =>
     draftScope ? (retainedDraftAttachments.get(retainedScopeKey(draftScope)) ?? []) : [],
   );
   const [attachmentNotice, setAttachmentNotice] = useState<string | null>(null);
-  const activePendingAttachments = attachmentsForThread(pendingAttachments, threadKey);
+  // A notice names files picked for one chat; another chat on the same screen starts without it.
+  const [noticeKey, setNoticeKey] = useState(attachmentKey);
+  if (noticeKey !== attachmentKey) {
+    setNoticeKey(attachmentKey);
+    setAttachmentNotice(null);
+  }
+  const activePendingAttachments = attachmentsForThread(pendingAttachments, attachmentKey);
   // Read by a second drop that starts before the first one commits.
   const pendingAttachmentsRef = useRef(pendingAttachments);
   pendingAttachmentsRef.current = pendingAttachments;
@@ -168,7 +184,7 @@ export function useThreadAttachments({
       skipped: Array<{ name: string; reason: string }>;
     }>,
   ) {
-    const targetKey = groupId ?? botId;
+    const targetKey = attachmentKey;
     if (!targetKey) return;
     let result: Awaited<ReturnType<typeof picker>>;
     try {
@@ -182,7 +198,7 @@ export function useThreadAttachments({
       setAttachmentNotice(errorText(error, t`Could not attach files`));
       return;
     }
-    if ((groupId ?? botId) !== targetKey) return;
+    if (attachmentKeyRef.current !== targetKey) return;
     // Two drops can overlap, so the room left is settled against the draft as it
     // is now, not as it was when this read began.
     const room = Math.max(
@@ -228,6 +244,8 @@ export function useThreadAttachments({
   );
 
   return {
+    attachmentKey,
+    attachmentKeyRef,
     pendingAttachments,
     pendingAttachmentsRef,
     setPendingAttachments,
@@ -242,30 +260,30 @@ export function useThreadAttachments({
   };
 }
 
-/** Takes an incoming share into this chat once its upload limits are known. */
+/** Takes an incoming share when the chosen chat is visible and its upload limits are known. */
 export function useIncomingShareImport({
   attachments,
   composerRef,
+  focused,
   readOnly,
   threadKey,
   uploadConfig,
 }: {
   attachments: ReturnType<typeof useThreadAttachments>;
   composerRef: RefObject<ThreadComposerHandle | null>;
+  focused: boolean;
   readOnly: boolean;
   threadKey: string | undefined;
   uploadConfig?: { maxUploadSizeBytes?: number; maxAttachmentsPerMessage?: number };
 }) {
   const {
+    attachmentKeyRef,
     importingShare,
     pendingAttachmentsRef,
     setShareImporting,
     setPendingAttachments,
     setAttachmentNotice,
   } = attachments;
-  // The share a settings refresh interrupted. It is retried on its own, so a
-  // share that arrived in the meantime is left for the picker, not taken here.
-  const interruptedShare = useRef<{ generation: number } | null>(null);
   const [retryTick, setRetryTick] = useState(0);
   // A warm link to another chat commits before this effect's cleanup runs; a read that settles
   // in between must not land in the state the new chat is about to replace. Set at commit, so a
@@ -275,15 +293,10 @@ export function useIncomingShareImport({
     committedThread.current = threadKey;
   }, [threadKey]);
   useEffect(() => {
-    if (!threadKey || readOnly || !uploadConfig || importingShare.current) return;
-    const interrupted = interruptedShare.current;
-    interruptedShare.current = null;
-    const share = takeIncomingShare();
+    if (!focused || !threadKey || readOnly || !uploadConfig || importingShare.current) return;
+    const share = takeIncomingShare(threadKey);
     if (!share) return;
-    if (interrupted && share.generation !== interrupted.generation) {
-      retryIncomingShare(share);
-      return;
-    }
+    const targetKey = attachmentKeyRef.current;
     let active = true;
     importingShare.current = true;
     setShareImporting(true);
@@ -295,22 +308,31 @@ export function useIncomingShareImport({
           attachmentMaxBytes(uploadConfig),
           attachmentMaxCount(uploadConfig),
         );
-        if (!active || committedThread.current !== threadKey || !isIncomingShareCurrent(share)) {
+        if (
+          !active ||
+          committedThread.current !== threadKey ||
+          attachmentKeyRef.current !== targetKey ||
+          !isIncomingShareCurrent(share)
+        ) {
           retryIncomingShare(share);
           return;
         }
-        if (result.failedFiles.length)
+        if (result.failedFiles.length) {
+          reportMobileError(new Error("Shared files could not be read"), "mobile.share", {
+            action: "import",
+          });
           retryIncomingShare({ ...share, text: "", files: result.failedFiles });
+        }
         // A drop or a picker opened before the import can add files while it reads, so the
         // room left is settled against the draft as it is now, as in addAttachments.
         const maxCount = attachmentMaxCount(uploadConfig);
         const room = Math.max(
           0,
-          maxCount - attachmentsForThread(pendingAttachmentsRef.current, threadKey).length,
+          maxCount - attachmentsForThread(pendingAttachmentsRef.current, targetKey).length,
         );
         const accepted = result.attachments
           .slice(0, room)
-          .map((attachment) => ({ ...attachment, threadKey }));
+          .map((attachment) => ({ ...attachment, threadKey: targetKey ?? threadKey }));
         if (accepted.length) {
           pendingAttachmentsRef.current = [...pendingAttachmentsRef.current, ...accepted];
           setPendingAttachments((current) => [...current, ...accepted]);
@@ -345,7 +367,6 @@ export function useIncomingShareImport({
         // Only a pass that settings cancelled is tried again; a file the reader
         // rejected is reported once instead of looping until the share expires.
         if (!active && isIncomingShareCurrent(share)) {
-          interruptedShare.current = share;
           retryIncomingShare(share);
           setRetryTick((tick) => tick + 1);
         }
@@ -354,5 +375,5 @@ export function useIncomingShareImport({
     return () => {
       active = false;
     };
-  }, [threadKey, readOnly, uploadConfig, retryTick]);
+  }, [focused, threadKey, readOnly, uploadConfig, retryTick]);
 }

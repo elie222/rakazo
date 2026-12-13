@@ -5,6 +5,7 @@ export type ClientErrorKind =
   | "FORBIDDEN"
   | "NOT_FOUND"
   | "CONFLICT"
+  | "UNPROCESSABLE_CONTENT"
   | "TOO_MANY_REQUESTS"
   | "SERVICE_UNAVAILABLE";
 
@@ -19,15 +20,18 @@ export type ClientErrorKind =
 export class ClientError extends Error {
   /** What a client switches on: the kind, unless the refusal has a narrower stable code. */
   readonly code: string;
+  /** What the answer carries beside the message, for a client to act on. */
+  readonly details?: Readonly<Record<string, unknown>>;
 
   constructor(
     readonly kind: ClientErrorKind,
     message: string,
     code: string = kind,
-    options?: ErrorOptions,
+    options?: ErrorOptions & { details?: Readonly<Record<string, unknown>> },
   ) {
     super(message, options);
     this.name = "ClientError";
     this.code = code;
+    if (options?.details) this.details = options.details;
   }
 }

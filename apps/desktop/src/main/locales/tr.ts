@@ -4,9 +4,18 @@ export const TR_MESSAGES: Record<string, string> = {
   "Computer Access…": "Bilgisayar Erişimi…",
   "Revoke Local Computer Access": "Yerel Bilgisayar Erişimini İptal Et",
   "Change Rakazo Server…": "Rakazo Sunucusunu Değiştir…",
+  "Switch Server": "Sunucu Değiştir",
+  "Open Server in New Window": "Sunucuyu yeni pencerede aç",
+  "Add Server…": "Sunucu Ekle…",
   "Hide {name}": "{name} Uygulamasını Gizle",
   "Hide Others": "Diğerlerini Gizle",
   "Show All": "Tümünü Göster",
+  "Quick Ask": "Hızlı soru",
+  "Open Rakazo": "Rakazo’yu aç",
+  "Recent Bots": "Son Botlar",
+  "{name}, unread": "{name}, okunmadı",
+  "1 unread chat": "Okunmamış 1 sohbet",
+  "{count} unread chats": "Okunmamış {count} sohbet",
   "Quit {name}": "{name} Uygulamasından Çık",
   "Quit and Stop Bots": "Çık ve Botları Durdur",
   File: "Dosya",
@@ -17,6 +26,7 @@ export const TR_MESSAGES: Record<string, string> = {
   Redo: "Yinele",
   Cut: "Kes",
   Copy: "Kopyala",
+  "Copy Link Address": "Bağlantı Adresini Kopyala",
   Paste: "Yapıştır",
   "Paste and Match Style": "Yapıştır ve Stili Eşle",
   Delete: "Sil",
@@ -35,6 +45,10 @@ export const TR_MESSAGES: Record<string, string> = {
   Close: "Kapat",
   "Close Window": "Pencereyi Kapat",
   "Bring All to Front": "Tümünü Öne Getir",
+  "Checking for Updates…": "Güncellemeler Denetleniyor…",
+  "Downloading Update…": "Güncelleme İndiriliyor…",
+  "Restart to Update…": "Güncellemek İçin Yeniden Başlat…",
+  "Downloading Rakazo {version}…": "Rakazo {version} indiriliyor…",
   "Rakazo {version} is ready to install.": "Rakazo {version} yüklenmeye hazır.",
   Restart: "Yeniden Başlat",
   Later: "Daha Sonra",
@@ -58,12 +72,15 @@ export const TR_MESSAGES: Record<string, string> = {
   "Could not reach the update server.": "Güncelleme sunucusuna ulaşılamadı.",
   "Allow local computer access?": "Yerel bilgisayara erişime izin verilsin mi?",
   "Allow bots to use this computer?": "Botların bu bilgisayarı kullanmasına izin verilsin mi?",
+  "Let a bot browse through this computer?":
+    "Bir botun bu bilgisayar üzerinden internette gezinmesine izin verilsin mi?",
+  "Approved sites": "Onaylanan siteler",
   Cancel: "Vazgeç",
   Allow: "İzin Ver",
   "Bots on {host} can run commands, read and change files, and launch apps with your account’s permissions. You can revoke access in Settings.":
     "{host} üzerindeki botlar hesabınızın izinleriyle komut çalıştırabilir, dosyaları okuyup değiştirebilir ve uygulama açabilir. Erişimi Ayarlar’dan iptal edebilirsiniz.",
-  "Bots on this local instance can run commands, read and change files, and launch apps with your account’s permissions. You can revoke access from the app menu.":
-    "Bu yerel örnekteki botlar hesabınızın izinleriyle komut çalıştırabilir, dosyaları okuyup değiştirebilir ve uygulama açabilir. Erişimi uygulama menüsünden iptal edebilirsiniz.",
+  "Bots on this local instance can run commands, read and change files, and launch apps with your account’s permissions. You can turn it off in Settings.":
+    "Bu yerel örnekteki botlar hesabınızın izinleriyle komut çalıştırabilir, dosyaları okuyup değiştirebilir ve uygulama açabilir. Bunu Ayarlar'dan kapatabilirsiniz.",
   "Local computer access requires an app-managed local instance.":
     "Yerel bilgisayar erişimi, uygulamanın yönettiği bir yerel örnek gerektirir.",
   "Local server is unavailable": "Yerel sunucu kullanılamıyor",
@@ -95,6 +112,7 @@ export const TR_MESSAGES: Record<string, string> = {
   "Almost ready…": "Neredeyse hazır…",
   "Rakazo is ready.": "Rakazo hazır.",
   "{size} downloaded": "{size} indirildi",
+  "{done} of {total}": "{total} içinden {done}",
   "Connecting…": "Bağlanıyor…",
   "Checking…": "Denetleniyor…",
   "Rakazo answered at {url}.": "Rakazo {url} adresinde yanıt verdi.",
@@ -168,6 +186,8 @@ export const TR_MESSAGES: Record<string, string> = {
     "Rakazo hizmetleri başlamadı. Aşağıdaki çıktıyı inceleyip yeniden deneyin.",
   "The stack started but the web app did not answer. Retry, and check the output below.":
     "Yığın başladı ancak web uygulaması yanıt vermedi. Yeniden deneyin ve aşağıdaki çıktıyı inceleyin.",
+  "Check that the desktop stack’s .env file is readable and no larger than 4 MiB, then retry.":
+    "Masaüstü uygulamasının yerel yığınındaki .env dosyasının okunabilir olduğunu ve boyutunun 4 MiB’ı aşmadığını kontrol edip yeniden deneyin.",
   "Could not prepare the local stack. Retry.": "Yerel yığın hazırlanamadı. Yeniden deneyin.",
   "Could not stop the local stack. Check that Docker is running, then try again.":
     "Yerel yığın durdurulamadı. Docker’ın çalıştığını denetleyip yeniden deneyin.",
@@ -229,4 +249,14 @@ export const TR_MESSAGES: Record<string, string> = {
   "Restart Rakazo": "Rakazo’yu yeniden başlat",
   "Not Now": "Şimdi değil",
   "Restart Rakazo to finish setup": "Kurulumu tamamlamak için Rakazo’yu yeniden başlatın",
+  // Page apps
+  "Keep on Top": "Hep Üstte",
+  "Open in Rakazo": "Rakazo'da Aç",
+  "Uninstall…": "Kaldır…",
+  "Uninstall {name}?": "{name} kaldırılsın mı?",
+  Uninstall: "Kaldır",
+  "Allow {name} to ask its bot?": "{name} botuna soru sorabilsin mi?",
+  "Allow {name} to show notifications?": "{name} bildirim gösterebilsin mi?",
+  "{name} was removed.": "{name} kaldırıldı.",
+  "Move to Trash": "Çöp Sepetine Taşı",
 };

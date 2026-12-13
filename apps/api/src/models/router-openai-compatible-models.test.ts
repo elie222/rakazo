@@ -1,5 +1,4 @@
 import { createRouterClient } from "@orpc/server";
-import { RPCHandler } from "@orpc/server/fetch";
 import * as adapters from "@rakazo/adapters";
 import {
   findConnectedModelCredential,
@@ -78,6 +77,7 @@ describe("OpenAI-compatible model probes", () => {
     );
     const deps = {
       prisma: {
+        spacePolicy: { findUnique: async () => null },
         userModelPreference: { findFirst: vi.fn().mockResolvedValue(null) },
         userModelCredential: { findFirst: findCredential, findMany: findCredentials },
         secret: { findMany: findSecret },
@@ -124,6 +124,31 @@ describe("OpenAI-compatible model probes", () => {
         message: "Model server returned 401. You can still Connect with an explicit model id.",
       },
     });
+  });
+
+  it("loads a public preset's models without opening a saved credential", async () => {
+    const { client, fetch, findCredentials, load } = fixture();
+    const presetUrl = "https://api.concentrate.ai/v1";
+
+    await expect(
+      client.models.probeOpenAiCompatible({ baseUrl: presetUrl, credentialId: "cred-1" }),
+    ).resolves.toEqual({ models: ["test-model"] });
+
+    expect(findCredentials).not.toHaveBeenCalled();
+    expect(load).not.toHaveBeenCalled();
+    const request = fetch.mock.calls[0];
+    expect(String(request?.[0])).toBe(`${presetUrl}/models`);
+    expect(new Headers(request?.[1]?.headers).has("Authorization")).toBe(false);
+  });
+
+  it("loads a preset's model list larger than a custom endpoint may send", async () => {
+    const { client, fetch } = fixture();
+    const padding = "x".repeat(3 * 1024 * 1024);
+    fetch.mockResolvedValue(Response.json({ data: [{ id: "test-model", description: padding }] }));
+
+    await expect(
+      client.models.probeOpenAiCompatible({ baseUrl: "https://api.concentrate.ai/v1" }),
+    ).resolves.toEqual({ models: ["test-model"] });
   });
 
   it("tells the member the server could not be reached", async () => {
@@ -189,7 +214,7 @@ describe("OpenAI-compatible model probes", () => {
     );
   });
 
-  it.each([undefined, "", "   "])("uses the saved key for a blank key %j", async (apiKey) => {
+  it.each([undefined, "   "])("uses the saved key for a blank key %j", async (apiKey) => {
     const { client, fetch, findSecret, load } = fixture();
     const response = await client.models.probeOpenAiCompatible({ baseUrl, apiKey });
     expect(fetch).toHaveBeenCalledWith(
@@ -256,6 +281,22 @@ describe("OpenAI-compatible model probes", () => {
     );
     await expect(client.models.probeOpenAiCompatible({ baseUrl })).rejects.toThrow(
       'Headers.append: "Bearer •••" after ••• is invalid.',
+    );
+  });
+
+  it("gives a generic probe refusal when an upstream error echoes a short saved header", async () => {
+    const { client, fetch, load } = fixture();
+    load.mockResolvedValue(
+      JSON.stringify({
+        kind: "openai_compatible",
+        baseUrl,
+        apiKey: "fake-saved-key",
+        headers: { "x-session": "xyz" },
+      }),
+    );
+    fetch.mockRejectedValue(new TypeError("Provider refused credential-xyz."));
+    await expect(client.models.probeOpenAiCompatible({ baseUrl })).rejects.toThrow(
+      /^Could not list models$/,
     );
   });
 
@@ -667,10 +708,14 @@ describe("openai-compatible enabled models", () => {
     const pins = pinStores(options);
     const bot = botRow(options.botModelId ?? options.defaultModel);
     const prisma = {
+      spacePolicy: { findUnique: async () => null },
       ...pins,
-      $queryRaw: vi.fn(async () => []),
+      $queryRaw: vi.fn(async (sql: TemplateStringsArray) =>
+        sql[0]?.includes("FROM bots") ? [{ userId: bot.userId, conversationMode: "shared" }] : [],
+      ),
       bot: {
         findFirst: vi.fn(async () => bot),
+        findUnique: vi.fn(async () => bot),
         findMany: vi.fn(async ({ where }: { where: PinWhere }) =>
           where.modelProvider ? pins.bots(where) : [bot],
         ),
@@ -743,22 +788,20 @@ describe("openai-compatible enabled models", () => {
         ? []
         : [mainRole(actor, compatible, options.defaultModel, options.thinkingLevel)],
     );
-    const handler = new RPCHandler(
-      createRouter({
-        prisma,
-        secrets,
-        events: { notify: vi.fn().mockResolvedValue(undefined) },
-        env: {
-          defaultProvider: "fake",
-          defaultModel: "fake-model",
-          webOrigin: "http://127.0.0.1:5173",
-          screenProxySecret: "fake-test-secret",
-          sandboxProvider: "fake",
-          agentRuntime: "pi",
-          mcpAllowPrivateEndpoint: true,
-        },
-      } as unknown as RouterDeps),
-    );
+    const handler = appHandler({
+      prisma,
+      secrets,
+      events: { notify: vi.fn().mockResolvedValue(undefined) },
+      env: {
+        defaultProvider: "fake",
+        defaultModel: "fake-model",
+        webOrigin: "http://127.0.0.1:5173",
+        screenProxySecret: "fake-test-secret",
+        sandboxProvider: "fake",
+        agentRuntime: "pi",
+        mcpAllowPrivateEndpoint: true,
+      },
+    } as unknown as RouterDeps);
     const call = async (path: string, body: unknown) => {
       const response = await handle(
         handler,
@@ -916,6 +959,7 @@ describe("openai-compatible enabled models", () => {
       apiKey: "sk-fake-replacement-key",
       modelId: "m-z",
       enabledModelIds: ["m-z"],
+      makeDefault: true,
       reasoning: true,
       thinkingLevel: "high",
     });

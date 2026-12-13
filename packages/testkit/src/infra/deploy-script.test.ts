@@ -7,62 +7,68 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 const repoRoot = path.resolve(import.meta.dirname, "../../../..");
 const COMPOSE = "docker compose --env-file .env -f infra/compose/docker-compose.prod.yml";
 const APP_IMAGE = "ghcr.example.test/rakazo/app:local";
-// Each rolled service gains a new container, which must pass its health check before the old
-// one stops; the rest of the stack is reconciled afterwards.
+// Lists a service's containers with the label that marks the one-off ones `compose run` starts.
+const PS = `${COMPOSE} ps --all --no-trunc --format {{.ID}} {{.Label "com.docker.compose.oneoff"}}`;
+// Each rolled service gains one new container at a time, which must pass its health check before
+// the old one it replaces stops; the rest of the stack is reconciled afterwards.
 const RESTART_POLICIES =
   "docker inspect --format {{.Id}} {{.HostConfig.RestartPolicy.Name}} {{.State.Running}}";
 const DRAIN_SIGNAL =
   'docker inspect --format {{index .Config.Labels "org.rakazo.run-drain-signal"}}';
-const startBeside = (service: string) => [
-  `${COMPOSE} up -d --no-deps --no-recreate --scale ${service}=2 ${service}`,
-  `${COMPOSE} ps --all --quiet ${service}`,
-  `docker inspect --format {{.State.Status}}{{if .State.Health}} {{.State.Health.Status}}{{end}} ${service}-new`,
+const health = (name: string) =>
+  `docker inspect --format {{.State.Status}}{{if .State.Health}} {{.State.Health.Status}}{{end}} ${name}`;
+const startOne = (service: string, scale = 2, name = `${service}-new`) => [
+  `${PS} ${service}`,
+  `${COMPOSE} up -d --no-deps --no-recreate --no-start --scale ${service}=${scale} ${service}`,
+  `${PS} ${service}`,
+  `docker start ${name}`,
+  health(name),
 ];
 const rolloutSteps = (revision: string) => [
   // The image the running API uses, restored if the deploy fails.
-  `${COMPOSE} ps --all --quiet api`,
+  `${PS} api`,
   `${RESTART_POLICIES} api-old`,
   "docker inspect --format {{.Image}} api-old",
   `${COMPOSE} config --quiet`,
   `${COMPOSE} config`,
   `${COMPOSE} build --build-arg GIT_SHA=${revision}`,
   // No worker or API is still draining from an earlier deploy.
-  `${COMPOSE} ps --all --quiet worker`,
+  `${PS} worker`,
   `${RESTART_POLICIES} worker-old`,
-  `${COMPOSE} ps --all --quiet api`,
+  `${PS} api`,
   `${RESTART_POLICIES} api-old`,
   // Only this container gets the database owner login; the old API keeps serving meanwhile.
   `${COMPOSE} config --services`,
   `${COMPOSE} run --rm -T -e RAKAZO_DEPLOYED_MIGRATIONS= migrate`,
   // The old API stops taking requests and lets its chat turns end instead of being stopped.
-  `${COMPOSE} ps --all --quiet api`,
+  `${PS} api`,
   `${RESTART_POLICIES} api-old`,
-  `${COMPOSE} ps --all --quiet api`,
-  ...startBeside("api"),
+  `${PS} api`,
+  ...startOne("api"),
   `${DRAIN_SIGNAL} api-old`,
   "docker update --restart no api-old",
   "docker kill --signal SIGUSR2 api-old",
-  `${COMPOSE} ps --all --quiet web`,
-  ...startBeside("web"),
+  `${PS} web`,
+  ...startOne("web"),
   "docker stop --time 30 web-old",
   "docker rm web-old",
   // The old worker is told to finish its jobs instead of being stopped.
-  `${COMPOSE} ps --all --quiet worker`,
+  `${PS} worker`,
   `${RESTART_POLICIES} worker-old`,
-  `${COMPOSE} ps --all --quiet worker`,
+  `${PS} worker`,
   `${RESTART_POLICIES} worker-old`,
-  ...startBeside("worker"),
+  ...startOne("worker"),
   "docker update --restart no worker-old",
   "docker kill --signal SIGTERM worker-old",
   `${COMPOSE} up -d --no-deps --remove-orphans web`,
 ];
 // After a healthy deploy, the deploy waits for the old worker and API to finish and removes them.
 const finishDraining = [
-  `${COMPOSE} ps --all --quiet worker`,
+  `${PS} worker`,
   `${RESTART_POLICIES} worker-old worker-new`,
   "docker stop worker-old",
   "docker rm worker-old",
-  `${COMPOSE} ps --all --quiet api`,
+  `${PS} api`,
   `${RESTART_POLICIES} api-old api-new`,
   "docker wait api-old",
   "docker stop --time 30 api-old",
@@ -109,7 +115,7 @@ function rollout(commands: string[]) {
       (line) =>
         / (config|build|up|ps) /.test(`${line} `) ||
         line.includes(" run --rm -T -e RAKAZO_DEPLOYED_MIGRATIONS=") ||
-        /^docker (inspect|stop|rm|update|kill|wait) /.test(line),
+        /^docker (inspect|stop|rm|update|kill|wait|start) /.test(line),
     );
 }
 
@@ -164,26 +170,29 @@ if [[ "$1" == pull && -n "\${FAIL_PULL:-}" ]]; then exit 1; fi
 if [[ "$*" == *" images -q" ]]; then echo sha256:running; fi
 if [[ "$1" == tag && -n "\${FAIL_TAG:-}" ]]; then exit 1; fi
 # Containers as "<name> <restart policy> <state>", named after their service. Each rolled service
-# starts with one, --scale adds new ones, and EXTRA_WORKER and EXTRA_API add one an earlier deploy
-# drained.
+# starts with one (two API and worker containers with TWO_OLD), --scale adds new ones, and
+# EXTRA_WORKER and EXTRA_API add one an earlier deploy drained. ONEOFF_API adds a running
+# \`compose run api\` container, which Compose marks as one-off and leaves out of --scale.
 containers="$COMMAND_LOG.containers"
 if [[ ! -e "$containers" ]]; then
   : >"$containers"
   [[ -z "\${STOPPED_API:-}" ]] || echo "api-stopped unless-stopped exited" >"$containers"
   [[ -n "\${FRESH:-}" ]] || printf '%s unless-stopped running\n' api-old web-old worker-old >>"$containers"
+  [[ -z "\${TWO_OLD:-}" ]] || printf '%s unless-stopped running\n' api-old2 worker-old2 >>"$containers"
   [[ -z "\${EXTRA_WORKER:-}" ]] || echo "worker-older no \${EXTRA_WORKER}" >>"$containers"
   [[ -z "\${EXTRA_API:-}" ]] || echo "api-older no \${EXTRA_API}" >>"$containers"
+  [[ -z "\${ONEOFF_API:-}" ]] || echo "api-run-1234 no running oneoff" >>"$containers"
 fi
 service="\${*: -1}"
-if [[ "$*" == *" ps --all --quiet "* ]]; then
-  awk -v prefix="$service-" 'index($1, prefix) == 1 { print $1 }' "$containers"
+if [[ "$*" == *" ps --all --no-trunc "* ]]; then
+  awk -v prefix="$service-" 'index($1, prefix) == 1 { print $1, ($4 == "oneoff" ? "True" : "False") }' "$containers"
 fi
 if [[ "$*" == *" --scale "* ]]; then
   target="$*"
   target="\${target#*--scale $service=}"
   target="\${target%% *}"
   name="$service-new"
-  for (( count = $(grep -c "^$service-" "$containers"); count < target; count++ )); do
+  for (( count = $(grep -v " oneoff$" "$containers" | grep -c "^$service-"); count < target; count++ )); do
     while grep -q "^$name " "$containers"; do name="\${name}x"; done
     echo "$name unless-stopped running" >>"$containers"
   done
@@ -194,6 +203,8 @@ fi
 if [[ "$1" == update ]]; then
   for name in "\${@:4}"; do sed -i.bak "s/^$name [^ ]*/$name no/" "$containers"; done
 fi
+if [[ "$1" == wait && -n "\${DRAIN_NEVER_ENDS:-}" ]]; then exit 124; fi
+if [[ "$1" == start && -n "\${FAIL_START:-}" ]]; then exit 1; fi
 if [[ "$1" == kill && -n "\${DRAIN_EXITS:-}" ]]; then
   for name in "\${@:4}"; do sed -i.bak "s/^$name \\([^ ]*\\) .*/$name \\1 exited/" "$containers"; done
 fi
@@ -282,6 +293,20 @@ describe("production deploy script", () => {
     ]);
   });
 
+  it("reads quoted and commented .env settings as Compose does", () => {
+    const deploy = fixture();
+    write(
+      path.join(deploy.checkout, ".env"),
+      "RAKAZO_HOST=\"app.example.test\"\r\nRAKAZO_API_REPLICAS='1' # one\nRAKAZO_WORKER_REPLICAS=1 # one\n",
+    );
+    write(path.join(deploy.checkout, ".last-deployed-revision"), `${deploy.first}\n`);
+
+    const result = deploy.run();
+
+    expect(result.status, result.stderr).toBe(0);
+    expect(deploy.commands()).toContain("curl https://app.example.test/health");
+  });
+
   it("deploys when the checkout matches but that revision was never recorded", () => {
     const deploy = fixture();
     const result = deploy.run();
@@ -324,6 +349,18 @@ describe("production deploy script", () => {
       "docker builder prune --force --keep-storage 3GB",
       ...finishDraining,
     ]);
+  });
+
+  it("leaves a one-off compose run of the API alone", () => {
+    const deploy = fixture();
+    const next = commit(deploy.upstream, "next");
+    const result = deploy.run({ ONEOFF_API: "1" });
+    expect(result.status, result.stderr).toBe(0);
+    expect(deploy.deployed()).toBe(next);
+    // Its restart policy of "no" must not make it look like a draining API, a replica to retire
+    // or one counted towards --scale.
+    expect(rollout(deploy.commands())).toEqual([...rolloutSteps(next), ...finishDraining]);
+    expect(deploy.commands().filter((line) => line.includes("api-run-"))).toEqual([]);
   });
 
   it("runs migrations when Compose is still listing services after migrate", () => {
@@ -396,7 +433,7 @@ describe("production deploy script", () => {
     expect(commands.slice(-7)).toEqual([
       "docker stop worker-old",
       "docker rm worker-old",
-      `${COMPOSE} ps --all --quiet api`,
+      `${PS} api`,
       `${RESTART_POLICIES} api-old api-new`,
       "docker wait api-old",
       "docker stop --time 30 api-old",
@@ -623,7 +660,7 @@ describe("production deploy script", () => {
       `${RESTART_POLICIES} worker-old worker-older`,
       "docker stop worker-older",
       "docker rm worker-older",
-      `${COMPOSE} ps --all --quiet api`,
+      `${PS} api`,
       `${RESTART_POLICIES} api-old`,
       `${COMPOSE} config --services`,
     ]);
@@ -672,7 +709,7 @@ describe("production deploy script", () => {
     ]);
     // The image to roll back to is the serving API's, not the draining one's.
     expect(commands.slice(0, 3)).toEqual([
-      `${COMPOSE} ps --all --quiet api`,
+      `${PS} api`,
       `${RESTART_POLICIES} api-old api-older`,
       "docker inspect --format {{.Image}} api-old",
     ]);
@@ -683,7 +720,7 @@ describe("production deploy script", () => {
     commit(deploy.upstream, "next");
     expect(deploy.run({ STOPPED_API: "1" }).status).toBe(0);
     expect(rollout(deploy.commands()).slice(0, 3)).toEqual([
-      `${COMPOSE} ps --all --quiet api`,
+      `${PS} api`,
       `${RESTART_POLICIES} api-stopped api-old`,
       "docker inspect --format {{.Image}} api-old",
     ]);
@@ -697,7 +734,7 @@ describe("production deploy script", () => {
     const drained = commands.indexOf("docker kill --signal SIGUSR2 api-old");
     const removed = commands.indexOf("docker rm api-old");
     const restored = commands.lastIndexOf(
-      `${COMPOSE} up -d --no-deps --no-recreate --scale api=2 api`,
+      `${COMPOSE} up -d --no-deps --no-recreate --no-start --scale api=2 api`,
     );
     expect(drained).toBeGreaterThan(-1);
     expect(commands.slice(drained, removed + 1)).toContain("docker stop --time 30 api-old");
@@ -712,35 +749,64 @@ describe("production deploy script", () => {
     );
   });
 
-  it("starts the configured number of API and worker containers beside the old ones", () => {
+  it("replaces the API and worker containers one at a time", () => {
     const deploy = fixture();
     write(
       path.join(deploy.checkout, ".env"),
       "RAKAZO_HOST=app.example.test\nRAKAZO_API_REPLICAS=2\nRAKAZO_WORKER_REPLICAS=3\n",
     );
     commit(deploy.upstream, "next");
-    expect(deploy.run().status).toBe(0);
+    expect(deploy.run({ TWO_OLD: "1" }).status).toBe(0);
     const commands = rollout(deploy.commands());
-    const health = (name: string) =>
-      `docker inspect --format {{.State.Status}}{{if .State.Health}} {{.State.Health.Status}}{{end}} ${name}`;
-    const apiStarted = commands.indexOf(
-      `${COMPOSE} up -d --no-deps --no-recreate --scale api=3 api`,
-    );
-    expect(commands.slice(apiStarted + 2, apiStarted + 5)).toEqual([
-      health("api-new"),
-      health("api-newx"),
+    const steps = (expected: string[]) => {
+      const first = commands.indexOf(expected[1]!) - 1;
+      return commands.slice(first, first + expected.length);
+    };
+    // Each old one retires once its replacement is healthy, and the next starts once it has
+    // exited. It still counts toward the scale until it is removed, so Compose adds exactly one.
+    const api = [
+      ...startOne("api", 3),
       `${DRAIN_SIGNAL} api-old`,
-    ]);
-    expect(commands).toContain(`${COMPOSE} up -d --no-deps --no-recreate --scale web=2 web`);
-    const workerStarted = commands.indexOf(
-      `${COMPOSE} up -d --no-deps --no-recreate --scale worker=4 worker`,
-    );
-    expect(commands.slice(workerStarted + 2, workerStarted + 6)).toEqual([
-      health("worker-new"),
-      health("worker-newx"),
-      health("worker-newxx"),
+      "docker update --restart no api-old",
+      "docker kill --signal SIGUSR2 api-old",
+      "docker wait api-old",
+      ...startOne("api", 4, "api-newx"),
+      `${DRAIN_SIGNAL} api-old2`,
+      "docker update --restart no api-old2",
+      "docker kill --signal SIGUSR2 api-old2",
+    ];
+    expect(steps(api)).toEqual(api);
+    const worker = [
+      ...startOne("worker", 3),
       "docker update --restart no worker-old",
-    ]);
+      "docker kill --signal SIGTERM worker-old",
+      "docker wait worker-old",
+      ...startOne("worker", 4, "worker-newx"),
+      "docker update --restart no worker-old2",
+      "docker kill --signal SIGTERM worker-old2",
+      "docker wait worker-old2",
+      ...startOne("worker", 5, "worker-newxx"),
+    ];
+    expect(steps(worker)).toEqual(worker);
+  });
+
+  it("starts the next replacement, with a warning, when a replaced one drains past its cap", () => {
+    const deploy = fixture();
+    write(
+      path.join(deploy.checkout, ".env"),
+      "RAKAZO_HOST=app.example.test\nRAKAZO_API_REPLICAS=2\n",
+    );
+    commit(deploy.upstream, "next");
+    const result = deploy.run({ TWO_OLD: "1", DRAIN_NEVER_ENDS: "1" });
+    expect(result.status).toBe(0);
+    expect(result.stderr).toContain(
+      "::warning::Could not see replaced container api-old exit in time",
+    );
+    const commands = rollout(deploy.commands());
+    const waited = commands.indexOf("docker wait api-old");
+    expect(commands.slice(waited + 1, waited + 3)).toEqual(
+      startOne("api", 4, "api-newx").slice(0, 2),
+    );
   });
 
   it("refuses a replica count below one before deploying", () => {
@@ -774,6 +840,16 @@ describe("production deploy script", () => {
     commit(deploy.upstream, "next");
     expect(deploy.run({ CONTAINER_HEALTH: "running" }).status).toBe(0);
     expect(rollout(deploy.commands())).toContain("docker stop --time 30 web-old");
+  });
+
+  it("removes a replacement that fails to start", () => {
+    const deploy = fixture();
+    commit(deploy.upstream, "next");
+    expect(deploy.run({ FAIL_START: "1" }).status).toBe(1);
+    const commands = rollout(deploy.commands());
+    const started = commands.indexOf("docker start api-new");
+    expect(commands[started + 1]).toBe("docker rm --force api-new");
+    expect(deploy.head()).toBe(deploy.first);
   });
 
   it("removes a replacement that exits before it is ready", () => {

@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
+  BoundedCommandOutput,
   boundedSandboxCommandTimeoutMs,
+  COMMAND_OUTPUT_OMITTED,
   DEFAULT_SANDBOX_COMMAND_TIMEOUT_MS,
   MAX_SANDBOX_COMMAND_TIMEOUT_MS,
+  sandboxCommandTimeoutExceedsMax,
   sandboxCommandTimeoutMs,
 } from "./sandbox-command.js";
 
@@ -13,11 +16,29 @@ describe("sandbox command timeout", () => {
     expect(sandboxCommandTimeoutMs({ SANDBOX_COMMAND_TIMEOUT_MS: "invalid" })).toBe(
       DEFAULT_SANDBOX_COMMAND_TIMEOUT_MS,
     );
+  });
+
+  it("uses the maximum, not the default, when the override is above it", () => {
+    for (const value of [String(MAX_SANDBOX_COMMAND_TIMEOUT_MS + 1), "7200000"]) {
+      expect(sandboxCommandTimeoutMs({ SANDBOX_COMMAND_TIMEOUT_MS: value })).toBe(
+        MAX_SANDBOX_COMMAND_TIMEOUT_MS,
+      );
+      expect(sandboxCommandTimeoutExceedsMax({ SANDBOX_COMMAND_TIMEOUT_MS: value })).toBe(true);
+    }
     expect(
-      sandboxCommandTimeoutMs({
-        SANDBOX_COMMAND_TIMEOUT_MS: String(MAX_SANDBOX_COMMAND_TIMEOUT_MS + 1),
+      sandboxCommandTimeoutExceedsMax({
+        SANDBOX_COMMAND_TIMEOUT_MS: String(MAX_SANDBOX_COMMAND_TIMEOUT_MS),
       }),
-    ).toBe(DEFAULT_SANDBOX_COMMAND_TIMEOUT_MS);
+    ).toBe(false);
+  });
+
+  it("keeps the default for unset, blank, zero, negative and non-numeric overrides", () => {
+    for (const value of [undefined, "", "  ", "0", "-5", "invalid", "Infinity"]) {
+      expect(sandboxCommandTimeoutMs({ SANDBOX_COMMAND_TIMEOUT_MS: value })).toBe(
+        DEFAULT_SANDBOX_COMMAND_TIMEOUT_MS,
+      );
+      expect(sandboxCommandTimeoutExceedsMax({ SANDBOX_COMMAND_TIMEOUT_MS: value })).toBe(false);
+    }
   });
 
   it("honors bounded per-command timeouts and rejects invalid values", () => {
@@ -32,5 +53,13 @@ describe("sandbox command timeout", () => {
     expect(boundedSandboxCommandTimeoutMs(undefined, Number.POSITIVE_INFINITY)).toBe(
       DEFAULT_SANDBOX_COMMAND_TIMEOUT_MS,
     );
+  });
+});
+
+describe("BoundedCommandOutput", () => {
+  it("does not split a surrogate pair at either cut", () => {
+    const output = new BoundedCommandOutput(4);
+    output.append(`abc😀${"x".repeat(20)}😀def`);
+    expect(output.text()).toBe(`abc${COMMAND_OUTPUT_OMITTED}def`);
   });
 });

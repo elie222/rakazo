@@ -1,3 +1,4 @@
+import { EventEmitter } from "node:events";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
@@ -6,6 +7,8 @@ import type { BrowserWindow, WebContents } from "electron";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { appWindowTargets, desktop } from "../desktop-state.js";
 import { reportDesktopError } from "../system/monitoring.js";
+import { createComputerAccessHandler } from "../this-computer/computer-access.js";
+import { commitServerWindow } from "../windows/server-windows.js";
 import type { IpcCaller } from "./ipc.js";
 import { handleIpc, sentFrom } from "./ipc.js";
 import type { IpcChannel, IpcChannelName } from "./ipc-channels.js";
@@ -13,10 +16,12 @@ import { ipcChannels, LIVE, REJECTS } from "./ipc-channels.js";
 
 type Listener = (event: IpcCaller & { returnValue?: unknown }, ...args: unknown[]) => unknown;
 const mocks = vi.hoisted(() => ({
+  showMessageBox: vi.fn(),
   invoke: new Map<string, Listener>(),
   sync: new Map<string, Listener>(),
 }));
 vi.mock("electron", () => ({
+  dialog: { showMessageBox: mocks.showMessageBox },
   ipcMain: {
     handle: (channel: string, listener: Listener) => mocks.invoke.set(channel, listener),
     on: (channel: string, listener: Listener) => mocks.sync.set(channel, listener),
@@ -42,6 +47,43 @@ function open() {
   return { app, setup };
 }
 
+it("keeps computer access paused when a server switch starts during consent", async () => {
+  const { app } = open();
+  const { localStack, hostComputer, currentSetup } = desktop;
+  let switching = false;
+  const activate = vi.fn();
+  const grant = vi.fn();
+  desktop.currentSetup = { mode: "new", serverUrl: APP_URL };
+  desktop.localStack = {
+    ...localStack,
+    webUrl: () => APP_URL,
+    matchesDesiredStack: async () => true,
+  };
+  desktop.hostComputer = {
+    isEnabled: () => false,
+    activate,
+    grant,
+  } as unknown as typeof hostComputer;
+  mocks.showMessageBox.mockImplementationOnce(async () => {
+    switching = true;
+    return { response: 1 };
+  });
+  try {
+    const request = createComputerAccessHandler({
+      isSwitching: () => switching,
+      persistHostChoice: vi.fn(),
+      installApplicationMenu: vi.fn(),
+      prepareAccess: vi.fn(),
+    });
+    expect(await request(app.event)).toBe(false);
+    expect(switching).toBe(true);
+    expect(activate).not.toHaveBeenCalled();
+    expect(grant).not.toHaveBeenCalled();
+  } finally {
+    Object.assign(desktop, { localStack, hostComputer, currentSetup });
+  }
+});
+
 /** Calls nobody may answer, for a window that is otherwise the right one. */
 function strangers(page: ReturnType<typeof fakeWindow>): [string, IpcCaller][] {
   return [
@@ -57,7 +99,8 @@ function appBridge(caller: IpcCaller): RakazoDesktop {
   vm.runInNewContext(
     readFileSync(path.join(import.meta.dirname, "../../preload/preload.cjs"), "utf8"),
     {
-      process: { platform: "darwin" },
+      process: { platform: "darwin", argv: [] },
+      window: { addEventListener: () => undefined },
       require: () => ({
         contextBridge: {
           exposeInMainWorld: (_name: string, value: RakazoDesktop) => (bridge = value),
@@ -109,6 +152,7 @@ beforeEach(() => {
   desktop.mainWindow = null;
   desktop.replacedAppWindow = null;
   desktop.setupWindow = null;
+  desktop.pageAppWindow = null;
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -123,10 +167,44 @@ describe("sentFrom", () => {
     expect(sentFrom("setup", app.event)).toBe(false);
   });
 
+  it("lets a committed background page finish sign-in and end dictation without starting either", () => {
+    const { app } = open();
+    const events = Object.assign(new EventEmitter(), app.win);
+    desktop.mainWindow = events as unknown as BrowserWindow;
+    appWindowTargets.set(desktop.mainWindow, APP_URL);
+    commitServerWindow(
+      false,
+      () => {},
+      () => {},
+    );
+    desktop.mainWindow = fakeWindow("https://next.example.com").win;
+    try {
+      expect(sentFrom(ipcChannels["desktop.speech.start"].from, app.event)).toBe(false);
+      expect(sentFrom(ipcChannels["desktop.speech.stop"].from, app.event)).toBe(true);
+      expect(sentFrom(ipcChannels["desktop.speech.abort"].from, app.event)).toBe(true);
+      expect(sentFrom(ipcChannels["desktop.sso.prepare"].from, app.event)).toBe(false);
+      expect(sentFrom(ipcChannels["desktop.sso.open"].from, app.event)).toBe(true);
+      expect(sentFrom(ipcChannels["desktop.sso.cancel"].from, app.event)).toBe(true);
+      app.frame.url = "https://other.example.com";
+      expect(sentFrom(ipcChannels["desktop.sso.open"].from, app.event)).toBe(false);
+    } finally {
+      events.emit("closed");
+    }
+  });
+
   it("refuses other windows, subframes and missing frames", () => {
     const { app, setup } = open();
     for (const [, event] of strangers(app)) expect(sentFrom("app", event)).toBe(false);
     for (const [, event] of strangers(setup)) expect(sentFrom("setup", event)).toBe(false);
+  });
+
+  it("accepts a page app's shell only, never its frame or another window", () => {
+    const shell = fakeWindow("rakazo-page-app://shell/page-app-shell.html");
+    desktop.pageAppWindow = shell.win;
+    expect(sentFrom("pageApp", shell.event)).toBe(true);
+    for (const [, event] of strangers(shell)) expect(sentFrom("pageApp", event)).toBe(false);
+    shell.frame.url = "rakazo-page-app://frame/1";
+    expect(sentFrom("pageApp", shell.event)).toBe(false);
   });
 
   it.each(["https://other.example.com/app/bot", "data:text/html,page", "file:///page", "invalid"])(
@@ -223,7 +301,6 @@ describe("handleIpc", () => {
       expect(mocks.sync.has(name)).toBe(sync === true);
     }
     expect(handler).not.toHaveBeenCalled();
-    // Reported once per channel, however often a page keeps calling.
     expect(vi.mocked(reportDesktopError).mock.calls).toEqual(
       names.map((name) => [expect.any(Error), "desktop.ipc", { "ipc.channel": name }]),
     );
@@ -233,12 +310,16 @@ describe("handleIpc", () => {
     expect(names.filter((name) => ipcChannels[name].refused === REJECTS)).toEqual([
       "desktop.computer.requestAccess",
       "desktop.mcpBrowser.clear",
+      "desktop.mcpBrowser.open",
       "desktop.oauth.open",
+      "desktop.sso.open",
+      "desktop.sso.prepare",
       "desktop.setup.stack.start",
       "desktop.setup.stack.state",
       "desktop.setup.state",
     ]);
     expect(names.filter((name) => ipcChannels[name].refused === LIVE)).toEqual([
+      "desktop.appIcon.get",
       "desktop.update.check",
       "desktop.update.download",
       "desktop.update.install",
@@ -271,22 +352,18 @@ describe("handleIpc", () => {
     expect(await page.window.close()).toBe("handled");
 
     switchServer(app);
-    // Dictation cleanup and the calls a page makes without waiting get an answer.
     await expect(page.speech!.stop(1)).resolves.toBeUndefined();
     await expect(page.speech!.abort(1)).resolves.toBeUndefined();
     await expect(page.server!.change()).resolves.toBeUndefined();
     await expect(page.locale!.set("es")).resolves.toBeUndefined();
     await expect(page.computer!.revokeAccess()).resolves.toBeUndefined();
     await expect(page.oauth.cancel!("https://sign-in.invalid")).resolves.toBeUndefined();
-    // Calls whose answer the page reads get the one that means nothing was done.
     await expect(page.speech!.start("en-US", 1)).resolves.toBe(false);
     await expect(page.badge!.set(3)).resolves.toBe(false);
     await expect(page.clipboard!.writeText("text")).resolves.toBe(false);
     await expect(page.device!.setAllowed(true)).resolves.toBeNull();
     await expect(page.update.state()).resolves.toBe(LIVE_ANSWER);
-    // A sign-in that did not open is a failure its caller handles.
     await expect(page.oauth.open!("https://sign-in.invalid")).rejects.toThrow("may not call");
-    // Only its own window's controls are still answered.
     expect(names.filter((name) => ipcChannels[name].from === "appOrReplaced")).toEqual([
       "desktop.window.close",
       "desktop.window.minimize",
@@ -295,7 +372,6 @@ describe("handleIpc", () => {
     ]);
     for (const call of ["close", "minimize", "state", "toggleMaximize"] as const)
       await expect(page.window[call](), call).resolves.toBe("handled");
-    // The page a switch replaces is expected to keep calling.
     expect(reportDesktopError).not.toHaveBeenCalled();
   });
 

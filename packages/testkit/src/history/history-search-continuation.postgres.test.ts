@@ -53,7 +53,7 @@ describe.skipIf(!enabled)("unfinished broad history search", () => {
             type: "tool",
             id: "broad-history",
             name: "search_history",
-            arguments: { query: "Aurora", ...filters },
+            arguments: { query: "Aurora", limit: 5, ...filters },
           },
         },
         {

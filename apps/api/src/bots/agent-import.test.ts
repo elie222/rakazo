@@ -1,13 +1,19 @@
 import type { Actor, Bot } from "@rakazo/contracts";
-import { AgentImportCreateInput, GROK_BOT_EXPORT_PATH } from "@rakazo/contracts";
+import {
+  AgentImportCreateInput,
+  GROK_BOT_EXPORT_PATH,
+  RAKAZO_BOT_EXPORT_PATH,
+} from "@rakazo/contracts";
 import { describe, expect, it, vi } from "vitest";
 import type { AgentImportServices } from "./agent-import.js";
 import {
   agentImportSetupState,
   createImportedBot,
+  createImportedBots,
   previewAgentImport,
-  requestDigest,
 } from "./agent-import.js";
+import { requestDigest } from "./agent-import-digest.js";
+import { createImportedGroups } from "./agent-import-groups.js";
 
 const actor: Actor = {
   userId: "user-1",
@@ -189,18 +195,35 @@ describe("a Grok Bot's event routines", () => {
       ["Mail", { kind: "needs_setup", needs: [{ kind: "turn_on" }, { kind: "email_address" }] }],
     ]);
     expect(plan.routines[2]?.content).toBe("Trigger: slack\n\nHandle it.");
-    // Only the routine nothing here can start is left for the bot to set up by hand.
-    const note = plan.memory.find((item) => item.path === "grok-bot-routines.md");
-    expect(note?.content).toContain("## Elsewhere");
-    expect(note?.content).not.toContain("## Support");
+    // Only the routine nothing here can start is left over, and none of it goes to memory.
+    expect(plan.leftovers.map((item) => item.title)).toEqual(["Elsewhere"]);
+    expect(plan.memory).toEqual([]);
 
     const rows: unknown[] = [];
+    const posted: string[] = [];
     await createImportedBot(
       services({
         routineTriggers,
         routineRowData: (_actor, routine) => {
           rows.push(routine);
           return { ...routine } as never;
+        },
+        notifyThread: async () => undefined,
+        createBot: async (_actor, request) => {
+          const db = fakeDb() as Record<string, Record<string, (args: unknown) => unknown>>;
+          const tx = new Proxy(db, {
+            get: (target, name: string) =>
+              name === "message"
+                ? new Proxy(target.message!, {
+                    get: (model, method: string) => async (args: { data?: unknown }) => {
+                      if (method === "create") posted.push(JSON.stringify(args.data));
+                      return model[method]!(args);
+                    },
+                  })
+                : target[name],
+          });
+          await request.seed(tx as never, bot.id);
+          return bot;
         },
       }),
       actor,
@@ -212,15 +235,141 @@ describe("a Grok Bot's event routines", () => {
           memory: [],
           skills: [],
           routines: plan.routines.map((routine) => routine.id),
+          leftovers: plan.leftovers.map((item) => item.id),
         },
       }),
     );
+    // The leftover is posted in the new bot's chat; no turn starts until the owner writes.
+    expect(posted.filter((message) => message.includes("## Elsewhere"))).toHaveLength(1);
     expect(rows).toMatchObject([
       { name: "Hooks", active: false, crons: [], webhookEnabled: true },
       { name: "Pulls", active: false, githubEnabled: true },
       { name: "Support", active: false, messageProvider: "slack" },
       { name: "Mail", active: false, emailSenders: "owner" },
     ]);
+  });
+});
+
+describe("importing several Grok Bots at once", () => {
+  const exported = (bots: object[]) => [
+    {
+      path: GROK_BOT_EXPORT_PATH,
+      content: JSON.stringify({ format: "grok-bot-export", version: 1, bots }),
+    },
+  ];
+
+  it("creates each with its own name, and one refused leaves the others", async () => {
+    const names: string[] = [];
+    const results = await createImportedBots(
+      services({
+        createBot: async (_actor, request) => {
+          names.push(request.name);
+          await request.seed(fakeDb(), bot.id);
+          return { ...bot, name: request.name };
+        },
+      }),
+      actor,
+      {
+        agents: [
+          { importKey: "import-key-1", files: exported([{ name: "Bramble", memories: ["A"] }]) },
+          { importKey: "import-key-2", files: exported([{ name: "Empty", memories: [] }]) },
+          { importKey: "import-key-3", files: exported([{ name: "Wren", instructions: "Plan." }]) },
+        ],
+      },
+    );
+    expect(names).toEqual(["Bramble", "Wren"]);
+    expect(results.map((result) => ("bot" in result ? result.bot.name : "refused"))).toEqual([
+      "Bramble",
+      "refused",
+      "Wren",
+    ]);
+  });
+});
+
+describe("a Rakazo bot's export", () => {
+  it("keeps its color, avatar set and every schedule of a routine, paused", async () => {
+    const createBot = vi.fn<AgentImportServices["createBot"]>(async (_actor, request) => {
+      await request.seed(fakeDb(), bot.id);
+      return bot;
+    });
+    const rows: unknown[] = [];
+    const content = JSON.stringify({
+      version: 1,
+      bot: {
+        name: "Juniper",
+        description: "",
+        instructions: "Check the forecast first.",
+        color: "#22C55E::shape_2",
+        avatarSet: "organic",
+      },
+      memory: [],
+      routines: [
+        {
+          name: "Watering",
+          prompt: "Plan the watering.",
+          crons: ["0 7 * * 1-5", "0 9 * * 0,6"],
+          timezone: "Europe/Lisbon",
+        },
+      ],
+      leftOut: [],
+    });
+    const [result] = await createImportedBots(
+      services({
+        createBot,
+        routineRowData: (_actor, routine) => {
+          rows.push(routine);
+          return { ...routine } as never;
+        },
+      }),
+      actor,
+      {
+        agents: [{ importKey: "import-key-1", files: [{ path: RAKAZO_BOT_EXPORT_PATH, content }] }],
+      },
+    );
+    expect(result).toEqual({ bot });
+    expect(createBot.mock.calls[0]![1]).toMatchObject({
+      name: "Juniper",
+      color: "#22C55E::shape_2",
+      avatarSet: "organic",
+    });
+    expect(rows).toMatchObject([
+      {
+        name: "Watering",
+        active: false,
+        crons: ["0 7 * * 1-5", "0 9 * * 0,6"],
+        timezone: "Europe/Lisbon",
+      },
+    ]);
+  });
+});
+
+describe("a batch of Rakazo exports", () => {
+  it("refuses a bot with no name, as a single create would, and creates the others", async () => {
+    const exported = (name: string) => [
+      {
+        path: RAKAZO_BOT_EXPORT_PATH,
+        content: JSON.stringify({
+          version: 1,
+          bot: { name, description: "", instructions: "Check the forecast first." },
+          memory: [],
+          routines: [],
+          leftOut: [],
+        }),
+      },
+    ];
+    const createBot = vi.fn<AgentImportServices["createBot"]>(async (_actor, request) => {
+      await request.seed(fakeDb(), bot.id);
+      return { ...bot, name: request.name };
+    });
+    const results = await createImportedBots(services({ createBot }), actor, {
+      agents: [
+        { importKey: "import-key-1", files: exported("   ") },
+        { importKey: "import-key-2", files: exported("Juniper") },
+      ],
+    });
+    expect(results[0]).toMatchObject({ data: { reason: "name_required" } });
+    expect(results[1]).toMatchObject({ bot: { name: "Juniper" } });
+    expect(createBot).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -242,6 +391,21 @@ describe("the request digest", () => {
     expect(requestDigest({ ...input, selection: { ...input.selection, routines: [] } })).not.toBe(
       requestDigest(input),
     );
+  });
+
+  it("returns the existing bot’s ID when a recorded import is retried with different choices", async () => {
+    const importKey = "retry-import-1";
+    const findFirst = vi.fn(async () => ({ botId: bot.id, requestDigest: requestDigest(input) }));
+    const createBot = vi.fn(async () => bot);
+    const prisma = { agentImport: { findFirst } } as never;
+    await expect(
+      createImportedBot(services({ prisma, createBot }), actor, {
+        ...input,
+        importKey,
+        name: "A different name",
+      }),
+    ).rejects.toMatchObject({ data: { reason: "import_reused", botId: bot.id } });
+    expect(createBot).not.toHaveBeenCalled();
   });
 });
 
@@ -368,4 +532,95 @@ describe("portable avatar appearance on import", () => {
       expect(createBot.mock.calls[0]![1].avatarSet).toBe(avatarSet);
     },
   );
+});
+
+describe("Grok Bot workspace files and group restoration", () => {
+  it("writes only explicitly selected workspace files and omits unselected ones", async () => {
+    const writeWorkspaceFiles = vi.fn().mockResolvedValue(undefined);
+    const grokFile = {
+      path: GROK_BOT_EXPORT_PATH,
+      content: JSON.stringify({
+        format: "grok-bot-export",
+        version: 1,
+        bots: [
+          {
+            name: "Ada",
+            instructions: "Lead ops.",
+            workspace_files: [
+              { path: "docs/runbook.md", content: "# Runbook" },
+              { path: "notes/extra.md", content: "Extra" },
+            ],
+          },
+        ],
+      }),
+    };
+    const plan = await previewAgentImport(services({}), actor, {
+      files: [grokFile],
+      includeSecrets: false,
+      skillFiles: {},
+    });
+    expect(plan.workspaceFiles.map((file) => file.path)).toEqual([
+      "docs/runbook.md",
+      "notes/extra.md",
+    ]);
+
+    await createImportedBot(services({ writeWorkspaceFiles }), actor, {
+      ...input,
+      files: [grokFile],
+      selection: {
+        instructions: ["instructions:instructions"],
+        memory: [],
+        skills: [],
+        model: false,
+        mcpServers: [],
+        routines: [],
+        apiKeys: [],
+        leftovers: [],
+        workspaceFiles: ["workspace:docs/runbook.md"],
+      },
+    });
+    expect(writeWorkspaceFiles).toHaveBeenCalledTimes(1);
+    expect(writeWorkspaceFiles).toHaveBeenCalledWith(actor, bot.id, [
+      { path: "docs/runbook.md", content: "# Runbook" },
+    ]);
+  });
+
+  it("restores valid groups and reports partial failures without stopping other groups", async () => {
+    const createGroup = vi.fn(async (_actor, req: { name: string; botIds: string[] }) => {
+      if (req.name === "Failing") {
+        throw new Error("unexpected");
+      }
+      return {
+        id: `group-${req.name.toLowerCase()}`,
+        spaceId: actor.spaceId,
+        name: req.name,
+        pinned: false,
+        sectionId: null,
+        archivedAt: null,
+        members: [],
+        threadId: "thread-g",
+        preview: "",
+        unread: false,
+        updatedAt: new Date().toISOString(),
+        createdAt: new Date().toISOString(),
+      };
+    });
+
+    const results = await createImportedGroups(services({ createGroup }), actor, {
+      groups: [
+        { name: "Solo", botIds: ["bot-1"] },
+        { name: "Ops", botIds: ["bot-1", "bot-2"] },
+      ],
+    });
+
+    expect(results[0]).toMatchObject({
+      error: "A group needs at least 2 imported bots.",
+      data: { reason: "group_too_few_members" },
+    });
+    expect(results[1]).toMatchObject({
+      group: { id: "group-ops", name: "Ops" },
+    });
+    expect(createGroup).toHaveBeenCalledTimes(1);
+    expect(createGroup).toHaveBeenCalledWith(actor, { name: "Ops", botIds: ["bot-1", "bot-2"] });
+  });
 });

@@ -1,6 +1,12 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import type { NavLink } from "@rakazo/contracts";
-import { ANDROID_APP_STORE_URL, IOS_APP_STORE_URL } from "@rakazo/contracts";
+import type {
+  NavLink,
+  SwitchableAccount,
+  WorkspaceAppDescriptor,
+  WorkspaceAppId,
+} from "@rakazo/contracts";
+import { ANDROID_APP_STORE_URL, CHANGELOG_URL, IOS_APP_STORE_URL } from "@rakazo/contracts";
+import { workspaceAppLabel } from "@rakazo/i18n/workspace-apps";
 import {
   AppMarkStack,
   Button,
@@ -12,19 +18,28 @@ import {
 import {
   BookOpen,
   Building2,
+  Calendar,
   Check,
   ChevronRight,
   Download,
+  ExternalLink,
   FolderOpen,
   Gauge,
+  History,
+  LayoutTemplate,
   Link2,
   LogOut,
+  Mail,
+  MessageSquare,
   Plug,
   Plus,
+  Power,
   ScrollText,
+  Server,
   Settings,
   Smartphone,
   SquareKanban,
+  Table2,
   UserPlus,
   UserRound,
 } from "lucide-react";
@@ -44,15 +59,19 @@ type Props = {
   onOpenChange: (open: boolean) => void;
   onIntegrations: () => void;
   onSkills: () => void;
-  onBoard?: () => void;
+  onTemplates?: () => void;
+  workspaceApps?: readonly WorkspaceAppDescriptor[];
+  onWorkspaceApp?: (app: WorkspaceAppDescriptor) => void;
   links?: NavLink[];
   onLink?: (link: NavLink) => void;
   onArtifacts: () => void;
+  onSharedPages?: () => void;
   onSettings: () => void;
   /** How much of the member's allowance is used; the Usage row shows only with one. */
   usage?: string | null;
   onUsage?: () => void;
   onInvite?: () => void;
+  onFeedback?: () => void;
   onLogOut: () => void;
   signingOut: boolean;
   logOutError: string | null;
@@ -60,11 +79,21 @@ type Props = {
   activeOrganizationId?: string | null;
   onSwitchOrganization?: (organization: Organization) => void;
   onCreateOrganization?: () => void;
+  /** Other accounts this browser is signed in to; null until known or when switching is unavailable. */
+  accounts?: SwitchableAccount[] | null;
+  onSwitchAccount?: (account: SwitchableAccount) => void;
+  onAddAccount?: () => void;
+  /** Origins of the other servers the desktop app has used; empty outside the desktop app. */
+  servers?: string[];
+  onSwitchServer?: (serverUrl: string) => void;
+  onOpenServerWindow?: (serverUrl: string) => void;
+  /** The desktop app's Quit and Stop Bots, where its menu bar is hidden. */
+  onQuitAndStopBots?: () => void;
 };
 
-// Marks are 24px wide, overlap by 2px, and need 2px for the outer ring.
+// Marks are 20px wide, overlap by 2px, and need 2px for the outer ring.
 export function sidebarMarkCount(availableWidth: number) {
-  return Math.max(0, Math.min(3, Math.floor((availableWidth - 26) / 22) + 1));
+  return Math.max(0, Math.min(3, Math.floor((availableWidth - 22) / 18) + 1));
 }
 
 export function SidebarFooter({
@@ -78,14 +107,18 @@ export function SidebarFooter({
   onOpenChange,
   onIntegrations,
   onSkills,
-  onBoard,
+  onTemplates,
+  workspaceApps = [],
+  onWorkspaceApp,
   links = [],
   onLink,
   onArtifacts,
+  onSharedPages,
   onSettings,
   usage,
   onUsage,
   onInvite,
+  onFeedback,
   onLogOut,
   signingOut,
   logOutError,
@@ -93,6 +126,13 @@ export function SidebarFooter({
   activeOrganizationId,
   onSwitchOrganization,
   onCreateOrganization,
+  accounts = null,
+  onSwitchAccount,
+  onAddAccount,
+  servers = [],
+  onSwitchServer,
+  onOpenServerWindow,
+  onQuitAndStopBots,
 }: Props) {
   const { t } = useLingui();
   const update = useSidebarUpdate();
@@ -123,13 +163,13 @@ export function SidebarFooter({
   return (
     <div
       data-testid="sidebar-footer"
-      className={`flex shrink-0 items-center gap-2 bg-transparent ${mini ? "flex-col px-1 py-2" : "px-2.5 py-3"}`}
+      className={`flex shrink-0 items-center bg-transparent ${mini ? "flex-col gap-2 px-1 py-2" : "gap-3 px-2.5 py-3"}`}
     >
       <Popover open={open} onOpenChange={onOpenChange}>
         <PopoverTrigger
           data-testid="user-menu-trigger"
           aria-label={t`Account menu for ${name}`}
-          className="grid size-9 shrink-0 place-items-center overflow-hidden rounded-full bg-secondary text-body font-semibold text-secondary-foreground outline-none hover:ring-2 hover:ring-foreground/15 focus-visible:ring-2 focus-visible:ring-ring"
+          className="grid size-9 shrink-0 place-items-center overflow-hidden rounded-full border border-border bg-secondary bg-clip-padding text-body font-semibold text-secondary-foreground outline-none hover:ring-2 hover:ring-foreground/15 focus-visible:ring-2 focus-visible:ring-ring"
         >
           {image && failedImage !== image ? (
             <img
@@ -151,15 +191,16 @@ export function SidebarFooter({
             align="start"
             className="max-h-(--available-height) w-[295px] max-w-[calc(100vw-69px)] gap-0 overflow-y-auto p-1 *:shrink-0 data-closed:animate-none"
           >
-            <div
-              data-testid="account-menu-header"
-              className="mb-1 min-w-0 border-b border-border px-2.5 py-2.5"
-            >
-              <p className="truncate text-body font-medium">{name}</p>
-              {email && email !== name ? (
-                <p className="truncate text-label text-muted-foreground">{email}</p>
-              ) : null}
-            </div>
+            <AccountRow
+              name={name}
+              email={email}
+              accounts={accounts}
+              onSwitch={onSwitchAccount}
+              onAdd={onAddAccount}
+              servers={servers}
+              onSwitchServer={onSwitchServer}
+              onOpenServerWindow={onOpenServerWindow}
+            />
             <OrganizationRow
               organizations={organizations}
               activeOrganizationId={activeOrganizationId}
@@ -169,7 +210,8 @@ export function SidebarFooter({
             {mini ? (
               <Button
                 variant="ghost"
-                className="h-9 w-full justify-start gap-2.5 font-normal"
+                size="lg"
+                className="w-full justify-start gap-2.5 font-normal"
                 onClick={onIntegrations}
               >
                 <Plug className="text-muted-foreground" strokeWidth={1.75} />
@@ -179,7 +221,8 @@ export function SidebarFooter({
             {usage ? (
               <Button
                 variant="ghost"
-                className="h-9 w-full justify-start gap-2.5 font-normal"
+                size="lg"
+                className="w-full justify-start gap-2.5 font-normal"
                 onClick={onUsage}
               >
                 <Gauge className="text-muted-foreground" strokeWidth={1.75} />
@@ -191,7 +234,8 @@ export function SidebarFooter({
             ) : null}
             <Button
               variant="ghost"
-              className="h-9 w-full justify-start gap-2.5 font-normal"
+              size="lg"
+              className="w-full justify-start gap-2.5 font-normal"
               aria-label={t`Settings`}
               onClick={onSettings}
             >
@@ -200,35 +244,76 @@ export function SidebarFooter({
             </Button>
             <Button
               variant="ghost"
-              className="h-9 w-full justify-start gap-2.5 font-normal"
+              size="lg"
+              className="w-full justify-start gap-2.5 font-normal"
               onClick={onSkills}
             >
               <ScrollText className="text-muted-foreground" strokeWidth={1.75} />
               <Trans>Skills</Trans>
             </Button>
+            {onTemplates ? (
+              <Button
+                variant="ghost"
+                size="lg"
+                className="w-full justify-start gap-2.5 font-normal"
+                onClick={onTemplates}
+              >
+                <LayoutTemplate className="text-muted-foreground" strokeWidth={1.75} />
+                <Trans>Bot templates</Trans>
+              </Button>
+            ) : null}
             <Button
               variant="ghost"
-              className="h-9 w-full justify-start gap-2.5 font-normal"
+              size="lg"
+              className="w-full justify-start gap-2.5 font-normal"
               onClick={onArtifacts}
             >
               <FolderOpen className="text-muted-foreground" strokeWidth={1.75} />
               <Trans>Artifacts</Trans>
             </Button>
-            {onBoard ? (
+            {onSharedPages ? (
               <Button
                 variant="ghost"
-                className="h-9 w-full justify-start gap-2.5 font-normal"
-                onClick={onBoard}
+                size="lg"
+                className="w-full justify-start gap-2.5 font-normal"
+                onClick={onSharedPages}
               >
-                <SquareKanban className="text-muted-foreground" strokeWidth={1.75} />
-                <Trans>Board</Trans>
+                <BookOpen className="text-muted-foreground" strokeWidth={1.75} />
+                <Trans>Pages shared with you</Trans>
               </Button>
             ) : null}
+            {/* From md up the rail opens workspace apps, so only the phone drawer lists them here. */}
+            {onWorkspaceApp
+              ? workspaceApps.map((app) => {
+                  const id = app.id as WorkspaceAppId;
+                  return (
+                    <Button
+                      key={app.id}
+                      variant="ghost"
+                      size="lg"
+                      className="w-full justify-start gap-2.5 font-normal md:hidden"
+                      onClick={() => onWorkspaceApp(app)}
+                    >
+                      {id === "mail" ? (
+                        <Mail className="text-muted-foreground" strokeWidth={1.75} />
+                      ) : id === "calendar" ? (
+                        <Calendar className="text-muted-foreground" strokeWidth={1.75} />
+                      ) : id === "board" ? (
+                        <SquareKanban className="text-muted-foreground" strokeWidth={1.75} />
+                      ) : (
+                        <Table2 className="text-muted-foreground" strokeWidth={1.75} />
+                      )}
+                      {workspaceAppLabel(id)}
+                    </Button>
+                  );
+                })
+              : null}
             {links.map((link) => (
               <Button
                 key={link.id}
                 variant="ghost"
-                className="h-9 w-full justify-start gap-2.5 font-normal"
+                size="lg"
+                className="w-full justify-start gap-2.5 font-normal"
                 onClick={() => onLink?.(link)}
               >
                 <Link2 className="text-muted-foreground" strokeWidth={1.75} />
@@ -237,7 +322,7 @@ export function SidebarFooter({
             ))}
             <div className="my-1 border-t border-border" />
             <a
-              className={`${buttonVariants({ variant: "ghost" })} h-9 w-full justify-start gap-2.5 font-normal`}
+              className={`${buttonVariants({ variant: "ghost", size: "lg" })} w-full justify-start gap-2.5 font-normal`}
               href={
                 /Android/i.test(navigator.userAgent) ? ANDROID_APP_STORE_URL : IOS_APP_STORE_URL
               }
@@ -250,7 +335,8 @@ export function SidebarFooter({
             {onInvite ? (
               <Button
                 variant="ghost"
-                className="h-9 w-full justify-start gap-2.5 font-normal"
+                size="lg"
+                className="w-full justify-start gap-2.5 font-normal"
                 onClick={onInvite}
               >
                 <UserPlus className="text-muted-foreground" strokeWidth={1.75} />
@@ -258,7 +344,7 @@ export function SidebarFooter({
               </Button>
             ) : null}
             <a
-              className={`${buttonVariants({ variant: "ghost" })} h-9 w-full justify-start gap-2.5 font-normal`}
+              className={`${buttonVariants({ variant: "ghost", size: "lg" })} w-full justify-start gap-2.5 font-normal`}
               href="https://github.com/elie222/rakazo/blob/main/docs/self-host.md"
               target="_blank"
               rel="noreferrer"
@@ -266,20 +352,55 @@ export function SidebarFooter({
               <BookOpen className="text-muted-foreground" strokeWidth={1.75} />
               <Trans>Docs</Trans>
             </a>
+            <a
+              className={`${buttonVariants({ variant: "ghost", size: "lg" })} w-full justify-start gap-2.5 font-normal`}
+              href={CHANGELOG_URL}
+              target="_blank"
+              rel="noreferrer"
+            >
+              <History className="text-muted-foreground" strokeWidth={1.75} />
+              <Trans>Changelog</Trans>
+            </a>
+            {onFeedback ? (
+              <Button
+                variant="ghost"
+                size="lg"
+                className="w-full justify-start gap-2.5 font-normal"
+                onClick={onFeedback}
+              >
+                <MessageSquare className="text-muted-foreground" strokeWidth={1.75} />
+                <Trans>Send feedback</Trans>
+              </Button>
+            ) : null}
             <div className="my-1 border-t border-border" />
             <Button
               variant="ghost"
-              className="h-9 w-full justify-start gap-2.5 font-normal"
+              size="lg"
+              className="w-full justify-start gap-2.5 font-normal"
               disabled={signingOut}
               onClick={onLogOut}
             >
               <LogOut className="text-muted-foreground" strokeWidth={1.75} />
-              <Trans>Log out</Trans>
+              {accounts?.length ? <Trans>Log out of all accounts</Trans> : <Trans>Log out</Trans>}
             </Button>
             {logOutError ? (
               <p role="alert" className="px-2.5 pt-1 pb-2 text-body-sm text-destructive">
                 {logOutError}
               </p>
+            ) : null}
+            {onQuitAndStopBots ? (
+              <>
+                <div className="my-1 border-t border-border" />
+                <Button
+                  variant="ghost"
+                  size="lg"
+                  className="w-full justify-start gap-2.5 font-normal"
+                  onClick={onQuitAndStopBots}
+                >
+                  <Power className="text-muted-foreground" strokeWidth={1.75} />
+                  <Trans>Quit and stop bots</Trans>
+                </Button>
+              </>
             ) : null}
           </PopoverContent>
         ) : null}
@@ -289,7 +410,8 @@ export function SidebarFooter({
           variant="secondary"
           ref={pillRef}
           onClick={onIntegrations}
-          className="h-9 min-w-0 flex-1 justify-between"
+          size="lg"
+          className="min-w-0 flex-1 justify-between border-border"
         >
           <span ref={labelRef} className="flex min-w-0 items-center gap-2">
             <Plug className="text-muted-foreground" strokeWidth={1.75} aria-hidden="true" />
@@ -299,6 +421,7 @@ export function SidebarFooter({
           </span>
           <AppMarkStack
             marks={logos.slice(0, markCount)}
+            size={20}
             // The secondary button's surface, at rest and on hover.
             ringClassName="ring-secondary group-hover/button:ring-[color-mix(in_oklch,var(--secondary),var(--foreground)_5%)]"
           />
@@ -318,6 +441,154 @@ export function SidebarFooter({
         </IconTooltip>
       ) : null}
     </div>
+  );
+}
+
+/**
+ * Who is signed in. Its submenu lists the other accounts this browser is signed in to, once the
+ * server can switch accounts, and in the desktop app the other servers it has used; with neither
+ * it only names the account.
+ */
+function AccountRow({
+  name,
+  email,
+  accounts,
+  onSwitch,
+  onAdd,
+  servers,
+  onSwitchServer,
+  onOpenServerWindow,
+}: {
+  name: string;
+  email?: string;
+  accounts: SwitchableAccount[] | null;
+  onSwitch?: (account: SwitchableAccount) => void;
+  onAdd?: () => void;
+  servers: string[];
+  onSwitchServer?: (serverUrl: string) => void;
+  onOpenServerWindow?: (serverUrl: string) => void;
+}) {
+  const { t } = useLingui();
+  const switchesAccounts = accounts !== null && onAdd !== undefined;
+  const identity = (
+    <span className="min-w-0 text-start">
+      <span className="block truncate text-body font-medium">{name}</span>
+      {email && email !== name ? (
+        <span className="block truncate text-label text-muted-foreground">{email}</span>
+      ) : null}
+    </span>
+  );
+  if (!switchesAccounts && servers.length === 0) {
+    return (
+      <div
+        data-testid="account-menu-header"
+        className="mb-1 min-w-0 border-b border-border px-2.5 py-2.5"
+      >
+        {identity}
+      </div>
+    );
+  }
+  return (
+    <>
+      <Popover>
+        <PopoverTrigger
+          openOnHover
+          delay={100}
+          aria-label={
+            switchesAccounts
+              ? t`Switch accounts, signed in as ${email ?? name}`
+              : t`Switch servers, signed in as ${email ?? name}`
+          }
+          data-testid="account-menu-header"
+          render={
+            <Button
+              variant="ghost"
+              className="h-auto w-full justify-between gap-2.5 px-2.5 py-2 font-normal"
+            />
+          }
+        >
+          {identity}
+          <ChevronRight className="text-muted-foreground" strokeWidth={1.75} />
+        </PopoverTrigger>
+        <PopoverContent
+          side="right"
+          align="start"
+          sideOffset={4}
+          className="max-h-(--available-height) w-64 gap-0 overflow-y-auto p-1 *:shrink-0"
+        >
+          <Button
+            variant="ghost"
+            aria-current="true"
+            className="h-auto w-full justify-between gap-2.5 px-2.5 py-2 font-normal"
+          >
+            {identity}
+            <Check aria-hidden="true" strokeWidth={1.75} />
+          </Button>
+          {(accounts ?? []).map((account) => (
+            <Button
+              key={account.id}
+              variant="ghost"
+              className="h-auto w-full justify-start px-2.5 py-2 font-normal"
+              onClick={() => onSwitch?.(account)}
+            >
+              <span className="min-w-0 text-start">
+                <span className="block truncate text-body">{account.name || account.email}</span>
+                {account.name && account.name !== account.email ? (
+                  <span className="block truncate text-label text-muted-foreground">
+                    {account.email}
+                  </span>
+                ) : null}
+              </span>
+            </Button>
+          ))}
+          {servers.length > 0 ? <div className="my-1 border-t border-border" /> : null}
+          {servers.map((server) => (
+            <div key={server} className="flex items-center">
+              <Button
+                variant="ghost"
+                size="lg"
+                className="min-w-0 flex-1 justify-start gap-2.5 font-normal"
+                onClick={() => onSwitchServer?.(server)}
+              >
+                <Server className="text-muted-foreground" strokeWidth={1.75} />
+                <span className="min-w-0 truncate">{new URL(server).host}</span>
+              </Button>
+              {onOpenServerWindow ? (
+                <IconTooltip label={t`Open in new window`}>
+                  <Button
+                    variant="ghost"
+                    size="icon-lg"
+                    aria-label={t`Open ${new URL(server).host} in a new window`}
+                    onClick={() => onOpenServerWindow(server)}
+                  >
+                    <ExternalLink
+                      aria-hidden="true"
+                      className="text-muted-foreground"
+                      strokeWidth={1.75}
+                    />
+                  </Button>
+                </IconTooltip>
+              ) : null}
+            </div>
+          ))}
+          {switchesAccounts ? (
+            <>
+              <div className="my-1 border-t border-border" />
+              <Button
+                variant="ghost"
+                size="lg"
+                className="w-full justify-start gap-2.5 font-normal"
+                onClick={onAdd}
+              >
+                <Plus className="text-muted-foreground" strokeWidth={1.75} />
+                <Trans>Add another account</Trans>
+              </Button>
+            </>
+          ) : null}
+        </PopoverContent>
+      </Popover>
+      <div className="my-1 border-t border-border" />
+    </>
   );
 }
 
@@ -343,7 +614,11 @@ function OrganizationRow({
           delay={100}
           data-testid="organization-menu-trigger"
           render={
-            <Button variant="ghost" className="h-9 w-full justify-start gap-2.5 font-normal" />
+            <Button
+              variant="ghost"
+              size="lg"
+              className="w-full justify-start gap-2.5 font-normal"
+            />
           }
         >
           <Building2 className="text-muted-foreground" strokeWidth={1.75} />
@@ -363,7 +638,8 @@ function OrganizationRow({
                 key={organization.id}
                 variant="ghost"
                 aria-current={current ? "true" : undefined}
-                className="h-9 w-full justify-between gap-2.5 font-normal"
+                size="lg"
+                className="w-full justify-between gap-2.5 font-normal"
                 onClick={() => onSwitch?.(organization)}
               >
                 <span className="min-w-0 truncate">{organization.name}</span>
@@ -376,7 +652,8 @@ function OrganizationRow({
               <div className="my-1 border-t border-border" />
               <Button
                 variant="ghost"
-                className="h-9 w-full justify-start gap-2.5 font-normal"
+                size="lg"
+                className="w-full justify-start gap-2.5 font-normal"
                 onClick={onCreate}
               >
                 <Plus className="text-muted-foreground" strokeWidth={1.75} />

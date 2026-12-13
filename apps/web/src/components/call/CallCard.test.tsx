@@ -5,13 +5,9 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { CallState } from "../../lib/calls/call-session";
 import { endCall } from "../../lib/calls/call-session";
+import { speechRate } from "../../lib/calls/speech-rate-preference";
 import { CallCard } from "./CallCard";
 
-vi.mock("@lingui/react/macro", () => ({
-  useLingui: () => ({
-    t: (parts: TemplateStringsArray, ...values: unknown[]) => String.raw(parts, ...values),
-  }),
-}));
 vi.mock("@rakazo/ui-web", () => ({
   BotAvatar: () => null,
   cn: (...classes: unknown[]) => classes.filter(Boolean).join(" "),
@@ -76,6 +72,25 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+it("changes the playback preference from the speaking call and reflects later changes", () => {
+  viewport(375);
+  render({ phase: "speaking" });
+  const speed = () => document.querySelector<HTMLButtonElement>('[aria-label^="Playback speed:"]');
+  try {
+    expect(speed()?.textContent).toBe("1×");
+    act(() => speed()!.click());
+    expect(localStorage.getItem("rakazo.speech-rate")).toBe("1.25");
+    act(() => {
+      speechRate.set(2);
+    });
+    expect(speed()?.getAttribute("aria-label")).toBe("Playback speed: 2×");
+  } finally {
+    act(() => {
+      speechRate.set(1);
+    });
+  }
+});
+
 it("takes focus on a phone screen, shuts out the app behind it, and gives focus back", async () => {
   viewport(375);
   render({});
@@ -109,4 +124,51 @@ it("leaves focus in the app beside the desktop card", async () => {
   expect(container.querySelector('[data-testid="call-view"]')).not.toBeNull();
   expect(document.activeElement).toBe(composer);
   expect(composer.closest('[aria-hidden="true"]')).toBeNull();
+});
+
+it("keeps the running clock readable without including ticks in the live status", async () => {
+  viewport(1024);
+  vi.setSystemTime(31_000);
+  render({ phase: "thinking", connectedAt: 0 });
+  const live = container.querySelector('[aria-live="polite"]');
+  const clock = [...container.querySelectorAll("span")].find(
+    (span) => span.childElementCount === 0 && span.textContent === "00:31",
+  );
+  expect(clock).toBeDefined();
+  expect(clock?.closest('[aria-live], [aria-hidden="true"]')).toBeNull();
+  expect(live?.textContent).toBe("Thinking");
+
+  await act(() => vi.advanceTimersByTimeAsync(1_000));
+  expect(clock?.textContent).toBe("00:32");
+  expect(live?.textContent).toBe("Thinking");
+
+  render({ phase: "speaking", connectedAt: 0 });
+  expect(container.querySelector('[aria-live="polite"]')).toBe(live);
+  expect(live?.textContent).toBe("Speaking");
+});
+
+it("announces Calling without showing a clock before connection", () => {
+  viewport(1024);
+  render({ phase: "ringing", connectedAt: null });
+  expect(container.querySelector('[aria-live="polite"]')?.textContent).toBe("Calling…");
+  expect(container.textContent).not.toMatch(/\d{2}:\d{2}/);
+});
+
+it("consumes call Escape before underlying document handlers", async () => {
+  viewport(375);
+  render({});
+  await flushFocus();
+  const underlyingClose = vi.fn();
+  const onKey = (event: KeyboardEvent) => {
+    if (event.key === "Escape" && !event.defaultPrevented) underlyingClose();
+  };
+  document.addEventListener("keydown", onKey);
+  act(() => {
+    document.activeElement?.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+    );
+  });
+  document.removeEventListener("keydown", onKey);
+  expect(endCall).toHaveBeenCalledOnce();
+  expect(underlyingClose).not.toHaveBeenCalled();
 });

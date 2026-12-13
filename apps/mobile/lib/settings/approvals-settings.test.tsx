@@ -39,6 +39,7 @@ vi.mock("../layout/side-insets", () => ({ useSideInsets: () => ({}) }));
 vi.mock("../appearance/appearance", () => ({ mobileTokens: () => ({}) }));
 vi.mock("../native/native", () => ({
   native: {},
+  useMobileTokens: () => ({}),
   useResolvedAppearance: () => "light",
   useThemedStyles: (factory: () => unknown) => factory(),
 }));
@@ -72,6 +73,10 @@ vi.mock("expo-router", () => ({
 }));
 vi.mock("../native/native-controls", () => ({ iosAtLeast: () => true }));
 vi.mock("react-native", () => ({
+  Platform: {
+    OS: "ios",
+    select: <T,>(values: { ios?: T; default?: T }) => values.ios ?? values.default,
+  },
   ScrollView: element("div"),
   StyleSheet: { create: <T,>(styles: T) => styles },
   Text: element("p"),
@@ -164,6 +169,7 @@ vi.mock("../../components/settings/settings-group", () => ({
       },
       title,
     ),
+  useStackedSettings: () => false,
 }));
 
 let root: Root;
@@ -294,11 +300,13 @@ it("moves and removes rules, keeping legacy category rules removable only", asyn
 });
 
 it("offers Ask and Block, not Allow, for a tool a person approves every time", async () => {
-  state.rules = [rule({ id: "space", effect: "require_approval", matchValue: "create_space" })];
+  state.rules = [
+    rule({ id: "space", effect: "require_approval", matchValue: "set_child_instructions" }),
+  ];
   await render();
-  expect(menuButton("Create space", "Always ask")).toBeDefined();
-  expect(menuButton("Create space", "Blocked")).toBeDefined();
-  expect(menuButton("Create space", "Always allow")).toBeUndefined();
+  expect(menuButton("Set child instructions", "Always ask")).toBeDefined();
+  expect(menuButton("Set child instructions", "Blocked")).toBeDefined();
+  expect(menuButton("Set child instructions", "Always allow")).toBeUndefined();
 });
 
 it("dims every rule but blocks in Never ask, where only blocks apply", async () => {

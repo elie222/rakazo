@@ -1,3 +1,7 @@
+export { usePageRoutineConfirmation } from "./page-routine-action.js";
+
+import type { ListSearchOptions } from "@rakazo/core";
+import { listSearch } from "@rakazo/core";
 import { useEffect, useEffectEvent, useState } from "react";
 
 /**
@@ -23,4 +27,18 @@ export function useNow(ms: number | null): number {
     return () => clearInterval(timer);
   }, [ms]);
   return now;
+}
+
+/** Whole seconds since this component first saw the current `key`, ticking while `running`. */
+export function useSecondsSince(key: unknown, running: boolean): number {
+  const [since, setSince] = useState(() => ({ key, at: Date.now() }));
+  if (!Object.is(since.key, key)) setSince({ key, at: Date.now() });
+  const now = useNow(running ? 1000 : null);
+  return Math.max(0, Math.floor((now - since.at) / 1000));
+}
+
+/** A list filtered by a search box's query, with the query state the box binds to. */
+export function useListSearch<T>(items: readonly T[], options: ListSearchOptions<T>) {
+  const [query, setQuery] = useState("");
+  return { query, setQuery, ...listSearch(items, query, options) };
 }

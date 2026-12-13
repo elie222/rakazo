@@ -2,10 +2,14 @@ import { t } from "@lingui/core/macro";
 import type { AgentSkillCatalogEntry, RpcPath } from "@rakazo/contracts";
 import type { ComposerMention, resolveComposerSendPlan } from "@rakazo/core";
 import {
+  abortableDelay,
+  errorStatus,
   isImageInputConfirmation,
   isModelRequiredSendError,
   isServerUnreachable,
+  retryDelayMs,
 } from "@rakazo/core";
+import { bestEffort } from "@rakazo/logging/best-effort";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { RpcOptions, rpc } from "../../api/api";
 import type { PickedAttachment } from "../../composer/pick-attachments";
@@ -15,9 +19,12 @@ export type ComposerSnapshot = {
   mentions: ComposerMention[];
   skill: AgentSkillCatalogEntry | null;
   replyTargetId?: string;
-  replyQuote: string | null;
+  replyQuotes: ReplyQuoteInput[];
   attachmentIds: string[];
 };
+
+/** A picked passage as a send carries it. */
+export type ReplyQuoteInput = { messageId: string; text: string; comment?: string };
 
 export function settleComposer(submitted: ComposerSnapshot, current: ComposerSnapshot) {
   return {
@@ -36,9 +43,13 @@ export type SendPayload = {
   plan: ReturnType<typeof resolveComposerSendPlan>;
   attachments: PickedAttachment[];
   replyTargetId?: string;
-  replyQuote: string | null;
+  /** Only in sends saved by an earlier release, which quoted one passage. */
+  replyQuote?: string | null;
+  replyQuotes?: ReplyQuoteInput[];
   /** A reply to a page's card, sent from the page: it quotes nothing. */
   fromPage?: true;
+  /** The chat on screen: a bot that has since switched between shared and private chats refuses it. */
+  expectedThreadId?: string;
 };
 
 export type SendAttempt = {
@@ -66,9 +77,12 @@ export async function deliverSend(
   payload: SendPayload,
   attempt: SendAttempt,
   request: typeof rpc,
+  foregroundCalendarDeviceKey?: () => string | undefined,
 ): Promise<number | undefined> {
   const { plan, groupTarget, botTarget, reroutedToGroup, attachments } = payload;
-  const target = groupTarget ? { groupId: groupTarget } : { botId: botTarget! };
+  const target = groupTarget
+    ? { groupId: groupTarget }
+    : { botId: botTarget!, expectedThreadId: payload.expectedThreadId };
   if (!plan.shouldSend) {
     if (plan.shouldRunRoutines)
       await request("threads/sendWithRoutines", {
@@ -98,6 +112,7 @@ export async function deliverSend(
     }
     artifactIds.push(id);
   }
+  const deviceKey = groupTarget ? undefined : foregroundCalendarDeviceKey?.();
   const message = {
     ...target,
     clientNonce: attempt.clientNonce,
@@ -107,7 +122,9 @@ export async function deliverSend(
     artifactIds: artifactIds.length ? artifactIds : undefined,
     replyToMessageId: reroutedToGroup ? undefined : payload.replyTargetId,
     replyQuote: reroutedToGroup ? undefined : (payload.replyQuote ?? undefined),
+    replyQuotes: reroutedToGroup ? undefined : payload.replyQuotes,
     fromPage: reroutedToGroup ? undefined : payload.fromPage,
+    ...(deviceKey && { nativeCalendarDeviceKey: deviceKey }),
   } as const;
   // The routines run in the same server operation as the message: both or neither.
   const sent = plan.shouldRunRoutines
@@ -136,6 +153,7 @@ type Config = {
     spaceId: string | null,
   ): Promise<unknown>;
   scope(): OutboxScope | null;
+  foregroundCalendarDeviceKey?(): string | undefined;
   serverReachable(): boolean;
   /** True while a password change may have revoked the session before replacing it. */
   passwordChanging(): boolean;
@@ -158,6 +176,22 @@ function isListed(attempt: SendAttempt) {
   return !memoryOnly.has(attempt) || writtenFiles.has(attempt);
 }
 let running: Promise<void> | undefined;
+let rateLimitWait: { controller: AbortController; force: boolean } | undefined;
+
+function pauseForRateLimit(error: unknown) {
+  const wait = { controller: new AbortController(), force: pendingForce === true };
+  rateLimitWait = wait;
+  pendingForce = null;
+  void bestEffort(
+    "resume rate-limited outbox",
+    abortableDelay(retryDelayMs(error, 1_000), wait.controller.signal).then(() => {
+      if (rateLimitWait !== wait) return;
+      rateLimitWait = undefined;
+      return sendWaitingMessages(wait.force);
+    }),
+  );
+}
+
 /** A retry that arrived while a drain was in progress, run once that drain stops. */
 let pendingForce: boolean | null = null;
 const watchers = new Set<() => void>();
@@ -335,6 +369,8 @@ export function clearUnsentSends() {
   removed.clear();
   echoes.clear();
   pendingForce = null;
+  rateLimitWait?.controller.abort();
+  rateLimitWait = undefined;
   diskReadable = true;
   clearPending = !tryDisk(() => {
     config?.disk.clear();
@@ -373,6 +409,10 @@ export function subscribeDelivered(listener: (attempt: SendAttempt) => void) {
   };
 }
 export function sendWaitingMessages(force = false): Promise<void> {
+  if (rateLimitWait) {
+    rateLimitWait.force ||= force;
+    return Promise.resolve();
+  }
   if (running) {
     pendingForce = pendingForce === true || force;
     return running;
@@ -396,7 +436,12 @@ export function sendWaitingMessages(force = false): Promise<void> {
             return config!.request(proc, body, options, attempt.spaceId);
           }) as typeof rpc;
           if (!memoryOnly.has(attempt)) await config.disk.hydrate(attempt);
-          const seq = await deliverSend(attempt.payload, attempt, request);
+          const seq = await deliverSend(
+            attempt.payload,
+            attempt,
+            request,
+            config.foregroundCalendarDeviceKey,
+          );
           // The retry under the new session gets the same seq back for the same nonce.
           if (stale()) {
             requeue(attempt);
@@ -417,9 +462,13 @@ export function sendWaitingMessages(force = false): Promise<void> {
             requeue(attempt);
             continue;
           }
-          const detail = error as { status?: number; cause?: { status?: number } } | null;
-          const status = detail?.status;
-          const sendStatus = status ?? detail?.cause?.status;
+          const status = errorStatus(error);
+          const responseError =
+            status === undefined && error && typeof error === "object" && "cause" in error
+              ? error.cause
+              : error;
+          const sendStatus = errorStatus(responseError);
+          if (sendStatus === 429) pauseForRateLimit(responseError);
           // A password change revokes the token before its replacement arrives; the send waits
           // for the new session. Any other 401 is refused as usual.
           const offline =

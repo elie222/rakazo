@@ -71,7 +71,10 @@ function liveFrame(life: AvatarLife) {
       if (!segment.clip || segment.start > now) continue;
       const clip = avatarClip(segment.clip);
       for (const blink of clip.blinks ?? [])
-        shut = Math.max(shut, avatarRestingBlink(now - segment.start - blink));
+        shut = Math.max(
+          shut,
+          avatarRestingBlink(now - segment.start + (segment.offset ?? 0) - blink),
+        );
     }
     frame.lid = Math.min(frame.lid, 1 - AVATAR_LID_CLOSE * shut);
   }
@@ -257,8 +260,8 @@ function LegacyBotAvatar({
   identity?: string;
   muted?: boolean;
   /**
-   * How the avatar may move: still (the default), lazy (inbox rows and pinned chats: still
-   * at rest, moving while the bot is busy), live (the call card: also blinks at rest) or
+   * How the avatar may move: still (the default), lazy (inbox rows, pinned chats and the chat
+   * header: still at rest, moving while the bot is busy), live (the call card: also blinks at rest) or
    * running (the activity mark in a chat).
    */
   motion?: AvatarMotionMode;
@@ -290,7 +293,7 @@ function LegacyBotAvatar({
     settling,
     reducedMotion,
   });
-  const life = useLife(state, clock, size, motion);
+  const life = useLife(state, clock, size, motion, identity || color);
   const poke = usePoke(life, pokeable && clock === "running");
   const bodyStyle = useBodyStyle(life, size);
   const picture =

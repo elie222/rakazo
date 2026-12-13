@@ -1,12 +1,13 @@
 // @vitest-environment jsdom
 import { deferred } from "@rakazo/core/test-async";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import type { ReactNode } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const calls = vi.hoisted(() => ({
+  list: vi.fn(async () => [] as Array<{ id: string; status: string; manageable: boolean }>),
+  reconnect: vi.fn(async () => ({ connectionId: "shared-connection", authorizationUrl: null })),
   begin: vi.fn(async () => ({ connectionId: "connection", authorizationUrl: null })),
   complete: vi.fn(async () => ({ status: "connected" })),
   mark: vi.fn(async () => ({ ok: true })),
@@ -15,29 +16,35 @@ const calls = vi.hoisted(() => ({
     sessionId: "session",
     authorizationUrl: "https://identity.example.test/authorize",
   })),
+  mcpConnect: vi.fn(async () => ({
+    server: { id: "server-1" },
+    signIn: { status: "already_connected" as const },
+  })),
   approve: vi.fn(async () => ({ ok: true })),
   choose: vi.fn(),
   dismissFocus: vi.fn(),
 }));
 vi.mock("../../../lib/query/rpc", () => {
   const rpc = {
-    connections: { begin: calls.begin, complete: calls.complete },
+    connections: {
+      begin: calls.begin,
+      complete: calls.complete,
+      list: calls.list,
+      reconnectOrganization: calls.reconnect,
+    },
     onboarding: {
       appConnected: calls.mark,
       choose: calls.choose,
       dismissFocus: calls.dismissFocus,
     },
-    mcp: { oauth: { begin: calls.oauthBegin }, assignments: { approve: calls.approve } },
+    mcp: {
+      oauth: { begin: calls.oauthBegin },
+      servers: { connect: calls.mcpConnect },
+      assignments: { approve: calls.approve },
+    },
   };
   return { rpc, rpcForSpace: () => rpc, createSpaceRpc: () => rpc, selectedSpaceId: () => null };
 });
-vi.mock("@lingui/react/macro", () => ({
-  useLingui: () => ({
-    t: (parts: TemplateStringsArray, ...values: unknown[]) =>
-      parts.reduce((text, part, index) => text + (index ? values[index - 1] : "") + part, ""),
-  }),
-  Trans: ({ children }: { children: ReactNode }) => children,
-}));
 
 import { connectMcpOauth } from "../../../lib/integrations/mcp-connect";
 import { AppConnectCard, ChoiceCard, McpApprovalCard } from "./message-cards";
@@ -76,6 +83,7 @@ it("approves the bot after OAuth completes while a COOP popup keeps focus", asyn
         <McpApprovalCard
           botId="bot"
           threadId="thread"
+          messageId="message"
           block={{
             kind: "mcp_approval",
             name: "Example",
@@ -90,6 +98,9 @@ it("approves the bot after OAuth completes while a COOP popup keeps focus", asyn
     );
     await act(async () => host.querySelector("button")?.click());
     await act(async () => vi.advanceTimersByTimeAsync(1000));
+    expect(calls.oauthBegin).toHaveBeenCalledWith(
+      expect.objectContaining({ card: { botId: "bot", threadId: "thread", messageId: "message" } }),
+    );
     expect(calls.approve).not.toHaveBeenCalled();
     await act(async () =>
       channels[0]?.onmessage?.({
@@ -100,6 +111,7 @@ it("approves the bot after OAuth completes while a COOP popup keeps focus", asyn
       botId: "bot",
       serverId: "server",
       threadId: "thread",
+      messageId: "message",
     });
     expect(vi.getTimerCount()).toBe(0);
   } finally {
@@ -154,6 +166,134 @@ it("authorizes a card in a normal chat and marks its thread connected", async ()
     });
     expect(host.textContent).toContain("Connected");
     expect(host.querySelector("button")).toBeNull();
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});
+
+it("reconnects the organization account named by a chat card", async () => {
+  calls.list.mockResolvedValueOnce([
+    { id: "shared-connection", status: "error", manageable: true },
+  ]);
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  try {
+    await act(async () =>
+      root.render(
+        <AppConnectCard
+          botId="bot"
+          threadId="normal-chat"
+          block={{
+            kind: "app_connect",
+            organizationConnectionId: "shared-connection",
+            connectorId: "fixture",
+            provider: "mail",
+            name: "Mail",
+            description: "",
+            logo: null,
+            status: "pending",
+          }}
+        />,
+      ),
+    );
+    await vi.waitFor(() => expect(host.querySelector("button")?.textContent).toBe("Reconnect"));
+    await act(async () => host.querySelector("button")?.click());
+    expect(calls.reconnect).toHaveBeenCalledWith({ connectionId: "shared-connection" });
+    expect(calls.begin).not.toHaveBeenCalled();
+    expect(calls.mark).toHaveBeenCalledWith(
+      expect.objectContaining({
+        organizationConnectionId: "shared-connection",
+      }),
+    );
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
+it.each([
+  ["Gmail", "G"],
+  ["🦞 OpenClaw", "🦞"],
+  ["𠮷野", "𠮷"],
+])("starts a logo-less %s card with a whole first character", async (name, initial) => {
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  try {
+    await act(async () =>
+      root.render(
+        <AppConnectCard
+          botId="bot"
+          threadId="normal-chat"
+          block={{
+            kind: "app_connect",
+            connectorId: "fake",
+            provider: "custom",
+            name,
+            description: "",
+            logo: null,
+            status: "pending",
+          }}
+        />,
+      ),
+    );
+    expect(host.querySelector("[aria-hidden='true'].grid")?.textContent).toBe(initial);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});
+
+it("lets the user enter a URL for an editable-URL MCP preset card such as T3 Code", async () => {
+  calls.mcpConnect.mockClear();
+  calls.mark.mockClear();
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  try {
+    await act(async () =>
+      root.render(
+        <AppConnectCard
+          botId="bot"
+          threadId="normal-chat"
+          block={{
+            kind: "app_connect",
+            connectorId: "mcp_preset",
+            provider: "t3code",
+            name: "T3 Code",
+            description: "Run coding tasks in your T3 Code environment",
+            logo: null,
+            status: "pending",
+          }}
+        />,
+      ),
+    );
+    const input = host.querySelector<HTMLInputElement>('input[type="url"]');
+    const button = host.querySelector<HTMLButtonElement>('button[type="submit"]');
+    expect(input).not.toBeNull();
+    expect(button?.disabled).toBe(true);
+    expect(host.textContent).toContain("Auto");
+
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+    await act(async () => {
+      setter?.call(input, "https://env.t3.example/mcp");
+      input?.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(button?.disabled).toBe(false);
+
+    await act(async () => button?.click());
+    expect(calls.mcpConnect).toHaveBeenCalledWith(
+      expect.objectContaining({
+        name: "T3 Code",
+        endpoint: "https://env.t3.example/mcp",
+        botId: "bot",
+      }),
+    );
+    expect(calls.mark).toHaveBeenCalledWith(
+      expect.objectContaining({
+        connectorId: "mcp_preset",
+        provider: "t3code",
+      }),
+    );
   } finally {
     await act(async () => root.unmount());
     host.remove();

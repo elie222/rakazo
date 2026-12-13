@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
 
+import type { Bot } from "@rakazo/contracts";
+import { BOT_COLORS } from "@rakazo/contracts";
 import type { Deferred } from "@rakazo/core/test-async";
 import { deferred } from "@rakazo/core/test-async";
 import { notifyManager } from "@tanstack/react-query";
@@ -10,18 +12,27 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import NewBot from "../../app/new-bot";
 import type { SaveSend } from "../query/query";
-import { queryClient } from "../query/query";
+import { queryClient, rpcQuery } from "../query/query";
 
-const { rpc, router, params, selected, header, createInboxBot, askForModelBeforeFirstBot } =
-  vi.hoisted(() => ({
-    rpc: vi.fn(),
-    selected: { spaceId: "space-1" },
-    router: { back: vi.fn(), dismiss: vi.fn(), push: vi.fn() },
-    params: { current: {} as { spaceId?: string } },
-    header: { cancel: (): void => undefined },
-    createInboxBot: vi.fn(),
-    askForModelBeforeFirstBot: vi.fn(),
-  }));
+const {
+  rpc,
+  router,
+  params,
+  selected,
+  header,
+  createInboxBot,
+  askForModelBeforeFirstBot,
+  announce,
+} = vi.hoisted(() => ({
+  announce: vi.fn(),
+  rpc: vi.fn(),
+  selected: { spaceId: "space-1" },
+  router: { back: vi.fn(), dismiss: vi.fn(), push: vi.fn() },
+  params: { current: {} as { spaceId?: string } },
+  header: { cancel: (): void => undefined },
+  createInboxBot: vi.fn(),
+  askForModelBeforeFirstBot: vi.fn(),
+}));
 vi.mock("../layout/side-insets", () => ({ useSideInsets: () => ({}) }));
 vi.mock("../api/api", () => ({
   rpc,
@@ -50,7 +61,14 @@ vi.mock("react-native", () => {
     BackHandler: { addEventListener: () => ({ remove: () => undefined }) },
     View,
     ScrollView: View,
-    Text: ({ children }: { children?: ReactNode }) => <span>{children}</span>,
+    AccessibilityInfo: { announceForAccessibility: announce },
+    Text: ({
+      children,
+      accessibilityRole,
+    }: {
+      children?: ReactNode;
+      accessibilityRole?: string;
+    }) => <span role={accessibilityRole}>{children}</span>,
     TextInput: ({
       value,
       onChangeText,
@@ -70,6 +88,27 @@ vi.mock("react-native", () => {
 });
 vi.mock("../../components/bots/bot-avatar", () => ({ BotAvatar: () => null }));
 vi.mock("../../components/bots/bot-look-picker", () => ({ BotLookPicker: () => null }));
+vi.mock("../../components/ui/menu-picker", () => ({
+  MenuPicker: ({
+    label,
+    choices,
+    value,
+    onChange,
+  }: {
+    label: string;
+    choices: { key: string; label: string }[];
+    value: string;
+    onChange: (key: string) => void;
+  }) => (
+    <fieldset aria-label={label} data-value={value}>
+      {choices.map((choice) => (
+        <button key={choice.key} type="button" onClick={() => onChange(choice.key)}>
+          {choice.label}
+        </button>
+      ))}
+    </fieldset>
+  ),
+}));
 vi.mock("../../components/native/sheet-header", () => ({
   cancelHeaderOptions: (_label: string, cancel: () => void) => {
     header.cancel = cancel;
@@ -105,7 +144,7 @@ beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   container = document.createElement("div");
   root = createRoot(container);
-  rpc.mockResolvedValue({ botAvatarSet: "organic" });
+  rpc.mockImplementation(async (path: string) => answer(path));
   askForModelBeforeFirstBot.mockResolvedValue(false);
   creating = deferred<string>();
   createInboxBot.mockImplementation(() => creating.promise);
@@ -115,6 +154,13 @@ afterEach(async () => {
   container.remove();
   vi.unstubAllGlobals();
 });
+
+// A Space without limits, and the account settings every other read is answered with.
+function answer(path: string) {
+  return path === "spacePolicy/get"
+    ? { model: null, membersCreateBots: true, allowedTools: null, canEdit: false }
+    : { botAvatarSet: "organic" };
+}
 
 function button(label: string) {
   return [...container.querySelectorAll("button")].find((item) => item.textContent === label);
@@ -127,6 +173,27 @@ async function start() {
     input.dispatchEvent(new Event("input", { bubbles: true }));
   });
 }
+
+it("offers the account's spaces and creates in the chosen one", async () => {
+  rpc.mockImplementation(async (path: string) =>
+    path === "spaces/list"
+      ? {
+          current: { id: "space-1", name: "Home" },
+          spaces: [
+            { id: "space-1", name: "Home" },
+            { id: "space-b", name: "Beta" },
+          ],
+        }
+      : answer(path),
+  );
+  await start();
+  const picker = container.querySelector('[aria-label="Space"]')!;
+  const beta = [...picker.querySelectorAll("button")].find((item) => item.textContent === "Beta")!;
+  await act(async () => beta.click());
+  await act(async () => button("Create")!.click());
+  expect(createInboxBot).toHaveBeenCalledOnce();
+  expect(createInboxBot.mock.calls[0]?.[0]).toMatchObject({ spaceId: "space-b" });
+});
 
 it("creates once on a double tap, through the save's send, and holds the form meanwhile", async () => {
   params.current = { spaceId: "space-work" };
@@ -183,7 +250,31 @@ it("shows the failure and offers Create again", async () => {
   await act(async () => button("Create")!.click());
   await act(async () => creating.reject(new Error("Name taken")));
   expect(container.textContent).toContain("Name taken");
+  expect(container.querySelector('[role="alert"]')?.textContent).toBe("Name taken");
   expect(button("Create")?.disabled).toBe(false);
+});
+
+it("announces a failed create once, and again when a retry fails too", async () => {
+  await start();
+  await act(async () => button("Create")!.click());
+  expect(announce).not.toHaveBeenCalled();
+  await act(async () => creating.reject(new Error("Name taken")));
+  expect(announce).toHaveBeenCalledOnce();
+  expect(announce).toHaveBeenLastCalledWith("Name taken");
+  // A rerender with the same failure does not speak it again.
+  await act(async () => root.render(<NewBot />));
+  expect(announce).toHaveBeenCalledOnce();
+  await act(async () => button("Create")!.click());
+  await act(async () => creating.reject(new Error("Name taken")));
+  expect(announce).toHaveBeenCalledTimes(2);
+  expect(announce).toHaveBeenLastCalledWith("Name taken");
+});
+
+it("announces nothing when the create succeeds", async () => {
+  await start();
+  await act(async () => button("Create")!.click());
+  await act(async () => creating.resolve("created"));
+  expect(announce).not.toHaveBeenCalled();
 });
 
 it.each(["needsModel", "stale"])(
@@ -224,6 +315,47 @@ it("lets Cancel close the screen after a create fails once another Space is sele
   expect(button("Create")?.disabled).toBe(false);
   header.cancel();
   expect(router.back).toHaveBeenCalledOnce();
+});
+
+it("starts with a least-used color from the space's cached bots", async () => {
+  const unused = BOT_COLORS.at(-1)!;
+  queryClient.setQueryData(
+    rpcQuery("bots/list", undefined, "space-1").queryKey,
+    BOT_COLORS.slice(0, -1).map((color, index) => ({ id: `bot-${index}`, color })) as Bot[],
+  );
+  await start();
+  await act(async () => button("Create")!.click());
+  const [{ input }] = createInboxBot.mock.calls[0] as [{ input: { color: string } }];
+  expect(input.color).toBe(unused);
+});
+
+it("uses the chosen space's bots from spaces/list when switching spaces", async () => {
+  const unusedInBeta = BOT_COLORS[0]!;
+  rpc.mockImplementation(async (path: string) =>
+    path === "spaces/list"
+      ? {
+          current: { id: "space-1", name: "Home" },
+          spaces: [
+            { id: "space-1", name: "Home", bots: [{ id: "h-1", color: unusedInBeta }] },
+            {
+              id: "space-b",
+              name: "Beta",
+              bots: BOT_COLORS.slice(1).map((color, index) => ({ id: `b-${index}`, color })),
+            },
+          ],
+        }
+      : answer(path),
+  );
+  await start();
+  const picker = container.querySelector('[aria-label="Space"]')!;
+  const beta = [...picker.querySelectorAll("button")].find((item) => item.textContent === "Beta")!;
+  await act(async () => beta.click());
+  await act(async () => button("Create")!.click());
+  const [{ input, spaceId }] = createInboxBot.mock.calls[0] as [
+    { input: { color: string }; spaceId: string },
+  ];
+  expect(spaceId).toBe("space-b");
+  expect(input.color).toBe(unusedInBeta);
 });
 
 it("closes when the Space changed during the create", async () => {

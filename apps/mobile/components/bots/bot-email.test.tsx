@@ -4,7 +4,7 @@ import type { Deferred } from "@rakazo/core/test-async";
 import { deferred } from "@rakazo/core/test-async";
 import { notifyManager } from "@tanstack/react-query";
 import type { ReactNode } from "react";
-import { act, useEffect } from "react";
+import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -26,18 +26,28 @@ vi.mock("../../lib/api/session", () => ({ currentSessionGeneration: () => 1 }));
 vi.mock("../../lib/platform/app-foreground", () => ({ useAppForeground: () => true }));
 vi.mock("../../lib/native/native", () => ({ native: {}, useMobileTokens: () => ({}) }));
 vi.mock("expo-clipboard", () => ({ setStringAsync: vi.fn(async () => true) }));
-vi.mock("expo-router", () => ({
-  useFocusEffect: (effect: () => (() => void) | undefined) => useEffect(effect, [effect]),
-}));
 vi.mock("react-native", () => ({
   Text: ({ children }: { children?: ReactNode }) => <p role="alert">{children}</p>,
 }));
-vi.mock("../native/native-symbol", () => ({ NativeSymbol: () => null }));
+vi.mock("../native/native-symbol", () => ({
+  NativeSymbol: ({ ios }: { ios: string }) => <span data-icon={ios} />,
+}));
 vi.mock("../settings/settings-group", () => ({
   SettingsGroup: ({ children }: { children?: ReactNode }) => <section>{children}</section>,
-  SettingsRow: ({ title, onPress }: { title: string; onPress?: () => void }) => (
-    <button type="button" onClick={onPress}>
+  SettingsRow: ({
+    title,
+    accessibilityLabel,
+    onPress,
+    trailing,
+  }: {
+    title: string;
+    accessibilityLabel?: string;
+    onPress?: () => void;
+    trailing?: ReactNode;
+  }) => (
+    <button type="button" aria-label={accessibilityLabel} onClick={onPress}>
       {title}
+      {trailing}
     </button>
   ),
   SettingsInputRow: ({
@@ -77,6 +87,7 @@ afterEach(async () => {
   await act(async () => root.unmount());
   container.remove();
   vi.unstubAllGlobals();
+  vi.useRealTimers();
 });
 const button = (text: string) =>
   [...container.querySelectorAll("button")].find((item) => item.textContent?.startsWith(text));
@@ -131,6 +142,97 @@ it("says why a name is refused, before sending it or after", async () => {
   expect(container.textContent).toContain("Taken by another bot");
   await type("scout2");
   expect(container.querySelector("[role=alert]")).toBeNull();
+});
+
+const showsCopied = (text: string) => Boolean(button(text)?.querySelector("[data-icon=checkmark]"));
+const labelOf = (text: string) => button(text)?.getAttribute("aria-label");
+const advance = async (ms: number) => {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(ms);
+  });
+};
+
+it("names the settings row Copied while its checkmark shows, then restores the copy name", async () => {
+  vi.useFakeTimers();
+  rpc.mockImplementation(async (procedure: string) => {
+    if (procedure === "bots/emailAddress")
+      return { domain: "mail.test", address: "scout@mail.test" };
+    if (procedure === "me") return { email: "owner@example.test" };
+    throw new Error(`unexpected ${procedure}`);
+  });
+  await act(async () => root.render(<Rows />));
+  expect(labelOf("scout@mail.test")).toBe("Copy scout@mail.test");
+  await act(async () => button("scout@mail.test")!.click());
+  expect(showsCopied("scout@mail.test")).toBe(true);
+  expect(labelOf("scout@mail.test")).toBe("Copied");
+  await advance(1499);
+  expect(labelOf("scout@mail.test")).toBe("Copied");
+  await advance(1);
+  expect(showsCopied("scout@mail.test")).toBe(false);
+  expect(labelOf("scout@mail.test")).toBe("Copy scout@mail.test");
+});
+
+it("keeps the settings checkmark for a full interval after copying the same address again", async () => {
+  vi.useFakeTimers();
+  rpc.mockImplementation(async (procedure: string) => {
+    if (procedure === "bots/emailAddress")
+      return { domain: "mail.test", address: "scout@mail.test" };
+    if (procedure === "me") return { email: "owner@example.test" };
+    throw new Error(`unexpected ${procedure}`);
+  });
+  await act(async () => root.render(<Rows />));
+  const copy = () => button("scout@mail.test")!.click();
+  await act(async () => copy());
+  expect(showsCopied("scout@mail.test")).toBe(true);
+  await advance(1400);
+  await act(async () => copy());
+  await advance(1499);
+  expect(showsCopied("scout@mail.test")).toBe(true);
+  await advance(1);
+  expect(showsCopied("scout@mail.test")).toBe(false);
+});
+
+it("moves the list checkmark and waits a full interval after copying a second address", async () => {
+  vi.useFakeTimers();
+  rpc.mockResolvedValueOnce({
+    addresses: [
+      { botId: "bot-1", botName: "Scout", address: "scout@mail.test" },
+      { botId: "bot-2", botName: "Chief", address: "chief@mail.test" },
+    ],
+  });
+  await act(async () => root.render(<BotEmailAddressesGroup />));
+  await act(async () => button("Scout")!.click());
+  expect(showsCopied("Scout")).toBe(true);
+  await advance(1400);
+  await act(async () => button("Chief")!.click());
+  expect(showsCopied("Scout")).toBe(false);
+  expect(showsCopied("Chief")).toBe(true);
+  await advance(1499);
+  expect(showsCopied("Chief")).toBe(true);
+  await advance(1);
+  expect(showsCopied("Chief")).toBe(false);
+});
+
+it("names only the copied list row Copied while its checkmark shows", async () => {
+  vi.useFakeTimers();
+  rpc.mockResolvedValueOnce({
+    addresses: [
+      { botId: "bot-1", botName: "Scout", address: "scout@mail.test" },
+      { botId: "bot-2", botName: "Chief", address: "chief@mail.test" },
+    ],
+  });
+  await act(async () => root.render(<BotEmailAddressesGroup />));
+  expect(labelOf("Scout")).toBe("Copy scout@mail.test");
+  expect(labelOf("Chief")).toBe("Copy chief@mail.test");
+  await act(async () => button("Scout")!.click());
+  expect(labelOf("Scout")).toBe("Copied");
+  expect(labelOf("Chief")).toBe("Copy chief@mail.test");
+  await advance(1400);
+  await act(async () => button("Chief")!.click());
+  expect(labelOf("Scout")).toBe("Copy scout@mail.test");
+  expect(labelOf("Chief")).toBe("Copied");
+  await advance(1500);
+  expect(labelOf("Chief")).toBe("Copy chief@mail.test");
 });
 
 it("hides the bots' addresses when they cannot be read", async () => {

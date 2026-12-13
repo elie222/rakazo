@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { globSync, readFileSync } from "node:fs";
 import path from "node:path";
 import type { ModelConnectInput } from "@rakazo/contracts";
 import type { EvalCase } from "./cases.js";
@@ -88,12 +88,46 @@ export function modelSettings(connection: ModelConnectInput) {
 }
 
 /**
- * One case and strategy's fingerprint: its first model request as sent, the model and its settings,
- * the case's fixture version and data, and the trial controls the product reads. The judge is kept
- * out, so a new rubric regrades stored replies instead of rerunning the bot.
+ * The packages a bot run executes, with the database schema: what its tools do and return, how
+ * their arguments are read, and how history and context are built. Apps, the eval harness and
+ * other packages are left out, so a web or mobile change keeps stored trials.
+ */
+const RUNTIME_SOURCE_GLOBS = [
+  ...["adapters", "adapter-kit", "contracts", "core", "db", "memory"].map(
+    (pkg) => `packages/${pkg}/src/**/*`,
+  ),
+  "packages/db/prisma/**/*",
+];
+const TEST_FILE = /[.-](?:test|test-support)(?:\.[a-z]+)*$/;
+
+/** Hashes the runtime source, so a change to a tool's handler invalidates stored trials. */
+export function runtimeSourceVersion(root: string): string {
+  const files = globSync(RUNTIME_SOURCE_GLOBS, {
+    cwd: root,
+    withFileTypes: true,
+    // The generated database client is rebuilt from the schema, which the database code follows.
+    exclude: (entry) => entry.name === "generated",
+  })
+    .filter((entry) => entry.isFile() && !TEST_FILE.test(entry.name))
+    .map((entry) => path.relative(root, path.join(entry.parentPath, entry.name)))
+    .map((file) => file.split(path.sep).join("/"))
+    .sort();
+  if (!files.length) throw new Error("No runtime source found");
+  const hash = createHash("sha256");
+  for (const file of files)
+    hash.update(JSON.stringify([file, readFileSync(path.join(root, file), "utf8")]));
+  return hash.digest("hex");
+}
+
+/**
+ * One case and strategy's fingerprint: its first model request as sent, the runtime source that
+ * runs its tools and builds its history, the model and its settings, the case's fixture version and
+ * data, and the trial controls the product reads. The judge is kept out, so a new rubric regrades
+ * stored replies instead of rerunning the bot.
  */
 export function caseFingerprint(input: {
   request: string;
+  runtimeSource: string;
   connection: ModelConnectInput;
   caseVersion: string;
   scenario: EvalCase;
@@ -106,10 +140,15 @@ export function caseFingerprint(input: {
       {
         v: 1,
         request: canonicalModelRequest(input.request),
+        runtimeSource: input.runtimeSource,
         model: modelSettings(input.connection),
         caseVersion: input.caseVersion,
         // Functions drop out; the steps, files and scripts a case feeds the bot later stay.
-        caseData: JSON.parse(JSON.stringify(input.scenario)),
+        caseData: JSON.parse(JSON.stringify({ ...input.scenario, fixtureData: undefined })),
+        // Hashed as written: a date the case plants in its content is part of the case.
+        ...(input.scenario.fixtureData === undefined
+          ? {}
+          : { fixtureData: sha256(JSON.stringify(input.scenario.fixtureData)) }),
         strategy: input.strategy,
         replyMode: input.replyMode,
         maxToolCalls: input.maxToolCalls,
@@ -162,6 +201,24 @@ export function firstRequestFetch(
     }
     if (!open) return Promise.reject(new Error("Stored trials replace this run"));
     return upstream(input, init);
+  };
+}
+
+/**
+ * Adds fields to the JSON body of every request for the eval model, such as a gateway's upstream
+ * routing. It wraps the fingerprinting fetch, so the added fields are part of the fingerprint.
+ */
+export function requestBodyFetch(
+  upstream: typeof fetch,
+  modelId: string,
+  extra: Record<string, unknown>,
+): typeof fetch {
+  return (input, init) => {
+    if (typeof init?.body !== "string" || !isFor(input, init.body, modelId))
+      return upstream(input, init);
+    const body: unknown = JSON.parse(init.body);
+    if (!body || typeof body !== "object" || Array.isArray(body)) return upstream(input, init);
+    return upstream(input, { ...init, body: JSON.stringify({ ...body, ...extra }) });
   };
 }
 

@@ -1,5 +1,11 @@
 // @vitest-environment jsdom
-import type { ModelCatalogEntry, ModelCredential, ModelRoleView } from "@rakazo/contracts";
+import { i18n } from "@lingui/core";
+import type {
+  MediaModelsView,
+  ModelCatalogEntry,
+  ModelCredential,
+  ModelRoleView,
+} from "@rakazo/contracts";
 
 import { MAX_MODEL_CONTEXT_WINDOW, MAX_MODEL_MAX_TOKENS } from "@rakazo/contracts";
 import { deferred } from "@rakazo/core/test-async";
@@ -63,16 +69,29 @@ const { push, back, replace, params, rpcCalls, saved, pinnedTo, focus } = vi.hoi
     roleCatalog: [] as ModelCatalogEntry[],
     roleSettings: { primary: null, backups: [] } as ModelRoleView,
     extraCredentials: [] as ModelCredential[],
+    media: {
+      image: { options: [], selected: null },
+      video: { options: [], selected: null },
+    } as MediaModelsView,
     // A failed save either keeps the bot's own model or finds it already cleared elsewhere.
     failBotUpdates: {} as Record<string, "kept" | "changed elsewhere">,
     needsModel: false,
     enabledModelIds: undefined as string[] | undefined,
     /** Procedures that answer with a failure. */
     failing: [] as string[],
+    organization: {
+      connections: [] as { id: string; provider: string; modelId: string; label: string }[],
+      selectedId: null as string | null,
+      canManage: false,
+    },
+    /** Settings the Space keeps its own copy of. */
+    overrides: [] as string[],
   },
 }));
 const settingsRouter = { push, back, replace };
 
+vi.mock("../../components/models/model-mark", () => ({ ModelMarkIcon: () => null }));
+vi.mock("../platform/app-version", () => ({ analyticsAppVersion: () => undefined }));
 vi.mock("../api/session", () => ({ currentSessionGeneration: () => 1 }));
 vi.mock("../layout/side-insets", () => ({ useSideInsets: () => ({}) }));
 vi.mock("../api/api", () => ({
@@ -101,13 +120,28 @@ vi.mock("../api/api", () => ({
     if (procedure === "models/probeOpenAiCompatible")
       return { models: Array.from({ length: 11 }, (_, index) => `found-${index}`) };
     if (procedure === "models/role") return saved.roleSettings;
+    if (procedure === "models/media") return saved.media;
+    if (procedure === "models/setMedia") {
+      const { role, credentialId, modelId } = input as {
+        role: "image" | "video";
+        credentialId: string;
+        modelId: string;
+      };
+      saved.media = {
+        ...saved.media,
+        [role]: { ...saved.media[role], selected: { credentialId, modelId } },
+      };
+      return saved.media;
+    }
     if (procedure === "models/setRole") {
       const {
-        role: _role,
+        role,
         scope: _scope,
         expectedUserId: _user,
         ...patch
       } = input as ModelRoleView & { role: string; scope: string; expectedUserId: string };
+      // Choosing a main model replaces the organization model, as the server does.
+      if (role === "main" && "primary" in patch) saved.organization.selectedId = null;
       saved.roleSettings = { ...saved.roleSettings, ...patch };
       return saved.roleSettings;
     }
@@ -166,6 +200,15 @@ vi.mock("../api/api", () => ({
           managed: true,
         },
       ];
+    if (procedure === "spaceSettings/overrides") return saved.overrides;
+    if (procedure === "models/organizationConnections/available") return saved.organization;
+    if (procedure === "models/organizationConnections/select") {
+      saved.organization = {
+        ...saved.organization,
+        selectedId: (input as { id: string | null }).id,
+      };
+      return {};
+    }
     if (procedure === "models/credentials")
       return [
         ...saved.extraCredentials,
@@ -188,9 +231,23 @@ vi.mock("../api/api", () => ({
   },
 }));
 vi.mock("../platform/app-foreground", () => ({ useAppForeground: () => true }));
+const headerOptions = vi.hoisted(() => ({}) as { headerRight?: () => ReactNode });
+const preferenceListeners = vi.hoisted(() => new Set<() => unknown>());
+vi.mock("../api/roster-signals", () => ({
+  useSpaceChanges: (kind: string, onChange: () => unknown, enabled: boolean) => {
+    useEffect(() => {
+      if (kind !== "preferences" || !enabled) return;
+      preferenceListeners.add(onChange);
+      return () => void preferenceListeners.delete(onChange);
+    }, [kind, onChange, enabled]);
+  },
+}));
 vi.mock("expo-router", () => ({
+  useIsFocused: () => focus.on,
   useRouter: () => settingsRouter,
-  useNavigation: () => ({ setOptions: vi.fn() }),
+  useNavigation: () => ({
+    setOptions: (next: typeof headerOptions) => Object.assign(headerOptions, next),
+  }),
   useLocalSearchParams: () => params,
   useFocusEffect: (effect: () => (() => void) | undefined) =>
     useEffect(() => (focus.on ? effect() : undefined), [effect, focus.on]),
@@ -333,6 +390,14 @@ notifyManager.setScheduler((callback) => callback());
 
 let container: HTMLDivElement;
 let root: Root;
+let header: HTMLDivElement;
+let headerRoot: Root;
+
+/** The connection form's Save, which the screen puts in its header. */
+function headerSave(): HTMLButtonElement | undefined {
+  act(() => headerRoot.render(headerOptions.headerRight?.() ?? null));
+  return [...header.querySelectorAll("button")].find((button) => button.textContent === "Save");
+}
 
 async function renderConnection(request: Partial<ModelConnectionRequest> = {}) {
   params.requestId = openModelConnection({
@@ -345,6 +410,10 @@ async function renderConnection(request: Partial<ModelConnectionRequest> = {}) {
   await act(async () => root.render(createElement(ModelConnection)));
 }
 
+// The shared level labels read the active catalog.
+i18n.load("en", {});
+i18n.activate("en");
+
 beforeEach(async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   queryClient.clear();
@@ -352,8 +421,14 @@ beforeEach(async () => {
   saved.roleCatalog = [];
   saved.roleSettings = { primary: null, backups: [] };
   saved.extraCredentials = [];
+  saved.organization = { connections: [], selectedId: null, canManage: false };
+  saved.overrides = [];
+  saved.media = { image: { options: [], selected: null }, video: { options: [], selected: null } };
   delete params.spaceId;
   back.mockClear();
+  delete headerOptions.headerRight;
+  header = document.createElement("div");
+  headerRoot = createRoot(header);
   container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
@@ -366,6 +441,7 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   await act(async () => root.unmount());
+  act(() => headerRoot.unmount());
   container.remove();
   vi.unstubAllGlobals();
 });
@@ -418,6 +494,8 @@ describe("mobile saved model headers", () => {
 
 async function remount(render: () => Promise<void>) {
   await act(async () => root.unmount());
+  // Each screen has its own header.
+  delete headerOptions.headerRight;
   root = createRoot(container);
   await render();
 }
@@ -426,11 +504,11 @@ async function notConnectedChoices() {
   await remount(async () => {
     await act(async () => root.render(createElement(Models)));
   });
-  const add = [...container.querySelectorAll("button")].find((button) =>
-    button.textContent?.includes("Add fallback"),
+  const firstModel = [...container.querySelectorAll("button")].find(
+    (button) => button.textContent === "Choose a model",
   );
-  expect(add).toBeDefined();
-  await act(async () => add!.click());
+  expect(firstModel).toBeDefined();
+  await act(async () => firstModel!.click());
   const route = push.mock.calls.at(-1)?.[0] as { params: { requestId: string } };
   return modelPickerRequest(route.params.requestId)!.connectChoices ?? [];
 }
@@ -457,7 +535,7 @@ it("does not offer Ollama Cloud again once it is the saved connection", async ()
 
 it("opens the Ollama preset through the compatible form with a visible key field", async () => {
   await remount(() => renderConnection({ baseUrl: "https://ollama.com/v1", credentialId: null }));
-  expect(field("OpenAI-compatible server URL")?.value).toBe("https://ollama.com/v1");
+  expect(field("OpenAI-compatible server URL")).toBeNull();
   expect(field("API key")?.placeholder).toBe("");
   expect(field("API key")?.type).toBe("password");
   expect(
@@ -467,12 +545,49 @@ it("opens the Ollama preset through the compatible form with a visible key field
   ).toHaveLength(0);
 });
 
+it("keeps a pasted hosted URL editable and requires its key", async () => {
+  await remount(() => renderConnection({ credentialId: null }));
+  await change("OpenAI-compatible server URL", "https://ollama.com");
+  await change("Model id", "fixture-model");
+  expect(field("OpenAI-compatible server URL")?.value).toBe("https://ollama.com");
+  expect(field("API key")).not.toBeNull();
+  expect(headerSave()?.disabled).toBe(true);
+  await change("API key", "fake-fixture-key");
+  expect(headerSave()?.disabled).toBe(false);
+});
+
+it("offers found models with none chosen until the user picks one", async () => {
+  await remount(() => renderConnection({ credentialId: null }));
+  await change("OpenAI-compatible server URL", "http://127.0.0.1:8000/v1");
+  await act(async () =>
+    vi.waitFor(() =>
+      expect(rpcCalls.some(([name]) => name === "models/probeOpenAiCompatible")).toBe(true),
+    ),
+  );
+  expect(field("Model id")).toBeNull();
+  expect(container.textContent).toContain("Choose a model");
+  expect(headerSave()?.disabled).toBe(true);
+  await act(async () =>
+    [...container.querySelectorAll("button")]
+      .find((button) => button.textContent === "Model")!
+      .click(),
+  );
+  await act(async () =>
+    [...container.querySelectorAll("button")]
+      .find((button) => button.textContent === "found-3")!
+      .click(),
+  );
+  expect(headerSave()?.disabled).toBe(false);
+  await saveConnection();
+  expect(rpcCalls.find(([procedure]) => procedure === "models/connect")?.[1]).toMatchObject({
+    modelId: "found-3",
+  });
+});
+
 it("hands a connected model back to the slot that asked for it", async () => {
   const onConnected = vi.fn(async () => undefined);
   await remount(() => renderConnection({ makeDefault: true, onConnected }));
-  const save = [...container.querySelectorAll("button")].find(
-    (button) => button.textContent === "Save",
-  )!;
+  const save = headerSave()!;
   await act(async () => save.click());
   expect(rpcCalls.find(([procedure]) => procedure === "models/connect")?.[1]).toMatchObject({
     provider: "openai-compatible",
@@ -521,9 +636,7 @@ describe("a Space's model override", () => {
         onConnected,
       }),
     );
-    const save = [...container.querySelectorAll("button")].find(
-      (button) => button.textContent === "Save",
-    )!;
+    const save = headerSave()!;
     await act(async () => save.click());
     const connect = rpcCalls.find(([procedure]) => procedure === "models/connect");
     expect(connect?.[1]).toMatchObject({ makeDefault: true, scope: "space" });
@@ -645,9 +758,9 @@ function currentProtocol(): string | undefined {
 }
 
 async function saveConnection() {
-  const save = [...container.querySelectorAll("button")].find(
-    (button) => button.textContent === "Save",
-  )!;
+  const save =
+    headerSave() ??
+    [...container.querySelectorAll("button")].find((button) => button.textContent === "Save")!;
   await act(async () => save.click());
 }
 
@@ -673,6 +786,10 @@ it("offers the wire protocol on the compatible form and sends the saved choice",
   saved.apiProtocol = "anthropic-messages";
   try {
     await remount(() => renderConnection());
+    const advanced = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent === "Advanced",
+    );
+    await act(async () => advanced!.click());
     expect(currentProtocol()).toBe("Anthropic Messages");
     await act(async () => protocolChoice("Responses").click());
     await saveConnection();
@@ -689,6 +806,10 @@ it("keeps the chosen protocol when the endpoint changes", async () => {
   saved.apiProtocol = "anthropic-messages";
   try {
     await remount(() => renderConnection());
+    const advanced = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent === "Advanced",
+    );
+    await act(async () => advanced!.click());
     await change("OpenAI-compatible server URL", "https://other.example.test/v1");
     expect(currentProtocol()).toBe("Anthropic Messages");
   } finally {
@@ -811,8 +932,6 @@ it("resets a customized model to its defaults", async () => {
 describe("a model's own settings", () => {
   const saves = () => rpcCalls.filter(([procedure]) => procedure === "models/saveModelSettings");
   const reads = () => rpcCalls.filter(([procedure]) => procedure === "models/credentials").length;
-  const button = (label: string) =>
-    [...container.querySelectorAll("button")].find((node) => node.textContent === label);
   const show = () => act(async () => root.render(createElement(ModelSettingsScreen)));
   function hold() {
     const release = deferred();
@@ -841,12 +960,13 @@ describe("a model's own settings", () => {
     await change("Maximum output tokens", "8192");
     const readsBefore = reads();
     const release = hold();
+    const save = headerSave()!;
     await act(async () => {
-      button("Save")!.click();
-      button("Save")!.click();
+      save.click();
+      save.click();
     });
     expect(saves()).toHaveLength(1);
-    expect(button("Saving…")?.disabled).toBe(true);
+    expect(headerSave()?.disabled).toBe(true);
     saved.modelSettings = { "model-fixture": { maxTokens: 8192 } };
     try {
       await release();
@@ -855,7 +975,7 @@ describe("a model's own settings", () => {
       expect(container.textContent).toContain("Saved.");
       expect(field("Maximum output tokens")?.value).toBe("8192");
       // Nothing is left to save once the form shows what was read back.
-      expect(button("Save")).toBeUndefined();
+      expect(headerSave()).toBeUndefined();
     } finally {
       saved.modelSettings = undefined;
     }
@@ -871,7 +991,7 @@ describe("a model's own settings", () => {
     expect(container.textContent).not.toContain("Saved.");
     // The edit stays, and Save is offered again.
     expect(field("Maximum output tokens")?.value).toBe("8192");
-    expect(button("Save")?.disabled).toBe(false);
+    expect(headerSave()?.disabled).toBe(false);
   });
 
   it("says so when the save fails, keeps the edit, and lets Save be tapped again", async () => {
@@ -897,10 +1017,10 @@ describe("a model's own settings", () => {
     await show();
     // Nothing to edit or save until this model's own read is back.
     expect(field("Maximum output tokens")).toBeNull();
-    expect(button("Save")).toBeUndefined();
+    expect(headerSave()).toBeUndefined();
     await release();
     expect(field("Maximum output tokens")?.value).toBe("");
-    expect(button("Save")).toBeUndefined();
+    expect(headerSave()).toBeUndefined();
   });
 
   it("does not carry one model's Saved notice over to the next model", async () => {
@@ -942,43 +1062,30 @@ describe("a model's own settings", () => {
   });
 });
 
-it("keeps setup help and API key collapsible for generic compatible servers", async () => {
+it("keeps the optional API key collapsible for generic compatible servers", async () => {
   const row = (name: string) =>
     [...container.querySelectorAll("button")].find((button) => button.textContent === name)!;
   expect(field("API key")).toBeNull();
-  expect(container.textContent).not.toContain("Rakazo adds /v1");
-  await act(async () => row("Setup help").click());
-  expect(container.textContent).toContain("Rakazo adds /v1");
-  await act(async () => row("Setup help").click());
-  expect(container.textContent).not.toContain("Rakazo adds /v1");
   await act(async () => row("API key").click());
   expect(field("API key")).not.toBeNull();
   await act(async () => row("API key").click());
   expect(field("API key")).toBeNull();
 });
 
-it.each(["https://ollama.com", "https://ollama.com/v1/"])(
-  "keeps Save enabled with a saved Ollama key at %s",
-  async (baseUrl) => {
-    saved.baseUrl = "https://ollama.com/v1";
-    saved.hasKey = true;
-    try {
-      await remount(() => renderConnection());
-      await change("OpenAI-compatible server URL", baseUrl);
-      const save = [...container.querySelectorAll("button")].find(
-        (button) => button.textContent === "Save",
-      );
-      expect(save).toBeDefined();
-      expect(save!.disabled).toBe(false);
-      await change("OpenAI-compatible server URL", "https://other.test/v1");
-      await change("OpenAI-compatible server URL", "https://ollama.com/v1/");
-      expect(save!.disabled).toBe(false);
-    } finally {
-      saved.baseUrl = savedEndpoint;
-      saved.hasKey = false;
-    }
-  },
-);
+it("keeps Save enabled with a saved Ollama key and keeps the endpoint fixed", async () => {
+  saved.baseUrl = "https://ollama.com/v1";
+  saved.hasKey = true;
+  try {
+    await remount(() => renderConnection());
+    expect(field("OpenAI-compatible server URL")).toBeNull();
+    const save = headerSave();
+    expect(save).toBeDefined();
+    expect(save!.disabled).toBe(false);
+  } finally {
+    saved.baseUrl = savedEndpoint;
+    saved.hasKey = false;
+  }
+});
 
 it("paints a revisit from cache without a spinner and refreshes behind it", async () => {
   await remount(async () => {
@@ -1005,6 +1112,66 @@ it("paints a revisit from cache without a spinner and refreshes behind it", asyn
   }
 });
 
+it("reads the connections again when the server says one landed while the list is open", async () => {
+  await remount(async () => {
+    await act(async () => root.render(createElement(Models)));
+  });
+  expect(container.textContent).toContain("Fixture");
+  saved.label = "Signed in elsewhere";
+  try {
+    await act(async () => {
+      for (const listener of preferenceListeners) await listener();
+    });
+    expect(container.textContent).toContain("Signed in elsewhere");
+  } finally {
+    saved.label = "Fixture";
+  }
+});
+
+it("offers the image models the member's keys make and saves the one chosen", async () => {
+  const option = (modelId: string, label: string) => ({
+    credentialId: "key",
+    modelId,
+    label,
+    provider: "lab",
+    connectionLabel: "Work",
+  });
+  saved.media = {
+    image: {
+      options: [option("draw-2", "Draw 2"), option("draw-mini", "Draw Mini")],
+      selected: { credentialId: "key", modelId: "draw-2" },
+    },
+    video: { options: [], selected: null },
+  };
+  await remount(async () => {
+    await act(async () => root.render(createElement(Models)));
+  });
+  expect(container.textContent).not.toContain("Video model");
+  const row = [...container.querySelectorAll("button")].find((button) =>
+    button.textContent?.includes("Draw 2"),
+  )!;
+  await act(async () => row.click());
+  const request = modelPickerRequest(
+    (push.mock.calls.at(-1)![0] as { params: { requestId: string } }).params.requestId,
+  )!;
+  expect(request.title).toBe("Image model");
+  expect(request.choices.map((choice) => choice.modelLabel)).toEqual(["Draw 2", "Draw Mini"]);
+  await act(async () => request.onSelect(request.choices[1]!));
+  expect(rpcCalls.find(([procedure]) => procedure === "models/setMedia")?.[1]).toEqual({
+    role: "image",
+    credentialId: "key",
+    modelId: "draw-mini",
+    scope: "account",
+  });
+  await vi.waitFor(() =>
+    expect(
+      [...container.querySelectorAll("button")].some((button) =>
+        button.textContent?.includes("Draw Mini"),
+      ),
+    ).toBe(true),
+  );
+});
+
 it("offers a retry when the first load fails, then shows the model lists", async () => {
   queryClient.clear();
   saved.failMe = true;
@@ -1019,7 +1186,7 @@ it("offers a retry when the first load fails, then shows the model lists", async
       (button) => button.textContent === "Retry",
     );
     await act(async () => retry!.click());
-    expect(container.textContent).toContain("Add fallback");
+    expect(container.textContent).toContain("Choose a model");
     expect(container.textContent).not.toContain("Could not load model settings");
   } finally {
     saved.failMe = false;
@@ -1029,16 +1196,20 @@ it("offers a retry when the first load fails, then shows the model lists", async
 it("searches discovered models without losing the selected default", async () => {
   expect(field("Search")).toBeNull();
   await act(async () =>
-    [...container.querySelectorAll("button")]
-      .find((button) => button.textContent === "Find models")!
-      .click(),
+    vi.waitFor(() =>
+      expect(rpcCalls.some(([name]) => name === "models/probeOpenAiCompatible")).toBe(true),
+    ),
   );
+  const modelPicker = () =>
+    [...container.querySelectorAll("button")].find((button) => button.textContent === "Model")!;
+  await act(async () => modelPicker().click());
   expect(field("Search")).not.toBeNull();
   await act(async () =>
     [...container.querySelectorAll("button")]
       .find((button) => button.textContent === "found-0")!
       .click(),
   );
+  await act(async () => modelPicker().click());
   await act(async () => field("found-1")!.click());
   await change("Search", "found-10");
   expect(container.textContent).not.toContain("found-0");
@@ -1067,9 +1238,7 @@ describe("connection success with a failed refresh", () => {
     expect(container.textContent).toContain("Could not load model settings");
     expect(field("API key")?.value).toBe("");
     expect(field("API key")?.placeholder).toBe("Paste a replacement key");
-    const save = [...container.querySelectorAll("button")].find(
-      (button) => button.textContent === "Save",
-    )!;
+    const save = headerSave()!;
     expect(save.disabled).toBe(false);
     await saveConnection();
     const connects = rpcCalls.filter(([procedure]) => procedure === "models/connect");
@@ -1128,16 +1297,30 @@ describe("connection success with a failed refresh", () => {
     saved.failProbe = "The server refused the header value synthetic-test-key.";
     saved.showServerMessages = true;
     await act(async () =>
-      [...container.querySelectorAll("button")]
-        .find((button) => button.textContent === "Find models")!
-        .click(),
+      vi.waitFor(() =>
+        expect(rpcCalls.some(([name]) => name === "models/probeOpenAiCompatible")).toBe(true),
+      ),
     );
     expect(container.textContent).toContain("The server refused the header value •••.");
     expect(container.textContent).not.toContain("synthetic-test-key");
   });
 });
 
+it("names a default the deployment pays for as included instead of by its provider", async () => {
+  saved.roleSettings = {
+    primary: null,
+    backups: [],
+    deploymentPrimary: { provider: "openrouter", modelId: "default-model" },
+    deploymentIncluded: true,
+  };
+  await remount(async () => {
+    await act(async () => root.render(createElement(Models)));
+  });
+  expect(container.textContent).toContain("Included");
+});
+
 it("keeps native picker credit and personal selections distinct for the same model", async () => {
+  saved.roleSettings.deploymentPrimary = { provider: "openrouter", modelId: "default-model" };
   saved.roleCatalog = [
     {
       provider: "anthropic",
@@ -1167,7 +1350,7 @@ it("keeps native picker credit and personal selections distinct for the same mod
   const request = modelPickerRequest(
     (push.mock.calls.at(-1)![0] as { params: { requestId: string } }).params.requestId,
   )!;
-  const credit = request.choices.find((choice) => choice.providerLabel === "Rakazo credits")!;
+  const credit = request.choices.find((choice) => choice.providerLabel === "Included")!;
   const personal = request.choices.find((choice) => choice.providerLabel?.includes("Personal"))!;
   expect(credit.key).not.toBe(personal.key);
   await act(async () => {
@@ -1184,4 +1367,80 @@ it("keeps native picker credit and personal selections distinct for the same mod
     modelId: "model-example",
     credentialId: "personal-example",
   });
+});
+
+it("runs the main model on an organization model until another model is picked", async () => {
+  const personal = {
+    provider: "anthropic",
+    modelId: "model-example",
+    credentialId: "personal-example",
+  };
+  saved.organization.connections = [
+    { id: "org-model", provider: "anthropic", modelId: "shared-model", label: "Shared" },
+  ];
+  saved.roleCatalog = [
+    {
+      provider: "anthropic",
+      providerName: "Anthropic",
+      id: "model-example",
+      label: "Example",
+      billing: "",
+    },
+  ];
+  saved.extraCredentials = [
+    {
+      id: "personal-example",
+      provider: "anthropic",
+      label: "Personal",
+      hasKey: true,
+      isDefault: false,
+    },
+  ];
+  saved.roleSettings = { primary: personal, backups: [] };
+  await remount(async () => {
+    await act(async () => root.render(createElement(Models)));
+  });
+  async function openPicker(title: string) {
+    const row = [...container.querySelectorAll("button")].find((button) =>
+      button.textContent?.startsWith(title),
+    );
+    await act(async () => row!.click());
+    return modelPickerRequest(
+      (push.mock.calls.at(-1)![0] as { params: { requestId: string } }).params.requestId,
+    )!;
+  }
+
+  const first = await openPicker("Example");
+  await act(async () => {
+    first.onSelect(first.choices.find((choice) => choice.providerLabel === "Organization")!);
+  });
+  expect(saved.organization.selectedId).toBe("org-model");
+  expect(saved.roleSettings.primary).toEqual(personal);
+
+  const second = await openPicker("Shared");
+  expect(second.selectedKey).toBe("organization:org-model");
+  rpcCalls.length = 0;
+  await act(async () => {
+    second.onSelect(second.choices.find((choice) => choice.label.startsWith("Example"))!);
+  });
+  expect(saved.organization.selectedId).toBeNull();
+  const procedures = rpcCalls.map(([procedure]) => procedure);
+  expect(procedures).toContain("models/setRole");
+  expect(procedures).not.toContain("models/organizationConnections/select");
+  expect(saved.roleSettings.primary).toEqual(personal);
+});
+
+it("leaves organization models out of the account's list while the Space keeps its own", async () => {
+  saved.organization = {
+    connections: [
+      { id: "org-model", provider: "anthropic", modelId: "shared-model", label: "Shared" },
+    ],
+    selectedId: "org-model",
+    canManage: false,
+  };
+  saved.overrides = ["models"];
+  await remount(async () => {
+    await act(async () => root.render(createElement(Models)));
+  });
+  expect(container.textContent).not.toContain("Shared");
 });

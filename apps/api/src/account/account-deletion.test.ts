@@ -4,12 +4,14 @@ import { deferred } from "@rakazo/core/test-async";
 import type * as Db from "@rakazo/db";
 import {
   claimOrganizationForDeletion,
+  claimSpacesLeavingWithAccount,
   deleteClaimedSpace,
   recordAuditEvent,
+  releaseOrganizationDeletionClaim,
   setOrganizationDeletionLease,
 } from "@rakazo/db";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { deleteOrganization } from "./account-deletion.js";
+import { deleteAccountContent, deleteOrganization } from "./account-deletion.js";
 
 vi.mock("@rakazo/adapters", async (importOriginal) => ({
   ...(await importOriginal<typeof Adapters>()),
@@ -26,15 +28,25 @@ vi.mock("@rakazo/db", async (importOriginal) => ({
   deleteEmptyOrganization: vi.fn(async () => undefined),
   releaseOrganizationDeletionClaim: vi.fn(async () => undefined),
   recordAuditEvent: vi.fn(async () => undefined),
+  assertNoOwnedOrganizationWithMembers: vi.fn(async () => undefined),
+  claimSpacesLeavingWithAccount: vi.fn(),
+  deletePageShareSecrets: vi.fn(async () => []),
+  leaveInvitedSpaces: vi.fn(async () => []),
+  expireSpaceDeletionClaims: vi.fn(async () => undefined),
+  restoreSpaceDeletionClaims: vi.fn(async () => undefined),
 }));
 
 describe("deleteOrganization lease", () => {
   let spacesLeft: number;
   const prisma = {
     organization: { findUnique: vi.fn(async () => ({ name: "Work" })) },
+    connection: { findMany: vi.fn(async () => []) },
     artifact: { findMany: vi.fn(async () => []) },
     bot: { findMany: vi.fn(async () => []) },
     computer: { findMany: vi.fn(async () => []) },
+    meetingCalendarConnection: {
+      findFirst: vi.fn<() => Promise<{ id: string } | null>>(async () => null),
+    },
     space: { count: vi.fn(async () => spacesLeft) },
     // The lease table: every take, renewal, release and fence check finds the row.
     $queryRaw: vi.fn(async () => [{ fence: 1 }]),
@@ -61,6 +73,34 @@ describe("deleteOrganization lease", () => {
 
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  it("preserves billing and files when the calendar provider cannot disconnect", async () => {
+    const outage = new Error("calendar provider unavailable");
+    const disconnectSpace = vi.fn().mockRejectedValue(outage);
+    const cancelOrganizationSubscriptions = vi.fn();
+    const remove = vi.fn();
+    prisma.meetingCalendarConnection.findFirst.mockResolvedValueOnce({ id: "calendar-1" });
+
+    await expect(
+      deleteOrganization(
+        deps({
+          meetingCalendar: { disconnectSpace },
+          billing: { cancelOrganizationSubscriptions },
+          artifacts: { remove },
+        }),
+        "user-1",
+        "org-1",
+      ),
+    ).rejects.toMatchObject({ kind: "SERVICE_UNAVAILABLE", cause: outage });
+    expect(disconnectSpace).toHaveBeenCalledWith("space-1");
+    expect(cancelOrganizationSubscriptions).not.toHaveBeenCalled();
+    expect(prisma.artifact.findMany).not.toHaveBeenCalled();
+    expect(remove).not.toHaveBeenCalled();
+    expect(releaseOrganizationDeletionClaim).toHaveBeenCalledWith(prisma, {
+      organizationId: "org-1",
+      claimId: "organization-deletion:org-1:attempt",
+    });
   });
 
   it("finishes and records a deletion whose last file cleanup outlasts the lease", async () => {
@@ -116,7 +156,7 @@ describe("deleteOrganization lease", () => {
     const deleting = deleteOrganization(
       deps({
         billing: {
-          cancelForDeletedOrganization: () => {
+          cancelOrganizationSubscriptions: () => {
             billingCalled = true;
             return billing.promise;
           },
@@ -135,5 +175,57 @@ describe("deleteOrganization lease", () => {
     expect(prisma.artifact.findMany).not.toHaveBeenCalled();
     expect(prisma.bot.findMany).not.toHaveBeenCalled();
     expect(recordAuditEvent).not.toHaveBeenCalled();
+  });
+});
+
+describe("deleteAccountContent private rows", () => {
+  /** Every model finds nothing, and records what it is told to delete. */
+  const model = () => ({
+    findMany: vi.fn(async () => []),
+    deleteMany: vi.fn(async () => undefined),
+  });
+  const prisma = {
+    // The lease table: taking, renewing, releasing and checking the lease all find the row.
+    $queryRaw: vi.fn(async () => [{ fence: 1 }]),
+    $transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) => fn(prisma)),
+    bot: model(),
+    botDeletion: model(),
+    computer: model(),
+    meetingCalendarConnection: { findFirst: vi.fn(async () => null) },
+    page: model(),
+    pageImage: model(),
+    artifact: model(),
+    routine: model(),
+    scratchpadItem: model(),
+    memberMemoryDocument: model(),
+    memorySuggestion: model(),
+    thread: model(),
+    collection: model(),
+    taughtSkill: model(),
+  };
+  const deps = {
+    prisma,
+    sandbox: {},
+    artifacts: { remove: vi.fn(async () => undefined) },
+  } as unknown as Parameters<typeof deleteAccountContent>[0];
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    // A case above leaves its own behaviour on this mock.
+    vi.mocked(deleteClaimedSpace).mockReset();
+    vi.mocked(claimSpacesLeavingWithAccount).mockResolvedValue({
+      claimId: "account-deletion:user-1",
+      attemptId: "attempt-1",
+      spaceIds: ["space-1"],
+      takenOver: [],
+    });
+  });
+
+  it("deletes the account's private collections and lessons in the Spaces that stay, and only those", async () => {
+    await deleteAccountContent(deps, "user-1");
+
+    const privateRows = { memberUserId: "user-1", spaceId: { notIn: ["space-1"] } };
+    expect(prisma.collection.deleteMany).toHaveBeenCalledExactlyOnceWith({ where: privateRows });
+    expect(prisma.taughtSkill.deleteMany).toHaveBeenCalledExactlyOnceWith({ where: privateRows });
   });
 });

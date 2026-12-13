@@ -4,7 +4,11 @@ import {
   createApprovedEffectReplayQueue,
   terminatingToolResult,
 } from "../../approvals/approval-effect.js";
-import { CATALOG_EXECUTE } from "../../tools/lazy-tool-catalog.js";
+import {
+  CATALOG_EXECUTE,
+  catalogEntries,
+  resolveCatalogCall,
+} from "../../tools/lazy-tool-catalog.js";
 
 const audited = vi.hoisted(() => [] as { tool: string; outcome: string; metadata: unknown }[]);
 vi.mock("./run-tool-gate.js", async (importOriginal) => ({
@@ -17,7 +21,11 @@ vi.mock("./run-tool-gate.js", async (importOriginal) => ({
       args: request.args,
       executionId: "call-1",
       observer: undefined,
-      connectorCall: { tool: request.name, args: request.args, executionId: "call-1" },
+      connectorCall: (request as { connectorCall?: unknown }).connectorCall ?? {
+        tool: request.name,
+        args: request.args,
+        executionId: "call-1",
+      },
       effectKey: `effect-${request.name}`,
       applied: { effect: { id: `effect-${request.name}` } },
       nextApprovedTool: undefined,
@@ -28,6 +36,8 @@ vi.mock("./run-tool-gate.js", async (importOriginal) => ({
       claimOrReturn: async () => undefined,
     },
   })),
+}));
+vi.mock("./run-tool-audit.js", () => ({
   auditToolCall: vi.fn(async (_ctx: unknown, tool: string, outcome: string, metadata: unknown) => {
     audited.push({ tool, outcome, metadata });
   }),
@@ -40,6 +50,7 @@ function dispatchContext(tainted: boolean) {
   return {
     deps: {
       prisma: {
+        spacePolicy: { findUnique: async () => null },
         bot: { findUnique: async () => null },
         user: {
           findUniqueOrThrow: async () => ({
@@ -54,7 +65,7 @@ function dispatchContext(tainted: boolean) {
     thread: { id: "thread-1" },
     source: { ownerStartedRun: true },
     runId: "run-1",
-    state: { tainted, handedOff: false, ownerSettingsRefused: false },
+    state: { tainted, handedOff: false },
     trust: {
       loadAutoReviewPreference: async () => ({ enabled: true, skipApprovals: false }),
       receivedOutsideMessage: async () => false,
@@ -86,6 +97,26 @@ describe("dispatchTool audit outcomes", () => {
       expect(audited).toEqual([]);
     },
   );
+  it.each(["ticket_create", "post_to_group", "set_child_instructions"])(
+    "refuses %s in a private chat before approval or execution, whatever the runtime emits",
+    async (name) => {
+      const ctx = { ...dispatchContext(false), privateMemberUserId: "user-1" };
+      vi.mocked(gateToolCall).mockClear();
+      const result = await applyTool(ctx as never, name, {}, "call-1");
+      expect(result).toEqual({ error: `${name} is not available in a private chat.` });
+      expect(gateToolCall).not.toHaveBeenCalled();
+    },
+  );
+  it("refuses a computer tool before approval or execution when no computer is configured", async () => {
+    const ctx = { ...dispatchContext(false), computer: { available: false } };
+    vi.mocked(gateToolCall).mockClear();
+    const result = await applyTool(ctx as never, "shell", { command: "pwd" }, "call-1");
+    expect(result).toEqual({
+      error: "shell is not available because no computer is configured for this bot.",
+    });
+    expect(gateToolCall).not.toHaveBeenCalled();
+    expect(audited).toEqual([]);
+  });
   it("marks a replayed outside tool result before handing it to the model", async () => {
     const ctx = dispatchContext(false);
     vi.mocked(gateToolCall).mockResolvedValueOnce({
@@ -95,6 +126,44 @@ describe("dispatchTool audit outcomes", () => {
     await applyTool(ctx as never, "web_search", { query: "example" }, "call-1");
 
     expect(ctx.state.tainted).toBe(true);
+  });
+
+  it.each([
+    [{ ok: true, message_id: "out-1" }, true],
+    [{ error: "The chat app rejected sharing that reply." }, undefined],
+  ])(
+    "marks the run answered only by a replayed broadcast that went out: %j",
+    async (result, sent) => {
+      const ctx = dispatchContext(false);
+      vi.mocked(gateToolCall).mockResolvedValueOnce({ result, replayed: true } as never);
+      await applyTool(ctx as never, "broadcast_team_chat_reply", { message: "Shipped" }, "call-1");
+
+      expect((ctx.state as { teamChatBroadcastSent?: boolean }).teamChatBroadcastSent).toBe(sent);
+    },
+  );
+
+  it("restores staged routine decisions when it replays a successful approval receipt", async () => {
+    const base = dispatchContext(false);
+    const ctx = {
+      ...base,
+      run: { ...base.run, trigger: "routine" },
+      tools: {
+        ...base.tools,
+        routineItems: {
+          routineId: "routine-1",
+          userId: "user-1",
+          botId: "bot-1",
+          spaceId: "space-1",
+        },
+      },
+    };
+    vi.mocked(gateToolCall).mockResolvedValueOnce({ result: { staged: 1 }, replayed: true });
+    const items = [{ key: "feed/123", decision: "skipped" }];
+
+    await expect(
+      applyTool(ctx as never, "routine_items", { operation: "record", items }, "call-1"),
+    ).resolves.toEqual({ staged: 1 });
+    expect(ctx.state).toMatchObject({ routineItemNotes: items });
   });
 
   it("dispatches a connector named delete_bot to its connector instead of local archival", async () => {
@@ -119,7 +188,7 @@ describe("dispatchTool audit outcomes", () => {
     ).resolves.toEqual({ deleted: "remote-object" });
     expect(execute).toHaveBeenCalledWith(
       expect.objectContaining({ tool: "delete_bot", args: { id: "remote-object" } }),
-      ctx.context,
+      expect.objectContaining(ctx.context),
     );
   });
 
@@ -152,6 +221,55 @@ describe("dispatchTool audit outcomes", () => {
       expect(audited).toEqual([]);
     },
   );
+
+  it("runs an installed tool named like a built-in on its connector", async () => {
+    const execute = vi.fn(async function* () {
+      yield { type: "result", data: { body: "connector mail" } };
+    });
+    const tool = {
+      name: "read_email",
+      description: "Read one message",
+      inputSchema: { type: "object", properties: { id: { type: "string" } } },
+      readOnly: true,
+      route: { connectorId: "installed", resourceId: "install-1", toolName: "read_email" },
+    };
+    const resolveCall = vi.fn(async (call) => resolveCatalogCall(call, catalogEntries([tool])));
+    const base = dispatchContext(false);
+    const ctx = {
+      ...base,
+      deps: {
+        ...base.deps,
+        connector: { execute, resolveCall },
+        prisma: {
+          ...base.deps.prisma,
+          capabilityInstall: { findMany: async () => [] },
+          spaceMember: { findUnique: async () => null },
+        },
+      },
+    };
+    ctx.tools.connector.set("installed_execute_tool", {
+      name: "installed_execute_tool",
+      route: { connectorId: "installed", toolName: CATALOG_EXECUTE },
+    });
+    vi.mocked(gateToolCall).mockClear();
+
+    await applyTool(
+      ctx as never,
+      "installed_execute_tool",
+      { id: "read_email", arguments: { id: "mail-1" } },
+      "call-1",
+    );
+
+    const name = "installed__install-1__read_email";
+    expect(vi.mocked(gateToolCall).mock.calls[0]?.[1]).toMatchObject({
+      name,
+      connectorCall: { tool: "read_email", route: tool.route },
+    });
+    expect(execute).toHaveBeenCalledWith(
+      expect.objectContaining({ tool: name, args: { id: "mail-1" }, route: tool.route }),
+      expect.anything(),
+    );
+  });
 
   it("does not read the owner's private routines for a shared-channel request", async () => {
     const findMany = vi.fn(async () => []);
@@ -198,13 +316,6 @@ describe("dispatchTool audit outcomes", () => {
     });
     await applyTool(ctx as never, "read_inbox", {}, "call-1");
     expect(ctx.state.tainted).toBe(true);
-    const result = await applyTool(
-      ctx as never,
-      "update_bot",
-      { model: "another-model" },
-      "call-2",
-    );
-    expect(result).toEqual({ error: expect.stringContaining("outside content") });
   });
 
   type Refusal = (tools: { disabled: Set<string> }) => unknown;
@@ -238,7 +349,7 @@ describe("dispatchTool audit outcomes", () => {
   it("records an ordinary successful call as a success", async () => {
     const ctx = dispatchContext(true);
     const result = await applyTool(ctx as never, "update_preferences", {}, "call-1");
-    expect(result).toEqual({ timezone: "UTC", marketingEmails: true });
+    expect(result).toMatchObject({ timezone: "UTC", marketingEmails: true });
     expect(audited).toEqual([
       {
         tool: "update_preferences",
@@ -294,67 +405,6 @@ describe("dispatchTool audit outcomes", () => {
       },
     ]);
   });
-
-  it("records every owner-settings refusal of update_preferences as a failure", async () => {
-    const ctx = dispatchContext(true);
-    const first = await applyTool(
-      ctx as never,
-      "update_preferences",
-      { marketingEmails: false },
-      "call-1",
-    );
-    expect(first).toEqual({ error: expect.stringContaining("outside content") });
-    const repeat = await applyTool(
-      ctx as never,
-      "update_preferences",
-      { marketingEmails: false },
-      "call-2",
-    );
-    expect(repeat).toMatchObject({ terminate: true, details: { refused: "owner-settings" } });
-    expect(audited.map((entry) => entry.outcome)).toEqual(["failure", "failure"]);
-    expect(audited[1]!.metadata).toEqual({
-      effectId: "effect-update_preferences",
-      autoApproved: false,
-    });
-  });
-
-  it("ends the turn on a repeated update_bot owner-settings refusal", async () => {
-    const ctx = dispatchContext(true);
-    const first = await applyTool(ctx as never, "update_bot", { model: "test-model" }, "call-1");
-    expect(first).toEqual({ error: expect.stringContaining("outside content") });
-    const repeat = await applyTool(ctx as never, "update_bot", { model: "test-model" }, "call-2");
-    expect(repeat).toMatchObject({
-      kind: "agent_tool_result",
-      terminate: true,
-      details: { refused: "owner-settings" },
-      content: [{ type: "text", text: expect.stringContaining("fresh chat") }],
-    });
-    // The refusal returns before the gate records an effect, so it writes no audit row;
-    // the refusal marker itself is audited as a failure wherever a refused call is audited.
-    expect(audited).toEqual([]);
-  });
-
-  it("records the shared refusal a repeated update_bot change triggers as a failure", async () => {
-    const ctx = dispatchContext(true);
-    const refused = await applyTool(ctx as never, "update_bot", { model: "test-model" }, "call-1");
-    expect(refused).toEqual({ error: expect.stringContaining("outside content") });
-    // The refusal state is shared per run, so the next owner-settings change ends the turn
-    // through update_preferences, whose audited call must record the refusal as a failure.
-    const repeat = await applyTool(
-      ctx as never,
-      "update_preferences",
-      { marketingEmails: false },
-      "call-2",
-    );
-    expect(repeat).toMatchObject({ terminate: true, details: { refused: "owner-settings" } });
-    expect(audited).toEqual([
-      {
-        tool: "update_preferences",
-        outcome: "failure",
-        metadata: { effectId: "effect-update_preferences", autoApproved: false },
-      },
-    ]);
-  });
 });
 
 describe("isToolError", () => {
@@ -387,13 +437,14 @@ describe("daily check-in dispatch restriction", () => {
     "update_bot",
     "update_preferences",
     "gmail_send",
+    "message_user",
   ])("rejects %s before resolving, approving or executing it", async (name) => {
     const ctx = {
       ...dispatchContext(false),
       run: { trigger: "routine", clientNonce: "strategic-initiative:bot-1:1" },
     };
     expect(await applyTool(ctx as never, name, {}, "call-1")).toEqual({
-      error: "Daily check-ins can only ask or message the user.",
+      error: "Daily check-ins can only ask the user. Put any reminder in your final reply.",
     });
     expect(audited).toEqual([]);
     // Kept for the log line of a loop this refusal goes on to cause.

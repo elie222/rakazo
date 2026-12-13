@@ -1,12 +1,14 @@
 import { randomUUID } from "node:crypto";
+import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import type { BrowserProvider, SandboxProvider } from "@rakazo/adapter-kit";
+import type { BrowserProvider, ComputerObservation, SandboxProvider } from "@rakazo/adapter-kit";
+import { SandboxCwdMissingError } from "@rakazo/adapter-kit";
 import type { ComputerCommand } from "@rakazo/contracts";
 import { COMPUTER_COMMAND_OUTPUT_MAX_CHARS } from "@rakazo/contracts";
 import { redactSecrets } from "@rakazo/core";
 import { sandboxCommandTimeoutMs } from "@rakazo/core/node/sandbox-command";
 import { RunHistoryWriteError, releasePayment } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+import { bestEffort, getLogger } from "@rakazo/logging";
 import { recordPagePayment } from "../../billing/spending-gate.js";
 import { getActiveTeachingSession } from "../../bots/teaching-session.js";
 import {
@@ -25,6 +27,7 @@ import {
   observeShellCommand,
   SHELL_STILL_RUNNING_NOTICE,
 } from "../../computers/sandbox/shell-command-stream.js";
+import { withComputerScreenAvailability } from "../../computers/screens/computer-screens.js";
 import {
   displayBotWorkspacePath,
   resolveBotUploadPath,
@@ -41,6 +44,8 @@ import {
   unchangedVisualLoopToolResult,
   unchangedVisualStreakAfterPageBrowser,
 } from "../../computers/screens/computer-tools.js";
+import { providerCodeFor, providerFillFor } from "../../credential-providers/external-login-use.js";
+import { credentialProxyEnvironment } from "../../credential-proxy/credential-proxy-shell.js";
 import { purchaseApprovalOf } from "../../payments/purchase-gate.js";
 import {
   resolvePurchaseCardFill,
@@ -48,7 +53,7 @@ import {
 } from "../../payments/purchase-service.js";
 import {
   desktopGuardApplies,
-  desktopProtectionGuardMessage,
+  desktopGuardRefusalMessage,
   protectedComputerLifecycleRefusal,
 } from "../../providers/computer/desktop/desktop-command-guard.js";
 import {
@@ -70,8 +75,11 @@ import { builtinOffered } from "../assembly/run-instructions.prompt.js";
 import { computerScreenToolResult } from "../lifecycle/run-lifecycle.js";
 import { awaitScreenTurn } from "../turn/screen-turn.js";
 import { DESKTOP_HELD_FOR_TAKEOVER_MESSAGE } from "../turn/takeover-resume.prompt.js";
+import { settleMsArg } from "../turn/tool-text.js";
+import { auditToolCall } from "./run-tool-audit.js";
 import type { ToolCall, ToolHandlers } from "./run-tool-gate.js";
-import { auditToolCall } from "./run-tool-gate.js";
+import { screenOpeningTool } from "./run-tool-selection.js";
+import { shellCwdMissingError, shellNoDisplayNotice } from "./run-tools-computer.prompt.js";
 
 function appendComputerCommand(ctx: RunContext, payload: ComputerCommand) {
   const { deps, run, runId, bot, thread } = ctx;
@@ -157,7 +165,10 @@ function formatObservation(
  */
 async function screenBlocked(ctx: RunContext, look = false): Promise<string | undefined> {
   if (ctx.computer.heldForTakeover) return DESKTOP_HELD_FOR_TAKEOVER_MESSAGE;
-  if (await getActiveTeachingSession(ctx.deps.prisma, ctx.run.spaceId, ctx.run.botId)) {
+  // A member's own computer is held only by that member's lesson.
+  const { stored } = ctx.computer;
+  const teacher = stored.scope === "member" ? stored.userId : null;
+  if (await getActiveTeachingSession(ctx.deps.prisma, ctx.run.spaceId, ctx.run.botId, teacher)) {
     return "Teaching is in progress. Stop teaching before using the computer.";
   }
   const { signal } = ctx.context;
@@ -249,8 +260,15 @@ export async function pageBrowserTool(ctx: RunContext, call: ToolCall) {
   // Where the page is, from the browser's own result: page text the run hides is never a URL to match.
   // A refused step reports no address, which leaves the last one the run saw.
   const raw = ctx.providers.browser;
-  const seen = <T extends { url?: string }>(result: T) => {
+  const seen = <T extends { url?: string; ok?: boolean; uncertain?: boolean; error?: string }>(
+    result: T,
+  ) => {
+    // A failed or unsure step may have moved the page, and reports the page it asked for, not the
+    // one the browser shows; only a step that went through says where the page now is.
+    const unsure = result.ok === false || result.uncertain === true;
     if (result.url) ctx.state.pageUrl = result.url;
+    if (unsure) ctx.state.pageUrlUncertain = true;
+    else if (result.url) ctx.state.pageUrlUncertain = false;
     return result;
   };
   const pageUrlTrackingBrowser: BrowserProvider = {
@@ -305,6 +323,7 @@ export async function pageBrowserTool(ctx: RunContext, call: ToolCall) {
                 field: step.field,
                 approval: vaultLoginUseOf(args.loginApproval),
                 pageUrl: ctx.state.pageUrl,
+                external: providerFillFor(ctx, call),
               });
               if ("error" in resolved) return resolved;
               addRunSecrets(ctx, resolved.redactions);
@@ -372,6 +391,7 @@ export async function pageBrowserTool(ctx: RunContext, call: ToolCall) {
                   code: true,
                   approval: vaultLoginUseOf(args.loginApproval),
                   pageUrl: ctx.state.pageUrl,
+                  externalCode: providerCodeFor(ctx, call),
                 });
                 if ("error" in resolved) return resolved;
                 if (!resolved.used || !resolved.login)
@@ -475,19 +495,25 @@ export async function pageBrowserTool(ctx: RunContext, call: ToolCall) {
   }, call.finish);
 }
 
+/** Capture only the screen assigned to this run, subject to its screen turn. */
+export async function captureBotScreen(
+  ctx: RunContext,
+  toolName: string,
+): Promise<ComputerObservation | { error: string }> {
+  const blocked = await screenBlocked(ctx, true);
+  if (blocked) return { error: blocked };
+  return withComputerScreenAvailability(async () => {
+    const computer = await ctx.computer.get("tool", toolName);
+    ctx.context.signal.throwIfAborted();
+    return ctx.deps.sandbox.observe(computer, ctx.context);
+  });
+}
+
 /** Tools that drive the bot's computer: screen, page browser and shell. */
 export const computerTools: ToolHandlers = {
   async computer_observe(ctx, call) {
-    const { deps, context } = ctx;
-    const { name } = call;
-    const blocked = await screenBlocked(ctx, true);
-    if (blocked) return { error: blocked };
-    return computerScreenToolResult(async () =>
-      formatObservation(
-        ctx,
-        await deps.sandbox.observe(await ctx.computer.get("tool", name), context),
-      ),
-    );
+    const observation = await captureBotScreen(ctx, call.name);
+    return "error" in observation ? observation : formatObservation(ctx, observation);
   },
   async computer_act(ctx, call) {
     const { deps, context } = ctx;
@@ -510,7 +536,7 @@ export const computerTools: ToolHandlers = {
         {
           actions,
           observe: args.observe !== false,
-          settleMs: Number(args.settle_ms ?? 350),
+          settleMs: settleMsArg(args.settle_ms),
         },
         context,
       );
@@ -530,7 +556,7 @@ export const computerTools: ToolHandlers = {
     const command = String(args.command ?? args.cmd ?? "");
     const refusal = protectedComputerLifecycleRefusal(command);
     if (desktopGuardApplies(ctx.computer) && refusal) {
-      return call.finish({ error: desktopProtectionGuardMessage(refusal, command) });
+      return call.finish({ error: desktopGuardRefusalMessage() });
     }
     const cwd = resolveBotWorkspaceCwd(
       ctx.computer.mode,
@@ -560,14 +586,27 @@ export const computerTools: ToolHandlers = {
       exitCode: null,
       output: "",
     });
+    let latestOutput = "";
+    let lastPublishedAt = 0;
+    let publishTimer: ReturnType<typeof setTimeout> | undefined;
+    const clearPublishTimer = () => {
+      if (publishTimer) clearTimeout(publishTimer);
+      publishTimer = undefined;
+    };
+    // A stale debounced "running" must not land after the terminal event.
+    const recordFailure = async (error: unknown) => {
+      clearPublishTimer();
+      await appendComputerCommand(ctx, {
+        ...commandEvent,
+        status: "done",
+        exitCode: 1,
+        output: redactSecrets(
+          error instanceof Error ? error.message : "command failed",
+          ctx.secrets,
+        ).slice(-COMPUTER_COMMAND_OUTPUT_MAX_CHARS),
+      });
+    };
     try {
-      let latestOutput = "";
-      let lastPublishedAt = 0;
-      let publishTimer: ReturnType<typeof setTimeout> | undefined;
-      const clearPublishTimer = () => {
-        if (publishTimer) clearTimeout(publishTimer);
-        publishTimer = undefined;
-      };
       const publishRunning = (output: string, immediate = false) => {
         latestOutput = output.slice(-COMPUTER_COMMAND_OUTPUT_MAX_CHARS);
         const send = () => {
@@ -599,6 +638,10 @@ export const computerTools: ToolHandlers = {
         (sandboxKindCapabilities(computer.kind).nativeShell
           ? await deps.sandbox.environment?.(computer, context)
           : undefined);
+      // Only a Linux shell goes through the credential proxy, never a person's own desktop.
+      const proxied = shellEnvironment
+        ? { env: commandEnvironment.env }
+        : await credentialProxyEnvironment(ctx, computer, commandEnvironment.env);
       // The computer is sent the command with its variables here, so each is a use from then on,
       // recorded once the command answers, fails or runs on. One stopped before this got none.
       const observed = await observeShellCommand(
@@ -620,8 +663,7 @@ export const computerTools: ToolHandlers = {
                   command,
                 ],
             cwd,
-            env:
-              Object.keys(commandEnvironment.env).length > 0 ? commandEnvironment.env : undefined,
+            env: Object.keys(proxied.env).length > 0 ? proxied.env : undefined,
             unsetEnv: commandEnvironment.unsetEnv,
             timeoutMs: sandboxCommandTimeoutMs(),
           },
@@ -638,24 +680,32 @@ export const computerTools: ToolHandlers = {
         for (const item of commandEnvironment.used) await recordVaultUse(ctx, name, item);
       });
       if (observed.completion) {
-        const completion = observed.completion.then(async (final) => {
-          clearPublishTimer();
-          await appendComputerCommand(ctx, {
-            ...commandEvent,
-            status: "done",
-            exitCode: final.code,
-            output: commandOutput(final, false).slice(-COMPUTER_COMMAND_OUTPUT_MAX_CHARS),
-          });
-          return final;
-        });
-        void completion.catch(() => undefined);
+        const completion = observed.completion.then(
+          async (final) => {
+            clearPublishTimer();
+            await appendComputerCommand(ctx, {
+              ...commandEvent,
+              status: "done",
+              exitCode: final.code,
+              output: commandOutput(final, false).slice(-COMPUTER_COMMAND_OUTPUT_MAX_CHARS),
+            });
+            return final;
+          },
+          async (error: unknown) => {
+            await recordFailure(error);
+            throw error;
+          },
+        );
+        // The failure is recorded above and reaches the observer through `completion`; this
+        // only keeps an unobserved rejection from being reported as unhandled.
+        void bestEffort("background shell command", completion);
         publishRunning(commandOutput(observed.result, true), true);
         const returned = await call.finish({
           stdout: observed.result.stdout,
           stderr: observed.result.stderr,
           code: null,
           running: true,
-          notice: SHELL_STILL_RUNNING_NOTICE,
+          notice: [SHELL_STILL_RUNNING_NOTICE, proxied.notice].filter(Boolean).join(" "),
         });
         if (isRunningShellCommand(returned)) observer?.onShellStillRunning?.(completion);
         return returned;
@@ -668,17 +718,24 @@ export const computerTools: ToolHandlers = {
         exitCode: redacted.code,
         output: commandOutput(redacted, false).slice(-COMPUTER_COMMAND_OUTPUT_MAX_CHARS),
       });
-      return call.finish(redacted);
+      const screenTool =
+        redacted.code && NO_DISPLAY_OUTPUT.test(`${redacted.stderr}\n${redacted.stdout}`)
+          ? screenOpeningTool(ctx.tools.offered)
+          : undefined;
+      const notice = [screenTool && shellNoDisplayNotice(screenTool), proxied.notice]
+        .filter(Boolean)
+        .join(" ");
+      return call.finish(notice ? { ...redacted, notice } : redacted);
     } catch (error) {
-      await appendComputerCommand(ctx, {
-        ...commandEvent,
-        status: "done",
-        exitCode: 1,
-        output: redactSecrets(
-          error instanceof Error ? error.message : "command failed",
-          ctx.secrets,
-        ).slice(-COMPUTER_COMMAND_OUTPUT_MAX_CHARS),
-      });
+      await recordFailure(error);
+      if (error instanceof SandboxCwdMissingError) {
+        const home =
+          ctx.computer.mode === "team"
+            ? path.posix.join(error.workspace, teamBotWorkspaceDirectory(bot.id))
+            : error.workspace;
+        const requested = redactSecrets(String(args.cwd ?? "."), ctx.secrets);
+        return call.finish({ error: shellCwdMissingError(requested, home) });
+      }
       throw error;
     }
   },
@@ -756,3 +813,7 @@ export const computerTools: ToolHandlers = {
     }, call.finish);
   },
 };
+
+/** What X clients and the browsers' own launchers print when they find no display to use. */
+const NO_DISPLAY_OUTPUT =
+  /\b(?:can'?t|cannot|could not|unable to) (?:open|connect to) (?:the )?(?:X )?display\b|\bmissing X server\b|\bno \$DISPLAY\b/i;

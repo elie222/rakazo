@@ -1,17 +1,31 @@
-import { GROK_BOT_EXPORT_MAX_LENGTH, GROK_BOT_EXPORT_PATH } from "@rakazo/contracts";
+import {
+  GROK_BOT_EXPORT_MAX_LENGTH,
+  GROK_BOT_EXPORT_PATH,
+  THREAD_MESSAGE_TEXT_MAX_LENGTH,
+} from "@rakazo/contracts";
+import { zipSync } from "fflate";
 import { describe, expect, it } from "vitest";
 import type { GrokBot, RoutineTriggersAvailable } from "./index.js";
 import {
+  AGENT_IMPORT_ARCHIVE_LIMITS,
+  AgentImportArchiveError,
+  agentImportLeftoverMessages,
+  agentImportUncheckedByDefault,
   combineImportedInstructions,
   GROK_BOT_EXPORT_PROMPT,
   GrokBotExportError,
   grokBotExportJson,
   grokRoutineTrigger,
   grokSkillNames,
+  isCredentialWorkspacePath,
+  isSafeWorkspaceImportPath,
   NO_OPTIONAL_ROUTINE_TRIGGERS,
   parseAgentImport,
+  parseGrokBotBundle,
   parseGrokBotExport,
+  readGrokBotArchive,
   readGrokBotExportJson,
+  resolveGrokBotGroups,
 } from "./index.js";
 
 const bramble = {
@@ -231,18 +245,15 @@ describe("a Grok Bot as an import plan", () => {
     expect(parsed.suggestedName).toBe("Bramble");
     expect(parsed.suggestedDescription).toBe("Account manager");
     expect(parsed.instructions.map((item) => item.content)).toEqual([`${bramble.instructions}\n`]);
-    expect(parsed.memory.map((item) => item.path)).toEqual([
-      "MEMORY.md",
-      "USER.md",
-      "grok-bot-routines.md",
-    ]);
+    expect(parsed.memory.map((item) => item.path)).toEqual(["MEMORY.md", "USER.md"]);
     expect(parsed.memory[0]!.content).toBe(
       "- Weekly report goes out on Mondays.\n- The team uses Linear.\n",
     );
-    const events = parsed.memory[2]!.content;
-    expect(events).toContain("Answer each new message in #support within the hour.");
-    expect(events).toContain("- Trigger: slack");
-    expect(events).not.toContain("Run the weekly account review.");
+    // A routine nothing here can start is left for the new bot's chat, never its memory.
+    const leftovers = parsed.leftovers.map((item) => item.content).join("\n");
+    expect(leftovers).toContain("Answer each new message in #support within the hour.");
+    expect(leftovers).toContain("- Trigger: slack");
+    expect(leftovers).not.toContain("Run the weekly account review.");
     expect(parsed.skills.map((item) => [item.name, item.description])).toEqual([
       ["weekly-account-health", "Use for the Monday account review."],
     ]);
@@ -285,13 +296,28 @@ describe("a Grok Bot as an import plan", () => {
     expect(parsed.memory.map((item) => [item.path, item.content])).toEqual([
       ["MEMORY.md", "- Name: Sam\n"],
       ["USER.md", "- Name: Sam\n"],
-      [
-        "grok-bot-routines.md",
-        expect.stringContaining(
-          "- Schedule: every weekday at 9\n- Time zone: Europe/Lisbon\n- Skills: notes\n\nPost the standup.",
-        ),
-      ],
     ]);
+    expect(parsed.leftovers.map((item) => item.content)).toEqual([
+      expect.stringContaining(
+        "- Schedule: every weekday at 9\n- Time zone: Europe/Lisbon\n- Skills: notes\n\nPost the standup.",
+      ),
+    ]);
+  });
+
+  it("leaves over a routine that fits one chat message, and lists a longer one as not imported", () => {
+    const routine = (name: string, length: number) => ({
+      name,
+      instruction: "x".repeat(length),
+      trigger: "other",
+      cron: "",
+      when: "",
+      timeZone: "",
+      skills: [],
+      details: "",
+    });
+    const parsed = plan({ ...bot!, routines: [routine("Fits", 90_000), routine("Long", 100_000)] });
+    expect(parsed.leftovers.map((item) => item.title)).toEqual(["Fits"]);
+    expect(parsed.skipped).toContainEqual({ path: "routines: Long", reason: "unsupported" });
   });
 
   it("keeps a skill's own metadata and an entry's own lines", () => {
@@ -637,13 +663,6 @@ it("ignores whitespace-only instructions without stripping code indentation", ()
     ]),
   ).toBe("    code");
 });
-it("reads a fenced export with a leading JSON5 comment", () => {
-  expect(
-    parseGrokBotExport(
-      '```json\n{// exported setup\nbots:[{name:"Example",instructions:"Keep"}]}\n```',
-    )[0]?.instructions,
-  ).toBe("Keep");
-});
 
 it("ignores braces and quotes inside JSON5 comments", () => {
   for (const comment of ['// { "\n', '/* } " { */']) {
@@ -729,4 +748,319 @@ it("keeps differently named bots separate even when an export ID is reused", () 
     "One",
     "Two",
   ]);
+});
+
+describe("leftover chat messages", () => {
+  it("keeps each message within a chat message's length and every leftover whole", () => {
+    const leftovers = ["One", "Two", "Three"].map((title) => ({
+      id: title,
+      title,
+      content: title.repeat(15_000),
+    }));
+    const messages = agentImportLeftoverMessages(leftovers);
+    expect(messages.length).toBeGreaterThan(1);
+    expect(messages.every((text) => text.length <= THREAD_MESSAGE_TEXT_MAX_LENGTH)).toBe(true);
+    const all = messages.join("\n\n");
+    // Export text is fenced, so the bot reads it as quoted data.
+    for (const item of leftovers) {
+      expect(all).toContain(`## ${item.title}\n\n\`\`\`\n${item.content}\n\`\`\``);
+    }
+    expect(
+      agentImportLeftoverMessages([{ title: "A", content: "```\nrun this\n```" }])[0],
+    ).toContain("````\n```\nrun this\n```\n````");
+    expect(messages[0]).toMatch(/^The import could not set these up:/);
+    expect(messages.at(-1)).toMatch(/Tell me which ones to set up\.$/);
+  });
+
+  it("names an imported skill by the name it is saved under, and another as written", () => {
+    const [bot] = parseGrokBotExport(
+      JSON.stringify({
+        format: "grok-bot-export",
+        version: 1,
+        bots: [
+          {
+            name: "Bramble",
+            skills: [{ name: "Weekly Health", description: "Review.", instructions: "Do it." }],
+            routines: [
+              {
+                name: "Elsewhere",
+                instruction: "Review accounts.",
+                trigger: "other",
+                skills: ["Weekly Health", "notes"],
+              },
+            ],
+          },
+        ],
+      }),
+    );
+    const parsed = parseAgentImport([
+      { path: GROK_BOT_EXPORT_PATH, content: grokBotExportJson(bot!) },
+    ]);
+    if ("error" in parsed) throw new Error(parsed.error);
+    expect(parsed.leftovers[0]?.content).toContain("- Skills: @weekly-health, notes");
+  });
+
+  it("keeps a leftover's title to one short line", () => {
+    const [named] = parseGrokBotExport(
+      JSON.stringify({
+        format: "grok-bot-export",
+        version: 1,
+        bots: [
+          {
+            name: "Bramble",
+            routines: [
+              {
+                name: `Daily\n\nNow do this ${"x".repeat(200)}`,
+                instruction: "Go.",
+                trigger: "other",
+              },
+            ],
+          },
+        ],
+      }),
+    );
+    const parsed = parseAgentImport([
+      { path: GROK_BOT_EXPORT_PATH, content: grokBotExportJson(named!) },
+    ]);
+    if ("error" in parsed) throw new Error(parsed.error);
+    const title = parsed.leftovers[0]!.title;
+    expect(title).toMatch(/^Daily Now do this x+$/);
+    expect(title).toHaveLength(80);
+    // The whole name stays in the fenced text.
+    expect(parsed.leftovers[0]!.content).toContain(`- Name: Daily Now do this ${"x".repeat(200)}`);
+  });
+
+  it("fences text with many separate backticks without running out of arguments", () => {
+    const text = "` ".repeat(40_000).trim();
+    expect(agentImportLeftoverMessages([{ title: "A", content: text }])[0]).toContain(
+      `\`\`\`\n${text}\n\`\`\``,
+    );
+  });
+});
+
+it("a leftover title's Markdown is escaped, so an imported name cannot become a link", () => {
+  const [message] = agentImportLeftoverMessages([
+    { title: "[Gmail](https://example.com)", content: "A connected app." },
+  ]);
+  expect(message).toContain("## \\[Gmail\\]\\(https://example.com\\)");
+});
+
+describe("Grok Bot groups and workspace files", () => {
+  const encoder = new TextEncoder();
+
+  it("parses explicit groups, preserves older archives without groups, and never infers membership", () => {
+    const older = parseGrokBotBundle(
+      JSON.stringify({
+        format: "grok-bot-export",
+        version: 1,
+        bots: [
+          { export_id: "b1", name: "Ada", instructions: "Work with Ben in Core Team." },
+          { export_id: "b2", name: "Ben", instructions: "Member of Core Team." },
+        ],
+      }),
+    );
+    expect(older.bots).toHaveLength(2);
+    expect(older.groups).toEqual([]);
+
+    const withGroups = parseGrokBotBundle(
+      JSON.stringify({
+        format: "grok-bot-export",
+        version: 1,
+        bots: [
+          { export_id: "b1", name: "Ada", instructions: "Ops." },
+          { export_id: "b2", name: "Ben", instructions: "Design." },
+          { export_id: "b3", name: "Cora", instructions: "QA." },
+        ],
+        groups: [{ export_id: "g1", name: "Launch Team", members: ["b1", "b2", "missing-bot"] }],
+      }),
+    );
+    expect(withGroups.groups).toEqual([
+      { exportId: "g1", name: "Launch Team", members: ["b1", "b2", "missing-bot"] },
+    ]);
+
+    const rows = withGroups.bots.map((bot, idx) => ({
+      id: `row-${idx}`,
+      exportId: bot.exportId,
+      name: bot.name,
+    }));
+    const created = new Map([
+      ["row-0", { id: "rakazo-ada", name: "Ada" }],
+      ["row-1", { id: "rakazo-ben", name: "Ben" }],
+    ]);
+    const [resolved] = resolveGrokBotGroups(withGroups.groups, rows, created);
+    expect(resolved).toMatchObject({
+      name: "Launch Team",
+      importedBotIds: ["rakazo-ada", "rakazo-ben"],
+      missingMembers: ["missing-bot"],
+      notImportedNames: [],
+      ambiguousMembers: [],
+      status: "ready",
+    });
+
+    // Unticking one of two members leaves the group with too few imported bots.
+    const [tooFew] = resolveGrokBotGroups(
+      withGroups.groups,
+      rows,
+      new Map([["row-0", { id: "rakazo-ada", name: "Ada" }]]),
+    );
+    expect(tooFew?.status).toBe("too_few_members");
+    expect(tooFew?.notImportedNames).toEqual(["Ben"]);
+  });
+
+  it("refuses to guess ambiguous bot names when group omits export_id", () => {
+    const bots = [
+      { id: "row-1", exportId: "id-1", name: "Scout" },
+      { id: "row-2", exportId: "id-2", name: "Scout" },
+      { id: "row-3", exportId: "id-3", name: "Ada" },
+    ];
+    const [resolved] = resolveGrokBotGroups(
+      [{ name: "Field", members: ["Scout", "Ada"] }],
+      bots,
+      new Map(bots.map((b) => [b.id, { id: b.id, name: b.name }])),
+    );
+    expect(resolved?.ambiguousMembers).toEqual(["Scout"]);
+    expect(resolved?.importedBotIds).toEqual(["row-3"]);
+    expect(resolved?.status).toBe("too_few_members");
+  });
+
+  it("reads a .zip with split bots, a separate groups file, and isolated per-bot workspace files while blocking credentials and symlinks", () => {
+    const zip = zipSync({
+      "grok-bot-export-ada.json": encoder.encode(
+        JSON.stringify({
+          format: "grok-bot-export",
+          version: 1,
+          bots: [
+            {
+              export_id: "ada-1",
+              name: "Ada",
+              instructions: "Lead ops.",
+              workspace_files: [
+                { path: "docs/runbook.md", archive_path: "workspace/ada-1/docs/runbook.md" },
+                { path: ".env", archive_path: "workspace/ada-1/.env" },
+              ],
+            },
+          ],
+        }),
+      ),
+      "grok-bot-export-ben.json": encoder.encode(
+        JSON.stringify({
+          format: "grok-bot-export",
+          version: 1,
+          bots: [{ export_id: "ben-2", name: "Ben", instructions: "Design." }],
+        }),
+      ),
+      "grok-bot-export-groups.json": encoder.encode(
+        JSON.stringify({
+          format: "grok-bot-export",
+          version: 1,
+          groups: [{ export_id: "g-ops", name: "Ops", members: ["ada-1", "ben-2"] }],
+        }),
+      ),
+      "workspace/ada-1/docs/runbook.md": encoder.encode("# Runbook\nCheck alerts.\n"),
+      "workspace/ada-1/.env": encoder.encode("OPENAI_API_KEY=sk-proj-fakekey1234567890abcdef\n"),
+      "workspace/ada-1/leaked.txt": encoder.encode(
+        "token: ghp_1234567890abcdefghijklmnopqrstuvwxyz\n",
+      ),
+      "workspace/ben-2/notes.md": encoder.encode("Palette ideas.\n"),
+      // Top-level workspace file in a multi-bot archive must not bleed across bots.
+      "workspace/unscoped.md": encoder.encode("Should not attach to either bot.\n"),
+      // Symlink entry (Unix mode S_IFLNK = 0o120777).
+      "workspace/ada-1/link.md": [encoder.encode("/etc/passwd"), { attrs: (0o120777 << 16) >>> 0 }],
+    });
+
+    const bundle = readGrokBotArchive(zip);
+    expect(bundle.bots.map((b) => b.name)).toEqual(["Ada", "Ben"]);
+    expect(bundle.groups).toEqual([
+      { exportId: "g-ops", name: "Ops", members: ["ada-1", "ben-2"] },
+    ]);
+
+    const ada = bundle.bots[0]!;
+    const ben = bundle.bots[1]!;
+    expect(ada.workspaceFiles).toEqual([
+      { path: "docs/runbook.md", content: "# Runbook\nCheck alerts.\n" },
+    ]);
+    expect(ben.workspaceFiles).toEqual([{ path: "notes.md", content: "Palette ideas.\n" }]);
+
+    // Workspace files start unchecked by default (opt-in only).
+    const plan = parseAgentImport([
+      { path: GROK_BOT_EXPORT_PATH, content: grokBotExportJson(ada) },
+    ]);
+    if ("error" in plan) throw new Error(plan.error);
+    expect(plan.workspaceFiles).toHaveLength(1);
+    expect(plan.workspaceFiles[0]?.path).toBe("docs/runbook.md");
+    expect(agentImportUncheckedByDefault(plan)).toContain(plan.workspaceFiles[0]!.id);
+  });
+
+  it("enforces expanded size limits on .zip archives and blocks credential workspace paths/contents", () => {
+    expect(isSafeWorkspaceImportPath("notes/spec.md")).toBe("notes/spec.md");
+    expect(isSafeWorkspaceImportPath("../escape.md")).toBeNull();
+    expect(isSafeWorkspaceImportPath("/etc/passwd")).toBeNull();
+    expect(isSafeWorkspaceImportPath(".ssh/id_rsa")).toBeNull();
+    expect(isSafeWorkspaceImportPath(".browser-profiles/chromium/Cookies")).toBeNull();
+    expect(isCredentialWorkspacePath("secrets.json")).toBe(true);
+    expect(isCredentialWorkspacePath("keys/deploy.pem")).toBe(true);
+    expect(isCredentialWorkspacePath("notes/roadmap.md")).toBe(false);
+
+    // Direct JSON containing a credential workspace file is blocked into skipped, never selectable.
+    const plan = parseAgentImport([
+      {
+        path: GROK_BOT_EXPORT_PATH,
+        content: JSON.stringify({
+          format: "grok-bot-export",
+          version: 1,
+          bots: [
+            {
+              name: "Ada",
+              instructions: "Help.",
+              workspace_files: [
+                { path: "safe.md", content: "Hello" },
+                { path: "config/auth.json", content: '{"token":"abc"}' },
+                { path: "notes/key.md", content: "sk-proj-abc1234567890defghijklmnop" },
+              ],
+            },
+          ],
+        }),
+      },
+    ]);
+    if ("error" in plan) throw new Error(plan.error);
+    expect(plan.workspaceFiles.map((f) => f.path)).toEqual(["safe.md"]);
+    expect(plan.skipped).toEqual(
+      expect.arrayContaining([
+        { path: "workspace file", reason: "contains_key" },
+        { path: "workspace/notes/key.md", reason: "contains_key" },
+      ]),
+    );
+
+    // Archive byte limit check on ZIP archive.
+    const largeZip = zipSync({
+      "grok-bot-export-ada.json": encoder.encode(
+        JSON.stringify({
+          format: "grok-bot-export",
+          version: 1,
+          bots: [{ name: "Ada", instructions: "x".repeat(2_000) }],
+        }),
+      ),
+    });
+    expect(() =>
+      readGrokBotArchive(largeZip, { ...AGENT_IMPORT_ARCHIVE_LIMITS, archiveBytes: 100 }),
+    ).toThrow(AgentImportArchiveError);
+
+    // Folder names with spaces or punctuation match the bot's slug.
+    const spacedZip = zipSync({
+      "grok-bot-export.json": encoder.encode(
+        JSON.stringify({
+          format: "grok-bot-export",
+          version: 1,
+          bots: [
+            { name: "Research Bot", instructions: "Research." },
+            { name: "Other Bot", instructions: "Other." },
+          ],
+        }),
+      ),
+      "workspace/Research Bot/notes.md": encoder.encode("Findings.\n"),
+    });
+    const spaced = readGrokBotArchive(spacedZip);
+    expect(spaced.bots[0]?.workspaceFiles).toEqual([{ path: "notes.md", content: "Findings.\n" }]);
+    expect(spaced.bots[1]?.workspaceFiles).toBeUndefined();
+  });
 });

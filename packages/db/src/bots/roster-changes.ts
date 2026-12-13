@@ -53,7 +53,12 @@ export function loadRosterScope(prisma: PrismaClient, userId: string): Promise<R
     });
     const spaceIds = memberships.map((membership) => membership.spaceId);
     const threads = await prisma.thread.findMany({
-      where: { spaceId: { in: spaceIds }, helperBotId: null },
+      // Another member's private chat is not theirs to hear about, even as a bare signal.
+      where: {
+        spaceId: { in: spaceIds },
+        helperBotId: null,
+        OR: [{ memberUserId: null }, { memberUserId: userId }],
+      },
       select: { id: true },
     });
     return { spaceIds, threadIds: threads.map((thread) => thread.id) };

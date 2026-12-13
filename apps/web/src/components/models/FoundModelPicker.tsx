@@ -1,4 +1,5 @@
 import { Trans, useLingui } from "@lingui/react/macro";
+import { useListSearch } from "@rakazo/chat-ui/hooks";
 import {
   Button,
   Command,
@@ -10,8 +11,8 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@rakazo/ui-web";
+import { ChevronDown } from "lucide-react";
 import { useRef, useState } from "react";
-import { useListSearch } from "../../lib/use-list-search";
 
 export function FoundModelPicker({
   models,
@@ -42,10 +43,13 @@ export function FoundModelPicker({
       }}
     >
       <PopoverTrigger
-        render={<Button variant="outline" className="mt-2 w-full justify-start" />}
-        aria-label={t`Models from server`}
+        render={<Button variant="outline" className="mt-2 w-full justify-between" />}
+        aria-label={value ? t`Models from server` : t`Choose a model`}
       >
-        {value}
+        <span className={value ? "min-w-0 truncate" : "min-w-0 truncate text-muted-foreground"}>
+          {value || t`Choose a model`}
+        </span>
+        <ChevronDown aria-hidden="true" className="size-4 text-muted-foreground" />
       </PopoverTrigger>
       <PopoverContent
         initialFocus={showSearch ? searchRef : undefined}

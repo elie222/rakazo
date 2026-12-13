@@ -1,7 +1,6 @@
 import type { Actor } from "@rakazo/contracts";
 import { GROUP_MEMBER_MIN } from "@rakazo/contracts";
-import type { PrismaClient } from "@rakazo/db";
-import { Prisma } from "@rakazo/db";
+import type { Prisma, PrismaClient } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import { querySpaceSearch } from "./search.js";
 
@@ -52,11 +51,13 @@ describe("artifact search batching", () => {
     expect(prisma.$queryRaw).toHaveBeenCalledTimes(5);
     const direct = prisma.$queryRaw.mock.calls[1]?.[0];
     const group = prisma.$queryRaw.mock.calls[2]?.[0];
-    expect(direct.text).toContain('t."botId" = candidate."targetId"');
+    expect(direct.text).toContain(`COALESCE(t."botId", t."memberBotId") = candidate."targetId"`);
+    expect(direct.text).toContain(`b."conversationMode" = 'private'`);
     expect(group.text).toContain('t."groupId" = candidate."targetId"');
     for (const query of [direct, group]) {
       expect(query.values).toContain(actor.spaceId);
-      expect(query.values).not.toContain(actor.userId);
+      // Files are found in any shared chat of the Space, whoever sent them.
+      expect(query.text).not.toContain('"userId"');
       expect(query.text).toContain('ORDER BY m."createdAt" DESC');
     }
   });
@@ -174,8 +175,7 @@ it("resolves active group eligibility once for names, artifacts, and messages", 
     where: { spaceId: actor.spaceId, groupId: { in: ["group-test"] } },
     take: 25,
   });
-  const [strings, ...values] = prisma.$queryRaw.mock.calls[2]!;
-  const groupMessageQuery = Prisma.sql(strings, ...values);
+  const groupMessageQuery = prisma.$queryRaw.mock.calls[2]?.[0];
   expect(groupMessageQuery.text).toContain("AND g.id IN ($2)");
   expect(groupMessageQuery.values[1]).toBe("group-test");
 });
@@ -287,14 +287,12 @@ describe("cancelled search", () => {
 it("finds text stored beside entries that are not blocks, in a bot chat and in a group", async () => {
   const { prisma } = fixture(0);
   const blocks = [{ text: "no kind" }, { kind: "text", text: "the quarterly report" }, null];
-  // The message scans are tagged templates: their first argument is the SQL's literal parts.
-  prisma.$queryRaw.mockImplementation(async (sql: readonly string[] | object) => {
-    const text = Array.isArray(sql) ? sql.join("") : "";
-    if (text.includes('b.id AS "botId"'))
+  prisma.$queryRaw.mockImplementation(async (sql: Prisma.Sql) => {
+    if (sql.text.includes('b.id AS "botId"'))
       return [
         { id: "message-1", threadId: "thread-1", seq: 3, blocks, botId: "bot-1", botName: "Bot" },
       ];
-    if (text.includes('g.id AS "groupId"'))
+    if (sql.text.includes('g.id AS "groupId"'))
       return [
         { id: "message-2", threadId: "thread-2", seq: 4, blocks, groupId: "g-1", groupName: "G" },
       ];
@@ -307,4 +305,12 @@ it("finds text stored beside entries that are not blocks, in a bot chat and in a
     { kind: "message", botId: "bot-1", messageId: "message-1", seq: 3 },
     { kind: "message", groupId: "g-1", messageId: "message-2", seq: 4 },
   ]);
+});
+
+it("returns no hits without querying Postgres when the query contains a NUL byte", async () => {
+  const { prisma } = fixture(0);
+
+  await expect(querySpaceSearch(prisma as never, actor, "report\u0000term")).resolves.toEqual([]);
+  expect(prisma.bot.findMany).not.toHaveBeenCalled();
+  expect(prisma.$queryRaw).not.toHaveBeenCalled();
 });

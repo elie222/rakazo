@@ -1,23 +1,35 @@
 import type {
+  MediaModelRole,
   ModelRole,
   ModelRoleChoice,
   ModelRoleSettings,
+  ReplaceModelFallback,
   SettingsScope,
 } from "@rakazo/contracts";
 import {
   backupChoiceKey,
+  canAddModelRoleChoice,
   canonicalPiProviderId,
   modelRoleChoiceKey,
   ThinkingLevelSchema,
 } from "@rakazo/contracts";
+import { ClientError } from "@rakazo/core";
 import type { PrismaClient } from "../database/client.js";
 import { Prisma } from "../database/client.js";
+import { runAsSystemInTransaction } from "../database/row-security.js";
 import { withTransactionRetry } from "../database/transaction-retry.js";
 import { lockSpaceSettings, settingsTarget } from "../spaces/space-settings.js";
 
 type Scope = { userId: string; spaceId: string };
+/** A model role, or a media one, which keeps only a primary. */
+type StoredRole = ModelRole | MediaModelRole;
 /** Which copy of a member's model roles a call acts on: the account's or the Space's override. */
 export type ModelRoleTarget = Scope & { scope: SettingsScope };
+export type ModelRoleWriteTarget = Scope & {
+  scope?: SettingsScope;
+  requireActiveOverride?: boolean;
+};
+type ModelRoleUpdate = Partial<ModelRoleSettings> & { replaceFallback?: ReplaceModelFallback };
 type RoleClient = Pick<PrismaClient, "spaceModelRoleChoice" | "userModelRoleChoice">;
 type StoredChoice = {
   role: string;
@@ -92,7 +104,7 @@ export async function modelRoleTarget(
 export async function appliedModelRole(
   prisma: RoleClient & Pick<PrismaClient, "spaceSettingOverride">,
   scope: Scope,
-  role: ModelRole,
+  role: StoredRole,
   requested?: SettingsScope,
 ): Promise<ModelRoleSettings> {
   return getModelRole(prisma, await modelRoleTarget(prisma, scope, requested), role);
@@ -102,7 +114,7 @@ export async function appliedModelRole(
 export async function getModelRole(
   prisma: RoleClient,
   target: ModelRoleTarget,
-  role: ModelRole,
+  role: StoredRole,
 ): Promise<ModelRoleSettings> {
   const { table, owner } = roleRows(prisma, target);
   const rows = await table.findMany({
@@ -137,9 +149,9 @@ export async function listModelRoleChoices(
  */
 export async function updateModelRole(
   prisma: PrismaClient,
-  target: Scope & { scope?: SettingsScope },
-  role: ModelRole,
-  patch: Partial<ModelRoleSettings>,
+  target: ModelRoleWriteTarget,
+  role: StoredRole,
+  patch: ModelRoleUpdate,
 ): Promise<ModelRoleSettings> {
   return withTransactionRetry(() =>
     prisma.$transaction(
@@ -150,6 +162,15 @@ export async function updateModelRole(
           { userId: target.userId, spaceId: target.spaceId },
           target.scope,
         );
+        if (
+          resolved.scope === "space" &&
+          target.requireActiveOverride &&
+          (await settingsTarget(tx, target, "models")) !== "space"
+        )
+          throw new ClientError(
+            "CONFLICT",
+            "Turn on model customization for this Space before saving.",
+          );
         // The account's list is shared by every Space, so its saves also queue on the user.
         // At ReadCommitted, the rewrite after these locks observes the previous writer's list.
         if (resolved.scope === "account") {
@@ -158,7 +179,29 @@ export async function updateModelRole(
           `;
           if (users.length !== 1) throw new Error("Model settings owner not found");
         }
-        return writeModelRole(tx, resolved, role, patch);
+        const saved = await writeModelRole(tx, resolved, role, patch);
+        // A main model chosen for the list this Space runs replaces its organization model.
+        if (
+          role === "main" &&
+          patch.primary !== undefined &&
+          (target.scope === undefined ||
+            (await settingsTarget(tx, target, "models")) === resolved.scope)
+        )
+          await runAsSystemInTransaction(tx, "replace a Space's organization model", () =>
+            tx.spaceMember.updateMany({
+              where: {
+                spaceId: target.spaceId,
+                userId: target.userId,
+                organizationModelConnectionId: { not: null },
+              },
+              data: {
+                organizationModelConnectionId: null,
+                organizationModelProvider: null,
+                organizationModelId: null,
+              },
+            }),
+          );
+        return saved;
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
     ),
@@ -172,12 +215,29 @@ export async function updateModelRole(
 export async function writeModelRole(
   tx: RoleClient,
   target: ModelRoleTarget,
-  role: ModelRole,
-  patch: Partial<ModelRoleSettings>,
+  role: StoredRole,
+  patch: ModelRoleUpdate,
 ): Promise<ModelRoleSettings> {
   const { table, owner } = roleRows(tx, target);
   const current = await getModelRole(tx, target, role);
   const saved = [...(current.primary ? [current.primary] : []), ...current.backups];
+  let requestedBackups = patch.backups ?? current.backups;
+  let replacementIndex = -1;
+  if (patch.replaceFallback) {
+    const { key, choice } = patch.replaceFallback;
+    replacementIndex = current.backups.findIndex((item) => modelRoleChoiceKey(item) === key);
+    if (replacementIndex < 0)
+      throw new ClientError("CONFLICT", "This fallback changed. Open the picker again.");
+    const others = [
+      ...(current.primary ? [current.primary] : []),
+      ...current.backups.filter((_, index) => index !== replacementIndex),
+    ];
+    if (modelRoleChoiceKey(choice) === key || !canAddModelRoleChoice(choice, others))
+      throw new ClientError("CONFLICT", "This model is already in the list.");
+    requestedBackups = current.backups.map((item, index) =>
+      index === replacementIndex ? choice : item,
+    );
+  }
   // The same row first, then the same model on another connection.
   const savedThinking = (choice: ModelRoleChoice) =>
     (
@@ -190,12 +250,10 @@ export async function writeModelRole(
     const owners = saved.filter((item) => backupChoiceKey(item) === backupChoiceKey(choice));
     return owners.length === 1 ? owners[0]!.credentialId : undefined;
   };
-  const withThinking = (choice: ModelRoleChoice): ModelRoleChoice => {
+  const withThinking = (choice: ModelRoleChoice, useSavedConnection = true): ModelRoleChoice => {
     const credentialId = choice.creditOfferingId
       ? undefined
-      : choice.credentialId !== undefined
-        ? choice.credentialId
-        : savedConnection(choice);
+      : (choice.credentialId ?? (useSavedConnection ? savedConnection(choice) : undefined));
     const creditOfferingId = choice.creditOfferingId;
     return {
       ...choice,
@@ -209,8 +267,8 @@ export async function writeModelRole(
   const primary =
     patch.primary === undefined ? current.primary : patch.primary && withThinking(patch.primary);
   // The primary already runs first, so a matching fallback would never be tried.
-  const backups = (patch.backups ?? current.backups)
-    .map(withThinking)
+  const backups = requestedBackups
+    .map((choice, index) => withThinking(choice, index !== replacementIndex))
     .filter(
       (backup, index, list) =>
         (!primary || modelRoleChoiceKey(backup) !== modelRoleChoiceKey(primary)) &&

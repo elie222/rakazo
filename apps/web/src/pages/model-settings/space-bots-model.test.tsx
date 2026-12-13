@@ -21,11 +21,6 @@ vi.mock("../../lib/query/rpc", () => ({
   createSpaceRpc: () => client,
   selectedSpaceId: () => "space-a",
 }));
-vi.mock("@lingui/react/macro", () => {
-  const t = (parts: TemplateStringsArray, ...values: unknown[]) =>
-    String.raw({ raw: parts }, ...values);
-  return { useLingui: () => ({ t }) };
-});
 vi.mock("@rakazo/ui-web", () => ({
   Button: ({
     variant: _v,
@@ -133,6 +128,14 @@ it("asks only when the main model changes and some bots would not follow", async
   // Leaving this Space's settings takes its notice with it.
   await unmount();
   expect(toast.dismiss).toHaveBeenCalledWith("space-bots-model");
+});
+
+it("uses the singular verb when one bot keeps its own model", async () => {
+  bots.list.mockResolvedValue([list[0]]);
+  const { rerender, unmount } = await render();
+  await rerender("s:a:two");
+  expect(toast).toHaveBeenCalledWith("Archie keeps its own model", expect.anything());
+  await unmount();
 });
 
 it("still names the bots when the list fails right after the main model changes", async () => {

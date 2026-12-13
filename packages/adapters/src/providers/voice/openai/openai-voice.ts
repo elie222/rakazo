@@ -1,6 +1,8 @@
 import type {
   AdapterContext,
   AdapterDescriptor,
+  RealtimeVoiceSession,
+  RealtimeVoiceSessionRequest,
   SpeechClip,
   VoiceCapabilities,
   VoiceInfo,
@@ -21,6 +23,7 @@ import {
   voiceRequestError,
 } from "../../../voice/voice-http.js";
 import type { VoiceProviderDefinition } from "../../../voice/voice-provider-descriptor.js";
+import { openOpenAIRealtimeSession } from "./openai-realtime.js";
 
 const API = "https://api.openai.com/v1";
 const TTS_MODEL = "gpt-4o-mini-tts";
@@ -48,7 +51,7 @@ export class OpenAIVoiceProvider implements VoiceProvider {
       id: "openai",
       contractVersion: "1",
       adapterVersion: "0.1.0",
-      capabilities: { catalog: true, synthesize: true, transcribe: true },
+      capabilities: { catalog: true, synthesize: true, transcribe: true, realtime: true },
     };
   }
 
@@ -88,15 +91,6 @@ export class OpenAIVoiceProvider implements VoiceProvider {
         : {}),
       bytes: await readVoiceAudio(res, signal),
       mimeType: "audio/mpeg",
-      ...(request.model === "tts-1" || request.model === "tts-1-hd"
-        ? {
-            usage: {
-              model: request.model,
-              unit: "characters" as const,
-              units: Array.from(request.text).length,
-            },
-          }
-        : {}),
     };
   }
 
@@ -162,15 +156,17 @@ export class OpenAIVoiceProvider implements VoiceProvider {
         : {}),
     };
   }
+
+  openRealtimeSession(
+    request: RealtimeVoiceSessionRequest,
+    context: AdapterContext,
+  ): Promise<RealtimeVoiceSession> {
+    return openOpenAIRealtimeSession(request, context);
+  }
 }
 
 export const openaiVoice: VoiceProviderDefinition = {
-  deploymentUsageUnit: (operation, model) => {
-    if (operation === "synthesize" && (model === "tts-1" || model === "tts-1-hd"))
-      return "characters";
-    if (operation === "transcribe" && model === "whisper-1") return "seconds";
-    return undefined;
-  },
+  transcriptionUsageUnit: (model) => (model === "whisper-1" ? "seconds" : undefined),
   catalog: {
     name: "OpenAI",
     description: "Simple TTS plus Whisper-class transcription. Reuse an OpenAI key.",

@@ -1,7 +1,13 @@
 import { useLingui } from "@lingui/react/macro";
 import { ChatMarkdown } from "@rakazo/chat-ui/native";
 import type { PeerConversation } from "@rakazo/core";
-import { displayName, loadPeerHistory, newestPageCards, peerConversations } from "@rakazo/core";
+import {
+  displayName,
+  loadPeerHistory,
+  newestPageCards,
+  peerConversations,
+  productTextLines,
+} from "@rakazo/core";
 import { typeScale } from "@rakazo/ui-tokens";
 import type { DataTag, QueryKey } from "@tanstack/react-query";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
@@ -200,6 +206,12 @@ export default function PeerChat() {
                     );
                   if (block.kind === "chart")
                     return <Text key={index} style={styles.muted}>{`[chart: ${block.name}]`}</Text>;
+                  if (block.kind === "products")
+                    return (
+                      <Text key={index} style={styles.muted}>
+                        {productTextLines(block).join("\n")}
+                      </Text>
+                    );
                   if (block.kind !== "file" && block.kind !== "image") return null;
                   if (isInlineImageBlock(block))
                     return (

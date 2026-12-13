@@ -59,7 +59,7 @@ async function context(
     state: {
       reply,
       approval: { pausePending: false },
-      lease: { valid: true, lastCheckAt: Date.now() },
+      lease: { valid: true },
       computerUse: {},
     },
     abortController: new AbortController(),
@@ -115,6 +115,20 @@ describe("daily check-in routine execution", () => {
       expect.objectContaining({ outcome: "completed", blocks: [], markUnread: false }),
     );
     expect(append).not.toHaveBeenCalled();
+  });
+
+  it("posts a non-empty final reply to the bot's chat", async () => {
+    const { ctx, finalizeRun } = await context();
+    const reminder = "The release check is still open. Next step: compare the latest tag.";
+    await consumeRunEvents(ctx, events({ type: "done", text: reminder }));
+    await completeRun(ctx);
+    expect(finalizeRun).toHaveBeenCalledWith(
+      expect.objectContaining({
+        outcome: "completed",
+        blocks: [{ kind: "text", text: reminder }],
+        markUnread: true,
+      }),
+    );
   });
 
   it("does not apply scripted files or memory on completion", async () => {

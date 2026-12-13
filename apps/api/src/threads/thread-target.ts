@@ -6,7 +6,13 @@ import type {
   SandboxProvider,
 } from "@rakazo/adapter-kit";
 import { notifyMemberMessage, wakeRun } from "@rakazo/adapters";
-import type { Actor, GroupMember, MessageBlock, ReplyPreview } from "@rakazo/contracts";
+import type {
+  Actor,
+  GroupMember,
+  MessageBlock,
+  ReplyPreview,
+  ReplyQuoteInput,
+} from "@rakazo/contracts";
 import {
   GROUP_MEMBER_MIN,
   MessageBlock as MessageBlockSchema,
@@ -20,22 +26,23 @@ import {
   isQuestionAskBlock,
   MODEL_REQUIRED_SEND_ERROR,
   memberMessageAlerts,
-  mentionedGroupBotIds,
   messageBypassesTakeoverWait,
   QUEUE_HOLDING_RUN_STATUSES,
-  resolveGroupTargetBotIds,
+  resolveGroupTargets,
   runReadsThreadHistory,
 } from "@rakazo/core";
-import { deriveMessageQuote, messageReplyPreview } from "@rakazo/core/message-quote";
+import { messageReplyPreview } from "@rakazo/core/message-quote";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   answerWaitingRunWithTextInTransaction,
   appendEventInTransaction,
   clearEndedRunState,
+  connectionIn,
   createGroupRepos,
   createRepos,
   createThreadMessageInTransaction,
   eligibleWaitingTextAnswer,
+  findTextAnswerableAsks,
   IsolationError,
   loadMessageAuthor,
   lockSpaceGroup,
@@ -54,6 +61,7 @@ import {
   resolveGroupSendAttachments,
   resolveSendAttachments,
 } from "../content/artifacts.js";
+import { pickReplyQuotes, verifiedQuote } from "./reply-quotes.js";
 import type { ImageAdmissionRun } from "./thread-image-admission.js";
 import { assertThreadImageInput } from "./thread-image-admission.js";
 import { cancelThreadRuns, finishThreadStop, isStopMessage } from "./thread-stop.js";
@@ -140,8 +148,7 @@ async function resolveOwnedConnectorDisplayNames(
   const rows = await tx.connection.findMany({
     where: {
       id: { in: connectionIds },
-      spaceId: actor.spaceId,
-      userId: actor.userId,
+      ...connectionIn(actor),
       status: "connected",
     },
     select: { id: true, displayName: true },
@@ -226,10 +233,7 @@ async function replayExistingSend(
     select: { seq: true },
   });
   if (latestEvent) {
-    await deps.events.notify(threadId, latestEvent.seq).catch((error) => {
-      // Subscribers catch up from the durable event cursor after a missed realtime wake.
-      getLogger().error("thread send realtime notification", error);
-    });
+    await deps.events.notify(threadId, latestEvent.seq);
   }
   return sendResult(message, runs);
 }
@@ -263,20 +267,22 @@ export async function cancelSupersededQueuedRuns(
       OR: [{ trigger: "user", sourceMessage: { role: "user" } }, { trigger: "reaction" }],
       id: { notIn: input.keepRunIds },
     },
-    select: { id: true, taskId: true },
+    select: { id: true },
   });
   if (superseded.length === 0) return;
-  const now = new Date();
-  await tx.run.updateMany({
-    where: { id: { in: superseded.map((run) => run.id) } },
-    data: { status: "cancelled", completedAt: now },
+  // A worker may have claimed one since the read: that run keeps going.
+  const cancelled = await tx.run.updateManyAndReturn({
+    where: { id: { in: superseded.map((run) => run.id) }, status: "queued" },
+    data: { status: "cancelled", completedAt: new Date() },
+    select: { id: true, taskId: true },
   });
+  if (cancelled.length === 0) return;
   await clearEndedRunState(
     tx,
-    superseded.map((run) => run.id),
+    cancelled.map((run) => run.id),
   );
   await tx.task.updateMany({
-    where: { id: { in: superseded.map((run) => run.taskId) } },
+    where: { id: { in: cancelled.map((run) => run.taskId) } },
     data: { status: "cancelled" },
   });
 }
@@ -311,26 +317,19 @@ export async function lockAndLoadGroupMembers(
   }));
 }
 
-/**
- * The members a group send wakes. A message that names nobody and replies to a member's message
- * goes to that member alone; one that names nobody and replies to no member reaches everyone,
- * and `namesNobody` then lets each member stay silent.
- */
 function groupSendTargets(
   members: Array<{ botId: string; name: string }>,
   input: { text?: string; mentions?: MentionTargetInput[] },
   replied: string | undefined,
 ) {
-  const targeting = {
-    text: input.text ?? "",
-    members: members.map((member) => ({ id: member.botId, name: member.name })),
-    explicitMentions: splitMentionTargets(input.mentions).botMentionIds,
-  };
-  const named = mentionedGroupBotIds(targeting).length > 0;
-  if (!named && replied && members.some((member) => member.botId === replied)) {
-    return { botIds: [replied], namesNobody: false };
-  }
-  return { botIds: resolveGroupTargetBotIds(targeting), namesNobody: !named };
+  return resolveGroupTargets(
+    {
+      text: input.text ?? "",
+      members: members.map((member) => ({ id: member.botId, name: member.name })),
+      explicitMentions: splitMentionTargets(input.mentions).botMentionIds,
+    },
+    replied,
+  );
 }
 
 export function latestWaitingRun<T extends { id: string; status: string; updatedAt: Date }>(
@@ -346,15 +345,35 @@ export function latestWaitingRun<T extends { id: string; status: string; updated
     );
 }
 
+/**
+ * The runs among `runs` whose waiting card a typed message can answer. A card that waits for a
+ * click, such as an approval or a request for a secret, is left out: it keeps waiting while the
+ * message answers a question or reaches every member. One batched read covers every waiting run,
+ * so the group and thread locks are not held for one message query per run.
+ */
+async function runsWaitingOnText<T extends { id: string; status: string; updatedAt: Date }>(
+  tx: Prisma.TransactionClient,
+  threadId: string,
+  runs: T[],
+): Promise<T[]> {
+  const waiting = runs.filter((run) => run.status === "waiting_input");
+  const answerable = await findTextAnswerableAsks(tx, {
+    threadId,
+    runIds: waiting.map((run) => run.id),
+  });
+  return waiting.filter((run) => answerable.has(run.id));
+}
+
 /** The bot whose message a send replies to, if any. */
 export async function replyParentBotId(
   prisma: Pick<PrismaClient, "message">,
   target: { threadId: string },
-  input: { replyToMessageId?: string },
+  input: { replyToMessageId?: string; replyQuotes?: Array<{ messageId: string }> },
 ): Promise<string | undefined> {
-  if (!input.replyToMessageId) return undefined;
+  const id = input.replyToMessageId ?? input.replyQuotes?.[0]?.messageId;
+  if (!id) return undefined;
   const reply = await prisma.message.findFirst({
-    where: { id: input.replyToMessageId, threadId: target.threadId, role: "bot" },
+    where: { id, threadId: target.threadId, role: "bot" },
     select: { botId: true },
   });
   return reply?.botId ?? undefined;
@@ -434,6 +453,8 @@ async function assertImageRecipients(
     botId: string;
     runs: Array<ImageAdmissionRun & { id: string; userId: string }>;
     imageAdmission: Parameters<typeof assertThreadImageInput>[5];
+    /** The quote the send resolved, so image admission picks the run the text itself answers. */
+    replyToMessageId?: string;
   },
 ) {
   if (!attachmentBlocks.some((block) => block.kind === "image")) return;
@@ -448,6 +469,7 @@ async function assertImageRecipients(
       runId: run.id,
       answeredByUserId: actor.userId,
       answer: text ?? "",
+      ...(recipient.replyToMessageId ? { replyToMessageId: recipient.replyToMessageId } : {}),
     });
     if (eligible) answered.push(run);
   }
@@ -506,8 +528,11 @@ export async function sendThreadMessage(
     mentions?: MentionTargetInput[];
     replyToMessageId?: string;
     replyQuote?: string;
+    replyQuotes?: ReplyQuoteInput[];
     fromPage?: true;
     clientNonce?: string;
+    nativeCalendarSessionId?: string;
+    nativeCalendarDeviceDigest?: string;
     /** No model to start a turn: the send may only stop active work. */
     noModel?: boolean;
   },
@@ -530,20 +555,36 @@ export async function sendThreadMessage(
     throw new ORPCError("BAD_REQUEST", { message: "replyQuote requires replyToMessageId." });
   }
 
+  // The person's words as saved: with picked quotes, their comments lead the text.
+  let text = input.text;
   const commit = () =>
     deps.prisma.$transaction(async (tx) => {
       // A Space being deleted takes no new turns; its lock comes before the group and thread rows.
       if (!(await spaceTakesWork(tx, actor.spaceId))) throw new SpaceDeletionInProgressError();
       const author = await loadMessageAuthor(tx, actor.userId);
       let routineRuns: Array<{ id: string; status: string }> = [];
+      const picked = input.replyQuotes
+        ? await pickReplyQuotes(
+            tx,
+            target.threadId,
+            input.replyQuotes,
+            input.text,
+            Boolean(input.artifactIds?.length),
+          )
+        : undefined;
+      const replyToMessageIdInput = picked
+        ? (picked.quotes[0]?.messageId ?? input.replyQuotes?.[0]?.messageId)
+        : input.replyToMessageId;
+      text = picked ? picked.text : input.text;
+      const replyQuotes = picked?.quotes.length ? picked.quotes : undefined;
       let replyToMessageId: string | undefined;
       let replyQuote: string | undefined;
       let replyPreview: ReplyPreview | null | undefined;
       let repliedBotId: string | undefined;
       let repliedQuestionRunId: string | undefined;
-      if (input.replyToMessageId) {
+      if (replyToMessageIdInput) {
         const reply = await tx.message.findFirst({
-          where: { id: input.replyToMessageId, threadId: target.threadId },
+          where: { id: replyToMessageIdInput, threadId: target.threadId },
           select: {
             id: true,
             blocks: true,
@@ -559,7 +600,7 @@ export async function sendThreadMessage(
           replyQuote = "";
           replyPreview = null;
         } else {
-          replyToMessageId = input.replyToMessageId;
+          replyToMessageId = replyToMessageIdInput;
           if (reply.role === "bot" && reply.botId) repliedBotId = reply.botId;
           const parsed = MessageBlockSchema.array().safeParse(reply.blocks);
           replyPreview = null;
@@ -582,6 +623,7 @@ export async function sendThreadMessage(
             // Attachment labels stay in the preview; only selected text is persisted as a quote.
             if (
               !requestedReplyQuote &&
+              !picked &&
               !replyPreview.attachment &&
               !(input.fromPage && replyPreview.page)
             ) {
@@ -591,17 +633,9 @@ export async function sendThreadMessage(
           // Persist only text derived from the authoritative parent. A
           // mismatch or a derivation failure still sends a plain reply so
           // quote verification cannot lose a message.
-          if (requestedReplyQuote && parsed.success) {
-            try {
-              replyQuote = deriveMessageQuote(
-                parsed.data,
-                requestedReplyQuote,
-                reply.role === "user" ? "plain-text" : "markdown",
-              );
-            } catch (error) {
-              getLogger().error("thread send quote derivation", error);
-              replyQuote = undefined;
-            }
+          if (picked) replyQuote = picked.quotes[0]?.quote;
+          else if (requestedReplyQuote && parsed.success) {
+            replyQuote = verifiedQuote(parsed.data, reply.role, requestedReplyQuote);
           }
         }
       }
@@ -610,7 +644,7 @@ export async function sendThreadMessage(
         spaceId: actor.spaceId,
         threadId: target.threadId,
         answeredByUserId: actor.userId,
-        answer: input.text ?? "",
+        answer: text ?? "",
         beforeMessageSeq: message.seq,
         ...(replyToMessageId ? { replyToMessageId } : {}),
         answerMessageId: message.id,
@@ -632,6 +666,7 @@ export async function sendThreadMessage(
           actor,
           target.botId,
           input.artifactIds,
+          target.bot.thread?.memberUserId ?? null,
         );
         const connectorNames = await resolveOwnedConnectorDisplayNames(
           tx,
@@ -661,14 +696,15 @@ export async function sendThreadMessage(
           },
         });
         if (input.imageHandling === "confirm") {
-          await assertImageRecipients(tx, actor, target, input.text, attachmentBlocks, {
+          await assertImageRecipients(tx, actor, target, text, attachmentBlocks, {
             botId: target.botId,
             runs: activeRuns,
             imageAdmission: deps.imageAdmission,
+            replyToMessageId,
           });
         }
         const blocks = buildUserMessageBlocks(
-          input.text,
+          text,
           sendAttachmentBlocks(attachmentBlocks, artifacts, input.imageHandling),
         );
         const message = await createThreadMessageInTransaction(tx, {
@@ -678,10 +714,17 @@ export async function sendThreadMessage(
           blocks,
           replyToMessageId,
           replyQuote,
+          replyQuotes,
           clientNonce: input.clientNonce,
+          nativeCalendarSessionId: input.nativeCalendarSessionId,
+          nativeCalendarDeviceDigest: input.nativeCalendarDeviceDigest,
         });
         // A bare "stop" from the owner while work is active is the Stop button, not a reply.
-        const stopping = activeRuns.length > 0 && !routineRuns.length && isStopMessage(input);
+        const stopping =
+          activeRuns.length > 0 &&
+          !routineRuns.length &&
+          !input.replyQuotes &&
+          isStopMessage(input);
         if (input.noModel && !stopping) {
           throw new ORPCError("BAD_REQUEST", { message: MODEL_REQUIRED_SEND_ERROR });
         }
@@ -739,6 +782,7 @@ export async function sendThreadMessage(
               runIds: answered.map((run) => run.id),
               replyToMessageId,
               replyQuote,
+              replyQuotes,
               replyPreview,
             },
           });
@@ -786,6 +830,7 @@ export async function sendThreadMessage(
               callId,
               replyToMessageId,
               replyQuote,
+              replyQuotes,
               replyPreview,
             },
           });
@@ -801,7 +846,11 @@ export async function sendThreadMessage(
             botId: target.botId,
             threadId: target.threadId,
             userId: actor.userId,
-            prompt: buildSendPrompt(input.text, artifacts, connectorNames),
+            prompt: buildSendPrompt(
+              picked ? picked.ownText : input.text,
+              artifacts,
+              connectorNames,
+            ),
             status: "queued",
           },
         });
@@ -840,6 +889,7 @@ export async function sendThreadMessage(
             runIds: [run.id],
             replyToMessageId,
             replyQuote,
+            replyQuotes,
             replyPreview,
           },
         });
@@ -886,8 +936,18 @@ export async function sendThreadMessage(
           updatedAt: true,
         },
       });
-      // A plain message while members wait on the user answers the latest question only.
-      const asking = namesNobody ? latestWaitingRun(activeRuns) : undefined;
+      // A plain message while members wait on the sender answers the sender's latest question
+      // only; questions waiting on someone else stay on their cards, and so does a card that
+      // waits for a click, which typed text cannot answer.
+      const asking = namesNobody
+        ? latestWaitingRun(
+            await runsWaitingOnText(
+              tx,
+              target.threadId,
+              activeRuns.filter((run) => run.userId === actor.userId),
+            ),
+          )
+        : undefined;
       if (asking) {
         targetBotIds = [asking.botId];
         namesNobody = false;
@@ -895,15 +955,16 @@ export async function sendThreadMessage(
       }
       if (input.imageHandling === "confirm") {
         for (const botId of targetBotIds) {
-          await assertImageRecipients(tx, actor, target, input.text, attachmentBlocks, {
+          await assertImageRecipients(tx, actor, target, text, attachmentBlocks, {
             botId,
             runs: activeRuns.filter((run) => run.botId === botId),
             imageAdmission: deps.imageAdmission,
+            replyToMessageId,
           });
         }
       }
       const blocks = buildUserMessageBlocks(
-        input.text,
+        text,
         sendAttachmentBlocks(attachmentBlocks, artifacts, input.imageHandling),
       );
       const message = await createThreadMessageInTransaction(tx, {
@@ -913,12 +974,13 @@ export async function sendThreadMessage(
         blocks,
         replyToMessageId,
         replyQuote,
+        replyQuotes,
         clientNonce: input.clientNonce,
       });
       // A bare "stop" while any member, or a helper it started, works is the Stop button,
       // as in a bot's own chat.
       const working =
-        !routineRuns.length && isStopMessage(input)
+        !routineRuns.length && !input.replyQuotes && isStopMessage(input)
           ? await tx.run.findFirst({
               where: {
                 OR: [
@@ -951,6 +1013,7 @@ export async function sendThreadMessage(
             runIds: [working.id],
             replyToMessageId,
             replyQuote,
+            replyQuotes,
             replyPreview,
           },
         });
@@ -1050,7 +1113,11 @@ export async function sendThreadMessage(
             botId,
             threadId: target.threadId,
             userId: actor.userId,
-            prompt: buildSendPrompt(input.text, artifacts, connectorNames),
+            prompt: buildSendPrompt(
+              picked ? picked.ownText : input.text,
+              artifacts,
+              connectorNames,
+            ),
             status: "queued",
           },
         });
@@ -1108,6 +1175,7 @@ export async function sendThreadMessage(
           runIds: runs.map((run) => run.id),
           replyToMessageId,
           replyQuote,
+          replyQuotes,
           replyPreview,
         },
       });
@@ -1134,10 +1202,7 @@ export async function sendThreadMessage(
     await finishThreadStop(deps, actor, target, committed.stop);
     return sendResult(committed.message, committed.runs);
   }
-  await deps.events.notify(target.threadId, committed.eventSeq).catch((error) => {
-    // Subscribers catch up from the durable event cursor after a missed realtime wake.
-    getLogger().error("thread send realtime notification", error);
-  });
+  await deps.events.notify(target.threadId, committed.eventSeq);
   if (committed.runs.length > 0 || committed.routineRuns.length > 0)
     await deps.events.publishSpaceChange?.(actor.spaceId, "runs");
   if (
@@ -1152,7 +1217,8 @@ export async function sendThreadMessage(
       spaceId: actor.spaceId,
       threadId: target.threadId,
       authorUserId: actor.userId,
-      text: input.text?.trim() ?? "",
+      messageId: committed.message.id,
+      text: text?.trim() ?? "",
     }).catch((error) => getLogger().error("member message notification", error));
   }
   if (releaseTakeover) {

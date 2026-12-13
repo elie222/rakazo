@@ -36,7 +36,20 @@ test("computer maintenance shows durable background progress and failure recover
     await page.getByRole("button", { name: button }).click();
     await expect(dialog).toBeVisible();
   };
+  let recoveryRefused = true;
   await page.route("**/rpc/computer/recover", (route) => {
+    if (recoveryRefused)
+      return route.fulfill({
+        status: 409,
+        json: {
+          json: {
+            defined: false,
+            code: "CONFLICT",
+            status: 409,
+            message: "The computer is still shutting down. Try again after it stops.",
+          },
+        },
+      });
     updates = [{ ...updating, id: "recovery-example", action: "recover", stage: "preparing" }];
     return route.fulfill({ json: { json: updates[0] } });
   });
@@ -53,7 +66,7 @@ test("computer maintenance shows durable background progress and failure recover
   await expect(
     dialog.getByText("Recovery is unavailable until the previous operation has stopped."),
   ).toBeVisible();
-  await expect(dialog.getByRole("button", { name: "Recover computer" })).toHaveCount(0);
+  await expect(dialog.getByRole("button", { name: "Restore last save" })).toHaveCount(0);
   await captureScreenshot(page, testInfo, "computer-update-interrupted");
   // Older wire flags cannot expose a server lock-release control in the app.
   await reopen(
@@ -62,10 +75,18 @@ test("computer maintenance shows durable background progress and failure recover
   );
   await expect(dialog.getByRole("button", { name: "Release computer", exact: true })).toBeHidden();
   await reopen([{ ...updating, status: "failed" }], /Update failed/);
-  await expect(dialog.getByRole("button", { name: "Recover computer", exact: true })).toBeVisible();
+  await expect(
+    dialog.getByRole("button", { name: "Restore last save", exact: true }),
+  ).toBeVisible();
   await expect(dialog.getByRole("heading")).toHaveText("Update failed");
   await captureScreenshot(page, testInfo, "computer-update-failed");
-  await dialog.getByRole("button", { name: "Recover computer" }).click();
+  await dialog.getByRole("button", { name: "Restore last save" }).click();
+  await expect(dialog.getByRole("alert")).toHaveText(
+    "The computer is still shutting down. Try again after it stops.",
+  );
+  await captureScreenshot(page, testInfo, "computer-recovery-refused");
+  recoveryRefused = false;
+  await dialog.getByRole("button", { name: "Restore last save" }).click();
   await expect(dialog.getByRole("heading")).toHaveText("Recovering Team Computer");
   await captureScreenshot(page, testInfo, "computer-recovery-progress");
   updates = [];

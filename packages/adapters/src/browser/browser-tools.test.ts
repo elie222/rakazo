@@ -484,8 +484,8 @@ describe("browser tools", () => {
           { resolveSecretFill: async () => ({ text, origin, hidden }) },
         );
       // Read from the page itself: the bot's snapshots never say which option is chosen.
-      const chosen = () => {
-        const session = browser.sessions.get(pageBrowserSessionKey(computer, context));
+      const chosen = async () => {
+        const session = await browser.sessions.get(pageBrowserSessionKey(computer, context));
         const { document } = (session as unknown as { dom: JSDOM }).dom.window;
         return (document.querySelector('[aria-label="Branch"]') as HTMLSelectElement).value;
       };
@@ -493,9 +493,9 @@ describe("browser tools", () => {
       expect(JSON.stringify(await snapshot())).toContain('"selected":true');
       const picked = await fill("A2");
       expect(picked).toMatchObject({ ok: true, completed: 1 });
-      expect(chosen()).toBe("A2");
+      expect(await chosen()).toBe("A2");
       expect(await fill("v1")).toMatchObject({ ok: true, completed: 1 });
-      expect(chosen()).toBe("v1");
+      expect(await chosen()).toBe("v1");
       for (const seen of [picked, await snapshot()] as Array<{
         tree: string;
         elements: Array<{ name: string }>;
@@ -530,7 +530,7 @@ describe("browser tools", () => {
       expect(JSON.stringify(elsewhere)).toMatch(
         /This login is saved for https:\/\/other.example.test/,
       );
-      expect(chosen()).toBe("v1");
+      expect(await chosen()).toBe("v1");
       const locked = (await snapshot()).elements.find((el) => el.name.includes("Locked"))!.ref;
       const onLocked = await browserActFromTool(
         browser,
@@ -1207,19 +1207,14 @@ describe("browser tools and purchase approval", () => {
       { kind: "fill", ref: "e2", text: "x" },
     ]);
   });
-  it("lets a card for a page that could not be checked cover each click, bound to no site", async () => {
+  it("marks no click for an approval that names none, as an older release's unchecked card did", async () => {
     const unchecked = { steps: [], site: "", label: "", amount: "" };
-    const marked = { approved: true, site: "", label: "", amount: "", total: "" };
     expect(
       await actWith(
         { actions: [click("e1"), { kind: "fill", ref: "e2", text: "x" }, click("e3")] },
         unchecked,
       ),
-    ).toEqual([
-      { kind: "click", ref: "e1", ...marked },
-      { kind: "fill", ref: "e2", text: "x" },
-      { kind: "click", ref: "e3", ...marked },
-    ]);
+    ).toEqual([click("e1"), { kind: "fill", ref: "e2", text: "x" }, click("e3")]);
   });
 });
 

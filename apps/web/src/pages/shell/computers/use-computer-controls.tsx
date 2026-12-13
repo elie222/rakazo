@@ -1,12 +1,15 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import { useTimeout } from "@rakazo/chat-ui/hooks";
 import type { Bot, ComputerReleaseReason, Me, Run, ThreadSnapshot } from "@rakazo/contracts";
-import { isComputerAllowanceUsed } from "@rakazo/contracts";
+import { COMPUTER_BUSY_ERROR, isComputerAllowanceUsed } from "@rakazo/contracts";
 import {
   COMPUTER_CONTROL_HEARTBEAT_MS,
   COMPUTER_HEARTBEAT_MS,
+  errorCode,
   isRetryableError,
+  newClientId,
 } from "@rakazo/core";
+import { bestEffort } from "@rakazo/logging/best-effort";
 import { Button, Spinner } from "@rakazo/ui-web";
 import type { RefObject } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -40,6 +43,7 @@ export function useComputerControls({
   refreshThread,
   refreshGroupThread,
   onUpgrade,
+  onSendError,
 }: {
   rpc: ReturnType<typeof createSpaceRpc>;
   state: ComputerState;
@@ -58,6 +62,7 @@ export function useComputerControls({
   ) => Promise<ThreadSnapshot>;
   refreshGroupThread: (groupId: string) => Promise<ThreadSnapshot>;
   onUpgrade: () => void;
+  onSendError: (message: string) => void;
 }) {
   const { t } = useLingui();
   const {
@@ -112,17 +117,16 @@ export function useComputerControls({
     setScreenLoadError(null);
   }, [computerBot?.id, screenUrl]);
   const computerBootEpoch = useRef(0);
+  const [refusedBootBotId, setRefusedBootBotId] = useState<string | null>(null);
   const controlRequests = useRef(new Set<string>());
 
   async function bootComputer({
     botId: targetBotId,
     takeControl,
-    showProgress,
     force = false,
   }: {
     botId: string;
     takeControl: boolean;
-    showProgress: boolean;
     force?: boolean;
   }) {
     if (takeControl && controlRequests.current.has(targetBotId)) return;
@@ -137,9 +141,11 @@ export function useComputerControls({
     const targetComputer = computer?.botId === targetBotId ? computer : (cached?.computer ?? null);
     const targetScreen = computer?.botId === targetBotId ? screenUrl : (cached?.screenUrl ?? null);
     const needsBoot = force || targetComputer?.state !== "running" || !targetScreen;
-    if (showProgress && needsBoot) setBootingBotId(targetBotId);
+    if (needsBoot) setBootingBotId(targetBotId);
     setComputerError(null);
     setComputerErrorFromScreen(false);
+    setRefusedBootBotId(null);
+    let starting = needsBoot;
     try {
       if (needsBoot) {
         const status = await bootComputerOnce(bootsInFlight.current, targetBotId, () =>
@@ -150,7 +156,9 @@ export function useComputerControls({
           commitComputer(status);
           cacheComputerFor(targetBotId, { computer: status });
         }
+        if (!takeControl) setBootingBotId(null);
       }
+      starting = false;
       if (takeControl) {
         expectOwnControlEvent(targetBotId, "computer.takeover.granted");
         const { leaseId } = await rpc.computer
@@ -167,6 +175,15 @@ export function useComputerControls({
         : refreshComputerFor(targetBotId));
     } catch (error) {
       if (!stillThisBoot() || !stillThisBot()) return;
+      if (starting && errorCode(error) === COMPUTER_BUSY_ERROR) {
+        // Another run holds it: the fresh status names the bot instead of a failed boot.
+        await bestEffort("read busy computer status", refreshComputerFor(targetBotId, false));
+        if (!stillThisBoot() || !stillThisBot()) return;
+        if (computerRef.current?.busyBotName) {
+          setRefusedBootBotId(targetBotId);
+          throw error;
+        }
+      }
       setComputerError(
         errorText(error, takeControl ? t`Could not take control` : t`Computer failed to boot`),
       );
@@ -202,6 +219,36 @@ export function useComputerControls({
     if (readScreen) await refreshComputerScreen(targetBotId);
   }
 
+  const [cleaningUpDisk, setCleaningUpDisk] = useState(false);
+  function dismissDiskWarning(targetBotId: string) {
+    const current = computerRef.current;
+    if (current?.botId === targetBotId) commitComputer({ ...current, diskFullPercent: undefined });
+    const cached = computerCacheRef.current.get(targetBotId)?.computer;
+    if (cached)
+      cacheComputerFor(targetBotId, { computer: { ...cached, diskFullPercent: undefined } });
+    return bestEffort(
+      "dismiss computer disk warning",
+      rpc.computer.dismissDiskWarning({ botId: targetBotId }),
+    );
+  }
+  /** Asks the bot to free up its computer's disk, then lets the warning go. */
+  function cleanUpDisk(targetBotId: string) {
+    setCleaningUpDisk(true);
+    void rpc.threads
+      .send({
+        botId: targetBotId,
+        clientNonce: newClientId(),
+        text: t`Your computer's disk is nearly full. Free up space by removing build output and caches you no longer need.`,
+      })
+      .then(async () => {
+        // The refresh must read the dismissal, or it would paint the warning again.
+        await dismissDiskWarning(targetBotId);
+        void refreshThread(targetBotId);
+      })
+      .catch((error: unknown) => onSendError(errorText(error)))
+      .finally(() => setCleaningUpDisk(false));
+  }
+
   useEffect(() => {
     setComputerOpen(false);
     setComputerError(null);
@@ -209,10 +256,22 @@ export function useComputerControls({
     setComputerBotId(active?.id);
   }, [active?.id]);
 
+  // Showing the bot panel reads a running computer's screen; it never wakes one.
+  const panelScreenBotId =
+    panel === "settings" && !computerOpen && computer?.state === "running" && !screenUrl
+      ? computer.botId
+      : undefined;
+  useEffect(() => {
+    if (!panelScreenBotId || activeBotId.current !== panelScreenBotId) return;
+    if (screenAwaitsRetry.current) return;
+    void refreshComputerScreen(panelScreenBotId).catch(() => undefined);
+  }, [panelScreenBotId]);
+
   useEffect(() => {
     if (!computer?.busyBotName) {
       setComputerError(null);
       setComputerErrorFromScreen(false);
+      setRefusedBootBotId(null);
     }
   }, [computer?.busyBotName]);
 
@@ -228,14 +287,20 @@ export function useComputerControls({
     void bootComputer({
       botId,
       takeControl: false,
-      showProgress: true,
       force: true,
     }).catch(() => undefined);
   }, [computerBlockedByRun]);
 
-  useEventListener(computerOpen ? window : null, "keydown", (event) => {
-    if (event.key === "Escape" && !event.isComposing && event.keyCode !== 229)
+  useEventListener(computerOpen ? document : null, "keydown", (event) => {
+    if (
+      event.key === "Escape" &&
+      !event.defaultPrevented &&
+      !event.isComposing &&
+      event.keyCode !== 229
+    ) {
+      event.preventDefault();
       setComputerOpen(false);
+    }
   });
 
   const hasControl = userHoldsComputerControl(computer, computerBot?.id);
@@ -305,11 +370,12 @@ export function useComputerControls({
     if (computer?.botId !== id) {
       setScreenUrlLoadedBotId(null);
       commitComputer(targetComputer);
-      setScreenUrl(targetScreen);
+      setScreenUrl(targetScreen, id);
     }
     // Reopening during a boot shows it; a second boot would be refused as busy.
     const bootInFlight = bootsInFlight.current.has(id) || targetComputer?.state === "booting";
     setComputerOpen(true);
+    computerOpenRef.current = true;
     computerVisible.current = true;
     if (bootInFlight && !takeControl) {
       // An external boot may have finished since this snapshot was cached.
@@ -321,7 +387,6 @@ export function useComputerControls({
       await bootComputer({
         botId: id,
         takeControl: needsTakeover,
-        showProgress: needsTakeover || targetComputer?.state !== "running",
         force: targetComputer?.state !== "running",
       });
       return true;
@@ -396,10 +461,13 @@ export function useComputerControls({
   );
 
   const embeddedScreenUrl = embeddableScreenUrl(screenUrl);
-  const hideScreenLoadError = computerErrorFromScreen && Boolean(embeddedScreenUrl);
+  const running = computer?.state === "running";
+  const frameError = running && !booting ? screenLoadError : null;
+  const hideScreenReadError =
+    computerErrorFromScreen && (!running || booting || Boolean(embeddedScreenUrl));
   const screenFailure =
-    Boolean(screenLoadError) ||
-    Boolean(computerError && !hideScreenLoadError && computerErrorFromScreen) ||
+    Boolean(frameError) ||
+    Boolean(computerError && !hideScreenReadError && computerErrorFromScreen) ||
     screenMissing({
       state: computer?.state,
       runsOnUserMachine: runsOnUserMachine(computer),
@@ -408,9 +476,9 @@ export function useComputerControls({
       embeddedUrl: embeddedScreenUrl,
     });
   const computerFailure =
-    computerError && !hideScreenLoadError
+    computerError && !hideScreenReadError
       ? computerError
-      : (screenLoadError ??
+      : (frameError ??
         (screenFailure
           ? t`Could not connect to the computer screen`
           : !booting && computer?.state === "error"
@@ -418,6 +486,8 @@ export function useComputerControls({
             : null));
   // Retrying cannot help once the hours are spent; only a plan change can.
   const allowanceUsed = computer?.state !== "running" && isComputerAllowanceUsed(computerFailure);
+  const busyBotName =
+    !running && refusedBootBotId === computer?.botId ? computer?.busyBotName : null;
   const computerScreenError = computerFailure ? (
     <div role="alert" className="flex flex-col items-center gap-3 px-6 text-center text-body">
       {screenFailure ? (
@@ -445,20 +515,20 @@ export function useComputerControls({
             if (computer?.state === "running") {
               setComputerError(null);
               setComputerErrorFromScreen(false);
-              // The screen is read only while its window is open, so a retry from the panel opens it.
-              setComputerOpen(true);
-              computerVisible.current = true;
               void refreshComputerScreen(computerBot.id);
             } else
               void bootComputer({
                 botId: computerBot.id,
                 takeControl: false,
-                showProgress: true,
                 force: true,
               }).catch(() => undefined);
           }}
         >
-          <Trans>Retry screen</Trans>
+          {computer?.state === "running" ? (
+            <Trans>Reconnect</Trans>
+          ) : (
+            <Trans>Restart computer</Trans>
+          )}
         </Button>
       )}
       {computerBot &&
@@ -475,6 +545,10 @@ export function useComputerControls({
         />
       ) : null}
     </div>
+  ) : busyBotName ? (
+    <p role="status" className="px-6 text-center text-body text-muted-foreground">
+      {t`${busyBotName} is using it`}
+    </p>
   ) : null;
   // Booting shows inline with the screen's own Close; leaving it lets the boot finish.
   const computerBooting =
@@ -496,6 +570,33 @@ export function useComputerControls({
     !computerPreviewScreen &&
     !computerScreenError &&
     showComputerRecoveryHint;
+  /** The screen as both the bot panel and the full-screen computer show it. */
+  const screenProps = {
+    computer,
+    booting,
+    embeddedScreenUrl,
+    screenFrameKey: state.screenFrameKey,
+    heldScreen: state.heldScreen,
+    screenFrameRef: state.setScreenFrame,
+    computerScreenError,
+    computerBooting,
+  };
+  /** The bot panel's computer for `bot`, apart from settings and recovery, which the shell owns. */
+  function panelProps(bot: Bot) {
+    return {
+      ...screenProps,
+      bot,
+      computerOpen,
+      embeddedScreenUrl: panel === "settings" ? embeddedScreenUrl : null,
+      showingRecoveryHint,
+      showComputerRecoveryHint,
+      onRecoveryDismissed: releaseComputerRecovery,
+      onOpen: () => void openComputer(),
+      cleaningUpDisk,
+      onCleanUpDisk: () => cleanUpDisk(bot.id),
+      onDismissDiskWarning: () => void dismissDiskWarning(bot.id),
+    };
+  }
 
   return {
     computerBot,
@@ -512,5 +613,7 @@ export function useComputerControls({
     hasControl,
     computerScreenError,
     computerBooting,
+    screenProps,
+    panelProps,
   };
 }

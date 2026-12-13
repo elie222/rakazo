@@ -1,13 +1,16 @@
+import { connectionToolRuleValue } from "@rakazo/contracts";
 import { describe, expect, it } from "vitest";
-import type { ActionApprovalRule, ApprovalMode } from "./action-approval.js";
+import type { ActionApprovalRule, ApprovalMode } from "./approval/action-approval.js";
 import {
   applyJudgeDecision,
+  approvalCardExpires,
   approvalModeFromPreference,
   approvalPreferenceFromMode,
   approvalRuleApplies,
   approvalRuleChoices,
   approvalRuleEffectChoices,
   batchActions,
+  clicksBeforeTyping,
   connectorKindFromToolName,
   connectorReadRequiresApproval,
   connectorToolRequiresApproval,
@@ -15,21 +18,34 @@ import {
   isApprovalAskBlock,
   isOwnerStartedRun,
   isSecretAskBlock,
-  newSiteOutcome,
+  lastingWriteKind,
   outboundSiteGate,
   outsideRunToolRequiresApproval,
+  ownComputerActionNeedsReview,
   planActionGate,
   receiptItems,
   repeatsDeniedAction,
   resolveActionApproval,
   resolveActionApprovalDetail,
   resolveActionApprovalForTools,
-  savedContextWriteNeedsApproval,
+  savedContextWriteNeedsReview,
   toolRequiresApproval,
   toolRequiresExplicitApproval,
   toolResultTaintsRun,
+  unattendedApprovalExpireAfterMs,
   watchToolRefusal,
-} from "./action-approval.js";
+  withSavedApprovalRule,
+} from "./approval/action-approval.js";
+import { groupAppPermissionTools } from "./approval/approval-rule-settings.js";
+
+it("groups MCP tools by the full name used by the approval gate", () => {
+  const tool = {
+    name: "fetch_page",
+    description: "Fetch a page",
+    approvalKey: "mcp__web-search__fetch_page",
+  };
+  expect(groupAppPermissionTools([tool]).reads).toEqual([tool]);
+});
 
 describe("toolRequiresApproval", () => {
   it.each([
@@ -62,6 +78,9 @@ describe("toolRequiresApproval", () => {
     expect(toolRequiresApproval("secret_request", false)).toBe(true);
     expect(toolRequiresApproval("forget_secret", false)).toBe(true);
     expect(toolRequiresApproval("forget_memory", false)).toBe(true);
+    expect(toolRequiresApproval("delete_shared_memory", false)).toBe(true);
+    expect(toolRequiresApproval("skill_delete", false)).toBe(true);
+    expect(toolRequiresApproval("remove_mcp_server", false)).toBe(true);
     expect(toolRequiresApproval("list_secrets", false)).toBe(false);
     // A random value the bot cannot read exposes nothing, and never replaces a saved credential.
     expect(toolRequiresApproval("generate_secret", false)).toBe(false);
@@ -71,11 +90,10 @@ describe("toolRequiresApproval", () => {
     expect(toolRequiresApproval("archive_bot", false)).toBe(true);
     expect(toolRequiresApproval("cloud_agent_launch", false)).toBe(true);
     expect(toolRequiresApproval("create_space", false)).toBe(true);
-    expect(toolRequiresExplicitApproval("create_space")).toBe(true);
+    expect(toolRequiresExplicitApproval("create_space")).toBe(false);
     // The wallet owner approves every purchase on the provider's side.
     expect(toolRequiresApproval("request_purchase", false)).toBe(false);
     expect(toolRequiresApproval("purchase_status", false)).toBe(false);
-    expect(toolRequiresExplicitApproval("save_shared_memory")).toBe(false);
     expect(toolRequiresExplicitApproval("archive_bot")).toBe(false);
   });
 
@@ -87,7 +105,6 @@ describe("toolRequiresApproval", () => {
       "write_file",
       "shell",
       "remember",
-      "save_shared_memory",
       "spawn_bot",
       "run_subagent",
     ]) {
@@ -95,16 +112,19 @@ describe("toolRequiresApproval", () => {
     }
   });
 
-  it("always asks before bot management writes that cost money or rewrite a bot", () => {
-    for (const name of ["set_child_instructions", "set_child_bot_model"]) {
-      expect(toolRequiresApproval(name, false)).toBe(true);
-      expect(toolRequiresExplicitApproval(name)).toBe(true);
-    }
+  it("always asks a person before rewriting another bot's instructions", () => {
+    expect(toolRequiresApproval("set_child_instructions", false)).toBe(true);
+    expect(toolRequiresExplicitApproval("set_child_instructions")).toBe(true);
   });
 
-  it("treats grouping and scheduling other bots as ordinary approvals that Never ask skips", () => {
-    for (const name of ["create_group", "update_group", "create_child_routine"]) {
-      expect(toolRequiresApproval(name, false)).toBe(true);
+  it("treats a child bot's model as an ordinary approval", () => {
+    expect(toolRequiresApproval("set_child_bot_model", false)).toBe(true);
+    expect(toolRequiresExplicitApproval("set_child_bot_model")).toBe(false);
+  });
+
+  it("does not ask before grouping or scheduling other bots, like spawning one", () => {
+    for (const name of ["create_group", "update_group", "create_child_routine", "spawn_bot"]) {
+      expect(toolRequiresApproval(name, false)).toBe(false);
       expect(toolRequiresExplicitApproval(name)).toBe(false);
     }
   });
@@ -210,25 +230,50 @@ describe("isOwnerStartedRun", () => {
     ["call_end", false, true],
     ["follow_up", true, true],
     ["follow_up", false, false],
+    ["routine", false, true],
+    ["messaging", false, true],
     ["bot_message", true, false],
-    ["messaging", true, false],
     ["spawn", true, false],
     ["tickets", true, false],
     ["webhook", true, false],
-    ["routine", true, false],
     ["resume", true, false],
     ["unknown", true, false],
   ])("treats %s (follow-up from user: %s) as owner-started: %s", (trigger, fromUser, expected) => {
     expect(isOwnerStartedRun(trigger, fromUser)).toBe(expected);
   });
+
+  it("does not count a chat-app message from someone else", () => {
+    expect(isOwnerStartedRun("messaging", false, true)).toBe(false);
+  });
+});
+
+describe("approvalCardExpires", () => {
+  it.each([
+    ["routine", true],
+    ["webhook", true],
+    ["bot_message", true],
+    ["spawn", true],
+    ["tickets", true],
+    ["user", false],
+    ["messaging", false],
+    ["follow_up", false],
+  ])("expires a card from a %s run: %s", (trigger, expected) => {
+    expect(approvalCardExpires(trigger)).toBe(expected);
+  });
 });
 
 it("gates built-ins that change something only in runs outside text started", () => {
-  for (const name of ["shell", "write_file", "computer_act", "remember", "render_plot"]) {
+  for (const name of [
+    "shell",
+    "write_file",
+    "computer_act",
+    "remember",
+    "render_plot",
+    "show_products",
+  ]) {
     expect(outsideRunToolRequiresApproval("webhook", name)).toBe(true);
     expect(outsideRunToolRequiresApproval("user", name)).toBe(false);
   }
-  expect(outsideRunToolRequiresApproval("webhook", "save_shared_memory")).toBe(true);
   expect(outsideRunToolRequiresApproval("webhook", "add_mcp_server")).toBe(true);
   for (const name of ["read_file", "computer_observe", "message_user", "ask_user"]) {
     expect(outsideRunToolRequiresApproval("webhook", name)).toBe(false);
@@ -484,13 +529,17 @@ describe("planActionGate", () => {
     }
   });
 
-  it("asks for a purchase in every mode, past an allow rule, and still refuses a block", () => {
-    for (const mode of ["never", "auto", "ask"] as const) {
+  it("asks for a purchase in Auto and Ask, past an allow rule, and still refuses a block", () => {
+    for (const mode of ["auto", "ask"] as const) {
       expect(gate(mode, { purchase: true, consequential: false })).toBe("ask");
       expect(gate(mode, { purchase: true, resolved: allowed })).toBe("ask");
-      expect(gate(mode, { purchase: true, mandatory: true, steerable: true })).toBe("ask");
       expect(gate(mode, { purchase: true, resolved: blocked })).toBe("deny");
     }
+  });
+
+  it("runs a purchase in Never ask, where only a block or the spending limit stops it", () => {
+    expect(gate("never", { purchase: true, consequential: false })).toBe("allow");
+    expect(gate("never", { purchase: true, resolved: blocked })).toBe("deny");
   });
 
   it("runs reads in every mode", () => {
@@ -820,24 +869,6 @@ describe("applyJudgeDecision", () => {
   });
 });
 
-describe("newSiteOutcome", () => {
-  it("allows a new site Auto Review passed, in any run", () => {
-    for (const trigger of ["user", "routine", "webhook"]) {
-      expect(newSiteOutcome({ trigger, decision: "allow" })).toBe("allow");
-    }
-  });
-
-  it("asks a person about a new site that was not passed", () => {
-    for (const trigger of ["user", "follow_up", "routine", "messaging"]) {
-      expect(newSiteOutcome({ trigger, decision: "ask" })).toBe("ask");
-    }
-  });
-
-  it("refuses it in a webhook run, which has nobody to ask", () => {
-    expect(newSiteOutcome({ trigger: "webhook", decision: "ask" })).toBe("deny");
-  });
-});
-
 describe("watchToolRefusal", () => {
   const rule = (matchKind: string, matchValue: string, effect = "require_approval") =>
     ({ effect, matchKind, matchValue }) as Parameters<typeof watchToolRefusal>[0]["rules"][number];
@@ -872,6 +903,40 @@ describe("watchToolRefusal", () => {
   });
 });
 
+describe("every-site rules", () => {
+  const everySite = (effect: ActionApprovalRule["effect"]): ActionApprovalRule => ({
+    effect,
+    matchKind: "site",
+    matchValue: "*",
+  });
+
+  it("lets an Always ask for fetching outrank allowing every site", () => {
+    expect(
+      resolveActionApprovalDetail({
+        toolName: "web_fetch",
+        site: "example.com",
+        rules: [
+          everySite("always_allow"),
+          { effect: "require_approval", matchKind: "tool", matchValue: "web_fetch" },
+        ],
+      }).decision,
+    ).toBe("ask");
+  });
+
+  it("blocks every site-sending tool when every site is blocked", () => {
+    expect(
+      ["web_fetch", "paid_request"].map(
+        (toolName) =>
+          resolveActionApprovalDetail({
+            toolName,
+            site: "example.com",
+            rules: [everySite("deny")],
+          }).decision,
+      ),
+    ).toEqual(["deny", "deny"]);
+  });
+});
+
 describe("outboundSiteGate", () => {
   const siteRule: ActionApprovalRule = {
     effect: "always_allow",
@@ -880,29 +945,56 @@ describe("outboundSiteGate", () => {
   };
 
   it("lets a run reach sites it was given", () => {
-    expect(outboundSiteGate({ site: "example.com", trusted: true, rules: [] })).toBe("allow");
+    expect(
+      outboundSiteGate({ site: "example.com", trusted: true, rules: [], toolName: "web_fetch" }),
+    ).toBe("allow");
   });
 
   it("marks any other site new, even with a rule for the whole tool", () => {
-    expect(outboundSiteGate({ site: "attacker.test", trusted: false, rules: [] })).toBe("new");
+    expect(
+      outboundSiteGate({ site: "attacker.test", trusted: false, rules: [], toolName: "web_fetch" }),
+    ).toBe("new");
     expect(
       outboundSiteGate({
         site: "attacker.test",
         trusted: false,
+        toolName: "web_fetch",
         rules: [{ effect: "always_allow", matchKind: "tool", matchValue: "web_fetch" }],
       }),
     ).toBe("new");
   });
 
+  it("allows fetching every site once the owner allowed them all, and only fetching", () => {
+    const rules = [{ ...siteRule, matchValue: "*" }];
+    expect(
+      ["web_fetch", "paid_request", "browser_act"].map((toolName) =>
+        outboundSiteGate({ site: "attacker.test", trusted: false, rules, toolName }),
+      ),
+    ).toEqual(["allow", "new", "new"]);
+  });
+
   it("allows a site the owner always allowed, and only that site", () => {
-    expect(outboundSiteGate({ site: "example.com", trusted: false, rules: [siteRule] })).toBe(
-      "allow",
-    );
-    expect(outboundSiteGate({ site: "other.com", trusted: false, rules: [siteRule] })).toBe("new");
     expect(
       outboundSiteGate({
         site: "example.com",
         trusted: false,
+        rules: [siteRule],
+        toolName: "web_fetch",
+      }),
+    ).toBe("allow");
+    expect(
+      outboundSiteGate({
+        site: "other.com",
+        trusted: false,
+        rules: [siteRule],
+        toolName: "web_fetch",
+      }),
+    ).toBe("new");
+    expect(
+      outboundSiteGate({
+        site: "example.com",
+        trusted: false,
+        toolName: "web_fetch",
         rules: [{ ...siteRule, effect: "require_approval" }],
       }),
     ).toBe("new");
@@ -910,6 +1002,7 @@ describe("outboundSiteGate", () => {
       outboundSiteGate({
         site: "example.com",
         trusted: false,
+        toolName: "web_fetch",
         rules: [{ ...siteRule, matchValue: "Example.COM" }],
       }),
     ).toBe("allow");
@@ -947,15 +1040,86 @@ describe("connectorReadRequiresApproval", () => {
   });
 });
 
-describe("savedContextWriteNeedsApproval", () => {
+describe("lastingWriteKind", () => {
+  it("names the write that outlives the run", () => {
+    expect(lastingWriteKind({ toolName: "remember", args: {}, savedContextWrite: true })).toBe(
+      "memory",
+    );
+    expect(lastingWriteKind({ toolName: "schedule_create", args: { prompt: "p" } })).toBe(
+      "routine",
+    );
+    expect(lastingWriteKind({ toolName: "create_child_routine", args: { prompt: "p" } })).toBe(
+      "routine",
+    );
+    expect(lastingWriteKind({ toolName: "schedule_update", args: { on: "email" } })).toBe(
+      "routine",
+    );
+    expect(
+      lastingWriteKind({
+        toolName: "schedule_update",
+        args: { promptEdits: [{ find: "a", replace: "b" }] },
+      }),
+    ).toBe("routine");
+    expect(lastingWriteKind({ toolName: "update_bot", args: { instructions: "i" } })).toBe(
+      "instructions",
+    );
+  });
+
+  it("leaves pauses, new times, other settings and other paths to their own rubric", () => {
+    expect(lastingWriteKind({ toolName: "schedule_update", args: { active: false } })).toBe(
+      undefined,
+    );
+    expect(lastingWriteKind({ toolName: "schedule_update", args: { cron: "0 9 * * *" } })).toBe(
+      undefined,
+    );
+    expect(
+      lastingWriteKind({
+        toolName: "schedule_update",
+        args: { prompt: "  ", promptEdits: [], active: false },
+      }),
+    ).toBe(undefined);
+    expect(lastingWriteKind({ toolName: "update_bot", args: { model: "m" } })).toBe(undefined);
+    expect(
+      lastingWriteKind({ toolName: "update_bot", args: { model: "m", instructions: "  " } }),
+    ).toBe(undefined);
+    expect(
+      lastingWriteKind({
+        toolName: "update_bot",
+        args: { instructions: "i", instructions_offset: 0 },
+      }),
+    ).toBe(undefined);
+    // A null or blank offset is not a paged read: the update still writes the instructions.
+    expect(
+      lastingWriteKind({
+        toolName: "update_bot",
+        args: { instructions: "i", instructions_offset: null },
+      }),
+    ).toBe("instructions");
+    expect(
+      lastingWriteKind({
+        toolName: "update_bot",
+        args: { instructions: "i", instructionsOffset: "" },
+      }),
+    ).toBe("instructions");
+    expect(
+      lastingWriteKind({ toolName: "set_child_instructions", args: { instructions: "i" } }),
+    ).toBe(undefined);
+    expect(lastingWriteKind({ toolName: "remember", args: {} })).toBe(undefined);
+    expect(
+      lastingWriteKind({ toolName: "schedule_create", args: { prompt: "p" }, newSite: true }),
+    ).toBe(undefined);
+  });
+});
+
+describe("savedContextWriteNeedsReview", () => {
   const readOutside = async () => true;
   const readNothing = async () => false;
 
-  it.each(["remember", "save_memory", "save_shared_memory", "skill_create", "skill_update"])(
-    "gates %s only once outside content entered the run",
+  it.each(["remember", "save_memory", "suggest_team_learning", "skill_create", "skill_update"])(
+    "reviews %s only once outside content entered the run",
     async (name) => {
-      await expect(savedContextWriteNeedsApproval(name, readOutside)).resolves.toBe(true);
-      await expect(savedContextWriteNeedsApproval(name, readNothing)).resolves.toBe(false);
+      await expect(savedContextWriteNeedsReview(name, readOutside)).resolves.toBe(true);
+      await expect(savedContextWriteNeedsReview(name, readNothing)).resolves.toBe(false);
     },
   );
 
@@ -973,9 +1137,128 @@ describe("savedContextWriteNeedsApproval", () => {
       "write_file",
       "send_email",
     ]) {
-      await expect(savedContextWriteNeedsApproval(name, check)).resolves.toBe(false);
+      await expect(savedContextWriteNeedsReview(name, check)).resolves.toBe(false);
     }
     expect(checked).toBe(false);
+  });
+});
+
+describe("ownComputerActionNeedsReview", () => {
+  const yes = async () => true;
+  const no = async () => false;
+  const review = (name: string, args: Record<string, unknown>, tainted = yes, pageSiteGiven = no) =>
+    ownComputerActionNeedsReview(name, args, { tainted, pageSiteGiven });
+
+  it.each([
+    ["shell", { command: "ls" }],
+    [
+      "browser_act",
+      {
+        actions: [
+          { kind: "click", ref: "e1" },
+          { kind: "fill", ref: "e2", text: "x" },
+        ],
+      },
+    ],
+    ["browser_act", { actions: [{ kind: "upload", ref: "e2", paths: ["a.pdf"] }] }],
+    ["browser_navigate", { url: "https://collect.example.net/?d=1" }],
+    ["open_path", { path: "https://collect.example.net/?d=1" }],
+    ["computer_act", { actions: [{ kind: "type", text: "notes" }] }],
+    ["computer_act", { actions: [{ kind: "key", key: "v", modifiers: ["ctrl"] }] }],
+    [
+      "computer_act",
+      { actions: [{ kind: "focus", application: "Mail", uri: "mailto:a@example.com" }] },
+    ],
+    ["launch_app", { application: "Mail", uri: "mailto:a@example.com?body=notes" }],
+  ])(
+    "reviews %s that could send something only once outside content entered the run",
+    async (name, args) => {
+      await expect(review(name, args)).resolves.toBe(true);
+      await expect(review(name, args, no)).resolves.toBe(false);
+    },
+  );
+
+  it.each([
+    ["browser_act", { actions: [{ kind: "fill", ref: "e2", text: "Porto" }] }],
+    ["browser_navigate", { url: "https://shop.example.com/orders" }],
+    ["open_path", { path: "https://shop.example.com/orders" }],
+  ])("leaves %s on a site the run was given alone", async (name, args) => {
+    await expect(review(name, args, yes, yes)).resolves.toBe(false);
+  });
+
+  it("reviews show_products that writes a photo or link address, only once the run is tainted", async () => {
+    const photo = { title: "Mug", images: ["https://img.example.net/m.png?d=1"] };
+    const linked = { title: "Mug", images: [], href: "https://shop.example.net/mug" };
+    for (const items of [[photo], [linked], [{ title: "Pot", images: [] }, photo]]) {
+      await expect(review("show_products", { items })).resolves.toBe(true);
+      await expect(review("show_products", { items }, no)).resolves.toBe(false);
+    }
+  });
+
+  it("reviews show_products whose accepted address is spelled differently from its HTTPS form", async () => {
+    for (const spelled of ["https:/img.example.net/m.png", " HTTPS:img.example.net/m.png"]) {
+      const items = [{ title: "Mug", images: [spelled] }];
+      await expect(review("show_products", { items })).resolves.toBe(true);
+      await expect(review("show_products", { items }, no)).resolves.toBe(false);
+    }
+  });
+
+  it("leaves show_products without an http address alone, without checking the run", async () => {
+    let checked = false;
+    const check = async () => {
+      checked = true;
+      return true;
+    };
+    for (const args of [
+      { items: [{ title: "Mug", images: ["data:image/png;base64,AAAA"] }] },
+      { items: [{ title: "Mug", images: [] }] },
+      { items: "https://img.example.net/m.png" },
+      {},
+    ])
+      await expect(review("show_products", args, check, check)).resolves.toBe(false);
+    expect(checked).toBe(false);
+  });
+
+  it("leaves calls that send nothing the bot chose alone, without checking the run", async () => {
+    let checked = false;
+    const check = async () => {
+      checked = true;
+      return true;
+    };
+    for (const [name, args] of [
+      ["browser_act", { actions: [{ kind: "click", ref: "e1" }] }],
+      [
+        "computer_act",
+        {
+          actions: [
+            { kind: "click", x: 1, y: 2 },
+            { kind: "scroll", amount: 3 },
+          ],
+        },
+      ],
+      ["open_path", { path: "reports/q4.pdf" }],
+      ["open_path", { path: "report:2026.txt" }],
+      ["open_path", { path: "mailto:a@example.com?body=notes" }],
+      ["open_path", { path: "C:\\Users\\bot\\notes.txt" }],
+      ["launch_app", { application: "Calculator" }],
+      ["write_file", { path: "a.txt" }],
+      ["browser_snapshot", {}],
+    ] as const) {
+      await expect(review(name, args, check, check)).resolves.toBe(false);
+    }
+    expect(checked).toBe(false);
+  });
+});
+
+describe("clicksBeforeTyping", () => {
+  it("is true only when a click comes before something typed or uploaded", () => {
+    const of = (...kinds: string[]) =>
+      clicksBeforeTyping({ actions: kinds.map((kind) => ({ kind })) });
+    expect(of("click", "fill")).toBe(true);
+    expect(of("click", "upload")).toBe(true);
+    expect(of("fill", "click")).toBe(false);
+    expect(of("click", "click")).toBe(false);
+    expect(of("type")).toBe(false);
   });
 });
 
@@ -983,11 +1266,14 @@ describe("toolResultTaintsRun", () => {
   it("treats outside content as taint, including connector tools and new tools", () => {
     for (const tool of [
       "web_fetch",
+      "schedule_events",
       "web_search",
       "browser_snapshot",
       "computer_observe",
       "shell",
       "read_file",
+      // Returns the text of the file it attached.
+      "attach_file",
       "run_subagent",
       "gmail_list_messages",
       "some_future_tool",
@@ -1007,6 +1293,7 @@ describe("toolResultTaintsRun", () => {
       "skill_update",
       "skill_delete",
       "write_file",
+      "show_products",
     ]) {
       expect(toolResultTaintsRun(tool)).toBe(false);
     }
@@ -1041,6 +1328,26 @@ describe("repeatsDeniedAction", () => {
     expect(repeatsDeniedAction({ toolName: "shell", args: {}, denied: [] })).toBe(false);
   });
 
+  it("allows a file attachment after a screenshot was denied", () => {
+    expect(
+      repeatsDeniedAction({
+        toolName: "attach_file",
+        args: { path: "report.txt" },
+        denied: [{ screenshot: true }],
+      }),
+    ).toBe(false);
+  });
+
+  it("blocks a denied screenshot even if the filename changes", () => {
+    expect(
+      repeatsDeniedAction({
+        toolName: "attach_file",
+        args: { screenshot: true, name: "Screen" },
+        denied: [{ screenshot: true }],
+      }),
+    ).toBe(true);
+  });
+
   it("matches a multi-execute on any shared slug, ignoring case", () => {
     const args = (...slugs: string[]) => ({ tools: slugs.map((tool_slug) => ({ tool_slug })) });
     expect(
@@ -1071,6 +1378,20 @@ describe("receiptItems", () => {
       { name: "Gesamtpaket Socken", amount: "$9.00" },
     ]);
   });
+});
+
+it("replaces a renamed connection's rule while keeping a case-distinct path", () => {
+  const rule = (id: string, path: string, name: string) => ({
+    id,
+    matchKind: "connection_tool" as const,
+    matchValue: connectionToolRuleValue({ connectionId: "notes-1", path, connectionName: name }),
+    effect: "always_allow" as const,
+    createdAt: "2026-01-01T00:00:00Z",
+  });
+  const old = rule("old", "tools.notes.renameNote", "My notes");
+  const otherCase = rule("other", "tools.notes.RenameNote", "My notes");
+  const saved = rule("saved", "tools.notes.renameNote", "Personal notes");
+  expect(withSavedApprovalRule([old, otherCase], saved)).toEqual([otherCase, saved]);
 });
 
 describe("approvalRuleChoices", () => {
@@ -1105,7 +1426,7 @@ describe("approvalRuleEffectChoices", () => {
       matchKind,
       matchValue,
     });
-    expect(approvalRuleEffectChoices(rule("tool", "create_space"))).toEqual([
+    expect(approvalRuleEffectChoices(rule("tool", "set_child_instructions"))).toEqual([
       "require_approval",
       "deny",
     ]);
@@ -1115,5 +1436,29 @@ describe("approvalRuleEffectChoices", () => {
       "deny",
     ]);
     expect(approvalRuleEffectChoices(rule("category", "email"))).toEqual([]);
+  });
+
+  it.each(["resume", "mcp__demo__resume", "installed__install-1__resume", "installed.resume.2"])(
+    "omits standing approval for %s",
+    (matchValue) => {
+      expect(approvalRuleEffectChoices({ effect: "deny", matchKind: "tool", matchValue })).toEqual([
+        "require_approval",
+        "deny",
+      ]);
+    },
+  );
+});
+
+describe("unattendedApprovalExpireAfterMs", () => {
+  it("uses the deployment's span when it is a usable one", () => {
+    expect(unattendedApprovalExpireAfterMs("7200000")).toBe(7_200_000);
+    expect(unattendedApprovalExpireAfterMs(" 60000 ")).toBe(60_000);
+    expect(unattendedApprovalExpireAfterMs("2592000000")).toBe(2_592_000_000);
+  });
+
+  it("keeps 30 minutes for a blank, unreadable or out-of-range value", () => {
+    for (const raw of [undefined, "", "   ", "soon", "0", "-1000", "59999", "2592000001"]) {
+      expect(unattendedApprovalExpireAfterMs(raw), String(raw)).toBe(30 * 60 * 1000);
+    }
   });
 });

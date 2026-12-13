@@ -1,6 +1,5 @@
 // @vitest-environment jsdom
 
-import type { ReactNode } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
@@ -8,10 +7,6 @@ import { PageView } from "./PageView";
 
 const frame = vi.hoisted(() => ({ drawn: undefined as (() => void) | undefined }));
 
-vi.mock("@lingui/react/macro", () => ({
-  useLingui: () => ({ i18n: { locale: "en" }, t: String.raw }),
-  Trans: ({ children }: { children: ReactNode }) => children,
-}));
 vi.mock("./PageFrame", () => ({
   PageFrame: ({ onHeight }: { onHeight: () => void }) => {
     frame.drawn = onHeight;
@@ -27,6 +22,7 @@ afterEach(() => {
 
 function mount(props: {
   document: string;
+  title?: string;
   onOpenChange?: (open: boolean) => void;
   compact?: boolean;
   onRename?: (title: string) => void;
@@ -41,7 +37,7 @@ function mount(props: {
           onOpenChange={next.onOpenChange ?? (() => {})}
           compact={next.compact}
           onRename={next.onRename}
-          title="Plan"
+          title={next.title ?? "Plan"}
           document={next.document}
           share={<button type="button">Share</button>}
         />,
@@ -61,6 +57,64 @@ it("waits for an updated page to draw, and offers a retry when it never does", a
   await act(async () => vi.advanceTimersByTime(16_000));
   expect(document.body.textContent).toContain("This page couldn't load");
   await view.unmount();
+});
+
+it("gives a replacement document and a manual retry their own full drawing timeout", async () => {
+  vi.useFakeTimers();
+  const v1 = { document: "<p>v1</p>" };
+  const v2 = { document: "<p>v2</p>" };
+  const view = mount(v1);
+  const advance = (ms: number) => act(async () => vi.advanceTimersByTime(ms));
+  const loading = () => document.querySelector('[data-testid="page-loading"]');
+  const failure = () => document.body.textContent?.includes("This page couldn't load");
+  try {
+    await view.render(v1);
+    await advance(14_000);
+    await view.render(v2);
+    const replacement = document.querySelector("iframe");
+    await advance(1_000);
+    expect(loading()).not.toBeNull();
+    expect(document.querySelector("iframe")).toBe(replacement);
+    expect(failure()).toBe(false);
+
+    await advance(13_999);
+    expect(failure()).toBe(false);
+    await advance(1);
+    expect(failure()).toBe(true);
+    expect(document.querySelector("iframe")).toBeNull();
+
+    const retry = [...document.querySelectorAll("button")].find(
+      (b) => b.textContent === "Try again",
+    );
+    expect(retry).toBeDefined();
+    await act(async () => retry?.click());
+    expect(document.querySelector("iframe")).not.toBeNull();
+    expect(document.querySelector("iframe")).not.toBe(replacement);
+    expect(loading()).not.toBeNull();
+    await advance(14_999);
+    expect(failure()).toBe(false);
+    await advance(1);
+    expect(failure()).toBe(true);
+  } finally {
+    await view.unmount();
+  }
+});
+
+it("does not extend the drawing timeout when a title changes without changing the document", async () => {
+  vi.useFakeTimers();
+  const props = { document: "<p>v1</p>" };
+  const view = mount(props);
+  try {
+    await view.render(props);
+    await act(async () => vi.advanceTimersByTime(7_000));
+    await view.render({ ...props, title: "Renamed" });
+    await act(async () => vi.advanceTimersByTime(7_999));
+    expect(document.body.textContent).not.toContain("This page couldn't load");
+    await act(async () => vi.advanceTimersByTime(1));
+    expect(document.body.textContent).toContain("This page couldn't load");
+  } finally {
+    await view.unmount();
+  }
 });
 
 it("closes on Escape unless the key landed in a popup", async () => {
@@ -112,10 +166,8 @@ it("starts its top row below the macOS window controls in the desktop app", asyn
   const mac = mount({ document: "<p>v1</p>" });
   await mac.render({ document: "<p>v1</p>" });
   const close = document.querySelector<HTMLElement>('[aria-label="Close page"]')!;
-  expect(close.className).toContain("top-[42px]");
   // 72px traffic-light strip plus the 11px browser inset.
   expect(close.style.left).toBe("83px");
-  expect(document.querySelector(".app-drag")!.className).toContain("h-[70px]");
   await mac.unmount();
   document.body.replaceChildren();
   delete window.rakazoDesktop;
@@ -124,7 +176,6 @@ it("starts its top row below the macOS window controls in the desktop app", asyn
   const browser = mount({ document: "<p>v1</p>" });
   await browser.render({ document: "<p>v1</p>" });
   const browserClose = document.querySelector<HTMLElement>('[aria-label="Close page"]')!;
-  expect(browserClose.className).toContain("top-[6px]");
   expect(browserClose.style.left).toBe("11px");
   await browser.unmount();
 });

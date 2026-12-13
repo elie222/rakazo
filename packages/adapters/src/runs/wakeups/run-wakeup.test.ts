@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import type { BackgroundJobHandlers, JobPublisher } from "@rakazo/adapter-kit";
+import type { BackgroundJobHandlers, JobPublisher, JobQueueOrder } from "@rakazo/adapter-kit";
 import { runContinueJob } from "@rakazo/adapter-kit";
 import { deferred, flush } from "@rakazo/core/test-async";
 import type { PrismaClient } from "@rakazo/db";
@@ -24,8 +24,11 @@ function fixture() {
   const rows = new Map<string, { status: string; wakeAt: Date | null; trigger?: string }>();
   const updateMany = vi.fn(async ({ where, data }) => {
     const row = rows.get(where.id);
-    if (!row || !where.status.in.includes(row.status) || (where.wakeAt === null && row.wakeAt))
-      return { count: 0 };
+    const statusMatches =
+      typeof where.status === "string"
+        ? where.status === row?.status
+        : Boolean(where.status?.in?.includes(row?.status));
+    if (!row || !statusMatches || (where.wakeAt === null && row.wakeAt)) return { count: 0 };
     Object.assign(row, data);
     return { count: 1 };
   });
@@ -58,7 +61,7 @@ function fixture() {
     enqueue: vi.fn(),
     cancel: vi.fn(),
     close: vi.fn(),
-  } as unknown as JobPublisher;
+  } as unknown as JobPublisher & JobQueueOrder;
   const starter = new RunStarter(realtime);
   const publisher = new RunJobPublisher(prisma, background, starter);
   const host = new RunWorkerHost(prisma, realtime, starter, { intervalMs: 100 });

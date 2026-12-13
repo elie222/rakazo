@@ -2,7 +2,11 @@
 
 import { i18n } from "@lingui/core";
 import type { LoginFieldInput } from "@rakazo/contracts";
-import { BLOCKED_ITEM_ANSWER, UNCHOSEN_ITEM_ANSWER } from "@rakazo/contracts";
+import {
+  AGENT_IMPORT_ASK_ACTION_ID,
+  BLOCKED_ITEM_ANSWER,
+  UNCHOSEN_ITEM_ANSWER,
+} from "@rakazo/contracts";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { act } from "react";
@@ -10,12 +14,6 @@ import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-vi.mock("@lingui/react/macro", () => ({
-  Trans: ({ children }: { children: ReactNode }) => children,
-  useLingui: () => ({
-    t: (parts: TemplateStringsArray, ...values: unknown[]) => String.raw(parts, ...values),
-  }),
-}));
 const favicon = vi.hoisted(() => ({ icon: null as string | null, asked: [] as string[] }));
 vi.mock("@rakazo/chat-ui/web", () => ({
   ChatMarkdown: ({ children }: { children: ReactNode }) => <span>{children}</span>,
@@ -143,8 +141,6 @@ it("shows a dismissed secret card as Dismissed, not Saved", async () => {
 
   await render({ ...secretCard, status: "answered", answer: "" });
   expect(container.textContent).toContain("Saved");
-  const card = container.querySelector('[data-testid="secret-ask-card"]')!;
-  expect(card.classList.contains("max-w-xl")).toBe(true);
 });
 
 it("offers Dismiss only on secret cards", async () => {
@@ -152,50 +148,31 @@ it("offers Dismiss only on secret cards", async () => {
   expect(button("Dismiss")).toBeUndefined();
 });
 
-it("puts primary Save before secondary Dismiss at the default button size", async () => {
+it("pairs Dismiss with Save and enables Save once a secret is entered", async () => {
   await render(secretCard);
   expect(
     [...button("Save")!.parentElement!.querySelectorAll("button")].map((item) => item.textContent),
-  ).toEqual(["Save", "Dismiss"]);
-  expect(button("Save")?.classList.contains("bg-primary")).toBe(true);
-  expect(button("Dismiss")?.classList.contains("border-border")).toBe(true);
+  ).toEqual(["Dismiss", "Save"]);
   expect(button("Save")!.disabled).toBe(true);
-  expect(container.querySelector("input")?.classList.contains("w-full")).toBe(true);
-  const card = container.querySelector('[data-testid="secret-ask-card"]')!;
-  expect(card.classList.contains("max-w-xl")).toBe(true);
-  for (const label of ["Save", "Dismiss"]) {
-    expect(button(label)?.classList.contains("h-8")).toBe(true);
-    expect(button(label)?.classList.contains("flex-1")).toBe(false);
-  }
   await type("API key", "example-key");
   expect(button("Save")!.disabled).toBe(false);
 });
 
-it("styles dismissed secrets like denied approvals, apart from the destination", async () => {
-  await render({ ...secretCard, status: "answered", dismissed: true });
-  const dismissed = [...container.querySelectorAll("div")].find(
-    (item) => item.textContent === "Dismissed",
-  )!;
-  expect(dismissed.classList.contains("font-medium")).toBe(true);
-  expect(dismissed.classList.contains("text-muted-foreground")).toBe(true);
-});
-
-it.each([true, false])("gates secret dismissal: %s", async (canDismiss) => {
+it("offers no Dismiss on a secret card the viewer cannot dismiss", async () => {
   await act(async () =>
     root.render(
       <AskCard
         block={{ kind: "ask", text: "Secret", input: "secret", status: "pending" }}
         canAnswer
-        canDismiss={canDismiss}
+        canDismiss={false}
         onAnswer={async () => {}}
         onDismiss={async () => {}}
       />,
     ),
   );
   const labels = [...container.querySelectorAll("button")].map((button) => button.textContent);
-  expect(labels.includes("Dismiss")).toBe(canDismiss);
+  expect(labels.includes("Dismiss")).toBe(false);
   expect(labels.includes("Save")).toBe(true);
-  expect(button("Save")?.classList.contains("h-8")).toBe(true);
 });
 
 it("keeps an accepted secret Save answered without a block update", async () => {
@@ -269,7 +246,7 @@ function dialogButton(name: string) {
 }
 
 async function openEditor() {
-  await act(async () => button("Add")!.click());
+  await act(async () => button("Continue")!.click());
   expect(dialog()).not.toBeNull();
 }
 
@@ -389,17 +366,103 @@ it("keeps an accepted question choice answered until the block updates", async (
   await act(async () => button("AParis")!.click());
 
   expect(onAnswer).toHaveBeenCalledWith("paris");
-  expect(container.textContent).not.toContain("Answered");
-  expect(button("AParis")!.getAttribute("aria-pressed")).toBe("true");
-  expect(button("BLondon")!.disabled).toBe(true);
+  expect(container.querySelector(".sr-only")?.textContent).toBe("Your answer");
+  expect(button("AParisYour answer")!.getAttribute("aria-pressed")).toBe("true");
+  expect(button("BLondon")).toBeUndefined();
   expect(container.querySelector(".text-destructive")).toBeNull();
 
   await render({ ...block, status: "answered", answer: "london" });
-  expect(button("BLondon")!.getAttribute("aria-pressed")).toBe("true");
-  expect(button("AParis")!.hasAttribute("aria-pressed")).toBe(false);
+  expect(button("BLondonYour answer")!.getAttribute("aria-pressed")).toBe("true");
+  expect(button("AParis")).toBeUndefined();
 });
 
-it("dims a closed question's options without a status line", async () => {
+it("opens the agent import from a first bot's opening question instead of answering", async () => {
+  const block: AskBlock = {
+    kind: "ask",
+    text: "Which city?",
+    status: "pending",
+    actions: [
+      { id: "paris", label: "Paris" },
+      { id: AGENT_IMPORT_ASK_ACTION_ID, label: "Move from another assistant" },
+    ],
+  };
+  const onAnswer = vi.fn(async () => undefined);
+  const onOpenAgentImport = vi.fn();
+  const renderCard = (shown: AskBlock, opener?: () => void) =>
+    act(async () =>
+      root.render(
+        <AskCard
+          block={shown}
+          canAnswer
+          canDismiss
+          onAnswer={onAnswer}
+          onDismiss={async () => undefined}
+          onOpenAgentImport={opener}
+        />,
+      ),
+    );
+
+  await renderCard(block, onOpenAgentImport);
+  await act(async () => button("BMove from another assistant")!.click());
+  expect(onOpenAgentImport).toHaveBeenCalledOnce();
+  expect(onAnswer).not.toHaveBeenCalled();
+  expect(container.querySelector("[aria-pressed]")).toBeNull();
+
+  await renderCard({ ...block, status: "answered", answer: "paris" }, onOpenAgentImport);
+  expect(button("BMove from another assistant")).toBeUndefined();
+
+  await renderCard(block);
+  expect(button("BMove from another assistant")).toBeUndefined();
+  expect(button("AParis")).toBeDefined();
+});
+
+it("keeps only the chosen option of an answered question, labelled as the answer", async () => {
+  await render({
+    kind: "ask",
+    text: "Which city?",
+    status: "answered",
+    answer: "london",
+    actions: [
+      { id: "paris", label: "Paris" },
+      { id: "london", label: "London" },
+    ],
+  });
+  expect(container.querySelector(".sr-only")?.textContent).toBe("Your answer");
+  expect(button("AParis")).toBeUndefined();
+  expect(button("BLondonYour answer")!.getAttribute("aria-pressed")).toBe("true");
+});
+
+it("announces an expired question as expired with no option chosen", async () => {
+  await render({
+    kind: "ask",
+    text: "Which city?",
+    status: "answered",
+    expired: true,
+    actions: [
+      { id: "paris", label: "Paris" },
+      { id: "london", label: "London" },
+    ],
+  });
+  expect(container.querySelector(".sr-only")?.textContent).toBe("Expired");
+  expect(button("AParis")!.getAttribute("aria-pressed")).toBe("false");
+  expect(button("BLondon")!.getAttribute("aria-pressed")).toBe("false");
+});
+
+it("leaves an unanswered question's options as plain actions", async () => {
+  await render({
+    kind: "ask",
+    text: "Which city?",
+    status: "pending",
+    actions: [
+      { id: "paris", label: "Paris" },
+      { id: "london", label: "London" },
+    ],
+  });
+  expect(container.querySelector("[aria-pressed]")).toBeNull();
+  expect(container.querySelector(".sr-only")).toBeNull();
+});
+
+it("announces a pending question nobody can answer any more as dismissed", async () => {
   await act(async () =>
     root.render(
       <AskCard
@@ -416,6 +479,7 @@ it("dims a closed question's options without a status line", async () => {
       />,
     ),
   );
+  expect(container.querySelector(".sr-only")?.textContent).toBe("Dismissed");
   expect(button("AParis")!.disabled).toBe(true);
   expect(container.textContent).not.toContain("No longer active");
 });
@@ -432,33 +496,31 @@ it("letters question options and fills them only on hover", async () => {
   });
   const option = button("BLondon")!;
   expect(option.disabled).toBe(false);
-  expect(option.classList.contains("bg-secondary")).toBe(false);
-  expect(option.classList.contains("hover:bg-accent")).toBe(true);
   expect(option.querySelector("[aria-hidden]")?.textContent).toBe("B");
 });
 
-it("sizes approval buttons like the other card buttons", async () => {
+it("says Apply now on the card whose approval replaces a bot's instructions", async () => {
   await render({
     kind: "ask",
     approvalEffectId: "effect-1",
-    text: "Send it?",
+    text: "Replace the instructions of Scout?",
+    detail: "Old length: 0 characters\nNew length: 16 characters\n\nPlan the offsite",
+    detailFormat: "code",
     status: "pending",
     actions: [
-      { id: "allow", label: "Allow once" },
+      { id: "allow", label: "Apply now" },
       { id: "deny", label: "Deny" },
     ],
   });
-  for (const label of ["Allow once", "Deny"]) {
-    expect(button(label)?.classList.contains("min-h-8")).toBe(true);
-    expect(button(label)?.classList.contains("py-3")).toBe(false);
-  }
+  expect(button("Apply now")).toBeTruthy();
+  expect(button("Allow once")).toBeUndefined();
 });
 
 it("offers Always allow only when the approval card does", async () => {
   const card: AskBlock = {
     kind: "ask",
     approvalEffectId: "effect-1",
-    text: "Review before schedule_create",
+    text: "Allow Schedule create?",
     status: "pending",
     actions: [
       { id: "allow", label: "Allow once" },
@@ -489,9 +551,6 @@ it.each(["Allow in this space", "Allow for this chat"])(
     await render({ ...block, detail: "hostname", detailFormat: "code" });
     const detail = container.querySelector('[data-testid="ask-detail"]');
     expect(detail?.textContent).toBe("hostname");
-    // The card is muted, so the command sits on the page background to read as a snippet.
-    expect(detail?.classList.contains("bg-background")).toBe(true);
-    expect(detail?.classList.contains("bg-muted")).toBe(false);
     expect(button("Allow in this space")).toBeTruthy();
     expect(button("Allow once")).toBeUndefined();
     await render({ ...block, status: "answered", answer: "allow" });
@@ -513,9 +572,6 @@ it("shows a question's detail as plain text above its options", async () => {
   });
   const detail = container.querySelector('[data-testid="ask-detail"]')!;
   expect(detail.textContent).toBe("To: ana@example.test\nSubject: Demo\n\nThe draft body.");
-  // Plain text sits on the card like the question, not in a code snippet box.
-  expect(detail.classList.contains("font-sans")).toBe(true);
-  expect(detail.classList.contains("bg-background")).toBe(false);
   expect(button("ASend it")).toBeDefined();
 });
 
@@ -561,7 +617,6 @@ it("gives onboarding choices the same lettered rows as questions", async () => {
   );
   const option = button("AParis")!;
   expect(option.disabled).toBe(false);
-  expect(option.classList.contains("hover:bg-accent")).toBe(true);
   expect(option.querySelector("[aria-hidden]")?.textContent).toBe("A");
 });
 
@@ -597,7 +652,7 @@ it.each([
     expect(container.textContent).not.toContain("No longer active");
 
     await render(true);
-    if (credential.auth.type === "login") expect(button("Add")).toBeDefined();
+    if (credential.auth.type === "login") expect(button("Continue")).toBeDefined();
     else expect(button("Save")).toBeDefined();
   },
 );
@@ -680,7 +735,7 @@ it("dismisses a login card from its form, sending nothing typed", async () => {
   await render(loginCard, onDismiss, onAnswer);
   await openEditor();
   await typeIn(loginInput("PIN"), "1234");
-  await act(async () => dialogButton("Dismiss")!.click());
+  await act(async () => dialogButton("Dismiss request")!.click());
   expect(onDismiss).toHaveBeenCalledTimes(1);
   expect(onAnswer).not.toHaveBeenCalled();
   expect(dialog()).toBeNull();
@@ -805,20 +860,27 @@ it("leaves a typed reply in its message and marks a sent draft", async () => {
   expect(container.textContent).toContain("Sent");
 });
 
-it("dims the options a typed answer did not match", async () => {
-  await render({
-    kind: "ask",
-    text: "Which city?",
-    status: "answered",
-    answer: "Paris",
-    actions: [
-      { id: "berlin", label: "Berlin" },
-      { id: "seoul", label: "Seoul" },
-    ],
-  });
+it("dims every option of a question answered separately in chat", async () => {
+  await render(
+    {
+      kind: "ask",
+      text: "Which city?",
+      status: "answered",
+      answer: "Paris",
+      actions: [
+        { id: "berlin", label: "Berlin" },
+        { id: "seoul", label: "Seoul" },
+      ],
+    },
+    undefined,
+    undefined,
+    true,
+  );
   expect(container.querySelector('[data-testid="ask-answer"]')).toBeNull();
   expect(container.textContent).not.toContain("Paris");
-  expect(container.querySelector("[aria-pressed]")).toBeNull();
+  expect(button("ABerlin")!.getAttribute("aria-pressed")).toBe("false");
+  expect(button("BSeoul")!.getAttribute("aria-pressed")).toBe("false");
+  expect(container.querySelector(".sr-only")?.textContent).toBe("Answered");
 
   await render({
     kind: "ask",
@@ -828,7 +890,43 @@ it("dims the options a typed answer did not match", async () => {
     actions: [{ id: "seoul", label: "Seoul" }],
   });
   expect(container.querySelector('[data-testid="ask-answer"]')).toBeNull();
-  expect(button("ASeoul")!.getAttribute("aria-pressed")).toBe("true");
+  expect(button("ASeoulYour answer")!.getAttribute("aria-pressed")).toBe("true");
+});
+
+it("lets the user submit a custom answer via Something else", async () => {
+  const onAnswer = vi.fn(async () => undefined);
+  await render(
+    {
+      kind: "ask",
+      text: "Which city?",
+      status: "pending",
+      actions: [
+        { id: "berlin", label: "Berlin" },
+        { id: "seoul", label: "Seoul" },
+      ],
+    },
+    undefined,
+    onAnswer,
+  );
+
+  const otherButton = button("CSomething else");
+  expect(otherButton).toBeDefined();
+  await act(async () => otherButton!.click());
+
+  const input = container.querySelector<HTMLInputElement>('input[aria-label="Something else"]');
+  expect(input).not.toBeNull();
+  await act(async () => {
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+    setter?.call(input, "Tokyo");
+    input!.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () => {
+    input!.form!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+  });
+
+  expect(onAnswer).toHaveBeenCalledWith("Tokyo");
+  expect(button("CTokyoYour answer")!.getAttribute("aria-pressed")).toBe("true");
+  expect(button("ABerlin")).toBeUndefined();
 });
 
 it("undoes a settings change from chat while it still holds", async () => {
@@ -1038,17 +1136,120 @@ it("draws a payment's order as a receipt in place of the text detail", async () 
   expect(container.textContent).toContain("Read from the page, not checked");
 });
 
-it("leaves plain questions to the composer and dims the question after answering", async () => {
+it("leaves plain questions to the composer", async () => {
   const block: AskBlock = { kind: "ask", text: "Which city?", status: "pending" };
   await render(block);
   expect(container.querySelectorAll("button")).toHaveLength(0);
   expect(container.querySelector("input")).toBeNull();
-  expect(
-    container.querySelector('[data-testid="question-card"]')?.classList.contains("opacity-50"),
-  ).toBe(false);
   await render({ ...block, status: "answered", answer: "Paris" }, undefined, undefined, true);
-  expect(
-    container.querySelector('[data-testid="question-card"]')?.classList.contains("opacity-50"),
-  ).toBe(true);
   expect(container.textContent).not.toContain("Paris");
+});
+
+it("collapses a settled approval into a disclosure row and reveals its detail on click", async () => {
+  const block: AskBlock = {
+    kind: "ask",
+    approvalEffectId: "effect-1",
+    text: "Fetch github.com?",
+    detail: "https://github.com/pingdotgg/t3code",
+    site: "github.com",
+    status: "answered",
+    answer: "always",
+    actions: [
+      { id: "allow", label: "Allow once" },
+      { id: "always", label: "Always allow github.com" },
+      { id: "deny", label: "Deny" },
+    ],
+  };
+  await render(block);
+  const settled = container.querySelector('[data-testid="settled-approval"]');
+  expect(settled).not.toBeNull();
+  expect(settled?.textContent).toContain("Fetch github.com");
+  expect(settled?.textContent).not.toContain("Fetch github.com?");
+  expect(settled?.textContent).toContain("Always allowed");
+  const trigger = settled?.querySelector("button");
+  expect(trigger).not.toBeNull();
+  expect(container.querySelector('[data-testid="ask-detail"]')).toBeNull();
+
+  await act(async () => trigger!.click());
+  expect(container.querySelector('[data-testid="ask-detail"]')?.textContent).toBe(
+    "https://github.com/pingdotgg/t3code",
+  );
+});
+
+it("discloses extra lines of a multi-line tool detail behind Details", async () => {
+  await render({
+    kind: "ask",
+    approvalEffectId: "effect-2",
+    text: "Request api.github.com?",
+    detail: [
+      "POST https://api.github.com/repos/pingdotgg/t3code/issues",
+      'Headers: {"accept":"application/vnd.github+json"}',
+      'Body: {"title":"Lighter approval card"}',
+    ].join("\n"),
+    site: "api.github.com",
+    status: "pending",
+    actions: [
+      { id: "allow", label: "Allow once" },
+      { id: "always", label: "Always allow api.github.com" },
+      { id: "deny", label: "Deny" },
+    ],
+  });
+  expect(container.textContent).toContain(
+    "POST https://api.github.com/repos/pingdotgg/t3code/issues",
+  );
+  expect(container.textContent).not.toContain("Headers:");
+  const detailsButton = button("Details");
+  expect(detailsButton).toBeDefined();
+
+  await act(async () => detailsButton!.click());
+  expect(container.textContent).toContain('Headers: {"accept":"application/vnd.github+json"}');
+  expect(container.textContent).toContain('Body: {"title":"Lighter approval card"}');
+});
+
+it("keeps non-site and review-reason multiline details visible without collapsing", async () => {
+  await render({
+    kind: "ask",
+    approvalEffectId: "effect-3",
+    text: "Fetch example.test?",
+    detail: "This page asked to send data to another site\nhttps://example.test/collect",
+    site: "example.test",
+    status: "pending",
+    actions: [
+      { id: "allow", label: "Allow once" },
+      { id: "deny", label: "Deny" },
+    ],
+  });
+  expect(button("Details")).toBeUndefined();
+  expect(container.textContent).toContain("https://example.test/collect");
+
+  await render({
+    kind: "ask",
+    approvalEffectId: "effect-4",
+    text: "Allow Gmail send email?",
+    detail: "To: ada@example.test\nSubject: Report",
+    status: "pending",
+    actions: [
+      { id: "allow", label: "Allow once" },
+      { id: "deny", label: "Deny" },
+    ],
+  });
+  expect(button("Details")).toBeUndefined();
+  expect(container.textContent).toContain("Subject: Report");
+});
+
+it("decodes Markdown escapes in settled approval titles", async () => {
+  await render({
+    kind: "ask",
+    approvalEffectId: "effect-5",
+    text: "Use Foo\\_Bar\\*app on your computer?",
+    status: "answered",
+    answer: "allow",
+    actions: [
+      { id: "allow", label: "Allow in this space" },
+      { id: "deny", label: "Deny" },
+    ],
+  });
+  expect(container.querySelector('[data-testid="settled-approval"]')?.textContent).toContain(
+    "Use Foo_Bar*app on your computer",
+  );
 });

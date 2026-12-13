@@ -2,6 +2,8 @@ import { MAX_VOICE_AUDIO_BYTES, VOICE_RESPONSE_TIMEOUT_MS } from "@rakazo/core";
 import type { Deferred } from "@rakazo/core/test-async";
 import { deferred } from "@rakazo/core/test-async";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { canUseDeviceOutput, localVoice } from "./device-voice.js";
+import { speechRate } from "./speech-rate-preference.js";
 import { Speaker } from "./tts.js";
 import { invalidateVoiceConsent } from "./voice-consent.js";
 
@@ -65,6 +67,218 @@ function stubAudio(play: (audio: { onended: (() => void) | null }) => Promise<vo
 }
 
 describe("Speaker", () => {
+  it("pairs included transcription with an installed voice only when synthesis is unavailable", () => {
+    const status = {
+      configured: true,
+      provider: "example",
+      transcribe: true,
+      ready: false,
+      voiceId: "default",
+    };
+    expect(canUseDeviceOutput(status, false)).toBe(true);
+    expect(canUseDeviceOutput(status, true)).toBe(false);
+    expect(canUseDeviceOutput({ ...status, voiceId: "" }, false)).toBe(false);
+    expect(canUseDeviceOutput({ ...status, ready: true }, false)).toBe(false);
+  });
+
+  it("uses a local voice in the caller's language, never a remote or unrelated voice", () => {
+    const remote = { lang: "en-US", localService: false, default: true } as SpeechSynthesisVoice;
+    const local = { lang: "en-GB", localService: true, name: "Daniel" } as SpeechSynthesisVoice;
+    const novelty = { ...local, name: "Bells", lang: "en-US" };
+    const preferred = { ...local, default: true };
+    expect(localVoice([remote, novelty, local, preferred], "en-US")).toBe(preferred);
+    expect(localVoice([remote, local], "fr-FR")).toBeUndefined();
+    expect(localVoice([remote], "en-US")).toBeUndefined();
+  });
+
+  it("speaks a call locally in order and cuts off queued speech on hang-up", async () => {
+    const voice = { lang: "en-US", localService: true } as SpeechSynthesisVoice;
+    const spoken: SpeechSynthesisUtterance[] = [];
+    const cancel = vi.fn();
+    vi.stubGlobal("window", {
+      speechSynthesis: {
+        speak: (utterance: SpeechSynthesisUtterance) => spoken.push(utterance),
+        cancel,
+      },
+    });
+    vi.stubGlobal(
+      "SpeechSynthesisUtterance",
+      class {
+        constructor(readonly text: string) {}
+      },
+    );
+    vi.stubGlobal("fetch", vi.fn());
+    const speaker = new Speaker();
+    const first = speaker.speak("Hello there.", { callId: "call", deviceVoice: voice });
+    const second = speaker.queue("How are you?");
+    await vi.waitFor(() => expect(spoken).toHaveLength(1));
+    expect(spoken[0]).toMatchObject({ voice, lang: "en-US", text: "Hello there." });
+    speechRate.set(1.5);
+    try {
+      spoken[0]?.onend?.(new Event("end") as SpeechSynthesisEvent);
+      await first;
+      await vi.waitFor(() => expect(spoken).toHaveLength(2));
+      expect(spoken[1]?.rate).toBe(1.5);
+    } finally {
+      speechRate.set(1);
+    }
+    const third = speaker.queue("Still here?");
+    speaker.stop();
+    await Promise.all([second, third]);
+    expect(cancel).toHaveBeenCalledOnce();
+    expect(spoken).toHaveLength(2);
+    expect(speaker.state.status).toBe("idle");
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("releases stalled device playback when the engine never reports completion", async () => {
+    vi.useFakeTimers();
+    const cancel = vi.fn();
+    const speak = vi.fn();
+    vi.stubGlobal("window", { speechSynthesis: { speak, cancel } });
+    vi.stubGlobal("SpeechSynthesisUtterance", class {});
+    const speaker = new Speaker();
+    const result = speaker.speak("Hello there.", {
+      deviceVoice: { lang: "en-US" } as SpeechSynthesisVoice,
+    });
+    await vi.advanceTimersByTimeAsync(VOICE_RESPONSE_TIMEOUT_MS);
+    await result;
+    expect(speak).toHaveBeenCalledOnce();
+    expect(cancel).toHaveBeenCalledOnce();
+    expect(speaker.state.status).toBe("idle");
+  });
+
+  it("says queued text after what is playing, rendering it meanwhile, without a gap", async () => {
+    let finish: () => void = () => undefined;
+    stubAudio((audio) => {
+      finish = () => audio.onended?.();
+      return Promise.resolve();
+    });
+    const speaker = new Speaker();
+    vi.spyOn(
+      speaker as unknown as { prepare: (text: string) => Promise<string[]> },
+      "prepare",
+    ).mockImplementation(async (text) => [text]);
+    const statuses: string[] = [];
+    speaker.subscribe((state) => statuses.push(`${state.status}:${state.caption ?? ""}`));
+
+    const first = speaker.queue("Booked.", { botId: "bot-1" });
+    await vi.waitFor(() => expect(speaker.state.caption).toBe("Booked."));
+    const second = speaker.queue("The hotel is close.");
+    // The next clip renders while the first one plays.
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+
+    finish();
+    await expect(first).resolves.toBeUndefined();
+    await vi.waitFor(() => expect(speaker.state.caption).toBe("The hotel is close."));
+    finish();
+    await expect(second).resolves.toBeUndefined();
+
+    expect(statuses).toEqual([
+      "idle:",
+      "preparing:",
+      "speaking:Booked.",
+      "speaking:The hotel is close.",
+      "idle:",
+    ]);
+  });
+
+  it("starts over when speak replaces what is queued", async () => {
+    stubAudio(() => new Promise(() => undefined));
+    const speaker = new Speaker();
+    vi.spyOn(
+      speaker as unknown as { prepare: (text: string) => Promise<string[]> },
+      "prepare",
+    ).mockImplementation(async (text) => [text]);
+
+    const queued = speaker.queue("Booked.");
+    await vi.waitFor(() => expect(speaker.state.caption).toBe("Booked."));
+    const replaced = speaker.speak("Goodbye.");
+    await expect(queued).resolves.toBeUndefined();
+    await vi.waitFor(() => expect(speaker.state.caption).toBe("Goodbye."));
+    speaker.stop();
+    await expect(replaced).resolves.toBeUndefined();
+    expect(speaker.state).toEqual({ status: "idle" });
+  });
+
+  it("names the message a queued speech reads once it lands, through the clips still to play", async () => {
+    let finish: () => void = () => undefined;
+    stubAudio((audio) => {
+      finish = () => audio.onended?.();
+      return Promise.resolve();
+    });
+    const speaker = new Speaker();
+    vi.spyOn(
+      speaker as unknown as { prepare: (text: string) => Promise<string[]> },
+      "prepare",
+    ).mockImplementation(async (text) => [text]);
+
+    void speaker.queue("Booked.", { botId: "bot-1", messageId: "progress:run-1" });
+    const rest = speaker.queue("The hotel is close.");
+    await vi.waitFor(() => expect(speaker.state.caption).toBe("Booked."));
+    expect(speaker.isSpeaking("progress:run-1")).toBe(true);
+
+    speaker.relabel("message-1");
+    expect(speaker.isSpeaking("message-1")).toBe(true);
+    finish();
+    await vi.waitFor(() => expect(speaker.state.caption).toBe("The hotel is close."));
+    expect(speaker.state.messageId).toBe("message-1");
+    finish();
+    await rest;
+    speaker.relabel("message-2");
+    expect(speaker.state).toEqual({ status: "idle" });
+  });
+
+  it("names the message of new queued speech once the speech before it played to the end", async () => {
+    let finish: () => void = () => undefined;
+    stubAudio((audio) => {
+      finish = () => audio.onended?.();
+      return Promise.resolve();
+    });
+    const speaker = new Speaker();
+    vi.spyOn(
+      speaker as unknown as { prepare: (text: string) => Promise<string[]> },
+      "prepare",
+    ).mockImplementation(async (text) => [text]);
+
+    const opening = speaker.speak("Hi, it's Ada.", { botId: "bot-1" });
+    await vi.waitFor(() => expect(speaker.state.caption).toBe("Hi, it's Ada."));
+    finish();
+    await opening;
+    expect(speaker.state).toEqual({ status: "idle" });
+
+    void speaker.queue("Booked.", { botId: "bot-1", messageId: "progress:run-2" });
+    await vi.waitFor(() => expect(speaker.state.caption).toBe("Booked."));
+    expect(speaker.isSpeaking("progress:run-2")).toBe(true);
+  });
+
+  it("plays speech at the chosen speed, and a new speed reaches the clip already playing", async () => {
+    let finish: () => void = () => undefined;
+    const elements = stubAudio((audio) => {
+      finish = () => audio.onended?.();
+      return Promise.resolve();
+    }) as unknown as Array<{ playbackRate?: number; defaultPlaybackRate?: number }>;
+    const speaker = new Speaker();
+    vi.spyOn(
+      speaker as unknown as { prepare: (text: string) => Promise<string[]> },
+      "prepare",
+    ).mockImplementation(async (text) => [text]);
+    speechRate.set(1.5);
+    try {
+      const said = speaker.speak("Booked.");
+      await vi.waitFor(() => expect(speaker.state.caption).toBe("Booked."));
+      expect(elements[0]).toMatchObject({ playbackRate: 1.5, defaultPlaybackRate: 1.5 });
+
+      speechRate.set(2);
+      expect(elements[0]).toMatchObject({ playbackRate: 2, defaultPlaybackRate: 2 });
+      expect(elements).toHaveLength(1);
+      finish();
+      await said;
+    } finally {
+      speechRate.set(1);
+    }
+  });
+
   it("forgets cached disclosure when the server requires current consent", async () => {
     stubAudio(async () => undefined);
     vi.mocked(fetch).mockResolvedValue(

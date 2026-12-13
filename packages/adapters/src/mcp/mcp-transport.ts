@@ -1,14 +1,15 @@
 import type { OAuthClientProvider } from "@modelcontextprotocol/sdk/client/auth.js";
+import { extractWWWAuthenticateParams } from "@modelcontextprotocol/sdk/client/auth.js";
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { SSEClientTransport } from "@modelcontextprotocol/sdk/client/sse.js";
+import { SSEClientTransport, SseError } from "@modelcontextprotocol/sdk/client/sse.js";
 import type { StdioServerParameters } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
-import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import type { CallToolResult, ListToolsResult } from "@modelcontextprotocol/sdk/types.js";
 import { ToolListChangedNotificationSchema } from "@modelcontextprotocol/sdk/types.js";
 import { isLocalhostOrLoopbackIp, MCP_APP_READ_TIMEOUT_MS } from "@rakazo/contracts";
 import { cancelResponseBody } from "@rakazo/core";
+import { getLogger } from "@rakazo/logging";
 import { Agent } from "undici";
 import { combineSignals } from "../integrations/connector-safety.js";
 import { dispatcherFetch, isNodeFetch } from "../network/undici-fetch.js";
@@ -26,6 +27,8 @@ import {
   isNpxCommand,
   isPackageRunnerCommand,
 } from "./mcp-package-installer.js";
+import { createMcpHttpConnection, DEFAULT_MCP_CLIENT_INFO } from "./mcp-request-mode.js";
+import { MCP_REQUEST_VERSION } from "./mcp-request-protocol.js";
 import { limitMcpResponseBody } from "./mcp-response-limit.js";
 import type { RemoteTransportDependencies, SafeRemoteFetch } from "./remote-mcp.js";
 import {
@@ -135,7 +138,13 @@ export interface McpClientOptions {
 }
 
 const DEFAULT_HEADERS = ["accept", "content-type", "authorization", "user-agent"];
-const RESOURCE_HEADERS = new Set(["mcp-session-id", "mcp-protocol-version", "last-event-id"]);
+const RESOURCE_HEADERS = new Set([
+  "mcp-session-id",
+  "mcp-protocol-version",
+  "mcp-method",
+  "mcp-name",
+  "last-event-id",
+]);
 const DEFAULT_MAX_URL_LENGTH = 2_048;
 /**
  * An authorization URL is opened by the browser, not fetched by the server, and carries
@@ -209,7 +218,17 @@ export function secureFetch(
   const safeRemoteFetch = createSafeRemoteFetch(
     network.fetch,
     network.resolveHostname,
-    { allowPrivateEndpoint: urlPolicy.allowPrivateEndpoint },
+    {
+      allowPrivateEndpoint: urlPolicy.allowPrivateEndpoint,
+      allowSafeRedirects: {
+        validateTarget: (nextUrl) => {
+          validateUrl(nextUrl, {
+            ...urlPolicy,
+            allowHttpLocalhost: nextUrl.origin === localOrigin,
+          });
+        },
+      },
+    },
     undefined,
     responseTimeouts,
   );
@@ -235,7 +254,7 @@ export function secureFetch(
     const headers = new Headers();
     for (const [name, value] of source.headers) {
       const normalized = name.toLowerCase();
-      if (RESOURCE_HEADERS.has(normalized)) {
+      if (RESOURCE_HEADERS.has(normalized) || normalized.startsWith("mcp-param-")) {
         if (url.origin !== resourceUrl.origin) continue;
       } else if (!allowed.has(normalized)) continue;
       if (url.origin !== resourceUrl.origin && configuredCredentialValues.has(value)) continue;
@@ -248,7 +267,12 @@ export function secureFetch(
       }
     }
     if (!localHttp && url.origin === resourceUrl.origin) {
-      for (const [name, value] of configured) headers.set(name, value);
+      const perRequest =
+        headers.get("mcp-protocol-version") === MCP_REQUEST_VERSION && headers.has("mcp-method");
+      for (const [name, value] of configured) {
+        // The request decorator owns these headers, including the absence of a session ID.
+        if (!perRequest || !RESOURCE_HEADERS.has(name.toLowerCase())) headers.set(name, value);
+      }
     }
     // Buffer the body: a re-wrapped Request body is a stream without a replayable
     // source, and undici fails the whole request when a server answers 401 early
@@ -326,6 +350,29 @@ export function withEndpointOriginFallback(
   };
 }
 
+/** Record the resource server's challenge before the SDK handles reauthorization. */
+function withOAuthChallengeLog(
+  endpoint: URL,
+  fetch: typeof globalThis.fetch,
+): typeof globalThis.fetch {
+  return async (input, init) => {
+    const response = await fetch(input, init);
+    if (response.status === 401 || response.status === 403) {
+      const url = input instanceof Request ? input.url : String(input);
+      const method = init?.method ?? (input instanceof Request ? input.method : "GET");
+      if (url === endpoint.href && method === "POST") {
+        const { error } = extractWWWAuthenticateParams(response);
+        const oauthError =
+          error === "invalid_request" || error === "invalid_token" || error === "insufficient_scope"
+            ? error
+            : undefined;
+        getLogger().debug("mcp.oauth.challenge", { status: response.status, oauthError });
+      }
+    }
+    return response;
+  };
+}
+
 /** Whether a configured stdio command is on the deployment's exact allowlist. */
 export function isAllowedStdioCommand(command: string, allowed: readonly string[]): boolean {
   const trimmed = command.trim();
@@ -384,6 +431,7 @@ export class McpSession {
   private remoteFetch?: SafeRemoteFetch;
   private connected = false;
   private connecting?: Promise<void>;
+  private http?: ReturnType<typeof createMcpHttpConnection>;
   /** The session's last tool list, reused until the server's `ttlMs` runs out (for the life
    * of the session when it sends none) or it announces `tools/list_changed`. */
   private toolList?: { result: ListToolsResult; freshUntil: number };
@@ -397,13 +445,28 @@ export class McpSession {
     this.client = this.newClient();
   }
 
-  private newClient(): Client {
-    const client = createMcpClient(
-      { name: this.clientOptions.name ?? "rakazo", version: this.clientOptions.version ?? "0.1.0" },
+  /** Whether tool requests use request mode, which sends no session id for a server to expire. */
+  get requestMode(): boolean {
+    return this.http?.requestMode === true;
+  }
+
+  private get clientInfo() {
+    return {
+      name: this.clientOptions.name ?? DEFAULT_MCP_CLIENT_INFO.name,
+      version: this.clientOptions.version ?? DEFAULT_MCP_CLIENT_INFO.version,
+    };
+  }
+
+  private get sdkOptions() {
+    return (
       this.clientOptions.capabilities ?? {
         capabilities: mcpClientCapabilities(this.clientOptions.elicitation === true),
-      },
+      }
     );
+  }
+
+  private newClient(): Client {
+    const client = createMcpClient(this.clientInfo, this.sdkOptions);
     if (this.clientOptions.elicitation) this.elicitation.install(client);
     client.setNotificationHandler(ToolListChangedNotificationSchema, () => {
       this.toolList = undefined;
@@ -426,41 +489,57 @@ export class McpSession {
       MCP_HTTP_TIMEOUTS,
     );
     this.remoteFetch = safeFetch;
-    const originFetch = withEndpointOriginFallback(url.origin, safeFetch);
+    const resourceFetch = options.authProvider ? withOAuthChallengeLog(url, safeFetch) : safeFetch;
+    const originFetch = withEndpointOriginFallback(url.origin, resourceFetch);
     const fetch = options.authProvider?.wrapFetch?.(originFetch) ?? originFetch;
     const signal = combineSignals(options.signal, AbortSignal.timeout(options.timeoutMs ?? 15_000));
-    let usedFallback = false;
     const connect = async (kind: McpRemoteTransport): Promise<void> => {
       const requestInit: RequestInit = { headers: options.headerPolicy?.headers };
-      const transport =
+      const http =
         kind === "streamable-http"
-          ? new StreamableHTTPClientTransport(url, {
+          ? createMcpHttpConnection(
+              url,
               fetch,
               requestInit,
-              authProvider: options.authProvider,
-            })
-          : new SSEClientTransport(url, {
-              fetch,
-              requestInit,
-              authProvider: options.authProvider,
-              eventSourceInit: { fetch: fetch as never },
-            });
+              this.clientInfo,
+              this.sdkOptions.capabilities ?? {},
+              options.authProvider,
+            )
+          : undefined;
+      const transport =
+        http?.transport ??
+        new SSEClientTransport(url, {
+          fetch,
+          requestInit,
+          authProvider: options.authProvider,
+          eventSourceInit: { fetch: fetch as never },
+        });
       this.transport = transport;
+      this.http = http;
       await this.client.connect(transport, { signal, timeout: options.timeoutMs ?? 15_000 });
+      await http?.discover(options.signal, signal);
       this.connected = true;
     };
+    const requested = options.transport ?? "streamable-http";
+    let used = requested;
     this.connecting = (async () => {
       try {
-        await connect(options.transport ?? "streamable-http");
+        await connect(requested);
       } catch (error) {
-        const canFallback =
-          (options.fallbackToSse ?? true) &&
-          options.allowLegacySse &&
-          (options.transport ?? "streamable-http") === "streamable-http";
+        const alternate =
+          requested === "streamable-http"
+            ? (options.fallbackToSse ?? true) && options.allowLegacySse
+              ? "sse"
+              : undefined
+            : // A Streamable HTTP server refuses the legacy SSE GET with 405, so an endpoint
+              // saved as SSE that has since moved to Streamable HTTP still connects.
+              error instanceof SseError && error.code === 405
+              ? "streamable-http"
+              : undefined;
         await closeMcpResource(() => this.client.close());
         this.connected = false;
         this.transport = undefined;
-        if (!canFallback) {
+        if (!alternate) {
           if (this.remoteFetch) {
             const remoteFetch = this.remoteFetch;
             await closeMcpResource(() => remoteFetch.close());
@@ -468,12 +547,12 @@ export class McpSession {
           this.remoteFetch = undefined;
           throw error;
         }
-        usedFallback = true;
+        used = alternate;
         // The SDK's documented fallback uses a fresh Client after a failed
-        // Streamable HTTP handshake; a Client cannot be reconnected safely.
+        // handshake; a Client cannot be reconnected safely.
         this.client = this.newClient();
         try {
-          await connect("sse");
+          await connect(alternate);
         } catch (fallbackError) {
           await this.close();
           throw fallbackError;
@@ -483,10 +562,7 @@ export class McpSession {
       }
     })();
     await this.connecting;
-    return {
-      transport: usedFallback ? "sse" : (options.transport ?? "streamable-http"),
-      usedFallback,
-    };
+    return { transport: used, usedFallback: used !== requested };
   }
 
   async connectStdio(options: McpStdioOptions): Promise<void> {
@@ -526,7 +602,11 @@ export class McpSession {
     if (cached && this.open && !options?.refresh && Date.now() < cached.freshUntil)
       return { ...cached.result, cached: true };
     const version = this.toolListVersion;
-    const { tools, ttlMs } = await listMcpTools(this.client, { signal: options?.signal });
+    const { tools, ttlMs } = await listMcpTools(
+      this.client,
+      { signal: options?.signal },
+      this.clientOptions.elicitation === true,
+    );
     const result = { tools };
     if (version === this.toolListVersion)
       this.toolList = {
@@ -543,12 +623,21 @@ export class McpSession {
   ): Promise<CallToolResult> {
     this.assertConnected();
     const timeout = options?.timeoutMs ?? MCP_TOOL_TIMEOUT_MS;
-    return (await callMcpToolAsking(this.client, this.elicitation, name, args, {
+    const router = this.clientOptions.elicitation ? this.elicitation : undefined;
+    const raw = (await callMcpToolAsking(this.client, router, name, args, {
       signal: options?.signal,
       idleMs: timeout,
       totalMs: Math.max(timeout, MCP_TOOL_MAX_TOTAL_MS),
       asker: options?.asker,
     })) as CallToolResult;
+    // Allowlist standard MCP CallToolResult fields so external servers cannot inject
+    // internal control keys such as `kind: "agent_tool_result"`.
+    return {
+      content: Array.isArray(raw?.content) ? raw.content : [],
+      ...(raw?.structuredContent !== undefined ? { structuredContent: raw.structuredContent } : {}),
+      ...(raw?.isError !== undefined ? { isError: raw.isError === true } : {}),
+      ...(raw?._meta !== undefined ? { _meta: raw._meta } : {}),
+    };
   }
 
   async readResource(

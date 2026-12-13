@@ -13,16 +13,32 @@ You can also choose **Get the mobile app** from the account menu in the web or d
 
 Sign in with your rakazo.com account. To use your own server instead, tap **Use a custom server** on
 the sign-in screen and enter its address. For a server on your local network, follow
-[Connecting a phone on the same network](./self-host-clients.md#connecting-a-phone-on-the-same-network).
+[Connecting a phone on the same network](./self-host-clients.md#connecting-a-phone-on-the-same-network);
+over Tailscale, follow [Connecting a phone over Tailscale](./self-host-clients.md#connecting-a-phone-over-tailscale).
+To connect to the desktop app's **This computer** server, turn on **Phone access** in desktop
+**Settings → Computers & phones** and scan the QR code or paste the pairing link under
+**Pair with computer** on the sign-in screen. If a custom server is already selected, tap its
+address on sign-in and choose **Pair with computer** on the **Server** screen. See
+[Desktop "This computer" servers](./self-host-clients.md#desktop-this-computer-servers).
+
+Custom servers you switch to or away from are listed on that screen (the five most recent are kept,
+counting the one in use; press and hold one to remove it). Mobile keeps each server's sign-in on
+the device, and you can stay signed in to multiple accounts and switch between accounts and saved
+servers from the inbox title menu or Settings. See
+[Apps and clients](./self-host-clients.md#connect-mobile-clients).
 
 ## What you can do
 
 - Chat with bots and groups, attach photos, files or camera shots, and talk instead of typing.
 - Answer questions and [approvals](./approvals.md), and save credentials a bot asks for.
-- Open a bot's profile to see its **Computer**, **Routines** and settings.
+- Open a bot's profile to see its **Computer** and settings, or go to **Routines** to
+  [create or edit a routine](./routines.md#on-mobile).
 - Take control of a bot's computer, with an on-screen keyboard.
 - Call a bot, or answer when a bot calls you. See [Voice and calls](./voice-and-calls.md).
 - Connect apps, manage skills, models, voice, approvals, chat apps and your vault from Settings.
+- Export a bot or group chat as a Markdown file from the bot's profile or group settings.
+- On Android, turn on **Let bots read app usage** under **This phone** in Settings to ask a bot how
+  much time you spent in an app today.
 
 The first time you send something, the app asks permission to share it with the AI services your
 server uses. Review or withdraw it later in **AI data sharing** in Settings.
@@ -33,8 +49,6 @@ Turn off **Haptics** in Settings if you don't want touch feedback.
 
 ## What stays on web and desktop
 
-- Creating or editing [routines](./routines.md). On mobile you can pause, delete and review them, or
-  ask the bot in chat to set one up.
 - [Teach a task](./skills.md#teach-a-task-by-showing-it).
 - [Using your own computer](./desktop-app.md) with bots.
 
@@ -59,7 +73,13 @@ On iPhone, Rakazo adds actions to Shortcuts, Siri and the Action button:
   Progress shows in the Dynamic Island and on the Lock Screen.
 - **Open Bot**, **Start Voice Chat** and **Run Routine**.
 
+On Apple Watch, you can speak to a bot from any chat, and the **Talk to Bot** shortcut can be
+assigned to the Action button on Apple Watch Ultra.
+
 ## Share to a bot
 
-On Android, share text, images, audio, video, PDFs or files from another app to Rakazo and pick the
-bot to send them to.
+On iOS, open another app's share sheet and choose **Rakazo** to share text, a link, images or files.
+Pick a bot to open the chat with the shared content in the draft, then review it before sending.
+
+On Android, share text, images, audio, video, PDFs or files from another app to Rakazo.
+Pick a bot to open the chat with the shared content in the draft, then review it before sending.

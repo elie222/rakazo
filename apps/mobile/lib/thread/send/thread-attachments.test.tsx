@@ -43,6 +43,7 @@ vi.mock("../../composer/incoming-share", () => ({
   takeIncomingShare: vi.fn(),
 }));
 vi.mock("../../api/user-error", () => ({ errorText: (_: unknown, fallback: string) => fallback }));
+vi.mock("../../platform/monitoring", () => ({ reportMobileError: vi.fn() }));
 
 let root: Root;
 let attachments: ReturnType<typeof useThreadAttachments>;
@@ -77,9 +78,11 @@ const twoAttachments = { maxAttachmentsPerMessage: 2 };
 
 function ImportProbe({
   botId,
+  focused = true,
   uploadConfig = defaultUploadConfig,
 }: {
   botId: string;
+  focused?: boolean;
   uploadConfig?: { maxAttachmentsPerMessage?: number };
 }) {
   attachments = useThreadAttachments({
@@ -91,6 +94,7 @@ function ImportProbe({
   useIncomingShareImport({
     attachments,
     composerRef: { current: null },
+    focused,
     readOnly: false,
     threadKey: botId,
     uploadConfig,
@@ -150,6 +154,31 @@ it("counts a read that settles before the next render against the attachment lim
   ]);
   // Before the fix there was no notice at all.
   expect(attachments.attachmentNotice).toBe("Skipped d2.txt (max 4 attachments)");
+});
+
+it("never lands a file picked in a bot's shared chat in its private chat", async () => {
+  const scope = (threadKey: string) => ({
+    apiBase: "https://example.test",
+    userId: "user-1",
+    threadKey,
+  });
+  const picked = deferred<{
+    attachments: PickedAttachment[];
+    skipped: Array<{ name: string; reason: string }>;
+  }>();
+  vi.mocked(pickDocuments).mockReturnValueOnce(picked.promise);
+  mount(<Probe botId="bot-mode" draftScope={scope("bot:bot-mode:shared")} />);
+  act(() => attachments.attachFrom("file"));
+  // The bot switches to private chats while the picker is open: same bot, another chat.
+  act(() => root.render(<Probe botId="bot-mode" draftScope={scope("bot:bot-mode:private")} />));
+  await act(async () => {
+    picked.resolve({
+      attachments: [{ id: "p1", name: "p1.txt", mimeType: "text/plain", contentBase64: "aGk=" }],
+      skipped: [],
+    });
+  });
+  expect(attachments.pendingAttachments).toEqual([]);
+  expect(attachments.activePendingAttachments).toEqual([]);
 });
 
 it("keeps a chat's unsent attachments when the chat is left and reopened", () => {
@@ -217,6 +246,25 @@ it("restores the destination chat's draft on a warm link to another chat", () =>
   act(() => root.render(<Probe botId="bot-b" draftScope={scope("bot-b")} />));
 
   expect(attachments.activePendingAttachments.map((item) => item.id)).toEqual(["b1"]);
+});
+
+it("drops the skipped-file notice on a warm link to another chat", async () => {
+  const scope = (threadKey: string) => ({
+    apiBase: "https://example.test",
+    userId: "user-8",
+    threadKey,
+  });
+  vi.mocked(pickDocuments).mockResolvedValueOnce({
+    attachments: [],
+    skipped: [{ name: "big.zip", reason: "over 25 MB" }],
+  });
+  mount(<Probe botId="bot-a" draftScope={scope("bot-a")} />);
+  await act(async () => attachments.attachFrom("file"));
+  expect(attachments.attachmentNotice).not.toBeNull();
+
+  act(() => root.render(<Probe botId="bot-b" draftScope={scope("bot-b")} />));
+
+  expect(attachments.attachmentNotice).toBeNull();
 });
 
 it("bounds retained drafts for inactive chats, dropping the oldest", () => {
@@ -304,6 +352,13 @@ function slowShare() {
   );
   return { files, settle: () => settle() };
 }
+
+it("checks for a share when the already mounted chat regains focus", () => {
+  mount(<ImportProbe botId="bot-share-focus" focused={false} />);
+  expect(takeIncomingShare).not.toHaveBeenCalled();
+  act(() => root.render(<ImportProbe botId="bot-share-focus" />));
+  expect(takeIncomingShare).toHaveBeenCalledExactlyOnceWith("bot-share-focus");
+});
 
 it("holds a share import to the attachment limit when a picker opened before it settles first", async () => {
   const settlePicker = deferred<Read>();
@@ -432,7 +487,8 @@ it("keeps a share whose read settles between a warm link's commit and its effect
       <SettleOnCommit botId="bot-warm-b" />
     </>,
   );
-  await new Promise((resolve) => setTimeout(resolve, 50));
+  // Wait for the requeue itself: the passive effects run on the scheduler's clock, not a fixed delay.
+  await vi.waitFor(() => expect(retryIncomingShare).toHaveBeenCalledWith(share));
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 
   // The share goes back to the queue, as when the read settles after the switch; it is not dropped.

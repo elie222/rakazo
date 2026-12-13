@@ -10,6 +10,7 @@ export function ListSearchInput({
   placeholder,
   inputRef,
   command = false,
+  type = "text",
 }: {
   query: string;
   setQuery: (query: string) => void;
@@ -17,6 +18,7 @@ export function ListSearchInput({
   placeholder: string;
   inputRef?: Ref<HTMLInputElement>;
   command?: boolean;
+  type?: "text" | "search";
 }) {
   const shared = {
     ref: inputRef,
@@ -29,12 +31,13 @@ export function ListSearchInput({
   if (command) return <CommandInput {...shared} onValueChange={setQuery} />;
 
   return (
-    <InputGroup className="shrink-0 h-8! rounded-lg! border-input/30 bg-input/30 shadow-none! *:data-[slot=input-group-addon]:pl-2!">
+    <InputGroup className="shrink-0 rounded-lg! border-input/30 bg-input/30 shadow-none! *:data-[slot=input-group-addon]:pl-2!">
       <InputGroupAddon>
         <Search className="size-4 shrink-0 opacity-50" aria-hidden="true" />
       </InputGroupAddon>
       <input
         {...shared}
+        type={type}
         data-slot="input-group-control"
         className="min-w-0 flex-1 bg-transparent py-1 pr-2 text-body outline-none disabled:cursor-not-allowed disabled:opacity-50"
         onChange={(event) => setQuery(event.target.value)}

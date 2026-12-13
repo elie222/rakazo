@@ -16,42 +16,51 @@ import {
 } from "@rakazo/contracts";
 import {
   CARD_TITLE_ESCAPED_CHARACTERS,
+  ClientError,
   messagingProviderNamed,
   ONCE_ROUTINE_CRON,
   redactSecrets,
 } from "@rakazo/core";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
+  artifactVisibilityFilters,
+  assertCanChangeBot,
   commitBotUpdate,
   createGroupRepos,
   createRepos,
   InstructionConflictError,
   IsolationError,
   isRecordNotFound,
+  ModelLockedError,
+  readSpacePolicy,
   SpaceDeletionInProgressError,
+  safeIsSpaceOwner,
   storedMessageBlocks,
+  visibleBotWhere,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import type { FleetCardSummary } from "../approvals/approval-ask.js";
 import { approvalDetailLength, MAX_APPROVAL_SUMMARY_LENGTH } from "../approvals/approval-ask.js";
 import { attachedImageArtifactIds, resolveUpdateBotAvatar } from "../bots/bot-avatar.js";
 import { createdByWhere, managedBotsWhere } from "../bots/child-bots.js";
-import type { UpdateBotPatch } from "../bots/update-bot-patch.js";
 import { argumentGiven, parseUpdateBotPatch } from "../bots/update-bot-patch.js";
 import { stopCancelledGroupRuns } from "../computers/computer-idle.js";
 import { asRecord } from "../integrations/connector-http.js";
 import { resolveModelChoice } from "../models/model-choice.js";
 import type { BotModelChangeDeps } from "../models/model-selection.js";
 import { validateBotModelChange } from "../models/model-selection.js";
+import { routineEndInZone } from "../routines/routine-end.js";
 import {
   hasRoutineEvents,
   NO_ROUTINE_EVENTS,
   resolveRoutineEvents,
+  routineEventsInWords,
   routineEventsView,
   toolEventsFromArg,
 } from "../routines/routine-triggers.js";
 import type { ExecutorDeps } from "../runs/executor/executor-deps.js";
 import { listPiCatalog, scriptedCatalogEntry } from "../runtime/pi/models/pi-models.js";
+import { MIN_REDACTED_HIDDEN_VALUE_EVERY_RUN } from "../secrets/vault/vault-redaction.js";
 import type { ScheduleToolDeps } from "./schedule-tools.js";
 import {
   compactScheduleInput,
@@ -60,8 +69,10 @@ import {
   isScheduleValueProvided,
   resolveScheduleTiming,
   scheduleTimingArgs,
+  toolRoutineEnd,
   userTimeZone,
 } from "./schedule-tools.js";
+import { describeRoutineTiming } from "./schedule-update-view.js";
 
 /** The fleet writes resolved up front so an approval card can show what will run. */
 export type FleetApprovalToolName = Exclude<
@@ -278,6 +289,10 @@ async function prepareChildModel(
 
   const child = await resolveBot(deps.prisma, run, args);
   if ("error" in child) return child;
+  const unmanaged = await unmanagedBotRefusal(deps.prisma, run, child);
+  if (unmanaged) return refuse(unmanaged.error);
+  const locked = (await readSpacePolicy(deps.prisma, run.spaceId)).model;
+  if (model && locked) return refuse(new ModelLockedError().message);
   const previous = {
     provider: child.modelProvider,
     model: child.modelId,
@@ -296,24 +311,24 @@ async function prepareChildModel(
     {
       userId: run.userId,
       spaceId: run.spaceId,
-      provider: chosen?.provider ?? null,
-      model: chosen?.model ?? null,
+      ...lockedModelCheck(locked, chosen?.provider ?? null, chosen?.model ?? null, previous),
       thinkingLevel: thinkingLevel ?? null,
-      current: previous,
     },
   );
   if (!validated.ok) return refuse(validated.error);
+  // Under a lock the bot follows the Space's model, which the level was checked against.
+  const next = locked ? { provider: null, model: null } : validated;
   // Leaving the level out resets it to the default, so that is a change when one was set.
   if (
-    validated.provider === previous.provider &&
-    validated.model === previous.model &&
+    next.provider === previous.provider &&
+    next.model === previous.model &&
     (thinkingLevel ?? null) === previous.thinkingLevel
   ) {
     return refuse("That bot already uses this model.");
   }
   const lines = [
     `From: ${modelLabel(previous.provider, previous.model)}`,
-    `To: ${modelLabel(validated.provider, validated.model)}`,
+    `To: ${modelLabel(next.provider, next.model)}`,
   ];
   if (thinkingLevel) lines.push(`Thinking: ${thinkingLevel}`);
   // The change resets a level the owner set; the card says so.
@@ -324,8 +339,8 @@ async function prepareChildModel(
       botId: child.id,
       botName: child.name,
       previous,
-      provider: validated.provider,
-      model: validated.model,
+      provider: next.provider,
+      model: next.model,
       ...(thinkingLevel ? { thinkingLevel } : {}),
     },
     summary: { title: `Change the model of ${cardName(child.name)}?`, lines },
@@ -363,6 +378,17 @@ async function prepareChildRoutine(
   const resolved = eventsOnly ? undefined : resolveScheduleTiming(timing, timezone);
   if (resolved && !resolved.ok) return refuse(resolved.error);
   if (asksEvents && resolved?.oneShot) return refuse("A one-time schedule takes no events (on).");
+  const end = toolRoutineEnd(
+    isScheduleValueProvided(args.endAt) ? String(args.endAt) : undefined,
+    timezone,
+    {
+      crons: resolved ? [resolved.cron] : [],
+      watch: null,
+      nextRunAt: resolved?.nextRunAt ?? null,
+      events: asksEvents,
+    },
+  );
+  if ("error" in end) return refuse(end.error);
 
   const child = await resolveBot(deps.prisma, run, args);
   if ("error" in child) return child;
@@ -375,11 +401,7 @@ async function prepareChildRoutine(
   if ("error" in checked) return refuse(checked.error);
   const events = routineEventsView(checked.events);
   const eventLine = hasRoutineEvents(checked.events)
-    ? [
-        `Starts on ${Object.entries(events)
-          .map(([key, value]) => (value === true ? key : `${key} ${value}`))
-          .join(", ")}`,
-      ]
+    ? [`Starts on ${routineEventsInWords(events)}`]
     : [];
 
   const when = resolved ? formatTime(resolved.nextRunAt, timezone) : "";
@@ -408,6 +430,7 @@ async function prepareChildRoutine(
                 ? { startAt: resolved.nextRunAt.toISOString() }
                 : {}),
             },
+      ...(end.endsAt ? { endAt: end.endsAt.toISOString() } : {}),
       ...(hasRoutineEvents(checked.events) ? { on: events } : {}),
     },
     summary: {
@@ -420,6 +443,7 @@ async function prepareChildRoutine(
                 ? `Runs at ${when}`
                 : `Repeats ${singleLine(resolved.cron)}, next at ${when}`,
             ]),
+        ...(end.endsAt ? [`Ends ${formatTime(end.endsAt, timezone)}`] : []),
         ...eventLine,
         `Prompt: ${prompt}`,
       ],
@@ -447,10 +471,8 @@ async function prepareChildInstructions(
   const child = await resolveBot(deps.prisma, run, args);
   if ("error" in child) return child;
   if (!child.thread) return refuse(NOT_FOUND);
-  // Checked before the card too, so a second edit never asks the owner for nothing.
-  if (await wroteInstructionsThisRun(deps.prisma, run, child.id)) {
-    return refuse(ALREADY_WROTE_INSTRUCTIONS);
-  }
+  const unmanaged = await unmanagedBotRefusal(deps.prisma, run, child);
+  if (unmanaged) return refuse(unmanaged.error);
   const current = await deps.prisma.bot.findUniqueOrThrow({
     where: { id: child.id },
     select: { instructions: true, instructionHistory: true },
@@ -483,7 +505,7 @@ const FLEET_GROUP_LIMIT = 100;
 const FLEET_SECTION_LIMIT = 100;
 const FLEET_ROSTER_MAX_LENGTH = 60_000;
 const GROUP_PAGE_SIZE = 200;
-const NOT_FOUND = "That bot or group is no longer available. Call list_fleet and try again.";
+export const NOT_FOUND = "That bot or group is no longer available. Call list_fleet and try again.";
 
 type FleetBot = {
   id: string;
@@ -509,8 +531,15 @@ export type FleetListing = {
   groups: FleetGroup[];
   sections: string[];
   truncated: boolean;
-  /** With `bot_id`: what an instruction edit must start from. */
-  bot?: { id: string; name: string; instructions: string; instructionsVersion: string };
+  /** With `bot_id`: its settings, and what an instruction edit must start from. */
+  bot?: Omit<FleetBot, "section" | "pinned" | "createdByMe"> & {
+    notifyOnFinish: boolean;
+    dailyCheckIns: boolean;
+    readAloud: boolean;
+    replyMode: string;
+    instructions: string;
+    instructionsVersion: string;
+  };
 };
 
 /** The version an instruction edit must echo back: the newest history entry, or "initial". */
@@ -532,11 +561,33 @@ export async function listFleet(
     if ("error" in child) return { error: child.error };
     const row = await prisma.bot.findUniqueOrThrow({
       where: { id: child.id },
-      select: { instructions: true, instructionHistory: true },
+      select: {
+        description: true,
+        modelProvider: true,
+        modelId: true,
+        thinkingLevel: true,
+        notifyOnFinish: true,
+        dailyCheckIns: true,
+        autoSpeak: true,
+        replyMode: true,
+        instructions: true,
+        instructionHistory: true,
+      },
     });
+    const model =
+      row.modelProvider && row.modelId
+        ? modelLabel(row.modelProvider, row.modelId)
+        : botModelLabel(row, await deps.modelChange.defaultModel());
     detail = {
       id: child.id,
       name: singleLine(child.name),
+      description: row.description,
+      model,
+      thinkingLevel: row.thinkingLevel ?? "default",
+      notifyOnFinish: row.notifyOnFinish,
+      dailyCheckIns: row.dailyCheckIns,
+      readAloud: row.autoSpeak,
+      replyMode: row.replyMode,
       instructionsVersion: instructionsVersionOf(row),
       instructions: row.instructions,
     };
@@ -544,7 +595,7 @@ export async function listFleet(
   if (detail) return { bot: detail, bots: [], groups: [], sections: [], truncated: false };
   const [bots, groups, sections, fallback] = await Promise.all([
     prisma.bot.findMany({
-      where: activeBotsWhere(run),
+      where: await visibleActiveBotsWhere(prisma, run),
       select: {
         id: true,
         name: true,
@@ -700,6 +751,7 @@ export async function organizeBot(
       const target = await resolveBot(deps.prisma, run, args);
       if ("error" in target) return { error: target.error };
       if (!target.thread) return { error: NOT_FOUND };
+      await assertCanChangeBot(deps.prisma, actor, target);
       // A named section is always the user's own: found or created by name in their scope.
       if (section) {
         await createRepos(deps.prisma).createBotSection(actor, { botId: target.id, name: section });
@@ -707,6 +759,7 @@ export async function organizeBot(
       await commitBotUpdate({
         prisma: deps.prisma,
         notify: (threadId, seq) => deps.events.notify(threadId, seq),
+        actor,
         spaceId: run.spaceId,
         threadId: target.thread.id,
         botId: target.id,
@@ -837,73 +890,6 @@ export async function updateFleetGroup(
 }
 
 const CHILD_CHANGED = "child changed; read it again with list_fleet";
-const ALREADY_WROTE_INSTRUCTIONS = "You already changed this bot's instructions in this run.";
-
-/** `update_bot` with `bot_id`: the profile fields of another bot in the space. */
-export async function updateChildBot(
-  deps: Pick<FleetDeps, "prisma" | "events"> & { runSecrets: readonly string[] },
-  run: FleetRun,
-  args: Record<string, unknown>,
-): Promise<{ ok: true } | { error: string }> {
-  if (argumentGiven(args.artifact_id) || args.use_attached_image === true) {
-    return { error: "artifact_id and use_attached_image work only on yourself." };
-  }
-  if (argumentGiven(args.instructions)) {
-    return { error: "Change another bot's instructions with set_child_instructions." };
-  }
-  const profile = {
-    dailyCheckIns: argumentGiven(args.dailyCheckIns) ? args.dailyCheckIns : undefined,
-    name: argumentGiven(args.name) ? args.name : undefined,
-    description: argumentGiven(args.description) ? args.description : undefined,
-    notifyOnFinish: argumentGiven(args.notifyOnFinish)
-      ? args.notifyOnFinish
-      : argumentGiven(args.notify_on_finish)
-        ? args.notify_on_finish
-        : undefined,
-  };
-  const credential = credentialField(
-    { name: profile.name, description: profile.description },
-    deps.runSecrets,
-  );
-  if (credential) return { error: credential };
-
-  const child = await resolveBot(deps.prisma, run, { bot_id: args.bot_id });
-  if ("error" in child) {
-    return { error: child.error };
-  }
-  if (!child.thread) return { error: NOT_FOUND };
-
-  let patch: UpdateBotPatch = {};
-  if (Object.values(profile).some((value) => value !== undefined)) {
-    const parsed = parseUpdateBotPatch(profile);
-    if ("error" in parsed) return parsed;
-    patch = parsed.patch;
-  }
-  if (argumentGiven(args.color)) {
-    const avatar = await resolveUpdateBotAvatar({
-      color: args.color,
-      sourceImageArtifactIds: [],
-      loadArtifact: async () => null,
-    });
-    if ("error" in avatar) return avatar;
-    patch.color = avatar.color;
-  }
-  if (Object.keys(patch).length === 0) {
-    return {
-      error: "Provide at least one of name, description, notify_on_finish, or color.",
-    };
-  }
-  await commitBotUpdate({
-    prisma: deps.prisma,
-    notify: (threadId, seq) => deps.events.notify(threadId, seq),
-    spaceId: run.spaceId,
-    threadId: child.thread.id,
-    botId: child.id,
-    emitBotUpdated: true,
-    data: patch,
-  });
-  return { ok: true };
-}
 
 /** Replace the approved child's instructions, checking ownership and the version again. */
 export async function setChildInstructions(
@@ -918,9 +904,8 @@ export async function setChildInstructions(
   const child = await resolveBot(deps.prisma, run, { bot_id: canonical.botId });
   if ("error" in child) return { error: child.error };
   if (!child.thread) return { error: NOT_FOUND };
-  if (await wroteInstructionsThisRun(deps.prisma, run, child.id)) {
-    return { error: ALREADY_WROTE_INSTRUCTIONS };
-  }
+  const unmanaged = await unmanagedBotRefusal(deps.prisma, run, child);
+  if (unmanaged) return unmanaged;
   const current = await deps.prisma.bot.findUniqueOrThrow({
     where: { id: child.id },
     select: { instructions: true, instructionHistory: true },
@@ -938,29 +923,29 @@ export async function setChildInstructions(
       threadId: child.thread.id,
       botId: child.id,
       emitBotUpdated: true,
+      actor: actorOf(run),
       data: { instructions },
       expectedInstructions: current.instructions,
       reason: `Updated by ${singleLine(caller?.name ?? "a bot")}`,
     });
   } catch (error) {
     if (error instanceof InstructionConflictError) return { error: CHILD_CHANGED };
+    if (error instanceof ClientError) return { error: error.message };
     throw error;
   }
   return { ok: true, botId: child.id, name: singleLine(child.name), length: instructions.length };
 }
 
-/**
- * One instruction write per child per run. The effect ledger outlives an approval pause,
- * so a resumed run still sees the write it made before.
- */
-async function wroteInstructionsThisRun(prisma: PrismaClient, run: FleetRun, childId: string) {
-  const effects = await prisma.externalEffect.findMany({
-    where: { runId: run.runId, kind: "set_child_instructions" },
-    select: { request: true, result: true },
-  });
-  return effects.some(
-    (effect) => asRecord(effect.request)?.botId === childId && asRecord(effect.result)?.ok === true,
-  );
+/** Under a Space lock only a level is checked, against the locked model, as a bot's own edit is. */
+function lockedModelCheck(
+  locked: { provider: string; modelId: string } | null,
+  provider: string | null,
+  model: string | null,
+  current: { provider: string | null; model: string | null },
+) {
+  if (!locked) return { provider, model, current };
+  const lockedModel = { provider: locked.provider, model: locked.modelId };
+  return { ...lockedModel, current: lockedModel };
 }
 
 /** Apply the approved model, checking the child and the model again: either may have changed. */
@@ -982,6 +967,8 @@ export async function setChildBotModel(
   const child = await resolveBot(deps.prisma, run, { bot_id: canonical.botId });
   if ("error" in child) return { error: child.error };
   if (!child.thread) return { error: NOT_FOUND };
+  const unmanaged = await unmanagedBotRefusal(deps.prisma, run, child);
+  if (unmanaged) return unmanaged;
   const previous = asRecord(canonical.previous);
   if (
     (previous?.provider ?? null) !== child.modelProvider ||
@@ -990,18 +977,24 @@ export async function setChildBotModel(
   ) {
     return { error: "That bot's model changed since you approved; ask again." };
   }
+  const locked = (await readSpacePolicy(deps.prisma, run.spaceId)).model;
+  const provider = text(canonical.provider) ?? null;
+  const model = text(canonical.model) ?? null;
+  if (locked && (provider || model)) return { error: new ModelLockedError().message };
   const validated = await validateBotModelChange(
     { prisma: deps.prisma, ...deps.modelChange },
     {
       userId: run.userId,
       spaceId: run.spaceId,
-      provider: text(canonical.provider) ?? null,
-      model: text(canonical.model) ?? null,
+      ...lockedModelCheck(locked, provider, model, {
+        provider: child.modelProvider,
+        model: child.modelId,
+      }),
       thinkingLevel: text(canonical.thinkingLevel) ?? null,
-      current: { provider: child.modelProvider, model: child.modelId },
     },
   );
   if (!validated.ok) return { error: validated.error };
+  const next = locked ? { provider: null, model: null } : validated;
   try {
     await commitBotUpdate({
       prisma: deps.prisma,
@@ -1010,28 +1003,30 @@ export async function setChildBotModel(
       threadId: child.thread.id,
       botId: child.id,
       emitBotUpdated: true,
+      actor: actorOf(run),
       expectedSettings: {
         modelProvider: child.modelProvider,
         modelId: child.modelId,
         thinkingLevel: child.thinkingLevel ?? null,
       },
       data: {
-        modelProvider: validated.provider,
-        modelId: validated.model,
+        modelProvider: next.provider,
+        modelId: next.model,
         thinkingLevel: validated.thinkingLevel,
       },
     });
   } catch (error) {
     if (isRecordNotFound(error))
       return { error: "That bot's model changed since you approved; ask again." };
+    if (error instanceof ClientError) return { error: error.message };
     throw error;
   }
   return {
     ok: true,
     botId: child.id,
     name: singleLine(child.name),
-    provider: validated.provider,
-    model: validated.model,
+    provider: next.provider,
+    model: next.model,
     thinkingLevel: validated.thinkingLevel,
   };
 }
@@ -1053,20 +1048,20 @@ export async function createChildRoutine(
   if (!child.thread || child.thread.id !== canonical.threadId) return { error: NOT_FOUND };
 
   const on = asRecord(canonical.on);
+  const read = on ? toolEventsFromArg(on) : undefined;
+  const approved = read && "on" in read ? read.on : undefined;
   // The approved app, as the bot is linked now: a routine for an app it was linked to before
   // is not the approved one.
-  const linked =
-    typeof on?.chat === "string"
-      ? await deps.prisma.messagingIdentity.findUnique({
-          where: { botId: child.id },
-          select: { provider: true },
-        })
-      : null;
+  const linked = approved?.chat
+    ? await deps.prisma.messagingIdentity.findUnique({
+        where: { botId_userId: { botId: child.id, userId: child.userId } },
+        select: { provider: true },
+      })
+    : null;
   // A chat app the bot no longer links matches nothing (""), and creation then refuses it.
-  const chatProvider =
-    typeof on?.chat === "string"
-      ? ((linked && messagingProviderNamed(on.chat, [linked.provider])) ?? "")
-      : null;
+  const chatProvider = approved?.chat
+    ? ((linked && messagingProviderNamed(approved.chat, [linked.provider])) ?? "")
+    : null;
   const runAt = text(schedule.runAt);
   const cron = runAt ? ONCE_ROUTINE_CRON : text(schedule.cron);
   if (!cron && !on) return { error: "The approved routine is incomplete." };
@@ -1078,6 +1073,7 @@ export async function createChildRoutine(
   const pinnedTimezone = canonical.timezoneFromAccount === true ? undefined : timezone;
   const replayTimezone =
     pinnedTimezone === undefined ? await userTimeZone(deps.prisma, run.userId) : pinnedTimezone;
+  const endAt = text(canonical.endAt);
   const existing = await deps.prisma.routine.findFirst({
     where: {
       spaceId: run.spaceId,
@@ -1090,12 +1086,14 @@ export async function createChildRoutine(
       crons: { equals: cron ? [cron] : [] },
       active: true,
       ...(runAt ? { nextRunAt: new Date(runAt) } : {}),
+      endsAt: endAt ? routineEndInZone(new Date(endAt), timezone, replayTimezone) : null,
       // The identical routine has the approved events too, so a retry returns it instead of a
       // twin. A bot links one chat app, so any chat event on it is the approved one.
-      webhookEnabled: on?.webhook === true,
-      githubEnabled: on?.git === true,
+      webhookEnabled: approved?.webhook === true,
+      githubEnabled: approved?.git === true,
       messageProvider: chatProvider,
-      emailSenders: typeof on?.email === "string" ? on.email : null,
+      emailSenders: approved?.email ?? null,
+      eventFilters: { equals: approved?.filters ?? {} },
     },
     select: {
       id: true,
@@ -1106,6 +1104,9 @@ export async function createChildRoutine(
       githubEnabled: true,
       messageProvider: true,
       emailSenders: true,
+      eventFilters: true,
+      timezone: true,
+      endsAt: true,
     },
   });
   const target = { botId: child.id, botName: singleLine(child.name) };
@@ -1117,6 +1118,7 @@ export async function createChildRoutine(
       cron: existing.crons[0],
       nextRunAt: existing.nextRunAt?.toISOString() ?? null,
       oneShot: Boolean(runAt),
+      ...(existing.endsAt ? { endAt: describeRoutineTiming(existing).endAt } : {}),
       ...eventsResult(existing),
       ...target,
     };
@@ -1132,12 +1134,28 @@ export async function createChildRoutine(
     ...(pinnedTimezone === undefined ? {} : { timezone: pinnedTimezone }),
     schedule,
     ...(on ? { on } : {}),
+    ...(endAt ? { endAt, endTimezone: timezone } : {}),
   });
   return "error" in created ? created : { ...created, ...target };
 }
 
-function actorOf(run: FleetRun): Actor {
+export function actorOf(run: FleetRun): Actor {
   return { spaceId: run.spaceId, userId: run.userId, email: "", isDeploymentOwner: false };
+}
+
+/** The private-bot manager rule as a tool refusal: only its creator or a Space owner changes it. */
+export async function unmanagedBotRefusal(
+  prisma: Pick<PrismaClient, "spaceMember">,
+  run: FleetRun,
+  bot: { userId: string; conversationMode?: string | null },
+): Promise<{ error: string } | undefined> {
+  try {
+    await assertCanChangeBot(prisma, actorOf(run), bot);
+  } catch (error) {
+    if (error instanceof ClientError) return { error: error.message };
+    throw error;
+  }
+  return undefined;
 }
 
 const DEFAULT_ISOLATION_MESSAGE = new IsolationError().message;
@@ -1147,7 +1165,9 @@ function repoRefusal(error: unknown): { error: string } {
   if (error instanceof IsolationError) {
     return { error: error.message === DEFAULT_ISOLATION_MESSAGE ? NOT_FOUND : error.message };
   }
-  if (error instanceof SpaceDeletionInProgressError) return { error: error.message };
+  if (error instanceof SpaceDeletionInProgressError || error instanceof ClientError) {
+    return { error: error.message };
+  }
   throw error;
 }
 
@@ -1180,11 +1200,22 @@ const botSelect = {
   modelId: true,
   thinkingLevel: true,
   userId: true,
+  conversationMode: true,
+  access: true,
+  spaceRole: true,
   thread: { select: { id: true } },
 } satisfies Prisma.BotSelect;
 
 function activeBotsWhere(run: FleetRun): Prisma.BotWhereInput {
   return { ...managedBotsWhere(run), archivedAt: null };
+}
+
+async function visibleActiveBotsWhere(
+  prisma: PrismaClient,
+  run: FleetRun,
+): Promise<Prisma.BotWhereInput> {
+  const spaceOwner = await safeIsSpaceOwner(prisma, actorOf(run));
+  return { ...activeBotsWhere(run), AND: [visibleBotWhere(run.userId, spaceOwner)] };
 }
 
 /** Exact ids or exact names, in the order given; every one must match exactly one active bot. */
@@ -1197,7 +1228,7 @@ async function resolveBots(
   const names = input.names ?? [];
   const rows = await prisma.bot.findMany({
     where: {
-      ...activeBotsWhere(run),
+      ...(await visibleActiveBotsWhere(prisma, run)),
       ...(ids.length ? { id: { in: ids } } : { name: { in: names } }),
     },
     select: { id: true, name: true },
@@ -1222,14 +1253,18 @@ async function resolveBots(
 }
 
 /** One active bot in the current user’s space, by `bot_id` or exact `bot_name`. */
-async function resolveBot(prisma: PrismaClient, run: FleetRun, args: Record<string, unknown>) {
+export async function resolveBot(
+  prisma: PrismaClient,
+  run: FleetRun,
+  args: Record<string, unknown>,
+) {
   const id = text(args.bot_id);
   const name = text(args.bot_name);
   if (id && name) return refuse("Pass bot_id or bot_name, not both.");
   if (!id && !name) return refuse("Pass bot_id or bot_name.");
   const target = id ? { id } : { name };
   const bots = await prisma.bot.findMany({
-    where: { ...activeBotsWhere(run), ...target },
+    where: { ...(await visibleActiveBotsWhere(prisma, run)), ...target },
     select: botSelect,
     take: 2,
   });
@@ -1311,12 +1346,16 @@ export function cardName(value: string): string {
 }
 
 /** The first given text field a credential of this run would be redacted from, as a refusal. */
-function credentialField(
+export function credentialField(
   fields: Record<string, unknown>,
   secrets: readonly string[],
 ): string | undefined {
+  // A shorter value, such as a command variable set to `dev`, also appears in ordinary words.
+  const credentials = secrets.filter(
+    (secret) => secret.length >= MIN_REDACTED_HIDDEN_VALUE_EVERY_RUN,
+  );
   const field = Object.entries(fields).find(
-    ([, value]) => typeof value === "string" && redactSecrets(value, [...secrets]) !== value,
+    ([, value]) => typeof value === "string" && redactSecrets(value, credentials) !== value,
   )?.[0];
   return field ? `${field} cannot contain credentials.` : undefined;
 }
@@ -1329,7 +1368,7 @@ const INVISIBLE_CHARACTERS =
   /[\u{E0000}-\u{E007F}\u200B-\u200F\u2060-\u2064\u202A-\u202E\u2066-\u2069\uFEFF]/u;
 
 /** The first given text field holding characters the card would not show, as a refusal. */
-function invisibleField(fields: Record<string, string>): string | undefined {
+export function invisibleField(fields: Record<string, string>): string | undefined {
   const field = Object.entries(fields).find(([, value]) => INVISIBLE_CHARACTERS.test(value))?.[0];
   return field ? `${field} contains invisible characters.` : undefined;
 }
@@ -1374,6 +1413,32 @@ function formatTime(date: Date, timezone: string): string {
   return `${local} ${timezone}`;
 }
 
+/** Reads an image artifact of the space as bytes, or null when it is missing or not an image. */
+export function spaceImageLoader(
+  deps: Pick<ExecutorDeps, "prisma" | "artifacts">,
+  spaceId: string,
+  context: AdapterContext,
+  userId?: string,
+) {
+  return async (id: string) => {
+    if (!deps.artifacts) return null;
+    const actorUserId = userId ?? context.userId;
+    const visibility = actorUserId
+      ? await artifactVisibilityFilters(deps.prisma, { spaceId, userId: actorUserId })
+      : [];
+    const row = await deps.prisma.artifact.findFirst({
+      where: { id, spaceId, ...(visibility.length ? { AND: visibility } : {}) },
+      select: { mimeType: true, storageKey: true },
+    });
+    if (!row || !isAttachmentImageMimeType(row.mimeType)) return null;
+    try {
+      return await deps.artifacts.get(row.storageKey, context);
+    } catch {
+      return null;
+    }
+  };
+}
+
 /** update_bot on the calling bot's own profile. */
 export async function updateOwnBotFromTool(
   deps: ExecutorDeps,
@@ -1402,19 +1467,7 @@ export async function updateOwnBotFromTool(
     artifactId: args.artifact_id,
     useAttachedImage: args.use_attached_image,
     sourceImageArtifactIds,
-    loadArtifact: async (id) => {
-      if (!deps.artifacts) return null;
-      const row = await deps.prisma.artifact.findFirst({
-        where: { id, spaceId: run.spaceId },
-        select: { mimeType: true, storageKey: true },
-      });
-      if (!row || !isAttachmentImageMimeType(row.mimeType)) return null;
-      try {
-        return await deps.artifacts.get(row.storageKey, context);
-      } catch {
-        return null;
-      }
-    },
+    loadArtifact: spaceImageLoader(deps, run.spaceId, context, run.userId),
   });
   if ("error" in avatar && avatar.error !== "missing") {
     return { error: avatar.error };

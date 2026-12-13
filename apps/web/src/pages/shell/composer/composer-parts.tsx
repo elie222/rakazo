@@ -2,13 +2,115 @@ import { useLingui } from "@lingui/react/macro";
 import type { AgentSkillCatalogEntry } from "@rakazo/contracts";
 import type { ComposerMention, SLASH_ACTIONS, SlashActionId } from "@rakazo/core";
 import { mentionChipKey, truncateSlashDescription } from "@rakazo/core";
-import { Button } from "@rakazo/ui-web";
-import { ArrowUp, Box, Paperclip, Settings, Square, X } from "lucide-react";
+import { Button, Dialog, DialogContent, DialogTitle, DialogTrigger } from "@rakazo/ui-web";
+import { ArrowUp, AudioLines, Box, Paperclip, Settings, Square, X } from "lucide-react";
 import type { CSSProperties, ReactNode, RefObject } from "react";
+import { useState } from "react";
+import { IconTooltip } from "../../../components/IconTooltip";
 import type { PendingAttachment } from "../chat/chat-shared";
 import { MentionOptionIcon, slashActionLabel } from "./composer-mentions";
 import type { useHoldToTalk } from "./hold-to-talk";
 import { HoldToTalkControls } from "./hold-to-talk";
+
+/**
+ * Grid placement for the composer bar. Expanded, the field takes the top row; one line, it sits
+ * between attach and the actions. A narrow pane (container `composer`) can't fit the model picker
+ * beside the field, so with a picker it takes the two-row layout too.
+ */
+export function composerGrid(expanded: boolean, docked: boolean, hasModelPicker: boolean) {
+  if (expanded)
+    return {
+      bar: "grid-cols-[auto_minmax(0,1fr)_minmax(0,max-content)] gap-2 pb-[9px] pt-3",
+      secondRow: "row-start-2",
+      field: "col-span-3 row-start-1 px-1.5",
+    };
+  const padding = docked ? "gap-x-3 py-[5px] ps-2 pe-2" : "gap-x-3.5 py-[9px]";
+  const bar = `grid-cols-[auto_minmax(min(8rem,25%),1fr)_minmax(0,max-content)] ${padding}`;
+  if (!hasModelPicker) return { bar, secondRow: "", field: "col-start-2" };
+  return {
+    bar: `${bar} @max-[22rem]/composer:grid-cols-[auto_minmax(0,1fr)_minmax(0,max-content)] @max-[22rem]/composer:gap-x-2 @max-[22rem]/composer:gap-y-2 @max-[22rem]/composer:pt-3`,
+    secondRow: "@max-[22rem]/composer:row-start-2",
+    field:
+      "col-start-2 @max-[22rem]/composer:col-span-3 @max-[22rem]/composer:col-start-1 @max-[22rem]/composer:row-start-1 @max-[22rem]/composer:px-1.5",
+  };
+}
+
+function AttachmentImageThumb({
+  url,
+  file,
+  onError,
+}: {
+  url: string;
+  file: File;
+  onError: () => void;
+}) {
+  const { t } = useLingui();
+  return (
+    <Dialog>
+      <DialogTrigger
+        aria-label={t`Preview ${file.name}`}
+        className="block shrink-0 cursor-zoom-in overflow-hidden rounded-xl border border-border focus-visible:ring-3 focus-visible:ring-ring/50"
+      >
+        <img src={url} alt="" onError={onError} className="size-14 object-cover" />
+      </DialogTrigger>
+      <DialogContent size="2xl" className="h-auto w-fit min-w-24 p-4 pt-14">
+        <DialogTitle className="sr-only">{file.name}</DialogTitle>
+        <img
+          src={url}
+          alt={file.name}
+          className="max-h-[calc(100dvh-6rem)] max-w-full self-center rounded-md object-contain"
+        />
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function PendingAttachmentChip({
+  attachment,
+  onRemove,
+}: {
+  attachment: PendingAttachment;
+  onRemove: (attachment: PendingAttachment) => void;
+}) {
+  const { t } = useLingui();
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  const previewUrl = attachment.previewUrl;
+  if (previewUrl && failedUrl !== previewUrl) {
+    return (
+      <div className="relative">
+        <AttachmentImageThumb
+          url={previewUrl}
+          file={attachment.file}
+          onError={() => setFailedUrl(previewUrl)}
+        />
+        <button
+          type="button"
+          aria-label={t`Remove ${attachment.file.name}`}
+          onClick={() => onRemove(attachment)}
+          className="absolute -end-2 -top-2 grid size-6 place-items-center rounded-full border border-border bg-card text-muted-foreground shadow-xs hover:text-foreground"
+        >
+          <X size={12} strokeWidth={2} />
+        </button>
+      </div>
+    );
+  }
+  return (
+    <div className="flex items-center gap-2 rounded-full border border-border bg-muted px-3 py-1.5 text-body-sm text-foreground/75">
+      <Paperclip size={14} strokeWidth={1.8} />
+      <span className="max-w-[180px] truncate" dir="auto">
+        {attachment.file.name}
+      </span>
+      <button
+        type="button"
+        aria-label={t`Remove ${attachment.file.name}`}
+        onClick={() => onRemove(attachment)}
+        className="text-muted-foreground hover:text-foreground"
+      >
+        <X size={13} strokeWidth={2} />
+      </button>
+    </div>
+  );
+}
 
 /** The files waiting to go with the next message, each with its remove button. */
 export function PendingAttachmentChips({
@@ -18,36 +120,11 @@ export function PendingAttachmentChips({
   attachments: PendingAttachment[];
   onRemove: (attachment: PendingAttachment) => void;
 }) {
-  const { t } = useLingui();
   if (!attachments.length) return null;
   return (
-    <div className="mb-3 flex flex-wrap gap-2">
+    <div className="mb-3 flex flex-wrap items-center gap-2">
       {attachments.map((attachment) => (
-        <div
-          key={attachment.id}
-          className="flex items-center gap-2 rounded-full border border-border bg-muted px-3 py-1.5 text-body-sm text-foreground/75"
-        >
-          {attachment.previewUrl ? (
-            <img
-              src={attachment.previewUrl}
-              alt={attachment.file.name}
-              className="h-8 w-8 rounded object-cover"
-            />
-          ) : (
-            <Paperclip size={14} strokeWidth={1.8} />
-          )}
-          <span className="max-w-[180px] truncate" dir="auto">
-            {attachment.file.name}
-          </span>
-          <button
-            type="button"
-            aria-label={t`Remove ${attachment.file.name}`}
-            onClick={() => onRemove(attachment)}
-            className="text-muted-foreground hover:text-foreground"
-          >
-            <X size={13} strokeWidth={2} />
-          </button>
-        </div>
+        <PendingAttachmentChip key={attachment.id} attachment={attachment} onRemove={onRemove} />
       ))}
     </div>
   );
@@ -68,6 +145,14 @@ export function MentionPicker({
   onHighlight: (mention: ComposerMention) => void;
 }) {
   const { t } = useLingui();
+  // Options sharing a name are told apart by their kind and visible subtitle. Bot and group
+  // subtitles already name their kind; routine and connector subtitles do not.
+  const nameCounts = new Map<string, number>();
+  for (const { name } of options) nameCounts.set(name, (nameCounts.get(name) ?? 0) + 1);
+  const kindLabels: Partial<Record<ComposerMention["kind"], string>> = {
+    routine: t`Routine`,
+    connector: t`Connector`,
+  };
   return (
     <div
       id={listboxId}
@@ -79,6 +164,10 @@ export function MentionPicker({
       {options.map((mention, index) => {
         const optionId = `${listboxId}-option-${index}`;
         const highlighted = index === activeIndex;
+        const details =
+          (nameCounts.get(mention.name) ?? 0) > 1
+            ? [kindLabels[mention.kind], mention.subtitle].filter(Boolean).join(", ")
+            : "";
         return (
           <button
             id={optionId}
@@ -86,7 +175,7 @@ export function MentionPicker({
             type="button"
             role="option"
             aria-selected={highlighted}
-            aria-label={t`@${mention.name}`}
+            aria-label={details ? t`@${mention.name}, ${details}` : t`@${mention.name}`}
             onMouseDown={(event) => event.preventDefault()}
             onClick={() => onPick(mention)}
             // Opening the list under a stationary pointer must not steal the keyboard highlight.
@@ -193,30 +282,32 @@ export function SlashPicker({
   );
 }
 
-/** Hold-to-talk, Send, and while a reply runs, Stop. */
+/** Dictation sits beside the primary action. Stop stays separate while a reply runs. */
 export function ComposerActions({
   actionsRef,
-  expanded,
+  secondRow,
   talk,
   running,
   showTalk,
+  voiceCall,
   talkDisabled,
   sendDisabled,
-  stopDisabled,
+  sending,
   sendColors,
   modelPicker,
   onSend,
   onStop,
 }: {
   actionsRef: RefObject<HTMLDivElement | null>;
-  expanded: boolean;
+  /** `composerGrid(...).secondRow`. */
+  secondRow: string;
   talk: ReturnType<typeof useHoldToTalk>;
   running: boolean;
-  /** Hold-to-talk shows beside Send while the draft is empty. */
+  voiceCall?: { open: () => void; ready: boolean; active: boolean };
   showTalk: boolean;
   talkDisabled: boolean;
   sendDisabled: boolean | undefined;
-  stopDisabled: boolean;
+  sending: boolean;
   /** The bot's color, as your messages to it wear it; the send button matches them. */
   sendColors?: { background: string; foreground: string };
   modelPicker?: ReactNode;
@@ -231,55 +322,58 @@ export function ComposerActions({
         "--chat-user-foreground": sendColors.foreground,
       } as CSSProperties)
     : undefined;
-  // An empty draft keeps the quiet disabled look either way; the bot's color shows once it can go.
-  const sendClassName = `size-8 shrink-0 rounded-full transition-transform active:scale-95 disabled:bg-primary-disabled disabled:text-foreground/30 disabled:opacity-100 ${sendColors ? "bg-chat-user text-chat-user-foreground hover:bg-chat-user/90" : ""}`;
+  const callLabel = voiceCall?.active ? t`Open call` : t`Start voice chat`;
+  const sendClassName = `shrink-0 rounded-full transition-transform active:scale-95 disabled:bg-primary-disabled disabled:text-foreground/30 disabled:opacity-100 ${sendColors ? "bg-chat-user text-chat-user-foreground hover:bg-chat-user/90" : ""}`;
   return (
     <div
       ref={actionsRef}
-      className={`col-start-3 flex shrink-0 items-center gap-2 justify-self-end ${
-        expanded ? "row-start-2" : ""
-      }`}
+      className={`col-start-3 flex min-w-0 max-w-full items-center gap-2 justify-self-end ${secondRow}`}
     >
       {talk.recording?.locked ? null : modelPicker}
       {talk.recording?.locked ? (
         <HoldToTalkControls talk={talk} />
-      ) : running ? (
-        <>
-          {showTalk ? <HoldToTalkControls talk={talk} disabled={talkDisabled} /> : null}
-          <Button
-            size="icon"
-            aria-label={t`Send`}
-            disabled={sendDisabled}
-            onClick={onSend}
-            style={sendStyle}
-            className={sendClassName}
-          >
-            <ArrowUp size={16} strokeWidth={2.2} />
-          </Button>
-          <Button
-            variant="outline"
-            size="icon"
-            aria-label={t`Stop`}
-            disabled={stopDisabled}
-            onClick={onStop}
-            className="size-8 rounded-full border border-border bg-muted text-foreground/80 shadow-sm transition-colors hover:bg-accent hover:text-foreground"
-          >
-            <Square size={11} strokeWidth={0} fill="currentColor" />
-          </Button>
-        </>
       ) : (
         <>
           {showTalk ? <HoldToTalkControls talk={talk} disabled={talkDisabled} /> : null}
-          <Button
-            size="icon"
-            aria-label={t`Send`}
-            disabled={sendDisabled}
-            onClick={onSend}
-            style={sendStyle}
-            className={sendClassName}
-          >
-            <ArrowUp size={16} strokeWidth={2.2} />
-          </Button>
+          {voiceCall ? (
+            <IconTooltip label={callLabel}>
+              <Button
+                size="icon"
+                aria-label={callLabel}
+                data-testid="call-button"
+                data-voice-ready={voiceCall.ready ? "" : undefined}
+                disabled={sending || Boolean(talk.recording) || talk.transcribing}
+                onClick={voiceCall.open}
+                style={sendStyle}
+                className={sendClassName}
+              >
+                <AudioLines className="size-[18px]" strokeWidth={2.4} />
+              </Button>
+            </IconTooltip>
+          ) : (
+            <Button
+              size="icon"
+              aria-label={t`Send`}
+              disabled={sendDisabled}
+              onClick={onSend}
+              style={sendStyle}
+              className={sendClassName}
+            >
+              <ArrowUp size={16} strokeWidth={2.2} />
+            </Button>
+          )}
+          {running ? (
+            <Button
+              variant="outline"
+              size="icon"
+              aria-label={t`Stop`}
+              disabled={sending}
+              onClick={onStop}
+              className="rounded-full border border-border bg-muted text-foreground/80 shadow-sm transition-colors hover:bg-accent hover:text-foreground"
+            >
+              <Square size={11} strokeWidth={0} fill="currentColor" />
+            </Button>
+          ) : null}
         </>
       )}
     </div>

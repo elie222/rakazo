@@ -1,4 +1,8 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import type { AnySchema, SchemaOutput } from "@modelcontextprotocol/sdk/server/zod-compat.js";
+import type { RequestOptions } from "@modelcontextprotocol/sdk/shared/protocol.js";
+import type { ClientRequest } from "@modelcontextprotocol/sdk/types.js";
+import { ListToolsResultSchema } from "@modelcontextprotocol/sdk/types.js";
 import { AjvJsonSchemaValidator } from "@modelcontextprotocol/sdk/validation/ajv";
 import type {
   JsonSchemaType,
@@ -6,13 +10,25 @@ import type {
   JsonSchemaValidatorResult,
   jsonSchemaValidator,
 } from "@modelcontextprotocol/sdk/validation/types.js";
+import { isRecord } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
+import { z } from "zod";
 
 const PATTERN_PREVIEW_CHARS = 160;
 const REASON_PREVIEW_CHARS = 300;
 const MAX_LOGGED_PATTERNS = 8;
 const LITERAL_KEYWORDS = new Set(["const", "enum", "default", "examples", "example"]);
-const SCHEMA_MAP_KEYWORDS = new Set(["properties", "patternProperties", "$defs", "definitions"]);
+// Keys of these maps are names, so an entry called `const` is still a schema.
+const SCHEMA_MAP_KEYWORDS = new Set([
+  "properties",
+  "patternProperties",
+  "$defs",
+  "definitions",
+  "dependentSchemas",
+  "dependencies",
+]);
+// A backslash before one of these is significant in a unicode regular expression.
+const REGEX_SYNTAX = new Set("\\^$.*+?()[]{}|".split(""));
 
 /**
  * Compiler for MCP tool output schemas.
@@ -37,15 +53,64 @@ export function createMcpJsonSchemaValidator(): jsonSchemaValidator {
   };
 }
 
-/** An MCP client whose tool-output checks survive one uncompilable schema. */
+/** An MCP client whose tool-output checks survive one uncompilable or non-object schema. */
 export function createMcpClient(
   info: { name: string; version: string },
   options?: NonNullable<ConstructorParameters<typeof Client>[1]>,
 ): Client {
-  return new Client(info, {
+  return new ToleratingMcpClient(info, {
     ...options,
     jsonSchemaValidator: createMcpJsonSchemaValidator(),
   });
+}
+
+const MAX_LOGGED_TOOLS = 8;
+const TOOL_NAME_PREVIEW_CHARS = 120;
+const OutputSchemaShape = ListToolsResultSchema.shape.tools.element.shape.outputSchema;
+
+/**
+ * The SDK's `tools/list` result requires every `outputSchema` to have root
+ * `type: "object"`, so one tool declaring an array, string or untyped output
+ * rejects the whole list. Such a schema is removed before the result is
+ * checked: the tool is still listed, its output is not validated, and the
+ * removal is logged.
+ */
+const ToleratedListToolsResultSchema = z.preprocess(
+  withoutNonObjectOutputSchemas,
+  ListToolsResultSchema,
+);
+
+class ToleratingMcpClient extends Client {
+  override request<T extends AnySchema>(
+    request: ClientRequest,
+    resultSchema: T,
+    options?: RequestOptions,
+  ): Promise<SchemaOutput<T>> {
+    if (request.method === "tools/list" && (resultSchema as AnySchema) === ListToolsResultSchema) {
+      return super.request(request, ToleratedListToolsResultSchema, options) as Promise<
+        SchemaOutput<T>
+      >;
+    }
+    return super.request(request, resultSchema, options);
+  }
+}
+
+function withoutNonObjectOutputSchemas(result: unknown): unknown {
+  if (!isRecord(result) || !Array.isArray(result.tools)) return result;
+  const dropped: string[] = [];
+  const tools = result.tools.map((tool: unknown) => {
+    if (!isRecord(tool) || tool.outputSchema === undefined) return tool;
+    if (OutputSchemaShape.safeParse(tool.outputSchema).success) return tool;
+    dropped.push(typeof tool.name === "string" ? tool.name : "");
+    const { outputSchema: _dropped, ...rest } = tool;
+    return rest;
+  });
+  if (dropped.length === 0) return result;
+  getLogger().warn("mcp tool output schema is not an object schema; listing the tool without it", {
+    tools: dropped.slice(0, MAX_LOGGED_TOOLS).map((name) => preview(name, TOOL_NAME_PREVIEW_CHARS)),
+    toolCount: dropped.length,
+  });
+  return { ...result, tools };
 }
 
 function compileWithoutInvalidPatterns<T>(
@@ -95,8 +160,11 @@ function skipOutputValidation<T>(error: unknown): JsonSchemaValidator<T> {
   });
 }
 
-/** A copy of `schema` with `pattern` values and `patternProperties` keys that
- * `new RegExp(pattern, "u")` rejects removed. The original is left unchanged. */
+/** A copy of `schema` with `pattern` values that `new RegExp(pattern, "u")` rejects
+ * removed. A `patternProperties` key is rewritten when dropping unnecessary identity
+ * escapes leaves an equivalent unicode pattern; a key that cannot be kept is removed
+ * and `additionalProperties` is removed with it so those names are not rejected.
+ * The original is left unchanged. */
 function withoutInvalidUnicodePatterns(schema: JsonSchemaType, dropped: string[]): JsonSchemaType {
   const copy = structuredClone(schema);
   stripInvalidUnicodePatterns(copy, dropped);
@@ -114,15 +182,7 @@ function stripInvalidUnicodePatterns(value: unknown, dropped: string[]): void {
     dropped.push(record.pattern);
     delete record.pattern;
   }
-  const properties = record.patternProperties;
-  if (isRecord(properties)) {
-    for (const key of Object.keys(properties)) {
-      if (!compilesWithUnicodeFlag(key)) {
-        dropped.push(key);
-        delete properties[key];
-      }
-    }
-  }
+  repairPatternProperties(record, dropped);
   for (const [key, child] of Object.entries(record)) {
     if (LITERAL_KEYWORDS.has(key)) continue;
     if (SCHEMA_MAP_KEYWORDS.has(key) && isRecord(child)) {
@@ -133,6 +193,98 @@ function stripInvalidUnicodePatterns(value: unknown, dropped: string[]): void {
   }
 }
 
+/** Keeps a `patternProperties` entry when its key can be an equivalent unicode pattern. */
+function repairPatternProperties(record: Record<string, unknown>, dropped: string[]): void {
+  const properties = record.patternProperties;
+  if (!isRecord(properties)) return;
+  let droppedKey = false;
+  for (const key of Object.keys(properties)) {
+    const normalized = unicodeCompatiblePattern(key);
+    if (normalized == null) {
+      dropped.push(key);
+      delete properties[key];
+      droppedKey = true;
+      continue;
+    }
+    // Ajv ignores a pattern key named `__proto__`. A group matches the same text.
+    const keyToStore = normalized === "__proto__" ? "(?:__proto__)" : normalized;
+    if (keyToStore === key) continue;
+    const schema = properties[key];
+    delete properties[key];
+    if (Object.hasOwn(properties, keyToStore)) {
+      const existing = Object.getOwnPropertyDescriptor(properties, keyToStore)?.value;
+      setOwn(properties, keyToStore, { allOf: [existing, schema] });
+      continue;
+    }
+    setOwn(properties, keyToStore, schema);
+  }
+  if (Object.keys(properties).length === 0) delete record.patternProperties;
+  if (droppedKey) delete record.additionalProperties;
+}
+
+/** `pattern` when it compiles with the unicode flag, or with identity escapes removed. */
+function unicodeCompatiblePattern(pattern: string): string | undefined {
+  if (compilesWithUnicodeFlag(pattern)) return pattern;
+  const normalized = withoutUnnecessaryIdentityEscapes(pattern);
+  if (normalized != null && normalized !== pattern && compilesWithUnicodeFlag(normalized)) {
+    return normalized;
+  }
+  return undefined;
+}
+
+/** Drops backslashes that only quote a non-syntax character (`\:`, `\/`, `\-` outside a class). */
+function withoutUnnecessaryIdentityEscapes(pattern: string): string | undefined {
+  let normalized = "";
+  let inClass = false;
+  // `^` right after `[` negates. `]` ends the class, including an empty `[^]`.
+  let atClassStart = false;
+  for (let index = 0; index < pattern.length; index++) {
+    const char = pattern.charAt(index);
+    if (char === "\\") {
+      if (index + 1 >= pattern.length) return undefined;
+      const escaped = pattern.charAt(index + 1);
+      normalized += identityEscape(escaped, inClass) ? escaped : `\\${escaped}`;
+      index += 1;
+      atClassStart = false;
+      continue;
+    }
+    if (char === "[" && !inClass) {
+      normalized += char;
+      inClass = true;
+      atClassStart = true;
+      continue;
+    }
+    if (inClass && char === "]") {
+      normalized += char;
+      inClass = false;
+      atClassStart = false;
+      continue;
+    }
+    if (inClass && atClassStart) {
+      const negation = char === "^" && normalized.endsWith("[");
+      normalized += char;
+      atClassStart = negation;
+      continue;
+    }
+    normalized += char;
+  }
+  return normalized;
+}
+
+function setOwn(record: Record<string, unknown>, key: string, value: unknown): void {
+  Object.defineProperty(record, key, {
+    value,
+    enumerable: true,
+    writable: true,
+    configurable: true,
+  });
+}
+
+function identityEscape(char: string, inClass: boolean): boolean {
+  if (REGEX_SYNTAX.has(char) || (inClass && char === "-")) return false;
+  return !/^[0-9A-Za-z]$/.test(char);
+}
+
 function compilesWithUnicodeFlag(pattern: string): boolean {
   try {
     new RegExp(pattern, "u");
@@ -140,10 +292,6 @@ function compilesWithUnicodeFlag(pattern: string): boolean {
   } catch {
     return false;
   }
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
 function errorText(error: unknown): string {

@@ -140,6 +140,20 @@ describe("ConfiguredSandbox", () => {
     expect(desktop.calls).toEqual([]);
   });
 
+  it("marks a computer started on its owner's own connection, which pays for it", async () => {
+    const { sandbox, own } = setup({ provider: "desktop", settings });
+    own.set("mine", { ...settings, values: { ...values, desktopId: "ecd-own" } });
+    await sandbox.refresh();
+    expect(await sandbox.ownConnection("mine")).toBe(true);
+    expect(await sandbox.ownConnection("theirs")).toBe(false);
+    expect((await sandbox.provision({ botId: "mine", homePath: "/h" }, ctx)).ownConnection).toBe(
+      true,
+    );
+    expect(
+      (await sandbox.provision({ botId: "theirs", homePath: "/h" }, ctx)).ownConnection,
+    ).toBeUndefined();
+  });
+
   it("keeps a computer on the default desktop until it starts again on its owner's", async () => {
     const { sandbox, desktop, own } = setup({ provider: "desktop", settings });
     await sandbox.refresh();
@@ -184,6 +198,7 @@ describe("ConfiguredSandbox", () => {
     expect(await loadComputerOwnerSettings(prisma("team"), secrets, "team-k")).toEqual({
       ...settings,
       ciphertext: "c1",
+      secretId: "s1",
     });
     expect(findFirst).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -307,6 +322,31 @@ it("reuses adapters only for the same ciphertext and credentials, and invalidate
   expect(createProvider).toHaveBeenCalledTimes(4);
 });
 
+it("keeps one adapter for a sign-in while its tokens rotate", async () => {
+  let saved: StoredComputerSettings = {
+    ...settings,
+    values: {},
+    grant: { accessToken: "token-1", refreshToken: "refresh-1", expiresAt: 1 },
+    secretId: "secret-1",
+    ciphertext: "encrypted-1",
+  };
+  const createProvider = vi.fn(async () => new TestDesktop().provider());
+  const sandbox = new ConfiguredSandbox(
+    new FakeSandboxProvider(),
+    async () => ({ provider: "default", settings: null }),
+    { loadOwn: async () => saved, createProvider },
+  );
+  await sandbox.provision({ botId: "mine", homePath: "/h" }, ctx);
+  saved = {
+    ...saved,
+    grant: { accessToken: "token-2", refreshToken: "refresh-2", expiresAt: 2 },
+    ciphertext: "encrypted-2",
+  };
+  await sandbox.refresh();
+  await sandbox.provision({ botId: "mine", homePath: "/h" }, ctx);
+  expect(createProvider).toHaveBeenCalledOnce();
+});
+
 it("routes an existing computer through a retained deployment connection after a provider switch", async () => {
   const { sandbox, select, desktop } = setup({ provider: "desktop", settings });
   const computer = await sandbox.provision({ botId: "a", homePath: "/h" }, ctx);
@@ -340,14 +380,80 @@ it("asks the retained connection, not the selected provider, whether a computer 
   expect(await sandbox.keepsHome(computer)).toBe(false);
 });
 
-it("reports a computer no saved connection reaches as gone, so it can be reset", async () => {
+it("checks the original provider for deletion while allowing reset to replace a computer", async () => {
   const { sandbox, select } = setup({ provider: "desktop", settings });
   const computer = await sandbox.provision({ botId: "a", homePath: "/h" }, ctx);
   await select({ provider: "default", settings: null });
+  await expect(sandbox.assertDestroyConnection(computer, ctx.signal)).rejects.toMatchObject({
+    kind: "CONFLICT",
+  });
   await expect(sandbox.prepare(computer, ctx)).rejects.toMatchObject({
     name: "SandboxNotFoundError",
     message: expect.stringContaining("no longer configured"),
   });
+  await select({ provider: "desktop", settings });
+  await expect(sandbox.assertDestroyConnection(computer, ctx.signal)).resolves.toBeUndefined();
+});
+
+it.each(["deployment", "account"] as const)(
+  "reads the current %s connection before allowing deletion",
+  async (owner) => {
+    let connected = true;
+    let readError: Error | undefined;
+    const readSettings = () => {
+      if (readError) throw readError;
+      return connected ? settings : null;
+    };
+    const desktop = new TestDesktop();
+    const sandbox = new ConfiguredSandbox(
+      new FakeSandboxProvider(),
+      async () => {
+        const saved = owner === "deployment" ? readSettings() : null;
+        return { provider: saved?.provider ?? "default", settings: saved };
+      },
+      {
+        loadOwn: async () => (owner === "account" ? readSettings() : null),
+        createProvider: async () => desktop.provider(),
+      },
+    );
+    const computer = await sandbox.provision({ botId: "a", homePath: "/h" }, ctx);
+    await expect(sandbox.assertDestroyConnection(computer, ctx.signal)).resolves.toBeUndefined();
+
+    // A different process removed the connection without refreshing this instance.
+    connected = false;
+    await expect(sandbox.assertDestroyConnection(computer, ctx.signal)).rejects.toMatchObject({
+      kind: "CONFLICT",
+    });
+
+    connected = true;
+    await expect(sandbox.assertDestroyConnection(computer, ctx.signal)).resolves.toBeUndefined();
+    readError = new Error("settings unavailable");
+    await expect(sandbox.assertDestroyConnection(computer, ctx.signal)).rejects.toBe(readError);
+  },
+);
+
+it("uses the recorded deployment connection even when account settings cannot be read", async () => {
+  const loadOwn = vi.fn(async () => {
+    throw new Error("account settings unavailable");
+  });
+  const desktop = new TestDesktop().provider();
+  const destroy = vi.spyOn(desktop, "destroy");
+  const sandbox = new ConfiguredSandbox(
+    new FakeSandboxProvider(),
+    async () => ({ provider: "desktop", settings }),
+    {
+      loadOwn,
+      createdOnOwnConnection: async () => false,
+      createProvider: async () => desktop,
+    },
+  );
+  const computer = await desktop.provision({ botId: "a", homePath: "/h" }, ctx);
+
+  await sandbox.assertDestroyConnection(computer, ctx.signal);
+  await sandbox.destroy(computer, ctx, { requireRemoval: true });
+
+  expect(loadOwn).not.toHaveBeenCalled();
+  expect(destroy).toHaveBeenCalledWith(computer, ctx, { requireRemoval: true });
 });
 
 it("reads settings at most once per window, and again before calling a computer gone", async () => {
@@ -376,6 +482,74 @@ it("reads settings at most once per window, and again before calling a computer 
   const reads = load.mock.calls.length;
   for (let i = 0; i < 5; i += 1) await sandbox.listFiles(remote, "", ctx);
   expect(load.mock.calls.length).toBe(reads);
+});
+
+it("keeps the deployment's computers on its connection when the owner connects the same provider", async () => {
+  const deployment = new TestDesktop();
+  const mine = new TestDesktop();
+  /** As the computer rows record it: which sandboxes started on their owner's connection. */
+  const created = new Map<string, boolean>();
+  let own: StoredComputerSettings | null = null;
+  // Sandbox ids alone do not say which account they belong to.
+  const withoutOwnership = (provider: ReturnType<TestDesktop["provider"]>) =>
+    Object.assign(provider, { ownsReference: undefined });
+  const sandbox = new ConfiguredSandbox(
+    new FakeSandboxProvider(),
+    async () => ({ provider: "desktop", settings }),
+    {
+      loadOwn: async () => own,
+      createdOnOwnConnection: async ({ providerRef }) => created.get(providerRef),
+      createProvider: async (chosen) =>
+        withoutOwnership(
+          chosen === own ? mine.provider("sandbox-own") : deployment.provider("sandbox-1"),
+        ),
+    },
+  );
+  await sandbox.refresh();
+  const before = await sandbox.provision({ botId: "home", homePath: "/h" }, ctx);
+  created.set(before.providerRef, false);
+
+  own = { ...settings, values: { ...values, desktopId: "sandbox-own" } };
+  await sandbox.refresh();
+  await sandbox.listFiles(before, "", ctx);
+  expect(deployment.calls).toEqual(["listFiles"]);
+  expect(mine.calls).toEqual([]);
+
+  const after = await sandbox.provision(
+    { botId: "home", homePath: "/h", providerRef: before.providerRef, providerKind: "desktop" },
+    ctx,
+  );
+  expect(after).toMatchObject({ providerRef: "sandbox-own", ownConnection: true });
+  await sandbox.listFiles(after, "", ctx);
+  expect(mine.calls).toEqual(["listFiles"]);
+});
+
+it("never sends an account's own sandbox to the deployment's connection once it disconnects", async () => {
+  const deployment = new TestDesktop();
+  const mine = new TestDesktop();
+  let own: StoredComputerSettings | null = {
+    ...settings,
+    values: { ...values, desktopId: "sandbox-own" },
+  };
+  const sandbox = new ConfiguredSandbox(
+    new FakeSandboxProvider(),
+    async () => ({ provider: "desktop", settings }),
+    {
+      loadOwn: async () => own,
+      createdOnOwnConnection: async ({ providerRef }) => providerRef === "sandbox-own",
+      createProvider: async (chosen) =>
+        Object.assign(
+          chosen === own ? mine.provider("sandbox-own") : deployment.provider("sandbox-1"),
+          { ownsReference: undefined },
+        ),
+    },
+  );
+  const computer = await sandbox.provision({ botId: "home", homePath: "/h" }, ctx);
+
+  own = null;
+  await sandbox.refresh();
+  await expect(sandbox.listFiles(computer, "", ctx)).rejects.toThrow("no longer configured");
+  expect(deployment.calls).toEqual([]);
 });
 
 it("refuses a desktop reference belonging to another account connection", async () => {

@@ -1,4 +1,5 @@
 import type { OAuthCredential } from "@earendil-works/pi-ai";
+import type { ModelBilling } from "@rakazo/adapter-kit";
 import type {
   ModelApiProtocol,
   ModelContextLimits,
@@ -14,6 +15,8 @@ import {
   parseModelHeaders,
   ThinkingLevelSchema,
 } from "@rakazo/contracts";
+import type { ListedModelDetails } from "./endpoints/listed-model-details.js";
+import { listedDetails } from "./endpoints/listed-model-details.js";
 
 const CORRUPT_MODEL_SECRET_MESSAGE =
   "Stored model credential is corrupt. Connect the provider again.";
@@ -32,6 +35,15 @@ function parsedModelSettings(value: unknown): StoredModelSettings {
     if (modelId.trim() && parsed.success) models[modelId] = parsed.data;
   }
   return Object.keys(models).length > 0 ? { models } : {};
+}
+
+function parsedListedModels(value: unknown): Record<string, ListedModelDetails> | undefined {
+  const models = parsedModelSettings(value).models;
+  if (!models) return undefined;
+  const listed: Record<string, ListedModelDetails> = Object.create(null);
+  for (const [modelId, settings] of Object.entries(models))
+    listed[modelId] = listedDetails(settings);
+  return listed;
 }
 
 function serializedModelSettings(secret: StoredModelSettings): StoredModelSettings {
@@ -67,6 +79,7 @@ export type StoredModelSecret =
       gatewayId?: string;
       projectId?: string;
       region?: string;
+      zeroDataRetention?: true;
     } & StoredModelLimits &
       StoredModelSettings)
   | ({ kind: "oauth"; reconnectRequired: true; maxTokens?: number } & StoredModelSettings)
@@ -89,6 +102,14 @@ export type StoredModelSecret =
       visionModelIds?: string[];
       enabledModelIds?: string[];
       maxImagesPerPrompt?: number;
+      /** What the server's model list said about the enabled models when last saved. */
+      listedModels?: Record<string, ListedModelDetails>;
+    } & StoredModelLimits &
+      StoredModelSettings)
+  | ({
+      kind: "cli";
+      maxTokens?: number;
+      enabledModelIds?: string[];
     } & StoredModelLimits &
       StoredModelSettings);
 
@@ -161,6 +182,7 @@ export function parseModelSecret(plaintext: string): StoredModelSecret {
         : undefined;
     const visionModelIds = parsedModelIds(parsed.visionModelIds);
     const enabledModelIds = parsedModelIds(parsed.enabledModelIds);
+    const listedModels = parsedListedModels(parsed.listedModels);
     const maxImagesPerPrompt =
       typeof parsed.maxImagesPerPrompt === "number" &&
       Number.isInteger(parsed.maxImagesPerPrompt) &&
@@ -181,6 +203,7 @@ export function parseModelSecret(plaintext: string): StoredModelSecret {
       ...(visionModelIds ? { visionModelIds } : {}),
       ...(enabledModelIds ? { enabledModelIds } : {}),
       ...(maxImagesPerPrompt !== undefined ? { maxImagesPerPrompt } : {}),
+      ...(listedModels ? { listedModels } : {}),
       ...modelLimits(parsed),
       ...parsedModelSettings(parsed.models),
     };
@@ -197,11 +220,23 @@ export function parseModelSecret(plaintext: string): StoredModelSecret {
     return {
       kind: "api_key",
       key: parsed.key,
+      ...(parsed.zeroDataRetention === true ? { zeroDataRetention: true as const } : {}),
       ...(maxTokens !== undefined ? { maxTokens } : {}),
       ...(accountId ? { accountId } : {}),
       ...(gatewayId ? { gatewayId } : {}),
       ...(projectId ? { projectId } : {}),
       ...(region ? { region } : {}),
+      ...modelLimits(parsed),
+      ...parsedModelSettings(parsed.models),
+    };
+  }
+  if (parsed.kind === "cli") {
+    const maxTokens = parsedMaxTokens(parsed.maxTokens);
+    const enabledModelIds = parsedModelIds(parsed.enabledModelIds);
+    return {
+      kind: "cli",
+      ...(maxTokens !== undefined ? { maxTokens } : {}),
+      ...(enabledModelIds ? { enabledModelIds } : {}),
       ...modelLimits(parsed),
       ...parsedModelSettings(parsed.models),
     };
@@ -253,6 +288,15 @@ export function serializeModelSecret(secret: StoredModelSecret): string {
       ...models,
     });
   }
+  if (secret.kind === "cli") {
+    return JSON.stringify({
+      kind: "cli",
+      ...(secret.maxTokens !== undefined ? { maxTokens: secret.maxTokens } : {}),
+      ...(secret.enabledModelIds !== undefined ? { enabledModelIds: secret.enabledModelIds } : {}),
+      ...modelLimits(secret as unknown as Record<string, unknown>),
+      ...serializedModelSettings(secret),
+    });
+  }
   if (secret.kind === "openai_compatible") {
     return JSON.stringify({
       kind: "openai_compatible",
@@ -272,6 +316,7 @@ export function serializeModelSecret(secret: StoredModelSecret): string {
       ...(secret.maxImagesPerPrompt !== undefined
         ? { maxImagesPerPrompt: secret.maxImagesPerPrompt }
         : {}),
+      ...(secret.listedModels ? { listedModels: parsedListedModels(secret.listedModels) } : {}),
       ...serializedModelSettings(secret),
     });
   }
@@ -282,6 +327,7 @@ export function serializeModelSecret(secret: StoredModelSecret): string {
     secret.gatewayId === undefined &&
     secret.projectId === undefined &&
     secret.region === undefined &&
+    secret.zeroDataRetention === undefined &&
     secret.contextWindow === undefined &&
     secret.cacheCapabilities === undefined &&
     !models.models
@@ -296,6 +342,7 @@ export function serializeModelSecret(secret: StoredModelSecret): string {
     ...(secret.gatewayId ? { gatewayId: secret.gatewayId } : {}),
     ...(secret.projectId ? { projectId: secret.projectId } : {}),
     ...(secret.region ? { region: secret.region } : {}),
+    ...(secret.zeroDataRetention === true ? { zeroDataRetention: true } : {}),
     ...modelLimits(secret as unknown as Record<string, unknown>),
     ...models,
   });
@@ -304,6 +351,7 @@ export function serializeModelSecret(secret: StoredModelSecret): string {
 const MIN_REDACTED_HEADER_VALUE_LENGTH = 8;
 
 export function secretValuesToRedact(secret: StoredModelSecret): string[] {
+  if (secret.kind === "cli") return [];
   if (secret.kind === "api_key") return secret.key ? [secret.key] : [];
   if (secret.kind === "openai_compatible")
     return [
@@ -314,4 +362,20 @@ export function secretValuesToRedact(secret: StoredModelSecret): string[] {
     ].filter((value): value is string => Boolean(value));
   if (secret.reconnectRequired) return [];
   return [secret.credential.access, secret.credential.refresh].filter(Boolean);
+}
+
+const STORED_MODEL_SECRET_BILLING = {
+  oauth: "subscription",
+  api_key: "api_key",
+  openai_compatible: "custom_endpoint",
+  cli: "subscription",
+} as const satisfies Record<StoredModelSecret["kind"], ModelBilling>;
+
+/** Who pays for a call: credits when metered, else the user's stored connection, else the deployment. */
+export function modelBilling(funding: {
+  credits?: boolean;
+  secret?: Pick<StoredModelSecret, "kind">;
+}): ModelBilling {
+  if (funding.credits) return "credits";
+  return funding.secret ? STORED_MODEL_SECRET_BILLING[funding.secret.kind] : "deployment";
 }

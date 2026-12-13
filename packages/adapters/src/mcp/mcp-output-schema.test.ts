@@ -60,7 +60,7 @@ function recordWarnings() {
   return sink;
 }
 
-function fixtureFetch() {
+function fixtureFetch(tools: unknown[] = FIXTURE_TOOLS) {
   return vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
     const request = new Request(input, init);
     if (request.method !== "POST") return new Response(null, { status: 405 });
@@ -84,7 +84,7 @@ function fixtureFetch() {
       return Response.json({
         jsonrpc: "2.0",
         id: message.id,
-        result: { tools: FIXTURE_TOOLS },
+        result: { tools },
       });
     }
     if (message.method === "tools/call") {
@@ -225,7 +225,7 @@ describe("MCP output schema patterns", () => {
     expect(sink.events).toEqual([]);
   });
 
-  it("drops an illegal patternProperties key and still checks the other constraints", () => {
+  it("repairs an illegal patternProperties key and still checks the other constraints", () => {
     const validate = createMcpJsonSchemaValidator().getValidator({
       type: "object",
       properties: { id: { type: "string" } },
@@ -233,10 +233,133 @@ describe("MCP output schema patterns", () => {
       patternProperties: { [PAYPAL_STYLE_PATTERN]: { type: "number" } },
     });
 
-    expect(validate({ id: "charge-1", "https://example.test": "text" })).toMatchObject({
+    expect(validate({ id: "charge-1", "https://example.test": 2 })).toMatchObject({ valid: true });
+    expect(validate({ id: "charge-1", "https://example.test": "text" }).valid).toBe(false);
+    expect(validate({ id: 1 }).valid).toBe(false);
+  });
+
+  it("keeps a repaired patternProperties key on a closed object", () => {
+    const validate = createMcpJsonSchemaValidator().getValidator({
+      type: "object",
+      patternProperties: { [PAYPAL_STYLE_PATTERN]: { type: "string" } },
+      additionalProperties: false,
+    });
+
+    expect(validate({ "https://example.test/pay": "ok" })).toMatchObject({ valid: true });
+    expect(validate({ "https://example.test/pay": 1 }).valid).toBe(false);
+    expect(validate({ "http://example.test": "ok" }).valid).toBe(false);
+  });
+
+  it("keeps an escaped dash literal when repairing a patternProperties class", () => {
+    const validate = createMcpJsonSchemaValidator().getValidator({
+      type: "object",
+      patternProperties: { "[a\\-z\\:]": { type: "string" } },
+      additionalProperties: false,
+    });
+
+    expect(validate({ a: "ok", "-": "ok", ":": "ok" })).toMatchObject({ valid: true });
+    expect(validate({ b: "ok" }).valid).toBe(false);
+  });
+
+  it("does not reject matches when a patternProperties key cannot be repaired", () => {
+    // `a{` is a legacy pattern and a unicode syntax error, and it is not an identity escape.
+    const validate = createMcpJsonSchemaValidator().getValidator({
+      type: "object",
+      properties: { id: { type: "string" } },
+      required: ["id"],
+      patternProperties: { "a{": { type: "number" } },
+      additionalProperties: false,
+    });
+
+    expect(validate({ id: "charge-1", "a{1}": 1 })).toMatchObject({ valid: true });
+    expect(validate({ id: 1, "a{1}": 1 }).valid).toBe(false);
+  });
+
+  it("does not apply additionalProperties to a pattern key that was dropped", () => {
+    const validate = createMcpJsonSchemaValidator().getValidator({
+      type: "object",
+      patternProperties: { "a{": { type: "number" } },
+      additionalProperties: { type: "string" },
+    });
+
+    expect(validate({ "a{1}": 1 })).toMatchObject({ valid: true });
+  });
+
+  it("checks every subschema when pattern keys normalize to the same key", () => {
+    const validate = createMcpJsonSchemaValidator().getValidator({
+      type: "object",
+      patternProperties: {
+        ":": { type: "string", minLength: 2 },
+        "\\:": { type: "string", maxLength: 3 },
+      },
+      additionalProperties: false,
+    });
+
+    expect(validate({ "a:b": "ok" })).toMatchObject({ valid: true });
+    expect(validate({ ":": "x" }).valid).toBe(false);
+    expect(validate({ "a:bcd": "long" }).valid).toBe(false);
+    expect(validate({ other: "ok" }).valid).toBe(false);
+  });
+
+  it("repairs an escaped dash after an empty negated class", () => {
+    const validate = createMcpJsonSchemaValidator().getValidator({
+      type: "object",
+      patternProperties: { "[^]\\-": { type: "number" } },
+      additionalProperties: false,
+    });
+
+    expect(validate({ "a-": 1 })).toMatchObject({ valid: true });
+    expect(validate({ "a-": "not-a-number" }).valid).toBe(false);
+    expect(validate({ other: 1 }).valid).toBe(false);
+  });
+
+  it("keeps a repaired __proto__ pattern key", () => {
+    const schema = {
+      type: "object" as const,
+      patternProperties: { "\\__proto__": { type: "number" } },
+    };
+    const open = createMcpJsonSchemaValidator().getValidator(schema);
+    const closed = createMcpJsonSchemaValidator().getValidator({
+      ...schema,
+      additionalProperties: false,
+    });
+
+    expect(open(JSON.parse('{"__proto__":1}'))).toMatchObject({ valid: true });
+    expect(open(JSON.parse('{"__proto__":"x"}')).valid).toBe(false);
+    expect(closed(JSON.parse('{"__proto__":1}'))).toMatchObject({ valid: true });
+    expect(closed(JSON.parse('{"other":1}')).valid).toBe(false);
+  });
+
+  it("repairs an invalid pattern in a keyword-named dependent schema", () => {
+    const dependent = {
+      properties: { href: { type: "string", pattern: PAYPAL_STYLE_PATTERN } },
+      required: ["href"],
+    };
+    const validate = createMcpJsonSchemaValidator().getValidator({
+      type: "object",
+      properties: {
+        id: { type: "string" },
+        href: { type: "string" },
+      },
+      required: ["id"],
+      // `dependencies` is the draft this compiler enforces. `dependentSchemas` is the same map;
+      // an entry named `const` has to be walked as a schema either way.
+      dependencies: { const: dependent },
+      dependentSchemas: {
+        const: {
+          properties: { href: { type: "string", pattern: PAYPAL_STYLE_PATTERN } },
+          required: ["href"],
+        },
+      },
+    });
+
+    expect(validate({ id: "charge-1" })).toMatchObject({ valid: true });
+    expect(validate({ id: 1 }).valid).toBe(false);
+    expect(validate({ id: "charge-1", const: true, href: "not-a-url" })).toMatchObject({
       valid: true,
     });
-    expect(validate({ id: 1 }).valid).toBe(false);
+    expect(validate({ id: "charge-1", const: true }).valid).toBe(false);
+    expect(validate({ id: "charge-1", const: true, href: 1 }).valid).toBe(false);
   });
 
   it("skips output validation for one schema that still cannot be compiled", () => {
@@ -303,6 +426,85 @@ describe("MCP tool discovery with an invalid output pattern", () => {
     try {
       await client.connect(transport);
       await expect(client.listTools()).rejects.toThrow(/Invalid escape/);
+    } finally {
+      await client.close();
+    }
+  });
+});
+
+const NON_OBJECT_OUTPUT_TOOLS = [
+  {
+    name: "search",
+    inputSchema: { type: "object" },
+    outputSchema: { type: "array", items: { type: "string" } },
+  },
+  { name: "status", inputSchema: { type: "object" }, outputSchema: { type: "string" } },
+  { name: "untyped", inputSchema: { type: "object" }, outputSchema: { properties: {} } },
+  {
+    name: "issue",
+    inputSchema: { type: "object" },
+    outputSchema: {
+      type: "object",
+      properties: { id: { type: "string" } },
+      required: ["id"],
+    },
+  },
+];
+
+describe("MCP tool discovery with a non-object output schema", () => {
+  it("keeps every tool and drops only the output schemas the SDK rejects", async () => {
+    const sink = recordWarnings();
+    const session = new McpSession();
+    try {
+      await session.connectRemote({
+        url: "https://mcp.example.test/mcp",
+        network: { ...TEST_NETWORK, fetch: fixtureFetch(NON_OBJECT_OUTPUT_TOOLS) },
+      });
+
+      const listed = await session.listTools();
+
+      expect(listed.tools.map((tool) => tool.name)).toEqual([
+        "search",
+        "status",
+        "untyped",
+        "issue",
+      ]);
+      expect(listed.tools.slice(0, 3).map((tool) => tool.outputSchema)).toEqual([
+        undefined,
+        undefined,
+        undefined,
+      ]);
+      expect(listed.tools[3]?.outputSchema).toMatchObject({ type: "object", required: ["id"] });
+      await expect(session.callTool("search", { q: "text" })).resolves.toMatchObject({
+        structuredContent: { q: "text" },
+      });
+      await expect(session.callTool("issue", { id: "1" })).resolves.toMatchObject({
+        structuredContent: { id: "1" },
+      });
+      await expect(session.callTool("issue", { id: 1 })).rejects.toThrow(
+        /does not match the tool's output schema/,
+      );
+      expect(sink.events).toEqual([
+        expect.objectContaining({
+          level: "warn",
+          message: "mcp tool output schema is not an object schema; listing the tool without it",
+          tools: ["search", "status", "untyped"],
+          toolCount: 3,
+        }),
+      ]);
+    } finally {
+      await session.close();
+    }
+  });
+
+  it("is the SDK default that fails the whole list", async () => {
+    const transport = new StreamableHTTPClientTransport(new URL("https://mcp.example.test/mcp"), {
+      fetch: fixtureFetch(NON_OBJECT_OUTPUT_TOOLS),
+    });
+    const client = new Client({ name: "bare", version: "0.1.0" });
+    try {
+      await client.connect(transport);
+      await expect(client.listTools()).rejects.toThrow(/expected \\"object\\"/);
     } finally {
       await client.close();
     }

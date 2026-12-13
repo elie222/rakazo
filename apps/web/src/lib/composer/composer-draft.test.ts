@@ -1,3 +1,4 @@
+import { chatThreadKey, shownBotThreadId } from "@rakazo/core";
 import { describe, expect, it, vi } from "vitest";
 
 import {
@@ -6,9 +7,13 @@ import {
   clearComposerDrafts,
   composerDraftBindingsKey,
   composerDraftStorageKey,
+  forwardComposerOffers,
+  offerComposerText,
   readComposerDraft,
   readComposerDraftBindings,
+  readComposerRetryNonce,
   settleComposerDraftSubmission,
+  subscribeComposerOffer,
   writeComposerDraft,
 } from "./composer-draft.js";
 
@@ -29,6 +34,30 @@ describe("composer drafts", () => {
   it("scopes stored drafts per thread", () => {
     expect(composerDraftStorageKey("bot:1")).toBe("rakazo.composerDraft.bot:1");
     expect(composerDraftStorageKey("group:2")).toBe("rakazo.composerDraft.group:2");
+  });
+
+  it("keeps a bot's private and shared chats in separate drafts", () => {
+    const storage = memoryStorage();
+    const key = (snapshot: { botId: string; threadId: string } | null) =>
+      chatThreadKey("bot:bot-1", shownBotThreadId("bot-1", snapshot, "shared-1"));
+    writeComposerDraft(key({ botId: "bot-1", threadId: "private-1" }), "secret", storage);
+    expect(readComposerDraft(key({ botId: "bot-1", threadId: "shared-1" }), storage)).toBe("");
+    expect(readComposerDraft(key(null), storage)).toBe("");
+    expect(readComposerDraft(key({ botId: "bot-2", threadId: "private-1" }), storage)).toBe("");
+    expect(readComposerDraft(key({ botId: "bot-1", threadId: "private-1" }), storage)).toBe(
+      "secret",
+    );
+  });
+
+  it("hands what a card offers the chat to the composer of the thread on screen", () => {
+    const received = vi.fn();
+    const stopListening = subscribeComposerOffer("bot:bot-1:private-1", received);
+    const stopForwarding = forwardComposerOffers("bot:bot-1", "bot:bot-1:private-1");
+    offerComposerText("bot:bot-1", "make a chart");
+    stopForwarding();
+    offerComposerText("bot:bot-1", "late");
+    stopListening();
+    expect(received.mock.calls).toEqual([["make a chart"]]);
   });
 
   it("round-trips a draft and clears the key when empty", () => {
@@ -186,5 +215,27 @@ describe("legacy send envelope cleanup", () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+
+  it("migrates a legacy bot:<id> draft once into the first thread-qualified key", () => {
+    const storage = browserStorage();
+    const binding = {
+      start: 0,
+      end: 4,
+      mention: { kind: "bot" as const, id: "bot-2", name: "Ada" },
+    };
+    storage.setItem("rakazo.composerDraft.bot:bot-1", "@Ada follow up");
+    storage.setItem(
+      "rakazo.composerBindings.bot:bot-1",
+      JSON.stringify({ version: 1, text: "@Ada follow up", bindings: [binding] }),
+    );
+    storage.setItem("rakazo.composerNonce.bot:bot-1", "nonce-1");
+
+    expect(readComposerDraft("bot:bot-1:thread-shared", storage)).toBe("@Ada follow up");
+    expect(readComposerDraftBindings("bot:bot-1:thread-shared", storage)).toEqual([binding]);
+    expect(readComposerRetryNonce("bot:bot-1:thread-shared", storage)).toBe("nonce-1");
+    expect(storage.getItem("rakazo.composerDraft.bot:bot-1")).toBeNull();
+    // Moving to a private chat thread later starts clean rather than re-reading the legacy entry.
+    expect(readComposerDraft("bot:bot-1:thread-private", storage)).toBe("");
   });
 });

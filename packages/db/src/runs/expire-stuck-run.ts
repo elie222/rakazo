@@ -4,7 +4,7 @@ import type { ExpirableWaitStatus } from "@rakazo/core";
 import { ACTIVE_RUN_STATUSES, stuckWorkExpiredNonce, stuckWorkStatusMessage } from "@rakazo/core";
 import { expireComputerExecutionLeases } from "../computers/computers.js";
 import type { Prisma, PrismaClient } from "../database/client.js";
-import { withTransactionRetry } from "../database/transaction-retry.js";
+import { TransactionConflictError, withTransactionRetry } from "../database/transaction-retry.js";
 import { publishSpaceChange } from "../spaces/space-changes.js";
 import { notifyRealtime } from "../threads/event-stream.js";
 import {
@@ -14,6 +14,7 @@ import {
 } from "../threads/events.js";
 import { createThreadMessageInTransaction } from "../threads/messages.js";
 import { createPendingSteeringRun, discardAnsweredSteering } from "../threads/thread-steering.js";
+import { settleReleasedTakeoverCardsInTransaction } from "../threads/thread-takeover.js";
 import { clearEndedRunState } from "./run-secrets.js";
 
 export interface ExpireStuckRunInput {
@@ -43,7 +44,7 @@ export async function expireStuckRun(
   await tx.$queryRaw`SELECT id FROM threads WHERE id = ${input.threadId} FOR UPDATE`;
   const current = await tx.run.findUnique({
     where: { id: input.runId },
-    select: { status: true, updatedAt: true },
+    select: { status: true, updatedAt: true, spaceId: true, botId: true },
   });
   // Re-read so the fence uses the same timestamp precision Prisma just loaded.
   if (
@@ -56,6 +57,17 @@ export async function expireStuckRun(
   if (input.status === "waiting_takeover" && (await userHasTakeoverScreen(tx, input.runId))) {
     return null;
   }
+  // Settled while the run can still write its history: the card asking for the screen would
+  // otherwise keep offering buttons for a run that ended. The thread lock keeps the run waiting.
+  if (input.status === "waiting_takeover") {
+    await settleReleasedTakeoverCardsInTransaction(tx, {
+      spaceId: current.spaceId,
+      threadId: input.threadId,
+      botId: current.botId,
+      runId: input.runId,
+      reason: "expired",
+    });
+  }
   const cancelled = await tx.run.updateMany({
     where: { id: input.runId, status: input.status, updatedAt: current.updatedAt },
     data: {
@@ -66,7 +78,13 @@ export async function expireStuckRun(
       leaseExpiresAt: null,
     },
   });
-  if (cancelled.count !== 1) return null;
+  if (cancelled.count !== 1) {
+    // A worker claimed the run after the read above; undo the card and read the run again.
+    if (input.status === "waiting_takeover") {
+      throw new TransactionConflictError("The takeover wait changed while it expired");
+    }
+    return null;
+  }
   await clearEndedRunState(tx, [input.runId]);
 
   await tx.attempt.updateMany({
@@ -176,9 +194,10 @@ export async function endTakeoverWaits(
 }
 
 /**
- * Whether the person the run asked has taken this bot's screen. Any lease of theirs still on the
- * row counts, even an expired one or one mid-release: they may still be finishing the step the run
- * waits on, so it is not cancelled under them. Locks the computer row, so a concurrent takeover
+ * Whether the person the run asked has taken the screen the run works on: in a member's private
+ * chat, their own computer's. Any lease of theirs still on the row counts, even an expired one or
+ * one mid-release: they may still be finishing the step the run waits on, so it is not cancelled
+ * under them. Locks the computer row, so a concurrent takeover
  * grant either lands first and is seen here, or waits for this cancel.
  */
 async function userHasTakeoverScreen(
@@ -199,7 +218,12 @@ async function userHasTakeoverScreen(
       c."userId" AS "computerUserId"
     FROM runs r
     JOIN bots b ON b.id = r."botId"
-    JOIN computers c ON c.id = b."computerId"
+    JOIN threads t ON t.id = r."threadId"
+    LEFT JOIN messages sm ON sm.id = r."sourceMessageId" AND t."helperBotId" IS NOT NULL
+    LEFT JOIN threads st ON st.id = sm."threadId"
+    LEFT JOIN computers m ON b."conversationMode" = 'private' AND m.scope = 'member'
+      AND m."memberBotId" = b.id AND m."userId" = COALESCE(t."memberUserId", st."memberUserId")
+    JOIN computers c ON c.id = COALESCE(m.id, b."computerId")
     WHERE r.id = ${runId}
     FOR UPDATE OF c`;
   // Only the person the run asked counts: another member on the screen is not doing its step.

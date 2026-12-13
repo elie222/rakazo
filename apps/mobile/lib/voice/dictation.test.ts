@@ -62,6 +62,7 @@ function fakeRecognizer() {
     fail: (error: string) => emit("error", { error, message: error }),
     speechStart: () => emit("speechstart", null),
     speechEnd: () => emit("speechend", null),
+    volume: (value: number) => emit("volumechange", { value }),
   };
 }
 
@@ -120,6 +121,16 @@ describe("mobile dictation", () => {
     expect(onFinal).toHaveBeenCalledWith("buy milk");
   });
 
+  it("does not count a final that only respaces the words as new words", async () => {
+    const onFinal = vi.fn();
+    await listen({ onFinal, endpointMs: 30_000 });
+    fake.hear("buy  milk");
+    vi.advanceTimersByTime(20_000);
+    fake.hear("buy  milk", true);
+    vi.advanceTimersByTime(10_000);
+    expect(onFinal).toHaveBeenCalledWith("buy milk");
+  });
+
   it("restarts through a quiet pause until its own endpoint ends it", async () => {
     const onFinal = vi.fn();
     await listen({ onFinal, endpointMs: 30_000 });
@@ -151,6 +162,20 @@ describe("mobile dictation", () => {
     expect(fake.start).toHaveBeenLastCalledWith(
       expect.objectContaining({ iosCategory: CALL_SESSION }),
     );
+  });
+
+  it("reports the microphone's loudness from 0 to 1 only to a caller that follows it", async () => {
+    await listen({ onFinal: vi.fn() });
+    expect(fake.start.mock.lastCall?.[0].volumeChangeEventOptions).toBeUndefined();
+    const onLevel = vi.fn();
+    await listen({ onFinal: vi.fn(), onLevel });
+    expect(fake.start).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        volumeChangeEventOptions: expect.objectContaining({ enabled: true }),
+      }),
+    );
+    for (const value of [-2, 5, 12]) fake.volume(value);
+    expect(onLevel.mock.calls).toEqual([[0], [0.5], [1]]);
   });
 
   it("ends the turn only after the silence window, not on the recognizer's own final", async () => {
@@ -346,6 +371,64 @@ describe("mobile dictation", () => {
     fake.hear("friend");
     vi.advanceTimersByTime(ENDPOINT_SILENCE_MS);
     expect(onFinal).toHaveBeenCalledWith("hello there friend");
+  });
+
+  it("merges words a restarted session replays, but keeps a repeat within one session", async () => {
+    const onFinal = vi.fn();
+    await listen({ onFinal });
+    fake.hear("no", true);
+    fake.hear("no, call me");
+    fake.end();
+    vi.advanceTimersByTime(250);
+
+    fake.hear("call me later");
+    vi.advanceTimersByTime(ENDPOINT_SILENCE_MS);
+    expect(onFinal).toHaveBeenCalledWith("no no, call me later");
+  });
+
+  it("keeps words spoken after the replay once a restarted session finalises it", async () => {
+    const onFinal = vi.fn();
+    await listen({ onFinal });
+    fake.hear("tell me go go");
+    fake.end();
+    vi.advanceTimersByTime(250);
+
+    fake.hear("go", true);
+    fake.hear("go now", true);
+    vi.advanceTimersByTime(ENDPOINT_SILENCE_MS);
+    expect(onFinal).toHaveBeenCalledWith("tell me go go go now");
+  });
+
+  it("keeps a repeat after a restarted session closes its first phrase with no words", async () => {
+    const onFinal = vi.fn();
+    await listen({ onFinal });
+    fake.hear("hello");
+    fake.end();
+    vi.advanceTimersByTime(250);
+
+    fake.hear("hello");
+    fake.hear("", true);
+    fake.hear("hello again");
+    vi.advanceTimersByTime(ENDPOINT_SILENCE_MS);
+    expect(onFinal).toHaveBeenCalledWith("hello hello again");
+  });
+
+  it("joins unspaced-script phrases without a space", async () => {
+    const onFinal = vi.fn();
+    await listen({ onFinal });
+    fake.hear("今日は", true);
+    fake.hear("天気");
+    vi.advanceTimersByTime(ENDPOINT_SILENCE_MS);
+    expect(onFinal).toHaveBeenCalledWith("今日は天気");
+  });
+
+  it("joins punctuated unspaced-script phrases without a space", async () => {
+    const onFinal = vi.fn();
+    await listen({ onFinal });
+    fake.hear("今日は雨。", true);
+    fake.hear("明日は晴れ", true);
+    vi.advanceTimersByTime(ENDPOINT_SILENCE_MS);
+    expect(onFinal).toHaveBeenCalledWith("今日は雨。明日は晴れ");
   });
 
   it("gives up after restarts that hear nothing", async () => {

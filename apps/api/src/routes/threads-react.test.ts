@@ -28,6 +28,7 @@ const teaching = vi.fn();
 function react() {
   const router = createRouter({
     prisma: {
+      space: { findUnique: async () => null },
       $queryRaw: vi.fn().mockResolvedValue([{ bypass: null }]),
       taughtSkill: { findFirst: teaching },
     },

@@ -5,10 +5,12 @@ import {
   connectionDisplayName,
   modelRoleChoiceKey,
   moveBackupChoice,
+  providerDisplayName,
   sameBackupChoices,
   withConnectionName,
 } from "./model-backups.js";
 import type { ModelBackupChoice, ModelCatalogEntry, ModelCredential } from "./model-connections.js";
+import { organizationModelProviders } from "./model-connections.js";
 import { ModelRoleSettingsSchema } from "./model-roles.js";
 
 const catalog: ModelCatalogEntry[] = [
@@ -80,6 +82,47 @@ describe("connected backup model choices", () => {
       "Claude subscription (Work)",
     );
   });
+  it("names a provider by its subscription only when it is signed in with", () => {
+    const entry = {
+      provider: "anthropic",
+      providerName: "Anthropic",
+      subscriptionName: "Claude subscription",
+    };
+    expect(providerDisplayName({ ...entry, auth: "both" })).toBe("Anthropic");
+    expect(providerDisplayName({ ...entry, auth: "both" }, "api_key")).toBe("Anthropic");
+    expect(providerDisplayName({ ...entry, auth: "both" }, "sign-in")).toBe("Claude subscription");
+    expect(providerDisplayName({ ...entry, auth: "oauth" })).toBe("Claude subscription");
+    expect(providerDisplayName({ provider: "openai", providerName: "OpenAI" }, "oauth")).toBe(
+      "OpenAI",
+    );
+    expect(providerDisplayName({ provider: "custom" })).toBe("custom");
+  });
+  it("names a signed-in connection by its subscription in every option", () => {
+    const claude: ModelCatalogEntry = {
+      provider: "anthropic",
+      providerName: "Anthropic",
+      subscriptionName: "Claude subscription",
+      auth: "both",
+      id: "claude-sonnet",
+      label: "Claude Sonnet",
+      billing: "",
+    };
+    const subscription = {
+      id: "cred-claude",
+      provider: "anthropic",
+      label: "Anthropic",
+      hasKey: true,
+      isDefault: true,
+      authKind: "oauth" as const,
+    };
+    const [signedIn] = connectedBackupOptions([claude], [subscription]);
+    expect(signedIn).toMatchObject({
+      providerName: "Claude subscription",
+      connectionName: "Claude subscription",
+    });
+    const [withKey] = connectedBackupOptions([claude], [{ ...subscription, authKind: "api_key" }]);
+    expect(withKey).toMatchObject({ providerName: "Anthropic", connectionName: "Anthropic" });
+  });
   it("offers computer use only seeing models on the member's own connections", () => {
     const managed: ModelCatalogEntry = {
       provider: "openrouter",
@@ -139,9 +182,9 @@ describe("connected backup model choices", () => {
         provider: "openai-compatible",
         modelId: "custom-model",
         label: "custom-model",
-        providerName: "openai-compatible",
+        providerName: "OpenAI-compatible",
         credentialId: "cred-openai-compatible",
-        connectionName: "openai-compatible (Local server)",
+        connectionName: "OpenAI-compatible (Local server)",
       },
     ]);
   });
@@ -220,7 +263,7 @@ describe("connected backup model choices", () => {
         provider: "openai-compatible",
         modelId: "custom-model",
         label: "custom-model",
-        providerName: "openai-compatible",
+        providerName: "OpenAI-compatible",
       },
       {
         provider: "openai-compatible",
@@ -340,12 +383,44 @@ describe("connected backup model choices", () => {
     ).toBe("OpenAI-compatible Work");
   });
 
-  it("does not duplicate the endpoint name in compatible backup options", () => {
+  it("does not duplicate the endpoint name or OpenAI-compatible label in compatible backup options", () => {
     expect(
       connectedBackupOptions(catalog, [
         { ...credentials[1]!, endpointName: "Hosted service", label: "Hosted service Work" },
+        {
+          ...credentials[1]!,
+          id: "cred-preset",
+          endpointName: "Concentrate AI",
+          label: "OpenAI-compatible",
+        },
       ]).map((option) => option.connectionName),
-    ).toEqual(["Hosted service Work"]);
+    ).toEqual(["Hosted service Work", "Concentrate AI"]);
+  });
+
+  it("omits a sole OAuth subscription's email in lists, and keeps it when multiple exist", () => {
+    const entry = {
+      provider: "openai-codex",
+      id: "gpt-5",
+      label: "GPT-5",
+      providerName: "OpenAI",
+      subscriptionName: "ChatGPT subscription",
+      billing: "",
+    };
+    const first = {
+      ...credentials[0]!,
+      id: "sub-1",
+      provider: "openai-codex",
+      authKind: "oauth" as const,
+      label: "one@example.com",
+    };
+    const second = { ...first, id: "sub-2", label: "two@example.com" };
+    expect(connectedBackupOptions([entry], [first]).map((o) => o.connectionName)).toEqual([
+      "ChatGPT subscription",
+    ]);
+    expect(connectedBackupOptions([entry], [first, second]).map((o) => o.connectionName)).toEqual([
+      "ChatGPT subscription (one@example.com)",
+      "ChatGPT subscription (two@example.com)",
+    ]);
   });
 
   it("moves a backup one place without changing the source list", () => {
@@ -443,4 +518,24 @@ it("accepts distinct unpinned and credit-funded backups but rejects duplicate fu
   expect(
     ModelRoleSettingsSchema.safeParse({ primary: null, backups: [credit, credit] }).success,
   ).toBe(false);
+});
+
+it("hides saved CLI connections when the catalog stops offering them and excludes CLI from org providers", () => {
+  const cliCred = {
+    id: "cred-cli",
+    provider: "antigravity-cli",
+    label: "Gemini (Antigravity CLI)",
+    hasKey: true,
+    isDefault: false,
+    authKind: "cli" as const,
+    enabledModelIds: ["gemini-3-pro"],
+  };
+  expect(connectedBackupOptions([], [cliCred], false, true)).toEqual([]);
+  expect(
+    organizationModelProviders([
+      { id: "anthropic", auth: "both" },
+      { id: "antigravity-cli", auth: "cli" },
+      { id: "custom", baseUrl: "https://example.test/v1" },
+    ]),
+  ).toEqual([{ id: "anthropic", auth: "both" }]);
 });

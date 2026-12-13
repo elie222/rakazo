@@ -1,13 +1,19 @@
 import { oc } from "@orpc/contract";
 import * as z from "zod";
-import { AnalyticsSurface } from "../account/analytics.js";
+import { AnalyticsAppVersion, AnalyticsSurface } from "../account/analytics.js";
 import { Id } from "../ids.js";
-import { AccessGrantInputSchema, AccessGrantSchema } from "./access-grants.js";
+import {
+  AccessGrantInputSchema,
+  AccessGrantSchema,
+  CreditCodeSummarySchema,
+} from "./access-grants.js";
 import {
   BillingClientSchema,
   BillingStatusSchema,
   ByokIntervalSchema,
+  ByokPlanQuoteSchema,
   ByokTierSchema,
+  HeldCreditAmountSchema,
   ModelCreditAmountSchema,
 } from "./billing.js";
 import {
@@ -17,6 +23,7 @@ import {
   SpendingStatusSchema,
 } from "./payments.js";
 import {
+  PlanLimitsInputSchema,
   PlanLimitsSchema,
   UsageBreakdownInputSchema,
   UsageBreakdownSchema,
@@ -30,6 +37,19 @@ export const billingRpc = {
     status: oc
       .input(z.object({ referralCode: z.string().min(1).max(64).optional() }).optional())
       .output(BillingStatusSchema),
+    computerUsage: oc.output(
+      z.object({
+        computers: z.array(
+          z.object({
+            id: z.string(),
+            scope: z.enum(["team", "dedicated"]),
+            botName: z.string().nullable(),
+            hours: z.number().nonnegative(),
+          }),
+        ),
+        otherHours: z.number().nonnegative(),
+      }),
+    ),
     /** Re-reads the subscription from the provider, e.g. right after a mobile checkout. */
     refresh: oc.output(BillingStatusSchema),
     selectFunding: oc
@@ -38,6 +58,7 @@ export const billingRpc = {
           funding: z.enum(["byok", "credits"]),
           client: BillingClientSchema,
           surface: AnalyticsSurface.optional(),
+          appVersion: AnalyticsAppVersion.optional(),
           /** Billing period of the own-key plan's checkout; monthly when omitted. */
           interval: ByokIntervalSchema.optional(),
           /** The own-key plan's tier; Standard when omitted. */
@@ -56,7 +77,12 @@ export const billingRpc = {
       )
       .output(z.object({ url: z.string().url() })),
     setMonthlyCredits: oc
-      .input(z.object({ amountCents: ModelCreditAmountSchema }))
+      .input(
+        z.object({
+          amountCents: ModelCreditAmountSchema,
+          expectedAmountCents: HeldCreditAmountSchema.optional(),
+        }),
+      )
       .output(z.object({ ok: z.literal(true) })),
     checkout: oc
       .input(
@@ -76,17 +102,36 @@ export const billingRpc = {
     /** Owners only: ends the running trial and bills the first period now. */
     endTrial: oc.output(BillingStatusSchema),
     /** Owners only: moves a monthly own-key plan to yearly, charging the difference now. */
-    switchToYearly: oc.output(BillingStatusSchema),
+    switchToYearly: oc
+      .input(z.object({ quote: ByokPlanQuoteSchema.optional() }).optional())
+      .output(BillingStatusSchema),
     /** Owners only: moves the own-key plan to another tier at the same interval, billing the difference now. */
-    changeTier: oc.input(z.object({ tier: ByokTierSchema })).output(BillingStatusSchema),
+    changeTier: oc
+      .input(z.object({ tier: ByokTierSchema, quote: ByokPlanQuoteSchema.optional() }))
+      .output(BillingStatusSchema),
+    /** Owners only: keeps a trial that was set to cancel, on the chosen own-key plan, billed when the trial ends. */
+    renewTrial: oc
+      .input(
+        z.object({
+          tier: ByokTierSchema,
+          interval: ByokIntervalSchema,
+          quote: ByokPlanQuoteSchema.optional(),
+        }),
+      )
+      .output(BillingStatusSchema),
     /** Records who invited this organization; ignored once it has subscribed. */
     claimReferral: oc
       .input(z.object({ code: z.string().min(1).max(64) }))
       .output(z.object({ ok: z.literal(true) })),
+    /** Owners only: adds a credit code's credits to the organization, once per account. */
+    redeemCreditCode: oc
+      .input(z.object({ code: z.string().trim().min(1).max(64) }))
+      .output(z.object({ creditCents: z.number().int().positive() })),
   },
   /** Admins only, on deployments that sell model credits. */
   accessGrants: {
     list: oc.output(z.array(AccessGrantSchema)),
+    codes: oc.output(z.array(CreditCodeSummarySchema)),
     create: oc.input(AccessGrantInputSchema).output(AccessGrantSchema),
     revoke: oc.input(z.object({ id: Id })).output(AccessGrantSchema),
   },
@@ -94,8 +139,8 @@ export const billingRpc = {
     list: oc.output(z.array(UsageRecordSchema)),
     summary: oc.output(UsageSummarySchema),
     breakdown: oc.input(UsageBreakdownInputSchema).output(UsageBreakdownSchema),
-    /** Subscription sign-ins whose allowance could be read; others are left out. */
-    limits: oc.output(z.array(PlanLimitsSchema)),
+    /** Eligible subscription sign-ins and their allowance status; pass `refresh` to re-check. */
+    limits: oc.input(PlanLimitsInputSchema).output(z.array(PlanLimitsSchema)),
   },
   /** The account's spending limit for payments its bots make. */
   spendingLimit: {

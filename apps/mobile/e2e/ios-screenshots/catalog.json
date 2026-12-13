@@ -65,7 +65,10 @@
       "change-password",
       "models",
       "integrations",
+      "mcp-server",
+      "tool-source",
       "voice",
+      "agent-import",
       "ai-data-sharing",
       "labs",
       "routine",
@@ -74,6 +77,7 @@
       "group-settings",
       "computer",
       "language",
+      "app-icon",
       "artifacts"
     ]
   },
@@ -117,6 +121,7 @@
       "approval-rule-add",
       "vault",
       "archived-bots",
+      "spaces",
       "space",
       "space-members"
     ]
@@ -149,7 +154,7 @@
     "id": "pages",
     "title": "Pages",
     "flow": "flows/pages.yaml",
-    "screens": ["page", "page-share", "pages"]
+    "screens": ["page", "page-share", "page-review", "pages", "shared-pages"]
   },
   {
     "id": "organizations",
@@ -160,8 +165,9 @@
       "new-organization",
       "paywall",
       "index",
-      "organization",
-      "organization-members"
+      "organization/index",
+      "organization/members",
+      "organization/models"
     ]
   }
 ]

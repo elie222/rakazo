@@ -71,6 +71,14 @@ describe("noVNC storage shim gate", () => {
     expect(control).not.toContain("noVNC_control_bar_anchor");
   });
 
+  it("adds the clipboard bridge only to the interactive stock viewer", () => {
+    const stock = '<head><script type="module" src="app/ui.js"></script></head>';
+    const bridge = 'import UI from "./app/ui.js"';
+    expect(injectNovncStorageShim(stock)).toContain(bridge);
+    expect(injectNovncStorageShim(stock, { viewOnly: true })).not.toContain(bridge);
+    expect(injectNovncStorageShim("<head></head>")).not.toContain(bridge);
+  });
+
   function runShim() {
     const script = injectNovncStorageShim("<head>").match(/<script>([\s\S]*)<\/script>/)?.[1] ?? "";
     const listeners: ((event: unknown) => void)[] = [];

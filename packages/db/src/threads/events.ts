@@ -19,6 +19,7 @@ import {
   splitToolHistory,
 } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
+import { assertBotChatOpen } from "../bots/member-threads.js";
 import type { RosterChange } from "../bots/roster-changes.js";
 import {
   followRosterChanges,
@@ -35,9 +36,15 @@ import {
   THREAD_LOCK_TRANSACTION_OPTIONS,
   withTransactionRetry,
 } from "../database/transaction-retry.js";
-import { contentEncryptionOf } from "../encryption/content-encryption.js";
+import { contentEncryptionOf, loadSpaceContentKeys } from "../encryption/content-encryption.js";
 import { cancelRunsInTransaction, conversationRunsWhere } from "../runs/cancel-runs.js";
 import { HOLDS_CHAT } from "../runs/chat-holding-runs.js";
+import type { RoutineItemNote } from "../runs/routine-items.js";
+import {
+  finalizeRoutineItems,
+  lockRoutineItemScope,
+  prepareRoutineItemCommit,
+} from "../runs/routine-items.js";
 import { deleteRunSecretsInTransaction } from "../runs/run-secrets.js";
 import { isRunResponse, readRunTimingFields } from "../runs/run-timing.js";
 import { RUN_TURN_CHECKPOINT_KIND } from "../runs/run-turn-checkpoint.js";
@@ -76,9 +83,9 @@ import type { ClaimedSteeringMessage, ClaimSteeringInput } from "./thread-steeri
 import {
   claimSteering,
   createPendingSteeringRun,
-  discardAnsweredSteering,
   hasChannelMessage,
   releaseUnreadHandovers,
+  settleFailedRunSteering,
 } from "./thread-steering.js";
 import type {
   AnswerTakeoverRequestInput,
@@ -128,6 +135,11 @@ export interface ThreadEvents {
   ): AsyncGenerator<ChatAlert>;
   publishRosterChange?(change: RosterChange): Promise<void>;
   followRosterChanges?(userId: string, signal?: AbortSignal): AsyncGenerator<void>;
+  followSpaceRosterChanges?(
+    spaceId: string,
+    userId: string,
+    signal?: AbortSignal,
+  ): AsyncGenerator<void>;
   publishSpaceChange?(spaceId: string, kind: SpaceChangeKind): Promise<void>;
   followSpaceChanges?(spaceId: string, signal?: AbortSignal): AsyncGenerator<SpaceChangeKind>;
   publishOrganizationChange?(
@@ -143,9 +155,12 @@ export interface ThreadEvents {
   draftRecordingsOfLease(input: { spaceId: string; leaseId: string }): Promise<string[]>;
   finalizeRun(input: FinalizeRunInput): Promise<FinalizeRunResult | false>;
   releaseUserControl(input: ReleaseUserControlInput): Promise<boolean>;
+  /** Tells followers about a committed event. Never rejects: failures are only logged. */
   notify(threadId: string, seq: number, firstResponseRunId?: string): Promise<void>;
   pauseRunForInput(input: PauseRunForInput): Promise<FinalizeRunResult | false>;
-  pauseRunForTakeover(input: PauseRunForTakeover): Promise<boolean | { continuationRunId: string }>;
+  pauseRunForTakeover(
+    input: PauseRunForTakeover,
+  ): Promise<boolean | { continuationRunId: string; waiting?: true }>;
   sendUserMessage(input: SendUserMessageInput): Promise<SendUserMessageResult>;
   follow(threadId: string, cursor: number, signal?: AbortSignal): AsyncGenerator<ProductEvent>;
 }
@@ -156,6 +171,8 @@ export interface ClearThreadInput {
   /** Event author and the bot-scoped target for one-to-one chats. */
   botId: string;
   groupId?: string;
+  /** The member whose private chat with the bot this is; only they clear it. */
+  memberUserId?: string;
 }
 
 export interface ClearThreadResult {
@@ -168,6 +185,7 @@ export interface ClearThreadResult {
 
 export interface FinalizeRunResult {
   continuationRunId: string | null;
+  messageId?: string;
 }
 
 interface FinalizeRunBase {
@@ -188,10 +206,14 @@ export type FinalizeRunInput = FinalizeRunBase &
         /** Steps may carry their tool and kept calls; they are stored apart from the blocks. */
         blocks: MessageBlock[];
         markUnread?: boolean;
+        routineItemNotes?: readonly RoutineItemNote[];
+        /** The runtime's record of the turn as sent, kept with the reply's tool history. */
+        transcript?: string;
       }
     | {
         outcome: "failed";
         error: string;
+        retryable?: boolean;
         /** Reply text the user saw streaming before the failure, kept as a bot message. */
         partialReply?: MessageBlock[];
       }
@@ -245,6 +267,8 @@ export interface SendUserMessageResult {
   seq: number;
   taskId: string | null;
   runId: string | null;
+  /** A replay of a message history retention deleted: messageId no longer exists. */
+  pruned?: true;
 }
 
 export function createThreadEvents(
@@ -268,6 +292,13 @@ export function createThreadEvents(
     ...(realtime && {
       followRosterChanges: (userId, signal) =>
         followRosterChanges(realtime, userId, () => loadRosterScope(prisma, userId), signal),
+      followSpaceRosterChanges: (spaceId, userId, signal) =>
+        followRosterChanges(
+          realtime,
+          userId,
+          async () => ({ spaceIds: [spaceId], threadIds: [] }),
+          signal,
+        ),
       followSpaceChanges: (spaceId, signal) => followSpaceChanges(realtime, spaceId, signal),
       followOrganizationChanges: (userId, signal) =>
         followOrganizationChanges(realtime, userId, signal),
@@ -310,7 +341,11 @@ export async function clearThread(
       where: {
         id: input.threadId,
         spaceId: input.spaceId,
-        ...(input.groupId ? { groupId: input.groupId } : { botId: input.botId }),
+        ...(input.groupId
+          ? { groupId: input.groupId }
+          : input.memberUserId
+            ? { memberBotId: input.botId, memberUserId: input.memberUserId }
+            : { botId: input.botId }),
       },
       // Takes the thread's row lock, as every message writer does; nothing in it changes.
       data: { nextMessageSeq: { increment: 0 } },
@@ -442,7 +477,22 @@ export async function sendUserMessage(
         },
       },
     });
-    if (!message) return null;
+    if (!message) {
+      const pruned = await prisma.prunedMessageNonce.findUnique({
+        where: {
+          threadId_clientNonce: { threadId: input.threadId, clientNonce: input.clientNonce },
+        },
+      });
+      return pruned
+        ? {
+            messageId: pruned.messageId,
+            seq: pruned.seq,
+            taskId: null,
+            runId: null,
+            pruned: true as const,
+          }
+        : null;
+    }
     const created = await prisma.run.findFirst({
       where: { sourceMessageId: message.id },
       orderBy: { createdAt: "asc" },
@@ -460,6 +510,7 @@ export async function sendUserMessage(
   const existing = await replay();
   if (existing) return existing;
 
+  await loadSpaceContentKeys(prisma, input.spaceId);
   const commit = () =>
     prisma.$transaction(async (tx: Prisma.TransactionClient) => {
       // Webhooks, texts and other bots can reach a Space until its teardown finishes; one being
@@ -506,6 +557,7 @@ export async function sendUserMessage(
                 trigger: true,
                 status: true,
                 userId: true,
+                leaseFence: true,
                 sourceMessage: { select: { id: true, blocks: true } },
               },
             })
@@ -592,6 +644,19 @@ export async function sendUserMessage(
               : {}),
           },
         });
+        if (!held && input.trigger === "messaging" && busy.status === "waiting_takeover") {
+          // A fresh same-conversation chat reply can run a screen-restricted turn while the user
+          // still holds the screen; preserve any existing retry delay and never answer takeover.
+          await tx.run.updateMany({
+            where: {
+              id: busy.id,
+              status: "waiting_takeover",
+              leaseFence: busy.leaseFence,
+              wakeAt: null,
+            },
+            data: { wakeAt: new Date() },
+          });
+        }
         await tx.message.update({ where: { id: message.id }, data: { runId: busy.id } });
       }
       if (
@@ -599,6 +664,8 @@ export async function sendUserMessage(
         !(await input.claim(tx, { messageId: message.id, runId: run?.id ?? busy?.id ?? null }))
       )
         throw new SendClaimLostError();
+      // After the claim, so a caller's own chat check reports a move first.
+      await assertBotChatOpen(tx, input.threadId);
       const event = await appendEventInTransaction(tx, {
         spaceId: input.spaceId,
         threadId: input.threadId,
@@ -769,7 +836,10 @@ export async function finalizeRun(
     "bot.id": input.botId,
   });
   void captureRunAnalytics(prisma, analytics, input.runId, `run.${input.outcome}`);
-  return { continuationRunId: committed.continuationRunId };
+  return {
+    continuationRunId: committed.continuationRunId,
+    ...(committed.messageId ? { messageId: committed.messageId } : {}),
+  };
 }
 
 /** Stamps one turn-level wall-clock duration on the final tool block. */
@@ -802,8 +872,16 @@ async function finalizeRunOnce(
   seq: number;
   continuationRunId: string | null;
   firstResponse: boolean;
+  messageId?: string;
 } | null> {
+  await loadSpaceContentKeys(prisma, input.spaceId);
+  const routineItems = await prepareRoutineItemCommit(
+    prisma,
+    input.spaceId,
+    input.outcome === "completed" ? input.routineItemNotes : undefined,
+  );
   return prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+    const itemScope = routineItems ? await lockRoutineItemScope(tx, input.runId) : undefined;
     await tx.$queryRaw`SELECT id FROM threads WHERE id = ${input.threadId} FOR UPDATE`;
     let writableRun: { startedAt: Date | null; userId: string } | undefined;
     try {
@@ -867,31 +945,20 @@ async function finalizeRunOnce(
     });
     if (task.count !== 1) throw new Error("Run task was not available to finalize");
 
-    if (input.outcome === "failed") {
-      // Before the partial reply below is saved: a reply the failure cut short answers no
-      // steering, so the steering it was answering still gets a run of its own.
-      await discardAnsweredSteering(tx, input);
-      const { sourceMessage } = await tx.run.findUniqueOrThrow({
-        where: { id: input.runId },
-        select: { sourceMessage: { select: { seq: true } } },
-      });
-      // A continuation's source is the newest steering it was created for. Only newer
-      // messages justify another run after failure, even if setup failed before claiming.
-      await tx.steeringMessage.updateMany({
-        where: {
-          runId: input.runId,
-          message: sourceMessage ? { seq: { gt: sourceMessage.seq } } : undefined,
-        },
-        data: { runId: null },
-      });
-    }
+    const retryable =
+      input.outcome === "failed" && (await settleFailedRunSteering(tx, input, writableRun?.userId));
     let firstResponse = false;
     // Clients get the blocks without the kept calls, in the message and in its event alike.
-    const { blocks: replyBlocks, toolHistory } = splitToolHistory(
+    const { blocks: replyBlocks, toolHistory: steps } = splitToolHistory(
       input.outcome === "completed"
         ? completedRunBlocks(input.blocks, writableRun?.startedAt ?? null, now)
         : (input.partialReply ?? []),
     );
+    const toolHistory =
+      input.outcome === "completed" && input.transcript
+        ? { steps: steps?.steps ?? [], transcript: input.transcript }
+        : steps;
+    let messageId: string | undefined;
     if (replyBlocks.length > 0) {
       const message = await createThreadMessageInTransaction(tx, {
         threadId: input.threadId,
@@ -904,6 +971,7 @@ async function finalizeRunOnce(
           ? { markUnread: input.markUnread }
           : { clientNonce: partialReplyClientNonce(input.runId) }),
       });
+      messageId = message.id;
       const response = await appendEventInTransaction(tx, {
         spaceId: input.spaceId,
         threadId: input.threadId,
@@ -914,13 +982,18 @@ async function finalizeRunOnce(
       });
       firstResponse = response.firstResponse;
     }
+    if (itemScope && routineItems)
+      await finalizeRoutineItems(tx, itemScope, routineItems, replyBlocks, now);
     const lastEvent = await appendEventInTransaction(tx, {
       spaceId: input.spaceId,
       threadId: input.threadId,
       botId: input.botId,
       type: input.outcome === "completed" ? "run.completed" : "run.failed",
       runId: input.runId,
-      payload: input.outcome === "completed" ? {} : { error: input.error },
+      payload:
+        input.outcome === "completed"
+          ? {}
+          : { error: input.error, ...(retryable ? { retryable: true } : {}) },
     });
     await tx.event.deleteMany({
       where: { runId: input.runId, ...transientRunEventsWhere() },
@@ -943,7 +1016,13 @@ async function finalizeRunOnce(
     }
     const continuationRunId = await createPendingSteeringRun(tx, input);
     await tx.bot.update({ where: { id: input.botId }, data: { updatedAt: now } });
-    return { threadId: lastEvent.threadId, seq: lastEvent.seq, continuationRunId, firstResponse };
+    return {
+      threadId: lastEvent.threadId,
+      seq: lastEvent.seq,
+      continuationRunId,
+      firstResponse,
+      messageId,
+    };
   }, FINALIZE_TRANSACTION_OPTIONS);
 }
 

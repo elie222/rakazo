@@ -1,4 +1,4 @@
-import type { Criterion } from "./cases.js";
+import type { Criterion, EvalCase } from "./cases.js";
 import type { DiagnosticToolObservation, HistoryDiagnostic } from "./history-observer.js";
 import type { Judgment } from "./judge.js";
 import type { CacheDecisionMeasurement, Operation } from "./measurement.js";
@@ -33,6 +33,8 @@ export type TrialResult = {
   reason: string | null;
   criteria: Criterion[];
   judgment?: Judgment;
+  /** A hash of what the judge was asked, so a stored verdict stands only while the rubric is unchanged. */
+  judgedOn?: string;
   /** What the trial was graded on, so a new rubric can grade it again without running the bot. */
   evidence?: unknown;
   /** What the offline sandbox could not do in the trial; a regrade weighs a failure as the run did. */
@@ -174,13 +176,15 @@ export function redact(text: string, secrets: readonly string[] = []): string {
  * What a trial was graded on, as JSON. Configured secrets and credential-shaped tokens are removed;
  * synthetic fixture paths, links and addresses stay, because a regrade must see what the live grade
  * saw (recall checks rerun recorded commands against fixture paths). Maps and Sets (an app's
- * drafts) are tagged so `restoreEvidence` gives judges the same shapes back.
+ * drafts) and Dates (a service's clock) are tagged so `restoreEvidence` gives judges the same shapes back.
  */
 export function evidenceSnapshot(value: unknown, secrets: readonly string[]): unknown {
   return JSON.parse(
-    JSON.stringify(value, (_, v) =>
-      v instanceof Map ? { $map: [...v] } : v instanceof Set ? { $set: [...v] } : v,
-    ),
+    JSON.stringify(value, function (this: Record<string, unknown>, key, v) {
+      // A Date reaches the replacer as its ISO string already; the holder still has the Date.
+      if (this[key] instanceof Date) return { $date: v };
+      return v instanceof Map ? { $map: [...v] } : v instanceof Set ? { $set: [...v] } : v;
+    }),
     (_, v) => (typeof v === "string" ? withoutCredentials(v, secrets) : v),
   );
 }
@@ -194,11 +198,13 @@ function withoutCredentials(text: string, secrets: readonly string[]) {
 
 export function restoreEvidence(value: unknown): unknown {
   return JSON.parse(JSON.stringify(value), (_, v) =>
-    v && typeof v === "object" && Array.isArray(v.$map)
-      ? new Map(v.$map)
-      : v && typeof v === "object" && Array.isArray(v.$set)
-        ? new Set(v.$set)
-        : v,
+    v && typeof v === "object" && typeof v.$date === "string"
+      ? new Date(v.$date)
+      : v && typeof v === "object" && Array.isArray(v.$map)
+        ? new Map(v.$map)
+        : v && typeof v === "object" && Array.isArray(v.$set)
+          ? new Set(v.$set)
+          : v,
   );
 }
 
@@ -221,6 +227,27 @@ export function stopRemaining(trials: TrialResult[], heldBack: ReadonlySet<strin
     if (!heldBack.has(trial.caseId))
       trial.reason =
         "Not run because graceful stop was requested; the in-flight workflow drained before scheduling stopped";
+}
+
+/**
+ * One trial per case, trial number and strategy, rotating strategy order per case and trial.
+ * A compaction case runs once per trial under `current`, the only strategy that compacts.
+ */
+export function planTrials(
+  cases: Array<Pick<EvalCase, "id" | "history">>,
+  strategies: string[],
+  count: number,
+): TrialResult[] {
+  return cases.flatMap((c, caseIndex) =>
+    Array.from({ length: count }, (_, i) => {
+      const order = c.history?.compact
+        ? ["current"]
+        : strategies.map(
+            (_, position) => strategies[(position + caseIndex + i) % strategies.length]!,
+          );
+      return order.map((strategy) => ({ ...emptyTrial(c.id, i + 1), strategy }));
+    }).flat(),
+  );
 }
 
 export function emptyTrial(caseId: string, trial: number): TrialResult {

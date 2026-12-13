@@ -1,4 +1,5 @@
 import { MCP_OAUTH_REDIRECT_MISMATCH } from "@rakazo/contracts";
+import { isAbortError, isTimeoutError } from "./async.js";
 
 /** Only reviewed, public documentation links belong here; never use URLs from an error body. */
 const ERROR_GUIDES: Readonly<Record<string, string>> = {
@@ -6,9 +7,14 @@ const ERROR_GUIDES: Readonly<Record<string, string>> = {
     "https://rakazo.com/docs/troubleshooting/#mcp-oauth-redirect-mismatch",
 };
 
+/** The `code` an error or response body carries, if any. */
+export function errorCode(error: unknown): unknown {
+  return error && typeof error === "object" && "code" in error ? error.code : undefined;
+}
+
 /** A stable error code opts into troubleshooting without depending on message wording. */
 export function errorHelpUrl(error: unknown): string | undefined {
-  const code = error && typeof error === "object" && "code" in error ? error.code : undefined;
+  const code = errorCode(error);
   return typeof code === "string" && Object.hasOwn(ERROR_GUIDES, code)
     ? ERROR_GUIDES[code]
     : undefined;
@@ -43,6 +49,7 @@ const TECHNICAL_MESSAGE = [
   /\d+ bytes\b/,
   /unexpected token|is not a function|cannot read propert|undefined is not|null is not an object|json parse error/i,
   /^input validation failed\b/i, // oRPC's generic schema-rejection banner names no field
+  /^(?:internal server error|bad gateway|service unavailable|gateway timeout)$/i, // bare HTTP reason phrases
 ];
 
 /** True when a thrown value means the server could not be reached at all. */
@@ -61,8 +68,7 @@ export function isNetworkFailure(error: unknown): boolean {
 export function isAbandonedRequest(error: unknown): boolean {
   let current = error;
   for (let depth = 0; typeof current === "object" && current !== null && depth < 4; depth += 1) {
-    const { name } = current as { name?: unknown };
-    if (name === "TimeoutError" || name === "AbortError") return true;
+    if (isTimeoutError(current) || isAbortError(current)) return true;
     current = (current as { cause?: unknown }).cause;
   }
   return false;
@@ -89,9 +95,22 @@ export function isServerUnreachable(error: unknown): boolean {
   if (isNetworkFailure(error)) return true;
   let current = error;
   for (let depth = 0; current instanceof Error && depth < 4; depth += 1) {
-    if (current.name === "TimeoutError") return true;
+    if (isTimeoutError(current)) return true;
     const status = (current as { status?: unknown }).status;
     if (typeof status === "number" && isUnreachableStatus(status)) return true;
+    current = current.cause;
+  }
+  return false;
+}
+
+/**
+ * True when the server answered but the body could not be read, so whether it acted is unknown;
+ * the same request must be sent again with the same nonce, never as a new one.
+ */
+export function isUnreadableResponse(error: unknown): boolean {
+  let current = error;
+  for (let depth = 0; current instanceof Error && depth < 4; depth += 1) {
+    if (current instanceof SyntaxError) return true;
     current = current.cause;
   }
   return false;

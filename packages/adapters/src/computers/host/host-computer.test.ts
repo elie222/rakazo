@@ -21,8 +21,14 @@ import {
   ensureComputerWorkspaceLayout,
   removeComputerWorkspaceDirectories,
 } from "../computer-workspace.js";
+import { sandboxKindCapabilities } from "../sandbox/sandbox-kind-capabilities.js";
 import { assertSandboxReadLimit } from "../sandbox/sandbox-test-support.js";
-import { hostComputerDeadlineMs } from "./host-computer-protocol.js";
+import {
+  HOST_COMPUTER_MAX_BYTES,
+  HOST_COMPUTER_MAX_FILE_BYTES,
+  HOST_COMPUTER_TRANSFER_MAX_FILE_BYTES,
+  hostComputerDeadlineMs,
+} from "./host-computer-protocol.js";
 import { HostComputerSandbox } from "./host-computer-sandbox.js";
 import { startHostComputerServer } from "./host-computer-server.js";
 import { nativeShellCommandArgv } from "./native-shell.js";
@@ -259,8 +265,10 @@ describe("native host computer transport", () => {
     await started.promise;
     await client.cancelRunWork(computer, "computer-id", "another-run", context);
     expect(await client.isRunning(computer, context)).toBe(true);
+    server.pause();
     await client.cancelRunWork(computer, "computer-id", "target-run", context);
     await rejected;
+    server.setEnabled(true);
     expect(await client.isRunning(computer, context)).toBe(true);
   });
 
@@ -418,7 +426,18 @@ describe("native host computer transport", () => {
     },
   );
 
-  it("revocation terminates running commands and refuses subsequent operations", async () => {
+  it("allows cleanup while paused but refuses new provisioning and revoked cleanup", async () => {
+    server.pause();
+    await client.stop(computer, context);
+    await client.destroy(computer, context);
+    await expect(
+      client.provision({ botId: "another", homePath: "/unused" }, context),
+    ).rejects.toThrow("unavailable");
+    server.setEnabled(false);
+    await expect(client.destroy(computer, context)).rejects.toThrow("unavailable");
+  });
+
+  it("pausing keeps a running command alive until revocation and refuses new operations", async () => {
     const events: ProcessEvent[] = [];
     let pid = 0;
     const started = deferred();
@@ -440,6 +459,9 @@ describe("native host computer transport", () => {
     })();
     const rejected = expect(running).rejects.toThrow();
     await started.promise;
+    server.pause();
+    await expect(client.readFile(computer, "file", context)).rejects.toThrow("unavailable");
+    expect(processExists(pid)).toBe(true);
     server.setEnabled(false);
     await rejected;
     await expect.poll(() => processExists(pid)).toBe(false);
@@ -544,3 +566,12 @@ it.each([1, 5 * 60_000, 15 * 60_000, 60 * 60_000])(
     ).toBe(timeoutMs + 30_000);
   },
 );
+
+describe("host computer transfer limit", () => {
+  it("declares the largest file one frame can carry", () => {
+    const limit = sandboxKindCapabilities("desktop").maxFileBytes;
+    expect(limit).toBe(HOST_COMPUTER_TRANSFER_MAX_FILE_BYTES);
+    expect(limit).toBeLessThanOrEqual(HOST_COMPUTER_MAX_FILE_BYTES);
+    expect(Math.ceil((limit ?? 0) / 3) * 4).toBeLessThanOrEqual(HOST_COMPUTER_MAX_BYTES);
+  });
+});

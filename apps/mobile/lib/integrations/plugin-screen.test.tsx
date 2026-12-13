@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+
+import { MCP_OAUTH_CLIENT_REQUIRED } from "@rakazo/contracts";
 import { flush } from "@rakazo/core/test-async";
 import type { ReactElement, ReactNode } from "react";
 import { act, useEffect } from "react";
@@ -9,12 +11,29 @@ import PluginRoute from "../../app/(settings)/plugin";
 import { queryClient } from "../query/query";
 
 const SOURCE = "https://plugins.example.test/notes";
+vi.mock("../spaces/organizations", () => ({
+  useOrganizations: () => ({}),
+  activeOrganization: () => undefined,
+}));
+vi.mock("../../components/settings/settings-group", () => ({
+  SettingsGroup: () => null,
+  SettingsSwitch: () => null,
+}));
+
 const state = vi.hoisted(() => ({
   rpc: vi.fn(),
+  copy: vi.fn(async () => true),
+  openExternalUrl: vi.fn(async () => undefined),
+  signIn: vi.fn(),
   params: {} as Record<string, string>,
   botId: "",
   focused: true,
   header: undefined as undefined | (() => ReactElement<{ label: string; onPress: () => void }>),
+}));
+vi.mock("expo-clipboard", () => ({ setStringAsync: state.copy }));
+vi.mock("../platform/open-url", () => ({ openExternalUrl: state.openExternalUrl }));
+vi.mock("./mcp-oauth", () => ({
+  signInToMcpServer: (...args: unknown[]) => state.signIn(...args),
 }));
 vi.mock("../api/api", () => ({
   currentApiBase: () => "https://app.example.test",
@@ -27,6 +46,10 @@ vi.mock("../api/api", () => ({
   rpc: (...call: unknown[]) => state.rpc(...call),
 }));
 vi.mock("../api/session", () => ({ currentSessionGeneration: () => 1 }));
+vi.mock("../spaces/organizations", () => ({
+  useOrganizations: () => ({ data: undefined }),
+  activeOrganization: () => undefined,
+}));
 vi.mock("../platform/app-foreground", () => ({ useAppForeground: () => true }));
 vi.mock("../inbox/last-bot", () => ({ loadLastBotId: async () => state.botId }));
 vi.mock("../layout/side-insets", () => ({ useSideInsets: () => ({}) }));
@@ -35,10 +58,13 @@ vi.mock("../appearance/appearance", () => ({
 }));
 vi.mock("../native/native", () => ({
   native: {},
+  useMobileTokens: () => ({ destructive: "red", success: "green" }),
   useThemedStyles: (create: () => unknown) => create(),
 }));
 vi.mock("../native/native-controls", () => ({ iosAtLeast: () => false }));
+vi.mock("../api/roster-signals", () => ({ useLiveStream: () => {} }));
 vi.mock("expo-router", () => ({
+  useIsFocused: () => state.focused,
   Redirect: () => null,
   useRouter: () => ({ navigate: vi.fn() }),
   useLocalSearchParams: () => state.params,
@@ -84,12 +110,53 @@ vi.mock("react-native", () => {
   return {
     View,
     ScrollView: View,
-    Pressable: View,
+    Pressable: ({
+      children,
+      onPress,
+      accessibilityLabel,
+      accessibilityRole,
+    }: {
+      children?: ReactNode;
+      onPress?: () => void;
+      accessibilityLabel?: string;
+      accessibilityRole?: string;
+    }) => (
+      <button
+        type="button"
+        aria-label={accessibilityLabel}
+        data-role={accessibilityRole}
+        onClick={onPress}
+      >
+        {children}
+      </button>
+    ),
+    TextInput: ({
+      accessibilityLabel,
+      placeholder,
+      value,
+      onChangeText,
+    }: {
+      accessibilityLabel?: string;
+      placeholder?: string;
+      value?: string;
+      onChangeText?: (text: string) => void;
+    }) => (
+      <input
+        aria-label={accessibilityLabel}
+        placeholder={placeholder}
+        value={value ?? ""}
+        onChange={(event) => onChangeText?.(event.target.value)}
+      />
+    ),
     Text: ({ children }: { children?: ReactNode }) => <span>{children}</span>,
     ActivityIndicator: () => <span role="status" />,
     StyleSheet: { create: (styles: unknown) => styles },
     Alert: { alert: vi.fn() },
     Linking: { openURL: vi.fn() },
+    Platform: {
+      OS: "ios",
+      select: <T,>(values: { ios?: T; default?: T }) => values.ios ?? values.default,
+    },
   };
 });
 
@@ -120,10 +187,17 @@ const install = { id: "install-1", kind: "plugin", name: "Notes", source: SOURCE
 const server = {
   id: "server-1",
   installId: "install-1",
+  slug: "notes-1",
   name: "Notes: notes",
+  description: "",
+  transport: "streamable_http",
   endpoint: "https://notes.example.test/mcp",
+  headerKeys: [],
   enabled: true,
-  health: { status: "ok" },
+  verbatimResults: false,
+  oauthStatus: "none",
+  oauthClientId: null,
+  health: { status: "ok", message: null, toolCount: 1, checkedAt: null },
 };
 
 /** What the server answers; a test swaps one answer to make a save or a later read fail. */
@@ -144,6 +218,9 @@ beforeEach(() => {
     "capabilities/pluginPreview": async () => preview,
   };
   state.rpc.mockReset().mockImplementation((proc: string) => answers[proc]?.());
+  state.copy.mockClear();
+  state.openExternalUrl.mockClear();
+  state.signIn.mockReset().mockResolvedValue("connected");
   container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
@@ -278,4 +355,100 @@ it("clears a failed connect when Retry reads the preview again", async () => {
   answers["capabilities/pluginPreview"] = async () => preview;
   await press("Retry");
   expect(container.textContent).not.toContain("Could not connect");
+});
+
+it("shows inline OAuth client setup when a manageable server needs a client, copies redirect URI, saves and signs in", async () => {
+  const googlePreview = {
+    ...preview,
+    mcpServers: [
+      {
+        ...preview.mcpServers[0],
+        oauthClientRequired: true,
+        oauthAuthorizationServer: "https://accounts.google.com",
+      },
+    ],
+  };
+  const needsClient = {
+    ...server,
+    oauthRedirectUri: "https://deploy.example.test/mcp/oauth/callback",
+    health: {
+      status: "error",
+      message: "Incompatible auth server",
+      code: MCP_OAUTH_CLIENT_REQUIRED,
+      toolCount: null,
+      checkedAt: null,
+    },
+  };
+  answers["capabilities/list"] = async () => [{ ...install, config: googlePreview }];
+  answers["mcp/servers/list"] = async () => [needsClient];
+  answers["mcp/servers/update"] = async () => ({ ...needsClient, oauthClientId: "g-id" });
+  await render();
+
+  expect(container.textContent).toContain("https://deploy.example.test/mcp/oauth/callback");
+  const copyButton = container.querySelector(
+    'button[aria-label="Copy redirect URI"]',
+  ) as HTMLButtonElement;
+  await act(async () => copyButton.click());
+  expect(state.copy).toHaveBeenCalledWith("https://deploy.example.test/mcp/oauth/callback");
+
+  const helpButton = [...container.querySelectorAll('button[data-role="link"]')].find((node) =>
+    node.textContent?.includes("Create Google OAuth client"),
+  ) as HTMLButtonElement;
+  await act(async () => helpButton.click());
+  expect(state.openExternalUrl).toHaveBeenCalledWith(
+    expect.stringContaining("https://console.cloud.google.com/auth/"),
+  );
+
+  const type = async (label: string, value: string) => {
+    const input = container.querySelector(`input[aria-label="${label}"]`) as HTMLInputElement;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, value);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  };
+  await type("Client ID", "g-id");
+  await type("Client secret", "g-secret");
+  await press("Save and sign in");
+
+  expect(state.rpc).toHaveBeenCalledWith(
+    "mcp/servers/update",
+    expect.objectContaining({
+      id: "server-1",
+      config: expect.objectContaining({
+        oauthClient: {
+          clientId: "g-id",
+          clientSecret: "g-secret",
+        },
+      }),
+    }),
+    pinned,
+  );
+  expect(state.signIn).toHaveBeenCalledWith(expect.any(Function), "server-1");
+});
+
+it("hides inline OAuth setup when the server is not manageable and opens it on MCP_OAUTH_CLIENT_REQUIRED", async () => {
+  answers["capabilities/list"] = async () => [install];
+  answers["mcp/servers/list"] = async () => [
+    {
+      ...server,
+      organization: true,
+      manageable: false,
+      health: { status: "error", code: MCP_OAUTH_CLIENT_REQUIRED, message: "missing" },
+    },
+  ];
+  await render();
+  expect(container.querySelector('input[aria-label="Client ID"]')).toBeNull();
+
+  answers["mcp/servers/list"] = async () => [
+    { ...server, health: { status: "unknown", message: null, code: null } },
+  ];
+  state.signIn.mockRejectedValueOnce(
+    Object.assign(new Error("missing client"), { code: MCP_OAUTH_CLIENT_REQUIRED }),
+  );
+  await act(async () => root.unmount());
+  queryClient.clear();
+  root = createRoot(container);
+  await render();
+  await press("Sign in");
+  expect(container.querySelector('input[aria-label="Client ID"]')).not.toBeNull();
 });

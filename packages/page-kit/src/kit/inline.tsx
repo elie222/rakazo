@@ -16,6 +16,9 @@ export function webUrl(value: unknown): string | undefined {
 
 export function openViaHost(event: MouseEvent<HTMLAnchorElement>) {
   event.preventDefault();
+  const control =
+    event.target instanceof Element ? event.target.closest("button, [role=dialog]") : null;
+  if (control && event.currentTarget.contains(control)) return;
   window.parent?.postMessage({ type: OPEN_LINK_MESSAGE, url: event.currentTarget.href }, "*");
 }
 
@@ -110,8 +113,10 @@ export function inlineMarkup(text: string): ReactNode[] {
       boundary(index - 1) &&
       /^(?:https?:\/\/|www\.[\p{L}\p{N}])/u.test(text.slice(index, index + 8))
     ) {
+      const previous = text[index - 1];
+      const closingQuote = previous === "“" ? "”" : previous === "‘" ? "’" : undefined;
       let end = index;
-      while (end < text.length && !URL_END.test(text[end]!)) end++;
+      while (end < text.length && text[end] !== closingQuote && !URL_END.test(text[end]!)) end++;
       const raw = withoutTrailingPunctuation(text.slice(index, end));
       const href = webUrl(char === "w" ? `https://${raw}` : raw);
       if (href) {

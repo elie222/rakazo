@@ -1,8 +1,7 @@
 import type { PrismaClient } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import {
-  isBackgroundRun,
-  isPeerRun,
+  createThreadRunClassifier,
   loadAllMessages,
   loadMessagePage,
   shouldForwardBackgroundThreadEvent,
@@ -87,16 +86,6 @@ describe("thread message pages", () => {
     ]);
   });
 
-  it("caches peer-run classification for live events", async () => {
-    const findUnique = vi.fn(async () => ({ trigger: "bot_message" }));
-    const prisma = { run: { findUnique } } as unknown as PrismaClient;
-    const cache = new Map<string, Promise<boolean>>();
-
-    await expect(isPeerRun(prisma, "run-peer", cache)).resolves.toBe(true);
-    await expect(isPeerRun(prisma, "run-peer", cache)).resolves.toBe(true);
-    expect(findUnique).toHaveBeenCalledTimes(1);
-  });
-
   it("forwards peer waiting, ask, and text events on an open thread", () => {
     expect(shouldForwardPeerThreadEvent({ type: "run.waiting_input", payload: {} })).toBe(true);
     expect(shouldForwardPeerThreadEvent({ type: "computer.takeover.requested", payload: {} })).toBe(
@@ -128,7 +117,17 @@ describe("thread message pages", () => {
       const chart = { kind: "chart", name: "Results", spec: {}, data: [] };
       // A page a peer run saved is its reply too.
       const page = { kind: "page", pageId: "page-1", version: 1, title: "Results" };
-      for (const blocks of [[chart], [{ kind: "text", text: "Results" }, chart], [page]]) {
+      for (const blocks of [
+        [chart],
+        [{ kind: "text", text: "Results" }, chart],
+        [page],
+        [
+          {
+            kind: "products",
+            items: [{ title: "Kettle", images: ["https://images.example.test/photo.png"] }],
+          },
+        ],
+      ]) {
         expect(shouldForwardPeerThreadEvent({ type, payload: { blocks } })).toBe(true);
         expect(shouldForwardBackgroundThreadEvent({ type, payload: { blocks } })).toBe(false);
       }
@@ -158,6 +157,16 @@ describe("thread message pages", () => {
         },
         { id: "peer-chart", runId: "run-peer", blocks: [chart] },
         {
+          id: "peer-products",
+          runId: "run-peer",
+          blocks: [
+            {
+              kind: "products",
+              items: [{ title: "Kettle", images: ["https://images.example.test/photo.png"] }],
+            },
+          ],
+        },
+        {
           id: "peer-page",
           runId: "run-peer",
           blocks: [{ kind: "page", pageId: "page-1", version: 1, title: "Results" }],
@@ -165,7 +174,7 @@ describe("thread message pages", () => {
       ].map((row, index) => ({
         ...row,
         threadId: "thread-1",
-        seq: 5 - index,
+        seq: 6 - index,
         role: "bot",
         botId: "bot-1",
         replyToMessageId: null,
@@ -175,7 +184,7 @@ describe("thread message pages", () => {
       const prisma = {
         message: {
           findMany: vi.fn(async () => (around ? [...rows].reverse() : rows)),
-          count: vi.fn(async () => 0),
+          findFirst: vi.fn(async () => null),
         },
         run: {
           findMany: vi.fn(async () => [
@@ -185,14 +194,16 @@ describe("thread message pages", () => {
         },
       } as unknown as PrismaClient;
 
-      const page = await loadMessagePage(prisma, "thread-1", undefined, 5, around);
+      const page = await loadMessagePage(prisma, "thread-1", undefined, 6, around);
 
       expect(page.messages.map((message) => message.id)).toEqual([
         "peer-page",
+        "peer-products",
         "peer-chart",
         "peer-mixed",
       ]);
       expect(page.messages.map((message) => message.blocks)).toEqual([
+        rows[5]?.blocks,
         rows[4]?.blocks,
         rows[3]?.blocks,
         rows[2]?.blocks,
@@ -259,13 +270,20 @@ describe("thread message pages", () => {
     ]);
   });
 
-  it("caches background-run classification for live events", async () => {
-    const findUnique = vi.fn(async () => ({ trigger: "tickets" }));
+  it.each([
+    ["bot_message", "peer"],
+    ["tickets", "background"],
+    ["user", "ordinary"],
+    [null, "ordinary"],
+  ])("classifies a run with trigger %s once for live events", async (trigger, kind) => {
+    const findUnique = vi.fn(async () => (trigger === null ? null : { trigger }));
     const prisma = { run: { findUnique } } as unknown as PrismaClient;
-    const cache = new Map<string, Promise<boolean>>();
+    const classifyRun = createThreadRunClassifier(prisma);
 
-    await expect(isBackgroundRun(prisma, "run-ticket", cache)).resolves.toBe(true);
-    await expect(isBackgroundRun(prisma, "run-ticket", cache)).resolves.toBe(true);
+    await expect(Promise.all([classifyRun("run"), classifyRun("run")])).resolves.toEqual([
+      kind,
+      kind,
+    ]);
     expect(findUnique).toHaveBeenCalledTimes(1);
   });
 
@@ -478,10 +496,10 @@ describe("thread message pages", () => {
         createdAt: new Date("2026-08-16T00:00:06.000Z"),
       },
     ]);
-    const count = vi.fn(async () => 1);
+    const findFirst = vi.fn(async () => ({ id: "earlier-message" }));
     const runFindMany = vi.fn(async () => [{ id: "run-peer" }]);
     const prisma = {
-      message: { findMany, count },
+      message: { findMany, findFirst },
       run: { findMany: runFindMany },
     } as unknown as PrismaClient;
 
@@ -540,9 +558,9 @@ describe("thread message pages", () => {
         createdAt: new Date("2026-08-16T00:00:06.000Z"),
       },
     ]);
-    const count = vi.fn(async () => 0);
+    const findFirst = vi.fn(async () => null);
     const prisma = {
-      message: { findMany, count },
+      message: { findMany, findFirst },
       run: { findMany: vi.fn(async () => [{ id: "run-peer" }]) },
     } as unknown as PrismaClient;
 
@@ -573,7 +591,7 @@ describe("thread message pages", () => {
       },
     ]);
     const prisma = {
-      message: { findMany, count: vi.fn(async () => 0) },
+      message: { findMany, findFirst: vi.fn(async () => null) },
     } as unknown as PrismaClient;
 
     const page = await loadMessagePage(
@@ -707,26 +725,182 @@ describe("thread message pages", () => {
     expect(findMany).toHaveBeenCalledTimes(2);
   });
 
+  const peerReceipt = (seq: number, markUnread?: true) => ({
+    id: `message-receipt-${seq}`,
+    threadId: "thread-1",
+    seq,
+    role: "user",
+    blocks: [
+      {
+        kind: "bot_message_received",
+        fromBotId: "bot-2",
+        fromBotName: "Coder",
+        text: "Done.",
+        ...(markUnread ? { markUnread } : {}),
+      },
+    ],
+    botId: null,
+    replyToMessageId: null,
+    runId: markUnread ? null : "run-peer",
+    createdAt: new Date(Date.UTC(2026, 7, 16, 0, 0, seq)),
+  });
+
+  it("carries a saved update across quiet pages to the latest ordinary reply", async () => {
+    const reply = {
+      ...peerReceipt(2),
+      role: "bot",
+      runId: null,
+      blocks: [{ kind: "text", text: "Older visible answer." }],
+    };
+    const rows = [
+      peerReceipt(6, true),
+      peerReceipt(5),
+      peerReceipt(4),
+      peerReceipt(3),
+      reply,
+      { ...reply, id: "message-1", seq: 1 },
+    ];
+    const findMany = vi.fn(async ({ where, take }) =>
+      rows.filter((row) => row.seq < (where.seq?.lt ?? Number.POSITIVE_INFINITY)).slice(0, take),
+    );
+    const prisma = {
+      message: { findMany },
+      run: { findMany: vi.fn(async () => [{ id: "run-peer", trigger: "bot_message" }]) },
+    } as unknown as PrismaClient;
+
+    const page = await loadMessagePage(prisma, "thread-1", undefined, 2);
+
+    expect(page.messages.map((message) => message.id)).toEqual([
+      "message-receipt-2",
+      "message-receipt-6",
+    ]);
+    expect(page.messages[1]?.blocks[0]).toMatchObject({ markUnread: true });
+    expect(page.olderCursor).toBe(2);
+    expect(findMany).toHaveBeenCalledTimes(3);
+    const previous = await loadMessagePage(prisma, "thread-1", page.olderCursor ?? undefined, 2);
+    expect(previous.messages.map((message) => message.seq)).toEqual([1]);
+    expect(findMany).toHaveBeenLastCalledWith(
+      expect.objectContaining({ where: { threadId: "thread-1", seq: { lt: 2 } } }),
+    );
+  });
+
+  it("keeps a file receipt alongside a carried update when reopening a chat", async () => {
+    const receipt = peerReceipt(2);
+    const file = { kind: "file", artifactId: "file-1", name: "report.txt", mimeType: "text/plain" };
+    const findMany = vi
+      .fn()
+      .mockResolvedValueOnce([peerReceipt(5, true), peerReceipt(4), peerReceipt(3), receipt])
+      .mockResolvedValueOnce([
+        { ...receipt, blocks: [...receipt.blocks, file] },
+        { ...peerReceipt(1), role: "bot", runId: null, blocks: [{ kind: "text", text: "Done." }] },
+      ]);
+    const prisma = {
+      message: { findMany },
+      run: { findMany: vi.fn(async () => [{ id: "run-peer", trigger: "bot_message" }]) },
+    } as unknown as PrismaClient;
+
+    const page = await loadMessagePage(prisma, "thread-1", undefined, 3);
+
+    expect(page.messages.map((message) => message.seq)).toEqual([1, 2, 5]);
+    expect(page.messages[1]?.blocks).toContainEqual(file);
+    expect(page.olderCursor).toBeNull();
+  });
+
+  it("recovers displaced file receipts when paging past quiet updates", async () => {
+    const file = { kind: "file", artifactId: "file-1", name: "report.txt", mimeType: "text/plain" };
+    const attachment = peerReceipt(7);
+    const sharedFile = peerReceipt(6);
+    const reply = {
+      ...peerReceipt(8),
+      role: "bot",
+      runId: null,
+      blocks: [{ kind: "text", text: "Visible answer." }],
+    };
+    const rows = [
+      peerReceipt(12, true),
+      peerReceipt(11),
+      peerReceipt(10),
+      peerReceipt(9),
+      reply,
+      { ...attachment, blocks: [...attachment.blocks, file] },
+      {
+        ...sharedFile,
+        blocks: sharedFile.blocks.map((block) => ({ ...block, hasSharedFiles: true })),
+      },
+      peerReceipt(5),
+      { ...reply, seq: 4, id: "older-reply" },
+    ];
+    const prisma = {
+      message: {
+        findMany: vi.fn(async ({ where, take }) =>
+          rows
+            .filter((row) => row.seq < (where.seq?.lt ?? Number.POSITIVE_INFINITY))
+            .slice(0, take),
+        ),
+      },
+      run: { findMany: vi.fn(async () => [{ id: "run-peer", trigger: "bot_message" }]) },
+    } as unknown as PrismaClient;
+
+    const page = await loadMessagePage(prisma, "thread-1", undefined, 3);
+    const older = await loadMessagePage(prisma, "thread-1", page.olderCursor ?? undefined, 3);
+
+    expect(older.messages.map((message) => message.seq)).toEqual([4, 6, 7]);
+  });
+
+  it("keeps the latest ordinary reply when receipts fill the remaining page", async () => {
+    const olderReply = {
+      ...peerReceipt(1),
+      role: "bot",
+      runId: null,
+      blocks: [{ kind: "text", text: "Older answer." }],
+    };
+    const latestReply = { ...olderReply, id: "latest-reply", seq: 2 };
+    const rows = [
+      peerReceipt(7, true),
+      peerReceipt(6),
+      peerReceipt(5),
+      peerReceipt(4),
+      peerReceipt(3),
+      latestReply,
+      olderReply,
+    ];
+    const prisma = {
+      message: {
+        findMany: vi.fn(async ({ where, take }) =>
+          rows
+            .filter((row) => row.seq < (where.seq?.lt ?? Number.POSITIVE_INFINITY))
+            .slice(0, take),
+        ),
+      },
+      run: { findMany: vi.fn(async () => [{ id: "run-peer", trigger: "bot_message" }]) },
+    } as unknown as PrismaClient;
+
+    const page = await loadMessagePage(prisma, "thread-1", undefined, 3);
+
+    expect(page.messages.map((message) => message.seq)).toEqual([2, 3, 4, 7]);
+    expect(page.olderCursor).toBe(2);
+    const previous = await loadMessagePage(prisma, "thread-1", page.olderCursor ?? undefined, 3);
+    expect(previous.messages.map((message) => message.seq)).toEqual([1]);
+  });
+
+  it("uses the page limit across multiple pages of saved updates", async () => {
+    const findMany = vi
+      .fn()
+      .mockResolvedValueOnce([peerReceipt(6, true), peerReceipt(5), peerReceipt(4, true)])
+      .mockResolvedValueOnce([peerReceipt(4, true), peerReceipt(3, true)]);
+    const prisma = {
+      message: { findMany },
+      run: { findMany: vi.fn(async () => [{ id: "run-peer", trigger: "bot_message" }]) },
+    } as unknown as PrismaClient;
+
+    const page = await loadMessagePage(prisma, "thread-1", undefined, 2);
+
+    expect(page.messages.map((message) => message.seq)).toEqual([4, 6]);
+    expect(page.olderCursor).toBe(4);
+  });
+
   it("returns a receipt-only page when the client displays peer receipts", async () => {
-    const receipt = (seq: number) => ({
-      id: `message-receipt-${seq}`,
-      threadId: "thread-1",
-      seq,
-      role: "user",
-      blocks: [
-        {
-          kind: "bot_message_received",
-          fromBotId: "bot-2",
-          fromBotName: "Coder",
-          text: "Done.",
-        },
-      ],
-      botId: null,
-      replyToMessageId: null,
-      runId: "run-peer",
-      createdAt: new Date(`2026-08-16T00:00:0${seq}.000Z`),
-    });
-    const findMany = vi.fn(async () => [receipt(3), receipt(2), receipt(1)]);
+    const findMany = vi.fn(async () => [peerReceipt(3), peerReceipt(2), peerReceipt(1)]);
     const prisma = {
       message: { findMany },
       run: { findMany: vi.fn(async () => [{ id: "run-peer" }]) },
@@ -759,11 +933,6 @@ describe("thread message pages", () => {
     const page = await loadMessagePage(prisma, "thread-1", 6, 2);
 
     expect(findMany).toHaveBeenCalledWith({
-      include: {
-        replyTo: {
-          select: { threadId: true, role: true, botId: true, authorUserId: true, blocks: true },
-        },
-      },
       where: { threadId: "thread-1", seq: { lt: 6 } },
       orderBy: { seq: "desc" },
       take: 3,
@@ -792,57 +961,38 @@ describe("thread message pages", () => {
     expect(page.olderCursor).toBeNull();
   });
 
-  it("loads a page around a target sequence", async () => {
-    const findFirst = vi.fn(async () => ({ seq: 5 }));
-    const findMany = vi
-      .fn()
-      .mockResolvedValueOnce([
-        {
-          id: "message-3",
-          threadId: "thread-1",
-          seq: 3,
-          role: "bot",
-          blocks: [],
-          runId: null,
-          createdAt: new Date(),
-        },
-        {
-          id: "message-4",
-          threadId: "thread-1",
-          seq: 4,
-          role: "bot",
-          blocks: [],
-          runId: null,
-          createdAt: new Date(),
-        },
-        {
-          id: "message-5",
-          threadId: "thread-1",
-          seq: 5,
-          role: "bot",
-          blocks: [],
-          runId: null,
-          createdAt: new Date(),
-        },
-      ])
-      .mockResolvedValueOnce(1);
-    const count = vi.fn(async () => 1);
+  it.each([
+    { target: 1, firstSeq: 1, older: null, cursor: null },
+    { target: 5, firstSeq: 3, older: { id: "message-2" }, cursor: 3 },
+  ])("loads a page around sequence $target", async ({ target, firstSeq, older, cursor }) => {
+    const findFirst = vi.fn().mockResolvedValue(older);
+    const sequences = [firstSeq, firstSeq + 1, firstSeq + 2];
+    const findMany = vi.fn().mockResolvedValue(
+      sequences.map((seq) => ({
+        id: `message-${seq}`,
+        threadId: "thread-1",
+        seq,
+        role: "bot",
+        blocks: [],
+        runId: null,
+        createdAt: new Date(),
+      })),
+    );
     const prisma = {
-      message: { findFirst, findMany, count },
+      message: { findFirst, findMany },
     } as unknown as PrismaClient;
 
-    const page = await loadMessagePage(prisma, "thread-1", undefined, 4, { seq: 5 });
+    const page = await loadMessagePage(prisma, "thread-1", undefined, 4, { seq: target });
 
-    expect(page.messages.map((message) => message.seq)).toEqual([3, 4, 5]);
-    expect(page.olderCursor).toBe(3);
-    expect(page.coveredThroughSeq).toBe(7);
+    expect(page.messages.map((message) => message.seq)).toEqual(sequences);
+    expect(page.olderCursor).toBe(cursor);
+    expect(page.coveredThroughSeq).toBe(target + 2);
+    expect(findFirst).toHaveBeenCalledExactlyOnceWith({
+      where: { threadId: "thread-1", seq: { lt: firstSeq } },
+      select: { id: true },
+    });
     expect(findMany).toHaveBeenCalledWith({
-      include: {
-        replyTo: {
-          select: { threadId: true, role: true, botId: true, authorUserId: true, blocks: true },
-        },
-      },
-      where: { threadId: "thread-1", seq: { gte: 3, lte: 7 } },
+      where: { threadId: "thread-1", seq: { gte: Math.max(0, target - 2), lte: target + 2 } },
       orderBy: { seq: "asc" },
       take: 4,
     });
@@ -919,29 +1069,31 @@ describe("authoritative reply previews", () => {
       blocks: [{ kind: "text", text: "My reply" }],
     };
     const parent = {
+      id: "older-parent",
       threadId: "thread-1",
       role: "bot",
       botId: "bot-1",
       blocks: [{ kind: "text", text: "**First** line\n\nSecond line" }],
     };
-    const findMany = vi.fn().mockResolvedValue([
-      {
-        ...base,
-        id: "reply-2",
-        seq: 2,
-        replyToMessageId: null,
-        replyQuote: "First line",
-        replyTo: null,
-      },
-      {
-        ...base,
-        id: "reply-1",
-        seq: 1,
-        replyToMessageId: "older-parent",
-        replyQuote: null,
-        replyTo: parent,
-      },
-    ]);
+    const findMany = vi.fn().mockImplementation(async (args?: { where?: { id?: unknown } }) => {
+      if (args?.where?.id) return [parent];
+      return [
+        {
+          ...base,
+          id: "reply-2",
+          seq: 2,
+          replyToMessageId: null,
+          replyQuote: "First line",
+        },
+        {
+          ...base,
+          id: "reply-1",
+          seq: 1,
+          replyToMessageId: "older-parent",
+          replyQuote: null,
+        },
+      ];
+    });
     const page = await loadMessagePage(
       { message: { findMany } } as unknown as PrismaClient,
       "thread-1",
@@ -957,11 +1109,11 @@ describe("authoritative reply previews", () => {
     expect(findMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: { threadId: "thread-1" },
-        include: {
-          replyTo: {
-            select: { threadId: true, role: true, botId: true, authorUserId: true, blocks: true },
-          },
-        },
+      }),
+    );
+    expect(findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { threadId: "thread-1", id: { in: ["older-parent"] } },
       }),
     );
   });
@@ -977,15 +1129,21 @@ describe("authoritative reply previews", () => {
       createdAt: new Date(),
       replyToMessageId: "foreign",
       replyQuote: null,
-      replyTo: {
-        threadId: "other",
-        role: "bot",
-        botId: "other-bot",
-        blocks: [{ kind: "text", text: "Private text" }],
-      },
     };
+    const foreignParent = {
+      id: "foreign",
+      threadId: "other",
+      role: "bot",
+      botId: "other-bot",
+      blocks: [{ kind: "text", text: "Private text" }],
+    };
+    const findMany = vi
+      .fn()
+      .mockImplementation(async (args?: { where?: { id?: unknown } }) =>
+        args?.where?.id ? [foreignParent] : [row],
+      );
     const page = await loadMessagePage(
-      { message: { findMany: vi.fn().mockResolvedValue([row]) } } as unknown as PrismaClient,
+      { message: { findMany } } as unknown as PrismaClient,
       "thread-1",
       undefined,
       100,
@@ -1032,10 +1190,23 @@ describe("reply target validation", () => {
       createdAt: new Date("2026-10-08T12:00:00Z"),
       replyToMessageId: "older-parent",
       replyQuote: null,
-      replyTo: { id: "older-parent", threadId: "thread-1", role: "bot", botId: "bot-1", blocks },
+    };
+    const parent = {
+      id: "older-parent",
+      threadId: "thread-1",
+      role: "bot",
+      botId: "bot-1",
+      blocks,
     };
     const prisma = {
-      message: { findMany: vi.fn().mockResolvedValue([row]), count: vi.fn().mockResolvedValue(0) },
+      message: {
+        findMany: vi
+          .fn()
+          .mockImplementation(async (args?: { where?: { id?: unknown } }) =>
+            args?.where?.id ? [parent] : [row],
+          ),
+        findFirst: vi.fn().mockResolvedValue(null),
+      },
     } as unknown as PrismaClient;
     for (const around of [undefined, { seq: 100 }]) {
       const page = await loadMessagePage(prisma, "thread-1", undefined, 1, around);
@@ -1060,10 +1231,16 @@ it("derives attachment metadata from a validated parent outside the loaded page"
     createdAt: new Date(),
     replyToMessageId: "parent",
     replyQuote: null,
-    replyTo: { threadId: "thread", role: "user", botId: null, blocks: [image] },
   };
+  const parent = { id: "parent", threadId: "thread", role: "user", botId: null, blocks: [image] };
   const prisma = {
-    message: { findMany: vi.fn().mockResolvedValue([row]), count: vi.fn().mockResolvedValue(0) },
+    message: {
+      findMany: vi
+        .fn()
+        .mockImplementation(async (args?: { where?: { id?: unknown } }) =>
+          args?.where?.id ? [parent] : [row],
+        ),
+    },
   } as unknown as PrismaClient;
   const page = await loadMessagePage(prisma, "thread", undefined, 1);
   expect(page.messages[0]?.replyPreview).toEqual({ role: "user", text: "", attachment: image });

@@ -1,28 +1,52 @@
 import * as z from "zod";
 import type { ComputerSize } from "../computers/computer.js";
 import { ComputerSizeSchema } from "../computers/computer.js";
-import { EXPERIMENTS } from "../experiments.js";
 
-export const MODEL_CREDIT_AMOUNTS = [2000, 3000, 5000, 10000, 20000] as const;
+export const MODEL_CREDIT_AMOUNTS = [2000, 5000, 10000, 20000] as const;
 /** Amounts no longer offered that existing purchases and subscriptions may still carry. */
-export const RETIRED_MODEL_CREDIT_AMOUNTS = [1000, 50000] as const;
+export const RETIRED_MODEL_CREDIT_AMOUNTS = [1000, 3000, 50000] as const;
 
-/**
- * What an hour of a billed computer counts against the allowance, $0.20, whatever its size: above
- * a small cloud machine's raw price, so the allowance also covers storage and saves.
- */
-export const SANDBOX_HOURLY_COST_MICROS = 200_000;
-/** What a trial may spend on computers, in cents; ending the trial early starts the full allowance. */
-export const TRIAL_SANDBOX_ALLOWANCE_CENTS = 300;
-/** The share of a monthly credit plan an organization may also spend on computers. */
-export const CREDITS_SANDBOX_ALLOWANCE_PERCENT = 20;
-
-/** Computer hours an allowance in cents buys. */
-export function sandboxAllowanceHours(allowanceCents: number): number {
-  return (allowanceCents * 10_000) / SANDBOX_HOURLY_COST_MICROS;
+/** How many times the smallest plan's usage an amount buys, e.g. 2.5 for $50. */
+export function planUsageMultiple(amountCents: number): number {
+  return amountCents / MODEL_CREDIT_AMOUNTS[0];
 }
 
-export const ByokTierSchema = z.enum(["standard", "pro", "max"]);
+/**
+ * The allowance rate for historical runs and providers that cannot confirm their machine size.
+ */
+export const SANDBOX_HOURLY_COST_MICROS = 200_000;
+export const SANDBOX_SIZE_HOURLY_COST_MICROS = {
+  standard: 50_000,
+  large: 100_000,
+  xlarge: SANDBOX_HOURLY_COST_MICROS,
+} satisfies Record<ComputerSize, number>;
+
+/** How quickly a size uses the computer allowance relative to Standard. */
+export function computerSizeUsageRate(size: ComputerSize): number {
+  return SANDBOX_SIZE_HOURLY_COST_MICROS[size] / SANDBOX_SIZE_HOURLY_COST_MICROS.standard;
+}
+
+export function computerSizesUpTo(max: ComputerSize): ComputerSize[] {
+  return ComputerSizeSchema.options.slice(0, ComputerSizeSchema.options.indexOf(max) + 1);
+}
+/** What a trial may spend on computers, in cents; ending the trial early starts the full allowance. */
+export const TRIAL_SANDBOX_ALLOWANCE_CENTS = 100;
+/** The share of a monthly credit plan an organization may also spend on computers. */
+export const CREDITS_SANDBOX_ALLOWANCE_PERCENT = 20;
+/** The share of a plan's monthly price an organization may spend on included speech. */
+export const SPEECH_ALLOWANCE_PERCENT = 20;
+/** What a paid plan may spend each month on hosted image and video generation, in cents. */
+export const MEDIA_ALLOWANCE_CENTS = 100;
+
+/** Computer hours an allowance in cents buys. */
+export function sandboxAllowanceHours(
+  allowanceCents: number,
+  hourMicros = SANDBOX_HOURLY_COST_MICROS,
+): number {
+  return (allowanceCents * 10_000) / hourMicros;
+}
+
+export const ByokTierSchema = z.enum(["standard", "pro", "max", "ultra"]);
 export type ByokTier = z.infer<typeof ByokTierSchema>;
 
 export interface ByokTierTerms {
@@ -38,7 +62,7 @@ export interface ByokTierTerms {
 
 /**
  * The own-model plan's tiers, in order. Standard is the plan new organizations start on; the
- * others add bigger computers and more computer hours.
+ * others add computer hours and may offer bigger computers.
  */
 export const BYOK_TIERS: Record<ByokTier, ByokTierTerms> = {
   standard: {
@@ -62,6 +86,13 @@ export const BYOK_TIERS: Record<ByokTier, ByokTierTerms> = {
     computerAllowanceCents: 4000,
     computerSize: "xlarge",
   },
+  ultra: {
+    name: "Ultra",
+    monthlyPriceCents: 19900,
+    annualPriceCents: 190800,
+    computerAllowanceCents: 12000,
+    computerSize: "xlarge",
+  },
 };
 
 /** The tier's price for new subscriptions billed every `interval`; null when it is not offered. */
@@ -78,15 +109,17 @@ export function byokTierPriceCents(tier: ByokTier, interval: ByokInterval): numb
 export const INVITED_TRIAL_WEEKS = 2;
 /** Length of a new organization's free trial of the own-model plan, in days. */
 export const TRIAL_DAYS = 7;
-/**
- * How the plan choice is laid out: the own-key plan beside credits, or its tiers first with
- * credits below. Each organization keeps one, so its plans look the same everywhere.
- */
-export const PlanLayoutSchema = z.enum(EXPERIMENTS["plan-layout"]);
-
 export const ByokIntervalSchema = z.enum(["month", "year"]);
 export type ByokInterval = z.infer<typeof ByokIntervalSchema>;
-export const DEFAULT_MONTHLY_CREDIT_AMOUNT = 3000;
+export const ByokPlanQuoteSchema = z.object({
+  tier: ByokTierSchema,
+  interval: ByokIntervalSchema,
+  state: z.enum(["active", "trialing"]),
+  amountCents: z.number().int().positive(),
+  nextAmountCents: z.number().int().positive(),
+});
+export type ByokPlanQuote = z.infer<typeof ByokPlanQuoteSchema>;
+export const DEFAULT_MONTHLY_CREDIT_AMOUNT = MODEL_CREDIT_AMOUNTS[0];
 export const ModelCreditAmountSchema = z.union(
   MODEL_CREDIT_AMOUNTS.map((amount) => z.literal(amount)),
 );
@@ -102,10 +135,13 @@ export function creditAmountChoices(current: HeldCreditAmount): HeldCreditAmount
   return offered.includes(current) ? offered : [...offered, current];
 }
 
-/** Where checkout returns: the mobile app's in-app browser instead of the web app. */
-export const BillingClientSchema = z.literal("mobile").optional();
-/** The deep link the API sends a mobile checkout back to; it closes the in-app browser. */
+/** Which native app checkout returns to, when it should leave the browser. */
+export const BillingClientSchema = z.enum(["mobile", "exact"]).optional();
+export type BillingClient = z.infer<typeof BillingClientSchema>;
+
+/** The deep links the API uses to return checkout to each native app. */
 export const MOBILE_BILLING_CALLBACK_URL = "rakazo://billing";
+export const EXACT_BILLING_CALLBACK_URL = "rakazo-exact://billing-checkout";
 
 export const BILLING_CANCELLATION_REASONS = [
   "too_expensive",
@@ -119,10 +155,23 @@ export const BILLING_CANCELLATION_REASONS = [
 ] as const;
 export type BillingCancellationReason = (typeof BILLING_CANCELLATION_REASONS)[number];
 
+export const SELF_HOST_URL = "https://rakazo.com/docs/self-host";
+
 export const BillingStatusSchema = z.object({
   funding: z.enum(["byok", "credits"]).nullable().optional(),
   balanceUsd: z.number().optional(),
   monthlyAmountCents: z.number().int().positive().nullable().optional(),
+  /** How much of the monthly plan's allowance is spent; only on a live monthly plan. */
+  planUsage: z
+    .object({
+      usedPercent: z.number().min(0).max(100),
+      resetsAt: z.string(),
+      /** Purchased extra usage left, in dollars; it is spent after the monthly allowance. */
+      extraUsd: z.number().nonnegative().optional(),
+    })
+    .optional(),
+  /** The server accepts a quoted amount and checks it before changing a monthly plan. */
+  canChangeMonthlyCredits: z.literal(true).optional(),
   creditPurchasesEnabled: z.boolean().optional(),
   /** Monthly price of the own-key plan, as subscribed when the organization has it; `null` when free. */
   byokPriceCents: z.number().int().positive().nullable().optional(),
@@ -132,6 +181,12 @@ export const BillingStatusSchema = z.object({
   byokAnnualPriceCents: z.number().int().positive().nullable().optional(),
   /** The own-key plan's tier: the subscribed one, else Standard. Absent from older servers. */
   byokTier: ByokTierSchema.optional(),
+  /** The server checks the plan terms the owner confirms before charging for a change. */
+  canChangeByokPlan: z.literal(true).optional(),
+  /** The provider can start paid billing before the trial ends. */
+  canEndTrial: z.literal(true).optional(),
+  /** The server checks the chosen renewal terms before keeping a trial. */
+  canRenewByokTrial: z.literal(true).optional(),
   /** The tiers on offer, in order; absent when the own-key plan is free. */
   byokTiers: z
     .array(
@@ -142,13 +197,15 @@ export const BillingStatusSchema = z.object({
         annualPriceCents: z.number().int().positive().nullable(),
         computerSize: ComputerSizeSchema,
         computerHours: z.number().nonnegative(),
+        /** The advertised size is a maximum and hours are measured at Standard. */
+        computerSizeChoice: z.literal(true).optional(),
       }),
     )
     .optional(),
-  /** The plan choice's layout; absent from servers that only lay it out as cards. */
-  planLayout: PlanLayoutSchema.optional(),
   /** End of an unpaid own-key organization's free period. */
   byokFreeUntil: z.string().nullable().optional(),
+  /** The organization's free period has run out and it has never subscribed. */
+  freePeriodEnded: z.literal(true).optional(),
   access: z.boolean(),
   /** Only organization owners start checkout or open the billing portal. */
   canManage: z.boolean(),
@@ -179,8 +236,17 @@ export const BillingStatusSchema = z.object({
   hasCustomer: z.boolean(),
   /** Computer hours left in the current allowance period; absent when computers have no limit. */
   computerHoursLeft: z.number().nonnegative().nullable().optional(),
+  /** Hours are counted at the Standard size's rate; larger sizes use them faster. */
+  standardComputerHours: z.literal(true).optional(),
   /** Next allowance renewal, distinct from a yearly subscription payment. */
   computerHoursResetAt: z.string().nullable().optional(),
+  /**
+   * This period's balance for hosted image and video generation, apart from computer hours;
+   * absent where hosted media is not metered or the plan includes none.
+   */
+  media: z
+    .object({ leftCents: z.number().int().nonnegative(), limitCents: z.number().int().positive() })
+    .optional(),
   /** Present once the organization has subscribed: its invite link and free months earned. */
   referral: z
     .object({ url: z.string().url(), rewards: z.number().int().nonnegative() })
@@ -208,9 +274,37 @@ export function paymentOverdue(status: BillingStatus): boolean {
   );
 }
 
+/** An owner whose stopped or unfinished subscription is fixed in the billing portal. */
+export function billingPortalOffered(status: BillingStatus): boolean {
+  return (
+    status.canManage &&
+    status.hasCustomer &&
+    (paymentOverdue(status) ||
+      status.state === "past_due" ||
+      status.state === "incomplete" ||
+      status.state === "canceled")
+  );
+}
+
 /** A trial set to cancel, which gets no computer hours until it is renewed. */
 export function isCancelledTrial(status: BillingStatus): boolean {
   return status.state === "trialing" && status.cancelAtPeriodEnd;
+}
+
+/**
+ * Whether an owner can keep a cancelled own-key trial by picking the plan it continues on. Other
+ * cancelled trials are renewed in the billing portal.
+ */
+export function byokTrialRenewalOffered(status: BillingStatus): boolean {
+  return Boolean(
+    status.canManage &&
+      isCancelledTrial(status) &&
+      status.funding === "byok" &&
+      !status.byokFreeUntil &&
+      !status.monthlyAmountCents &&
+      status.byokPriceCents &&
+      status.byokTiers?.length,
+  );
 }
 
 /** Why computers ran out of hours: a trial's smaller allowance, a cancelled trial, or the plan's. */

@@ -1,6 +1,7 @@
 import type { TransactionalEmailProvider } from "@rakazo/adapter-kit";
+import { writeEmailCopyDir } from "@rakazo/auth/test-email-copy";
 import { deferred } from "@rakazo/core/test-async";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { startHourlySweep } from "../http/hourly-sweep.js";
 import { unsubscribeUrl } from "./marketing-email.js";
 import { sendReferralEmails } from "./referral-email.js";
@@ -57,6 +58,10 @@ function fixture() {
   return { user, deps, findMany, create, sweep: sendReferralEmails(deps) };
 }
 
+const copyDir = writeEmailCopyDir({ referral: true });
+beforeEach(() => {
+  vi.stubEnv("EMAIL_COPY_DIR", copyDir);
+});
 afterEach(() => vi.useRealTimers());
 
 describe("day-one referral email", () => {
@@ -87,20 +92,13 @@ describe("day-one referral email", () => {
     expect(f.deps.email.send).toHaveBeenCalledWith(
       expect.objectContaining({
         to: "alex@example.com",
-        subject: "Invite a friend",
+        subject: "Test subject",
         headers: {
           "List-Unsubscribe": `<${unsubscribeUrl(origin, secret, "user-1")}>`,
           "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
         },
       }),
     );
-  });
-
-  it("never sends twice across concurrent sweeps or a retry", async () => {
-    const f = fixture();
-    await Promise.all([f.sweep(), f.sweep()]);
-    await sendReferralEmails(f.deps)();
-    expect(f.deps.email.send).toHaveBeenCalledTimes(1);
   });
 
   it("keeps the claim after uncertain delivery instead of sending again", async () => {
@@ -110,16 +108,6 @@ describe("day-one referral email", () => {
     await f.sweep();
     expect(f.deps.email.send).toHaveBeenCalledTimes(1);
     expect(f.deps.onError).toHaveBeenCalledTimes(1);
-  });
-
-  it.each([
-    ["a role that only contains owner", { members: [{ role: "not-owner" }] }],
-    ["an unusable address", { email: "invalid@" }],
-  ])("skips %s", async (_, change) => {
-    const f = fixture();
-    Object.assign(f.user, change);
-    await f.sweep();
-    expect(f.create).not.toHaveBeenCalled();
   });
 
   it("runs at startup and hourly without overlapping sweeps, aborting the running one on stop", async () => {

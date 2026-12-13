@@ -1,7 +1,11 @@
 import { t } from "@lingui/core/macro";
+import { secureHttpOrigin } from "@rakazo/contracts/network-host";
 import {
   cancelResponseBody,
+  combineTranscript,
+  isAbortError,
   MAX_TRANSCRIPTION_RESPONSE_BYTES,
+  normalizedTranscript,
   readJsonObjectWithin,
   recognitionLocaleTag,
   speechLocaleTag,
@@ -21,6 +25,7 @@ export type DictationSnapshot = {
   status: "idle" | "listening" | "transcribing";
   transcript: string;
   error?: string;
+  permissionDenied?: boolean;
 };
 
 type SpeechRecognitionCtor = new () => SpeechRecognitionLike;
@@ -48,7 +53,11 @@ const ENDPOINT_TICK_MS = 80;
 const SILENCE_RMS = 0.035;
 export const MAX_ENDPOINT_RECORDING_MS = 30_000;
 /** Web Speech codes that mean the cloud recognizer cannot be used. */
-const WEB_SPEECH_SERVICE_ERRORS = new Set(["network", "service-not-allowed"]);
+const WEB_SPEECH_SERVICE_ERRORS = new Set([
+  "network",
+  "service-not-allowed",
+  "language-not-supported",
+]);
 
 export function webSpeechAvailable(): boolean {
   return Boolean(speechRecognitionCtor());
@@ -91,6 +100,17 @@ export function usesServerDictation(transcribe: boolean | undefined): boolean {
   );
 }
 
+export function callInputAvailable(transcribe: boolean, automatic: boolean): boolean {
+  if (!automatic && !usesServerDictation(transcribe)) return webSpeechAvailable();
+  return (
+    transcribe &&
+    typeof navigator !== "undefined" &&
+    typeof navigator.mediaDevices?.getUserMedia === "function" &&
+    typeof MediaRecorder === "function" &&
+    Boolean(audioContextCtor())
+  );
+}
+
 /** Connected server transcription should take over after Web Speech cannot run. */
 export function webSpeechNeedsServerFallback(
   error: string | undefined,
@@ -124,44 +144,11 @@ export function transcriptionLanguage(): string | undefined {
   return tag ? tag.split("-")[0]?.toLowerCase() : undefined;
 }
 
-function normalizedTranscript(text: string): string {
-  return text.trim().replace(/\s+/g, " ");
-}
-
-function startsWithWholePrefix(text: string, prefix: string): boolean {
-  const head = prefix.toLowerCase();
-  const tail = text.toLowerCase();
-  if (!tail.startsWith(head)) return false;
-  // Index by code point. A supplementary-plane letter is two UTF-16 units, and
-  // the first half alone is not a letter.
-  const point = tail.codePointAt(head.length);
-  if (point === undefined) return true;
-  // Punctuation ends the retained word. Letters, numbers, and "_" continue it.
-  return !/[\p{L}\p{N}_]/u.test(String.fromCodePoint(point));
-}
-
-/** Join carried Web Speech with a restarted session at their longest whole-word overlap. */
-export function combineTranscript(prefix: string, speechText: string): string {
-  const head = normalizedTranscript(prefix);
-  const tail = speechText.trim();
-  if (!head) return tail;
-  if (!tail) return head;
-  if (startsWithWholePrefix(tail, head)) return tail;
-  const normalizedTail = normalizedTranscript(tail);
-  for (let start = 0; start < head.length; start += 1) {
-    if (start > 0 && !/\s/u.test(head[start - 1] ?? "")) continue;
-    const overlap = head.slice(start);
-    if (startsWithWholePrefix(normalizedTail, overlap)) {
-      return head.slice(0, start) + normalizedTail;
-    }
-  }
-  return `${head} ${normalizedTail}`;
-}
-
 function speechRecognitionCtor(): SpeechRecognitionCtor | undefined {
   if (typeof window === "undefined") return undefined;
   // The desktop app listens through the operating system's recognizer instead.
-  if (desktopBridge()?.speech) return DesktopSpeechRecognition;
+  if (desktopBridge()?.speech)
+    return secureHttpOrigin(window.location?.href) ? DesktopSpeechRecognition : undefined;
   if (electronSpeechHost()) return undefined;
   const host = window as Window & {
     SpeechRecognition?: SpeechRecognitionCtor;
@@ -192,8 +179,12 @@ export class Dictation {
   private vadTimer: ReturnType<typeof setInterval> | undefined;
   private speechSamples = 0;
   private sampleInput: (() => boolean) | undefined;
+  /** Energy in this recording. A Web Speech prefix is not energy and must not start this true. */
   private heardSpeech = false;
+  /** Silence may end an endpoint turn: prior text, or energy in this recording. */
+  private endpointArmed = false;
   private onFinal: ((text: string) => void) | null = null;
+  private deviceLanguage?: string;
   /** Mode of the running session: an endpoint turn reports back even without words. */
   private mode: DictationMode | null = null;
 
@@ -213,12 +204,21 @@ export class Dictation {
     return this.media?.state === "recording";
   }
 
+  /** A recorder still acquiring its track or capturing, not flushing its last audio. */
+  get recordingOrStarting(): boolean {
+    return this.recording || (!this.media && this.snapshot.status === "listening");
+  }
+
   private set(next: DictationSnapshot) {
     this.snapshot = next;
     for (const watcher of [...this.watchers]) watcher(next);
   }
 
   stop(reason: "submit" | "cancel" | "replace" = "cancel") {
+    this.endSession(reason, IDLE);
+  }
+
+  private endSession(reason: "submit" | "cancel" | "replace", next: DictationSnapshot) {
     this.token += 1;
     this.transcribeAbort?.abort();
     this.transcribeAbort = null;
@@ -252,22 +252,33 @@ export class Dictation {
     this.chunks = [];
     this.speechSamples = 0;
     this.heardSpeech = false;
+    this.endpointArmed = false;
     this.onFinal = null;
     this.mode = null;
-    if (this.snapshot.status !== "idle" || this.snapshot.error) this.set(IDLE);
+    if (this.snapshot.status !== "idle" || this.snapshot.error || next.error) this.set(next);
   }
 
   async listen(opts: {
     mode: DictationMode;
     callId?: string;
+    deviceLanguage?: string;
     transcribe?: boolean;
+    autoLanguage?: boolean;
     endpointMs?: number;
     onFinal: (text: string) => void;
   }): Promise<void> {
     this.stop("replace");
     this.requestCallId = opts.callId;
+    this.deviceLanguage = opts.deviceLanguage;
     const mine = this.token;
     const spaceId = selectedSpaceId();
+    if (opts.autoLanguage && opts.transcribe === false) {
+      this.set({
+        ...IDLE,
+        error: t`Connect a voice provider that transcribes, or turn off automatic language detection in Voice settings.`,
+      });
+      return;
+    }
     this.onFinal = opts.onFinal;
     this.mode = opts.mode;
     this.set({ status: "listening", transcript: "" });
@@ -275,8 +286,14 @@ export class Dictation {
     // Desktop system speech is a fallback for an unconfigured transcription provider.
     // An unknown capability is not a refusal: a device whose browser cannot hold the
     // microphone open goes to the server even before the voice status has loaded.
-    if (usesServerDictation(opts.transcribe)) {
-      await this.listenRecorder(mine, opts.mode, opts.endpointMs ?? ENDPOINT_SILENCE_MS, spaceId);
+    if (opts.autoLanguage || usesServerDictation(opts.transcribe)) {
+      await this.listenRecorder(
+        mine,
+        opts.mode,
+        opts.endpointMs ?? ENDPOINT_SILENCE_MS,
+        spaceId,
+        opts.autoLanguage,
+      );
       return;
     }
     if (webSpeechAvailable()) {
@@ -308,7 +325,7 @@ export class Dictation {
     let live = true;
     rec.continuous = true;
     rec.interimResults = true;
-    rec.lang = recognitionLanguage();
+    rec.lang = this.deviceLanguage ?? recognitionLanguage();
     // Chrome numbers results per session, so a restart starts over: keep the earlier text.
     let carried = "";
     let sessionStartedAt = Date.now();
@@ -349,16 +366,11 @@ export class Dictation {
       }
       live = false;
       const code = event.error;
-      this.set({
-        ...IDLE,
-        error:
-          // macOS asks only once; after a refusal, only System Settings can allow it again.
-          code === "not-allowed" && desktopBridge()?.speech
-            ? t`Allow Rakazo to use Speech Recognition and the microphone in System Settings.`
-            : code
-              ? t`Dictation failed: ${code}`
-              : t`Dictation failed.`,
-      });
+      if (code === "not-allowed") {
+        this.permissionDenied();
+        return;
+      }
+      this.set({ ...IDLE, error: code ? t`Dictation failed: ${code}` : t`Dictation failed.` });
     };
     rec.onend = () => {
       if (!live || this.token !== mine) return;
@@ -451,11 +463,27 @@ export class Dictation {
     }
   }
 
+  private permissionDenied() {
+    const prefix = normalizedTranscript(this.snapshot.transcript);
+    const hold = this.mode === "hold";
+    const onFinal = this.onFinal;
+    this.endSession("cancel", {
+      ...IDLE,
+      transcript: hold ? prefix : "",
+      permissionDenied: true,
+      error: desktopBridge()?.speech
+        ? t`Allow Rakazo to use Speech Recognition and the microphone in System Settings.`
+        : t`Allow microphone access in your device or browser settings.`,
+    });
+    if (!hold && prefix) onFinal?.(prefix);
+  }
+
   private async listenRecorder(
     mine: number,
     mode: DictationMode,
     endpointMs: number,
     spaceId: string | null,
+    autoLanguage = false,
   ) {
     let stream: MediaStream;
     try {
@@ -463,6 +491,9 @@ export class Dictation {
         audio: { echoCancellation: true, noiseSuppression: true },
       });
     } catch (error) {
+      if (this.token !== mine) return;
+      if (error instanceof Error && error.name === "NotAllowedError")
+        return this.permissionDenied();
       this.failListening(mine, errorText(error, t`Microphone failed`));
       return;
     }
@@ -470,9 +501,12 @@ export class Dictation {
       for (const track of stream.getTracks()) track.stop();
       return;
     }
+    // Prior text may end the turn on a quiet gap. It is not energy in this recording:
+    // a silent fallback must not be uploaded on top of the Web Speech prefix.
     const keptSpeech = this.snapshot.transcript.trim().length > 0;
     this.speechSamples = 0;
-    this.heardSpeech = keptSpeech;
+    this.heardSpeech = false;
+    this.endpointArmed = keptSpeech;
     const endpoint = mode === "endpoint";
     const monitoring = this.monitorInput(stream, mine, endpoint ? endpointMs : undefined);
     if (endpoint && !monitoring) {
@@ -497,7 +531,7 @@ export class Dictation {
         for (const track of stream.getTracks()) track.stop();
         if (this.token !== mine) return;
         this.stopVad();
-        void this.transcribeChunks(mine, spaceId);
+        void this.transcribeChunks(mine, spaceId, autoLanguage);
       };
       media.start(mode === "endpoint" ? 250 : undefined);
       this.set({ ...this.snapshot });
@@ -542,7 +576,10 @@ export class Dictation {
         }
         this.speechSamples += 1;
         const speech = Math.sqrt(sum / data.length) > SILENCE_RMS;
-        if (speech) this.heardSpeech = true;
+        if (speech) {
+          this.heardSpeech = true;
+          this.endpointArmed = true;
+        }
         return speech;
       };
       let silentFor = 0;
@@ -553,7 +590,7 @@ export class Dictation {
         const speaking = this.sampleInput?.();
         const full =
           endpointMs !== undefined && Date.now() - startedAt >= MAX_ENDPOINT_RECORDING_MS;
-        if (full && !this.heardSpeech) {
+        if (full && !this.endpointArmed) {
           this.finish(this.snapshot.transcript, mine);
           return;
         }
@@ -562,7 +599,7 @@ export class Dictation {
             silentFor = 0;
             return;
           }
-          if (endpointMs === undefined || !this.heardSpeech) return;
+          if (endpointMs === undefined || !this.endpointArmed) return;
           silentFor += ENDPOINT_TICK_MS;
           if (silentFor < endpointMs) return;
         }
@@ -589,7 +626,7 @@ export class Dictation {
     if (ctx) void ctx.close().catch(() => undefined);
   }
 
-  private async transcribeChunks(mine: number, spaceId: string | null) {
+  private async transcribeChunks(mine: number, spaceId: string | null, autoLanguage: boolean) {
     const requestCallId = this.requestCallId;
     if (this.token !== mine) return;
     // Whisper-style models invent text for silence, so a recording that never rose above
@@ -598,6 +635,8 @@ export class Dictation {
     if (this.speechSamples >= 2 && !this.heardSpeech) {
       this.chunks = [];
       this.media = null;
+      // `heardSpeech` is energy in this recording only. Deliver a Web Speech prefix
+      // without asking a model to invent text for the silent fallback.
       const prefix = normalizedTranscript(this.snapshot.transcript);
       if (prefix) {
         this.finish(prefix, mine);
@@ -632,7 +671,9 @@ export class Dictation {
           body: JSON.stringify({
             audioBase64,
             mimeType: blob.type,
-            language: transcriptionLanguage(),
+            language: autoLanguage
+              ? undefined
+              : (this.deviceLanguage?.split("-")[0]?.toLowerCase() ?? transcriptionLanguage()),
             callId: requestCallId,
           }),
           signal: abort.signal,
@@ -662,7 +703,7 @@ export class Dictation {
       // means the deadline timer fired. Browsers may reject fetch as AbortError
       // instead of signal.reason; surface the timeout either way.
       if (this.token !== mine) return;
-      if (abort.signal.aborted || (error instanceof Error && error.name === "AbortError")) {
+      if (abort.signal.aborted || isAbortError(error)) {
         this.failListening(mine, timedOutMessage);
         return;
       }
@@ -675,6 +716,7 @@ export class Dictation {
 
   submitHold() {
     if (this.media && this.media.state !== "inactive") {
+      this.set({ status: "transcribing", transcript: this.snapshot.transcript });
       this.media.stop();
       return;
     }
@@ -723,3 +765,5 @@ function readTranscriptionBody(response: Response, signal: AbortSignal) {
 }
 
 export const dictation = new Dictation();
+// Starting or ending a call must not abort a submitted recording from another chat.
+export const callDictation = new Dictation();

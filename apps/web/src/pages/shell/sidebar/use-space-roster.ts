@@ -6,15 +6,23 @@ import type {
   ComputerStatus,
   Group,
   Me,
+  ReorderBotsInput,
   Space,
   ThreadSnapshot,
 } from "@rakazo/contracts";
 import { reorderBotTo } from "@rakazo/core";
+import type { RosterDropTarget } from "@rakazo/core/bot-sections";
+import { resolveRosterDrop } from "@rakazo/core/bot-sections";
 import { replaceEqualDeep } from "@tanstack/react-query";
 import type { RefObject } from "react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useLocation } from "react-router-dom";
-import { takeInitialBootstrap } from "../../../lib/bootstrap";
+import { linkedPlanSearch } from "../../../lib/billing/plan-selection";
+import {
+  applyAccountCapabilities,
+  peekBootstrapSeed,
+  takeInitialBootstrap,
+} from "../../../lib/bootstrap";
 import {
   initialBootstrapTarget,
   linkedBotRoute,
@@ -22,15 +30,19 @@ import {
 } from "../../../lib/bootstrap-target";
 import { markOnce } from "../../../lib/platform/performance";
 import type { ChatTarget } from "../../../lib/query/query";
-import { lastChatKey, queryClient, seedOnLeave, spaceSeedKey } from "../../../lib/query/query";
+import {
+  lastChatKey,
+  lastChatOf,
+  queryClient,
+  seedOnLeave,
+  spaceSeedKey,
+} from "../../../lib/query/query";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
 import { errorText } from "../../../lib/query/user-error";
 import { useEventListener } from "../../../lib/use-event-listener";
 import type { ThreadState } from "../chat/use-thread-state";
 import type { useShellNavigation } from "../use-shell-navigation";
 import { firstThreadRoute } from "../use-shell-navigation";
-import type { RosterDropTarget } from "./roster-drop";
-import { resolveRosterDrop } from "./roster-drop";
 import { createRosterSignals } from "./roster-signals";
 
 type Navigation = ReturnType<typeof useShellNavigation>;
@@ -42,7 +54,36 @@ function routeChatListed(route: ChatRoute, bots: readonly Bot[], groups: readonl
     : bots.some((bot) => bot.id === route.botId);
 }
 
+/** Start a revisited Space with its last roster while fresh bootstrap data loads. */
+export function useSpaceRosterSeed(
+  userId: string | null,
+  spaceId: string | null,
+  botId: string | undefined,
+  groupId: string | undefined,
+) {
+  const [initial] = useState(() => {
+    const primed = peekBootstrapSeed(botId);
+    if (primed) return { seed: primed, startChat: undefined };
+    const seed = queryClient.getQueryData(spaceSeedKey(userId, spaceId));
+    const lastChat = queryClient.getQueryData(lastChatKey(userId, spaceId));
+    return { seed, startChat: botId || groupId ? undefined : lastChatOf(seed, lastChat) };
+  });
+  return initial;
+}
+
 /** The space's bots, groups, sections and spaces, refreshed while the shell is open. */
+type BotOrderMove = {
+  sourceId: string;
+  targetId: string;
+  side: "before" | "after";
+};
+
+function botOrderIds(bots: readonly Bot[]): string[] {
+  return [...bots.filter((bot) => bot.pinned), ...bots.filter((bot) => !bot.pinned)].map(
+    (bot) => bot.id,
+  );
+}
+
 export function useSpaceRoster({
   rpc,
   seed,
@@ -61,16 +102,36 @@ export function useSpaceRoster({
   const botsRef = useRef(bots);
   botsRef.current = bots;
   const botOrderEpochRef = useRef(0);
-  const pendingBotOrderRef = useRef<string[] | null>(null);
+  const pendingBotOrderRef = useRef<(ReorderBotsInput & { moves: BotOrderMove[] }) | null>(null);
   const savingBotOrderRef = useRef(false);
   const [botSections, setBotSections] = useState<BotSection[]>(seed?.botSections ?? []);
   const [spaces, setSpaces] = useState<Space[]>(seed?.spaces ?? []);
+  // Until the server says otherwise, an account with nothing in sight is treated as new.
+  const [firstBotDue, setFirstBotDue] = useState(true);
   const [archivedBots, setArchivedBots] = useState<Bot[]>(seed?.archivedBots ?? []);
   const [archivedGroups, setArchivedGroups] = useState<Group[]>(seed?.archivedGroups ?? []);
   const [initialBotsLoaded, setInitialBotsLoaded] = useState(Boolean(seed));
   // A failed first load falls back to the shell, whose re-reads and footer can still recover.
   const [initialLoadFailed, setInitialLoadFailed] = useState(false);
   const [bootstrapMe, setBootstrapMe] = useState<Me | null | undefined>(seed?.me);
+  // Set when the first load failed without a seed: roster re-reads then fetch the account too,
+  // or what it decides (Labs, Billing, ...) would stay hidden until a reload.
+  const meMissingRef = useRef(false);
+  const accountLoadFailed = useCallback(() => {
+    meMissingRef.current = true;
+    setBootstrapMe(null);
+  }, []);
+  // An account arriving another way (a settings save) is newer than a pending re-read, and a
+  // shell that is gone must not apply its account over the next one's.
+  useEffect(() => {
+    if (bootstrapMe) meMissingRef.current = false;
+  }, [bootstrapMe]);
+  useEffect(
+    () => () => {
+      meMissingRef.current = false;
+    },
+    [],
+  );
   const callsEnabledRef = useRef(false);
   useEffect(() => {
     callsEnabledRef.current = bootstrapMe?.phoneCallsEnabled === true;
@@ -99,8 +160,22 @@ export function useSpaceRoster({
       const botOrderEpoch = botOrderEpochRef.current;
       const preserveBotOrder = savingBotOrderRef.current || pendingBotOrderRef.current !== null;
       const archivedRequest = includeArchived ? ++archivedBotsRefreshEpoch.current : null;
+      if (meMissingRef.current) {
+        // Apart from the roster, so a failing account read cannot hold it back. The RPC client
+        // reports a transport failure and the API a server one; the flag stays set, so the next
+        // re-read tries again.
+        void rpc.me().then(
+          (me) => {
+            if (!meMissingRef.current) return;
+            meMissingRef.current = false;
+            applyAccountCapabilities(me);
+            setBootstrapMe((previous) => previous ?? me);
+          },
+          () => {},
+        );
+      }
       const [navigation, archived, archivedGroupList] = await Promise.all([
-        rpc.spaces.list(),
+        rpc.spaces.list({ avatarFiles: true }),
         includeArchived ? rpc.bots.listArchived() : Promise.resolve(null),
         includeArchived ? rpc.groups.listArchived() : Promise.resolve(null),
       ]);
@@ -128,6 +203,7 @@ export function useSpaceRoster({
       setBotSections((previous) => replaceEqualDeep(previous, sections));
       setGroups((previous) => replaceEqualDeep(previous, groupList));
       setSpaces((previous) => replaceEqualDeep(previous, navigation.spaces));
+      setFirstBotDue(navigation.firstBotDue !== false);
       setInitialBotsLoaded(true);
       botsRefreshApplied.current = request;
       const route = liveRoute();
@@ -138,12 +214,14 @@ export function useSpaceRoster({
         archived?.length === 0 &&
         groupList.length === 0 &&
         archivedGroupList?.length === 0 &&
-        !navigation.spaces.some((space) => space.hasContent)
+        !navigation.spaces.some((space) => space.hasContent) &&
+        navigation.firstBotDue !== false
       ) {
-        // Only the very first bot everywhere needs onboarding. An empty
-        // current space with content elsewhere stays in the app so the
-        // space can be switched to or deleted instead of trapping the user.
-        navigate("/onboarding", { replace: true });
+        // Only the very first bot everywhere needs onboarding, which the server
+        // says: an empty space beside used ones, or in a new organization of
+        // someone who has chatted before, stays in the app so it can be
+        // switched from, filled or deleted instead of trapping the user.
+        navigate(`/onboarding${linkedPlanSearch(window.location.search)}`, { replace: true });
         return;
       }
       // The chat a switch is opening is in the other space's roster, and moving the route cancels it.
@@ -176,20 +254,45 @@ export function useSpaceRoster({
   const flushBotOrder = useCallback(async () => {
     if (savingBotOrderRef.current) return;
     savingBotOrderRef.current = true;
+    let repairOrder = false;
+    let acceptedBots: readonly Bot[] | undefined;
     try {
       while (pendingBotOrderRef.current) {
-        const botIds = pendingBotOrderRef.current;
+        const { moves, ...order } = pendingBotOrderRef.current;
         pendingBotOrderRef.current = null;
         try {
-          await rpc.bots.reorder({ botIds });
-        } catch {
-          // Keep a newer order queued during this failed save; only roll back
-          // when nothing else is pending.
-          if (pendingBotOrderRef.current === null) {
-            await refreshBots(false, true).catch(() => undefined);
+          if (repairOrder) {
+            // Later gestures were made over an optimistic order. Replay those gestures
+            // over the server's roster without applying the rejected order again.
+            const current = acceptedBots ?? (await rpc.spaces.list({})).current.bots;
+            const next = moves.reduce<readonly Bot[]>((bots, { sourceId, targetId, side }) => {
+              const dragged = bots.find((bot) => bot.id === sourceId);
+              const target = bots.find((bot) => bot.id === targetId);
+              if (!dragged || !target) return bots;
+              const action = resolveRosterDrop({
+                dragged,
+                target: { kind: "bot", chat: target },
+                sameList: true,
+              });
+              return action?.action === "reorder"
+                ? reorderBotTo(bots, sourceId, targetId, side)
+                : bots;
+            }, current);
+            if (next !== current)
+              await rpc.bots.reorder({
+                botIds: botOrderIds(next),
+                expectedBotIds: botOrderIds(current),
+              });
+            acceptedBots = next;
+          } else {
+            await rpc.bots.reorder(order);
           }
+        } catch {
+          repairOrder = true;
+          acceptedBots = undefined;
         }
       }
+      if (repairOrder) await refreshBots(false, true).catch(() => undefined);
     } finally {
       savingBotOrderRef.current = false;
       // A reorder may have arrived while saving=true and returned early.
@@ -208,7 +311,17 @@ export function useSpaceRoster({
       botOrderEpochRef.current += 1;
       botsRef.current = next;
       setBots(next);
-      pendingBotOrderRef.current = next.map((bot) => bot.id);
+      const pending = pendingBotOrderRef.current;
+      const side =
+        reordered.findIndex((bot) => bot.id === sourceId) <
+        reordered.findIndex((bot) => bot.id === targetId)
+          ? "before"
+          : "after";
+      pendingBotOrderRef.current = {
+        botIds: botOrderIds(next),
+        expectedBotIds: pending?.expectedBotIds ?? botOrderIds(current),
+        moves: [...(pending?.moves ?? []), { sourceId, targetId, side }],
+      };
       void flushBotOrder();
     },
     [flushBotOrder],
@@ -232,6 +345,8 @@ export function useSpaceRoster({
     botSections,
     spaces,
     setSpaces,
+    firstBotDue,
+    setFirstBotDue,
     archivedBots,
     setArchivedBots,
     archivedGroups,
@@ -243,6 +358,7 @@ export function useSpaceRoster({
     setInitialLoadFailed,
     bootstrapMe,
     setBootstrapMe,
+    accountLoadFailed,
     callsEnabledRef,
     botsRefreshApplied,
     switchingSpace,
@@ -303,10 +419,12 @@ export function useSpaceBootstrap({
     setArchivedGroups,
     spaces,
     setSpaces,
+    setFirstBotDue,
     setInitialBotsLoaded,
     setInitialLoadFailed,
     bootstrapMe,
     setBootstrapMe,
+    accountLoadFailed,
     callsEnabledRef,
     botsRefreshApplied,
     switchingSpace,
@@ -327,7 +445,7 @@ export function useSpaceBootstrap({
     }
   }
   const seedStateRef = useRef<
-    | (Omit<AppBootstrap, "thread" | "routines" | "me"> & {
+    | (Omit<AppBootstrap, "thread" | "routines" | "me" | "firstBotDue"> & {
         me?: Me | null;
         chat: ChatTarget | undefined;
       })
@@ -380,6 +498,7 @@ export function useSpaceBootstrap({
           setArchivedGroups(bootstrap.archivedGroups);
           setGroups(groupList);
           setSpaces(bootstrap.spaces);
+          setFirstBotDue(bootstrap.firstBotDue !== false);
           setInitialBotsLoaded(true);
         }
         // A seeded shell already loads its chat live; this older copy must not replace it.
@@ -416,9 +535,10 @@ export function useSpaceBootstrap({
           bootstrap.archivedBots.length === 0 &&
           groupList.length === 0 &&
           bootstrap.archivedGroups.length === 0 &&
-          !bootstrap.spaces.some((space) => space.hasContent)
+          !bootstrap.spaces.some((space) => space.hasContent) &&
+          bootstrap.firstBotDue !== false
         ) {
-          navigate("/onboarding", { replace: true });
+          navigate(`/onboarding${linkedPlanSearch(window.location.search)}`, { replace: true });
           return;
         }
         if (route.groupId) {
@@ -430,7 +550,7 @@ export function useSpaceBootstrap({
       })
       .catch(() => {
         if (cancelled) return;
-        if (!seed) setBootstrapMe(null);
+        if (!seed) accountLoadFailed();
         return refreshBots(true).catch(() => {
           if (!cancelled) setInitialLoadFailed(true);
         });
@@ -453,8 +573,17 @@ export function useSpaceBootstrap({
     };
   }, []);
   // Held back like the server's signals, so neither re-reads before the first load has answered.
-  useEventListener(window, "focus", rosterSignals.changed);
-  useEventListener(document, "visibilitychange", rosterSignals.changed);
+  // Coalesce rapid focus/visibility flips within 5s so tab switching does not spam spaces.list.
+  const lastFocusRefreshRef = useRef(0);
+  const refreshOnFocus = useCallback(() => {
+    if (document.visibilityState !== "visible") return;
+    const now = Date.now();
+    if (now - lastFocusRefreshRef.current < 5_000) return;
+    lastFocusRefreshRef.current = now;
+    rosterSignals.changed();
+  }, [rosterSignals]);
+  useEventListener(window, "focus", refreshOnFocus);
+  useEventListener(document, "visibilitychange", refreshOnFocus);
   return rosterSignals;
 }
 

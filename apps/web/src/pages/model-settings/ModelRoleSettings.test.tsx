@@ -2,28 +2,29 @@
 import { i18n } from "@lingui/core";
 import type { ModelCatalogEntry, ModelRoleView as Settings } from "@rakazo/contracts";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import type { ComponentProps, ReactNode } from "react";
+import type { ComponentProps } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { spaceChanged } from "../../lib/query/space-changes";
 
 /** Provider rows end with their "Connect" action; models show their name alone. */
-const optionName = (entry: Element) => entry.textContent?.replace(/(Connect|Default)$/, "");
-const api = vi.hoisted(() => ({ role: vi.fn(), forRole: vi.fn(), setRole: vi.fn() }));
-vi.mock("../../lib/models/localized-provider-hint", () => ({
-  providerDisplayName: (provider: string, name: string, auth?: string) =>
-    provider === "anthropic" && auth === "oauth" ? "Claude subscription" : name,
+const optionName = (entry: Element) =>
+  entry.textContent?.replace(/(Connect|Default|Included)$/, "");
+const api = vi.hoisted(() => ({
+  role: vi.fn(),
+  forRole: vi.fn(),
+  setRole: vi.fn(),
+  organizationConnections: { available: vi.fn(), select: vi.fn() },
 }));
+const spaceSettings = vi.hoisted(() => ({ overrides: vi.fn(async () => []) }));
 vi.mock("../../lib/query/space-rpc", () => {
-  const client = { models: api };
-  return { useSpaceRpc: () => client };
+  const client = { models: api, spaceSettings };
+  return { useSpaceRpc: () => client, useBoundSpaceId: () => "space" };
 });
-vi.mock("@lingui/react/macro", () => ({
-  useLingui: () => ({
-    t: (parts: TemplateStringsArray, ...values: string[]) =>
-      parts.reduce((text, part, i) => text + part + (values[i] ?? ""), ""),
-  }),
-  Trans: ({ children }: { children?: ReactNode }) => children,
+vi.mock("../../lib/query/rpc", async (original) => ({
+  ...(await original<typeof import("../../lib/query/rpc")>()),
+  rpcForSpace: () => ({ models: api, me: vi.fn(), spaceSettings }),
 }));
 
 import { ModelRoleSettings } from "./ModelRoleSettings";
@@ -108,6 +109,18 @@ async function menu(name: string, item: string) {
   if (!found) throw new Error(`Missing menu item ${item}`);
   await click(found);
 }
+async function pickThinking(name: string, level: string) {
+  await click(
+    container.querySelector<HTMLElement>(
+      `button[aria-label^="Thinking: "][aria-label$=" (${name})"]`,
+    ),
+  );
+  await click(
+    [...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]')].find(
+      (entry) => entry.textContent === level,
+    ),
+  );
+}
 const rows = () =>
   [...container.querySelectorAll('[data-testid^="model-role-row-"]')].map(
     (row) => row.querySelector("button")?.textContent,
@@ -130,9 +143,21 @@ beforeEach(() => {
   onManage.mockReset();
   api.role.mockReset().mockImplementation(async () => saved);
   api.forRole.mockReset().mockResolvedValue(catalog);
+  let organizationModel: string | null = null;
+  api.organizationConnections.available.mockReset().mockImplementation(async () => ({
+    connections: [{ id: "team", provider: "openrouter", modelId: "mini", label: "Team model" }],
+    selectedId: organizationModel,
+    canManage: false,
+  }));
+  api.organizationConnections.select.mockReset().mockImplementation(async ({ id }) => {
+    organizationModel = id;
+    return { ok: true };
+  });
   api.setRole
     .mockReset()
-    .mockImplementation(async ({ role: _r, expectedUserId: _u, scope: _s, ...patch }) => {
+    .mockImplementation(async ({ role, expectedUserId: _u, scope: _s, ...patch }) => {
+      // Choosing a main model replaces the organization model, as the server does.
+      if (role === "main" && "primary" in patch) organizationModel = null;
       saved = { ...saved, ...patch };
       return saved;
     });
@@ -146,11 +171,55 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 describe("shared role editor", () => {
+  async function renderRoles() {
+    await act(async () =>
+      root.render(
+        <QueryClientProvider client={queryClient}>
+          <ModelRoleSettings {...props} />
+          <ModelRoleSettings {...props} modelRole="approval" title="Approval model" />
+          <ModelRoleSettings {...props} modelRole="computer" title="Computer model" />
+        </QueryClientProvider>,
+      ),
+    );
+  }
+
+  it("shares the main and computer catalogue in flight and reuses fresh catalogues on remount", async () => {
+    await renderRoles();
+    expect(api.forRole.mock.calls.map(([input]) => input.role).sort()).toEqual([
+      "approval",
+      "main",
+    ]);
+
+    await act(async () => root.unmount());
+    root = createRoot(container);
+    await renderRoles();
+    expect(api.forRole).toHaveBeenCalledTimes(2);
+  });
+
+  it("recovers both rows when a retry of their shared catalogue succeeds", async () => {
+    api.forRole.mockImplementation(async ({ role }) => {
+      if (role === "approval") return catalog;
+      throw new Error("Request timed out");
+    });
+    await renderRoles();
+    const computer = container.querySelector('[data-testid="model-role-computer"]');
+    expect(computer?.textContent).toContain("Request timed out");
+
+    api.forRole.mockResolvedValue(catalog);
+    const main = container.querySelector('[data-testid="model-role-main"]');
+    await click(
+      [...main!.querySelectorAll("button")].find((button) => button.textContent === "Retry"),
+    );
+    expect(computer?.textContent).not.toContain("Request timed out");
+    expect(trigger("Change Computer model")?.disabled).toBe(false);
+  });
+
   it("selects an approval model through an existing connection and removes it back to the default", async () => {
     await render({ modelRole: "approval", title: "Approval model" });
     expect(container.querySelector('[data-testid="model-role-default"]')?.textContent).toContain(
       "Deployment default",
     );
+    expect(trigger("Add fallback")).toBeNull();
     await pick("Change Approval model", "Jev 1.14");
     expect(api.setRole).toHaveBeenLastCalledWith(
       expect.objectContaining({
@@ -162,9 +231,49 @@ describe("shared role editor", () => {
       { context: { spaceId: "space" } },
     );
     expect(rows()).toEqual(["Jev 1.14OpenRouter"]);
+    expect(trigger("Add fallback")).not.toBeNull();
     await menu("Jev 1.14", "Remove");
     expect(saved.primary).toBeNull();
     expect(container.querySelector('[data-testid="model-role-default"]')).not.toBeNull();
+    expect(trigger("Add fallback")).toBeNull();
+  });
+  it("runs the main model on an organization model until another model is picked", async () => {
+    saved = { primary: pin(chat), backups: [] };
+    await render();
+    await pick("Change Chat", "Team model");
+    await vi.waitFor(() =>
+      expect(trigger("Change Main model")?.textContent).toContain("Team model"),
+    );
+    expect(api.organizationConnections.select).toHaveBeenCalledWith({ id: "team" });
+    expect(api.setRole).not.toHaveBeenCalled();
+
+    await pick("Change Main model", "Mini");
+    await vi.waitFor(() => expect(rows()).toEqual(["MiniOpenRouter"]));
+    expect(api.organizationConnections.select).toHaveBeenCalledTimes(1);
+  });
+  it("shows the new main model after another session replaces the organization model", async () => {
+    saved = { primary: pin(chat), backups: [] };
+    await api.organizationConnections.select({ id: "team" });
+    await render();
+    await vi.waitFor(() =>
+      expect(trigger("Change Main model")?.textContent).toContain("Team model"),
+    );
+
+    saved = { primary: pin(mini), backups: [] };
+    await api.organizationConnections.select({ id: null });
+    await act(async () => spaceChanged("preferences", queryClient));
+
+    await vi.waitFor(() => expect(rows()).toEqual(["MiniOpenRouter"]));
+  });
+  it("leaves organization models out of the account's list while the Space keeps its own", async () => {
+    spaceSettings.overrides.mockResolvedValueOnce(["models"] as never);
+    await api.organizationConnections.select({ id: "team" });
+    saved = { primary: pin(chat), backups: [] };
+    await render();
+    await click(trigger("Change Chat"));
+    const names = [...document.querySelectorAll('[role="option"]')].map(optionName);
+    expect(names).not.toContain("Team model");
+    expect(container.querySelector('[data-testid="model-role-organization"]')).toBeNull();
   });
   it("does not show the unconfigured label before the first load", async () => {
     const hold = new Promise<never>(() => undefined);
@@ -188,6 +297,7 @@ describe("shared role editor", () => {
     expect(api.role.mock.calls.length).toBe(loads + 1);
   });
   it("uses the same add, order and remove controls for main and approval fallbacks", async () => {
+    saved = { ...saved, deploymentPrimary: mini };
     await render();
     await pick("Add fallback", "Chat");
     await pick("Add fallback", "Jev 1.14");
@@ -195,7 +305,7 @@ describe("shared role editor", () => {
     await menu("Jev 1.14", "Move up");
     expect(saved.backups).toEqual([pin(jev), pin(chat)]);
     await menu("Chat", "Remove");
-    expect(saved).toEqual({ primary: null, backups: [pin(jev)] });
+    expect(saved).toEqual({ primary: null, backups: [pin(jev)], deploymentPrimary: mini });
     expect(api.setRole).toHaveBeenLastCalledWith(
       expect.objectContaining({ role: "main" }),
       expect.anything(),
@@ -276,6 +386,17 @@ describe("shared role editor", () => {
     expect(container.querySelector('[data-testid="model-role-default"]')?.textContent).toBe(
       "1ChatOpenRouter",
     );
+  });
+  it("marks a default the deployment pays for as included, in its row and in the picker", async () => {
+    saved = { primary: null, backups: [], deploymentPrimary: jev, deploymentIncluded: true };
+    await render({ modelRole: "approval", title: "Approval model" });
+    expect(container.querySelector('[data-testid="model-role-default"]')?.textContent).toBe(
+      "Jev 1.14Included",
+    );
+    await pick("Change Approval model", "Chat");
+    await click(trigger("Change Chat"));
+    const options = [...document.querySelectorAll<HTMLElement>('[role="option"]')];
+    expect(options[0]?.textContent).toBe("Jev 1.14Included");
   });
   it("leaves a model where the loaded list has it when it is picked again", async () => {
     saved = { primary: chat, backups: [jev] };
@@ -371,7 +492,7 @@ describe("shared role editor", () => {
       document.querySelector<HTMLInputElement>('input[aria-label="Search models"]')?.value,
     ).toBe("deepseek");
   });
-  it("manages a connected row's provider and shows thinking only on the main primary", async () => {
+  it("manages a connected row's provider and offers thinking only for models that think", async () => {
     api.forRole.mockResolvedValue(
       catalog.map((entry) =>
         entry.id === "chat" ? { ...entry, thinkingLevels: ["off", "low", "high"] } : entry,
@@ -379,13 +500,15 @@ describe("shared role editor", () => {
     );
     saved = { primary: { ...chat, thinkingLevel: "high" }, backups: [jev] };
     await render({ thinking: true });
-    expect(container.textContent).toContain("Thinking: High");
+    expect(container.querySelector('button[aria-label="Thinking: High (Chat)"]')?.textContent).toBe(
+      "High",
+    );
+    expect(container.textContent).not.toContain("Thinking:");
     await menu("Chat", "Manage provider");
     expect(onManage).toHaveBeenCalledWith("openrouter", "key");
-    await click(trigger("Jev 1.14 options"));
     expect(
-      [...document.querySelectorAll('[role="menuitem"]')].map((entry) => entry.textContent),
-    ).not.toContain("Thinking");
+      container.querySelector('button[aria-label^="Thinking: "][aria-label$=" (Jev 1.14)"]'),
+    ).toBeNull();
   });
   it("saves the main model's thinking with its list", async () => {
     api.forRole.mockResolvedValue(
@@ -395,12 +518,7 @@ describe("shared role editor", () => {
     );
     saved = { primary: { ...chat, thinkingLevel: "high" }, backups: [jev] };
     await render({ thinking: true });
-    await menu("Chat", "Thinking");
-    await click(
-      [...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]')].find(
-        (entry) => entry.textContent === "Low",
-      ),
-    );
+    await pickThinking("Chat", "Low");
     expect(api.setRole).toHaveBeenLastCalledWith(
       {
         role: "main",
@@ -411,11 +529,35 @@ describe("shared role editor", () => {
       expect.anything(),
     );
   });
+  it("saves a fallback's thinking in its place in the list", async () => {
+    api.forRole.mockResolvedValue(
+      catalog.map((entry) =>
+        entry.id === "chat" ? { ...entry, thinkingLevels: ["off", "low", "high"] } : entry,
+      ),
+    );
+    saved = { primary: jev, backups: [chat] };
+    await render({ thinking: true });
+    const row = container.querySelector('[data-testid="model-role-row-2"]');
+    expect(row?.querySelector('button[aria-label="Thinking: High (Chat)"]')?.textContent).toBe(
+      "High",
+    );
+    expect(row?.textContent).not.toContain("Default");
+    await pickThinking("Chat", "Low");
+    expect(api.setRole).toHaveBeenLastCalledWith(
+      {
+        role: "main",
+        expectedUserId: "user",
+        scope: "account",
+        backups: [{ ...chat, thinkingLevel: "low" }],
+      },
+      expect.anything(),
+    );
+  });
   it("does not replace unseen settings after a failed load and retries", async () => {
     api.role.mockRejectedValueOnce(new Error("offline"));
     await render({ modelRole: "approval", title: "Approval model" });
     expect(trigger("Change Approval model")?.disabled).toBe(true);
-    expect(trigger("Add fallback")?.disabled).toBe(true);
+    expect(trigger("Add fallback")).toBeNull();
     expect(api.setRole).not.toHaveBeenCalled();
     const retry = [...container.querySelectorAll("button")].find(
       (button) => button.textContent === "Retry",
@@ -544,14 +686,14 @@ it("saves credit and personal routes to the same model without mixing their iden
   const credit = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(
     (entry) =>
       optionName(entry) === "Chat" &&
-      entry.closest("[cmdk-group]")?.textContent?.startsWith("Rakazo credits"),
+      entry.closest("[cmdk-group]")?.textContent?.startsWith("Included"),
   );
   await click(credit);
   expect(saved).toEqual({
     primary: pin(chat),
     backups: [{ ...chat, creditOfferingId: "offering-example" }],
   });
-  expect(rows()).toEqual(["ChatOpenRouter", "ChatRakazo credits"]);
+  expect(rows()).toEqual(["ChatOpenRouter", "ChatIncluded"]);
   await click(
     container.querySelectorAll<HTMLButtonElement>('button[aria-label="Chat options"]')[1],
   );
@@ -572,4 +714,24 @@ it("saves credit and personal routes to the same model without mixing their iden
   );
   expect(saved.primary).toEqual(pin(chat));
   expect(saved.primary?.creditOfferingId).toBeUndefined();
+});
+
+it("names a managed OAuth-only role by its catalog name without a credential", async () => {
+  api.forRole.mockResolvedValue([
+    {
+      provider: "example",
+      providerName: "Example",
+      subscriptionName: "Example subscription",
+      auth: "oauth",
+      managed: true,
+      id: "model",
+      label: "Model",
+      billing: "",
+    },
+  ]);
+  saved = { primary: { provider: "example", modelId: "model" }, backups: [] };
+  await render({ credentials: [], providerLabel: () => "Example subscription" });
+  expect(rows()).toEqual(["ModelExample"]);
+  await click(trigger("Change Model"));
+  expect(document.body.textContent).not.toContain("Example subscription");
 });

@@ -1,12 +1,21 @@
 import type { McpTransport, MessageBlock } from "@rakazo/contracts";
-import { McpRemoteEndpointSchema, McpTransportSchema } from "@rakazo/contracts";
+import { McpRemoteEndpointSchema, McpTransportSchema, spaceToolKey } from "@rakazo/contracts";
 import { deriveMcpSlug } from "@rakazo/core";
 import type { McpServer } from "@rakazo/db";
-import { isUniqueViolation } from "@rakazo/db";
+import {
+  allowConnectedTool,
+  assertToolAllowed,
+  availableInSpace,
+  isUniqueViolation,
+  organizationServerAt,
+  ToolNotAllowedError,
+  withMcpApprovalTransaction,
+} from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { toStringRecord } from "../memory/memory-provider-factory.js";
 import { persistMessageInTransaction, runLeaseFor } from "../runs/assembly/run-messages.js";
 import type { ExecutorDeps } from "../runs/executor/executor-deps.js";
+import { removeMcpServersInTransaction } from "./mcp-server-removal.js";
 import { assertNoMcpEndpointCredential, assertSafeRemoteUrl } from "./remote-mcp.js";
 
 export { deriveMcpSlug } from "@rakazo/core";
@@ -160,6 +169,15 @@ export async function addMcpServerFromTool(
       error: "Secret storage is not available in this deployment.",
     };
   }
+  try {
+    await assertToolAllowed(deps.prisma, run);
+  } catch (error) {
+    if (error instanceof ToolNotAllowedError) return { error: error.message };
+    throw error;
+  }
+  const shared = await organizationServerAt(deps.prisma, run, parsed.endpoint);
+  if (shared)
+    return { error: `Your organization already added this MCP server as "${shared.name}".` };
   const credentialBlob = buildMcpCredentialBlob(parsed);
   let storedCredential: { id: string; ciphertext: string } | null = null;
   if (credentialBlob) {
@@ -203,6 +221,7 @@ export async function addMcpServerFromTool(
           enabled: true,
         },
       });
+      await allowConnectedTool(tx, run, [spaceToolKey("mcp", server.id)]);
       if (!parsed.assignToSelf) return { server };
       const blocks: MessageBlock[] = [
         {
@@ -235,6 +254,7 @@ export async function addMcpServerFromTool(
     approvalEventSeq = created.eventSeq;
     approvalResponseRunId = created.firstResponseRunId;
   } catch (error) {
+    if (error instanceof ToolNotAllowedError) return { error: error.message };
     if (isUniqueViolation(error)) {
       return {
         error: `An MCP server named "${parsed.name}" already exists. Ask the user to remove it first or pick another name.`,
@@ -256,4 +276,45 @@ export async function addMcpServerFromTool(
       ? `An approval card is in the chat. End your turn with one short sentence asking the user to ${oauthLikely ? "authorize" : "approve"} it there; the card already shows the server's details. You will be told when they connect it.`
       : "The server was registered without assigning it to this bot.",
   };
+}
+
+/** remove_mcp_server: removes one of the run owner's remote servers available in the run's space. */
+export async function removeMcpServerFromTool(
+  deps: Pick<ExecutorDeps, "prisma" | "events">,
+  run: { spaceId: string; userId: string },
+  args: Record<string, unknown>,
+) {
+  const name = typeof args.name === "string" ? args.name.trim() : "";
+  if (!name) return { error: "Give the name of the MCP server to remove." };
+  const servers = await deps.prisma.mcpServer.findMany({
+    where: availableInSpace(run),
+    select: { id: true, name: true, slug: true, transport: true, secretId: true },
+  });
+  const named = servers.filter((server) => server.name.toLowerCase() === name.toLowerCase());
+  const slug = deriveMcpSlug(name);
+  const matches = named.length > 0 ? named : servers.filter((server) => server.slug === slug);
+  const remote = servers.filter((server) => server.transport !== "stdio");
+  if (matches.length === 0) {
+    return {
+      error: `No MCP server named "${name}". Remote servers here: ${
+        remote.map((server) => server.name).join(", ") || "none"
+      }.`,
+    };
+  }
+  if (matches.length > 1) {
+    return {
+      error: `More than one MCP server matches "${name}"; ask the user to remove it in Settings.`,
+    };
+  }
+  const [server] = matches as [(typeof matches)[number]];
+  if (server.transport === "stdio") {
+    return { error: "Local (stdio) MCP servers are removed in Settings." };
+  }
+  const seqs = await withMcpApprovalTransaction(deps.prisma, (tx) =>
+    removeMcpServersInTransaction(tx, run, [server]),
+  );
+  for (const event of seqs) {
+    await deps.events.notify(event.threadId, event.seq);
+  }
+  return { ok: true, removed: server.name };
 }

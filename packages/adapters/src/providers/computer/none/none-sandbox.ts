@@ -38,6 +38,10 @@ export class NoneSandboxProvider implements SandboxProvider {
     throw new Error(this.message);
   }
 
+  async provisionKind(): Promise<ComputerRef["kind"]> {
+    return "none";
+  }
+
   async provision(
     _request: {
       botId: string;

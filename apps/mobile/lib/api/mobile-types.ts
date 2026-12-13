@@ -33,13 +33,26 @@ export type MobileBot = Pick<
   | "computerMode"
   | "modelProvider"
   | "modelId"
+  | "modelCredentialId"
   | "thinkingLevel"
   | "autoSpeak"
   | "fleetManagement"
   | "crossSpaceCommunication"
   | "dailyCheckIns"
+  | "meetingsEnabled"
 > &
-  Partial<Pick<Bot, "parentBotId" | "spaceId" | "instructions" | "snoozedUntil">>;
+  Partial<
+    Pick<
+      Bot,
+      | "parentBotId"
+      | "spaceId"
+      | "instructions"
+      | "snoozedUntil"
+      | "access"
+      | "canEdit"
+      | "canManageAccess"
+    >
+  >;
 export type MobileBotSection = BotSection;
 export type MobileMe = Pick<
   Me,
@@ -49,6 +62,7 @@ export type MobileMe = Pick<
   | "spaceId"
   | "defaultProvider"
   | "defaultModel"
+  | "defaultCredentialId"
   | "hostCredentialProvider"
   | "hostCredentialSource"
   | "needsModel"
@@ -59,6 +73,7 @@ export type MobileMe = Pick<
   | "labs"
   | "labsAvailable"
   | "botAvatarSet"
+  | "chatPreferences"
 >;
 export type MobileModel = ModelCatalogEntry;
 /** Shared DTO includes headerNames only; header values remain in the server secret. */
@@ -82,7 +97,8 @@ export type MobileSpace = Space;
 export type MobileSpaceNavigation = SpaceNavigation;
 /**
  * A thread as the screen holds it: live events patch it between refreshes, and a saved chat
- * reopens without its cursor, runs, or computer.
+ * reopens with its event cursor (so a failed fetch can resume without replaying history) but
+ * without its runs or computer.
  */
 export type MobileSnapshot = Omit<
   ThreadSnapshot,

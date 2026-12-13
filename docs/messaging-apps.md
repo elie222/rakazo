@@ -18,7 +18,7 @@ set them up using the [messaging setup guide](./self-host-integrations.md#messag
 ## Link a bot to a chat app
 
 1. Open **Settings → Messaging**.
-2. Pick the bot, then choose the app under **Connect a chat app**.
+2. Choose **Connect** next to the app. With more than one bot, pick the bot it should talk to.
 3. Send the code shown from that app within 10 minutes.
 
 From then on, messages you send there go to that bot's chat, and its replies come back to you there.
@@ -28,7 +28,11 @@ In direct messages, a voice note the chat app delivers as an audio file (Telegra
 is transcribed when a voice provider that supports transcription is connected in **Voice**
 settings; without one, the bot receives the audio file.
 
-To stop, choose **Unlink**.
+Large files may take a moment to reach the bot.
+
+To move the app to another bot, choose **Change bot** and send the new code from the same
+account; its group chats keep working. A bot answers one chat app at a time. To stop, choose
+**Unlink**.
 
 ## Microsoft Teams
 
@@ -37,7 +41,7 @@ that owns the bot registration, then open its personal chat. Your Microsoft 365 
 may need to upload and allow the app in that tenant's app catalog. A public Teams Store listing
 is not required for this installation. Cross-company distribution is not yet verified.
 
-In **Settings → Messaging**, pick your bot and choose `teams` under **Connect a chat app**. Send
+In **Settings → Messaging**, choose **Connect** next to Microsoft Teams and pick your bot. Send
 the code to the Rakazo app in a Teams direct message within 10 minutes. Until you link it, an
 unlinked personal chat does not answer ordinary messages by default.
 
@@ -51,31 +55,33 @@ your effective Teams app setup policy. Policy changes can take a few hours; see 
 
 ## Slack
 
-Choose **Connect** next to Slack to add Rakazo to your Slack workspace, then **Link DMs** so direct
-messages reach your bot.
+Choose **Connect** next to Slack and pick the bot that answers in your Slack workspace (bots from
+every space you belong to are listed with their space), then
+**Link DMs** so direct messages reach your bot. **Change bot** in the workspace's menu moves it to
+another bot. To have one channel answered by a different bot, open that channel's **Settings** and
+pick its **Bot**. **Change bot** moves only the channels answering as the workspace's current bot.
 
 The bot uses its memory and notes only for your own messages: the Slack account that connected the
 workspace or linked its DMs. It answers anyone else in the workspace, including guests and other
-apps, the way it answers a group chat.
+apps, the way it answers a group chat. When a bot answering in a Slack channel needs approval, it
+posts a link in the thread where its owner can approve or decline.
 
 A [routine](./routines.md) can also start from a **Slack message**.
 
 ## Telegram
 
-Open the Telegram bot supplied by your server operator, start a chat, and send the link code.
+Choose **Open Telegram** in **Settings → Messaging** to open the bot directly in one tap, or open
+the Telegram bot supplied by your server operator and send the link code.
 If your server offers several Telegram bots, each can link to a different Rakazo bot.
 For groups, follow the privacy-mode instructions below.
 
-## iMessage and SMS
+## iMessage, RCS, SMS and WhatsApp
 
-Send the link code to the number supplied by your server operator. SMS is direct-message only.
-For iMessage, ask your operator whether the configured connection supports personal group linking.
-Some shared numbers require you to message first before the bot can reply.
-
-## WhatsApp
-
-Open a direct chat with the WhatsApp number supplied by your server operator, then send the link
-code. Group chats are not supported.
+Send the link code to the number supplied by your server operator. When a server configures
+[Linq messaging](./linq-messaging.md), Messaging settings offers one-tap links on phones and a QR
+code on web and desktop to link iMessage, RCS, SMS or WhatsApp. SMS and WhatsApp are direct-message
+only. For iMessage, ask your operator whether the configured connection supports personal group
+linking. Some shared numbers require you to message first before the bot can reply.
 
 ## Feishu/Lark
 

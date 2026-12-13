@@ -6,16 +6,12 @@ import type { ReactNode } from "react";
 import { act, Suspense } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { isLeavingSession, startCall } from "../../lib/calls/call-session";
+import { callAutoLanguage } from "../../lib/calls/call-language-preference";
+import type { CallState } from "../../lib/calls/call-session";
+import { getSnapshot, isLeavingSession, startCall } from "../../lib/calls/call-session";
 import { rpc } from "../../lib/query/rpc";
 import { IncomingCall } from "./IncomingCall";
 
-vi.mock("@lingui/react/macro", () => ({
-  useLingui: () => ({
-    t: (parts: TemplateStringsArray | { message: string }, ...values: unknown[]) =>
-      "message" in parts ? parts.message : String.raw(parts, ...values),
-  }),
-}));
 vi.mock("@rakazo/ui-web", () => ({
   BotAvatar: () => null,
   defaultBotAvatarValue: () => "",
@@ -24,6 +20,7 @@ vi.mock("@rakazo/ui-web", () => ({
   ),
 }));
 vi.mock("../../lib/calls/call-session", () => ({
+  getSnapshot: vi.fn(() => null),
   isLeavingSession: vi.fn(() => false),
   prepareCallAudio: vi.fn(),
   startCall: vi.fn(),
@@ -69,7 +66,7 @@ async function flushFocus() {
   await act(() => vi.advanceTimersByTimeAsync(50));
 }
 function render(bots: Bot[]) {
-  act(() => root.render(<IncomingCall bots={bots} onAnswered={vi.fn()} />));
+  act(() => root.render(<IncomingCall ready bots={bots} onAnswered={vi.fn()} />));
 }
 beforeEach(() => {
   vi.useFakeTimers();
@@ -93,6 +90,7 @@ beforeEach(() => {
   vi.mocked(rpc.notifications.declineIncomingCall).mockReset();
   vi.mocked(rpc.threads.endCall).mockReset();
   vi.mocked(isLeavingSession).mockReturnValue(false);
+  vi.mocked(getSnapshot).mockReturnValue(null);
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -215,7 +213,9 @@ it("hangs up an answer that lands after the call view is gone", async () => {
   vi.mocked(rpc.threads.endCall).mockResolvedValue({ ok: true });
   const onAnswered = vi.fn();
   act(() =>
-    root.render(<IncomingCall bots={[bot("call-1", start + 45_000)]} onAnswered={onAnswered} />),
+    root.render(
+      <IncomingCall ready bots={[bot("call-1", start + 45_000)]} onAnswered={onAnswered} />,
+    ),
   );
   act(() =>
     [...container.querySelectorAll("button")]
@@ -232,12 +232,69 @@ it("hangs up an answer that lands after the call view is gone", async () => {
   );
 });
 
+it.each([false, true])(
+  "keeps the chosen language mode when answering (newer call: %s)",
+  async (newerCall) => {
+    const answerResult = deferred<{ opening: string; reason: string }>();
+    vi.mocked(rpc.threads.answerCall).mockReturnValueOnce(answerResult.promise);
+    vi.mocked(rpc.threads.endCall).mockResolvedValue({ ok: true });
+    callAutoLanguage.set(true);
+    try {
+      render([bot("call-1", start + 45_000)]);
+      const answer = [...container.querySelectorAll("button")].find(
+        (button) => button.textContent === "Answer",
+      )!;
+      await act(async () => answer.click());
+      expect(rpc.threads.answerCall).toHaveBeenCalledOnce();
+      expect(startCall).not.toHaveBeenCalled();
+      if (newerCall) vi.mocked(getSnapshot).mockReturnValue({ botId: "other-bot" } as CallState);
+      await act(async () => answerResult.resolve({ opening: "Ready?", reason: "Review" }));
+      if (newerCall) {
+        expect(startCall).not.toHaveBeenCalled();
+        expect(rpc.threads.endCall).toHaveBeenCalledWith(
+          { botId: "bot-1", callId: "call-1" },
+          { context: { spaceId: "space-1" } },
+        );
+        vi.mocked(getSnapshot).mockReturnValue(null);
+        render([bot("call-1", start + 45_000)]);
+        expect(container.querySelector('[data-testid="incoming-call"]')).toBeNull();
+      } else {
+        expect(startCall).toHaveBeenCalledWith(
+          expect.objectContaining({ autoLanguage: true, transcribe: undefined }),
+        );
+      }
+    } finally {
+      callAutoLanguage.set(false);
+    }
+  },
+);
+
+it("starts the call in the language mode chosen while it was being answered", async () => {
+  const answerResult = deferred<{ opening: string; reason: string }>();
+  vi.mocked(rpc.threads.answerCall).mockReturnValueOnce(answerResult.promise);
+  callAutoLanguage.set(true);
+  try {
+    render([bot("call-1", start + 45_000)]);
+    const answer = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent === "Answer",
+    )!;
+    await act(async () => answer.click());
+    callAutoLanguage.set(false);
+    await act(async () => answerResult.resolve({ opening: "Ready?", reason: "Review" }));
+    expect(startCall).toHaveBeenCalledWith(expect.objectContaining({ autoLanguage: false }));
+  } finally {
+    callAutoLanguage.set(false);
+  }
+});
+
 it("sends nothing for an answer that lands while the page reloads for another session", async () => {
   const deliver = deferred<{ opening: string; reason: string }>();
   vi.mocked(rpc.threads.answerCall).mockReturnValue(deliver.promise);
   const onAnswered = vi.fn();
   act(() =>
-    root.render(<IncomingCall bots={[bot("call-1", start + 45_000)]} onAnswered={onAnswered} />),
+    root.render(
+      <IncomingCall ready bots={[bot("call-1", start + 45_000)]} onAnswered={onAnswered} />,
+    ),
   );
   act(() =>
     [...container.querySelectorAll("button")]
@@ -265,7 +322,7 @@ it("hangs up an answer that lands while a lazy route hides the call view", async
   }
   const view = (loading: boolean) => (
     <Suspense fallback={null}>
-      <IncomingCall bots={[bot("call-1", start + 45_000)]} onAnswered={onAnswered} />
+      <IncomingCall ready bots={[bot("call-1", start + 45_000)]} onAnswered={onAnswered} />
       <Route loading={loading} />
     </Suspense>
   );

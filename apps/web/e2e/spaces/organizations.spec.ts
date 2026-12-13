@@ -25,7 +25,7 @@ function selectedSpace(page: Page) {
 async function openAvatarMenu(page: Page) {
   await page.getByTestId("user-menu-trigger").click();
   const menu = page.locator('[data-slot="popover-content"]');
-  await expect(menu.getByRole("button", { name: "Settings" })).toBeVisible();
+  await expect(menu.getByRole("button", { name: "Settings", exact: true })).toBeVisible();
   return menu;
 }
 
@@ -67,14 +67,26 @@ test("create, switch, rename and delete an organization", async ({ page }, testI
   await signup(page, `organizations-${stamp}@rakazo.test`, "password12", "Org Owner");
   await completeOnboarding(page);
 
-  // One organization: settings show only its name and its members, and the avatar menu names it
-  // and opens a submenu that lists it and starts a new one.
+  // The avatar menu names the active organization and opens its switcher.
   let settings = await openUserSettings(page);
   await settings.getByTestId("settings-nav-organization").click();
   const single = settings.getByTestId("organization-settings");
   await expect(single.getByLabel("Name")).toHaveValue("Personal");
-  await expect(single.getByRole("button")).toHaveText([/^Members/]);
+  await expect(single.getByRole("button", { name: /^Members/ })).toBeVisible();
+  // The options menu is in the page header, next to the close button.
+  await settings
+    .getByTestId("settings-header")
+    .getByRole("button", { name: "Organization options" })
+    .click();
+  await expect(page.getByRole("menuitem", { name: "Activity log" })).toBeVisible();
+  await expect(page.getByRole("menuitem", { name: "Delete organization" })).toHaveCount(0);
+  await page.keyboard.press("Escape");
   await captureScreenshot(page, testInfo, "org-settings-single");
+  await single.getByRole("button", { name: "Shared logins" }).click();
+  await expect(settings.getByRole("heading", { name: "Shared logins" })).toBeVisible();
+  await expect(settings.getByText("Protected sign-in is unavailable.")).toBeVisible();
+  await captureScreenshot(page, testInfo, "organization-shared-logins");
+  await settings.getByRole("button", { name: "Back", exact: true }).click();
   await page.keyboard.press("Escape");
 
   let menu = await openOrganizationMenu(page);
@@ -147,17 +159,14 @@ test("create, switch, rename and delete an organization", async ({ page }, testI
   await captureScreenshot(page, testInfo, "org-menu-two-orgs");
   await closeAvatarMenu(page);
 
-  // Work has no bot yet, so its first visit finishes onboarding there.
-  await switchFromAvatarMenu(page, "Work", work.defaultSpaceId);
-  const workChat = new URL(page.url()).pathname;
-  await switchFromAvatarMenu(page, "Personal", personal.defaultSpaceId);
-
-  // A link to a chat in another organization opens it there.
-  await page.goto(workChat);
+  // Work starts empty: the account already has chats, so no Chief is made there.
+  menu = await openOrganizationMenu(page);
+  await menu.getByRole("button", { name: "Work", exact: true }).click();
   await expect.poll(() => selectedSpace(page)).toBe(work.defaultSpaceId);
-  await expect(page).toHaveURL((url) => url.pathname === workChat);
+  await expect(
+    page.locator("main").getByRole("button", { name: "New bot", exact: true }),
+  ).toBeVisible();
 
-  // So does a link to a group chat there.
   const inWork = async <T>(procedure: string, json: unknown) => {
     const response = await page.request.post(`/rpc/${procedure}`, {
       headers: { "x-rakazo-space-id": work.defaultSpaceId },
@@ -170,9 +179,43 @@ test("create, switch, rename and delete an organization", async ({ page }, testI
     name: "Scout",
     computerMode: "team",
   });
+  const helper = await inWork<{ id: string }>("bots/create", {
+    name: "Helper",
+    computerMode: "team",
+  });
+  const workChat = `/app/${scout.id}`;
+  // Open Scout first, so the roster settling on the new bots cannot pass for the switch away.
+  await page.goto(workChat);
+  await expect(page.getByPlaceholder("Message Scout")).toBeVisible();
+  await switchFromAvatarMenu(page, "Personal", personal.defaultSpaceId);
+
+  // The rail lists both organizations and marks unread chats waiting in the other one.
+  await inWork("threads/markUnread", { botId: scout.id });
+  await page.reload();
+  const rail = page.getByTestId("app-rail");
+  await expect(rail.getByRole("button", { name: "Personal", exact: true })).toHaveAttribute(
+    "aria-current",
+    "true",
+  );
+  const workInRail = rail.getByRole("button", { name: "Work (unread)", exact: true });
+  await expect(workInRail).toBeVisible();
+  await captureScreenshot(page, testInfo, "org-rail-unread");
+  await workInRail.click();
+  await expect.poll(() => selectedSpace(page)).toBe(work.defaultSpaceId);
+  await expect(rail.getByRole("button", { name: "Work", exact: true })).toHaveAttribute(
+    "aria-current",
+    "true",
+  );
+
+  // A link to a chat in another organization opens it there.
+  await page.goto(workChat);
+  await expect.poll(() => selectedSpace(page)).toBe(work.defaultSpaceId);
+  await expect(page).toHaveURL((url) => url.pathname === workChat);
+
+  // So does a link to a group chat there.
   const standup = await inWork<{ id: string }>("groups/create", {
     name: "Standup",
-    botIds: [workChat.split("/")[2], scout.id],
+    botIds: [scout.id, helper.id],
   });
   await switchFromAvatarMenu(page, "Personal", personal.defaultSpaceId);
   await page.goto(`/app/g/${standup.id}`);
@@ -195,7 +238,11 @@ test("create, switch, rename and delete an organization", async ({ page }, testI
     )
     .toEqual(["Personal", "Acme"]);
 
-  await organization.getByRole("button", { name: "Delete organization" }).click();
+  await settings
+    .getByTestId("settings-header")
+    .getByRole("button", { name: "Organization options" })
+    .click();
+  await page.getByRole("menuitem", { name: "Delete organization" }).click();
   const confirm = page.getByRole("alertdialog", { name: "Delete Acme?" });
   const remove = confirm.getByRole("button", { name: "Delete", exact: true });
   await expect(remove).toBeDisabled();
@@ -215,4 +262,49 @@ test("create, switch, rename and delete an organization", async ({ page }, testI
     "aria-current",
     "true",
   );
+});
+
+const auditTest = test.extend({ locale: "de-DE", timezoneId: "America/New_York" });
+
+auditTest("owner activity log uses the UI language", async ({ page }, testInfo) => {
+  await page.addInitScript(() => localStorage.setItem("rakazo.uiLocale", "en"));
+  await signup(page, `audit-log-${Date.now()}@rakazo.test`, "password12", "Audit Owner");
+  await completeOnboarding(page);
+  await rpc(page, "spaces/create", { name: "Audited space" });
+
+  const settings = await openUserSettings(page, "organization");
+  // The organization page stays about the organization; the log is behind the header menu.
+  await expect(settings.getByTestId("audit-log")).toHaveCount(0);
+  await settings
+    .getByTestId("settings-header")
+    .getByRole("button", { name: "Organization options" })
+    .click();
+  await page.getByRole("menuitem", { name: "Activity log" }).click();
+
+  const log = settings.getByTestId("audit-log");
+  await expect(log.getByRole("heading", { name: "Activity log" })).toBeVisible();
+  await expect(log.getByRole("button", { name: "Export" })).toBeEnabled();
+  const creation = log.getByRole("listitem").filter({ hasText: "space.created" });
+  await expect(creation).toContainText("Audited space");
+  await expect(page.locator("html")).toHaveAttribute("lang", "en");
+  const time = creation.locator("time");
+  await expect(time).toHaveAttribute("datetime", /^\d{4}-\d{2}-\d{2}T/);
+  const formats = await time.evaluate((element) => {
+    const iso = element.getAttribute("datetime");
+    if (!iso) throw new Error("Missing audit timestamp");
+    const date = new Date(iso);
+    return {
+      app: date.toLocaleString("en"),
+      browser: date.toLocaleString(),
+      utc: date.toLocaleString("en", { timeZone: "UTC" }),
+    };
+  });
+  expect(formats.app).not.toBe(formats.browser);
+  expect(formats.app).not.toBe(formats.utc);
+  await expect(time).toHaveText(formats.app);
+  await captureScreenshot(page, testInfo, "audit-log");
+
+  await log.getByRole("button", { name: "Back" }).click();
+  await expect(settings.getByTestId("organization-settings")).toBeVisible();
+  await expect(settings.getByTestId("audit-log")).toHaveCount(0);
 });

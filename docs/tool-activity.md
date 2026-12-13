@@ -5,12 +5,16 @@ tools the bot called during the run.
 
 ## Behavior
 
-- Off by default, so chats stay clean. **Settings → General → Advanced → Show tool activity** turns it on. Nothing stored counts as off; only a saved "on" shows the cards.
+- Off by default, so chats stay clean. **Settings → General → Chat → Show tool activity and thinking** turns it on. Nothing stored counts as off; only a saved "on" shows the cards.
 - The choice is stored in the browser's local storage (`rakazo.showToolActivity`), so it
   applies to that browser or desktop install only. It is not saved to the account and does
   not sync between devices.
 - While a run is live, the card starts open and lists the last six steps, with a count
   of the earlier steps. A step can represent repeated calls to the same tool.
+- When the provider streams reasoning text during a live run, each thinking burst also
+  appears as a collapsed row (`Thinking…` while streaming, `Thought` once a step or reply
+  follows it) that expands on click. Reasoning is live-only and is not stored when the
+  run finishes.
 - Collapsing a live card keeps it collapsed while that card stays mounted. If a tools-only
   message gains narration text, the card moves into a reply bubble and opens again.
 - When the run finishes, the card folds to one line with the tool count and duration.
@@ -36,7 +40,7 @@ API responses are the same with it on or off.
   `apps/web/src/lib/chat/tool-activity-preference.test.ts`,
   `apps/web/src/lib/chat/tool-activity-view.test.ts`, and
   `apps/web/src/pages/settings/AccountSettingsOverlay.test.tsx`.
-- UI E2E with fake data and screenshots: `apps/web/e2e/chat/tool-activity.spec.ts` covers the
-  `apps/web/e2e/fixtures/tool-activity.html` fixture and one scripted-runtime chat turn in
-  the real app. `apps/web/e2e/tool-activity-disclosure.spec.ts` checks the setting-off view
-  on desktop and mobile widths.
+- UI E2E with fake data and screenshots:
+  [tool-activity.spec.ts](../apps/web/e2e/chat/tool-activity.spec.ts) checks live and finished
+  runs with tool activity enabled at desktop and mobile widths. A separate desktop-width test
+  checks that tool activity is hidden by default and appears after turning the setting on.

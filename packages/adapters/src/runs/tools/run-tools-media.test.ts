@@ -1,0 +1,347 @@
+import { describe, expect, it, vi } from "vitest";
+import { FakeMediaGenerationProvider } from "../../media/media-generation-provider.js";
+import { IMAGE_EDITS_UNAVAILABLE } from "../../media/media-generation-tools.js";
+import { aiRecipient } from "../../models/ai-consent.js";
+import type { RunContext } from "../assembly/run-context.js";
+import type { ToolCall } from "./run-tool-gate.js";
+import { attachedSourceImages, callMediaTool } from "./run-tools-files.js";
+
+const pictures = new Map<string, Promise<Uint8Array>>();
+/** A real 2 by 2 picture for a storage key, in the format of the row that names it. */
+function picture(key: string) {
+  if (!pictures.has(key))
+    pictures.set(
+      key,
+      import("sharp").then(async ({ default: sharp }) => {
+        const base = sharp({ create: { width: 2, height: 2, channels: 3, background: "#808080" } });
+        return key === "key-marked" ? base.png().toBuffer() : base.jpeg().toBuffer();
+      }),
+    );
+  return pictures.get(key)!;
+}
+
+function setup(
+  options: {
+    blocks?: unknown[];
+    imageEdits?: boolean;
+    threadId?: string;
+    gif?: Uint8Array;
+    photo?: Uint8Array;
+    marked?: Uint8Array;
+    /** Messages the run took in after its source, as a reply to its question or while working. */
+    steered?: Record<string, unknown[]>;
+    /** A message sent while the run works, linked to it before the bot has taken it in. */
+    waiting?: unknown[];
+    /** A helper's run: its source is a card in its parent's chat and its pictures came with it. */
+    helper?: boolean;
+    /** The member declined the service the pictures would go to. */
+    declined?: boolean;
+    /** The pictures go to the deployment's own service, not a connection of the member's. */
+    hosted?: boolean;
+  } = {},
+) {
+  const provider = new FakeMediaGenerationProvider();
+  Object.assign(provider.capabilities, { imageEdits: options.imageEdits ?? true });
+  const rows: Record<string, { mimeType: string; storageKey: string }> = {
+    original: { mimeType: "image/jpeg", storageKey: "key-original" },
+    marked: { mimeType: "image/png", storageKey: "key-marked" },
+    notes: { mimeType: "application/pdf", storageKey: "key-notes" },
+    animation: { mimeType: "image/gif", storageKey: "key-animation" },
+    broken: { mimeType: "image/jpeg", storageKey: "key-broken" },
+    lost: { mimeType: "image/jpeg", storageKey: "key-lost" },
+  };
+  const messages: {
+    id: string;
+    threadId: string;
+    runId?: string;
+    blocks: unknown[];
+  }[] = [
+    {
+      id: "message",
+      threadId: options.threadId ?? "thread",
+      ...(options.helper ? { runId: "run" } : {}),
+      blocks: options.blocks ?? [
+        { kind: "text", text: "1. make it blue" },
+        { kind: "image", artifactId: "original", name: "photo.jpg" },
+        { kind: "file", artifactId: "notes", name: "notes.pdf" },
+        { kind: "image", artifactId: "marked", name: "photo-marked.png" },
+      ],
+    },
+    ...Object.entries(options.steered ?? {}).map(([id, blocks]) => ({
+      id,
+      threadId: "thread",
+      blocks,
+    })),
+    ...(options.waiting
+      ? [{ id: "waiting", threadId: "thread", runId: "run", blocks: options.waiting }]
+      : []),
+  ];
+  const get = vi.fn(async (key: string) => {
+    if (key === "key-lost") throw new Error("blob missing");
+    return key === "key-broken"
+      ? new TextEncoder().encode("not a picture")
+      : key === "key-animation" && options.gif
+        ? options.gif
+        : key === "key-original" && options.photo
+          ? options.photo
+          : key === "key-marked" && options.marked
+            ? options.marked
+            : await picture(key);
+  });
+  const ctx = {
+    deps: {
+      prisma: {
+        message: {
+          findMany: vi.fn(
+            async ({
+              where,
+            }: {
+              where: { threadId: string; runId?: string; id?: { in: string[] } };
+            }) =>
+              messages.filter(
+                (message) =>
+                  message.threadId === where.threadId &&
+                  (where.id ? where.id.in.includes(message.id) : message.runId === where.runId),
+              ),
+          ),
+        },
+        steeringMessage: {
+          findMany: vi.fn(async () =>
+            Object.keys(options.steered ?? {}).map((messageId) => ({ messageId })),
+          ),
+        },
+        externalEffect: { findFirst: vi.fn(async () => null) },
+        userModelCredential: { findFirst: vi.fn(async () => ({ provider: "openai" })) },
+        aiDataDecline: {
+          findMany: vi.fn(async () =>
+            options.declined
+              ? [
+                  {
+                    recipientKey: aiRecipient({
+                      provider: options.hosted ? provider.id : "openai",
+                      use: "model",
+                    })!.key,
+                  },
+                ]
+              : [],
+          ),
+        },
+        artifact: {
+          // As in Prisma, an undefined id filters nothing, so any file matches.
+          findFirst: vi.fn(async ({ where }: { where: { id?: string } }) =>
+            where.id === undefined ? rows.original : (rows[where.id] ?? null),
+          ),
+        },
+      },
+      artifacts: { get },
+    },
+    run: {
+      id: "run",
+      spaceId: "space",
+      userId: "owner",
+      botId: "bot",
+      threadId: "thread",
+      trigger: options.helper ? "helper" : "user",
+      sourceMessageId: options.helper ? "card" : "message",
+    },
+    thread: { id: "thread", groupId: null, historyCompactionGeneration: 0 },
+    source: {},
+    context: { signal: new AbortController().signal },
+    providers: {
+      media: {
+        image: async () => ({
+          provider,
+          record: options.hosted
+            ? { kind: "hosted" }
+            : { kind: "connection", connectionId: "connection", model: "m" },
+        }),
+      },
+    },
+  } as unknown as RunContext;
+  const call = (args: Record<string, unknown>, recoverOnly = false) =>
+    callMediaTool(
+      ctx,
+      { name: "generate_image", args, executionId: "execution" } as unknown as ToolCall,
+      recoverOnly,
+    );
+  return { call, get, images: () => attachedSourceImages(ctx) };
+}
+
+describe("generate_image with attached pictures", () => {
+  it("passes the message's pictures in the order they were attached", async () => {
+    const { images } = setup();
+    expect(await images()).toEqual([
+      { bytes: await picture("key-original"), mimeType: "image/jpeg" },
+      { bytes: await picture("key-marked"), mimeType: "image/png" },
+    ]);
+  });
+  it("sends a GIF as a PNG, which image models can edit", async () => {
+    const { default: sharp } = await import("sharp");
+    const gif = await sharp({
+      create: { width: 4, height: 2, channels: 3, background: "#00ff00" },
+    })
+      .gif()
+      .toBuffer();
+    const { images } = setup({
+      gif,
+      blocks: [{ kind: "image", artifactId: "animation", name: "dance.gif" }],
+    });
+    const [image] = await images();
+    expect(image?.mimeType).toBe("image/png");
+    expect(await sharp(image!.bytes).metadata()).toMatchObject({
+      format: "png",
+      width: 4,
+      height: 2,
+    });
+  });
+  it("edits the pictures of a reply the run took in after its source", async () => {
+    // The bot asked a question, and the marked-up picture came back as the answer.
+    const { images } = setup({
+      blocks: [{ kind: "text", text: "draw me a cat" }],
+      steered: {
+        answer: [
+          { kind: "text", text: "1. bigger ears" },
+          { kind: "image", artifactId: "original", name: "cat.jpg" },
+          { kind: "image", artifactId: "marked", name: "cat-marked.png" },
+        ],
+      },
+    });
+    expect(await images()).toEqual([
+      { bytes: await picture("key-original"), mimeType: "image/jpeg" },
+      { bytes: await picture("key-marked"), mimeType: "image/png" },
+    ]);
+  });
+  it("edits the pictures a helper was started with", async () => {
+    const { images } = setup({ helper: true });
+    expect(await images()).toEqual([
+      { bytes: await picture("key-original"), mimeType: "image/jpeg" },
+      { bytes: await picture("key-marked"), mimeType: "image/png" },
+    ]);
+  });
+  it("leaves out a photo the bot has not taken in yet", async () => {
+    const { images } = setup({
+      blocks: [{ kind: "text", text: "draw me a cat" }],
+      waiting: [{ kind: "image", artifactId: "original", name: "dog.jpg" }],
+    });
+    expect(await images()).toEqual([]);
+  });
+  it("leaves out a picture its sender kept out of model turns", async () => {
+    const { images } = setup({
+      blocks: [
+        { kind: "image", artifactId: "original", name: "private.jpg", skipModel: true },
+        { kind: "image", artifactId: "marked", name: "shared.png" },
+      ],
+    });
+    expect(await images()).toEqual([{ bytes: await picture("key-marked"), mimeType: "image/png" }]);
+  });
+  it("tells the bot when an attached picture cannot be read", async () => {
+    const { call } = setup({
+      blocks: [{ kind: "image", artifactId: "broken", name: "broken.jpg" }],
+    });
+    expect(await call({ prompt: "fix", use_attached_images: true })).toEqual({
+      error: "An attached picture could not be read.",
+    });
+  });
+  it("tells the bot when an attached picture's file is missing from storage", async () => {
+    const { call } = setup({ blocks: [{ kind: "image", artifactId: "lost", name: "lost.jpg" }] });
+    expect(await call({ prompt: "fix", use_attached_images: true })).toEqual({
+      error: "An attached picture could not be read.",
+    });
+  });
+  it("does not edit the marked copy as the picture to change when the original is gone", async () => {
+    const { call } = setup({
+      blocks: [
+        { kind: "image", artifactId: "deleted", name: "photo.jpg" },
+        { kind: "image", artifactId: "marked", name: "photo-marked.png" },
+      ],
+    });
+    expect(await call({ prompt: "fix", use_attached_images: true })).toEqual({
+      error: "An attached picture could not be read.",
+    });
+  });
+  it("reads no file for a stored picture that names none", async () => {
+    const { call } = setup({
+      blocks: [
+        { kind: "image", name: "photo.jpg" },
+        { kind: "image", artifactId: "marked", name: "photo-marked.png" },
+      ],
+    });
+    expect(await call({ prompt: "fix", use_attached_images: true })).toEqual({
+      error: "An attached picture could not be read.",
+    });
+  });
+  it("sends a photo turned upright, as the marked copy is", async () => {
+    const { default: sharp } = await import("sharp");
+    // Stored 2 wide and 2 tall would hide a turn, so the photo is made 4 by 2 and turned to 2 by 4.
+    const photo = await sharp({
+      create: { width: 4, height: 2, channels: 3, background: "#808080" },
+    })
+      .jpeg()
+      .withMetadata({ orientation: 6 })
+      .toBuffer();
+    const { images } = setup({
+      blocks: [{ kind: "image", artifactId: "original", name: "photo.jpg" }],
+      photo,
+    });
+    const [image] = await images();
+    expect(await sharp(image!.bytes).metadata()).toMatchObject({ width: 2, height: 4 });
+  });
+  it("counts a picture as it is sent, which turning it upright can make larger", async () => {
+    const { default: sharp } = await import("sharp");
+    const noise = (bytes: number) => {
+      const data = Buffer.alloc(bytes);
+      let state = 1;
+      for (let at = 0; at < bytes; at++) {
+        state ^= state << 13;
+        state ^= state >>> 17;
+        state ^= state << 5;
+        data[at] = state & 255;
+      }
+      return data;
+    };
+    const stored = sharp(noise(3000 * 2400 * 3), {
+      raw: { width: 3000, height: 2400, channels: 3 },
+    }).jpeg({ quality: 50 });
+    const upright = await stored.clone().toBuffer();
+    const sideways = await stored.withMetadata({ orientation: 6 }).toBuffer();
+    // Together with either photo as stored, this picture is within the 20 MiB an edit may hold.
+    const marked = await sharp(noise(2430 * 2430 * 3), {
+      raw: { width: 2430, height: 2430, channels: 3 },
+    })
+      .png({ compressionLevel: 0 })
+      .toBuffer();
+    expect(sideways.byteLength + marked.byteLength).toBeLessThan(20 * 1024 * 1024);
+    expect(await setup({ photo: upright, marked }).images()).toHaveLength(2);
+    // The bot is told the pictures are too large, not that one could not be read.
+    await expect(setup({ photo: sideways, marked }).images()).rejects.toThrow(
+      "The attached pictures are too large to edit: together they are over 20 MB.",
+    );
+  });
+  it("refuses before generating when nothing can be edited", async () => {
+    const nothing = { error: "No picture is attached to this message." };
+    expect(await setup({ blocks: [] }).call({ prompt: "fix", use_attached_images: true })).toEqual(
+      nothing,
+    );
+    expect(
+      await setup({ threadId: "other" }).call({ prompt: "fix", use_attached_images: true }),
+    ).toEqual(nothing);
+    expect(
+      await setup({ imageEdits: false }).call({ prompt: "fix", use_attached_images: true }),
+    ).toEqual({ error: IMAGE_EDITS_UNAVAILABLE });
+  });
+  it("reads no picture for a service the member declined", async () => {
+    const { call, get } = setup({ declined: true });
+    expect(await call({ prompt: "fix", use_attached_images: true })).toHaveProperty("error");
+    expect(get).not.toHaveBeenCalled();
+  });
+  it("reads no picture for a declined service the deployment falls back to", async () => {
+    const { call, get } = setup({ declined: true, hosted: true });
+    expect(await call({ prompt: "fix", use_attached_images: true })).toHaveProperty("error");
+    expect(get).not.toHaveBeenCalled();
+  });
+  it("reads no pictures to recover an earlier attempt", async () => {
+    const { call, get } = setup();
+    await call({ prompt: "fix", use_attached_images: true }, true);
+    expect(get).not.toHaveBeenCalled();
+  });
+});

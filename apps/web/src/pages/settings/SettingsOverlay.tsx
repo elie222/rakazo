@@ -1,6 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import { useTimeout } from "@rakazo/chat-ui/hooks";
-import type { BotAvatarSet, LabFeature, SpaceMemoryConfig } from "@rakazo/contracts";
+import type { Bot, BotAvatarSet, LabFeature } from "@rakazo/contracts";
 import {
   Button,
   Dialog,
@@ -9,37 +9,45 @@ import {
   DialogDescription,
   DialogTitle,
 } from "@rakazo/ui-web";
+import { useQuery } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight, XIcon } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { PlanUsage } from "../../components/billing/PlanUsage";
-import { computersAreUnavailable } from "../../components/computers/ComputersUnavailableHint";
-import { ApprovalRulesSettings } from "../../components/settings/ApprovalRulesSettings";
 import {
-  SETTINGS_CONTENT_WIDTH,
-  SettingsGroup,
-  SettingsRow,
-} from "../../components/settings/SettingsRows";
+  CloudComputerSizes,
+  useCloudComputers,
+} from "../../components/computers/CloudComputerSizes";
+import {
+  ComputerDeviceSettings,
+  userDevicesQuery,
+  useThisComputer,
+} from "../../components/computers/ComputerDeviceSettings";
+import { computersAreUnavailable } from "../../components/computers/ComputersUnavailableHint";
+import { PhonePairingSettings } from "../../components/computers/PhonePairingSettings";
+import { DesktopUpdateSection } from "../../components/DesktopUpdates";
+import { ApprovalRulesSettings } from "../../components/settings/ApprovalRulesSettings";
+import { SETTINGS_CONTENT_WIDTH } from "../../components/settings/SettingsRows";
 import { VaultSettings } from "../../components/vault/VaultSettings";
 import { canChooseOwnComputer } from "../../lib/computers/computer-sandbox";
 import { desktopBridge } from "../../lib/platform/desktop";
+import { useQueryUserId } from "../../lib/query/query";
 import type { RpcClient } from "../../lib/query/rpc";
+import { selectedSpaceId } from "../../lib/query/rpc";
 import { SpaceRpcProvider } from "../../lib/query/space-rpc";
 import { useEventListener } from "../../lib/use-event-listener";
 import { ModelSettingsOverlay } from "../model-settings/ModelSettingsOverlay";
 import type { SettingsSpace } from "../shell/create-delete-dialogs";
 import type { SettingsSection } from "../shell/shell-overlay-url";
-import {
-  ComputerSettingsPanel,
-  GeneralSettingsPanels,
-  UpdatesSettingsPanel,
-} from "./AccountSettingsOverlay";
+import { ComputerSettingsPanel, GeneralSettingsPanels } from "./AccountSettingsOverlay";
 import { BillingSettingsPanel } from "./BillingSettingsPanel";
 import { LabsSettingsPanel } from "./LabsSettingsPanel";
 import { MemorySettingsOverlay } from "./MemorySettingsOverlay";
 import { MessagingSettingsPanel } from "./MessagingSettingsPanel";
-import { OrganizationSettingsPanel } from "./OrganizationSettingsPanel";
+import type { OrganizationPage } from "./OrganizationSettingsPanel";
+import { OrganizationOptionsMenu, OrganizationSettingsPanel } from "./OrganizationSettingsPanel";
 import { PaymentWalletSettingsPanel } from "./PaymentWalletSettingsPanel";
 import { SpaceSettingsPanel } from "./SpaceSettingsPanel";
+import { SpacesSettingsPanel } from "./SpacesSettingsPanel";
 import { useSettingsNavItems } from "./settings-nav";
 import { UsageSettingsPanel } from "./UsageSettingsPanel";
 import { VoiceSettingsOverlay } from "./VoiceSettingsOverlay";
@@ -48,6 +56,7 @@ export function SettingsOverlay({
   space,
   spaces = [],
   onOpenSpace,
+  onNewSpace,
   onRenameSpace,
   onDeleteSpace,
   email,
@@ -61,18 +70,16 @@ export function SettingsOverlay({
   onBotAvatarSetChange,
   onAccountImported,
   onImportAgent,
+  onOpenBot,
   labs,
   labsAvailable,
-  onLabsChange,
+  onLabToggle,
   billingEnabled = false,
   sandboxProvider,
   onSandboxProviderChange,
-  canConfigureComputers = false,
   computerSettingsEnabled = false,
   messagingEnabled = false,
   paymentWalletProvider = null,
-  memoryConfig,
-  onMemoryConfigChange,
   onClose,
   onVoiceStatusMaybeChanged,
   onLeftSpace,
@@ -82,6 +89,7 @@ export function SettingsOverlay({
   space?: SettingsSpace | null;
   spaces?: { id: string; name: string }[];
   onOpenSpace?: (spaceId: string) => void;
+  onNewSpace?: () => void;
   onRenameSpace?: (spaceId: string, name: string, client: RpcClient) => Promise<void>;
   onDeleteSpace?: (spaceId: string) => Promise<void>;
   email?: string | null;
@@ -95,21 +103,19 @@ export function SettingsOverlay({
   onBotAvatarSetChange?: (set: BotAvatarSet) => Promise<void>;
   onAccountImported?: () => Promise<void>;
   onImportAgent?: () => void;
+  onOpenBot?: (bot: Bot) => void;
   labs: readonly LabFeature[];
   /** The Labs features this account can switch; Labs is hidden when there are none. */
   labsAvailable: readonly LabFeature[];
-  onLabsChange: (labs: LabFeature[], client: RpcClient) => Promise<void>;
+  onLabToggle: (feature: LabFeature, enabled: boolean, client: RpcClient) => Promise<void>;
   billingEnabled?: boolean;
   sandboxProvider?: string | null;
   onSandboxProviderChange?: (sandboxProvider: string) => void;
   /** Admins choose where new computers run. */
-  canConfigureComputers?: boolean;
   computerSettingsEnabled?: boolean;
   messagingEnabled?: boolean;
   /** The wallet this deployment lets bots spend from; none hides Wallet. */
   paymentWalletProvider?: { id: string; name: string } | null;
-  memoryConfig: SpaceMemoryConfig | null | undefined;
-  onMemoryConfigChange: (config: SpaceMemoryConfig | null) => void;
   onClose: () => void;
   onVoiceStatusMaybeChanged?: () => void | Promise<void>;
   /** After leaving a space, with the space the server moved this person to. */
@@ -125,19 +131,43 @@ export function SettingsOverlay({
   const usageRef = useRef<HTMLDivElement>(null);
   const [memoryBusy, setMemoryBusy] = useState(false);
   const [voiceBusy, setVoiceBusy] = useState(false);
+  const [organizationPage, setOrganizationPage] = useState<OrganizationPage>("main");
   // A new object holds the hint for another four seconds; null lets it go.
   const [recoveryHold, setRecoveryHold] = useState<object | null>(null);
   const keepComputerRecovery = recoveryHold !== null;
-  const showComputer =
+  const showComputerSetup =
     computerSettingsEnabled &&
-    (canConfigureComputers ||
-      canChooseOwnComputer(sandboxProvider) ||
+    (canChooseOwnComputer(sandboxProvider) ||
       keepComputerRecovery ||
       computersAreUnavailable(sandboxProvider));
+  const cloud = useCloudComputers();
+  const devices = useQuery(userDevicesQuery(useQueryUserId()));
+  const { thisComputer, plainHttp } = useThisComputer();
+  // With computer settings on, the tab always shows, so someone with none can see how to add one.
+  const showComputer =
+    computerSettingsEnabled ||
+    showComputerSetup ||
+    Boolean(cloud.data) ||
+    cloud.isError ||
+    (devices.data?.devices.length ?? 0) > 0 ||
+    (devices.data?.phones.length ?? 0) > 0 ||
+    devices.isError ||
+    thisComputer !== null ||
+    plainHttp;
   const showUpdates = Boolean(desktopBridge()?.update);
+  const { navItems, hasPhoneAccess } = useSettingsNavItems({
+    messaging: messagingEnabled,
+    wallet: Boolean(paymentWalletProvider),
+    computer: showComputer,
+    billing: billingEnabled,
+    updates: showUpdates,
+    labs: labsAvailable.length > 0,
+  });
+
+  const computerTab = navItems.find((item) => item.id === "computer");
   // A section that isn't available yet (billing before its flag loads) shows General until it is.
   const section =
-    (requestedSection === "computer" && !showComputer) ||
+    (requestedSection === "computer" && !computerTab) ||
     (requestedSection === "billing" && !billingEnabled) ||
     (requestedSection === "messaging" && !messagingEnabled) ||
     (requestedSection === "wallet" && !paymentWalletProvider) ||
@@ -146,9 +176,14 @@ export function SettingsOverlay({
       ? "general"
       : requestedSection;
   const panelBusy = memoryBusy || voiceBusy;
-  // Only a space's own page binds to it; every other section, memory included, acts on the
-  // space the app is showing.
-  const spaceId = section === "space" ? (space?.id ?? null) : undefined;
+  // Settings are the account's, so they name no Space and the server reads the default one. Only
+  // a Space's own page names its Space; billing and the organization follow the one open.
+  const spaceId =
+    section === "space"
+      ? (space?.id ?? null)
+      : section === "billing" || section === "organization"
+        ? undefined
+        : null;
   const releaseComputerRecovery = useCallback(() => setRecoveryHold(null), []);
   const holdComputerRecovery = useCallback(() => setRecoveryHold({}), []);
   useTimeout(releaseComputerRecovery, recoveryHold ? 4000 : null, recoveryHold);
@@ -158,17 +193,12 @@ export function SettingsOverlay({
   }, [section, releaseComputerRecovery]);
 
   useEffect(() => {
-    if (section === "usage") usageRef.current?.focus();
+    if (section !== "organization") setOrganizationPage("main");
   }, [section]);
 
-  const navItems = useSettingsNavItems({
-    messaging: messagingEnabled,
-    wallet: Boolean(paymentWalletProvider),
-    computer: showComputer,
-    billing: billingEnabled,
-    updates: showUpdates,
-    labs: labsAvailable.length > 0,
-  });
+  useEffect(() => {
+    if (section === "usage") usageRef.current?.focus();
+  }, [section]);
 
   const measureNav = () => {
     if (!nav) return;
@@ -198,7 +228,7 @@ export function SettingsOverlay({
   }, [
     nav,
     section,
-    showComputer,
+    computerTab?.label,
     billingEnabled,
     messagingEnabled,
     paymentWalletProvider,
@@ -265,7 +295,7 @@ export function SettingsOverlay({
         initialFocus={() =>
           section === "usage" ? (usageRef.current ?? panelRef.current) : panelRef.current
         }
-        className="flex h-[min(760px,calc(100%-2rem))] max-h-[calc(100%-2rem)] w-[min(1080px,calc(100%-2rem))] flex-col gap-0 overflow-hidden rounded-2xl p-0 sm:max-h-[calc(100%-5rem)] sm:max-w-[1080px]"
+        className="flex h-[min(760px,calc(100%-2rem))] max-h-[calc(100%-2rem)] w-[min(936px,calc(100%-2rem))] flex-col gap-0 overflow-hidden rounded-2xl p-0 sm:max-h-[calc(100%-5rem)] sm:max-w-[936px]"
       >
         <div className="flex min-h-0 flex-1 flex-col md:flex-row">
           <div className="flex shrink-0 items-center gap-1 border-b border-border px-3 md:contents">
@@ -284,12 +314,12 @@ export function SettingsOverlay({
               ref={setNav}
               data-testid="settings-nav"
               aria-label={t`Settings`}
-              className="flex min-w-0 flex-1 flex-row gap-1 overflow-x-auto py-3 md:w-[200px] md:shrink-0 md:flex-none md:flex-col md:overflow-y-auto md:border-e md:border-border md:bg-sidebar md:px-3 md:py-4"
+              className="flex min-w-0 flex-1 flex-row gap-1 overflow-x-auto py-3 md:w-[216px] md:shrink-0 md:flex-none md:flex-col md:overflow-y-auto md:border-e md:border-border md:bg-sidebar md:px-3 md:py-4"
             >
               {navItems.map((item) => {
                 const Icon = item.icon;
-                // A space's page is reached from General, so General stays marked.
-                const active = item.id === (section === "space" ? "general" : section);
+                // A space's page is reached from Spaces, so Spaces stays marked.
+                const active = item.id === (section === "space" ? "spaces" : section);
                 return (
                   <button
                     key={item.id}
@@ -305,7 +335,7 @@ export function SettingsOverlay({
                     }`}
                   >
                     <Icon className="size-4 shrink-0" strokeWidth={1.75} />
-                    <span className="whitespace-nowrap">{item.label}</span>
+                    <span className="whitespace-nowrap md:whitespace-normal">{item.label}</span>
                   </button>
                 );
               })}
@@ -335,7 +365,7 @@ export function SettingsOverlay({
                     className="-ms-2 shrink-0"
                     aria-label={t`Back`}
                     disabled={panelBusy}
-                    onClick={() => onSectionChange("general")}
+                    onClick={() => onSectionChange("spaces")}
                   >
                     <ChevronLeft className="rtl:rotate-180" />
                   </Button>
@@ -351,13 +381,18 @@ export function SettingsOverlay({
                   ) : null}
                 </div>
               </div>
-              <DialogClose
-                aria-label={closeLabel}
-                disabled={panelBusy}
-                render={<Button variant="ghost" size="icon-sm" />}
-              >
-                <XIcon />
-              </DialogClose>
+              <div className="flex shrink-0 items-center gap-1">
+                {section === "organization" && organizationPage === "main" ? (
+                  <OrganizationOptionsMenu onActivityLog={() => setOrganizationPage("log")} />
+                ) : null}
+                <DialogClose
+                  aria-label={closeLabel}
+                  disabled={panelBusy}
+                  render={<Button variant="ghost" size="icon-sm" />}
+                >
+                  <XIcon />
+                </DialogClose>
+              </div>
             </div>
 
             <SpaceRpcProvider spaceId={spaceId}>
@@ -379,46 +414,31 @@ export function SettingsOverlay({
                   }
                 >
                   {section === "general" ? (
-                    <div className="space-y-8">
-                      <GeneralSettingsPanels
-                        email={email}
-                        name={name}
-                        onNameSaved={onNameSaved}
-                        timezone={timezone}
-                        onTimezoneChange={onTimezoneChange}
-                        botAvatarSet={botAvatarSet}
-                        onBotAvatarSetChange={onBotAvatarSetChange}
-                        onAccountImported={onAccountImported}
-                        onImportAgent={onImportAgent}
-                      />
-                      {/* One space is just the app, so there is nothing to tell apart or manage. */}
-                      {spaces.length > 1 && onOpenSpace ? (
-                        <SettingsGroup title={t`Spaces`} data-testid="settings-spaces">
-                          {spaces.map((option) => (
-                            <SettingsRow
-                              key={option.id}
-                              label={<p className="break-words">{option.name}</p>}
-                              control={
-                                <Button
-                                  variant="ghost"
-                                  size="sm"
-                                  className="rounded-full"
-                                  aria-label={t`Manage ${option.name}`}
-                                  onClick={() => onOpenSpace(option.id)}
-                                >
-                                  {t`Manage`}
-                                </Button>
-                              }
-                            />
-                          ))}
-                        </SettingsGroup>
-                      ) : null}
-                    </div>
+                    <GeneralSettingsPanels
+                      email={email}
+                      name={name}
+                      onNameSaved={onNameSaved}
+                      timezone={timezone}
+                      onTimezoneChange={onTimezoneChange}
+                      botAvatarSet={botAvatarSet}
+                      onBotAvatarSetChange={onBotAvatarSetChange}
+                      onAccountImported={onAccountImported}
+                      onImportAgent={onImportAgent}
+                      onOpenBot={onOpenBot}
+                    />
+                  ) : null}
+                  {section === "spaces" ? (
+                    <SpacesSettingsPanel
+                      spaces={spaces}
+                      onOpenSpace={(spaceId) => onOpenSpace?.(spaceId)}
+                      onNewSpace={onNewSpace && (() => leaveSettings(onNewSpace))}
+                    />
                   ) : null}
                   {section === "space" && space ? (
                     <SpaceSettingsPanel
                       key={space.id}
                       space={space}
+                      lone={spaces.length <= 1}
                       onRename={(name, client) =>
                         onRenameSpace?.(space.id, name, client) ?? Promise.resolve()
                       }
@@ -426,10 +446,20 @@ export function SettingsOverlay({
                       onLeft={(activeSpaceId) => onLeftSpace?.(space.id, activeSpaceId)}
                       onClose={requestClose}
                       onBusyChange={setVoiceBusy}
+                      // Billing acts on the Space the app shows, so only its plan is offered.
+                      onUpgrade={
+                        billingEnabled && space.id === selectedSpaceId()
+                          ? () => onSectionChange("billing")
+                          : undefined
+                      }
                     />
                   ) : null}
                   {section === "organization" ? (
-                    <OrganizationSettingsPanel onBusyChange={setVoiceBusy} />
+                    <OrganizationSettingsPanel
+                      page={organizationPage}
+                      onPageChange={setOrganizationPage}
+                      onBusyChange={setVoiceBusy}
+                    />
                   ) : null}
                   {section === "confirmations" ? <ApprovalRulesSettings scope="account" /> : null}
                   {section === "vault" ? <VaultSettings scope="account" /> : null}
@@ -443,40 +473,42 @@ export function SettingsOverlay({
                       <UsageSettingsPanel panelRef={usageRef} />
                     </>
                   ) : null}
-                  {section === "computer" && showComputer ? (
-                    <ComputerSettingsPanel
-                      sandboxProvider={sandboxProvider}
-                      onSandboxProviderChange={(next) => {
-                        onSandboxProviderChange?.(next);
-                        holdComputerRecovery();
-                      }}
-                      onRecoveryDismissed={releaseComputerRecovery}
-                      canConfigureComputers={canConfigureComputers}
-                      computerSettingsEnabled={computerSettingsEnabled}
-                    />
+                  {section === "computer" ? (
+                    <div className="space-y-8">
+                      {hasPhoneAccess ? <PhonePairingSettings /> : null}
+                      <ComputerSettingsPanel
+                        setup={showComputerSetup}
+                        sandboxProvider={sandboxProvider}
+                        onSandboxProviderChange={(next) => {
+                          onSandboxProviderChange?.(next);
+                          holdComputerRecovery();
+                        }}
+                        onRecoveryDismissed={releaseComputerRecovery}
+                        computerSettingsEnabled={computerSettingsEnabled}
+                      >
+                        <CloudComputerSizes
+                          onUpgrade={billingEnabled ? () => onSectionChange("billing") : undefined}
+                        />
+                      </ComputerSettingsPanel>
+                      <ComputerDeviceSettings />
+                    </div>
                   ) : null}
                   {section === "labs" ? (
                     <LabsSettingsPanel
                       labs={labs}
                       available={labsAvailable}
-                      onLabsChange={onLabsChange}
+                      onLabToggle={onLabToggle}
                     />
                   ) : null}
                   {section === "billing" && billingEnabled ? (
                     <BillingSettingsPanel client={shellRpc} />
                   ) : null}
-                  {section === "updates" && showUpdates ? <UpdatesSettingsPanel /> : null}
+                  {section === "updates" && showUpdates ? <DesktopUpdateSection /> : null}
                   {section === "models" ? (
                     <ModelSettingsOverlay embedded scope="account" onClose={requestClose} />
                   ) : null}
                   {section === "memory" ? (
-                    <MemorySettingsOverlay
-                      embedded
-                      onClose={requestClose}
-                      config={memoryConfig}
-                      onConfigChange={onMemoryConfigChange}
-                      onBusyChange={setMemoryBusy}
-                    />
+                    <MemorySettingsOverlay onBusyChange={setMemoryBusy} />
                   ) : null}
                   {section === "voice" ? (
                     <VoiceSettingsOverlay

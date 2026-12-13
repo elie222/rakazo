@@ -1,4 +1,5 @@
 import { cn } from "@rakazo/ui-web/lib/utils";
+import type { FieldSize } from "../../lib/control-size.js";
 import {
   Select,
   SelectContent,
@@ -8,7 +9,6 @@ import {
   SelectValue,
 } from "./select.js";
 
-/** One choice in an {@link OptionSelect}. */
 type SelectOption<T extends string> = {
   readonly value: T;
   readonly label: string;
@@ -24,6 +24,7 @@ function OptionSelect<T extends string>({
   value,
   options,
   onValueChange,
+  placeholder,
   disabled = false,
   required = false,
   size = "default",
@@ -37,9 +38,10 @@ function OptionSelect<T extends string>({
   value: T | null;
   options: readonly SelectOption<T>[];
   onValueChange: (value: T) => void;
+  placeholder?: string;
   disabled?: boolean;
   required?: boolean;
-  size?: "sm" | "default";
+  size?: FieldSize;
   className?: string;
   "aria-label"?: string;
   "aria-labelledby"?: string;
@@ -62,11 +64,12 @@ function OptionSelect<T extends string>({
         aria-label={ariaLabel}
         aria-labelledby={labelledBy}
         data-testid={testId}
-        className={cn("w-full data-[size=default]:h-9", className)}
+        className={cn("w-full", className)}
       >
-        <SelectValue />
+        <SelectValue placeholder={placeholder} />
       </SelectTrigger>
-      <SelectContent>
+      {/* As wide as its longest option, never narrower than the button. */}
+      <SelectContent className="w-max max-w-(--available-width) min-w-(--anchor-width)">
         <SelectGroup>
           {options.map((option) => (
             <SelectItem key={option.value} value={option.value} disabled={option.disabled}>

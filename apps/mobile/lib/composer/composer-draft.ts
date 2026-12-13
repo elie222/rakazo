@@ -1,5 +1,10 @@
 import type { ComposerMentionBinding } from "@rakazo/core";
-import { validateComposerMentionBindings } from "@rakazo/core";
+import {
+  chatThreadKey,
+  composerDraftKey,
+  legacyBotDraftKey,
+  validateComposerMentionBindings,
+} from "@rakazo/core";
 import { Directory, File, Paths } from "expo-file-system";
 import { currentApiBase } from "../api/api";
 
@@ -8,18 +13,24 @@ export type ComposerDraftScope = { apiBase: string; userId: string; threadKey: s
 
 export type ComposerDraft = { text: string; bindings: ComposerMentionBinding[] };
 
-/** Uses the web draft key (`bot:<id>` or `group:<id>`) inside the server and account. */
+/**
+ * Uses the web draft key (`bot:<id>` or `group:<id>`, narrowed to the bot's thread on screen)
+ * inside the server and account, so a bot's shared and private chats keep separate drafts.
+ */
 export function composerDraftScope(
   userId: string,
   botId: string | undefined,
   groupId: string | undefined,
+  botThreadId?: string,
 ): ComposerDraftScope | undefined {
   if (!userId || (!botId && !groupId)) return undefined;
   try {
     return {
       apiBase: currentApiBase(),
       userId,
-      threadKey: groupId ? `group:${groupId}` : `bot:${botId}`,
+      threadKey: groupId
+        ? composerDraftKey({ groupId })
+        : chatThreadKey(composerDraftKey({ botId: botId! }), botThreadId),
     };
   } catch {
     return undefined;
@@ -143,20 +154,36 @@ function promoteRecoveredDraft(drafts: Directory, scope: ComposerDraftScope): vo
   }
 }
 
+function readScopeDraft(drafts: Directory, scope: ComposerDraftScope): ComposerDraft | undefined {
+  try {
+    promoteRecoveredDraft(drafts, scope);
+  } catch {
+    // Still readable from the next file; the next save retries the move first.
+  }
+  return readDraftRecord(draftFile(drafts, scope)) ?? readDraftRecord(nextDraftFile(drafts, scope));
+}
+
 /** Same record as the web binding record; bindings that no longer match the text are dropped. */
 export function readComposerDraft(scope: ComposerDraftScope | undefined): ComposerDraft {
   if (!scope) return { text: "", bindings: [] };
   try {
     const drafts = draftsRoot();
-    try {
-      promoteRecoveredDraft(drafts, scope);
-    } catch {
-      // Still readable from the next file; the next save retries the move first.
+    const current = readScopeDraft(drafts, scope);
+    if (current) return current;
+    // Move a draft saved under the earlier `bot:<id>` key into `bot:<id>:<threadId>` once.
+    const legacyKey = legacyBotDraftKey(scope.threadKey);
+    if (legacyKey) {
+      const legacyScope = { ...scope, threadKey: legacyKey };
+      const legacy = readScopeDraft(drafts, legacyScope);
+      if (legacy) {
+        if (writeComposerDraft(scope, legacy.text, legacy.bindings)) {
+          deleteLeftover(draftFile(drafts, legacyScope));
+          deleteLeftover(nextDraftFile(drafts, legacyScope));
+        }
+        return legacy;
+      }
     }
-    return (
-      readDraftRecord(draftFile(drafts, scope)) ??
-      readDraftRecord(nextDraftFile(drafts, scope)) ?? { text: "", bindings: [] }
-    );
+    return { text: "", bindings: [] };
   } catch {
     // Evicted, corrupt, or unavailable storage starts an empty composer.
     return { text: "", bindings: [] };

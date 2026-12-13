@@ -3,7 +3,7 @@ import { GROUP_MEMBER_MAX, GROUP_MEMBER_MIN, GROUP_NAME_MAX_LENGTH } from "@raka
 import { useQuery } from "@tanstack/react-query";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useContext, useEffect, useRef, useState } from "react";
-import { ScrollView, Text, TextInput } from "react-native";
+import { Alert, ScrollView, Text, TextInput } from "react-native";
 import { BotMemberPicker } from "../components/bots/bot-member-picker";
 import { glassHeaderOptions } from "../components/native/glass-title";
 import { NativeActionButton } from "../components/native/native-action-button";
@@ -17,9 +17,12 @@ import {
   onArchivedChatsChanged,
 } from "../lib/inbox/archived/archived-chats";
 import { useSideInsets } from "../lib/layout/side-insets";
+import { announceToScreenReader } from "../lib/native/announce";
 import { native, useMobileTokens } from "../lib/native/native";
+import { useScreenHeader } from "../lib/navigation/screen-header";
 import { formRead, queryClient, rpcQuery, useSave } from "../lib/query/query";
 import type { SettingsTarget } from "../lib/query/settings-target";
+import { useChatExport } from "../lib/thread/chat-export";
 
 export default function GroupSettingsScreen() {
   const rootAvoidsKeyboard = useContext(CallKeyboardContext);
@@ -49,6 +52,11 @@ export default function GroupSettingsScreen() {
     : missing
       ? t`Group not found`
       : null;
+
+  // A failed read is shown here and read out once, when it appears.
+  useEffect(() => {
+    if (loadError) announceToScreenReader(loadError);
+  }, [loadError]);
 
   useEffect(
     () =>
@@ -120,6 +128,9 @@ export default function GroupSettingsScreen() {
       if (input.name || input.botIds) await send("groups/update", input);
     },
     onSaved: () => router.back(),
+    // Each failed save is read out, so a repeat of the same failure is heard again.
+    // Save sits in the header, so the form's message may be scrolled out of view.
+    onFailed: (failure) => Alert.alert(errorText(failure, t`Could not save group`)),
     closesScreen: true,
   });
   const pending = saving.pending;
@@ -151,6 +162,18 @@ export default function GroupSettingsScreen() {
     }
     saving.run(input);
   }
+
+  useScreenHeader({
+    action: {
+      label: t`Save`,
+      disabled:
+        !name.trim() || selected.length < GROUP_MEMBER_MIN || selected.length > GROUP_MEMBER_MAX,
+      busy: pending,
+      onPress: save,
+    },
+  });
+
+  const exportChat = useChatExport({ groupId }, target);
 
   function remove() {
     if (groupId && group) confirmDeleteGroup(group, () => removal.run(groupId));
@@ -203,23 +226,22 @@ export default function GroupSettingsScreen() {
           />
         ) : null}
         {error || loadError ? (
-          <Text style={{ color: tokens.destructive, marginTop: 12 }}>{error ?? loadError}</Text>
+          <Text accessibilityRole="alert" style={{ color: tokens.destructive, marginTop: 12 }}>
+            {error ?? loadError}
+          </Text>
         ) : null}
-        <NativeActionButton
-          disabled={
-            !name.trim() ||
-            selected.length < GROUP_MEMBER_MIN ||
-            selected.length > GROUP_MEMBER_MAX ||
-            pending
-          }
-          label={pending ? t`Saving…` : t`Save`}
-          onPress={save}
-          style={{ marginTop: 24 }}
-        />
         {groupId ? (
           <NativeActionButton
             label={t`Pages`}
             onPress={() => router.push({ pathname: "/pages", params: { groupId } })}
+            style={{ marginTop: 16 }}
+          />
+        ) : null}
+        {group ? (
+          <NativeActionButton
+            label={exportChat.label}
+            busy={exportChat.pending}
+            onPress={exportChat.run}
             style={{ marginTop: 16 }}
           />
         ) : null}

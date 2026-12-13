@@ -12,6 +12,78 @@ import {
 } from "./model-settings.test-support.js";
 
 describe("model catalog offered to pickers", () => {
+  it("keeps the picker available but refuses a role save when the stored key is unavailable", async () => {
+    const { call, prisma, deps, roles } = setup();
+    const ciphertext = "v2:fixture";
+    vi.mocked(prisma.secret.findMany).mockResolvedValue([
+      {
+        id: "secret-one",
+        ciphertext,
+        modelDisplay: adapters.modelDisplay({ kind: "api_key", key: "fixture-key" }, ciphertext),
+      },
+    ] as never);
+    vi.mocked(deps.secrets.load).mockRejectedValue(new SecretStoreUnavailableError());
+    const primary = {
+      provider: availableModel.provider,
+      modelId: availableModel.id,
+      credentialId: "credential-one",
+    };
+    expect((await call("models/forRole", { role: "main" })).response.status).toBe(200);
+    expect((await call("models/setRole", { role: "main", primary })).response.status).toBe(503);
+    expect(roles()).toEqual([]);
+  });
+
+  it("checks ChatGPT image support without opening an unrelated provider key", async () => {
+    const { call, prisma, deps } = setup({ credentialProvider: "anthropic" });
+    const primary = { provider: "openai-codex", modelId: "gpt-6-luna" };
+    vi.mocked(prisma.userModelRoleChoice.findMany).mockResolvedValue([
+      { position: 0, ...primary, credentialId: null },
+    ] as never);
+    const ciphertext = "v2:fixture";
+    vi.mocked(prisma.secret.findMany).mockResolvedValue([
+      {
+        id: "secret-one",
+        ciphertext,
+        modelDisplay: adapters.modelDisplay({ kind: "api_key", key: "fixture-key" }, ciphertext),
+      },
+    ] as never);
+    const { response } = await call("models/role", { role: "main" });
+    expect((await response.json()).json).toMatchObject({
+      primary,
+      seesImages: expect.any(Boolean),
+    });
+    expect(deps.secrets.load).not.toHaveBeenCalled();
+  });
+
+  it("shows an unpinned main model from saved endpoint settings without opening the key", async () => {
+    const compatible = { enabledModelIds: ["own", "main"], defaultModel: "own" };
+    const { prisma, deps, call } = setup({ compatible });
+    vi.mocked(prisma.userModelRoleChoice.findMany).mockResolvedValue([
+      { position: 0, provider: "openai-compatible", modelId: "main", credentialId: null },
+    ] as never);
+    const ciphertext = "v2:fixture";
+    vi.mocked(prisma.secret.findMany).mockResolvedValue([
+      {
+        id: "secret-one",
+        ciphertext,
+        modelDisplay: adapters.modelDisplay(
+          {
+            kind: "openai_compatible",
+            baseUrl: "https://ollama.com/v1",
+            apiKey: "fixture-key",
+            enabledModelIds: compatible.enabledModelIds,
+          },
+          ciphertext,
+        ),
+      },
+    ] as never);
+    const { response } = await call("models/credentials", null);
+    expect((await response.json()).json).toMatchObject([
+      { isDefault: true, modelId: "main", hasKey: true },
+    ]);
+    expect(deps.secrets.load).not.toHaveBeenCalled();
+  });
+
   it("leaves out models agents cannot run but keeps one the account saved", async () => {
     const { call, prisma } = setup();
     const saved = "openai/gpt-5.5-pro:batch";
@@ -34,6 +106,48 @@ describe("model catalog offered to pickers", () => {
 });
 
 describe("model backup settings API", () => {
+  it("reads and saves a personal model when default-model billing is unavailable", async () => {
+    const { call, deps, roles } = setup();
+    const primary = { provider: availableModel.provider, modelId: availableModel.id };
+    deps.env.deploymentModelConfigured = true;
+    deps.billing = {
+      status: vi.fn().mockRejectedValue(new Error("Fixture billing read failed")),
+    } as unknown as NonNullable<typeof deps.billing>;
+
+    const save = await call("models/setRole", { role: "main", primary });
+    expect(save.response.status).toBe(200);
+    expect((await save.response.json()).json).toMatchObject({ primary, deploymentPrimary: null });
+    expect(roles()).toEqual([expect.objectContaining({ ...primary, position: 0 })]);
+    const read = await call("models/role", { role: "main" });
+    expect(read.response.status).toBe(200);
+    expect((await read.response.json()).json).toMatchObject({ primary, deploymentPrimary: null });
+  });
+
+  it("replaces a Space's organization model only when a main model is chosen", async () => {
+    const { call, prisma } = setup();
+    const primary = { provider: availableModel.provider, modelId: availableModel.id };
+    await call("models/setRole", { role: "main", backups: [] });
+    await call("models/setRole", { role: "approval", primary });
+    expect(prisma.spaceMember.updateMany).not.toHaveBeenCalled();
+
+    expect((await call("models/setRole", { role: "main", primary })).response.status).toBe(200);
+    expect(prisma.spaceMember.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ organizationModelConnectionId: null }),
+      }),
+    );
+  });
+
+  it("keeps the organization model when the saved list is not the one the Space runs", async () => {
+    const { call, prisma } = setup({
+      overrides: [{ userId: owner.userId, spaceId: owner.spaceId }],
+    });
+    const primary = { provider: availableModel.provider, modelId: availableModel.id };
+    const save = await call("models/setRole", { role: "main", primary, scope: "account" });
+    expect(save.response.status).toBe(200);
+    expect(prisma.spaceMember.updateMany).not.toHaveBeenCalled();
+  });
+
   it("rejects a compatible catalog placeholder outside the enabled list", async () => {
     const { call, userModelRoleChoice } = setup({
       compatible: { enabledModelIds: ["enabled"], defaultModel: "enabled" },
@@ -344,6 +458,36 @@ describe("role-based model settings API", () => {
       },
     );
 
+    it.each([true, false])(
+      "says whether the deployment pays for its approval default with credits on: %s",
+      async (credits) => {
+        clearApprovalEnvironment();
+        vi.stubEnv("OPENROUTER_API_KEY", "fake-key");
+        const { call } = setup({ credits });
+        for (const procedure of ["models/role", "models/setRole"]) {
+          const { response } = await call(procedure, { role: "approval" });
+          expect(response.status).toBe(200);
+          const view = (await response.json()).json;
+          expect(view.deploymentPrimary).toMatchObject({ provider: "openrouter" });
+          expect(view.deploymentIncluded).toBe(credits ? true : undefined);
+        }
+        const main = await call("models/role", { role: "main" });
+        expect((await main.response.json()).json.deploymentIncluded).toBeUndefined();
+      },
+    );
+
+    it("marks a verifier the deployment pays for as included", async () => {
+      clearApprovalEnvironment();
+      vi.stubEnv("RAKAZO_AUTO_REVIEW_PROVIDER", "jev");
+      vi.stubEnv("TYPESAFE_API_KEY", "fake-key");
+      const { call } = setup({ credits: true });
+      const { response } = await call("models/role", { role: "approval" });
+      expect((await response.json()).json).toMatchObject({
+        deploymentPrimary: { provider: "jev" },
+        deploymentIncluded: true,
+      });
+    });
+
     it("preserves a saved approval model when its connection is unavailable", async () => {
       clearApprovalEnvironment();
       const { call, prisma } = setup();
@@ -524,18 +668,24 @@ describe("role-based model settings API", () => {
       );
       vi.mocked(deps.secrets.load).mockRejectedValue(new SecretStoreUnavailableError());
       for (const procedure of ["models/role", "models/setRole"]) {
+        warn.mockClear();
         const { response } = await call(procedure, {
           role: "approval",
           ...(procedure === "models/setRole" ? { primary: null, backups: [] } : {}),
         });
         expect(response.status).toBe(200);
         expect((await response.json()).json.deploymentPrimary).toBeNull();
+        expect(warn).toHaveBeenCalledTimes(2);
+        expect(warn).toHaveBeenCalledWith("model.credential.read", {
+          "model.record_id": "secret-one",
+          "model.read_purpose": "selection",
+          "model.read_success": false,
+        });
+        expect(warn).toHaveBeenCalledWith("best effort failed: read approval model default", {
+          error: expect.any(SecretStoreUnavailableError),
+        });
       }
       expect(roles().filter((row) => row.role === "approval")).toEqual([]);
-      expect(warn).toHaveBeenCalledTimes(2);
-      expect(warn).toHaveBeenCalledWith("best effort failed: read approval model default", {
-        error: expect.any(SecretStoreUnavailableError),
-      });
     });
   });
 
@@ -863,6 +1013,7 @@ describe("role-based model settings API", () => {
     const { call, prisma, roles } = setup({
       compatible: { enabledModelIds: ["model-a"], defaultModel: "model-a" },
     });
+    const preference = { modelId: "model-a", thinkingLevel: null, updatedAt: new Date(0) };
     const connection = (id: string) => ({
       id,
       userId: owner.userId,
@@ -871,6 +1022,7 @@ describe("role-based model settings API", () => {
       secretId: `secret-${id}`,
       createdAt: new Date(0),
       updatedAt: new Date(0),
+      userPreferences: id === "a" ? [preference] : [],
     });
     const [connectionA, connectionB] = [connection("a"), connection("b")];
     const client = prisma as unknown as {
@@ -884,9 +1036,7 @@ describe("role-based model settings API", () => {
     client.userModelCredential.findMany.mockResolvedValue([connectionA, connectionB]);
     client.userModelPreference.findMany.mockResolvedValue([
       {
-        modelId: "model-a",
-        thinkingLevel: null,
-        updatedAt: new Date(0),
+        ...preference,
         credential: connectionA,
       },
     ]);

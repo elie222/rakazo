@@ -89,6 +89,47 @@ describe("agent-desktop host screen", () => {
     expect(calls).toContainEqual(expect.arrayContaining(["find", "--text=--save"]));
   });
 
+  it("finds a field beyond the row cap after a locator timeout and sets it by its fresh reference", async () => {
+    const { screen, calls } = cli({
+      find: () => refused("TIMEOUT"),
+      snapshot: () =>
+        ok({
+          ...snapshot,
+          tree: {
+            role: "window",
+            children: [
+              ...Array.from({ length: HOST_SCREEN_MAX_ELEMENTS }, () => ({
+                role: "statictext",
+                name: "Old message",
+              })),
+              { role: "textfield", name: "Message editor", ref_id: "@s0000000a:e721" },
+            ],
+          },
+        }),
+    });
+    const observed = await screen.observe(scope, "notepad", { query: "message EDITOR" });
+    expect(observed.tree).toBe('- [721] textfield "Message editor"');
+    await expect(
+      screen.act(scope, "notepad", [{ kind: "set", element: 721, value: "Draft" }]),
+    ).resolves.toMatchObject({ completed: 1 });
+    expect(calls).toContainEqual(["set-value", "--", "@s0000000a:e721", "Draft"]);
+  });
+
+  it("keeps a timed out lookup inconclusive if the snapshot has no match", async () => {
+    const { screen } = cli({ find: () => refused("TIMEOUT") });
+    await expect(screen.observe(scope, "notepad", { query: "Missing editor" })).rejects.toThrow(
+      "didn't respond in time",
+    );
+  });
+
+  it("propagates a denied lookup without taking a fallback snapshot", async () => {
+    const { screen, calls } = cli({ find: () => refused("PERM_DENIED") });
+    await expect(screen.observe(scope, "notepad", { query: "Text editor" })).rejects.toThrow(
+      "doesn't let Rakazo",
+    );
+    expect(calls.map(([command]) => command)).not.toContain("snapshot");
+  });
+
   it("drives only the exact program named, never a near match or itself", async () => {
     const { screen, calls } = cli({ launch: () => refused("APP_NOT_FOUND") });
     await expect(screen.observe(scope, "Photoshop")).rejects.toThrow(

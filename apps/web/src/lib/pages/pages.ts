@@ -1,18 +1,43 @@
 import { useLingui } from "@lingui/react/macro";
-import type { MessageBlock } from "@rakazo/contracts";
-import { PAGE_RUNTIME_PATH, pageReply, pageReplyText, pageViewerDocument } from "@rakazo/core";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import type {
+  AiDataUse,
+  MessageBlock,
+  PageImageSource,
+  PageImages,
+  PageSectionAnchor,
+  PageState,
+} from "@rakazo/contracts";
+import { pageSourceErrorOf } from "@rakazo/contracts";
+import {
+  createPageSourceFollower,
+  ensureAiDataConsent,
+  followStream,
+  newClientId,
+  PAGE_RUNTIME_PATH,
+  pageReply,
+  pageReplyText,
+  pageViewerDocument,
+} from "@rakazo/core";
+import { bestEffort } from "@rakazo/logging/best-effort";
+import type { QueryKey } from "@tanstack/react-query";
+import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useMemo,
+  useReducer,
+  useRef,
   useState,
   useSyncExternalStore,
 } from "react";
 import { useSearchParams } from "react-router-dom";
+import { promptDataConsent } from "../calls/voice-consent";
 import { useSpaceQueries } from "../query/query";
+import type { RpcClient } from "../query/rpc";
 import { errorCode } from "../query/user-error";
+import { useEventListener } from "../use-event-listener";
 
 /** The search parameter naming the page open full screen over a chat. */
 export const PAGE_PARAM = "page";
@@ -26,19 +51,10 @@ function readSurface(on: "card" | "background"): string {
 }
 
 export function useMedia(query: string) {
-  const subscribe = useCallback(
-    (onChange: () => void) => {
-      const media = window.matchMedia(query);
-      media.addEventListener("change", onChange);
-      return () => media.removeEventListener("change", onChange);
-    },
-    [query],
-  );
-  return useSyncExternalStore(
-    subscribe,
-    () => window.matchMedia(query).matches,
-    () => false,
-  );
+  const media = useMemo(() => window.matchMedia(query), [query]);
+  const [, rerender] = useReducer((count: number) => count + 1, 0);
+  useEventListener(media, "change", rerender);
+  return media.matches;
 }
 
 function subscribeTheme(onChange: () => void) {
@@ -58,18 +74,89 @@ async function fetchPageRuntime(): Promise<string> {
   return response.text();
 }
 
+export type PageContent = {
+  code: string;
+  images: PageImages;
+  readImage: (imageId: string) => { queryKey: QueryKey; queryFn: () => Promise<PageImageSource> };
+};
+
+export function usePageContent(
+  page: { code: string; images: PageImages } | null | undefined,
+  readImage: PageContent["readImage"],
+): PageContent | undefined {
+  const latest = useRef(readImage);
+  latest.current = readImage;
+  return useMemo(
+    () =>
+      page
+        ? {
+            code: page.code,
+            images: page.images,
+            readImage: (imageId: string) => latest.current(imageId),
+          }
+        : undefined,
+    [page],
+  );
+}
+
+export function useReviewedPageContent(
+  pageId: string | null,
+  page: { code: string; images: PageImages; version: number } | undefined,
+): PageContent | undefined {
+  const queries = useSpaceQueries();
+  return usePageContent(pageId ? page : undefined, (imageId) => ({
+    queryKey: [...queries.pageReviews.image.key(), imageId],
+    queryFn: () =>
+      queries.pageReviews.image.call({ pageId: pageId!, version: page!.version, imageId }),
+  }));
+}
+
+function usePageImages(content: PageContent | undefined): Record<string, string> | undefined {
+  const entries = Object.entries(content?.images ?? {});
+  const names = content ? entries.map(([name]) => name).join("\n") : undefined;
+  const combine = useCallback(
+    (results: { isPending: boolean; data?: PageImageSource }[]) => {
+      if (names === undefined || results.some((result) => result.isPending)) return undefined;
+      return Object.fromEntries(
+        (names ? names.split("\n") : []).flatMap((name, index) => {
+          const src = results[index]?.data?.src;
+          return src ? [[name, src]] : [];
+        }),
+      );
+    },
+    [names],
+  );
+  return useQueries({
+    queries: entries.map(([, imageId]) => ({
+      ...content!.readImage(imageId),
+      staleTime: Number.POSITIVE_INFINITY,
+      refetchOnMount: false,
+    })),
+    combine,
+  });
+}
+
 /**
- * A page's compiled code as the sandboxed viewer's document; null until the runtime has loaded.
+ * A page as the sandboxed viewer's document; null until the runtime and its pictures have loaded.
  * `failed` says the runtime could not be fetched, and `retry` fetches it again.
  */
 export function usePageDocument(
-  code: string | undefined,
+  content: PageContent | undefined,
   /** The app surface behind the page; a tablet sheet sits on the background. */
   on: "card" | "background" = "card",
   /** The chat's composer is beside the page, so its reply buttons can fill it. */
   reply = false,
   /** Pixels a composer docked over the page's bottom covers. */
   bottomInset = 0,
+  review = false,
+  reviewAnchor?: PageSectionAnchor,
+  state?: PageState,
+  /** The page's chat can take its questions. */
+  ask = false,
+  /** The host answers live source reads as the person viewing; without it a page shows snapshots. */
+  live = false,
+  runRoutine = false,
+  routineVersion?: number,
 ): { document: string | null; failed: boolean; retry: () => void } {
   const { t, i18n } = useLingui();
   const theme = useAppTheme();
@@ -79,26 +166,167 @@ export function usePageDocument(
   // Fetched again on every mount; the browser revalidates the server's no-cache runtime.
   const runtime = useQuery({ queryKey: ["page-runtime"], queryFn: fetchPageRuntime });
   const errorTitle = t`This page couldn't be shown.`;
+  const savedState = useRef(state);
+  savedState.current = state;
+  const code = content?.code;
+  const images = usePageImages(content);
   const viewerDocument = useMemo(
     () =>
-      runtime.data === undefined || code === undefined
+      runtime.data === undefined || code === undefined || images === undefined
         ? null
         : pageViewerDocument({
             runtime: runtime.data,
             code,
+            images,
             theme,
             errorTitle,
             surface,
             touch,
             reply,
+            ask,
+            runRoutine,
+            live,
             bottomInset,
+            review,
+            reviewAnchor: reviewAnchor?.section,
+            reviewAnchorOccurrence: reviewAnchor?.sectionOccurrence,
             lang: i18n.locale,
+            state: savedState.current,
           }),
-    [runtime.data, code, theme, errorTitle, surface, touch, reply, bottomInset, i18n.locale],
+    [
+      runtime.data,
+      code,
+      routineVersion,
+      images,
+      theme,
+      errorTitle,
+      surface,
+      touch,
+      reply,
+      ask,
+      runRoutine,
+      live,
+      bottomInset,
+      review,
+      reviewAnchor,
+      i18n.locale,
+    ],
   );
   const { refetch } = runtime;
   const retry = useCallback(() => void refetch(), [refetch]);
   return { document: viewerDocument, failed: runtime.isError && runtime.data === undefined, retry };
+}
+
+/** The chat a page's questions go to; null for a page with none. */
+export function pageAskChat(page: {
+  botId: string | null;
+  groupId: string | null;
+}): { botId: string } | { groupId: string } | null {
+  return page.groupId ? { groupId: page.groupId } : page.botId ? { botId: page.botId } : null;
+}
+
+/**
+ * One live reading of a page's source, as the person using this app. The page names only the
+ * source; the server finds the tool in the saved page and runs it with this person's own apps.
+ * Failures are reduced to a code, and nothing is kept: the next read asks again.
+ */
+export async function readPageSource(
+  rpc: RpcClient,
+  page: { id: string; version: number },
+  sourceId: string,
+  signal?: AbortSignal,
+): Promise<{ value: unknown; asOf: string } | { error: string }> {
+  try {
+    return await rpc.pages.readSource(
+      { pageId: page.id, version: page.version, sourceId },
+      { signal },
+    );
+  } catch (error) {
+    return { error: pageSourceErrorOf(errorCode(error)) };
+  }
+}
+
+type SourceReading = Awaited<ReturnType<typeof readPageSource>>;
+
+/**
+ * The live-source reader of an open page. A reading that lands after the page, version or space
+ * it was asked for has changed, or after the page closed, is dropped.
+ *
+ * Given `push`, a read also follows the source: the server signals at the interval the page
+ * declares, only while this page is open, and each signal this person's app acts on is read again
+ * and pushed to the page. Signals are ignored while the app is hidden and after errors; nothing
+ * here schedules a read. The page's first read, its own refreshes and catching up on return stay
+ * the page's.
+ */
+export function usePageSourceReader(
+  rpc: RpcClient,
+  page: { id: string; version: number } | undefined,
+): ((id: string, push?: (reading: SourceReading) => void) => Promise<SourceReading>) | undefined {
+  const pageId = page?.id;
+  const version = page?.version;
+  const current = useRef<object | null>(null);
+  const reader = useMemo(() => {
+    if (pageId === undefined || version === undefined) return undefined;
+    const mine = {};
+    const follower = createPageSourceFollower({
+      read: (id) => readPageSource(rpc, { id: pageId, version }, id),
+      follow: (id, onFrame, onEnded) =>
+        followStream(
+          (signal) => rpc.pages.followSource({ pageId, version, sourceId: id }, { signal }),
+          onFrame,
+          onEnded,
+        ),
+      current: () => current.current === mine,
+      hidden: () => document.hidden,
+    });
+    return { mine, stop: follower.stop, read: follower.read };
+  }, [rpc, pageId, version]);
+  useEffect(() => {
+    current.current = reader?.mine ?? null;
+    return () => {
+      current.current = null;
+      reader?.stop();
+    };
+  }, [reader]);
+  return reader?.read;
+}
+
+const ASK_USES: AiDataUse[] = ["model", "memory"];
+
+/**
+ * A page's question to its bot, answered with the text of the bot's reply; null when there is
+ * none. The question is a message in the chat, so its AI data sharing is confirmed first.
+ */
+export async function askPageBot(
+  rpc: RpcClient,
+  page: { id: string; botId: string | null; groupId: string | null },
+  text: string,
+  signal?: AbortSignal,
+): Promise<string | null> {
+  const chat = pageAskChat(page);
+  if (!chat) return null;
+  const answer = await bestEffort(
+    "page ask",
+    (async () => {
+      await ensureAiDataConsent({
+        uses: ASK_USES,
+        status: () => rpc.aiConsent.status({ ...chat, uses: ASK_USES }),
+        // A page that closes takes its unanswered prompt with it.
+        prompt: (recipient, privacyUrl) => promptDataConsent(recipient, privacyUrl, signal),
+        allow: (input) => rpc.aiConsent.allow(input),
+      });
+      const events = await rpc.pages.ask(
+        { pageId: page.id, text, clientNonce: newClientId() },
+        { signal },
+      );
+      for await (const event of events) {
+        if (event.kind === "answer") return event.text;
+        if (event.kind === "failed") return null;
+      }
+      return null;
+    })(),
+  );
+  return answer ?? null;
 }
 
 type Dock = { node: HTMLElement | null; page: { id: string; title: string } | null };

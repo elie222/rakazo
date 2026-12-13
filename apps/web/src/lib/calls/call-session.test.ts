@@ -2,6 +2,7 @@ import { ORPCError } from "@orpc/client";
 import type { ProductEvent, ThreadMessage, ThreadSnapshot } from "@rakazo/contracts";
 import type * as CoreModule from "@rakazo/core";
 import {
+  CALL_ECHO_GUARD_MS,
   callIdFromClientNonce,
   groupVoiceChats,
   INTERIM_BARGE_IN_MS,
@@ -12,15 +13,17 @@ import type { Deferred } from "@rakazo/core/test-async";
 import { deferred } from "@rakazo/core/test-async";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { recheckSessionOnUnauthorized, rpc } from "../query/rpc.js";
+import { callAutoLanguage } from "./call-language-preference.js";
 import { pickUp } from "./call-pickup.js";
-import { ECHO_GUARD_MS, endCall, getSnapshot, startCall, toggleMute } from "./call-session";
-import { dictation, usesServerDictation } from "./dictation.js";
+import { endCall, getSnapshot, startCall, toggleMute } from "./call-session";
+import {
+  dictation as composerDictation,
+  callDictation as dictation,
+  usesServerDictation,
+} from "./dictation.js";
 import { speaker } from "./tts.js";
 
 // The macro compiles away in the app build; tests run the source, so tag the template as-is.
-vi.mock("@lingui/core/macro", () => ({
-  t: (strings: TemplateStringsArray, ...values: unknown[]) => String.raw(strings, ...values),
-}));
 
 vi.mock("@rakazo/core", async (importOriginal) => ({
   ...(await importOriginal<typeof CoreModule>()),
@@ -32,9 +35,17 @@ vi.mock("./call-pickup.js", () => ({
 }));
 
 vi.mock("./dictation.js", () => ({
+  recognitionLanguage: () => "zh-TW",
   usesServerDictation: vi.fn(() => false),
   dictation: {
+    get state() {
+      return { status: "idle" };
+    },
+    stop: vi.fn(),
+  },
+  callDictation: {
     recording: false,
+    recordingOrStarting: false,
     listen: vi.fn(async () => undefined),
     stop: vi.fn(),
     subscribe: vi.fn(() => () => undefined),
@@ -44,10 +55,13 @@ vi.mock("./dictation.js", () => ({
 vi.mock("./tts.js", () => ({
   speaker: {
     speak: vi.fn(async () => undefined),
+    queue: vi.fn(async () => undefined),
+    relabel: vi.fn(),
     stop: vi.fn(),
     unlock: vi.fn(),
     isSpeaking: vi.fn(() => false),
     subscribe: vi.fn(() => () => undefined),
+    state: { status: "idle" } as { status: string; error?: string },
   },
 }));
 
@@ -68,6 +82,7 @@ vi.mock("../query/rpc.js", () => ({
 
 const listen = vi.mocked(dictation.listen);
 const speak = vi.mocked(speaker.speak);
+const queue = vi.mocked(speaker.queue);
 const isSpeaking = vi.mocked(speaker.isSpeaking);
 const send = vi.mocked(rpc.threads.send);
 const answer = vi.mocked(rpc.threads.answer);
@@ -96,6 +111,58 @@ describe("call session", () => {
     vi.useRealTimers();
   });
 
+  it("ends the call once the bot has moved this person to another chat", async () => {
+    await answeredCall({ botId: "call-bot", botName: "Ada", transcribe: false });
+    await vi.mocked(runThreadSubscription).mock.calls.at(-1)![0].refresh();
+    send.mockRejectedValueOnce(new ORPCError("CHAT_MOVED", { status: 409 }));
+
+    await heard("are you still there");
+
+    expect(send).toHaveBeenCalledWith(
+      expect.objectContaining({ botId: "call-bot", expectedThreadId: "thread-1" }),
+    );
+    expect(getSnapshot()).toBeNull();
+    expect(listen).toHaveBeenCalledOnce();
+  });
+
+  it("holds a call to the chat it was placed from, before and after the chat loads", async () => {
+    await answeredCall({
+      botId: "call-bot",
+      botName: "Ada",
+      transcribe: false,
+      threadId: "private-1",
+    });
+
+    await heard("before it loads");
+    expect(send).toHaveBeenLastCalledWith(
+      expect.objectContaining({ expectedThreadId: "private-1" }),
+    );
+    await vi.mocked(runThreadSubscription).mock.calls.at(-1)![0].refresh();
+    send.mockRejectedValueOnce(new ORPCError("CHAT_MOVED", { status: 409 }));
+    await heard("after it loads");
+
+    expect(send).toHaveBeenLastCalledWith(
+      expect.objectContaining({ expectedThreadId: "private-1" }),
+    );
+    expect(getSnapshot()).toBeNull();
+  });
+
+  it("keeps submitted composer audio and the caller’s script with a regional fallback voice", async () => {
+    vi.spyOn(composerDictation, "state", "get").mockReturnValue({
+      status: "transcribing",
+      transcript: "",
+    });
+    await answeredCall({
+      botId: "call-bot",
+      botName: "Ada",
+      transcribe: true,
+      deviceVoice: { lang: "zh-CN" } as SpeechSynthesisVoice,
+    });
+    expect(listen).toHaveBeenCalledWith(expect.objectContaining({ deviceLanguage: "zh-TW" }));
+    endCall();
+    expect(composerDictation.stop).not.toHaveBeenCalled();
+  });
+
   it("starts listening for the bot on the call", async () => {
     await answeredCall({ botId: "call-bot", botName: "Ada", transcribe: true });
     await Promise.resolve();
@@ -107,6 +174,26 @@ describe("call session", () => {
       muted: false,
     });
     expect(listen).toHaveBeenCalledWith(expect.objectContaining({ transcribe: true }));
+  });
+
+  it("mutes on denied microphone access and retries when the caller unmutes", async () => {
+    await answeredCall({ botId: "call-bot", botName: "Ada", transcribe: false });
+    const watcher = vi.mocked(dictation.subscribe).mock.calls.at(-1)?.[0];
+    watcher?.({
+      status: "idle",
+      transcript: "",
+      error: "Permission required",
+      permissionDenied: true,
+    });
+    const speech = vi.mocked(speaker.subscribe).mock.calls.at(-1)?.[0];
+    speech?.({ status: "speaking", caption: "Hello" });
+    speech?.({ status: "idle" });
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(getSnapshot()).toMatchObject({ muted: true, microphoneError: "Permission required" });
+    expect(listen).toHaveBeenCalledOnce();
+    toggleMute();
+    expect(listen).toHaveBeenCalledTimes(2);
+    expect(getSnapshot()).toMatchObject({ muted: false, microphoneError: undefined });
   });
 
   it("releases the microphone after an empty give-up without retrying automatically", async () => {
@@ -139,6 +226,76 @@ describe("call session", () => {
     expect(send).not.toHaveBeenCalled();
     expect(followUp).not.toHaveBeenCalled();
     expect(getSnapshot()?.phase).toBe("listening");
+  });
+
+  it.each([undefined, { lang: "fr-FR" } as SpeechSynthesisVoice])(
+    "detects the language from the next turn with provider transcription (device voice: %j)",
+    async (deviceVoice) => {
+      await answeredCall({ botId: "call-bot", botName: "Ada", transcribe: true, deviceVoice });
+      expect(listen).toHaveBeenLastCalledWith(expect.not.objectContaining({ autoLanguage: true }));
+      vi.mocked(dictation.stop).mockClear();
+      try {
+        callAutoLanguage.set(true);
+        // The turn already listening keeps its mode instead of being cut off.
+        expect(listen).toHaveBeenCalledOnce();
+        expect(dictation.stop).not.toHaveBeenCalled();
+
+        await heard("");
+        expect(listen).toHaveBeenCalledTimes(2);
+        expect(listen).toHaveBeenLastCalledWith(
+          expect.objectContaining({ autoLanguage: true, transcribe: true }),
+        );
+      } finally {
+        callAutoLanguage.set(false);
+      }
+    },
+  );
+
+  it.each([false, true])(
+    "keeps device recognition when detection changes before or during a call (initial auto: %s)",
+    async (autoLanguage) => {
+      await answeredCall({
+        botId: "call-bot",
+        botName: "Ada",
+        transcribe: false,
+        deviceVoice: {} as SpeechSynthesisVoice,
+        autoLanguage,
+      });
+      try {
+        expect(listen).toHaveBeenLastCalledWith(
+          expect.not.objectContaining({ autoLanguage: true }),
+        );
+        callAutoLanguage.set(true);
+        await heard("");
+        expect(listen).toHaveBeenCalledTimes(2);
+        expect(listen).toHaveBeenLastCalledWith(
+          expect.not.objectContaining({ autoLanguage: true }),
+        );
+      } finally {
+        callAutoLanguage.set(false);
+      }
+    },
+  );
+
+  it("recovers from an unsupported language choice when transcription availability was unknown", async () => {
+    await answeredCall({ botId: "call-bot", botName: "Ada" });
+    const watcher = vi.mocked(dictation.subscribe).mock.calls.at(-1)?.[0];
+    try {
+      callAutoLanguage.set(true);
+      await heard("");
+      expect(listen).toHaveBeenLastCalledWith(expect.objectContaining({ autoLanguage: true }));
+      // Automatic detection needs a provider that transcribes, so this turn cannot open.
+      const error = "Connect a voice provider that transcribes.";
+      watcher?.({ status: "idle", transcript: "", error });
+      expect(getSnapshot()?.caption).toBe(error);
+
+      callAutoLanguage.set(false);
+      expect(listen).toHaveBeenCalledTimes(3);
+      expect(listen).toHaveBeenLastCalledWith(expect.not.objectContaining({ autoLanguage: true }));
+      expect(getSnapshot()?.caption).toBe("");
+    } finally {
+      callAutoLanguage.set(false);
+    }
   });
 
   it("keeps recovered active work when an older call refresh finishes late", async () => {
@@ -440,7 +597,7 @@ describe("call session", () => {
     );
   });
 
-  it.each(["failed", "cancelled", "completed"])(
+  it.each(["failed", "completed"])(
     "listens after a first turn ends with run.%s and no reply, then speaks a later reply",
     async (status) => {
       await answeredCall({ botId: "call-bot", botName: "Ada", transcribe: false });
@@ -634,6 +791,28 @@ describe("call session", () => {
     );
   });
 
+  it.each([
+    ["Pick a plan", "Pick a plan. "],
+    ["Keep “Launch?”", "Keep “Launch?” "],
+  ])("joins the card %s and the instruction with one ending", async (text, start) => {
+    const choice = askMessage("choice-1", {
+      text,
+      actions: [
+        { id: "allow", label: "Allow once" },
+        { id: "deny", label: "Deny" },
+      ],
+    });
+    await answeredCall({ botId: "call-bot", botName: "Ada", transcribe: false });
+    getThread.mockResolvedValue(
+      snapshot([callerMessage("pick for me"), choice], waitingRun) as never,
+    );
+    await heard("pick for me");
+    expect(speak).toHaveBeenCalledWith(
+      `${start}Say yes or no, or answer in a sentence.`,
+      expect.objectContaining({ messageId: "choice-1" }),
+    );
+  });
+
   it("reads a card past its stopped run's progress, then listens without reading it again", async () => {
     const progress = {
       ...streamingMessage(""),
@@ -653,7 +832,7 @@ describe("call session", () => {
     );
     await heard("pick for me");
     expect(speak).toHaveBeenCalledWith(
-      "Allow or deny?. Say yes or no, or answer in a sentence.",
+      "Allow or deny? Say yes or no, or answer in a sentence.",
       expect.objectContaining({ messageId: "choice-1" }),
     );
     const listens = listen.mock.calls.length;
@@ -745,7 +924,7 @@ describe("call session", () => {
 
     listen.mockClear();
     speech?.({ status: "idle" });
-    await vi.advanceTimersByTimeAsync(ECHO_GUARD_MS);
+    await vi.advanceTimersByTimeAsync(CALL_ECHO_GUARD_MS);
     expect(getSnapshot()?.phase).toBe("listening");
     expect(listen).not.toHaveBeenCalled();
   });
@@ -768,7 +947,7 @@ describe("call session", () => {
       expect(usesServerDictation).toHaveBeenCalledWith(true);
 
       speech?.({ status: "idle" });
-      await vi.advanceTimersByTimeAsync(ECHO_GUARD_MS);
+      await vi.advanceTimersByTimeAsync(CALL_ECHO_GUARD_MS);
       expect(getSnapshot()?.phase).toBe("listening");
       expect(listen).toHaveBeenCalledOnce();
     } finally {
@@ -793,10 +972,33 @@ describe("call session", () => {
       expect(listen).not.toHaveBeenCalled();
 
       speech?.({ status: "idle" });
-      await vi.advanceTimersByTimeAsync(ECHO_GUARD_MS);
+      await vi.advanceTimersByTimeAsync(CALL_ECHO_GUARD_MS);
       expect(listen).toHaveBeenCalledOnce();
     } finally {
       vi.mocked(usesServerDictation).mockReturnValue(false);
+    }
+  });
+
+  it("cancels a pending automatic-language microphone before playback", async () => {
+    await answeredCall({ botId: "call-bot", botName: "Ada", transcribe: true, autoLanguage: true });
+    const mic = dictation as { recordingOrStarting: boolean };
+    mic.recordingOrStarting = true;
+    listen.mockClear();
+    vi.mocked(dictation.stop).mockClear();
+    const speech = vi.mocked(speaker.subscribe).mock.calls[0]?.[0];
+    try {
+      speech?.({ status: "speaking" });
+      expect(dictation.stop).toHaveBeenCalledWith("cancel");
+      expect(listen).not.toHaveBeenCalled();
+      speech?.({ status: "idle" });
+      await vi.advanceTimersByTimeAsync(CALL_ECHO_GUARD_MS - 1);
+      expect(listen).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(listen).toHaveBeenCalledWith(
+        expect.objectContaining({ autoLanguage: true, transcribe: true }),
+      );
+    } finally {
+      mic.recordingOrStarting = false;
     }
   });
 
@@ -815,6 +1017,49 @@ describe("call session", () => {
     }
   });
 
+  it("waits out speaker echo when an automatic transcription finishes empty", async () => {
+    await answeredCall({ botId: "call-bot", botName: "Ada", transcribe: true, autoLanguage: true });
+    const turn = listen.mock.calls.at(-1)?.[0];
+    const speech = vi.mocked(speaker.subscribe).mock.calls[0]?.[0];
+    listen.mockClear();
+    speech?.({ status: "speaking" });
+    speech?.({ status: "idle" });
+    turn?.onFinal("");
+    await vi.advanceTimersByTimeAsync(CALL_ECHO_GUARD_MS - 1);
+    expect(listen).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(listen).toHaveBeenCalledOnce();
+  });
+
+  it.each(["preparing", "speaking", "quiet gap"] as const)(
+    "delivers a completed automatic transcript after the reply (%s)",
+    async (stage) => {
+      await answeredCall({
+        botId: "call-bot",
+        botName: "Ada",
+        transcribe: true,
+        autoLanguage: true,
+      });
+      const turn = listen.mock.calls.at(-1)?.[0];
+      const speech = vi.mocked(speaker.subscribe).mock.calls[0]?.[0];
+      listen.mockClear();
+      speech?.({ status: stage === "preparing" ? "preparing" : "speaking" });
+      if (stage === "quiet gap") speech?.({ status: "idle" });
+      turn?.onFinal("sim");
+      expect(send).not.toHaveBeenCalled();
+      if (stage === "preparing") speech?.({ status: "speaking" });
+      if (stage !== "quiet gap") speech?.({ status: "idle" });
+      await vi.advanceTimersByTimeAsync(CALL_ECHO_GUARD_MS - 1);
+      expect(send).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(send).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ botId: "call-bot", text: "sim" }),
+      );
+      expect(getSnapshot()?.phase).toBe("thinking");
+      expect(listen).not.toHaveBeenCalled();
+    },
+  );
+
   it("stops a fallback recording that starts while the reply plays", async () => {
     await answeredCall({ botId: "call-bot", botName: "Ada", transcribe: true });
     const speech = vi.mocked(speaker.subscribe).mock.calls[0]?.[0];
@@ -831,7 +1076,7 @@ describe("call session", () => {
     expect(dictation.stop).toHaveBeenCalledWith("cancel");
 
     speech?.({ status: "idle" });
-    await vi.advanceTimersByTimeAsync(ECHO_GUARD_MS);
+    await vi.advanceTimersByTimeAsync(CALL_ECHO_GUARD_MS);
     expect(listen).toHaveBeenCalledOnce();
   });
 
@@ -848,12 +1093,12 @@ describe("call session", () => {
 
     const speech = vi.mocked(speaker.subscribe).mock.calls.at(-1)?.[0];
     speech?.({ status: "speaking", caption: "Booked for Friday" });
-    await vi.advanceTimersByTimeAsync(ECHO_GUARD_MS * 2);
+    await vi.advanceTimersByTimeAsync(CALL_ECHO_GUARD_MS * 2);
     expect(listen).not.toHaveBeenCalled();
     expect(getSnapshot()?.phase).toBe("speaking");
 
     speech?.({ status: "idle" });
-    await vi.advanceTimersByTimeAsync(ECHO_GUARD_MS - 1);
+    await vi.advanceTimersByTimeAsync(CALL_ECHO_GUARD_MS - 1);
     expect(getSnapshot()?.phase).toBe("speaking");
 
     await vi.advanceTimersByTimeAsync(1);
@@ -890,7 +1135,7 @@ describe("call session", () => {
 
     // The cut-off reply is spoken, so nothing resumes it and no guard runs.
     speech?.({ status: "idle" });
-    await vi.advanceTimersByTimeAsync(ECHO_GUARD_MS);
+    await vi.advanceTimersByTimeAsync(CALL_ECHO_GUARD_MS);
     expect(speak).not.toHaveBeenCalled();
     expect(getSnapshot()?.phase).toBe("thinking");
   });
@@ -931,7 +1176,7 @@ describe("call session", () => {
 
     const speech = vi.mocked(speaker.subscribe).mock.calls.at(-1)?.[0];
     speech?.({ status: "idle" });
-    await vi.advanceTimersByTimeAsync(ECHO_GUARD_MS);
+    await vi.advanceTimersByTimeAsync(CALL_ECHO_GUARD_MS);
     await heard("hey I am here and here");
 
     expect(send).not.toHaveBeenCalled();
@@ -961,7 +1206,7 @@ describe("call session", () => {
 
     const speech = vi.mocked(speaker.subscribe).mock.calls.at(-1)?.[0];
     speech?.({ status: "idle" });
-    await vi.advanceTimersByTimeAsync(ECHO_GUARD_MS);
+    await vi.advanceTimersByTimeAsync(CALL_ECHO_GUARD_MS);
     await heard("hey I am here and here");
 
     expect(send).not.toHaveBeenCalled();
@@ -1048,7 +1293,7 @@ describe("call session", () => {
     const speech = vi.mocked(speaker.subscribe).mock.calls.at(-1)?.[0];
     speech?.({ status: "speaking", caption: "Talk soon" });
     speech?.({ status: "idle" });
-    await vi.advanceTimersByTimeAsync(ECHO_GUARD_MS);
+    await vi.advanceTimersByTimeAsync(CALL_ECHO_GUARD_MS);
 
     expect(getSnapshot()).toBeNull();
     expect(endCallRpc).toHaveBeenCalledTimes(1);
@@ -1066,7 +1311,7 @@ describe("call session", () => {
     const speech = vi.mocked(speaker.subscribe).mock.calls.at(-1)?.[0];
     speech?.({ status: "speaking", caption: "Talk soon" });
     speech?.({ status: "idle" });
-    await vi.advanceTimersByTimeAsync(ECHO_GUARD_MS);
+    await vi.advanceTimersByTimeAsync(CALL_ECHO_GUARD_MS);
 
     expect(getSnapshot()).toBeNull();
     expect(endCallRpc).not.toHaveBeenCalled();
@@ -1126,7 +1371,7 @@ describe("call session", () => {
     const speech = vi.mocked(speaker.subscribe).mock.calls.at(-1)?.[0];
     speech?.({ status: "speaking", caption: "Talk soon" });
     speech?.({ status: "idle" });
-    await vi.advanceTimersByTimeAsync(ECHO_GUARD_MS);
+    await vi.advanceTimersByTimeAsync(CALL_ECHO_GUARD_MS);
 
     expect(getSnapshot()).toBeNull();
   });
@@ -1147,8 +1392,27 @@ describe("call session", () => {
     const speech = vi.mocked(speaker.subscribe).mock.calls.at(-1)?.[0];
     speech?.({ status: "speaking", caption: "Talk soon" });
     speech?.({ status: "idle" });
-    await vi.advanceTimersByTimeAsync(ECHO_GUARD_MS);
+    await vi.advanceTimersByTimeAsync(CALL_ECHO_GUARD_MS);
 
+    expect(getSnapshot()).toBeNull();
+  });
+
+  it("finishes the bot's farewell when an automatic transcript returns empty during it", async () => {
+    await answeredCall({ botId: "call-bot", botName: "Ada", transcribe: true, autoLanguage: true });
+    const turn = listen.mock.calls.at(-1)?.[0];
+    const feed = vi.mocked(runThreadSubscription).mock.calls[0]?.[0];
+    const speech = vi.mocked(speaker.subscribe).mock.calls.at(-1)?.[0];
+    feed?.onEvent?.(callEndedEvent(turn?.callId ?? ""), { threadId: "thread-1", cursor: 3 });
+    isSpeaking.mockReturnValue(true);
+    speech?.({ status: "speaking", caption: "Talk soon" });
+    vi.mocked(speaker.stop).mockClear();
+    turn?.onFinal("");
+    expect(getSnapshot()?.phase).toBe("speaking");
+    expect(speaker.stop).not.toHaveBeenCalled();
+
+    isSpeaking.mockReturnValue(false);
+    speech?.({ status: "idle" });
+    await vi.advanceTimersByTimeAsync(CALL_ECHO_GUARD_MS);
     expect(getSnapshot()).toBeNull();
   });
 
@@ -1177,7 +1441,7 @@ describe("call session", () => {
     const speech = vi.mocked(speaker.subscribe).mock.calls.at(-1)?.[0];
     speech?.({ status: "speaking", caption: "Talk soon" });
     speech?.({ status: "idle" });
-    await vi.advanceTimersByTimeAsync(ECHO_GUARD_MS);
+    await vi.advanceTimersByTimeAsync(CALL_ECHO_GUARD_MS);
 
     expect(getSnapshot()?.phase).toBe("listening");
   });
@@ -1226,13 +1490,13 @@ describe("call session", () => {
     isSpeaking.mockReturnValue(true);
     const speech = vi.mocked(speaker.subscribe).mock.calls.at(-1)?.[0];
     speech?.({ status: "idle" });
-    await vi.advanceTimersByTimeAsync(ECHO_GUARD_MS);
+    await vi.advanceTimersByTimeAsync(CALL_ECHO_GUARD_MS);
     expect(listen).not.toHaveBeenCalled();
     expect(getSnapshot()?.phase).not.toBe("listening");
 
     isSpeaking.mockReturnValue(false);
     speech?.({ status: "idle" });
-    await vi.advanceTimersByTimeAsync(ECHO_GUARD_MS);
+    await vi.advanceTimersByTimeAsync(CALL_ECHO_GUARD_MS);
     expect(listen).toHaveBeenCalledTimes(1);
   });
 
@@ -1302,7 +1566,7 @@ describe("call session", () => {
     // The cut-off reply never resumes, and the session that is still open finishes the turn.
     const sessions = listen.mock.calls.length;
     speech?.({ status: "idle" });
-    await vi.advanceTimersByTimeAsync(ECHO_GUARD_MS);
+    await vi.advanceTimersByTimeAsync(CALL_ECHO_GUARD_MS);
     expect(listen).toHaveBeenCalledTimes(sessions);
 
     await heard("what about the deploy");
@@ -1366,6 +1630,388 @@ describe("call session", () => {
       "Hey, I'm here.",
       expect.objectContaining({ messageId: "message-1" }),
     );
+  });
+
+  describe("a reply said as it is written", () => {
+    it("waits for the whole reply when the server does not mark its text as shown", async () => {
+      await answeredCall({ botId: "call-bot", botName: "Ada", transcribe: false });
+      const feed = vi.mocked(runThreadSubscription).mock.calls[0]?.[0];
+      getThread.mockResolvedValue(
+        snapshot([streamingMessage("Hey, I'm here. Give me")], runningRun) as never,
+      );
+      await heard("are you there");
+      expect(queue).not.toHaveBeenCalled();
+
+      getThread.mockResolvedValue(
+        snapshot([botMessage("message-1", "Hey, I'm here. Give me a second.")]) as never,
+      );
+      await feed?.refresh();
+      expect(queue).not.toHaveBeenCalled();
+      expect(speak).toHaveBeenCalledExactlyOnceWith(
+        "Hey, I'm here. Give me a second.",
+        expect.objectContaining({ messageId: "message-1" }),
+      );
+    });
+
+    it("says finished sentences while the run writes, and listens once it ended and they played", async () => {
+      await answeredCall({ botId: "call-bot", botName: "Ada", transcribe: false });
+      const feed = vi.mocked(runThreadSubscription).mock.calls[0]?.[0];
+      const speech = vi.mocked(speaker.subscribe).mock.calls.at(-1)?.[0];
+      getThread.mockResolvedValue(
+        snapshot([streamingMessage("Booked for Friday. The ho", true)], runningRun) as never,
+      );
+      await heard("book the flight");
+      // Until the reply lands as a message, the live message is the one being read.
+      expect(queue).toHaveBeenCalledExactlyOnceWith("Booked for Friday.", {
+        botId: "call-bot",
+        messageId: "progress:run-1",
+        callId: expect.any(String),
+      });
+      expect(speak).not.toHaveBeenCalled();
+      expect(getSnapshot()?.exchanges.at(-1)).toEqual({ role: "bot", text: "Booked for Friday." });
+
+      speech?.({ status: "speaking", caption: "Booked for Friday." });
+      await Promise.resolve();
+      expect(getSnapshot()?.phase).toBe("speaking");
+      listen.mockClear();
+      vi.mocked(dictation.stop).mockClear();
+      // Played out while the run still writes: wait for more, the mic as it was.
+      speech?.({ status: "idle" });
+      await vi.advanceTimersByTimeAsync(CALL_ECHO_GUARD_MS * 2);
+      expect(getSnapshot()?.phase).toBe("thinking");
+      expect(listen).not.toHaveBeenCalled();
+      expect(dictation.stop).not.toHaveBeenCalled();
+
+      // A refresh with nothing new says nothing again.
+      await feed?.refresh();
+      expect(queue).toHaveBeenCalledTimes(1);
+      getThread.mockResolvedValue(
+        snapshot(
+          [streamingMessage("Booked for Friday. The hotel is close. Any", true)],
+          runningRun,
+        ) as never,
+      );
+      await feed?.refresh();
+      expect(queue).toHaveBeenLastCalledWith("The hotel is close.", {
+        botId: "call-bot",
+        messageId: "progress:run-1",
+        callId: expect.any(String),
+      });
+      expect(getSnapshot()?.exchanges.at(-1)).toEqual({
+        role: "bot",
+        text: "Booked for Friday. The hotel is close.",
+      });
+
+      speech?.({ status: "speaking", caption: "The hotel is close." });
+      getThread.mockResolvedValue(
+        snapshot([
+          botMessage("message-1", "Booked for Friday. The hotel is close. Anything else?"),
+        ]) as never,
+      );
+      await feed?.refresh();
+      expect(queue).toHaveBeenLastCalledWith(
+        "Anything else?",
+        expect.objectContaining({ messageId: "message-1" }),
+      );
+      // What still plays of the reply is its message now, so tapping that message stops it.
+      expect(speaker.relabel).toHaveBeenCalledExactlyOnceWith("message-1");
+      expect(speak).not.toHaveBeenCalled();
+      expect(getSnapshot()?.exchanges.at(-1)).toEqual({
+        role: "bot",
+        text: "Booked for Friday. The hotel is close. Anything else?",
+      });
+      expect(getSnapshot()?.phase).toBe("speaking");
+
+      speech?.({ status: "idle" });
+      await vi.advanceTimersByTimeAsync(CALL_ECHO_GUARD_MS);
+      expect(getSnapshot()?.phase).toBe("listening");
+    });
+
+    it("listens at once when the finished reply adds nothing to what already played", async () => {
+      await answeredCall({ botId: "call-bot", botName: "Ada", transcribe: false });
+      const feed = vi.mocked(runThreadSubscription).mock.calls[0]?.[0];
+      const speech = vi.mocked(speaker.subscribe).mock.calls.at(-1)?.[0];
+      getThread.mockResolvedValue(
+        snapshot([streamingMessage("Booked for Friday. Bye", true)], runningRun) as never,
+      );
+      await heard("book the flight");
+      speech?.({ status: "speaking", caption: "Booked for Friday." });
+      speech?.({ status: "idle" });
+      await Promise.resolve();
+      expect(getSnapshot()?.phase).toBe("thinking");
+
+      getThread.mockResolvedValue(
+        snapshot([botMessage("message-1", "Booked for Friday.")]) as never,
+      );
+      await feed?.refresh();
+      await vi.advanceTimersByTimeAsync(CALL_ECHO_GUARD_MS);
+      expect(queue).toHaveBeenCalledTimes(1);
+      expect(speak).not.toHaveBeenCalled();
+      expect(getSnapshot()?.phase).toBe("listening");
+    });
+
+    it("holds a finished automatic transcript until the last streamed sentence's quiet gap", async () => {
+      const turn = callerMessage("check the site");
+      const approval = approvalMessage();
+      const feed = await approvalWait(turn, approval, true);
+      const final = listen.mock.calls.at(-1)?.[0]?.onFinal;
+      const speech = vi.mocked(speaker.subscribe).mock.calls.at(-1)?.[0];
+      getThread.mockResolvedValue(
+        snapshot(
+          [turn, answered(approval), streamingMessage("The site is up. Next", true)],
+          runningRun,
+        ) as never,
+      );
+      await feed?.refresh();
+      expect(queue).toHaveBeenCalledWith("The site is up.", expect.anything());
+      speech?.({ status: "speaking" });
+      speech?.({ status: "idle" });
+      expect(getSnapshot()?.phase).toBe("thinking");
+      getThread.mockResolvedValue(
+        snapshot([turn, answered(approval), botMessage("message-1", "The site is up.")]) as never,
+      );
+      await feed?.refresh();
+      send.mockClear();
+      const receipt = deferred<{ runId: string; taskId: string }>();
+      send.mockReturnValueOnce(receipt.promise as never);
+      final?.("sim");
+      await vi.advanceTimersByTimeAsync(CALL_ECHO_GUARD_MS - 1);
+      expect(send).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(send).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ text: "sim" }));
+      expect(getSnapshot()?.phase).toBe("thinking");
+      receipt.resolve({ runId: "run-2", taskId: "task-2" });
+    });
+
+    it("waits out echo when an automatic call's streamed run is cancelled", async () => {
+      await answeredCall({
+        botId: "call-bot",
+        botName: "Ada",
+        transcribe: true,
+        autoLanguage: true,
+      });
+      const feed = vi.mocked(runThreadSubscription).mock.calls.at(-1)?.[0];
+      const speech = vi.mocked(speaker.subscribe).mock.calls.at(-1)?.[0];
+      getThread.mockResolvedValue(
+        snapshot([streamingMessage("Booked for Friday. Next", true)], runningRun) as never,
+      );
+      await heard("book the flight");
+      speech?.({ status: "speaking" });
+      speech?.({ status: "idle" });
+      expect(getSnapshot()?.phase).toBe("thinking");
+      listen.mockClear();
+
+      feed?.applyEvent({
+        ...userMessageEvent("call-1"),
+        seq: 17,
+        type: "run.cancelled",
+        runId: "run-1",
+        payload: {},
+      });
+      await vi.advanceTimersByTimeAsync(CALL_ECHO_GUARD_MS - 1);
+      expect(listen).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(listen).toHaveBeenCalledOnce();
+    });
+
+    it.each([false, true])("handles empty dictation between sentences (auto: %s)", async (auto) => {
+      await answeredCall({
+        botId: "call-bot",
+        botName: "Ada",
+        transcribe: auto,
+        autoLanguage: auto,
+      });
+      const speech = vi.mocked(speaker.subscribe).mock.calls.at(-1)?.[0];
+      getThread.mockResolvedValue(
+        snapshot([streamingMessage("Booked for Friday. The ho", true)], runningRun) as never,
+      );
+      await heard("book the flight");
+      speech?.({ status: "speaking", caption: "Booked for Friday." });
+      speech?.({ status: "idle" });
+      await Promise.resolve();
+      const onFinal = listen.mock.calls.at(-1)?.[0]?.onFinal;
+      listen.mockClear();
+      vi.mocked(speaker.stop).mockClear();
+
+      await onFinal?.("");
+      await Promise.resolve();
+      expect(getSnapshot()?.phase).toBe("thinking");
+      expect(listen).toHaveBeenCalledTimes(auto ? 0 : 1);
+      expect(speaker.stop).not.toHaveBeenCalled();
+    });
+
+    it("never cancels dictation between sentences, with server dictation kept shut", async () => {
+      vi.mocked(usesServerDictation).mockReturnValue(true);
+      try {
+        await answeredCall({ botId: "call-bot", botName: "Ada", transcribe: true });
+        const feed = vi.mocked(runThreadSubscription).mock.calls[0]?.[0];
+        const speech = vi.mocked(speaker.subscribe).mock.calls.at(-1)?.[0];
+        getThread.mockResolvedValue(
+          snapshot([streamingMessage("Booked for Friday. The ho", true)], runningRun) as never,
+        );
+        await heard("book the flight");
+        speech?.({ status: "speaking", caption: "Booked for Friday." });
+        speech?.({ status: "idle" });
+        await vi.advanceTimersByTimeAsync(CALL_ECHO_GUARD_MS);
+        listen.mockClear();
+        vi.mocked(dictation.stop).mockClear();
+
+        getThread.mockResolvedValue(
+          snapshot(
+            [streamingMessage("Booked for Friday. The hotel is close. Any", true)],
+            runningRun,
+          ) as never,
+        );
+        await feed?.refresh();
+        speech?.({ status: "speaking", caption: "The hotel is close." });
+        speech?.({ status: "idle" });
+        await vi.advanceTimersByTimeAsync(CALL_ECHO_GUARD_MS);
+        expect(getSnapshot()?.phase).toBe("thinking");
+        expect(listen).not.toHaveBeenCalled();
+        expect(dictation.stop).not.toHaveBeenCalled();
+      } finally {
+        vi.mocked(usesServerDictation).mockReturnValue(false);
+      }
+    });
+
+    it("keeps a backchannel between sentences from becoming a turn", async () => {
+      await answeredCall({ botId: "call-bot", botName: "Ada", transcribe: false });
+      const speech = vi.mocked(speaker.subscribe).mock.calls.at(-1)?.[0];
+      getThread.mockResolvedValue(
+        snapshot([streamingMessage("Booked for Friday. The ho", true)], runningRun) as never,
+      );
+      await heard("book the flight");
+      speech?.({ status: "speaking", caption: "Booked for Friday." });
+      speech?.({ status: "idle" });
+      await Promise.resolve();
+      send.mockClear();
+
+      await heard("yeah");
+      expect(send).not.toHaveBeenCalled();
+      expect(followUp).not.toHaveBeenCalled();
+      expect(getSnapshot()?.phase).toBe("thinking");
+    });
+
+    it("stops at a cut-in and later says only what the run wrote after it", async () => {
+      await answeredCall({ botId: "call-bot", botName: "Ada", transcribe: false });
+      const feed = vi.mocked(runThreadSubscription).mock.calls[0]?.[0];
+      const speech = vi.mocked(speaker.subscribe).mock.calls.at(-1)?.[0];
+      getThread.mockResolvedValue(
+        snapshot([streamingMessage("Booked for Friday. The ho", true)], runningRun) as never,
+      );
+      await heard("book the flight");
+      speech?.({ status: "speaking", caption: "Booked for Friday." });
+      await Promise.resolve();
+      vi.mocked(speaker.stop).mockClear();
+
+      getThread.mockResolvedValue(
+        snapshot(
+          [streamingMessage("Booked for Friday. The hotel is close. About", true)],
+          runningRun,
+        ) as never,
+      );
+      await heard("wait, what about the deploy");
+      expect(speaker.stop).toHaveBeenCalled();
+      expect(followUp).toHaveBeenCalledWith(
+        expect.objectContaining({ text: "wait, what about the deploy" }),
+      );
+      // The sentence cut off is never finished aloud, and nothing more streams.
+      expect(queue).toHaveBeenCalledTimes(1);
+
+      getThread.mockResolvedValue(
+        snapshot([
+          botMessage(
+            "message-1",
+            "Booked for Friday. The hotel is close. About the deploy, it shipped.",
+          ),
+        ]) as never,
+      );
+      await feed?.refresh();
+      expect(speak).toHaveBeenCalledExactlyOnceWith(
+        "About the deploy, it shipped.",
+        expect.objectContaining({ messageId: "message-1" }),
+      );
+      expect(queue).toHaveBeenCalledTimes(1);
+    });
+
+    it("says the goodbye after the sentences already queued when the bot hangs up", async () => {
+      await answeredCall({ botId: "call-bot", botName: "Ada", transcribe: false });
+      const feed = vi.mocked(runThreadSubscription).mock.calls[0]?.[0];
+      getThread.mockResolvedValue(
+        snapshot([streamingMessage("Booked for Friday. The ho", true)], runningRun) as never,
+      );
+      await heard("book it and hang up");
+      const callId = callIdFromClientNonce(String(send.mock.calls[0]?.[0]?.clientNonce));
+
+      feed?.onEvent?.(callEndedEvent(String(callId), "Talk soon"), {
+        threadId: "thread-1",
+        cursor: 3,
+      });
+      expect(queue).toHaveBeenLastCalledWith("Talk soon", expect.anything());
+      expect(speak).not.toHaveBeenCalled();
+    });
+
+    it("says the goodbye after the end of the reply still playing when the bot hangs up", async () => {
+      await answeredCall({ botId: "call-bot", botName: "Ada", transcribe: false });
+      const feed = vi.mocked(runThreadSubscription).mock.calls[0]?.[0];
+      getThread.mockResolvedValue(
+        snapshot([streamingMessage("Booked for Friday. The ho", true)], runningRun) as never,
+      );
+      await heard("book it and hang up");
+      const callId = callIdFromClientNonce(String(send.mock.calls[0]?.[0]?.clientNonce));
+      getThread.mockResolvedValue(
+        snapshot([botMessage("message-1", "Booked for Friday. The hotel is close.")]) as never,
+      );
+      await feed?.refresh();
+      expect(queue).toHaveBeenLastCalledWith("The hotel is close.", expect.anything());
+
+      isSpeaking.mockReturnValue(true);
+      feed?.onEvent?.(callEndedEvent(String(callId), "Talk soon"), {
+        threadId: "thread-1",
+        cursor: 3,
+      });
+      expect(queue).toHaveBeenLastCalledWith("Talk soon", expect.anything());
+      expect(speak).not.toHaveBeenCalled();
+    });
+
+    it("says the whole reply once it lands when saying part of it failed", async () => {
+      await answeredCall({ botId: "call-bot", botName: "Ada", transcribe: false });
+      const feed = vi.mocked(runThreadSubscription).mock.calls[0]?.[0];
+      queue.mockImplementationOnce(async () => {
+        speaker.state.error = "Voice request failed.";
+        return "Voice request failed.";
+      });
+      getThread.mockResolvedValue(
+        snapshot([streamingMessage("Booked for Friday. The ho", true)], runningRun) as never,
+      );
+      try {
+        await heard("book the flight");
+        expect(queue).toHaveBeenCalledExactlyOnceWith("Booked for Friday.", expect.anything());
+        await Promise.resolve();
+
+        getThread.mockResolvedValue(
+          snapshot(
+            [streamingMessage("Booked for Friday. The hotel is close. Any", true)],
+            runningRun,
+          ) as never,
+        );
+        await feed?.refresh();
+        expect(queue).toHaveBeenCalledTimes(1);
+
+        getThread.mockResolvedValue(
+          snapshot([
+            botMessage("message-1", "Booked for Friday. The hotel is close. Anything else?"),
+          ]) as never,
+        );
+        await feed?.refresh();
+        expect(queue).toHaveBeenLastCalledWith(
+          "Booked for Friday. The hotel is close. Anything else?",
+          expect.objectContaining({ messageId: "message-1" }),
+        );
+      } finally {
+        speaker.state.error = undefined;
+      }
+    });
   });
 });
 
@@ -1440,13 +2086,13 @@ function askMessage(id: string, block: Record<string, unknown>): ThreadMessage {
 }
 
 /** Calls, takes the turn, and reads the approval card it stops on. */
-async function approvalWait(turn: ThreadMessage, approval: ThreadMessage) {
-  await answeredCall({ botId: "call-bot", botName: "Ada", transcribe: false });
+async function approvalWait(turn: ThreadMessage, approval: ThreadMessage, autoLanguage = false) {
+  await answeredCall({ botId: "call-bot", botName: "Ada", transcribe: autoLanguage, autoLanguage });
   const feed = vi.mocked(runThreadSubscription).mock.calls.at(-1)?.[0];
   getThread.mockResolvedValue(snapshot([turn, approval], waitingRun) as never);
   await heard("check the site");
   expect(speak).toHaveBeenLastCalledWith(
-    "Open example.com?. Approve or deny it on screen.",
+    "Open example.com? Approve or deny it on screen.",
     expect.objectContaining({ messageId: "approval-1" }),
   );
   await finishSpeaking();
@@ -1476,7 +2122,7 @@ async function finishSpeaking() {
   const speech = vi.mocked(speaker.subscribe).mock.calls.at(-1)?.[0];
   speech?.({ status: "speaking" });
   speech?.({ status: "idle" });
-  await vi.advanceTimersByTimeAsync(ECHO_GUARD_MS);
+  await vi.advanceTimersByTimeAsync(CALL_ECHO_GUARD_MS);
 }
 
 function callerMessage(text: string): ThreadMessage {
@@ -1491,15 +2137,18 @@ function callerMessage(text: string): ThreadMessage {
   };
 }
 
-/** The live message the thread streams the reply into while the run is still going. */
-function streamingMessage(text: string): ThreadMessage {
+/**
+ * The live message the thread streams the reply into while the run is still going. A server
+ * that marks the text as shown lets the call say it as it comes.
+ */
+function streamingMessage(text: string, shown = false): ThreadMessage {
   return {
     id: "progress:run-1",
     threadId: "thread-1",
     seq: 4,
     role: "bot",
     runId: "run-1",
-    blocks: [{ kind: "progress", text }],
+    blocks: [{ kind: "progress", text, ...(shown ? { shown: true as const } : {}) }],
     createdAt: "2026-09-20T00:00:00.000Z",
   };
 }
@@ -1687,7 +2336,7 @@ describe("answered incoming call", () => {
     const speech = vi.mocked(speaker.subscribe).mock.calls.at(-1)?.[0];
     speech?.({ status: "speaking", caption: "You missed my reminders" });
     speech?.({ status: "idle" });
-    await vi.advanceTimersByTimeAsync(ECHO_GUARD_MS);
+    await vi.advanceTimersByTimeAsync(CALL_ECHO_GUARD_MS);
     expect(listen).toHaveBeenCalled();
     expect(speak).toHaveBeenCalledOnce();
   });

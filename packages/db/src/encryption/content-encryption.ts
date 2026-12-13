@@ -1,3 +1,5 @@
+import { isRecord } from "@rakazo/core";
+import { bestEffort } from "@rakazo/logging";
 import { createRowId } from "../database/row-id.js";
 import type { PrismaClient } from "../generated/prisma/client.js";
 import { Prisma } from "../generated/prisma/client.js";
@@ -22,7 +24,14 @@ import { ROW_OWNER } from "./content-keys.js";
  * them (`array_contains`, `path`, artifact lookups). Everything else in a block,
  * including these values, is only authoritative inside the sealed copy.
  */
-const MESSAGE_BLOCK_PLAIN_KEYS = new Set(["kind", "status", "channelId", "serverId", "artifactId"]);
+const MESSAGE_BLOCK_PLAIN_KEYS = new Set([
+  "kind",
+  "status",
+  "channelId",
+  "serverId",
+  "artifactId",
+  "peerInline",
+]);
 /** Event payload keys that event queries filter on. */
 const EVENT_PAYLOAD_PLAIN_KEYS = new Set([
   "messageId",
@@ -31,6 +40,8 @@ const EVENT_PAYLOAD_PLAIN_KEYS = new Set([
   "updatedAt",
   "streaming",
 ]);
+
+const NO_PLAINTEXT_KEYS = new Set<string>();
 
 interface FieldSpec {
   /** Present for JSON columns: the scalar keys kept queryable beside the sealed copy. */
@@ -49,23 +60,66 @@ interface ModelSpec {
   space: { column: "spaceId" } | { parent: SpaceSource };
   /** Relation field for the owner column (ROW_OWNER), for `connect` writes. */
   ownerRelation: string;
-  searchTokens?: boolean;
+  searchTokens?: "prefix" | "han-pairs";
 }
 
 /** Further content columns (external messages, steering, skills, …) add an entry here. */
 export const ENCRYPTED_MODELS: Record<string, ModelSpec> = {
   Message: {
     table: "messages",
-    fields: { blocks: { plainKeys: MESSAGE_BLOCK_PLAIN_KEYS }, toolHistory: { hidden: true } },
+    fields: {
+      blocks: { plainKeys: MESSAGE_BLOCK_PLAIN_KEYS },
+      toolHistory: { hidden: true },
+      replyQuotes: { plainKeys: NO_PLAINTEXT_KEYS },
+    },
     space: { parent: "threads" },
     ownerRelation: "thread",
-    searchTokens: true,
+    searchTokens: "han-pairs",
   },
   Event: {
     table: "events",
     fields: { payload: { plainKeys: EVENT_PAYLOAD_PLAIN_KEYS } },
     space: { column: "spaceId" },
     ownerRelation: "thread",
+  },
+  RoutineItem: {
+    table: "routine_items",
+    fields: { itemKey: { hidden: true } },
+    space: { column: "spaceId" },
+    ownerRelation: "routine",
+  },
+  NativeCalendarRequest: {
+    table: "native_calendar_requests",
+    fields: {
+      operation: { plainKeys: NO_PLAINTEXT_KEYS },
+      result: { plainKeys: NO_PLAINTEXT_KEYS },
+    },
+    space: { column: "spaceId" },
+    ownerRelation: "user",
+  },
+  MeetingSession: {
+    table: "meeting_sessions",
+    fields: {
+      meetingUrl: { hidden: true },
+      transcript: { hidden: true },
+      attendees: { hidden: true },
+    },
+    space: { column: "spaceId" },
+    ownerRelation: "user",
+  },
+  /** Who was called, why, what the call agent could say, and everything said. */
+  PhoneCall: {
+    table: "phone_calls",
+    fields: {
+      toNumber: { hidden: true },
+      toLabel: { hidden: true },
+      goal: { hidden: true },
+      outcome: { hidden: true },
+      facts: { plainKeys: NO_PLAINTEXT_KEYS, hidden: true },
+      transcript: { plainKeys: NO_PLAINTEXT_KEYS, hidden: true },
+    },
+    space: { column: "spaceId" },
+    ownerRelation: "user",
   },
   MemoryDocument: {
     table: "memory_documents",
@@ -79,6 +133,25 @@ export const ENCRYPTED_MODELS: Record<string, ModelSpec> = {
     space: { parent: "memory_documents" },
     ownerRelation: "document",
   },
+  MemberMemoryDocument: {
+    table: "member_memory_documents",
+    fields: { content: {} },
+    space: { column: "spaceId" },
+    ownerRelation: "bot",
+  },
+  MemberMemoryRevision: {
+    table: "member_memory_revisions",
+    fields: { content: {} },
+    space: { parent: "member_memory_documents" },
+    ownerRelation: "document",
+  },
+  /** Written from a member's private chat, so it is sealed like their private memory. */
+  MemorySuggestion: {
+    table: "memory_suggestions",
+    fields: { content: {} },
+    space: { column: "spaceId" },
+    ownerRelation: "bot",
+  },
   /** The compacted summary of older history is derived message content. */
   Thread: {
     table: "threads",
@@ -86,13 +159,40 @@ export const ENCRYPTED_MODELS: Record<string, ModelSpec> = {
     space: { column: "spaceId" },
     ownerRelation: "user",
   },
+  /** The text that starts a run: often the person's own words, answers to a bot's questions included. */
+  Task: {
+    table: "tasks",
+    fields: { prompt: {} },
+    space: { column: "spaceId" },
+    ownerRelation: "thread",
+  },
+  PageReaderState: {
+    table: "page_reader_states",
+    fields: { values: { plainKeys: NO_PLAINTEXT_KEYS } },
+    space: { column: "spaceId" },
+    ownerRelation: "user",
+  },
+  /** A team chat message's voice note words. */
+  ExternalMessage: {
+    table: "external_messages",
+    fields: { voiceTranscripts: { plainKeys: NO_PLAINTEXT_KEYS } },
+    space: { parent: "external_conversations" },
+    ownerRelation: "externalConversation",
+  },
+  CollectionRecord: {
+    table: "collection_records",
+    fields: { values: { plainKeys: NO_PLAINTEXT_KEYS } },
+    space: { column: "spaceId" },
+    ownerRelation: "collection",
+    searchTokens: "prefix",
+  },
   /** A bot's inbox. Recipients and file names stay plaintext; `key` and `messageId` are lookups. */
   BotEmailMessage: {
     table: "bot_email_messages",
     fields: { fromAddress: {}, fromName: {}, subject: {}, text: {} },
     space: { column: "spaceId" },
     ownerRelation: "bot",
-    searchTokens: true,
+    searchTokens: "prefix",
   },
 };
 
@@ -100,17 +200,15 @@ export const ENCRYPTED_MODELS: Record<string, ModelSpec> = {
 const PARENT_SOURCES: Record<string, SpaceSource> = {
   Thread: "threads",
   MemoryDocument: "memory_documents",
+  MemberMemoryDocument: "member_memory_documents",
   Event: "events",
+  ExternalConversation: "external_conversations",
 };
 
 type RecordValue = Record<string, unknown>;
 type RuntimeDataModel = {
   models: Record<string, { fields: Array<{ name: string; kind: string; type: string }> }>;
 };
-
-function isRecord(value: unknown): value is RecordValue {
-  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
-}
 
 /** Nulls (SQL or JSON) are stored as nulls: there is nothing to encrypt. */
 function writable(value: unknown): boolean {
@@ -173,6 +271,24 @@ export function contentEncryptionOf(prisma: unknown): ContentEncryption | undefi
   const accessor = (prisma as { $contentEncryption?: () => ContentEncryption } | null)
     ?.$contentEncryption;
   return typeof accessor === "function" ? accessor.call(prisma) : undefined;
+}
+
+/** Longer than the longest of these transactions, lock wait included, may stay open. */
+const KEYS_OUTLAST_TRANSACTION_MS = 30_000;
+
+/**
+ * Loads a Space's content keys before a transaction seals its rows, so the transaction does not
+ * wait on the key store or, for keys no longer in memory, the key manager. A Space without keys
+ * yet is left for the transaction to create them. A load that fails changes nothing: the
+ * transaction makes its own checks first and meets the same failure only where it seals.
+ */
+export async function loadSpaceContentKeys(prisma: unknown, spaceId: string): Promise<void> {
+  const ring = contentEncryptionOf(prisma)?.ring;
+  if (ring?.encryptWrites)
+    await bestEffort(
+      "load a Space's content keys",
+      ring.preload(spaceId, KEYS_OUTLAST_TRANSACTION_MS),
+    );
 }
 
 /**
@@ -247,6 +363,21 @@ export function withContentEncryption(prisma: PrismaClient, ring: ContentKeyRing
             select[column] = true;
             result.strip.push(column);
           }
+      // A parent source (threads/events/...) result teaches the key ring its
+      // space/owner so a child write in the same transaction can resolve the
+      // context without a lookup that cannot see the uncommitted row. An
+      // id-only projection otherwise returns neither spaceId nor the owner
+      // column, so collect() skips remember() and the child seal throws
+      // "Cannot resolve the space for <source> row" (#8492). Add the context
+      // columns unless the caller selected them, and strip the added ones from
+      // the returned row so the projection is unchanged.
+      const parentSource = PARENT_SOURCES[model];
+      if (parentSource)
+        for (const column of ["id", "spaceId", ROW_OWNER[parentSource]]) {
+          if (!column || select[column]) continue;
+          select[column] = true;
+          result.strip.push(column);
+        }
       next.select = select;
     } else {
       if (spec) {
@@ -390,7 +521,11 @@ export function withContentEncryption(prisma: PrismaClient, ring: ContentKeyRing
     }
     // Tokens cover the fields written here: indexed models write all of them together.
     if (spec.searchTokens && fields.some((field) => !spec.fields[field]!.hidden))
-      next.searchTokens = searchTokens(key, { words: words.join("\n"), strings });
+      next.searchTokens = searchTokens(
+        key,
+        { words: words.join("\n"), strings },
+        { hanPairs: spec.searchTokens === "han-pairs" },
+      );
     ring.remember(spec.table, rowId, context);
     return next;
   }

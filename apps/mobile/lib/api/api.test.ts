@@ -1,18 +1,22 @@
 import type { Deferred } from "@rakazo/core/test-async";
 import { deferred } from "@rakazo/core/test-async";
-import { getArtifactById } from "../artifacts/artifacts";
 
-vi.mock("../settings/ai-consent", () => ({ promptAiConsent: vi.fn() }));
+vi.mock("../settings/ai-consent", () => ({
+  promptAiConsent: vi.fn(),
+  promptPageRevisionConsent: vi.fn(),
+}));
 vi.mock("react-native", () => ({ Platform: { OS: "ios" } }));
 
 import type { RpcInput } from "@rakazo/contracts";
-import { isServerUnreachable } from "@rakazo/core";
+import { isServerUnreachable, MAX_RPC_RESPONSE_BYTES } from "@rakazo/core";
 import * as SecureStore from "expo-secure-store";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { listUserDevices, removeUserDevice } from "../account/user-devices";
+import { artifactContentRead } from "../artifacts/artifact-detail-read";
 import { changePassword } from "../auth/api-auth.js";
 import { resumeLiveNotifications } from "../notifications/live-notifications.js";
-import { promptAiConsent } from "../settings/ai-consent";
+import { queryClient } from "../query/query";
+import { promptAiConsent, promptPageRevisionConsent } from "../settings/ai-consent";
 import type { UnsentDisk } from "../thread/send/thread-feedback.js";
 import { configureUnsentSends } from "../thread/send/thread-feedback.js";
 import {
@@ -20,7 +24,6 @@ import {
   fetchAuthenticatedAccountJson,
   fetchMobileJson,
   isServerReachable,
-  MAX_MOBILE_RPC_RESPONSE_BYTES,
   rpc,
   selectedSpaceId,
   setCachedApiBase,
@@ -34,11 +37,6 @@ import type { MobileModelCredential } from "./mobile-types.js";
 import { saveServerHeaders } from "./server-headers";
 import { restoreSessionToken, saveSessionToken } from "./session.js";
 
-vi.mock("expo-secure-store", () => ({
-  getItemAsync: vi.fn(),
-  setItemAsync: vi.fn(),
-  deleteItemAsync: vi.fn(),
-}));
 vi.mock("../notifications/live-notifications.js", () => ({
   resumeLiveNotifications: vi.fn(async () => undefined),
   stopLiveNotifications: vi.fn(async () => undefined),
@@ -274,7 +272,7 @@ describe("mobile API requests", () => {
       }),
     );
 
-    const result = getArtifactById("artifact-1").then(
+    const result = queryClient.fetchQuery(artifactContentRead("artifact-1")).then(
       (value) => ({ value }),
       (error: unknown) => ({ error }),
     );
@@ -291,7 +289,7 @@ describe("mobile API requests", () => {
       vi.fn(async () => new Response(new ReadableStream({ cancel }))),
     );
 
-    const pending = getArtifactById("artifact-1");
+    const pending = queryClient.fetchQuery({ ...artifactContentRead("artifact-1"), staleTime: 0 });
     const rejection = expect(pending).rejects.toThrow("Request timed out");
     await vi.advanceTimersByTimeAsync(119_999);
     expect(cancel).not.toHaveBeenCalled();
@@ -564,6 +562,54 @@ describe("mobile API requests", () => {
     ]);
   });
 
+  it("asks for the Page revision recipient before sending, and blocks when declined", async () => {
+    const recipient = {
+      key: "page-model",
+      name: "Example AI",
+      use: "model",
+      detail: "",
+      allowed: false,
+    };
+    const calls: { path: string; input: unknown }[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+        const path = new URL(String(url)).pathname;
+        calls.push({ path, input: JSON.parse(String(init?.body)).json });
+        return jsonResponse({
+          json: path.endsWith("/status")
+            ? { scope: "page-scope", version: "test-version", recipients: [recipient] }
+            : { ok: true },
+        });
+      }),
+    );
+    const input = { pageId: "page-a", commentId: "comment-a" };
+    vi.mocked(promptPageRevisionConsent).mockResolvedValueOnce(false);
+    await expect(rpc("pageReviews/askRevision", input)).rejects.toThrow("AI data sharing");
+    const status = {
+      path: "/rpc/aiConsent/status",
+      input: { pageId: input.pageId, uses: ["model"] },
+    };
+    expect(calls).toEqual([status]);
+    calls.length = 0;
+
+    vi.mocked(promptPageRevisionConsent).mockResolvedValueOnce(true);
+    await expect(rpc("pageReviews/askRevision", input)).resolves.toEqual({ ok: true });
+    expect(calls).toEqual([
+      status,
+      {
+        path: "/rpc/aiConsent/allow",
+        input: {
+          pageId: input.pageId,
+          scope: "page-scope",
+          version: "test-version",
+          keys: ["page-model"],
+        },
+      },
+      { path: "/rpc/pageReviews/askRevision", input },
+    ]);
+  });
+
   it.each([true, false])("explains the mobile upgrade requirement with JSON=%s", async (json) => {
     const fetchMock = vi.fn(async () =>
       json
@@ -630,6 +676,46 @@ describe("mobile API requests", () => {
       "/rpc/threads/send",
     ]);
     expect(promptAiConsent).toHaveBeenLastCalledWith(recipient, "https://example.com/privacy");
+  });
+
+  it("does not prompt or grant if a Page closes during disclosure lookup", async () => {
+    vi.mocked(promptAiConsent).mockClear();
+    const waiting = deferred<Response>();
+    const started = deferred<void>();
+    const fetchMock = vi.fn(async () => {
+      started.resolve();
+      return waiting.promise;
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const page = new AbortController();
+    const run = rpc(
+      "routines/runFromPage",
+      {
+        pageId: "page-a",
+        routineId: "restored-key",
+        version: 1,
+        revision: "a".repeat(64),
+        clientNonce: "b9e039de-ddfc-4f96-90d1-18de7b4620c8",
+      },
+      { signal: page.signal },
+    );
+    const done = expect(run).rejects.toThrow();
+    await started.promise;
+    page.abort();
+    waiting.resolve(
+      jsonResponse({
+        json: {
+          scope: "page",
+          version: "test-version",
+          recipients: [
+            { key: "provider", name: "Example AI", use: "model", detail: "", allowed: false },
+          ],
+        },
+      }),
+    );
+    await done;
+    expect(promptAiConsent).not.toHaveBeenCalled();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it("coalesces concurrent mobile consent checks before sending each request once", async () => {
@@ -719,7 +805,7 @@ describe("mobile API requests", () => {
       vi.fn(async () =>
         jsonResponse(
           { json: { ok: true } },
-          { headers: { "content-length": String(MAX_MOBILE_RPC_RESPONSE_BYTES + 1) } },
+          { headers: { "content-length": String(MAX_RPC_RESPONSE_BYTES + 1) } },
         ),
       ),
     );

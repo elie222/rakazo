@@ -17,6 +17,7 @@ import { LoadFailure } from "../components/ui/load-failure";
 import { selectedSpaceId } from "../lib/api/api";
 import { selectSpace } from "../lib/api/api-server";
 import { errorText } from "../lib/api/user-error";
+import { useSideInsets } from "../lib/layout/side-insets";
 import {
   native,
   useMobileTokens,
@@ -26,12 +27,15 @@ import {
 import { targetRpcQuery, useSave } from "../lib/query/query";
 import { useScreenQuery } from "../lib/query/screen-query";
 import { settingsTarget } from "../lib/query/settings-target";
+import { useBackToSettings } from "../lib/settings/back-to-settings";
 
 /** The menu actions that share a link or email one instead of adding someone from the organization. */
 const LINK_ACTION = "link";
 const EMAIL_ACTION = "email";
 
 export default function SpaceMembersScreen() {
+  const sideInsets = useSideInsets();
+  useBackToSettings();
   const { t } = useLingui();
   const styles = useThemedStyles(createStyles);
   const appearance = useResolvedAppearance();
@@ -161,7 +165,7 @@ export default function SpaceMembersScreen() {
       <ScrollView
         contentInsetAdjustmentBehavior="automatic"
         keyboardShouldPersistTaps="handled"
-        style={styles.screen}
+        style={[styles.screen, sideInsets]}
         contentContainerStyle={styles.content}
       >
         {error ? <LoadFailure message={error} onRetry={() => void membersQuery.refetch()} /> : null}

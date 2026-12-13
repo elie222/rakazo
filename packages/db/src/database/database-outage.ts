@@ -19,11 +19,24 @@ const OUTAGE_LOG_INTERVAL_MS = 5 * 60_000;
 export class DatabaseOutage {
   private startedAt: number | undefined;
   private lastFailureAt = 0;
+  private lastFailureMonotonicAt = Number.NEGATIVE_INFINITY;
+  private lastQuerySucceededAt = Number.NEGATIVE_INFINITY;
   private failures = 0;
   private logged = false;
   private lastLoggedAt = Number.NEGATIVE_INFINITY;
+  private readonly monotonic: () => number;
 
-  constructor(private readonly now: () => number = Date.now) {}
+  constructor(
+    private readonly now: () => number = Date.now,
+    monotonic?: () => number,
+  ) {
+    this.monotonic = monotonic ?? (now === Date.now ? () => performance.now() : now);
+  }
+
+  /** Whether the last database work this process reported failed because it was unavailable. */
+  get unavailable(): boolean {
+    return this.startedAt !== undefined;
+  }
 
   /**
    * Records a failure of work in `source`. Returns false, and records nothing, when the error is
@@ -38,6 +51,7 @@ export class DatabaseOutage {
     const now = this.now();
     this.failures += 1;
     this.lastFailureAt = now;
+    this.lastFailureMonotonicAt = this.monotonic();
     if (this.startedAt === undefined) this.startedAt = now;
     if (now - this.lastLoggedAt < OUTAGE_LOG_INTERVAL_MS) return true;
     this.lastLoggedAt = now;
@@ -62,6 +76,22 @@ export class DatabaseOutage {
     this.startedAt = undefined;
     this.failures = 0;
     this.logged = false;
+  }
+
+  /** Records an actual Postgres query completing without clearing an active outage streak. */
+  querySucceeded(): void {
+    this.lastQuerySucceededAt = this.monotonic();
+  }
+
+  /** Whether a real query succeeded within `withinMs` and after the latest outage failure. */
+  recentlySucceeded(withinMs: number): boolean {
+    const age = this.monotonic() - this.lastQuerySucceededAt;
+    return (
+      !this.unavailable &&
+      this.lastQuerySucceededAt >= this.lastFailureMonotonicAt &&
+      age >= 0 &&
+      age < withinMs
+    );
   }
 
   /**

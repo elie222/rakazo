@@ -1,8 +1,10 @@
-import { Plural, Trans } from "@lingui/react/macro";
+import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import type { CapabilityInstall, ConnectionCatalogItem, McpServer } from "@rakazo/contracts";
 import { mcpServerNeedsSignIn } from "@rakazo/contracts";
-import { catalogItemKey } from "@rakazo/core";
+import { catalogItemAccounts, catalogItemKey, mcpPresetSite } from "@rakazo/core";
 import { Button } from "@rakazo/ui-web";
+import { ChevronRight, Trash2 } from "lucide-react";
+import { useId } from "react";
 import type { PluginSelection } from "../../components/integrations/plugin-marketplace";
 import {
   PluginLogo,
@@ -15,7 +17,7 @@ import {
   AvailabilityLabel,
 } from "../../components/integrations/space-availability";
 import type { TileContext } from "./parts";
-import { CatalogTile, ConnectionStatus, ConnectorIcon, ViewTitle } from "./parts";
+import { ConnectionStatus, ConnectorIcon, ViewTitle } from "./parts";
 import type { PluginConnections } from "./use-plugin-connections";
 
 /** "Your apps": connected apps, installed plugins, MCP servers, and custom tool sources. */
@@ -85,14 +87,7 @@ export function ManageView({
           ) : null}
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             {connectedItems.map((item) => (
-              <CatalogTile
-                key={catalogItemKey(item)}
-                item={item}
-                label={item.name}
-                logo={item.logo}
-                tileTestId={false}
-                context={tileContext}
-              />
+              <ConnectedAppRow key={catalogItemKey(item)} item={item} context={tileContext} />
             ))}
             {appPlugins.map((install) => (
               <InstalledPluginRow
@@ -110,63 +105,98 @@ export function ManageView({
                   data-testid="registered-mcp-server"
                   className="flex min-w-0 items-center gap-3 rounded-xl px-2.5 py-2"
                 >
-                  <ConnectorIcon name={server.name} />
+                  <PluginLogo
+                    name={server.name}
+                    logo={server.logo}
+                    site={mcpPresetSite(server.endpoint) ?? server.endpoint}
+                  />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-body-lg font-medium">{server.name}</span>
                     <ConnectionStatus server={server} />
                   </span>
-                  <AvailabilityLabel availability={server.availability} />
+                  {server.organization ? (
+                    <span className="shrink-0 text-body-sm text-muted-foreground">
+                      <Trans>Organization</Trans>
+                    </span>
+                  ) : (
+                    <AvailabilityLabel availability={server.availability} />
+                  )}
                 </div>
               ))}
             </div>
             <div data-testid="tool-sources" className="contents">
               {sources.map((source) => (
-                <div
+                <ToolSourceRow
                   key={source.id}
-                  data-testid="tool-source"
-                  className="flex min-w-0 items-center gap-3 rounded-xl px-2.5 py-2"
-                >
-                  <ConnectorIcon name={source.name} />
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-body-lg font-medium">{source.name}</span>
-                    <span className="block truncate text-body-sm text-muted-foreground">
-                      {source.kind === "api"
-                        ? "OpenAPI"
-                        : source.kind === "graphql"
-                          ? "GraphQL"
-                          : "MCP"}{" "}
-                      {source.source}
-                    </span>
-                    <span className="mt-1 block">
-                      <AvailabilityControl
-                        kind="install"
-                        id={source.id}
-                        availability={source.availability}
-                        onChanged={refresh}
-                      />
-                    </span>
-                  </span>
-                  <Button
-                    type="button"
-                    variant={confirmingSource === source.id ? "destructive" : "secondary"}
-                    size="sm"
-                    disabled={pending === source.id}
-                    onClick={() => onRemoveSource(source)}
-                  >
-                    {pending === source.id ? (
-                      <Trans>Removing…</Trans>
-                    ) : confirmingSource === source.id ? (
-                      <Trans>Remove from every space?</Trans>
-                    ) : (
-                      <Trans>Remove</Trans>
-                    )}
-                  </Button>
-                </div>
+                  source={source}
+                  confirming={confirmingSource === source.id}
+                  removing={pending === source.id}
+                  onRemove={onRemoveSource}
+                  refresh={refresh}
+                />
               ))}
             </div>
           </div>
         </section>
       ) : null}
+    </div>
+  );
+}
+
+function ToolSourceRow({
+  source,
+  confirming,
+  removing,
+  onRemove,
+  refresh,
+}: {
+  source: CapabilityInstall;
+  confirming: boolean;
+  removing: boolean;
+  onRemove: (install: CapabilityInstall) => void;
+  refresh: PluginConnections["refresh"];
+}) {
+  // Ties the Remove button to its source name, so identical buttons tell apart for screen readers.
+  const nameId = useId();
+  return (
+    <div
+      data-testid="tool-source"
+      className="flex min-w-0 items-center gap-3 rounded-xl px-2.5 py-2"
+    >
+      <ConnectorIcon name={source.name} />
+      <span className="min-w-0 flex-1">
+        <span id={nameId} className="block truncate text-body-lg font-medium">
+          {source.name}
+        </span>
+        <span className="block truncate text-body-sm text-muted-foreground">
+          {source.kind === "api" ? "OpenAPI" : source.kind === "graphql" ? "GraphQL" : "MCP"}{" "}
+          {source.source}
+        </span>
+        <span className="mt-1 block">
+          <AvailabilityControl
+            kind="install"
+            id={source.id}
+            availability={source.availability}
+            onChanged={refresh}
+          />
+        </span>
+      </span>
+      <Button
+        type="button"
+        variant={confirming ? "destructive" : "secondary"}
+        size="sm"
+        aria-describedby={nameId}
+        disabled={removing}
+        onClick={() => onRemove(source)}
+      >
+        {removing ? (
+          <Trans>Removing…</Trans>
+        ) : confirming ? (
+          <Trans>Remove from every space?</Trans>
+        ) : (
+          <Trans>Remove</Trans>
+        )}
+      </Button>
     </div>
   );
 }
@@ -182,7 +212,7 @@ function InstalledPluginRow({
   servers: McpServer[];
   onOpen: (selection: PluginSelection) => void;
 }) {
-  const signInNeeded = servers.some(mcpServerNeedsSignIn);
+  const signInNeeded = install.manageable !== false && servers.some(mcpServerNeedsSignIn);
   return (
     <div data-testid="installed-plugin" className={`${ROW_SHELL} ${ROW_HOVER}`}>
       <button type="button" className={ROW_BUTTON} onClick={() => onOpen(selection)}>
@@ -194,12 +224,68 @@ function InstalledPluginRow({
           </span>
         </span>
       </button>
-      <AvailabilityLabel availability={install.availability} />
+      {install.organization ? (
+        <span className="text-body-sm text-muted-foreground">
+          <Trans>Organization</Trans>
+        </span>
+      ) : (
+        <AvailabilityLabel availability={install.availability} />
+      )}
       {signInNeeded ? (
         <Button variant="secondary" size="sm" onClick={() => onOpen(selection)}>
           <Trans>Sign in</Trans>
         </Button>
       ) : null}
+    </div>
+  );
+}
+
+function ConnectedAppRow({ item, context }: { item: ConnectionCatalogItem; context: TileContext }) {
+  const { t } = useLingui();
+  const { connections, onOpenApp } = context;
+  const key = catalogItemKey(item);
+  const shared = catalogItemAccounts(connections.connections, item).some((row) => row.organization);
+  const uninstalling = connections.pending === `uninstall:${key}`;
+  return (
+    <div className={`group/app ${ROW_SHELL} ${ROW_HOVER} self-start`}>
+      <button type="button" className={ROW_BUTTON} onClick={() => onOpenApp(item)}>
+        <ConnectorIcon name={item.name} logo={item.logo} />
+        <span className="min-w-0 flex-1 text-start">
+          <span className="block truncate text-body-lg font-medium text-foreground">
+            {item.name}
+          </span>
+          {shared ? (
+            <span className="block text-body-sm text-muted-foreground">
+              <Trans>Organization</Trans>
+            </span>
+          ) : null}
+        </span>
+      </button>
+      {uninstalling ? (
+        <span className="shrink-0 text-body-sm text-muted-foreground">
+          <Trans>Removing…</Trans>
+        </span>
+      ) : (
+        <>
+          {!shared ? (
+            <Button
+              type="button"
+              variant="destructive-ghost"
+              size="icon-sm"
+              className="shrink-0 pointer-fine:pointer-events-none pointer-fine:opacity-0 pointer-fine:group-focus-within/app:pointer-events-auto pointer-fine:group-focus-within/app:opacity-100 pointer-fine:group-hover/app:pointer-events-auto pointer-fine:group-hover/app:opacity-100"
+              aria-label={t`Remove ${item.name}`}
+              disabled={Boolean(connections.pending)}
+              onClick={() => void connections.uninstall(item)}
+            >
+              <Trash2 />
+            </Button>
+          ) : null}
+          <ChevronRight
+            aria-hidden="true"
+            className="size-4 shrink-0 text-muted-foreground/60 rtl:rotate-180"
+          />
+        </>
+      )}
     </div>
   );
 }

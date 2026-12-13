@@ -1,18 +1,13 @@
-import type {
-  Bot,
-  BotAvatarSet,
-  LabFeature,
-  Me,
-  Space,
-  SpaceMemoryConfig,
-} from "@rakazo/contracts";
-import { parseLabs } from "@rakazo/contracts";
-import { writeSaved } from "@rakazo/core/query";
+import { useLingui } from "@lingui/react/macro";
+import type { Bot, BotAvatarSet, LabFeature, Me, Space } from "@rakazo/contracts";
+import { parseLabs, withLab } from "@rakazo/contracts";
+import type { connectedAppMarks } from "@rakazo/core";
+import { chatThreadKey } from "@rakazo/core";
 import type { RefObject } from "react";
 import { lazyOverlay } from "../../components/ErrorBoundary";
 import { setLabs } from "../../lib/bootstrap";
 import { invalidateVoiceConsent } from "../../lib/calls/voice-consent";
-import type { connectedAppMarks } from "../../lib/integrations/connected-apps";
+import { appendComposerDraftText } from "../../lib/composer/composer-draft";
 import type { SpaceQueries } from "../../lib/query/query";
 import { queryClient } from "../../lib/query/query";
 import type { createSpaceRpc, RpcClient } from "../../lib/query/rpc";
@@ -36,26 +31,21 @@ const BotTemplatesDialog = lazyOverlay(() =>
     (module) => module.BotTemplatesDialog,
   ),
 );
+const AgentImportDialog = lazyOverlay(() =>
+  import("./bots/agent-import-dialog").then((module) => module.AgentImportDialog),
+);
 const McpServersOverlay = lazyOverlay(() =>
   import("../integrations/McpServersOverlay").then((module) => module.McpServersOverlay),
 );
 
-/** Bound Settings leave so a hung voice status refresh cannot block dismissal. */
-const VOICE_STATUS_REFRESH_TIMEOUT_MS = 10_000;
-
-function voiceStatusRefreshTimeout(): Promise<never> {
-  return new Promise((_, reject) => {
-    AbortSignal.timeout(VOICE_STATUS_REFRESH_TIMEOUT_MS).addEventListener("abort", () => {
-      reject(new DOMException("Voice status refresh timed out", "TimeoutError"));
-    });
-  });
-}
-
-/** The integrations, skills, bot templates and MCP overlays the URL opens. */
+/** The integrations, skills, bot templates, import and MCP overlays the URL opens. */
 export function AppOverlays({
   overlay,
   setOverlay,
   activeBotId,
+  activeBot,
+  activeGroupId,
+  activeThreadId,
   stdioEnabled,
   messagingEnabled,
   onConnectedAppsChange,
@@ -64,13 +54,22 @@ export function AppOverlays({
   overlay: ShellOverlay;
   setOverlay: (next: ShellOverlay) => void;
   activeBotId: string | undefined;
+  activeBot: Bot | undefined;
+  activeGroupId: string | undefined;
+  activeThreadId: string | undefined;
   stdioEnabled: boolean;
   /** Messaging settings can be opened; a link there is shown only then. */
   messagingEnabled: boolean;
   onConnectedAppsChange: (apps: ReturnType<typeof connectedAppMarks>) => void;
   onOpenBot: (bot: Bot) => void;
 }) {
+  const { t } = useLingui();
   const openTemplates = () => setOverlay({ kind: "templates" });
+  const activeDraftKey = activeGroupId
+    ? `group:${activeGroupId}`
+    : activeBot
+      ? chatThreadKey(`bot:${activeBot.id}`, activeThreadId ?? activeBot.threadId)
+      : null;
   return (
     <>
       {overlay?.kind === "integrations" ? (
@@ -79,7 +78,6 @@ export function AppOverlays({
           activeBotId={activeBotId}
           onClose={() => setOverlay(null)}
           onOpenMcp={() => setOverlay({ kind: "mcp" })}
-          onOpenTemplates={openTemplates}
           onOpenMessaging={
             messagingEnabled
               ? () => setOverlay({ kind: "settings", section: "messaging", spaceId: null })
@@ -88,12 +86,32 @@ export function AppOverlays({
         />
       ) : null}
       {overlay?.kind === "skills" ? (
-        <SkillsDialog onClose={() => setOverlay(null)} onOpenTemplates={openTemplates} />
+        <SkillsDialog
+          onClose={() => setOverlay(null)}
+          onOpenTemplates={openTemplates}
+          onCreateWithChat={
+            activeDraftKey
+              ? () => {
+                  appendComposerDraftText(activeDraftKey, t`Help me create a new skill for `);
+                  setOverlay(null);
+                }
+              : undefined
+          }
+        />
       ) : null}
       {overlay?.kind === "templates" ? (
         <BotTemplatesDialog
           onClose={() => setOverlay(null)}
           onOpenBot={(bot) => {
+            setOverlay(null);
+            onOpenBot(bot);
+          }}
+        />
+      ) : null}
+      {overlay?.kind === "import" ? (
+        <AgentImportDialog
+          onClose={() => setOverlay(null)}
+          onCreated={(bot) => {
             setOverlay(null);
             onOpenBot(bot);
           }}
@@ -123,18 +141,18 @@ export function SettingsOverlays({
   removeSpace,
   leftSpace,
   refreshSpaces,
-  openAgentImport,
   alive,
   user,
   refetchSession,
   bootstrapMe,
   setBootstrapMe,
   messagingEnabled,
-  memoryConfig,
   peerConversation,
   setPeerConversation,
   active,
   peerBot,
+  openNewSpace,
+  onOpenBot,
 }: {
   rpc: ReturnType<typeof createSpaceRpc>;
   queries: SpaceQueries;
@@ -147,18 +165,18 @@ export function SettingsOverlays({
   removeSpace: (spaceId: string) => Promise<void>;
   leftSpace: (spaceId: string, activeSpaceId: string) => Promise<void>;
   refreshSpaces: () => Promise<void>;
-  openAgentImport: () => void;
   alive: RefObject<boolean>;
   user: { name?: string | null; email?: string } | undefined;
   refetchSession: () => Promise<unknown>;
   bootstrapMe: Me | null | undefined;
   setBootstrapMe: (update: (prev: Me | null | undefined) => Me | null | undefined) => void;
   messagingEnabled: boolean;
-  memoryConfig: SpaceMemoryConfig | null | undefined;
   peerConversation: { peerBotId: string; peerBotName: string } | null;
   setPeerConversation: (peer: null) => void;
   active: Bot | undefined;
   peerBot: (botId: string) => { color: string; avatarSet?: BotAvatarSet } | undefined;
+  openNewSpace: () => void;
+  onOpenBot: (bot: Bot) => void;
 }) {
   const voiceStatusKey = queries.voice.status.queryKey();
   return (
@@ -178,6 +196,10 @@ export function SettingsOverlays({
             void leftSpace(spaceId, activeSpaceId);
           }}
           onOpenSpace={(spaceId) => setOverlay({ ...overlay, section: "space", spaceId })}
+          onNewSpace={() => {
+            setOverlay(null);
+            openNewSpace();
+          }}
           name={user?.name ?? ""}
           onNameSaved={async () => {
             await refetchSession();
@@ -188,7 +210,6 @@ export function SettingsOverlays({
           billingEnabled={bootstrapMe?.billingEnabled === true}
           sandboxProvider={bootstrapMe?.sandboxProvider}
           computerSettingsEnabled={bootstrapMe?.computerSettingsEnabled === true}
-          canConfigureComputers={bootstrapMe?.isAdmin === true}
           onSandboxProviderChange={(sandboxProvider) =>
             setBootstrapMe((prev) => (prev ? { ...prev, sandboxProvider } : prev))
           }
@@ -211,36 +232,28 @@ export function SettingsOverlays({
           }}
           labs={parseLabs(bootstrapMe?.labs)}
           labsAvailable={parseLabs(bootstrapMe?.labsAvailable)}
-          onLabsChange={async (labs, client) => {
+          onLabToggle={async (feature, enabled, client) => {
             const previous = parseLabs(bootstrapMe?.labs);
+            const optimistic = withLab(previous, feature, enabled);
             const apply = (next: LabFeature[]) => {
               setLabs(next);
               setBootstrapMe((prev) => (prev ? { ...prev, labs: next } : prev));
             };
-            apply(labs);
+            apply(optimistic);
             try {
-              apply((await client.preferences.update({ labs })).labs);
+              apply((await client.preferences.update({ labToggle: { feature, enabled } })).labs);
             } catch (error) {
               apply(previous);
               throw error;
             }
           }}
           onAccountImported={refreshSpaces}
-          onImportAgent={() => {
-            setOverlay(null);
-            openAgentImport();
-          }}
-          memoryConfig={memoryConfig}
-          onMemoryConfigChange={(config) => {
-            void writeSaved(queryClient, queries.memory.providerConfig.queryKey(), () => config);
-          }}
+          onImportAgent={() => setOverlay({ kind: "import" })}
+          onOpenBot={onOpenBot}
           onVoiceStatusMaybeChanged={async () => {
             invalidateVoiceConsent();
             try {
-              queryClient.setQueryData(
-                voiceStatusKey,
-                await Promise.race([rpc.voice.status(), voiceStatusRefreshTimeout()]),
-              );
+              queryClient.setQueryData(voiceStatusKey, await rpc.voice.status());
             } catch {
               // Prefer reopening Voice settings over starting a call with stale readiness.
               void queryClient.resetQueries({ queryKey: voiceStatusKey });

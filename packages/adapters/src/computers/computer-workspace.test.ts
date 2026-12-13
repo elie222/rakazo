@@ -21,7 +21,7 @@ import type {
   WorkspaceExportLimits,
 } from "@rakazo/adapter-kit";
 import { SandboxDamagedError, WorkspaceTooLargeError } from "@rakazo/adapter-kit";
-import { flush } from "@rakazo/core/test-async";
+import { deferred, flush } from "@rakazo/core/test-async";
 import type { PrismaClient } from "@rakazo/db";
 import * as Logging from "@rakazo/logging";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -40,7 +40,6 @@ import {
   restoreComputerWorkspace,
   shouldSkipPortableWorkspaceFile,
   teamBrowserProfileName,
-  WORKSPACE_SAVE_LIMITS,
 } from "./computer-workspace.js";
 
 const context = {
@@ -82,10 +81,6 @@ describe("provider-neutral computer workspace", () => {
       expect(shouldSkipPortableWorkspaceFile(`${profile}/${skipped}`)).toBe(true);
     }
     expect(shouldSkipPortableWorkspaceFile("project/WidevineCdm/notes.txt")).toBe(false);
-  });
-
-  it("limits saves to 5 GiB and one million files", () => {
-    expect(WORKSPACE_SAVE_LIMITS).toEqual({ maxBytes: 5 * 1024 ** 3, maxFiles: 1_000_000 });
   });
 
   it("saves with the limits its home store was configured with", async () => {
@@ -371,37 +366,125 @@ describe("mounted Kubernetes homes", () => {
     expect(importWorkspace).toHaveBeenCalledOnce();
     expect(exportWorkspace).toHaveBeenCalledOnce();
   });
+
+  it("skips a colliding file entry when a directory is already staged at the same path", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "rakazo-workspace-store-"));
+    roots.push(root);
+    const home = new LocalAgentHomeStore(root);
+    const { sandbox, exportWorkspace } = kubernetesSandbox(false);
+    exportWorkspace.mockImplementation(async function* () {
+      yield { path: "skills/shared/SKILL.md", content: Buffer.from("skill body") };
+      yield { path: "skills/shared\\", content: Buffer.from("colliding") };
+    } as never);
+
+    await checkpointComputerWorkspace(home, sandbox, "bot-1", computer, context);
+    expect(await home.readFile("bot-1", "skills/shared/SKILL.md", context)).toBe("skill body");
+  });
 });
 
 describe("Team run checkpoints", () => {
-  it("keeps a mounted team home running while recording a checkpoint", async () => {
+  it("records one checkpoint when runs on a mounted team computer finish together", async () => {
     const root = await mkdtemp(path.join(tmpdir(), "rakazo-mounted-checkpoint-"));
     roots.push(root);
     const home = new LocalAgentHomeStore(root);
+    const saving = deferred();
+    const finish = deferred();
+    const withRevisionWrite = home.withRevisionWrite.bind(home);
+    vi.spyOn(home, "withRevisionWrite").mockImplementationOnce(async (homeKey, publish) => {
+      saving.resolve();
+      await finish.promise;
+      return withRevisionWrite(homeKey, publish);
+    });
     const exportWorkspace = vi.fn();
     const updateMany = vi.fn().mockResolvedValue({ count: 1 });
+    const computer = {
+      updateMany,
+      findUnique: async () => ({
+        homeRevisionAt: null,
+        state: "running",
+        restorePending: false,
+        screenGeneration: 0,
+      }),
+    };
+    const transaction = vi.fn(async <T>(work: (tx: unknown) => Promise<T>) =>
+      work({ $queryRaw: async () => [1], computer }),
+    );
     const deps = {
       home,
       sandbox: { hasMountedHome: async () => true, exportWorkspace },
       prisma: {
-        computer: {
-          updateMany,
-          findFirst: async () => ({ state: "running", restorePending: false, screenGeneration: 0 }),
-        },
+        $queryRaw: vi
+          .fn()
+          .mockResolvedValueOnce([{ fence: 1n }])
+          .mockResolvedValue([]),
+        $transaction: transaction,
+        computer,
       },
     };
-    const revision = await checkpointRunComputerWorkspace(
-      deps as never,
-      { id: "team", homeKey: "team", scope: "team", spaceId: "space" },
-      { id: "pod", providerRef: "pod", kind: "kubernetes", botId: "team" },
-      context,
-    );
+    const checkpoint = () =>
+      checkpointRunComputerWorkspace(
+        deps as never,
+        { id: "team", homeKey: "team", scope: "team", spaceId: "space" },
+        { id: "pod", providerRef: "pod", kind: "kubernetes", botId: "team" },
+        context,
+      );
+    const first = checkpoint();
+    try {
+      await Promise.race([saving.promise, first]);
+      expect(transaction).not.toHaveBeenCalled();
+      await expect(checkpoint()).resolves.toBeUndefined();
+    } finally {
+      finish.resolve();
+    }
+    const revision = await first;
     expect(revision).toMatch(/^rev-/);
     expect(exportWorkspace).not.toHaveBeenCalled();
     expect(updateMany).toHaveBeenCalledExactlyOnceWith({
-      where: { id: "team" },
+      where: { id: "team", state: "running", screenGeneration: 0 },
       data: { homeRevision: revision, homeRevisionAt: expect.any(Date) },
     });
+  });
+
+  it("skips a recent mounted local checkpoint from a run but saves before stopping", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "rakazo-mounted-recent-"));
+    roots.push(root);
+    const updateMany = vi.fn().mockResolvedValue({ count: 1 });
+    const stop = vi.fn();
+    const deps = {
+      home: new LocalAgentHomeStore(root),
+      sandbox: { hasMountedHome: async () => true, exportWorkspace: vi.fn(), stop },
+      prisma: {
+        $queryRaw: vi
+          .fn()
+          .mockResolvedValueOnce([{ fence: 1n }])
+          .mockResolvedValue([]),
+        computer: {
+          updateMany,
+          findUnique: async () => ({
+            homeRevisionAt: new Date(Date.now() - 60_000),
+            state: "running",
+            restorePending: false,
+            screenGeneration: 0,
+          }),
+          findFirst: async () => ({
+            state: "suspending",
+            restorePending: false,
+            screenGeneration: 0,
+          }),
+        },
+      },
+    };
+    const record = { id: "team", homeKey: "team", scope: "team", spaceId: "space" };
+    const ref = { id: "pod", providerRef: "pod", kind: "kubernetes", botId: "team" } as const;
+    const revision = await checkpointRunComputerWorkspace(deps as never, record, ref, context);
+    expect(revision).toBeUndefined();
+    expect(updateMany).not.toHaveBeenCalled();
+    await checkpointAndStopComputer(deps as never, record, ref, context);
+    expect(updateMany).toHaveBeenCalledExactlyOnceWith({
+      where: { id: "team" },
+      data: { homeRevision: expect.stringMatching(/^rev-/), homeRevisionAt: expect.any(Date) },
+    });
+    expect(updateMany).toHaveBeenCalledBefore(stop);
   });
 
   it("defers a remote export when another run prevents an exclusive checkpoint", async () => {
@@ -439,6 +522,46 @@ describe("Team run checkpoints", () => {
       }),
     );
   });
+
+  it.each(["team", "dedicated"])(
+    "does not export a %s computer while a person controls it through the same bot",
+    async (scope) => {
+      const exportWorkspace = vi.fn();
+      const updateMany = vi.fn().mockResolvedValue({ count: 0 });
+      const result = await checkpointRunComputerWorkspace(
+        { sandbox: { exportWorkspace }, home: {}, prisma: { computer: { updateMany } } } as never,
+        { id: "computer-1", homeKey: "home-1", scope, spaceId: "workspace-1" },
+        { id: "remote", providerRef: "remote", kind: "e2b", botId: "home-1" },
+        { ...context, botId: "writer", screenLeaseId: "run-a:2" },
+        { requireNoUserControl: scope !== "team" },
+      );
+      expect(result).toBeUndefined();
+      expect(exportWorkspace).not.toHaveBeenCalled();
+      const now = expect.any(Date);
+      expect(updateMany).toHaveBeenCalledExactlyOnceWith({
+        where: {
+          id: "computer-1",
+          state: "running",
+          providerRef: "remote",
+          ...(scope === "team"
+            ? {
+                executionLeases: {
+                  none: { expiresAt: { gt: now }, NOT: { runId: "run-a", fence: 2 } },
+                },
+              }
+            : {}),
+          // No entry lets in control held through this run's own bot.
+          OR: [
+            { controlHolder: { not: "user" } },
+            { controlLeaseId: null },
+            { controlLeaseExpiresAt: null },
+            { controlLeaseExpiresAt: { lte: now } },
+          ],
+        },
+        data: { state: "suspending", updatedAt: now },
+      });
+    },
+  );
 
   it("restores the running state when an exclusive remote export fails", async () => {
     const { checkpointRunComputerWorkspace } = await import("./computer-workspace.js");

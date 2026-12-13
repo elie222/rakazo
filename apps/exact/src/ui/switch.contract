@@ -1,0 +1,30 @@
+// An on/off switch. iOS draws its own. Elsewhere it is drawn the web's way: the
+// platform's switch takes the system accent on macOS, which leaves an ink design's track grey
+// whether on or off.
+component Switch
+  props
+    checked: bool
+    label: string
+    enabled: bool
+    native: bool
+    toggle: action
+    testId: string
+  view
+    if native
+      input type="checkbox" switch checked=checked change=toggle disabled=(not enabled) aria-label=label
+        testId=testId
+    else
+      // The track is drawn small inside a touch-sized target.
+      button role="switch" aria-checked=checked aria-label=label press=toggle(not checked) disabled=(not enabled)
+        appearance="none" min-width="control.touch" min-height="control.touch" padding=0 flex-shrink=0 display="flex"
+        align-items="center" justify-content="center" background-color="transparent" opacity=(enabled ? 1 : 0.5)
+        testId=testId
+        :hover
+          background-color = "transparent"
+        row width=32 height=18 padding=2 box-sizing="border-box" border-radius="radius.full" align-items="center"
+          justify-content=(checked ? "flex-end" : "flex-start") background-color=(checked ? "primary" : "input")
+          if checked
+            box width=14 height=14 border-radius="radius.full" background-color="primary-foreground"
+          else
+            // The off knob is light in both schemes, as the platform's is.
+            box width=14 height=14 border-radius="radius.full" color-scheme="light" background-color="background"

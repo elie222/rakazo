@@ -4,13 +4,15 @@ import path from "node:path";
 import type { PeerCertificate } from "node:tls";
 import { rootCertificates } from "node:tls";
 import type { AdapterContext, ComputerRef, ProcessEvent } from "@rakazo/adapter-kit";
-import { deferred } from "@rakazo/core/test-async";
+import { SandboxUnavailableError } from "@rakazo/adapter-kit";
+import { deferred, flush } from "@rakazo/core/test-async";
 import { describe, expect, it, vi } from "vitest";
 import {
   MachineRecords,
   settleMachineCleanup,
   untilAborted,
 } from "../../../computers/sandbox/sandbox-test-support.js";
+import { ComputerBrowserProvider } from "../../../computers/screens/computer-browser.js";
 import { IncusError, incusTlsOptions, ociImageSource } from "./incus-sandbox.js";
 import { FakeIncus, providerFor, running } from "./incus-sandbox.test-support.js";
 
@@ -96,6 +98,7 @@ describe("IncusSandboxProvider", () => {
       .map(([key]) => key);
     expect(environment.sort()).toEqual(
       [
+        "environment.GOMODCACHE",
         "environment.PIP_CACHE_DIR",
         "environment.PLAYWRIGHT_BROWSERS_PATH",
         "environment.UV_CACHE_DIR",
@@ -107,6 +110,24 @@ describe("IncusSandboxProvider", () => {
     // Every request and stream is scoped to the configured project.
     expect(fake.requests.every((entry) => entry.path.includes("project=computers"))).toBe(true);
     await expect(provider.isRunning(created, context)).resolves.toBe(true);
+  });
+
+  it("offers the page tools and runs them on the computer", async () => {
+    // The run offers browser_navigate, browser_snapshot and browser_act only when the sandbox
+    // provider implements pageBrowser; that is also what makes fill_secret reachable.
+    const provider = providerFor();
+    expect(new ComputerBrowserProvider({ sandbox: provider }).describe().capabilities.page).toBe(
+      true,
+    );
+    const desktops = (
+      provider as unknown as {
+        desktops: { pageBrowser: (...args: unknown[]) => Promise<unknown> };
+      }
+    ).desktops;
+    const run = vi.spyOn(desktops, "pageBrowser").mockResolvedValue({ ok: true });
+    const request = { command: "snapshot" as const };
+    await expect(provider.pageBrowser(computer, request, context)).resolves.toEqual({ ok: true });
+    expect(run).toHaveBeenCalledWith(computer, request, context);
   });
 
   it("defaults to the Docker computer's ceilings", async () => {
@@ -270,12 +291,17 @@ describe("IncusSandboxProvider", () => {
     const fake = new FakeIncus((command) =>
       command.some((arg) => arg.includes("/dev/tcp")) ? { code: 1 } : {},
     );
-    await expect(
-      providerFor(fake, { readyTimeoutMs: 1 }).provision(
-        { botId: "bot-a", homePath: "/unused" },
-        context,
-      ),
-    ).rejects.toThrow("did not become ready");
+    const provision = providerFor(fake, { readyTimeoutMs: 1 }).provision(
+      { botId: "bot-a", homePath: "/unused" },
+      context,
+    );
+    await expect(provision).rejects.toBeInstanceOf(SandboxUnavailableError);
+    await expect(provision).rejects.toMatchObject({ cause: expect.any(Error) });
+    await expect(provision).rejects.toMatchObject({
+      cause: {
+        message: expect.stringMatching(/^Incus instance .+ did not become ready within 1 ms$/),
+      },
+    });
     expect(fake.instances.size).toBe(0);
   });
 
@@ -322,7 +348,13 @@ describe("IncusSandboxProvider", () => {
     it("is removed, trying a failed removal again", async () => {
       const { error, left, stops, instances } = await start(1);
 
-      expect(error).toMatchObject({ message: expect.stringContaining("did not become ready") });
+      expect(error).toBeInstanceOf(SandboxUnavailableError);
+      expect(error).toMatchObject({ cause: expect.any(Error) });
+      expect(error).toMatchObject({
+        cause: {
+          message: expect.stringMatching(/^Incus instance .+ did not become ready within 1 ms$/),
+        },
+      });
       expect(stops).toBe(2);
       expect(instances).toEqual([]);
       expect(left).toEqual([]);
@@ -331,7 +363,13 @@ describe("IncusSandboxProvider", () => {
     it("is reported when it cannot be removed, and the start's own error stands", async () => {
       const { error, left, stops, instances } = await start(4);
 
-      expect(error).toMatchObject({ message: expect.stringContaining("did not become ready") });
+      expect(error).toBeInstanceOf(SandboxUnavailableError);
+      expect(error).toMatchObject({ cause: expect.any(Error) });
+      expect(error).toMatchObject({
+        cause: {
+          message: expect.stringMatching(/^Incus instance .+ did not become ready within 1 ms$/),
+        },
+      });
       expect(stops).toBe(4);
       expect(left).toEqual([{ provider: "incus", machineId: instances[0] }]);
     });
@@ -339,7 +377,13 @@ describe("IncusSandboxProvider", () => {
     it("is reported within the cleanup's 20 seconds when Incus stops answering", async () => {
       const { error, left, stops, instances, cleanupMs, stillOpen } = await start(0, true);
 
-      expect(error).toMatchObject({ message: expect.stringContaining("did not become ready") });
+      expect(error).toBeInstanceOf(SandboxUnavailableError);
+      expect(error).toMatchObject({ cause: expect.any(Error) });
+      expect(error).toMatchObject({
+        cause: {
+          message: expect.stringMatching(/^Incus instance .+ did not become ready within 1 ms$/),
+        },
+      });
       // Each try is cut off after 10 seconds; a try used to wait a minute of its own.
       expect(stops).toBe(2);
       expect(cleanupMs).toBe(20_000);
@@ -492,6 +536,41 @@ describe("IncusSandboxProvider", () => {
     fake.instances.set("box", { ...running(), ephemeral: false });
     await providerFor(fake).destroy(computer, context);
     expect(fake.instances.has("box")).toBe(false);
+  });
+
+  it("pauses the stdout socket while the reader is behind", async () => {
+    const fake = new FakeIncus(() => "hang");
+    fake.instances.set("box", running());
+    const gate = deferred();
+    const chunk = Buffer.alloc(1024 * 1024, 3);
+    let bytes = 0;
+    const consuming = (async () => {
+      let stalled = false;
+      for await (const event of providerFor(fake).execute(computer, { argv: ["tar"] }, context)) {
+        if (event.type !== "stdout") continue;
+        bytes += event.data.length;
+        if (!stalled) {
+          stalled = true;
+          await gate.promise;
+        }
+      }
+    })();
+    await vi.waitFor(() => expect(fake.execs[0]?.handlers.size).toBe(4));
+    await flush();
+    const exec = fake.execs[0];
+    if (!exec) throw new Error("missing exec");
+    for (let index = 0; index < 10; index += 1) exec.handlers.get("1")?.message(chunk, true);
+    expect(exec.paused.has("1")).toBe(true);
+    expect(exec.paused.has("2")).toBe(false);
+    exec.handlers.get("2")?.message(Buffer.from("warn"), true);
+    expect(exec.paused.has("2")).toBe(false);
+    exec.handlers.get("1")?.close();
+    exec.handlers.get("2")?.close();
+    exec.finish(0);
+    gate.resolve();
+    await consuming;
+    expect(bytes).toBe(10 * 1024 * 1024);
+    expect(exec.paused.has("1")).toBe(false);
   });
 
   it("streams stdout and stderr separately and keeps the exit code", async () => {

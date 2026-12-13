@@ -5,27 +5,26 @@ import type {
   MemoryReadRequest,
   MemorySnapshot,
 } from "@rakazo/adapter-kit";
-import { MemoryRevisionConflictError } from "@rakazo/adapter-kit";
+import {
+  MemoryRevisionConflictError,
+  ModelOutputError,
+  TransientModelError,
+} from "@rakazo/adapter-kit";
 import {
   legacyScopedToolEffectIdempotencyKey,
   toolEffectIdempotencyKey,
 } from "@rakazo/core/node/approval-effect-key";
 import { describe, expect, it, vi } from "vitest";
 import type * as AutoReviewModule from "../../approvals/auto-review.js";
-import type * as ComputerLifecycleModule from "../../computers/computer-lifecycle.js";
 import { FakeMediaGenerationProvider } from "../../media/media-generation-provider.js";
 import { createRunExecutor } from "./executor.js";
+import { executorDeps, fakeRuntime } from "./executor.test-support.js";
 
-vi.mock("../../computers/computer-lifecycle.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof ComputerLifecycleModule>()),
-  acquireComputerExecutionLease: async () => null,
-  waitForRunComputerLease: async () => null,
-  acquireDedicatedScreenLeaseFence: async (
-    _prisma: unknown,
-    input: { computerId: string; botId: string; runId: string },
-  ) => ({ ...input, fence: 7 }),
-  provisionComputer: async () => ({ id: "computer-1", kind: "desktop" }),
-}));
+vi.mock("../../computers/computer-lifecycle.js", async (importOriginal) =>
+  (await import("./executor.test-support.js")).fakeComputerLifecycle(importOriginal, {
+    fenced: ["screen"],
+  }),
+);
 
 vi.mock("../../approvals/auto-review.js", async (importOriginal) => ({
   ...(await importOriginal<typeof AutoReviewModule>()),
@@ -105,14 +104,20 @@ function fixture(runId = "run-1") {
       async ({
         where,
       }: {
-        where?: { id?: string; spaceId?: string; runId?: string; status?: string; kind?: string };
+        where?: {
+          id?: { in: string[] };
+          spaceId?: string;
+          runId?: string;
+          status?: string;
+          kind?: string;
+        };
       } = {}) =>
         effects.filter((effect) => {
           if (where?.status && effect.status !== where.status) return false;
           if (where?.kind && effect.kind !== where.kind) return false;
           if (where?.spaceId && effect.spaceId !== where.spaceId) return false;
           if (where?.runId && effect.runId && effect.runId !== where.runId) return false;
-          if (where?.id && effect.id !== where.id) return false;
+          if (where?.id && !where.id.in.includes(effect.id)) return false;
           return true;
         }),
     ),
@@ -153,7 +158,7 @@ function fixture(runId = "run-1") {
     ),
   };
   const prisma = {
-    space: { findUnique: vi.fn(async () => null) },
+    space: { findUnique: vi.fn(async () => null), findFirst: vi.fn(async () => null) },
     spaceMember: { findUnique: vi.fn(async () => ({ id: "member-1" })) },
     $transaction: vi.fn(async (write: (tx: unknown) => unknown) => write(prisma)),
     $executeRaw: vi.fn(async () => 0),
@@ -187,6 +192,7 @@ function fixture(runId = "run-1") {
     },
     steeringMessage: {
       findFirst: vi.fn(async () => null),
+      findMany: vi.fn(async () => []),
     },
     thread: {
       findUniqueOrThrow: vi.fn(async () => ({ id: run.threadId, groupId: null })),
@@ -206,18 +212,20 @@ function fixture(runId = "run-1") {
     connection: { findMany: vi.fn(async () => []) },
     userModelPreference: { findFirst: vi.fn(async () => null) },
     userModelRoleChoice: { findMany: vi.fn(async () => []) },
-    userModelCredential: { findFirst: vi.fn(async () => null) },
+    userModelCredential: { findFirst: vi.fn(async () => null), findMany: vi.fn(async () => []) },
     deploymentSettings: {
       findUnique: vi.fn(async () => ({
         defaultModelProvider: "openrouter",
         defaultModelId: "fixture-model",
       })),
     },
+    spacePolicy: { findUnique: async () => null },
     taughtSkill: { findMany: vi.fn(async () => []) },
     secret: { findMany: vi.fn(async () => []) },
     vaultCredential: { findMany: vi.fn(async () => []) },
     agentSkill: { findMany: vi.fn(async () => []) },
     scratchpadItem: {
+      count: vi.fn(async () => 0),
       findMany: vi.fn(async () => scratchpadRows),
       create: vi.fn(
         async ({
@@ -256,48 +264,53 @@ function fixture(runId = "run-1") {
   const finalizeRun = vi.fn(async () => ({ continuationRunId: null }));
   const enqueue = vi.fn(async (_job: BackgroundJob) => undefined);
   let calls: ToolCall[] = [];
+  let modelError: Error | undefined;
+  let partialText: string | undefined;
   const runtimeRun = vi.fn(async function* (request: AgentRunRequest) {
     for (const call of calls) {
       const result = await request.executeTool!(call.name, call.args, call.executionId);
       results.push(result);
     }
+    if (partialText) yield { type: "text" as const, text: partialText };
+    if (modelError) throw modelError;
     yield { type: "done" as const, text: "Done" };
   });
-  const executor = createRunExecutor({
-    deploymentModelKey: "fixture-model-key",
-    prisma: {
-      ...prisma,
-      $transaction: async (work: (tx: typeof prisma) => Promise<unknown>) => work(prisma),
-    },
-    mediaGeneration: media,
-    artifacts: { put: artifactPut, get: vi.fn() },
-    runtime: { describe: () => ({ capabilities: { scripted: false } }), run: runtimeRun },
-    connector: {
-      discoverTools: async () => [],
-      resolveCall: async () => undefined,
-      execute: async function* () {},
-    },
-    sandbox: { describe: () => ({ capabilities: { graphical: false } }) },
-    memory: {
-      describe: () => ({ capabilities: {} }),
-      read: async (request: MemoryReadRequest) => ({
-        documents: memoryDocuments.filter((doc) => !request.path || doc.path === request.path),
-      }),
-      search: async () => [],
-      commit: memoryCommit,
-      remove: vi.fn(async () => ({ removed: false })),
-      exportMarkdown: async function* () {},
-    },
-    memoryProviders: { resolve: async () => null },
-    events: {
-      append: vi.fn(async () => undefined),
-      notify: vi.fn(async () => undefined),
-      pauseRunForInput,
-      finalizeRun,
-    },
-    jobs: { enqueue },
-    secrets: [],
-  } as unknown as Parameters<typeof createRunExecutor>[0]);
+  const executor = createRunExecutor(
+    executorDeps({
+      deploymentModelKey: "fixture-model-key",
+      now: () => new Date("2026-03-05T12:00:00.000Z"),
+      prisma: {
+        ...prisma,
+        $transaction: async (work: (tx: typeof prisma) => Promise<unknown>) => work(prisma),
+      },
+      mediaGeneration: media,
+      artifacts: { put: artifactPut, get: vi.fn() },
+      runtime: fakeRuntime(runtimeRun),
+      connector: {
+        discoverTools: async () => [],
+        resolveCall: async () => undefined,
+        execute: async function* () {},
+      },
+      sandbox: { describe: () => ({ capabilities: { graphical: false } }) },
+      memory: {
+        describe: () => ({ capabilities: {} }),
+        read: async (request: MemoryReadRequest) => ({
+          documents: memoryDocuments.filter((doc) => !request.path || doc.path === request.path),
+        }),
+        search: async () => [],
+        commit: memoryCommit,
+        remove: vi.fn(async () => ({ removed: false })),
+        exportMarkdown: async function* () {},
+      },
+      events: {
+        append: vi.fn(async () => undefined),
+        notify: vi.fn(async () => undefined),
+        pauseRunForInput,
+        finalizeRun,
+      },
+      jobs: { enqueue },
+    }),
+  );
 
   return {
     effects,
@@ -313,6 +326,12 @@ function fixture(runId = "run-1") {
     setCalls(next: ToolCall[]) {
       calls = next;
     },
+    async failFromModel(error: Error = new TransientModelError("Model overloaded"), text?: string) {
+      modelError = error;
+      partialText = text;
+      await executor.continueRun(run.id, "worker-1");
+      return finalizeRun;
+    },
     async run() {
       run.status = "queued";
       await executor.continueRun(run.id, "worker-1");
@@ -322,6 +341,63 @@ function fixture(runId = "run-1") {
     },
   };
 }
+
+describe("retrying a failed typed reply", () => {
+  it("offers a fresh reply when the first model call fails before any tool", async () => {
+    const finalize = await fixture().failFromModel();
+    expect(finalize).toHaveBeenCalledWith(
+      expect.objectContaining({ outcome: "failed", retryable: true }),
+    );
+  });
+
+  it("offers a fresh reply when the first answer was unusable", async () => {
+    const finalize = await fixture().failFromModel(
+      new ModelOutputError("Provider returned an empty response"),
+    );
+    expect(finalize).toHaveBeenCalledWith(
+      expect.objectContaining({ outcome: "failed", retryable: true }),
+    );
+  });
+
+  it.each([
+    "The model refused to complete the request",
+    '400: {"code":"data_inspection_failed","param":null,"message":"Input text data may contain inappropriate content.","type":"data_inspection_failed"}',
+    "The model hit its output limit before writing a response.",
+  ])("does not offer a fresh reply that would fail the same way: %s", async (message) => {
+    const finalize = await fixture().failFromModel(new ModelOutputError(message));
+    expect(finalize).toHaveBeenCalledWith(
+      expect.objectContaining({ outcome: "failed", retryable: false }),
+    );
+  });
+
+  it("does not offer a fresh reply after a tool has already written data", async () => {
+    const f = fixture();
+    f.setCalls([
+      { name: "scratchpad_add", args: { title: "follow up with design" }, executionId: "call-1" },
+    ]);
+    const finalize = await f.failFromModel(
+      new ModelOutputError("Provider returned an empty response"),
+    );
+    expect(f.scratchpadRows).toHaveLength(1);
+    expect(finalize).toHaveBeenCalledWith(
+      expect.objectContaining({ outcome: "failed", retryable: false }),
+    );
+  });
+
+  it("does not offer a fresh reply when part of the answer was saved", async () => {
+    const finalize = await fixture().failFromModel(
+      new ModelOutputError("Unhandled stop reason: MALFORMED_RESPONSE"),
+      "The answer began here.",
+    );
+    expect(finalize).toHaveBeenCalledWith(
+      expect.objectContaining({
+        outcome: "failed",
+        retryable: false,
+        partialReply: [{ kind: "text", text: "The answer began here." }],
+      }),
+    );
+  });
+});
 
 describe("mutating tool effect idempotency keys", () => {
   it.each(["generate_image", "generate_video"] as const)(
@@ -447,7 +523,7 @@ describe("mutating tool effect idempotency keys", () => {
     f.setCalls([
       {
         name: "remember",
-        args: { path: "MEMORY.md", content: "team preference" },
+        args: { path: "MEMORY.md", operations: [{ action: "add", content: "team preference" }] },
         executionId: "call_0",
       },
       {
@@ -464,7 +540,7 @@ describe("mutating tool effect idempotency keys", () => {
     expect(f.effects.map((effect) => effect.idempotencyKey)).toEqual([
       toolEffectIdempotencyKey("run-a", "remember", {
         path: "MEMORY.md",
-        content: "team preference",
+        operations: [{ action: "add", content: "team preference" }],
       }),
       toolEffectIdempotencyKey("run-a", "scratchpad_add", {
         title: "follow up with design",
@@ -491,7 +567,10 @@ describe("mutating tool effect idempotency keys", () => {
     f.setCalls([
       {
         name: "remember",
-        args: { path: "MEMORY.md", content: "The client is Combient." },
+        args: {
+          path: "MEMORY.md",
+          operations: [{ action: "add", content: "The client is Combient." }],
+        },
         executionId: "call_0",
       },
     ]);
@@ -501,14 +580,14 @@ describe("mutating tool effect idempotency keys", () => {
     expect(f.memoryCommit).toHaveBeenCalledOnce();
     expect(f.memoryCommit.mock.calls[0]?.[0]).toMatchObject({
       path: "MEMORY.md",
-      content: "Save trip files to Drive.\nThe client is Combient.\n",
+      content: "Save trip files to Drive.\nThe client is Combient. (saved 2026-03-05)\n",
       expectedRevision: 2,
     });
     expect(f.results[0]).toEqual({ ok: true });
   });
 
-  it.each(["", "  MEMORY.md  ", "other.md", "bot"])(
-    "writes MEMORY.md whatever path %j the model passes",
+  it.each(["", "  MEMORY.md  ", "bot"])(
+    "writes MEMORY.md when path %j names no other memory document",
     async (path) => {
       const f = fixture("run-path");
       f.memoryDocuments.push(
@@ -516,7 +595,11 @@ describe("mutating tool effect idempotency keys", () => {
         { id: "memory", path: "MEMORY.md", content: "existing\n", revision: 2 },
       );
       f.setCalls([
-        { name: "remember", args: { path, content: "new fact" }, executionId: "call_0" },
+        {
+          name: "remember",
+          args: { path, operations: [{ action: "add", content: "new fact" }] },
+          executionId: "call_0",
+        },
       ]);
 
       await f.run();
@@ -524,7 +607,7 @@ describe("mutating tool effect idempotency keys", () => {
       expect(f.memoryCommit).toHaveBeenCalledOnce();
       expect(f.memoryCommit.mock.calls[0]?.[0]).toMatchObject({
         path: "MEMORY.md",
-        content: "existing\nnew fact\n",
+        content: "existing\nnew fact (saved 2026-03-05)\n",
         expectedRevision: 2,
       });
       expect(f.results[0]).toEqual({ ok: true });
@@ -543,7 +626,10 @@ describe("mutating tool effect idempotency keys", () => {
     f.setCalls([
       {
         name: "remember",
-        args: { path: "MEMORY.md", content: "The client is Combient." },
+        args: {
+          path: "MEMORY.md",
+          operations: [{ action: "add", content: "The client is Combient." }],
+        },
         executionId: "call_0",
       },
     ]);
@@ -551,7 +637,7 @@ describe("mutating tool effect idempotency keys", () => {
     await f.run();
 
     expect(f.memoryCommit).not.toHaveBeenCalled();
-    expect(f.results[0]).toEqual({ ok: true });
+    expect(f.results[0]).toMatchObject({ ok: true, alreadySaved: ["The client is Combient."] });
   });
 
   it("re-reads and appends again when another save wins the race", async () => {
@@ -569,7 +655,7 @@ describe("mutating tool effect idempotency keys", () => {
     f.setCalls([
       {
         name: "remember",
-        args: { path: "MEMORY.md", content: "durable fact" },
+        args: { path: "MEMORY.md", operations: [{ action: "add", content: "durable fact" }] },
         executionId: "call_0",
       },
     ]);
@@ -578,11 +664,11 @@ describe("mutating tool effect idempotency keys", () => {
 
     expect(f.memoryCommit).toHaveBeenCalledTimes(2);
     expect(f.memoryCommit.mock.calls[0]?.[0]).toMatchObject({
-      content: "durable fact\n",
+      content: "durable fact (saved 2026-03-05)\n",
       expectedRevision: 0,
     });
     expect(f.memoryCommit.mock.calls[1]?.[0]).toMatchObject({
-      content: "another writer fact\ndurable fact\n",
+      content: "another writer fact\ndurable fact (saved 2026-03-05)\n",
       expectedRevision: 1,
     });
     expect(f.results[0]).toEqual({ ok: true });
@@ -593,7 +679,7 @@ describe("mutating tool effect idempotency keys", () => {
     first.setCalls([
       {
         name: "remember",
-        args: { path: "MEMORY.md", content: "first bot note" },
+        args: { path: "MEMORY.md", operations: [{ action: "add", content: "first bot note" }] },
         executionId: "call_0",
       },
     ]);
@@ -605,7 +691,7 @@ describe("mutating tool effect idempotency keys", () => {
     second.setCalls([
       {
         name: "remember",
-        args: { path: "MEMORY.md", content: "second bot note" },
+        args: { path: "MEMORY.md", operations: [{ action: "add", content: "second bot note" }] },
         executionId: "call_0",
       },
     ]);
@@ -615,93 +701,55 @@ describe("mutating tool effect idempotency keys", () => {
     expect(second.effects.map((effect) => effect.idempotencyKey)).toEqual([
       toolEffectIdempotencyKey("run-1", "remember", {
         path: "MEMORY.md",
-        content: "first bot note",
+        operations: [{ action: "add", content: "first bot note" }],
       }),
       toolEffectIdempotencyKey("run-2", "remember", {
         path: "MEMORY.md",
-        content: "second bot note",
+        operations: [{ action: "add", content: "second bot note" }],
       }),
     ]);
     expect(second.results[0]).toEqual({ ok: true });
   });
 
-  it("replays a true retry of the same effect without re-executing", async () => {
-    const f = fixture("run-retry");
-    f.setCalls([
-      {
-        name: "remember",
-        args: { path: "MEMORY.md", content: "durable fact" },
-        executionId: "call_0",
-      },
-    ]);
-    await f.run();
-    expect(f.memoryCommit).toHaveBeenCalledOnce();
-    expect(f.effects).toHaveLength(1);
+  it.each([
+    { retry: "a true retry of the same call", runId: "run-retry", first: "call_0", next: "call_0" },
+    {
+      retry: "a restart that assigns a new tool-call id",
+      runId: "run-replay-id",
+      first: "toolu_abc",
+      next: "toolu_xyz",
+    },
+  ])(
+    "replays the same logical effect on $retry without re-executing",
+    async ({ runId, first, next }) => {
+      const args = { path: "MEMORY.md", operations: [{ action: "add", content: "durable fact" }] };
+      const f = fixture(runId);
+      f.setCalls([{ name: "remember", args, executionId: first }]);
+      await f.run();
+      expect(f.memoryCommit).toHaveBeenCalledOnce();
+      expect(f.effects).toHaveLength(1);
 
-    f.setCalls([
-      {
-        name: "remember",
-        args: { path: "MEMORY.md", content: "durable fact" },
-        executionId: "call_0",
-      },
-    ]);
-    await f.run();
+      f.setCalls([{ name: "remember", args, executionId: next }]);
+      await f.run();
 
-    expect(f.memoryCommit).toHaveBeenCalledOnce();
-    expect(f.effects).toHaveLength(1);
-    expect(f.effects[0]?.idempotencyKey).toBe(
-      toolEffectIdempotencyKey("run-retry", "remember", {
-        path: "MEMORY.md",
-        content: "durable fact",
-      }),
-    );
-    expect(f.results[1]).toEqual({ ok: true });
-  });
-
-  it("replays the same logical effect when restart assigns a new tool-call id", async () => {
-    const f = fixture("run-replay-id");
-    f.setCalls([
-      {
-        name: "remember",
-        args: { path: "MEMORY.md", content: "durable fact" },
-        executionId: "toolu_abc",
-      },
-    ]);
-    await f.run();
-    expect(f.memoryCommit).toHaveBeenCalledOnce();
-    expect(f.effects).toHaveLength(1);
-
-    f.setCalls([
-      {
-        name: "remember",
-        args: { path: "MEMORY.md", content: "durable fact" },
-        executionId: "toolu_xyz",
-      },
-    ]);
-    await f.run();
-
-    expect(f.memoryCommit).toHaveBeenCalledOnce();
-    expect(f.effects).toHaveLength(1);
-    expect(f.effects[0]?.idempotencyKey).toBe(
-      toolEffectIdempotencyKey("run-replay-id", "remember", {
-        path: "MEMORY.md",
-        content: "durable fact",
-      }),
-    );
-    expect(f.results[1]).toEqual({ ok: true });
-  });
+      expect(f.memoryCommit).toHaveBeenCalledOnce();
+      expect(f.effects).toHaveLength(1);
+      expect(f.effects[0]?.idempotencyKey).toBe(toolEffectIdempotencyKey(runId, "remember", args));
+      expect(f.results[1]).toEqual({ ok: true });
+    },
+  );
 
   it("executes the same tool twice in one run when args differ but the provider id is reused", async () => {
     const f = fixture("run-args");
     f.setCalls([
       {
         name: "remember",
-        args: { path: "MEMORY.md", content: "first fact" },
+        args: { path: "MEMORY.md", operations: [{ action: "add", content: "first fact" }] },
         executionId: "call_0",
       },
       {
         name: "remember",
-        args: { path: "MEMORY.md", content: "second fact" },
+        args: { path: "MEMORY.md", operations: [{ action: "add", content: "second fact" }] },
         executionId: "call_0",
       },
     ]);
@@ -723,13 +771,13 @@ describe("mutating tool effect idempotency keys", () => {
       kind: "remember",
       idempotencyKey: "call_0",
       status: "completed",
-      request: { path: "MEMORY.md", content: "legacy fact" },
+      request: { path: "MEMORY.md", operations: [{ action: "add", content: "legacy fact" }] },
       result: { ok: true, legacy: true },
     });
     f.setCalls([
       {
         name: "remember",
-        args: { path: "MEMORY.md", content: "legacy fact" },
+        args: { path: "MEMORY.md", operations: [{ action: "add", content: "legacy fact" }] },
         executionId: "call_0",
       },
     ]);
@@ -741,38 +789,46 @@ describe("mutating tool effect idempotency keys", () => {
     expect(f.results[0]).toEqual({ ok: true, legacy: true });
   });
 
-  it("replays a legacy scoped key that included the provider tool-call id", async () => {
-    const args = { path: "MEMORY.md", content: "legacy scoped fact" };
-    const f = fixture("run-legacy-scoped");
-    f.effects.push({
-      id: "legacy-scoped-1",
-      spaceId: "space-1",
+  it.each([
+    {
+      retry: "the same tool-call id",
       runId: "run-legacy-scoped",
-      kind: "remember",
-      idempotencyKey: legacyScopedToolEffectIdempotencyKey(
-        "run-legacy-scoped",
-        "remember",
-        "call_0",
-        args,
-      ),
-      status: "completed",
-      request: args,
-      result: { ok: true, legacy: true },
-    });
-    f.setCalls([
-      {
-        name: "remember",
-        args,
-        executionId: "call_0",
-      },
-    ]);
+      stored: "call_0",
+      next: "call_0",
+    },
+    {
+      retry: "a new tool-call id after a restart",
+      runId: "run-legacy-new-id",
+      stored: "call_old",
+      next: "call_new",
+    },
+  ])(
+    "replays a legacy scoped key that included the provider tool-call id on $retry",
+    async ({ runId, stored, next }) => {
+      const args = {
+        path: "MEMORY.md",
+        operations: [{ action: "add", content: "legacy scoped fact" }],
+      };
+      const f = fixture(runId);
+      f.effects.push({
+        id: "legacy-scoped-1",
+        spaceId: "space-1",
+        runId,
+        kind: "remember",
+        idempotencyKey: legacyScopedToolEffectIdempotencyKey(runId, "remember", stored, args),
+        status: "completed",
+        request: args,
+        result: { ok: true, legacy: true },
+      });
+      f.setCalls([{ name: "remember", args, executionId: next }]);
 
-    await f.run();
+      await f.run();
 
-    expect(f.memoryCommit).not.toHaveBeenCalled();
-    expect(f.effects).toHaveLength(1);
-    expect(f.results[0]).toEqual({ ok: true, legacy: true });
-  });
+      expect(f.memoryCommit).not.toHaveBeenCalled();
+      expect(f.effects).toHaveLength(1);
+      expect(f.results[0]).toEqual({ ok: true, legacy: true });
+    },
+  );
 
   it("does not reuse an incomplete legacy effect when the request differs", async () => {
     const f = fixture("run-legacy-mismatch");
@@ -783,12 +839,12 @@ describe("mutating tool effect idempotency keys", () => {
       kind: "remember",
       idempotencyKey: "call_0",
       status: "intended",
-      request: { path: "MEMORY.md", content: "old fact" },
+      request: { path: "MEMORY.md", operations: [{ action: "add", content: "old fact" }] },
     });
     f.setCalls([
       {
         name: "remember",
-        args: { path: "MEMORY.md", content: "new fact" },
+        args: { path: "MEMORY.md", operations: [{ action: "add", content: "new fact" }] },
         executionId: "call_0",
       },
     ]);
@@ -800,14 +856,14 @@ describe("mutating tool effect idempotency keys", () => {
     expect(f.effects[1]?.idempotencyKey).toBe(
       toolEffectIdempotencyKey("run-legacy-mismatch", "remember", {
         path: "MEMORY.md",
-        content: "new fact",
+        operations: [{ action: "add", content: "new fact" }],
       }),
     );
     expect(f.results[0]).toEqual({ ok: true });
   });
 
   it("executes two identical-args mutating calls in one live run", async () => {
-    const args = { path: "MEMORY.md", content: "same fact" };
+    const args = { path: "MEMORY.md", operations: [{ action: "add", content: "same fact" }] };
     const f = fixture("run-live-repeat");
     f.setCalls([
       { name: "remember", args, executionId: "call_a" },
@@ -825,39 +881,6 @@ describe("mutating tool effect idempotency keys", () => {
       toolEffectIdempotencyKey("run-live-repeat", "remember", args, 1),
     );
     expect(f.results).toEqual([{ ok: true }, { ok: true }]);
-  });
-
-  it("replays a legacy scoped key when restart assigns a new tool-call id", async () => {
-    const args = { path: "MEMORY.md", content: "legacy scoped fact" };
-    const f = fixture("run-legacy-new-id");
-    f.effects.push({
-      id: "legacy-scoped-old-id",
-      spaceId: "space-1",
-      runId: "run-legacy-new-id",
-      kind: "remember",
-      idempotencyKey: legacyScopedToolEffectIdempotencyKey(
-        "run-legacy-new-id",
-        "remember",
-        "call_old",
-        args,
-      ),
-      status: "completed",
-      request: args,
-      result: { ok: true, legacy: true },
-    });
-    f.setCalls([
-      {
-        name: "remember",
-        args,
-        executionId: "call_new",
-      },
-    ]);
-
-    await f.run();
-
-    expect(f.memoryCommit).not.toHaveBeenCalled();
-    expect(f.effects).toHaveLength(1);
-    expect(f.results[0]).toEqual({ ok: true, legacy: true });
   });
 });
 

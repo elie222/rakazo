@@ -2,12 +2,15 @@ import type { DesktopMenuCommand } from "@rakazo/contracts";
 import { isDesktopMenuCommand } from "@rakazo/contracts";
 import { useEffect, useEffectEvent } from "react";
 import { desktopBridge } from "../../lib/platform/desktop";
+import { hasOpenDialog } from "../../lib/platform/has-open-dialog";
 import { useEventListener } from "../../lib/use-event-listener";
 
 export type ShellShortcut =
   | { type: DesktopMenuCommand }
   | { type: "focus-composer" }
   | { type: "quote-selection" }
+  | { type: "model-picker" }
+  | { type: "thinking-level" }
   | { type: "bot"; index: number };
 
 /**
@@ -46,13 +49,19 @@ function quoteChord(host: ShortcutHost) {
   return { key: "L", shift: !host.desktop };
 }
 
+/** A Cmd/Ctrl chord's keys as the platform writes them. */
+export function chordKeys(host: Pick<ShortcutHost, "apple">, key: string, shift = false) {
+  return [host.apple ? "⌘" : "Ctrl", ...(shift ? [host.apple ? "⇧" : "Shift"] : []), key];
+}
+
+/** A chord's keys as one label, the way Apple writes them run together and others join with +. */
+export function chordLabel(host: Pick<ShortcutHost, "apple">, keys: readonly string[]) {
+  return keys.join(host.apple ? "" : "+");
+}
+
 export function quoteShortcutKeys(host: ShortcutHost) {
   const chord = quoteChord(host);
-  return [
-    host.apple ? "⌘" : "Ctrl",
-    ...(chord.shift ? [host.apple ? "⇧" : "Shift"] : []),
-    chord.key,
-  ];
+  return chordKeys(host, chord.key, chord.shift);
 }
 
 export function isQuoteShortcut(event: KeyboardEvent, host: ShortcutHost) {
@@ -63,7 +72,44 @@ export function isQuoteShortcut(event: KeyboardEvent, host: ShortcutHost) {
 
 /** The chord `isQuoteShortcut` answers, written the way the pill shows it. */
 export function quoteShortcutLabel(host: ShortcutHost) {
-  return quoteShortcutKeys(host).join(host.apple ? "" : "+");
+  return chordLabel(host, quoteShortcutKeys(host));
+}
+
+export function isComposingKey(event: KeyboardEvent) {
+  // The legacy IME key code also covers composition-boundary keydowns.
+  return event.isComposing || event.keyCode === 229;
+}
+
+const DISMISS_EDITABLE_SELECTOR =
+  "input, textarea, select, [contenteditable]:not([contenteditable=false])";
+const OPEN_POPOVER_SELECTOR = [
+  '[data-slot="popover-content"]:not([hidden]):not([data-closed])',
+  '[data-slot="dropdown-menu-content"]:not([hidden]):not([data-closed])',
+  '[data-slot="context-menu-content"]:not([hidden]):not([data-closed])',
+  '[data-slot="select-content"]:not([hidden]):not([data-closed])',
+].join(", ");
+
+/** True while a dialog, menu, select list, or popover is open above the page or panel. */
+export function hasOpenDismissOverlay(doc: Pick<Document, "querySelector"> = document): boolean {
+  return hasOpenDialog(doc, true) || doc.querySelector(OPEN_POPOVER_SELECTOR) !== null;
+}
+
+/**
+ * True when an Escape press belongs to an editable field, an IME composition, an already-handled
+ * control, or an open dialog, menu or popover rather than closing the underlying panel or preview.
+ */
+export function shouldIgnoreDismissEscape(event: KeyboardEvent): boolean {
+  if (event.key !== "Escape" || event.repeat || event.defaultPrevented || isComposingKey(event)) {
+    return true;
+  }
+  const focused = document.activeElement;
+  if (
+    (event.target instanceof Element && event.target.closest(DISMISS_EDITABLE_SELECTOR)) ||
+    (focused instanceof Element && focused.closest(DISMISS_EDITABLE_SELECTOR))
+  ) {
+    return true;
+  }
+  return hasOpenDismissOverlay(document);
 }
 
 /**
@@ -72,9 +118,9 @@ export function quoteShortcutLabel(host: ShortcutHost) {
  * Safari claims Cmd-Shift-] and Cmd-Shift-[ for its own tabs, and not while typing, where they select.
  */
 export function shellShortcut(event: KeyboardEvent, host: ShortcutHost): ShellShortcut | null {
-  if (event.repeat || !event.key) return null;
+  if (event.repeat || !event.key || isComposingKey(event)) return null;
   const key = event.key.toLowerCase();
-  if (key === "l" && !event.isComposing && isQuoteShortcut(event, host)) {
+  if (key === "l" && isQuoteShortcut(event, host)) {
     return { type: "quote-selection" };
   }
   if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey) {
@@ -97,7 +143,10 @@ export function shellShortcut(event: KeyboardEvent, host: ShortcutHost): ShellSh
     // Browsers open a private window on this chord before the page sees it.
     if (host.desktop && key === "n") return { type: "new-group" };
     if (host.desktop && key === "f") return { type: "search" };
-    if (key === "m") return { type: "integrations" };
+    // Chrome opens its tab search on this chord before the page sees it.
+    if (host.desktop && key === "a") return { type: "integrations" };
+    if (key === "m") return { type: "model-picker" };
+    if (key === "e") return { type: "thinking-level" };
     // The code, because Shift turns the comma into another character on most layouts.
     if (event.code === "Comma") return { type: "chat-panel" };
   }
@@ -127,6 +176,19 @@ export function shellShortcut(event: KeyboardEvent, host: ShortcutHost): ShellSh
   return null;
 }
 
+/**
+ * What Find does about the side panel. A panel that floats over the chat would hide the bar, so a
+ * details panel closes first; a panel holding a form keeps its unsaved input and Find waits.
+ */
+export function findPanelAction(
+  overlaysChat: boolean,
+  panelOpen: boolean,
+  chatPanelOpen: boolean,
+): "open" | "close-panel" | "refuse" {
+  if (!overlaysChat || !panelOpen) return "open";
+  return chatPanelOpen ? "close-panel" : "refuse";
+}
+
 /** A printable key pressed outside any text field, which belongs in the composer. */
 export function startsTyping(event: KeyboardEvent) {
   return (
@@ -135,7 +197,7 @@ export function startsTyping(event: KeyboardEvent) {
     !event.metaKey &&
     !event.ctrlKey &&
     !event.altKey &&
-    !event.isComposing &&
+    !isComposingKey(event) &&
     !isEditableTarget(event.target)
   );
 }

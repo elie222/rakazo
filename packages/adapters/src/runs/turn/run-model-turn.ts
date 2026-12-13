@@ -1,16 +1,21 @@
 import type { AgentRunRequest } from "@rakazo/adapter-kit";
-import { modelRoleConnectionId } from "@rakazo/contracts";
-import { BACKGROUND_HELPER_TRIGGER, redactSecrets } from "@rakazo/core";
+import { isModelImageBlock, modelRoleConnectionId } from "@rakazo/contracts";
+import { BACKGROUND_HELPER_TRIGGER, isAppConnectionFollowUp, redactSecrets } from "@rakazo/core";
 import { isDatabaseUnavailable, recordUsage } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+import { bestEffort, getLogger } from "@rakazo/logging";
+import { buildAgentMemoryPrompt } from "../../memory/memory-context.prompt.js";
 import { isStrategicInitiativeRun } from "../../routines/strategic-initiative.js";
 import { personSpeaker } from "../../runtime/context/history-speakers.js";
-import { backgroundHelpersAllowed } from "../../tasks/background-helpers.js";
+import { backgroundHelpersAllowed, HELPER_RUN_LIMITS } from "../../tasks/background-helpers.js";
 import { builtinAgentTools } from "../../tools/builtin.tool-definition.js";
 import { promptVersion } from "../assembly/prompt-version.js";
+import { snapshotReply } from "../assembly/reply-snapshot.js";
 import type { AssembledTurn } from "../assembly/run-assembly.js";
+import type { RunContext } from "../assembly/run-context.js";
+import { saveTurnCheckpoint } from "../assembly/run-context.js";
 import {
   botEmailInstruction,
+  currentTurnDataPrompt,
   runIdentityInstruction,
   userTurnInstructions,
 } from "../assembly/run-instructions.prompt.js";
@@ -21,7 +26,12 @@ import {
 import type { RunExecutorServices, RunHold } from "../lifecycle/run-attempt.js";
 import { completeRun } from "../lifecycle/run-complete.js";
 import { failRun, handoffEndedTurn, requeueRunAfterDatabaseOutage } from "../lifecycle/run-fail.js";
-import { followUpsOffered, offeredFleetTools } from "../tools/run-tool-selection.js";
+import { searchRunTools } from "../tools/run-tool-search.js";
+import {
+  COMPUTER_TOOL_NAMES,
+  followUpsOffered,
+  offeredFleetTools,
+} from "../tools/run-tool-selection.js";
 import { applyTool } from "../tools/run-tools.js";
 import { consumeRunEvents } from "./run-turn.js";
 import { claimRunSteering } from "./run-turn-images.js";
@@ -110,7 +120,7 @@ function modelTurnRequest(
     currentTurnMessage,
     emptyResponseText,
     groupReplyOptional,
-    memoryContext,
+    memoryDocuments,
     scratchpadContext,
     ticketContext,
     turnBlocks,
@@ -131,15 +141,17 @@ function modelTurnRequest(
     sourceMessage,
     userComputer,
   } = turn.capabilities;
-  const { strategicBuiltins, taskCatalogInstruction, tools } = turn.tools;
+  const { strategicBuiltins, taskCatalogInstruction, tools, unavailableToolReasons } = turn.tools;
   const { computerInstruction, workspaceInstruction } = turn.computerInstructions;
   const {
     agentSkillsLine,
     botDirectory,
-    historicalContext,
+    hasHistoricalContext,
     pluginLine,
     prompt,
     runtimeHistory,
+    resumeHistoryMessageIds,
+    resumeAnswerReplyContexts,
     taskPrompt,
     taughtSkillsLine,
     turnCheckpoint,
@@ -155,6 +167,21 @@ function modelTurnRequest(
   const { ctx } = turn;
   const { script, state } = turn.ctx;
   const { effects } = turn.ctx.state;
+  // The scripted runtime interprets the prompt as fixture commands.
+  const currentTurnDataInPrompt =
+    !scripted && (run.trigger === "user" || run.trigger === "follow_up");
+  // Each document is hidden whole before it is cut to fit; the rest covers headings.
+  const memoryText = buildAgentMemoryPrompt(memoryDocuments, undefined, (content) =>
+    redactSecrets(content, runSecrets),
+  ).text;
+  const redactedMemoryContext = memoryText ? redactSecrets(memoryText, runSecrets) : undefined;
+  const redactedScratchpadContext = scratchpadContext
+    ? redactSecrets(scratchpadContext, runSecrets)
+    : undefined;
+  // Keep these snapshots on the live turn. Replayed history comes from stored chat messages.
+  const turnData = currentTurnDataInPrompt
+    ? currentTurnDataPrompt(redactedMemoryContext, redactedScratchpadContext)
+    : undefined;
   return {
     botId: bot.id,
     verbatimMcpServers,
@@ -162,7 +189,8 @@ function modelTurnRequest(
     runId,
     usageOperationKind: run.trigger === BACKGROUND_HELPER_TRIGGER ? "subagent" : "answer",
     routineId: run.routineId,
-    sourceMessageId: run.sourceMessageId,
+    // Runtimes replay the original request because the new prompt only announces the connection.
+    sourceMessageId: isAppConnectionFollowUp(run) ? null : run.sourceMessageId,
     onUsage: async (event) => {
       await recordUsage(deps.prisma, event, {
         spaceId: run.spaceId,
@@ -173,7 +201,7 @@ function modelTurnRequest(
         operationId: runId,
       });
     },
-    prompt,
+    prompt: turnData ? `${prompt}\n\n${turnData}` : prompt,
     ...(speakers &&
     (run.trigger === "user" || (run.trigger === "follow_up" && sourceMessage?.role === "user"))
       ? { promptSpeaker: personSpeaker(people, run.userId) }
@@ -181,6 +209,8 @@ function modelTurnRequest(
     // Keep an explicit executor override, but let the runtime select
     // cache-aware context for connections declaring a cache window.
     contextStrategy: deps.contextStrategy,
+    ...(run.trigger === BACKGROUND_HELPER_TRIGGER ? HELPER_RUN_LIMITS : {}),
+    recentRoutineHistory: turn.records.historyReach === "recent",
     instructions: userTurnInstructions({
       botInstructions: [
         runIdentityInstruction(bot, run.trigger),
@@ -199,15 +229,15 @@ function modelTurnRequest(
         ? [groupContext, GROUP_UNADDRESSED_REPLY_GUIDANCE].filter(Boolean).join("\n")
         : groupContext,
       messagingContext,
-      redactedMemoryContext: memoryContext ? redactSecrets(memoryContext, runSecrets) : undefined,
-      redactedScratchpadContext: scratchpadContext
-        ? redactSecrets(scratchpadContext, runSecrets)
-        : undefined,
+      redactedMemoryContext,
+      redactedScratchpadContext,
+      currentTurnDataInPrompt,
       redactedTicketContext: ticketContext ? redactSecrets(ticketContext, runSecrets) : undefined,
-      hasHistoricalContext: historicalContext.length > 0,
+      hasHistoricalContext,
       // A background helper is not offered the history tools, so it gets no guidance on them.
       historyRetrievalEnabled:
         contextStrategy !== "current" && tools.some((tool) => tool.name === "search_history"),
+      historyMyChats: ctx.source.myChatsAllowed,
       computerInstruction,
       pageBrowserAllowed,
       taskCatalogInstruction,
@@ -226,12 +256,15 @@ function modelTurnRequest(
                 .map((tool) => tool.name)
                 .filter((name) => !strategicBuiltins.some((tool) => tool.name === name)),
             )
-          : disabledBuiltinTools,
+          : turn.computer.computerAvailable
+            ? disabledBuiltinTools
+            : new Set([...disabledBuiltinTools, ...COMPUTER_TOOL_NAMES]),
       offeredFleetTools: offeredFleetTools(strategicBuiltins),
-      followUpsOffered: followUpsOffered(strategicBuiltins, ownerStartedRun),
+      followUpsOffered: followUpsOffered(strategicBuiltins, ownerStartedRun, run.trigger),
       backgroundHelpersAllowed: backgroundHelpersAllowed({
         trigger: run.trigger,
       }),
+      memoryArchiveOffered: tools.some((tool) => tool.name === "read_memory_archive"),
       userComputer,
     })
       .filter((instruction): instruction is string => Boolean(instruction))
@@ -242,9 +275,10 @@ function modelTurnRequest(
     currentTurnImageFileFallback: Boolean(
       currentTurnImages?.length &&
         currentTurnFiles.length &&
-        !turnBlocks?.some((block) => block.kind === "image" && block.imageHandling === "confirm"),
+        !turnBlocks?.some((block) => isModelImageBlock(block) && block.imageHandling === "confirm"),
     ),
     tools,
+    unavailableToolReasons,
     // The live array: secrets learned later in the run redact too.
     secrets: runSecrets,
     model: mainRunModel,
@@ -253,6 +287,7 @@ function modelTurnRequest(
       provider: choice.provider,
       id: choice.modelId,
       connectionId: modelRoleConnectionId(choice),
+      thinkingLevel: choice.thinkingLevel,
     })),
     resolveFallbackModel:
       checkpointModelResolver || fallbackModelKeys.size
@@ -312,6 +347,7 @@ function modelTurnRequest(
       effects.pendingTurnCheckpoints.set(executionId, capture);
     },
     resumeToolResult: {
+      historyMessageIds: resumeHistoryMessageIds,
       content: [{ type: "text", text: takeoverResume?.promptNote ?? taskPrompt }],
     },
     script,
@@ -319,12 +355,21 @@ function modelTurnRequest(
     emptyResponseText,
     executeTool: scripted
       ? undefined
-      : (name, args, executionId, route, observer) =>
-          applyTool(ctx, name, args, executionId, route, observer),
+      : async (name, args, executionId, route, observer) => {
+          try {
+            return await applyTool(ctx, name, args, executionId, route, observer);
+          } finally {
+            await keepTurnForComputerRetry(ctx, executionId);
+          }
+        },
+    searchTools: scripted ? undefined : (request) => searchRunTools(ctx, request),
     resolveModel: scripted
       ? undefined
       : (provider, modelId) =>
           resolveConnectedModel(run, provider, modelId, (values) => runSecrets.push(...values)),
+    onTranscript: (transcript) => {
+      state.reply.transcript = transcript;
+    },
     onToolCompleted: (completion) => {
       if (effects.restoredPending?.executionId === completion.executionId)
         effects.restoredPending = undefined;
@@ -365,7 +410,26 @@ function modelTurnRequest(
         {
           messageId: currentTurnMessage?.id,
           hasImages: Boolean(currentTurnImages?.length),
+          computerAvailable: turn.computer.computerAvailable,
+          resumeAnswerReplyContexts,
         },
       ),
   };
+}
+
+/**
+ * The computer failed to start, so setup runs the run again. Save the turn as it stood at this
+ * call, so the next attempt resumes here instead of asking the model for the whole turn again,
+ * whose new wording would repeat what earlier calls already did under new effect keys.
+ */
+async function keepTurnForComputerRetry(ctx: RunContext, executionId: string) {
+  const pending = ctx.state.effects.pendingTurnCheckpoints;
+  const capture = pending.get(executionId);
+  if (!capture || !ctx.computer.lazy.failed) return;
+  // Only the first call to see the failure saves the turn.
+  pending.clear();
+  await bestEffort(
+    "run.computer_failure_checkpoint",
+    saveTurnCheckpoint(ctx, capture(), snapshotReply(ctx.state.reply)),
+  );
 }

@@ -79,6 +79,7 @@ export function modelOutputLeavesInputRoom(
 /**
  * One model's own settings on a connection. Omitted fields follow the model card. Image input
  * and thinking apply only where the catalog cannot tell, since its answer is authoritative.
+ * `thinkingLevel` is the effort a thinking model runs at when no chat, bot or role picks one.
  */
 export const ModelSettingsSchema = z
   .object({
@@ -87,12 +88,27 @@ export const ModelSettingsSchema = z
     images: z.boolean().optional(),
     maxImagesPerPrompt: z.number().int().min(1).max(1000).optional(),
     reasoning: z.boolean().optional(),
+    thinkingLevel: ThinkingLevelSchema.optional(),
   })
   .refine((value) => modelOutputLeavesInputRoom(value.maxTokens, value.contextWindow), {
     message: "Maximum output tokens must leave room for input",
     path: ["maxTokens"],
   });
 export type ModelSettings = z.infer<typeof ModelSettingsSchema>;
+
+/**
+ * A model's own settings over what it does by default. A limit of its own drops the default
+ * limits when the two would not fit together.
+ */
+export function withModelDefaults(
+  defaults: ModelSettings | undefined,
+  settings: ModelSettings,
+): ModelSettings {
+  const merged = { ...defaults, ...settings };
+  if (modelOutputLeavesInputRoom(merged.maxTokens, merged.contextWindow)) return merged;
+  const { maxTokens: _maxTokens, contextWindow: _contextWindow, ...capabilities } = defaults ?? {};
+  return { ...capabilities, ...settings };
+}
 
 /** How many models on one connection may keep their own settings. */
 export const MAX_MODEL_SETTINGS_PER_CONNECTION = 200;
@@ -104,15 +120,18 @@ export const ModelSettingsSaveSchema = z.object({
 });
 export type ModelSettingsSave = z.infer<typeof ModelSettingsSaveSchema>;
 
-/** Wire protocol selected for one OpenAI-compatible connection. */
-export const ModelApiProtocolSchema = z.enum([
-  "chat-completions",
-  "responses",
-  "anthropic-messages",
-]);
+/** Wire protocols for compatible model connections, in the order shown in settings. */
+export const MODEL_API_PROTOCOLS = [
+  { key: "chat-completions", title: "Chat Completions" },
+  { key: "responses", title: "Responses" },
+  { key: "anthropic-messages", title: "Anthropic Messages" },
+] as const;
+
+export const ModelApiProtocolSchema = z.enum(MODEL_API_PROTOCOLS.map(({ key }) => key));
 export type ModelApiProtocol = z.infer<typeof ModelApiProtocolSchema>;
 
 export const ModelCredentialSchema = z.object({
+  preserveModelOrder: z.boolean().optional(),
   /** Computed space preference order; credentials themselves remain newest first. */
   preferenceRank: z.number().int().nonnegative().optional(),
   ...ModelContextLimitsSchema.shape,
@@ -130,6 +149,8 @@ export const ModelCredentialSchema = z.object({
   gatewayId: z.string().optional(),
   projectId: z.string().optional(),
   region: z.string().optional(),
+  /** Requests only reach endpoints that keep no prompts or replies. Absent means off. */
+  zeroDataRetention: z.boolean().optional(),
   modelId: z.string().optional(),
   reasoning: z.boolean().optional(),
   thinkingLevel: ThinkingLevelSchema.nullable().optional(),
@@ -143,8 +164,10 @@ export const ModelCredentialSchema = z.object({
   visionModelIds: z.array(z.string()).optional(),
   /** Settings saved for individual models on this connection. */
   modelSettings: z.record(z.string(), ModelSettingsSchema).optional(),
+  /** What each compatible model does where its own settings say nothing. */
+  modelDefaults: z.record(z.string(), ModelSettingsSchema).optional(),
   /** Stored secret kind. Absent when the secret could not be read. */
-  authKind: z.enum(["api_key", "oauth", "openai_compatible"]).optional(),
+  authKind: z.enum(["api_key", "oauth", "openai_compatible", "cli"]).optional(),
   /**
    * The subscription sign-in was rejected. The stored tokens are gone and the
    * owner has to sign in again. Model choices on this connection are kept.
@@ -188,14 +211,27 @@ export function modelChoiceListSchema<T extends z.ZodType<ModelBackupChoice>>(ch
       }
     });
 }
-export const ModelBackupListSchema = modelChoiceListSchema(ModelBackupChoiceSchema);
-
 export const OPENAI_COMPATIBLE_PROVIDER_ID = "openai-compatible";
 
 export const MAX_ENABLED_MODEL_IDS = 500;
 
 /** An existing connection's id, null for a new one, or omitted for the provider's newest. */
 export const ModelConnectionTargetSchema = Id.nullable().optional();
+
+/** Maximum number of affected bots and routines shown in a disconnect confirmation. */
+export const MAX_MODEL_DISCONNECT_NAMES = 3;
+/** What disconnecting one connection takes with it. */
+export const ModelDisconnectPreviewSchema = z.object({
+  /** It runs the main model, in the account's models or a Space's own. */
+  mainModel: z.boolean(),
+  /** It serves another choice: a backup, or another purpose's model. */
+  otherChoice: z.boolean(),
+  /** Names of the member's bots and active routines pinned to the provider, only on its last connection. */
+  usedBy: z.array(z.string()).max(MAX_MODEL_DISCONNECT_NAMES),
+  /** Total number of those provider pins, whether or not the preview can name them. */
+  usedByTotal: z.number().int().nonnegative(),
+});
+export type ModelDisconnectPreview = z.infer<typeof ModelDisconnectPreviewSchema>;
 
 export const MAX_MODEL_CONNECTION_LABEL = 80;
 export const ModelConnectionLabelSchema = z.string().trim().min(1).max(MAX_MODEL_CONNECTION_LABEL);
@@ -286,11 +322,15 @@ export const ModelConnectInputSchema = z
   .object({
     ...ModelContextLimitsSchema.shape,
     provider: z.string(),
+    /** True when connecting a personal host-local CLI provider (no API key or stored OAuth token). */
+    cli: z.literal(true).optional(),
     apiKey: z.string().optional(),
     accountId: z.string().optional(),
     gatewayId: z.string().optional(),
     projectId: z.string().optional(),
     region: z.string().optional(),
+    /** Omitted keeps the saved choice; false turns it off. */
+    zeroDataRetention: z.boolean().optional(),
     headers: ModelHeadersSchema.optional(),
     baseUrl: z.string().optional(),
     apiProtocol: ModelApiProtocolSchema.optional(),
@@ -347,6 +387,16 @@ export const ModelConnectInputSchema = z
       }
       return;
     }
+    if (value.cli === true) {
+      if (value.apiKey?.trim()) {
+        ctx.addIssue({
+          code: "custom",
+          message: "CLI connections use the CLI's own sign-in, not an API key",
+          path: ["apiKey"],
+        });
+      }
+      return;
+    }
     const apiKey = value.apiKey?.trim() ?? "";
     if (apiKey.length > 0 && apiKey.length < 8) {
       ctx.addIssue({
@@ -365,6 +415,23 @@ export const ModelConnectInputSchema = z
     }
   });
 export type ModelConnectInput = z.infer<typeof ModelConnectInputSchema>;
+
+export const ORGANIZATION_MODEL_API_KEY_MIN_LENGTH = 8;
+
+export const OrganizationModelConnectInputSchema = ModelConnectInputSchema.safeExtend({
+  apiKey: z.string().trim().min(ORGANIZATION_MODEL_API_KEY_MIN_LENGTH),
+  modelId: z.string().trim().min(1).max(512),
+  label: ModelConnectionLabelSchema,
+  credentialId: z.never().optional(),
+});
+
+export type OrganizationModelConnectInput = z.input<typeof OrganizationModelConnectInputSchema>;
+
+export function organizationModelProviders<
+  T extends { id: string; baseUrl?: string; auth?: string },
+>(providers: readonly T[]): T[] {
+  return providers.filter((provider) => !provider.baseUrl && provider.auth !== "cli");
+}
 
 export const ModelOAuthSignInModeSchema = z.enum(["device-code", "auth-url"]);
 export type ModelOAuthSignInMode = z.infer<typeof ModelOAuthSignInModeSchema>;
@@ -389,7 +456,16 @@ export const ModelOAuthBeginSchema = z.discriminatedUnion("mode", [
 export type ModelOAuthBegin = z.infer<typeof ModelOAuthBeginSchema>;
 
 /** A hosted OpenAI-compatible service offered by name. It always needs a key. */
-export const CompatibleEndpointPresetSchema = z.object({ name: z.string(), baseUrl: z.string() });
+export const CompatibleEndpointPresetSchema = z.object({
+  /** Stable id a deployment allowlist addresses this preset by. */
+  id: z.string().optional(),
+  name: z.string(),
+  baseUrl: z.string(),
+  /** The model list can be loaded before the connection has a key. */
+  publicModels: z.boolean().optional(),
+  /** The protocol a new connection to this service starts on. */
+  apiProtocol: ModelApiProtocolSchema.optional(),
+});
 export type CompatibleEndpointPreset = z.infer<typeof CompatibleEndpointPresetSchema>;
 
 export const ModelCatalogEntrySchema = z.object({
@@ -402,16 +478,27 @@ export const ModelCatalogEntrySchema = z.object({
   /** Available through the deployment without a personal credential. */
   managed: z.boolean().optional(),
   creditOfferingId: Id.optional(),
+  /** The included model's name, which the deployment may set apart from the catalog's. */
+  offeringLabel: z.string().optional(),
   provider: z.string(),
   providerName: z.string().optional(),
+  /** What a signed-in connection is called, by the plan people pay for. */
+  subscriptionName: z.string().optional(),
+  subscriptionNameId: z.string().optional(),
   id: z.string(),
   label: z.string(),
   billing: z.string(),
-  auth: z.enum(["api-key", "oauth", "both"]).optional(),
+  auth: z.enum(["api-key", "oauth", "both", "cli"]).optional(),
   oauthLabel: z.string().optional(),
   authHint: z.string().optional(),
   subscription: z.boolean().optional(),
   signIn: ModelOAuthSignInModeSchema.optional(),
+  /** A setting the provider makes the user turn on before its sign-in can work; shown before the sign-in starts. */
+  signInSetup: z
+    .object({ label: z.string(), url: z.string().url(), note: z.string().optional() })
+    .optional(),
+  /** Terminal command the user runs to sign in to a local CLI provider. */
+  cliSetup: z.object({ signInCommand: z.string() }).optional(),
   reasoning: z.boolean().optional(),
   thinkingLevels: z.array(ThinkingLevelSchema).optional(),
   /** Uncustomized capabilities for forms on other connections of the same provider. */
@@ -433,6 +520,8 @@ export const ModelCatalogEntrySchema = z.object({
   catalogProbe: z.boolean().optional(),
   /** Ids the provider needs besides a key; a connection cannot save without them. */
   routingFields: z.array(ModelRoutingFieldSchema).optional(),
+  /** A connection can limit requests to endpoints that keep no prompts or replies. */
+  dataRetentionControl: z.literal(true).optional(),
   /** Hosted services this connection type offers by name. */
   endpointPresets: z.array(CompatibleEndpointPresetSchema).optional(),
   /** Listed by the provider's live models list but not in the bundled catalog. */

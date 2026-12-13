@@ -31,6 +31,14 @@ readonly ENV_EXAMPLE=".env.images.example"
 readonly ENV_FILE=".env"
 readonly EGRESS_SCRIPT="restrict-computer-egress.sh"
 
+if [[ ${1:-} == --setup-link && $# == 1 ]]; then
+  setup_files=(-f "$COMPOSE_FILE")
+  if [[ -f "$OVERRIDE_FILE" ]]; then
+    setup_files+=(-f "$OVERRIDE_FILE")
+  fi
+  exec docker compose --env-file "$ENV_FILE" "${setup_files[@]}" exec -T api node dist/cli/first-account-link.js
+fi
+
 prepare_only=false
 skip_existing=false
 pull_never=false
@@ -60,7 +68,7 @@ for arg in "$@"; do
       offline=true
       ;;
     *)
-      echo "Usage: bash install-images.sh [--prepare-only] [--local] [--pull-never] [--offline]" >&2
+      echo "Usage: bash install-images.sh [--prepare-only] [--local] [--pull-never] [--offline] or bash install-images.sh --setup-link" >&2
       exit 2
       ;;
   esac
@@ -87,11 +95,6 @@ if [[ "$offline" == true ]]; then
 else
   command -v curl >/dev/null 2>&1 || fail "'curl' is required."
 fi
-
-for command_name in docker openssl; do
-  command -v "$command_name" >/dev/null 2>&1 || fail "'$command_name' is required."
-done
-docker compose version >/dev/null 2>&1 || fail "the Docker Compose plugin is required."
 
 # Optional proxy knobs from an existing .env (operators often set them there for
 # containers). Do not override values already present in the shell. Treat each
@@ -190,6 +193,17 @@ prepare_proxy_env() {
 }
 prepare_proxy_env
 
+if ! command -v docker >/dev/null 2>&1 && [[ "$offline" != true && "$(uname -s)" == Linux ]]; then
+  [[ "$(id -u)" == 0 ]] || fail "'docker' is required. Run this installer as root to install it automatically, or install Docker Engine first."
+  echo "Installing Docker Engine with Docker's official script (https://get.docker.com)..."
+  curl -fsSL https://get.docker.com | sh || fail "could not install Docker Engine; install it and rerun."
+fi
+
+for command_name in docker openssl; do
+  command -v "$command_name" >/dev/null 2>&1 || fail "'$command_name' is required."
+done
+docker compose version >/dev/null 2>&1 || fail "the Docker Compose plugin is required."
+
 curl_download() {
   local url="$1"
   local out="$2"
@@ -235,8 +249,28 @@ download() {
   temporary_file=""
 }
 
+updater_default_supported() {
+  local os security
+  [[ "$(uname -s)" == Linux ]] || return 1
+  [[ "$offline" != true && "$pull_never" != true ]] || return 1
+  [[ -z "${DOCKER_HOST:-}" ]] || return 1
+  [[ "$PWD" != *:* && "$PWD" != *[[:space:]]* ]] || return 1
+  if [[ "$prepare_only" != true ]]; then
+    [[ -S /var/run/docker.sock ]] || return 1
+    os=$(docker info --format '{{.OperatingSystem}}' 2>/dev/null) || return 1
+    [[ "$os" != *"Docker Desktop"* ]] || return 1
+    security=$(docker info --format '{{json .SecurityOptions}}' 2>/dev/null) || security=""
+    [[ "$security" != *rootless* ]] || return 1
+  fi
+  return 0
+}
+
 create_env() {
   local generated_encryption_key=false
+  local enable_updater=false
+  if updater_default_supported; then
+    enable_updater=true
+  fi
   umask 077
   temporary_file=$(mktemp "./${ENV_FILE}.tmp.XXXXXX")
 
@@ -260,6 +294,23 @@ create_env() {
         ;;
       "SANDBOX_SUPERVISOR_TOKEN="|"RAKAZO_UPDATER_TOKEN=")
         printf '%s=%s\n' "${line%%=*}" "$(openssl rand -hex 32)"
+        ;;
+      "# COMPOSE_PROFILES=updater")
+        if [[ "$enable_updater" == true ]]; then
+          printf 'COMPOSE_PROFILES=updater\n'
+        else
+          printf '%s\n' "$line"
+        fi
+        ;;
+      "# RAKAZO_DEPLOY_DIR=/srv/rakazo")
+        if [[ "$enable_updater" == true ]]; then
+          printf 'RAKAZO_DEPLOY_DIR=%s\n' "$PWD"
+          if [[ -n "$override_present" ]]; then
+            printf 'RAKAZO_COMPOSE_FILE=%s:%s\n' "$COMPOSE_FILE" "$OVERRIDE_FILE"
+          fi
+        else
+          printf '%s\n' "$line"
+        fi
         ;;
       *)
         printf '%s\n' "$line"
@@ -384,18 +435,13 @@ configure_computer_egress() {
 }
 
 remove_replaced_images() {
-  local ref repo id tag repos=" "
+  local ref origin origins=" "
   while IFS= read -r ref; do
-    repo="${ref%@*}"
-    [[ "${repo##*/}" != *:* ]] || repo="${repo%:*}"
-    repo="${repo#docker.io/}"
-    repos+="${repo#library/} "
+    origin=$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.source"}}' "$ref" 2>/dev/null) || continue
+    [[ -n "$origin" && "$origins" != *" ${origin} "* ]] || continue
+    origins+="${origin} "
+    docker image prune --force --filter "label=org.opencontainers.image.source=${origin}" >/dev/null 2>&1 || true
   done < <(docker compose --env-file "$ENV_FILE" "${compose_files[@]}" config --images 2>/dev/null)
-  [[ "$repos" != " " ]] || return 0
-  while read -r id repo tag; do
-    [[ "$tag" == "<none>" && "$repos" == *" ${repo} "* ]] || continue
-    docker image rm "$id" >/dev/null 2>&1 || true
-  done < <(docker image ls --no-trunc --format '{{.ID}} {{.Repository}} {{.Tag}}' 2>/dev/null)
 }
 
 for filename in "${required_files[@]}"; do

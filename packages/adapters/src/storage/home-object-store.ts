@@ -5,25 +5,29 @@ import path from "node:path";
 import type {
   AdapterContext,
   AgentHomeStore,
+  HomeExportOptions,
   ObjectStorage,
   PortableFile,
   WorkspaceExportLimits,
 } from "@rakazo/adapter-kit";
 import { retry } from "@rakazo/core";
-import type { ContentKeyRing, ContentLocation, DataKey, PrismaClient } from "@rakazo/db";
+import type { ContentKeyRing, ContentLocation, DataKey, HeldLease, PrismaClient } from "@rakazo/db";
 import {
+  assertLeaseHeld,
   ContentDecryptionError,
   ciphertextKeyId,
   contentEncryptionOf,
   decryptText,
   encryptText,
+  LeaseLostError,
   openArtifact,
   runAsSystem,
   sealArtifact,
 } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+import { bestEffort, getLogger } from "@rakazo/logging";
 import { sandboxKindCapabilities } from "../computers/sandbox/sandbox-kind-capabilities.js";
 import { createObjectStorage } from "./create-object-storage.js";
+import { createRemoteDiskProvider } from "./create-remote-disk.js";
 import { LocalAgentHomeStore, newRevision } from "./home.js";
 import type { HomeArchiveLimits } from "./home-archive.js";
 import {
@@ -32,6 +36,15 @@ import {
   packHome,
   unpackHome,
 } from "./home-archive.js";
+import { PrismaRemoteDiskHomeRecords, RemoteDiskAgentHomeStore } from "./home-remote-disk.js";
+import type { HomeVersion, HomeVersions } from "./home-versions.js";
+import {
+  HomeVersionNotFoundError,
+  loadHomeVersions,
+  pruneHomeVersions,
+  recordHomeVersion,
+  restoreHomeVersion,
+} from "./home-versions.js";
 import { workspaceSaveLimits } from "./workspace-save-policy.js";
 
 const HOMES_PREFIX = "homes/";
@@ -56,16 +69,37 @@ export interface StoredHome {
   key: DataKey;
 }
 
+type MountedHomeCheckpoint = { lease: HeldLease; at: Date; screenGeneration: number };
+type HomePublication = {
+  writeProposal: () => Promise<string>;
+  checkpoint?: MountedHomeCheckpoint;
+};
+
 /** The database side of stored homes: one row per home, deleted with its computer. */
 export interface AgentHomeRecords {
   /** Undefined until the home is first saved, or when it has no computer. */
   load(homeKey: string): Promise<StoredHome | undefined>;
   /** Creates the storage id and data key on first save. Undefined when there is no computer. */
   create(homeKey: string): Promise<StoredHome | undefined>;
-  /** Moves the current revision from `from` to `to`; false when another save got there first. */
-  advance(homeKey: string, storageId: string, from: string | null, to: string): Promise<boolean>;
-  /** The current revision of each storage id that still belongs to a home. */
-  revisions(storageIds: readonly string[]): Promise<Map<string, string | null>>;
+  /**
+   * Moves the current revision from `from` to `to` and keeps `to` as a version; false when another
+   * save got there first.
+   */
+  advance(
+    homeKey: string,
+    storageId: string,
+    from: string | null,
+    to: string,
+    publication?: HomePublication,
+  ): Promise<boolean>;
+  /** Forgets the versions no longer kept and returns their revisions, never the current one. */
+  prune(homeKey: string, storageId: string, now: Date): Promise<string[]>;
+  /** The kept versions, current included. Undefined when the home is not stored. */
+  versions(homeKey: string): Promise<HomeVersions | undefined>;
+  /** Makes a kept version current, keeping the one it replaces. */
+  restore(homeKey: string, storageId: string, revision: string): Promise<void>;
+  /** The current and kept revisions of each storage id that still belongs to a home. */
+  revisions(storageIds: readonly string[]): Promise<Map<string, Set<string>>>;
   /** The computer kind of each home that still has a computer. */
   kinds(homeKeys: readonly string[]): Promise<Map<string, string>>;
 }
@@ -89,9 +123,10 @@ export class HomeSaveConflictError extends Error {
  *
  * Each save packs the home into one archive, seals it with the home's data key (64 KiB
  * AES-256-GCM segments bound to the storage id and revision), and uploads it as
- * `homes/<storage id>/<revision>`. The database then moves the home to that revision and the
- * previous object is deleted. Reads first bring the cache up to the stored revision, so a cache
- * that was removed, or that another host replaced, is downloaded again.
+ * `homes/<storage id>/<revision>`. The database then moves the home to that revision. A few earlier
+ * revisions, spread over recent days (`keptHomeRevisions`), stay restorable; the rest are deleted.
+ * Reads first bring the cache up to the stored revision, so a cache that was removed, or that
+ * another host replaced, is downloaded again.
  *
  * Docker computers keep mounting the cached directory (this extends `LocalAgentHomeStore`);
  * their checkpoints upload it. Remote computers' saves upload straight from their staged files,
@@ -129,7 +164,7 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
   override async *exportHome(
     botId: string,
     context: AdapterContext,
-    options?: { directory?: string; skipHidden?: boolean },
+    options?: HomeExportOptions,
   ): AsyncGenerator<PortableFile> {
     const done = this.startReading(botId);
     try {
@@ -230,13 +265,14 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
    * the cache is missing or older than the stored revision, so a stale or empty copy never
    * replaces a newer one, even if another host saves while this one packs.
    */
-  override async revise(botId: string): Promise<string> {
+  override async revise(botId: string, checkpoint?: MountedHomeCheckpoint): Promise<string> {
     return this.withBotWrite(botId, async () => {
-      const { stored, local } = await this.loadCacheRevision(botId);
+      checkpoint?.lease.signal.throwIfAborted();
+      const { stored, local } = await this.loadCacheRevision(botId, checkpoint);
       const base = stored?.revision ?? null;
       if (base && (local !== base || !(await this.hasCache(botId))))
         throw new StaleHomeCacheError();
-      return (await this.upload(botId, { base })).revision;
+      return (await this.upload(botId, { base, checkpoint })).revision;
     });
   }
 
@@ -329,7 +365,7 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
    * cause hydration to replace it. Keeping the proposal after success also avoids a late
    * database reply overwriting a newer save's marker in another process.
    */
-  private async loadCacheRevision(botId: string) {
+  private async loadCacheRevision(botId: string, checkpoint?: MountedHomeCheckpoint) {
     // Read in this order: a newly stored revision must see the proposal published before
     // its UPDATE, even when another process saves while the database read is in flight.
     const stored = await this.records.load(botId);
@@ -362,7 +398,7 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
       return { stored, local: pending.revision, fromStorage };
     // Still at the base: save the latest local bytes with the usual compare-and-swap.
     // Never republish the old upload: it may have been swept during the outage.
-    const { revision } = await this.upload(botId, { base: stored.revision });
+    const { revision } = await this.upload(botId, { base: stored.revision, checkpoint });
     return { stored: { ...stored, revision }, local: revision, fromStorage };
   }
 
@@ -400,7 +436,12 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
    */
   private async upload(
     botId: string,
-    options: { base?: string | null; verify?: boolean; source?: string } = {},
+    options: {
+      base?: string | null;
+      verify?: boolean;
+      source?: string;
+      checkpoint?: MountedHomeCheckpoint;
+    } = {},
   ): Promise<{ revision: string }> {
     const stored = await this.records.create(botId);
     if (!stored) throw new Error("Agent home has no computer");
@@ -410,51 +451,96 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
     const digest = createHash("sha256");
     const home = options.source ?? this.pathFor(botId);
     await mkdir(home, { recursive: true });
+    const signal = options.checkpoint?.lease.signal;
+    const discard = () => this.storage.delete([key]).catch(() => undefined);
+    signal?.throwIfAborted();
     await this.storage.put(
       key,
       sealArtifact(
         stored.key,
         sealedId(stored.storageId, revision),
-        tap(packHome(home, this.limits, this.saveLimits), digest),
+        tap(packHome(home, this.limits, this.saveLimits), digest, signal),
       ),
     );
-    const discard = () => this.storage.delete([key]).catch(() => undefined);
+    if (signal?.aborted) {
+      await discard();
+      signal.throwIfAborted();
+    }
     if (options.verify)
       await this.verify(stored, revision, digest.digest("hex")).catch(async (error) => {
         await discard();
         throw error;
       });
-    // Publish the proposal atomically before the UPDATE. The API and worker share this
-    // marker, so either can recover a lost reply without replacing the mounted directory.
-    const previous = !options.source ? await this.localRevision(botId) : undefined;
     const proposal = JSON.stringify({ version: 1, storageId: stored.storageId, base, revision });
-    if (!options.source) await super.writeRevision(botId, proposal);
     // Only a confirmed refusal discards the upload. An error may hide a committed update, so
     // that object is left for the sweep, which keeps whatever revision the home points at.
     const advanced = await this.records
-      .advance(botId, stored.storageId, base, revision)
+      .advance(
+        botId,
+        stored.storageId,
+        base,
+        revision,
+        options.source
+          ? undefined
+          : {
+              writeProposal: () => super.writeRevision(botId, proposal),
+              checkpoint: options.checkpoint,
+            },
+      )
       .catch(async (error: unknown) => {
+        if (error instanceof LeaseLostError) {
+          await discard();
+          throw error;
+        }
         const current = await this.records.load(botId).catch(() => undefined);
         if (current?.storageId === stored.storageId && current.revision === revision) return true;
         throw error;
       });
     if (!advanced) {
-      if (!options.source && (await this.localRevision(botId)) === proposal) {
-        // A confirmed refusal is an ordinary stale cache again. A previous proposal
-        // matching the base was confirmed by the pre-save read; otherwise it still
-        // represents an uncertain save and must keep protecting the live files.
-        const confirmed = previous?.startsWith("{") && JSON.parse(previous).revision === base;
-        if (confirmed) await this.markDownloaded(botId);
-        await super.writeRevision(botId, (confirmed ? base : previous) ?? "");
-      }
       await discard();
       throw new HomeSaveConflictError();
     }
-    if (base)
-      await this.storage
-        .delete([objectKey(stored.storageId, base)])
-        .catch((error) => getLogger().error("previous home revision removal failed", error));
+    await bestEffort("home version pruning", this.pruneVersions(botId, stored.storageId));
     return { revision };
+  }
+
+  /** The sweep removes any object whose deletion fails here, since no version row keeps it. */
+  private async pruneVersions(botId: string, storageId: string) {
+    const dropped = await this.records.prune(botId, storageId, new Date());
+    if (dropped.length)
+      await this.storage.delete(dropped.map((revision) => objectKey(storageId, revision)));
+  }
+
+  /** Earlier versions of the home that can be restored, newest first. */
+  async earlierVersions(botId: string): Promise<HomeVersion[]> {
+    const listed = await this.records.versions(botId);
+    if (!listed) return [];
+    const present = await this.storedRevisions(listed.storageId);
+    return listed.versions
+      .filter((version) => version.revision !== listed.current && present.has(version.revision))
+      .sort((a, b) => b.savedAt.getTime() - a.savedAt.getTime());
+  }
+
+  /**
+   * Makes an earlier version current. Only a computer that is not running qualifies, and its next
+   * start restores it; a cached copy here is downloaded again when next read.
+   */
+  async restoreVersion(botId: string, revision: string): Promise<void> {
+    const listed = await this.records.versions(botId);
+    if (
+      !listed?.versions.some((version) => version.revision === revision) ||
+      !(await this.storedRevisions(listed.storageId)).has(revision)
+    )
+      throw new HomeVersionNotFoundError();
+    await this.records.restore(botId, listed.storageId, revision);
+  }
+
+  private async storedRevisions(storageId: string) {
+    const prefix = `${HOMES_PREFIX}${storageId}/`;
+    const present = new Set<string>();
+    for await (const object of this.storage.list(prefix))
+      present.add(object.key.slice(prefix.length));
+    return present;
   }
 
   /** Decrypted archive bytes of one revision; any tampering fails authentication. */
@@ -472,7 +558,8 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
 
   /**
    * Deletes objects whose home no longer exists (its computer, bot, space or account was
-   * deleted, which also deleted its key) and revisions a crashed save left behind. Assumes the
+   * deleted, which also deleted its key), and revisions neither current nor kept as a version
+   * (a crashed save's, or one whose pruning failed to delete it). Assumes the
    * bucket prefix belongs to this deployment alone; deletes nothing when the database knows
    * none of the stored homes.
    */
@@ -483,10 +570,10 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
       if (!storageId || !revision || extra !== undefined) continue;
       found.set(storageId, [...(found.get(storageId) ?? []), { ...object, revision }]);
     }
-    const current = await this.records.revisions([...found.keys()]);
+    const kept = await this.records.revisions([...found.keys()]);
     // A database that knows none of the stored homes is more likely the wrong database (or
     // one this process cannot read) than one whose every home was deleted.
-    if (found.size > 0 && current.size === 0) {
+    if (found.size > 0 && kept.size === 0) {
       getLogger().warn("home.storage.sweep_skipped", { "home.objects.unknown": found.size });
       return 0;
     }
@@ -494,8 +581,8 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
       objects
         .filter(
           (object) =>
-            !current.has(storageId) ||
-            (object.revision !== current.get(storageId) &&
+            !kept.has(storageId) ||
+            (!kept.get(storageId)?.has(object.revision) &&
               now - object.lastModified.getTime() > STALE_REVISION_MS),
         )
         .map((object) => object.key),
@@ -519,20 +606,20 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
   }
 
   /**
-   * Uploads a home that exists only on local disk, downloads it again and checks it decrypts to
-   * the same archive, and only then records it as stored. Homes already stored were verified
-   * this way (or saved by a running computer), so a rerun after an interruption skips them.
-   * Local files are never deleted.
+   * Uploads a local home and verifies the archive before recording the new revision. Skip homes
+   * already stored unless the deployment is switching from local mode, where the disk copy is
+   * authoritative.
    */
   async migrateLocal(
     botId: string,
-    { dryRun = false }: { dryRun?: boolean } = {},
+    { dryRun = false, replaceStored = false } = {},
   ): Promise<"uploaded" | "would-upload" | "stored" | "no-computer"> {
     return this.withBotWrite(botId, async () => {
-      if ((await this.records.load(botId))?.revision) return "stored";
+      const base = (await this.records.load(botId))?.revision ?? null;
+      if (base && !replaceStored) return "stored";
       if (dryRun) return "would-upload";
       if (!(await this.records.create(botId))) return "no-computer";
-      await this.upload(botId, { base: null, verify: true });
+      await this.upload(botId, { base, verify: true });
       return "uploaded";
     });
   }
@@ -548,7 +635,10 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
 /** Data keys live on the home's computer row, wrapped by the space's content key. */
 export class PrismaAgentHomeRecords implements AgentHomeRecords {
   constructor(
-    private readonly prisma: Pick<PrismaClient, "computer">,
+    private readonly prisma: Pick<
+      PrismaClient,
+      "computer" | "computerHomeVersion" | "$transaction"
+    >,
     private readonly ring: Pick<ContentKeyRing, "current" | "byId">,
   ) {}
 
@@ -563,6 +653,7 @@ export class PrismaAgentHomeRecords implements AgentHomeRecords {
           homeStorageId: true,
           homeStorageKey: true,
           homeStorageRevision: true,
+          homeRevisionAt: true,
           updatedAt: true,
         },
       }),
@@ -573,28 +664,42 @@ export class PrismaAgentHomeRecords implements AgentHomeRecords {
    * Lifecycle claims (booting, suspending) fence on the computer's updatedAt, so recording where
    * a home is stored must leave it unchanged. Writing it back would race a claim landing between
    * the read and the write, so the write also requires the value it read and retries if a claim
-   * moved it.
+   * moved it. `alsoWrite` commits with the update or not at all. Resolves to the row as it was
+   * before the write, or undefined when nothing matched.
    */
   private async updateKeepingClaim(
     reason: string,
     homeKey: string,
     where: Record<string, unknown>,
     data: Record<string, unknown>,
+    alsoWrite?: (
+      tx: Pick<PrismaClient, "computerHomeVersion">,
+      row: { id: string; homeRevisionAt: Date | null; updatedAt: Date },
+    ) => Promise<unknown>,
+    lease?: HeldLease,
   ) {
     for (let attempt = 0; attempt < 5; attempt++) {
       const row = await this.row(homeKey);
-      if (!row) return false;
-      const { count } = await runAsSystem(reason, () =>
-        this.prisma.computer.updateMany({
-          where: { ...where, id: row.id, updatedAt: row.updatedAt },
-          data: { ...data, updatedAt: row.updatedAt },
+      if (!row) return undefined;
+      const updated = await runAsSystem(reason, () =>
+        this.prisma.$transaction(async (tx) => {
+          if (lease) {
+            lease.signal.throwIfAborted();
+            await assertLeaseHeld(tx, lease);
+          }
+          const { count } = await tx.computer.updateMany({
+            where: { ...where, id: row.id, updatedAt: row.updatedAt },
+            data: { ...data, updatedAt: row.updatedAt },
+          });
+          if (count === 1) await alsoWrite?.(tx, row);
+          return count === 1;
         }),
       );
-      if (count === 1) return true;
+      if (updated) return row;
       const current = await this.row(homeKey);
-      if (!current || current.updatedAt.getTime() === row.updatedAt.getTime()) return false;
+      if (!current || current.updatedAt.getTime() === row.updatedAt.getTime()) return undefined;
     }
-    return false;
+    return undefined;
   }
 
   async load(homeKey: string): Promise<StoredHome | undefined> {
@@ -632,13 +737,48 @@ export class PrismaAgentHomeRecords implements AgentHomeRecords {
     return this.load(homeKey);
   }
 
-  async advance(homeKey: string, storageId: string, from: string | null, to: string) {
-    return this.updateKeepingClaim(
+  async advance(
+    homeKey: string,
+    storageId: string,
+    from: string | null,
+    to: string,
+    publication?: HomePublication,
+  ) {
+    const checkpoint = publication?.checkpoint;
+    const row = await this.updateKeepingClaim(
       "record an agent home's saved revision",
       homeKey,
-      { homeStorageId: storageId, homeStorageRevision: from },
-      { homeStorageRevision: to },
+      {
+        homeStorageId: storageId,
+        homeStorageRevision: from,
+        ...(checkpoint && { state: "running", screenGeneration: checkpoint.screenGeneration }),
+      },
+      {
+        homeStorageRevision: to,
+        ...(checkpoint && { homeRevision: to, homeRevisionAt: checkpoint.at }),
+      },
+      async (tx, before) => {
+        await recordHomeVersion(tx, before, storageId, from, to);
+        checkpoint?.lease.signal.throwIfAborted();
+        // The successful CAS holds the row lock until commit. A losing save never touches
+        // the marker, and a lost commit reply still leaves a recoverable proposal.
+        await publication?.writeProposal();
+      },
+      checkpoint?.lease,
     );
+    return row !== undefined;
+  }
+
+  prune(homeKey: string, storageId: string, now: Date) {
+    return pruneHomeVersions(this.prisma, homeKey, storageId, now);
+  }
+
+  versions(homeKey: string) {
+    return loadHomeVersions(this.prisma, homeKey);
+  }
+
+  restore(homeKey: string, storageId: string, revision: string) {
+    return restoreHomeVersion(this.prisma, homeKey, storageId, revision);
   }
 
   async kinds(homeKeys: readonly string[]) {
@@ -656,18 +796,31 @@ export class PrismaAgentHomeRecords implements AgentHomeRecords {
   }
 
   async revisions(storageIds: readonly string[]) {
-    const current = new Map<string, string | null>();
+    const kept = new Map<string, Set<string>>();
     for (let start = 0; start < storageIds.length; start += 1000) {
+      const batch = storageIds.slice(start, start + 1000);
       const rows = await runAsSystem("find which stored agent homes still exist", () =>
         this.prisma.computer.findMany({
-          where: { homeStorageId: { in: storageIds.slice(start, start + 1000) } },
-          select: { homeStorageId: true, homeStorageRevision: true },
+          where: { homeStorageId: { in: batch } },
+          select: {
+            homeStorageId: true,
+            homeStorageRevision: true,
+            homeVersions: {
+              where: { storageId: { in: batch } },
+              select: { storageId: true, revision: true },
+            },
+          },
         }),
       );
-      for (const row of rows)
-        if (row.homeStorageId) current.set(row.homeStorageId, row.homeStorageRevision);
+      for (const row of rows) {
+        if (!row.homeStorageId) continue;
+        const revisions = new Set(row.homeStorageRevision ? [row.homeStorageRevision] : []);
+        for (const version of row.homeVersions)
+          if (version.storageId === row.homeStorageId) revisions.add(version.revision);
+        kept.set(row.homeStorageId, revisions);
+      }
     }
-    return current;
+    return kept;
   }
 
   /** A wrapped key copied to another computer row, or another space, fails to unwrap. */
@@ -692,8 +845,20 @@ export class PrismaAgentHomeRecords implements AgentHomeRecords {
 }
 
 /**
- * The home store for this deployment: object storage when `OBJECT_STORAGE_BUCKET` is set,
- * otherwise homes stay on local disk under `DATA_DIR`, exactly as before.
+ * Where homes live: `HOME_STORAGE=local` keeps them under `DATA_DIR` even when object storage is
+ * configured for files; `object` (the default) stores them in object storage when it is set.
+ */
+export function homeStorageMode(env: NodeJS.ProcessEnv = process.env): "local" | "object" {
+  const mode = env.HOME_STORAGE?.trim().toLowerCase() || "object";
+  if (mode !== "local" && mode !== "object")
+    throw new Error('HOME_STORAGE must be "local" or "object"');
+  return mode;
+}
+
+/**
+ * The home store for this deployment: remote POSIX disk when `REMOTE_DISK_PROVIDER` is configured
+ * (and `HOME_STORAGE` is not `local`), object storage when `OBJECT_STORAGE_BUCKET` is set and
+ * `HOME_STORAGE` is not `local`, otherwise homes stay on local disk under `DATA_DIR`.
  */
 export function createAgentHomeStore(
   dataDir: string,
@@ -702,44 +867,92 @@ export function createAgentHomeStore(
   /** Read once at startup; defaults to the environment's `WORKSPACE_SAVE_MAX_GB`. */
   saveLimits: WorkspaceExportLimits = workspaceSaveLimits(env),
 ): LocalAgentHomeStore {
-  const storage = createObjectStorage(env);
-  if (!storage) return new LocalAgentHomeStore(dataDir, saveLimits);
-  const ring = contentEncryptionOf(prisma)?.ring;
-  if (!ring) throw new Error("Storing homes in object storage needs content encryption keys");
-  return new ObjectAgentHomeStore(
+  const localOnly = homeStorageMode(env) === "local";
+  const storage = localOnly ? undefined : createObjectStorage(env);
+  let base: LocalAgentHomeStore;
+  if (!storage) {
+    base = new LocalAgentHomeStore(dataDir, saveLimits);
+  } else {
+    const ring = contentEncryptionOf(prisma)?.ring;
+    if (!ring) throw new Error("Storing homes in object storage needs content encryption keys");
+    base = new ObjectAgentHomeStore(
+      dataDir,
+      storage,
+      new PrismaAgentHomeRecords(prisma, ring),
+      DEFAULT_HOME_ARCHIVE_LIMITS,
+      saveLimits,
+    );
+  }
+  const remoteDisk = localOnly ? undefined : createRemoteDiskProvider(env);
+  if (!remoteDisk) return base;
+  return new RemoteDiskAgentHomeStore(
     dataDir,
-    storage,
-    new PrismaAgentHomeRecords(prisma, ring),
-    DEFAULT_HOME_ARCHIVE_LIMITS,
+    remoteDisk,
+    new PrismaRemoteDiskHomeRecords(prisma),
+    base,
     saveLimits,
   );
 }
 
+/** Returns the deployment's `ObjectAgentHomeStore`, including when wrapped by remote disks. */
+export function unwrapObjectAgentHomeStore(home: AgentHomeStore): ObjectAgentHomeStore | undefined {
+  if (home instanceof ObjectAgentHomeStore) return home;
+  if (
+    home instanceof RemoteDiskAgentHomeStore &&
+    home.migrationSource instanceof ObjectAgentHomeStore
+  ) {
+    return home.migrationSource;
+  }
+  return undefined;
+}
+
 /**
  * Home cleanup for the worker's reconciler: staging left by killed processes and idle cached
- * copies every ten minutes, and unowned objects hourly when homes are in object storage.
+ * copies every ten minutes, and unowned objects or remote disks hourly.
  */
 export function homeStorageSweeper(home: AgentHomeStore): (() => Promise<void>) | undefined {
   if (!(home instanceof LocalAgentHomeStore)) return undefined;
+  const objectStore = unwrapObjectAgentHomeStore(home);
   let lastCache: number | undefined;
+  let lastDisks: number | undefined;
   let lastObjects: number | undefined;
   return async () => {
     const now = Date.now();
     if (lastCache === undefined || now - lastCache >= CACHE_SWEEP_INTERVAL_MS) {
       lastCache = now;
       const staging = await home.removeStaleStaging(now);
-      const cached = home instanceof ObjectAgentHomeStore ? await home.evictIdleCaches(now) : 0;
+      const cached = objectStore ? await objectStore.evictIdleCaches(now) : 0;
       if (staging || cached)
         getLogger().info("home.cache.swept", {
           "home.staging.removed": staging,
           "home.cache.evicted": cached,
         });
     }
-    if (!(home instanceof ObjectAgentHomeStore)) return;
-    if (lastObjects !== undefined && now - lastObjects < SWEEP_INTERVAL_MS) return;
-    lastObjects = now;
-    const removed = await home.sweep(now);
-    if (removed) getLogger().info("home.storage.swept", { "home.objects.removed": removed });
+    let firstError: unknown;
+    if (
+      home instanceof RemoteDiskAgentHomeStore &&
+      (lastDisks === undefined || now - lastDisks >= SWEEP_INTERVAL_MS)
+    ) {
+      try {
+        const removedDisks = await home.sweep(now);
+        lastDisks = now;
+        if (removedDisks)
+          getLogger().info("home.storage.swept", { "home.disks.removed": removedDisks });
+      } catch (error) {
+        firstError = error;
+      }
+    }
+    if (objectStore && (lastObjects === undefined || now - lastObjects >= SWEEP_INTERVAL_MS)) {
+      try {
+        const removedObjects = await objectStore.sweep(now);
+        lastObjects = now;
+        if (removedObjects)
+          getLogger().info("home.storage.swept", { "home.objects.removed": removedObjects });
+      } catch (error) {
+        firstError ??= error;
+      }
+    }
+    if (firstError !== undefined) throw firstError;
   };
 }
 
@@ -756,8 +969,13 @@ function keyLocation(computerId: string, storageId: string): ContentLocation {
   return { table: "computers", column: "homeStorageKey", rowId: computerId, owner: storageId };
 }
 
-async function* tap<T extends Uint8Array>(source: AsyncIterable<T>, hash: Hash): AsyncGenerator<T> {
+async function* tap<T extends Uint8Array>(
+  source: AsyncIterable<T>,
+  hash: Hash,
+  signal?: AbortSignal,
+): AsyncGenerator<T> {
   for await (const chunk of source) {
+    signal?.throwIfAborted();
     hash.update(chunk);
     yield chunk;
   }

@@ -34,6 +34,22 @@ export function anySignal(signals: AbortSignal[]): AbortSignal {
   return controller.signal;
 }
 
+/** A cancellation, whichever realm or class threw it. */
+export function isAbortError(error: unknown): boolean {
+  return errorName(error) === "AbortError";
+}
+
+/** A deadline that ran out, such as an `AbortSignal.timeout` firing. */
+export function isTimeoutError(error: unknown): boolean {
+  return errorName(error) === "TimeoutError";
+}
+
+function errorName(error: unknown): unknown {
+  return typeof error === "object" && error !== null
+    ? (error as { name?: unknown }).name
+    : undefined;
+}
+
 /**
  * A signal that aborts with a `TimeoutError` after `ms`, or with `parent`'s reason when that aborts
  * first. Nothing to dispose; {@link requestDeadline} is the one with its own message.
@@ -49,9 +65,10 @@ export function deadlineSignal(ms: number, parent?: AbortSignal): AbortSignal {
  */
 export function withAbort<T>(
   promise: Promise<T>,
-  signal: AbortSignal,
+  signal: AbortSignal | undefined,
   abortedMessage = "Request aborted.",
 ): Promise<T> {
+  if (!signal) return promise;
   const reason = () => signal.reason ?? new Error(abortedMessage);
   if (signal.aborted) {
     promise.catch(() => undefined);
@@ -77,7 +94,11 @@ export function withAbort<T>(
  * A signal that aborts with `message` after `timeoutMs`, or with `parent`'s reason when that
  * aborts first. Dispose once the request settles.
  */
-export function requestDeadline(timeoutMs: number, message: string, parent?: AbortSignal) {
+export function requestDeadline(
+  timeoutMs: number,
+  message: string,
+  parent?: AbortSignal,
+): { signal: AbortSignal; dispose: () => void } {
   const controller = new AbortController();
   const abortFromParent = () => controller.abort(parent?.reason);
   if (parent?.aborted) abortFromParent();
@@ -90,4 +111,34 @@ export function requestDeadline(timeoutMs: number, message: string, parent?: Abo
       parent?.removeEventListener("abort", abortFromParent);
     },
   };
+}
+
+/**
+ * `fn` over each item with at most `limit` calls running at once, resolving to the results in
+ * the items' order. The first rejection rejects the whole call and starts no further items; calls
+ * already running are left to settle.
+ */
+export async function mapConcurrent<T, R>(
+  items: readonly T[],
+  limit: number,
+  fn: (item: T, index: number) => Promise<R>,
+): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let next = 0;
+  let failed = false;
+  const worker = async () => {
+    while (!failed && next < items.length) {
+      const index = next;
+      next += 1;
+      try {
+        results[index] = await fn(items[index]!, index);
+      } catch (error) {
+        failed = true;
+        throw error;
+      }
+    }
+  };
+  const workers = Math.max(1, Math.min(Math.floor(limit), items.length));
+  await Promise.all(Array.from({ length: workers }, worker));
+  return results;
 }

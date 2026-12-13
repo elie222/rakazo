@@ -1,46 +1,101 @@
 import type { Messages } from "@lingui/core";
 import { i18n } from "@lingui/core";
+import { compileMessage } from "@lingui/message-utils/compileMessage";
+import { messages as ar } from "@rakazo/i18n/locales/ar/messages.po";
 import { messages as de } from "@rakazo/i18n/locales/de/messages.po";
 import { messages as en } from "@rakazo/i18n/locales/en/messages.po";
 import { messages as es } from "@rakazo/i18n/locales/es/messages.po";
 import { messages as fr } from "@rakazo/i18n/locales/fr/messages.po";
 import { messages as he } from "@rakazo/i18n/locales/he/messages.po";
 import { messages as hi } from "@rakazo/i18n/locales/hi/messages.po";
+import { messages as id } from "@rakazo/i18n/locales/id/messages.po";
+import { messages as it } from "@rakazo/i18n/locales/it/messages.po";
 import { messages as ja } from "@rakazo/i18n/locales/ja/messages.po";
 import { messages as ko } from "@rakazo/i18n/locales/ko/messages.po";
 import { messages as nl } from "@rakazo/i18n/locales/nl/messages.po";
 import { messages as pl } from "@rakazo/i18n/locales/pl/messages.po";
 import { messages as ptBR } from "@rakazo/i18n/locales/pt-BR/messages.po";
 import { messages as ru } from "@rakazo/i18n/locales/ru/messages.po";
+import { messages as th } from "@rakazo/i18n/locales/th/messages.po";
 import { messages as tr } from "@rakazo/i18n/locales/tr/messages.po";
+import { messages as uk } from "@rakazo/i18n/locales/uk/messages.po";
+import { messages as vi } from "@rakazo/i18n/locales/vi/messages.po";
 import { messages as zhCN } from "@rakazo/i18n/locales/zh-CN/messages.po";
 import { messages as zhTW } from "@rakazo/i18n/locales/zh-TW/messages.po";
+import { bestEffort } from "@rakazo/logging/best-effort";
 import { useSyncExternalStore } from "react";
 import { installPluralRules } from "./plural-rules";
 import type { UiLocale } from "./ui-locale";
 import { htmlLangForLocale, resolveUiLocale, UI_LOCALE_STORAGE_KEY } from "./ui-locale";
 
-const catalogs: Record<UiLocale, Messages> = {
-  en,
-  "zh-CN": zhCN,
-  "zh-TW": zhTW,
-  ru,
-  de,
-  nl,
-  ja,
-  es,
-  pl,
-  fr,
-  he,
-  hi,
-  ko,
-  "pt-BR": ptBR,
-  tr,
-};
+const loadedCatalogs = new Set<UiLocale>(["en"]);
+
+/**
+ * Resolve each non-English catalog inside a branch so Metro's inlineRequires defers evaluating
+ * unused locale modules and Lingui only loads the active language on cold start.
+ */
+function catalogFor(locale: UiLocale): Messages {
+  switch (locale) {
+    case "ar":
+      return ar;
+    case "de":
+      return de;
+    case "es":
+      return es;
+    case "fr":
+      return fr;
+    case "he":
+      return he;
+    case "hi":
+      return hi;
+    case "id":
+      return id;
+    case "it":
+      return it;
+    case "ja":
+      return ja;
+    case "ko":
+      return ko;
+    case "nl":
+      return nl;
+    case "pl":
+      return pl;
+    case "pt-BR":
+      return ptBR;
+    case "ru":
+      return ru;
+    case "th":
+      return th;
+    case "tr":
+      return tr;
+    case "uk":
+      return uk;
+    case "vi":
+      return vi;
+    case "zh-CN":
+      return zhCN;
+    case "zh-TW":
+      return zhTW;
+    case "en":
+      return en;
+  }
+}
+
+function ensureCatalogLoaded(locale: UiLocale): void {
+  if (loadedCatalogs.has(locale)) return;
+  i18n.load(locale, catalogFor(locale));
+  loadedCatalogs.add(locale);
+}
 
 installPluralRules();
-i18n.load(catalogs);
+// Lingui compiles messages at runtime only outside production. Release builds need it too: a
+// string the catalogs do not list yet falls back to its English source, which would otherwise show
+// its placeholders ("{used} of {limit} used") instead of the values.
+i18n.setMessagesCompiler(compileMessage);
+i18n.load("en", en);
 i18n.activate("en");
+
+export { i18n };
 
 let activeLocale: UiLocale = "en";
 const listeners = new Set<() => void>();
@@ -60,8 +115,56 @@ export function getActiveUiLocale(): UiLocale {
   return activeLocale;
 }
 
+type DeviceDateFormat = { region: string | null; hourCycle: "h12" | "h23" | null };
+
+const NO_DEVICE_DATE_FORMAT: DeviceDateFormat = { region: null, hourCycle: null };
+let deviceDateFormat = NO_DEVICE_DATE_FORMAT;
+
+/**
+ * The locale dates, times and numbers are formatted in: the app language written the way the
+ * phone's region writes it, on the phone's 12- or 24-hour clock (`en-GB-u-hc-h23`).
+ */
 export function dateLocaleForUi(locale: UiLocale = activeLocale): string {
-  return locale === "en" ? "en-US" : htmlLangForLocale(locale);
+  const language = htmlLangForLocale(locale);
+  const { region, hourCycle } = deviceDateFormat;
+  // A language that names its own region (zh-TW, pt-BR) keeps it: there the region picks the wording.
+  let base = language;
+  if (!language.includes("-")) {
+    if (region) base = `${language}-${region}`;
+    else if (locale === "en") base = "en-US";
+  }
+  return hourCycle ? `${base}-u-hc-${hourCycle}` : base;
+}
+
+export function useDateLocale(): string {
+  return useSyncExternalStore(subscribeI18n, dateLocaleForUi, dateLocaleForUi);
+}
+
+export async function refreshDeviceDateFormat(): Promise<void> {
+  const format = await bestEffort(
+    "read device date format",
+    import("expo-localization").then(({ getLocales, getCalendars }): DeviceDateFormat => {
+      const region = getLocales()[0]?.regionCode;
+      const uses24hourClock = getCalendars()[0]?.uses24hourClock;
+      return {
+        region: region && /^([A-Z]{2}|\d{3})$/.test(region) ? region : null,
+        hourCycle: uses24hourClock === true ? "h23" : uses24hourClock === false ? "h12" : null,
+      };
+    }),
+  );
+  if (format) updateDeviceDateFormat(format);
+}
+
+function updateDeviceDateFormat(format: DeviceDateFormat): void {
+  if (format.region === deviceDateFormat.region && format.hourCycle === deviceDateFormat.hourCycle)
+    return;
+  deviceDateFormat = format;
+  emit();
+}
+
+/** Test-only: set the phone's date preferences without native modules. */
+export function setDeviceDateFormatForTests(format: Partial<DeviceDateFormat>): void {
+  updateDeviceDateFormat({ ...NO_DEVICE_DATE_FORMAT, ...format });
 }
 
 /** The app language, re-rendering when it changes. Strings come from Lingui's `useLingui`. */
@@ -70,6 +173,7 @@ export function useUiLocale(): UiLocale {
 }
 
 export function activateUiLocale(locale: UiLocale): UiLocale {
+  ensureCatalogLoaded(locale);
   activeLocale = locale;
   i18n.activate(locale);
   emit();
@@ -119,6 +223,7 @@ export async function bootstrapI18n(): Promise<UiLocale> {
       ? process.env.EXPO_PUBLIC_DEFAULT_UI_LOCALE
       : null;
   const locale = resolveUiLocale({ stored, envDefault, deviceLanguage: await deviceLanguage() });
+  await refreshDeviceDateFormat();
   activateUiLocale(locale);
   await applyDirection(locale);
   return locale;
@@ -152,7 +257,9 @@ export async function setUiLocale(locale: UiLocale): Promise<UiLocale> {
 
 /** Test-only: set the in-memory locale without I/O. */
 export function resetI18nForTests(locale: UiLocale = "en"): void {
+  ensureCatalogLoaded(locale);
   activeLocale = locale;
+  deviceDateFormat = NO_DEVICE_DATE_FORMAT;
   i18n.activate(locale);
   uiLocaleWriteChain = Promise.resolve();
   emit();

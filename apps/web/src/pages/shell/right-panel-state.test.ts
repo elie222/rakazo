@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  panelClosesOnEscape,
   readRightPanelState,
   rightPanelStorageKey,
   writeRightPanelState,
@@ -37,7 +38,6 @@ describe("right panel preferences", () => {
     '{"panel":"unknown"}',
     '{"panel":{}}',
     '{"panel":"create-group"}',
-    '{"panel":"import-agent"}',
   ])("ignores malformed preference %s", (value) => {
     vi.stubGlobal("localStorage", { getItem: () => value });
     expect(readRightPanelState("state")).toEqual({ panel: null });
@@ -64,8 +64,17 @@ describe("right panel preferences", () => {
     expect(key).toBe("rakazo:right-panel-state:user-a:space-a:bot:bot-a");
     writeRightPanelState(key, "settings");
     writeRightPanelState(key, "create-group");
-    // An import is not reopened after a reload either.
-    writeRightPanelState(key, "import-agent");
     expect(readRightPanelState(key)).toEqual({ panel: "settings" });
+  });
+
+  it("closes bot detail, pages and routines panels on Escape unless the computer overlay is open", () => {
+    expect(panelClosesOnEscape("settings", false)).toBe(true);
+    expect(panelClosesOnEscape("pages", false)).toBe(true);
+    expect(panelClosesOnEscape("routines", false)).toBe(true);
+    expect(panelClosesOnEscape("pages", true)).toBe(false);
+    expect(panelClosesOnEscape("routine", false)).toBe(false);
+    expect(panelClosesOnEscape("create-group", false)).toBe(false);
+    expect(panelClosesOnEscape("group-settings", false)).toBe(false);
+    expect(panelClosesOnEscape(null, false)).toBe(false);
   });
 });

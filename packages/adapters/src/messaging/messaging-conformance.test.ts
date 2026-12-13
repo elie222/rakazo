@@ -37,12 +37,15 @@ const fixtures = {
       WHATSAPP_PHONE_NUMBER_ID: "wa-phone-id",
       WHATSAPP_APP_SECRET: "wa-app-secret",
       WHATSAPP_VERIFY_TOKEN: "wa-verify",
+      WHATSAPP_API_URL: "https://graph.example.test",
+      WHATSAPP_BOT_USERNAME: "wa-bot",
     },
   },
   telegram: {
     env: {
       TELEGRAM_BOT_TOKEN: "tg-token",
       TELEGRAM_WEBHOOK_SECRET_TOKEN: "tg-secret",
+      TELEGRAM_GROUPS: "on",
     },
     named: {
       env: { TELEGRAM_BOT_TOKEN_WORK: "tg-work", TELEGRAM_WEBHOOK_SECRET_TOKEN_WORK: "tg-work-s" },
@@ -56,6 +59,25 @@ const fixtures = {
       LARK_VERIFICATION_TOKEN: "lark-verify",
       LARK_ENCRYPT_KEY: "lark-encrypt",
       LARK_DOMAIN: "lark",
+    },
+  },
+  linq: {
+    env: {
+      LINQ_API_KEY: "linq-api-key",
+      LINQ_SIGNING_SECRET: "whsec_dGVzdC1saW5xLXNlY3JldC0xMjM0NTY3ODkw",
+      LINQ_PHONE_NUMBER: "+15550008888",
+      LINQ_API_URL: "https://linq.example.test",
+    },
+  },
+  "linq-whatsapp": {
+    env: {
+      LINQ_WHATSAPP_API_KEY: "sk_live_whatsapp_test",
+      LINQ_WHATSAPP_SIGNING_SECRET: "whsec_dGVzdC13aGF0c2FwcC1zZWNyZXQtMTIzNA==",
+      LINQ_WHATSAPP_PREVIOUS_SIGNING_SECRET: "whsec_cHJldmlvdXMtd2hhdHNhcHAtc2VjcmV0",
+      LINQ_WHATSAPP_PHONE_NUMBER: "+33155500001",
+      LINQ_WHATSAPP_ALLOWED_MARKETS: "EEA,BR,TR",
+      LINQ_WHATSAPP_ALLOWED_RECIPIENTS: "+33612345678",
+      LINQ_WHATSAPP_API_URL: "https://whatsapp.linq.example.test/v1",
     },
   },
   photon: {

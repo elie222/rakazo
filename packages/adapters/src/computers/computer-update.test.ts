@@ -14,6 +14,7 @@ import { announceUnsavedHome } from "./computer-idle.js";
 import type * as ComputerLifecycleModule from "./computer-lifecycle.js";
 import { replaceComputer } from "./computer-lifecycle.js";
 import {
+  computerUpdateView,
   performComputerUpdate,
   queueComputerUpdate,
   reconcileComputerUpdates,
@@ -106,6 +107,21 @@ function fixture(status = "queued") {
   const deps = { prisma, jobs, events } as unknown as Parameters<typeof performComputerUpdate>[0];
   return { row, rows, computer, computerUpdate, deps, jobs, events };
 }
+describe("computerUpdateView", () => {
+  it("names a member's own computer after its private bot", () => {
+    expect(
+      computerUpdateView({
+        action: "update",
+        id: "update-1",
+        botId: "bot-1",
+        status: "queued",
+        stage: "preparing",
+        computer: { scope: "member", bots: [], memberBot: { id: "bot-1", name: "Helper" } },
+      }),
+    ).toMatchObject({ botId: "bot-1", name: "Helper" });
+  });
+});
+
 describe("background computer maintenance", () => {
   it("persists stages and releases its reservation only after completion; redelivery is harmless", async () => {
     const { row, computer, deps, jobs } = fixture();
@@ -427,6 +443,18 @@ describe("background computer maintenance", () => {
     );
   });
 
+  it("explains why recovery has to wait for an in-flight shutdown", async () => {
+    const { row, deps, computer, computerUpdate, jobs } = fixture();
+    computer.findUniqueOrThrow.mockResolvedValueOnce(
+      Object.assign(row.computer, { state: "suspending" }),
+    );
+    await expect(queueComputerUpdate(deps, row.computerId, row.botId, "recover")).rejects.toThrow(
+      "The computer is still shutting down. Try again after it stops.",
+    );
+    expect(computerUpdate.create).not.toHaveBeenCalled();
+    expect(jobs.enqueue).not.toHaveBeenCalled();
+  });
+
   it("claims maintenance and an idle takeover together, then revokes before publishing", async () => {
     const harness = takeoverQueue();
     let revoked = false;
@@ -528,7 +556,7 @@ describe("background computer maintenance", () => {
         state: { notIn: ["booting", "suspending"] },
         controlLeaseId: expect.any(String),
       },
-      data: { state: "stopped", providerRef: null },
+      data: { state: "stopped", runningSince: null, providerRef: null },
     });
     expect(harness.jobs.enqueue).toHaveBeenCalledOnce();
   });

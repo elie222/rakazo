@@ -57,7 +57,18 @@
 
 .rk-chat-markdown ul,
 .rk-chat-markdown ol {
-  padding-left: 1.45em;
+  padding-inline-start: 0;
+}
+
+/* Auto direction skips independently directed blocks. Follow an opening directed block for
+   markers in loose list items and for quote borders, without skipping past an opening list or
+   code block to a later paragraph. */
+.rk-chat-markdown :is(li, blockquote):has(> :first-child[dir="auto"]:dir(rtl)) {
+  direction: rtl;
+}
+
+.rk-chat-markdown :is(li, blockquote):has(> :first-child[dir="auto"]:dir(ltr)) {
+  direction: ltr;
 }
 
 .rk-chat-markdown ul {
@@ -76,6 +87,10 @@
   margin-top: 0.25em;
 }
 
+.rk-chat-markdown :is(ul, ol):not(.contains-task-list) > li {
+  margin-inline-start: 1.45em;
+}
+
 .rk-chat-markdown li > p {
   margin: 0.2em 0;
 }
@@ -83,10 +98,6 @@
 .rk-chat-markdown .contains-task-list,
 .rk-chat-markdown .task-list-item {
   list-style: none;
-}
-
-.rk-chat-markdown .contains-task-list {
-  padding-left: 0;
 }
 
 .rk-chat-markdown a {
@@ -170,6 +181,13 @@
   white-space: pre;
 }
 
+.rk-chat-math-display {
+  display: block;
+  margin-block: 0.65em;
+  overflow-x: auto;
+  white-space: pre-wrap;
+}
+
 .rk-chat-markdown-pre-wrap {
   position: relative;
   margin: 0.65em 0;
@@ -241,8 +259,8 @@
 }
 
 .rk-chat-markdown blockquote {
-  border-left: 3px solid var(--faint-foreground);
-  padding-left: 0.85em;
+  border-inline-start: 3px solid var(--faint-foreground);
+  padding-inline-start: 0.85em;
   color: var(--muted-foreground);
 }
 
@@ -297,7 +315,7 @@
 }
 
 .rk-chat-markdown input[type="checkbox"] {
-  margin-right: 0.4em;
+  margin-inline-end: 0.4em;
   accent-color: var(--primary);
 }
 

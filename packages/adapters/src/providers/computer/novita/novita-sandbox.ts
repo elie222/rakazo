@@ -1,4 +1,6 @@
 import { setTimeout as delay } from "node:timers/promises";
+import { SandboxRateLimitError } from "@rakazo/adapter-kit";
+import { isTimeoutError } from "@rakazo/core";
 import { sandboxIdleMs } from "../../../computers/computer-idle.js";
 import type {
   CommandResult,
@@ -9,6 +11,8 @@ import type {
 import { RemoteDesktopSandboxProvider } from "../../../computers/sandbox/remote-desktop-sandbox.js";
 import {
   isSandboxGoneError,
+  isSandboxUnsafeStopError,
+  pauseAfterUnsafeCommand,
   SandboxUnsafeStopError,
 } from "../../../computers/sandbox/sandbox-errors.js";
 import { NOVITA_COMPUTER_TEMPLATE } from "./novita-template.js";
@@ -113,7 +117,7 @@ export class NovitaSandboxProvider extends RemoteDesktopSandboxProvider {
       apiKey: options.apiKey,
       template: options.template?.trim() || NOVITA_COMPUTER_TEMPLATE,
       sdk: sdk ?? novitaSdk(options.apiKey, options.onUnsafeStop),
-      isTimeoutError: (error) => isNamed(error, "TimeoutError"),
+      isTimeoutError,
     });
   }
 }
@@ -137,14 +141,38 @@ export function novitaSdk(
     novitaDesktop(desktop, () => safetyPause(desktop.sandboxId));
   return {
     create: async (template, options) =>
-      wrap(await (await api()).desktop.create(template, options)),
-    connect: async (id, options) => wrap(await (await api()).desktop.connect(id, options)),
-    connectRunning: async (id) => wrap(await runningNovitaDesktop(await api(), id)),
-    keepAlive: async (id, options) => (await api()).sandbox.setTimeout(id, options.timeoutMs),
-    isRunning: async (id) => (await (await api()).sandbox.getInfo(id)).state === "running",
-    pause: async (id) => pauseNovitaComputer(await api(), id),
+      translateRateLimit(async () => wrap(await (await api()).desktop.create(template, options))),
+    connect: async (id, options) =>
+      translateRateLimit(async () => wrap(await (await api()).desktop.connect(id, options))),
+    connectRunning: async (id) =>
+      translateRateLimit(async () => wrap(await runningNovitaDesktop(await api(), id))),
+    keepAlive: async (id, options) =>
+      translateRateLimit(async () => (await api()).sandbox.setTimeout(id, options.timeoutMs)),
+    isRunning: async (id) =>
+      translateRateLimit(async () => (await (await api()).sandbox.getInfo(id)).state === "running"),
+    pause: async (id) => translateRateLimit(async () => pauseNovitaComputer(await api(), id)),
     kill: async (id) => destroyNovitaComputer(await api(), id, safetyPause),
   };
+}
+
+/**
+ * Novita answers a control-plane 429 with a `RateLimitError`, alone or as the cause of the error
+ * `pauseNovitaComputer` throws. That is a computer rate limit, so idle sleep defers it.
+ */
+async function translateRateLimit<T>(call: () => Promise<T>): Promise<T> {
+  try {
+    return await call();
+  } catch (error) {
+    throw rateLimitError(error);
+  }
+}
+
+function rateLimitError(error: unknown): unknown {
+  if (isSandboxUnsafeStopError(error)) return error;
+  const limited =
+    isNamed(error, "RateLimitError") ||
+    (error instanceof Error && isNamed(error.cause, "RateLimitError"));
+  return limited ? new SandboxRateLimitError({ cause: error }) : error;
 }
 
 /** A GET and local handle construction must never resume a paused guest. */
@@ -281,7 +309,7 @@ async function runNovitaCommand(
   } catch (error) {
     // The process can start before its start event reaches us, leaving no PID to kill.
     if (isNamed(error, "CommandExitError")) throw error;
-    return pauseAfterUnsafeCommand(pause, error);
+    return pauseAfterUnsafeCommand("Novita", pause, error);
   }
   let abort!: () => void;
   const aborted = new Promise<never>((_resolve, reject) => {
@@ -314,24 +342,9 @@ async function runNovitaCommand(
         return { exitCode: 130, stdout: handle.stdout, stderr: "command aborted\n" };
       throw error;
     }
-    return pauseAfterUnsafeCommand(pause, killError);
+    return pauseAfterUnsafeCommand("Novita", pause, killError);
   } finally {
     signal?.removeEventListener("abort", abort);
     await handle.disconnect();
   }
-}
-
-async function pauseAfterUnsafeCommand(pause: () => Promise<void>, cause: unknown): Promise<never> {
-  try {
-    await pause();
-  } catch (pauseError) {
-    throw new SandboxUnsafeStopError(
-      "Novita command termination failed and the safety stop could not be completed; the computer may still be running",
-      new AggregateError([cause, pauseError]),
-    );
-  }
-  throw new SandboxUnsafeStopError(
-    "Novita computer was paused after command termination failed; the command may remain suspended",
-    cause,
-  );
 }

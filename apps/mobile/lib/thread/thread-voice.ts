@@ -1,17 +1,26 @@
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import { memberName, resolvePersonaColorDef } from "@rakazo/core";
+import {
+  memberName,
+  nextAutoSpeakAction,
+  resolvePersonaColorDef,
+  speechFromBlocks,
+} from "@rakazo/core";
+import { bestEffort } from "@rakazo/logging/best-effort";
 import { useNavigation, useRouter } from "expo-router";
 import type { RefObject } from "react";
 import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import { Alert, AppState } from "react-native";
 import type { ApiRequestContext } from "../api/api";
-import { captureApiRequestContext, rpc } from "../api/api";
+import { captureApiRequestContext, rpc, selectedSpaceId } from "../api/api";
 import type { MobileBot, MobileMessage, MobileSnapshot } from "../api/mobile-types";
-import { blockText } from "../api/mobile-types";
 import { currentSessionGeneration } from "../api/session";
 import { errorText } from "../api/user-error";
 import { findSwitchTarget, ringOnArrival, takeRingOnArrival } from "../calls/bot-switch";
+import {
+  autoLanguageNeedsTranscription,
+  setupWithCallAutoLanguage,
+} from "../calls/call-language-preference";
 import {
   getSnapshot as getCallSnapshot,
   setCallProviderTranscribe,
@@ -24,20 +33,13 @@ import {
   resolveVoiceCallPlan,
 } from "../calls/voice-call-entry";
 import { onShortcutVoiceChat, takeShortcutVoiceChat } from "../calls/voice-chat-intent";
-import { nextAutoSpeakAction } from "../voice/auto-speak";
 import { loadDeviceVoiceEnabled } from "../voice/device-voice";
 import { available as dictationAvailable } from "../voice/dictation";
 import { speakQueue, speakText } from "../voice/voice";
 import { speakerColorFor } from "./thread-message-text";
 
-const ATTACHMENT_PLACEHOLDER_LINE = /^\[(?:image|file|chart): .*\]$/;
-
 function speakableMessageText(message: MobileMessage): string {
-  return blockText(message)
-    .split("\n")
-    .map((line) => line.trim())
-    .filter((line) => line.length > 0 && !ATTACHMENT_PLACEHOLDER_LINE.test(line))
-    .join("\n");
+  return speechFromBlocks(message.blocks);
 }
 
 /**
@@ -73,6 +75,7 @@ export function useAutoSpeakReply({
       lastSpokenBotId: autoSpokenBotId.current,
       lastSpokenMessageId: autoSpoken.current,
       runStatus: snap?.run?.status,
+      activeRuns: snap?.activeRuns,
       messages: snap?.messages ?? [],
     });
     if (decision.action === "seed") {
@@ -99,6 +102,7 @@ export function useAutoSpeakReply({
     snap?.botId,
     snap?.messages,
     snap?.run?.status,
+    snap?.activeRuns,
   ]);
 
   const speakFinishedReplyRef = useRef(speakFinishedReply);
@@ -176,6 +180,7 @@ export function useThreadVoiceCall({
   displayName,
   mentionBots,
   mentionBotsRef,
+  shownThreadIdRef,
   activeBotId,
 }: {
   botId?: string;
@@ -184,6 +189,8 @@ export function useThreadVoiceCall({
   mentionBots: MobileBot[];
   /** The newest bot list, read by a call that outlives renders. */
   mentionBotsRef: RefObject<MobileBot[]>;
+  /** The open bot's chat on screen, which the loaded chat knows before the bot list does. */
+  shownThreadIdRef: RefObject<string | undefined>;
   /** The bot whose chat is open now. */
   activeBotId: RefObject<string | undefined>;
 }) {
@@ -214,25 +221,65 @@ export function useThreadVoiceCall({
     if (!targetBotId || voiceCallStarting.current) return;
     voiceCallStarting.current = true;
     const loadVoiceStatus = () => rpc("voice/status");
+    const spaceId = selectedSpaceId();
+    // A late answer must not act on another chat or a newer sign-in.
+    const stillHere = () =>
+      activeBotId.current === targetBotId &&
+      setupSession === currentSessionGeneration() &&
+      selectedSpaceId() === spaceId;
     try {
-      const [plan, callerName, greet] = await Promise.all([
-        resolveVoiceCallPlan({
-          loadDeviceVoiceEnabled,
-          dictationAvailable,
-          loadVoiceStatus,
-        }),
-        loadCallCallerName(() => rpc("me")),
-        loadCallGreetingEnabled().catch(() => true),
-      ]);
-      if (activeBotId.current !== targetBotId) return;
+      const {
+        autoLanguage,
+        autoLanguageChoices,
+        result: [plan, callerName, greet],
+      } = await setupWithCallAutoLanguage((autoLanguage) =>
+        Promise.all([
+          resolveVoiceCallPlan({
+            autoLanguage,
+            loadDeviceVoiceEnabled,
+            dictationAvailable,
+            loadVoiceStatus,
+          }),
+          loadCallCallerName(() => rpc("me")),
+          loadCallGreetingEnabled().catch(() => true),
+        ]),
+      );
+      if (!stillHere()) return;
       if (plan.kind === "settings") {
-        router.push("/voice");
+        // The call read the selected Space's own voice when it has one, so open that copy.
+        const overrides = spaceId
+          ? await bestEffort(
+              "voice call: read Space overrides",
+              captureApiRequestContext(spaceId).then((requestContext) =>
+                rpc("spaceSettings/overrides", undefined, { requestContext }),
+              ),
+            )
+          : undefined;
+        if (!stillHere()) return;
+        const voiceRoute = overrides?.includes("voice")
+          ? ({ pathname: "/voice", params: { spaceId } } as const)
+          : "/voice";
+        Alert.alert(
+          t`Connect a voice provider`,
+          t`Voice calls work best with a connected voice provider in Voice settings.`,
+          [
+            { text: t`Not now`, style: "cancel" },
+            {
+              text: t`Open Voice`,
+              onPress: () => {
+                if (stillHere()) router.push(voiceRoute);
+              },
+            },
+          ],
+        );
         return;
       }
       if (plan.kind === "dictation") {
         Alert.alert(
           t`Calls need transcription`,
-          t`Allow speech recognition in Settings, or connect a voice provider that transcribes.`,
+          autoLanguage
+            ? autoLanguageNeedsTranscription()
+            : t`Allow speech recognition in Settings, or connect a voice provider that transcribes.`,
           [
             { text: t`Not now`, style: "cancel" },
             { text: t`Open Voice`, onPress: () => router.push("/voice") },
@@ -243,16 +290,22 @@ export function useThreadVoiceCall({
       const botName = displayName ?? t`Bot`;
       // The call keeps the Space it starts in: an organization or Space switch mid-call must
       // not move its turns, speech or hang-up to another Space.
-      const requestContext: ApiRequestContext = await captureApiRequestContext();
+      const requestContext: ApiRequestContext = await captureApiRequestContext(spaceId);
+      if (!stillHere()) return;
       const startedCallId = startCall({
         botId: targetBotId,
         botName,
         botColor: mentionBots.find((bot) => bot.id === targetBotId)?.color,
         botAvatarSet: mentionBots.find((bot) => bot.id === targetBotId)?.avatarSet,
         transcribe: plan.transcribe,
+        autoLanguage,
+        autoLanguageChoices,
         greeting: greet ? callGreeting(botName, callerName, switchedHere) : undefined,
         session: setupSession,
         requestContext,
+        threadId:
+          shownThreadIdRef.current ??
+          mentionBotsRef.current.find((bot) => bot.id === targetBotId)?.threadId,
         switchBot: (text) => {
           const target = findSwitchTarget(text, mentionBotsRef.current);
           if (!target || target.id === targetBotId) return undefined;
@@ -260,15 +313,18 @@ export function useThreadVoiceCall({
         },
       });
       if (!startedCallId) return;
-      if (plan.kind === "device") {
+      if (plan.kind === "device" && !autoLanguage) {
         void probeProviderTranscribe(loadVoiceStatus)
           .then((enabled) => {
             if (enabled) setCallProviderTranscribe(true, startedCallId);
           })
           .catch(() => undefined);
       }
-    } catch {
-      if (activeBotId.current === targetBotId) router.push("/voice");
+    } catch (err) {
+      // A failed check is not missing setup: show why instead of opening Voice settings.
+      if (stillHere()) {
+        Alert.alert(t`Could not start the call`, errorText(err, t`Try again.`));
+      }
     } finally {
       voiceCallStarting.current = false;
     }

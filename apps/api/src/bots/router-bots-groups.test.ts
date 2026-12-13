@@ -2,7 +2,9 @@ import { createRouterClient, onError } from "@orpc/server";
 import { RPCHandler } from "@orpc/server/fetch";
 import { screenLeaseIdForRun } from "@rakazo/adapters";
 import type { Actor, Bot } from "@rakazo/contracts";
+import { FIRST_BOT_SPAWN_KEY } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
+import { deploymentModelChangesScope } from "@rakazo/db";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { RouterDeps } from "../router.js";
 import { botIntroPrompt } from "../router.js";
@@ -58,7 +60,12 @@ describe("bot intro run", () => {
         deploymentSettings: { findUnique: vi.fn().mockResolvedValue(null) },
         user: { findUnique: vi.fn().mockResolvedValue({ name: "Ada Lovelace" }) },
         space: {
-          findUnique: vi.fn().mockResolvedValue({ name: "Personal", isDefault: true }),
+          findUnique: vi
+            .fn()
+            .mockResolvedValue({ name: "Personal", isDefault: true, createdByUserId: "user-1" }),
+        },
+        signupSurvey: {
+          findUnique: vi.fn().mockResolvedValue(null),
         },
       },
       jobs: { enqueue },
@@ -156,6 +163,27 @@ describe("bot intro run", () => {
     expect(enqueue).not.toHaveBeenCalled();
   });
 
+  it("passes signup survey context only for the first bot", async () => {
+    const { create, deps } = introDeps();
+    const survey = { use: "work", teamSize: "2-10", reason: "Daily inbox triage" };
+    vi.mocked(deps.prisma.signupSurvey.findUnique).mockResolvedValue(survey as never);
+
+    await enqueueBotIntroRun(deps, actor, {
+      ...bot,
+      spawnKey: FIRST_BOT_SPAWN_KEY,
+    } as unknown as Bot);
+
+    const [taskCall] = create.mock.calls as Array<[{ data: { prompt?: string } }]>;
+    expect(taskCall?.[0].data.prompt).toBe(
+      botIntroPrompt({
+        userName: "Ada Lovelace",
+        spaceName: null,
+        disabledBuiltinTools: [],
+        signupSurvey: survey,
+      }),
+    );
+  });
+
   it("names only the intro tools the bot still has", () => {
     const prompt = (disabledBuiltinTools: string[]) =>
       botIntroPrompt({ userName: "Ada", spaceName: null, disabledBuiltinTools });
@@ -167,7 +195,11 @@ describe("bot intro run", () => {
 });
 
 describe("group restore with archived bots", () => {
-  function fixture(archivedBots: Array<{ id: string; computerId: string | null }>, inUse = 0) {
+  function fixture(
+    archivedBots: Array<{ id: string; computerId: string | null }>,
+    inUse = 0,
+    shared = false,
+  ) {
     const bot = { update: vi.fn(async () => ({})) };
     const chatGroup = { update: vi.fn(async () => ({})) };
     const tx = {
@@ -185,11 +217,22 @@ describe("group restore with archived bots", () => {
       },
       $queryRaw: vi.fn(async () => [{ id: "group-1", lock: "1" }]),
     };
+    const routine = { findMany: vi.fn(async () => []) };
     const prisma = {
+      chatGroupMember: {
+        findMany: vi.fn(async () => archivedBots.map(({ id }) => ({ botId: id }))),
+      },
+      routine,
+      botTemplateShare: { findFirst: vi.fn(async () => (shared ? { id: "share-1" } : null)) },
       $transaction: vi.fn(async (callback: (client: unknown) => Promise<unknown>) => callback(tx)),
     };
+    const publishSpaceChange = vi.fn();
     const handler = new RPCHandler(
-      createRouter({ prisma, env: { sandboxProvider: "fake" } } as unknown as RouterDeps),
+      createRouter({
+        prisma,
+        events: { publishSpaceChange },
+        env: { sandboxProvider: "fake" },
+      } as unknown as RouterDeps),
       {
         // As the app does, so a domain error answers with its own status.
         clientInterceptors: [onError((error, { path }) => handleRpcError(error, path))],
@@ -215,16 +258,25 @@ describe("group restore with archived bots", () => {
           },
         },
       );
-    return { tx, call };
+    return { tx, routine, call, publishSpaceChange };
   }
 
   it("brings the group's archived bots back before the group, so it can be opened again", async () => {
-    const { tx, call } = fixture([
+    const { tx, routine, call } = fixture([
       { id: "bot-a", computerId: "computer-a" },
       { id: "bot-b", computerId: null },
     ]);
     const response = await call();
     expect(response.status).toBe(200);
+    // The routines archiving those bots turned off are looked up to be turned back on.
+    expect(routine.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          botId: { in: ["bot-a", "bot-b"] },
+          resumeOnRestore: true,
+        }),
+      }),
+    );
     expect(tx.bot.update.mock.calls).toEqual([
       [{ where: { id: "bot-a" }, data: { archivedAt: null } }],
       [{ where: { id: "bot-b" }, data: { archivedAt: null } }],
@@ -245,6 +297,22 @@ describe("group restore with archived bots", () => {
     expect(response.status).toBe(400);
     expect(tx.bot.update).not.toHaveBeenCalled();
     expect(tx.chatGroup.update).not.toHaveBeenCalled();
+  });
+
+  it("tells open template lists to read again only when a bot that came back is shared", async () => {
+    const unshared = fixture([{ id: "bot-a", computerId: null }]);
+    expect((await unshared.call()).status).toBe(200);
+    expect(unshared.publishSpaceChange).not.toHaveBeenCalledWith(
+      deploymentModelChangesScope,
+      "botTemplates",
+    );
+
+    const shared = fixture([{ id: "bot-a", computerId: null }], 0, true);
+    expect((await shared.call()).status).toBe(200);
+    expect(shared.publishSpaceChange).toHaveBeenCalledWith(
+      deploymentModelChangesScope,
+      "botTemplates",
+    );
   });
 });
 
@@ -409,6 +477,7 @@ describe("groups.remove", () => {
       attempt: { updateMany: vi.fn() },
       task: { updateMany: vi.fn() },
       // No page in the group had a link, so there are no tokens to delete.
+      pageImage: { findMany: vi.fn(async () => []) },
       page: { updateMany: vi.fn(async () => ({ count: 0 })) },
       secret: { findMany: vi.fn(async () => []), deleteMany: vi.fn() },
       computerExecutionLease: {
@@ -541,6 +610,7 @@ describe("groups.remove", () => {
       },
       attempt: { updateMany: vi.fn() },
       task: { updateMany: vi.fn() },
+      pageImage: { findMany: vi.fn(async () => []) },
       page: { updateMany: vi.fn(async () => ({ count: 1 })) },
       secret: {
         findMany: vi.fn(async () => [{ id: "secret-1", ciphertext: "vault-ref-1" }]),
@@ -813,11 +883,12 @@ describe("boards.tickets.list", () => {
 describe("shared space bot permissions", () => {
   const actor = { userId: "user-1", spaceId: "space-1", email: "user@rakazo.test" };
 
-  function sharedBotClient(role: string) {
+  function sharedBotClient(role: string, conversationMode = "shared") {
     const bot = {
       id: "bot-1",
       spaceId: "space-1",
       userId: "user-2",
+      conversationMode,
       archivedAt: null,
       webhookSecretId: null,
       thread: { id: "thread-1" },
@@ -826,6 +897,7 @@ describe("shared space bot permissions", () => {
     const prisma = {
       bot: { findFirst: vi.fn(async () => bot) },
       spaceMember: { findUnique: vi.fn(async () => ({ role })) },
+      botTemplateShare: { findFirst: vi.fn(async () => null) },
     };
     const secrets = { put: vi.fn() };
     const deps = {
@@ -856,10 +928,56 @@ describe("shared space bot permissions", () => {
     });
   });
 
+  it("lets only a private bot's creator or the space owner change it for every member", async () => {
+    const { client, prisma } = sharedBotClient("member", "private");
+    const memberChat = { id: "thread-2", memberBotId: "bot-1" };
+    Object.assign(prisma, {
+      thread: {
+        findMany: vi.fn(async () => [memberChat]),
+        findUniqueOrThrow: vi.fn(async () => memberChat),
+      },
+    });
+    const changes = [
+      () => client.bots.update({ botId: "bot-1", instructions: "steer everyone" }),
+      () =>
+        client.bots.restoreInstructions({
+          botId: "bot-1",
+          versionId: "version-1",
+          expectedInstructions: "",
+        }),
+      () => client.bots.setComputer({ botId: "bot-1", mode: "dedicated" }),
+      () => client.bots.archive({ botId: "bot-1" }),
+      () => client.bots.restore({ botId: "bot-1" }),
+    ];
+    for (const change of changes) {
+      await expect(change()).rejects.toMatchObject({
+        code: "FORBIDDEN",
+        message: "Only this bot's creator or a Space owner can change this bot's settings.",
+      });
+    }
+    expect(prisma.spaceMember.findUnique).toHaveBeenCalledTimes(changes.length);
+  });
+
   it("keeps a bot's webhook secret with its creator", async () => {
-    const { client, secrets } = sharedBotClient("owner");
+    const { client, prisma, secrets } = sharedBotClient("owner");
+    Object.assign(prisma.bot, { findUnique: vi.fn(async () => ({ webhookSecretId: null })) });
     await expect(client.bots.rotateWebhookSecret({ botId: "bot-1" })).rejects.toMatchObject({
       code: "FORBIDDEN",
+    });
+    await expect(client.bots.ensureWebhookSecret({ botId: "bot-1" })).rejects.toMatchObject({
+      code: "FORBIDDEN",
+    });
+    expect(secrets.put).not.toHaveBeenCalled();
+  });
+
+  it("lets another member add a webhook on a bot whose key exists, making none", async () => {
+    const { client, prisma, secrets } = sharedBotClient("member");
+    Object.assign(prisma.bot, {
+      findUnique: vi.fn(async () => ({ webhookSecretId: "secret-1" })),
+    });
+    await expect(client.bots.ensureWebhookSecret({ botId: "bot-1" })).resolves.toEqual({
+      path: expect.any(String),
+      webhookConfigured: true,
     });
     expect(secrets.put).not.toHaveBeenCalled();
   });

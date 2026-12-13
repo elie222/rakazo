@@ -3,7 +3,9 @@
 import { act, createElement } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
+import { Alert } from "react-native";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { rpc } from "../api/api";
 import type { MobileBot, MobileMessage, MobileSnapshot } from "../api/mobile-types";
 import { blockText } from "../api/mobile-types";
 import { clearSessionToken, currentSessionGeneration, saveSessionToken } from "../api/session";
@@ -11,21 +13,18 @@ import type { CallState } from "../calls/call-session";
 import { getSnapshot as getCallSnapshot, startCall } from "../calls/call-session";
 import { loadCallGreetingEnabled } from "../calls/call-sounds";
 import { takeShortcutVoiceChat } from "../calls/voice-chat-intent";
+import { loadDeviceVoiceEnabled } from "../voice/device-voice";
 import { speakQueue, speakText } from "../voice/voice";
 import { useAutoSpeakReply, useSpeakMessages, useThreadVoiceCall } from "./thread-voice";
 
+const router = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn() }));
 vi.mock("expo-router", () => ({
   useNavigation: () => ({ isFocused: () => true }),
-  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
+  useRouter: () => router,
 }));
 vi.mock("react-native", () => ({
   Alert: { alert: vi.fn() },
   AppState: { currentState: "active", addEventListener: vi.fn(() => ({ remove: vi.fn() })) },
-}));
-vi.mock("expo-secure-store", () => ({
-  getItemAsync: vi.fn(async () => null),
-  setItemAsync: vi.fn(async () => undefined),
-  deleteItemAsync: vi.fn(async () => undefined),
 }));
 vi.mock("../notifications/live-notifications", () => ({
   stopLiveNotifications: vi.fn(async () => undefined),
@@ -45,6 +44,7 @@ vi.mock("../api/api", () => ({
   rpc: vi.fn(async () => {
     throw new Error("Unauthorized");
   }),
+  selectedSpaceId: () => "space-riley",
 }));
 vi.mock("../calls/call-session", () => ({
   getSnapshot: vi.fn((): null => null),
@@ -52,7 +52,7 @@ vi.mock("../calls/call-session", () => ({
   startCall: vi.fn(() => "call-1"),
 }));
 vi.mock("../calls/call-sounds", () => ({ loadCallGreetingEnabled: vi.fn(async () => true) }));
-vi.mock("../voice/device-voice", () => ({ loadDeviceVoiceEnabled: async () => true }));
+vi.mock("../voice/device-voice", () => ({ loadDeviceVoiceEnabled: vi.fn(async () => true) }));
 vi.mock("../voice/dictation", () => ({ available: async () => true }));
 vi.mock("../voice/voice", () => ({
   speakQueue: vi.fn(async () => true),
@@ -71,8 +71,10 @@ describe("useThreadVoiceCall hand-over", () => {
   let root: Root;
   let openBotChat: ((target: MobileBot, ring: boolean) => void) | undefined;
   let startVoiceCall: (() => Promise<void>) | undefined;
+  const activeBotIdRef = { current: "" as string | undefined };
 
-  function render(botId: string) {
+  function render(botId: string, shownThreadId?: string) {
+    activeBotIdRef.current = botId;
     function Thread() {
       const voiceCall = useThreadVoiceCall({
         botId,
@@ -80,7 +82,8 @@ describe("useThreadVoiceCall hand-over", () => {
         displayName: bots.find((bot) => bot.id === botId)?.name,
         mentionBots: bots,
         mentionBotsRef: { current: bots },
-        activeBotId: { current: botId },
+        shownThreadIdRef: { current: shownThreadId },
+        activeBotId: activeBotIdRef,
       });
       openBotChat = voiceCall.openBotChat;
       startVoiceCall = voiceCall.startVoiceCall;
@@ -98,6 +101,8 @@ describe("useThreadVoiceCall hand-over", () => {
   beforeEach(async () => {
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
     vi.mocked(startCall).mockClear();
+    router.push.mockClear();
+    vi.mocked(Alert.alert).mockClear();
     vi.mocked(takeShortcutVoiceChat).mockReset().mockReturnValue(false);
     vi.mocked(loadCallGreetingEnabled).mockReset().mockResolvedValue(true);
     await saveSessionToken("fake-token-a");
@@ -144,6 +149,84 @@ describe("useThreadVoiceCall hand-over", () => {
         }),
       }),
     );
+  });
+
+  it("pins a call to the chat on screen before the bot list catches up with a switch", async () => {
+    const listed = [{ ...riley, threadId: "shared-chat" }, max];
+    bots.splice(0, bots.length, ...listed);
+    try {
+      render("riley", "private-chat");
+      await act(async () => {
+        await startVoiceCall?.();
+      });
+      render("riley");
+      await act(async () => {
+        await startVoiceCall?.();
+      });
+    } finally {
+      bots.splice(0, bots.length, riley, max);
+    }
+    expect(vi.mocked(startCall).mock.calls.map(([call]) => call.threadId)).toEqual([
+      "private-chat",
+      "shared-chat",
+    ]);
+  });
+
+  it("shows why a call could not start instead of opening Voice settings", async () => {
+    vi.mocked(loadDeviceVoiceEnabled).mockResolvedValueOnce(false);
+    render("riley");
+    await act(async () => {
+      await startVoiceCall?.();
+    });
+    expect(startCall).not.toHaveBeenCalled();
+    expect(router.push).not.toHaveBeenCalled();
+    expect(Alert.alert).toHaveBeenCalledWith("Could not start the call", "Unauthorized");
+  });
+
+  it("guides to the Space's own Voice settings when the Space overrides voice", async () => {
+    vi.mocked(loadDeviceVoiceEnabled).mockResolvedValueOnce(false);
+    vi.mocked(rpc).mockImplementation((async (proc: string) => {
+      if (proc === "voice/status") return { ready: false, transcribe: false };
+      if (proc === "spaceSettings/overrides") return ["voice"];
+      throw new Error("Unauthorized");
+    }) as typeof rpc);
+    render("riley");
+    await act(async () => {
+      await startVoiceCall?.();
+    });
+    vi.mocked(rpc).mockReset().mockRejectedValue(new Error("Unauthorized"));
+    expect(router.push).not.toHaveBeenCalled();
+    expect(Alert.alert).toHaveBeenCalledWith(
+      "Connect a voice provider",
+      "Voice calls work best with a connected voice provider in Voice settings.",
+      expect.arrayContaining([expect.objectContaining({ text: "Open Voice" })]),
+    );
+    const buttons = vi.mocked(Alert.alert).mock.calls[0]?.[2];
+    const openVoice = buttons?.find((button) => button.text === "Open Voice");
+    openVoice?.onPress?.();
+    expect(router.push).toHaveBeenCalledWith({
+      pathname: "/voice",
+      params: { spaceId: "space-riley" },
+    });
+  });
+
+  it("ignores tapping Open Voice after navigating to another chat", async () => {
+    vi.mocked(loadDeviceVoiceEnabled).mockResolvedValueOnce(false);
+    vi.mocked(rpc).mockImplementation((async (proc: string) => {
+      if (proc === "voice/status") return { ready: false, transcribe: false };
+      if (proc === "spaceSettings/overrides") return ["voice"];
+      throw new Error("Unauthorized");
+    }) as typeof rpc);
+    render("riley");
+    await act(async () => {
+      await startVoiceCall?.();
+    });
+    vi.mocked(rpc).mockReset().mockRejectedValue(new Error("Unauthorized"));
+    render("max");
+    const buttons = vi.mocked(Alert.alert).mock.calls[0]?.[2];
+    const openVoice = buttons?.find((button) => button.text === "Open Voice");
+    openVoice?.onPress?.();
+    expect(router.push).not.toHaveBeenCalled();
   });
 
   it("starts fresh and put-through calls straight to listening with the greeting off", async () => {
@@ -349,9 +432,48 @@ describe("read-aloud while a call is active", () => {
     act(() => latestSpeakFrom(message("m2", "second reply")));
     expect(speakQueue).toHaveBeenCalledOnce();
     expect(vi.mocked(speakQueue).mock.calls[0]?.[0]?.[0]).toMatchObject({
-      text: "read from here",
+      text: "second reply",
       botId: "bot-b",
       messageId: "m2",
+    });
+  });
+
+  it("manual read speaks the reply text and skips a steps block", () => {
+    const reply = {
+      id: "m2",
+      role: "bot",
+      blocks: [
+        { kind: "steps", steps: [{ label: "Web search", count: 2 }] },
+        { kind: "text", text: "Here is the answer." },
+      ],
+    } as unknown as MobileMessage;
+    act(() => root.render(createElement(ManualReadHarness, { messages: [reply] })));
+    act(() => latestSpeakFrom(reply));
+    expect(speakQueue).toHaveBeenCalledOnce();
+    expect(vi.mocked(speakQueue).mock.calls[0]?.[0]?.[0]).toMatchObject({
+      text: "Here is the answer.",
+      botId: "bot-b",
+      messageId: "m2",
+    });
+  });
+
+  it("reads the saved description and reference aloud for a feedback receipt", () => {
+    const receipt: MobileMessage = {
+      ...message("receipt", ""),
+      blocks: [
+        {
+          kind: "feedback_receipt",
+          reportKind: "bug",
+          description: "The preview stayed blank.",
+          reportId: "example-report-1",
+        },
+      ],
+    };
+    act(() => root.render(createElement(ManualReadHarness, { messages: [receipt] })));
+    act(() => latestSpeakFrom(receipt));
+    expect(vi.mocked(speakQueue).mock.calls[0]?.[0]?.[0]).toMatchObject({
+      text: "The preview stayed blank.\nReceipt example-report-1",
+      messageId: "receipt",
     });
   });
 });

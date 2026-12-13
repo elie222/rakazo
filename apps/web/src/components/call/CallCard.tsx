@@ -13,6 +13,7 @@ import {
 } from "../../lib/calls/call-session";
 import { useEventListener } from "../../lib/use-event-listener";
 import { CallWindow } from "./CallWindow";
+import { SpeechRateButton } from "./SpeechRateButton";
 
 const BARS = [9, 15, 21, 15, 9];
 const TRANSCRIPT_LINES = 4;
@@ -37,12 +38,14 @@ export function CallCard({ onSettings }: { onSettings: () => void }) {
   const navigate = useNavigate();
   const { botId } = useParams();
   const onCall = Boolean(call);
-  useEventListener(onCall ? window : null, "keydown", (event) => {
+  const onKey = (event: KeyboardEvent) => {
     if (event.key !== "Escape" || event.defaultPrevented) return;
     const target = event.target as HTMLElement | null;
     if (target?.isContentEditable || EDITABLE.test(target?.tagName ?? "")) return;
+    event.preventDefault();
     endCall();
-  });
+  };
+  useEventListener(onCall ? window : null, "keydown", onKey);
   if (!call || call.minimized) return null;
   const onBotScreen = botId === call.botId;
   const ringing = call.phase === "ringing";
@@ -56,6 +59,7 @@ export function CallCard({ onSettings }: { onSettings: () => void }) {
           : t`Listening`;
   return (
     <CallWindow
+      onKeyDown={(event) => onKey(event.nativeEvent)}
       data-testid="call-view"
       role="dialog"
       aria-label={t`Call with ${call.botName}`}
@@ -72,6 +76,7 @@ export function CallCard({ onSettings }: { onSettings: () => void }) {
           <ChevronDown />
         </Button>
         <span className="flex-1" />
+        {!ringing && <SpeechRateButton />}
         <Button
           variant="ghost"
           size="icon"
@@ -120,18 +125,9 @@ export function CallCard({ onSettings }: { onSettings: () => void }) {
           <span className="text-heading1 font-semibold text-foreground md:text-heading2" dir="auto">
             {call.botName}
           </span>
-          <span
-            className="flex gap-2 text-body tabular-nums text-muted-foreground"
-            aria-live="polite"
-          >
-            {ringing ? (
-              t`Calling…`
-            ) : (
-              <>
-                <span>{callClock(elapsed)}</span>
-                <span>{activity}</span>
-              </>
-            )}
+          <span className="flex gap-2 text-body tabular-nums text-muted-foreground">
+            {!ringing ? <span>{callClock(elapsed)}</span> : null}
+            <span aria-live="polite">{ringing ? t`Calling…` : activity}</span>
           </span>
         </div>
         {!ringing ? (
@@ -156,6 +152,11 @@ export function CallCard({ onSettings }: { onSettings: () => void }) {
         ) : null}
       </div>
 
+      {call.microphoneError ? (
+        <p role="alert" className="mb-4 text-center text-body" dir="auto">
+          {call.microphoneError}
+        </p>
+      ) : null}
       {call.transcriptOpen ? (
         <div className="mb-4 flex flex-col gap-1.5 border-t border-border pt-2.5 text-body leading-[1.45]">
           {call.exchanges.slice(-TRANSCRIPT_LINES).map((exchange, index) => (

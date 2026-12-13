@@ -1,18 +1,29 @@
 import { Trans } from "@lingui/react/macro";
 import type { ReactNode } from "react";
 import type { ErrorDetails } from "../lib/query/user-error";
+import { Notice } from "./Notice";
 
 /** Inline failures stay brief; documented recovery instructions open only on request. */
-export function ErrorNotice({ error, children }: { error: ErrorDetails; children?: ReactNode }) {
+export function ErrorNotice({
+  error,
+  className,
+  children,
+}: {
+  error: ErrorDetails;
+  className?: string;
+  children?: ReactNode;
+}) {
   return (
-    <div role="alert" className="flex flex-wrap items-center gap-3 text-body text-destructive">
-      <span>{error.message}</span>
-      {error.helpUrl ? (
-        <a href={error.helpUrl} target="_blank" rel="noopener noreferrer" className="underline">
-          <Trans>Troubleshoot</Trans>
-        </a>
-      ) : null}
-      {children}
-    </div>
+    <Notice tone="error" className={className}>
+      <span className="inline-flex flex-wrap items-center gap-x-3 gap-y-1.5">
+        <span>{error.message}</span>
+        {error.helpUrl ? (
+          <a href={error.helpUrl} target="_blank" rel="noopener noreferrer" className="underline">
+            <Trans>Troubleshoot</Trans>
+          </a>
+        ) : null}
+        {children}
+      </span>
+    </Notice>
   );
 }

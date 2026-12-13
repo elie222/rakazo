@@ -2,19 +2,24 @@ import { implement, ORPCError } from "@orpc/server";
 import { SecretStoreUnavailableError } from "@rakazo/adapter-kit";
 import type { CatalogReads } from "@rakazo/adapters";
 import {
+  adminDeploymentModel,
   applyCodexLiveCatalog,
   applyProviderLiveCatalog,
   approvedModelCreditCatalogEntry,
   approvedModelCreditSeesImages,
+  assertModelProviderAllowed,
+  assertPersonalCliAvailable,
   availableModelCreditOfferings,
   CHATGPT_OAUTH_PROVIDER,
   CodexCatalogCache,
   codexLiveCatalogsForSpace,
+  connectablePersonalCli,
   connectedModelSeesImages,
   connectionServesModel,
   createFaviconResolver,
   decisionModelCatalog,
   deploymentModelRole,
+  deploymentPaysForReview,
   findConnectedModelCredential,
   hasHostedModelCredits,
   hasReadyModelCredential,
@@ -23,9 +28,15 @@ import {
   kickModelCredentialRefresh,
   listAvailablePiCatalog,
   McpOAuthBroker,
+  McpOAuthDefaultClientSettings,
+  mainProviderReviewModel,
+  memberHoldsUnspentCreditGrant,
   modelCredentialAuthKindsForSpace,
   modelCreditOfferings,
+  modelProviderAllowed,
+  modelProviderAllowlist,
   offeredCatalog,
+  personalCliCatalogEntries,
   providerCatalogCache,
   providerLiveCatalogsForSpace,
   runsOnHostedCredits,
@@ -41,8 +52,8 @@ import type {
   ModelCatalogEntry,
   ModelRole,
   ModelRoleChoice,
-  ModelRoleSettings,
   ModelRoleView,
+  SettingsScope,
 } from "@rakazo/contracts";
 import {
   appContract,
@@ -51,7 +62,15 @@ import {
   modelSupportsRole,
   OPENAI_COMPATIBLE_PROVIDER_ID,
 } from "@rakazo/contracts";
-import { createGroupRepos, createRepos, recordSecurityEvent, runAsTenant } from "@rakazo/db";
+import { ClientError } from "@rakazo/core";
+import {
+  assertSpaceNotPaused,
+  createGroupRepos,
+  createRepos,
+  recordSecurityEvent,
+  runAsTenant,
+  SpacePausedError,
+} from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import { procedureSecurityEvent } from "../auth/security-audit.js";
 import { createAgentImportServices } from "../bots/agent-import-services.js";
@@ -68,7 +87,7 @@ import {
   ModelCreditOfferingUnavailableError,
   UnsupportedThinkingLevelError,
 } from "./model-role-errors.js";
-import { meDto } from "./shared.js";
+import { deploymentModelAccess, meDto } from "./shared.js";
 
 /**
  * Runs an authenticated procedure with row-level security scoped to the actor's
@@ -99,8 +118,14 @@ export async function asTenant<T extends { output: unknown }>(
 export function createRouterContext(deps: RouterDeps) {
   const os = implement(appContract).$context<{
     actor: Actor | null;
+    /** Whether the actor's space was paused when membership was resolved, avoiding a second read. */
+    spacePaused?: boolean;
+    /** The signed-in user's labs flags from session auth, avoiding a second user read. */
+    userLabs?: string[];
     /** The signed-in session, so a push token ends with the session that registered it. */
     sessionId?: string;
+    browserSessionCookie?: string;
+    nativeSessionId?: string;
     signal?: AbortSignal;
     /** Re-runs the request's auth so a long-lived stream notices sign-out and revocation. */
     stillAuthorized?: () => Promise<boolean>;
@@ -109,17 +134,24 @@ export function createRouterContext(deps: RouterDeps) {
     phoneCallsEnabled: deps.env?.phoneCallsEnabled,
     phoneCallRingSeconds: deps.env?.phoneCallRingSeconds,
   });
-  const onboardingDeps = { prisma: deps.prisma, events: deps.events, connectors: deps.connectors };
+  const onboardingDeps = {
+    prisma: deps.prisma,
+    events: deps.events,
+    connectors: deps.connectors,
+    jobs: deps.jobs,
+  };
   const mcpOAuth = deps.mcpOAuth ?? new McpOAuthBroker(deps.prisma, deps.secrets);
+  const mcpOAuthDefaults =
+    deps.mcpOAuthDefaults ?? new McpOAuthDefaultClientSettings(deps.prisma, deps.secrets);
   const {
     mcpAwaitsOAuth,
     probeMcpServer,
     beginMcpProbe,
-    removeMcpServerInTransaction,
+    removeMcpServersInTransaction,
     prepareMcpServer,
     insertMcpServer,
     announceMcpServer,
-  } = createMcpServers(deps, onboardingDeps, mcpOAuth);
+  } = createMcpServers(deps, mcpOAuth);
   const announceRoutine = createRoutineAnnouncer(deps);
   const codexCatalog = deps.codexCatalog ?? new CodexCatalogCache();
   const { verifyModelConnection, connectModelCredential } = createModelConnector(
@@ -139,13 +171,19 @@ export function createRouterContext(deps: RouterDeps) {
     hostedProvider: deps.billing?.modelCreditsEnabled ? deps.env.defaultProvider : undefined,
     defaultModel: async () => {
       const me = await meDto(deps, actor);
-      return { provider: me.defaultProvider, model: me.defaultModel };
+      return {
+        provider: me.defaultProvider,
+        model: me.defaultModel,
+        credentialId: me.defaultCredentialId,
+      };
     },
   });
+  const groupRepos = createGroupRepos(deps.prisma);
   const removeBot = createBotRemoval(deps, repos);
   const agentImportServices = createAgentImportServices({
     deps,
     repos,
+    groupRepos,
     codexCatalog,
     verifyModelConnection,
     botModelValidation,
@@ -155,13 +193,20 @@ export function createRouterContext(deps: RouterDeps) {
   });
   // The scripted fixture only exists to drive the scripted runtime; a real runtime
   // cannot execute it, so it stays out of the user-facing catalog otherwise.
-  const chatCatalog = async (actor: Actor, role: ModelRole = "main", reads?: CatalogReads) => {
-    const catalog = await catalogForSpace(actor, role, reads);
+  type CatalogMode = "display" | "runnable";
+  const chatCatalog = async (
+    actor: Actor,
+    mode: CatalogMode,
+    role: ModelRole = "main",
+    reads?: CatalogReads,
+  ) => {
+    const catalog = await catalogForSpace(actor, mode, role, reads);
     return deps.env.agentRuntime === "scripted" ? [...catalog, scriptedCatalogEntry] : catalog;
   };
   const catalogForSpace = async (
     actor: Actor,
-    role: ModelRole = "main",
+    mode: CatalogMode,
+    role: ModelRole,
     reads: CatalogReads = new Map(),
   ) => {
     const auth = await modelCredentialAuthKindsForSpace(
@@ -169,16 +214,21 @@ export function createRouterContext(deps: RouterDeps) {
       deps.secrets,
       actor,
       deps.billing?.modelCreditsEnabled ? deps.env.defaultProvider : undefined,
+      mode,
     );
     const configured = deps.billing?.modelCreditsEnabled
       ? (modelCreditOfferings()?.offerings ?? [])
       : [];
+    // Narrowed before any offering is read, so an excluded provider's key is never decrypted.
+    const allowlist = modelProviderAllowlist();
     const fundedProviders = new Set(
       (
         await Promise.all(
-          [...new Set(configured.map((entry) => entry.provider))].map(async (provider) =>
-            (await hasHostedModelCredits(deps.prisma, actor, provider, true)) ? provider : null,
-          ),
+          [...new Set(configured.map((entry) => entry.provider))]
+            .filter((provider) => modelProviderAllowed(allowlist, provider))
+            .map(async (provider) =>
+              (await hasHostedModelCredits(deps.prisma, actor, provider, true)) ? provider : null,
+            ),
         )
       ).filter((provider): provider is string => provider !== null),
     );
@@ -208,15 +258,29 @@ export function createRouterContext(deps: RouterDeps) {
     let selected = providerLive.size
       ? await savedCatalogSelections(deps.prisma, actor.userId)
       : undefined;
+    const personalCliEntries =
+      role === "main"
+        ? await personalCliCatalogEntries({
+            prisma: deps.prisma,
+            billingEnabled: deps.billing?.modelCreditsEnabled === true,
+            hostEligible: deps.personalCli?.hostEligible,
+          })
+        : [];
     const merged: ModelCatalogEntry[] = [
       ...withLiveModelSettings(
         auth,
         applyProviderLiveCatalog(codexMerged, auth, providerLive, selected),
       ),
-      ...(role === "approval" ? decisionModelCatalog() : []),
+      ...personalCliEntries,
+      ...(role === "approval"
+        ? decisionModelCatalog().filter((entry) =>
+            modelProviderAllowed(modelProviderAllowlist(), entry.provider),
+          )
+        : []),
     ];
     for (const offering of approved) {
       if (
+        !modelProviderAllowed(modelProviderAllowlist(), offering.provider) ||
         !fundedProviders.has(offering.provider) ||
         merged.some(
           (entry) => entry.provider === offering.provider && entry.id === offering.modelId,
@@ -272,7 +336,13 @@ export function createRouterContext(deps: RouterDeps) {
             offering.modelId === entry.id &&
             fundedProviders.has(entry.provider),
         );
-        return offering ? { ...entry, creditOfferingId: offering.id } : entry;
+        return offering
+          ? {
+              ...entry,
+              creditOfferingId: offering.id,
+              ...(offering.label ? { offeringLabel: offering.label } : {}),
+            }
+          : entry;
       })
       .map((entry) =>
         (
@@ -290,48 +360,79 @@ export function createRouterContext(deps: RouterDeps) {
       );
   };
 
-  // Shown where a member chose no model, so the list names what actually runs.
-  const withDeploymentDefault = async (
+  // Shown where a member chose no model, so the list names what actually runs and whether
+  // the deployment pays for it.
+  const deploymentDefault = async (
     actor: Actor,
     role: ModelRole,
-    settings: ModelRoleSettings,
-  ): Promise<ModelRoleView> => {
-    const defaults =
-      role === "main"
-        ? {
-            settings: await deps.prisma.deploymentSettings.findUnique({ where: { id: "default" } }),
-            // Only a model the deployment can run stands in for the member's choice.
-            deployment: deps.env.deploymentModelConfigured
-              ? { provider: deps.env.defaultProvider, model: deps.env.defaultModel }
-              : null,
-          }
-        : { env: process.env, includedApproval: deps.billing?.modelCreditsEnabled === true };
-    let deploymentPrimary = deploymentModelRole(role, defaults).primary;
+    scope?: SettingsScope,
+  ): Promise<Pick<ModelRoleView, "deploymentPrimary" | "deploymentIncluded">> => {
+    if (role === "main") {
+      const settings = await deps.prisma.deploymentSettings.findUnique({
+        where: { id: "default" },
+      });
+      if (!deps.env.deploymentModelConfigured && !adminDeploymentModel(settings))
+        return { deploymentPrimary: null };
+      const access = await bestEffort(
+        "read main model default funding",
+        deploymentModelAccess(deps, actor, settings),
+      );
+      return {
+        deploymentPrimary: access?.hasDeployment
+          ? deploymentModelRole(role, {
+              settings,
+              deployment: { provider: deps.env.defaultProvider, model: deps.env.defaultModel },
+              unspentCreditGrant:
+                deps.billing?.modelCreditsEnabled === true &&
+                (await memberHoldsUnspentCreditGrant(deps.prisma, actor)),
+            }).primary
+          : null,
+      };
+    }
+    const creditsEnabled = deps.billing?.modelCreditsEnabled === true;
+    let deploymentPrimary = deploymentModelRole(role, {
+      includedApproval: creditsEnabled,
+    }).primary;
     if (
       role === "approval" &&
-      deploymentPrimary &&
-      !isAutoReviewCheckerConfigured({
-        checker: { provider: deploymentPrimary.provider, model: deploymentPrimary.modelId },
-      })
+      (!deploymentPrimary ||
+        !isAutoReviewCheckerConfigured({
+          checker: { provider: deploymentPrimary.provider, model: deploymentPrimary.modelId },
+        }))
     ) {
       try {
-        const ready = await hasReadyModelCredential(
-          deps.prisma,
-          deps.secrets,
-          actor,
-          deploymentPrimary.provider,
-          deploymentPrimary.modelId,
-          { codexCatalog, allowPrivateEndpoint: deps.env.mcpAllowPrivateEndpoint },
-        );
-        if (!ready) deploymentPrimary = null;
+        const ready =
+          deploymentPrimary !== null &&
+          (await hasReadyModelCredential(
+            deps.prisma,
+            deps.secrets,
+            actor,
+            deploymentPrimary.provider,
+            deploymentPrimary.modelId,
+            { codexCatalog, allowPrivateEndpoint: deps.env.mcpAllowPrivateEndpoint },
+          ));
+        // Runs then check with the main provider's small model (effectiveApprovalModel).
+        if (!ready)
+          deploymentPrimary = await mainProviderReviewModel(
+            { prisma: deps.prisma, secretStore: deps.secrets },
+            actor,
+            scope,
+          );
       } catch (error) {
         if (!(error instanceof SecretStoreUnavailableError)) throw error;
         await bestEffort("read approval model default", Promise.reject(error));
-        // This view is advisory; a temporary outage must not fail an already committed save.
+        // Approval availability is advisory, so a temporary outage can omit the default.
         deploymentPrimary = null;
       }
     }
-    return { ...settings, deploymentPrimary };
+    return role === "approval" &&
+      deploymentPrimary &&
+      deploymentPaysForReview(
+        { provider: deploymentPrimary.provider, model: deploymentPrimary.modelId },
+        creditsEnabled,
+      )
+      ? { deploymentPrimary, deploymentIncluded: true }
+      : { deploymentPrimary };
   };
   /**
    * The main role also says whether its model reads images where runs use it, so settings
@@ -383,7 +484,9 @@ export function createRouterContext(deps: RouterDeps) {
             )
           : null,
         // Only an account-listed model needs the live catalog; the rest are known offline.
-        canonicalPiProviderId(choice.provider) === CHATGPT_OAUTH_PROVIDER ? chatCatalog(actor) : [],
+        canonicalPiProviderId(choice.provider) === CHATGPT_OAUTH_PROVIDER
+          ? chatCatalog(actor, "display", role, reads)
+          : [],
       ]);
       const entry = catalog.find(
         (entry) =>
@@ -405,12 +508,14 @@ export function createRouterContext(deps: RouterDeps) {
   const modelRoleCatalog = async (
     actor: Actor,
     role: ModelRole,
+    mode: CatalogMode,
     reads?: CatalogReads,
   ): Promise<ModelCatalogEntry[]> => {
-    const catalog = await chatCatalog(actor, role, reads);
+    const catalog = await chatCatalog(actor, mode, role, reads);
     return withServingConnections(
       actor,
       catalog.filter((entry) => modelSupportsRole(entry, role)),
+      mode,
     );
   };
   /**
@@ -421,13 +526,14 @@ export function createRouterContext(deps: RouterDeps) {
   const withServingConnections = async (
     actor: Actor,
     catalog: ModelCatalogEntry[],
+    mode: CatalogMode,
   ): Promise<ModelCatalogEntry[]> => {
     const connections = await deps.prisma.userModelCredential.findMany({
       where: { userId: actor.userId },
       select: { id: true, provider: true, secretId: true },
     });
     // Every entry checks the same connections, so their rows are read once for the whole list.
-    const requestServingDeps = { ...servingDeps, reads: new Map() };
+    const requestServingDeps = { ...servingDeps, mode, reads: new Map() };
     const byProvider = new Map<string, typeof connections>();
     for (const connection of connections) {
       const provider = canonicalPiProviderId(connection.provider);
@@ -445,18 +551,18 @@ export function createRouterContext(deps: RouterDeps) {
           (entry.managed && !entry.creditOfferingId)
         )
           return entry;
-        const serving: string[] = [];
-        for (const owner of owners)
-          if (
-            await connectionServesModel(
+        const flags = await Promise.all(
+          owners.map((owner) =>
+            connectionServesModel(
               requestServingDeps,
               actor.userId,
               owner,
               entry.provider,
               entry.id,
-            )
-          )
-            serving.push(owner.id);
+            ),
+          ),
+        );
+        const serving = owners.filter((_, index) => flags[index]).map((owner) => owner.id);
         return serving.length === owners.length ? entry : { ...entry, credentialIds: serving };
       }),
     );
@@ -468,10 +574,28 @@ export function createRouterContext(deps: RouterDeps) {
     role: ModelRole,
     choices: ModelRoleChoice[],
     reads: CatalogReads = new Map(),
+    options: { allowCli?: boolean } = {},
   ): Promise<void> => {
     if (choices.length === 0) return;
-    const catalog = await modelRoleCatalog(actor, role, reads);
+    const catalog = await modelRoleCatalog(actor, role, "runnable", reads);
     for (const choice of choices) {
+      assertModelProviderAllowed(choice.provider);
+      const isPersonalCli = connectablePersonalCli(choice.provider) !== undefined;
+      if (isPersonalCli && (role !== "main" || options.allowCli === false)) {
+        throw new ORPCError("BAD_REQUEST", {
+          message:
+            role === "main"
+              ? "Local CLI connections can only be used as the main model, not as a backup model."
+              : "Local CLI connections can only be used as the main model.",
+        });
+      }
+      if (isPersonalCli) {
+        await assertPersonalCliAvailable(choice.provider, {
+          prisma: deps.prisma,
+          billingEnabled: deps.billing?.modelCreditsEnabled,
+          ...deps.personalCli,
+        });
+      }
       const entry = catalog.find(
         (entry) =>
           entry.provider === canonicalPiProviderId(choice.provider) && entry.id === choice.modelId,
@@ -565,13 +689,12 @@ export function createRouterContext(deps: RouterDeps) {
         choice.modelId,
         resolution,
       );
-      if (error || choice.provider !== OPENAI_COMPATIBLE_PROVIDER_ID)
+      if (error || (choice.provider !== OPENAI_COMPATIBLE_PROVIDER_ID && !isPersonalCli))
         throw new ORPCError("BAD_REQUEST", {
           message: error ?? "That model is not available for this connection",
         });
     }
   };
-  const groupRepos = createGroupRepos(deps.prisma);
   const taughtSkills = createTaughtSkillsService({
     prisma: deps.prisma,
     events: deps.events,
@@ -580,17 +703,22 @@ export function createRouterContext(deps: RouterDeps) {
     home: deps.home,
     dataDir: deps.dataDir,
   });
-  const agentSkills = createAgentSkillsService(deps.prisma);
+  const agentSkills = createAgentSkillsService(deps.prisma, deps.events);
 
-  const signedIn = os.middleware(async ({ context, next }) => {
+  const signedIn = os.middleware(async ({ context, next, path }) => {
     const actor = context.actor;
     if (!actor) throw new ORPCError("UNAUTHORIZED");
+    // Listing their Spaces stays open, so a member can switch out of a paused one.
+    if (path.join(".") !== "spaces.list") {
+      if (context.spacePaused === true) throw new SpacePausedError();
+      if (context.spacePaused === undefined) await assertSpaceNotPaused(deps.prisma, actor.spaceId);
+    }
     return asTenant(actor, () => next({ context: { ...context, actor } }));
   });
 
   const authed = os.use(signedIn).use(async ({ context, next, path }, input) => {
     const result = await next();
-    const event = procedureSecurityEvent(path, input, context.actor);
+    const event = procedureSecurityEvent(path, input, context.actor, result.output);
     if (event) await recordSecurityEvent(event);
     const rosterChange = rosterChangeFor(path, context.actor, input, result.output);
     if (rosterChange) void deps.events?.publishRosterChange?.(rosterChange);
@@ -604,13 +732,43 @@ export function createRouterContext(deps: RouterDeps) {
     return next();
   });
 
-  const boardEnabled = authed.use(async ({ context, next }) => {
-    if (deps.env?.deploymentLabs?.includes("board")) return next();
+  const readUserLabs = async (actor: Actor, userLabs: string[] | undefined) => {
+    if (userLabs !== undefined) return userLabs;
     const user = await deps.prisma.user.findUnique({
-      where: { id: context.actor.userId },
+      where: { id: actor.userId },
       select: { labs: true },
     });
-    if (!hasLab(user?.labs, "board")) throw new ORPCError("NOT_FOUND");
+    return user?.labs;
+  };
+
+  const boardEnabled = authed.use(async ({ context, next }) => {
+    if (deps.env?.deploymentLabs?.includes("board")) return next();
+    if (!hasLab(await readUserLabs(context.actor, context.userLabs), "board"))
+      throw new ORPCError("NOT_FOUND");
+    return next();
+  });
+
+  const calendarEnabled = authed.use(async ({ context, next }) => {
+    if (deps.env?.deploymentLabs?.includes("calendar")) return next();
+    if (!hasLab(await readUserLabs(context.actor, context.userLabs), "calendar")) {
+      throw new ClientError("FORBIDDEN", "Calendar is not enabled for this account");
+    }
+    return next();
+  });
+
+  const collectionsEnabled = authed.use(async ({ context, next }) => {
+    if (deps.env?.deploymentLabs?.includes("collections")) return next();
+    if (!hasLab(await readUserLabs(context.actor, context.userLabs), "collections")) {
+      throw new ClientError("FORBIDDEN", "Collections is not enabled for this account");
+    }
+    return next();
+  });
+
+  const mailEnabled = authed.use(async ({ context, next }) => {
+    if (deps.env?.deploymentLabs?.includes("mail")) return next();
+    if (!hasLab(await readUserLabs(context.actor, context.userLabs), "mail")) {
+      throw new ClientError("FORBIDDEN", "Mail is not enabled for this account");
+    }
     return next();
   });
   const ticketDeps = {
@@ -624,10 +782,11 @@ export function createRouterContext(deps: RouterDeps) {
     repos,
     onboardingDeps,
     mcpOAuth,
+    mcpOAuthDefaults,
     mcpAwaitsOAuth,
     probeMcpServer,
     beginMcpProbe,
-    removeMcpServerInTransaction,
+    removeMcpServersInTransaction,
     prepareMcpServer,
     insertMcpServer,
     announceMcpServer,
@@ -641,7 +800,7 @@ export function createRouterContext(deps: RouterDeps) {
     agentImportServices,
     chatCatalog,
     withServingConnections,
-    withDeploymentDefault,
+    deploymentDefault,
     withImageInput,
     modelRoleCatalog,
     validateRoleChoices,
@@ -651,6 +810,9 @@ export function createRouterContext(deps: RouterDeps) {
     authed,
     callsEnabled,
     boardEnabled,
+    calendarEnabled,
+    collectionsEnabled,
+    mailEnabled,
     ticketDeps,
   };
 }

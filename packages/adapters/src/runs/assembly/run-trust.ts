@@ -5,22 +5,28 @@ import {
   connectorKindFromToolName,
   HELPER_RESULT_TRIGGER,
   inboundRoutinePrompts,
+  isQuestionAskBlock,
+  resolveAskChoice,
   SITE_SENDING_TOOLS,
   siteAlwaysAllowed,
 } from "@rakazo/core";
 import { sitesInText, urlSite } from "@rakazo/core/egress";
 import {
   findAutoReviewPreference,
+  JsonColumnMismatchError,
   listApprovalRules,
+  readMessageBlocks,
+  reportJsonColumnOnce,
   storedBatchActions,
   storedMessageBlocks,
 } from "@rakazo/db";
+import { approvalRequestRoute } from "../../approvals/approval-effect.js";
 import {
-  boundDirectApprovalDetails,
-  catalogApprovalDetails,
-} from "../../approvals/approval-effect.js";
+  REVIEW_OWNER_MESSAGES,
+  REVIEW_OWNER_MESSAGES_WINDOW_MS,
+} from "../../approvals/review-owner-messages.js";
 import type { EffectiveModelRole } from "../../models/model-roles.js";
-import { effectiveModelRole } from "../../models/model-roles.js";
+import { effectiveApprovalModel } from "../../models/model-roles.js";
 import { routineTaskInstructions } from "../../routines/routine-watch.js";
 import type { ExecutorDeps } from "../executor/executor-deps.js";
 import { CATALOG_APPROVAL_TOOL, PASSED_EFFECT_STATUSES } from "../lifecycle/run-effects.js";
@@ -53,7 +59,8 @@ export function connectorTrustKeys(
   providers: string[],
 ): string[] {
   const connection = connectorTrustKey(route, connectorKind);
-  if (!batchActions?.length) return [connection];
+  // An empty batch has no known actions. Only a tool without batch metadata trusts its connection.
+  if (!batchActions) return [connection];
   const apps = providers.map((provider) => provider.toLowerCase());
   return batchActions.map((name) => {
     const action = name.toLowerCase();
@@ -68,7 +75,14 @@ export function connectorTrustKeys(
 export function createRunTrustLoaders(
   deps: ExecutorDeps,
   input: {
-    run: { userId: string; spaceId: string; trigger: string; delegatedFromRunId?: string | null };
+    run: {
+      userId: string;
+      spaceId: string;
+      trigger: string;
+      delegatedFromRunId?: string | null;
+      threadId?: string;
+      sourceMessageId?: string | null;
+    };
     runId: string;
     botId: string;
     taskPrompt: string;
@@ -99,12 +113,20 @@ export function createRunTrustLoaders(
     }).then((rules) => rules as ActionApprovalRule[]);
     return approvalRulesPromise;
   };
+  // After the run itself changes a rule, later calls in this attempt read the rules again.
+  const forgetApprovalRules = () => {
+    approvalRulesPromise = undefined;
+  };
   let approvalModelPromise: Promise<EffectiveModelRole> | undefined;
   const loadApprovalModel = () =>
     (approvalModelPromise ??= modelCreditBillingEnabled(deps).then((includedApproval) =>
-      effectiveModelRole(deps.prisma, { userId: run.userId, spaceId: run.spaceId }, "approval", {
-        includedApproval,
-      }),
+      effectiveApprovalModel(
+        deps,
+        { userId: run.userId, spaceId: run.spaceId },
+        {
+          includedApproval,
+        },
+      ),
     ));
   let autoReviewPreferencePromise:
     | Promise<{ enabled: boolean; skipApprovals: boolean }>
@@ -119,8 +141,53 @@ export function createRunTrustLoaders(
     }));
     return autoReviewPreferencePromise;
   };
+  const startingOwnerWords = async () => {
+    // The executor passes chat-app blocks only for the owner's own message.
+    const ownerBlocks =
+      ownerStartedRun && !messagingChannelRun && sourceMessage?.role === "user"
+        ? storedMessageBlocks(sourceMessage)
+        : run.trigger === "messaging"
+          ? ownerChatMessageBlocks
+          : undefined;
+    if (ownerBlocks) {
+      return ownerBlocks.flatMap((block) => (block.kind === "text" ? [block.text] : [])).join("\n");
+    }
+    // Saved when the routine fired, so a later edit cannot change what this run judges.
+    if (run.trigger === "routine") return routineTaskInstructions(taskPrompt);
+    if (run.trigger === "webhook") {
+      const routines = await deps.prisma.routine.findMany({
+        where: { botId: botId, spaceId: run.spaceId, userId: run.userId },
+        select: { name: true, prompt: true },
+      });
+      return inboundRoutinePrompts(taskPrompt, routines).join("\n\n");
+    }
+    return "";
+  };
+  // What the owner typed into this run's own question cards, which only the run's user can
+  // answer. A picked option is the bot's wording, so only typed answers count.
+  const ownerTypedAnswers = async () => {
+    if (!run.threadId) return [];
+    const messages = await deps.prisma.message.findMany({
+      where: { threadId: run.threadId, runId, role: "bot" },
+      orderBy: { seq: "asc" },
+      select: { id: true, blocks: true },
+    });
+    return messages.flatMap((message) =>
+      storedMessageBlocks(message).flatMap((block) =>
+        block.kind === "ask" &&
+        isQuestionAskBlock(block) &&
+        block.status === "answered" &&
+        !block.dismissed &&
+        !block.expired &&
+        block.answer?.trim() &&
+        !resolveAskChoice(block.answer, block.actions)
+          ? [block.answer]
+          : [],
+      ),
+    );
+  };
   // The owner's own words for this run: the message they sent (in Rakazo or their own chat app),
-  // or the instructions of the routine that started it. Never a bot, channel or webhook message,
+  // or the instructions of the routine that started it, then what they typed into its cards. Never a bot, channel or webhook message,
   // or a tool result. These name the sites a run is given, and are all Auto Review sees of a new
   // site's run and of a memory save after outside content.
   let ownerWordsPromise: Promise<string> | undefined;
@@ -146,30 +213,69 @@ export function createRunTrustLoaders(
           .flatMap((block) => (block.kind === "text" ? [block.text] : []))
           .join("\n");
       }
-      // The executor passes chat-app blocks only for the owner's own message.
-      const ownerBlocks =
-        ownerStartedRun && !messagingChannelRun && sourceMessage?.role === "user"
-          ? storedMessageBlocks(sourceMessage)
-          : run.trigger === "messaging"
-            ? ownerChatMessageBlocks
-            : undefined;
-      if (ownerBlocks) {
-        return ownerBlocks
-          .flatMap((block) => (block.kind === "text" ? [block.text] : []))
-          .join("\n");
-      }
-      // Saved when the routine fired, so a later edit cannot change what this run judges.
-      if (run.trigger === "routine") return routineTaskInstructions(taskPrompt);
-      if (run.trigger === "webhook") {
-        const routines = await deps.prisma.routine.findMany({
-          where: { botId: botId, spaceId: run.spaceId, userId: run.userId },
-          select: { name: true, prompt: true },
-        });
-        return inboundRoutinePrompts(taskPrompt, routines).join("\n\n");
-      }
-      return "";
+      const started = await startingOwnerWords();
+      if (!ownerStartedRun || messagingChannelRun) return started;
+      return [started, ...(await ownerTypedAnswers())].filter((text) => text.trim()).join("\n\n");
     })();
     return ownerWordsPromise;
+  };
+  // The owner's own earlier messages in the chat their message started this run from, oldest
+  // first. Only their own chat messages count: never a bot's, a channel member's or a tool's.
+  let earlierOwnerMessagesPromise: Promise<string[]> | undefined;
+  const loadEarlierOwnerMessages = () => {
+    earlierOwnerMessagesPromise ??= (async () => {
+      // A chat-app run's message is not loaded with the run, so it is read here by the same checks.
+      const sourceId =
+        sourceMessage?.id ?? (run.trigger === "messaging" ? run.sourceMessageId : undefined);
+      if (
+        !run.threadId ||
+        !ownerStartedRun ||
+        messagingChannelRun ||
+        !sourceId ||
+        run.trigger === BACKGROUND_HELPER_TRIGGER ||
+        run.trigger === HELPER_RESULT_TRIGGER
+      )
+        return [];
+      const source = await deps.prisma.message.findUnique({
+        where: { id: sourceId },
+        select: { seq: true, threadId: true, authorUserId: true, role: true, createdAt: true },
+      });
+      if (
+        source?.role !== "user" ||
+        source.threadId !== run.threadId ||
+        source.authorUserId !== run.userId
+      )
+        return [];
+      const rows = await deps.prisma.message.findMany({
+        where: {
+          threadId: run.threadId,
+          role: "user",
+          authorUserId: run.userId,
+          seq: { lt: source.seq },
+          createdAt: {
+            gte: new Date(source.createdAt.getTime() - REVIEW_OWNER_MESSAGES_WINDOW_MS),
+          },
+        },
+        orderBy: { seq: "desc" },
+        // Messages with only files or images hold no words, so look a little further back.
+        take: REVIEW_OWNER_MESSAGES * 4,
+        select: { id: true, blocks: true },
+      });
+      const kept: string[] = [];
+      for (const row of rows) {
+        const read = readMessageBlocks(row);
+        // A message that lost entries may have lost the owner's limits, so the reviewer gets no
+        // earlier messages rather than a partial history that reads as permission.
+        if (!read.intact) return [];
+        const text = read.blocks
+          .flatMap((block) => (block.kind === "text" ? [block.text] : []))
+          .join("\n");
+        if (text.trim()) kept.push(text);
+        if (kept.length === REVIEW_OWNER_MESSAGES) break;
+      }
+      return kept.reverse();
+    })();
+    return earlierOwnerMessagesPromise;
   };
   let trustedSitesPromise: Promise<Set<string>> | undefined;
   const loadTrustedSites = () => {
@@ -180,11 +286,13 @@ export function createRunTrustLoaders(
           kind: { in: [...SITE_SENDING_TOOLS] },
           status: { in: PASSED_EFFECT_STATUSES },
         },
-        select: { request: true },
+        select: { request: true, reviewDecision: true },
       })
       .then(async (rows) => {
         const sites = sitesInText(await loadOwnerWords());
         for (const row of rows) {
+          // Auto Review passed that one URL on what it carried; the owner never gave the site.
+          if (row.reviewDecision === "pass") continue;
           const url = (row.request as { url?: unknown } | null)?.url;
           const site = typeof url === "string" ? urlSite(url) : undefined;
           if (site) sites.add(site);
@@ -206,22 +314,32 @@ export function createRunTrustLoaders(
     trustedConnectorsPromise ??= deps.prisma.externalEffect
       .findMany({
         where: { runId, status: { in: PASSED_EFFECT_STATUSES } },
-        select: { kind: true, request: true, batchActions: true },
+        select: { id: true, kind: true, request: true, batchActions: true },
       })
       .then(
         (rows) =>
           new Set(
             rows
               .filter((row) => !BUILTIN_AGENT_TOOL_NAMES.has(row.kind))
-              .flatMap((row) =>
-                connectorTrustKeys(
-                  storedBatchActions(row.batchActions),
-                  boundDirectApprovalDetails(row.request, CATALOG_APPROVAL_TOOL)?.route ??
-                    catalogApprovalDetails(row.request, CATALOG_APPROVAL_TOOL)?.route,
-                  connectorKindFromToolName(row.kind, providers),
-                  providers,
-                ),
-              ),
+              .flatMap((row) => {
+                try {
+                  return connectorTrustKeys(
+                    storedBatchActions(row.batchActions, row.id)?.map((action) =>
+                      typeof action === "string" ? action : action.path,
+                    ),
+                    approvalRequestRoute(row.request, CATALOG_APPROVAL_TOOL),
+                    connectorKindFromToolName(row.kind, providers),
+                    providers,
+                  );
+                } catch (error) {
+                  if (!(error instanceof JsonColumnMismatchError)) throw error;
+                  reportJsonColumnOnce(
+                    "Skipping connector trust for invalid batch actions",
+                    error.row,
+                  );
+                  return [];
+                }
+              }),
           ),
       );
     return trustedConnectorsPromise;
@@ -244,9 +362,11 @@ export function createRunTrustLoaders(
     );
   return {
     loadApprovalRules,
+    forgetApprovalRules,
     loadApprovalModel,
     loadAutoReviewPreference,
     loadOwnerWords,
+    loadEarlierOwnerMessages,
     loadTrustedSites,
     routineNamesNewSite,
     loadTrustedConnectors,

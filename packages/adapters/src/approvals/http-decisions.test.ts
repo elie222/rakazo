@@ -32,7 +32,12 @@ const response = (choice = "pass") =>
     }),
   );
 
-describe.each(["openrouter", "typesafe"] as const)("%s decision conformance", (provider) => {
+describe.each([
+  ["openrouter", "https://openrouter.ai/api/alpha/decisions"],
+  ["typesafe", "https://api.typesafe.ai/v1/systemone"],
+  ["opencode-go", "https://opencode.ai/inference/go/systemone/v1/systemone"],
+  ["opencode", "https://opencode.ai/inference/systemone/v1/systemone"],
+] as const)("%s decision conformance", (provider, endpoint) => {
   it("translates requests, validates choices, and reports paid usage", async () => {
     const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(response());
     const onUsage = vi.fn();
@@ -47,9 +52,7 @@ describe.each(["openrouter", "typesafe"] as const)("%s decision conformance", (p
     expect(result.answers.decision).toEqual({ type: "choice", choice: "pass", confidence: 0.9 });
     expect(beforeCall).toHaveBeenCalledWith(expect.objectContaining({ maxOutputTokens: null }));
     expect(fetchMock).toHaveBeenCalledWith(
-      provider === "openrouter"
-        ? "https://openrouter.ai/api/alpha/decisions"
-        : "https://api.typesafe.ai/v1/systemone",
+      endpoint,
       expect.objectContaining({
         redirect: "error",
         body: JSON.stringify(request),
@@ -227,6 +230,28 @@ describe("decision provider failures", () => {
       expect.objectContaining({ costUsd: null, usageSource: "unavailable" }),
     );
   });
+
+  it("asks OpenRouter for hosts that retain nothing, and leaves routing alone otherwise", async () => {
+    const fetchMock = vi.fn<typeof fetch>(async () => response());
+    for (const zeroDataRetention of [true, false])
+      await new HttpDecisionProvider("openrouter", {
+        apiKey: "fake-key",
+        fetch: fetchMock,
+        zeroDataRetention,
+      }).decide(request, context);
+    const bodies = fetchMock.mock.calls.map(([, init]) => JSON.parse(String(init?.body)));
+    expect(bodies[0]).toEqual({ ...request, provider: { zdr: true } });
+    expect(bodies[1]).toEqual(request);
+  });
+
+  it.each(["typesafe", "opencode-go", "opencode"] as const)(
+    "refuses data retention limits on %s, which cannot enforce them",
+    (provider) => {
+      expect(
+        () => new HttpDecisionProvider(provider, { apiKey: "fake-key", zeroDataRetention: true }),
+      ).toThrow(expect.objectContaining({ kind: "invalid" }));
+    },
+  );
 
   it("refuses a blank API key before any request", () => {
     expect(() => new HttpDecisionProvider("typesafe", { apiKey: " " })).toThrow(

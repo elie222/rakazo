@@ -5,11 +5,14 @@ and one for home.
 
 ## Create a space
 
-Choose **Create** (the **+** at the top of the sidebar), then **New private space**. You switch
-to it from the sidebar, and each space has its own bots, groups and sections.
+On web and desktop, choose **Create** (the **+** at the top of the sidebar), then
+**New private space**. You switch to it from the sidebar.
 
-Most people only need one. Add a space when work must stay apart: a client, a side project, or
-personal life.
+On iOS and Android, tap **Create** (the **+** at the top of the chat list), then
+**New private space**. Enter a name and tap **Create space**.
+
+Each space has its own bots, groups and sections. Most people only need one. Add a space when
+work must stay apart: a client, a side project, or personal life.
 
 ## What stays inside a space
 
@@ -33,14 +36,15 @@ available in all your spaces too, unless you narrow them with **Available in**.
 
 ## Share a space
 
-Open the space's **Settings** and choose **Invite** next to **Members**. A link is copied for you to
-send. It works once and expires after 7 days. To stop links you sent but nobody has used, choose
-**⋯** next to **Invite**, then **Cancel open invites** (on iOS and Android it is a row under the
-members list).
+Open the space's **Settings** and choose **Invite** next to **Members**. People in your
+[organization](./account.md#organizations) are listed there to add at once. For anyone else,
+choose **Invite by email** or **Copy invite link**. A link works once and expires after 7 days. To
+stop links you sent but nobody has used, choose **⋯** next to **Invite**, then
+**Cancel open invites** (on iOS and Android it is a row under the members list).
 
-Whoever opens the link sees what sharing means and chooses **Join**. They join that space only: it
-shows up in their space list next to their own spaces, and your other spaces stay private. They
-don't join your organization or take a seat. Its [audit log](./self-host-audit-log.md) records what
+Someone outside your organization sees what sharing means and chooses **Join**. They join that
+space only: it shows up in their space list next to their own spaces, and your other spaces stay
+private. They don't join your organization or take a seat. Its [audit log](./self-host-audit-log.md) records what
 they do in the space, but never names their own vault items.
 
 Sharing is per space, not per bot: you can't share one bot and keep the others private. To give
@@ -66,6 +70,14 @@ rules, and pays for their own runs. A bot uses the accounts of whoever messaged 
 person answers the questions it asks them. A routine runs with its owner's accounts; editing
 someone's routine makes it yours. A bot only offers to call the person who made it.
 
+### Private per-member chats
+
+A bot in a shared space can keep a separate private chat for each member instead of one shared
+thread. Open the bot's settings and set **Conversations → Private per member**. Each member gets
+their own chat, memory and computer with the bot, and can reach it from their own chat apps. When
+a bot learns something useful for the whole team in a private chat, it can suggest it as team
+know-how, which the bot's creator or a space owner approves before it reaches every member's chat.
+
 ### Leaving
 
 The owner can remove people, and anyone else can **Leave**. What a person who leaves made in the
@@ -83,5 +95,10 @@ Right-click a space in the sidebar and choose **Settings**, or open **Settings �
 
 There you can rename the space, or give it its own **Models**, **Voice**, **Approvals** or **Vault**
 with **Customize**. **Use defaults** goes back to your account settings.
+
+Space owners can also lock one model for every bot in the space, stop members from creating bots,
+and limit which apps, MCP servers and capabilities the space may use. Under **Bots → Export** (web
+and desktop), you can export selected bots or whole groups as a `.zip` archive to restore later
+through [Import an agent](./import-an-agent.md#from-rakazo).
 
 **Delete space** removes the space and its bots. This can't be undone.

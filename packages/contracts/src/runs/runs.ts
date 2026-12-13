@@ -14,6 +14,17 @@ export const COMPUTER_PROVIDER_UNAVAILABLE_ERROR =
 /** A running computer did not answer a request; its work may or may not have happened. */
 export const COMPUTER_UNRESPONSIVE_ERROR = "The computer stopped responding. Try again.";
 
+/** The computer did not start or could not be set up; a later start may work. */
+export const COMPUTER_START_FAILED_ERROR = "The computer did not start. Try again.";
+
+/** The computer's system can no longer run programs; only Recover rebuilds it. */
+export const COMPUTER_DAMAGED_ERROR =
+  "This computer's system is damaged. Recover the computer to rebuild it.";
+
+/** The computer is isolated until its owner recovers it; nothing starts it before then. */
+export const COMPUTER_RECOVERY_REQUIRED_ERROR =
+  "This computer stopped working. Recover the computer to rebuild it.";
+
 /** Whether an error says the computer hours are spent, which only a plan change can fix. */
 export function isComputerAllowanceUsed(message: string | null | undefined): boolean {
   return message?.startsWith(COMPUTER_ALLOWANCE_USED_ERROR) ?? false;
@@ -34,6 +45,7 @@ export const RUN_TRIGGERS = [
   "cloud_agent",
   "purchase",
   "media",
+  "phone_call",
   "created",
   "tickets",
   "helper",
@@ -61,6 +73,7 @@ export type RunErrorKind = (typeof RUN_ERROR_KINDS)[number];
 
 /** A limit that resets later than this is a quota to wait out, not a rate limit to retry. */
 const PROVIDER_QUOTA_MIN_RESET_MS = 60 * 60_000;
+const MAX_DATE_TIMESTAMP_MS = 8_640_000_000_000_000;
 
 /**
  * When a provider error says its exhausted limit resets, if that is over an hour away. Gateways
@@ -75,7 +88,11 @@ export function providerQuotaResetAt(text: string, now = Date.now()): number | u
     : delay
       ? now + Number(delay) * 1000
       : undefined;
-  return resetAt !== undefined && resetAt - now > PROVIDER_QUOTA_MIN_RESET_MS ? resetAt : undefined;
+  return resetAt !== undefined &&
+    Math.abs(resetAt) <= MAX_DATE_TIMESTAMP_MS &&
+    resetAt - now > PROVIDER_QUOTA_MIN_RESET_MS
+    ? resetAt
+    : undefined;
 }
 
 export const RoutineRunSchema = z.object({
@@ -104,7 +121,13 @@ export const RoutineHistorySchema = z.object({
 });
 export type RoutineHistory = z.infer<typeof RoutineHistorySchema>;
 
-export const RunActivityRowSchema = z.object({
+export const RunActivityChatFilterSchema = z.object({
+  bots: z.array(Id),
+  groups: z.array(Id),
+});
+export type RunActivityChatFilter = z.infer<typeof RunActivityChatFilterSchema>;
+
+const RunActivityRowSchema = z.object({
   runId: Id,
   botId: Id,
   botName: z.string(),
@@ -113,6 +136,7 @@ export const RunActivityRowSchema = z.object({
   threadId: Id,
   status: RunStatus,
   trigger: RunTriggerSchema,
+  browserEgressRoute: z.enum(["desktop", "cloud"]).optional(),
   notificationsEnabled: z.boolean(),
   promptSnippet: z.string(),
   agentMessage: z
@@ -147,6 +171,8 @@ export const RunSchema = z.object({
   modelProvider: z.string().nullable(),
   modelId: z.string().nullable(),
   error: z.string().nullable(),
+  /** The worker confirmed that this failure can start a fresh reply. */
+  retryable: z.boolean().optional(),
   startedAt: z.string().nullable(),
   completedAt: z.string().nullable(),
   createdAt: z.string(),

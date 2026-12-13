@@ -11,7 +11,7 @@ import type { Actor } from "@rakazo/contracts";
 import { CONNECTOR_AUTH_UNAVAILABLE } from "@rakazo/contracts";
 import { deferred } from "@rakazo/core/test-async";
 import type { PrismaClient } from "@rakazo/db";
-import { IsolationError, runProviderTransaction } from "@rakazo/db";
+import { connectionIn, IsolationError, runProviderTransaction } from "@rakazo/db";
 import { createLogger, createTestSink, installLogger } from "@rakazo/logging";
 import { describe, expect, it, vi } from "vitest";
 import type { RouterDeps } from "../router.js";
@@ -32,9 +32,12 @@ describe("connections.begin", () => {
     const updateMany = vi.fn().mockResolvedValue({ count: 1 });
     const create = vi.fn();
     const prisma = {
+      spacePolicy: { findUnique: async () => null },
       $transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) => {
         const tx = {
           $executeRaw: vi.fn().mockResolvedValue(undefined),
+          $queryRaw: vi.fn().mockResolvedValue([]),
+          spacePolicy: { findUnique: async () => null },
           connection: {
             findMany: vi.fn().mockResolvedValue([{ id: "conn-old", status: "revoked" }]),
             update,
@@ -45,8 +48,10 @@ describe("connections.begin", () => {
         return fn(tx);
       }),
     } as unknown as PrismaClient;
+    const analytics = { capture: vi.fn(), flush: vi.fn() };
     const deps = {
       prisma,
+      analytics,
       connectors: {
         managed: vi.fn(() => ({ begin })),
       },
@@ -92,6 +97,14 @@ describe("connections.begin", () => {
     expect(vi.mocked(prisma.$transaction).mock.calls.map((call) => call[1])).toEqual([
       { timeout: 60_000 },
       { timeout: 60_000 },
+    ]);
+    // Keyed to the reused row's creation, so a reconnect repeats the earlier event and is deduped.
+    expect(analytics.capture.mock.calls).toEqual([
+      [
+        "user-1",
+        { name: "tool_connected", app: "gmail" },
+        { id: "conn-old", at: new Date("2026-08-26T00:00:00.000Z") },
+      ],
     ]);
     expect(create).not.toHaveBeenCalled();
     expect(update).toHaveBeenCalledWith({
@@ -140,6 +153,7 @@ describe("connections.begin", () => {
     const rootUpdateMany = vi.fn().mockResolvedValue({ count: 1 });
     const tx = {
       $executeRaw: vi.fn().mockResolvedValue(undefined),
+      spacePolicy: { findUnique: async () => null },
       connection: {
         findMany: vi.fn().mockResolvedValue([]),
         create: vi.fn().mockResolvedValue({ id: "conn-1", status: "pending" }),
@@ -147,6 +161,7 @@ describe("connections.begin", () => {
       },
     };
     const prisma = {
+      spacePolicy: { findUnique: async () => null },
       connection: { updateMany: rootUpdateMany },
       $transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) => fn(tx)),
     } as unknown as PrismaClient;
@@ -236,6 +251,7 @@ describe("connections.begin", () => {
       $executeRaw: vi.fn().mockResolvedValue(undefined),
       // The scope's lock, free unless a test says another flow holds it.
       $queryRaw: vi.fn().mockResolvedValue([{ locked: true }]),
+      spacePolicy: { findUnique: async () => null },
       connection: {
         findMany: vi.fn().mockResolvedValue([]),
         create: vi.fn().mockResolvedValue({ id: "conn-1", status: "pending" }),
@@ -250,6 +266,7 @@ describe("connections.begin", () => {
     };
     const prisma = {
       connection: root,
+      spacePolicy: { findUnique: async () => null },
       $transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) => fn(tx)),
     } as unknown as PrismaClient;
     const begin = vi.fn(async () => ({ state, authorizationUrl }));
@@ -280,7 +297,11 @@ describe("connections.begin", () => {
     const managed = vi.fn(() => undefined);
     const begin = (deps: object, connectorId?: string) =>
       beginConnection(
-        { connectors: { defaultConnectorId: "first-connector", managed }, ...deps } as never,
+        {
+          prisma: { spacePolicy: { findUnique: async () => null } },
+          connectors: { defaultConnectorId: "first-connector", managed },
+          ...deps,
+        } as never,
         { actor: { spaceId: "workspace-1", userId: "user-1" } as Actor },
         { connectorId, provider: "gmail", displayName: "Gmail" },
       );
@@ -482,7 +503,10 @@ describe("connections.begin", () => {
     tx.connection.findMany
       .mockResolvedValueOnce([])
       // A sibling that has not saved its account id yet.
-      .mockResolvedValueOnce([{ providerRef: "account-1" }, { providerRef: "gmail" }]);
+      .mockResolvedValueOnce([
+        { provider: "gmail", providerRef: "account-1" },
+        { provider: "gmail", providerRef: "gmail" },
+      ]);
 
     await expect(call()).rejects.toBeInstanceOf(IsolationError);
     expect(revokeUnreferencedAccounts).not.toHaveBeenCalled();
@@ -713,12 +737,14 @@ describe("connections.begin", () => {
     const rootUpdateMany = vi.fn().mockResolvedValue({ count: 1 });
     const tx = {
       $executeRaw: vi.fn().mockResolvedValue(undefined),
+      spacePolicy: { findUnique: async () => null },
       connection: {
         findMany: vi.fn().mockResolvedValue([]),
         create: vi.fn().mockResolvedValue({ id: "conn-1", status: "pending" }),
       },
     };
     const prisma = {
+      spacePolicy: { findUnique: async () => null },
       connection: { updateMany: rootUpdateMany },
       $transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) => fn(tx)),
     } as unknown as PrismaClient;
@@ -777,7 +803,7 @@ describe("integration setup authorization", () => {
     async ({ owner, configured, needsSetup }) => {
       const lookup = vi.fn(async () => configured);
       const deps = {
-        prisma: {},
+        prisma: { spacePolicy: { findUnique: async () => null } },
         env: { webOrigin: "https://example.test" },
         integrationSettings: { configured: lookup },
       } as unknown as RouterDeps;
@@ -811,7 +837,7 @@ describe("integration setup authorization", () => {
   it("rejects provider credentials from a non-owner before verification or persistence", async () => {
     const save = vi.fn();
     const deps = {
-      prisma: {},
+      prisma: { spacePolicy: { findUnique: async () => null } },
       env: { webOrigin: "https://example.test" },
       integrationSettings: { save },
     } as unknown as RouterDeps;
@@ -842,18 +868,22 @@ describe("integration setup authorization", () => {
 
 describe("connection tool listing", () => {
   it.each([true, false])("selects app catalog when available: %s", async (hasCatalog) => {
-    const findFirst = vi.fn(async () => ({
-      id: "connection-1",
-      displayName: "Example",
-      providerRef: "account-1",
-    }));
+    const findMany = vi.fn(async () => [
+      {
+        id: "connection-1",
+        connectorId: "example",
+        provider: "example",
+        displayName: "Example",
+        providerRef: "account-1",
+      },
+    ]);
     const tools = [{ name: "example_action", description: "An action" }];
     const listAppTools = vi.fn(async () => tools);
     const discoverTools = vi.fn(async () => tools);
     const connector = { discoverTools, ...(hasCatalog ? { listAppTools } : {}) };
     const client = createRouterClient(
       createRouter({
-        prisma: { connection: { findFirst } },
+        prisma: { spacePolicy: { findUnique: async () => null }, connection: { findMany } },
         connectors: { managed: () => connector },
       } as unknown as RouterDeps),
       {
@@ -861,16 +891,16 @@ describe("connection tool listing", () => {
       },
     );
     expect(await client.connections.tools({ connectorId: "example", provider: "example" })).toEqual(
-      tools,
+      [{ ...tools[0], approvalKey: "example_action" }],
     );
-    expect(findFirst).toHaveBeenCalledWith({
+    expect(findMany).toHaveBeenCalledWith({
       where: {
-        spaceId: "workspace-1",
-        userId: "user-1",
+        ...connectionIn({ spaceId: "workspace-1", userId: "user-1" }),
         connectorId: "example",
-        provider: "example",
+        provider: { equals: "example", mode: "insensitive" },
         status: "connected",
       },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     });
     if (hasCatalog) {
       expect(listAppTools).toHaveBeenCalledWith(expect.anything(), "example");
@@ -887,9 +917,155 @@ describe("connection tool listing", () => {
               providerRef: "account-1",
             },
           ],
-          connectedProviders: ["example"],
         }),
       );
     }
+  });
+
+  it("lists a shared app tool once when the catalog returns it for multiple accounts", async () => {
+    const route = {
+      connectorId: "example",
+      resourceId: "mail",
+      toolName: "send_email",
+    };
+    const listAppTools = vi.fn(async ({ connectedConnections }) =>
+      connectedConnections.flatMap(({ id }: { id: string }) => [
+        {
+          name: `send_email_${id}`,
+          description: "Send an email",
+          route: { ...route, connectionId: id },
+        },
+        ...(id === "connection-2"
+          ? [
+              {
+                name: "export_mail",
+                description: "Export mail",
+                route: { ...route, toolName: "export_mail", connectionId: id },
+              },
+            ]
+          : []),
+      ]),
+    );
+    const client = createRouterClient(
+      createRouter({
+        prisma: {
+          spacePolicy: { findUnique: async () => null },
+          connection: { findMany: async () => [{ id: "connection-1" }, { id: "connection-2" }] },
+        },
+        connectors: { managed: () => ({ listAppTools }) },
+      } as unknown as RouterDeps),
+      { context: { actor: { spaceId: "workspace-1", userId: "user-1" } as never } },
+    );
+
+    expect(await client.connections.tools({ connectorId: "example", provider: "mail" })).toEqual([
+      {
+        name: "send_email",
+        description: "Send an email",
+        approvalKey: 'app-tool/["example","mail","send_email"]',
+      },
+      {
+        name: "export_mail",
+        description: "Export mail",
+        approvalKey: 'app-tool/["example","mail","export_mail"]',
+      },
+    ]);
+  });
+
+  it("retains a write declaration when accounts disagree on a shared tool", async () => {
+    const listAppTools = vi.fn(async ({ connectedConnections }) =>
+      connectedConnections.map(({ id }: { id: string }) => ({
+        name: `list_messages_${id}`,
+        description: "List messages",
+        readOnly: id === "connection-1",
+        route: {
+          connectorId: "example",
+          resourceId: "mail",
+          toolName: "list_messages",
+          connectionId: id,
+        },
+      })),
+    );
+    const client = createRouterClient(
+      createRouter({
+        prisma: {
+          spacePolicy: { findUnique: async () => null },
+          connection: { findMany: async () => [{ id: "connection-1" }, { id: "connection-2" }] },
+        },
+        connectors: { managed: () => ({ listAppTools }) },
+      } as unknown as RouterDeps),
+      { context: { actor: { spaceId: "workspace-1", userId: "user-1" } as never } },
+    );
+
+    expect(await client.connections.tools({ connectorId: "example", provider: "mail" })).toEqual([
+      {
+        name: "list_messages",
+        description: "List messages",
+        readOnly: false,
+        approvalKey: 'app-tool/["example","mail","list_messages"]',
+      },
+    ]);
+  });
+
+  it("returns an RPC error when the app tool catalog fails to load", async () => {
+    const handler = new RPCHandler(
+      createRouter({
+        prisma: {
+          spacePolicy: { findUnique: async () => null },
+          connection: { findMany: async () => [{ id: "connection-1" }] },
+        },
+        connectors: {
+          managed: () => ({
+            listAppTools: vi.fn().mockRejectedValue(new Error("Upstream catalog unavailable")),
+          }),
+        },
+      } as unknown as RouterDeps),
+    );
+    const response = await handle(
+      handler,
+      new Request("https://example.test/rpc/connections/tools", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ json: { connectorId: "example", provider: "example" } }),
+      }),
+      {
+        prefix: "/rpc",
+        context: { actor: { spaceId: "workspace-1", userId: "user-1" } as Actor },
+      },
+    );
+    expect(response.status).toBe(500);
+    expect(await response.text()).not.toContain("Upstream catalog unavailable");
+  });
+
+  it("does not report a listing the client cancelled", async () => {
+    const sink = createTestSink();
+    installLogger(createLogger({ service: "rakazo-api", sinks: [sink] }));
+    const controller = new AbortController();
+    const listAppTools = vi.fn(async () => {
+      controller.abort();
+      throw new Error("Request was aborted.");
+    });
+    const client = createRouterClient(
+      createRouter({
+        prisma: {
+          spacePolicy: { findUnique: async () => null },
+          connection: { findMany: async () => [{ id: "connection-1" }] },
+        },
+        connectors: { managed: () => ({ discoverTools: vi.fn(), listAppTools }) },
+      } as unknown as RouterDeps),
+      {
+        context: {
+          actor: { spaceId: "workspace-1", userId: "user-1" },
+          signal: controller.signal,
+        } as never,
+      },
+    );
+    expect(await client.connections.tools({ connectorId: "example", provider: "example" })).toEqual(
+      [],
+    );
+    expect(listAppTools).toHaveBeenCalled();
+    expect(sink.events.filter((event) => event.level === "error")).toEqual([]);
+    expect(sink.events).toContainEqual(
+      expect.objectContaining({ level: "warn", message: "connections.tools cancelled" }),
+    );
   });
 });

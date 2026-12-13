@@ -1,6 +1,6 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import type { ComposerDraftScope } from "./composer-draft";
-import { readComposerDraft, writeComposerDraft } from "./composer-draft";
+import { composerDraftScope, readComposerDraft, writeComposerDraft } from "./composer-draft";
 
 vi.mock("../api/api", () => ({ currentApiBase: () => "https://api.example.test" }));
 
@@ -96,6 +96,14 @@ beforeEach(() => {
   failing.skip = "";
 });
 
+it("keeps a bot's private and shared chats in separate drafts", () => {
+  const privateChat = composerDraftScope("user-a", "bot-1", undefined, "private-1")!;
+  const sharedChat = composerDraftScope("user-a", "bot-1", undefined, "shared-1")!;
+  expect(writeComposerDraft(privateChat, "For me only", [])).toBe(true);
+  expect(readComposerDraft(sharedChat).text).toBe("");
+  expect(readComposerDraft(privateChat).text).toBe("For me only");
+});
+
 it("keeps drafts in documents, not the cache", () => {
   expect(writeComposerDraft(scope, "Draft text", [])).toBe(true);
   expect(files.has(draftPath("document"))).toBe(true);
@@ -184,4 +192,15 @@ it("saves and clears drafts in the cache while every copy skips a folder", () =>
   expect(files.has(groupPath.replace("cache/", "document/"))).toBe(true);
   expect(files.has(groupPath)).toBe(false);
   expect(files.has("document/composer-drafts-legacy-done")).toBe(true);
+});
+
+it("migrates a legacy bot:<id> draft once into the first thread-qualified scope", () => {
+  const legacyScope: ComposerDraftScope = { ...scope, threadKey: "bot:bot-1" };
+  const sharedScope: ComposerDraftScope = { ...scope, threadKey: "bot:bot-1:thread-shared" };
+  const privateScope: ComposerDraftScope = { ...scope, threadKey: "bot:bot-1:thread-private" };
+  expect(writeComposerDraft(legacyScope, "Carry this over", [])).toBe(true);
+
+  expect(readComposerDraft(sharedScope).text).toBe("Carry this over");
+  expect(readComposerDraft(legacyScope).text).toBe("");
+  expect(readComposerDraft(privateScope).text).toBe("");
 });

@@ -1,4 +1,6 @@
 import type { MessageBlock } from "@rakazo/contracts";
+import { productTextLines } from "../messages/product-text.js";
+import { stripDirectionalControls } from "../messages/text-safety.js";
 
 /** Instruction-stack note for bots whose owner has a messaging identity. */
 export function messagingDmSurfaceNote(): string {
@@ -56,10 +58,11 @@ export function isMessagingChannelRun(
 
 /**
  * Group names and owner names are attacker-controlled text interpolated
- * into prompts and DMs; strip framing characters before they get near one.
+ * into prompts and DMs; strip framing characters and directional controls
+ * before they get near one.
  */
 export function sanitizeMessagingLabel(value: string): string {
-  return value
+  return stripDirectionalControls(value)
     .replace(/[\r\n"[\]]/g, " ")
     .replace(/\s+/g, " ")
     .trim()
@@ -78,11 +81,20 @@ export function teamChatResponseText(
   botName = "Bot",
   allowSilence = false,
 ): string {
-  const text = blocks
-    .filter((block): block is Extract<MessageBlock, { kind: "text" }> => block.kind === "text")
-    .map((block) => block.text)
-    .join("")
-    .trim();
+  const sections: string[] = [];
+  let reply = "";
+  for (const block of blocks) {
+    if (block.kind === "text") reply += block.text;
+    if (block.kind === "products") {
+      const products = productTextLines(block);
+      if (!products.length) continue;
+      if (reply.trim()) sections.push(reply.trim());
+      sections.push(products.join("\n"));
+      reply = "";
+    }
+  }
+  if (reply.trim()) sections.push(reply.trim());
+  const text = sections.join("\n\n");
   return text || (allowSilence ? "" : `${botName} completed the request without a written reply.`);
 }
 

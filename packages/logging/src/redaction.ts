@@ -35,7 +35,14 @@ const SECRET_NAMES = [
 ].join("|");
 const SECRET_KEY = new RegExp(SECRET_NAMES);
 const SECRET_WORD = new RegExp(`${SECRET_NAMES}|email`, "i");
-const TOKEN_BUDGET_KEYS = new Set(["requestedmaxtokens", "effectivemaxtokens"]);
+const TOKEN_BUDGET_KEYS = new Set([
+  "configuredmaxtokens",
+  "requestedmaxtokens",
+  "effectivemaxtokens",
+  "fixedtokens",
+  "protectedtokens",
+  "protectedtoolsteptokens",
+]);
 
 function redactValue(value: unknown, seen = new WeakSet<object>()): unknown {
   if (value === null || value === undefined) return value;
@@ -48,7 +55,7 @@ function redactValue(value: unknown, seen = new WeakSet<object>()): unknown {
   }
   if (value instanceof Error) {
     const output: Record<string, unknown> = {
-      name: value.name || "Error",
+      name: redactSensitiveText(value.name || "Error"),
       message: redactSensitiveText(value.message),
     };
     if (typeof value.stack === "string" && value.stack.length > 0) {

@@ -1,0 +1,33 @@
+// An app's artwork on the light plate logos are drawn for, or its initial when it has none or
+// the artwork does not load.
+use AppMark from "./shapes.contract"
+
+component AppIcon
+  props
+    logo: string
+    initial: string
+    size: number
+  // The artwork that did not load, so other artwork for the same app is still tried.
+  state unloaded = ""
+  derive lettered = logo == "" or logo == unloaded
+  action failed(message: string)
+    unloaded = logo
+  view
+    box width=size height=size border-radius=(size * 0.27) overflow="hidden" flex-shrink=0 display="flex"
+      align-items="center" justify-content="center"
+      background-color=(lettered ? "secondary" : "favicon-plate") aria-hidden="true"
+      if lettered
+        text initial font-weight=600 font-size=(size * 0.45) color="foreground" testId="app-letter"
+      else
+        image logo alt="" width=(size * 0.76) height=(size * 0.76) object-fit="contain" error=failed
+
+// The connected apps as a small overlapping stack, ringed in the muted fill it sits on.
+component AppMarkStack
+  props
+    marks: AppMark[]
+    size: number
+  view
+    row align-items="center" flex-shrink=0 testId="app-marks"
+      for m in marks key=m.name
+        box margin-left=-6 border-radius=(size * 0.27 + 2) border="2px solid secondary"
+          AppIcon(logo=m.logo, initial=m.initial, size=size)

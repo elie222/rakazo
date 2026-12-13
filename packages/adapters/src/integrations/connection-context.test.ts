@@ -1,7 +1,11 @@
 import type { PrismaClient } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import { mergeConnectedPlugins } from "../providers/integration/composio/composio-connector.js";
-import { persistLivePluginConnections, selectRunConnections } from "./connection-context.js";
+import {
+  persistLivePluginConnections,
+  selectRunConnections,
+  withAllowedConnections,
+} from "./connection-context.js";
 
 describe("run connection selection", () => {
   it("uses synchronized account statuses in the current run", async () => {
@@ -16,12 +20,9 @@ describe("run connection selection", () => {
     } as unknown as PrismaClient;
     const liveSlugs = ["gmail", "slack"];
 
-    await persistLivePluginConnections(
-      prisma,
-      { userId: "user", spaceId: "space" },
-      rows,
-      liveSlugs,
-    );
+    await persistLivePluginConnections(prisma, { userId: "user", spaceId: "space" }, rows, {
+      slugs: liveSlugs,
+    });
 
     expect(rows.map((row) => row.status)).toEqual(["connected", "revoked", "revoked", "revoked"]);
     expect(
@@ -47,7 +48,9 @@ describe("run connection selection", () => {
       connection: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
     } as unknown as PrismaClient;
 
-    await persistLivePluginConnections(prisma, { userId: "user", spaceId: "space" }, rows, []);
+    await persistLivePluginConnections(prisma, { userId: "user", spaceId: "space" }, rows, {
+      slugs: [],
+    });
 
     expect(prisma.connection.updateMany).not.toHaveBeenCalled();
     expect(rows[0]?.status).toBe("pending");
@@ -66,9 +69,9 @@ describe("run connection selection", () => {
     const prisma = {
       connection: { updateMany: vi.fn().mockRejectedValue(new Error("database unavailable")) },
     } as unknown as PrismaClient;
-    await persistLivePluginConnections(prisma, { userId: "user", spaceId: "space" }, rows, [
-      "slack",
-    ]);
+    await persistLivePluginConnections(prisma, { userId: "user", spaceId: "space" }, rows, {
+      slugs: ["slack"],
+    });
     expect(prisma.connection.updateMany).not.toHaveBeenCalled();
     expect(rows[0]?.status).toBe("revoked");
     expect(selectRunConnections(rows, ["slack"])).toEqual([]);
@@ -120,9 +123,9 @@ describe("run connection selection", () => {
       connection: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
     } as unknown as PrismaClient;
 
-    await persistLivePluginConnections(prisma, { userId: "user", spaceId: "space" }, rows, [
-      "gmail",
-    ]);
+    await persistLivePluginConnections(prisma, { userId: "user", spaceId: "space" }, rows, {
+      slugs: ["gmail"],
+    });
 
     expect(prisma.connection.updateMany).not.toHaveBeenCalled();
     expect(oldAccount.status).toBe("revoked");
@@ -147,4 +150,27 @@ describe("run connection selection", () => {
       ),
     ).toEqual([{ ...pending, status: "connected" }, other]);
   });
+});
+
+it("drops apps the Space stopped allowing from a call's connections", async () => {
+  const policy = { restrictTools: true, allowedTools: ["app:github"] };
+  const prisma = {
+    spacePolicy: { findUnique: async () => policy },
+  } as unknown as PrismaClient;
+  const connection = (externalId: string) => ({
+    id: externalId,
+    connectorId: "composio",
+    externalId,
+    displayName: externalId,
+  });
+  const context = {
+    spaceId: "space",
+    connectedConnections: [connection("GitHub"), connection("slack")],
+  };
+  await expect(withAllowedConnections(prisma, context)).resolves.toEqual({
+    spaceId: "space",
+    connectedConnections: [connection("GitHub")],
+  });
+  policy.restrictTools = false;
+  await expect(withAllowedConnections(prisma, context)).resolves.toBe(context);
 });

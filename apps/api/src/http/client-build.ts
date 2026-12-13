@@ -2,12 +2,15 @@ import { readFileSync } from "node:fs";
 import type { MinimumClientBuilds } from "@rakazo/contracts";
 import {
   CLIENT_BUILD_HEADER,
+  CLIENT_SURFACE_HEADER,
+  CLIENT_SURFACES,
   CLIENT_UPDATE_REQUIRED,
   CLIENT_UPDATE_REQUIRED_STATUS,
   clientUpdateRequired,
   isBuildId,
   SERVER_BUILD_HEADER,
 } from "@rakazo/contracts";
+import { enrichLogContext } from "@rakazo/logging";
 import type { MiddlewareHandler } from "hono";
 
 /**
@@ -51,5 +54,16 @@ export function clientBuildMiddleware(options: {
     }
     await next();
     if (options.webBuild) c.header(SERVER_BUILD_HEADER, options.webBuild);
+  };
+}
+
+/** Tags the request log with a known client surface, such as the phone relaying for a watch. */
+export function clientSurfaceLogging(): MiddlewareHandler {
+  return async (c, next) => {
+    const surface = c.req.header(CLIENT_SURFACE_HEADER);
+    if ((CLIENT_SURFACES as readonly string[]).includes(surface ?? "")) {
+      enrichLogContext({ "client.surface": surface });
+    }
+    await next();
   };
 }

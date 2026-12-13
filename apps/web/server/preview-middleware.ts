@@ -8,7 +8,6 @@ import https from "node:https";
 import net from "node:net";
 import path from "node:path";
 import type { Duplex } from "node:stream";
-import tls from "node:tls";
 import { wuyingScreenPolicy } from "@rakazo/adapters/wuying-screen-policy";
 import type { DesktopStackProbeResponse } from "@rakazo/contracts";
 import {
@@ -20,13 +19,22 @@ import {
   parseCrispWebsiteId,
 } from "@rakazo/contracts/content-security-policy";
 import {
+  DESKTOP_STACK_CHALLENGE_HEADER,
+  DESKTOP_STACK_PROOF_HEADER,
+  isStackChallenge,
+  loopbackIpAddress,
+  normalizeStackIdentityHost,
+  stackIdentityProof,
+} from "@rakazo/core/node/desktop-stack-identity";
+import {
   safeScreenProxyResponseHeaders,
   stripSensitiveHandshakeHeaders,
 } from "@rakazo/core/node/screen-proxy-response";
 import { resolveScreenProxySecret } from "@rakazo/core/node/secrets-guard";
 import type { Logger } from "@rakazo/logging";
 import { ASSET_ARCHIVE_DIR, archiveAssets } from "./asset-archive.js";
-import { instanceThemeIndexMiddleware, instanceThemeMiddleware } from "./instance-theme.js";
+import { indexPageMiddleware, publicOrigin, withAbsoluteSocialImage } from "./index-page.js";
+import { instanceThemeMiddleware, withInstanceThemeLink } from "./instance-theme.js";
 import { missingAssetMiddleware } from "./missing-asset.js";
 import {
   collectNovncHtml,
@@ -41,6 +49,7 @@ import type { ScreenTargetFailure } from "./screen-proxy.js";
 import {
   checkScreenAuthorization,
   novncRequestPath,
+  openScreenUpstream,
   resolveNovncTarget,
   safeProxyHeaders,
   screenCapabilityExpiry,
@@ -71,6 +80,14 @@ export type WebServerHost = {
 const DESKTOP_STACK_PROBE_PATH = "/.well-known/rakazo-desktop-stack";
 const DESKTOP_STACK_TOKEN_HEADER = "x-rakazo-desktop-stack-token";
 const SCREEN_UPSTREAM_TIMEOUT_MS = 20_000;
+/** Headers a proxy adds to what it forwards. A request carrying one did not come straight from the app. */
+const PROXY_REQUEST_HEADERS = [
+  "forwarded",
+  "x-forwarded-for",
+  "x-forwarded-host",
+  "x-forwarded-proto",
+  "via",
+];
 
 function screenPolicy(url: string | undefined) {
   return url?.startsWith("/novnc/session/control/") ? "control" : "view";
@@ -91,6 +108,29 @@ function equalStackToken(expected: string, supplied: string | string[] | undefin
   );
 }
 
+/** The name or address a host is written as in a URL, without its port and brackets. */
+function withoutPort(host: string): string {
+  return host.startsWith("[") ? host.slice(1, host.indexOf("]")) : (host.split(":")[0] ?? "");
+}
+
+/**
+ * The host a challenge was sent to, as a URL writes it, or null when the stack cannot vouch for
+ * it: a proxy forwarded the request, or the request names a loopback address other than the one
+ * it reached, which only a relay sends.
+ */
+function challengedHost(req: IncomingMessage): string | null {
+  const { headers } = req;
+  const socket = req.socket as { encrypted?: boolean; localAddress?: string } | undefined;
+  if (PROXY_REQUEST_HEADERS.some((name) => headers[name] !== undefined)) return null;
+  const host = normalizeStackIdentityHost(headers.host, socket?.encrypted ? "https:" : "http:");
+  if (host === null) return null;
+  const name = withoutPort(host);
+  const reached = loopbackIpAddress(socket?.localAddress);
+  return net.isIP(name) !== 0 && reached !== null && loopbackIpAddress(name) !== reached
+    ? null
+    : host;
+}
+
 export function attachDesktopStackProbe(
   server: WebServerHost,
   { desktopStackToken: token, imageTag }: WebServerSettings,
@@ -100,13 +140,23 @@ export function attachDesktopStackProbe(
       next();
       return;
     }
-    if (!equalStackToken(token, req.headers[DESKTOP_STACK_TOKEN_HEADER])) {
+    // An address that is only being asked about sends a challenge instead of the token, since
+    // another server may hold it. Only a server holding the token can answer that with the proof,
+    // which covers the host asked for and the image, so it is worth nothing for another.
+    const challenge = req.headers[DESKTOP_STACK_CHALLENGE_HEADER];
+    const host = challengedHost(req);
+    const proof =
+      token !== "" && host !== null && isStackChallenge(challenge)
+        ? stackIdentityProof(token, { challenge, imageTag, host })
+        : null;
+    if (proof === null && !equalStackToken(token, req.headers[DESKTOP_STACK_TOKEN_HEADER])) {
       res.statusCode = 404;
       res.end("Not found");
       return;
     }
     const body: DesktopStackProbeResponse = { ok: true, imageTag };
     res.statusCode = 200;
+    if (proof !== null) res.setHeader(DESKTOP_STACK_PROOF_HEADER, proof);
     res.setHeader("cache-control", "no-store");
     res.setHeader("content-type", "application/json; charset=utf-8");
     res.end(JSON.stringify(body));
@@ -114,7 +164,7 @@ export function attachDesktopStackProbe(
 }
 
 export function sharedPageHeaders(req: IncomingMessage, res: ServerResponse, next: () => void) {
-  if (req.url?.startsWith("/p/")) {
+  if (req.url?.startsWith("/p/") || /^\/review(?:[/?]|$)/.test(req.url ?? "")) {
     res.setHeader("x-robots-tag", "noindex, nofollow");
     res.setHeader("referrer-policy", "no-referrer");
   }
@@ -170,7 +220,8 @@ export function attachNovncProxy(server: WebServerHost, settings: WebServerSetti
       ...(isNovncPage(target.path) ? novncPageRequestHeaders(forwarded) : forwarded),
       host: `${target.hostname.includes(":") ? `[${target.hostname}]` : target.hostname}:${target.port}`,
     };
-    const transport = target.protocol === "https:" ? https : http;
+    // A tunnel carries plain HTTP to the screen; the tunnel itself is the encrypted hop.
+    const transport = target.protocol === "https:" && !target.tunnel ? https : http;
     let upstream: ClientRequest | undefined;
     let retries = 0;
     let retryPending = false;
@@ -221,6 +272,9 @@ export function attachNovncProxy(server: WebServerHost, settings: WebServerSetti
           path: target.path,
           method: req.method,
           headers,
+          ...(target.tunnel
+            ? { createConnection: () => openScreenUpstream(target) as net.Socket }
+            : {}),
           ...(target.protocol === "https:" ? { servername: target.hostname } : {}),
         },
         (incoming) => {
@@ -352,10 +406,7 @@ export function attachNovncProxy(server: WebServerHost, settings: WebServerSetti
       socket.destroy();
       return;
     }
-    const upstream =
-      target.protocol === "https:"
-        ? tls.connect({ port: target.port, host: target.hostname, servername: target.hostname })
-        : net.connect(target.port, target.hostname);
+    const upstream = openScreenUpstream(target);
     let upgraded = false;
     let closed = false;
     const logClose = (side: "client" | "upstream") => {
@@ -403,7 +454,7 @@ export function attachNovncProxy(server: WebServerHost, settings: WebServerSetti
       stopChecking();
       socket.destroy();
     });
-    upstream.once(target.protocol === "https:" ? "secureConnect" : "connect", () => {
+    upstream.once("ready", () => {
       const headerLines = [
         `${req.method ?? "GET"} ${target.path} HTTP/1.1`,
         `Host: ${target.hostname.includes(":") ? `[${target.hostname}]` : target.hostname}:${target.port}`,
@@ -508,6 +559,7 @@ export function webServerSettings(read: (name: string) => string | undefined, lo
       instanceThemeMiddleware(themeFile, (reason) =>
         log.warn("web.instance_theme_ignored", { reason }),
       ),
+    publicOrigin: publicOrigin(read("RAKAZO_HOST")),
     imageTag: read("RAKAZO_IMAGE_TAG") ?? "edge",
     appPolicy: appContentSecurityPolicy({
       scriptSrc: parseContentSecuritySources(
@@ -575,6 +627,14 @@ export function attachPreviewMiddleware(
   }
   attachNovncProxy(server, settings);
   return () => {
-    if (settings.instanceTheme) middlewares.use(instanceThemeIndexMiddleware(site.outDir));
+    const { instanceTheme, publicOrigin } = settings;
+    if (!instanceTheme && !publicOrigin) return;
+    middlewares.use(
+      indexPageMiddleware(site.outDir, (html) => {
+        // Without RAKAZO_THEME the page never links the theme, so the default deploy is unchanged.
+        const themed = instanceTheme ? withInstanceThemeLink(html) : html;
+        return publicOrigin ? withAbsoluteSocialImage(themed, publicOrigin) : themed;
+      }),
+    );
   };
 }

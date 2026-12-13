@@ -3,7 +3,7 @@ import { VoiceAccountError } from "@rakazo/adapter-kit";
 import type { Actor, BotSettingsValues, VoiceInfo } from "@rakazo/contracts";
 import { ThinkingLevelSchema } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
-import { findDefaultVoiceCredential } from "@rakazo/db";
+import { findDefaultVoiceCredential, ModelLockedError, readSpacePolicy } from "@rakazo/db";
 import {
   connectedModelChoices,
   echoedQuery,
@@ -13,7 +13,7 @@ import {
 import { prepareAllowedThinkingLevels, validateBotModelChange } from "../models/model-selection.js";
 import { OPENAI_COMPATIBLE_VOICE_PROVIDER_ID } from "../providers/voice/openai-compatible/openai-compatible-voice.js";
 import type { FleetPrepareDeps } from "../tools/fleet-tools.js";
-import { botModelLabel } from "../tools/fleet-tools.js";
+import { botModelLabel, modelLabel } from "../tools/fleet-tools.js";
 import { createVoiceProvider } from "../voice/voice-factory.js";
 import { resolveVoiceKey } from "../voice/voice-model-connection.js";
 
@@ -29,10 +29,17 @@ export type OwnBotSettingsRow = {
   thinkingLevel: string | null;
   autoSpeak: boolean;
   voiceId: string | null;
+  replyMode: string;
+  teamChatAmbientEnabled: boolean;
+  teamChatRules: string;
+  memoryScope: string | null;
+  disabledBuiltinTools: string[];
 };
 
 /** Ids listed per connected provider; the rest are reachable by name. */
 const MODELS_PER_PROVIDER = 15;
+/** Serialized characters the model list may take, so connections cannot crowd out the rest of a read. */
+const MODELS_LISTED_CHARS = 4_000;
 /** Largest instructions page a settings read returns; the rest come on request by offset. */
 const INSTRUCTIONS_PAGE_SIZE = 8_000;
 /**
@@ -56,8 +63,10 @@ export async function readOwnBotSettings(
   instructionsOffset = 0,
 ) {
   const modelDeps = { prisma: deps.prisma, ...deps.modelChange };
-  const effective =
-    bot.modelProvider && bot.modelId
+  const locked = (await readSpacePolicy(deps.prisma, scope.spaceId)).model;
+  const effective = locked
+    ? { provider: locked.provider, model: locked.modelId }
+    : bot.modelProvider && bot.modelId
       ? { provider: bot.modelProvider, model: bot.modelId }
       : await deps.modelChange.defaultModel();
   const [choices, levels] = await Promise.all([
@@ -72,6 +81,33 @@ export async function readOwnBotSettings(
     ids.push(`${choice.provider}/${choice.id}`);
     providers.set(choice.providerName, ids);
   }
+  // One id per provider per round, so every provider, custom connections included, gets listed
+  // before any gets a second; stop at the size budget and count the rest as `more`.
+  // Providers are kept while their names fit; the rest are only counted.
+  let room = MODELS_LISTED_CHARS;
+  const groups: { provider: string; ids: string[]; listed: string[] }[] = [];
+  for (const [provider, ids] of providers) {
+    const cost = JSON.stringify({ provider, ids: [], more: ids.length }).length + 1;
+    if (cost > room) continue;
+    room -= cost;
+    groups.push({ provider, ids, listed: [] });
+  }
+  const moreProviders = providers.size - groups.length;
+  for (let round = 0; round < MODELS_PER_PROVIDER; round++) {
+    for (const group of groups) {
+      const id = group.ids[round];
+      // Its serialized size, escapes included, plus the comma.
+      const cost = id === undefined ? 0 : JSON.stringify(id).length + 1;
+      if (id === undefined || cost > room) continue;
+      group.listed.push(id);
+      room -= cost;
+    }
+  }
+  const models = groups.map(({ provider, ids, listed }) => ({
+    provider,
+    ids: listed,
+    ...(ids.length > listed.length ? { more: ids.length - listed.length } : {}),
+  }));
   const settings = (
     instructions: string,
     paging: { length: number; nextOffset: number | null } | null,
@@ -82,15 +118,18 @@ export async function readOwnBotSettings(
     avatar: bot.color.startsWith("data:image/") ? "image" : bot.color,
     notifyOnFinish: bot.notifyOnFinish,
     dailyCheckIns: bot.dailyCheckIns,
-    model: botModelLabel(bot, effective),
+    model: locked ? modelLabel(locked.provider, locked.modelId) : botModelLabel(bot, effective),
     thinkingLevel: bot.thinkingLevel ?? "default",
     readAloud: bot.autoSpeak,
     voice: bot.voiceId ?? "default",
-    models: [...providers].map(([provider, ids]) => ({
-      provider,
-      ids: ids.slice(0, MODELS_PER_PROVIDER),
-      ...(ids.length > MODELS_PER_PROVIDER ? { more: ids.length - MODELS_PER_PROVIDER } : {}),
-    })),
+    replyMode: bot.replyMode,
+    teamChatAmbientEnabled: bot.teamChatAmbientEnabled,
+    // Rules can be long, so only a whole read carries them, never a page of instructions.
+    ...(bot.teamChatRules && !paging ? { teamChatRules: bot.teamChatRules } : {}),
+    ...(bot.memoryScope ? { memoryScope: bot.memoryScope } : {}),
+    disabledTools: bot.disabledBuiltinTools,
+    models,
+    ...(moreProviders ? { moreProviders } : {}),
     thinkingLevels: levels?.allowed ?? ThinkingLevelSchema.options,
     ...(paging
       ? {
@@ -162,7 +201,7 @@ export async function listDefaultVoices(
     plaintext,
     context.signal,
   );
-  return provider.listVoices(apiKey, context);
+  return provider.listVoices(apiKey, context, { model: credential.speechModel || undefined });
 }
 
 const VOICES_SHOWN = 10;
@@ -231,8 +270,11 @@ export async function prepareOwnBotSettings(
   if (level && !ThinkingLevelSchema.safeParse(level).success)
     return { error: `thinkingLevel must be one of: ${ThinkingLevelSchema.options.join(", ")}` };
   const modelDeps = { prisma: deps.prisma, ...deps.modelChange };
-  let provider = bot.modelProvider;
-  let modelId = bot.modelId;
+  const locked = (await readSpacePolicy(deps.prisma, scope.spaceId)).model;
+  if (model && locked) return { error: new ModelLockedError().message };
+  // Under a lock a level is checked against, and applies to, the model the Space runs.
+  let provider = locked?.provider ?? bot.modelProvider;
+  let modelId = locked?.modelId ?? bot.modelId;
   if (model) {
     const chosen = await resolveModelChoice(modelDeps, scope, {
       model,
@@ -248,7 +290,9 @@ export async function prepareOwnBotSettings(
       provider,
       model: modelId,
       thinkingLevel,
-      current: { provider: bot.modelProvider, model: bot.modelId },
+      current: locked
+        ? { provider: locked.provider, model: locked.modelId }
+        : { provider: bot.modelProvider, model: bot.modelId },
     });
   let validated = await validate(level || bot.thinkingLevel);
   // A new model keeps the current thinking level when it supports it, else uses its default.
@@ -257,6 +301,11 @@ export async function prepareOwnBotSettings(
   if (model) {
     data.modelProvider = validated.provider;
     data.modelId = validated.model;
+  }
+  // A bot's own model would keep the level from the locked one, so it follows the Space's.
+  if (locked && (bot.modelProvider !== locked.provider || bot.modelId !== locked.modelId)) {
+    data.modelProvider = null;
+    data.modelId = null;
   }
   data.thinkingLevel = ThinkingLevelSchema.nullable().parse(validated.thinkingLevel);
   return { data };

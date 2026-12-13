@@ -1,24 +1,28 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import { Button } from "@rakazo/ui-web";
-import { useState } from "react";
 import { useTrustedLinkSites } from "../../lib/integrations/trusted-link-sites";
-import { errorText } from "../../lib/query/user-error";
+import { useSave, useSpaceQueries } from "../../lib/query/query";
+import { SpaceRpcProvider } from "../../lib/query/space-rpc";
 import { SettingsGroup, SettingsRow } from "./SettingsRows";
 
 /** Sites the user chose to always open from chat links; shown only once there is one. */
 export function TrustedLinkSitesSettings() {
+  return (
+    <SpaceRpcProvider spaceId={null}>
+      <TrustedLinkSitesList />
+    </SpaceRpcProvider>
+  );
+}
+
+function TrustedLinkSitesList() {
   const { t } = useLingui();
   const { sites, remove } = useTrustedLinkSites();
-  const [error, setError] = useState<string | null>(null);
-
-  async function removeSite(site: string) {
-    setError(null);
-    try {
-      await remove(site);
-    } catch (err) {
-      setError(errorText(err, t`Could not continue`));
-    }
-  }
+  const queries = useSpaceQueries();
+  const removal = useSave({
+    save: (site: string, client) => remove(site, client),
+    stale: [queries.trustedLinkSites.list.queryKey()],
+    failed: t`Could not continue`,
+  });
 
   if (sites.length === 0) return null;
   return (
@@ -33,18 +37,14 @@ export function TrustedLinkSitesSettings() {
               size="sm"
               className="text-muted-foreground"
               aria-label={t`Remove ${site}`}
-              onClick={() => void removeSite(site)}
+              disabled={removal.pending}
+              onClick={() => removal.run(site)}
             >
               <Trans>Remove</Trans>
             </Button>
           }
         />
       ))}
-      {error ? (
-        <p role="alert" className="px-4 py-3 text-body-sm text-destructive">
-          {error}
-        </p>
-      ) : null}
     </SettingsGroup>
   );
 }

@@ -1,21 +1,44 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import { canDeleteOrganization, canManageOrganizationMembers } from "@rakazo/core";
-import { Button, Field, FieldLabel, Input } from "@rakazo/ui-web";
-import { ChevronRight } from "lucide-react";
+import {
+  Button,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+  Field,
+  FieldLabel,
+  Input,
+} from "@rakazo/ui-web";
+import { MoreHorizontal } from "lucide-react";
 import { useEffect, useId, useState } from "react";
+import { AuditLog } from "../../components/audit/AuditLog";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
-import { SettingsGroup, SettingsRow } from "../../components/settings/SettingsRows";
+import {
+  SettingsGroup,
+  SettingsListRow,
+  SettingsRow,
+} from "../../components/settings/SettingsRows";
 import { OrganizationMembersSettings } from "../../components/spaces/OrganizationMembersSettings";
 import { useQueryUserId, useSave } from "../../lib/query/query";
 import { clearSpaceSelection, rpc, selectSpace } from "../../lib/query/rpc";
+import { SpaceRpcProvider } from "../../lib/query/space-rpc";
 import { errorText } from "../../lib/query/user-error";
 import type { Organization } from "../../lib/spaces/organizations";
 import { organizationsQuery, useOrganizations } from "../../lib/spaces/organizations";
+import { OrganizationModelsSettings } from "./OrganizationModelsSettings";
+import { OrganizationVaultSettings } from "./OrganizationVaultSettings";
 
-/** The organization the app is showing: its name, and, for its owner, renaming and deletion. */
+export type OrganizationPage = "main" | "members" | "log" | "vault" | "models";
+
+/** The organization the app is showing: its name, its members and, for its owner, renaming. */
 export function OrganizationSettingsPanel({
+  page,
+  onPageChange,
   onBusyChange,
 }: {
+  page: OrganizationPage;
+  onPageChange: (page: OrganizationPage) => void;
   onBusyChange?: (busy: boolean) => void;
 }) {
   const { organizations, activeOrganizationId } = useOrganizations();
@@ -25,21 +48,69 @@ export function OrganizationSettingsPanel({
     <OrganizationSettings
       key={organization.id}
       organization={organization}
-      canDelete={canDeleteOrganization(organizations, organization)}
+      page={page}
+      onPageChange={onPageChange}
       onBusyChange={onBusyChange}
     />
   );
 }
 
+/** In the page header: the organization's activity log and, when allowed, its deletion. */
+export function OrganizationOptionsMenu({ onActivityLog }: { onActivityLog: () => void }) {
+  const { t } = useLingui();
+  const { organizations, activeOrganizationId } = useOrganizations();
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const organization = organizations.find((candidate) => candidate.id === activeOrganizationId);
+  if (!organization) return null;
+  return (
+    <>
+      <DropdownMenu>
+        <DropdownMenuTrigger
+          render={
+            <Button
+              variant="ghost"
+              size="icon"
+              className="text-muted-foreground"
+              aria-label={t`Organization options`}
+            />
+          }
+        >
+          <MoreHorizontal />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="min-w-[200px]">
+          <DropdownMenuItem onClick={onActivityLog}>
+            <Trans>Activity log</Trans>
+          </DropdownMenuItem>
+          {canDeleteOrganization(organizations, organization) ? (
+            <DropdownMenuItem variant="destructive" onClick={() => setConfirmingDelete(true)}>
+              <Trans>Delete organization</Trans>
+            </DropdownMenuItem>
+          ) : null}
+        </DropdownMenuContent>
+      </DropdownMenu>
+      {confirmingDelete ? (
+        <DeleteOrganizationDialog
+          organization={organization}
+          onCancel={() => setConfirmingDelete(false)}
+          onConfirm={() => removeOrganization(organization)}
+        />
+      ) : null}
+    </>
+  );
+}
+
 function OrganizationSettings({
   organization,
-  canDelete,
+  page,
+  onPageChange,
   onBusyChange,
 }: {
   organization: Organization;
-  canDelete: boolean;
+  page: OrganizationPage;
+  onPageChange: (page: OrganizationPage) => void;
   onBusyChange?: (busy: boolean) => void;
 }) {
+  const { t } = useLingui();
   const userId = useQueryUserId();
   const nameId = useId();
   const [draft, setDraft] = useState(organization.name);
@@ -48,10 +119,9 @@ function OrganizationSettings({
       rpc.organizations.rename({ organizationId: organization.id, name }),
     stale: [organizationsQuery(userId).queryKey],
     onSaved: (_renamed, name) => setDraft(name),
+    failed: t`Something went wrong. Try again.`,
   });
   const pending = rename.pending;
-  const [confirmingDelete, setConfirmingDelete] = useState(false);
-  const [showingMembers, setShowingMembers] = useState(false);
   useEffect(() => {
     onBusyChange?.(pending);
   }, [pending, onBusyChange]);
@@ -67,12 +137,35 @@ function OrganizationSettings({
     rename.run(trimmed);
   }
 
-  if (showingMembers)
+  if (page === "log")
+    return (
+      <AuditLog
+        organizationId={organization.id}
+        spaceId={organization.defaultSpaceId}
+        onBack={() => onPageChange("main")}
+      />
+    );
+
+  if (page === "members")
     return (
       <OrganizationMembersSettings
         organization={organization}
-        onBack={() => setShowingMembers(false)}
+        onBack={() => onPageChange("main")}
       />
+    );
+
+  if (page === "vault" && canManageOrganizationMembers(organization))
+    return (
+      <SpaceRpcProvider spaceId={organization.defaultSpaceId}>
+        <OrganizationVaultSettings onBack={() => onPageChange("main")} />
+      </SpaceRpcProvider>
+    );
+
+  if (page === "models" && canManageOrganizationMembers(organization))
+    return (
+      <SpaceRpcProvider spaceId={organization.defaultSpaceId}>
+        <OrganizationModelsSettings onBack={() => onPageChange("main")} />
+      </SpaceRpcProvider>
     );
 
   // Alone in it, its owner is offered to invite someone instead of a count of one.
@@ -81,15 +174,8 @@ function OrganizationSettings({
     <div className="space-y-8" data-testid="organization-settings">
       <SettingsGroup>
         <SettingsRow
-          label={
-            organization.canManage ? (
-              <label htmlFor={nameId}>
-                <Trans>Name</Trans>
-              </label>
-            ) : (
-              <Trans>Name</Trans>
-            )
-          }
+          label={<Trans>Name</Trans>}
+          labelFor={organization.canManage ? nameId : undefined}
           control={
             organization.canManage ? (
               <Input
@@ -117,43 +203,31 @@ function OrganizationSettings({
               <p className="break-words text-body">{organization.name}</p>
             )
           }
-        >
-          {rename.error ? (
-            <p role="alert" className="pt-2 text-body-sm text-destructive">
-              {errorText(rename.error)}
-            </p>
-          ) : null}
-        </SettingsRow>
-        <button
-          type="button"
-          className="flex min-h-15 w-full items-center justify-between gap-4 rounded-b-xl px-4 py-3 text-start hover:bg-accent focus-visible:bg-accent focus-visible:outline-none"
-          onClick={() => setShowingMembers(true)}
-        >
-          <span className="text-body text-foreground">
-            <Trans>Members</Trans>
-          </span>
-          <span className="flex items-center gap-1 text-body text-muted-foreground">
-            {inviteFirst ? <Trans>Invite people</Trans> : organization.memberCount}
-            <ChevronRight aria-hidden="true" className="size-4 rtl:rotate-180" />
-          </span>
-        </button>
-      </SettingsGroup>
-      {canDelete ? (
-        <Button
-          variant="destructive"
-          className="rounded-full"
-          onClick={() => setConfirmingDelete(true)}
-        >
-          <Trans>Delete organization</Trans>
-        </Button>
-      ) : null}
-      {confirmingDelete ? (
-        <DeleteOrganizationDialog
-          organization={organization}
-          onCancel={() => setConfirmingDelete(false)}
-          onConfirm={() => removeOrganization(organization)}
         />
-      ) : null}
+        <SettingsListRow
+          label={<Trans>Members</Trans>}
+          onClick={() => onPageChange("members")}
+          className="px-4 last:rounded-b-xl"
+        >
+          <span className="text-body text-muted-foreground">
+            {inviteFirst ? <Trans>Invite people</Trans> : organization.memberCount}
+          </span>
+        </SettingsListRow>
+        {canManageOrganizationMembers(organization) && (
+          <SettingsListRow
+            label={<Trans>Models</Trans>}
+            onClick={() => onPageChange("models")}
+            className="px-4 last:rounded-b-xl"
+          />
+        )}
+        {canManageOrganizationMembers(organization) && (
+          <SettingsListRow
+            label={<Trans>Shared logins</Trans>}
+            onClick={() => onPageChange("vault")}
+            className="px-4 last:rounded-b-xl"
+          />
+        )}
+      </SettingsGroup>
     </div>
   );
 }

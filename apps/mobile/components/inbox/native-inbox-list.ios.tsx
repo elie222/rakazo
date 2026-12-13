@@ -9,38 +9,45 @@ import {
   onAppear,
   onDisappear,
   onGeometryChange,
+  onScrollPhaseChange,
   refreshable,
   scrollContentBackground,
 } from "@expo/ui/swift-ui/modifiers";
 import type { ReactNode } from "react";
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { findNodeHandle, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { AvatarViewport } from "../../lib/bots/avatar-life";
 import type { InboxSignal } from "../../lib/inbox/offscreen-unreads";
 import { offscreenUnreads } from "../../lib/inbox/offscreen-unreads";
-import { useFloatingHeaderInset } from "../../lib/layout/floating-header";
+import { readableGutters } from "../../lib/layout/adaptive-layout";
+import { useFloatingHeaderInset, useTopBarInset } from "../../lib/layout/floating-header";
 import { native } from "../../lib/native/native";
 import { canScrollNativeList, scrollNativeListToRow } from "../../lib/native/native-list-scroll";
 import { NativeInsetList } from "../native/native-inset-list";
 import { NativeListRowContext } from "../native/native-list-row";
 import { NativeRow } from "../native/native-row";
+import type { OpenSwipe } from "./inbox-swipe-context";
+import { InboxSwipeContext } from "./inbox-swipe-context";
 import type { NativeInboxListProps } from "./native-inbox-list";
 import { UnreadJumpOverlay } from "./unread-jump-overlay";
 
 /** Rows scrolled out of view freeze their avatars, as the list's visible rows tell it. */
 function useVisibleRows(viewport: AvatarViewport) {
   const [visible] = useState(() => new Set<string>());
-  return (key: string): ViewModifier[] => [
-    onAppear(() => {
-      visible.add(key);
-      viewport.update(visible);
-    }),
-    onDisappear(() => {
-      visible.delete(key);
-      viewport.update(visible);
-    }),
-  ];
+  return useCallback(
+    (key: string): ViewModifier[] => [
+      onAppear(() => {
+        visible.add(key);
+        viewport.update(visible);
+      }),
+      onDisappear(() => {
+        visible.delete(key);
+        viewport.update(visible);
+      }),
+    ],
+    [viewport, visible],
+  );
 }
 
 // Keys of the rows around the chats, which say which end of the list is on screen.
@@ -105,38 +112,62 @@ export function NativeInboxList<Item>({
   renderItem,
   isNativeRow,
   header,
+  headerKey,
   empty,
   footer,
-  gutters,
-  column,
+  sideInsets,
+  width,
   avatarViewport,
   onRefresh,
   signals,
   showJumpPills,
+  bottomBar = 0,
 }: NativeInboxListProps<Item>) {
   const hostRef = useRef(null);
-  const headerInset = useFloatingHeaderInset();
+  const openSwipe = useRef<OpenSwipe | null>(null);
+  const floatingHeader = useFloatingHeaderInset() > 0;
+  const headerInset = useTopBarInset();
   const { bottom } = useSafeAreaInsets();
   const visibility = useVisibleRows(avatarViewport);
-  // Hosted content sizes its row, so it is given the width the list gives a row: the width of
-  // the last spacer, which fills its row.
-  const [rowWidth, setRowWidth] = useState<number>();
-  const rowInsets = listRowInsets({
-    top: 0,
-    leading: gutters.left,
-    bottom: 0,
-    trailing: gutters.right,
-  });
-  const rowModifiers = (key: string): ViewModifier[] => [
-    rowInsets,
-    listRowSeparator("hidden"),
-    listRowBackground(native.page),
-    ...visibility(key),
-  ];
-  const rowContext = (key: string) => ({ modifiers: rowModifiers(key), width: rowWidth });
+  const column = readableGutters(width, sideInsets);
+  // The last spacer measures the native row width while it is visible. When it scrolls out of
+  // view, use the change in the inbox column's usable width. A status bar on the chat side can
+  // change the window's safe area during rotation without taking space from this pane.
+  const room = width - column.left - column.right;
+  const [measured, setMeasured] = useState<{ row: number; room: number }>();
+  const rowWidth = measured && measured.row + room - measured.room;
+  const leadingInset = column.left - sideInsets.left;
+  const trailingInset = column.right - sideInsets.right;
+  const rowInsets = useMemo(
+    () =>
+      listRowInsets({
+        top: 0,
+        leading: leadingInset,
+        bottom: 0,
+        trailing: trailingInset,
+      }),
+    [leadingInset, trailingInset],
+  );
+  const baseRowModifiers = useMemo<ViewModifier[]>(
+    () => [rowInsets, listRowSeparator("hidden"), listRowBackground(native.page)],
+    [rowInsets],
+  );
+  const rowContextCache = useMemo(
+    () => new Map<string, { modifiers: ViewModifier[]; width: number | undefined }>(),
+    // Re-create the cache only when shared row modifiers, width, or visibility callbacks change.
+    [baseRowModifiers, rowWidth, visibility],
+  );
+  const rowContext = (key: string) => {
+    let cached = rowContextCache.get(key);
+    if (!cached) {
+      cached = { modifiers: [...baseRowModifiers, ...visibility(key)], width: rowWidth };
+      rowContextCache.set(key, cached);
+    }
+    return cached;
+  };
   // Content around the rows (the activity strip, errors, the end of the list): hosted as is.
-  const hosted = (key: string, content: ReactNode) => (
-    <NativeListRowContext.Provider key={key} value={rowContext(key)}>
+  const hosted = (key: string, content: ReactNode, reactKey = key) => (
+    <NativeListRowContext.Provider key={reactKey} value={rowContext(key)}>
       <NativeRow>{content}</NativeRow>
     </NativeListRowContext.Provider>
   );
@@ -164,13 +195,21 @@ export function NativeInboxList<Item>({
       hostRef={hostRef}
       variant="plain"
       background={native.page}
-      modifiers={[scrollContentBackground("hidden"), refreshable(onRefresh)]}
+      modifiers={[
+        scrollContentBackground("hidden"),
+        refreshable(onRefresh),
+        onScrollPhaseChange((phase) => {
+          if (phase === "interacting") openSwipe.current?.close();
+        }),
+      ]}
     >
       {spacer("top", headerInset)}
       {/* Rows wait for the measured width: one laid out before it keeps its first size. */}
       {rowWidth === undefined ? null : (
         <>
-          {header ? hosted(HEADER_KEY, header) : null}
+          {header
+            ? hosted(HEADER_KEY, header, headerKey ? `${HEADER_KEY}:${headerKey}` : HEADER_KEY)
+            : null}
           {showEmpty ? hosted("empty", empty) : null}
           {data.map((item) => {
             const key = keyExtractor(item);
@@ -187,9 +226,14 @@ export function NativeInboxList<Item>({
       )}
       {spacer(
         "bottom",
-        headerInset > 0 ? bottom + 32 : 32,
-        onGeometryChange(({ width }) => {
-          if (width > 0) setRowWidth((current) => (current === width ? current : width));
+        (floatingHeader ? bottom + 32 : 32) + bottomBar,
+        onGeometryChange((frame) => {
+          if (frame.width > 0)
+            setMeasured((current) =>
+              current?.row === frame.width && current.room === room
+                ? current
+                : { row: frame.width, room },
+            );
         }),
       )}
     </NativeInsetList>
@@ -198,7 +242,7 @@ export function NativeInboxList<Item>({
   // refresh does) never rebuilds the native list.
   return (
     <View style={{ flex: 1 }}>
-      {list}
+      <InboxSwipeContext.Provider value={openSwipe}>{list}</InboxSwipeContext.Provider>
       {showJumpPills && canScrollNativeList ? (
         // Centred over the inbox column.
         <View
@@ -216,13 +260,14 @@ export function NativeInboxList<Item>({
             signals={signals}
             viewport={avatarViewport}
             topInset={headerInset}
-            bottomInset={bottom}
-            onJump={(index) =>
+            bottomInset={bottom + bottomBar}
+            onJump={(index) => {
+              openSwipe.current?.close();
               void scrollNativeListToRow(
                 findNodeHandle(hostRef.current) ?? null,
                 firstItemRow + index,
-              )
-            }
+              );
+            }}
           />
         </View>
       ) : null}

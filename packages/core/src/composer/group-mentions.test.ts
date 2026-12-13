@@ -6,7 +6,7 @@ import {
   inferHandoffTargetName,
   memberName,
   mentionedGroupBotIds,
-  resolveGroupTargetBotIds,
+  resolveGroupTargets,
 } from "./group-mentions.js";
 
 const members = [
@@ -37,7 +37,23 @@ describe("hasMentionToken", () => {
   });
 });
 
-describe("resolveGroupTargetBotIds", () => {
+describe("resolveGroupTargets", () => {
+  const resolveGroupTargetBotIds = (input: Parameters<typeof resolveGroupTargets>[0]) =>
+    resolveGroupTargets(input).botIds;
+  it("allows silence only on broadcasts without a named member or member reply", () => {
+    expect(resolveGroupTargets({ text: "hi", members }, "outsider")).toEqual({
+      botIds: ["a", "b", "c"],
+      namesNobody: true,
+    });
+    expect(resolveGroupTargets({ text: "hi", members }, "a")).toEqual({
+      botIds: ["a"],
+      namesNobody: false,
+    });
+    expect(resolveGroupTargets({ text: "@BotB", members }, "a")).toEqual({
+      botIds: ["b"],
+      namesNobody: false,
+    });
+  });
   it("returns mentioned bots from text", () => {
     expect(
       resolveGroupTargetBotIds({
@@ -150,6 +166,57 @@ describe("resolveGroupTargetBotIds", () => {
         ],
       }),
     ).toEqual(["review", "ux", "support"]);
+  });
+
+  describe("explicit mentions of same-name members", () => {
+    const roster = [
+      { id: "first", name: "Research" },
+      { id: "second", name: "Research" },
+      { id: "writer", name: "Writer" },
+    ];
+
+    it.each([
+      ["@Research please check", ["second"]],
+      ["@Research and @Writer", ["second", "writer"]],
+      ["@Research and @everyone", ["second", "first", "writer"]],
+    ])("routes %s with the second Research selected", (text, expected) => {
+      expect(
+        resolveGroupTargetBotIds({ text, members: roster, explicitMentions: ["second"] }),
+      ).toEqual(expected);
+    });
+
+    it("keeps typed matches when the explicit ID is outside the group", () => {
+      expect(
+        resolveGroupTargetBotIds({
+          text: "@Research please check",
+          members: roster,
+          explicitMentions: ["outsider"],
+        }),
+      ).toEqual(["first", "second"]);
+    });
+
+    it("keeps both IDs when both same-name members are selected", () => {
+      expect(
+        resolveGroupTargetBotIds({
+          text: "@Research and @Research",
+          members: roster,
+          explicitMentions: ["second", "first"],
+        }),
+      ).toEqual(["second", "first"]);
+    });
+
+    it("uses the same Unicode name matching for an explicit and typed mention", () => {
+      expect(
+        resolveGroupTargetBotIds({
+          text: "@ſupport please check",
+          members: [
+            { id: "first", name: "Support" },
+            { id: "second", name: " ſupport " },
+          ],
+          explicitMentions: ["second"],
+        }),
+      ).toEqual(["second"]);
+    });
   });
 
   it("keeps all members with the same complete name", () => {

@@ -1,5 +1,5 @@
 import * as z from "zod";
-import { BotSchema, BotSectionSchema } from "../bots/bot.js";
+import { BotSectionSchema, ListedBotSchema } from "../bots/bot.js";
 import { MemoryScopeSchema } from "../bots/bot-memory.js";
 import { Id } from "../ids.js";
 import { ExternalConversationSchema } from "../threads/external-conversations.js";
@@ -11,7 +11,7 @@ import { PersonSchema } from "./person.js";
  * Bots are included so clients can keep every space visible without granting
  * those bots access to the currently active space.
  */
-export const SpaceBotSchema = BotSchema.pick({
+const SpaceBotSchema = ListedBotSchema.pick({
   id: true,
   spaceId: true,
   name: true,
@@ -29,6 +29,8 @@ export const SpaceBotSchema = BotSchema.pick({
   threadStatus: true,
   runErrorId: true,
   updatedAt: true,
+  conversationMode: true,
+  access: true,
 });
 export type SpaceBot = z.infer<typeof SpaceBotSchema>;
 
@@ -112,12 +114,18 @@ export const SpaceNavigationSchema = z.object({
   current: z.object({
     id: Id,
     name: z.string(),
-    bots: z.array(BotSchema),
+    bots: z.array(ListedBotSchema),
     groups: z.array(GroupSchema),
     externalConversations: z.array(ExternalConversationSchema),
     botSections: z.array(BotSectionSchema),
   }),
   spaces: z.array(SpaceSchema),
+  /**
+   * The server would still make this person their first bot: nothing in these Spaces, and no chat
+   * in any Space they made. Clients send an empty account to onboarding only then. A server that
+   * predates it leaves it out, and clients decide from `hasContent` as before.
+   */
+  firstBotDue: z.boolean().default(true),
 });
 export type SpaceNavigation = z.infer<typeof SpaceNavigationSchema>;
 
@@ -126,11 +134,45 @@ export const SpaceMemoryConfigSchema = z.object({
   settings: z.record(z.string(), z.string()),
   defaultMemoryScope: MemoryScopeSchema,
   updatedAt: z.string(),
+  connectionVersion: z.string().optional(),
   /** One line naming the connection, written by the provider. Absent from older servers. */
   connectionLabel: z.string().optional(),
 });
 export type SpaceMemoryConfig = z.infer<typeof SpaceMemoryConfigSchema>;
 
 /** What a Space change signal tells apps to read again; each is a `notifications.subscribe` frame. */
-export const SpaceChangeKind = z.enum(["computerUpdates", "runs", "routines"]);
+export const SpaceChangeKind = z.enum([
+  "computerUpdates",
+  "browserRouting",
+  "capabilities",
+  "deploymentModel",
+  "botTemplates",
+  "runs",
+  "routines",
+  "meetings",
+  "artifacts",
+  "board",
+  "meetingCalendar",
+  "pages",
+  "pins",
+  "collections",
+  "mail",
+  "nativeCalendar",
+  "preferences",
+  "memory",
+  "messagePins",
+  "integrations",
+  "vault",
+  /** Work is waiting for one of the user's paired phones. */
+  "deviceWork",
+]);
 export type SpaceChangeKind = z.infer<typeof SpaceChangeKind>;
+
+/** RPC reads affected by a capabilities signal on every client. */
+export const CAPABILITY_READ_PATHS = [
+  "capabilities/list",
+  "agentSkills/list",
+  "agentSkills/get",
+  "mcp/servers/list",
+  "spacePolicy/get",
+] as const;

@@ -1,6 +1,8 @@
 import { oc } from "@orpc/contract";
 import * as z from "zod";
+import { ApiKeyNameSchema, ApiKeySchema, CreatedApiKeySchema } from "../bot-access/bot-access.js";
 import { BotAvatarSetSchema } from "../bots/bot-avatar.js";
+import { FEEDBACK_DESCRIPTION_MAX_LENGTH, FEEDBACK_KINDS } from "../bots/builtin-tools.js";
 import { Id } from "../ids.js";
 import { LabFeatureSchema } from "../labs.js";
 import { botId } from "../rpc/inputs.js";
@@ -10,10 +12,35 @@ import { AiConsentQuerySchema, AiConsentStatusSchema } from "./ai-consent.js";
 import { AnalyticsModelSignInStepInput, AnalyticsScreenInput } from "./analytics.js";
 import { AuditEventListInputSchema, AuditEventPageSchema } from "./audit-events.js";
 import { AppBootstrapSchema, MeSchema, SignupSurveySchema } from "./me.js";
-import { AppLocaleSchema, AvatarStyleSchema, TimeZoneSchema } from "./preferences.js";
+import { OnboardingChecklistSchema } from "./onboarding-checklist.js";
+import {
+  AccountChatPreferencesPatchSchema,
+  AppLocaleSchema,
+  AvatarStyleSchema,
+  TimeZoneSchema,
+} from "./preferences.js";
 import { SecurityEventListInputSchema, SecurityEventSchema } from "./security-events.js";
 
 export const accountRpc = {
+  /** Admins only: how far this server's build is behind the newest stable release, or null. */
+  releaseFreshness: oc.output(
+    z.object({ latestRelease: z.string(), daysBehind: z.number().int().positive() }).nullable(),
+  ),
+  mcpConsent: oc
+    .input(z.object({ accept: z.boolean(), query: z.string().min(1).max(32_768) }))
+    .output(z.object({ url: z.string() })),
+  mcpClients: {
+    list: oc.output(z.array(z.object({ id: Id, label: z.string().nullable() }))),
+    disconnect: oc.input(z.object({ id: Id })).output(z.object({ ok: z.literal(true) })),
+  },
+  /** Keys that let scripts and other agents use the account's bots through the public API. */
+  apiKeys: {
+    list: oc.output(z.array(ApiKeySchema)),
+    settingsPage: oc.output(z.object({ url: z.url() })),
+    /** Needs a recent identity confirmation on this session (IDENTITY_CONFIRMATION_REQUIRED). */
+    create: oc.input(z.object({ name: ApiKeyNameSchema })).output(CreatedApiKeySchema),
+    revoke: oc.input(z.object({ id: Id })).output(z.object({ ok: z.literal(true) })),
+  },
   analytics: {
     screen: oc.input(AnalyticsScreenInput).output(z.object({ ok: z.literal(true) })),
     /** A step of a subscription sign-in only the app can see. */
@@ -29,15 +56,40 @@ export const accountRpc = {
           scope: z.string(),
           version: z.string(),
           keys: z.array(z.string()).min(1).max(200),
+          pageId: z.string().optional(),
+          routineId: z.string().optional(),
           /** The settings copy the reviewed recipients came from, as in `status`. */
           settingsScope: SettingsScopeSchema.optional(),
         }),
       )
       .output(AiConsentStatusSchema),
+    /** Records "Not now" for recipients the request, named as in `status`, can run without. */
+    decline: oc
+      .input(
+        z.object({
+          scope: z.string(),
+          version: z.string(),
+          keys: z.array(z.string()).min(1).max(200),
+          botId: z.string().optional(),
+          groupId: z.string().optional(),
+          routineId: z.string().optional(),
+        }),
+      )
+      .output(z.object({ ok: z.literal(true) })),
     revoke: oc.input(z.object({ key: z.string().nullable() })).output(AiConsentStatusSchema),
   },
   health: oc.output(z.object({ ok: z.literal(true), version: z.string() })),
   me: oc.output(MeSchema),
+  feedback: {
+    submit: oc
+      .input(
+        z.object({
+          kind: z.enum(FEEDBACK_KINDS),
+          description: z.string().trim().min(1).max(FEEDBACK_DESCRIPTION_MAX_LENGTH),
+        }),
+      )
+      .output(z.object({ id: Id })),
+  },
   preferences: {
     update: oc
       .input(
@@ -46,19 +98,24 @@ export const accountRpc = {
             avatarStyle: AvatarStyleSchema.optional(),
             /** Restyles every bot not pinned to another set, and is what new bots get. */
             botAvatarSet: BotAvatarSetSchema.optional(),
+            chatPreferences: AccountChatPreferencesPatchSchema.refine(
+              (patch) => Object.values(patch).some((value) => value !== undefined),
+              { message: "Nothing to update" },
+            ).optional(),
             timezone: TimeZoneSchema.nullable().optional(),
             /** The language the app runs in, so emails can be written in it. */
             locale: AppLocaleSchema.optional(),
-            /** Replaces the account's Labs list. */
-            labs: z.array(LabFeatureSchema).optional(),
+            /** Toggles one Labs feature without disturbing other stored lab keys. */
+            labToggle: z.object({ feature: LabFeatureSchema, enabled: z.boolean() }).optional(),
           })
           .refine(
             (input) =>
               input.avatarStyle !== undefined ||
               input.botAvatarSet !== undefined ||
+              input.chatPreferences !== undefined ||
               input.timezone !== undefined ||
               input.locale !== undefined ||
-              input.labs !== undefined,
+              input.labToggle !== undefined,
             { message: "Nothing to update" },
           ),
       )
@@ -73,15 +130,24 @@ export const accountRpc = {
   security: {
     events: oc.input(SecurityEventListInputSchema).output(z.array(SecurityEventSchema)),
   },
-  /** The organization's audit log, newest first. Organization owners and admins only. */
+  /** The organization's audit log, newest first: everyone's for owners and admins, a member's own otherwise. */
   audit: {
     events: oc.input(AuditEventListInputSchema).output(AuditEventPageSchema),
   },
   onboarding: {
     /** Record the optional signup survey; an empty submission marks it skipped. */
     signupSurvey: oc.input(SignupSurveySchema).output(z.object({ ok: z.literal(true) })),
+    /** Getting-started checklist progress and Cloud credit rewards for new accounts. */
+    checklist: oc.output(OnboardingChecklistSchema),
+    /**
+     * The Space's first-run bot, created and greeted when the Space has never held a chat; null
+     * once it has (or had) other bots, so deleting them never brings it back.
+     */
+    firstBot: oc.output(z.object({ botId: Id.nullable() })),
     /** Seed the first-run greeting into the bot's thread (focus card is separate). */
-    start: oc.input(z.object({ botId: Id })).output(z.object({ ok: z.literal(true) })),
+    start: oc
+      .input(z.object({ botId: Id }))
+      .output(z.object({ ok: z.literal(true), firstBot: z.boolean() })),
     /** Post the focus choice card when the thread is still idle. */
     promptFocus: oc.input(z.object({ botId: Id })).output(z.object({ ok: z.literal(true) })),
     /** Answer the focus choice; posts the app cards. Does not rename the bot. */
@@ -90,7 +156,7 @@ export const accountRpc = {
       .output(z.object({ ok: z.literal(true) })),
     /** Dismiss the unanswered focus card without choosing an option. */
     dismissFocus: oc.input(z.object({ botId: Id })).output(z.object({ ok: z.literal(true) })),
-    /** Flip an app_connect card to connected after authorization completes. */
+    /** Resolve an app connection card and carry on with work that was waiting for the app. */
     appConnected: oc
       .input(
         z.object({
@@ -98,6 +164,7 @@ export const accountRpc = {
           threadId: Id.optional(),
           /** The card's own message, so it is found however far back it is. */
           messageId: Id.optional(),
+          organizationConnectionId: Id.optional(),
           provider: z.string(),
           /** Omitted for the server's default connector. */
           connectorId: z.string().optional(),
@@ -107,6 +174,7 @@ export const accountRpc = {
   },
   export: {
     bot: oc.input(botId).output(ExportManifestSchema),
+    accountPage: oc.output(z.object({ url: z.url(), importUrl: z.url().optional() })),
     /**
      * A one-time token for `GET /api/account/export?token=`, which streams the account zip. Needs
      * a recent identity confirmation on this session (IDENTITY_CONFIRMATION_REQUIRED).

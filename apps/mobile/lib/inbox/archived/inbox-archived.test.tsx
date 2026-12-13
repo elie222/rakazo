@@ -1,6 +1,9 @@
 // @vitest-environment jsdom
 
-vi.mock("../../api/session", () => ({ currentSessionGeneration: () => 0 }));
+vi.mock("../../api/session", () => ({
+  currentSessionGeneration: () => 0,
+  currentSessionAccountGeneration: () => 0,
+}));
 
 import type { Deferred } from "@rakazo/core/test-async";
 import { deferred } from "@rakazo/core/test-async";
@@ -24,8 +27,10 @@ const mocks = vi.hoisted(() => ({
   rpc: vi.fn(),
   alert: vi.fn(),
   removeFromSearchInbox: vi.fn(),
+  addToSearchInbox: vi.fn(),
   loadArchived: vi.fn(),
   getCurrentRoute: vi.fn(),
+  isFocused: vi.fn(),
   router: {
     push: vi.fn(),
     replace: vi.fn(),
@@ -88,7 +93,7 @@ vi.mock("expo-router", () => ({
   useFocusEffect: (effect: () => (() => void) | undefined) => useEffect(effect, [effect]),
   useRouter: () => mocks.router,
   useNavigationContainerRef: () => ({ getCurrentRoute: mocks.getCurrentRoute }),
-  useNavigation: () => ({ setOptions: vi.fn() }),
+  useNavigation: () => ({ setOptions: vi.fn(), isFocused: mocks.isFocused }),
   useRoute: () => ({ key: "thread-1" }),
   useLocalSearchParams: () => ({ groupId: "group-b" }),
   Stack: { Screen: () => null },
@@ -115,6 +120,8 @@ vi.mock("../../appearance/appearance", () => ({ mobileTokens: () => ({}) }));
 vi.mock("../../api/user-error", () => ({ errorText: () => "failure" }));
 vi.mock("../../search/search-inbox", () => ({
   removeFromSearchInbox: mocks.removeFromSearchInbox,
+  addToSearchInbox: mocks.addToSearchInbox,
+  searchInboxSession: () => ({ generation: 0, apiBase: "https://example.test" }),
 }));
 vi.mock("../../layout/side-insets", () => ({ useSideInsets: () => ({}) }));
 vi.mock("../../thread/scroll/thread-edges", () => ({ threadEdgeOptions: () => ({}) }));
@@ -139,8 +146,18 @@ vi.mock("../../../components/thread/header/thread-header-right", () => ({
 vi.mock("../../../components/bots/bot-member-picker", () => ({ BotMemberPicker: () => null }));
 vi.mock("../../../components/native/glass-title", () => ({ glassHeaderOptions: () => ({}) }));
 vi.mock("../../../components/native/native-action-button", () => ({
-  NativeActionButton: ({ label, onPress }: { label: string; onPress: () => void }) => (
-    <button type="button" onClick={onPress}>
+  NativeActionButton: ({
+    label,
+    onPress,
+    fill,
+    style,
+  }: {
+    label: string;
+    onPress: () => void;
+    fill?: boolean;
+    style?: CSSProperties;
+  }) => (
+    <button type="button" onClick={onPress} data-fill={fill ? "true" : "false"} style={style}>
       {label}
     </button>
   ),
@@ -156,8 +173,10 @@ beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   mocks.getCurrentRoute.mockReturnValue({ name: "bot-profile", params: { botId: "bot-b" } });
   mocks.rpc.mockReset();
+  mocks.isFocused.mockReset().mockReturnValue(true);
   mocks.alert.mockReset();
   mocks.removeFromSearchInbox.mockReset();
+  mocks.addToSearchInbox.mockReset();
   for (const route of Object.values(mocks.router)) route.mockReset();
   container = document.createElement("div");
   root = createRoot(container);
@@ -235,13 +254,35 @@ describe("archived chats row", () => {
   );
 
   it("sits at the very end of the inbox list and opens the existing Archived screen", () => {
-    act(() => root.render(<InboxListFooter createHint archivedCount={3} />));
+    const onNewBot = vi.fn();
+    act(() => root.render(<InboxListFooter onNewBot={onNewBot} archivedCount={3} />));
     expect(Array.from(container.children, (child) => child.textContent)).toEqual([
-      "Tap + to create a bot",
+      "New bot",
       "Archived3",
     ]);
-    act(() => container.querySelector("button")!.click());
+    const [newBot, archived] = Array.from(container.querySelectorAll("button"));
+    act(() => newBot!.click());
+    expect(onNewBot).toHaveBeenCalledOnce();
+    act(() => archived!.click());
     expect(mocks.router.push).toHaveBeenCalledWith("/archived-bots");
+  });
+
+  it("stretches New bot to a minimum height instead of leaving it to its content", () => {
+    act(() => root.render(<InboxListFooter onNewBot={vi.fn()} archivedCount={0} />));
+    const button = container.querySelector("button")!;
+    // A row of the native list measures its content through the row: a button left to its own
+    // size collapses to a tall, icon-only pill on iOS.
+    // It spans the row and keeps a minimum height, rather than being measured through the row.
+    // A minimum, not a fixed height, so a large Dynamic Type label can still grow.
+    expect(button.dataset.fill).toBe("true");
+    expect(button.style.minHeight).toBe("48px");
+    expect(button.style.height).toBe("");
+    expect(button.textContent).toBe("New bot");
+  });
+
+  it("offers no New bot once a Space has a chat", () => {
+    act(() => root.render(<InboxListFooter archivedCount={0} />));
+    expect(container.textContent).not.toContain("New bot");
   });
 });
 
@@ -323,7 +364,7 @@ describe("archived count", () => {
   });
 });
 
-describe("bot profile menu archive notifications", () => {
+describe("bot profile menu actions", () => {
   function renderActions() {
     let actions: { text: string; onPress: () => void }[] = [];
     function Header() {
@@ -360,6 +401,65 @@ describe("bot profile menu archive notifications", () => {
     stop();
   });
 
+  it("opens the copy's chat once it is duplicated, and only once for repeated taps", async () => {
+    const action = renderActions();
+    const finish = deferred<{ id: string; name: string }>();
+    mocks.rpc.mockReturnValueOnce(finish.promise);
+    act(() => action("Duplicate").onPress());
+    act(() => action("Duplicate").onPress());
+    await flush();
+    expect(mocks.rpc).toHaveBeenCalledExactlyOnceWith(
+      "bots/duplicate",
+      { botId: "bot-b" },
+      expect.objectContaining({ requestContext: expect.anything() }),
+    );
+    expect(mocks.router.push).not.toHaveBeenCalled();
+    const copy = { id: "bot-c", name: "Bot (copy)" };
+    await act(async () => finish.resolve(copy));
+    expect(mocks.addToSearchInbox).toHaveBeenCalledWith(
+      { kind: "bot", bot: copy },
+      expect.anything(),
+    );
+    expect(mocks.router.dismissAll).toHaveBeenCalledOnce();
+    expect(mocks.router.push).toHaveBeenCalledExactlyOnceWith({
+      pathname: "/thread",
+      params: { botId: "bot-c", name: "Bot (copy)" },
+    });
+
+    // A tap while the profile is still closing makes no second copy.
+    act(() => action("Duplicate").onPress());
+    await flush();
+    expect(mocks.rpc.mock.calls.filter(([path]) => path === "bots/duplicate")).toHaveLength(1);
+  });
+
+  it("keeps the screen opened over the profile when the copy lands", async () => {
+    const action = renderActions();
+    const copy = { id: "bot-c", name: "Bot (copy)" };
+    mocks.rpc.mockResolvedValueOnce(copy);
+    act(() => action("Duplicate").onPress());
+    mocks.isFocused.mockReturnValue(false);
+    await flush();
+    expect(mocks.addToSearchInbox).toHaveBeenCalledOnce();
+    expect(mocks.router.dismissAll).not.toHaveBeenCalled();
+    expect(mocks.router.push).not.toHaveBeenCalled();
+
+    // Back on the profile, it duplicates again.
+    mocks.isFocused.mockReturnValue(true);
+    mocks.rpc.mockResolvedValueOnce({ id: "bot-d", name: "Bot (copy 2)" });
+    act(() => action("Duplicate").onPress());
+    await flush();
+    expect(mocks.rpc.mock.calls.filter(([path]) => path === "bots/duplicate")).toHaveLength(2);
+  });
+
+  it("says when a bot could not be duplicated and stays on the profile", async () => {
+    const action = renderActions();
+    mocks.rpc.mockRejectedValueOnce(new Error("offline"));
+    act(() => action("Duplicate").onPress());
+    await flush();
+    expect(mocks.alert).toHaveBeenCalledExactlyOnceWith("Could not duplicate bot", "failure");
+    expect(mocks.router.dismissAll).not.toHaveBeenCalled();
+  });
+
   it.each([false, true])(
     "does not show a late profile delete prompt after unmount (failure=%s)",
     async (fails) => {
@@ -371,7 +471,7 @@ describe("bot profile menu archive notifications", () => {
             finish = () => (fails ? reject(new Error("offline")) : resolve([]));
           }),
       );
-      action("Delete…").onPress();
+      action("Delete").onPress();
       await act(async () => root.render(null));
       finish();
       await flush();
@@ -386,33 +486,25 @@ describe("bot profile menu archive notifications", () => {
       finish = deferred<unknown[]>();
       return finish.promise;
     });
-    action("Delete…").onPress();
-    action("Delete…").onPress();
+    action("Delete").onPress();
+    action("Delete").onPress();
     await flush();
     expect(mocks.rpc).toHaveBeenCalledTimes(1);
     finish.resolve([]);
     await flush();
-    action("Delete…").onPress();
+    action("Delete").onPress();
     expect(mocks.alert).toHaveBeenCalledTimes(1);
     alertButton(0, "Cancel").onPress!();
     mocks.rpc.mockResolvedValueOnce([]);
-    action("Delete…").onPress();
+    action("Delete").onPress();
     await flush();
     expect(mocks.alert).toHaveBeenCalledTimes(2);
   });
 
   it.each([
-    [{ name: "thread", params: { botId: "bot-b" } }, true],
     [{ name: "bot-profile", params: { botId: "bot-b" } }, true],
-    [{ name: "bot-settings", params: { botId: "bot-b" } }, true],
-    [{ name: "bot-model", params: { botId: "bot-b" } }, true],
-    [{ name: "computer", params: { botId: "bot-b" } }, true],
-    [{ name: "routines", params: { botId: "bot-b" } }, true],
-    [{ name: "routine", params: { botId: "bot-b" } }, true],
-    [{ name: "pages", params: { groupId: "removed-group" } }, true],
     [{ name: "thread", params: { botId: "other-bot" } }, false],
     [{ name: "thread", params: { groupId: "removed-group" } }, true],
-    [{ name: "group-settings", params: { groupId: "removed-group" } }, true],
     [{ name: "thread", params: { groupId: "retained-group" } }, false],
     [{ name: "artifacts", params: { botId: "bot-b" } }, false],
     [{ name: "index" }, false],
@@ -431,7 +523,7 @@ describe("bot profile menu archive notifications", () => {
               finish = () => resolve({ ok: true, removedGroupIds: ["removed-group"] });
             }),
         );
-      action("Delete…").onPress();
+      action("Delete").onPress();
       await flush();
       alertButton(0, "Keep memories").onPress!();
       expect(mocks.rpc).toHaveBeenLastCalledWith(
@@ -459,7 +551,7 @@ describe("bot profile menu archive notifications", () => {
     const { listener, stop } = listenForArchiveChanges();
     const action = renderActions();
     mocks.rpc.mockResolvedValueOnce([]).mockResolvedValueOnce({});
-    action("Delete…").onPress();
+    action("Delete").onPress();
     await flush();
     expect(listener).not.toHaveBeenCalled();
     alertButton(0, "Keep memories").onPress!();

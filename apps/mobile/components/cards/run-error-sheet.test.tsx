@@ -51,8 +51,8 @@ vi.mock("react-native-safe-area-context", () => ({
 }));
 vi.mock("expo-clipboard", () => ({ setStringAsync: vi.fn() }));
 vi.mock("../../lib/api/api", () => ({ rpc: vi.fn() }));
-vi.mock("../../lib/integrations/integrations-cache", () => ({
-  isIntegrationsScopeCurrent: () => true,
+vi.mock("../../lib/api/verified-scope", () => ({
+  isVerifiedScopeCurrent: () => true,
 }));
 vi.mock("../../lib/inbox/saved-chats", () => ({ liveSavedChatsScope: async () => null }));
 vi.mock("../../lib/native/native", () => ({
@@ -79,6 +79,25 @@ afterEach(() => {
 });
 
 describe("run error recovery", () => {
+  it("retries the failed reply from its details sheet", () => {
+    const onPress = vi.fn();
+    const node = mount(
+      createElement(RunErrorSheet, {
+        details: "Unhandled stop reason: MALFORMED_RESPONSE",
+        onClose: vi.fn(),
+        action: { label: "Change model", onPress: vi.fn() },
+        retry: { onPress, busy: false },
+      }),
+    );
+    expect(node.textContent).toContain("Change model");
+    act(() => {
+      [...node.querySelectorAll("button")]
+        .find((button) => button.textContent === "Try again")
+        ?.click();
+    });
+    expect(onPress).toHaveBeenCalledOnce();
+  });
+
   it("removes the upcoming date while the same saved error remains open", () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-10-20T23:59:59Z"));
@@ -164,6 +183,24 @@ describe("run error recovery", () => {
 });
 
 describe("inline error card", () => {
+  it("offers a retry with the fix under it when a reply can run again", () => {
+    const pressed: string[] = [];
+    const node = mount(
+      createElement(ThreadErrorNotice, {
+        error: null,
+        summary: "The model returned an unusable response. Try again.",
+        action: { label: "Change model", onPress: () => pressed.push("fix") },
+        retry: { onPress: () => pressed.push("retry"), busy: false },
+      }),
+    );
+    const buttons = [...node.querySelectorAll("button")];
+    expect(buttons.map((button) => button.textContent)).toEqual(["Try again", "Change model"]);
+    act(() => {
+      for (const button of buttons) button.click();
+    });
+    expect(pressed).toEqual(["retry", "fix"]);
+  });
+
   it.each([
     ["403: OpenRouter weekly key limit exceeded", "Add model"],
     ["401: Unauthorized", "Replace key"],
@@ -255,7 +292,7 @@ it("says the last loaded messages stay on screen when a refresh fails", () => {
   const node = mount(
     createElement(ThreadFetchErrorNotice, { error: "Network request failed", showingSaved: true }),
   );
-  expect(node.textContent).toBe("Couldn't refresh — showing the last loaded messages.");
+  expect(node.textContent).toBe("Couldn't refresh. Showing the last loaded messages.");
   expect(
     mount(createElement(ThreadFetchErrorNotice, { error: null, showingSaved: true })).textContent,
   ).toBe("");

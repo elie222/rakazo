@@ -45,6 +45,47 @@ describe("buildComposerMentionOptions", () => {
     expect(options.find((option) => option.kind === "routine")?.subtitle).toMatch(/Weekdays/i);
   });
 
+  it("shows group members in the first ten empty-query options, in workspace order", () => {
+    const bots = Array.from({ length: 12 }, (_, index) => ({
+      id: `b${index}`,
+      name: `Bot ${index}`,
+    }));
+    const options = buildComposerMentionOptions({
+      query: "",
+      currentGroupId: "g1",
+      includeEveryone: true,
+      groupMemberBotIds: ["b11", "b10"],
+      bots,
+      groups: [],
+      routines: [],
+      connectors: [],
+    });
+    expect(
+      filterComposerMentionTargets(options, "")
+        .slice(0, 10)
+        .map(({ id }) => id),
+    ).toEqual(["everyone", "b10", "b11", ...bots.slice(0, 7).map(({ id }) => id)]);
+  });
+
+  it("keeps workspace order for tied typed matches in a group", () => {
+    const options = buildComposerMentionOptions({
+      query: "",
+      currentGroupId: "g1",
+      groupMemberBotIds: ["b2"],
+      bots: [
+        { id: "b1", name: "Research Assistant" },
+        { id: "b2", name: "Research Bot" },
+      ],
+      groups: [],
+      routines: [],
+      connectors: [],
+    });
+    expect(filterComposerMentionTargets(options, "research").map(({ id }) => id)).toEqual([
+      "b1",
+      "b2",
+    ]);
+  });
+
   it("disambiguates same-name routines with bot name", () => {
     const options = buildComposerMentionOptions({
       query: "daily",
@@ -210,6 +251,30 @@ describe("partition and payload", () => {
 });
 
 describe("strip and connector intent", () => {
+  it("preserves code indentation and double spaces when stripping a typed mention", () => {
+    const code = 'if ready:\n    print("a  b")';
+    expect(stripMentionToken(`Run @Planning this:\n${code}`, "Planning")).toBe(
+      `Run this:\n${code}`,
+    );
+  });
+
+  it("preserves formatting in the send plan when removing an exact connector range", () => {
+    const code = 'if ready:\n    print("a  b")';
+    const text = `Run @Calendar this:\n${code}`;
+    const plan = resolveComposerSendPlan({
+      text,
+      mentions: [
+        { kind: "connector", id: "calendar", name: "Calendar", ranges: [{ start: 4, end: 13 }] },
+      ],
+      hasAttachments: false,
+    });
+    expect(plan.trimmed).toBe(`Run this:\n${code}`);
+  });
+
+  it("does not rewrite whitespace when a legacy mention does not match", () => {
+    expect(stripMentionToken("one  two\n\tthree", "Planning")).toBe("one  two\n\tthree");
+  });
+
   it("strips selected mention kinds from prompt text", () => {
     expect(
       stripMentionKinds(

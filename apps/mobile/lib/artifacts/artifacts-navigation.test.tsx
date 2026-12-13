@@ -70,6 +70,10 @@ vi.mock("../appearance/appearance", () => ({
   resolveMobileAppearance: () => "light",
 }));
 vi.mock("../native/native", () => ({ native: {}, useThemedStyles: () => ({}) }));
+vi.mock("../layout/split-view", () => ({
+  setInboxHidden: vi.fn(),
+  useSplitView: () => ({ foldActive: false }),
+}));
 
 let root: Root;
 let container: HTMLDivElement;
@@ -125,5 +129,5 @@ it.each(["android", "ios"])("omits Artifacts from the %s fallback header", (plat
 it.each(["android", "ios"])("creates from the %s menu", (platform) => {
   renderHeader(platform);
   for (const item of container.querySelectorAll("li")) act(() => item.click());
-  expect(runCreateAction.mock.calls).toEqual([["bot"], ["group"], ["space"]]);
+  expect(runCreateAction.mock.calls).toEqual([["bot"], ["group"], ["section"], ["space"]]);
 });

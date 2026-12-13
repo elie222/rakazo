@@ -1,9 +1,10 @@
-import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes } from "node:crypto";
+import { createHash, createHmac } from "node:crypto";
 import {
   ipVersion,
   isLocalhostOrLoopbackIp,
   isPrivateNetworkAddress,
 } from "@rakazo/contracts/network-host";
+import { AES_GCM_NONCE_BYTES, openAesGcm, sealAesGcm } from "@rakazo/core/node/aes-gcm";
 
 export const SCREEN_PROXY_TTL_MS = 60 * 60_000;
 export const SCREEN_TARGET_ENDPOINT = "/api/internal/screen-target";
@@ -37,6 +38,8 @@ export interface ScreenProxyTarget {
   interactive: boolean;
   /** Sealed provider authentication; only the server proxy receives it. */
   headers?: Record<string, string>;
+  /** The `wss:` tunnel the proxy reaches the screen through; `headers` then authenticate it. */
+  tunnel?: string;
 }
 
 export function isScreenProxyTarget(value: unknown): value is ScreenProxyTarget {
@@ -52,11 +55,27 @@ export function isScreenProxyTarget(value: unknown): value is ScreenProxyTarget 
     target.port > 0 &&
     target.port <= 65535 &&
     isScreenProxyHeaders(target.headers) &&
+    (target.tunnel === undefined || isScreenTunnel(target.tunnel)) &&
     typeof target.path === "string" &&
     target.path.startsWith("/") &&
     !/[\r\n]/.test(target.path) &&
     typeof target.interactive === "boolean"
   );
+}
+
+/** A provider's tunnel is encrypted; only one on this machine may be plain. */
+function isScreenTunnel(value: unknown): value is string {
+  if (typeof value !== "string") return false;
+  try {
+    const tunnel = new URL(value);
+    return (
+      tunnel.protocol === "wss:" ||
+      (tunnel.protocol === "ws:" &&
+        isLocalhostOrLoopbackIp(tunnel.hostname.replace(/^\[|\]$/g, "")))
+    );
+  } catch {
+    return false;
+  }
 }
 
 /** Authentication headers are trusted only after the capability has been decrypted. */
@@ -85,8 +104,9 @@ export function sealScreenCapability(
   scope: ScreenCapabilityScope,
   now = Date.now(),
   headers?: Record<string, string>,
+  tunnel?: string,
 ) {
-  return seal(url, secret, origin, scope, now + SCREEN_PROXY_TTL_MS, headers, false);
+  return seal(url, secret, origin, scope, now + SCREEN_PROXY_TTL_MS, headers, false, tunnel);
 }
 
 function seal(
@@ -97,24 +117,26 @@ function seal(
   expiresAt: number,
   headers: Record<string, string> | undefined,
   repeatable: boolean,
+  tunnel?: string,
 ) {
   if (!isScreenProxyHeaders(headers)) throw new Error("Invalid screen authentication headers");
+  if (tunnel !== undefined && !isScreenTunnel(tunnel)) throw new Error("Invalid screen tunnel");
   const target = new URL(url);
   if (target.protocol !== "https:" && target.protocol !== "http:")
     throw new Error("Invalid screen protocol");
   const policy = target.searchParams.get("view_only") === "false" ? "control" : "view";
   const key = createHash("sha256").update(secret).digest();
   const aad = `${policy}:${expiresAt}`;
-  const plaintext = JSON.stringify({ url, scope, headers });
+  const plaintext = JSON.stringify({ url, scope, headers, tunnel });
   // A repeatable seal derives its nonce from what it seals, so equal inputs give the same
   // link on every server and different inputs never share a nonce.
   const iv = repeatable
-    ? createHmac("sha256", key).update(`${aad}\0${plaintext}`).digest().subarray(0, 12)
-    : randomBytes(12);
-  const cipher = createCipheriv("aes-256-gcm", key, iv, { authTagLength: 16 });
-  cipher.setAAD(Buffer.from(aad));
-  const ciphertext = Buffer.concat([cipher.update(plaintext, "utf8"), cipher.final()]);
-  const token = Buffer.concat([iv, cipher.getAuthTag(), ciphertext]).toString("base64url");
+    ? createHmac("sha256", key)
+        .update(`${aad}\0${plaintext}`)
+        .digest()
+        .subarray(0, AES_GCM_NONCE_BYTES)
+    : undefined;
+  const token = sealAesGcm(Buffer.from(plaintext), key, Buffer.from(aad), iv).toString("base64url");
   const prefix = `/novnc/session/${policy}/${expiresAt}.${token}`;
   const result = new URL(`${prefix}${target.pathname || "/"}`, new URL(origin).origin);
   // noVNC reads these from the browser URL. Keep its socket inside the capability
@@ -150,13 +172,14 @@ export function issueScreenCapability(
   scope: ScreenCapabilityScope,
   now = Date.now(),
   headers?: Record<string, string>,
+  tunnel?: string,
 ) {
-  if (isLoopbackScreenTarget(url))
+  if (isLoopbackScreenTarget(url) && !tunnel)
     return sealScreenCapability(url, secret, origin, scope, now, headers);
   const expiresAt =
     (Math.floor(now / REMOTE_SCREEN_SEAL_WINDOW_MS) + 1) * REMOTE_SCREEN_SEAL_WINDOW_MS +
     REMOTE_SCREEN_CAPABILITY_MIN_REMAINING_MS;
-  return seal(url, secret, origin, scope, expiresAt, headers, true);
+  return seal(url, secret, origin, scope, expiresAt, headers, true, tunnel);
 }
 
 export function addScreenProxyCapability(
@@ -166,12 +189,13 @@ export function addScreenProxyCapability(
   scope: ScreenCapabilityScope,
   now = Date.now(),
   headers?: Record<string, string>,
+  tunnel?: string,
 ) {
   // Local/desktop providers return non-http schemes (e.g. desktop://). Those never
   // traverse the web proxy, so seal only http(s) upstream URLs.
   const protocol = new URL(url).protocol;
   if (protocol !== "http:" && protocol !== "https:") return url;
-  return issueScreenCapability(url, secret, origin, scope, now, headers);
+  return issueScreenCapability(url, secret, origin, scope, now, headers, tunnel);
 }
 
 export function openScreenCapability(
@@ -186,20 +210,15 @@ export function openScreenCapability(
   const expiresAt = Number(match[2]);
   if (!Number.isSafeInteger(expiresAt) || expiresAt <= now) return null;
   try {
-    const sealed = Buffer.from(match[3]!, "base64url");
-    if (sealed.length < 28) return null;
-    const decipher = createDecipheriv(
-      "aes-256-gcm",
+    const plaintext = openAesGcm(
+      Buffer.from(match[3]!, "base64url"),
       createHash("sha256").update(secret).digest(),
-      sealed.subarray(0, 12),
-      { authTagLength: 16 },
+      Buffer.from(`${match[1]}:${expiresAt}`),
     );
-    decipher.setAAD(Buffer.from(`${match[1]}:${expiresAt}`));
-    decipher.setAuthTag(sealed.subarray(12, 28));
-    const payload = JSON.parse(
-      Buffer.concat([decipher.update(sealed.subarray(28)), decipher.final()]).toString("utf8"),
-    );
+    if (!plaintext) return null;
+    const payload = JSON.parse(plaintext.toString("utf8"));
     if (!isScreenProxyHeaders(payload.headers)) return null;
+    if (payload.tunnel !== undefined && !isScreenTunnel(payload.tunnel)) return null;
     const scope = payload.scope as ScreenCapabilityScope;
     if (
       !scope ||
@@ -215,7 +234,7 @@ export function openScreenCapability(
     const port = Number(target.port || (target.protocol === "https:" ? 443 : 80));
     if (
       target.protocol === "http:" &&
-      (!isAllowedTargetName(target.hostname) || port < 1024 || port > 65535)
+      ((!payload.tunnel && !isAllowedTargetName(target.hostname)) || port < 1024 || port > 65535)
     )
       return null;
     const interactive = match[1] === "control";
@@ -230,6 +249,7 @@ export function openScreenCapability(
         path: screenPolicyPath(remoteTargetPath(target, requestedPath), interactive),
         interactive,
         ...(payload.headers ? { headers: payload.headers } : {}),
+        ...(payload.tunnel ? { tunnel: payload.tunnel } : {}),
       },
     };
   } catch {

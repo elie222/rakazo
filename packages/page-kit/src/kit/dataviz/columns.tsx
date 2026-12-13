@@ -51,16 +51,20 @@ export function Columns({
   const words = useWords();
   const { ref, width } = useWidth(560);
   const shown = (Array.isArray(points) ? points : []).filter((point) => finite(point?.value));
-  const gap = 8;
-  const slot = (width - gap * Math.max(0, shown.length - 1)) / Math.max(1, shown.length);
+  const count = Math.max(1, shown.length);
+  // Dense plots must leave enough room for each column and its matching pointer slot.
+  const gap = Math.min(8, width / (2 * count));
+  const slot = (width - gap * (count - 1)) / count;
   const hover = useActive(shown.length, (x) =>
-    shown.length ? Math.min(shown.length - 1, Math.max(0, Math.floor(x / (slot + gap)))) : null,
+    shown.length && width > 0
+      ? Math.min(shown.length - 1, Math.max(0, Math.floor(x / (slot + gap))))
+      : null,
   );
   if (shown.length === 0) return <EmptyChart />;
   const values = shown.map((point) => point.value);
   const max = Math.max(0, ...values);
   const chosen = emphasis === undefined ? values.indexOf(max) : emphasis;
-  const column = Math.max(2, Math.min(28, slot * 0.7));
+  const column = Math.min(slot, Math.max(2, Math.min(28, slot * 0.7)));
   const baseline = PLOT.height - PLOT.bottom;
   const tallest = baseline - 20;
   const labelWidth = Math.max(...shown.map((point) => textWidth(text(point.label)) + 6));
@@ -161,7 +165,7 @@ export function Columns({
   );
 }
 
-export type Series = { name: ReactNode; values: number[] };
+export type Series = { name: ReactNode; values: number[]; comparison?: boolean };
 
 /** Several series per label, side by side or stacked, with an optional reference line. */
 export function ColumnSeries({
@@ -229,6 +233,10 @@ export function ColumnSeries({
   const labelWidth = Math.max(...names.map((name) => textWidth(text(name)) + 8), 1);
   const labelled = new Set(thinLabels(count, right - left, Math.max(labelWidth, slot), 40));
   const active = hover.active;
+  let hues = 0;
+  const colors = rows.map((item) =>
+    item.comparison === true ? "var(--rk-other)" : seriesColor(hues++),
+  );
   const description = describe(
     Array.from(
       { length: count },
@@ -242,8 +250,8 @@ export function ColumnSeries({
         <SeriesLegend
           items={rows.map((item, index) => ({
             name: item.name,
-            color: seriesColor(index),
-            mark: stacked ? "dot" : "line",
+            color: colors[index]!,
+            mark: item.comparison === true ? "dash" : stacked ? "dot" : "line",
           }))}
         />
       ) : null}
@@ -266,8 +274,9 @@ export function ColumnSeries({
                 {rows.map((item, seriesIndex) => {
                   const v = value(item, index);
                   if (v <= 0) return null;
+                  const comparison = item.comparison === true;
                   const style = {
-                    fill: seriesColor(seriesIndex),
+                    fill: colors[seriesIndex]!,
                   };
                   if (stacked) {
                     const bottom = y(sum) - (sum > 0 ? gap : 0);
@@ -278,6 +287,7 @@ export function ColumnSeries({
                       <path
                         key={seriesIndex}
                         d={columnPath(start, topEdge, bar, bottom, 2, bottom >= baseline)}
+                        data-comparison={comparison || undefined}
                         style={style}
                       />
                     );
@@ -286,6 +296,7 @@ export function ColumnSeries({
                     <path
                       key={seriesIndex}
                       d={columnPath(start + seriesIndex * (bar + gap), y(v), bar, baseline, 6)}
+                      data-comparison={comparison || undefined}
                       style={style}
                     />
                   );
@@ -327,7 +338,7 @@ export function ColumnSeries({
                     ...rows.map((item, i) => ({
                       name: item.name,
                       value: label(value(item, active)),
-                      color: seriesColor(i),
+                      color: colors[i]!,
                     })),
                     ...(stacked && rows.length > 1
                       ? [{ name: words.t("total"), value: label(totals[active]!) }]

@@ -7,25 +7,27 @@ import {
 import type { ComputerStatus } from "@rakazo/contracts";
 import { ACTIVE_RUN_STATUSES } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
+import { runsOnComputer } from "@rakazo/db";
 
 /** What this bot is doing with its computer: which run holds it, and whether one waits for a person. */
 export async function resolveComputerWork(
   prisma: Pick<PrismaClient, "computerExecutionLease" | "run">,
   input: {
-    computerId: string | null | undefined;
+    computer: Parameters<typeof runsOnComputer>[0] | null | undefined;
     botId: string;
     botName: string;
   },
 ): Promise<ComputerWork> {
-  if (!input.computerId) return { busyBotName: null, takeoverRequested: false };
+  const { computer } = input;
+  if (!computer) return { busyBotName: null, takeoverRequested: false };
   const [lease, waiting] = await Promise.all([
     prisma.computerExecutionLease.findUnique({
-      where: { computerId_botId: { computerId: input.computerId, botId: input.botId } },
+      where: { computerId_botId: { computerId: computer.id, botId: input.botId } },
       select: { expiresAt: true, runId: true },
     }),
     prisma.run.findFirst({
-      where: { botId: input.botId, status: "waiting_takeover" },
-      select: { id: true },
+      where: { botId: input.botId, status: "waiting_takeover", AND: [runsOnComputer(computer)] },
+      select: { id: true, userId: true },
     }),
   ]);
   const run = lease
@@ -40,17 +42,24 @@ export async function resolveComputerWork(
   // update or a teaching session.
   const heldWithoutRun = leaseActive && !run;
   const working = run?.status !== "waiting_takeover" && (runActive || heldWithoutRun);
-  return { busyBotName: working ? input.botName : null, takeoverRequested: Boolean(waiting) };
+  return {
+    busyBotName: working ? input.botName : null,
+    takeoverRequested: Boolean(waiting),
+    takeoverUserId: waiting?.userId ?? null,
+  };
 }
 
 export interface ComputerWork {
   busyBotName: string | null;
   takeoverRequested: boolean;
+  /** The person the waiting run asked for help. Only they may answer it. */
+  takeoverUserId?: string | null;
 }
 
 export function toComputerStatus(
   botId: string,
   computer: {
+    id?: string;
     kind: string;
     state: string;
     scope: string;
@@ -82,23 +91,22 @@ export function toComputerStatus(
       ? computer.controlLeaseId
       : undefined;
   const kind = computer?.kind ?? "fake";
-  const state =
-    kind === "none"
-      ? "stopped"
-      : computer?.maintenanceId
-        ? "booting"
-        : computer?.state === "quarantined"
-          ? "error"
-          : computer?.state === "suspending"
-            ? "running"
-            : computer?.state === "stopped" ||
-                computer?.state === "booting" ||
-                computer?.state === "running" ||
-                computer?.state === "suspended" ||
-                computer?.state === "error"
-              ? computer.state
-              : "stopped";
   const capabilities = sandboxKindCapabilities(kind);
+  const state = capabilities.unavailable
+    ? "stopped"
+    : computer?.maintenanceId
+      ? "booting"
+      : computer?.state === "quarantined"
+        ? "error"
+        : computer?.state === "suspending"
+          ? "running"
+          : computer?.state === "stopped" ||
+              computer?.state === "booting" ||
+              computer?.state === "running" ||
+              computer?.state === "suspended" ||
+              computer?.state === "error"
+            ? computer.state
+            : "stopped";
   const diskPercent = computer ? diskUsedPercent(computer) : null;
   const diskFull =
     diskPercent !== null &&
@@ -106,21 +114,27 @@ export function toComputerStatus(
     diskPercent > (computer?.diskDismissedPercent ?? 0);
   return {
     botId,
+    ...(computer?.id ? { computerId: computer.id } : {}),
     ...(shared ? { shared } : {}),
     ...(controlledByOther ? { controlledByOther } : {}),
     ...(ownLeaseId ? { controlLeaseId: ownLeaseId } : {}),
-    mode: computer?.scope === "dedicated" ? "dedicated" : "team",
+    mode: computer && computer.scope !== "team" ? "dedicated" : "team",
     kind,
     state,
     controlHolder: (computer?.controlHolder ?? "none") as ComputerStatus["controlHolder"],
     controlBotId: computer?.controlBotId ?? null,
-    takeoverRequested: work.takeoverRequested,
+    // Skip and I'm done are answered only by the person the bot asked, so anyone else is told
+    // nothing is pending for them and offers Hand back control instead.
+    takeoverRequested: work.takeoverRequested && (!viewerId || work.takeoverUserId === viewerId),
     screenAvailable: !computer?.maintenanceId && (state === "running" || state === "booting"),
     screenWidth: capabilities.screen.width,
     screenHeight: capabilities.screen.height,
     homeRevision: computer?.homeRevision ?? null,
     busyBotName: work.busyBotName,
     canUpdate: capabilities.inPlaceUpdate,
+    ...(capabilities.inPlaceUpdate && computer?.state === "suspending"
+      ? { repairBlocked: true }
+      : {}),
     terminalAvailable: capabilities.terminal,
     ...(capabilities.runsOnUserMachine ? { runsOnUserMachine: true } : {}),
     ...(diskFull ? { diskFullPercent: diskPercent } : {}),

@@ -19,6 +19,16 @@ its connection.
 
 Introduced in #2703.
 
+## `expo-speech@58.0.4.patch`
+
+Mobile speech: `Speech.speak` started the native call and dropped its promise,
+so a voice iOS could not load (or text over the length limit) rejected with
+nothing listening. The app saw an unhandled rejection, and read-aloud waiting
+for `onDone` or `onError` never finished. The patch passes that rejection to the
+utterance's `onError` and clears its callbacks. Drop once expo-speech reports a
+rejected `speak` through `onError` itself — check a speak with an unknown voice
+identifier calls `onError`.
+
 ## `fflate@0.8.3.patch`
 
 Streaming `Deflate` (which `ZipDeflate` uses for account exports): on the first
@@ -30,3 +40,37 @@ decompression is untouched. Drop once fflate ships the fix — re-verify an
 export containing a file that starts with zero bytes.
 
 Introduced in #3694, which also carries the regression test.
+
+## `react-native-enriched-markdown@1.2.0.patch`
+
+On Android, wide code blocks and tables reserve the first motion events to
+distinguish sideways drags from vertical chat scrolling. Their viewports
+start at the physical left, and table layout preserves the user's scroll
+position where it still fits. A code block's header buttons (copy, wrap) claim
+their touch as checkboxes do, so the chat message's Pressable can't cancel the
+tap. Drop when an upstream release handles these behaviors in a vertical chat
+list inside a Pressable (#6368, #6369, #8404).
+
+On iOS, text is measured at the unrounded width Yoga offers, but the frame it
+lands in is rounded to whole pixels and can be a pixel narrower. A line that
+only just fit then wraps once more, and the reply loses its last line (#7319).
+The patch wraps measured text at the width rounded down to the pixel grid.
+Drop on an upgrade whose shadow node takes the size the view laid out (1.3.0
+does): check a long mixed CJK reply at several text sizes keeps its last line.
+
+## `@expo__ui@58.1.1.patch`
+
+SwiftUI bottom sheets request horizontal bars on the iPhone Duo outer display.
+Drop when Expo UI exposes the vertical bar behavior on the presented sheet
+content.
+
+## `@daytona__sdk@0.231.0.patch`
+
+Tar 8 creates archives as Web streams. Convert the stream to a Node readable
+for object-storage uploads. Drop when the SDK version supports tar 8.
+
+## `node-gyp@12.4.0.patch`
+
+Tar 8 extracts from an input or a file. Save the downloaded headers to a temporary
+file while calculating their checksum, extract the file, and remove it before
+installing the headers. Drop when node-gyp supports tar 8.

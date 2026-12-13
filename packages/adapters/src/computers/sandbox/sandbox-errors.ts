@@ -1,3 +1,5 @@
+import { ClientError } from "@rakazo/core";
+
 // Provider wording for a sandbox that no longer exists, for errors that lost their name.
 const SANDBOX_GONE_MESSAGE = /sandbox [^:]{0,60}not found|sandbox [^:]{0,60}does not exist/i;
 // The same words from a live sandbox: a missing binary or a missing file inside it.
@@ -25,6 +27,16 @@ export function sandboxNotFoundError(message: string, options?: ErrorOptions): E
   return error;
 }
 
+/** A computer the provider no longer has; `label` names the provider, such as `Incus`. */
+export function computerGoneError(label: string, name: string, cause?: unknown): Error {
+  return sandboxNotFoundError(`${label} computer ${name} no longer exists`, { cause });
+}
+
+/** An error named `SandboxNotFoundError` itself, such as one `sandboxNotFoundError` made. */
+export function isSandboxNotFoundError(error: unknown): boolean {
+  return error instanceof Error && error.name === "SandboxNotFoundError";
+}
+
 /** A computer whose system cannot start programs, reported as `SandboxDamagedError`. */
 export function isSandboxDamagedError(error: unknown): boolean {
   if (isSandboxUnsafeStopError(error)) return false;
@@ -47,4 +59,30 @@ export function isSandboxUnsafeStopError(error: unknown): boolean {
     if (current.name === "SandboxUnsafeStopError") return true;
   }
   return false;
+}
+
+/** Pauses a computer whose command could not be killed, then reports that resuming it is unsafe. */
+export async function pauseAfterUnsafeCommand(
+  label: string,
+  pause: () => Promise<void>,
+  cause: unknown,
+): Promise<never> {
+  try {
+    await pause();
+  } catch (pauseError) {
+    throw new SandboxUnsafeStopError(
+      `${label} command termination failed and the safety stop could not be completed; the computer may still be running`,
+      new AggregateError([cause, pauseError]),
+    );
+  }
+  throw new SandboxUnsafeStopError(
+    `${label} computer was paused after command termination failed; the command may remain suspended`,
+    cause,
+  );
+}
+export class SandboxConnectionRequiredError extends ClientError {
+  constructor(message = "Reconnect the original computer provider and try again") {
+    super("CONFLICT", message);
+    this.name = "SandboxConnectionRequiredError";
+  }
 }

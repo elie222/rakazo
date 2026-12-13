@@ -4,9 +4,18 @@ export const FR_MESSAGES: Record<string, string> = {
   "Computer Access…": "Accès à l’ordinateur…",
   "Revoke Local Computer Access": "Révoquer l’accès à l’ordinateur local",
   "Change Rakazo Server…": "Changer de serveur Rakazo…",
+  "Switch Server": "Changer de serveur",
+  "Open Server in New Window": "Ouvrir le serveur dans une nouvelle fenêtre",
+  "Add Server…": "Ajouter un serveur…",
   "Hide {name}": "Masquer {name}",
   "Hide Others": "Masquer les autres",
   "Show All": "Tout afficher",
+  "Quick Ask": "Question rapide",
+  "Open Rakazo": "Ouvrir Rakazo",
+  "Recent Bots": "Bots récents",
+  "{name}, unread": "{name}, non lu",
+  "1 unread chat": "1 discussion non lue",
+  "{count} unread chats": "{count} discussions non lues",
   "Quit {name}": "Quitter {name}",
   "Quit and Stop Bots": "Quitter et arrêter les bots",
   File: "Fichier",
@@ -17,6 +26,7 @@ export const FR_MESSAGES: Record<string, string> = {
   Redo: "Rétablir",
   Cut: "Couper",
   Copy: "Copier",
+  "Copy Link Address": "Copier l’adresse du lien",
   Paste: "Coller",
   "Paste and Match Style": "Coller et adapter le style",
   Delete: "Supprimer",
@@ -35,6 +45,10 @@ export const FR_MESSAGES: Record<string, string> = {
   Close: "Fermer",
   "Close Window": "Fermer la fenêtre",
   "Bring All to Front": "Tout ramener au premier plan",
+  "Checking for Updates…": "Recherche de mises à jour…",
+  "Downloading Update…": "Téléchargement de la mise à jour…",
+  "Restart to Update…": "Redémarrer pour mettre à jour…",
+  "Downloading Rakazo {version}…": "Téléchargement de Rakazo {version}…",
   "Rakazo {version} is ready to install.": "Rakazo {version} est prêt à être installé.",
   Restart: "Redémarrer",
   Later: "Plus tard",
@@ -59,12 +73,15 @@ export const FR_MESSAGES: Record<string, string> = {
   "Could not reach the update server.": "Impossible de joindre le serveur de mises à jour.",
   "Allow local computer access?": "Autoriser l’accès à l’ordinateur local ?",
   "Allow bots to use this computer?": "Autoriser les bots à utiliser cet ordinateur ?",
+  "Let a bot browse through this computer?":
+    "Autoriser un bot à naviguer sur le Web via cet ordinateur ?",
+  "Approved sites": "Sites autorisés",
   Cancel: "Annuler",
   Allow: "Autoriser",
   "Bots on {host} can run commands, read and change files, and launch apps with your account’s permissions. You can revoke access in Settings.":
     "Les bots de {host} peuvent exécuter des commandes, lire et modifier des fichiers et lancer des apps avec les autorisations de votre compte. Vous pouvez révoquer l’accès dans les Réglages.",
-  "Bots on this local instance can run commands, read and change files, and launch apps with your account’s permissions. You can revoke access from the app menu.":
-    "Les bots de cette instance locale peuvent exécuter des commandes, lire et modifier des fichiers et lancer des apps avec les autorisations de votre compte. Vous pouvez révoquer l’accès depuis le menu de l’app.",
+  "Bots on this local instance can run commands, read and change files, and launch apps with your account’s permissions. You can turn it off in Settings.":
+    "Les bots de cette instance locale peuvent exécuter des commandes, lire et modifier des fichiers et lancer des apps avec les autorisations de votre compte. Vous pouvez le désactiver dans les Réglages.",
   "Local computer access requires an app-managed local instance.":
     "L’accès à l’ordinateur local nécessite une instance locale gérée par l’app.",
   "Local server is unavailable": "Le serveur local n’est pas disponible",
@@ -97,6 +114,7 @@ export const FR_MESSAGES: Record<string, string> = {
   "Almost ready…": "Presque prêt…",
   "Rakazo is ready.": "Rakazo est prêt.",
   "{size} downloaded": "{size} téléchargés",
+  "{done} of {total}": "{done} sur {total}",
   "Connecting…": "Connexion…",
   "Checking…": "Vérification…",
   "Rakazo answered at {url}.": "Rakazo a répondu à {url}.",
@@ -172,6 +190,8 @@ export const FR_MESSAGES: Record<string, string> = {
     "Les services Rakazo n’ont pas démarré. Consultez la sortie ci-dessous, puis réessayez.",
   "The stack started but the web app did not answer. Retry, and check the output below.":
     "La stack a démarré, mais l’app web n’a pas répondu. Réessayez et consultez la sortie ci-dessous.",
+  "Check that the desktop stack’s .env file is readable and no larger than 4 MiB, then retry.":
+    "Vérifiez que le fichier .env de la stack locale de l’application de bureau est lisible et ne dépasse pas 4 Mio, puis réessayez.",
   "Could not prepare the local stack. Retry.": "Impossible de préparer la stack locale. Réessayez.",
   "Could not stop the local stack. Check that Docker is running, then try again.":
     "Impossible d’arrêter la stack locale. Vérifiez que Docker est en cours d’exécution, puis réessayez.",
@@ -234,4 +254,14 @@ export const FR_MESSAGES: Record<string, string> = {
   "Restart Rakazo": "Redémarrer Rakazo",
   "Not Now": "Pas maintenant",
   "Restart Rakazo to finish setup": "Redémarrez Rakazo pour terminer la configuration",
+  // Page apps
+  "Keep on Top": "Garder au premier plan",
+  "Open in Rakazo": "Ouvrir dans Rakazo",
+  "Uninstall…": "Désinstaller…",
+  "Uninstall {name}?": "Désinstaller {name} ?",
+  Uninstall: "Désinstaller",
+  "Allow {name} to ask its bot?": "Autoriser {name} à poser des questions à son bot ?",
+  "Allow {name} to show notifications?": "Autoriser {name} à afficher des notifications ?",
+  "{name} was removed.": "{name} a été supprimé.",
+  "Move to Trash": "Placer dans la corbeille",
 };

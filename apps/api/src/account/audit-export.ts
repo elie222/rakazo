@@ -1,29 +1,48 @@
 import type { Actor } from "@rakazo/contracts";
 import { AuditEventFilterSchema } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
-import { auditLogOrganization, exportAuditEvents, recordAuditEvent } from "@rakazo/db";
+import { auditLogAccess, auditLogScope, exportAuditEvents, recordAuditEvent } from "@rakazo/db";
 import type { Hono } from "hono";
+import type { isTrustedOrigin } from "../auth/trusted-origins.js";
+import { cookieAuthenticated, crossSiteCookieGet } from "../http/rpc-route.js";
 
-/** `GET /api/audit-events/export`: the organization's audit log as JSON Lines, newest first. */
+/**
+ * `GET /api/audit-events/export`: the organization's audit log as JSON Lines, newest first. A
+ * member who is not an owner or admin gets only their own events.
+ */
 export function mountAuditExportRoute(
   app: Hono,
-  deps: { prisma: PrismaClient; sessionActor: (request: Request) => Promise<Actor | null> },
+  deps: {
+    prisma: PrismaClient;
+    sessionActor: (request: Request) => Promise<Actor | null>;
+    env: Parameters<typeof isTrustedOrigin>[1];
+  },
 ): void {
   app.get("/api/audit-events/export", async (c) => {
     const headers = { "cache-control": "no-store" };
+    // A page on another site can start this download with the browser's cookies, which would
+    // record an export, so it is refused before the session is read. Requiring `x-rakazo-space-id`
+    // also blocks plain-HTTP LAN navigations where browsers omit Fetch Metadata headers.
+    if (
+      crossSiteCookieGet(c.req.raw, deps.env) ||
+      (cookieAuthenticated(c.req.raw) && !c.req.raw.headers.get("x-rakazo-space-id")?.trim())
+    ) {
+      return c.text("Forbidden", 403, headers);
+    }
     const actor = await deps.sessionActor(c.req.raw);
     if (!actor) return c.text("Unauthorized", 401, headers);
-    const organizationId = await auditLogOrganization(deps.prisma, actor);
-    if (!organizationId) return c.text("Forbidden", 403, headers);
-    const filter = AuditEventFilterSchema.safeParse(c.req.query());
-    if (!filter.success) return c.text("Invalid filter", 400, headers);
+    const access = await auditLogAccess(deps.prisma, actor);
+    if (!access) return c.text("Forbidden", 403, headers);
+    const parsed = AuditEventFilterSchema.safeParse(c.req.query());
+    if (!parsed.success) return c.text("Invalid filter", 400, headers);
+    const filter = auditLogScope(access, parsed.data);
     await recordAuditEvent({
       action: "audit_log.exported",
       actor: { type: "user", id: actor.userId },
-      organizationId,
-      metadata: filter.data,
+      organizationId: access.organizationId,
+      metadata: filter,
     });
-    const lines = exportAuditEvents(deps.prisma, organizationId, filter.data);
+    const lines = exportAuditEvents(deps.prisma, access.organizationId, filter);
     const encoder = new TextEncoder();
     const body = new ReadableStream<Uint8Array>({
       async pull(controller) {

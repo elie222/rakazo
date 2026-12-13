@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { getPage, listPages, removePage, setPageVisibility } from "./pages.js";
+import { getPage, listPages, PageListCursorError, removePage, setPageVisibility } from "./pages.js";
 
 type Row = { id: string; title: string; visibility: string; shareSecretId: string | null };
 
@@ -22,7 +22,7 @@ function fakeDeps(hooks: { onUpdate?: (attempt: number) => void } = {}) {
     botId: "bot-1",
     groupId: null,
     currentVersion: 1,
-    pinnedAt: null,
+    sidebarPins: [],
     createdAt: new Date(0),
     updatedAt: new Date(0),
   });
@@ -45,6 +45,7 @@ function fakeDeps(hooks: { onUpdate?: (attempt: number) => void } = {}) {
         return { shareSecretId: deleted.shareSecretId };
       },
     },
+    pageImage: { findMany: async () => [] },
     secret: {
       create: async ({ data }: { data: { id: string; ciphertext: string } }) => {
         secrets.set(data.id, { id: data.id, ciphertext: data.ciphertext });
@@ -57,8 +58,9 @@ function fakeDeps(hooks: { onUpdate?: (attempt: number) => void } = {}) {
   };
   const prisma = {
     page: { findFirst: async () => (page ? summary(page) : null) },
-    pageVersion: { findUnique: async () => ({ code: "compiled" }) },
+    pageVersion: { findUnique: async () => ({ code: "compiled", abilities: [] }) },
     user: { findUnique: async () => ({ name: "Owner", image: null }) },
+    pageReaderState: { findUnique: async () => null },
     secret: tx.secret,
     $transaction: async (work: (client: typeof tx) => Promise<unknown>) => {
       const saved = { page, secrets: new Map(secrets) };
@@ -84,7 +86,8 @@ function fakeDeps(hooks: { onUpdate?: (attempt: number) => void } = {}) {
       tokens.delete(ref);
     }),
   };
-  const deps = { prisma, secrets: store, webOrigin: "https://rakazo.test" } as never;
+  const artifacts = { remove: vi.fn() };
+  const deps = { prisma, secrets: store, artifacts, webOrigin: "https://rakazo.test" } as never;
   return {
     deps,
     store,
@@ -187,6 +190,21 @@ describe("page links", () => {
     expect(fake.store.load).toHaveBeenCalledTimes(1);
   });
 
+  it("gives a private page an authenticated print URL on the web origin", async () => {
+    const fake = fakeDeps();
+    const detail = await getPage(fake.deps, actor, { pageId: "page-1", link: true });
+    expect(detail).toMatchObject({
+      shareUrl: null,
+      printUrl: "https://rakazo.test/page/page-1/print?space=space-1",
+    });
+  });
+
+  it("gives a private page an installable app URL in its Space", async () => {
+    const fake = fakeDeps();
+    const detail = await getPage(fake.deps, actor, { pageId: "page-1", link: true });
+    expect(detail.appUrl).toBe("https://rakazo.test/page/page-1?space=space-1");
+  });
+
   it("opens a shared page for its owner when its link token cannot be read", async () => {
     const fake = fakeDeps();
     await share(fake.deps, "link");
@@ -196,6 +214,12 @@ describe("page links", () => {
   });
 });
 
+function fakeList() {
+  const pins = vi.fn().mockResolvedValue([]);
+  const pages = vi.fn().mockResolvedValue([]);
+  return { prisma: { page: { findMany: pages }, sidebarPin: { findMany: pins } } as never, pins };
+}
+
 describe("page title search", () => {
   it.each([
     ["release_", "release\\_"],
@@ -203,25 +227,51 @@ describe("page title search", () => {
     ["folder\\draft", "folder\\\\draft"],
     ["Release notes", "Release notes"],
   ])("treats %s as literal text", async (query, contains) => {
-    const findMany = vi.fn().mockResolvedValue([]);
-    await listPages({ page: { findMany } } as never, actor, { query });
-    expect(findMany).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: {
-          spaceId: "space-1",
-          userId: "user-1",
-          title: { contains, mode: "insensitive" },
-        },
-      }),
-    );
+    const { prisma, pins } = fakeList();
+    await listPages(prisma, actor, { query });
+    expect(pins.mock.calls[0]?.[0].where.page).toEqual({
+      spaceId: "space-1",
+      userId: "user-1",
+      title: { contains, mode: "insensitive" },
+    });
   });
 
   it("omits the title filter for an empty query", async () => {
-    const findMany = vi.fn().mockResolvedValue([]);
-    await listPages({ page: { findMany } } as never, actor, { query: "" });
-    expect(findMany.mock.calls[0]?.[0].where).toEqual({
+    const { prisma, pins } = fakeList();
+    await listPages(prisma, actor, { query: "" });
+    expect(pins.mock.calls[0]?.[0].where.page).toEqual({
       spaceId: "space-1",
       userId: "user-1",
     });
+  });
+
+  it("returns an empty page without querying when the title query contains a NUL byte", async () => {
+    const { prisma, pins } = fakeList();
+    await expect(listPages(prisma, actor, { query: "plan\u0000v2" })).resolves.toEqual({
+      items: [],
+      nextCursor: null,
+    });
+    expect(pins).not.toHaveBeenCalled();
+  });
+
+  it("rejects a previous-release cursor that stopped inside the pinned pages", async () => {
+    const { prisma, pins } = fakeList();
+    const at = new Date(0).toISOString();
+    const cursor = Buffer.from(
+      JSON.stringify({ pinnedAt: at, updatedAt: at, id: "page-1" }),
+    ).toString("base64url");
+    await expect(listPages(prisma, actor, { cursor })).rejects.toBeInstanceOf(PageListCursorError);
+    expect(pins).not.toHaveBeenCalled();
+  });
+
+  it("rejects a list cursor whose id contains a NUL byte", async () => {
+    const { prisma, pins } = fakeList();
+    const cursor = Buffer.from(
+      JSON.stringify({ updatedAt: new Date(0).toISOString(), id: "page\u00001" }),
+    ).toString("base64url");
+    await expect(
+      listPages(prisma, actor, { cursor, query: "plan\u0000v2" }),
+    ).rejects.toBeInstanceOf(PageListCursorError);
+    expect(pins).not.toHaveBeenCalled();
   });
 });

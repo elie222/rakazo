@@ -11,6 +11,7 @@ import type {
 import { ConflictError, FilesystemError, NotFoundError } from "@boxd-sh/sdk";
 import { deferred } from "@rakazo/core/test-async";
 import { parse } from "shell-quote";
+import { findEntryRecord } from "../../../computers/sandbox/workspace-shell.test-support.js";
 import {
   desktopCommandResponder,
   simpleCommand,
@@ -27,6 +28,10 @@ interface FakeMachine {
   params: MachineCreateParams;
   files: Map<string, { content: Uint8Array; mode: number }>;
   proxies: Map<string, number>;
+}
+
+interface Hung {
+  hung: { stdout: string; stderr: string };
 }
 
 interface CommandResult {
@@ -204,8 +209,12 @@ export class FakeBoxd {
     }
     machine.status = "running";
     const result = this.shell(machine, command);
-    if (result === "forever") {
+    if (result === "forever" || "hung" in result) {
       this.running.add(key);
+      if (result !== "forever") {
+        output.stdout.push(Buffer.from(result.hung.stdout));
+        output.stderr.push(Buffer.from(result.hung.stderr));
+      }
     } else {
       if (result.stdout) output.stdout.push(Buffer.from(result.stdout));
       if (result.stderr) output.stderr.push(Buffer.from(result.stderr));
@@ -237,7 +246,7 @@ export class FakeBoxd {
     } as unknown as ExecStream;
   }
 
-  private shell(machine: FakeMachine, wrapped: string): CommandResult | "forever" {
+  private shell(machine: FakeMachine, wrapped: string): CommandResult | "forever" | Hung {
     // Desktop, setup, and listing scripts arrive as `bash -c <script>`.
     const tokens = parse(wrapped);
     const command =
@@ -269,6 +278,8 @@ export class FakeBoxd {
     const parsed = parse(argvText);
     const argv = parsed.filter((token): token is string => typeof token === "string");
     if (argv[0] === "sleep") return "forever";
+    // Never exits, but has already written `argv[1]` to stdout and `argv[2]` to stderr.
+    if (argv[0] === "hang") return { hung: { stdout: argv[1] ?? "", stderr: argv[2] ?? "" } };
     if (argv[0] === "fail") return { exitCode: Number(argv[1] ?? 1), stderr: `${argv[2] ?? ""}\n` };
     // Scripts with shell operators are setup the fake has no state for.
     if (argv.length !== parsed.length) return {};
@@ -280,7 +291,7 @@ export class FakeBoxd {
     for (const [filePath, file] of [...machine.files].sort(([a], [b]) => a.localeCompare(b))) {
       if (!filePath.startsWith(`${BOXD_WORKSPACE}/`)) continue;
       const relative = filePath.slice(BOXD_WORKSPACE.length + 1);
-      stdout += `${relative}\0${(file.mode & 0o777).toString(8)}\0${file.content.byteLength}\0`;
+      stdout += findEntryRecord("f", file.content.byteLength, file.mode & 0o777, relative);
     }
     return { stdout };
   }

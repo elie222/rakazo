@@ -1,16 +1,33 @@
+import { t } from "@lingui/core/macro";
 import type { Bot, ThreadMessage, ThreadSnapshot } from "@rakazo/contracts";
 import { speechFromBlocks } from "@rakazo/core";
 import { toast } from "@rakazo/ui-web";
 import type { RefObject } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { speaker } from "../../../lib/calls/tts";
+import { speaker, voiceNotReadyText } from "../../../lib/calls/tts";
 
 const READ_ALOUD_TOAST = "read-aloud-error";
 
-/** Chat read-aloud has no caption to carry a failure, so it surfaces as a toast. */
-function readAloud(text: string, opts: { botId: string; messageId: string }) {
+/**
+ * Chat read-aloud has no caption to carry a failure, so it surfaces as a toast. With no voice
+ * connected, the toast opens Voice settings through the latest callback, since it can outlive the
+ * render that started the read.
+ */
+function readAloud(
+  text: string,
+  opts: { botId: string; messageId: string },
+  openVoiceSettings: RefObject<() => void>,
+) {
   void speaker.speak(text, opts).then((error) => {
-    if (error) toast.error(error, { id: READ_ALOUD_TOAST });
+    if (!error) return;
+    toast.error(error, {
+      id: READ_ALOUD_TOAST,
+      // The toast id is shared and an update keeps unset options, so other failures clear the action.
+      action:
+        error === voiceNotReadyText()
+          ? { label: t`Open Voice settings`, onClick: () => openVoiceSettings.current() }
+          : undefined,
+    });
   });
 }
 
@@ -20,15 +37,31 @@ export function useReadAloud({
   snapshot,
   callBotId,
   activeBotId,
+  sentRunIds,
+  pendingSendBotId,
+  openVoiceSettings,
 }: {
   active: Bot | undefined;
   snapshot: ThreadSnapshot | null;
   callBotId: string | undefined;
   activeBotId: RefObject<string | undefined>;
+  sentRunIds: RefObject<ReadonlySet<string>>;
+  pendingSendBotId: string | undefined;
+  openVoiceSettings: () => void;
 }) {
+  const openVoiceSettingsRef = useRef(openVoiceSettings);
+  openVoiceSettingsRef.current = openVoiceSettings;
+  // A space switch remounts the shell, so its toast would act on a shell that is gone.
+  useEffect(
+    () => () => {
+      toast.dismiss(READ_ALOUD_TOAST);
+    },
+    [],
+  );
   const [speakingMessageId, setSpeakingMessageId] = useState<string | null>(null);
   const autoSpoken = useRef<string | null>(null);
   const autoSpokenBotId = useRef<string | null>(null);
+  const hiddenReplyAwaitingReceipt = useRef<string | null>(null);
 
   useEffect(() => {
     const unsubSpeech = speaker.subscribe((state) => {
@@ -43,6 +76,7 @@ export function useReadAloud({
     if (!active || !snapshot || snapshot.botId !== active.id) return;
     const lastBot = [...snapshot.messages].reverse().find((message) => message.role === "bot");
     if (autoSpokenBotId.current !== active.id) {
+      hiddenReplyAwaitingReceipt.current = null;
       autoSpokenBotId.current = active.id;
       autoSpoken.current = lastBot?.id ?? null;
       return;
@@ -56,8 +90,18 @@ export function useReadAloud({
     if (!lastBot || lastBot.id === autoSpoken.current) return;
     const text = speechFromBlocks(lastBot.blocks);
     if (!text) return;
+    const sentHere = lastBot.runId && sentRunIds.current.has(lastBot.runId);
+    const hidden =
+      document.visibilityState !== "visible" || hiddenReplyAwaitingReceipt.current === lastBot.id;
+    // Live events can finish the reply before this tab receives the send's run ID.
+    if (hidden && !sentHere && lastBot.runId && pendingSendBotId === active.id) {
+      hiddenReplyAwaitingReceipt.current = lastBot.id;
+      return;
+    }
+    hiddenReplyAwaitingReceipt.current = null;
     autoSpoken.current = lastBot.id;
-    readAloud(text, { botId: active.id, messageId: lastBot.id });
+    if (hidden && !sentHere) return;
+    readAloud(text, { botId: active.id, messageId: lastBot.id }, openVoiceSettingsRef);
   }, [
     snapshot?.messages,
     snapshot?.run?.status,
@@ -65,6 +109,8 @@ export function useReadAloud({
     active?.autoSpeak,
     active?.id,
     callBotId,
+    pendingSendBotId,
+    sentRunIds,
   ]);
 
   const speakingMessageIdRef = useRef(speakingMessageId);
@@ -80,7 +126,7 @@ export function useReadAloud({
     if (callBotIdRef.current !== undefined) return;
     const text = speechFromBlocks(message.blocks);
     const id = message.botId ?? activeBotId.current;
-    if (text && id) readAloud(text, { botId: id, messageId: message.id });
+    if (text && id) readAloud(text, { botId: id, messageId: message.id }, openVoiceSettingsRef);
   }, []);
 
   return { speakingMessageId, speakMessage, callHoldsSpeaker: callBotId !== undefined };

@@ -14,11 +14,19 @@ import {
   BOT_INSTRUCTIONS_MAX_LENGTH,
   GROUP_MEMBER_MIN,
 } from "@rakazo/contracts";
-import { ACTIVE_RUN_STATUSES, retry } from "@rakazo/core";
-import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
+  ACTIVE_RUN_STATUSES,
+  ClientError,
+  RELEASED_CONTROL,
+  retry,
+  stoppedComputer,
+} from "@rakazo/core";
+import type { Computer, Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
+import {
+  assertCanChangeBot,
+  assertCanChangeLockedBot,
+  BotCreationLockedError,
   cancelRunsInTransaction,
-  clearEndedRunState,
   computerScopeKey,
   createRepos,
   createThreadMessageInTransaction,
@@ -26,12 +34,16 @@ import {
   draftRecordingsOfLeaseInTransaction,
   expireComputerExecutionLeases,
   legacyTeamHomeKey,
+  pageImageStorageKeys,
   recordComputerRunEnd,
+  retireMemberComputers,
+  runAsSystem,
+  runAsSystemInTransaction,
   THREAD_LOCK_TRANSACTION_OPTIONS,
   teamComputerUserId,
   withTransactionRetry,
 } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+import { bestEffort, getLogger } from "@rakazo/logging";
 import {
   checkpointAndStopComputer,
   isTeamBotFolderName,
@@ -39,10 +51,12 @@ import {
   teamBrowserProfileName,
   withCleanupDeadline,
 } from "../computers/computer-workspace.js";
+import { deleteRetiredMemberComputers } from "../computers/member-computers.js";
 import { isSandboxGoneError } from "../computers/sandbox/sandbox-errors.js";
 import { sandboxKindCapabilities } from "../computers/sandbox/sandbox-kind-capabilities.js";
 import { BrowserStoppedReleaseError } from "../computers/screens/computer-screens.js";
 import { toComputerRef } from "../computers/screens/computer-support.js";
+import type { MeetingService } from "../meetings/meeting-service.js";
 import { purgeClearedConversationMemory } from "../memory/conversation-memory-cleanup.js";
 import type { MemoryProviderResolver } from "../memory/memory-provider-factory.js";
 import { wakeRun } from "../runs/wakeups/wake-run.js";
@@ -90,6 +104,14 @@ export async function spawnBot(
     email: "",
     isDeploymentOwner: false,
   };
+  const parentRow =
+    typeof deps.prisma.bot?.findUnique === "function"
+      ? await deps.prisma.bot.findUnique({
+          where: { id: input.spawnedBy.id },
+          select: { access: true },
+        })
+      : null;
+  const parentRestricted = parentRow?.access === "selected";
   let duplicate = false;
   let created: Pick<Bot, "id" | "name" | "threadId">;
   try {
@@ -102,11 +124,15 @@ export async function spawnBot(
       parentBotId: input.spawnedBy.id,
       spawnKey: input.spawnKey,
       computerMode: input.computerMode,
-      initialMessage: {
-        role: "system",
-        blocks: [{ kind: "meta", text: `Created by ${input.spawnedBy.name}` }],
-        runId: input.runId,
-      },
+      ...(parentRestricted
+        ? {}
+        : {
+            initialMessage: {
+              role: "system",
+              blocks: [{ kind: "meta", text: `Created by ${input.spawnedBy.name}` }],
+              runId: input.runId,
+            },
+          }),
     });
   } catch (error) {
     const existing = await deps.prisma.bot.findUnique({
@@ -118,7 +144,10 @@ export async function spawnBot(
       },
       include: { thread: true },
     });
-    if (!existing) throw error;
+    if (!existing) {
+      if (error instanceof BotCreationLockedError) return { error: error.message };
+      throw error;
+    }
     if (!existing.thread) throw new Error(`Spawned bot ${existing.id} is missing its thread`);
     duplicate = true;
     created = {
@@ -212,6 +241,7 @@ async function ensureSpawnRun(
 }
 
 type BotLifecycleDeps = {
+  meetings?: Pick<MeetingService, "recordBotRetirements" | "retireDeletedBotSessions">;
   prisma: PrismaClient;
   sandbox: SandboxProvider;
   home: AgentHomeStore;
@@ -254,6 +284,8 @@ export async function archiveSpawnedBot(
   deps: BotLifecycleDeps,
   input: {
     spawnedByBotId: string;
+    /** The run asking, which finishes its reply even when it archives its own bot. */
+    runId: string;
     userId: string;
     spaceId: string;
     confirmName: string;
@@ -290,11 +322,19 @@ export async function archiveSpawnedBot(
   const target = matches[0]!;
   const confirmed = confirmSpawnedBotName(confirmName, target.name);
   if (!confirmed.ok) return confirmed;
-  if (target.id === input.spawnedByBotId) {
-    return { error: "A bot cannot archive itself with archive_bot." };
+  const self = target.id === input.spawnedByBotId;
+  const actor = { spaceId: input.spaceId, userId: input.userId };
+  try {
+    // Checked first so a refused archive stops no work; the archive checks again under the row lock.
+    await assertCanChangeBot(deps.prisma, actor, target, { manageAccess: true });
+    await archiveBot(deps, target, context, {
+      actor,
+      ...(self ? { keepRunId: input.runId } : {}),
+    });
+  } catch (error) {
+    if (error instanceof ClientError) return { error: error.message };
+    throw error;
   }
-
-  await archiveBot(deps, target, context);
   return { ok: true as const, botId: target.id, name: target.name };
 }
 
@@ -302,6 +342,7 @@ export async function archiveBot(
   deps: BotLifecycleDeps,
   bot: LifecycleBot,
   context: AdapterContext,
+  options?: { keepRunId?: string; actor?: Pick<Actor, "spaceId" | "userId"> },
 ) {
   const [dedicated, activeRuns, activeRoutines] = await Promise.all([
     deps.prisma.computer.findUnique({
@@ -315,22 +356,40 @@ export async function archiveBot(
       },
     }),
     deps.prisma.run.findMany({
-      where: { botId: bot.id, status: { in: [...ACTIVE_RUN_STATUSES] } },
+      where: {
+        botId: bot.id,
+        status: { in: [...ACTIVE_RUN_STATUSES] },
+        ...(options?.keepRunId ? { id: { not: options.keepRunId } } : {}),
+      },
       select: { id: true, taskId: true, userId: true, spaceId: true },
     }),
-    deps.prisma.routine.findMany({
-      where: { botId: bot.id, active: true },
-      select: { id: true },
-    }),
+    // Members' private routines are hidden from whoever archives the bot, but stop with it too.
+    runAsSystem("bot archive routines", () =>
+      deps.prisma.routine.findMany({
+        where: { botId: bot.id, active: true },
+        select: { id: true },
+      }),
+    ),
   ]);
   const now = new Date();
   const cancelledRuns = await deps.prisma.$transaction(async (tx) => {
     const cancelled = await cancelRunsInTransaction(tx, activeRuns, now);
-    await tx.routine.updateMany({
-      where: { botId: bot.id },
-      data: { active: false, nextRunAt: null },
+    await runAsSystemInTransaction(tx, "bot archive routines", async () => {
+      // The routines that were on are marked, so restoring the bot turns the same ones back on.
+      await tx.routine.updateMany({
+        where: { botId: bot.id, active: true },
+        data: { resumeOnRestore: true },
+      });
+      await tx.routine.updateMany({
+        where: { botId: bot.id },
+        data: { active: false, nextRunAt: null },
+      });
     });
-    await expireComputerExecutionLeases(tx, { botId: bot.id });
+    // The asking run keeps its computer lease until it ends, so its heartbeat does not abort it.
+    await expireComputerExecutionLeases(tx, {
+      botId: bot.id,
+      ...(options?.keepRunId ? { runId: { not: options.keepRunId } } : {}),
+    });
     // Archiving ends a person's control of the bot's screen, and the recording made under it.
     const held = await tx.computer.findMany({
       where: { controlBotId: bot.id, controlLeaseId: { not: null } },
@@ -338,7 +397,7 @@ export async function archiveBot(
     });
     await tx.computer.updateMany({
       where: { controlBotId: bot.id },
-      data: releasedComputerLease(),
+      data: RELEASED_CONTROL,
     });
     for (const { spaceId, controlLeaseId } of held) {
       await draftRecordingsOfLeaseInTransaction(tx, { spaceId, leaseId: controlLeaseId! });
@@ -346,9 +405,11 @@ export async function archiveBot(
     if (dedicated) {
       await tx.computer.updateMany({
         where: { id: dedicated.id, state: { notIn: ["running", "quarantined"] } },
-        data: { state: "stopped" },
+        // Control was released just above.
+        data: stoppedComputer({ machine: "kept", control: "keep" }),
       });
     }
+    if (options?.actor) await assertCanChangeLockedBot(tx, options.actor, bot.id, false, true);
     await tx.bot.update({
       where: { id: bot.id },
       data: { archivedAt: bot.archivedAt ?? now, pinned: false },
@@ -366,18 +427,26 @@ export async function archiveBot(
   const currentDedicated = dedicated
     ? await deps.prisma.computer.findUnique({ where: { id: dedicated.id } })
     : null;
-  if (currentDedicated?.providerRef && currentDedicated.state === "running") {
-    const ref = toComputerRef(currentDedicated);
-    await checkpointAndStopComputer(deps, currentDedicated, ref, context);
+  // Each member's own computer for it stops with it too, files kept for a restore. One that
+  // fails to stop leaves the others stopping.
+  const members = await deps.prisma.computer.findMany({
+    where: { scope: "member", memberBotId: bot.id, state: "running", providerRef: { not: null } },
+  });
+  await Promise.all(
+    members.map((computer) =>
+      bestEffort("stop a member's computer with its archived bot", stopRunning(computer)),
+    ),
+  );
+  if (currentDedicated?.providerRef && currentDedicated.state === "running")
+    await stopRunning(currentDedicated);
+
+  async function stopRunning(computer: Computer) {
+    await checkpointAndStopComputer(deps, computer, toComputerRef(computer), context);
     await deps.prisma.computer.updateMany({
-      where: {
-        id: currentDedicated.id,
-        state: "running",
-        providerRef: currentDedicated.providerRef,
-      },
-      data: { state: "stopped" },
+      where: { id: computer.id, state: "running", providerRef: computer.providerRef },
+      data: stoppedComputer({ machine: "kept", control: "keep" }),
     });
-    await recordComputerRunEnd(deps.prisma, currentDedicated, "stopped");
+    await recordComputerRunEnd(deps.prisma, computer, "stopped");
   }
 }
 
@@ -387,12 +456,11 @@ export async function destroyBot(
   context: AdapterContext,
   options: {
     deleteMemories: boolean;
-    /** Fail before deleting anything when the provider cannot confirm the sandbox is gone,
-     * so the computer row keeps its handle for a retry. */
+    /** Keep the bot and computer handles when the provider cannot confirm destruction. */
     strictTeardown?: boolean;
   },
 ) {
-  await deps.messagingInstallations?.removeForBot(bot);
+  if (!options.strictTeardown) await deps.messagingInstallations?.removeForBot(bot);
   const [dedicated, activeRuns, routines] = await Promise.all([
     deps.prisma.computer.findUnique({
       where: {
@@ -406,16 +474,23 @@ export async function destroyBot(
     }),
     deps.prisma.run.findMany({
       where: { botId: bot.id, status: { in: [...ACTIVE_RUN_STATUSES] } },
-      select: { id: true },
+      select: { id: true, taskId: true, userId: true, spaceId: true },
     }),
-    deps.prisma.routine.findMany({ where: { botId: bot.id }, select: { id: true } }),
+    // Members' private routines are hidden from whoever removes the bot; their wakeups go too.
+    runAsSystem("bot removal routines", () =>
+      deps.prisma.routine.findMany({ where: { botId: bot.id }, select: { id: true } }),
+    ),
   ]);
-  const runIds = activeRuns.map((run) => run.id);
-  await deps.prisma.run.updateMany({
-    where: { id: { in: runIds } },
-    data: { status: "cancelled", completedAt: new Date() },
-  });
-  await clearEndedRunState(deps.prisma, runIds);
+  const ref = dedicated?.providerRef ? toComputerRef(dedicated) : undefined;
+  if (options.strictTeardown && ref)
+    await deps.sandbox.assertDestroyConnection?.(ref, context.signal);
+  // One transaction, so a failed attempt or task write leaves the run active for the retry to find.
+  if (activeRuns.length > 0)
+    await deps.prisma.$transaction(
+      (tx) => cancelRunsInTransaction(tx, activeRuns, new Date()),
+      // A run row another lifecycle write holds can outlast the default five seconds.
+      THREAD_LOCK_TRANSACTION_OPTIONS,
+    );
   await Promise.allSettled([
     ...activeRuns.map((run) => deps.jobs.cancel(runJobKey(run.id))),
     ...routines.map((routine) => deps.jobs.cancel(routineJobKey(routine.id))),
@@ -423,10 +498,11 @@ export async function destroyBot(
   const sharedComputer = await releaseTeamComputerScreen(deps, bot, dedicated?.id, context, {
     cancelRunWork: true,
   });
-  if (dedicated?.providerRef) {
-    const destroyed = deps.sandbox.destroy(toComputerRef(dedicated), context);
-    await (options.strictTeardown ? destroyed : destroyed.catch(() => undefined));
+  if (ref) {
+    if (options.strictTeardown) await deps.sandbox.destroy(ref, context, { requireRemoval: true });
+    else await deps.sandbox.destroy(ref, context).catch(() => undefined);
   }
+  if (options.strictTeardown) await deps.messagingInstallations?.removeForBot(bot);
   // Keep the bot deletion transaction from committing if raw transcript cleanup fails.
   await removePiBotSessions(deps.dataDir, bot.userId, bot.id);
   // Deleting the bot deletes its thread, so this waits out snapshot reads holding that row.
@@ -451,16 +527,17 @@ export async function destroyBot(
               select: { id: true, historyCompactionGeneration: true },
             })
           : null;
-      const botArtifacts = await tx.artifact.findMany({
-        where: { botId: bot.id, groupId: null, spaceId: bot.spaceId },
-        select: { storageKey: true },
-      });
-      await tx.artifact.deleteMany({
-        where: { botId: bot.id, groupId: null, spaceId: bot.spaceId },
+      // Members' private files are hidden from whoever removes the bot, but go with it too.
+      const botArtifacts = await runAsSystemInTransaction(tx, "bot removal files", async () => {
+        const where = { botId: bot.id, groupId: null, spaceId: bot.spaceId };
+        const rows = await tx.artifact.findMany({ where, select: { storageKey: true } });
+        await tx.artifact.deleteMany({ where });
+        return rows;
       });
       // Like its files, the bot's own pages and their links go with it; group pages stay.
       const botPages = { botId: bot.id, groupId: null, spaceId: bot.spaceId };
       const pageShareSecrets = await deletePageShareSecrets(tx, botPages);
+      const pageImageKeys = await pageImageStorageKeys(tx, botPages);
       await tx.page.deleteMany({ where: botPages });
       const groupCleanup = await detachBotFromGroups(tx, bot.id);
       // Membership can have ended earlier; recorded runs still name every surviving group
@@ -479,7 +556,7 @@ export async function destroyBot(
           ...(dedicated ? { id: { not: dedicated.id } } : {}),
           controlBotId: bot.id,
         },
-        data: releasedComputerLease(),
+        data: RELEASED_CONTROL,
       });
       if (!deleteMemories) {
         const directory = archivedMemoryDirectory(bot.name, bot.id);
@@ -501,6 +578,9 @@ export async function destroyBot(
           memoriesPreserved: !deleteMemories,
         },
       });
+      const meetingRetirements = await deps.meetings?.recordBotRetirements(tx, bot);
+      // Under the bot's lock, so a member's computer being made now waits and then is refused.
+      const memberComputers = await retireMemberComputers(tx, deps.jobs, { memberBotId: bot.id });
       await tx.bot.delete({ where: { id: bot.id } });
       if (webhookSecretId) {
         await tx.secret.deleteMany({
@@ -511,9 +591,12 @@ export async function destroyBot(
       return {
         artifactKeys: [
           ...botArtifacts.map((artifact) => artifact.storageKey),
+          ...pageImageKeys,
           ...groupCleanup.artifactKeys,
         ],
         removedGroupIds: groupCleanup.removedGroupIds,
+        meetingRetirements,
+        memberComputers,
         directMemory,
         groupMemberMemory: groupMemberMemory.map((run) => run.thread),
         groupMemory: groupCleanup.memory,
@@ -523,6 +606,9 @@ export async function destroyBot(
     }, THREAD_LOCK_TRANSACTION_OPTIONS),
   );
   if (!deletion) return { removedGroupIds: [] as string[], alreadyRemoved: true };
+  if (deletion.meetingRetirements?.length) {
+    await deps.meetings?.retireDeletedBotSessions(deletion.meetingRetirements);
+  }
   await Promise.allSettled(
     deletion.cancelledGroupRuns.map((run) => deps.jobs.cancel(runJobKey(run.id))),
   );
@@ -589,6 +675,7 @@ export async function destroyBot(
     await recordComputerRunEnd(deps.prisma, { id: dedicated.id }, "deleted");
     await removeAgentHome(deps.home, dedicated.homeKey, deps.dataDir).catch(() => undefined);
   }
+  await deleteRetiredMemberComputers(deps, deletion.memberComputers, context);
   await removeTeamBrowserProfile(deps, bot.id, sharedComputer, context);
   await removeTeamBotWorkspace(deps, bot, context).catch((error) => {
     getLogger().error("team bot folder cleanup", error);
@@ -728,13 +815,16 @@ async function detachBotFromGroups(tx: Prisma.TransactionClient, botId: string) 
   const pageShareSecrets = dissolvedGroupIds.length
     ? await deletePageShareSecrets(tx, { groupId: { in: dissolvedGroupIds } })
     : [];
+  const pageImageKeys = dissolvedGroupIds.length
+    ? await pageImageStorageKeys(tx, { groupId: { in: dissolvedGroupIds } })
+    : [];
   if (dissolvedGroupIds.length) {
     await tx.chatGroup.deleteMany({ where: { id: { in: dissolvedGroupIds } } });
   }
   return {
     removedGroupIds: dissolvedGroupIds,
     memory,
-    artifactKeys: groupArtifacts.map((artifact) => artifact.storageKey),
+    artifactKeys: [...groupArtifacts.map((artifact) => artifact.storageKey), ...pageImageKeys],
     pageShareSecrets,
     cancelledRuns: cancelledRuns.map((run) => ({
       id: run.id,
@@ -761,16 +851,6 @@ async function removeStoredArtifacts(
 function archivedMemoryDirectory(name: string, botId: string) {
   const safeName = name.replace(/[\\/]/g, "-").trim() || "Bot";
   return `Archived bots/${safeName} (${botId})`;
-}
-
-function releasedComputerLease() {
-  return {
-    controlHolder: "none" as const,
-    controlLeaseId: null,
-    controlUserId: null,
-    controlLeaseExpiresAt: null,
-    controlBotId: null,
-  };
 }
 
 async function releaseTeamComputerScreen(

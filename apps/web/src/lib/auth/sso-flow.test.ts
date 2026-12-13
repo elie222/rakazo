@@ -1,6 +1,6 @@
 import { deferred } from "@rakazo/core/test-async";
 import { afterEach, expect, it, vi } from "vitest";
-import { completeSsoCallback, runSsoFlow, SSO_CALLBACK_PATH } from "./sso-flow";
+import { cancelSsoFlow, completeSsoCallback, runSsoFlow, SSO_CALLBACK_PATH } from "./sso-flow";
 
 afterEach(() => {
   vi.useRealTimers();
@@ -46,6 +46,57 @@ function desktopWindow() {
     return completeSsoCallback();
   };
   return { popup, location, open, close, begin, channels, land, callback: () => returnTo };
+}
+
+type SsoResult = { nonce: string; url: string };
+
+/** A desktop release that signs in through the browser, with no popup path to fall back to. */
+function browserDesktop() {
+  const location = {
+    href: "https://rakazo.example.test/sign-in",
+    origin: "https://rakazo.example.test",
+    pathname: "/sign-in",
+    search: "",
+    assign: vi.fn(),
+  };
+  let listener: ((result: SsoResult) => void) | undefined;
+  const sso = {
+    prepare: vi.fn(async () => ({ nonce: "attempt", challenge: "challenge_1" })),
+    open: vi.fn<(authorizationUrl: string, nonce: string) => Promise<void>>(async () => undefined),
+    cancel: vi.fn<(nonce: string) => Promise<void>>(async () => undefined),
+    onComplete: vi.fn((next: (result: SsoResult) => void) => {
+      listener = next;
+      return () => {
+        // Like the preload, unsubscribing removes only this attempt's listener.
+        if (listener === next) listener = undefined;
+      };
+    }),
+  };
+  vi.stubGlobal(
+    "BroadcastChannel",
+    vi.fn(() => {
+      throw new Error("the popup path must not run");
+    }),
+  );
+  vi.stubGlobal("window", {
+    rakazoDesktop: { sso },
+    location,
+    open: vi.fn(),
+    close: vi.fn(),
+  });
+  let returnTo = "";
+  const begin = vi.fn(async (_disableRedirect: boolean, callbackURL: (url: string) => string) => {
+    returnTo = callbackURL("/app");
+    return result;
+  });
+  return {
+    location,
+    sso,
+    begin,
+    callback: () => returnTo,
+    listening: () => listener !== undefined,
+    complete: (returned: SsoResult) => listener?.(returned),
+  };
 }
 
 it("uses the normal redirect and unchanged callbacks on web", async () => {
@@ -265,4 +316,204 @@ it("includes authorization time in the callback deadline", async () => {
   await failure;
   expect(popup.close).toHaveBeenCalledOnce();
   expect(vi.getTimerCount()).toBe(0);
+});
+
+it.each<[string, string]>([
+  ["/app", "/app"],
+  ["/onboarding", "/onboarding"],
+  // The provider's refusal arrives on the page the app lands, beside the return, never in it.
+  ["/sign-in", "/sign-in?error=access_denied"],
+])("finishes desktop SSO in the browser and lands on %s", async (callback, landing) => {
+  const desktop = browserDesktop();
+  let built = "";
+  const flow = runSsoFlow(
+    async (disableRedirect, callbackURL) => {
+      expect(disableRedirect).toBe(true);
+      built = callbackURL(callback);
+      return result;
+    },
+    ["/app", "/onboarding", "/sign-in"],
+  );
+  await vi.waitFor(() => expect(desktop.sso.open).toHaveBeenCalledOnce());
+  const nonce = new URL(built).searchParams.get("nonce");
+  expect(built).toBe(
+    `rakazo://sso?nonce=${nonce}&returnTo=${encodeURIComponent(`https://rakazo.example.test${callback}`)}&challenge=challenge_1`,
+  );
+  expect(desktop.sso.open).toHaveBeenCalledExactlyOnceWith(result.data.url, nonce);
+  expect(desktop.listening()).toBe(true);
+  expect(desktop.location.assign).not.toHaveBeenCalled();
+
+  desktop.complete({ nonce: nonce!, url: `https://rakazo.example.test${landing}` });
+
+  await expect(flow).resolves.toBe(result);
+  expect(desktop.location.assign).toHaveBeenCalledExactlyOnceWith(
+    `https://rakazo.example.test${landing}`,
+  );
+  expect(desktop.listening()).toBe(false);
+  expect(desktop.sso.cancel).toHaveBeenCalledExactlyOnceWith(nonce);
+  expect(window.open).not.toHaveBeenCalled();
+});
+
+it("ignores browser returns for other attempts, other origins and pages this flow does not end on", async () => {
+  const desktop = browserDesktop();
+  const flow = runSsoFlow(desktop.begin, ["/app"]);
+  await vi.waitFor(() => expect(desktop.sso.open).toHaveBeenCalledOnce());
+  const nonce = new URL(desktop.callback()).searchParams.get("nonce");
+  for (const returned of [
+    { nonce: "another-attempt", url: "https://rakazo.example.test/app" },
+    { nonce, url: "https://other.example.test/app" },
+    { nonce, url: "https://rakazo.example.test/unrelated" },
+    { nonce, url: "invalid" },
+  ])
+    desktop.complete(returned as SsoResult);
+  expect(desktop.location.assign).not.toHaveBeenCalled();
+
+  desktop.complete({ nonce: nonce!, url: "https://rakazo.example.test/app" });
+  await flow;
+  expect(desktop.location.assign).toHaveBeenCalledOnce();
+});
+
+it("a desktop that cannot open the browser fails the sign-in with the app's own advice, and ends the attempt", async () => {
+  const desktop = browserDesktop();
+  desktop.sso.open.mockRejectedValue(
+    new Error(
+      "Error invoking remote method 'desktop.sso.open': Error: Could not open browser sign-in. Close other sign-in attempts and retry.",
+    ),
+  );
+
+  await expect(runSsoFlow(desktop.begin, ["/app"])).resolves.toEqual({
+    data: null,
+    error: { message: "Could not open browser sign-in. Close other sign-in attempts and retry." },
+  });
+
+  expect(desktop.sso.cancel).toHaveBeenCalledExactlyOnceWith(
+    new URL(desktop.callback()).searchParams.get("nonce"),
+  );
+  expect(desktop.listening()).toBe(false);
+  expect(desktop.location.assign).not.toHaveBeenCalled();
+});
+
+it("a failure the app cannot name lands as the generic problem, not as Electron's wording", async () => {
+  const desktop = browserDesktop();
+  desktop.sso.open.mockRejectedValue(
+    new Error("Error invoking remote method 'desktop.sso.open': Error: boom"),
+  );
+
+  // Technical detail is replaced by copy on the sign-in page; only a human message passes through.
+  await expect(runSsoFlow(desktop.begin, ["/app"])).resolves.toMatchObject({
+    data: null,
+    error: { message: "boom" },
+  });
+});
+
+it.each<[string[], string]>([
+  [["/app", "/sign-in"], "/sign-in?error=INVALID_SIGN_IN_CODE"],
+  [["/app"], "/app?error=INVALID_SIGN_IN_CODE"],
+])(
+  "a refusal the app names on a page that needs a session lands on the sign-in page when the flow allows it (%j)",
+  async (callbacks, landing) => {
+    const desktop = browserDesktop();
+    const flow = runSsoFlow(desktop.begin, callbacks);
+    await vi.waitFor(() => expect(desktop.sso.open).toHaveBeenCalledOnce());
+
+    desktop.complete({
+      nonce: "attempt",
+      url: "https://rakazo.example.test/app?error=INVALID_SIGN_IN_CODE",
+    });
+
+    await flow;
+    expect(desktop.location.assign).toHaveBeenCalledExactlyOnceWith(
+      `https://rakazo.example.test${landing}`,
+    );
+  },
+);
+
+it("keeps the popup for a flow whose callback must see the app's own session, even with the browser bridge", async () => {
+  vi.useFakeTimers();
+  const { sso } = browserDesktop();
+  const { begin, land, location, open } = desktopWindow();
+  (window as { rakazoDesktop: unknown }).rakazoDesktop = { sso };
+
+  const flow = runSsoFlow(begin, ["/app"], { appSession: true });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(sso.prepare).not.toHaveBeenCalled();
+  expect(open).toHaveBeenCalledOnce();
+  expect(land()).toBe(true);
+
+  await expect(flow).resolves.toBe(result);
+  expect(location.assign).toHaveBeenCalledExactlyOnceWith("https://rakazo.example.test/app");
+});
+
+it("a server error or an unsafe provider page never reaches the browser", async () => {
+  const desktop = browserDesktop();
+  const failure = { data: null, error: { code: "SSO_UNAVAILABLE" } };
+  await expect(runSsoFlow(async () => failure, ["/app"])).resolves.toBe(failure);
+  await expect(
+    runSsoFlow(
+      async () => ({ data: { url: "http://identity.example.test" }, error: null }),
+      ["/app"],
+    ),
+  ).rejects.toThrow("Could not continue");
+  expect(desktop.sso.open).not.toHaveBeenCalled();
+  expect(desktop.sso.cancel).toHaveBeenCalledTimes(2);
+  expect(desktop.sso.onComplete).toHaveBeenCalledTimes(2);
+});
+
+it("times out a browser sign-in that never returns, and ends the attempt in the app", async () => {
+  vi.useFakeTimers();
+  const desktop = browserDesktop();
+  desktop.sso.open.mockReturnValue(new Promise(() => undefined));
+  const flow = runSsoFlow(desktop.begin, ["/app"]);
+  const failure = expect(flow).rejects.toThrow("Could not continue");
+  await vi.advanceTimersByTimeAsync(5 * 60_000 - 1);
+  expect(desktop.sso.cancel).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(1);
+  await failure;
+  expect(desktop.sso.cancel).toHaveBeenCalledExactlyOnceWith(
+    new URL(desktop.callback()).searchParams.get("nonce"),
+  );
+  expect(desktop.listening()).toBe(false);
+  expect(desktop.location.assign).not.toHaveBeenCalled();
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it("leaving the page cancels the browser attempt, so its late return cannot sign in", async () => {
+  const desktop = browserDesktop();
+  const flow = runSsoFlow(desktop.begin, ["/app"]);
+  await vi.waitFor(() => expect(desktop.sso.open).toHaveBeenCalledOnce());
+
+  cancelSsoFlow();
+
+  await expect(flow).resolves.toEqual({ data: null, error: null });
+  expect(desktop.sso.cancel).toHaveBeenCalledExactlyOnceWith(
+    new URL(desktop.callback()).searchParams.get("nonce"),
+  );
+  expect(desktop.listening()).toBe(false);
+  expect(desktop.location.assign).not.toHaveBeenCalled();
+});
+
+it("retry cancels the attempt before it, even while begin is pending", async () => {
+  const desktop = browserDesktop();
+  const finish = deferred<typeof result>();
+  const first = runSsoFlow(() => finish.promise, ["/app"]);
+  const second = runSsoFlow(desktop.begin, ["/app"]);
+  await expect(first).resolves.toEqual({ data: null, error: null });
+  // The attempt the app is told to forget is the one that was cancelled.
+  expect(desktop.sso.cancel).toHaveBeenCalledOnce();
+  const firstNonce = desktop.sso.cancel.mock.calls[0]![0];
+
+  finish.resolve({ data: { url: "https://stale.example.test/authorize" }, error: null });
+  await vi.waitFor(() => expect(desktop.sso.open).toHaveBeenCalledOnce());
+  expect(desktop.sso.open).not.toHaveBeenCalledWith(
+    "https://stale.example.test/authorize",
+    expect.anything(),
+  );
+  const nonce = desktop.sso.open.mock.calls[0]![1];
+  desktop.complete({ nonce: firstNonce, url: "https://rakazo.example.test/app" });
+  expect(desktop.location.assign).not.toHaveBeenCalled();
+  desktop.complete({ nonce, url: "https://rakazo.example.test/app" });
+  await expect(second).resolves.toBe(result);
+  expect(desktop.location.assign).toHaveBeenCalledExactlyOnceWith(
+    "https://rakazo.example.test/app",
+  );
 });

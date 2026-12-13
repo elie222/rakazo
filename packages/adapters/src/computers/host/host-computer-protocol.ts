@@ -1,9 +1,19 @@
+import {
+  BrowserEgressConsentProof,
+  BrowserEgressHost,
+  BrowserEgressHosts,
+} from "@rakazo/contracts";
 import { boundedSandboxCommandTimeoutMs } from "@rakazo/core/node/sandbox-command";
 import { z } from "zod";
 import { hostScreenMethods } from "../screens/host-screen.js";
 
 export const HOST_COMPUTER_MAX_BYTES = 12 * 1024 * 1024;
 export const HOST_COMPUTER_MAX_FILE_BYTES = 8 * 1024 * 1024;
+/** Largest file that fits both the per-file cap and the base64 content cap of one frame. */
+export const HOST_COMPUTER_TRANSFER_MAX_FILE_BYTES = Math.min(
+  HOST_COMPUTER_MAX_FILE_BYTES,
+  Math.floor(HOST_COMPUTER_MAX_BYTES / 4) * 3,
+);
 const file = z.object({
   path: z.string().max(4096),
   content: z.string().max(HOST_COMPUTER_MAX_BYTES),
@@ -60,8 +70,36 @@ export const hostComputerRequest = z.discriminatedUnion("method", [
   z.object({ ...base, method: z.literal("writeFile"), file }),
   z.object({ ...base, method: z.literal("screenObserve"), ...hostScreenMethods.screenObserve }),
   z.object({ ...base, method: z.literal("screenAct"), ...hostScreenMethods.screenAct }),
+  z.object({
+    ...base,
+    method: z.literal("browserEgress"),
+    host: BrowserEgressHost,
+    approvedHosts: BrowserEgressHosts,
+    consent: BrowserEgressConsentProof,
+    ticket: z.string().min(1).max(7500),
+  }),
+  z.object({
+    ...base,
+    method: z.literal("browserEgressStatus"),
+    approvedHosts: BrowserEgressHosts,
+    consent: BrowserEgressConsentProof,
+  }),
 ]);
 export type HostComputerRequest = z.infer<typeof hostComputerRequest>;
+
+export function isHostComputerLifecycle({ method }: HostComputerRequest) {
+  return method === "cancelRunWork" || method === "stop" || method === "destroy";
+}
+
+export function hostComputerRequestPool(request: HostComputerRequest) {
+  switch (request.method) {
+    case "browserEgress":
+    case "browserEgressStatus":
+      return request.method;
+    default:
+      return "command";
+  }
+}
 export interface HostComputerEnvironment {
   platform: string;
   home: string;

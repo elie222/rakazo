@@ -1,9 +1,17 @@
 import type { AdapterContext } from "./types.js";
 
-export type MediaGenerationInput = { prompt: string };
+/** A picture handed to the model to start from. */
+export type MediaSourceImage = { bytes: Uint8Array; mimeType: string };
+export type MediaGenerationInput = {
+  prompt: string;
+  /** Pictures to edit, the first being the one to change; only for a provider with `imageEdits`. */
+  images?: readonly MediaSourceImage[];
+};
 export type GeneratedMedia = {
   bytes: Uint8Array;
-  mimeType: "image/png" | "video/mp4";
+  mimeType: "image/png" | "image/jpeg" | "image/webp" | "video/mp4";
+  /** What the provider reported this generation cost, in micro-dollars, when it reports one. */
+  costMicros?: number;
 };
 export type MediaVideoJob =
   | { id: string; status: "queued" | "running"; progress?: number }
@@ -11,7 +19,23 @@ export type MediaVideoJob =
   | { id: string; status: "failed" };
 export interface MediaGenerationProvider {
   readonly id: string;
-  readonly capabilities: { images: boolean; video: boolean; offline: boolean };
+  readonly capabilities: {
+    images: boolean;
+    video: boolean;
+    offline: boolean;
+    /** Takes `images` to edit as well as a prompt. */
+    imageEdits?: boolean;
+  };
+  /**
+   * The most one image and one video clip, as this provider requests them, cost in micro-dollars.
+   * Checked against the organization's media balance before submitting, and charged when the
+   * provider does not report the actual cost.
+   */
+  readonly prices: { imageMicros: number; videoMicros: number };
+  /** Which of `prices` are the model's published price; the others stand in for a model it does not list. */
+  readonly pricesListed?: { image: boolean; video: boolean };
+  /** Whether the configured image model takes pictures in; absent means it is tried. */
+  acceptsImageEdits?(): Promise<boolean>;
   generateImage(input: MediaGenerationInput, context: AdapterContext): Promise<GeneratedMedia>;
   generateVideo(input: MediaGenerationInput, context: AdapterContext): Promise<MediaVideoJob>;
   pollVideo(id: string, context: AdapterContext): Promise<MediaVideoJob>;

@@ -1,18 +1,16 @@
-import { t } from "@lingui/core/macro";
+import type { Messages } from "@lingui/core";
+import { i18n } from "@lingui/core";
 import type { RunActivityRow } from "@rakazo/contracts";
-import { describe, expect, it, vi } from "vitest";
+import { activityPreview } from "@rakazo/i18n/activity";
+import { messages as germanMessages } from "@rakazo/i18n/locales/de/messages.po";
+import { describe, expect, it } from "vitest";
 import {
   activityFiltersActive,
-  activityPreview,
   clearActivityFilterField,
   emptyActivityFilters,
   filterActivityRuns,
   runMatchesActivityFilters,
 } from "./activity-list-filters";
-
-vi.mock("@lingui/core/macro", () => ({
-  t: vi.fn((strings: TemplateStringsArray, ...values: unknown[]) => String.raw(strings, ...values)),
-}));
 
 function row(overrides: Partial<RunActivityRow> = {}): RunActivityRow {
   return {
@@ -39,7 +37,6 @@ describe("filterActivityRuns", () => {
       agentMessage: { fromBotName: "Maya", kind: "update", text: "Ready" },
       promptSnippet: "Legacy English label",
     });
-    vi.mocked(t).mockClear();
     expect(activityPreview(run)).toBe("Update from Maya: Ready");
     expect(
       runMatchesActivityFilters(run, {
@@ -70,14 +67,14 @@ describe("filterActivityRuns", () => {
       agentMessage: { fromBotName: "Maya", kind: "request", text: "Ready" },
       promptSnippet: "Legacy English label",
     });
-    vi.mocked(
-      t as (strings: TemplateStringsArray, ...values: unknown[]) => string,
-    ).mockImplementationOnce((strings, ...values) =>
-      String.raw(strings, ...values).replace(" asked:", " fragt:"),
-    );
-    expect(runMatchesActivityFilters(run, { ...emptyActivityFilters(), query: "Maya fragt" })).toBe(
-      true,
-    );
+    i18n.loadAndActivate({ locale: "de", messages: germanMessages as Messages });
+    try {
+      expect(
+        runMatchesActivityFilters(run, { ...emptyActivityFilters(), query: "Maya fragt" }),
+      ).toBe(true);
+    } finally {
+      i18n.activate("en");
+    }
   });
 
   it("preserves composed snippets from older servers without agentMessage", () => {
@@ -112,6 +109,40 @@ describe("filterActivityRuns", () => {
     expect(filtered[0]?.botName).toBe("Chief");
   });
 
+  it("matches equivalent accent spellings in bot, group, and preview search", () => {
+    const runs = [
+      row({ runId: "bot", botName: "CAF\u00C9 Desk" }),
+      row({ runId: "group", groupName: "Cafe\u0301 Team" }),
+      row({ runId: "prompt", promptSnippet: "Review CAFE\u0301 today" }),
+      row({
+        runId: "agent",
+        trigger: "bot_message",
+        agentMessage: { fromBotName: "Maya", kind: "update", text: "Caf\u00E9 is ready" },
+      }),
+      row({ runId: "unrelated", botName: "Cafeteria" }),
+    ];
+    const matchingIds = (query: string) =>
+      filterActivityRuns(runs, { ...emptyActivityFilters(), query }).map((run) => run.runId);
+    expect.soft(matchingIds("  cafe\u0301  ")).toEqual(["bot", "group", "prompt", "agent"]);
+    expect(matchingIds("CAF\u00C9")).toEqual(["bot", "group", "prompt", "agent"]);
+  });
+
+  it("keeps different accents and unaccented text distinct", () => {
+    const run = row({ botName: "CAF\u00C9 Desk" });
+    const matches = (query: string) =>
+      runMatchesActivityFilters(run, { ...emptyActivityFilters(), query });
+    expect(matches("  caf\u00E9 d  ")).toBe(true);
+    expect(matches("cafe")).toBe(false);
+    expect(matches("caf\u00E8")).toBe(false);
+  });
+
+  it("normalizes sequences that become composable only after lowercasing", () => {
+    const run = row({ botName: "J\u030C Notes" });
+    expect(runMatchesActivityFilters(run, { ...emptyActivityFilters(), query: "\u01F0" })).toBe(
+      true,
+    );
+  });
+
   it("filters by status and date range", () => {
     const runs = [
       row({ status: "failed", updatedAt: "2026-09-01T10:00:00.000Z" }),
@@ -124,6 +155,22 @@ describe("filterActivityRuns", () => {
     };
     expect(filterActivityRuns(runs, filters)).toHaveLength(1);
     expect(runMatchesActivityFilters(runs[1]!, filters)).toBe(true);
+  });
+
+  it("reads a date range whose From is after its To as the range between them", () => {
+    const filters = {
+      ...emptyActivityFilters(),
+      dateRange: { from: "2026-09-20", to: "2026-09-01" },
+    };
+    expect(runMatchesActivityFilters(row({ updatedAt: "2026-09-10T10:00:00.000Z" }), filters)).toBe(
+      true,
+    );
+    expect(runMatchesActivityFilters(row({ updatedAt: "2026-08-25T10:00:00.000Z" }), filters)).toBe(
+      false,
+    );
+    expect(runMatchesActivityFilters(row({ updatedAt: "2026-09-25T10:00:00.000Z" }), filters)).toBe(
+      false,
+    );
   });
 
   it("keeps a search match when the timestamp is unreadable and no date is set", () => {

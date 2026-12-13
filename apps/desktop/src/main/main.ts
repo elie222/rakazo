@@ -5,36 +5,33 @@ import os from "node:os";
 import path from "node:path";
 import type { HostScreen } from "@rakazo/adapters/host-screen";
 import { startUserDeviceClient } from "@rakazo/adapters/user-device-client";
-import type {
-  DesktopLocalStackState,
-  DesktopReachability,
-  DesktopSetup,
-  RakazoDesktopDevice,
-} from "@rakazo/contracts";
+import type { DesktopLocalStackState, DesktopReachability, DesktopSetup } from "@rakazo/contracts";
 import { bestEffort } from "@rakazo/logging";
-import type { BrowserWindow, Session } from "electron";
+import type { Session } from "electron";
 import {
   app,
+  BrowserWindow,
   clipboard,
   desktopCapturer,
   dialog,
   nativeImage,
   net,
   powerMonitor,
-  safeStorage,
   session,
   shell,
   systemPreferences,
 } from "electron";
-import { openBrowserAuth } from "./auth/browser-auth.js";
+import { registerBrowserSignIns } from "./auth/browser-sign-ins.js";
+import { chooseLinuxKeyring, deviceTokenCipher } from "./auth/device-token-cipher.js";
 import { associatedPasskeyRpIds } from "./auth/passkeys.js";
 import { installSessionPermissions } from "./auth/session-permissions.js";
-import { createUserDeviceAccess, deviceName } from "./auth/user-device.js";
 import { appWindowTargets, desktop, permissionTarget } from "./desktop-state.js";
+import { deviceName, remoteComputerRoot } from "./devices/user-device.js";
+import { confirmBrowserEgress, registerUserDeviceIpc } from "./devices/user-device-ipc.js";
+import { createWindowDevices } from "./devices/window-devices.js";
 import { createLocaleHandler, errorDetail, startDesktopLocale, t, withDetail } from "./i18n.js";
-import type { IpcCaller } from "./ipc/ipc.js";
-import { handleIpc, sentFrom } from "./ipc/ipc.js";
-import { installServerHeaders } from "./setup/server-request-headers.js";
+import { handleIpc } from "./ipc/ipc.js";
+import { registerPageApps } from "./page-apps/page-apps-ipc.js";
 import {
   DEFAULT_LOCAL_WEB_URL,
   desktopStackImageTag,
@@ -44,17 +41,21 @@ import {
   normalizeServerUrl,
   probeFailureMessage,
   readProbeJson,
-  resolveStartupTarget,
 } from "./setup/setup-config.js";
 import {
-  clearSetup,
-  readSetup,
+  readSavedSetup,
   readUiLocale,
-  writeSetup,
+  savedStartupTarget,
   writeUiLocale,
 } from "./setup/setup-store.js";
-import { destroySetupWindow, registerSetupIpc, showSetupWindow } from "./setup/setup-window.js";
-import { createBadgeHandler } from "./system/badge.js";
+import {
+  destroySetupWindow,
+  isSetupSaveInProgress,
+  leftBehindStopSettled,
+  registerSetupIpc,
+  serverWindowClosed,
+  showSetupWindow,
+} from "./setup/setup-window.js";
 import { createClipboardHandler } from "./system/clipboard.js";
 import {
   configureDesktopMonitoring,
@@ -65,6 +66,12 @@ import {
   reportDesktopError,
 } from "./system/monitoring.js";
 import { createSystemSpeech } from "./system/system-speech.js";
+import { focusDesktopComposer, registerDesktopTrayQuickAsk } from "./system/tray-quick-ask.js";
+import {
+  confirmRemoteComputerAccess,
+  createComputerAccessHandler,
+  isManagedComputerRequest,
+} from "./this-computer/computer-access.js";
 import {
   createComputerPermissionSetup,
   waitForComputerSetupReturn,
@@ -83,15 +90,12 @@ import {
 } from "./this-computer/docker-move.js";
 import { prepareHostComputer } from "./this-computer/host-computer.js";
 import type { ScreenPermissionApi } from "./this-computer/host-screen.js";
-import {
-  createDesktopHostScreen,
-  screenDriverInstaller,
-  screenDriverRelease,
-} from "./this-computer/host-screen.js";
+import { desktopScreenFactory } from "./this-computer/host-screen.js";
 import {
   createLocalComputerChoice,
   saveLocalComputerHost,
 } from "./this-computer/local-settings.js";
+import { prepareLocalSignup } from "./this-computer/local-signup.js";
 import {
   defaultSleep,
   LocalStackController,
@@ -103,28 +107,49 @@ import {
 } from "./this-computer/local-stack.js";
 import type { ServerBundle } from "./this-computer/mac-runtime.js";
 import { nativeStackEligible, readServerBundle } from "./this-computer/mac-runtime.js";
-import { NativeStackController } from "./this-computer/native-stack.js";
+import { NativeStackController, prefetchForUpdate } from "./this-computer/native-stack.js";
+import { registerPhoneAccessIpc } from "./this-computer/phone-access.js";
+import { stackAddressVerifier } from "./this-computer/stack-identity-request.js";
 import {
   StackStopMenuAvailability,
   stopStackLeftBehind,
 } from "./this-computer/stop-local-stack.js";
 import type { ElectronAutoUpdater } from "./updates/auto-update.js";
 import { DesktopUpdateController } from "./updates/auto-update.js";
+import { installedBundleVersion } from "./updates/installed-version.js";
 import { verifyDownloadedLinuxUpdate } from "./updates/linux-update-signature.js";
-import { applicationMenuInstaller, installUpdate } from "./windows/app-menu.js";
+import { applicationMenuInstaller, followUpdateState, installUpdate } from "./windows/app-menu.js";
+import type { OpenMode } from "./windows/app-opener.js";
 import { createAppOpener } from "./windows/app-opener.js";
 import {
+  abandonAppAppearance,
+  commitAppAppearance,
   createWindow,
-  developmentIcon,
   installBundledRenderer,
   markOnce,
   PROBE_TIMEOUT_MS,
+  pendingAppAppearanceSave,
   probeDocument,
   remoteServerOrigin,
   resolveSessionForTarget,
   ServerUnavailable,
+  serverProbeSession,
+  sessionLoading,
+  startAppAppearance,
+  startAppIcon,
 } from "./windows/app-window.js";
-import { revealSecondInstanceWindow, secondInstanceWindow } from "./windows/second-instance.js";
+import { DEEP_LINK_SCHEME } from "./windows/deep-link.js";
+import { registerMenuIpc } from "./windows/menu-ipc.js";
+import { registerDeepLinkHandlers, revealSecondInstanceWindow } from "./windows/second-instance.js";
+import { openClosedPageServer } from "./windows/server-switch.js";
+import {
+  commitServerWindow,
+  managedWindowOpen,
+  notificationTarget,
+  openServerUrls,
+  restoreServerWindow,
+  selectServerWindow,
+} from "./windows/server-windows.js";
 import { registerWindowControls } from "./windows/window-controls.js";
 import { isMcpOAuthServerId, mcpOAuthPartition } from "./windows/window-open.js";
 
@@ -145,10 +170,11 @@ const updaterEnvironment = {
   packaged: app.isPackaged && existsSync(path.join(process.resourcesPath, "app-update.yml")),
   version: app.getVersion(),
   disabled: process.env.RAKAZO_DISABLE_AUTO_UPDATE === "1",
+  installedVersion: process.platform === "darwin" ? installedBundleVersion : undefined,
 };
-let requestingComputerAccess = false;
 let hostScreen: HostScreen | undefined;
 markOnce("rk:main:module-evaluated");
+chooseLinuxKeyring();
 if (PERFORMANCE_USER_DATA) {
   app.setPath("userData", PERFORMANCE_USER_DATA);
   app.setPath("sessionData", path.join(PERFORMANCE_USER_DATA, "session"));
@@ -156,7 +182,9 @@ if (PERFORMANCE_USER_DATA) {
 app.once("will-finish-launching", () => markOnce("rk:main:will-finish-launching"));
 app.once("ready", () => markOnce("rk:main:ready"));
 // Includes fresh partitions and popup-created sessions, before they load remote content.
-app.on("session-created", (value) => installSessionPermissions(value, permissionTarget));
+app.on("session-created", (value) =>
+  installSessionPermissions(value, permissionTarget, notificationTarget),
+);
 const passkeyRpIds = associatedPasskeyRpIds({
   platform: process.platform,
   packaged: app.isPackaged,
@@ -168,7 +196,7 @@ if (passkeyRpIds.length > 0) app.configureWebAuthn({ platformPasskeys: true });
 async function saveHostChoice(computerHost: "docker" | "this-mac") {
   const origin = new URL(desktop.localStack.webUrl()).origin;
   const token = await readStackToken(stackDir(app.getPath("userData")));
-  if (!token || !(await desktop.localStack.matchesDesiredStack()))
+  if (!token || !(await desktop.localStack.matchesDesiredStack({ forComputerAccess: true })))
     throw new Error(t("Local server is unavailable"));
   await saveLocalComputerHost({ origin, token }, computerHost, (input, init) =>
     net.fetch(input instanceof URL ? input.href : input, {
@@ -196,9 +224,8 @@ async function probeServer(
   const url = normalizeServerUrl(rawUrl);
   if (url === null) return { ok: false, error: t("Enter a valid http:// or https:// address.") };
   const timeout = AbortSignal.timeout(PROBE_TIMEOUT_MS);
-
   try {
-    const response = await net.fetch(`${url}/rpc/health`, {
+    const response = await serverProbeSession().fetch(`${url}/rpc/health`, {
       method: "POST",
       headers: { ...headers, "content-type": "application/json" },
       body: JSON.stringify({ json: {} }),
@@ -290,6 +317,7 @@ async function probeManagedStack(
   // Never put the private stack token on a cleartext LAN or .local hop.
   if (url === null || !maySendDesktopStackToken(url)) return null;
   const timeout = AbortSignal.timeout(PROBE_TIMEOUT_MS);
+
   try {
     const response = await net.fetch(`${url}${DESKTOP_STACK_PROBE_PATH}`, {
       method: "GET",
@@ -305,13 +333,6 @@ async function probeManagedStack(
     return null;
   }
 }
-/**
- * Failures raised here carry their translated detail; any other is a network error. Their
- * messages stay English for error reports.
- */
-function openFailureDetail(error: unknown): string {
-  return errorDetail(error) ?? probeFailureMessage(error);
-}
 function activateDesktopMonitoring(url: string | undefined, targetSession?: Session) {
   if (monitoringTargetUrl === url && monitoringSession === targetSession) return;
   stopMonitoringSession?.();
@@ -326,7 +347,12 @@ function activateDesktopMonitoring(url: string | undefined, targetSession?: Sess
     targetSession.fetch(new URL("/api/monitoring/config", url).href, {
       signal: AbortSignal.timeout(8_000),
     });
-  const refreshMonitoringUser = () => {
+  const targetHost = new URL(url).hostname;
+  const refreshMonitoringUser = (_event: Electron.Event, cookie?: Electron.Cookie) => {
+    if (cookie?.domain) {
+      const domain = cookie.domain.replace(/^\./, "");
+      if (targetHost !== domain && !targetHost.endsWith(`.${domain}`)) return;
+    }
     if (monitoringSession === targetSession && monitoringTargetUrl === url)
       void refreshDesktopMonitoringUser(fetchMonitoringConfig);
   };
@@ -339,34 +365,33 @@ function activateDesktopMonitoring(url: string | undefined, targetSession?: Sess
     reportsErrors,
   });
 }
-let headerSession: Session | undefined;
-function configureHeaderSession(value: Session | undefined) {
-  if (headerSession) headerSession.webRequest.onBeforeSendHeaders(null);
-  headerSession = undefined;
-  if (
-    !value ||
-    !desktop.currentSetup?.headers ||
-    Object.keys(desktop.currentSetup.headers).length === 0
-  )
+// A saved-server failure already has a caller to display it. Keep any setup draft intact.
+function reportOpenFailure(message: string) {
+  if (isSetupSaveInProgress() && openServerUrls().length > 0) {
+    desktop.setupError = message;
     return;
-  headerSession = value;
-  installServerHeaders(
-    value,
-    () => desktop.currentSetup,
-    () => desktop.mainWindow?.webContents.id,
-  );
+  }
+  showSetupWindow(message);
 }
-async function openAppOnce(targetUrl: string, switching: boolean) {
-  desktop.hostComputer?.activate(
-    desktop.currentSetup?.mode === "new" && targetUrl === desktop.localStack.webUrl(),
-  );
-  const target = await resolveSessionForTarget(targetUrl);
-  configureHeaderSession(target.value);
-  // A failed switch must leave telemetry with the window that remains selected.
-  if (desktop.mainWindow === null) activateDesktopMonitoring(targetUrl, target.value);
+
+const pendingIsolation = new WeakMap<BrowserWindow, () => Promise<void>>();
+
+async function openAppOnce(targetUrl: string, mode: OpenMode) {
+  const switching = mode !== "launch";
+  const managedLocal =
+    desktop.currentSetup?.mode === "new" && targetUrl === desktop.localStack.webUrl();
   const previous = desktop.mainWindow;
   let win: BrowserWindow | null = null;
   try {
+    const target = await resolveSessionForTarget(targetUrl);
+    // A failed switch must leave telemetry with the window that remains selected.
+    if (previous === null) activateDesktopMonitoring(targetUrl, target.value);
+    const signup = await prepareLocalSignup(
+      target.value,
+      desktop.localStack.webUrl(),
+      managedLocal ? await readStackToken(stackDir(app.getPath("userData"))) : null,
+    );
+
     const documentError = await probeDocument(targetUrl);
     if (documentError !== null) throw documentError;
     await installBundledRenderer(
@@ -375,31 +400,33 @@ async function openAppOnce(targetUrl: string, switching: boolean) {
       target.partition,
       desktop.currentSetup?.mode === "new",
     );
-    const created = createWindow(targetUrl, target.partition);
+    const created = createWindow(targetUrl, target.partition, {
+      signup,
+      waitForMount: switching,
+      alongside: mode === "alongside",
+    });
     win = created.win;
+    win.on("unresponsive", () => {
+      if (monitoringTargetUrl === targetUrl && monitoringSession === target.value)
+        reportDesktopError(new Error("Renderer unresponsive"), "desktop.unresponsive");
+    });
     // Kept until the caller commits (after setup.json is written) or the switch is abandoned.
     desktop.replacedAppWindow =
       previous !== null && !previous.isDestroyed() && previous !== win ? previous : null;
     // On launch the window stays up: the web app shows its own loading, reconnecting or error
     // screen and recovers from it. Switching to a server that is not ready keeps the previous one.
     const state = await created.loaded;
-    if (switching && state === "pending") {
+    if (switching && (state === "pending" || state === "failed")) {
+      const reason = "The server page did not become ready.";
       throw withDetail(
-        new ServerUnavailable("The server page did not become ready."),
+        state === "pending" ? new ServerUnavailable(reason) : new Error(reason),
         t("The server page did not become ready."),
       );
     }
-    if (switching && state === "failed") {
-      throw withDetail(
-        new Error("The server page did not become ready."),
-        t("The server page did not become ready."),
-      );
-    }
+    if (target.commitIsolation) pendingIsolation.set(win, target.commitIsolation);
     desktop.currentTargetUrl = targetUrl;
     activateDesktopMonitoring(targetUrl, target.value);
     desktop.setupError = null;
-    if (desktop.replacedAppWindow !== null && !desktop.replacedAppWindow.isDestroyed())
-      desktop.replacedAppWindow.hide();
     return true;
   } catch (error) {
     const closed = win?.isDestroyed() === true;
@@ -408,76 +435,66 @@ async function openAppOnce(targetUrl: string, switching: boolean) {
     }
     desktop.replacedAppWindow = null;
     // Keep the previous app window so Cancel / close can restore it.
-    if (previous !== null && !previous.isDestroyed()) desktop.mainWindow = previous;
+    if (previous !== null && !previous.isDestroyed()) {
+      desktop.mainWindow = previous;
+    }
+    abandonAppAppearance(
+      previous !== null && !previous.isDestroyed() ? previous.webContents : null,
+    );
     // Closing the window while it loads is the user leaving, not a failure to explain.
     if (closed) return false;
     // Show the setup window BEFORE destroying the failed one: on Windows/Linux,
     // destroying the last window fires "window-all-closed" -> app.quit() before
     // showSetupWindow() runs, so the app silently exits instead of showing this error.
-    showSetupWindow(
-      t("Could not open that server. {detail}", { detail: openFailureDetail(error) }),
+    reportOpenFailure(
+      t("Could not open that server. {detail}", {
+        detail: errorDetail(error) ?? probeFailureMessage(error),
+      }),
     );
     if (win !== null && !win.isDestroyed()) win.destroy();
     return false;
   }
 }
+let windowDevices: ReturnType<typeof createWindowDevices> | undefined;
+let refreshTray: (() => void) | undefined;
 function syncHostComputerAccess() {
-  desktop.hostComputer?.activate(
-    desktop.currentSetup?.mode === "new" &&
-      desktop.mainWindow !== null &&
-      !desktop.mainWindow.isDestroyed() &&
-      appWindowTargets.get(desktop.mainWindow) === desktop.localStack.webUrl(),
-  );
-  void desktop.userDevices?.select(remoteServerOrigin()).catch(() => undefined);
-  installApplicationMenu();
-}
-/** The trust boundary: only a click on Allow here lets bots use this computer. */
-async function confirmComputerAccess(detail: string) {
-  const options: Electron.MessageBoxOptions = {
-    type: "warning",
-    title: t("Allow local computer access?"),
-    message: t("Allow bots to use this computer?"),
-    detail,
-    buttons: [t("Cancel"), t("Allow")],
-    defaultId: 0,
-    cancelId: 0,
-    noLink: true,
-  };
-  const win =
-    desktop.mainWindow !== null && !desktop.mainWindow.isDestroyed() ? desktop.mainWindow : null;
-  const result = await (win ? dialog.showMessageBox(win, options) : dialog.showMessageBox(options));
-  return result.response === 1;
-}
-/** A bot asks while the person may be elsewhere, so bring the prompt to them. */
-function confirmRemoteComputerAccess(host: string) {
-  if (desktop.mainWindow !== null && !desktop.mainWindow.isDestroyed()) {
-    if (!desktop.mainWindow.isVisible()) desktop.mainWindow.show();
-    else if (!desktop.mainWindow.isFocused()) app.dock?.bounce("informational");
+  if (isSetupSaveInProgress()) {
+    desktop.hostComputer?.pause();
+    return;
   }
-  return confirmComputerAccess(
-    t(
-      "Bots on {host} can run commands, read and change files, and launch apps with your account’s permissions. You can revoke access in Settings.",
-      { host },
-    ),
-  );
+  const local =
+    desktop.currentSetup?.mode === "new" &&
+    desktop.mainWindow !== null &&
+    !desktop.mainWindow.isDestroyed() &&
+    appWindowTargets.get(desktop.mainWindow) === desktop.localStack.webUrl();
+  if (!local && managedWindowOpen()) desktop.hostComputer?.pause();
+  else desktop.hostComputer?.activate(local);
+  desktop.userDevices = windowDevices?.select(remoteServerOrigin());
+  installApplicationMenu();
+  refreshTray?.();
 }
-function deviceTokenCipher() {
-  return {
-    // Linux without a keyring falls back to a fixed key; keep the token off disk there.
-    available: async () =>
-      (await safeStorage.isAsyncEncryptionAvailable()) &&
-      !(process.platform === "linux" && safeStorage.getSelectedStorageBackend() === "basic_text"),
-    encrypt: (value: string) => safeStorage.encryptStringAsync(value),
-    decrypt: async (value: Buffer) => (await safeStorage.decryptStringAsync(value)).result,
-  };
-}
-/** Drop the previous app window after the new server is opened and persisted. */
-function commitPendingAppSwitch() {
+function reconcileServerWindows(owner?: BrowserWindow) {
+  if (desktop.quitting || isSetupSaveInProgress() || appOpener.busy()) return;
+  const target = selectServerWindow(owner);
+  if (!target) return;
+  void commitAppAppearance(target);
+  activateDesktopMonitoring(target.url, target.webContents.session);
   syncHostComputerAccess();
-  const previous = desktop.replacedAppWindow;
-  desktop.replacedAppWindow = null;
-  if (previous !== null && !previous.isDestroyed() && previous !== desktop.mainWindow)
-    previous.destroy();
+}
+
+function commitServerSession(win: BrowserWindow) {
+  const commit = pendingIsolation.get(win);
+  pendingIsolation.delete(win);
+  if (commit && !win.isDestroyed())
+    void bestEffort("remember the isolated server session", commit());
+}
+
+function commitPendingAppSwitch(alongside = false) {
+  const win = desktop.mainWindow;
+  commitServerWindow(alongside, reconcileServerWindows, serverWindowClosed);
+  if (win && !isSetupSaveInProgress()) commitServerSession(win);
+  syncHostComputerAccess();
+  void commitAppAppearance();
 }
 /**
  * Undo an open that could not be persisted. When a prior session exists, restore
@@ -487,17 +504,12 @@ function abandonPendingAppSwitch(
   previousSetup: DesktopSetup | null,
   previousUrl: string | null,
 ): "restored" | "kept" {
-  const previous = desktop.replacedAppWindow;
-  desktop.replacedAppWindow = null;
-  if (previous !== null && !previous.isDestroyed()) {
-    const failed = desktop.mainWindow;
-    if (failed !== null && !failed.isDestroyed() && failed !== previous) failed.destroy();
-    desktop.mainWindow = previous;
-    desktop.currentSetup = previousSetup;
-    configureHeaderSession(desktop.mainWindow?.webContents.session);
-    desktop.currentTargetUrl = previousUrl;
-    activateDesktopMonitoring(previousUrl ?? undefined, previous.webContents.session);
-    syncHostComputerAccess();
+  const previous = restoreServerWindow(previousSetup, previousUrl);
+  if (previous) {
+    activateDesktopMonitoring(desktop.currentTargetUrl ?? undefined, previous.webContents.session);
+    const target = permissionTarget();
+    if (target) void commitAppAppearance(target);
+    else abandonAppAppearance(previous.webContents);
     // If setup was already closed (e.g. during a slow write), make the restored
     // session visible — otherwise macOS can be left with no shown window.
     if (desktop.setupWindow === null || desktop.setupWindow.isDestroyed()) {
@@ -509,32 +521,21 @@ function abandonPendingAppSwitch(
   }
   return "kept";
 }
-/** Best-effort restore of setup.json after a failed save that already wrote disk. */
-async function rollbackSetupFile(userDataDir: string, previousSetup: DesktopSetup | null) {
-  try {
-    if (previousSetup !== null) await writeSetup(userDataDir, previousSetup);
-    else await clearSetup(userDataDir);
-  } catch {
-    // Disk rollback is best-effort; callers already restored in-memory state when possible.
-  }
-}
 /**
  * After a renderer crash around save: restore prior setup when possible, otherwise
  * drop the crashed first-run window so setup remains the only recovery surface.
  */
 async function recoverFromCrashedSave(
-  userDataDir: string,
   previousSetup: DesktopSetup | null,
   previousUrl: string | null,
 ): Promise<string> {
   const outcome = abandonPendingAppSwitch(previousSetup, previousUrl);
-  await rollbackSetupFile(userDataDir, previousSetup);
   if (outcome === "kept") {
     if (desktop.mainWindow !== null && !desktop.mainWindow.isDestroyed())
       desktop.mainWindow.destroy();
     desktop.mainWindow = null;
+    abandonAppAppearance(null);
     desktop.currentSetup = previousSetup;
-    configureHeaderSession(undefined);
     desktop.currentTargetUrl = previousUrl;
     if (previousUrl) {
       const restored = await resolveSessionForTarget(previousUrl);
@@ -547,29 +548,61 @@ async function recoverFromCrashedSave(
           "Could not open that server. Renderer stopped. The previous instance was restored for the next launch.",
         )
       : t("Could not open that server. Renderer stopped.");
-  showSetupWindow(message);
+  reportOpenFailure(message);
   return message;
 }
-// A second launch on Linux/Windows would rerun host-computer setup, overwrite
-// the saved token and restart the local stack under the running instance.
-const hasSingleInstanceLock = app.requestSingleInstanceLock();
-if (!hasSingleInstanceLock) {
-  app.quit();
-} else {
-  app.on("second-instance", () => {
-    const win = secondInstanceWindow(desktop.setupWindow, desktop.mainWindow);
-    if (win === null) return;
-    revealSecondInstanceWindow(win);
+function reopenAppWindow(focusComposer = false, afterOpen?: (win: BrowserWindow) => void) {
+  if (isSetupSaveInProgress()) return;
+  if (desktop.currentTargetUrl === null) {
+    showSetupWindow(desktop.setupError);
+    return;
+  }
+  const joining = appOpener.busy();
+  void appOpener.open(desktop.currentTargetUrl).then((opened) => {
+    if (!opened || desktop.quitting) return;
+    if (!joining) commitPendingAppSwitch();
+    deepLinks?.applyPending();
+    if (focusComposer) focusDesktopComposer(desktop.mainWindow);
+    if (desktop.mainWindow) afterOpen?.(desktop.mainWindow);
   });
 }
+// A duplicate launch could overwrite host-computer pairing and restart the running app's stack.
+const hasSingleInstanceLock = app.requestSingleInstanceLock();
+const browserSignIns = registerBrowserSignIns(
+  app,
+  (target) => shell.openExternal(target),
+  (sender) => {
+    const win = BrowserWindow.fromWebContents(sender);
+    if (!win || win.isDestroyed()) return;
+    if (win === desktop.mainWindow) clearTimeout(desktop.warmWindowTimer);
+    revealSecondInstanceWindow(win);
+  },
+);
+const deepLinks = hasSingleInstanceLock
+  ? registerDeepLinkHandlers(app, {
+      initialArgv: process.argv,
+      isOpening: () => appOpener.busy() || isSetupSaveInProgress(),
+      reopen: reopenAppWindow,
+      onClosedPageServer: (link) =>
+        void bestEffort(
+          "open saved page server",
+          openClosedPageServer(link, installApplicationMenu),
+        ),
+      onSsoLink: (link) => void bestEffort("desktop SSO return", browserSignIns.onSsoReturn(link)),
+      onMcpOAuthLink: (link) => browserSignIns.onMcpOAuthReturn(link),
+    })
+  : undefined;
+if (!hasSingleInstanceLock) app.quit();
 app.whenReady().then(async () => {
   if (!hasSingleInstanceLock) return;
-  installSessionPermissions(session.defaultSession, permissionTarget);
+  if (app.isPackaged) app.setAsDefaultProtocolClient(DEEP_LINK_SCHEME);
+  installSessionPermissions(session.defaultSession, permissionTarget, notificationTarget);
   const userDataDir = app.getPath("userData");
   startDesktopLocale(
     await readUiLocale(userDataDir),
     app.getPreferredSystemLanguages()[0] ?? app.getLocale(),
   );
+  await startAppAppearance(userDataDir);
   desktop.desktopUpdater = new DesktopUpdateController(
     updaterEnvironment,
     // Loaded only when a packaged build actually checks for updates.
@@ -585,7 +618,8 @@ app.whenReady().then(async () => {
       ? (update) => verifyDownloadedLinuxUpdate(update, (url, signal) => net.fetch(url, { signal }))
       : undefined,
   );
-  const screenDriver = screenDriverRelease(process.platform);
+  followUpdateState(() => installApplicationMenu());
+  desktop.desktopUpdater.subscribe((update) => prefetchForUpdate(desktop.localStack, update));
   const screenPermissions: ScreenPermissionApi = {
     isTrustedAccessibilityClient: (prompt) =>
       systemPreferences.isTrustedAccessibilityClient(prompt),
@@ -632,34 +666,25 @@ app.whenReady().then(async () => {
       app.quit();
     },
   });
-  hostScreen =
-    screenDriver &&
-    createDesktopHostScreen({
-      platform: process.platform,
-      driver: screenDriverInstaller({
-        dir: path.join(userDataDir, "screen-driver", "bin"),
-        fetch: (url) => net.fetch(url),
-        release: screenDriver,
-      }),
-      home: path.join(userDataDir, "screen-driver", "home"),
-      permissions: screenPermissions,
-      locked: () => powerMonitor.getSystemIdleState(1) === "locked",
-      fitImage: (png, maxDimension) => {
-        const image = nativeImage.createFromBuffer(png);
-        const { width, height } = image.getSize();
-        if (!width || !height) return undefined;
-        const fitted = image.resize(
-          width >= height ? { width: maxDimension } : { height: maxDimension },
-        );
-        return { png: fitted.toPNG(), ...fitted.getSize() };
-      },
-    });
-  try {
-    desktop.hostComputer = await prepareHostComputer(userDataDir, hostScreen);
-  } catch {
-    /* Local access fails closed; Docker remains available. */
-  }
-  desktop.userDevices = createUserDeviceAccess({
+  const createScreen = desktopScreenFactory({
+    platform: process.platform,
+    dir: path.join(userDataDir, "screen-driver", "bin"),
+    fetch: (url) => net.fetch(url),
+    permissions: screenPermissions,
+    locked: () => powerMonitor.getSystemIdleState(1) === "locked",
+    fitImage: (png, maxDimension) => {
+      const image = nativeImage.createFromBuffer(png);
+      const { width, height } = image.getSize();
+      if (!width || !height) return undefined;
+      const fitted = image.resize(
+        width >= height ? { width: maxDimension } : { height: maxDimension },
+      );
+      return { png: fitted.toPNG(), ...fitted.getSize() };
+    },
+  });
+  hostScreen = createScreen(path.join(userDataDir, "screen-driver", "home"));
+  windowDevices = createWindowDevices({
+    isActive: () => !isSetupSaveInProgress(),
     userDataDir,
     cipher: deviceTokenCipher(),
     device: async () => ({
@@ -668,26 +693,21 @@ app.whenReady().then(async () => {
         process.platform === "win32" || process.platform === "linux" ? process.platform : "darwin",
     }),
     confirm: (host) => confirmRemoteComputerAccess(host),
+    confirmBrowserEgress,
     prepareAccess: prepareComputerAccess,
-    // The app window's session carries the sign-in for that server; the token never reaches it.
-    fetch: (url, init) =>
-      (desktop.mainWindow && !desktop.mainWindow.isDestroyed()
-        ? desktop.mainWindow.webContents.session
-        : net
-      ).fetch(url, {
-        ...init,
-        bypassCustomProtocolHandlers: true,
-      }),
-    connect: (origin, token, events) =>
-      startUserDeviceClient({
+    connect: (origin, token, events) => {
+      const root = remoteComputerRoot(userDataDir, origin);
+      return startUserDeviceClient({
         serverUrl: origin,
         token,
-        root: path.join(userDataDir, "computers"),
-        screen: hostScreen,
+        root,
+        screen: createScreen(path.join(root, "screen-driver")),
         ...events,
-      }),
+      });
+    },
   });
-  desktop.currentSetup = await readSetup(userDataDir);
+  ({ setup: desktop.currentSetup, servers: desktop.savedServers } =
+    await readSavedSetup(userDataDir));
   const userStackDir = stackDir(userDataDir);
   const resourceDir = stackResourceDir({
     packaged: app.isPackaged,
@@ -744,60 +764,64 @@ app.whenReady().then(async () => {
     run: runDocker,
     sleep: defaultSleep,
   };
-  const nativeStack = async (bundle: ServerBundle) => {
-    const moving = moveAccepted(await stackFacts());
-    return new NativeStackController({
+  const stackDeps = {
+    stackDir: userStackDir,
+    resourceDir,
+    localWebUrl,
+    imageTag,
+    run: runDocker,
+    exists: existsSync,
+    probe,
+    verifyAlias: stackAddressVerifier(userStackDir, sessionLoading),
+    randomHex,
+    onState,
+    // A confirmed reuse changes no phase; the menu must hear about it separately.
+    onReuseConfirmed: () => stopStackMenu.reuseConfirmed(),
+  };
+  const nativeStack = (bundle: ServerBundle, moving: boolean) =>
+    new NativeStackController({
+      ...stackDeps,
       hostComputer: desktop.hostComputer?.connection,
-      stackDir: userStackDir,
-      resourceDir,
-      localWebUrl,
-      imageTag,
       serverBundle: bundle,
       nodeBinary: process.execPath,
       env: process.env,
       uid: process.getuid?.() ?? 0,
-      run: runDocker,
       fetch: (url, init) => net.fetch(url, { ...init, bypassCustomProtocolHandlers: true }),
-      exists: existsSync,
-      probe,
-      randomHex,
-      onState,
       importFromDocker: moving ? (target) => moveDockerStack(moveDeps, target) : undefined,
     });
+  const dockerStack = () =>
+    new LocalStackController({
+      ...stackDeps,
+      hostComputer: desktop.hostComputer?.connection,
+      platform: process.platform,
+      env: process.env,
+      launchDockerApp: (binary) => launchDockerApp(process.platform, binary),
+    });
+  const useStack = async (selected: StackChoice) => {
+    const bundle = selected === "native" ? serverBundle : null;
+    const moving = bundle !== null && moveAccepted(await stackFacts());
+    // The stack can still run with local computer access disabled.
+    desktop.hostComputer = await bestEffort(
+      "start the desktop computer bridge",
+      prepareHostComputer(userDataDir, bundle === null ? "docker" : "native", hostScreen),
+    );
+    desktop.localStack = bundle === null ? dockerStack() : nativeStack(bundle, moving);
+    prefetchForUpdate(desktop.localStack, desktop.desktopUpdater.state());
   };
-  desktop.localStack =
-    choice === "native" && serverBundle !== null
-      ? await nativeStack(serverBundle)
-      : new LocalStackController({
-          hostComputer: desktop.hostComputer?.connection,
-          platform: process.platform,
-          env: process.env,
-          exists: existsSync,
-          run: runDocker,
-          launchDockerApp: (binary) => launchDockerApp(process.platform, binary),
-          stackDir: userStackDir,
-          resourceDir,
-          localWebUrl,
-          imageTag,
-          probe,
-          randomHex,
-          onState,
-          // A confirmed reuse changes no phase; the menu must hear about it separately.
-          onReuseConfirmed: () => stopStackMenu.reuseConfirmed(),
-        });
+  // Setup can read the Docker controller's idle state while the move choice is pending.
+  // Opening or starting the local stack waits for that choice before preparing the bridge.
+  if (choice === "ask") desktop.localStack = dockerStack();
+  else await useStack(choice);
   const settleLocalStack = settleStackWhenNeeded(
     choice,
     async () => {
       const settled = await decideStack();
       return settled === "ask" ? offerDockerMove(userStackDir) : settled;
     },
-    async (settled) => {
-      if (settled === "native" && serverBundle !== null)
-        desktop.localStack = await nativeStack(serverBundle);
-    },
+    useStack,
   );
   if (desktop.currentSetup?.mode === "new") await settleLocalStack();
-  const target = resolveStartupTarget({
+  const target = await savedStartupTarget(userDataDir, {
     envUrl: process.env.RAKAZO_WEB_URL,
     saved: desktop.currentSetup,
     forceSetup: process.env.RAKAZO_FORCE_SETUP === "1",
@@ -812,55 +836,8 @@ app.whenReady().then(async () => {
     );
     markOnce("rk:main:caches-cleared");
   }
-
-  const icon = developmentIcon();
-  if (process.platform === "darwin" && icon) app.dock?.setIcon(icon);
+  await startAppIcon(userDataDir);
   installApplicationMenu();
-  const browserAuthAttempts = new Map<string, AbortController>();
-  const cancelBrowserAuth = () => {
-    for (const attempt of browserAuthAttempts.values()) attempt.abort();
-    browserAuthAttempts.clear();
-  };
-  app.on("before-quit", cancelBrowserAuth);
-  handleIpc("desktop.oauth.open", async (event, url) => {
-    if (typeof url !== "string" || url.length > 16_384) throw new Error("Invalid sign-in request.");
-    if (browserAuthAttempts.has(url) || browserAuthAttempts.size >= 8) {
-      throw new Error(t("A sign-in attempt is already active. Cancel it and retry."));
-    }
-    const controller = new AbortController();
-    browserAuthAttempts.set(url, controller);
-    const stop = () => controller.abort();
-    const expiry = setTimeout(stop, 10 * 60_000);
-    expiry.unref();
-    event.sender.once("destroyed", stop);
-    event.sender.once("did-navigate", stop);
-    controller.signal.addEventListener(
-      "abort",
-      () => {
-        clearTimeout(expiry);
-        event.sender.removeListener("destroyed", stop);
-        event.sender.removeListener("did-navigate", stop);
-        if (browserAuthAttempts.get(url) === controller) browserAuthAttempts.delete(url);
-      },
-      { once: true },
-    );
-    try {
-      await openBrowserAuth(url, {
-        signal: controller.signal,
-        onClose: stop,
-        openExternal: (target) => shell.openExternal(target),
-        onCallback: (callback) => {
-          if (!event.sender.isDestroyed()) event.sender.send("desktop.oauth.callback", callback);
-        },
-      });
-    } catch {
-      controller.abort();
-      throw new Error(t("Could not open browser sign-in. Close other sign-in attempts and retry."));
-    }
-  });
-  handleIpc("desktop.oauth.cancel", (_event, url) => {
-    if (typeof url === "string") browserAuthAttempts.get(url)?.abort();
-  });
   // Signing an MCP server in again with another account starts from an empty
   // browser: no cookies, no cached login pages, no stored site data.
   handleIpc("desktop.mcpBrowser.clear", async (_event, serverId) => {
@@ -875,80 +852,25 @@ app.whenReady().then(async () => {
       browser.clearCodeCaches({}),
     ]);
   });
-  /** Asked again after each wait: the window may have moved to another server meanwhile. */
-  const isManagedComputerRequest = (event: IpcCaller) =>
-    sentFrom("app", event) &&
-    desktop.currentSetup?.mode === "new" &&
-    appWindowTargets.get(desktop.mainWindow!) === desktop.localStack.webUrl();
-  handleIpc("desktop.computer.requestAccess", async (event) => {
-    if (!isManagedComputerRequest(event) || !desktop.hostComputer)
-      throw new Error(t("Local computer access requires an app-managed local instance."));
-    if (requestingComputerAccess) return false;
-    requestingComputerAccess = true;
-    try {
-      if (!(await desktop.localStack.matchesDesiredStack()) || !isManagedComputerRequest(event))
-        return false;
-      if (desktop.hostComputer.isEnabled()) {
-        await persistHostChoice("this-mac");
-        void bestEffort(
-          "prepare local computer app control",
-          prepareComputerAccess(
-            () => isManagedComputerRequest(event) && desktop.hostComputer?.isEnabled() === true,
-          ),
-        );
-        return isManagedComputerRequest(event) && desktop.hostComputer.isEnabled();
-      }
-      const allowed = await confirmComputerAccess(
-        t(
-          "Bots on this local instance can run commands, read and change files, and launch apps with your account’s permissions. You can revoke access from the app menu.",
-        ),
-      );
-      if (!allowed || !isManagedComputerRequest(event)) return false;
-      desktop.hostComputer.activate(true);
-      await desktop.hostComputer.grant();
-      try {
-        await persistHostChoice("this-mac");
-      } catch (error) {
-        await desktop.hostComputer.revoke();
-        throw error;
-      }
-      installApplicationMenu();
-      void bestEffort(
-        "prepare local computer app control",
-        prepareComputerAccess(
-          () => isManagedComputerRequest(event) && desktop.hostComputer?.isEnabled() === true,
-        ),
-      );
-      return isManagedComputerRequest(event) && desktop.hostComputer.isEnabled();
-    } finally {
-      requestingComputerAccess = false;
-    }
-  });
+  handleIpc(
+    "desktop.computer.requestAccess",
+    createComputerAccessHandler({
+      isSwitching: isSetupSaveInProgress,
+      persistHostChoice: () => persistHostChoice("this-mac"),
+      installApplicationMenu,
+      prepareAccess: prepareComputerAccess,
+    }),
+  );
   handleIpc("desktop.computer.revokeAccess", async (event) => {
     if (isManagedComputerRequest(event)) await revokeLocalComputerAccess();
   });
-  /** The remote server the app window shows; null for the local stack, or once the window moved on. */
-  const remoteDeviceOrigin = (event: IpcCaller) =>
-    sentFrom("app", event) ? remoteServerOrigin() : null;
-  const deviceState = async (origin: string | null): Promise<RakazoDesktopDevice | null> => {
-    const state = origin === null ? null : desktop.userDevices?.state(origin);
-    return state ? { ...state, name: await deviceName() } : null;
-  };
-  handleIpc("desktop.device.state", (event) => deviceState(remoteDeviceOrigin(event)));
-  handleIpc("desktop.device.setAllowed", async (event, allowed) => {
-    const origin = remoteDeviceOrigin(event);
-    if (origin === null || typeof allowed !== "boolean") return null;
-    await desktop.userDevices?.setAllowed(origin, allowed);
-    return deviceState(remoteDeviceOrigin(event));
-  });
+  registerUserDeviceIpc();
   handleIpc(
     "desktop.locale.set",
     createLocaleHandler((locale) => writeUiLocale(userDataDir, locale), installApplicationMenu),
   );
-  handleIpc(
-    "desktop.badge.set",
-    createBadgeHandler((count) => app.setBadgeCount(count)),
-  );
+  const tray = registerDesktopTrayQuickAsk(reopenAppWindow);
+  refreshTray = tray.refreshMenu;
   if (process.platform === "darwin") {
     // Installed builds ship the helper as an extra resource; `pnpm build` compiles it for development.
     const helper = app.isPackaged
@@ -968,10 +890,10 @@ app.whenReady().then(async () => {
     createClipboardHandler(permissionTarget, (text) => clipboard.writeText(text)),
   );
   handleIpc("desktop.passkeys.rpIds", () => passkeyRpIds);
+  registerPhoneAccessIpc(userStackDir);
+  registerPageApps(userDataDir);
   handleIpc("desktop.monitoring.enabled", () => reportsErrors);
-  handleIpc("desktop.server.change", () => {
-    showSetupWindow();
-  });
+  registerMenuIpc(() => installApplicationMenu());
   registerWindowControls();
   const updateState = () => desktop.desktopUpdater.state();
   handleIpc("desktop.update.state", updateState, updateState);
@@ -982,43 +904,30 @@ app.whenReady().then(async () => {
     userDataDir,
     appOpener,
     probeServer,
-    configureHeaderSession,
+    reconcileServerWindows,
     syncHostComputerAccess,
     commitPendingAppSwitch,
+    commitServerSession,
     abandonPendingAppSwitch,
     recoverFromCrashedSave,
     stopStackLeftBehind: (previousMode) =>
       stopStackLeftBehind({
-        mode: desktop.currentSetup?.mode,
-        serverUrl: desktop.currentSetup?.serverUrl,
+        mode: managedWindowOpen() ? "new" : "existing",
+        serverUrls: openServerUrls(),
         previousMode,
         stack: desktop.localStack,
         rebuildMenu: () => installApplicationMenu(),
       }),
     settleLocalStack,
+    applyPendingLinks: () => deepLinks?.applyPending(),
   });
-
+  const openInitialServer = async (url: string) => {
+    if (!(await appOpener.open(url))) return;
+    commitPendingAppSwitch();
+    destroySetupWindow();
+  };
   // Register before startup awaits so macOS dock clicks during probe/open are handled.
-  app.on("activate", () => {
-    if (desktop.setupWindow !== null && !desktop.setupWindow.isDestroyed()) {
-      desktop.setupWindow.show();
-      desktop.setupWindow.focus();
-      return;
-    }
-    if (desktop.mainWindow !== null && !desktop.mainWindow.isDestroyed()) {
-      clearTimeout(desktop.warmWindowTimer);
-      desktop.mainWindow.show();
-      desktop.mainWindow.focus();
-      return;
-    }
-    if (appOpener.busy()) return;
-    if (desktop.currentTargetUrl === null) showSetupWindow(desktop.setupError);
-    else
-      void appOpener.open(desktop.currentTargetUrl).then((opened) => {
-        if (opened) commitPendingAppSwitch();
-      });
-  });
-
+  deepLinks?.registerActivate();
   if (target.kind === "setup") {
     showSetupWindow();
   } else if (target.source === "saved" && desktop.currentSetup?.mode === "new") {
@@ -1026,10 +935,7 @@ app.whenReady().then(async () => {
     const managedStackReady =
       managedUrl !== null ? await desktop.localStack.matchesDesiredStack() : false;
     if (managedStackReady && managedUrl !== null) {
-      if (await appOpener.open(managedUrl)) {
-        commitPendingAppSwitch();
-        destroySetupWindow();
-      }
+      await openInitialServer(managedUrl);
     } else {
       // Missing, stale, foreign, or owned by another process: reconcile the
       // app-managed stack before any API or computer traffic is allowed.
@@ -1039,10 +945,9 @@ app.whenReady().then(async () => {
   } else if (target.source !== "env") {
     const reachability = await probeServer(target.url, undefined, desktop.currentSetup?.headers);
     if (reachability.ok) {
-      if (await appOpener.open(target.url)) {
-        commitPendingAppSwitch();
-        destroySetupWindow();
-      }
+      // A stack an earlier session left running is taken back when it answers at the saved address.
+      if (target.source === "saved") await desktop.localStack.servesAddress(target.url);
+      await openInitialServer(target.url);
     } else {
       // An unreachable first-launch Cloud lands in setup, where the other servers are.
       showSetupWindow(
@@ -1054,11 +959,10 @@ app.whenReady().then(async () => {
       );
     }
   } else {
-    if (await appOpener.open(target.url)) {
-      commitPendingAppSwitch();
-      destroySetupWindow();
-    }
+    await openInitialServer(target.url);
   }
+  deepLinks?.finishStartup();
+  tray.startTray();
 });
 app.on("window-all-closed", () => {
   // A hidden session probe (defaultSessionHasOriginData) can be the only window
@@ -1071,17 +975,25 @@ app.on("quit", (_event, exitCode) => {
 });
 app.on("before-quit", (event) => {
   desktop.quitting = true;
-  // Server processes this app runs itself stop with it; quit again once they have.
-  if (desktop.localStack instanceof NativeStackController && desktop.localStack.hasProcesses()) {
+  // A stop from a server switch must settle before the updater can take over the quit.
+  const waiting =
+    pendingAppAppearanceSave() ??
+    leftBehindStopSettled() ??
+    desktop.desktopUpdater?.installBeforeQuit() ??
+    (desktop.localStack instanceof NativeStackController
+      ? desktop.localStack.stopBeforeQuit()
+      : null);
+  if (waiting) {
     event.preventDefault();
-    void desktop.localStack.stop().finally(() => app.quit());
+    for (const window of BrowserWindow.getAllWindows()) window.hide();
+    void waiting.then(() => app.quit());
     return;
   }
   clearTimeout(desktop.warmWindowTimer);
   // Containers keep running; only an in-flight pull/up is cut short.
   desktop.hostComputer?.activate(false);
   void desktop.hostComputer?.close();
-  desktop.userDevices?.close();
+  windowDevices?.close();
   void hostScreen?.close();
   desktop.localStack?.abort();
 });

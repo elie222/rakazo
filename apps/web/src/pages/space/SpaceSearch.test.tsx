@@ -2,15 +2,10 @@
 
 import type { SearchHit } from "@rakazo/contracts";
 import { ContextMenuContent, ContextMenuItem } from "@rakazo/ui-web";
-import type { ReactNode } from "react";
 import { act, useState } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-
-vi.mock("@lingui/react/macro", () => ({
-  Trans: ({ children }: { children: ReactNode }) => children,
-}));
 
 import type { ChatMenuTarget } from "../shell/chat/chat-context-menu";
 import { useSidebarSearch } from "../shell/sidebar/use-sidebar-search";
@@ -63,6 +58,33 @@ it("renders every file sent in one message without duplicate-key errors", async 
   expect(error).not.toHaveBeenCalled();
   expect(container.querySelectorAll("button")).toHaveLength(2);
   expect(container.querySelector("button")?.textContent).toContain("File");
+});
+
+it("shows a message snippet as plain text, without markdown or data: URIs", async () => {
+  const hit: SearchHit = {
+    kind: "message",
+    botId: "bot-1",
+    botName: "Scout",
+    title: "Scout",
+    snippet:
+      "The **plan** is in [the doc](https://example.com) ![chart](data:image/png;base64,AAAA)",
+    messageId: "message-1",
+    seq: 4,
+  };
+  await act(async () =>
+    root.render(
+      <SpaceSearchResults
+        hits={[hit]}
+        loading={false}
+        error={null}
+        onRetry={() => {}}
+        onSelect={() => {}}
+      />,
+    ),
+  );
+  const text = container.querySelector("button")?.textContent ?? "";
+  expect(text).toContain("The plan is in the doc");
+  expect(text).not.toMatch(/\*\*|\]\(|data:/);
 });
 
 it("opens the chat menu on bot and group results only, for chats in the roster", async () => {
@@ -202,4 +224,24 @@ it("says the search failed instead of no results, ignoring superseded and cleare
   await act(async () => pending[5]!.reject(new Error("Search is unavailable right now")));
   expect(container.querySelector('[role="alert"]')).toBeNull();
   expect(query).toHaveBeenCalledTimes(6);
+});
+
+it("announces a running search and an empty result through one polite status region", async () => {
+  const results = (loading: boolean) => (
+    <SpaceSearchResults
+      hits={[]}
+      loading={loading}
+      error={null}
+      onRetry={() => {}}
+      onSelect={() => {}}
+    />
+  );
+  await act(async () => root.render(results(true)));
+  const status = container.querySelector('[role="status"]');
+  expect(status?.textContent).toBe("Searching…");
+
+  await act(async () => root.render(results(false)));
+  // The same region changes its text, so screen readers announce the update.
+  expect(container.querySelector('[role="status"]')).toBe(status);
+  expect(status?.textContent).toBe("No results");
 });

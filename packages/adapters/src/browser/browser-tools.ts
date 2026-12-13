@@ -10,6 +10,7 @@ import { MAX_BROWSER_UPLOAD_FILES } from "@rakazo/adapter-kit";
 import type { PurchaseCardField } from "@rakazo/contracts";
 import { PURCHASE_CARD_FIELDS } from "@rakazo/contracts";
 import { getLogger } from "@rakazo/logging";
+import { internalAgentToolResult } from "../approvals/approval-effect.js";
 import { redactConnectorPayload } from "../integrations/connector-safety.js";
 import type { PurchaseApproval } from "../payments/purchase-gate.js";
 import { MAX_ACTIONS_PER_CALL } from "../runs/turn/tool-loop.js";
@@ -320,12 +321,7 @@ export async function browserActFromTool(
       }
     }
     const approved = options.approvedPurchase;
-    // A card for a page that could not be checked names no click: it covers each one, and the page
-    // browser still refuses any click it then finds buying on a known site.
-    const approvedSteps =
-      approved && !approved.site && !approved.steps.length
-        ? actions.flatMap((step, index) => (step.kind === "click" ? [index] : []))
-        : (approved?.steps ?? []);
+    const approvedSteps = approved?.steps ?? [];
     for (const index of approvedSteps) {
       const step = actions[index];
       if (step?.kind === "click" && approved) {
@@ -524,7 +520,11 @@ export function browserResultForModel<T>(result: T): T | AgentToolExecutionResul
   if (!Array.isArray(elements) || typeof view.tree !== "string") return result;
   const text = JSON.stringify(view);
   if (text.length > TOOL_RESULT_TEXT_LIMIT) return result;
-  return { kind: "agent_tool_result", content: [{ type: "text", text }], details: result };
+  return internalAgentToolResult({
+    kind: "agent_tool_result",
+    content: [{ type: "text", text }],
+    details: result,
+  });
 }
 
 function withBotPaths<T extends { downloads?: BrowserDownload[] }>(

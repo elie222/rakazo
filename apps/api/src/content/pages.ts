@@ -1,31 +1,76 @@
 import { createHash, randomBytes } from "node:crypto";
-import type { SecretStore } from "@rakazo/adapter-kit";
+import type { AdapterContext, ArtifactStore, SecretStore } from "@rakazo/adapter-kit";
 import { forgetPageShareSecrets } from "@rakazo/adapters";
-import type { Actor, PageDetail, PageSummary, PageVisibility, SharedPage } from "@rakazo/contracts";
-import { pageShareTokenFromSlug, pageShareUrl } from "@rakazo/contracts";
+import type {
+  Actor,
+  PageDetail,
+  PageImageSource,
+  PageSummary,
+  PageVisibility,
+  SharedPage,
+} from "@rakazo/contracts";
+import {
+  knownPageAbilities,
+  PageIconColorSchema,
+  pagePrintUrl,
+  pageReviewPath,
+  pageShareTokenFromSlug,
+  pageShareUrl,
+  pageWebAppUrl,
+} from "@rakazo/contracts";
 import { ClientError, escapeSearchWildcards } from "@rakazo/core";
-import type { PageShareSecret, Prisma, PrismaClient } from "@rakazo/db";
-import { IsolationError, isRecordNotFound, runAsSystem } from "@rakazo/db";
+import type {
+  PageShareSecret,
+  Prisma,
+  PrismaClient,
+  StoredPageImage,
+  ThreadEvents,
+} from "@rakazo/db";
+import {
+  cancelPageGrantRequests,
+  findPageVersionImage,
+  IsolationError,
+  isRecordNotFound,
+  lockPage,
+  pageImageSource,
+  pageImageStorageKeys,
+  pageVersionImages,
+  readPageState,
+  runAsSystem,
+  signalPage,
+  signalPageUsers,
+} from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
+import { MAX_SIDEBAR_PINS, SidebarPinLimitError } from "./sidebar-pins.js";
 
 const PAGE_SHARE_SECRET_KIND = "page_share";
 const DEFAULT_LIST_LIMIT = 30;
 
-type PageDeps = { prisma: PrismaClient; secrets: SecretStore; webOrigin: string };
+type PageDeps = {
+  prisma: PrismaClient;
+  secrets: SecretStore;
+  artifacts: ArtifactStore;
+  webOrigin: string;
+  events?: ThreadEvents;
+};
 
-const summarySelect = {
-  id: true,
-  title: true,
-  botId: true,
-  groupId: true,
-  visibility: true,
-  currentVersion: true,
-  pinnedAt: true,
-  createdAt: true,
-  updatedAt: true,
-} satisfies Prisma.PageSelect;
+function summarySelect(userId: string) {
+  return {
+    id: true,
+    title: true,
+    botId: true,
+    groupId: true,
+    visibility: true,
+    currentVersion: true,
+    icon: true,
+    iconColor: true,
+    createdAt: true,
+    updatedAt: true,
+    sidebarPins: { where: { userId }, select: { id: true } },
+  } satisfies Prisma.PageSelect;
+}
 
-type SummaryRow = Prisma.PageGetPayload<{ select: typeof summarySelect }>;
+type SummaryRow = Prisma.PageGetPayload<{ select: ReturnType<typeof summarySelect> }>;
 
 function pageSummary(row: SummaryRow): PageSummary {
   return {
@@ -33,9 +78,12 @@ function pageSummary(row: SummaryRow): PageSummary {
     title: row.title,
     botId: row.botId,
     groupId: row.groupId,
-    visibility: row.visibility === "link" ? "link" : "private",
+    visibility:
+      row.visibility === "link" || row.visibility === "people" ? row.visibility : "private",
     currentVersion: row.currentVersion,
-    pinned: row.pinnedAt !== null,
+    pinned: row.sidebarPins.length > 0,
+    icon: row.icon,
+    iconColor: PageIconColorSchema.safeParse(row.iconColor).data ?? null,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
@@ -60,10 +108,19 @@ async function stillThere<T>(write: Promise<T>): Promise<T> {
 async function requirePage(prisma: PrismaClient, actor: Actor, pageId: string) {
   const row = await prisma.page.findFirst({
     where: { id: pageId, spaceId: actor.spaceId, userId: actor.userId },
-    select: { ...summarySelect, shareSecretId: true },
+    select: { ...summarySelect(actor.userId), shareSecretId: true },
   });
   if (!row) throw new IsolationError();
   return row;
+}
+
+/** Title, icon and color of the actor's own page, without its code. */
+export async function getPageSummary(
+  prisma: PrismaClient,
+  actor: Actor,
+  pageId: string,
+): Promise<PageSummary> {
+  return pageSummary(await requirePage(prisma, actor, pageId));
 }
 
 export class PageListCursorError extends ClientError {
@@ -72,76 +129,121 @@ export class PageListCursorError extends ClientError {
   }
 }
 
-type ListCursor = { pinnedAt: string | null; updatedAt: string; id: string };
+/** A cursor in the pinned section carries the pin it stopped at; otherwise the last unpinned page. */
+type PinCursor = { position: number; createdAt: string; id: string };
+type ListCursor = { pin?: PinCursor; updatedAt: string; id: string };
 
-function encodeCursor(row: SummaryRow): string {
-  const cursor: ListCursor = {
-    pinnedAt: row.pinnedAt?.toISOString() ?? null,
+function encodeCursor(row: SummaryRow, pin: PinCursor | undefined): string {
+  const cursor = {
+    // compat-shim(after v0.28.0): v0.28.0 reads a null pinnedAt as a cursor past the pinned pages.
+    ...(pin ? { pin } : { pinnedAt: null }),
     updatedAt: row.updatedAt.toISOString(),
     id: row.id,
   };
   return Buffer.from(JSON.stringify(cursor)).toString("base64url");
 }
 
+function validId(value: unknown): value is string {
+  return typeof value === "string" && !value.includes("\u0000");
+}
+
 function decodeCursor(value: string): ListCursor {
   try {
-    const parsed = JSON.parse(Buffer.from(value, "base64url").toString("utf8")) as ListCursor;
+    const parsed = JSON.parse(Buffer.from(value, "base64url").toString("utf8")) as ListCursor & {
+      pinnedAt?: unknown;
+    };
+    const pin = parsed.pin;
     const valid =
-      typeof parsed.id === "string" &&
+      // compat-shim(after v0.28.0): a v0.28.0 cursor inside the pinned section has no pin to resume from.
+      (parsed.pinnedAt === undefined || parsed.pinnedAt === null) &&
+      validId(parsed.id) &&
       !Number.isNaN(Date.parse(parsed.updatedAt)) &&
-      (parsed.pinnedAt === null || !Number.isNaN(Date.parse(parsed.pinnedAt)));
-    if (valid) return parsed;
+      (pin === undefined ||
+        (Number.isFinite(pin.position) &&
+          !Number.isNaN(Date.parse(pin.createdAt)) &&
+          validId(pin.id)));
+    if (valid) return { ...(pin ? { pin } : {}), updatedAt: parsed.updatedAt, id: parsed.id };
   } catch {}
   throw new PageListCursorError();
 }
 
-/** Rows after the cursor in (pinned first by pin time, then newest update, then id) order. */
-function afterCursor(cursor: ListCursor): Prisma.PageWhereInput {
-  const updatedAt = new Date(cursor.updatedAt);
-  const sameUpdate: Prisma.PageWhereInput = {
-    OR: [{ updatedAt: { lt: updatedAt } }, { updatedAt, id: { lt: cursor.id } }],
-  };
-  if (cursor.pinnedAt === null) return { pinnedAt: null, ...sameUpdate };
-  const pinnedAt = new Date(cursor.pinnedAt);
-  return {
-    OR: [{ pinnedAt: null }, { pinnedAt: { lt: pinnedAt } }, { pinnedAt, ...sameUpdate }],
-  };
+/** Pins after the cursor in sidebar order: position, then pin time, then id. */
+function afterPin(pin: PinCursor): Prisma.SidebarPinWhereInput[] {
+  const createdAt = new Date(pin.createdAt);
+  return [
+    { position: { gt: pin.position } },
+    { position: pin.position, createdAt: { gt: createdAt } },
+    { position: pin.position, createdAt, id: { gt: pin.id } },
+  ];
 }
 
+/** Pinned pages first in sidebar order, then the rest by newest update, then id. */
 export async function listPages(
   prisma: PrismaClient,
   actor: Actor,
   input: { botId?: string; groupId?: string; cursor?: string; limit?: number; query?: string },
 ) {
   const limit = input.limit ?? DEFAULT_LIST_LIMIT;
+  const cursor = input.cursor ? decodeCursor(input.cursor) : undefined;
+  // Postgres stores no NUL byte in text, so a title filter containing one matches no page.
+  if (input.query?.includes("\u0000")) return { items: [], nextCursor: null };
+  const select = summarySelect(actor.userId);
   const where: Prisma.PageWhereInput = {
     spaceId: actor.spaceId,
     userId: actor.userId,
     ...(input.groupId ? { groupId: input.groupId } : {}),
     ...(input.botId ? { botId: input.botId, ...(input.groupId ? {} : { groupId: null }) } : {}),
-    ...(input.cursor ? { AND: [afterCursor(decodeCursor(input.cursor))] } : {}),
     ...(input.query
       ? { title: { contains: escapeSearchWildcards(input.query), mode: "insensitive" } }
       : {}),
   };
-  const rows = await prisma.page.findMany({
-    where,
-    select: summarySelect,
-    orderBy: [{ pinnedAt: { sort: "desc", nulls: "last" } }, { updatedAt: "desc" }, { id: "desc" }],
-    take: limit + 1,
-  });
+  const rows: Array<{ page: SummaryRow; pin?: PinCursor }> = [];
+  if (!cursor || cursor.pin) {
+    const pins = await prisma.sidebarPin.findMany({
+      where: {
+        spaceId: actor.spaceId,
+        userId: actor.userId,
+        page: where,
+        ...(cursor?.pin ? { OR: afterPin(cursor.pin) } : {}),
+      },
+      select: { id: true, position: true, createdAt: true, page: { select } },
+      orderBy: [{ position: "asc" }, { createdAt: "asc" }, { id: "asc" }],
+      take: limit + 1,
+    });
+    for (const { id, position, createdAt, page } of pins)
+      if (page) rows.push({ page, pin: { position, createdAt: createdAt.toISOString(), id } });
+  }
+  if (rows.length <= limit) {
+    const after = cursor && !cursor.pin ? new Date(cursor.updatedAt) : undefined;
+    const unpinned = await prisma.page.findMany({
+      where: {
+        ...where,
+        sidebarPins: { none: { userId: actor.userId } },
+        // A page unpinned since the pinned read is already listed above.
+        ...(rows.length ? { id: { notIn: rows.map((row) => row.page.id) } } : {}),
+        ...(cursor && after
+          ? { OR: [{ updatedAt: { lt: after } }, { updatedAt: after, id: { lt: cursor.id } }] }
+          : {}),
+      },
+      select,
+      orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
+      take: limit + 1 - rows.length,
+    });
+    for (const page of unpinned) rows.push({ page });
+  }
   const page = rows.slice(0, limit);
   const last = page.at(-1);
   return {
-    items: page.map(pageSummary),
-    nextCursor: rows.length > limit && last ? encodeCursor(last) : null,
+    items: page.map((row) => pageSummary(row.page)),
+    nextCursor: rows.length > limit && last ? encodeCursor(last.page, last.pin) : null,
   };
 }
 
 async function shareUrlFor(
   deps: PageDeps,
-  row: { title: string; visibility: string; shareSecretId: string | null },
+  row: { id: string; title: string; visibility: string; shareSecretId: string | null },
 ): Promise<string | null> {
+  if (row.visibility === "people") return new URL(pageReviewPath(row.id), deps.webOrigin).href;
   if (row.visibility !== "link" || !row.shareSecretId) return null;
   const secret = await deps.prisma.secret.findUnique({
     where: { id: row.shareSecretId },
@@ -159,21 +261,29 @@ export async function getPage(
 ): Promise<PageDetail> {
   const row = await requirePage(deps.prisma, actor, input.pageId);
   const version = input.version ?? row.currentVersion;
-  const [stored, owner] = await Promise.all([
+  const latest = version === row.currentVersion;
+  const [stored, owner, readerState] = await Promise.all([
     deps.prisma.pageVersion.findUnique({
       where: { pageId_version: { pageId: row.id, version } },
-      select: { code: true },
+      select: { id: true, code: true, images: true, abilities: true },
     }),
     deps.prisma.user.findUnique({
       where: { id: actor.userId },
       select: { name: true, image: true },
     }),
+    latest
+      ? runAsSystem("read the owner's saved page values", () =>
+          readPageState(deps.prisma, row.id, actor.userId),
+        )
+      : undefined,
   ]);
   if (!stored) throw new IsolationError();
   return {
     ...pageSummary(row),
     version,
     code: stored.code,
+    images: pageVersionImages(stored),
+    abilities: knownPageAbilities(stored.abilities),
     owner: { name: owner?.name ?? "", image: owner?.image ?? null },
     // Cards skip the secret store; a token it cannot read hides only the link.
     shareUrl: input.link
@@ -182,6 +292,13 @@ export async function getPage(
           return null;
         })
       : null,
+    ...(input.link
+      ? {
+          printUrl: new URL(pagePrintUrl(row.id, actor.spaceId), deps.webOrigin).href,
+          appUrl: new URL(pageWebAppUrl(row.id, actor.spaceId), deps.webOrigin).href,
+        }
+      : {}),
+    ...(readerState ? { readerState } : {}),
   };
 }
 
@@ -190,31 +307,79 @@ export async function renamePage(
   actor: Actor,
   pageId: string,
   title: string,
+  events?: ThreadEvents,
 ) {
   await requirePage(prisma, actor, pageId);
-  return pageSummary(
+  const renamed = pageSummary(
     await stillThere(
       prisma.page.update({
         where: { id: pageId },
         data: { title, updatedAt: new Date() },
-        select: summarySelect,
+        select: summarySelect(actor.userId),
       }),
     ),
   );
+  if (events) await signalPage(prisma, events, pageId);
+  return renamed;
 }
 
-export async function pinPage(prisma: PrismaClient, actor: Actor, pageId: string, pinned: boolean) {
-  const row = await requirePage(prisma, actor, pageId);
-  if ((row.pinnedAt !== null) === pinned) return pageSummary(row);
-  return pageSummary(
-    await stillThere(
-      prisma.page.update({
+export async function pinPage(
+  prisma: PrismaClient,
+  actor: Actor,
+  pageId: string,
+  pinned: boolean,
+  events?: ThreadEvents,
+) {
+  await requirePage(prisma, actor, pageId);
+  const { page, pinsChanged } = await stillThere(
+    prisma.$transaction(async (tx) => {
+      // Lock the page before its pins, in the same order as pinSidebarPage, so overlapping pins wait.
+      await tx.$queryRaw`SELECT "id" FROM "pages" WHERE "id" = ${pageId} FOR UPDATE`;
+      const current = await tx.page.findUniqueOrThrow({
         where: { id: pageId },
+        select: summarySelect(actor.userId),
+      });
+      let changed = false;
+      if (pinned && current.sidebarPins.length === 0) {
+        const count = await tx.sidebarPin.count({
+          where: { spaceId: actor.spaceId, userId: actor.userId },
+        });
+        if (count >= MAX_SIDEBAR_PINS) {
+          throw new SidebarPinLimitError();
+        }
+        const last = await tx.sidebarPin.findFirst({
+          where: { spaceId: actor.spaceId, userId: actor.userId },
+          orderBy: { position: "desc" },
+          select: { position: true },
+        });
+        await tx.sidebarPin.create({
+          data: {
+            spaceId: actor.spaceId,
+            userId: actor.userId,
+            pageId,
+            position: (last?.position ?? 0) + 1024,
+          },
+        });
+        changed = true;
+      } else if (!pinned) {
+        const deleted = await tx.sidebarPin.deleteMany({
+          where: { spaceId: actor.spaceId, userId: actor.userId, pageId },
+        });
+        changed = deleted.count > 0;
+      }
+      // compat-shim(after v0.28.0): v0.28.0 reads pinned pages from Page.pinnedAt.
+      const repaired = await tx.page.updateMany({
+        where: { id: pageId, pinnedAt: pinned ? null : { not: null } },
         data: { pinnedAt: pinned ? new Date() : null },
-        select: summarySelect,
-      }),
-    ),
+      });
+      return { page: current, pinsChanged: changed || repaired.count > 0 };
+    }),
   );
+  if (events && pinsChanged) {
+    await signalPage(prisma, events, pageId);
+    await events.publishSpaceChange?.(actor.spaceId, "pins");
+  }
+  return { ...pageSummary(page), pinned };
 }
 
 export class PageShareConflictError extends ClientError {
@@ -238,39 +403,57 @@ async function swapPageShare(
     secret: { id: string; data: Prisma.SecretUncheckedCreateInput };
     unreadable: string | null;
   } | null,
-): Promise<{ kept: boolean; replaced: PageShareSecret | null }> {
+  scope: { spaceId: string; userId: string },
+  visibility: PageVisibility,
+): Promise<{ kept: boolean; replaced: PageShareSecret | null; revoked: (string | null)[] }> {
   for (let attempt = 0; ; attempt++) {
-    const outcome = await prisma
-      .$transaction(async (tx) => {
+    const outcome = await runAsSystem("change sharing on an owned page", () =>
+      prisma.$transaction(async (tx) => {
         const current = await tx.page.findUnique({
-          where: { id: pageId },
-          select: { shareSecretId: true },
+          where: { id: pageId, spaceId: scope.spaceId, userId: scope.userId },
+          select: { shareSecretId: true, visibility: true },
         });
         if (!current) throw new IsolationError();
         if (next && current.shareSecretId && current.shareSecretId !== next.unreadable) {
-          return { kept: true, replaced: null };
+          return { kept: true, replaced: null, revoked: [] };
         }
         if (next) await tx.secret.create({ data: next.secret.data });
         const moved = await tx.page.updateMany({
-          where: { id: pageId, shareSecretId: current.shareSecretId },
+          where: {
+            id: pageId,
+            shareSecretId: current.shareSecretId,
+            visibility: current.visibility,
+          },
           data: next
             ? { visibility: "link", shareTokenHash: next.tokenHash, shareSecretId: next.secret.id }
-            : { visibility: "private", shareTokenHash: null, shareSecretId: null },
+            : { visibility, shareTokenHash: null, shareSecretId: null },
         });
         // Rolling back drops the new secret with the failed swap.
         if (moved.count === 0) throw new PageShareConflictError();
-        if (!current.shareSecretId) return { kept: false, replaced: null };
+        const revoked =
+          current.visibility === "people" && visibility !== "people"
+            ? await tx.pageGrant.findMany({ where: { pageId }, select: { id: true, userId: true } })
+            : [];
+        if (revoked.length) {
+          await cancelPageGrantRequests(
+            tx,
+            revoked.map(({ id }) => id),
+          );
+          await tx.pageGrant.deleteMany({ where: { pageId } });
+        }
+        const userIds = revoked.map(({ userId }) => userId);
+        if (!current.shareSecretId) return { kept: false, replaced: null, revoked: userIds };
         const replaced = await tx.secret.findUnique({
           where: { id: current.shareSecretId },
           select: { id: true, ciphertext: true },
         });
         await tx.secret.deleteMany({ where: { id: current.shareSecretId } });
-        return { kept: false, replaced };
-      })
-      .catch((error: unknown) => {
-        if (error instanceof PageShareConflictError && attempt === 0) return null;
-        throw error;
-      });
+        return { kept: false, replaced, revoked: userIds };
+      }),
+    ).catch((error: unknown) => {
+      if (error instanceof PageShareConflictError && attempt === 0) return null;
+      throw error;
+    });
     if (outcome) return outcome;
   }
 }
@@ -287,17 +470,31 @@ export async function setPageVisibility(
   signal: AbortSignal,
 ): Promise<{ visibility: PageVisibility; shareUrl: string | null }> {
   const row = await requirePage(deps.prisma, actor, input.pageId);
-  if (input.visibility === "private") {
-    const { replaced } = await swapPageShare(deps.prisma, row.id, null);
+  if (input.visibility !== "link") {
+    const { replaced, revoked } = await swapPageShare(
+      deps.prisma,
+      row.id,
+      null,
+      actor,
+      input.visibility,
+    );
     if (replaced) await forgetPageShareSecrets(deps.secrets, [replaced]);
-    return { visibility: "private", shareUrl: null };
+    if (deps.events) await signalPageUsers(deps.events, [actor.userId, ...revoked]);
+    return {
+      visibility: input.visibility,
+      shareUrl:
+        input.visibility === "people" ? new URL(pageReviewPath(row.id), deps.webOrigin).href : null,
+    };
   }
   let unreadable: string | null = null;
-  const existing = await shareUrlFor(deps, row).catch((error: unknown) => {
-    getLogger().error("page link token load", error);
-    unreadable = row.shareSecretId;
-    return null;
-  });
+  const existing =
+    row.visibility === "link"
+      ? await shareUrlFor(deps, row).catch((error: unknown) => {
+          getLogger().error("page link token load", error);
+          unreadable = row.shareSecretId;
+          return null;
+        })
+      : null;
   if (existing) return { visibility: "link", shareUrl: existing };
   const token = randomBytes(32).toString("base64url");
   const stored = await deps.secrets.put(token, {
@@ -309,20 +506,26 @@ export async function setPageVisibility(
   });
   let swapped: Awaited<ReturnType<typeof swapPageShare>>;
   try {
-    swapped = await swapPageShare(deps.prisma, row.id, {
-      tokenHash: hashPageShareToken(token),
-      secret: {
-        id: stored.id,
-        data: {
+    swapped = await swapPageShare(
+      deps.prisma,
+      row.id,
+      {
+        tokenHash: hashPageShareToken(token),
+        secret: {
           id: stored.id,
-          userId: actor.userId,
-          spaceId: actor.spaceId,
-          kind: PAGE_SHARE_SECRET_KIND,
-          ciphertext: stored.ciphertext,
+          data: {
+            id: stored.id,
+            userId: actor.userId,
+            spaceId: actor.spaceId,
+            kind: PAGE_SHARE_SECRET_KIND,
+            ciphertext: stored.ciphertext,
+          },
         },
+        unreadable,
       },
-      unreadable,
-    });
+      actor,
+      "link",
+    );
   } catch (error) {
     await forgetPageShareSecrets(deps.secrets, [stored]);
     throw error;
@@ -330,38 +533,53 @@ export async function setPageVisibility(
   if (swapped.kept) {
     // Another turn-on won while this one sealed its token: both callers get the winner's link.
     await forgetPageShareSecrets(deps.secrets, [stored]);
-    const winner = await shareUrlFor(deps, await requirePage(deps.prisma, actor, row.id));
+    const latest = await requirePage(deps.prisma, actor, row.id);
+    const winner = latest.visibility === "link" ? await shareUrlFor(deps, latest) : null;
     if (winner) return { visibility: "link", shareUrl: winner };
     throw new PageShareConflictError();
   }
   if (swapped.replaced) await forgetPageShareSecrets(deps.secrets, [swapped.replaced]);
+  if (deps.events) await signalPageUsers(deps.events, [actor.userId, ...swapped.revoked]);
   return { visibility: "link", shareUrl: pageShareUrl(deps.webOrigin, row.title, token) };
 }
 
 export async function removePage(deps: PageDeps, actor: Actor, pageId: string) {
   const row = await requirePage(deps.prisma, actor, pageId);
-  const removed = await deps.prisma.$transaction(async (tx) => {
-    // The deleted row's link, not the one read before: a share may have swapped it since.
-    const deleted = await stillThere(
-      tx.page.delete({ where: { id: row.id }, select: { shareSecretId: true } }),
-    );
-    if (!deleted.shareSecretId) return null;
-    const secret = await tx.secret.findUnique({
-      where: { id: deleted.shareSecretId },
-      select: { id: true, ciphertext: true },
-    });
-    await tx.secret.deleteMany({ where: { id: deleted.shareSecretId } });
-    return secret;
-  });
+  const { removed, reviewers, imageKeys } = await runAsSystem(
+    "remove an owned page and notify its reviewers",
+    () =>
+      deps.prisma.$transaction(async (tx) => {
+        if (deps.events) await lockPage(tx, pageId);
+        const reviewers = deps.events
+          ? (await tx.pageGrant.findMany({ where: { pageId }, select: { userId: true } })).map(
+              ({ userId }) => userId,
+            )
+          : [];
+        const imageKeys = await pageImageStorageKeys(tx, { id: row.id });
+        // The deleted row's link, not the one read before: a share may have swapped it since.
+        const deleted = await stillThere(
+          tx.page.delete({
+            where: { id: row.id, userId: actor.userId, spaceId: actor.spaceId },
+            select: { shareSecretId: true },
+          }),
+        );
+        if (!deleted.shareSecretId) return { removed: null, reviewers, imageKeys };
+        const secret = await tx.secret.findUnique({
+          where: { id: deleted.shareSecretId },
+          select: { id: true, ciphertext: true },
+        });
+        await tx.secret.deleteMany({ where: { id: deleted.shareSecretId } });
+        return { removed: secret, reviewers, imageKeys };
+      }),
+  );
+  await removePageImageFiles(deps.artifacts, actor, imageKeys);
+  if (deps.events) await signalPageUsers(deps.events, [actor.userId, ...reviewers]);
   if (removed) await forgetPageShareSecrets(deps.secrets, [removed]);
   return { ok: true as const };
 }
 
 /** The current version of a page shared by link, or null for any token that does not open one. */
-export async function readSharedPage(
-  prisma: PrismaClient,
-  token: string,
-): Promise<SharedPage | null> {
+async function sharedPageVersion(prisma: PrismaClient, token: string) {
   if (pageShareTokenFromSlug(token) !== token) return null;
   const page = await runAsSystem("page share link", () =>
     prisma.page.findUnique({
@@ -372,6 +590,8 @@ export async function readSharedPage(
         currentVersion: true,
         updatedAt: true,
         id: true,
+        userId: true,
+        spaceId: true,
         shareSecretId: true,
       },
     }),
@@ -381,14 +601,77 @@ export async function readSharedPage(
   const version = await runAsSystem("page share link", () =>
     prisma.pageVersion.findUnique({
       where: { pageId_version: { pageId: page.id, version: page.currentVersion } },
-      select: { code: true },
+      select: { id: true, pageId: true, code: true, images: true },
     }),
   );
-  if (!version) return null;
+  return version ? { page, version } : null;
+}
+
+export async function readSharedPage(
+  prisma: PrismaClient,
+  token: string,
+): Promise<SharedPage | null> {
+  const shared = await sharedPageVersion(prisma, token);
+  if (!shared) return null;
+  const { page, version } = shared;
   return {
     title: page.title,
     code: version.code,
+    images: pageVersionImages(version),
     version: page.currentVersion,
     updatedAt: page.updatedAt.toISOString(),
   };
+}
+
+export async function readSharedPageImage(
+  deps: { prisma: PrismaClient; artifacts: ArtifactStore },
+  token: string,
+  imageId: string,
+): Promise<PageImageSource | null> {
+  const shared = await sharedPageVersion(deps.prisma, token);
+  if (!shared) return null;
+  const image = await runAsSystem("page share link image", () =>
+    findPageVersionImage(deps.prisma, shared.version, imageId),
+  );
+  return image && readPageImage(deps.artifacts, shared.page, image);
+}
+
+function pageImageContext(
+  owner: Pick<Actor, "spaceId" | "userId">,
+  operationId: string,
+): AdapterContext {
+  const { spaceId, userId } = owner;
+  return {
+    operationId,
+    traceId: operationId,
+    spaceId,
+    userId,
+    signal: new AbortController().signal,
+  };
+}
+
+/** A stored page picture as the viewer embeds it, read from the page's own Space. */
+export async function readPageImage(
+  artifacts: ArtifactStore,
+  reader: { userId: string },
+  image: StoredPageImage,
+): Promise<PageImageSource> {
+  const context = pageImageContext(
+    { spaceId: image.spaceId, userId: reader.userId },
+    "page-image-read",
+  );
+  return pageImageSource(image, await artifacts.get(image.storageKey, context));
+}
+
+/** Removes deleted pages' pictures once the deletion commits; the rows are gone, so failures only log. */
+async function removePageImageFiles(
+  artifacts: ArtifactStore,
+  actor: Pick<Actor, "spaceId" | "userId">,
+  storageKeys: string[],
+) {
+  const context = pageImageContext(actor, "page-image-delete");
+  for (const result of await Promise.allSettled(
+    storageKeys.map((storageKey) => artifacts.remove(storageKey, context)),
+  ))
+    if (result.status === "rejected") getLogger().error("page picture cleanup", result.reason);
 }

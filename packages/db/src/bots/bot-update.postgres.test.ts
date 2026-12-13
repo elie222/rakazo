@@ -189,6 +189,53 @@ describePostgres("commitBotUpdate against a moving default avatar set (PostgreSQ
       }),
     }));
 
+  it("keeps a newer avatar when a stale editor saves a shape", async () => {
+    await runAsSystem("test fixture", () =>
+      prisma.bot.update({ where: { id: ids.botId }, data: { color: "#123456" } }),
+    );
+    await expect(
+      runAsTenant({ spaceId: ids.spaceId, userId: ids.userId }, () =>
+        commitBotUpdate({
+          prisma,
+          notify: async () => undefined,
+          spaceId: ids.spaceId,
+          threadId: ids.threadId,
+          botId: ids.botId,
+          emitBotUpdated: true,
+          expectedSettings: { color: "#654321" },
+          data: { color: "#654321::shape_1" },
+        }),
+      ),
+    ).rejects.toMatchObject({ code: "P2025" });
+    const saved = await runAsSystem("test fixture", () =>
+      prisma.bot.findUniqueOrThrow({ where: { id: ids.botId }, select: { color: true } }),
+    );
+    expect(saved.color).toBe("#123456");
+  });
+
+  it("changes the disabled tools only if the stored list is still current", async () => {
+    const updateTools = (expected: string[], next: string[]) =>
+      runAsTenant({ spaceId: ids.spaceId, userId: ids.userId }, () =>
+        commitBotUpdate({
+          prisma,
+          notify: async () => undefined,
+          spaceId: ids.spaceId,
+          threadId: ids.threadId,
+          botId: ids.botId,
+          emitBotUpdated: false,
+          expectedDisabledBuiltinTools: expected,
+          data: { disabledBuiltinTools: next },
+        }),
+      );
+
+    await updateTools([], ["web_fetch"]);
+    await expect(updateTools([], ["remember"])).rejects.toMatchObject({ code: "P2025" });
+    const bot = await runAsTenant({ spaceId: ids.spaceId, userId: ids.userId }, () =>
+      prisma.bot.findUniqueOrThrow({ where: { id: ids.botId } }),
+    );
+    expect(bot.disabledBuiltinTools).toEqual(["web_fetch"]);
+  });
+
   it("leaves the bot on the newest default when a newer save lands while the restyle waits on the thread lock", async () => {
     const ops = started();
     const holder = await barrierClient("thread lock barrier");

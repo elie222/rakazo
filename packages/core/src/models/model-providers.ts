@@ -1,6 +1,14 @@
-import type { Bot, ModelApiProtocol, ModelCatalogEntry, ModelSettings } from "@rakazo/contracts";
+import type {
+  Bot,
+  ModelApiProtocol,
+  ModelCatalogEntry,
+  ModelSettings,
+  SpacePolicy,
+  SpacePolicyView,
+} from "@rakazo/contracts";
 import {
   canonicalPiProviderId,
+  modelConnectionNames,
   normalizeOpenAiCompatibleBaseUrl,
   OPENAI_COMPATIBLE_PROVIDER_ID,
   selectCompatibleModelCredential,
@@ -70,9 +78,6 @@ export function clampCatalogThinkingLevel(
   return null;
 }
 
-/** The subscriptions a person can sign in with instead of pasting an API key, as they know them. */
-export const MODEL_SUBSCRIPTION_NAMES = ["ChatGPT", "Claude"] as const;
-
 export const POPULAR_MODEL_PROVIDER_IDS = [
   "openai-codex",
   "anthropic",
@@ -80,6 +85,24 @@ export const POPULAR_MODEL_PROVIDER_IDS = [
   "openrouter",
   "google",
 ] as const;
+
+/** A provider whose catalog entry offers both sign-in and a key appears once per way to connect. */
+export type ModelProviderAuth = "sign-in" | "key";
+
+/** Top providers shown first during onboarding across web, desktop, and mobile. */
+export const MAIN_MODEL_PROVIDER_OPTIONS: ReadonlyArray<{
+  provider: string;
+  auth?: ModelProviderAuth;
+  /** Explicit API label when shown beside a subscription option for the same vendor. */
+  apiLabel?: string;
+}> = [
+  { provider: "openai-codex" },
+  { provider: "anthropic", auth: "sign-in" },
+  { provider: "openai", apiLabel: "OpenAI API" },
+  { provider: "anthropic", auth: "key", apiLabel: "Anthropic API" },
+  { provider: "openrouter" },
+  { provider: "google" },
+];
 
 const DEFAULT_PROVIDER_COUNT = POPULAR_MODEL_PROVIDER_IDS.length;
 const POPULAR_MODEL_PROVIDER_IDS_LIST: readonly string[] = POPULAR_MODEL_PROVIDER_IDS;
@@ -139,6 +162,9 @@ const DEEPSEEK_DISPLAY_MODEL_IDS: Record<string, string> = {
 };
 
 export type ConnectedModelChoice = {
+  /** The one connection this row runs on, when its provider has several. */
+  credentialId?: string;
+  preserveModelOrder?: boolean;
   key: string;
   provider: string;
   modelId: string;
@@ -155,16 +181,25 @@ type CatalogModelRef = {
   id: string;
   label: string;
   providerName?: string;
+  subscriptionName?: string;
+  auth?: ModelCatalogEntry["auth"];
   placeholder?: boolean;
   images?: boolean;
+  /** The connections that serve the model, when not every connection of its provider does. */
+  credentialIds?: readonly string[];
 };
 
 type CredentialModelRef = {
+  preserveModelOrder?: boolean;
+  id?: string;
+  authKind?: string;
   provider: string;
   label: string;
   modelId?: string | null;
   enabledModelIds?: readonly string[] | null;
   modelSettings?: Readonly<Record<string, ModelSettings>>;
+  /** The enabled compatible models that read images, as the server runs them. */
+  visionModelIds?: readonly string[];
   isDefault?: boolean;
   preferenceRank?: number;
 };
@@ -184,16 +219,29 @@ function canonicalApiModelId(provider: string, modelId: string): string | undefi
   return canonical;
 }
 
-export function modelOptionKey(provider: string, modelId: string): string {
-  return `${canonicalPiProviderId(provider)}::${modelId}`;
+/**
+ * A model's picker key; with `credentialId`, the model on that one connection. The connection
+ * rides with the provider, which never holds "@", so any model id stays whole.
+ */
+export function modelOptionKey(
+  provider: string,
+  modelId: string,
+  credentialId?: string | null,
+): string {
+  const connection = credentialId ? `@${credentialId}` : "";
+  return `${canonicalPiProviderId(provider)}${connection}::${modelId}`;
 }
 
-export function parseModelOptionKey(key: string): { provider: string; modelId: string } | null {
+export function parseModelOptionKey(
+  key: string,
+): { provider: string; modelId: string; credentialId?: string } | null {
   const separator = key.indexOf("::");
   if (separator <= 0) return null;
+  const [provider = "", credentialId] = key.slice(0, separator).split("@");
   return {
-    provider: canonicalPiProviderId(key.slice(0, separator)),
+    provider: canonicalPiProviderId(provider),
     modelId: key.slice(separator + 2),
+    ...(credentialId ? { credentialId } : {}),
   };
 }
 
@@ -229,6 +277,7 @@ export function resolveSelectableModelId(
 
 function freeFormChoice(credential: CredentialModelRef, modelId: string): ConnectedModelChoice {
   return {
+    preserveModelOrder: credential.preserveModelOrder,
     key: modelOptionKey(credential.provider, modelId),
     provider: credential.provider,
     modelId,
@@ -238,10 +287,14 @@ function freeFormChoice(credential: CredentialModelRef, modelId: string): Connec
   };
 }
 
-function catalogChoices(providerModels: readonly CatalogModelRef[]): ConnectedModelChoice[] {
+function catalogChoices(
+  providerModels: readonly CatalogModelRef[],
+  preserveModelOrder?: boolean,
+): ConnectedModelChoice[] {
   return providerModels.map((entry) => {
     const modelId = resolveSelectableModelId(providerModels, entry.provider, entry.id);
     return {
+      ...(preserveModelOrder ? { preserveModelOrder: true } : {}),
       key: modelOptionKey(entry.provider, modelId),
       provider: entry.provider,
       modelId,
@@ -292,9 +345,10 @@ export function credentialForModel<C extends CredentialModelRef>(
 
 /**
  * The connection a model row runs on, in the order runs choose it: its pinned connection, else
- * one whose saved model is this one, else the most preferred connection for its provider.
+ * one whose saved model is this one, else the most preferred connection for its provider (falling
+ * back to an OpenAI-compatible connection that enables the model when the preferred one does not).
  */
-export function connectionForModelChoice<C extends CredentialModelRef & { id: string }>(
+export function connectionForModelChoice<C extends CredentialModelRef>(
   credentials: readonly C[],
   choice: {
     provider: string;
@@ -308,11 +362,24 @@ export function connectionForModelChoice<C extends CredentialModelRef & { id: st
   const provider = credentials.filter(
     (entry) => canonicalPiProviderId(entry.provider) === canonicalPiProviderId(choice.provider),
   );
+  const preferred = [...provider].sort(
+    (left, right) => (left.preferenceRank ?? Infinity) - (right.preferenceRank ?? Infinity),
+  );
+  const selected = preferred.find((entry) => entry.modelId === choice.modelId) ?? preferred[0];
+  if (!selected || canonicalPiProviderId(choice.provider) !== OPENAI_COMPATIBLE_PROVIDER_ID) {
+    return selected;
+  }
+  const refs = provider.map((credential) => ({
+    credential,
+    defaultModel: credential.modelId,
+    enabledModelIds: credential.enabledModelIds,
+  }));
   return (
-    provider.find((entry) => entry.modelId === choice.modelId) ??
-    [...provider].sort(
-      (left, right) => (left.preferenceRank ?? Infinity) - (right.preferenceRank ?? Infinity),
-    )[0]
+    selectCompatibleModelCredential(
+      refs.find((ref) => ref.credential === selected)!,
+      refs,
+      choice.modelId,
+    )?.credential ?? selected
   );
 }
 
@@ -325,19 +392,50 @@ export function connectionForModelChoice<C extends CredentialModelRef & { id: st
 export function connectedModelChoices(
   credentials: readonly CredentialModelRef[],
   catalog: readonly CatalogModelRef[],
+  options: {
+    /** Bots can pin a specific connection when a provider has several. */
+    byConnection?: boolean;
+    /** Routine pins require a connection even when the deployment offers the model. */
+    connectedOnly?: boolean;
+  } = {},
 ): ConnectedModelChoice[] {
   const choices: ConnectedModelChoice[] = [];
   const seen = new Set<string>();
+  const modelsByProvider = new Map<string, CatalogModelRef[]>();
+  for (const entry of catalog) {
+    if (entry.placeholder) continue;
+    const provider = canonicalPiProviderId(entry.provider);
+    const models = modelsByProvider.get(provider) ?? [];
+    models.push(entry);
+    modelsByProvider.set(provider, models);
+  }
+  const connectionCount = new Map<string, number>();
   for (const credential of credentials) {
-    const providerModels = catalog.filter(
+    const provider = canonicalPiProviderId(credential.provider);
+    connectionCount.set(provider, (connectionCount.get(provider) ?? 0) + 1);
+  }
+  // Several connections of one provider each list their models, so a pick names the connection.
+  const ownRows = (credential: CredentialModelRef) =>
+    options.byConnection === true &&
+    Boolean(credential.id) &&
+    credential.provider !== OPENAI_COMPATIBLE_PROVIDER_ID &&
+    (connectionCount.get(canonicalPiProviderId(credential.provider)) ?? 0) > 1;
+  for (const credential of credentials) {
+    const allProviderModels =
+      modelsByProvider.get(canonicalPiProviderId(credential.provider)) ?? [];
+    const providerModels = allProviderModels.filter(
       (entry) =>
-        canonicalPiProviderId(entry.provider) === canonicalPiProviderId(credential.provider) &&
-        !entry.placeholder,
+        !ownRows(credential) ||
+        !entry.credentialIds ||
+        entry.credentialIds.includes(credential.id!),
     );
     const raw = credential.modelId?.trim() ?? "";
-    const resolved = raw ? resolveSelectableModelId(providerModels, credential.provider, raw) : "";
-    const resolvedInCatalog = providerModels.some(
-      (entry) => resolveSelectableModelId(providerModels, entry.provider, entry.id) === resolved,
+    const resolved = raw
+      ? resolveSelectableModelId(allProviderModels, credential.provider, raw)
+      : "";
+    // A catalog model another connection serves is not this connection's own free-form model.
+    const resolvedInCatalog = allProviderModels.some(
+      (entry) => resolveSelectableModelId(allProviderModels, entry.provider, entry.id) === resolved,
     );
     const enabled = (credential.enabledModelIds ?? []).map((id) => id.trim()).filter(Boolean);
     const next: ConnectedModelChoice[] =
@@ -345,28 +443,124 @@ export function connectedModelChoices(
         ? enabled.map((id) => {
             const known = providerModels.find((entry) => entry.id === id)?.images;
             const own = credential.modelSettings?.[id]?.images;
+            const served = credential.visionModelIds?.includes(id);
             return {
               ...freeFormChoice(credential, id),
               images:
                 credential.provider === OPENAI_COMPATIBLE_PROVIDER_ID
-                  ? (own ?? known)
+                  ? (served ?? own ?? known)
                   : (known ?? own),
             };
           })
         : raw && !resolvedInCatalog
           ? [freeFormChoice(credential, resolved || raw)]
-          : catalogChoices(providerModels);
-    choices.push(...next);
+          : catalogChoices(providerModels, credential.preserveModelOrder);
+    choices.push(
+      ...(ownRows(credential)
+        ? next.map((choice) => ({
+            ...choice,
+            credentialId: credential.id!,
+            key: modelOptionKey(choice.provider, choice.modelId, credential.id),
+          }))
+        : next),
+    );
   }
-  choices.push(...catalogChoices(catalog.filter((entry) => entry.managed && !entry.placeholder)));
-  return choices.filter((choice) => {
+  const unique = (choice: ConnectedModelChoice) => {
     if (seen.has(choice.key)) return false;
     seen.add(choice.key);
     return true;
+  };
+  const connected = choices.filter(unique).map((choice) => {
+    const models = modelsByProvider.get(canonicalPiProviderId(choice.provider)) ?? [];
+    const exact = models.find((entry) => entry.id === choice.modelId);
+    const entry = exact ?? models[0];
+    if (!entry || (!entry.subscriptionName && !choice.credentialId)) return choice;
+    const serving = connectionForModelChoice(credentials, choice);
+    const { connectionName: providerLabel } = modelConnectionNames(entry, serving, credentials);
+    return {
+      ...choice,
+      providerLabel,
+      label: withConnectionName(choice.modelLabel ?? choice.modelId, providerLabel),
+    };
   });
+  if (options.connectedOnly) return connected;
+  return [
+    ...connected,
+    ...catalogChoices(catalog.filter((entry) => entry.managed && !entry.placeholder)).filter(
+      unique,
+    ),
+  ];
+}
+
+/**
+ * The models a Space's owner can run every bot on: those the deployment serves for any member, so
+ * no member's run needs a connection of their own. Locking starts on the owner's default if listed.
+ */
+export function spaceModelChoices(
+  catalog: readonly CatalogModelRef[],
+  lockedKey: string,
+  preferred: { provider?: string | null; modelId?: string | null } | undefined,
+) {
+  const choices = chatModelChoices(connectedModelChoices([], catalog), lockedKey);
+  const preferredKey =
+    preferred?.provider && preferred.modelId
+      ? modelOptionKey(preferred.provider, preferred.modelId)
+      : null;
+  const first = choices.find((choice) => choice.key === preferredKey) ?? choices[0];
+  return {
+    choices,
+    first:
+      first?.provider && first.modelId
+        ? { provider: first.provider, modelId: first.modelId }
+        : null,
+  };
+}
+
+/**
+ * What a Space's Policies settings show its owner, or null while they stay hidden: until someone
+ * else belongs to the Space or a limit is set. Each change returns the whole policy to save.
+ */
+export function spacePolicySettings(
+  view: SpacePolicyView | null | undefined,
+  memberCount: number,
+  catalog: readonly CatalogModelRef[],
+  preferred: { provider?: string | null; modelId?: string | null } | undefined,
+) {
+  if (!view?.canEdit) return null;
+  const policy: SpacePolicy = {
+    model: view.model,
+    membersCreateBots: view.membersCreateBots,
+    allowedTools: view.allowedTools,
+  };
+  if (!policy.model && policy.membersCreateBots && !policy.allowedTools && memberCount < 2)
+    return null;
+  const modelKey = policy.model ? modelOptionKey(policy.model.provider, policy.model.modelId) : "";
+  const { choices, first } = spaceModelChoices(catalog, modelKey, preferred);
+  const allowed = policy.allowedTools ?? [];
+  const tools = view.tools ?? [];
+  return {
+    policy,
+    modelKey,
+    modelChoices: choices,
+    firstModel: first,
+    tools,
+    toolAllowed: (key: string) => allowed.includes(key),
+    change: (patch: Partial<SpacePolicy>): SpacePolicy => ({ ...policy, ...patch }),
+    // Limiting starts from what is connected now, so nothing in use stops at once.
+    limitTools: (on: boolean): SpacePolicy => ({
+      ...policy,
+      allowedTools: on ? tools.map((tool) => tool.key) : null,
+    }),
+    allowTool: (key: string, on: boolean): SpacePolicy => ({
+      ...policy,
+      allowedTools: on ? [...allowed, key] : allowed.filter((other) => other !== key),
+    }),
+  };
 }
 
 export type ChatModelChoice = {
+  credentialId?: string;
+  preserveModelOrder?: boolean;
   key: string;
   label: string;
   provider?: string;
@@ -401,30 +595,186 @@ export function groupModelChoices(choices: readonly ChatModelChoice[], query: st
       title: choice.title ?? vendor?.[2] ?? choice.modelLabel ?? choice.label,
     });
   }
+  for (const section of sections) {
+    if (!section.heading) continue;
+    const own = section.data.filter((c) => c.preserveModelOrder);
+    const others = newestModelsFirst(
+      section.data
+        .filter((c) => !c.preserveModelOrder)
+        .map((choice) => ({ id: choice.modelId ?? "", choice })),
+    ).map((entry) => entry.choice);
+    section.data = [...others, ...own];
+  }
   return sections;
 }
 
 /**
- * A chat's model picker: the space default (key ""), then a saved model no
- * connection offers any more, then every connected model.
+ * Splits a section into the newest model of each family and the older ones behind it, keeping
+ * the section's order. The selected model and a connection's own ordered models stay in view.
+ */
+export function latestModelChoices<C extends ChatModelChoice>(
+  choices: readonly C[],
+  selectedKey: string,
+): { latest: C[]; older: C[] } {
+  const releases = new Map(
+    choices.map((choice) => [
+      choice,
+      choice.preserveModelOrder || !choice.modelId ? null : modelRelease(choice),
+    ]),
+  );
+  const newest = new Map<string, { choice: C; release: ModelRelease }>();
+  for (const [choice, release] of releases) {
+    if (!release) continue;
+    const current = newest.get(release.family);
+    if (!current || compareReleases(release, current.release) > 0) {
+      newest.set(release.family, { choice, release });
+    }
+  }
+  const latest: C[] = [];
+  const older: C[] = [];
+  for (const [choice, release] of releases) {
+    const shown =
+      !release || newest.get(release.family)?.choice === choice || choice.key === selectedKey;
+    (shown ? latest : older).push(choice);
+  }
+  return { latest, older };
+}
+
+/**
+ * A picker's provider sections with each model's older versions held back, unless the section's
+ * key is in `expanded`; `collapsed` says the section has more to show.
+ */
+export function collapseOlderModels<
+  S extends { key: string; heading?: string; data: ChatModelChoice[] },
+>(
+  sections: readonly S[],
+  selectedKey: string,
+  expanded: ReadonlySet<string>,
+): (S & { collapsed: boolean })[] {
+  return sections.map((section) => {
+    const { latest, older } = section.heading
+      ? latestModelChoices(section.data, selectedKey)
+      : { latest: section.data, older: [] };
+    const collapsed = older.length > 0 && !expanded.has(section.key);
+    return { ...section, data: collapsed ? latest : section.data, collapsed };
+  });
+}
+
+type ModelRelease = { family: string; version: number[]; tagged: boolean; date: number[] };
+
+/**
+ * Reads a model id as its vendor path, words, sizes (`120b`, `0.5b`, `4o`), a version, a date and
+ * a local tag:
+ * `claude-sonnet-4-5-20250929` is family `claude-sonnet`, version 4.5, dated 20250929.
+ */
+function modelRelease(choice: ChatModelChoice): ModelRelease {
+  const id = (choice.modelId ?? "").toLowerCase();
+  // A vendor path (`anthropic/`) and a local tag (`:8b-instruct-q4_0`) name different models
+  // rather than releases, so they stay whole in the family.
+  const vendor = id.slice(0, id.lastIndexOf("/") + 1);
+  const [name = "", tag] = id.slice(vendor.length).split(/:(.*)/s);
+  const words: string[] = [];
+  const version: number[] = [];
+  const date: number[] = [];
+  let tagged = false;
+  const parts = name.match(/\d+(?:\.\d+)?[a-z][a-z\d]*|[a-z]+|\d+/g) ?? [];
+  let wordAfterVersion = false;
+  for (const [index, part] of parts.entries()) {
+    if (!/^\d+$/.test(part)) {
+      if (RELEASE_TAGS.has(part)) tagged = true;
+      else words.push(part);
+      if (version.length) wordAfterVersion = true;
+    } else if (
+      // A date: `20250929`, `1106`, `001`, or numbers after a word that follows the version. A
+      // bare `0` is a version part, as in `2.0`.
+      date.length ||
+      part.length >= 4 ||
+      /^0\d/.test(part) ||
+      wordAfterVersion ||
+      // A month before a closing year (`08-2024`), not a version before `2025-08-07`.
+      (/^20\d\d$/.test(parts[index + 1] ?? "") && !/^\d+$/.test(parts[index + 2] ?? ""))
+    ) {
+      date.push(Number(part));
+    } else version.push(Number(part));
+  }
+  return {
+    family: `${choice.provider ?? ""}:${choice.providerLabel ?? ""}:${vendor}${words.join("-")}:${tag ?? ""}`,
+    version,
+    tagged,
+    // A year leads, so `12-2023` sorts before `08-2024`.
+    date: [...date.filter(isYear), ...date.filter((part) => !isYear(part))],
+  };
+}
+
+function isYear(part: number): boolean {
+  return part >= 1990 && part <= 2099;
+}
+
+/**
+ * Higher versions first. Within one version a stable id beats a preview, and an undated id (which
+ * follows the newest) beats snapshots.
+ */
+function compareReleases(left: ModelRelease, right: ModelRelease): number {
+  return (
+    compareNumbers(left.version, right.version) ||
+    Number(right.tagged) - Number(left.tagged) ||
+    Number(!left.date.length) - Number(!right.date.length) ||
+    compareNumbers(left.date, right.date)
+  );
+}
+
+function compareNumbers(left: readonly number[], right: readonly number[]): number {
+  for (let index = 0; index < Math.max(left.length, right.length); index++) {
+    const difference = (left[index] ?? -1) - (right[index] ?? -1);
+    if (difference) return difference;
+  }
+  return 0;
+}
+
+const RELEASE_TAGS = new Set(["latest", "preview", "exp"]);
+const MODEL_VERSION = /\d+(?:[.-]\d{1,2}(?![\da-z]))*/i;
+
+/**
+ * The version a model id starts with, such as `[6, 1]` for `gpt-6.1-sol` or `[4, 5]` for
+ * `x-4-5`. A part followed by letters is a size or variant, as in `llama-3-8b`, not a version.
+ */
+function modelVersion(id: string): number[] {
+  const match = MODEL_VERSION.exec(id);
+  return match ? match[0].split(/[.-]/).map(Number) : [];
+}
+
+/** Models with a higher version in their id first; the catalog's order otherwise stays. */
+export function newestModelsFirst<T extends { id: string }>(models: readonly T[]): T[] {
+  const versions = new Map(models.map((model) => [model.id, modelVersion(model.id)]));
+  return [...models].sort((left, right) => {
+    const a = versions.get(left.id) ?? [];
+    const b = versions.get(right.id) ?? [];
+    for (let index = 0; index < Math.max(a.length, b.length); index++) {
+      const difference = (b[index] ?? -1) - (a[index] ?? -1);
+      if (difference) return difference;
+    }
+    return 0;
+  });
+}
+
+/**
+ * A chat's model picker: the model in use when no connection offers it any more (named by
+ * `missing`, else its id), then every connected model.
  */
 export function chatModelChoices(
   connected: readonly ConnectedModelChoice[],
   selectedKey: string,
-  spaceDefaultLabel: string,
-  /** Whether the space's default model reads images, when the catalog knows. */
-  spaceDefaultImages?: boolean,
+  missing?: { label?: string; images?: boolean },
 ): ChatModelChoice[] {
-  const choices: ChatModelChoice[] = [
-    { key: "", label: spaceDefaultLabel, images: spaceDefaultImages },
-  ];
+  const choices: ChatModelChoice[] = [];
   if (selectedKey && !connected.some((option) => option.key === selectedKey)) {
     const saved = parseModelOptionKey(selectedKey);
     choices.push({
       key: selectedKey,
-      label: saved?.modelId ?? selectedKey,
+      label: missing?.label ?? saved?.modelId ?? selectedKey,
       provider: saved?.provider,
       modelId: saved?.modelId,
+      ...(missing?.images === undefined ? {} : { images: missing.images }),
     });
   }
   return choices.concat(connected);

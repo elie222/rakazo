@@ -1,4 +1,5 @@
 import type { MessageBlock } from "@rakazo/contracts";
+import { canonicalPiProviderId, MCP_APP_MIME_TYPE } from "@rakazo/contracts";
 import {
   ACTIVE_RUN_STATUSES,
   BACKGROUND_HELPER_TRIGGER,
@@ -7,25 +8,36 @@ import {
   isConversationalRun,
   STOPPED_HELPER_RESULT,
 } from "@rakazo/core";
+import type { Prisma } from "@rakazo/db";
 import {
   appendEventInTransaction,
   assertRunCanWriteHistory,
   changeMessageBlocks,
   createThreadMessageInTransaction,
+  loadRunSourceAttachmentMessages,
   storedMessageBlocks,
   THREAD_LOCK_TRANSACTION_OPTIONS,
 } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+import { withoutDeclinedModels } from "../models/model-ai-recipient.js";
+import { resolveModelChoice } from "../models/model-choice.js";
+import {
+  PINNED_PROVIDER_NOT_CONNECTED,
+  validateBotModelChange,
+} from "../models/model-selection.js";
 import type { RunContext } from "../runs/assembly/run-context.js";
+import { chatResourceScope } from "../runs/assembly/run-context.js";
 import { runLeaseFor } from "../runs/assembly/run-messages.js";
 import type { ExecutorDeps } from "../runs/executor/executor-deps.js";
+import { fleetPrepareDeps } from "../runs/turn/run-model.js";
 import { wakeRun } from "../runs/wakeups/wake-run.js";
+import { listPiCatalog } from "../runtime/pi/models/pi-models.js";
 import {
   helperResultText,
   MAX_PARALLEL_SUBAGENTS,
 } from "../runtime/pi/tools/pi-runtime-subagent.js";
 import {
   backgroundHelperLimitNote,
+  HELPER_MODEL_DECLINED,
   helperPrompt,
   resultPrompt,
   SUBAGENT_DELEGATION_UNAVAILABLE,
@@ -33,6 +45,11 @@ import {
 } from "./background-helpers.prompt.js";
 
 const RESULT_LIMIT = 12_000;
+/**
+ * A helper works unattended through one long turn, so nothing else bounds it: no person ends it,
+ * and a model with a large window would carry every tool result whole until that window fills.
+ */
+export const HELPER_RUN_LIMITS = { contextBudgetTokens: 128_000, wrapUpAfterToolCalls: 60 };
 
 // Stop only settles a card, so it brings no job queue.
 type HelperDeps = Pick<ExecutorDeps, "prisma"> & {
@@ -44,6 +61,46 @@ type HelperBlock = Extract<MessageBlock, { kind: "subagent" }>;
 /** Delegation has one behavior in every conversation, without recursive result chains. */
 export function backgroundHelpersAllowed(turn: { trigger: string }): boolean {
   return turn.trigger !== HELPER_RESULT_TRIGGER && isConversationalRun(turn.trigger);
+}
+
+/** A catalog provider id, including the stored Azure alias. Display labels are not ids. */
+function isCatalogProviderId(provider: string): boolean {
+  const canonical = canonicalPiProviderId(provider);
+  return listPiCatalog().some((entry) => entry.provider === canonical);
+}
+
+/**
+ * Resolve a caller-supplied pair before a helper exists. The model id is the query, and a
+ * `provider/id` string matches the catalog. The provider filter is only a catalog id: a display
+ * label would match no connection and then be returned unchanged.
+ */
+async function resolveHelperModelPin(
+  ctx: RunContext,
+  modelProvider: string,
+  modelId: string,
+): Promise<{ provider: string; model: string } | { error: string }> {
+  const prepared = await fleetPrepareDeps(ctx.deps, {
+    userId: ctx.run.userId,
+    spaceId: ctx.run.spaceId,
+  });
+  const deps = { prisma: prepared.prisma, ...prepared.modelChange };
+  const scope = { userId: ctx.run.userId, spaceId: ctx.run.spaceId };
+  const chosen = await resolveModelChoice(deps, scope, {
+    model: modelId,
+    ...(isCatalogProviderId(modelProvider) ? { provider: modelProvider } : {}),
+  });
+  if (!chosen.ok) return { error: chosen.error };
+  const validated = await validateBotModelChange(deps, {
+    ...scope,
+    provider: chosen.provider,
+    model: chosen.model,
+  });
+  if (!validated.ok) return { error: validated.error };
+  if (!validated.provider || !validated.model) return { error: PINNED_PROVIDER_NOT_CONNECTED };
+  const choice = { provider: validated.provider, modelId: validated.model };
+  if (!(await withoutDeclinedModels(ctx.deps, scope, [choice])).length)
+    return { error: HELPER_MODEL_DECLINED };
+  return { provider: validated.provider, model: validated.model };
 }
 
 export async function startBackgroundHelper(
@@ -67,8 +124,15 @@ export async function startBackgroundHelper(
   if (Boolean(input.modelProvider) !== Boolean(input.modelId)) {
     return { error: "model_provider and model_id must both be set" };
   }
-  const modelProvider = input.modelProvider || (run.modelPinned ? run.modelProvider : "");
-  const modelId = input.modelId || (run.modelPinned ? run.modelId : "");
+  // An inherited parent pin is already stored and is not checked again.
+  let modelProvider = input.modelProvider || (run.modelPinned ? run.modelProvider : "");
+  let modelId = input.modelId || (run.modelPinned ? run.modelId : "");
+  if (input.modelProvider && input.modelId) {
+    const resolved = await resolveHelperModelPin(ctx, input.modelProvider, input.modelId);
+    if ("error" in resolved) return resolved;
+    modelProvider = resolved.provider;
+    modelId = resolved.model;
+  }
   const clientNonce = `background-helper:${input.effectKey}`;
   const started = { ok: true as const, name: input.name, note: startedNote(input.name) };
   const card: HelperBlock = {
@@ -116,9 +180,15 @@ export async function startBackgroundHelper(
       payload: { messageId: message.id, role: "bot", blocks: [card] },
     });
     // The helper's own thread: no chat list shows it, nothing sent to the bot waits behind the
-    // helper, and it goes when the bot is deleted.
+    // helper, and it goes when the bot is deleted. A helper started from a private chat keeps that
+    // member on its thread so exports, departures and row security keep its content private too.
     const helperThread = await tx.thread.create({
-      data: { spaceId: run.spaceId, userId: run.userId, helperBotId: bot.id },
+      data: {
+        spaceId: run.spaceId,
+        userId: run.userId,
+        helperBotId: bot.id,
+        ...(ctx.privateMemberUserId ? { memberUserId: ctx.privateMemberUserId } : {}),
+      },
       select: { id: true },
     });
     const task = await tx.task.create({
@@ -149,24 +219,17 @@ export async function startBackgroundHelper(
     });
     // The originating user's files remain available even when the parent never booted
     // its computer. Keep the input on the helper's own history for restart and approval resume.
-    const sources = await tx.message.findMany({
-      where: {
-        threadId: thread.id,
-        role: "user",
-        OR: [
-          { id: run.sourceMessageId ?? "" },
-          { steeringMessages: { some: { runId, claimedAt: { not: null } } } },
-        ],
-      },
-      select: { id: true, blocks: true },
-      orderBy: { seq: "asc" },
+    const sources = await loadRunSourceAttachmentMessages(tx, {
+      threadId: thread.id,
+      runId,
+      sourceMessageId: run.sourceMessageId,
     });
-    const attachments = sources.flatMap((source) =>
-      storedMessageBlocks(source).filter(
+    // One message per source message, as they came, so the helper reads the newest one's pictures.
+    for (const source of sources) {
+      const attachments = storedMessageBlocks(source).filter(
         (block) => block.kind === "file" || block.kind === "image",
-      ),
-    );
-    if (attachments.length) {
+      );
+      if (!attachments.length) continue;
       const input = await createThreadMessageInTransaction(tx, {
         threadId: helperThread.id,
         role: "user",
@@ -193,9 +256,7 @@ export async function startBackgroundHelper(
     };
   }
   if (!committed) return started;
-  await deps.events.notify(thread.id, committed.eventSeq).catch((error) => {
-    getLogger().error("background helper card notification", error);
-  });
+  await deps.events.notify(thread.id, committed.eventSeq);
   await wakeRun(deps.jobs, committed.helperRunId);
   return started;
 }
@@ -243,6 +304,8 @@ export async function returnHelperOutcome(
         blocks: true,
         thread: {
           select: {
+            groupId: true,
+            memberUserId: true,
             group: {
               select: {
                 archivedAt: true,
@@ -347,13 +410,20 @@ export async function returnHelperOutcome(
       },
       select: { id: true },
     });
+    // Only the helper's own thread: whatever it already posted to this chat (an ask) is there.
     const replies = await tx.message.findMany({
-      where: { runId: run.id, role: "bot" },
+      where: { runId: run.id, role: "bot", threadId: { not: card.threadId } },
       orderBy: { seq: "asc" },
       select: { id: true, blocks: true },
     });
-    const attachments = replies.flatMap((reply) =>
-      storedMessageBlocks(reply).filter((block) => block.kind === "file" || block.kind === "image"),
+    const attachments = await shownInParentChat(
+      tx,
+      run,
+      {
+        groupId: card.thread?.groupId ?? null,
+        memberUserId: card.thread?.memberUserId ?? null,
+      },
+      replies.flatMap((reply) => storedMessageBlocks(reply)),
     );
     let eventSeq = event.seq;
     if (attachments.length) {
@@ -378,8 +448,77 @@ export async function returnHelperOutcome(
     return { threadId: card.threadId, eventSeq, wakeRunId: wake.id };
   }, THREAD_LOCK_TRANSACTION_OPTIONS);
   if (!committed) return;
-  await deps.events.notify(committed.threadId, committed.eventSeq).catch((error) => {
-    getLogger().error("background helper card notification", error);
-  });
+  await deps.events.notify(committed.threadId, committed.eventSeq);
   if (committed.wakeRunId && deps.jobs) await wakeRun(deps.jobs, committed.wakeRunId);
+}
+
+type ShownBlock = Extract<
+  MessageBlock,
+  { kind: "file" | "image" | "app" | "products" | "chart" | "page" }
+>;
+const SHOWN_KINDS = new Set<MessageBlock["kind"]>([
+  "file",
+  "image",
+  "app",
+  "products",
+  "chart",
+  "page",
+]);
+
+/**
+ * What a helper showed that its parent chat shows too: files, images, widgets, product cards,
+ * charts and the latest card of each page, never its private text or steps. A widget or page is
+ * forwarded only when this bot made it for this chat's group (or no group), in this Space, and a
+ * page from a member's private chat only into that chat.
+ */
+async function shownInParentChat(
+  tx: Prisma.TransactionClient,
+  run: { spaceId: string; botId: string; userId: string },
+  chat: { groupId: string | null; memberUserId: string | null },
+  blocks: MessageBlock[],
+): Promise<ShownBlock[]> {
+  const { groupId, memberUserId } = chat;
+  const kept = blocks.filter((block): block is ShownBlock => SHOWN_KINDS.has(block.kind));
+  // Each page keeps only its newest version's card, where that card came.
+  const latest = new Map<string, ShownBlock & { kind: "page" }>();
+  for (const block of kept) {
+    if (block.kind !== "page") continue;
+    const shown = latest.get(block.pageId);
+    if (!shown || block.version >= shown.version) latest.set(block.pageId, block);
+  }
+  const candidates = kept.filter(
+    (block) => block.kind !== "page" || latest.get(block.pageId) === block,
+  );
+  const appIds = candidates.flatMap((block) => (block.kind === "app" ? [block.artifactId] : []));
+  const pageIds = candidates.flatMap((block) => (block.kind === "page" ? [block.pageId] : []));
+  // Not by run: identical widget HTML is stored once and reused by later runs.
+  const apps = appIds.length
+    ? await tx.artifact.findMany({
+        where: {
+          id: { in: appIds },
+          spaceId: run.spaceId,
+          botId: run.botId,
+          groupId,
+          memberUserId,
+          mimeType: MCP_APP_MIME_TYPE,
+        },
+        select: { id: true },
+      })
+    : [];
+  const ownPages = pageIds.length
+    ? await tx.page.findMany({
+        where: {
+          id: { in: pageIds },
+          ...chatResourceScope({ ...run, groupId, memberUserId }),
+        },
+        select: { id: true },
+      })
+    : [];
+  const appOk = new Set(apps.map(({ id }) => id));
+  const pageOk = new Set(ownPages.map(({ id }) => id));
+  return candidates.filter(
+    (block) =>
+      (block.kind !== "app" || appOk.has(block.artifactId)) &&
+      (block.kind !== "page" || pageOk.has(block.pageId)),
+  );
 }

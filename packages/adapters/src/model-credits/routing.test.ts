@@ -53,6 +53,43 @@ describe("approved credit connection routing", () => {
       where: { id: "operator-secret", userId: "operator", spaceId: null },
     });
   });
+  it("runs a credit-funded model at the level its stored connection saved for it", async () => {
+    const deps = setup(offering.provider, {
+      kind: "api_key",
+      key: "fake-key",
+      models: { [offering.modelId]: { reasoning: true, thinkingLevel: "high" } },
+    } as never);
+    await expect(
+      approvedModelCreditMaterial(
+        deps.prisma as never,
+        deps.secrets,
+        offering.provider,
+        offering.modelId,
+      ),
+    ).resolves.toMatchObject({ reasoning: true, thinkingLevel: "high" });
+  });
+  it("carries zero data retention from the stored connection to the credit-funded run", async () => {
+    const deps = setup("openrouter", {
+      kind: "api_key",
+      key: "fake-key",
+      zeroDataRetention: true,
+    } as never);
+    vi.stubEnv(
+      "MODEL_CREDIT_OFFERINGS",
+      JSON.stringify({
+        defaultOfferingId: offering.id,
+        offerings: [{ ...offering, provider: "openrouter" }],
+      }),
+    );
+    await expect(
+      approvedModelCreditMaterial(
+        deps.prisma as never,
+        deps.secrets,
+        "openrouter",
+        offering.modelId,
+      ),
+    ).resolves.toMatchObject({ zeroDataRetention: true });
+  });
   it("refuses an unapproved model before reading any credential", async () => {
     const deps = setup();
     await expect(
@@ -194,8 +231,15 @@ it("reports invalid operator secrets without logging credential values", async (
   installLogger(createLogger({ service: "test", sinks: [sink] }));
   try {
     expect(await availableModelCreditOfferings(deps.prisma as never, deps.secrets)).toEqual([]);
-    expect(sink.events).toHaveLength(1);
+    expect(sink.events).toHaveLength(2);
     expect(sink.events[0]).toMatchObject({
+      message: "model.credential.read",
+      "model.record_id": "operator-secret",
+      "model.read_purpose": "credits",
+      "model.read_success": true,
+    });
+    expect(JSON.stringify(sink.events)).not.toContain("fake-sealed");
+    expect(sink.events[1]).toMatchObject({
       level: "warn",
       message: "approved model credit connection has an invalid stored secret",
     });
@@ -266,4 +310,158 @@ it("keeps provider diagnostics that echo credentials out of recovery errors", as
   await expect(lookup!.lookupUsage("gen-recovery")).rejects.toThrow(
     /^Approved model usage lookup unavailable$/,
   );
+});
+
+describe("openai-compatible credit offerings", () => {
+  const compatOffering = {
+    ...offering,
+    id: "concentrate-model",
+    provider: "openai-compatible",
+    modelId: "claude-fable-5-2",
+  };
+  function setupCompat(secret: Record<string, unknown>) {
+    const deps = setup("openai-compatible", secret as never);
+    vi.stubEnv(
+      "MODEL_CREDIT_OFFERINGS",
+      JSON.stringify({ defaultOfferingId: compatOffering.id, offerings: [compatOffering] }),
+    );
+    return deps;
+  }
+
+  it("loads baseUrl, apiProtocol, headers, and redacts secrets for a keyed HTTPS endpoint", async () => {
+    const deps = setupCompat({
+      kind: "openai_compatible",
+      baseUrl: "https://api.concentrate.ai/v1",
+      apiProtocol: "responses",
+      apiKey: "fake-concentrate-key",
+      headers: { "X-Custom": "fake-header-secret" },
+    });
+    await expect(
+      approvedModelCreditMaterial(
+        deps.prisma as never,
+        deps.secrets,
+        compatOffering.provider,
+        compatOffering.modelId,
+      ),
+    ).resolves.toMatchObject({
+      apiKey: "fake-concentrate-key",
+      baseUrl: "https://api.concentrate.ai/v1",
+      apiProtocol: "responses",
+      headers: { "X-Custom": "fake-header-secret" },
+      redact: ["fake-concentrate-key", "fake-header-secret"],
+    });
+  });
+
+  it("describes a preset openai-compatible offering using its preset display name", async () => {
+    const deps = setupCompat({
+      kind: "openai_compatible",
+      baseUrl: "https://api.concentrate.ai/v1",
+      apiProtocol: "responses",
+      apiKey: "fake-concentrate-key",
+    });
+    await expect(
+      approvedModelCreditCatalogEntry(
+        deps.prisma as never,
+        deps.secrets,
+        compatOffering.provider,
+        compatOffering.modelId,
+      ),
+    ).resolves.toMatchObject({
+      provider: "openai-compatible",
+      providerName: "Concentrate AI",
+      id: compatOffering.modelId,
+    });
+  });
+
+  it("fetches live provider pricing from /models when an openai-compatible offering omits price", async () => {
+    const unpriced = {
+      id: "concentrate-unpriced",
+      connectionId: offering.connectionId,
+      provider: "openai-compatible",
+      modelId: "relace/deepseek-v4-1-flash",
+    };
+    const deps = setup("openai-compatible", {
+      kind: "openai_compatible",
+      baseUrl: "https://api.concentrate.ai/v1",
+      apiProtocol: "responses",
+      apiKey: "fake-concentrate-key",
+    } as never);
+    vi.stubEnv(
+      "MODEL_CREDIT_OFFERINGS",
+      JSON.stringify({ defaultOfferingId: unpriced.id, offerings: [unpriced] }),
+    );
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        Response.json({
+          data: [
+            {
+              slug: "deepseek-v4-1-flash",
+              providers: {
+                azure: {
+                  pricing: [
+                    {
+                      tokens: {
+                        input: { price: { USD: 0.3 }, units: 1_000_000 },
+                        output: { price: { USD: 1.2 }, units: 1_000_000 },
+                      },
+                    },
+                  ],
+                },
+                relace: {
+                  pricing: [
+                    {
+                      tokens: {
+                        input: { price: { USD: 0.07 }, units: 1_000_000 },
+                        output: { price: { USD: 0.5 }, units: 1_000_000 },
+                        cache: {
+                          read: { price: { USD: 0.01 }, units: 1_000_000 },
+                        },
+                      },
+                    },
+                  ],
+                },
+              },
+            },
+          ],
+        }),
+      ),
+    );
+    await expect(
+      approvedModelCreditMaterial(
+        deps.prisma as never,
+        deps.secrets,
+        unpriced.provider,
+        unpriced.modelId,
+      ),
+    ).resolves.toMatchObject({
+      apiKey: "fake-concentrate-key",
+      baseUrl: "https://api.concentrate.ai/v1",
+      apiProtocol: "responses",
+      cost: { input: 0.07, output: 0.5, cacheRead: 0.01, cacheWrite: 0 },
+    });
+  });
+
+  it.each([
+    ["missing-key", { kind: "openai_compatible", baseUrl: "https://api.concentrate.ai/v1" }],
+    [
+      "http-public",
+      {
+        kind: "openai_compatible",
+        baseUrl: "http://api.concentrate.ai/v1",
+        apiKey: "fake-key",
+      },
+    ],
+    [
+      "private-host",
+      {
+        kind: "openai_compatible",
+        baseUrl: "http://127.0.0.1:8080/v1",
+        apiKey: "fake-key",
+      },
+    ],
+  ])("hides an unsafe openai-compatible credit connection: %s", async (_reason, secret) => {
+    const deps = setupCompat(secret);
+    expect(await availableModelCreditOfferings(deps.prisma as never, deps.secrets)).toEqual([]);
+  });
 });

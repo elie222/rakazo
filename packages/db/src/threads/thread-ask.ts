@@ -6,8 +6,10 @@ import type {
   OneTimeCodeTarget,
 } from "@rakazo/contracts";
 import {
+  ALLOW_ANY_SITE_ANSWER,
   BOT_INSTRUCTIONS_MAX_LENGTH,
   BOT_SECRET_VALUE_MAX_LENGTH,
+  connectionToolRuleValue,
   encodeLoginSecret,
   loginAnswerValue,
   MessageBlock as MessageBlockSchema,
@@ -15,7 +17,9 @@ import {
 } from "@rakazo/contracts";
 import {
   ACTIVE_RUN_STATUSES,
+  approvalEffectStatusSources,
   BACKGROUND_HELPER_TRIGGER,
+  ClientError,
   callIdFromClientNonce,
   instructionUpdateDiff,
   isApprovalAskBlock,
@@ -23,25 +27,38 @@ import {
   isSecretAskBlock,
   messageReaction,
   resolveAskChoice,
-  SITE_SENDING_TOOLS,
+  standingApprovalSite,
+  toolAllowsStandingApproval,
 } from "@rakazo/core";
-import { urlSite } from "@rakazo/core/egress";
 import { approvalEffectKey } from "@rakazo/core/node/approval-effect-key";
 import { recordSecurityEvent } from "../account/security-events.js";
-import { saveApprovalRule, storedBatchActions } from "../bots/approval-settings.js";
+import {
+  currentBatchStandingApproval,
+  saveStandingApproval,
+  storedBatchActions,
+} from "../bots/approval-settings.js";
 import { expireComputerExecutionLeases } from "../computers/computers.js";
 import type { Prisma, PrismaClient } from "../database/client.js";
-import { JsonObject, readJsonColumn } from "../database/json-column.js";
+import {
+  JsonColumnMismatchError,
+  JsonObject,
+  readJsonColumn,
+  reportJsonColumnOnce,
+} from "../database/json-column.js";
 import { THREAD_LOCK_TRANSACTION_OPTIONS } from "../database/transaction-retry.js";
 import { contentEncryptionOf } from "../encryption/content-encryption.js";
 import { deleteRunSecretsInTransaction } from "../runs/run-secrets.js";
-import { RUN_TURN_CHECKPOINT_KIND } from "../runs/run-turn-checkpoint.js";
+import {
+  RUN_TURN_CHECKPOINT_KIND,
+  retireIntroTurnCheckpoint,
+} from "../runs/run-turn-checkpoint.js";
 import { publishSpaceChange } from "../spaces/space-changes.js";
 import { notifyCommittedEvent, notifyRealtime } from "./event-stream.js";
 import type { FinalizeRunResult } from "./events.js";
 import { appendEventInTransaction, transientRunEventsWhere } from "./events.js";
-import { readMessageBlocks } from "./message-blocks.js";
+import { changeMessageBlocks, isRunStatusEcho, readMessageBlocks } from "./message-blocks.js";
 import { createThreadMessageInTransaction, loadMessageAuthor } from "./messages.js";
+import { editOutgoingDraft } from "./outgoing-draft.js";
 import { createPendingSteeringRun, releaseUnreadHandovers } from "./thread-steering.js";
 
 export const STRATEGIC_INITIATIVE_NONCE_PREFIX = "strategic-initiative";
@@ -137,7 +154,16 @@ export interface AnswerRunInput {
   remember?: false;
   /** Turns down a pending secret request; only the run's user can, and nothing is stored. */
   dismiss?: boolean;
+  /** Ends an approval card nobody answered in time, as a deny the run is told expired. */
+  expired?: boolean;
 }
+
+/** What a call whose approval card expired unanswered returns to the bot. */
+export const APPROVAL_EXPIRED_RESULT = {
+  error:
+    "Nobody answered the approval request in time, so this was not done. Don't retry in this run; mention it in your reply.",
+  expired: true,
+} as const;
 
 /** What request_secret returns to the bot once the user dismissed its card. */
 const DISMISSED_SECRET_RESULT = { ok: false, dismissed: true } as const;
@@ -164,6 +190,30 @@ export interface RunSecretWriter {
   }): Promise<void>;
 }
 
+/**
+ * The first unanswered ask in one stored message, read entry by entry so a sibling block the current
+ * schema rejects cannot hide the card. `entry` is the row's own object, so a write-back can replace
+ * exactly that block with `changeMessageBlocks` and leave the rest as they were stored.
+ */
+export function pendingAskIn(message: { id: string; blocks: unknown }) {
+  for (const block of readMessageBlocks(message).blocks) {
+    if (block.kind !== "ask" || block.status === "answered") continue;
+    const parsed = MessageBlockSchema.safeParse(block);
+    if (parsed.success && parsed.data.kind === "ask") {
+      return { entry: block, ask: parsed.data };
+    }
+  }
+  return undefined;
+}
+
+/** How many of a run's newest bot messages a card lookup scans. */
+export const PENDING_ASK_SCAN = 50;
+
+/** True when typed text can answer the ask: a question, not an approval or a request for a secret. */
+export function isTextAnswerableAsk(ask: Extract<MessageBlock, { kind: "ask" }>) {
+  return !isApprovalAskBlock(ask) && !isSecretAskBlock(ask);
+}
+
 async function findPendingAsk(
   tx: Prisma.TransactionClient,
   input: { threadId: string; runId: string },
@@ -175,16 +225,12 @@ async function findPendingAsk(
       role: "bot",
     },
     orderBy: { seq: "desc" },
-    take: 50,
+    take: PENDING_ASK_SCAN,
     select: { id: true, blocks: true },
   });
   for (const message of messages) {
-    const parsed = MessageBlockSchema.array().safeParse(message.blocks);
-    if (!parsed.success) continue;
-    const pendingAsk = parsed.data.find(
-      (block) => block.kind === "ask" && block.status !== "answered",
-    );
-    if (pendingAsk?.kind === "ask") return { messageId: message.id, pendingAsk };
+    const pendingAsk = pendingAskIn(message);
+    if (pendingAsk) return { messageId: message.id, pendingAsk: pendingAsk.ask };
   }
   return null;
 }
@@ -196,7 +242,7 @@ async function commitAnswerRunInput(
 ): Promise<{
   threadId: string;
   seq: number;
-  approval?: { decision: string; effectKind: string };
+  approval?: { decision: string; effectKind: string; effectId: string };
 } | null> {
   // Thread row first, then run rows — the same order as clearThread and finalizeRun, so a
   // concurrent clear cannot deadlock against this transaction.
@@ -220,6 +266,7 @@ async function commitAnswerRunInput(
       checkpoint: true,
       trigger: true,
       clientNonce: true,
+      taskId: true,
       task: { select: { prompt: true } },
     },
   });
@@ -234,12 +281,9 @@ async function commitAnswerRunInput(
       role: "bot",
     },
   });
-  const parsed = MessageBlockSchema.array().safeParse(message?.blocks);
-  if (!message || !parsed.success) return null;
-  const pendingAsk = parsed.data.find(
-    (block) => block.kind === "ask" && block.status !== "answered",
-  );
-  if (pendingAsk?.kind !== "ask") return null;
+  const found = message ? pendingAskIn(message) : undefined;
+  if (!message || !found) return null;
+  const { entry: pendingAskEntry, ask: pendingAsk } = found;
   const approvalAsk = isApprovalAskBlock(pendingAsk);
   const secretAsk = isSecretAskBlock(pendingAsk);
   const choiceAsk = !approvalAsk && !secretAsk && Boolean(pendingAsk.actions?.length);
@@ -247,6 +291,8 @@ async function commitAnswerRunInput(
   const dismissed = Boolean(input.dismiss);
   // A secret request can be turned down; every other card needs an answer.
   if (dismissed && (!secretAsk || input.answer)) return null;
+  const expired = Boolean(input.expired);
+  if (expired && (!approvalAsk || input.answer !== "deny")) return null;
   const secretRequest = {
     runId: input.runId,
     spaceId: input.spaceId,
@@ -279,6 +325,7 @@ async function commitAnswerRunInput(
     batchActions: Prisma.JsonValue;
   } | null = null;
   let editedInstructions: string | undefined;
+  let editedDraft: ReturnType<typeof editOutgoingDraft>;
   let approvalAnswer = input.answer;
   if (approvalAsk && pendingAsk.instructionUpdate && input.answer.startsWith("{")) {
     try {
@@ -295,9 +342,14 @@ async function commitAnswerRunInput(
       return null;
     }
   }
-  let approvalUserId: string | null = null;
+  let standingApproval:
+    | { site: string | undefined; tools: NonNullable<ReturnType<typeof storedBatchActions>> }
+    | undefined;
 
   if (approvalAsk) {
+    if (pendingAsk.outgoingDraft && input.answer !== "deny") approvalAnswer = "allow";
+    // Every site is an Always allow whose site rule covers them all.
+    if (approvalAnswer === ALLOW_ANY_SITE_ANSWER && pendingAsk.anySite) approvalAnswer = "always";
     if (!pendingAsk.actions?.some((action) => action.id === approvalAnswer)) return null;
     approvalEffect = await tx.externalEffect.findFirst({
       where: {
@@ -308,6 +360,10 @@ async function commitAnswerRunInput(
       },
     });
     if (!approvalEffect) return null;
+    if (pendingAsk.outgoingDraft && approvalAnswer === "allow") {
+      editedDraft = editOutgoingDraft(approvalEffect, pendingAsk.outgoingDraft, input.answer);
+      if (!editedDraft) return null;
+    }
     if (pendingAsk.instructionUpdate) {
       if (
         approvalEffect.kind !== "update_bot" ||
@@ -317,14 +373,33 @@ async function commitAnswerRunInput(
       )
         return null;
     }
-    if (input.answer === "always") {
+    if (input.answer === "always" || input.answer === ALLOW_ANY_SITE_ANSWER) {
       if (run.userId !== input.answeredByUserId) return null;
-      approvalUserId = input.answeredByUserId;
+      // A request to a site allows only that site. A batch allows its individual actions.
+      const site = standingApprovalSite(approvalEffect, input.answer);
+      let tools: NonNullable<ReturnType<typeof storedBatchActions>> = [];
+      if (!site && approvalEffect.kind !== "web_fetch") {
+        try {
+          const actions = storedBatchActions(approvalEffect.batchActions, approvalEffect.id) ?? [
+            approvalEffect.kind,
+          ];
+          tools = await currentBatchStandingApproval(
+            tx,
+            actions.filter((tool) => typeof tool !== "string" || toolAllowsStandingApproval(tool)),
+          );
+        } catch (error) {
+          if (!(error instanceof JsonColumnMismatchError)) throw error;
+          reportJsonColumnOnce("Skipping standing approval for invalid batch actions", error.row);
+        }
+      }
+      standingApproval = { site, tools };
+      // A legacy card can still acknowledge one call. Show what was actually approved.
+      if (!site && tools.length === 0) approvalAnswer = "allow";
     }
   }
 
-  // Answering the creation intro's or a daily check-in's question resumes as the user's
-  // turn: with the conversation and every tool, to get going on that answer.
+  // A composer reply to the creation intro or a daily check-in starts the user's turn.
+  // Preserve its source so the resumed run can prove who started it.
   const answersOpener =
     run.trigger === "created" ||
     (run.trigger === "routine" &&
@@ -345,11 +420,21 @@ async function commitAnswerRunInput(
     },
     data: {
       status: "queued",
-      ...(resumedTrigger !== run.trigger ? { trigger: resumedTrigger } : {}),
+      ...(resumedTrigger !== run.trigger
+        ? {
+            trigger: resumedTrigger,
+            ...(input.answerMessageId ? { sourceMessageId: input.answerMessageId } : {}),
+          }
+        : {}),
       ...(choiceAsk ? { checkpoint: null } : {}),
     },
   });
   if (queued.count !== 1) return null;
+  // The answer starts the user's task. Replaying the intro would keep its hidden
+  // instruction to greet the user and ask what they want as the model's request.
+  if (run.trigger === "created" && resumedTrigger === "user") {
+    await retireIntroTurnCheckpoint(tx, { id: input.runId, spaceId: input.spaceId });
+  }
 
   const recordedAnswer = secretAsk ? "" : (selectedChoice?.id ?? approvalAnswer);
   const callId = callIdFromClientNonce(input.clientNonce);
@@ -404,22 +489,35 @@ async function commitAnswerRunInput(
         });
       }
     }
-    const allowed = approvalAnswer === "allow" || approvalAnswer === "always";
-    await tx.externalEffect.update({
-      where: { id: approvalEffect!.id },
-      data: { status: allowed ? "approved" : "denied" },
+    const decided =
+      approvalAnswer === "allow" || approvalAnswer === "always" ? "approved" : "denied";
+    const answered = await tx.externalEffect.updateMany({
+      where: { id: approvalEffect!.id, status: approvalEffectStatusSources(decided) },
+      // An expired card carries a result, so a later call may ask again: nobody denied it.
+      data: {
+        status: decided,
+        ...(editedDraft ? { request: editedDraft.request as Prisma.InputJsonValue } : {}),
+        ...(expired ? { result: APPROVAL_EXPIRED_RESULT } : {}),
+      },
     });
-    // "Always" on a card for a request to a site allows that site, never every site the tool can
-    // reach, and on a batch allows each action in it, never every action the batch tool can run.
-    const site = alwaysAllowedSite(approvalEffect!);
-    const tools = storedBatchActions(approvalEffect!.batchActions) ?? [approvalEffect!.kind];
-    if (input.answer === "always" && (site || approvalEffect!.kind !== "web_fetch")) {
+    // The run's waiting_input -> queued claim above already serializes answers to this card.
+    if (answered.count !== 1)
+      throw new ClientError("CONFLICT", "This request was already answered.");
+    if (standingApproval) {
+      const { site, tools } = standingApproval;
       // Saved where the member's confirmations apply in this Space: the account or its override.
       for (const tool of site ? [site] : tools) {
-        await saveApprovalRule(
+        const target =
+          typeof tool === "string"
+            ? { matchKind: site ? "site" : "tool", matchValue: tool }
+            : {
+                matchKind: "connection_tool",
+                matchValue: connectionToolRuleValue(tool),
+              };
+        await saveStandingApproval(
           tx,
-          { userId: approvalUserId!, spaceId: input.spaceId },
-          { effect: "always_allow", matchKind: site ? "site" : "tool", matchValue: tool },
+          { userId: input.answeredByUserId, spaceId: input.spaceId },
+          target,
         );
       }
     }
@@ -430,11 +528,11 @@ async function commitAnswerRunInput(
       where: secretRequest,
       data: { status: "completed", result: DISMISSED_SECRET_RESULT },
     });
-    const task = await tx.task.updateMany({
-      where: { runs: { some: { id: input.runId } } },
+    await tx.task.update({
+      where: { id: run.taskId },
       data: { prompt: resumePrompt(run, pendingAsk.text, DISMISSED_SECRET_PROMPT) },
+      select: { id: true },
     });
-    if (task.count !== 1) throw new Error("Run task was not available to answer");
   } else if (secretAsk) {
     await runSecretWriter!.store({
       botId: run.botId,
@@ -452,7 +550,7 @@ async function commitAnswerRunInput(
         runId: input.runId,
         spaceId: input.spaceId,
         kind: "request_secret",
-        status: "intended",
+        status: approvalEffectStatusSources("approved"),
       },
       data: {
         status: "approved",
@@ -463,8 +561,8 @@ async function commitAnswerRunInput(
     const resumeLabel = selectedChoice
       ? resumeChoiceLabel(selectedChoice, run.checkpoint)
       : undefined;
-    const task = await tx.task.updateMany({
-      where: { runs: { some: { id: input.runId } } },
+    await tx.task.update({
+      where: { id: run.taskId },
       data: {
         prompt: resumePrompt(
           { ...run, trigger: resumedTrigger },
@@ -472,12 +570,14 @@ async function commitAnswerRunInput(
           selectedChoice ? `Selected choice ${selectedChoice.id}: ${resumeLabel}` : input.answer,
         ),
       },
+      select: { id: true },
     });
-    if (task.count !== 1) throw new Error("Run task was not available to answer");
   }
 
-  const blocks = parsed.data.map((block) =>
-    block === pendingAsk
+  // Only the answered block is replaced: entries a read drops, or that a later release stored,
+  // stay in the row as they were, as `changeMessageBlocks` documents.
+  const edited = changeMessageBlocks(message, (block) =>
+    block === pendingAskEntry
       ? {
           ...block,
           status: "answered" as const,
@@ -486,7 +586,11 @@ async function commitAnswerRunInput(
             ? { answerMessageId: input.answerMessageId }
             : {}),
           ...(dismissed ? { dismissed: true as const } : {}),
+          ...(expired ? { expired: true as const } : {}),
           ...(input.remember === false ? { remembered: false as const } : {}),
+          ...(editedDraft && pendingAsk.outgoingDraft
+            ? { outgoingDraft: { ...pendingAsk.outgoingDraft, values: editedDraft.values } }
+            : {}),
           ...(editedInstructions !== undefined && pendingAsk.instructionUpdate
             ? {
                 instructionUpdate: { ...pendingAsk.instructionUpdate, after: editedInstructions },
@@ -499,20 +603,28 @@ async function commitAnswerRunInput(
         }
       : block,
   );
-  await tx.message.update({ where: { id: message.id }, data: { blocks } });
+  if (!edited) return null;
+  await tx.message.update({ where: { id: message.id }, data: { blocks: edited.stored } });
   const updated = await appendEventInTransaction(tx, {
     spaceId: input.spaceId,
     threadId: input.threadId,
     botId: run.botId,
     type: "thread.message.updated",
     runId: input.runId,
-    payload: { messageId: message.id, role: "bot", blocks },
+    payload: { messageId: message.id, role: "bot", blocks: edited.blocks },
   });
   return {
     threadId: updated.threadId,
     seq: updated.seq,
     ...(approvalEffect
-      ? { approval: { decision: approvalAnswer, effectKind: approvalEffect.kind } }
+      ? {
+          approval: {
+            // The audit tells an every-site grant from one site's.
+            decision: approvalAnswer === "always" ? input.answer : approvalAnswer,
+            effectKind: approvalEffect.kind,
+            effectId: approvalEffect.id,
+          },
+        }
       : {}),
   };
 }
@@ -530,7 +642,6 @@ export async function answerRunInput(
     );
   // Unwrapping space keys can wait on the key manager; keep that wait outside the transaction.
   await contentEncryptionOf(prisma)?.ring.all(input.spaceId);
-  // A dismissal has no secret to prepare.
   const committed =
     runSecretWriter?.withPrepared && !input.dismiss
       ? await runSecretWriter.withPrepared(prisma, input, commit)
@@ -545,6 +656,7 @@ export async function answerRunInput(
       metadata: {
         decision: committed.approval.decision,
         effectKind: committed.approval.effectKind,
+        effectId: committed.approval.effectId,
         runId: input.runId,
       },
     });
@@ -581,13 +693,14 @@ export async function retireWaitingQuestionInTransaction(
     where: { threadId: input.threadId, runId: input.runId, role: "bot" },
     select: { id: true, blocks: true },
   });
-  const questions = [];
+  const questions: Array<{
+    id: string;
+    stored: Prisma.InputJsonArray;
+    blocks: MessageBlock[];
+  }> = [];
   for (const message of messages) {
-    const parsed = MessageBlockSchema.array().safeParse(message.blocks);
-    if (!parsed.success) return false;
-    const pending = parsed.data.filter(
-      (block) => block.kind === "ask" && block.status !== "answered",
-    );
+    const { blocks } = readMessageBlocks(message);
+    const pending = blocks.filter((block) => block.kind === "ask" && block.status !== "answered");
     // Never implicitly dismiss credentials or authorize an external effect, even on a mixed card.
     if (
       pending.some(
@@ -595,21 +708,20 @@ export async function retireWaitingQuestionInTransaction(
       )
     )
       return false;
-    if (pending.length) {
-      questions.push({
-        id: message.id,
-        blocks: parsed.data.map((block) =>
-          pending.includes(block)
-            ? {
-                ...block,
-                status: "answered" as const,
-                answer,
-                answerMessageId: input.answerMessageId,
-              }
-            : block,
-        ),
-      });
-    }
+    if (!pending.length) continue;
+    // Answer only these blocks and keep every sibling exactly as the row stores it.
+    const edited = changeMessageBlocks(message, (block) =>
+      block.kind === "ask" && block.status !== "answered"
+        ? {
+            ...block,
+            status: "answered" as const,
+            answer,
+            answerMessageId: input.answerMessageId,
+          }
+        : block,
+    );
+    if (!edited) continue;
+    questions.push({ id: message.id, stored: edited.stored, blocks: edited.blocks });
   }
   if (!questions.length) return false;
   const now = new Date();
@@ -639,7 +751,7 @@ export async function retireWaitingQuestionInTransaction(
     data: { status: "cancelled" },
   });
   for (const question of questions) {
-    await tx.message.update({ where: { id: question.id }, data: { blocks: question.blocks } });
+    await tx.message.update({ where: { id: question.id }, data: { blocks: question.stored } });
     await appendEventInTransaction(tx, {
       ...input,
       type: "thread.message.updated",
@@ -649,6 +761,51 @@ export async function retireWaitingQuestionInTransaction(
   }
   await appendEventInTransaction(tx, { ...input, type: "run.cancelled", payload: {} });
   return true;
+}
+
+/**
+ * The card a waiting run waits on when a typed message can answer it: a question, never an
+ * approval or a request for a secret. Composer eligibility and a group's choice of the member a
+ * plain message answers read the same card, so a message never targets what its text cannot answer.
+ */
+export async function findTextAnswerableAsk(
+  tx: Prisma.TransactionClient,
+  input: { threadId: string; runId: string },
+) {
+  const found = await findPendingAsk(tx, input);
+  return found && isTextAnswerableAsk(found.pendingAsk) ? found : null;
+}
+
+/** A waiting run's card that typed text can answer, with the message row that stores it. */
+export type TextAnswerableAsk = NonNullable<Awaited<ReturnType<typeof findTextAnswerableAsk>>>;
+
+/**
+ * True for a bot card that only asks a typed question of another group member. Plain messages
+ * from this sender never answer it, so it is not conversation that moved past the sender's card.
+ */
+async function waitsOnAnotherMember(
+  tx: Prisma.TransactionClient,
+  input: { spaceId: string; answeredByUserId: string },
+  message: { role: string; runId: string | null },
+  blocks: MessageBlock[],
+) {
+  if (
+    message.role !== "bot" ||
+    !message.runId ||
+    !blocks.every((block) => block.kind === "ask" && isTextAnswerableAsk(block)) ||
+    !blocks.some((block) => block.kind === "ask" && block.status !== "answered")
+  )
+    return false;
+  const run = await tx.run.findFirst({
+    where: {
+      id: message.runId,
+      spaceId: input.spaceId,
+      status: "waiting_input",
+      userId: { not: input.answeredByUserId },
+    },
+    select: { id: true },
+  });
+  return Boolean(run);
 }
 
 /** Read-only eligibility shared by image admission and composer free-text answers. */
@@ -671,14 +828,15 @@ export async function eligibleWaitingTextAnswer(
 ): Promise<string | null> {
   const answer = input.answer.trim();
   if (!answer) return null;
-  const found = await findPendingAsk(tx, input);
+  const found = await findTextAnswerableAsk(tx, input);
   if (!found) return null;
-  if (isApprovalAskBlock(found.pendingAsk) || isSecretAskBlock(found.pendingAsk)) return null;
   if (input.messageId !== undefined) {
     if (input.messageId !== found.messageId) return null;
   } else if (input.replyToMessageId !== found.messageId) {
-    // Reactions are projected beneath their target, not new transcript messages.
+    // Reactions are projected beneath their target, not new transcript messages, and an unquoted
+    // message also passes over newer questions that wait on other members.
     let beforeSeq = input.beforeMessageSeq;
+    let skippedWaitNotice = false;
     while (true) {
       const latest = await tx.message.findFirst({
         where: {
@@ -697,20 +855,19 @@ export async function eligibleWaitingTextAnswer(
       });
       if (!latest) return null;
       const { blocks, intact } = readMessageBlocks(latest);
-      // A delegated pause echoes its status after the question. It is not a new topic,
-      // and must not turn a typed answer into a new run that loses the requester.
-      const onlyBlock =
-        blocks.length === 1 ? MessageBlockSchema.safeParse(blocks[0]).data : undefined;
-      const waitNotice =
-        latest.role === "bot" &&
-        latest.runId === input.runId &&
-        onlyBlock?.kind === "bot_message_sent" &&
-        onlyBlock.intent === "status";
-      // Never skip a row that lost content, even if what remains looks like a notice or reaction.
-      if (!intact || (!waitNotice && !messageReaction({ ...latest, blocks }))) {
-        if (latest.id !== found.messageId) return null;
-        break;
+      if (latest.id === found.messageId) break;
+      // A delegated run echoes one status into its own chat after asking.
+      if (!intact) return null;
+      if (!skippedWaitNotice && isRunStatusEcho(latest, blocks, input.runId)) {
+        skippedWaitNotice = true;
+        beforeSeq = latest.seq;
+        continue;
       }
+      const passedOver =
+        messageReaction({ ...latest, blocks }) ||
+        (input.replyToMessageId === undefined &&
+          (await waitsOnAnotherMember(tx, input, latest, blocks)));
+      if (!passedOver) return null;
       beforeSeq = latest.seq;
     }
   }
@@ -762,6 +919,7 @@ export async function pauseRunForInput(
         status: "waiting_input",
         leaseOwner: null,
         leaseExpiresAt: null,
+        wakeAt: null,
         ...(input.offeredActions?.length
           ? { checkpoint: choiceAskCheckpoint(input.offeredActions) }
           : {}),
@@ -837,13 +995,4 @@ export async function pauseRunForInput(
   );
   await publishSpaceChange(realtime, input.spaceId, "runs");
   return { continuationRunId: committed.continuationRunId };
-}
-
-function alwaysAllowedSite(effect: {
-  kind: string;
-  request: Prisma.JsonValue;
-}): string | undefined {
-  if (!SITE_SENDING_TOOLS.has(effect.kind)) return undefined;
-  const request = effect.request as { url?: unknown } | null;
-  return typeof request?.url === "string" ? urlSite(request.url) : undefined;
 }

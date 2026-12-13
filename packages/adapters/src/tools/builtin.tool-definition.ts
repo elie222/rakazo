@@ -1,5 +1,13 @@
 import type { ConnectorTool } from "@rakazo/adapter-kit";
 import { FLEET_TOOL_NAMES } from "@rakazo/contracts";
+import { readUsageTool } from "../billing/read-usage.tool-definition.js";
+import { connectCredentialProxyTool } from "../credential-proxy/credential-proxy.tool-definition.js";
+import { phoneAppUsageTool } from "../devices/tools/phone-app-usage.tool-definition.js";
+import { meetingTranscriptTool } from "../meetings/meeting-chat.tool-definition.js";
+import { teamChatTools } from "../messaging/team-chat/team-chat-tools.tool-definition.js";
+import { personalCalendarTools } from "../personal-calendar/personal-calendar.tool-definition.js";
+import { routineItemsTool } from "../routines/items/routine-items.tool-definition.js";
+import { collectionToolDefinitions } from "./builtin-collections.tool-definition.js";
 import { computerTools } from "./builtin-computer.tool-definition.js";
 import { conversationTools } from "./builtin-conversation.tool-definition.js";
 import { fleetTools } from "./builtin-fleet.tool-definition.js";
@@ -19,9 +27,17 @@ export const DELEGATION_TOOL_NAMES = new Set<string>([
 export const builtinAgentTools: ConnectorTool[] = [
   ...computerTools,
   ...conversationTools,
+  meetingTranscriptTool,
+  ...teamChatTools,
+  routineItemsTool,
   ...serviceTools,
+  connectCredentialProxyTool(),
   ...memoryTools,
   ...workTools,
+  ...collectionToolDefinitions,
+  ...personalCalendarTools,
+  phoneAppUsageTool,
+  readUsageTool,
   ...fleetTools,
 ];
 
@@ -29,23 +45,33 @@ export const FIND_TOOL = "find_tool";
 export const USE_TOOL = "use_tool";
 
 /** The two tools that reach built-ins left out of the tool list; `nameIndex` lists those by area. */
-export function bridgeToolDefinitions(nameIndex: string): ConnectorTool[] {
+export function bridgeToolDefinitions(
+  nameIndex: string,
+  paidServices: boolean,
+): [ConnectorTool, ConnectorTool] {
   return [
     {
       name: FIND_TOOL,
-      description: `Get the parameters of built-in tools not in your tool list, including ones your instructions name. Call this before use_tool. Pass names for exact tools or query to search.\n${nameIndex}`,
+      description: `Find tools, apps and paid services by name or query. Each result's next is the tool to call.${nameIndex ? `\n${nameIndex}` : ""}`,
       inputSchema: {
         type: "object",
         properties: {
           names: { type: "array", items: { type: "string" }, maxItems: 5 },
           query: { type: "string", maxLength: 200, description: "Words describing the task" },
+          ...(paidServices && {
+            source: {
+              type: "string",
+              enum: ["paid_services"],
+              description: "Limit the search to paid services.",
+            },
+          }),
         },
       },
       readOnly: true,
     },
     {
       name: USE_TOOL,
-      description: "Run a built-in tool whose parameters find_tool returned in this turn.",
+      description: "Run a tool returned by find_tool this turn.",
       inputSchema: {
         type: "object",
         properties: {
@@ -124,16 +150,3 @@ export const agentConnectionTools: ConnectorTool[] = [
     },
   },
 ];
-
-/** Shared documents are read by every bot, so a single save stays bounded. */
-export const MAX_SHARED_MEMORY_CHARS = 4_000;
-
-export function sharedMemorySaveError(args: Record<string, unknown>): string | undefined {
-  const path = String(args.path ?? "").trim();
-  if (!path) return "path is required";
-  const content = String(args.content ?? "");
-  if (content.length > MAX_SHARED_MEMORY_CHARS) {
-    return `content exceeds ${MAX_SHARED_MEMORY_CHARS} characters`;
-  }
-  return undefined;
-}

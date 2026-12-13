@@ -15,16 +15,17 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
   Input,
+  SectionHeading,
   toast,
-  writeClipboard,
 } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
-import { MoreHorizontal } from "lucide-react";
-import { useState } from "react";
+import { MoreHorizontal, X } from "lucide-react";
+import { useId, useState } from "react";
 import { useQueryUserId, useSave } from "../../lib/query/query";
 import { errorText } from "../../lib/query/user-error";
 import type { Organization } from "../../lib/spaces/organizations";
 import { organizationMembersQuery, organizationsQuery } from "../../lib/spaces/organizations";
+import { useCopyInviteLink } from "../../lib/spaces/use-copy-invite-link";
 import { ConfirmDialog } from "../ConfirmDialog";
 import { SettingsPageHeader } from "../settings/SettingsPageHeader";
 import { SettingsGroup } from "../settings/SettingsRows";
@@ -51,13 +52,7 @@ export function OrganizationMembersSettings({
   const stale = [organizationsQuery(userId).queryKey];
   const [email, setEmail] = useState("");
   const [removing, setRemoving] = useState<OrganizationMember | null>(null);
-  /** A link the browser would not copy, offered to copy by hand. */
-  const [manualLink, setManualLink] = useState<string | null>(null);
-
-  async function copyLink(url: string) {
-    if (await writeClipboard(url)) toast(t`Invite link copied`);
-    else setManualLink(url);
-  }
+  const { manualLink, copyLink, dismissManualLink } = useCopyInviteLink();
 
   const invite = useSave({
     save: (address: string, rpc) =>
@@ -90,8 +85,23 @@ export function OrganizationMembersSettings({
     onSaved: () => setRemoving(null),
   });
 
+  const [domain, setDomain] = useState("");
+  const domainsHeading = useId();
+  const domains = useSave({
+    save: (ask: { add: string } | { remove: string }, rpc) =>
+      "add" in ask
+        ? rpc.organizations.members.addAllowedDomain({ organizationId, domain: ask.add })
+        : rpc.organizations.members.removeAllowedDomain({ organizationId, domain: ask.remove }),
+    stale,
+    failed: t`Could not update allowed domains`,
+    onSaved: (_saved, ask) => {
+      if ("add" in ask) setDomain("");
+    },
+  });
+
   const members: OrganizationMembers | undefined = query.data;
   const canManage = members?.canManage === true;
+  const allowedDomains = members?.allowedDomains ?? [];
   const removingName = removing ? accountDisplay(removing, removing.email).label : "";
 
   return (
@@ -107,6 +117,7 @@ export function OrganizationMembersSettings({
           }}
         >
           <Input
+            size="lg"
             type="email"
             required
             aria-label={t`Email`}
@@ -216,9 +227,72 @@ export function OrganizationMembersSettings({
           {errorText(change.error)}
         </p>
       ) : null}
+      {allowedDomains && (canManage || allowedDomains.length > 0) ? (
+        <section className="space-y-2.5" aria-labelledby={domainsHeading}>
+          <SectionHeading variant="heading" id={domainsHeading}>
+            <Trans>Allowed domains</Trans>
+          </SectionHeading>
+          {canManage ? (
+            <form
+              className="flex gap-2"
+              onSubmit={(event) => {
+                event.preventDefault();
+                const added = domain.trim();
+                if (added) domains.run({ add: added });
+              }}
+            >
+              <Input
+                size="lg"
+                aria-label={t`Allowed domain`}
+                placeholder="example.com"
+                autoComplete="off"
+                autoCapitalize="none"
+                spellCheck={false}
+                value={domain}
+                disabled={domains.pending}
+                onChange={(event) => setDomain(event.target.value)}
+              />
+              <Button type="submit" size="lg" disabled={domains.pending || !domain.trim()}>
+                <Trans>Add</Trans>
+              </Button>
+            </form>
+          ) : null}
+          {allowedDomains.length > 0 ? (
+            <>
+              <SettingsGroup as="ul">
+                {allowedDomains.map((allowed) => (
+                  <li key={allowed} className="flex min-h-11 items-center gap-2 ps-4 pe-2">
+                    <span className="min-w-0 flex-1 break-all text-body text-foreground">
+                      {allowed}
+                    </span>
+                    {canManage ? (
+                      <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        className="text-muted-foreground"
+                        aria-label={t`Remove ${allowed}`}
+                        disabled={domains.pending}
+                        onClick={() => domains.run({ remove: allowed })}
+                      >
+                        <X />
+                      </Button>
+                    ) : null}
+                  </li>
+                ))}
+              </SettingsGroup>
+              <p className="text-body-sm text-muted-foreground">
+                <Trans>Only email addresses on these domains can join.</Trans>
+              </p>
+            </>
+          ) : null}
+        </section>
+      ) : null}
       {removing ? (
         <ConfirmDialog
-          onCancel={() => setRemoving(null)}
+          onCancel={() => {
+            change.reset();
+            setRemoving(null);
+          }}
           title={<Trans>Remove {removingName}?</Trans>}
           description={<Trans>Spaces only they use pass to you.</Trans>}
           error={change.error ? errorText(change.error, t`Could not remove member`) : null}
@@ -230,7 +304,7 @@ export function OrganizationMembersSettings({
       <CopyTextFallback
         open={manualLink !== null}
         onOpenChange={(open) => {
-          if (!open) setManualLink(null);
+          if (!open) dismissManualLink();
         }}
         text={manualLink ?? ""}
         label={t`Invite link`}

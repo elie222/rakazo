@@ -522,6 +522,37 @@ describe("web external link confirmation", () => {
     await view.cleanup();
   });
 
+  it("refuses a link drawn inside an SVG that is not a web address", async () => {
+    const open = vi.spyOn(window, "open").mockReturnValue(null);
+    // Assembled so the literal is not written as JSX, which the lint rules reject.
+    const script = `${"java"}${"script"}:alert(1)`;
+    function Drawing() {
+      const ref = useRef<HTMLDivElement>(null);
+      const dialog = useLinkPrompt(ref);
+      return (
+        <div ref={ref}>
+          <svg>
+            <a href={script}>
+              <circle r={4} />
+            </a>
+          </svg>
+          {dialog}
+        </div>
+      );
+    }
+    const view = await render(<Drawing />);
+    const click = new MouseEvent("click", { bubbles: true, cancelable: true });
+    await act(async () => {
+      view.container.querySelector("circle")?.dispatchEvent(click);
+    });
+    // The click never reaches the browser, and the reader sees no prompt for it.
+    expect(click.defaultPrevented).toBe(true);
+    expect(document.querySelector("[role='alertdialog']")).toBeNull();
+    expect(open).not.toHaveBeenCalled();
+    open.mockRestore();
+    await view.cleanup();
+  });
+
   it("asks before an external bot link and opens it only after confirmation", async () => {
     const open = vi.spyOn(window, "open").mockReturnValue(null);
     const view = await render(
@@ -622,7 +653,6 @@ describe("web external link confirmation", () => {
     await act(async () => {
       buttonNamed(document, "Always open example.test")?.click();
     });
-    // A failed save still opens the link.
     expect(open).toHaveBeenCalledWith(
       "https://docs.example.test/a",
       "_blank",
@@ -750,6 +780,66 @@ describe("web markdown code copy", () => {
   });
 });
 
+describe("web markdown line breaks", () => {
+  it("keeps a single newline inside a paragraph as a line break", () => {
+    const holder = document.createElement("div");
+    holder.innerHTML = renderToStaticMarkup(
+      <ChatMarkdown>{"Which one?\n\nA. First\nB. Second"}</ChatMarkdown>,
+    );
+    const options = holder.querySelectorAll("p")[1];
+    expect(options?.getAttribute("dir")).toBe("auto");
+    expect(options?.querySelectorAll("br")).toHaveLength(1);
+    expect(options?.textContent).toBe("A. First\nB. Second");
+  });
+});
+
+describe("web markdown direction", () => {
+  function renderDirection(source: string) {
+    const holder = document.createElement("div");
+    holder.innerHTML = renderToStaticMarkup(<ChatMarkdown>{source}</ChatMarkdown>);
+    return holder;
+  }
+
+  it("gives each standalone paragraph and heading its own direction", () => {
+    const headings = Array.from({ length: 6 }, (_, index) => `${"#".repeat(index + 1)} عنوان`);
+    const holder = renderDirection(["English intro.", "مرحبا API.", ...headings].join("\n\n"));
+    const blocks = holder.querySelectorAll("p, h1, h2, h3, h4, h5, h6");
+    expect([...blocks].map((block) => block.getAttribute("dir"))).toEqual(Array(8).fill("auto"));
+  });
+
+  it("sets direction independently on tight and nested list items", () => {
+    const holder = renderDirection("- First item\n- عنصر عربي\n  1. Nested item");
+    const items = holder.querySelectorAll("li");
+    expect([...items].map((item) => item.getAttribute("dir"))).toEqual(Array(3).fill("auto"));
+  });
+
+  it("sets direction independently on a loose list item and its paragraphs", () => {
+    const holder = renderDirection("1. English\n\n2. عنصر عربي\n\n   Another paragraph.");
+    const item = holder.querySelectorAll("ol > li")[1];
+    expect(item?.getAttribute("dir")).toBe("auto");
+    expect(item?.children[0]?.getAttribute("dir")).toBe("auto");
+    expect(item?.children[1]?.getAttribute("dir")).toBe("auto");
+  });
+
+  it("sets direction independently on each quoted paragraph", () => {
+    const holder = renderDirection("> اقتباس\n>\n> A second paragraph.");
+    const paragraphs = holder.querySelectorAll("blockquote > p");
+    expect([...paragraphs].map((paragraph) => paragraph.getAttribute("dir"))).toEqual(
+      Array(2).fill("auto"),
+    );
+  });
+
+  it("isolates inline code and math while leaving code and prose fences to their own styles", () => {
+    const holder = renderDirection(
+      "`npm install` لتثبيت الحزم.\n\n$x + y$ يساوي الصفر.\n\n```sh\nnpm install\n```\n\n```text\nمرحبا\n```",
+    );
+    expect(holder.querySelector("p > code")?.getAttribute("dir")).toBe("ltr");
+    expect(holder.querySelectorAll("p")[1]?.querySelector("span")?.getAttribute("dir")).toBe("ltr");
+    expect(holder.querySelectorAll("pre > code[dir], pre[dir]")).toHaveLength(0);
+    expect(holder.querySelector("pre.rk-chat-markdown-pre-prose")).not.toBeNull();
+  });
+});
+
 describe("web markdown prose fences", () => {
   const draft =
     "Dear team, this line of prose is far wider than a bubble, so it wraps instead of scrolling.";
@@ -807,6 +897,23 @@ describe("web markdown mentions", () => {
     expect(html).toContain("<span>Other</span>");
     expect(html).not.toContain("<a");
   });
+
+  it("keeps a mention added in front of the text out of a selection, but not one in the text", () => {
+    const renderMention = (_id: string, name: string) => <b>{name}</b>;
+    const added = renderToStaticMarkup(
+      <ChatMarkdown renderMention={renderMention}>
+        {"[Reporter](rakazo-mention:bot-1#added) I set up the weekly report."}
+      </ChatMarkdown>,
+    );
+    expect(added).toContain('<span class="select-none"><b>Reporter</b></span>');
+    const named = renderToStaticMarkup(
+      <ChatMarkdown renderMention={renderMention}>
+        {"[Reporter](rakazo-mention:bot-1) is ready."}
+      </ChatMarkdown>,
+    );
+    expect(named).toContain("<b>Reporter</b>");
+    expect(named).not.toContain("select-none");
+  });
 });
 
 describe("web markdown streaming", () => {
@@ -841,12 +948,18 @@ describe("web markdown streaming", () => {
       "End.",
       "",
       "Really.",
+      "",
+      "> اقتباس",
+      ">",
+      "> `npm install` لتثبيت الحزم.",
     ].join("\n");
     const shape = (node: Node): string =>
       [...node.childNodes]
-        .map((child) =>
-          child instanceof Element ? `<${child.tagName}>${shape(child)}</>` : child.textContent,
-        )
+        .map((child) => {
+          if (!(child instanceof Element)) return child.textContent;
+          const dir = child.getAttribute("dir");
+          return `<${child.tagName}${dir ? ` dir=${dir}` : ""}>${shape(child)}</>`;
+        })
         .join("");
     const streamed = document.createElement("div");
     const whole = document.createElement("div");
@@ -951,7 +1064,9 @@ describe("web markdown parser failure", () => {
     await act(async () => {
       root.render(<ChatMarkdown>{nested}</ChatMarkdown>);
     });
-    expect(container.querySelector(".rk-chat-markdown p")?.textContent).toBe(nested);
+    const fallback = container.querySelector(".rk-chat-markdown p");
+    expect(fallback?.textContent).toBe(nested);
+    expect(fallback?.getAttribute("dir")).toBe("auto");
 
     await act(async () => {
       root.render(<ChatMarkdown>{"**fine**"}</ChatMarkdown>);

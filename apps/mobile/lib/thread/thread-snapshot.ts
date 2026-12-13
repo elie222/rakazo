@@ -26,29 +26,63 @@ function equalValue(previous: unknown, next: unknown): boolean {
 
 /**
  * Compare projected screen snapshots; the replay cursor stays current in snapRef. A changed
- * snapshot keeps each unchanged message's object, so its row is not drawn again.
+ * snapshot keeps each unchanged message's object, and every other unchanged field (a group's
+ * members reach every row), so a row whose inputs did not change is not drawn again.
  */
 export function reconcileVisibleThreadSnapshot(
   previous: MobileSnapshot | null,
   next: MobileSnapshot | null,
 ): MobileSnapshot | null {
   if (previous === next || !previous || !next) return next;
-  const { cursor: _previousCursor, ...previousVisible } = previous;
-  const { cursor: _nextCursor, ...nextVisible } = next;
-  if (equalValue(previousVisible, nextVisible)) return previous;
   const shown = new Map(previous.messages.map((message) => [message.id, message]));
   let kept = 0;
   const messages = next.messages.map((message) => {
     const before = shown.get(message.id);
-    if (!before || !equalValue(before, message)) return message;
+    if (!before || (!Object.is(before, message) && !equalValue(before, message))) return message;
     kept += 1;
     return before;
   });
-  if (kept === 0) return next;
-  const unchanged =
+  const messagesUnchanged =
     kept === previous.messages.length &&
+    next.messages.length === previous.messages.length &&
     messages.every((message, index) => message === previous.messages[index]);
-  return { ...next, messages: unchanged ? previous.messages : messages };
+
+  const before = previous as Record<string, unknown>;
+  const after = next as Record<string, unknown>;
+  const retainedFields: [string, unknown][] = [];
+  let fieldsUnchanged = true;
+
+  for (const [key, value] of Object.entries(after)) {
+    if (key === "messages" || key === "cursor") continue;
+    if (!Object.hasOwn(before, key)) {
+      fieldsUnchanged = false;
+      continue;
+    }
+    const prevValue = before[key];
+    if (Object.is(prevValue, value)) continue;
+    if (equalValue(prevValue, value)) {
+      retainedFields.push([key, prevValue]);
+    } else {
+      fieldsUnchanged = false;
+    }
+  }
+  if (fieldsUnchanged) {
+    for (const key of Object.keys(before)) {
+      if (key === "messages" || key === "cursor") continue;
+      if (!Object.hasOwn(after, key)) {
+        fieldsUnchanged = false;
+        break;
+      }
+    }
+  }
+
+  if (messagesUnchanged && fieldsUnchanged) return previous;
+  if (kept === 0 && retainedFields.length === 0) return next;
+  return {
+    ...next,
+    ...Object.fromEntries(retainedFields),
+    messages: messagesUnchanged ? previous.messages : kept === 0 ? next.messages : messages,
+  };
 }
 
 /** A group chat's members in its order, once the chat or its group list has loaded them. */

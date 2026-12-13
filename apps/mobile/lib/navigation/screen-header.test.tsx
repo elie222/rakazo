@@ -14,6 +14,7 @@ type Item = {
   tintColor?: string;
   disabled: boolean;
   onPress: () => void;
+  menu?: { items: { label: string; onPress: () => void }[] };
 };
 type Options = {
   title?: string;
@@ -33,6 +34,10 @@ vi.mock("expo-router", () => {
   const navigation = { setOptions: (options: unknown) => state.setOptions(options) };
   return { useNavigation: () => navigation };
 });
+vi.mock("../../components/native/header-action-group", () => ({
+  HeaderActionGroup: ({ children }: { children?: ReactNode }) =>
+    createElement("div", null, children),
+}));
 vi.mock("../../components/native/native-action-button", () => ({
   NativeActionButton: ({
     label,
@@ -185,6 +190,49 @@ it("runs the latest handler without setting the header again when only the handl
   expect(latest).toHaveBeenCalledTimes(1);
 });
 
+it("dispatches an existing native menu item to the latest selection handler", () => {
+  state.ios26 = true;
+  const first = vi.fn();
+  const latest = vi.fn();
+  const menu = {
+    kind: "menu",
+    label: "Add custom",
+    symbol: "plus",
+    items: [{ id: "source", label: "Source" }],
+    Fallback: () => null,
+  } as const;
+  render({ action: { ...menu, onSelect: first } });
+  const shown = item()?.menu?.items[0];
+  render({ action: { ...menu, onSelect: latest } });
+
+  shown?.onPress();
+
+  expect(state.setOptions).toHaveBeenCalledTimes(1);
+  expect(first).not.toHaveBeenCalled();
+  expect(latest).toHaveBeenCalledExactlyOnceWith("source");
+});
+
+it("passes destructive flag to native menu items", () => {
+  state.ios26 = true;
+  render({
+    action: {
+      kind: "menu",
+      label: "List options",
+      symbol: "ellipsis.circle",
+      items: [
+        { id: "pin", label: "Pin to sidebar" },
+        { id: "delete", label: "Delete list", destructive: true },
+      ],
+      onSelect: vi.fn(),
+      Fallback: () => null,
+    },
+  });
+  expect(item()?.menu?.items).toEqual([
+    expect.objectContaining({ label: "Pin to sidebar" }),
+    expect.objectContaining({ label: "Delete list", destructive: true }),
+  ]);
+});
+
 it.each([
   ["disabled", { disabled: true }],
   ["busy", { busy: true }],
@@ -255,4 +303,49 @@ it("sets nothing when the screen leaves", () => {
   render({ title: "Notes", action: save() });
   act(() => root.render(null));
   expect(state.setOptions).toHaveBeenCalledTimes(1);
+});
+
+it("renders multiple trailing actions with native menu selection states and icon buttons", () => {
+  state.ios26 = true;
+  const onSelect = vi.fn();
+  const onAdd = vi.fn();
+  render({
+    title: "Board",
+    actions: [
+      {
+        kind: "menu",
+        label: "Filter tickets",
+        symbol: "line.3.horizontal.decrease.circle",
+        items: [
+          { id: "board", label: "All tickets", selected: true },
+          { id: "open", label: "Open tickets", selected: false },
+        ],
+        onSelect,
+        Fallback: () => null,
+      },
+      { kind: "icon", label: "New ticket", symbol: "plus", onPress: onAdd, Fallback: () => null },
+    ],
+  });
+
+  const items = options().unstable_headerRightItems?.() ?? [];
+  expect(items).toHaveLength(2);
+  expect(items[0]).toMatchObject({
+    type: "menu",
+    label: "Filter tickets",
+    menu: {
+      items: [
+        { type: "action", label: "All tickets", state: "on" },
+        { type: "action", label: "Open tickets", state: "off" },
+      ],
+    },
+  });
+  expect(items[1]).toMatchObject({
+    type: "button",
+    label: "New ticket",
+    icon: { type: "sfSymbol", name: "plus" },
+  });
+  items[0]?.menu?.items[1]?.onPress();
+  items[1]?.onPress();
+  expect(onSelect).toHaveBeenCalledExactlyOnceWith("open");
+  expect(onAdd).toHaveBeenCalledTimes(1);
 });

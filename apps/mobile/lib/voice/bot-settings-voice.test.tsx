@@ -11,6 +11,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import BotSettingsScreen from "../../app/bot-settings";
 import { MenuPicker } from "../../components/ui/menu-picker";
+import { headerButton } from "../navigation/screen-header.test-support";
 import { afterChatNotifyChange } from "../notifications/live-notifications";
 import { queryClient } from "../query/query";
 
@@ -33,6 +34,7 @@ const mocks = vi.hoisted(() => ({
   voiceForBot: vi.fn(),
   setVoiceForBot: vi.fn(),
   rpc: vi.fn(),
+  saved: {} as Record<string, unknown>,
   loadBot: vi.fn(),
   back: vi.fn(),
   push: vi.fn(),
@@ -70,9 +72,22 @@ vi.mock("../api/api", () => ({
     headers: { "x-rakazo-space-id": "space-a" },
   }),
   rpc: async (procedure: string, input?: unknown) => {
+    if (procedure === "bots/update") {
+      const answer = await mocks.rpc(procedure, input);
+      // The server keeps what a write saved, so the next read returns it.
+      const {
+        botId: _botId,
+        expectedInstructions: _expected,
+        ...saved
+      } = input as object & {
+        botId: string;
+        expectedInstructions?: string;
+      };
+      Object.assign(mocks.saved, saved);
+      return answer;
+    }
     if (
       [
-        "bots/update",
         "bots/setComputer",
         "scratchpad/create",
         "scratchpad/update",
@@ -99,6 +114,7 @@ vi.mock("../api/api", () => ({
         dailyCheckIns: mocks.dailyCheckIns,
         fleetManagement: mocks.fleetManagement,
         crossSpaceCommunication: mocks.crossSpaceCommunication,
+        ...mocks.saved,
       };
     }
     if (procedure === "scratchpad/list") return mocks.work;
@@ -116,17 +132,14 @@ vi.mock("../api/session", () => ({
 }));
 vi.mock("../notifications/live-notifications", { spy: true });
 vi.mock("expo-modules-core", () => ({ requireNativeModule: vi.fn() }));
-vi.mock("expo-secure-store", () => ({
-  getItemAsync: async () => null,
-  setItemAsync: async () => undefined,
-  deleteItemAsync: async () => undefined,
-}));
 vi.mock("expo-notifications", () => ({
   getPresentedNotificationsAsync: vi.fn(async () => []),
   dismissNotificationAsync: vi.fn(async () => undefined),
 }));
+vi.mock("../navigation/screen-header", () => import("../navigation/screen-header.test-support"));
 vi.mock("expo-router", () => ({
   Stack: { Screen: () => null },
+  useNavigation: () => ({}),
   useRouter: () => ({ back: mocks.back, push: mocks.push }),
   useLocalSearchParams: () => ({ botId: "bot-fixture", focus: mocks.focus }),
   useFocusEffect: (effect: () => (() => void) | undefined) => useEffect(effect, [effect]),
@@ -162,6 +175,7 @@ vi.mock("react-native", () => {
     );
   return {
     Alert: { alert: mocks.alert, prompt: mocks.prompt },
+    I18nManager: { isRTL: false },
     Share: { share: mocks.share },
     Platform: {
       get OS() {
@@ -347,6 +361,7 @@ describe("bot settings device voice menu", () => {
   let container: HTMLDivElement;
   beforeEach(() => {
     queryClient.clear();
+    mocks.saved = {};
     mocks.crossSpaceCommunication = false;
     mocks.autoSpeak = false;
     mocks.dailyCheckIns = undefined;
@@ -485,6 +500,7 @@ describe("bot settings device voice menu", () => {
     expect(mocks.rpc).toHaveBeenCalledWith("scratchpad/create", {
       botId: "bot-fixture",
       title: "New task",
+      conversationMode: "shared",
     });
     const complete = container.querySelector<HTMLButtonElement>(
       '[aria-label="Complete New task"]',
@@ -550,9 +566,7 @@ describe("bot settings device voice menu", () => {
         'textarea[aria-label="Instructions"]',
       )!;
       expect(input.disabled).toBe(true);
-      const save = [...container.querySelectorAll<HTMLButtonElement>("button")].find(
-        (button) => button.textContent === "Saving…",
-      )!;
+      const save = headerButton("Save")!;
       expect(save.disabled).toBe(true);
       await act(async () => save.click());
       expect(mocks.rpc).toHaveBeenCalledTimes(1);
@@ -580,19 +594,15 @@ describe("bot settings device voice menu", () => {
     mocks.rpc.mockReturnValue(save.promise);
     mocks.autoSpeak = true;
     await render();
-    const history = container.querySelector('[data-menu="Instruction history"]')!;
-    await act(async () => history.querySelector<HTMLButtonElement>("button")!.click());
-    const confirm = mocks.alert.mock.calls.at(-1)![2][1].onPress;
     await act(async () =>
       container.querySelector<HTMLButtonElement>('[aria-label="Read replies aloud"]')!.click(),
     );
-    const button = [...container.querySelectorAll<HTMLButtonElement>("button")].find(
-      (node) => node.textContent === "Save",
-    )!;
-    await act(async () => {
-      button.click();
-      confirm();
-    });
+    const button = headerButton("Save")!;
+    await act(async () => button.click());
+    // The restore asks first in a modal alert, so it can only be started from the menu.
+    const history = container.querySelector('[data-menu="Instruction history"]')!;
+    await act(async () => history.querySelector<HTMLButtonElement>("button")!.click());
+    expect(mocks.alert).not.toHaveBeenCalled();
     expect(mocks.rpc).toHaveBeenCalledTimes(1);
     expect(mocks.rpc).toHaveBeenCalledWith("bots/update", expect.any(Object));
     await act(async () => save.resolve());
@@ -645,11 +655,7 @@ describe("bot settings device voice menu", () => {
     expect(mocks.rpc).not.toHaveBeenCalled();
     await act(async () => option("Rakazo").click());
     mocks.rpc.mockResolvedValueOnce({ avatarSet: "rakazo" });
-    await act(async () =>
-      [...container.querySelectorAll<HTMLButtonElement>("button")]
-        .find((button) => button.textContent === "Save")!
-        .click(),
-    );
+    await act(async () => headerButton("Save")!.click());
     expect(mocks.rpc).toHaveBeenCalledWith("bots/update", {
       botId: "bot-fixture",
       avatarSet: "rakazo",
@@ -664,11 +670,7 @@ describe("bot settings device voice menu", () => {
     expect(option("Rakazo").dataset.state).toBe("on");
     await act(async () => option("Original").click());
     mocks.rpc.mockResolvedValueOnce({ avatarSet: "organic" });
-    await act(async () =>
-      [...container.querySelectorAll<HTMLButtonElement>("button")]
-        .find((button) => button.textContent === "Save")!
-        .click(),
-    );
+    await act(async () => headerButton("Save")!.click());
     expect(mocks.rpc).toHaveBeenLastCalledWith("bots/update", {
       botId: "bot-fixture",
       avatarSet: "organic",
@@ -710,9 +712,7 @@ describe("bot settings device voice menu", () => {
     await act(async () => root.render(<BotSettingsScreen />));
     expect(container.textContent).not.toContain("Open work");
     expect(container.textContent).not.toContain("Memory");
-    expect(
-      [...container.querySelectorAll("button")].some((button) => button.textContent === "Save"),
-    ).toBe(false);
+    expect(headerButton("Save") !== undefined).toBe(false);
   });
 
   it("limits open work and memory lists until Show more", async () => {
@@ -1042,9 +1042,7 @@ describe("bot settings device voice menu", () => {
       });
       const shown = container.querySelector('[aria-label="Edit name"]')!;
       expect(shown.textContent).toBe(latestFails ? (firstFails ? "Fixture" : "First") : "Latest");
-      expect(
-        [...container.querySelectorAll("button")].some((node) => node.textContent === "Save"),
-      ).toBe(false);
+      expect(headerButton("Save") !== undefined).toBe(false);
     },
   );
 
@@ -1058,11 +1056,7 @@ describe("bot settings device voice menu", () => {
     await act(async () =>
       container.querySelector<HTMLButtonElement>('[aria-label="Own computer"]')!.click(),
     );
-    await act(async () =>
-      [...container.querySelectorAll("button")]
-        .find((button) => button.textContent === "Save")!
-        .click(),
-    );
+    await act(async () => headerButton("Save")!.click());
     expect(mocks.rpc).toHaveBeenCalledWith("bots/setComputer", {
       botId: "bot-fixture",
       mode: "dedicated",
@@ -1086,9 +1080,7 @@ describe("bot settings device voice menu", () => {
       fleetManagement: true,
     });
     mocks.rpc.mockClear();
-    const save = [...container.querySelectorAll("button")].find(
-      (button) => button.textContent === "Save",
-    );
+    const save = headerButton("Save");
     if (!save) {
       expect(container.querySelector('[aria-label="Save"]')).toBeNull();
       return;
@@ -1106,9 +1098,7 @@ describe("bot settings device voice menu", () => {
     mocks.rpc.mockReturnValueOnce(first.promise).mockReturnValueOnce(last.promise);
     await render();
     const toggle = container.querySelector<HTMLButtonElement>('[aria-label="Manage other bots"]')!;
-    const save = [...container.querySelectorAll("button")].find(
-      (button) => button.textContent === "Save",
-    )!;
+    const save = headerButton("Save")!;
     await act(async () => toggle.click());
     expect(toggle.getAttribute("aria-checked")).toBe("true");
     expect(toggle.disabled).toBe(false);
@@ -1131,7 +1121,7 @@ describe("bot settings device voice menu", () => {
   });
 
   it.each([false, true])(
-    "waits for the full bot management queue before leaving (failure: %s)",
+    "holds Save until the switches have saved (failure: %s)",
     async (fails) => {
       const first = deferred();
       const last = deferred();
@@ -1151,29 +1141,32 @@ describe("bot settings device voice menu", () => {
       await act(async () =>
         container.querySelector<HTMLButtonElement>('[aria-label="Read replies aloud"]')!.click(),
       );
-      const save = [...container.querySelectorAll("button")].find(
-        (button) => button.textContent === "Save",
-      )!;
+      const save = () => headerButton("Save")!;
       await act(async () => toggle.click());
-      await act(async () => save.click());
-      expect(mocks.back).not.toHaveBeenCalled();
+      expect(save().disabled).toBe(true);
+      await act(async () => save().click());
       expect(toggle.disabled).toBe(false);
       await act(async () => toggle.click());
       await act(async () => first.resolve());
-      expect(mocks.back).not.toHaveBeenCalled();
-      expect(mocks.rpc).toHaveBeenCalledTimes(3);
+      expect(mocks.rpc).toHaveBeenCalledTimes(2);
+      expect(save().disabled).toBe(true);
       await act(async () => {
         if (fails) last.reject(new Error("bot management write failed"));
         else last.resolve();
       });
+      expect(save().disabled).toBe(false);
+      expect(mocks.back).not.toHaveBeenCalled();
       if (fails) {
-        expect(mocks.back).not.toHaveBeenCalled();
         expect(toggle.getAttribute("aria-checked")).toBe("true");
         expect(container.textContent).toContain("bot management write failed");
         expect(toggle.disabled).toBe(false);
-      } else {
-        expect(mocks.back).toHaveBeenCalledOnce();
       }
+      await act(async () => save().click());
+      expect(mocks.rpc).toHaveBeenLastCalledWith("bots/update", {
+        botId: "bot-fixture",
+        autoSpeak: false,
+      });
+      expect(mocks.back).toHaveBeenCalledOnce();
     },
   );
 
@@ -1183,47 +1176,38 @@ describe("bot settings device voice menu", () => {
     await act(async () =>
       container.querySelector<HTMLButtonElement>('[aria-label="Manage other bots"]')!.click(),
     );
-    expect(
-      [...container.querySelectorAll("button")].some((button) => button.textContent === "Save"),
-    ).toBe(false);
+    expect(headerButton("Save") !== undefined).toBe(false);
     expect(mocks.back).not.toHaveBeenCalled();
     expect(container.textContent).toContain("offline");
   });
 
-  it("does not resend saved edits when Save is retried after a failed bot management write", async () => {
-    mocks.rpc.mockResolvedValue(undefined);
-    mocks.rpc.mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce({
-      instructions: "",
-      autoSpeak: false,
-      instructionHistory: [
-        { id: "v1", instructions: "Older", reason: "edit", createdAt: "2026-10-21T18:00:00Z" },
-      ],
+  it("does not resend saved edits when Save is retried after a failed write", async () => {
+    mocks.rpc.mockImplementation(async (procedure: string) => {
+      if (procedure === "bots/update") throw new Error("offline");
     });
     mocks.autoSpeak = true;
     await render();
-    expect(container.querySelector('[data-menu="Instruction history"]')).toBeNull();
-    const toggle = container.querySelector<HTMLButtonElement>('[aria-label="Manage other bots"]')!;
-    await act(async () => toggle.click());
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>('[aria-label="Own computer"]')!.click(),
+    );
     await act(async () =>
       container.querySelector<HTMLButtonElement>('[aria-label="Read replies aloud"]')!.click(),
     );
-    const save = [...container.querySelectorAll("button")].find(
-      (button) => button.textContent === "Save",
-    )!;
-    await act(async () => save.click());
-    expect(mocks.rpc).toHaveBeenLastCalledWith("bots/update", {
-      botId: "bot-fixture",
-      autoSpeak: false,
-    });
+    const save = () => headerButton("Save")!;
+    await act(async () => save().click());
+    expect(mocks.rpc.mock.calls).toEqual([
+      ["bots/setComputer", { botId: "bot-fixture", mode: "dedicated" }],
+      ["bots/update", { botId: "bot-fixture", autoSpeak: false }],
+    ]);
     expect(mocks.back).not.toHaveBeenCalled();
     expect(container.textContent).toContain("offline");
-    expect(container.querySelector('[data-menu="Instruction history"]')).not.toBeNull();
-    await act(async () => toggle.click());
     mocks.rpc.mockClear();
-    expect(
-      [...container.querySelectorAll("button")].some((button) => button.textContent === "Save"),
-    ).toBe(false);
-    expect(mocks.rpc).not.toHaveBeenCalled();
+    mocks.rpc.mockResolvedValue(undefined);
+    await act(async () => save().click());
+    expect(mocks.rpc.mock.calls).toEqual([
+      ["bots/update", { botId: "bot-fixture", autoSpeak: false }],
+    ]);
+    expect(mocks.back).toHaveBeenCalledOnce();
   });
 
   it("coalesces a queued value matching the confirmed save", async () => {
@@ -1287,7 +1271,7 @@ describe("bot settings device voice menu", () => {
     await act(async () => actions[1]!.click());
     expect(mocks.setVoiceForBot).toHaveBeenCalledWith("bot-fixture", "voice-b");
     expect(mocks.stopVoicePlayback).toHaveBeenCalledOnce();
-    expect(mocks.speak).toHaveBeenCalledWith("Hi, I'm Fixture.", { voice: "voice-b" });
+    expect(mocks.speak).toHaveBeenCalledWith("Hi, I'm Fixture.", { voice: "voice-b", rate: 1 });
     expect(mocks.setVoiceForBot.mock.invocationCallOrder[0]).toBeLessThan(
       mocks.speak.mock.invocationCallOrder[0]!,
     );
@@ -1350,6 +1334,7 @@ describe("bot settings device voice menu", () => {
         expect(container.textContent).not.toContain("Could not save that voice");
         expect(mocks.speak).toHaveBeenCalledExactlyOnceWith("Hi, I'm Fixture.", {
           voice: "voice-c",
+          rate: 1,
         });
       } else {
         expect(container.textContent).toContain("Could not save that voice");
@@ -1413,6 +1398,31 @@ describe("bot settings device voice menu", () => {
     await act(async () => actions[0]!.click());
     expect(onChange).toHaveBeenCalledWith("");
     expect(container.querySelector("i")!.dataset.ios).toBe("chevron.up.chevron.down");
+  });
+
+  it("shows a placeholder until a choice is explicitly selected", async () => {
+    const onChange = vi.fn();
+    await act(async () =>
+      root.render(
+        <MenuPicker
+          label="Section"
+          placeholder="Choose a section"
+          choices={[
+            { key: "first", label: "Timeline (1)" },
+            { key: "second", label: "Timeline (2)" },
+          ]}
+          value=""
+          onChange={onChange}
+        />,
+      ),
+    );
+    expect(container.querySelector('[aria-label="Section"]')?.getAttribute("aria-valuetext")).toBe(
+      "Choose a section",
+    );
+    const actions = [...container.querySelectorAll("button")];
+    expect(actions.map((action) => action.dataset.state)).toEqual(["off", "off"]);
+    await act(async () => actions[1]!.click());
+    expect(onChange).toHaveBeenCalledExactlyOnceWith("second");
   });
 
   it.each([false, true])(

@@ -1,11 +1,10 @@
+import { i18n } from "@lingui/core";
 import type { ModelCatalogEntry, ModelCredential } from "@rakazo/contracts";
 import { describe, expect, it, vi } from "vitest";
 import type { MobileMe } from "../api/mobile-types";
 import { composerModelChip } from "./composer-model";
 
 // Only the label logic runs here; the reads and navigation are not exercised.
-vi.mock("expo-router", () => ({ useRouter: vi.fn() }));
-vi.mock("expo-secure-store", () => ({ getItemAsync: vi.fn(), setItemAsync: vi.fn() }));
 vi.mock("../query/query", () => ({ rpcQuery: vi.fn() }));
 vi.mock("../query/screen-query", () => ({ useScreenQuery: vi.fn() }));
 
@@ -21,6 +20,10 @@ const catalog = [
   },
 ] as unknown as ModelCatalogEntry[];
 const credentials = [{ provider: "acme", label: "Acme" }] as unknown as ModelCredential[];
+
+// The shared level labels read the active catalog.
+i18n.load("en", {});
+i18n.activate("en");
 
 describe("composerModelChip", () => {
   it("names the Space default's model without its connection", () => {

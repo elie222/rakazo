@@ -9,18 +9,19 @@ import type {
 } from "@rakazo/contracts";
 import {
   activeThreadRuns,
-  anySignal,
   createRefreshCoalescer,
   isRunTerminalEvent,
   isRunWorking,
   isThreadSnapshotEvent,
   messageUnreadFor,
+  needsThreadSnapshotAfterEvent,
   reconcileRefreshedThread,
   reduceThreadSnapshot,
   rememberTerminalRun,
   runThreadSubscription,
 } from "@rakazo/core";
 import { fetchFresh } from "@rakazo/core/query";
+import { bestEffort } from "@rakazo/logging/best-effort";
 import type { RefObject } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -28,6 +29,7 @@ import {
   openLogoAvatarActivityFeed,
   webLogoAvatarActivity,
 } from "../../../lib/bots/logo-avatar-activity.js";
+import { noteThreadCached, takeInflightThread } from "../../../lib/chat/preload-chats";
 import {
   firstVisibleTranscriptRow,
   transcriptCanSnapAfterFrame,
@@ -47,12 +49,6 @@ import { useEventListener } from "../../../lib/use-event-listener";
 import type { ComputerState } from "../computers/use-computer";
 import type { useBrowserNotifications } from "../use-browser-notifications";
 import type { ThreadState } from "./use-thread-state";
-
-const THREAD_SNAPSHOT_TIMEOUT_MS = 2_000;
-
-function threadSnapshotSignal(parent: AbortSignal): AbortSignal {
-  return anySignal([parent, AbortSignal.timeout(THREAD_SNAPSHOT_TIMEOUT_MS)]);
-}
 
 function applyThreadEvent(
   event: ProductEvent,
@@ -211,13 +207,55 @@ export function useThreadSync({
     pendingSnaps.current.add(frame);
   }
 
-  async function refreshGroupThread(id: string, signal?: AbortSignal) {
+  function loadBotSideData(
+    id: string,
+    epoch: number,
+    request: number,
+    { readScreen }: { readScreen: boolean },
+  ) {
+    void Promise.all([
+      // Runs after routine changes and revisits too, so an older read in flight is not reused.
+      bestEffort(
+        "load bot routines",
+        fetchFresh(queryClient, queries.routines.list.queryOptions({ input: { botId: id } })),
+      ),
+      bestEffort(
+        "load bot skills",
+        fetchFresh(queryClient, queries.skills.list.queryOptions({ input: { botId: id } })),
+      ),
+      readScreen ? bestEffort("refresh computer screen", refreshComputerScreen(id)) : undefined,
+    ]).then(([routines, skills]) => {
+      if (
+        activeBotId.current !== id ||
+        epoch !== historyEpoch.current ||
+        request !== threadRefreshEpoch.current
+      ) {
+        return;
+      }
+      if (routines) {
+        setRoutines(routines);
+        setRoutinesBotId(id);
+      }
+      if (skills) {
+        setTaughtSkills(skills);
+        setTaughtSkillsBotId(id);
+      }
+    });
+  }
+
+  async function refreshGroupThread(
+    id: string,
+    signal?: AbortSignal,
+    { joinPrefetch = false }: { joinPrefetch?: boolean } = {},
+  ) {
     const readerEpoch = readerScrollEpoch.current;
     const preRequestElement = messageScroll.current;
     const stickToEnd = !preRequestElement || transcriptIsNearEnd(preRequestElement);
     markOnce("rk:renderer:thread-request-start");
     const request = ++groupRefreshEpoch.current;
-    const snap = await rpc.threads.get({ groupId: id }, signal ? { signal } : undefined);
+    const threadKey = cachedThreadKey({ groupId: id });
+    const snap = await ((joinPrefetch ? takeInflightThread(threadKey, signal) : undefined) ??
+      rpc.threads.get({ groupId: id }, signal ? { signal } : undefined));
     markOnce("rk:renderer:thread-response");
     if (activeGroupId.current !== id || request !== groupRefreshEpoch.current) return snap;
     const reconciled = reconcileRefreshedThread(
@@ -233,6 +271,8 @@ export function useThreadSync({
     const transcriptRemounted = scrollElement !== null && scrollElement !== preRequestElement;
     webLogoAvatarActivity.reconcile(snap);
     commitSnapshot(reconciled.snapshot);
+    queryClient.setQueryData(threadKey, reconciled.snapshot);
+    noteThreadCached(threadKey);
     if (!computerOpenRef.current) commitComputer(null);
     setRoutines([]);
     setRoutinesBotId(null);
@@ -252,7 +292,10 @@ export function useThreadSync({
   async function refreshThread(
     id: string,
     signal?: AbortSignal,
-    { readScreen = true }: { readScreen?: boolean } = {},
+    {
+      readScreen = true,
+      joinPrefetch = false,
+    }: { readScreen?: boolean; joinPrefetch?: boolean } = {},
   ) {
     const readerEpoch = readerScrollEpoch.current;
     const preRequestElement = messageScroll.current;
@@ -262,7 +305,9 @@ export function useThreadSync({
     const request = ++threadRefreshEpoch.current;
     // Apply threads.get as soon as it returns so stop/takeover status is not held behind
     // routines/skills/screen fetches (progress can advance the cursor meanwhile).
-    const snap = await rpc.threads.get({ botId: id }, signal ? { signal } : undefined);
+    const threadKey = cachedThreadKey({ botId: id });
+    const snap = await ((joinPrefetch ? takeInflightThread(threadKey, signal) : undefined) ??
+      rpc.threads.get({ botId: id }, signal ? { signal } : undefined));
     markOnce("rk:renderer:thread-response");
     if (
       activeBotId.current !== id ||
@@ -284,6 +329,8 @@ export function useThreadSync({
     );
     webLogoAvatarActivity.reconcile(snap);
     commitSnapshot(reconciled.snapshot);
+    queryClient.setQueryData(threadKey, reconciled.snapshot);
+    noteThreadCached(threadKey);
     commitComputer(reconciled.computer);
     cacheComputerFor(id, { computer: reconciled.computer });
     if (
@@ -294,32 +341,7 @@ export function useThreadSync({
     ) {
       snapTranscriptToEndAfterFrame();
     }
-    void Promise.all([
-      // Runs after routine changes too, so an older read in flight is not reused.
-      fetchFresh(queryClient, queries.routines.list.queryOptions({ input: { botId: id } })).catch(
-        () => null,
-      ),
-      fetchFresh(queryClient, queries.skills.list.queryOptions({ input: { botId: id } })).catch(
-        () => null,
-      ),
-      readScreen ? refreshComputerScreen(id).catch(() => null) : null,
-    ]).then(([routines, skills]) => {
-      if (
-        activeBotId.current !== id ||
-        epoch !== historyEpoch.current ||
-        request !== threadRefreshEpoch.current
-      ) {
-        return;
-      }
-      if (routines) {
-        setRoutines(routines);
-        setRoutinesBotId(id);
-      }
-      if (skills) {
-        setTaughtSkills(skills);
-        setTaughtSkillsBotId(id);
-      }
-    });
+    loadBotSideData(id, epoch, request, { readScreen });
     return snap;
   }
 
@@ -357,23 +379,23 @@ export function useThreadSync({
     const previousHeight = scrollElement?.scrollHeight ?? 0;
     const epoch = historyEpoch.current;
     const before = snapshot.olderCursor;
+    const stillCurrent = () =>
+      epoch === historyEpoch.current &&
+      activeBotId.current === targetBotId &&
+      activeGroupId.current === targetGroupId;
     setLoadingOlder(true);
     try {
       const page = await rpc.threads.messages({
         ...(targetGroupId ? { groupId: targetGroupId } : { botId: targetBotId! }),
         before,
       });
-      if (
-        epoch !== historyEpoch.current ||
-        activeBotId.current !== targetBotId ||
-        activeGroupId.current !== targetGroupId
-      )
-        return;
+      if (!stillCurrent()) return;
       expandedHistoryThread.current = page.threadId;
       updateSnapshot((prev) => prependThreadMessagePage(prev, page));
       window.requestAnimationFrame(() => {
         const element = messageScroll.current;
-        if (!element) return;
+        // The saved row and height belong to this history and this particular viewport.
+        if (!element || element !== scrollElement || !stillCurrent()) return;
         element.scrollTop +=
           anchorRow?.isConnected && anchorTop !== null
             ? anchorRow.offsetTop - anchorTop
@@ -398,14 +420,19 @@ export function useThreadSync({
       ? undefined
       : (queryClient.getQueryData(threadKey) ??
         (seed?.thread?.botId === active.id ? seed.thread : undefined));
+    let paintedCached: ThreadSnapshot | undefined;
     if (
       cachedThread &&
+      // A bot switched between shared and private chats opens the viewer's other chat.
+      cachedThread.threadId === active.threadId &&
       snapshotRef.current?.botId !== active.id &&
       (active.threadStatus === undefined ||
         activeThreadRuns(cachedThread).some((run) => isRunWorking(run.status)) ===
           isRunWorking(active.threadStatus))
-    )
+    ) {
+      paintedCached = cachedThread;
       commitSnapshot(cachedThread);
+    }
     const sidebarRefresh = createRefreshCoalescer(() => refreshBots());
     const snapshotRefresh = createRefreshCoalescer(() => refreshThread(active.id));
     const abort = new AbortController();
@@ -415,16 +442,36 @@ export function useThreadSync({
       loadInitial: async () => {
         const primed = bootstrappedThread.current;
         bootstrappedThread.current = null;
+        if (primed?.botId === active.id) return primed;
         // Pending search jumps load the around-page separately; avoid replacing it with latest.
-        return primed?.botId === active.id
-          ? primed
-          : pendingJump
-            ? rpc.threads.get({ botId: active.id }, { signal: threadSnapshotSignal(abort.signal) })
-            : refreshThread(active.id, threadSnapshotSignal(abort.signal));
+        if (pendingJump) return rpc.threads.get({ botId: active.id }, { signal: abort.signal });
+        if (paintedCached && typeof rpc.threads.head === "function") {
+          const head = await bestEffort(
+            "check bot thread head",
+            rpc.threads.head({ botId: active.id }, { signal: abort.signal }),
+          );
+          if (
+            head &&
+            head.threadId === paintedCached.threadId &&
+            head.cursor === paintedCached.cursor
+          ) {
+            webLogoAvatarActivity.reconcile(paintedCached);
+            // Keep any fresher live/cached computer state (e.g. a dismissed disk warning that
+            // does not advance the thread cursor); only seed from the snapshot when absent.
+            if (paintedCached.computer && computerRef.current?.botId !== active.id) {
+              commitComputer(paintedCached.computer);
+              cacheComputerFor(active.id, { computer: paintedCached.computer });
+            }
+            loadBotSideData(active.id, historyEpoch.current, ++threadRefreshEpoch.current, {
+              readScreen: true,
+            });
+            return paintedCached;
+          }
+        }
+        return refreshThread(active.id, abort.signal, { joinPrefetch: true });
       },
-      loadHead: () =>
-        rpc.threads.head({ botId: active.id }, { signal: threadSnapshotSignal(abort.signal) }),
-      refresh: () => refreshThread(active.id, threadSnapshotSignal(abort.signal)),
+      loadHead: () => rpc.threads.head({ botId: active.id }, { signal: abort.signal }),
+      refresh: () => refreshThread(active.id, abort.signal),
       currentSnapshot: () => snapshotRef.current,
       subscribe: (cursor, signal) =>
         openLogoAvatarActivityFeed(avatarSource, snapshotRef.current, cursor, signal, () =>
@@ -435,7 +482,13 @@ export function useThreadSync({
         rememberTerminalRun(terminalRunReceipts.current, event);
       },
       applyEvent: (event) =>
-        applyThreadEvent(event, commitSnapshot, commitComputer, snapshotRef, computerRef),
+        applyThreadEvent(
+          event,
+          (next) => commitSnapshot(next, event.type === "thread.progress"),
+          commitComputer,
+          snapshotRef,
+          computerRef,
+        ),
       onEvent: (event, initial) => {
         const currentBot = botsRef.current.find((bot) => bot.id === active.id);
         notifyBrowserForEvent(
@@ -469,13 +522,16 @@ export function useThreadSync({
           }
           if (messageUnreadFor(event.payload, meId)) markBotReadIfVisible(active.id);
         }
-        if (
-          isRunTerminalEvent(event) ||
-          event.type === "run.waiting_input" ||
-          event.type === "skill.teaching.stopped"
-        ) {
+        if (needsThreadSnapshotAfterEvent(event) || event.type === "skill.teaching.stopped") {
           // waiting_input: reconcile ask cards if a stale post-send refresh raced SSE.
-          void snapshotRefresh.invalidate().catch(() => undefined);
+          void bestEffort("refresh thread snapshot", snapshotRefresh.invalidate());
+        } else if (
+          event.type === "computer.status" &&
+          event.payload.status === "running" &&
+          event.botId === active.id &&
+          computerRef.current?.botId !== active.id
+        ) {
+          void bestEffort("read started computer status", snapshotRefresh.invalidate());
         } else if (isComputerStatusEvent(event)) {
           // This tab's own take or release already reads the new screen.
           const own = readControlEventScreen(active.id, event);
@@ -498,9 +554,12 @@ export function useThreadSync({
       abort.abort();
       webLogoAvatarActivity.resetSource(avatarSource);
       const left = snapshotRef.current;
-      if (left?.botId === active.id && !left.groupId) queryClient.setQueryData(threadKey, left);
+      if (left?.botId === active.id && !left.groupId) {
+        queryClient.setQueryData(threadKey, left);
+        noteThreadCached(threadKey);
+      }
     };
-  }, [active?.id, markBotReadIfVisible, notifyBrowserForEvent, meId]);
+  }, [active?.id, active?.threadId, markBotReadIfVisible, notifyBrowserForEvent, meId]);
 
   useEffect(() => {
     if (!groupId || !activeGroup) return;
@@ -512,19 +571,37 @@ export function useThreadSync({
     historyEpoch.current += 1;
     const threadKey = cachedThreadKey({ groupId });
     const cachedThread = pendingJump ? undefined : queryClient.getQueryData(threadKey);
-    if (cachedThread && snapshotRef.current?.groupId !== groupId) commitSnapshot(cachedThread);
+    let paintedCached: ThreadSnapshot | undefined;
+    if (cachedThread && snapshotRef.current?.groupId !== groupId) {
+      paintedCached = cachedThread;
+      commitSnapshot(cachedThread);
+    }
     const sidebarRefresh = createRefreshCoalescer(() => refreshBots());
     const snapshotRefresh = createRefreshCoalescer(() => refreshGroupThread(groupId));
     const abort = new AbortController();
     const avatarSource = newLogoAvatarActivitySource();
     void runThreadSubscription({
       signal: abort.signal,
-      loadInitial: () =>
-        pendingJump
-          ? rpc.threads.get({ groupId }, { signal: threadSnapshotSignal(abort.signal) })
-          : refreshGroupThread(groupId, threadSnapshotSignal(abort.signal)),
-      loadHead: () => rpc.threads.head({ groupId }, { signal: threadSnapshotSignal(abort.signal) }),
-      refresh: () => refreshGroupThread(groupId, threadSnapshotSignal(abort.signal)),
+      loadInitial: async () => {
+        if (pendingJump) return rpc.threads.get({ groupId }, { signal: abort.signal });
+        if (paintedCached && typeof rpc.threads.head === "function") {
+          const head = await bestEffort(
+            "check group thread head",
+            rpc.threads.head({ groupId }, { signal: abort.signal }),
+          );
+          if (
+            head &&
+            head.threadId === paintedCached.threadId &&
+            head.cursor === paintedCached.cursor
+          ) {
+            webLogoAvatarActivity.reconcile(paintedCached);
+            return paintedCached;
+          }
+        }
+        return refreshGroupThread(groupId, abort.signal, { joinPrefetch: true });
+      },
+      loadHead: () => rpc.threads.head({ groupId }, { signal: abort.signal }),
+      refresh: () => refreshGroupThread(groupId, abort.signal),
       currentSnapshot: () => snapshotRef.current,
       subscribe: (cursor, signal) =>
         openLogoAvatarActivityFeed(avatarSource, snapshotRef.current, cursor, signal, () =>
@@ -534,7 +611,7 @@ export function useThreadSync({
       applyEvent: (event) =>
         applyThreadEvent(
           event,
-          commitSnapshot,
+          (next) => commitSnapshot(next, event.type === "thread.progress"),
           (next) => {
             if (isComputerStatusEvent(event) && event.botId !== computerBotIdRef.current) return;
             commitComputer(next);
@@ -571,9 +648,9 @@ export function useThreadSync({
         ) {
           void sidebarRefresh.invalidate().catch(() => undefined);
         }
-        if (isRunTerminalEvent(event) || event.type === "run.waiting_input") {
+        if (needsThreadSnapshotAfterEvent(event)) {
           // waiting_input: reconcile ask cards if a stale post-send refresh raced SSE.
-          void snapshotRefresh.invalidate().catch(() => undefined);
+          void bestEffort("refresh group snapshot", snapshotRefresh.invalidate());
         }
         // The initiating tab already reads the screen; request answers do not change it.
         const computerBotId = computerBotIdRef.current;
@@ -589,7 +666,10 @@ export function useThreadSync({
       abort.abort();
       webLogoAvatarActivity.resetSource(avatarSource);
       const left = snapshotRef.current;
-      if (left?.groupId === groupId) queryClient.setQueryData(threadKey, left);
+      if (left?.groupId === groupId) {
+        queryClient.setQueryData(threadKey, left);
+        noteThreadCached(threadKey);
+      }
     };
   }, [activeGroup?.id, groupId, notifyBrowserForEvent, markGroupReadOnReply, meId]);
 

@@ -4,9 +4,18 @@ export const NL_MESSAGES: Record<string, string> = {
   "Computer Access…": "Computertoegang…",
   "Revoke Local Computer Access": "Toegang tot lokale computer intrekken",
   "Change Rakazo Server…": "Rakazo-server wijzigen…",
+  "Switch Server": "Server wisselen",
+  "Open Server in New Window": "Server in nieuw venster openen",
+  "Add Server…": "Server toevoegen…",
   "Hide {name}": "Verberg {name}",
   "Hide Others": "Verberg andere",
   "Show All": "Toon alles",
+  "Quick Ask": "Snel iets vragen",
+  "Open Rakazo": "Rakazo openen",
+  "Recent Bots": "Recente bots",
+  "{name}, unread": "{name}, ongelezen",
+  "1 unread chat": "1 ongelezen chat",
+  "{count} unread chats": "{count} ongelezen chats",
   "Quit {name}": "Stop {name}",
   "Quit and Stop Bots": "Afsluiten en bots stoppen",
   File: "Archief",
@@ -17,6 +26,7 @@ export const NL_MESSAGES: Record<string, string> = {
   Redo: "Opnieuw",
   Cut: "Knip",
   Copy: "Kopieer",
+  "Copy Link Address": "Kopieer linkadres",
   Paste: "Plak",
   "Paste and Match Style": "Plak en pas stijl aan",
   Delete: "Verwijder",
@@ -35,6 +45,10 @@ export const NL_MESSAGES: Record<string, string> = {
   Close: "Sluit",
   "Close Window": "Sluit venster",
   "Bring All to Front": "Alles op voorgrond",
+  "Checking for Updates…": "Zoeken naar updates…",
+  "Downloading Update…": "Update downloaden…",
+  "Restart to Update…": "Herstart om bij te werken…",
+  "Downloading Rakazo {version}…": "Rakazo {version} downloaden…",
   "Rakazo {version} is ready to install.": "Rakazo {version} is klaar om te installeren.",
   Restart: "Herstart",
   Later: "Later",
@@ -58,12 +72,14 @@ export const NL_MESSAGES: Record<string, string> = {
   "Could not reach the update server.": "De updateserver is niet bereikbaar.",
   "Allow local computer access?": "Toegang tot de lokale computer toestaan?",
   "Allow bots to use this computer?": "Bots toestaan deze computer te gebruiken?",
+  "Let a bot browse through this computer?": "Een bot toestaan om via deze computer te surfen?",
+  "Approved sites": "Goedgekeurde websites",
   Cancel: "Annuleer",
   Allow: "Sta toe",
   "Bots on {host} can run commands, read and change files, and launch apps with your account’s permissions. You can revoke access in Settings.":
     "Bots op {host} kunnen opdrachten uitvoeren, bestanden lezen en wijzigen en apps openen met de rechten van je account. Je kunt de toegang intrekken in Instellingen.",
-  "Bots on this local instance can run commands, read and change files, and launch apps with your account’s permissions. You can revoke access from the app menu.":
-    "Bots op deze lokale instantie kunnen opdrachten uitvoeren, bestanden lezen en wijzigen en apps openen met de rechten van je account. Je kunt de toegang intrekken via het app-menu.",
+  "Bots on this local instance can run commands, read and change files, and launch apps with your account’s permissions. You can turn it off in Settings.":
+    "Bots op deze lokale instantie kunnen opdrachten uitvoeren, bestanden lezen en wijzigen en apps openen met de rechten van je account. Je kunt dit uitzetten in Instellingen.",
   "Local computer access requires an app-managed local instance.":
     "Toegang tot de lokale computer vereist een lokale instantie die door de app wordt beheerd.",
   "Local server is unavailable": "Lokale server is niet beschikbaar",
@@ -96,6 +112,7 @@ export const NL_MESSAGES: Record<string, string> = {
   "Almost ready…": "Bijna klaar…",
   "Rakazo is ready.": "Rakazo is klaar.",
   "{size} downloaded": "{size} gedownload",
+  "{done} of {total}": "{done} van {total}",
   "Connecting…": "Verbinden…",
   "Checking…": "Controleren…",
   "Rakazo answered at {url}.": "Rakazo antwoordde op {url}.",
@@ -174,6 +191,8 @@ export const NL_MESSAGES: Record<string, string> = {
     "De Rakazo-services zijn niet gestart. Bekijk de uitvoer hieronder en probeer het opnieuw.",
   "The stack started but the web app did not answer. Retry, and check the output below.":
     "De stack is gestart, maar de web-app reageerde niet. Probeer het opnieuw en bekijk de uitvoer hieronder.",
+  "Check that the desktop stack’s .env file is readable and no larger than 4 MiB, then retry.":
+    "Controleer of het .env-bestand van de lokale stack van de desktopapp leesbaar en niet groter dan 4 MiB is. Probeer het daarna opnieuw.",
   "Could not prepare the local stack. Retry.":
     "De lokale stack kon niet worden voorbereid. Probeer het opnieuw.",
   "Could not stop the local stack. Check that Docker is running, then try again.":
@@ -237,4 +256,14 @@ export const NL_MESSAGES: Record<string, string> = {
   "Restart Rakazo": "Rakazo opnieuw starten",
   "Not Now": "Niet nu",
   "Restart Rakazo to finish setup": "Start Rakazo opnieuw om de configuratie te voltooien",
+  // Page apps
+  "Keep on Top": "Altijd bovenop",
+  "Open in Rakazo": "Open in Rakazo",
+  "Uninstall…": "Verwijder…",
+  "Uninstall {name}?": "{name} verwijderen?",
+  Uninstall: "Verwijder",
+  "Allow {name} to ask its bot?": "{name} toestaan zijn bot vragen te stellen?",
+  "Allow {name} to show notifications?": "{name} toestaan meldingen te tonen?",
+  "{name} was removed.": "{name} is verwijderd.",
+  "Move to Trash": "Verplaats naar prullenmand",
 };

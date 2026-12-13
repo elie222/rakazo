@@ -8,24 +8,16 @@ import {
   MODEL_CREDIT_AMOUNTS,
   ModelCreditAmountSchema,
   paymentOverdue,
+  SELF_HOST_URL,
 } from "@rakazo/contracts";
 import { canDeleteOrganization } from "@rakazo/core";
 import { writeSaved } from "@rakazo/core/query";
+import { formatBillingAmount, planUsageLabel } from "@rakazo/i18n/billing";
 import { botColors, botEyeColor, typeScale } from "@rakazo/ui-tokens";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import type { ComponentProps, ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";
-import {
-  ActivityIndicator,
-  Alert,
-  BackHandler,
-  Linking,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import { Alert, BackHandler, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { BotAvatar } from "../components/bots/bot-avatar";
 import { useOrganizationMenuAction } from "../components/inbox/organization-menu";
@@ -34,6 +26,8 @@ import { NativeActionButton } from "../components/native/native-action-button";
 import { NativeSegmentedControl } from "../components/native/native-segmented-control";
 import { NativeSymbol } from "../components/native/native-symbol";
 import { useAccountDeletion } from "../components/settings/account-deletion";
+import { LoadFailure } from "../components/ui/load-failure";
+import { LoadingIndicator } from "../components/ui/loading-indicator";
 import { errorText } from "../lib/api/user-error";
 import { translucentColor } from "../lib/appearance/color";
 import { signOut } from "../lib/auth/api-auth";
@@ -49,10 +43,12 @@ import {
   subscribedPlan,
 } from "../lib/billing/billing";
 import { endCallBeforeSessionEnd } from "../lib/calls/call-session";
-import { dateLocaleForUi } from "../lib/i18n/i18n";
+import { useDateLocale } from "../lib/i18n/i18n";
 import { FORM_COLUMN_WIDTH } from "../lib/layout/adaptive-layout";
 import { useContentBottomInset } from "../lib/layout/content-bottom-inset";
+import { useSideInsets } from "../lib/layout/side-insets";
 import { useMobileTokens } from "../lib/native/native";
+import { openExternalUrl } from "../lib/platform/open-url";
 import { formRead, queryClient, rpcQuery, useSave } from "../lib/query/query";
 import { useScreenQuery } from "../lib/query/screen-query";
 import {
@@ -81,7 +77,9 @@ const CREW = [
  * (`?dismissible=1`) to pick a plan without leaving what was open.
  */
 export default function Paywall() {
+  const sideInsets = useSideInsets();
   const { t } = useLingui();
+  const dateLocale = useDateLocale();
   const tokens = useMobileTokens();
   const insets = useSafeAreaInsets();
   const contentBottomInset = useContentBottomInset();
@@ -240,6 +238,9 @@ export default function Paywall() {
             else if (nativeEvent.event === "sign-out") void leave();
             else organizationAction(nativeEvent.event);
           }}
+          // The 44-point target reaches 2 points past the bar's inset so the icon stays put; the
+          // menu host drops its child's margin, so the offset sits on the host.
+          style={{ marginEnd: -2 }}
         >
           <View
             accessible
@@ -262,18 +263,18 @@ export default function Paywall() {
 
   if (!status) {
     return (
-      <View style={[styles.screen, { backgroundColor: tokens.background }]}>
+      <View style={[styles.screen, { backgroundColor: tokens.background }, sideInsets]}>
         {topBar}
         <View style={[styles.screen, styles.center]}>
           {loadFailed ? (
-            <View style={styles.failed}>
-              <Text style={[styles.lead, { color: tokens.mutedForeground }]}>
-                {t`Could not load billing`}
-              </Text>
-              <NativeActionButton label={t`Try again`} prominence="secondary" onPress={load} />
-            </View>
+            <LoadFailure
+              message={t`Could not load billing`}
+              actionLabel={t`Try again`}
+              centered
+              onRetry={load}
+            />
           ) : (
-            <ActivityIndicator color={tokens.mutedForeground} accessibilityLabel={t`Loading…`} />
+            <LoadingIndicator accessibilityLabel={t`Loading…`} />
           )}
         </View>
       </View>
@@ -283,7 +284,7 @@ export default function Paywall() {
   if (started) {
     const endsAt = planEndsAt(status);
     const freeUntil = endsAt
-      ? new Date(endsAt).toLocaleDateString(dateLocaleForUi(), { month: "long", day: "numeric" })
+      ? new Date(endsAt).toLocaleDateString(dateLocale, { month: "long", day: "numeric" })
       : null;
     return (
       <View
@@ -294,6 +295,7 @@ export default function Paywall() {
             backgroundColor: tokens.background,
             paddingBottom: contentBottomInset + 16,
           },
+          sideInsets,
         ]}
       >
         <View style={styles.done}>
@@ -332,6 +334,7 @@ export default function Paywall() {
         style={[
           styles.screen,
           { backgroundColor: tokens.background, paddingBottom: contentBottomInset + 16 },
+          sideInsets,
         ]}
       >
         {topBar}
@@ -358,11 +361,11 @@ export default function Paywall() {
   const subscribed = dismissible ? subscribedPlan(status) : null;
   const annualCents = status.byokPriceCents ? status.byokAnnualPriceCents : null;
   const yearly = interval === "year" && annualCents;
-  const monthlyPrice = status.byokPriceCents ? `$${status.byokPriceCents / 100}` : null;
-  const annualMonthlyPrice = annualCents ? `$${Math.round(annualCents / 12) / 100}` : null;
+  const usd = (cents: number) => formatBillingAmount(cents, "usd", dateLocale);
+  const monthlyPrice = status.byokPriceCents ? usd(status.byokPriceCents) : null;
   // What the chosen plan bills each period, as the terms and trial timeline state it.
-  const ownKeyPrice = yearly ? `$${yearly / 100}` : monthlyPrice;
-  const creditPrice = `$${amount / 100}`;
+  const ownKeyPrice = yearly ? usd(yearly) : monthlyPrice;
+  const creditPrice = usd(amount);
   const features: { label: string; ios: string; android: SymbolName; color: string }[] = [
     {
       label: t`Bots with their own computer`,
@@ -403,7 +406,7 @@ export default function Paywall() {
           : null;
 
   return (
-    <View style={[styles.screen, { backgroundColor: tokens.background }]}>
+    <View style={[styles.screen, { backgroundColor: tokens.background }, sideInsets]}>
       {topBar}
       <ScrollView contentContainerStyle={styles.content} contentInsetAdjustmentBehavior="never">
         <View style={styles.hero}>
@@ -429,6 +432,18 @@ export default function Paywall() {
           <Text accessibilityRole="header" style={[styles.title, { color: tokens.foreground }]}>
             {t`Put your bots to work`}
           </Text>
+          {status.freePeriodEnded ? (
+            <>
+              <Text style={[styles.lead, { color: tokens.mutedForeground }]}>
+                {t`Thanks for being an early user. Running Rakazo in the cloud has real costs, so it's now paid. It's still free if you self-host.`}
+              </Text>
+              <LegalLink label={t`Self-hosting guide`} url={SELF_HOST_URL} />
+            </>
+          ) : !dismissible && monthlyPrice ? (
+            <Text style={[styles.lead, { color: tokens.mutedForeground }]}>
+              {t`A subscription is required to use Rakazo.`}
+            </Text>
+          ) : null}
         </View>
         <View style={styles.features}>
           {features.map((feature) => (
@@ -458,9 +473,11 @@ export default function Paywall() {
             onPress={() => setPlan("byok")}
             title={t`Your subscription or API key`}
             price={
-              monthlyPrice
-                ? t`${ph({ price: yearly && annualMonthlyPrice ? annualMonthlyPrice : monthlyPrice })} / month`
-                : t`Free`
+              yearly
+                ? t`${ph({ price: usd(yearly) })} / year`
+                : monthlyPrice
+                  ? t`${ph({ price: monthlyPrice })} / month`
+                  : t`Free`
             }
             accessory={
               monthlyPrice && annualCents && status.byokPriceCents ? (
@@ -494,17 +511,22 @@ export default function Paywall() {
             <PlanCard
               selected={plan === "credits"}
               onPress={() => setPlan("credits")}
-              title={t`Credits`}
+              title={t`AI included`}
               badge={subscribed === "credits" ? t`Current plan` : undefined}
               price={{
                 label: t`${ph({ price: creditPrice })} / month`,
                 control: (
                   <MenuView
-                    actions={MODEL_CREDIT_AMOUNTS.map((value) => ({
-                      id: String(value),
-                      title: t`${ph({ price: `$${value / 100}` })} / month`,
-                      state: amount === value ? ("on" as const) : ("off" as const),
-                    }))}
+                    actions={MODEL_CREDIT_AMOUNTS.map((value) => {
+                      const usage = planUsageLabel(value, dateLocale);
+                      return {
+                        id: String(value),
+                        title: usage
+                          ? t`${ph({ price: usd(value) })} / month, ${ph({ usage })}`
+                          : t`${ph({ price: usd(value) })} / month`,
+                        state: amount === value ? ("on" as const) : ("off" as const),
+                      };
+                    })}
                     onPressAction={({ nativeEvent }) => {
                       setAmount(ModelCreditAmountSchema.parse(Number(nativeEvent.event)));
                       setPlan("credits");
@@ -529,7 +551,7 @@ export default function Paywall() {
                   </MenuView>
                 ),
               }}
-              detail={t`All ${ph({ price: creditPrice })} goes to model usage.`}
+              detail={t`No API key needed. AI usage included.`}
             />
           )}
         </View>
@@ -708,7 +730,7 @@ function TimelineStep({
 function LegalLink({ label, url }: { label: string; url: string }) {
   const tokens = useMobileTokens();
   return (
-    <Pressable accessibilityRole="link" hitSlop={8} onPress={() => void Linking.openURL(url)}>
+    <Pressable accessibilityRole="link" hitSlop={8} onPress={() => void openExternalUrl(url)}>
       <Text style={[styles.legalLabel, { color: tokens.mutedForeground }]}>{label}</Text>
     </Pressable>
   );
@@ -723,7 +745,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     paddingHorizontal: 20,
   },
-  account: { width: 40, height: 40, alignItems: "center", justifyContent: "center" },
+  account: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
   content: {
     width: "100%",
     maxWidth: FORM_COLUMN_WIDTH,

@@ -9,18 +9,37 @@ The easiest way is to ask: "connect my Google Calendar". The bot posts a card in
 
 ## Connect from Integrations
 
-Choose **Connect apps** at the bottom of the sidebar to open **Integrations**. Search or browse
-**Apps** by category, choose one, and then **Connect**.
+On web and desktop, choose **Connect apps** at the bottom of the sidebar to open **Integrations**.
+Search or browse **Apps** by category. For a catalog app such as Gmail, choose **Add**.
 
 Once an app is connected, every bot in the [space](./spaces.md) can use it. You don't set it up per
-bot. From an app's page you can **Reconnect** it, rename an account, or **Uninstall** it.
+bot. Choose **Added** to open the app's details, then **Add another** to connect another account.
+To rename an account, edit its label and press Enter. Choose **Remove** next to an account to
+disconnect only that account, or **Uninstall** to remove the whole app.
 
 > [!NOTE]
 > The app catalog depends on your server. A self-hosted server shows it only when the operator has
 > configured an app catalog. See [Self-hosting](./self-host.md). Custom sources, below, work on any
 > server.
 
+## Use your phone's calendar and reminders
+
+In the mobile app, open a private text chat with a bot and ask what's on your phone's calendar or
+ask to add an event. Keep that chat open and the app in the foreground while the bot works.
+Calendar events work on iOS and Android. On iOS, you can also ask the bot to read, add, or complete
+reminders. You don't need to connect a calendar account in **Integrations** to use your phone's
+calendar.
+
+If your phone asks for Calendar or Reminders access, allow it only if you want to use the feature.
+Review any approval request in chat, and check the calendar or reminder list shown on your phone
+before confirming the request there.
+
 ## Add your own tools
+
+GitHub, Linear and Notion can connect directly from Integrations without a managed app catalog.
+GitHub uses a personal access token and starts with read-only tools. Linear and Notion use browser
+sign-in. To look beyond the built-in entries, search for an app and choose **Search public MCP directory**
+to see public directory results alongside the other matches.
 
 The **+** in **Integrations** adds tools that aren't in the catalog:
 
@@ -30,6 +49,13 @@ The **+** in **Integrations** adds tools that aren't in the catalog:
 - **OpenAPI** and **GraphQL**: point at an API's description and the bot can call it.
 - **Executor**: a tool gateway you sign in to with your Executor account. For a self-hosted
   Executor, change the URL to its own `/mcp` address.
+- **T3 Code**: connect your own T3 Code environment so bots can hand off coding tasks on your
+  machine. Copy the `/mcp` address from **Use T3 Code in another app (MCP)** in T3 Code, paste it
+  when connecting (from chat or the **+** menu), and set the access level to **Auto** on T3 Code's
+  approval page (it defaults to **Read only**, which does not allow bots to start coding tasks).
+  T3 Code approvals last 30 days and need **Reconnect OAuth** once expired. See
+  [Tools and integrations](./self-host-integrations.md#connect-t3-code) for details and private
+  network setup.
 - **From GitHub**: install a plugin from its repository. See [Build a plugin](./build-a-plugin.md).
 
 Choose an authentication method (**No auth**, **Bearer token** or **API key header**) and then
@@ -37,6 +63,13 @@ Choose an authentication method (**No auth**, **Bearer token** or **API key head
 
 **Manage MCP servers** lists every server you've added, with **Test connection**, OAuth sign-in, and
 which bots can use each one.
+
+- **Multiple accounts**: open a personal remote MCP server's menu and choose **Add account** to
+  connect more than one account (such as Personal and Work).
+- **Per-tool permissions**: open a custom MCP server's **Tool permissions** to set each tool to
+  **Default**, **Allow**, **Ask**, or **Block**.
+- **Pre-registered OAuth**: if an MCP server or plugin doesn't support dynamic client registration,
+  Rakazo prompts inline for your client credentials and shows the copyable Redirect URI upfront.
 
 A tool call can take a few minutes; it stops after six minutes with no answer or progress
 from the server.
