@@ -141,7 +141,13 @@ export class ArchilRemoteDiskProvider implements RemoteDiskProvider {
   }
 
   private client() {
-    if (!this.loaded) this.loaded = this.loadClient();
+    if (!this.loaded) {
+      const pending = this.loadClient().catch((error: unknown) => {
+        if (this.loaded === pending) this.loaded = undefined;
+        throw error;
+      });
+      this.loaded = pending;
+    }
     return this.loaded;
   }
 

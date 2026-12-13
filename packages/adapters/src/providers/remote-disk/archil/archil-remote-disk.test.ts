@@ -415,4 +415,24 @@ describe("ArchilRemoteDiskProvider", () => {
     expect(client.disks.get(diskId)?.deleted).toBe(true);
     await expect(provider.deleteDisk(diskId, ctx())).resolves.toBeUndefined();
   });
+
+  it("retries client loading after an initial loadClient failure", async () => {
+    const client = new FakeArchilClient();
+    let attempts = 0;
+    const provider = new ArchilRemoteDiskProvider(
+      { apiKey: "arc_test", region: "aws-us-east-1", prefix: "test-" },
+      async () => {
+        attempts += 1;
+        if (attempts === 1) throw new Error("transient init failure");
+        return client;
+      },
+    );
+
+    await expect(provider.createDisk({ homeKey: "home-1" }, ctx())).rejects.toThrow(
+      "transient init failure",
+    );
+    const created = await provider.createDisk({ homeKey: "home-1" }, ctx());
+    expect(created.diskId).toBeTruthy();
+    expect(attempts).toBe(2);
+  });
 });
