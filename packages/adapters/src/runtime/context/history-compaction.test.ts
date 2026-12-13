@@ -358,6 +358,14 @@ function compactionHarness(
         },
       ),
     },
+    run: {
+      findFirst: vi.fn(async () => ({
+        id: "source",
+        trigger: "user",
+        threadId: thread.id,
+        sourceMessageId: "first",
+      })),
+    },
     event: {
       findFirst: vi.fn(async () => (options.wasCleared ? { seq: 0 } : null)),
     },
@@ -377,6 +385,7 @@ function compactionHarness(
           orderBy?: { seq: "asc" | "desc" };
           take?: number;
         }) => {
+          if (args.take === 0) return [];
           const matching =
             args.where.seq.lte !== undefined
               ? messages.filter((message) => message.seq <= args.where.seq.lte!)
@@ -719,6 +728,49 @@ describe("compactHistory", () => {
       id: "claude-sonnet",
       apiKey: "user-model-key",
     });
+  });
+
+  it.each([null, 0])("keeps a sibling out of the summary and its cursor (%s)", async (cursor) => {
+    const harness = compactionHarness({
+      deploymentModelKey: "key",
+      historyCompactedUpToSeq: cursor,
+      historyCompactionSummary: cursor == null ? null : "other group",
+      messages: [
+        { seq: 0, role: "user", blocks: [{ kind: "text", text: "other group" }] },
+        { seq: 1, role: "user", blocks: [{ kind: "text", text: "this group" }] },
+      ],
+    });
+    harness.prisma.run.findFirst.mockResolvedValueOnce({
+      id: "source",
+      trigger: "webhook",
+      threadId: "thread-1",
+      sourceMessageId: "first",
+    });
+    Object.assign(harness.prisma, {
+      steeringMessage: { findMany: async () => [] },
+    });
+    Object.assign(harness.prisma.message, {
+      findUnique: async () => ({ clientNonce: "webhook:event" }),
+      findFirst: async () => ({ id: "sibling" }),
+    });
+
+    await compactHistory(harness.deps, "thread-1", "user-1", "source");
+    expect(harness.runtime.run).not.toHaveBeenCalled();
+    expect(harness.saveMemory).not.toHaveBeenCalled();
+    expect(harness.prisma.thread.updateMany).not.toHaveBeenCalled();
+    expect(harness.jobs.enqueue).not.toHaveBeenCalled();
+
+    // A later unsplit delivery can still compact the shared thread.
+    harness.prisma.run.findFirst.mockResolvedValueOnce({
+      id: "later",
+      trigger: "webhook",
+      threadId: "thread-1",
+      sourceMessageId: "later-input",
+    });
+    Object.assign(harness.prisma.message, { findFirst: async () => null });
+    await compactHistory(harness.deps, "thread-1", "user-1", "later");
+    expect(harness.runtime.run).toHaveBeenCalledOnce();
+    expect(harness.thread.historyCompactedUpToSeq).toBe(1);
   });
 
   it("leaves a legacy job for the next authorized turn when a personal CLI is selected", async () => {

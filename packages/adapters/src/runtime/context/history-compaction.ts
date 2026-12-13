@@ -2,7 +2,7 @@ import type { AgentRunRequest, AgentRuntime, JobPublisher } from "@rakazo/adapte
 import { historyCompactJob } from "@rakazo/adapter-kit";
 import { blocksToAgentHistoryText, botMessageContext, sliceWellFormed } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
-import { recordUsage, runAsTenant, storedMessageBlocks } from "@rakazo/db";
+import { loadRunHistory, recordUsage, runAsTenant, storedMessageBlocks } from "@rakazo/db";
 import { getLogger, unwrapJobPayload } from "@rakazo/logging";
 import type {
   ConfiguredMemoryProvider,
@@ -236,6 +236,46 @@ export async function compactHistory(
     }))
   ) {
     return;
+  }
+  if (sourceRunId) {
+    const source = await deps.prisma.run.findFirst({
+      where: {
+        id: sourceRunId,
+        threadId,
+        botId,
+        spaceId: thread.spaceId,
+        userId: requesterId ?? thread.userId,
+        status: "completed",
+      },
+      select: {
+        id: true,
+        threadId: true,
+        botId: true,
+        userId: true,
+        trigger: true,
+        sourceMessageId: true,
+      },
+    });
+    if (!source) return;
+    if (source.trigger === "webhook") {
+      if (!source.sourceMessageId) return;
+      // A summary and its cursor cover the whole thread. A split delivery must
+      // not read a sibling through either the new batch or an earlier summary.
+      // Use the turn's delivery check with no replay window, then let the next
+      // unrestricted turn summarize the complete history.
+      const { firstSiblingSeq } = await loadRunHistory(
+        deps.prisma,
+        source,
+        0,
+        undefined,
+        undefined,
+        {
+          includeToolHistory: false,
+          inboundSource: { runId: source.id, messageId: source.sourceMessageId },
+        },
+      );
+      if (firstSiblingSeq !== undefined) return;
+    }
   }
   const previousCursor = thread.historyCompactedUpToSeq;
   const previousGeneration = thread.historyCompactionGeneration;
