@@ -33,10 +33,11 @@ export async function refreshCliModels(
   const { credentialId, provider } = input;
   const credential = await modelConnectionTarget(deps, actor, provider, credentialId);
   if (!credential) throw new ClientError("NOT_FOUND", "Connection not found");
-  const row = await deps.prisma.secret.findFirstOrThrow({
+  const row = await deps.prisma.secret.findFirst({
     where: { id: credential.secretId, userId: actor.userId, spaceId: null },
     select: { ciphertext: true },
   });
+  if (!row) throw new ClientError("NOT_FOUND", "Connection not found");
   const secret = parseModelSecret(
     await readModelCredential(deps.secrets, row.ciphertext, credential.secretId, "refresh"),
   );

@@ -550,6 +550,7 @@ export function modelsRoutes(ctx: RouterContext) {
                           ...retained.settings,
                         };
                         oldProfileId = retained.oldProfileId;
+                        await login.verifyProfile();
                         saved = await persistModelCredential(
                           deps,
                           actor,

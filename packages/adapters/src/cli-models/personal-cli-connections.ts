@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
+import { lstat, rm } from "node:fs/promises";
 import type { JobPublisher } from "@rakazo/adapter-kit";
 import type { ModelCatalogEntry } from "@rakazo/contracts";
 import { ConnectionSetupError } from "@rakazo/contracts";
@@ -160,6 +161,26 @@ export async function signInOwnerCli(
     const catalog = await probeAcpAgent(info.descriptor.forOwnerHome(profile.home), { signal });
     signal.throwIfAborted();
     requireCliModels(catalog);
+    // Authorization can outlive a mount swap. The probe used the original descriptor,
+    // but the next turn will open the configured volume again.
+    const signedIn = await lstat(profile.home, { bigint: true });
+    const verifyProfile = async () => {
+      await using current = await existingOwnerCliHome(root, provider, ownerId, profileId);
+      const info = current && (await lstat(current.home, { bigint: true }));
+      if (!info || info.dev !== signedIn.dev || info.ino !== signedIn.ino)
+        throw new ConnectionSetupError("The personal CLI volume changed. Sign in again.");
+    };
+    try {
+      await verifyProfile();
+      signal.throwIfAborted();
+    } catch (error) {
+      // Only this descriptor can still reach the abandoned login after a swap.
+      await bestEffort(
+        "remove abandoned CLI login",
+        rm(profile.home, { recursive: true, force: true }),
+      );
+      throw error;
+    }
     const cancel = () => {
       void discard();
     };
@@ -168,6 +189,7 @@ export async function signInOwnerCli(
       profileId,
       ...catalog,
       discard,
+      verifyProfile,
       claim: () => signal.removeEventListener("abort", cancel),
     };
   } catch (error) {

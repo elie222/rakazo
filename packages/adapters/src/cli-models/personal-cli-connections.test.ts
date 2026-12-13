@@ -20,6 +20,7 @@ import {
 import { ANTIGRAVITY_CLI_PROVIDER_ID } from "../providers/agent-cli/antigravity/provider-id.js";
 import type { AcpAgentDescriptor } from "../runtime/acp/acp-agent.js";
 import * as acp from "../runtime/acp/acp-connection.js";
+import * as probes from "../runtime/acp/acp-probe.js";
 import { AcpSignInRequiredError } from "../runtime/acp/acp-probe.js";
 import { ownerCliHome } from "./owner-cli-profile.js";
 import { PERSONAL_CLI_BILLING_REFUSAL, PERSONAL_CLI_SHARED_REFUSAL } from "./personal-access.js";
@@ -647,6 +648,54 @@ it.skipIf(process.platform !== "linux")(
       );
     } finally {
       await rm(root, { recursive: true, force: true });
+    }
+  },
+);
+
+it.skipIf(process.platform !== "linux").each(["authorization", "save"])(
+  "refuses a login on a private volume replaced during %s",
+  async (phase) => {
+    const work = await mkdtemp(join(tmpdir(), "profile-swap-"));
+    const root = join(work, "profiles");
+    vi.stubEnv("RAKAZO_CLI_PROFILE_ROOT", root);
+    const provider = ANTIGRAVITY_CLI_PROVIDER_ID;
+    const descriptor = connectablePersonalCli(provider)!.descriptor;
+    const mount = () => mkdir(join(root, ".rakazo-cli-volume"), { recursive: true, mode: 0o700 });
+    const swap = async () => {
+      await rename(root, join(work, "previous"));
+      await mount();
+    };
+    const signIn = vi.spyOn(descriptor, "signInOwner").mockImplementation(async () => {
+      if (phase === "authorization") await swap();
+    });
+    const probe = vi
+      .spyOn(probes, "probeAcpAgent")
+      .mockResolvedValue({ models: [{ id: "choice", label: "Choice" }] });
+    const jobs = { enqueue: vi.fn(), cancel: vi.fn() } as unknown as JobPublisher;
+    try {
+      await mount();
+      const pending = signInOwnerCli(
+        provider,
+        "member",
+        { prisma: fakePrisma(2), jobs },
+        vi.fn(),
+        new AbortController().signal,
+      );
+      if (phase === "authorization") {
+        await expect(pending).rejects.toBeInstanceOf(ConnectionSetupError);
+      } else {
+        const login = await pending;
+        login.claim();
+        await login.verifyProfile();
+        await swap();
+        await expect(login.verifyProfile()).rejects.toBeInstanceOf(ConnectionSetupError);
+      }
+      expect(signIn).toHaveBeenCalledOnce();
+      expect(await readdir(root)).toEqual([".rakazo-cli-volume"]);
+    } finally {
+      signIn.mockRestore();
+      probe.mockRestore();
+      await rm(work, { recursive: true, force: true });
     }
   },
 );

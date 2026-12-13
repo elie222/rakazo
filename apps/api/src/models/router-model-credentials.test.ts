@@ -617,6 +617,7 @@ describe("model credential persistence", () => {
         profileId: "00000000-0000-4000-8000-000000000001",
         models: [{ id: "model", label: "Fixture" }],
         claim: vi.fn(),
+        verifyProfile: vi.fn(),
         discard,
       });
       const message =

@@ -40,7 +40,7 @@ function fixture(profileId = "original", lockedModels = ["retired"]) {
   const held = vi.fn(async () => []);
   const prisma = {
     $transaction: async (fn: (client: typeof tx) => Promise<unknown>) => fn(tx),
-    secret: { findFirstOrThrow: async () => ({ ciphertext: snapshot("original") }) },
+    secret: { findFirst: async () => ({ ciphertext: snapshot("original") }) },
     userModelCredential: {
       findFirst: async ({ where }: { where: { id: string } }) =>
         where.id === credential.id ? credential : null,
@@ -218,5 +218,18 @@ it("returns reconnect advice but keeps unexpected probe output private", async (
       throw new Error("private output");
     }),
   ).rejects.toThrow("Could not refresh models from this CLI account.");
+  expect(update).not.toHaveBeenCalled();
+});
+
+it("reports a disconnect between the credential and secret reads", async () => {
+  const { deps, update } = fixture();
+  Object.assign(deps.prisma.secret, {
+    findFirst: async () => null,
+  });
+  const inspect = vi.fn(probe);
+  await expect(refreshCliModels(deps, actor, input, undefined, inspect)).rejects.toMatchObject({
+    kind: "NOT_FOUND",
+  });
+  expect(inspect).not.toHaveBeenCalled();
   expect(update).not.toHaveBeenCalled();
 });
