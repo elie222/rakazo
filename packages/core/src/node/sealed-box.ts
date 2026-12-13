@@ -46,7 +46,7 @@ export function createSealedBoxKey(): SealedBoxKey {
     publicKey: recipient,
     open(sealed) {
       const [ephemeral, iv, body, tag, ...rest] = sealed.split(".");
-      if (!ephemeral || !iv || !body || !tag || rest.length > 0) return undefined;
+      if (!ephemeral || !iv || body === undefined || !tag || rest.length > 0) return undefined;
       try {
         const shared = diffieHellman({ privateKey, publicKey: importPublicKey(ephemeral) });
         const authTag = Buffer.from(tag, "base64url");

@@ -12,6 +12,12 @@ describe("sealed box", () => {
     expect(other.open(sealed)).toBeUndefined();
   });
 
+  it("opens a sealed empty string", () => {
+    const key = createSealedBoxKey();
+    const sealed = sealTo(key.publicKey, "");
+    expect(key.open(sealed)).toBe("");
+  });
+
   it("refuses an altered or malformed box", () => {
     const key = createSealedBoxKey();
     const parts = sealTo(key.publicKey, "hello").split(".");
