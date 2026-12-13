@@ -1541,7 +1541,7 @@ msgstr "Passkey hinzufügen"
 
 #: apps/web/src/pages/shell/bots/bot-access-section.tsx
 msgid "Add person"
-msgstr ""
+msgstr "Person hinzufügen"
 
 #: apps/mobile/app/(settings)/models.tsx
 #: apps/mobile/components/models/model-providers.tsx
@@ -1589,7 +1589,7 @@ msgstr "Füge den Autorisierungsserver des OAuth-Clients hinzu."
 
 #: apps/web/src/pages/shell/composer/hold-to-talk.tsx
 msgid "Add to draft"
-msgstr ""
+msgstr "Zum Entwurf hinzufügen"
 
 #: apps/web/src/components/teach/SkillDraftCard.tsx
 msgid "Add to routine"
@@ -1833,7 +1833,7 @@ msgstr "In diesem Space erlauben"
 
 #: apps/web/src/lib/calls/dictation.ts
 msgid "Allow microphone access in your device or browser settings."
-msgstr ""
+msgstr "Erlaube den Mikrofonzugriff in den Einstellungen deines Geräts oder Browsers."
 
 #: apps/mobile/lib/voice/voice-clip.ts
 msgid "Allow microphone access to call a bot."
@@ -2829,7 +2829,7 @@ msgstr "Surft über gekoppelten Computer"
 #: apps/mobile/app/(settings)/feedback/index.tsx
 #: apps/web/src/components/account/FeedbackDialog.tsx
 msgid "Bug"
-msgstr ""
+msgstr "Fehler"
 
 #: apps/mobile/components/cards/feedback-receipt-card.tsx
 #: apps/web/src/pages/shell/chat/message-view.tsx
@@ -2949,11 +2949,11 @@ msgstr "Kamera"
 
 #: apps/web/src/pages/shell/bots/bot-access-section.tsx
 msgid "Can edit"
-msgstr ""
+msgstr "Kann bearbeiten"
 
 #: apps/web/src/pages/shell/bots/bot-access-section.tsx
 msgid "Can use"
-msgstr ""
+msgstr "Kann nutzen"
 
 #: apps/web/src/components/pages/SharePopover.tsx
 msgid "Can view without signing in"
@@ -3098,7 +3098,7 @@ msgstr "Offene Einladungen zurückziehen"
 
 #: apps/mobile/app/pair.tsx
 msgid "Cancel pairing, finish your edits, then open the pairing link again."
-msgstr ""
+msgstr "Brich das Koppeln ab, schließe deine Änderungen ab und öffne dann den Kopplungslink erneut."
 
 #: apps/mobile/components/composer/reply-dismiss-button.ios.tsx
 #: apps/mobile/components/composer/reply-dismiss-button.tsx
@@ -3473,7 +3473,7 @@ msgstr "Wähle, wie du Rakazo nutzen möchtest"
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "Choose Same network to pair a phone on trusted Wi-Fi over plain HTTP."
-msgstr ""
+msgstr "Wähle „Gleiches Netzwerk“, um ein Telefon in einem vertrauenswürdigen WLAN über einfaches HTTP zu koppeln."
 
 #: apps/mobile/lib/api/client-update.ts
 msgid "Choose where you installed Rakazo."
@@ -3887,7 +3887,7 @@ msgstr "Computer"
 
 #: apps/web/src/pages/settings/settings-nav.ts
 msgid "Computers & phones"
-msgstr ""
+msgstr "Computer & Telefone"
 
 #: apps/web/src/components/computers/ComputersUnavailableHint.tsx
 msgid "Computers are available. Reload or open a bot to continue."
@@ -4979,7 +4979,7 @@ msgstr "Chats konnten nicht geladen werden"
 
 #: apps/web/src/components/pages/PageReviewComments.tsx
 msgid "Could not load comments. Try again."
-msgstr ""
+msgstr "Kommentare konnten nicht geladen werden. Versuche es erneut."
 
 #: packages/i18n/src/computer-usage.ts
 msgid "Could not load computer hours"
@@ -5257,7 +5257,7 @@ msgstr "Dieses PDF konnte nicht geöffnet werden."
 #: apps/mobile/lib/pages/page-routine-action.tsx
 #: apps/web/src/components/pages/use-page-routine-action.tsx
 msgid "Could not open this routine"
-msgstr ""
+msgstr "Diese Routine konnte nicht geöffnet werden"
 
 #: apps/mobile/lib/devices/paired-phone.ts
 msgid "Could not pair this phone"
@@ -5658,7 +5658,7 @@ msgstr "Antwort konnte nicht gesendet werden"
 #: apps/mobile/app/(settings)/feedback/index.tsx
 #: apps/web/src/components/account/FeedbackDialog.tsx
 msgid "Could not send feedback"
-msgstr ""
+msgstr "Feedback konnte nicht gesendet werden"
 
 #: apps/mobile/app/mail/index.tsx
 msgid "Could not send reply"
@@ -5850,7 +5850,7 @@ msgstr "Aktualisierung fehlgeschlagen"
 
 #: apps/web/src/pages/shell/bots/bot-access-section.tsx
 msgid "Could not update access"
-msgstr ""
+msgstr "Zugriff konnte nicht aktualisiert werden"
 
 #: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
@@ -5952,7 +5952,7 @@ msgstr "App-Icon konnte nicht geändert werden"
 #: apps/mobile/lib/pages/page-routine-action.tsx
 #: apps/web/src/components/pages/use-page-routine-action.tsx
 msgid "Couldn’t confirm the routine started"
-msgstr ""
+msgstr "Start der Routine konnte nicht bestätigt werden"
 
 #: apps/web/src/components/messages/OutgoingDraftCard.tsx
 msgid "Couldn’t copy the draft"
@@ -7227,7 +7227,7 @@ msgstr "Anleitung zur E-Mail-Einrichtung"
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/components/account/FeedbackDialog.tsx
 msgid "Email us"
-msgstr ""
+msgstr "Schreib uns eine E-Mail"
 
 #: packages/i18n/src/user-error.ts
 msgid "Email verification required"
@@ -7483,7 +7483,7 @@ msgstr "Alle in der Organisation {organizationName}"
 
 #: apps/web/src/pages/shell/bots/bot-access-section.tsx
 msgid "Everyone in Space"
-msgstr ""
+msgstr "Alle im Space"
 
 #: apps/mobile/app/(settings)/messaging.tsx
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
@@ -7658,7 +7658,7 @@ msgstr "Fehlgeschlagen."
 #: apps/mobile/app/(settings)/feedback/index.tsx
 #: apps/web/src/components/account/FeedbackDialog.tsx
 msgid "Feedback"
-msgstr ""
+msgstr "Feedback"
 
 #: apps/mobile/components/cards/feedback-receipt-card.tsx
 #: apps/web/src/pages/shell/chat/message-view.tsx
@@ -8225,7 +8225,7 @@ msgstr "Hoch"
 
 #: apps/web/src/pages/shell/composer/hold-to-talk.tsx
 msgid "Hold to add to your draft"
-msgstr ""
+msgstr "Gedrückt halten, um zum Entwurf hinzuzufügen"
 
 #: apps/web/src/pages/shell/composer/hold-to-talk.tsx
 msgid "Hold to talk"
@@ -8512,11 +8512,11 @@ msgstr "{0} installieren?"
 
 #: apps/web/src/components/pages/PageAppButton.tsx
 msgid "Install as app"
-msgstr ""
+msgstr "Als App installieren"
 
 #: apps/web/src/components/pages/PageAppButton.tsx
 msgid "Install as desktop app"
-msgstr ""
+msgstr "Als Desktop-App installieren"
 
 #: apps/mobile/app/(settings)/plugin.tsx
 #: apps/web/src/components/integrations/plugin-marketplace.tsx
@@ -10918,7 +10918,7 @@ msgstr "Auf der Schaltfläche"
 
 #: apps/mobile/app/pair.tsx
 msgid "On your computer, open Settings → Computers & phones. Turn on Phone access and choose Pair phone. Scan the QR code with your camera or paste the link below."
-msgstr ""
+msgstr "Öffne auf deinem Computer Einstellungen → Computer & Telefone. Aktiviere Telefonzugriff und wähle Telefon koppeln. Scanne den QR-Code mit deiner Kamera oder füge den Link unten ein."
 
 #: packages/i18n/src/cron.ts
 msgid "One-time"
@@ -11018,7 +11018,7 @@ msgstr "{0} öffnen"
 #. placeholder {0}: new URL(server).host
 #: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
 msgid "Open {0} in a new window"
-msgstr ""
+msgstr "{0} in neuem Fenster öffnen"
 
 #: apps/mobile/app/(settings)/messaging.tsx
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
@@ -11044,11 +11044,11 @@ msgstr "{title} öffnen"
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/components/account/FeedbackDialog.tsx
 msgid "Open a GitHub issue"
-msgstr ""
+msgstr "GitHub-Issue erstellen"
 
 #: apps/mobile/app/(settings)/account.tsx
 msgid "Open a GitHub issue or email {SUPPORT_EMAIL}."
-msgstr ""
+msgstr "Erstelle ein GitHub-Issue oder schreib an {SUPPORT_EMAIL}."
 
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Open bot"
@@ -11078,7 +11078,7 @@ msgstr "Unterhaltung öffnen"
 
 #: apps/web/src/components/pages/PageAppButton.tsx
 msgid "Open desktop app"
-msgstr ""
+msgstr "Desktop-App öffnen"
 
 #: apps/mobile/app/_layout.tsx
 #: apps/web/src/components/messages/markdown-link-prompt.tsx
@@ -11105,7 +11105,7 @@ msgstr "In vollständigem Fenster öffnen"
 
 #: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
 msgid "Open in new window"
-msgstr ""
+msgstr "In neuem Fenster öffnen"
 
 #: apps/web/src/components/pages/SharePopover.tsx
 msgid "Open link"
@@ -11453,7 +11453,7 @@ msgstr "Beim Koppeln wurde keine Sitzung zurückgegeben"
 
 #: apps/mobile/app/pair.tsx
 msgid "Pairing is for Rakazo running on your computer. For a separate server, enter its address on the Server screen."
-msgstr ""
+msgstr "Das Koppeln ist für Rakazo auf deinem Computer gedacht. Gib für einen separaten Server dessen Adresse im Bildschirm „Server“ ein."
 
 #: apps/mobile/app/pair.tsx
 msgid "Pairing link"
@@ -12574,7 +12574,7 @@ msgstr "Aus allen Spaces entfernen?"
 
 #: apps/web/src/pages/shell/bots/bot-access-section.tsx
 msgid "Remove from group chats to limit access."
-msgstr ""
+msgstr "Entferne ihn aus Gruppenchats, um den Zugriff einzuschränken."
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Remove Git event"
@@ -13065,7 +13065,7 @@ msgstr "Nach rechts"
 #. placeholder {0}: member.name
 #: apps/web/src/pages/shell/bots/bot-access-section.tsx
 msgid "Role for {0}"
-msgstr ""
+msgstr "Rolle für {0}"
 
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
 msgid "Root filesystem"
@@ -13105,7 +13105,7 @@ msgstr "Der Routine-Link ist unvollständig"
 #: apps/mobile/lib/pages/page-routine-action.tsx
 #: apps/web/src/components/pages/use-page-routine-action.tsx
 msgid "Routine started"
-msgstr ""
+msgstr "Routine gestartet"
 
 #: apps/mobile/app/_layout.tsx
 #: apps/mobile/app/(settings)/agent-import.tsx
@@ -13159,7 +13159,7 @@ msgstr "Jetzt ausführen"
 #: apps/mobile/lib/pages/page-routine-action.tsx
 #: apps/web/src/components/pages/use-page-routine-action.tsx
 msgid "Run this routine?"
-msgstr ""
+msgstr "Diese Routine ausführen?"
 
 #: apps/web/src/pages/shell/use-routine-editor.ts
 msgid "Run time must be in the future."
@@ -13671,7 +13671,7 @@ msgstr "Ausgewählt"
 
 #: apps/web/src/pages/shell/bots/bot-access-section.tsx
 msgid "Selected people"
-msgstr ""
+msgstr "Ausgewählte Personen"
 
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
 msgid "Self-hosted"
@@ -13741,7 +13741,7 @@ msgstr "Löschcode senden"
 #: apps/web/src/components/account/FeedbackDialog.tsx
 #: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
 msgid "Send feedback"
-msgstr ""
+msgstr "Feedback senden"
 
 #: apps/mobile/app/(settings)/bot-templates/share.tsx
 #: apps/web/src/components/bot-templates/share-bot-template-dialog.tsx
@@ -14572,7 +14572,7 @@ msgstr "Space-Limit erreicht"
 
 #: apps/web/src/pages/shell/bots/bot-access-section.tsx
 msgid "Space members"
-msgstr ""
+msgstr "Space-Mitglieder"
 
 #: apps/mobile/app/(settings)/_layout.tsx
 #: apps/mobile/app/(settings)/account.tsx
@@ -14694,7 +14694,7 @@ msgstr "Mit Rakazo loslegen"
 
 #: apps/web/src/pages/shell/composer/composer-parts.tsx
 msgid "Start voice chat"
-msgstr ""
+msgstr "Sprachchat starten"
 
 #: apps/mobile/app/(settings)/billing.tsx
 #: apps/web/src/components/billing/ModelCredits.tsx
@@ -14949,7 +14949,7 @@ msgstr "Zu {tierTargetName} wechseln?"
 
 #: apps/web/src/pages/shell/bots/bot-access-section.tsx
 msgid "Switch to Own computer to limit access."
-msgstr ""
+msgstr "Wechsle zu „Eigener Computer“, um den Zugriff einzuschränken."
 
 #: apps/mobile/app/(settings)/billing.tsx
 #: apps/web/src/components/billing/ModelCredits.tsx
@@ -15082,7 +15082,7 @@ msgstr "Danke, dass du von Anfang an dabei bist. Rakazo in der Cloud zu betreibe
 #: apps/mobile/app/(settings)/feedback/index.tsx
 #: apps/web/src/components/account/FeedbackDialog.tsx
 msgid "Thanks for your feedback"
-msgstr ""
+msgstr "Danke für dein Feedback"
 
 #: apps/mobile/components/bots/bot-email.tsx
 #: apps/web/src/components/BotEmailAddressField.tsx
@@ -16424,7 +16424,7 @@ msgstr "Eigenen Server verwenden"
 #. js-lingui-explicit-id
 #: packages/i18n/src/model-provider.ts
 msgid "Use a dedicated API key and set a spending limit with your provider if available."
-msgstr ""
+msgstr "Verwende einen eigenen API-Schlüssel und lege bei deinem Anbieter ein Ausgabenlimit fest, falls möglich."
 
 #: apps/mobile/components/models/compatible-endpoint-form.tsx
 #: apps/web/src/pages/model-settings/compatible-model-fields.tsx
@@ -16729,7 +16729,7 @@ msgstr "Sprachchat"
 
 #: apps/web/src/components/call/IncomingCall.tsx
 msgid "Voice chat isn’t ready on this device."
-msgstr ""
+msgstr "Sprachchat ist auf diesem Gerät nicht bereit."
 
 #: apps/web/src/lib/calls/voice-consent.ts
 msgid "Voice data sharing was not allowed."
@@ -16864,7 +16864,7 @@ msgstr "Womit soll ich anfangen?"
 #: apps/mobile/app/(settings)/feedback/index.tsx
 #: apps/web/src/components/account/FeedbackDialog.tsx
 msgid "What happened or what would you like to see?"
-msgstr ""
+msgstr "Was ist passiert oder was würdest du dir wünschen?"
 
 #: apps/web/src/pages/bot-templates/SharedBotsPanel.tsx
 msgid "What it adds"
@@ -16988,7 +16988,7 @@ msgstr "Wer es starten kann"
 
 #: apps/web/src/pages/shell/bots/bot-access-section.tsx
 msgid "Who can use"
-msgstr ""
+msgstr "Wer kann nutzen"
 
 #: apps/mobile/app/page-share.tsx
 msgid "Who can view"

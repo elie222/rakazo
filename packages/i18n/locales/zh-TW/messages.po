@@ -1542,7 +1542,7 @@ msgstr "新增通行金鑰"
 
 #: apps/web/src/pages/shell/bots/bot-access-section.tsx
 msgid "Add person"
-msgstr ""
+msgstr "新增人員"
 
 #: apps/mobile/app/(settings)/models.tsx
 #: apps/mobile/components/models/model-providers.tsx
@@ -1590,7 +1590,7 @@ msgstr "新增 OAuth 用戶端的授權伺服器。"
 
 #: apps/web/src/pages/shell/composer/hold-to-talk.tsx
 msgid "Add to draft"
-msgstr ""
+msgstr "加入草稿"
 
 #: apps/web/src/components/teach/SkillDraftCard.tsx
 msgid "Add to routine"
@@ -1834,7 +1834,7 @@ msgstr "在此空間允許"
 
 #: apps/web/src/lib/calls/dictation.ts
 msgid "Allow microphone access in your device or browser settings."
-msgstr ""
+msgstr "請在裝置或瀏覽器設定中允許存取麥克風。"
 
 #: apps/mobile/lib/voice/voice-clip.ts
 msgid "Allow microphone access to call a bot."
@@ -2830,7 +2830,7 @@ msgstr "正在透過已配對的電腦瀏覽"
 #: apps/mobile/app/(settings)/feedback/index.tsx
 #: apps/web/src/components/account/FeedbackDialog.tsx
 msgid "Bug"
-msgstr ""
+msgstr "錯誤"
 
 #: apps/mobile/components/cards/feedback-receipt-card.tsx
 #: apps/web/src/pages/shell/chat/message-view.tsx
@@ -2950,11 +2950,11 @@ msgstr "相機"
 
 #: apps/web/src/pages/shell/bots/bot-access-section.tsx
 msgid "Can edit"
-msgstr ""
+msgstr "可編輯"
 
 #: apps/web/src/pages/shell/bots/bot-access-section.tsx
 msgid "Can use"
-msgstr ""
+msgstr "可使用"
 
 #: apps/web/src/components/pages/SharePopover.tsx
 msgid "Can view without signing in"
@@ -3099,7 +3099,7 @@ msgstr "取消未接受的邀請"
 
 #: apps/mobile/app/pair.tsx
 msgid "Cancel pairing, finish your edits, then open the pairing link again."
-msgstr ""
+msgstr "請取消配對，完成編輯後再重新開啟配對連結。"
 
 #: apps/mobile/components/composer/reply-dismiss-button.ios.tsx
 #: apps/mobile/components/composer/reply-dismiss-button.tsx
@@ -3474,7 +3474,7 @@ msgstr "選擇 Rakazo 的使用方式"
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "Choose Same network to pair a phone on trusted Wi-Fi over plain HTTP."
-msgstr ""
+msgstr "選擇「同一個網路」，即可在信任的 Wi-Fi 上透過一般 HTTP 配對手機。"
 
 #: apps/mobile/lib/api/client-update.ts
 msgid "Choose where you installed Rakazo."
@@ -3888,7 +3888,7 @@ msgstr "電腦"
 
 #: apps/web/src/pages/settings/settings-nav.ts
 msgid "Computers & phones"
-msgstr ""
+msgstr "電腦與手機"
 
 #: apps/web/src/components/computers/ComputersUnavailableHint.tsx
 msgid "Computers are available. Reload or open a bot to continue."
@@ -4980,7 +4980,7 @@ msgstr "無法載入聊天清單"
 
 #: apps/web/src/components/pages/PageReviewComments.tsx
 msgid "Could not load comments. Try again."
-msgstr ""
+msgstr "無法載入留言。請再試一次。"
 
 #: packages/i18n/src/computer-usage.ts
 msgid "Could not load computer hours"
@@ -5258,7 +5258,7 @@ msgstr "無法開啟此 PDF。"
 #: apps/mobile/lib/pages/page-routine-action.tsx
 #: apps/web/src/components/pages/use-page-routine-action.tsx
 msgid "Could not open this routine"
-msgstr ""
+msgstr "無法開啟此例行任務"
 
 #: apps/mobile/lib/devices/paired-phone.ts
 msgid "Could not pair this phone"
@@ -5659,7 +5659,7 @@ msgstr "無法傳送回答"
 #: apps/mobile/app/(settings)/feedback/index.tsx
 #: apps/web/src/components/account/FeedbackDialog.tsx
 msgid "Could not send feedback"
-msgstr ""
+msgstr "無法送出意見回饋"
 
 #: apps/mobile/app/mail/index.tsx
 msgid "Could not send reply"
@@ -5851,7 +5851,7 @@ msgstr "無法更新"
 
 #: apps/web/src/pages/shell/bots/bot-access-section.tsx
 msgid "Could not update access"
-msgstr ""
+msgstr "無法更新存取權限"
 
 #: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
@@ -5953,7 +5953,7 @@ msgstr "無法變更 應用程式圖示"
 #: apps/mobile/lib/pages/page-routine-action.tsx
 #: apps/web/src/components/pages/use-page-routine-action.tsx
 msgid "Couldn’t confirm the routine started"
-msgstr ""
+msgstr "無法確認例行任務已開始"
 
 #: apps/web/src/components/messages/OutgoingDraftCard.tsx
 msgid "Couldn’t copy the draft"
@@ -7228,7 +7228,7 @@ msgstr "電子郵件設定指南"
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/components/account/FeedbackDialog.tsx
 msgid "Email us"
-msgstr ""
+msgstr "寄信給我們"
 
 #: packages/i18n/src/user-error.ts
 msgid "Email verification required"
@@ -7484,7 +7484,7 @@ msgstr "{organizationName} 組織中的所有人"
 
 #: apps/web/src/pages/shell/bots/bot-access-section.tsx
 msgid "Everyone in Space"
-msgstr ""
+msgstr "空間內所有人"
 
 #: apps/mobile/app/(settings)/messaging.tsx
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
@@ -7659,7 +7659,7 @@ msgstr "失敗。"
 #: apps/mobile/app/(settings)/feedback/index.tsx
 #: apps/web/src/components/account/FeedbackDialog.tsx
 msgid "Feedback"
-msgstr ""
+msgstr "意見回饋"
 
 #: apps/mobile/components/cards/feedback-receipt-card.tsx
 #: apps/web/src/pages/shell/chat/message-view.tsx
@@ -8226,7 +8226,7 @@ msgstr "高"
 
 #: apps/web/src/pages/shell/composer/hold-to-talk.tsx
 msgid "Hold to add to your draft"
-msgstr ""
+msgstr "按住說話以加入草稿"
 
 #: apps/web/src/pages/shell/composer/hold-to-talk.tsx
 msgid "Hold to talk"
@@ -8513,11 +8513,11 @@ msgstr "要安裝 {0} 嗎？"
 
 #: apps/web/src/components/pages/PageAppButton.tsx
 msgid "Install as app"
-msgstr ""
+msgstr "安裝為應用程式"
 
 #: apps/web/src/components/pages/PageAppButton.tsx
 msgid "Install as desktop app"
-msgstr ""
+msgstr "安裝為桌面應用程式"
 
 #: apps/mobile/app/(settings)/plugin.tsx
 #: apps/web/src/components/integrations/plugin-marketplace.tsx
@@ -10919,7 +10919,7 @@ msgstr "按鈕上的金額"
 
 #: apps/mobile/app/pair.tsx
 msgid "On your computer, open Settings → Computers & phones. Turn on Phone access and choose Pair phone. Scan the QR code with your camera or paste the link below."
-msgstr ""
+msgstr "在電腦上開啟「設定 → 電腦與手機」。開啟「手機存取」並選擇「配對手機」。用相機掃描 QR 碼，或貼上下方連結。"
 
 #: packages/i18n/src/cron.ts
 msgid "One-time"
@@ -11019,7 +11019,7 @@ msgstr "開啟 {0}"
 #. placeholder {0}: new URL(server).host
 #: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
 msgid "Open {0} in a new window"
-msgstr ""
+msgstr "在新視窗中開啟 {0}"
 
 #: apps/mobile/app/(settings)/messaging.tsx
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
@@ -11045,11 +11045,11 @@ msgstr "開啟 {title}"
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/components/account/FeedbackDialog.tsx
 msgid "Open a GitHub issue"
-msgstr ""
+msgstr "提交 GitHub issue"
 
 #: apps/mobile/app/(settings)/account.tsx
 msgid "Open a GitHub issue or email {SUPPORT_EMAIL}."
-msgstr ""
+msgstr "提交 GitHub issue 或寄信至 {SUPPORT_EMAIL}。"
 
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Open bot"
@@ -11079,7 +11079,7 @@ msgstr "開啟對話"
 
 #: apps/web/src/components/pages/PageAppButton.tsx
 msgid "Open desktop app"
-msgstr ""
+msgstr "開啟桌面應用程式"
 
 #: apps/mobile/app/_layout.tsx
 #: apps/web/src/components/messages/markdown-link-prompt.tsx
@@ -11106,7 +11106,7 @@ msgstr "在完整視窗中開啟"
 
 #: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
 msgid "Open in new window"
-msgstr ""
+msgstr "在新視窗中開啟"
 
 #: apps/web/src/components/pages/SharePopover.tsx
 msgid "Open link"
@@ -11454,7 +11454,7 @@ msgstr "配對未傳回工作階段"
 
 #: apps/mobile/app/pair.tsx
 msgid "Pairing is for Rakazo running on your computer. For a separate server, enter its address on the Server screen."
-msgstr ""
+msgstr "配對適用於在你電腦上執行的 Rakazo。若要連線到獨立伺服器，請在「伺服器」畫面輸入其位址。"
 
 #: apps/mobile/app/pair.tsx
 msgid "Pairing link"
@@ -12575,7 +12575,7 @@ msgstr "從所有空間移除？"
 
 #: apps/web/src/pages/shell/bots/bot-access-section.tsx
 msgid "Remove from group chats to limit access."
-msgstr ""
+msgstr "從群組聊天中移除後才能限制存取。"
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Remove Git event"
@@ -13066,7 +13066,7 @@ msgstr "向右"
 #. placeholder {0}: member.name
 #: apps/web/src/pages/shell/bots/bot-access-section.tsx
 msgid "Role for {0}"
-msgstr ""
+msgstr "{0} 的角色"
 
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
 msgid "Root filesystem"
@@ -13106,7 +13106,7 @@ msgstr "例行任務連結不完整"
 #: apps/mobile/lib/pages/page-routine-action.tsx
 #: apps/web/src/components/pages/use-page-routine-action.tsx
 msgid "Routine started"
-msgstr ""
+msgstr "例行任務已開始"
 
 #: apps/mobile/app/_layout.tsx
 #: apps/mobile/app/(settings)/agent-import.tsx
@@ -13160,7 +13160,7 @@ msgstr "立即執行"
 #: apps/mobile/lib/pages/page-routine-action.tsx
 #: apps/web/src/components/pages/use-page-routine-action.tsx
 msgid "Run this routine?"
-msgstr ""
+msgstr "要執行此例行任務嗎？"
 
 #: apps/web/src/pages/shell/use-routine-editor.ts
 msgid "Run time must be in the future."
@@ -13672,7 +13672,7 @@ msgstr "已選取"
 
 #: apps/web/src/pages/shell/bots/bot-access-section.tsx
 msgid "Selected people"
-msgstr ""
+msgstr "指定人員"
 
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
 msgid "Self-hosted"
@@ -13742,7 +13742,7 @@ msgstr "傳送刪除驗證碼"
 #: apps/web/src/components/account/FeedbackDialog.tsx
 #: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
 msgid "Send feedback"
-msgstr ""
+msgstr "送出意見回饋"
 
 #: apps/mobile/app/(settings)/bot-templates/share.tsx
 #: apps/web/src/components/bot-templates/share-bot-template-dialog.tsx
@@ -14573,7 +14573,7 @@ msgstr "已達空間上限"
 
 #: apps/web/src/pages/shell/bots/bot-access-section.tsx
 msgid "Space members"
-msgstr ""
+msgstr "空間成員"
 
 #: apps/mobile/app/(settings)/_layout.tsx
 #: apps/mobile/app/(settings)/account.tsx
@@ -14695,7 +14695,7 @@ msgstr "開始使用 Rakazo"
 
 #: apps/web/src/pages/shell/composer/composer-parts.tsx
 msgid "Start voice chat"
-msgstr ""
+msgstr "開始語音通話"
 
 #: apps/mobile/app/(settings)/billing.tsx
 #: apps/web/src/components/billing/ModelCredits.tsx
@@ -14950,7 +14950,7 @@ msgstr "切換到 {tierTargetName}？"
 
 #: apps/web/src/pages/shell/bots/bot-access-section.tsx
 msgid "Switch to Own computer to limit access."
-msgstr ""
+msgstr "切換到「專屬電腦」後才能限制存取。"
 
 #: apps/mobile/app/(settings)/billing.tsx
 #: apps/web/src/components/billing/ModelCredits.tsx
@@ -15083,7 +15083,7 @@ msgstr "感謝你成為早期使用者。在雲端執行 Rakazo 有實際成本�
 #: apps/mobile/app/(settings)/feedback/index.tsx
 #: apps/web/src/components/account/FeedbackDialog.tsx
 msgid "Thanks for your feedback"
-msgstr ""
+msgstr "感謝你的意見回饋"
 
 #: apps/mobile/components/bots/bot-email.tsx
 #: apps/web/src/components/BotEmailAddressField.tsx
@@ -16425,7 +16425,7 @@ msgstr "使用自訂伺服器"
 #. js-lingui-explicit-id
 #: packages/i18n/src/model-provider.ts
 msgid "Use a dedicated API key and set a spending limit with your provider if available."
-msgstr ""
+msgstr "請使用專用的 API 金鑰，並在供應商支援時設定支出上限。"
 
 #: apps/mobile/components/models/compatible-endpoint-form.tsx
 #: apps/web/src/pages/model-settings/compatible-model-fields.tsx
@@ -16730,7 +16730,7 @@ msgstr "語音通話"
 
 #: apps/web/src/components/call/IncomingCall.tsx
 msgid "Voice chat isn’t ready on this device."
-msgstr ""
+msgstr "此裝置上的語音通話尚未就緒。"
 
 #: apps/web/src/lib/calls/voice-consent.ts
 msgid "Voice data sharing was not allowed."
@@ -16865,7 +16865,7 @@ msgstr "你想讓我先做什麼？"
 #: apps/mobile/app/(settings)/feedback/index.tsx
 #: apps/web/src/components/account/FeedbackDialog.tsx
 msgid "What happened or what would you like to see?"
-msgstr ""
+msgstr "發生了什麼事，或你希望看到什麼？"
 
 #: apps/web/src/pages/bot-templates/SharedBotsPanel.tsx
 msgid "What it adds"
@@ -16989,7 +16989,7 @@ msgstr "誰可以啟動"
 
 #: apps/web/src/pages/shell/bots/bot-access-section.tsx
 msgid "Who can use"
-msgstr ""
+msgstr "誰可以使用"
 
 #: apps/mobile/app/page-share.tsx
 msgid "Who can view"
