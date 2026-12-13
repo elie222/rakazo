@@ -184,3 +184,44 @@ it("summarizes a pinned inbound turn on its own model even when the bot uses a p
   findFirst.mockResolvedValueOnce(null);
   await expect(resolveRunModel(deps, scope)).rejects.toThrow();
 });
+
+it("compacts a disconnected scheduled pin only with the bot's named key in the requester's account", async () => {
+  const { deps, read } = fixture();
+  const source = {
+    modelProvider: "disconnected",
+    modelId: "old-model",
+    modelPinned: true,
+    clientNonce: "routine-timer:timer:2026-01-01T00:00:00.000Z",
+    trigger: "routine",
+    thinkingLevel: "high",
+  };
+  Object.assign(deps.prisma, { run: { findFirst: async () => source } });
+  const scope = { ...owner, botId: "bot-b", summaryOf: { threadId: "thread", runId: "run" } };
+  await expect(resolveRunModel(deps, scope)).resolves.toMatchObject({
+    provider,
+    id: modelId,
+    connectionId: "connection-b",
+    apiKey: "fixture-key-connection-b",
+    thinkingLevel: null,
+  });
+
+  read.mockClear();
+  await expect(resolveRunModel(deps, { ...scope, ...member })).rejects.toThrow();
+  source.trigger = "webhook";
+  await expect(resolveRunModel(deps, scope)).rejects.toThrow();
+  source.trigger = "routine";
+  source.clientNonce = "routine-event:delivery";
+  await expect(resolveRunModel(deps, scope)).rejects.toThrow();
+  source.clientNonce = "routine-once:timer:2026-01-01T00:00:00.000Z";
+  source.modelProvider = "antigravity-cli";
+  await expect(resolveRunModel(deps, scope)).rejects.toThrow();
+  source.modelProvider = "disconnected";
+  for (const bot of [
+    { modelProvider: "antigravity-cli", modelId: "personal", modelCredentialId: "connection-a" },
+    { modelProvider: provider, modelId, modelCredentialId: null },
+  ]) {
+    Object.assign(deps.prisma.bot, { findFirst: async () => bot });
+    await expect(resolveRunModel(deps, scope)).rejects.toThrow();
+  }
+  expect(read).not.toHaveBeenCalled();
+});

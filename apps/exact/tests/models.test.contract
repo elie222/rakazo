@@ -57,6 +57,33 @@ test "Models list each purpose's models and connections, and a pick saves at onc
   clock data
   expect text "role-error" == "Choose a model this connection runs"
 
+test "Connected CLI models are offered only for the main primary and stay out of fallbacks" on web, macos
+  answer fetch "https://rakazo.test/rpc/models/list" with 200 {"json": [{"provider": "acme", "providerName": "Acme", "id": "swift", "label": "Swift"}, {"provider": "acme", "providerName": "Acme", "id": "deep", "label": "Deep"}, {"provider": "orbit", "providerName": "Orbit", "id": "orbit", "label": "Orbit", "placeholder": true, "cliRuntime": true, "auth": "oauth"}]}
+  answer fetch "https://rakazo.test/rpc/models/forRole" with 200 {"json": [{"provider": "acme", "providerName": "Acme", "id": "swift", "label": "Swift"}, {"provider": "acme", "providerName": "Acme", "id": "deep", "label": "Deep"}, {"provider": "orbit", "providerName": "Orbit", "id": "orbit", "label": "Orbit", "placeholder": true, "cliRuntime": true, "auth": "oauth"}]}
+  answer fetch "https://rakazo.test/rpc/models/credentials" with 200 {"json": [{"provider": "acme", "id": "k1", "label": "Acme", "modelId": "swift", "hasKey": true}, {"provider": "orbit", "id": "k3", "label": "Orbit", "modelId": "choice", "enabledModelIds": ["choice"], "modelLabels": {"choice": "Account choice"}, "authKind": "cli", "hasKey": false}]}
+  answer fetch "https://rakazo.test/rpc/models/role" with 200 {"json": {"primary": {"provider": "acme", "credentialId": "k1", "modelId": "swift"}, "backups": [{"provider": "acme", "credentialId": "k1", "modelId": "deep"}]}}
+  answer fetch "https://rakazo.test/rpc/models/media" with 200 {"json": {"image": {"options": [], "selected": null}, "video": {"options": [], "selected": null}}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/models"
+  clock data
+  clock settle
+  expect tree missing "role-main-add"
+  expect tree missing "role-main-replace-1"
+  tap "role-main-pick"
+  expect text "pick-main-2" == "Account choice (Orbit)"
+  answer fetch "https://rakazo.test/rpc/models/setRole" with 200 {"json": {"primary": {"provider": "orbit", "credentialId": "k3", "modelId": "choice"}, "backups": [{"provider": "acme", "credentialId": "k1", "modelId": "deep"}]}}
+  answer fetch "https://rakazo.test/rpc/models/role" with 200 {"json": {"primary": {"provider": "orbit", "credentialId": "k3", "modelId": "choice"}, "backups": [{"provider": "acme", "credentialId": "k1", "modelId": "deep"}]}}
+  tap "pick-main-2"
+  clock data
+  expect text "role-main-0-title" == "Account choice"
+  expect text "role-main-1-title" == "Deep"
+  tap "role-main-0-menu"
+  expect tree missing "role-main-0-down"
+
 test "fallbacks with no first model chosen stay below the model that runs instead" on web, macos
   answer fetch "https://rakazo.test/rpc/models/list" with 200 {"json": [{"provider": "acme", "providerName": "Acme", "id": "acme-swift", "label": "Swift"}, {"provider": "acme", "providerName": "Acme", "id": "acme-deep", "label": "Deep", "thinkingLevels": ["low", "medium", "high"]}]}
   answer fetch "https://rakazo.test/rpc/models/forRole" with 200 {"json": [{"provider": "acme", "providerName": "Acme", "id": "acme-swift", "label": "Swift"}, {"provider": "acme", "providerName": "Acme", "id": "acme-deep", "label": "Deep", "thinkingLevels": ["low", "medium", "high"]}]}

@@ -14,6 +14,7 @@ import type { ConnectedBackupOption } from "@rakazo/contracts/model-backups";
 import {
   backupChoiceKey,
   canAddModelRoleChoice,
+  canMoveModelRoleRow,
   connectedBackupOptions,
   modelConnectionNames,
   modelRoleChoiceKey,
@@ -77,6 +78,7 @@ type RoleRead = {
   view: ModelRoleView;
   catalog: ModelCatalogEntry[];
   options: ConnectedBackupOption[];
+  primaryOptions: ConnectedBackupOption[];
 };
 
 function modelSettingsTarget(store: Store, spaceId: string, selectedSpaceId = "") {
@@ -123,10 +125,13 @@ async function readRole(
     rpc(store, "models/role", { role, scope }, request),
     rpc(store, "models/forRole", { role }, request),
   ]);
+  const options = connectedBackupOptions(catalog, credentials, role === "computer");
   return {
     view,
     catalog,
-    options: connectedBackupOptions(catalog, credentials, role === "computer"),
+    options,
+    primaryOptions:
+      role === "main" ? connectedBackupOptions(catalog, credentials, false, true) : options,
   };
 }
 
@@ -140,9 +145,28 @@ const choiceOf = (option: ConnectedBackupOption): ModelRoleChoice => ({
   ...(option.credentialId ? { credentialId: option.credentialId } : {}),
 });
 
+function canMoveRow(
+  rows: ModelRoleChoice[],
+  index: number,
+  target: number,
+  first: number,
+  credentials: ModelCredential[],
+) {
+  return (
+    index >= first &&
+    canMoveModelRoleRow(
+      rows,
+      index,
+      target,
+      first,
+      (row) => connectionForModelChoice(credentials, row)?.authKind === "cli",
+    )
+  );
+}
+
 function roleList(
   spec: { role: ModelRole; title: string },
-  { view, catalog, options }: RoleRead,
+  { view, catalog, options, primaryOptions }: RoleRead,
   credentials: ModelCredential[],
   mainSeesImages: boolean | undefined,
   organization?: ReturnType<typeof organizationModelRoleState>,
@@ -150,7 +174,11 @@ function roleList(
   const entryFor = (choice: ModelRoleChoice) =>
     catalogEntryFor(catalog, choice.provider, choice.modelId);
   const optionFor = (choice: ModelRoleChoice) =>
-    options.find((option) => backupChoiceKey(option) === backupChoiceKey(choice));
+    primaryOptions.find((option) =>
+      choice.credentialId
+        ? modelRoleChoiceKey(option) === modelRoleChoiceKey(choice)
+        : backupChoiceKey(option) === backupChoiceKey(choice),
+    );
   const modelLabel = (choice: ModelRoleChoice) =>
     entryFor(choice)?.label ?? optionFor(choice)?.label ?? choice.modelId;
   const connectionFor = (choice: ModelRoleChoice) => connectionForModelChoice(credentials, choice);
@@ -171,6 +199,7 @@ function roleList(
   const sharedKey = sharedId ? organizationChoiceKey(sharedId) : "";
   const primary = sharedId ? null : view.primary;
   const displayedRows = sharedId ? view.backups : rows;
+  const first = sharedId && view.primary ? 1 : 0;
   const levels =
     spec.role === "main" && primary
       ? modelThinkingLevels(connectionFor(primary), entryFor(primary), primary.modelId).filter(
@@ -207,12 +236,15 @@ function roleList(
               detail: shared ? "Organization" : "",
               connectionId: "",
               modelRef: "",
+              canMoveUp: false,
+              canMoveDown: false,
               replacements: [],
             },
           ]
         : []),
       ...displayedRows.map((row, index) => {
         const connection = connectionFor(row);
+        const position = index + first;
         const level = index === 0 && primary && thinking && levels.length ? thinking : "";
         const key = modelRoleChoiceKey(row);
         const others = rows.filter((choice) => modelRoleChoiceKey(choice) !== key);
@@ -228,6 +260,8 @@ function roleList(
             connection && modelSettingsEditable(connection, entryFor(row), row.modelId)
               ? modelRef(row.modelId)
               : "",
+          canMoveUp: canMoveRow(rows, position, position - 1, first, credentials),
+          canMoveDown: canMoveRow(rows, position, position + 1, first, credentials),
           replacements:
             index === 0 && primary
               ? []
@@ -249,7 +283,7 @@ function roleList(
             },
           ]
         : []),
-      ...options.map(choice),
+      ...primaryOptions.map(choice),
       ...(organization?.connections ?? []).map((connection) => ({
         key: organizationChoiceKey(connection.id),
         title: withConnectionName(connection.label, "Organization"),
@@ -442,9 +476,16 @@ export const modelsSources: Pick<
         return;
       }
       const credentials = await rpc(store, "models/credentials", undefined, target.request);
-      const { view, options } = await readRole(store, role as ModelRole, credentials, target);
+      const { view, options, primaryOptions } = await readRole(
+        store,
+        role as ModelRole,
+        credentials,
+        target,
+      );
       const rows = listOf(view);
-      const option = options.find((entry) => modelRoleChoiceKey(entry) === key);
+      const option = (op === "primary" ? primaryOptions : options).find(
+        (entry) => modelRoleChoiceKey(entry) === key,
+      );
       const picked = option ? choiceOf(option) : null;
       const settingsScope = {
         role: role as ModelRole,
@@ -487,7 +528,7 @@ export const modelsSources: Pick<
         const index = rows.findIndex((row) => modelRoleChoiceKey(row) === key);
         const target = index + (op === "up" ? -1 : 1);
         const first = sharedPrimary && view.primary ? 1 : 0;
-        if (index < first || target < first || target >= rows.length) return;
+        if (!canMoveRow(rows, index, target, first, credentials)) return;
         const next = [...rows];
         next.splice(target, 0, ...next.splice(index, 1));
         patch = modelRoleListPatch(view, next);

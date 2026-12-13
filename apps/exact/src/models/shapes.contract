@@ -11,6 +11,8 @@ shape RoleRow
   detail: string
   connectionId: string
   modelRef: string
+  canMoveUp: bool
+  canMoveDown: bool
   replacements: Choice[]
 
 // One purpose's list: the first row runs, the rest take over in order. `primaryKey` is the model
