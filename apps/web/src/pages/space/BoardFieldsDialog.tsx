@@ -139,6 +139,9 @@ function FieldEditor({
   const [removing, setRemoving] = useState(false);
 
   const choices = type === "text" ? parseChoices(choicesText) : [];
+  const choicesChanged = choices.join("\n") !== opened?.choices.join("\n");
+  // The server checks a default against the choices it will keep: these, or the live ones.
+  const defaultChoices = field && !choicesChanged ? field.choices : choices;
   const lacksValue = field
     ? tickets.some((ticket) => ticket.fields[field.id] === undefined)
     : tickets.length > 0;
@@ -146,10 +149,9 @@ function FieldEditor({
   const asksDefault =
     required && !opened?.required && !field?.required && (lacksValue || serverAsksDefault);
   const parsedDefault = asksDefault
-    ? parseRawTicketFieldValue({ name, type, choices }, defaultRaw)
+    ? parseRawTicketFieldValue({ name, type, choices: defaultChoices }, defaultRaw)
     : null;
   const defaultValue = parsedDefault && "value" in parsedDefault ? parsedDefault.value : null;
-  const choicesChanged = choices.join("\n") !== opened?.choices.join("\n");
   const changed =
     !opened || name.trim() !== opened.name || required !== opened.required || choicesChanged;
   const canSave = Boolean(name.trim()) && changed && (!asksDefault || defaultValue !== null);
@@ -263,7 +265,7 @@ function FieldEditor({
               </FieldLabel>
               <TicketFieldInput
                 id={`${formId}-default`}
-                field={{ name, type, choices }}
+                field={{ name, type, choices: defaultChoices }}
                 value={defaultRaw}
                 onChange={setDefaultRaw}
                 disabled={busy}

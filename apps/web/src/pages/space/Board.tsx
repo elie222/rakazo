@@ -497,8 +497,12 @@ function TicketDialog({
     return true;
   }
 
-  function commitFieldValue(field: TicketField, raw: string) {
+  function commitFieldValue(field: TicketField, raw: string | null) {
     if (!ticket) return;
+    if (raw === null) {
+      setFieldRaw(({ [field.id]: _dropped, ...rest }) => rest);
+      return;
+    }
     const saved = ticket.fields[field.id] ?? null;
     const parsed = parseRawTicketFieldValue(field, raw);
     // A value that is not valid, or an empty one for a required field, goes back to what is saved.

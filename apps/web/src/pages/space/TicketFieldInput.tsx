@@ -24,11 +24,21 @@ export function TicketFieldInput({
   field: Pick<TicketField, "name" | "type" | "choices"> & { required?: boolean };
   value: string;
   onChange: (value: string) => void;
-  onCommit?: (value: string) => void;
+  /** Null when the browser could not read a typed number, which keeps the saved value. */
+  onCommit?: (value: string | null) => void;
   required?: boolean;
   disabled?: boolean;
 }) {
   const { t } = useLingui();
+  function commitTyped(input: HTMLInputElement) {
+    if (!onCommit) return;
+    // A number the browser cannot read reports as empty; dropping it keeps the saved value and
+    // leaves no invalid input to block the form around it.
+    if (input.validity.badInput) {
+      input.value = "";
+      onCommit(null);
+    } else onCommit(value);
+  }
   if (field.choices.length)
     return (
       <OptionSelect
@@ -55,20 +65,13 @@ export function TicketFieldInput({
       step={field.type === "number" ? "any" : undefined}
       maxLength={field.type === "text" ? TICKET_FIELD_TEXT_MAX_LENGTH : undefined}
       onChange={(event) => onChange(event.target.value)}
-      onBlur={
-        onCommit
-          ? (event) => {
-              // A number the browser cannot read reports as empty, which would clear the value.
-              if (!event.currentTarget.validity.badInput) onCommit(value);
-            }
-          : undefined
-      }
+      onBlur={onCommit ? (event) => commitTyped(event.currentTarget) : undefined}
       onKeyDown={
         onCommit
           ? (event) => {
               if (event.key !== "Enter") return;
               event.preventDefault();
-              if (!event.currentTarget.validity.badInput) onCommit(value);
+              commitTyped(event.currentTarget);
             }
           : undefined
       }
