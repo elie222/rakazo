@@ -31,6 +31,12 @@ CREATE UNIQUE INDEX "ticket_fields_boardId_name_key" ON "ticket_fields"("boardId
 -- CreateIndex
 CREATE INDEX "ticket_field_values_fieldId_idx" ON "ticket_field_values"("fieldId");
 
+-- CreateIndex
+CREATE INDEX "ticket_fields_spaceId_idx" ON "ticket_fields"("spaceId");
+
+-- CreateIndex
+CREATE INDEX "ticket_field_values_spaceId_idx" ON "ticket_field_values"("spaceId");
+
 -- AddForeignKey
 ALTER TABLE "ticket_fields" ADD CONSTRAINT "ticket_fields_boardId_fkey" FOREIGN KEY ("boardId") REFERENCES "boards"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
