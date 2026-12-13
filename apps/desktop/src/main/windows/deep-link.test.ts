@@ -278,6 +278,10 @@ describe("parseMcpOAuthLink", () => {
       state: "desktop-1",
       code: "abc",
     });
+    expect(parseMcpOAuthLink("rakazo://mcp-oauth/?state=desktop-1&code=abc")).toEqual({
+      state: "desktop-1",
+      code: "abc",
+    });
     expect(parseMcpOAuthLink("RAKAZO://MCP-OAUTH?state=desktop-1&error=access_denied")).toEqual({
       state: "desktop-1",
       code: null,

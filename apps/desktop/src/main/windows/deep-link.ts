@@ -34,7 +34,7 @@ export type ParsedMcpOAuthLink = {
 
 // Windows can add a root slash when launching the protocol handler.
 const SSO_LINK = /^rakazo:\/\/sso\/?(?:[?#].*)?$/i;
-const MCP_OAUTH_LINK = /^rakazo:\/\/mcp-oauth(?:[?#].*)?$/i;
+const MCP_OAUTH_LINK = /^rakazo:\/\/mcp-oauth\/?(?:[?#].*)?$/i;
 const SSO_NONCE = /^[a-zA-Z0-9_-]{1,64}$/;
 const SSO_CODE = /^[a-zA-Z0-9_-]{1,128}$/;
 
