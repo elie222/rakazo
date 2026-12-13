@@ -3,6 +3,8 @@ import {
   listVoiceCatalog,
   modelProviderAllowed,
   modelProviderAllowlist,
+  OPENAI_COMPATIBLE_VOICE_PROVIDER_ID,
+  openAiCompatibleVoiceServer,
   parseModelConnectionVoiceSecret,
   voiceCatalogEntry,
 } from "@rakazo/adapters";
@@ -47,30 +49,51 @@ export async function accountVoiceCatalog(
   );
 }
 
-/**
- * Whether a connection stores its own key, or else which model connection it uses. Only a
- * provider that can use the account's model connection opens its secret to tell; one that
- * cannot be read counts as a key.
- */
-export async function voiceCredentialLink(
+/** Read only the secrets that contribute settings to the credential list. */
+export async function voiceCredentialDetails(
   deps: VoiceDeps,
   actor: Pick<Actor, "userId">,
-  row: { provider: string; secretId: string },
-): Promise<{ hasKey: boolean; modelCredentialId?: string }> {
-  if (!voiceCatalogEntry(row.provider)?.modelConnection) return { hasKey: true };
-  const secret = await deps.prisma.secret.findFirst({
-    where: { id: row.secretId, userId: actor.userId, spaceId: null },
+  rows: { provider: string; secretId: string }[],
+) {
+  const kinds = rows.map(({ provider }) => {
+    if (provider === OPENAI_COMPATIBLE_VOICE_PROVIDER_ID) return "server";
+    if (voiceCatalogEntry(provider)?.modelConnection) return "link";
+    return null;
   });
-  if (!secret) return { hasKey: true };
-  try {
-    return voiceLinkOf(await deps.secrets.load(secret.ciphertext, secret.id));
-  } catch (error) {
-    getLogger().warn("could not read voice credential link", {
-      provider: row.provider,
-      reason: error instanceof Error ? error.name : "unknown",
-    });
-    return { hasKey: true };
-  }
+  const ids = rows.flatMap((row, index) => (kinds[index] ? [row.secretId] : []));
+  const secrets = ids.length
+    ? await deps.prisma.secret
+        .findMany({
+          where: { id: { in: ids }, userId: actor.userId, spaceId: null },
+          select: { id: true, ciphertext: true },
+        })
+        .catch((error: unknown) => {
+          // Link status requires a successful read. Server settings alone are best effort.
+          if (kinds.includes("link")) throw error;
+          return [];
+        })
+    : [];
+  const byId = new Map(secrets.map((secret) => [secret.id, secret]));
+  return Promise.all(
+    rows.map(async (row, index) => {
+      const kind = kinds[index];
+      const secret = byId.get(row.secretId);
+      if (!secret || !kind) return { hasKey: true };
+      try {
+        const plaintext = await deps.secrets.load(secret.ciphertext, secret.id);
+        return kind === "server"
+          ? { hasKey: true, server: openAiCompatibleVoiceServer(plaintext) }
+          : voiceLinkOf(plaintext);
+      } catch (error) {
+        if (kind === "link")
+          getLogger().warn("could not read voice credential link", {
+            provider: row.provider,
+            reason: error instanceof Error ? error.name : "unknown",
+          });
+        return { hasKey: true };
+      }
+    }),
+  );
 }
 
 export function voiceLinkOf(plaintext: string): { hasKey: boolean; modelCredentialId?: string } {
