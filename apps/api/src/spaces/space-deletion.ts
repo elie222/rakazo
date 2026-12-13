@@ -10,6 +10,7 @@ import type { MeetingCalendarService, MemoryProviderResolver } from "@rakazo/ada
 import {
   destroyBot,
   forgetPageShareSecrets,
+  queueSpaceDevSandboxCleanup,
   removeAgentHome,
   toComputerRef,
 } from "@rakazo/adapters";
@@ -217,6 +218,10 @@ export async function deleteSpaceWithContent(
       await recordComputerRunEnd(deps.prisma, computer, "deleted");
     }
     lease.signal.throwIfAborted();
+    await deps.prisma.$transaction(async (tx) => {
+      await assertLeaseHeld(tx, lease);
+      await queueSpaceDevSandboxCleanup(tx, deps.jobs, spaceId);
+    });
     await rehomeItemsLeaving(deps.prisma, spaceId);
     const deleted = await deleteClaimedSpaceForMember(deps.prisma, { ...claimedInput, lease });
     // Cleaned up here rather than after the lease, so a deletion that commits just as the attempt

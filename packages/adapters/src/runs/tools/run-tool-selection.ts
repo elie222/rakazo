@@ -13,6 +13,7 @@ import {
 } from "@rakazo/core";
 import { READ_USAGE } from "../../billing/read-usage.tool-definition.js";
 import { selectCloudAgentTools } from "../../cloud-agents/cloud-agent-tools-select.js";
+import { DEV_SANDBOX_TOOL } from "../../computers/dev-sandboxes/dev-sandbox.tool-definition.js";
 import {
   CONNECT_CREDENTIAL_PROXY,
   connectCredentialProxyTool,
@@ -220,6 +221,8 @@ export function selectBuiltinToolsForRun(options: {
   routineItemsEnabled?: boolean;
   /** False when the bot's computer provider is unavailable (e.g. SANDBOX_PROVIDER=none). */
   computerAvailable?: boolean;
+  /** True when the active computer provider supports ephemeral dev sandboxes. */
+  devSandboxesAvailable?: boolean;
   graphicalToolsAllowed: boolean;
   computerScreenshotAllowed?: boolean;
   /** Page browser tools need a graphical computer (Chrome), not model vision. */
@@ -320,6 +323,7 @@ export function selectBuiltinToolsForRun(options: {
     (tool) =>
       !disabled.has(tool.name) &&
       (options.computerAvailable !== false || !COMPUTER_TOOL_NAMES.has(tool.name)) &&
+      (options.devSandboxesAvailable === true || tool.name !== DEV_SANDBOX_TOOL) &&
       (options.trigger !== "created" || CREATED_RUN_TOOL_NAMES.has(tool.name)) &&
       (options.trigger !== BACKGROUND_HELPER_TRIGGER || !SUBAGENT_HIDDEN_TOOLS.has(tool.name)) &&
       (!FLEET_TOOL_NAMES_SET.has(tool.name) || fleetToolsOffered) &&
@@ -391,6 +395,7 @@ export function selectBuiltinToolsForRun(options: {
             "task_catalog",
             "board_tickets",
             "workspace_calendar",
+            DEV_SANDBOX_TOOL,
           ].includes(tool.name) &&
           !tool.name.startsWith("scratchpad_") &&
           !tool.name.startsWith("ticket_"))),
@@ -474,6 +479,7 @@ export const COMPUTER_TOOL_NAMES: ReadonlySet<string> = new Set([
   "read_file",
   "write_file",
   "shell",
+  DEV_SANDBOX_TOOL,
   "attach_file",
   "render_plot",
   "request_takeover",

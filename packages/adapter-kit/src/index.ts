@@ -12,6 +12,7 @@ export * from "./connector-errors.js";
 export * from "./connectors.js";
 export * from "./credential-proxy.js";
 export * from "./decisions.js";
+export * from "./dev-sandboxes/jobs.js";
 export * from "./email-errors.js";
 export * from "./ingress.js";
 export * from "./interfaces.js";

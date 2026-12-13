@@ -11,6 +11,10 @@ export type ComputerMode = z.infer<typeof ComputerModeSchema>;
 export const ComputerSizeSchema = z.enum(["standard", "large", "xlarge"]);
 export type ComputerSize = z.infer<typeof ComputerSizeSchema>;
 
+/** How big a machine an ephemeral dev sandbox runs on. Defaults to `small`. */
+export const DevSandboxSizeSchema = z.enum(["small", "standard", "large", "xlarge"]);
+export type DevSandboxSize = z.infer<typeof DevSandboxSizeSchema>;
+
 /**
  * Every state a stored computer row can be in. `suspending` is a claim while it stops or is
  * replaced, and `quarantined` holds a machine whose stop was never confirmed until it is replaced.
