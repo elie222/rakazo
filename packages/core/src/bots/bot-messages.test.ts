@@ -686,6 +686,7 @@ describe("the member a reply addresses", () => {
     expect(addressedBot(["`@Critic`, review it."], bots)).toBeUndefined();
     expect(addressedBot(["```\r\n@Critic, review it.\r\n```"], bots)).toBeUndefined();
     expect(addressedBot(["<!--\n@Critic, review it.\n-->"], bots)).toBeUndefined();
+    expect(addressedBot(["@Critic`v2`, review it."], bots)?.bot.id).toBe("b_3");
   });
 
   it("addresses nobody when two members share the name", () => {

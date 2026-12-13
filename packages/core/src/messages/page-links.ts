@@ -41,12 +41,12 @@ function codeSkips(text: string): Int32Array {
     let end = at + 1;
     while (text.charCodeAt(end) === char) end++;
     // A backtick fence's info string has no backticks; with one, the run opens a code span.
-    const lineEnd = text.indexOf("\n", end);
+    // Only a run at the start of a line reaches the info-string check, so each line is read once.
     const fence =
       end - at >= 3 &&
       at - contentStart <= 3 &&
       text.slice(contentStart, at).trim() === "" &&
-      (char === 126 || !text.slice(end, lineEnd < 0 ? text.length : lineEnd).includes("`"));
+      (char === 126 || !lineAfter(text, end).includes("`"));
     // Tildes mark only fences; a shorter run is plain text.
     if (char === 126 && !fence) continue;
     starts.push(at);
@@ -95,7 +95,15 @@ function codeSkips(text: string): Int32Array {
   return skipTo;
 }
 
-/** The text with its code spans and fenced blocks blanked to "x", keeping every line break. */
+function lineAfter(text: string, from: number): string {
+  const end = text.indexOf("\n", from);
+  return text.slice(from, end < 0 ? text.length : end);
+}
+
+/**
+ * The text with its code spans and fenced blocks blanked to "#", keeping every line break. The
+ * mark is no word character, so nothing blanked joins the text beside it.
+ */
 export function withoutMarkdownCode(text: string): string {
   if (!text.includes("`") && !text.includes("~~~")) return text;
   const skips = codeSkips(text);
@@ -109,7 +117,7 @@ export function withoutMarkdownCode(text: string): string {
       continue;
     }
     const end = char === "`" || char === "~" ? skips[at] || at + 1 : at + 1;
-    out += end > at + 1 || char === "`" ? text.slice(at, end).replace(/[^\n]/g, "x") : char;
+    out += end > at + 1 || char === "`" ? text.slice(at, end).replace(/[^\n]/g, "#") : char;
     at = end;
   }
   return out;

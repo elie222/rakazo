@@ -138,7 +138,7 @@ export function addressedBot<T extends BotAddress>(
   for (const bubble of bubbles) {
     const original = bubble.replace(/\r\n?/g, "\n");
     const shown = withoutMarkdownCode(
-      original.replace(/<!--[\s\S]*?(?:-->|$)/g, (comment) => comment.replace(/[^\n]/g, "x")),
+      original.replace(/<!--[\s\S]*?(?:-->|$)/g, (comment) => comment.replace(/[^\n]/g, "#")),
     ).split("\n");
     const lines = original.split("\n");
     // Indented code starts only after a blank line; an indented line within a paragraph is prose.
