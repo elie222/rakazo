@@ -257,7 +257,7 @@ export async function handoffToGroupBot(
 }
 
 /**
- * A group reply that addresses a member on a line of its own hands that member the next stage.
+ * A group reply that @mentions a member hands that member the next stage, as a person's mention would.
  * The caller has checked that the run may call handoff_to_bot.
  */
 export async function handoffToAddressedMember(
@@ -281,7 +281,7 @@ export async function handoffToAddressedMember(
   return withTransactionRetry(() =>
     handoffToGroupBot(deps, run, groupId, {
       bot_id: addressed.bot.id,
-      message: addressed.line.slice(0, BOT_MESSAGE_MAX_LENGTH),
+      message: addressed.text.slice(0, BOT_MESSAGE_MAX_LENGTH),
       afterReply: { messageId: reply.messageId },
     }),
   );

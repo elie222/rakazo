@@ -648,9 +648,14 @@ describe("the member a reply addresses", () => {
     { id: "b_3", name: "Critic" },
   ];
 
-  it("takes the last line that starts with a member's name", () => {
-    const text = "@Critic, the draft is above.\n\nNotes follow.\n\n@writer, send revision 4.";
-    expect(addressedBot([text], bots)).toEqual({ bot: bots[0], line: "@writer, send revision 4." });
+  it("takes the last member mentioned, with the paragraph that names them", () => {
+    const text =
+      "@Critic, the draft is above.\n\n**Next steps for @writer**\n1. Send revision 4.\n\n@User, nothing needed from you.";
+    expect(addressedBot([text], bots)).toEqual({
+      bot: bots[0],
+      text: "**Next steps for @writer**\n1. Send revision 4.",
+    });
+    expect(addressedBot(["As @Critic said, the ending works."], bots)?.bot.id).toBe("b_3");
   });
 
   it("prefers the longest name and needs the whole name", () => {
@@ -660,8 +665,7 @@ describe("the member a reply addresses", () => {
     expect(addressedBot(["@Writer你看下"], bots)?.bot.id).toBe("b_1");
   });
 
-  it("ignores a name inside a sentence or in code", () => {
-    expect(addressedBot(["As @Critic said, the ending works."], bots)).toBeUndefined();
+  it("ignores a name in code", () => {
     expect(addressedBot(["```\n@Critic, review it.\n```"], bots)).toBeUndefined();
     expect(addressedBot(["    @Critic, review it."], bots)).toBeUndefined();
     expect(addressedBot(["```\n```js\n@Writer, still code\n```\n"], bots)).toBeUndefined();
@@ -683,7 +687,7 @@ describe("the member a reply addresses", () => {
     expect(addressedBot(["```@Writer``` is how to tag.\n@Critic, review it."], bots)?.bot.id).toBe(
       "b_3",
     );
-    expect(addressedBot(["`@Critic`, review it."], bots)).toBeUndefined();
+    expect(addressedBot(["Use `@Critic` to tag."], bots)).toBeUndefined();
     expect(addressedBot(["```\r\n@Critic, review it.\r\n```"], bots)).toBeUndefined();
     expect(addressedBot(["<!--\n@Critic, review it.\n-->"], bots)).toBeUndefined();
     expect(addressedBot(["@Critic`v2`, review it."], bots)?.bot.id).toBe("b_3");

@@ -294,15 +294,9 @@ describe("a group reply that addresses a member", () => {
     );
   });
 
-  it("wakes nobody for a name inside a sentence or its own name", async () => {
+  it("wakes nobody when the last mention is its own name", async () => {
     const { deps, runCreate } = harness([{ kind: "text", text: "user request" }]);
 
-    await handoffToAddressedMember(
-      deps as never,
-      run,
-      "group-1",
-      reply("As @BOT-B said, it works."),
-    );
     await handoffToAddressedMember(
       deps as never,
       run,
