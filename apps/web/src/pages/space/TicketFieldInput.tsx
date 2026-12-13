@@ -52,15 +52,23 @@ export function TicketFieldInput({
       id={id}
       type={field.type}
       value={value}
+      step={field.type === "number" ? "any" : undefined}
       maxLength={field.type === "text" ? TICKET_FIELD_TEXT_MAX_LENGTH : undefined}
       onChange={(event) => onChange(event.target.value)}
-      onBlur={onCommit ? () => onCommit(value) : undefined}
+      onBlur={
+        onCommit
+          ? (event) => {
+              // A number the browser cannot read reports as empty, which would clear the value.
+              if (!event.currentTarget.validity.badInput) onCommit(value);
+            }
+          : undefined
+      }
       onKeyDown={
         onCommit
           ? (event) => {
               if (event.key !== "Enter") return;
               event.preventDefault();
-              onCommit(value);
+              if (!event.currentTarget.validity.badInput) onCommit(value);
             }
           : undefined
       }

@@ -523,7 +523,13 @@ function TicketDialog({
         <form
           onSubmit={(event) => {
             event.preventDefault();
-            if (busy || !title.trim() || (ticket ? !textChanged : !owner || !newValuesValid))
+            // A field committed on blur as Save is clicked writes other columns, so it does not hold this back.
+            if (
+              saving.pending ||
+              commenting.pending ||
+              !title.trim() ||
+              (ticket ? !textChanged : !owner || !newValuesValid)
+            )
               return;
             commenting.reset();
             saving.run();
@@ -565,7 +571,10 @@ function TicketDialog({
             </Field>
             {ticket && textChanged ? (
               <div className="flex justify-end">
-                <Button type="submit" disabled={busy || !title.trim()}>
+                <Button
+                  type="submit"
+                  disabled={saving.pending || commenting.pending || !title.trim()}
+                >
                   <Trans>Save</Trans>
                 </Button>
               </div>

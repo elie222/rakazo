@@ -128,6 +128,8 @@ function FieldEditor({
   const formId = useId();
   const types = useFieldTypeLabels();
   const queries = useSpaceQueries();
+  // Changes are judged against the field as it was opened, so a teammate's later edit is kept.
+  const [opened] = useState(field);
   const [name, setName] = useState(field?.name ?? "");
   const [type, setType] = useState<TicketFieldType>(field?.type ?? "text");
   const [choicesText, setChoicesText] = useState(field?.choices.join("\n") ?? "");
@@ -145,9 +147,9 @@ function FieldEditor({
     ? parseRawTicketFieldValue({ name, type, choices }, defaultRaw)
     : null;
   const defaultValue = parsedDefault && "value" in parsedDefault ? parsedDefault.value : null;
-  const choicesChanged = choices.join("\n") !== field?.choices.join("\n");
+  const choicesChanged = choices.join("\n") !== opened?.choices.join("\n");
   const changed =
-    !field || name.trim() !== field.name || required !== field.required || choicesChanged;
+    !opened || name.trim() !== opened.name || required !== opened.required || choicesChanged;
   const canSave = Boolean(name.trim()) && changed && (!asksDefault || defaultValue !== null);
 
   const saving = useSave({
@@ -164,8 +166,8 @@ function FieldEditor({
       else
         await rpc.ticketFields.update({
           id: field.id,
-          ...(name.trim() !== field.name ? { name } : {}),
-          ...(required !== field.required ? { required } : {}),
+          ...(name.trim() !== opened?.name ? { name } : {}),
+          ...(required !== opened?.required ? { required } : {}),
           ...(type === "text" && choicesChanged ? { choices } : {}),
           ...withDefault,
         });
