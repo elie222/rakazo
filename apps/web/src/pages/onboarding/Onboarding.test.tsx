@@ -220,6 +220,31 @@ it("connects a model once when Continue is clicked again while the first connect
   expect(rpc.models.connect).toHaveBeenCalledOnce();
 });
 
+it("offers a retry when the model list fails to load", async () => {
+  vi.mocked(rpc.models.list)
+    .mockRejectedValueOnce(new Error("offline"))
+    .mockResolvedValueOnce([
+      { provider: "openai", providerName: "OpenAI", id: "gpt-test", label: "GPT test" },
+    ] as never);
+  const root = mountRoot();
+  await act(async () =>
+    root.render(
+      <MemoryRouter initialEntries={["/onboarding"]}>
+        <Routes>
+          <Route path="/onboarding/:step?" element={<OnboardingPage />} />
+        </Routes>
+      </MemoryRouter>,
+    ),
+  );
+  await act(async () =>
+    account.resolve({ needsModel: true, needsSignupSurvey: false, billingEnabled: false }),
+  );
+  const button = (text: string) =>
+    [...document.querySelectorAll("button")].find((each) => each.textContent === text);
+  await act(async () => button("Try again")!.click());
+  expect(button("OpenAI API")).toBeDefined();
+});
+
 it("offers the plans when included AI is chosen with no credits on the account", async () => {
   const assign = vi.fn();
   vi.stubGlobal("location", { ...window.location, assign });
