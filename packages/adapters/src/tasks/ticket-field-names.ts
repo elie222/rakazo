@@ -3,17 +3,25 @@ import { parseTicketFieldValue } from "@rakazo/contracts";
 
 type ValuesById = Record<string, TicketFieldValue>;
 
+// Leaves room for the tickets in a list result, which shares the tool result limit.
+const BOARD_FIELDS_TEXT_LIMIT = 3_000;
+
 /**
  * A board's fields as a model reads them: name, type, and only the constraints that apply. Models
- * work with names, so ids never reach them.
+ * work with names, so ids never reach them. Long choice lists become a count; a value outside
+ * them is refused with the full list.
  */
 export function describeTicketFields(fields: TicketField[]) {
-  return fields.map(({ name, type, required, choices }) => ({
+  const described = fields.map(({ name, type, required, choices }) => ({
     name,
     type,
     ...(required ? { required } : {}),
     ...(choices.length ? { choices } : {}),
   }));
+  if (JSON.stringify(described).length <= BOARD_FIELDS_TEXT_LIMIT) return described;
+  return described.map(({ choices, ...field }) =>
+    choices ? { ...field, choiceCount: choices.length } : field,
+  );
 }
 
 /** Re-keys a ticket's values from field ids to field names, in the board's field order. */
