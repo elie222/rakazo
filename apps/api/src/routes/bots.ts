@@ -408,7 +408,7 @@ export function botsRoutes(ctx: RouterContext) {
           });
           if (!section) throw new IsolationError();
         }
-        const { modelPatch, thinkingLevel } = await validateBotModelUpdate(
+        const { modelPatch, thinkingLevel, validatedCli } = await validateBotModelUpdate(
           deps.prisma,
           botModelValidation(context.actor),
           context.actor,
@@ -438,6 +438,7 @@ export function botsRoutes(ctx: RouterContext) {
               }
             : undefined;
         const updated = await commitBotUpdate({
+          validatedCli,
           checkInboundModel: assertInboundBotModel,
           onModeSwitch: memberComputersOnModeSwitch(deps, context.actor, input),
           actor: context.actor,

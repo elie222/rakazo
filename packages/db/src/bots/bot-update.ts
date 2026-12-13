@@ -1,12 +1,14 @@
 import type { Actor } from "@rakazo/contracts";
-import { displayName } from "@rakazo/core";
+import { ClientError, displayName } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
 import type { Bot, Prisma, PrismaClient } from "../database/client.js";
 import { currentDbContext, runAsSystemInTransaction } from "../database/row-security.js";
-import { refuseLockedModelChange } from "../spaces/space-policy.js";
+import { lockSpacePolicy, refuseLockedModelChange } from "../spaces/space-policy.js";
 import { appendEventInTransaction, THREAD_LOCK_TRANSACTION_OPTIONS } from "../threads/events.js";
 import { writeBotInstructions } from "./bot-instructions.js";
 import { assertBotIdleForModeSwitch, assertCanChangeLockedBot } from "./member-threads.js";
+
+export type ValidatedCliConnection = { userId: string; id: string; secretId: string };
 
 type AppendEvent = typeof appendEventInTransaction;
 
@@ -30,6 +32,7 @@ export async function commitBotUpdate(
       bot: { spaceId: string; botId: string },
       provider: string | null,
     ) => Promise<void>;
+    validatedCli?: ValidatedCliConnection;
     expectedInstructions?: string;
     expectedDisabledBuiltinTools?: string[];
     expectedModel?: Pick<Bot, "modelProvider" | "modelId" | "modelCredentialId" | "thinkingLevel">;
@@ -66,6 +69,15 @@ export async function commitBotUpdate(
   const setsModel = options.data.modelProvider != null || options.data.modelId != null;
   const checkModel = async (tx: Prisma.TransactionClient) => {
     if (setsModel) await refuseLockedModelChange(tx, options.spaceId, options.botId, options.data);
+    else if (options.data.modelProvider === null) await lockSpacePolicy(tx, options.spaceId);
+    const checked = options.validatedCli;
+    if (checked) {
+      // A serializable reconnect may already have read the old pins. Write a row version
+      // so that it retries that read, without changing the connection's preference order.
+      const matched = await tx.$executeRaw`UPDATE user_model_credentials SET "secretId" = "secretId"
+        WHERE id = ${checked.id} AND "userId" = ${checked.userId} AND "secretId" = ${checked.secretId}`;
+      if (!matched) throw new ClientError("CONFLICT", "Model credentials changed; retry.");
+    }
     const provider = options.data.modelProvider;
     if (provider === null || typeof provider === "string")
       await options.checkInboundModel?.(tx, options, provider);

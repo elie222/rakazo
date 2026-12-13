@@ -8,7 +8,7 @@ import {
   usableModelId,
 } from "@rakazo/contracts";
 import { MODEL_UNPRICED_FOR_CREDITS_ERROR } from "@rakazo/core";
-import type { PrismaClient } from "@rakazo/db";
+import type { PrismaClient, ValidatedCliConnection } from "@rakazo/db";
 import {
   chooseModelCredential,
   findModelCredential,
@@ -897,7 +897,13 @@ export type BotModelChangeDeps = {
 };
 
 export type BotModelChangeResult =
-  | { ok: true; provider: string | null; model: string | null; thinkingLevel: string | null }
+  | {
+      ok: true;
+      provider: string | null;
+      model: string | null;
+      thinkingLevel: string | null;
+      validatedCli?: ValidatedCliConnection;
+    }
   | { ok: false; error: string };
 
 /**
@@ -925,6 +931,7 @@ export async function validateBotModelChange(
     provider !== input.current?.provider ||
     model !== input.current?.model ||
     credentialId !== (input.current?.credentialId ?? null);
+  let validatedCli: ValidatedCliConnection | undefined;
   if (changing && provider && model) {
     if (!modelProviderAllowed(modelProviderAllowlist(), provider)) {
       return { ok: false, error: MODEL_PROVIDER_NOT_ALLOWED_ERROR };
@@ -973,6 +980,8 @@ export async function validateBotModelChange(
       ));
     const isPersonalCli = connectablePersonalCli(provider) !== undefined;
     if (isPersonalCli) {
+      if (hasOwnerCliProfiles(provider))
+        validatedCli = { userId: input.userId, id: credential.id, secretId: credential.secretId };
       try {
         await assertPersonalCliAvailable(
           provider,
@@ -1038,7 +1047,7 @@ export async function validateBotModelChange(
       }
     }
   }
-  return { ok: true, provider, model, thinkingLevel };
+  return { ok: true, provider, model, thinkingLevel, validatedCli };
 }
 
 /**

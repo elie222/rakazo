@@ -998,6 +998,7 @@ export async function setChildBotModel(
   const next = locked ? { provider: null, model: null } : validated;
   try {
     await commitBotUpdate({
+      validatedCli: validated.validatedCli,
       checkInboundModel: assertInboundBotModel,
       prisma: deps.prisma,
       notify: (threadId, seq) => deps.events.notify(threadId, seq),

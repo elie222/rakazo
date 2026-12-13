@@ -433,6 +433,7 @@ export const fleetTools: ToolHandlers = {
     if (settingsChanged || Object.keys(workSettings.patch).length) {
       try {
         await commitBotUpdate({
+          validatedCli: settings.validatedCli,
           checkInboundModel: assertInboundBotModel,
           prisma: deps.prisma,
           notify: (threadId, seq) => deps.events.notify(threadId, seq),
