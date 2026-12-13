@@ -195,6 +195,7 @@ describePostgres("ticket fields (PostgreSQL)", () => {
     const ticket = ticketOf(await newTicket({ [amount.id]: 1.5 }));
     const updated = await edit(ticket.id, { [day.id]: "2028-02-29" });
     expect(updated).toHaveProperty("ticket.fields", { [amount.id]: 1.5, [day.id]: "2028-02-29" });
+    expect(Date.parse(ticketOf(updated).updatedAt)).toBeGreaterThan(Date.parse(ticket.updatedAt));
     const [stored] = await fixtures.ticketFieldValue.findMany({
       where: { ticketId: ticket.id, fieldId: day.id },
     });

@@ -362,6 +362,8 @@ async function applyTicketUpdate(
     const row = await tx.ticket.update({
       where: { id: current.id },
       data: {
+        // Values live in their own table, so a field-only edit names the time itself.
+        ...(data.fields ? { updatedAt: new Date() } : {}),
         ...(data.title !== undefined ? { title: data.title } : {}),
         ...(data.description !== undefined ? { description: data.description } : {}),
         ...(data.priority !== undefined ? { priority: data.priority ?? "normal" } : {}),
