@@ -180,9 +180,9 @@ export async function canManageBotConversationMode(
 /**
  * Checks whether `actor` can change this bot:
  * - `modeChange` / `manageAccess`: bot owner or Space owner only.
- * - `conversationMode === "private"`: bot owner or Space owner only (private-mode invariant). With
- *   `ignorePrivateMode`, a change in a member's own private chat, any member who can see the bot:
- *   private chats offer members no edit role.
+ * - `conversationMode === "private"`: bot owner or Space owner only (private-mode invariant).
+ * - `ownChat`: the change stays in the actor's own private chat, so on a private bot anyone who
+ *   can see it may make it. Private chats offer members no edit role.
  * - Otherwise: bot owner, Space owner, or an `editor` (`access = "space"` with `spaceRole = "editor"`,
  *   or `access = "selected"` with a `bot_members` row of role `"editor"`).
  * If `access === "selected"` and `actor` has no visibility at all, throws `IsolationError` (NOT_FOUND).
@@ -201,7 +201,13 @@ export async function assertCanChangeBot(
     modeChange = false,
     manageAccess = false,
     ignorePrivateMode = false,
-  }: { modeChange?: boolean; manageAccess?: boolean; ignorePrivateMode?: boolean } = {},
+    ownChat = false,
+  }: {
+    modeChange?: boolean;
+    manageAccess?: boolean;
+    ignorePrivateMode?: boolean;
+    ownChat?: boolean;
+  } = {},
 ): Promise<void> {
   const isOwner =
     bot.userId === actor.userId ||
@@ -240,9 +246,8 @@ export async function assertCanChangeBot(
     }
     return;
   }
-  if (isOwner) return;
-  if (isPrivateBot(bot)) {
-    if (ignorePrivateMode) return;
+  if (isOwner || (ownChat && isPrivateBot(bot))) return;
+  if (!ignorePrivateMode && isPrivateBot(bot)) {
     throw new ClientError(
       "FORBIDDEN",
       "Only this bot's creator or a Space owner can change this bot's settings.",

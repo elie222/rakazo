@@ -335,7 +335,11 @@ export function routinesRoutes(ctx: RouterContext) {
       create: authed.routines.create.handler(async ({ context, input }) => {
         assertRoutineSchedule(input);
         const bot = await repos.getBot(context.actor, input.botId);
-        await assertCanChangeBot(deps.prisma, context.actor, bot, { ignorePrivateMode: true });
+        // On a private bot the routine goes in the caller's own chat (routineRowData).
+        await assertCanChangeBot(deps.prisma, context.actor, bot, {
+          ignorePrivateMode: true,
+          ownChat: isPrivateBot(bot),
+        });
         // Webhook, GitHub, and email deliveries run as the bot's creator and select only their routines.
         if (
           (input.webhookEnabled || input.githubEnabled || input.emailSenders) &&
@@ -396,7 +400,10 @@ export function routinesRoutes(ctx: RouterContext) {
           }
         }
         const bot = await repos.getBot(context.actor, existing.botId);
-        await assertCanChangeBot(deps.prisma, context.actor, bot, { ignorePrivateMode: true });
+        await assertCanChangeBot(deps.prisma, context.actor, bot, {
+          ignorePrivateMode: true,
+          ownChat: existing.memberUserId === context.actor.userId,
+        });
         const active = input.active ?? existing.active;
         const crons = input.crons ?? existing.crons;
         const timezone = input.timezone ?? existing.timezone;
