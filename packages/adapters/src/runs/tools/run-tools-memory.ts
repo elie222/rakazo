@@ -91,8 +91,8 @@ async function readHistoryTool(ctx: RunContext, call: ToolCall) {
     channelId: ctx.source.channelId,
     searchBeforeSeq: ctx.source.historySearchBeforeSeq,
     allowMyChats,
-    // Only a private chat reaches its member's other private chats; a shared chat would show them.
-    requesterUserId: ctx.privateMemberUserId ?? undefined,
+    requesterUserId: run.userId,
+    privateMemberUserId: ctx.privateMemberUserId ?? undefined,
     searchAt: run.createdAt,
     ...(run.trigger === "routine" ? { ownerOnly: run.userId } : {}),
   };
