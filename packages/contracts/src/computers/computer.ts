@@ -12,7 +12,7 @@ export const ComputerSizeSchema = z.enum(["standard", "large", "xlarge"]);
 export type ComputerSize = z.infer<typeof ComputerSizeSchema>;
 
 /** How big a machine an ephemeral dev sandbox runs on. Defaults to `small`. */
-export const DevSandboxSizeSchema = z.enum(["small", "standard", "large", "xlarge"]);
+export const DevSandboxSizeSchema = z.enum(["small", ...ComputerSizeSchema.options]);
 export type DevSandboxSize = z.infer<typeof DevSandboxSizeSchema>;
 
 /**

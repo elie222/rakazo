@@ -8,7 +8,10 @@ import { devSandboxCleanupJob } from "@rakazo/adapter-kit";
 import { DevSandboxSizeSchema } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import { recordComputerRunEnd, runAsSystem, withTransactionRetry } from "@rakazo/db";
-import { DEV_SANDBOX_PROVISION_TIMEOUT_MS } from "./dev-sandbox-service.js";
+import {
+  DEV_SANDBOX_IDLE_TTL_SECONDS,
+  DEV_SANDBOX_PROVISION_TIMEOUT_MS,
+} from "./dev-sandbox-service.js";
 
 const CLEANUP_ATTEMPT_MS = 30_000;
 const BUSY_RESCHEDULE_MS = 5 * 60 * 1000;
@@ -20,8 +23,9 @@ interface DevSandboxCleanupDeps {
 }
 
 /**
- * Reaps an expired or stuck-provisioning dev sandbox. Rechecks state, expiry, and in-flight
- * operations under a row lock so an active command or template save is never interrupted.
+ * Reaps an expired, failed-delete, or stuck-provisioning dev sandbox. Rechecks state, expiry,
+ * and unexpired in-flight operations under a row lock so active commands are never interrupted,
+ * while crashed workers' abandoned claims expire and are reclaimed.
  */
 export async function cleanupDevSandbox(
   deps: DevSandboxCleanupDeps,
@@ -41,27 +45,40 @@ export async function cleanupDevSandbox(
             connectionUserId: string | null;
             state: string;
             activeOperations: number;
+            busyUntil: Date | null;
             runningSince: Date | null;
+            lastUsedAt: Date;
             expiresAt: Date;
             updatedAt: Date;
           }>
         >`
           SELECT id, kind, "providerRef", size, "ownConnection", "connectionUserId",
-                 state, "activeOperations", "runningSince", "expiresAt", "updatedAt"
+                 state, "activeOperations", "busyUntil", "runningSince", "lastUsedAt", "expiresAt", "updatedAt"
           FROM "dev_sandboxes"
           WHERE id = ${sandboxId}
           FOR UPDATE`;
         const row = rows[0];
         if (!row || row.state === "deleted") return { action: "noop" as const };
+        const hasLiveOp = row.activeOperations > 0 && row.busyUntil !== null && row.busyUntil > now;
         if (row.state === "active") {
-          if (row.activeOperations > 0) {
+          if (hasLiveOp) {
             const nextAt = new Date(
-              Math.max(row.expiresAt.getTime(), now.getTime() + BUSY_RESCHEDULE_MS),
+              Math.max(
+                row.expiresAt.getTime(),
+                row.busyUntil!.getTime(),
+                now.getTime() + BUSY_RESCHEDULE_MS,
+              ),
             );
             await deps.jobs.enqueueIn(tx, devSandboxCleanupJob(row.id, nextAt));
             return { action: "rescheduled" as const };
           }
           if (row.expiresAt > now) {
+            if (row.activeOperations > 0) {
+              await tx.devSandbox.update({
+                where: { id: row.id },
+                data: { activeOperations: 0, busyUntil: null },
+              });
+            }
             await deps.jobs.enqueueIn(tx, devSandboxCleanupJob(row.id, row.expiresAt));
             return { action: "rescheduled" as const };
           }
@@ -75,7 +92,7 @@ export async function cleanupDevSandbox(
         }
         await tx.devSandbox.update({
           where: { id: row.id },
-          data: { state: "deleting" },
+          data: { state: "deleting", activeOperations: 0, busyUntil: null },
         });
         return { action: "delete" as const, row };
       }),
@@ -107,8 +124,22 @@ export async function cleanupDevSandbox(
   );
 
   if (row.runningSince) {
+    const idleEnd = new Date(
+      Math.min(
+        now.getTime(),
+        Math.max(
+          row.runningSince.getTime(),
+          row.lastUsedAt.getTime() + DEV_SANDBOX_IDLE_TTL_SECONDS * 1000,
+        ),
+      ),
+    );
     await runAsSystem("close dev sandbox run", () =>
-      recordComputerRunEnd(deps.prisma, { id: row.id, runningSince: row.runningSince }, "idle"),
+      recordComputerRunEnd(
+        deps.prisma,
+        { id: row.id, runningSince: row.runningSince },
+        "idle",
+        idleEnd,
+      ),
     );
   }
 }

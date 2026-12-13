@@ -6,11 +6,11 @@ import type {
   SandboxProvider,
   SecretStore,
 } from "@rakazo/adapter-kit";
+import { devSandboxTemplateDeleteJob } from "@rakazo/adapter-kit";
 import type { MeetingCalendarService, MemoryProviderResolver } from "@rakazo/adapters";
 import {
   destroyBot,
   forgetPageShareSecrets,
-  queueSpaceDevSandboxCleanup,
   removeAgentHome,
   toComputerRef,
 } from "@rakazo/adapters";
@@ -218,10 +218,6 @@ export async function deleteSpaceWithContent(
       await recordComputerRunEnd(deps.prisma, computer, "deleted");
     }
     lease.signal.throwIfAborted();
-    await deps.prisma.$transaction(async (tx) => {
-      await assertLeaseHeld(tx, lease);
-      await queueSpaceDevSandboxCleanup(tx, deps.jobs, spaceId);
-    });
     await rehomeItemsLeaving(deps.prisma, spaceId);
     const deleted = await deleteClaimedSpaceForMember(deps.prisma, { ...claimedInput, lease });
     // Cleaned up here rather than after the lease, so a deletion that commits just as the attempt
@@ -230,6 +226,9 @@ export async function deleteSpaceWithContent(
     const cleanup = await Promise.allSettled([
       ...deleted.artifactKeys.map((storageKey) => deps.artifacts.remove(storageKey, context())),
       ...deleted.homeKeys.map((homeKey) => removeAgentHome(deps.home, homeKey, deps.dataDir)),
+      ...(deleted.devSandboxTemplates ?? []).map((template) =>
+        deps.jobs.enqueue(devSandboxTemplateDeleteJob(template)),
+      ),
     ]);
     for (const result of cleanup) {
       if (result.status === "rejected") getLogger().error("space file cleanup", result.reason);

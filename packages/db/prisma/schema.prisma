@@ -2714,8 +2714,10 @@ model DevSandbox {
   connectionUserId String?
   /// Lifecycle state: `provisioning` | `active` | `deleting` | `deleted`.
   state            String              @default("provisioning")
-  /// Count of in-flight exec/save operations; expiry cleanup refuses to delete while > 0.
+  /// Count of in-flight exec/save operations; expiry cleanup refuses to delete while > 0 and unexpired.
   activeOperations Int                 @default(0)
+  /// Expiry of the latest in-flight operation claim; prevents crashed workers from stranding a sandbox.
+  busyUntil        DateTime?
   /// Start of the current metered compute stretch (paired with ComputerRun).
   runningSince     DateTime?
   lastUsedAt       DateTime            @default(now())

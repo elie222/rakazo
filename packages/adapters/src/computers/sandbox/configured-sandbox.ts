@@ -269,6 +269,8 @@ export class ConfiguredSandbox implements SandboxProvider {
     options.onSecretChange?.((ref) => {
       for (const [key, entry] of this.providers)
         if (entry.ciphertext === ref) this.providers.delete(key);
+      // Evict cached owner settings so a revoked account connection stops immediately.
+      this.owners.clear();
     });
     // Bots are offered page tools only where the deployment's own computers have them.
     if (primary.pageBrowser)

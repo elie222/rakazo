@@ -33,6 +33,7 @@ CREATE TABLE "dev_sandboxes" (
     "connectionUserId" TEXT,
     "state" TEXT NOT NULL DEFAULT 'provisioning',
     "activeOperations" INTEGER NOT NULL DEFAULT 0,
+    "busyUntil" TIMESTAMP(3),
     "runningSince" TIMESTAMP(3),
     "lastUsedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "expiresAt" TIMESTAMP(3) NOT NULL,

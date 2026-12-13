@@ -39,7 +39,7 @@ import { bestEffort } from "@rakazo/logging";
 import { sandboxAllowanceUsedUp } from "../sandbox/sandbox-allowance.js";
 import { observeShellCommand } from "../sandbox/shell-command-stream.js";
 
-/** Max concurrent provisioning + active dev sandboxes in one Space. */
+/** Max concurrent provisioning + active + deleting dev sandboxes in one Space. */
 export const DEV_SANDBOX_SPACE_CAP = 10;
 /** Provider auto-sleep / archival timeout for idle dev sandboxes (15 minutes). */
 export const DEV_SANDBOX_IDLE_TTL_SECONDS = 15 * 60;
@@ -47,6 +47,10 @@ export const DEV_SANDBOX_IDLE_TTL_SECONDS = 15 * 60;
 const DEV_SANDBOX_RETENTION_MS = 72 * 60 * 60 * 1000;
 /** Provisioning timeout before the backup cleanup job reclaims a stuck row. */
 export const DEV_SANDBOX_PROVISION_TIMEOUT_MS = 10 * 60 * 1000;
+/** Template save readiness timeout plus margin for orphan-snapshot cleanup. */
+const DEV_TEMPLATE_SAVE_CLAIM_MS = 6 * 60 * 1000;
+/** Retry delay when an explicit provider delete fails. */
+const DELETE_RETRY_MS = 60 * 1000;
 
 const DEV_SANDBOX_TEMPLATE_NAME_RE = /^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/;
 const TEMPLATE_DESCRIPTION_MAX_CHARS = 300;
@@ -104,6 +108,13 @@ function generateTemplateProviderRef(): string {
   return `rz-tpl-${randomBytes(8).toString("hex")}`;
 }
 
+function isOperationBusy(
+  row: { activeOperations: number; busyUntil: Date | null },
+  now: Date,
+): boolean {
+  return row.activeOperations > 0 && row.busyUntil !== null && row.busyUntil > now;
+}
+
 async function resolveConnection(
   deps: DevSandboxDeps,
   userId: string,
@@ -149,6 +160,129 @@ async function assertAllowanceAvailable(
       `Size "${size}" is not available on this organization's plan. Allowed sizes: ${allowed.join(", ")}.`,
     );
   }
+}
+
+interface LockedSandboxRow {
+  id: string;
+  spaceId: string;
+  botId: string;
+  userId: string;
+  kind: string;
+  providerRef: string | null;
+  size: string;
+  ownConnection: boolean;
+  connectionUserId: string | null;
+  state: string;
+  activeOperations: number;
+  busyUntil: Date | null;
+  runningSince: Date | null;
+  lastUsedAt: Date;
+}
+
+/**
+ * Atomically locks an active member-owned dev sandbox, claims an expiring operation slot, and
+ * determines whether a new metered compute stretch begins (serializing parallel commands).
+ */
+async function claimSandboxOperation(
+  deps: DevSandboxDeps,
+  scope: DevSandboxScope,
+  sandboxId: string,
+  claimDurationMs: number,
+  now = new Date(),
+): Promise<{
+  ref: DevSandboxRef;
+  row: LockedSandboxRow;
+  runningSince: Date;
+  previousStretch: { startedAt: Date; endedAt: Date } | null;
+  startedNewStretch: boolean;
+}> {
+  return withTransactionRetry(() =>
+    deps.prisma.$transaction(async (tx) => {
+      const rows = await tx.$queryRaw<LockedSandboxRow[]>`
+        SELECT id, "spaceId", "botId", "userId", kind, "providerRef", size,
+               "ownConnection", "connectionUserId", state, "activeOperations",
+               "busyUntil", "runningSince", "lastUsedAt"
+        FROM "dev_sandboxes"
+        WHERE id = ${sandboxId}
+          AND "spaceId" = ${scope.spaceId}
+          AND "botId" = ${scope.botId}
+          AND "userId" = ${scope.userId}
+          AND state = 'active'
+        FOR UPDATE`;
+      const row = rows[0];
+      if (!row?.providerRef) {
+        throw new DevSandboxError(`Dev sandbox "${sandboxId}" was not found or is not active.`);
+      }
+      const nextActiveOps = isOperationBusy(row, now) ? row.activeOperations + 1 : 1;
+      const claimExpiry = new Date(now.getTime() + claimDurationMs);
+      const nextBusyUntil =
+        row.busyUntil && row.busyUntil > claimExpiry ? row.busyUntil : claimExpiry;
+
+      const idleCutoff = row.lastUsedAt.getTime() + DEV_SANDBOX_IDLE_TTL_SECONDS * 1000;
+      const stretchExpired = !row.runningSince || now.getTime() > idleCutoff;
+      const previousStretch =
+        stretchExpired && row.runningSince
+          ? {
+              startedAt: row.runningSince,
+              endedAt: new Date(
+                Math.min(now.getTime(), Math.max(row.runningSince.getTime(), idleCutoff)),
+              ),
+            }
+          : null;
+      const runningSince = stretchExpired ? now : row.runningSince!;
+
+      await tx.devSandbox.update({
+        where: { id: row.id },
+        data: {
+          activeOperations: nextActiveOps,
+          busyUntil: nextBusyUntil,
+          runningSince,
+          lastUsedAt: now,
+        },
+      });
+      return {
+        ref: toDevSandboxRef({ ...row, providerRef: row.providerRef }),
+        row,
+        runningSince,
+        previousStretch,
+        startedNewStretch: stretchExpired,
+      };
+    }),
+  );
+}
+
+async function releaseSandboxOperation(
+  deps: DevSandboxDeps,
+  sandboxId: string,
+  runningSince: Date,
+): Promise<void> {
+  const finishedAt = new Date();
+  const nextExpiresAt = new Date(finishedAt.getTime() + DEV_SANDBOX_RETENTION_MS);
+  await bestEffort(
+    "dev-sandbox.release_operation",
+    (async () => {
+      await withTransactionRetry(() =>
+        deps.prisma.$transaction(async (tx) => {
+          const rows = await tx.$queryRaw<Array<{ activeOperations: number }>>`
+            SELECT "activeOperations" FROM "dev_sandboxes" WHERE id = ${sandboxId} FOR UPDATE`;
+          const current = rows[0];
+          if (!current) return;
+          const remaining = Math.max(0, current.activeOperations - 1);
+          await tx.devSandbox.update({
+            where: { id: sandboxId },
+            data: {
+              activeOperations: remaining,
+              ...(remaining === 0 ? { busyUntil: null } : {}),
+              lastUsedAt: finishedAt,
+              expiresAt: nextExpiresAt,
+            },
+          });
+          await deps.jobs.enqueueIn(tx, devSandboxCleanupJob(sandboxId, nextExpiresAt));
+        }),
+      );
+      await recordComputerRunSeen(deps.prisma, { id: sandboxId, runningSince });
+    })(),
+  );
 }
 
 export async function createDevSandboxForBot(
@@ -208,7 +342,7 @@ export async function createDevSandboxForBot(
       const activeCount = await tx.devSandbox.count({
         where: {
           spaceId: scope.spaceId,
-          state: { in: ["provisioning", "active"] },
+          state: { in: ["provisioning", "active", "deleting"] },
         },
       });
       if (activeCount >= DEV_SANDBOX_SPACE_CAP) {
@@ -347,64 +481,40 @@ export async function execInDevSandbox(
       "Ephemeral dev sandboxes are not supported by the active computer provider.",
     );
   }
-  const existing = await deps.prisma.devSandbox.findFirst({
-    where: {
-      id: input.sandboxId,
-      spaceId: scope.spaceId,
-      botId: scope.botId,
-      state: "active",
-    },
-  });
-  if (!existing?.providerRef) {
-    throw new DevSandboxError(`Dev sandbox "${input.sandboxId}" was not found or is not active.`);
-  }
-
-  const ref = toDevSandboxRef({ ...existing, providerRef: existing.providerRef });
-  await assertAllowanceAvailable(deps, scope.spaceId, ref, ref.size);
-
-  const claimed = await deps.prisma.devSandbox.updateMany({
-    where: {
-      id: existing.id,
-      spaceId: scope.spaceId,
-      botId: scope.botId,
-      state: "active",
-    },
-    data: { activeOperations: { increment: 1 } },
-  });
-  if (claimed.count === 0) {
-    throw new DevSandboxError(`Dev sandbox "${input.sandboxId}" is no longer active.`);
-  }
-
-  const startedAt = new Date();
-  const prevLastUsed = existing.lastUsedAt;
-  const idleCutoff = prevLastUsed.getTime() + DEV_SANDBOX_IDLE_TTL_SECONDS * 1000;
-  let runningSince = existing.runningSince;
-  if (!runningSince || startedAt.getTime() > idleCutoff) {
-    if (runningSince) {
-      await recordComputerRunEnd(deps.prisma, { id: existing.id, runningSince }, "idle");
-    }
-    runningSince = startedAt;
-    await recordComputerRunStart(
-      deps.prisma,
-      {
-        id: existing.id,
-        spaceId: scope.spaceId,
-        userId: existing.userId,
-        kind: existing.kind,
-        providerRef: existing.providerRef,
-        runningSize: ref.size,
-        runningSizeSince: startedAt,
-        ownConnection: existing.ownConnection,
-      },
-      startedAt,
-    );
-  }
-
   const timeoutMs = input.timeoutSeconds
     ? boundedSandboxCommandTimeoutMs(Math.round(input.timeoutSeconds * 1000))
     : sandboxCommandTimeoutMs();
 
+  const claimed = await claimSandboxOperation(deps, scope, input.sandboxId, timeoutMs + 60_000);
+  const { ref, row, runningSince, previousStretch, startedNewStretch } = claimed;
+
   try {
+    if (previousStretch) {
+      await recordComputerRunEnd(
+        deps.prisma,
+        { id: row.id, runningSince: previousStretch.startedAt },
+        "idle",
+        previousStretch.endedAt,
+      );
+    }
+    await assertAllowanceAvailable(deps, scope.spaceId, ref, ref.size);
+    if (startedNewStretch) {
+      await recordComputerRunStart(
+        deps.prisma,
+        {
+          id: row.id,
+          spaceId: scope.spaceId,
+          userId: row.userId,
+          kind: row.kind,
+          providerRef: ref.providerRef,
+          runningSize: ref.size,
+          runningSizeSince: runningSince,
+          ownConnection: row.ownConnection,
+        },
+        runningSince,
+      );
+    }
+
     const observed = await observeShellCommand(
       deps.sandbox.execDevSandbox(
         ref,
@@ -426,35 +536,14 @@ export async function execInDevSandbox(
       -COMPUTER_COMMAND_OUTPUT_MAX_CHARS,
     );
     return {
-      sandboxId: existing.id,
+      sandboxId: row.id,
       exitCode: "exitCode" in finished ? finished.exitCode : null,
       timedOut: "timedOut" in finished ? Boolean(finished.timedOut) : false,
       stdout,
       stderr,
     };
   } finally {
-    const finishedAt = new Date();
-    const nextExpiresAt = new Date(finishedAt.getTime() + DEV_SANDBOX_RETENTION_MS);
-    await bestEffort(
-      "dev-sandbox.release_exec_operation",
-      (async () => {
-        await withTransactionRetry(() =>
-          deps.prisma.$transaction(async (tx) => {
-            await tx.devSandbox.updateMany({
-              where: { id: existing.id, activeOperations: { gt: 0 } },
-              data: {
-                activeOperations: { decrement: 1 },
-                runningSince,
-                lastUsedAt: finishedAt,
-                expiresAt: nextExpiresAt,
-              },
-            });
-            await deps.jobs.enqueueIn(tx, devSandboxCleanupJob(existing.id, nextExpiresAt));
-          }),
-        );
-        await recordComputerRunSeen(deps.prisma, { id: existing.id, runningSince });
-      })(),
-    );
+    await releaseSandboxOperation(deps, row.id, runningSince);
   }
 }
 
@@ -465,6 +554,7 @@ export async function listDevSandboxes(deps: DevSandboxDeps, scope: DevSandboxSc
       where: {
         spaceId: scope.spaceId,
         botId: scope.botId,
+        userId: scope.userId,
         state: { in: ["provisioning", "active"] },
       },
       orderBy: { createdAt: "desc" },
@@ -499,7 +589,7 @@ export async function listDevSandboxes(deps: DevSandboxDeps, scope: DevSandboxSc
       name: t.name,
       description: t.description,
       defaultSize: t.defaultSize,
-      ownedByThisBot: !t.createdByBotId || t.createdByBotId === scope.botId,
+      ownedByThisBot: t.createdByBotId === scope.botId,
       updatedAt: t.updatedAt.toISOString(),
     })),
   };
@@ -510,27 +600,36 @@ export async function deleteDevSandboxForBot(
   scope: DevSandboxScope,
   sandboxId: string,
   signal: AbortSignal,
+  now = new Date(),
 ) {
   const claimed = await withTransactionRetry(() =>
     deps.prisma.$transaction(async (tx) => {
-      const row = await tx.devSandbox.findFirst({
-        where: {
-          id: sandboxId,
-          spaceId: scope.spaceId,
-          botId: scope.botId,
-          state: { in: ["provisioning", "active"] },
-        },
-      });
+      const rows = await tx.$queryRaw<LockedSandboxRow[]>`
+        SELECT id, "spaceId", "botId", "userId", kind, "providerRef", size,
+               "ownConnection", "connectionUserId", state, "activeOperations",
+               "busyUntil", "runningSince", "lastUsedAt"
+        FROM "dev_sandboxes"
+        WHERE id = ${sandboxId}
+          AND "spaceId" = ${scope.spaceId}
+          AND "botId" = ${scope.botId}
+          AND "userId" = ${scope.userId}
+          AND state IN ('provisioning', 'active')
+        FOR UPDATE`;
+      const row = rows[0];
       if (!row) return null;
-      if (row.activeOperations > 0) {
+      if (isOperationBusy(row, now)) {
         throw new DevSandboxError(
           `Dev sandbox "${sandboxId}" has a command or template save in progress. Wait for it to finish before deleting.`,
         );
       }
       await tx.devSandbox.update({
         where: { id: row.id },
-        data: { state: "deleting" },
+        data: { state: "deleting", activeOperations: 0, busyUntil: null },
       });
+      await deps.jobs.enqueueIn(
+        tx,
+        devSandboxCleanupJob(row.id, new Date(now.getTime() + DELETE_RETRY_MS)),
+      );
       return row;
     }),
   );
@@ -545,6 +644,7 @@ export async function deleteDevSandboxForBot(
     );
   }
 
+  const deletedAt = new Date();
   await withTransactionRetry(() =>
     deps.prisma.$transaction(async (tx) => {
       await tx.devSandbox.update({
@@ -556,10 +656,20 @@ export async function deleteDevSandboxForBot(
   );
 
   if (claimed.runningSince) {
+    const endAt = new Date(
+      Math.min(
+        deletedAt.getTime(),
+        Math.max(
+          claimed.runningSince.getTime(),
+          claimed.lastUsedAt.getTime() + DEV_SANDBOX_IDLE_TTL_SECONDS * 1000,
+        ),
+      ),
+    );
     await recordComputerRunEnd(
       deps.prisma,
       { id: claimed.id, runningSince: claimed.runningSince },
       "deleted",
+      endAt,
     );
   }
 
@@ -591,63 +701,22 @@ export async function saveDevSandboxTemplate(
   }
   const description = input.description?.trim().slice(0, TEMPLATE_DESCRIPTION_MAX_CHARS) || null;
 
-  const sandbox = await deps.prisma.devSandbox.findFirst({
-    where: {
-      id: input.sandboxId,
-      spaceId: scope.spaceId,
-      botId: scope.botId,
-      state: "active",
-    },
-  });
-  if (!sandbox?.providerRef) {
-    throw new DevSandboxError(`Dev sandbox "${input.sandboxId}" was not found or is not active.`);
-  }
-  const ref = toDevSandboxRef({ ...sandbox, providerRef: sandbox.providerRef });
-
-  const existingTemplate = await deps.prisma.devSandboxTemplate.findUnique({
-    where: { spaceId_name: { spaceId: scope.spaceId, name: slug } },
-  });
-  if (existingTemplate) {
-    if (!input.replace) {
-      throw new DevSandboxError(
-        `Template "${slug}" already exists in this Space. Pass replace: true to update it.`,
-      );
-    }
-    if (existingTemplate.createdByBotId && existingTemplate.createdByBotId !== scope.botId) {
-      throw new DevSandboxError(
-        `Template "${slug}" was created by another bot and cannot be replaced by this bot.`,
-      );
-    }
-    if (!sameConnection(existingTemplate, ref)) {
-      throw new DevSandboxError(
-        `Template "${slug}" belongs to a different computer provider connection and cannot be replaced here.`,
-      );
-    }
-  }
-
-  const claimed = await deps.prisma.devSandbox.updateMany({
-    where: { id: sandbox.id, spaceId: scope.spaceId, botId: scope.botId, state: "active" },
-    data: { activeOperations: { increment: 1 } },
-  });
-  if (claimed.count === 0) {
-    throw new DevSandboxError(`Dev sandbox "${input.sandboxId}" is no longer active.`);
-  }
+  const claimed = await claimSandboxOperation(
+    deps,
+    scope,
+    input.sandboxId,
+    DEV_TEMPLATE_SAVE_CLAIM_MS,
+  );
+  const { ref, row, runningSince, previousStretch, startedNewStretch } = claimed;
 
   const newProviderRef = generateTemplateProviderRef();
+  const newTemplateTarget = {
+    kind: ref.kind,
+    templateRef: newProviderRef,
+    ownConnection: ref.ownConnection,
+    connectionUserId: ref.connectionUserId,
+  };
   const defaultSize = input.defaultSize ?? "small";
-  let snapshotCreated = false;
-  try {
-    await deps.sandbox.saveDevTemplate(ref, newProviderRef, context);
-    snapshotCreated = true;
-  } finally {
-    await bestEffort(
-      "dev-sandbox.release_save_operation",
-      deps.prisma.devSandbox.updateMany({
-        where: { id: sandbox.id, activeOperations: { gt: 0 } },
-        data: { activeOperations: { decrement: 1 }, lastUsedAt: new Date() },
-      }),
-    );
-  }
 
   let replacedTarget: {
     kind: string;
@@ -657,20 +726,93 @@ export async function saveDevSandboxTemplate(
   } | null = null;
 
   try {
+    if (previousStretch) {
+      await recordComputerRunEnd(
+        deps.prisma,
+        { id: row.id, runningSince: previousStretch.startedAt },
+        "idle",
+        previousStretch.endedAt,
+      );
+    }
+    await assertAllowanceAvailable(deps, scope.spaceId, ref, ref.size);
+
+    const existingTemplate = await deps.prisma.devSandboxTemplate.findUnique({
+      where: { spaceId_name: { spaceId: scope.spaceId, name: slug } },
+    });
+    if (existingTemplate) {
+      if (!input.replace) {
+        throw new DevSandboxError(
+          `Template "${slug}" already exists in this Space. Pass replace: true to update it.`,
+        );
+      }
+      if (existingTemplate.createdByBotId !== scope.botId) {
+        throw new DevSandboxError(
+          `Template "${slug}" is not owned by this bot and cannot be replaced by it.`,
+        );
+      }
+      if (!sameConnection(existingTemplate, ref)) {
+        throw new DevSandboxError(
+          `Template "${slug}" belongs to a different computer provider connection and cannot be replaced here.`,
+        );
+      }
+    }
+
+    if (startedNewStretch) {
+      await recordComputerRunStart(
+        deps.prisma,
+        {
+          id: row.id,
+          spaceId: scope.spaceId,
+          userId: row.userId,
+          kind: row.kind,
+          providerRef: ref.providerRef,
+          runningSize: ref.size,
+          runningSizeSince: runningSince,
+          ownConnection: row.ownConnection,
+        },
+        runningSince,
+      );
+    }
+
+    // Queue durable cleanup for the candidate snapshot before asking the provider to build it,
+    // so an interrupted save or worker crash never leaves an orphaned snapshot behind.
+    await deps.jobs.enqueue(
+      devSandboxTemplateDeleteJob(
+        newTemplateTarget,
+        new Date(Date.now() + DEV_TEMPLATE_SAVE_CLAIM_MS),
+      ),
+    );
+
+    await deps.sandbox.saveDevTemplate(ref, newProviderRef, context);
+
     replacedTarget = await withTransactionRetry(() =>
       deps.prisma.$transaction(async (tx) => {
-        const current = await tx.devSandboxTemplate.findUnique({
-          where: { spaceId_name: { spaceId: scope.spaceId, name: slug } },
-        });
+        const locked = await tx.$queryRaw<
+          Array<{
+            id: string;
+            createdByBotId: string | null;
+            description: string | null;
+            kind: string;
+            providerRef: string;
+            ownConnection: boolean;
+            connectionUserId: string | null;
+          }>
+        >`
+          SELECT id, "createdByBotId", description, kind, "providerRef",
+                 "ownConnection", "connectionUserId"
+          FROM "dev_sandbox_templates"
+          WHERE "spaceId" = ${scope.spaceId} AND name = ${slug}
+          FOR UPDATE`;
+        const current = locked[0];
         if (current) {
           if (!input.replace) {
             throw new DevSandboxError(
               `Template "${slug}" already exists in this Space. Pass replace: true to update it.`,
             );
           }
-          if (current.createdByBotId && current.createdByBotId !== scope.botId) {
+          if (current.createdByBotId !== scope.botId) {
             throw new DevSandboxError(
-              `Template "${slug}" was created by another bot and cannot be replaced by this bot.`,
+              `Template "${slug}" is not owned by this bot and cannot be replaced by it.`,
             );
           }
           if (!sameConnection(current, ref)) {
@@ -694,6 +836,7 @@ export async function saveDevSandboxTemplate(
             ownConnection: current.ownConnection,
             connectionUserId: current.connectionUserId,
           };
+          await deps.jobs.cancelIn(tx, devSandboxTemplateDeleteJobKey(ref.kind, newProviderRef));
           await deps.jobs.enqueueIn(tx, devSandboxTemplateDeleteJob(oldTarget));
           return oldTarget;
         }
@@ -711,24 +854,12 @@ export async function saveDevSandboxTemplate(
             defaultSize,
           },
         });
+        await deps.jobs.cancelIn(tx, devSandboxTemplateDeleteJobKey(ref.kind, newProviderRef));
         return null;
       }),
     );
-  } catch (error) {
-    if (snapshotCreated) {
-      await bestEffort(
-        "dev-sandbox.queue_orphan_template_delete",
-        deps.jobs.enqueue(
-          devSandboxTemplateDeleteJob({
-            kind: ref.kind,
-            templateRef: newProviderRef,
-            ownConnection: ref.ownConnection,
-            connectionUserId: ref.connectionUserId,
-          }),
-        ),
-      );
-    }
-    throw error;
+  } finally {
+    await releaseSandboxOperation(deps, row.id, runningSince);
   }
 
   if (replacedTarget && deps.sandbox.deleteDevTemplate) {
@@ -764,9 +895,9 @@ export async function deleteDevSandboxTemplate(
         where: { spaceId_name: { spaceId: scope.spaceId, name: slug } },
       });
       if (!template) return null;
-      if (template.createdByBotId && template.createdByBotId !== scope.botId) {
+      if (template.createdByBotId !== scope.botId) {
         throw new DevSandboxError(
-          `Template "${slug}" was created by another bot and cannot be deleted by this bot.`,
+          `Template "${slug}" is not owned by this bot and cannot be deleted by it.`,
         );
       }
       const deleteTarget = {
@@ -795,63 +926,6 @@ export async function deleteDevSandboxTemplate(
   }
 
   return { deleted: true, name: slug };
-}
-
-/**
- * Durably queues provider cleanup for all dev sandboxes and templates belonging to a Space
- * before the Space row is deleted (and cascades the DB rows).
- */
-export async function queueSpaceDevSandboxCleanup(
-  tx: Prisma.TransactionClient,
-  jobs: Pick<JobPublisher, "enqueueIn" | "cancelIn">,
-  spaceId: string,
-): Promise<void> {
-  const [sandboxes, templates] = await Promise.all([
-    tx.devSandbox?.findMany({
-      where: { spaceId, state: { not: "deleted" } },
-      select: {
-        id: true,
-        kind: true,
-        providerRef: true,
-        ownConnection: true,
-        connectionUserId: true,
-      },
-    }) ?? [],
-    tx.devSandboxTemplate?.findMany({
-      where: { spaceId },
-      select: {
-        kind: true,
-        providerRef: true,
-        ownConnection: true,
-        connectionUserId: true,
-      },
-    }) ?? [],
-  ]);
-  for (const sandbox of sandboxes) {
-    await jobs.cancelIn(tx, devSandboxCleanupJobKey(sandbox.id));
-    if (sandbox.providerRef) {
-      await jobs.enqueueIn(
-        tx,
-        devSandboxMachineDeleteJob({
-          kind: sandbox.kind,
-          providerRef: sandbox.providerRef,
-          ownConnection: sandbox.ownConnection,
-          connectionUserId: sandbox.connectionUserId,
-        }),
-      );
-    }
-  }
-  for (const template of templates) {
-    await jobs.enqueueIn(
-      tx,
-      devSandboxTemplateDeleteJob({
-        kind: template.kind,
-        templateRef: template.providerRef,
-        ownConnection: template.ownConnection,
-        connectionUserId: template.connectionUserId,
-      }),
-    );
-  }
 }
 
 /**

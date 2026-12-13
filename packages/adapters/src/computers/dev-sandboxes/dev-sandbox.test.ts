@@ -50,6 +50,7 @@ interface StoredSandbox {
   connectionUserId: string | null;
   state: string;
   activeOperations: number;
+  busyUntil: Date | null;
   runningSince: Date | null;
   lastUsedAt: Date;
   expiresAt: Date;
@@ -138,7 +139,25 @@ function createInMemoryHarness(opts?: { maxPlanSize?: "standard" | "large" | "xl
       if (sql.includes('FROM "dev_sandboxes"')) {
         const id = String(values[0]);
         const row = sandboxes.get(id);
-        return row ? [{ ...row }] : [];
+        if (!row) return [];
+        if (sql.includes('"spaceId" =')) {
+          const [, spaceId, botId, userId] = values as string[];
+          if (row.spaceId !== spaceId || row.botId !== botId || row.userId !== userId) return [];
+        }
+        if (sql.includes("state = 'active'") && row.state !== "active") return [];
+        if (
+          sql.includes("state IN ('provisioning', 'active')") &&
+          row.state !== "provisioning" &&
+          row.state !== "active"
+        ) {
+          return [];
+        }
+        return [{ ...row }];
+      }
+      if (sql.includes('FROM "dev_sandbox_templates"')) {
+        const [spaceId, name] = values as string[];
+        const found = [...templates.values()].find((t) => t.spaceId === spaceId && t.name === name);
+        return found ? [{ ...found }] : [];
       }
       return [{ id: values[0] }];
     }),
@@ -215,6 +234,7 @@ function createInMemoryHarness(opts?: { maxPlanSize?: "standard" | "large" | "xl
           connectionUserId: data.connectionUserId ?? null,
           state: data.state ?? "provisioning",
           activeOperations: data.activeOperations ?? 0,
+          busyUntil: data.busyUntil ?? null,
           runningSince: data.runningSince ?? null,
           lastUsedAt: data.lastUsedAt ?? now,
           expiresAt: data.expiresAt ?? now,
@@ -467,6 +487,18 @@ describe("dev sandbox service, templates, billing and cleanup", () => {
       deleteDevSandboxForBot(deps, botB, created.sandboxId, new AbortController().signal),
     ).rejects.toThrow(/not found/);
 
+    // Another member using the same bot cannot list, exec, or delete user-1's sandbox.
+    const sameBotOtherUser = { spaceId: "space-1", botId: "bot-a", userId: "user-2" };
+    expect((await listDevSandboxes(deps, sameBotOtherUser)).sandboxes).toHaveLength(0);
+    await expect(
+      execInDevSandbox(
+        deps,
+        sameBotOtherUser,
+        { sandboxId: created.sandboxId, command: "ls" },
+        adapterContext({ userId: "user-2" }),
+      ),
+    ).rejects.toThrow(/not found/);
+
     // Bot A saves a template.
     const saved = await saveDevSandboxTemplate(
       deps,
@@ -490,7 +522,7 @@ describe("dev sandbox service, templates, billing and cleanup", () => {
     // Bot B cannot replace or delete Bot A's template, but CAN boot a sandbox from it.
     await expect(
       deleteDevSandboxTemplate(deps, botB, "repo-dev", new AbortController().signal),
-    ).rejects.toThrow(/another bot/);
+    ).rejects.toThrow(/not owned by this bot/);
 
     const fromTpl = await createDevSandboxForBot(
       deps,
@@ -557,13 +589,15 @@ describe("dev sandbox service, templates, billing and cleanup", () => {
     const row = harness.sandboxes.get(created.sandboxId)!;
     row.expiresAt = new Date(Date.now() - 60_000);
     row.activeOperations = 1;
+    row.busyUntil = new Date(Date.now() + 60_000);
 
+    // Unexpired operation claim defers cleanup.
     await cleanupDevSandbox(deps, created.sandboxId);
     expect(harness.sandboxes.get(created.sandboxId)?.state).toBe("active");
     expect(sandbox.devSandboxes.has(row.providerRef!)).toBe(true);
 
-    // Once idle, cleanup deletes the machine and closes the ComputerRun.
-    row.activeOperations = 0;
+    // Once the claim expires (e.g. crashed worker), cleanup reaps the sandbox and closes the run.
+    row.busyUntil = new Date(Date.now() - 1_000);
     await cleanupDevSandbox(deps, created.sandboxId);
     expect(harness.sandboxes.get(created.sandboxId)?.state).toBe("deleted");
     expect(sandbox.devSandboxes.has(row.providerRef!)).toBe(false);

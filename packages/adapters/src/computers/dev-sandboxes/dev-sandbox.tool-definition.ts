@@ -1,6 +1,8 @@
 import type { ConnectorTool } from "@rakazo/adapter-kit";
+import { DevSandboxSizeSchema } from "@rakazo/contracts";
 
 export const DEV_SANDBOX_TOOL = "sandbox";
+const DEV_SANDBOX_SIZE_OPTIONS = [...DevSandboxSizeSchema.options];
 
 export const devSandboxToolDefinition: ConnectorTool = {
   name: DEV_SANDBOX_TOOL,
@@ -29,13 +31,13 @@ export const devSandboxToolDefinition: ConnectorTool = {
       },
       size: {
         type: "string",
-        enum: ["small", "standard", "large", "xlarge"],
+        enum: DEV_SANDBOX_SIZE_OPTIONS,
         description:
           "Machine size for `create` (defaults to the template's default size, or `small`). Only increase when a workload needs more CPU/RAM.",
       },
       default_size: {
         type: "string",
-        enum: ["small", "standard", "large", "xlarge"],
+        enum: DEV_SANDBOX_SIZE_OPTIONS,
         description:
           "Default machine size recorded on a template in `save_template` (defaults to `small`).",
       },
