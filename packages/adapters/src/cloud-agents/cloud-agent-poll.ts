@@ -17,6 +17,7 @@ import {
   withLease,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
+import { completionModelPin } from "../models/model-selection.js";
 import { wakeRun } from "../runs/wakeups/wake-run.js";
 import { cloudAgentWakePrompt } from "../runs/wakeups/wakes.prompt.js";
 import type { CloudAgentDeps } from "./cloud-agent-service.js";
@@ -369,6 +370,14 @@ async function finishPoll(
             status: "queued",
           },
         });
+        // compat-shim(after v0.28.0): old writers can advance the generation without
+        // recording its origin. Never borrow authority from an earlier reply.
+        const originId =
+          saved.generation === 0
+            ? message.runId
+            : saved.replyOriginGeneration === saved.generation
+              ? saved.replyOriginRunId
+              : null;
         const run = await tx.run.create({
           data: {
             spaceId: agent.spaceId,
@@ -378,14 +387,8 @@ async function finishPoll(
             taskId: task.id,
             status: "queued",
             trigger: "cloud_agent",
-            // compat-shim(after v0.28.0): old writers can advance the generation without
-            // recording its origin. Never borrow authority from an earlier reply.
-            delegatedFromRunId:
-              saved.generation === 0
-                ? message.runId
-                : saved.replyOriginGeneration === saved.generation
-                  ? saved.replyOriginRunId
-                  : null,
+            delegatedFromRunId: originId,
+            ...(await completionModelPin(tx, agent, originId)),
             clientNonce: `cloud-agent-wake-run:${agent.id}:${saved.generation}`,
           },
         });

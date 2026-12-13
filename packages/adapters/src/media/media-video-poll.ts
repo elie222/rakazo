@@ -5,6 +5,7 @@ import { mediaJobStatusSources } from "@rakazo/core";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import { chargeMedia } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
+import { completionModelPin } from "../models/model-selection.js";
 import { persistMessageInTransaction } from "../runs/assembly/run-messages.js";
 import { wakeRun } from "../runs/wakeups/wake-run.js";
 import { mediaVideoWakePrompt } from "../runs/wakeups/wakes.prompt.js";
@@ -345,6 +346,7 @@ async function queueWake(
       status: "queued",
       trigger: "media",
       delegatedFromRunId: run.id,
+      ...(await completionModelPin(tx, run, run.id)),
       clientNonce,
     },
   });

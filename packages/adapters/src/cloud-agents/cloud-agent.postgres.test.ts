@@ -467,6 +467,13 @@ describePostgres("cloud agent lifecycle and recovery (PostgreSQL + Cursor emulat
     await h.finish(id);
     const oldRun = (await h.state(id)).latestRunId!;
     const [firstWake] = await h.wakes();
+    const pin = {
+      modelPinned: true,
+      modelProvider: "regular",
+      modelId: "custom",
+      thinkingLevel: "high",
+    };
+    await asSystem(prisma).run.update({ where: { id: firstWake!.id }, data: pin });
     await runAsSystem("agent run tool call", () =>
       executeCloudAgentTool(h.deps, h.context, firstWake!, "cloud_agent_reply", {
         id,
@@ -483,7 +490,9 @@ describePostgres("cloud agent lifecycle and recovery (PostgreSQL + Cursor emulat
     h.wire.complete((await h.state(id)).remoteId!);
     await h.poll(id);
     expect(await h.wakes()).toEqual(
-      expect.arrayContaining([expect.objectContaining({ delegatedFromRunId: firstWake!.id })]),
+      expect.arrayContaining([
+        expect.objectContaining({ delegatedFromRunId: firstWake!.id, ...pin }),
+      ]),
     );
     expect(await h.wakes()).toHaveLength(2);
     expect(await h.state(id)).toMatchObject({

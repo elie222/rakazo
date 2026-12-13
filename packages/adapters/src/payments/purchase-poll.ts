@@ -3,6 +3,7 @@ import { PaymentWalletDisconnected, PaymentWalletRequestRejected } from "@rakazo
 import type { Purchase } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { releaseUnpaidPurchase } from "../billing/spending-gate.js";
+import { completionModelPin } from "../models/model-selection.js";
 import { wakeRun } from "../runs/wakeups/wake-run.js";
 import { purchaseWakePrompt } from "../runs/wakeups/wakes.prompt.js";
 import type { PurchaseDeps } from "./purchase-service.js";
@@ -162,6 +163,7 @@ async function settle(
         status: "queued",
         trigger: "purchase",
         delegatedFromRunId: effect?.runId ?? null,
+        ...(await completionModelPin(tx, purchase, effect?.runId ?? null)),
         clientNonce,
       },
     });

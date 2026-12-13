@@ -8,7 +8,7 @@ import {
   usableModelId,
 } from "@rakazo/contracts";
 import { MODEL_UNPRICED_FOR_CREDITS_ERROR } from "@rakazo/core";
-import type { PrismaClient, ValidatedCliConnection } from "@rakazo/db";
+import type { Prisma, PrismaClient, ValidatedCliConnection } from "@rakazo/db";
 import {
   chooseModelCredential,
   findModelCredential,
@@ -1296,6 +1296,25 @@ export function routineRunModelPin(routine: ModelChoice): {
     thinkingLevel: routine.thinkingLevel,
     modelPinned: true,
   };
+}
+
+/** Only an explicit choice survives a background job, never an attempted model or login. */
+export async function completionModelPin(
+  tx: Prisma.TransactionClient,
+  {
+    spaceId,
+    userId,
+    botId,
+    threadId,
+  }: { spaceId: string; userId: string; botId: string; threadId: string },
+  runId: string | null,
+) {
+  if (!runId) return {};
+  const origin = await tx.run.findFirst({
+    where: { id: runId, spaceId, userId, botId, threadId, modelPinned: true },
+    select: { modelProvider: true, modelId: true, thinkingLevel: true },
+  });
+  return origin ? routineRunModelPin(origin) : {};
 }
 
 /** Why a pinned model cannot run on the credential that was found for it. */
