@@ -204,3 +204,169 @@ export function defaultCollectionFields(
     { id: "notes", name: labels.notes, type: "text" },
   ];
 }
+
+export type CollectionFieldType = z.infer<typeof CollectionFieldTypeSchema>;
+type CollectionFieldOption = NonNullable<CollectionField["options"]>[number];
+
+/** Types a person can add from the field editor; a relation also needs a target list. */
+export const EDITABLE_COLLECTION_FIELD_TYPES = [
+  "text",
+  "number",
+  "select",
+  "multi_select",
+  "boolean",
+  "date",
+  "url",
+  "email",
+  "phone",
+] as const satisfies readonly CollectionFieldType[];
+
+const ID_MAX = 80;
+
+function slugId(label: string, fallback: string): string {
+  const slug = label
+    .normalize("NFKD")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "")
+    .slice(0, ID_MAX - 4);
+  return slug || fallback;
+}
+
+function uniqueId(base: string, taken: ReadonlySet<string>): string {
+  if (!taken.has(base)) return base;
+  for (let n = 2; ; n++) {
+    const id = `${base}_${n}`;
+    if (!taken.has(id)) return id;
+  }
+}
+
+/**
+ * An id for a new field, taken from its name and used by no field the list has had in this edit,
+ * so records' saved values never land under another field.
+ */
+export function newCollectionFieldId(name: string, takenIds: Iterable<string>): string {
+  return uniqueId(slugId(name, "field"), new Set(takenIds));
+}
+
+/**
+ * Select options from one label per line. An option keeps its id when its label stays, or when
+ * the line in its place was renamed, so records that chose it keep showing it.
+ */
+export function collectionOptionsFromLines(
+  text: string,
+  previous: readonly CollectionFieldOption[] = [],
+): CollectionFieldOption[] {
+  const labels: string[] = [];
+  const seenLabels = new Set<string>();
+  for (const line of text.split("\n")) {
+    const label = line.trim().slice(0, ID_MAX);
+    const key = label.toLocaleLowerCase();
+    if (!label || seenLabels.has(key)) continue;
+    seenLabels.add(key);
+    labels.push(label);
+  }
+  const byLabel = new Map(previous.map((option) => [option.label.toLocaleLowerCase(), option]));
+  const used = new Set<string>();
+  const taken = new Set(previous.map((option) => option.id));
+  return labels.slice(0, 50).map((label, index) => {
+    const same = byLabel.get(label.toLocaleLowerCase());
+    const inPlace = previous[index];
+    const kept =
+      same && !used.has(same.id)
+        ? same
+        : inPlace && !used.has(inPlace.id) && !seenLabels.has(inPlace.label.toLocaleLowerCase())
+          ? inPlace
+          : null;
+    const id = kept ? kept.id : uniqueId(slugId(label, "option"), taken);
+    used.add(id);
+    taken.add(id);
+    return { id, label, ...(kept?.color ? { color: kept.color } : {}) };
+  });
+}
+
+/** Views without references to fields that are gone, so a board or sort never points at nothing. */
+export function collectionViewsForFields(
+  views: readonly CollectionView[],
+  fields: readonly CollectionField[],
+): CollectionView[] {
+  const ids = new Set(fields.map((field) => field.id));
+  return views.map((view) => {
+    const { groupByFieldId, sortByFieldId, sortDirection, visibleFieldIds, ...rest } = view;
+    return {
+      ...rest,
+      ...(groupByFieldId && ids.has(groupByFieldId) ? { groupByFieldId } : {}),
+      ...(sortByFieldId && ids.has(sortByFieldId)
+        ? { sortByFieldId, ...(sortDirection ? { sortDirection } : {}) }
+        : {}),
+      ...(visibleFieldIds ? { visibleFieldIds: visibleFieldIds.filter((id) => ids.has(id)) } : {}),
+    };
+  });
+}
+
+/** Why an edited field list cannot be saved, or null when it can. */
+export function collectionFieldsProblem(
+  fields: readonly CollectionField[],
+): "empty" | "unnamed" | "duplicateName" | null {
+  if (!fields.length) return "empty";
+  if (fields.some((field) => !field.name.trim())) return "unnamed";
+  const names = new Set<string>();
+  for (const field of fields) {
+    const key = field.name.trim().toLocaleLowerCase();
+    if (names.has(key)) return "duplicateName";
+    names.add(key);
+  }
+  return null;
+}
+
+/** A field while a person edits it, with select options as one label per line. */
+export type CollectionFieldDraft = {
+  key: string;
+  field: CollectionField;
+  options: string;
+  added: boolean;
+};
+
+export const collectionFieldHasOptions = (type: CollectionFieldType) =>
+  type === "select" || type === "multi_select";
+
+export function collectionFieldDrafts(fields: readonly CollectionField[]): CollectionFieldDraft[] {
+  return fields.map((field) => ({
+    key: field.id,
+    field,
+    options: (field.options ?? []).map((option) => option.label).join("\n"),
+    added: false,
+  }));
+}
+
+/** The fields to save: new ones get ids no field of this list has had, option ids are kept. */
+export function collectionFieldsFromDrafts(
+  drafts: readonly CollectionFieldDraft[],
+  original: readonly CollectionField[],
+): CollectionField[] {
+  const taken = new Set(original.map((field) => field.id));
+  return drafts.map(({ field, options, added }) => {
+    const name = field.name.trim();
+    const id = added ? newCollectionFieldId(name, taken) : field.id;
+    taken.add(id);
+    const { options: previous, ...rest } = field;
+    return {
+      ...rest,
+      id,
+      name,
+      ...(collectionFieldHasOptions(field.type)
+        ? { options: collectionOptionsFromLines(options, previous) }
+        : {}),
+    };
+  });
+}
+
+/** Moves the draft at `index` one place up or down. */
+export function moveCollectionFieldDraft<T>(drafts: readonly T[], index: number, by: -1 | 1): T[] {
+  const next = [...drafts];
+  const target = index + by;
+  if (target < 0 || target >= next.length) return next;
+  const [draft] = next.splice(index, 1);
+  if (draft !== undefined) next.splice(target, 0, draft);
+  return next;
+}
