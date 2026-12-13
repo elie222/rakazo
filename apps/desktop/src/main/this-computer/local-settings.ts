@@ -9,7 +9,7 @@ export async function saveLocalComputerHost(
   target: { origin: string; token: string },
   computerHost: "docker" | "this-mac",
   request: typeof fetch,
-  options?: { newGrant?: boolean },
+  options?: HostSaveOptions,
 ): Promise<void> {
   const url = new URL(target.origin);
   if (
@@ -33,7 +33,21 @@ export async function saveLocalComputerHost(
 }
 
 type ComputerHost = "docker" | "this-mac";
-type HostSaveOptions = { newGrant?: boolean };
+export type HostSaveOptions = { newGrant?: boolean };
+
+/** Saves the host choice for the running app-managed instance, fresh-grant mark included. */
+export function createHostChoiceSaver(deps: {
+  target: () => Promise<{ origin: string; token: string } | null>;
+  matchesDesiredStack: () => Promise<boolean>;
+  request: typeof fetch;
+  unavailable: () => Error;
+}): (computerHost: ComputerHost, options?: HostSaveOptions) => Promise<void> {
+  return async (computerHost, options) => {
+    const target = await deps.target();
+    if (!target || !(await deps.matchesDesiredStack())) throw deps.unavailable();
+    await saveLocalComputerHost(target, computerHost, deps.request, options);
+  };
+}
 
 /**
  * Saves the local computer choice in the order chosen, so a grant still saving never overwrites a

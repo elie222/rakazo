@@ -4,6 +4,7 @@ import { appWindowTargets, desktop } from "../desktop-state.js";
 import { t } from "../i18n.js";
 import type { IpcCaller, IpcHandler } from "../ipc/ipc.js";
 import { sentFrom } from "../ipc/ipc.js";
+import type { HostSaveOptions } from "./local-settings.js";
 
 /** The trust boundary: only a click on Allow here lets bots use this computer. */
 async function confirmComputerAccess(detail: string) {
@@ -52,7 +53,7 @@ export function isManagedComputerRequest(event: IpcCaller): boolean {
 /** The `desktop.computer.requestAccess` handler: lets bots on the app-managed instance use this computer. */
 export function createComputerAccessHandler(deps: {
   isSwitching: () => boolean;
-  persistHostChoice: (options?: { newGrant?: boolean }) => Promise<void>;
+  persistHostChoice: (options?: HostSaveOptions) => Promise<void>;
   installApplicationMenu: () => void;
   prepareAccess: (valid: () => boolean) => Promise<void>;
 }): IpcHandler<"desktop.computer.requestAccess"> {

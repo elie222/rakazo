@@ -92,8 +92,8 @@ import { prepareHostComputer } from "./this-computer/host-computer.js";
 import type { ScreenPermissionApi } from "./this-computer/host-screen.js";
 import { desktopScreenFactory } from "./this-computer/host-screen.js";
 import {
+  createHostChoiceSaver,
   createLocalComputerChoice,
-  saveLocalComputerHost,
 } from "./this-computer/local-settings.js";
 import { prepareLocalSignup } from "./this-computer/local-signup.js";
 import {
@@ -193,25 +193,19 @@ const passkeyRpIds = associatedPasskeyRpIds({
 });
 // Routes WebAuthn to the system passkey sheet (iCloud Keychain and other providers).
 if (passkeyRpIds.length > 0) app.configureWebAuthn({ platformPasskeys: true });
-async function saveHostChoice(
-  computerHost: "docker" | "this-mac",
-  options?: { newGrant?: boolean },
-) {
-  const origin = new URL(desktop.localStack.webUrl()).origin;
-  const token = await readStackToken(stackDir(app.getPath("userData")));
-  if (!token || !(await desktop.localStack.matchesDesiredStack({ forComputerAccess: true })))
-    throw new Error(t("Local server is unavailable"));
-  await saveLocalComputerHost(
-    { origin, token },
-    computerHost,
-    (input, init) =>
-      net.fetch(input instanceof URL ? input.href : input, {
-        ...init,
-        bypassCustomProtocolHandlers: true,
-      }),
-    options,
-  );
-}
+const saveHostChoice = createHostChoiceSaver({
+  target: async () => {
+    const token = await readStackToken(stackDir(app.getPath("userData")));
+    return token ? { origin: new URL(desktop.localStack.webUrl()).origin, token } : null;
+  },
+  matchesDesiredStack: () => desktop.localStack.matchesDesiredStack({ forComputerAccess: true }),
+  request: (input, init) =>
+    net.fetch(input instanceof URL ? input.href : input, {
+      ...init,
+      bypassCustomProtocolHandlers: true,
+    }),
+  unavailable: () => new Error(t("Local server is unavailable")),
+});
 const localComputerChoice = createLocalComputerChoice({
   save: saveHostChoice,
   revoke: () => desktop.hostComputer?.revoke(),

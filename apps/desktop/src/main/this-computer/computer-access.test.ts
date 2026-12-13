@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { appWindowTargets, desktop } from "../desktop-state.js";
 import type { IpcCaller } from "../ipc/ipc.js";
 import { createComputerAccessHandler } from "./computer-access.js";
+import type { HostSaveOptions } from "./local-settings.js";
 
 const dialog = vi.hoisted(() => ({
   showMessageBox: vi.fn(async () => ({ response: 1 })),
@@ -43,7 +44,7 @@ function managedDesktop(enabledAtStart: boolean) {
   return { event: { sender: webContents, senderFrame: frame } as unknown as IpcCaller, host };
 }
 
-function accessHandler(persistHostChoice: (options?: { newGrant?: boolean }) => Promise<void>) {
+function accessHandler(persistHostChoice: (options?: HostSaveOptions) => Promise<void>) {
   return createComputerAccessHandler({
     isSwitching: () => false,
     persistHostChoice,
