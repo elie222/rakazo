@@ -22,6 +22,7 @@ export async function ensureMcpServer(
       healthToolCount: 4,
       healthCheckedAt: new Date(),
       verbatimResults: true,
+      persistResults: false,
     },
     update: {},
   });

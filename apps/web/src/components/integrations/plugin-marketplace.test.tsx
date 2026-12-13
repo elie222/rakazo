@@ -145,6 +145,7 @@ const server = {
   headerKeys: [],
   enabled: true,
   verbatimResults: false,
+  persistResults: false,
   oauthStatus: "none",
   oauthClientId: null,
   health: { status: "unknown", message: null, toolCount: null, checkedAt: null },

@@ -5,6 +5,7 @@ import { getLogger } from "@rakazo/logging";
 import { executeCloudAgentTool } from "../../cloud-agents/cloud-agent-service.js";
 import { connectApp } from "../../integrations/connect-app.js";
 import { withAllowedConnections } from "../../integrations/connection-context.js";
+import { collectLogIds } from "../../integrations/connector-log-ids.js";
 import {
   redactConnectorPayload,
   sanitizeConnectorError,
@@ -12,7 +13,6 @@ import {
 import { mcpAppViewArguments, mcpAppViewResult } from "../../mcp/mcp-app.js";
 import { addMcpServerFromTool, removeMcpServerFromTool } from "../../mcp/mcp-server-tool.js";
 import { serviceCallFromTool } from "../../payments/paid-service-tools.js";
-import { collectLogIds } from "../../providers/integration/composio/composio-connector.js";
 import { storeMcpAppHtml } from "../../storage/thread-artifacts.js";
 import { webFetchFromTool, webSearchFromTool } from "../../web/web-tools.js";
 import type { RunContext } from "../assembly/run-context.js";
@@ -27,7 +27,7 @@ import {
 import { modelCreditBillingEnabled } from "../turn/run-model.js";
 import type { ToolCall, ToolHandlers } from "./run-tool-gate.js";
 import { toolAskFor } from "./run-tool-questions.js";
-import { connectorFileReader } from "./run-tools-files.js";
+import { connectorFileReader, connectorFileWriter } from "./run-tools-files.js";
 
 export async function cloudAgentTool(ctx: RunContext, call: ToolCall) {
   const { deps, run, bot, context } = ctx;
@@ -58,6 +58,7 @@ export async function connectorTool(ctx: RunContext, call: ToolCall) {
         ...allowedContext,
         askPerson: toolAskFor(ctx),
         readComputerFile: connectorFileReader(ctx, call),
+        writeComputerFile: connectorFileWriter(ctx, call),
       },
     )) {
       if (event.type === "app") {
@@ -139,9 +140,14 @@ async function showConnectorApp(
         tool: (call.connectorCall.route?.toolName ?? call.name).slice(0, 200),
         // Secrets revealed earlier in the run stay out of the card, as they do from replies.
         toolArguments: mcpAppViewArguments(
-          redactConnectorPayload(call.args, ctx.secrets) as Record<string, unknown>,
+          redactConnectorPayload(app.view?.args ?? call.args, ctx.secrets) as Record<
+            string,
+            unknown
+          >,
         ),
-        toolResult: mcpAppViewResult(redactConnectorPayload(result, ctx.secrets)),
+        toolResult: mcpAppViewResult(
+          redactConnectorPayload(app.view ? app.view.result : result, ctx.secrets),
+        ),
         ...(app.csp.connectDomains || app.csp.resourceDomains ? { csp: app.csp } : {}),
         ...(app.prefersBorder !== undefined ? { prefersBorder: app.prefersBorder } : {}),
       },

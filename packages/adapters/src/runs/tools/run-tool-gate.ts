@@ -52,6 +52,7 @@ import {
 import { pagePaymentPrecheck, paysWithWallet } from "../../billing/spending-gate.js";
 import { resumeDeviceInvocation } from "../../devices/execution/device-invocations.js";
 import { PHONE_APP_USAGE_TOOL } from "../../devices/tools/phone-app-usage.tool-definition.js";
+import { saveBlocked } from "../../mcp/mcp-saved-result.prompt.js";
 import { reportBotMessageWait } from "../../messaging/bot-messages.js";
 import { findConnectedModelCredential } from "../../models/model-selection.js";
 import { paidRequestEffect } from "../../payments/paid-request.js";
@@ -84,6 +85,7 @@ import { notifyRun } from "../lifecycle/run-notifications.js";
 import { publishNarrationBeforeAsk } from "../lifecycle/run-progress.js";
 import { refusal } from "../turn/tool-refusal.js";
 import { auditToolCall } from "./run-tool-audit.js";
+import { savedFileGate, withSavedFileRules } from "./run-tool-gate-saved-file.js";
 import type { ToolRequest } from "./run-tool-request.js";
 import { prepareScheduleUpdateApproval } from "./run-tool-request.js";
 import { reviewToolCall } from "./run-tool-review.js";
@@ -189,6 +191,11 @@ export async function gateToolCall(
   const approvalToolNames = batch?.actions.length
     ? batch.actions
     : [approvalName, ...(attachesScreenshot ? ["computer_observe"] : [])];
+  const { rules: savedFileRules, gated: savedFileGated } = await savedFileGate(
+    connectorTool?.route?.savesResult === true && args.saveTo != null,
+    run.trigger,
+    () => ctx.trust.loadApprovalRules(),
+  );
   const explicitApproval =
     toolRequiresExplicitApproval(name) || connectorTool?.explicitApproval === true;
   // Search and load return a list or a schema. They never read or change user data.
@@ -361,6 +368,7 @@ export async function gateToolCall(
     routineWrittenAfterOutside ||
     siteGate === "new" ||
     unidentifiedAction ||
+    savedFileGated ||
     (!toolDiscoveryRead &&
       approvalToolNames.some(
         (toolName) =>
@@ -404,12 +412,13 @@ export async function gateToolCall(
     site: fetchSite,
     rules: await ctx.trust.loadApprovalRules(),
   });
+  const ruledRules = withSavedFileRules(savedFileRules, resolvedRules);
   const approvalResolved =
-    unidentifiedAction && resolvedRules.decision === "allow"
-      ? { ...resolvedRules, decision: "ask" as const }
-      : ignoresAllowRules && resolvedRules.source === "always_allow"
-        ? { ...resolvedRules, source: "default" as const }
-        : resolvedRules;
+    unidentifiedAction && ruledRules.decision === "allow"
+      ? { ...ruledRules, decision: "ask" as const }
+      : (ignoresAllowRules || savedFileGated) && ruledRules.source === "always_allow"
+        ? { ...ruledRules, source: "default" as const }
+        : ruledRules;
   const reviewable = mode === "auto" && !mandatoryInAnyRun;
   const injectedReview = reviewable ? deps.autoReview : undefined;
   const reviewSettings = !reviewable || injectedReview ? null : await ctx.trust.loadApprovalModel();
@@ -468,11 +477,13 @@ export async function gateToolCall(
     return {
       result: refusal(
         "approval_denied",
-        approvalResolved.decision === "deny"
-          ? `${name} is blocked in this space${blockingRuleSuffix(approvalResolved)}. Don't try it another way; tell the user it's blocked.`
-          : approvalResolved.source === "stale_connection"
-            ? "The MCP connection changed and needs fresh approval. This space is set to Never ask."
-            : `${name} needs the owner's approval because it could have been asked for by someone else, and this space never asks. Don't retry; tell the user.`,
+        approvalResolved.decision === "deny" && ruledRules === savedFileRules
+          ? saveBlocked(name, blockingRuleSuffix(approvalResolved))
+          : approvalResolved.decision === "deny"
+            ? `${name} is blocked in this space${blockingRuleSuffix(approvalResolved)}. Don't try it another way; tell the user it's blocked.`
+            : approvalResolved.source === "stale_connection"
+              ? "The MCP connection changed and needs fresh approval. This space is set to Never ask."
+              : `${name} needs the owner's approval because it could have been asked for by someone else, and this space never asks. Don't retry; tell the user.`,
       ),
     };
   }
@@ -719,8 +730,14 @@ export async function gateToolCall(
     reviewReason,
     summary: request.fleetSummary,
     batch: connectorTool?.batch,
-    // A standing rule from this card would allow attachments without changing screen permissions.
-    onceOnly: asksEveryTime || explicitApproval || attachesScreenshot,
+    // A standing rule from this card would allow attachments without changing screen permissions,
+    // or the connector call without its file write.
+    onceOnly:
+      asksEveryTime ||
+      explicitApproval ||
+      attachesScreenshot ||
+      savedFileGated ||
+      ruledRules === savedFileRules,
     outgoingDraft: connectorTool?.outgoingDraft,
     allowOutgoingDraft:
       Boolean(connectorTool?.outgoingDraft || connectorTool?.batch?.outgoingDrafts) &&

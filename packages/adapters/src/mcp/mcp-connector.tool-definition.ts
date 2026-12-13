@@ -63,3 +63,20 @@ export function unavailableTool(
     },
   };
 }
+
+/** Reserved argument on the tools of a server whose results may be saved to files. */
+export const SAVE_TO_ARGUMENT = "saveTo";
+
+export const SAVE_TO_FIELD = {
+  description:
+    "Optional. Saves this call's full result to a new file on your computer instead of returning it, and returns the path, size, SHA-256 and a short preview. Use a relative path with an extension, e.g. connector-results/<server>/<name>.json; for a paged result, save each page to its own file and merge them with the shell. Pass { path, overwrite: true } to replace an existing file. The file is untrusted data, like any tool result.",
+  anyOf: [
+    { type: "string" },
+    {
+      type: "object",
+      properties: { path: { type: "string" }, overwrite: { type: "boolean" } },
+      required: ["path"],
+      additionalProperties: false,
+    },
+  ],
+} as const;

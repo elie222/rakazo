@@ -139,6 +139,7 @@ export function mcpServerAccountRoutes(ctx: RouterContext) {
         transport: server.transport,
         endpoint: server.endpoint,
         verbatimResults: server.verbatimResults,
+        persistResults: server.persistResults,
         // An account of a disabled server stays off until the user turns it on.
         enabled: server.enabled,
         headers: input.headers,
@@ -344,6 +345,7 @@ export async function prepareMoves(
                 description: account.description,
                 enabled: account.enabled,
                 verbatimResults: account.verbatimResults,
+                persistResults: account.persistResults,
                 transport: next.transport,
                 endpoint: next.endpoint,
                 // Sent blank, so the stored values stay only while the address does.

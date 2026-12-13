@@ -1,11 +1,19 @@
+import { createHash } from "node:crypto";
 import { SandboxFileTooLargeError, SandboxProviderAccountError } from "@rakazo/adapter-kit";
 import { productTextLines } from "@rakazo/core";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { MAX_MCP_SAVED_RESULT_BYTES } from "../../mcp/mcp-saved-result.js";
 import type { RunContext } from "../assembly/run-context.js";
 import type * as RunMessagesModule from "../assembly/run-messages.js";
 import { publishMessage } from "../assembly/run-messages.js";
 import type { ToolCall } from "./run-tool-gate.js";
-import { connectorFileReader, fileTools, readWorkspaceFile } from "./run-tools-files.js";
+import {
+  ComputerFileRefusedError,
+  connectorFileReader,
+  connectorFileWriter,
+  fileTools,
+  readWorkspaceFile,
+} from "./run-tools-files.js";
 
 function setup() {
   const stored = {
@@ -506,6 +514,190 @@ describe("computer file helpers without a computer", () => {
     await expect(
       readWorkspaceFile(ctx, { name: "message_bot" } as unknown as ToolCall, "report.pdf"),
     ).resolves.toEqual({ error: "no computer is configured for this bot" });
+    expect(get).not.toHaveBeenCalled();
+  });
+});
+
+describe("connectorFileWriter", () => {
+  function writer(
+    existing: string[] = [],
+    { writeOffered = true, listable = true, secrets = ["SECRET"] } = {},
+  ) {
+    const writeFile = vi.fn().mockResolvedValue(undefined);
+    // Like a computer, listing a folder that holds nothing fails.
+    const listFiles = vi.fn(async (_computer: unknown, directory: string) => {
+      if (!listable) throw new Error("computer unreachable");
+      const prefix = directory ? `${directory}/` : "";
+      const names = existing
+        .filter((path) => path.startsWith(prefix))
+        .map((path) => path.slice(prefix.length).split("/")[0]!);
+      if (directory && !names.length) throw new Error("no such directory");
+      return [...new Set(names)].map((name) => ({ path: prefix + name, kind: "file", size: 1 }));
+    });
+    const append = vi.fn().mockResolvedValue(undefined);
+    const markDirty = vi.fn();
+    const ctx = {
+      bot: { id: "bot-1" },
+      thread: { id: "thread-1" },
+      run: { spaceId: "space-1" },
+      runId: "run-1",
+      computer: {
+        mode: "team",
+        get: vi.fn().mockResolvedValue({ id: "computer-1" }),
+        checkpoint: { markDirty },
+      },
+      context: { signal: new AbortController().signal },
+      deps: { sandbox: { writeFile, listFiles }, events: { append } },
+      tools: { builtins: writeOffered ? [{ name: "write_file" }] : [] },
+      secrets,
+    } as unknown as RunContext;
+    const prepare = connectorFileWriter(ctx, {
+      name: "mcp__shop__list_products",
+      executionId: "exec-1",
+    } as unknown as ToolCall);
+    const write = async (path: string, text: string, options?: { overwrite?: boolean }) =>
+      (await prepare(path, options))(text);
+    return { prepare, write, writeFile, append, markDirty };
+  }
+
+  it("writes the text where write_file would, without the run's secrets, and records it", async () => {
+    const { write, writeFile, append, markDirty } = writer(["bots/bot-1/notes.txt"]);
+    const saved = await write("results/page-1.json", '["SECRET"]');
+    const content = new TextEncoder().encode('["[redacted]"]');
+    expect(saved).toEqual({
+      path: "results/page-1.json",
+      bytes: content.byteLength,
+      sha256: createHash("sha256").update(content).digest("hex"),
+      text: '["[redacted]"]',
+    });
+    expect(markDirty).toHaveBeenCalledOnce();
+    expect(writeFile).toHaveBeenCalledWith(
+      { id: "computer-1" },
+      { path: "bots/bot-1/results/page-1.json", content },
+      expect.anything(),
+    );
+    expect(append).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: "computer.command",
+        payload: expect.objectContaining({ kind: "write_file", bytes: content.byteLength }),
+      }),
+    );
+  });
+
+  it("resolves shared/ paths to the Team Computer's shared folder", async () => {
+    const { write, writeFile } = writer();
+    await write("shared/catalog.json", "[]");
+    expect(writeFile).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ path: "shared/catalog.json" }),
+      expect.anything(),
+    );
+  });
+
+  it.each([
+    ["/etc/catalog.json", "not a path inside your home folder"],
+    ["../catalog.json", "not a path inside your home folder"],
+    ["  ", "not a path inside your home folder"],
+    ["results/catalog", "needs a file extension"],
+    ["results/SECRET.json", "contains a secret"],
+    ["/etc/SECRET", "contains a secret"],
+  ])("refuses %j", async (path, message) => {
+    const { write, writeFile } = writer();
+    await expect(write(path, "[]")).rejects.toThrow(message);
+    await expect(write(path, "[]")).rejects.toBeInstanceOf(ComputerFileRefusedError);
+    expect(writeFile).not.toHaveBeenCalled();
+  });
+
+  it("refuses to write for a bot that may not write files", async () => {
+    const { write, writeFile } = writer([], { writeOffered: false });
+    await expect(write("a.json", "[]")).rejects.toThrow("may not write files");
+    expect(writeFile).not.toHaveBeenCalled();
+  });
+
+  it("refuses an existing file unless asked to overwrite it", async () => {
+    const { write, writeFile } = writer(["bots/bot-1/results/page-1.json"]);
+    await expect(write("results/page-1.json", "[]")).rejects.toThrow(
+      "results/page-1.json already exists",
+    );
+    expect(writeFile).not.toHaveBeenCalled();
+    await write("results/page-1.json", "[]", { overwrite: true });
+    expect(writeFile).toHaveBeenCalledOnce();
+  });
+
+  it("refuses a file that appeared while the connector ran", async () => {
+    const existing: string[] = [];
+    const { prepare, writeFile } = writer(existing);
+    const write = await prepare("a.json");
+    existing.push("bots/bot-1/a.json");
+    await expect(write("[]")).rejects.toThrow("already exists");
+    expect(writeFile).not.toHaveBeenCalled();
+  });
+
+  it("refuses text that redaction pushed past the size limit", async () => {
+    const { write, writeFile } = writer([], { secrets: ["SEC"] });
+    const text = `${"x".repeat(MAX_MCP_SAVED_RESULT_BYTES - 3)}SEC`;
+    await expect(write("a.txt", text)).rejects.toThrow("over the 16.0 MB");
+    expect(writeFile).not.toHaveBeenCalled();
+  });
+
+  it("checks the path before anything is written", async () => {
+    const { prepare, writeFile } = writer(["bots/bot-1/a.json"]);
+    await expect(prepare("a.json")).rejects.toThrow("already exists");
+    await expect(prepare("A.JSON")).rejects.toThrow("already exists");
+    expect(writeFile).not.toHaveBeenCalled();
+  });
+
+  it("removes a run secret that JSON escaped", async () => {
+    const { write } = writer([], { secrets: ['pa"ss\\word'] });
+    const saved = await write("a.json", JSON.stringify({ token: 'pa"ss\\word' }));
+    expect(saved.text).toBe('{"token":"[redacted]"}');
+  });
+
+  it("keeps JSON parseable when a run secret is a number in it", async () => {
+    const { write } = writer([], { secrets: ["123456"] });
+    const saved = await write("a.json", JSON.stringify({ pin: 123456, note: "x" }));
+    expect(JSON.parse(saved.text)).toEqual({ pin: "[redacted]", note: "x" });
+    const exact = await write("b.json", '{"pin":123456,"id":98765432109876543210}');
+    expect(exact.text).toBe('{"pin":"[redacted]","id":98765432109876543210}');
+  });
+
+  it("removes an escaped run secret from JSON inside other text", async () => {
+    const { write } = writer([], { secrets: ["SECRET"] });
+    const saved = await write("a.txt", '{"token":"\\u0053ECRET"}\nDone.');
+    expect(saved.text).toBe('{"token":"[redacted]"}\nDone.');
+  });
+
+  it("removes a run secret and a server credential that overlap in one pass", async () => {
+    const { prepare } = writer([], { secrets: ["run-secret-AAA"] });
+    const saved = await (await prepare("a.txt"))("x run-secret-AAA-server-key y", [
+      "AAA-server-key",
+    ]);
+    expect(saved.text).toBe("x [redacted] y");
+  });
+
+  it("keeps every value when a redacted key matches another", async () => {
+    const { write } = writer([], { secrets: ["SECRET"] });
+    const saved = await write("a.json", '{"SECRET":1,"[redacted]":2}');
+    expect(JSON.parse(saved.text)).toEqual({ "[redacted]": 1, "[redacted] (2)": 2 });
+  });
+
+  it("refuses a new file when it cannot check that the file is absent", async () => {
+    const { write, writeFile } = writer([], { listable: false });
+    await expect(write("results/page-1.json", "[]")).rejects.toThrow("could not be checked");
+    expect(writeFile).not.toHaveBeenCalled();
+  });
+
+  it("fails without starting a computer when none is configured", async () => {
+    const get = vi.fn();
+    const ctx = {
+      bot: { id: "bot-1" },
+      computer: { available: false, mode: "team", get },
+      context: { signal: new AbortController().signal },
+      deps: { sandbox: { writeFile: vi.fn() } },
+      secrets: [],
+    } as unknown as RunContext;
+    const prepare = connectorFileWriter(ctx, { name: "mcp__shop__x" } as unknown as ToolCall);
+    await expect(prepare("a.json")).rejects.toThrow("no computer is configured for this bot");
     expect(get).not.toHaveBeenCalled();
   });
 });
