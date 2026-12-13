@@ -167,6 +167,14 @@ export function parseMcpOAuthAuthorizationParams(value: string): Record<string, 
   return params;
 }
 
+const McpDeviceFlowSchema = z.object({
+  authorizationEndpoint: z.url({ protocol: /^https$/ }),
+  tokenEndpoint: z.url({ protocol: /^https$/ }),
+  clientId: z.string().trim().min(1).max(200),
+  scope: z.string().trim().min(1).max(500).optional(),
+});
+export type McpDeviceFlow = z.infer<typeof McpDeviceFlowSchema>;
+
 /** A remote MCP service offered as a one-step source. */
 export const McpSourcePresetSchema = z.object({
   id: z.string(),
@@ -182,6 +190,8 @@ export const McpSourcePresetSchema = z.object({
   /** Endpoint filled in for the person to keep or change, when `url` is not fixed. */
   defaultUrl: z.string().url().optional(),
   urlPlaceholder: z.string().optional(),
+  /** Short non-obvious setup instruction shown in the connect form (e.g. OAuth permission choice). */
+  connectHint: z.string().optional(),
   /** The server signs the person in itself (OAuth), so no token is asked for. Otherwise
    * the preset connects with a bearer token. */
   signIn: z.boolean().optional(),
@@ -189,6 +199,8 @@ export const McpSourcePresetSchema = z.object({
   noAuth: z.boolean().optional(),
   featured: z.boolean().optional(),
   credentialHelpUrl: z.url({ protocol: /^https$/ }).optional(),
+  /** OAuth 2.0 Device Authorization Grant (RFC 8628) for servers without dynamic client registration. */
+  deviceFlow: McpDeviceFlowSchema.optional(),
 });
 export type McpSourcePreset = z.infer<typeof McpSourcePresetSchema>;
 

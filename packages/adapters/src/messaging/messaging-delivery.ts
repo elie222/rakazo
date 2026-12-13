@@ -193,23 +193,23 @@ export class MessagingDelivery extends MessagingOutboundQueue {
           if (lane) lanes.push(lane);
         }
       } else if (run.trigger === "bot_message" && !options.progress) {
-        // A delegated run answers its owner's 1:1 chat, and once it ends, the team-chat thread
-        // the delegation started in. Only a run in that conversation's own thread, by its bot,
+        // A delegated run answers its owner's 1:1 chat. A run in a team-chat conversation's own
+        // thread, by its bot, answers in the team-chat thread the delegation started in once it
+        // ends, and like team chat sends its 1:1 chat only a question it waits on. Only that run
         // runs with the shared chat's privacy: a continuation in the bot's private thread may
         // have read its owner's memory and stays in the app.
         // The chat app has no quiet message, so it gets what the app marks unread: a failure or
         // an answer to this bot's own request. Other bot-to-bot talk sends only a question the
         // run waits on the owner for.
+        const inTeamChat = run.thread.externalConversation?.botId === run.botId;
         const news =
-          run.status === "failed" ||
-          (await loadBotMessageContext(this.deps.prisma, run.sourceMessageId))?.repliesToRequest ===
-            true;
+          !inTeamChat &&
+          (run.status === "failed" ||
+            (await loadBotMessageContext(this.deps.prisma, run.sourceMessageId))
+              ?.repliesToRequest === true);
         const direct = await this.recordDirectRun(run, false, !news, true);
         if (direct) lanes.push(direct);
-        if (
-          (run.status === "completed" || run.status === "failed") &&
-          run.thread.externalConversation?.botId === run.botId
-        ) {
+        if ((run.status === "completed" || run.status === "failed") && inTeamChat) {
           const delegated = await this.recordDelegatedReply(run);
           if (delegated) lanes.push(delegated);
         }

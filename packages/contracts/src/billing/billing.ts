@@ -123,14 +123,6 @@ export const DEFAULT_MONTHLY_CREDIT_AMOUNT = MODEL_CREDIT_AMOUNTS[0];
 export const ModelCreditAmountSchema = z.union(
   MODEL_CREDIT_AMOUNTS.map((amount) => z.literal(amount)),
 );
-/**
- * What checkout and plan changes accept: the offered amounts, plus $30 that apps released before
- * it was retired still offer and preselect.
- */
-// compat-shim(after v0.25.0): drop 3000 once those apps are no longer supported.
-export const ModelCreditRequestAmountSchema = z.union(
-  [...MODEL_CREDIT_AMOUNTS, 3000].map((amount) => z.literal(amount)),
-);
 /** An amount a purchase or monthly plan may already carry, retired ones included. */
 export const HeldCreditAmountSchema = z.union(
   [...MODEL_CREDIT_AMOUNTS, ...RETIRED_MODEL_CREDIT_AMOUNTS].map((amount) => z.literal(amount)),

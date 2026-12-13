@@ -151,6 +151,7 @@ export function DeleteAccountForm({
                             errorCallbackURL: callbackURL(returnTo),
                           }),
                         [returnTo],
+                        { appSession: true },
                       );
                       if (result.error)
                         throw new Error(authErrorText(result.error, t`Could not continue`));
@@ -260,6 +261,7 @@ export function LinkSsoRow({
             errorCallbackURL: callbackURL(failed),
           }),
         [returnTo, failed],
+        { appSession: true },
       );
       if (result.error) setError(authErrorText(result.error, t`Could not continue`));
       else if (onSecurity) onSecurity(await fetchAccountSecurity());

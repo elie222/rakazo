@@ -108,4 +108,65 @@ describe("collection views", () => {
     );
     expect(host.textContent).toContain("Prepare launch");
   });
+
+  it("moves a record between columns on drag and drop", async () => {
+    const onMove = vi.fn();
+    const unassignedRecord: CollectionRecord = {
+      ...records[0]!,
+      id: "rec-2",
+      values: { title: "Unassigned deal" },
+    };
+
+    await act(async () =>
+      root.render(
+        <I18nProvider i18n={i18n}>
+          <CollectionBoardView
+            fields={fields}
+            records={[records[0]!, unassignedRecord]}
+            groupByFieldId="status"
+            onSelectRecord={vi.fn()}
+            onMoveRecord={onMove}
+          />
+        </I18nProvider>,
+      ),
+    );
+
+    const card = host.querySelector<HTMLButtonElement>(
+      "[data-testid='collection-board-card-rec-1']",
+    )!;
+    const columns = Array.from(host.querySelectorAll("section"));
+    const doneColumn = columns.find((col) => col.textContent?.includes("Done"))!;
+    const unassignedColumn = columns.find((col) => col.textContent?.includes("Unassigned"))!;
+
+    const store = new Map<string, string>();
+    const dataTransfer = {
+      effectAllowed: "none",
+      dropEffect: "none",
+      setData: (type: string, value: string) => store.set(type, value),
+      getData: (type: string) => store.get(type) ?? "",
+    };
+    const makeDragEvent = (type: string) => {
+      const event = new Event(type, { bubbles: true, cancelable: true });
+      Object.defineProperty(event, "dataTransfer", { value: dataTransfer });
+      return event;
+    };
+
+    await act(async () => {
+      card.dispatchEvent(makeDragEvent("dragstart"));
+    });
+    await act(async () => {
+      doneColumn.dispatchEvent(makeDragEvent("dragover"));
+      doneColumn.dispatchEvent(makeDragEvent("drop"));
+    });
+    expect(onMove).toHaveBeenCalledWith("rec-1", "status", "done");
+
+    await act(async () => {
+      card.dispatchEvent(makeDragEvent("dragstart"));
+    });
+    await act(async () => {
+      unassignedColumn.dispatchEvent(makeDragEvent("dragover"));
+      unassignedColumn.dispatchEvent(makeDragEvent("drop"));
+    });
+    expect(onMove).toHaveBeenCalledWith("rec-1", "status", null);
+  });
 });

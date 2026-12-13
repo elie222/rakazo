@@ -45,7 +45,12 @@ import { errorText } from "../query/user-error";
 import { callAutoLanguage, conversationModel } from "./call-language-preference.js";
 import { pickUp } from "./call-pickup.js";
 import { conversationalCall } from "./conversational-call.js";
-import { dictation, usesServerDictation } from "./dictation.js";
+import {
+  dictation as composerDictation,
+  callDictation as dictation,
+  recognitionLanguage,
+  usesServerDictation,
+} from "./dictation.js";
 import { speaker } from "./tts.js";
 
 /** `ringing` until the call picks up; the rest describe the conversation. */
@@ -60,6 +65,7 @@ export interface CallState {
   connectedAt: number | null;
   phase: CallPhase;
   muted: boolean;
+  microphoneError?: string;
   /** The call window is tucked away; the call keeps running. */
   minimized: boolean;
   transcriptOpen: boolean;
@@ -92,6 +98,8 @@ const callSends = createCallSendTracker();
 /** Bumped when the session ends: a hang-up still queued then would run signed out or as someone else. */
 let sessionEpoch = 0;
 let transcribe: boolean | undefined;
+let deviceVoice: SpeechSynthesisVoice | undefined;
+let deviceLanguage: string | undefined;
 /** How the microphone that is open, or last was, transcribes. */
 let autoLanguage = false;
 /** The caller's latest choice, taken up the next time the microphone opens. */
@@ -145,7 +153,7 @@ conversationModel.subscribe(() => {
 });
 
 callAutoLanguage.subscribe(() => {
-  if (live) return;
+  if (live || transcribe === false) return;
   chosenAutoLanguage = callAutoLanguage.get();
   // A turn the old choice could not open (no transcription for it) opens with the new one.
   if (state?.phase === "listening" && !micOpen && chosenAutoLanguage !== autoLanguage) {
@@ -186,6 +194,7 @@ export function startCall(call: {
   botColor?: string;
   botAvatarSet?: BotAvatarSet;
   transcribe?: boolean;
+  deviceVoice?: SpeechSynthesisVoice;
   autoLanguage?: boolean;
   /** The bot called and the user picked up: no ringing, and the bot speaks first. */
   answered?: { callId: string; opening: string };
@@ -194,6 +203,7 @@ export function startCall(call: {
 }): void {
   if (leaving) return;
   endCall();
+  if (composerDictation.state.status === "listening") composerDictation.stop("cancel");
   prepareCallAudio();
   callId = call.answered?.callId ?? newClientId();
   const startedCallId = callId;
@@ -206,7 +216,10 @@ export function startCall(call: {
     },
   });
   transcribe = call.transcribe;
-  autoLanguage = call.autoLanguage ?? callAutoLanguage.get();
+  deviceVoice = call.deviceVoice;
+  // A fallback playback voice can have a different region or script from the caller.
+  deviceLanguage = deviceVoice ? recognitionLanguage() : undefined;
+  autoLanguage = transcribe !== false && (call.autoLanguage ?? callAutoLanguage.get());
   chosenAutoLanguage = autoLanguage;
   spokenMemory.clear();
   replySpeech.clear();
@@ -298,7 +311,8 @@ export function startCall(call: {
     } else interim.clear();
     if (heard.error) {
       if (heard.status === "idle") micOpen = false;
-      set({ caption: heard.error });
+      if (heard.permissionDenied) set({ microphoneError: heard.error, muted: true });
+      else set({ caption: heard.error });
     }
   });
   watchThread(call.botId);
@@ -323,7 +337,7 @@ export function startCall(call: {
     });
     spokenMemory.remember(opening);
     openingPending = true;
-    void speaker.speak(opening, { botId: call.botId, callId }).catch(() => {
+    void speaker.speak(opening, { botId: call.botId, callId, deviceVoice }).catch(() => {
       if (callId !== ringingCallId) return;
       openingPending = false;
       void listen();
@@ -361,6 +375,8 @@ export function endCall(): void {
 function dropCall(): void {
   live?.close();
   live = undefined;
+  deviceVoice = undefined;
+  deviceLanguage = undefined;
   pickup?.abort();
   pickup = null;
   openingPending = false;
@@ -403,6 +419,7 @@ export function sessionChangedUnderPage(): boolean {
 /** The session is already gone: end the call without a hang-up the old user can no longer send. */
 function endCallSignedOut(): void {
   sessionEpoch += 1;
+  composerDictation.stop("cancel");
   dropCall();
 }
 
@@ -427,6 +444,7 @@ function reloadForNewSession(): void {
  */
 export async function endCallBeforeSignOut(): Promise<void> {
   leaving = true;
+  composerDictation.stop("cancel");
   endCall();
   await callSends.closesSettled();
   sessionEpoch += 1;
@@ -481,7 +499,7 @@ function publishSignedInUser(userId: string | null): void {
 export function toggleMute(): void {
   if (!state) return;
   const muted = !state.muted;
-  set({ muted });
+  set({ muted, microphoneError: undefined });
   if (live) {
     live.mute(muted);
     return;
@@ -493,8 +511,10 @@ export function toggleMute(): void {
     set({ heard: "" });
     return;
   }
-  if (state.phase === "listening") void listen();
-  else if (state.phase === "speaking") void openMic();
+  if (state.phase === "listening") {
+    set({ caption: "" });
+    void listen();
+  } else if (state.phase === "speaking") void openMic();
 }
 
 export function toggleTranscript(): void {
@@ -595,7 +615,7 @@ function speakFarewell(payload: Record<string, unknown>) {
   awaitingReply = false;
   set({ exchanges: [...state.exchanges, { role: "bot", text: farewell }], heard: "" });
   spokenMemory.remember(farewell);
-  const options = { botId: state.botId, messageId, callId };
+  const options = { botId: state.botId, messageId, callId, deviceVoice };
   void (afterReply ? speaker.queue(farewell, options) : speaker.speak(farewell, options));
 }
 
@@ -679,6 +699,7 @@ async function openMic() {
   try {
     await dictation.listen({
       mode: "endpoint",
+      deviceLanguage,
       callId,
       transcribe,
       ...(autoLanguage ? { autoLanguage } : {}),
@@ -870,7 +891,7 @@ function reactToThread() {
             ? t`Say yes or no, or answer in a sentence.`
             : "";
       const said = instruction ? (rest ? thenSay(rest, instruction) : instruction) : rest;
-      const options = { botId, messageId: lastBot.id, callId };
+      const options = { botId, messageId: lastBot.id, callId, deviceVoice };
       // The rest follows the sentences still playing; with nothing left, the turn ends once
       // they have played.
       if (!said) {
@@ -917,7 +938,12 @@ function speakAsWritten(runId: string | null, messages: readonly ThreadMessage[]
   spokenMemory.remember(sentences);
   // Until the reply lands as a message, the live message on screen is what is being read.
   void speaker
-    .queue(sentences, { botId: state.botId, messageId: progressMessageId({ runId }), callId })
+    .queue(sentences, {
+      botId: state.botId,
+      messageId: progressMessageId({ runId }),
+      callId,
+      deviceVoice,
+    })
     .then(() => {
       // A failed clip may have gone unheard: the finished reply is said whole instead.
       if (speaker.state.error) replySpeech.forget(runId);

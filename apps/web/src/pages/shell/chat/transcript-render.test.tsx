@@ -10,6 +10,7 @@ import { Transcript } from "./transcript";
 const messageRenders = vi.hoisted(() => new Map<string, number>());
 
 vi.mock("./message-view", async () => {
+  const { createPortal } = await import("react-dom");
   const { createElement, memo } = await import("react");
   return {
     MessageView: memo(function MessageView({
@@ -23,6 +24,8 @@ vi.mock("./message-view", async () => {
       return createElement("div", {
         "data-testid": `message-${message.id}`,
         "data-separate-answer": separateAnswers ? "linked" : undefined,
+        children:
+          message.id === "second" ? createPortal(<div data-testid="popup" />, document.body) : null,
       });
     }),
   };
@@ -61,7 +64,13 @@ function message(id: string, text: string): ThreadMessage {
   };
 }
 
-function Host({ messages }: { messages: ThreadMessage[] }) {
+function Host({
+  messages,
+  onReply,
+}: {
+  messages: ThreadMessage[];
+  onReply?: (message: ThreadMessage) => void;
+}) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const artifactTarget = useMemo(() => ({ botId: "bot" }), []);
   const none = useMemo(() => new Set<string>(), []);
@@ -97,7 +106,7 @@ function Host({ messages }: { messages: ThreadMessage[] }) {
       onLoadOlder={reply}
       onOpenBot={reply}
       onAnswer={answer}
-      onReply={reply}
+      onReply={onReply ?? reply}
       onMarkUnread={reply}
       onQuote={quote}
       onReact={react}
@@ -227,4 +236,61 @@ it("animates a reaction that lands while the chat is open, not the ones already 
   expect(motions()).toEqual(["still", "enter"]);
   act(() => root.render(<Host messages={[target]} />));
   expect(motions()).toEqual(["exit", "exit"]);
+});
+
+it("replies to the swiped message on release and leaves controls alone", () => {
+  const target = message("second", "Reply here");
+  const reply = vi.fn();
+  act(() =>
+    root.render(<Host messages={[message("pending:first", "Sending"), target]} onReply={reply} />),
+  );
+  const bubble = container.querySelector('[data-testid="message-second"]')!;
+  const button = document.createElement("button");
+  const audio = document.createElement("audio");
+  const video = document.createElement("video");
+  audio.controls = video.controls = true;
+  bubble.append(button, audio, video);
+  function touch(node: Element, type: string, pageX: number) {
+    const points = [{ pageX, pageY: 100 } as Touch];
+    return node.dispatchEvent(
+      new TouchEvent(type, {
+        cancelable: true,
+        bubbles: true,
+        touches: type === "touchend" ? [] : points,
+        changedTouches: points,
+      }),
+    );
+  }
+  for (const node of [
+    button,
+    audio,
+    video,
+    document.querySelector('[data-testid="popup"]')!,
+    container.querySelector('[data-testid="message-pending:first"]')!,
+  ]) {
+    touch(node, "touchstart", 100);
+    expect(touch(node, "touchend", 170)).toBe(true);
+  }
+  touch(bubble, "touchstart", 100);
+  touch(bubble, "touchmove", 170);
+  document.body.dispatchEvent(
+    new TouchEvent("touchstart", { bubbles: true, touches: [{}, {}] as Touch[] }),
+  );
+  touch(bubble, "touchend", 170);
+  touch(bubble, "touchstart", 100);
+  touch(bubble, "touchmove", 170);
+  expect(reply).not.toHaveBeenCalled();
+  touch(bubble, "touchend", 170);
+  expect(reply).toHaveBeenCalledExactlyOnceWith(target);
+  reply.mockClear();
+  button.dataset.messageAttachment = "";
+  const photo = document.createElement("img");
+  button.append(photo);
+  touch(photo, "touchstart", 100);
+  expect(touch(photo, "touchend", 100)).toBe(true);
+  expect(reply).not.toHaveBeenCalled();
+  touch(photo, "touchstart", 100);
+  touch(photo, "touchmove", 170);
+  expect(touch(photo, "touchend", 170)).toBe(false);
+  expect(reply).toHaveBeenCalledExactlyOnceWith(target);
 });

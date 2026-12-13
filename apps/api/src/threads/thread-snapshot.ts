@@ -9,7 +9,7 @@ import {
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import { botRunStatuses, isPrivateBot, memberComputerScopeKey, spaceIsShared } from "@rakazo/db";
 import { resolveComputerWork, toComputerStatus } from "../computers/computer-status.js";
-import { THREAD_MESSAGE_PAGE_SIZE } from "../routes/shared.js";
+import { THREAD_INITIAL_PAGE_SIZE } from "../routes/shared.js";
 import { loadMessagePage } from "./thread-message-pages.js";
 import { findRetryableReplySource } from "./thread-retry.js";
 import type { ThreadTarget } from "./thread-target.js";
@@ -27,20 +27,14 @@ export async function threadSnapshot(
   if (target.kind === "bot") {
     // A private bot's chat is the viewer's own, and so is the computer it works on.
     const privateBot = isPrivateBot(target.bot);
-    const viewedComputer = !privateBot
-      ? target.bot.computer
-      : viewerId
-        ? await deps.prisma.computer.findUnique({
-            where: { scopeKey: memberComputerScopeKey(target.botId, viewerId) },
-          })
-        : null;
-    const computerId = viewedComputer?.id;
+    const sharedComputer = privateBot ? null : target.bot.computer;
+    const sharedComputerId = sharedComputer?.id;
     const core = await deps.prisma.$transaction(
       async (tx) => {
         await tx.$queryRaw`SELECT id FROM threads WHERE id = ${target.threadId} FOR SHARE`;
-        const [messagePage, last, activeRuns, busyOrFailed, shared, computer, work] =
+        const [messagePage, last, activeRuns, newestTerminal, shared, computer, sharedWork] =
           await Promise.all([
-            loadMessagePage(tx, target.threadId, undefined, THREAD_MESSAGE_PAGE_SIZE),
+            loadMessagePage(tx, target.threadId, undefined, THREAD_INITIAL_PAGE_SIZE),
             tx.event.findFirst({
               where: { threadId: target.threadId },
               orderBy: { seq: "desc" },
@@ -70,45 +64,47 @@ export async function threadSnapshot(
               orderBy: [{ createdAt: "desc" }, { id: "desc" }],
               include: { routine: { select: { name: true } } },
             }),
+            // A failure only surfaces while it is still the newest terminal run, or a stale
+            // failure would reappear on every load. Reading the single newest terminal run
+            // handles both failure lookup and supersession in one query.
             tx.run.findFirst({
               where: {
                 botId: target.botId,
                 threadId: target.threadId,
                 // Background ticket work stays silent; waiting is handled above.
                 trigger: { notIn: [...BACKGROUND_RUN_TRIGGERS] },
-                status: { in: [...ACTIVE_RUN_STATUSES, "failed"] },
+                status: { in: ["failed", "completed", "cancelled"] },
               },
-              // The id tiebreak keeps ordering deterministic under equal
-              // timestamps, matching the supersession probe below.
               orderBy: [{ createdAt: "desc" }, { id: "desc" }],
             }),
             !privateBot && spaceIsShared(tx, target.bot.spaceId),
-            computerId ? tx.computer.findUnique({ where: { id: computerId } }) : null,
-            resolveComputerWork(tx, {
-              computer: viewedComputer,
-              botId: target.botId,
-              botName: target.bot.name,
-            }),
-          ]);
-        const run = pickPrimaryPrivateActiveRun(activeRuns) ?? busyOrFailed;
-        // A failure only surfaces while it is still the newest terminal run, or a stale
-        // failure would reappear on every load. Compare by ordering, not timestamps:
-        // equal createdAt values reverse under gt/gte.
-        const newestTerminal =
-          run?.status === "failed"
-            ? await tx.run.findFirst({
-                where: {
+            privateBot
+              ? viewerId
+                ? tx.computer.findUnique({
+                    where: { scopeKey: memberComputerScopeKey(target.botId, viewerId) },
+                  })
+                : null
+              : sharedComputerId
+                ? tx.computer.findUnique({ where: { id: sharedComputerId } })
+                : null,
+            !privateBot
+              ? resolveComputerWork(tx, {
+                  computer: sharedComputer,
                   botId: target.botId,
-                  threadId: target.threadId,
-                  // Background failures must not bury a user-visible failure.
-                  trigger: { notIn: [...BACKGROUND_RUN_TRIGGERS] },
-                  status: { in: ["failed", "completed", "cancelled"] },
-                },
-                orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-                select: { id: true },
-              })
-            : null;
-        const currentRun = run?.status === "failed" && newestTerminal?.id !== run.id ? null : run;
+                  botName: target.bot.name,
+                })
+              : null,
+          ]);
+        const work =
+          sharedWork ??
+          (await resolveComputerWork(tx, {
+            computer,
+            botId: target.botId,
+            botName: target.bot.name,
+          }));
+        const currentRun =
+          pickPrimaryPrivateActiveRun(activeRuns) ??
+          (newestTerminal?.status === "failed" ? newestTerminal : null);
         const liveRuns = activeRuns.filter((run) => run.trigger !== "bot_message");
         const liveEvents =
           liveRuns.length > 0
@@ -159,7 +155,7 @@ export async function threadSnapshot(
     async (tx) => {
       await tx.$queryRaw`SELECT id FROM threads WHERE id = ${target.threadId} FOR SHARE`;
       const [messagePage, last, activeRuns, recentTerminals, memberStatuses] = await Promise.all([
-        loadMessagePage(tx, target.threadId, undefined, THREAD_MESSAGE_PAGE_SIZE),
+        loadMessagePage(tx, target.threadId, undefined, THREAD_INITIAL_PAGE_SIZE),
         tx.event.findFirst({
           where: { threadId: target.threadId },
           orderBy: { seq: "desc" },
@@ -303,7 +299,11 @@ function messagesWithLiveEvents(
   runs: NonNullable<Parameters<typeof projectMessages>[1]>,
 ) {
   const live = projectMessages(liveEvents, runs).filter((message) => {
-    if (message.blocks.some((block) => block.kind === "progress" || block.kind === "steps")) {
+    if (
+      message.blocks.some(
+        (block) => block.kind === "progress" || block.kind === "steps" || block.kind === "thinking",
+      )
+    ) {
       return true;
     }
     if (!message.id.startsWith("subagent:")) return false;

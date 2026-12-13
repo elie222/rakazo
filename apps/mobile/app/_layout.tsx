@@ -1,4 +1,3 @@
-import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import { useLingui } from "@lingui/react/macro";
 import type { LinkFavicons } from "@rakazo/chat-ui/native";
@@ -78,7 +77,7 @@ import { startIncomingCalls } from "../lib/calls/incoming-calls";
 import { loadComposerEnterToSendPreference } from "../lib/composer/composer-enter-to-send-preference";
 import { loadComposerModelPickerPreference } from "../lib/composer/composer-model-picker-preference";
 import { useDeviceRuntime } from "../lib/devices/device-runtime";
-import { bootstrapI18n, refreshDeviceDateFormat } from "../lib/i18n/i18n";
+import { bootstrapI18n, i18n, refreshDeviceDateFormat } from "../lib/i18n/i18n";
 import { clearLastBot } from "../lib/inbox/last-bot";
 import { clearSavedChats } from "../lib/inbox/saved-chats";
 import { ThreadDockHeightContext } from "../lib/layout/content-bottom-inset";
@@ -104,6 +103,7 @@ import { useNotificationResponses } from "../lib/notifications/open-notification
 import { invalidateWatchChat } from "../lib/notifications/watch-chat";
 import { startWorkActivities } from "../lib/notifications/work-activity";
 import { subscribeAppState } from "../lib/platform/app-foreground";
+import { analyticsAppVersion } from "../lib/platform/app-version";
 import { setMobileMonitoringScreen } from "../lib/platform/monitoring";
 import {
   completeMobileStartup,
@@ -116,7 +116,12 @@ import {
   subscribeRemoteImages,
 } from "../lib/preferences/remote-images-preference";
 import { loadResponseStreamingPreference } from "../lib/preferences/response-streaming";
-import { clearQueries, queryClient, resetRpcQueries } from "../lib/query/query";
+import {
+  clearQueries,
+  queryClient,
+  resetRpcQueries,
+  retryUnreachableQueries,
+} from "../lib/query/query";
 import { clearSavedReads, keepSavedReads } from "../lib/query/saved-reads";
 import {
   loadTrustedLinkSites,
@@ -132,12 +137,13 @@ configureForegroundNotifications();
 registerSessionDiskCache(clearSavedChats);
 registerSessionDiskCache(clearQueries);
 keepSavedReads(queryClient);
+retryUnreachableQueries();
 registerSessionDiskCache(clearSavedReads);
 subscribeAiConsentGranted(() => void resetRpcQueries("aiConsent/status"));
 registerSessionDiskCache((sameAccount) => {
   if (!sameAccount) return clearLastBot();
 });
-installClientUpdates();
+installClientUpdates(analyticsAppVersion());
 registerSessionDiskCache(() => void clearAppBadge());
 // Keep the splash up until the saved appearance applies, so the first frame isn't in the OS scheme.
 void SplashScreen.preventAutoHideAsync().catch(() => undefined);
@@ -711,7 +717,7 @@ function LayoutContent() {
                         name="calendar/index"
                         options={glassHeaderOptions(t`Calendar`)}
                       />
-                      <Stack.Screen name="board" options={glassHeaderOptions(t`Board`)} />
+                      <Stack.Screen name="board" options={glassHeaderOptions(t`Tasks`)} />
                       <Stack.Screen name="collections/index" options={glassHeaderOptions(t`CRM`)} />
                       <Stack.Screen name="computer" options={{ title: t`Computer` }} />
                       <Stack.Screen

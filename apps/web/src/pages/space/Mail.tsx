@@ -1,5 +1,6 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type {
+  Bot,
   MailFolderView,
   MailLabelDto,
   MailMailboxDto,
@@ -8,14 +9,22 @@ import type {
 import { MAIL_FOLDERS } from "@rakazo/contracts";
 import { followStream } from "@rakazo/core";
 import { writeSaved } from "@rakazo/core/query";
+import { bestEffort } from "@rakazo/logging/best-effort";
 import {
   Button,
+  buttonVariants,
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
   Empty,
+  EmptyContent,
   EmptyDescription,
   EmptyHeader,
   EmptyMedia,
   EmptyTitle,
   Field,
+  FieldGroup,
   FieldLabel,
   Input,
   ListSearchInput,
@@ -24,6 +33,7 @@ import {
   Spinner,
   ToggleGroup,
   ToggleGroupItem,
+  toast,
 } from "@rakazo/ui-web";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -43,12 +53,14 @@ import {
   Trash2,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { Link } from "react-router-dom";
+import { BotEmailAddressField } from "../../components/BotEmailAddressField";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { IconTooltip } from "../../components/IconTooltip";
 import { Notice } from "../../components/Notice";
 import { WindowChrome } from "../../components/WindowChrome";
 import { desktopBridge } from "../../lib/platform/desktop";
-import { useSave, useSpaceQueries } from "../../lib/query/query";
+import { useQueryUserId, useSave, useSpaceQueries } from "../../lib/query/query";
 import { spaceChanged } from "../../lib/query/space-changes";
 import { errorText } from "../../lib/query/user-error";
 import { useEventListener } from "../../lib/use-event-listener";
@@ -98,6 +110,7 @@ export function MailPage() {
   const [layoutMode, setLayoutMode] = useState<MailLayoutMode>(readStoredLayout);
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(readStoredSidebarCollapsed);
   const [composing, setComposing] = useState(false);
+  const [claimingMailbox, setClaimingMailbox] = useState(false);
   const [creatingLabel, setCreatingLabel] = useState(false);
   const [newLabelName, setNewLabelName] = useState("");
   const [deletingLabel, setDeletingLabel] = useState<MailLabelDto | null>(null);
@@ -126,8 +139,27 @@ export function MailPage() {
     });
   };
 
+  const userId = useQueryUserId();
   const mailboxesQuery = useQuery(queries.mail.mailboxes.queryOptions());
   const mailboxes = mailboxesQuery.data ?? [];
+  const noMailboxes = mailboxesQuery.isSuccess && mailboxes.length === 0;
+  const botsQuery = useQuery({
+    ...queries.bots.list.queryOptions(),
+    enabled: noMailboxes,
+  });
+  const emailAddressesQuery = useQuery({
+    ...queries.bots.emailAddresses.queryOptions(),
+    enabled: noMailboxes,
+  });
+  const activeBots = useMemo(
+    () => (botsQuery.data ?? []).filter((bot) => !bot.archivedAt),
+    [botsQuery.data],
+  );
+  const claimableBots = useMemo(
+    () => activeBots.filter((bot) => !bot.ownerId || (Boolean(userId) && bot.ownerId === userId)),
+    [activeBots, userId],
+  );
+  const emailDomain = emailAddressesQuery.data?.domain ?? null;
 
   const activeMailboxId = useMemo(() => {
     if (selectedMailboxId && mailboxes.some((m) => m.id === selectedMailboxId)) {
@@ -194,10 +226,30 @@ export function MailPage() {
     read?: boolean;
     archived?: boolean;
   };
+  // A conversation's read changes, the receipt sent on opening and the read toggle, go out one
+  // after another, so a slow one is never overtaken and undone by the next.
+  // `receiptThrough` marks the last one queued as an opening receipt up to that message.
+  const readsSending = useRef(
+    new Map<string, { settled: Promise<unknown>; receiptThrough?: string }>(),
+  );
+  const sendRead = <Sent,>(
+    threadId: string,
+    send: () => Promise<Sent>,
+    receiptThrough?: string,
+  ) => {
+    const sent = (readsSending.current.get(threadId)?.settled ?? Promise.resolve()).then(send);
+    const queued = { settled: Promise.allSettled([sent]), receiptThrough };
+    readsSending.current.set(threadId, queued);
+    void queued.settled.then(() => {
+      if (readsSending.current.get(threadId) === queued) readsSending.current.delete(threadId);
+    });
+    return sent;
+  };
   // Reading and archiving save apart, so an archive is not dropped while opening a conversation
   // still marks it read.
   const readSave = useSave({
-    save: (input: ThreadStateInput, client) => client.mail.setThreadState(input),
+    save: (input: ThreadStateInput, client) =>
+      sendRead(input.threadId, () => client.mail.setThreadState(input)),
     failed: t`Couldn't update conversation`,
     onSaved: () => invalidateMail(),
   });
@@ -246,17 +298,32 @@ export function MailPage() {
     onSaved: () => invalidateMail(),
   });
 
+  // Opening sends its read receipt apart from the read toggle, which drops a press while it
+  // saves, so opening the next conversation before this one is saved still marks that one read.
+  // One that fails leaves the conversation unread on screen, where the toggle can retry it.
+  const markOpenedRead = (summary: MailThreadSummaryDto) => {
+    // Picking it again before that receipt is answered asks for nothing new.
+    if (readsSending.current.get(summary.id)?.receiptThrough === summary.lastMessageId) return;
+    void bestEffort(
+      "Mark opened conversation read",
+      sendRead(
+        summary.id,
+        () =>
+          queries.mail.setThreadState.call({
+            mailboxId: summary.mailboxId,
+            threadId: summary.id,
+            throughMessageId: summary.lastMessageId,
+            read: true,
+          }),
+        summary.lastMessageId,
+      ).then(invalidateMail),
+    );
+  };
+
   const selectThread = (summary: MailThreadSummaryDto) => {
     setSelectedThreadId(summary.id);
     setSelectedThreadMailboxId(summary.mailboxId);
-    if (summary.unread) {
-      readSave.run({
-        mailboxId: summary.mailboxId,
-        threadId: summary.id,
-        throughMessageId: summary.lastMessageId,
-        read: true,
-      });
-    }
+    if (summary.unread) markOpenedRead(summary);
   };
 
   const selectFolder = (next: MailFolderView) => {
@@ -397,7 +464,7 @@ export function MailPage() {
         <aside className="hidden w-56 shrink-0 flex-col border-e border-border bg-sidebar md:flex">
           <div className="flex items-center justify-between gap-2 px-4 pt-4 pb-3">
             <div className="flex items-center gap-2">
-              {desktopBridge() && !rail ? <WindowChrome /> : null}
+              {desktopBridge() ? <WindowChrome besideRail={rail} /> : null}
               <SectionHeading variant="heading">
                 <Trans>Mail</Trans>
               </SectionHeading>
@@ -581,12 +648,25 @@ export function MailPage() {
               <EmptyTitle>
                 <Trans>No bot mailboxes yet</Trans>
               </EmptyTitle>
-              <EmptyDescription>
-                <Trans>
-                  Give a bot an email address in its settings to read and send mail here.
-                </Trans>
-              </EmptyDescription>
+              {emailAddressesQuery.isSuccess && emailAddressesQuery.data === null ? (
+                <EmptyDescription>
+                  <Trans>Bot email addresses aren't enabled on this server.</Trans>
+                </EmptyDescription>
+              ) : null}
             </EmptyHeader>
+            {emailDomain && claimableBots.length > 0 ? (
+              <EmptyContent>
+                <Button onClick={() => setClaimingMailbox(true)}>
+                  <Trans>Give a bot an email address</Trans>
+                </Button>
+              </EmptyContent>
+            ) : emailDomain && botsQuery.isSuccess && claimableBots.length === 0 ? (
+              <EmptyContent>
+                <Link to="/app/new" className={buttonVariants()}>
+                  <Trans>Create a bot</Trans>
+                </Link>
+              </EmptyContent>
+            ) : null}
           </Empty>
         </div>
       ) : (
@@ -603,6 +683,9 @@ export function MailPage() {
               }`}
             >
               <div className="flex items-center gap-2 border-b border-border px-3 py-2.5">
+                {desktopBridge() && sidebarCollapsed && rail ? (
+                  <WindowChrome besideRail className="max-md:hidden" />
+                ) : null}
                 <IconTooltip label={sidebarCollapsed ? t`Show sidebar ([)` : t`Hide sidebar ([)`}>
                   <Button
                     variant="ghost"
@@ -719,6 +802,8 @@ export function MailPage() {
                       read: item.unread,
                     });
                   }}
+                  archivePending={archiveSave.pending}
+                  readPending={readSave.pending}
                 />
               </div>
             </section>
@@ -748,6 +833,7 @@ export function MailPage() {
                   archivePending={archiveSave.pending}
                   readPending={readSave.pending}
                   labelsPending={threadLabelsSave.pending}
+                  besideRail={sidebarCollapsed && showDetailFullScreen && rail}
                   replyInputRef={replyInputRef}
                   onBack={() => setSelectedThreadId(null)}
                   onToggleArchive={(archived, throughMessageId) => {
@@ -798,6 +884,19 @@ export function MailPage() {
         />
       ) : null}
 
+      {emailDomain && claimableBots.length > 0 ? (
+        <ClaimBotEmailDialog
+          open={claimingMailbox}
+          onOpenChange={setClaimingMailbox}
+          bots={claimableBots}
+          domain={emailDomain}
+          onClaimed={(address) => {
+            toast.success(t`Claimed ${address}`);
+            setClaimingMailbox(false);
+          }}
+        />
+      ) : null}
+
       <ConfirmDialog
         open={Boolean(deletingLabel)}
         onCancel={() => setDeletingLabel(null)}
@@ -816,5 +915,62 @@ export function MailPage() {
         }}
       />
     </div>
+  );
+}
+
+function ClaimBotEmailDialog({
+  open,
+  onOpenChange,
+  bots,
+  domain,
+  onClaimed,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  bots: readonly Bot[];
+  domain: string;
+  onClaimed: (address: string) => void;
+}) {
+  const { t } = useLingui();
+  const [selectedBotId, setSelectedBotId] = useState<string>(() => bots[0]?.id ?? "");
+  const selectedBot = bots.find((bot) => bot.id === selectedBotId) ?? bots[0];
+  if (!selectedBot) return null;
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>
+            <Trans>Give a bot an email address</Trans>
+          </DialogTitle>
+        </DialogHeader>
+        <FieldGroup>
+          {bots.length > 1 ? (
+            <Field>
+              <FieldLabel>
+                <Trans>Bot</Trans>
+              </FieldLabel>
+              <OptionSelect
+                aria-label={t`Bot`}
+                value={selectedBot.id}
+                onValueChange={setSelectedBotId}
+                options={bots.map((bot) => ({ value: bot.id, label: bot.name }))}
+              />
+            </Field>
+          ) : null}
+          <Field>
+            <FieldLabel>
+              <Trans>Email address</Trans>
+            </FieldLabel>
+            <BotEmailAddressField
+              bot={{ id: selectedBot.id, name: selectedBot.name }}
+              domain={domain}
+              address={null}
+              onClaimed={onClaimed}
+            />
+          </Field>
+        </FieldGroup>
+      </DialogContent>
+    </Dialog>
   );
 }

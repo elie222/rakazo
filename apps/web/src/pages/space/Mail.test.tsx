@@ -7,15 +7,23 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
+import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 const api = vi.hoisted(() => ({
   notifications: { subscribe: vi.fn() },
+  bots: {
+    list: vi.fn(),
+    emailAddress: vi.fn(),
+    emailAddresses: vi.fn(),
+    claimEmailAddress: vi.fn(),
+  },
   mail: {
     mailboxes: vi.fn(),
     threads: vi.fn(),
     thread: vi.fn(),
     setThreadState: vi.fn(),
+    send: vi.fn(),
     labels: { list: vi.fn(), setOnThread: vi.fn() },
   },
 }));
@@ -107,6 +115,10 @@ beforeEach(() => {
   api.notifications.subscribe.mockReset().mockResolvedValue({
     [Symbol.asyncIterator]: () => ({ next: () => new Promise(() => {}) }),
   });
+  api.bots.list.mockReset().mockResolvedValue([]);
+  api.bots.emailAddress.mockReset().mockResolvedValue(null);
+  api.bots.emailAddresses.mockReset().mockResolvedValue(null);
+  api.bots.claimEmailAddress.mockReset().mockResolvedValue({ address: "helper@bots.test" });
   api.mail.mailboxes.mockReset().mockResolvedValue([
     {
       id: "mailbox-1",
@@ -125,25 +137,29 @@ beforeEach(() => {
     );
   api.mail.labels.setOnThread.mockReset();
   api.mail.setThreadState.mockReset().mockResolvedValue(undefined);
+  api.mail.send.mockReset().mockResolvedValue({});
 });
 afterEach(async () => {
   await act(async () => root.unmount());
   container.remove();
+  window.localStorage.clear();
   vi.unstubAllGlobals();
 });
 
-async function renderMail() {
+async function renderMail(waitForThreads = true) {
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
   await act(async () =>
     root.render(
-      <QueryClientProvider client={client}>
-        <MailPage />
-      </QueryClientProvider>,
+      <MemoryRouter>
+        <QueryClientProvider client={client}>
+          <MailPage />
+        </QueryClientProvider>
+      </MemoryRouter>,
     ),
   );
-  await onScreen(() => container.querySelector("li"));
+  if (waitForThreads) await onScreen(() => container.querySelector("li"));
 }
 
 /** Waits inside `act` until something is on screen. */
@@ -323,6 +339,134 @@ it("archives another conversation from the list while a read receipt is still sa
   expect(stateChangesSent()).toEqual(readThenArchived(second.id));
 });
 
+it("marks the next opened conversation read while the last one's read receipt is still saving", async () => {
+  api.mail.threads.mockResolvedValue({
+    threads: [
+      { ...first, unread: true },
+      { ...second, unread: true },
+    ],
+  });
+  stateChangesWaitFor(deferred<void>());
+  await renderMail();
+  await openConversation(first.subject);
+  await click(() => container.querySelector('button[aria-label="Back"]'));
+
+  await openConversation(second.subject);
+
+  expect(stateChangesSent()).toEqual([
+    expect.objectContaining({ threadId: first.id, read: true }),
+    expect.objectContaining({ threadId: second.id, read: true }),
+  ]);
+});
+
+it("sends Mark as unread only after the opened conversation's read receipt is answered", async () => {
+  const receipt = deferred<void>();
+  api.mail.threads.mockResolvedValue({ threads: [{ ...first, unread: true }, second] });
+  stateChangesWaitFor(receipt);
+  await renderMail();
+  await openConversation(first.subject);
+  api.mail.setThreadState.mockResolvedValue(undefined);
+
+  await click(() => container.querySelector('main button[aria-label="Mark as unread"]'));
+  await settle();
+  expect(stateChangesSent()).toHaveLength(1);
+
+  await act(async () => receipt.resolve());
+  await settle();
+  expect(stateChangesSent()).toEqual([
+    expect.objectContaining({ threadId: first.id, read: true }),
+    expect.objectContaining({ threadId: first.id, read: false }),
+  ]);
+});
+
+it("sends a reopened conversation's read receipt only after its Mark as unread is answered", async () => {
+  await renderMail();
+  api.mail.threads.mockResolvedValue({ threads: [{ ...first, unread: true }, second] });
+  await openConversation(first.subject);
+  const unreading = deferred<void>();
+  stateChangesWaitFor(unreading);
+  await click(() => container.querySelector('main button[aria-label="Mark as unread"]'));
+  await click(() => container.querySelector('button[aria-label="Back"]'));
+  await act(async () => void client.invalidateQueries());
+  await settle();
+
+  await openConversation(first.subject);
+  expect(stateChangesSent()).toHaveLength(1);
+
+  await act(async () => unreading.resolve());
+  await settle();
+  expect(stateChangesSent()).toEqual([
+    expect.objectContaining({ threadId: first.id, read: false }),
+    expect.objectContaining({ threadId: first.id, read: true }),
+  ]);
+});
+
+it("sends a read toggle on one conversation while another's read receipt is still saving", async () => {
+  api.mail.threads.mockResolvedValue({ threads: [{ ...first, unread: true }, second] });
+  stateChangesWaitFor(deferred<void>());
+  await renderMail();
+  await openConversation(first.subject);
+  await click(() => container.querySelector('button[aria-label="Back"]'));
+
+  await openConversation(second.subject);
+  await click(() => container.querySelector('main button[aria-label="Mark as unread"]'));
+
+  expect(stateChangesSent()).toEqual([
+    expect.objectContaining({ threadId: first.id, read: true }),
+    expect.objectContaining({ threadId: second.id, read: false }),
+  ]);
+});
+
+it("sends one read receipt when the open conversation is picked again before it is answered", async () => {
+  api.mail.threads.mockResolvedValue({ threads: [{ ...first, unread: true }, second] });
+  const receipt = deferred<void>();
+  stateChangesWaitFor(receipt);
+  await renderMail();
+  await click(() => container.querySelector('button[aria-label="Split view"]'));
+
+  await openConversation(first.subject);
+  await openConversation(first.subject);
+  await act(async () => receipt.resolve());
+  await settle();
+
+  expect(stateChangesSent()).toEqual([expect.objectContaining({ threadId: first.id, read: true })]);
+});
+
+it("marks a newer reply read when its open conversation is picked again", async () => {
+  api.mail.threads.mockResolvedValue({ threads: [{ ...first, unread: true }, second] });
+  const receipt = deferred<void>();
+  stateChangesWaitFor(receipt);
+  await renderMail();
+  await click(() => container.querySelector('button[aria-label="Split view"]'));
+  await openConversation(first.subject);
+
+  const replied = { ...first, unread: true, lastMessageId: "message-reply" };
+  api.mail.threads.mockResolvedValue({ threads: [replied, second] });
+  await act(async () => void client.invalidateQueries());
+  await settle();
+  await openConversation(first.subject);
+
+  await act(async () => receipt.resolve());
+  await settle();
+  expect(stateChangesSent()).toEqual([
+    expect.objectContaining({ threadId: first.id, throughMessageId: first.lastMessageId }),
+    expect.objectContaining({ threadId: first.id, throughMessageId: "message-reply" }),
+  ]);
+});
+
+it("holds the list's archive buttons while an archive saves, so a click in between is not dropped", async () => {
+  const saving = deferred<void>();
+  stateChangesWaitFor(saving);
+  await renderMail();
+
+  await click(() => rowButton(first.subject, "Archive"));
+  expect(rowButton(second.subject, "Archive")?.disabled).toBe(true);
+
+  await act(async () => saving.resolve());
+  await settle();
+  expect(rowButton(second.subject, "Archive")?.disabled).toBe(false);
+});
+
 it("stays on a conversation when e is pressed while its archive is still saving", async () => {
   stateChangesWaitFor(deferred<void>());
   await renderMail();
@@ -333,4 +477,58 @@ it("stays on a conversation when e is pressed while its archive is still saving"
 
   expect(api.mail.setThreadState).toHaveBeenCalledTimes(1);
   expect(container.querySelector('button[aria-label="Back"]')).not.toBeNull();
+});
+
+it("offers an inline email claim CTA when no bot mailboxes exist", async () => {
+  api.mail.mailboxes.mockResolvedValue([]);
+  api.bots.list.mockResolvedValue([{ id: "bot-1", name: "Helper", archivedAt: null }]);
+  api.bots.emailAddresses.mockResolvedValue({ domain: "bots.test", addresses: [] });
+
+  await renderMail(false);
+  const findCta = () =>
+    Array.from(container.querySelectorAll("button")).find(
+      (button) => button.textContent?.trim() === "Give a bot an email address",
+    ) ?? null;
+  await onScreen(findCta);
+  await click(findCta);
+
+  const findClaim = () =>
+    Array.from(document.body.querySelectorAll("button")).find(
+      (button) => button.textContent?.trim() === "Claim",
+    ) ?? null;
+  await onScreen(findClaim);
+  await click(findClaim);
+
+  expect(api.bots.claimEmailAddress).toHaveBeenCalledWith({ botId: "bot-1", name: "helper" });
+});
+
+it("sends to the address inside a pasted name and address", async () => {
+  await renderMail();
+  await click(() => container.querySelector('button[aria-label="Compose"]'));
+  await onScreen(() => document.body.querySelector('input[placeholder="name@example.com"]'));
+  const fill = (index: number, value: string) => {
+    const field = document.body.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(
+      '[role="dialog"] input, [role="dialog"] textarea',
+    )[index]!;
+    const proto = Object.getPrototypeOf(field) as object;
+    Object.getOwnPropertyDescriptor(proto, "value")!.set!.call(field, value);
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  act(() => {
+    fill(0, 'Jane Doe <jane@example.com>, "Smith, Bo" <bo@example.com>');
+    fill(1, "sam@example.com ana@example.com");
+    fill(2, "Plan");
+    fill(3, "Draft attached.");
+  });
+  await act(async () =>
+    document.body.querySelector<HTMLFormElement>('[role="dialog"] form')!.requestSubmit(),
+  );
+
+  expect(api.mail.send).toHaveBeenCalledWith({
+    mailboxId: "mailbox-1",
+    to: ["jane@example.com", "bo@example.com"],
+    cc: ["sam@example.com", "ana@example.com"],
+    subject: "Plan",
+    text: "Draft attached.",
+  });
 });

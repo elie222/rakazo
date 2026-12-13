@@ -1,8 +1,14 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { applyTranslations, findMismatches, listGaps, translationsOf } from "./catalog-gaps.ts";
+import {
+  applyTranslations,
+  catalogLocales,
+  findMismatches,
+  listGaps,
+  translationsOf,
+} from "./catalog-gaps.ts";
 
 const LOCALES = fileURLToPath(new URL("../../../packages/i18n/locales", import.meta.url));
 
@@ -97,7 +103,7 @@ describe("catalog gaps", () => {
   });
 
   it("writes every real translation back exactly as Lingui formats it", () => {
-    for (const locale of readdirSync(LOCALES)) {
+    for (const locale of catalogLocales(LOCALES)) {
       const catalog = readFileSync(join(LOCALES, locale, "messages.po"), "utf8");
       const blanked = catalog
         .split("\n\n")

@@ -5,6 +5,7 @@ export const TH_MESSAGES: Record<string, string> = {
   "Revoke Local Computer Access": "ยกเลิกการเข้าถึงคอมพิวเตอร์ในเครื่อง",
   "Change Rakazo Server…": "เปลี่ยนเซิร์ฟเวอร์ Rakazo…",
   "Switch Server": "สลับเซิร์ฟเวอร์",
+  "Open Server in New Window": "เปิดเซิร์ฟเวอร์ในหน้าต่างใหม่",
   "Add Server…": "เพิ่มเซิร์ฟเวอร์…",
   "Hide {name}": "ซ่อน {name}",
   "Hide Others": "ซ่อนอื่น ๆ",
@@ -176,6 +177,8 @@ export const TH_MESSAGES: Record<string, string> = {
     "บริการของ Rakazo ไม่เริ่มทำงาน ดูผลลัพธ์ด้านล่างแล้วลองอีกครั้ง",
   "The stack started but the web app did not answer. Retry, and check the output below.":
     "สแตกเริ่มทำงานแต่เว็บแอปไม่ตอบกลับ ลองอีกครั้งและดูผลลัพธ์ด้านล่าง",
+  "Check that the desktop stack’s .env file is readable and no larger than 4 MiB, then retry.":
+    "ตรวจสอบว่าไฟล์ .env ของสแตกในเครื่องสำหรับแอปเดสก์ท็อปอ่านได้และมีขนาดไม่เกิน 4 MiB แล้วลองอีกครั้ง",
   "Could not prepare the local stack. Retry.": "เตรียมสแตกในเครื่องไม่สำเร็จ ลองอีกครั้ง",
   "Could not stop the local stack. Check that Docker is running, then try again.":
     "หยุดสแตกในเครื่องไม่สำเร็จ ตรวจสอบว่า Docker ทำงานอยู่แล้วลองอีกครั้ง",

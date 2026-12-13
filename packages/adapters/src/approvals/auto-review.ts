@@ -192,7 +192,12 @@ export function isAutoReviewCheckerConfigured(input: {
   if (checker.provider === LOCAL_PROVIDER_ID) return localModelIds(env).length > 0;
 
   const decision = decisionModel(checker.provider, checker.model);
-  if (decision?.deploymentApiKey(env)) return true;
+  if (decision) {
+    return (
+      Boolean(decision.deploymentApiKey(env)) ||
+      Boolean(input.hasUserCredentialForProvider?.(checker.provider))
+    );
+  }
   const deployment = resolveDeploymentModel(env);
   if (checker.provider === deployment.provider && deployment.configured) return true;
   if (env.OPENROUTER_API_KEY?.trim() && checker.provider === "openrouter") return true;

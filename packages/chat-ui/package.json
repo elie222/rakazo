@@ -10,6 +10,7 @@
     "./model-discovery": "./src/use-compatible-model-discovery.ts",
     "./native": "./src/markdown.native.tsx",
     "./page-state": "./src/page-state.ts",
+    "./reply-swipe": "./src/reply-swipe.ts",
     "./web": "./src/markdown.web.tsx"
   },
   "scripts": {

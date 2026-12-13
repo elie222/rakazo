@@ -112,6 +112,7 @@ export function NativeInboxList<Item>({
   renderItem,
   isNativeRow,
   header,
+  headerKey,
   empty,
   footer,
   sideInsets,
@@ -165,8 +166,8 @@ export function NativeInboxList<Item>({
     return cached;
   };
   // Content around the rows (the activity strip, errors, the end of the list): hosted as is.
-  const hosted = (key: string, content: ReactNode) => (
-    <NativeListRowContext.Provider key={key} value={rowContext(key)}>
+  const hosted = (key: string, content: ReactNode, reactKey = key) => (
+    <NativeListRowContext.Provider key={reactKey} value={rowContext(key)}>
       <NativeRow>{content}</NativeRow>
     </NativeListRowContext.Provider>
   );
@@ -206,7 +207,9 @@ export function NativeInboxList<Item>({
       {/* Rows wait for the measured width: one laid out before it keeps its first size. */}
       {rowWidth === undefined ? null : (
         <>
-          {header ? hosted(HEADER_KEY, header) : null}
+          {header
+            ? hosted(HEADER_KEY, header, headerKey ? `${HEADER_KEY}:${headerKey}` : HEADER_KEY)
+            : null}
           {showEmpty ? hosted("empty", empty) : null}
           {data.map((item) => {
             const key = keyExtractor(item);

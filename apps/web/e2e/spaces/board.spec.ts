@@ -21,7 +21,7 @@ test(
     await createNamedBot(page, "Reviewer");
 
     await page.getByTestId("user-menu-trigger").click();
-    await expect(page.getByRole("button", { name: "Board", exact: true })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Tasks", exact: true })).toHaveCount(0);
     await page.getByRole("button", { name: "Settings", exact: true }).click();
     const settings = await openUserSettings(page, "labs");
     const boardLab = settings.getByTestId("lab-board-toggle");
@@ -35,11 +35,11 @@ test(
 
     const rail = page.getByTestId("app-rail");
     await expect(rail.getByRole("link", { name: "Chats" })).toHaveAttribute("aria-current", "page");
-    await rail.getByRole("link", { name: "Board" }).click();
+    await rail.getByRole("link", { name: "Tasks" }).click();
     await expect(page).toHaveURL(/\/app\/board$/);
-    await expect(rail.getByRole("link", { name: "Board" })).toHaveAttribute("aria-current", "page");
+    await expect(rail.getByRole("link", { name: "Tasks" })).toHaveAttribute("aria-current", "page");
     await expect(page.getByTestId("board-columns")).toBeVisible();
-    await expect(page.getByText("No tickets yet", { exact: true })).toBeVisible();
+    await expect(page.getByText("No tasks yet", { exact: true })).toBeVisible();
     const board = page.getByTestId("board-columns");
     expect(await board.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
     await expect(page.getByRole("heading", { name: "Won't do", exact: true })).toBeInViewport();
@@ -53,15 +53,15 @@ test(
       ),
     ).toBe(true);
     await page.setViewportSize({ width: 320, height: 900 });
-    await expect(page.getByRole("combobox", { name: "Board view" })).toBeInViewport({ ratio: 1 });
-    await expect(page.getByRole("button", { name: "New ticket", exact: true })).toBeInViewport({
+    await expect(page.getByRole("combobox", { name: "Tasks view" })).toBeInViewport({ ratio: 1 });
+    await expect(page.getByRole("button", { name: "New task", exact: true })).toBeInViewport({
       ratio: 1,
     });
     await page.setViewportSize({ width: 1440, height: 900 });
     await captureScreenshot(page, testInfo, "board-kanban-empty");
 
-    await page.getByRole("button", { name: "New ticket", exact: true }).click();
-    const dialog = page.getByRole("dialog", { name: "New ticket" });
+    await page.getByRole("button", { name: "New task", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "New task" });
     await dialog.getByLabel("Title").fill(title);
     await dialog.getByLabel("Description").fill(description);
     const owner = dialog.getByLabel("Owner");
@@ -112,7 +112,7 @@ test(
     await expect(card.getByText("High", { exact: true })).toBeVisible();
     await captureScreenshot(page, testInfo, "board-kanban");
 
-    await page.getByRole("combobox", { name: "Board view" }).click();
+    await page.getByRole("combobox", { name: "Tasks view" }).click();
     await page.getByRole("option", { name: "Table", exact: true }).click();
     await expect(page).toHaveURL(/\/app\/board\?view=table$/);
     const row = page.getByRole("row").filter({ hasText: title });
@@ -142,11 +142,11 @@ test("board hides finished work and can archive and restore a ticket", async ({
   await boardLab.click();
   await expect(boardLab).toBeEnabled();
   await settings.getByRole("button", { name: "Close user settings" }).click();
-  await page.getByTestId("app-rail").getByRole("link", { name: "Board" }).click();
+  await page.getByTestId("app-rail").getByRole("link", { name: "Tasks" }).click();
 
   const title = "Review daily intake";
-  await page.getByRole("button", { name: "New ticket", exact: true }).click();
-  const create = page.getByRole("dialog", { name: "New ticket" });
+  await page.getByRole("button", { name: "New task", exact: true }).click();
+  const create = page.getByRole("dialog", { name: "New task" });
   await create.getByLabel("Title").fill(title);
   await create.getByLabel("Owner").click();
   await page.getByRole("option", { name: "Planner", exact: true }).click();
@@ -166,23 +166,23 @@ test("board hides finished work and can archive and restore a ticket", async ({
   const done = board.getByRole("region", { name: "Done", exact: true });
   await expect(done.locator("[data-testid^='board-card-']")).toContainText(title);
   const row = page.getByRole("row").filter({ hasText: title });
-  const filter = page.getByRole("combobox", { name: "Filter tickets" });
+  const filter = page.getByRole("combobox", { name: "Filter tasks" });
   await filter.click();
-  await page.getByRole("option", { name: "Open tickets", exact: true }).click();
+  await page.getByRole("option", { name: "Open tasks", exact: true }).click();
   await expect(done).toHaveCount(0);
   await expect(board.getByRole("region", { name: "Won't do", exact: true })).toHaveCount(0);
   await expect(card).toHaveCount(0);
   await captureScreenshot(page, testInfo, "board-open-tickets");
 
   await filter.click();
-  await page.getByRole("option", { name: "All tickets", exact: true }).click();
+  await page.getByRole("option", { name: "All tasks", exact: true }).click();
   await expect(card).toBeVisible();
   const ref = "RAK-1";
   await expect(card).toContainText(ref);
   const actions = { name: `Actions for ${ref}` };
   await done.getByRole("button", actions).click();
   await captureScreenshot(page, testInfo, "board-archive-action");
-  await page.getByRole("menuitem", { name: "Archive ticket", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Archive task", exact: true }).click();
   await expect(card).toHaveCount(0);
 
   await filter.click();
@@ -190,11 +190,11 @@ test("board hides finished work and can archive and restore a ticket", async ({
   await expect(row).toContainText("Done");
   await row.getByRole("button", actions).click();
   await captureScreenshot(page, testInfo, "board-archived-tickets");
-  await page.getByRole("menuitem", { name: "Restore ticket", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Restore task", exact: true }).click();
   await expect(row).toHaveCount(0);
 
   await filter.click();
-  await page.getByRole("option", { name: "All tickets", exact: true }).click();
+  await page.getByRole("option", { name: "All tasks", exact: true }).click();
   await expect(done.locator("[data-testid^='board-card-']")).toContainText(title);
   await expect(card).toContainText(ref);
 });

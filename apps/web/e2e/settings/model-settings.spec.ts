@@ -5,6 +5,7 @@ import type { Route } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 import type { MediaModelsView, ModelCredential, ModelRoleSettings } from "@rakazo/contracts";
 import {
+  activeBotId,
   captureScreenshot,
   chooseOption,
   completeOnboarding,
@@ -378,18 +379,16 @@ test("connects, lists, and uses an OpenAI-compatible endpoint", async ({ page },
     await expect(main.getByTestId("model-role-row-1")).toContainText(LOCAL_MODEL_ID);
     const fallback = main.getByTestId("model-role-row-2");
     await expect(fallback).toContainText(SECOND_MODEL_ID);
-    await expect(fallback.getByText("Thinking: High", { exact: true })).toBeVisible();
-    await fallback.getByRole("button", { name: / options$/ }).click();
-    await page.keyboard.press("ArrowDown");
-    await expect(page.getByRole("menuitem", { name: "Thinking", exact: true })).toBeFocused();
-    await page.keyboard.press("ArrowRight");
+    const thinkingButton = fallback.getByRole("button", { name: /^Thinking: High \(/ });
+    await expect(thinkingButton).toHaveText("High");
+    await thinkingButton.click();
     const high = page.getByRole("menuitemradio", { name: "High", exact: true });
     await expect(high).toBeVisible();
     await expect(high).toBeChecked();
     await captureScreenshot(page, testInfo, "model-role-fallback-thinking");
 
     await page.getByRole("menuitemradio", { name: "Low", exact: true }).click();
-    await expect(fallback.getByText("Thinking: Low", { exact: true })).toBeVisible();
+    await expect(fallback.getByRole("button", { name: /^Thinking: Low \(/ })).toHaveText("Low");
     await expect
       .poll(async () => (await rpc<ModelRoleSettings>(page, "models/role", role)).backups)
       .toMatchObject([{ modelId: SECOND_MODEL_ID, thinkingLevel: "low" }]);
@@ -627,6 +626,32 @@ test("model funding connections", async ({ page }, testInfo) => {
     modelId: model.id,
     credentialId: "personal-example",
   });
+});
+
+test("Configured models shows a bot and the routine that inherits its model", async ({
+  page,
+}, testInfo) => {
+  await signup(page, `models-in-use-${Date.now()}@rakazo.test`, "password12", "Configured models");
+  await completeOnboarding(page);
+  const botId = activeBotId(page);
+  await rpc(page, "routines/create", {
+    botId,
+    name: "Morning digest",
+    prompt: "Summarize today",
+    crons: ["0 9 * * *"],
+    timezone: "UTC",
+    active: false,
+  });
+  await openUserSettings(page, "models");
+  const section = page.getByTestId("models-in-use");
+  await section.getByRole("button", { name: "Configured models" }).click();
+  const group = section.getByTestId(`models-in-use-bot-${botId}`);
+  const bot = group.getByRole("button", { name: "Change model for Chief" });
+  const routine = group.getByRole("button", { name: "Change model for Morning digest" });
+  await expect(bot).toContainText("Follows main model");
+  await expect(routine).toContainText("Follows bot");
+  await section.scrollIntoViewIfNeeded();
+  await captureScreenshot(page, testInfo, "models-in-use");
 });
 
 test("image and video models are chosen from the connections that make them", async ({

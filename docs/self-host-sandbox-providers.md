@@ -125,15 +125,17 @@ Resource ceilings, network isolation and shared folders for these computers are 
 
 ### Bot browser
 
-The published computer image uses Chromium. To use Google Chrome or Brave instead, build the image
-with `BROWSER=chrome` or `BROWSER=brave` and point Compose at it:
+The computer image picks its browser with the `BROWSER` build argument. The default, `auto`,
+installs Google Chrome on amd64 and Chromium on other platforms, because Google publishes Chrome
+for amd64 only. To choose one, build the image with `BROWSER=chromium`, `BROWSER=chrome` or
+`BROWSER=brave` and point Compose at it:
 
 ```bash
-docker build --build-arg BROWSER=chrome -t rakazo-computer-chrome infra/sandboxes/computer
+docker build --build-arg BROWSER=brave -t rakazo-computer-brave infra/sandboxes/computer
 ```
 
 ```env
-RAKAZO_COMPUTER_IMAGE=rakazo-computer-chrome
+RAKAZO_COMPUTER_IMAGE=rakazo-computer-brave
 RAKAZO_COMPUTER_IMAGE_TAG=latest
 ```
 
@@ -142,9 +144,11 @@ image is not on a registry, so start the stack with `bash install-images.sh --pu
 pulling the other images once. Brave's Rewards, Wallet, Leo, VPN and News are disabled by managed
 policy.
 
-`BROWSER=chrome` installs Google Chrome stable from Google's apt repository and checks Google's
-signing key by fingerprint. Google publishes Chrome for amd64 only, so the build fails on other
-platforms; build those with the default. Chrome identifies itself as Google Chrome and ships the
+Chrome is installed from Google's apt repository (stable channel), and Google's signing key is
+checked by fingerprint. `BROWSER=chrome` fails on platforms other than amd64; `auto` uses Chromium
+there. Chrome can sign in to a Google account at the browser level and sync. Debian's Chromium has
+no Google API keys, so a Chromium-only policy turns its browser sign-in off: signing in to Google
+on a page still works and survives a restart. Chrome identifies itself as Google Chrome and ships the
 Widevine module that some sites expect, where Debian's Chromium reports a plain Chromium brand and
 has no Widevine. Some payment and sign-in risk checks may count that profile against the device.
 

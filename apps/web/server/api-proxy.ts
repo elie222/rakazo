@@ -66,6 +66,13 @@ export function apiProxy(
       proxy.on("proxyReq", (proxyReq, req) => {
         proxyReq.setHeader("x-forwarded-for", appendForwardedFor(req));
       });
+      // Vite's proxy leaves the caller's response open when the API drops mid-stream, so a client
+      // following live updates would never learn to reconnect.
+      proxy.on("proxyRes", (proxyRes, _req, res) => {
+        proxyRes.once("close", () => {
+          if (!proxyRes.complete) res.destroy();
+        });
+      });
       if (upgrades) {
         proxy.on("proxyReqWs", (proxyReq, req) => {
           proxyReq.setHeader("x-forwarded-for", appendForwardedFor(req));

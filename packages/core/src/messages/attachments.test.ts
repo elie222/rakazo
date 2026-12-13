@@ -42,6 +42,19 @@ describe("attachment helpers", () => {
     ).toBe("[products: Kettle with lid: $32 (Shop West); Mug]");
   });
 
+  it("shows a handoff as its own words, with no ids for a bot to copy", () => {
+    expect(
+      blocksToAgentHistoryText([
+        {
+          kind: "handoff",
+          fromBotId: "bot_writer",
+          toBotId: "bot_critic",
+          text: "@Critic, review it.",
+        },
+      ]),
+    ).toBe("@Critic, review it.");
+  });
+
   it("keeps the stored feedback receipt in both history formats", () => {
     const receipt = {
       kind: "feedback_receipt",
@@ -255,6 +268,12 @@ describe("attachment helpers", () => {
       ),
     ).toBe("deck.pptx");
     expect(attachmentStoredName("script.py", "text/plain")).toBe("script.py");
+    const longDocx = attachmentStoredName("a".repeat(255), docx);
+    expect(longDocx.endsWith(".docx")).toBe(true);
+    expect(longDocx.length).toBeLessThanOrEqual(255);
+    const emojiDocx = attachmentStoredName(`${"a".repeat(249)}🙂`, docx);
+    expect(emojiDocx).toBe(`${"a".repeat(249)}.docx`);
+    expect(emojiDocx.length).toBeLessThanOrEqual(255);
   });
 
   it("keeps a CSV a CSV when Windows reports it as an Excel file", () => {
