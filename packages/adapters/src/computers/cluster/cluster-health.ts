@@ -24,7 +24,14 @@ export async function checkSandboxHost(deps: ComputerEgressDeps, host: SandboxHo
   const status = error ? "unavailable" : "healthy";
   const changed = await runAsSystem("record a sandbox host's health", () =>
     deps.prisma.sandboxHost.updateMany({
-      where: { id: host.id, status: { not: status } },
+      // Only if the host is still the one probed: a check that finishes after the operator
+      // re-registered it must not overwrite what the new address or token gives.
+      where: {
+        id: host.id,
+        status: { not: status },
+        supervisorUrl: host.supervisorUrl,
+        tokenCipher: host.tokenCipher,
+      },
       data: { status, statusAt: new Date(), lastError: error ?? null },
     }),
   );

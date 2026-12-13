@@ -492,13 +492,8 @@ const clusterApplyCommand: AdminCommand = {
                 JSON.stringify(current[0]!.destinations) === JSON.stringify(destinations) &&
                 current[0]!.dns === (agent.egress.dns ?? false);
               if (!same) {
-                for (const grant of current)
-                  await revokeComputerEgress(runtime, {
-                    computerId: computer.id,
-                    grantId: grant.id,
-                    actor: `${OPERATOR}:apply`,
-                    reason: "baseline replaced",
-                  });
+                // The new baseline is recorded first: a host that cannot be reached for the
+                // revocations below still gets it from upkeep once it answers.
                 if (destinations.length)
                   await allowComputerEgress(runtime, {
                     computerId: computer.id,
@@ -508,6 +503,14 @@ const clusterApplyCommand: AdminCommand = {
                     dns: agent.egress.dns,
                     actor: `${OPERATOR}:apply`,
                     reason: "fleet baseline",
+                    replaces: current[0]?.id,
+                  });
+                for (const grant of current)
+                  await revokeComputerEgress(runtime, {
+                    computerId: computer.id,
+                    grantId: grant.id,
+                    actor: `${OPERATOR}:apply`,
+                    reason: "baseline replaced",
                   });
               }
               applied.push({

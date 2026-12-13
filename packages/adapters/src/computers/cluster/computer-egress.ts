@@ -397,7 +397,8 @@ export async function observeComputerEgressIp(
   deps: ComputerEgressDeps,
   input: { computerId: string; echoUrl: string; actor: string },
 ) {
-  const url = new URL(input.echoUrl);
+  const url = URL.canParse(input.echoUrl) ? new URL(input.echoUrl) : undefined;
+  if (!url) throw new ClientError("BAD_REQUEST", "The echo URL is not a URL.");
   if (url.protocol !== "http:" && url.protocol !== "https:")
     throw new ClientError("BAD_REQUEST", "The echo URL must use http or https.");
   if (url.username || url.password || url.search)

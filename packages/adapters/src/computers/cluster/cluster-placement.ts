@@ -47,9 +47,11 @@ async function assertIdle(prisma: PrismaClient, botId: string, computer: Compute
 async function releaseMachine(deps: PlacementDeps, computer: Computer, hostDown: boolean) {
   // A computer imported from another deployment names a machine on hosts this one never had.
   if (!computer.providerRef || (computer.kind === CLUSTER_KIND && !computer.hostId)) return false;
+  // Removal must be confirmed: the reference is cleared next, and nothing would find it again.
   const destroying = deps.sandbox.destroy(
     toComputerRef(computer),
     clusterContext(computer, "computer.placement"),
+    { requireRemoval: true },
   );
   if (!hostDown) {
     await destroying;
@@ -76,7 +78,12 @@ export async function placeBot(
     // The claim a computer switch takes: no run starts on this bot and no other move runs until
     // this one is done. What the move acts on is read only once the claim is held.
     const claimed = await deps.prisma.bot.updateMany({
-      where: { id: bot.id, computerSwitching: false },
+      // As a computer switch does: not while a repair or update holds the computer.
+      where: {
+        id: bot.id,
+        computerSwitching: false,
+        OR: [{ computerId: null }, { computer: { maintenanceId: null } }],
+      },
       data: { computerSwitching: true },
     });
     if (claimed.count !== 1)
