@@ -23,6 +23,7 @@ const api = vi.hoisted(() => ({
     threads: vi.fn(),
     thread: vi.fn(),
     setThreadState: vi.fn(),
+    send: vi.fn(),
     labels: { list: vi.fn(), setOnThread: vi.fn() },
   },
 }));
@@ -136,6 +137,7 @@ beforeEach(() => {
     );
   api.mail.labels.setOnThread.mockReset();
   api.mail.setThreadState.mockReset().mockResolvedValue(undefined);
+  api.mail.send.mockReset().mockResolvedValue({});
 });
 afterEach(async () => {
   await act(async () => root.unmount());
@@ -369,4 +371,35 @@ it("offers an inline email claim CTA when no bot mailboxes exist", async () => {
   await click(findClaim);
 
   expect(api.bots.claimEmailAddress).toHaveBeenCalledWith({ botId: "bot-1", name: "helper" });
+});
+
+it("sends to the address inside a pasted name and address", async () => {
+  await renderMail();
+  await click(() => container.querySelector('button[aria-label="Compose"]'));
+  await onScreen(() => document.body.querySelector('input[placeholder="name@example.com"]'));
+  const fill = (index: number, value: string) => {
+    const field = document.body.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(
+      '[role="dialog"] input, [role="dialog"] textarea',
+    )[index]!;
+    const proto = Object.getPrototypeOf(field) as object;
+    Object.getOwnPropertyDescriptor(proto, "value")!.set!.call(field, value);
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  act(() => {
+    fill(0, 'Jane Doe <jane@example.com>, "Smith, Bo" <bo@example.com>');
+    fill(1, "sam@example.com ana@example.com");
+    fill(2, "Plan");
+    fill(3, "Draft attached.");
+  });
+  await act(async () =>
+    document.body.querySelector<HTMLFormElement>('[role="dialog"] form')!.requestSubmit(),
+  );
+
+  expect(api.mail.send).toHaveBeenCalledWith({
+    mailboxId: "mailbox-1",
+    to: ["jane@example.com", "bo@example.com"],
+    cc: ["sam@example.com", "ana@example.com"],
+    subject: "Plan",
+    text: "Draft attached.",
+  });
 });
