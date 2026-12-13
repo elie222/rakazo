@@ -1,7 +1,23 @@
 import { createHmac, randomUUID } from "node:crypto";
 import type { ProductAnalytics } from "@rakazo/adapter-kit";
-import { AnalyticsEvent, AnalyticsPersonProperties, AnalyticsVisitorId } from "@rakazo/contracts";
-import { getLogger } from "@rakazo/logging";
+import {
+  AnalyticsAppVersion,
+  AnalyticsEvent,
+  AnalyticsOS,
+  AnalyticsPersonProperties,
+  AnalyticsVisitorId,
+} from "@rakazo/contracts";
+import { getLogContext, getLogger } from "@rakazo/logging";
+
+function clientProperties() {
+  const context = getLogContext();
+  const os = AnalyticsOS.safeParse(context["client.os"]);
+  const version = AnalyticsAppVersion.safeParse(context["client.app_version"]);
+  return {
+    ...(os.success && { os: os.data }),
+    ...(version.success && { appVersion: version.data }),
+  };
+}
 
 /** Vendor configuration and translation stay here; no SDK ever reads the UI or request context. */
 export function createProductAnalytics(
@@ -92,6 +108,7 @@ export function createProductAnalytics(
           : randomUUID(),
         timestamp: (identity?.at ?? new Date()).toISOString(),
         properties: {
+          ...clientProperties(),
           ...properties,
           // PostHog reads an experiment's variant from `$feature/<key>`.
           ...Object.fromEntries(
@@ -140,7 +157,10 @@ function logAnalytics(): ProductAnalytics {
     capture(_userId, input, _identity, experiments) {
       const parsed = AnalyticsEvent.safeParse(input);
       if (parsed.success)
-        getLogger().info("analytics event", { "analytics.event": parsed.data, experiments });
+        getLogger().info("analytics event", {
+          "analytics.event": { ...clientProperties(), ...parsed.data },
+          experiments,
+        });
     },
     setPersonProperties(_userId, input) {
       const parsed = AnalyticsPersonProperties.safeParse(input);

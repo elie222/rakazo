@@ -84,6 +84,7 @@ describe("mobile client build", () => {
   it("names no build where expo-updates is off", () => {
     updates.isEnabled = false;
     expect(clientBuildHeaders()).toEqual({});
+    expect(clientBuildHeaders("1.2.3")).toEqual({ "x-rakazo-mobile-app": "ios/1.2.3" });
     updates.isEnabled = true;
     updates.createdAt = null;
     expect(mobileClientBuild()).toBeNull();

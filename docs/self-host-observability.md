@@ -190,12 +190,29 @@ two optional fields is sent as entered). Run events include the shared trigger e
 analytics does not read or classify error text. User identifiers are pseudonymized
 with the server-only secret. Aside from those email-redacted signup survey fields, no names,
 emails, prompts, responses, message text, DOM, URLs, search parameters, document
-contents, request metadata, or raw errors are exported. There is no browser or
+contents, raw request headers, or raw errors are exported. There is no browser or
 mobile analytics SDK, autocapture, session replay, or third-party script.
-Web, Electron, and mobile send only fixed screen/surface enums to the authenticated
-API; lifecycle events come from the shared backend. This works across clients
-without giving a collector access to their content. Local and self-hosted
-installations remain off until their backend is configured.
+
+### Client versions and desktop sign-in
+
+API request logs include `client.os` and `client.app_version` when available. Product
+events captured during that request inherit `os` and `appVersion`. Desktop uses the
+installed Rakazo version, mobile uses the store version plus the update suffix when
+available, and web uses the bundle build ID. The bundle ID is also logged separately
+as `client.build`. Background work and external browser callbacks may have no app
+version. Client-reported fields are for diagnostics only.
+
+For desktop browser sign-in, group `desktop.sso.event` by `desktop.sso.attempt` in the
+API logs. Each attempt gets a fresh random ID independent of the sign-in nonce.
+The same events go to the configured analytics provider under a pseudonym for that
+attempt, separate from account identities. Count attempts rather than people.
+
+- `desktop_sso_started` marks the start of a browser sign-in attempt.
+- `desktop_sso_callback_received` means the desktop sign-in page received a matching
+  result from the app, including a refusal or a failed code exchange.
+- `desktop_sso_completed` means the app reported success and the page is navigating.
+- `desktop_sso_timed_out` means the five-minute wait elapsed. A closed browser can
+  also cause this. Cancelling or replacing an attempt does not count as a timeout.
 
 Delivery is best effort: memory is bounded, requests time out, and shutdown flushes
 pending events. Analytics failure does not fail product operations. This is not a

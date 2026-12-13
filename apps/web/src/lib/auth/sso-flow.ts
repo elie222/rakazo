@@ -1,7 +1,8 @@
 import { t } from "@lingui/core/macro";
-import type { RakazoDesktop } from "@rakazo/contracts";
-import { DESKTOP_SSO_RETURN_URL } from "@rakazo/contracts";
+import type { DesktopSsoEvent, RakazoDesktop } from "@rakazo/contracts";
+import { DESKTOP_SSO_EVENT_PATH, DESKTOP_SSO_RETURN_URL } from "@rakazo/contracts";
 import { newClientId } from "@rakazo/core";
+import { CLIENT_BUILD_HEADERS } from "../platform/client-build";
 import { desktopBridge } from "../platform/desktop";
 
 type SsoResult = {
@@ -168,6 +169,22 @@ export async function runSsoFlow(
   }
 }
 
+async function reportSso(attempt: string, name: DesktopSsoEvent) {
+  try {
+    await window.fetch(DESKTOP_SSO_EVENT_PATH, {
+      method: "POST",
+      credentials: "omit",
+      referrerPolicy: "no-referrer",
+      redirect: "error",
+      keepalive: true,
+      headers: { ...CLIENT_BUILD_HEADERS, "content-type": "application/json" },
+      body: JSON.stringify({ attempt, name }),
+    });
+  } catch {
+    // Reporting must never block sign-in, including against a server without this route.
+  }
+}
+
 /**
  * The desktop app prepares the attempt and keeps the verifier that answers its challenge, so
  * this page cannot swap the one-time code the return carries. The app swaps it for the session
@@ -179,6 +196,8 @@ async function signInThroughBrowser(
   begin: Begin,
   callbacks: readonly URL[],
 ): Promise<SsoResult> {
+  const measurementId = newClientId();
+  void reportSso(measurementId, "desktop_sso_started");
   let timer: ReturnType<typeof setTimeout> | undefined;
   let cancelled = false;
   let rejectCancellation: (error: Error) => void = () => undefined;
@@ -192,7 +211,10 @@ async function signInThroughBrowser(
   cancelActiveAttempt?.();
   cancelActiveAttempt = cancel;
   const timeout = new Promise<never>((_resolve, reject) => {
-    timer = setTimeout(() => reject(new Error(t`Could not continue`)), SSO_TIMEOUT_MS);
+    timer = setTimeout(() => {
+      void reportSso(measurementId, "desktop_sso_timed_out");
+      reject(new Error(t`Could not continue`));
+    }, SSO_TIMEOUT_MS);
   });
   let nonce: string | undefined;
   let release: (() => void) | undefined;
@@ -237,6 +259,8 @@ async function signInThroughBrowser(
     const failure = await Promise.race([notOpened, cancellation, timeout]);
     if (failure !== null) return { data: null, error: failure };
     const page = await Promise.race([returned, cancellation, timeout]);
+    void reportSso(measurementId, "desktop_sso_callback_received");
+    if (!page.searchParams.has("error")) void reportSso(measurementId, "desktop_sso_completed");
     window.location.assign(page.href);
     return result;
   } catch (error) {
