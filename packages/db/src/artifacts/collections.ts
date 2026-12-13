@@ -18,6 +18,7 @@ import {
   CollectionRecordKeyKindSchema,
   CollectionRecordValuesSchema,
   CollectionViewSchema,
+  collectionViewsForFields,
   PageIconColorSchema,
 } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
@@ -379,7 +380,17 @@ export async function updateCollection(
   input: UpdateCollectionInput,
   events?: ThreadEvents,
 ): Promise<Collection> {
-  await requireVisibleCollection(prisma, actor, input.collectionId, { forWrite: true });
+  const existing = await requireVisibleCollection(prisma, actor, input.collectionId, {
+    forWrite: true,
+  });
+  // When fields change, views lose references to fields that are gone, whoever sent the change.
+  const views =
+    input.fields !== undefined
+      ? collectionViewsForFields(
+          input.views ?? readCollectionViews(existing.id, existing.views),
+          input.fields,
+        )
+      : input.views;
   const row = await prisma.collection.update({
     where: { id: input.collectionId },
     data: {
@@ -387,7 +398,7 @@ export async function updateCollection(
       ...(input.icon !== undefined ? { icon: input.icon } : {}),
       ...(input.iconColor !== undefined ? { iconColor: input.iconColor } : {}),
       ...(input.fields !== undefined ? { fields: toJsonInput(input.fields) } : {}),
-      ...(input.views !== undefined ? { views: toJsonInput(input.views) } : {}),
+      ...(views !== undefined ? { views: toJsonInput(views) } : {}),
     },
     include: {
       _count: {

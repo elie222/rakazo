@@ -18,6 +18,10 @@ const CollectionFieldTypeSchema = z.enum([
   "relation",
 ]);
 
+/** The most fields a list can have, and the most choices a choice field can have. */
+export const COLLECTION_FIELDS_MAX = 60;
+export const COLLECTION_FIELD_OPTIONS_MAX = 50;
+
 const CollectionFieldOptionSchema = z.object({
   id: z.string().trim().min(1).max(80),
   label: z.string().trim().min(1).max(80),
@@ -30,7 +34,7 @@ export const CollectionFieldSchema = z.object({
   type: CollectionFieldTypeSchema,
   required: z.boolean().optional(),
   primary: z.boolean().optional(),
-  options: z.array(CollectionFieldOptionSchema).max(50).optional(),
+  options: z.array(CollectionFieldOptionSchema).max(COLLECTION_FIELD_OPTIONS_MAX).optional(),
   targetCollectionId: Id.optional(),
 });
 export type CollectionField = z.infer<typeof CollectionFieldSchema>;
@@ -130,7 +134,7 @@ export const CreateCollectionInput = z.object({
   iconColor: PageIconColorSchema.nullable().optional(),
   kind: z.string().trim().min(1).max(60).nullable().optional(),
   memberOnly: z.boolean().optional(),
-  fields: z.array(CollectionFieldSchema).min(1).max(60),
+  fields: z.array(CollectionFieldSchema).min(1).max(COLLECTION_FIELDS_MAX),
   views: z.array(CollectionViewSchema).max(20).optional(),
 });
 export type CreateCollectionInput = z.infer<typeof CreateCollectionInput>;
@@ -140,7 +144,7 @@ export const UpdateCollectionInput = z.object({
   name: z.string().trim().min(1).max(COLLECTION_NAME_MAX_LENGTH).optional(),
   icon: z.string().trim().max(40).nullable().optional(),
   iconColor: PageIconColorSchema.nullable().optional(),
-  fields: z.array(CollectionFieldSchema).min(1).max(60).optional(),
+  fields: z.array(CollectionFieldSchema).min(1).max(COLLECTION_FIELDS_MAX).optional(),
   views: z.array(CollectionViewSchema).max(20).optional(),
 });
 export type UpdateCollectionInput = z.infer<typeof UpdateCollectionInput>;
@@ -222,6 +226,7 @@ export const EDITABLE_COLLECTION_FIELD_TYPES = [
 ] as const satisfies readonly CollectionFieldType[];
 
 const ID_MAX = 80;
+const SUFFIX_LENGTH = 4;
 
 function slugId(label: string, fallback: string): string {
   const slug = label
@@ -231,60 +236,33 @@ function slugId(label: string, fallback: string): string {
     .split(/[^a-z0-9]+/)
     .filter(Boolean)
     .join("_")
-    .slice(0, ID_MAX - 4);
+    .slice(0, ID_MAX - SUFFIX_LENGTH - 8);
   return (slug.endsWith("_") ? slug.slice(0, -1) : slug) || fallback;
 }
 
-function uniqueId(base: string, taken: ReadonlySet<string>): string {
-  if (!taken.has(base)) return base;
-  for (let n = 2; ; n++) {
-    const id = `${base}_${n}`;
+function randomSuffix(): string {
+  let suffix = "";
+  while (suffix.length < SUFFIX_LENGTH) suffix += Math.random().toString(36).slice(2);
+  return suffix.slice(0, SUFFIX_LENGTH);
+}
+
+/**
+ * An id for a new field or choice: its name plus a random suffix. Records keep the values of
+ * removed fields and choices, and the list no longer knows those ids, so a new one must not
+ * reuse them. The suffix also keeps an id from matching a built-in object property.
+ */
+export function newCollectionId(
+  label: string,
+  takenIds: Iterable<string>,
+  fallback: string,
+  suffix: () => string = randomSuffix,
+): string {
+  const taken = new Set(takenIds);
+  const base = slugId(label, fallback);
+  for (;;) {
+    const id = `${base}_${suffix()}`;
     if (!taken.has(id)) return id;
   }
-}
-
-/**
- * An id for a new field, taken from its name and used by no field the list has had in this edit,
- * so records' saved values never land under another field.
- */
-export function newCollectionFieldId(name: string, takenIds: Iterable<string>): string {
-  return uniqueId(slugId(name, "field"), new Set(takenIds));
-}
-
-/**
- * Select options from one label per line. An option keeps its id when its label stays, or when
- * the line in its place was renamed, so records that chose it keep showing it.
- */
-export function collectionOptionsFromLines(
-  text: string,
-  previous: readonly CollectionFieldOption[] = [],
-): CollectionFieldOption[] {
-  const labels: string[] = [];
-  const seenLabels = new Set<string>();
-  for (const line of text.split("\n")) {
-    const label = line.trim().slice(0, ID_MAX);
-    const key = label.toLocaleLowerCase();
-    if (!label || seenLabels.has(key)) continue;
-    seenLabels.add(key);
-    labels.push(label);
-  }
-  const byLabel = new Map(previous.map((option) => [option.label.toLocaleLowerCase(), option]));
-  const used = new Set<string>();
-  const taken = new Set(previous.map((option) => option.id));
-  return labels.slice(0, 50).map((label, index) => {
-    const same = byLabel.get(label.toLocaleLowerCase());
-    const inPlace = previous[index];
-    const kept =
-      same && !used.has(same.id)
-        ? same
-        : inPlace && !used.has(inPlace.id) && !seenLabels.has(inPlace.label.toLocaleLowerCase())
-          ? inPlace
-          : null;
-    const id = kept ? kept.id : uniqueId(slugId(label, "option"), taken);
-    used.add(id);
-    taken.add(id);
-    return { id, label, ...(kept?.color ? { color: kept.color } : {}) };
-  });
 }
 
 /** Views without references to fields that are gone, so a board or sort never points at nothing. */
@@ -306,64 +284,102 @@ export function collectionViewsForFields(
   });
 }
 
+type CollectionFieldsProblem =
+  | "empty"
+  | "tooMany"
+  | "unnamed"
+  | "duplicateName"
+  | "unnamedChoice"
+  | "duplicateChoice"
+  | "tooManyChoices";
+
+const sameText = (text: string) => text.trim().toLocaleLowerCase();
+
+function hasDuplicate(texts: readonly string[]): boolean {
+  return new Set(texts.map(sameText)).size !== texts.length;
+}
+
 /** Why an edited field list cannot be saved, or null when it can. */
 export function collectionFieldsProblem(
   fields: readonly CollectionField[],
-): "empty" | "unnamed" | "duplicateName" | null {
+): CollectionFieldsProblem | null {
   if (!fields.length) return "empty";
+  if (fields.length > COLLECTION_FIELDS_MAX) return "tooMany";
   if (fields.some((field) => !field.name.trim())) return "unnamed";
-  const names = new Set<string>();
+  if (hasDuplicate(fields.map((field) => field.name))) return "duplicateName";
   for (const field of fields) {
-    const key = field.name.trim().toLocaleLowerCase();
-    if (names.has(key)) return "duplicateName";
-    names.add(key);
+    if (!collectionFieldHasOptions(field.type)) continue;
+    const labels = (field.options ?? []).map((option) => option.label);
+    if (labels.some((label) => !label.trim())) return "unnamedChoice";
+    if (hasDuplicate(labels)) return "duplicateChoice";
+    if (labels.length > COLLECTION_FIELD_OPTIONS_MAX) return "tooManyChoices";
   }
   return null;
 }
 
-/** A field while a person edits it, with select options as one label per line. */
-export type CollectionFieldDraft = {
-  key: string;
-  field: CollectionField;
-  options: string;
-  added: boolean;
-};
-
 export const collectionFieldHasOptions = (type: CollectionFieldType) =>
   type === "select" || type === "multi_select";
 
+/** A choice while a person edits it. `option` is set for a choice the list already has. */
+type CollectionOptionDraft = { key: string; label: string; option?: CollectionFieldOption };
+
+/** A field while a person edits it. Keys never collide with field or option ids. */
+export type CollectionFieldDraft = {
+  key: string;
+  field: CollectionField;
+  options: CollectionOptionDraft[];
+  added: boolean;
+};
+
 export function collectionFieldDrafts(fields: readonly CollectionField[]): CollectionFieldDraft[] {
   return fields.map((field) => ({
-    key: field.id,
+    key: `field:${field.id}`,
     field,
-    options: (field.options ?? []).map((option) => option.label).join("\n"),
+    options: (field.options ?? []).map((option) => ({
+      key: `option:${option.id}`,
+      label: option.label,
+      option,
+    })),
     added: false,
   }));
 }
 
-/** The fields to save: new ones get ids no field of this list has had, option ids are kept. */
+/**
+ * The fields to save. A field or choice that was there keeps its id, so records keep its values;
+ * new ones get fresh ids that cannot pick up values left by removed ones.
+ */
 export function collectionFieldsFromDrafts(
   drafts: readonly CollectionFieldDraft[],
   original: readonly CollectionField[],
+  suffix?: () => string,
 ): CollectionField[] {
-  const taken = new Set(original.map((field) => field.id));
+  const takenFields = new Set(original.map((field) => field.id));
   return drafts.map(({ field, options, added }) => {
     const name = field.name.trim();
-    const id = added ? newCollectionFieldId(name, taken) : field.id;
-    taken.add(id);
-    const { options: previous, ...rest } = field;
+    const id = added ? newCollectionId(name, takenFields, "field", suffix) : field.id;
+    takenFields.add(id);
+    const { options: _previous, ...rest } = field;
+    if (!collectionFieldHasOptions(field.type)) return { ...rest, id, name };
+    const takenOptions = new Set([
+      ...(field.options ?? []).map((option) => option.id),
+      ...options.flatMap((draft) => (draft.option ? [draft.option.id] : [])),
+    ]);
     return {
       ...rest,
       id,
       name,
-      ...(collectionFieldHasOptions(field.type)
-        ? { options: collectionOptionsFromLines(options, previous) }
-        : {}),
+      options: options.map((draft) => {
+        const label = draft.label.trim();
+        if (draft.option) return { ...draft.option, label };
+        const optionId = newCollectionId(label, takenOptions, "choice", suffix);
+        takenOptions.add(optionId);
+        return { id: optionId, label };
+      }),
     };
   });
 }
 
-/** Moves the draft at `index` one place up or down. */
+/** Moves the item at `index` one place up or down. */
 export function moveCollectionFieldDraft<T>(drafts: readonly T[], index: number, by: -1 | 1): T[] {
   const next = [...drafts];
   const target = index + by;
@@ -371,4 +387,11 @@ export function moveCollectionFieldDraft<T>(drafts: readonly T[], index: number,
   const [draft] = next.splice(index, 1);
   if (draft !== undefined) next.splice(target, 0, draft);
   return next;
+}
+
+/** Choice ids a record holds that the field no longer offers, so a person can clear them. */
+export function collectionRetiredOptionIds(field: CollectionField, value: unknown): string[] {
+  const offered = new Set((field.options ?? []).map((option) => option.id));
+  const held = Array.isArray(value) ? value.map(String) : typeof value === "string" ? [value] : [];
+  return held.filter((id) => id && !offered.has(id));
 }

@@ -23,6 +23,28 @@ export function editableRecordFields(fields: readonly CollectionField[]): Collec
   );
 }
 
+type RecordFormSection =
+  | { kind: "fields"; key: string; fields: CollectionField[] }
+  | { kind: "choices"; key: string; field: CollectionField };
+
+/**
+ * Splits a record form into groups in the list's field order: a multi-select field with choices
+ * gets a group of its own, and the fields between such groups share one group.
+ */
+export function recordFormSections(fields: readonly CollectionField[]): RecordFormSection[] {
+  const sections: RecordFormSection[] = [];
+  for (const field of editableRecordFields(fields)) {
+    if (field.type === "multi_select" && field.options && field.options.length > 0) {
+      sections.push({ kind: "choices", key: field.id, field });
+      continue;
+    }
+    const last = sections.at(-1);
+    if (last?.kind === "fields") last.fields.push(field);
+    else sections.push({ kind: "fields", key: `fields:${field.id}`, fields: [field] });
+  }
+  return sections;
+}
+
 function isFreeformMultiSelect(field: CollectionField): boolean {
   return field.type === "multi_select" && (!field.options || field.options.length === 0);
 }

@@ -97,7 +97,9 @@ export function CollectionsPage() {
   const [creatingCollection, setCreatingCollection] = useState(false);
   const [creatingRecord, setCreatingRecord] = useState(false);
   const [confirmDeleteCollection, setConfirmDeleteCollection] = useState(false);
-  const [editingFields, setEditingFields] = useState(false);
+  // The list whose fields are being edited, so a refresh that changes the shown list closes the
+  // editor instead of leaving it editing another list.
+  const [editingFieldsOf, setEditingFieldsOf] = useState<string | null>(null);
   const [selectedRecordId, setSelectedRecordId] = useState<string | null>(recordParam);
   const [viewType, setViewType] = useState<CollectionViewType>("table");
   const [search, setSearch] = useState("");
@@ -412,7 +414,7 @@ export function CollectionsPage() {
                   </DropdownMenuItem>
                   {canDeleteCollection ? (
                     <>
-                      <DropdownMenuItem onClick={() => setEditingFields(true)}>
+                      <DropdownMenuItem onClick={() => setEditingFieldsOf(activeCollection.id)}>
                         <Columns3 aria-hidden="true" />
                         <Trans>Edit fields</Trans>
                       </DropdownMenuItem>
@@ -552,8 +554,8 @@ export function CollectionsPage() {
       {activeCollection && canDeleteCollection ? (
         <EditFieldsDialog
           collection={activeCollection}
-          open={editingFields}
-          onOpenChange={setEditingFields}
+          open={editingFieldsOf === activeCollection.id}
+          onOpenChange={(open) => setEditingFieldsOf(open ? activeCollection.id : null)}
           onSaved={() => {
             void spaceChanged("collections", queryClient);
             void listQuery.refetch();

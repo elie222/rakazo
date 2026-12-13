@@ -4,6 +4,7 @@ import {
   buildRecordSubmitValues,
   createRecordDraft,
   isRecordDraftValid,
+  recordFormSections,
   toggleMultiSelectOption,
   updateRecordDraft,
 } from "./record-draft";
@@ -109,5 +110,23 @@ describe("record draft", () => {
     expect(Object.getOwnPropertyDescriptor(payload, "__proto__")?.value).toBe("safe");
     expect(payload.price).toBe(1.5);
     expect(Object.hasOwn(payload, "startsAt")).toBe(false);
+  });
+
+  it("keeps the list's field order when splitting the form into groups", () => {
+    const ordered: CollectionField[] = [
+      { id: "title", name: "Title", type: "text", primary: true },
+      { id: "tags", name: "Tags", type: "multi_select", options: [{ id: "a", label: "A" }] },
+      { id: "amount", name: "Amount", type: "number" },
+      { id: "notes", name: "Notes", type: "multi_select" },
+      { id: "company", name: "Company", type: "relation" },
+      { id: "stage", name: "Stage", type: "multi_select", options: [{ id: "b", label: "B" }] },
+    ];
+    expect(
+      recordFormSections(ordered).map((section) =>
+        section.kind === "fields"
+          ? section.fields.map((field) => field.id)
+          : `choices:${section.field.id}`,
+      ),
+    ).toEqual([["title"], "choices:tags", ["amount", "notes"], "choices:stage"]);
   });
 });

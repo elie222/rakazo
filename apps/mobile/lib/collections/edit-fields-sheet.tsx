@@ -1,14 +1,16 @@
 import { useLingui } from "@lingui/react/macro";
 import type { Collection, CollectionFieldDraft, CollectionFieldType } from "@rakazo/contracts";
 import {
+  COLLECTION_FIELD_OPTIONS_MAX,
+  COLLECTION_FIELDS_MAX,
   collectionFieldDrafts,
   collectionFieldHasOptions,
   collectionFieldsFromDrafts,
   collectionFieldsProblem,
-  collectionViewsForFields,
   EDITABLE_COLLECTION_FIELD_TYPES,
   moveCollectionFieldDraft,
 } from "@rakazo/contracts";
+import { collectionFieldTypeLabel } from "@rakazo/i18n/collection-field";
 import { useEffect, useRef, useState } from "react";
 import { Alert } from "react-native";
 import { FormModalSheet } from "../../components/native/form-modal-sheet";
@@ -21,9 +23,7 @@ import { MenuPicker } from "../../components/ui/menu-picker";
 import { errorText } from "../api/user-error";
 import { rpcQuery, useSave } from "../query/query";
 
-const MAX_FIELDS = 60;
-
-/** Add, rename, reorder and remove a CRM list's fields. */
+/** Add, rename, reorder and remove a CRM list's fields, and edit their choices. */
 export function EditFieldsSheet({
   collection,
   visible,
@@ -38,31 +38,21 @@ export function EditFieldsSheet({
     collectionFieldDrafts(collection.fields),
   );
   const nextKey = useRef(0);
+  const newKey = () => `new:${++nextKey.current}`;
 
+  // Start from the saved fields each time the sheet opens; a refresh while it is open must not
+  // throw away the person's edits.
+  const latestFields = useRef(collection.fields);
+  latestFields.current = collection.fields;
   useEffect(() => {
-    if (visible) setDrafts(collectionFieldDrafts(collection.fields));
-  }, [visible, collection.fields]);
-
-  const typeLabels: Record<CollectionFieldType, string> = {
-    text: t`Text`,
-    number: t`Number`,
-    select: t`Choice`,
-    multi_select: t`Multiple choices`,
-    boolean: t`Checkbox`,
-    date: t`Date`,
-    url: t`Link`,
-    email: t`Email`,
-    phone: t`Phone`,
-    relation: t`Link to list`,
-  };
+    if (visible) setDrafts(collectionFieldDrafts(latestFields.current));
+  }, [visible]);
 
   const save = useSave({
     save: async (input: CollectionFieldDraft[], send) => {
-      const fields = collectionFieldsFromDrafts(input, collection.fields);
       await send("collections/update", {
         collectionId: collection.id,
-        fields,
-        views: collectionViewsForFields(collection.views, fields),
+        fields: collectionFieldsFromDrafts(input, collection.fields),
       });
     },
     stale: [
@@ -73,24 +63,11 @@ export function EditFieldsSheet({
     onFailed: (cause) => Alert.alert(t`Could not save fields`, errorText(cause, t`Try again.`)),
   });
 
-  const problem = collectionFieldsProblem(drafts.map((draft) => draft.field));
+  const problem = collectionFieldsProblem(collectionFieldsFromDrafts(drafts, collection.fields));
   const busy = save.pending;
 
-  function update(index: number, change: (draft: CollectionFieldDraft) => CollectionFieldDraft) {
-    setDrafts((current) => current.map((draft, at) => (at === index ? change(draft) : draft)));
-  }
-
-  function addField() {
-    nextKey.current += 1;
-    setDrafts((current) => [
-      ...current,
-      {
-        key: `new:${nextKey.current}`,
-        field: { id: "", name: "", type: "text" },
-        options: "",
-        added: true,
-      },
-    ]);
+  function update(key: string, change: (draft: CollectionFieldDraft) => CollectionFieldDraft) {
+    setDrafts((current) => current.map((draft) => (draft.key === key ? change(draft) : draft)));
   }
 
   return (
@@ -107,6 +84,7 @@ export function EditFieldsSheet({
     >
       {drafts.map((draft, index) => {
         const name = draft.field.name.trim() || t`New field`;
+        const removable = !draft.field.primary && draft.field.type !== "relation";
         return (
           <SettingsGroup
             key={draft.key}
@@ -121,7 +99,7 @@ export function EditFieldsSheet({
               placeholder={t`Field name`}
               value={draft.field.name}
               onChangeText={(text) =>
-                update(index, (current) => ({
+                update(draft.key, (current) => ({
                   ...current,
                   field: { ...current.field, name: text },
                 }))
@@ -134,26 +112,65 @@ export function EditFieldsSheet({
                 disabled={busy}
                 choices={EDITABLE_COLLECTION_FIELD_TYPES.map((type) => ({
                   key: type,
-                  label: typeLabels[type],
+                  label: collectionFieldTypeLabel(type),
                 }))}
                 onChange={(type) =>
-                  update(index, (current) => ({
+                  update(draft.key, (current) => ({
                     ...current,
                     field: { ...current.field, type: type as CollectionFieldType },
                   }))
                 }
               />
             ) : (
-              <SettingsRow title={t`Type`} value={typeLabels[draft.field.type]} />
+              <SettingsRow title={t`Type`} value={collectionFieldTypeLabel(draft.field.type)} />
             )}
+            {collectionFieldHasOptions(draft.field.type)
+              ? draft.options.flatMap((choice) => [
+                  <SettingsInputRow
+                    key={choice.key}
+                    accessibilityLabel={t`Choice for ${name}`}
+                    autoFocus={!choice.option && choice.label === ""}
+                    editable={!busy}
+                    maxLength={80}
+                    placeholder={t`Choice`}
+                    value={choice.label}
+                    onChangeText={(text) =>
+                      update(draft.key, (current) => ({
+                        ...current,
+                        options: current.options.map((entry) =>
+                          entry.key === choice.key ? { ...entry, label: text } : entry,
+                        ),
+                      }))
+                    }
+                  />,
+                  <SettingsRow
+                    key={`${choice.key}:remove`}
+                    accessibilityRole="button"
+                    destructive
+                    disabled={busy}
+                    title={t`Remove choice ${choice.label.trim() || t`Choice`}`}
+                    onPress={() =>
+                      update(draft.key, (current) => ({
+                        ...current,
+                        options: current.options.filter((entry) => entry.key !== choice.key),
+                      }))
+                    }
+                  />,
+                ])
+              : null}
             {collectionFieldHasOptions(draft.field.type) ? (
-              <SettingsInputRow
-                accessibilityLabel={t`Choices for ${name}, one per line`}
-                editable={!busy}
-                multiline
-                placeholder={t`One choice per line`}
-                value={draft.options}
-                onChangeText={(text) => update(index, (current) => ({ ...current, options: text }))}
+              <SettingsRow
+                accessibilityRole="button"
+                disabled={busy || draft.options.length >= COLLECTION_FIELD_OPTIONS_MAX}
+                tinted
+                title={t`Add choice`}
+                onPress={() => {
+                  const key = newKey();
+                  update(draft.key, (current) => ({
+                    ...current,
+                    options: [...current.options, { key, label: "" }],
+                  }));
+                }}
               />
             ) : null}
             {index > 0 ? (
@@ -172,15 +189,17 @@ export function EditFieldsSheet({
                 onPress={() => setDrafts((current) => moveCollectionFieldDraft(current, index, 1))}
               />
             ) : null}
-            {draft.field.primary ? null : (
+            {removable ? (
               <SettingsRow
                 accessibilityRole="button"
                 destructive
                 disabled={busy}
                 title={t`Remove field`}
-                onPress={() => setDrafts((current) => current.filter((_, at) => at !== index))}
+                onPress={() =>
+                  setDrafts((current) => current.filter((entry) => entry.key !== draft.key))
+                }
               />
-            )}
+            ) : null}
           </SettingsGroup>
         );
       })}
@@ -188,15 +207,23 @@ export function EditFieldsSheet({
         footer={
           problem === "duplicateName"
             ? t`Two fields have the same name.`
-            : t`Records keep the values of a removed field, but the list no longer shows them.`
+            : problem === "duplicateChoice"
+              ? t`A field has the same choice twice.`
+              : t`Records keep the values of a removed field, but the list no longer shows them.`
         }
       >
         <SettingsRow
           accessibilityRole="button"
-          disabled={busy || drafts.length >= MAX_FIELDS}
+          disabled={busy || drafts.length >= COLLECTION_FIELDS_MAX}
           title={t`Add field`}
           tinted
-          onPress={addField}
+          onPress={() => {
+            const key = newKey();
+            setDrafts((current) => [
+              ...current,
+              { key, field: { id: "", name: "", type: "text" }, options: [], added: true },
+            ]);
+          }}
         />
       </SettingsGroup>
     </FormModalSheet>

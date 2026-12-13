@@ -78,7 +78,12 @@ export function CollectionTableView({
         </TableHeader>
         <TableBody>
           {records.map((record) => {
-            const title = collectionRecordTitle(fields, record, t`Untitled`);
+            // Without a primary field the first column is a plain field, so show its own value.
+            const title = primaryField?.primary
+              ? collectionRecordTitle(fields, record, t`Untitled`)
+              : primaryField
+                ? formatFieldValue(primaryField, record.values[primaryField.id], t`Yes`, t`No`)
+                : collectionRecordTitle(fields, record, t`Untitled`);
             return (
               <TableRow
                 key={record.id}

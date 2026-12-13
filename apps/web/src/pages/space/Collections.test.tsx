@@ -484,7 +484,18 @@ it("renames a field and its options without changing their ids", async () => {
   expect(dialog.querySelector('button[aria-label="Remove Title"]')).toBeNull();
 
   type(names[1]!, "Stage");
-  type(dialog.querySelector<HTMLTextAreaElement>("textarea")!, "Lead\nWon");
+  const choices = () =>
+    dialog.querySelectorAll<HTMLInputElement>('input[aria-label="Choice for Stage"]');
+  type(choices()[0]!, "Lead");
+  act(() => button(dialog, "Add choice").click());
+  type(choices()[1]!, "Lead");
+  expect(dialog.textContent).toContain("A field has the same choice twice.");
+  expect(button(dialog, "Save").disabled).toBe(true);
+  type(choices()[1]!, "Won");
+  act(() => button(dialog, "Add choice").click());
+  type(choices()[2]!, "Lost");
+  act(() => button(dialog, "Remove choice Lost").click());
+  expect([...choices()].map((input) => input.value)).toEqual(["Lead", "Won"]);
   await act(async () => {
     button(dialog, "Save").click();
     await flush();
@@ -500,16 +511,15 @@ it("renames a field and its options without changing their ids", async () => {
         type: "select",
         options: [
           { id: "open", label: "Lead" },
-          { id: "won", label: "Won" },
+          { id: expect.stringMatching(/^won_[a-z0-9]{4}$/), label: "Won" },
         ],
       },
     ],
-    views: collection.views,
   });
   view.unmount();
 });
 
-it("adds, moves and removes fields, and clears views that used a removed one", async () => {
+it("adds, moves and removes fields, leaving views to the server", async () => {
   api.collections.update.mockResolvedValue(collection);
   const view = mount();
   const dialog = await openFieldEditor(view.container);
@@ -530,8 +540,10 @@ it("adds, moves and removes fields, and clears views that used a removed one", a
 
   expect(api.collections.update).toHaveBeenCalledWith({
     collectionId: "col-1",
-    fields: [collection.fields[0], { id: "email", name: "Email", type: "text" }],
-    views: [{ id: "board", name: "Board", type: "board" }],
+    fields: [
+      collection.fields[0],
+      { id: expect.stringMatching(/^email_[a-z0-9]{4}$/), name: "Email", type: "text" },
+    ],
   });
   view.unmount();
 });

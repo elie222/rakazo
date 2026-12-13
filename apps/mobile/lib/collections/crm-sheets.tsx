@@ -1,6 +1,10 @@
 import { useLingui } from "@lingui/react/macro";
 import type { Collection, CollectionField, CollectionRecord } from "@rakazo/contracts";
-import { COLLECTION_NAME_MAX_LENGTH, defaultCollectionFields } from "@rakazo/contracts";
+import {
+  COLLECTION_NAME_MAX_LENGTH,
+  collectionRetiredOptionIds,
+  defaultCollectionFields,
+} from "@rakazo/contracts";
 import { useEffect, useRef, useState } from "react";
 import { Alert } from "react-native";
 import { FormModalSheet } from "../../components/native/form-modal-sheet";
@@ -24,6 +28,7 @@ import {
   createRecordDraft,
   editableRecordFields,
   isRecordDraftValid,
+  recordFormSections,
   toggleMultiSelectOption,
   updateRecordDraft,
 } from "./record-draft";
@@ -128,12 +133,7 @@ export function RecordSheet({
   const { t } = useLingui();
   const editableFields = editableRecordFields(collection.fields);
   const primaryField = editableFields.find((field) => field.primary);
-  const optionMultiSelectFields = editableFields.filter(
-    (field) => field.type === "multi_select" && field.options && field.options.length > 0,
-  );
-  const regularFields = editableFields.filter(
-    (field) => !(field.type === "multi_select" && field.options && field.options.length > 0),
-  );
+  const sections = recordFormSections(collection.fields);
   const [draft, setDraft] = useState(() => createRecordDraft(collection.fields, record?.values));
   const sessionKey = visible ? `${collection.id}:${record?.id ?? "new"}` : null;
   const lastSessionRef = useRef<string | null>(null);
@@ -229,6 +229,11 @@ export function RecordSheet({
       const choices = [
         ...(!field.required ? [{ key: "", label: t`None` }] : []),
         ...field.options.map((opt) => ({ key: opt.id, label: opt.label })),
+        // A choice the record holds that the field no longer offers, so it shows and can be changed.
+        ...collectionRetiredOptionIds(field, raw).map((id) => ({
+          key: id,
+          label: t`Removed choice`,
+        })),
       ];
       return [
         <MenuPicker
@@ -325,12 +330,19 @@ export function RecordSheet({
       onClose={onClose}
       onConfirm={submit}
     >
-      <SettingsGroup>{regularFields.flatMap(renderRegularField)}</SettingsGroup>
-      {optionMultiSelectFields.map((field) => {
+      {sections.map((section) => {
+        if (section.kind === "fields") {
+          return (
+            <SettingsGroup key={section.key}>
+              {section.fields.flatMap(renderRegularField)}
+            </SettingsGroup>
+          );
+        }
+        const field = section.field;
         const raw = Object.hasOwn(draft.values, field.id) ? draft.values[field.id] : undefined;
         const selected = Array.isArray(raw) ? raw.map(String) : [];
         return (
-          <SettingsGroup key={field.id} label={field.name}>
+          <SettingsGroup key={section.key} label={field.name}>
             {(field.options ?? []).map((opt) => (
               <SettingsSwitch
                 key={opt.id}
@@ -338,6 +350,15 @@ export function RecordSheet({
                 value={selected.includes(opt.id)}
                 disabled={busy}
                 onChange={() => setFieldValue(field.id, toggleMultiSelectOption(selected, opt.id))}
+              />
+            ))}
+            {collectionRetiredOptionIds(field, selected).map((id) => (
+              <SettingsSwitch
+                key={`retired:${id}`}
+                label={t`Removed choice`}
+                value
+                disabled={busy}
+                onChange={() => setFieldValue(field.id, toggleMultiSelectOption(selected, id))}
               />
             ))}
           </SettingsGroup>

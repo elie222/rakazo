@@ -66,7 +66,9 @@ export default function CollectionsScreen() {
     collectionId ?? null,
   );
   const [editingRecord, setEditingRecord] = useState<CollectionRecord | "new" | null>(null);
-  const [editingFields, setEditingFields] = useState(false);
+  // The list whose fields are being edited, so a refresh that changes the shown list closes the
+  // editor instead of leaving it editing another list.
+  const [editingFieldsOf, setEditingFieldsOf] = useState<string | null>(null);
 
   useEffect(() => {
     if (collectionId) setSelectedCollectionId(collectionId);
@@ -201,7 +203,7 @@ export default function CollectionsScreen() {
                 } else if (id === "pin" && !togglePin.pending) {
                   togglePin.run(activeCollection);
                 } else if (id === "edit-fields" && canDeleteCollection) {
-                  setEditingFields(true);
+                  setEditingFieldsOf(activeCollection.id);
                 } else if (id === "delete" && canDeleteCollection) {
                   confirmDeleteCollection(activeCollection);
                 }
@@ -293,8 +295,8 @@ export default function CollectionsScreen() {
   const editFieldsSheet = canDeleteCollection ? (
     <EditFieldsSheet
       collection={activeCollection}
-      visible={editingFields}
-      onClose={() => setEditingFields(false)}
+      visible={editingFieldsOf === activeCollection.id}
+      onClose={() => setEditingFieldsOf(null)}
     />
   ) : null;
 
