@@ -35,7 +35,7 @@ import { useScreenQuery } from "../../lib/query/screen-query";
 // The code the server gives when tickets lack a value for a field that is becoming required.
 const DEFAULT_REQUIRED = "ticket_field.default_required";
 
-type DefaultDialog = { input: FieldSave; text: string; error: string | null };
+type DefaultDialog = { input: FieldSave; text: string; message: string; error: string | null };
 
 /** Adds a board field, or edits one and deletes it. */
 export default function BoardFieldScreen() {
@@ -84,14 +84,15 @@ export default function BoardFieldScreen() {
 
   function askDefault(input: FieldSave) {
     const text = fieldDefaultSuggestion(input.field, dayOfLocalDate(new Date()));
+    const name = input.field.name;
+    const message = t`Tasks without a value for ${name} get this one.`;
     if (Platform.OS !== "ios") {
-      setDefaultDialog({ input, text, error: null });
+      setDefaultDialog({ input, text, message, error: null });
       return;
     }
-    const name = input.field.name;
     promptText(Alert, {
       title: t`Default value`,
-      message: t`Tasks without a value for ${name} get this one.`,
+      message,
       value: text,
       onSave: (typed) => {
         const error = retryWithDefault(input, typed ?? "");
@@ -211,7 +212,7 @@ export default function BoardFieldScreen() {
       {defaultDialog ? (
         <TextFieldDialog
           title={t`Default value`}
-          label={defaultDialog.input.field.name}
+          label={defaultDialog.message}
           submitLabel={t`Save`}
           value={defaultDialog.text}
           error={defaultDialog.error}
@@ -223,7 +224,8 @@ export default function BoardFieldScreen() {
           onChange={(text) => setDefaultDialog({ ...defaultDialog, text, error: null })}
           onSubmit={(text) => {
             const error = retryWithDefault(defaultDialog.input, text);
-            setDefaultDialog(error ? { ...defaultDialog, text, error } : null);
+            // Open until the save finishes, so a failed request keeps what was typed.
+            setDefaultDialog({ ...defaultDialog, text, error });
           }}
           onClose={() => setDefaultDialog(null)}
         />
