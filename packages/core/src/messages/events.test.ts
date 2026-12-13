@@ -1228,6 +1228,34 @@ describe("sanitizeUtf16ForJson", () => {
         "meta\uFFFD#2": "also",
       },
     });
+
+    expect(
+      sanitizeJsonValue({
+        // biome-ignore lint/complexity/useLiteralKeys: keep computed keys so unpaired surrogates stay intentional fixtures
+        ["meta\uD83D"]: "a",
+        // biome-ignore lint/complexity/useLiteralKeys: keep computed keys so unpaired surrogates stay intentional fixtures
+        ["meta\uDE00"]: "b",
+        "meta\uFFFD#2": "c",
+      }),
+    ).toEqual({
+      "meta\uFFFD": "a",
+      "meta\uFFFD#2": "b",
+      "meta\uFFFD#2#2": "c",
+    });
+
+    expect(
+      sanitizeJsonValue({
+        "meta\uFFFD#2": "c",
+        // biome-ignore lint/complexity/useLiteralKeys: keep computed keys so unpaired surrogates stay intentional fixtures
+        ["meta\uD83D"]: "a",
+        // biome-ignore lint/complexity/useLiteralKeys: keep computed keys so unpaired surrogates stay intentional fixtures
+        ["meta\uDE00"]: "b",
+      }),
+    ).toEqual({
+      "meta\uFFFD#2": "c",
+      "meta\uFFFD": "a",
+      "meta\uFFFD#3": "b",
+    });
   });
 });
 
