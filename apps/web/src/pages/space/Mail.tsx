@@ -228,10 +228,21 @@ export function MailPage() {
   };
   // A conversation's read changes, the receipt sent on opening and the read toggle, go out one
   // after another, so a slow one is never overtaken and undone by the next.
-  const readsSending = useRef(new Map<string, Promise<unknown>>());
-  const sendRead = <Sent,>(threadId: string, send: () => Promise<Sent>) => {
-    const sent = (readsSending.current.get(threadId) ?? Promise.resolve()).then(send);
-    readsSending.current.set(threadId, Promise.allSettled([sent]));
+  // `receiptThrough` marks the last one queued as an opening receipt up to that message.
+  const readsSending = useRef(
+    new Map<string, { settled: Promise<unknown>; receiptThrough?: string }>(),
+  );
+  const sendRead = <Sent,>(
+    threadId: string,
+    send: () => Promise<Sent>,
+    receiptThrough?: string,
+  ) => {
+    const sent = (readsSending.current.get(threadId)?.settled ?? Promise.resolve()).then(send);
+    const queued = { settled: Promise.allSettled([sent]), receiptThrough };
+    readsSending.current.set(threadId, queued);
+    void queued.settled.then(() => {
+      if (readsSending.current.get(threadId) === queued) readsSending.current.delete(threadId);
+    });
     return sent;
   };
   // Reading and archiving save apart, so an archive is not dropped while opening a conversation
@@ -291,15 +302,20 @@ export function MailPage() {
   // saves, so opening the next conversation before this one is saved still marks that one read.
   // One that fails leaves the conversation unread on screen, where the toggle can retry it.
   const markOpenedRead = (summary: MailThreadSummaryDto) => {
+    // Picking it again before that receipt is answered asks for nothing new.
+    if (readsSending.current.get(summary.id)?.receiptThrough === summary.lastMessageId) return;
     void bestEffort(
       "Mark opened conversation read",
-      sendRead(summary.id, () =>
-        queries.mail.setThreadState.call({
-          mailboxId: summary.mailboxId,
-          threadId: summary.id,
-          throughMessageId: summary.lastMessageId,
-          read: true,
-        }),
+      sendRead(
+        summary.id,
+        () =>
+          queries.mail.setThreadState.call({
+            mailboxId: summary.mailboxId,
+            threadId: summary.id,
+            throughMessageId: summary.lastMessageId,
+            read: true,
+          }),
+        summary.lastMessageId,
       ).then(invalidateMail),
     );
   };
@@ -307,7 +323,7 @@ export function MailPage() {
   const selectThread = (summary: MailThreadSummaryDto) => {
     setSelectedThreadId(summary.id);
     setSelectedThreadMailboxId(summary.mailboxId);
-    if (summary.unread && summary.id !== selectedThreadId) markOpenedRead(summary);
+    if (summary.unread) markOpenedRead(summary);
   };
 
   const selectFolder = (next: MailFolderView) => {

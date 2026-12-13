@@ -417,16 +417,41 @@ it("sends a read toggle on one conversation while another's read receipt is stil
   ]);
 });
 
-it("sends one read receipt when the open conversation is picked again in split view", async () => {
+it("sends one read receipt when the open conversation is picked again before it is answered", async () => {
   api.mail.threads.mockResolvedValue({ threads: [{ ...first, unread: true }, second] });
+  const receipt = deferred<void>();
+  stateChangesWaitFor(receipt);
   await renderMail();
   await click(() => container.querySelector('button[aria-label="Split view"]'));
 
   await openConversation(first.subject);
   await openConversation(first.subject);
+  await act(async () => receipt.resolve());
   await settle();
 
   expect(stateChangesSent()).toEqual([expect.objectContaining({ threadId: first.id, read: true })]);
+});
+
+it("marks a newer reply read when its open conversation is picked again", async () => {
+  api.mail.threads.mockResolvedValue({ threads: [{ ...first, unread: true }, second] });
+  const receipt = deferred<void>();
+  stateChangesWaitFor(receipt);
+  await renderMail();
+  await click(() => container.querySelector('button[aria-label="Split view"]'));
+  await openConversation(first.subject);
+
+  const replied = { ...first, unread: true, lastMessageId: "message-reply" };
+  api.mail.threads.mockResolvedValue({ threads: [replied, second] });
+  await act(async () => void client.invalidateQueries());
+  await settle();
+  await openConversation(first.subject);
+
+  await act(async () => receipt.resolve());
+  await settle();
+  expect(stateChangesSent()).toEqual([
+    expect.objectContaining({ threadId: first.id, throughMessageId: first.lastMessageId }),
+    expect.objectContaining({ threadId: first.id, throughMessageId: "message-reply" }),
+  ]);
 });
 
 it("holds the list's archive buttons while an archive saves, so a click in between is not dropped", async () => {
