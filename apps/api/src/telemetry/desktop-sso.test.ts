@@ -2,7 +2,7 @@ import { CLIENT_BUILD_HEADER, DESKTOP_SSO_EVENT_PATH, MOBILE_APP_HEADER } from "
 import { createLogger, createTestSink } from "@rakazo/logging";
 import { requestLogging } from "@rakazo/logging/hono";
 import { Hono } from "hono";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { clientSurfaceLogging } from "../http/client-build.js";
 import { desktopSsoRoutes } from "./desktop-sso.js";
 
@@ -74,4 +74,29 @@ it("distinguishes the native version from a mobile bundle and falls back to web 
     "client.os": "android",
     "client.app_version": "20261213000100",
   });
+});
+
+it("cancels an unfinished sign-in report at the body deadline", async () => {
+  vi.useFakeTimers();
+  try {
+    const cancel = vi.fn();
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode("{"));
+      },
+      cancel,
+    });
+    const response = desktopSsoRoutes().request(DESKTOP_SSO_EVENT_PATH, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body,
+      duplex: "half",
+    } as RequestInit & { duplex: "half" });
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect((await response).status).toBe(408);
+    expect(cancel).toHaveBeenCalledOnce();
+    expect(body.locked).toBe(false);
+  } finally {
+    vi.useRealTimers();
+  }
 });
