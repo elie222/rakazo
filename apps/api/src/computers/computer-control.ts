@@ -9,6 +9,7 @@ import {
   ComputerBusyError,
   clearInactiveUserComputerControl,
   controlLeaseExpiresAt,
+  endTeachingWithLease,
   enqueueTakeoverContinuation,
   expireComputerControl,
   hasActiveComputerControl,
@@ -29,7 +30,13 @@ import {
 } from "@rakazo/adapters";
 import type { Actor, ComputerStatus } from "@rakazo/contracts";
 import { COMPUTER_CONTROL_ALREADY_HELD } from "@rakazo/contracts";
-import { ACTIVE_RUN_STATUSES, ClientError, RELEASED_CONTROL, stoppedComputer } from "@rakazo/core";
+import {
+  ACTIVE_RUN_STATUSES,
+  ClientError,
+  controlAfterPause,
+  RELEASED_CONTROL,
+  stoppedComputer,
+} from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import {
   createRepos,
@@ -439,7 +446,7 @@ export async function computerScreenContext(
   return { ...context, screenLeaseId: screenLeaseIdForRun(lease, lease.runId) };
 }
 
-/** Keep control leases for expireComputerControl. Only a lost machine loses its disk reference. */
+/** A paused guest retains its disk and spent lease until resume can finish teardown. */
 export async function recordUnavailableSandbox(
   deps: RouterDeps,
   computer: {
@@ -447,10 +454,12 @@ export async function recordUnavailableSandbox(
     homeKey: string;
     providerRef: string | null;
     runningSince?: Date | null;
+    spaceId: string;
+    controlLeaseId: string | null;
     updatedAt: Date;
   },
   error: unknown,
-): Promise<"recorded" | "mounted" | "stale"> {
+): Promise<"recorded" | "stale"> {
   if (isSandboxPausedError(error)) {
     // A mounted guest must keep its credentials until it can flush.
     const token =
@@ -465,14 +474,20 @@ export async function recordUnavailableSandbox(
         maintenanceId: null,
         // Mount registration preserves the lifecycle stamp.
         homeDiskMountTokenId: token ?? null,
+        controlLeaseId: computer.controlLeaseId,
         updatedAt: computer.updatedAt,
       },
-      // A mounted guest stays eligible for idle cleanup, but its billed stretch ended.
-      data: token ? { runningSince: null } : { state: "suspended", runningSince: null },
+      // The token sweep excludes retained guests. Resume can reuse the mount and flush it.
+      data: {
+        state: "suspended",
+        runningSince: null,
+        ...controlAfterPause(computer.controlLeaseId),
+      },
     });
     if (!paused.count) return "stale";
     await recordComputerRunEnd(deps.prisma, computer, "gone");
-    return token ? "mounted" : "recorded";
+    await endTeachingWithLease(deps, computer.spaceId, computer.controlLeaseId);
+    return "recorded";
   }
   if (!isSandboxGoneError(error)) throw error;
   getLogger().warn(`computer ${computer.id} sandbox ${computer.providerRef} is gone`, { error });

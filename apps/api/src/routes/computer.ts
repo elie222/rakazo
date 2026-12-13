@@ -1,6 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { ORPCError } from "@orpc/server";
-import type { AgentHomeStore, SandboxProvider } from "@rakazo/adapter-kit";
+import type {
+  AdapterContext,
+  AgentHomeStore,
+  ComputerRef,
+  SandboxProvider,
+} from "@rakazo/adapter-kit";
 import { computerControlExpireJobKey, SandboxFileTooLargeError } from "@rakazo/adapter-kit";
 import {
   applyTeachingDesktopInput,
@@ -45,8 +50,10 @@ import {
   ClientError,
   computerUsingRuns,
   controlAfterPause,
+  deadlineSignal,
   scrollDirection,
   stoppedComputer,
+  withAbort,
 } from "@rakazo/core";
 import { addScreenProxyCapability } from "@rakazo/core/node/screen-capability";
 import type { Prisma, PrismaClient } from "@rakazo/db";
@@ -150,6 +157,15 @@ export function computerRoutes(ctx: RouterContext) {
   // Routes that start or change the computer make a member's own on first use; reads do not.
   const computerBot = (actor: Actor, botId: string) =>
     getComputerBot(deps, actor, botId, { create: true });
+  async function checkPause(ref: ComputerRef, context: AdapterContext) {
+    if (!deps.sandbox.isStopped) return false;
+    // Include provider routing and clients that ignore cancellation in the Start budget.
+    const signal = deadlineSignal(15_000, context.signal);
+    return bestEffort(
+      "check for provider pause",
+      withAbort(deps.sandbox.isStopped(ref, { ...context, signal }), signal),
+    );
+  }
   async function recordFailure(
     actor: Actor,
     botId: string,
@@ -170,10 +186,7 @@ export function computerRoutes(ctx: RouterContext) {
     )
       return "stale";
     const ref = await wakeableComputerRef(deps.prisma, current);
-    const paused = await bestEffort(
-      "check for provider pause",
-      deps.sandbox.isStopped?.(ref, computerContext(actor, botId, "boot")),
-    );
+    const paused = await checkPause(ref, computerContext(actor, botId, "boot"));
     return paused ? recordUnavailableSandbox(deps, current, error) : "stale";
   }
   return {
@@ -187,12 +200,10 @@ export function computerRoutes(ctx: RouterContext) {
         const ctx = computerContext(context.actor, bot.id, "boot");
         if (bot.computer.state === "running" && bot.computer.providerRef) {
           const ref = await wakeableComputerRef(deps.prisma, bot.computer);
-          const paused = () =>
-            bestEffort("check for provider pause", deps.sandbox.isStopped?.(ref, ctx));
           try {
             const mode = parseComputerMode(bot.computer.scope);
             // Dedicated computers skip the team directory check, so nothing contacts the guest.
-            if (mode === "dedicated" && (await paused()))
+            if (mode === "dedicated" && (await checkPause(ref, ctx)))
               throw new SandboxPausedError("The provider paused this computer");
             await ensureComputerWorkspaceLayout(deps.sandbox, ref, mode, bot.id, ctx);
             scheduleComputerSleep(deps.jobs, bot.computer.id);

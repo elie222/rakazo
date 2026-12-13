@@ -101,6 +101,7 @@ describe("computer boot", () => {
   it.each([
     { scenario: "paused", starts: 1 },
     { scenario: "probe limited", starts: 0 },
+    { scenario: "probe timeout", starts: 0 },
     { scenario: "resumed elsewhere", starts: 0 },
     { scenario: "heartbeat while paused", starts: 1 },
   ])(
@@ -140,13 +141,23 @@ describe("computer boot", () => {
         },
         $executeRaw: vi.fn(),
       } as unknown as PrismaClient;
+      const deadline = new AbortController();
+      const original = AbortSignal.timeout.bind(AbortSignal);
+      const timeout = vi.spyOn(AbortSignal, "timeout");
+      if (scenario === "probe timeout") {
+        timeout.mockImplementation((ms) => (ms === 15_000 ? deadline.signal : original(ms)));
+        probe.mockReset().mockImplementation(() => {
+          deadline.abort();
+          return deferred<boolean>().promise;
+        });
+      }
       const response = await boot(prisma, undefined, {
         isStopped: probe,
-      } as unknown as RouterDeps["sandbox"]);
+      } as unknown as RouterDeps["sandbox"]).finally(() => timeout.mockRestore());
       if (!starts) expect(response?.status).toBe(200);
       expect(probe).toHaveBeenCalledTimes(changed ? 2 : 1);
       expect(lifecycle.provisionComputer).toHaveBeenCalledTimes(starts);
-      if (scenario === "probe limited") expect(prisma.computer.updateMany).not.toHaveBeenCalled();
+      if (!starts && !changed) expect(prisma.computer.updateMany).not.toHaveBeenCalled();
     },
   );
 
@@ -162,6 +173,8 @@ describe("computer boot", () => {
       homeKey: "home",
       providerRef: "box",
       runningSince: new Date(),
+      spaceId: actor.spaceId,
+      controlLeaseId: null,
       updatedAt: new Date(),
     };
     const error = new SandboxPausedError("paused");
@@ -174,13 +187,18 @@ describe("computer boot", () => {
         homeDiskMountTokenId: null,
         updatedAt: computer.updatedAt,
       }),
-      data: { state: "suspended", runningSince: null },
+      data: expect.objectContaining({
+        state: "suspended",
+        runningSince: null,
+        controlHolder: "none",
+        controlLeaseId: null,
+      }),
     });
     await recordUnavailableSandbox(deps, computer, error);
     expect(prisma.$executeRaw).toHaveBeenCalledTimes(1);
   });
 
-  it("leaves a mounted remote disk for idle stop to flush and unmount", async () => {
+  it("ends screen access on a mounted pause and keeps the lease for resume", async () => {
     const updateMany = vi.fn().mockResolvedValue({ count: 1 });
     const end = vi.fn();
     const deps = routerDeps({
@@ -192,6 +210,8 @@ describe("computer boot", () => {
       { describe: () => ({ id: "test" }) } as never,
       { load: async () => ({ provider: "test", mountTokenId: "active" }) } as never,
     );
+    const draftRecordingsOfLease = vi.fn();
+    Object.assign(deps.events, { draftRecordingsOfLease });
     for (const runningSince of [new Date(), null])
       await recordUnavailableSandbox(
         { ...deps, home },
@@ -201,12 +221,23 @@ describe("computer boot", () => {
           providerRef: "box",
           updatedAt: new Date(),
           runningSince,
+          spaceId: actor.spaceId,
+          controlLeaseId: "lease",
         },
         new SandboxPausedError("paused"),
       );
     expect(updateMany).toHaveBeenCalledWith({
-      where: expect.objectContaining({ homeDiskMountTokenId: "active" }),
-      data: { runningSince: null },
+      where: expect.objectContaining({ homeDiskMountTokenId: "active", controlLeaseId: "lease" }),
+      data: {
+        state: "suspended",
+        runningSince: null,
+        controlHolder: "none",
+        controlLeaseExpiresAt: new Date(0),
+      },
+    });
+    expect(draftRecordingsOfLease).toHaveBeenCalledWith({
+      spaceId: actor.spaceId,
+      leaseId: "lease",
     });
     expect(end).toHaveBeenCalledOnce();
   });
