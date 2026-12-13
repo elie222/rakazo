@@ -225,7 +225,8 @@ export async function completeRun(ctx: RunContext) {
   if (thread.groupId && !ctx.state.handedOff && text && completed.messageId) {
     await handoffAddressedMember(ctx, thread.groupId, {
       messageId: completed.messageId,
-      text,
+      // Each posted bubble on its own line: the assembled reply can join them mid-line.
+      text: replyBlocks.flatMap((block) => (block.kind === "text" ? [block.text] : [])).join("\n"),
     }).catch((error) => getLogger().error("group reply handoff", error));
   }
   await enqueueSteeringContinuation(deps, completed.continuationRunId);
