@@ -50,6 +50,9 @@ function harness(
       findUnique: vi.fn(async (_args: unknown) => existing ?? null),
       create: messageCreate,
     },
+    steeringMessage: {
+      findFirst: vi.fn(async () => null),
+    },
     thread: {
       update: vi.fn(async (args: { select: { nextMessageSeq?: boolean } }) =>
         args.select.nextMessageSeq ? { nextMessageSeq: 2 } : { nextEventSeq: 2 },
@@ -342,7 +345,10 @@ describe("group handoff ownership", () => {
       1,
       expect.objectContaining({
         select: expect.objectContaining({
-          steeringMessages: { select: { messageId: true } },
+          steeringMessages: {
+            where: { claimedAt: { not: null } },
+            select: { messageId: true },
+          },
         }),
       }),
     );
@@ -370,7 +376,50 @@ describe("group handoff ownership", () => {
     expect(deps.jobs.enqueue).not.toHaveBeenCalled();
   });
 
-  it("pre-checks busy teammates on initial or steered untagged messages before side effects", async () => {
+  it("refuses an untagged handoff when the teammate still has unattached steering for that message", async () => {
+    const { deps, messageCreate, runCreate, tx } = harness([
+      { kind: "text", text: "Draft then fact-check this" },
+    ]);
+    tx.run.findFirst
+      .mockResolvedValueOnce({
+        id: run.id,
+        trigger: "user",
+        groupReplyOptional: true,
+        sourceMessageId: "msg-untagged",
+        steeringMessages: [],
+        thread: { groupId: "group-1" },
+        sourceMessage: {
+          blocks: [{ kind: "text", text: "Draft then fact-check this" }],
+          role: "user",
+        },
+      } as never)
+      .mockResolvedValueOnce(null as never);
+    tx.steeringMessage.findFirst.mockResolvedValueOnce({ id: "steer-pending" } as never);
+
+    await expect(
+      handoffToGroupBot(deps as never, run, "group-1", {
+        bot_id: "bot-b",
+        message: "Fact-check the draft",
+      }),
+    ).resolves.toEqual({
+      error:
+        "BOT-B is still handling this message; wait for its turn to finish before handing off a next stage",
+    });
+
+    expect(tx.steeringMessage.findFirst).toHaveBeenCalledWith({
+      where: {
+        botId: "bot-b",
+        runId: null,
+        messageId: { in: ["msg-untagged"] },
+      },
+      select: { id: true },
+    });
+    expect(messageCreate).not.toHaveBeenCalled();
+    expect(runCreate).not.toHaveBeenCalled();
+    expect(deps.jobs.enqueue).not.toHaveBeenCalled();
+  });
+
+  it("pre-checks busy teammates on initial or steered untagged messages and lets recorded replays through", async () => {
     const { tx } = harness([{ kind: "text", text: "First untagged message" }]);
     tx.run.findFirst
       .mockResolvedValueOnce({
@@ -395,6 +444,11 @@ describe("group handoff ownership", () => {
       } as never)
       .mockResolvedValueOnce(null as never);
 
+    await expect(
+      checkGroupHandoffTargetBusy(tx as never, run, "group-1", { bot_id: "bot-b" }),
+    ).resolves.toBeNull();
+
+    tx.message.findUnique.mockResolvedValueOnce({ id: "msg-already-handed-off" } as never);
     await expect(
       checkGroupHandoffTargetBusy(tx as never, run, "group-1", { bot_id: "bot-b" }),
     ).resolves.toBeNull();
