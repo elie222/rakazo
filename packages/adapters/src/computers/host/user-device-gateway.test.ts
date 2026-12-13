@@ -980,4 +980,20 @@ describe("device socket upgrade", () => {
     await attachThird;
     await vi.waitFor(() => expect(connections.get(device.id)).toBeUndefined());
   });
+
+  it("returns unauthorized instead of throwing RangeError when stored tokenHash length differs", async () => {
+    const { prisma } = fakePrisma();
+    vi.spyOn(prisma.userDevice, "findUnique").mockResolvedValueOnce({
+      id: "dev-1",
+      userId: "user-1",
+      name: "Mac",
+      platform: "darwin",
+      tokenHash: "short-hash",
+      revokedAt: null,
+      revokedBy: null,
+      sessionId: null,
+    } as never);
+    const hub = new UserDeviceHub({ prisma, address: "http://127.0.0.1:0", forwardSecret: "sec" });
+    await expect(hub.lookup("valid-looking-token")).resolves.toEqual({});
+  });
 });

@@ -152,7 +152,10 @@ export class UserDeviceHub {
       }),
     );
     // The lookup is by hash; compare again in constant time so a lookup quirk never authorizes.
-    if (!device || !timingSafeEqual(Buffer.from(device.tokenHash), Buffer.from(hash))) return {};
+    if (!device) return {};
+    const stored = Buffer.from(device.tokenHash);
+    const given = Buffer.from(hash);
+    if (stored.length !== given.length || !timingSafeEqual(stored, given)) return {};
     if (device.revokedAt) return { reason: revokeReason(device.revokedBy) };
     if ((await revokeSignedOut(this.deps.prisma, [device])).length)
       return { reason: "session-ended" };
