@@ -1,5 +1,5 @@
 import type { createDb } from "@rakazo/db";
-import { allocateTicketNumber, ensureBoard } from "@rakazo/db";
+import { allocateTicketNumber, ensureBoard, ticketFieldValueColumns } from "@rakazo/db";
 
 const TICKET_FIELDS = [
   { name: "Project", type: "text", choices: ["Apollo", "Gemini"] },
@@ -36,12 +36,12 @@ export async function ensureTickets(
   await prisma.user.update({ where: { id: userId }, data: { labs: ["board"] } });
   const board = await ensureBoard(prisma, spaceId);
   if (await prisma.ticket.count({ where: { boardId: board.id } })) return;
-  const fields = new Map<string, { id: string; type: string }>();
+  const fields = new Map<string, { id: string; type: (typeof TICKET_FIELDS)[number]["type"] }>();
   for (const field of TICKET_FIELDS) {
     const created = await prisma.ticketField.create({
       data: { boardId: board.id, spaceId, ...field, choices: [...field.choices] },
     });
-    fields.set(field.name, created);
+    fields.set(field.name, { id: created.id, type: field.type });
   }
   for (const [index, ticket] of TICKETS.entries()) {
     await prisma.$transaction(async (tx) =>
@@ -58,13 +58,7 @@ export async function ensureTickets(
           fieldValues: {
             create: Object.entries(ticket.values).map(([name, value]) => {
               const field = fields.get(name)!;
-              return {
-                fieldId: field.id,
-                spaceId,
-                ...(field.type === "date"
-                  ? { dateValue: new Date(`${value}T00:00:00.000Z`) }
-                  : { textValue: value }),
-              };
+              return { fieldId: field.id, spaceId, ...ticketFieldValueColumns(field.type, value) };
             }),
           },
         },
