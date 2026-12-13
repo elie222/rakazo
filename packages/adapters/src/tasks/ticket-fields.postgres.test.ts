@@ -211,10 +211,9 @@ describePostgres("ticket fields (PostgreSQL)", () => {
 
   it("rejects an unknown field and a field of another board", async () => {
     const ticket = ticketOf(await newTicket());
-    expect(await edit(ticket.id, { nope: "x" })).toEqual({ error: "Unknown field nope." });
-    expect(await newTicket({ [otherBoardFieldId]: "x" })).toEqual({
-      error: `Unknown field ${otherBoardFieldId}.`,
-    });
+    const error = "A field is no longer on this board.";
+    expect(await edit(ticket.id, { nope: "x" })).toEqual({ error });
+    expect(await newTicket({ [otherBoardFieldId]: "x" })).toEqual({ error });
   });
 
   it("refuses to drop a choice that tickets still use, and allows an unused one", async () => {
