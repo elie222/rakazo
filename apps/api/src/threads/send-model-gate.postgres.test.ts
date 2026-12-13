@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { RPCHandler } from "@orpc/server/fetch";
+import { serializeModelSecret } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
 import { MODEL_REQUIRED_SEND_ERROR } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
@@ -189,6 +190,44 @@ describe.skipIf(!enabled)("send model gate with a bot's own model (PostgreSQL)",
     await useModel(beta.id, "anthropic");
     expect(await check()).toBe(false);
     expect(reads).toBe(3);
+  });
+
+  it("opens a shared connection once for different models and reads it again on the next send", async () => {
+    const { userId, spaceId } = actor;
+    const provider = "openai-compatible";
+    const secret = await system.secret.create({
+      data: { userId, kind: "model", ciphertext: "fixture" },
+    });
+    await system.userModelCredential.create({
+      data: { userId, provider, label: "Shared", secretId: secret.id },
+    });
+    await system.bot.update({
+      where: { id: botId },
+      data: { modelProvider: provider, modelId: "first" },
+    });
+    const beta = await system.bot.create({
+      data: {
+        spaceId,
+        userId,
+        name: "Beta",
+        color: "primary",
+        modelProvider: provider,
+        modelId: "second",
+      },
+    });
+    const load = vi.mocked(deps.secrets.load).mockResolvedValue(
+      serializeModelSecret({
+        kind: "openai_compatible",
+        baseUrl: "https://models.example.test/v1",
+        apiKey: "fixture",
+        enabledModelIds: ["first", "second"],
+      }),
+    );
+    const check = () => runAsTenant(actor, () => botsRunOwnModels(deps, actor, [botId, beta.id]));
+    expect(await check()).toBe(true);
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(await check()).toBe(true);
+    expect(load).toHaveBeenCalledTimes(2);
   });
 
   it("lets a group send through only when every bot it wakes runs its own model", async () => {
