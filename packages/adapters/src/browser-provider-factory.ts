@@ -17,7 +17,11 @@ export type CreateBrowserProviderOptions = FakeBrowserProviderOptions &
  */
 export function resolveBrowserProviderKind(source: NodeJS.ProcessEnv = process.env): string {
   const raw = source.BROWSER_PROVIDER?.trim().toLowerCase();
-  if (!raw || raw === "computer" || raw === "sandbox") return "computer";
+  if (!raw) {
+    if (source.AICONTROL_BROWSER_URL?.trim()) return "aicontrol";
+    return "computer";
+  }
+  if (raw === "computer" || raw === "sandbox") return "computer";
   if (raw === "fake") return "fake";
   if (raw === "emulator") return "emulator";
   if (raw === "aicontrol" || raw === "aicontrol-browser") return "aicontrol";

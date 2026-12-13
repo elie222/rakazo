@@ -118,7 +118,7 @@ COPY --from=chrome-keyring /google-chrome.gpg /usr/share/keyrings/google-chrome.
 RUN set -eux; \
     [ "$BROWSER" = chrome ] || rm /usr/share/keyrings/google-chrome.gpg; \
     case "$BROWSER" in \
-      chromium) ;; \
+      chromium|aicontrol) ;; \
       chrome) \
         echo "deb [signed-by=/usr/share/keyrings/google-chrome.gpg arch=amd64] https://dl.google.com/linux/chrome/deb/ stable main" \
           > /etc/apt/sources.list.d/google-chrome.list; \
@@ -144,7 +144,7 @@ RUN set -eux; \
           '  "BraveNewsDisabled": true,' \
           '  "BraveTalkDisabled": true' \
           '}' > /etc/brave/policies/managed/rakazo.json ;; \
-      *) echo "unsupported BROWSER: $BROWSER (use chromium, chrome or brave)" >&2; exit 1 ;; \
+      *) echo "unsupported BROWSER: $BROWSER (use chromium, chrome, brave or aicontrol)" >&2; exit 1 ;; \
     esac
 RUN ln -s "$(dpkg -L libnss-wrapper | grep '/libnss_wrapper.so$')" /usr/local/lib/libnss_wrapper.so
 ARG TARGETARCH
@@ -176,13 +176,20 @@ RUN set -eux; \
   tar -xzf "$archive" -C /usr/local/bin --strip-components=2 "gh_${GH_VERSION}_linux_${gh_arch}/bin/gh"; \
   rm -f "$archive"; \
   gh --version
-# The page browser drives the visible Chromium through agent-browser, pinned and checked by sha256.
+# The page browser drives the visible Chromium through agent-browser when Chromium is installed;
+# when BROWSER=aicontrol, skip Chromium/agent-browser/playwright completely and use host aicontrol-browser (Firefox).
 COPY --chmod=755 install-agent-browser.sh /tmp/install-agent-browser.sh
-RUN /tmp/install-agent-browser.sh /usr/local/bin && rm /tmp/install-agent-browser.sh \
-  && mkdir -p /usr/local/lib/rakazo \
-  && uv pip install --system --break-system-packages --no-cache playwright pymupdf \
-  && python3 -c 'import playwright, pymupdf, PIL, websocket; print("preinstalled:", pymupdf.__doc__[:24])' \
-  && playwright --version
+RUN mkdir -p /usr/local/lib/rakazo \
+  && if [ "$BROWSER" = "aicontrol" ]; then \
+       rm -f /tmp/install-agent-browser.sh \
+       && uv pip install --system --break-system-packages --no-cache pymupdf \
+       && python3 -c 'import pymupdf, PIL, websocket; print("preinstalled (aicontrol):", pymupdf.__doc__[:24])'; \
+     else \
+       /tmp/install-agent-browser.sh /usr/local/bin && rm /tmp/install-agent-browser.sh \
+       && uv pip install --system --break-system-packages --no-cache playwright pymupdf \
+       && python3 -c 'import playwright, pymupdf, PIL, websocket; print("preinstalled:", pymupdf.__doc__[:24])' \
+       && playwright --version; \
+     fi
 ENV PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH=/usr/bin/chromium
 ENV DISPLAY=:1
 ENV HOME=/home/rakazo
@@ -204,6 +211,7 @@ COPY --chmod=755 control.py /usr/local/bin/rakazo-computer-control
 # scrolls; it sends those to older images through its fallback instead.
 LABEL rakazo.control.aimedScroll="1"
 COPY --from=capture-builder /build/librakazo-xcapture.so /usr/local/lib/librakazo-xcapture.so
+COPY --chmod=755 aicontrol-cli.py /usr/local/bin/aicontrol-browser
 COPY --chmod=755 rakazo-browser /usr/local/bin/rakazo-browser
 COPY --chmod=755 rakazo-focus-or-launch /usr/local/bin/rakazo-focus-or-launch
 COPY --chmod=755 rakazo-page-browser /usr/local/bin/rakazo-page-browser
@@ -225,7 +233,7 @@ COPY --chmod=644 mobile-keyboard.js /usr/share/novnc/mobile-keyboard.js
 COPY --chmod=644 rakazo-local-bin.sh /etc/profile.d/rakazo-local-bin.sh
 # Strip CR so shebangs work even if the build context came from a CRLF checkout.
 RUN ldconfig \
-  && sed -i 's/\r$//' /usr/local/bin/rakazo-computer /usr/local/lib/rakazo-user-env.sh /usr/local/bin/rakazo-computer-control /usr/local/bin/rakazo-browser /usr/local/bin/rakazo-focus-or-launch /usr/local/bin/rakazo-page-browser \
+  && sed -i 's/\r$//' /usr/local/bin/rakazo-computer /usr/local/lib/rakazo-user-env.sh /usr/local/bin/rakazo-computer-control /usr/local/bin/aicontrol-browser /usr/local/bin/rakazo-browser /usr/local/bin/rakazo-focus-or-launch /usr/local/bin/rakazo-page-browser \
     /usr/local/lib/rakazo/page_secrets.py \
     /etc/rakazo/fluxbox/init /etc/rakazo/fluxbox/apps /etc/rakazo/fluxbox/menu \
     /etc/profile.d/rakazo-local-bin.sh

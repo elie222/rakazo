@@ -246,7 +246,6 @@ export class AicontrolBrowserProvider implements BrowserProvider {
         title: "",
         tree: "",
         elements: [],
-        fallback: "computer_act",
         error:
           "No active aicontrol-browser tab for this computer yet; call browser_navigate first.",
       };
@@ -303,7 +302,6 @@ export class AicontrolBrowserProvider implements BrowserProvider {
         uncertain: false,
         url: "",
         title: "",
-        fallback: "computer_act",
         error:
           "No active aicontrol-browser tab for this computer yet; call browser_navigate first.",
       };

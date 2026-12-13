@@ -50,7 +50,20 @@ for candidate in chromium chromium-browser google-chrome google-chrome-stable /o
 done
 BIN="${BIN:-$SNAP_BIN}"
 if [ -z "$BIN" ]; then
-  echo "no browser found: install chromium, google-chrome or brave-browser" >&2
+  if command -v aicontrol-browser >/dev/null 2>&1; then
+    target_url=""
+    for arg in "$@"; do
+      case "$arg" in
+        --*) ;;
+        *) target_url="$arg" ;;
+      esac
+    done
+    if [ -n "$target_url" ]; then
+      exec aicontrol-browser open "$target_url"
+    fi
+    exec aicontrol-browser health
+  fi
+  echo "no browser found: install chromium, google-chrome, brave-browser or aicontrol-browser" >&2
   exit 1
 fi
 USER_DATA_DIR_SET=0
