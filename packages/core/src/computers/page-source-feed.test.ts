@@ -126,6 +126,31 @@ describe("a page's live-source follower", () => {
     expect(opened).toHaveLength(2);
   });
 
+  it("ignores a stale onEnded after stop and refollows after a synchronous end", async () => {
+    const { opened, follower } = setup();
+    await follower.read("sales", () => {});
+    follower.stop();
+    await follower.read("sales", () => {});
+    opened[0]!.end();
+    await follower.read("sales", () => {});
+    expect(opened).toHaveLength(2);
+
+    let syncCalls = 0;
+    const syncFollower = createPageSourceFollower({
+      read: async () => ({ value: 1 }),
+      follow: (_id, _onFrame, onEnded) => {
+        syncCalls += 1;
+        if (syncCalls === 1) onEnded();
+        return () => {};
+      },
+      current: () => true,
+      hidden: () => false,
+    });
+    await syncFollower.read("sales", () => {});
+    await syncFollower.read("sales", () => {});
+    expect(syncCalls).toBe(2);
+  });
+
   it("drops a tick reading that lands after the page is no longer current or stopped", async () => {
     let current = true;
     let onFrame: ((frame: { type: string; everySeconds?: number }) => void) | undefined;

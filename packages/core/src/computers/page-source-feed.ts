@@ -101,35 +101,38 @@ export function createPageSourceFollower<Reading extends object>(options: {
       );
       if (push && !follows.has(id)) {
         const followGeneration = generation;
-        follows.set(
+        let ended = false;
+        const stopFollow = options.follow(
           id,
-          options.follow(
-            id,
-            (frame) => {
-              if (frame.type !== "tick" || !options.current()) return;
-              if (!feed.acts(frame.everySeconds ?? 60, options.hidden())) return;
-              feed.begin(false);
-              void options.read(id).then(
-                (result) => {
-                  if (!options.current() || generation !== followGeneration) {
-                    feed.cancel();
-                    return;
-                  }
-                  feed.end(errorOf(result));
-                  push(result);
-                },
-                () => {
-                  if (!options.current() || generation !== followGeneration) {
-                    feed.cancel();
-                    return;
-                  }
-                  feed.end("failed");
-                },
-              );
-            },
-            () => follows.delete(id),
-          ),
+          (frame) => {
+            if (frame.type !== "tick" || !options.current()) return;
+            if (!feed.acts(frame.everySeconds ?? 60, options.hidden())) return;
+            feed.begin(false);
+            void options.read(id).then(
+              (result) => {
+                if (!options.current() || generation !== followGeneration) {
+                  feed.cancel();
+                  return;
+                }
+                feed.end(errorOf(result));
+                push(result);
+              },
+              () => {
+                if (!options.current() || generation !== followGeneration) {
+                  feed.cancel();
+                  return;
+                }
+                feed.end("failed");
+              },
+            );
+          },
+          () => {
+            if (generation !== followGeneration) return;
+            ended = true;
+            follows.delete(id);
+          },
         );
+        if (!ended && generation === followGeneration) follows.set(id, stopFollow);
       }
       return reading;
     },
