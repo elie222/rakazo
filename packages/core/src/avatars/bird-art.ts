@@ -1,3 +1,5 @@
+import { ellipse, line, pair, path as svgPath } from "./avatar-svg.js";
+
 const ink = "#211c30",
   milk = "#fff8e8",
   gold = "#ffbf27",
@@ -5,24 +7,9 @@ const ink = "#211c30",
   blue = "#3962e7",
   sea = "#75e6dc",
   navy = "#343250";
-const path = (d: string, f = "none", w = 3.6) => `<path d="${d}" fill="${f}" stroke-width="${w}"/>`;
+const path = (d: string, f = "none", w = 3.6) => svgPath(d, f, `stroke-width="${w}"`);
 const dot = (x: number, y: number, r: number, f: string, w = 0, h = r) =>
-  '<ellipse cx="' +
-  x +
-  '" cy="' +
-  y +
-  '" rx="' +
-  r +
-  '" ry="' +
-  h +
-  '" fill="' +
-  f +
-  '" stroke-width="' +
-  w +
-  '"/>';
-const pair = (a: string) => `${a}<g transform="translate(200 0) scale(-1 1)">${a}</g>`;
-const line = (d: string, color: string, w: number) =>
-  `<path d="${d}" stroke="${color}" stroke-width="${w}" fill="none"/>`;
+  ellipse(x, y, r, h, f, `stroke-width="${w}"`);
 const star = (x: number, y: number, k: number, f: string) =>
   '<g transform="translate(' +
   x +

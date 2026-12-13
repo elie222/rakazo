@@ -8,6 +8,7 @@ import {
   parseWardrobe,
   wardrobeValue,
 } from "@rakazo/contracts";
+import { ellipse, group as g, line, pair, path } from "./avatar-svg.js";
 import { birdArt } from "./bird-art.js";
 import { resolvePersonaColorDef, shippedHash } from "./bot-avatar-colors.js";
 
@@ -139,13 +140,10 @@ const black = "#191828",
   paper = "#fffcf4",
   ice = "#bfe7ff",
   steel = "#e5e7f0";
-const p = (d: string, f: string, o = 1) => `<path d="${d}" fill="${f}" opacity="${o}"/>`;
+const p = (d: string, f: string, o = 1) => path(d, f, `opacity="${o}"`);
 const e = (x: number, y: number, w: number, h: number, f: string, o = 1) =>
-  `<ellipse cx="${x}" cy="${y}" rx="${w}" ry="${h}" fill="${f}" opacity="${o}"/>`;
-const l = (d: string, f: string, w: number, o = 1) =>
-  `<path d="${d}" fill="none" stroke="${f}" stroke-width="${w}" opacity="${o}" stroke-linecap="round"/>`;
-const g = (t: string, a: string) => `<g transform="${t}">${a}</g>`,
-  pair = (a: string) => a + g("translate(200 0) scale(-1 1)", a);
+  ellipse(x, y, w, h, f, `opacity="${o}"`);
+const l = (d: string, f: string, w: number, o = 1) => line(d, f, w, o);
 const sparkle = (x: number, y: number, k: number) =>
   g(`translate(${x} ${y}) scale(${k})`, p("M0 -10Q1 -1 8 0Q1 1 0 10Q-1 1 -8 0Q-1 -1 0 -10", gold));
 const headset =

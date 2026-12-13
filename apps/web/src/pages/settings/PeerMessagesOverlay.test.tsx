@@ -118,7 +118,7 @@ async function open(onClose = () => undefined, cachedHistory?: ReturnType<typeof
           botColor="#123456::wear_mail.none.pilot"
           peerBotId="peer"
           peerBotName="Researcher"
-          peerBotColor="#345678::wear_coffee.sprout.dj"
+          peerBotColor="#345678::shape_3"
           onClose={onClose}
         />
       </QueryClientProvider>,
