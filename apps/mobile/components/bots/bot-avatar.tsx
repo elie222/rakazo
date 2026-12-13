@@ -41,6 +41,7 @@ import { mobileBotAvatarPresentation } from "../../lib/bots/bot-avatar";
 import { mobileLogoAvatarActivity } from "../../lib/bots/logo-avatar-activity";
 import { useMobileTokens } from "../../lib/native/native";
 import { NativeSymbol } from "../native/native-symbol";
+import { ActivityDots } from "./activity-dots";
 import { LogoAvatar } from "./logo-avatar";
 
 const AnimatedRect = Animated.createAnimatedComponent(Rect);
@@ -140,12 +141,12 @@ export const BotAvatar = memo(function BotAvatar(props: BotAvatarProps) {
   const portrait = illustratedAvatar(props.avatarSet, props.color, props.identity || props.color);
   if (portrait) {
     const { size = 54, muted = false, status } = props;
+    const writing = props.composing || props.activity === "writing";
+    if (writing && props.motion === "running") return <ActivityDots typing size={size} />;
     return (
       <View style={{ width: size, height: size }}>
         <AvatarArtwork xml={portrait} size={size} />
-        {isRunWorking(status) && !props.composing && props.motion !== "running" ? (
-          <WorkingDot size={size} muted={muted} />
-        ) : null}
+        {isRunWorking(status) && !writing ? <WorkingDot size={size} muted={muted} /> : null}
         {muted ? <MutedBadge size={size} /> : null}
       </View>
     );

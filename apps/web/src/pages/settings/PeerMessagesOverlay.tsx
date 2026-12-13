@@ -6,6 +6,7 @@ import {
   newestPageCards,
   pageCardSuperseded,
   peerConversations,
+  resolvePersonaColorDef,
 } from "@rakazo/core";
 import {
   BotAvatar,
@@ -57,6 +58,8 @@ export function PeerMessagesOverlay({
   onClose: () => void;
 }) {
   const { t } = useLingui();
+  const botTint = resolvePersonaColorDef(botId, botColor).hex;
+  const peerTint = resolvePersonaColorDef(peerBotId, peerBotColor).hex;
   const desktop = desktopBridge();
   const chromeKind = windowChromeKind(desktop);
   const hasWindowChrome = chromeKind !== "none";
@@ -126,7 +129,7 @@ export function PeerMessagesOverlay({
             dir="auto"
           >
             <BotAvatar avatarSet={botAvatarSet} color={botColor} identity={botId} size={20} />
-            <span className="truncate" style={{ color: botColor }}>
+            <span className="truncate" style={{ color: botTint }}>
               {botName}
             </span>
             <span className="text-muted-foreground" aria-hidden="true">
@@ -138,7 +141,7 @@ export function PeerMessagesOverlay({
               identity={peerBotId}
               size={20}
             />
-            <span className="truncate" style={{ color: peerBotColor }}>
+            <span className="truncate" style={{ color: peerTint }}>
               {peerBotName}
             </span>
           </DialogTitle>
@@ -200,7 +203,7 @@ export function PeerMessagesOverlay({
                   >
                     <div
                       className="mb-1 text-label font-medium"
-                      style={{ color: sent ? botColor : peerBotColor }}
+                      style={{ color: sent ? botTint : peerTint }}
                       dir="auto"
                     >
                       {sent ? botName : peerBotName}
