@@ -25,15 +25,114 @@ import { runLeaseFor } from "../runs/assembly/run-messages.js";
 import type { ExecutorDeps } from "../runs/executor/executor-deps.js";
 import { wakeRun } from "../runs/wakeups/wake-run.js";
 
-export async function handoffToGroupBot(
-  deps: Pick<ExecutorDeps, "prisma" | "events" | "jobs" | "runLease">,
-  run: {
-    id: string;
+type GroupHandoffRunRef = {
+  id: string;
+  spaceId: string;
+  threadId: string;
+  botId: string;
+  userId: string;
+};
+
+function untaggedSourceMessageIds(source: {
+  sourceMessageId: string | null;
+  steeringMessages?: Array<{ messageId: string }>;
+}): string[] {
+  return [
+    ...new Set(
+      [
+        source.sourceMessageId,
+        ...(source.steeringMessages ?? []).map((item) => item.messageId),
+      ].filter((id): id is string => Boolean(id)),
+    ),
+  ];
+}
+
+async function findBusyUntaggedTeammate(
+  db: Pick<PrismaClient, "run">,
+  params: {
     spaceId: string;
     threadId: string;
-    botId: string;
-    userId: string;
+    targetId: string;
+    targetName: string;
+    sourceMessageIds: string[];
   },
+) {
+  if (params.sourceMessageIds.length === 0) return null;
+  const siblingRun = await db.run.findFirst({
+    where: {
+      spaceId: params.spaceId,
+      threadId: params.threadId,
+      botId: params.targetId,
+      status: { in: [...ACTIVE_RUN_STATUSES] },
+      OR: [
+        { sourceMessageId: { in: params.sourceMessageIds } },
+        { steeringMessages: { some: { messageId: { in: params.sourceMessageIds } } } },
+      ],
+    },
+    select: { id: true },
+  });
+  if (!siblingRun) return null;
+  return {
+    error: `${params.targetName} is still handling this message; wait for its turn to finish before handing off a next stage`,
+  } as const;
+}
+
+/**
+ * Pre-checks whether an untagged in-group handoff target is still active on the same user
+ * message, so the tool can refuse before copying attachments or posting interim narration.
+ * `handoffToGroupBot` re-checks under the group and thread locks.
+ */
+export async function checkGroupHandoffTargetBusy(
+  prisma: Pick<PrismaClient, "chatGroup" | "run">,
+  run: GroupHandoffRunRef,
+  groupId: string,
+  input: { bot_id?: string; confirm_name?: string },
+): Promise<{ error: string } | null> {
+  const group = await prisma.chatGroup.findFirst({
+    where: { id: groupId, spaceId: run.spaceId, archivedAt: null },
+    include: {
+      thread: { select: { id: true } },
+      members: {
+        where: { bot: { archivedAt: null } },
+        include: { bot: { select: { id: true, name: true } } },
+        orderBy: { createdAt: "asc" },
+      },
+    },
+  });
+  if (!group?.thread || group.thread.id !== run.threadId) return null;
+  const target = resolveBotAddress(
+    group.members.map((member) => member.bot),
+    { botId: input.bot_id, name: input.confirm_name },
+  );
+  if (!target || target.id === run.botId) return null;
+  const activeSource = await prisma.run.findFirst({
+    where: {
+      id: run.id,
+      spaceId: run.spaceId,
+      threadId: run.threadId,
+      botId: run.botId,
+      userId: run.userId,
+      status: "running",
+    },
+    select: {
+      groupReplyOptional: true,
+      sourceMessageId: true,
+      steeringMessages: { select: { messageId: true } },
+    },
+  });
+  if (!activeSource?.groupReplyOptional) return null;
+  return findBusyUntaggedTeammate(prisma, {
+    spaceId: run.spaceId,
+    threadId: group.thread.id,
+    targetId: target.id,
+    targetName: target.name,
+    sourceMessageIds: untaggedSourceMessageIds(activeSource),
+  });
+}
+
+export async function handoffToGroupBot(
+  deps: Pick<ExecutorDeps, "prisma" | "events" | "jobs" | "runLease">,
+  run: GroupHandoffRunRef,
   groupId: string,
   input: {
     bot_id?: string;
@@ -87,6 +186,7 @@ export async function handoffToGroupBot(
         id: true,
         groupReplyOptional: true,
         sourceMessageId: true,
+        steeringMessages: { select: { messageId: true } },
         thread: { select: { groupId: true } },
         sourceMessage: { select: { blocks: true } },
       },
@@ -149,27 +249,17 @@ export async function handoffToGroupBot(
     if (targetId === run.botId) return { error: "cannot hand off to yourself" } as const;
 
     // An untagged group message already started every member, so refuse handing off to a
-    // teammate whose turn for that same message is still active; once it finishes, a handoff
-    // can start the next stage.
-    if (inGroup && activeSource.groupReplyOptional && activeSource.sourceMessageId) {
-      const siblingRun = await tx.run.findFirst({
-        where: {
-          spaceId: run.spaceId,
-          threadId: targetThreadId,
-          botId: targetId,
-          status: { in: [...ACTIVE_RUN_STATUSES] },
-          OR: [
-            { sourceMessageId: activeSource.sourceMessageId },
-            { steeringMessages: { some: { messageId: activeSource.sourceMessageId } } },
-          ],
-        },
-        select: { id: true },
+    // teammate whose turn for that message (or a steered untagged follow-up) is still active;
+    // once it finishes, a handoff can start the next stage.
+    if (inGroup && activeSource.groupReplyOptional) {
+      const busy = await findBusyUntaggedTeammate(tx, {
+        spaceId: run.spaceId,
+        threadId: targetThreadId,
+        targetId,
+        targetName: target.name,
+        sourceMessageIds: untaggedSourceMessageIds(activeSource),
       });
-      if (siblingRun) {
-        return {
-          error: `${target.name} is still handling this message; wait for its turn to finish before handing off a next stage`,
-        } as const;
-      }
+      if (busy) return busy;
     }
 
     let sourceBlocks: MessageBlock[] = [];

@@ -2,7 +2,11 @@ import { ACTIVE_RUN_STATUSES, BOT_MESSAGE_MAX_HOPS } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { RunHistoryWriteError } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
-import { handoffToGroupBot, loadBotGroupDirectory } from "./group-handoff.js";
+import {
+  checkGroupHandoffTargetBusy,
+  handoffToGroupBot,
+  loadBotGroupDirectory,
+} from "./group-handoff.js";
 
 const run = {
   id: "run-a",
@@ -294,8 +298,8 @@ describe("group handoff ownership", () => {
           botId: "bot-b",
           status: { in: [...ACTIVE_RUN_STATUSES] },
           OR: [
-            { sourceMessageId: "msg-untagged" },
-            { steeringMessages: { some: { messageId: "msg-untagged" } } },
+            { sourceMessageId: { in: ["msg-untagged"] } },
+            { steeringMessages: { some: { messageId: { in: ["msg-untagged"] } } } },
           ],
         },
       }),
@@ -303,6 +307,97 @@ describe("group handoff ownership", () => {
     expect(messageCreate).not.toHaveBeenCalled();
     expect(runCreate).not.toHaveBeenCalled();
     expect(deps.jobs.enqueue).not.toHaveBeenCalled();
+  });
+
+  it("refuses an untagged handoff when a steered follow-up message started an active run for the teammate", async () => {
+    const { deps, messageCreate, runCreate, tx } = harness([
+      { kind: "text", text: "First untagged message" },
+    ]);
+    tx.run.findFirst
+      .mockResolvedValueOnce({
+        id: run.id,
+        trigger: "user",
+        groupReplyOptional: true,
+        sourceMessageId: "msg-untagged-1",
+        steeringMessages: [{ messageId: "msg-untagged-2" }],
+        thread: { groupId: "group-1" },
+        sourceMessage: {
+          blocks: [{ kind: "text", text: "First untagged message" }],
+          role: "user",
+        },
+      } as never)
+      .mockResolvedValueOnce({ id: "run-b-active-2" } as never);
+
+    await expect(
+      handoffToGroupBot(deps as never, run, "group-1", {
+        bot_id: "bot-b",
+        message: "Fact-check the second message",
+      }),
+    ).resolves.toEqual({
+      error:
+        "BOT-B is still handling this message; wait for its turn to finish before handing off a next stage",
+    });
+
+    expect(tx.run.findFirst).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({
+        select: expect.objectContaining({
+          steeringMessages: { select: { messageId: true } },
+        }),
+      }),
+    );
+    expect(tx.run.findFirst).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        where: {
+          spaceId: run.spaceId,
+          threadId: run.threadId,
+          botId: "bot-b",
+          status: { in: [...ACTIVE_RUN_STATUSES] },
+          OR: [
+            { sourceMessageId: { in: ["msg-untagged-1", "msg-untagged-2"] } },
+            {
+              steeringMessages: {
+                some: { messageId: { in: ["msg-untagged-1", "msg-untagged-2"] } },
+              },
+            },
+          ],
+        },
+      }),
+    );
+    expect(messageCreate).not.toHaveBeenCalled();
+    expect(runCreate).not.toHaveBeenCalled();
+    expect(deps.jobs.enqueue).not.toHaveBeenCalled();
+  });
+
+  it("pre-checks busy teammates on initial or steered untagged messages before side effects", async () => {
+    const { tx } = harness([{ kind: "text", text: "First untagged message" }]);
+    tx.run.findFirst
+      .mockResolvedValueOnce({
+        groupReplyOptional: true,
+        sourceMessageId: "msg-untagged-1",
+        steeringMessages: [{ messageId: "msg-untagged-2" }],
+      } as never)
+      .mockResolvedValueOnce({ id: "run-b-active-2" } as never);
+
+    await expect(
+      checkGroupHandoffTargetBusy(tx as never, run, "group-1", { bot_id: "bot-b" }),
+    ).resolves.toEqual({
+      error:
+        "BOT-B is still handling this message; wait for its turn to finish before handing off a next stage",
+    });
+
+    tx.run.findFirst
+      .mockResolvedValueOnce({
+        groupReplyOptional: true,
+        sourceMessageId: "msg-untagged-1",
+        steeringMessages: [{ messageId: "msg-untagged-2" }],
+      } as never)
+      .mockResolvedValueOnce(null as never);
+
+    await expect(
+      checkGroupHandoffTargetBusy(tx as never, run, "group-1", { bot_id: "bot-b" }),
+    ).resolves.toBeNull();
   });
 
   it("allows handing off a next stage from an untagged group turn once the teammate's run for that message has finished", async () => {
