@@ -1,6 +1,11 @@
 import type { MessageAuthor, MessageBlock, ReplyQuote, ToolHistory } from "@rakazo/contracts";
 import { CHAT_MOVED_ERROR_CODE, ReplyQuotesSchema } from "@rakazo/contracts";
-import { ClientError, splitToolHistory } from "@rakazo/core";
+import {
+  BACKGROUND_HELPER_TRIGGER,
+  ClientError,
+  HELPER_RESULT_TRIGGER,
+  splitToolHistory,
+} from "@rakazo/core";
 import type { PrismaClient } from "../database/client.js";
 import { Prisma } from "../database/client.js";
 import { readJsonColumn } from "../database/json-column.js";
@@ -116,6 +121,7 @@ export const completionTriggers: readonly string[] = [
   "cloud_agent",
   "purchase",
   "phone_call",
+  HELPER_RESULT_TRIGGER,
 ];
 
 /** Video wakes used to record only the job nonce. Follow the launch for history,
@@ -127,11 +133,16 @@ function historyRuns(runId: Prisma.Sql) {
     UNION
     SELECT p.id, p."spaceId", p."threadId", p."botId", p."userId", p.trigger, p."sourceMessageId", p."delegatedFromRunId", p."clientNonce"
     FROM lineage w
-    JOIN runs p ON p.id = COALESCE(w."delegatedFromRunId", (
+    -- The helper works in a private thread. Skip it and match its launch in the result's chat.
+    JOIN runs p ON p.id = CASE WHEN w.trigger = ${HELPER_RESULT_TRIGGER} THEN (
+      SELECT h."delegatedFromRunId" FROM runs h
+      WHERE h.id = w."delegatedFromRunId" AND h.trigger = ${BACKGROUND_HELPER_TRIGGER}
+        AND h."spaceId" = w."spaceId" AND h."botId" = w."botId" AND h."userId" = w."userId"
+    ) ELSE COALESCE(w."delegatedFromRunId", (
       SELECT e."runId" FROM external_effects e
       WHERE w.trigger = 'media' AND starts_with(w."clientNonce", 'media-wake:') AND e.id = substr(w."clientNonce", 12)
         AND e."spaceId" = w."spaceId" AND e.kind = 'media_generation_job' AND e.request->>'tool' = 'generate_video'
-    ))
+    )) END
     WHERE w.trigger IN (${Prisma.join(completionTriggers)}) AND p."spaceId" = w."spaceId" AND p."threadId" = w."threadId"
       AND p."botId" = w."botId" AND p."userId" = w."userId"
   )`;

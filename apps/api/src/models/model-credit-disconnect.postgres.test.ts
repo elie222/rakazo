@@ -7,6 +7,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import type { RouterDeps } from "../router.js";
 import { createRouter } from "../router.js";
 import { handle } from "../router-test-support.js";
+import { handleRpcError } from "../rpc-errors.js";
 
 const suite = process.env.VERIFY_DATABASE && process.env.DATABASE_URL ? describe : describe.skip;
 suite("personal connection removal preserves credit models (PostgreSQL)", () => {
@@ -94,41 +95,81 @@ suite("personal connection removal preserves credit models (PostgreSQL)", () => 
     await db.prisma.$disconnect();
     await db.pool.end();
   });
+  async function disconnect(kind: string) {
+    const deps = {
+      prisma: db.prisma,
+      oauthLogins: { cancelProvider: vi.fn(async () => undefined) },
+      env: {
+        defaultProvider: "scripted",
+        defaultModel: "fake-model",
+        webOrigin: "https://example.test",
+        screenProxySecret: "fake-test-secret",
+        sandboxProvider: "fake",
+        agentRuntime: "scripted",
+      },
+    } as unknown as RouterDeps;
+    let failure: unknown;
+    const handler = new RPCHandler(createRouter(deps), {
+      clientInterceptors: [
+        onError((error, { path }) => {
+          failure = error;
+          handleRpcError(error, path);
+        }),
+      ],
+    });
+    const response = await handle(
+      handler,
+      new Request("https://api.example.test/rpc/models/disconnect", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          json: { provider: "openai", ...(kind === "named" ? { credentialId } : {}) },
+        }),
+      }),
+      { prefix: "/rpc", context: { actor } },
+    );
+    if (response.status >= 500) throw failure;
+    return response;
+  }
+
+  it.skipIf(process.platform !== "linux")(
+    "keeps the last connection for an active inbound pin in another Space",
+    async () => {
+      vi.stubEnv("RAKAZO_CLI_PROFILE_ROOT", "/fixture");
+      try {
+        const spaceId = spaceIds[1]!;
+        const bot = await system.bot.create({
+          data: { spaceId, userId, name: "Fixture", color: "blue" },
+        });
+        const routine = await system.routine.create({
+          data: {
+            spaceId,
+            userId,
+            botId: bot.id,
+            name: "Webhook",
+            prompt: "fixture",
+            crons: [],
+            active: true,
+            webhookEnabled: true,
+            modelProvider: "openai",
+            modelId: "fixture-model",
+          },
+        });
+        expect((await disconnect("named")).status).toBe(400);
+        expect(await system.userModelCredential.count({ where: { id: credentialId } })).toBe(1);
+        await system.routine.update({ where: { id: routine.id }, data: { active: false } });
+        expect((await disconnect("named")).status).toBe(200);
+        expect(await system.userModelCredential.count({ where: { id: credentialId } })).toBe(0);
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    },
+  );
+
   it.each(["named", "provider-wide"])(
     "preserves account and every Space credit choice when removing the last key (%s)",
     async (kind) => {
-      const deps = {
-        prisma: db.prisma,
-        oauthLogins: { cancelProvider: vi.fn(async () => undefined) },
-        env: {
-          defaultProvider: "scripted",
-          defaultModel: "fake-model",
-          webOrigin: "https://example.test",
-          screenProxySecret: "fake-test-secret",
-          sandboxProvider: "fake",
-          agentRuntime: "scripted",
-        },
-      } as unknown as RouterDeps;
-      let failure: unknown;
-      const handler = new RPCHandler(createRouter(deps), {
-        clientInterceptors: [
-          onError((error) => {
-            failure = error;
-          }),
-        ],
-      });
-      const response = await handle(
-        handler,
-        new Request("https://api.example.test/rpc/models/disconnect", {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({
-            json: { provider: "openai", ...(kind === "named" ? { credentialId } : {}) },
-          }),
-        }),
-        { prefix: "/rpc", context: { actor } },
-      );
-      expect(failure).toBeUndefined();
+      const response = await disconnect(kind);
       expect(response.status).toBe(200);
       const remaining = [
         {

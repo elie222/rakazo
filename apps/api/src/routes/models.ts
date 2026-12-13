@@ -930,7 +930,12 @@ export function modelsRoutes(ctx: RouterContext) {
               );
               if (existing.length === 0) return;
               if (lastConnection)
-                await assertInboundDisconnect(tx, context.actor.userId, input.provider);
+                await assertInboundDisconnect(
+                  tx,
+                  context.actor.userId,
+                  input.provider,
+                  deps.billing?.modelCreditsEnabled,
+                );
               const { jobs, retained } = await prepareCliDisconnect(
                 deps,
                 tx,

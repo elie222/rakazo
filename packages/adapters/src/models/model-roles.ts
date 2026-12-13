@@ -36,13 +36,14 @@ import {
   inboundModelRefusal,
   ownerCliProfilesEnabled,
 } from "../cli-models/agent-clis.js";
+import { modelCreditBillingEnabled } from "../model-credits/billing-enabled.js";
 import {
   approvedModelCreditOffering,
   cheapestModelCreditOffering,
   modelCreditOfferings,
 } from "../model-credits/offerings.js";
 import type { SavedDeploymentModel } from "./deployment-model.js";
-import { adminDeploymentModel } from "./deployment-model.js";
+import { adminDeploymentModel, resolveDeploymentModel } from "./deployment-model.js";
 import { modelProviderDefinition } from "./model-provider-registry.js";
 import type { ConnectedModelResolution, ModelChoice, ModelCredential } from "./model-selection.js";
 import { findConnectedModelCredential, UnavailableModelForAuthError } from "./model-selection.js";
@@ -478,28 +479,55 @@ export async function assertInboundMainModel(
   if (routines.length) throw new ClientError("BAD_REQUEST", refusal);
 }
 
-/** Losing the last connection for a shared bot's override exposes the member's main model. */
+/** Protect active event pins and inherited choices when the last connection goes away. */
 export async function assertInboundDisconnect(
   tx: Prisma.TransactionClient,
   userId: string,
   provider: string,
+  billingEnabled?: boolean,
 ) {
   if (!ownerCliProfilesEnabled() || inboundModelRefusal(provider)) return;
   await runAsSystemInTransaction(
     tx,
     "check the member's inbound overrides across Spaces",
     async () => {
-      const spaces = await tx.routine.findMany({
+      const providers = { in: storedPiProviderIds(provider) };
+      const choices = await tx.routine.findMany({
         where: {
-          ...inboundFollowers,
+          ...activeInbound,
           userId,
-          bot: { archivedAt: null, modelProvider: { in: storedPiProviderIds(provider) } },
-          space: { memberships: { some: { userId } } },
+          space: { ...withoutModelLock, memberships: { some: { userId } } },
+          bot: { archivedAt: null },
+          AND: [
+            {
+              OR: [
+                { modelProvider: providers, modelId: { not: null } },
+                { modelProvider: null, bot: { modelProvider: providers } },
+              ],
+            },
+          ],
         },
-        distinct: ["spaceId"],
-        select: { spaceId: true },
+        distinct: ["spaceId", "modelId", "modelProvider"],
+        select: { spaceId: true, modelId: true, modelProvider: true },
       });
-      for (const { spaceId } of spaces) {
+      // An explicit event pin cannot fall back to the member's main model.
+      const pins = choices.flatMap(({ modelProvider, modelId }) =>
+        modelProvider && modelId ? [modelId] : [],
+      );
+      if (pins.length) {
+        const credits = await modelCreditBillingEnabled({ prisma: tx, billingEnabled });
+        if (
+          !credits ||
+          (provider !== resolveDeploymentModel().provider &&
+            pins.some((id) => !approvedModelCreditOffering(provider, id)))
+        )
+          throw new ClientError(
+            "BAD_REQUEST",
+            "Change or pause active inbound routines using this provider before disconnecting.",
+          );
+      }
+      for (const { spaceId, modelProvider } of choices) {
+        if (modelProvider) continue;
         const refusal = await inboundRoutineModelRefusal(tx, { spaceId, userId });
         if (refusal) throw new ClientError("BAD_REQUEST", refusal);
       }

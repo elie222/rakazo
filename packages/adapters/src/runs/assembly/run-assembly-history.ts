@@ -301,7 +301,7 @@ export async function loadTurnContext(
             today: latestEndedDate(deps.now?.() ?? new Date()),
             memberUserId: parts.records.privateMemberUserId,
           }),
-      savedContextHidden
+      savedContextHidden || parts.records.firstSiblingSeq != null
         ? Promise.resolve("")
         : loadAgentScratchpadContext(deps, {
             spaceId: run.spaceId,

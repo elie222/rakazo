@@ -1825,16 +1825,6 @@ describe("model disconnect", () => {
         const provider = connection("work").provider;
         expect((await call({ provider })).status).toBe(400);
         expect(tx.userModelCredential.deleteMany).not.toHaveBeenCalled();
-        expect(tx.routine.findMany).toHaveBeenCalledWith(
-          expect.objectContaining({
-            where: expect.objectContaining({
-              active: true,
-              modelProvider: null,
-              userId: actor.userId,
-              bot: { archivedAt: null, modelProvider: { in: [provider] } },
-            }),
-          }),
-        );
         expect((await call({ provider, credentialId: "work" })).status).toBe(200);
         expect(tx.routine.findMany).toHaveBeenCalledOnce();
         expect((await disconnectDeps().call({ provider })).status).toBe(200);

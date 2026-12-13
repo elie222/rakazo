@@ -1,7 +1,7 @@
 import type { PrismaClient } from "@rakazo/db";
 import { loadRunHistory } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
-import { readThreadHistory } from "./run-assembly-history.js";
+import { loadTurnContext, readThreadHistory } from "./run-assembly-history.js";
 import { inboundHistorySource } from "./run-assembly-records.js";
 
 type ReadHistoryInput = Parameters<typeof readThreadHistory>;
@@ -162,3 +162,41 @@ describe("routine history alongside chat", () => {
     expect(includeSemanticRecall).toBe(false);
   });
 });
+
+it.each([undefined, 2])(
+  "isolates scratchpad notes at sibling sequence %s",
+  async (firstSiblingSeq) => {
+    const note = {
+      id: "item",
+      title: "open task",
+      notes: "group-marker",
+      status: "open",
+      createdAt: new Date(0),
+      updatedAt: new Date(0),
+    };
+    const prisma = {
+      steeringMessage: { findMany: async () => [] },
+      scratchpadItem: { findMany: async () => [note], count: async () => 0 },
+    };
+    const { scratchpadContext } = await loadTurnContext(
+      {
+        run: { trigger: "webhook", botId: "bot", spaceId: "space" },
+        runId: "run",
+        deps: { prisma, memory: { read: async () => ({ documents: [] }) } },
+      } as unknown as Parameters<typeof loadTurnContext>[0],
+      {
+        records: {
+          firstSiblingSeq,
+          bot: { id: "bot" },
+          messages: [],
+          thread: { id: "chat" },
+          conversationThread: {},
+        },
+        connected: {},
+        thread: { compactedHistory: { history: [] }, threadContext: {} },
+      } as unknown as Parameters<typeof loadTurnContext>[1],
+    );
+    if (firstSiblingSeq == null) expect(scratchpadContext).toContain(note.notes);
+    else expect(scratchpadContext).toBe("");
+  },
+);

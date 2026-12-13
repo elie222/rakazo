@@ -184,6 +184,14 @@ postgres("history retrieval (PostgreSQL)", () => {
       INSERT INTO messages VALUES
         ('job-reply','split-chat',11,'bot','purchase',NULL,'2026-01-01','[{"kind":"text","text":"splitprobe"}]');
     `);
+    await pool.query(`
+      INSERT INTO runs VALUES
+        ('helper','synthetic-space','synthetic-user','helper-chat','synthetic-bot',NULL,'done',now(),now(),'helper','wake',NULL),
+        ('result','synthetic-space','synthetic-user','split-chat','synthetic-bot',NULL,'done',now(),now(),'helper_result','helper',NULL);
+      INSERT INTO messages VALUES
+        ('helper-reply','split-chat',12,'bot','result',NULL,'2026-01-01','[{"kind":"text","text":"splitprobe"}]');
+    `);
+    expect.soft(ids(await readHistory(prisma, target, { messageId: "helper-reply" }))).toEqual([]);
     const afterCompletion = await loadRunHistory(
       prisma,
       { ...scope, id: "wake", threadId: target.threadId },
@@ -194,7 +202,7 @@ postgres("history retrieval (PostgreSQL)", () => {
     );
     expect.soft(afterCompletion.inboundDelivery?.sources.sort()).toEqual(["new-event", "sibling"]);
     expect.soft(afterCompletion.messages.find((m) => m.id === "own")?.siblingDelivery).toBe(true);
-    for (const id of ["legacy", "wake", "cloud_agent", "purchase", "phone_call"]) {
+    for (const id of ["result", "legacy", "wake", "cloud_agent", "purchase", "phone_call"]) {
       expect.soft(await completionHistoryOrigin(prisma, { ...target, id })).toMatchObject({
         id: "assigned",
         sourceMessageId: "new-event",
@@ -219,7 +227,7 @@ postgres("history retrieval (PostgreSQL)", () => {
       undefined,
       { includeToolHistory: false, inboundSource: { runId: "mine", messageId: "own" } },
     );
-    for (const id of ["queued-reply", "legacy-reply", "video-reply", "job-reply"])
+    for (const id of ["queued-reply", "legacy-reply", "video-reply", "job-reply", "helper-reply"])
       expect(replay.messages.find((m) => m.id === id)?.siblingDelivery).toBe(true);
   });
 
