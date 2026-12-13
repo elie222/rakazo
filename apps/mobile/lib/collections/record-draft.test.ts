@@ -1,5 +1,5 @@
 import type { CollectionField } from "@rakazo/contracts";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   buildRecordSubmitValues,
   createRecordDraft,
@@ -56,6 +56,13 @@ describe("record draft", () => {
       title: "Lead",
       due: "2026-06-01",
     });
+  });
+
+  it("edits a date saved with a time as the viewer's day", () => {
+    vi.stubEnv("TZ", "Asia/Tokyo");
+    const draft = createRecordDraft(fields, { due: "2026-12-01T20:00:00.000Z" });
+    vi.unstubAllEnvs();
+    expect(draft.values.due).toBe("2026-12-02");
   });
 
   it("toggles multi-select option IDs without splitting IDs that contain commas", () => {
