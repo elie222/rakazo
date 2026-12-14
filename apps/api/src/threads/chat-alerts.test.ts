@@ -44,6 +44,7 @@ describe("notifications.subscribe", () => {
         actor.userId,
         actor.spaceId,
         expect.any(AbortSignal),
+        undefined,
       );
     } finally {
       controller.abort();
@@ -142,7 +143,9 @@ describe("desktop push", () => {
   it("marks this session's desktop app live for the Space while the stream is open", async () => {
     const controller = new AbortController();
     const markDesktopLive = vi.fn(async () => {});
-    const followChatAlerts = vi.fn(async function* () {
+    const followChatAlerts = vi.fn(async function* (_user, _space, _signal, onSubscribed) {
+      expect(markDesktopLive).not.toHaveBeenCalled();
+      await onSubscribed();
       yield alert;
     });
     const client = createRouterClient(
@@ -178,7 +181,9 @@ describe("desktop push", () => {
     const markDesktopLive = vi.fn(async () => {});
     let now = 1_000_000;
     vi.spyOn(Date, "now").mockImplementation(() => now);
-    const followChatAlerts = vi.fn(async function* () {
+    const followChatAlerts = vi.fn(async function* (_user, _space, _signal, onSubscribed) {
+      expect(markDesktopLive).not.toHaveBeenCalled();
+      await onSubscribed();
       yield alert;
       now += 21_000;
       yield alert;

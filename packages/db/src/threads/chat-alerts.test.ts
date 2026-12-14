@@ -1,5 +1,5 @@
 import type { ChatAlert } from "@rakazo/contracts";
-import { flush } from "@rakazo/core/test-async";
+import { deferred, flush } from "@rakazo/core/test-async";
 import { describe, expect, it } from "vitest";
 import { createChatAlerts } from "./chat-alerts.js";
 
@@ -30,6 +30,29 @@ const alert: ChatAlert = {
 };
 
 describe("createChatAlerts", () => {
+  it("signals readiness only after the alert listener is attached", async () => {
+    const fanout = fakeFanout();
+    const connect = deferred();
+    const alerts = createChatAlerts({
+      ...fanout,
+      subscribe: async (...args: Parameters<typeof fanout.subscribe>) => {
+        await connect.promise;
+        return fanout.subscribe(...args);
+      },
+    } as never);
+    let ready = false;
+    const stream = alerts.follow("user-1", "space-1", undefined, async () => {
+      ready = true;
+      await alerts.publish("user-1", alert);
+    });
+    const pending = stream.next();
+    await flush();
+    expect(ready).toBe(false);
+    connect.resolve();
+    expect((await pending).value).toEqual(alert);
+    await stream.return(undefined);
+  });
+
   it("delivers only the followed user's alerts, skipping malformed ones", async () => {
     const fanout = fakeFanout();
     const alerts = createChatAlerts(fanout as never);

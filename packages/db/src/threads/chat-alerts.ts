@@ -6,7 +6,12 @@ import { ChatAlertSchema } from "@rakazo/contracts";
 export interface ChatAlerts {
   publish(userId: string, alert: ChatAlert): Promise<void>;
   /** Only alerts for `spaceId`, so other spaces never crowd them out of the queue. */
-  follow(userId: string, spaceId: string, signal?: AbortSignal): AsyncGenerator<ChatAlert>;
+  follow(
+    userId: string,
+    spaceId: string,
+    signal?: AbortSignal,
+    onSubscribed?: () => Promise<void>,
+  ): AsyncGenerator<ChatAlert>;
 }
 
 /** A stream that stops reading keeps only the newest alerts. */
@@ -25,7 +30,7 @@ export function createChatAlerts(realtime?: RealtimeFanout): ChatAlerts {
     async publish(userId, alert) {
       await realtime?.publish(chatAlertTopic(userId), JSON.stringify(alert));
     },
-    async *follow(userId, spaceId, signal) {
+    async *follow(userId, spaceId, signal, onSubscribed) {
       const queue: ChatAlert[] = [];
       let wake: (() => void) | undefined;
       const unsubscribe = realtime
@@ -43,6 +48,7 @@ export function createChatAlerts(realtime?: RealtimeFanout): ChatAlerts {
           })
         : async () => {};
       try {
+        if (realtime && !signal?.aborted) await onSubscribed?.();
         while (!signal?.aborted) {
           const next = queue.shift();
           if (next) {

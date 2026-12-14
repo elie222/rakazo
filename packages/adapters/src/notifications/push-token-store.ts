@@ -240,8 +240,8 @@ export class PrismaPushTokenStore implements PushTokenStore {
     return runAsSystem("register a desktop notification token", () =>
       withTransactionRetry(() =>
         this.prisma.$transaction(async (tx) => {
-          for (const key of [`push-user:${userId}`, `push-desktop:${id}`].sort())
-            await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${key}, 0))::text`;
+          await advisoryLock(tx, "push-desktop", id, "joined");
+          await advisoryLock(tx, "push-user", userId, "joined");
           // A registration that lost a race with sign-out must not publish the token.
           const sessions = await tx.$queryRaw<Array<{ id: string }>>`
           SELECT id FROM "session" WHERE id = ${sessionId} AND "userId" = ${userId}
@@ -274,7 +274,14 @@ export class PrismaPushTokenStore implements PushTokenStore {
           });
           // One token per signed-in app, and a few apps per account, so a client cannot make
           // every alert fan out to an unbounded number of APNs requests.
-          await tx.desktopPushDevice.deleteMany({ where: { userId, sessionId, id: { not: id } } });
+          // Expired registrations must not displace a Mac that can still receive alerts.
+          await tx.$executeRaw`
+            DELETE FROM desktop_push_devices d
+            WHERE d."userId" = ${userId} AND d.id <> ${id}
+              AND (d."sessionId" = ${sessionId} OR NOT EXISTS (
+                SELECT 1 FROM "session" s WHERE s.id = d."sessionId"
+                  AND s."userId" = d."userId" AND s."expiresAt" > CURRENT_TIMESTAMP
+              ))`;
           const kept = await tx.desktopPushDevice.findMany({
             where: { userId },
             orderBy: { updatedAt: "desc" },
@@ -496,7 +503,10 @@ export class PrismaPushTokenStore implements PushTokenStore {
               return;
             }
             await tx.callPushDevice.updateMany({ where, data: { sessionId: nextSessionId } });
-            await tx.desktopPushDevice.updateMany({ where, data: { sessionId: nextSessionId } });
+            await tx.desktopPushDevice.updateMany({
+              where,
+              data: { sessionId: nextSessionId, liveSpaceId: null, liveUntil: null },
+            });
             await tx.pushRegistration.updateMany({ where, data: { sessionId: nextSessionId } });
           } else await tx.pushRegistration.deleteMany({ where });
         }),

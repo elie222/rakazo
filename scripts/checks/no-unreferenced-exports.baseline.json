@@ -872,7 +872,6 @@
   "packages/db/src/spaces/spaces.ts:SpaceDeletionClaimOutcome",
   "packages/db/src/spaces/spaces.ts:SpaceDeletionTakeover",
   "packages/db/src/speech/costs.ts:SpeechPrice",
-  "packages/db/src/threads/chat-alerts.ts:ChatAlerts",
   "packages/db/src/threads/chat-alerts.ts:chatAlertTopic",
   "packages/db/src/threads/events.ts:ClearThreadInput",
   "packages/db/src/threads/events.ts:ClearThreadResult",

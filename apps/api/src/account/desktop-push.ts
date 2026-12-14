@@ -14,17 +14,14 @@ type DesktopPushDeps = Pick<RouterDeps, "env" | "pushTokens">;
  * mark is renewed by time, not by heartbeat, since a busy stream may never reach one, and it is
  * cleared when the stream ends.
  */
-export async function* whileDesktopLive<T>(
+export function desktopPresence(
   deps: DesktopPushDeps,
   context: { actor: { userId: string; spaceId: string }; sessionId?: string },
-  frames: AsyncIterable<T>,
-): AsyncGenerator<T> {
+) {
   const sessionId = deps.env?.desktopPushEnabled ? context.sessionId : undefined;
   const { userId, spaceId } = context.actor;
-  if (!sessionId) {
-    yield* frames;
-    return;
-  }
+  if (!sessionId)
+    return { onSubscribed: undefined, follow: <T>(frames: AsyncIterable<T>) => frames };
   let markedAt = 0;
   let written: Date | undefined;
   const mark = (on: boolean) => {
@@ -42,15 +39,28 @@ export async function* whileDesktopLive<T>(
       )
       .catch((error) => getLogger().warn("desktop live mark failed", { error }));
   };
-  try {
-    await mark(true);
-    for await (const frame of frames) {
-      if (Date.now() - markedAt >= HEARTBEAT_MS) await mark(true);
-      yield frame;
-    }
-  } finally {
-    await mark(false);
-  }
+  let closed = false;
+  let initial: Promise<void> | undefined;
+  return {
+    // Roster events and heartbeats may arrive before the alert listener is ready.
+    async onSubscribed() {
+      if (closed) return;
+      initial = mark(true);
+      await initial;
+    },
+    async *follow<T>(frames: AsyncIterable<T>) {
+      try {
+        for await (const frame of frames) {
+          if (written && Date.now() - markedAt >= HEARTBEAT_MS) await mark(true);
+          yield frame;
+        }
+      } finally {
+        closed = true;
+        await initial;
+        if (written) await mark(false);
+      }
+    },
+  };
 }
 
 /** Saves the calling session's desktop push token. A server that cannot push answers NOT_FOUND. */

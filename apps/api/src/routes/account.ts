@@ -64,7 +64,7 @@ import {
 } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { aiConsentStatus, allowAiConsent, declineAiConsent } from "../account/ai-consent.js";
-import { registerDesktopPush, whileDesktopLive } from "../account/desktop-push.js";
+import { desktopPresence, registerDesktopPush } from "../account/desktop-push.js";
 import { submitFeedback } from "../account/feedback.js";
 import {
   createAccessGrant,
@@ -512,14 +512,14 @@ export function accountRoutes(ctx: RouterContext) {
         } = deps.events;
         if (!followChatAlerts) throw new ORPCError("NOT_FOUND");
         const { spaceId, userId } = context.actor;
-        const rosterChanges = async function* (
+        const userChanges = async function* <T extends symbol>(
+          follow: typeof followRosterChanges,
+          change: T,
           signal: AbortSignal,
-        ): AsyncGenerator<typeof ROSTER_CHANGED> {
-          if (!followRosterChanges) return;
-          // The app re-reads the roster only on these signals, so a failure ends the stream the
-          // same way Space changes do below.
+        ): AsyncGenerator<T> {
+          if (!follow) return;
           try {
-            for await (const _ of followRosterChanges(userId, signal)) yield ROSTER_CHANGED;
+            for await (const _ of follow(userId, signal)) yield change;
           } catch (error) {
             await abortableDelay(SIGNAL_FAILURE_HOLD_MS, signal);
             throw error;
@@ -581,22 +581,11 @@ export function accountRoutes(ctx: RouterContext) {
             throw error;
           }
         };
-        const organizationChanges = async function* (
-          signal: AbortSignal,
-        ): AsyncGenerator<typeof ORGANIZATIONS_CHANGED> {
-          if (!followOrganizationChanges) return;
-          try {
-            for await (const _ of followOrganizationChanges(userId, signal))
-              yield ORGANIZATIONS_CHANGED;
-          } catch (error) {
-            await abortableDelay(SIGNAL_FAILURE_HOLD_MS, signal);
-            throw error;
-          }
-        };
+        const desktop = desktopPresence(deps, context);
         const frames = withHeartbeats(context, (signal) =>
           mergeStreams(
-            followChatAlerts(userId, spaceId, signal),
-            rosterChanges(signal),
+            followChatAlerts(userId, spaceId, signal, desktop.onSubscribed),
+            userChanges(followRosterChanges, ROSTER_CHANGED, signal),
             spaceChanges(signal),
             spaceChanges(signal, "meetingCalendar"),
             spaceChanges(signal, "nativeCalendar"),
@@ -607,10 +596,10 @@ export function accountRoutes(ctx: RouterContext) {
             spaceChanges(signal, "preferences"),
             // Only provider logins change the vault behind the person's back.
             ...(credentialProviderOriginsFor(userId).length ? [spaceChanges(signal, "vault")] : []),
-            organizationChanges(signal),
+            userChanges(followOrganizationChanges, ORGANIZATIONS_CHANGED, signal),
           ),
         );
-        for await (const next of whileDesktopLive(deps, context, frames)) {
+        for await (const next of desktop.follow(frames)) {
           if (next === HEARTBEAT) yield { type: "heartbeat" as const };
           else if (next === ROSTER_CHANGED) yield { type: "roster" as const };
           else if (next === ORGANIZATIONS_CHANGED) yield { type: "organizations" as const };

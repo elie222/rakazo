@@ -191,6 +191,30 @@ suite("database push registrations", () => {
     expect(await api.list(user("a"))).toEqual([]);
   });
 
+  it("leaves the old alert stream behind when a Mac changes sessions", async () => {
+    const replacement = session("replacement");
+    await runAsSystem("create a replacement session", () =>
+      a.prisma.session.create({
+        data: {
+          id: replacement,
+          token: replacement,
+          userId: user("a"),
+          expiresAt: new Date(Date.now() + 3600_000),
+        },
+      }),
+    );
+    const mac = "ab".repeat(32);
+    await api.saveDesktop(user("a"), mac, session("a"));
+    await api.markDesktopLive(user("a"), session("a"), {
+      spaceId: "space-1",
+      until: new Date(Date.now() + 60_000),
+    });
+    await api.endSession(user("a"), session("a"), replacement);
+    expect(await worker.hasDesktopTarget(user("a"), "space-1")).toBe(true);
+    await api.endSession(user("a"), replacement);
+    expect(await worker.hasDesktopTarget(user("a"), "space-1")).toBe(false);
+  });
+
   it("keeps desktop tokens per owner, skips apps live in a Space, and revokes them at sign-out", async () => {
     const desktopToken = `${"ab".repeat(32)}`;
     await api.saveDesktop(user("a"), desktopToken, session("a"));
