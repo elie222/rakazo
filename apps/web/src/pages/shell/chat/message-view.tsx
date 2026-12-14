@@ -22,8 +22,8 @@ import {
 import { skippedImageLabel } from "@rakazo/i18n/image-skip";
 import { restockNotifyText } from "@rakazo/i18n/restock-notify";
 import { BotAvatar, cn, resolvePersonaColorDef } from "@rakazo/ui-web";
-import { UserRound } from "lucide-react";
-import { memo, useCallback, useMemo } from "react";
+import { AppWindow, UserRound } from "lucide-react";
+import { memo, use, useCallback, useMemo } from "react";
 import { CollaborationMarker } from "../../../components/ai/CollaborationMarker";
 import { BuiCard } from "../../../components/ai/primitives";
 import { ComputerCard } from "../../../components/computers/ComputerCard";
@@ -60,6 +60,8 @@ import { useOpenPage } from "../../../lib/pages/pages";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
 import type { ImportSetupTarget } from "../bots/import-setup-card";
 import { ImportSetupCard } from "../bots/import-setup-card";
+import { PointPanelContext } from "../point-ask/point-panel-context";
+import { PointSourceCard } from "../point-ask/point-source-card";
 import { QuoteWells, ReplyLine } from "./chat-context";
 import { FALLBACK_BOT_COLOR, previewMessageText } from "./chat-shared";
 import type { GalleryImage } from "./image-gallery";
@@ -186,17 +188,24 @@ export const MessageView = memo(function MessageView({
   const isLive = message.id.startsWith("progress:");
   const quoteMessageId = message.id.includes(":") ? undefined : message.id;
 
+  const pointPanel = use(PointPanelContext);
   // Only what is drawn names the mentioned bots; copy, quote, and speech keep the original text.
   // A reply's quote comments show under their quotes, not again in its text.
   const blocks = useMemo(() => {
-    const own = blocksWithoutQuoteComments(message.blocks, message.replyQuotes);
+    const quoted = blocksWithoutQuoteComments(message.blocks, message.replyQuotes);
+    const captures = new Set(
+      quoted.flatMap((block) => (block.kind === "point_source" && block.imageArtifactId) || []),
+    );
+    const own = pointPanel
+      ? quoted.filter((block) => block.kind !== "image" || !captures.has(block.artifactId))
+      : quoted;
     return mentions?.length
       ? withBlockMentions(
           own,
           mentions.map((bot) => ({ id: bot.botId, name: bot.name })),
         )
       : own;
-  }, [message.blocks, message.replyQuotes, mentions]);
+  }, [message.blocks, message.replyQuotes, mentions, pointPanel]);
   const openPage = useOpenPage();
   const pageCards = pages?.length ? (
     <div className="mt-3 flex flex-col gap-3">
@@ -230,6 +239,30 @@ export const MessageView = memo(function MessageView({
     <QuoteWells quotes={message.replyQuotes} own={!author} onJump={onJumpToMessage} />
   ) : null;
   const firstTextIndex = blocks.findIndex((block) => block.kind === "text");
+  const pointIcons = pointPanel?.icons;
+  const pointApp = pointIcons
+    ? blocks.find((block) => block.kind === "point_source")?.app
+    : undefined;
+  const pointIcon = pointApp ? pointIcons?.get(pointApp) : undefined;
+  const pointMark = pointApp ? (
+    pointIcon ? (
+      <img
+        src={pointIcon}
+        alt={pointApp}
+        title={pointApp}
+        className="size-7 shrink-0 self-center"
+      />
+    ) : (
+      <span
+        role="img"
+        aria-label={pointApp}
+        title={pointApp}
+        className="flex size-7 shrink-0 items-center justify-center self-center rounded-lg bg-muted text-muted-foreground"
+      >
+        <AppWindow className="size-4" />
+      </span>
+    )
+  ) : null;
   const quotesOnly = Boolean(quoteWells) && firstTextIndex === -1;
   const speakerColorDef = useMemo(
     () => resolvePersonaColorDef(message.botId ?? "bot", speakerBot?.color),
@@ -244,23 +277,24 @@ export const MessageView = memo(function MessageView({
   const hoverAnchorIndex =
     textAnchorIndex === -1 ? blocks.findIndex((block) => block.kind === "ask") : textAnchorIndex;
   const peerReceipt = isPeerReceiptBlocks(message.blocks);
-  const hoverActions = peerReceipt ? null : (
-    <MessageHoverActions
-      message={message}
-      side={message.role === "user" ? "start" : "end"}
-      speakerName={speakerName ?? author?.name}
-      onReply={onReply}
-      onMarkUnread={onMarkUnread}
-      markedUnread={markedUnread}
-      skipImageTarget={meId && message.author?.id === meId ? artifactTarget : undefined}
-      onReact={onReact}
-      speech={
-        voiceReady && !isLive && canReadAloud && message.role !== "user"
-          ? { speaking, disabled: callHoldsSpeaker && !speaking, onSpeak: () => onSpeak(message) }
-          : undefined
-      }
-    />
-  );
+  const hoverActions =
+    peerReceipt || pointPanel ? null : (
+      <MessageHoverActions
+        message={message}
+        side={message.role === "user" ? "start" : "end"}
+        speakerName={speakerName ?? author?.name}
+        onReply={onReply}
+        onMarkUnread={onMarkUnread}
+        markedUnread={markedUnread}
+        skipImageTarget={meId && message.author?.id === meId ? artifactTarget : undefined}
+        onReact={onReact}
+        speech={
+          voiceReady && !isLive && canReadAloud && message.role !== "user"
+            ? { speaking, disabled: callHoldsSpeaker && !speaking, onSpeak: () => onSpeak(message) }
+            : undefined
+        }
+      />
+    );
   const messageContext = (
     <>
       {hideSenderLabel ? null : speakerName ? (
@@ -703,6 +737,7 @@ export const MessageView = memo(function MessageView({
               </div>
             );
           }
+          if (block.kind === "point_source") return <PointSourceCard key={i} block={block} />;
           if (block.kind === "file") {
             return (
               <div
@@ -726,13 +761,15 @@ export const MessageView = memo(function MessageView({
             return (
               <div
                 key={i}
-                className="relative flex w-fit max-w-full justify-end [@media(hover:none)]:w-full [@media(hover:none)]:flex-wrap"
+                className="relative flex w-fit max-w-full items-end justify-end gap-1.5 [@media(hover:none)]:w-full [@media(hover:none)]:flex-wrap"
               >
+                {i === firstTextIndex ? pointMark : null}
                 <div
                   data-testid="message-user-bubble"
                   data-quote-message-id={quoteMessageId}
                   className={cn(
                     "max-w-full whitespace-pre-wrap wrap-anywhere rounded-2xl px-4 py-2.5 text-body-lg",
+                    pointPanel && "rounded-[22px]",
                     author
                       ? "bg-muted text-foreground/90"
                       : "bg-chat-user text-chat-user-foreground",

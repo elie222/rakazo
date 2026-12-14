@@ -22,8 +22,16 @@ import { getLogger } from "@rakazo/logging";
 import type { ThreadTarget } from "./thread-target.js";
 
 /** A bare "stop" or "stop now" with nothing attached: the owner's Stop, sent as text. */
-export function isStopMessage(input: { text?: string; artifactIds?: string[] }) {
-  return !input.artifactIds?.length && parseMessagingCommand(input.text ?? "") === "stop";
+export function isStopMessage(input: {
+  text?: string;
+  artifactIds?: string[];
+  pointSources?: readonly unknown[];
+}) {
+  return (
+    !input.artifactIds?.length &&
+    !input.pointSources?.length &&
+    parseMessagingCommand(input.text ?? "") === "stop"
+  );
 }
 
 export const STOPPED_BY_MESSAGE_NOTE = "Stopped. Anything already done stays done.";

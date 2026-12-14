@@ -32,6 +32,7 @@ import {
   Fragment,
   memo,
   startTransition,
+  use,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -58,6 +59,8 @@ import { projectPageCards } from "../../../lib/pages/page-cards";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
 import { useEventListener } from "../../../lib/use-event-listener";
 import type { ImportSetupTarget } from "../bots/import-setup-card";
+import { inPointExchange, PointPanelContext } from "../point-ask/point-panel-context";
+import { PointWorking } from "../point-ask/point-working";
 import { isEditableTarget } from "../shell-shortcuts";
 import { TimeSeparator, UnreadDivider } from "./chat-context";
 import type { GalleryImage } from "./image-gallery";
@@ -323,8 +326,12 @@ export const Transcript = memo(function Transcript({
   const shownMessages = visibleReceipts.filter(
     (message) => !exchanges.lineOf.has(message.id) || exchanges.lines.has(message.id),
   );
-  const separatorIds = timeSeparatorIds(shownMessages);
-  const unreadDividerId = unreadDividerMessageId(shownMessages, unreadAfterSeq, olderCursor, meId);
+  const pointPanel = use(PointPanelContext);
+  const pointSince = pointPanel?.since ?? null;
+  const separatorIds = pointPanel ? new Set<string>() : timeSeparatorIds(shownMessages);
+  const unreadDividerId = pointPanel
+    ? null
+    : unreadDividerMessageId(shownMessages, unreadAfterSeq, olderCursor, meId);
   // Remounted per chat, so each opened chat paints its latest rows before the full history.
   const [tailOnly, setTailOnly] = useState(true);
   useEffect(() => startTransition(() => setTailOnly(false)), []);
@@ -334,10 +341,18 @@ export const Transcript = memo(function Transcript({
   const items = groupVoiceChats(reactionView.visibleMessages).filter(
     (item) => item.kind === "voiceChat" || shown(item.message),
   );
-  const shownItems = showTail ? items.slice(-FIRST_FRAME_ROWS) : items;
+  const exchangeItems = pointPanel
+    ? items.filter((item) =>
+        (item.kind === "voiceChat" ? item.messages : [item.message]).some((message) =>
+          inPointExchange(message, pointSince),
+        ),
+      )
+    : items;
+  const shownItems = showTail ? exchangeItems.slice(-FIRST_FRAME_ROWS) : exchangeItems;
   const continuedSenderIds = continuedSenderMessageIds(shownItems, separatorIds, unreadDividerId);
+  const activityLine = liveActivityLine(messages);
   const workingLabel =
-    liveActivityLine(messages) ?? (workingRoutine ? t`Running ${workingRoutine}…` : t`Thinking…`);
+    activityLine ?? (workingRoutine ? t`Running ${workingRoutine}…` : t`Thinking…`);
   const [quoteDraft, setQuoteDraft] = useState<{
     message: ThreadMessage;
     text: string;
@@ -735,7 +750,7 @@ export const Transcript = memo(function Transcript({
               : undefined
           }
         >
-          {olderCursor != null && !showTail ? (
+          {!pointPanel && olderCursor != null && !showTail ? (
             <Button
               variant="ghost"
               size="sm"
@@ -899,7 +914,19 @@ export const Transcript = memo(function Transcript({
           !messages.some(
             (message) => message.id.startsWith("progress:") && liveMessageComposing(message.blocks),
           ) ? (
-            <ActiveBotGlyph bots={workingBots} label={workingLabel} />
+            pointPanel ? (
+              <PointWorking
+                bots={workingBots}
+                activity={activityLine}
+                worked={messages.some(
+                  (message) =>
+                    message.id.startsWith("progress:") &&
+                    message.blocks.some((block) => block.kind === "steps"),
+                )}
+              />
+            ) : (
+              <ActiveBotGlyph bots={workingBots} label={workingLabel} />
+            )
           ) : null}
         </div>
       </ImageGalleryProvider>
