@@ -32,6 +32,7 @@ import { attachmentPickerAccept } from "../../../lib/composer/attachment-picker-
 import {
   appendComposerDraftText,
   beginComposerDraftSubmission,
+  chatWasDeleted,
   keepComposerRetryNonce,
   readComposerDraft,
   readComposerDraftBindings,
@@ -57,6 +58,7 @@ import { ComposerError } from "./composer-error";
 import { ComposerChip, ComposerMentionHighlights } from "./composer-mentions";
 import {
   ComposerActions,
+  composerGrid,
   MentionPicker,
   PendingAttachmentChips,
   SlashPicker,
@@ -99,6 +101,7 @@ const ComposerBody = memo(function Composer({
   onSend,
   onStop,
   phoneCallsEnabled,
+  voiceCall,
   dictationTranscribe,
   replyTarget,
   replyQuotes,
@@ -144,6 +147,7 @@ const ComposerBody = memo(function Composer({
   ) => Promise<boolean>;
   onStop: () => Promise<void>;
   phoneCallsEnabled?: boolean;
+  voiceCall?: ComponentProps<typeof ComposerActions>["voiceCall"];
   /** Hold-to-talk falls back to the voice provider's transcription; undefined while unknown. */
   dictationTranscribe?: boolean;
   artifactTarget: ArtifactTarget;
@@ -194,10 +198,11 @@ const ComposerBody = memo(function Composer({
   }
   function commitComposition(next: typeof composition, persist = true) {
     setLargePaste(null);
+    const previous = compositionRef.current;
     compositionRef.current = next;
     setComposition(next);
     editSelections.current = [];
-    if (persist) writeComposerDraft(draftKey, next.text, undefined, next.bindings);
+    if (persist) writeComposerDraft(draftKey, next.text, undefined, next.bindings, previous);
   }
   /** False when the words went to this chat's saved draft because it is no longer shown. */
   function appendDictation(text: string): boolean {
@@ -253,22 +258,24 @@ const ComposerBody = memo(function Composer({
     onSlashAction,
   });
   const onCall = useCallSession() !== null;
+  const hasExtras = selectedSkill !== null || pendingAttachments.length > 0;
+  const hasDraft = draft.trim().length > 0 || hasExtras;
   const talk = useHoldToTalk({
+    draftKey,
+    hasDraft,
     transcribe: dictationTranscribe,
     disabled: disabled || onCall || !phoneCallsEnabled,
-    onText: (text) => {
+    onText: (text, reviewRequired) => {
       // Dictation rides the typed-message path: the words land in the draft and
       // the normal send carries them, with its nonce, edit guards and recovery.
       // Words added to a draft, a skill or attachments wait for the user to review
       // and send; an armed reply or an open page is context and still sends.
       const reviewFirst =
-        compositionRef.current.text.trim().length > 0 ||
-        selectedSkill !== null ||
-        pendingAttachments.length > 0;
-      if (!appendDictation(text) || reviewFirst) return;
-      const clientNonce = newClientId();
-      retryNonce.current = clientNonce;
+        reviewRequired || compositionRef.current.text.trim().length > 0 || hasExtras;
+      if (!appendDictation(text)) return;
       queuedDictation.current = editRevision.current;
+      if (reviewFirst) return;
+      retryNonce.current = newClientId();
       setDictationSendDue(editRevision.current);
     },
   });
@@ -333,7 +340,7 @@ const ComposerBody = memo(function Composer({
   // send waits one render for the state appendDictation just queued.
   // The due send holds the edit revision the dictation left.
   const [dictationSendDue, setDictationSendDue] = useState<number | null>(null);
-  // The same due revision for send(), which reads it after its own await.
+  // A failed send can recover both automatic and review-only dictation.
   const queuedDictation = useRef<number | null>(null);
   // A dictation that finishes while an earlier send is in flight waits for it;
   // any edit in the meantime cancels the automatic send. It runs after the
@@ -354,12 +361,13 @@ const ComposerBody = memo(function Composer({
     composerFieldRef,
     expanded,
   } = useComposerLayout(draft, selectedSkill !== null);
+  const grid = composerGrid(expanded, docked, Boolean(modelPicker));
   // Cmd/Ctrl+D in the message field dictates hands-free, like a keyboard press on the mic button,
   // and sends once pressed again. The field hides while recording, so the key is heard window-wide.
   const dictateKey = useRef({ talk, available: false });
   dictateKey.current = {
     talk,
-    available: Boolean(phoneCallsEnabled) && !disabled && !onCall && draft.trim().length === 0,
+    available: Boolean(phoneCallsEnabled) && !disabled && !onCall,
   };
   useEventListener(window, "keydown", (event) => {
     if (event.repeat || event.altKey || event.shiftKey || event.key?.toLowerCase() !== "d") return;
@@ -419,8 +427,7 @@ const ComposerBody = memo(function Composer({
     onDropFiles: pickAttachments,
   });
   const quoted = Boolean(replyTarget && replyQuotes?.length);
-  const canSend =
-    draft.trim().length > 0 || selectedSkill !== null || pendingAttachments.length > 0 || quoted;
+  const canSend = hasDraft || quoted;
 
   function markEdited() {
     setLargePaste(null);
@@ -478,12 +485,10 @@ const ComposerBody = memo(function Composer({
   }
 
   async function send(imageHandling?: "file") {
-    if (!canSend || sending || disabled) return;
+    if (!canSend || sending || disabled || chatWasDeleted(draftKey)) return;
     setLargePaste(null);
     const revision = editRevision.current;
-    // Recovery rebuilds the draft from text alone, so only a plain-text send —
-    // no reply target, no attachments, no skill, no open page — can share its
-    // nonce with a retry. Anything else keeps the words without a nonce.
+    // Recovery rebuilds only plain text. Reusing a nonce for a different payload would lose edits.
     const nonceRecoverable =
       !replyTarget &&
       pendingAttachments.length === 0 &&
@@ -524,6 +529,7 @@ const ComposerBody = memo(function Composer({
       if (nonceRecoverable) keepComposerRetryNonce(draftKey, submission, clientNonce);
       return;
     }
+    if (chatWasDeleted(draftKey)) return;
     // A dictation queued behind this send, and no other edit since, joins the failed
     // words instead of going out alone; the send's error stays.
     if (queuedDictation.current === revision + 1 && editRevision.current === revision + 1) {
@@ -649,7 +655,7 @@ const ComposerBody = memo(function Composer({
     <fieldset
       ref={setFieldset}
       aria-label={t`Message composer`}
-      className={`relative z-30 m-0 min-w-0 border-0 ${docked ? "p-0" : "px-3 pb-4 pt-0 md:px-[max(1.5rem,calc((100%_-_60rem)/2))] md:pb-6"} [&>*]:pointer-events-auto ${fileDragActive ? "pointer-events-auto" : "pointer-events-none"}`}
+      className={`@container/composer relative z-30 m-0 min-w-0 border-0 ${docked ? "p-0" : "px-3 pb-4 pt-0 md:px-[max(1.5rem,calc((100%_-_60rem)/2))] md:pb-6"} [&>*]:pointer-events-auto ${fileDragActive ? "pointer-events-auto" : "pointer-events-none"}`}
     >
       {fileDropOverlay}
       <div role="status" data-testid="composer-announcement" className="sr-only">
@@ -750,15 +756,9 @@ const ComposerBody = memo(function Composer({
           event.preventDefault();
           textareaRef.current?.focus({ preventScroll: true });
         }}
-        className={`grid grid-cols-[auto_minmax(0,1fr)_auto] content-end items-center rounded-[26px] border border-border pe-2.5 ps-3 transition-colors focus-within:border-input [&_button:disabled]:pointer-events-auto ${
+        className={`grid content-end items-center rounded-[26px] border border-border pe-2.5 ps-3 transition-colors data-[expanded=true]:rounded-[18px] focus-within:border-input [&_button:disabled]:pointer-events-auto ${
           docked ? "bg-card" : "bg-background dark:bg-card"
-        } ${
-          expanded
-            ? "gap-x-2 gap-y-2 pb-[9px] pt-3"
-            : docked
-              ? "gap-x-3 py-[5px] ps-2 pe-2"
-              : "gap-x-3.5 py-[9px]"
-        }`}
+        } ${grid.bar}`}
       >
         <input
           ref={fileInputRef}
@@ -776,7 +776,7 @@ const ComposerBody = memo(function Composer({
           disabled={disabled}
           onClick={() => fileInputRef.current?.click()}
           className={`col-start-1 shrink-0 rounded-full border border-border bg-muted text-muted-foreground transition-colors hover:bg-accent hover:text-foreground ${
-            expanded ? "row-start-2" : ""
+            grid.secondRow
           }`}
         >
           <Plus size={16} strokeWidth={2} />
@@ -784,9 +784,7 @@ const ComposerBody = memo(function Composer({
         <div
           ref={composerFieldRef}
           data-testid="composer-field"
-          className={`flex min-w-0 flex-wrap items-end gap-1.5 ${
-            expanded ? "col-span-3 row-start-1 px-1.5" : "col-start-2"
-          }`}
+          className={`flex min-w-0 flex-wrap items-end gap-1.5 ${grid.field}`}
         >
           {selectedSkill ? (
             <ComposerChip
@@ -800,7 +798,7 @@ const ComposerBody = memo(function Composer({
             />
           ) : null}
           <HoldToTalkStrip talk={talk} />
-          <div className="relative min-w-[8rem] flex-1" hidden={talk.recording !== null}>
+          <div className="relative min-w-[min(8rem,100%)] flex-1" hidden={talk.recording !== null}>
             <textarea
               ref={textareaRef}
               onScroll={onTextareaScroll}
@@ -950,13 +948,14 @@ const ComposerBody = memo(function Composer({
         </div>
         <ComposerActions
           actionsRef={composerActionsRef}
-          expanded={expanded}
+          secondRow={grid.secondRow}
           talk={talk}
           running={running}
-          showTalk={Boolean(phoneCallsEnabled) && draft.trim().length === 0}
+          showTalk={Boolean(phoneCallsEnabled)}
+          voiceCall={!disabled && !canSend && !imeComposing ? voiceCall : undefined}
           talkDisabled={disabled || onCall}
           sendDisabled={sending || !canSend || disabled}
-          stopDisabled={sending}
+          sending={sending}
           sendColors={sendColors}
           modelPicker={modelPicker}
           onSend={() => void send()}

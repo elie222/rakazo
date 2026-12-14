@@ -85,6 +85,23 @@ function preserveSkippedTableText() {
   };
 }
 
+function setMarkdownDirection() {
+  return (tree: HastNode) => {
+    const walk = (node: HastNode, parentTag?: string) => {
+      const tag = node.tagName ?? "";
+      if (tag === "code" && parentTag !== "pre") {
+        node.properties ??= {};
+        node.properties.dir = "ltr";
+      } else if (/^(?:p|li|h[1-6])$/.test(tag)) {
+        node.properties ??= {};
+        node.properties.dir = "auto";
+      }
+      for (const child of node.children ?? []) walk(child, tag);
+    };
+    walk(tree);
+  };
+}
+
 function CopyButton({ read, label }: { read: () => string; label: string }) {
   const copy = useMarkdownCopy();
   const [copied, copyText, copyFailed, resetCopy, failedText] = useCopyText();
@@ -336,7 +353,9 @@ export function useLinkPrompt(container: RefObject<HTMLElement | null>): ReactNo
       const href = anchor && element.contains(anchor) ? anchor.getAttribute("href") : null;
       if (!href) return;
       event.preventDefault();
-      open(new URL(href, document.baseURI).href);
+      // A drawn link skips the renderer's protocol check, so it gets the same allowlist here.
+      const target = sanitizeMarkdownUrl(new URL(href, document.baseURI).href);
+      if (target) open(target);
     };
     element.addEventListener("click", hold);
     element.addEventListener("auxclick", hold);
@@ -716,7 +735,9 @@ class PlainTextOnFailure extends Component<{ text: string; children: ReactNode }
 
   override render() {
     return this.state.failed ? (
-      <p className="whitespace-pre-wrap">{this.props.text}</p>
+      <p dir="auto" className="whitespace-pre-wrap">
+        {this.props.text}
+      </p>
     ) : (
       this.props.children
     );
@@ -765,7 +786,7 @@ export function withBlockMentions(
   return rewriteBlockMentions(blocks, mentions, blockParser);
 }
 
-const rehypePlugins = [preserveSkippedTableText, rehypeDisplayMath];
+const rehypePlugins = [preserveSkippedTableText, rehypeDisplayMath, setMarkdownDirection];
 
 // MarkdownImage decides what an image source may do, so it receives the source as written.
 function urlTransform(url: string, key: string) {

@@ -9,15 +9,27 @@ use VaultTile from "./vault-tile.contract"
 use VaultDetail, noItem from "./vault-detail.contract"
 use VaultEditor, noDraft from "./vault-editor.contract"
 use VaultImportReview from "./vault-import.contract"
+use VaultIdentityReturn from "./vault-identity.contract"
 
 fn kindFilters(vault: Vault): LabeledChoice[] = [LabeledChoice(key="all", label="All")].concat(vault.kinds.map(k => LabeledChoice(key=k.key, label=k.label)))
 
 component VaultPane
   props
     inset: number
+    spaceId: string
+    title: string
+    revision: number
     // On a phone the pane is its route, whose bar this draws.
     routed: bool
     leave: action
+  inject
+    accountSessionRevision: number
+    vaultIdentity: VaultIdentityReturn
+    vaultIdentityCanOpen: bool
+    consumeVaultIdentity: action
+  state resumed = ""
+  state resumeProof = ""
+  state identityError = ""
   state filter = "all"
   state query = ""
   state opened = ""
@@ -30,7 +42,7 @@ component VaultPane
   state activity = false
   // A save or import under way, which the bar's Back waits for.
   state held = false
-  resource vault = vault() as shape Vault else empty()
+  resource vault = vault(spaceId) with revision + accountSessionRevision as shape Vault else empty()
   // The search box shows from eight items, so a search left from then stops filtering below it.
   derive needle = vault.items.length >= 8 ? query.trim().toLowerCase() : ""
   derive kindShown = vault.kinds.filter(k => k.key == filter).length > 0 ? filter : "all"
@@ -40,7 +52,23 @@ component VaultPane
     filter = key
   action search(v: string)
     query = v
+  task identityReturned when vault.loaded and vaultIdentity.item != "" and vaultIdentity.spaceId == spaceId key=vaultIdentity.item
+    after(1, restoreItem)
+  action restoreItem
+    let result = vaultIdentity
+    consumeVaultIdentity()
+    let inPlace = opened == result.item or (vaultIdentityCanOpen and opened == "")
+    if inPlace and not editing and not activity and importPath == "" and vault.items.filter(i => i.name == result.item).length > 0
+      opened = result.item
+      identityError = result.error
+      resumed = result.proof != "" ? (result.edit ? "edit" : "reveal") : ""
+      resumeProof = result.proof
+  action clearIdentity
+    resumed = ""
+    resumeProof = ""
+    identityError = ""
   action openItem(name: string)
+    clearIdentity()
     notice = ""
     activity = false
     opened = name
@@ -50,6 +78,7 @@ component VaultPane
     else
       notice = ""
       opened = ""
+      clearIdentity()
   action openActivity
     activity = true
   action startNew(kind: string)
@@ -100,14 +129,19 @@ component VaultPane
       header display="flex" align-items="center" padding="8px 16px"
         button id="back" press=step disabled=held aria-label="Back" testId="vault-back"
           image "symbol:back"
-        text "Vault" role="heading" aria-level=2 testId="settings-title"
-    if editing
-      VaultEditor(start=start, contacts=vault.contacts, inset=inset, backInline=(not routed), back=stopEditing, saved=afterSave, hold=hold)
+        text title role="heading" aria-level=2 testId="settings-title"
+    if spaceId != "" and vault.loaded and not vault.customized
+      SettingsPage(inset=inset, testId="vault-pane")
+        column align-items="center" padding="48px 0"
+          text "Uses the account Vault." color="muted-foreground" testId="space-vault-inherited"
+    else if editing
+      VaultEditor(spaceId=spaceId, start=start, contacts=vault.contacts, inset=inset, backInline=(not routed), back=stopEditing, saved=afterSave, hold=hold)
     else if importPath != ""
-      VaultImportReview(path=importPath, inset=inset, backInline=(not routed), back=closeImport, imported=afterImport, hold=hold)
+      VaultImportReview(spaceId=spaceId, path=importPath, inset=inset, backInline=(not routed), back=closeImport, imported=afterImport, hold=hold)
     else if opened != "" and openedItem.name != ""
-      VaultDetail(item=openedItem, notice=notice, inset=inset, activity=activity, backInline=(not routed),
-        openActivity=openActivity, back=closeItem, edit=startEdit, removed=afterRemove)
+      VaultDetail(spaceId=spaceId, item=openedItem, notice=notice, inset=inset, activity=activity, backInline=(not routed),
+        openActivity=openActivity, back=closeItem, edit=startEdit, removed=afterRemove,
+        resumed=resumed, resumeProof=resumeProof, identityError=identityError, clearIdentity=clearIdentity)
     else
       VaultList(vault=vault, failed=failed(vault), inset=inset, filter=kindShown, query=query, shown=shown,
         pickFilter=pickFilter, search=search, openItem=openItem, startNew=startNew, picked=picked, copyAddress=copyAddress)

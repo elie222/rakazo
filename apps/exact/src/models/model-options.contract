@@ -4,7 +4,7 @@ use Reply from "../shapes.contract"
 use ModelOptions from "./shapes.contract"
 use SettingsPage, SettingsSection, SettingsRow, SettingsButton, SettingsError from "../ui/settings.contract"
 use Switch from "../ui/switch.contract"
-use ChoiceMenu from "./models.contract"
+use SettingsChoice from "./models.contract"
 use FormInput from "./connection.contract"
 
 // The settings as a route of their own, on a phone or a narrow window.
@@ -130,17 +130,12 @@ component OptionsBody
                 toggle=toggleImages, testId="model-images")
             if options.levels.length > 0
               SettingsRow(label="Thinking", first=false)
-                button popovertarget="model-thinking-menu" disabled=pending(written) appearance="none" min-width=0
-                  display="flex" align-items="center" gap=6 background-color="transparent" color="muted-foreground"
-                  aria-label=`Thinking, ${thinkingTitle}` testId="model-thinking"
-                  text thinkingTitle line-clamp=1 min-width=0
-                  image "symbol:chooser" font="-exact-caption1" aria-hidden="true"
+                SettingsChoice(id="model-thinking", optionTestId="model-thinking", label="Thinking", choices=options.levels,
+                  selected=shownThinking, selectedTitle=thinkingTitle, disabled=pending(written), pick=pickThinking)
           if shownImages
             SettingsRow(label="Maximum images per request", first=false)
               FormInput(value=shownMaxImages, label="Maximum images per request", kind="text", placeholder="",
                 disabled=pending(written), edit=editMaxImages, submit=save, testId="model-max-images")
-        ChoiceMenu(menuId="model-thinking-menu", label="Thinking", choices=options.levels, selected=shownThinking,
-          pick=pickThinking, testId="model-thinking")
         if saveError != "" and not pending(written)
           SettingsError(message=saveError, testId="model-options-save-error")
         if notice != ""

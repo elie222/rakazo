@@ -30,6 +30,8 @@ describe("displayName", () => {
     "CustomerSupportBot2026",
     "CustomerSupport2026Team",
     "iPhoneDeveloper2026Team",
+    "ProjectAlpha2026Q4Team",
+    "SalesEMEA2026Pipeline",
     "Customer_Support_Bot2026",
     "christopheralexandermorgan",
   ])("keeps names and short handles: %s", (name) => {

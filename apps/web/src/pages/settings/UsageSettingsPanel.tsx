@@ -1,10 +1,19 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import type { ModelCatalogEntry, UsageBreakdownBot, UsageDateRange } from "@rakazo/contracts";
+import type { UsageBreakdownBot, UsageDateRange } from "@rakazo/contracts";
+import {
+  usageBotLabel,
+  usageFormatters,
+  usageHistoryBars,
+  usageModelCatalog,
+  usageModelKey,
+  usageModelLabels,
+} from "@rakazo/core/usage-model-labels";
 import {
   Field,
   FieldLabel,
   OptionSelect,
   SectionHeading,
+  Spinner,
   ToggleGroup,
   ToggleGroupItem,
   Tooltip,
@@ -23,8 +32,9 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import type { RefObject } from "react";
 import { useEffect, useMemo, useState } from "react";
 import { useOwnSpaces } from "../../components/integrations/space-availability";
+import { Notice } from "../../components/Notice";
+import { SettingsCard } from "../../components/settings/SettingsRows";
 import { useSpaceQueries } from "../../lib/query/query";
-import { usageModelKey, usageModelLabels } from "./usage-model-labels";
 
 export function UsageSettingsPanel({ panelRef }: { panelRef?: RefObject<HTMLDivElement | null> }) {
   const { t, i18n } = useLingui();
@@ -57,17 +67,9 @@ export function UsageSettingsPanel({ panelRef }: { panelRef?: RefObject<HTMLDivE
   });
 
   const catalogQuery = useQuery(queries.models.list.queryOptions());
-  // Image and video models are not chat models, so their names come from the media lists.
   const { data: media } = useQuery(queries.models.media.queryOptions({ input: {} }));
   const catalog = useMemo(
-    () => [
-      ...(catalogQuery.data ?? NO_CATALOG),
-      ...(media ? [...media.image.options, ...media.video.options] : []).map((option) => ({
-        provider: option.provider,
-        id: option.modelId,
-        label: option.label,
-      })),
-    ],
+    () => usageModelCatalog(catalogQuery.data, media),
     [catalogQuery.data, media],
   );
   const fallbackLabel =
@@ -77,11 +79,11 @@ export function UsageSettingsPanel({ panelRef }: { panelRef?: RefObject<HTMLDivE
         ? t`Model name unavailable`
         : t`Loading model name…`;
 
-  const count = new Intl.NumberFormat(i18n.locale);
-  const usd = new Intl.NumberFormat(i18n.locale, { style: "currency", currency: "USD" });
-  const number = (value: number | null | undefined) => (value == null ? "—" : count.format(value));
-  const cost = (value: number | null | undefined) =>
-    value == null ? "—" : value > 0 && value < 0.01 ? `<${usd.format(0.01)}` : usd.format(value);
+  const {
+    count: number,
+    cost,
+    date: dayLabel,
+  } = usageFormatters(i18n.locale, data?.overTimeUnit ?? "day");
 
   const ranges: { id: UsageDateRange; label: string }[] = [
     { id: "today", label: t`Today` },
@@ -96,7 +98,6 @@ export function UsageSettingsPanel({ panelRef }: { panelRef?: RefObject<HTMLDivE
   const models = fresh?.models ?? [];
   const routines = fresh?.routines?.some((row) => row.id) ? fresh.routines : [];
   const overTime = fresh?.overTime ?? [];
-  const monthly = fresh?.overTimeUnit === "month";
   const totals = fresh?.totals;
   const modelLabels = usageModelLabels(data?.modelOptions ?? [], catalog, fallbackLabel);
   const modelOptions = data ? modelLabels.options : selectedModel ? [selectedModel] : [];
@@ -108,14 +109,6 @@ export function UsageSettingsPanel({ panelRef }: { panelRef?: RefObject<HTMLDivE
     if (modelKey !== "all" && !modelOptions.some((m) => m.key === modelKey)) setSelectedModel(null);
   }, [data, isPlaceholderData, botId, modelKey, modelOptions]);
 
-  const maxTokens = Math.max(1, ...overTime.map((p) => p.totalTokens ?? 0));
-  const dayLabel = (date: string) =>
-    new Date(`${date}T00:00:00Z`).toLocaleDateString(
-      i18n.locale,
-      monthly
-        ? { month: "short", year: "numeric", timeZone: "UTC" }
-        : { month: "short", day: "numeric", timeZone: "UTC" },
-    );
   const every = overTime.length <= 8;
   const axisPoints = every ? overTime : [overTime.at(0), overTime.at(-1)].filter((p) => p != null);
 
@@ -160,12 +153,7 @@ export function UsageSettingsPanel({ panelRef }: { panelRef?: RefObject<HTMLDivE
               { value: "all", label: t`All bots` },
               ...bots.map((bot) => ({
                 value: bot.id,
-                label:
-                  bot.name == null
-                    ? t`Deleted bot`
-                    : bot.deleted
-                      ? t`${bot.name} (deleted)`
-                      : bot.name,
+                label: usageBotLabel(bot, t`Deleted bot`, (name) => t`${name} (deleted)`),
               })),
             ]}
           />
@@ -219,29 +207,22 @@ export function UsageSettingsPanel({ panelRef }: { panelRef?: RefObject<HTMLDivE
           },
           { label: t`Cost`, value: cost(totals?.costUsd) },
         ].map((stat) => (
-          <div key={stat.label} className="rounded-xl border border-border px-4 py-3">
+          <SettingsCard key={stat.label} className="py-3">
             <dt className="text-body-sm text-muted-foreground">{stat.label}</dt>
             <dd className="mt-1 text-heading3 font-medium tabular-nums text-foreground">
               {stat.value}
             </dd>
-          </div>
+          </SettingsCard>
         ))}
       </dl>
 
       {overTime.length > 0 ? (
-        <div className="rounded-xl border border-border px-4 py-3">
+        <SettingsCard className="py-3">
           <SectionHeading variant="label" className="mb-3">
             <Trans>Usage over time</Trans>
           </SectionHeading>
           <div data-testid="usage-bars" className="flex h-24 items-end gap-1">
-            {overTime.map((point) => {
-              const unknown = point.totalTokens == null;
-              const value = point.totalTokens ?? 0;
-              const height = unknown
-                ? 100
-                : value === 0
-                  ? 0
-                  : Math.max(4, Math.round((value / maxTokens) * 100));
+            {usageHistoryBars(overTime).map((point) => {
               const label = t`${dayLabel(point.date)}: ${number(point.totalTokens)} tokens, ${cost(point.costUsd)}`;
               return (
                 <Tooltip key={point.date}>
@@ -250,8 +231,8 @@ export function UsageSettingsPanel({ panelRef }: { panelRef?: RefObject<HTMLDivE
                     className="flex h-full min-w-0 flex-1 items-end rounded-sm focus-visible:outline-2 focus-visible:outline-ring"
                   >
                     <span
-                      className={`w-full rounded-sm ${unknown ? "bg-muted" : "bg-foreground/70"}`}
-                      style={{ height: `${height}%` }}
+                      className={`w-full rounded-sm ${point.unknownTokens ? "bg-muted" : "bg-foreground/70"}`}
+                      style={{ height: `${point.barHeight}%` }}
                     />
                   </TooltipTrigger>
                   <TooltipContent>{label}</TooltipContent>
@@ -277,11 +258,11 @@ export function UsageSettingsPanel({ panelRef }: { panelRef?: RefObject<HTMLDivE
               </span>
             ))}
           </div>
-        </div>
+        </SettingsCard>
       ) : null}
 
       {models.length > 0 ? (
-        <div className="rounded-xl border border-border px-2">
+        <SettingsCard className="px-2 py-0">
           <Table className="text-body">
             <TableHeader>
               <TableRow className="hover:bg-transparent">
@@ -337,15 +318,13 @@ export function UsageSettingsPanel({ panelRef }: { panelRef?: RefObject<HTMLDivE
               })}
             </TableBody>
           </Table>
-        </div>
+        </SettingsCard>
       ) : isError ? (
-        <p className="text-body-sm text-muted-foreground">
+        <Notice tone="error">
           <Trans>Could not load usage.</Trans>
-        </p>
+        </Notice>
       ) : !fresh ? (
-        <p className="text-body-sm text-muted-foreground">
-          <Trans>Loading usage…</Trans>
-        </p>
+        <Spinner aria-label={t`Loading usage…`} />
       ) : (
         <p className="text-body-sm text-muted-foreground">
           <Trans>No usage for this selection.</Trans>
@@ -353,7 +332,7 @@ export function UsageSettingsPanel({ panelRef }: { panelRef?: RefObject<HTMLDivE
       )}
 
       {routines.length > 0 ? (
-        <div className="rounded-xl border border-border px-2">
+        <SettingsCard className="px-2 py-0">
           <Table className="text-body">
             <TableHeader>
               <TableRow className="hover:bg-transparent">
@@ -391,10 +370,8 @@ export function UsageSettingsPanel({ panelRef }: { panelRef?: RefObject<HTMLDivE
               ))}
             </TableBody>
           </Table>
-        </div>
+        </SettingsCard>
       ) : null}
     </div>
   );
 }
-
-const NO_CATALOG: ModelCatalogEntry[] = [];

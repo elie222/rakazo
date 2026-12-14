@@ -187,10 +187,17 @@ describePostgres("user devices (PostgreSQL)", () => {
       },
     });
     try {
-      // compat-shim(after v0.18.0): The previous API inserts these columns without naming kind.
-      await prisma.$executeRaw`INSERT INTO "user_devices"
-        ("id", "userId", "name", "platform", "tokenHash", "createdAt", "sessionId")
-        VALUES (${computerId}, ${userId}, 'Legacy computer', 'win32', ${computerTokenHash}, ${pairedAt}, ${session.id})`;
+      await prisma.userDevice.create({
+        data: {
+          id: computerId,
+          userId,
+          name: "Legacy computer",
+          platform: "win32",
+          tokenHash: computerTokenHash,
+          createdAt: pairedAt,
+          sessionId: session.id,
+        },
+      });
       const authenticated = await hub.authenticate(`Bearer ${computerToken}`);
       expect(authenticated).toMatchObject({ id: computerId, userId, platform: "win32" });
       await hub.attach(authenticated!, new Socket());

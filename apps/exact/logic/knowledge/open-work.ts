@@ -19,8 +19,8 @@ export const openWorkSources: Pick<Sources, "openWork" | "changeWork"> = {
   },
 
   // `kind` is "add" (with a title), "complete", "reopen" or "remove".
-  changeWork: ([botId, kind, itemId, title], store) =>
-    reply(async () => {
+  changeWork: async ([botId, kind, itemId, title], store) => {
+    const answer = await reply(async () => {
       if (kind === "add") await rpc(store, "scratchpad/create", { botId, title: title.trim() });
       else if (kind === "remove") await rpc(store, "scratchpad/remove", { itemId });
       else
@@ -28,5 +28,7 @@ export const openWorkSources: Pick<Sources, "openWork" | "changeWork"> = {
           itemId,
           status: kind === "complete" ? "done" : "open",
         });
-    }),
+    });
+    return { ...answer, kind };
+  },
 };

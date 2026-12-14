@@ -11,7 +11,9 @@ type BotSettingKey =
   | "notifyOnFinish"
   | "dailyCheckIns"
   | "crossSpaceCommunication"
-  | "fleetManagement";
+  | "fleetManagement"
+  | "replyMode"
+  | "conversationMode";
 
 /**
  * The bot's reads in the Space a save was started in, its settings form's among them. A save

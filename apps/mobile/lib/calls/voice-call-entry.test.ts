@@ -137,6 +137,18 @@ describe("mobile voice call entry", () => {
   });
 });
 
+it("uses on-device speech recognition for composer dictation when no server transcriber is set", async () => {
+  const fakes = deps({
+    deviceVoice: false,
+    dictation: true,
+    status: { ready: false, transcribe: false },
+  });
+  await expect(resolveVoiceCallPlan(fakes, "dictation")).resolves.toEqual({
+    kind: "device",
+    transcribe: false,
+  });
+});
+
 it.each([false, true])(
   "uses transcription-only service for dictation (device voice=%s)",
   async (deviceVoice) => {

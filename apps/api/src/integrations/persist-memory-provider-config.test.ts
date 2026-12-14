@@ -31,6 +31,7 @@ function makeDeps(
       id: string;
       secretId: string;
       provider?: string;
+      updatedAt?: Date;
       defaultMemoryScope?: string;
       settings?: Record<string, string>;
       secret?: { id: string; ciphertext: string };
@@ -55,7 +56,13 @@ function makeDeps(
     .fn()
     .mockResolvedValue({ id: "secret-new", createdAt: new Date("2026-08-19T00:00:00.000Z") });
   const secretDeleteMany = vi.fn().mockResolvedValue({ count: 1 });
-  const findUnique = vi.fn().mockResolvedValue(overrides.existing ?? null);
+  const findUnique = vi
+    .fn()
+    .mockResolvedValue(
+      overrides.existing
+        ? { updatedAt: new Date("2026-08-19T00:00:00.000Z"), ...overrides.existing }
+        : null,
+    );
   const upsert = vi.fn().mockResolvedValue(
     overrides.upsertResult ?? {
       provider: "supermemory",
@@ -125,6 +132,36 @@ function connectionInput(mode: "cloud" | "local", baseUrl?: string) {
 }
 
 describe("persistMemoryProviderConfig", () => {
+  it("keeps a provider that connected after an empty Space settings read", async () => {
+    const { deps, upsert } = makeDeps({ existing: { id: "cfg-new", secretId: "secret-newer" } });
+    const settings = { mode: "cloud", baseUrl: "https://api.supermemory.ai" };
+    const input = {
+      scope: "space",
+      provider: "supermemory",
+      settings,
+      credentials: { apiKey: "fixture-entered-key" },
+      defaultMemoryScope: "isolated",
+      expectedEmpty: true,
+    } as const;
+    await expect(
+      persistMemoryProviderConfig(
+        {
+          ...deps,
+          classifySettings: async () => settings,
+          prepareConnection: async ({ provider, settings, credentials }) => ({
+            provider,
+            settings,
+            credentials,
+          }),
+        },
+        actor,
+        input,
+      ),
+    ).rejects.toMatchObject({ code: "CONFLICT" });
+
+    expect(upsert).not.toHaveBeenCalled();
+  });
+
   it("does not trust a legacy owner flag for private-network access", async () => {
     const { deps } = makeDeps();
     await expect(
@@ -551,6 +588,28 @@ describe("persistMemoryProviderConfig", () => {
 });
 
 describe("disconnectMemoryProvider", () => {
+  it("keeps a replacement Space connection when the disconnect dialog is stale", async () => {
+    const replacement = {
+      id: "cfg-new",
+      secretId: "secret-newer",
+      provider: "supermemory",
+      updatedAt: new Date("2026-08-20T00:00:00.000Z"),
+    };
+    const { deps, deleteConfig } = makeDeps({ existing: replacement });
+
+    const stale = serializeSpaceMemoryConfig({
+      ...replacement,
+      settings: {},
+      defaultMemoryScope: "isolated",
+      secretId: "secret-previous",
+    });
+    await expect(
+      disconnectMemoryProvider(deps, actor, "space", stale.connectionVersion),
+    ).rejects.toMatchObject({ code: "CONFLICT" });
+
+    expect(deleteConfig).not.toHaveBeenCalled();
+  });
+
   it("rejects non-owners before opening a transaction", async () => {
     const { deps, transaction, secretDeleteMany } = makeDeps({ spaceOwner: false });
 
@@ -585,6 +644,32 @@ describe("disconnectMemoryProvider", () => {
 });
 
 describe("updateMemoryProviderDefaultScope", () => {
+  it("refuses a stale default-scope edit inside the Space transaction", async () => {
+    const replacement = {
+      id: "cfg-new",
+      secretId: "secret-newer",
+      provider: "supermemory",
+      updatedAt: new Date("2026-08-20T00:00:00.000Z"),
+    };
+    const { deps, update, transaction } = makeDeps({ existing: replacement });
+
+    await expect(
+      updateMemoryProviderDefaultScope(deps, actor, {
+        scope: "space",
+        defaultMemoryScope: "shared",
+        expectedConnection: serializeSpaceMemoryConfig({
+          ...replacement,
+          settings: {},
+          defaultMemoryScope: "isolated",
+          updatedAt: new Date("2026-08-19T00:00:00.000Z"),
+        }).connectionVersion,
+      }),
+    ).rejects.toMatchObject({ code: "CONFLICT" });
+
+    expect(transaction).toHaveBeenCalledTimes(1);
+    expect(update).not.toHaveBeenCalled();
+  });
+
   it("accepts owners with additional Better Auth roles", async () => {
     const { deps, update } = makeDeps({
       existing: { id: "cfg-1", secretId: "secret-existing" },
@@ -607,7 +692,7 @@ describe("updateMemoryProviderDefaultScope", () => {
 
     expect(update).toHaveBeenCalledWith({
       where: { id: "cfg-1" },
-      data: { defaultMemoryScope: "shared" },
+      data: { defaultMemoryScope: "shared", updatedAt: expect.any(Date) },
     });
     expect(secretCreate).not.toHaveBeenCalled();
     expect(secretDeleteMany).not.toHaveBeenCalled();
@@ -628,6 +713,32 @@ describe("updateMemoryProviderDefaultScope", () => {
 });
 
 describe("the account's connection", () => {
+  it("reconnects when the account record no longer reads as a connection", async () => {
+    const { deps, secretDeleteMany } = makeDeps();
+    const damaged = {
+      id: "account-damaged",
+      ciphertext: "sealed-damaged",
+      createdAt: new Date("2026-08-19T00:00:00.000Z"),
+    };
+    vi.mocked(deps.prisma.secret.findFirst).mockResolvedValue(damaged as never);
+    vi.mocked(deps.prisma.secret.findMany).mockResolvedValue([damaged] as never);
+    vi.mocked(deps.secrets.load).mockResolvedValue("invalid record");
+    const input = { ...connectionInput("cloud"), scope: "account", expectedEmpty: true } as const;
+    const configured: Parameters<typeof persistMemoryProviderConfig>[0] = {
+      ...deps,
+      classifySettings: async (_provider: string, settings: Record<string, string>) => settings,
+      prepareConnection: async ({ provider, settings, credentials }) => ({
+        provider,
+        settings,
+        credentials,
+      }),
+    };
+    await expect(persistMemoryProviderConfig(configured, actor, input)).resolves.toMatchObject({
+      provider: input.provider,
+    });
+    expect(secretDeleteMany).toHaveBeenCalledWith({ where: { id: { in: [damaged.id] } } });
+  });
+
   it("reseals it with a new default scope, refusing a save that another one replaced", async () => {
     const { deps, secretCreate } = makeDeps();
     const sealed = {
@@ -757,6 +868,22 @@ describe("updateMemoryProviderConfig", () => {
       }),
     ).rejects.toMatchObject({ code: "BAD_REQUEST" });
     expect(deps.secrets.load).not.toHaveBeenCalled();
+  });
+
+  it("refuses a stale connection edit before sending the replacement credential", async () => {
+    const { deps, prepareConnection } = updateDeps();
+    await expect(
+      updateMemoryProviderConfig(deps, actor, {
+        scope: "space",
+        settings,
+        credentials: { apiKey: "fixture-replacement-key" },
+        expectedConnection: serializeSpaceMemoryConfig({
+          ...connected,
+          updatedAt: new Date("2026-08-18T00:00:00.000Z"),
+        }).connectionVersion,
+      }),
+    ).rejects.toMatchObject({ code: "CONFLICT" });
+    expect(prepareConnection).not.toHaveBeenCalled();
   });
 
   it("keeps stored credentials when the update leaves them empty", async () => {

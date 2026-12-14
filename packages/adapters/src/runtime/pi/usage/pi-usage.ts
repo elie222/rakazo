@@ -16,6 +16,7 @@ import type {
   ModelCallObserver,
   UsageOperationKind,
 } from "@rakazo/adapter-kit";
+import { providerRejection } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
 import { withDataRetentionPayload } from "../../../models/endpoints/data-retention.js";
 import { withGoogleToolHistory } from "../../../models/endpoints/google-tool-history.js";
@@ -133,11 +134,14 @@ type RawUsage = Record<string, unknown> & {
   cost_details?: Record<string, unknown>;
 };
 
+type RawCost = { total?: unknown; byok?: unknown };
+
 type RawUsageEvent = {
   id?: unknown;
   usage?: RawUsage;
-  response?: { id?: unknown; usage?: RawUsage };
-  message?: { id?: unknown; usage?: RawUsage };
+  cost?: RawCost;
+  response?: { id?: unknown; usage?: RawUsage; cost?: RawCost };
+  message?: { id?: unknown; usage?: RawUsage; cost?: RawCost };
 };
 
 async function observeRequestId(
@@ -218,6 +222,19 @@ async function observeUsageEvent(
       upstream >= 0
     )
       reportedCosts.set(reported, usage.cost + upstream);
+    else {
+      // Responses-API gateways (e.g. Concentrate) report exact USD cost on response.cost.total.
+      const cost = event.cost ?? event.response?.cost ?? event.message?.cost;
+      if (
+        cost &&
+        typeof cost === "object" &&
+        cost.byok !== true &&
+        typeof cost.total === "number" &&
+        Number.isFinite(cost.total) &&
+        cost.total >= 0
+      )
+        reportedCosts.set(reported, cost.total);
+    }
     mark(rawRead ?? usage.cache_read_input_tokens, "cacheReadTokens");
     mark(rawWrite ?? usage.cache_creation_input_tokens, "cacheWriteTokens");
     mark(usage.cache_creation?.ephemeral_1h_input_tokens, "cacheWrite1hTokens");
@@ -239,6 +256,11 @@ export function usageReportingFetch(
 ): typeof fetch {
   return async (input, init) => {
     const transport = fetchForRequest(fetcher, init);
+    reported.clear();
+    reportedValues.delete(reported);
+    reportedCosts.delete(reported);
+    reportedRequestIds.delete(reported);
+    cacheInclusivePrompts.delete(reported);
     rejectedRequests.delete(reported);
     sseObserved.delete(reported);
     dispatchedRequests.add(reported);
@@ -308,6 +330,10 @@ export function usageReportingFetch(
           }
           controller.enqueue(chunk);
         },
+        // A stream can end without the blank line that closes its last frame.
+        async flush() {
+          if (!dropping) await observe(buffer + decoder.decode());
+        },
       }),
     );
     return new Response(body, {
@@ -368,8 +394,13 @@ export function observedPiStream(
 ) {
   const stream = createAssistantMessageEventStream();
   const reported: ReportedUsageFields = new Set();
-  // Pi's Google adapters count every prompt token the response does not report as cached as input.
-  if (model.api === "google-generative-ai" || model.api === "google-vertex")
+  // Pi's Google and Mistral adapters count every prompt token the response does not report as
+  // cached as input, and raw usage is not collected for them.
+  if (
+    model.api === "google-generative-ai" ||
+    model.api === "google-vertex" ||
+    model.api === "mistral-conversations"
+  )
     cacheInclusivePrompts.add(reported);
   const callId = randomUUID();
   const emitUsage = async (usage: AgentUsage, operationKind = attribution.operationKind) => {
@@ -436,6 +467,20 @@ export function observedPiStream(
           },
         };
       };
+      let responseStatus: number | undefined;
+      const withRejectionStatus = (message: string) => {
+        if (
+          responseStatus !== 400 &&
+          responseStatus !== 409 &&
+          responseStatus !== 413 &&
+          responseStatus !== 422
+        )
+          return message;
+        if (providerRejection(message).status === responseStatus) return message;
+        const diagnostic = `${responseStatus}: ${message}`.trimEnd();
+        const { pausedEndpoint, requestLimit } = providerRejection(diagnostic);
+        return pausedEndpoint || requestLimit !== undefined ? diagnostic : message;
+      };
       try {
         // A tool-budget or cancellation stop can reach Pi's next-turn hook after
         // aborting. It is not a model invocation and must not create unknown usage.
@@ -480,16 +525,21 @@ export function observedPiStream(
               ...options,
               ...(cacheRetention ? { cacheRetention } : {}),
               ...(observer ? { maxRetries: 0 } : {}),
+              onResponse: (response, responseModel) => {
+                responseStatus = response.status;
+                return options?.onResponse?.(response, responseModel);
+              },
             }),
           ),
         );
         // Innermost on the fetch chain, so a rejection records the body exactly as it was sent.
-        const streamOptions = hooks?.onRejectedRequest
+        const onRejectedRequest = hooks?.onRejectedRequest;
+        const streamOptions = onRejectedRequest
           ? withRejectedRequestCapture(
               collectRawUsage
                 ? { ...historyOptions, fetch: historyOptions?.fetch ?? globalThis.fetch }
                 : historyOptions,
-              hooks.onRejectedRequest,
+              onRejectedRequest,
             )
           : historyOptions;
         let upstream: ReturnType<Models["streamSimple"]>;
@@ -540,7 +590,16 @@ export function observedPiStream(
               }
             })()
           : upstream;
-        for await (const event of events) {
+        let rejectedMessage: AssistantMessage | undefined;
+        for await (const upstreamEvent of events) {
+          let event = upstreamEvent;
+          if (event.type === "error" && event.reason === "error") {
+            const errorMessage = withRejectionStatus(event.error.errorMessage ?? "");
+            if (errorMessage && errorMessage !== event.error.errorMessage) {
+              rejectedMessage = { ...event.error, errorMessage };
+              event = { ...event, error: rejectedMessage };
+            }
+          }
           // A terminal error can arrive with empty content after a partial answer streamed.
           const received = partialMessage;
           partialMessage =
@@ -590,7 +649,8 @@ export function observedPiStream(
           if (event.type === "error") hooks?.onProviderError?.(event.error);
           stream.push(event);
         }
-        stream.end(await upstream.result());
+        const result = await upstream.result();
+        stream.end(rejectedMessage ?? result);
       } catch (error) {
         span?.setStatus({ status: "error" });
         let terminalError = error;
@@ -624,6 +684,8 @@ export function observedPiStream(
           }
         }
         // Preserve a proper Pi terminal message so Agent and cancellation both settle.
+        const terminalText =
+          terminalError instanceof Error ? terminalError.message : String(terminalError);
         const message = {
           role: "assistant" as const,
           content: hooks?.onProviderError ? (partialMessage?.content ?? []) : [],
@@ -640,7 +702,9 @@ export function observedPiStream(
           },
           stopReason: "error" as const,
           errorMessage:
-            terminalError instanceof Error ? terminalError.message : String(terminalError),
+            providerThrew && terminalError === providerError
+              ? withRejectionStatus(terminalText)
+              : terminalText,
           timestamp: Date.now(),
         };
         if (providerThrew) {

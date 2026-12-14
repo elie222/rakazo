@@ -14,6 +14,7 @@ import * as adapters from "@rakazo/adapters";
 import { LocalAgentHomeStore, serializeModelSecret } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
+import { accountPreferencesChangesScope } from "@rakazo/db";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { RouterDeps } from "./router.js";
 import { createRouter as createRouterWith } from "./router.js";
@@ -694,6 +695,11 @@ describe("billing", () => {
     billing?: RouterDeps["billing"],
     signupSurvey: { userId: string } | null = null,
     analytics?: RouterDeps["analytics"],
+    experiment?: {
+      assignment: NonNullable<RouterDeps["experiments"]>;
+      surface: string;
+      hadPlan?: boolean;
+    },
   ) {
     const prisma = {
       user: {
@@ -702,6 +708,8 @@ describe("billing", () => {
           name: "Test User",
           avatarStyle: "robot",
           signupSurvey,
+          signupSurface: experiment?.surface,
+          billingTrialUsedAt: experiment?.hadPlan ? surveyCreatedAt : null,
           secrets: [],
         }),
       },
@@ -713,6 +721,7 @@ describe("billing", () => {
       prisma,
       billing,
       analytics,
+      experiments: experiment?.assignment,
       env: {
         defaultProvider: "fake",
         defaultModel: "fake-model",
@@ -768,23 +777,79 @@ describe("billing", () => {
     });
   });
 
-  it("sends only the fixed survey choices to analytics", async () => {
+  it("only moves the survey for web and desktop signups assigned survey-first", async () => {
+    const billing = { status: vi.fn() } as unknown as RouterDeps["billing"];
+    const assignment = {
+      variant: vi.fn().mockReturnValue("survey-first"),
+      tags: vi.fn(),
+      running: vi.fn(),
+    };
+    for (const surface of ["web", "desktop", "ios"]) {
+      const client = billingDeps(false, billing, null, undefined, { assignment, surface });
+      await expect(client.me()).resolves.toMatchObject({
+        signupSurveyBeforePayment: surface !== "ios",
+      });
+    }
+    expect(assignment.variant).toHaveBeenCalledWith("signup-survey-order", "user-1");
+    await expect(
+      billingDeps(false, billing, null, undefined, {
+        assignment,
+        surface: "web",
+        hadPlan: true,
+      }).me(),
+    ).resolves.toMatchObject({ signupSurveyBeforePayment: false });
+    await expect(
+      billingDeps(false, billing, { userId: "user-1" }, undefined, {
+        assignment,
+        surface: "web",
+      }).me(),
+    ).resolves.toMatchObject({ signupSurveyBeforePayment: false });
+  });
+
+  it("sends survey choices and email-redacted text to analytics on billing deployments", async () => {
     const capture = vi.fn();
-    const client = billingDeps(false, undefined, null, {
+    const setPersonProperties = vi.fn();
+    const billing = { status: vi.fn() } as unknown as NonNullable<RouterDeps["billing"]>;
+    const analytics = {
       capture,
-      setPersonProperties: vi.fn(),
+      setPersonProperties,
+      aliasVisitor: vi.fn(),
       flush: async () => undefined,
-    });
+    };
+    const client = billingDeps(false, billing, null, analytics);
     await client.onboarding.signupSurvey({
       use: "work",
       teamSize: "2-10",
-      reason: "Private plans",
-      source: "A friend",
+      reason: "Automate inbox for mailto:founder@example.test—and ana@bücher.de.",
+      source: "A friend (pal@example.test/other@example.test)",
     });
     await client.onboarding.signupSurvey({});
+    await billingDeps(false, undefined, null, analytics).onboarding.signupSurvey({
+      use: "work",
+      reason: "Should not export without billing",
+    });
     expect(capture.mock.calls.map(([userId, event]) => [userId, event])).toEqual([
-      ["user-1", { name: "signup_survey_answered", skipped: false, use: "work", teamSize: "2-10" }],
+      [
+        "user-1",
+        {
+          name: "signup_survey_answered",
+          skipped: false,
+          use: "work",
+          teamSize: "2-10",
+          reason: "Automate inbox for mailto:[redacted-email]—and [redacted-email].",
+          surveySource: "A friend ([redacted-email]/[redacted-email])",
+        },
+      ],
       ["user-1", { name: "signup_survey_answered", skipped: true }],
+    ]);
+    expect(setPersonProperties.mock.calls).toEqual([
+      [
+        "user-1",
+        {
+          signupSurveyReason: "Automate inbox for mailto:[redacted-email]—and [redacted-email].",
+          signupSurveySource: "A friend ([redacted-email]/[redacted-email])",
+        },
+      ],
     ]);
     expect(capture.mock.calls.map(([, , identity]) => identity)).toEqual([
       { id: "user-1", at: surveyCreatedAt },
@@ -959,8 +1024,8 @@ describe("server operation authorization", () => {
         () => client.deployment.update({ signupsEnabled: true }),
         () => client.security.events({}),
         () => client.updater.status(),
-        () => client.updater.check({}),
-        () => client.updater.apply({}),
+        () => client.updater.check(),
+        () => client.updater.apply(),
         () => client.computer.releaseInterrupted({ id: "update-1", workersStopped: true }),
         () => client.integrationSetup.save({ provider: "composio", apiKey: "fake-key" }),
       ])
@@ -1104,20 +1169,22 @@ describe("adapter refusals answered by type", () => {
   });
 
   describe("linking a chat identity to a bot", () => {
-    const link = (failure: Error) =>
-      call(
-        {
-          prisma: {
-            messagingIdentity: {
-              findFirst: vi.fn().mockResolvedValue({ id: "identity-1", userId: "user-1" }),
-              update: vi.fn().mockRejectedValue(failure),
-            },
-            bot: { findFirst: vi.fn().mockResolvedValue({ id: "bot-1" }) },
-          },
-        } as unknown as RouterDeps,
-        "messaging/identities/setBot",
-        { identityId: "identity-1", botId: "bot-1" },
-      );
+    const link = (failure: Error) => {
+      const prisma = {
+        messagingIdentity: {
+          findFirst: vi.fn().mockResolvedValue({ id: "identity-1", userId: "user-1" }),
+          update: vi.fn().mockRejectedValue(failure),
+        },
+        bot: { findFirst: vi.fn().mockResolvedValue({ id: "bot-1" }) },
+        // The bot, locked for the move, is the caller's own.
+        $queryRaw: vi.fn().mockResolvedValue([{ userId: "user-1", conversationMode: "shared" }]),
+        $transaction: vi.fn((work: (tx: unknown) => Promise<unknown>) => work(prisma)),
+      };
+      return call({ prisma } as unknown as RouterDeps, "messaging/identities/setBot", {
+        identityId: "identity-1",
+        botId: "bot-1",
+      });
+    };
 
     it("answers a bot already linked elsewhere as a bad request", async () => {
       const response = await link(
@@ -1164,7 +1231,7 @@ describe("export.bot", () => {
   async function exportManifest(
     scope: "team" | "dedicated",
     home: LocalAgentHomeStore,
-    appearance?: { color: string; avatarSet?: "organic" | "rakazo" },
+    botFields?: { color?: string; avatarSet?: "organic" | "rakazo"; conversationMode?: "private" },
   ) {
     const prisma = {
       bot: {
@@ -1174,11 +1241,16 @@ describe("export.bot", () => {
           title: "",
           description: "",
           instructions: "",
-          ...appearance,
+          ...botFields,
           thread: { id: "thread-1" },
           computer: { id: "computer-1", scope, homeKey: "home-1" },
         }),
       },
+      thread: {
+        findMany: vi.fn().mockResolvedValue([{ id: "member-chat", memberBotId: "bot-1" }]),
+        findUniqueOrThrow: vi.fn().mockResolvedValue({ id: "member-chat" }),
+      },
+      $queryRaw: vi.fn().mockResolvedValue([]),
       memoryDocument: { findMany: vi.fn().mockResolvedValue([]) },
       routine: { findMany: vi.fn().mockResolvedValue([]) },
       message: { findMany: vi.fn().mockResolvedValue([]) },
@@ -1201,6 +1273,13 @@ describe("export.bot", () => {
   async function exportFiles(scope: "team" | "dedicated", home: LocalAgentHomeStore) {
     return (await exportManifest(scope, home)).files.sort((a, b) => a.path.localeCompare(b.path));
   }
+
+  it("does not read the shared computer when exporting a private bot", async () => {
+    const home = await homeWith({ "bots/bot-1/shared.txt": "team notes" });
+    const exportHome = vi.spyOn(home, "exportHome");
+    expect((await exportManifest("team", home, { conversationMode: "private" })).files).toEqual([]);
+    expect(exportHome).not.toHaveBeenCalled();
+  });
 
   it.each(["#8B5CF6::shape_3", "data:image/png;base64,aGVsbG8="])(
     "exports the selected set and untouched avatar value (%s)",
@@ -1295,34 +1374,87 @@ describe("memory documents", () => {
   const actor = { userId: "user-1", spaceId: "space-1", email: "user@rakazo.test" };
 
   function memoryClient(
-    doc: { id: string; path: string; scope: string; botId: string | null } | null,
+    doc: {
+      id: string;
+      path: string;
+      scope: string;
+      botId: string | null;
+      bot?: Record<string, unknown>;
+    } | null,
     session: typeof actor | null = actor,
+    memberDoc: { id: string; path: string; botId: string } | null = null,
   ) {
     const memoryDocument = { findFirst: vi.fn(async () => doc) };
-    const memory = { remove: vi.fn(async () => ({ removed: true })) };
+    const memberMemoryDocument = { findFirst: vi.fn(async () => memberDoc) };
+    const memory = {
+      commit: vi.fn(async (input: { path: string; content: string }) => ({
+        id: doc?.id ?? memberDoc?.id ?? "doc-1",
+        path: input.path,
+        content: input.content,
+        revision: 2,
+      })),
+      remove: vi.fn(async () => ({ removed: true })),
+    };
+    const publishSpaceChange = vi.fn(async () => undefined);
     const deps = {
-      prisma: { memoryDocument },
+      prisma: { memoryDocument, memberMemoryDocument },
       memory,
+      events: { publishSpaceChange },
       env: { webOrigin: "https://example.test" },
     } as unknown as RouterDeps;
     const client = createRouterClient(createRouter(deps), { context: { actor: session } as never });
-    return { client, memoryDocument, memory };
+    return { client, memoryDocument, memory, publishSpaceChange };
   }
 
   it("deletes a memory document owned by the caller through the memory store", async () => {
-    const { client, memoryDocument, memory } = memoryClient({
+    const { client, memoryDocument, memory, publishSpaceChange } = memoryClient({
       id: "doc-1",
       path: "projects/retired.md",
       scope: "bot",
       botId: "bot-1",
+      bot: {
+        id: "bot-1",
+        userId: "user-1",
+        conversationMode: "shared",
+        access: "space",
+        spaceRole: "editor",
+      },
     });
     await expect(client.memory.remove({ documentId: "doc-1" })).resolves.toEqual({ ok: true });
     expect(memoryDocument.findFirst).toHaveBeenCalledWith({
       where: { id: "doc-1", spaceId: "space-1" },
+      include: {
+        bot: {
+          select: { id: true, userId: true, conversationMode: true, access: true, spaceRole: true },
+        },
+      },
     });
     expect(memory.remove).toHaveBeenCalledWith(
       { id: "doc-1", scope: "bot", botId: "bot-1", path: "projects/retired.md" },
       expect.objectContaining({ spaceId: "space-1", userId: "user-1" }),
+    );
+    expect(publishSpaceChange).toHaveBeenCalledWith("space-1", "memory");
+  });
+
+  it("signals memory subscribers on update for shared and private member documents", async () => {
+    const shared = memoryClient({
+      id: "doc-1",
+      path: "MEMORY.md",
+      scope: "user",
+      botId: null,
+    });
+    await shared.client.memory.update({ documentId: "doc-1", content: "updated" });
+    expect(shared.publishSpaceChange).toHaveBeenCalledWith("space-1", "memory");
+
+    const privateMem = memoryClient(null, actor, {
+      id: "doc-member",
+      path: "MEMORY.md",
+      botId: "bot-1",
+    });
+    await privateMem.client.memory.update({ documentId: "doc-member", content: "private" });
+    expect(privateMem.publishSpaceChange).toHaveBeenCalledWith(
+      accountPreferencesChangesScope("user-1"),
+      "memory",
     );
   });
 

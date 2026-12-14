@@ -6,7 +6,12 @@ import {
   providerDisplayName,
   savedCompatibleEndpointMatches,
 } from "@rakazo/contracts";
-import { isFirstModelConnection, popularModelProvidersFirst } from "@rakazo/core";
+import {
+  isFirstModelConnection,
+  MAIN_MODEL_PROVIDER_OPTIONS,
+  modelMark,
+  popularModelProvidersFirst,
+} from "@rakazo/core";
 import { fetchFresh } from "@rakazo/core/query";
 import { localizeModelEntry } from "@rakazo/i18n/model-provider";
 import { bestEffort } from "@rakazo/logging/best-effort";
@@ -17,12 +22,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, ScrollView, StyleSheet, Text } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { MediaModelSettings } from "../../components/models/media-model-settings";
+import { ModelMarkIcon } from "../../components/models/model-mark";
 import { ModelProviders } from "../../components/models/model-providers";
 import type {
   ConnectableProvider,
   ModelConnectIntent,
 } from "../../components/models/model-role-settings";
 import { ModelRoleSettings } from "../../components/models/model-role-settings";
+import { SettingsGroup, SettingsRow } from "../../components/settings/settings-group";
 import { SpaceBotsModel } from "../../components/settings/space-bots-model";
 import { LoadFailure } from "../../components/ui/load-failure";
 import type { MobileBot, MobileModel, MobileModelCredential } from "../../lib/api/mobile-types";
@@ -77,11 +84,18 @@ export default function Models() {
     noBots;
   const mediaRead = rpcQuery("models/media", { scope: target.scope }, spaceId);
   const media = useQuery({ ...mediaRead, enabled: false }, queryClient).data ?? null;
+  const organizationModelsRead = rpcQuery(
+    "models/organizationConnections/available",
+    undefined,
+    spaceId,
+  );
+  const organizationModels =
+    useQuery({ ...organizationModelsRead, enabled: false }, queryClient).data ?? null;
   const [loadError, setLoadError] = useState<string | null>(null);
   const openedRef = useRef(false);
   const pickerRequestRef = useRef<string | null>(null);
   const connectionRequestRef = useRef<string | null>(null);
-  const returningFromPickerRef = useRef(false);
+  const [pickerOpen, setPickerOpen] = useState(false);
 
   useEffect(
     () => () => {
@@ -114,6 +128,15 @@ export default function Models() {
               reuse,
             }),
           ),
+          // Without it a member with a shared org model falls back to personal provider setup.
+          bestEffort(
+            "read available organization models",
+            fetchFresh(
+              queryClient,
+              rpcQuery("models/organizationConnections/available", undefined, spaceId),
+              { reuse },
+            ),
+          ),
         ]);
         setLoadError(null);
       } catch (err) {
@@ -124,40 +147,42 @@ export default function Models() {
     [spaceId, target.scope, t],
   );
 
-  // A connection can land while this screen is open, such as a sign-in finished in the browser.
+  // Open pickers share these reads while the settings screen is behind them.
   const focused = useIsFocused();
-  useSpaceChanges("preferences", () => load(), focused);
+  useSpaceChanges("preferences", () => load(), focused || pickerOpen);
 
   useFocusEffect(
     useCallback(() => {
-      // A picker pick saves through the list itself; only connections change what loads here.
-      if (returningFromPickerRef.current) returningFromPickerRef.current = false;
-      else {
-        void load(!openedRef.current);
-        openedRef.current = true;
+      const pickerId = pickerRequestRef.current;
+      if (pickerId) {
+        closeModelPicker(pickerId);
+        pickerRequestRef.current = null;
+        setPickerOpen(false);
       }
+      void load(!openedRef.current || pickerId !== null);
+      openedRef.current = true;
     }, [load]),
   );
 
-  /** A picker reopened after connecting returns to a list that must reload its connections. */
-  function pickerRoute(request: ModelPickerRequest): Href {
+  function pickerRoute(request: ModelPickerRequest) {
     if (pickerRequestRef.current) closeModelPicker(pickerRequestRef.current);
     const requestId = openModelPicker(request);
     pickerRequestRef.current = requestId;
-    returningFromPickerRef.current = false;
-    return { pathname: "/model-picker", params: { requestId } };
+    setPickerOpen(true);
+    return { pathname: "/model-picker", params: { requestId } } as const;
   }
 
   function pushModelPicker(request: ModelPickerRequest) {
-    router.push(pickerRoute(request));
-    returningFromPickerRef.current = true;
+    const route = pickerRoute(request);
+    router.push(route);
+    return route.params.requestId;
   }
 
   function connectionRoute(request: ModelConnectionRequest): Href {
     if (connectionRequestRef.current) closeModelConnection(connectionRequestRef.current);
     const requestId = openModelConnection(request);
     connectionRequestRef.current = requestId;
-    returningFromPickerRef.current = false;
+    setPickerOpen(false);
     return { pathname: "/model-connection", params: { requestId } };
   }
 
@@ -194,6 +219,7 @@ export default function Models() {
       grouped.set(entry.provider, {
         id: entry.provider,
         name: providerDisplayName(localizeModelEntry(entry)),
+        ...(entry.auth ? { auth: entry.auth } : {}),
       });
     }
     const all = [...grouped.values()];
@@ -269,6 +295,53 @@ export default function Models() {
     connectionChange.run({ action, failure });
   }
 
+  /** Curated top providers shown directly on first-time setup, reusing the desktop ordering and names. */
+  const popularFirstOptions = useMemo(() => {
+    const byId = new Map<string, MobileModel>();
+    for (const entry of catalog) {
+      if (entry.auth === "cli") continue;
+      if (!byId.has(entry.provider)) byId.set(entry.provider, entry);
+    }
+    return MAIN_MODEL_PROVIDER_OPTIONS.filter((option) => byId.has(option.provider)).map(
+      (option) => ({
+        key: option.auth ? `${option.provider}:${option.auth}` : option.provider,
+        provider: option.provider,
+        auth: option.auth,
+        label:
+          option.apiLabel ??
+          providerDisplayName(
+            localizeModelEntry(byId.get(option.provider) ?? { provider: option.provider }),
+            option.auth,
+          ),
+      }),
+    );
+  }, [catalog]);
+
+  function openMoreProvidersFirstTime() {
+    pushModelPicker({
+      title: t`More providers`,
+      selectedKey: "",
+      choices: allProviders.map((provider) => ({
+        key: providerKey(provider),
+        label: provider.name,
+        modelLabel: provider.name,
+      })),
+      onSelect: () => undefined,
+      continueTo: (choice) => {
+        const provider = allProviders.find((entry) => providerKey(entry) === choice.key);
+        return provider
+          ? connectionRoute({
+              provider: provider.id,
+              baseUrl: provider.baseUrl,
+              credentialId: null,
+              makeDefault: true,
+              target,
+            })
+          : undefined;
+      },
+    });
+  }
+
   // Only the first visit waits; a revisit paints what it saw last and refreshes behind it.
   if (
     (!me || (me.needsModel && target.scope === "account" && credentials === noCredentials)) &&
@@ -284,6 +357,7 @@ export default function Models() {
   const failure = error ?? loadError;
   const shownError = error ?? (me ? loadError : null);
   const firstConnection = isFirstModelConnection(target.scope, me?.needsModel, credentials.length);
+  const hasOrganizationModels = (organizationModels?.connections.length ?? 0) > 0;
   const shared = {
     credentials,
     providers,
@@ -319,14 +393,55 @@ export default function Models() {
         ) : null}
         {me ? (
           <>
-            <ModelRoleSettings
-              {...shared}
-              modelRole="main"
-              title={firstConnection ? t`Connect a model` : t`Main model`}
-              hideHeading={firstConnection}
-              defaultLabel={firstConnection ? t`Connect a model` : t`Choose a model`}
-              onChanged={() => void load()}
-            />
+            {firstConnection && !hasOrganizationModels && popularFirstOptions.length > 0 ? (
+              <>
+                <SettingsGroup label={t`Connect a model`}>
+                  {popularFirstOptions.map((option) => (
+                    <SettingsRow
+                      key={option.key}
+                      accessibilityRole="button"
+                      chevron="right"
+                      leading={
+                        <ModelMarkIcon
+                          mark={modelMark({ provider: option.provider })}
+                          size={20}
+                          color={native.label}
+                        />
+                      }
+                      title={option.label}
+                      onPress={() =>
+                        router.push(
+                          connectionRoute({
+                            provider: option.provider,
+                            auth: option.auth,
+                            credentialId: null,
+                            makeDefault: true,
+                            target,
+                          }),
+                        )
+                      }
+                    />
+                  ))}
+                </SettingsGroup>
+                <SettingsGroup>
+                  <SettingsRow
+                    accessibilityRole="button"
+                    chevron="right"
+                    title={t`More providers`}
+                    onPress={openMoreProvidersFirstTime}
+                  />
+                </SettingsGroup>
+              </>
+            ) : (
+              <ModelRoleSettings
+                {...shared}
+                modelRole="main"
+                title={firstConnection ? t`Connect a model` : t`Main model`}
+                hideHeading={firstConnection}
+                defaultLabel={firstConnection ? t`Connect a model` : t`Choose a model`}
+                onChanged={() => void load()}
+              />
+            )}
             {me.needsModel ? null : (
               <SpaceBotsModel bots={bots} spaceId={spaceId} onSwitched={() => load()} />
             )}

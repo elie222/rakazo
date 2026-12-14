@@ -26,8 +26,19 @@ export function accountMemoryProviderWhere(userId: string) {
 }
 
 /** The record opened but no longer reads as a connection, so connecting again replaces it. */
-export function isUnreadableAccountMemoryProvider(error: unknown): boolean {
-  return error instanceof SyntaxError || error instanceof z.ZodError;
+export class UnreadableAccountMemoryProviderError extends Error {
+  constructor(
+    readonly secretId: string,
+    cause: unknown,
+  ) {
+    super("Invalid account memory provider data", { cause });
+  }
+}
+
+export function isUnreadableAccountMemoryProvider(
+  error: unknown,
+): error is UnreadableAccountMemoryProviderError {
+  return error instanceof UnreadableAccountMemoryProviderError;
 }
 
 /** The user's account memory provider: the newest record, as a save replaces the older one. */
@@ -42,8 +53,13 @@ export async function loadAccountMemoryProvider(
     select: { id: true, ciphertext: true, createdAt: true },
   });
   if (!row) return null;
-  const value = AccountMemoryProviderSchema.parse(
-    JSON.parse(await secrets.load(row.ciphertext, row.id)),
-  );
-  return { ...value, secret: { id: row.id, ciphertext: row.ciphertext }, savedAt: row.createdAt };
+  const plaintext = await secrets.load(row.ciphertext, row.id);
+  try {
+    const value = AccountMemoryProviderSchema.parse(JSON.parse(plaintext));
+    return { ...value, secret: { id: row.id, ciphertext: row.ciphertext }, savedAt: row.createdAt };
+  } catch (error) {
+    if (error instanceof SyntaxError || error instanceof z.ZodError)
+      throw new UnreadableAccountMemoryProviderError(row.id, error);
+    throw error;
+  }
 }

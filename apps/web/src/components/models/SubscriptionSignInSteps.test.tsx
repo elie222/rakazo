@@ -1,20 +1,10 @@
 // @vitest-environment jsdom
 
 import type { ModelOAuthBegin } from "@rakazo/contracts";
-import type { ReactNode } from "react";
 import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-
-vi.mock("@lingui/react/macro", () => ({
-  Trans: ({ children }: { children?: ReactNode }) => children,
-  Plural: ({ one, other, value }: { one: string; other: string; value: number }) =>
-    (value === 1 ? one : other).replace("#", String(value)),
-  useLingui: () => ({
-    t: (strings: TemplateStringsArray, ...values: unknown[]) => String.raw(strings, ...values),
-  }),
-}));
 
 import { SubscriptionSignInSteps } from "./SubscriptionSignInSteps";
 

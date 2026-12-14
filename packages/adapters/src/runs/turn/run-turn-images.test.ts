@@ -1,4 +1,5 @@
 import type { MessageBlock } from "@rakazo/contracts";
+import { blocksToAgentHistoryText } from "@rakazo/core";
 import sharp from "sharp";
 import { expect, it, vi } from "vitest";
 import {
@@ -8,6 +9,7 @@ import {
 } from "../../media/tool-result-image.js";
 import type { ExecutorDeps } from "../executor/executor-deps.js";
 import {
+  claimRunSteering,
   loadCurrentTurnImages,
   withLatestStepScreenshot,
   withRecentTurnImages,
@@ -83,6 +85,50 @@ const imageContext = {
   runId: "run-1",
   signal: new AbortController().signal,
 };
+
+it("keeps a skipped image out of later model turns while replaying the other attachment", async () => {
+  const png = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+    "base64",
+  );
+  const artifacts = {
+    get: vi.fn(async (_key: string) => png),
+  };
+  const findMany = vi.fn(async () => [
+    { id: "refused", storageKey: "refused.png", size: png.byteLength },
+    { id: "kept", storageKey: "kept.png", size: png.byteLength },
+  ]);
+  const deps = { prisma: { artifact: { findMany } }, artifacts } as unknown as ExecutorDeps;
+  const blocks: MessageBlock[] = [
+    { kind: "text", text: "Compare these two pictures." },
+    {
+      kind: "image",
+      artifactId: "refused",
+      mimeType: "image/png",
+      name: "refused.png",
+      skipModel: true,
+    },
+    { kind: "image", artifactId: "kept", mimeType: "image/png", name: "kept.png" },
+  ];
+  const message = {
+    id: "upload",
+    role: "user" as const,
+    content: blocksToAgentHistoryText(blocks),
+  };
+  const images = [{ name: "kept.png", mimeType: "image/png", data: png }];
+  expect(
+    await withRecentTurnImages(deps, [message], [{ id: message.id, blocks }], imageContext),
+  ).toEqual([
+    {
+      ...message,
+      content:
+        "Compare these two pictures.\n[image: refused.png (skipped by the sender)]\n[image: kept.png]",
+      images,
+    },
+  ]);
+  expect(await loadCurrentTurnImages(deps, blocks, imageContext)).toEqual(images);
+  expect(artifacts.get.mock.calls.map(([key]) => key)).toEqual(["kept.png", "kept.png"]);
+});
 
 it("scales an oversized PNG attachment on the current turn so its base64 fits the provider limit", async () => {
   const png = await oversizedPng();
@@ -223,4 +269,53 @@ it("drops an oversized unreadable image on the current turn and marks it unavail
   );
   expect(hydrated[0]?.images).toBeUndefined();
   expect(hydrated[0]?.content).toBe("[image: corrupt.png (unavailable)]");
+});
+
+it("skips workspace file queueing and instructions in claimRunSteering when no computer is configured", async () => {
+  const png = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+    "base64",
+  );
+  const blocks: MessageBlock[] = [
+    {
+      kind: "file",
+      artifactId: "art-doc",
+      mimeType: "application/pdf",
+      name: "spec.pdf",
+      size: 1024,
+    },
+    { kind: "image", artifactId: "art-img", mimeType: "image/png", name: "shot.png" },
+  ];
+  const deps = {
+    events: {
+      claimSteering: vi.fn(async () => [
+        { id: "steer-1", messageId: "msg-steer", origin: "user", text: "See attached", blocks },
+      ]),
+    },
+    prisma: {
+      message: { findFirst: vi.fn(async () => null) },
+      artifact: {
+        findMany: vi.fn(async () => [
+          { id: "art-img", storageKey: "img.png", size: png.byteLength },
+        ]),
+      },
+    },
+    artifacts: { get: vi.fn(async () => png) },
+  } as unknown as ExecutorDeps;
+  const pendingTurnFiles: MessageBlock[][] = [];
+
+  const claimed = await claimRunSteering(
+    deps,
+    { threadId: "thread-1", botId: "bot-1", runId: "run-1", leaseOwner: "w-1", leaseFence: 1 },
+    [],
+    imageContext,
+    pendingTurnFiles,
+    { hasImages: false, computerAvailable: false },
+  );
+
+  expect(pendingTurnFiles).toEqual([]);
+  expect(claimed).toHaveLength(1);
+  expect(claimed[0]?.text).toBe("See attached");
+  expect(claimed[0]?.images).toEqual([{ name: "shot.png", mimeType: "image/png", data: png }]);
+  expect(claimed[0]?.imageFileFallback).toBe(false);
 });

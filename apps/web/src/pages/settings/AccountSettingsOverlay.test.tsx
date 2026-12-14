@@ -11,14 +11,6 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, expect, it, vi } from "vitest";
 import { createQueryRoot as createRoot } from "../../lib/query/query-root.test-support";
 
-vi.mock("@lingui/react/macro", () => ({
-  useLingui: () => ({
-    t: (strings: TemplateStringsArray) => strings.join(""),
-    i18n: { locale: "en" },
-  }),
-  Trans: ({ children }: { children: ReactNode }) => children,
-}));
-
 vi.mock("@rakazo/ui-web", async (importOriginal) => ({
   BotAvatar: () => null,
   Button: ({ children, ...props }: React.ComponentProps<"button">) => (
@@ -28,6 +20,10 @@ vi.mock("@rakazo/ui-web", async (importOriginal) => ({
   ),
   buttonVariants: (await importOriginal<typeof UiWeb>()).buttonVariants,
   Field: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
+  FieldError: (await importOriginal<typeof UiWeb>()).FieldError,
+  FormActions: (await importOriginal<typeof UiWeb>()).FormActions,
+  SectionHeading: ({ children }: { children?: ReactNode }) => <h3>{children}</h3>,
+  toast: { error: vi.fn(), success: vi.fn() },
   FieldLabel: ({ children, htmlFor }: { children?: ReactNode; htmlFor?: string }) => (
     <label htmlFor={htmlFor}>{children}</label>
   ),
@@ -138,10 +134,6 @@ vi.mock("../../lib/auth/auth", () => ({
 vi.mock("../../lib/locale/i18n", () => ({
   getActiveUiLocale: () => "en",
   setUiLocale: (locale: string) => Promise.resolve(locale),
-}));
-vi.mock("../../lib/preferences/ui-appearance", () => ({
-  getUiAppearancePreference: () => "system",
-  setUiAppearance: vi.fn(),
 }));
 
 import { authClient } from "../../lib/auth/auth";
@@ -605,7 +597,8 @@ it("closes the name editor before refresh finishes and ignores a refresh failure
 
 it("keeps bot style available without a saved value and saves an explicit Original choice", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  const onChange = vi.fn(async () => {});
+  const saving = deferred<void>();
+  const onChange = vi.fn(() => saving.promise);
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
@@ -615,12 +608,16 @@ it("keeps bot style available without a saved value and saves an explicit Origin
     });
     const picker = container.querySelector('[data-testid="bot-style-select"]');
     expect(picker).not.toBeNull();
-    const original = Array.from(picker!.querySelectorAll("button")).find(
-      (button) => button.textContent === "Original",
-    )!;
+    await act(async () => (picker as HTMLButtonElement).click());
+    const original = Array.from(
+      document.querySelectorAll<HTMLButtonElement>('[data-testid="avatar-packs"] button'),
+    ).find((button) => button.textContent === "Original")!;
     expect(original.getAttribute("aria-pressed")).toBe("false");
     await act(async () => original.click());
     expect(onChange).toHaveBeenCalledWith("organic");
+    expect((picker as HTMLButtonElement).disabled).toBe(true);
+    await act(async () => saving.resolve());
+    expect((picker as HTMLButtonElement).disabled).toBe(false);
   } finally {
     await act(async () => root.unmount());
     container.remove();

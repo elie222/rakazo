@@ -31,7 +31,7 @@ const app = (name: string, connected = false): ConnectorCatalogItem => ({
   noAuth: false,
 });
 
-const catalogOf = (items: ConnectorCatalogItem[]) =>
+const catalogOf = (items: ConnectorCatalogItem[], connectable?: (slug: string) => boolean) =>
   appCatalogSource(
     [
       {
@@ -40,6 +40,7 @@ const catalogOf = (items: ConnectorCatalogItem[]) =>
       } as never as ManagedConnectorProvider,
     ],
     context,
+    connectable,
   );
 
 describe("find_tool", () => {
@@ -127,6 +128,14 @@ describe("app catalog source", () => {
       "GOOGLE_SHEETS",
     ]);
   });
+});
+
+it("offers only apps the member may connect", async () => {
+  const apps = catalogOf([app("Gmail"), app("Google Sheets")], (slug) => slug === "GMAIL");
+  expect((await apps.search("google sheets gmail", 10)).hits.map((hit) => hit.id)).toEqual([
+    "GMAIL",
+  ]);
+  expect((await apps.find(["google sheets"])).hits).toEqual([]);
 });
 
 it("reports an app catalog outage without declaring an unresolved app unknown", async () => {

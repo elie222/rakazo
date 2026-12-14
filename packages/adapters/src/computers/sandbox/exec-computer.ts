@@ -25,6 +25,7 @@ import {
 } from "../screens/computer-support.js";
 import { sandboxCommandArgv } from "./sandbox-command-environment.js";
 import { abortedCommandEvents } from "./sandbox-command-events.js";
+import { FIND_ENTRY_FORMAT, parseFindEntries } from "./workspace-shell.js";
 
 /** The published computer image's user home, which is also the portable workspace. */
 export const COMPUTER_IMAGE_WORKSPACE = "/home/rakazo";
@@ -87,7 +88,7 @@ export class RawExecChannel {
   /** Set once the exec is stopping, so a resumed source cannot refill the queue. */
   private suppressStdout = false;
   private wake: (() => void) | undefined;
-  private ended = false;
+  private state: "open" | "ended" | "closed" = "open";
   private settle!: () => void;
   /** Settles once the exec exits, fails or is stopped. */
   readonly settled = new Promise<void>((resolve) => {
@@ -113,7 +114,7 @@ export class RawExecChannel {
   }
 
   get done(): boolean {
-    return this.ended;
+    return this.state !== "open";
   }
 
   /** Stdout bytes sitting in this exec's queue. Zero after `stop` or `close`. */
@@ -127,38 +128,43 @@ export class RawExecChannel {
   }
 
   push(event: RawExecEvent): void {
-    if (this.ended || (event.type === "stdout" && this.suppressStdout)) return;
+    if (this.state !== "open" || (event.type === "stdout" && this.suppressStdout)) return;
     this.queue.push(event);
     if (event.type === "stdout") this.noteStdout(event.data.byteLength);
     this.notify();
   }
 
   finish(code: number): void {
-    if (this.ended) return;
+    if (this.state !== "open") return;
     this.queue.push({ type: "exit", code });
     this.end();
   }
 
   fail(error: unknown): void {
-    if (this.ended) return;
+    if (this.state !== "open") return;
     this.failure = error;
     this.end();
   }
 
   /** Ends the exec with `code` after writing `message` to stderr. */
   stop(code: number, message: string): void {
-    if (!this.ended) {
-      this.suppressStdout = true;
-      this.dropQueue();
-    }
+    if (this.state !== "open") return;
+    // Transition before dropQueue() so a synchronous onPressure(false) callback cannot
+    // re-enter finish()/fail() and emit a duplicate exit event.
+    this.state = "ended";
+    this.disarm();
+    this.suppressStdout = true;
+    this.dropQueue();
+    this.queue.push({ type: "stderr", data: Buffer.from(message) });
+    this.queue.push({ type: "exit", code });
+    this.settle();
+    this.notify();
     this.onStop();
-    this.push({ type: "stderr", data: Buffer.from(message) });
-    this.finish(code);
   }
 
   /** Yields every event until the exec ends; check `failure` afterwards. */
   async *drain(): AsyncIterable<RawExecEvent> {
-    while (!this.ended || this.queue.length > 0) {
+    while (this.state === "open" || this.queue.length > 0) {
       const event = this.queue.shift();
       if (!event) {
         await new Promise<void>((resolve) => {
@@ -175,11 +181,12 @@ export class RawExecChannel {
   }
 
   close(): void {
+    if (this.state === "closed") return;
+    this.state = "closed";
     this.suppressStdout = true;
-    this.ended = true;
     this.dropQueue();
-    clearTimeout(this.timer);
-    this.signal.removeEventListener("abort", this.abort);
+    this.disarm();
+    this.settle();
     this.notify();
   }
 
@@ -203,8 +210,14 @@ export class RawExecChannel {
     this.releaseIfDrained();
   }
 
+  private disarm() {
+    clearTimeout(this.timer);
+    this.signal.removeEventListener("abort", this.abort);
+  }
+
   private end() {
-    this.ended = true;
+    this.state = "ended";
+    this.disarm();
     this.settle();
     this.notify();
   }
@@ -293,23 +306,18 @@ export class ExecComputer {
     const target = workspacePath(WORKSPACE, relative);
     const result = await this.run(
       computer,
-      ["find", target, "-mindepth", "1", "-maxdepth", "1", "-printf", "%P\\0%y\\0%s\\0%m\\0"],
+      ["find", target, "-mindepth", "1", "-maxdepth", "1", "-printf", FIND_ENTRY_FORMAT],
       context,
     );
     if (result.code !== 0) throw new Error(result.stderr || "could not list computer files");
-    const fields = result.stdout.split("\0");
     const entries: ComputerFileEntry[] = [];
-    for (let index = 0; index + 3 < fields.length; index += 4) {
-      const name = fields[index];
-      const kind = fields[index + 1];
-      const size = Number(fields[index + 2]);
-      const mode = Number.parseInt(fields[index + 3] ?? "", 8);
-      if (!name || (kind !== "d" && kind !== "f") || !Number.isSafeInteger(size)) continue;
+    for (const entry of parseFindEntries(result.stdout)) {
+      if (entry.type !== "d" && entry.type !== "f") continue;
       entries.push({
-        path: normalizeWorkspacePath(path.posix.join(relative, name)),
-        kind: kind === "d" ? "dir" : "file",
-        size,
-        ...(kind === "f" && (mode & 0o111) !== 0 ? { executable: true } : {}),
+        path: normalizeWorkspacePath(path.posix.join(relative, entry.path)),
+        kind: entry.type === "d" ? "dir" : "file",
+        size: entry.size,
+        ...(entry.type === "f" && (entry.mode & 0o111) !== 0 ? { executable: true } : {}),
       });
     }
     return entries.sort((left, right) => left.path.localeCompare(right.path));

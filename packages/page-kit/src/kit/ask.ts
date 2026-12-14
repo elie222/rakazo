@@ -4,6 +4,8 @@ import {
   PAGE_NOTIFY_TITLE_MAX_LENGTH,
 } from "@rakazo/contracts";
 
+import { hostMessage } from "./host-messages.js";
+
 const ASK_MESSAGE = "rakazo-page:ask";
 const ANSWER_MESSAGE = "rakazo-page:answer";
 const NOTIFY_MESSAGE = "rakazo-page:notify";
@@ -31,7 +33,7 @@ export function askBot(question: unknown): Promise<string> {
   const id = `ask-${DOCUMENT_KEY}-${asks}`;
   return new Promise((resolve, reject) => {
     function answer(event: MessageEvent) {
-      const data = event.data as { type?: unknown; id?: unknown; ok?: unknown; text?: unknown };
+      const data = hostMessage(event);
       if (data?.type !== ANSWER_MESSAGE || data.id !== id) return;
       window.removeEventListener("message", answer);
       if (data.ok === true && typeof data.text === "string") resolve(data.text);

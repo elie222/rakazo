@@ -43,5 +43,35 @@ describe("mcpOAuthAccess requestRetryAfter", () => {
     expect(firstId).not.toBe(firstKey);
     expect(secondId).not.toBe(secondKey);
     expect(firstKey).toBe(secondKey);
+    expect(calls[0]!.values.at(-1)).toBe(60);
+  });
+
+  it("enforces a configured per-minute request cap", async () => {
+    const calls: Array<{ values: unknown[] }> = [];
+    const prisma = {
+      $executeRaw: vi.fn(async (_strings: TemplateStringsArray, ...values: unknown[]) => {
+        calls.push({ values });
+        return 1;
+      }),
+    } as unknown as PrismaClient;
+    const access = mcpOAuthAccess(
+      {} as Auth,
+      prisma,
+      {
+        resource: "https://rakazo.test/mcp",
+        issuer: "https://rakazo.test",
+        consentPage: "https://rakazo.test/oauth/consent",
+      },
+      240,
+    );
+    await expect(
+      access.requestRetryAfter({
+        userId: "user-1",
+        email: "user@rakazo.test",
+        clientId: "client-1",
+        stillActive: async () => true,
+      }),
+    ).resolves.toBe(0);
+    expect(calls[0]?.values.at(-1)).toBe(240);
   });
 });

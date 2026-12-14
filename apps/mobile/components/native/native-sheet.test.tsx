@@ -16,6 +16,7 @@ let useNativeSheet: typeof SheetModule.useNativeSheet;
 let RunErrorSheetContainer: typeof ErrorModule.RunErrorSheetContainer;
 
 const announce = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/layout/side-insets", () => ({ useSideInsets: () => ({}) }));
 vi.mock("../../lib/native/announce", () => ({ announceToScreenReader: announce }));
 
 const mocks = vi.hoisted(() => ({

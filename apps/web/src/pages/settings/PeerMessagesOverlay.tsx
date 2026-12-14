@@ -2,11 +2,14 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import { ChatMarkdown } from "@rakazo/chat-ui/web";
 import type { BotAvatarSet } from "@rakazo/contracts";
 import {
+  botNameColor,
   loadPeerHistory,
   newestPageCards,
   pageCardSuperseded,
   peerConversations,
+  resolvePersonaColorDef,
 } from "@rakazo/core";
+import { webTokensForAppearance } from "@rakazo/ui-tokens";
 import {
   BotAvatar,
   Button,
@@ -20,10 +23,12 @@ import { useQuery } from "@tanstack/react-query";
 import { XIcon } from "lucide-react";
 import { useCallback, useMemo, useRef } from "react";
 import { ArtifactFileCard } from "../../components/messages/ArtifactFileCard";
+import { Notice } from "../../components/Notice";
 import { PageBlockCard } from "../../components/pages/PageBlockCard";
 import { WindowChrome } from "../../components/WindowChrome";
 import { TRANSCRIPT_CONTENT_PADDING } from "../../lib/chat/transcript-layout";
 import { transcriptIsNearEnd } from "../../lib/chat/transcript-scroll";
+import { useAppTheme } from "../../lib/pages/pages";
 import { desktopBridge, windowChromeKind } from "../../lib/platform/desktop";
 import { useSpaceQueries } from "../../lib/query/query";
 import { rpc } from "../../lib/query/rpc";
@@ -56,6 +61,9 @@ export function PeerMessagesOverlay({
   onClose: () => void;
 }) {
   const { t } = useLingui();
+  const tokens = webTokensForAppearance(useAppTheme());
+  const botTint = botNameColor(resolvePersonaColorDef(botId, botColor).hex, tokens);
+  const peerTint = botNameColor(resolvePersonaColorDef(peerBotId, peerBotColor).hex, tokens);
   const desktop = desktopBridge();
   const chromeKind = windowChromeKind(desktop);
   const hasWindowChrome = chromeKind !== "none";
@@ -125,7 +133,7 @@ export function PeerMessagesOverlay({
             dir="auto"
           >
             <BotAvatar avatarSet={botAvatarSet} color={botColor} identity={botId} size={20} />
-            <span className="truncate" style={{ color: botColor }}>
+            <span className="truncate" style={{ color: botTint }}>
               {botName}
             </span>
             <span className="text-muted-foreground" aria-hidden="true">
@@ -137,29 +145,26 @@ export function PeerMessagesOverlay({
               identity={peerBotId}
               size={20}
             />
-            <span className="truncate" style={{ color: peerBotColor }}>
+            <span className="truncate" style={{ color: peerTint }}>
               {peerBotName}
             </span>
           </DialogTitle>
           <DialogClose
             aria-label={t`Close`}
-            render={
-              <Button variant="ghost" size="icon-sm" className="app-no-drag justify-self-end" />
-            }
+            render={<Button variant="ghost" size="icon" className="app-no-drag justify-self-end" />}
           >
             <XIcon />
           </DialogClose>
         </div>
 
         {history.data !== undefined && history.isError && !history.isFetching ? (
-          <div
-            role="alert"
-            className="flex items-center justify-center gap-2 px-4 pt-3 text-body-sm text-destructive"
-          >
-            <Trans>Could not load this chat.</Trans>
-            <Button variant="link" size="xs" onClick={() => void history.refetch()}>
-              <Trans>Retry now</Trans>
-            </Button>
+          <div className="px-4 pt-3">
+            <Notice tone="error">
+              <Trans>Could not load this chat.</Trans>{" "}
+              <Button variant="link" size="xs" onClick={() => void history.refetch()}>
+                <Trans>Retry now</Trans>
+              </Button>
+            </Notice>
           </div>
         ) : null}
         {!historyReady ? (
@@ -170,7 +175,7 @@ export function PeerMessagesOverlay({
           <div className="grid flex-1 place-items-center px-8 text-center text-body text-muted-foreground/80">
             <div className="flex flex-col items-center gap-3">
               <Trans>Could not load this chat.</Trans>
-              <Button variant="outline" size="sm" onClick={() => void history.refetch()}>
+              <Button variant="secondary" size="sm" onClick={() => void history.refetch()}>
                 <Trans>Retry now</Trans>
               </Button>
             </div>
@@ -196,13 +201,11 @@ export function PeerMessagesOverlay({
                   className={`flex ${sent ? "justify-end" : "justify-start"}`}
                 >
                   <div
-                    className={`${peerMessage.blocks?.some((block) => block.kind === "page" || block.kind === "chart" || block.kind === "products") ? "w-[552px]" : ""} max-w-[80%] rounded-2xl px-4 py-2.5 ${
-                      sent ? "bg-accent" : "bg-muted"
-                    }`}
+                    className={`${peerMessage.blocks?.some((block) => block.kind === "page" || block.kind === "chart" || block.kind === "products") ? "w-[552px]" : ""} max-w-[80%] rounded-2xl bg-muted px-4 py-2.5`}
                   >
                     <div
                       className="mb-1 text-label font-medium"
-                      style={{ color: sent ? botColor : peerBotColor }}
+                      style={{ color: sent ? botTint : peerTint }}
                       dir="auto"
                     >
                       {sent ? botName : peerBotName}

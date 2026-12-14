@@ -324,6 +324,15 @@ describe("sortRows", () => {
     expect(sortRows(rows, 0, "asc").map((r) => r[0])).toEqual(["Alpha", "Beta", "Delta", "Gamma"]);
   });
 
+  it("uses the provided locale for collation order", () => {
+    const cities = [["上海"], ["北京"], ["广州"]];
+    expect(sortRows(cities, 0, "asc", "zh-CN").map((r) => r[0])).toEqual(["北京", "广州", "上海"]);
+
+    const letters = [["z"], ["ä"]];
+    expect(sortRows(letters, 0, "asc", "en").map((r) => r[0])).toEqual(["ä", "z"]);
+    expect(sortRows(letters, 0, "asc", "sv").map((r) => r[0])).toEqual(["z", "ä"]);
+  });
+
   it("keeps case and accent variants stable when text compares equal", () => {
     const rows = [["résumé"], ["RESUME"], ["Resume"]];
     expect(sortRows(rows, 0, "asc")).toEqual(rows);

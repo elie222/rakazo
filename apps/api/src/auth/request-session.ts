@@ -1,16 +1,23 @@
 import type { Auth } from "@rakazo/auth";
-import type { Actor } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
-import { IsolationError, requireMembership, SpacePausedError, spacePaused } from "@rakazo/db";
+import { IsolationError, requireMembershipStatus, SpacePausedError, spacePaused } from "@rakazo/db";
 import { enrichLogContext, warnExpectedFailure } from "@rakazo/logging";
-import type { MiddlewareHandler } from "hono";
+import type { Hono, MiddlewareHandler } from "hono";
+
+import { noStore } from "../http/no-store.js";
+
+export function preventSessionResponseCaching(app: Hono) {
+  for (const path of ["/api/auth/*", "/rpc/*"]) {
+    app.use(path, noStore);
+  }
+}
 
 /**
  * No membership is no actor, which the RPC layer answers as 401. A database
  * failure, including the deployment-settings lookup, must stay a server error
  * so a blip does not look like a rejected session.
  */
-export async function actorFromMembership(membership: Promise<Actor>): Promise<Actor | null> {
+export async function actorFromMembership<T>(membership: Promise<T>): Promise<T | null> {
   try {
     return await membership;
   } catch (error) {
@@ -57,10 +64,19 @@ export function requestSessions({ auth, prisma }: { auth: Auth; prisma: PrismaCl
     // The bearer plugin turns a signed `Authorization: Bearer` into the session cookie.
     const session = await readSession(request, disableRefresh);
     if (!session?.user) return null;
-    const actor = await actorFromMembership(
-      requireMembership(prisma, session.user, spaceId, session.session),
+    const membership = await actorFromMembership(
+      requireMembershipStatus(prisma, session.user, spaceId, session.session),
     );
-    return actor && { actor, sessionId: session.session.id };
+    const rawLabs = (session.user as { labs?: unknown }).labs;
+    const userLabs = Array.isArray(rawLabs) ? (rawLabs as string[]) : undefined;
+    return (
+      membership && {
+        actor: membership.actor,
+        sessionId: session.session.id,
+        spacePaused: membership.spacePaused,
+        userLabs,
+      }
+    );
   };
   /**
    * The signed-in member, added to the request's log context; null answers 401. A request the
@@ -68,9 +84,14 @@ export function requestSessions({ auth, prisma }: { auth: Auth; prisma: PrismaCl
    * paused Space answers 403, as its RPC procedures do.
    */
   const sessionActor = async (request: Request, spaceId?: string | null) => {
-    const actor = (await requestSession(request, false, spaceId ?? undefined))?.actor ?? null;
+    const resolved = await requestSession(request, false, spaceId ?? undefined);
+    const actor = resolved?.actor ?? null;
     if (actor) enrichLogContext({ "user.id": actor.userId, "space.id": actor.spaceId });
-    if (actor && (await spacePaused(prisma, actor.spaceId))) {
+    if (
+      actor &&
+      (resolved?.spacePaused === true ||
+        (resolved?.spacePaused === undefined && (await spacePaused(prisma, actor.spaceId))))
+    ) {
       const refusal = new SpacePausedError();
       warnExpectedFailure("session refused: space paused", refusal);
       throw refusal;

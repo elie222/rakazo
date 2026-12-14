@@ -9,13 +9,6 @@ import type { createSpaceRpc } from "../../../lib/query/rpc";
 import { ArchivedChats } from "./archived-chats";
 
 const toast = vi.hoisted(() => ({ error: vi.fn() }));
-vi.mock("@lingui/react/macro", () => ({
-  Trans: ({ children }: { children: ReactNode }) => children,
-  useLingui: () => ({
-    t: (parts: TemplateStringsArray, ...values: unknown[]) =>
-      parts.reduce((text, part, i) => text + part + (values[i] ?? ""), ""),
-  }),
-}));
 vi.mock("@rakazo/ui-web", () => ({
   BotAvatar: () => null,
   GroupAvatar: () => null,

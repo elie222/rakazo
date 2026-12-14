@@ -7,33 +7,30 @@ import {
   openAiCompatibleConnectReady,
   providerDisplayName,
 } from "@rakazo/contracts";
-import { connectionFormFields, pickCatalogModelId, popularModelProvidersFirst } from "@rakazo/core";
+import type { ModelProviderAuth } from "@rakazo/core";
+import {
+  connectionFormFields,
+  MAIN_MODEL_PROVIDER_OPTIONS,
+  pickCatalogModelId,
+  popularModelProvidersFirst,
+} from "@rakazo/core";
 import { localizeModelEntry } from "@rakazo/i18n/model-provider";
 import { useMemo, useState } from "react";
+import { useBilling } from "../../components/billing/SubscriptionGate";
 import { useCopyText } from "../../lib/copy-text";
 import type { ModelCatalogEntry } from "../../lib/models/model-auth";
 import { useModelOAuthSignIn } from "../../lib/models/use-model-oauth-signin";
 import { analyticsSurface } from "../../lib/platform/desktop";
+import { useSave } from "../../lib/query/query";
 import { rpc } from "../../lib/query/rpc";
 import { useModelConnectionForm } from "../model-settings/use-model-connection-form";
 
-/** Rakazo credits sit among the providers as the one choice that needs no account of its own. */
+/** The included-AI plan sits among the providers as the one choice that needs no account of its own. */
 const CREDITS_OPTION = "__rakazo_credits__";
 /** Select value for a hosted compatible service; the rest of the value is its base URL. */
 const ENDPOINT_PRESET_OPTION = "endpoint-preset:";
-/** A provider whose catalog entry offers both sign-in and a key appears once per way to connect. */
-type ProviderAuth = "sign-in" | "key";
 
-const MAIN_PROVIDER_OPTIONS: ReadonlyArray<{ provider: string; auth?: ProviderAuth }> = [
-  { provider: "openai-codex" },
-  { provider: "anthropic", auth: "sign-in" },
-  { provider: "openai" },
-  { provider: "anthropic", auth: "key" },
-  { provider: "openrouter" },
-  { provider: "google" },
-];
-
-function providerOptionValue(provider: string, auth?: ProviderAuth): string {
+function providerOptionValue(provider: string, auth?: ModelProviderAuth): string {
   return auth ? `${provider}:${auth}` : provider;
 }
 
@@ -53,7 +50,8 @@ export function useOnboardingModel({
   onConnected: () => void;
 }) {
   const { t } = useLingui();
-  const [providerAuth, setProviderAuth] = useState<ProviderAuth | undefined>();
+  const { showPlans } = useBilling();
+  const [providerAuth, setProviderAuth] = useState<ModelProviderAuth | undefined>();
   const [credits, setCredits] = useState(false);
   const [manualModelId, setManualModelId] = useState(false);
   const form = useModelConnectionForm({
@@ -108,6 +106,7 @@ export function useOnboardingModel({
   const providers = useMemo(() => {
     const seen = new Map<string, ModelCatalogEntry>();
     for (const entry of catalog) {
+      if (entry.auth === "cli") continue;
       if (!seen.has(entry.provider)) seen.set(entry.provider, entry);
     }
     return popularModelProvidersFirst(
@@ -127,33 +126,69 @@ export function useOnboardingModel({
       headerRows !== null && !ModelHeaderRowsSchema.safeParse(headerRows).success ? "" : modelId,
     keyRequired: compatibleKeyRequired,
   });
+  const connect = useSave({
+    save: async (_input: undefined, client) => {
+      if (isOpenAiCompatible) {
+        await client.models.connect({
+          provider,
+          baseUrl: baseUrl.trim(),
+          apiProtocol,
+          headers: modelHeadersInput(headerRows),
+          modelId: modelId.trim(),
+          apiKey: apiKey.trim() || undefined,
+          label: selected?.providerName ?? provider,
+          surface: analyticsSurface(),
+        });
+      } else if (apiKey) {
+        await client.models.connect({
+          provider,
+          apiKey,
+          ...modelRoutingInput(selected?.routingFields, {
+            accountId,
+            gatewayId,
+            projectId,
+            region,
+          }),
+          modelId,
+          label: selected?.providerName ?? provider,
+          surface: analyticsSurface(),
+        });
+      }
+    },
+    onSaved: onConnected,
+    onFailed: (err) => setError(connectionErrorText(err, t`Could not save model`)),
+    closesScreen: true,
+  });
   const canSaveModel = Boolean(
     selected &&
       modelId.trim() &&
       !oauthPending &&
+      !connect.pending &&
       routingReady &&
       (isOpenAiCompatible ? openAiCompatibleReady : acceptsKey && apiKey.trim()),
   );
   // Subscriptions and the common API providers first; every other provider follows by name.
   const providerOptions = useMemo(() => {
     const byId = new Map(providers.map((entry) => [entry.provider, entry]));
-    // Beside the subscriptions, the key-based options say API.
-    const optionLabel = (id: string, auth?: ProviderAuth) => {
-      if (id === "anthropic" && auth === "key") return t`Anthropic API`;
-      if (id === "openai") return t`OpenAI API`;
-      return providerDisplayName(localizeModelEntry(byId.get(id) ?? { provider: id }), auth);
-    };
     const main = [
-      ...MAIN_PROVIDER_OPTIONS.filter((option) => byId.has(option.provider)).map((option) => ({
-        value: providerOptionValue(option.provider, option.auth),
-        label: optionLabel(option.provider, option.auth),
-      })),
-      ...(billingEnabled ? [{ value: CREDITS_OPTION, label: t`Rakazo credits` }] : []),
+      ...MAIN_MODEL_PROVIDER_OPTIONS.filter((option) => byId.has(option.provider)).map(
+        (option) => ({
+          value: providerOptionValue(option.provider, option.auth),
+          label:
+            option.apiLabel ??
+            providerDisplayName(
+              localizeModelEntry(byId.get(option.provider) ?? { provider: option.provider }),
+              option.auth,
+            ),
+        }),
+      ),
+      ...(billingEnabled ? [{ value: CREDITS_OPTION, label: t`AI included with Rakazo` }] : []),
     ];
     const rest = popularModelProvidersFirst(
       providers
         .filter(
-          (entry) => !MAIN_PROVIDER_OPTIONS.some((option) => option.provider === entry.provider),
+          (entry) =>
+            !MAIN_MODEL_PROVIDER_OPTIONS.some((option) => option.provider === entry.provider),
         )
         .flatMap((entry) => {
           const item = { value: entry.provider, label: entry.providerName ?? entry.provider };
@@ -206,7 +241,7 @@ export function useOnboardingModel({
   function selectProvider(option: string, presetBaseUrl?: string) {
     if (option === providerOptionValue(provider, providerAuth) && !presetBaseUrl && !endpointPreset)
       return;
-    const [nextProvider = option, auth] = option.split(":") as [string, ProviderAuth?];
+    const [nextProvider = option, auth] = option.split(":") as [string, ModelProviderAuth?];
     cancelOAuthAttempt("replaced");
     setProviderAuth(auth);
     setManualModelId(false);
@@ -227,47 +262,21 @@ export function useOnboardingModel({
     );
   }
 
-  async function saveModel() {
+  function saveModel() {
     if (!canSaveModel) return;
     setError(null);
-    try {
-      if (isOpenAiCompatible) {
-        await rpc.models.connect({
-          provider,
-          baseUrl: baseUrl.trim(),
-          apiProtocol,
-          headers: modelHeadersInput(headerRows),
-          modelId: modelId.trim(),
-          apiKey: apiKey.trim() || undefined,
-          label: selected?.providerName ?? provider,
-          surface: analyticsSurface(),
-        });
-      } else if (apiKey) {
-        await rpc.models.connect({
-          provider,
-          apiKey,
-          ...modelRoutingInput(selected?.routingFields, {
-            accountId,
-            gatewayId,
-            projectId,
-            region,
-          }),
-          modelId,
-          label: selected?.providerName ?? provider,
-          surface: analyticsSurface(),
-        });
-      }
-      onConnected();
-    } catch (err) {
-      setError(connectionErrorText(err, t`Could not save model`));
-    }
+    connect.run(undefined);
   }
 
   async function fundWithCredits() {
     setError(null);
     try {
       await rpc.billing.selectFunding({ funding: "credits", surface: analyticsSurface() });
-      window.location.assign("/onboarding");
+      // With no credits yet, the choice is only made by buying some, and a member who already
+      // has a plan never meets the paywall that would offer them. Choosing expires lapsed
+      // credits, so only a status read after it says whether any are left.
+      if ((await rpc.billing.status()).funding === "credits") window.location.assign("/onboarding");
+      else showPlans();
     } catch {
       setError(t`Could not open billing`);
     }

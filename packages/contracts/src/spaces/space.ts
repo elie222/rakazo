@@ -11,7 +11,7 @@ import { PersonSchema } from "./person.js";
  * Bots are included so clients can keep every space visible without granting
  * those bots access to the currently active space.
  */
-export const SpaceBotSchema = ListedBotSchema.pick({
+const SpaceBotSchema = ListedBotSchema.pick({
   id: true,
   spaceId: true,
   name: true,
@@ -29,6 +29,8 @@ export const SpaceBotSchema = ListedBotSchema.pick({
   threadStatus: true,
   runErrorId: true,
   updatedAt: true,
+  conversationMode: true,
+  access: true,
 });
 export type SpaceBot = z.infer<typeof SpaceBotSchema>;
 
@@ -132,6 +134,7 @@ export const SpaceMemoryConfigSchema = z.object({
   settings: z.record(z.string(), z.string()),
   defaultMemoryScope: MemoryScopeSchema,
   updatedAt: z.string(),
+  connectionVersion: z.string().optional(),
   /** One line naming the connection, written by the provider. Absent from older servers. */
   connectionLabel: z.string().optional(),
 });
@@ -140,16 +143,24 @@ export type SpaceMemoryConfig = z.infer<typeof SpaceMemoryConfigSchema>;
 /** What a Space change signal tells apps to read again; each is a `notifications.subscribe` frame. */
 export const SpaceChangeKind = z.enum([
   "computerUpdates",
+  "browserRouting",
   "capabilities",
   "deploymentModel",
+  "botTemplates",
   "runs",
   "routines",
   "meetings",
   "artifacts",
+  "board",
   "meetingCalendar",
   "pages",
+  "pins",
+  "collections",
+  "mail",
   "nativeCalendar",
   "preferences",
+  "memory",
+  "messagePins",
   "integrations",
   "vault",
   /** Work is waiting for one of the user's paired phones. */
@@ -163,4 +174,5 @@ export const CAPABILITY_READ_PATHS = [
   "agentSkills/list",
   "agentSkills/get",
   "mcp/servers/list",
+  "spacePolicy/get",
 ] as const;

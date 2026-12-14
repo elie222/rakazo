@@ -111,12 +111,23 @@ component SettingsButton
     press: action
     testId: string
   view
+    NamedSettingsButton(label=label, accessibleName=label, kind=kind, enabled=enabled, press=press, testId=testId)
+
+component NamedSettingsButton
+  props
+    label: string
+    accessibleName: string
+    kind: string
+    enabled: bool
+    press: action
+    testId: string
+  view
     button press=press disabled=(not enabled) appearance="none" height="control.default" padding="0 12px" border-radius="radius.control"
       flex-shrink=0 display="flex" align-items="center" justify-content="center" box-sizing="border-box"
       background-color=(kind == "primary" ? "primary" : "transparent")
       border=(kind == "primary" ? "1px solid primary" : "1px solid border")
       color=(kind == "primary" ? "primary-foreground" : kind == "destructive" ? "destructive" : "foreground")
-      opacity=(enabled ? 1 : 0.4) testId=testId
+      opacity=(enabled ? 1 : 0.4) aria-label=accessibleName testId=testId
       :active
         opacity=0.7
       text label font-weight=500

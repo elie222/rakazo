@@ -26,7 +26,11 @@ const state = vi.hoisted(() => ({
   dismiss: vi.fn(),
   alert: vi.fn(),
   announce: vi.fn(),
-  platform: { OS: "ios" },
+  platform: {
+    OS: "ios",
+    select: <T,>(values: { ios?: T; android?: T; default?: T }) =>
+      (state.platform.OS === "ios" ? values.ios : values.android) ?? values.default,
+  },
 }));
 const bot = {
   id: "bot-a",
@@ -101,6 +105,7 @@ vi.mock("../appearance/appearance", () => ({
 }));
 vi.mock("../native/native", () => ({
   native: {},
+  useMobileTokens: () => ({}),
   useThemedStyles: (factory: () => unknown) => factory(),
 }));
 vi.mock("react-native-keyboard-controller", () => ({

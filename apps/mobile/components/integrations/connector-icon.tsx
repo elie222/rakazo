@@ -20,7 +20,9 @@ export function ConnectorIcon({
   // so a failed raster load retries as SVG before falling back to the initial.
   const [failure, setFailure] = useState<{ logo: string; svgFailed: boolean } | null>(null);
   const failed = logo && failure?.logo === logo ? failure : null;
-  const svg = Boolean(logo && (/\.svg(?:[?#]|$)/i.test(logo) || failed));
+  const svg = Boolean(
+    logo && (logo.startsWith("data:image/svg+xml;") || /\.svg(?:[?#]|$)/i.test(logo) || failed),
+  );
   const uri = logo && !failed?.svgFailed ? logo : null;
   const art = size - 8;
   const initial = <Text style={styles.letter}>{(name.trim()[0] || "?").toUpperCase()}</Text>;

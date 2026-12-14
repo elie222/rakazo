@@ -2,6 +2,7 @@ import { Agent as HttpAgent } from "node:http";
 import { Agent as HttpsAgent } from "node:https";
 import type { Socket } from "node:net";
 import type { Duplex, Readable } from "node:stream";
+import { addAbortSignal } from "node:stream";
 import type * as S3Sdk from "@aws-sdk/client-s3";
 import type { ObjectStorage } from "@rakazo/adapter-kit";
 import { warnExpectedFailure } from "@rakazo/logging";
@@ -249,15 +250,20 @@ export class S3ObjectStorage implements ObjectStorage {
     }
   }
 
-  async *get(key: string): AsyncGenerator<Uint8Array> {
+  async *get(key: string, signal?: AbortSignal): AsyncGenerator<Uint8Array> {
+    signal?.throwIfAborted();
     const { sdk, client } = await this.connect();
     const { Body } = await this.send(
-      client.send(new sdk.GetObjectCommand({ Bucket: this.config.bucket, Key: this.key(key) })),
+      client.send(new sdk.GetObjectCommand({ Bucket: this.config.bucket, Key: this.key(key) }), {
+        abortSignal: signal,
+      }),
     );
     if (!Body) throw new Error("Object storage returned no body");
     try {
-      yield* Body as Readable;
+      const stream = Body as Readable;
+      yield* signal ? addAbortSignal(signal, stream) : stream;
     } catch (error) {
+      signal?.throwIfAborted();
       throw storageOutage(error);
     }
   }

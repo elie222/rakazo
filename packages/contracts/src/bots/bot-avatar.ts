@@ -1,12 +1,27 @@
 import * as z from "zod";
 
 /** Per-bot set. Missing values belong to the original renderer. */
-export const BotAvatarSetSchema = z.enum(["organic", "rakazo"]);
+export const BotAvatarSetSchema = z.enum(["organic", "graphic", "matte", "birds", "rakazo"]);
 export type BotAvatarSet = z.infer<typeof BotAvatarSetSchema>;
 export const DEFAULT_NEW_BOT_AVATAR_SET: BotAvatarSet = "organic";
 
 export function resolveBotAvatarSet(value?: string | null): BotAvatarSet {
-  return value === "rakazo" ? "rakazo" : "organic";
+  return BotAvatarSetSchema.options.find((set) => set === value) ?? "organic";
+}
+
+export function affectsAvatarGeneration(kind: unknown) {
+  return kind === "preferences" || kind === "capabilities";
+}
+
+export function canCreateAvatarDesigner(generation?: {
+  available: boolean;
+  canCreateDesigner?: boolean;
+}) {
+  return generation?.available && generation.canCreateDesigner !== false;
+}
+
+export function isIllustratedSet(set?: string | null) {
+  return set === "graphic" || set === "matte" || set === "birds";
 }
 
 export interface BotColorDef {
@@ -98,14 +113,86 @@ const HEX_COLOR = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
 const SHAPE_SUFFIX = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})::shape_\d+$/;
 const DATA_IMAGE = /^data:image\/(?:png|jpeg|webp|gif);base64,[A-Za-z0-9+/]+={0,2}$/;
 
+export const BOT_AVATAR_FILE_PATH = "/api/v1/bot-avatars";
+const AVATAR_FILE_URL = new RegExp(`^${BOT_AVATAR_FILE_PATH}/[\\w-]+/[\\w-]+/[a-f0-9]{32}$`);
+
+export function botAvatarFileUrl(spaceId: string, botId: string, version: string): string | null {
+  const url = `${BOT_AVATAR_FILE_PATH}/${spaceId}/${botId}/${version}`;
+  return isBotAvatarFileUrl(url) ? url : null;
+}
+
+export function isBotAvatarFileUrl(value: string): boolean {
+  return AVATAR_FILE_URL.test(value);
+}
+
+/** A saved photo that can be displayed directly, without rendering avatar artwork. */
+export function botAvatarPhoto(value: string): string | undefined {
+  if (isBotAvatarFileUrl(value)) return value;
+  return value?.startsWith("data:image/") && isBotAvatarValue(value) ? value : undefined;
+}
+
+export const AVATAR_PROPS = [
+  "mail",
+  "search",
+  "code",
+  "coffee",
+  "camera",
+  "calendar",
+  "book",
+  "rocket",
+  "record",
+  "chart",
+  "gift",
+  "globe",
+  "none",
+] as const;
+export const AVATAR_HATS = [
+  "none",
+  "headphones",
+  "sprout",
+  "wizard",
+  "flower",
+  "rain",
+  "beanie",
+] as const;
+export const BIRD_OUTFITS = ["pilot", "gardener", "dj", "artist", "sailor", "ranger"] as const;
+export interface AvatarWardrobe {
+  prop: (typeof AVATAR_PROPS)[number];
+  hat: (typeof AVATAR_HATS)[number];
+  outfit: (typeof BIRD_OUTFITS)[number];
+}
+
+// Like ::shape_, this travels with the bot's color through roster, chat and exports.
+export function parseWardrobe(
+  value: string,
+): { color: string; wardrobe: AvatarWardrobe } | undefined {
+  if (!value.startsWith("#") || !value.includes("::wear_")) return;
+  const [color, suffix, extra] = value.split("::wear_");
+  if (!color || !suffix || extra !== undefined || !HEX_COLOR.test(color)) return;
+  const parts = suffix.split(".");
+  if (parts.length !== 3) return;
+  const prop = AVATAR_PROPS.find((v) => v === parts[0]);
+  const hat = AVATAR_HATS.find((v) => v === parts[1]);
+  const outfit = BIRD_OUTFITS.find((v) => v === parts[2]);
+  if (prop && hat && outfit) return { color, wardrobe: { prop, hat, outfit } };
+}
+export function wardrobeValue(color: string, { prop, hat, outfit }: AvatarWardrobe) {
+  return `${color}::wear_${prop}.${hat}.${outfit}`;
+}
+
 export type ParsedBotAvatar =
   | { kind: "image"; imageUrl: string }
   | { kind: "shape"; color: string; shapeIndex: number }
   | { kind: "color"; color: string }
   | { kind: "other"; raw: string };
 
+export function botPaletteColor(key: string) {
+  const clean = key.toLowerCase();
+  return BOT_COLOR_LIST.find((item) => item.id === clean || item.name.toLowerCase() === clean);
+}
+
 export function parseBotAvatarValue(raw: string): ParsedBotAvatar {
-  if (raw.startsWith("data:image/")) {
+  if (raw.startsWith("data:image/") || isBotAvatarFileUrl(raw)) {
     return { kind: "image", imageUrl: raw };
   }
   if (raw.includes("::shape_")) {
@@ -116,14 +203,20 @@ export function parseBotAvatarValue(raw: string): ParsedBotAvatar {
     const shapeIndex = Number.isSafeInteger(parsedShape) ? parsedShape % BOT_AVATAR_SHAPE_COUNT : 0;
     return { kind: "shape", color, shapeIndex };
   }
+  const dressed = parseWardrobe(raw);
+  if (dressed) return { kind: "color", color: dressed.color };
   if (HEX_COLOR.test(raw)) return { kind: "color", color: raw };
+  const palette = botPaletteColor(raw);
+  if (palette) return { kind: "color", color: palette.hex };
   return { kind: "other", raw };
 }
 
 /** True for values we persist on `bots.color` (hex, encoded shape, or data image). */
 export function isBotAvatarValue(raw: string): boolean {
   if (!raw || raw.length > BOT_AVATAR_VALUE_MAX_LENGTH) return false;
-  return HEX_COLOR.test(raw) || SHAPE_SUFFIX.test(raw) || DATA_IMAGE.test(raw);
+  return (
+    HEX_COLOR.test(raw) || SHAPE_SUFFIX.test(raw) || DATA_IMAGE.test(raw) || !!parseWardrobe(raw)
+  );
 }
 
 export const BotAvatarValueSchema = z

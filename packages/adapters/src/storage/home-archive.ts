@@ -22,7 +22,8 @@ import {
  *           files add: mode u16 (permission bits) | size u64 | bytes
  *   end:    kind u8 0
  *
- * Paths are relative, use "/", and have no empty, "." or ".." segments. Unpacking checks all of
+ * Paths are relative, use "/", and have no empty, "." or ".." segments (on Windows, "\\" also
+ * separates, see isArchivePath). Unpacking checks all of
  * this again, plus duplicate entries, sizes and counts, because file names and contents are
  * written by bots.
  */
@@ -213,17 +214,22 @@ function countEntry(
   if (counts.bytes > limits.maxBytes) throw new WorkspaceTooLargeError("bytes");
 }
 
-/** A relative path made only of ordinary segments. */
-function isArchivePath(relative: string) {
+/**
+ * A relative path made only of ordinary segments. Windows also separates on "\\" and drops
+ * trailing dots and spaces from a name, so there a segment made only of those reads as "." or
+ * "..". `windows` is a parameter so both rules are testable on any host.
+ */
+export function isArchivePath(relative: string, windows = path.sep === "\\") {
   const bytes = Buffer.byteLength(relative, "utf8");
   if (bytes === 0 || bytes > MAX_PATH_BYTES || relative.includes("\0")) return false;
   return relative
-    .split("/")
+    .split(windows ? /[/\\]/ : "/")
     .every(
       (segment) =>
         segment !== "" &&
         segment !== "." &&
         segment !== ".." &&
+        !(windows && /^[. ]+$/.test(segment)) &&
         Buffer.byteLength(segment, "utf8") <= MAX_SEGMENT_BYTES,
     );
 }
@@ -237,37 +243,43 @@ export async function unpackHome(
   source: AsyncIterable<Uint8Array>,
   dest: string,
   limits: HomeArchiveLimits = DEFAULT_HOME_ARCHIVE_LIMITS,
+  signal?: AbortSignal,
 ): Promise<void> {
-  await readArchive(source, limits, {
-    directory: async (relative) => {
-      if (shouldSkipPortableWorkspaceFile(relative, true)) return;
-      await mkdir(path.join(dest, relative), { recursive: true, mode: 0o700 });
-    },
-    file: async (relative, mode, body) => {
-      if (shouldSkipPortableWorkspaceFile(relative)) {
-        for await (const _chunk of body);
-        return;
-      }
-      const target = path.join(dest, relative);
-      await mkdir(path.dirname(target), { recursive: true, mode: 0o700 });
-      const handle = await open(
-        target,
-        constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | (constants.O_NOFOLLOW ?? 0),
-        0o600,
-      );
-      try {
-        for await (const chunk of body) {
-          for (let offset = 0; offset < chunk.length; ) {
-            const { bytesWritten } = await handle.write(chunk, offset, chunk.length - offset);
-            offset += bytesWritten;
-          }
+  await readArchive(
+    source,
+    limits,
+    {
+      directory: async (relative) => {
+        if (shouldSkipPortableWorkspaceFile(relative, true)) return;
+        await mkdir(path.join(dest, relative), { recursive: true, mode: 0o700 });
+      },
+      file: async (relative, mode, body) => {
+        if (shouldSkipPortableWorkspaceFile(relative)) {
+          for await (const _chunk of body);
+          return;
         }
-        await handle.chmod(mode | 0o600);
-      } finally {
-        await handle.close();
-      }
+        const target = path.join(dest, relative);
+        await mkdir(path.dirname(target), { recursive: true, mode: 0o700 });
+        const handle = await open(
+          target,
+          constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | (constants.O_NOFOLLOW ?? 0),
+          0o600,
+        );
+        try {
+          for await (const chunk of body) {
+            for (let offset = 0; offset < chunk.length; ) {
+              const { bytesWritten } = await handle.write(chunk, offset, chunk.length - offset);
+              offset += bytesWritten;
+            }
+          }
+          await handle.chmod(mode | 0o600);
+        } finally {
+          await handle.close();
+        }
+      },
     },
-  });
+    signal,
+  );
 }
 
 /** Reads and checks a whole archive without writing anything, to verify an upload. */
@@ -290,41 +302,47 @@ async function readArchive(
     directory(relative: string): Promise<void>;
     file(relative: string, mode: number, body: AsyncIterable<Buffer>): Promise<void>;
   },
+  signal?: AbortSignal,
 ): Promise<{ entries: number; bytes: number }> {
-  const reader = new ByteReader(source);
-  if (!(await reader.read(MAGIC.length)).equals(MAGIC))
-    throw new HomeArchiveError("Not a home archive");
-  const counts = { bytes: 0, entries: 0 };
-  const seen = new Set<string>();
-  const decoder = new TextDecoder("utf-8", { fatal: true });
-  for (;;) {
-    const kind = (await reader.read(1))[0];
-    if (kind === END) break;
-    if (kind !== DIRECTORY && kind !== FILE)
-      throw new HomeArchiveError("Home archive has an unsupported entry");
-    const length = (await reader.read(2)).readUInt16BE(0);
-    let relative: string;
-    try {
-      relative = decoder.decode(await reader.read(length));
-    } catch {
-      throw new HomeArchiveError("Home archive has a path that is not UTF-8");
+  const reader = new ByteReader(source, signal);
+  try {
+    if (!(await reader.read(MAGIC.length)).equals(MAGIC))
+      throw new HomeArchiveError("Not a home archive");
+    const counts = { bytes: 0, entries: 0 };
+    const seen = new Set<string>();
+    const decoder = new TextDecoder("utf-8", { fatal: true });
+    for (;;) {
+      const kind = (await reader.read(1))[0];
+      if (kind === END) break;
+      if (kind !== DIRECTORY && kind !== FILE)
+        throw new HomeArchiveError("Home archive has an unsupported entry");
+      const length = (await reader.read(2)).readUInt16BE(0);
+      const encodedPath = await reader.read(length);
+      let relative: string;
+      try {
+        relative = decoder.decode(encodedPath);
+      } catch {
+        throw new HomeArchiveError("Home archive has a path that is not UTF-8");
+      }
+      if (!isArchivePath(relative)) throw new HomeArchiveError("Home archive path is not allowed");
+      if (seen.has(relative)) throw new HomeArchiveError("Home archive repeats an entry");
+      seen.add(relative);
+      if (kind === DIRECTORY) {
+        countEntry(counts, 0, limits);
+        await sink.directory(relative);
+        continue;
+      }
+      const meta = await reader.read(10);
+      const size = meta.readBigUInt64BE(2);
+      if (size > BigInt(limits.maxBytes)) throw new WorkspaceTooLargeError("bytes");
+      countEntry(counts, Number(size), limits);
+      await sink.file(relative, meta.readUInt16BE(0) & 0o777, reader.stream(Number(size)));
     }
-    if (!isArchivePath(relative)) throw new HomeArchiveError("Home archive path is not allowed");
-    if (seen.has(relative)) throw new HomeArchiveError("Home archive repeats an entry");
-    seen.add(relative);
-    if (kind === DIRECTORY) {
-      countEntry(counts, 0, limits);
-      await sink.directory(relative);
-      continue;
-    }
-    const meta = await reader.read(10);
-    const size = meta.readBigUInt64BE(2);
-    if (size > BigInt(limits.maxBytes)) throw new WorkspaceTooLargeError("bytes");
-    countEntry(counts, Number(size), limits);
-    await sink.file(relative, meta.readUInt16BE(0) & 0o777, reader.stream(Number(size)));
+    if (!(await reader.atEnd())) throw new HomeArchiveError("Home archive has trailing data");
+    return counts;
+  } finally {
+    await reader.close();
   }
-  if (!(await reader.atEnd())) throw new HomeArchiveError("Home archive has trailing data");
-  return counts;
 }
 
 /** Exact-length reads over a chunked stream, without holding more than one chunk. */
@@ -332,13 +350,22 @@ class ByteReader {
   private readonly iterator: AsyncIterator<Uint8Array>;
   private pending = Buffer.alloc(0);
 
-  constructor(source: AsyncIterable<Uint8Array>) {
+  constructor(
+    source: AsyncIterable<Uint8Array>,
+    private readonly signal?: AbortSignal,
+  ) {
     this.iterator = source[Symbol.asyncIterator]();
   }
 
+  async close() {
+    await this.iterator.return?.();
+  }
+
   private async fill(): Promise<boolean> {
+    this.signal?.throwIfAborted();
     while (this.pending.length === 0) {
       const next = await this.iterator.next();
+      this.signal?.throwIfAborted();
       if (next.done) return false;
       this.pending = Buffer.from(next.value);
     }

@@ -17,6 +17,7 @@ export type RoutineDraft = {
   /** Whose mail starts the routine; null without an email trigger. */
   emailSenders: RoutineEmailSenders | null;
   active: boolean;
+  rememberItems?: boolean;
   /** The zone its schedules run in, kept by a copy; null for a new routine, which takes its creator's. */
   timezone: string | null;
   endsOn: string;
@@ -25,6 +26,13 @@ export type RoutineDraft = {
 /** What a routine saved with a blank name or instruction is given. */
 export const ROUTINE_DEFAULT_NAME = "Routine";
 export const ROUTINE_DEFAULT_PROMPT = "Check in.";
+
+export function routineNeedsOneShotArm(
+  routine: Pick<Routine, "nextRunAt" | "lastRunAt">,
+  crons: string[],
+): boolean {
+  return isOneShotRoutineCrons(crons) && !routine.nextRunAt && !routine.lastRunAt;
+}
 
 export function emptyRoutineDraft(): RoutineDraft {
   return {
@@ -38,6 +46,14 @@ export function emptyRoutineDraft(): RoutineDraft {
   };
 }
 
+export function routineItemTrackingUpdate(
+  draft: RoutineDraft,
+  routine: Pick<Routine, "rememberItems">,
+) {
+  const rememberItems = draft.rememberItems ?? false;
+  return rememberItems === (routine.rememberItems ?? false) ? {} : { rememberItems };
+}
+
 function endsOnDay(routine: Pick<Routine, "endsAt" | "timezone">): string {
   return routine.endsAt ? wallClock(new Date(routine.endsAt), routine.timezone).slice(0, 10) : "";
 }
@@ -45,7 +61,14 @@ function endsOnDay(routine: Pick<Routine, "endsAt" | "timezone">): string {
 export function draftFromRoutine(
   routine: Pick<
     Routine,
-    "name" | "prompt" | "crons" | "emailSenders" | "active" | "endsAt" | "timezone"
+    | "name"
+    | "prompt"
+    | "crons"
+    | "emailSenders"
+    | "active"
+    | "endsAt"
+    | "timezone"
+    | "rememberItems"
   >,
 ): RoutineDraft {
   return {
@@ -54,6 +77,7 @@ export function draftFromRoutine(
     schedules: routine.crons.map(presetFromCron),
     emailSenders: routine.emailSenders,
     active: routine.active,
+    rememberItems: routine.rememberItems ?? false,
     timezone: routine.timezone,
     endsOn: endsOnDay(routine),
   };
@@ -160,6 +184,15 @@ export function routineEventTriggered(
       triggers.messageProvider ||
       triggers.emailSenders,
   );
+}
+
+/** A routine's event words as a quoted list ("invoice" or "receipt"), to say when it starts. */
+export function quotedEventPhrases(phrases: readonly string[], locale: string): string {
+  const quoted = phrases.map((phrase) => `"${phrase}"`);
+  // Not every mobile engine has ListFormat; a plain list still reads.
+  return typeof Intl.ListFormat === "function"
+    ? new Intl.ListFormat(locale, { type: "disjunction" }).format(quoted)
+    : quoted.join(", ");
 }
 
 /**

@@ -19,6 +19,7 @@ answer fetch "https://rakazo.test/rpc/connections/list" with 200 {"json": [{"id"
 answer fetch "https://rakazo.test/rpc/spaces/members/list" with 200 {"json": {"spaceName": "Personal", "canManage": true, "members": [{"userId": "u1", "name": "Ada", "email": "ada@rakazo.test", "image": null, "role": "owner"}, {"userId": "u2", "name": "Grace", "email": "grace@rakazo.test", "image": null, "role": "member"}]}}
 answer fetch "https://rakazo.test/rpc/spaceSettings/overrides" with 200 {"json": []}
 answer fetch "https://rakazo.test/rpc/bots/listArchived" with 200 {"json": []}
+answer fetch "https://rakazo.test/rpc/vault/bots" with 404 {"json":{"code":"NOT_FOUND","message":"Not found"}}
 answer fetch "https://rakazo.test/rpc/groups/listArchived" with 200 {"json": []}
 answer fetch "https://rakazo.test/rpc/health" with 200 {"json": {"ok": true, "version": "1.2.3"}}
 answer fetch "https://rakazo.test/rpc/bots/get" with 200 {"json": {"id": "b1", "name": "Research", "instructions": "Cite sources."}}
@@ -258,6 +259,51 @@ test "an account without a password confirms it's them with a code from their em
   clock data
   expect text "vault-value-field-1" == "fake-password-1"
 
+test "an SSO account can start a fresh browser sign-in to reveal a Vault item" on ios
+  size 402x874
+  answer fetch "https://rakazo.test/rpc/vault/list" with 200 {"json":[{"name":"region","origin":"","auth":{"type":"command"},"title":"Region","note":"","policy":"allow","allBots":true,"botIds":[],"createdAt":"2026-01-01T08:00:00.000Z","updatedAt":"2026-01-01T08:00:00.000Z"}]}
+  answer fetch "https://rakazo.test/rpc/vault/reveal" with 403 {"json":{"message":"Confirm it's you","code":"IDENTITY_CONFIRMATION_REQUIRED"}}
+  answer fetch "https://rakazo.test/api/auth/account-security" with 200 {"hasPassword":false,"emailDeletion":false,"ssoLinked":true,"freshOidcAuth":false,"sso":{"name":"Company SSO"}}
+  answer fetch "https://rakazo.test/api/auth/sign-in/social" with 400 {"message":"Fixture sign-in refused."}
+  answer fetch "https://rakazo.test/rpc/vault/activity" with 200 {"json":[]}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/vault"
+  clock data
+  clock settle
+  tap "vault-item-region"
+  clock data
+  tap "vault-show-value"
+  clock data
+  expect tree has "vault-confirm-sso"
+  expect tree missing "vault-confirm-password"
+  tap "vault-confirm-sso"
+  clock data
+  expect text "vault-item-error" == "Fixture sign-in refused."
+  tap "vault-confirm-cancel"
+  tap "vault-show-value"
+  clock data
+  expect tree has "vault-confirm-sso"
+  expect tree missing "vault-item-error"
+  answer fetch "https://rakazo.test/api/auth/sign-in/social" with 200 {"url":"https://identity.example.test/authorize?state=fixture"}
+  tap "vault-confirm-sso"
+  clock data
+  expect disabled "vault-item-edit"
+  tap "@browser" dismissed
+  expect tree has "vault-confirm-sso"
+  tap "vault-item-edit"
+  type "vault-title" "New region label"
+  type "home" "/vault-confirm?attempt=unrelated&code=fixture-code"
+  clock +10
+  clock data
+  clock settle
+  expect tree missing "sign-in"
+  expect tree has "vault-editor"
+  expect tree missing "notice"
+
 test "an item whose activity can't be read says so instead of showing no uses" on web, macos
   answer fetch "https://rakazo.test/rpc/vault/list" with 200 {"json": [{"name": "example", "origin": "https://example.test", "auth": {"type": "login"}, "title": "example.test", "note": "", "preview": {"username": "ada"}, "policy": "ask", "allBots": true, "botIds": [], "createdAt": "2026-01-01T08:00:00.000Z", "updatedAt": "2026-01-01T08:00:00.000Z"}]}
   answer fetch "https://rakazo.test/rpc/spaceSettings/overrides" with 200 {"json": []}
@@ -275,3 +321,52 @@ test "an item whose activity can't be read says so instead of showing no uses" o
   clock data
   expect tree has "vault-activity-error"
   expect tree missing "vault-item-uses"
+
+test "account Vault items can be limited to bots in another Space"
+  size 402x874
+  answer fetch "https://rakazo.test/rpc/spaceSettings/overrides" with 200 {"json":["credentials"]}
+  answer fetch "https://rakazo.test/rpc/vault/list" with 200 {"json":[]}
+  answer fetch "https://rakazo.test/rpc/vault/bots" with 200 {"json":[{"id":"b3","name":"Scout","color":"#3EC5A8","spaceId":"s2","spaceName":"Work","archived":false}]}
+  answer fetch "https://rakazo.test/rpc/bots/emailAddresses" with 200 {"json":{"addresses":[]}}
+  answer fetch "https://rakazo.test/rpc/vault/activity" with 200 {"json":[]}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/vault"
+  clock data
+  clock settle
+  expect tree has "vault-own-space"
+  tap "vault-new"
+  tap "vault-new-variable"
+  clock data
+  scroll "vault-bots-chosen"
+  tap "vault-bots-chosen"
+  expect text "vault-bot-b3" == "Scout (Work)"
+  expect tree missing "vault-bot-b1"
+  tap "vault-bot-b3"
+  type "vault-variable" "REGION"
+  type "vault-value" "fixture-value"
+  answer fetch "https://rakazo.test/rpc/vault/put" with 200 {"json":{"name":"region","origin":"","auth":{"type":"command"},"title":"REGION","note":"","policy":"allow","allBots":false,"botIds":["b3"],"createdAt":"2026-01-01T08:00:00.000Z","updatedAt":"2026-01-01T08:00:00.000Z"}}
+  answer fetch "https://rakazo.test/rpc/vault/list" with 200 {"json":[{"name":"region","origin":"","auth":{"type":"command"},"title":"REGION","note":"","policy":"allow","allBots":false,"botIds":["b3"],"createdAt":"2026-01-01T08:00:00.000Z","updatedAt":"2026-01-01T08:00:00.000Z"}]}
+  scroll "vault-save"
+  tap "vault-save"
+  clock data
+  expect text "vault-item-title" == "REGION"
+
+test "A customized Space Vault shows its own items"
+  answer fetch "https://rakazo.test/rpc/spaceSettings/overrides" with 200 {"json": ["credentials"]}
+  answer fetch "https://rakazo.test/rpc/vault/list" with 200 {"json": [{"name": "work_login", "origin": "https://work.example.test", "auth": {"type": "login"}, "title": "Work login", "note": "", "preview": {"username": "fixture-user"}, "policy": "ask", "allBots": true, "botIds": [], "createdAt": "2026-01-01T08:00:00.000Z", "updatedAt": "2026-01-01T08:00:00.000Z"}]}
+  answer fetch "https://rakazo.test/rpc/bots/emailAddresses" with 200 {"json": {"addresses": []}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/space/s2/vault"
+  clock data
+  clock settle
+  expect text "settings-title" == "Work Vault"
+  expect tree has "vault-item-work_login"
+  expect tree missing "vault-own-space"

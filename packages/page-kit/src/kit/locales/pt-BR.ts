@@ -39,6 +39,8 @@ export const ptBR: Messages = {
   asOf: "Em {date}",
   updating: "Atualizando…",
   refreshFailed: "Falha ao atualizar, mostrando o último valor",
+  refresh: "Atualizar",
+  notConnected: "Conecte o app para ver os dados ao vivo",
   noDataToChart: "Sem dados para o gráfico",
   noData: "Sem dados",
   edge: "{from} para {to}",

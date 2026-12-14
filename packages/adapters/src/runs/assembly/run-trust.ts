@@ -13,21 +13,20 @@ import {
 import { sitesInText, urlSite } from "@rakazo/core/egress";
 import {
   findAutoReviewPreference,
+  JsonColumnMismatchError,
   listApprovalRules,
   readMessageBlocks,
+  reportJsonColumnOnce,
   storedBatchActions,
   storedMessageBlocks,
 } from "@rakazo/db";
-import {
-  boundDirectApprovalDetails,
-  catalogApprovalDetails,
-} from "../../approvals/approval-effect.js";
+import { approvalRequestRoute } from "../../approvals/approval-effect.js";
 import {
   REVIEW_OWNER_MESSAGES,
   REVIEW_OWNER_MESSAGES_WINDOW_MS,
 } from "../../approvals/review-owner-messages.js";
 import type { EffectiveModelRole } from "../../models/model-roles.js";
-import { effectiveModelRole } from "../../models/model-roles.js";
+import { effectiveApprovalModel } from "../../models/model-roles.js";
 import { routineTaskInstructions } from "../../routines/routine-watch.js";
 import type { ExecutorDeps } from "../executor/executor-deps.js";
 import { CATALOG_APPROVAL_TOOL, PASSED_EFFECT_STATUSES } from "../lifecycle/run-effects.js";
@@ -60,7 +59,8 @@ export function connectorTrustKeys(
   providers: string[],
 ): string[] {
   const connection = connectorTrustKey(route, connectorKind);
-  if (!batchActions?.length) return [connection];
+  // An empty batch has no known actions. Only a tool without batch metadata trusts its connection.
+  if (!batchActions) return [connection];
   const apps = providers.map((provider) => provider.toLowerCase());
   return batchActions.map((name) => {
     const action = name.toLowerCase();
@@ -113,12 +113,20 @@ export function createRunTrustLoaders(
     }).then((rules) => rules as ActionApprovalRule[]);
     return approvalRulesPromise;
   };
+  // After the run itself changes a rule, later calls in this attempt read the rules again.
+  const forgetApprovalRules = () => {
+    approvalRulesPromise = undefined;
+  };
   let approvalModelPromise: Promise<EffectiveModelRole> | undefined;
   const loadApprovalModel = () =>
     (approvalModelPromise ??= modelCreditBillingEnabled(deps).then((includedApproval) =>
-      effectiveModelRole(deps.prisma, { userId: run.userId, spaceId: run.spaceId }, "approval", {
-        includedApproval,
-      }),
+      effectiveApprovalModel(
+        deps,
+        { userId: run.userId, spaceId: run.spaceId },
+        {
+          includedApproval,
+        },
+      ),
     ));
   let autoReviewPreferencePromise:
     | Promise<{ enabled: boolean; skipApprovals: boolean }>
@@ -306,22 +314,32 @@ export function createRunTrustLoaders(
     trustedConnectorsPromise ??= deps.prisma.externalEffect
       .findMany({
         where: { runId, status: { in: PASSED_EFFECT_STATUSES } },
-        select: { kind: true, request: true, batchActions: true },
+        select: { id: true, kind: true, request: true, batchActions: true },
       })
       .then(
         (rows) =>
           new Set(
             rows
               .filter((row) => !BUILTIN_AGENT_TOOL_NAMES.has(row.kind))
-              .flatMap((row) =>
-                connectorTrustKeys(
-                  storedBatchActions(row.batchActions),
-                  boundDirectApprovalDetails(row.request, CATALOG_APPROVAL_TOOL)?.route ??
-                    catalogApprovalDetails(row.request, CATALOG_APPROVAL_TOOL)?.route,
-                  connectorKindFromToolName(row.kind, providers),
-                  providers,
-                ),
-              ),
+              .flatMap((row) => {
+                try {
+                  return connectorTrustKeys(
+                    storedBatchActions(row.batchActions, row.id)?.map((action) =>
+                      typeof action === "string" ? action : action.path,
+                    ),
+                    approvalRequestRoute(row.request, CATALOG_APPROVAL_TOOL),
+                    connectorKindFromToolName(row.kind, providers),
+                    providers,
+                  );
+                } catch (error) {
+                  if (!(error instanceof JsonColumnMismatchError)) throw error;
+                  reportJsonColumnOnce(
+                    "Skipping connector trust for invalid batch actions",
+                    error.row,
+                  );
+                  return [];
+                }
+              }),
           ),
       );
     return trustedConnectorsPromise;
@@ -344,6 +362,7 @@ export function createRunTrustLoaders(
     );
   return {
     loadApprovalRules,
+    forgetApprovalRules,
     loadApprovalModel,
     loadAutoReviewPreference,
     loadOwnerWords,

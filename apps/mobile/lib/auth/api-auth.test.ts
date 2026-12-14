@@ -1174,11 +1174,15 @@ describe("mobile API sign-in and account", () => {
   it("signing out also signs out of a session a rolled-back switch kept for this server", async () => {
     const store = new Map<string, string>([["rakazo.session_token", "session-token"]]);
     mockSecureStore(store);
-    await saveServerSession("http://127.0.0.1:3100", {
-      token: "kept-token",
-      spaceId: "",
-      organizationSpaces: {},
-    });
+    await saveServerSession(
+      "http://127.0.0.1:3100",
+      {},
+      {
+        token: "kept-token",
+        spaceId: "",
+        organizationSpaces: {},
+      },
+    );
     vi.stubGlobal(
       "fetch",
       vi.fn(async () => Promise.reject(new Error("offline"))),

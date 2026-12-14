@@ -15,7 +15,7 @@ import {
 } from "./saved-chats";
 
 /** How many chats from the top of the inbox, in any Space, open from a saved copy on their first tap. */
-export const PRELOADED_CHATS = 20;
+export const PRELOADED_CHATS = 4;
 
 type ChatTarget = { spaceId?: string } & (
   | { botId: string; groupId?: undefined }

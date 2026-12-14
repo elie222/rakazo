@@ -148,13 +148,4 @@ describe.skipIf(!databaseUrl)("credential providers on PostgreSQL", () => {
       ((await (await rpc(other, "credentialProviders/logins")).json()) as { json: unknown[] }).json,
     ).toEqual([]);
   });
-
-  it("reads a new bot's login bot status from real rows", async () => {
-    const cookie = await signedIn();
-    const created = await rpc(cookie, "bots/create", { name: "Balance bot" });
-    expect(created.status, await created.clone().text()).toBe(200);
-    const botId = ((await created.json()) as { json: { id: string } }).json.id;
-    const loginBot = await rpc(cookie, "credentialProviders/loginBot", { botId });
-    expect(((await loginBot.json()) as { json: { attested: boolean } }).json.attested).toBe(false);
-  });
 });

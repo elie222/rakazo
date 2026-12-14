@@ -49,6 +49,13 @@ The **+** in **Integrations** adds tools that aren't in the catalog:
 - **OpenAPI** and **GraphQL**: point at an API's description and the bot can call it.
 - **Executor**: a tool gateway you sign in to with your Executor account. For a self-hosted
   Executor, change the URL to its own `/mcp` address.
+- **T3 Code**: connect your own T3 Code environment so bots can hand off coding tasks on your
+  machine. Copy the `/mcp` address from **Use T3 Code in another app (MCP)** in T3 Code, paste it
+  when connecting (from chat or the **+** menu), and set the access level to **Auto** on T3 Code's
+  approval page (it defaults to **Read only**, which does not allow bots to start coding tasks).
+  T3 Code approvals last 30 days and need **Reconnect OAuth** once expired. See
+  [Tools and integrations](./self-host-integrations.md#connect-t3-code) for details and private
+  network setup.
 - **From GitHub**: install a plugin from its repository. See [Build a plugin](./build-a-plugin.md).
 
 Choose an authentication method (**No auth**, **Bearer token** or **API key header**) and then
@@ -56,6 +63,13 @@ Choose an authentication method (**No auth**, **Bearer token** or **API key head
 
 **Manage MCP servers** lists every server you've added, with **Test connection**, OAuth sign-in, and
 which bots can use each one.
+
+- **Multiple accounts**: open a personal remote MCP server's menu and choose **Add account** to
+  connect more than one account (such as Personal and Work).
+- **Per-tool permissions**: open a custom MCP server's **Tool permissions** to set each tool to
+  **Default**, **Allow**, **Ask**, or **Block**.
+- **Pre-registered OAuth**: if an MCP server or plugin doesn't support dynamic client registration,
+  Rakazo prompts inline for your client credentials and shows the copyable Redirect URI upfront.
 
 A tool call can take a few minutes; it stops after six minutes with no answer or progress
 from the server.

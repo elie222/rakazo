@@ -25,6 +25,7 @@ import { errorText } from "../../lib/api/user-error";
 import { mobileTokens } from "../../lib/appearance/appearance";
 import { SNOOZE_LABELS } from "../../lib/inbox/inbox-swipe";
 import { confirmDeleteSection } from "../../lib/inbox/sections/confirm-delete-section";
+import { useSideInsets } from "../../lib/layout/side-insets";
 import { announceToScreenReader } from "../../lib/native/announce";
 import { native, useThemedStyles } from "../../lib/native/native";
 import { NativeActionButton } from "../native/native-action-button";
@@ -63,6 +64,7 @@ export function BotOrganizeModal({
 }) {
   const Sheet = useNativeSheet();
   const styles = useThemedStyles(createBotOrganizeStyles);
+  const sideInsets = useSideInsets();
   const { t, i18n } = useLingui();
   const currentSection = sections.find((section) => section.id === bot.sectionId) ?? null;
   const [mode, setMode] = useState<"idle" | "create" | "rename">("idle");
@@ -294,7 +296,7 @@ export function BotOrganizeModal({
         allowSwipeDismissal
         onRequestClose={onClose}
       >
-        <FormSheetKeyboardAvoidingView style={styles.formSheet}>
+        <FormSheetKeyboardAvoidingView style={{ ...styles.formSheet, ...sideInsets }}>
           {content}
         </FormSheetKeyboardAvoidingView>
       </Modal>

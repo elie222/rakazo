@@ -7,6 +7,7 @@ import { pageImagesNamedIn } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import { MAX_FETCH_URL_LENGTH } from "../../approvals/approval-ask.js";
 import { resolveBotWorkspacePath } from "../../computers/screens/computer-support.js";
+import { detectImageMimeType } from "../../media/image-mime-type.js";
 import type { EncodedPageImage } from "../../pages/page-image.js";
 import {
   encodePageImage,
@@ -14,6 +15,7 @@ import {
   PAGE_IMAGE_SOURCE_MAX_BYTES,
 } from "../../pages/page-image.js";
 import type { RunContext } from "../assembly/run-context.js";
+import { chatResourceScope, conversationGroupId } from "../assembly/run-context.js";
 import { PASSED_EFFECT_STATUSES } from "../lifecycle/run-effects.js";
 import type { ToolCall } from "./run-tool-gate.js";
 
@@ -41,7 +43,7 @@ async function addressGiven(ctx: RunContext, url: string, site: string): Promise
     return false;
   if (ctx.trust.searchResultUrls.has(url)) return true;
   if ((await ctx.trust.loadTrustedSites()).has(site)) return true;
-  if (siteAlwaysAllowed(rules, site)) return true;
+  if (siteAlwaysAllowed(rules, site, "web_fetch")) return true;
   const fetched = await ctx.deps.prisma.externalEffect.findFirst({
     where: {
       runId: ctx.runId,
@@ -55,12 +57,16 @@ async function addressGiven(ctx: RunContext, url: string, site: string): Promise
 }
 
 function reachableFiles(ctx: RunContext, ids: string[]) {
-  const { run, bot, thread } = ctx;
+  const { run, bot } = ctx;
   return {
     id: { in: ids },
-    spaceId: run.spaceId,
-    userId: run.userId,
-    OR: thread.groupId ? [{ botId: bot.id }, { groupId: thread.groupId }] : [{ botId: bot.id }],
+    ...chatResourceScope({
+      spaceId: run.spaceId,
+      userId: run.userId,
+      botId: bot.id,
+      groupId: conversationGroupId(ctx),
+      memberUserId: ctx.privateMemberUserId,
+    }),
   };
 }
 
@@ -82,12 +88,52 @@ export async function pageImageSourceLabels(
   );
 }
 
+/**
+ * A chat file this bot may see, or else a file on its computer at that path; a string says why
+ * neither could be read.
+ */
+export async function chatOrComputerFile(
+  ctx: RunContext,
+  call: ToolCall,
+  source: string,
+): Promise<{ bytes: Uint8Array; mimeType: string | null } | string> {
+  const { deps, bot, context } = ctx;
+  const artifact = await deps.prisma.artifact.findFirst({
+    where: reachableFiles(ctx, [source]),
+    select: { storageKey: true, size: true, mimeType: true },
+  });
+  if (artifact) {
+    if (!deps.artifacts) return "file storage is unavailable";
+    if (artifact.size > PAGE_IMAGE_SOURCE_MAX_BYTES) return "the picture is larger than 10 MB";
+    return {
+      bytes: await deps.artifacts.get(artifact.storageKey, context),
+      mimeType: artifact.mimeType,
+    };
+  }
+  if (
+    ctx.computer.available === false ||
+    !ctx.tools.offered.some((tool) => tool.name === "read_file")
+  )
+    return "no chat file with that artifactId";
+  try {
+    const bytes = await deps.sandbox.readFile(
+      await ctx.computer.get("tool", call.name),
+      resolveBotWorkspacePath(ctx.computer.mode, bot.id, source),
+      context,
+      { maxBytes: PAGE_IMAGE_SOURCE_MAX_BYTES },
+    );
+    // A file on the computer is named by the bot, so its kind is read from its bytes.
+    return { bytes, mimeType: detectImageMimeType(bytes) ?? null };
+  } catch {
+    return "could not read a chat file with that artifactId or a computer file at that path";
+  }
+}
+
 async function pictureBytes(
   ctx: RunContext,
   call: ToolCall,
   source: string,
 ): Promise<Uint8Array | string> {
-  const { deps, bot, context } = ctx;
   if (/^https?:\/\//i.test(source)) {
     const url = normalizedHttpUrl(source);
     const site = url ? urlSite(url) : undefined;
@@ -98,29 +144,10 @@ async function pictureBytes(
       return "this bot cannot fetch web addresses";
     if (!(await addressGiven(ctx, url, site)))
       return `${site} needs approval first; open the address with web_fetch, then save again`;
-    return fetchPageImage(url, { signal: context.signal });
+    return fetchPageImage(url, { signal: ctx.context.signal });
   }
-  const artifact = await deps.prisma.artifact.findFirst({
-    where: reachableFiles(ctx, [source]),
-    select: { storageKey: true, size: true },
-  });
-  if (artifact) {
-    if (!deps.artifacts) return "file storage is unavailable";
-    if (artifact.size > PAGE_IMAGE_SOURCE_MAX_BYTES) return "the picture is larger than 10 MB";
-    return deps.artifacts.get(artifact.storageKey, context);
-  }
-  if (!ctx.tools.offered.some((tool) => tool.name === "read_file"))
-    return "no chat file with that artifactId";
-  try {
-    return await deps.sandbox.readFile(
-      await ctx.computer.get("tool", call.name),
-      resolveBotWorkspacePath(ctx.computer.mode, bot.id, source),
-      context,
-      { maxBytes: PAGE_IMAGE_SOURCE_MAX_BYTES },
-    );
-  } catch {
-    return "could not read a chat file with that artifactId or a computer file at that path";
-  }
+  const file = await chatOrComputerFile(ctx, call, source);
+  return typeof file === "string" ? file : file.bytes;
 }
 
 export async function preparePageImages(

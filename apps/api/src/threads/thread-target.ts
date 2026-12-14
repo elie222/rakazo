@@ -5,7 +5,7 @@ import type {
   ProductAnalytics,
   SandboxProvider,
 } from "@rakazo/adapter-kit";
-import { notifyMemberMessage, wakeRun } from "@rakazo/adapters";
+import { notifyMemberMessage } from "@rakazo/adapters";
 import type {
   Actor,
   GroupMember,
@@ -26,10 +26,9 @@ import {
   isQuestionAskBlock,
   MODEL_REQUIRED_SEND_ERROR,
   memberMessageAlerts,
-  mentionedGroupBotIds,
   messageBypassesTakeoverWait,
   QUEUE_HOLDING_RUN_STATUSES,
-  resolveGroupTargetBotIds,
+  resolveGroupTargets,
   runReadsThreadHistory,
 } from "@rakazo/core";
 import { messageReplyPreview } from "@rakazo/core/message-quote";
@@ -63,6 +62,12 @@ import {
   resolveSendAttachments,
 } from "../content/artifacts.js";
 import { pickReplyQuotes, verifiedQuote } from "./reply-quotes.js";
+import {
+  enqueueRunsNeedingContinue,
+  replayExistingSend,
+  sendResult,
+  sendRunClientNonce,
+} from "./send-receipt.js";
 import type { ImageAdmissionRun } from "./thread-image-admission.js";
 import { assertThreadImageInput } from "./thread-image-admission.js";
 import { cancelThreadRuns, finishThreadStop, isStopMessage } from "./thread-stop.js";
@@ -83,8 +88,6 @@ export type ThreadTarget =
       members: Omit<GroupMember, "status">[];
       memberBotIds: string[];
     };
-
-export const RUNS_NEEDING_CONTINUE = new Set(["queued", "waiting_takeover"]);
 
 const STEERABLE_RUN_STATUSES = new Set<string>(QUEUE_HOLDING_RUN_STATUSES);
 /**
@@ -159,103 +162,6 @@ async function resolveOwnedConnectorDisplayNames(
   return connectionIds.map((id) => byId.get(id) ?? "connector");
 }
 
-export function sendRunClientNonce(
-  clientNonce: string | undefined,
-  messageId: string,
-  botId?: string,
-): string | undefined {
-  if (!clientNonce) return undefined;
-  return botId ? `send:${messageId}:${botId}` : `send:${messageId}`;
-}
-
-export async function enqueueRunsNeedingContinue(
-  jobs: JobPublisher,
-  runs: Array<{ id: string; status: string }>,
-) {
-  await Promise.all(
-    runs.filter((run) => RUNS_NEEDING_CONTINUE.has(run.status)).map((run) => wakeRun(jobs, run.id)),
-  );
-}
-
-async function findSendReceipt(prisma: PrismaClient, threadId: string, clientNonce: string) {
-  return prisma.message.findUnique({
-    where: { threadId_clientNonce: { threadId, clientNonce } },
-    include: { sourceRuns: { orderBy: [{ createdAt: "asc" }, { id: "asc" }] } },
-  });
-}
-
-async function replayExistingSend(
-  deps: { prisma: PrismaClient; events: ThreadEvents; jobs: JobPublisher },
-  threadId: string,
-  clientNonce: string | undefined,
-  releaseTakeover?: (runId: string) => Promise<void>,
-) {
-  if (!clientNonce) return null;
-  const message = await findSendReceipt(deps.prisma, threadId, clientNonce);
-  if (!message) return null;
-  const receiptEvent = await deps.prisma.event.findFirst({
-    where: {
-      threadId,
-      type: "thread.message.created",
-      payload: { path: ["messageId"], equals: message.id },
-    },
-    orderBy: { seq: "desc" },
-    select: { payload: true },
-  });
-  const receiptRunIds = sendEventRunIds(receiptEvent?.payload);
-  const receiptRuns = receiptRunIds.length
-    ? await deps.prisma.run.findMany({ where: { id: { in: receiptRunIds } } })
-    : [];
-  const receiptRunById = new Map(receiptRuns.map((run) => [run.id, run]));
-  const orderedReceiptRuns = receiptRunIds.flatMap((id) => {
-    const run = receiptRunById.get(id);
-    return run ? [run] : [];
-  });
-  const linkedRun =
-    message.sourceRuns[0] ??
-    (message.runId ? await deps.prisma.run.findUnique({ where: { id: message.runId } }) : null);
-  if (!linkedRun && orderedReceiptRuns.length === 0) return null;
-  const runs = orderedReceiptRuns.length
-    ? orderedReceiptRuns
-    : message.sourceRuns.length
-      ? message.sourceRuns
-      : [linkedRun!];
-  const pendingSteering = releaseTakeover
-    ? await deps.prisma.steeringMessage.findFirst({
-        where: { messageId: message.id, claimedAt: null },
-        select: { runId: true },
-      })
-    : null;
-  if (releaseTakeover && pendingSteering?.runId) await releaseTakeover(pendingSteering.runId);
-  await enqueueRunsNeedingContinue(deps.jobs, runs);
-  const latestEvent = await deps.prisma.event.findFirst({
-    where: { threadId },
-    orderBy: { seq: "desc" },
-    select: { seq: true },
-  });
-  if (latestEvent) {
-    await deps.events.notify(threadId, latestEvent.seq);
-  }
-  return sendResult(message, runs);
-}
-
-function sendEventRunIds(payload: Prisma.JsonValue | undefined): string[] {
-  if (!payload || typeof payload !== "object" || Array.isArray(payload)) return [];
-  const runIds = (payload as { runIds?: unknown }).runIds;
-  return Array.isArray(runIds) ? runIds.filter((id): id is string => typeof id === "string") : [];
-}
-
-function sendResult(message: { seq: number }, runs: Array<{ id: string; taskId: string }>) {
-  const first = runs[0];
-  if (!first) throw new IsolationError("Send did not create a run");
-  return {
-    taskId: first.taskId,
-    runId: first.id,
-    seq: message.seq,
-    runIds: runs.map((run) => run.id),
-  };
-}
-
 export async function cancelSupersededQueuedRuns(
   tx: Prisma.TransactionClient,
   input: { threadId: string; botIds: string[]; keepRunIds: string[] },
@@ -268,20 +174,22 @@ export async function cancelSupersededQueuedRuns(
       OR: [{ trigger: "user", sourceMessage: { role: "user" } }, { trigger: "reaction" }],
       id: { notIn: input.keepRunIds },
     },
-    select: { id: true, taskId: true },
+    select: { id: true },
   });
   if (superseded.length === 0) return;
-  const now = new Date();
-  await tx.run.updateMany({
-    where: { id: { in: superseded.map((run) => run.id) } },
-    data: { status: "cancelled", completedAt: now },
+  // A worker may have claimed one since the read: that run keeps going.
+  const cancelled = await tx.run.updateManyAndReturn({
+    where: { id: { in: superseded.map((run) => run.id) }, status: "queued" },
+    data: { status: "cancelled", completedAt: new Date() },
+    select: { id: true, taskId: true },
   });
+  if (cancelled.length === 0) return;
   await clearEndedRunState(
     tx,
-    superseded.map((run) => run.id),
+    cancelled.map((run) => run.id),
   );
   await tx.task.updateMany({
-    where: { id: { in: superseded.map((run) => run.taskId) } },
+    where: { id: { in: cancelled.map((run) => run.taskId) } },
     data: { status: "cancelled" },
   });
 }
@@ -316,26 +224,19 @@ export async function lockAndLoadGroupMembers(
   }));
 }
 
-/**
- * The members a group send wakes. A message that names nobody and replies to a member's message
- * goes to that member alone; one that names nobody and replies to no member reaches everyone,
- * and `namesNobody` then lets each member stay silent.
- */
 function groupSendTargets(
   members: Array<{ botId: string; name: string }>,
   input: { text?: string; mentions?: MentionTargetInput[] },
   replied: string | undefined,
 ) {
-  const targeting = {
-    text: input.text ?? "",
-    members: members.map((member) => ({ id: member.botId, name: member.name })),
-    explicitMentions: splitMentionTargets(input.mentions).botMentionIds,
-  };
-  const named = mentionedGroupBotIds(targeting).length > 0;
-  if (!named && replied && members.some((member) => member.botId === replied)) {
-    return { botIds: [replied], namesNobody: false };
-  }
-  return { botIds: resolveGroupTargetBotIds(targeting), namesNobody: !named };
+  return resolveGroupTargets(
+    {
+      text: input.text ?? "",
+      members: members.map((member) => ({ id: member.botId, name: member.name })),
+      explicitMentions: splitMentionTargets(input.mentions).botMentionIds,
+    },
+    replied,
+  );
 }
 
 export function latestWaitingRun<T extends { id: string; status: string; updatedAt: Date }>(
@@ -672,6 +573,7 @@ export async function sendThreadMessage(
           actor,
           target.botId,
           input.artifactIds,
+          target.bot.thread?.memberUserId ?? null,
         );
         const connectorNames = await resolveOwnedConnectorDisplayNames(
           tx,
@@ -1222,6 +1124,7 @@ export async function sendThreadMessage(
       spaceId: actor.spaceId,
       threadId: target.threadId,
       authorUserId: actor.userId,
+      messageId: committed.message.id,
       text: text?.trim() ?? "",
     }).catch((error) => getLogger().error("member message notification", error));
   }

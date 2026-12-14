@@ -29,7 +29,7 @@ import { readBoundedJsonResponse } from "@rakazo/core";
 import { z } from "zod";
 import { stripeInvoiceRefund } from "./stripe-invoice-refund.js";
 
-export const STRIPE_API_VERSION = "2026-09-30.endive";
+const STRIPE_API_VERSION = "2026-09-30.endive";
 const WEBHOOK_TOLERANCE_SECONDS = 300;
 const MAX_RETRIES = 2;
 const MAX_RETRY_DELAY_MS = 5_000;
@@ -386,7 +386,7 @@ export class StripeBillingProvider implements BillingProvider {
       // An empty date clears a cancellation that was scheduled as a date.
       ...(resume &&
         (subscription.cancel_at_period_end ? { cancel_at_period_end: false } : { cancel_at: "" })),
-    });
+    }).catch(rethrowUncharged);
     return true;
   }
 
@@ -767,7 +767,7 @@ export class StripeBillingProvider implements BillingProvider {
     return paidAt ? { ...snapshot, paidAt } : snapshot;
   }
 
-  private async firstPaymentAt(subscriptionId: string) {
+  async firstPaymentAt(subscriptionId: string) {
     const invoices = await this.listPages(
       `/v1/invoices?subscription=${encodeURIComponent(subscriptionId)}&status=paid`,
       z.object({

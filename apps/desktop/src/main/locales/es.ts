@@ -6,12 +6,15 @@ export const ES_MESSAGES: Record<string, string> = {
   "Revoke Local Computer Access": "Revocar el acceso a la computadora local",
   "Change Rakazo Server…": "Cambiar servidor de Rakazo…",
   "Switch Server": "Cambiar de servidor",
+  "Open Server in New Window": "Abrir servidor en una ventana nueva",
   "Add Server…": "Añadir servidor…",
   "Hide {name}": "Ocultar {name}",
   "Hide Others": "Ocultar otros",
   "Show All": "Mostrar todo",
   "Quick Ask": "Pregunta rápida",
   "Open Rakazo": "Abrir Rakazo",
+  "Recent Bots": "Bots recientes",
+  "{name}, unread": "{name}, sin leer",
   "1 unread chat": "1 chat sin leer",
   "{count} unread chats": "{count} chats sin leer",
   "Quit {name}": "Salir de {name}",
@@ -75,12 +78,15 @@ export const ES_MESSAGES: Record<string, string> = {
   // Computer access
   "Allow local computer access?": "¿Permitir el acceso a la computadora local?",
   "Allow bots to use this computer?": "¿Permitir que los bots usen esta computadora?",
+  "Let a bot browse through this computer?":
+    "¿Permitir que un bot navegue por internet a través de esta computadora?",
+  "Approved sites": "Sitios aprobados",
   Cancel: "Cancelar",
   Allow: "Permitir",
   "Bots on {host} can run commands, read and change files, and launch apps with your account’s permissions. You can revoke access in Settings.":
     "Los bots de {host} pueden ejecutar comandos, leer y cambiar archivos y abrir apps con los permisos de tu cuenta. Puedes revocar el acceso en Configuración.",
-  "Bots on this local instance can run commands, read and change files, and launch apps with your account’s permissions. You can revoke access from the app menu.":
-    "Los bots de esta instancia local pueden ejecutar comandos, leer y cambiar archivos y abrir apps con los permisos de tu cuenta. Puedes revocar el acceso desde el menú de la app.",
+  "Bots on this local instance can run commands, read and change files, and launch apps with your account’s permissions. You can turn it off in Settings.":
+    "Los bots de esta instancia local pueden ejecutar comandos, leer y cambiar archivos y abrir apps con los permisos de tu cuenta. Puedes desactivarlo en Configuración.",
   "Local computer access requires an app-managed local instance.":
     "El acceso a la computadora local requiere una instancia local administrada por la app.",
   "Local server is unavailable": "El servidor local no está disponible",
@@ -199,6 +205,8 @@ export const ES_MESSAGES: Record<string, string> = {
     "Los servicios de Rakazo no se iniciaron. Revisa la salida de abajo y vuelve a intentarlo.",
   "The stack started but the web app did not answer. Retry, and check the output below.":
     "El stack se inició, pero la app web no respondió. Vuelve a intentarlo y revisa la salida de abajo.",
+  "Check that the desktop stack’s .env file is readable and no larger than 4 MiB, then retry.":
+    "Comprueba que se pueda leer el archivo .env del stack local de la aplicación de escritorio y que no supere los 4 MiB. Luego vuelve a intentarlo.",
   "Could not prepare the local stack. Retry.":
     "No se pudo preparar el stack local. Vuelve a intentarlo.",
   "Could not stop the local stack. Check that Docker is running, then try again.":

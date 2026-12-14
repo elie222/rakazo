@@ -26,6 +26,7 @@ import {
   DropdownMenuTrigger,
   ListSearchInput,
   SectionHeading,
+  toast,
 } from "@rakazo/ui-web";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronRight, FileUp, Plus } from "lucide-react";
@@ -40,6 +41,7 @@ import {
   ProviderLoginSource,
   useProviderLoginPages,
 } from "../credential-providers/ProviderLogins";
+import { Notice } from "../Notice";
 import { BotEmailAddresses } from "./BotEmailAddresses";
 import { useVaultKindLabels, useVaultSubtitle, VaultTile } from "./kinds";
 import { VaultImportPage } from "./VaultImport";
@@ -90,7 +92,8 @@ export function VaultSettings({
   const [editing, setEditing] = useState<Editing | null>(null);
   const [providerNew, setProviderNew] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  // The list could not be read again after a change, so it may be out of date.
+  const [rereadFailed, setRereadFailed] = useState(false);
   const [detailError, setDetailError] = useState<string | null>(null);
   const { withIdentityConfirmation, identityDialog } = useIdentityConfirmation();
   const revealAttempt = useRef(0);
@@ -137,7 +140,7 @@ export function VaultSettings({
     }
     void queryClient.invalidateQueries({ queryKey: activityKey(saved.name) });
     const fresh = await refresh();
-    setError(fresh ? null : t`Could not load credentials.`);
+    setRereadFailed(!fresh);
     // An older server drops what it doesn't know silently, but the item is saved, so say what.
     const notice = vaultSaveNotice(result, saved);
     // Which bots may use it is shown as saved even when the list can't be read again, so it never
@@ -194,7 +197,7 @@ export function VaultSettings({
     } catch (err) {
       // Closing the confirmation is a choice, not a failure.
       if (current() && err !== REVEAL_CANCELLED && !isIdentityConfirmationRequired(err))
-        setDetailError(errorText(err, t`Could not show the credential`));
+        toast.error(errorText(err, t`Could not show the credential`));
       return null;
     }
   }
@@ -212,7 +215,7 @@ export function VaultSettings({
     try {
       await rpc.vault.remove({ scope, name });
     } catch (err) {
-      setDetailError(errorText(err, t`Could not remove the credential`));
+      toast.error(errorText(err, t`Could not remove the credential`));
       return false;
     } finally {
       setBusy(false);
@@ -224,7 +227,7 @@ export function VaultSettings({
       await writeSaved(queryClient, list.queryKey, (prev = []) =>
         prev.filter((row) => row.name !== name),
       );
-      setError(t`Could not load credentials.`);
+      setRereadFailed(true);
     }
     return true;
   }
@@ -357,7 +360,7 @@ export function VaultSettings({
           item={openedItem}
           contactTitles={new Map(contacts.map((contact) => [contact.name, contact.title]))}
           busy={busy}
-          error={detailError}
+          notice={detailError}
           onClose={closeItem}
           onReveal={() => reveal(openedItem.name)}
           onEdit={(revealed) => startEdit(openedItem, revealed)}
@@ -460,10 +463,10 @@ export function VaultSettings({
           ) : null}
         </div>
       ) : null}
-      {listQuery.isError ? (
-        <p className="text-body-sm text-destructive">
+      {listQuery.isError || rereadFailed ? (
+        <Notice tone="error">
           <Trans>Could not load credentials.</Trans>
-        </p>
+        </Notice>
       ) : null}
       {shown.length ? (
         <ul data-testid="vault-card" className="overflow-hidden rounded-xl bg-muted/50">
@@ -513,11 +516,6 @@ export function VaultSettings({
       ) : needle && items?.length ? (
         <p className="py-6 text-center text-body-sm text-muted-foreground">
           <Trans>No matches</Trans>
-        </p>
-      ) : null}
-      {error ? (
-        <p role="alert" className="text-body-sm text-destructive">
-          {error}
         </p>
       ) : null}
       <CredentialProvidersSection scope={scope} />

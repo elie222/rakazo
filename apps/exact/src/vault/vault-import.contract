@@ -5,6 +5,7 @@ use IconButton from "../ui/buttons.contract"
 
 component VaultImportReview
   props
+    spaceId: string
     path: string
     inset: number
     // Where no bar has a Back of its own.
@@ -13,7 +14,7 @@ component VaultImportReview
     imported: action
     // Says whether an import is under way, which the bar's Back waits for.
     hold: action
-  resource review = vaultImportReview(path) as shape VaultImport else empty()
+  resource review = vaultImportReview(spaceId, path) as shape VaultImport else empty()
   mutation sent as shape VaultImport then afterImport
   // An import that could not start keeps the review, with why.
   derive shown = match sent { case some(r) => (r.counts.length == 0 and r.error != "" ? VaultImport(review, error=r.error) : r), case none => review }
@@ -21,7 +22,7 @@ component VaultImportReview
   action send
     if not busy and shown.rows > 0
       hold(true)
-      send sent = importVault(path)
+      send sent = importVault(spaceId, path)
   action afterImport
     hold(false)
     imported()

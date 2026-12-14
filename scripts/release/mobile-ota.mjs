@@ -13,9 +13,10 @@ function neverShips(file) {
   );
 }
 
-// Only bundled JavaScript and the translation catalogs Metro compiles into it may change. index.ts
-// is the bundle entry the manifest's "main" names; the other top-level mobile scripts (app config,
-// metro) shape the native build.
+// Only bundled JavaScript, shared workspace package manifests (subpath exports; dependency
+// changes are caught separately via pnpm-lock.yaml), and the translation catalogs Metro compiles
+// into the bundle may change. index.ts is the bundle entry the manifest's "main" names; the other
+// top-level mobile scripts (app config, metro, apps/mobile/package.json) shape the native build.
 const BUNDLED = [
   {
     prefixes: ["apps/mobile/app/", "apps/mobile/components/", "apps/mobile/lib/"],
@@ -36,6 +37,18 @@ const BUNDLED = [
     ],
     files: [],
     extensions: [".ts", ".tsx"],
+  },
+  {
+    prefixes: [],
+    files: [
+      "packages/chat-ui/package.json",
+      "packages/contracts/package.json",
+      "packages/core/package.json",
+      "packages/i18n/package.json",
+      "packages/logging/package.json",
+      "packages/ui-tokens/package.json",
+    ],
+    extensions: [".json"],
   },
   { prefixes: ["packages/i18n/locales/"], files: [], extensions: [".po"] },
 ];

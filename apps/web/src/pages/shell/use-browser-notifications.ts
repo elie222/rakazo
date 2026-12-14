@@ -1,6 +1,7 @@
 import type { Bot, ChatAlert, ProductEvent } from "@rakazo/contracts";
-import { chatAlertNeedsAttention } from "@rakazo/contracts";
-import { chatSnoozed } from "@rakazo/core";
+import { botAvatarPhoto, chatAlertNeedsAttention } from "@rakazo/contracts";
+import { chatSnoozed, followStream } from "@rakazo/core";
+import { bestEffort } from "@rakazo/logging/best-effort";
 import type { RefObject } from "react";
 import { useCallback, useEffect, useRef } from "react";
 import { computerUpdates } from "../../lib/computers/computer-updates";
@@ -10,14 +11,22 @@ import {
   shouldNotifyBrowser,
 } from "../../lib/platform/browser-notifications";
 import { desktopBridge } from "../../lib/platform/desktop";
-import { notificationIcon, prepareNotificationIcons } from "../../lib/platform/notification-icon";
-import { followStream } from "../../lib/query/follow-stream";
 import type { RpcClient } from "../../lib/query/rpc";
-import { isReadChangeKind, spaceChanged } from "../../lib/query/space-changes";
+import {
+  isReadChangeKind,
+  refreshOnboardingChecklist,
+  spaceChanged,
+} from "../../lib/query/space-changes";
 import {
   organizationsChanged,
   organizationUnreadMayHaveChanged,
 } from "../../lib/spaces/organizations";
+
+type NotificationIcons = typeof import("../../lib/platform/notification-icon");
+
+function iconFor(bot: Bot, icons: NotificationIcons | undefined) {
+  return icons?.notificationIcon(bot) ?? botAvatarPhoto(bot.color);
+}
 
 type PendingBrowserNotification = {
   event: Pick<ProductEvent, "id" | "type" | "threadId" | "botId" | "payload">;
@@ -108,7 +117,22 @@ export function useBrowserNotifications(
   meIdRef.current = meId;
   const soundEnabled = useRef(false);
   soundEnabled.current = notificationSounds === true;
-  useEffect(() => prepareNotificationIcons(bots), [bots]);
+  const icons = useRef<NotificationIcons | undefined>(undefined);
+  useEffect(() => {
+    if (icons.current) return icons.current.prepareNotificationIcons(bots);
+    if (!bots.length) return;
+    let cancelled = false;
+    void bestEffort("load notification icons", import("../../lib/platform/notification-icon")).then(
+      (module) => {
+        if (cancelled || !module) return;
+        icons.current = module;
+        module.prepareNotificationIcons(bots);
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [bots]);
   const openChatRef = useRef(openChat);
   openChatRef.current = openChat;
   const rosterRef = useRef(roster);
@@ -140,7 +164,7 @@ export function useBrowserNotifications(
           : `${alert.threadId}:${isOpen && playSound && alert.kind === "help" ? "ask" : alert.kind}`;
       try {
         const bot = botsRef.current.find((candidate) => candidate.id === alert.botId);
-        const icon = bot ? notificationIcon(bot) : undefined;
+        const icon = bot ? iconFor(bot, icons.current) : undefined;
         const notification = new Notification(alert.title, {
           body: alert.body,
           ...(icon ? { icon } : {}),
@@ -158,10 +182,14 @@ export function useBrowserNotifications(
       (frame) => {
         if (frame.type === "roster") {
           rosterRef.current?.changed();
-          void spaceChanged("capabilities");
+          void spaceChanged("browserRouting");
+          void refreshOnboardingChecklist();
           void organizationUnreadMayHaveChanged();
-        } else if (frame.type === "organizations") void organizationsChanged();
-        else if (frame.type === "computerUpdates") computerUpdates.signalled();
+        } else if (frame.type === "organizations") {
+          void organizationsChanged();
+          // A new role can change which shared skills and plugins the person manages.
+          void spaceChanged("capabilities");
+        } else if (frame.type === "computerUpdates") computerUpdates.signalled();
         else if (isReadChangeKind(frame.type)) void spaceChanged(frame.type);
         else if (frame.alert) show(frame.alert);
       },
@@ -201,7 +229,7 @@ export function useBrowserNotifications(
         permission: Notification.permission,
         notifiedEventIds: notifiedBrowserEvents.current,
         show: (title, body, tag) => {
-          const icon = notificationIcon(currentBot);
+          const icon = iconFor(currentBot, icons.current);
           const notification = new Notification(title, {
             body,
             tag,

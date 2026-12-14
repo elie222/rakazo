@@ -10,6 +10,7 @@ import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { setLabs } from "../../../lib/bootstrap";
 import { subscribeComposerOffer } from "../../../lib/composer/composer-draft";
 
 vi.mock("../../../lib/query/rpc", () => {
@@ -23,8 +24,20 @@ vi.mock("../../../lib/query/rpc", () => {
       list: vi.fn(async () => []),
     },
     me: vi.fn(async () => ({})),
+    spacePolicy: {
+      get: vi.fn(async () => ({
+        model: null,
+        membersCreateBots: true,
+        allowedTools: null,
+        canEdit: true,
+      })),
+    },
     // This server receives no email, so the panel offers no address.
-    bots: { emailAddress: vi.fn(async () => null), get: vi.fn(async () => bot) },
+    bots: {
+      browserEgress: vi.fn(async () => ({ available: false, setting: null })),
+      emailAddress: vi.fn(async () => null),
+      get: vi.fn(async () => bot),
+    },
   };
   return {
     rpc,
@@ -32,11 +45,6 @@ vi.mock("../../../lib/query/rpc", () => {
     createSpaceRpc: () => rpc,
     selectedSpaceId: () => null,
   };
-});
-vi.mock("@lingui/react/macro", () => {
-  const t = (parts: TemplateStringsArray, ...values: unknown[]) =>
-    parts.reduce((text, part, index) => `${text}${index > 0 ? values[index - 1] : ""}${part}`, "");
-  return { useLingui: () => ({ t }), Trans: ({ children }: { children: ReactNode }) => children };
 });
 vi.mock("@rakazo/ui-web", async (importOriginal) => ({
   OptionSelect: (await importOriginal<typeof UiWeb>()).OptionSelect,
@@ -78,8 +86,17 @@ vi.mock("@rakazo/ui-web", async (importOriginal) => ({
   Popover: ({ children }: { children: ReactNode }) => <div>{children}</div>,
   PopoverTrigger: (props: ComponentProps<"button">) => <button type="button" {...props} />,
   PopoverContent: () => null,
+  Field: ({ children, ...props }: ComponentProps<"div"> & { orientation?: string }) => (
+    <div {...props}>{children}</div>
+  ),
+  FieldLabel: ({ children, htmlFor, ...props }: ComponentProps<"label">) => (
+    <label htmlFor={htmlFor} {...props}>
+      {children}
+    </label>
+  ),
   ListSearchInput: () => null,
 }));
+vi.mock("./memory-suggestions-section", () => ({ MemorySuggestionsSection: () => null }));
 vi.mock("../../space/ScratchpadSection", () => ({ ScratchpadSection: () => null }));
 vi.mock("../../space/KnowledgeSection", () => ({ KnowledgeSection: () => null }));
 vi.mock("./avatar-studio-popover", () => ({
@@ -189,7 +206,13 @@ async function renderSettings(onSave: (patch: SavePatch) => Promise<void>, curre
 }
 
 describe("BotSettings rarely changed settings", () => {
-  const rows = ["-auto-speak", "-daily-check-ins", "-cross-space", "-fleet-management"];
+  const rows = [
+    "-auto-speak",
+    "-daily-check-ins",
+    "-cross-space",
+    "-fleet-management",
+    "-brief-updates",
+  ];
 
   it("hides them while the bot keeps the defaults", async () => {
     await renderSettings(
@@ -210,7 +233,9 @@ describe("BotSettings rarely changed settings", () => {
       fleetManagement: false,
     });
     const speechToggle = container.querySelector<HTMLButtonElement>('[id$="-auto-speak"]');
-    const speechRow = speechToggle?.closest("label");
+    const speechRow = container.querySelector<HTMLLabelElement>(
+      `label[for="${speechToggle?.id ?? ""}"]`,
+    );
     expect(speechRow?.htmlFor).toBe(speechToggle?.id);
     expect(speechRow?.textContent).toBe("Read replies aloud");
     expect(container.querySelector('label[for$="-daily-check-ins"]')?.textContent?.trim()).toBe(
@@ -228,6 +253,19 @@ describe("BotSettings rarely changed settings", () => {
       expect(onSave).toHaveBeenLastCalledWith(patch);
       expect(container.querySelector(`[id$="${row}"]`)?.getAttribute("aria-checked")).toBe("true");
     }
+  });
+
+  it("offers short texts as soon as the account turns that lab on", async () => {
+    const onSave = vi.fn<(patch: SavePatch) => Promise<void>>(async () => undefined);
+    await renderSettings(onSave);
+    expect(container.querySelector('[id$="-brief-updates"]')).toBeNull();
+    await act(async () => setLabs(["brief_updates"]));
+    const toggle = container.querySelector<HTMLButtonElement>('[id$="-brief-updates"]')!;
+    expect(toggle.getAttribute("aria-checked")).toBe("false");
+    await act(async () => toggle.click());
+    await flush();
+    expect(onSave).toHaveBeenLastCalledWith({ replyMode: "messages" });
+    setLabs([]);
   });
 });
 
@@ -526,4 +564,29 @@ it("puts the picture request in the chat's composer and closes the panel", async
   unsubscribe();
   expect(offered).toHaveBeenCalledWith(expect.stringContaining("profile picture"));
   expect(onClose).toHaveBeenCalled();
+});
+
+it("offers Share as template only to the member who made the bot", async () => {
+  const { rpc } = (await import("../../../lib/query/rpc")) as unknown as {
+    rpc: { me: ReturnType<typeof vi.fn> };
+  };
+  rpc.me.mockResolvedValue({ userId: "user-1", templateSharingEnabled: true });
+  const offered = () =>
+    [...document.querySelectorAll("button, [role='menuitem']")].some(
+      (item) => item.textContent?.trim() === "Share as template",
+    );
+
+  await renderSettings(
+    vi.fn(async () => undefined),
+    { ...bot, ownerId: "user-2" },
+  );
+  expect(offered()).toBe(false);
+  await act(async () => root.unmount());
+  root = createRoot(container);
+  await renderSettings(
+    vi.fn(async () => undefined),
+    { ...bot, ownerId: "user-1" },
+  );
+  expect(offered()).toBe(true);
+  rpc.me.mockResolvedValue({});
 });

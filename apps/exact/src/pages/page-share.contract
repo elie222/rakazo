@@ -24,6 +24,8 @@ component PageShareScreen
   derive changeError = match changed { case some(r) => r.error, case none => "" }
   derive shown = busy ? "" : access.visibility
   derive hasLink = not busy and access.url != "" and (shown == "link" or (shown == "people" and access.people.length > 0))
+  derive hasPrint = not busy and access.printUrl != ""
+  derive hasApp = not busy and access.appUrl != ""
   action choose(visibility: string)
     if visibility != access.visibility and not busy
       copied = false
@@ -49,6 +51,12 @@ component PageShareScreen
     share(url=access.url)
   action openLink
     openURL(access.url)
+  action openPrint
+    if hasPrint
+      openURL(access.printUrl)
+  action openApp
+    if hasApp
+      openURL(access.appUrl)
   action reload
     refresh access
   view
@@ -104,15 +112,20 @@ component PageShareScreen
               SettingsError(message=access.peopleError, testId="page-share-people-error")
           if changeError != "" and not busy
             SettingsError(message=changeError, testId="page-share-change-error")
-          if hasLink
+          if hasLink or hasPrint or hasApp
             SettingsSection(title="")
-              ActionRow(label=(copied ? "Copied" : shown == "people" ? "Copy review link" : "Copy link"), destructive=false,
-                busy=false, first=true, press=copy, testId="page-share-copy")
-              ActionRow(label="Share", destructive=false, busy=false, first=false, press=shareLink,
-                testId="page-share-link")
-              if shown == "link"
-                ActionRow(label="Open in browser", destructive=false, busy=false, first=false, press=openLink,
-                  testId="page-share-open")
+              if hasLink
+                ActionRow(label=(copied ? "Copied" : shown == "people" ? "Copy review link" : "Copy link"), destructive=false,
+                  busy=false, first=true, press=copy, testId="page-share-copy")
+                ActionRow(label="Share", destructive=false, busy=false, first=false, press=shareLink,
+                  testId="page-share-link")
+                if shown == "link"
+                  ActionRow(label="Open in browser", destructive=false, busy=false, first=false, press=openLink,
+                    testId="page-share-open")
+              if hasPrint
+                ActionRow(label="Download PDF", destructive=false, busy=false, first=(not hasLink), press=openPrint, testId="page-share-print")
+              if hasApp
+                ActionRow(label="Install app", destructive=false, busy=false, first=(not hasLink and not hasPrint), press=openApp, testId="page-share-install")
       dialog id="revoke-page" role="alertdialog" aria-label="Remove access?"
         text revokingEmail
         button press=revoke destructive=true commandfor="revoke-page" command="close" testId="page-revoke-confirm"

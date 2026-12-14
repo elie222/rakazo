@@ -21,7 +21,6 @@ const { requestSignOut, endCallBeforeSignOut } = vi.hoisted(() => ({
   endCallBeforeSignOut: vi.fn(async () => undefined),
 }));
 
-vi.mock("@lingui/core/macro", () => ({ t: (parts: TemplateStringsArray) => parts.join("") }));
 vi.mock("./auth", () => ({ authClient: { signOut: requestSignOut } }));
 vi.mock("../calls/call-session", async (importOriginal) => ({
   ...(await importOriginal<typeof CallSessionModule>()),

@@ -2,6 +2,7 @@ import type { DesktopMenuCommand } from "@rakazo/contracts";
 import { isDesktopMenuCommand } from "@rakazo/contracts";
 import { useEffect, useEffectEvent } from "react";
 import { desktopBridge } from "../../lib/platform/desktop";
+import { hasOpenDialog } from "../../lib/platform/has-open-dialog";
 import { useEventListener } from "../../lib/use-event-listener";
 
 export type ShellShortcut =
@@ -77,6 +78,38 @@ export function quoteShortcutLabel(host: ShortcutHost) {
 export function isComposingKey(event: KeyboardEvent) {
   // The legacy IME key code also covers composition-boundary keydowns.
   return event.isComposing || event.keyCode === 229;
+}
+
+const DISMISS_EDITABLE_SELECTOR =
+  "input, textarea, select, [contenteditable]:not([contenteditable=false])";
+const OPEN_POPOVER_SELECTOR = [
+  '[data-slot="popover-content"]:not([hidden]):not([data-closed])',
+  '[data-slot="dropdown-menu-content"]:not([hidden]):not([data-closed])',
+  '[data-slot="context-menu-content"]:not([hidden]):not([data-closed])',
+  '[data-slot="select-content"]:not([hidden]):not([data-closed])',
+].join(", ");
+
+/** True while a dialog, menu, select list, or popover is open above the page or panel. */
+export function hasOpenDismissOverlay(doc: Pick<Document, "querySelector"> = document): boolean {
+  return hasOpenDialog(doc, true) || doc.querySelector(OPEN_POPOVER_SELECTOR) !== null;
+}
+
+/**
+ * True when an Escape press belongs to an editable field, an IME composition, an already-handled
+ * control, or an open dialog, menu or popover rather than closing the underlying panel or preview.
+ */
+export function shouldIgnoreDismissEscape(event: KeyboardEvent): boolean {
+  if (event.key !== "Escape" || event.repeat || event.defaultPrevented || isComposingKey(event)) {
+    return true;
+  }
+  const focused = document.activeElement;
+  if (
+    (event.target instanceof Element && event.target.closest(DISMISS_EDITABLE_SELECTOR)) ||
+    (focused instanceof Element && focused.closest(DISMISS_EDITABLE_SELECTOR))
+  ) {
+    return true;
+  }
+  return hasOpenDismissOverlay(document);
 }
 
 /**

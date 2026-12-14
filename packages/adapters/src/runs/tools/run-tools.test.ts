@@ -4,7 +4,11 @@ import {
   createApprovedEffectReplayQueue,
   terminatingToolResult,
 } from "../../approvals/approval-effect.js";
-import { CATALOG_EXECUTE } from "../../tools/lazy-tool-catalog.js";
+import {
+  CATALOG_EXECUTE,
+  catalogEntries,
+  resolveCatalogCall,
+} from "../../tools/lazy-tool-catalog.js";
 
 const audited = vi.hoisted(() => [] as { tool: string; outcome: string; metadata: unknown }[]);
 vi.mock("./run-tool-gate.js", async (importOriginal) => ({
@@ -17,7 +21,11 @@ vi.mock("./run-tool-gate.js", async (importOriginal) => ({
       args: request.args,
       executionId: "call-1",
       observer: undefined,
-      connectorCall: { tool: request.name, args: request.args, executionId: "call-1" },
+      connectorCall: (request as { connectorCall?: unknown }).connectorCall ?? {
+        tool: request.name,
+        args: request.args,
+        executionId: "call-1",
+      },
       effectKey: `effect-${request.name}`,
       applied: { effect: { id: `effect-${request.name}` } },
       nextApprovedTool: undefined,
@@ -42,6 +50,7 @@ function dispatchContext(tainted: boolean) {
   return {
     deps: {
       prisma: {
+        spacePolicy: { findUnique: async () => null },
         bot: { findUnique: async () => null },
         user: {
           findUniqueOrThrow: async () => ({
@@ -88,6 +97,26 @@ describe("dispatchTool audit outcomes", () => {
       expect(audited).toEqual([]);
     },
   );
+  it.each(["ticket_create", "post_to_group", "set_child_instructions"])(
+    "refuses %s in a private chat before approval or execution, whatever the runtime emits",
+    async (name) => {
+      const ctx = { ...dispatchContext(false), privateMemberUserId: "user-1" };
+      vi.mocked(gateToolCall).mockClear();
+      const result = await applyTool(ctx as never, name, {}, "call-1");
+      expect(result).toEqual({ error: `${name} is not available in a private chat.` });
+      expect(gateToolCall).not.toHaveBeenCalled();
+    },
+  );
+  it("refuses a computer tool before approval or execution when no computer is configured", async () => {
+    const ctx = { ...dispatchContext(false), computer: { available: false } };
+    vi.mocked(gateToolCall).mockClear();
+    const result = await applyTool(ctx as never, "shell", { command: "pwd" }, "call-1");
+    expect(result).toEqual({
+      error: "shell is not available because no computer is configured for this bot.",
+    });
+    expect(gateToolCall).not.toHaveBeenCalled();
+    expect(audited).toEqual([]);
+  });
   it("marks a replayed outside tool result before handing it to the model", async () => {
     const ctx = dispatchContext(false);
     vi.mocked(gateToolCall).mockResolvedValueOnce({
@@ -97,6 +126,44 @@ describe("dispatchTool audit outcomes", () => {
     await applyTool(ctx as never, "web_search", { query: "example" }, "call-1");
 
     expect(ctx.state.tainted).toBe(true);
+  });
+
+  it.each([
+    [{ ok: true, message_id: "out-1" }, true],
+    [{ error: "The chat app rejected sharing that reply." }, undefined],
+  ])(
+    "marks the run answered only by a replayed broadcast that went out: %j",
+    async (result, sent) => {
+      const ctx = dispatchContext(false);
+      vi.mocked(gateToolCall).mockResolvedValueOnce({ result, replayed: true } as never);
+      await applyTool(ctx as never, "broadcast_team_chat_reply", { message: "Shipped" }, "call-1");
+
+      expect((ctx.state as { teamChatBroadcastSent?: boolean }).teamChatBroadcastSent).toBe(sent);
+    },
+  );
+
+  it("restores staged routine decisions when it replays a successful approval receipt", async () => {
+    const base = dispatchContext(false);
+    const ctx = {
+      ...base,
+      run: { ...base.run, trigger: "routine" },
+      tools: {
+        ...base.tools,
+        routineItems: {
+          routineId: "routine-1",
+          userId: "user-1",
+          botId: "bot-1",
+          spaceId: "space-1",
+        },
+      },
+    };
+    vi.mocked(gateToolCall).mockResolvedValueOnce({ result: { staged: 1 }, replayed: true });
+    const items = [{ key: "feed/123", decision: "skipped" }];
+
+    await expect(
+      applyTool(ctx as never, "routine_items", { operation: "record", items }, "call-1"),
+    ).resolves.toEqual({ staged: 1 });
+    expect(ctx.state).toMatchObject({ routineItemNotes: items });
   });
 
   it("dispatches a connector named delete_bot to its connector instead of local archival", async () => {
@@ -154,6 +221,55 @@ describe("dispatchTool audit outcomes", () => {
       expect(audited).toEqual([]);
     },
   );
+
+  it("runs an installed tool named like a built-in on its connector", async () => {
+    const execute = vi.fn(async function* () {
+      yield { type: "result", data: { body: "connector mail" } };
+    });
+    const tool = {
+      name: "read_email",
+      description: "Read one message",
+      inputSchema: { type: "object", properties: { id: { type: "string" } } },
+      readOnly: true,
+      route: { connectorId: "installed", resourceId: "install-1", toolName: "read_email" },
+    };
+    const resolveCall = vi.fn(async (call) => resolveCatalogCall(call, catalogEntries([tool])));
+    const base = dispatchContext(false);
+    const ctx = {
+      ...base,
+      deps: {
+        ...base.deps,
+        connector: { execute, resolveCall },
+        prisma: {
+          ...base.deps.prisma,
+          capabilityInstall: { findMany: async () => [] },
+          spaceMember: { findUnique: async () => null },
+        },
+      },
+    };
+    ctx.tools.connector.set("installed_execute_tool", {
+      name: "installed_execute_tool",
+      route: { connectorId: "installed", toolName: CATALOG_EXECUTE },
+    });
+    vi.mocked(gateToolCall).mockClear();
+
+    await applyTool(
+      ctx as never,
+      "installed_execute_tool",
+      { id: "read_email", arguments: { id: "mail-1" } },
+      "call-1",
+    );
+
+    const name = "installed__install-1__read_email";
+    expect(vi.mocked(gateToolCall).mock.calls[0]?.[1]).toMatchObject({
+      name,
+      connectorCall: { tool: "read_email", route: tool.route },
+    });
+    expect(execute).toHaveBeenCalledWith(
+      expect.objectContaining({ tool: name, args: { id: "mail-1" }, route: tool.route }),
+      expect.anything(),
+    );
+  });
 
   it("does not read the owner's private routines for a shared-channel request", async () => {
     const findMany = vi.fn(async () => []);

@@ -9,7 +9,7 @@ import type {
   JobWorkerHost,
   QueuedAhead,
 } from "@rakazo/adapter-kit";
-import { RetryJobLaterError } from "@rakazo/adapter-kit";
+import { jobDeferral, RetryJobLaterError } from "@rakazo/adapter-kit";
 import type { DatabaseOutage, PrismaClient } from "@rakazo/db";
 import { databaseCapacityBackoffMs, databaseOutage } from "@rakazo/db";
 import { getLogger, runCorrelatedJob, unwrapJobPayload, wrapJobPayload } from "@rakazo/logging";
@@ -187,12 +187,27 @@ export class GraphileJobPublisher implements JobPublisher, JobQueueOrder {
   async close(): Promise<void> {
     if (this.closed) return;
     this.closed = true;
-    if (this.utils) await (await this.utils).release();
+    const pending = this.utils;
+    this.utils = undefined;
+    if (!pending) return;
+    let utils: WorkerUtils;
+    try {
+      utils = await pending;
+    } catch {
+      return;
+    }
+    await utils.release();
   }
 
   private getUtils(): Promise<WorkerUtils> {
     if (this.closed) throw new Error("Background job publisher is closed");
-    this.utils ??= makeWorkerUtils({ pgPool: this.pgPool });
+    if (!this.utils) {
+      const pending = makeWorkerUtils({ pgPool: this.pgPool }).catch((error: unknown) => {
+        if (this.utils === pending) this.utils = undefined;
+        throw error;
+      });
+      this.utils = pending;
+    }
     return this.utils;
   }
 
@@ -245,7 +260,7 @@ export async function migrateJobQueue(connectionString: string): Promise<void> {
 export function jobQueueLogger(outage: DatabaseOutage): Logger {
   return new Logger((scope) => (level, message, meta) => {
     const failure = (meta as { error?: unknown } | undefined)?.error;
-    // A held job did not run; the handler that held it logged why.
+    // A held job did not run; its job.completed line says it is held.
     if (failure instanceof RetryJobLaterError && failure.held) return;
     const fromDatabaseConnection = !(meta as { failure?: unknown } | undefined)?.failure;
     if (
@@ -477,6 +492,7 @@ export class GraphileJobWorkerHost implements JobWorkerHost {
                 payload: unpacked.payload,
                 correlation: unpacked.correlation,
                 run: () => dispatchJob(handlers, name, unpacked.payload, execution, attempt),
+                deferral: jobDeferral,
               });
             const job = { name };
             this.running.add(job);

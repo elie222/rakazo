@@ -99,7 +99,10 @@ export function setupModelSettings(
       return where.spaceId_userId_setting;
     }),
   };
-  const spaceMember = { updateMany: vi.fn(async () => ({ count: 0 })) };
+  const spaceMember = {
+    updateMany: vi.fn(async () => ({ count: 0 })),
+    findUnique: vi.fn(async () => null),
+  };
   const tx = {
     userModelRoleChoice,
     spaceModelRoleChoice,
@@ -158,6 +161,7 @@ export function setupModelSettings(
     codexCatalog: options.codexCatalog,
     billing: options.credits ? { modelCreditsEnabled: true } : undefined,
     prisma,
+    events: { publishSpaceChange: vi.fn(async () => undefined) },
     secrets: {
       // A fixture ciphertext that is already a stored secret decrypts to itself.
       load: vi.fn((ciphertext: string) =>

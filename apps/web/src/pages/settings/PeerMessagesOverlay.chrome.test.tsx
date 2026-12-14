@@ -1,16 +1,11 @@
 // @vitest-environment jsdom
 import type { RakazoDesktop } from "@rakazo/contracts";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import type { ReactNode } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { PeerMessagesOverlay } from "./PeerMessagesOverlay";
 
-vi.mock("@lingui/react/macro", () => ({
-  useLingui: () => ({ t: (parts: TemplateStringsArray) => parts.join("") }),
-  Trans: ({ children }: { children: ReactNode }) => children,
-}));
 vi.mock("../../lib/query/query", () => ({
   useSpaceQueries: () => ({ threads: { messages: { queryKey: () => ["messages"] } } }),
 }));

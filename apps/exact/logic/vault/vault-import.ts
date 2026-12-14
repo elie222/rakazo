@@ -10,7 +10,8 @@ import {
 import { vaultImportProblemList } from "@rakazo/core/vault";
 import type { Result, Sources, Storage, Store } from "../../app.contract.d.ts";
 import { ApiError, rethrowBake, rpc } from "../api/client.ts";
-import { SCOPE } from "./vault-items.ts";
+import type { VaultTarget } from "./vault-target.ts";
+import { vaultTarget } from "./vault-target.ts";
 
 type Review = Result<"vaultImportReview">;
 
@@ -63,11 +64,12 @@ async function replanned(
   store: Store,
   csv: Extract<VaultCsv, { rows: unknown }>,
   plan: ReturnType<typeof newVaultImportRows>,
+  { scope, request }: VaultTarget,
 ) {
   try {
     return newVaultImportRows(
       csv.rows,
-      await rpc(store, "vault/list", { scope: SCOPE }),
+      await rpc(store, "vault/list", { scope }, request),
       csv.lines,
     );
   } catch (failure) {
@@ -82,13 +84,15 @@ async function review(
   storage: Storage,
   path: string,
   send: boolean,
+  target: VaultTarget,
 ): Promise<Review> {
   if (!path) return NONE;
   const csv = await readCsv(storage, path);
   if ("error" in csv) return { ...NONE, error: FILE_PROBLEMS[csv.error] };
+  const { scope, request } = target;
   let saved: RpcOutput<"vault/list">;
   try {
-    saved = await rpc(store, "vault/list", { scope: SCOPE });
+    saved = await rpc(store, "vault/list", { scope }, request);
   } catch (failure) {
     rethrowBake(failure);
     // A review shows the read's failure as its own; an import keeps the review and says why.
@@ -101,7 +105,7 @@ async function review(
   if (send) {
     try {
       result = await sendVaultImport(plan.rows, (rows) =>
-        rpc(store, "vault/import", { scope: SCOPE, rows }, { timeout: IMPORT_TIMEOUT_MS }),
+        rpc(store, "vault/import", { scope, rows }, { ...request, timeout: IMPORT_TIMEOUT_MS }),
       );
     } catch (failure) {
       rethrowBake(failure);
@@ -110,7 +114,7 @@ async function review(
         failure instanceof ApiError && failure.code === "NOT_FOUND"
           ? "Update your server to import logins."
           : `${failure instanceof ApiError ? failure.message : "Could not import."}\nSome logins may have been saved. Importing the file again skips them.`;
-      plan = await replanned(store, csv, plan);
+      plan = await replanned(store, csv, plan, target);
     }
   }
   const { shown, more } = vaultImportProblemList(vaultImportProblems(csv.problems, plan, result));
@@ -134,6 +138,8 @@ async function review(
 }
 
 export const vaultImportSources: Pick<Sources, "vaultImportReview" | "importVault"> = {
-  vaultImportReview: ([path], store, storage) => review(store, storage, path, false),
-  importVault: ([path], store, storage) => review(store, storage, path, true),
+  vaultImportReview: ([spaceId, path], store, storage) =>
+    review(store, storage, path, false, vaultTarget(store, spaceId)),
+  importVault: ([spaceId, path], store, storage) =>
+    review(store, storage, path, true, vaultTarget(store, spaceId)),
 };

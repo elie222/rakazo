@@ -3,6 +3,7 @@
 import { i18n } from "@lingui/core";
 import { deferred, flush } from "@rakazo/core/test-async";
 import type * as UiWeb from "@rakazo/ui-web";
+import { toast } from "@rakazo/ui-web";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ComponentProps, ReactNode } from "react";
 import { act } from "react";
@@ -31,6 +32,7 @@ const models = vi.hoisted(() => ({
   saveModelSettings: vi.fn(),
   setDefault: vi.fn(),
   probeOpenAiCompatible: vi.fn(),
+  probeCli: vi.fn(),
   beginOAuth: vi.fn(),
   cancelOAuth: vi.fn(),
   completeOAuth: vi.fn(),
@@ -44,6 +46,7 @@ vi.mock("../../lib/query/rpc", () => {
   const rpc = {
     models,
     autoReview,
+    usage: { limits: vi.fn(async () => []) },
     bots: { list: vi.fn(async () => []), update: vi.fn() },
     me: vi.fn(),
     spaceSettings: { overrides: vi.fn(async () => []) },
@@ -59,24 +62,12 @@ vi.mock("../../lib/models/localized-provider-hint", () => ({
   localizedProviderHint: () => "API key",
   providerRowHint: () => null,
 }));
-vi.mock("@lingui/react/macro", () => {
-  const t = (parts: TemplateStringsArray, ...values: unknown[]) =>
-    parts.reduce(
-      (text, part, index) => `${text}${index > 0 ? String(values[index - 1]) : ""}${part}`,
-      "",
-    );
-  return {
-    useLingui: () => ({ t }),
-    Trans: ({ children }: { children?: ReactNode }) => children,
-    Plural: ({ one, other, value }: { one: string; other: string; value: number }) =>
-      (value === 1 ? one : other).replace("#", String(value)),
-  };
-});
 vi.mock("@rakazo/ui-web", async (importOriginal) => {
   const actual = await importOriginal<UiWebModule>();
   const Pass = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
   return {
     ...actual,
+    toast: Object.assign(actual.toast, { error: vi.fn() }),
     AlertDialog: ({ open, children }: { open?: boolean; children?: ReactNode }) =>
       open ? <div>{children}</div> : null,
     AlertDialogAction: ({
@@ -312,6 +303,8 @@ async function renderSettings(
   embedded = true,
   queryClient = testQueryClient(),
   scope: "account" | "space" = "account",
+  initialProvider?: string | null,
+  onClearInitialProvider?: () => void,
 ) {
   const container = document.createElement("div");
   document.body.append(container);
@@ -319,7 +312,13 @@ async function renderSettings(
   const render = () =>
     root.render(
       <QueryClientProvider client={queryClient}>
-        <ModelSettingsOverlay embedded={embedded} scope={scope} onClose={() => undefined} />
+        <ModelSettingsOverlay
+          embedded={embedded}
+          scope={scope}
+          initialProvider={initialProvider}
+          onClearInitialProvider={onClearInitialProvider}
+          onClose={() => undefined}
+        />
       </QueryClientProvider>,
     );
   await act(async () => {
@@ -557,9 +556,8 @@ it("resets a customized model to its defaults", async () => {
         ),
       );
     await reset();
-    expect(view.container.querySelector('[role="alert"]')).not.toBeNull();
+    expect(vi.mocked(toast.error)).toHaveBeenCalledWith("offline");
     await reset();
-    expect(view.container.querySelector('[role="alert"]')).toBeNull();
     expect(models.saveModelSettings).toHaveBeenCalledWith({
       credentialId: "cred-deepseek",
       modelId: "deepseek-chat",
@@ -636,7 +634,7 @@ it("leaves the key field empty until a key is saved", async () => {
   }
 });
 
-it("shows just the connection action when no model is available", async () => {
+it("keeps other Spaces accessible when this Space needs a first connection", async () => {
   vi.mocked(rpc.me).mockResolvedValue({
     ...account("deepseek", "deepseek-chat"),
     needsModel: true,
@@ -649,6 +647,7 @@ it("shows just the connection action when no model is available", async () => {
     expect(view.container.querySelector('[data-testid="model-role-approval"]')).toBeNull();
     expect(view.container.querySelector('[data-testid="model-role-computer"]')).toBeNull();
     expect(view.container.querySelector('[data-testid="model-providers"]')).toBeNull();
+    expect(view.container.querySelector('[data-testid="models-in-use"]')).not.toBeNull();
   } finally {
     await view.unmount();
   }
@@ -1488,6 +1487,10 @@ it("opens the Ollama preset with a required key and saves a compatible connectio
     expect(models.probeOpenAiCompatible).toHaveBeenCalledWith(
       expect.objectContaining({ baseUrl: "https://ollama.com/v1", apiKey: "fake-fixture-key" }),
     );
+    // Nothing is chosen for the user: Save waits for a model.
+    expect(buttons(view.container, "Save")[0]!.disabled).toBe(true);
+    await click(view.container.querySelector('[role="combobox"][aria-label="Models from server"]'));
+    await choose("fixture-model");
     await click(buttons(view.container, "Save")[0]);
     expect(models.connect).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -1689,8 +1692,15 @@ it("folds the key form behind Or paste an API key once a subscription is signed 
     await manage();
     expect(view.container.querySelector("#model-api-key")).toBeNull();
     await click(buttons(view.container, "Or paste an API key")[0]);
-    expect(keyField(view.container)).toBeTruthy();
+    const field = keyField(view.container);
+    const description = () =>
+      document.getElementById(field.getAttribute("aria-describedby") ?? "")?.textContent?.trim();
     expect(buttons(view.container, "Connect API key")).toHaveLength(1);
+    expect(description()).toBe("");
+    await typeInto(field, "fixture-key");
+    expect(description()).toBeTruthy();
+    await typeInto(field, "");
+    expect(description()).toBe("");
     expect(view.container.textContent).not.toContain("Replace API key");
   } finally {
     await view.unmount();
@@ -1935,7 +1945,7 @@ it("says why a rename failed and offers Save again", async () => {
       input.form?.requestSubmit();
     });
     await vi.waitFor(() =>
-      expect(input.form?.textContent).toContain("Could not rename connection"),
+      expect(vi.mocked(toast.error)).toHaveBeenCalledWith("Could not rename connection"),
     );
     const save = input.form?.querySelector<HTMLButtonElement>('button[type="submit"]');
     expect(save?.disabled).toBe(false);
@@ -2086,15 +2096,137 @@ it("shows localized errorText guidance instead of raw error.message when saving 
 
   const view = await renderSettings();
   try {
-    const imageSection = view.container.querySelector('[data-testid="model-role-image"]');
-    expect(imageSection).not.toBeNull();
-    await click(imageSection!.querySelector('button[aria-label="Change Image model"]'));
+    const imageSection = await vi.waitFor(() => {
+      const section = view.container.querySelector('[data-testid="model-role-image"]');
+      expect(section).not.toBeNull();
+      return section!;
+    });
+    await click(imageSection.querySelector('button[aria-label="Change Image model"]'));
     await choose("Image Two");
     await act(flush);
 
-    const alert = imageSection!.querySelector('[role="alert"]');
-    expect(alert?.textContent).toBe("Could not reach the server");
-    expect(alert?.textContent).not.toContain("Failed to fetch");
+    expect(vi.mocked(toast.error)).toHaveBeenCalledWith("Could not reach the server");
+  } finally {
+    await view.unmount();
+  }
+});
+
+it("probes, verifies, and connects a personal local CLI provider without asking for an API key", async () => {
+  models.list.mockResolvedValue([
+    {
+      provider: "antigravity-cli",
+      providerName: "Gemini (Antigravity CLI)",
+      id: "antigravity-cli",
+      label: "Gemini (Antigravity CLI)",
+      billing: "Uses your local Antigravity CLI sign-in and Google plan. Rakazo does not pay.",
+      auth: "cli",
+      authHint: "Gemini plan (local CLI)",
+      subscription: true,
+      placeholder: true,
+      images: true,
+      cliSetup: {
+        signInCommand: 'agy acp --gemini-dir "$HOME/.rakazo-antigravity" --login',
+      },
+    },
+  ]);
+  models.credentials.mockResolvedValue([]);
+  models.probeCli
+    .mockRejectedValueOnce(new Error("Antigravity is not signed in."))
+    .mockResolvedValueOnce({
+      models: [
+        { id: "gemini-3-pro", label: "Gemini 3 Pro" },
+        { id: "gemini-3-flash", label: "Gemini 3 Flash" },
+      ],
+      defaultModelId: "gemini-3-pro",
+    });
+  models.connect.mockResolvedValue({
+    id: "cred-agy-1",
+    provider: "antigravity-cli",
+    label: "Gemini (Antigravity CLI)",
+    hasKey: false,
+    isDefault: true,
+    authKind: "cli",
+    modelId: "gemini-3-pro",
+    enabledModelIds: ["gemini-3-pro", "gemini-3-flash"],
+  });
+
+  const view = await renderSettings();
+  try {
+    await click(buttons(view.container, "Add provider")[0]);
+    await choose("Gemini (Antigravity CLI)");
+    await act(flush);
+
+    expect(models.probeCli).toHaveBeenCalledWith(
+      { provider: "antigravity-cli" },
+      { signal: expect.any(AbortSignal) },
+    );
+    expect(view.container.textContent).toContain("Antigravity is not signed in.");
+    expect(view.container.textContent).toContain(
+      'agy acp --gemini-dir "$HOME/.rakazo-antigravity" --login',
+    );
+    expect(view.container.querySelector("#model-api-key")).toBeNull();
+
+    await click(buttons(view.container, "Verify")[0]);
+    await act(flush);
+
+    expect(models.probeCli).toHaveBeenCalledTimes(2);
+    expect(view.container.textContent).toContain("Gemini 3 Pro");
+
+    await click(buttons(view.container, "Connect")[0]);
+    await act(flush);
+
+    expect(models.connect).toHaveBeenCalledWith(
+      expect.objectContaining({
+        provider: "antigravity-cli",
+        cli: true,
+        modelId: "gemini-3-pro",
+        enabledModelIds: ["gemini-3-pro", "gemini-3-flash"],
+      }),
+    );
+  } finally {
+    await view.unmount();
+  }
+});
+
+it("ModelSettingsOverlay opens directly on an initial local CLI provider", async () => {
+  models.list.mockResolvedValue([
+    {
+      provider: "antigravity-cli",
+      providerName: "Gemini (Antigravity CLI)",
+      id: "antigravity-cli",
+      label: "Gemini (Antigravity CLI)",
+      billing: "Uses your local Antigravity CLI sign-in and Google plan. Rakazo does not pay.",
+      auth: "cli",
+      authHint: "Gemini plan (local CLI)",
+      subscription: true,
+      placeholder: true,
+      images: true,
+      cliSetup: {
+        signInCommand: 'agy acp --gemini-dir "$HOME/.rakazo-antigravity" --login',
+      },
+    },
+  ]);
+  models.probeCli.mockRejectedValueOnce(new Error("Antigravity is not signed in."));
+
+  const onClearInitialProvider = vi.fn();
+  const view = await renderSettings(
+    true,
+    testQueryClient(),
+    "account",
+    "antigravity-cli",
+    onClearInitialProvider,
+  );
+  try {
+    await act(flush);
+    expect(models.probeCli).toHaveBeenCalledWith(
+      { provider: "antigravity-cli" },
+      { signal: expect.any(AbortSignal) },
+    );
+    expect(view.container.textContent).toContain("Connect Gemini (Antigravity CLI)");
+    expect(view.container.textContent).toContain(
+      'agy acp --gemini-dir "$HOME/.rakazo-antigravity" --login',
+    );
+    expect(onClearInitialProvider).toHaveBeenCalledOnce();
   } finally {
     await view.unmount();
   }

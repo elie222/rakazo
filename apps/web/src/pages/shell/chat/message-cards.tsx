@@ -1,27 +1,46 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import { useLinkPrompt } from "@rakazo/chat-ui/web";
-import type { MessageBlock } from "@rakazo/contracts";
-import { appConnectedInput, appConnectRequest, appConnectState, waitForSignIn } from "@rakazo/core";
-import { Button, Dialog, DialogClose, DialogContent, DialogTitle } from "@rakazo/ui-web";
+import type { McpServer, MessageBlock } from "@rakazo/contracts";
+import { MCP_OAUTH_CLIENT_REQUIRED } from "@rakazo/contracts";
+import {
+  appConnectedInput,
+  appConnectRequest,
+  appConnectState,
+  findOAuthSetupServer,
+  mcpPresetForBlock,
+  mcpPresetFormState,
+  mcpPresetInstallInput,
+  waitForDeviceFlow,
+  waitForSignIn,
+} from "@rakazo/core";
+import { bestEffort } from "@rakazo/logging/best-effort";
+import { Button, Dialog, DialogClose, DialogContent, DialogTitle, Input } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
 import { X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { BuiCard, SuccessPop } from "../../../components/ai/primitives";
 import { ErrorNotice } from "../../../components/ErrorNotice";
+import { AppLogo } from "../../../components/integrations/AppLogo";
 import { OptionRow } from "../../../components/messages/OptionRow";
-import { connectMcpOauth } from "../../../lib/integrations/mcp-connect";
+import { useCopyText } from "../../../lib/copy-text";
+import { connectMcpEndpoint, connectMcpOauth } from "../../../lib/integrations/mcp-connect";
 import type { ArtifactTarget } from "../../../lib/pages/artifact-open";
 import { chartViewport } from "../../../lib/pages/chart-viewport";
 import { useArtifactImage } from "../../../lib/pages/use-artifact-image";
 import { importChunk } from "../../../lib/platform/preload-recovery";
 import { queryClient, useSave, useSpaceQueries } from "../../../lib/query/query";
-import { rpc } from "../../../lib/query/rpc";
 import { useBoundSpaceId, useSpaceRpc } from "../../../lib/query/space-rpc";
 import type { ErrorDetails } from "../../../lib/query/user-error";
-import { errorDetails, errorText } from "../../../lib/query/user-error";
+import { errorCode, errorDetails, errorText } from "../../../lib/query/user-error";
 import { useEventListener } from "../../../lib/use-event-listener";
 import { useNearViewport } from "../../../lib/use-near-viewport";
 import { galleryImageKey, ImageLightbox, useOpenImage } from "./image-gallery";
+
+const LazyMcpOAuthClientSetup = lazy(() =>
+  importChunk(() => import("../../../components/integrations/McpOAuthClientSetup")).then((mod) => ({
+    default: mod.McpOAuthClientSetup,
+  })),
+);
 
 export function ChoiceCard({
   botId,
@@ -152,9 +171,29 @@ export function AppConnectCard({
   const { t } = useLingui();
   const [busy, setBusy] = useState(false);
   const [localStatus, setLocalStatus] = useState<"pending" | "connected">(block.status);
+  const preset = mcpPresetForBlock(block);
+  const [endpointUrl, setEndpointUrl] = useState(preset?.defaultUrl ?? "");
+  const [token, setToken] = useState("");
+  const {
+    authMode: presetAuthMode,
+    hasDeviceFlow,
+    needsUrl,
+    needsToken,
+    needsForm,
+    endpoint,
+    canSubmit,
+  } = mcpPresetFormState(preset, { endpointUrl, token });
+  const [devicePrompt, setDevicePrompt] = useState<{
+    userCode: string;
+    verificationUri: string;
+  } | null>(null);
+  const [oauthSetupServer, setOauthSetupServer] = useState<McpServer | null>(null);
+  const [copiedCode, copyCode] = useCopyText();
   const [error, setError] = useState<string | null>(null);
   const connectionAttempt = useRef<AbortController | null>(null);
   const readOnReturn = useRef<(() => void) | null>(null);
+  const rpc = useSpaceRpc();
+  const spaceId = useBoundSpaceId();
   const queries = useSpaceQueries();
   const connections = useQuery(
     queries.connections.list.queryOptions({ enabled: Boolean(block.organizationConnectionId) }),
@@ -164,14 +203,103 @@ export function AppConnectCard({
   useEffect(() => () => connectionAttempt.current?.abort(), []);
   useEventListener(window, "focus", () => readOnReturn.current?.());
 
+  async function finishConnect() {
+    setLocalStatus("connected");
+    setToken("");
+    setDevicePrompt(null);
+    setOauthSetupServer(null);
+    await rpc.onboarding
+      .appConnected(appConnectedInput(botId, threadId, block, messageId))
+      .catch(() => undefined);
+  }
+
   async function authorize() {
     if (!canAuthorize) return;
+    if (preset && !canSubmit) return;
     connectionAttempt.current?.abort();
     const controller = new AbortController();
     connectionAttempt.current = controller;
     setBusy(true);
     setError(null);
     try {
+      if (preset) {
+        if (hasDeviceFlow) {
+          const started = await rpc.capabilities.deviceFlow.begin(
+            { presetId: preset.id },
+            { signal: controller.signal },
+          );
+          if (controller.signal.aborted) return;
+          setDevicePrompt({
+            userCode: started.userCode,
+            verificationUri: started.verificationUri,
+          });
+          copyCode(started.userCode);
+          window.open(started.verificationUri, "_blank", "noopener,noreferrer");
+          const result = await waitForDeviceFlow(
+            started.sessionToken,
+            (input) => rpc.capabilities.deviceFlow.poll(input, { signal: controller.signal }),
+            {
+              signal: controller.signal,
+              intervalSeconds: started.interval,
+              expiresInSeconds: started.expiresIn,
+              whenBack: (read) => {
+                readOnReturn.current = read;
+                return () => {
+                  if (readOnReturn.current === read) readOnReturn.current = null;
+                };
+              },
+            },
+          );
+          if (controller.signal.aborted) return;
+          if (result.status === "connected") {
+            await finishConnect();
+          } else {
+            setDevicePrompt(null);
+            if (result.status === "expired") setError(t`Sign-in expired. Try again.`);
+            else if (result.status === "denied") setError(t`Sign-in cancelled. Try again.`);
+          }
+          return;
+        }
+        if (presetAuthMode === "oauth") {
+          try {
+            const result = await connectMcpEndpoint({
+              name: preset.name,
+              endpoint,
+              botId,
+              spaceId,
+              signal: controller.signal,
+              onSlow: () => setBusy(false),
+            });
+            if (controller.signal.aborted) return;
+            if (result === "connected" || result === "already_connected") {
+              await finishConnect();
+            } else if (result === "authorization_not_requested") {
+              setError(t`This server did not request browser authorization.`);
+            }
+          } catch (oauthError) {
+            if (!controller.signal.aborted && errorCode(oauthError) === MCP_OAUTH_CLIENT_REQUIRED) {
+              const servers =
+                (await bestEffort(
+                  "load MCP servers for OAuth setup",
+                  rpc.mcp.servers.list(undefined, { signal: controller.signal }),
+                )) ?? [];
+              const server = findOAuthSetupServer(servers, endpoint);
+              if (server && !controller.signal.aborted) {
+                setOauthSetupServer(server);
+                return;
+              }
+            }
+            throw oauthError;
+          }
+          return;
+        }
+        await rpc.capabilities.install(
+          mcpPresetInstallInput({ ...preset, url: endpoint }, needsToken ? token : undefined),
+        );
+        if (controller.signal.aborted) return;
+        await finishConnect();
+        return;
+      }
       const request = appConnectRequest(block);
       const started =
         request.procedure === "connections/reconnectOrganization"
@@ -195,10 +323,7 @@ export function AppConnectCard({
         },
       );
       if (result.status === "connected") {
-        setLocalStatus("connected");
-        await rpc.onboarding
-          .appConnected(appConnectedInput(botId, threadId, block, messageId))
-          .catch(() => undefined);
+        await finishConnect();
       }
     } catch (error) {
       if (!controller.signal.aborted) {
@@ -218,17 +343,7 @@ export function AppConnectCard({
       className="w-full max-w-[440px] px-4 py-3.5"
     >
       <div className="flex items-center gap-3.5">
-        {block.logo ? (
-          <img
-            src={block.logo}
-            alt=""
-            className="h-10 w-10 rounded-md bg-favicon-plate object-contain p-1"
-          />
-        ) : (
-          <span className="grid h-10 w-10 place-items-center rounded-md bg-muted text-body-lg text-foreground">
-            {Array.from(block.name)[0]?.toUpperCase()}
-          </span>
-        )}
+        <AppLogo name={block.name} logo={block.logo} site={preset?.site} />
         <span className="min-w-0 flex-1">
           <span className="block text-body-lg font-medium text-foreground">{block.name}</span>
           <span className="block truncate text-body-sm text-muted-foreground">
@@ -237,7 +352,7 @@ export function AppConnectCard({
         </span>
         {status === "connected" ? (
           <SuccessPop label={t`Connected`} />
-        ) : canAuthorize ? (
+        ) : needsForm || oauthSetupServer ? null : canAuthorize ? (
           <Button disabled={busy} onClick={() => void authorize()}>
             {busy ? t`Waiting…` : block.organizationConnectionId ? t`Reconnect` : t`Connect`}
           </Button>
@@ -247,6 +362,93 @@ export function AppConnectCard({
           </span>
         )}
       </div>
+      {status !== "connected" && devicePrompt ? (
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-muted/60 px-3 py-2">
+          <code className="font-mono text-body-lg font-medium tracking-wider text-foreground">
+            {devicePrompt.userCode}
+          </code>
+          <div className="flex items-center gap-2">
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={() => copyCode(devicePrompt.userCode)}
+            >
+              {copiedCode ? t`Copied` : t`Copy`}
+            </Button>
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={() =>
+                window.open(devicePrompt.verificationUri, "_blank", "noopener,noreferrer")
+              }
+            >
+              <Trans>Open</Trans>
+            </Button>
+          </div>
+        </div>
+      ) : null}
+      {status !== "connected" && oauthSetupServer && canAuthorize ? (
+        <Suspense fallback={null}>
+          <LazyMcpOAuthClientSetup
+            server={oauthSetupServer}
+            onSaved={finishConnect}
+            onCancel={() => setOauthSetupServer(null)}
+          />
+        </Suspense>
+      ) : null}
+      {status !== "connected" && needsForm && !oauthSetupServer && canAuthorize ? (
+        <form
+          className="mt-3 space-y-2.5"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void authorize();
+          }}
+        >
+          {needsUrl ? (
+            <Input
+              type="url"
+              aria-label={t`Server URL`}
+              placeholder={preset?.urlPlaceholder ?? "https://example.com/mcp"}
+              value={endpointUrl}
+              onChange={(event) => setEndpointUrl(event.target.value)}
+              disabled={busy}
+            />
+          ) : null}
+          {needsToken ? (
+            <Input
+              type="password"
+              autoComplete="new-password"
+              aria-label={preset?.credentialHelpUrl ? t`Personal access token` : t`Bearer token`}
+              placeholder={preset?.credentialHelpUrl ? t`Personal access token` : t`Bearer token`}
+              value={token}
+              onChange={(event) => setToken(event.target.value)}
+              disabled={busy}
+            />
+          ) : null}
+          {preset?.connectHint ? (
+            <p className="text-body-sm text-muted-foreground">{preset.connectHint}</p>
+          ) : null}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            {needsToken && preset?.credentialHelpUrl ? (
+              <a
+                href={preset.credentialHelpUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="text-body-sm text-muted-foreground underline underline-offset-2 hover:text-foreground"
+              >
+                <Trans>Create a personal access token</Trans>
+              </a>
+            ) : (
+              <span />
+            )}
+            <Button type="submit" disabled={busy || !canSubmit}>
+              {busy ? t`Connecting…` : t`Connect`}
+            </Button>
+          </div>
+        </form>
+      ) : null}
       {error ? <p className="mt-2 text-label text-destructive">{error}</p> : null}
     </BuiCard>
   );
@@ -276,23 +478,11 @@ function ChartCanvas({
     // Plot loads lazily so threads without charts never pay for the library.
     void (async () => {
       try {
-        const { buildPlotParts } = await importChunk(() => import("@rakazo/core/plot"));
+        const { buildPlotParts, interactivePlotSpec } = await importChunk(
+          () => import("@rakazo/core/plot"),
+        );
         if (cancelled || !ref.current) return;
-        // Hover inspection by default: give the first mark a tooltip unless
-        // the spec already asks for one somewhere.
-        const marks = Array.isArray((spec as { marks?: unknown[] }).marks)
-          ? ((spec as { marks: { options?: Record<string, unknown> }[] }).marks ?? [])
-          : [];
-        const hasTip = marks.some((mark) => mark.options && "tip" in mark.options);
-        const liveSpec = hasTip
-          ? spec
-          : {
-              ...spec,
-              marks: marks.map((mark, index) =>
-                index === 0 ? { ...mark, options: { ...(mark.options ?? {}), tip: true } } : mark,
-              ),
-            };
-        const parts = buildPlotParts(liveSpec as never, data, document, { width, height });
+        const parts = buildPlotParts(interactivePlotSpec(spec), data, document, { width, height });
         setMeta({ title: parts.title, swatches: parts.swatches });
         setError(null);
         ref.current.replaceChildren(parts.plotted);
@@ -540,10 +730,15 @@ export function ArtifactImage({
   target,
   artifactId,
   name,
+  threadId,
+  messageId,
 }: {
   target: ArtifactTarget;
   artifactId: string;
   name: string;
+  /** The chat and the message the picture is shown in, where it is part of one. */
+  threadId?: string;
+  messageId?: string;
 }) {
   const [open, setOpen] = useState(false);
   const container = useRef<HTMLDivElement>(null);
@@ -556,8 +751,9 @@ export function ArtifactImage({
       {src ? (
         <button
           type="button"
+          data-message-attachment
           onClick={() => {
-            if (openImage) openImage({ artifactId, name, target });
+            if (openImage) openImage({ artifactId, name, target, threadId, messageId });
             else setOpen(true);
           }}
           className="max-w-[240px] overflow-hidden rounded-2xl"

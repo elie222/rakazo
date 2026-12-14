@@ -11,7 +11,7 @@
 
 Rakazo は、Grok Bot のオープンソースかつセルフホスト可能な代替ツールです。
 
-メモリ、ルーティン、アプリ、コンピューターを持つ常駐型の AI チームメイト。自分のマシンで、自分のモデルを使って動かせます。
+AI ボットごとに仕事を任せましょう。それぞれがメモリ、ルーティン、アプリ、コンピューターを持ちます。自分のマシンで、好きなモデルを使って動かせます。
 
 [Web](https://app.rakazo.com)、[デスクトップ](https://rakazo.com/download/)、[iPhone](https://apps.apple.com/app/rakazo/id6801531099)、
 [Android](https://play.google.com/store/apps/details?id=com.rakazo.app) で利用できます。
@@ -128,6 +128,12 @@ bash install-images.sh
 
 ## サーバーで動かす
 
+ワンクリックでデプロイするには、次のサービスを使えます。
+
+- [DigitalOcean にデプロイ](https://marketplace.digitalocean.com/apps/rakazo?refcode=de7fd0239eb7&action=deploy)（紹介リンク）
+- [Railway にデプロイ](https://railway.com/new/template/rakazo-template)（[セットアップガイド](./infra/railway/README.md)）
+- [Render にデプロイ](https://render.com/deploy?repo=https://github.com/elie222/rakazo)（[セットアップガイド](./infra/render/README.md)）
+
 バックエンドをサーバーで動かすと、ボットは常に稼働し続けます。VPS でも同じインストーラーを使い、
 デスクトップアプリ、モバイルアプリ、またはブラウザーから接続します。
 
@@ -141,11 +147,9 @@ bash install-images.sh
 [docs/self-host-production.md](./docs/self-host-production.md#public-single-vm-deployment) で説明しています。デスクトップアプリでは
 **Existing instance**（既存のインスタンス）を選び、`https://` のアドレスを入力します。
 
-または [Railway にデプロイ](https://railway.com/new/template/rakazo-template)することもできます。[Railway セットアップガイド](./infra/railway/README.md)を参照してください。
-
 ## ローカル開発（ソースから実行）
 
-Node.js 24.x 系の 24.15.0 以降、または Node.js 26 以降と、
+Node.js 24.x 系の 24.24.0 以降、または Node.js 26.15.0 以降と、
 pnpm 12、Docker が必要です。Node.js 25.x はサポートしていません。
 
 ```bash

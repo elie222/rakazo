@@ -5,12 +5,15 @@ export const JA_MESSAGES: Record<string, string> = {
   "Revoke Local Computer Access": "ローカルコンピュータへのアクセスを取り消す",
   "Change Rakazo Server…": "Rakazoサーバを変更…",
   "Switch Server": "サーバを切り替え",
+  "Open Server in New Window": "サーバーを新しいウィンドウで開く",
   "Add Server…": "サーバを追加…",
   "Hide {name}": "{name}を非表示",
   "Hide Others": "ほかを非表示",
   "Show All": "すべてを表示",
   "Quick Ask": "すぐに質問",
   "Open Rakazo": "Rakazoを開く",
+  "Recent Bots": "最近のボット",
+  "{name}, unread": "{name}、未読",
   "1 unread chat": "未読のチャットが1件",
   "{count} unread chats": "未読のチャットが{count}件",
   "Quit {name}": "{name}を終了",
@@ -70,12 +73,15 @@ export const JA_MESSAGES: Record<string, string> = {
   "Could not reach the update server.": "アップデートサーバに接続できませんでした。",
   "Allow local computer access?": "ローカルコンピュータへのアクセスを許可しますか？",
   "Allow bots to use this computer?": "ボットにこのコンピュータの使用を許可しますか？",
+  "Let a bot browse through this computer?":
+    "ボットがこのコンピュータを経由してウェブを閲覧することを許可しますか？",
+  "Approved sites": "許可済みのサイト",
   Cancel: "キャンセル",
   Allow: "許可",
   "Bots on {host} can run commands, read and change files, and launch apps with your account’s permissions. You can revoke access in Settings.":
     "{host}のボットは、あなたのアカウントの権限でコマンドを実行し、ファイルを読み書きし、アプリを起動できます。アクセスは設定で取り消せます。",
-  "Bots on this local instance can run commands, read and change files, and launch apps with your account’s permissions. You can revoke access from the app menu.":
-    "このローカルインスタンスのボットは、あなたのアカウントの権限でコマンドを実行し、ファイルを読み書きし、アプリを起動できます。アクセスはアプリのメニューから取り消せます。",
+  "Bots on this local instance can run commands, read and change files, and launch apps with your account’s permissions. You can turn it off in Settings.":
+    "このローカルインスタンスのボットは、あなたのアカウントの権限でコマンドを実行し、ファイルを読み書きし、アプリを起動できます。設定でオフにできます。",
   "Local computer access requires an app-managed local instance.":
     "ローカルコンピュータへのアクセスには、アプリが管理するローカルインスタンスが必要です。",
   "Local server is unavailable": "ローカルサーバを利用できません",
@@ -186,6 +192,8 @@ export const JA_MESSAGES: Record<string, string> = {
     "Rakazoのサービスが起動しませんでした。下の出力を確認してから再試行してください。",
   "The stack started but the web app did not answer. Retry, and check the output below.":
     "スタックは起動しましたが、Webアプリが応答しませんでした。再試行して、下の出力を確認してください。",
+  "Check that the desktop stack’s .env file is readable and no larger than 4 MiB, then retry.":
+    "デスクトップアプリのローカルスタックの .env ファイルが読み取り可能で、サイズが 4 MiB 以下であることを確認してから、再試行してください。",
   "Could not prepare the local stack. Retry.":
     "ローカルスタックを準備できませんでした。再試行してください。",
   "Could not stop the local stack. Check that Docker is running, then try again.":

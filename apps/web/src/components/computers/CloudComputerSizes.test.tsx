@@ -11,15 +11,13 @@ import { spaceQueries } from "../../lib/query/query";
 import { CloudComputerSizes, ComputerSizeRow, useCloudComputers } from "./CloudComputerSizes";
 
 const cloudComputers = vi.hoisted(() => ({ size: { get: vi.fn(), set: vi.fn() } }));
-vi.mock("@lingui/react/macro", async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
-  Trans: ({ children }: { children: ReactNode }) => children,
-}));
 vi.mock("../../lib/query/rpc", () => {
   const rpc = { cloudComputers };
   return { rpc, rpcForSpace: () => rpc, createSpaceRpc: () => rpc, selectedSpaceId: () => null };
 });
+const toastError = vi.hoisted(() => vi.fn());
 vi.mock("@rakazo/ui-web", () => ({
+  toast: { error: toastError },
   Button: ({
     size: _size,
     variant: _variant,
@@ -125,19 +123,19 @@ it("keeps a confirmed size when the setting cannot refresh", async () => {
   expect(select("account")?.value).toBe("large");
   expect(client.getQueryData(key("account"))?.savedSize).toBe("large");
   expect(host.querySelector('[role="status"]')?.textContent).toBe("Applies on next start.");
-  expect(host.querySelector('[role="alert"]')).toBeNull();
+  expect(toastError).not.toHaveBeenCalled();
 });
 
 it("leaves the previous size and shows the error when the save fails", async () => {
   cloudComputers.size.get.mockResolvedValue(account);
-  cloudComputers.size.set.mockRejectedValue(new Error("save failed"));
+  cloudComputers.size.set.mockRejectedValue({ code: "INTERNAL_SERVER_ERROR" });
   await render();
   await choose("large");
 
   expect(cloudComputers.size.get).toHaveBeenCalledOnce();
   expect(select("account")?.value).toBe("standard");
   expect(client.getQueryData(key("account"))).toEqual(account);
-  expect(host.querySelector('[role="alert"]')?.textContent).toBe("Could not change computer size");
+  expect(toastError).toHaveBeenCalledWith("Could not change computer size");
   expect(host.querySelector('[role="status"]')).toBeNull();
 });
 

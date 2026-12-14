@@ -25,6 +25,7 @@ describe("a run whose sender has left the space", () => {
       leaseFence: 0,
     };
     const tx = {
+      $queryRaw: vi.fn(async () => []),
       run: {
         findUnique: vi.fn(async () => run),
         findMany: vi.fn(async () => [run]),

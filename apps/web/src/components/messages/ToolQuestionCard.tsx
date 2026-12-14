@@ -14,12 +14,13 @@ import {
   Input,
   OptionSelect,
 } from "@rakazo/ui-web";
-import { Check } from "lucide-react";
 import { useId, useState } from "react";
 import type { ArtifactTarget } from "../../lib/pages/artifact-open";
 import { useSave } from "../../lib/query/query";
 import { errorText } from "../../lib/query/user-error";
-import { BuiCard } from "../ai/primitives";
+import { Notice } from "../Notice";
+import { ChatCard, ChatCardActions, ChatCardHeader } from "./ChatCard";
+import { ChatCardStatus } from "./ChatCardStatus";
 
 type ToolQuestionBlock = Extract<ThreadMessage["blocks"][number], { kind: "tool_question" }>;
 
@@ -130,8 +131,8 @@ export function ToolQuestionCard({
   const status = toolQuestionShownStatus(block.status, sent);
   const open = status === "pending" && canAnswer;
   return (
-    <BuiCard data-testid="tool-question-card" className="w-full min-w-0 max-w-xl px-5 py-4">
-      <div className="text-body-sm text-muted-foreground">{question.source}</div>
+    <ChatCard data-testid="tool-question-card">
+      <ChatCardHeader label={question.source} className="font-normal" />
       <p className="mt-1 whitespace-pre-wrap break-words text-body-lg leading-[1.5] text-foreground">
         {question.message}
       </p>
@@ -152,7 +153,7 @@ export function ToolQuestionCard({
               onChange={(value) => setValues((now) => ({ ...now, [field.name]: value }))}
             />
           ))}
-          <div className="flex flex-wrap gap-2">
+          <ChatCardActions className="mt-0">
             <Button type="submit" disabled={answer.pending}>
               <Trans>Accept</Trans>
             </Button>
@@ -164,20 +165,17 @@ export function ToolQuestionCard({
             >
               <Trans>Decline</Trans>
             </Button>
-          </div>
+          </ChatCardActions>
           {answer.error ? (
-            <p className="text-body-sm text-destructive">
-              {errorText(answer.error, t`Could not submit this answer`)}
-            </p>
+            <Notice tone="error">{errorText(answer.error, t`Could not submit this answer`)}</Notice>
           ) : null}
         </form>
       ) : status === "pending" ? null : (
-        <div className="mt-3.5 flex items-center gap-1.5 text-body font-medium text-muted-foreground">
-          {status === "accepted" ? <Check aria-hidden className="size-4" /> : null}
+        <ChatCardStatus checked={status === "accepted"}>
           {status === "accepted" ? t`Sent` : status === "declined" ? t`Declined` : t`Expired`}
-        </div>
+        </ChatCardStatus>
       )}
-    </BuiCard>
+    </ChatCard>
   );
 }
 

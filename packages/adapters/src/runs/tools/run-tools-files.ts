@@ -1,9 +1,21 @@
 import path from "node:path";
-import type { ComputerFile } from "@rakazo/adapter-kit";
-import { SandboxFileTooLargeError, SecretStoreUnavailableError } from "@rakazo/adapter-kit";
-import type { MessageBlock } from "@rakazo/contracts";
-import { ATTACHMENT_MAX_BYTES, ProductItemSchema, ProductsInputSchema } from "@rakazo/contracts";
+import type { ComputerFile, MediaSourceImage } from "@rakazo/adapter-kit";
 import {
+  isSandboxProviderOutage,
+  SandboxFileTooLargeError,
+  SandboxProviderAccountError,
+  SecretStoreUnavailableError,
+} from "@rakazo/adapter-kit";
+import type { MessageBlock } from "@rakazo/contracts";
+import {
+  ATTACHMENT_MAX_BYTES,
+  isAttachmentImageMimeType,
+  ProductItemSchema,
+  ProductsInputSchema,
+} from "@rakazo/contracts";
+import {
+  attachmentComputerPath,
+  BACKGROUND_HELPER_TRIGGER,
   cloudAgentHttpsUrl,
   containsSecret,
   flatProductText,
@@ -17,17 +29,33 @@ import {
 } from "@rakazo/core";
 import { messageReplyPreview } from "@rakazo/core/message-quote";
 import type { Artifact, Prisma } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+import { loadRunSourceAttachmentMessages, storedMessageBlocks } from "@rakazo/db";
+import { bestEffort, getLogger } from "@rakazo/logging";
 import { z } from "zod";
-import { resolveBotWorkspacePath } from "../../computers/screens/computer-support.js";
+import {
+  resolveDuplicateEffectGate,
+  uncertainEffectResult,
+} from "../../approvals/approval-effect.js";
+import {
+  outsideWorkspaceHome,
+  resolveBotWorkspacePath,
+  teamBotWorkspaceDirectory,
+} from "../../computers/screens/computer-support.js";
+import { MAX_INPUT_PIXELS } from "../../media/image-markup.js";
+import { GENERATED_IMAGE_MIME_TYPES } from "../../media/media-generation-provider.js";
 import {
   generateMediaFromTool,
+  IMAGE_EDITS_UNAVAILABLE,
   MEDIA_JOB_KIND,
   MEDIA_UNAVAILABLE,
   VIDEO_JOB_UNAVAILABLE,
 } from "../../media/media-generation-tools.js";
 import type { MediaSource, ResolvedMediaSource } from "../../media/media-sources.js";
-import { mediaVideoProviderForSource, readMediaJobSource } from "../../media/media-sources.js";
+import {
+  mediaRecipientDeclined,
+  mediaVideoProviderForSource,
+  readMediaJobSource,
+} from "../../media/media-sources.js";
 import { hostedMediaPrice } from "../../media/media-usage.js";
 import { mediaDelivery, scheduleMediaPoll } from "../../media/media-video-poll.js";
 import { attachWorkspaceFileToThread } from "../../storage/thread-artifacts.js";
@@ -38,17 +66,23 @@ import {
   renderPlotFromTool,
 } from "../../tools/workspace-file-tools.js";
 import type { RunContext } from "../assembly/run-context.js";
+import { conversationGroupId } from "../assembly/run-context.js";
 import {
   persistMessageInTransaction,
   publishMessage,
   runLeaseFor,
 } from "../assembly/run-messages.js";
 import { textContentArg } from "../turn/tool-text.js";
-import { readStoppedRunFile } from "./run-stopped-file.js";
+import { listStoppedRunFiles, readStoppedRunFile } from "./run-stopped-file.js";
 import type { ToolCall, ToolHandlers } from "./run-tool-gate.js";
-import { recordComputerAction } from "./run-tools-computer.js";
+import { captureBotScreen, recordComputerAction } from "./run-tools-computer.js";
+import { attachFileNotFoundError, attachFileOutsideHomeError } from "./run-tools-files.prompt.js";
+import { chatOrComputerFile } from "./run-tools-page-images.js";
 
 export type AttachmentBlock = Extract<MessageBlock, { kind: "image" | "file" }>;
+
+/** Rolls back the attachment when another attempt took ownership of its result. */
+class AttachmentEffectChangedError extends Error {}
 
 function runWorkspace(ctx: RunContext, call: ToolCall): RunWorkspace {
   return {
@@ -58,6 +92,7 @@ function runWorkspace(ctx: RunContext, call: ToolCall): RunWorkspace {
     markDirty: () => ctx.computer.checkpoint.markDirty(),
     context: ctx.context,
     runSecrets: ctx.secrets,
+    groupId: conversationGroupId(ctx) ?? undefined,
   };
 }
 
@@ -112,8 +147,193 @@ function settledArtifactId(result: unknown): string | undefined {
   return typeof result.artifactId === "string" ? result.artifactId : undefined;
 }
 
+/** The pictures a message offers its bot, leaving out any its sender kept out of model turns. */
+function modelPictureIds(blocks: MessageBlock[]): string[] {
+  return blocks.flatMap((block) =>
+    block.kind === "image" && !block.skipModel ? [block.artifactId] : [],
+  );
+}
+
+/** A picture to change and up to three that show the change are enough for any edit. */
+const SOURCE_IMAGES_MAX = 4;
+/** The most bytes of pictures, as they are sent, held in worker memory for one edit call. */
+const SOURCE_IMAGES_MAX_BYTES = 20 * 1024 * 1024;
+const PICTURES_TOO_LARGE = `The attached pictures are too large to edit: together they are over ${SOURCE_IMAGES_MAX_BYTES / (1024 * 1024)} MB.`;
+
+/**
+ * The pictures of the newest message this run took in with any (its source, a reply to its
+ * question or one sent while it worked, or what a helper was started with), in the order they
+ * were attached.
+ */
+async function attachedPictureIds(ctx: RunContext): Promise<unknown[]> {
+  const { deps, run, thread } = ctx;
+  const messages = await loadRunSourceAttachmentMessages(deps.prisma, {
+    threadId: thread.id,
+    runId: run.id,
+    sourceMessageId: run.sourceMessageId,
+  });
+  // A helper's source is a card in its parent's chat; its pictures came on a message of its own.
+  const started =
+    run.trigger === BACKGROUND_HELPER_TRIGGER
+      ? await deps.prisma.message.findMany({
+          where: { threadId: thread.id, role: "user", runId: run.id },
+          select: { id: true, blocks: true },
+          orderBy: { seq: "asc" },
+        })
+      : [];
+  const ids = [...started, ...messages]
+    .map((message) => modelPictureIds(storedMessageBlocks(message)))
+    .findLast((attached) => attached.length);
+  return (ids ?? []).slice(0, SOURCE_IMAGES_MAX);
+}
+
+type StoredPicture = { bytes: Uint8Array; mimeType: string };
+
+/**
+ * Reads each picture in order, skipping one a read leaves out, and makes it editable within the
+ * bytes one edit may hold; a read is given the bytes held so far.
+ */
+async function editableImages(
+  reads: ((held: number) => Promise<StoredPicture | undefined>)[],
+): Promise<MediaSourceImage[]> {
+  const images: MediaSourceImage[] = [];
+  let totalBytes = 0;
+  for (const read of reads) {
+    if (images.length === SOURCE_IMAGES_MAX) break;
+    const picture = await read(totalBytes);
+    if (!picture) continue;
+    if (totalBytes + picture.bytes.byteLength > SOURCE_IMAGES_MAX_BYTES)
+      throw new UnreadablePictureError({}, PICTURES_TOO_LARGE);
+    // Converting or turning a picture can make it larger, and it is that one that is held and sent.
+    const image = await editableImage(picture.bytes, picture.mimeType);
+    totalBytes += image.bytes.byteLength;
+    if (totalBytes > SOURCE_IMAGES_MAX_BYTES)
+      throw new UnreadablePictureError({}, PICTURES_TOO_LARGE);
+    images.push(image);
+  }
+  return images;
+}
+
+/** The pictures of the newest message with any, as sent; the bytes are read only here. */
+export async function attachedSourceImages(
+  ctx: RunContext,
+  pictureIds?: unknown[],
+): Promise<MediaSourceImage[]> {
+  const { deps, run, context } = ctx;
+  const artifacts = deps.artifacts;
+  if (!artifacts) return [];
+  const ids = pictureIds ?? (await attachedPictureIds(ctx));
+  return editableImages(
+    ids.map((id) => async (held) => {
+      // A stored block's fields are unchecked, and a filter on an undefined id matches any file.
+      const row =
+        typeof id === "string"
+          ? await deps.prisma.artifact.findFirst({
+              where: { id, spaceId: run.spaceId },
+              select: { mimeType: true, storageKey: true, size: true },
+            })
+          : null;
+      // The first picture is the one to change, so a missing one must not leave a later one in its place.
+      if (!row) throw new UnreadablePictureError({});
+      if (!isAttachmentImageMimeType(row.mimeType)) return undefined;
+      if (typeof row.size === "number" && held + row.size > SOURCE_IMAGES_MAX_BYTES)
+        throw new UnreadablePictureError({}, PICTURES_TOO_LARGE);
+      const bytes = await artifacts.get(row.storageKey, context).catch((cause: unknown) => {
+        throw new UnreadablePictureError({ cause });
+      });
+      return { bytes, mimeType: row.mimeType };
+    }),
+  );
+}
+
+/** The pictures the bot named: chat files it may see, or files on its computer. */
+function namedSourceImages(
+  ctx: RunContext,
+  call: ToolCall,
+  sources: string[],
+): Promise<MediaSourceImage[]> {
+  return editableImages(
+    sources.map((source, index) => async () => {
+      const file = await chatOrComputerFile(ctx, call, source);
+      if (typeof file === "string")
+        throw new UnreadablePictureError({}, `Picture ${index + 1}: ${file}.`);
+      if (!file.mimeType || !isAttachmentImageMimeType(file.mimeType))
+        throw new UnreadablePictureError({}, `Picture ${index + 1} is not a picture.`);
+      return { bytes: file.bytes, mimeType: file.mimeType };
+    }),
+  );
+}
+
+/** The images input: undefined when none are named, or a string saying what is wrong with it. */
+function namedPictures(value: unknown): string[] | string | undefined {
+  if (value === undefined || (Array.isArray(value) && value.length === 0)) return undefined;
+  if (!Array.isArray(value) || !value.every((item) => typeof item === "string" && item.trim()))
+    return "images must be a list of chat file artifactIds or computer paths.";
+  if (value.length > SOURCE_IMAGES_MAX)
+    return `At most ${SOURCE_IMAGES_MAX} pictures can be edited at once.`;
+  return value.map((item: string) => item.trim());
+}
+
+/**
+ * Image models edit PNG, JPEG and WebP, turned upright as the marked copy is; a GIF goes as its
+ * first frame in PNG.
+ */
+async function editableImage(bytes: Uint8Array, mimeType: string): Promise<MediaSourceImage> {
+  // sharp is a native addon; load it only when a picture needs reading or converting.
+  const { default: sharp } = await import("sharp");
+  const input = { limitInputPixels: MAX_INPUT_PIXELS };
+  try {
+    if (!GENERATED_IMAGE_MIME_TYPES.has(mimeType))
+      return {
+        bytes: await sharp(bytes, { ...input, animated: false })
+          .png()
+          .toBuffer(),
+        mimeType: "image/png",
+      };
+    const { orientation = 1 } = await sharp(bytes, input).metadata();
+    return orientation === 1
+      ? { bytes, mimeType }
+      : { bytes: await sharp(bytes, input).rotate().toBuffer(), mimeType };
+  } catch (error) {
+    throw new UnreadablePictureError({ cause: error });
+  }
+}
+
+/** Attached pictures an edit cannot take, so the bot is told why rather than the tool failing. */
+class UnreadablePictureError extends Error {
+  constructor(options: ErrorOptions, message = "An attached picture could not be read.") {
+    super(message, options);
+  }
+}
+
 /** Generate an image or video, or with recoverOnly, only resume a job an earlier attempt started. */
 export async function callMediaTool(ctx: RunContext, call: ToolCall, recoverOnly = false) {
+  const result = await mediaToolResult(ctx, call, recoverOnly);
+  return result && "artifactId" in result && result.artifactId
+    ? { ...result, ...(await generatedFilePath(ctx, result.artifactId)) }
+    : result;
+}
+
+/**
+ * Queues a finished generation for the bot's computer, as history tools queue the files they list:
+ * it is copied before the next computer tool, so making it never starts a computer. A copy that
+ * fails is logged and skipped; the file is in chat either way.
+ */
+async function generatedFilePath(ctx: RunContext, artifactId: string): Promise<{ path?: string }> {
+  if (!ctx.computer.available) return {};
+  const row = await bestEffort(
+    "generated media lookup for the computer",
+    ctx.deps.prisma.artifact.findFirst({
+      where: { id: artifactId, spaceId: ctx.run.spaceId },
+      select: { name: true, mimeType: true, size: true },
+    }),
+  );
+  if (!row) return {};
+  ctx.computer.copyEarlierFiles([{ kind: "file", artifactId, ...row }]);
+  return { path: attachmentComputerPath(artifactId, row.mimeType) };
+}
+
+async function mediaToolResult(ctx: RunContext, call: ToolCall, recoverOnly: boolean) {
   const { deps, run, thread, context } = ctx;
   const { name, args, executionId, applied } = call;
   if (
@@ -140,11 +360,39 @@ export async function callMediaTool(ctx: RunContext, call: ToolCall, recoverOnly
   }
   if (!source) return { error: MEDIA_UNAVAILABLE };
   const mediaGeneration = source.provider;
+  // A recovery submits nothing, so it reads no pictures.
+  let images: MediaSourceImage[] | undefined;
+  const named = name === "generate_image" && !recoverOnly ? namedPictures(args.images) : undefined;
+  if (typeof named === "string") return { error: named };
+  if (name === "generate_image" && (named || args.use_attached_images === true) && !recoverOnly) {
+    if (!mediaGeneration.capabilities.imageEdits) return { error: IMAGE_EDITS_UNAVAILABLE };
+    // Admission comes first: no picture is read for a service declined or a balance that cannot pay.
+    if (await mediaRecipientDeclined(deps.prisma, run, source.record, mediaGeneration.id))
+      return { error: MEDIA_UNAVAILABLE };
+    const pictureIds = named ?? (await attachedPictureIds(ctx));
+    if (!pictureIds.length) return { error: "No picture is attached to this message." };
+    const admitted = await hostedMediaPrice(deps.prisma, source, run.spaceId)?.(
+      "image",
+      undefined,
+      pictureIds.length,
+    );
+    if (admitted && "error" in admitted) return { error: admitted.error };
+    try {
+      images = named
+        ? await namedSourceImages(ctx, call, named)
+        : await attachedSourceImages(ctx, pictureIds);
+    } catch (error) {
+      if (error instanceof UnreadablePictureError) return { error: error.message };
+      throw error;
+    }
+    if (!images.length) return { error: "No picture is attached to this message." };
+  }
   const result = await generateMediaFromTool({
     name,
     args,
     executionId: applied?.effect.id ?? executionId,
     recoverOnly,
+    images,
     provider: mediaGeneration,
     source: source.record,
     prisma: deps.prisma,
@@ -205,7 +453,9 @@ export const fileTools: ToolHandlers = {
     const { deps } = ctx;
     const { args } = call;
     const workspace = runWorkspace(ctx, call);
-    return listFilesFromTool(deps.sandbox, workspace, args);
+    return listFilesFromTool(deps.sandbox, workspace, args, (path) =>
+      listStoppedRunFiles(ctx, path),
+    );
   },
   async read_file(ctx, call) {
     const { deps } = ctx;
@@ -273,7 +523,7 @@ export const fileTools: ToolHandlers = {
     const safeNumber = (value: number | undefined) =>
       value === undefined || containsSecret(value, secrets) ? undefined : value;
     const items = parsed.data.items.map(
-      ({ title, price, badge, store, href, images, rating, reviews }) => ({
+      ({ title, price, badge, store, href, images, rating, reviews, inStock, variant }) => ({
         title: clean(title),
         price: clean(price),
         badge: clean(badge),
@@ -282,6 +532,8 @@ export const fileTools: ToolHandlers = {
         images: [...new Set(images.flatMap((image) => safeUrl(image) ?? []))],
         rating: safeNumber(rating),
         reviews: safeNumber(reviews),
+        inStock,
+        variant: clean(variant),
       }),
     );
     // Drop any item cleaning left unusable (no photo, or a field the item schema no longer accepts),
@@ -315,14 +567,34 @@ export const fileTools: ToolHandlers = {
   },
   async attach_file(ctx, call) {
     const { deps, run, bot } = ctx;
-    const filePath = String(call.args.path ?? "");
+    const screenshot = call.args.screenshot === true;
+    let filePath = String(call.args.path ?? "");
+    const pathResult = screenshot ? {} : { path: filePath };
     const fail = async (error: string) => {
       await recordComputerAction(ctx, call, "attach_file", filePath, { error });
-      return call.finish({ error, path: filePath });
+      return call.finish({ error: redactSecrets(error, ctx.secrets), ...pathResult });
     };
-    const read = await readWorkspaceFile(ctx, call, filePath);
-    if ("error" in read) return fail(read.error);
+    let shown: ReturnType<typeof attachedText> = {};
+    const result = (artifactId: string) => ({ ok: true, artifactId, ...pathResult, ...shown });
     try {
+      let bytes: Uint8Array;
+      if (screenshot) {
+        filePath = "screenshot";
+        const observation = await captureBotScreen(ctx, call.name);
+        if ("error" in observation) return fail(observation.error);
+        const extension = observation.mimeType === "image/jpeg" ? "jpg" : "png";
+        filePath = `screenshot-${new Date().toISOString().replaceAll(":", "-")}.${extension}`;
+        bytes = observation.image;
+      } else {
+        const read = await readWorkspaceFile(ctx, call, filePath);
+        if ("error" in read) {
+          return fail(
+            read.error === FILE_NOT_READABLE ? attachableHomeError(ctx, filePath) : read.error,
+          );
+        }
+        bytes = read.bytes;
+        shown = attachedText(filePath, bytes, ctx.secrets);
+      }
       // Background runs post no message (publishMessage drops attachment blocks).
       const background = isBackgroundRunTrigger(run.trigger);
       const lease = runLeaseFor(deps, run.id);
@@ -331,15 +603,14 @@ export const fileTools: ToolHandlers = {
         ctx,
         call,
         filePath,
-        read.bytes,
+        bytes,
         { botId: bot.id, groupId: await artifactGroupId(ctx) },
         {
           name: typeof call.args.name === "string" ? call.args.name : undefined,
           description:
             typeof call.args.description === "string" ? call.args.description : undefined,
         },
-        // The message commits with the artifact row, so a post that fails leaves no artifact
-        // the user was never shown.
+        // Commit the artifact, message and tool result together so a retry cannot post twice.
         background
           ? undefined
           : async (tx, artifact) => {
@@ -353,6 +624,9 @@ export const fileTools: ToolHandlers = {
                 false,
                 lease,
               );
+              if (call.applied && !(await call.persistEffectResult(result(artifact.id), tx))) {
+                throw new AttachmentEffectChangedError();
+              }
             },
       );
       if (committed)
@@ -360,20 +634,57 @@ export const fileTools: ToolHandlers = {
           .notify(run.threadId, committed.eventSeq, committed.firstResponseRunId)
           .catch((error) => getLogger().error("thread message realtime notification", error));
       await recordComputerAction(ctx, call, "attach_file", filePath);
-      return call.finish({ ok: true, artifactId: saved.artifactId, path: filePath });
+      return background ? call.finish(result(saved.artifactId)) : result(saved.artifactId);
     } catch (error) {
+      ctx.context.signal.throwIfAborted();
+      if (error instanceof AttachmentEffectChangedError && call.applied) {
+        const effect = await deps.prisma.externalEffect.findUnique({
+          where: { id: call.applied.effect.id },
+          select: { status: true, result: true },
+        });
+        const settled = effect && resolveDuplicateEffectGate(effect, call.name);
+        return settled?.action === "return"
+          ? settled.result
+          : uncertainEffectResult(call.name, call.args);
+      }
       return fail(error instanceof Error ? error.message : "could not attach file");
     }
   },
 };
 
 /** Read a file from this bot's computer that can become an attachment, without saving it. */
+const ATTACHED_TEXT_SHOWN_CHARS = 1_000;
+
+/** What a text file holds, so the bot has seen what it sent instead of guessing from its size. */
+function attachedText(
+  filePath: string,
+  bytes: Uint8Array,
+  secrets: readonly string[],
+): { content?: string; contentStart?: string } {
+  const mimeType = inferAttachmentMimeType(filePath);
+  if (!mimeType?.startsWith("text/") && mimeType !== "application/json") return {};
+  let text: string;
+  try {
+    text = redactSecrets(new TextDecoder("utf-8", { fatal: true }).decode(bytes), secrets);
+  } catch {
+    return {};
+  }
+  return text.length <= ATTACHED_TEXT_SHOWN_CHARS
+    ? { content: text }
+    : { contentStart: text.slice(0, ATTACHED_TEXT_SHOWN_CHARS) };
+}
+
+export const FILE_NOT_READABLE = "file not found or unreadable";
+export const FILE_TOO_LARGE = "file is too large to attach";
+const COMPUTER_UNREACHABLE = "the computer could not be reached to read the file; try again later";
+
 export async function readWorkspaceFile(
   ctx: RunContext,
   call: ToolCall,
   filePath: string,
 ): Promise<{ error: string } | { bytes: Uint8Array }> {
   const { deps, bot, context } = ctx;
+  if (ctx.computer.available === false) return { error: "no computer is configured for this bot" };
   if (!deps.artifacts) return { error: "artifact storage unavailable" };
   let bytes: Uint8Array;
   try {
@@ -383,8 +694,12 @@ export async function readWorkspaceFile(
       context,
       { maxBytes: deps.maxUploadSizeBytes ?? ATTACHMENT_MAX_BYTES },
     );
-  } catch {
-    return { error: "file not found or unreadable" };
+  } catch (error) {
+    if (isSandboxProviderOutage(error) || error instanceof SandboxProviderAccountError) {
+      return { error: COMPUTER_UNREACHABLE };
+    }
+    if (error instanceof SandboxFileTooLargeError) return { error: FILE_TOO_LARGE };
+    return { error: FILE_NOT_READABLE };
   }
   if (!inferAttachmentMimeType(filePath)) return { error: "unsupported attachment type" };
   return { bytes };
@@ -396,6 +711,9 @@ const CONNECTOR_FILE_MAX_BYTES = 50 * 1024 * 1024;
 export function connectorFileReader(ctx: RunContext, call: ToolCall) {
   return async (filePath: string): Promise<ComputerFile> => {
     const { deps, bot, context } = ctx;
+    if (ctx.computer.available === false) {
+      throw new Error("no computer is configured for this bot");
+    }
     const computer = await ctx.computer.get("tool", call.name);
     let content: Uint8Array;
     try {
@@ -451,5 +769,15 @@ export async function saveWorkspaceFile(
       description: meta.description,
       onAttached,
     },
+  );
+}
+
+function attachableHomeError(ctx: RunContext, filePath: string): string {
+  const shown = redactSecrets(filePath, ctx.secrets);
+  if (ctx.computer.hostEnvironment) return `${shown}: ${FILE_NOT_READABLE}`;
+  if (outsideWorkspaceHome(filePath)) return attachFileOutsideHomeError(shown);
+  return attachFileNotFoundError(
+    shown,
+    ctx.computer.mode === "team" ? teamBotWorkspaceDirectory(ctx.bot.id) : undefined,
   );
 }

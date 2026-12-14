@@ -18,12 +18,7 @@ import type {
   UnreferencedMachineRecords,
 } from "@rakazo/adapter-kit";
 import { SandboxFileTooLargeError, SandboxUnavailableError } from "@rakazo/adapter-kit";
-import {
-  deadlineSignal,
-  ResponseTooLargeError,
-  readErrorTextWithin,
-  readResponseWithin,
-} from "@rakazo/core";
+import { ResponseTooLargeError } from "@rakazo/core";
 import {
   browserProfilePathForScreen,
   DEFAULT_DESKTOP_ENV,
@@ -61,6 +56,13 @@ import {
   observationSnapshot,
 } from "../../../computers/screens/linux-desktop.js";
 import { shouldSkipPortableWorkspaceFile } from "../../../storage/workspace-save-policy.js";
+import {
+  MAX_CREATEOS_SUCCESS_RESPONSE_BYTES,
+  parseCreateOSFailure,
+  readCreateOSBody,
+  readCreateOSErrorBody,
+  readCreateOSJson,
+} from "./createos-response.js";
 
 const CREATEOS_WORKSPACE = "/home/desktop/rakazo-home";
 const CREATEOS_BROWSER_PROFILES = `${CREATEOS_WORKSPACE}/.browser-profiles`;
@@ -87,11 +89,6 @@ const DEFAULT_CREATEOS_BASE_URL = "https://api.sb.createos.sh";
 const CREATEOS_INGRESS_ZONE = "sb.createos.sh";
 const DEFAULT_CREATEOS_SHAPE = "s-2vcpu-2gb";
 const DEFAULT_CREATEOS_ROOTFS = "desktop:1";
-export const MAX_CREATEOS_ERROR_RESPONSE_BYTES = 8 * 1024;
-export const MAX_CREATEOS_SUCCESS_RESPONSE_BYTES = 16 * 1024 * 1024;
-const MAX_ERROR_BODY_CHARS = 2_000;
-const CREATEOS_ERROR_RESPONSE_TIMEOUT_MS = 1_000;
-const CREATEOS_SUCCESS_RESPONSE_TIMEOUT_MS = 30_000;
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 /** Statuses CreateOS moves out of on its own. */
 const TRANSITIONAL_CREATEOS_STATUSES = new Set(["creating", "pausing", "resuming", "forking"]);
@@ -634,7 +631,7 @@ print(json.dumps(out))
 `;
     const result = await this.runCommand(
       computer,
-      { argv: ["python3", "-c", script, target] },
+      { argv: ["python3", "-I", "-c", script, target] },
       context,
       boundedSandboxCommandTimeoutMs(undefined),
     );
@@ -1044,6 +1041,7 @@ print(json.dumps(out))
       {
         argv: [
           "python3",
+          "-I",
           "-c",
           CREATEOS_SCREEN_MAP_SCRIPT,
           CREATEOS_SCREEN_MAP_SENTINEL,
@@ -1210,7 +1208,7 @@ print(json.dumps(out))
     // The port probe closes its socket before Chrome binds it, so two launches can
     // pick the same port. A loser that stays up must not count as a healthy profile.
     const launchBrowser = [
-      `if python3 -c ${shellQuote(CHROME_PROFILE_RUNNING_SCRIPT)} ${profileQuoted} && python3 -c ${shellQuote(CHROME_OWNS_DEBUG_PORT_SCRIPT)} ${profileQuoted}; then`,
+      `if python3 -I -c ${shellQuote(CHROME_PROFILE_RUNNING_SCRIPT)} ${profileQuoted} && python3 -I -c ${shellQuote(CHROME_OWNS_DEBUG_PORT_SCRIPT)} ${profileQuoted}; then`,
       [
         ...chromeEnv,
         `--user-data-dir=${profileQuoted}`,
@@ -1219,7 +1217,7 @@ print(json.dumps(out))
         ">/tmp/rakazo-chrome.log 2>&1 </dev/null &",
       ].join(" "),
       "else",
-      `python3 -c ${shellQuote(CHROME_STOP_PROFILE_SCRIPT)} ${profileQuoted}`,
+      `python3 -I -c ${shellQuote(CHROME_STOP_PROFILE_SCRIPT)} ${profileQuoted}`,
       "&&",
       [
         "rm -f",
@@ -1228,14 +1226,14 @@ print(json.dumps(out))
         shellQuote(`${profile}/SingletonCookie`),
       ].join(" "),
       "&&",
-      `python3 -c ${shellQuote(CHROME_CLEAN_EXIT_SCRIPT)} ${profileQuoted}`,
+      `python3 -I -c ${shellQuote(CHROME_CLEAN_EXIT_SCRIPT)} ${profileQuoted}`,
       "&&",
       "owned=0",
       "&&",
       "attempt=0",
       "&&",
       'while [ "$attempt" -lt 2 ]; do',
-      `debug_port=$(python3 -c ${shellQuote(CHROME_DEBUG_PORT_SCRIPT)} ${profileQuoted}) || exit 1`,
+      `debug_port=$(python3 -I -c ${shellQuote(CHROME_DEBUG_PORT_SCRIPT)} ${profileQuoted}) || exit 1`,
       [
         ...chromeEnv,
         "--disable-dev-shm-usage",
@@ -1253,12 +1251,12 @@ print(json.dumps(out))
       ].join(" "),
       "probe=0",
       'while [ "$probe" -lt 8 ]; do',
-      `if python3 -c ${shellQuote(CHROME_OWNS_DEBUG_PORT_SCRIPT)} ${profileQuoted} "$debug_port"; then owned=1; break; fi`,
+      `if python3 -I -c ${shellQuote(CHROME_OWNS_DEBUG_PORT_SCRIPT)} ${profileQuoted} "$debug_port"; then owned=1; break; fi`,
       "sleep 0.25",
       "probe=$((probe + 1))",
       "done",
       'if [ "$owned" = 1 ]; then break; fi',
-      `python3 -c ${shellQuote(CHROME_STOP_PROFILE_SCRIPT)} ${profileQuoted}`,
+      `python3 -I -c ${shellQuote(CHROME_STOP_PROFILE_SCRIPT)} ${profileQuoted}`,
       "attempt=$((attempt + 1))",
       "done",
       'test "$owned" = 1',
@@ -1317,7 +1315,7 @@ raise SystemExit(1)
 `;
     const result = await this.runCommand(
       computer,
-      { argv: ["python3", "-c", script, uri, profile] },
+      { argv: ["python3", "-I", "-c", script, uri, profile] },
       context,
       3_000,
     );
@@ -1389,7 +1387,9 @@ raise SystemExit(1)
     context: AdapterContext,
     timeoutMs: number,
   ): Promise<CreateOSExecResponse> {
-    const cwd = workspaceCwd(CREATEOS_WORKSPACE, request.cwd, ["/home/desktop"]);
+    const cwd = request.outsideWorkspace
+      ? "/tmp"
+      : workspaceCwd(CREATEOS_WORKSPACE, request.cwd, ["/home/desktop"]);
     // Exec's env field only takes names declared when the sandbox was created, and command text
     // shows in `ps`, so the env travels on stdin. Loading it leaves `argv` with an empty stdin.
     const environment = shellExportScript(request.env ?? {});
@@ -1647,66 +1647,11 @@ function createosAutoPauseSeconds(): number | undefined {
   return seconds <= MAX_CREATEOS_AUTO_PAUSE_SECONDS ? seconds : undefined;
 }
 
-/**
- * CreateOS fails with a JSend envelope: `{"status":"fail","data":{...}}` for client errors,
- * where `data.code` is stable, and `{"status":"error","message":...}` for server faults.
- */
-function parseCreateOSFailure(text: string): { detail: string; code?: string } {
-  let envelope: unknown;
-  try {
-    envelope = JSON.parse(text);
-  } catch {
-    return { detail: text.trim() };
-  }
-  const { status, data, message } = (envelope ?? {}) as {
-    status?: unknown;
-    data?: unknown;
-    message?: unknown;
-  };
-  if (status === "error") return { detail: typeof message === "string" ? message : "" };
-  if (status !== "fail") return { detail: "" };
-  if (typeof data === "string") return { detail: data };
-  if (!data || typeof data !== "object") return { detail: "" };
-  const code = (data as { code?: unknown }).code;
-  return {
-    detail: Object.entries(data)
-      .map(([key, value]) => `${key}: ${typeof value === "string" ? value : JSON.stringify(value)}`)
-      .join(", "),
-    ...(typeof code === "string" && code ? { code } : {}),
-  };
-}
-
 function assertSecureCreateOSBaseUrl(baseUrl: string): void {
   const { protocol, hostname } = new URL(baseUrl);
   if (protocol === "https:") return;
   if (protocol === "http:" && LOOPBACK_HOSTS.has(hostname)) return;
   throw new Error("CreateOS base URL must use https unless it points at loopback");
-}
-
-async function readCreateOSJson<T>(response: Response, signal: AbortSignal): Promise<T> {
-  const bytes = await readCreateOSBody(response, MAX_CREATEOS_SUCCESS_RESPONSE_BYTES, signal);
-  return JSON.parse(new TextDecoder().decode(bytes)) as T;
-}
-
-function readCreateOSBody(
-  response: Response,
-  maxBytes: number,
-  signal: AbortSignal,
-): Promise<Uint8Array> {
-  return readResponseWithin(response, {
-    maxBytes,
-    tooLargeMessage: `CreateOS response exceeds ${maxBytes} bytes`,
-    signal: deadlineSignal(CREATEOS_SUCCESS_RESPONSE_TIMEOUT_MS, signal),
-  });
-}
-
-async function readCreateOSErrorBody(response: Response, signal: AbortSignal): Promise<string> {
-  const text = await readErrorTextWithin(response, {
-    maxBytes: MAX_CREATEOS_ERROR_RESPONSE_BYTES,
-    timeoutMs: CREATEOS_ERROR_RESPONSE_TIMEOUT_MS,
-    signal,
-  });
-  return text.slice(0, MAX_ERROR_BODY_CHARS);
 }
 
 /** Once request() has ruled out a stopped sandbox, a 404 means a screen or file inside it is missing. */

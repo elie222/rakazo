@@ -390,8 +390,14 @@ describe("team chat engagement judge", () => {
           thinkingLevel: "high",
         },
       });
-      expect(sink.events).toHaveLength(1);
+      expect(sink.events).toHaveLength(2);
       expect(sink.events[0]).toMatchObject({
+        message: "model.credential.read",
+        "model.record_id": "secret-fixture",
+        "model.read_purpose": "team_chat",
+        "model.read_success": true,
+      });
+      expect(sink.events[1]).toMatchObject({
         level: "error",
         message: "team chat engagement judge failed",
         error: { message: "upstream echoed [redacted] [redacted] us" },
@@ -714,6 +720,53 @@ describe("team chat engagement judge", () => {
       }
     },
   );
+
+  it("judges on the connection the bot's model is set to", async () => {
+    const run = vi.fn(async function* (_request: unknown) {
+      yield { type: "done", text: '{"act":false}' };
+    });
+    const connection = (id: string) => ({
+      id,
+      provider: "openrouter",
+      secretId: id,
+      userPreferences: [],
+    });
+    const judge = new ModelTeamChatEngagementJudge({
+      prisma: {
+        deploymentSettings: { findUnique: async () => null },
+        userModelPreference: { findFirst: async () => null },
+        userModelCredential: {
+          findFirst: async ({ where }: { where: { id?: string } }) =>
+            connection(where.id ?? "usual"),
+        },
+        secret: {
+          findFirst: async ({ where }: { where: { id: string } }) => ({
+            id: where.id,
+            ciphertext: `${where.id}-key`,
+          }),
+        },
+      } as never,
+      runtime: { run } as never,
+      secrets: { load: async (ciphertext: string) => ciphertext } as never,
+      deploymentProvider: "openrouter",
+      deploymentModel: "fixture-model",
+    });
+    await judge.decide({
+      bot: {
+        id: "bot",
+        spaceId: "space",
+        userId: "user",
+        name: "Fixture",
+        modelProvider: "openrouter",
+        modelId: "fixture-model",
+        modelCredentialId: "chosen",
+      },
+      channelId: "channel",
+      rules: "",
+      messages: [],
+    });
+    expect(run.mock.calls[0]?.[0]).toHaveProperty("model.apiKey", "chosen-key");
+  });
 
   it("blocks a hosted judge without credit access before running the model", async () => {
     const run = vi.fn(async function* () {

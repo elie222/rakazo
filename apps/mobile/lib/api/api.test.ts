@@ -8,7 +8,7 @@ vi.mock("../settings/ai-consent", () => ({
 vi.mock("react-native", () => ({ Platform: { OS: "ios" } }));
 
 import type { RpcInput } from "@rakazo/contracts";
-import { isServerUnreachable } from "@rakazo/core";
+import { isServerUnreachable, MAX_RPC_RESPONSE_BYTES } from "@rakazo/core";
 import * as SecureStore from "expo-secure-store";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { listUserDevices, removeUserDevice } from "../account/user-devices";
@@ -24,7 +24,6 @@ import {
   fetchAuthenticatedAccountJson,
   fetchMobileJson,
   isServerReachable,
-  MAX_MOBILE_RPC_RESPONSE_BYTES,
   rpc,
   selectedSpaceId,
   setCachedApiBase,
@@ -38,11 +37,6 @@ import type { MobileModelCredential } from "./mobile-types.js";
 import { saveServerHeaders } from "./server-headers";
 import { restoreSessionToken, saveSessionToken } from "./session.js";
 
-vi.mock("expo-secure-store", () => ({
-  getItemAsync: vi.fn(),
-  setItemAsync: vi.fn(),
-  deleteItemAsync: vi.fn(),
-}));
 vi.mock("../notifications/live-notifications.js", () => ({
   resumeLiveNotifications: vi.fn(async () => undefined),
   stopLiveNotifications: vi.fn(async () => undefined),
@@ -684,6 +678,46 @@ describe("mobile API requests", () => {
     expect(promptAiConsent).toHaveBeenLastCalledWith(recipient, "https://example.com/privacy");
   });
 
+  it("does not prompt or grant if a Page closes during disclosure lookup", async () => {
+    vi.mocked(promptAiConsent).mockClear();
+    const waiting = deferred<Response>();
+    const started = deferred<void>();
+    const fetchMock = vi.fn(async () => {
+      started.resolve();
+      return waiting.promise;
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const page = new AbortController();
+    const run = rpc(
+      "routines/runFromPage",
+      {
+        pageId: "page-a",
+        routineId: "restored-key",
+        version: 1,
+        revision: "a".repeat(64),
+        clientNonce: "b9e039de-ddfc-4f96-90d1-18de7b4620c8",
+      },
+      { signal: page.signal },
+    );
+    const done = expect(run).rejects.toThrow();
+    await started.promise;
+    page.abort();
+    waiting.resolve(
+      jsonResponse({
+        json: {
+          scope: "page",
+          version: "test-version",
+          recipients: [
+            { key: "provider", name: "Example AI", use: "model", detail: "", allowed: false },
+          ],
+        },
+      }),
+    );
+    await done;
+    expect(promptAiConsent).not.toHaveBeenCalled();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it("coalesces concurrent mobile consent checks before sending each request once", async () => {
     vi.mocked(promptAiConsent).mockClear();
     vi.mocked(promptAiConsent).mockResolvedValue(true);
@@ -771,7 +805,7 @@ describe("mobile API requests", () => {
       vi.fn(async () =>
         jsonResponse(
           { json: { ok: true } },
-          { headers: { "content-length": String(MAX_MOBILE_RPC_RESPONSE_BYTES + 1) } },
+          { headers: { "content-length": String(MAX_RPC_RESPONSE_BYTES + 1) } },
         ),
       ),
     );

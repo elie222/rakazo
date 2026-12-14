@@ -285,6 +285,7 @@ const routine = (id: string, name: string, partial: Partial<Routine> = {}) => ({
   githubEnabled: false,
   messageProvider: null,
   emailSenders: null,
+  eventFilters: {},
   nextRunAt: null,
   createdAt: "2026-01-01T00:00:00.000Z",
   ...partial,
@@ -422,13 +423,14 @@ describe("bot profile", () => {
     const items = menu!.menu.items;
     expect(items.map((item) => item.label)).toEqual([
       "Duplicate",
-      "Clear conversation",
+      "Export chat",
       "Archive",
-      "Delete…",
+      "Clear conversation",
+      "Delete",
     ]);
     const cleared = vi.fn();
     const stop = onConversationCleared(cleared);
-    items[1]!.onPress();
+    items[3]!.onPress();
     const [, , buttons] = alert.mock.lastCall as [
       string,
       string,
@@ -439,6 +441,19 @@ describe("bot profile", () => {
     expect(rpc).toHaveBeenCalledWith("threads/clear", { botId: "bot-fixture" });
     expect(cleared).toHaveBeenCalledWith("bot-fixture");
     stop();
+
+    rpc.mockRejectedValueOnce(new Error("This chat is too long to export"));
+    await act(async () => items[1]!.onPress());
+    await flush();
+    expect(rpc).toHaveBeenCalledWith(
+      "threads/exportMarkdown",
+      { botId: "bot-fixture" },
+      expect.anything(),
+    );
+    expect(alert).toHaveBeenLastCalledWith(
+      "Could not export chat",
+      "This chat is too long to export",
+    );
   });
 
   it.each([

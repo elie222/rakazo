@@ -9,6 +9,7 @@ import {
   HOST_SCREEN_MAX_ELEMENTS,
   HOST_SCREEN_MAX_IMAGE_DIMENSION,
   HostScreenError,
+  windowsScreenActionError,
 } from "./host-screen.js";
 
 /** The JSON envelope every agent-desktop command prints. */
@@ -53,9 +54,18 @@ interface AgentDesktopNode {
   role?: string;
   name?: string;
   value?: string;
+  description?: string;
   states?: string[];
   subtree_truncated?: boolean;
   children?: AgentDesktopNode[];
+}
+
+interface AgentDesktopRows {
+  snapshot_id?: string;
+  complete?: boolean;
+  tree?: AgentDesktopNode;
+  matches?: AgentDesktopNode[];
+  window?: { title?: string };
 }
 
 interface Target {
@@ -233,19 +243,54 @@ export function createAgentDesktopHostScreen(options: AgentDesktopHostScreenOpti
 
   async function rows(found: Target, signal: AbortSignal, query?: string) {
     const scope = ["--window-id", found.windowId, "--timeout-ms", OBSERVE_TIMEOUT_MS];
-    const data = (await call(
-      found.name,
-      query
-        ? ["find", ...scope, `--text=${query}`, "--limit", String(HOST_SCREEN_MAX_ELEMENTS)]
-        : ["snapshot", ...scope, "--compact", "--max-depth", "40"],
-      signal,
-    )) as {
-      snapshot_id?: string;
-      complete?: boolean;
-      tree?: AgentDesktopNode;
-      matches?: AgentDesktopNode[];
-      window?: { title?: string };
-    } | null;
+    const snapshotArgs = ["snapshot", ...scope, "--compact", "--max-depth", "40"];
+    const read = (args: string[]) =>
+      call(found.name, args, signal) as Promise<AgentDesktopRows | null>;
+    let data: AgentDesktopRows | null;
+    if (query) {
+      try {
+        data = await read([
+          "find",
+          ...scope,
+          `--text=${query}`,
+          "--limit",
+          String(HOST_SCREEN_MAX_ELEMENTS),
+        ]);
+      } catch (error) {
+        if (!(error instanceof AgentDesktopError) || error.code !== "TIMEOUT") throw error;
+        // The locator can time out walking a large window even when a compact snapshot succeeds.
+        const snapshot = await read(snapshotArgs);
+        if (!snapshot?.tree || !snapshot.snapshot_id) throw error;
+        const matches: AgentDesktopNode[] = [];
+        const text = query.toLowerCase();
+        let truncated = snapshot.complete === false;
+        function search(node: AgentDesktopNode) {
+          if (node.subtree_truncated) truncated = true;
+          if (
+            [node.name, node.value, node.description].some((value) =>
+              value?.toLowerCase().includes(text),
+            )
+          ) {
+            if (matches.length === HOST_SCREEN_MAX_ELEMENTS) {
+              truncated = true;
+              return;
+            }
+            matches.push(node);
+          }
+          for (const child of node.children ?? []) search(child);
+        }
+        search(snapshot.tree);
+        if (!matches.length) throw error;
+        data = {
+          snapshot_id: snapshot.snapshot_id,
+          window: snapshot.window,
+          complete: !truncated,
+          matches,
+        };
+      }
+    } else {
+      data = await read(snapshotArgs);
+    }
     const snapshot = typeof data?.snapshot_id === "string" ? data.snapshot_id : "";
     if (snapshot) snapshots.set(found.windowId, snapshot);
     else snapshots.delete(found.windowId);
@@ -320,20 +365,8 @@ export function createAgentDesktopHostScreen(options: AgentDesktopHostScreenOpti
     const run = (...args: string[]) => call(found.name, args, signal);
     switch (action.kind) {
       case "click":
-        if (action.element === undefined)
-          throw new HostScreenError(
-            "On Windows, click an element number; clicking a point would move the user's pointer.",
-          );
-        if (action.double || action.button === "right")
-          throw new HostScreenError(
-            "On Windows, double and right clicks would move the user's pointer. Click the element, or use set or menu instead.",
-          );
-        await run("click", "--", ref(found, action.element));
+        await run("click", "--", ref(found, action.element!));
         return;
-      case "type":
-        throw new HostScreenError(
-          "On Windows, type would take over the user's keyboard. Use set with the field's whole new text instead.",
-        );
       case "set": {
         const element = ref(found, action.element);
         try {
@@ -351,20 +384,12 @@ export function createAgentDesktopHostScreen(options: AgentDesktopHostScreenOpti
         return;
       }
       case "key": {
-        if (action.element !== undefined)
-          throw new HostScreenError(
-            "On Windows, keys go to whichever element has focus. Leave out element, or use set or click instead.",
-          );
         const key = action.key.length === 1 ? action.key.toLowerCase() : action.key;
         const modifiers = [...new Set((action.modifiers ?? []).map((name) => MODIFIERS[name]))];
         await run("press", "--window-id", found.windowId, "--", [...modifiers, key].join("+"));
         return;
       }
       case "scroll": {
-        if (action.element === undefined && action.x !== undefined)
-          throw new HostScreenError(
-            "On Windows, scroll an element number; scrolling at a point would move the user's pointer.",
-          );
         const area =
           action.element !== undefined
             ? ref(found, action.element)
@@ -419,7 +444,9 @@ export function createAgentDesktopHostScreen(options: AgentDesktopHostScreenOpti
     async observe(scope, app, observeOptions) {
       return observeTarget(await target(app, scope.signal), scope.signal, observeOptions?.query);
     },
-    act(scope, app, actions) {
+    async act(scope, app, actions) {
+      const error = windowsScreenActionError(actions);
+      if (error) return { completed: 0, error };
       // Find the window again each time: the last action may have closed it or opened another.
       return actThenObserve(
         scope.signal,

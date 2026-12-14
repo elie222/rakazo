@@ -2,13 +2,30 @@ import {
   activeOrganizationForSpace,
   canDeleteOrganization,
   canManageOrganizationMembers,
+  organizationLandingSpaceId,
+  organizationOfSpace,
 } from "@rakazo/core/organizations";
-import type { Result, Sources } from "../../app.contract.d.ts";
-import { invited, reply, rpc } from "../api/client.ts";
+import { bestEffort } from "@rakazo/logging/best-effort";
+import * as z from "zod";
+import type { Result, Sources, Store } from "../../app.contract.d.ts";
+import { invited, KEPT, reply, rpc, serverBase } from "../api/client.ts";
 import { initial } from "../common/initial.ts";
 import { gone } from "../spaces/spaces.ts";
 
 type Organization = Result<"organization">;
+
+const LastOrganizationSpaces = z.record(z.string(), z.string());
+
+function lastOrganizationSpaces(store: Store): Record<string, string> {
+  try {
+    const read = LastOrganizationSpaces.safeParse(
+      JSON.parse(store.get(KEPT.organizationSpaces) ?? "{}"),
+    );
+    return read.success ? read.data : {};
+  } catch {
+    return {};
+  }
+}
 
 const NONE: Organization = {
   read: true,
@@ -24,6 +41,7 @@ const NONE: Organization = {
 export const organizationSources: Pick<
   Sources,
   | "organization"
+  | "organizationChoices"
   | "renameOrganization"
   | "inviteToOrganization"
   | "setOrganizationRole"
@@ -58,6 +76,32 @@ export const organizationSources: Pick<
       })),
       invitations: people.invitations.map(({ id, email, url }) => ({ id, email, url })),
     };
+  },
+
+  organizationChoices: async ([spaceId], store) => {
+    const base = serverBase(store);
+    const token = store.get(KEPT.token);
+    if (!spaceId || !token) return [];
+    const list = await bestEffort(
+      "Read the account's organizations",
+      rpc(store, "organizations/list", undefined, { base, token, space: spaceId }),
+    );
+    if (!list || serverBase(store) !== base || store.get(KEPT.token) !== token) return [];
+    const requested = store.get(KEPT.space);
+    if (requested && requested !== spaceId) return [];
+    const active = activeOrganizationForSpace(list, spaceId);
+    const current = organizationOfSpace(list.organizations, spaceId);
+    const saved = lastOrganizationSpaces(store);
+    if (list.organizations.length > 1 && current && saved[current.id] !== spaceId) {
+      saved[current.id] = spaceId;
+      store.set(KEPT.organizationSpaces, JSON.stringify(saved));
+    }
+    return list.organizations.map((organization) => ({
+      id: organization.id,
+      title: organization.name,
+      spaceId: organizationLandingSpaceId(organization, saved),
+      active: organization.id === active?.id,
+    }));
   },
 
   renameOrganization: ([organizationId, name], store) =>

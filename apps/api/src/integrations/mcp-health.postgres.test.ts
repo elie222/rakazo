@@ -44,6 +44,10 @@ describe.skipIf(!enabled)("MCP server health (PostgreSQL)", () => {
           events: { notify: vi.fn() },
           mcpOAuth: {
             summaryFor: vi.fn(async () => ({ status: "none", clientId: null, credential: true })),
+            inspectOAuthRequirements: async () => ({
+              oauthClientRequired: false,
+              authorizationServer: null,
+            }),
           },
           mcp: { probe },
           env: {

@@ -288,6 +288,23 @@ export function useInboxChatActions({
     [loadBots, snoozeQueue, setBots, setGroups, setSpaces, t],
   );
   /** Renames a section from its heading's menu, with the iOS name prompt. */
+  const promptCreateSection = useCallback(() => {
+    promptSectionName({
+      title: t`New section`,
+      cancelLabel: t`Cancel`,
+      submitLabel: t`Create`,
+      onSubmit: (name) =>
+        void (async () => {
+          try {
+            await rpc("botSections/create", { name });
+            await loadBots();
+          } catch (err) {
+            Alert.alert(t`Could not create section`, errorText(err, t`Try again.`));
+          }
+        })(),
+    });
+  }, [loadBots, t]);
+
   const promptRenameSection = useCallback(
     (section: { id: string; name: string }, spaceId?: string) =>
       promptSectionName({
@@ -357,6 +374,7 @@ export function useInboxChatActions({
     renameSection,
     organizeFromMenu,
     editSectionFromMenu,
+    promptCreateSection,
     promptRenameSection,
     deleteSection,
     snoozeChat,

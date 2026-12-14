@@ -18,7 +18,7 @@ component ModelMenu
     testId: string
   slot
   view
-    button popovertarget=menuId disabled=(not enabled) appearance="none" min-width=0 display="flex"
+    button id=`${menuId}-trigger` popovertarget=menuId disabled=(not enabled) appearance="none" min-width=0 display="flex"
       align-items="center" gap=6 background-color="transparent" color="muted-foreground" opacity=(enabled ? 1 : 0.4)
       aria-label=(models ? `Model, ${model.name}` : `Thinking, ${model.thinkingTitle}`) testId=testId
       children

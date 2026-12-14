@@ -12,6 +12,14 @@ function subscribe(channel) {
   };
 }
 
+// A tray click can reach the preload before the Shell mounts its Settings listener.
+const settingsListeners = new Set();
+let pendingSettings = false;
+ipcRenderer.on("desktop.settings.open", () => {
+  pendingSettings = settingsListeners.size === 0;
+  for (const listener of settingsListeners) listener();
+});
+
 contextBridge.exposeInMainWorld("rakazoDesktop", {
   platform: process.platform,
   nativeWindowFrame: process.platform === "win32",
@@ -22,8 +30,25 @@ contextBridge.exposeInMainWorld("rakazoDesktop", {
     get: () => ipcRenderer.invoke("desktop.appIcon.get"),
     set: (icon) => ipcRenderer.invoke("desktop.appIcon.set", icon),
   },
+  appearance: {
+    set: (preference) => ipcRenderer.invoke("desktop.appearance.set", preference),
+  },
   badge: {
     set: (count) => ipcRenderer.invoke("desktop.badge.set", count),
+  },
+  ...(process.platform === "darwin" && {
+    tray: {
+      setRecentBots: (bots) => ipcRenderer.invoke("desktop.tray.setRecentBots", bots),
+      onOpenBot: (listener) => {
+        const handler = (_event, botId) => listener(botId);
+        ipcRenderer.on("desktop.tray.openBot", handler);
+        return () => ipcRenderer.off("desktop.tray.openBot", handler);
+      },
+    },
+  }),
+  bots: {
+    quitAndStopAvailable: () => ipcRenderer.invoke("desktop.bots.quitAndStopAvailable"),
+    quitAndStop: () => ipcRenderer.invoke("desktop.bots.quitAndStop"),
   },
   computer: {
     managesHostChoice: true,
@@ -33,13 +58,27 @@ contextBridge.exposeInMainWorld("rakazoDesktop", {
   },
   server: {
     change: () => ipcRenderer.invoke("desktop.server.change"),
+    saved: () => ipcRenderer.invoke("desktop.server.saved"),
+    openWindow: (serverUrl) => ipcRenderer.invoke("desktop.server.openWindow", serverUrl),
+    switch: (serverUrl) => ipcRenderer.invoke("desktop.server.switch", serverUrl),
   },
   settings: {
-    onOpen: subscribe("desktop.settings.open"),
+    onOpen: (listener) => {
+      settingsListeners.add(listener);
+      if (pendingSettings) {
+        pendingSettings = false;
+        listener();
+      }
+      return () => {
+        settingsListeners.delete(listener);
+      };
+    },
   },
   device: {
     state: () => ipcRenderer.invoke("desktop.device.state"),
     setAllowed: (allowed) => ipcRenderer.invoke("desktop.device.setAllowed", allowed),
+    setBrowserEgress: (botId, hosts) =>
+      ipcRenderer.invoke("desktop.device.setBrowserEgress", botId, hosts),
   },
   locale: {
     set: (locale) => ipcRenderer.invoke("desktop.locale.set", locale),
@@ -57,6 +96,10 @@ contextBridge.exposeInMainWorld("rakazoDesktop", {
   },
   passkeys: {
     rpIds: () => ipcRenderer.invoke("desktop.passkeys.rpIds"),
+  },
+  phoneAccess: {
+    state: () => ipcRenderer.invoke("desktop.phoneAccess.state"),
+    update: (config) => ipcRenderer.invoke("desktop.phoneAccess.update", config),
   },
   // Only macOS ships a system recognizer helper; elsewhere dictation keeps its provider path.
   ...(process.platform === "darwin"
@@ -108,8 +151,37 @@ contextBridge.exposeInMainWorld("rakazoDesktop", {
       return () => ipcRenderer.off("desktop.oauth.callback", handler);
     },
   },
+  // Main starts the window with this argument where the OS hands rakazo:// links back to this app.
+  ...(process.argv.includes("--rakazo-sso-browser")
+    ? {
+        sso: {
+          prepare: () => ipcRenderer.invoke("desktop.sso.prepare"),
+          open: (authorizationUrl, nonce) =>
+            ipcRenderer.invoke("desktop.sso.open", authorizationUrl, nonce),
+          cancel: (nonce) => ipcRenderer.invoke("desktop.sso.cancel", nonce),
+          onCallback: (listener) => {
+            const handler = (_event, nonce) => listener(nonce);
+            ipcRenderer.on("desktop.sso.callback", handler);
+            return () => ipcRenderer.off("desktop.sso.callback", handler);
+          },
+          onComplete: (listener) => {
+            // The IpcRendererEvent stays in the preload: the renderer only sees the result.
+            const handler = (_event, result) => listener(result);
+            ipcRenderer.on("desktop.sso.complete", handler);
+            return () => ipcRenderer.off("desktop.sso.complete", handler);
+          },
+        },
+      }
+    : {}),
   mcpBrowser: {
     clear: (serverId) => ipcRenderer.invoke("desktop.mcpBrowser.clear", serverId),
+    ...(process.argv.includes("--rakazo-sso-browser")
+      ? {
+          open: (serverId, authorizationUrl, sessionId) =>
+            ipcRenderer.invoke("desktop.mcpBrowser.open", serverId, authorizationUrl, sessionId),
+          cancel: (sessionId) => ipcRenderer.invoke("desktop.mcpBrowser.cancel", sessionId),
+        }
+      : {}),
     onOAuthCallback: (listener) => {
       // The IpcRendererEvent stays in the preload: the renderer only sees the code.
       const handler = (_event, callback) => listener(callback);

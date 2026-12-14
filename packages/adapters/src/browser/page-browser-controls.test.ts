@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import { JSDOM } from "jsdom";
 import { describe, expect, it } from "vitest";
-import { serializeToolResult } from "../runtime/pi/tools/pi-runtime-tools.js";
+import { serializeToolResult } from "../runtime/pi/tools/pi-runtime-tool-result.js";
 import { browserResultForModel } from "./browser-tools.js";
 
 type Secrets = {

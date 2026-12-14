@@ -468,6 +468,15 @@ describe("S3ObjectStorage timeouts", () => {
     ).rejects.toThrow();
   });
 
+  it("cancels a stalled download after headers and the first chunk", async () => {
+    const controller = new AbortController();
+    const reader = slowStorage.get("stalled", controller.signal);
+    expect((await reader.next()).done).toBe(false);
+    const pending = reader.next();
+    controller.abort();
+    await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+  });
+
   it("fails a read whose body stops after the headers", async () => {
     await expect(read("stalled")).rejects.toThrow();
   });

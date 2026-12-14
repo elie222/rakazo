@@ -19,7 +19,15 @@ import { MenuPicker } from "../ui/menu-picker";
 import { Chevron } from "../ui/row-accessories";
 import { createIntegrationsStyles } from "./integrations-styles";
 
-export function ToolPermissions({ tools, slug }: { tools: AppPermissionTool[]; slug: string }) {
+export function ToolPermissions({
+  tools,
+  slug,
+  compact = false,
+}: {
+  tools: AppPermissionTool[];
+  slug: string;
+  compact?: boolean;
+}) {
   const { t } = useLingui();
   const styles = useThemedStyles(createIntegrationsStyles);
   const [open, setOpen] = useState({ reads: false, other: false });
@@ -57,68 +65,71 @@ export function ToolPermissions({ tools, slug }: { tools: AppPermissionTool[]; s
   const titles = { reads: t`Reads`, other: t`Other actions` };
   const failure = change.error ?? loadError;
 
+  const renderTool = (tool: AppPermissionTool) => {
+    const key = tool.approvalKey;
+    const label = appToolLabel(tool.name, slug);
+    const description = tool.description !== tool.name ? tool.description : undefined;
+    return (
+      <View key={key ?? tool.name} style={styles.toolsToggle}>
+        <View style={styles.toolSummary}>
+          <Text style={styles.toolName}>{label}</Text>
+          {!compact && description ? (
+            <Text numberOfLines={2} style={styles.secondary}>
+              {description}
+            </Text>
+          ) : null}
+        </View>
+        {key ? (
+          <View style={styles.toolPicker}>
+            <MenuPicker
+              label={label}
+              menuTitle={compact ? description || undefined : undefined}
+              choices={choices}
+              value={rules.get(key.toLowerCase())?.effect ?? "default"}
+              disabled={disabled}
+              plain
+              showLabel={false}
+              onChange={(value) => {
+                const choice = choices.find((entry) => entry.key === value);
+                if (choice && !choice.disabled) change.run({ key, permission: choice.key });
+              }}
+            />
+          </View>
+        ) : null}
+      </View>
+    );
+  };
+
   return (
-    <View style={styles.card}>
-      <Text style={styles.section}>{t`Tool permissions`}</Text>
-      {open.reads || open.other ? (
+    <View style={!compact && styles.card}>
+      {!compact ? <Text style={styles.section}>{t`Tool permissions`}</Text> : null}
+      {!compact && (open.reads || open.other) ? (
         <Text style={styles.secondary}>{t`Other approval rules still apply.`}</Text>
       ) : null}
       {mode === "never" ? (
         <Text style={styles.secondary}>{t`Only Block rules apply in Never ask.`}</Text>
       ) : null}
-      {(["reads", "other"] as const).map((group) => {
-        if (!grouped[group].length) return null;
-        return (
-          <View key={group}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityState={{ expanded: open[group] }}
-              onPress={() => setOpen((current) => ({ ...current, [group]: !current[group] }))}
-              style={styles.toolsToggle}
-            >
-              <Text style={styles.title}>{titles[group]}</Text>
-              <Chevron expanded={open[group]} />
-            </Pressable>
-            {open[group] ? (
-              <View style={styles.toolsBody}>
-                {grouped[group].map((tool) => {
-                  const key = tool.approvalKey;
-                  const label = appToolLabel(tool.name, slug);
-                  return (
-                    <View key={key ?? tool.name} style={styles.toolsToggle}>
-                      <View style={styles.toolSummary}>
-                        <Text style={styles.toolName}>{label}</Text>
-                        {tool.description !== tool.name && tool.description ? (
-                          <Text numberOfLines={2} style={styles.secondary}>
-                            {tool.description}
-                          </Text>
-                        ) : null}
-                      </View>
-                      {key ? (
-                        <View style={styles.toolPicker}>
-                          <MenuPicker
-                            label={label}
-                            choices={choices}
-                            value={rules.get(key.toLowerCase())?.effect ?? "default"}
-                            disabled={disabled}
-                            plain
-                            showLabel={false}
-                            onChange={(value) => {
-                              const choice = choices.find((entry) => entry.key === value);
-                              if (choice && !choice.disabled)
-                                change.run({ key, permission: choice.key });
-                            }}
-                          />
-                        </View>
-                      ) : null}
-                    </View>
-                  );
-                })}
+      {compact
+        ? [...grouped.other, ...grouped.reads].map(renderTool)
+        : (["reads", "other"] as const).map((group) => {
+            if (!grouped[group].length) return null;
+            return (
+              <View key={group}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityState={{ expanded: open[group] }}
+                  onPress={() => setOpen((current) => ({ ...current, [group]: !current[group] }))}
+                  style={styles.toolsToggle}
+                >
+                  <Text style={styles.title}>{titles[group]}</Text>
+                  <Chevron expanded={open[group]} />
+                </Pressable>
+                {open[group] ? (
+                  <View style={styles.toolsBody}>{grouped[group].map(renderTool)}</View>
+                ) : null}
               </View>
-            ) : null}
-          </View>
-        );
-      })}
+            );
+          })}
       {failure ? (
         <Text accessibilityRole="alert" style={styles.error}>
           {errorText(

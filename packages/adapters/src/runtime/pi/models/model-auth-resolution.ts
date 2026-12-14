@@ -297,6 +297,9 @@ export async function resolveModelAuth(
   if (parsed.kind === "openai_compatible") {
     return { secret: parsed, apiKey: parsed.apiKey ?? "" };
   }
+  if (parsed.kind === "cli") {
+    return { secret: parsed, apiKey: "" };
+  }
   if (parsed.reconnectRequired) {
     throw new RetiredModelCredentialError(OAUTH_RECONNECT_REQUIRED_ERROR);
   }

@@ -1,5 +1,6 @@
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
+import { isMarkableImageMimeType } from "@rakazo/contracts";
 import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Alert, StyleSheet, Text, View } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
@@ -24,6 +25,7 @@ import type { ImageSize } from "../../lib/messages/inline-image";
 import { fitImageSize } from "../../lib/messages/inline-image";
 import { iosAtLeast } from "../../lib/native/native-controls";
 import { GlassIconButton } from "../native/glass-icon-button";
+import { ImageMarkup } from "./image-markup";
 
 import { useImagePreview } from "./use-image-preview";
 
@@ -220,6 +222,8 @@ export function ImageArtifactViewer({
   threadTarget,
   target,
   gallery,
+  threadId,
+  messageId,
   onClose,
 }: {
   threadTarget: MobileArtifactTarget;
@@ -227,6 +231,9 @@ export function ImageArtifactViewer({
   target: ImageArtifactPreviewTarget;
   /** Every picture of the opened message, in order, when there is more than one. */
   gallery?: ImageArtifactPreviewTarget[];
+  /** The chat and the message the pictures are shown in, when opened from a chat. */
+  threadId?: string;
+  messageId?: string;
   onClose: () => void;
 }) {
   const { t } = useLingui();
@@ -261,6 +268,7 @@ export function ImageArtifactViewer({
     onClose();
   };
   const [box, setBox] = useState<ImageSize | null>(null);
+  const [marking, setMarking] = useState(false);
   const { preview, recordError } = useImagePreview(
     threadTarget,
     current.artifactId,
@@ -319,14 +327,27 @@ export function ImageArtifactViewer({
           iconSize={18}
           onPress={close}
         />
-        {pictures.length > 1 ? (
+        {pictures.length > 1 && !marking ? (
           <View style={styles.headerTitle}>
             <Text style={[styles.counter, { color: tokens.mutedForeground }]}>
               {`${at + 1} / ${pictures.length}`}
             </Text>
           </View>
         ) : null}
-        <View style={styles.headerActions}>
+        <View style={[styles.headerActions, marking && styles.hidden]}>
+          {/* A markup is a reply to the picture's message, so only a chat's pictures offer it. */}
+          {messageId &&
+          !messageId.startsWith("progress:") &&
+          isMarkableImageMimeType(current.mimeType) ? (
+            <GlassIconButton
+              accessibilityLabel={t`Mark up`}
+              ios="pencil"
+              android="pencil"
+              iconSize={18}
+              disabled={preview.status !== "ready"}
+              onPress={() => setMarking(true)}
+            />
+          ) : null}
           <GlassIconButton
             accessibilityLabel={t`Download ${ph({ name: current.name })}`}
             ios="arrow.down.circle"
@@ -353,7 +374,15 @@ export function ImageArtifactViewer({
           );
         }}
       >
-        {preview.status === "ready" && box ? (
+        {marking && preview.status === "ready" ? (
+          <ImageMarkup
+            source={{ target: threadTarget, artifactId: current.artifactId, threadId, messageId }}
+            uri={preview.uri}
+            natural={preview.size}
+            onCancel={() => setMarking(false)}
+            onSent={close}
+          />
+        ) : preview.status === "ready" && box ? (
           <ZoomableImage
             key={current.artifactId}
             uri={preview.uri}
@@ -373,7 +402,7 @@ export function ImageArtifactViewer({
             accessibilityLabel={t`Loading image…`}
           />
         )}
-        {pictures.length > 1 ? (
+        {pictures.length > 1 && !marking ? (
           <>
             <View style={[styles.pager, styles.pagerStart]}>
               <GlassIconButton
@@ -408,6 +437,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
   },
   headerActions: { flexDirection: "row", gap: 8 },
+  hidden: { display: "none" },
   headerTitle: {
     position: "absolute",
     left: 0,

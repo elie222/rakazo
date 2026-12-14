@@ -18,6 +18,22 @@ shape Skill
 shape SkillSharing
   canShare: bool
 
+shape SkillPack
+  id: string
+  source: string
+  name: string
+  detail: string
+  search: string
+
+shape SkillPacks
+  spaceId: string
+  installed: SkillPack[]
+  available: SkillPack[]
+  partial: bool
+
+shape BotMemoryBudget
+  omittedKilobytes: number
+
 shape NoteRow
   id: string
   path: string
