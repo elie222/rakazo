@@ -19,6 +19,7 @@ import type { Pool } from "pg";
 import { recordConnectionCleanupAttemptsExhausted } from "../../integrations/connection-cleanup.js";
 import { recordHistoryCompactAttemptsExhausted } from "../../runtime/context/history-compaction.js";
 import { RunExecutionHost } from "../lifecycle/run-execution.js";
+import { cancelGraphileJob, enqueueGraphileJob } from "./graphile-job.js";
 import { dispatchJob } from "./in-memory-job-queue.js";
 import { INTERACTIVE_RUN_TASK, recordJobGaveUp } from "./job-give-up.js";
 import { LOCK_QUEUE_SQL, PENDING_UNTIL_SQL, RELEASE_FOLLOWERS_SQL } from "./named-queue-order.js";
@@ -113,20 +114,7 @@ export class GraphileJobPublisher implements JobPublisher, JobQueueOrder {
    * writes. Run continuations start in the process that commits them, never from here.
    */
   async enqueueIn(tx: JobTransaction, job: BackgroundJob): Promise<void> {
-    if (job.name === "run.continue") throw new Error("Runs are not started inside a transaction");
-    if (job.keepExisting) throw new Error("keepExisting is not supported inside a transaction");
-    await tx.$executeRawUnsafe(
-      `select graphile_worker.add_job($1::text, $2::json, queue_name => $3::text,
-         run_at => $4::timestamptz, max_attempts => $5::int, job_key => $6::text)`,
-      job.name,
-      JSON.stringify(wrapJobPayload(job.payload)),
-      job.queueName ?? null,
-      // As text with its zone: a Date is sent as UTC wall-clock time with none, which a database
-      // session in another time zone reads as local time.
-      job.availableAt?.toISOString() ?? null,
-      job.maxAttempts ?? null,
-      job.replaceKey ?? null,
-    );
+    await enqueueGraphileJob(tx, job);
   }
 
   async enqueueManyIn(tx: JobTransaction, jobs: readonly BackgroundJob[]): Promise<void> {
@@ -154,7 +142,7 @@ export class GraphileJobPublisher implements JobPublisher, JobQueueOrder {
   }
 
   async cancelIn(tx: JobTransaction, key: string): Promise<void> {
-    await tx.$executeRawUnsafe("select graphile_worker.remove_job($1::text)", key);
+    await cancelGraphileJob(tx, key);
   }
 
   async cancel(key: string): Promise<void> {

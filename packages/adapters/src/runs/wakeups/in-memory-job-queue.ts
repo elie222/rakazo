@@ -10,8 +10,10 @@ import type {
   QueuedAhead,
 } from "@rakazo/adapter-kit";
 import { dispatchBackgroundJob, jobDeferral, RetryJobLaterError } from "@rakazo/adapter-kit";
+import type { PrismaClient } from "@rakazo/db";
 import { runAsSystem } from "@rakazo/db";
 import { runCorrelatedJob, unwrapJobPayload, wrapJobPayload } from "@rakazo/logging";
+import { cancelGraphileJob, enqueueGraphileJob } from "./graphile-job.js";
 import type { OrderedJob } from "./named-queue-order.js";
 import { headFollowers, isFollowerPayload, queuedAhead } from "./named-queue-order.js";
 
@@ -64,6 +66,10 @@ function toQueuedJob(job: BackgroundJob): QueuedJob {
   };
 }
 
+function isCleanupKey(key: string) {
+  return key.startsWith("cli.profile.cleanup:") || key.startsWith("cli.owner.cleanup:");
+}
+
 export class InMemoryJobQueue implements JobPublisher, JobQueueOrder, JobWorkerHost {
   private handlers: BackgroundJobHandlers | undefined;
   private readonly timers = new Set<ReturnType<typeof setTimeout>>();
@@ -81,7 +87,15 @@ export class InMemoryJobQueue implements JobPublisher, JobQueueOrder, JobWorkerH
   private acceptingClosingJobs = false;
   private closeRequested = false;
 
+  constructor(private readonly prisma?: PrismaClient) {}
+
   async enqueue(job: BackgroundJob): Promise<void> {
+    if (this.prisma && job.name === "cli.profile.cleanup")
+      await enqueueGraphileJob(this.prisma, job);
+    await this.queue(job);
+  }
+
+  private async queue(job: BackgroundJob): Promise<void> {
     const stored = toQueuedJob(job);
     if (this.closed) throw new Error("Background job publisher is closed");
     if (this.stopped) throw new Error("Background job publisher is stopped");
@@ -98,7 +112,9 @@ export class InMemoryJobQueue implements JobPublisher, JobQueueOrder, JobWorkerH
       return;
     }
     if (stored.replaceKey) {
-      await this.cancel(stored.replaceKey);
+      // Replacing a cleanup timer must not cancel its newly written backup.
+      if (job.name === "cli.profile.cleanup") this.unschedule(stored.replaceKey);
+      else await this.cancel(stored.replaceKey);
       if (this.closed) throw new Error("Background job publisher is closed");
       if (this.stopped) throw new Error("Background job publisher is stopped");
       if (this.closing) {
@@ -126,25 +142,33 @@ export class InMemoryJobQueue implements JobPublisher, JobQueueOrder, JobWorkerH
     if (stored.replaceKey) this.keyed.set(stored.replaceKey, timer);
   }
 
-  /** Not transactional: a job whose transaction rolls back still runs, and finds nothing to do. */
-  async enqueueIn(_tx: JobTransaction, job: BackgroundJob): Promise<void> {
-    await this.enqueue(job);
+  // Only the backup commits with the caller. The timer can still fire on rollback,
+  // so the handler checks the current credential before touching a profile.
+  async enqueueIn(tx: JobTransaction, job: BackgroundJob): Promise<void> {
+    if (this.prisma && job.name === "cli.profile.cleanup") await enqueueGraphileJob(tx, job);
+    await this.queue(job);
   }
 
-  async enqueueManyIn(_tx: JobTransaction, jobs: readonly BackgroundJob[]): Promise<void> {
-    for (const job of jobs) await this.enqueue(job);
+  async enqueueManyIn(tx: JobTransaction, jobs: readonly BackgroundJob[]): Promise<void> {
+    for (const job of jobs) await this.enqueueIn(tx, job);
   }
 
   /**
-   * Not transactional either, so the job stays and runs when due, finding nothing to do, and a
+   * The timer stays and runs when due, finding nothing to do after a commit. A
    * rollback never loses a backup still needed. Marked ended, it holds its named queue back no more.
    */
-  async cancelIn(_tx: JobTransaction, replaceKey: string): Promise<void> {
+  async cancelIn(tx: JobTransaction, replaceKey: string): Promise<void> {
+    if (this.prisma && isCleanupKey(replaceKey)) await cancelGraphileJob(tx, replaceKey);
     const job = this.existingJob(replaceKey);
     if (job) job.ended = true;
   }
 
   async cancel(replaceKey: string): Promise<void> {
+    if (this.prisma && isCleanupKey(replaceKey)) await cancelGraphileJob(this.prisma, replaceKey);
+    this.unschedule(replaceKey);
+  }
+
+  private unschedule(replaceKey: string) {
     const closing = this.closingJobs.findIndex((job) => job.replaceKey === replaceKey);
     if (closing >= 0) this.closingJobs.splice(closing, 1);
     const timer = this.keyed.get(replaceKey);
@@ -222,6 +246,26 @@ export class InMemoryJobQueue implements JobPublisher, JobQueueOrder, JobWorkerH
   async start(handlers: BackgroundJobHandlers): Promise<void> {
     this.handlers = handlers;
     this.stopped = false;
+    // A retired profile may have no other reference left after a restart.
+    if (!this.prisma) return;
+    const pending = await this.prisma.$queryRaw<
+      Array<{ key: string; payload: unknown; run_at: Date }>
+    >`
+      SELECT j.key, j.payload, j.run_at FROM graphile_worker._private_jobs j
+      JOIN graphile_worker._private_tasks t ON t.id = j.task_id
+      WHERE t.identifier = 'cli.profile.cleanup' AND j.key IS NOT NULL AND j.locked_at IS NULL`;
+    for (const { key, payload, run_at } of pending) {
+      if (!isCleanupKey(key) || this.existingJob(key)) continue;
+      this.schedule({
+        name: "cli.profile.cleanup",
+        payload,
+        replaceKey: key,
+        availableAt: run_at,
+        attempts: 0,
+        maxAttempts: DEFAULT_JOB_MAX_ATTEMPTS,
+        place: ++this.places,
+      });
+    }
   }
 
   async stop(): Promise<void> {
@@ -262,7 +306,11 @@ export class InMemoryJobQueue implements JobPublisher, JobQueueOrder, JobWorkerH
       correlation: unpacked.correlation,
       deferral: jobDeferral,
       // Handlers normally get one attempt. A held job hasn't used it yet.
-      run: () => dispatchJob(handlers, job.name, unpacked.payload, undefined, LAST_ATTEMPT),
+      run: async () => {
+        await dispatchJob(handlers, job.name, unpacked.payload, undefined, LAST_ATTEMPT);
+        if (this.prisma && job.name === "cli.profile.cleanup" && job.replaceKey)
+          await cancelGraphileJob(this.prisma, job.replaceKey);
+      },
     }).catch((error: unknown) => {
       // A deletion may still be committing. Bound retries if teardown was abandoned.
       if (

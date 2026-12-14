@@ -202,6 +202,10 @@ postgres("history retrieval (PostgreSQL)", () => {
         ('cloud-reply','split-chat',13,'bot','cloud-return',NULL,'2026-01-01','[{"kind":"text","text":"splitprobe"}]');
     `);
     expect.soft(ids(await readHistory(prisma, target, { messageId: "cloud-reply" }))).toEqual([]);
+    await pool.query(`
+      UPDATE runs SET "threadId" = 'split-chat', "botId" = 'synthetic-bot' WHERE id = 'other-turn';
+    `);
+    expect.soft(ids(await readHistory(prisma, target, { messageId: "cloud-reply" }))).toEqual([]);
     const afterCompletion = await loadRunHistory(
       prisma,
       { ...scope, id: "wake", threadId: target.threadId },

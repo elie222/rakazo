@@ -141,13 +141,13 @@ function historyRuns(runId: Prisma.Sql) {
     ) WHEN w.trigger = 'cloud_agent' AND EXISTS (
       SELECT 1 FROM runs reply WHERE reply.id = w."delegatedFromRunId"
         AND reply."spaceId" = w."spaceId" AND reply."userId" = w."userId"
-        AND (reply."threadId" <> w."threadId" OR reply."botId" <> w."botId")
+        AND w."clientNonce" ~ '^cloud-agent-wake-run:[^:]+:[1-9][0-9]*$'
     ) THEN (
-      -- A reply elsewhere still wakes the launch chat. Scope its history to the
+      -- Even in the same chat a reply can come from another group. Use the
       -- launch message without changing which run authorized the reply.
       SELECT launch."runId" FROM cloud_agents agent
       JOIN messages launch ON launch.id = agent."messageId" AND launch."threadId" = agent."threadId"
-      WHERE agent.id = substring(w."clientNonce" FROM '^cloud-agent-wake-run:([^:]+):[1-9][0-9]*$')
+      WHERE agent.id = split_part(w."clientNonce", ':', 2)
         AND agent."spaceId" = w."spaceId" AND agent."userId" = w."userId"
         AND agent."threadId" = w."threadId" AND agent."botId" = w."botId"
     ) ELSE COALESCE(w."delegatedFromRunId", (

@@ -293,7 +293,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
   const { prisma, realtime, secrets, analytics, experiments, events } = foundation;
   const partnerProgram = env.dubApiKey ? createDubPartnerProgram(env.dubApiKey) : undefined;
   const boardEvents = createBoardEvents(realtime);
-  const inMemoryJobs = env.wakeupDriver === "memory" ? new InMemoryJobQueue() : undefined;
+  const inMemoryJobs = env.wakeupDriver === "memory" ? new InMemoryJobQueue(prisma) : undefined;
   // prismaOverride skips createDb, so there is no shared pool; keep a bounded one for jobs.
   let ownedJobPool: Pool | undefined;
   if (!inMemoryJobs && !created.pool) {

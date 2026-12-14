@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { DeploymentModelDefaults, MemberMainModel } from "./model-roles.js";
 import {
   assertInboundBotModel,
+  assertInboundDisconnect,
   assertInheritedInboundModel,
   assertUnlockedInboundModels,
   deploymentModelRole,
@@ -799,3 +800,37 @@ it("keeps deployment fallback for host-only CLI choices", () => {
       UnavailableModelForAuthError,
     );
 });
+
+it.skipIf(process.platform !== "linux")(
+  "checks every inbound pin against the default provider's credit offerings",
+  async () => {
+    const provider = "openrouter";
+    const pins = ["listed", "unlisted"];
+    const tx = {
+      $queryRaw: async () => [],
+      routine: {
+        findMany: async () =>
+          pins.map((modelId) => ({ ...scope, modelProvider: provider, modelId, bot: {} })),
+      },
+    } as unknown as PrismaClient;
+    const disconnect = () => assertInboundDisconnect(tx, scope.userId, provider, true);
+    vi.stubEnv("RAKAZO_CLI_PROFILE_ROOT", "/fixture");
+    vi.stubEnv(
+      "MODEL_CREDIT_OFFERINGS",
+      JSON.stringify({
+        defaultOfferingId: "default",
+        offerings: [{ id: "default", connectionId: "fixture", provider, modelId: "listed" }],
+      }),
+    );
+    try {
+      await expect(disconnect()).rejects.toMatchObject({ code: "BAD_REQUEST" });
+      pins.pop();
+      await expect(disconnect()).resolves.toBeUndefined();
+      vi.stubEnv("MODEL_CREDIT_OFFERINGS", undefined);
+      vi.stubEnv("PI_DEFAULT_PROVIDER", provider);
+      await expect(disconnect()).resolves.toBeUndefined();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  },
+);

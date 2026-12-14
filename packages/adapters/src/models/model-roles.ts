@@ -592,8 +592,9 @@ export async function assertInboundDisconnect(
         const credits = await modelCreditBillingEnabled({ prisma: tx, billingEnabled });
         if (
           !credits ||
-          (provider !== resolveDeploymentModel().provider &&
-            pins.some((id) => !approvedModelCreditOffering(provider, id)))
+          (modelCreditOfferings()
+            ? pins.some((id) => !approvedModelCreditOffering(provider, id))
+            : provider !== resolveDeploymentModel().provider)
         )
           throw new ClientError(
             "BAD_REQUEST",
