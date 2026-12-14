@@ -1,6 +1,9 @@
 import { DEFAULT_COMPUTER_SCREEN } from "@rakazo/core";
 import type { ComputerProviderDefinition } from "../../../computers/computer-provider-descriptor.js";
 
+/** The largest file Zipbox reads or writes in one transfer. */
+export const ZIPBOX_MAX_TRANSFER_BYTES = 250 * 1024 * 1024;
+
 export const zipboxComputer: ComputerProviderDefinition = {
   capabilities: {
     terminal: true,
@@ -12,8 +15,7 @@ export const zipboxComputer: ComputerProviderDefinition = {
     serverOwnsStoredTeamHome: true,
     storedHomeIsBackup: false,
     sizedUsage: true,
-    // Zipbox reads and writes a file of up to 250 MiB in one transfer.
-    maxFileBytes: 250 * 1024 * 1024,
+    maxFileBytes: ZIPBOX_MAX_TRANSFER_BYTES,
   },
   env: { zipboxApiKey: { name: "ZIPBOX_API_KEY", required: true } },
   settings: {

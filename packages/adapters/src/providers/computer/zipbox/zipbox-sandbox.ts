@@ -25,6 +25,7 @@ import {
   sandboxNotFoundError,
 } from "../../../computers/sandbox/sandbox-errors.js";
 import { shellQuote } from "../../../computers/screens/computer-support.js";
+import { ZIPBOX_MAX_TRANSFER_BYTES } from "./zipbox-computer.js";
 
 /** Zipbox has no templates: every box starts from ZipOS and the shared prepare step adds the rest. */
 const ZIPBOX_TEMPLATE = "zipos";
@@ -102,7 +103,7 @@ async function nativeZipboxApi(apiKey: string): Promise<ZipboxApi> {
 function zipboxBox(sandbox: Sandbox): ZipboxBox {
   return {
     id: sandbox.id,
-    maxWriteBytes: 250 * 1024 * 1024,
+    maxWriteBytes: ZIPBOX_MAX_TRANSFER_BYTES,
     exec: (command, options) => sandbox.execStream(command, options),
     kill: (commandId) => sandbox.commands.signal(commandId, "KILL"),
     read: (path, signal) => sandbox.files.read(path, signal ? { signal } : {}),
@@ -230,10 +231,8 @@ function zipboxSdk(
       if (current !== "running") throw new Error(`Zipbox box is ${current}`);
       return open(id);
     },
-    isStopped: async (id) => {
-      const current = gone(id, (await status(id)).status);
-      return current === "paused" || current === "stopping";
-    },
+    // A box still `stopping` is billed until its pause lands.
+    isStopped: async (id) => gone(id, (await status(id)).status) === "paused",
     isRunning: async (id) => gone(id, (await status(id)).status) === "running",
     pause: async (id) => {
       let current: string;
@@ -243,7 +242,8 @@ function zipboxSdk(
         if (isSandboxNotFoundError(error)) return;
         throw error;
       }
-      if (current === "paused" || current === "stopping") return;
+      if (current === "paused") return;
+      // Returns once the pause has landed, a pause already landing included.
       try {
         await (await api()).pause(id);
       } catch (error) {
@@ -398,7 +398,10 @@ async function runCommand(
         // Leaving the stream disconnects it, which ends the command.
         throw new Error(`Zipbox command output is larger than ${MAX_OUTPUT_CHARS} characters`);
       if (event.type === "exit") {
-        if (event.timedOut) return timedOut(timeoutMs);
+        if (event.timedOut) {
+          const result = timedOut(timeoutMs);
+          return { ...result, stdout, stderr: stderr + result.stderr };
+        }
         if (event.exitCode === null) throw new Error("Zipbox could not tell how the command ended");
         return { exitCode: event.exitCode, stdout, stderr };
       }

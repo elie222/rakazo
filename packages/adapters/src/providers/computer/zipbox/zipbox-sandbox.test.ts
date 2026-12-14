@@ -83,6 +83,16 @@ describe("Zipbox computer backend", () => {
     await expect(provider.stop(computer, ctx)).resolves.toBeUndefined();
   });
 
+  it("counts a box as stopped only once its pause has landed", async () => {
+    const { emulator, provider, computer } = await started();
+    const box = emulator.boxes.get(computer.id)!;
+    box.status = "stopping";
+    expect(await provider.isStopped(computer, ctx)).toBe(false);
+    await provider.stop(computer, ctx);
+    expect(box.status).toBe("paused");
+    expect(await provider.isStopped(computer, ctx)).toBe(true);
+  });
+
   it("leaves a paused box paused until an explicit start resumes it", async () => {
     const { emulator, computer } = await started();
     emulator.boxes.get(computer.id)!.status = "paused";
@@ -156,10 +166,12 @@ describe("Zipbox computer backend", () => {
     expect([...files.keys()].some((path) => path.includes("rakazo-upload"))).toBe(false);
   });
 
-  it("ends a command at its deadline with exit 124", async () => {
+  it("ends a command at its deadline with exit 124, keeping what it printed", async () => {
     const { emulator, provider, computer } = await started();
     emulator.hangs = (command) => command.includes("infinity");
+    emulator.prints = (command) => (command.includes("infinity") ? ["progress\n"] : []);
     const events = await run(provider, computer, 50);
+    expect(events).toContainEqual({ type: "stdout", data: "progress\n" });
     expect(events.at(-1)).toEqual({ type: "exit", code: 124 });
     expect(emulator.boxes.get(computer.id)!.status).toBe("running");
   });

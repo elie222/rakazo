@@ -8,12 +8,13 @@ import {
   desktopCommandResponder,
   simpleCommand,
 } from "../../../computers/screens/linux-desktop.test-support.js";
+import { ZIPBOX_MAX_TRANSFER_BYTES } from "./zipbox-computer.js";
 import type { ZipboxApi, ZipboxBox, ZipboxExecOptions, ZipboxTier } from "./zipbox-sandbox.js";
 import { ZipboxSandboxProvider } from "./zipbox-sandbox.js";
 
 interface EmulatedBox {
   name: string;
-  status: "running" | "paused";
+  status: "running" | "stopping" | "paused";
   tier: ZipboxTier;
   files: Map<string, { content: Uint8Array; mode: number }>;
   dirs: Set<string>;
@@ -46,7 +47,7 @@ export class ZipboxEmulator implements ZipboxApi {
   /** Extra stdout a command prints before its own, as chunks. */
   prints: (command: string) => string[] = () => [];
   /** Largest file one write carries. */
-  maxWriteBytes = 250 * 1024 * 1024;
+  maxWriteBytes = ZIPBOX_MAX_TRANSFER_BYTES;
   /** Upcoming calls that the API refuses with 429. */
   rateLimited = 0;
   /** Commands killed by id. */
