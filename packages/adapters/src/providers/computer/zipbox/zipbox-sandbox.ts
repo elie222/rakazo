@@ -147,7 +147,7 @@ export class ZipboxSandboxProvider extends RemoteDesktopSandboxProvider {
 
   /** False from the delete means the box was already gone. */
   async deleteMachine(machine: UnreferencedMachine, signal: AbortSignal): Promise<void> {
-    await withAbort(this.remove(machine.machineId), signal);
+    await withAbort(this.remove(machine.machineId, signal), signal);
   }
 }
 
