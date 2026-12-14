@@ -7,6 +7,7 @@ import type {
 } from "@rakazo/adapter-kit";
 import { getLogger } from "@rakazo/logging";
 import { openRealtimeSocket } from "../../../voice/realtime-ws.js";
+import { VoiceProviderUnavailableError } from "../../../voice/voice-http.js";
 import { pcm16ToUlaw, resamplePcm16, ulawToPcm16 } from "./google-audio.js";
 
 export const GOOGLE_REALTIME_MODEL = "models/gemini-2.5-flash-native-audio-preview-12-2025";
@@ -140,9 +141,7 @@ export function openGoogleRealtimeSession(
             code: msg.error.code,
             status: msg.error.status,
           });
-          handle.failBeforeOpen(
-            msg.error.message || msg.error.status || "The voice service refused the call.",
-          );
+          handle.fail(new VoiceProviderUnavailableError());
           return;
         }
 

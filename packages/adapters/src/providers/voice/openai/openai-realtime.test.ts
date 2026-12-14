@@ -22,6 +22,7 @@ describe("OpenAI realtime session", () => {
   let url: string;
   let upgrades: IncomingMessage[];
   let rejectUpgrade: boolean;
+  let setupError: string | number | undefined;
   let sockets: WebSocket[];
   let received: Record<string, unknown>[];
   let events: RealtimeVoiceEvent[];
@@ -32,6 +33,7 @@ describe("OpenAI realtime session", () => {
     received = [];
     events = [];
     rejectUpgrade = false;
+    setupError = undefined;
     http = createServer();
     wss = new WebSocketServer({ noServer: true });
     http.on("upgrade", (request, socket, head) => {
@@ -46,7 +48,13 @@ describe("OpenAI realtime session", () => {
           const event = JSON.parse(data.toString()) as Record<string, unknown>;
           received.push(event);
           if (event.type === "session.update") {
-            ws.send(JSON.stringify({ type: "session.updated", session: event.session }));
+            ws.send(
+              JSON.stringify(
+                setupError
+                  ? { type: "error", error: { code: setupError, message: "private details" } }
+                  : { type: "session.updated", session: event.session },
+              ),
+            );
           }
         });
       });
@@ -196,6 +204,48 @@ describe("OpenAI realtime session", () => {
     await session.close();
     await session.close();
     expect(events).toEqual([{ type: "closed" }]);
+  });
+
+  it.each([
+    ["invalid_api_key", "VOICE_KEY_REJECTED"],
+    [403, "VOICE_KEY_REJECTED"],
+    ["insufficient_quota", "VOICE_OUT_OF_CREDIT"],
+    ["server_error", "SERVICE_UNAVAILABLE"],
+  ] as const)(
+    "classifies a %s frame before setup without exposing provider text",
+    async (code, expected) => {
+      setupError = code;
+      await expect(open()).rejects.toMatchObject({
+        code: expected,
+        message: expect.not.stringContaining("private details"),
+      });
+      expect(events).toEqual([]);
+    },
+  );
+
+  it("allows a reply race but closes a stalled session on response failure", async () => {
+    const session = await open();
+    const server = sockets[0]!;
+    session.instruct("Hello");
+    await nextMessage("response.create");
+    server.send(
+      JSON.stringify({
+        type: "error",
+        error: { code: "conversation_already_has_active_response" },
+      }),
+    );
+    server.send(JSON.stringify({ type: "response.output_audio.delta", delta: "AAEC" }));
+    server.send(
+      JSON.stringify({
+        type: "error",
+        error: { code: "server_error", message: "private details" },
+      }),
+    );
+    await until(() => events.some((event) => event.type === "closed"));
+    expect(events).toEqual([
+      { type: "audio", payload: "AAEC" },
+      { type: "closed", error: expect.not.stringContaining("private details") },
+    ]);
   });
 
   it("fails to open when the key is refused", async () => {

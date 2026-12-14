@@ -18,7 +18,7 @@ interface RealtimeSocketHandle {
   /** Sends a JSON frame; drops `dropIfBackedUp` audio frames when outbound backpressure is high. */
   send(payload: Record<string, unknown>, options?: { dropIfBackedUp?: boolean }): void;
   markOpened(): void;
-  failBeforeOpen(reason: string): void;
+  fail(error: Error): void;
   close(): Promise<void>;
 }
 
@@ -85,11 +85,11 @@ export function openRealtimeSocket<T>(
           resolve(session);
         }
       },
-      failBeforeOpen: (reason) => {
-        if (!opened) {
-          lastError = reason;
-          ws.close(1000);
-        }
+      fail: (error) => {
+        if (ws.readyState !== WebSocket.OPEN) return;
+        lastError = error.message;
+        if (!opened) reject(error);
+        ws.terminate();
       },
       close: async () => {
         closedOnPurpose = true;
@@ -114,7 +114,7 @@ export function openRealtimeSocket<T>(
     ws.on("open", () => config.onOpen(handle));
 
     ws.on("message", (data, isBinary) => {
-      if (isBinary) return;
+      if (isBinary || ws.readyState !== WebSocket.OPEN) return;
       config.onMessage(data.toString(), handle);
     });
 
@@ -145,10 +145,30 @@ interface ServerEvent {
   type?: string;
   delta?: string;
   transcript?: string;
-  error?: { type?: string; code?: string; message?: string };
+  error?: { type?: string; code?: string | number };
   response?: {
+    status?: string;
     output?: { type?: string; call_id?: string; name?: string; arguments?: string }[];
   };
+}
+
+/** Classify only explicit account refusals. Provider text may contain private details. */
+function realtimeError(provider: string, reason: string): Error {
+  switch (reason) {
+    case "401":
+    case "403":
+    case "invalid_api_key":
+    case "authentication_error":
+    case "permission_denied":
+    case "insufficient_permissions":
+      return voiceRequestError(403, provider, "starting a call", null);
+    case "402":
+    case "insufficient_quota":
+    case "insufficient_credits":
+      return voiceRequestError(402, provider, "starting a call", null);
+    default:
+      return new VoiceProviderUnavailableError();
+  }
 }
 
 interface OpenAiStyleRealtimeConfig {
@@ -218,6 +238,10 @@ export function openOpenAiStyleRealtimeSession(
             return;
           }
           case "response.done":
+            if (event.response?.status === "failed") {
+              handle.fail(new VoiceProviderUnavailableError());
+              return;
+            }
             for (const item of event.response?.output ?? []) {
               if (item.type !== "function_call" || !item.call_id || !item.name) continue;
               emit({
@@ -229,9 +253,16 @@ export function openOpenAiStyleRealtimeSession(
             }
             return;
           case "error": {
-            const { type, code, message } = event.error ?? {};
+            const { type, code } = event.error ?? {};
+            // The current reply can still finish when a second create or a late cancel races it.
+            const reason = String(code ?? type);
+            if (
+              reason === "conversation_already_has_active_response" ||
+              reason === "response_cancel_not_active"
+            )
+              return;
             log.warn(`${config.providerName} realtime error`, { errorType: type, errorCode: code });
-            handle.failBeforeOpen(message || code || "The voice service refused the call.");
+            handle.fail(realtimeError(config.providerName, reason));
             return;
           }
         }
