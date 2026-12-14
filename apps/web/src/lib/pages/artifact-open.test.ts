@@ -7,7 +7,7 @@ describe("uploadArtifactFile", () => {
   });
 
   it("omits expectedThreadId from the query string when undefined", async () => {
-    const fetchMock = vi.fn(async () => Response.json({ id: "art-1" }));
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL) => Response.json({ id: "art-1" }));
     vi.stubGlobal("fetch", fetchMock);
 
     await expect(
