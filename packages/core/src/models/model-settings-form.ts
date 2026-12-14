@@ -277,7 +277,7 @@ export function modelSettingsThinkingLevels(
     (entry?.defaultCapabilities
       ? entry.defaultCapabilities.thinkingLevels
       : entry?.thinkingLevels) ??
-    (probed?.length ? probed : undefined) ??
+    probed ??
     compatibleThinkingLevels(credential.apiProtocol);
   return ["off", ...levels.filter((level) => level !== "off")];
 }

@@ -12,6 +12,7 @@ import { AcpRequestError, startAcpAgent } from "./acp-connection.js";
 const PROTOCOL_VERSION = 1;
 const AUTH_REQUIRED = -32000;
 const PROBE_TIMEOUT_MS = 20_000;
+const THINKING_PROBE_TIMEOUT_MS = 5_000;
 const MAX_THINKING_LEVEL_PROBES = 30;
 
 type Update = Record<string, unknown>;
@@ -143,7 +144,7 @@ export async function probeAcpAgent(
     }
     try {
       const probed = extractModels(opened, descriptor);
-      await probeThinkingLevels(agent, sessionId, opened, probed.models, step, signal);
+      await probeThinkingLevels(agent, sessionId, opened, probed.models, step, options.signal);
       return probed;
     } finally {
       if (endSession) {
@@ -197,35 +198,41 @@ async function probeThinkingLevels(
   opened: Update,
   models: ProbedCliModel[],
   step: <T>(work: Promise<T>) => Promise<T>,
-  signal: AbortSignal,
+  callerSignal?: AbortSignal,
 ): Promise<void> {
   const modelChoice = findAcpConfigOption(opened.configOptions, "model");
   const currentValue =
     typeof modelChoice?.currentValue === "string" && modelChoice.currentValue.trim()
       ? modelChoice.currentValue.trim()
       : undefined;
+  const activeModelId = currentValue ?? (models.length === 1 ? models[0]?.id : undefined);
   const probedLevels = new Map<string, ThinkingLevel[]>();
   const initialLevels = extractAcpThinkingLevels(opened.configOptions);
-  if (currentValue) probedLevels.set(currentValue, initialLevels);
+  if (activeModelId) probedLevels.set(activeModelId, initialLevels);
   const configId = typeof modelChoice?.id === "string" ? modelChoice.id : undefined;
   if (configId && models.length > 1) {
+    const thinkingSignal = deadlineSignal(THINKING_PROBE_TIMEOUT_MS, callerSignal);
     let probed = 0;
     for (const model of models) {
-      if (model.id === currentValue) continue;
-      if (probed >= MAX_THINKING_LEVEL_PROBES) break;
+      if (model.id === activeModelId) continue;
+      if (probed >= MAX_THINKING_LEVEL_PROBES || thinkingSignal.aborted) break;
       probed += 1;
       let updated: Update;
       try {
-        updated = await step(
-          agent.request<Update>("session/set_config_option", {
-            sessionId,
-            configId,
-            value: model.id,
-          }),
+        updated = await raceAbort(
+          step(
+            agent.request<Update>("session/set_config_option", {
+              sessionId,
+              configId,
+              value: model.id,
+            }),
+          ),
+          thinkingSignal,
+          () => new Error("Thinking level probe timed out"),
         );
       } catch (error) {
-        if (signal.aborted) throw error;
-        // Stop probing extra models if switching fails; the model list itself is already valid.
+        if (callerSignal?.aborted) throw error;
+        // Stop probing extra models if switching fails or times out; the model list is already valid.
         break;
       }
       if (!Array.isArray(updated?.configOptions)) break;
