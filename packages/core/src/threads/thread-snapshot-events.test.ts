@@ -2489,6 +2489,38 @@ describe("thread event reduction from sparse live events", () => {
     },
   );
 
+  it.each([
+    ["user", "2026-01-03", null],
+    ["user", "2026-01-01", "failed"],
+    ["tickets", "2026-01-03", "failed"],
+    ["bot_message", "2026-01-03", "failed"],
+  ])(
+    "orders an unseen %s cancellation ending on %s against a live failure",
+    (trigger, completedAt, expected) => {
+      const group = {
+        ...liveSnapshot(),
+        groupId: "group",
+        activeRuns: [{ id: "a", status: "running" }],
+      };
+      const failed = reduceThreadSnapshot(group, {
+        type: "run.failed",
+        runId: "a",
+        payload: {
+          error: "failed",
+          trigger: "user",
+          runCreatedAt: "2025-12-31",
+          completedAt: "2026-01-02",
+        },
+      });
+      const next = reduceThreadSnapshot(failed, {
+        type: "run.cancelled",
+        runId: "queued",
+        payload: { trigger, runCreatedAt: "2025-12-30", completedAt },
+      });
+      expect(next?.run?.status ?? null).toBe(expected);
+    },
+  );
+
   it("keeps retry eligibility when the failure arrives live", () => {
     const run = { id: "run-a", status: "running" };
     const initial = { ...liveSnapshot([]), run };

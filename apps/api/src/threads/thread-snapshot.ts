@@ -7,14 +7,8 @@ import {
   projectMessages,
   runFailureError,
 } from "@rakazo/core";
-import type { PrismaClient } from "@rakazo/db";
-import {
-  botRunStatuses,
-  isPrivateBot,
-  memberComputerScopeKey,
-  Prisma,
-  spaceIsShared,
-} from "@rakazo/db";
+import type { Prisma, PrismaClient } from "@rakazo/db";
+import { botRunStatuses, isPrivateBot, memberComputerScopeKey, spaceIsShared } from "@rakazo/db";
 import { resolveComputerWork, toComputerStatus } from "../computers/computer-status.js";
 import { THREAD_INITIAL_PAGE_SIZE } from "../routes/shared.js";
 import { loadMessagePage } from "./thread-message-pages.js";
@@ -196,12 +190,13 @@ export async function threadSnapshot(
         }),
         // A late metadata write must not change which run ended last. Older cancellations
         // lack a completion timestamp, so rank them by creation time in the same query.
+        // Keep the literal predicate aligned with runs_thread_terminal_idx for generic plans.
         tx.$queryRaw<Array<Parameters<typeof mapRunWithRetryEligibility>[1]>>`
           SELECT id, "userId", "botId", "threadId", "taskId", status, trigger, "routineId",
                  "modelProvider", "modelId", error, "startedAt", "completedAt", "createdAt", "sourceMessageId"
           FROM runs
           WHERE "threadId" = ${target.threadId}
-            AND trigger NOT IN (${Prisma.join(["bot_message", ...BACKGROUND_RUN_TRIGGERS])})
+            AND trigger NOT IN ('bot_message', 'tickets')
             AND status IN ('failed', 'completed', 'cancelled')
           ORDER BY COALESCE("completedAt", "createdAt") DESC, "createdAt" DESC, id DESC
           LIMIT 1`,

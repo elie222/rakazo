@@ -317,22 +317,29 @@ function reduce(prev: LiveThreadSnapshot, event: ThreadSnapshotEvent): LiveThrea
     // it up in activeRuns as well or its error would be dropped with it.
     const endedRun =
       primaryEnded ?? prev.activeRuns?.find((candidate) => candidate.id === event.runId) ?? null;
+    const trigger = RUN_TRIGGERS.find((value) => value === payload.trigger) ?? endedRun?.trigger;
+    const createdAt = typeof payload.runCreatedAt === "string" ? payload.runCreatedAt : undefined;
+    const completedAt = typeof payload.completedAt === "string" ? payload.completedAt : null;
+    const terminal =
+      endedRun ??
+      (event.runId && trigger ? { id: event.runId, trigger, botId: event.botId } : null);
     const failedRun =
-      endedRun && failure
+      terminal && failure
         ? {
-            ...endedRun,
+            ...terminal,
+            ...(createdAt ? { createdAt, completedAt } : {}),
             status: "failed",
             error: failure,
             ...(payload.retryable === true ? { retryable: true } : {}),
           }
         : null;
+    const previousFailure = prev.run?.status === "failed" ? prev.run : null;
     const visibleTerminal =
-      endedRun && endedRun.trigger !== "bot_message" && !isBackgroundRunTrigger(endedRun.trigger);
-    const remainingFailure = visibleTerminal
-      ? failedRun
-      : prev.run?.status === "failed"
-        ? prev.run
-        : null;
+      terminal && trigger !== "bot_message" && !isBackgroundRunTrigger(trigger);
+    const remainingFailure =
+      visibleTerminal && !precedesFailure(previousFailure, terminal.id, createdAt, completedAt)
+        ? failedRun
+        : previousFailure;
     return {
       ...prev,
       cursor,
@@ -675,4 +682,19 @@ export function reconcileRefreshedThread<
   }
 
   return { snapshot, computer };
+}
+
+// Match the snapshot's terminal ordering even when a sweep publishes an older end last.
+function precedesFailure(
+  failure: LiveThreadRun | null,
+  id: string,
+  createdAt: string | undefined,
+  completedAt: string | null,
+) {
+  const previousEnd = failure?.completedAt ?? failure?.createdAt;
+  if (!failure || !previousEnd || !createdAt) return false;
+  const end = completedAt ?? createdAt;
+  if (end !== previousEnd) return end < previousEnd;
+  if (failure.createdAt && createdAt !== failure.createdAt) return createdAt < failure.createdAt;
+  return id < failure.id;
 }

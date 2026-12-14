@@ -4790,7 +4790,12 @@ describe("stopThreadRuns", () => {
           },
         ]),
         // appendEventInTransaction re-reads the run after the flip.
-        findUnique: vi.fn().mockResolvedValue({ status: "cancelled" }),
+        findUnique: vi.fn().mockResolvedValue({
+          status: "cancelled",
+          trigger: "user",
+          createdAt: new Date(0),
+          completedAt: new Date(1000),
+        }),
       },
       steeringMessage: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
       secret: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
@@ -4847,7 +4852,11 @@ describe("stopThreadRuns", () => {
         botId: "bot-a",
         type: "run.cancelled",
         runId: "run-a",
-        payload: {},
+        payload: {
+          trigger: "user",
+          runCreatedAt: new Date(0).toISOString(),
+          completedAt: new Date(1000).toISOString(),
+        },
         seq: 2,
       }),
       expect.objectContaining({
@@ -4856,7 +4865,11 @@ describe("stopThreadRuns", () => {
         botId: "bot-b",
         type: "run.cancelled",
         runId: "run-b",
-        payload: {},
+        payload: {
+          trigger: "user",
+          runCreatedAt: new Date(0).toISOString(),
+          completedAt: new Date(1000).toISOString(),
+        },
         seq: 3,
       }),
     ]);
