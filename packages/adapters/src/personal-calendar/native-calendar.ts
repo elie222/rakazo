@@ -243,22 +243,26 @@ export async function finishNativeCalendar(
     !(row.result === null && isCalendarOperation(operation))
   )
     return false;
-  if (response.status === "uncertain" && !NATIVE_DEVICE_WRITES.has(operation.action))
-    response = { status: "unavailable" };
+  const write = NATIVE_DEVICE_WRITES.has(operation.action);
+  let accepted = true;
+  if (response.status === "uncertain" && !write) response = { status: "unavailable" };
   let sealed: string | undefined;
   if (response.status === "ok") {
     const parsed = NativeDeviceResults[operation.action].safeParse(
       sanitizeJsonValue(response.data),
     );
-    if (!parsed.success || !matchesNativeTarget(operation, parsed.data)) return false;
-    response = { status: "ok", data: parsed.data };
-    if (operation.action === "get_current_location")
-      sealed = sealTo(row.id, JSON.stringify(response));
+    if (!parsed.success || !matchesNativeTarget(operation, parsed.data)) {
+      // The claimed device finished. Discard the payload, but never repeat a possible write.
+      accepted = false;
+      response = { status: write ? "uncertain" : "unavailable" };
+    } else {
+      response = { status: "ok", data: parsed.data };
+      if (operation.action === "get_current_location")
+        sealed = sealTo(row.id, JSON.stringify(response));
+    }
   }
   const updated = await deps.prisma.nativeCalendarRequest.updateMany({
-    where: NATIVE_DEVICE_WRITES.has(operation.action)
-      ? where
-      : { ...requestWhere(session, request), status: "claimed" },
+    where: write ? where : { ...requestWhere(session, request), status: "claimed" },
     data: {
       status: "finished",
       operation: Prisma.DbNull,
@@ -267,7 +271,7 @@ export async function finishNativeCalendar(
   });
   if (!updated.count) return false;
   await deps.events.publishSpaceChange?.(nativeCalendarScope(session), "nativeCalendar");
-  return true;
+  return accepted;
 }
 
 function matchesNativeTarget(operation: Operation, data: unknown) {

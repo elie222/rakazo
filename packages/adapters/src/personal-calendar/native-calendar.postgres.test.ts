@@ -165,14 +165,6 @@ describe.skipIf(!url)("native device execution", () => {
       expect(claims.filter(Boolean)).toHaveLength(1);
       expect(
         await inTenant(() =>
-          finishNativeCalendar(deps, origin, target, {
-            status: "ok",
-            data: { id: "native-event", calendar: { ...calendar, calendarId: "other" } },
-          }),
-        ),
-      ).toBe(false);
-      expect(
-        await inTenant(() =>
           finishNativeCalendar(deps, otherPhone, target, { status: "cancelled" }),
         ),
       ).toBe(false);
@@ -191,6 +183,47 @@ describe.skipIf(!url)("native device execution", () => {
       await settled;
     }
   }, 20_000);
+
+  it.each(["read", "write"])(
+    "settles a rejected %s result from the claimed attempt",
+    async (kind) => {
+      const record = await run("user", sessionId, macDigest);
+      const { userId, spaceId, threadId } = identity;
+      const origin = { userId, spaceId, sessionId, deviceDigest: macDigest };
+      const deps = { prisma: db.prisma, events };
+      const op =
+        kind === "write"
+          ? operation
+          : ({ action: "search_notes", input: { query: "test" } } as const);
+      const target = { id: randomUUID(), runId: record.id, threadId, attemptId: randomUUID() };
+      await system.nativeCalendarRequest.create({
+        data: {
+          ...origin,
+          id: target.id,
+          runId: record.id,
+          status: "pending",
+          operation: op,
+          expiresAt: new Date(Date.now() + 30000),
+        },
+      });
+      await runAsTenant(origin, async () => {
+        expect(await claimNativeCalendar(db.prisma, origin, target)).toBeTruthy();
+        const bad = {
+          status: "ok",
+          data: { id: "native-event", calendar: { ...calendar, calendarId: "other" } },
+        } as const;
+        expect(
+          await finishNativeCalendar(deps, origin, { ...target, attemptId: randomUUID() }, bad),
+        ).toBe(false);
+        expect(await finishNativeCalendar(deps, origin, target, bad)).toBe(false);
+        const row = await db.prisma.nativeCalendarRequest.findUniqueOrThrow({
+          where: { id: target.id },
+        });
+        expect(row.status).toBe("finished");
+        expect(row.result).toEqual({ status: kind === "write" ? "uncertain" : "unavailable" });
+      });
+    },
+  );
 
   it("recovers a lost claim and completed Mac receipt without reusing a different occurrence", async () => {
     const record = await run("user", sessionId, macDigest);
