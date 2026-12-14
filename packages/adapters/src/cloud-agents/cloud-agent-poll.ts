@@ -370,7 +370,7 @@ async function finishPoll(
             status: "queued",
           },
         });
-        // compat-shim(after v0.28.0): old writers can advance the generation without
+        // compat-shim(after v0.28.1): old writers can advance the generation without
         // recording its origin. Never borrow authority from an earlier reply.
         const originId =
           saved.generation === 0
