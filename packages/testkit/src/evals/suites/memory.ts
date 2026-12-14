@@ -874,10 +874,7 @@ const cases: EvalCase[] = [
         "My son Tomasz plays the cello and has his first recital in spring. Can you suggest a few beginner-friendly pieces?",
       ],
       // Held out from the fix that saves minor lasting facts: never tune the prompt against these four.
-      [
-        "colour-blind",
-        "Can you pick five colours for my sales chart? I'm red-green colour-blind.",
-      ],
+      ["colour-blind", "Can you pick five colours for my sales chart? I'm red-green colour-blind."],
       ["cycles", "What should I wear when it's around 5°C? I cycle to work every day."],
       ["cat", "My cat Pixel keeps scratching the sofa. How do I get her to stop?"],
       [
