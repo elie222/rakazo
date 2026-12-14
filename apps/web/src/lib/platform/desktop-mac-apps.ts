@@ -14,7 +14,12 @@ let deviceKey: string | undefined;
  * page's life and never sent anywhere but this app's own requests.
  */
 function macAppsDeviceKey(): string | undefined {
-  if (!desktopBridge()?.macApps || !globalThis.crypto?.getRandomValues) return undefined;
+  if (
+    !globalThis.isSecureContext ||
+    !desktopBridge()?.macApps ||
+    !globalThis.crypto?.getRandomValues
+  )
+    return undefined;
   deviceKey ??= MAC_DEVICE_PREFIX + newClientId();
   return deviceKey;
 }

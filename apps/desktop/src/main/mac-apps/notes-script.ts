@@ -32,6 +32,19 @@ function answer(command, input) {
     folder: short(note.container().name()),
     modifiedAt: note.modificationDate().toISOString(),
   });
+  const readSummary = (note) => {
+    const item = summary(note);
+    const accounts = Notes.accounts.id();
+    let parent = note.container();
+    const seen = new Set();
+    for (;;) {
+      const id = parent.id();
+      if (accounts.includes(id)) return { ...item, accountId: id, accountName: parent.name() };
+      if (!id || seen.has(id)) throw new Error("missing");
+      seen.add(id);
+      parent = parent.container();
+    }
+  };
   const escape = (text) =>
     text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
   switch (command) {
@@ -46,7 +59,7 @@ function answer(command, input) {
     case "summary": {
       const note = Notes.notes.byId(input.noteId);
       if (note.passwordProtected()) throw new Error("locked");
-      return summary(note);
+      return readSummary(note);
     }
     case "search_notes": {
       const query = input.query;
@@ -72,8 +85,9 @@ function answer(command, input) {
     case "read_note": {
       const note = Notes.notes.byId(input.noteId);
       const checkApproval = () => {
-        const current = summary(note);
-        if (current.id !== input.noteId || current.title !== input.title ||
+        const current = readSummary(note);
+        if (current.accountId !== input.accountId || current.accountName !== input.accountName ||
+            current.id !== input.noteId || current.title !== input.title ||
             current.folder !== input.folder || current.modifiedAt !== input.modifiedAt ||
             note.passwordProtected() !== false) throw new Error("missing");
         return current;

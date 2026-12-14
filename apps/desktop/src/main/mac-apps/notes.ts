@@ -67,13 +67,21 @@ export function createNotesHandler(run: RunNotesScript): MacAppHandler {
         if (!summary.ok) return helperFailure(summary);
         const note = NoteSummary.safeParse(summary.data);
         if (!note.success || note.data.id !== operation.input.noteId) return UNAVAILABLE;
+        const { accountId, accountName } = summary.data as Record<string, unknown>;
+        if (
+          typeof accountId !== "string" ||
+          !accountId ||
+          typeof accountName !== "string" ||
+          !oneLine(accountName)
+        )
+          return UNAVAILABLE;
         const title = oneLine(note.data.title);
         const folder = oneLine(note.data.folder);
         if (!title || !folder) return UNAVAILABLE;
         if (
           !(await confirm({
             title: t("Read note?"),
-            detail: [folder, title].join("\n"),
+            detail: [accountLabel({ name: folder, accountName }), title].join("\n"),
             action: t("Allow"),
           }))
         )
@@ -84,7 +92,13 @@ export function createNotesHandler(run: RunNotesScript): MacAppHandler {
               "read_note",
               await run({
                 action: "read_note",
-                input: { ...operation.input, ...note.data, max: NOTE_TEXT_MAX },
+                input: {
+                  ...operation.input,
+                  ...note.data,
+                  accountId,
+                  accountName,
+                  max: NOTE_TEXT_MAX,
+                },
               }),
             ),
         };

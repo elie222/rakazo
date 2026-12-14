@@ -1,6 +1,8 @@
 import { isDeepStrictEqual } from "node:util";
 import { MAC_DEVICE_PREFIX, NativeCalendarRequest } from "@rakazo/contracts";
 
+import { secureHttpOrigin } from "@rakazo/contracts/network-host";
+
 export async function verifyMacClaim(
   frameUrl: string,
   request: unknown,
@@ -16,7 +18,8 @@ export async function verifyMacClaim(
   };
   if (!attemptId && typeof botId !== "string") return false;
   if (typeof deviceKey !== "string" || !deviceKey.startsWith(MAC_DEVICE_PREFIX)) return false;
-  const origin = new URL(frameUrl).origin;
+  const origin = secureHttpOrigin(frameUrl);
+  if (!origin) return false;
   const method = attemptId ? "nativeCalendarClaim" : "nativeCalendarPending";
   const url = new URL(`/rpc/threads/${method}`, origin).href;
   const started = performance.now();

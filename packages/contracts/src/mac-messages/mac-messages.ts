@@ -34,6 +34,7 @@ const MacMessage = z.object({
   /** "me" for the owner's own messages, otherwise the sender's phone number or email. */
   from: label,
   text: z.string().max(MAC_MESSAGE_MAX_LENGTH),
+  truncated: z.boolean().optional(),
   service: label,
   sentAt: z.iso.datetime({ offset: true }).optional(),
 });

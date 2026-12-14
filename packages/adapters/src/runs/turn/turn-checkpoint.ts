@@ -11,6 +11,7 @@ import {
 } from "../../runtime/context/tool-result-recovery.prompt.js";
 import { READ_TOOL_RESULT } from "../../runtime/context/tool-result-recovery.tool-definition.js";
 import { withoutThinkingFrom } from "../../runtime/thinking-signatures.js";
+import { isAnsweredOnResumeCall } from "./answered-on-resume.js";
 
 export interface TurnModelSelection {
   provider: string;
@@ -69,6 +70,7 @@ export function serializeTurnCheckpoint(
 
   // A redacted argument is evidence of a past call, never input to execute on resume.
   for (const call of unresolvedTurnCheckpointCalls(messages)) {
+    if (call.id === checkpoint.pendingToolCallId && isAnsweredOnResumeCall(call)) continue;
     if (!containsSecret(call.arguments, coordinates)) continue;
     messages.push({
       role: "toolResult",

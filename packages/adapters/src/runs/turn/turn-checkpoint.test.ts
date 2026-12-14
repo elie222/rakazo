@@ -5,7 +5,11 @@ import { describe, expect, it } from "vitest";
 import { createRuntimeContextPolicy } from "../../runtime/context/runtime-context.js";
 import { toolResultRecoveryNotice } from "../../runtime/context/tool-result-recovery.prompt.js";
 import { resumeActions } from "./run-turn-pause.js";
-import { restoreTurnCheckpoint, serializeTurnCheckpoint } from "./turn-checkpoint.js";
+import {
+  restoreTurnCheckpoint,
+  resumingTurnCheckpointCalls,
+  serializeTurnCheckpoint,
+} from "./turn-checkpoint.js";
 
 const assistant = {
   role: "assistant",
@@ -39,6 +43,28 @@ describe("turn checkpoint", () => {
       actions[1],
     ]);
     expect(resumeActions(actions)).toEqual(actions);
+  });
+
+  it.each(["ask_user", "use_tool"])("keeps a redacted %s waiting for its answer", (name) => {
+    const turn = structuredClone(checkpoint);
+    const message = turn.messages[1]!;
+    if (message.role !== "assistant") throw new Error("expected assistant");
+    const ask = { question: "Near 45.500?" };
+    message.content = [
+      {
+        type: "toolCall",
+        name,
+        id: "pending",
+        arguments: name === "ask_user" ? ask : { name: "ask_user", arguments: ask },
+      },
+    ];
+    const blob = serializeTurnCheckpoint(turn, locationSecrets("45.500"));
+    expect(blob).not.toContain("45.500");
+    expect(
+      resumingTurnCheckpointCalls(
+        restoreTurnCheckpoint(blob, { provider: "fixture", id: "first" }),
+      ),
+    ).toMatchObject([{ id: "pending", name }]);
   });
 
   it("round trips deterministically and preserves its original prefix", () => {

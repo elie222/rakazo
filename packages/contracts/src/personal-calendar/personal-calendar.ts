@@ -180,3 +180,4 @@ export function isReminderOperation(
 }
 
 export const NATIVE_CALENDAR_WINDOW_MS = 90_000;
+export const NATIVE_DEVICE_START_WINDOW_MS = 15_000;

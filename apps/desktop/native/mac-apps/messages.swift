@@ -91,6 +91,7 @@ enum MessagesApp {
           "chat": ["id": chatId, "name": chatName(row[8], row[9])],
           "from": fromMe ? "me" : ((row[6] as? String) ?? ""),
           "text": clipped(text, maxText: maxText),
+          "truncated": text.utf16.count > maxText,
           "service": (row[5] as? String) ?? "",
         ]
         if let sent = appleDate(row[4] as? Int64) { message["sentAt"] = sent }

@@ -64,6 +64,8 @@ describe("notes handler", () => {
 
   it.each(["before", "during"])("rejects a note revised %s the approved read", async (timing) => {
     let folder = note.folder;
+    const account = { id: () => "account", name: () => "Personal" };
+    const parent = { id: () => "parent", container: () => account };
     let modified = new Date(note.modifiedAt);
     const plaintext = vi.fn(() => {
       modified = new Date(modified.getTime() + 1000);
@@ -72,14 +74,14 @@ describe("notes handler", () => {
     const item = {
       id: () => note.id,
       name: () => note.title,
-      container: () => ({ name: () => folder }),
+      container: () => ({ id: () => "folder", name: () => folder, container: () => parent }),
       modificationDate: () => modified,
       passwordProtected: () => false,
       plaintext,
     };
     const answer = vm.runInNewContext(`${NOTES_SCRIPT}\nanswer`, {
       ObjC: { import: () => {} },
-      Application: () => ({ notes: { byId: () => item } }),
+      Application: () => ({ accounts: { id: () => ["account"] }, notes: { byId: () => item } }),
     });
     const handler = createNotesHandler(async ({ action, input }) => {
       try {
@@ -103,7 +105,13 @@ describe("notes handler", () => {
     const { handler, context } = setup({
       summary: {
         ok: true,
-        data: { ...note, folder: "Work\u2028Notes", title: "\u202eGroceries\nList" },
+        data: {
+          ...note,
+          accountId: "one",
+          accountName: "Personal",
+          folder: "Work\u2028Notes",
+          title: "\u202eGroceries\nList",
+        },
       },
       read_note: { ok: true, data: { ...note, text: "Milk" } },
     });
@@ -112,7 +120,7 @@ describe("notes handler", () => {
       context,
     );
     expect(context.confirm).toHaveBeenCalledWith(
-      expect.objectContaining({ detail: "Work Notes\nGroceries List" }),
+      expect.objectContaining({ detail: "Work Notes\nPersonal\nGroceries List" }),
     );
     if (!("perform" in prepared)) throw new Error("expected a confirmed read");
     expect(await prepared.perform()).toEqual({ status: "ok", data: { ...note, text: "Milk" } });

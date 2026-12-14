@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { isAnsweredOnResumeCall, isAnsweredOnResumeResult } from "./pi-runtime-checkpoint.js";
+import {
+  isAnsweredOnResumeCall,
+  isAnsweredOnResumeResult,
+} from "../../runs/turn/answered-on-resume.js";
 
 const ask = { question: "Which plan?", options: ["Basic", "Pro"] };
 

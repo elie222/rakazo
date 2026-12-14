@@ -14,6 +14,7 @@ import {
   MacMessagesResults,
   MailResults,
   NATIVE_CALENDAR_WINDOW_MS,
+  NATIVE_DEVICE_START_WINDOW_MS,
   NATIVE_DEVICE_WRITES,
   NativeDeviceOperation,
   NativeDeviceResults,
@@ -47,7 +48,6 @@ type RequestId = Pick<Request, "id" | "runId" | "threadId"> & { attemptId?: stri
 
 // After the client starts, reserve the helper's full runtime and a result round trip.
 const COMPLETION_MS = 90_000 + 10_000;
-const START_WINDOW_MS = 15_000;
 
 export async function pruneExpiredNativeCalendarRequests(store: Store, now: Date) {
   // A running or resumable turn still needs its write record to prevent another save.
@@ -194,7 +194,7 @@ export async function claimNativeCalendar(store: Store, session: Device, request
   const { attemptId } = request;
   if (row) {
     const payload = requestDto(row, request.threadId);
-    const expiresAt = new Date(Date.now() + START_WINDOW_MS + COMPLETION_MS);
+    const expiresAt = new Date(Date.now() + NATIVE_DEVICE_START_WINDOW_MS + COMPLETION_MS);
     const claimed = await store.nativeCalendarRequest.updateMany({
       where: { ...requestWhere(session, request), status: "pending" },
       // The encrypted result slot holds the attempt until its terminal receipt replaces it.

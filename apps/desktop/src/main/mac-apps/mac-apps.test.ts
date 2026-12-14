@@ -43,6 +43,26 @@ describe("createMacApps", () => {
     expect(perform).toHaveBeenCalledTimes(1);
   });
 
+  it("uses the verified start window when a claim crosses the preparation deadline", async () => {
+    const page = caller();
+    const { handler, perform } = performs();
+    const mac = bridge(handler);
+    vi.useFakeTimers();
+    try {
+      const prepared = await mac.prepare(page, {
+        kind: "calendar",
+        operation: {},
+        remainingMs: 100,
+      });
+      if (!("ticket" in prepared)) throw new Error("expected a ticket");
+      vi.advanceTimersByTime(150);
+      expect(await mac.perform(page, prepared.ticket)).toEqual({ status: "ok", data: {} });
+      expect(perform).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("issues no ticket once the window has moved to another server", async () => {
     const macApps = bridge(performs().handler, () => false);
     expect(await macApps.prepare(caller(), { kind: "calendar", operation: {} })).toEqual({
@@ -171,15 +191,18 @@ it("requires the server to return the exact operation approved on the Mac", asyn
     deviceKey: "mac-v1:00000000-0000-4000-8000-000000000000",
     operation: { action: "create_note", input: { title: "Club", text: "Meeting" } },
   };
-  const verify = (json: unknown, pending = false) =>
+  const verify = (json: unknown, pending = false, url = "https://app.example/chat") =>
     verifyMacClaim(
-      "https://app.example/chat",
+      url,
       request,
       pending ? undefined : "attempt",
       new AbortController().signal,
       async () => Response.json({ json }),
     );
   expect(await verify([request], true)).toBe(true);
+  expect(await verify([request], true, "http://192.168.1.2/chat")).toBe(false);
+  expect(await verify(request, false, "http://192.168.1.2/chat")).toBe(false);
+  expect(await verify(request, false, "http://127.0.0.1/chat")).toBe(true);
   expect(await verify([{ ...request, id: "other" }], true)).toBe(false);
   expect(await verify(null)).toBe(false);
   expect(

@@ -4,7 +4,7 @@ import type {
   RakazoDesktopMacAppRequest,
   RakazoDesktopMacAppResponse,
 } from "@rakazo/contracts";
-import { NATIVE_CALENDAR_WINDOW_MS } from "@rakazo/contracts";
+import { NATIVE_CALENDAR_WINDOW_MS, NATIVE_DEVICE_START_WINDOW_MS } from "@rakazo/contracts";
 import type { WebContents } from "electron";
 import { t } from "../i18n.js";
 import type { IpcCaller } from "../ipc/ipc.js";
@@ -200,14 +200,20 @@ export function createMacApps(deps: {
       if (signal.aborted || Date.now() >= expiresAt || !deps.stillFromApp(event))
         return UNAVAILABLE;
       const ticket = randomUUID();
-      signal.addEventListener("abort", () => tickets.delete(ticket));
+      // A claim made just before preparation expires has its own server-verified start window.
+      const startBy = expiresAt + NATIVE_DEVICE_START_WINDOW_MS;
+      const startSignal = AbortSignal.any([
+        controller.signal,
+        AbortSignal.timeout(Math.max(1, startBy - Date.now())),
+      ]);
+      startSignal.addEventListener("abort", () => tickets.delete(ticket));
       tickets.set(ticket, {
         page: event,
         request,
         controller,
-        signal,
+        signal: startSignal,
         perform: prepared.perform,
-        expiresAt,
+        expiresAt: startBy,
       });
       return { ticket };
     },
