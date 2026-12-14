@@ -2,6 +2,7 @@ import { t } from "@lingui/core/macro";
 import type { LiveVoiceClientMessage, LiveVoiceServerMessage } from "@rakazo/contracts/voice-live";
 import { VOICE_LIVE_SAMPLE_RATE, VOICE_LIVE_WS_PATH } from "@rakazo/contracts/voice-live";
 import { bestEffort } from "@rakazo/logging/best-effort";
+import { toast } from "@rakazo/ui-web";
 import { speechRate } from "./speech-rate-preference.js";
 
 const FAREWELL_DRAIN_MS = 4_000;
@@ -70,8 +71,8 @@ export function startLiveVoiceSession(host: LiveVoiceSessionHost): LiveVoiceClie
         );
         return;
       }
-      if (reason?.error) host.onUpdate({ caption: reason.error });
       host.onEnd();
+      if (reason?.error) toast.error(t`The live voice connection failed. Try calling again.`);
     },
   });
 }
@@ -368,9 +369,14 @@ function openLiveVoiceClient(options: LiveVoiceClientOptions): LiveVoiceClient {
   ws.onerror = () => {
     if (!closed && !drainingReason) teardown({ error: "Live voice connection lost." });
   };
-  ws.onclose = () => {
+  ws.onclose = (event) => {
     if (!closed && !drainingReason) {
-      teardown({ error: ready ? undefined : "Could not connect to live voice." });
+      teardown({
+        error:
+          ready && event.wasClean && event.code === 1000
+            ? undefined
+            : "Live voice connection lost.",
+      });
     }
   };
 

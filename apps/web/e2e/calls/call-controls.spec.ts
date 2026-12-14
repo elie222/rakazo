@@ -1,3 +1,4 @@
+import type { Page, WebSocketRoute } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 import { captureScreenshot, completeOnboarding, rpc, signup } from "../helpers/helpers";
 import { say, startCall } from "./call-audio";
@@ -96,11 +97,7 @@ test("an active call keeps a chat read-aloud from starting", async ({ page }, te
 test("a refused live call falls back to a working voice transcript", async ({ page }, testInfo) => {
   await signup(page, `call-fallback-${Date.now()}@rakazo.test`, "password12", "Call Fallback");
   await completeOnboarding(page);
-  await page.route("**/rpc/voice/status**", async (route) => {
-    const response = await route.fetch();
-    const body = await response.json();
-    await route.fulfill({ response, json: { ...body, json: { ...body.json, realtime: true } } });
-  });
+  await enableLiveVoice(page);
   await page.routeWebSocket("**/api/voice/live**", (socket) => {
     socket.send(JSON.stringify({ type: "closed", accessRefused: true, error: "Forbidden" }));
   });
@@ -111,3 +108,37 @@ test("a refused live call falls back to a working voice transcript", async ({ pa
   await say(page, "remember that I like tea");
   await expect(call.getByText("remember that I like tea", { exact: true })).toBeVisible();
 });
+
+test("an interrupted live call explains why the call card closed", async ({ page }, testInfo) => {
+  await signup(
+    page,
+    `call-interrupted-${Date.now()}@rakazo.test`,
+    "password12",
+    "Interrupted Call",
+  );
+  await completeOnboarding(page);
+  await enableLiveVoice(page);
+  await page.addInitScript(() => {
+    navigator.mediaDevices.getUserMedia = async () =>
+      new AudioContext().createMediaStreamDestination().stream;
+  });
+  let live: WebSocketRoute | undefined;
+  await page.routeWebSocket("**/api/voice/live**", (socket) => {
+    live = socket;
+    socket.send(JSON.stringify({ type: "ready", callId: "test", provider: "scripted" }));
+  });
+  const call = await startCall(page);
+  live!.send(JSON.stringify({ type: "closed", error: "private details" }));
+  await expect(call).toBeHidden();
+  await expect(page.getByText(/live voice connection failed/i)).toBeVisible();
+  await expect(page.getByText("private details")).toHaveCount(0);
+  await captureScreenshot(page, testInfo, "live-call-interrupted");
+});
+
+async function enableLiveVoice(page: Page) {
+  await page.route("**/rpc/voice/status**", async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    await route.fulfill({ response, json: { ...body, json: { ...body.json, realtime: true } } });
+  });
+}
