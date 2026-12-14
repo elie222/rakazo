@@ -123,7 +123,8 @@ if [[ -n "$out" && " $* " == *"/info/refs?"* ]]; then
     printf '%s\n' "$STUB_REFS" > "$out"
     exit 0
   fi
-  # A ref listing: numeric order must beat text order, and prereleases and peeled tags are skipped.
+  # A ref listing: numeric order must beat text order; prereleases, peeled tags and branches whose
+  # names end like a tag are skipped.
   cat > "$out" <<'REFS'
 0040aaaa refs/tags/v0.9.1
 003faaaa refs/tags/v0.10.0
@@ -131,6 +132,7 @@ if [[ -n "$out" && " $* " == *"/info/refs?"* ]]; then
 0045aaaa refs/tags/v0.11.0-rc.1
 003eaaaa refs/tags/v0.7.0
 0035aaaa refs/heads/main
+0048aaaa refs/heads/x/refs/tags/v9.0.0
 REFS
   exit 0
 fi

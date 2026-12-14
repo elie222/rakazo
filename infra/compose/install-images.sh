@@ -233,7 +233,8 @@ latest_release() {
   local refs tag=""
   refs=$(mktemp "${TMPDIR:-/tmp}/rakazo-refs.XXXXXX")
   if curl_download "${REPO_URL}.git/info/refs?service=git-upload-pack" "$refs"; then
-    tag=$(grep -aoE 'refs/tags/v[0-9]+\.[0-9]+\.[0-9]+$' "$refs" | sed 's|^refs/tags/||' |
+    # Each advertised ref is "<length><sha> <name>", so a full tag name follows the space.
+    tag=$(grep -aoE ' refs/tags/v[0-9]+\.[0-9]+\.[0-9]+$' "$refs" | sed 's|^ refs/tags/||' |
       sort -t. -k1.2,1n -k2,2n -k3,3n | tail -n 1) || true
   fi
   rm -f -- "$refs"
