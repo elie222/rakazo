@@ -15,6 +15,21 @@ export const COMPACT_INBOX_ROW = { padding: 12, gap: 10 };
 // Drops the Android create menu below the header pill; the trigger's negative margin keeps the layout.
 export const CREATE_MENU_GAP = 6;
 
+const INBOX_LIST_PADDING_BOTTOM = 32;
+
+export function inboxListPadding(
+  columnInsets: { left: number; right: number },
+  topBar: number,
+  bottomBar: number,
+) {
+  return {
+    paddingLeft: columnInsets.left,
+    paddingRight: columnInsets.right,
+    paddingTop: topBar,
+    paddingBottom: INBOX_LIST_PADDING_BOTTOM + bottomBar,
+  };
+}
+
 export function createInboxStyles() {
   const tokens = mobileTokens();
   return StyleSheet.create({
@@ -32,6 +47,10 @@ export function createInboxStyles() {
       textAlign: "center",
     },
     header: {
+      position: "absolute",
+      top: 0,
+      left: 0,
+      right: 0,
       flexDirection: "row",
       alignItems: "center",
       justifyContent: "space-between",
@@ -94,7 +113,7 @@ export function createInboxStyles() {
     },
     list: {
       flexGrow: 1,
-      paddingBottom: 32,
+      paddingBottom: INBOX_LIST_PADDING_BOTTOM,
     },
     empty: {
       color: native.secondaryLabel,
