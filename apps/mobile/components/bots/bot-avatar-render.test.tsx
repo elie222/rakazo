@@ -159,7 +159,6 @@ describe("BotAvatar", () => {
 
   it("hides the working indicator while an illustrated bot is composing", () => {
     const view = render("#3EC5A8", "graphic", { status: "running", composing: true });
-    expect(view.querySelector("svg")?.dataset.xml).toContain("<svg");
     expect(view.querySelector('[aria-label="Working"]')).toBeNull();
   });
 

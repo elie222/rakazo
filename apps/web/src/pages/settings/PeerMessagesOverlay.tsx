@@ -201,9 +201,7 @@ export function PeerMessagesOverlay({
                   className={`flex ${sent ? "justify-end" : "justify-start"}`}
                 >
                   <div
-                    className={`${peerMessage.blocks?.some((block) => block.kind === "page" || block.kind === "chart" || block.kind === "products") ? "w-[552px]" : ""} max-w-[80%] rounded-2xl px-4 py-2.5 ${
-                      sent ? "bg-accent" : "bg-muted"
-                    }`}
+                    className={`${peerMessage.blocks?.some((block) => block.kind === "page" || block.kind === "chart" || block.kind === "products") ? "w-[552px]" : ""} max-w-[80%] rounded-2xl bg-muted px-4 py-2.5`}
                   >
                     <div
                       className="mb-1 text-label font-medium"

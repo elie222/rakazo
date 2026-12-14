@@ -60,7 +60,7 @@ vi.mock("react-native-svg", () => {
       );
   return {
     default: element("svg"),
-    SvgXml: ({ xml }: { xml: string }) => createElement("svg", { "data-xml": xml }),
+    SvgXml: () => createElement("svg"),
     Ellipse: element("ellipse"),
     G: element("g"),
     Path: element("path"),

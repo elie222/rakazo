@@ -1,4 +1,4 @@
-use BotAvatar, Page, Reply, LabeledChoice from "../shapes.contract"
+use BotAvatar, Page, Reply from "../shapes.contract"
 use Avatar, AvatarPackPicker from "../ui/avatar.contract"
 use NextIcon from "../ui/icons.contract"
 use SettingsButton, SettingsError, SettingsRow, SettingsSection from "../ui/settings.contract"
@@ -27,11 +27,17 @@ shape AppearanceChoices
   hasPhoto: bool
   colors: AppearanceColor[]
 
+shape WardrobeChoice
+  key: string
+  value: string
+  label: string
+  art: string
+
 shape WardrobeGroup
   key: string
   label: string
   selected: string
-  choices: LabeledChoice[]
+  choices: WardrobeChoice[]
 
 shape AppearancePreview
   wardrobe: WardrobeGroup[]
@@ -203,11 +209,14 @@ component BotAppearance
           if vector
             AvatarPackPicker(value=style, label="Icon set", busy=busy, pick=selectStyle, testId="bot-appearance-style")
             for group in preview.wardrobe key=group.key
-              row align-items="center" gap=8
-                text group.label flex=1
-                select value=group.selected change=dress disabled=busy aria-label=group.label testId=`bot-wardrobe-${group.key}`
-                  for item in group.choices key=item.key
-                    option item.label value=item.key
+              text group.label font="-exact-subheadline" font-weight=500
+              row gap=4 flex-wrap="wrap" role="group" aria-label=group.label testId=`bot-wardrobe-${group.key}`
+                for item in group.choices key=item.key
+                  button appearance="none" press=dress(item.value) disabled=busy aria-label=item.label title=item.label
+                    aria-pressed=(group.selected == item.value) border-radius="radius.control" padding=4
+                    background-color=(group.selected == item.value ? "secondary" : "transparent")
+                    testId=`bot-wardrobe-${group.key}-${item.key}`
+                    image item.art width=32 height=32 object-fit="contain" aria-hidden="true"
             if keepsMatchingDefault and not styleChanged
               row justify-content="flex-start"
                 button appearance="none" background-color=(followAccount ? "secondary" : "transparent")

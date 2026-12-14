@@ -157,7 +157,9 @@ export const avatarSources: Pick<
       label: avatarMessage(key).message,
       selected: items.find((item) => item.selected)?.value ?? "",
       choices: items.map((item) => ({
-        key: item.value,
+        key: item.item,
+        value: item.value,
+        art: `data:image/svg+xml,${encodeURIComponent(item.art)}`,
         label: avatarMessage(item.item, key).message,
       })),
     })),

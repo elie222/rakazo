@@ -167,7 +167,6 @@ export default function PeerChat() {
           chat.messages.map((item, index) => {
             const sent = item.direction === "sent";
             const hasInlineImages = item.blocks?.some(isInlineImageBlock);
-            const bubbleStyle = [styles.bubble, sent && styles.sentBubble];
             return (
               <View
                 key={`${item.messageId}-${index}`}
@@ -175,10 +174,10 @@ export default function PeerChat() {
                   styles.message,
                   item.blocks?.some((block) => block.kind === "page") && { width: "85%" },
                   sent ? styles.sent : styles.received,
-                  hasInlineImages ? { gap: 8 } : bubbleStyle,
+                  hasInlineImages ? { gap: 8 } : styles.bubble,
                 ]}
               >
-                <View style={hasInlineImages ? bubbleStyle : undefined}>
+                <View style={hasInlineImages ? styles.bubble : undefined}>
                   <Text
                     style={[
                       styles.speaker,
@@ -233,7 +232,7 @@ export default function PeerChat() {
                       />
                     );
                   return (
-                    <View key={index} style={hasInlineImages ? bubbleStyle : undefined}>
+                    <View key={index} style={hasInlineImages ? styles.bubble : undefined}>
                       <NativeActionButton
                         label={block.name}
                         prominence="plain"
@@ -288,7 +287,6 @@ function createStyles() {
     },
     sent: { alignSelf: "flex-end" },
     received: { alignSelf: "flex-start" },
-    sentBubble: { backgroundColor: tokens.accent },
     speaker: { color: tokens.mutedForeground, ...typeScale.footnote, marginBottom: 4 },
   });
 }
