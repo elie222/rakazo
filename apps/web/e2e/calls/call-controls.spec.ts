@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { captureScreenshot, completeOnboarding, rpc, signup } from "../helpers/helpers";
+import { say, startCall } from "./call-audio";
 
 test("an ongoing call stays in reach on a page outside the shell", async ({ page }, testInfo) => {
   const stamp = Date.now();
@@ -90,4 +91,23 @@ test("an active call keeps a chat read-aloud from starting", async ({ page }, te
   await expect(call).toBeHidden();
   await openMessageMenu();
   await expect(readAloud).toBeEnabled();
+});
+
+test("a refused live call falls back to a working voice transcript", async ({ page }, testInfo) => {
+  await signup(page, `call-fallback-${Date.now()}@rakazo.test`, "password12", "Call Fallback");
+  await completeOnboarding(page);
+  await page.route("**/rpc/voice/status**", async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    await route.fulfill({ response, json: { ...body, json: { ...body.json, realtime: true } } });
+  });
+  await page.routeWebSocket("**/api/voice/live**", (socket) => {
+    socket.send(JSON.stringify({ type: "closed", accessRefused: true, error: "Forbidden" }));
+  });
+  const call = await startCall(page);
+  await expect(call.getByText(/turn-based audio/)).toBeVisible();
+  await captureScreenshot(page, testInfo, "call-realtime-fallback");
+  await call.getByRole("button", { name: "Transcript" }).click();
+  await say(page, "remember that I like tea");
+  await expect(call.getByText("remember that I like tea", { exact: true })).toBeVisible();
 });
