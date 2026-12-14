@@ -142,6 +142,7 @@ component App
   members "./src/bots/avatar-designer.contract"
   provide
     avatarDesignerSpace = inbox.spaceId
+    avatarGenerationRevision = signals.avatarGeneration + modelsChanged
     avatarDesignerBusy = pending(avatarDesigner)
     avatarDesignerError
     avatarDesignerLink

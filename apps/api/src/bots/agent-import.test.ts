@@ -585,6 +585,41 @@ describe("Grok Bot workspace files and group restoration", () => {
     ]);
   });
 
+  it("rejects a file that is also a selected directory before creating the bot", async () => {
+    const createBot = vi.fn();
+    const paths = ["docs/a.md", "Docs"];
+    const files = [
+      {
+        path: GROK_BOT_EXPORT_PATH,
+        content: JSON.stringify({
+          format: "grok-bot-export",
+          version: 1,
+          bots: [
+            {
+              name: "Ada",
+              instructions: "Lead ops.",
+              workspace_files: paths.map((path) => ({ path, content: "notes" })),
+            },
+          ],
+        }),
+      },
+    ];
+    await expect(
+      createImportedBot(services({ createBot }), actor, {
+        ...input,
+        files,
+        selection: {
+          ...input.selection,
+          routines: [],
+          apiKeys: [],
+          instructions: ["instructions:instructions"],
+          workspaceFiles: paths.map((path) => `workspace:${path}`),
+        },
+      }),
+    ).rejects.toMatchObject({ data: { reason: "workspace_file_blocked" } });
+    expect(createBot).not.toHaveBeenCalled();
+  });
+
   it("restores valid groups and reports partial failures without stopping other groups", async () => {
     const createGroup = vi.fn(async (_actor, req: { name: string; botIds: string[] }) => {
       if (req.name === "Failing") {

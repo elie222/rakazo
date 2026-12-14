@@ -206,6 +206,13 @@ describe("useBrowserNotifications chat alerts", () => {
     expect(FakeNotification.shown[0]?.options).toMatchObject({ silent: false, tag: "thread-b" });
   });
 
+  it("leaves alerts to the main window inside Point and Ask", async () => {
+    vi.stubGlobal("rakazoDesktop", { pointAsk: {} });
+    await open({ botId: "bot-a" });
+    await send({ kind: "takeover" });
+    expect(FakeNotification.shown).toEqual([]);
+  });
+
   it("alerts for every kind in another chat while the app is focused", async () => {
     await open({ botId: "bot-a" });
     await send({});

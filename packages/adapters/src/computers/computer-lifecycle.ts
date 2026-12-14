@@ -42,6 +42,7 @@ import {
   planComputerStart,
   recordComputerRunEnd,
   recordComputerRunStart,
+  retryWhileDatabaseUnavailable,
   runsOnComputer,
   spaceTakesWork,
   withTransactionRetry,
@@ -518,10 +519,12 @@ export async function provisionComputer(
         (await deps.sandbox.provisionKind?.(existing.homeKey)) ?? deps.sandbox.describe().id,
       ).serverHomeMount === "always";
     if (hydrated) {
-      const keepLiveCache =
-        reconnecting && sandboxKindCapabilities(existing.kind).serverHomeMount === "always";
-      if (cache) await cache.hydrate(existing.homeKey, { keepLiveCache });
-      else if (remoteDisk) await remoteDisk.hydrate(existing.homeKey, context, { keepLiveCache });
+      const mount =
+        reconnecting && sandboxKindCapabilities(existing.kind).serverHomeMount === "always"
+          ? "reconnect"
+          : "fresh";
+      if (cache) await cache.hydrate(existing.homeKey, { mount });
+      else if (remoteDisk) await remoteDisk.hydrate(existing.homeKey, context, { mount });
     }
     await mkdir(homePath, { recursive: true });
     await onProgress?.("recreating");
@@ -1423,6 +1426,17 @@ export async function releaseComputerExecutionLease(
   });
 }
 
+/** Only retry a fenced write. A failed rollback must not hide the original failure. */
+export async function rollbackSuspension(computerId: string, release: () => Promise<unknown>) {
+  try {
+    await retryWhileDatabaseUnavailable(release, { source: "computer.suspension_rollback" });
+  } catch (rollbackError) {
+    getLogger().error("computer.suspension_rollback_failed", rollbackError, {
+      "computer.id": computerId,
+    });
+  }
+}
+
 export type ComputerReplaceMode = "recover" | "reset" | "update";
 
 export async function replaceComputer(
@@ -1571,26 +1585,31 @@ export async function replaceComputer(
   });
   if (claimed.count !== 1) throw new ComputerBusyError();
   const releaseClaim = () =>
-    deps.prisma.computer.updateMany({
-      where: { id: computerId, state: "suspending", updatedAt: claimStamp },
-      data: { state: previousState, ...previousControl },
-    });
+    rollbackSuspension(computerId, () =>
+      deps.prisma.computer.updateMany({
+        where: { id: computerId, state: "suspending", updatedAt: claimStamp },
+        data: { state: previousState, ...previousControl },
+      }),
+    );
   // Re-check after the claim in case a run started between the pre-check and CAS. Under this
   // operation's maintenance reservation, runs that arrived later wait for it without touching
   // the computer, so only a live lease means one is still using it.
-  const inUse =
-    existing.maintenanceId === context.operationId
-      ? await deps.prisma.computerExecutionLease.findFirst({
-          where: { computerId, expiresAt: { gt: new Date() } },
-          select: { id: true },
-        })
-      : await deps.prisma.run.findFirst({
-          where: {
-            ...computerReplacementRuns(),
-            AND: [runsOnComputer(existing)],
-          },
-          select: { id: true },
-        });
+  const inUse = await (existing.maintenanceId === context.operationId
+    ? deps.prisma.computerExecutionLease.findFirst({
+        where: { computerId, expiresAt: { gt: new Date() } },
+        select: { id: true },
+      })
+    : deps.prisma.run.findFirst({
+        where: {
+          ...computerReplacementRuns(),
+          AND: [runsOnComputer(existing)],
+        },
+        select: { id: true },
+      })
+  ).catch(async (error) => {
+    await releaseClaim();
+    throw error;
+  });
   if (inUse) {
     await releaseClaim();
     throw new ComputerBusyError();
@@ -1649,7 +1668,7 @@ export async function replaceComputer(
   const oldRef = existing.providerRef ? toComputerRef(existing) : null;
   // Until teardown starts the old computer is still running, so a failure before then leaves it
   // running, and a later Recover tries to save its work first.
-  let tornDown = false;
+  let phase: "saving" | "recreating" | "stopped" = "saving";
   try {
     // Retry the checkpoint even after an earlier update left the row in error.
     if (oldRef && (mode === "update" || (existing.state === "running" && mode === "recover"))) {
@@ -1698,7 +1717,7 @@ export async function replaceComputer(
       }
     }
     await onProgress?.("recreating");
-    tornDown = true;
+    phase = "recreating";
     if (oldRef) {
       await deps.sandbox.releaseScreen?.(oldRef, context).catch(() => undefined);
       try {
@@ -1728,28 +1747,32 @@ export async function replaceComputer(
       },
     });
     if (stopped.count !== 1) throw new ComputerBusyError();
+    phase = "stopped";
     await recordComputerRunEnd(deps.prisma, existing, "replaced");
     await endTeachingWithLease(deps, existing.spaceId, existing.controlLeaseId);
     return provisionComputer(deps, computerId, context, controlHolder, onProgress);
   } catch (error) {
+    // Once the stop committed, cleanup failures must not resurrect the old machine.
+    if (phase === "stopped") throw error;
     const failedState: ComputerState =
       retained && (previousState === "stopped" || previousState === "suspended")
         ? previousState
         : previousState === "quarantined"
           ? "quarantined"
-          : previousState === "running" && !tornDown
+          : previousState === "running" && phase === "saving"
             ? "running"
             : "error";
-    await deps.prisma.computer
-      .updateMany({
+    await rollbackSuspension(computerId, () =>
+      deps.prisma.computer.updateMany({
         where: {
           id: computerId,
+          state: "suspending",
           updatedAt: claimStamp,
           maintenanceId: existing.maintenanceId ?? null,
         },
         data: { state: failedState },
-      })
-      .catch(() => undefined);
+      }),
+    );
     throw error;
   }
 }

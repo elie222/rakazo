@@ -144,11 +144,12 @@ export function useBrowserNotifications(
   // An alert that arrives before the permission answer is held like a thread event, one per
   // chat and kind, newest first, so a long session cannot burst on a later grant.
   const pendingAlerts = useRef(new Map<string, ChatAlert>());
-  const showAlertRef = useRef<((alert: ChatAlert, replay?: boolean) => void) | null>(null);
+  const showAlertRef = useRef<((alert: ChatAlert) => void) | null>(null);
   useEffect(() => {
-    const show = (alert: ChatAlert, replay = false) => {
+    const show = (alert: ChatAlert) => {
       if (typeof Notification === "undefined") return;
       if (Notification.permission === "denied") return;
+      if (desktopBridge()?.pointAsk) return;
       const asksOwner = chatAlertNeedsAttention(alert.kind) && alert.attention !== false;
       // A muted chat stays silent unless the alert asks its owner to act.
       const alertChat = alert.groupId
@@ -258,7 +259,8 @@ export function useBrowserNotifications(
       : botsRef.current.find((bot) => bot.id === pending.botId);
   const deliverBrowserNotification = useCallback((pending: PendingBrowserNotification): boolean => {
     const currentBot = botsRef.current.find((bot) => bot.id === pending.botId);
-    if (!currentBot || typeof Notification === "undefined") return true;
+    if (!currentBot || typeof Notification === "undefined" || desktopBridge()?.pointAsk)
+      return true;
     const chat = chatFor(pending);
     // A reply queued while permission was pending can be snoozed before it is shown.
     if (snoozedOrdinaryReply(pending.event, chat)) return true;
@@ -318,7 +320,7 @@ export function useBrowserNotifications(
           chatSnoozed(chat, Date.now())
         )
           continue;
-        showAlertRef.current?.(alert, true);
+        showAlertRef.current?.(alert);
       }
     if (typeof Notification === "undefined" || Notification.permission === "granted")
       pendingAlerts.current.clear();

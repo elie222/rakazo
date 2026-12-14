@@ -1024,6 +1024,8 @@ model Space {
   notificationPreferences     NotificationPreference[]
   computers                   Computer[]
   computerRuns                ComputerRun[]
+  devSandboxes                DevSandbox[]
+  devSandboxTemplates         DevSandboxTemplate[]
   externalEffects             ExternalEffect[]
   mcpServers                  McpServer[]
   mcpOAuthSessions            McpOAuthSession[]
@@ -1404,6 +1406,8 @@ model Bot {
   members           BotMember[]
   memberThreads     Thread[]          @relation("BotMemberThreads")
   memberComputers   Computer[]        @relation("BotMemberComputers")
+  devSandboxes      DevSandbox[]
+  devSandboxTemplates DevSandboxTemplate[]
   memberMemoryDocuments MemberMemoryDocument[]
   memorySuggestions     MemorySuggestion[]
   routines          Routine[]
@@ -1779,6 +1783,7 @@ model Run {
   @@index([threadId, status, createdAt])
   @@index([threadId, createdAt, id])
   @@index([userId, status, createdAt])
+  // Expression index runs_thread_terminal_idx (latest terminal by end time) is created in SQL.
   // Partial index runs_recent_activity_idx (recent foreground activity) is created in SQL.
   // Partial index runs_bot_outcome_pending_idx (unreturned bot-message outcomes) is created in SQL.
   // Partial index runs_helper_outcome_pending_idx (unreturned background-helper outcomes) is created in SQL.
@@ -2533,6 +2538,8 @@ model Computer {
   homeStorageId           String?                  @unique
   homeStorageKey          String?
   homeStorageRevision     String?
+  /// Changes on each restore, even when the restored revision was previously current.
+  homeRestoreId           String?
   /// Remote disk storage (e.g. Archil): provider id, durable disk id, and the active mount
   /// session's revocation handle (never the mount secret itself).
   homeDiskProvider        String?
@@ -2660,6 +2667,76 @@ model ComputerExecutionLease {
   @@index([computerId, expiresAt])
   @@index([botId, expiresAt])
   @@map("computer_execution_leases")
+}
+
+/// Reusable snapshot template for ephemeral dev sandboxes. Deployment-owned templates
+/// (`connectionUserId` null) are shared across the Space; account-owned templates stay bound
+/// to the account that created them.
+model DevSandboxTemplate {
+  id               String       @id @default(cuid())
+  spaceId          String
+  space            Space        @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  createdByBotId   String?
+  createdByBot     Bot?         @relation(fields: [createdByBotId], references: [id], onDelete: SetNull)
+  createdByUserId  String?
+  /// Slug chosen by the bot (lowercase letters, digits, hyphens). Unique within a Space.
+  name             String
+  description      String?
+  kind             String
+  /// Opaque provider-side snapshot identifier (replaced atomically on update).
+  providerRef      String
+  ownConnection    Boolean      @default(false)
+  /// User whose connected provider account owns this snapshot; null for deployment credentials.
+  connectionUserId String?
+  defaultSize      String       @default("small")
+  createdAt        DateTime     @default(now())
+  updatedAt        DateTime     @updatedAt
+  sandboxes        DevSandbox[]
+
+  @@unique([spaceId, name])
+  @@unique([kind, providerRef])
+  @@index([spaceId, kind])
+  @@map("dev_sandbox_templates")
+}
+
+/// Ephemeral dev sandbox owned by one bot in a Space. Auto-sleeps between commands at the
+/// provider and is deleted on request or once idle past `expiresAt`.
+model DevSandbox {
+  id               String              @id @default(cuid())
+  spaceId          String
+  space            Space               @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  botId            String
+  bot              Bot                 @relation(fields: [botId], references: [id], onDelete: Cascade)
+  userId           String
+  threadId         String?
+  name             String?
+  templateId       String?
+  template         DevSandboxTemplate? @relation(fields: [templateId], references: [id], onDelete: SetNull)
+  kind             String
+  /// Populated once the provider allocates the machine; null while reserving capacity.
+  providerRef      String?
+  size             String              @default("small")
+  ownConnection    Boolean             @default(false)
+  /// User whose connected provider account owns this machine; null for deployment credentials.
+  connectionUserId String?
+  /// Lifecycle state: `provisioning` | `active` | `deleting` | `deleted`.
+  state            String              @default("provisioning")
+  /// Count of in-flight exec/save operations; expiry cleanup refuses to delete while > 0 and unexpired.
+  activeOperations Int                 @default(0)
+  /// Expiry of the latest in-flight operation claim; prevents crashed workers from stranding a sandbox.
+  busyUntil        DateTime?
+  /// Start of the current metered compute stretch (paired with ComputerRun).
+  runningSince     DateTime?
+  lastUsedAt       DateTime            @default(now())
+  expiresAt        DateTime
+  createdAt        DateTime            @default(now())
+  updatedAt        DateTime            @updatedAt
+
+  @@unique([kind, providerRef])
+  @@index([spaceId, state])
+  @@index([botId, state])
+  @@index([state, expiresAt])
+  @@map("dev_sandboxes")
 }
 
 model Artifact {

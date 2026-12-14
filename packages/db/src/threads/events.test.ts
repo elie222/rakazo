@@ -1336,6 +1336,7 @@ describe("pauseRunForInput", () => {
           findUnique: vi.fn().mockResolvedValue({
             status: "running",
             userId: owner,
+            trigger: "user",
             createdAt: new Date("2026-08-16T12:00:00.000Z"),
             threadId: "thread-1",
           }),
@@ -1453,7 +1454,11 @@ describe("pauseRunForInput", () => {
         data: expect.objectContaining({
           runId: "run-1",
           type: "run.waiting_input",
-          payload: owner ? { userId: owner } : {},
+          payload: {
+            runCreatedAt: "2026-08-16T12:00:00.000Z",
+            trigger: "user",
+            ...(owner ? { userId: owner } : {}),
+          },
         }),
       });
       expect(publish).toHaveBeenCalledWith("thread:thread-1", JSON.stringify({ cursor: 8 }));

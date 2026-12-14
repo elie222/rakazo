@@ -92,9 +92,11 @@ export function replaceComposerDraft(
   threadKey: string,
   text: string,
   bindings: readonly ComposerMentionBinding[],
-): void {
+): boolean {
   writeComposerDraft(threadKey, text, undefined, bindings);
+  const persisted = !unsavedDrafts.has(threadKey);
   replacedDrafts.emit(threadKey, text);
+  return persisted;
 }
 
 export function beginComposerDraftSubmission(

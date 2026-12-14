@@ -71,6 +71,7 @@ const IN_GUEST_REMOTE_DISK: string[] = [
   "novita",
 ];
 const UNAVAILABLE: string[] = ["none"];
+const DEV_SANDBOXES: string[] = ["boat", "fake"];
 const UNDECLARED: Row = [false, true, false, false, DEFAULT_SCREEN, "never", false, false];
 
 function capabilities([
@@ -114,6 +115,7 @@ describe("sandbox kind capabilities", () => {
       ...(OFFERS_HOST_COMPUTER.includes(kind) ? { offersHostComputer: true } : {}),
       ...(IN_GUEST_REMOTE_DISK.includes(kind) ? { remoteDiskMount: "in-guest" as const } : {}),
       ...(UNAVAILABLE.includes(kind) ? { unavailable: true } : {}),
+      ...(DEV_SANDBOXES.includes(kind) ? { devSandboxes: true } : {}),
     });
   });
 

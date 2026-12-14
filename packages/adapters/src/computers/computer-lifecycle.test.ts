@@ -4660,70 +4660,91 @@ describe("computer replacement", () => {
     },
   );
 
-  it("aborts update when checkpoint fails with an ordinary provider error", async () => {
-    const dataDir = await mkdtemp(path.join(tmpdir(), "rakazo-update-checkpoint-"));
-    const homeRoot = await mkdtemp(path.join(tmpdir(), "rakazo-update-checkpoint-home-"));
-    const home = new LocalAgentHomeStore(homeRoot);
-    const sandbox = new FakeSandboxProvider();
-    const first = await sandbox.provision({ botId: "bot-1", homePath: dataDir }, context);
-    vi.spyOn(sandbox, "exportWorkspace").mockImplementation(() => {
-      throw new Error("ECONNRESET");
-    });
-
-    const computerRecord = {
-      id: "computer-1",
-      homeKey: "bot-1",
-      providerRef: first.providerRef,
-      kind: "fake",
-      scope: "dedicated",
-      state: "running",
-      controlLeaseId: null,
-      updatedAt: new Date("2024-01-01T00:00:00.000Z"),
-      homeRevision: null,
-    };
-    const updateMany = vi.fn().mockResolvedValueOnce({ count: 1 }).mockResolvedValue({ count: 1 });
-    const prisma = {
-      $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => fn(prisma)),
-      $queryRaw: vi.fn(async () => []),
-      space: { findUnique: vi.fn(async () => null) },
-      computer: {
-        findUniqueOrThrow: vi.fn().mockResolvedValue(computerRecord),
-        findFirst: vi
-          .fn()
-          .mockResolvedValue({ state: "running", restorePending: false, screenGeneration: 0 }),
-        updateMany,
-        update: vi.fn(),
-      },
-      run: { findFirst: vi.fn().mockResolvedValue(null) },
-    } as unknown as PrismaClient;
-    const destroy = vi.spyOn(sandbox, "destroy");
-
-    try {
-      await expect(
-        replaceComputer(
-          {
-            prisma,
-            sandbox,
-            home,
-            jobs: jobQueue(),
-            events: {} as ThreadEvents,
-            dataDir,
-          },
-          "computer-1",
-          "update",
-          context,
-        ),
-      ).rejects.toThrow("ECONNRESET");
-      expect(destroy).not.toHaveBeenCalled();
-      expect(updateMany).toHaveBeenLastCalledWith({
-        where: { id: "computer-1", maintenanceId: null, updatedAt: expect.any(Date) },
-        data: { state: "running" },
+  it.each(["hold check", "checkpoint"])(
+    "aborts update when the %s fails before teardown",
+    async (stage) => {
+      const dataDir = await mkdtemp(path.join(tmpdir(), "rakazo-update-checkpoint-"));
+      const homeRoot = await mkdtemp(path.join(tmpdir(), "rakazo-update-checkpoint-home-"));
+      const home = new LocalAgentHomeStore(homeRoot);
+      const sandbox = new FakeSandboxProvider();
+      const first = await sandbox.provision({ botId: "bot-1", homePath: dataDir }, context);
+      vi.spyOn(sandbox, "exportWorkspace").mockImplementation(() => {
+        throw new Error("ECONNRESET");
       });
-    } finally {
-      await rm(dataDir, { recursive: true, force: true });
-      await rm(homeRoot, { recursive: true, force: true });
-    }
-  });
+
+      const computerRecord = {
+        id: "computer-1",
+        homeKey: "bot-1",
+        providerRef: first.providerRef,
+        kind: "fake",
+        scope: "dedicated",
+        state: "running",
+        controlLeaseId: null,
+        updatedAt: new Date("2024-01-01T00:00:00.000Z"),
+        homeRevision: null,
+      };
+      const updateMany = vi
+        .fn()
+        .mockResolvedValueOnce({ count: 1 })
+        .mockResolvedValue({ count: 1 });
+      if (stage === "hold check")
+        updateMany.mockRejectedValueOnce(
+          Object.assign(new Error("database restarting"), { code: "57P03" }),
+        );
+      const prisma = {
+        $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => fn(prisma)),
+        $queryRaw: vi.fn(async () => []),
+        space: { findUnique: vi.fn(async () => null) },
+        computer: {
+          findUniqueOrThrow: vi.fn().mockResolvedValue(computerRecord),
+          findFirst: vi
+            .fn()
+            .mockResolvedValue({ state: "running", restorePending: false, screenGeneration: 0 }),
+          updateMany,
+          update: vi.fn(),
+        },
+        run: {
+          findFirst:
+            stage === "hold check"
+              ? vi.fn().mockRejectedValue(new Error("ECONNRESET"))
+              : vi.fn().mockResolvedValue(null),
+        },
+      } as unknown as PrismaClient;
+      const destroy = vi.spyOn(sandbox, "destroy");
+
+      try {
+        await expect(
+          replaceComputer(
+            {
+              prisma,
+              sandbox,
+              home,
+              jobs: jobQueue(),
+              events: {} as ThreadEvents,
+              dataDir,
+            },
+            "computer-1",
+            "update",
+            context,
+          ),
+        ).rejects.toThrow("ECONNRESET");
+        if (stage === "hold check") expect(updateMany).toHaveBeenCalledTimes(3);
+        expect(destroy).not.toHaveBeenCalled();
+        expect(updateMany).toHaveBeenLastCalledWith({
+          where: {
+            id: "computer-1",
+            state: "suspending",
+            ...(stage === "checkpoint" ? { maintenanceId: null } : {}),
+            updatedAt: expect.any(Date),
+          },
+          data: { state: "running" },
+        });
+      } finally {
+        await rm(dataDir, { recursive: true, force: true });
+        await rm(homeRoot, { recursive: true, force: true });
+      }
+    },
+  );
 });
 
 function idleTakeoverComputer(overrides: Record<string, unknown> = {}) {

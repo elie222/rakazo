@@ -2,7 +2,7 @@ import type { PrismaClient } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import {
   createThreadRunClassifier,
-  loadAllMessages,
+  exportMessagePages,
   loadMessagePage,
   shouldForwardBackgroundThreadEvent,
   shouldForwardPeerThreadEvent,
@@ -1008,17 +1008,66 @@ describe("thread message pages", () => {
       runId: null,
       createdAt: new Date("2026-08-16T00:00:00.000Z"),
     });
-    const findMany = vi
+    const sizes = vi
       .fn()
-      .mockResolvedValueOnce([row(4), row(3), row(2)])
-      .mockResolvedValueOnce([row(2), row(1), row(0)])
-      .mockResolvedValueOnce([row(0)]);
-    const prisma = { message: { findMany } } as unknown as PrismaClient;
+      .mockResolvedValueOnce([
+        { seq: 4, bytes: 800000 },
+        { seq: 3, bytes: 800000 },
+      ])
+      .mockResolvedValueOnce([
+        { seq: 2, bytes: 50 },
+        { seq: 1, bytes: 50 },
+      ])
+      .mockResolvedValueOnce([{ seq: 0, bytes: 50 }]);
+    const findMany = vi.fn(async ({ where }: { where: { seq: { in: number[] } } }) =>
+      where.seq.in.slice().reverse().map(row),
+    );
+    const prisma = { $queryRaw: sizes, message: { findMany } } as unknown as PrismaClient;
 
-    const messages = await loadAllMessages(prisma, "thread-1", 2);
+    const pages = [];
+    for await (const page of exportMessagePages(prisma, "thread-1", 2, { format: "manifest" }))
+      pages.push(page);
+    const messages = pages.reverse().flat();
 
     expect(messages.map((message) => message.seq)).toEqual([0, 1, 2, 3, 4]);
-    expect(findMany.mock.calls.map(([query]) => query.where.seq?.lt)).toEqual([undefined, 3, 1]);
+    expect(findMany.mock.calls.map(([query]) => query.where.seq.in)).toEqual([
+      [4],
+      [3],
+      [2, 1],
+      [0],
+    ]);
+  });
+
+  it("stops before looking up peer runs when a history read is cancelled", async () => {
+    const controller = new AbortController();
+    const run = { findMany: vi.fn() };
+    const prisma = {
+      $queryRaw: async () => [{ seq: 2, bytes: 50 }],
+      message: {
+        findMany: async () => {
+          controller.abort();
+          return [peerReceipt(2)];
+        },
+      },
+      run,
+    } as unknown as PrismaClient;
+    await expect(
+      exportMessagePages(prisma, "thread-1", 1, {
+        format: "markdown",
+        signal: controller.signal,
+      }).next(),
+    ).rejects.toMatchObject({ name: "AbortError" });
+    expect(run.findMany).not.toHaveBeenCalled();
+  });
+
+  it("stops reading history when the export is cancelled", async () => {
+    const signal = AbortSignal.abort();
+    const findMany = vi.fn();
+    const prisma = { message: { findMany } } as unknown as PrismaClient;
+    await expect(
+      exportMessagePages(prisma, "thread-1", 2, { format: "manifest", signal }).next(),
+    ).rejects.toBe(signal.reason);
+    expect(findMany).not.toHaveBeenCalled();
   });
 
   it("derives callId from a call client nonce and leaves plain messages without one", async () => {

@@ -70,6 +70,8 @@ try {
       );
       await stop({ letRunsFinish, connectionsClosed });
       await logger.flush({ timeoutMs: 2_000 });
+      // A stalled cache operation can still own a pool socket after the shutdown deadline.
+      process.exit();
     })();
     return stopped;
   };
