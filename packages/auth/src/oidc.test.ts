@@ -28,6 +28,8 @@ let discoveryDown: boolean;
 let discoveryCalls: string[];
 /** Hides the default keys so a sign-in can only succeed through the configured document. */
 let scopedKeysOnly: boolean;
+/** Requests that reached the redirect target, which no sign-in may make. */
+let otherOriginCalls: number;
 let activeIssuer = issuer;
 let sequence: number;
 let cookies: string;
@@ -261,6 +263,7 @@ beforeEach(() => {
   discoveryDown = false;
   discoveryCalls = [];
   scopedKeysOnly = false;
+  otherOriginCalls = 0;
   activeIssuer = issuer;
   sequence = 0;
   cookies = "";
@@ -280,6 +283,7 @@ beforeEach(() => {
       // A valid document for the redirect target proves the origin check refuses it rather than
       // failing to fetch it.
       if (url.origin === OTHER_ORIGIN) {
+        otherOriginCalls += 1;
         if (url.pathname !== "/openid-configuration") throw new Error("Unexpected offline request");
         return json({
           issuer: activeIssuer,
@@ -444,6 +448,7 @@ describe("OIDC callbacks", () => {
       (await request("/sign-in/social", { provider: "oidc", callbackURL: `${origin}/app` })).status,
     ).toBe(503);
     expect(auth.ssoAvailability()).toBe("unavailable");
+    expect(otherOriginCalls).toBe(0);
   });
   it.each(["ios", "android"])(
     "keeps the originating %s platform through the browser callback",
