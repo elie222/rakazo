@@ -477,8 +477,6 @@ async function finalReply(ctx: RunContext) {
 // the failure path, where a second finalizeRun would match no rows and silently
 // skip the completion notification.
 async function enqueueHistoryCompaction(ctx: RunContext) {
-  // A split delivery cannot summarize the thread. Leave any eligible job under its key.
-  if (ctx.source.firstSiblingSeq != null) return;
   const { deps, run, thread } = ctx;
   try {
     const updatedThread = await deps.prisma.thread.findUniqueOrThrow({
@@ -497,7 +495,11 @@ async function enqueueHistoryCompaction(ctx: RunContext) {
         COMPACTION_BATCH_SIZE,
       )
     ) {
-      await deps.jobs.enqueue(historyCompactJob(thread.id, run.userId, run.id));
+      const job = historyCompactJob(thread.id, run.userId, run.id);
+      // A split turn can compact only the prefix before its deliveries.
+      await deps.jobs.enqueue(
+        ctx.source.firstSiblingSeq == null ? job : { ...job, keepExisting: true },
+      );
     }
   } catch (error) {
     getLogger().error("history.compact enqueue failed", error);

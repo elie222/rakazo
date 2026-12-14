@@ -9,6 +9,7 @@ import {
 } from "@rakazo/adapter-kit";
 import type { Deferred } from "@rakazo/core/test-async";
 import { deferred } from "@rakazo/core/test-async";
+import type { PrismaClient } from "@rakazo/db";
 import { createLogger, createTestSink, installLogger } from "@rakazo/logging";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ABANDONED_SUSPEND_CLAIM_MS } from "../../computers/computer-idle.js";
@@ -69,6 +70,43 @@ const WHERE = { spaceId: "space-1", botId: "bot-1", receivedAt: 0 };
 
 describe("InMemoryJobQueue", () => {
   afterEach(() => vi.useRealTimers());
+
+  it("starts without worker tables on a Prisma-only database", async () => {
+    const query = vi.fn(async (_sql: TemplateStringsArray) => [{ installed: false }]);
+    const queue = new InMemoryJobQueue({ $queryRaw: query } as unknown as PrismaClient);
+    await queue.start(handlers());
+    expect(query).toHaveBeenCalledOnce();
+    expect(query.mock.calls[0]?.[0]).toEqual(
+      expect.arrayContaining([expect.stringContaining("to_regclass")]),
+    );
+    await queue.close();
+  });
+
+  it("acknowledges only the original cleanup when its handler queues a replacement", async () => {
+    const backups: string[] = [];
+    const acknowledge = vi.fn();
+    const queue = new InMemoryJobQueue({
+      $queryRaw: async () => [{ installed: false }],
+      $executeRawUnsafe: async (_sql: string, _name: string, payload: string) =>
+        backups.push(payload),
+      $executeRaw: acknowledge,
+    } as unknown as PrismaClient);
+    const job = {
+      name: "cli.profile.cleanup" as const,
+      payload: { deletedUserId: "fixture" },
+      replaceKey: "cli.owner.cleanup:fixture",
+    };
+    const target = handlers();
+    target["cli.profile.cleanup"] = async () =>
+      queue.enqueue({ ...job, availableAt: new Date(Date.now() + 60000) });
+    await queue.start(target);
+    await queue.enqueue(job);
+    await queue.awaitIdle();
+    expect(backups).toHaveLength(2);
+    expect(backups[0]).not.toEqual(backups[1]);
+    expect(acknowledge).toHaveBeenCalledWith(expect.anything(), job.replaceKey, backups[0]);
+    await queue.close();
+  });
 
   it("reports failed descendants after draining without exposing payloads or errors", async () => {
     const queue = new InMemoryJobQueue();

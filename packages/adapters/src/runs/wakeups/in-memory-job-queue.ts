@@ -90,13 +90,12 @@ export class InMemoryJobQueue implements JobPublisher, JobQueueOrder, JobWorkerH
   constructor(private readonly prisma?: PrismaClient) {}
 
   async enqueue(job: BackgroundJob): Promise<void> {
-    if (this.prisma && job.name === "cli.profile.cleanup")
-      await enqueueGraphileJob(this.prisma, job);
-    await this.queue(job);
+    await this.queue(job, this.prisma);
   }
 
-  private async queue(job: BackgroundJob): Promise<void> {
+  private async queue(job: BackgroundJob, tx?: JobTransaction): Promise<void> {
     const stored = toQueuedJob(job);
+    if (tx && job.name === "cli.profile.cleanup") await enqueueGraphileJob(tx, job, stored.payload);
     if (this.closed) throw new Error("Background job publisher is closed");
     if (this.stopped) throw new Error("Background job publisher is stopped");
     // Keep a keyed job only while attempts remain. An exhausted row stays
@@ -145,8 +144,7 @@ export class InMemoryJobQueue implements JobPublisher, JobQueueOrder, JobWorkerH
   // Only the backup commits with the caller. The timer can still fire on rollback,
   // so the handler checks the current credential before touching a profile.
   async enqueueIn(tx: JobTransaction, job: BackgroundJob): Promise<void> {
-    if (this.prisma && job.name === "cli.profile.cleanup") await enqueueGraphileJob(tx, job);
-    await this.queue(job);
+    await this.queue(job, this.prisma ? tx : undefined);
   }
 
   async enqueueManyIn(tx: JobTransaction, jobs: readonly BackgroundJob[]): Promise<void> {
@@ -248,6 +246,10 @@ export class InMemoryJobQueue implements JobPublisher, JobQueueOrder, JobWorkerH
     this.stopped = false;
     // A retired profile may have no other reference left after a restart.
     if (!this.prisma) return;
+    // Prisma-only databases have no worker schema to recover from.
+    const [worker] = await this.prisma.$queryRaw<Array<{ installed: boolean }>>`
+      SELECT to_regclass('graphile_worker._private_jobs') IS NOT NULL AS installed`;
+    if (!worker?.installed) return;
     const pending = await this.prisma.$queryRaw<
       Array<{ key: string; payload: unknown; run_at: Date }>
     >`
@@ -309,7 +311,12 @@ export class InMemoryJobQueue implements JobPublisher, JobQueueOrder, JobWorkerH
       run: async () => {
         await dispatchJob(handlers, job.name, unpacked.payload, undefined, LAST_ATTEMPT);
         if (this.prisma && job.name === "cli.profile.cleanup" && job.replaceKey)
-          await cancelGraphileJob(this.prisma, job.replaceKey);
+          // The wrapped payload includes a unique job ID. A replacement can reuse
+          // both the key and business payload while this timer is running.
+          await this.prisma.$executeRaw`
+            DELETE FROM graphile_worker._private_jobs
+            WHERE key = ${job.replaceKey} AND locked_at IS NULL
+              AND payload::jsonb = ${JSON.stringify(job.payload)}::jsonb`;
       },
     }).catch((error: unknown) => {
       // A deletion may still be committing. Bound retries if teardown was abandoned.

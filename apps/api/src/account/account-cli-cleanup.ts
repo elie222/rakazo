@@ -1,3 +1,4 @@
+import { SecretStoreUnavailableError } from "@rakazo/adapter-kit";
 import {
   connectablePersonalCli,
   ownerCliAccountCleanupJob,
@@ -19,7 +20,14 @@ async function needsCliCleanup({ prisma, secrets }: SpaceDeletionDeps, userId: s
       where: { id: secretId, userId, spaceId: null },
       select: { ciphertext: true },
     });
-    if (!row || (await savedCliProfileId(secrets, row.ciphertext, secretId)) !== null) return true;
+    // Unknown catalogs still need retirement. The owner job needs only the user ID.
+    try {
+      if (!row || (await savedCliProfileId(secrets, row.ciphertext, secretId)) !== null)
+        return true;
+    } catch (error) {
+      if (error instanceof SecretStoreUnavailableError) return true;
+      throw error;
+    }
   }
   return false;
 }

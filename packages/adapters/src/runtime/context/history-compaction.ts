@@ -237,6 +237,7 @@ export async function compactHistory(
   ) {
     return;
   }
+  let deliveryStart: number | undefined;
   if (sourceRunId) {
     const source = await deps.prisma.run.findFirst({
       where: {
@@ -259,11 +260,8 @@ export async function compactHistory(
     if (!source) return;
     if (source.trigger === "webhook") {
       if (!source.sourceMessageId) return;
-      // A summary and its cursor cover the whole thread. A split delivery must
-      // not read a sibling through either the new batch or an earlier summary.
-      // Use the turn's delivery check with no replay window, then let the next
-      // unrestricted turn summarize the complete history.
-      const { firstSiblingSeq } = await loadRunHistory(
+      // Resolve every linked delivery, including groups outside the replay window.
+      const { firstSiblingSeq, inboundDelivery } = await loadRunHistory(
         deps.prisma,
         source,
         0,
@@ -274,7 +272,19 @@ export async function compactHistory(
           inboundSource: { runId: source.id, messageId: source.sourceMessageId, finalized: true },
         },
       );
-      if (firstSiblingSeq !== undefined) return;
+      if (firstSiblingSeq !== undefined) {
+        if (!inboundDelivery?.roots.length) return;
+        // Each root is the first message of its delivery. Never read a summary
+        // or advance its shared cursor across any part of the current deliveries.
+        const roots = await deps.prisma.message.aggregate({
+          where: { threadId, id: { in: inboundDelivery.roots }, authorUserId: null, role: "user" },
+          _count: true,
+          _min: { seq: true },
+        });
+        if (roots._count !== inboundDelivery.roots.length || roots._min.seq == null) return;
+        deliveryStart = roots._min.seq;
+        if ((thread.historyCompactedUpToSeq ?? NOTHING_COMPACTED) >= deliveryStart) return;
+      }
     }
   }
   const previousCursor = thread.historyCompactedUpToSeq;
@@ -350,7 +360,10 @@ export async function compactHistory(
     batch = await deps.prisma.message.findMany({
       where: { threadId, seq: { gt: range.fromSeqExclusive } },
       orderBy: { seq: "asc" },
-      take: range.take,
+      take:
+        deliveryStart == null
+          ? range.take
+          : Math.min(range.take, deliveryStart - fromSeqExclusive - 1),
       select: {
         id: true,
         seq: true,
@@ -585,7 +598,7 @@ export async function compactHistory(
   // Private member chats never write summaries to Space-owned external semantic memory.
   // Saving only after the compare-and-set also prevents losing workers from creating duplicates.
   let semanticMemory: ConfiguredMemoryProvider | null = null;
-  if (!isPrivateMemberThread) {
+  if (!isPrivateMemberThread && deliveryStart == null) {
     try {
       semanticMemory = await deps.memoryProviders.resolve(thread.spaceId);
     } catch (error) {
@@ -656,6 +669,7 @@ export async function compactHistory(
   // for a thread that accumulated thousands of messages before semantic memory was enabled would
   // otherwise leave most of that history in neither the verbatim window nor the external store.
   if (
+    (deliveryStart == null || lastSeq + 1 < deliveryStart) &&
     shouldEnqueueCompaction(
       latest.nextMessageSeq,
       latest.historyCompactedUpToSeq,
