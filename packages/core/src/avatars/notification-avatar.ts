@@ -1,4 +1,4 @@
-import { BotAvatarValueSchema, isBotAvatarFileUrl, parseBotAvatarValue } from "@rakazo/contracts";
+import { BotAvatarValueSchema, botAvatarPhoto, parseBotAvatarValue } from "@rakazo/contracts";
 import { lightTokens } from "@rakazo/ui-tokens";
 import type { AvatarEyes } from "./avatar-shape.js";
 import {
@@ -31,13 +31,13 @@ export function notificationAvatarSource(bot: {
   color: string;
   avatarSet?: string | null;
 }): string {
-  if (isBotAvatarFileUrl(bot.color)) return bot.color;
+  const photo = botAvatarPhoto(bot.color);
+  if (photo) return photo;
   const portrait = illustratedAvatar(bot.avatarSet ?? undefined, bot.color, bot.id);
   if (portrait) return `data:image/svg+xml,${encodeURIComponent(portrait)}`;
   const parsed = BotAvatarValueSchema.safeParse(bot.color).success
     ? parseBotAvatarValue(bot.color)
     : null;
-  if (parsed?.kind === "image") return parsed.imageUrl;
   const color = resolvePersonaColorDef(
     bot.id,
     parsed && "color" in parsed ? parsed.color : bot.color,

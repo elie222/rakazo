@@ -212,7 +212,7 @@ component BotAppearance
               text group.label font="-exact-subheadline" font-weight=500
               row gap=4 flex-wrap="wrap" role="group" aria-label=group.label testId=`bot-wardrobe-${group.key}`
                 for item in group.choices key=item.key
-                  button appearance="none" press=dress(item.value) disabled=busy aria-label=item.label title=item.label
+                  button appearance="none" press=dress(item.value) disabled=(busy or group.selected == item.value) aria-label=item.label title=item.label
                     aria-pressed=(group.selected == item.value) border-radius="radius.control" padding=4
                     background-color=(group.selected == item.value ? "secondary" : "transparent")
                     testId=`bot-wardrobe-${group.key}-${item.key}`

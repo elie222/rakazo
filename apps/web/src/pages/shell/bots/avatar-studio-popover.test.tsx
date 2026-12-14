@@ -101,6 +101,22 @@ describe("selectable bot icon sets", () => {
     expect(document.querySelector(`img[src="${photo}"]`)).toBeNull();
   });
 
+  it("leaves automatic accessories unpinned when clicked again", async () => {
+    await render("#FF781C", "graphic");
+    await click("Customize bot avatar");
+    const choices = document.querySelectorAll<HTMLButtonElement>(
+      'button[aria-pressed="true"]:has(img)',
+    );
+    expect(choices).toHaveLength(2);
+    for (const choice of choices) await act(async () => choice.click());
+    expect(changed).not.toHaveBeenCalled();
+    const alternative = document.querySelector<HTMLButtonElement>(
+      'button[aria-pressed="false"]:has(img)',
+    );
+    await act(async () => alternative!.click());
+    expect(changed).toHaveBeenCalledOnce();
+  });
+
   it("keeps accessories when reselecting the bot's own shape", async () => {
     await render("#FF781C::wear_coffee.wizard.pilot", "organic");
     await click("Customize bot avatar");

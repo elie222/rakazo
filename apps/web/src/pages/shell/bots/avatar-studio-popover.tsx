@@ -88,7 +88,7 @@ export function BotLookPicker({
                 aria-label={avatarLabel(option.item, key)}
                 aria-pressed={option.selected}
                 className="grid aspect-square place-items-center rounded-lg bg-secondary/50 hover:bg-accent aria-pressed:bg-secondary aria-pressed:ring-1 aria-pressed:ring-foreground"
-                onClick={() => onChange(option.value)}
+                onClick={option.selected ? undefined : () => onChange(option.value)}
               >
                 <img
                   width={33}

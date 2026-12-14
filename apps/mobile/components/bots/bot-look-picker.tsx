@@ -52,7 +52,7 @@ export function BotLookPicker({
               <Choice
                 key={option.item}
                 label={avatarLabel(option.item, key)}
-                disabled={disabled}
+                disabled={disabled || option.selected}
                 selected={option.selected}
                 onPress={() => onChange(option.value)}
               >

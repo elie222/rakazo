@@ -1,5 +1,5 @@
 import type { Bot, ChatAlert, ProductEvent } from "@rakazo/contracts";
-import { chatAlertNeedsAttention } from "@rakazo/contracts";
+import { botAvatarPhoto, chatAlertNeedsAttention } from "@rakazo/contracts";
 import { chatSnoozed, followStream } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import type { RefObject } from "react";
@@ -21,6 +21,12 @@ import {
   organizationsChanged,
   organizationUnreadMayHaveChanged,
 } from "../../lib/spaces/organizations";
+
+type NotificationIcons = typeof import("../../lib/platform/notification-icon");
+
+function iconFor(bot: Bot, icons: NotificationIcons | undefined) {
+  return icons?.notificationIcon(bot) ?? botAvatarPhoto(bot.color);
+}
 
 type PendingBrowserNotification = {
   event: Pick<ProductEvent, "id" | "type" | "threadId" | "botId" | "payload">;
@@ -111,9 +117,7 @@ export function useBrowserNotifications(
   meIdRef.current = meId;
   const soundEnabled = useRef(false);
   soundEnabled.current = notificationSounds === true;
-  const icons = useRef<typeof import("../../lib/platform/notification-icon") | undefined>(
-    undefined,
-  );
+  const icons = useRef<NotificationIcons | undefined>(undefined);
   useEffect(() => {
     if (icons.current) return icons.current.prepareNotificationIcons(bots);
     if (!bots.length) return;
@@ -160,7 +164,7 @@ export function useBrowserNotifications(
           : `${alert.threadId}:${isOpen && playSound && alert.kind === "help" ? "ask" : alert.kind}`;
       try {
         const bot = botsRef.current.find((candidate) => candidate.id === alert.botId);
-        const icon = bot ? icons.current?.notificationIcon(bot) : undefined;
+        const icon = bot ? iconFor(bot, icons.current) : undefined;
         const notification = new Notification(alert.title, {
           body: alert.body,
           ...(icon ? { icon } : {}),
@@ -225,7 +229,7 @@ export function useBrowserNotifications(
         permission: Notification.permission,
         notifiedEventIds: notifiedBrowserEvents.current,
         show: (title, body, tag) => {
-          const icon = icons.current?.notificationIcon(currentBot);
+          const icon = iconFor(currentBot, icons.current);
           const notification = new Notification(title, {
             body,
             tag,

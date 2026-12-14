@@ -114,6 +114,12 @@ export function isBotAvatarFileUrl(value: string): boolean {
   return AVATAR_FILE_URL.test(value);
 }
 
+/** A saved photo that can be displayed directly, without rendering avatar artwork. */
+export function botAvatarPhoto(value: string): string | undefined {
+  if (isBotAvatarFileUrl(value)) return value;
+  return value?.startsWith("data:image/") && isBotAvatarValue(value) ? value : undefined;
+}
+
 export const AVATAR_PROPS = [
   "mail",
   "search",
