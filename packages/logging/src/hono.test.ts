@@ -91,6 +91,19 @@ describe("hono request logging", () => {
     expect(JSON.stringify(sink.events)).not.toContain("private-");
   });
 
+  it("logs a method miss after exact-path middleware as unmatched", async () => {
+    const sink = createTestSink();
+    const app = appWith(createLogger({ service: "rakazo-api", sinks: [sink] }));
+    app.use("/models", (_, next) => next());
+    app.get("/models", (c) => c.json([]));
+    await app.request("/models", { method: "POST" });
+    expect(sink.events[0]).toMatchObject({
+      "http.route": "unmatched",
+      "http.route_prefix": "/models",
+      "http.status": 404,
+    });
+  });
+
   it("distinguishes a routing miss from a wildcard handler returning its own 404", async () => {
     const sink = createTestSink();
     const app = appWith(createLogger({ service: "rakazo-api", sinks: [sink] }));

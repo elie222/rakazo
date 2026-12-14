@@ -69,10 +69,10 @@ function matchedRoute(routePath: string): string {
   return routePath && routePath !== "/*" && routePath !== "*" ? routePath : "unmatched";
 }
 
-/** A prefix middleware can fall through to Hono's default 404. Preserve its safe
+/** Middleware on an exact path or prefix can fall through to Hono's default 404. Preserve its safe
  * template separately, without relabeling a handler's own 404 as a routing miss. */
 export const logRouteMiss: NotFoundHandler = (c) => {
   const route = matchedRoute(c.req.routePath);
-  if (route.endsWith("/*")) enrichLogContext({ "http.route_prefix": route });
+  if (route !== "unmatched") enrichLogContext({ "http.route_prefix": route });
   return c.text("404 Not Found", 404);
 };
