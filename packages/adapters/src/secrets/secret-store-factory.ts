@@ -94,7 +94,13 @@ export class ComposedSecretStore extends SecretChanges implements SecretStore {
     return (this.remote ?? this.encrypted).describe();
   }
   start(): Promise<void> {
-    this.starting ??= this.startOnce();
+    if (!this.starting) {
+      const starting = this.startOnce().catch((error: unknown) => {
+        if (this.starting === starting) this.starting = undefined;
+        throw error;
+      });
+      this.starting = starting;
+    }
     return this.starting;
   }
   private async startOnce(): Promise<void> {

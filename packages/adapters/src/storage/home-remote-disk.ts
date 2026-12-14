@@ -197,6 +197,9 @@ export class PrismaRemoteDiskHomeRecords implements RemoteDiskHomeRecords {
       this.prisma.computer.findMany({
         where: {
           state: { in: ["stopped", "suspended"] },
+          // A retained guest can still have unflushed writes on this mount.
+          // Resume or destroy owns its token until the guest is gone.
+          providerRef: null,
           updatedAt: { lt: olderThan },
           homeDiskProvider: provider,
           homeDiskId: { not: null },
@@ -668,7 +671,7 @@ export class RemoteDiskAgentHomeStore extends LocalAgentHomeStore {
   }
 
   /**
-   * Retries revoking any stale mount tokens left on stopped/suspended computers after transient
+   * Retries revoking any stale mount tokens left on computers without a guest after transient
    * errors, then deletes orphaned Rakazo-owned remote disks past grace age.
    */
   async sweep(

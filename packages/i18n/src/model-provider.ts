@@ -50,3 +50,11 @@ export function modelRefreshNotice(affectedNames: string[]) {
     ? t`Choose another model for ${ph({ names: affectedNames.join(", ") })}.`
     : t`Saved.`;
 }
+
+export function cliSelfHostSetupAdvice(): string {
+  return i18n._({
+    id: "Self-hosting setup: install the CLI on the computer running Rakazo, run this command to sign in, then select Verify.",
+    message:
+      "Self-hosting setup: install the CLI on the computer running Rakazo, run this command to sign in, then select Verify.",
+  });
+}

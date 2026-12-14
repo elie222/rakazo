@@ -111,6 +111,7 @@ export function capabilitiesRoutes(ctx: RouterContext) {
     });
     if (!removed) return;
     if (removed.organizationId) await onOrganizationChange(removed.organizationId);
+    else signalSpaceCapabilities(deps.events, actor.spaceId);
     for (const event of removed.notify) await deps.events.notify(event.threadId, event.seq);
   };
   const availableSourcePresets = async () => {
@@ -497,6 +498,7 @@ export function capabilitiesRoutes(ctx: RouterContext) {
         );
         for (const event of notify) await deps.events.notify(event.threadId, event.seq);
         if (!install) await removeInstall(context.actor, input.id);
+        else if (!install.organization) signalSpaceCapabilities(deps.events, context.actor.spaceId);
         return { install };
       }),
     },

@@ -295,6 +295,8 @@ export interface RakazoDesktop {
      * cannot swap the one-time code the return carries for a session.
      */
     prepare: () => Promise<RakazoDesktopSsoAttempt>;
+    /** Older desktop builds only signal completion after the session exchange. */
+    onCallback?: (listener: (nonce: string) => void) => () => void;
     /** Opens the provider's sign-in in the default browser for a prepared attempt. The result arrives through `onComplete`. */
     open: (authorizationUrl: string, nonce: string) => Promise<void>;
     /** Ends the attempt, so a return that arrives afterwards is ignored. */

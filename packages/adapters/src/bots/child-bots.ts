@@ -442,12 +442,17 @@ export async function archiveBot(
     await stopRunning(currentDedicated);
 
   async function stopRunning(computer: Computer) {
-    await checkpointAndStopComputer(deps, computer, toComputerRef(computer), context);
-    await deps.prisma.computer.updateMany({
+    const reason = await checkpointAndStopComputer(
+      deps,
+      computer,
+      toComputerRef(computer),
+      context,
+    );
+    const stopped = await deps.prisma.computer.updateMany({
       where: { id: computer.id, state: "running", providerRef: computer.providerRef },
       data: stoppedComputer({ machine: "kept", control: "keep" }),
     });
-    await recordComputerRunEnd(deps.prisma, computer, "stopped");
+    if (stopped.count) await recordComputerRunEnd(deps.prisma, computer, reason);
   }
 }
 

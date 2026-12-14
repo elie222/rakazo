@@ -4,6 +4,7 @@ import {
   BOT_MESSAGE_TOO_LONG,
   botMessageContext,
   botMessageHopExhausted,
+  mentionSpans,
   nextBotMessageHop,
   renderBotGroupDirectory,
   renderGroupMembersContext,
@@ -167,7 +168,10 @@ export async function handoffToGroupBot(
       kind: "handoff",
       fromBotId: run.botId,
       toBotId: targetId,
-      text,
+      // History shows a handoff as its text alone, so the text names who takes over.
+      text: mentionSpans(text, [target.name]).some((mention) => mention.start === 0)
+        ? text
+        : `@${target.name} ${text}`,
       hop,
     };
     const message = await createThreadMessageInTransaction(tx, {

@@ -34,8 +34,10 @@ export function chatExportFileName(name: string): string {
     .normalize("NFKC")
     .toLowerCase()
     .replace(/[^\p{L}\p{M}\p{N}]+/gu, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 80);
+    .replace(/^-+/, "")
+    .slice(0, 80)
+    .replace(/[\uD800-\uDBFF]$/, "")
+    .replace(/-+$/, "");
   return slug ? `${slug}-chat.md` : "chat.md";
 }
 

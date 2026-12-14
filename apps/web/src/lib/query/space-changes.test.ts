@@ -32,6 +32,24 @@ it("marks only the reads a change kind covers as stale", async () => {
   expect(invalidated()).toEqual(["runs", "history", "usage", "routines"]);
 });
 
+it("marks applied main-role reads stale after a preferences signal, but not scoped ones", async () => {
+  const client = new QueryClient();
+  const role = (input: Record<string, unknown>) => [
+    ["user:user-1", "space:space-1", "models", "role"],
+    { type: "query", input },
+  ];
+  const applied = role({ role: "main", expectedUserId: "user-1" });
+  const scoped = role({ role: "main", expectedUserId: "user-1", scope: "account" });
+  const bots = key("bots", "list");
+  for (const queryKey of [applied, scoped, bots]) client.setQueryData(queryKey, {});
+
+  await spaceChanged("preferences", client);
+
+  expect(client.getQueryState(applied)?.isInvalidated).toBe(true);
+  expect(client.getQueryState(scoped)?.isInvalidated).toBe(false);
+  expect(client.getQueryState(bots)?.isInvalidated).toBe(false);
+});
+
 it("marks the nested MCP server list stale after a capabilities signal", async () => {
   const client = new QueryClient();
   const servers = key("mcp", "servers", "list");

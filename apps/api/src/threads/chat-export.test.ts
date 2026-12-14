@@ -131,4 +131,9 @@ describe("chat export", () => {
     expect(chatExportFileName("José's Chat")).toBe("josé-s-chat-chat.md");
     expect(chatExportFileName("🙂")).toBe("chat.md");
   });
+
+  it("cuts a long chat name at a whole character with no trailing hyphen", () => {
+    expect(chatExportFileName(`${"a".repeat(79)} b`)).toBe(`${"a".repeat(79)}-chat.md`);
+    expect(chatExportFileName(`a${"𠀀".repeat(80)}`)).toBe(`a${"𠀀".repeat(39)}-chat.md`);
+  });
 });

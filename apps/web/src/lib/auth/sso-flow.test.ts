@@ -52,6 +52,11 @@ type SsoResult = { nonce: string; url: string };
 
 /** A desktop release that signs in through the browser, with no popup path to fall back to. */
 function browserDesktop() {
+  const reports: { name: string; attempt: string; at: number }[] = [];
+  const fetch = async (_url: string, init: RequestInit) => {
+    reports.push(JSON.parse(String(init.body)));
+    throw new Error("Telemetry offline");
+  };
   const location = {
     href: "https://rakazo.example.test/sign-in",
     origin: "https://rakazo.example.test",
@@ -80,6 +85,7 @@ function browserDesktop() {
   );
   vi.stubGlobal("window", {
     rakazoDesktop: { sso },
+    fetch,
     location,
     open: vi.fn(),
     close: vi.fn(),
@@ -94,6 +100,7 @@ function browserDesktop() {
     sso,
     begin,
     callback: () => returnTo,
+    reports,
     listening: () => listener !== undefined,
     complete: (returned: SsoResult) => listener?.(returned),
   };
@@ -350,6 +357,16 @@ it.each<[string, string]>([
     `https://rakazo.example.test${landing}`,
   );
   expect(desktop.listening()).toBe(false);
+  const attempt = desktop.reports[0]?.attempt;
+  expect(attempt).not.toBe(nonce);
+  expect(desktop.reports.every(({ at }, i) => i === 0 || at > desktop.reports[i - 1]!.at)).toBe(
+    true,
+  );
+  expect(desktop.reports.map(({ name, attempt }) => ({ name, attempt }))).toEqual([
+    { name: "desktop_sso_started", attempt },
+    { name: "desktop_sso_callback_received", attempt },
+    ...(landing.includes("error=") ? [] : [{ name: "desktop_sso_completed", attempt }]),
+  ]);
   expect(desktop.sso.cancel).toHaveBeenCalledExactlyOnceWith(nonce);
   expect(window.open).not.toHaveBeenCalled();
 });
@@ -371,6 +388,11 @@ it("ignores browser returns for other attempts, other origins and pages this flo
   desktop.complete({ nonce: nonce!, url: "https://rakazo.example.test/app" });
   await flow;
   expect(desktop.location.assign).toHaveBeenCalledOnce();
+  expect(desktop.reports.map((r) => r.name)).toEqual([
+    "desktop_sso_started",
+    "desktop_sso_callback_received",
+    "desktop_sso_completed",
+  ]);
 });
 
 it("a desktop that cannot open the browser fails the sign-in with the app's own advice, and ends the attempt", async () => {
@@ -475,6 +497,36 @@ it("times out a browser sign-in that never returns, and ends the attempt in the 
   expect(desktop.listening()).toBe(false);
   expect(desktop.location.assign).not.toHaveBeenCalled();
   expect(vi.getTimerCount()).toBe(0);
+  expect(desktop.reports.map((r) => r.name)).toEqual([
+    "desktop_sso_started",
+    "desktop_sso_timed_out",
+  ]);
+});
+
+it("records the matching return even if the native exchange stalls", async () => {
+  vi.useFakeTimers();
+  const desktop = browserDesktop();
+  let callback: ((nonce: string) => void) | undefined;
+  const unsubscribe = vi.fn();
+  Object.assign(desktop.sso, {
+    onCallback(listener: (nonce: string) => void) {
+      callback = listener;
+      return unsubscribe;
+    },
+  });
+  const flow = runSsoFlow(desktop.begin, ["/app"]);
+  const failure = expect(flow).rejects.toThrow("Could not continue");
+  await vi.advanceTimersByTimeAsync(0);
+  callback?.("other");
+  callback?.("attempt");
+  await vi.advanceTimersByTimeAsync(5 * 60_000);
+  await failure;
+  expect(desktop.reports.map((r) => r.name)).toEqual([
+    "desktop_sso_started",
+    "desktop_sso_callback_received",
+    "desktop_sso_timed_out",
+  ]);
+  expect(unsubscribe).toHaveBeenCalledOnce();
 });
 
 it("leaving the page cancels the browser attempt, so its late return cannot sign in", async () => {
@@ -490,6 +542,7 @@ it("leaving the page cancels the browser attempt, so its late return cannot sign
   );
   expect(desktop.listening()).toBe(false);
   expect(desktop.location.assign).not.toHaveBeenCalled();
+  expect(desktop.reports.map((r) => r.name)).toEqual(["desktop_sso_started"]);
 });
 
 it("retry cancels the attempt before it, even while begin is pending", async () => {
