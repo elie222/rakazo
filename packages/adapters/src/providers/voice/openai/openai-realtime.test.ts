@@ -23,6 +23,8 @@ describe("OpenAI realtime session", () => {
   let url: string;
   let upgrades: IncomingMessage[];
   let rejectUpgrade: string | undefined;
+  let stallUpgrade: string | undefined;
+  let stalled: Array<{ destroy(): void }>;
   let setupError: string | number | undefined;
   let sockets: WebSocket[];
   let received: Record<string, unknown>[];
@@ -34,6 +36,8 @@ describe("OpenAI realtime session", () => {
     received = [];
     events = [];
     rejectUpgrade = undefined;
+    stallUpgrade = undefined;
+    stalled = [];
     setupError = undefined;
     http = createServer();
     wss = new WebSocketServer({ noServer: true });
@@ -41,6 +45,12 @@ describe("OpenAI realtime session", () => {
       upgrades.push(request);
       if (rejectUpgrade) {
         socket.end(rejectUpgrade);
+        return;
+      }
+      if (stallUpgrade) {
+        // Headers only: the body never arrives.
+        socket.write(stallUpgrade);
+        stalled.push(socket);
         return;
       }
       wss.handleUpgrade(request, socket, head, (ws) => {
@@ -260,6 +270,13 @@ describe("OpenAI realtime session", () => {
     expect(realtimeUpgradeRefusal(failure)).toBe(refusal);
     expect(failure).toMatchObject({ message: expect.not.stringContaining("private details") });
     if (refusal === "refused") expect(failure).toMatchObject({ code: "VOICE_OUT_OF_CREDIT" });
+  });
+
+  it("keeps a 429 upgrade a refusal when its body stalls", async () => {
+    stallUpgrade = "HTTP/1.1 429 Too Many Requests\r\nContent-Length: 100\r\n\r\n{";
+    const failure = await open().catch((error: unknown) => error);
+    for (const socket of stalled) socket.destroy();
+    expect(realtimeUpgradeRefusal(failure)).toBe("rate_limited");
   });
 
   it("allows a reply race but closes a stalled session on response failure", async () => {

@@ -507,9 +507,11 @@ export class PhoneCallBridge {
       await bestEffort("stop listening for call messages", unsubscribe?.());
       await Promise.allSettled(toolCalls);
       await bestEffort("close the call agent", session.close());
-      if (!handingOver && socket.readyState === socket.OPEN) socket.close(1000, "done");
+      // A failed call was settled above, so no handover will redirect it: close it here too.
+      const handedOver = handingOver && !voiceFailed;
+      if (!handedOver && socket.readyState === socket.OPEN) socket.close(1000, "done");
     }
-    return handingOver && !ended;
+    return handingOver && !voiceFailed && !ended;
   }
 
   private async handOver(callId: string): Promise<void> {

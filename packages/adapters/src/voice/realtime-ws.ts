@@ -16,6 +16,7 @@ import {
 
 const OPEN_TIMEOUT_MS = 15_000;
 const CLOSE_TIMEOUT_MS = 5_000;
+const REFUSAL_BODY_TIMEOUT_MS = 2_000;
 const MAX_MESSAGE_BYTES = 4 * 1024 * 1024;
 /** Drop audio writes if the provider socket already has > 1 MiB queued to bound memory/CPU. */
 const MAX_BUFFERED_BYTES = 1024 * 1024;
@@ -133,7 +134,12 @@ export function openRealtimeSocket<T>(
     ws.on("unexpected-response", async (req, res) => {
       const status = res.statusCode ?? 0;
       lastError = `handshake ${status}`;
-      // Keep the handshake deadline while reading. Only the classification leaves this handler.
+      // The provider has answered, so the open deadline no longer applies: a refusal whose body
+      // stalls stays a refusal. Only the classification leaves this handler.
+      clearTimeout(openTimer);
+      for (const signal of signals) signal.removeEventListener("abort", onAbort);
+      const bodyTimer =
+        status === 429 ? setTimeout(() => res.destroy(), REFUSAL_BODY_TIMEOUT_MS) : undefined;
       const body =
         status === 429
           ? await bestEffort(
@@ -141,9 +147,8 @@ export function openRealtimeSocket<T>(
               readVoiceJson(new Response(Readable.toWeb(res) as ReadableStream<Uint8Array>)),
             )
           : null;
+      clearTimeout(bodyTimer);
       const outOfCredit = voiceAccountIssue(status, body) === "VOICE_OUT_OF_CREDIT";
-      clearTimeout(openTimer);
-      for (const signal of signals) signal.removeEventListener("abort", onAbort);
       reject(realtimeUpgradeError(outOfCredit ? 402 : status, config.providerName));
       res.destroy();
       req.destroy();

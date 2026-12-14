@@ -376,8 +376,13 @@ export class PhoneCallService {
       );
       throw error;
     });
-    if (!(await this.activeRun(run, lease)) || signal.aborted) {
-      await this.end(run, callId);
+    const owned = await this.activeRun(run, lease);
+    if (!owned || signal.aborted) {
+      // A worker that took the run over goes on with this call, so it stays up. A stopped run
+      // hangs it up without a wake: the stop already ended the work it would report to.
+      if (!owned && (await this.runTakenOver(run)))
+        return { error: "The call is no longer active." };
+      await this.end(run, callId, { wake: false });
       return { error: "The call is no longer active." };
     }
     return { ok: true, callId, status: "dialing" };
@@ -391,6 +396,14 @@ export class PhoneCallService {
     const today = await client.phoneCall.count({ where: { userId, createdAt: { gt: since } } });
     if (today < this.deps.limits.dailyCalls) return undefined;
     return { error: `You can place at most ${this.deps.limits.dailyCalls} calls a day.` };
+  }
+
+  /** Still running, but under another worker's lease: that worker replays the call. */
+  private async runTakenOver(run: PlaceCallRun): Promise<boolean> {
+    const current = await runAsSystem("check who runs the call", () =>
+      this.deps.prisma.run.findUnique({ where: { id: run.id }, select: { status: true } }),
+    );
+    return current?.status === "running";
   }
 
   private activeRun(
@@ -745,7 +758,11 @@ export class PhoneCallService {
   }
 
   /** The user hangs up a call from its card. */
-  async end(actor: PhoneCallActor, callId: string): Promise<void> {
+  async end(
+    actor: PhoneCallActor,
+    callId: string,
+    options: { wake?: boolean } = {},
+  ): Promise<void> {
     const call = await runAsSystem("find the user's call", () =>
       this.deps.prisma.phoneCall.updateMany({
         where: {
@@ -781,7 +798,7 @@ export class PhoneCallService {
         });
     }
     // The provider's completed status settles it too; this covers a call that never dialed.
-    await this.finish(callId, { reason: "ended_by_user" });
+    await this.finish(callId, { reason: "ended_by_user", wake: options.wake });
   }
 
   async transcript(actor: PhoneCallActor, callId: string): Promise<PhoneCallTranscript> {
