@@ -270,6 +270,31 @@ describe("runFailureError", () => {
     expect(long?.endsWith("…")).toBe(true);
   });
 
+  it("keeps a backup refusal when clipping hides the primary's empty response", () => {
+    const primary = `503: ${JSON.stringify({
+      detail: "x".repeat(400),
+      message: "Provider returned an empty response",
+    })}`;
+    const error = modelFallbackFailure(primary, [
+      {
+        provider: "gateway",
+        modelId: "backup",
+        status: "failed",
+        reason: "The model refused to complete the request",
+      },
+    ]);
+    const displayed = runFailureError({ type: "run.failed", payload: { error } });
+    expect(normalizeRunError(error).refused).toBe(true);
+    const result = normalizeRunError(displayed!);
+    expect(result.retryMayHelp).toBeUndefined();
+    expect(result.details).toContain("503: Provider returned an empty response");
+    expect(result).toMatchObject({
+      summary: "The model provider declined this request.",
+      recovery: "model",
+      refused: true,
+    });
+  });
+
   it.each([
     { code: "data_inspection_failed", message: "Request blocked. Quoted text: context window " },
     { message: "This content was flagged for possible cybersecurity risk." },

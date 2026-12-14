@@ -317,7 +317,7 @@ export function runFailureError(event: {
   const fallback = parseModelFallbackFailure(message);
   if (fallback) {
     return modelFallbackFailure(
-      clampRunFailure(fallback.primaryError),
+      clampRunFailure(fallback.primaryError, true),
       fallback.backups.map((item) => ({ ...item, reason: clampRunFailure(item.reason) })),
     );
   }
@@ -326,25 +326,39 @@ export function runFailureError(event: {
 
 // A provider can fail with a stack or a whole response body; the run record keeps the full
 // text while the UI shows a bounded first line.
-function clampRunFailure(message: string): string {
+function clampRunFailure(message: string, fallbackPrimary = false): string {
   if (message.length <= RUN_FAILURE_ERROR_MAX) return message;
-  const { status, providerMessage, kind, refused } = normalizeRunError(message);
+  const { status, providerMessage, kind, refused, retryMayHelp } = normalizeRunError(message);
   if (isPausedModelEndpoint(status, providerMessage)) return "409: The model endpoint is paused.";
   if (kind === "context" && providerRejection(message).requestLimit === "output")
     return MODEL_CONTEXT_TOO_SMALL_ERROR;
   const diagnostic = status === 413 && !message.startsWith("413:") ? `413: ${message}` : message;
-  const excerpt = `${sliceWellFormed(diagnostic, RUN_FAILURE_ERROR_MAX)}…`;
+  const excerpt = boundedDiagnostic(diagnostic);
+  // A retryable primary lets a backup refusal determine the recovery action.
+  if (
+    fallbackPrimary &&
+    retryMayHelp &&
+    providerMessage &&
+    !normalizeRunError(excerpt).retryMayHelp
+  ) {
+    const reason = status ? `${status}: ${providerMessage}` : providerMessage;
+    return boundedDiagnostic(reason);
+  }
   // Clipping JSON can hide the refusal code. Keep the provider's explanation within the same limit.
   if (refused && !normalizeRunError(excerpt).refused) {
     const prefix = status ? `${status}: ` : "";
     const reason = `${prefix}The model refused to complete the request: ${providerMessage ?? message}`;
-    return reason.length <= RUN_FAILURE_ERROR_MAX
-      ? reason
-      : `${sliceWellFormed(reason, RUN_FAILURE_ERROR_MAX)}…`;
+    return boundedDiagnostic(reason);
   }
   return kind === "context" && status !== 413 && normalizeRunError(excerpt).kind !== "context"
     ? MODEL_REQUIRED_CONTEXT_ERROR
     : excerpt;
+}
+
+function boundedDiagnostic(reason: string): string {
+  return reason.length <= RUN_FAILURE_ERROR_MAX
+    ? reason
+    : `${sliceWellFormed(reason, RUN_FAILURE_ERROR_MAX)}…`;
 }
 
 export type LiveMessageUpdate =
