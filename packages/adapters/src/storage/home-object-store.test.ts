@@ -1038,7 +1038,7 @@ describe("ObjectAgentHomeStore", () => {
   it("keeps an unpublished edit when a separate host saves a different archive", async () => {
     const { store, storage, otherHost, root, records } = await setup();
     const worker = await otherHost();
-    await store.commit("bot-1", await staged({ file: "original" }), context);
+    const base = await store.commit("bot-1", await staged({ file: "original" }), context);
     const put = storage.put.bind(storage);
     vi.spyOn(storage, "put").mockImplementationOnce(async (...args) => {
       await put(...args);
@@ -1049,9 +1049,30 @@ describe("ObjectAgentHomeStore", () => {
     );
     const restarted = new ObjectAgentHomeStore(root, storage, records);
     expect(await restarted.evictIdleCaches(Date.now() + 2 * 60 * 60_000)).toBe(0);
-    await expect(restarted.hydrate("bot-1")).rejects.toThrow(HomeSaveConflictError);
+    vi.spyOn(storage, "put").mockRejectedValueOnce(new Error("offline"));
+    await expect(restarted.hydrate("bot-1")).rejects.toThrow("offline");
     expect(await readFile(path.join(store.pathFor("bot-1"), "file"), "utf8")).toBe("edited");
+    expect(await restarted.readFile("bot-1", "file", context)).toBe("checkpoint");
     expect(await worker.readFile("bot-1", "file", context)).toBe("checkpoint");
+    const recovered = (await worker.earlierVersions("bot-1")).find((v) => v.revision !== base);
+    await worker.restoreVersion("bot-1", recovered!.revision);
+    expect(await worker.readFile("bot-1", "file", context)).toBe("edited");
+  });
+
+  it("retains the import when its retry rolls back before another checkpoint", async () => {
+    const { store, storage, records, otherHost } = await setup();
+    await store.commit("bot-1", await staged({ file: "original" }), context);
+    vi.spyOn(storage, "put").mockRejectedValueOnce(new Error("offline"));
+    await expect(store.writeFile("bot-1", "file", "edited", context)).rejects.toThrow("offline");
+    vi.spyOn(records, "advance").mockImplementationOnce(async (...args) => {
+      await args[4]?.writeProposal();
+      throw new Error("rolled back");
+    });
+    await expect(store.revise("bot-1")).rejects.toThrow("rolled back");
+    const worker = await otherHost();
+    await worker.commit("bot-1", await staged({ file: "checkpoint" }), context);
+    expect(await store.evictIdleCaches(Date.now() + 2 * 60 * 60_000)).toBe(0);
+    expect(await readFile(path.join(store.pathFor("bot-1"), "file"), "utf8")).toBe("edited");
   });
 
   it("keeps the original file and revision when staging a replacement fails", async () => {

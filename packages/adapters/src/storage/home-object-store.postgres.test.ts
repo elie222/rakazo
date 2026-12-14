@@ -66,6 +66,17 @@ describePostgres("agent home storage records (PostgreSQL)", () => {
     expect(await records.advance(homeKey, stored!.storageId, null, "rev-1")).toBe(true);
     expect(await records.advance(homeKey, stored!.storageId, null, "rev-2")).toBe(false);
 
+    expect(
+      await records.advance(homeKey, stored!.storageId, "rev-1", "recovered", {
+        versionOnly: true,
+        isCurrent: async () => true,
+        restoreId: null,
+        writeProposal: async () => "recovered",
+      }),
+    ).toBe(true);
+    expect((await records.versions(homeKey))?.versions).toContainEqual(
+      expect.objectContaining({ revision: "recovered" }),
+    );
     const finished = await system.computer.updateMany({
       where: { id: computer.id, state: "suspending", updatedAt: claimedAt },
       data: { state: "suspended" },

@@ -1,6 +1,31 @@
-import type { DataKey, HeldLease } from "@rakazo/db";
+import { randomBytes } from "node:crypto";
+import { retry } from "@rakazo/core";
+import type {
+  ContentKeyRing,
+  ContentLocation,
+  DataKey,
+  HeldLease,
+  Pool,
+  PrismaClient,
+} from "@rakazo/db";
+import {
+  assertLeaseHeld,
+  ContentDecryptionError,
+  ciphertextKeyId,
+  decryptText,
+  encryptText,
+  runAsSystem,
+} from "@rakazo/db";
 import type { HomeCacheState } from "./home-cache-lock.js";
+import { homeCacheLock, homeCacheState, withHomeCacheLock } from "./home-cache-lock.js";
 import type { HomeVersions } from "./home-versions.js";
+import {
+  loadHomeVersions,
+  pruneHomeVersions,
+  recordHomeVersion,
+  restoreHomeVersion,
+  storedHomeRevisions,
+} from "./home-versions.js";
 
 /** Where a home's revisions are stored and the key that seals them. */
 export interface StoredHome {
@@ -13,7 +38,9 @@ export interface StoredHome {
 }
 
 export type MountedHomeCheckpoint = { lease: HeldLease; at: Date; screenGeneration: number };
-export type HomePublication = {
+type HomePublication = {
+  /** Keep a competing import as a restorable version without changing the current revision. */
+  versionOnly?: boolean;
   restoreId: string | null;
   isCurrent?: () => Promise<boolean>;
   writeProposal: () => Promise<string>;
@@ -50,4 +77,216 @@ export interface AgentHomeRecords {
     homeKey: string,
     work: (state: () => Promise<HomeCacheState | undefined>) => Promise<T>,
   ): Promise<T>;
+}
+
+/** Data keys live on the home's computer row, wrapped by the space's content key. */
+export class PrismaAgentHomeRecords implements AgentHomeRecords {
+  constructor(
+    private readonly prisma: Pick<
+      PrismaClient,
+      "computer" | "computerHomeVersion" | "$transaction"
+    >,
+    private readonly ring: Pick<ContentKeyRing, "current" | "byId">,
+    private readonly pool?: Pool,
+  ) {}
+
+  // The caller already decided who may use this home; the row only says where it is stored.
+  private row(homeKey: string) {
+    return runAsSystem("resolve where an agent home is stored", () =>
+      this.prisma.computer.findUnique({
+        where: { homeKey },
+        select: {
+          id: true,
+          spaceId: true,
+          homeStorageId: true,
+          homeStorageKey: true,
+          homeStorageRevision: true,
+          homeRestoreId: true,
+          homeRevisionAt: true,
+          updatedAt: true,
+        },
+      }),
+    );
+  }
+
+  /**
+   * Lifecycle claims (booting, suspending) fence on the computer's updatedAt, so recording where
+   * a home is stored must leave it unchanged. Writing it back would race a claim landing between
+   * the read and the write, so the write also requires the value it read and retries if a claim
+   * moved it. `alsoWrite` commits with the update or not at all. Resolves to the row as it was
+   * before the write, or undefined when nothing matched.
+   */
+  private async updateKeepingClaim(
+    reason: string,
+    homeKey: string,
+    where: Record<string, unknown>,
+    data: Record<string, unknown>,
+    alsoWrite?: (
+      tx: Pick<PrismaClient, "computerHomeVersion">,
+      row: { id: string; homeRevisionAt: Date | null; updatedAt: Date },
+    ) => Promise<unknown>,
+    lease?: HeldLease,
+    isCurrent?: () => Promise<boolean>,
+  ) {
+    const moved = new Error("Computer lifecycle claim changed");
+    return retry(
+      async () => {
+        const row = await this.row(homeKey);
+        if (!row) return undefined;
+        const updated = await runAsSystem(reason, () =>
+          this.prisma.$transaction(async (tx) => {
+            if (lease) {
+              lease.signal.throwIfAborted();
+              await assertLeaseHeld(tx, lease);
+            }
+            if (isCurrent) {
+              await tx.$executeRaw(homeCacheLock(homeKey, "wait"));
+              if (!(await isCurrent())) return false;
+            }
+            const { count } = await tx.computer.updateMany({
+              where: { ...where, id: row.id, updatedAt: row.updatedAt },
+              data: { ...data, updatedAt: row.updatedAt },
+            });
+            if (count === 1) await alsoWrite?.(tx, row);
+            return count === 1;
+          }),
+        );
+        if (updated) return row;
+        const current = await this.row(homeKey);
+        if (!current || current.updatedAt.getTime() === row.updatedAt.getTime()) return undefined;
+        throw moved;
+      },
+      { attempts: 5, delayMs: 0, retryable: (error) => error === moved },
+    ).catch((error: unknown) => {
+      if (error !== moved) throw error;
+      return undefined;
+    });
+  }
+
+  async load(homeKey: string): Promise<StoredHome | undefined> {
+    const row = await this.row(homeKey);
+    if (!row?.homeStorageId || !row.homeStorageKey) return undefined;
+    return {
+      storageId: row.homeStorageId,
+      revision: row.homeStorageRevision,
+      restoreId: row.homeRestoreId,
+      key: await this.unwrap({
+        ...row,
+        homeStorageId: row.homeStorageId,
+        homeStorageKey: row.homeStorageKey,
+      }),
+    };
+  }
+
+  async create(homeKey: string): Promise<StoredHome | undefined> {
+    const row = await this.row(homeKey);
+    if (!row) return undefined;
+    if (!row.homeStorageId) {
+      const storageId = randomBytes(16).toString("hex");
+      const wrapped = encryptText(
+        await this.ring.current(row.spaceId),
+        keyLocation(row.id, storageId),
+        randomBytes(32).toString("base64"),
+      );
+      // Two first saves can race; the loser uses the winner's key.
+      await this.updateKeepingClaim(
+        "create an agent home's storage key",
+        homeKey,
+        { homeStorageId: null },
+        { homeStorageId: storageId, homeStorageKey: wrapped, homeStorageRevision: null },
+      );
+    }
+    return this.load(homeKey);
+  }
+
+  async advance(
+    homeKey: string,
+    storageId: string,
+    from: string | null,
+    to: string,
+    publication?: HomePublication,
+  ) {
+    const checkpoint = publication?.checkpoint;
+    const row = await this.updateKeepingClaim(
+      "record an agent home's saved revision",
+      homeKey,
+      {
+        homeStorageId: storageId,
+        homeStorageRevision: from,
+        ...(publication && { homeRestoreId: publication.restoreId }),
+        ...(checkpoint && { state: "running", screenGeneration: checkpoint.screenGeneration }),
+      },
+      {
+        homeStorageRevision: publication?.versionOnly ? from : to,
+        ...(checkpoint && { homeRevision: to, homeRevisionAt: checkpoint.at }),
+      },
+      async (tx, before) => {
+        await recordHomeVersion(tx, before, storageId, from, to);
+        checkpoint?.lease.signal.throwIfAborted();
+        // The successful CAS holds the row lock until commit. A losing save never touches
+        // the marker, and a lost commit reply still leaves a recoverable proposal.
+        await publication?.writeProposal();
+      },
+      checkpoint?.lease,
+      publication?.isCurrent,
+    );
+    return row !== undefined;
+  }
+
+  prune(homeKey: string, storageId: string, now: Date) {
+    return pruneHomeVersions(this.prisma, homeKey, storageId, now);
+  }
+
+  versions(homeKey: string) {
+    return loadHomeVersions(this.prisma, homeKey);
+  }
+
+  restore(homeKey: string, storageId: string, revision: string) {
+    return restoreHomeVersion(this.prisma, homeKey, storageId, revision);
+  }
+
+  async withCacheLock<T>(
+    homeKey: string,
+    work: (state: () => Promise<HomeCacheState | undefined>) => Promise<T>,
+  ) {
+    if (this.pool) return withHomeCacheLock(this.pool, homeKey, work);
+    return runAsSystem("coordinate home cache readers and eviction", () =>
+      this.prisma.$transaction(async (tx) => {
+        await tx.$executeRaw(homeCacheLock(homeKey, "wait"));
+        return work(() => homeCacheState(homeKey, tx));
+      }),
+    );
+  }
+
+  cacheState(homeKey: string) {
+    return homeCacheState(homeKey, this.prisma);
+  }
+
+  revisions(storageIds: readonly string[]) {
+    return storedHomeRevisions(this.prisma, storageIds);
+  }
+
+  /** A wrapped key copied to another computer row, or another space, fails to unwrap. */
+  private async unwrap(row: {
+    id: string;
+    spaceId: string;
+    homeStorageId: string;
+    homeStorageKey: string;
+  }): Promise<DataKey> {
+    const spaceKeyId = ciphertextKeyId(row.homeStorageKey);
+    if (!spaceKeyId) throw new ContentDecryptionError("Stored home key is malformed");
+    const spaceKey = await this.ring.byId(spaceKeyId);
+    if (spaceKey.spaceId !== row.spaceId)
+      throw new ContentDecryptionError("Stored home key belongs to another space");
+    const key = Buffer.from(
+      decryptText(spaceKey, keyLocation(row.id, row.homeStorageId), row.homeStorageKey),
+      "base64",
+    );
+    if (key.length !== 32) throw new ContentDecryptionError("Stored home key is malformed");
+    return { id: row.homeStorageId, spaceId: row.spaceId, version: 1, key };
+  }
+}
+
+function keyLocation(computerId: string, storageId: string): ContentLocation {
+  return { table: "computers", column: "homeStorageKey", rowId: computerId, owner: storageId };
 }

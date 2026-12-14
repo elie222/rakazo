@@ -1,7 +1,11 @@
-import { readlink } from "node:fs/promises";
+import { readlink, rename } from "node:fs/promises";
+import path from "node:path";
 import type { LibraryHandle } from "koffi";
 import koffi from "koffi";
-import { pathFromWindowsHandle } from "../providers/computer/desktop/desktop-sandbox-win32-path.js";
+import {
+  pathFromWindowsHandle,
+  renameIntoDirectoryWin32,
+} from "../providers/computer/desktop/desktop-sandbox-win32-path.js";
 
 type KoffiFunction = ReturnType<LibraryHandle["func"]>;
 
@@ -30,4 +34,27 @@ export async function fileHandlePath(fd: number): Promise<string> {
     return buffer.toString("utf8", 0, end);
   }
   throw new Error("Cannot securely read home files on this platform");
+}
+
+let renameAt: KoffiFunction | undefined;
+
+/** Install into the held directory even when its original name has been replaced. */
+export async function renameIntoDirectory(staged: string, parentFd: number, name: string) {
+  if (!name || name === "." || name === ".." || path.basename(name) !== name || name.includes("\0"))
+    throw new Error("Invalid home filename");
+  if (process.platform === "linux") return rename(staged, `/proc/self/fd/${parentFd}/${name}`);
+  if (process.platform === "win32") return renameIntoDirectoryWin32(staged, parentFd, name);
+  if (process.platform !== "darwin")
+    throw new Error("Cannot securely install home files on this platform");
+  renameAt ??= koffi
+    .load("/usr/lib/libSystem.B.dylib")
+    .func("int renameat(int, const char *, int, const char *)");
+  const move = renameAt;
+  const source = path.resolve(staged);
+  await new Promise<void>((resolve, reject) => {
+    move.async(-1, source, parentFd, name, (error: Error | null, result: number) => {
+      if (error || result !== 0) reject(error ?? new Error("Cannot replace home file"));
+      else resolve();
+    });
+  });
 }

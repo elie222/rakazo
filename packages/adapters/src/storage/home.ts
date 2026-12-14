@@ -31,7 +31,7 @@ import type {
 } from "@rakazo/adapter-kit";
 import { SandboxFileTooLargeError } from "@rakazo/adapter-kit";
 import { bestEffort } from "@rakazo/logging";
-import { fileHandlePath } from "./file-handle-path.js";
+import { fileHandlePath, renameIntoDirectory } from "./file-handle-path.js";
 import {
   isTaggedCacheDirectory,
   shouldSkipPortableWorkspaceFile,
@@ -278,27 +278,39 @@ export class LocalAgentHomeStore implements AgentHomeStore {
       await writeFile(staged, edit.content, { flag: "wx" });
       await publish(async () => {
         await this.recoverInterruptedCommit(botId);
-        const full = await containedWritePath(this.botDir(botId), edit.filePath);
-        const existing = await open(
-          full,
-          constants.O_WRONLY | constants.O_NOFOLLOW | (constants.O_NONBLOCK ?? 0),
-        ).catch((error: unknown) => {
-          if (!isMissing(error)) throw error;
-          return undefined;
-        });
-        if (existing) {
-          try {
-            const info = await existing.stat();
-            if (!info.isFile()) throw new Error("Home entry is not a regular file");
-            const { uid, gid, mode } = info;
-            const replacement = await stat(staged);
-            if (uid !== replacement.uid || gid !== replacement.gid) await chown(staged, uid, gid);
-            await chmod(staged, mode & 0o777);
-          } finally {
-            await existing.close();
+        const root = this.botDir(botId);
+        const full = await containedWritePath(root, edit.filePath);
+        const parent = await open(
+          path.dirname(full),
+          constants.O_RDONLY | (constants.O_DIRECTORY ?? 0) | (constants.O_NOFOLLOW ?? 0),
+        );
+        try {
+          const resolvedRoot = await realpath(root);
+          assertContained(resolvedRoot, await fileHandlePath(parent.fd));
+          const existing = await open(
+            full,
+            constants.O_WRONLY | constants.O_NOFOLLOW | (constants.O_NONBLOCK ?? 0),
+          ).catch((error: unknown) => {
+            if (!isMissing(error)) throw error;
+            return undefined;
+          });
+          if (existing) {
+            try {
+              assertContained(resolvedRoot, await fileHandlePath(existing.fd));
+              const info = await existing.stat();
+              if (!info.isFile()) throw new Error("Home entry is not a regular file");
+              const { uid, gid, mode } = info;
+              const replacement = await stat(staged);
+              if (uid !== replacement.uid || gid !== replacement.gid) await chown(staged, uid, gid);
+              await chmod(staged, mode & 0o777);
+            } finally {
+              await existing.close();
+            }
           }
+          await renameIntoDirectory(staged, parent.fd, path.basename(full));
+        } finally {
+          await parent.close();
         }
-        await rename(staged, full);
       });
     } finally {
       await staging.remove();

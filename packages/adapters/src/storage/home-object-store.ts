@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from "node:crypto";
+import { createHash } from "node:crypto";
 import type { StatsFs } from "node:fs";
 import { mkdir, stat, statfs } from "node:fs/promises";
 import path from "node:path";
@@ -11,25 +11,7 @@ import type {
   WorkspaceExportLimits,
 } from "@rakazo/adapter-kit";
 import { retry } from "@rakazo/core";
-import type {
-  ContentKeyRing,
-  ContentLocation,
-  DataKey,
-  HeldLease,
-  Pool,
-  PrismaClient,
-} from "@rakazo/db";
-import {
-  assertLeaseHeld,
-  ContentDecryptionError,
-  ciphertextKeyId,
-  decryptText,
-  encryptText,
-  LeaseLostError,
-  openArtifact,
-  runAsSystem,
-  sealArtifact,
-} from "@rakazo/db";
+import { ContentDecryptionError, LeaseLostError, openArtifact, sealArtifact } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { sandboxKindCapabilities } from "../computers/sandbox/sandbox-kind-capabilities.js";
 import { LocalAgentHomeStore, newRevision } from "./home.js";
@@ -42,32 +24,15 @@ import {
   unpackHome,
 } from "./home-archive.js";
 import type { HomeCacheOptions, HomeCacheState } from "./home-cache-lock.js";
-import {
-  canDetachHome,
-  homeCacheLock,
-  homeCacheState,
-  sameComputer,
-  withHomeCacheLock,
-  withHomeEvictionLock,
-} from "./home-cache-lock.js";
-import type {
-  AgentHomeRecords,
-  HomePublication,
-  MountedHomeCheckpoint,
-  StoredHome,
-} from "./home-records.js";
+import { canDetachHome, sameComputer, withHomeEvictionLock } from "./home-cache-lock.js";
+import type { AgentHomeRecords, MountedHomeCheckpoint, StoredHome } from "./home-records.js";
 import { RemoteDiskAgentHomeStore } from "./home-remote-disk.js";
 import type { HomeVersion } from "./home-versions.js";
 import {
   cacheProposal,
   HomeSaveConflictError,
   HomeVersionNotFoundError,
-  loadHomeVersions,
   proposalSuperseded,
-  pruneHomeVersions,
-  recordHomeVersion,
-  restoreHomeVersion,
-  storedHomeRevisions,
 } from "./home-versions.js";
 
 type FileEdit = { filePath: string; content: string };
@@ -386,7 +351,8 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
             await this.touchRevision(botId);
             return this.localRevision(botId);
           });
-          const { stored, local, fromStorage } = await this.loadCacheRevision(botId);
+          const { stored, local, fromStorage, recoveredMarker } =
+            await this.loadCacheRevision(botId);
           signal?.throwIfAborted();
           const publish = (install: () => Promise<void>) =>
             this.records.withCacheLock(botId, async (state) => {
@@ -395,7 +361,7 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
               if (
                 (current?.storedRevision ?? null) !== (stored?.revision ?? null) ||
                 (current?.restoreId ?? null) !== (stored?.restoreId ?? null) ||
-                (await this.localRevision(botId)) !== marker
+                (await this.localRevision(botId)) !== (recoveredMarker ?? marker)
               )
                 throw new StaleHomeCacheError();
               await install();
@@ -439,8 +405,7 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
   /**
    * Cached saves retain their proposed revision and base in the marker. Unlike a plain
    * downloaded revision, this is a live copy: an unresolved or competing save must never
-   * cause hydration to replace it. Keeping the proposal after success also avoids a late
-   * database reply overwriting a newer save's marker in another process.
+   * cause hydration to replace it before another copy is safe.
    */
   private async loadCacheRevision(botId: string, checkpoint?: MountedHomeCheckpoint) {
     // Read in this order: a newly stored revision must see the proposal published before
@@ -456,18 +421,28 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
       stored?.storageId !== pending.storageId ||
       (stored.revision !== pending.revision && stored.revision !== pending.base)
     ) {
-      // A remote checkpoint may have raced an import without ever seeing its bytes.
+      if (await this.isLiveCache(botId)) throw new HomeSaveConflictError();
+      // Before replacing a conflicting import, keep its bytes in version history.
       if (
         pending.edit &&
+        local &&
         stored?.storageId === pending.storageId &&
         stored.revision &&
         !(await proposalSuperseded(this.records, botId, pending, stored.restoreId))
-      )
-        throw new HomeSaveConflictError();
-      if (!(await this.isLiveCache(botId))) return { stored, local: undefined, fromStorage };
-      // An unrelated revision cannot prove whether this save committed. Replacing the
-      // cache or uploading over that revision could destroy either writer's work.
-      throw new HomeSaveConflictError();
+      ) {
+        const recovered = await this.upload(botId, {
+          base: stored.revision,
+          restoreId: stored.restoreId,
+          conflict: { marker: local, storageId: stored.storageId },
+        });
+        // A failed download can now retry without creating another recovery version.
+        await this.records.withCacheLock(botId, async () => {
+          if ((await this.localRevision(botId)) !== local) throw new StaleHomeCacheError();
+          await super.writeRevision(botId, recovered.revision);
+        });
+        return { stored, local: undefined, fromStorage, recoveredMarker: recovered.revision };
+      }
+      return { stored, local: undefined, fromStorage };
     }
     if (stored.revision === pending.revision)
       return { stored, local: pending.revision, fromStorage };
@@ -524,6 +499,7 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
       base?: string | null;
       restoreId?: string | null;
       edit?: FileEdit;
+      conflict?: { marker: string; storageId: string };
       verify?: boolean;
       source?: string;
       checkpoint?: MountedHomeCheckpoint;
@@ -537,7 +513,19 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
     if (options.restoreId !== undefined && options.restoreId !== restoreId)
       throw new HomeSaveConflictError();
     const save = { version: 1, storageId: stored.storageId, base, revision, restoreId };
-    const proposal = JSON.stringify(options.edit ? { ...save, edit: true } : save);
+    if (
+      options.conflict &&
+      (stored.storageId !== options.conflict.storageId || stored.revision !== base)
+    )
+      throw new StaleHomeCacheError();
+    const marker =
+      options.conflict?.marker ??
+      (options.edit || options.source
+        ? undefined
+        : await this.records.withCacheLock(botId, () => this.localRevision(botId)));
+    // Until the retry commits, its proposal must still protect the original edit.
+    const editing = !!options.edit || cacheProposal(marker)?.edit;
+    const proposal = JSON.stringify(editing ? { ...save, edit: true } : save);
     if (options.edit) {
       if (base !== stored.revision) throw new HomeSaveConflictError();
       await this.stageHomeEdit(botId, options.edit, (install) =>
@@ -556,11 +544,7 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
         }),
       );
     }
-    const marker = options.edit
-      ? proposal
-      : options.source
-        ? undefined
-        : await this.records.withCacheLock(botId, () => this.localRevision(botId));
+    const expectedMarker = options.edit ? proposal : marker;
     const key = objectKey(stored.storageId, revision);
     const digest = createHash("sha256");
     const home = options.source ?? this.pathFor(botId);
@@ -602,9 +586,10 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
           ? undefined
           : {
               restoreId,
-              isCurrent: async () => (await this.localRevision(botId)) === marker,
+              versionOnly: !!options.conflict,
+              isCurrent: async () => (await this.localRevision(botId)) === expectedMarker,
               writeProposal: async () =>
-                options.edit ? proposal : super.writeRevision(botId, proposal),
+                options.edit || options.conflict ? proposal : super.writeRevision(botId, proposal),
               checkpoint: options.checkpoint,
             },
       )
@@ -620,6 +605,7 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
     let published = revision;
     if (!advanced) {
       await discard();
+      if (options.conflict) throw new StaleHomeCacheError();
       // Another process may have recovered this edit and published the same archive.
       if (!options.edit) throw new HomeSaveConflictError();
       const winner = await this.records.load(botId);
@@ -633,7 +619,7 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
         throw new HomeSaveConflictError();
       published = winner.revision;
     }
-    if (options.edit) {
+    if (editing && !options.conflict) {
       // Remember success even after version pruning. A delayed reply must never
       // clear an edit installed by another process since this upload started.
       await bestEffort(
@@ -766,206 +752,7 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
   }
 }
 
-/** Data keys live on the home's computer row, wrapped by the space's content key. */
-export class PrismaAgentHomeRecords implements AgentHomeRecords {
-  constructor(
-    private readonly prisma: Pick<
-      PrismaClient,
-      "computer" | "computerHomeVersion" | "$transaction"
-    >,
-    private readonly ring: Pick<ContentKeyRing, "current" | "byId">,
-    private readonly pool?: Pool,
-  ) {}
-
-  // The caller already decided who may use this home; the row only says where it is stored.
-  private row(homeKey: string) {
-    return runAsSystem("resolve where an agent home is stored", () =>
-      this.prisma.computer.findUnique({
-        where: { homeKey },
-        select: {
-          id: true,
-          spaceId: true,
-          homeStorageId: true,
-          homeStorageKey: true,
-          homeStorageRevision: true,
-          homeRestoreId: true,
-          homeRevisionAt: true,
-          updatedAt: true,
-        },
-      }),
-    );
-  }
-
-  /**
-   * Lifecycle claims (booting, suspending) fence on the computer's updatedAt, so recording where
-   * a home is stored must leave it unchanged. Writing it back would race a claim landing between
-   * the read and the write, so the write also requires the value it read and retries if a claim
-   * moved it. `alsoWrite` commits with the update or not at all. Resolves to the row as it was
-   * before the write, or undefined when nothing matched.
-   */
-  private async updateKeepingClaim(
-    reason: string,
-    homeKey: string,
-    where: Record<string, unknown>,
-    data: Record<string, unknown>,
-    alsoWrite?: (
-      tx: Pick<PrismaClient, "computerHomeVersion">,
-      row: { id: string; homeRevisionAt: Date | null; updatedAt: Date },
-    ) => Promise<unknown>,
-    lease?: HeldLease,
-    isCurrent?: () => Promise<boolean>,
-  ) {
-    for (let attempt = 0; attempt < 5; attempt++) {
-      const row = await this.row(homeKey);
-      if (!row) return undefined;
-      const updated = await runAsSystem(reason, () =>
-        this.prisma.$transaction(async (tx) => {
-          if (lease) {
-            lease.signal.throwIfAborted();
-            await assertLeaseHeld(tx, lease);
-          }
-          if (isCurrent) {
-            await tx.$executeRaw(homeCacheLock(homeKey, "wait"));
-            if (!(await isCurrent())) return false;
-          }
-          const { count } = await tx.computer.updateMany({
-            where: { ...where, id: row.id, updatedAt: row.updatedAt },
-            data: { ...data, updatedAt: row.updatedAt },
-          });
-          if (count === 1) await alsoWrite?.(tx, row);
-          return count === 1;
-        }),
-      );
-      if (updated) return row;
-      const current = await this.row(homeKey);
-      if (!current || current.updatedAt.getTime() === row.updatedAt.getTime()) return undefined;
-    }
-    return undefined;
-  }
-
-  async load(homeKey: string): Promise<StoredHome | undefined> {
-    const row = await this.row(homeKey);
-    if (!row?.homeStorageId || !row.homeStorageKey) return undefined;
-    return {
-      storageId: row.homeStorageId,
-      revision: row.homeStorageRevision,
-      restoreId: row.homeRestoreId,
-      key: await this.unwrap({
-        ...row,
-        homeStorageId: row.homeStorageId,
-        homeStorageKey: row.homeStorageKey,
-      }),
-    };
-  }
-
-  async create(homeKey: string): Promise<StoredHome | undefined> {
-    const row = await this.row(homeKey);
-    if (!row) return undefined;
-    if (!row.homeStorageId) {
-      const storageId = randomBytes(16).toString("hex");
-      const wrapped = encryptText(
-        await this.ring.current(row.spaceId),
-        keyLocation(row.id, storageId),
-        randomBytes(32).toString("base64"),
-      );
-      // Two first saves can race; the loser uses the winner's key.
-      await this.updateKeepingClaim(
-        "create an agent home's storage key",
-        homeKey,
-        { homeStorageId: null },
-        { homeStorageId: storageId, homeStorageKey: wrapped, homeStorageRevision: null },
-      );
-    }
-    return this.load(homeKey);
-  }
-
-  async advance(
-    homeKey: string,
-    storageId: string,
-    from: string | null,
-    to: string,
-    publication?: HomePublication,
-  ) {
-    const checkpoint = publication?.checkpoint;
-    const row = await this.updateKeepingClaim(
-      "record an agent home's saved revision",
-      homeKey,
-      {
-        homeStorageId: storageId,
-        homeStorageRevision: from,
-        ...(publication && { homeRestoreId: publication.restoreId }),
-        ...(checkpoint && { state: "running", screenGeneration: checkpoint.screenGeneration }),
-      },
-      {
-        homeStorageRevision: to,
-        ...(checkpoint && { homeRevision: to, homeRevisionAt: checkpoint.at }),
-      },
-      async (tx, before) => {
-        await recordHomeVersion(tx, before, storageId, from, to);
-        checkpoint?.lease.signal.throwIfAborted();
-        // The successful CAS holds the row lock until commit. A losing save never touches
-        // the marker, and a lost commit reply still leaves a recoverable proposal.
-        await publication?.writeProposal();
-      },
-      checkpoint?.lease,
-      publication?.isCurrent,
-    );
-    return row !== undefined;
-  }
-
-  prune(homeKey: string, storageId: string, now: Date) {
-    return pruneHomeVersions(this.prisma, homeKey, storageId, now);
-  }
-
-  versions(homeKey: string) {
-    return loadHomeVersions(this.prisma, homeKey);
-  }
-
-  restore(homeKey: string, storageId: string, revision: string) {
-    return restoreHomeVersion(this.prisma, homeKey, storageId, revision);
-  }
-
-  async withCacheLock<T>(
-    homeKey: string,
-    work: (state: () => Promise<HomeCacheState | undefined>) => Promise<T>,
-  ) {
-    if (this.pool) return withHomeCacheLock(this.pool, homeKey, work);
-    return runAsSystem("coordinate home cache readers and eviction", () =>
-      this.prisma.$transaction(async (tx) => {
-        await tx.$executeRaw(homeCacheLock(homeKey, "wait"));
-        return work(() => homeCacheState(homeKey, tx));
-      }),
-    );
-  }
-
-  cacheState(homeKey: string) {
-    return homeCacheState(homeKey, this.prisma);
-  }
-
-  revisions(storageIds: readonly string[]) {
-    return storedHomeRevisions(this.prisma, storageIds);
-  }
-
-  /** A wrapped key copied to another computer row, or another space, fails to unwrap. */
-  private async unwrap(row: {
-    id: string;
-    spaceId: string;
-    homeStorageId: string;
-    homeStorageKey: string;
-  }): Promise<DataKey> {
-    const spaceKeyId = ciphertextKeyId(row.homeStorageKey);
-    if (!spaceKeyId) throw new ContentDecryptionError("Stored home key is malformed");
-    const spaceKey = await this.ring.byId(spaceKeyId);
-    if (spaceKey.spaceId !== row.spaceId)
-      throw new ContentDecryptionError("Stored home key belongs to another space");
-    const key = Buffer.from(
-      decryptText(spaceKey, keyLocation(row.id, row.homeStorageId), row.homeStorageKey),
-      "base64",
-    );
-    if (key.length !== 32) throw new ContentDecryptionError("Stored home key is malformed");
-    return { id: row.homeStorageId, spaceId: row.spaceId, version: 1, key };
-  }
-}
+export { PrismaAgentHomeRecords } from "./home-records.js";
 
 /** Returns the deployment's `ObjectAgentHomeStore`, including when wrapped by remote disks. */
 export function unwrapObjectAgentHomeStore(home: AgentHomeStore): ObjectAgentHomeStore | undefined {
@@ -986,8 +773,4 @@ function objectKey(storageId: string, revision: string) {
 /** Bound into every sealed segment, so an object moved to another home or revision fails. */
 function sealedId(storageId: string, revision: string) {
   return `home/${storageId}/${revision}`;
-}
-
-function keyLocation(computerId: string, storageId: string): ContentLocation {
-  return { table: "computers", column: "homeStorageKey", rowId: computerId, owner: storageId };
 }
