@@ -1,9 +1,10 @@
 import { expect, test } from "@playwright/test";
 import {
+  activeBotId,
   captureScreenshot,
   chooseOption,
   completeOnboarding,
-  openBotPanel,
+  openRoutineEditor,
   signup,
 } from "../helpers/helpers";
 
@@ -31,12 +32,10 @@ test("selects an MCP event in the routine editor", async ({ page }, testInfo) =>
       },
     }),
   );
-  await openBotPanel(page);
-  await page.getByTestId("routine-create-button").click();
-  await page.getByLabel("Name").fill("Summarize completed builds");
-  await page
-    .getByRole("textbox", { name: "Instruction" })
-    .fill("Summarize the build status and flag any failures.");
+  await openRoutineEditor(page, activeBotId(page), {
+    name: "Summarize completed builds",
+    prompt: "Summarize the build status and flag any failures.",
+  });
   await page.getByRole("button", { name: "Add trigger" }).click();
   await page.getByRole("menuitem", { name: "When something changes" }).click();
   await chooseOption(page.getByRole("combobox", { name: "What to watch" }), "An MCP event");

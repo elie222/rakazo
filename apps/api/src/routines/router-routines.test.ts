@@ -1126,4 +1126,110 @@ describe("creator-only inbound event triggers", () => {
     const [asMember] = await makeListClient("user-2").routines.list({ botId: "bot-1" });
     expect(asMember).toMatchObject({ editable: true, canUseInboundTriggers: false });
   });
+
+  it("checks required connectors and blocks saving an active routine until connected or paused", async () => {
+    const stamp = new Date("2026-12-01T00:00:00Z");
+    const baseRow = {
+      id: "routine-1",
+      botId: "bot-1",
+      userId: "user-1",
+      name: "Daily",
+      prompt: "Check status.",
+      crons: ["0 9 * * *"],
+      timezone: "UTC",
+      active: true,
+      notify: true,
+      inChat: false,
+      rememberItems: false,
+      webhookEnabled: false,
+      githubEnabled: false,
+      messageProvider: null,
+      emailSenders: null,
+      eventFilters: {},
+      modelProvider: null,
+      modelId: null,
+      thinkingLevel: null,
+      watch: null,
+      watchState: null,
+      lastRunAt: null,
+      nextRunAt: null,
+      endsAt: null,
+      threadId: null,
+      computerPromptHash: null,
+      createdAt: stamp,
+    };
+    const save = vi.fn(async ({ data }: { data: Record<string, unknown> }) => ({
+      ...baseRow,
+      ...Object.fromEntries(Object.entries(data).filter(([, value]) => value !== undefined)),
+    }));
+    const client = createRouterClient(
+      createRouter({
+        prisma: {
+          space: { findFirst: vi.fn(async () => ({ organizationId: null })) },
+          spaceMember: { findMany: vi.fn(async () => []) },
+          bot: {
+            findFirst: vi.fn(async () => ({
+              id: "bot-1",
+              userId: "user-1",
+              computer: null,
+              thread: null,
+            })),
+          },
+          routine: {
+            findFirst: vi.fn(async () => baseRow),
+            create: save,
+            update: save,
+            count: vi.fn(async () => 0),
+          },
+          run: { updateManyAndReturn: vi.fn(async () => []) },
+          connection: { findMany: vi.fn(async () => []) },
+          mcpServer: { findMany: vi.fn(async () => []) },
+          botMcpServer: { findMany: vi.fn(async () => []) },
+          capabilityInstall: { findMany: vi.fn(async () => []) },
+        },
+        jobs: { cancel: vi.fn(async () => undefined), enqueue: vi.fn(async () => undefined) },
+        events: { append: vi.fn(async () => undefined) },
+        env: { sandboxProvider: "fake", webOrigin: "http://localhost:5173" },
+      } as unknown as RouterDeps),
+      {
+        context: {
+          actor: { userId: "user-1", spaceId: "space-1", email: "user@rakazo.test" },
+        } as never,
+      },
+    );
+
+    await expect(
+      client.routines.create({
+        botId: "bot-1",
+        name: "Inbox brief",
+        prompt: "Summarize unread Gmail messages.",
+        crons: ["0 9 * * *"],
+        active: true,
+      }),
+    ).rejects.toMatchObject({
+      code: "BAD_REQUEST",
+      message: "Connect Gmail before saving this active routine.",
+    });
+    expect(save).not.toHaveBeenCalled();
+
+    await expect(
+      client.routines.create({
+        botId: "bot-1",
+        name: "Inbox brief",
+        prompt: "Summarize unread Gmail messages.",
+        crons: ["0 9 * * *"],
+        active: false,
+      }),
+    ).resolves.toMatchObject({ active: false });
+
+    await expect(
+      client.routines.update({
+        routineId: "routine-1",
+        prompt: "Check Linear issues every morning.",
+      }),
+    ).rejects.toMatchObject({
+      code: "BAD_REQUEST",
+      message: "Connect Linear before saving this active routine.",
+    });
+  });
 });

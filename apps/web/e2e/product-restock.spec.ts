@@ -1,9 +1,10 @@
 import { expect, test } from "@playwright/test";
 import {
+  activeBotId,
   captureScreenshot,
   chooseOption,
   completeOnboarding,
-  openBotPanel,
+  openRoutineEditor,
   signup,
 } from "./helpers/helpers";
 
@@ -42,14 +43,12 @@ test("a sold-out product card offers a restock notification", async ({ page }, t
 test("a routine can watch for a product variant to restock", async ({ page }, testInfo) => {
   await signup(page, `routine-restock-${Date.now()}@rakazo.test`, "password12", "Routine Restock");
   await completeOnboarding(page);
-  await openBotPanel(page);
-  await page.getByTestId("routine-create-button").click();
+  await openRoutineEditor(page, activeBotId(page), {
+    name: "Trail tumbler restock",
+    prompt: "Let me know when the sage tumbler is back in stock.",
+  });
 
   const editor = page.getByTestId("side-panel");
-  await editor.getByLabel("Name").fill("Trail tumbler restock");
-  await editor
-    .getByLabel("Instruction")
-    .fill("Let me know when the sage tumbler is back in stock.");
   await editor.getByRole("button", { name: "Add trigger" }).click();
   await page.getByRole("menuitem", { name: "When something changes" }).click();
 

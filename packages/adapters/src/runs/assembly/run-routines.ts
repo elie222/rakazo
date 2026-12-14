@@ -6,7 +6,7 @@ import {
   runContinueJob,
   TransientModelError,
 } from "@rakazo/adapter-kit";
-import { ROUTINE_WATCH_DEFAULT_MINUTES } from "@rakazo/contracts";
+import { APP_USAGE_TODAY, ROUTINE_WATCH_DEFAULT_MINUTES } from "@rakazo/contracts";
 import {
   ACTIVE_RUN_STATUSES,
   displayName,
@@ -25,10 +25,12 @@ import {
   spaceTakesWork,
   THREAD_LOCK_TRANSACTION_OPTIONS,
 } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+import { bestEffort, getLogger } from "@rakazo/logging";
+import { grantedPhones } from "../../devices/registry/paired-phones.js";
 import { routineRunModelPin } from "../../models/model-selection.js";
 import { protectedComputerLifecycleRefusal } from "../../providers/computer/desktop/desktop-command-guard.js";
 import { findPendingRoutineTick, routineTimerNonce } from "../../routines/routine-coalescing.js";
+
 import {
   deleteEndedRoutine,
   deleteSpentRoutine,
@@ -39,6 +41,7 @@ import { routineHomeThreadId } from "../../routines/routine-thread.js";
 import {
   nextRoutineWatchAt,
   parseRoutineWatch,
+  postRoutineWatchMessage,
   tickRoutineWatch,
 } from "../../routines/routine-watch.js";
 import { listAgentSkillRecords } from "../../tools/skill-tools.js";
@@ -153,6 +156,66 @@ async function isMemberChat(deps: ExecutorDeps, threadId: string): Promise<boole
   return Boolean(thread?.memberUserId);
 }
 
+async function pauseIfDeviceUnavailable(
+  deps: ExecutorDeps,
+  routine: {
+    id: string;
+    spaceId: string;
+    userId: string;
+    botId: string;
+    name: string;
+    prompt: string;
+    watch: unknown;
+    computerPromptHash: string | null;
+  },
+  threadId: string,
+  scheduledAt: Date,
+): Promise<boolean> {
+  const needsMac = Boolean(routine.computerPromptHash && deps.userDevices);
+  const needsPhone =
+    (parseRoutineWatch(routine.watch)?.tool?.trim() === "phone_app_usage" ||
+      /\b(phone_app_usage|(?:phone|mobile|android)\s+(?:app\s+usage|screen\s*time))\b/i.test(
+        routine.prompt,
+      )) &&
+    typeof deps.prisma.userDevice?.findMany === "function";
+  let reason: string | null = null;
+  if (needsMac && deps.userDevices) {
+    const devices = await bestEffort(
+      "check connected computers before routine run",
+      deps.userDevices.list(routine.userId),
+    );
+    // A paired computer that is offline can't run the routine either.
+    if (devices && !devices.some((device) => device.connected)) {
+      reason = `Paused "${routine.name}" because your Mac isn't connected right now. Reconnect your computer in Rakazo and resume the routine when it's back online.`;
+    }
+  }
+  if (!reason && needsPhone) {
+    const phones = await bestEffort(
+      "check granted phones before routine run",
+      grantedPhones(deps.prisma, routine.userId, APP_USAGE_TODAY),
+    );
+    if (phones && phones.length === 0) {
+      reason = `Paused "${routine.name}" because no phone with app-usage access is connected right now. Reconnect your phone in Rakazo and resume the routine when it's available.`;
+    }
+  }
+  if (!reason) return false;
+  const paused = await deps.prisma.routine.updateMany({
+    where: { id: routine.id, userId: routine.userId, active: true, nextRunAt: scheduledAt },
+    data: { active: false, nextRunAt: null, failurePaused: true },
+  });
+  if (paused.count === 0) return true;
+  await deps.jobs.cancel?.(routineJobKey(routine.id));
+  await deps.events.publishSpaceChange?.(routine.spaceId, "routines");
+  await postRoutineWatchMessage(deps, {
+    spaceId: routine.spaceId,
+    threadId,
+    botId: routine.botId,
+    role: "bot",
+    text: reason,
+  });
+  return true;
+}
+
 export async function wakeRoutine(deps: ExecutorDeps, routineId: string, scheduledFor: string) {
   const scheduledAt = new Date(scheduledFor);
   if (!Number.isFinite(scheduledAt.getTime())) return;
@@ -210,6 +273,7 @@ export async function wakeRoutine(deps: ExecutorDeps, routineId: string, schedul
   const homeThreadId = await routineHomeThreadId(deps.prisma, routine, bot);
   if (!homeThreadId) return skipOccurrence();
   const thread = { id: homeThreadId };
+  if (await pauseIfDeviceUnavailable(deps, routine, thread.id, scheduledAt)) return;
   const mcpEvent = parseRoutineWatch(routine.watch)?.mcpEvent;
   // A change trigger checks first, without a model; only news becomes a run.
   const watchTick =

@@ -23,6 +23,7 @@ import {
   attachmentsForThread,
   canRetryRun,
   chatThreadKey,
+  composerDraftKey,
   foldPeerReplies,
   inferAttachmentMimeType,
   isImageInputConfirmation,
@@ -37,6 +38,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { readSeenRunErrorIds, rememberSeenRunErrorId } from "../../../lib/chat/run-error-storage";
 import {
   chatWasDeleted,
+  offerComposerText,
   setComposerUnsavedWork,
   syncDraftDeletions,
 } from "../../../lib/composer/composer-draft";
@@ -130,6 +132,15 @@ export function useComposerActions({
   const [replyTarget, setReplyTarget] = useState<ThreadMessage | null>(null);
   const [replyQuotes, setReplyQuotes] = useState<readonly ArmedQuote[]>(NO_QUOTES);
   const [sending, setSending] = useState(false);
+  // Handed once to the composer on screen, like a card's offer, so no later chat's draft gets it.
+  const prefillRoutineSetup = useCallback(
+    (focus: () => void) => {
+      if (!activeId) return;
+      offerComposerText(composerDraftKey({ botId: activeId }), t`Set up a routine to `);
+      focus();
+    },
+    [activeId, t],
+  );
   const [pendingSends, setPendingSends] = useState<PendingSend[]>([]);
   const activeThreadKey = inGroup ? groupId : activeId;
   // Files wait in the thread on screen, so a bot that moves this person between its shared and
@@ -880,5 +891,6 @@ export function useComposerActions({
     dismissComposerError,
     retryRun: runRetryable && !retrySave.pending && !sending ? retryRun : undefined,
     startFocusPrompt,
+    prefillRoutineSetup,
   };
 }

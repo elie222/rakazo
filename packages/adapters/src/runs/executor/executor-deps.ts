@@ -31,6 +31,7 @@ import type {
 import type { BrowserEgressRouteIssuer } from "../../computers/browser-egress-run.js";
 import type { UserDeviceGateway } from "../../computers/host/user-device-protocol.js";
 import type { McpEventClient } from "../../mcp/events/event-client.js";
+import type { McpOAuthBroker } from "../../mcp/mcp-oauth.js";
 import type { RemoteTransportDependencies } from "../../mcp/remote-mcp.js";
 import type { MemoryProviderResolver } from "../../memory/memory-provider-factory.js";
 import type { MessagingDelivery } from "../../messaging/messaging-delivery.js";
@@ -61,6 +62,8 @@ export interface ExecutorDeps {
     managed(id: string): ManagedConnectorProvider | undefined;
     managedProviders?(): ManagedConnectorProvider[];
   };
+  /** MCP OAuth broker for verifying saved server credentials (e.g. routine connector checks). */
+  mcpOAuth?: Pick<McpOAuthBroker, "summaryFor">;
   /** Built-in MCP presets this deployment can connect, offered alongside managed app catalogs. */
   mcpSourcePresets?: () => Promise<McpSourcePreset[]>;
   /** True when the deployment has an admin-configured default OAuth client covering this endpoint. */

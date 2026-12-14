@@ -20,6 +20,7 @@ export function useRoutineList({
   inGroup,
   activeBotId,
   refreshThread,
+  createRoutine,
   startRoutine,
   stopRun,
   setSendError,
@@ -31,6 +32,7 @@ export function useRoutineList({
   inGroup: boolean;
   activeBotId: RefObject<string | undefined>;
   refreshThread: (botId: string) => Promise<ThreadSnapshot>;
+  createRoutine?: () => void;
   startRoutine: (routine?: Routine) => void;
   stopRun: () => Promise<unknown>;
   setSendError: (error: string | null) => void;
@@ -57,7 +59,7 @@ export function useRoutineList({
       snapshot?.run && isActive(snapshot.run.status)
         ? (snapshot.run.routineId ?? undefined)
         : undefined,
-    onCreate: () => startRoutine(),
+    onCreate: () => (createRoutine ? createRoutine() : startRoutine()),
     onEdit: startRoutine,
     onStop: () => void stopRun(),
     onToggle: (routine, on) => {

@@ -5,6 +5,7 @@ import {
   captureScreenshot,
   completeOnboarding,
   openBotPanel,
+  openRoutineEditor,
   rpc,
   signup,
 } from "../helpers/helpers";
@@ -25,19 +26,19 @@ test(
     await page.getByRole("option", { name: "한국어", exact: true }).click();
     await page.getByRole("button", { name: "계정 설정 닫기" }).click();
 
-    await openBotPanel(page);
-    await page.getByTestId("routine-create-button").click();
-    await page.getByPlaceholder("이 루틴의 이름을 정하세요").fill("한국어 웹훅 확인");
-    await page
-      .getByPlaceholder("이 루틴이 실행될 때마다 무엇을 해야 하나요?")
-      .fill("웹훅을 확인합니다.");
+    await openRoutineEditor(page, activeBotId(page), {
+      name: "한국어 웹훅 확인",
+      prompt: "웹훅을 확인합니다.",
+      removeScheduleLabel: "일정 제거",
+    });
     await page.getByRole("button", { name: "트리거 추가" }).click();
     await page.getByRole("menuitem", { name: "웹훅", exact: true }).click();
 
     await expect(page.getByText("웹훅이 실행될 때", { exact: true })).toBeVisible();
-    await expect(page.getByText("저장 후 사용 가능", { exact: true })).toBeVisible();
+    // The helper's routine is already saved, so its webhook URL and key can show before Save;
+    // the assertions after saving cover both orders.
     const saved = page.waitForResponse(
-      (response) => response.url().includes("/rpc/routines/create") && response.ok(),
+      (response) => response.url().includes("/rpc/routines/update") && response.ok(),
     );
     await page.getByRole("button", { name: "저장", exact: true }).click();
     await saved;
@@ -55,11 +56,10 @@ test("routine test-run completes and survives reload", async ({ page }, testInfo
 
   await openBotPanel(page);
   await expect(page.getByRole("button", { name: "Run now" })).toHaveCount(0);
-  await page.getByTestId("routine-create-button").click();
-  await page.getByLabel("Name").fill("Daily verification");
-  await page
-    .getByLabel("Instruction")
-    .fill("write routine-run-now-ok into the durable task result");
+  await openRoutineEditor(page, botId, {
+    name: "Daily verification",
+    prompt: "write routine-run-now-ok into the durable task result",
+  });
   await page.getByRole("button", { name: "Add trigger" }).click();
   await page.getByRole("menuitem", { name: "On a schedule" }).hover();
   await page.getByRole("menuitem", { name: "Weekdays", exact: true }).click();
@@ -67,7 +67,7 @@ test("routine test-run completes and survives reload", async ({ page }, testInfo
   await captureScreenshot(page, testInfo, "32-routine-configured");
 
   const saved = page.waitForResponse(
-    (response) => response.url().includes("/rpc/routines/create") && response.ok(),
+    (response) => response.url().includes("/rpc/routines/update") && response.ok(),
   );
   await page.getByRole("button", { name: "Save" }).click();
   await saved;

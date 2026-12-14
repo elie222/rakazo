@@ -54,7 +54,10 @@ export default function Routines() {
   }
 
   const create = () =>
-    router.push({ pathname: "/routine", params: { botId, botName: name, origin: "profile" } });
+    router.push({
+      pathname: "/thread",
+      params: { botId, name: name ?? t`Bot`, prefill: t`Set up a routine to ` },
+    });
   const header = (
     <Stack.Screen
       options={
@@ -63,7 +66,7 @@ export default function Routines() {
               unstable_headerRightItems: () => [
                 {
                   type: "button" as const,
-                  label: t`New routine`,
+                  label: t`Add routine`,
                   icon: { type: "sfSymbol" as const, name: "plus" },
                   onPress: create,
                 },
@@ -72,7 +75,7 @@ export default function Routines() {
           : {
               headerRight: () => (
                 <GlassIconButton
-                  accessibilityLabel={t`New routine`}
+                  accessibilityLabel={t`Add routine`}
                   ios="plus"
                   android="add"
                   onPress={create}
@@ -114,7 +117,7 @@ export default function Routines() {
         <EmptyState
           message={t`Ask this Bot in chat to set up a routine.`}
           action={{
-            label: t`New routine`,
+            label: t`Add routine`,
             variant: "text",
             prominence: "secondary",
             onPress: create,

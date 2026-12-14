@@ -7,16 +7,24 @@ import {
   chooseOption,
   completeOnboarding,
   openBotPanel,
+  openRoutineEditor,
   refocus,
   rpc,
   signup,
 } from "../helpers/helpers";
 
-test("closing an edited new routine asks before discarding changes", async ({ page }, testInfo) => {
-  await signup(page, `routine-discard-${Date.now()}@rakazo.test`, "password12", "Routine draft");
+test("creating a routine pre-fills the bot chat composer", async ({ page }) => {
+  await signup(page, `routine-prefill-${Date.now()}@rakazo.test`, "password12", "Routine prefill");
   await completeOnboarding(page);
   await openBotPanel(page);
   await page.getByTestId("routine-create-button").click();
+  await expect(page.getByPlaceholder("Message Chief")).toHaveValue("Set up a routine to ");
+});
+
+test("closing an edited routine asks before discarding changes", async ({ page }, testInfo) => {
+  await signup(page, `routine-discard-${Date.now()}@rakazo.test`, "password12", "Routine draft");
+  await completeOnboarding(page);
+  await openRoutineEditor(page, activeBotId(page));
 
   const editor = page.getByTestId("side-panel");
   const name = editor.getByLabel("Name");
@@ -182,9 +190,7 @@ test("routine editing updates in place, preserves timezone, deletion persists, a
   expect(await rpc<Routine[]>(page, "routines/list", { botId })).toEqual([]);
 
   // A routine runs on the bot's model until another is picked.
-  await page.getByTestId("routine-create-button").click();
-  await page.getByLabel("Name").fill("Model check");
-  await page.getByLabel("Instruction").fill("Check the inbox");
+  await openRoutineEditor(page, botId, { name: "Model check", prompt: "Check the inbox" });
   await addScheduleTrigger(page, "Every day");
 
   await expect(page.getByRole("combobox", { name: "Model", exact: true })).toHaveCount(0);
@@ -194,7 +200,7 @@ test("routine editing updates in place, preserves timezone, deletion persists, a
   await captureScreenshot(page, testInfo, "routine-model-picker");
 
   await page.keyboard.press("Escape");
-  expect(await saveAndReturn(page, "routines/create")).toMatchObject({
+  expect(await saveAndReturn(page, "routines/update")).toMatchObject({
     modelProvider: null,
     modelId: null,
     thinkingLevel: null,
@@ -318,11 +324,10 @@ test("an email trigger claims the bot's address and saves who can start it", asy
   await signup(page, `routine-email-${stamp}@rakazo.test`, "password12", "Routine Email");
   await completeOnboarding(page);
   const botId = activeBotId(page);
-  await openBotPanel(page);
-
-  await page.getByTestId("routine-create-button").click();
-  await page.getByLabel("Name").fill("Inbox triage");
-  await page.getByLabel("Instruction").fill("Summarize what I forward.");
+  await openRoutineEditor(page, botId, {
+    name: "Inbox triage",
+    prompt: "Summarize what I forward.",
+  });
   await page.getByRole("button", { name: "Add trigger" }).click();
   await page.getByRole("menuitem", { name: "Email" }).click();
 
@@ -341,7 +346,7 @@ test("an email trigger claims the bot's address and saves who can start it", asy
   await page.getByRole("textbox", { name: "Only when it contains" }).fill("invoice, past due");
   await captureScreenshot(page, testInfo, "routine-email-trigger-condition");
 
-  expect(await saveAndReturn(page, "routines/create")).toMatchObject({
+  expect(await saveAndReturn(page, "routines/update")).toMatchObject({
     emailSenders: "domain",
     eventFilters: { email: { contains: ["invoice", "past due"] } },
   });
@@ -391,10 +396,10 @@ test("a successful routine create is not reported as failed when refresh fails",
   await completeOnboarding(page);
   const botId = activeBotId(page);
 
-  await openBotPanel(page);
-  await page.getByTestId("routine-create-button").click();
-  await page.getByLabel("Name").fill("Persisted routine");
-  await page.getByLabel("Instruction").fill("Run once each morning");
+  await openRoutineEditor(page, botId, {
+    name: "Persisted routine",
+    prompt: "Run once each morning",
+  });
   await addScheduleTrigger(page, "Every day");
 
   await page.route(
@@ -403,7 +408,7 @@ test("a successful routine create is not reported as failed when refresh fails",
     { times: 1 },
   );
   const createResponse = page.waitForResponse(
-    (response) => response.url().includes("/rpc/routines/create") && response.ok(),
+    (response) => response.url().includes("/rpc/routines/update") && response.ok(),
   );
   const failedRefresh = page.waitForResponse(
     (response) => response.url().includes("/rpc/routines/list") && response.status() === 500,
@@ -565,9 +570,10 @@ test("change-trigger screenshot walkthrough", { tag: "@nightly" }, async ({ page
   await expect(page.getByText(/Booting up .* computer/)).toBeHidden();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
   await captureScreenshot(page, testInfo, "routine-watch-01-routines-list");
-  await page.getByTestId("routine-create-button").click();
-  await page.getByLabel("Name").fill("Inbox watch");
-  await page.getByLabel("Instruction").fill("Summarize what arrived");
+  await openRoutineEditor(page, botId, {
+    name: "Inbox watch",
+    prompt: "Summarize what arrived",
+  });
   await addScheduleTrigger(page, "Every day");
   await expect(page.getByLabel("How often")).toHaveText("Every day");
   await captureScreenshot(page, testInfo, "routine-watch-02-editor-scheduled");
@@ -620,7 +626,7 @@ test("change-trigger screenshot walkthrough", { tag: "@nightly" }, async ({ page
   await card.getByRole("textbox", { name: "Tool name", exact: true }).fill("");
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByRole("alert")).toHaveText("Pick a tool to check");
-  expect(await rpc<Routine[]>(page, "routines/list", { botId })).toEqual([]);
+  expect((await rpc<Routine[]>(page, "routines/list", { botId }))[0]?.watch).toBeNull();
   await page.getByRole("alert").scrollIntoViewIfNeeded();
   await captureScreenshot(page, testInfo, "routine-watch-09-validation");
 
@@ -636,7 +642,7 @@ test("change-trigger screenshot walkthrough", { tag: "@nightly" }, async ({ page
   await page.keyboard.press("Escape");
   await captureScreenshot(page, testInfo, "routine-watch-trigger");
 
-  expect(await saveAndReturn(page, "routines/create")).toMatchObject({
+  expect(await saveAndReturn(page, "routines/update")).toMatchObject({
     crons: [],
     watch: {
       kind: "files",
@@ -660,10 +666,10 @@ test("an HTTPS change trigger saves and reopens", async ({ page }, testInfo) => 
   await signup(page, `http-watch-${Date.now()}@rakazo.test`, "password12", "Routine Watch");
   await completeOnboarding(page);
   const botId = activeBotId(page);
-  await openBotPanel(page);
-  await page.getByTestId("routine-create-button").click();
-  await page.getByLabel("Name").fill("Status watch");
-  await page.getByLabel("Instruction").fill("Report what changed.");
+  await openRoutineEditor(page, botId, {
+    name: "Status watch",
+    prompt: "Report what changed.",
+  });
   // Keep this saved watch inactive: no real endpoint is contacted by the offline UI test.
   await page.getByRole("switch", { name: "Active", exact: true }).click();
   await page.getByRole("button", { name: "Add trigger" }).click();
@@ -691,7 +697,7 @@ test("an HTTPS change trigger saves and reopens", async ({ page }, testInfo) => 
   await expect(explanation).toBeVisible();
   await captureScreenshot(page, testInfo, "routine-http-watch-help");
   await page.keyboard.press("Escape");
-  expect(await saveAndReturn(page, "routines/create")).toMatchObject({
+  expect(await saveAndReturn(page, "routines/update")).toMatchObject({
     active: false,
     crons: [],
     watch: {

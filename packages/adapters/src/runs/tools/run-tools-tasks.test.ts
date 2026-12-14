@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { RunContext } from "../assembly/run-context.js";
 import type { ToolCall } from "./run-tool-gate.js";
-import { taskTools } from "./run-tools-tasks.js";
+import { scheduleCreateRefusal, scheduleUpdatePreview, taskTools } from "./run-tools-tasks.js";
 
 type Row = {
   id: string;
@@ -100,7 +100,7 @@ function groupRun() {
         space: { findFirst: vi.fn(async () => null) },
         agentSkill: { findMany: vi.fn(async () => []) },
       },
-      jobs: { cancel: vi.fn(async () => undefined) },
+      jobs: { cancel: vi.fn(async () => undefined), enqueue: vi.fn(async () => undefined) },
       events: { append: vi.fn(async () => undefined) },
     },
     fleetRun: { spaceId: "s", userId: "u", botId: "b" },
@@ -112,6 +112,43 @@ function groupRun() {
   const call = (name: string, args: Record<string, unknown> = {}) =>
     ({ name, args, finish: async (result: unknown) => result }) as unknown as ToolCall;
   return { ctx, call, deleteMany, updateMany };
+}
+
+/** The run's context with Gmail offered by a managed provider but not connected. */
+function withoutGmail(ctx: RunContext) {
+  const managedProvider = {
+    describe: () => ({ id: "composio" }),
+    catalog: vi.fn(async () => [
+      {
+        connectorId: "composio",
+        slug: "gmail",
+        name: "Gmail",
+        logo: null,
+        connected: false,
+        noAuth: false,
+      },
+    ]),
+  };
+  const withConnectors = {
+    ...ctx,
+    deps: {
+      ...ctx.deps,
+      prisma: {
+        ...ctx.deps.prisma,
+        user: { findUnique: vi.fn(async () => ({ timezone: "UTC" })) },
+        space: { findFirst: vi.fn(async () => ({ organizationId: null })) },
+        connection: { findMany: vi.fn(async () => []) },
+        mcpServer: { findMany: vi.fn(async () => []) },
+        botMcpServer: { findMany: vi.fn(async () => []) },
+        capabilityInstall: { findMany: vi.fn(async () => []) },
+      },
+      connectors: { managedProviders: () => [managedProvider] },
+    },
+    secrets: [],
+    computer: { graphical: false },
+    tools: { disabled: new Set<string>() },
+  } as unknown as RunContext;
+  return withConnectors;
 }
 
 describe("routine tools in a group run", () => {
@@ -286,5 +323,79 @@ describe("routine tools on a bot this bot manages", () => {
       error: "That routine is not this group chat's. Change it from the bot's own chat.",
     });
     expect(deleteMany).not.toHaveBeenCalled();
+  });
+
+  it("refuses schedule_create and active schedule_update before saving when required connectors are missing, while allowing pause", async () => {
+    const { ctx, call, updateMany } = groupRun();
+    const withConnectors = withoutGmail(ctx);
+
+    const createRefused = await scheduleCreateRefusal(withConnectors, {
+      name: "Inbox brief",
+      prompt: "Summarize unread Gmail messages",
+      cron: "0 9 * * *",
+      inChat: false,
+    });
+    expect(createRefused?.error).toContain("Gmail");
+    expect(createRefused?.error).toContain("connect_app");
+
+    const createResult = await taskTools.schedule_create!(
+      withConnectors,
+      call("schedule_create", {
+        name: "Inbox brief",
+        prompt: "Summarize unread Gmail messages",
+        cron: "0 9 * * *",
+        inChat: false,
+      }),
+    );
+    expect(createResult).toMatchObject({ error: expect.stringContaining("Gmail") });
+
+    const updatePreviewRefused = await scheduleUpdatePreview(withConnectors, {
+      bot_id: "other",
+      routineId: "routine-peer",
+      prompt: "Summarize unread Gmail messages",
+    });
+    expect(updatePreviewRefused).toMatchObject({ error: expect.stringContaining("Gmail") });
+
+    // Pausing a routine with a missing connector is still allowed.
+    const paused = await taskTools.schedule_update!(
+      withConnectors,
+      call("schedule_update", {
+        bot_id: "other",
+        routineId: "routine-peer",
+        prompt: "Summarize unread Gmail messages",
+        active: false,
+      }),
+    );
+    expect(paused).toMatchObject({ ok: true, active: false });
+    expect(updateMany).toHaveBeenCalled();
+  });
+  it("lets a member resume another member's routine without checking their own accounts", async () => {
+    const { ctx, call, updateMany } = groupRun();
+    const withConnectors = withoutGmail(ctx);
+    // The owner's paused routine reads Gmail; the owner's accounts are what it runs with.
+    const routine = withConnectors.deps.prisma.routine as unknown as {
+      findFirst: (args: { where: Record<string, unknown> }) => Promise<Record<string, unknown>>;
+    };
+    const findFirst = routine.findFirst;
+    routine.findFirst = async (args) => {
+      const row = await findFirst(args);
+      return row?.id === "routine-colleague"
+        ? { ...row, prompt: "Summarize unread Gmail messages", active: false, nextRunAt: null }
+        : row;
+    };
+
+    const preview = await scheduleUpdatePreview(withConnectors, {
+      bot_id: "other",
+      routineId: "routine-colleague",
+      active: true,
+    });
+    expect(preview).not.toHaveProperty("error");
+
+    const resumed = await taskTools.schedule_update!(
+      withConnectors,
+      call("schedule_update", { bot_id: "other", routineId: "routine-colleague", active: true }),
+    );
+    expect(resumed).toMatchObject({ ok: true, active: true });
+    expect(updateMany).toHaveBeenCalled();
   });
 });

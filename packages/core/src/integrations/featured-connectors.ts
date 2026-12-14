@@ -18,7 +18,7 @@ export const FEATURED_CONNECTOR_LABELS: Record<FeaturedConnectorId, string> = {
   notion: "Notion",
 };
 
-const FEATURED_ALIASES: Record<FeaturedConnectorId, readonly string[]> = {
+export const FEATURED_CONNECTOR_ALIASES: Record<FeaturedConnectorId, readonly string[]> = {
   gmail: ["gmail", "googlemail", "google mail"],
   "google-calendar": ["googlecalendar", "google calendar", "google_calendar", "gcal"],
   "google-drive": ["googledrive", "google drive", "google_drive", "gdrive"],
@@ -37,7 +37,7 @@ export type FeaturedConnectorTile = {
 /** Keep catalog screens responsive even when a provider exposes thousands of apps. */
 export const CONNECTION_CATALOG_PAGE_SIZE = 60;
 
-function normalizeConnectorKey(value: string): string {
+export function normalizeConnectorKey(value: string): string {
   return value.toLowerCase().replace(/[^a-z0-9]+/g, "");
 }
 
@@ -45,7 +45,9 @@ export function matchFeaturedConnectorId(value: string): FeaturedConnectorId | n
   const normalized = normalizeConnectorKey(value);
   if (!normalized) return null;
   for (const id of FEATURED_CONNECTOR_IDS) {
-    if (FEATURED_ALIASES[id].some((alias) => normalizeConnectorKey(alias) === normalized)) {
+    if (
+      FEATURED_CONNECTOR_ALIASES[id].some((alias) => normalizeConnectorKey(alias) === normalized)
+    ) {
       return id;
     }
   }
