@@ -65,10 +65,12 @@ export function calendarOffsetError(operation: CalendarOperation): string | unde
   if (operation.action === "create_calendar_event") {
     const { timing } = operation.input.event;
     if (timing.allDay) return undefined;
-    return (
-      offsetError("start", timing.start, timing.timeZone) ??
-      offsetError("end", timing.end, timing.timeZone)
-    );
+    // Both at once: correcting the start alone can put it after an end still to be corrected.
+    const errors = [
+      offsetError("start", timing.start, timing.timeZone),
+      offsetError("end", timing.end, timing.timeZone),
+    ].filter(Boolean);
+    return errors.length ? errors.join(" ") : undefined;
   }
   if (operation.action === "create_reminder" && operation.input.due)
     return offsetError("due.at", operation.input.due.at, operation.input.due.timeZone);

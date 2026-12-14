@@ -136,8 +136,8 @@ test("a calendar write the handler would refuse is known before approval", () =>
   expect(write("2024-01-15T10:00:00-05:00", "2024-01-15T10:30:00-04:00")).toContain(
     "The end must follow the start",
   );
-  expect(write("2024-01-15T10:00:00-04:00", "2024-01-15T11:00:00-04:00")).toContain(
-    "start is written with offset -04:00",
-  );
+  const both = write("2024-01-15T10:00:00-04:00", "2024-01-15T10:30:00-04:00");
+  expect(both).toContain("For that clock time send 2024-01-15T10:00:00-05:00");
+  expect(both).toContain("For that clock time send 2024-01-15T10:30:00-05:00");
   expect(calendarWriteRefusal("list_calendar_events", {})).toBeUndefined();
 });

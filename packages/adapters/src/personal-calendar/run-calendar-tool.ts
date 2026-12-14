@@ -117,10 +117,8 @@ export const calendarTool: ToolHandler = async (ctx, call) => {
       operation.action === "list_calendar_events" || operation.action === "list_reminders";
     if (result.status !== "ok" || !timed) return call.finish(outcome(result));
     const timeZone = await userTimeZone(ctx.deps.prisma, ctx.run.userId);
-    return call.finish({
-      ...result,
-      data: calendarTimesIn(operation.action, result.data, timeZone),
-    });
+    const data = calendarTimesIn(operation.action, result.data, timeZone);
+    return call.finish(outcome({ ...result, data }));
   };
   if (calendarOperationSource(operation) === "device") {
     if (await ctx.trust.receivedOutsideMessage()) return finish(unavailable);
