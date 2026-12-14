@@ -1,4 +1,4 @@
-import type { Group } from "@rakazo/contracts";
+import type { AgentImportManyInput, Bot, Group } from "@rakazo/contracts";
 import {
   AGENT_IMPORT_MAX_BATCH,
   AGENT_IMPORT_MAX_FILE_LENGTH,
@@ -411,39 +411,34 @@ export function resolveGrokBotGroups(
 
 type GroupRestoreRpcResult = { group: Group } | { error: string; data?: Record<string, unknown> };
 
-/**
- * Shared client helper for web and mobile: resolves selected groups against created bots,
- * chunks `importGroups` calls to `AGENT_IMPORT_MAX_BATCH`, and reports created groups,
- * per-group failures, and whether any group had partial membership.
- */
-export async function restoreGrokBotGroups(options: {
+type BotImportResult = { bot: Bot } | { error: string; data?: Record<string, unknown> };
+
+/** Keep acknowledged rows across retries, including when a later group request fails. */
+export async function importBotBatch(options: {
+  sent: readonly { id: string; content: string }[];
+  path: string;
+  keyFor: (id: string) => string;
+  importBots: (input: AgentImportManyInput) => Promise<BotImportResult[]>;
   groups: readonly GrokBotGroup[];
   bots: readonly { id: string; exportId?: string; name: string }[];
-  createdBots: ReadonlyMap<string, { id: string; name: string }>;
+  createdBots: ReadonlyMap<string, Bot>;
   existingCreatedGroups: ReadonlyMap<string, Group>;
   selectedGroupKeys: ReadonlySet<string>;
   importGroups: (groups: { name: string; botIds: string[] }[]) => Promise<GroupRestoreRpcResult[]>;
-}): Promise<{
-  resolvedGroups: ResolvedGrokBotGroup[];
-  createdGroups: Map<string, Group>;
-  failedGroups: Map<
-    string,
-    {
-      kind: "too_few" | "too_many" | "rpc";
-      result?: { error: string; data?: Record<string, unknown> };
-    }
-  >;
-  hadPartialGroup: boolean;
-}> {
-  const resolvedGroups = resolveGrokBotGroups(
-    options.groups,
-    options.bots,
-    options.createdBots,
-  ).filter(
-    (group) =>
-      options.selectedGroupKeys.has(group.key) && !options.existingCreatedGroups.has(group.key),
-  );
-  const createdGroups = new Map<string, Group>();
+}) {
+  const createdBots = new Map(options.createdBots);
+  const botResults = options.sent.length
+    ? await options.importBots({
+        agents: options.sent.map(({ id, content }) => ({
+          importKey: options.keyFor(id),
+          files: [{ path: options.path, content }],
+        })),
+      })
+    : [];
+  botResults.forEach((result, index) => {
+    if ("bot" in result) createdBots.set(options.sent[index]!.id, result.bot);
+  });
+  const createdGroups = new Map(options.existingCreatedGroups);
   const failedGroups = new Map<
     string,
     {
@@ -451,17 +446,26 @@ export async function restoreGrokBotGroups(options: {
       result?: { error: string; data?: Record<string, unknown> };
     }
   >();
+  const progress = { createdBots, botResults, createdGroups, failedGroups, hadPartialGroup: false };
+  if (!options.selectedGroupKeys.size) return { ...progress, kind: "skipped" as const };
+  const resolvedGroups = resolveGrokBotGroups(options.groups, options.bots, createdBots).filter(
+    (group) => options.selectedGroupKeys.has(group.key) && !createdGroups.has(group.key),
+  );
   for (const group of resolvedGroups) {
     if (group.status === "too_few_members") failedGroups.set(group.key, { kind: "too_few" });
     else if (group.status === "too_many_members") failedGroups.set(group.key, { kind: "too_many" });
   }
   const readyGroups = resolvedGroups.filter((group) => group.status === "ready");
-  let hadPartialGroup = false;
   for (let start = 0; start < readyGroups.length; start += AGENT_IMPORT_MAX_BATCH) {
     const chunk = readyGroups.slice(start, start + AGENT_IMPORT_MAX_BATCH);
-    const results = await options.importGroups(
-      chunk.map((group) => ({ name: group.name, botIds: group.importedBotIds })),
-    );
+    let results: GroupRestoreRpcResult[];
+    try {
+      results = await options.importGroups(
+        chunk.map((group) => ({ name: group.name, botIds: group.importedBotIds })),
+      );
+    } catch (error) {
+      return { ...progress, kind: "interrupted" as const, error };
+    }
     results.forEach((result, index) => {
       const group = chunk[index]!;
       if ("group" in result) {
@@ -471,12 +475,12 @@ export async function restoreGrokBotGroups(options: {
           group.missingMembers.length > 0 ||
           group.ambiguousMembers.length > 0
         ) {
-          hadPartialGroup = true;
+          progress.hadPartialGroup = true;
         }
       } else {
         failedGroups.set(group.key, { kind: "rpc", result });
       }
     });
   }
-  return { resolvedGroups, createdGroups, failedGroups, hadPartialGroup };
+  return { ...progress, kind: "finished" as const };
 }
