@@ -2,6 +2,7 @@ import { createRouterClient } from "@orpc/server";
 import type { Actor, ChatAlert } from "@rakazo/contracts";
 import { deferred, flush } from "@rakazo/core/test-async";
 import { describe, expect, it, vi } from "vitest";
+import { desktopPresence } from "../account/desktop-push.js";
 import type { RouterDeps } from "../router.js";
 import { createRouter } from "../router.js";
 
@@ -140,12 +141,56 @@ describe("notifications.subscribe", () => {
 });
 
 describe("desktop push", () => {
+  it("keeps pushes enabled through heartbeats until the listener reconnects", async () => {
+    const markDesktopLive = vi.fn(async () => {});
+    const presence = desktopPresence(
+      {
+        env: { desktopPushEnabled: true },
+        pushTokens: { markDesktopLive },
+      } as unknown as RouterDeps,
+      { actor, sessionId: "session-1" },
+      true,
+    );
+    const now = vi.spyOn(Date, "now").mockReturnValue(100_000);
+    async function* frames() {
+      await presence.onListening?.(true);
+      yield "alert";
+      await presence.onListening?.(false);
+      now.mockReturnValue(130_000);
+      yield "heartbeat";
+      await presence.onListening?.(true);
+      yield "alert";
+    }
+    try {
+      const stream = presence.follow(frames())[Symbol.asyncIterator]();
+      await stream.next();
+      await stream.next();
+      expect(markDesktopLive).toHaveBeenCalledTimes(2);
+      expect(markDesktopLive).toHaveBeenLastCalledWith(
+        "user-1",
+        "session-1",
+        null,
+        expect.any(Date),
+      );
+      await stream.next();
+      expect(markDesktopLive).toHaveBeenLastCalledWith(
+        "user-1",
+        "session-1",
+        expect.objectContaining({ spaceId: "space-1" }),
+        undefined,
+      );
+      await stream.return?.();
+    } finally {
+      now.mockRestore();
+    }
+  });
+
   it("marks this session's desktop app live for the Space while the stream is open", async () => {
     const controller = new AbortController();
     const markDesktopLive = vi.fn(async () => {});
-    const followChatAlerts = vi.fn(async function* (_user, _space, _signal, onSubscribed) {
+    const followChatAlerts = vi.fn(async function* (_user, _space, _signal, onListening) {
       expect(markDesktopLive).not.toHaveBeenCalled();
-      await onSubscribed();
+      await onListening(true);
       yield alert;
     });
     const client = createRouterClient(
@@ -157,7 +202,9 @@ describe("desktop push", () => {
       } as unknown as RouterDeps),
       { context: { actor, sessionId: "session-1", signal: controller.signal } },
     );
-    const iterator = (await client.notifications.subscribe())[Symbol.asyncIterator]();
+    const iterator = (await client.notifications.subscribe({ desktopAlerts: true }))[
+      Symbol.asyncIterator
+    ]();
     await iterator.next();
     expect(markDesktopLive).toHaveBeenCalledWith(
       "user-1",
@@ -181,9 +228,9 @@ describe("desktop push", () => {
     const markDesktopLive = vi.fn(async () => {});
     let now = 1_000_000;
     vi.spyOn(Date, "now").mockImplementation(() => now);
-    const followChatAlerts = vi.fn(async function* (_user, _space, _signal, onSubscribed) {
+    const followChatAlerts = vi.fn(async function* (_user, _space, _signal, onListening) {
       expect(markDesktopLive).not.toHaveBeenCalled();
-      await onSubscribed();
+      await onListening(true);
       yield alert;
       now += 21_000;
       yield alert;
@@ -198,7 +245,9 @@ describe("desktop push", () => {
       { context: { actor, sessionId: "session-1", signal: controller.signal } },
     );
     try {
-      const iterator = (await client.notifications.subscribe())[Symbol.asyncIterator]();
+      const iterator = (await client.notifications.subscribe({ desktopAlerts: true }))[
+        Symbol.asyncIterator
+      ]();
       await iterator.next();
       await iterator.next();
       const live = markDesktopLive.mock.calls.filter((call) => (call as unknown[])[2] !== null);
@@ -209,26 +258,37 @@ describe("desktop push", () => {
     }
   });
 
-  it("does not touch registrations when the server cannot push to desktops", async () => {
-    const controller = new AbortController();
-    const markDesktopLive = vi.fn(async () => {});
-    const client = createRouterClient(
-      createRouter({
-        prisma: { space: unpausedSpace },
-        events: {
-          followChatAlerts: async function* () {
-            yield alert;
+  it.each([true, false])(
+    "ignores streams without a desktop alert handler (push enabled: %s)",
+    async (enabled) => {
+      const controller = new AbortController();
+      const markDesktopLive = vi.fn(async () => {});
+      const client = createRouterClient(
+        createRouter({
+          prisma: { space: unpausedSpace },
+          events: {
+            followChatAlerts: async function* (
+              _user: string,
+              _space: string,
+              _signal: AbortSignal,
+              onListening?: (on: boolean) => void,
+            ) {
+              onListening?.(true);
+              yield alert;
+            },
           },
-        },
-        pushTokens: { markDesktopLive },
-        env: {},
-      } as unknown as RouterDeps),
-      { context: { actor, sessionId: "session-1", signal: controller.signal } },
-    );
-    await (await client.notifications.subscribe())[Symbol.asyncIterator]().next();
-    expect(markDesktopLive).not.toHaveBeenCalled();
-    controller.abort();
-  });
+          pushTokens: { markDesktopLive },
+          env: { desktopPushEnabled: enabled },
+        } as unknown as RouterDeps),
+        { context: { actor, sessionId: "session-1", signal: controller.signal } },
+      );
+      await (await client.notifications.subscribe(enabled ? undefined : { desktopAlerts: true }))
+        [Symbol.asyncIterator]()
+        .next();
+      expect(markDesktopLive).not.toHaveBeenCalled();
+      controller.abort();
+    },
+  );
 
   it("registers a token only when the server can push to desktops", async () => {
     const saveDesktop = vi.fn(async () => true);

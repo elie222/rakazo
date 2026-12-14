@@ -267,7 +267,7 @@ export const threadsRpc = {
      * may have, and `organizations` that `organizations.list` and `organizations.members.list`
      * may have; each is sent once when the stream opens.
      */
-    subscribe: oc.output(
+    subscribe: oc.input(z.object({ desktopAlerts: z.literal(true) }).optional()).output(
       eventIterator(
         z.object({
           type: z.enum([

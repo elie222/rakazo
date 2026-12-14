@@ -222,7 +222,7 @@ export class PrismaPushTokenStore implements PushTokenStore {
   }
 
   async saveDesktop(userId: string, token: string, sessionId: string): Promise<boolean> {
-    const value = token.trim();
+    const value = token.trim().toLowerCase();
     if (!value) throw new Error("Push token is empty");
     // One physical token has one owner, so its digest is the row id across accounts.
     const id = credentialDigest(value);

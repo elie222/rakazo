@@ -10,7 +10,7 @@ export interface ChatAlerts {
     userId: string,
     spaceId: string,
     signal?: AbortSignal,
-    onSubscribed?: () => Promise<void>,
+    onListening?: (connected: boolean) => void,
   ): AsyncGenerator<ChatAlert>;
 }
 
@@ -30,7 +30,7 @@ export function createChatAlerts(realtime?: RealtimeFanout): ChatAlerts {
     async publish(userId, alert) {
       await realtime?.publish(chatAlertTopic(userId), JSON.stringify(alert));
     },
-    async *follow(userId, spaceId, signal, onSubscribed) {
+    async *follow(userId, spaceId, signal, onListening) {
       const queue: ChatAlert[] = [];
       let wake: (() => void) | undefined;
       const unsubscribe = realtime
@@ -47,8 +47,12 @@ export function createChatAlerts(realtime?: RealtimeFanout): ChatAlerts {
             wake?.();
           })
         : async () => {};
+      let unwatch: (() => void) | undefined;
       try {
-        if (realtime && !signal?.aborted) await onSubscribed?.();
+        if (realtime && onListening && !signal?.aborted) {
+          if (realtime.watchConnection) unwatch = realtime.watchConnection(onListening);
+          else onListening(true);
+        }
         while (!signal?.aborted) {
           const next = queue.shift();
           if (next) {
@@ -68,6 +72,7 @@ export function createChatAlerts(realtime?: RealtimeFanout): ChatAlerts {
         }
       } finally {
         wake = undefined;
+        unwatch?.();
         await unsubscribe();
       }
     },

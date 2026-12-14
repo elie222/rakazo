@@ -17,11 +17,12 @@ type DesktopPushDeps = Pick<RouterDeps, "env" | "pushTokens">;
 export function desktopPresence(
   deps: DesktopPushDeps,
   context: { actor: { userId: string; spaceId: string }; sessionId?: string },
+  displaysAlerts: boolean | undefined,
 ) {
   const sessionId = deps.env?.desktopPushEnabled ? context.sessionId : undefined;
   const { userId, spaceId } = context.actor;
-  if (!sessionId)
-    return { onSubscribed: undefined, follow: <T>(frames: AsyncIterable<T>) => frames };
+  if (!sessionId || !displaysAlerts)
+    return { onListening: undefined, follow: <T>(frames: AsyncIterable<T>) => frames };
   let markedAt = 0;
   let written: Date | undefined;
   const mark = (on: boolean) => {
@@ -39,25 +40,30 @@ export function desktopPresence(
       )
       .catch((error) => getLogger().warn("desktop live mark failed", { error }));
   };
+  // Serialize disconnect, reconnect and heartbeat writes so an older update cannot win.
   let closed = false;
-  let initial: Promise<void> | undefined;
+  let listening = false;
+  let pending = Promise.resolve();
+  const update = (on: boolean) => {
+    listening = on;
+    pending = pending.then(() => {
+      if (on || written) return mark(on);
+    });
+    return pending;
+  };
   return {
-    // Roster events and heartbeats may arrive before the alert listener is ready.
-    async onSubscribed() {
-      if (closed) return;
-      initial = mark(true);
-      await initial;
+    onListening(on: boolean) {
+      if (!closed) return update(on);
     },
     async *follow<T>(frames: AsyncIterable<T>) {
       try {
         for await (const frame of frames) {
-          if (written && Date.now() - markedAt >= HEARTBEAT_MS) await mark(true);
+          if (listening && Date.now() - markedAt >= HEARTBEAT_MS) await update(true);
           yield frame;
         }
       } finally {
         closed = true;
-        await initial;
-        if (written) await mark(false);
+        await update(false);
       }
     },
   };

@@ -246,7 +246,7 @@ suite("database push registrations", () => {
     });
     expect(await api.desktopTargets(user("a"), "space-1")).toHaveLength(1);
     // The same Mac signed in to another account moves the token there.
-    await worker.saveDesktop(user("b"), desktopToken, session("b"));
+    await worker.saveDesktop(user("b"), desktopToken.toUpperCase(), session("b"));
     expect(await api.desktopTargets(user("a"), "space-1")).toEqual([]);
     expect(await api.desktopTargets(user("b"), "space-1")).toHaveLength(1);
     const ciphertext = await runAsSystem("read the sealed desktop token", () =>

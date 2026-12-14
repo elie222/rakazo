@@ -185,8 +185,18 @@ export function useBrowserNotifications(
         // Some browsers only allow notifications from a service worker.
       }
     };
+    const desktop = desktopBridge();
     const stop = followStream(
-      (signal) => rpc.notifications.subscribe(undefined, { signal }),
+      (signal) =>
+        rpc.notifications.subscribe(
+          desktop?.push &&
+            !desktop.pointAsk &&
+            typeof Notification !== "undefined" &&
+            Notification.permission === "granted"
+            ? { desktopAlerts: true }
+            : undefined,
+          { signal },
+        ),
       (frame) => {
         if (frame.type === "roster") {
           rosterRef.current?.changed();

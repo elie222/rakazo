@@ -503,7 +503,7 @@ export function accountRoutes(ctx: RouterContext) {
       }),
     },
     notifications: {
-      subscribe: authed.notifications.subscribe.handler(async function* ({ context }) {
+      subscribe: authed.notifications.subscribe.handler(async function* ({ context, input }) {
         const {
           followChatAlerts,
           followOrganizationChanges,
@@ -581,10 +581,10 @@ export function accountRoutes(ctx: RouterContext) {
             throw error;
           }
         };
-        const desktop = desktopPresence(deps, context);
+        const desktop = desktopPresence(deps, context, input?.desktopAlerts);
         const frames = withHeartbeats(context, (signal) =>
           mergeStreams(
-            followChatAlerts(userId, spaceId, signal, desktop.onSubscribed),
+            followChatAlerts(userId, spaceId, signal, desktop.onListening),
             userChanges(followRosterChanges, ROSTER_CHANGED, signal),
             spaceChanges(signal),
             spaceChanges(signal, "meetingCalendar"),

@@ -70,13 +70,17 @@ function stream(): AsyncIterable<Frame> {
 
 const registerDesktopPush = vi.fn(async (_input: { token: string }) => ({ ok: true as const }));
 
+const subscribe = vi.fn(
+  (_input: { desktopAlerts: true } | undefined, options: { signal: AbortSignal }) => {
+    signals.push(options.signal);
+    return Promise.resolve(stream());
+  },
+);
+
 const rpc = {
   notifications: {
     registerDesktopPush: (input: { token: string }) => registerDesktopPush(input),
-    subscribe: (_input: undefined, options: { signal: AbortSignal }) => {
-      signals.push(options.signal);
-      return Promise.resolve(stream());
-    },
+    subscribe,
   },
 } as unknown as Pick<RpcClient, "notifications">;
 
@@ -520,6 +524,7 @@ describe("useBrowserNotifications desktop push", () => {
       },
     });
     await open({ botId: "bot-a" });
+    expect(subscribe).toHaveBeenLastCalledWith({ desktopAlerts: true }, expect.anything());
     expect(registerDesktopPush).toHaveBeenCalledWith({ token: "d".repeat(64) });
     // The Space travels with it: the shell switches Space when it is not its own.
     expect(openChat).toHaveBeenCalledWith({
