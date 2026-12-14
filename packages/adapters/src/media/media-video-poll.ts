@@ -31,7 +31,7 @@ const VIDEO_JOB = { kind: MEDIA_JOB_KIND, request: { path: ["tool"], equals: "ge
 export interface MediaVideoDeps extends MediaSourceDeps {
   prisma: PrismaClient;
   jobs: JobPublisher;
-  events: Pick<ThreadEvents, "notify" | "publishSpaceChange">;
+  events: Pick<ThreadEvents, "notify" | "publishSpaceChange" | "publishOrganizationChange">;
   artifacts?: ArtifactStore;
   maxUploadSizeBytes?: number;
 }
@@ -74,7 +74,7 @@ export function mediaDelivery(
   },
 ) {
   return {
-    attach: (
+    attach: async (
       output: { bytes: Uint8Array },
       fileName: string,
       job: {
@@ -83,8 +83,8 @@ export function mediaDelivery(
         charge?: StoredMediaCharge;
         spend?: OwnKeyMediaSpend;
       },
-    ) =>
-      attachWorkspaceFileToThread(
+    ) => {
+      const attached = await attachWorkspaceFileToThread(
         {
           prisma: deps.prisma,
           artifacts: deps.artifacts,
@@ -117,7 +117,11 @@ export function mediaDelivery(
             if (job.spend) await recordOwnKeyMediaSpend(tx, run, job.id, job.spend);
           },
         },
-      ),
+      );
+      // Hosted media draws from one allowance across all of the organization's Spaces.
+      if (job.charge) await deps.events.publishOrganizationChange?.(job.charge.organizationId);
+      return attached;
+    },
     publish: async (
       block: Parameters<typeof persistMessageInTransaction>[3][number],
       jobId: string,

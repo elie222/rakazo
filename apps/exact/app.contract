@@ -142,7 +142,7 @@ component App
   members "./src/bots/avatar-designer.contract"
   provide
     avatarDesignerSpace = inbox.spaceId
-    avatarGenerationRevision = signals.capabilities + signals.preferences + modelsChanged
+    avatarGenerationRevision = signals.capabilities + signals.preferences + signals.runs + signals.organizations + modelsChanged
     avatarDesignerBusy = pending(avatarDesigner)
     avatarDesignerError
     avatarDesignerLink

@@ -1,8 +1,9 @@
 import { useLingui } from "@lingui/react/macro";
 import type { AccountChatPreferencesPatch } from "@rakazo/contracts";
+import { canCreateAvatarDesigner } from "@rakazo/contracts";
 import { APP_LOCALE_LABELS } from "@rakazo/core";
 import { appIconLabel } from "@rakazo/i18n/app-icon";
-import { avatarDesignerRequest, canCreateAvatarDesigner } from "@rakazo/i18n/avatar-designer";
+import { avatarDesignerRequest } from "@rakazo/i18n/avatar-designer";
 import * as Notifications from "expo-notifications";
 import { useFocusEffect, useIsFocused, useNavigation, useRouter } from "expo-router";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
@@ -17,7 +18,7 @@ import {
   SettingsSwitch,
 } from "../../components/settings/settings-group";
 import { SettingsScreen } from "../../components/settings/settings-screen";
-import { currentApiBase, selectedSpaceId } from "../../lib/api/api";
+import { currentApiBase, selectedSpaceId, subscribeSpaceSelection } from "../../lib/api/api";
 import type { MobileMe } from "../../lib/api/mobile-types";
 import { useLiveStream } from "../../lib/api/roster-signals";
 import { loadSessionToken } from "../../lib/api/session";
@@ -85,9 +86,13 @@ export default function General() {
   const meRead = accountRpcQuery("me");
   const { data: me, isLoading: loadingAccount } = useScreenQuery(meRead);
   useLiveStream(useIsFocused());
-  const generation = useScreenQuery(rpcQuery("botAvatars/generation"));
+  const spaceId = useSyncExternalStore(subscribeSpaceSelection, selectedSpaceId);
+  const generation = useScreenQuery(
+    rpcQuery("botAvatars/generation", undefined, spaceId ?? undefined),
+  );
   const [createDesigner] = useState(avatarDesignerRequest);
   const designer = useSave({
+    target: spaceId ? { scope: "space", spaceId } : undefined,
     save: (userId: string, send) => {
       const apiBase = currentApiBase();
       return createDesigner(

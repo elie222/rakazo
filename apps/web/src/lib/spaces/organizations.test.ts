@@ -137,11 +137,14 @@ describe("an organization signal", () => {
     const members = organizationMembersQuery("user-1", "org-work").queryKey;
     const other = spaceQueries("user-1", "home").key();
     const billing = spaceQueries("user-1", "home").billing.status.queryKey();
-    for (const key of [list, members, billing, other]) queryClient.setQueryData(key, {});
+    const generation = spaceQueries("user-1", "home").botAvatars.generation.queryKey();
+    for (const key of [list, members, billing, generation, other])
+      queryClient.setQueryData(key, {});
     await organizationsChanged();
     expect(queryClient.getQueryState(list)?.isInvalidated).toBe(true);
     expect(queryClient.getQueryState(members)?.isInvalidated).toBe(true);
     expect(queryClient.getQueryState(billing)?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(generation)?.isInvalidated).toBe(true);
     expect(queryClient.getQueryState(other)?.isInvalidated).toBe(false);
   });
 });

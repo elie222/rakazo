@@ -19,7 +19,7 @@ import General from "../../app/(settings)/general";
 import Labs from "../../app/(settings)/labs";
 import Profile from "../../app/(settings)/profile";
 import type * as Api from "../api/api";
-import { rpc } from "../api/api";
+import { rpc, setSelectedSpace } from "../api/api";
 import type * as ApiServer from "../api/api-server";
 import { recordSavedServer, removeSavedServer } from "../api/saved-servers";
 import type * as Session from "../api/session";
@@ -317,7 +317,6 @@ vi.mock("../api/api", async (importOriginal) => ({
                   ? account.billing
                   : {},
   ),
-  selectedSpaceId: () => "space-1",
   captureApiRequestContext: async (spaceId: string | null = "space-1") => ({
     apiBase: "http://127.0.0.1:3100",
     sessionGeneration: currentSessionGeneration(),
@@ -460,6 +459,7 @@ let container: HTMLDivElement | undefined;
 notifyManager.setScheduler((callback) => callback());
 
 beforeEach(() => {
+  setSelectedSpace("space-1");
   vi.clearAllMocks();
   queryClient.clear();
   account.me = {
@@ -550,6 +550,17 @@ function botStyleButton(screen: HTMLElement, key = "organic") {
     `[aria-label="Bot style"] [data-menu-action="choice:${key}"]`,
   )!;
 }
+
+it("rechecks Custom when the selected Space changes with General open", async () => {
+  const { screen } = await renderAccount(General);
+  expect(botStyleButton(screen, "custom")).not.toBeNull();
+  vi.mocked(rpc).mockResolvedValueOnce({ available: true, canCreateDesigner: false } as never);
+  await act(async () => {
+    setSelectedSpace("space-2");
+    await flush();
+  });
+  expect(botStyleButton(screen, "custom")).toBeNull();
+});
 
 it.each([{ available: false }, { available: true, canCreateDesigner: false }])(
   "removes Custom when generation or bot creation is unavailable (%j)",

@@ -17,6 +17,7 @@ it("marks only the reads a change kind covers as stale", async () => {
     runs: key("runs", "list"),
     history: key("routines", "history"),
     usage: key("usage", "breakdown"),
+    generation: key("botAvatars", "generation"),
     routines: key("routines", "list"),
     bots: key("bots", "list"),
   };
@@ -27,9 +28,9 @@ it("marks only the reads a change kind covers as stale", async () => {
       .map(([name]) => name);
 
   await spaceChanged("runs", client);
-  expect(invalidated()).toEqual(["runs", "history", "usage"]);
+  expect(invalidated()).toEqual(["runs", "history", "usage", "generation"]);
   await spaceChanged("routines", client);
-  expect(invalidated()).toEqual(["runs", "history", "usage", "routines"]);
+  expect(invalidated()).toEqual(["runs", "history", "usage", "generation", "routines"]);
 });
 
 it("marks applied main-role reads stale after a preferences signal, but not scoped ones", async () => {

@@ -1,4 +1,9 @@
-import { BotAvatarSetSchema, isBotAvatarValue, resolveBotAvatarSet } from "@rakazo/contracts";
+import {
+  BotAvatarSetSchema,
+  canCreateAvatarDesigner,
+  isBotAvatarValue,
+  resolveBotAvatarSet,
+} from "@rakazo/contracts";
 import {
   avatarEyeRects,
   avatarIdentitySeed,
@@ -177,10 +182,12 @@ export const avatarSources: Pick<
     ],
   }),
   botAvatarRequest: async ([spaceId, designer], store) => {
-    const { available, canCreateDesigner } = await rpc(store, "botAvatars/generation", undefined, {
+    const generation = await rpc(store, "botAvatars/generation", undefined, {
       space: spaceId || undefined,
     });
-    return available && (!designer || canCreateDesigner !== false) ? avatarRequest : "";
+    return (designer ? canCreateAvatarDesigner(generation) : generation.available)
+      ? avatarRequest
+      : "";
   },
   createAvatarDesigner: async ([space, retryId, retryKey], store, storage) => {
     const requestId = retryKey || crypto.randomUUID();

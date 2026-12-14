@@ -1,7 +1,8 @@
 import { t } from "@lingui/core/macro";
 import { Trans } from "@lingui/react/macro";
 import type { Bot } from "@rakazo/contracts";
-import { avatarDesignerRequest, canCreateAvatarDesigner } from "@rakazo/i18n/avatar-designer";
+import { canCreateAvatarDesigner } from "@rakazo/contracts";
+import { avatarDesignerRequest } from "@rakazo/i18n/avatar-designer";
 import { toast } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
