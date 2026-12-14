@@ -2,7 +2,7 @@ import type { AgentHomeStore } from "@rakazo/adapter-kit";
 import { getLogger } from "@rakazo/logging";
 import type { LocalAgentHomeStore } from "./home.js";
 import type { HomeCacheOptions } from "./home-cache-lock.js";
-import { unwrapObjectAgentHomeStore } from "./home-object-store.js";
+import { IDLE_CACHE_MS, unwrapObjectAgentHomeStore } from "./home-object-store.js";
 import { RemoteDiskAgentHomeStore } from "./home-remote-disk.js";
 
 const SWEEP_INTERVAL_MS = 60 * 60_000;
@@ -19,7 +19,10 @@ export async function sweepHomeCache(
   if (signal?.aborted) return;
   const staging = await home.removeStaleStaging(now, signal);
   if (signal?.aborted) return;
-  const cached = (await unwrapObjectAgentHomeStore(home)?.evictIdleCaches(now, options)) ?? 0;
+  const objectStore = unwrapObjectAgentHomeStore(home);
+  // Recovery folders can outlive a switch away from object storage.
+  if (!objectStore) await home.removeRejectedHomes(now - IDLE_CACHE_MS, signal);
+  const cached = (await objectStore?.evictIdleCaches(now, options)) ?? 0;
   if (staging || cached)
     getLogger().info("home.cache.swept", {
       "home.staging.removed": staging,

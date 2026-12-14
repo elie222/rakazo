@@ -495,7 +495,7 @@ export class LocalAgentHomeStore implements AgentHomeStore {
   }
 
   /** Bound the local lifetime of rejected imports and unpublished checkpoints. */
-  protected async removeRejectedHomes(before: number, signal?: AbortSignal) {
+  async removeRejectedHomes(before: number, signal?: AbortSignal) {
     const rejected = await staleEntries(
       path.join(this.root, "homes"),
       (name) => /^\.recovery-[a-f0-9]{64}-[a-zA-Z0-9]{6}$/.test(name),

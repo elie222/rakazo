@@ -1196,7 +1196,7 @@ describe("ObjectAgentHomeStore", () => {
     expect(await exported(await otherHost(), "bot-1")).toEqual({ "dir/file": "original" });
   });
 
-  it.each(["read", "sweep"])(
+  it.each(["read", "sweep", "switch to local"])(
     "temporarily retains an oversized conflicting import on %s",
     async (action) => {
       const { root, storage, records, otherHost } = await setup();
@@ -1222,7 +1222,13 @@ describe("ObjectAgentHomeStore", () => {
       const later = Date.now() + 20 * 60_000;
       await store.evictIdleCaches(later, { space: { blocks: 100, bavail: 50 } });
       expect(await readdir(homes)).toContain(rejected);
-      await store.evictIdleCaches(later, { space: { blocks: 100, bavail: 10 } });
+      if (action === "switch to local") {
+        const local = new LocalAgentHomeStore(root);
+        await sweepHomeCache(local, Date.now() + 2 * 60 * 60_000);
+        expect(await local.readFile("bot-1", "file", context)).toBe("fits");
+      } else {
+        await store.evictIdleCaches(later, { space: { blocks: 100, bavail: 10 } });
+      }
       expect(await readdir(homes)).not.toContain(rejected);
     },
   );

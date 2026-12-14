@@ -57,7 +57,7 @@ type FileEdit = { filePath: string; content: string };
 
 const HOMES_PREFIX = "homes/";
 /** A remote computer's cached copy nothing has read for this long is removed. */
-const IDLE_CACHE_MS = 60 * 60_000;
+export const IDLE_CACHE_MS = 60 * 60_000;
 /** An export in progress marks its copy as used this often. */
 const READER_HEARTBEAT_MS = 5 * 60_000;
 /** Revisions left by a crashed save are removed once they are clearly not in progress. */
