@@ -7,7 +7,7 @@ import { createDesktopPush, DESKTOP_PUSH_BUILD } from "./desktop-push.js";
  * `ready`, which carries the notification a click launched the app from.
  */
 const desktopPush = createDesktopPush({
-  enabled: process.platform === "darwin" && DESKTOP_PUSH_BUILD,
+  enabled: DESKTOP_PUSH_BUILD,
   register: () => pushNotifications.registerForAPNSNotifications(),
 });
 app.once("ready", (_event, launchInfo) => desktopPush.launched(launchInfo));

@@ -105,8 +105,8 @@ contextBridge.exposeInMainWorld("rakazoDesktop", {
     state: () => ipcRenderer.invoke("desktop.phoneAccess.state"),
     update: (config) => ipcRenderer.invoke("desktop.phoneAccess.update", config),
   },
-  // Only macOS builds can be woken by a push while closed.
-  ...(process.platform === "darwin"
+  // Only builds signed for push should advertise it to the server.
+  ...(process.platform === "darwin" && process.argv.includes("--rakazo-desktop-push")
     ? {
         push: {
           token: () => ipcRenderer.invoke("desktop.push.token"),

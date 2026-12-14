@@ -43,6 +43,7 @@ import {
   registerDesktopAppearance,
   systemUsesDarkColors,
 } from "../system/appearance.js";
+import { DESKTOP_PUSH_BUILD } from "../system/desktop-push.js";
 import { reportDesktopError } from "../system/monitoring.js";
 import type { LocalSignup } from "../this-computer/local-signup.js";
 import { LAUNCH_CHECK_DELAY_MS } from "../updates/auto-update.js";
@@ -518,6 +519,7 @@ export function createWindow(
   preparePendingAppearance(url, nativeTheme);
   // What the preload offers depends on where the app runs, so main says so when it starts the window.
   const additionalArguments = [
+    ...(DESKTOP_PUSH_BUILD ? ["--rakazo-desktop-push"] : []),
     ...(pageAppsSupported() ? [PAGE_APPS_ARGUMENT] : []),
     ...(ssoBrowserSupported() ? [SSO_BROWSER_ARGUMENT] : []),
   ];

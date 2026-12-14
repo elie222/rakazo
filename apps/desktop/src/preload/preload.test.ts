@@ -243,10 +243,15 @@ describe("desktop preload bridge", () => {
     expect(off).toHaveBeenCalledWith("desktop.menu.command", expect.any(Function));
   });
 
-  it.each(["win32", "linux"])("offers push only on macOS (%s)", (platform) => {
-    const { exposeInMainWorld } = runPreload("preload.cjs", {}, platform);
+  it.each([
+    ["darwin", [], false],
+    ["darwin", ["--rakazo-desktop-push"], true],
+    ["win32", ["--rakazo-desktop-push"], false],
+    ["linux", ["--rakazo-desktop-push"], false],
+  ] as const)("offers push only on opted-in macOS builds (%s, %j)", (platform, args, enabled) => {
+    const { exposeInMainWorld } = runPreload("preload.cjs", {}, platform, [...args]);
     const [, bridge] = exposeInMainWorld.mock.calls[0] as [string, RakazoDesktop];
-    expect(bridge.push).toBeUndefined();
+    expect(Boolean(bridge.push)).toBe(enabled);
   });
 
   it.each(["win32", "linux"])("offers system speech only on macOS (%s)", (platform) => {
