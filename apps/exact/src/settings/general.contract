@@ -90,7 +90,7 @@ component GeneralPane
               text "Open designer chat" flex=1
               image "symbol:forward-chevron" color="faint-foreground" font="-exact-footnote" aria-hidden="true"
           else if avatarDesignerSpace != "" and current(avatarGeneration) and avatarGeneration != ""
-            ActionRow(label="Generate matching bot photos", destructive=false, busy=avatarDesignerBusy,
+            ActionRow(label="Custom bot style…", destructive=false, busy=avatarDesignerBusy,
               first=false, press=createAvatarSet, testId="generate-matching-bot-photos")
           if avatarDesignerError != ""
             text avatarDesignerError role="alert" color="destructive" font="-exact-footnote" margin="0 16px 8px" testId="avatar-designer-error"

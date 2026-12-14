@@ -5,13 +5,13 @@ import type { Bot } from "@rakazo/contracts";
 import { chatThreadKey, composerDraftKey } from "@rakazo/core";
 import { avatarSetRequest } from "@rakazo/i18n/avatar-set-request";
 import { toast } from "@rakazo/ui-web";
-import { Button } from "@rakazo/ui-web/components/ui/button";
 import { useQuery } from "@tanstack/react-query";
 import { replaceComposerDraft } from "../../../lib/composer/composer-draft";
 import { useSave, useSpaceQueries } from "../../../lib/query/query";
 import { selectedSpaceId } from "../../../lib/query/rpc";
 import { SpaceRpcProvider } from "../../../lib/query/space-rpc";
 import { errorText } from "../../../lib/query/user-error";
+import { CustomAvatarAction } from "./avatar-pack-picker";
 
 /** The bot style option that opens a new bot with a request for a matching picture set ready to send. */
 export function CustomAvatarsOption({ onOpenBot }: { onOpenBot: (bot: Bot) => void }) {
@@ -42,8 +42,8 @@ function CustomAvatarsItem({ onOpenBot }: { onOpenBot: (bot: Bot) => void }) {
   });
   if (!available) return null;
   return (
-    <Button variant="ghost" type="button" disabled={request.pending} onClick={() => request.run()}>
-      <Trans>Custom</Trans>
-    </Button>
+    <CustomAvatarAction disabled={request.pending} onClick={() => request.run()}>
+      <Trans>Generate a matching set</Trans>
+    </CustomAvatarAction>
   );
 }

@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { avatarSetRequest } from "@rakazo/i18n/avatar-set-request";
 import {
   captureScreenshot,
   completeOnboarding,
@@ -9,6 +10,9 @@ import {
 test("bot style stays available when bootstrap omits the saved preference", async ({
   page,
 }, testInfo) => {
+  await page.route("**/rpc/botAvatars/generation*", (route) =>
+    route.fulfill({ json: { json: { available: true } } }),
+  );
   await page.route("**/rpc/bootstrap", async (route) => {
     const response = await route.fetch();
     const body = await response.json();
@@ -22,20 +26,24 @@ test("bot style stays available when bootstrap omits the saved preference", asyn
   await picker.click();
   const packs = page.getByTestId("avatar-packs");
   const original = packs.getByRole("button", { name: "Original", exact: true });
-  const rakazo = packs.getByRole("button", { name: "Rakazo", exact: true });
+  const minimal = packs.getByRole("button", { name: "Minimal", exact: true });
   await expect(original).toBeVisible();
   await expect(original).toHaveAttribute("aria-pressed", "false");
-  await rakazo.click();
-  await expect(picker).toHaveText("Rakazo");
+  await minimal.click();
+  await expect(picker).toHaveText("Minimal");
   await picker.click();
   await original.click();
   await expect(picker).toHaveText("Original");
   await picker.click();
   await expect(original).toHaveAttribute("aria-pressed", "true");
-  await captureScreenshot(page, testInfo, "bot-style-original");
+  const custom = packs.getByRole("button", { name: "Custom", exact: true });
+  await expect(custom).toBeVisible();
+  await captureScreenshot(page, testInfo, "bot-style-custom");
   await page.unroute("**/rpc/bootstrap");
   await page.reload();
   await openUserSettings(page);
   await picker.click();
   await expect(original).toHaveAttribute("aria-pressed", "true");
+  await custom.click();
+  await expect(page.getByTestId("composer-bar")).toContainText(avatarSetRequest.message);
 });

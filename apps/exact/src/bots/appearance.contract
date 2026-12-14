@@ -208,22 +208,13 @@ component BotAppearance
             SettingsError(message=photoProblem, testId="bot-photo-error")
           if vector
             AvatarPackPicker(value=style, label="Icon set", busy=busy, pick=selectStyle, testId="bot-appearance-style")
-            for group in preview.wardrobe key=group.key
-              text group.label font="-exact-subheadline" font-weight=500
-              row gap=4 flex-wrap="wrap" role="group" aria-label=group.label testId=`bot-wardrobe-${group.key}`
-                for item in group.choices key=item.key
-                  button appearance="none" press=dress(item.value) disabled=(busy or group.selected == item.value) aria-label=item.label title=item.label
-                    aria-pressed=(group.selected == item.value) border-radius="radius.control" padding=4
-                    background-color=(group.selected == item.value ? "secondary" : "transparent")
-                    testId=`bot-wardrobe-${group.key}-${item.key}`
-                    image item.art width=32 height=32 object-fit="contain" aria-hidden="true"
             if keepsMatchingDefault and not styleChanged
               row justify-content="flex-start"
                 button appearance="none" background-color=(followAccount ? "secondary" : "transparent")
                   color="foreground" min-height="control.sm" padding="0 10px" border-radius="radius.control"
                   aria-pressed=followAccount disabled=busy press=toggleDefault testId="bot-avatar-follow-default"
                   text "Use account default" font="-exact-footnote"
-            text "Color" font="-exact-subheadline" font-weight=500
+            text "Color" font="-exact-footnote" color="muted-foreground"
             row gap=4 flex-wrap="wrap" role="group" aria-label="Color"
               for option in options.colors key=option.id
                 button press=selectColor(option.value) disabled=busy aria-label=option.title title=option.title
@@ -232,8 +223,17 @@ component BotAppearance
                   display="flex" align-items="center" justify-content="center"
                   box width=24 height="control.xs" border-radius="radius.full" background-color=option.value
                     box-shadow=(color == option.value ? "0 0 0 2px background, 0 0 0 4px foreground" : "0 0 0 1px border")
+            for group in preview.wardrobe key=group.key
+              text group.label font="-exact-footnote" color="muted-foreground"
+              row gap=4 flex-wrap="wrap" role="group" aria-label=group.label testId=`bot-wardrobe-${group.key}`
+                for item in group.choices key=item.key
+                  button appearance="none" press=dress(item.value) disabled=(busy or group.selected == item.value) aria-label=item.label title=item.label
+                    aria-pressed=(group.selected == item.value) border-radius="radius.control" padding=4
+                    background-color=(group.selected == item.value ? "secondary" : "transparent")
+                    testId=`bot-wardrobe-${group.key}-${item.key}`
+                    image item.art width=32 height=32 object-fit="contain" aria-hidden="true"
             if style == "organic" or shapeIndex >= 0
-              text "Shape" font="-exact-subheadline" font-weight=500
+              text "Shape" font="-exact-footnote" color="muted-foreground"
               row gap=4 flex-wrap="wrap" role="group" aria-label="Shape"
                 for option in preview.shapes key=option.index
                   button press=selectShape(option.index) disabled=busy aria-label=option.title title=option.title

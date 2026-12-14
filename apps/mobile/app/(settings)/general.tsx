@@ -2,6 +2,7 @@ import { useLingui } from "@lingui/react/macro";
 import type { AccountChatPreferencesPatch } from "@rakazo/contracts";
 import { APP_LOCALE_LABELS } from "@rakazo/core";
 import { appIconLabel } from "@rakazo/i18n/app-icon";
+import { avatarSetRequest } from "@rakazo/i18n/avatar-set-request";
 import * as Notifications from "expo-notifications";
 import { useFocusEffect, useIsFocused, useRouter } from "expo-router";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
@@ -64,7 +65,7 @@ import {
   setResponseStreamingPreference,
   subscribeResponseStreaming,
 } from "../../lib/preferences/response-streaming";
-import { accountRpcQuery, queryClient, useSave } from "../../lib/query/query";
+import { accountRpcQuery, queryClient, rpcQuery, useSave } from "../../lib/query/query";
 import { createQueuedSave } from "../../lib/query/queued-save";
 import { useScreenQuery } from "../../lib/query/screen-query";
 import { ACCOUNT_SETTINGS } from "../../lib/query/settings-target";
@@ -73,7 +74,7 @@ import { createSettingsPageStyles } from "../../lib/settings/settings-page-style
 let hapticsSaveVersion = 0;
 
 export default function General() {
-  const { t } = useLingui();
+  const { t, i18n } = useLingui();
   const locale = useUiLocale();
   const router = useRouter();
   const styles = useThemedStyles(createSettingsPageStyles);
@@ -81,6 +82,23 @@ export default function General() {
   const meRead = accountRpcQuery("me");
   const { data: me, isLoading: loadingAccount } = useScreenQuery(meRead);
   useLiveStream(useIsFocused());
+  const generation = useScreenQuery(rpcQuery("botAvatars/generation"));
+  const designer = useSave({
+    save: async (_, send) => {
+      const drafts = await import("../../lib/composer/composer-draft");
+      const bot = await send("botAvatars/createDesigner", undefined);
+      return { bot, drafts };
+    },
+    onSaved: ({ bot, drafts }) => {
+      if (!me) return;
+      const scope = drafts.composerDraftScope(me.userId, bot.id, undefined, bot.threadId);
+      if (!scope || !drafts.writeComposerDraft(scope, i18n._(avatarSetRequest), [])) {
+        Alert.alert(t`Couldn't save the draft`, i18n._(avatarSetRequest));
+      }
+      router.push({ pathname: "/thread", params: { botId: bot.id } });
+    },
+    onFailed: () => Alert.alert(t`Couldn't start generating avatars`),
+  });
   const botStyle = useSave({
     target: ACCOUNT_SETTINGS,
     save: async (botAvatarSet: NonNullable<MobileMe["botAvatarSet"]>, send) => {
@@ -253,7 +271,8 @@ export default function General() {
         <View style={styles.section}>
           <AvatarPackPicker
             label={t`Bot style`}
-            disabled={botStyle.pending}
+            disabled={botStyle.pending || designer.pending}
+            onCustom={generation.data?.available ? () => designer.run() : undefined}
             onChange={updateBotStyle}
             value={botStyle.pending ? botStyle.input : me.botAvatarSet}
           />

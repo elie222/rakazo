@@ -68,24 +68,43 @@ async function render(value: string, avatarSet?: BotAvatarSet, key = "initial") 
 }
 
 describe("selectable bot icon sets", () => {
-  it("keeps a legacy appearance on open, saves a Rakazo switch, and restores the saved set on reload", async () => {
+  it("keeps a legacy appearance on open, saves a Minimal switch, and restores the saved set on reload", async () => {
     await render("#10B981");
     await click("Customize bot avatar");
     expect(button("Icon set Original").textContent).toContain("Original");
     expect(document.querySelector(".rakazo-organic-avatar")).not.toBeNull();
     expect(changed).not.toHaveBeenCalled();
     await click("Icon set Original");
-    await click("Rakazo");
+    await click("Minimal");
     expect(changed).toHaveBeenLastCalledWith("#10B981", "rakazo");
     expect(document.querySelector(".rakazo-logo-avatar")).not.toBeNull();
     await render("#10B981", "rakazo", "reload");
     await click("Customize bot avatar");
-    expect(button("Icon set Rakazo").textContent).toContain("Rakazo");
-    await click("Icon set Rakazo");
+    expect(button("Icon set Minimal").textContent).toContain("Minimal");
+    await click("Icon set Minimal");
     await click("Original");
     expect(changed).toHaveBeenLastCalledWith("#10B981", "organic");
     expect(document.querySelector(".rakazo-organic-avatar")).not.toBeNull();
     expect(button("wedge")).toBeDefined();
+  });
+
+  it("opens custom generation without saving a preset", async () => {
+    const generate = vi.fn();
+    await act(async () =>
+      root.render(
+        <AvatarStudioPopover
+          value="#FF781C"
+          avatarSet="graphic"
+          onChange={changed}
+          onGenerate={generate}
+        />,
+      ),
+    );
+    await click("Customize bot avatar");
+    await click("Icon set Graphic");
+    await click("Custom");
+    expect(generate).toHaveBeenCalledOnce();
+    expect(changed).not.toHaveBeenCalled();
   });
 
   it("leaves a photo intact until the user explicitly selects another set", async () => {
@@ -96,7 +115,7 @@ describe("selectable bot icon sets", () => {
     expect(changed).not.toHaveBeenCalled();
     expect(document.querySelector(`img[src="${photo}"]`)).not.toBeNull();
     await click("Icon set Original");
-    await click("Rakazo");
+    await click("Minimal");
     expect(changed).toHaveBeenLastCalledWith(DEFAULT_BOT_AVATAR_COLOR, "rakazo");
     expect(document.querySelector(`img[src="${photo}"]`)).toBeNull();
   });
@@ -132,7 +151,7 @@ describe("selectable bot icon sets", () => {
     expect(changed).toHaveBeenLastCalledWith("#00C972::shape_2", undefined);
     expect(button("Icon set Original").textContent).toContain("Original");
     await click("Icon set Original");
-    await click("Rakazo");
+    await click("Minimal");
     expect(changed).toHaveBeenLastCalledWith("#00C972", "rakazo");
   });
 });

@@ -10,6 +10,7 @@ import {
 } from "@rakazo/core";
 import { wardrobeChoices } from "@rakazo/core/illustrated-avatar";
 import { avatarLabel } from "@rakazo/i18n/avatar-label";
+import { typeScale } from "@rakazo/ui-tokens";
 import type { ReactNode } from "react";
 import { Pressable, Text, View } from "react-native";
 
@@ -44,24 +45,6 @@ export function BotLookPicker({
 
   return (
     <View style={{ gap: 20 }}>
-      {wardrobeChoices(avatarSet, value, identity ?? "").map(({ key, items }) => (
-        <View key={key}>
-          <Label>{avatarLabel(key)}</Label>
-          <View accessibilityRole="radiogroup" style={grid}>
-            {items.map((option) => (
-              <Choice
-                key={option.item}
-                label={avatarLabel(option.item, key)}
-                disabled={disabled || option.selected}
-                selected={option.selected}
-                onPress={() => onChange(option.value)}
-              >
-                <AvatarArtwork xml={option.art} size={36} />
-              </Choice>
-            ))}
-          </View>
-        </View>
-      ))}
       {avatarSet === "organic" ? (
         <View>
           {labeled ? <Label>{t`Shape`}</Label> : null}
@@ -140,6 +123,24 @@ export function BotLookPicker({
           })}
         </View>
       </View>
+      {wardrobeChoices(avatarSet, value, identity ?? "").map(({ key, items }) => (
+        <View key={key}>
+          <Label>{avatarLabel(key)}</Label>
+          <View accessibilityRole="radiogroup" style={grid}>
+            {items.map((option) => (
+              <Choice
+                key={option.item}
+                label={avatarLabel(option.item, key)}
+                disabled={disabled || option.selected}
+                selected={option.selected}
+                onPress={() => onChange(option.value)}
+              >
+                <AvatarArtwork xml={option.art} size={36} />
+              </Choice>
+            ))}
+          </View>
+        </View>
+      ))}
     </View>
   );
 }
@@ -154,7 +155,9 @@ const grid = {
 function Label({ children }: { children: string }) {
   const tokens = useMobileTokens();
   return (
-    <Text style={{ color: tokens.mutedForeground, fontSize: 14, marginBottom: 8 }}>{children}</Text>
+    <Text style={{ color: tokens.mutedForeground, ...typeScale.footnote, marginBottom: 8 }}>
+      {children}
+    </Text>
   );
 }
 
