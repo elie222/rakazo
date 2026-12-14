@@ -463,6 +463,9 @@ it("holds a group's own sends while a send rerouted to it is out", async () => {
   });
   expect(accepted).toBe(true);
   expect(navigate).toHaveBeenLastCalledWith("/app/g/group-2");
+  // Opening it left the first send's hold on the group in place.
+  activeGroupId.current = "group-2";
+  expect(await latest.sendMessage("Next", [], "nonce-4")).toBe(false);
   response.resolve({ runId: "run-1" });
   await flush();
 });

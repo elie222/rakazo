@@ -546,9 +546,10 @@ export function useComposerActions({
         plan.rerouteGroupId && plan.rerouteGroupId !== initialGroupTarget,
       );
       const groupTarget = plan.rerouteGroupId ?? initialGroupTarget;
-      // A send rerouted to a group holds that group too, so a send there cannot overtake it.
-      const writes = plan.shouldSend || plan.shouldRunRoutines;
-      if (reroutedToGroup && writes && busy(groupTarget!)) return false;
+      // A send rerouted to a group holds that group too, so a send there cannot overtake it;
+      // a bare mention only opens the group.
+      const holdsGroup = reroutedToGroup && (plan.shouldSend || plan.shouldRunRoutines);
+      if (holdsGroup && busy(groupTarget!)) return false;
       const botTarget = reroutedToGroup ? undefined : initialBotTarget;
       // The chat on screen: a bot that has since switched between shared and private chats refuses it.
       const expectedThreadId = shownBotThreadId(
@@ -579,7 +580,7 @@ export function useComposerActions({
       );
       // Its files stay on screen until it settles, so their chips cannot be removed meanwhile.
       const reserved = new Map(sendingThreadsRef.current);
-      if (reroutedToGroup) reserved.set(groupTarget!, []);
+      if (holdsGroup) reserved.set(groupTarget!, []);
       sendingThreadsRef.current = reserved.set(
         originThreadKey,
         attachments.map((attachment) => attachment.id),
@@ -791,7 +792,7 @@ export function useComposerActions({
           });
         const next = new Map(sendingThreadsRef.current);
         next.delete(originThreadKey);
-        if (reroutedToGroup) next.delete(groupTarget!);
+        if (holdsGroup) next.delete(groupTarget!);
         sendingThreadsRef.current = next;
         setSendingThreads(next);
       }
