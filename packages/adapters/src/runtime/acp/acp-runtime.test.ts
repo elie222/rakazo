@@ -439,6 +439,101 @@ describe("acpAgentRuntime", () => {
     expect(promptText()).toContain("x end");
   });
 
+  it("starts a new session from the chat once its steps read a large context", async () => {
+    const runtime = acpAgentRuntime(fallback, descriptor(), { accessCheck: allowed });
+    const threadId = `thread-${randomUUID()}`;
+    const history: AgentRunRequest["history"] = [
+      { id: "m1", role: "user", content: "Earlier question" },
+    ];
+
+    const first = await collect(runtime, request({ threadId, history, prompt: "bigcontext" }));
+    expect(first.error).toBeUndefined();
+    expect(first.text).toBe("ok");
+    expect(requests("session/delete")).toHaveLength(1);
+    const second = await collect(runtime, request({ threadId, history, prompt: "again" }));
+
+    expect(second.error).toBeUndefined();
+    expect(second.text).toBe("ok");
+    expect(requests("session/new")).toHaveLength(2);
+    expect(requests("session/resume")).toHaveLength(0);
+    expect(requests("session/prompt")).toHaveLength(2);
+    expect(promptText(1)).toContain("[User]: Earlier question");
+  });
+
+  it("keeps a large session while its turn waits for approval", async () => {
+    const runtime = acpAgentRuntime(fallback, descriptor(), { accessCheck: allowed });
+    const threadId = `thread-${randomUUID()}`;
+
+    const executeTool = vi.fn().mockResolvedValueOnce(approvalPausedToolResult());
+
+    const paused = await collect(
+      runtime,
+      request({ threadId, executeTool, prompt: "Send a note bigcontext" }),
+    );
+
+    expect(paused.error).toBeUndefined();
+    expect(executeTool).toHaveBeenCalledTimes(1);
+    expect(requests("session/prompt")).toHaveLength(1);
+    expect(requests("session/delete")).toHaveLength(0);
+
+    const resumed = await collect(runtime, request({ threadId, prompt: "again" }));
+    expect(resumed.error).toBeUndefined();
+    expect(resumed.text).toBe("ok");
+    expect(requests("session/new")).toHaveLength(1);
+    expect(requests("session/resume")).toHaveLength(1);
+  });
+
+  it("keeps a session a paused turn will continue while another turn of the chat runs", async () => {
+    const runtime = acpAgentRuntime(fallback, descriptor(), { accessCheck: allowed });
+    const threadId = `thread-${randomUUID()}`;
+    const runId = randomUUID();
+    const executeTool = vi.fn().mockResolvedValueOnce(approvalPausedToolResult());
+
+    const paused = await collect(
+      runtime,
+      request({ threadId, runId, executeTool, prompt: "Send a note" }),
+    );
+    const meanwhile = await collect(runtime, request({ threadId, prompt: "bigcontext" }));
+
+    expect(paused.error).toBeUndefined();
+    expect(meanwhile.error).toBeUndefined();
+    expect(requests("session/delete")).toHaveLength(0);
+
+    const resumed = await collect(runtime, request({ threadId, runId, prompt: "again" }));
+    expect(resumed.error).toBeUndefined();
+    expect(requests("session/new")).toHaveLength(1);
+    expect(requests("session/resume")).toHaveLength(2);
+
+    // Once the paused turn has finished, a large session is retired as usual.
+    const later = await collect(runtime, request({ threadId, prompt: "bigcontext" }));
+    expect(later.error).toBeUndefined();
+    expect(requests("session/delete")).toHaveLength(1);
+  });
+
+  it("keeps a large session when the CLI cannot delete or close one", async () => {
+    const runtime = acpAgentRuntime(
+      fallback,
+      descriptor({
+        async launch({ files, instructions, toolServer, env }) {
+          return {
+            args: [FAKE_AGENT, recordFile, files, instructions, toolServer],
+            env: { ...env, FAKE_ACP_NO_CLEANUP: "1" },
+          };
+        },
+      }),
+      { accessCheck: allowed },
+    );
+    const threadId = `thread-${randomUUID()}`;
+
+    const first = await collect(runtime, request({ threadId, prompt: "bigcontext" }));
+    const second = await collect(runtime, request({ threadId, prompt: "again" }));
+
+    expect(first.error).toBeUndefined();
+    expect(second.error).toBeUndefined();
+    expect(requests("session/new")).toHaveLength(1);
+    expect(requests("session/resume")).toHaveLength(1);
+  });
+
   it("starts over from the chat when the agent no longer has the session", async () => {
     const runtime = acpAgentRuntime(fallback, descriptor(), { accessCheck: allowed });
     const threadId = `thread-${randomUUID()}`;

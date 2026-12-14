@@ -76,4 +76,34 @@ export function keepSession(key: string, session: AgentSession): void {
 
 export function forgetSession(key: string): void {
   sessions.delete(key);
+  pausedTurns.delete(key);
+}
+
+/**
+ * Chats whose session a turn paused for an answer will continue, with that turn's run. Another
+ * turn of the chat may run meanwhile, and must not retire the session the paused one resumes.
+ */
+const pausedTurns = new Map<string, { runId: string; at: number }>();
+
+export function holdSessionForPause(key: string, runId: string, now = Date.now()): void {
+  pausedTurns.delete(key);
+  pausedTurns.set(key, { runId, at: now });
+  while (pausedTurns.size > MAX_SESSIONS) pausedTurns.delete(pausedTurns.keys().next().value!);
+}
+
+/** Ends the hold once the paused turn has resumed and finished without pausing again. */
+export function releasePauseHold(key: string, runId: string): void {
+  if (pausedTurns.get(key)?.runId === runId) pausedTurns.delete(key);
+}
+
+/** Whether another turn, paused for an answer, still needs the chat's session. */
+export function sessionHeldForPause(key: string, runId: string, now = Date.now()): boolean {
+  const held = pausedTurns.get(key);
+  if (!held) return false;
+  // An answer that never came does not keep the session growing past when it would go idle.
+  if (now - held.at > SESSION_IDLE_MS) {
+    pausedTurns.delete(key);
+    return false;
+  }
+  return held.runId !== runId;
 }

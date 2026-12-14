@@ -40,9 +40,12 @@ import {
   claimSession,
   findSession,
   forgetSession,
+  holdSessionForPause,
   keepSession,
   noteReplyElsewhere,
+  releasePauseHold,
   releaseSession,
+  sessionHeldForPause,
   sessionKey,
   takeReplyElsewhere,
 } from "./acp-sessions.js";
@@ -69,6 +72,12 @@ const PROTOCOL_VERSION = 1;
 const MAX_REMEMBERED_REPLIES = 200;
 /** How long a turn that ends early waits for the CLI to settle its cancelled prompt. */
 const CANCEL_GRACE_MS = 3_000;
+/**
+ * The CLI sends the whole session to the model at every step, so a chat's session that keeps
+ * growing makes every later step dearer. Once a turn's steps read more than this on average, the
+ * next turn starts a new session from the chat history, as it does after a restart.
+ */
+const SESSION_STEP_TOKENS_LIMIT = 120_000;
 
 const agentFolder = privateFolder("rakazo-agent-cli", false);
 
@@ -251,6 +260,7 @@ async function runAcpTurn(
       agentTools.map((tool) => descriptor.toolCallName(ACP_TOOL_SERVER, tool.name)),
     );
     let toolsRunning = 0;
+    let toolCalls = 0;
     let quietSince = Date.now();
     let afterTool = false;
     let thinking = false;
@@ -271,6 +281,7 @@ async function runAcpTurn(
       const tool = byName.get(name);
       if (!tool) return errorResult(unknownToolText(name));
       toolsRunning += 1;
+      toolCalls += 1;
       afterTool = true;
       try {
         const id = randomUUID();
@@ -543,6 +554,10 @@ async function runAcpTurn(
       cachedSession = true;
     }
 
+    // What the turn's measured prompts read, and the steps they took, for how large the session
+    // has grown.
+    let readTokens = 0;
+    let measuredSteps = 0;
     const send = async (prompt: Update[]) => {
       const prompting = agent.request<Update>("session/prompt", {
         sessionId: activeSessionId,
@@ -550,8 +565,17 @@ async function runAcpTurn(
       });
       inFlight = prompting;
       sentPrompt = true;
+      const callsBefore = toolCalls;
       try {
-        return await step(prompting);
+        const answer = await step(prompting);
+        // A prompt without usage says nothing of the session's size, so it and its tool calls
+        // are left out.
+        const read = tokensRead(answer.usage);
+        if (read > 0) {
+          readTokens += read;
+          measuredSteps += 1 + toolCalls - callsBefore;
+        }
+        return answer;
       } catch (error) {
         if (violation) throw violation;
         throw error;
@@ -624,6 +648,32 @@ async function runAcpTurn(
       while (current.replies.size > MAX_REMEMBERED_REPLIES) {
         current.replies.delete(current.replies.values().next().value!);
       }
+    }
+    // Each prompt is a model step and so may each tool call be. Counting every call as one, even
+    // one no step followed, errs low, so a session is never dropped early.
+    const stepTokens = measuredSteps ? readTokens / measuredSteps : 0;
+    // A paused turn continues in this session, which holds the message it is answering, so no
+    // turn retires it while one waits; a routine's own session is removed after its run anyway.
+    // A CLI that cannot delete or close a session keeps the one it has, so retired sessions do
+    // not pile up on its disk.
+    if (ownsChatSession && !besideChat) {
+      if (host.pausePending) holdSessionForPause(key, request.runId);
+      else releasePauseHold(key, request.runId);
+    }
+    if (
+      endSession &&
+      ownsChatSession &&
+      !besideChat &&
+      !host.pausePending &&
+      !sessionHeldForPause(key, request.runId) &&
+      stepTokens > SESSION_STEP_TOKENS_LIMIT
+    ) {
+      forgetSession(key);
+      droppedSession = true;
+      getLogger().info("The agent CLI session grew large; the next turn starts a new one", {
+        agent: descriptor.id,
+        stepTokens: Math.round(stepTokens),
+      });
     }
     // Helpers read the answer from here.
     push(replyText.trim() ? { type: "done", text: replyText } : { type: "done" });
@@ -813,6 +863,14 @@ function flattenValues(options: unknown): string[] {
         ? [option.value]
         : [],
   );
+}
+
+/** The context a prompt's model steps read: fresh, written to cache and read from it. */
+function tokensRead(raw: unknown): number {
+  if (!raw || typeof raw !== "object") return 0;
+  const usage = raw as Record<string, unknown>;
+  const count = (name: string) => (typeof usage[name] === "number" ? (usage[name] as number) : 0);
+  return count("inputTokens") + count("cachedWriteTokens") + count("cachedReadTokens");
 }
 
 /** Usage is reported only when the CLI gives it; the plan pays, so its cost is unknown. */
