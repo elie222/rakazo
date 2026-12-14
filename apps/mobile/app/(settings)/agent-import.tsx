@@ -119,8 +119,11 @@ export default function AgentImportScreen() {
         available.set(row.id, { id: row.id, name: row.name });
       }
     }
-    return resolveGrokBotGroups(grokGroups, botRows, available);
-  }, [grokGroups, botRows, createdBots, unpickedBots]);
+    return resolveGrokBotGroups(grokGroups, botRows, available, {
+      bots: createdBots,
+      groups: createdGroups,
+    });
+  }, [grokGroups, botRows, createdBots, createdGroups, unpickedBots]);
 
   function keyFor(id: string): string {
     const known = importKeys.current.get(id);

@@ -341,6 +341,7 @@ export function resolveGrokBotGroups(
   groups: readonly GrokBotGroup[],
   bots: readonly { id: string; exportId?: string; name: string }[],
   selectedOrCreated: ReadonlyMap<string, { id: string; name: string }>,
+  restored?: { bots: ReadonlyMap<string, Bot>; groups: ReadonlyMap<string, Group> },
 ): ResolvedGrokBotGroup[] {
   const byExportId = new Map<string, { id: string; name: string }[]>();
   const byName = new Map<string, { id: string; name: string }[]>();
@@ -356,6 +357,10 @@ export function resolveGrokBotGroups(
     byName.set(nameKey, existing);
   }
   return groups.map((group, index) => {
+    const key = group.exportId
+      ? `id:${group.exportId}`
+      : `group:${index}:${group.name.toLowerCase()}`;
+    const restoredGroup = restored?.groups.get(key);
     const matchedRowIds: string[] = [];
     const seenRows = new Set<string>();
     const importedBotIds: string[] = [];
@@ -385,8 +390,15 @@ export function resolveGrokBotGroups(
       if (seenRows.has(target.id)) continue;
       seenRows.add(target.id);
       matchedRowIds.push(target.id);
-      const created = selectedOrCreated.get(target.id);
-      if (created) importedBotIds.push(created.id);
+      // A later batch can import a bot without changing membership in an earlier group.
+      const created = restoredGroup
+        ? restored?.bots.get(target.id)
+        : selectedOrCreated.get(target.id);
+      if (
+        created &&
+        (!restoredGroup || restoredGroup.members.some((member) => member.botId === created.id))
+      )
+        importedBotIds.push(created.id);
       else notImportedNames.push(target.name);
     }
     const status: ResolvedGrokBotGroup["status"] =
@@ -396,7 +408,7 @@ export function resolveGrokBotGroups(
           ? "too_many_members"
           : "ready";
     return {
-      key: group.exportId ? `id:${group.exportId}` : `group:${index}:${group.name.toLowerCase()}`,
+      key,
       exportId: group.exportId,
       name: group.name,
       matchedRowIds,

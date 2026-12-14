@@ -71,8 +71,11 @@ export function BotExportPicker({
         available.set(bot.id, { id: bot.id, name: bot.name });
       }
     }
-    return resolveGrokBotGroups(groups, bots, available);
-  }, [groups, bots, importable, batch.created, batch.unpicked]);
+    return resolveGrokBotGroups(groups, bots, available, {
+      bots: batch.created,
+      groups: batch.createdGroups,
+    });
+  }, [groups, bots, importable, batch.created, batch.createdGroups, batch.unpicked]);
   const pickedGroups = previewGroups.filter(
     (group) =>
       group.status === "ready" &&

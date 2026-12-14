@@ -910,6 +910,23 @@ describe("Grok Bot groups and workspace files", () => {
     expect(tooFew?.notImportedNames).toEqual(["Ben"]);
   });
 
+  it("names a bot imported after its group in the membership warning", () => {
+    const bots = ["Ada", "Ben", "Cal"].map((name) => ({ id: name, name }));
+    const [group] = resolveGrokBotGroups(
+      [{ exportId: "g", name: "Team", members: ["Ada", "Ben", "Cal"] }],
+      bots,
+      new Map(bots.map((bot) => [bot.id, bot])),
+      {
+        bots: new Map(bots.map((bot) => [bot.id, { ...bot, id: "new-" + bot.id } as Bot])),
+        groups: new Map([
+          ["id:g", { members: [{ botId: "new-Ada" }, { botId: "new-Ben" }] } as Group],
+        ]),
+      },
+    );
+    expect(group?.notImportedNames).toEqual(["Cal"]);
+    expect(group?.status).toBe("ready");
+  });
+
   it("retries only unfinished groups after a later batch is interrupted", async () => {
     const bots = ["Ada", "Ben"].map((name) => ({ id: name, name, content: name }));
     const groups = Array.from({ length: AGENT_IMPORT_MAX_BATCH + 1 }, (_, index) => ({
