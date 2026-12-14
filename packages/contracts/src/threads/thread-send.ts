@@ -1,6 +1,6 @@
 import * as z from "zod";
 import { Id } from "../ids.js";
-import { NativeCalendarDeviceKey } from "../personal-calendar/personal-calendar.js";
+import { NativeCalendarDeviceKey } from "../native-device/device-key.js";
 import { ATTACHMENT_COUNT_CEILING } from "./attachments.js";
 import {
   messageTextFits,

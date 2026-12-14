@@ -91,6 +91,7 @@ export * from "./models/provider-settings.js";
 export * from "./models/voice.js";
 export * from "./models/voice-connection-ui.js";
 export * from "./models/voice-errors.js";
+export * from "./native-device/device-key.js";
 export * from "./native-device/native-device.js";
 export * from "./native-device/native-device-writes.js";
 export * from "./personal-calendar/personal-calendar.js";
