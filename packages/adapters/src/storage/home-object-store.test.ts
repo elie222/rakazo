@@ -919,6 +919,49 @@ describe("ObjectAgentHomeStore", () => {
     );
   });
 
+  it("lets a first oversized edit be read and corrected without retrying it", async () => {
+    const { root, storage, records, otherHost } = await setup();
+    const store = new ObjectAgentHomeStore(root, storage, records, undefined, {
+      maxBytes: 8,
+      maxFiles: 10,
+    });
+    await expect(store.writeFile("bot-1", "file", "too large", context)).rejects.toEqual(
+      new WorkspaceTooLargeError("bytes"),
+    );
+    expect(await store.readFile("bot-1", "file", context)).toBe("too large");
+    await store.writeFile("bot-1", "file", "fits", context);
+    expect(await (await otherHost()).readFile("bot-1", "file", context)).toBe("fits");
+  });
+
+  it("reads a shared edit during its upload without competing for publication", async () => {
+    const { root, storage, records, store } = await setup();
+    await store.commit("bot-1", await staged({ file: "original" }), context);
+    const reader = new ObjectAgentHomeStore(root, storage, records);
+    const put = storage.put.bind(storage);
+    const uploads = vi.spyOn(storage, "put").mockImplementationOnce(async (...args) => {
+      await put(...args);
+      expect(await reader.readFile("bot-1", "file", context)).toBe("edited");
+    });
+    await store.writeFile("bot-1", "file", "edited", context);
+    expect(uploads).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves existing bytes intact if the edit marker cannot be allocated", async () => {
+    const { root, storage, records, store } = await setup();
+    await store.commit("bot-1", await staged({ file: "original" }), context);
+    await store.hydrate("bot-1");
+    class FullDisk extends ObjectAgentHomeStore {
+      protected override async writeRevision(): Promise<string> {
+        throw Object.assign(new Error("full disk"), { code: "ENOSPC" });
+      }
+    }
+    const full = new FullDisk(root, storage, records);
+    await expect(full.writeFile("bot-1", "file", "edited", context)).rejects.toMatchObject({
+      code: "ENOSPC",
+    });
+    expect(await readFile(path.join(store.pathFor("bot-1"), "file"), "utf8")).toBe("original");
+  });
+
   it("recovers a file edit after upload fails before publication and cleanup runs", async () => {
     const { store, storage, root, records, otherHost } = await setup();
     await store.commit("bot-1", await staged({ file: "original" }), context);
@@ -926,7 +969,8 @@ describe("ObjectAgentHomeStore", () => {
     await expect(store.writeFile("bot-1", "file", "edited", context)).rejects.toThrow("offline");
     const restarted = new ObjectAgentHomeStore(root, storage, records);
     expect(await restarted.evictIdleCaches(Date.now() + 2 * 60 * 60_000)).toBe(0);
-    await restarted.hydrate("bot-1");
+    expect(await restarted.readFile("bot-1", "file", context)).toBe("edited");
+    await restarted.revise("bot-1");
     expect(await (await otherHost()).readFile("bot-1", "file", context)).toBe("edited");
   });
 

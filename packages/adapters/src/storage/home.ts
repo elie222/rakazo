@@ -240,15 +240,24 @@ export class LocalAgentHomeStore implements AgentHomeStore {
     await this.withBotWrite(botId, () => this.writeLocalFile(botId, filePath, content));
   }
 
-  protected async writeLocalFile(botId: string, filePath: string, content: string) {
+  protected async writeLocalFile(
+    botId: string,
+    filePath: string,
+    content: string,
+    proposal?: string,
+  ) {
     await this.recoverInterruptedCommit(botId);
     const full = await containedWritePath(this.botDir(botId), filePath);
     const handle = await open(
       full,
-      constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | constants.O_NOFOLLOW,
+      constants.O_WRONLY | constants.O_CREAT | constants.O_NOFOLLOW,
       0o666,
     );
     try {
+      // Reject inaccessible paths before marking the edit, and reserve the marker
+      // before truncating existing bytes on a nearly full volume.
+      if (proposal !== undefined) await this.writeRevision(botId, proposal);
+      await handle.truncate(0);
       await handle.writeFile(content, "utf8");
     } finally {
       await handle.close();

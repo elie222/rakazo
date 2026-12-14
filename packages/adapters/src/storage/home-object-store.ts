@@ -65,6 +65,8 @@ import {
 } from "./home-versions.js";
 import { workspaceSaveLimits } from "./workspace-save-policy.js";
 
+type FileEdit = { filePath: string; content: string };
+
 const HOMES_PREFIX = "homes/";
 /** A remote computer's cached copy nothing has read for this long is removed. */
 const IDLE_CACHE_MS = 60 * 60_000;
@@ -192,9 +194,7 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
     content: string,
     _context: AdapterContext,
   ) {
-    await this.reading(botId, () =>
-      this.saveCache(botId, undefined, () => this.writeLocalFile(botId, filePath, content)),
-    );
+    await this.reading(botId, () => this.saveCache(botId, undefined, { filePath, content }));
   }
 
   /**
@@ -214,7 +214,7 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
   }
 
   private async removeFoldersOnce(botId: string, parent: string, names: readonly string[]) {
-    const stored = Boolean((await this.records.load(botId))?.revision);
+    const stored = (await this.records.load(botId))?.revision;
     const before = await this.localRevision(botId);
     if (!(await super.removeFolders(botId, parent, names))) return false;
     await this.revise(botId).catch(async (error) => {
@@ -222,7 +222,10 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
       // After publication, keep the live copy: the UPDATE may have committed without a
       // reply. Hydration settles it before a retry inspects the folders. A home never
       // stored keeps its only copy.
-      if (stored && (await this.localRevision(botId)) === before) await this.remove(botId);
+      const pending = cacheProposal(before);
+      const unsavedEdit = pending?.edit && pending.base === stored;
+      if (stored && !unsavedEdit && (await this.localRevision(botId)) === before)
+        await this.remove(botId);
       // The computer was deleted meanwhile, and its stored home with it.
       if (!(await this.records.cacheState(botId))) return;
       throw error;
@@ -239,7 +242,7 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
     return this.saveCache(botId, checkpoint);
   }
 
-  private saveCache(botId: string, checkpoint?: MountedHomeCheckpoint, edit?: () => Promise<void>) {
+  private saveCache(botId: string, checkpoint?: MountedHomeCheckpoint, edit?: FileEdit) {
     return this.withBotWrite(botId, async () => {
       checkpoint?.lease.signal.throwIfAborted();
       const { stored, local } = await this.loadCacheRevision(botId, checkpoint);
@@ -412,6 +415,9 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
       return { stored, local: pending.revision, fromStorage };
     if (await this.superseded(botId, pending, stored.restoreId))
       return { stored, local: undefined, fromStorage };
+    // An edit can still be uploading, or need correction before it fits. Readers must
+    // neither race its writer nor require a successful upload to open the local copy.
+    if (pending.edit) return { stored, local: pending.base, fromStorage: stored.revision !== null };
     // Still at the base: save the latest local bytes with the usual compare-and-swap.
     // Never republish the old upload: it may have been swept during the outage.
     const { revision } = await this.upload(botId, {
@@ -459,7 +465,7 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
     options: {
       base?: string | null;
       restoreId?: string | null;
-      edit?: () => Promise<void>;
+      edit?: FileEdit;
       verify?: boolean;
       source?: string;
       checkpoint?: MountedHomeCheckpoint;
@@ -474,6 +480,7 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
       throw new HomeSaveConflictError();
     const proposal = JSON.stringify({
       version: 1,
+      ...(options.edit && { edit: true }),
       storageId: stored.storageId,
       base,
       revision,
@@ -481,9 +488,7 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
     });
     if (options.edit) {
       if (base !== stored.revision) throw new HomeSaveConflictError();
-      await options.edit();
-      // Keep edits recoverable even when packing or uploading fails before publication.
-      await super.writeRevision(botId, proposal);
+      await this.writeLocalFile(botId, options.edit.filePath, options.edit.content, proposal);
     }
     const key = objectKey(stored.storageId, revision);
     const digest = createHash("sha256");
