@@ -34,6 +34,7 @@ import type {
   ComputerRef,
   ConfigureBrowserEgress,
   ControlLeaseRef,
+  DevSandboxProviderMethods,
   PortableFile,
   ProcessEvent,
   RemoteDiskCapabilities,
@@ -128,7 +129,7 @@ import type {
   WebSearchRequest,
 } from "./web.js";
 
-export interface SandboxProvider {
+export interface SandboxProvider extends DevSandboxProviderMethods {
   /** Providers tied to one external desktop reject references belonging to another connection. */
   ownsReference?(computer: Pick<ComputerRef, "kind" | "providerRef">): boolean;
   /** True when every running minute is billed, so the active-lifetime cap applies. */
@@ -309,9 +310,7 @@ export interface SandboxProvider {
     context: AdapterContext,
     options?: SandboxDestroyOptions,
   ): Promise<void>;
-  /**
-   * Deletes an unreferenced machine by id. Resolves once the provider confirms it is absent.
-   */
+  /** Deletes an unreferenced machine by id. Resolves once the provider confirms it is absent. */
   deleteMachine?(machine: UnreferencedMachine, signal: AbortSignal): Promise<void>;
 }
 

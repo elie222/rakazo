@@ -16,6 +16,11 @@ import type {
   CommandRequest,
   ComputerFileEntry,
   ComputerRef,
+  DevSandboxCommandRequest,
+  DevSandboxConnection,
+  DevSandboxCreateRequest,
+  DevSandboxRef,
+  DevSandboxTemplateTarget,
   PageBrowserCommand,
   PageBrowserResult,
   PortableFile,
@@ -43,7 +48,7 @@ import {
   WorkspaceTooLargeError,
 } from "@rakazo/adapter-kit";
 import type { ComputerSize } from "@rakazo/contracts";
-import { retry } from "@rakazo/core";
+import { deadlineSignal, retry } from "@rakazo/core";
 import { boundedSandboxCommandTimeoutMs } from "@rakazo/core/node/sandbox-command";
 import { getLogger } from "@rakazo/logging";
 import {
@@ -107,7 +112,13 @@ import {
   createBoatClient,
   nextPoll,
 } from "./boat-client.js";
-import { boatComputer, boatComputerSize, boatMachineType } from "./boat-computer.js";
+import {
+  boatComputer,
+  boatComputerSize,
+  boatDevSandboxMachineType,
+  boatDevSandboxSize,
+  boatMachineType,
+} from "./boat-computer.js";
 import {
   BoatApiError,
   boatCwdMissing,
@@ -157,7 +168,11 @@ const BOAT_RECOVER_WAIT_CODES = new Set([
 ]);
 
 /** A sandbox a call works on, with what that call wakes it at if it finds it stopped. */
-type BoatTarget = Pick<ComputerRef, "startSize" | "trial"> & { id: string };
+type BoatTarget = Pick<ComputerRef, "startSize" | "trial"> & {
+  id: string;
+  devType?: SandboxTypeEnum;
+  devTtlSeconds?: number;
+};
 
 interface BoatCommandResult {
   stdout: string;
@@ -871,6 +886,116 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
     await this.client.deleteSandbox(machine.machineId, { signal });
   }
 
+  async resolveDevSandboxConnection(): Promise<DevSandboxConnection | null> {
+    return { kind: "boat", ownConnection: false, connectionUserId: null };
+  }
+
+  async createDevSandbox(
+    request: DevSandboxCreateRequest,
+    context: AdapterContext,
+  ): Promise<Omit<DevSandboxRef, "id">> {
+    const type = boatDevSandboxMachineType(request.size);
+    const created = await this.client
+      .create(
+        {
+          createSandboxRequest: {
+            ttlSeconds: request.ttlSeconds,
+            noEnv: true,
+            env: {
+              RAKAZO_BOT_ID: request.botId,
+              RAKAZO_SANDBOX: "dev",
+            },
+            type,
+            ...(request.templateRef ? { from: request.templateRef } : {}),
+          },
+        },
+        { signal: context.signal },
+      )
+      .catch((error: unknown) => {
+        throw boatSizeError(error);
+      });
+    const machine = { provider: "boat", machineId: created.sandbox.id };
+    await recordUnreferencedMachine(this.machines, machine, 10 * 60_000);
+    return {
+      kind: "boat",
+      providerRef: created.sandbox.id,
+      size: boatDevSandboxSize(created.sandbox.type),
+      ownConnection: false,
+      connectionUserId: request.connectionUserId,
+    };
+  }
+
+  async *execDevSandbox(
+    sandbox: DevSandboxRef,
+    request: DevSandboxCommandRequest,
+    context: AdapterContext,
+  ): AsyncIterable<ProcessEvent> {
+    if (context.signal.aborted) {
+      yield* abortedCommandEvents();
+      return;
+    }
+    const target: BoatTarget = {
+      id: sandbox.providerRef,
+      devType: boatDevSandboxMachineType(sandbox.size),
+      devTtlSeconds: request.ttlSeconds,
+    };
+    const timeoutMs = boundedSandboxCommandTimeoutMs(request.timeoutMs);
+    const argv = ["bash", "-c", request.command].map(shellQuote).join(" ");
+    const result = await this.runCommand(target, argv, request.cwd, timeoutMs, context.signal);
+    if (context.signal.aborted) {
+      yield* abortedCommandEvents();
+      return;
+    }
+    if (result.timedOut) {
+      yield* timedOutCommandEvents(timeoutMs, result);
+      return;
+    }
+    if (result.stdout) yield { type: "stdout", data: result.stdout };
+    if (result.stderr) yield { type: "stderr", data: result.stderr };
+    yield { type: "exit", code: result.exitCode };
+  }
+
+  async deleteDevSandbox(sandbox: DevSandboxRef, signal: AbortSignal): Promise<void> {
+    try {
+      await this.client.deleteSandbox(sandbox.providerRef, { signal });
+    } finally {
+      this.forget(sandbox.providerRef);
+    }
+  }
+
+  async saveDevTemplate(
+    sandbox: DevSandboxRef,
+    templateRef: string,
+    context: AdapterContext,
+  ): Promise<void> {
+    const signal = deadlineSignal(5 * 60_000, context.signal);
+    await this.ensureRunnable(
+      sandbox.providerRef,
+      signal,
+      undefined,
+      boatDevSandboxMachineType(sandbox.size),
+    );
+    await this.client.saveSavedSnapshot(
+      { savedSnapshotSaveRequest: { sandboxId: sandbox.providerRef, name: templateRef } },
+      { signal },
+    );
+    const snapshot = await this.settledSnapshot(templateRef, signal);
+    if (snapshot?.status !== "ready") {
+      throw new Error(`Boat could not save template snapshot ${templateRef}`, {
+        cause: snapshot?.error ? new Error(snapshot.error) : undefined,
+      });
+    }
+  }
+
+  async deleteDevTemplate(template: DevSandboxTemplateTarget, signal: AbortSignal): Promise<void> {
+    try {
+      await this.client.deleteSavedSnapshot({ name: template.templateRef }, { signal });
+    } catch (error) {
+      if (error instanceof BoatApiError && error.response.status === 404) return;
+      throw error;
+    }
+  }
+
   /**
    * Waits until the sandbox can run commands, resuming or recovering it on the way. Throws a
    * gone error when Boat cannot bring it back, so the caller replaces it from its checkpoint.
@@ -891,6 +1016,7 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
     signal?: AbortSignal,
     reconnect?: { savedAt?: Date; type?: SandboxTypeEnum },
     startType?: SandboxTypeEnum,
+    ttlSeconds?: number,
   ): Promise<{ started: boolean; size?: ComputerSize }> {
     const logWait = sandboxWaitLog(id, "start");
     const gone = (sandbox: BoatMachine, reason: string) => {
@@ -927,10 +1053,10 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
       }
       if (Date.now() < deadline) logWait(sandbox);
       if (sandbox.state === "archived" && !started) {
-        await this.resumeAt(id, signal, reconnect, startType);
+        await this.resumeAt(id, signal, reconnect, startType, ttlSeconds);
         started = true;
       } else if (sandbox.state === "error" && !recovering) {
-        logRecovery("wait", await this.recover(id, signal, reconnect, startType));
+        logRecovery("wait", await this.recover(id, signal, reconnect, startType, ttlSeconds));
         recovering = started = true;
       }
       if (Date.now() >= deadline) {
@@ -1031,8 +1157,8 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
 
   /** Brings the sandbox up for a call, at the call's size if it has to start it. */
   private async wake(sandbox: BoatTarget, signal: AbortSignal | undefined): Promise<void> {
-    const type = boatMachineType(sandbox.startSize, sandbox.trial);
-    await this.ensureRunnable(sandbox.id, signal, undefined, type);
+    const type = sandbox.devType ?? boatMachineType(sandbox.startSize, sandbox.trial);
+    await this.ensureRunnable(sandbox.id, signal, undefined, type, sandbox.devTtlSeconds);
   }
 
   /** A reconnect handles a refused type itself, so it can report that it started at another. */
@@ -1041,10 +1167,11 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
     signal: AbortSignal | undefined,
     reconnect: { type?: SandboxTypeEnum } | undefined,
     startType: SandboxTypeEnum | undefined,
+    ttlSeconds?: number,
   ): Promise<void> {
-    if (reconnect) return this.resume(id, signal, reconnect.type);
+    if (reconnect) return this.resume(id, signal, reconnect.type, ttlSeconds);
     try {
-      await this.resume(id, signal, startType);
+      await this.resume(id, signal, startType, ttlSeconds);
     } catch (error) {
       if (!startType || !(error instanceof SandboxSizeUnavailableError)) throw error;
       getLogger().warn("sandbox.size_unavailable", {
@@ -1052,16 +1179,21 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
         size: boatComputerSize(startType),
         reason: error.reason,
       });
-      await this.resume(id, signal);
+      await this.resume(id, signal, undefined, ttlSeconds);
     }
   }
 
-  private async resume(id: string, signal?: AbortSignal, type?: SandboxTypeEnum): Promise<void> {
+  private async resume(
+    id: string,
+    signal?: AbortSignal,
+    type?: SandboxTypeEnum,
+    ttlSeconds = BOAT_TTL_SECONDS,
+  ): Promise<void> {
     try {
       await this.client.resume(
         {
           sandboxId: id,
-          resumeRequest: { noEnv: true, ttlSeconds: BOAT_TTL_SECONDS, ...(type ? { type } : {}) },
+          resumeRequest: { noEnv: true, ttlSeconds, ...(type ? { type } : {}) },
         },
         { signal },
       );
@@ -1080,13 +1212,14 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
     signal: AbortSignal | undefined,
     reconnect: { type?: SandboxTypeEnum } | undefined,
     startType: SandboxTypeEnum | undefined,
+    ttlSeconds?: number,
   ): Promise<string | undefined> {
     try {
       await this.client.recover({ sandboxId: id }, { signal });
     } catch (error) {
       if (!(error instanceof BoatApiError) || error.response.status !== 409) throw error;
       if (error.code === "no_machine") {
-        await this.resumeAt(id, signal, reconnect, startType);
+        await this.resumeAt(id, signal, reconnect, startType, ttlSeconds);
         return error.code;
       }
       // Already answering again, or an earlier recover is still running. A machine Boat cannot
