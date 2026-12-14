@@ -415,7 +415,7 @@ export class LocalAgentHomeStore implements AgentHomeStore {
     // Move the backup first so recovery cannot resurrect it after the current copy goes.
     if (!(await pathExists(home)) || signal?.aborted) return;
     const hadPrevious = await moveIfPresent(`${home}.previous`, previous);
-    if (!(await moveIfPresent(home, detached))) return;
+    if (signal?.aborted || !(await moveIfPresent(home, detached))) return;
     await this.clearCacheMarkers(botId);
     return async () => {
       if (hadPrevious) await removeTree(previous);

@@ -293,7 +293,7 @@ export function openChildDirectoryViaDirectoryFdWin32(parentFd: number, name: st
 }
 
 /** FILE_RENAME_INFORMATION uses the open destination directory as RootDirectory. */
-export function renameIntoDirectoryWin32(staged: string, parentFd: number, name: string) {
+export async function renameIntoDirectoryWin32(staged: string, parentFd: number, name: string) {
   assertLeafName(name);
   if (name.includes(":")) escapeWorkspace();
   const api = nt();
@@ -307,7 +307,7 @@ export function renameIntoDirectoryWin32(staged: string, parentFd: number, name:
   else info.writeUInt32LE(Number(parent), width);
   info.writeUInt32LE(leaf.length, 2 * width);
   leaf.copy(info, 2 * width + 4);
-  const file = api.CreateFileW(
+  const file = (await promisify(api.CreateFileW.async)(
     path.toNamespacedPath(path.resolve(staged)),
     0x10000 /* DELETE */ | SYNCHRONIZE,
     FILE_SHARE_ALL,
@@ -315,20 +315,20 @@ export function renameIntoDirectoryWin32(staged: string, parentFd: number, name:
     3 /* OPEN_EXISTING */,
     0,
     null,
-  ) as number | bigint;
+  )) as number | bigint;
   if (file === -1 || file === -1n) throw new Error("Cannot open staged home file");
   try {
     if (
-      api.NtSetInformationFile(
+      (await promisify(api.NtSetInformationFile.async)(
         file,
         Buffer.alloc(2 * width),
         info,
         info.length,
         10 /* FileRenameInformation */,
-      ) !== 0
+      )) !== 0
     )
       throw new Error("Cannot replace home file");
   } finally {
-    api.CloseHandle(file);
+    await promisify(api.CloseHandle.async)(file);
   }
 }
