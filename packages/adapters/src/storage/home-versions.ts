@@ -55,6 +55,22 @@ export function cacheProposal(local: string | undefined) {
   };
 }
 
+export async function proposalSuperseded(
+  records: { versions(key: string): Promise<HomeVersions | undefined> },
+  botId: string,
+  proposal: NonNullable<ReturnType<typeof cacheProposal>>,
+  restoreId: string | null,
+) {
+  if ((proposal.restoreId ?? null) !== restoreId) return true;
+  // Old markers predate restore IDs. Kept versions can still prove those saves committed.
+  if (proposal.restoreId !== undefined) return false;
+  const history = await records.versions(botId);
+  return (
+    history?.storageId === proposal.storageId &&
+    history.versions.some((v) => v.revision === proposal.revision)
+  );
+}
+
 export class HomeVersionNotFoundError extends ClientError {
   constructor() {
     super("NOT_FOUND", "That version is no longer kept");

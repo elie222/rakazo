@@ -15,6 +15,7 @@ export interface StoredHome {
 export type MountedHomeCheckpoint = { lease: HeldLease; at: Date; screenGeneration: number };
 export type HomePublication = {
   restoreId: string | null;
+  isCurrent?: () => Promise<boolean>;
   writeProposal: () => Promise<string>;
   checkpoint?: MountedHomeCheckpoint;
 };

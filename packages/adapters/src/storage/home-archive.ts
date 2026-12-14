@@ -286,11 +286,12 @@ export async function unpackHome(
 export async function checkHomeArchive(
   source: AsyncIterable<Uint8Array>,
   limits: HomeArchiveLimits = DEFAULT_HOME_ARCHIVE_LIMITS,
-  onDirectory?: (relative: string) => void,
+  onEntry?: (relative: string) => void,
 ): Promise<{ entries: number; bytes: number }> {
   return readArchive(source, limits, {
-    directory: async (relative) => onDirectory?.(relative),
-    file: async (_relative, _mode, body) => {
+    directory: async (relative) => onEntry?.(relative),
+    file: async (relative, _mode, body) => {
+      onEntry?.(relative);
       for await (const _chunk of body);
     },
   });

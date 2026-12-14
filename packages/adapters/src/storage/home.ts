@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { constants, createWriteStream } from "node:fs";
 import {
   access,
+  chmod,
   lstat,
   mkdir,
   mkdtemp,
@@ -241,36 +242,52 @@ export class LocalAgentHomeStore implements AgentHomeStore {
     content: string,
     _context: AdapterContext,
   ): Promise<void> {
-    await this.withBotWrite(botId, () => this.writeLocalFile(botId, filePath, content));
+    await this.withBotWrite(botId, async () => {
+      await this.recoverInterruptedCommit(botId);
+      const full = await containedWritePath(this.botDir(botId), filePath);
+      const handle = await open(
+        full,
+        constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | constants.O_NOFOLLOW,
+        0o666,
+      );
+      try {
+        await handle.writeFile(content, "utf8");
+      } finally {
+        await handle.close();
+      }
+    });
   }
 
-  protected async writeLocalFile(
+  /** Stage outside the home so a failed write cannot truncate a file or enter another save. */
+  protected async stageHomeEdit(
     botId: string,
-    filePath: string,
-    content: string,
-    proposal?: string,
+    edit: { filePath: string; content: string },
+    publish: (install: () => Promise<void>) => Promise<void>,
   ) {
-    await this.recoverInterruptedCommit(botId);
-    const full = await containedWritePath(this.botDir(botId), filePath);
-    const flags = constants.O_WRONLY | constants.O_NOFOLLOW;
-    // Open existing files without truncating them. A new file must not appear at all
-    // until there is space for the edit marker.
-    let handle =
-      proposal === undefined
-        ? await open(full, flags | constants.O_CREAT | constants.O_TRUNC, 0o666)
-        : await open(full, flags).catch((error: unknown) => {
+    const staging = await this.createStaging();
+    const staged = path.join(staging.path, "edit");
+    try {
+      await writeFile(staged, edit.content, { flag: "wx" });
+      await publish(async () => {
+        await this.recoverInterruptedCommit(botId);
+        const full = await containedWritePath(this.botDir(botId), edit.filePath);
+        const existing = await open(full, constants.O_WRONLY | constants.O_NOFOLLOW).catch(
+          (error: unknown) => {
             if (!isMissing(error)) throw error;
             return undefined;
-          });
-    try {
-      if (proposal !== undefined) {
-        await this.writeRevision(botId, proposal);
-        if (handle) await handle.truncate(0);
-      }
-      handle ??= await open(full, flags | constants.O_CREAT | constants.O_EXCL, 0o666);
-      await handle.writeFile(content, "utf8");
+          },
+        );
+        if (existing) {
+          try {
+            await chmod(staged, (await existing.stat()).mode & 0o777);
+          } finally {
+            await existing.close();
+          }
+        }
+        await rename(staged, full);
+      });
     } finally {
-      await handle?.close();
+      await staging.remove();
     }
   }
 

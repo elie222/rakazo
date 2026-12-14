@@ -58,6 +58,7 @@ import {
   HomeSaveConflictError,
   HomeVersionNotFoundError,
   loadHomeVersions,
+  proposalSuperseded,
   pruneHomeVersions,
   recordHomeVersion,
   restoreHomeVersion,
@@ -224,12 +225,12 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
     const removed = await super.removeFolders(botId, parent, names);
     if (!removed) {
       if (!unsavedEdit || !stored) return false;
-      // A pending edit may include a failed deletion. Check the saved directory names
+      // A pending edit may include a failed deletion. Check the saved paths
       // before making an unrelated edit (possibly over the save limit) block cleanup.
       const targets = new Set(names.map((name) => path.posix.join(parent, name)));
       let present = false;
-      await checkHomeArchive(this.download(home, stored), this.limits, (directory) => {
-        if (targets.has(directory)) present = true;
+      await checkHomeArchive(this.download(home, stored), this.limits, (entry) => {
+        if (targets.has(entry)) present = true;
       });
       if (!present) return false;
     }
@@ -306,7 +307,7 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
     if (
       proposal &&
       proposal.base === before?.storedRevision &&
-      !(await this.superseded(botId, proposal, before.restoreId))
+      !(await proposalSuperseded(this.records, botId, proposal, before.restoreId))
     )
       return false;
     const detach = async (current: HomeCacheState | undefined) => {
@@ -389,21 +390,6 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
     });
   }
 
-  private async superseded(
-    botId: string,
-    proposal: NonNullable<ReturnType<typeof cacheProposal>>,
-    restoreId: string | null,
-  ) {
-    if ((proposal.restoreId ?? null) !== restoreId) return true;
-    // Old markers predate restore IDs. Kept versions can still prove those saves committed.
-    if (proposal.restoreId !== undefined) return false;
-    const history = await this.records.versions(botId);
-    return (
-      history?.storageId === proposal.storageId &&
-      history.versions.some((v) => v.revision === proposal.revision)
-    );
-  }
-
   /**
    * Cached saves retain their proposed revision and base in the marker. Unlike a plain
    * downloaded revision, this is a live copy: an unresolved or competing save must never
@@ -433,7 +419,7 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
     }
     if (stored.revision === pending.revision)
       return { stored, local: pending.revision, fromStorage };
-    if (await this.superseded(botId, pending, stored.restoreId))
+    if (await proposalSuperseded(this.records, botId, pending, stored.restoreId))
       return { stored, local: undefined, fromStorage };
     // An edit can still be uploading, or need correction before it fits. Readers must
     // neither race its writer nor require a successful upload to open the local copy.
@@ -508,8 +494,27 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
     });
     if (options.edit) {
       if (base !== stored.revision) throw new HomeSaveConflictError();
-      await this.writeLocalFile(botId, options.edit.filePath, options.edit.content, proposal);
+      await this.stageHomeEdit(botId, options.edit, (install) =>
+        this.records.withCacheLock(botId, async (state) => {
+          const current = await state();
+          if (current?.storedRevision !== base || current.restoreId !== restoreId)
+            throw new HomeSaveConflictError();
+          const previous = await this.localRevision(botId);
+          await this.writeRevision(botId, proposal);
+          try {
+            await install();
+          } catch (error) {
+            await this.writeRevision(botId, previous ?? "");
+            throw error;
+          }
+        }),
+      );
     }
+    const marker = options.edit
+      ? proposal
+      : options.source
+        ? undefined
+        : await this.records.withCacheLock(botId, () => this.localRevision(botId));
     const key = objectKey(stored.storageId, revision);
     const digest = createHash("sha256");
     const home = options.source ?? this.pathFor(botId);
@@ -546,7 +551,9 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
           ? undefined
           : {
               restoreId,
-              writeProposal: () => super.writeRevision(botId, proposal),
+              isCurrent: async () => (await this.localRevision(botId)) === marker,
+              writeProposal: async () =>
+                options.edit ? proposal : super.writeRevision(botId, proposal),
               checkpoint: options.checkpoint,
             },
       )
@@ -745,6 +752,7 @@ export class PrismaAgentHomeRecords implements AgentHomeRecords {
       row: { id: string; homeRevisionAt: Date | null; updatedAt: Date },
     ) => Promise<unknown>,
     lease?: HeldLease,
+    isCurrent?: () => Promise<boolean>,
   ) {
     for (let attempt = 0; attempt < 5; attempt++) {
       const row = await this.row(homeKey);
@@ -754,6 +762,10 @@ export class PrismaAgentHomeRecords implements AgentHomeRecords {
           if (lease) {
             lease.signal.throwIfAborted();
             await assertLeaseHeld(tx, lease);
+          }
+          if (isCurrent) {
+            await tx.$executeRaw(homeCacheLock(homeKey, "wait"));
+            if (!(await isCurrent())) return false;
           }
           const { count } = await tx.computer.updateMany({
             where: { ...where, id: row.id, updatedAt: row.updatedAt },
@@ -835,6 +847,7 @@ export class PrismaAgentHomeRecords implements AgentHomeRecords {
         await publication?.writeProposal();
       },
       checkpoint?.lease,
+      publication?.isCurrent,
     );
     return row !== undefined;
   }

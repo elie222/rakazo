@@ -979,6 +979,43 @@ describe("ObjectAgentHomeStore", () => {
     expect(uploads).toHaveBeenCalledTimes(1);
   });
 
+  it("does not publish a packed edit over a newer failed upload on the same volume", async () => {
+    const { root, storage, records, store, otherHost } = await setup();
+    await store.commit("bot-1", await staged({ file: "original" }), context);
+    const other = new ObjectAgentHomeStore(root, storage, records);
+    const put = storage.put.bind(storage);
+    vi.spyOn(storage, "put")
+      .mockImplementationOnce(async (...args) => {
+        await put(...args);
+        await expect(other.writeFile("bot-1", "file", "second", context)).rejects.toThrow(
+          "offline",
+        );
+      })
+      .mockRejectedValueOnce(new Error("offline"));
+    await expect(store.writeFile("bot-1", "file", "first", context)).rejects.toThrow(
+      HomeSaveConflictError,
+    );
+    expect(await store.evictIdleCaches(Date.now() + 2 * 60 * 60_000)).toBe(0);
+    await other.revise("bot-1");
+    expect(await (await otherHost()).readFile("bot-1", "file", context)).toBe("second");
+  });
+
+  it("keeps the original file and revision when staging a replacement fails", async () => {
+    const { root, store } = await setup();
+    await store.commit("bot-1", await staged({ file: "original" }), context);
+    await store.hydrate("bot-1");
+    const marker = path.join(root, "home-revisions/bot-1.txt");
+    const before = await readFile(marker, "utf8");
+    const staging = await store.createStaging();
+    await writeFile(path.join(staging.path, "edit"), "occupied");
+    vi.spyOn(store, "createStaging").mockResolvedValueOnce(staging);
+    await expect(store.writeFile("bot-1", "file", "replacement", context)).rejects.toMatchObject({
+      code: "EEXIST",
+    });
+    expect(await readFile(marker, "utf8")).toBe(before);
+    expect(await store.readFile("bot-1", "file", context)).toBe("original");
+  });
+
   it("leaves existing bytes intact if the edit marker cannot be allocated", async () => {
     const { root, storage, records, store } = await setup();
     await store.commit("bot-1", await staged({ file: "original" }), context);
@@ -1254,20 +1291,19 @@ describe("ObjectAgentHomeStore", () => {
     expect(await limited.readFile("team", "notes", context)).toBe("too large");
   });
 
-  it("publishes a retried folder removal together with a pending edit", async () => {
-    const { store, storage, otherHost } = await setup(["team"]);
-    await store.commit(
-      "team",
-      await staged({ "bots/gone/file": "old", kept: "original" }),
-      context,
-    );
-    const offline = new Error("offline");
-    vi.spyOn(storage, "put").mockRejectedValueOnce(offline).mockRejectedValueOnce(offline);
-    await expect(store.writeFile("team", "kept", "edited", context)).rejects.toThrow("offline");
-    await expect(store.removeFolders("team", "bots", ["gone"])).rejects.toThrow("offline");
-    await store.removeFolders("team", "bots", ["gone"]);
-    expect(await exported(await otherHost(), "team")).toEqual({ kept: "edited" });
-  });
+  it.each(["bots/gone/file", "bots/gone"])(
+    "publishes a retried removal of %s together with a pending edit",
+    async (target) => {
+      const { store, storage, otherHost } = await setup(["team"]);
+      await store.commit("team", await staged({ [target]: "old", kept: "original" }), context);
+      const offline = new Error("offline");
+      vi.spyOn(storage, "put").mockRejectedValueOnce(offline).mockRejectedValueOnce(offline);
+      await expect(store.writeFile("team", "kept", "edited", context)).rejects.toThrow("offline");
+      await expect(store.removeFolders("team", "bots", ["gone"])).rejects.toThrow("offline");
+      await store.removeFolders("team", "bots", ["gone"]);
+      expect(await exported(await otherHost(), "team")).toEqual({ kept: "edited" });
+    },
+  );
 
   it("leaves the folders to a retry when the stored copy cannot be saved", async () => {
     const { store, storage, otherHost } = await setup(["team-1"]);
