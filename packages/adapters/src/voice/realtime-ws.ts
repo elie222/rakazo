@@ -177,6 +177,15 @@ export function openOpenAiStyleRealtimeSession(
 ): Promise<RealtimeVoiceSession> {
   const log = getLogger();
   const emit = (event: RealtimeVoiceEvent) => config.onEvent(event);
+  // Far-end speech committed but not yet transcribed, and waiters for it to settle.
+  let closed = false;
+  let untranscribed = 0;
+  let committing = false;
+  const inputWaiters = new Set<() => void>();
+  const settleInput = (force = false) => {
+    if (!force && (committing || untranscribed > 0)) return;
+    for (const resolve of inputWaiters) resolve();
+  };
 
   return openRealtimeSocket<RealtimeVoiceSession>(
     {
@@ -203,6 +212,10 @@ export function openOpenAiStyleRealtimeSession(
           case "response.audio.delta":
             if (event.delta) emit({ type: "audio", payload: event.delta });
             return;
+          case "input_audio_buffer.committed":
+            committing = false;
+            untranscribed += 1;
+            return;
           case "input_audio_buffer.speech_started":
             emit({ type: "speech_started" });
             return;
@@ -215,8 +228,14 @@ export function openOpenAiStyleRealtimeSession(
           case "conversation.item.input_audio_transcription.completed": {
             const text = event.transcript?.trim();
             if (text) emit({ type: "transcript", speaker: "party", text });
+            untranscribed = Math.max(0, untranscribed - 1);
+            settleInput();
             return;
           }
+          case "conversation.item.input_audio_transcription.failed":
+            untranscribed = Math.max(0, untranscribed - 1);
+            settleInput();
+            return;
           case "response.done":
             for (const item of event.response?.output ?? []) {
               if (item.type !== "function_call" || !item.call_id || !item.name) continue;
@@ -231,12 +250,18 @@ export function openOpenAiStyleRealtimeSession(
           case "error": {
             const { type, code, message } = event.error ?? {};
             log.warn(`${config.providerName} realtime error`, { errorType: type, errorCode: code });
+            if (code === "input_audio_buffer_commit_empty") {
+              committing = false;
+              settleInput();
+            }
             handle.failBeforeOpen(message || code || "The voice service refused the call.");
             return;
           }
         }
       },
       onClose: (closedOnPurpose, error) => {
+        closed = true;
+        settleInput(true);
         emit(closedOnPurpose ? { type: "closed" } : { type: "closed", error });
       },
     },
@@ -258,6 +283,23 @@ export function openOpenAiStyleRealtimeSession(
         });
         if (respond) handle.send({ type: "response.create" });
       },
+      finishInput: (timeoutMs) =>
+        new Promise<void>((resolve) => {
+          if (closed) {
+            resolve();
+            return;
+          }
+          const timer = setTimeout(finish, timeoutMs);
+          function finish() {
+            clearTimeout(timer);
+            inputWaiters.delete(finish);
+            resolve();
+          }
+          inputWaiters.add(finish);
+          // Speech cut off by the hang-up has not been committed by turn detection yet.
+          committing = true;
+          handle.send({ type: "input_audio_buffer.commit" });
+        }),
       close: () => handle.close(),
     }),
   );

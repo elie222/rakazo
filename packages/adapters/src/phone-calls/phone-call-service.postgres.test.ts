@@ -1,7 +1,10 @@
 import { phoneCallRecoverJobKey } from "@rakazo/adapter-kit";
 import { ClientError } from "@rakazo/core";
 import { afterAll, describe, expect, it, vi } from "vitest";
-import { phoneCallFixture, postgresOnly } from "./phone-call.test-support.js";
+import type { RunContext } from "../runs/assembly/run-context.js";
+import { preparePlaceCall } from "../runs/tools/run-tools-phone-calls.js";
+import { refusalCode } from "../runs/turn/tool-refusal.js";
+import { PHONE_CALL_INPUT, phoneCallFixture, postgresOnly } from "./phone-call.test-support.js";
 import type { PlaceCallRun } from "./phone-call-service.js";
 
 const postgres = postgresOnly ? describe : describe.skip;
@@ -167,5 +170,40 @@ postgres("phone calls (PostgreSQL)", () => {
       endReason: "failed",
     });
     expect(await wakes(run)).toHaveLength(1);
+  });
+
+  it("refuses Do Not Call numbers before approval and before buying a line or dialing", async () => {
+    const run = await seed();
+    const { calls, telephony } = service();
+    const buy = vi.spyOn(telephony, "buyNumber");
+    const dial = vi.spyOn(telephony, "placeCall");
+
+    await fixture(() =>
+      db.prisma.phoneDoNotCall.create({
+        data: { userId: run.userId, number: "+14155550100", reason: "Stop calling me" },
+      }),
+    );
+
+    const prepared = await preparePlaceCall(
+      { deps: { phoneCalls: calls }, run: { userId: run.userId } } as unknown as RunContext,
+      { ...PHONE_CALL_INPUT, to: "(415) 555-0100" },
+    );
+    expect("error" in prepared).toBe(true);
+    if ("error" in prepared) {
+      expect(prepared.error).toContain("that person asked not to be called");
+      expect(refusalCode(prepared)).toBe("place_call_do_not_call");
+    }
+
+    const refused = await place(calls, run);
+    expect("error" in refused).toBe(true);
+    if ("error" in refused) {
+      expect(refused.error).toContain("that person asked not to be called");
+      expect(refusalCode(refused)).toBe("place_call_do_not_call");
+    }
+    expect(buy).not.toHaveBeenCalled();
+    expect(dial).not.toHaveBeenCalled();
+    expect(await fixture(() => db.prisma.phoneCall.count({ where: { userId: run.userId } }))).toBe(
+      0,
+    );
   });
 });

@@ -56,6 +56,28 @@ describe("Google Gemini realtime session", () => {
     await new Promise<void>((resolve) => http.close(() => resolve()));
   });
 
+  it("hands over the caller's partial transcript when the far end hangs up", async () => {
+    const session = await openGoogleRealtimeSession(
+      {
+        apiKey: "gemini-test",
+        instructions: "Be concise.",
+        tools: [],
+        onEvent: (event) => events.push(event),
+      },
+      context,
+      { url },
+    );
+    sockets[0]!.send(
+      JSON.stringify({ serverContent: { inputTranscription: { text: "Stop calling me" } } }),
+    );
+    while (!events.length) {
+      await session.finishInput(1_000);
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+    expect(events).toEqual([{ type: "transcript", speaker: "party", text: "Stop calling me" }]);
+    await session.close();
+  });
+
   it("sends setup, resamples 24 kHz audio to 16 kHz, and maps transcripts, barge-in, and tool calls", async () => {
     const session = await openGoogleRealtimeSession(
       {

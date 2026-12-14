@@ -87,6 +87,11 @@ export interface RealtimeVoiceSession {
   instruct(text: string): void;
   /** Answers a `tool_call`; `respond` lets the model speak after reading it. */
   toolResult(callId: string, output: string, respond: boolean): void;
+  /**
+   * The far end hung up: ends its input and resolves once what it said last is transcribed, or
+   * after `timeoutMs`. Unlike aborting the request's signal, it does not close the session.
+   */
+  finishInput(timeoutMs: number): Promise<void>;
   close(): Promise<void>;
 }
 

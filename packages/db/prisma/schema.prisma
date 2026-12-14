@@ -153,6 +153,7 @@ model User {
   devices                     UserDevice[]
   phoneLines                  PhoneLine[]
   phoneCalls                  PhoneCall[]
+  phoneDoNotCall              PhoneDoNotCall[]
 
   @@unique([email])
   @@map("user")
@@ -4085,15 +4086,34 @@ model PhoneCall {
   /// SHA-256 of the secret the call's media stream presents.
   streamTokenHash String
   maxSeconds      Int
-  connectedAt     DateTime?
-  endedAt         DateTime?
-  createdAt       DateTime  @default(now())
+  connectedAt      DateTime?
+  endedAt          DateTime?
+  createdAt        DateTime         @default(now())
+  doNotCallEntries PhoneDoNotCall[]
 
   @@unique([provider, externalId])
   @@index([userId, createdAt])
   @@index([threadId])
   @@index([status])
   @@map("phone_calls")
+}
+
+/// A phone number whose recipient asked not to be called again. Applies across every Space.
+model PhoneDoNotCall {
+  id        String     @id @default(cuid())
+  userId    String
+  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// Canonical E.164 phone number matching callableNumber.
+  number    String
+  reason    String?
+  /// The call that recorded the opt-out; kept null on thread/call deletion so DNC survives.
+  callId    String?
+  call      PhoneCall? @relation(fields: [callId], references: [id], onDelete: SetNull)
+  createdAt DateTime   @default(now())
+
+  @@unique([userId, number])
+  @@index([callId])
+  @@map("phone_do_not_call")
 }
 
 /// Meetings a deleted bot already used, so deleting it does not give the Space its allowance back.

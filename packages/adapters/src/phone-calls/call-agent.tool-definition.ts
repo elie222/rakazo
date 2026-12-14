@@ -36,6 +36,25 @@ export const CALL_AGENT_TOOLS: RealtimeVoiceTool[] = [
     },
   },
   {
+    name: "record_do_not_call",
+    description:
+      "The person asked not to be called again (for example, 'stop calling me', 'do not call', or 'take me off your list'). Adds this number to the Do Not Call list and hangs up. Apologize briefly first.",
+    parameters: {
+      type: "object",
+      properties: {
+        reason: {
+          type: "string",
+          description: "Short note of what the person said, e.g. 'Asked not to be called again'.",
+        },
+        outcome: {
+          type: "string",
+          description: "Short factual summary for the user.",
+        },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
     name: "end_call",
     description: "Hang up. Say goodbye first.",
     parameters: {

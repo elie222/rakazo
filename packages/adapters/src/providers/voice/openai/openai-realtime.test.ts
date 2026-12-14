@@ -191,6 +191,43 @@ describe("OpenAI realtime session", () => {
     ]);
   });
 
+  it("finishes the far end's input once its last words are transcribed", async () => {
+    const session = await open();
+    const server = sockets[0]!;
+
+    let finished = false;
+    const finishing = session.finishInput(60_000).then(() => {
+      finished = true;
+    });
+    await nextMessage("input_audio_buffer.commit");
+    server.send(JSON.stringify({ type: "input_audio_buffer.committed" }));
+    server.send(
+      JSON.stringify({ type: "conversation.item.input_audio_transcription.delta", delta: "Stop" }),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(finished).toBe(false);
+    server.send(
+      JSON.stringify({
+        type: "conversation.item.input_audio_transcription.completed",
+        transcript: "Stop calling me.",
+      }),
+    );
+    await finishing;
+    expect(events).toEqual([{ type: "transcript", speaker: "party", text: "Stop calling me." }]);
+
+    // Nothing left to commit: the empty commit settles it, and the session stays open.
+    const empty = session.finishInput(60_000);
+    await until(
+      () => received.filter((event) => event.type === "input_audio_buffer.commit").length === 2,
+    );
+    server.send(
+      JSON.stringify({ type: "error", error: { code: "input_audio_buffer_commit_empty" } }),
+    );
+    await empty;
+    expect(events.some((event) => event.type === "closed")).toBe(false);
+    await session.close();
+  });
+
   it("reports a close it asked for without an error", async () => {
     const session = await open();
     await session.close();

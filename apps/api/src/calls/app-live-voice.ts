@@ -139,6 +139,7 @@ async function openInAppRealtime(
         appendAudio: (payload) => session.appendAudio(payload),
         instruct: (text) => session.instruct(text),
         toolResult: (callId, output, respond) => session.toolResult(callId, output, respond),
+        finishInput: (timeoutMs) => session.finishInput(timeoutMs),
         close: async () => {
           try {
             await session.close();

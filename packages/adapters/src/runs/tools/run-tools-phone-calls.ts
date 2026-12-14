@@ -14,6 +14,8 @@ export async function preparePlaceCall(
   if (!phoneCalls) return refusal("phone_calls_unavailable", "Phone calls are not available.");
   const canonical = canonicalPlaceCall(args);
   if ("error" in canonical) return refusal("place_call_invalid", canonical.error);
+  const blocked = await phoneCalls.doNotCallRefusal(ctx.run.userId, canonical.to);
+  if (blocked) return blocked;
   return {
     args: canonical,
     summary: placeCallCardSummary(

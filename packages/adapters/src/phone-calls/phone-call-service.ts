@@ -28,6 +28,7 @@ import { z } from "zod";
 import { advisoryLock } from "../locks/advisory-lock.js";
 import { runLeaseFor } from "../runs/assembly/run-messages.js";
 import type { ExecutorDeps } from "../runs/executor/executor-deps.js";
+import { refusal } from "../runs/turn/tool-refusal.js";
 import { wakeRun } from "../runs/wakeups/wake-run.js";
 import { phoneCallWakePrompt } from "../runs/wakeups/wakes.prompt.js";
 import type { PhoneCallBlock } from "./phone-call-cards.js";
@@ -225,6 +226,58 @@ export class PhoneCallService {
     return !line;
   }
 
+  private async doNotCallRefusalFor(
+    client: Pick<PrismaClient, "phoneDoNotCall">,
+    userId: string,
+    canonicalNumber: string,
+  ): Promise<{ error: string } | undefined> {
+    const row = await client.phoneDoNotCall.findUnique({
+      where: { userId_number: { userId, number: canonicalNumber } },
+      select: { number: true },
+    });
+    if (!row) return undefined;
+    return refusal(
+      "place_call_do_not_call",
+      `${displayPhoneNumber(row.number)} is on the Do Not Call list because that person asked not to be called. Tell the user that person asked not to be called and do not retry.`,
+    );
+  }
+
+  /** Refusal if `to` is on the user's Do Not Call list, or undefined when allowed. */
+  async doNotCallRefusal(userId: string, to: string): Promise<{ error: string } | undefined> {
+    const canonical = callableNumber(to);
+    if ("error" in canonical) return refusal("place_call_invalid", canonical.error);
+    return runAsSystem("check a user's do-not-call list", () =>
+      this.doNotCallRefusalFor(this.deps.prisma, userId, canonical.number),
+    );
+  }
+
+  /** Records a callee opt-out on the user's Do Not Call list and saves the call's outcome. */
+  async recordOptOut(
+    call: { id: string; userId: string; toNumber: string },
+    input: { reason?: string; outcome?: string } = {},
+  ): Promise<void> {
+    const canonical = callableNumber(call.toNumber);
+    if ("error" in canonical) return;
+    const trimmed = input.reason?.trim();
+    const reason = trimmed ? sliceWellFormed(trimmed, 200) : undefined;
+    await runAsSystem("record a do-not-call opt-out", () =>
+      this.deps.prisma.phoneDoNotCall.upsert({
+        where: { userId_number: { userId: call.userId, number: canonical.number } },
+        create: {
+          userId: call.userId,
+          number: canonical.number,
+          reason: reason ?? null,
+          callId: call.id,
+        },
+        update: {
+          ...(reason !== undefined ? { reason } : {}),
+          callId: call.id,
+        },
+      }),
+    );
+    if (input.outcome) await this.saveOutcome(call.id, input.outcome);
+  }
+
   /** Places an approved call. Returns what the bot should know, never throws for a refusal. */
   async place(
     run: PlaceCallRun,
@@ -233,12 +286,19 @@ export class PhoneCallService {
     executor: Pick<ExecutorDeps, "runLease">,
   ): Promise<{ ok: true; callId: string; status: PhoneCallStatus } | { error: string }> {
     if (!this.enabled(run.spaceId)) return { error: "Phone calls are not available here." };
+    const canonical = callableNumber(input.to);
+    if ("error" in canonical) return refusal("place_call_invalid", canonical.error);
+    const to = canonical.number;
     const callId = callIdFor(effectKey);
     const existing = await runAsSystem("find a placed call", () =>
       this.deps.prisma.phoneCall.findUnique({ where: { id: callId }, select: { status: true } }),
     );
     if (existing) return { ok: true, callId, status: existing.status as PhoneCallStatus };
     // Checked again under the lock below; this keeps a refused call from buying a number.
+    const blocked = await runAsSystem("check a user's do-not-call list", () =>
+      this.doNotCallRefusalFor(this.deps.prisma, run.userId, to),
+    );
+    if (blocked) return blocked;
     const refused = await runAsSystem("count a user's calls today", () =>
       this.dailyLimitRefusal(this.deps.prisma, run.userId),
     );
@@ -250,7 +310,7 @@ export class PhoneCallService {
     const block: PhoneCallBlock = {
       kind: "phone_call",
       callId,
-      to: input.to,
+      to,
       toLabel: input.name,
       goal: input.goal,
       status: "dialing",
@@ -270,6 +330,8 @@ export class PhoneCallService {
             select: { status: true },
           });
           if (placed) return placed;
+          const dnc = await this.doNotCallRefusalFor(tx, run.userId, to);
+          if (dnc) return dnc;
           const refused = await this.dailyLimitRefusal(tx, run.userId);
           if (refused) return refused;
           await tx.phoneCall.create({
@@ -282,7 +344,7 @@ export class PhoneCallService {
               runId: run.id,
               lineId: line.id,
               provider: this.deps.providerId,
-              toNumber: input.to,
+              toNumber: to,
               toLabel: input.name,
               goal: input.goal,
               facts: input.facts,
@@ -338,7 +400,7 @@ export class PhoneCallService {
       placed = await this.deps.telephony.placeCall(
         {
           from: line.number,
-          to: input.to,
+          to,
           stream: { url: this.streamUrl(), parameters: { callId, token } },
           statusUrl: this.statusUrl(),
           timeLimitSeconds: maxSeconds,

@@ -4,9 +4,11 @@ import type {
   RealtimeVoiceSession,
   RealtimeVoiceSessionRequest,
 } from "@rakazo/adapter-kit";
+import { runAsSystem } from "@rakazo/db";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import type { WebSocket } from "ws";
 import { InMemoryRealtimeFanout } from "../notifications/realtime.js";
+import { CALL_AGENT_TOOL_REPLIES } from "./call-agent.prompt.js";
 import {
   CALLER_NAME,
   fakeJobs,
@@ -48,6 +50,8 @@ class FakeSession implements RealtimeVoiceSession {
   readonly instructions: string[] = [];
   readonly toolResults: { callId: string; output: string; respond: boolean }[] = [];
   closed = false;
+  /** What the far end said last, transcribed only after it hung up. */
+  lastWords?: string;
 
   constructor(readonly request: Omit<RealtimeVoiceSessionRequest, "apiKey">) {}
 
@@ -61,6 +65,10 @@ class FakeSession implements RealtimeVoiceSession {
 
   toolResult(callId: string, output: string, respond: boolean) {
     this.toolResults.push({ callId, output, respond });
+  }
+
+  async finishInput() {
+    if (this.lastWords) this.emit({ type: "transcript", speaker: "party", text: this.lastWords });
   }
 
   async close() {
@@ -231,5 +239,88 @@ postgres("phone call bridge (PostgreSQL)", () => {
     socket.receive({ event: "stop" });
     await vi.waitFor(() => expect(socket.closedWith).toBe(1000));
     await bridge.drain();
+  });
+
+  it("records callee opt-out on record_do_not_call, hangs up, and blocks retries", async () => {
+    const { run, calls, bridge, telephony, callId, externalId, started } = await connect();
+    const session = await started();
+
+    session.emit({
+      type: "tool_call",
+      callId: "tool-dnc",
+      name: "record_do_not_call",
+      arguments: JSON.stringify({
+        reason: "Stop calling me",
+        outcome: "Recipient asked not to be called again.",
+      }),
+    });
+    await bridge.drain();
+
+    expect(telephony.calls.get(externalId)?.status).toBe("completed");
+    expect(await db.row(callId)).toMatchObject({
+      status: "ended",
+      endReason: "completed",
+      outcome: "Recipient asked not to be called again.",
+    });
+    const dnc = await runAsSystem("read do-not-call rows", () =>
+      db.prisma.phoneDoNotCall.findMany({ where: { userId: run.userId } }),
+    );
+    expect(dnc).toHaveLength(1);
+    expect(dnc[0]).toMatchObject({
+      number: "+14155550100",
+      reason: "Stop calling me",
+      callId,
+    });
+
+    // Any subsequent attempt to call that number is refused before dialing.
+    const retry = await db.place(calls, run);
+    expect("error" in retry).toBe(true);
+    if ("error" in retry) expect(retry.error).toContain("that person asked not to be called");
+  });
+
+  it("catches 'stop calling me' transcribed after the callee hangs up", async () => {
+    const { run, calls, bridge, socket, callId, externalId, started } = await connect();
+    const session = await started();
+
+    session.lastWords = "Stop calling me!";
+    socket.receive({ event: "stop" });
+    await vi.waitFor(() => expect(socket.closedWith).toBe(1000));
+    await bridge.drain();
+    await calls.observe({ externalId, status: "completed", durationSeconds: 8 });
+
+    expect(await db.row(callId)).toMatchObject({
+      status: "ended",
+      endReason: "completed",
+      outcome: "That person asked not to be called again and was added to the Do Not Call list.",
+    });
+    const dnc = await runAsSystem("read do-not-call rows", () =>
+      db.prisma.phoneDoNotCall.findMany({ where: { userId: run.userId } }),
+    );
+    expect(dnc).toHaveLength(1);
+    expect(dnc[0]).toMatchObject({
+      number: "+14155550100",
+      callId,
+    });
+  });
+
+  it("does not claim an opt-out it could not save", async () => {
+    const { calls, bridge, callId, started } = await connect();
+    const session = await started();
+    vi.spyOn(calls, "recordOptOut").mockRejectedValue(
+      Object.assign(new Error("refused"), { status: 400 }),
+    );
+
+    session.emit({
+      type: "tool_call",
+      callId: "tool-dnc",
+      name: "record_do_not_call",
+      arguments: JSON.stringify({ outcome: "Added to the Do Not Call list." }),
+    });
+    await bridge.drain();
+
+    expect(session.toolResults).toEqual([
+      { callId: "tool-dnc", output: CALL_AGENT_TOOL_REPLIES.optOutUnsaved, respond: false },
+    ]);
+    expect((await db.row(callId)).outcome).toContain("could not be added to the Do Not Call list");
   });
 });

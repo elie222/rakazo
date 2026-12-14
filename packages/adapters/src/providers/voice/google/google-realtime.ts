@@ -235,6 +235,8 @@ export function openGoogleRealtimeSession(
           },
         });
       },
+      // Gemini transcribes the caller as audio streams in, so hand over what it heard so far.
+      finishInput: async () => flushTranscript("party"),
       close: () => handle.close(),
     }),
   );

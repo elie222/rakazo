@@ -500,7 +500,7 @@ export const workTools: ConnectorTool[] = [
   {
     name: "place_call",
     description:
-      "Phone a business or service for the user, such as customer support or their bank, to get something done. An AI voice agent makes the call: it navigates menus, waits on hold and talks to the person who answers, then you are woken with the outcome. Give it only the facts it may say; it asks the user in this chat for anything else. The user approves every call. Only US and Canadian numbers. Never call a person who did not expect it, and never use it to call the user.",
+      "Phone a business or service for the user, such as customer support or their bank, to get something done. An AI voice agent makes the call: it navigates menus, waits on hold and talks to the person who answers, then you are woken with the outcome. Give it only the facts it may say; it asks the user in this chat for anything else. The user approves every call. Only US and Canadian numbers. Numbers on the user's Do Not Call list are blocked; if refused, tell the user that person asked not to be called and do not retry. Never call a person who did not expect it, and never use it to call the user.",
     inputSchema: {
       type: "object",
       properties: {
