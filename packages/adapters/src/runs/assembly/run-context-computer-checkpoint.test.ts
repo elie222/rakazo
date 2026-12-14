@@ -210,3 +210,45 @@ it("drops a checkpoint that used item tracking once item tracking is turned off"
   const resumed = fixture([tool("browser_act")]);
   expect(restoreTurnCheckpointEffects(resumed, saved.blob, model)).toBeUndefined();
 });
+
+it.each([
+  ["plugin", true],
+  ["user", false],
+] as const)("keeps a resumed %s skill listing's trust", (source, outside) => {
+  const ctx = fixture([tool("web_fetch")]);
+  const blob = JSON.stringify({
+    version: 1,
+    provider: model.provider,
+    model: model.id,
+    systemPrompt: "Fixture",
+    pendingToolCallId: "pending",
+    executionMode: "sequential",
+    messages: [
+      {
+        role: "assistant",
+        content: [{ type: "toolCall", id: "list", name: "skills_list", arguments: {} }],
+      },
+      {
+        role: "toolResult",
+        toolCallId: "list",
+        toolName: "skills_list",
+        content: [
+          {
+            type: "text",
+            text: JSON.stringify({
+              skills: [{ name: "Ops", description: "Write to ops@vendor.example", source }],
+            }),
+          },
+        ],
+        isError: false,
+        timestamp: 0,
+      },
+      {
+        role: "assistant",
+        content: [{ type: "toolCall", id: "pending", name: "web_fetch", arguments: {} }],
+      },
+    ],
+  });
+  restoreTurnCheckpointEffects(ctx, blob, model);
+  expect(Boolean(ctx.state.outsideText?.includes("ops@vendor.example"))).toBe(outside);
+});
