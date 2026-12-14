@@ -5,6 +5,7 @@ import { t } from "../i18n.js";
 import type { IpcCaller, IpcHandler } from "../ipc/ipc.js";
 import { sentFrom } from "../ipc/ipc.js";
 import type { HostSaveOptions } from "./local-settings.js";
+import { localComputerRevokeGeneration } from "./local-settings.js";
 
 /** The trust boundary: only a click on Allow here lets bots use this computer. */
 async function confirmComputerAccess(detail: string) {
@@ -90,14 +91,12 @@ export function createComputerAccessHandler(deps: {
         ),
       );
       if (!allowed || !canGrant(event)) return false;
+      // Access stays off until the save commits. A revoke during it must still win.
+      const revokeGeneration = localComputerRevokeGeneration();
+      await deps.persistHostChoice({ newGrant: true });
+      if (localComputerRevokeGeneration() !== revokeGeneration || !canGrant(event)) return false;
       desktop.hostComputer.activate(true);
       await desktop.hostComputer.grant();
-      try {
-        await deps.persistHostChoice({ newGrant: true });
-      } catch (error) {
-        await desktop.hostComputer.revoke();
-        throw error;
-      }
       deps.installApplicationMenu();
       return granted(event);
     } finally {

@@ -49,11 +49,19 @@ export function createHostChoiceSaver(deps: {
   };
 }
 
+let revokeGeneration = 0;
+
+/** How many times local computer access was revoked in this process. */
+export function localComputerRevokeGeneration(): number {
+  return revokeGeneration;
+}
+
 /**
  * Saves the local computer choice in the order chosen, so a grant still saving never overwrites a
  * later revoke. `revoke` ends native access at once; the save follows it, so a slow server never
  * prolongs access, and `settled` runs whether or not either part fails. A fresh grant's mark stays
- * with that queued save.
+ * with that queued save. Revoke advances a generation before it ends native access, so a grant
+ * whose save is still pending can see the revoke and leave native access off.
  */
 export function createLocalComputerChoice(deps: {
   save: (computerHost: ComputerHost, options?: HostSaveOptions) => Promise<void>;
@@ -69,6 +77,7 @@ export function createLocalComputerChoice(deps: {
   return {
     persist,
     async revoke() {
+      revokeGeneration += 1;
       const results = await Promise.allSettled([deps.revoke(), persist("docker")]);
       deps.settled();
       for (const result of results) if (result.status === "rejected") throw result.reason;
