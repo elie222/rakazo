@@ -16,6 +16,7 @@ export async function sweepHomeCache(
   options: HomeCacheOptions = {},
 ) {
   const { signal } = options;
+  if (signal?.aborted) return;
   const staging = await home.removeStaleStaging(now, signal);
   if (signal?.aborted) return;
   const cached = (await unwrapObjectAgentHomeStore(home)?.evictIdleCaches(now, options)) ?? 0;
@@ -45,6 +46,7 @@ export function homeStorageSweeper(
       lastCache = now;
       await sweepHomeCache(home, now, options);
     }
+    if (options.signal?.aborted) return;
     let firstError: unknown;
     if (
       home instanceof RemoteDiskAgentHomeStore &&
@@ -59,7 +61,11 @@ export function homeStorageSweeper(
         firstError = error;
       }
     }
-    if (objectStore && (lastObjects === undefined || now - lastObjects >= SWEEP_INTERVAL_MS)) {
+    if (
+      !options.signal?.aborted &&
+      objectStore &&
+      (lastObjects === undefined || now - lastObjects >= SWEEP_INTERVAL_MS)
+    ) {
       try {
         const removedObjects = await objectStore.sweep(now);
         lastObjects = now;

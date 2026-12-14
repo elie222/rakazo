@@ -300,7 +300,7 @@ async function main() {
         : createRoutineRetryNoticeReconciler(pool, (runId) =>
             executor.notifyRoutineRetryAttemptsExhausted(runId),
           ),
-      reconcileHomeStorage: homeStorageSweeper(home, { pool, sandbox }),
+      reconcileHomeStorage: homeStorageSweeper(home, { pool, sandbox, signal: shutdown.signal }),
       reconcileDeadJobs: inMemoryJobs ? undefined : createDeadJobPruner(pool),
     },
     { messagingDelivery, teamChat },

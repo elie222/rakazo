@@ -36,7 +36,7 @@ import {
   ObjectAgentHomeStore,
   PrismaAgentHomeRecords,
 } from "./home-object-store.js";
-import { sweepHomeCache } from "./home-sweep.js";
+import { homeStorageSweeper, sweepHomeCache } from "./home-sweep.js";
 import { HomeRestoreRunningError, HomeVersionNotFoundError } from "./home-versions.js";
 import { MemoryObjectStorage } from "./object-storage.test-support.js";
 
@@ -1536,7 +1536,12 @@ describe("the local cache of object-backed homes", () => {
       }
     }
     const other = new Sweeper(root, storage, records);
-    await other.evictIdleCaches(Date.now() + 2 * 60 * 60_000, { signal: stop.signal });
+    const old = new Date(0);
+    await utimes(path.join(root, "home-revisions", "bot-1.txt"), old, old);
+    const orphan = "homes/deleted/rev-old";
+    storage.objects.set(orphan, { bytes: Buffer.from("old"), lastModified: old });
+    await homeStorageSweeper(other, { signal: stop.signal })?.();
+    expect(storage.objects.has(orphan)).toBe(true);
     expect(stop.signal.aborted).toBe(true);
     expect(await readFile(path.join(store.pathFor("bot-1"), "a.txt"), "utf8")).toBe("saved");
   });
