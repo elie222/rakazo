@@ -95,6 +95,8 @@ type Effect = {
   reviewDecision?: string;
   runId?: string;
   spaceId?: string;
+  /** When the row was recorded. The grant check counts it only after the cutoff. */
+  createdAt?: Date;
 };
 
 const ruleId = (rule: ActionApprovalRule) => (rule as ActionApprovalRule & { id?: string }).id;
@@ -345,8 +347,9 @@ function fixture({
         ) ?? null,
     ),
     create: vi.fn(async ({ data }: { data: Omit<Effect, "id"> }) => {
-      const effect = { ...data, id: `effect-${effects.length + 1}` };
-      createdAt.set(effect.id, new Date());
+      const recordedAt = new Date();
+      const effect = { ...data, id: `effect-${effects.length + 1}`, createdAt: recordedAt };
+      createdAt.set(effect.id, recordedAt);
       effects.push(effect);
       return { ...effect };
     }),
@@ -366,6 +369,7 @@ function fixture({
           (effect) => effect.id === where.id && from.includes(effect.status),
         );
         if (!effect) return { count: 0 };
+        if (data.createdAt instanceof Date) createdAt.set(effect.id, data.createdAt);
         Object.assign(effect, data);
         return { count: 1 };
       },
@@ -5658,6 +5662,82 @@ describe("user_computer_shell", () => {
     await f.run();
     expect(f.pauseRunForInput).toHaveBeenCalledTimes(2);
     expect(isApprovalPausedResult(f.results.at(-1))).toBe(true);
+  });
+
+  it("replays an approval when a run resumes in the same grant period", async () => {
+    const { gateway, requests } = devices();
+    const f = fixture({ ...ownRun, userDevices: gateway });
+    f.setCalls([call("hostname")]);
+    await f.run();
+    expect(f.pauseRunForInput).toHaveBeenCalledOnce();
+    f.effects[0]!.status = "approved";
+    await f.run();
+    expect(f.pauseRunForInput).toHaveBeenCalledOnce();
+    expect(requests.map(({ request }) => request.method)).toContain("execute");
+  });
+
+  it("asks again when a resumed run replays an approval recorded before the computer was re-granted", async () => {
+    const { gateway, requests } = devices();
+    const f = fixture({ ...ownRun, userDevices: gateway });
+    f.setCalls([call("hostname")]);
+    await f.run();
+    expect(f.pauseRunForInput).toHaveBeenCalledOnce();
+    // The owner approves the card in grant period 1.
+    f.effects[0]!.status = "approved";
+    // The computer is removed and granted again before the run resumes: a later cutoff.
+    gateway.pairedSince.mockResolvedValue(new Date(Date.now() + 60_000));
+    await f.run();
+    expect(requests.map(({ request }) => request.method)).not.toContain("execute");
+    expect(f.pauseRunForInput).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not run a re-asked command until the owner answers in the new grant", async () => {
+    const { gateway, requests } = devices();
+    const f = fixture({ ...ownRun, userDevices: gateway });
+    f.setCalls([call("hostname")]);
+    await f.run();
+    const recordedAt = f.effects[0]!.createdAt!;
+    f.effects[0]!.status = "approved";
+    // Equal to the cutoff: the strict grant check does not count it.
+    gateway.pairedSince.mockResolvedValue(recordedAt);
+    await f.run();
+    expect(requests.map(({ request }) => request.method)).not.toContain("execute");
+    expect(f.pauseRunForInput).toHaveBeenCalledTimes(2);
+    // The owner has not answered the new card.
+    await f.run();
+    expect(requests.map(({ request }) => request.method)).not.toContain("execute");
+    expect(f.pauseRunForInput).toHaveBeenCalledTimes(3);
+    f.effects[0]!.status = "approved";
+    await f.run();
+    expect(requests.map(({ request }) => request.method)).toContain("execute");
+    expect(f.pauseRunForInput).toHaveBeenCalledTimes(3);
+  });
+
+  it("returns a completed user-computer result without running the command again", async () => {
+    const { gateway, requests } = devices();
+    const f = fixture({ ...ownRun, userDevices: gateway });
+    f.setCalls([call("hostname")]);
+    await f.run();
+    f.effects[0]!.status = "completed";
+    f.effects[0]!.result = { stdout: "saved\n", stderr: "", code: 0 };
+    gateway.pairedSince.mockResolvedValue(new Date(Date.now() + 60_000));
+    await f.run();
+    expect(requests.map(({ request }) => request.method)).not.toContain("execute");
+    expect(f.pauseRunForInput).toHaveBeenCalledOnce();
+    expect(f.results.at(-1)).toEqual({ stdout: "saved\n", stderr: "", code: 0 });
+  });
+
+  it("asks again when a resumed approval has no grant cutoff", async () => {
+    const { gateway, requests } = devices();
+    const f = fixture({ ...ownRun, userDevices: gateway });
+    f.setCalls([call("hostname")]);
+    await f.run();
+    expect(f.pauseRunForInput).toHaveBeenCalledOnce();
+    f.effects[0]!.status = "approved";
+    gateway.pairedSince.mockResolvedValue(null);
+    await f.run();
+    expect(requests.map(({ request }) => request.method)).not.toContain("execute");
+    expect(f.pauseRunForInput).toHaveBeenCalledTimes(2);
   });
 
   it("refuses with a block rule", async () => {
