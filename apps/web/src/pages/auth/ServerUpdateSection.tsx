@@ -78,7 +78,9 @@ export function ServerUpdateSection({ enabled }: { enabled: boolean }) {
     pollTick,
   );
 
-  if (!available && !waiting) return null;
+  // While the updater recreates the API, status reads fail on their own; that is not an error.
+  const statusError = status.isError && !waiting ? status.error : null;
+  if (!available && !waiting && !statusError) return null;
 
   const releaseLabel = formatReleaseTag(status.data?.currentTag ?? null);
   const updateAvailable = Boolean(
@@ -100,47 +102,54 @@ export function ServerUpdateSection({ enabled }: { enabled: boolean }) {
       <SectionHeading variant="heading">
         <Trans>Server update</Trans>
       </SectionHeading>
-      <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-baseline gap-3 text-body text-muted-foreground">
-          {releaseLabel ? <span>{releaseLabel}</span> : null}
-          <span role="status">
-            {inProgress ? (
-              <Trans>Updating server…</Trans>
-            ) : check.isFetching ? (
-              <Trans>Checking…</Trans>
-            ) : updateAvailable ? (
-              <Trans>Update available</Trans>
-            ) : !staleOffer && check.data?.upToDate ? (
-              <Trans>Up to date</Trans>
-            ) : null}
-          </span>
+      {statusError ? (
+        <ErrorNotice
+          error={errorDetails(statusError, t`Could not read the server update status`)}
+          className="mt-3"
+        />
+      ) : (
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-baseline gap-3 text-body text-muted-foreground">
+            {releaseLabel ? <span>{releaseLabel}</span> : null}
+            <span role="status">
+              {inProgress ? (
+                <Trans>Updating server…</Trans>
+              ) : check.isFetching ? (
+                <Trans>Checking…</Trans>
+              ) : updateAvailable ? (
+                <Trans>Update available</Trans>
+              ) : !staleOffer && check.data?.upToDate ? (
+                <Trans>Up to date</Trans>
+              ) : null}
+            </span>
+          </div>
+          {inProgress ? (
+            <Button variant="default" disabled>
+              <Trans>Updating…</Trans>
+            </Button>
+          ) : updateAvailable ? (
+            <Button
+              variant="default"
+              disabled={apply.isPending}
+              onClick={() => apply.mutate(undefined)}
+            >
+              <Trans>Update server</Trans>
+            </Button>
+          ) : (
+            <Button
+              variant="outline"
+              disabled={check.isFetching}
+              onClick={() =>
+                void check.refetch().then((result) => {
+                  if (!result.isError) setStaleOffer(false);
+                })
+              }
+            >
+              <Trans>Check for updates</Trans>
+            </Button>
+          )}
         </div>
-        {inProgress ? (
-          <Button variant="default" disabled>
-            <Trans>Updating…</Trans>
-          </Button>
-        ) : updateAvailable ? (
-          <Button
-            variant="default"
-            disabled={apply.isPending}
-            onClick={() => apply.mutate(undefined)}
-          >
-            <Trans>Update server</Trans>
-          </Button>
-        ) : (
-          <Button
-            variant="outline"
-            disabled={check.isFetching}
-            onClick={() =>
-              void check.refetch().then((result) => {
-                if (!result.isError) setStaleOffer(false);
-              })
-            }
-          >
-            <Trans>Check for updates</Trans>
-          </Button>
-        )}
-      </div>
+      )}
       {completedNow && lastRun?.ok ? (
         <Notice tone="success" className="mt-3 items-center justify-between">
           <span>

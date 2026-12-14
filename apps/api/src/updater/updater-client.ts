@@ -6,7 +6,7 @@ import {
   OFFICIAL_REPO_URL,
   readBoundedJsonResponse,
 } from "@rakazo/core";
-import { bestEffort } from "@rakazo/logging";
+import { getLogger } from "@rakazo/logging";
 
 const STATUS_TIMEOUT_MS = 5_000;
 const PLAN_TIMEOUT_MS = 30_000;
@@ -157,13 +157,18 @@ export function createUpdaterClient(options: UpdaterClientOptions): UpdaterClien
   return {
     async status(): Promise<ServerUpdateStatus> {
       if (!baseUrl || !token) return unavailableStatus();
-      const data = await bestEffort(
-        "read updater sidecar state",
-        requestJson<SidecarStateResponse>("/state", {
+      let data: SidecarStateResponse | undefined;
+      try {
+        data = await requestJson<SidecarStateResponse>("/state", {
           method: "GET",
           timeoutMs: STATUS_TIMEOUT_MS,
-        }),
-      );
+        });
+      } catch (error) {
+        // A refusal (say, an unreadable deployment .env) is the admin's to fix, so /admin shows it.
+        // An unreachable sidecar is usually mid-recreate, so the section hides instead.
+        if (error instanceof ClientError && error.kind === "BAD_REQUEST") throw error;
+        getLogger().warn("updater sidecar state unavailable", { error });
+      }
       if (!data || !supportsUiUpdates(data)) return unavailableStatus();
       const parsedLastRun = ServerUpdateRunSchema.nullable().safeParse(data.lastRun ?? null);
       const lastRun: ServerUpdateRun | null = parsedLastRun.success ? parsedLastRun.data : null;

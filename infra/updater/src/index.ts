@@ -63,6 +63,7 @@ import type { UpdaterConfig } from "./updater-logic.js";
 import {
   missingSecretAssignments,
   readTagState,
+  refusedRecord,
   resolveUpdaterConfig,
   scheduledImageEnvironment,
   UpdateRefused,
@@ -250,15 +251,25 @@ export function createUpdaterApp(
     // In-process entry point: scheduled work cannot weaken its safeguards or choose a fork.
     applyScheduledUpdate: () =>
       withRunLock(async () => {
-        if (config.autoUpdateDisabledReason)
-          throw new UpdateRefused(config.autoUpdateDisabledReason);
-        if (config.image !== OFFICIAL_SERVER_IMAGE) {
-          throw new UpdateRefused("Scheduled updates require the official stable release image.");
+        const request = {
+          repoUrl: OFFICIAL_REPO_URL,
+          branch: "main",
+          official: true,
+          channel: "stable",
+        } as const;
+        const startedAt = new Date().toISOString();
+        try {
+          if (config.autoUpdateDisabledReason)
+            throw new UpdateRefused(config.autoUpdateDisabledReason);
+          if (config.image !== OFFICIAL_SERVER_IMAGE) {
+            throw new UpdateRefused("Scheduled updates require the official stable release image.");
+          }
+          return await apply(request, true);
+        } catch (error) {
+          // No one is watching a scheduled run, so /admin reads its failure from lastRun.
+          rememberRun(refusedRecord(request, startedAt, error));
+          throw error;
         }
-        return apply(
-          { repoUrl: OFFICIAL_REPO_URL, branch: "main", official: true, channel: "stable" },
-          true,
-        );
       }),
   });
 
