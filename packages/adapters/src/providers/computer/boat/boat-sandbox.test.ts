@@ -3050,6 +3050,44 @@ describe("BoatSandboxProvider", () => {
     expect(sink.events.filter((e) => e.message === "sandbox.download_failed")).toEqual([]);
   });
 
+  it("retries HTTP 408 downloads without misclassifying a terminal 408 as unreachable, and starts the transfer timer after initial URL mint", async () => {
+    const origMint = FakeBoatApi.prototype.createDownloadUrl;
+    const timeoutSpy = vi.spyOn(AbortSignal, "timeout");
+    let mints = 0;
+    let transferTimersBeforeFirstMint = -1;
+    vi.spyOn(FakeBoatApi.prototype, "createDownloadUrl").mockImplementation(async function (
+      this: FakeBoatApi,
+      ...args
+    ) {
+      mints += 1;
+      if (mints === 1) {
+        // Simulate a slow sandbox wake consuming 4 minutes before the first URL mint completes.
+        vi.setSystemTime(Date.now() + 4 * 60_000);
+        transferTimersBeforeFirstMint = timeoutSpy.mock.calls.filter(
+          ([ms]) => ms === 5 * 60_000,
+        ).length;
+      }
+      return origMint.apply(this, args);
+    });
+    const { api, provider, computer } = await boat();
+    api.files(computer.id).set("/home/user/rakazo-home/large.bin", {
+      content: Buffer.alloc(BOAT_ARTIFACT_MAX_BYTES + 1),
+      executable: false,
+    });
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(new Response(null, { status: 408 }));
+
+    const error = await provider
+      .readFile(computer, "large.bin", context)
+      .catch((failure: unknown) => failure);
+    expect(transferTimersBeforeFirstMint).toBe(0);
+    expect(timeoutSpy.mock.calls.filter(([ms]) => ms === 5 * 60_000)).toHaveLength(1);
+    expect(fetchSpy).toHaveBeenCalledTimes(3);
+    expect(error).not.toBeInstanceOf(SandboxUnresponsiveError);
+    expect((error as Error).message).toBe("Boat file download failed (HTTP 408)");
+  });
+
   it.each<{
     label: string;
     status: number;

@@ -1482,9 +1482,11 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
     timeoutMs = BOAT_TRANSFER_TIMEOUT_MS,
   ): Promise<Response> {
     signal?.throwIfAborted();
-    const timeout = AbortSignal.timeout(timeoutMs);
-    const downloadSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
-    const deadline = Date.now() + timeoutMs;
+    // Start the transfer timer after the initial wake and URL mint so waking an archived sandbox
+    // does not consume the download's byte-transfer window.
+    let timeout: AbortSignal | undefined;
+    let downloadSignal: AbortSignal | undefined = signal;
+    let deadline = Number.POSITIVE_INFINITY;
     let attempts = 0;
     let lastHost: string | undefined;
 
@@ -1494,14 +1496,21 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
         async () => {
           attempts += 1;
           signal?.throwIfAborted();
-          const signed = await this.whenRunnable(sandbox, downloadSignal, () =>
+          const mintSignal = attempts === 1 ? signal : downloadSignal;
+          const signed = await this.whenRunnable(sandbox, mintSignal, () =>
             this.client.createDownloadUrl(
               { sandboxId: sandbox.id, fileUrlRequest: { path: filePath } },
-              { signal: downloadSignal },
+              mintSignal ? { signal: mintSignal } : undefined,
             ),
           );
           const url = signedFileUrl(signed, "download", filePath);
           lastHost = url.hostname;
+          if (!timeout) {
+            timeout = AbortSignal.timeout(timeoutMs);
+            downloadSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
+            deadline = Date.now() + timeoutMs;
+          }
+          const activeTimeout = timeout;
           let response: Response;
           try {
             response = await fetch(url, {
@@ -1514,10 +1523,10 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
             });
           } catch (error) {
             if (signal?.aborted) throw signal.reason;
-            const timedOut = timeout.aborted;
+            const timedOut = activeTimeout.aborted;
             const code = timedOut ? undefined : safeTransportCode(error);
             throw new BoatDownloadAttemptError({
-              publicError: downloadFailure(signal, timeout) as Error,
+              publicError: downloadFailure(signal, activeTimeout) as Error,
               retryable: !timedOut && !(code && TLS_CERTIFICATE_CODES.has(code)),
               host: url.hostname,
               reason: timedOut ? "timeout" : "transport",
@@ -1531,7 +1540,7 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
               publicError: transferError("download", response.status, retryAfterMs),
               retryable:
                 isRetryableTransferStatus(response.status) &&
-                !timeout.aborted &&
+                !activeTimeout.aborted &&
                 (retryAfterMs === undefined || retryAfterMs <= BOAT_DOWNLOAD_MAX_RETRY_AFTER_MS),
               host: url.hostname,
               reason: "http",
@@ -1544,11 +1553,11 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
         {
           attempts: BOAT_DOWNLOAD_ATTEMPTS,
           delayMs: (attempt, error) => downloadRetryDelayMs(attempt, error),
-          delay: waitWithSignal,
-          signal: downloadSignal,
+          delay: (ms) => waitWithSignal(ms, downloadSignal),
+          signal,
           retryable: (error) => {
             if (!(error instanceof BoatDownloadAttemptError) || !error.retryable) return false;
-            if (signal?.aborted || timeout.aborted) return false;
+            if (signal?.aborted || timeout?.aborted) return false;
             return Date.now() + downloadRetryDelayMs(attempts - 1, error) < deadline;
           },
           onRetry: (error, attempt, delayMs) => {
@@ -1581,7 +1590,7 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
         });
         throw error.publicError;
       }
-      if (timeout.aborted) {
+      if (timeout?.aborted) {
         getLogger().warn("sandbox.download_failed", {
           provider: "boat",
           "sandbox.id": sandbox.id,
@@ -1608,6 +1617,7 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
     if (!response.body) return response;
     // The body keeps arriving long after the headers, so a dropped connection or this download's
     // own time limit can still end it there.
+    const activeTimeout = timeout!;
     const reader = response.body.getReader();
     let cancelled = false;
     const body = new ReadableStream<Uint8Array>({
@@ -1618,7 +1628,7 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
         } catch (error) {
           if (cancelled) return;
           if (!signal?.aborted) {
-            const timedOut = timeout.aborted;
+            const timedOut = activeTimeout.aborted;
             const code = timedOut ? undefined : safeTransportCode(error);
             getLogger().warn("sandbox.download_failed", {
               provider: "boat",
@@ -1629,7 +1639,7 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
               ...(code ? { code } : {}),
             });
           }
-          controller.error(downloadFailure(signal, timeout));
+          controller.error(downloadFailure(signal, activeTimeout));
           return;
         }
         if (cancelled) return;
@@ -2057,9 +2067,7 @@ function transferError(
 ): Error {
   if (status === 429) return new SandboxRateLimitError({ retryAfterMs });
   const message = `Boat file ${direction} failed (HTTP ${status})`;
-  return status === 408 || status >= 500
-    ? new SandboxUnresponsiveError(message)
-    : new Error(message);
+  return status >= 500 ? new SandboxUnresponsiveError(message) : new Error(message);
 }
 
 /** The end of `text` within the byte budget a status poll reads, never splitting a character. */
