@@ -58,6 +58,7 @@ vi.mock("../appearance/appearance", () => ({
 }));
 vi.mock("../native/native", () => ({
   native: {},
+  useMobileTokens: () => ({ destructive: "red", success: "green" }),
   useThemedStyles: (create: () => unknown) => create(),
 }));
 vi.mock("../native/native-controls", () => ({ iosAtLeast: () => false }));
@@ -152,6 +153,10 @@ vi.mock("react-native", () => {
     StyleSheet: { create: (styles: unknown) => styles },
     Alert: { alert: vi.fn() },
     Linking: { openURL: vi.fn() },
+    Platform: {
+      OS: "ios",
+      select: <T,>(values: { ios?: T; default?: T }) => values.ios ?? values.default,
+    },
   };
 });
 

@@ -4,7 +4,6 @@ import type { Bot, ExternalConversation } from "@rakazo/contracts";
 import type { Deferred } from "@rakazo/core/test-async";
 import { deferred } from "@rakazo/core/test-async";
 import { toast } from "@rakazo/ui-web";
-import type { ReactNode } from "react";
 import { act } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createQueryRoot as createRoot } from "../../lib/query/query-root.test-support";
@@ -13,13 +12,6 @@ vi.mock("@rakazo/ui-web", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@rakazo/ui-web")>()),
   toast: { success: vi.fn(), error: vi.fn() },
 }));
-vi.mock("@lingui/react/macro", () => {
-  const t = (parts: TemplateStringsArray, ...values: unknown[]) => String.raw(parts, ...values);
-  return {
-    useLingui: () => ({ t }),
-    Trans: ({ children }: { children?: ReactNode }) => children,
-  };
-});
 
 const client = vi.hoisted(() => ({}));
 vi.mock("../../lib/query/rpc", () => ({

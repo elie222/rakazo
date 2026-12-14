@@ -5,6 +5,7 @@ export const TH_MESSAGES: Record<string, string> = {
   "Revoke Local Computer Access": "ยกเลิกการเข้าถึงคอมพิวเตอร์ในเครื่อง",
   "Change Rakazo Server…": "เปลี่ยนเซิร์ฟเวอร์ Rakazo…",
   "Switch Server": "สลับเซิร์ฟเวอร์",
+  "Open Server in New Window": "เปิดเซิร์ฟเวอร์ในหน้าต่างใหม่",
   "Add Server…": "เพิ่มเซิร์ฟเวอร์…",
   "Hide {name}": "ซ่อน {name}",
   "Hide Others": "ซ่อนอื่น ๆ",
@@ -67,12 +68,14 @@ export const TH_MESSAGES: Record<string, string> = {
   "Could not reach the update server.": "เข้าถึงเซิร์ฟเวอร์อัปเดตไม่สำเร็จ",
   "Allow local computer access?": "อนุญาตให้เข้าถึงคอมพิวเตอร์ในเครื่องไหม",
   "Allow bots to use this computer?": "อนุญาตให้บอทใช้คอมพิวเตอร์เครื่องนี้ไหม",
+  "Let a bot browse through this computer?": "อนุญาตให้บอทท่องเว็บผ่านคอมพิวเตอร์เครื่องนี้ไหม",
+  "Approved sites": "เว็บไซต์ที่อนุญาต",
   Cancel: "ยกเลิก",
   Allow: "อนุญาต",
   "Bots on {host} can run commands, read and change files, and launch apps with your account’s permissions. You can revoke access in Settings.":
     "บอทบน {host} สามารถรันคำสั่ง อ่านและแก้ไขไฟล์ และเปิดแอปด้วยสิทธิ์ของบัญชีคุณ คุณสามารถยกเลิกการเข้าถึงได้ในการตั้งค่า",
-  "Bots on this local instance can run commands, read and change files, and launch apps with your account’s permissions. You can revoke access from the app menu.":
-    "บอทในอินสแตนซ์ในเครื่องนี้สามารถรันคำสั่ง อ่านและแก้ไขไฟล์ และเปิดแอปด้วยสิทธิ์ของบัญชีคุณ คุณสามารถยกเลิกการเข้าถึงได้จากเมนูแอป",
+  "Bots on this local instance can run commands, read and change files, and launch apps with your account’s permissions. You can turn it off in Settings.":
+    "บอทในอินสแตนซ์ในเครื่องนี้สามารถรันคำสั่ง อ่านและแก้ไขไฟล์ และเปิดแอปด้วยสิทธิ์ของบัญชีคุณ คุณสามารถปิดได้ในการตั้งค่า",
   "Local computer access requires an app-managed local instance.":
     "การเข้าถึงคอมพิวเตอร์ในเครื่องต้องมีอินสแตนซ์ในเครื่องที่แอปจัดการ",
   "Local server is unavailable": "เซิร์ฟเวอร์ในเครื่องไม่พร้อมใช้งาน",
@@ -174,6 +177,8 @@ export const TH_MESSAGES: Record<string, string> = {
     "บริการของ Rakazo ไม่เริ่มทำงาน ดูผลลัพธ์ด้านล่างแล้วลองอีกครั้ง",
   "The stack started but the web app did not answer. Retry, and check the output below.":
     "สแตกเริ่มทำงานแต่เว็บแอปไม่ตอบกลับ ลองอีกครั้งและดูผลลัพธ์ด้านล่าง",
+  "Check that the desktop stack’s .env file is readable and no larger than 4 MiB, then retry.":
+    "ตรวจสอบว่าไฟล์ .env ของสแตกในเครื่องสำหรับแอปเดสก์ท็อปอ่านได้และมีขนาดไม่เกิน 4 MiB แล้วลองอีกครั้ง",
   "Could not prepare the local stack. Retry.": "เตรียมสแตกในเครื่องไม่สำเร็จ ลองอีกครั้ง",
   "Could not stop the local stack. Check that Docker is running, then try again.":
     "หยุดสแตกในเครื่องไม่สำเร็จ ตรวจสอบว่า Docker ทำงานอยู่แล้วลองอีกครั้ง",

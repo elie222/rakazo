@@ -6,6 +6,7 @@ import type {
 } from "@rakazo/contracts";
 import {
   AGENT_IMPORT_ASK_ACTION_ID,
+  ARTIFACT_NAME_MAX_LENGTH,
   ATTACHMENT_COUNT_CEILING,
   ATTACHMENT_MAX_BYTES,
   attachmentSizeLabel,
@@ -290,9 +291,9 @@ function blockHistoryText(block: MessageBlock): string {
   if (block.kind === "bot_message_received") return `[from ${block.fromBotName}] ${block.text}`;
   if (block.kind === "bot_message_sent") return `[to ${block.toBotName}] ${block.text}`;
   if (block.kind === "channel_message") return `[from ${block.fromLabel}] ${block.text}`;
-  if (block.kind === "handoff") {
-    return `[handoff ${block.fromBotId} -> ${block.toBotId}] ${block.text}`;
-  }
+  // The speaker label names who handed off and the text names who takes over. A marker here
+  // would sit in the sender's own past replies, where it learns to write one.
+  if (block.kind === "handoff") return block.text;
   // Without the answer a later turn sees the question as still open and asks it again.
   if (block.kind === "ask") {
     // A question card keeps its draft in the detail, and a later turn still needs
@@ -553,7 +554,8 @@ export function attachmentStoredName(name: string, mimeType: string): string {
   if (name.toLowerCase().endsWith(extension)) return name;
   const dot = name.lastIndexOf(".");
   const stem = dot > 0 ? name.slice(0, dot) : name;
-  return `${stem}${extension}`;
+  const maxStem = Math.max(1, ARTIFACT_NAME_MAX_LENGTH - extension.length);
+  return `${sliceWellFormed(stem, maxStem)}${extension}`;
 }
 
 /** Where a run copies an attached file in the bot's workspace; history tools report the same path. */

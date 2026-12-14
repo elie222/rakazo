@@ -16,7 +16,8 @@ On mobile, tap the bot's name at the top of its chat to open its profile, then t
 ## Take control
 
 Choose **Take control** to use the screen yourself, for example to sign in to a site. The header
-shows **You have control** until you choose **Release control** (**Release** on mobile).
+shows **You have control** until you choose **Release control** (**Release** on mobile). You can
+copy and paste text to and from the remote desktop directly in the built-in viewer.
 
 When the bot hits something only you can do, such as a CAPTCHA or a code texted to your phone, it
 asks you to take over. The header shows **Needs you**. Do the step, then choose **I’m done**, or

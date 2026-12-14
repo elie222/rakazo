@@ -16,7 +16,7 @@ export function decodeArtifactBase64(contentBase64: string): Uint8Array {
 export async function uploadArtifactFile(
   target: ArtifactTarget,
   file: Blob,
-  meta: { name: string; mimeType: string; clientNonce: string },
+  meta: { name: string; mimeType: string; clientNonce: string; expectedThreadId?: string },
   spaceId: string | null,
 ): Promise<{ id: string }> {
   const { name, ...rest } = meta;

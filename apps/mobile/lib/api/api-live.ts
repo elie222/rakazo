@@ -1,5 +1,10 @@
-import type { IncomingBotCall, PageAskEvent } from "@rakazo/contracts";
-import { IncomingBotCallSchema, PageAskEventSchema, SpaceChangeKind } from "@rakazo/contracts";
+import type { IncomingBotCall, PageAskEvent, PageSourceTick } from "@rakazo/contracts";
+import {
+  IncomingBotCallSchema,
+  PageAskEventSchema,
+  PageSourceTickSchema,
+  SpaceChangeKind,
+} from "@rakazo/contracts";
 import {
   cancelResponseBody,
   displayIdentityEvent,
@@ -123,6 +128,50 @@ export async function askPage(
     (json) => PageAskEventSchema.safeParse(json).data ?? null,
   );
   return answer;
+}
+/**
+ * The server's signals for one live source of a page, as this viewer: a content-free tick at the
+ * interval the page declares, and heartbeats between. Ends when the stream does; a refusal throws.
+ */
+export async function* pageSourceTicks(
+  page: { id: string; version: number },
+  sourceId: string,
+  signal: AbortSignal,
+): AsyncGenerator<PageSourceTick> {
+  const context = await captureApiRequestContext();
+  const queue: PageSourceTick[] = [];
+  let wake: (() => void) | undefined;
+  let ended = false;
+  let failure: unknown;
+  void subscribeRpcEvents<PageSourceTick>(
+    "pages/followSource",
+    { pageId: page.id, version: page.version, sourceId },
+    (tick) => {
+      queue.push(tick);
+      wake?.();
+    },
+    signal,
+    context,
+    undefined,
+    (json) => PageSourceTickSchema.safeParse(json).data ?? null,
+  )
+    .catch((error: unknown) => {
+      failure = error;
+    })
+    .finally(() => {
+      ended = true;
+      wake?.();
+    });
+  for (;;) {
+    const tick = queue.shift();
+    if (tick) yield tick;
+    else if (ended) break;
+    else
+      await new Promise<void>((resolve) => {
+        wake = resolve;
+      });
+  }
+  if (failure !== undefined) throw failure;
 }
 // Heartbeats prove liveness only; forwarding one would advance the caller's cursor.
 const threadEventFrame = (json: ThreadEvent) =>

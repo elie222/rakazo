@@ -9,9 +9,15 @@ import {
 } from "@rakazo/adapter-kit";
 import type { ComputerUpdate } from "@rakazo/contracts";
 import { ComputerUpdateSchema } from "@rakazo/contracts";
-import { computerUsingRuns, QUEUE_HOLDING_RUN_STATUSES } from "@rakazo/core";
+import {
+  computerUsingRuns,
+  PARKED_CONTROL,
+  parkedControlWhere,
+  QUEUE_HOLDING_RUN_STATUSES,
+  RELEASED_CONTROL,
+} from "@rakazo/core";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
-import { draftRecordingsOfLeaseInTransaction, spaceTakesWork } from "@rakazo/db";
+import { draftRecordingsOfLeaseInTransaction, runsOnComputer, spaceTakesWork } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { announceUnsavedHome, scheduleComputerSleep } from "./computer-idle.js";
 import {
@@ -21,7 +27,11 @@ import {
   replaceComputer,
 } from "./computer-lifecycle.js";
 import { sandboxKindCapabilities } from "./sandbox/sandbox-kind-capabilities.js";
-import { endTeachingWithLease, revokeScreenControl } from "./screens/computer-control.js";
+import {
+  endTeachingWithLease,
+  revokeOnResume,
+  revokeScreenControl,
+} from "./screens/computer-control.js";
 
 type Deps = Parameters<typeof replaceComputer>[0];
 type QueueDeps = Pick<Deps, "prisma" | "jobs"> &
@@ -81,16 +91,19 @@ export function computerUpdateView(row: {
   botId: string;
   status: string;
   stage: string;
-  computer: { scope: string; bots: { id: string; name: string }[] };
+  computer: {
+    scope: string;
+    bots: { id: string; name: string }[];
+    memberBot?: { id: string; name: string } | null;
+  };
 }): ComputerUpdate {
+  const bots = row.computer.memberBot ? [row.computer.memberBot] : row.computer.bots;
   return ComputerUpdateSchema.parse({
     canReleaseReservation: false,
     action: row.action,
     id: row.id,
-    botId: row.computer.bots.some((bot) => bot.id === row.botId)
-      ? row.botId
-      : (row.computer.bots[0]?.id ?? row.botId),
-    name: row.computer.bots.find((bot) => bot.id === row.botId)?.name ?? "",
+    botId: bots.some((bot) => bot.id === row.botId) ? row.botId : (bots[0]?.id ?? row.botId),
+    name: bots.find((bot) => bot.id === row.botId)?.name ?? "",
     mode: row.computer.scope === "team" ? "team" : "dedicated",
     status: row.status,
     stage: row.stage,
@@ -136,7 +149,9 @@ export async function queueComputerUpdate(
     }
     const idleTakeover = computer.controlHolder === "user" && computer.controlBotId === botId;
     // Holder "none" plus a lease means a provider revoke failed and control may remain.
-    if (computer.controlLeaseId && !idleTakeover) throw busy("screen_control", observed);
+    const retained = action === "recover" && revokeOnResume(computer);
+    if (computer.controlLeaseId && !idleTakeover && !retained)
+      throw busy("screen_control", observed);
 
     let handback: IdleTakeoverHandback | null = null;
     if (idleTakeover) {
@@ -148,7 +163,7 @@ export async function queueComputerUpdate(
           controlLeaseId: computer.controlLeaseId,
         },
         data: computer.controlLeaseId
-          ? { controlHolder: "none" }
+          ? PARKED_CONTROL
           : {
               controlHolder: "none",
               controlLeaseExpiresAt: null,
@@ -170,6 +185,18 @@ export async function queueComputerUpdate(
     }
 
     const revokeLeaseId = handback?.leaseId ?? null;
+    // A member's computer is no bot's link: its own runs on the bot are what keep it busy.
+    const memberBusy =
+      computer.scope === "member" &&
+      (await tx.run.findFirst({
+        where: {
+          AND: [runsOnComputer(computer)],
+          status: { in: [...QUEUE_HOLDING_RUN_STATUSES] },
+          ...computerUsingRuns(),
+        },
+        select: { id: true },
+      }));
+    if (memberBusy) throw busy("maintenance_claim_refused", observed);
     const update = await tx.computerUpdate.create({
       data: {
         computerId,
@@ -187,12 +214,16 @@ export async function queueComputerUpdate(
         maintenanceId: null,
         state: { notIn: ["booting", "suspending"] },
         controlHolder: { not: "user" },
-        controlLeaseId: revokeLeaseId,
+        controlLeaseId: retained ? computer.controlLeaseId : revokeLeaseId,
         executionLeases: { none: { expiresAt: { gt: new Date() } } },
-        bots: {
-          some: { id: botId, archivedAt: null },
-          none: botBusyForComputerRepair(true),
-        },
+        ...(computer.scope === "member"
+          ? { memberBot: { id: botId, archivedAt: null, computerSwitching: false } }
+          : {
+              bots: {
+                some: { id: botId, archivedAt: null },
+                none: botBusyForComputerRepair(true),
+              },
+            }),
       },
       data: { maintenanceId: update.id },
     });
@@ -204,7 +235,12 @@ export async function queueComputerUpdate(
     const row = await tx.computerUpdate.findUniqueOrThrow({
       where: { id: update.id },
       include: {
-        computer: { include: { bots: { where: { id: botId }, select: { id: true, name: true } } } },
+        computer: {
+          include: {
+            bots: { where: { id: botId }, select: { id: true, name: true } },
+            memberBot: { select: { id: true, name: true } },
+          },
+        },
       },
     });
     return { row, handback };
@@ -300,12 +336,7 @@ export async function queueComputerUpdate(
         // Control is already free in that case; discarding the update would report busy.
         OR: [{ controlLeaseId: prepared.handback.leaseId }, { controlLeaseId: null }],
       },
-      data: {
-        controlLeaseId: null,
-        controlUserId: null,
-        controlLeaseExpiresAt: null,
-        controlBotId: null,
-      },
+      data: RELEASED_CONTROL,
     });
     if (released.count !== 1) {
       if (prepared.row.status === "revoked") {
@@ -368,8 +399,7 @@ async function undoQueuedMaintenance(
         where: {
           id: computerId,
           maintenanceId: updateId,
-          controlHolder: "none",
-          controlLeaseId: handback.leaseId,
+          ...parkedControlWhere({ leaseId: handback.leaseId }),
         },
         data: {
           maintenanceId: null,
@@ -440,11 +470,7 @@ async function releaseConfirmedHandback(
       },
       data: {
         maintenanceId: null,
-        controlHolder: "none",
-        controlLeaseId: null,
-        controlUserId: null,
-        controlLeaseExpiresAt: null,
-        controlBotId: null,
+        ...RELEASED_CONTROL,
       },
     });
     return cleared.count === 1;
@@ -490,8 +516,7 @@ async function clearRevokedTakeover(
   const where = {
     id: computerId,
     maintenanceId: updateId,
-    controlHolder: "none",
-    controlBotId: botId,
+    ...parkedControlWhere({ botId }),
   };
   const held = await tx.computer.findFirst({
     where,
@@ -501,11 +526,7 @@ async function clearRevokedTakeover(
     where,
     data: {
       maintenanceId: null,
-      controlHolder: "none",
-      controlLeaseId: null,
-      controlUserId: null,
-      controlLeaseExpiresAt: null,
-      controlBotId: null,
+      ...RELEASED_CONTROL,
     },
   });
   if (cleared.count === 1) {
@@ -779,9 +800,7 @@ async function reconcile(
           where: {
             id: update.computerId,
             maintenanceId: update.id,
-            controlHolder: "none",
-            controlBotId: update.botId,
-            controlLeaseId: { not: null },
+            ...parkedControlWhere({ botId: update.botId, leaseId: { not: null } }),
           },
           data: { maintenanceId: null, controlHolder: "user" },
         });

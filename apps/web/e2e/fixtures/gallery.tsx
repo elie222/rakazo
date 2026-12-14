@@ -12,7 +12,8 @@ import type { ResolvedAppearance } from "../../src/lib/preferences/ui-appearance
 import { applyResolvedAppearance } from "../../src/lib/preferences/ui-appearance";
 import { queryClient } from "../../src/lib/query/query";
 import "../../src/styles.css";
-import { productCards } from "./product-fixtures";
+import { emailDraftAsk, postDraftAsk } from "./draft-fixtures";
+import { productCards, restockChat } from "./product-fixtures";
 import { BOT, FixtureTranscript } from "./thread-fixture";
 
 // Every chat surface over fake data, so consistency can be checked without a backend.
@@ -218,35 +219,16 @@ const batchedAppAction: Scenario = {
     ]),
   ],
 };
+const postDraft: Scenario = {
+  id: "post-draft",
+  label: "Post draft",
+  messages: [bot([postDraftAsk], { runId: "post-run" })],
+};
 const approvals: Scenario = {
   id: "approvals",
   label: "Approvals",
   messages: [
-    bot(
-      [
-        {
-          kind: "ask",
-          text: "Gmail",
-          approvalEffectId: "draft-effect",
-          status: "pending",
-          actions: [
-            { id: "allow", label: "Send" },
-            { id: "deny", label: "Discard" },
-          ],
-          outgoingDraft: {
-            source: "Gmail",
-            keys: { to: "recipient_email", subject: "subject", body: "body" },
-            values: {
-              kind: "email",
-              to: "sam@example.test",
-              subject: "Friday handoff",
-              body: "Hi Sam,\n\nThe report is ready for review. Could you take a look before Friday?\n\nThanks!",
-            },
-          },
-        },
-      ],
-      { runId: "draft-run" },
-    ),
+    bot([emailDraftAsk], { runId: "draft-run" }),
     // A tool's server asking mid-call; its text is the server's, so markdown stays literal.
     bot([
       {
@@ -845,11 +827,13 @@ const textStyles: Scenario = {
   ],
 };
 
+const restock: Scenario = { id: "restock", label: "Restock", messages: restockChat(user, bot) };
 const SCENARIOS: Scenario[] = [
   conversation,
   textStyles,
   questions,
   approvals,
+  postDraft,
   batchedAppAction,
   secrets,
   working,
@@ -858,6 +842,7 @@ const SCENARIOS: Scenario[] = [
   feedback,
   rich,
   calls,
+  restock,
 ];
 
 const IMAGE_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="480" height="320"><rect width="480" height="320" fill="#d4d4d4"/><circle cx="160" cy="150" r="70" fill="#a3a3a3"/><rect x="250" y="90" width="150" height="120" rx="12" fill="#737373"/></svg>`;

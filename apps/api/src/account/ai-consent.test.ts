@@ -106,8 +106,26 @@ describe("consent grants", () => {
     const status = await aiConsentStatus(deps, actor, { uses: ["model"] });
 
     expect(status.recipients).toEqual([
-      expect.objectContaining({ name: "OpenAI-compatible", allowed: false }),
+      expect.objectContaining({ name: "Custom AI server", allowed: false }),
     ]);
+  });
+
+  it("omits deployment defaults for a BYOK user with no connected model", async () => {
+    const { deps, actor } = setup();
+    deps.env.agentRuntime = "pi";
+    deps.env.deploymentModelConfigured = true;
+    deps.env.defaultProvider = "openai-compatible";
+    deps.env.defaultModel = "default-model";
+    deps.billing = {
+      modelCreditsEnabled: true,
+      modelFundingAccess: vi
+        .fn()
+        .mockResolvedValue({ creditsAvailable: false, creditPurchasesEnabled: true }),
+    } as unknown as RouterDeps["billing"];
+
+    const status = await aiConsentStatus(deps, actor, { uses: ["model"] });
+
+    expect(status.recipients).toEqual([]);
   });
 
   it("includes reachable helper models and cloud services for a targeted send", async () => {
@@ -251,6 +269,26 @@ describe("consent grants", () => {
         }),
       }),
     );
+  });
+  it("discloses the service a bot's picture edits go to, which no chat purpose names", async () => {
+    const { deps, actor } = setup();
+    deps.env.agentRuntime = "pi";
+    vi.mocked(deps.prisma.userModelCredential.findMany).mockResolvedValue([
+      {
+        id: "image-credential",
+        provider: "openai",
+        label: "fixture",
+        secretId: "image-secret",
+        createdAt: new Date(0),
+        updatedAt: new Date(0),
+      },
+    ] as never);
+
+    const status = await aiConsentStatus(deps, actor, { uses: ["model"] });
+
+    expect(status.recipients).toEqual([
+      expect.objectContaining({ name: "OpenAI", use: "model", allowed: false, optional: true }),
+    ]);
   });
   it("includes every purpose's selected models in the provider-sharing disclosure until each is allowed", async () => {
     const { deps, actor } = setup();

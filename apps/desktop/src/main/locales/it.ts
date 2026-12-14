@@ -6,6 +6,7 @@ export const IT_MESSAGES: Record<string, string> = {
   "Revoke Local Computer Access": "Revoca accesso al computer locale",
   "Change Rakazo Server…": "Cambia server Rakazo…",
   "Switch Server": "Cambia server",
+  "Open Server in New Window": "Apri server in una nuova finestra",
   "Add Server…": "Aggiungi server…",
   "Hide {name}": "Nascondi {name}",
   "Hide Others": "Nascondi altre",
@@ -77,12 +78,15 @@ export const IT_MESSAGES: Record<string, string> = {
   // Computer access
   "Allow local computer access?": "Consentire l'accesso al computer locale?",
   "Allow bots to use this computer?": "Consentire ai bot di usare questo computer?",
+  "Let a bot browse through this computer?":
+    "Consentire a un bot di navigare sul web tramite questo computer?",
+  "Approved sites": "Siti autorizzati",
   Cancel: "Annulla",
   Allow: "Consenti",
   "Bots on {host} can run commands, read and change files, and launch apps with your account’s permissions. You can revoke access in Settings.":
     "I bot su {host} possono eseguire comandi, leggere e modificare file e avviare app con i permessi del tuo account. Puoi revocare l'accesso nelle Impostazioni.",
-  "Bots on this local instance can run commands, read and change files, and launch apps with your account’s permissions. You can revoke access from the app menu.":
-    "I bot su questa istanza locale possono eseguire comandi, leggere e modificare file e avviare app con i permessi del tuo account. Puoi revocare l'accesso dal menu dell'app.",
+  "Bots on this local instance can run commands, read and change files, and launch apps with your account’s permissions. You can turn it off in Settings.":
+    "I bot su questa istanza locale possono eseguire comandi, leggere e modificare file e avviare app con i permessi del tuo account. Puoi disattivarlo nelle Impostazioni.",
   "Local computer access requires an app-managed local instance.":
     "L'accesso al computer locale richiede un'istanza locale gestita dall'app.",
   "Local server is unavailable": "Il server locale non è disponibile",
@@ -200,6 +204,8 @@ export const IT_MESSAGES: Record<string, string> = {
     "I servizi di Rakazo non si sono avviati. Controlla l'output qui sotto e riprova.",
   "The stack started but the web app did not answer. Retry, and check the output below.":
     "Lo stack è stato avviato ma l'app web non ha risposto. Riprova e controlla l'output qui sotto.",
+  "Check that the desktop stack’s .env file is readable and no larger than 4 MiB, then retry.":
+    "Verifica che il file .env dello stack locale dell’app desktop sia leggibile e non superi i 4 MiB, poi riprova.",
   "Could not prepare the local stack. Retry.": "Impossibile preparare lo stack locale. Riprova.",
   "Could not stop the local stack. Check that Docker is running, then try again.":
     "Impossibile arrestare lo stack locale. Verifica che Docker sia in esecuzione e riprova.",

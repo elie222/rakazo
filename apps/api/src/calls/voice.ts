@@ -24,7 +24,7 @@ import {
   MIN_VOICE_API_KEY_LENGTH,
   SettingsScopeSchema,
 } from "@rakazo/contracts";
-import { ClientError, speakable, toUtterances } from "@rakazo/core";
+import { ClientError, isTimeoutError, speakable, toUtterances } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import {
   deleteUnreferencedCredentialSecret,
@@ -39,8 +39,10 @@ import {
   remainingSpeechAllowance,
   runAsSystemInTransaction,
   runAsTenant,
+  safeIsSpaceOwner,
   saveVoicePreference,
   selectVoicePreference,
+  visibleBotWhere,
   voicePreferenceTarget,
   withTransactionRetry,
 } from "@rakazo/db";
@@ -338,8 +340,7 @@ export async function withVoiceConnection<T>(
 /** A provider outage or a request it left unanswered past its deadline, as one error to wait out. */
 function voiceOutage(error: unknown): VoiceProviderUnavailableError | undefined {
   if (error instanceof VoiceProviderUnavailableError) return error;
-  if (error instanceof Error && error.name === "TimeoutError")
-    return new VoiceProviderUnavailableError(undefined, { cause: error });
+  if (isTimeoutError(error)) return new VoiceProviderUnavailableError(undefined, { cause: error });
   return undefined;
 }
 
@@ -407,8 +408,9 @@ export async function resolveVoiceTarget(
   let botVoiceId: string | null = null;
   if (input.botId) {
     if (input.botId.includes("\u0000")) throw new IsolationError();
+    const visible = visibleBotWhere(actor.userId, await safeIsSpaceOwner(deps.prisma, actor));
     const bot = await deps.prisma.bot.findFirst({
-      where: { id: input.botId, spaceId: actor.spaceId },
+      where: { id: input.botId, spaceId: actor.spaceId, AND: [visible] },
       select: { voiceId: true },
     });
     if (!bot) throw new IsolationError();

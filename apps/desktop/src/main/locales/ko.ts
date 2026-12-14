@@ -5,6 +5,7 @@ export const KO_MESSAGES: Record<string, string> = {
   "Revoke Local Computer Access": "로컬 컴퓨터 접근 취소",
   "Change Rakazo Server…": "Rakazo 서버 변경…",
   "Switch Server": "서버 전환",
+  "Open Server in New Window": "새 창에서 서버 열기",
   "Add Server…": "서버 추가…",
   "Hide {name}": "{name} 가리기",
   "Hide Others": "기타 가리기",
@@ -71,12 +72,14 @@ export const KO_MESSAGES: Record<string, string> = {
   "Could not reach the update server.": "업데이트 서버에 연결할 수 없습니다.",
   "Allow local computer access?": "로컬 컴퓨터 접근을 허용할까요?",
   "Allow bots to use this computer?": "봇이 이 컴퓨터를 사용하도록 허용할까요?",
+  "Let a bot browse through this computer?": "봇이 이 컴퓨터를 통해 웹을 탐색하도록 허용할까요?",
+  "Approved sites": "승인된 사이트",
   Cancel: "취소",
   Allow: "허용",
   "Bots on {host} can run commands, read and change files, and launch apps with your account’s permissions. You can revoke access in Settings.":
     "{host}의 봇이 계정 권한으로 명령을 실행하고, 파일을 읽고 변경하고, 앱을 실행할 수 있습니다. 설정에서 접근을 취소할 수 있습니다.",
-  "Bots on this local instance can run commands, read and change files, and launch apps with your account’s permissions. You can revoke access from the app menu.":
-    "이 로컬 인스턴스의 봇이 계정 권한으로 명령을 실행하고, 파일을 읽고 변경하고, 앱을 실행할 수 있습니다. 앱 메뉴에서 접근을 취소할 수 있습니다.",
+  "Bots on this local instance can run commands, read and change files, and launch apps with your account’s permissions. You can turn it off in Settings.":
+    "이 로컬 인스턴스의 봇이 계정 권한으로 명령을 실행하고, 파일을 읽고 변경하고, 앱을 실행할 수 있습니다. 설정에서 끌 수 있습니다.",
   "Local computer access requires an app-managed local instance.":
     "로컬 컴퓨터 접근에는 앱에서 관리하는 로컬 인스턴스가 필요합니다.",
   "Local server is unavailable": "로컬 서버를 사용할 수 없습니다",
@@ -183,6 +186,8 @@ export const KO_MESSAGES: Record<string, string> = {
     "Rakazo 서비스가 시작되지 않았습니다. 아래 출력을 확인한 후 다시 시도하세요.",
   "The stack started but the web app did not answer. Retry, and check the output below.":
     "스택은 시작되었지만 웹 앱이 응답하지 않았습니다. 다시 시도하고 아래 출력을 확인하세요.",
+  "Check that the desktop stack’s .env file is readable and no larger than 4 MiB, then retry.":
+    "데스크톱 앱의 로컬 스택에서 .env 파일을 읽을 수 있고 파일 크기가 4 MiB 이하인지 확인한 후 다시 시도하세요.",
   "Could not prepare the local stack. Retry.": "로컬 스택을 준비할 수 없습니다. 다시 시도하세요.",
   "Could not stop the local stack. Check that Docker is running, then try again.":
     "로컬 스택을 중지할 수 없습니다. Docker가 실행 중인지 확인한 후 다시 시도하세요.",

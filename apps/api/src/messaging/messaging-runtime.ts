@@ -7,8 +7,13 @@ import type {
   SandboxProvider,
   SecretStore,
 } from "@rakazo/adapter-kit";
+import { createAdapterContext } from "@rakazo/adapter-kit";
 import type { MessagingDelivery, MessagingInstallations, TeamChat } from "@rakazo/adapters";
-import { applyMessagingOutboundStatus, createMessagingTeamChatHistory } from "@rakazo/adapters";
+import {
+  applyMessagingOutboundStatus,
+  createMessagingTeamChatHistory,
+  messagingAddresses,
+} from "@rakazo/adapters";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import { provisionMessagingIdentity, runAsSystem } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
@@ -58,6 +63,35 @@ export async function workspaceChannelBot(
   });
   // Moved meanwhile by a bot change: answer as wherever it went.
   return moved.count ? event.installationBotId : workspaceChannelBot(prisma, event);
+}
+
+/** Status view of the mounted messaging surface passed into the RPC router. */
+export function messagingRouterStatus(
+  messaging: MessagingSurface | undefined,
+  openSignup: boolean,
+  channelBotId?: string,
+) {
+  return {
+    enabled: Boolean(messaging),
+    get providers() {
+      return messaging?.platforms().map((platform) => platform.provider) ?? [];
+    },
+    resolveProviders: messaging?.resolvePlatforms
+      ? async () => (await messaging.resolvePlatforms!()).map((platform) => platform.provider)
+      : undefined,
+    get addresses() {
+      return messagingAddresses(messaging?.platforms() ?? []);
+    },
+    resolveAddresses: messaging?.resolveAddresses?.bind(messaging),
+    openSignup,
+    ...(channelBotId && {
+      channelBot: {
+        botId: channelBotId,
+        carries: (provider: string) =>
+          prefersTeamChatSurface({ provider, isDirect: false }, channelBotId),
+      },
+    }),
+  };
 }
 
 export async function startMessagingRuntime({
@@ -135,6 +169,19 @@ export async function startMessagingRuntime({
         jobs,
         fetchThreadHistory: createMessagingTeamChatHistory(messaging),
         storeAttachment: stores.teamChat,
+        transcribe: inboundDeps.transcribe,
+        readAttachmentBytes: async ({ spaceId, userId, botId, artifactId, signal }) => {
+          const row = await prisma.artifact.findFirst({
+            where: { id: artifactId, spaceId, botId },
+            select: { storageKey: true },
+          });
+          return row
+            ? artifacts.get(row.storageKey, {
+                ...createAdapterContext({ spaceId, userId }, botId, `artifact-get:${artifactId}`),
+                ...(signal ? { signal } : {}),
+              })
+            : null;
+        },
         providerId: "slack",
         botId,
         workspaceId: installation?.workspaceId,

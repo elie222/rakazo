@@ -1,6 +1,7 @@
 import type { AgentContextStrategy } from "@rakazo/adapter-kit";
 import {
   MODEL_CONTEXT_TOO_SMALL_ERROR,
+  MODEL_REQUIRED_CONTEXT_ERROR,
   shortenedTextLength,
   textBoundary,
   truncatePlainText,
@@ -33,8 +34,8 @@ export interface ContextBudget {
   outputReserve: number;
   systemPrompt: string;
   tools: unknown;
-  /** Additional instructions, snapshots, retrieved passages or task state outside messages. */
-  extraContext?: string;
+  /** Additional context the runtime sends outside the selected messages. */
+  extraContext?: string | ContextMessage;
   /** Adapter-specific image planning estimate. Images without one count their serialized bytes. */
   imageTokens?: number | ((image: object) => number | undefined);
 }
@@ -55,25 +56,34 @@ export interface ContextSelectionOptions {
    */
   earlier?: { before: number; tokens: number; anchor?: (message: ContextMessage) => boolean };
   cacheWarmth?: "likely-warm" | "likely-cold" | "unknown";
+  /** Cost of the synthetic user opener if the selected transcript starts with an assistant. */
+  leadingUserTokens?: number;
   /** Keep tool protocol intact while shortening oversized result bodies. */
   truncateToolResults?: boolean;
   /** Servers that asked to keep tool results whole. Those results are never cut. */
   verbatimMcpServers?: VerbatimMcpServers;
 }
+const CONTEXT_OVERFLOW_ERRORS = {
+  instructions_and_tools: MODEL_CONTEXT_TOO_SMALL_ERROR,
+  protected_turn: MODEL_REQUIRED_CONTEXT_ERROR,
+  whole_tool_result: VERBATIM_TOOL_RESULT_TOO_LARGE_ERROR,
+};
+
+type ContextOverflowReason = keyof typeof CONTEXT_OVERFLOW_ERRORS;
+interface ContextOverflow {
+  reason: ContextOverflowReason;
+  contextWindow: number;
+  outputReserve: number;
+  fixedTokens: number;
+  protectedTokens: number;
+  protectedToolStepTokens: number;
+  protectedToolResults: number;
+  protectedHistoryResults: number;
+}
+
 export class ContextBudgetError extends Error {
-  constructor(
-    public readonly estimatedTokens: number,
-    public readonly availableTokens: number,
-    /** Instructions and tools alone fill the window, so no conversation can fit. */
-    modelTooSmall = false,
-    message?: string,
-  ) {
-    super(
-      message ??
-        (modelTooSmall
-          ? MODEL_CONTEXT_TOO_SMALL_ERROR
-          : "Required context exceeds the model context budget"),
-    );
+  constructor(public readonly budget: ContextOverflow) {
+    super(CONTEXT_OVERFLOW_ERRORS[budget.reason]);
     this.name = "ContextBudgetError";
   }
 }
@@ -661,12 +671,35 @@ export function selectContext<T extends ContextMessage>(
     groups
       .filter((group) => messages[group.indexes[0]!]!.role === "system")
       .reduce((total, group) => total + group.tokens, 0);
+  const overflowError = (reason: ContextOverflowReason, protectedGroups: Iterable<Group>) => {
+    let protectedTokens = 0;
+    let protectedToolStepTokens = 0;
+    let protectedToolResults = 0;
+    let protectedHistoryResults = 0;
+    for (const group of protectedGroups) {
+      if (messages[group.indexes[0]!]!.role === "system") continue;
+      protectedTokens += group.tokens;
+      const results = group.indexes.filter((index) => messages[index]!.role === "toolResult");
+      if (results.length) protectedToolStepTokens += group.tokens;
+      protectedToolResults += results.length;
+      protectedHistoryResults += results.filter((index) => {
+        const name = messages[index]!.toolName;
+        return name === "read_history" || name === "search_history";
+      }).length;
+    }
+    return new ContextBudgetError({
+      reason,
+      contextWindow: options.budget.contextWindow,
+      outputReserve: options.budget.outputReserve,
+      fixedTokens: requiredFixed,
+      protectedTokens,
+      protectedToolStepTokens,
+      protectedToolResults,
+      protectedHistoryResults,
+    });
+  };
   if (requiredFixed > options.budget.contextWindow - options.budget.outputReserve) {
-    throw new ContextBudgetError(
-      requiredFixed,
-      options.budget.contextWindow - options.budget.outputReserve,
-      true,
-    );
+    throw overflowError("instructions_and_tools", []);
   }
   // A result followed by any assistant message has been read, with or without a later tool call.
   const latestAssistant = messages.findLastIndex((message) => message.role === "assistant");
@@ -768,19 +801,10 @@ export function selectContext<T extends ContextMessage>(
       if (keptVerbatimWhole) {
         // Throws the generic error when shortening the kept results would not make it fit either.
         selectContext(messages, { ...options, verbatimMcpServers: undefined });
-        throw new ContextBudgetError(
-          used + fixed,
-          options.budget.contextWindow - options.budget.outputReserve,
-          false,
-          VERBATIM_TOOL_RESULT_TOO_LARGE_ERROR,
-        );
+        throw overflowError("whole_tool_result", selected);
       }
     }
-    throw new ContextBudgetError(
-      used + fixed,
-      options.budget.contextWindow - options.budget.outputReserve,
-      available <= 0,
-    );
+    throw overflowError(available <= 0 ? "instructions_and_tools" : "protected_turn", selected);
   }
   const keepPrefix =
     options.strategy === "current" ||
@@ -838,6 +862,19 @@ export function selectContext<T extends ContextMessage>(
         break;
       }
     }
+  }
+  const opening = options.leadingUserTokens ?? 0;
+  // Drop optional leading replies before asking the caller to reserve space for a synthetic
+  // opener. If protected content still needs that opener, the caller can budget for it.
+  for (const group of groups) {
+    if (used + opening <= available) break;
+    if (!selected.has(group)) continue;
+    const index = group.indexes[0]!;
+    const role = messages[index]!.role;
+    if (role === "system") continue;
+    if (role === "user" || protectedGroupIndexes.has(index)) break;
+    selected.delete(group);
+    used -= group.tokens;
   }
   const selectedIndexes = new Set([...selected].flatMap((group) => group.indexes));
   return {

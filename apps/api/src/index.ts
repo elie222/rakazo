@@ -21,7 +21,13 @@ const stopStallWatch = watchEventLoopStalls("api.event_loop_stalled");
 
 try {
   const env = loadEnv();
-  const { app, stop, handleUpgrade, handleInboundUpgrade } = await createApp({ ...env, logger });
+  const { app, stop, handleUpgrade, handleInboundUpgrade, warmPluginMarketplace } = await createApp(
+    {
+      ...env,
+      logger,
+    },
+  );
+  void bestEffort("warm plugin marketplace", warmPluginMarketplace());
   const server = serve({ fetch: app.fetch, port: env.port, hostname: env.apiHost }, () => {
     logger.info("api listening", { "http.host": env.apiHost, "http.port": env.port });
   });

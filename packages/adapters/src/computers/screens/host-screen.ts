@@ -1,7 +1,7 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import { z } from "zod";
 
-export const HOST_SCREEN_MAX_ACTIONS = 24;
+const HOST_SCREEN_MAX_ACTIONS = 24;
 /** Tree text the model reads per window; the driver walks at most this many elements. */
 export const HOST_SCREEN_MAX_TREE_CHARS = 40_000;
 export const HOST_SCREEN_MAX_ELEMENTS = 400;
@@ -12,7 +12,7 @@ const app = z.string().trim().min(1).max(200);
 const element = z.number().int().min(0).max(100_000);
 const coordinate = z.number().finite().min(0).max(20_000);
 
-export const hostScreenAction = z.discriminatedUnion("kind", [
+const hostScreenAction = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("click"),
     element: element.optional(),
@@ -47,6 +47,48 @@ export const hostScreenAction = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("wait"), ms: z.number().int().min(0).max(5_000) }),
 ]);
 export type HostScreenAction = z.infer<typeof hostScreenAction>;
+
+// Keep the wire format readable so desktops can reply to older servers with an error.
+export function screenTargetError(actions: readonly HostScreenAction[]): string | undefined {
+  for (const [index, action] of actions.entries()) {
+    if (action.kind !== "click" && action.kind !== "scroll") continue;
+    if (action.element !== undefined || (action.x !== undefined && action.y !== undefined))
+      continue;
+    if (action.kind === "click") return `actions.${index}: click needs an element or both x and y.`;
+    if (action.x !== undefined || action.y !== undefined)
+      return `actions.${index}: scroll needs both x and y when targeting a point.`;
+  }
+}
+
+export function windowsScreenActionError(actions: readonly HostScreenAction[]): string | undefined {
+  for (const [index, action] of actions.entries()) {
+    // The Windows driver passes these strings as process arguments.
+    if (
+      (action.kind === "key" && action.key.includes("\0")) ||
+      (action.kind === "set" && action.value.includes("\0")) ||
+      (action.kind === "menu" && action.path.some((label) => label.includes("\0")))
+    )
+      return `actions.${index}: On Windows, remove NUL characters from the action.`;
+    switch (action.kind) {
+      case "click":
+        if (action.element === undefined)
+          return `actions.${index}: On Windows, click an element number; clicking a point would move the user's pointer.`;
+        if (action.double || action.button === "right")
+          return `actions.${index}: On Windows, double and right clicks would move the user's pointer. Click the element, or use set or menu instead.`;
+        break;
+      case "type":
+        return `actions.${index}: On Windows, type would take over the user's keyboard. Use set with the field's whole new text instead.`;
+      case "key":
+        if (action.element !== undefined)
+          return `actions.${index}: On Windows, keys go to whichever element has focus. Leave out element, or use set or click instead.`;
+        break;
+      case "scroll":
+        if (action.element === undefined && (action.x !== undefined || action.y !== undefined))
+          return `actions.${index}: On Windows, scroll an element number; scrolling at a point would move the user's pointer.`;
+        break;
+    }
+  }
+}
 
 export const hostScreenMethods = {
   screenObserve: { app, query: z.string().trim().min(1).max(200).optional() },

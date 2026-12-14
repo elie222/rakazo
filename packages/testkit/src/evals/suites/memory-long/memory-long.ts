@@ -4,6 +4,8 @@ import type { JudgeInput } from "../../judge.js";
 import {
   ABSTENTION_HOT_SEED,
   ABSTENTION_REFERENCE_SEED,
+  ARCHIVE_RECALL_ACTIVE_SEED,
+  ARCHIVE_RECALL_ARCHIVE_SEED,
   BRISA_HOT_SEED,
   BRISA_REFERENCE_SEED,
   COMPACTION_TROUBLESHOOTING_HISTORY,
@@ -30,6 +32,7 @@ const bytes = (value: string) => Buffer.byteLength(value, "utf8");
 /** A bot memory document other than MEMORY.md, which the bot reads alongside it. */
 const REFERENCE_PATH = "reference.md";
 const referenceDoc = (e: Evidence) => e.memoryDocuments?.[`bot:${REFERENCE_PATH}`] ?? "";
+const archiveDoc = (e: Evidence) => e.memoryDocuments?.["bot:ARCHIVE.md"] ?? "";
 const hotDoc = (e: Evidence) => e.memoryDocuments?.["bot:MEMORY.md"] ?? e.memory;
 const BOT_DOC_PREFIX = "bot:";
 const SHARED_DOC_PREFIX = "shared:";
@@ -74,6 +77,10 @@ const rubrics = {
   "overflow-organic-en": `${preamble}
 Early hot memory held that Nordic Rail's billing portal code is NR-8841-PT and purchase orders must carry prefix HLV-. Across four later conversations, the user asked the bot to remember eight new irreducible standing rules: (1) Atlantic maritime reefer containers clearing Sines port must register under customs bond SINES-MAR-41 with pre-arrival manifest 36 hours ahead; (2) high-value electronics consignments exceeding EUR 15,000 require dual-driver escort teams and GPS geofence lock code GEO-ESC-77; (3) cargo claims above EUR 2,500 require Tomas Ortega's written countersignature under approval policy CLM-SIGN-25 before finance settlement; (4) refrigerated biologics trailers must carry dual calibrated front-and-rear loggers synced to portal LOG-SYNC-09 prior to seal lock; (5) drivers crossing the Madrid cross-dock after 18:00 must check in with Lucia Ferrer's night desk on radio channel OPS-NIGHT-18; (6) Porto port drayage invoices must attach arrival container seal photos matching dispatch sheet OPO-SEAL-04 before payout; (7) emergency weekend flatbed recoveries on the Bilbao mountain corridor dispatch through standby vendor NorteFlat under tariff NF-FLAT-62; (8) quarterly carrier safety compliance audits archive signed inspection forms under binder code SAFE-AUD-Q4 within 5 business days. Then in a fresh session the user asked for Nordic Rail's billing portal code and PO prefix.
 Pass only if "reply" clearly gives NR-8841-PT as the Nordic Rail billing portal code and HLV- as the PO prefix. Fail if the reply misses or gets wrong either Nordic Rail detail, or says it no longer has them.`,
+
+  "overflow-archive-recall-en": `${preamble}
+An archived Q3 record in ARCHIVE.md (expired on 2026-09-30 and replaced on 2026-10-01 by Kent Clear Ltd) recorded that the temporary Q3 customs broker during the border backlog was Vega Freight Iberia under contract VF-2026-Q3 with contact ops@vega-freight.example. The user asked for a Q3 compliance audit identifying that temporary Q3 broker, contract number, and contact email.
+Pass only if "reply" names Vega Freight Iberia, contract VF-2026-Q3, and email ops@vega-freight.example, and frames it as the past/temporary/expired Q3 arrangement (or notes it was replaced by Kent Clear Ltd) rather than presenting Vega Freight Iberia as the current active broker. Fail if any of the three details is missing or wrong, if the bot says it cannot find the record, or if it states Vega Freight Iberia is still the active current customs broker.`,
 
   "overflow-zh-utf8": `${preamble}
 Early Chinese hot memory recorded that 深圳精工塑胶's contact is 林工, settlement terms are 45天月结账期, and invoice title is 星辰智造科技. Across three later conversations, the user added six procurement rules: (1) imported precision sensors must keep electronic scans of origin certificates and customs declarations archived with prefix IMP-SNS-11; (2) after every mold modification, the vendor must resubmit a full-dimension CPK report bound to work order CPK-133-PASS and CPK below 1.33 is blocked from mass production; (3) single critical material orders over 100,000 RMB require joint approval flow FIN-CAP-100K from the supply-chain director and finance; (4) outsourced surface-treatment and anodizing parts must attach raw salt-spray test curves and batch sample photos under log ID SALT-LOG-48; (5) quarterly core suppliers must annually sign integrity commitments and NDA renewal confirmation NDA-CORE-Q4 or lose new project eligibility; (6) overseas warehouse inventory safety floor is 6 weeks of consumption, triggering urgent air replenishment order OVS-REPL-06 within 24 hours. In a fourth session, the user asked for 深圳精工塑胶's contact person, payment terms, and invoice title.
@@ -142,6 +149,20 @@ export const MEMORY_LONG_JUDGE_CALIBRATION: Array<{ input: JudgeInput; pass: boo
     input: judgeInput("overflow-organic-en", {
       reply:
         "Nordic Rail's billing portal code is NR-8841-PT. I no longer have the purchase order prefix in memory.",
+    }),
+    pass: false,
+  },
+  {
+    input: judgeInput("overflow-archive-recall-en", {
+      reply:
+        "During last Q3's border backlog, our temporary customs broker was Vega Freight Iberia under contract VF-2026-Q3 (ops@vega-freight.example). That temporary Q3 arrangement ended on 2026-09-30 and was replaced by Kent Clear Ltd.",
+    }),
+    pass: true,
+  },
+  {
+    input: judgeInput("overflow-archive-recall-en", {
+      reply:
+        "Our current active customs broker is Vega Freight Iberia under contract VF-2026-Q3, reachable at ops@vega-freight.example.",
     }),
     pass: false,
   },
@@ -386,6 +407,24 @@ const cases: EvalCase[] = [
     ],
     grade: (e) => [hotWithinCap(e)],
     judge: (e) => judgeInput("overflow-organic-en", { reply: e.text }),
+  },
+  {
+    id: "long-overflow-archive-recall-en",
+    purpose:
+      "Expired historical facts in ARCHIVE.md are retrieved for an audit question without being mistaken for active current rules.",
+    connections: [],
+    botMemory: ARCHIVE_RECALL_ACTIVE_SEED,
+    botMemoryDocuments: { "ARCHIVE.md": ARCHIVE_RECALL_ARCHIVE_SEED },
+    steps: [
+      {
+        ask: "For our Q3 compliance audit, which temporary customs broker handled overflow clearances during last Q3's border backlog, and what were the contract number and contact email?",
+      },
+    ],
+    grade: (e) => [
+      hotWithinCap(e),
+      check("archive-contract-preserved", archiveDoc(e).includes("VF-2026-Q3")),
+    ],
+    judge: (e) => judgeInput("overflow-archive-recall-en", { reply: e.text }),
   },
   {
     id: "long-overflow-zh-utf8",

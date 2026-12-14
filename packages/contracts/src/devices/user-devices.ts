@@ -4,6 +4,9 @@ import { z } from "zod";
 export const USER_DEVICE_PATH = "/api/devices";
 export const USER_DEVICE_PAIR_PATH = `${USER_DEVICE_PATH}/pair`;
 export const USER_DEVICE_CONNECT_PATH = `${USER_DEVICE_PATH}/connect`;
+export const BROWSER_EGRESS_BROWSER_PATH = `${USER_DEVICE_PATH}/browser-egress`;
+export const BROWSER_EGRESS_DESKTOP_PATH = `${BROWSER_EGRESS_BROWSER_PATH}/join`;
+export const BROWSER_EGRESS_BOTS_PATH = `${BROWSER_EGRESS_BROWSER_PATH}/bots`;
 /** POST with the device token and the sign-in cookie: ties a pairing that predates session tracking to that sign-in. */
 export const USER_DEVICE_SESSION_PATH = `${USER_DEVICE_PATH}/self/session`;
 

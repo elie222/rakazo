@@ -15,7 +15,7 @@ import {
   DEFAULT_COMPATIBLE_TTS_MODEL,
   OPENAI_COMPATIBLE_PROVIDER_ID,
 } from "@rakazo/contracts";
-import { deadlineSignal, redactSecrets } from "@rakazo/core";
+import { deadlineSignal, isAbortError, isTimeoutError, redactSecrets } from "@rakazo/core";
 import {
   assertAllowedOpenAiCompatibleUrl,
   assertHttpsForKeyedOpenAiCompatibleUrl,
@@ -641,7 +641,7 @@ function mediaType(res: Response): string {
 }
 
 function isNetworkError(error: Error): boolean {
-  return error.name === "TypeError" || error.name === "AbortError" || error.name === "TimeoutError";
+  return error.name === "TypeError" || isAbortError(error) || isTimeoutError(error);
 }
 
 export const openAiCompatibleVoice: VoiceProviderDefinition = {

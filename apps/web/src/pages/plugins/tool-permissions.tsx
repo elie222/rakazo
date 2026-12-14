@@ -102,10 +102,10 @@ export function ToolPermissions({
     <section data-testid="connection-tools" className="group/tool-permissions space-y-2">
       {!compact ? (
         <>
-          <SectionHeading variant="label" className="px-2">
+          <SectionHeading variant="label">
             <Trans>Tool permissions</Trans>
           </SectionHeading>
-          <p className="hidden px-2 text-body-sm text-muted-foreground group-has-[[aria-expanded=true]]/tool-permissions:block">
+          <p className="hidden text-body-sm text-muted-foreground group-has-[[aria-expanded=true]]/tool-permissions:block">
             <Trans>Other approval rules still apply.</Trans>
           </p>
         </>

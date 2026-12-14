@@ -34,7 +34,6 @@ vi.mock("../api/session", () => ({
 vi.mock("../notifications/live-notifications", () => ({
   resumeLiveNotifications: vi.fn(async () => undefined),
 }));
-vi.mock("expo-secure-store", () => ({ setItemAsync: vi.fn() }));
 vi.mock("../i18n/ui-direction", () => ({ applyMobileUiDirection: vi.fn() }));
 vi.mock("../appearance/appearance", () => ({ mobileTokens: () => ({}) }));
 vi.mock("../native/native", () => ({

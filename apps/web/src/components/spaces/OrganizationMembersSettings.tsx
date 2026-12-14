@@ -15,11 +15,12 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
   Input,
+  SectionHeading,
   toast,
 } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
-import { MoreHorizontal } from "lucide-react";
-import { useState } from "react";
+import { MoreHorizontal, X } from "lucide-react";
+import { useId, useState } from "react";
 import { useQueryUserId, useSave } from "../../lib/query/query";
 import { errorText } from "../../lib/query/user-error";
 import type { Organization } from "../../lib/spaces/organizations";
@@ -84,8 +85,23 @@ export function OrganizationMembersSettings({
     onSaved: () => setRemoving(null),
   });
 
+  const [domain, setDomain] = useState("");
+  const domainsHeading = useId();
+  const domains = useSave({
+    save: (ask: { add: string } | { remove: string }, rpc) =>
+      "add" in ask
+        ? rpc.organizations.members.addAllowedDomain({ organizationId, domain: ask.add })
+        : rpc.organizations.members.removeAllowedDomain({ organizationId, domain: ask.remove }),
+    stale,
+    failed: t`Could not update allowed domains`,
+    onSaved: (_saved, ask) => {
+      if ("add" in ask) setDomain("");
+    },
+  });
+
   const members: OrganizationMembers | undefined = query.data;
   const canManage = members?.canManage === true;
+  const allowedDomains = members?.allowedDomains ?? [];
   const removingName = removing ? accountDisplay(removing, removing.email).label : "";
 
   return (
@@ -210,6 +226,66 @@ export function OrganizationMembersSettings({
         <p role="alert" className="text-body-sm text-destructive">
           {errorText(change.error)}
         </p>
+      ) : null}
+      {allowedDomains && (canManage || allowedDomains.length > 0) ? (
+        <section className="space-y-2.5" aria-labelledby={domainsHeading}>
+          <SectionHeading variant="heading" id={domainsHeading}>
+            <Trans>Allowed domains</Trans>
+          </SectionHeading>
+          {canManage ? (
+            <form
+              className="flex gap-2"
+              onSubmit={(event) => {
+                event.preventDefault();
+                const added = domain.trim();
+                if (added) domains.run({ add: added });
+              }}
+            >
+              <Input
+                size="lg"
+                aria-label={t`Allowed domain`}
+                placeholder="example.com"
+                autoComplete="off"
+                autoCapitalize="none"
+                spellCheck={false}
+                value={domain}
+                disabled={domains.pending}
+                onChange={(event) => setDomain(event.target.value)}
+              />
+              <Button type="submit" size="lg" disabled={domains.pending || !domain.trim()}>
+                <Trans>Add</Trans>
+              </Button>
+            </form>
+          ) : null}
+          {allowedDomains.length > 0 ? (
+            <>
+              <SettingsGroup as="ul">
+                {allowedDomains.map((allowed) => (
+                  <li key={allowed} className="flex min-h-11 items-center gap-2 ps-4 pe-2">
+                    <span className="min-w-0 flex-1 break-all text-body text-foreground">
+                      {allowed}
+                    </span>
+                    {canManage ? (
+                      <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        className="text-muted-foreground"
+                        aria-label={t`Remove ${allowed}`}
+                        disabled={domains.pending}
+                        onClick={() => domains.run({ remove: allowed })}
+                      >
+                        <X />
+                      </Button>
+                    ) : null}
+                  </li>
+                ))}
+              </SettingsGroup>
+              <p className="text-body-sm text-muted-foreground">
+                <Trans>Only email addresses on these domains can join.</Trans>
+              </p>
+            </>
+          ) : null}
+        </section>
       ) : null}
       {removing ? (
         <ConfirmDialog

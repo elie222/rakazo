@@ -1,6 +1,6 @@
 import type { MessageAuthor, MessageBlock, ReplyQuote, ToolHistory } from "@rakazo/contracts";
-import { ReplyQuotesSchema } from "@rakazo/contracts";
-import { splitToolHistory } from "@rakazo/core";
+import { CHAT_MOVED_ERROR_CODE, ReplyQuotesSchema } from "@rakazo/contracts";
+import { ClientError, splitToolHistory } from "@rakazo/core";
 import type { PrismaClient } from "../database/client.js";
 import { Prisma } from "../database/client.js";
 import { readJsonColumn } from "../database/json-column.js";
@@ -9,6 +9,26 @@ import {
   withTransactionRetry,
 } from "../database/transaction-retry.js";
 import { markThreadReadForAuthor, markThreadUnreadForMembers } from "./thread-reads.js";
+
+/** Find a newer message that supersedes a failed reply. Saved peer updates carry no work. */
+export function findNewerReplyInput(
+  tx: Pick<Prisma.TransactionClient, "message">,
+  { threadId, afterSeq }: { threadId: string; afterSeq: number },
+) {
+  return tx.message.findFirst({
+    where: {
+      threadId,
+      role: "user",
+      seq: { gt: afterSeq },
+      NOT: {
+        runId: null,
+        authorUserId: null,
+        blocks: { array_contains: [{ kind: "bot_message_received" }] },
+      },
+    },
+    select: { id: true },
+  });
+}
 
 /** The passages a stored reply quotes, for showing it; none when the column is empty or unreadable. */
 export function storedReplyQuotes(message: { id: string; replyQuotes?: unknown }): ReplyQuote[] {
@@ -406,24 +426,49 @@ export async function createThreadMessageInTransaction(
   // Kept calls never stay in the blocks clients read; they go in their own encrypted column.
   const split = splitToolHistory(input.blocks);
   const toolHistory = input.toolHistory ?? split.toolHistory;
-  return tx.message.create({
-    data: {
-      threadId: input.threadId,
-      seq: thread.nextMessageSeq - 1,
-      role: input.role,
-      blocks: split.blocks as Prisma.InputJsonValue,
-      ...(toolHistory ? { toolHistory: JSON.stringify(toolHistory) } : {}),
-      botId: input.botId,
-      authorUserId: input.authorUserId,
-      replyToMessageId: input.replyToMessageId,
-      replyQuote: input.replyQuote,
-      ...(input.replyQuotes ? { replyQuotes: input.replyQuotes } : {}),
-      runId: input.runId,
-      clientNonce: input.clientNonce,
-      nativeCalendarSessionId: input.nativeCalendarSessionId,
-      nativeCalendarDeviceDigest: input.nativeCalendarDeviceDigest,
-    },
-  });
+  return tx.message
+    .create({
+      data: {
+        threadId: input.threadId,
+        seq: thread.nextMessageSeq - 1,
+        role: input.role,
+        blocks: split.blocks as Prisma.InputJsonValue,
+        ...(toolHistory ? { toolHistory: JSON.stringify(toolHistory) } : {}),
+        botId: input.botId,
+        authorUserId: input.authorUserId,
+        replyToMessageId: input.replyToMessageId,
+        replyQuote: input.replyQuote,
+        ...(input.replyQuotes ? { replyQuotes: input.replyQuotes } : {}),
+        runId: input.runId,
+        clientNonce: input.clientNonce,
+        nativeCalendarSessionId: input.nativeCalendarSessionId,
+        nativeCalendarDeviceDigest: input.nativeCalendarDeviceDigest,
+      },
+    })
+    .catch((error: unknown) => {
+      // Row security takes no person's message into a bot's shared chat once the bot gives each
+      // member a private chat: the bot switched after this send found its chat.
+      if (input.role === "user" && databaseErrorCode(error) === "42501") throw new ChatMovedError();
+      throw error;
+    });
+}
+
+/**
+ * A send or upload aimed at a chat the client no longer should show: the bot switched between
+ * one shared chat and private chats after the chat was loaded.
+ */
+export class ChatMovedError extends ClientError {
+  constructor() {
+    super("CONFLICT", "This chat changed. Open it again to send.", CHAT_MOVED_ERROR_CODE);
+  }
+}
+
+function databaseErrorCode(error: unknown): unknown {
+  const fields = error as {
+    cause?: { originalCode?: unknown };
+    meta?: { driverAdapterError?: { cause?: { originalCode?: unknown } } };
+  } | null;
+  return fields?.meta?.driverAdapterError?.cause?.originalCode ?? fields?.cause?.originalCode;
 }
 
 /** One lookup for every author on a page. A deleted account has no author. */

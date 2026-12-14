@@ -1,5 +1,5 @@
 import type { ProductItem } from "@rakazo/contracts";
-import { ProductsBlock } from "@rakazo/contracts";
+import { isRoutineWatchHttpsUrl, ProductsBlock } from "@rakazo/contracts";
 import { cloudAgentHttpsUrl } from "../integrations/cloud-agent.js";
 import { stripDirectionalControls } from "./text-safety.js";
 
@@ -15,8 +15,8 @@ export const flatProductText = (value: string | undefined) =>
   undefined;
 
 /**
- * A products block as plain lines (title, price, store, link, order link), one per item, for
- * text-only readers.
+ * A products block as plain lines (title, variant, price, stock, store, link, order link), one per
+ * item, for text-only readers, so a sold-out item never reads as one to buy.
  */
 export function productTextLines(block: unknown, { links = true } = {}): string[] {
   const parsed = ProductsBlock.safeParse(block);
@@ -24,12 +24,15 @@ export function productTextLines(block: unknown, { links = true } = {}): string[
   return parsed.data.items.flatMap((item) => {
     const title = flatProductText(item.title);
     if (!title) return [];
-    const price = flatProductText(item.price);
+    const variant = flatProductText(item.variant);
+    const details = [flatProductText(item.price), item.inStock === false ? "out of stock" : ""]
+      .filter(Boolean)
+      .join(", ");
     const store = flatProductText(item.store);
     const href = links ? flatProductText(item.href) : undefined;
     const order = links ? flatProductText(item.orderHref) : undefined;
     return [
-      `${title}${price ? `: ${price}` : ""}${store ? ` (${store})` : ""}${href ? ` (${href})` : ""}${order ? ` (order: ${order})` : ""}`,
+      `${title}${variant ? ` (${variant})` : ""}${details ? `: ${details}` : ""}${store ? ` (${store})` : ""}${href ? ` (${href})` : ""}${order ? ` (order: ${order})` : ""}`,
     ];
   });
 }
@@ -49,16 +52,45 @@ export const productPhotos = (item: Pick<ProductItem, "images">) =>
 
 /**
  * The item a member's composer offers to buy: its one-line title and price and the exact link the
- * card opens, or nothing for an item already ordered or without such a link. Each client words the
+ * card opens, or nothing for an item already ordered, sold out, or without such a link. Each client words the
  * request in its language; the bot still asks before anything is paid.
  */
 export function productBuyTarget(
-  item: Pick<ProductItem, "title" | "price" | "href" | "orderHref">,
+  item: Pick<ProductItem, "title" | "price" | "href" | "orderHref" | "inStock">,
 ): { title: string; price?: string; url: string } | undefined {
   const url = productLinkHref(item.href);
   const title = flatProductText(item.title);
-  if (item.orderHref || !url || !title) return undefined;
+  if (item.orderHref || item.inStock === false || !url || !title) return undefined;
   const price = flatProductText(item.price);
   // A stored link can hold spaces and line breaks the browser drops when it opens it.
   return { title, url: new URL(url).href, ...(price ? { price } : {}) };
+}
+
+/** The longest address a watch takes; see RoutineWatch.url. */
+const WATCH_URL_MAX = 2_000;
+
+/**
+ * The address a restock watch may check for an item, by the watch's own rule, with the fragment
+ * dropped first since a server never sees it.
+ */
+export function restockWatchUrl(href: string | undefined): string | undefined {
+  if (!href || href.length > WATCH_URL_MAX || !URL.canParse(href)) return undefined;
+  const url = new URL(href);
+  url.hash = "";
+  return isRoutineWatchHttpsUrl(url.href) && url.href.length <= WATCH_URL_MAX
+    ? url.href
+    : undefined;
+}
+
+/**
+ * How a card shows an item's stock: sold out, whether to add an out-of-stock badge (only when the
+ * bot gave none), and the address a restock watch would check.
+ */
+export function productRestockCard(item: Pick<ProductItem, "inStock" | "badge" | "href">) {
+  const soldOut = item.inStock === false;
+  return {
+    soldOut,
+    outOfStockBadge: soldOut && !item.badge,
+    watchUrl: soldOut ? restockWatchUrl(item.href) : undefined,
+  };
 }

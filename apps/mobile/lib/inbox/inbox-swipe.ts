@@ -11,7 +11,7 @@ export const INBOX_ROW_ACTIONS = {
   archive: { label: msg`Archive`, systemImage: "eye.slash" },
   pin: { label: msg`Pin`, systemImage: "pin" },
   unpin: { label: msg`Unpin`, systemImage: "pin.slash" },
-  delete: { label: msg`Delete…`, systemImage: "trash" },
+  delete: { label: msg`Delete`, systemImage: "trash" },
 } as const satisfies Record<InboxRowAction, { label: MessageDescriptor; systemImage: string }>;
 
 /** The snooze choices in a chat's menu; translated where shown. */

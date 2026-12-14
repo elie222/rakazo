@@ -8,12 +8,6 @@ vi.mock("expo-localization", () => ({
   getCalendars: vi.fn(() => []),
 }));
 
-vi.mock("expo-secure-store", () => ({
-  getItemAsync: vi.fn(),
-  setItemAsync: vi.fn(),
-  deleteItemAsync: vi.fn(),
-}));
-
 vi.mock("./ui-direction", () => ({
   applyMobileUiDirection: vi.fn(),
 }));

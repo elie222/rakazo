@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { i18n } from "@lingui/core";
 import { deferred, flush } from "@rakazo/core/test-async";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ComponentProps, ReactNode } from "react";
@@ -17,7 +18,6 @@ const api = vi.hoisted(() => ({
 }));
 vi.mock("../../lib/copy-text", () => ({ useCopyText: () => [false, api.copy] }));
 const rpcClient = vi.hoisted(() => ({ artifacts: api, bootstrap: vi.fn() }));
-const uiLocale = vi.hoisted(() => ({ current: "en" }));
 vi.mock("../../lib/query/rpc", () => ({
   rpc: rpcClient,
   rpcForSpace: () => rpcClient,
@@ -32,14 +32,6 @@ vi.mock("../../lib/pages/artifact-open", () => ({
   downloadArtifactBytes: vi.fn(),
 }));
 vi.mock("../../lib/locale/relative-time", () => ({ formatRelativeTime: () => "just now" }));
-vi.mock("@lingui/react/macro", () => {
-  const t = (parts: TemplateStringsArray, ...values: unknown[]) =>
-    parts.reduce((text, part, index) => text + part + (values[index] ?? ""), "");
-  return {
-    useLingui: () => ({ t, i18n: { locale: uiLocale.current } }),
-    Trans: ({ children }: { children: ReactNode }) => children,
-  };
-});
 vi.mock("@rakazo/chat-ui/web", () => ({
   ChatMarkdown: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
 }));
@@ -103,6 +95,11 @@ vi.mock("@rakazo/ui-web", () => {
         ))}
       </select>
     ),
+    SectionHeading: ({
+      as: Tag = "h3",
+      variant: _variant,
+      ...props
+    }: ComponentProps<"h3"> & { as?: "h2" | "h3" | "h4"; variant?: string }) => <Tag {...props} />,
     Select: Container,
     SelectContent: Container,
     SelectGroup: Container,
@@ -145,7 +142,7 @@ function typeSearch(container: HTMLElement, value: string) {
 
 let queryClient: QueryClient;
 beforeEach(() => {
-  uiLocale.current = "en";
+  i18n.loadAndActivate({ locale: "en", messages: {} });
   queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 });
 
@@ -371,14 +368,14 @@ it.each([
       // English and Hebrew keep their Sunday week start; French and German include last Monday.
       expect(page.container.textContent).toContain("Sunday report");
       expect(page.container.textContent).not.toContain("Monday report");
-      uiLocale.current = locale;
+      i18n.loadAndActivate({ locale, messages: {} });
       await page.rerender();
       expect(page.container.textContent).toContain("Monday report");
-      uiLocale.current = "he";
+      i18n.loadAndActivate({ locale: "he", messages: {} });
       await page.rerender();
       expect(page.container.textContent).not.toContain("Monday report");
       expect(page.container.textContent).toContain("Sunday report");
-      uiLocale.current = locale;
+      i18n.loadAndActivate({ locale, messages: {} });
       await page.rerender();
       expect(page.container.textContent).toContain("Monday report");
 

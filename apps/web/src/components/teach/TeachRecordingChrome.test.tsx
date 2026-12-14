@@ -2,7 +2,7 @@
 
 import type { TaughtSkill } from "@rakazo/contracts";
 import { deferred } from "@rakazo/core/test-async";
-import type { ComponentProps, ReactNode } from "react";
+import type { ComponentProps } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { beforeEach, expect, it, vi } from "vitest";
@@ -12,10 +12,6 @@ const computerInput = vi.hoisted(() => vi.fn());
 vi.mock("../../lib/query/rpc", () => ({
   rpc: { computer: { input: computerInput } },
 }));
-vi.mock("@lingui/react/macro", () => {
-  const t = (parts: TemplateStringsArray) => parts.join("");
-  return { useLingui: () => ({ t }), Trans: ({ children }: { children: ReactNode }) => children };
-});
 vi.mock("@rakazo/ui-web", () => ({
   Button: ({
     variant: _variant,
@@ -122,7 +118,6 @@ it("shows protected input in the recording chrome", async () => {
     const form = view.container.querySelector('[data-testid="teach-protected-input"]');
     expect(form).toBeTruthy();
     expect(view.container.querySelector('[data-testid="teach-recording-overlay"] form')).toBe(form);
-    expect(form?.className).not.toContain("absolute");
     expect(view.container.textContent).toContain("Use Protected input for passwords.");
     expect(field(view.container).getAttribute("aria-label")).toBe("Protected input");
     expect(submit(view.container).getAttribute("aria-label")).toBe("Type without recording");

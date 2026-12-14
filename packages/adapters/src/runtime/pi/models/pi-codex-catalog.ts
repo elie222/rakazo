@@ -2,8 +2,9 @@ import type { OAuthCredential } from "@earendil-works/pi-ai";
 import type { SecretStore } from "@rakazo/adapter-kit";
 import type { ThinkingLevel } from "@rakazo/contracts";
 import { ThinkingLevelSchema } from "@rakazo/contracts";
-import { readResponseWithin } from "@rakazo/core";
+import { isTimeoutError, readResponseWithin } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
+import { readModelCredential } from "../../../models/model-credential-read.js";
 import type { StoredModelSecret } from "../../../models/model-secret.js";
 import { parseModelSecret } from "../../../models/model-secret.js";
 import { listAvailablePiCatalog } from "./pi-catalog-availability.js";
@@ -20,7 +21,7 @@ import { CHATGPT_OAUTH_PROVIDER, oauthCredentialAccountId } from "./pi-oauth.js"
  * backend for a newer compatibility view.
  */
 export const CODEX_MODELS_ENDPOINT = "https://chatgpt.com/backend-api/codex/models";
-const CODEX_CLIENT_VERSION = "0.169.1";
+const CODEX_CLIENT_VERSION = "0.177.1";
 
 const CODEX_CATALOG_TIMEOUT_MS = 12_000;
 const CODEX_CATALOG_HARD_DEADLINE_MS = CODEX_CATALOG_TIMEOUT_MS + 10_000;
@@ -104,8 +105,7 @@ export async function fetchCodexCatalog(
       signal: AbortSignal.timeout(CODEX_CATALOG_TIMEOUT_MS),
     });
   } catch (error) {
-    const name = error instanceof Error ? error.name : "";
-    return { status: "error", reason: name === "TimeoutError" ? "timeout" : "transport" };
+    return { status: "error", reason: isTimeoutError(error) ? "timeout" : "transport" };
   }
   if (!response.ok) {
     await response.body?.cancel().catch(() => undefined);
@@ -391,7 +391,9 @@ export async function codexLiveCatalogsForSpace(
   for (const secret of secrets) {
     let credential: OAuthCredential | undefined;
     try {
-      const parsed = parseModelSecret(await secretStore.load(secret.ciphertext, secret.id));
+      const parsed = parseModelSecret(
+        await readModelCredential(secretStore, secret.ciphertext, secret.id, "catalog"),
+      );
       credential =
         parsed.kind === "oauth" && !parsed.reconnectRequired ? parsed.credential : undefined;
     } catch {

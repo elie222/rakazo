@@ -1,12 +1,14 @@
 import type { JobPublisher } from "@rakazo/adapter-kit";
 import type { ConnectorRegistry } from "@rakazo/adapters";
-import { wakeRun } from "@rakazo/adapters";
+import { isMcpPresetConnected, wakeRun } from "@rakazo/adapters";
 import type { Actor, ConnectionCatalogItem, MessageBlock } from "@rakazo/contracts";
 import {
   APP_CONNECTION_FOLLOW_UP_NONCE_PREFIX,
   appConnectCard,
   connectedAppBlock,
+  MCP_PRESET_CONNECTOR_ID,
   matchAppCatalog,
+  mcpPresetForBlock,
 } from "@rakazo/core";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
@@ -250,10 +252,10 @@ export async function dismissFocus(
   deps: OnboardingDeps,
   actor: Actor,
   botId: string,
-): Promise<void> {
+): Promise<boolean> {
   const { bot, thread } = await requireBotThread(deps, actor, botId);
   const target = { spaceId: actor.spaceId, botId: bot.id, threadId: thread.id };
-  await answerPendingChoice(deps, target, (block) =>
+  return answerPendingChoice(deps, target, (block) =>
     block.kind === "choice" && !block.answerId
       ? { ...block, answerId: FOCUS_DISMISSED_ANSWER_ID }
       : block,
@@ -265,7 +267,7 @@ export async function chooseFocus(
   actor: Actor,
   botId: string,
   optionId: string,
-): Promise<void> {
+): Promise<boolean> {
   const option = FOCUS_OPTIONS.find((entry) => entry.id === optionId);
   if (!option) throw new IsolationError();
   const { bot, thread } = await requireBotThread(deps, actor, botId);
@@ -274,7 +276,7 @@ export async function chooseFocus(
   const claimed = await answerPendingChoice(deps, target, (block) =>
     block.kind === "choice" ? { ...block, answerId: option.id } : block,
   );
-  if (!claimed) return;
+  if (!claimed) return false;
 
   // Keep the name and title the user chose when creating the bot; the focus
   // step only suggests apps, it must not rename the bot.
@@ -297,7 +299,7 @@ export async function chooseFocus(
   });
   if (!cards.length) {
     await post(deps, target, [{ kind: "text", text: "What would you like to work on first?" }]);
-    return;
+    return true;
   }
   const cardNames = cards
     .map((card) => (card.kind === "app_connect" ? card.name : ""))
@@ -316,6 +318,7 @@ export async function chooseFocus(
       text: `Hit those ${cards.length === 1 ? "one" : cards.length === 2 ? "two" : "three"} and I’ll start pulling the picture.`,
     },
   ]);
+  return true;
 }
 
 export async function markAppConnected(
@@ -341,36 +344,48 @@ export async function markAppConnected(
     thread = { ...ownThread, id: target.threadId };
     chatBotIds = target.memberBotIds;
   }
-  const providerAdapter = deps.connectors.managed(connectorId);
-  if (!providerAdapter) return;
-  const catalog = await providerAdapter.catalog(
-    {
-      operationId: "onboarding.appConnected",
-      traceId: "onboarding.appConnected",
-      spaceId: actor.spaceId,
-      userId: actor.userId,
-      botId,
-      signal: AbortSignal.timeout(15_000),
-    },
-    provider,
-  );
-  const entry = matchAppCatalog(
-    catalog.filter((item) => item.connectorId === connectorId),
-    provider,
-  );
-  const shared = organizationConnectionId
-    ? await deps.prisma.connection.findFirst({
-        where: {
-          ...organizationItemIn(actor),
-          id: organizationConnectionId,
-          connectorId,
-          provider: { equals: entry?.slug ?? provider, mode: "insensitive" },
-          status: "connected",
-        },
-        select: { id: true },
-      })
-    : null;
-  if (organizationConnectionId ? !shared : !entry?.connected) return;
+  let connectedSlug = provider;
+  let connectedName = provider;
+  let shared: { id: string } | null = null;
+  if (connectorId === MCP_PRESET_CONNECTOR_ID) {
+    const preset = mcpPresetForBlock({ connectorId, provider });
+    if (!preset || !(await isMcpPresetConnected(deps.prisma, actor, preset))) return;
+    connectedSlug = preset.id;
+    connectedName = preset.name;
+  } else {
+    const providerAdapter = deps.connectors.managed(connectorId);
+    if (!providerAdapter) return;
+    const catalog = await providerAdapter.catalog(
+      {
+        operationId: "onboarding.appConnected",
+        traceId: "onboarding.appConnected",
+        spaceId: actor.spaceId,
+        userId: actor.userId,
+        botId,
+        signal: AbortSignal.timeout(15_000),
+      },
+      provider,
+    );
+    const entry = matchAppCatalog(
+      catalog.filter((item) => item.connectorId === connectorId),
+      provider,
+    );
+    shared = organizationConnectionId
+      ? await deps.prisma.connection.findFirst({
+          where: {
+            ...organizationItemIn(actor),
+            id: organizationConnectionId,
+            connectorId,
+            provider: { equals: entry?.slug ?? provider, mode: "insensitive" },
+            status: "connected",
+          },
+          select: { id: true },
+        })
+      : null;
+    if (organizationConnectionId ? !shared : !entry?.connected) return;
+    connectedSlug = entry?.slug ?? provider;
+    connectedName = entry?.name ?? provider;
+  }
   const committed = await deps.prisma.$transaction(async (tx) => {
     // Two authorizations may finish together on an onboarding message with multiple cards.
     await tx.$executeRaw`SELECT id FROM threads WHERE id = ${thread.id} FOR UPDATE`;
@@ -430,7 +445,7 @@ export async function markAppConnected(
         return connectedAppBlock(
           block,
           connectorId,
-          entry?.slug ?? provider,
+          connectedSlug,
           deps.connectors.defaultConnectorId,
         );
       });
@@ -465,7 +480,7 @@ export async function markAppConnected(
         const followUp = await queueConnectionFollowUp(tx, actor, {
           botId: requestingBotId,
           threadId: thread.id,
-          prompt: appConnectedPrompt(entry?.name ?? provider),
+          prompt: appConnectedPrompt(connectedName),
           trigger: "follow_up",
           clientNonce: `${APP_CONNECTION_FOLLOW_UP_NONCE_PREFIX}${message.id}`,
           sourceMessageId,

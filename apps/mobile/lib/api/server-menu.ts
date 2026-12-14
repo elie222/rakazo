@@ -83,72 +83,27 @@ export function addAccountAction(title: string): MenuAction {
   return { id: ADD_ACCOUNT, title, image: "person.badge.plus" };
 }
 
-export function showsServerTitle(
-  current: string,
-  entries: readonly SavedServer[],
-  others: readonly ParkedAccount[] = [],
-): boolean {
-  return (
-    usesCustomApiBase(current) ||
-    entries.some((entry) => entry.apiBase !== current) ||
-    others.length > 0
-  );
+export function showsServerRow(current: string, entries: readonly SavedServer[]): boolean {
+  return usesCustomApiBase(current) || entries.some((entry) => entry.apiBase !== current);
 }
 
-/**
- * The place switches go: with other accounts signed in, the account in use and each other account,
- * then servers no listed account is on; with none, servers as before.
- */
+/** Servers to switch between from the Account screen, plus adding another server. */
 export function serverMenuActions(
   current: string,
   entries: readonly SavedServer[],
-  organizationActions: MenuAction[],
-  titles: { addServer: string; addAccount: string },
-  accounts: {
-    current: SignedInAccount | undefined;
-    others: readonly ParkedAccount[];
-    hasPerServerSession?: (apiBase: string) => boolean;
-  } = {
-    current: undefined,
-    others: [],
-  },
+  titles: { addServer: string },
 ): MenuAction[] {
-  const { others } = accounts;
-  const currentAsAccount = others.length > 0 && accounts.current !== undefined;
-  const listedAccounts: MenuAction[] =
-    others.length > 0
-      ? [
-          ...(accounts.current
-            ? [
-                {
-                  id: `${SERVER_ACTION_PREFIX}${current}`,
-                  title: accountTitle({ apiBase: current, email: accounts.current.email }),
-                  state: "on" as const,
-                },
-              ]
-            : []),
-          ...accountSwitchActions(others),
-        ]
-      : [];
-  const servers = entries
-    .filter(
-      (entry) =>
-        !(entry.apiBase === current && currentAsAccount) &&
-        // A session kept per server beside parked accounts is reached only through its server row.
-        (!others.some((account) => account.apiBase === entry.apiBase) ||
-          accounts.hasPerServerSession?.(entry.apiBase)),
-    )
-    .map((entry) => ({
-      id: `${SERVER_ACTION_PREFIX}${entry.apiBase}`,
-      title: displaySavedServer(entry.apiBase),
-      state: entry.apiBase === current ? ("on" as const) : ("off" as const),
-    }));
   return [
-    { id: "servers", title: "", displayInline: true, subactions: [...listedAccounts, ...servers] },
-    ...(organizationActions.length > 0
-      ? [{ id: "organizations", title: "", displayInline: true, subactions: organizationActions }]
-      : []),
-    addAccountAction(titles.addAccount),
+    {
+      id: "servers",
+      title: "",
+      displayInline: true,
+      subactions: entries.map((entry) => ({
+        id: `${SERVER_ACTION_PREFIX}${entry.apiBase}`,
+        title: displaySavedServer(entry.apiBase),
+        state: entry.apiBase === current ? ("on" as const) : ("off" as const),
+      })),
+    },
     { id: ADD_SERVER, title: titles.addServer, image: "plus" },
   ];
 }

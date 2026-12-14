@@ -1,5 +1,5 @@
 import type { EffectiveApprovalTarget, SettingsScope } from "@rakazo/contracts";
-import { APPROVAL_RULES_CHANGED, ScopedBatchAction } from "@rakazo/contracts";
+import { ANY_SITE_RULE_VALUE, APPROVAL_RULES_CHANGED, ScopedBatchAction } from "@rakazo/contracts";
 import { approvalRuleTargetKey, ClientError, toolAllowsStandingApproval } from "@rakazo/core";
 import * as z from "zod";
 import type { PrismaClient } from "../database/client.js";
@@ -75,7 +75,7 @@ function confirmationsTarget(prisma: ConfirmationsClient, scope: Scope, requeste
   return settingsTarget(prisma, scope, "confirmations", requested);
 }
 
-class ApprovalRulesChangedError extends ClientError {
+export class ApprovalRulesChangedError extends ClientError {
   constructor() {
     super("CONFLICT", "Approval rules changed. Try again.", APPROVAL_RULES_CHANGED);
   }
@@ -128,6 +128,38 @@ export async function listApprovalRules(
 }
 
 /**
+ * Serializes writes to one match in one copy until the caller's transaction ends. Take it after
+ * `lockSpaceSettings`, as every rule write does, so the two locks are always taken in one order.
+ */
+export async function lockApprovalRule(
+  tx: Pick<Prisma.TransactionClient, "$queryRaw">,
+  scope: Scope,
+  target: SettingsScope,
+  rule: { matchKind: string; matchValue: string },
+) {
+  const owner =
+    target === "account" ? `account:${scope.userId}` : `${scope.spaceId}:${scope.userId}`;
+  const value = approvalRuleTargetKey(rule.matchKind, rule.matchValue);
+  await tx.$queryRaw(Prisma.sql`
+    SELECT pg_advisory_xact_lock(hashtextextended(${`approval-rule:${owner}:${rule.matchKind}:${value}`}, 0))::text AS "lock"
+  `);
+}
+
+/**
+ * Serializes writes and mode checks of the account-wide approval settings, which every Space
+ * that follows them reads, until the caller's transaction ends. Take it after `lockSpaceSettings`
+ * and before `lockApprovalRule`, so the locks are always taken in one order.
+ */
+export async function lockAccountApprovals(
+  tx: Pick<Prisma.TransactionClient, "$queryRaw">,
+  scope: Scope,
+) {
+  await tx.$queryRaw(Prisma.sql`
+    SELECT pg_advisory_xact_lock(hashtextextended(${`approval-account:${scope.userId}`}, 0))::text AS "lock"
+  `);
+}
+
+/**
  * Saves a rule once and drops any other effect on the same match in the same copy, so a match
  * has one rule. Tool paths on a connection match exactly, other targets ignore case, and the lock
  * keeps concurrent saves of different effects from both landing. Runs in the caller's transaction.
@@ -138,6 +170,7 @@ export async function saveApprovalRule(
   input: ApprovalRuleInput,
   requested?: SettingsScope,
   expected?: EffectiveApprovalTarget,
+  keepStricter = false,
 ) {
   // The row stores the match value repaired, so the lock, the comparison and the save go by that.
   const rule = { ...input, matchValue: storedText(input.matchValue, "matchValue") };
@@ -151,19 +184,25 @@ export async function saveApprovalRule(
       "This tool requires approval each time and cannot be always allowed.",
     );
   }
-  const account = (await approvalWriteTarget(tx, scope, requested, expected)) === "account";
-  const owner = account ? `account:${scope.userId}` : `${scope.spaceId}:${scope.userId}`;
+  const target = await approvalWriteTarget(tx, scope, requested, expected);
+  const account = target === "account";
   const value = approvalRuleTargetKey(rule.matchKind, rule.matchValue);
-  await tx.$queryRaw(Prisma.sql`
-    SELECT pg_advisory_xact_lock(hashtextextended(${`approval-rule:${owner}:${rule.matchKind}:${value}`}, 0))::text AS "lock"
-  `);
+  await lockApprovalRule(tx, scope, target, rule);
   // One rule per match, whatever its effect or spelling. Compared here, not with Prisma's
   // insensitive mode: that is ILIKE, where "_" is a wildcard.
-  const replaced = (rows: Array<{ id: string; effect: string; matchValue: string }>) =>
-    rows
-      .filter((row) => approvalRuleTargetKey(rule.matchKind, row.matchValue) === value)
+  const replaced = (rows: Array<{ id: string; effect: string; matchValue: string }>) => {
+    const matching = rows.filter(
+      (row) => approvalRuleTargetKey(rule.matchKind, row.matchValue) === value,
+    );
+    if (keepStricter && matching.some((row) => row.effect !== "always_allow"))
+      throw new ClientError(
+        "CONFLICT",
+        "Your approval settings ask about every site. Change that rule in settings to allow every site.",
+      );
+    return matching
       .filter((row) => row.effect !== rule.effect || row.matchValue !== rule.matchValue)
       .map((row) => row.id);
+  };
   const select = { id: true, effect: true, matchValue: true } as const;
   if (account) {
     const where = { userId: scope.userId, matchKind: rule.matchKind };
@@ -189,6 +228,26 @@ export async function saveApprovalRule(
     create: row,
     update: {},
   });
+}
+
+/**
+ * Saves the Always allow an approval card's answer grants. Allowing every site covers only
+ * fetches, so it leaves a rule that blocks or asks about every site in place.
+ */
+export async function saveStandingApproval(
+  tx: ConfirmationsTx,
+  scope: Scope,
+  target: Pick<ApprovalRuleInput, "matchKind" | "matchValue">,
+) {
+  const anySite = target.matchKind === "site" && target.matchValue === ANY_SITE_RULE_VALUE;
+  await saveApprovalRule(
+    tx,
+    scope,
+    { effect: "always_allow", ...target },
+    undefined,
+    undefined,
+    anySite,
+  );
 }
 
 export async function removeApprovalRule(
@@ -239,6 +298,7 @@ export async function saveAutoReviewPreference(
     skipApprovals: update.skipApprovals ?? defaults.skipApprovals,
   };
   if ((await approvalWriteTarget(prisma, scope, requested, expected)) === "account") {
+    await lockAccountApprovals(prisma, scope);
     await prisma.userActionAutoReviewPreference.upsert({
       where: { userId: scope.userId },
       create: { userId: scope.userId, ...create },

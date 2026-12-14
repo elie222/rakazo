@@ -17,6 +17,9 @@ const ReplyQuoteInputSchema = z.object({
 });
 export type ReplyQuoteInput = z.infer<typeof ReplyQuoteInputSchema>;
 
+/** The code of a send refused because the bot switched between shared and private chats. */
+export const CHAT_MOVED_ERROR_CODE = "CHAT_MOVED";
+
 export const threadTarget = z
   .object({
     botId: Id.optional(),
@@ -58,6 +61,8 @@ const threadSendFields = threadTarget.safeExtend({
   /** Sent from the open page: a reply to its card that quotes nothing. */
   fromPage: z.literal(true).optional(),
   clientNonce: z.string().min(1).max(200).optional(),
+  /** The chat the client shows; the send is refused when the bot's chat for this person moved. */
+  expectedThreadId: Id.optional(),
 });
 
 /** A send carries something: its own words, an attachment, or a quote it picked. */

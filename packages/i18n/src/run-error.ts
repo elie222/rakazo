@@ -108,6 +108,27 @@ export const translateRunError: RunErrorTranslator = (message, values) => {
         message: "This model's context window is too small. Choose another model.",
         values,
       });
+    case "This request is too large for the model. Send less content or choose a model with a larger context window.":
+      return i18n._({
+        id: "This request is too large for the model. Send less content or choose a model with a larger context window.",
+        message:
+          "This request is too large for the model. Send less content or choose a model with a larger context window.",
+        values,
+      });
+    case "The model provider rejected the request as too large. Send less content or choose another model.":
+      return i18n._({
+        id: "The model provider rejected the request as too large. Send less content or choose another model.",
+        message:
+          "The model provider rejected the request as too large. Send less content or choose another model.",
+        values,
+      });
+    case "The model endpoint is paused. Resume it with your provider or choose another model.":
+      return i18n._({
+        id: "The model endpoint is paused. Resume it with your provider or choose another model.",
+        message:
+          "The model endpoint is paused. Resume it with your provider or choose another model.",
+        values,
+      });
     case "This server's tool result does not fit the model. Turn off Keep tool results whole for that server, or choose another model.":
       return i18n._({
         id: "This server's tool result does not fit the model. Turn off Keep tool results whole for that server, or choose another model.",

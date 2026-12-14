@@ -6,6 +6,7 @@ import {
   BOT_INSTRUCTIONS_MAX_LENGTH,
   BOT_NAME_MAX_LENGTH,
   hasLab,
+  memberLimits,
   resolveBotAvatarSet,
 } from "@rakazo/contracts";
 import {
@@ -13,6 +14,7 @@ import {
   botModelKey,
   botModelState,
   DEFAULT_BOT_AVATAR_COLOR,
+  isServerUnreachable,
   MODEL_SEARCH_THRESHOLD,
 } from "@rakazo/core";
 import { localizeModelEntry } from "@rakazo/i18n/model-provider";
@@ -28,6 +30,7 @@ import { Alert, Modal, Pressable, ScrollView, Share, StyleSheet, Text, View } fr
 import { BotAvatar } from "../components/bots/bot-avatar";
 import { BotContextCards } from "../components/bots/bot-context-cards";
 import { BotLookPicker } from "../components/bots/bot-look-picker";
+import { MemorySuggestions } from "../components/bots/memory-suggestions";
 import { ProfileEditDialog } from "../components/bots/profile-edit-dialog";
 import { useComputerHomeVersionRows } from "../components/computers/computer-home-versions";
 import { useComputerMaintenanceRows } from "../components/computers/computer-maintenance-actions";
@@ -48,10 +51,13 @@ import type { MobileModel, MobileModelCredential } from "../lib/api/mobile-types
 import { errorText } from "../lib/api/user-error";
 import { botReadsIn, useBotSetting, useNotifyOnFinish } from "../lib/bots/bot-setting";
 import { CallKeyboardContext } from "../lib/calls/call-keyboard-context";
+import { loadSpeechRate, speechRate } from "../lib/calls/speech-rate-preference";
 import { COMPUTER_LIFECYCLE_TIMEOUT_MS } from "../lib/computers/computer";
 import { useDateLocale } from "../lib/i18n/i18n";
 import { useSideInsets } from "../lib/layout/side-insets";
+import { connectableCliChoices, connectableCliHref } from "../lib/models/model-connection-request";
 import { native, useMobileTokens } from "../lib/native/native";
+import { useScreenHeader } from "../lib/navigation/screen-header";
 import { formRead, rpcQuery, useSave } from "../lib/query/query";
 import { useScreenQuery } from "../lib/query/screen-query";
 import { notifyConversationCleared } from "../lib/thread/conversation-cleared";
@@ -111,7 +117,10 @@ function BotSettings() {
   const catalog = catalogQuery.data ?? NO_MODELS;
   const credentials = credentialsQuery.data ?? NO_CREDENTIALS;
   const modelMetaReady = Boolean(meQuery.data && catalogQuery.data && credentialsQuery.data);
-  const modelMetaFailure = meQuery.error ?? catalogQuery.error ?? credentialsQuery.error;
+  const modelMetaFailure =
+    [meQuery.error, catalogQuery.error, credentialsQuery.error].find(
+      (failure): failure is Error => Boolean(failure) && !isServerUnreachable(failure),
+    ) ?? null;
   const modelMetaError =
     modelMetaFailure && !modelMetaReady
       ? errorText(modelMetaFailure, t`Could not load model settings`)
@@ -150,6 +159,12 @@ function BotSettings() {
   const replyMode = useBotSetting(botId, "replyMode", bot?.replyMode ?? "chat", {
     onFailed: saveFailed,
   });
+  const conversationMode = useBotSetting(
+    botId,
+    "conversationMode",
+    bot?.conversationMode ?? "shared",
+    { onFailed: saveFailed },
+  );
   // Save leaves the screen, so it waits for the settings that save at once.
   const settingsSaving =
     nameSetting.pending ||
@@ -157,7 +172,8 @@ function BotSettings() {
     dailyCheckIns.pending ||
     crossSpace.pending ||
     fleet.pending ||
-    replyMode.pending;
+    replyMode.pending ||
+    conversationMode.pending;
 
   // The form starts from the bot as read; a later read moves only the fields not edited since.
   const baseline = useRef<Bot | null>(null);
@@ -199,14 +215,24 @@ function BotSettings() {
   });
   const {
     selectedModel,
-    selectedModelKey,
     shownKey,
     choices: modelChoices,
+    connectableCliProviders,
     thinkingLevels: thinkingOptions,
     defaultThinkingLevel,
-    savedModelKey,
+    pickedModelKey,
     savedThinkingLevel,
   } = modelState;
+  const connectChoices = connectableCliChoices(connectableCliProviders);
+
+  const lockedModel = memberLimits(useScreenQuery(rpcQuery("spacePolicy/get")).data).model;
+  const lockedModelLabel = lockedModel
+    ? (catalog
+        .map(localizeModelEntry)
+        .find(
+          (entry) => entry.provider === lockedModel.provider && entry.id === lockedModel.modelId,
+        )?.label ?? lockedModel.modelId)
+    : undefined;
 
   const thinkingChoices: MenuPickerChoice[] = thinkingOptions.map((level) => ({
     key: level,
@@ -218,8 +244,17 @@ function BotSettings() {
   }, [focus]);
 
   function selectModel(key: string) {
-    const saved = savedModelKey(key);
-    if (saved === selectedModelKey) return;
+    const connectChoice = connectChoices.find((choice) => choice.key === key);
+    if (connectChoice) {
+      const href = connectableCliHref(connectChoice, {
+        needsModel: me?.needsModel,
+        credentialCount: credentials.length,
+      });
+      if (href) router.push(href);
+      return;
+    }
+    const saved = pickedModelKey(key);
+    if (saved === undefined) return;
     setModelKey(saved);
     setThinkingLevel("");
   }
@@ -297,13 +332,16 @@ function BotSettings() {
     try {
       // Native speech loads only when a voice is previewed, as in lib/voice.
       const Speech = await import("expo-speech");
+      // A sample never waits on storage; it plays at the speed this device already knows.
+      void loadSpeechRate();
+      const rate = speechRate();
       if (choice !== voiceChoice.current) return;
       await Speech.stop();
       if (choice !== voiceChoice.current) return;
       const sampleName = nameSetting.value.trim();
       Speech.speak(
         sampleName ? t`Hi, I'm ${ph({ name: sampleName })}.` : t`Hi, this is how I'll sound.`,
-        { voice: voice.identifier },
+        { voice: voice.identifier, rate },
       );
     } catch {
       // The choice is already saved. A sample that cannot play is not a failed save.
@@ -355,10 +393,12 @@ function BotSettings() {
       }
       if (color !== bot.color) update.color = color;
       if (avatarSet !== resolveBotAvatarSet(bot.avatarSet)) update.avatarSet = avatarSet;
+      // A model the Space locks is not the bot's to change, so edits never send one.
       const modelChanged =
-        (selected?.provider ?? null) !== (bot.modelProvider ?? null) ||
-        (selected?.modelId ?? null) !== (bot.modelId ?? null) ||
-        (selected?.credentialId ?? null) !== (bot.modelCredentialId ?? null);
+        !lockedModel &&
+        ((selected?.provider ?? null) !== (bot.modelProvider ?? null) ||
+          (selected?.modelId ?? null) !== (bot.modelId ?? null) ||
+          (selected?.credentialId ?? null) !== (bot.modelCredentialId ?? null));
       const thinkingChanged = (thinkingLevel || null) !== (bot.thinkingLevel ?? null);
       if (modelChanged) {
         update.modelProvider = selected?.provider ?? null;
@@ -388,7 +428,12 @@ function BotSettings() {
       }
     },
     onSaved: () => router.back(),
-    onFailed: (failure) => setError(errorText(failure, t`Could not save bot`)),
+    onFailed: (failure) => {
+      const message = errorText(failure, t`Could not save bot`);
+      setError(message);
+      // Save sits in the header, so the form's message may be scrolled out of view.
+      Alert.alert(message);
+    },
     closesScreen: true,
   });
   const pending = saving.pending || restoring.pending;
@@ -422,10 +467,22 @@ function BotSettings() {
       avatarSet !== resolveBotAvatarSet(bot.avatarSet) ||
       computerMode !== bot.computerMode ||
       autoSpeak !== bot.autoSpeak ||
-      (selectedModel?.provider ?? null) !== (bot.modelProvider ?? null) ||
-      (selectedModel?.modelId ?? null) !== (bot.modelId ?? null) ||
-      (selectedModel?.credentialId ?? null) !== (bot.modelCredentialId ?? null) ||
-      (thinkingLevel || null) !== (bot.thinkingLevel ?? null));
+      (!lockedModel &&
+        ((selectedModel?.provider ?? null) !== (bot.modelProvider ?? null) ||
+          (selectedModel?.modelId ?? null) !== (bot.modelId ?? null) ||
+          (selectedModel?.credentialId ?? null) !== (bot.modelCredentialId ?? null) ||
+          (thinkingLevel || null) !== (bot.thinkingLevel ?? null))));
+
+  useScreenHeader({
+    action: dirty
+      ? {
+          label: t`Save`,
+          disabled: !nameSetting.value.trim(),
+          busy: pending || settingsSaving,
+          onPress: save,
+        }
+      : null,
+  });
 
   const hasVoiceMenu = !voiceError && voices.length > 1;
   const voiceRowContent = (
@@ -469,6 +526,9 @@ function BotSettings() {
     voiceRowContent
   );
 
+  const canEdit = bot?.canEdit ?? true;
+  const visibleModelChoices =
+    canEdit && connectChoices.length ? [...modelChoices, ...connectChoices] : modelChoices;
   return (
     <>
       <Stack.Screen options={glassHeaderOptions(t`Chat settings`)} />
@@ -486,6 +546,7 @@ function BotSettings() {
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={t`Edit avatar`}
+              disabled={!canEdit}
               onPress={() => setAvatarOpen(true)}
               style={{ padding: 4 }}
             >
@@ -496,44 +557,60 @@ function BotSettings() {
                 size={64}
                 status={bot.status}
               />
-              <View
-                style={{
-                  position: "absolute",
-                  right: 0,
-                  bottom: 0,
-                  padding: 4,
-                  borderRadius: 12,
-                  backgroundColor: tokens.card,
-                }}
-              >
-                <NativeSymbol ios="pencil" android="pencil" size={12} color={tokens.foreground} />
-              </View>
+              {canEdit ? (
+                <View
+                  style={{
+                    position: "absolute",
+                    right: 0,
+                    bottom: 0,
+                    padding: 4,
+                    borderRadius: 12,
+                    backgroundColor: tokens.card,
+                  }}
+                >
+                  <NativeSymbol ios="pencil" android="pencil" size={12} color={tokens.foreground} />
+                </View>
+              ) : null}
             </Pressable>
           </View>
         ) : null}
         <View style={{ alignItems: "center", gap: 4, marginTop: -16, marginBottom: -8 }}>
-          <ProfileEditDialog
-            label={t`Name`}
-            editLabel={t`Edit name`}
-            value={nameSetting.value}
-            maxLength={BOT_NAME_MAX_LENGTH}
-            large
-            onCommit={async (value) => {
-              if (value && botId && !saving.pending) nameSetting.set(value);
-            }}
-          />
+          {canEdit ? (
+            <ProfileEditDialog
+              label={t`Name`}
+              editLabel={t`Edit name`}
+              value={nameSetting.value}
+              maxLength={BOT_NAME_MAX_LENGTH}
+              large
+              onCommit={async (value) => {
+                if (value && botId && !saving.pending) nameSetting.set(value);
+              }}
+            />
+          ) : (
+            <Text style={{ fontSize: 22, fontWeight: "600", color: tokens.foreground }}>
+              {nameSetting.value}
+            </Text>
+          )}
         </View>
         <View style={{ marginTop: 24 }}>
           <SettingsGroup label={t`Notifications`}>
             <SettingsSwitch
               label={t`When it finishes or needs input`}
               value={notify.value}
-              disabled={saving.pending}
+              disabled={saving.pending || !canEdit}
               onChange={notify.set}
             />
           </SettingsGroup>
         </View>
-        {botId ? <BotContextCards key={`${botId}-work`} botId={botId} section="work" /> : null}
+        {botId ? (
+          <BotContextCards
+            key={`${botId}-work`}
+            botId={botId}
+            section="work"
+            conversationMode={conversationMode.value}
+          />
+        ) : null}
+        {botId ? <MemorySuggestions key={`${botId}-suggestions`} botId={botId} /> : null}
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={t`Advanced`}
@@ -562,29 +639,49 @@ function BotSettings() {
             }}
           >
             {botId ? (
-              <BotContextCards key={`${botId}-memory`} botId={botId} section="memory" />
+              <BotContextCards
+                key={`${botId}-memory`}
+                botId={botId}
+                section="memory"
+                conversationMode={conversationMode.value}
+                canEditBotMemory={canEdit}
+              />
             ) : null}
             <SettingsGroup label={t`Model`} footer={modelMetaError ?? undefined}>
-              <MenuPicker
-                choices={modelChoices}
-                label={t`Model`}
-                showLabel={false}
-                onChange={selectModel}
-                onPress={
-                  modelChoices.length > MODEL_SEARCH_THRESHOLD
-                    ? () =>
-                        router.push({
-                          pathname: "/bot-model",
-                          params: { botId, value: shownKey },
-                        })
-                    : undefined
-                }
-                value={shownKey}
-              />
-              {thinkingOptions.length ? (
+              {lockedModelLabel ? (
+                // The Space runs every bot on this model.
+                <MenuPicker
+                  choices={[{ key: "locked", label: lockedModelLabel }]}
+                  label={t`Model`}
+                  showLabel={false}
+                  onChange={() => undefined}
+                  value="locked"
+                  disabled
+                />
+              ) : (
+                <MenuPicker
+                  choices={visibleModelChoices}
+                  label={t`Model`}
+                  showLabel={false}
+                  onChange={selectModel}
+                  disabled={!canEdit}
+                  onPress={
+                    canEdit && visibleModelChoices.length > MODEL_SEARCH_THRESHOLD
+                      ? () =>
+                          router.push({
+                            pathname: "/bot-model",
+                            params: { botId, value: shownKey },
+                          })
+                      : undefined
+                  }
+                  value={shownKey}
+                />
+              )}
+              {thinkingOptions.length && !lockedModelLabel ? (
                 <MenuPicker
                   choices={thinkingChoices}
                   label={t`Thinking`}
+                  disabled={!canEdit}
                   onChange={(level) =>
                     setThinkingLevel(savedThinkingLevel(level as ThinkingLevel) ?? "")
                   }
@@ -596,16 +693,53 @@ function BotSettings() {
               <SettingsSwitch
                 label={t`Own computer`}
                 value={computerMode === "dedicated"}
+                disabled={!canEdit || bot?.access === "selected"}
                 onChange={(value) => setComputerMode(value ? "dedicated" : "team")}
               />
               {computerMaintenanceRows}
               {computerHomeVersionRows}
             </SettingsGroup>
+            {/* Only someone who can switch it sees a shared bot's choice; a private bot always says so. */}
+            {bot?.canChangeConversationMode || conversationMode.value === "private" ? (
+              <SettingsGroup>
+                <MenuPicker
+                  choices={[
+                    { key: "shared", label: t`Shared` },
+                    { key: "private", label: t`Private per member` },
+                  ]}
+                  label={t`Conversations`}
+                  disabled={!bot?.canChangeConversationMode || saving.pending}
+                  onChange={(mode) => {
+                    if (!botId || (mode !== "shared" && mode !== "private")) return;
+                    if (mode === conversationMode.value) return;
+                    // A switch changes where every member's next message goes, so it is confirmed.
+                    Alert.alert(
+                      mode === "private" ? t`Make chats private?` : t`Make chats shared?`,
+                      mode === "private"
+                        ? t`Each member gets their own chat and computer.`
+                        : t`Private chats stay private.`,
+                      [
+                        { text: t`Cancel`, style: "cancel" },
+                        {
+                          text: mode === "private" ? t`Make private` : t`Make shared`,
+                          onPress: () => {
+                            setError(null);
+                            conversationMode.set(mode);
+                          },
+                        },
+                      ],
+                    );
+                  }}
+                  value={conversationMode.value}
+                />
+              </SettingsGroup>
+            ) : null}
             {changed?.readAloud || deviceVoiceEnabled ? (
               <SettingsGroup label={t`Voice`}>
                 {changed?.readAloud ? (
                   <SettingsSwitch
                     label={t`Read replies aloud`}
+                    disabled={!canEdit}
                     onChange={setAutoSpeak}
                     value={autoSpeak}
                   />
@@ -618,7 +752,7 @@ function BotSettings() {
                 <SettingsSwitch
                   label={t`Reply in short texts`}
                   value={replyMode.value === "messages"}
-                  disabled={saving.pending}
+                  disabled={saving.pending || !canEdit}
                   onChange={(value) => {
                     if (!botId) return;
                     setError(null);
@@ -635,7 +769,7 @@ function BotSettings() {
                   <SettingsSwitch
                     label={t`Daily check-ins on unfinished work`}
                     value={dailyCheckIns.value}
-                    disabled={saving.pending}
+                    disabled={saving.pending || !canEdit}
                     onChange={(value) => {
                       if (!botId) return;
                       setError(null);
@@ -647,7 +781,7 @@ function BotSettings() {
                   <SettingsSwitch
                     label={t`Allow cross-space bot communication`}
                     value={crossSpace.value}
-                    disabled={saving.pending}
+                    disabled={saving.pending || !canEdit}
                     onChange={(value) => {
                       if (!botId) return;
                       setError(null);
@@ -664,7 +798,7 @@ function BotSettings() {
                       fleet.set(value);
                     }}
                     value={fleet.value}
-                    disabled={saving.pending}
+                    disabled={saving.pending || !canEdit}
                   />
                 ) : null}
               </SettingsGroup>
@@ -736,7 +870,7 @@ function BotSettings() {
                 label={t`Instructions`}
                 maxLength={BOT_INSTRUCTIONS_MAX_LENGTH}
                 value={instructions}
-                editable={!pending}
+                editable={canEdit && !pending}
                 onChangeText={setInstructions}
                 backgroundColor={native.groupedCell}
                 fontSize={17}
@@ -747,6 +881,7 @@ function BotSettings() {
                 label={t`How other bots see it`}
                 value={description}
                 maxLength={BOT_DESCRIPTION_MAX_LENGTH}
+                editable={canEdit && !pending}
                 onChangeText={setDescription}
                 placeholder={t`What this bot is for`}
                 fontSize={17}
@@ -786,14 +921,6 @@ function BotSettings() {
         ) : null}
         {shownError ? (
           <Text style={{ color: tokens.destructive, marginTop: 16 }}>{shownError}</Text>
-        ) : null}
-        {dirty ? (
-          <NativeActionButton
-            disabled={!nameSetting.value.trim() || pending || settingsSaving || !bot}
-            label={pending ? t`Saving…` : t`Save`}
-            onPress={save}
-            style={{ marginTop: 24 }}
-          />
         ) : null}
       </ScrollView>
       {avatarOpen ? (

@@ -6,6 +6,7 @@ export const AR_MESSAGES: Record<string, string> = {
   "Revoke Local Computer Access": "إبطال الوصول إلى الحاسوب المحلي",
   "Change Rakazo Server…": "تغيير خادم Rakazo…",
   "Switch Server": "تبديل الخادم",
+  "Open Server in New Window": "فتح الخادم في نافذة جديدة",
   "Add Server…": "إضافة خادم…",
   "Hide {name}": "إخفاء {name}",
   "Hide Others": "إخفاء الآخرين",
@@ -74,12 +75,14 @@ export const AR_MESSAGES: Record<string, string> = {
   // Computer access
   "Allow local computer access?": "هل تسمح بالوصول إلى الحاسوب المحلي؟",
   "Allow bots to use this computer?": "هل تسمح للبوتات باستخدام هذا الحاسوب؟",
+  "Let a bot browse through this computer?": "هل تسمح لبوت بتصفح الويب عبر هذا الكمبيوتر؟",
+  "Approved sites": "المواقع المسموح بها",
   Cancel: "إلغاء",
   Allow: "سماح",
   "Bots on {host} can run commands, read and change files, and launch apps with your account’s permissions. You can revoke access in Settings.":
     "يمكن للبوتات على {host} تشغيل الأوامر وقراءة الملفات وتغييرها وفتح التطبيقات بصلاحيات حسابك. يمكنك إبطال الوصول من الإعدادات.",
-  "Bots on this local instance can run commands, read and change files, and launch apps with your account’s permissions. You can revoke access from the app menu.":
-    "يمكن للبوتات على هذا المثيل المحلي تشغيل الأوامر وقراءة الملفات وتغييرها وفتح التطبيقات بصلاحيات حسابك. يمكنك إبطال الوصول من قائمة التطبيق.",
+  "Bots on this local instance can run commands, read and change files, and launch apps with your account’s permissions. You can turn it off in Settings.":
+    "يمكن للبوتات على هذا المثيل المحلي تشغيل الأوامر وقراءة الملفات وتغييرها وفتح التطبيقات بصلاحيات حسابك. يمكنك إيقافه من الإعدادات.",
   "Local computer access requires an app-managed local instance.":
     "يتطلب الوصول إلى الحاسوب المحلي مثيلًا محليًا يديره التطبيق.",
   "Local server is unavailable": "الخادم المحلي غير متاح",
@@ -191,6 +194,8 @@ export const AR_MESSAGES: Record<string, string> = {
     "لم تبدأ خدمات Rakazo. راجع المخرجات أدناه، ثم أعد المحاولة.",
   "The stack started but the web app did not answer. Retry, and check the output below.":
     "بدأ المكدس لكن تطبيق الويب لم يستجب. أعد المحاولة وراجع المخرجات أدناه.",
+  "Check that the desktop stack’s .env file is readable and no larger than 4 MiB, then retry.":
+    "تأكد من إمكانية قراءة ملف ‎.env‎ للمكدس المحلي لتطبيق سطح المكتب ومن أن حجمه لا يتجاوز 4 MiB، ثم أعد المحاولة.",
   "Could not prepare the local stack. Retry.": "تعذّر تجهيز المكدس المحلي. أعد المحاولة.",
   "Could not stop the local stack. Check that Docker is running, then try again.":
     "تعذّر إيقاف المكدس المحلي. تأكد من أن Docker قيد التشغيل، ثم حاول مرة أخرى.",

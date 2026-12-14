@@ -187,12 +187,27 @@ export class GraphileJobPublisher implements JobPublisher, JobQueueOrder {
   async close(): Promise<void> {
     if (this.closed) return;
     this.closed = true;
-    if (this.utils) await (await this.utils).release();
+    const pending = this.utils;
+    this.utils = undefined;
+    if (!pending) return;
+    let utils: WorkerUtils;
+    try {
+      utils = await pending;
+    } catch {
+      return;
+    }
+    await utils.release();
   }
 
   private getUtils(): Promise<WorkerUtils> {
     if (this.closed) throw new Error("Background job publisher is closed");
-    this.utils ??= makeWorkerUtils({ pgPool: this.pgPool });
+    if (!this.utils) {
+      const pending = makeWorkerUtils({ pgPool: this.pgPool }).catch((error: unknown) => {
+        if (this.utils === pending) this.utils = undefined;
+        throw error;
+      });
+      this.utils = pending;
+    }
     return this.utils;
   }
 

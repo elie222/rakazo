@@ -59,13 +59,13 @@ export function registerDesktopTrayQuickAsk(
   const hasMenuBadges = isMac && Number.parseInt(systemRelease, 10) >= 23;
   let unreadCount = 0;
   let tray: Tray | undefined;
-  let recentBots: DesktopRecentBot[] = [];
-  let owner: WebContents | undefined;
-  let detachOwner: (() => void) | undefined;
+  const recentByWindow = new WeakMap<WebContents, DesktopRecentBot[]>();
 
-  function reveal(focusComposer: boolean) {
+  function reveal(
+    focusComposer: boolean,
+    win = secondInstanceWindow(desktop.setupWindow, desktop.mainWindow),
+  ) {
     if (desktop.quitting) return null;
-    const win = secondInstanceWindow(desktop.setupWindow, desktop.mainWindow);
     if (win) {
       if (win === desktop.mainWindow) clearTimeout(desktop.warmWindowTimer);
       revealSecondInstanceWindow(win);
@@ -116,16 +116,13 @@ export function registerDesktopTrayQuickAsk(
     }
   }
 
-  function clearRecentBots() {
-    detachOwner?.();
-    detachOwner = undefined;
-    owner = undefined;
-    recentBots = [];
-    refreshMenu();
-  }
-
   function updateUnreadTitle() {
     tray?.setTitle(unreadCount > 99 ? "99+" : unreadCount ? String(unreadCount) : "");
+  }
+
+  function currentContents() {
+    const win = desktop.mainWindow;
+    return win && !win.isDestroyed() ? win.webContents : undefined;
   }
 
   function refreshMenu() {
@@ -147,8 +144,9 @@ export function registerDesktopTrayQuickAsk(
       { type: "separator" },
       { role: "quit", label: t("Quit {name}", { name: app.name }) },
     ];
-    if (isMac && recentBots.length > 0) {
-      const menuOwner = owner;
+    const menuOwner = currentContents();
+    const recentBots = menuOwner && recentByWindow.get(menuOwner);
+    if (isMac && menuOwner && recentBots?.length) {
       menu.unshift(
         { label: t("Recent Bots"), enabled: false },
         ...recentBots.map<MenuItemConstructorOptions>((bot) => ({
@@ -157,16 +155,14 @@ export function registerDesktopTrayQuickAsk(
           badge: bot.unread && hasMenuBadges ? { content: "●" } : undefined,
           icon: menuAvatar(bot.icon),
           click: () => {
-            const win = secondInstanceWindow(desktop.setupWindow, desktop.mainWindow);
+            const win = secondInstanceWindow(null, desktop.mainWindow);
             if (
               !win ||
-              win !== desktop.mainWindow ||
               win.webContents !== menuOwner ||
-              owner !== menuOwner ||
-              !recentBots.some((current) => current.id === bot.id)
+              !recentByWindow.get(menuOwner)?.some((current) => current.id === bot.id)
             )
               return;
-            if (reveal(false)) win.webContents.send("desktop.tray.openBot", bot.id);
+            if (reveal(false, win)) win.webContents.send("desktop.tray.openBot", bot.id);
           },
         })),
         { type: "separator" },
@@ -215,24 +211,20 @@ export function registerDesktopTrayQuickAsk(
     if (!isMac || desktop.quitting) return;
     const bots = parseRecentBots(value);
     if (!bots) return;
-    if (owner !== sender) {
-      detachOwner?.();
-      owner = sender;
-      // A blocked external link leaves the current renderer and its menu in place.
-      sender.on("did-navigate", clearRecentBots);
-      sender.once("render-process-gone", clearRecentBots);
-      sender.once("destroyed", clearRecentBots);
-      detachOwner = () => {
-        sender.removeListener("did-navigate", clearRecentBots);
-        sender.removeListener("render-process-gone", clearRecentBots);
-        sender.removeListener("destroyed", clearRecentBots);
+    if (!recentByWindow.has(sender)) {
+      const clear = () => {
+        recentByWindow.set(sender, []);
+        if (!desktop.quitting) refreshMenu();
       };
+      sender.on("did-navigate", clear);
+      sender.on("render-process-gone", clear);
+      sender.once("destroyed", clear);
     }
-    recentBots = bots;
-    refreshMenu();
+    recentByWindow.set(sender, bots);
+    if (currentContents() === sender) refreshMenu();
   });
 
-  return function startTray() {
+  function startTray() {
     if (desktop.quitting) return;
     void bestEffort(
       "create desktop tray",
@@ -252,14 +244,14 @@ export function registerDesktopTrayQuickAsk(
           detachLocale();
           tray?.destroy();
           tray = undefined;
-          clearRecentBots();
         });
         tray.setToolTip("Rakazo");
         if (isMac) updateUnreadTitle();
         refreshMenu();
       })(),
     );
-  };
+  }
+  return { startTray, refreshMenu };
 }
 
 function parseRecentBots(value: unknown): DesktopRecentBot[] | undefined {
@@ -289,12 +281,13 @@ function parseRecentBots(value: unknown): DesktopRecentBot[] | undefined {
 }
 
 const PNG_PREFIX = "data:image/png;base64,";
+const PNG_SIGNATURE = Buffer.from("89504e470d0a1a0a", "hex");
 function validMenuPng(icon: unknown): string | undefined {
   if (typeof icon !== "string" || icon.length > 6500 || !icon.startsWith(PNG_PREFIX)) return;
   const header = Buffer.from(icon.slice(PNG_PREFIX.length, PNG_PREFIX.length + 32), "base64");
   if (
     header.length === 24 &&
-    header.subarray(0, 8).equals(Buffer.from("89504e470d0a1a0a", "hex")) &&
+    header.subarray(0, 8).equals(PNG_SIGNATURE) &&
     header.toString("ascii", 12, 16) === "IHDR" &&
     header.readUInt32BE(16) === 32 &&
     header.readUInt32BE(20) === 32
@@ -302,9 +295,14 @@ function validMenuPng(icon: unknown): string | undefined {
     return icon;
 }
 
+const avatarImageCache = new Map<string, Electron.NativeImage | undefined>();
 function menuAvatar(dataURL: string | undefined) {
   if (!dataURL) return;
+  if (avatarImageCache.has(dataURL)) return avatarImageCache.get(dataURL);
   const image = nativeImage.createEmpty();
   image.addRepresentation({ scaleFactor: 2, dataURL });
-  return image.isEmpty() ? undefined : image;
+  const resolved = image.isEmpty() ? undefined : image;
+  if (avatarImageCache.size >= 64) avatarImageCache.clear();
+  avatarImageCache.set(dataURL, resolved);
+  return resolved;
 }

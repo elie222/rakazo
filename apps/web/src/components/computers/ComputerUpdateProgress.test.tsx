@@ -8,13 +8,6 @@ import { computerUpdates } from "../../lib/computers/computer-updates";
 import { createQueryRoot as createRoot } from "../../lib/query/query-root.test-support";
 import { ComputerUpdateProgress } from "./ComputerUpdateProgress";
 
-vi.mock("@lingui/react/macro", () => ({
-  useLingui: () => ({
-    t: (strings: TemplateStringsArray, ...values: unknown[]) =>
-      strings.reduce((text, part, index) => `${text}${part}${values[index] ?? ""}`, ""),
-  }),
-  Trans: ({ children }: { children: ReactNode }) => children,
-}));
 vi.mock("@rakazo/ui-web", () => ({
   Button: (props: ComponentProps<"button">) => <button {...props} />,
   Dialog: ({
@@ -39,6 +32,7 @@ vi.mock("@rakazo/ui-web", () => ({
   DialogContent: ({ children, ...props }: ComponentProps<"div">) => (
     <div {...props}>{children}</div>
   ),
+  DialogFooter: ({ children, ...props }: ComponentProps<"div">) => <div {...props}>{children}</div>,
   DialogTitle: ({ children }: { children: ReactNode }) => <h2>{children}</h2>,
   Spinner: () => <span />,
   cn: (...classes: (string | false | null | undefined)[]) => classes.filter(Boolean).join(" "),

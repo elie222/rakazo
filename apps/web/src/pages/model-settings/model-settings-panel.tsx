@@ -14,7 +14,7 @@ import {
 } from "@rakazo/core";
 import { writeSaved } from "@rakazo/core/query";
 import { thinkingLevelLabel } from "@rakazo/i18n/thinking-level";
-import { Button, ModelSettingsFields, toast } from "@rakazo/ui-web";
+import { Button, FormActions, ModelSettingsFields, toast } from "@rakazo/ui-web";
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Notice } from "../../components/Notice";
@@ -141,25 +141,29 @@ export function ModelSettingsPanel({
         thinkingLabel={t`Thinking`}
       />
       {dirty || customized ? (
-        <div className="mt-4 flex items-center gap-2">
+        <FormActions
+          className="mt-4"
+          destructive={
+            customized ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="text-muted-foreground"
+                disabled={pending}
+                onClick={() => run({})}
+              >
+                <Trans>Reset to defaults</Trans>
+              </Button>
+            ) : null
+          }
+        >
           {dirty ? (
             <Button type="button" variant="secondary" size="sm" disabled={pending} onClick={save}>
               {pending ? <Trans>Saving…</Trans> : <Trans>Save</Trans>}
             </Button>
           ) : null}
-          {customized ? (
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              className="text-muted-foreground"
-              disabled={pending}
-              onClick={() => run({})}
-            >
-              <Trans>Reset to defaults</Trans>
-            </Button>
-          ) : null}
-        </div>
+        </FormActions>
       ) : null}
     </>
   );

@@ -36,7 +36,6 @@ vi.mock("react-native", () => ({
     ),
 }));
 vi.mock("../../lib/appearance/appearance", () => ({ mobileTokens: () => ({}) }));
-vi.mock("expo-secure-store", () => ({}));
 vi.mock("expo-clipboard", () => ({ setStringAsync: state.copy }));
 vi.mock("../../lib/api/api", () => ({
   rpc: state.rpc,

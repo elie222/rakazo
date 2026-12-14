@@ -10,10 +10,6 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import MeetingsDialog from "./meetings-dialog";
 
 const { list } = vi.hoisted(() => ({ list: vi.fn() }));
-vi.mock("@lingui/react/macro", () => ({
-  Trans: ({ children }: { children: ReactNode }) => children,
-  useLingui: () => ({ t: String.raw }),
-}));
 vi.mock("../../../lib/query/query", () => ({
   useSpaceQueries: () => ({
     meetings: {
@@ -44,6 +40,7 @@ vi.mock("@rakazo/ui-web", () => {
       variant?: string;
     }) => <button {...props} />,
     Dialog: Container,
+    DialogClose: Container,
     DialogContent: Container,
     DialogHeader: Container,
     DialogTitle: Container,

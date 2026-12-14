@@ -3,6 +3,7 @@ import type { PageVisibility } from "@rakazo/contracts";
 import { accountDisplay } from "@rakazo/core";
 import {
   Button,
+  Input,
   Popover,
   PopoverContent,
   PopoverTitle,
@@ -12,7 +13,9 @@ import {
 } from "@rakazo/ui-web";
 import { ArrowUpRight, Check, Globe, Lock, Share, Users } from "lucide-react";
 import type { ReactNode } from "react";
+import { useId } from "react";
 import { useCopyText } from "../../lib/copy-text";
+import { IconTooltip } from "../IconTooltip";
 
 const TILE = "grid size-8 shrink-0 place-items-center rounded-sm bg-foreground/[0.04]";
 const LINK_PILL =
@@ -105,35 +108,48 @@ export function SharePopover({
       icon: <Globe className="size-4 text-foreground/70!" strokeWidth={1.5} />,
     },
   ];
+  const trigger = (
+    <PopoverTrigger
+      aria-label={shared ? t`Share, anyone with the link can view` : compact ? t`Share` : undefined}
+      data-shared={shared || undefined}
+      render={
+        <Button
+          variant="floating"
+          size={compact ? "icon-lg" : "lg"}
+          className={
+            compact
+              ? "relative data-popup-open:text-foreground"
+              : "px-3.5 text-foreground/90 data-popup-open:text-foreground data-shared:pl-3"
+          }
+        />
+      }
+    >
+      {compact ? (
+        <>
+          <Share className="size-4" strokeWidth={1.75} />
+          {shared ? (
+            <span className="absolute -top-0.5 -right-0.5 grid size-[18px] place-items-center rounded-full bg-primary text-primary-foreground ring-2 ring-card">
+              <Globe className="size-3" strokeWidth={2} />
+            </span>
+          ) : null}
+        </>
+      ) : (
+        <>
+          {shared ? <Globe className="size-4 text-primary" strokeWidth={1.75} /> : null}
+          <Trans>Share</Trans>
+        </>
+      )}
+    </PopoverTrigger>
+  );
   return (
     <Popover open={open} onOpenChange={onOpenChange}>
-      <PopoverTrigger
-        aria-label={
-          shared ? t`Share, anyone with the link can view` : compact ? t`Share` : undefined
-        }
-        data-shared={shared || undefined}
-        className={
-          compact
-            ? "relative grid size-11 place-items-center rounded-full border border-foreground/[0.06] text-foreground outline-none hover:bg-foreground/[0.06] focus-visible:ring-2 focus-visible:ring-ring data-popup-open:bg-foreground/[0.06]"
-            : "flex h-[35px] items-center gap-1.5 rounded-full border border-foreground/[0.06] px-[15px] text-body text-foreground outline-none hover:bg-foreground/[0.06] focus-visible:ring-2 focus-visible:ring-ring data-popup-open:border-foreground/[0.1] data-popup-open:bg-foreground/[0.06] data-shared:pl-3"
-        }
-      >
-        {compact ? (
-          <>
-            <Share className="size-5" strokeWidth={1.8} />
-            {shared ? (
-              <span className="absolute -top-0.5 -right-0.5 grid size-[18px] place-items-center rounded-full bg-primary text-primary-foreground ring-2 ring-card">
-                <Globe className="size-3" strokeWidth={2} />
-              </span>
-            ) : null}
-          </>
-        ) : (
-          <>
-            {shared ? <Globe className="size-4 text-primary" strokeWidth={1.6} /> : null}
-            <Trans>Share</Trans>
-          </>
-        )}
-      </PopoverTrigger>
+      {compact ? (
+        <IconTooltip label={shared ? t`Share, anyone with the link can view` : t`Share`}>
+          {trigger}
+        </IconTooltip>
+      ) : (
+        trigger
+      )}
       <PopoverContent
         align="end"
         sideOffset={7.5}
@@ -220,20 +236,21 @@ export function SharePopover({
 /** The link, selected, for when the browser would not copy it: the user copies it by hand. */
 export function ManualCopy({ url }: { url: string }) {
   const { t } = useLingui();
+  const id = useId();
   return (
-    <label className="flex flex-col gap-1 text-label text-foreground/70">
-      <span role="alert">
+    <div className="flex flex-col gap-1 text-label text-foreground/70">
+      <label htmlFor={id} role="alert">
         <Trans>Couldn't copy. Select the link and copy it.</Trans>
-      </span>
-      <input
+      </label>
+      <Input
+        id={id}
         readOnly
         value={url}
         aria-label={t`Page link`}
-        // biome-ignore lint/a11y/noAutofocus: shown only once copying failed, to copy by hand
         autoFocus
         onFocus={(event) => event.currentTarget.select()}
-        className="h-8 w-full min-w-0 rounded-sm bg-foreground/[0.04] px-2.5 text-body-sm text-foreground ring-[0.5px] ring-border outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="text-body-sm"
       />
-    </label>
+    </div>
   );
 }

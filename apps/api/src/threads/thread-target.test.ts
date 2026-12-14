@@ -64,9 +64,10 @@ describe("queued run supersession", () => {
       run: {
         findMany: vi
           .fn()
-          .mockResolvedValueOnce([{ id: "run-old", taskId: "task-old" }])
+          .mockResolvedValueOnce([{ id: "run-old" }, { id: "run-claimed" }])
           .mockResolvedValueOnce([{ id: "run-old", userId: "user-1", spaceId: "space-1" }]),
-        updateMany: vi.fn(),
+        // A worker claimed run-claimed after the read, so only run-old is still queued.
+        updateManyAndReturn: vi.fn(async () => [{ id: "run-old", taskId: "task-old" }]),
       },
       message: { findMany: vi.fn(async () => []) },
       task: { update: vi.fn().mockResolvedValue({ id: "task-1" }), updateMany: vi.fn() },
@@ -84,8 +85,10 @@ describe("queued run supersession", () => {
         }),
       }),
     );
-    expect(tx.run.updateMany).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { id: { in: ["run-old"] } } }),
+    expect(tx.run.updateManyAndReturn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: { in: ["run-old", "run-claimed"] }, status: "queued" },
+      }),
     );
     expect(tx.task.updateMany).toHaveBeenCalledWith({
       where: { id: { in: ["task-old"] } },
@@ -147,7 +150,7 @@ describe("reaction messages", () => {
     } as unknown as PrismaClient;
     const jobs = { enqueue: vi.fn() };
     const actor = { spaceId: "space-1", userId: "user-1" } as Actor;
-    const target = { kind: "bot", botId: "bot-1", threadId: "thread-1" } as ThreadTarget;
+    const target = { kind: "bot", botId: "bot-1", threadId: "thread-1", bot: {} } as ThreadTarget;
     for (const [clientNonce, reaction] of [
       ["first", "❤️"],
       ["second", "👍"],
@@ -872,7 +875,7 @@ describe("threadSnapshot", () => {
           threadId: "thread-1",
           trigger: { notIn: ["tickets"] },
           status: {
-            in: ["queued", "leased", "running", "waiting_input", "waiting_takeover", "failed"],
+            in: ["failed", "completed", "cancelled"],
           },
         }),
       }),
@@ -1675,10 +1678,12 @@ function groupTarget() {
 }
 
 describe("sendThreadMessage", () => {
-  it.each(["latest", "reply", "unrelated-reply"] as const)(
-    "answers a waiting question through the composer (explicit older reply: %s)",
+  it.each(["latest", "reply", "unrelated-reply", "delegated-wait-notice"] as const)(
+    "answers a waiting question through the composer (%s)",
     async (scenario) => {
       const olderReply = scenario === "reply";
+      const delegated = scenario === "delegated-wait-notice";
+      const answerSeq = delegated ? 2 : 1;
       const tx = {
         space: { findUnique: vi.fn(async () => null) },
         user: { findMany: vi.fn().mockResolvedValue([]) },
@@ -1694,7 +1699,7 @@ describe("sendThreadMessage", () => {
           create: vi.fn().mockResolvedValue({
             id: "msg-1",
             threadId: "thread-1",
-            seq: 1,
+            seq: answerSeq,
             role: "user",
             blocks: [{ kind: "text", text: "Paris" }],
             botId: null,
@@ -1708,12 +1713,31 @@ describe("sendThreadMessage", () => {
               blocks: [{ kind: "ask", text: "Which city should I use?", status: "pending" }],
             },
           ]),
-          findFirst: vi.fn(async ({ where }: { where: { id?: string } }) => ({
-            id: olderReply && !where.id ? "newer-message" : "ask-1",
-            role: "bot",
-            botId: "bot-1",
-            blocks: [{ kind: "ask", text: "Which city should I use?", status: "pending" }],
-          })),
+          findFirst: vi.fn(async ({ where }: { where: { id?: string; seq?: { lt: number } } }) =>
+            delegated && !where.id && where.seq?.lt === answerSeq
+              ? {
+                  id: "wait-notice",
+                  seq: 1,
+                  role: "bot",
+                  runId: "run-waiting",
+                  blocks: [
+                    {
+                      kind: "bot_message_sent",
+                      toBotId: "supervisor",
+                      toBotName: "Supervisor",
+                      text: "Paused until the user responds in my chat: Which city should I use?",
+                      intent: "status",
+                    },
+                  ],
+                }
+              : {
+                  id: olderReply && !where.id ? "newer-message" : "ask-1",
+                  seq: 0,
+                  role: "bot",
+                  botId: "bot-1",
+                  blocks: [{ kind: "ask", text: "Which city should I use?", status: "pending" }],
+                },
+          ),
           update: vi.fn(),
         },
         run: {
@@ -1723,7 +1747,8 @@ describe("sendThreadMessage", () => {
               taskId: "task-1",
               status: "waiting_input",
               userId: "user-1",
-              trigger: "user",
+              trigger: delegated ? "bot_message" : "user",
+              sourceMessageId: delegated ? "delegated-request" : "user-request",
             },
           ]),
           findFirst: vi
@@ -1772,7 +1797,7 @@ describe("sendThreadMessage", () => {
           {
             text: "Paris",
             clientNonce: "nonce-ask",
-            ...(scenario === "latest"
+            ...(scenario === "latest" || delegated
               ? {}
               : { replyToMessageId: olderReply ? "ask-1" : "unrelated-message" }),
           },
@@ -1780,7 +1805,7 @@ describe("sendThreadMessage", () => {
       ).resolves.toMatchObject({
         runId: "run-waiting",
         taskId: "task-1",
-        seq: 1,
+        seq: answerSeq,
         runIds: ["run-waiting"],
       });
       // Snapshot reads can hold the thread row lock for up to 15s; the send must wait
@@ -1815,7 +1840,12 @@ describe("sendThreadMessage", () => {
       }
       expect(tx.steeringMessage.create).not.toHaveBeenCalled();
       expect(tx.task.create).not.toHaveBeenCalled();
-      expect(enqueue).toHaveBeenCalledWith(expect.objectContaining({ name: "run.continue" }));
+      expect(enqueue).toHaveBeenCalledWith(
+        expect.objectContaining({ name: "run.continue", payload: { runId: "run-waiting" } }),
+      );
+      expect(tx.run.updateMany).not.toHaveBeenCalledWith(
+        expect.objectContaining({ data: expect.objectContaining({ status: "cancelled" }) }),
+      );
       // The composer send is the main way users talk to a bot; it must count as a message.
       expect(analytics.capture).toHaveBeenCalledExactlyOnceWith(
         "user-1",
@@ -3789,7 +3819,7 @@ describe("sendThreadMessage", () => {
       $transaction: vi.fn(),
     } as unknown as PrismaClient;
     const actor = { spaceId: "workspace-1", userId: "user-1" } as Actor;
-    const target = { kind: "bot", botId: "bot-1", threadId: "thread-1" } as ThreadTarget;
+    const target = { kind: "bot", botId: "bot-1", threadId: "thread-1", bot: {} } as ThreadTarget;
 
     await expect(
       sendThreadMessage(
@@ -3857,7 +3887,7 @@ describe("sendThreadMessage", () => {
       $transaction: vi.fn(async (callback: (client: typeof tx) => unknown) => callback(tx)),
     } as unknown as PrismaClient;
     const actor = { spaceId: "workspace-1", userId: "user-1" } as Actor;
-    const target = { kind: "bot", botId: "bot-1", threadId: "thread-1" } as ThreadTarget;
+    const target = { kind: "bot", botId: "bot-1", threadId: "thread-1", bot: {} } as ThreadTarget;
 
     const result = await sendThreadMessage(
       {
@@ -3965,7 +3995,7 @@ describe("sendThreadMessage", () => {
           notifications: { send: vi.fn() } as never,
         },
         { spaceId: "workspace-1", userId: "user-1" } as Actor,
-        { kind: "bot", botId: "bot-1", threadId: "thread-1" } as ThreadTarget,
+        { kind: "bot", botId: "bot-1", threadId: "thread-1", bot: {} } as ThreadTarget,
         { text: "book the flight", clientNonce: nonce },
       );
     await send(clientNonce);
@@ -4036,7 +4066,7 @@ describe("sendThreadMessage", () => {
         jobs: { enqueue: vi.fn().mockResolvedValue(undefined) } as never,
       },
       { spaceId: "workspace-1", userId: "user-1" } as Actor,
-      { kind: "bot", botId: "bot-1", threadId: "thread-1" } as ThreadTarget,
+      { kind: "bot", botId: "bot-1", threadId: "thread-1", bot: {} } as ThreadTarget,
       { text: "hello", clientNonce: "nonce-1" },
     );
 
@@ -4101,7 +4131,7 @@ describe("sendThreadMessage", () => {
         $transaction: vi.fn(async (callback: (client: typeof tx) => unknown) => callback(tx)),
       } as unknown as PrismaClient;
       const actor = { spaceId: "workspace-1", userId: "user-1" } as Actor;
-      const target = { kind: "bot", botId: "bot-1", threadId: "thread-1" } as ThreadTarget;
+      const target = { kind: "bot", botId: "bot-1", threadId: "thread-1", bot: {} } as ThreadTarget;
 
       const result = await sendThreadMessage(
         {
@@ -4183,7 +4213,7 @@ describe("sendThreadMessage", () => {
       $transaction: vi.fn(async (callback: (client: typeof tx) => unknown) => callback(tx)),
     } as unknown as PrismaClient;
     const actor = { spaceId: "workspace-1", userId: "user-1" } as Actor;
-    const target = { kind: "bot", botId: "bot-1", threadId: "thread-1" } as ThreadTarget;
+    const target = { kind: "bot", botId: "bot-1", threadId: "thread-1", bot: {} } as ThreadTarget;
 
     const result = await sendThreadMessage(
       {
@@ -4284,7 +4314,7 @@ describe("sendThreadMessage", () => {
         $transaction: vi.fn(async (callback: (client: typeof tx) => unknown) => callback(tx)),
       } as unknown as PrismaClient;
       const actor = { spaceId: "workspace-1", userId: "user-1" } as Actor;
-      const target = { kind: "bot", botId: "bot-1", threadId: "thread-1" } as ThreadTarget;
+      const target = { kind: "bot", botId: "bot-1", threadId: "thread-1", bot: {} } as ThreadTarget;
 
       const result = await sendThreadMessage(
         {
@@ -4395,7 +4425,7 @@ describe("sendThreadMessage", () => {
         $transaction: vi.fn(async (callback: (client: typeof tx) => unknown) => callback(tx)),
       } as unknown as PrismaClient;
       const actor = { spaceId: "workspace-1", userId: "user-1" } as Actor;
-      const target = { kind: "bot", botId: "bot-1", threadId: "thread-1" } as ThreadTarget;
+      const target = { kind: "bot", botId: "bot-1", threadId: "thread-1", bot: {} } as ThreadTarget;
 
       const result = await sendThreadMessage(
         {
@@ -4491,7 +4521,7 @@ describe("sendThreadMessage", () => {
       $transaction: vi.fn(async (callback: (client: typeof tx) => unknown) => callback(tx)),
     } as unknown as PrismaClient;
     const actor = { spaceId: "workspace-1", userId: "user-1" } as Actor;
-    const target = { kind: "bot", botId: "bot-1", threadId: "thread-1" } as ThreadTarget;
+    const target = { kind: "bot", botId: "bot-1", threadId: "thread-1", bot: {} } as ThreadTarget;
 
     for (const replyQuote of [
       "C is fast",
@@ -4580,7 +4610,7 @@ describe("sendThreadMessage", () => {
       $transaction: vi.fn(async (callback: (client: typeof tx) => unknown) => callback(tx)),
     } as unknown as PrismaClient;
     const actor = { spaceId: "workspace-1", userId: "user-1" } as Actor;
-    const target = { kind: "bot", botId: "bot-1", threadId: "thread-1" } as ThreadTarget;
+    const target = { kind: "bot", botId: "bot-1", threadId: "thread-1", bot: {} } as ThreadTarget;
 
     const result = await sendThreadMessage(
       {

@@ -82,14 +82,13 @@ auditConfig:
 
 patchedDependencies:
   "@daytona/sdk@0.231.0": patches/@daytona__sdk@0.231.0.patch
-  "@expo/ui@58.0.29": patches/@expo__ui@58.0.29.patch
+  "@expo/ui@58.1.1": patches/@expo__ui@58.1.1.patch
   dockerode@5.0.1: patches/dockerode@5.0.1.patch
-  expo-sharing@58.0.23: patches/expo-sharing@58.0.23.patch
+  expo-sharing@58.0.24: patches/expo-sharing@58.0.24.patch
   expo-speech@58.0.4: patches/expo-speech@58.0.4.patch
   fflate@0.8.3: patches/fflate@0.8.3.patch
   node-gyp@12.4.0: patches/node-gyp@12.4.0.patch
   react-native-enriched-markdown@1.2.0: patches/react-native-enriched-markdown@1.2.0.patch
-  react-native-screens@4.30.1: patches/react-native-screens@4.30.1.patch
 
 # Dependency install scripts run only when listed true. The false entries are
 # no-ops on supported Node versions or optional native speedups with JS fallbacks.
@@ -108,3 +107,18 @@ allowBuilds:
   protobufjs: false
   react-native-enriched-markdown: false
   ssh2: false
+minimumReleaseAgeExclude:
+  - "@expo/cli@58.1.24"
+  - "@expo/log-box@58.0.16"
+  - "@expo/metro-config@58.0.26"
+  - "@expo/metro-file-map@58.0.9"
+  - "@expo/metro-runtime@58.0.19"
+  - "@expo/router-server@58.0.26"
+  - "@expo/ui@58.1.1"
+  - babel-preset-expo@58.0.29
+  - expo-file-system@58.0.17
+  - expo-media-library@58.0.15
+  - expo-router@58.0.35
+  - expo-secure-store@58.0.4
+  - expo-status-bar@58.0.6
+  - expo@58.1.2

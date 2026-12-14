@@ -1,6 +1,6 @@
 import type { ModelCatalogEntry, ModelCredential, ThinkingLevel } from "@rakazo/contracts";
 import { modelMark } from "../models/model-marks.js";
-import type { ConnectedModelChoice } from "../models/model-providers.js";
+import type { ChatModelChoice, ConnectedModelChoice } from "../models/model-providers.js";
 import {
   chatModelChoices,
   connectedModelChoices,
@@ -21,6 +21,33 @@ export function botModelKey(bot: {
   return bot.modelProvider && bot.modelId
     ? modelOptionKey(bot.modelProvider, bot.modelId, bot.modelCredentialId)
     : "";
+}
+
+export type ConnectableCliProvider = {
+  provider: string;
+  label: string;
+  signInCommand?: string;
+};
+
+const CONNECT_CLI_KEY_PREFIX = "connect:";
+
+/** Picker rows for unconnected local CLI providers, shared by web and mobile model lists. */
+export function connectableCliChoices(
+  providers: readonly ConnectableCliProvider[] | undefined,
+): ChatModelChoice[] {
+  return (providers ?? []).map((item) => ({
+    key: `${CONNECT_CLI_KEY_PREFIX}${item.provider}`,
+    label: item.label,
+    provider: item.provider,
+  }));
+}
+
+/** Extracts the provider id from a choice built by `connectableCliChoices`, or undefined. */
+export function connectableCliProviderId(
+  choice: Pick<ChatModelChoice, "key" | "provider">,
+): string | undefined {
+  if (!choice.key.startsWith(CONNECT_CLI_KEY_PREFIX)) return undefined;
+  return choice.provider || choice.key.slice(CONNECT_CLI_KEY_PREFIX.length) || undefined;
 }
 
 type SpaceDefault = {
@@ -131,14 +158,46 @@ export function botModelState({
   const thinkingLevels: ThinkingLevel[] =
     onLevels.length && defaultThinkingLevel === "off" ? ["off", ...onLevels] : onLevels;
 
+  const selectedRow = connected.find((choice) => choice.key === selectedRowKey);
+  const pinnedRowKey =
+    selectedModel?.credentialId &&
+    selectedRow &&
+    connectionForModelChoice(credentials, selectedRow)?.id === selectedModel.credentialId
+      ? shownKey
+      : "";
+
+  const savedModelKey = (key: string) => (key === defaultModelKey ? "" : key);
+
+  const connectableCliProviders: ConnectableCliProvider[] = [];
+  const seenCliProviders = new Set<string>();
+  for (const item of catalog) {
+    if (item.auth !== "cli" || seenCliProviders.has(item.provider)) continue;
+    if (credentials.some((cred) => cred.provider === item.provider)) continue;
+    seenCliProviders.add(item.provider);
+    connectableCliProviders.push({
+      provider: item.provider,
+      label: item.providerName ?? item.label,
+      ...(item.cliSetup?.signInCommand ? { signInCommand: item.cliSetup.signInCommand } : {}),
+    });
+  }
+
   return {
     selectedModel,
     selectedModelKey,
+    pinnedRowKey,
     shownKey,
     defaultEntry,
     choices,
+    /** Local CLI providers the server offers that have not been connected yet. */
+    connectableCliProviders,
     /** The model key to save for a pick: "" for the Space default's, so the bot keeps following it. */
-    savedModelKey: (key: string) => (key === defaultModelKey ? "" : key),
+    savedModelKey,
+    /** Re-selecting an explicit pin is a no-op, even if its row is also the Space default. */
+    pickedModelKey: (key: string) => {
+      if (key === pinnedRowKey) return;
+      const saved = savedModelKey(key);
+      if (saved !== selectedModelKey) return saved;
+    },
     /** No connected provider offers a model, so a picker should offer to connect one. */
     nothingConnected: connected.length === 0,
     selectedName,

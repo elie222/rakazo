@@ -158,6 +158,31 @@ describe("isAutoReviewCheckerConfigured", () => {
         env: { RAKAZO_AUTO_REVIEW_PROVIDER: "scripted" },
       }),
     ).toBe(false);
+    // A decision model without a deployment key is not operator-configured even when a credit offering shares its provider.
+    const openCodeOfferings = JSON.stringify({
+      defaultOfferingId: "go-default",
+      offerings: [
+        {
+          id: "go-default",
+          provider: "opencode-go",
+          modelId: "claude-haiku-5-5",
+          connectionId: "operator-go",
+        },
+      ],
+    });
+    expect(
+      isAutoReviewCheckerConfigured({
+        env: { MODEL_CREDIT_OFFERINGS: openCodeOfferings },
+        checker: { provider: "opencode-go", model: "jev-1.14" },
+      }),
+    ).toBe(false);
+    expect(
+      isAutoReviewCheckerConfigured({
+        env: { MODEL_CREDIT_OFFERINGS: openCodeOfferings },
+        checker: { provider: "opencode-go", model: "jev-1.14" },
+        hasUserCredentialForProvider: (provider) => provider === "opencode-go",
+      }),
+    ).toBe(true);
   });
 });
 
@@ -750,6 +775,35 @@ describe("runAutoReviewJudge timeout", () => {
     ).resolves.toMatchObject({ decision: "error", reason: "Checker failed." });
     expect(warn).toHaveBeenCalledExactlyOnceWith(
       "[auto-review] checker openai-compatible/fixture failed: Error: status failed: [redacted] [redacted] us",
+    );
+  });
+
+  it("logs a checker error reply once, redacted and truncated", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const runtime = {
+      run: () => ({
+        async *[Symbol.asyncIterator]() {
+          const reply = `I hit a problem: quota exceeded for fake-checker-key ${"x".repeat(300)}`;
+          yield { type: "text", text: reply };
+          yield { type: "done", text: reply };
+        },
+      }),
+    };
+    await expect(
+      runAutoReviewJudge({
+        runtime: runtime as never,
+        checker: { provider: "openrouter", model: "x" },
+        apiKey: "fake-checker-key",
+        prompt: "test",
+        runId: "run",
+        spaceId: "ws",
+        userId: "user",
+        botId: "bot",
+        threadId: "thread",
+      }),
+    ).resolves.toMatchObject({ decision: "error", reason: "Checker returned no decision." });
+    expect(warn).toHaveBeenCalledExactlyOnceWith(
+      `[auto-review] checker openrouter/x replied with an error: I hit a problem: quota exceeded for [redacted] ${"x".repeat(152)}…`,
     );
   });
 

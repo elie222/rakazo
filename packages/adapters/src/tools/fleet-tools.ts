@@ -16,20 +16,27 @@ import {
 } from "@rakazo/contracts";
 import {
   CARD_TITLE_ESCAPED_CHARACTERS,
+  ClientError,
   messagingProviderNamed,
   ONCE_ROUTINE_CRON,
   redactSecrets,
 } from "@rakazo/core";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
+  artifactVisibilityFilters,
+  assertCanChangeBot,
   commitBotUpdate,
   createGroupRepos,
   createRepos,
   InstructionConflictError,
   IsolationError,
   isRecordNotFound,
+  ModelLockedError,
+  readSpacePolicy,
   SpaceDeletionInProgressError,
+  safeIsSpaceOwner,
   storedMessageBlocks,
+  visibleBotWhere,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import type { FleetCardSummary } from "../approvals/approval-ask.js";
@@ -53,6 +60,7 @@ import {
 } from "../routines/routine-triggers.js";
 import type { ExecutorDeps } from "../runs/executor/executor-deps.js";
 import { listPiCatalog, scriptedCatalogEntry } from "../runtime/pi/models/pi-models.js";
+import { MIN_REDACTED_HIDDEN_VALUE_EVERY_RUN } from "../secrets/vault/vault-redaction.js";
 import type { ScheduleToolDeps } from "./schedule-tools.js";
 import {
   compactScheduleInput,
@@ -281,6 +289,10 @@ async function prepareChildModel(
 
   const child = await resolveBot(deps.prisma, run, args);
   if ("error" in child) return child;
+  const unmanaged = await unmanagedBotRefusal(deps.prisma, run, child);
+  if (unmanaged) return refuse(unmanaged.error);
+  const locked = (await readSpacePolicy(deps.prisma, run.spaceId)).model;
+  if (model && locked) return refuse(new ModelLockedError().message);
   const previous = {
     provider: child.modelProvider,
     model: child.modelId,
@@ -299,24 +311,24 @@ async function prepareChildModel(
     {
       userId: run.userId,
       spaceId: run.spaceId,
-      provider: chosen?.provider ?? null,
-      model: chosen?.model ?? null,
+      ...lockedModelCheck(locked, chosen?.provider ?? null, chosen?.model ?? null, previous),
       thinkingLevel: thinkingLevel ?? null,
-      current: previous,
     },
   );
   if (!validated.ok) return refuse(validated.error);
+  // Under a lock the bot follows the Space's model, which the level was checked against.
+  const next = locked ? { provider: null, model: null } : validated;
   // Leaving the level out resets it to the default, so that is a change when one was set.
   if (
-    validated.provider === previous.provider &&
-    validated.model === previous.model &&
+    next.provider === previous.provider &&
+    next.model === previous.model &&
     (thinkingLevel ?? null) === previous.thinkingLevel
   ) {
     return refuse("That bot already uses this model.");
   }
   const lines = [
     `From: ${modelLabel(previous.provider, previous.model)}`,
-    `To: ${modelLabel(validated.provider, validated.model)}`,
+    `To: ${modelLabel(next.provider, next.model)}`,
   ];
   if (thinkingLevel) lines.push(`Thinking: ${thinkingLevel}`);
   // The change resets a level the owner set; the card says so.
@@ -327,8 +339,8 @@ async function prepareChildModel(
       botId: child.id,
       botName: child.name,
       previous,
-      provider: validated.provider,
-      model: validated.model,
+      provider: next.provider,
+      model: next.model,
       ...(thinkingLevel ? { thinkingLevel } : {}),
     },
     summary: { title: `Change the model of ${cardName(child.name)}?`, lines },
@@ -459,6 +471,8 @@ async function prepareChildInstructions(
   const child = await resolveBot(deps.prisma, run, args);
   if ("error" in child) return child;
   if (!child.thread) return refuse(NOT_FOUND);
+  const unmanaged = await unmanagedBotRefusal(deps.prisma, run, child);
+  if (unmanaged) return refuse(unmanaged.error);
   const current = await deps.prisma.bot.findUniqueOrThrow({
     where: { id: child.id },
     select: { instructions: true, instructionHistory: true },
@@ -581,7 +595,7 @@ export async function listFleet(
   if (detail) return { bot: detail, bots: [], groups: [], sections: [], truncated: false };
   const [bots, groups, sections, fallback] = await Promise.all([
     prisma.bot.findMany({
-      where: activeBotsWhere(run),
+      where: await visibleActiveBotsWhere(prisma, run),
       select: {
         id: true,
         name: true,
@@ -737,6 +751,7 @@ export async function organizeBot(
       const target = await resolveBot(deps.prisma, run, args);
       if ("error" in target) return { error: target.error };
       if (!target.thread) return { error: NOT_FOUND };
+      await assertCanChangeBot(deps.prisma, actor, target);
       // A named section is always the user's own: found or created by name in their scope.
       if (section) {
         await createRepos(deps.prisma).createBotSection(actor, { botId: target.id, name: section });
@@ -744,6 +759,7 @@ export async function organizeBot(
       await commitBotUpdate({
         prisma: deps.prisma,
         notify: (threadId, seq) => deps.events.notify(threadId, seq),
+        actor,
         spaceId: run.spaceId,
         threadId: target.thread.id,
         botId: target.id,
@@ -888,6 +904,8 @@ export async function setChildInstructions(
   const child = await resolveBot(deps.prisma, run, { bot_id: canonical.botId });
   if ("error" in child) return { error: child.error };
   if (!child.thread) return { error: NOT_FOUND };
+  const unmanaged = await unmanagedBotRefusal(deps.prisma, run, child);
+  if (unmanaged) return unmanaged;
   const current = await deps.prisma.bot.findUniqueOrThrow({
     where: { id: child.id },
     select: { instructions: true, instructionHistory: true },
@@ -905,15 +923,29 @@ export async function setChildInstructions(
       threadId: child.thread.id,
       botId: child.id,
       emitBotUpdated: true,
+      actor: actorOf(run),
       data: { instructions },
       expectedInstructions: current.instructions,
       reason: `Updated by ${singleLine(caller?.name ?? "a bot")}`,
     });
   } catch (error) {
     if (error instanceof InstructionConflictError) return { error: CHILD_CHANGED };
+    if (error instanceof ClientError) return { error: error.message };
     throw error;
   }
   return { ok: true, botId: child.id, name: singleLine(child.name), length: instructions.length };
+}
+
+/** Under a Space lock only a level is checked, against the locked model, as a bot's own edit is. */
+function lockedModelCheck(
+  locked: { provider: string; modelId: string } | null,
+  provider: string | null,
+  model: string | null,
+  current: { provider: string | null; model: string | null },
+) {
+  if (!locked) return { provider, model, current };
+  const lockedModel = { provider: locked.provider, model: locked.modelId };
+  return { ...lockedModel, current: lockedModel };
 }
 
 /** Apply the approved model, checking the child and the model again: either may have changed. */
@@ -935,6 +967,8 @@ export async function setChildBotModel(
   const child = await resolveBot(deps.prisma, run, { bot_id: canonical.botId });
   if ("error" in child) return { error: child.error };
   if (!child.thread) return { error: NOT_FOUND };
+  const unmanaged = await unmanagedBotRefusal(deps.prisma, run, child);
+  if (unmanaged) return unmanaged;
   const previous = asRecord(canonical.previous);
   if (
     (previous?.provider ?? null) !== child.modelProvider ||
@@ -943,18 +977,24 @@ export async function setChildBotModel(
   ) {
     return { error: "That bot's model changed since you approved; ask again." };
   }
+  const locked = (await readSpacePolicy(deps.prisma, run.spaceId)).model;
+  const provider = text(canonical.provider) ?? null;
+  const model = text(canonical.model) ?? null;
+  if (locked && (provider || model)) return { error: new ModelLockedError().message };
   const validated = await validateBotModelChange(
     { prisma: deps.prisma, ...deps.modelChange },
     {
       userId: run.userId,
       spaceId: run.spaceId,
-      provider: text(canonical.provider) ?? null,
-      model: text(canonical.model) ?? null,
+      ...lockedModelCheck(locked, provider, model, {
+        provider: child.modelProvider,
+        model: child.modelId,
+      }),
       thinkingLevel: text(canonical.thinkingLevel) ?? null,
-      current: { provider: child.modelProvider, model: child.modelId },
     },
   );
   if (!validated.ok) return { error: validated.error };
+  const next = locked ? { provider: null, model: null } : validated;
   try {
     await commitBotUpdate({
       prisma: deps.prisma,
@@ -963,28 +1003,30 @@ export async function setChildBotModel(
       threadId: child.thread.id,
       botId: child.id,
       emitBotUpdated: true,
+      actor: actorOf(run),
       expectedSettings: {
         modelProvider: child.modelProvider,
         modelId: child.modelId,
         thinkingLevel: child.thinkingLevel ?? null,
       },
       data: {
-        modelProvider: validated.provider,
-        modelId: validated.model,
+        modelProvider: next.provider,
+        modelId: next.model,
         thinkingLevel: validated.thinkingLevel,
       },
     });
   } catch (error) {
     if (isRecordNotFound(error))
       return { error: "That bot's model changed since you approved; ask again." };
+    if (error instanceof ClientError) return { error: error.message };
     throw error;
   }
   return {
     ok: true,
     botId: child.id,
     name: singleLine(child.name),
-    provider: validated.provider,
-    model: validated.model,
+    provider: next.provider,
+    model: next.model,
     thinkingLevel: validated.thinkingLevel,
   };
 }
@@ -1012,7 +1054,7 @@ export async function createChildRoutine(
   // is not the approved one.
   const linked = approved?.chat
     ? await deps.prisma.messagingIdentity.findUnique({
-        where: { botId: child.id },
+        where: { botId_userId: { botId: child.id, userId: child.userId } },
         select: { provider: true },
       })
     : null;
@@ -1101,6 +1143,21 @@ export function actorOf(run: FleetRun): Actor {
   return { spaceId: run.spaceId, userId: run.userId, email: "", isDeploymentOwner: false };
 }
 
+/** The private-bot manager rule as a tool refusal: only its creator or a Space owner changes it. */
+export async function unmanagedBotRefusal(
+  prisma: Pick<PrismaClient, "spaceMember">,
+  run: FleetRun,
+  bot: { userId: string; conversationMode?: string | null },
+): Promise<{ error: string } | undefined> {
+  try {
+    await assertCanChangeBot(prisma, actorOf(run), bot);
+  } catch (error) {
+    if (error instanceof ClientError) return { error: error.message };
+    throw error;
+  }
+  return undefined;
+}
+
 const DEFAULT_ISOLATION_MESSAGE = new IsolationError().message;
 
 /** A bare isolation failure says only "not found"; one with its own message says why. */
@@ -1108,7 +1165,9 @@ function repoRefusal(error: unknown): { error: string } {
   if (error instanceof IsolationError) {
     return { error: error.message === DEFAULT_ISOLATION_MESSAGE ? NOT_FOUND : error.message };
   }
-  if (error instanceof SpaceDeletionInProgressError) return { error: error.message };
+  if (error instanceof SpaceDeletionInProgressError || error instanceof ClientError) {
+    return { error: error.message };
+  }
   throw error;
 }
 
@@ -1141,11 +1200,22 @@ const botSelect = {
   modelId: true,
   thinkingLevel: true,
   userId: true,
+  conversationMode: true,
+  access: true,
+  spaceRole: true,
   thread: { select: { id: true } },
 } satisfies Prisma.BotSelect;
 
 function activeBotsWhere(run: FleetRun): Prisma.BotWhereInput {
   return { ...managedBotsWhere(run), archivedAt: null };
+}
+
+async function visibleActiveBotsWhere(
+  prisma: PrismaClient,
+  run: FleetRun,
+): Promise<Prisma.BotWhereInput> {
+  const spaceOwner = await safeIsSpaceOwner(prisma, actorOf(run));
+  return { ...activeBotsWhere(run), AND: [visibleBotWhere(run.userId, spaceOwner)] };
 }
 
 /** Exact ids or exact names, in the order given; every one must match exactly one active bot. */
@@ -1158,7 +1228,7 @@ async function resolveBots(
   const names = input.names ?? [];
   const rows = await prisma.bot.findMany({
     where: {
-      ...activeBotsWhere(run),
+      ...(await visibleActiveBotsWhere(prisma, run)),
       ...(ids.length ? { id: { in: ids } } : { name: { in: names } }),
     },
     select: { id: true, name: true },
@@ -1194,7 +1264,7 @@ export async function resolveBot(
   if (!id && !name) return refuse("Pass bot_id or bot_name.");
   const target = id ? { id } : { name };
   const bots = await prisma.bot.findMany({
-    where: { ...activeBotsWhere(run), ...target },
+    where: { ...(await visibleActiveBotsWhere(prisma, run)), ...target },
     select: botSelect,
     take: 2,
   });
@@ -1280,8 +1350,12 @@ export function credentialField(
   fields: Record<string, unknown>,
   secrets: readonly string[],
 ): string | undefined {
+  // A shorter value, such as a command variable set to `dev`, also appears in ordinary words.
+  const credentials = secrets.filter(
+    (secret) => secret.length >= MIN_REDACTED_HIDDEN_VALUE_EVERY_RUN,
+  );
   const field = Object.entries(fields).find(
-    ([, value]) => typeof value === "string" && redactSecrets(value, [...secrets]) !== value,
+    ([, value]) => typeof value === "string" && redactSecrets(value, credentials) !== value,
   )?.[0];
   return field ? `${field} cannot contain credentials.` : undefined;
 }
@@ -1344,11 +1418,16 @@ export function spaceImageLoader(
   deps: Pick<ExecutorDeps, "prisma" | "artifacts">,
   spaceId: string,
   context: AdapterContext,
+  userId?: string,
 ) {
   return async (id: string) => {
     if (!deps.artifacts) return null;
+    const actorUserId = userId ?? context.userId;
+    const visibility = actorUserId
+      ? await artifactVisibilityFilters(deps.prisma, { spaceId, userId: actorUserId })
+      : [];
     const row = await deps.prisma.artifact.findFirst({
-      where: { id, spaceId },
+      where: { id, spaceId, ...(visibility.length ? { AND: visibility } : {}) },
       select: { mimeType: true, storageKey: true },
     });
     if (!row || !isAttachmentImageMimeType(row.mimeType)) return null;
@@ -1388,7 +1467,7 @@ export async function updateOwnBotFromTool(
     artifactId: args.artifact_id,
     useAttachedImage: args.use_attached_image,
     sourceImageArtifactIds,
-    loadArtifact: spaceImageLoader(deps, run.spaceId, context),
+    loadArtifact: spaceImageLoader(deps, run.spaceId, context, run.userId),
   });
   if ("error" in avatar && avatar.error !== "missing") {
     return { error: avatar.error };

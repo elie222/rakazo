@@ -41,7 +41,18 @@ export type MobileBot = Pick<
   | "dailyCheckIns"
   | "meetingsEnabled"
 > &
-  Partial<Pick<Bot, "parentBotId" | "spaceId" | "instructions" | "snoozedUntil">>;
+  Partial<
+    Pick<
+      Bot,
+      | "parentBotId"
+      | "spaceId"
+      | "instructions"
+      | "snoozedUntil"
+      | "access"
+      | "canEdit"
+      | "canManageAccess"
+    >
+  >;
 export type MobileBotSection = BotSection;
 export type MobileMe = Pick<
   Me,
@@ -86,7 +97,8 @@ export type MobileSpace = Space;
 export type MobileSpaceNavigation = SpaceNavigation;
 /**
  * A thread as the screen holds it: live events patch it between refreshes, and a saved chat
- * reopens without its cursor, runs, or computer.
+ * reopens with its event cursor (so a failed fetch can resume without replaying history) but
+ * without its runs or computer.
  */
 export type MobileSnapshot = Omit<
   ThreadSnapshot,

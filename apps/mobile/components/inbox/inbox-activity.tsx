@@ -1,7 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import type { RunActivityRow } from "@rakazo/contracts";
 import { activitySections } from "@rakazo/core";
-import { activityPreview, runStatusLabel } from "@rakazo/i18n/activity";
+import { activityBrowserRouteLabel, activityPreview, runStatusLabel } from "@rakazo/i18n/activity";
 import type { Href } from "expo-router";
 import type { ReactElement, ReactNode } from "react";
 import { useMemo } from "react";
@@ -239,12 +239,15 @@ function ActivityRow({
   const preview = detailed ? (snippet ? `${status}: ${snippet}` : status) : snippet;
   // Compact rows hide tags, so the group stays in the title.
   const title = [run.botName, run.groupName].filter(Boolean).join(", ");
+  const label = [title, status, activityBrowserRouteLabel(run.browserEgressRoute)]
+    .filter(Boolean)
+    .join(", ");
   return (
     <ConversationRow
       title={title}
       preview={preview}
       time={detailed ? formatActivityRelativeTime(run.updatedAt) : ""}
-      accessibilityLabel={`${title}, ${status}`}
+      accessibilityLabel={label}
       onPress={onPress}
       actions={actions}
       onAction={onAction}

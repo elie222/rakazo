@@ -8,8 +8,15 @@ import {
   useNativeLinkConfirm,
 } from "@rakazo/chat-ui/native";
 import type { ProductItem } from "@rakazo/contracts";
-import { productBuyTarget, productLinkHref, productPhotos, productStoreName } from "@rakazo/core";
+import {
+  productBuyTarget,
+  productLinkHref,
+  productPhotos,
+  productRestockCard,
+  productStoreName,
+} from "@rakazo/core";
 import { productBuyText } from "@rakazo/i18n/product-buy";
+import { restockNotifyText } from "@rakazo/i18n/restock-notify";
 import type { ColorTokens } from "@rakazo/ui-tokens";
 import { darkTokens, fontWeight, typeScale } from "@rakazo/ui-tokens";
 import type { ReactNode } from "react";
@@ -42,7 +49,7 @@ export function ProductsBlockView({
 }: {
   items: readonly ProductItem[];
   actionProps: MessageActionProps;
-  /** The chat whose composer an item's purchase is offered to. */
+  /** The chat whose composer an item's purchase or a sold-out item's restock watch is offered to. */
   target: { botId: string } | { groupId: string };
 }) {
   const { t } = useLingui();
@@ -51,6 +58,12 @@ export function ProductsBlockView({
     ? undefined
     : (item: ProductItem) => {
         const text = productBuyText(item);
+        if (text) offerComposerText("botId" in target ? target.botId : target.groupId, text);
+      };
+  const onNotifyRestock = readOnly
+    ? undefined
+    : (item: ProductItem) => {
+        const text = restockNotifyText(item);
         if (text) offerComposerText("botId" in target ? target.botId : target.groupId, text);
       };
   const tokens = useMobileTokens();
@@ -94,6 +107,7 @@ export function ProductsBlockView({
             item={item}
             width={cardWidth}
             actionProps={actionProps}
+            onNotifyRestock={onNotifyRestock}
             tokens={tokens}
             loads={loads}
             onFail={(src) => setFailed((current) => new Set(current).add(src))}
@@ -121,6 +135,7 @@ function ProductCard({
   item,
   width,
   actionProps,
+  onNotifyRestock,
   tokens,
   loads,
   onFail,
@@ -129,6 +144,7 @@ function ProductCard({
   item: ProductItem;
   width: number;
   actionProps: MessageActionProps;
+  onNotifyRestock?: (item: ProductItem) => void;
   tokens: ColorTokens;
   loads: (src: string) => boolean;
   onFail: (src: string) => void;
@@ -141,6 +157,9 @@ function ProductCard({
   // Swiping between a product's photos would fight the swipe between products, so the card shows
   // the first photo that loads.
   const photo = productPhotos(item).find(loads);
+  const stock = productRestockCard(item);
+  const badge = stock.outOfStockBadge ? t`Out of stock` : item.badge;
+  const notify = stock.watchUrl ? onNotifyRestock : undefined;
   return (
     <View
       style={[styles.card, { width, backgroundColor: tokens.card, borderColor: tokens.border }]}
@@ -165,9 +184,9 @@ function ProductCard({
           ) : (
             <StoreMark item={item} size={56} radius={16} tokens={tokens} />
           )}
-          {item.badge && (
+          {badge && (
             <Text numberOfLines={1} style={styles.badge}>
-              {item.badge}
+              {badge}
             </Text>
           )}
         </View>
@@ -175,6 +194,11 @@ function ProductCard({
           <Text numberOfLines={1} style={[styles.title, { color: tokens.foreground }]}>
             {item.title}
           </Text>
+          {item.variant && (
+            <Text numberOfLines={1} style={[styles.detail, { color: tokens.mutedForeground }]}>
+              {item.variant}
+            </Text>
+          )}
           <ProductMeta item={item} tokens={tokens} />
           {item.price && (
             <Text numberOfLines={1} style={[styles.title, { color: tokens.foreground }]}>
@@ -215,6 +239,15 @@ function ProductCard({
             style={styles.action}
           />
         )
+      )}
+      {notify && (
+        <NativeActionButton
+          label={t`Notify me`}
+          prominence="secondary"
+          size="compact"
+          onPress={() => notify(item)}
+          style={styles.action}
+        />
       )}
     </View>
   );

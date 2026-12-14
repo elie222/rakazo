@@ -1,5 +1,6 @@
+import { McpServerSchema } from "@rakazo/contracts";
 import { describe, expect, it } from "vitest";
-import { assertMcpRemoteEndpoint, mcpServerDto } from "./mcp-servers.js";
+import { assertMcpRemoteEndpoint, filterValidMcpServerDtos, mcpServerDto } from "./mcp-servers.js";
 
 describe("assertMcpRemoteEndpoint", () => {
   const withLookup = (code: string) =>
@@ -74,5 +75,112 @@ describe("mcpServerDto", () => {
     });
     expect(asManager.oauthAuthorizationServer).toBe(oauth.authorizationServer);
     expect(asManager.oauthRedirectUri).toBe(oauthRedirectUri);
+  });
+
+  it("normalizes legacy hyphenated transport spellings so the DTO passes the output schema", () => {
+    const oauth = {
+      status: "connected" as const,
+      clientId: "client-placeholder",
+      authorizationServer: "https://issuer.example.test/?x=placeholder",
+      credential: true,
+      hasBearerToken: false,
+      defaultClient: false,
+    };
+    const viewer = {
+      spaceId: "space-1",
+      managedOrganizationId: null,
+      oauthRedirectUri: "https://app.example.test/mcp/oauth/callback",
+    };
+    const row = (transport: string) => ({
+      id: "srv-1",
+      spaceId: null,
+      organizationId: null,
+      slug: "mail",
+      name: "mail",
+      description: "",
+      transport,
+      endpoint: "https://mcp.example.test/mcp",
+      command: null,
+      args: [],
+      hasArgs: false,
+      env: {},
+      files: {},
+      headers: {},
+      secretId: null,
+      enabled: true,
+      revision: 1,
+      healthStatus: "unknown",
+      healthMessage: null,
+      healthToolCount: null,
+      healthCheckedAt: null,
+      createdAt: new Date(0),
+      updatedAt: new Date(0),
+    });
+
+    // Plugin mcp.json / docs and hand-edited rows use the hyphenated spelling;
+    // the persisted DTO enum and the RPC output schema use the underscore form.
+    for (const legacy of ["streamable-http", "http"]) {
+      const dto = mcpServerDto(row(legacy), oauth, viewer);
+      expect(dto.transport).toBe("streamable_http");
+      expect(McpServerSchema.safeParse(dto).success).toBe(true);
+    }
+    for (const current of ["streamable_http", "sse", "stdio"]) {
+      const dto = mcpServerDto(row(current), oauth, viewer);
+      expect(dto.transport).toBe(current);
+      expect(McpServerSchema.safeParse(dto).success).toBe(true);
+    }
+  });
+});
+
+describe("filterValidMcpServerDtos", () => {
+  const oauth = {
+    status: "connected" as const,
+    clientId: "client-placeholder",
+    authorizationServer: "https://issuer.example.test/",
+    credential: true,
+    hasBearerToken: false,
+    defaultClient: false,
+  };
+  const viewer = {
+    spaceId: "space-1",
+    managedOrganizationId: null,
+    oauthRedirectUri: "https://app.example.test/mcp/oauth/callback",
+  };
+  const row = (id: string, transport: string) => ({
+    id,
+    spaceId: null,
+    organizationId: null,
+    slug: "mail",
+    name: "mail",
+    description: "",
+    transport,
+    endpoint: "https://mcp.example.test/mcp",
+    command: null,
+    args: [],
+    hasArgs: false,
+    env: {},
+    files: {},
+    headers: {},
+    secretId: null,
+    enabled: true,
+    revision: 1,
+    healthStatus: "unknown",
+    healthMessage: null,
+    healthToolCount: null,
+    healthCheckedAt: null,
+    createdAt: new Date(0),
+    updatedAt: new Date(0),
+  });
+
+  it("keeps valid and normalized DTOs and skips rows that fail the output schema", () => {
+    const healthy = mcpServerDto(row("srv-good", "streamable_http"), oauth, viewer);
+    const legacy = mcpServerDto(row("srv-legacy", "streamable-http"), oauth, viewer);
+    // A DTO-like object that cannot satisfy the output schema stands in for a
+    // corrupt row; it must be skipped instead of failing the whole list.
+    const corrupt = { id: "srv-bad" } as never;
+
+    const result = filterValidMcpServerDtos([healthy, legacy, corrupt]);
+
+    expect(result.map((server) => server.id)).toEqual(["srv-good", "srv-legacy"]);
   });
 });

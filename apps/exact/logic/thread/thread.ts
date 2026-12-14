@@ -136,6 +136,7 @@ async function readSnapshot(
     previous,
     { ...next, ...group, spaceId: next.spaceId ?? space ?? previous?.spaceId },
     true,
+    thread.newerCursor,
   );
   if (thread.snapshot !== previous) thread.snapshotResponse = request;
   thread.stale = false;

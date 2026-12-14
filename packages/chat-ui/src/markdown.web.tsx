@@ -353,7 +353,9 @@ export function useLinkPrompt(container: RefObject<HTMLElement | null>): ReactNo
       const href = anchor && element.contains(anchor) ? anchor.getAttribute("href") : null;
       if (!href) return;
       event.preventDefault();
-      open(new URL(href, document.baseURI).href);
+      // A drawn link skips the renderer's protocol check, so it gets the same allowlist here.
+      const target = sanitizeMarkdownUrl(new URL(href, document.baseURI).href);
+      if (target) open(target);
     };
     element.addEventListener("click", hold);
     element.addEventListener("auxclick", hold);

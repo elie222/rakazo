@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 import { beforeEach, expect, it, vi } from "vitest";
 import type { ChatSplit } from "./chat-route-header";
 import { chatRouteHeader } from "./chat-route-header";
@@ -20,6 +19,8 @@ vi.mock("../../../lib/thread/scroll/thread-edges", () => ({
   threadEdgeOptions: () => ({ headerTransparent: true }),
 }));
 vi.mock("../../native/native-symbol", () => ({ NativeSymbol: () => null }));
+vi.mock("@expo/ui/community/menu", () => ({ MenuView: () => null }));
+vi.mock("../../../lib/native/native", () => ({ useResolvedAppearance: () => "light" }));
 vi.mock("./chat-header-title", () => ({ ChatHeaderTitle: () => null }));
 vi.mock("../../native/sheet-header", () => ({
   trailingHeaderOptions: (label: string) => ({
@@ -44,7 +45,7 @@ it("declares a bot chat's title and its invite gift when the screen is created",
   expect(options.headerTitle).toBeTypeOf("function");
   expect(options.headerTitleAlign).toBe("center");
   expect(options.headerTransparent).toBe(true);
-  const [item] = rightItems(options);
+  const [, item] = rightItems(options);
   expect(item).toMatchObject({ type: "button", icon: { type: "sfSymbol", name: "gift" } });
   (item as { onPress: () => void }).onPress();
   expect(push).toHaveBeenCalledWith("/invite");
@@ -52,10 +53,19 @@ it("declares a bot chat's title and its invite gift when the screen is created",
   expect(options.headerBackVisible).toBe(true);
 });
 
-it("leaves a bot chat's right side empty when the account cannot invite", () => {
+it("declares a bot chat's … menu, which leads with the bot's profile", () => {
   const options = header({ botId: "bot-1", name: "Helper" });
-  expect(rightItems(options)).toEqual([]);
-  expect(options.headerRight).toBeUndefined();
+  const [menu] = rightItems(options) as {
+    type: string;
+    menu: { items: { label: string; onPress: () => void }[] };
+  }[];
+  expect(menu?.type).toBe("menu");
+  expect(menu?.menu.items.map((item) => item.label)).toEqual(["View profile"]);
+  menu?.menu.items[0]?.onPress();
+  expect(push).toHaveBeenCalledWith({
+    pathname: "/bot-profile",
+    params: { botId: "bot-1", name: "Helper" },
+  });
 });
 
 it("declares a group chat's settings button, which opens the group's settings", () => {

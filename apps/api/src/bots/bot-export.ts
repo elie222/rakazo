@@ -21,8 +21,10 @@ import {
   accountDeactivated,
   createRepos,
   IsolationError,
+  isPrivateBot,
   parseComputerMode,
   requireMembership,
+  routineActorVisibleWhere,
   runAsTenant,
   runGeneratorAsTenant,
 } from "@rakazo/db";
@@ -74,10 +76,11 @@ export async function exportBotManifest(
   const [memory, routines, files, history] = await Promise.all([
     deps.prisma.memoryDocument.findMany({ where }),
     deps.prisma.routine.findMany({
-      where,
+      where: { ...where, AND: [routineActorVisibleWhere(actor.userId)] },
       select: { name: true, prompt: true, crons: true, timezone: true },
     }),
     (async () => {
+      if (isPrivateBot(bot)) return [];
       const exported: ExportManifest["files"] = [];
       const directory = resolveBotWorkspacePath(computerMode, bot.id, "");
       // Root dotfiles contain computer state rather than portable bot files.

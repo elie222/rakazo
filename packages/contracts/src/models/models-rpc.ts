@@ -152,6 +152,12 @@ export const modelsRpc = {
         }),
       )
       .output(z.object({ models: z.array(z.string()) })),
+    probeCli: oc.input(z.object({ provider: z.string().trim().min(1) })).output(
+      z.object({
+        models: z.array(z.object({ id: z.string(), label: z.string() })),
+        defaultModelId: z.string().optional(),
+      }),
+    ),
     beginOAuth: oc
       .input(
         z.object({

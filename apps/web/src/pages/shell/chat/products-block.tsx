@@ -8,10 +8,16 @@ import {
   useLinkPrompt,
 } from "@rakazo/chat-ui/web";
 import type { ProductItem } from "@rakazo/contracts";
-import { productBuyTarget, productLinkHref, productPhotos, productStoreName } from "@rakazo/core";
+import {
+  productBuyTarget,
+  productLinkHref,
+  productPhotos,
+  productRestockCard,
+  productStoreName,
+} from "@rakazo/core";
 import { Badge, Button, buttonVariants } from "@rakazo/ui-web";
 import { cn } from "@rakazo/ui-web/lib/utils";
-import { ChevronLeftIcon, ChevronRightIcon, ImageIcon } from "lucide-react";
+import { BellIcon, ChevronLeftIcon, ChevronRightIcon, ImageIcon } from "lucide-react";
 import type { ReactNode, RefObject, UIEvent } from "react";
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 
@@ -21,10 +27,13 @@ type RowEdges = { start: boolean; end: boolean; rtl: boolean };
 export function ProductsBlockView({
   items,
   onBuy,
+  onNotifyRestock,
 }: {
   items: readonly ProductItem[];
   /** Offers to buy an item; absent where the reader cannot write in the chat. */
   onBuy?: (item: ProductItem) => void;
+  /** Offers to watch a sold-out item; absent where the reader cannot write in the chat. */
+  onNotifyRestock?: (item: ProductItem) => void;
 }) {
   const { t } = useLingui();
   const container = useRef<HTMLDivElement>(null);
@@ -86,7 +95,13 @@ export function ProductsBlockView({
           className="flex list-none snap-x snap-mandatory gap-4 overflow-x-auto [scrollbar-width:none]"
         >
           {items.map((item, index) => (
-            <ProductCard key={`${item.title}-${index}`} item={item} loads={loads} onBuy={onBuy} />
+            <ProductCard
+              key={`${item.title}-${index}`}
+              item={item}
+              loads={loads}
+              onBuy={onBuy}
+              onNotifyRestock={onNotifyRestock}
+            />
           ))}
         </ul>
         {edges.start && (
@@ -159,15 +174,20 @@ function ProductCard({
   item,
   loads,
   onBuy,
+  onNotifyRestock,
 }: {
   item: ProductItem;
   loads: (src: string) => boolean;
   onBuy?: (item: ProductItem) => void;
+  onNotifyRestock?: (item: ProductItem) => void;
 }) {
   const { t } = useLingui();
   const { title } = item;
   const order = productLinkHref(item.orderHref);
   const buy = productBuyTarget(item) ? onBuy : undefined;
+  const stock = productRestockCard(item);
+  const badge = stock.outOfStockBadge ? t`Out of stock` : item.badge;
+  const notify = stock.watchUrl ? onNotifyRestock : undefined;
   const track = useRef<HTMLDivElement>(null);
   const [failed, setFailed] = useState<ReadonlySet<string>>(new Set());
   const [active, setActive] = useState(0);
@@ -221,6 +241,15 @@ function ProductCard({
           <span className="truncate text-heading3 font-semibold" dir="auto" title={item.title}>
             {item.title}
           </span>
+          {item.variant && (
+            <span
+              className="truncate text-body text-muted-foreground"
+              dir="auto"
+              title={item.variant}
+            >
+              {item.variant}
+            </span>
+          )}
           <ProductMeta item={item} className="text-body" />
           {item.price && (
             <span
@@ -269,16 +298,24 @@ function ProductCard({
           </div>
         )
       )}
-      {item.badge && (
+      {notify && (
+        <div className="px-4 pb-4">
+          <Button type="button" variant="outline" size="sm" onClick={() => notify(item)}>
+            <BellIcon data-icon="inline-start" aria-hidden="true" />
+            {t`Notify me`}
+          </Button>
+        </div>
+      )}
+      {badge && (
         <Badge
           // A dark pill in both themes, over the photo's white.
           data-theme="dark"
           variant="secondary"
-          title={item.badge}
+          title={badge}
           dir="auto"
           className="pointer-events-none absolute start-3 top-3 block max-w-[calc(100%-1.5rem)] truncate bg-card text-card-foreground"
         >
-          {item.badge}
+          {badge}
         </Badge>
       )}
       {photos.length > 1 && (
