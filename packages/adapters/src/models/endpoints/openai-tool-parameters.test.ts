@@ -450,8 +450,8 @@ describe("parametersFor OpenAI wire fidelity", () => {
   });
 
   it("serializes zero-argument tools with type object and empty properties", () => {
-    const tool = builtinAgentTools.find((entry) => entry.name === "list_secrets");
-    if (!tool) throw new Error("missing list_secrets");
+    const tool = builtinAgentTools.find((entry) => entry.name === "task_catalog");
+    if (!tool) throw new Error("missing task_catalog");
     const wire = JSON.parse(JSON.stringify(parametersFor(tool))) as {
       type?: unknown;
       properties?: unknown;

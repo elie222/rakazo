@@ -15,6 +15,7 @@ import {
   defaultVaultItemTitle,
   findCommandVariableConflict,
   findSiteLogin,
+  findSiteLogins,
   forgetBotSecret,
   HIDDEN_ITEM,
   listBotSecrets,
@@ -1669,5 +1670,83 @@ describe("an import's duplicate check", () => {
     // Only the login saved before the import is decrypted, once.
     expect(load).toHaveBeenCalledTimes(1);
     load.mockRestore();
+  });
+});
+
+describe("findSiteLogins and list_secrets({ site })", () => {
+  it("lists usable logins matching a site's normalized HTTPS origin or alsoOn without leaking values", async () => {
+    const db = fakeDatabase();
+    const saveLogin = (name: string, origin: string, alsoOn?: string[]) =>
+      storeBotSecret({
+        prisma: db.prisma,
+        secretStore,
+        scope,
+        destination: { name, origin, auth: { type: "login" } },
+        plaintext: encodeLoginSecret({
+          fields: [
+            { label: "Email", value: `${name}@home.example`, hidden: false },
+            { label: "Password", value: `secret-pw-${name}`, hidden: true },
+          ],
+        }),
+        alsoOn,
+      });
+    await saveLogin("tally_also", "https://portal.tallyhub.example", [
+      "https://app.tallyhub.example",
+    ]);
+    await saveLogin("tally_exact", "https://app.tallyhub.example");
+    await saveLogin("tally_other_sub", "https://www.tallyhub.example");
+    await saveLogin("blocked_login", "https://app.tallyhub.example");
+    await relabelVaultItem(db.prisma, scope, "blocked_login", { policy: "off" });
+    await storeBotSecret({
+      prisma: db.prisma,
+      secretStore,
+      scope,
+      destination: {
+        name: "tally_api",
+        origin: "https://app.tallyhub.example",
+        auth: { type: "bearer" },
+      },
+      plaintext: "secret-api-token",
+    });
+
+    const botScope = { ...scope, botId: "bot-1" };
+    const found = await findSiteLogins(
+      db.prisma,
+      secretStore,
+      botScope,
+      "https://App.Tallyhub.Example/sign-in?next=/plan",
+    );
+    expect(found).toEqual({
+      origin: "https://app.tallyhub.example",
+      logins: [
+        { name: "tally_exact", origin: "https://app.tallyhub.example", auth: { type: "login" } },
+        {
+          name: "tally_also",
+          origin: "https://portal.tallyhub.example",
+          auth: { type: "login" },
+          alsoOn: ["https://app.tallyhub.example"],
+        },
+      ],
+    });
+    expect(JSON.stringify(found)).not.toContain("secret-pw-");
+    expect(JSON.stringify(found)).not.toContain("secret-api-token");
+
+    // Bare domain normalizes to HTTPS; invalid/non-HTTPS sites return an error.
+    expect(await findSiteLogins(db.prisma, secretStore, botScope, "app.tallyhub.example")).toEqual(
+      found,
+    );
+    expect(
+      await findSiteLogins(db.prisma, secretStore, botScope, "http://app.tallyhub.example"),
+    ).toEqual({ error: expect.stringContaining("HTTPS site") });
+
+    // list_secrets routes { site } to findSiteLogins and {} to the full list.
+    const callTool = (args: Record<string, unknown>) =>
+      secretTools.list_secrets!(
+        { deps: { prisma: db.prisma, secretStore }, run: { ...botScope, id: "run-1" } } as never,
+        { args } as never,
+      );
+    expect(await callTool({ site: "https://app.tallyhub.example/login" })).toEqual(found);
+    expect((await callTool({})) as unknown[]).toHaveLength(4);
+    expect(await callTool({ site: 123 })).toEqual({ error: expect.stringContaining("HTTPS site") });
   });
 });

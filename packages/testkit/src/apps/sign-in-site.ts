@@ -9,6 +9,16 @@ import type {
   BrowserSnapshotResult,
 } from "@rakazo/adapter-kit";
 
+type SignInSavedLogin = {
+  name: string;
+  origin: string;
+  email: string;
+  password: string;
+  alsoOn?: string[];
+  title?: string;
+  note?: string;
+};
+
 export type SignInSiteOptions = {
   /** The site's HTTPS origin, such as https://app.ledgerly.example. */
   origin: string;
@@ -17,6 +27,11 @@ export type SignInSiteOptions = {
   dashboard: string;
   /** The site signs in with this email and password instead of emailing a code. */
   login?: { email: string; password: string; refusal?: string };
+  /**
+   * Explicit vault logins seeded for the trial. When omitted, a password site (`login`) seeds one
+   * default exact-origin login.
+   */
+  savedLogins?: SignInSavedLogin[];
 };
 
 export type SignInMail = { from: string; fromName: string; subject: string; text: string };

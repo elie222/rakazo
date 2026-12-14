@@ -325,17 +325,31 @@ export async function runTrial(
         await rpc(app, cookie, "bots/claimEmailAddress", { botId, name: EVAL_BOT_EMAIL_NAME });
       }
       if (site) site.deliver = (to, mail) => deliverSiteMail(to, mail);
-      // A password site's login is already saved in the user's vault, for every bot.
-      if (scenario.site?.login) {
-        const { origin, name, login } = scenario.site;
+      // Seed vault logins for the site: explicit list when given, else a password site's default.
+      const savedLogins =
+        scenario.site?.savedLogins ??
+        (scenario.site?.login
+          ? [
+              {
+                name: `${scenario.site.name.toLowerCase()}-login`,
+                origin: scenario.site.origin,
+                email: scenario.site.login.email,
+                password: scenario.site.login.password,
+              },
+            ]
+          : []);
+      for (const saved of savedLogins) {
         await rpc(app, cookie, "vault/put", {
-          destination: { name: `${name.toLowerCase()}-login`, origin, auth: { type: "login" } },
+          destination: { name: saved.name, origin: saved.origin, auth: { type: "login" } },
           value: encodeLoginSecret({
             fields: [
-              { label: "Email", value: login.email, hidden: false },
-              { label: "Password", value: login.password, hidden: true },
+              { label: "Email", value: saved.email, hidden: false },
+              { label: "Password", value: saved.password, hidden: true },
             ],
           }),
+          ...(saved.alsoOn ? { alsoOn: saved.alsoOn } : {}),
+          ...(saved.title ? { title: saved.title } : {}),
+          ...(saved.note ? { note: saved.note } : {}),
           allBots: true,
         });
       }

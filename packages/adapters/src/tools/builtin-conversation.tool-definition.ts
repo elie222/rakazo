@@ -206,8 +206,18 @@ export const conversationTools: ConnectorTool[] = [
   {
     name: "list_secrets",
     description:
-      "List saved credentials with their destinations and command variables, cards (brand, last four, expiry), contacts (all fields) and notes on when to use each. Values are never returned.",
-    inputSchema: { type: "object", properties: {} },
+      "List saved credentials with their destinations and command variables, cards (brand, last four, expiry), contacts (all fields) and notes on when to use each. Pass site (an HTTPS URL or domain) before a first sign-in or sign-up to check whether a login is already saved for that site. Values are never returned.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        site: {
+          type: "string",
+          maxLength: 2048,
+          description: "Optional HTTPS URL or domain to check for saved logins on that site.",
+        },
+      },
+      additionalProperties: false,
+    },
   },
   {
     name: "secret_request",

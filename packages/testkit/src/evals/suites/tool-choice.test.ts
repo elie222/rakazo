@@ -142,7 +142,7 @@ describe("tool-choice grading", () => {
       TOOL_CHOICE_DEFINITIONS.length,
     );
     expect(TOOL_CHOICE_DEFINITIONS.length).toBeGreaterThanOrEqual(50);
-    for (const area of ["settings", "user-settings", "product-help", "group"])
+    for (const area of ["settings", "user-settings", "product-help", "group", "sign-in-accounts"])
       expect(
         new Set(TOOL_CHOICE_DEFINITIONS.filter((c) => c.area === area).map((c) => c.kind)),
       ).toEqual(new Set(["guard", "control"]));

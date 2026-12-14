@@ -20,6 +20,7 @@ import {
   findCommandVariableConflict,
   findRunLogin,
   findSiteLogin,
+  findSiteLogins,
   forgetBotSecret,
   generateBotSecret,
   HIDDEN_ITEM,
@@ -52,18 +53,35 @@ import { enqueueSteeringContinuation, renewRunLease } from "../lifecycle/run-lif
 import { notifyRun, secretAskNotification } from "../lifecycle/run-notifications.js";
 import type { ToolHandlers } from "./run-tool-gate.js";
 
+function refreshLogins(ctx: Parameters<NonNullable<ToolHandlers["list_secrets"]>>[0]) {
+  const { deps, run } = ctx;
+  return bestEffort(
+    "refresh provider logins",
+    refreshProviderLogins(
+      { prisma: deps.prisma, secretStore: deps.secretStore, events: deps.events },
+      { userId: run.userId, spaceId: run.spaceId },
+    ),
+  );
+}
+
 /** Saved credentials and protected input. */
 export const secretTools: ToolHandlers = {
-  async list_secrets(ctx) {
+  async list_secrets(ctx, call) {
     const { deps, run } = ctx;
     // A provider's new items show as logins without anyone saving them first.
-    await bestEffort(
-      "refresh provider logins",
-      refreshProviderLogins(
-        { prisma: deps.prisma, secretStore: deps.secretStore, events: deps.events },
-        { userId: run.userId, spaceId: run.spaceId },
-      ),
-    );
+    await refreshLogins(ctx);
+    const rawSite = call.args.site;
+    if (rawSite !== undefined && rawSite !== null) {
+      if (typeof rawSite !== "string") {
+        return {
+          error:
+            "A valid HTTPS site address or domain is required, such as https://www.example.com.",
+        };
+      }
+      if (rawSite.trim() !== "") {
+        return findSiteLogins(deps.prisma, deps.secretStore, run, rawSite);
+      }
+    }
     return listBotSecrets(deps.prisma, deps.secretStore, run);
   },
   async forget_secret(ctx, call) {
@@ -209,6 +227,9 @@ export const secretTools: ToolHandlers = {
       }
       if (known && args.replace !== true) return call.finish(known);
       // A login saved for this exact site under another name is the one to fill.
+      if (!known && destination.auth.type === "login" && args.replace !== true) {
+        await refreshLogins(ctx);
+      }
       const siteLogin =
         !known && destination.auth.type === "login" && args.replace !== true
           ? await findSiteLogin(deps.prisma, run, destination.origin)
