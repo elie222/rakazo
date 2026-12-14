@@ -255,9 +255,11 @@ and the rollback tree sit beside the volume's active data directory, on the same
 Recreating the application containers makes them mount the replacement directory.
 
 The snapshot loads into a new, empty database, `rakazo_restore`, so tables that migrations
-added after the snapshot cannot get in its way. (Names follow `POSTGRES_DB`, which is `rakazo`
-by default.) Creating it stops if a database by that name already exists. If anything fails up
-to this point, the current database is unchanged; drop `rakazo_restore` before you try again.
+added after the snapshot cannot get in its way. Names follow `POSTGRES_DB`, which is `rakazo`
+by default; keep it to 48 bytes or fewer so the longer names stay distinct within PostgreSQL's
+63-byte limit. Creating `rakazo_restore` stops if that name is taken. If anything fails up to
+this point, the current database is unchanged. Before you try again, drop `rakazo_restore` only
+if you confirm it is the copy an earlier attempt loaded.
 The swap then renames the current database to `rakazo_before_restore` and the restored one to
 `rakazo`, in one transaction. It changes nothing and stops if anything else is still connected
 to the database, so wait for a running backup to finish first. It also stops if a
