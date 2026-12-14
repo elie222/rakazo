@@ -24,7 +24,7 @@ export function pointDefaultBot(
       (best, bot) => (best && best.updatedAt >= bot.updatedAt ? best : bot),
       null,
     );
-  return latest?.id ?? active?.id ?? null;
+  return latest?.id ?? null;
 }
 
 export function usePointAsk({
@@ -45,7 +45,10 @@ export function usePointAsk({
   const [since, setSince] = useState<{ botId: string | null; seq: number } | null>(null);
   const latest = useRef(initial);
   const list = bridge ? roster : null;
-  const bots = useMemo(() => list?.filter((bot) => !bot.archivedAt) ?? [], [list]);
+  const bots = useMemo(
+    () => list?.filter((bot) => !bot.archivedAt && bot.conversationMode === "private") ?? [],
+    [list],
+  );
   const choices = useMemo(
     () =>
       bots.map(({ id, name, color }) => {

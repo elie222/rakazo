@@ -33,7 +33,7 @@ it.each(["composing", "panel"] as const)(
           },
         ],
       },
-      bots: [],
+      bots: [{ id: "bot-1", name: "Bot", color: "#123456" }],
       active: undefined,
       open: vi.fn(),
       icons: new Map(),
@@ -75,7 +75,7 @@ it("types what the user typed over the picker once the composer can take it", as
     ({
       bridge: { layout: vi.fn(async () => {}) } as unknown as RakazoDesktopPointAsk,
       state: { session, phase: "composing", botId: null, sources: [], typed },
-      bots: [],
+      bots: [{ id: "bot-1", name: "Bot", color: "#123456" }],
       active: undefined,
       open: vi.fn(),
       icons: new Map(),

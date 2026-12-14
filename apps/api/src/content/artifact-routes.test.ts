@@ -56,7 +56,11 @@ function createHarness(maxUploadSizeBytes = 64) {
       findUnique: vi.fn().mockResolvedValue({ userId: actor.userId }),
       count: vi.fn().mockResolvedValue(2),
     },
-    thread: { findUnique: vi.fn().mockResolvedValue({ memberUserId: null }) },
+    thread: {
+      findUnique: vi.fn().mockResolvedValue({ memberUserId: null }),
+      findMany: vi.fn().mockResolvedValue([{ id: "thread-1", memberBotId: "bot-1" }]),
+      findUniqueOrThrow: vi.fn().mockResolvedValue({ id: "thread-1", memberUserId: actor.userId }),
+    },
     bot: {
       findFirst: vi.fn(async ({ where }: { where: { id?: string; spaceId?: string } }) =>
         where.id === "bot-1" && where.spaceId === "space-1"
@@ -141,6 +145,16 @@ describe("artifact streaming HTTP routes", () => {
     expect((await upload()).status).toBe(400);
     expect(stored).not.toHaveBeenCalled();
     vi.mocked(prisma.spaceMember.count).mockResolvedValue(1);
+    expect((await upload()).status).toBe(400);
+    expect(stored).not.toHaveBeenCalled();
+    vi.mocked(prisma.thread.findUnique).mockResolvedValue({ memberUserId: actor.userId } as never);
+    vi.mocked(prisma.bot.findFirst).mockResolvedValue({
+      id: "bot-1",
+      spaceId: actor.spaceId,
+      thread: { id: "thread-1" },
+      conversationMode: "private",
+    } as never);
+    vi.mocked(prisma.$queryRaw).mockResolvedValue([{ conversationMode: "private" }]);
     expect((await upload()).status).toBe(200);
     expect(rows[0]?.standalone).toBe(true);
   });

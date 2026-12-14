@@ -31,7 +31,7 @@ describe("parsePointPrefs", () => {
 });
 
 describe("pointShortcut", () => {
-  const prefs = defaultPointPrefs("linux");
+  const prefs = { ...defaultPointPrefs("linux"), shortcut: true };
   function keys(refused: string[]) {
     const held = new Set<string>();
     return {

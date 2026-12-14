@@ -484,7 +484,6 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
     botsRef,
     bootstrapMe,
     pointAsk,
-    sharedSpace: spaces.find((space) => space.id === bootstrapMe?.spaceId)?.shared,
     activeSnapshot,
     navigate,
     refreshBots,

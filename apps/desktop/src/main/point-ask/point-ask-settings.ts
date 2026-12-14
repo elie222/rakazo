@@ -11,7 +11,7 @@ export type PointAskPrefs = RakazoDesktopPointAskPrefs & { panel?: Point };
 
 export function defaultPointPrefs(platform: NodeJS.Platform): PointAskPrefs {
   return {
-    shortcut: true,
+    shortcut: false,
     accelerator: platform === "darwin" ? "Alt+Space" : "Control+Alt+Space",
     tray: true,
   };

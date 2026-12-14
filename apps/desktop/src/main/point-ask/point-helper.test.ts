@@ -185,7 +185,8 @@ describe("helper backend scaling", () => {
 
   it.each([
     [{ status: "ok", protected: false }, undefined],
-    [{ status: "unsupported" }, undefined],
+    [{ status: "unsupported" }, true],
+    [{ status: "ok" }, true],
     [{ status: "ok", protected: true }, true],
     [{ status: "ambiguous" }, true],
     [{ status: "error" }, true],

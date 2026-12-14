@@ -15,6 +15,6 @@ it("defaults to the open bot when private, else the latest private bot", () => {
   ];
   expect(pointDefaultBot(bots, "old")).toBe("old");
   expect(pointDefaultBot(bots, "team")).toBe("mine");
-  expect(pointDefaultBot([bots[0]!], "team")).toBe("team");
+  expect(pointDefaultBot([bots[0]!], "team")).toBeNull();
   expect(pointDefaultBot([bots[0]!], undefined)).toBeNull();
 });

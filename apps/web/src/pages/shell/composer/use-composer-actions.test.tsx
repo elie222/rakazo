@@ -863,7 +863,7 @@ describe("in the Point and Ask window", () => {
     (window as { rakazoDesktop?: unknown }).rakazoDesktop = { pointAsk: bridge };
     act(() => root.unmount());
     root = createQueryRoot(document.createElement("div"));
-    act(() => root.render(<Harness extras={{ sharedSpace: shared }} />));
+    act(() => root.render(<Harness />));
     await act(async () => void (await loadPointAskUi()));
     return bridge;
   }

@@ -72,9 +72,9 @@ export function pointSendStart(picked: RakazoDesktopPointAskState, owner: PointS
       botId === picked.botId &&
       Boolean(threadId) &&
       chats.some((bot) => bot.id === botId && !bot.archivedAt && bot.threadId === threadId),
-    refusal: (sharedSpace: boolean | undefined, current: boolean, attachmentRoom: number) =>
+    refusal: (current: boolean, attachmentRoom: number) =>
       pointSendRefusal(picked, {
-        ownChat: sharedSpace === false || owner.ownChat,
+        ownChat: owner.ownChat,
         current,
         attachmentRoom,
       }),

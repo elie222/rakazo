@@ -89,7 +89,6 @@ export function useComposerActions({
   activeGroupId,
   botsRef,
   bootstrapMe,
-  sharedSpace,
   pointAsk,
   activeSnapshot,
   navigate,
@@ -113,7 +112,6 @@ export function useComposerActions({
   activeGroupId: RefObject<string | undefined>;
   botsRef: RefObject<Bot[]>;
   bootstrapMe: Me | null | undefined;
-  sharedSpace?: boolean;
   pointAsk: ReturnType<typeof usePointAsk>;
   activeSnapshot: ThreadSnapshot | null;
   navigate: ReturnType<typeof useShellNavigation>["navigate"];
@@ -545,7 +543,6 @@ export function useComposerActions({
             botsRef.current,
           ));
       const refusal = pointSend?.refusal(
-        sharedSpace,
         stillCurrent(),
         attachmentMaxCount(bootstrapMe) - attachments.length,
       );
@@ -800,7 +797,6 @@ export function useComposerActions({
       navigate,
       pendingAttachments,
       pointAsk,
-      sharedSpace,
       bootstrapMe,
       setSendError,
       t,

@@ -254,9 +254,15 @@ def guarded(window, area, coords, scale):
         seen += 1
         if seen > MAX_GUARD or element.get_role() == Atspi.Role.PASSWORD_TEXT:
             return True
-        for index in range(ask(element.get_child_count, default=0) or 0):
+        count = ask(element.get_child_count)
+        if count is None or count < 0:
+            return True
+        for index in range(count):
             child = child_at(element, index)
-            if child is None or not (showing(child) or showing(child, "VISIBLE")):
+            states = ask(child.get_state_set) if child is not None else None
+            if states is None:
+                return True
+            if not (states.contains(Atspi.StateType.SHOWING) or states.contains(Atspi.StateType.VISIBLE)):
                 continue
             inner = scale if child.get_role() == Atspi.Role.DOCUMENT_WEB else k
             if touches(frame(child, coords, inner), area):

@@ -1,12 +1,7 @@
 import type { Actor } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 import type { Prisma } from "@rakazo/db";
-import {
-  ChatMovedError,
-  SpaceDeletionInProgressError,
-  spaceIsShared,
-  spaceTakesWork,
-} from "@rakazo/db";
+import { ChatMovedError, SpaceDeletionInProgressError, spaceTakesWork } from "@rakazo/db";
 
 export class PointSourcesNeedPrivateChatError extends ClientError {
   constructor() {
@@ -46,25 +41,17 @@ export async function assertPointChat(
     where: {
       id: threadId,
       spaceId,
-      OR: [
-        { botId, memberUserId: null },
-        { memberBotId: botId, memberUserId: userId },
-      ],
+      memberBotId: botId,
     },
     select: { memberUserId: true },
   });
   if (
-    !thread ||
+    thread?.memberUserId !== userId ||
     !(await db.spaceMember.findUnique({
       where: { spaceId_userId: { spaceId, userId } },
       select: { userId: true },
     }))
   )
     throw new PointSourcesNeedPrivateChatError();
-  if (
-    thread.memberUserId === userId ||
-    (thread.memberUserId === null && !(await spaceIsShared(db, spaceId)))
-  )
-    return thread.memberUserId;
-  throw new PointSourcesNeedPrivateChatError();
+  return userId;
 }

@@ -333,11 +333,7 @@ export function linuxBackend(deps: {
           app,
           title,
           frame,
-          ...(!guard ||
-          guard.status === "unsupported" ||
-          (guard.status === "ok" && !guard.protected)
-            ? {}
-            : { protected: true }),
+          ...(guard?.status === "ok" && guard.protected === false ? {} : { protected: true }),
         });
       }
       return covered;

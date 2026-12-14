@@ -395,6 +395,17 @@ class Gtk4WithoutContainerOffsets(unittest.TestCase):
 
 
 class ProtectedFieldsInARegion(unittest.TestCase):
+    def test_refuses_incomplete_accessibility_reads(self):
+        def failed(*args):
+            raise RuntimeError("unavailable")
+
+        for method in ("get_child_count", "get_child_at_index", "get_state_set"):
+            with self.subTest(method=method):
+                field = Node("PASSWORD_TEXT", "Password", (10, 10, 30, 30))
+                app = window([field])
+                setattr(field if method == "get_state_set" else app, method, failed)
+                self.assertTrue(guard(app, 0, 0, 100, 100)["protected"])
+
     def test_refuses_only_a_region_that_touches_a_password_field(self):
         field = Node("PASSWORD_TEXT", "Password", (200, 200, 150, 30))
         form = Node("PANEL", "", (0, 100, 800, 400), [Node("LABEL", "Sign in", (200, 150, 150, 30)), field])
