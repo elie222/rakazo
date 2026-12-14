@@ -323,7 +323,8 @@ export function selectBuiltinToolsForRun(options: {
     (tool) =>
       !disabled.has(tool.name) &&
       (options.computerAvailable !== false || !COMPUTER_TOOL_NAMES.has(tool.name)) &&
-      (options.devSandboxesAvailable === true || tool.name !== DEV_SANDBOX_TOOL) &&
+      ((ownerStartedRun && options.devSandboxesAvailable === true) ||
+        tool.name !== DEV_SANDBOX_TOOL) &&
       (options.trigger !== "created" || CREATED_RUN_TOOL_NAMES.has(tool.name)) &&
       (options.trigger !== BACKGROUND_HELPER_TRIGGER || !SUBAGENT_HIDDEN_TOOLS.has(tool.name)) &&
       (!FLEET_TOOL_NAMES_SET.has(tool.name) || fleetToolsOffered) &&

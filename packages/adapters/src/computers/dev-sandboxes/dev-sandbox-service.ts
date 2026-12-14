@@ -537,8 +537,8 @@ export async function execInDevSandbox(
     );
     return {
       sandboxId: row.id,
-      exitCode: "exitCode" in finished ? finished.exitCode : null,
-      timedOut: "timedOut" in finished ? Boolean(finished.timedOut) : false,
+      exitCode: finished.code,
+      timedOut: finished.code === 124 && finished.stderr.includes("timed out"),
       stdout,
       stderr,
     };
@@ -898,6 +898,11 @@ export async function deleteDevSandboxTemplate(
       if (template.createdByBotId !== scope.botId) {
         throw new DevSandboxError(
           `Template "${slug}" is not owned by this bot and cannot be deleted by it.`,
+        );
+      }
+      if (template.ownConnection && template.connectionUserId !== scope.userId) {
+        throw new DevSandboxError(
+          `Template "${slug}" belongs to another member's provider connection and cannot be deleted here.`,
         );
       }
       const deleteTarget = {

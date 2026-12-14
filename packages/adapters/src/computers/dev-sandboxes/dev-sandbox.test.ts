@@ -474,6 +474,19 @@ describe("dev sandbox service, templates, billing and cleanup", () => {
     expect(created.size).toBe("small");
     expect(harness.runs).toHaveLength(1);
 
+    const execResult = await execInDevSandbox(
+      deps,
+      botA,
+      { sandboxId: created.sandboxId, command: "echo hi" },
+      adapterContext(),
+    );
+    expect(execResult).toMatchObject({
+      sandboxId: created.sandboxId,
+      exitCode: 0,
+      timedOut: false,
+      stdout: "dev:echo hi\n",
+    });
+
     // Bot B cannot exec or delete Bot A's sandbox.
     await expect(
       execInDevSandbox(
@@ -633,6 +646,11 @@ describe("sandbox tool selection", () => {
     ).toBe(false);
     expect(
       selectBuiltinToolsForRun({ ...baseOptions, messagingChannelRun: true }).some(
+        (t) => t.name === DEV_SANDBOX_TOOL,
+      ),
+    ).toBe(false);
+    expect(
+      selectBuiltinToolsForRun({ ...baseOptions, trigger: "webhook" }).some(
         (t) => t.name === DEV_SANDBOX_TOOL,
       ),
     ).toBe(false);
