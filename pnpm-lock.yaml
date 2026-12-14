@@ -1126,8 +1126,8 @@ importers:
         specifier: 0.15.0
         version: 0.15.0
       '@zipbox/sdk':
-        specifier: 0.5.0
-        version: 0.5.0
+        specifier: 0.6.0
+        version: 0.6.0
       chat:
         specifier: 4.44.0
         version: 4.44.0(supports-color@8.1.1)(zod@4.6.7)
@@ -7245,8 +7245,8 @@ packages:
     resolution: {integrity: sha512-5AXjrcMClTryPe9LgZrygpB1lj7s0S9E0+W+AHaVKAVyHanafK86iPSvG5xHVSp/jC+VH1UXu0TAEmY279xH7A==}
     engines: {node: '>=14.6'}
 
-  '@zipbox/sdk@0.5.0':
-    resolution: {integrity: sha512-AmqOXlfiGKe3s1oHc2VovfwShd1rEeKErAr83qIVFicACccBil60pQiPWkDWUU2Xx2qJWQwySCKC34t473tBZQ==}
+  '@zipbox/sdk@0.6.0':
+    resolution: {integrity: sha512-Au6jojmCGTuZN7DxOFKu+43pqi+GwYENrNj8/B9y1NwiXOUxEBWv+LmpwZ6AiqUOohlot2t13Ik/sQ4WUZnsqQ==}
     engines: {node: '>=20.3'}
 
   abbrev@4.0.0:
@@ -20588,7 +20588,7 @@ snapshots:
 
   '@xmldom/xmldom@0.9.12': {}
 
-  '@zipbox/sdk@0.5.0':
+  '@zipbox/sdk@0.6.0':
     dependencies:
       undici: 6.29.2
 
