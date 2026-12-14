@@ -2,7 +2,6 @@ import { useLingui } from "@lingui/react/macro";
 import type { BotAvatarSet } from "@rakazo/contracts";
 import { BOT_NAME_MAX_LENGTH, memberLimits, resolveBotAvatarSet } from "@rakazo/contracts";
 import {
-  botLookState,
   chooseSpaceId,
   existingBotsForSpace,
   newBotLook,
@@ -84,6 +83,7 @@ export default function NewBot() {
   const modelCheck = useRef<Promise<boolean>>(Promise.resolve(false));
   const trimmed = name.trim();
   const identity = newBotPreviewIdentity(avatarSet, look);
+  const appearance = newBotLookInput(avatarSet, look);
   // The Space the bot is created in, kept from the Create tap so a later switch leaves it shown.
   const tappedIn = useRef<string | undefined>(undefined);
   const createdIn = tappedIn.current ?? spaceId ?? selectedSpaceId() ?? undefined;
@@ -130,12 +130,6 @@ export default function NewBot() {
     if (error) AccessibilityInfo.announceForAccessibility(error);
   }, [failure, error]);
 
-  // The logo has no studio shapes; drop one picked while the Original set was shown.
-  useEffect(() => {
-    if (currentSet === "rakazo")
-      setLook((current) => ({ ...current, color: botLookState(current.color).color }));
-  }, [currentSet]);
-
   useEffect(
     () => () => {
       gone.current = true;
@@ -171,7 +165,7 @@ export default function NewBot() {
     if (!trimmed || !spacesReady || botsLocked) return;
     started.current = true;
     tappedIn.current = createdIn;
-    creation.run({ name: trimmed, ...newBotLookInput(avatarSet, look) });
+    creation.run({ name: trimmed, ...appearance });
   }
 
   return (
@@ -191,7 +185,7 @@ export default function NewBot() {
         keyboardShouldPersistTaps="handled"
       >
         <View style={{ alignItems: "center", marginTop: 8, marginBottom: 24 }}>
-          <BotAvatar color={look.color} identity={identity} avatarSet={avatarSet} size={96} />
+          <BotAvatar color={appearance.color} identity={identity} avatarSet={avatarSet} size={96} />
         </View>
         {spaces.length > 1 ? (
           <View style={{ marginBottom: 20 }}>
@@ -230,7 +224,7 @@ export default function NewBot() {
         />
         <View style={{ marginTop: 24 }}>
           <BotLookPicker
-            value={look.color}
+            value={appearance.color}
             identity={identity}
             organicIdentities={ORGANIC_PREVIEW_IDENTITIES}
             avatarSet={avatarSet}

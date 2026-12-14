@@ -50,6 +50,8 @@ export type BuildModelConnectOptions = {
   allowPrivateEndpoint?: boolean;
   /** What the server's model list says now; left out to keep what it said before. */
   listedModels?: Record<string, ListedModelDetails>;
+  /** Thinking levels each CLI model offers now; left out to keep what was probed before. */
+  cliModelThinkingLevels?: Record<string, ThinkingLevel[]>;
 };
 
 /** Reuse saved probe headers only for the endpoint they were saved for. */
@@ -215,12 +217,24 @@ export function buildModelConnectPlaintext(
         : {}),
       ...(cliContextWindow !== undefined ? { contextWindow: cliContextWindow } : {}),
     };
+    const cliThinkingLevels =
+      options?.cliModelThinkingLevels !== undefined
+        ? Object.fromEntries(
+            Object.entries({
+              ...cliPrevious?.modelThinkingLevels,
+              ...options.cliModelThinkingLevels,
+            }).filter(([id]) => !enabledModelIds || enabledModelIds.includes(id)),
+          )
+        : cliPrevious?.modelThinkingLevels;
     return serializeModelSecret({
       kind: "cli",
       modelLabels: cliPrevious?.modelLabels,
       ...(cliPrevious?.profileId ? { profileId: cliPrevious.profileId } : {}),
       ...(maxTokens !== undefined ? { maxTokens } : {}),
       ...(enabledModelIds !== undefined ? { enabledModelIds } : {}),
+      ...(cliThinkingLevels && Object.keys(cliThinkingLevels).length > 0
+        ? { modelThinkingLevels: cliThinkingLevels }
+        : {}),
       ...cliLimits,
       ...(cliPrevious?.models ? { models: cliPrevious.models } : {}),
     });
@@ -272,6 +286,9 @@ export function buildModelConnectPlaintext(
       ...(maxTokens !== undefined ? { maxTokens } : {}),
       ...(previous.enabledModelIds !== undefined
         ? { enabledModelIds: previous.enabledModelIds }
+        : {}),
+      ...(previous.modelThinkingLevels !== undefined
+        ? { modelThinkingLevels: previous.modelThinkingLevels }
         : {}),
       ...limits,
       ...models,
@@ -474,6 +491,9 @@ export function modelCredentialDto(
               ),
             ],
           }
+        : {}),
+      ...(parsed.kind === "cli" && parsed.modelThinkingLevels
+        ? { modelThinkingLevels: parsed.modelThinkingLevels }
         : {}),
       ...(parsed.models ? { modelSettings: parsed.models } : {}),
     };

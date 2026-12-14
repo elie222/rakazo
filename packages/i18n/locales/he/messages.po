@@ -654,6 +654,7 @@ msgstr "{name} עובד"
 
 #: apps/mobile/components/models/model-role-settings.tsx
 #: apps/web/src/pages/model-settings/ModelRoleSettings.tsx
+#: apps/web/src/pages/model-settings/models-in-use.tsx
 msgid "{name} options"
 msgstr "אפשרויות {name}"
 
@@ -704,6 +705,11 @@ msgstr "{names} ועוד {more} עלולים להפסיק לפעול עד שתת
 #: packages/i18n/src/model-disconnect.ts
 msgid "{names} may stop until you reconnect."
 msgstr "{names} עלולים להפסיק לפעול עד שתתחברו מחדש."
+
+#: apps/mobile/app/(settings)/messaging.tsx
+#: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
+msgid "{owner}'s {peer}"
+msgstr "{peer} של {owner}"
 
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 msgid "{owner}'s {peer} wants to connect to {agent}"
@@ -3194,6 +3200,10 @@ msgstr "החלפת בוט"
 msgid "Change model"
 msgstr "החלפת מודל"
 
+#: apps/web/src/pages/model-settings/models-in-use.tsx
+msgid "Change model for {name}"
+msgstr "החלפת המודל של {name}"
+
 #: apps/mobile/app/(settings)/_layout.tsx
 #: apps/mobile/app/(settings)/change-password.tsx
 #: apps/mobile/app/(settings)/profile.tsx
@@ -3897,6 +3907,10 @@ msgstr "המחשבים זמינים. אפשר לטעון מחדש או לפתו�
 msgid "Computers are off on this server."
 msgstr "המחשבים כבויים בשרת הזה."
 
+#: apps/web/src/pages/model-settings/models-in-use.tsx
+msgid "Configured models"
+msgstr "מודלים מוגדרים"
+
 #: apps/web/src/pages/settings/SharedNotesSettings.tsx
 #: apps/web/src/pages/space/KnowledgeSection.tsx
 msgid "Confirm delete"
@@ -3944,6 +3958,7 @@ msgstr "אישור ההסרה"
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 #: apps/web/src/pages/settings/PaymentWalletSettingsPanel.tsx
 #: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
+#: apps/web/src/pages/shell/chat/chat-model-picker.tsx
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 msgid "Connect"
 msgstr "חיבור"
@@ -4496,6 +4511,10 @@ msgstr "לא ניתן לשנות את התפקיד"
 msgid "Could not change the model"
 msgstr "לא ניתן לשנות את המודל"
 
+#: apps/web/src/pages/model-settings/models-in-use.tsx
+msgid "Could not change the model. Try again."
+msgstr "לא ניתן להחליף את המודל. אפשר לנסות שוב."
+
 #: apps/mobile/components/settings/space-availability.tsx
 #: apps/web/src/components/integrations/space-availability.tsx
 msgid "Could not change where this is available"
@@ -4946,6 +4965,7 @@ msgstr "לא ניתן לטעון את הבוט"
 
 #: apps/mobile/app/index.tsx
 #: apps/mobile/lib/inbox/use-inbox.ts
+#: apps/web/src/pages/model-settings/models-in-use.tsx
 msgid "Could not load bots"
 msgstr "לא ניתן לטעון את הבוטים"
 
@@ -5133,6 +5153,10 @@ msgstr "לא ניתן לטעון את אפשרויות ההתחברות"
 #: apps/web/src/pages/space/KnowledgeSection.tsx
 msgid "Could not load skill"
 msgstr "לא ניתן לטעון את המיומנות"
+
+#: apps/web/src/pages/model-settings/models-in-use.tsx
+msgid "Could not load Spaces"
+msgstr "לא ניתן לטעון את המרחבים"
 
 #: apps/mobile/app/(settings)/bot-template.tsx
 #: apps/mobile/app/(settings)/bot-templates.tsx
@@ -6118,6 +6142,24 @@ msgstr "יצירת לקוח OAuth של {0}"
 msgid "Create {name} OAuth client"
 msgstr "יצירת לקוח OAuth של {name}"
 
+#. placeholder {0}: hint.name
+#: apps/web/src/components/integrations/McpOAuthClientSetup.tsx
+msgid "Create a {0} OAuth client with this redirect URI, then enter its client ID."
+msgstr "יש ליצור לקוח OAuth של {0} עם כתובת ההפניה הזו, ואז להזין את מזהה הלקוח שלו."
+
+#. placeholder {0}: hint.name
+#: apps/web/src/components/integrations/McpOAuthClientSetup.tsx
+msgid "Create a {0} OAuth web client with this redirect URI, then enter its client ID and secret."
+msgstr "יש ליצור לקוח OAuth מסוג אפליקציית אינטרנט של {0} עם כתובת ההפניה הזו, ואז להזין את מזהה הלקוח ואת הסוד שלו."
+
+#: apps/mobile/components/integrations/mcp-oauth-client-setup.tsx
+msgid "Create a {name} OAuth client with this redirect URI, then enter its client ID."
+msgstr "יש ליצור לקוח OAuth של {name} עם כתובת ההפניה הזו, ואז להזין את מזהה הלקוח שלו."
+
+#: apps/mobile/components/integrations/mcp-oauth-client-setup.tsx
+msgid "Create a {name} OAuth web client with this redirect URI, then enter its client ID and secret."
+msgstr "יש ליצור לקוח OAuth מסוג אפליקציית אינטרנט של {name} עם כתובת ההפניה הזו, ואז להזין את מזהה הלקוח ואת הסוד שלו."
+
 #: apps/mobile/app/mail/index.tsx
 #: apps/web/src/pages/space/Board.tsx
 #: apps/web/src/pages/space/Mail.tsx
@@ -6429,6 +6471,7 @@ msgstr "נדחה"
 #: apps/mobile/components/integrations/tool-permissions.tsx
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
 #: apps/web/src/pages/model-settings/deployment-model-settings.tsx
+#: apps/web/src/pages/model-settings/models-in-use.tsx
 #: apps/web/src/pages/model-settings/role-model-picker.tsx
 #: apps/web/src/pages/plugins/tool-permissions.tsx
 #: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
@@ -7788,6 +7831,22 @@ msgstr "פרח"
 #: apps/web/src/pages/shell/keyboard-shortcuts-dialog.tsx
 msgid "Focus message"
 msgstr "מעבר להודעה"
+
+#: apps/web/src/pages/model-settings/models-in-use.tsx
+msgid "Follow bot"
+msgstr "מעקב אחר הבוט"
+
+#: apps/web/src/pages/model-settings/models-in-use.tsx
+msgid "Follow main model"
+msgstr "מעקב אחר המודל הראשי"
+
+#: apps/web/src/pages/model-settings/models-in-use.tsx
+msgid "Follows bot"
+msgstr "עוקב אחר הבוט"
+
+#: apps/web/src/pages/model-settings/models-in-use.tsx
+msgid "Follows main model"
+msgstr "עוקב אחר המודל הראשי"
 
 #: apps/mobile/app/sign-in.tsx
 #: apps/web/src/pages/auth/Auth.tsx
@@ -9176,6 +9235,7 @@ msgstr "טוען ספקי קול…"
 #: apps/web/src/pages/auth/JoinOrganization.tsx
 #: apps/web/src/pages/bot-templates/SharedBotsPanel.tsx
 #: apps/web/src/pages/integrations/IntegrationSetup.tsx
+#: apps/web/src/pages/model-settings/models-in-use.tsx
 #: apps/web/src/pages/plugins/PluginSubmissionsPanel.tsx
 #: apps/web/src/pages/routines/RoutineRunHistory.tsx
 #: apps/web/src/pages/settings/OrganizationVaultSettings.tsx
@@ -10481,6 +10541,10 @@ msgstr "עדיין אין הודעות עם {peerBotName}."
 #: apps/mobile/lib/search/search-sheet.ts
 msgid "No messages yet"
 msgstr "עדיין אין הודעות"
+
+#: apps/web/src/pages/model-settings/models-in-use.tsx
+msgid "No model"
+msgstr "ללא מודל"
 
 #: apps/web/src/pages/model-settings/ModelSettingsOverlay.tsx
 msgid "No model catalog is available."
@@ -12330,6 +12394,7 @@ msgstr "כתובת הפניה (Redirect URI)"
 #: apps/mobile/app/board.tsx
 #: apps/web/src/App.tsx
 #: apps/web/src/components/ErrorBoundary.tsx
+#: apps/web/src/pages/model-settings/models-in-use.tsx
 msgid "Refresh"
 msgstr "רענון"
 
@@ -12368,6 +12433,11 @@ msgstr "מרענן…"
 #: apps/web/src/pages/onboarding/model-step.tsx
 msgid "Region"
 msgstr "אזור"
+
+#: apps/mobile/components/integrations/mcp-oauth-client-setup.tsx
+#: apps/web/src/components/integrations/McpOAuthClientSetup.tsx
+msgid "Register an OAuth client with this redirect URI, then enter its client ID."
+msgstr "יש לרשום לקוח OAuth עם כתובת ההפניה הזו, ואז להזין את מזהה הלקוח שלו."
 
 #: packages/i18n/src/user-error.ts
 msgid "Registration is closed"
@@ -13367,6 +13437,10 @@ msgstr "{name} נשמר מקומית"
 msgid "Saved at"
 msgstr "מועד השמירה"
 
+#: apps/web/src/pages/model-settings/models-in-use.tsx
+msgid "Saved model"
+msgstr "מודל שמור"
+
 #: apps/mobile/app/artifact.tsx
 #: apps/mobile/components/media/image-artifact-viewer.tsx
 msgid "Saved to Photos"
@@ -13681,6 +13755,11 @@ msgstr "באירוח עצמי"
 msgid "Self-hosting guide"
 msgstr "מדריך לאירוח עצמי"
 
+#. js-lingui-explicit-id
+#: packages/i18n/src/model-provider.ts
+msgid "Self-hosting setup: install the CLI on the computer running Rakazo, run this command to sign in, then select Verify."
+msgstr "הגדרה לאירוח עצמי: יש להתקין את ה-CLI במחשב שמריץ את Rakazo, להריץ את הפקודה הזו כדי להתחבר, ואז לבחור „אימות”."
+
 #: apps/mobile/app/(settings)/feedback/index.tsx
 #: apps/mobile/app/mail/index.tsx
 #: apps/mobile/components/cards/AskActions.tsx
@@ -13859,6 +13938,10 @@ msgstr "הסשן נשמר"
 #: apps/web/src/components/billing/SpendingLimitSettings.tsx
 msgid "Set"
 msgstr "הגדרה"
+
+#: apps/web/src/pages/model-settings/models-in-use.tsx
+msgid "Set by this Space"
+msgstr "נקבע על ידי המרחב הזה"
 
 #: apps/mobile/lib/collections/crm-sheets.tsx
 msgid "Set date"
@@ -15335,11 +15418,17 @@ msgstr "הם מקבלים {weeks} שבועות בחינם."
 #: apps/web/src/components/call/CallCard.tsx
 #: apps/web/src/pages/model-settings/model-settings-panel.tsx
 #: apps/web/src/pages/model-settings/ModelRoleSettings.tsx
+#: apps/web/src/pages/model-settings/models-in-use.tsx
 #: apps/web/src/pages/routines/routine-editor/model-settings.tsx
 #: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 #: apps/web/src/pages/shell/composer/composer-model-picker.tsx
 msgid "Thinking"
 msgstr "חשיבה"
+
+#. placeholder {0}: thinkingLevelLabel(displayedThinking)
+#: apps/web/src/pages/model-settings/models-in-use.tsx
+msgid "Thinking: {0}"
+msgstr "חשיבה: {0}"
 
 #: apps/mobile/components/models/model-role-settings.tsx
 msgid "Thinking: {level}"
@@ -15688,6 +15777,8 @@ msgid "This server cannot be assigned without a bot."
 msgstr "לא ניתן להקצות את השרת הזה בלי בוט."
 
 #: apps/mobile/components/cards/AppConnectCard.tsx
+#: apps/mobile/components/integrations/mcp-oauth-client-setup.tsx
+#: apps/web/src/components/integrations/McpOAuthClientSetup.tsx
 #: apps/web/src/pages/integrations/McpServersOverlay.tsx
 #: apps/web/src/pages/plugins/PluginsOverlay.tsx
 #: apps/web/src/pages/shell/chat/message-cards.tsx
@@ -16738,6 +16829,11 @@ msgstr "שיתוף נתוני הקול לא אושר."
 #: apps/web/src/lib/calls/tts.ts
 msgid "Voice request timed out."
 msgstr "תם הזמן לבקשת הקול."
+
+#: apps/mobile/components/cards/ComputerCard.tsx
+#: apps/web/src/components/computers/ComputerCard.tsx
+msgid "Waiting"
+msgstr "בהמתנה"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/meeting-status.ts

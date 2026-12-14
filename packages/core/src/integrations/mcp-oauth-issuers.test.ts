@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { mcpOAuthIssuerHint } from "./mcp-oauth-issuers.js";
+import { mcpEndpointRequiresOAuthClient, mcpOAuthIssuerHint } from "./mcp-oauth-issuers.js";
+import { MCP_SOURCE_PRESETS } from "./mcp-source-presets.js";
 
 describe("mcpOAuthIssuerHint", () => {
   it("matches known issuers by normalized origin regardless of path, slash, or query", () => {
@@ -24,5 +25,18 @@ describe("mcpOAuthIssuerHint", () => {
     expect(mcpOAuthIssuerHint("not-a-url")).toBeUndefined();
     expect(mcpOAuthIssuerHint(null)).toBeUndefined();
     expect(mcpOAuthIssuerHint(undefined)).toBeUndefined();
+  });
+});
+
+describe("mcpEndpointRequiresOAuthClient", () => {
+  it("flags every googleapis.com MCP preset as requiring a pre-registered OAuth client", () => {
+    const googlePresets = MCP_SOURCE_PRESETS.filter(
+      (preset) => preset.url && new URL(preset.url).hostname.endsWith(".googleapis.com"),
+    );
+    expect(googlePresets.length).toBeGreaterThan(0);
+    for (const preset of googlePresets) {
+      expect(mcpEndpointRequiresOAuthClient(preset.url), preset.id).toBe(true);
+    }
+    expect(mcpEndpointRequiresOAuthClient("https://mcp.facebook.com/ads")).toBe(false);
   });
 });

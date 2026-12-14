@@ -51,6 +51,7 @@ import {
   teamBrowserProfileName,
   withCleanupDeadline,
 } from "../computers/computer-workspace.js";
+import { queueBotDevSandboxCleanup } from "../computers/dev-sandboxes/dev-sandbox-service.js";
 import { deleteRetiredMemberComputers } from "../computers/member-computers.js";
 import { isSandboxGoneError } from "../computers/sandbox/sandbox-errors.js";
 import { sandboxKindCapabilities } from "../computers/sandbox/sandbox-kind-capabilities.js";
@@ -587,6 +588,7 @@ export async function destroyBot(
       const meetingRetirements = await deps.meetings?.recordBotRetirements(tx, bot);
       // Under the bot's lock, so a member's computer being made now waits and then is refused.
       const memberComputers = await retireMemberComputers(tx, deps.jobs, { memberBotId: bot.id });
+      await queueBotDevSandboxCleanup(tx, deps.jobs, bot.id);
       await tx.bot.delete({ where: { id: bot.id } });
       if (webhookSecretId) {
         await tx.secret.deleteMany({

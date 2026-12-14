@@ -58,7 +58,6 @@
   "apps/api/src/telemetry/diagnostics.ts:DiagnosticsRunFailure",
   "apps/api/src/telemetry/monitoring.ts:MONITORING_TUNNEL_PATH",
   "apps/api/src/telemetry/monitoring.ts:MonitoringConfigResponse",
-  "apps/api/src/threads/thread-target.ts:RUNS_NEEDING_CONTINUE",
   "apps/api/src/webhooks/webhook-inbound.ts:InboundTarget",
   "apps/api/src/webhooks/webhook-signature.ts:WEBHOOK_SIGNATURE_TOLERANCE_SECONDS",
   "apps/cli/src/client.ts:assertSecureUrl",
@@ -564,7 +563,6 @@
   "packages/adapters/src/tools/fleet-tools.ts:FleetListing",
   "packages/adapters/src/tools/fleet-tools.ts:FleetPrepared",
   "packages/adapters/src/tools/lazy-tool-catalog.ts:CatalogSearchResult",
-  "packages/adapters/src/tools/schedule-tools.ts:ResolvedSchedule",
   "packages/adapters/src/voice/pcm-wav.ts:PcmFormat",
   "packages/adapters/src/web/favicon.ts:FaviconAnswer",
   "packages/adapters/src/web/favicon.ts:FaviconResolverOptions",
@@ -974,6 +972,5 @@
   "packages/ui-tokens/src/index.ts:RADIUS",
   "packages/ui-tokens/src/index.ts:ResolveAppearancePreferenceOptions",
   "packages/ui-tokens/src/index.ts:isAppearancePreference",
-  "packages/ui-web/src/bot-avatar.tsx:BOT_SHAPES",
-  "packages/ui-web/src/bot-avatar.tsx:SHIPPED_SHAPE_KEYS"
+  "packages/ui-web/src/bot-avatar.tsx:BOT_SHAPES"
 ]

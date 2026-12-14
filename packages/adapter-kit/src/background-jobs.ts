@@ -1,6 +1,6 @@
 import { LifecycleEmailKind } from "@rakazo/contracts";
 import { z } from "zod";
-import type { UnreferencedMachine } from "./computers.js";
+import type { DevSandboxTemplateTarget, UnreferencedMachine } from "./computers.js";
 import type { TransactionalEmail } from "./notifications.js";
 
 export interface BackgroundJobPayloads {
@@ -147,6 +147,17 @@ export interface BackgroundJobPayloads {
   "computer.machine-cleanup": UnreferencedMachine;
   /** Deletes a retired member computer with its machine and home; `userId` is its member. */
   "computer.member-cleanup": { spaceId: string; userId: string; computerId: string };
+  /** Deletes an expired, failed, or deleting ephemeral dev sandbox. */
+  "dev-sandbox.cleanup": { sandboxId: string };
+  /** Deletes an ephemeral dev sandbox's provider machine after its row is gone (e.g. Space/Bot delete). */
+  "dev-sandbox.machine-delete": {
+    kind: string;
+    providerRef: string;
+    ownConnection: boolean;
+    connectionUserId: string | null;
+  };
+  /** Deletes a replaced or removed dev sandbox template snapshot at its provider. */
+  "dev-sandbox.template-delete": DevSandboxTemplateTarget;
   /** Backup for answering one inbound team-chat message, and the end of its routine routing. */
   "team_chat.engage": { externalMessageId: string };
   /** Decide whether a conversation's unanswered team-chat messages need the bot. */
@@ -407,6 +418,21 @@ const payloadSchemas = {
     spaceId: z.string().min(1),
     userId: z.string().min(1),
     computerId: z.string().min(1),
+  }),
+  "dev-sandbox.cleanup": z.object({
+    sandboxId: z.string().min(1),
+  }),
+  "dev-sandbox.machine-delete": z.object({
+    kind: z.string().min(1),
+    providerRef: z.string().min(1),
+    ownConnection: z.boolean(),
+    connectionUserId: z.string().min(1).nullable(),
+  }),
+  "dev-sandbox.template-delete": z.object({
+    kind: z.string().min(1),
+    templateRef: z.string().min(1),
+    ownConnection: z.boolean(),
+    connectionUserId: z.string().min(1).nullable(),
   }),
   "team_chat.engage": z.object({ externalMessageId: z.string().min(1) }),
   "team_chat.ambient": z.object({ conversationId: z.string().min(1) }),

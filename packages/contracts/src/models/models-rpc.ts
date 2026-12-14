@@ -157,7 +157,13 @@ export const modelsRpc = {
       .output(z.object({ affectedNames: z.array(z.string()) })),
     probeCli: oc.input(z.object({ provider: z.string().trim().min(1) })).output(
       z.object({
-        models: z.array(z.object({ id: z.string(), label: z.string() })),
+        models: z.array(
+          z.object({
+            id: z.string(),
+            label: z.string(),
+            thinkingLevels: z.array(ThinkingLevelSchema).optional(),
+          }),
+        ),
         defaultModelId: z.string().optional(),
       }),
     ),

@@ -49,8 +49,11 @@ export interface RealtimeVoiceTool {
   parameters: Record<string, unknown>;
 }
 
+/** Wire audio format for a realtime session: G.711 μ-law 8 kHz (phone lines) or PCM16 24 kHz (in-app). */
+export type RealtimeAudioFormat = "pcmu_8k" | "pcm16_24k";
+
 export type RealtimeVoiceEvent =
-  /** Base64 G.711 μ-law at 8 kHz to play. */
+  /** Base64 audio in the session's `audioFormat` to play. */
   | { type: "audio"; payload: string }
   /** The far end started talking: stop playing what is queued. */
   | { type: "speech_started" }
@@ -69,14 +72,16 @@ export interface RealtimeVoiceSessionRequest {
   tools: RealtimeVoiceTool[];
   /** BCP-47 language the call is expected in, as a transcription hint. */
   language?: string;
-  /** Called for each event, in order. Audio both ways is base64 G.711 μ-law at 8 kHz. */
+  /** Audio format both ways; defaults to `pcmu_8k` for phone lines. */
+  audioFormat?: RealtimeAudioFormat;
+  /** Called for each event, in order. */
   onEvent: (event: RealtimeVoiceEvent) => void;
   signal?: AbortSignal;
 }
 
 /** A live speech-to-speech session with a realtime model. */
 export interface RealtimeVoiceSession {
-  /** Base64 G.711 μ-law at 8 kHz from the far end. */
+  /** Base64 audio in the session's `audioFormat` from the caller. */
   appendAudio(payload: string): void;
   /** Adds text the model reads as an instruction from its operator, then lets it reply. */
   instruct(text: string): void;
