@@ -14,7 +14,7 @@ export interface ChatAlerts {
   ): AsyncGenerator<ChatAlert>;
 }
 
-/** A stream that stops reading keeps only the newest alerts. */
+/** Bound each stream even when its client stops reading. */
 const MAX_QUEUED_ALERTS = 20;
 
 export function chatAlertTopic(userId: string): string {
@@ -32,6 +32,12 @@ export function createChatAlerts(realtime?: RealtimeFanout): ChatAlerts {
     },
     async *follow(userId, spaceId, signal, onListening) {
       const queue: ChatAlert[] = [];
+      let connected = false;
+      let backedUp = false;
+      const connectionChanged = (on: boolean) => {
+        connected = on;
+        if (!backedUp) onListening?.(on);
+      };
       let wake: (() => void) | undefined;
       const unsubscribe = realtime
         ? await realtime.subscribe(chatAlertTopic(userId), (payload) => {
@@ -43,21 +49,36 @@ export function createChatAlerts(realtime?: RealtimeFanout): ChatAlerts {
             }
             const alert = ChatAlertSchema.safeParse(parsed);
             if (!alert.success || alert.data.spaceId !== spaceId) return;
-            if (queue.push(alert.data) > MAX_QUEUED_ALERTS) queue.shift();
+            // Preserve alerts for which push was already suppressed. Hand a stalled desktop
+            // back to push until it drains the queue. Other clients keep the newest alerts.
+            if (queue.length === MAX_QUEUED_ALERTS) {
+              if (backedUp) return;
+              queue.shift();
+            }
+            queue.push(alert.data);
+            // Leave room for alerts in flight while the server clears the live mark.
+            if (onListening && queue.length >= MAX_QUEUED_ALERTS / 2 && !backedUp) {
+              backedUp = true;
+              onListening(false);
+            }
             wake?.();
           })
         : async () => {};
       let unwatch: (() => void) | undefined;
       try {
         if (realtime && onListening && !signal?.aborted) {
-          if (realtime.watchConnection) unwatch = realtime.watchConnection(onListening);
-          else onListening(true);
+          if (realtime.watchConnection) unwatch = realtime.watchConnection(connectionChanged);
+          else connectionChanged(true);
         }
         while (!signal?.aborted) {
           const next = queue.shift();
           if (next) {
             yield next;
             continue;
+          }
+          if (backedUp) {
+            backedUp = false;
+            if (connected) onListening?.(true);
           }
           await new Promise<void>((resolve) => {
             const done = () => {

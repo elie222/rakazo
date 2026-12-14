@@ -80,6 +80,26 @@ describe("createChatAlerts", () => {
     await iterator.return(undefined);
   });
 
+  it("returns a stalled desktop to push until it reads the alerts already queued", async () => {
+    const alerts = createChatAlerts(fakeFanout() as never);
+    const listening: boolean[] = [];
+    const stream = alerts.follow("user-1", "space-1", undefined, (on) => listening.push(on));
+    const first = stream.next();
+    await flush();
+    await alerts.publish("user-1", alert);
+    await first;
+    for (let i = 0; i < 10; i++) await alerts.publish("user-1", { ...alert, body: String(i) });
+    expect(listening).toEqual([true, false]);
+    for (let i = 10; i < 25; i++) await alerts.publish("user-1", { ...alert, body: String(i) });
+    for (let i = 0; i < 20; i++) expect((await stream.next()).value.body).toBe(String(i));
+    const next = stream.next();
+    await flush();
+    expect(listening).toEqual([true, false, true]);
+    await alerts.publish("user-1", alert);
+    expect((await next).value).toEqual(alert);
+    await stream.return(undefined);
+  });
+
   it("ends the stream on abort", async () => {
     const controller = new AbortController();
     const iterator = createChatAlerts(fakeFanout() as never).follow(
