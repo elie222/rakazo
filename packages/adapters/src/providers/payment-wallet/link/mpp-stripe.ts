@@ -5,7 +5,16 @@ import type * as Mppx from "mppx";
 type Challenge = Mppx.Challenge.Challenge;
 
 let loaded: Promise<typeof Mppx> | undefined;
-const mppx = () => (loaded ??= import("mppx"));
+const mppx = (load: () => Promise<typeof Mppx> = () => import("mppx")) => {
+  if (!loaded) {
+    const pending = load().catch((error: unknown) => {
+      if (loaded === pending) loaded = undefined;
+      throw error;
+    });
+    loaded = pending;
+  }
+  return loaded;
+};
 
 export type StripeChargeChallenge = HttpPaymentChallenge & { networkId: string };
 
@@ -15,8 +24,9 @@ export type StripeChargeChallenge = HttpPaymentChallenge & { networkId: string }
  */
 export async function readStripeChargeChallenge(
   wwwAuthenticate: string,
+  load?: () => Promise<typeof Mppx>,
 ): Promise<StripeChargeChallenge | null> {
-  const { Challenge } = await mppx();
+  const { Challenge } = await mppx(load);
   const challenge = await findStripeCharge(wwwAuthenticate);
   if (!challenge) return null;
   const terms = chargeTerms(challenge.request);
