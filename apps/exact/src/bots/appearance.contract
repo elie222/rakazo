@@ -116,7 +116,7 @@ component BotAppearance
   action toggleDefault
     followAccount = not followAccount
   action dress(value: string)
-    wardrobe = value
+    wardrobe = value == initialValue ? "" : value
   action selectColor(value: string)
     color = value
   action selectShape(index: number)

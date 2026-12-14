@@ -35,7 +35,7 @@ export function AvatarPackPicker({
       </PopoverTrigger>
       <PopoverContent
         align="end"
-        className="w-72 gap-1 rounded-xl p-1.5"
+        className="max-h-(--available-height) w-72 gap-1 overflow-y-auto rounded-xl p-1.5 *:shrink-0"
         data-testid="avatar-packs"
         aria-label={label}
       >

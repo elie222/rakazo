@@ -16,12 +16,14 @@ component AvatarPackPicker
     testId: string
   resource packs = avatarPacks() as shape AvatarPack[] else empty()
   view
-    row gap=4 align-items="center" flex-wrap="wrap" role="group" aria-label=label testId=testId
+    row gap=4 min-width=0 align-items="center" flex-wrap="wrap" role="group" aria-label=label testId=testId
       for pack in packs key=pack.key
         button appearance="none" press=pick(pack.key) disabled=busy aria-label=pack.label title=pack.label
           testId=`${testId}-${pack.key}` aria-pressed=(value == pack.key) border-radius="radius.control" padding=4
           background-color=(value == pack.key ? "secondary" : "transparent")
-          Avatar(avatar=pack.avatar, initial="", size=24)
+          column gap=2 align-items="center"
+            Avatar(avatar=pack.avatar, initial="", size=24)
+            text pack.label font="-exact-caption1" color="foreground"
 
 fn eyeInk(tone: string): string = tone == "dark" ? "eye-dark" : tone == "light" ? "eye-light" : "eye-page"
 
