@@ -46,6 +46,8 @@ export class ZipboxEmulator implements ZipboxApi {
   fails: (command: string) => boolean = () => false;
   /** Extra stdout a command prints before its own, as chunks. */
   prints: (command: string) => string[] = () => [];
+  /** Writes to paths matching this fail, as a dropped transfer does. */
+  writeFails: (path: string) => boolean = () => false;
   /** Largest file one write carries. */
   maxWriteBytes = ZIPBOX_MAX_TRANSFER_BYTES;
   /** Upcoming calls that the API refuses with 429. */
@@ -132,6 +134,7 @@ export class ZipboxEmulator implements ZipboxApi {
         const box = this.awake(id);
         const parent = path.slice(0, path.lastIndexOf("/")) || "/";
         if (!box.dirs.has(parent)) throw zipboxError("not_found", `${parent} not found`, 404);
+        if (this.writeFails(path)) throw zipboxError("unavailable", "connection reset", 503);
         if (data.byteLength > this.maxWriteBytes)
           throw zipboxError("invalid_request", "body is too large", 413);
         box.files.set(path, { content: new Uint8Array(data), mode: 0o644 });
@@ -214,18 +217,17 @@ export class ZipboxEmulator implements ZipboxApi {
   ): { exitCode: number; stdout: string; stderr: string } {
     const ok = (stdout = "") => ({ exitCode: 0, stdout, stderr: "" });
     if (this.fails(command)) return { exitCode: 1, stdout: "", stderr: "permission denied\n" };
-    const removal = command.match(/^rm -f -- '([^']+)'/);
-    if (removal) {
-      box.files.delete(removal[1]!);
+    const removed = command.startsWith("rm -f -- ") ? parse(command.slice("rm -f -- ".length)) : [];
+    if (removed.length && removed.every((path) => typeof path === "string")) {
+      for (const path of removed) box.files.delete(path as string);
       return ok();
     }
     const desktop = box.respond(command) ?? fakeWorkspaceArchive(command, box.files);
     if (desktop) return desktop;
-    const join = command.match(/^\{ cat -- (.+) > '[^']+' && mv -f -- '[^']+' ('[^']+'); \}/);
+    const join = command.match(/^cat -- (.+) > '[^']+' && mv -fT -- '[^']+' ('[^']+')$/);
     if (join) {
       const parts = parse(join[1]!).filter((token): token is string => typeof token === "string");
       const content = Buffer.concat(parts.map((part) => box.files.get(part)!.content));
-      for (const part of parts) box.files.delete(part);
       box.files.set(String(parse(join[2]!)[0]), { content: new Uint8Array(content), mode: 0o644 });
       return ok();
     }

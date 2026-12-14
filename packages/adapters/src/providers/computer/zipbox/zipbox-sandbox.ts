@@ -3,7 +3,7 @@ import type { UnreferencedMachine, UnreferencedMachineRecords } from "@rakazo/ad
 import { SandboxRateLimitError } from "@rakazo/adapter-kit";
 import type { ComputerSize } from "@rakazo/contracts";
 import { ComputerSizeSchema } from "@rakazo/contracts";
-import { withAbort } from "@rakazo/core";
+import { retry, withAbort } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging";
 import type { ExecEvent, Sandbox } from "@zipbox/sdk";
 import type {
@@ -209,7 +209,10 @@ function zipboxSdk(
         // The create returns the box another start under the same name may be using, so a failed
         // setup pauses it rather than deleting it: that start resumes it, and so does this home's
         // next start.
-        await bestEffort("pause a Zipbox box whose setup failed", (await api()).pause(box.id));
+        await bestEffort(
+          "pause a Zipbox box whose setup failed",
+          retry(async () => (await api()).pause(box.id), { attempts: 3 }),
+        );
         throw error;
       }
     },
@@ -340,21 +343,35 @@ async function openDesktop(
               // A larger file goes in parts, joined beside it and then moved into place, so a
               // failed join leaves the file as it was.
               const upload = `rakazo-upload-${randomUUID()}`;
-              const parts: string[] = [];
-              for (let start = 0; start < data.byteLength; start += box.maxWriteBytes) {
-                const part = `/tmp/${upload}.${parts.length}`;
-                await write(part, data.subarray(start, start + box.maxWriteBytes));
-                parts.push(shellQuote(part));
-              }
               const joining = shellQuote(`${parentOf(file.path)}/.${upload}`);
-              const joined = await runCommand(
-                box,
-                `{ cat -- ${parts.join(" ")} > ${joining} && mv -f -- ${joining} ${shellQuote(file.path)}; }; status=$?; rm -f -- ${parts.join(" ")} ${joining}; exit "$status"`,
-                { signal: options.signal },
-                pause,
-              );
-              if (joined.exitCode !== 0)
-                throw new Error(joined.stderr.trim() || `Zipbox could not join ${file.path}`);
+              const parts: string[] = [];
+              try {
+                for (let start = 0; start < data.byteLength; start += box.maxWriteBytes) {
+                  const part = `/tmp/${upload}.${parts.length}`;
+                  parts.push(shellQuote(part));
+                  await write(part, data.subarray(start, start + box.maxWriteBytes));
+                }
+                // -T: a directory at the path is an error, not a folder to move the file into.
+                const joined = await runCommand(
+                  box,
+                  `cat -- ${parts.join(" ")} > ${joining} && mv -fT -- ${joining} ${shellQuote(file.path)}`,
+                  { signal: options.signal },
+                  pause,
+                );
+                if (joined.exitCode !== 0)
+                  throw new Error(joined.stderr.trim() || `Zipbox could not join ${file.path}`);
+              } finally {
+                // Runs after a failure or a cancel too, so staged parts never fill the disk.
+                await bestEffort(
+                  "remove a Zipbox upload's staged parts",
+                  runCommand(
+                    box,
+                    `rm -f -- ${parts.join(" ")} ${joining}`,
+                    { timeoutMs: 60_000 },
+                    pause,
+                  ),
+                );
+              }
             }),
           );
         }

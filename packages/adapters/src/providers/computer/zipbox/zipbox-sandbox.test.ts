@@ -166,6 +166,19 @@ describe("Zipbox computer backend", () => {
     expect([...files.keys()].some((path) => path.includes("rakazo-upload"))).toBe(false);
   });
 
+  it("removes the staged parts of a large write that failed", async () => {
+    const emulator = new ZipboxEmulator();
+    emulator.maxWriteBytes = 4;
+    emulator.writeFails = (path) => path.endsWith(".1");
+    const { provider, computer } = await started(emulator);
+    const content = new TextEncoder().encode("ten bytes!");
+    await expect(provider.writeFile(computer, { path: "big.bin", content }, ctx)).rejects.toThrow(
+      "connection reset",
+    );
+    const { files } = emulator.boxes.get(computer.id)!;
+    expect([...files.keys()].some((path) => path.includes("rakazo-upload"))).toBe(false);
+  });
+
   it("ends a command at its deadline with exit 124, keeping what it printed", async () => {
     const { emulator, provider, computer } = await started();
     emulator.hangs = (command) => command.includes("infinity");

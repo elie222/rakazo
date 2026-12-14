@@ -223,8 +223,16 @@ describeInstabox("live instabox canary", () => {
 
 describeZipbox("live Zipbox canary", () => {
   it("provisions a desktop, serves its screen, keeps a file across stop/resume, and destroys it", async () => {
+    // A box whose setup failed is recorded here, so the canary can still delete it.
+    const recorded: { provider: string; machineId: string; homeKey?: string }[] = [];
     const sandbox = await createSandboxProvider("zipbox", {
       zipboxApiKey: process.env.ZIPBOX_API_KEY,
+      unreferencedMachines: {
+        record: async (machine) => {
+          recorded.push(machine);
+        },
+        clear: async () => {},
+      },
     });
     const base = {
       operationId: "zipbox-canary",
@@ -243,7 +251,14 @@ describeZipbox("live Zipbox canary", () => {
       return stdout;
     };
     const request = { botId: "zipbox-canary", homePath: "/home/user/rakazo-home" };
-    let computer = await sandbox.provision(request, ctx);
+    let computer: Awaited<ReturnType<typeof sandbox.provision>>;
+    try {
+      computer = await sandbox.provision(request, ctx);
+    } catch (error) {
+      for (const machine of recorded)
+        await sandbox.deleteMachine?.(machine, new AbortController().signal);
+      throw error;
+    }
     try {
       await sandbox.prepare(computer, ctx);
       expect(await run(["echo", "zipbox-ok"])).toContain("zipbox-ok");
