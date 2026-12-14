@@ -72,7 +72,7 @@ component BotAppearance
   resource options = botAppearanceChoices(botId, savedValue, avatarSet) as shape AppearanceChoices else empty()
   resource preview = botAppearancePreview(botId, color, shapeIndex, style, (wardrobe == "" ? initialValue : wardrobe)) as shape AppearancePreview else empty()
   resource photo = avatarPhoto(savedAvatar.photoUrl, accountSessionRevision) as shape AvatarPhoto else empty()
-  resource generation = botAvatarRequest(spaceId) with accountSessionRevision as shape string else empty()
+  resource generation = botAvatarRequest(spaceId, false) with accountSessionRevision as shape string else empty()
   resource page = exactPage() as shape Page
   mutation prepared as shape PreparedBotPhoto then afterPhoto
   mutation saved as shape Reply then afterSave

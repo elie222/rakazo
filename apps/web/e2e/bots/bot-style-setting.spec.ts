@@ -4,6 +4,7 @@ import {
   captureScreenshot,
   completeOnboarding,
   openUserSettings,
+  rpc,
   signup,
 } from "../helpers/helpers";
 
@@ -44,6 +45,14 @@ test("bot style stays available when bootstrap omits the saved preference", asyn
   await openUserSettings(page);
   await picker.click();
   await expect(original).toHaveAttribute("aria-pressed", "true");
+  // This fixture has no image provider. Use a real empty chat for the simulated capability.
+  const designer = await rpc(page, "bots/create", {
+    name: "Avatar designer",
+    notifyOnFinish: true,
+  });
+  await page.route("**/rpc/botAvatars/createDesigner", (route) =>
+    route.fulfill({ json: { json: designer } }),
+  );
   await custom.click();
   await expect(page.getByTestId("composer-bar")).toContainText(avatarSetRequest.message);
 });

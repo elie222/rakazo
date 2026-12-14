@@ -1,9 +1,10 @@
 import { t } from "@lingui/core/macro";
 import { Trans } from "@lingui/react/macro";
 import type { Bot } from "@rakazo/contracts";
-import { createAvatarDesignerDraft } from "@rakazo/i18n/avatar-designer";
+import { avatarDesignerRequest, canCreateAvatarDesigner } from "@rakazo/i18n/avatar-designer";
 import { toast } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
 import { replaceComposerDraft } from "../../../lib/composer/composer-draft";
 import { useSave, useSpaceQueries } from "../../../lib/query/query";
 import { selectedSpaceId } from "../../../lib/query/rpc";
@@ -22,11 +23,12 @@ export function CustomAvatarsOption({ onOpenBot }: { onOpenBot: (bot: Bot) => vo
 
 function CustomAvatarsItem({ onOpenBot }: { onOpenBot: (bot: Bot) => void }) {
   const queries = useSpaceQueries();
-  const available = useQuery(queries.botAvatars.generation.queryOptions()).data?.available;
+  const generation = useQuery(queries.botAvatars.generation.queryOptions());
+  const [createDesigner] = useState(avatarDesignerRequest);
   const request = useSave({
     save: (_, rpc) =>
-      createAvatarDesignerDraft(
-        () => rpc.botAvatars.createDesigner(),
+      createDesigner(
+        (input) => rpc.botAvatars.createDesigner(input),
         (key, text) => {
           replaceComposerDraft(key, text, []);
           return true;
@@ -36,7 +38,7 @@ function CustomAvatarsItem({ onOpenBot }: { onOpenBot: (bot: Bot) => void }) {
     onFailed: (error) => toast.error(errorText(error, t`Couldn't start generating avatars`)),
     closesScreen: true,
   });
-  if (!available) return null;
+  if (!canCreateAvatarDesigner(generation.data)) return null;
   return (
     <CustomAvatarAction disabled={request.pending} onClick={() => request.run()}>
       <Trans>Generate a matching set</Trans>

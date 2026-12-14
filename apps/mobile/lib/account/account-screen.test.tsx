@@ -551,14 +551,31 @@ function botStyleButton(screen: HTMLElement, key = "organic") {
   )!;
 }
 
-it("removes Custom when generation becomes unavailable with General still open", async () => {
+it.each([{ available: false }, { available: true, canCreateDesigner: false }])(
+  "removes Custom when generation or bot creation is unavailable (%j)",
+  async (generation) => {
+    const { screen } = await renderAccount(General);
+    expect(botStyleButton(screen, "custom")).not.toBeNull();
+    await act(async () => {
+      queryClient.setQueryData(rpcQuery("botAvatars/generation").queryKey, generation);
+    });
+    expect(botStyleButton(screen, "custom")).toBeNull();
+    expect(botStyleButton(screen)).not.toBeNull();
+  },
+);
+
+it("retries a lost designer response with the same creation key", async () => {
   const { screen } = await renderAccount(General);
-  expect(botStyleButton(screen, "custom")).not.toBeNull();
-  await act(async () => {
-    queryClient.setQueryData(rpcQuery("botAvatars/generation").queryKey, { available: false });
-  });
-  expect(botStyleButton(screen, "custom")).toBeNull();
-  expect(botStyleButton(screen)).not.toBeNull();
+  for (let attempt = 0; attempt < 2; attempt++) {
+    vi.mocked(rpc).mockRejectedValueOnce(new Error("offline"));
+    await act(async () => botStyleButton(screen, "custom").click());
+    await act(flush);
+  }
+  const calls = vi
+    .mocked(rpc)
+    .mock.calls.filter(([method]) => method === "botAvatars/createDesigner");
+  expect(calls).toHaveLength(2);
+  expect(calls[1]?.[1]).toEqual(calls[0]?.[1]);
 });
 
 it.each(["open", "blurred", "closed", "storage unavailable"])(
@@ -571,7 +588,11 @@ it.each(["open", "blurred", "closed", "storage unavailable"])(
     const unregister = registerSettingsSheet(close);
     try {
       await act(async () => botStyleButton(screen, "custom").click());
-      expect(rpc).toHaveBeenCalledWith("botAvatars/createDesigner", undefined, expect.anything());
+      expect(rpc).toHaveBeenCalledWith(
+        "botAvatars/createDesigner",
+        { requestId: expect.any(String) },
+        expect.anything(),
+      );
       if (state === "closed") {
         act(() => root?.unmount());
         root = undefined;

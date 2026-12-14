@@ -124,10 +124,13 @@ export async function hostedMediaWithinAllowance(
 
 /** Whether this member's bots can make images, as a run would resolve them. */
 export async function imageGenerationAvailable(
-  deps: MediaSourceDeps & { prisma: Pick<PrismaClient, "deploymentSettings"> },
+  deps: MediaSourceDeps & { prisma: MediaPrisma & Pick<PrismaClient, "space"> },
   scope: { userId: string; spaceId: string },
 ): Promise<boolean> {
   const mediaGeneration = await hostedMediaWithinAllowance(deps.prisma, deps.mediaGeneration);
   const image = (await resolveRunMediaSources({ ...deps, mediaGeneration }, scope)).image;
-  return Boolean(await image?.());
+  const source = await image?.();
+  if (!source) return false;
+  const price = hostedMediaPrice(deps.prisma, source, scope.spaceId);
+  return !price || !("error" in (await price("image")));
 }

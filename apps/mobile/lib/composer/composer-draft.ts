@@ -163,25 +163,18 @@ function readScopeDraft(drafts: Directory, scope: ComposerDraftScope): ComposerD
   return readDraftRecord(draftFile(drafts, scope)) ?? readDraftRecord(nextDraftFile(drafts, scope));
 }
 
-// A starter request can arrive before its composer exists. Keep it through repeated
-// reads (including strict mode) until the composer takes over with an edit or send.
-const starterDrafts = new Map<string, string>();
+// Only failed writes live here. A successful retry discards the in-memory copy.
+const unsavedDrafts = new Map<string, ComposerDraft>();
 
 function draftKey({ apiBase, userId, threadKey }: ComposerDraftScope) {
   return JSON.stringify([apiBase, userId, threadKey]);
 }
 
-export function seedComposerDraft(scope: ComposerDraftScope, text: string): boolean {
-  if (writeComposerDraft(scope, text, [])) return true;
-  starterDrafts.set(draftKey(scope), text);
-  return false;
-}
-
 /** Same record as the web binding record; bindings that no longer match the text are dropped. */
 export function readComposerDraft(scope: ComposerDraftScope | undefined): ComposerDraft {
   if (!scope) return { text: "", bindings: [] };
-  const starter = starterDrafts.get(draftKey(scope));
-  if (starter) return { text: starter, bindings: [] };
+  const unsaved = unsavedDrafts.get(draftKey(scope));
+  if (unsaved) return unsaved;
   try {
     const drafts = draftsRoot();
     const current = readScopeDraft(drafts, scope);
@@ -213,7 +206,6 @@ export function writeComposerDraft(
   bindings: readonly ComposerMentionBinding[],
 ): boolean {
   const key = draftKey(scope);
-  if (starterDrafts.get(key) !== text) starterDrafts.delete(key);
   try {
     const drafts = draftsRoot();
     const file = draftFile(drafts, scope);
@@ -221,6 +213,7 @@ export function writeComposerDraft(
     if (!text) {
       if (file.exists) file.delete();
       if (next.exists) next.delete();
+      unsavedDrafts.delete(key);
       return true;
     }
     draftFolder(drafts, scope).create({ intermediates: true, idempotent: true });
@@ -229,10 +222,10 @@ export function writeComposerDraft(
     next.create({ overwrite: true });
     next.writeSync(JSON.stringify({ version: 1, text, bindings }));
     next.moveSync(file, { overwrite: true });
-    starterDrafts.delete(key);
+    unsavedDrafts.delete(key);
     return true;
   } catch {
-    // The draft still lives in the composer.
+    unsavedDrafts.set(key, { text, bindings: [...bindings] });
     return false;
   }
 }

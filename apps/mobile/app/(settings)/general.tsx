@@ -2,7 +2,7 @@ import { useLingui } from "@lingui/react/macro";
 import type { AccountChatPreferencesPatch } from "@rakazo/contracts";
 import { APP_LOCALE_LABELS } from "@rakazo/core";
 import { appIconLabel } from "@rakazo/i18n/app-icon";
-import { createAvatarDesignerDraft } from "@rakazo/i18n/avatar-designer";
+import { avatarDesignerRequest, canCreateAvatarDesigner } from "@rakazo/i18n/avatar-designer";
 import * as Notifications from "expo-notifications";
 import { useFocusEffect, useIsFocused, useNavigation, useRouter } from "expo-router";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
@@ -27,7 +27,7 @@ import {
   getCachedAppearancePreference,
   setAppearancePreference,
 } from "../../lib/appearance/appearance";
-import { seedComposerDraft } from "../../lib/composer/composer-draft";
+import { writeComposerDraft } from "../../lib/composer/composer-draft";
 import {
   setComposerEnterToSendPreference,
   useComposerHardwareEnterPreference,
@@ -86,12 +86,13 @@ export default function General() {
   const { data: me, isLoading: loadingAccount } = useScreenQuery(meRead);
   useLiveStream(useIsFocused());
   const generation = useScreenQuery(rpcQuery("botAvatars/generation"));
+  const [createDesigner] = useState(avatarDesignerRequest);
   const designer = useSave({
     save: (userId: string, send) => {
       const apiBase = currentApiBase();
-      return createAvatarDesignerDraft(
-        () => send("botAvatars/createDesigner", undefined),
-        (threadKey, text) => seedComposerDraft({ apiBase, userId, threadKey }, text),
+      return createDesigner(
+        (input) => send("botAvatars/createDesigner", input),
+        (threadKey, text) => writeComposerDraft({ apiBase, userId, threadKey }, text, []),
       );
     },
     onSaved: ({ bot, draftSaved }) => {
@@ -279,7 +280,9 @@ export default function General() {
           <AvatarPackPicker
             label={t`Bot style`}
             disabled={botStyle.pending || designer.pending}
-            onCustom={generation.data?.available ? () => designer.run(me.userId) : undefined}
+            onCustom={
+              canCreateAvatarDesigner(generation.data) ? () => designer.run(me.userId) : undefined
+            }
             onChange={updateBotStyle}
             value={botStyle.pending ? botStyle.input : me.botAvatarSet}
           />

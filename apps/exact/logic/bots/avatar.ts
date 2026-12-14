@@ -176,13 +176,14 @@ export const avatarSources: Pick<
       })),
     ],
   }),
-  botAvatarRequest: async ([spaceId], store) => {
-    const { available } = await rpc(store, "botAvatars/generation", undefined, {
+  botAvatarRequest: async ([spaceId, designer], store) => {
+    const { available, canCreateDesigner } = await rpc(store, "botAvatars/generation", undefined, {
       space: spaceId || undefined,
     });
-    return available ? avatarRequest : "";
+    return available && (!designer || canCreateDesigner !== false) ? avatarRequest : "";
   },
-  createAvatarDesigner: async ([space, retryId], store, storage) => {
+  createAvatarDesigner: async ([space, retryId, retryKey], store, storage) => {
+    const requestId = retryKey || crypto.randomUUID();
     let id = "";
     const { error } = await reply(async () => {
       const base = serverBase(store);
@@ -190,13 +191,13 @@ export const avatarSources: Pick<
       if (!space || !token) return;
       const createdId =
         retryId ||
-        (await rpc(store, "botAvatars/createDesigner", undefined, { base, token, space })).id;
+        (await rpc(store, "botAvatars/createDesigner", { requestId }, { base, token, space })).id;
       const isCurrent = () => store.get(KEPT.token) === token && serverBase(store) === base;
       if (!isCurrent()) return;
       id = createdId;
       await keepNewBotDraft(storage, id, avatarSetRequest.message, isCurrent);
     });
-    return { id, error };
+    return { id, requestId, error };
   },
   saveBotAppearance: (
     [

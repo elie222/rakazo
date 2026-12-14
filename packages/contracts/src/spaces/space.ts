@@ -170,6 +170,7 @@ export type SpaceChangeKind = z.infer<typeof SpaceChangeKind>;
 
 /** RPC reads affected by a capabilities signal on every client. */
 export const CAPABILITY_READ_PATHS = [
+  "botAvatars/generation",
   "capabilities/list",
   "agentSkills/list",
   "agentSkills/get",

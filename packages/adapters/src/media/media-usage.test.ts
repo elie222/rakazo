@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   hostedMediaPrice,
   hostedMediaWithinAllowance,
+  imageGenerationAvailable,
   priceMediaGeneration,
 } from "./media-usage.js";
 
@@ -17,6 +18,7 @@ function prisma(input: {
   pendingCharged?: boolean;
 }) {
   return {
+    userModelCredential: { findMany: vi.fn().mockResolvedValue([]) },
     externalEffect: {
       findMany: vi.fn().mockResolvedValue(
         input.pendingMicros
@@ -114,6 +116,31 @@ describe("hosted media pricing", () => {
     const none = prisma({ billing: true });
     expect(await priceMediaGeneration(none, provider, "space", "image")).toHaveProperty("error");
   });
+
+  it.each([
+    ["active", 0, true],
+    ["trialing", 0, false],
+    ["active", 100_000_000, false],
+    [undefined, 0, false],
+  ] as const)(
+    "checks hosted image availability for %s with %s micros used",
+    async (status, chargedMicros, expected) => {
+      const mediaGeneration = {
+        ...provider,
+        capabilities: { images: true, video: false, offline: false },
+      };
+      expect(
+        await imageGenerationAvailable(
+          {
+            prisma: prisma({ billing: true, status, chargedMicros }),
+            mediaGeneration,
+            secretStore: { load: vi.fn() },
+          },
+          { userId: "member", spaceId: "space" },
+        ),
+      ).toBe(expected);
+    },
+  );
 
   it("never refuses what the provider gives away", async () => {
     const trial = prisma({ billing: true, status: "trialing" });

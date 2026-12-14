@@ -177,6 +177,7 @@ describe("useRosterSignals", () => {
   it.each([
     ["vault", ["vault/list", "credentialProviders/status", "credentialProviders/logins"]],
     ["preferences", ["botAvatars/generation"]],
+    ["capabilities", ["botAvatars/generation"]],
   ] as const)("refreshes affected reads on a %s signal", async (kind, reads) => {
     for (const proc of reads) queryClient.setQueryData(["scope", proc, {}], []);
     await act(async () => root.render(<Stream />));

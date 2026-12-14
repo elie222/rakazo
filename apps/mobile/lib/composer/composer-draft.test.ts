@@ -71,11 +71,16 @@ it("reads the draft from the cache while the copy to documents fails", () => {
   expect(writeComposerDraft(scope, "Unsent draft", [])).toBe(true);
   expect(readComposerDraft(scope).text).toBe("Unsent draft");
 });
-it("does not save drafts when the clean-launch marker cannot be verified", () => {
+it("keeps failed writes in memory until the next successful save", () => {
   failing.create = true;
   expect(writeComposerDraft(scope, "First draft", [])).toBe(false);
   expect(files.has(draftPath("document"))).toBe(false);
-  expect(readComposerDraft(scope).text).toBe("");
+  expect(readComposerDraft(scope).text).toBe("First draft");
+  expect(writeComposerDraft(scope, "Edited draft", [])).toBe(false);
+  expect(readComposerDraft(scope).text).toBe("Edited draft");
+  failing.create = false;
+  expect(writeComposerDraft(scope, "Recovered", [])).toBe(true);
+  expect(readComposerDraft(scope).text).toBe("Recovered");
 });
 
 it("copies again when the copy silently skipped a folder of drafts", () => {
