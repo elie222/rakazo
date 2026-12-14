@@ -788,13 +788,16 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
    * bucket prefix belongs to this deployment alone; deletes nothing when the database knows
    * none of the stored homes.
    */
-  async sweep(now = Date.now()): Promise<number> {
+  async sweep(now = Date.now(), signal?: AbortSignal): Promise<number> {
+    signal?.throwIfAborted();
     const found = new Map<string, Array<{ key: string; revision: string; lastModified: Date }>>();
     for await (const object of this.storage.list(HOMES_PREFIX)) {
+      signal?.throwIfAborted();
       const [storageId, revision, extra] = object.key.slice(HOMES_PREFIX.length).split("/");
       if (!storageId || !revision || extra !== undefined) continue;
       found.set(storageId, [...(found.get(storageId) ?? []), { ...object, revision }]);
     }
+    signal?.throwIfAborted();
     const kept = await this.records.revisions([...found.keys()]);
     // A database that knows none of the stored homes is more likely the wrong database (or
     // one this process cannot read) than one whose every home was deleted.
@@ -812,6 +815,7 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
         )
         .map((object) => object.key),
     );
+    signal?.throwIfAborted();
     await this.storage.delete(doomed);
     return doomed.length;
   }

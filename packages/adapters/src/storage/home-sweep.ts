@@ -1,6 +1,6 @@
 import type { AgentHomeStore } from "@rakazo/adapter-kit";
 import { getLogger } from "@rakazo/logging";
-import { LocalAgentHomeStore } from "./home.js";
+import type { LocalAgentHomeStore } from "./home.js";
 import type { HomeCacheOptions } from "./home-cache-lock.js";
 import { unwrapObjectAgentHomeStore } from "./home-object-store.js";
 import { RemoteDiskAgentHomeStore } from "./home-remote-disk.js";
@@ -27,33 +27,32 @@ export async function sweepHomeCache(
     });
 }
 
-/**
- * Home cleanup for the worker's reconciler: staging left by killed processes and idle cached
- * copies every ten minutes, and unowned objects or remote disks hourly.
- */
-export function homeStorageSweeper(
-  home: AgentHomeStore,
-  options: HomeCacheOptions,
-): (() => Promise<void>) | undefined {
-  if (!(home instanceof LocalAgentHomeStore)) return undefined;
-  const objectStore = unwrapObjectAgentHomeStore(home);
+export function homeCacheSweeper(home: LocalAgentHomeStore, options: HomeCacheOptions) {
   let lastCache: number | undefined;
+  return async () => {
+    const now = Date.now();
+    if (lastCache !== undefined && now - lastCache < HOME_CACHE_SWEEP_INTERVAL_MS) return;
+    lastCache = now;
+    await sweepHomeCache(home, now, options);
+  };
+}
+
+/** Only the reconciliation leader removes unowned disks and objects. */
+export function homeStorageSweeper(home: AgentHomeStore, signal: AbortSignal) {
+  const objectStore = unwrapObjectAgentHomeStore(home);
+  if (!(home instanceof RemoteDiskAgentHomeStore) && !objectStore) return undefined;
   let lastDisks: number | undefined;
   let lastObjects: number | undefined;
   return async () => {
+    if (signal.aborted) return;
     const now = Date.now();
-    if (lastCache === undefined || now - lastCache >= HOME_CACHE_SWEEP_INTERVAL_MS) {
-      lastCache = now;
-      await sweepHomeCache(home, now, options);
-    }
-    if (options.signal?.aborted) return;
     let firstError: unknown;
     if (
       home instanceof RemoteDiskAgentHomeStore &&
       (lastDisks === undefined || now - lastDisks >= SWEEP_INTERVAL_MS)
     ) {
       try {
-        const removedDisks = await home.sweep(now);
+        const removedDisks = await home.sweep(now, signal);
         lastDisks = now;
         if (removedDisks)
           getLogger().info("home.storage.swept", { "home.disks.removed": removedDisks });
@@ -62,12 +61,12 @@ export function homeStorageSweeper(
       }
     }
     if (
-      !options.signal?.aborted &&
+      !signal.aborted &&
       objectStore &&
       (lastObjects === undefined || now - lastObjects >= SWEEP_INTERVAL_MS)
     ) {
       try {
-        const removedObjects = await objectStore.sweep(now);
+        const removedObjects = await objectStore.sweep(now, signal);
         lastObjects = now;
         if (removedObjects)
           getLogger().info("home.storage.swept", { "home.objects.removed": removedObjects });
@@ -75,6 +74,6 @@ export function homeStorageSweeper(
         firstError ??= error;
       }
     }
-    if (firstError !== undefined) throw firstError;
+    if (firstError !== undefined && !signal.aborted) throw firstError;
   };
 }

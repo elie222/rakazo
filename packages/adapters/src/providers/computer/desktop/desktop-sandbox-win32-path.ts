@@ -6,6 +6,7 @@ import {
   ftruncate as ftruncateCb,
   writeFile as writeFileCb,
 } from "node:fs";
+import path from "node:path";
 import { promisify } from "node:util";
 import type { LibraryHandle } from "koffi";
 import koffi from "koffi";
@@ -307,7 +308,7 @@ export function renameIntoDirectoryWin32(staged: string, parentFd: number, name:
   info.writeUInt32LE(leaf.length, 2 * width);
   leaf.copy(info, 2 * width + 4);
   const file = api.CreateFileW(
-    staged,
+    path.toNamespacedPath(path.resolve(staged)),
     0x10000 /* DELETE */ | SYNCHRONIZE,
     FILE_SHARE_ALL,
     null,

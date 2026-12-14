@@ -127,10 +127,17 @@ export class LocalAgentHomeStore implements AgentHomeStore {
           ? path.join(await mkdtemp(path.join(parent, recoveryPrefix(botId))), botId)
           : previous;
         if (await pathExists(dest)) await rename(dest, backup);
+        // Once an oversized edit is set aside, its marker must never describe
+        // the incoming checkpoint, even if writing the new metadata fails.
+        let setAside = false;
         try {
+          if (keepRejected) {
+            await rm(this.revisionFile(botId), { force: true });
+            setAside = true;
+          }
           await rename(staging, dest);
         } catch (error) {
-          if (!(await pathExists(dest)) && (await pathExists(backup))) {
+          if (!setAside && !(await pathExists(dest)) && (await pathExists(backup))) {
             await rename(backup, dest).catch(() => undefined);
           }
           throw error;
@@ -631,10 +638,15 @@ async function ensureContainedDirectory(root: string, candidate: string) {
           if (!(failure instanceof Error && "code" in failure && failure.code === "EEXIST"))
             throw failure;
         });
+        // A concurrent rename may have moved the held directory. Follow that
+        // directory inside the workspace, never a replacement at its old name.
+        const held = await fileHandlePath(parent.fd);
+        assertContained(resolvedRoot, held);
+        current = await realpath(path.join(held, segment));
+        if ((await fileHandlePath(parent.fd)) !== held) throw new InvalidHomeFileError();
       } finally {
         await parent.close();
       }
-      current = await realpath(next);
     }
     assertContained(resolvedRoot, current);
     if (!(await stat(current)).isDirectory()) throw new Error("Path component is not a directory");

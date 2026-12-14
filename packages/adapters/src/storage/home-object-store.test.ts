@@ -36,7 +36,7 @@ import {
   ObjectAgentHomeStore,
   PrismaAgentHomeRecords,
 } from "./home-object-store.js";
-import { homeStorageSweeper, sweepHomeCache } from "./home-sweep.js";
+import { homeCacheSweeper, homeStorageSweeper, sweepHomeCache } from "./home-sweep.js";
 import { HomeRestoreRunningError, HomeVersionNotFoundError } from "./home-versions.js";
 import { MemoryObjectStorage } from "./object-storage.test-support.js";
 
@@ -1190,6 +1190,26 @@ describe("ObjectAgentHomeStore", () => {
     expect(await readdir(homes)).not.toContain(rejected);
   });
 
+  it("never archives a downloaded checkpoint as a rejected edit after metadata failure", async () => {
+    const { root, storage, records, otherHost } = await setup();
+    const limits = { maxBytes: 8, maxFiles: 10 };
+    class FailedDownload extends ObjectAgentHomeStore {
+      protected override async markDownloaded() {
+        throw new Error("metadata unavailable");
+      }
+    }
+    const store = new FailedDownload(root, storage, records, undefined, limits);
+    await expect(store.writeFile("bot-1", "file", "too large", context)).rejects.toThrow(
+      WorkspaceTooLargeError,
+    );
+    const worker = await otherHost();
+    await worker.commit("bot-1", await staged({ file: "new" }), context);
+    await expect(store.hydrate("bot-1")).rejects.toThrow("metadata unavailable");
+    const restarted = new ObjectAgentHomeStore(root, storage, records, undefined, limits);
+    expect(await exported(restarted, "bot-1")).toEqual({ file: "new" });
+    expect(await worker.earlierVersions("bot-1")).toEqual([]);
+  });
+
   it("keeps the original file and revision when staging a replacement fails", async () => {
     const { root, store } = await setup();
     await store.commit("bot-1", await staged({ file: "original" }), context);
@@ -1945,7 +1965,8 @@ describe("the local cache of object-backed homes", () => {
     await utimes(path.join(root, "home-revisions", "bot-1.txt"), old, old);
     const orphan = "homes/deleted/rev-old";
     storage.objects.set(orphan, { bytes: Buffer.from("old"), lastModified: old });
-    await homeStorageSweeper(other, { signal: stop.signal })?.();
+    await homeCacheSweeper(other, { signal: stop.signal })();
+    await homeStorageSweeper(other, stop.signal)?.();
     expect(storage.objects.has(orphan)).toBe(true);
     expect(stop.signal.aborted).toBe(true);
     expect(await readFile(path.join(store.pathFor("bot-1"), "a.txt"), "utf8")).toBe("saved");

@@ -650,10 +650,20 @@ describe("createJobReconciler", () => {
       release: vi.fn(async () => undefined),
     };
     const { jobs, enqueue } = publisher();
-    const reconciler = createJobReconciler({ prisma, jobs, leadership });
+    const reconcileHomeCache = vi.fn(async () => undefined);
+    const reconcileHomeStorage = vi.fn(async () => undefined);
+    const reconciler = createJobReconciler({
+      prisma,
+      jobs,
+      leadership,
+      reconcileHomeCache,
+      reconcileHomeStorage,
+    });
 
     await reconciler.reconcileOnce();
     await reconciler.stop();
+    expect(reconcileHomeCache).toHaveBeenCalledOnce();
+    expect(reconcileHomeStorage).not.toHaveBeenCalled();
 
     expect(prisma.run.findMany).not.toHaveBeenCalled();
     expect(prisma.routine.findMany).not.toHaveBeenCalled();

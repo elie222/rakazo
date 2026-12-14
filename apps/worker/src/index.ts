@@ -37,6 +37,7 @@ import {
   drainRuns,
   emailProviderConfigFromEnv,
   GraphileJobPublisher,
+  homeCacheSweeper,
   homeStorageSweeper,
   InMemoryJobQueue,
   machineCleanupRecords,
@@ -134,7 +135,6 @@ async function main() {
     saveLimits: env.workspaceSaveLimits,
     pool: pool,
   });
-  void home.removeStaleStaging().catch((error) => logger.error("home staging cleanup", error));
   const artifacts = createArtifactStore(env.dataDir, prisma);
   const shutdown = new AbortController();
   const inMemoryJobs = process.env.WAKEUP_DRIVER === "memory" ? new InMemoryJobQueue() : undefined;
@@ -303,7 +303,8 @@ async function main() {
         : createRoutineRetryNoticeReconciler(pool, (runId) =>
             executor.notifyRoutineRetryAttemptsExhausted(runId),
           ),
-      reconcileHomeStorage: homeStorageSweeper(home, { pool, sandbox, signal: shutdown.signal }),
+      reconcileHomeCache: homeCacheSweeper(home, { pool, sandbox, signal: shutdown.signal }),
+      reconcileHomeStorage: homeStorageSweeper(home, shutdown.signal),
       reconcileDeadJobs: inMemoryJobs ? undefined : createDeadJobPruner(pool),
     },
     { messagingDelivery, teamChat },
