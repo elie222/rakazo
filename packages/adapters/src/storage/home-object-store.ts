@@ -36,6 +36,23 @@ import {
   proposalSuperseded,
 } from "./home-versions.js";
 
+// Bot and profile deletion run back to back. Bound the index to one immutable
+// archive and fall back to scanning if a team has too many entries.
+function teamEntries(key: string) {
+  const entries = new Set<string>();
+  const isTeamEntry = (name: string) => /^(bots|\.browser-profiles)\/[^/]+$/.test(name);
+  return {
+    key,
+    record(name: string) {
+      if (entries.size < 4096 && isTeamEntry(name)) entries.add(name);
+    },
+    contains(targets: string[]) {
+      if (entries.size >= 4096 || !targets.every(isTeamEntry)) return undefined;
+      return targets.some((name) => entries.has(name));
+    },
+  };
+}
+
 type FileEdit = { filePath: string; content: string };
 
 const HOMES_PREFIX = "homes/";
@@ -77,6 +94,7 @@ export { HomeSaveConflictError } from "./home-versions.js";
  */
 export class ObjectAgentHomeStore extends LocalAgentHomeStore {
   /** Exports in progress per home, which eviction waits out. */
+  private lastTeamEntries?: ReturnType<typeof teamEntries>;
   private readonly readers = new Map<string, number>();
 
   constructor(
@@ -204,11 +222,20 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
       if (!stored || before === stored) return false;
       // A concurrent save may have packed the folder before we removed it, even
       // when its proposal has since committed. Check the archive before reporting success.
-      const targets = new Set(names.map((name) => path.posix.join(parent, name)));
-      let present = false;
-      await checkHomeArchive(this.download(home, stored), this.limits, (entry) => {
-        if (targets.has(entry)) present = true;
-      });
+      const targets = names.map((name) => path.posix.join(parent, name));
+      const key = objectKey(home.storageId, stored);
+      let present =
+        this.lastTeamEntries?.key === key ? this.lastTeamEntries.contains(targets) : undefined;
+      if (present === undefined) {
+        const index = teamEntries(key);
+        const wanted = new Set(targets);
+        present = false;
+        await checkHomeArchive(this.download(home, stored), this.limits, (entry) => {
+          index.record(entry);
+          if (wanted.has(entry)) present = true;
+        });
+        this.lastTeamEntries = index;
+      }
       if (!present) return false;
     }
     await this.revise(botId).catch(async (error) => {
@@ -438,19 +465,24 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
     // A published proposal means the copy is, or was, stored.
     const fromStorage = true;
     if (!(await this.hasCache(botId))) return { stored, local: undefined, fromStorage };
+    // An explicit restore supersedes this proposal even on a fresh Docker boot.
+    // A reconnect to a live mount already returned before reaching this point.
+    if (stored?.storageId === pending.storageId && (pending.restoreId ?? null) !== stored.restoreId)
+      return { stored, local: undefined, fromStorage };
     if (
       stored?.storageId !== pending.storageId ||
       (stored.revision !== pending.revision && stored.revision !== pending.base)
     ) {
       if (await this.isLiveCache(botId)) throw new HomeSaveConflictError();
       // Before replacing a conflicting import, keep its bytes in version history.
-      if (
-        pending.edit &&
-        local &&
-        stored?.storageId === pending.storageId &&
-        stored.revision &&
-        !(await proposalSuperseded(this.records, botId, pending, stored.restoreId))
-      ) {
+      if (pending.edit && local && stored?.storageId === pending.storageId && stored.revision) {
+        // Wait for any transaction that installed this recovery marker before
+        // checking version history. A rollback leaves the edit pending.
+        await this.records.withCacheLock(botId, async () => {
+          if ((await this.localRevision(botId)) !== local) throw new StaleHomeCacheError();
+        });
+        if (await proposalSuperseded(this.records, botId, pending, stored.restoreId))
+          return { stored, local: undefined, fromStorage };
         const recovered = await this.upload(botId, {
           base: stored.revision,
           restoreId: stored.restoreId,
@@ -462,7 +494,8 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
         if (!recovered) return { stored, local: undefined, fromStorage, keepRejected: true };
         // A failed download can now retry without creating another recovery version.
         await this.records.withCacheLock(botId, async () => {
-          if ((await this.localRevision(botId)) !== local) throw new StaleHomeCacheError();
+          if (cacheProposal(await this.localRevision(botId))?.revision !== recovered.revision)
+            throw new StaleHomeCacheError();
           await super.writeRevision(botId, recovered.revision);
         });
         return { stored, local: undefined, fromStorage, recoveredMarker: recovered.revision };
@@ -549,8 +582,15 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
         ? undefined
         : await this.records.withCacheLock(botId, () => this.localRevision(botId)));
     // Until the retry commits, its proposal must still protect the original edit.
-    const editing = !!options.edit || cacheProposal(marker)?.edit;
-    const proposal = JSON.stringify(editing ? { ...save, edit: true } : save);
+    const previousProposal = cacheProposal(marker);
+    const editing = !!options.edit || previousProposal?.edit;
+    // A recovery version does not advance the checkpoint. Keep the edit's original
+    // base so a rolled-back recovery cannot publish over the winning checkpoint.
+    const proposal = JSON.stringify(
+      editing
+        ? { ...save, edit: true, base: options.conflict ? previousProposal?.base : base }
+        : save,
+    );
     const edit = options.edit;
     if (edit) {
       if (base !== stored.revision) throw new HomeSaveConflictError();
@@ -575,6 +615,7 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
     }
     const expectedMarker = options.edit ? proposal : marker;
     const key = objectKey(stored.storageId, revision);
+    const index = teamEntries(key);
     const digest = createHash("sha256");
     const home = options.source ?? this.pathFor(botId);
     await mkdir(home, { recursive: true });
@@ -586,7 +627,7 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
       sealArtifact(
         stored.key,
         sealedId(stored.storageId, revision),
-        hashHomeArchive(packHome(home, this.limits, this.saveLimits), digest, signal),
+        hashHomeArchive(packHome(home, this.limits, this.saveLimits, index.record), digest, signal),
       ),
     );
     if (signal?.aborted) {
@@ -618,7 +659,7 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
               versionOnly: !!options.conflict,
               isCurrent: async () => (await this.localRevision(botId)) === expectedMarker,
               writeProposal: async () =>
-                options.edit || options.conflict ? proposal : super.writeRevision(botId, proposal),
+                options.edit ? proposal : super.writeRevision(botId, proposal),
               checkpoint: options.checkpoint,
             },
       )
@@ -659,8 +700,10 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
         }),
       );
     }
-    if (advanced)
+    if (advanced) {
+      this.lastTeamEntries = index;
       await bestEffort("home version pruning", this.pruneVersions(botId, stored.storageId));
+    }
     return { revision: published };
   }
 

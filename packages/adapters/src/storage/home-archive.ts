@@ -67,6 +67,7 @@ export async function* packHome(
   limits: HomeArchiveLimits = DEFAULT_HOME_ARCHIVE_LIMITS,
   /** What a save may hold; the read bounds above never raise it. */
   saveLimits: WorkspaceExportLimits = WORKSPACE_SAVE_LIMITS,
+  onEntry?: (relative: string) => void,
 ): AsyncGenerator<Buffer> {
   limits = {
     maxBytes: Math.min(limits.maxBytes, saveLimits.maxBytes),
@@ -84,6 +85,7 @@ export async function* packHome(
       counts,
       limits,
       saveLimits.maxFiles,
+      onEntry,
     );
     yield Buffer.from([END]);
   }
@@ -110,6 +112,7 @@ async function* packDirectory(
   counts: { bytes: number; entries: number; files: number },
   limits: HomeArchiveLimits,
   maxFiles: number,
+  onEntry?: (relative: string) => void,
 ): AsyncGenerator<Buffer> {
   const entries = await readdir(directory).catch(skipVanished([] as string[]));
   for (const name of entries.sort()) {
@@ -122,6 +125,7 @@ async function* packDirectory(
     if (info.isDirectory()) {
       if (visited.has(resolved) || (await isTaggedCacheDirectory(resolved))) continue;
       countEntry(counts, 0, limits);
+      onEntry?.(relative);
       yield entryHeader(DIRECTORY, relative);
       yield* packDirectory(
         root,
@@ -131,6 +135,7 @@ async function* packDirectory(
         counts,
         limits,
         maxFiles,
+        onEntry,
       );
     } else if (info.isFile()) {
       if (++counts.files > maxFiles) throw new WorkspaceTooLargeError("files");
@@ -139,6 +144,7 @@ async function* packDirectory(
       try {
         const opened = await handle.stat();
         countEntry(counts, opened.size, limits);
+        onEntry?.(relative);
         const header = entryHeader(FILE, relative);
         const meta = Buffer.alloc(10);
         meta.writeUInt16BE(opened.mode & 0o777, 0);

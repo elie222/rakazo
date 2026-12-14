@@ -115,7 +115,14 @@ function cacheTransaction<T>(pool: Pool, work: (client: PoolClient) => Promise<T
     try {
       await client.query("BEGIN");
       await client.query("SET LOCAL idle_in_transaction_session_timeout = 0");
-      const result = await work(client);
+      let result: T;
+      try {
+        result = await work(client);
+      } catch (error) {
+        await client.query("ROLLBACK");
+        destroy = false;
+        throw error;
+      }
       await client.query("COMMIT");
       destroy = false;
       return result;

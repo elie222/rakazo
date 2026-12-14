@@ -1059,6 +1059,37 @@ describe("ObjectAgentHomeStore", () => {
     expect(await worker.readFile("bot-1", "file", context)).toBe("edited");
   });
 
+  it("keeps only one recovery version when another reader opens the same edit before confirmation", async () => {
+    const { root, storage, records, store, otherHost, versions } = await setup();
+    vi.spyOn(storage, "put").mockRejectedValueOnce(new Error("offline"));
+    await expect(store.writeFile("bot-1", "file", "edited", context)).rejects.toThrow("offline");
+    const worker = await otherHost();
+    const checkpoint = await worker.commit("bot-1", await staged({ file: "checkpoint" }), context);
+    const reader = new ObjectAgentHomeStore(root, storage, records);
+    const advance = records.advance.bind(records);
+    vi.spyOn(records, "advance").mockImplementationOnce(async (...args) => {
+      const result = await advance(...args);
+      expect(await reader.readFile("bot-1", "file", context)).toBe("checkpoint");
+      return result;
+    });
+    expect(await store.readFile("bot-1", "file", context)).toBe("checkpoint");
+    expect(versions.filter((v) => v.revision !== checkpoint)).toHaveLength(1);
+  });
+
+  it("applies a non-base restore on fresh Docker boot after an import failed", async () => {
+    const { rows, store, storage } = await setup();
+    rows[0]!.kind = "docker";
+    const first = await store.commit("bot-1", await staged({ file: "restored" }), context);
+    await store.commit("bot-1", await staged({ file: "base" }), context);
+    vi.spyOn(storage, "put").mockRejectedValueOnce(new Error("offline"));
+    await expect(store.writeFile("bot-1", "file", "pending", context)).rejects.toThrow("offline");
+    await store.restoreVersion("bot-1", first);
+    await store.hydrate("bot-1", { keepLiveCache: true });
+    expect(await readFile(path.join(store.pathFor("bot-1"), "file"), "utf8")).toBe("pending");
+    await store.hydrate("bot-1");
+    expect(await readFile(path.join(store.pathFor("bot-1"), "file"), "utf8")).toBe("restored");
+  });
+
   it("retains the import when its retry rolls back before another checkpoint", async () => {
     const { store, storage, records, otherHost } = await setup();
     await store.commit("bot-1", await staged({ file: "original" }), context);
@@ -1335,7 +1366,7 @@ describe("ObjectAgentHomeStore", () => {
   });
 
   it("removes folders from the stored copy, so another host never gets them back", async () => {
-    const { store, otherHost } = await setup(["team-1"]);
+    const { store, otherHost, storage } = await setup(["team-1"]);
     await store.commit(
       "team-1",
       await staged({
@@ -1349,8 +1380,12 @@ describe("ObjectAgentHomeStore", () => {
 
     await expect(store.removeFolders("team-1", "bots", ["gone", "missing"])).resolves.toBe(true);
     await store.removeFolders("team-1", ".browser-profiles", ["chromium-bot-gone"]);
-    // Nothing left to remove does not save a new revision.
+    const downloads = vi.spyOn(storage, "get");
     await expect(store.removeFolders("team-1", "bots", ["gone"])).resolves.toBe(false);
+    await expect(
+      store.removeFolders("team-1", ".browser-profiles", ["chromium-bot-gone"]),
+    ).resolves.toBe(false);
+    expect(downloads).not.toHaveBeenCalled();
 
     expect(await exported(await otherHost(), "team-1")).toEqual({
       "bots/kept/notes.txt": "other bot",

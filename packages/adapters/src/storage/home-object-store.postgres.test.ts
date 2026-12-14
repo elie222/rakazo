@@ -92,6 +92,25 @@ describePostgres("agent home storage records (PostgreSQL)", () => {
     });
   });
 
+  it("returns a usable connection after a cache operation fails", async () => {
+    const records = new PrismaAgentHomeRecords(db.prisma, memoryRing(), db.pool);
+    const key = randomUUID();
+    const client = await db.pool.connect();
+    client.release();
+    await expect(
+      records.withCacheLock(key, async () => {
+        throw new Error("stale edit");
+      }),
+    ).rejects.toThrow("stale edit");
+    const next = await db.pool.connect();
+    try {
+      expect(next).toBe(client);
+      expect((await next.query("SELECT 1")).rowCount).toBe(1);
+    } finally {
+      next.release();
+    }
+  });
+
   it("holds off a boot claim and a reader until the cache has been detached", async () => {
     const homeKey = `cache-${randomUUID()}`;
     await system.computer.create({
