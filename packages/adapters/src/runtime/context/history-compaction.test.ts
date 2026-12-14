@@ -730,30 +730,44 @@ describe("compactHistory", () => {
     });
   });
 
-  it("compacts only the completed prefix for a split webhook turn", async () => {
-    const harness = compactionHarness({ deploymentModelKey: "key", withMemoryProvider: true });
-    harness.prisma.run.findFirst.mockResolvedValueOnce({
-      id: "source",
-      trigger: "webhook",
-      threadId: "thread-1",
-      sourceMessageId: "second",
-    });
-    Object.assign(harness.prisma, { steeringMessage: { findMany: async () => [] } });
-    const aggregate = vi.fn(async () => ({ _count: 1, _min: { seq: 12 } }));
-    Object.assign(harness.prisma.message, {
-      findUnique: async () => ({ clientNonce: "delivery-group:first:2" }),
-      aggregate,
-    });
-    await compactHistory(harness.deps, "thread-1", "user-1", "source");
-    expect(aggregate).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: { threadId: "thread-1", id: { in: ["first"] }, authorUserId: null, role: "user" },
-      }),
-    );
-    expect(harness.thread.historyCompactedUpToSeq).toBe(11);
-    expect(harness.saveMemory).not.toHaveBeenCalled();
-    expect(harness.jobs.enqueue).not.toHaveBeenCalled();
-  });
+  it.each(["webhook", "media", "purchase"])(
+    "compacts only the prefix before a split delivery for %s",
+    async (trigger) => {
+      const harness = compactionHarness({ deploymentModelKey: "key", withMemoryProvider: true });
+      harness.prisma.run.findFirst.mockResolvedValueOnce({
+        id: "source",
+        trigger,
+        threadId: "thread-1",
+        sourceMessageId: trigger === "webhook" ? "second" : "completion",
+      });
+      if (trigger !== "webhook") {
+        harness.prisma.$queryRaw.mockResolvedValueOnce([
+          { id: "launch", trigger: "webhook", sourceMessageId: "second" },
+        ] as never);
+      }
+      const findMany = vi.fn().mockResolvedValue([]);
+      Object.assign(harness.prisma, { steeringMessage: { findMany } });
+      const aggregate = vi.fn(async () => ({ _count: 1, _min: { seq: 12 } }));
+      Object.assign(harness.prisma.message, {
+        findUnique: async () => ({ clientNonce: "delivery-group:first:2" }),
+        aggregate,
+      });
+      await compactHistory(harness.deps, "thread-1", "user-1", "source");
+      expect(findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({ runId: trigger === "webhook" ? "source" : "launch" }),
+        }),
+      );
+      expect(aggregate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { threadId: "thread-1", id: { in: ["first"] }, authorUserId: null, role: "user" },
+        }),
+      );
+      expect(harness.thread.historyCompactedUpToSeq).toBe(11);
+      expect(harness.saveMemory).not.toHaveBeenCalled();
+      expect(harness.jobs.enqueue).not.toHaveBeenCalled();
+    },
+  );
 
   it.each([null, 0])("keeps a sibling out of the summary and its cursor (%s)", async (cursor) => {
     const harness = compactionHarness({

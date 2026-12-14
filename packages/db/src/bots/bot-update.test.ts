@@ -405,3 +405,30 @@ it("fans out bot.updated to the bot's shared thread and every member's private t
     ["thread-bob", 3],
   ]);
 });
+
+it("checks newly reachable chat routines before committing a private mode switch", async () => {
+  const tx = {
+    $queryRaw: vi.fn().mockResolvedValue([]),
+    bot: { update: vi.fn().mockResolvedValue({ id: "bot" }) },
+  };
+  const checkInboundModel = vi.fn().mockRejectedValue(new Error("incompatible"));
+  const append = vi.fn().mockResolvedValue({ seq: 1 });
+  await expect(
+    commitBotUpdate(
+      {
+        prisma: {
+          $transaction: async (run: (client: typeof tx) => Promise<unknown>) => run(tx),
+        } as never,
+        notify: vi.fn(),
+        spaceId: "space",
+        threadId: "thread",
+        botId: "bot",
+        data: { conversationMode: "private" },
+        emitBotUpdated: true,
+        checkInboundModel,
+      },
+      append,
+    ),
+  ).rejects.toThrow("incompatible");
+  expect(append).not.toHaveBeenCalled();
+});

@@ -344,13 +344,17 @@ function activeInbound(userId?: string) {
 
 // When checking multiple owners, compare the routine and bot owners before
 // deduplicating. An unreachable chat can share a model with a live webhook.
-async function spaceInboundChoices(tx: Prisma.TransactionClient, spaceId: string, botId?: string) {
+async function spaceInboundChoices(
+  tx: Prisma.TransactionClient,
+  spaceId: string,
+  filter: Prisma.RoutineWhereInput = {},
+) {
   const choices = await tx.routine.findMany({
     where: {
       ...activeInbound(),
       spaceId,
       bot: { archivedAt: null },
-      ...(botId ? { botId, modelProvider: null } : {}),
+      ...filter,
     },
     select: {
       userId: true,
@@ -426,6 +430,25 @@ export async function assertInboundCliReplacement(
   if (pinned) throw new ClientError("BAD_REQUEST", refusal);
 }
 
+async function checkInboundChoices(
+  tx: Prisma.TransactionClient,
+  spaceId: string,
+  choices: Awaited<ReturnType<typeof spaceInboundChoices>>,
+) {
+  const checked = new Set<string>();
+  for (const { userId, modelProvider, bot } of choices) {
+    const key = JSON.stringify([userId, modelProvider ?? bot.modelProvider]);
+    if (checked.has(key)) continue;
+    checked.add(key);
+    const refusal = await inboundRoutineModelRefusal(
+      tx,
+      { spaceId, userId },
+      modelProvider ?? bot.modelProvider,
+    );
+    if (refusal) throw new ClientError("BAD_REQUEST", refusal);
+  }
+}
+
 /** Removing a policy exposes both explicit routine choices and inherited defaults. */
 export async function assertUnlockedInboundModels(tx: Prisma.TransactionClient, spaceId: string) {
   if (!ownerCliProfilesEnabled()) return;
@@ -434,18 +457,7 @@ export async function assertUnlockedInboundModels(tx: Prisma.TransactionClient, 
     "check active inbound routines across the unlocked Space",
     async () => {
       const choices = await spaceInboundChoices(tx, spaceId);
-      const checked = new Set<string>();
-      for (const { userId, modelProvider, bot } of choices) {
-        const key = JSON.stringify([userId, modelProvider ?? bot.modelProvider]);
-        if (checked.has(key)) continue;
-        checked.add(key);
-        const refusal = await inboundRoutineModelRefusal(
-          tx,
-          { spaceId, userId },
-          modelProvider ?? bot.modelProvider,
-        );
-        if (refusal) throw new ClientError("BAD_REQUEST", refusal);
-      }
+      await checkInboundChoices(tx, spaceId, choices);
     },
   );
 }
@@ -454,7 +466,7 @@ export async function assertUnlockedInboundModels(tx: Prisma.TransactionClient, 
 export async function assertInboundBotModel(
   tx: Prisma.TransactionClient,
   bot: { spaceId: string; botId: string },
-  provider: string | null,
+  provider: string | null | undefined,
 ) {
   if (!ownerCliProfilesEnabled()) return;
   const { spaceId, botId } = bot;
@@ -464,7 +476,19 @@ export async function assertInboundBotModel(
     async () => {
       // A tool may change the bot without having taken the editor's row lock.
       await tx.$queryRaw`SELECT id FROM bots WHERE id = ${botId} AND "spaceId" = ${spaceId} FOR UPDATE`;
-      const choices = await spaceInboundChoices(tx, spaceId, botId);
+      if (provider === undefined) {
+        // Switching to private makes teammates' chat triggers reachable, even pinned ones.
+        const chats = await spaceInboundChoices(tx, spaceId, {
+          botId,
+          messageProvider: { not: null },
+        });
+        return checkInboundChoices(
+          tx,
+          spaceId,
+          chats.filter((row) => row.bot.userId !== row.userId),
+        );
+      }
+      const choices = await spaceInboundChoices(tx, spaceId, { botId, modelProvider: null });
       for (const userId of new Set(choices.map((row) => row.userId))) {
         const refusal = await inboundRoutineModelRefusal(tx, { spaceId, userId }, provider);
         if (refusal) throw new ClientError("BAD_REQUEST", refusal);

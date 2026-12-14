@@ -23,7 +23,6 @@ import { bestEffort, getLogger } from "@rakazo/logging";
 import { createApprovedEffectReplayQueue } from "../../approvals/approval-effect.js";
 import { appendOutsideText, taskPromptIsOutside } from "../../approvals/review-target-sources.js";
 import { loadGroupContext } from "../../bots/group-handoff.js";
-
 import { USER_CLOUD_AGENT_KEY_PREFIX } from "../../cloud-agents/cloud-agent-factory.js";
 import { recordComputerDisk } from "../../computers/computer-disk.js";
 import { routineSleepNotAfter, scheduleComputerSleep } from "../../computers/computer-idle.js";
@@ -123,19 +122,18 @@ export async function startTurnModel(
   const { bot, main, modelChoice, modelLocked, lockedTurnError, overrideCredential, settings } =
     parts.records;
   const runDeployment = deps.deploymentModelConfigured ? resolveDeploymentModel() : null;
+  const billing = await modelCreditBillingEnabled(deps);
   const defaults = {
     settings,
     deployment: runDeployment,
-    unspentCreditGrant:
-      (await modelCreditBillingEnabled(deps)) &&
-      (await memberHoldsUnspentCreditGrant(deps.prisma, run)),
+    unspentCreditGrant: billing && (await memberHoldsUnspentCreditGrant(deps.prisma, run)),
   };
   const runtimeFallback = runtimeFallbackModel(deps.runtime);
   const pinError =
     !pinnedTurnModels &&
     (run.modelPinned || modelLocked) &&
     !(
-      (await modelCreditBillingEnabled(deps)) &&
+      billing &&
       (modelChoice.modelProvider === runDeployment?.provider ||
         (modelChoice.modelProvider &&
           modelChoice.modelId &&
@@ -145,13 +143,8 @@ export async function startTurnModel(
       : undefined;
   // A missing or refused connection of the user's own fails every scheduled run alike.
   const failRunBeforeModel = async (message: string, accountFailure = false) => {
-    const failed = await failRunBeforeTurn(
-      deps,
-      run,
-      bot.name,
-      { attemptId: attempt.id, workerId, fence },
-      message,
-    );
+    const lease = { attemptId: attempt.id, workerId, fence };
+    const failed = await failRunBeforeTurn(deps, run, bot.name, lease, message);
     if (failed && run.trigger === "routine" && run.routineId) {
       const ref = { routineId: run.routineId, userId: run.userId };
       if (accountFailure) await backOffRoutineAfterAccountError(deps, ref);
@@ -186,9 +179,7 @@ export async function startTurnModel(
           override: modelChoice,
           overrideCredential,
           main,
-          hostedProvider: (await modelCreditBillingEnabled(deps))
-            ? resolveDeploymentModel().provider
-            : undefined,
+          hostedProvider: billing ? resolveDeploymentModel().provider : undefined,
           defaults,
         });
   } catch (error) {

@@ -2,7 +2,14 @@ import type { AgentRunRequest, AgentRuntime, JobPublisher } from "@rakazo/adapte
 import { historyCompactJob } from "@rakazo/adapter-kit";
 import { blocksToAgentHistoryText, botMessageContext, sliceWellFormed } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
-import { loadRunHistory, recordUsage, runAsTenant, storedMessageBlocks } from "@rakazo/db";
+import {
+  completionHistoryOrigin,
+  completionTriggers,
+  loadRunHistory,
+  recordUsage,
+  runAsTenant,
+  storedMessageBlocks,
+} from "@rakazo/db";
 import { getLogger, unwrapJobPayload } from "@rakazo/logging";
 import type {
   ConfiguredMemoryProvider,
@@ -253,13 +260,18 @@ export async function compactHistory(
         threadId: true,
         botId: true,
         userId: true,
+        spaceId: true,
         trigger: true,
         sourceMessageId: true,
       },
     });
     if (!source) return;
-    if (source.trigger === "webhook") {
-      if (!source.sourceMessageId) return;
+    const origin = completionTriggers.includes(source.trigger)
+      ? await completionHistoryOrigin(deps.prisma, source)
+      : source;
+    if (!origin) return;
+    if (origin.trigger === "webhook") {
+      if (!origin.sourceMessageId) return;
       // Resolve every linked delivery, including groups outside the replay window.
       const { firstSiblingSeq, inboundDelivery } = await loadRunHistory(
         deps.prisma,
@@ -269,7 +281,7 @@ export async function compactHistory(
         undefined,
         {
           includeToolHistory: false,
-          inboundSource: { runId: source.id, messageId: source.sourceMessageId, finalized: true },
+          inboundSource: { runId: origin.id, messageId: origin.sourceMessageId, finalized: true },
         },
       );
       if (firstSiblingSeq !== undefined) {

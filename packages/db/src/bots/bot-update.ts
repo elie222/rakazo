@@ -35,7 +35,7 @@ export async function commitBotUpdate(
     checkInboundModel?: (
       tx: Prisma.TransactionClient,
       bot: { spaceId: string; botId: string },
-      provider: string | null,
+      provider: string | null | undefined,
     ) => Promise<void>;
     validatedCli?: ValidatedCliConnection;
     expectedInstructions?: string;
@@ -200,6 +200,9 @@ export async function commitBotUpdate(
       data,
       select: { id: true, name: true, description: true, userId: true },
     });
+    // Read the new mode and any simultaneous model change inside this transaction.
+    if (data.conversationMode === "private")
+      await options.checkInboundModel?.(tx, options, undefined);
     // A shared bot's chat reaches only its owner's chat app, so members' links end with their
     // private chats.
     if (data.conversationMode === "shared") {

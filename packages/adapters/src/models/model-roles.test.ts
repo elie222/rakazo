@@ -131,13 +131,28 @@ it.skipIf(process.platform !== "linux")(
     const personal = "antigravity-cli";
     const target = { botId: "bot", spaceId: scope.spaceId };
     let following = true;
+    let privateChat = false;
     const connected = new Set([scope.userId]);
     const owner = "member";
     const organization = vi.fn().mockResolvedValue(null);
     const tx = {
       $queryRaw: vi.fn().mockResolvedValue([]),
       routine: {
-        findMany: async () => (following ? [{ userId: owner }] : []),
+        findMany: async () =>
+          following
+            ? [
+                {
+                  userId: owner,
+                  messageProvider: "chat",
+                  modelProvider: null,
+                  bot: {
+                    userId: scope.userId,
+                    conversationMode: privateChat ? "private" : "shared",
+                    modelProvider: null,
+                  },
+                },
+              ]
+            : [],
         findFirst: async () => ({ id: "active" }),
       },
       userModelCredential: {
@@ -159,6 +174,11 @@ it.skipIf(process.platform !== "linux")(
       },
     } as unknown as PrismaClient;
     try {
+      await expect(assertInboundBotModel(tx, target, undefined)).resolves.toBeUndefined();
+      privateChat = true;
+      await expect(assertInboundBotModel(tx, target, undefined)).rejects.toMatchObject({
+        code: "BAD_REQUEST",
+      });
       // Another member's bot setting cannot supply this owner's connection.
       expect(await inboundRoutineModelRefusal(tx, scope, "other")).toBeUndefined();
       await expect(assertInboundBotModel(tx, target, "other")).rejects.toMatchObject({
