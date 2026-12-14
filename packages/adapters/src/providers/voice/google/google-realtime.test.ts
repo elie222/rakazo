@@ -1,0 +1,167 @@
+import { once } from "node:events";
+import type { IncomingMessage } from "node:http";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import type { AdapterContext, RealtimeVoiceEvent } from "@rakazo/adapter-kit";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { WebSocket } from "ws";
+import { WebSocketServer } from "ws";
+import { GOOGLE_REALTIME_MODEL, openGoogleRealtimeSession } from "./google-realtime.js";
+
+const context = {
+  operationId: "op",
+  traceId: "trace",
+  spaceId: "space",
+  userId: "user",
+  signal: new AbortController().signal,
+} as AdapterContext;
+
+describe("Google Gemini realtime session", () => {
+  let http: ReturnType<typeof createServer>;
+  let wss: WebSocketServer;
+  let url: string;
+  let upgrades: IncomingMessage[];
+  let sockets: WebSocket[];
+  let received: Record<string, unknown>[];
+  let events: RealtimeVoiceEvent[];
+
+  beforeEach(async () => {
+    upgrades = [];
+    sockets = [];
+    received = [];
+    events = [];
+    http = createServer();
+    wss = new WebSocketServer({ noServer: true });
+    http.on("upgrade", (request, socket, head) => {
+      upgrades.push(request);
+      wss.handleUpgrade(request, socket, head, (ws) => {
+        sockets.push(ws);
+        ws.on("message", (data) => {
+          const event = JSON.parse(data.toString()) as Record<string, unknown>;
+          received.push(event);
+          if ("setup" in event) {
+            ws.send(JSON.stringify({ setupComplete: {} }));
+          }
+        });
+      });
+    });
+    await new Promise<void>((resolve) => http.listen(0, "127.0.0.1", resolve));
+    url = `ws://127.0.0.1:${(http.address() as AddressInfo).port}/ws`;
+  });
+
+  afterEach(async () => {
+    for (const ws of wss.clients) ws.terminate();
+    wss.close();
+    http.closeAllConnections();
+    await new Promise<void>((resolve) => http.close(() => resolve()));
+  });
+
+  it("sends setup, resamples 24 kHz audio to 16 kHz, and maps transcripts, barge-in, and tool calls", async () => {
+    const session = await openGoogleRealtimeSession(
+      {
+        apiKey: "gemini-test",
+        instructions: "Be concise.",
+        voiceId: "Puck",
+        audioFormat: "pcm16_24k",
+        tools: [
+          {
+            name: "ask_bot",
+            description: "Ask the bot.",
+            parameters: { type: "object", properties: { request: { type: "string" } } },
+          },
+        ],
+        onEvent: (event) => events.push(event),
+      },
+      context,
+      { url },
+    );
+
+    expect(upgrades[0]!.headers["x-goog-api-key"]).toBe("gemini-test");
+    expect(received[0]).toEqual({
+      setup: {
+        model: GOOGLE_REALTIME_MODEL,
+        generationConfig: {
+          responseModalities: ["AUDIO"],
+          speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: "Puck" } } },
+        },
+        systemInstruction: { parts: [{ text: "Be concise." }] },
+        inputAudioTranscription: {},
+        outputAudioTranscription: {},
+        tools: [
+          {
+            functionDeclarations: [
+              {
+                name: "ask_bot",
+                description: "Ask the bot.",
+                parameters: { type: "object", properties: { request: { type: "string" } } },
+              },
+            ],
+          },
+        ],
+      },
+    });
+
+    // 6 samples at 24 kHz -> 4 samples at 16 kHz (8 bytes).
+    const pcm24k = Buffer.alloc(12);
+    session.appendAudio(pcm24k.toString("base64"));
+    while (!received.some((m) => "realtimeInput" in m)) {
+      await once(sockets[0]!, "message");
+    }
+    const audioMsg = received[1] as {
+      realtimeInput: { mediaChunks: { mimeType: string; data: string }[] };
+    };
+    expect(audioMsg.realtimeInput.mediaChunks[0]!.mimeType).toBe("audio/pcm;rate=16000");
+    expect(Buffer.from(audioMsg.realtimeInput.mediaChunks[0]!.data, "base64").byteLength).toBe(8);
+
+    sockets[0]!.send(
+      JSON.stringify({
+        serverContent: { inputTranscription: { text: "Check my calendar" } },
+      }),
+    );
+    sockets[0]!.send(
+      JSON.stringify({
+        toolCall: {
+          functionCalls: [{ id: "tc-1", name: "ask_bot", args: { request: "calendar" } }],
+        },
+      }),
+    );
+    while (events.length < 2) await new Promise((resolve) => setImmediate(resolve));
+    expect(events).toEqual([
+      { type: "transcript", speaker: "party", text: "Check my calendar" },
+      { type: "tool_call", callId: "tc-1", name: "ask_bot", arguments: '{"request":"calendar"}' },
+    ]);
+
+    session.toolResult("tc-1", "You are free at 3pm.", true);
+    while (!received.some((m) => "toolResponse" in m)) {
+      await once(sockets[0]!, "message");
+    }
+    expect(received[2]).toEqual({
+      toolResponse: {
+        functionResponses: [
+          { id: "tc-1", name: "ask_bot", response: { output: "You are free at 3pm." } },
+        ],
+      },
+    });
+
+    sockets[0]!.send(
+      JSON.stringify({
+        serverContent: {
+          modelTurn: {
+            parts: [{ inlineData: { mimeType: "audio/pcm;rate=24000", data: "CCCC" } }],
+          },
+          outputTranscription: { text: "You are free at 3pm." },
+          turnComplete: true,
+        },
+      }),
+    );
+    sockets[0]!.send(JSON.stringify({ serverContent: { interrupted: true } }));
+    while (events.length < 5) await new Promise((resolve) => setImmediate(resolve));
+    expect(events.slice(2)).toEqual([
+      { type: "audio", payload: "CCCC" },
+      { type: "transcript", speaker: "agent", text: "You are free at 3pm." },
+      { type: "speech_started" },
+    ]);
+
+    await session.close();
+  });
+});

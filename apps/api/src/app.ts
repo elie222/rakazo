@@ -960,7 +960,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     warmPluginMarketplace: () => pluginMarketplace.warm(),
     awaitIdle: inMemoryJobs ? () => inMemoryJobs.awaitIdle() : undefined,
     backgroundFailures: inMemoryJobs ? () => inMemoryJobs.failureCounts() : undefined,
-    ...phoneCalls.serve(app, deviceUpgrade),
+    ...phoneCalls.serve(app, deviceUpgrade, sessionActor),
     stop: (options = {}) => {
       if (!options.letRunsFinish) runDrain.end();
       stopped ??= (async () => {
