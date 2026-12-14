@@ -635,7 +635,7 @@ export interface ObjectStorage {
   /** Writes the whole stream as one object, replacing any object with that key. */
   put(key: string, body: AsyncIterable<Uint8Array>): Promise<void>;
   /** Throws when the object does not exist. */
-  get(key: string): AsyncIterable<Uint8Array>;
+  get(key: string, signal?: AbortSignal): AsyncIterable<Uint8Array>;
   list(prefix: string): AsyncIterable<{ key: string; lastModified: Date }>;
   /** Missing keys are not an error. */
   delete(keys: readonly string[]): Promise<void>;

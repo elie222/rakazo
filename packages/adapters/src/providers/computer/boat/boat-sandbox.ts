@@ -113,6 +113,14 @@ import {
   createBoatClient,
   nextPoll,
 } from "./boat-client.js";
+import type { BoatCommandResult } from "./boat-command-result.js";
+import {
+  BOAT_LISTING_UNREADABLE,
+  commandFailure,
+  commandStatus,
+  diskFailure,
+  systemDamaged,
+} from "./boat-command-result.js";
 import {
   boatComputer,
   boatComputerSize,
@@ -177,13 +185,6 @@ type BoatTarget = Pick<ComputerRef, "startSize" | "trial"> & {
   devType?: SandboxTypeEnum;
   devTtlSeconds?: number;
 };
-
-interface BoatCommandResult {
-  stdout: string;
-  stderr: string;
-  exitCode: number;
-  timedOut: boolean;
-}
 
 export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxProvider {
   billsWhileRunning(): boolean {
@@ -1881,64 +1882,6 @@ function downloadFailure(signal: AbortSignal | undefined, timeout: AbortSignal):
   );
 }
 
-/** Why a setup command failed, without its full output: a timeout, or the exit code and last line. */
-function commandFailure(result: BoatCommandResult): string {
-  if (result.timedOut) return "timed out";
-  const last = (result.stderr || result.stdout).trim().split("\n").at(-1)?.slice(0, 300);
-  return last ? `exit ${result.exitCode}: ${last}` : `exit ${result.exitCode}`;
-}
-
-/**
- * Boat's runner starts each command with `systemd-run` and sources the machine's environment
- * before our command line runs. These failures come from that, so the machine's system files are
- * missing or broken; the command itself never started. A machine whose user is missing from
- * `/etc/passwd` has lost its system files the same way.
- */
-const BOAT_SYSTEM_DAMAGED =
-  /^(?:Executable not found in \$PATH: "systemd-run"|ENOENT: no such file or directory, posix_spawn 'systemd-run'|environment: line \d+: \/usr\/bin\/[\w.-]+: cannot execute: required file not found|sudo: you do not exist in the passwd database)$/m;
-
-function systemDamaged(stderr: string): boolean {
-  return BOAT_SYSTEM_DAMAGED.test(stderr);
-}
-
-/** The disk failure a command's error output reports, read from each line's reason, not its paths. */
-function diskFailure(output: string): "disk_full" | "disk_error" | undefined {
-  const reasons = output.split("\n").map((line) => line.slice(line.lastIndexOf(": ") + 2).trim());
-  if (reasons.includes("No space left on device")) return "disk_full";
-  if (
-    reasons.some((reason) =>
-      [
-        "Input/output error",
-        "Transport endpoint is not connected",
-        "Read-only file system",
-      ].includes(reason),
-    )
-  )
-    return "disk_error";
-  return undefined;
-}
-
-/** How a listing command ended. Its output is file names, never an error message. */
-function commandStatus(result: BoatCommandResult): string {
-  if (result.timedOut) return "timed out";
-  if (result.exitCode === BOAT_LISTING_UNREADABLE) return "an entry could not be read";
-  const reasons = errorReasons(result.stderr);
-  return reasons ? `exit ${result.exitCode}: ${reasons}` : `exit ${result.exitCode}`;
-}
-
-/**
- * The system errors find and tar ended with, such as `No space left on device`, without the
- * workspace paths they name.
- */
-function errorReasons(stderr: string): string {
-  const reasons = new Set<string>();
-  for (const line of stderr.split("\n")) {
-    const reason = line.slice(line.lastIndexOf(": ") + 2).trim();
-    if (line.includes(": ") && /^[A-Za-z][A-Za-z /]{0,79}$/.test(reason)) reasons.add(reason);
-  }
-  return [...reasons].slice(0, 3).join("; ");
-}
-
 /** Each step of bringing back a sandbox that stopped answering; none is a failure by itself. */
 function logRecovery(
   step: "wait" | "answered" | "deferred" | "force_stop" | "resumed" | "gone",
@@ -2169,9 +2112,6 @@ function commandEnvDirectoryCommand(): string {
   const directory = shellQuote(BOAT_COMMAND_ENV);
   return `mkdir -p -m 700 ${directory} && chmod 700 ${directory}`;
 }
-
-/** Exit status of a listing that met an entry it could not read. */
-const BOAT_LISTING_UNREADABLE = 3;
 
 /**
  * Runs `find` with its records on fd 3 and its errors captured. It exits 1 for any error, but

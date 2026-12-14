@@ -6,6 +6,7 @@ import { applyLocalSignup } from "../this-computer/local-signup.js";
 import { serverHeadersFor } from "./setup-config.js";
 
 // Electron only retains one listener per session.
+const AUTH_CAPABILITIES_PATH = "/api/auth/capabilities";
 type Owner = {
   macOrigin: string | null;
   setup: DesktopSetup | null;
@@ -66,7 +67,7 @@ function installFilter(value: Session, { windows, names: allNames }: HeaderState
     }
     const initiator = details.frame?.url;
     const trustedInitiator = !initiator || !/^(devtools|chrome-extension):/i.test(initiator);
-    // The packaged renderer forwards app POSTs through Session.fetch, which keeps
+    // The packaged renderer forwards app requests through Session.fetch, which keeps
     // the app Origin set by forwardedRendererRequestInit but loses the frame.
     const origin = requestHeaders.Origin ?? requestHeaders.origin;
     const url = URL.parse(details.url);
@@ -84,12 +85,16 @@ function installFilter(value: Session, { windows, names: allNames }: HeaderState
               url.pathname === "/rpc/threads/nativeCalendarClaim")));
       if (fromWindow || fromMain) requestHeaders[NATIVE_DEVICE_HEADER] = "1";
     }
-    const signup =
-      nativeRequest && details.method === "POST" && origin
-        ? active.find((entry) => entry.signup?.origin === origin)?.signup
-        : initiator && URL.parse(initiator)?.origin === owner?.signup?.origin
-          ? owner?.signup
-          : undefined;
+    const forwardedLocalSignup =
+      nativeRequest &&
+      Boolean(origin) &&
+      (details.method === "POST" ||
+        (details.method === "GET" && url?.pathname === AUTH_CAPABILITIES_PATH));
+    const signup = forwardedLocalSignup
+      ? active.find((entry) => entry.signup?.origin === origin)?.signup
+      : initiator && URL.parse(initiator)?.origin === owner?.signup?.origin
+        ? owner?.signup
+        : undefined;
     applyLocalSignup(requestHeaders, details.url, signup);
     callback({
       requestHeaders: {

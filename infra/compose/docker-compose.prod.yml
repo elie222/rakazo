@@ -441,7 +441,7 @@ services:
     logging: *logging
     security_opt:
       - no-new-privileges:true
-    pids_limit: 200
+    pids_limit: 512
     mem_limit: ${POSTGRES_MEMORY_LIMIT:-2560m}
     # No swap: at the cap the kernel would swap shared_buffers out and stall queries holding locks.
     memswap_limit: ${POSTGRES_MEMORY_LIMIT:-2560m}
