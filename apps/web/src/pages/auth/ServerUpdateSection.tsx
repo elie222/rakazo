@@ -178,7 +178,7 @@ export function ServerUpdateSection({ enabled }: { enabled: boolean }) {
           className="mt-3"
         />
       ) : null}
-      {check.isError && !inProgress ? (
+      {check.isError && !inProgress && !statusError ? (
         <ErrorNotice
           error={errorDetails(check.error, t`Could not check for updates`)}
           className="mt-3"
