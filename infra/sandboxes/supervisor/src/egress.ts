@@ -72,6 +72,8 @@ export async function ensureComputerEgress() {
           return;
         }
         egressCheck = missing ? "missing" : "failed";
+        // The rules were found, so the open fallback ends: checks from here on are first checks.
+        if (error instanceof EgressDnsUnreachable) missingAt = undefined;
         egressAttempt = undefined;
         throw error;
       },

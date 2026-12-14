@@ -83,11 +83,13 @@ describe("auto computer egress", () => {
   });
 
   it("fails the start when a re-check finds the rules but no DNS server answering", async () => {
-    const egress = await freshEgress(3, 5, 0);
+    const egress = await freshEgress(3, 5, new Error("docker unavailable"), 0);
 
     await egress.ensureComputerEgress();
     vi.advanceTimersByTime(60_000);
     await expect(egress.ensureComputerEgress()).rejects.toThrow("SANDBOX_COMPUTER_DNS");
+    // The rules were found, so a check that cannot finish no longer falls back to open.
+    await expect(egress.ensureComputerEgress()).rejects.toThrow("docker unavailable");
 
     await egress.ensureComputerEgress();
     expect(egress.computerEgressMode).toBe("restricted");
