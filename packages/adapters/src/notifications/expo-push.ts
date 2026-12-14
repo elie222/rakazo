@@ -9,7 +9,7 @@ import type {
 } from "@rakazo/adapter-kit";
 import { pushReceiptJob } from "@rakazo/adapter-kit";
 import { chatAlertNeedsAttention } from "@rakazo/contracts";
-import { ResponseTooLargeError, readResponseWithin } from "@rakazo/core";
+import { ResponseTooLargeError, readResponseWithin, settleWithTimeout } from "@rakazo/core";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import type { IncomingCallPush, VoipPushProvider } from "../calls/apns-voip.js";
 import { combineSignals } from "../integrations/connector-safety.js";
@@ -449,12 +449,13 @@ export class ExpoPushProvider implements NotificationProvider {
   ): Promise<ExpoPushDelivery> {
     const desktop = this.desktop;
     if (!desktop) return "undeliverable";
+    // Only desktop delivery depends on the live broadcast. Prefer a duplicate to a lost alert
+    // if Postgres cannot confirm it promptly.
+    const broadcast = message.alertPublishedAt;
+    const publishedAt =
+      (await settleWithTimeout(broadcast, 1000)) === "timeout" ? null : await broadcast;
     const targets =
-      (await this.tokens.desktopTargets?.(
-        context.userId,
-        context.spaceId,
-        message.alertPublishedAt,
-      )) ?? [];
+      (await this.tokens.desktopTargets?.(context.userId, context.spaceId, publishedAt)) ?? [];
     return deliveryResult(
       targets.map(async (target) => {
         const result = await desktop.send(target.token, message, context.spaceId, sound);

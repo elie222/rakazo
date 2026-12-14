@@ -1177,6 +1177,8 @@ describe("desktop push", () => {
     expect(desktop.send).not.toHaveBeenCalled();
     await push.deliver(message, { ...notifyContext, spaceId: "other" });
     expect(desktop.send).toHaveBeenCalledOnce();
+    await push.deliver({ ...message, alertPublishedAt: Promise.resolve(null) }, notifyContext);
+    expect(desktop.send).toHaveBeenCalledTimes(2);
   });
 
   it("pushes again once an app's live mark has lapsed", async () => {

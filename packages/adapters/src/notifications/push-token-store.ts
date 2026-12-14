@@ -37,7 +37,7 @@ export interface PushTokenStore {
   desktopTargets?(
     userId: string,
     spaceId: string,
-    publishedAt?: Date,
+    publishedAt?: Date | null,
   ): Promise<DesktopPushTarget[]>;
   /** Whether any desktop app would get a push for this Space, without decrypting tokens. */
   hasDesktopTarget?(userId: string, spaceId: string): Promise<boolean>;
@@ -307,7 +307,7 @@ export class PrismaPushTokenStore implements PushTokenStore {
   async desktopTargets(
     userId: string,
     spaceId: string,
-    publishedAt?: Date,
+    publishedAt?: Date | null,
   ): Promise<DesktopPushTarget[]> {
     return runAsSystem("load an account's desktop notification tokens", async () => {
       const rows = await this.eligibleDesktopRows(userId, spaceId, publishedAt);
@@ -335,18 +335,21 @@ export class PrismaPushTokenStore implements PushTokenStore {
   }
 
   /** Registrations of live sessions, except apps already showing this Space's alerts. */
-  private async eligibleDesktopRows(userId: string, spaceId: string, publishedAt?: Date) {
+  private async eligibleDesktopRows(userId: string, spaceId: string, publishedAt?: Date | null) {
     const rows = await this.prisma.desktopPushDevice.findMany({
       // Spelled out: a NOT over nullable columns would also drop rows that were never live.
       where: {
         userId,
-        OR: [
-          ...(publishedAt ? [{ liveSince: { gte: publishedAt } }] : []),
-          { liveSpaceId: null },
-          { liveSpaceId: { not: spaceId } },
-          { liveUntil: null },
-          { liveUntil: { lte: new Date() } },
-        ],
+        OR:
+          publishedAt === null
+            ? undefined
+            : [
+                ...(publishedAt ? [{ liveSince: { gte: publishedAt } }] : []),
+                { liveSpaceId: null },
+                { liveSpaceId: { not: spaceId } },
+                { liveUntil: null },
+                { liveUntil: { lte: new Date() } },
+              ],
       },
       select: { id: true, ciphertext: true, sessionId: true },
     });

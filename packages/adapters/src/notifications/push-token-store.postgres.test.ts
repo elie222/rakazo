@@ -271,6 +271,7 @@ suite("database push registrations", () => {
     expect(await api.desktopTargets(user("a"), "space-1")).toEqual([]);
     expect(await api.desktopTargets(user("a"), "space-2")).toHaveLength(1);
     // The Mac opened between publishing the alert and looking up its push target.
+    expect(await api.desktopTargets(user("a"), "space-1", null)).toHaveLength(1);
     expect(await api.desktopTargets(user("a"), "space-1", new Date(999))).toHaveLength(1);
     expect(await api.desktopTargets(user("a"), "space-1", new Date(1001))).toEqual([]);
     await worker.markDesktopLive(user("a"), session("a"), {

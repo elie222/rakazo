@@ -28,7 +28,7 @@ export class MemoryPushTokenStore implements PushTokenStore {
   async desktopTargets(
     userId: string,
     spaceId: string,
-    publishedAt?: Date,
+    publishedAt?: Date | null,
   ): Promise<DesktopPushTarget[]> {
     return [...this.desktop.entries()]
       .filter(
@@ -37,7 +37,7 @@ export class MemoryPushTokenStore implements PushTokenStore {
           !(
             row.live?.spaceId === spaceId &&
             row.live.until.getTime() > Date.now() &&
-            (!publishedAt || row.live.since < publishedAt)
+            (publishedAt === undefined || (publishedAt !== null && row.live.since < publishedAt))
           ),
       )
       .map(([id, row]) => ({ id, token: row.token, revision: row.revision }));
