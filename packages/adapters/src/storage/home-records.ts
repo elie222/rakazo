@@ -16,7 +16,7 @@ import {
   encryptText,
   runAsSystem,
 } from "@rakazo/db";
-import type { HomeCacheState } from "./home-cache-lock.js";
+import type { CacheWork, HomeCacheState } from "./home-cache-lock.js";
 import { homeCacheLock, homeCacheState, withHomeCacheLock } from "./home-cache-lock.js";
 import type { HomeVersions } from "./home-versions.js";
 import {
@@ -40,7 +40,7 @@ export interface StoredHome {
 export type MountedHomeCheckpoint = { lease: HeldLease; at: Date; screenGeneration: number };
 type HomePublication = {
   /** Keep a competing import as a restorable version without changing the current revision. */
-  versionOnly?: boolean;
+  recoveryOf?: string;
   restoreId: string | null;
   isCurrent: (proposal?: string) => Promise<boolean>;
   writeProposal: () => Promise<string>;
@@ -73,10 +73,7 @@ export interface AgentHomeRecords {
   /** The current and kept revisions of each storage id that still belongs to a home. */
   revisions(storageIds: readonly string[]): Promise<Map<string, Set<string>>>;
   cacheState(homeKey: string): Promise<HomeCacheState | undefined>;
-  withCacheLock<T>(
-    homeKey: string,
-    work: (state: () => Promise<HomeCacheState | undefined>) => Promise<T>,
-  ): Promise<T>;
+  withCacheLock<T>(homeKey: string, work: CacheWork<T>): Promise<T>;
 }
 
 /** Data keys live on the home's computer row, wrapped by the space's content key. */
@@ -212,7 +209,7 @@ export class PrismaAgentHomeRecords implements AgentHomeRecords {
     // the publication lock. Never hold a pool connection while requesting another.
     const prepared =
       publication &&
-      (await this.withCacheLock(homeKey, async (state) => {
+      (await this.withCacheLock(homeKey, async (state, hasVersion) => {
         checkpoint?.lease.signal.throwIfAborted();
         const current = await state();
         if (
@@ -220,6 +217,10 @@ export class PrismaAgentHomeRecords implements AgentHomeRecords {
           current.restoreId !== publication.restoreId ||
           !(await publication.isCurrent())
         )
+          return undefined;
+        // A recovery may have committed since the reader checked history. Its
+        // version does not change the current revision, so check under this lock.
+        if (publication.recoveryOf && (await hasVersion(storageId, publication.recoveryOf)))
           return undefined;
         return publication.writeProposal();
       }));
@@ -233,7 +234,7 @@ export class PrismaAgentHomeRecords implements AgentHomeRecords {
         ...(checkpoint && { state: "running", screenGeneration: checkpoint.screenGeneration }),
       },
       {
-        homeStorageRevision: publication?.versionOnly ? from : to,
+        homeStorageRevision: publication?.recoveryOf ? from : to,
         ...(checkpoint && { homeRevision: to, homeRevisionAt: checkpoint.at }),
       },
       async (tx, before) => {
@@ -258,15 +259,21 @@ export class PrismaAgentHomeRecords implements AgentHomeRecords {
     return restoreHomeVersion(this.prisma, homeKey, storageId, revision);
   }
 
-  async withCacheLock<T>(
-    homeKey: string,
-    work: (state: () => Promise<HomeCacheState | undefined>) => Promise<T>,
-  ) {
+  async withCacheLock<T>(homeKey: string, work: CacheWork<T>) {
     if (this.pool) return withHomeCacheLock(this.pool, homeKey, work);
     return runAsSystem("coordinate home cache readers and eviction", () =>
       this.prisma.$transaction(async (tx) => {
         await tx.$executeRaw(homeCacheLock(homeKey, "wait"));
-        return work(() => homeCacheState(homeKey, tx));
+        return work(
+          () => homeCacheState(homeKey, tx),
+          async (storageId, revision) =>
+            (
+              await tx.computerHomeVersion.findMany({
+                where: { storageId, revision },
+                select: { revision: true },
+              })
+            ).length > 0,
+        );
       }),
     );
   }

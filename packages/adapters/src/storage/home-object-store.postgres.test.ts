@@ -68,7 +68,7 @@ describePostgres("agent home storage records (PostgreSQL)", () => {
 
     expect(
       await records.advance(homeKey, stored!.storageId, "rev-1", "recovered", {
-        versionOnly: true,
+        recoveryOf: "unsaved",
         isCurrent: async () => true,
         restoreId: null,
         writeProposal: async () => "recovered",
@@ -77,6 +77,17 @@ describePostgres("agent home storage records (PostgreSQL)", () => {
     expect((await records.versions(homeKey))?.versions).toContainEqual(
       expect.objectContaining({ revision: "recovered" }),
     );
+    const pooled = new PrismaAgentHomeRecords(db.prisma, memoryRing(), db.pool);
+    expect(
+      await pooled.advance(homeKey, stored!.storageId, "rev-1", "duplicate", {
+        recoveryOf: "recovered",
+        restoreId: null,
+        isCurrent: async () => true,
+        writeProposal: async () => {
+          throw new Error("already recovered");
+        },
+      }),
+    ).toBe(false);
     const finished = await system.computer.updateMany({
       where: { id: computer.id, state: "suspending", updatedAt: claimedAt },
       data: { state: "suspended" },

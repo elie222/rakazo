@@ -47,7 +47,12 @@ export async function canDetachHome(
   const mount = sandboxKindCapabilities(row.kind).serverHomeMount;
   if (mount !== "optional") return mount === "never";
   // A missing pod in the current namespace says nothing about a live pod in a previous one.
-  if (row.state !== "stopped" && row.state !== "suspended") return false;
+  if (
+    row.state !== "stopped" &&
+    row.state !== "suspended" &&
+    !(row.state === "error" && !row.providerRef)
+  )
+    return false;
   if (!sandbox?.hasMountedHome) return false;
   const operationId = "home-cache-cleanup";
   return (
@@ -134,16 +139,24 @@ function cacheTransaction<T>(pool: Pool, work: (client: PoolClient) => Promise<T
   });
 }
 
-export function withHomeCacheLock<T>(
-  pool: Pool,
-  homeKey: string,
-  work: (state: () => Promise<HomeCacheState | undefined>) => Promise<T>,
-) {
+export type CacheWork<T> = (
+  state: () => Promise<HomeCacheState | undefined>,
+  hasVersion: (storageId: string, revision: string) => Promise<boolean>,
+) => Promise<T>;
+
+export function withHomeCacheLock<T>(pool: Pool, homeKey: string, work: CacheWork<T>) {
   return cacheTransaction(pool, async (client) => {
     const lock = homeCacheLock(homeKey, "wait");
     await client.query(lock.text, lock.values);
-    return work(async () =>
-      cacheState((await client.query<CacheRow>(CACHE_STATE, [homeKey])).rows[0]),
+    return work(
+      async () => cacheState((await client.query<CacheRow>(CACHE_STATE, [homeKey])).rows[0]),
+      async (storageId, revision) =>
+        (
+          await client.query(
+            'SELECT 1 FROM computer_home_versions WHERE "storageId" = $1 AND revision = $2',
+            [storageId, revision],
+          )
+        ).rowCount === 1,
     );
   });
 }

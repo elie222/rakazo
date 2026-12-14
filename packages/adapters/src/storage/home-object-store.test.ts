@@ -484,6 +484,39 @@ describe("ObjectAgentHomeStore", () => {
     expect([...storage.objects.keys()].sort()).toEqual(keptObjects(versions));
   });
 
+  it("refuses to publish a detached cache even if another process recreates its directory", async () => {
+    const { root, store, storage, records, otherHost } = await setup();
+    await store.commit("bot-1", await staged({ file: "saved" }), context);
+    await store.hydrate("bot-1");
+    const other = new ObjectAgentHomeStore(root, storage, records);
+    const create = records.create.bind(records);
+    vi.spyOn(records, "create").mockImplementationOnce(async (key) => {
+      expect(await other.evictCache(key)).toBe(true);
+      await mkdir(other.pathFor(key));
+      return create(key);
+    });
+    await expect(store.revise("bot-1")).rejects.toThrow(HomeSaveConflictError);
+    expect(await (await otherHost()).readFile("bot-1", "file", context)).toBe("saved");
+  });
+
+  it("does not retry a rejected checkpoint from a read without its claim", async () => {
+    const { rows, store, otherHost } = await setup(["bot-1"], () => true);
+    Object.assign(rows[0]!, { kind: "docker", state: "running", screenGeneration: 2 });
+    const base = await store.commit("bot-1", await staged({ file: "saved" }), context);
+    await store.hydrate("bot-1");
+    await writeFile(path.join(store.pathFor("bot-1"), "file"), "local");
+    await expect(
+      store.revise("bot-1", {
+        lease: { key: "checkpoint", fence: 1, signal: context.signal },
+        screenGeneration: 1,
+        at: new Date(),
+      }),
+    ).rejects.toThrow(HomeSaveConflictError);
+    expect(await store.readFile("bot-1", "file", context)).toBe("local");
+    expect(rows[0]!.homeStorageRevision).toBe(base);
+    expect(await (await otherHost()).readFile("bot-1", "file", context)).toBe("saved");
+  });
+
   it("rejects an expired checkpoint before it can publish its uploaded revision or cache marker", async () => {
     let fence = 1;
     const { root, store, storage, records, rows, versions } = await setup(
@@ -1983,6 +2016,8 @@ describe("the local cache of object-backed homes", () => {
         return false;
       }),
     ).toBe(0);
+    row.state = "error";
+    expect(await sweep(async () => false)).toBe(0);
     row.providerRef = null;
     expect(await sweep(async () => true)).toBe(0);
     expect(await sweep(async () => false)).toBe(1);

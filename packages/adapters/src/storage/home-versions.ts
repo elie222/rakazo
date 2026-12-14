@@ -48,6 +48,7 @@ export function cacheProposal(local: string | undefined) {
     throw new HomeSaveConflictError();
   return {
     edit: pending.edit === true,
+    checkpoint: pending.checkpoint === true,
     restoreId: pending.restoreId,
     storageId: pending.storageId,
     revision: pending.revision,
