@@ -34,8 +34,11 @@ export async function serveNativeRequests(client: {
     if (!prepared || !live()) continue;
     const attemptId = ("attemptId" in prepared && prepared.attemptId) || newClientId();
     const ids = { id, runId, threadId, deviceKey: client.deviceKey, attemptId };
-    const started = performance.now();
-    const claim = await retry(() => client.claim(ids), { attempts: 2, retryable: live });
+    // The server returns the remaining window at each attempt, including recovered claims.
+    const { started, claim } = await retry(
+      async () => ({ started: performance.now(), claim: await client.claim(ids) }),
+      { attempts: 2, retryable: live },
+    );
     if (!claim) continue;
     let response: CalendarResponse;
     if (!client.current() || performance.now() - started >= claim.remainingMs)

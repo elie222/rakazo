@@ -396,7 +396,10 @@ export function selectBuiltinToolsForRun(options: {
       (options.userComputer || tool.name !== "user_computer_shell") &&
       (options.userComputer || options.userComputerScreen || tool.name !== "user_computer_list") &&
       (options.userComputerScreen || !USER_COMPUTER_SCREEN_TOOLS.has(tool.name)) &&
-      ((options.macApps && ownChatRun && options.trigger === "user" && !options.voiceCall) ||
+      ((options.macApps &&
+        ownChatRun &&
+        (options.trigger === "user" || options.trigger === "follow_up") &&
+        !options.voiceCall) ||
         !MAC_APP_NAMES.has(tool.name)) &&
       (options.phoneAppUsage || tool.name !== PHONE_APP_USAGE_TOOL) &&
       (options.routineItemsEnabled || tool.name !== ROUTINE_ITEMS_TOOL) &&

@@ -76,16 +76,28 @@ export function privateDeviceRun(userId: string): Prisma.RunWhereInput {
     status: "running",
     leaseOwner: { not: null },
     leaseExpiresAt: { gt: new Date() },
-    trigger: "user",
+    OR: [
+      { trigger: "user", thread: { botId: { not: null } } },
+      {
+        trigger: { in: ["user", "follow_up"] },
+        sourceMessage: {
+          role: "user",
+          authorUserId: userId,
+          nativeCalendarDeviceDigest: { startsWith: MAC_DEVICE_PREFIX },
+        },
+      },
+    ],
     routineId: null,
     delegatedFromRunId: null,
     thread: {
       userId,
-      botId: { not: null },
+      OR: [
+        { botId: { not: null }, bot: { userId, archivedAt: null } },
+        { botId: null, memberUserId: userId, memberBot: { userId, archivedAt: null } },
+      ],
       helperBotId: null,
       groupId: null,
       externalConversationId: null,
-      bot: { userId, archivedAt: null },
       space: {
         deletingAt: null,
         memberships: { some: { userId }, every: { userId } },

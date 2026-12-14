@@ -83,6 +83,17 @@ export function serializeTurnCheckpoint(
   }
   // Preserve the original instruction baseline, identifiers and counters for exact replay.
   return JSON.stringify({ ...checkpoint, messages }, (key, value) => {
+    if (key === "reply" && value === checkpoint.reply && value && typeof value === "object") {
+      // The snapshot's top-level numbers are schema metadata, counters and clocks.
+      return Object.fromEntries(
+        Object.entries(value).map(([field, item]) => [
+          field,
+          typeof item === "number" || item === undefined
+            ? item
+            : redactConnectorPayload(item, coordinates),
+        ]),
+      );
+    }
     if (key === "arguments" || key === "details" || key === "reply" || key === "routineItemNotes")
       return value === undefined ? value : redactConnectorPayload(value, coordinates);
     if (typeof value === "string" && (key === "text" || key === "thinking" || key === "content"))

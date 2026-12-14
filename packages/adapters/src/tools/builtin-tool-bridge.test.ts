@@ -270,6 +270,15 @@ it("keeps Mac tools out of other chats and defers their schemas on Mac", () => {
     messagingChannelRun: false,
   };
   const eligible = partitionTools(selectBuiltinToolsForRun({ ...options, macApps: true }));
+  for (const followUpFromUser of [true, false]) {
+    const queued = selectBuiltinToolsForRun({
+      ...options,
+      trigger: "follow_up",
+      followUpFromUser,
+      macApps: true,
+    });
+    expect(queued.some((tool) => tool.name === "search_notes")).toBe(followUpFromUser);
+  }
   const names = eligible.deferred
     .filter((t) => !ownerChat.some((other) => other.name === t.name))
     .map((t) => t.name);

@@ -67,6 +67,22 @@ describe("turn checkpoint", () => {
     ).toMatchObject([{ id: "pending", name }]);
   });
 
+  it("keeps reply metadata when the shared latitude rounds to one degree", () => {
+    const reply = {
+      version: 1,
+      keptResultChars: 1,
+      assembled: "Near 1.000",
+      messageSegments: [{ latitude: 1 }],
+    };
+    const blob = serializeTurnCheckpoint({ ...checkpoint, reply }, locationSecrets("1.000"));
+    expect(JSON.parse(blob).reply).toEqual({
+      version: 1,
+      keptResultChars: 1,
+      assembled: "Near [redacted]",
+      messageSegments: [{ latitude: "[redacted]" }],
+    });
+  });
+
   it("round trips deterministically and preserves its original prefix", () => {
     const blob = serializeTurnCheckpoint(checkpoint);
     const first = restoreTurnCheckpoint(blob, { provider: "fixture", id: "first" });

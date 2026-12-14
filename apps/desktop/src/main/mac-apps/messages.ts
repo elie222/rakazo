@@ -50,18 +50,24 @@ export const messagesHandler: MacAppHandler = {
     if (!access.ok) return helperFailure(access);
 
     if (operation.action === "read_mac_messages") {
-      const { chat: id, limit } = operation.input;
+      const { chat: id, limit = 20 } = operation.input;
       const target = id ? await chat(helper, id, operation.action) : undefined;
       if (target && "status" in target) return target;
       const detail = target ? chatLabel(target) : t("All conversations");
-      if (!(await confirm({ title: t("Read your messages?"), detail, action: t("Allow") })))
+      if (
+        !(await confirm({
+          title: `${t("Read your messages?")} (≤ ${limit})`,
+          detail,
+          action: t("Allow"),
+        }))
+      )
         return { status: "cancelled" };
       return {
         perform: async () => {
           const recent = await helper("recent", {
             chat: id,
             people: target?.people,
-            limit: limit ?? 20,
+            limit,
           });
           if (!recent.ok) return helperFailure(recent);
           const messages = MacMessagesResults.read_mac_messages.safeParse({

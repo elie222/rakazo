@@ -99,6 +99,9 @@ describe("messagesHandler", () => {
     expect(await run({ action: "read_mac_messages", input: { chat: chat.id } }, ctx)).toEqual({
       status: "unavailable",
     });
+    expect(ctx.confirm).toHaveBeenCalledWith(
+      expect.objectContaining({ title: "Read your messages? (≤ 20)" }),
+    );
     expect(ctx.helper).toHaveBeenCalledWith(
       "recent",
       expect.objectContaining({ chat: chat.id, people: chat.people }),
