@@ -1,0 +1,12 @@
+{
+  "profiles": {
+    "Autobots.Api": {
+      "commandName": "Project",
+      "launchBrowser": true,
+      "environmentVariables": {
+        "ASPNETCORE_ENVIRONMENT": "Development"
+      },
+      "applicationUrl": "https://localhost:6000;http://localhost:6001"
+    }
+  }
+}
