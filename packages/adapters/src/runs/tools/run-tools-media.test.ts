@@ -101,6 +101,7 @@ function setup(
   });
   const ctx = {
     deps: {
+      events: { notify: async () => undefined },
       prisma: {
         message: {
           findMany: vi.fn(
