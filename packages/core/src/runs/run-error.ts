@@ -394,6 +394,23 @@ export function normalizeRunError(
       locale,
       now,
     );
+    // One diagnostic line per model instead of the persisted JSON envelope.
+    const diagnostics = [
+      fallback.primaryError,
+      ...fallback.backups.map((item) => `${item.provider} ${item.modelId}: ${item.reason}`),
+    ].join("\n");
+    if (primary.retryMayHelp) {
+      for (const backup of fallback.backups) {
+        if (backup.status !== "failed") continue;
+        const { providerMessage: _backupMessage, ...failure } = normalizeRunError(
+          backup.reason,
+          translate,
+          locale,
+          now,
+        );
+        if (failure.refused) return { ...failure, details: diagnostics };
+      }
+    }
     const failed = fallback.backups.some((item) => item.status === "failed");
     const skipped = fallback.backups.some((item) => item.status === "skipped");
     const message = failed
@@ -404,11 +421,7 @@ export function normalizeRunError(
     return {
       ...primary,
       summary: translate(message, { summary: primary.summary }),
-      // One diagnostic line per model instead of the persisted JSON envelope.
-      details: [
-        fallback.primaryError,
-        ...fallback.backups.map((item) => `${item.provider} ${item.modelId}: ${item.reason}`),
-      ].join("\n"),
+      details: diagnostics,
     };
   }
   if (isComputerAllowanceUsed(trimmed)) return { summary: details, details, recovery: "plan" };
@@ -784,7 +797,12 @@ function readProviderError(trimmed: string) {
   const wrapped =
     typeof payload.message === "string" ? asRecord(asRecord(parseJson(payload.message)).error) : {};
   if (Object.keys(wrapped).length) payload = wrapped;
-  const message = typeof payload.message === "string" ? payload.message : body;
+  const message =
+    typeof payload.message === "string"
+      ? payload.message
+      : typeof decodedBody === "string"
+        ? decodedBody
+        : body;
   const status =
     [
       prefix?.[1],
@@ -803,12 +821,11 @@ function readProviderError(trimmed: string) {
     (/^AccessDeniedException\b/.test(trimmed) ? 403 : undefined);
   // Gateways can send the same upstream diagnostic as an object or JSON text.
   const raw = asRecord(payload.metadata ?? record.metadata).raw;
-  const decodedRaw = typeof raw === "string" ? parseJson(raw) : raw;
+  const decodedRaw = typeof raw === "string" ? (parseJson(raw) ?? raw) : raw;
   const upstream = asRecord(decodedRaw);
   const nested = asRecord(upstream.error);
   const diagnostics: Record<string, unknown>[] = [payload, upstream, nested];
-  if (decodedBody === undefined) diagnostics.push({ message: body });
-  if (decodedRaw === undefined && typeof raw === "string") diagnostics.push({ message: raw });
+  if (typeof decodedRaw === "string") diagnostics.push({ message: decodedRaw });
   const parsed = { record, payload, message, status, diagnostics };
   const refused = isRefusal(message, payload.code) || isRefusal(trimmed);
   if (!refused && raw != null) {
@@ -818,8 +835,15 @@ function readProviderError(trimmed: string) {
         return { ...parsed, message: reason || message, refused: true };
       }
     }
-    if (typeof raw === "string" && isRefusal(raw))
-      return { ...parsed, message: raw, refused: true };
+    if (typeof decodedRaw === "string" && isRefusal(decodedRaw))
+      return { ...parsed, message: decodedRaw, refused: true };
+  }
+  // Some providers put limits in detail, string errors or arrays. Never scan a
+  // serialized refusal here: its explanation may itself quote a size error.
+  if (!refused) {
+    if (typeof payload.message !== "string") diagnostics.push({ message });
+    if (typeof raw === "string" && typeof decodedRaw !== "string")
+      diagnostics.push({ message: raw });
   }
   return { ...parsed, refused };
 }

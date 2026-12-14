@@ -32,6 +32,7 @@ import {
   normalizeRunError,
   parseModelFallbackFailure,
   providerRejection,
+  runErrorOffersRetry,
   userRunError,
   VERBATIM_TOOL_RESULT_TOO_LARGE_ERROR,
 } from "./run-error.js";
@@ -864,6 +865,32 @@ it("requires structured server metadata before offering file confirmation", () =
   ).toBe(true);
   expect(isImageInputConfirmation({ status: 409, message: MODEL_IMAGE_INPUT_ERROR })).toBe(false);
   expect(isImageInputConfirmation(MODEL_IMAGE_INPUT_ERROR)).toBe(false);
+});
+
+it("does not offer a retry when a backup declines after an empty primary response", () => {
+  const primary = '503: {"message":"Provider returned an empty response"}';
+  const reason =
+    '400: {"error":{"message":"Provider returned error","metadata":{"provider_name":"Example","raw":{"error":{"code":"data_inspection_failed"}}}}}';
+  expect(normalizeRunError(primary).retryMayHelp).toBe(true);
+  const result = normalizeRunError(
+    modelFallbackFailure(primary, [
+      { provider: "gateway", modelId: "backup", status: "failed", reason },
+    ]),
+  );
+  expect(result.retryMayHelp).toBeUndefined();
+  expect(runErrorOffersRetry(result)).toBe(false);
+  expect(result.summary).toBe("The model provider declined this request.");
+  expect(result.details).toBe(`${primary}\ngateway backup: ${reason}`);
+});
+
+it.each([
+  '400: {"error":"maximum context length exceeded"}',
+  '422: {"detail":"maximum context length exceeded"}',
+  '400: "maximum context length exceeded"',
+  '422: [{"msg":"maximum context length exceeded"}]',
+])("recognizes size limits without a message field in %s", (details) => {
+  expect(providerRejection(details).requestLimit).toBe("context");
+  expect(normalizeRunError(details)).toMatchObject({ kind: "context", recovery: "model" });
 });
 
 it("keeps model recovery for an image rejection after backups are exhausted", () => {
