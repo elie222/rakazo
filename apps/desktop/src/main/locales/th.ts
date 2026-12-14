@@ -248,4 +248,20 @@ export const TH_MESSAGES: Record<string, string> = {
   "Allow {name} to show notifications?": "อนุญาตให้ {name} แสดงการแจ้งเตือนหรือไม่",
   "{name} was removed.": "{name} ถูกลบแล้ว",
   "Move to Trash": "ย้ายไปที่ถังขยะ",
+  "Can't read this part of the screen.": "อ่านส่วนนี้ของหน้าจอไม่ได้",
+  "Can't tell which window is on top here.": "บอกไม่ได้ว่าหน้าต่างใดอยู่บนสุดตรงนี้",
+  "Password fields can't be picked.": "เลือกช่องรหัสผ่านไม่ได้",
+  "Picking isn't available on this desktop. Press Enter to ask without picking.":
+    "เดสก์ท็อปนี้ไม่รองรับการเลือก กด Enter เพื่อถามโดยไม่เลือก",
+  "Point and Ask": "ชี้แล้วถาม",
+  "Region of {app}": "พื้นที่ของ {app}",
+  Screen: "หน้าจอ",
+  "Screen region": "พื้นที่หน้าจอ",
+  "This looks like a password or key, so it can't be picked.": "ดูเหมือนเป็นรหัสผ่านหรือคีย์ จึงเลือกไม่ได้",
+  "This window is private, so it can't be picked.": "หน้าต่างนี้เป็นแบบส่วนตัว จึงเลือกไม่ได้",
+  "To pick a region, allow Rakazo in System Settings > Privacy & Security > Screen Recording.":
+    "หากต้องการเลือกพื้นที่ ให้อนุญาต Rakazo ใน การตั้งค่าระบบ > ความเป็นส่วนตัวและความปลอดภัย > การบันทึกหน้าจอ",
+  "To pick, allow Rakazo in System Settings > Privacy & Security > Accessibility.":
+    "หากต้องการเลือก ให้อนุญาต Rakazo ใน การตั้งค่าระบบ > ความเป็นส่วนตัวและความปลอดภัย > การช่วยการเข้าถึง",
+  "Turn on accessibility support to pick.": "เปิดการรองรับการช่วยการเข้าถึงเพื่อเลือก",
 };

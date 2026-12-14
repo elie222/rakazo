@@ -654,6 +654,7 @@ msgstr "{name} काम कर रहा है"
 
 #: apps/mobile/components/models/model-role-settings.tsx
 #: apps/web/src/pages/model-settings/ModelRoleSettings.tsx
+#: apps/web/src/pages/model-settings/models-in-use.tsx
 msgid "{name} options"
 msgstr "{name} विकल्प"
 
@@ -704,6 +705,11 @@ msgstr "जब तक आप फिर से कनेक्ट नहीं �
 #: packages/i18n/src/model-disconnect.ts
 msgid "{names} may stop until you reconnect."
 msgstr "जब तक आप फिर से कनेक्ट नहीं करते, {names} रुक सकते हैं।"
+
+#: apps/mobile/app/(settings)/messaging.tsx
+#: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
+msgid "{owner}'s {peer}"
+msgstr "{owner} का {peer}"
 
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 msgid "{owner}'s {peer} wants to connect to {agent}"
@@ -3194,6 +3200,10 @@ msgstr "बॉट बदलें"
 msgid "Change model"
 msgstr "मॉडल बदलें"
 
+#: apps/web/src/pages/model-settings/models-in-use.tsx
+msgid "Change model for {name}"
+msgstr "{name} का मॉडल बदलें"
+
 #: apps/mobile/app/(settings)/_layout.tsx
 #: apps/mobile/app/(settings)/change-password.tsx
 #: apps/mobile/app/(settings)/profile.tsx
@@ -3897,6 +3907,10 @@ msgstr "कंप्यूटर उपलब्ध हैं। जारी �
 msgid "Computers are off on this server."
 msgstr "इस सर्वर पर कंप्यूटर बंद हैं।"
 
+#: apps/web/src/pages/model-settings/models-in-use.tsx
+msgid "Configured models"
+msgstr "कॉन्फ़िगर किए गए मॉडल"
+
 #: apps/web/src/pages/settings/SharedNotesSettings.tsx
 #: apps/web/src/pages/space/KnowledgeSection.tsx
 msgid "Confirm delete"
@@ -3944,6 +3958,7 @@ msgstr "हटाने की पुष्टि करें"
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 #: apps/web/src/pages/settings/PaymentWalletSettingsPanel.tsx
 #: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
+#: apps/web/src/pages/shell/chat/chat-model-picker.tsx
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 msgid "Connect"
 msgstr "कनेक्ट करें"
@@ -4496,6 +4511,10 @@ msgstr "भूमिका नहीं बदली जा सकी"
 msgid "Could not change the model"
 msgstr "मॉडल नहीं बदला जा सका"
 
+#: apps/web/src/pages/model-settings/models-in-use.tsx
+msgid "Could not change the model. Try again."
+msgstr "मॉडल नहीं बदला जा सका। फिर कोशिश करें।"
+
 #: apps/mobile/components/settings/space-availability.tsx
 #: apps/web/src/components/integrations/space-availability.tsx
 msgid "Could not change where this is available"
@@ -4946,6 +4965,7 @@ msgstr "बॉट लोड नहीं हो सका"
 
 #: apps/mobile/app/index.tsx
 #: apps/mobile/lib/inbox/use-inbox.ts
+#: apps/web/src/pages/model-settings/models-in-use.tsx
 msgid "Could not load bots"
 msgstr "बॉट लोड नहीं हो सके"
 
@@ -5133,6 +5153,10 @@ msgstr "साइन इन के विकल्प लोड नहीं ह
 #: apps/web/src/pages/space/KnowledgeSection.tsx
 msgid "Could not load skill"
 msgstr "स्किल लोड नहीं हो सकी"
+
+#: apps/web/src/pages/model-settings/models-in-use.tsx
+msgid "Could not load Spaces"
+msgstr "कार्यस्थान लोड नहीं हो सके"
 
 #: apps/mobile/app/(settings)/bot-template.tsx
 #: apps/mobile/app/(settings)/bot-templates.tsx
@@ -6118,6 +6142,24 @@ msgstr "{0} OAuth क्लाइंट बनाएँ"
 msgid "Create {name} OAuth client"
 msgstr "{name} OAuth क्लाइंट बनाएँ"
 
+#. placeholder {0}: hint.name
+#: apps/web/src/components/integrations/McpOAuthClientSetup.tsx
+msgid "Create a {0} OAuth client with this redirect URI, then enter its client ID."
+msgstr "इस रीडायरेक्ट URI के साथ एक {0} OAuth क्लाइंट बनाएँ, फिर उसका क्लाइंट ID दर्ज करें।"
+
+#. placeholder {0}: hint.name
+#: apps/web/src/components/integrations/McpOAuthClientSetup.tsx
+msgid "Create a {0} OAuth web client with this redirect URI, then enter its client ID and secret."
+msgstr "इस रीडायरेक्ट URI के साथ एक {0} OAuth वेब क्लाइंट बनाएँ, फिर उसका क्लाइंट ID और सीक्रेट दर्ज करें।"
+
+#: apps/mobile/components/integrations/mcp-oauth-client-setup.tsx
+msgid "Create a {name} OAuth client with this redirect URI, then enter its client ID."
+msgstr "इस रीडायरेक्ट URI के साथ एक {name} OAuth क्लाइंट बनाएँ, फिर उसका क्लाइंट ID दर्ज करें।"
+
+#: apps/mobile/components/integrations/mcp-oauth-client-setup.tsx
+msgid "Create a {name} OAuth web client with this redirect URI, then enter its client ID and secret."
+msgstr "इस रीडायरेक्ट URI के साथ एक {name} OAuth वेब क्लाइंट बनाएँ, फिर उसका क्लाइंट ID और सीक्रेट दर्ज करें।"
+
 #: apps/mobile/app/mail/index.tsx
 #: apps/web/src/pages/space/Board.tsx
 #: apps/web/src/pages/space/Mail.tsx
@@ -6429,6 +6471,7 @@ msgstr "अस्वीकार किया गया"
 #: apps/mobile/components/integrations/tool-permissions.tsx
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
 #: apps/web/src/pages/model-settings/deployment-model-settings.tsx
+#: apps/web/src/pages/model-settings/models-in-use.tsx
 #: apps/web/src/pages/model-settings/role-model-picker.tsx
 #: apps/web/src/pages/plugins/tool-permissions.tsx
 #: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
@@ -7788,6 +7831,22 @@ msgstr "फूल"
 #: apps/web/src/pages/shell/keyboard-shortcuts-dialog.tsx
 msgid "Focus message"
 msgstr "संदेश पर जाएं"
+
+#: apps/web/src/pages/model-settings/models-in-use.tsx
+msgid "Follow bot"
+msgstr "बॉट का अनुसरण करें"
+
+#: apps/web/src/pages/model-settings/models-in-use.tsx
+msgid "Follow main model"
+msgstr "मुख्य मॉडल का अनुसरण करें"
+
+#: apps/web/src/pages/model-settings/models-in-use.tsx
+msgid "Follows bot"
+msgstr "बॉट का अनुसरण करता है"
+
+#: apps/web/src/pages/model-settings/models-in-use.tsx
+msgid "Follows main model"
+msgstr "मुख्य मॉडल का अनुसरण करता है"
 
 #: apps/mobile/app/sign-in.tsx
 #: apps/web/src/pages/auth/Auth.tsx
@@ -9176,6 +9235,7 @@ msgstr "आवाज़ प्रोवाइडर्स लोड हो र�
 #: apps/web/src/pages/auth/JoinOrganization.tsx
 #: apps/web/src/pages/bot-templates/SharedBotsPanel.tsx
 #: apps/web/src/pages/integrations/IntegrationSetup.tsx
+#: apps/web/src/pages/model-settings/models-in-use.tsx
 #: apps/web/src/pages/plugins/PluginSubmissionsPanel.tsx
 #: apps/web/src/pages/routines/RoutineRunHistory.tsx
 #: apps/web/src/pages/settings/OrganizationVaultSettings.tsx
@@ -10481,6 +10541,10 @@ msgstr "{peerBotName} के साथ अभी कोई संदेश न�
 #: apps/mobile/lib/search/search-sheet.ts
 msgid "No messages yet"
 msgstr "अभी कोई संदेश नहीं"
+
+#: apps/web/src/pages/model-settings/models-in-use.tsx
+msgid "No model"
+msgstr "कोई मॉडल नहीं"
 
 #: apps/web/src/pages/model-settings/ModelSettingsOverlay.tsx
 msgid "No model catalog is available."
@@ -12330,6 +12394,7 @@ msgstr "रीडायरेक्ट URI"
 #: apps/mobile/app/board.tsx
 #: apps/web/src/App.tsx
 #: apps/web/src/components/ErrorBoundary.tsx
+#: apps/web/src/pages/model-settings/models-in-use.tsx
 msgid "Refresh"
 msgstr "रीफ़्रेश करें"
 
@@ -12368,6 +12433,11 @@ msgstr "रीफ़्रेश हो रहा है…"
 #: apps/web/src/pages/onboarding/model-step.tsx
 msgid "Region"
 msgstr "क्षेत्र"
+
+#: apps/mobile/components/integrations/mcp-oauth-client-setup.tsx
+#: apps/web/src/components/integrations/McpOAuthClientSetup.tsx
+msgid "Register an OAuth client with this redirect URI, then enter its client ID."
+msgstr "इस रीडायरेक्ट URI के साथ एक OAuth क्लाइंट रजिस्टर करें, फिर उसका क्लाइंट ID दर्ज करें।"
 
 #: packages/i18n/src/user-error.ts
 msgid "Registration is closed"
@@ -13367,6 +13437,10 @@ msgstr "{name} स्थानीय रूप से सहेजा गया"
 msgid "Saved at"
 msgstr "सहेजने का समय"
 
+#: apps/web/src/pages/model-settings/models-in-use.tsx
+msgid "Saved model"
+msgstr "सहेजा गया मॉडल"
+
 #: apps/mobile/app/artifact.tsx
 #: apps/mobile/components/media/image-artifact-viewer.tsx
 msgid "Saved to Photos"
@@ -13681,6 +13755,11 @@ msgstr "सेल्फ़-होस्टेड"
 msgid "Self-hosting guide"
 msgstr "सेल्फ़-होस्टिंग गाइड"
 
+#. js-lingui-explicit-id
+#: packages/i18n/src/model-provider.ts
+msgid "Self-hosting setup: install the CLI on the computer running Rakazo, run this command to sign in, then select Verify."
+msgstr "सेल्फ़-होस्टिंग सेटअप: Rakazo चलाने वाले कंप्यूटर पर CLI इंस्टॉल करें, साइन इन करने के लिए यह कमांड चलाएँ, फिर पुष्टि करें चुनें।"
+
 #: apps/mobile/app/(settings)/feedback/index.tsx
 #: apps/mobile/app/mail/index.tsx
 #: apps/mobile/components/cards/AskActions.tsx
@@ -13859,6 +13938,10 @@ msgstr "सत्र सहेजा गया"
 #: apps/web/src/components/billing/SpendingLimitSettings.tsx
 msgid "Set"
 msgstr "सेट करें"
+
+#: apps/web/src/pages/model-settings/models-in-use.tsx
+msgid "Set by this Space"
+msgstr "इस कार्यस्थान द्वारा सेट"
 
 #: apps/mobile/lib/collections/crm-sheets.tsx
 msgid "Set date"
@@ -15335,11 +15418,17 @@ msgstr "उन्हें {weeks} हफ़्ते मुफ़्त मि�
 #: apps/web/src/components/call/CallCard.tsx
 #: apps/web/src/pages/model-settings/model-settings-panel.tsx
 #: apps/web/src/pages/model-settings/ModelRoleSettings.tsx
+#: apps/web/src/pages/model-settings/models-in-use.tsx
 #: apps/web/src/pages/routines/routine-editor/model-settings.tsx
 #: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 #: apps/web/src/pages/shell/composer/composer-model-picker.tsx
 msgid "Thinking"
 msgstr "सोच रहा है"
+
+#. placeholder {0}: thinkingLevelLabel(displayedThinking)
+#: apps/web/src/pages/model-settings/models-in-use.tsx
+msgid "Thinking: {0}"
+msgstr "थिंकिंग: {0}"
 
 #: apps/mobile/components/models/model-role-settings.tsx
 msgid "Thinking: {level}"
@@ -15688,6 +15777,8 @@ msgid "This server cannot be assigned without a bot."
 msgstr "बॉट के बिना यह सर्वर असाइन नहीं किया जा सकता।"
 
 #: apps/mobile/components/cards/AppConnectCard.tsx
+#: apps/mobile/components/integrations/mcp-oauth-client-setup.tsx
+#: apps/web/src/components/integrations/McpOAuthClientSetup.tsx
 #: apps/web/src/pages/integrations/McpServersOverlay.tsx
 #: apps/web/src/pages/plugins/PluginsOverlay.tsx
 #: apps/web/src/pages/shell/chat/message-cards.tsx
@@ -16738,6 +16829,11 @@ msgstr "आवाज़ का डेटा साझा करने की अ
 #: apps/web/src/lib/calls/tts.ts
 msgid "Voice request timed out."
 msgstr "आवाज़ अनुरोध का समय समाप्त हो गया।"
+
+#: apps/mobile/components/cards/ComputerCard.tsx
+#: apps/web/src/components/computers/ComputerCard.tsx
+msgid "Waiting"
+msgstr "प्रतीक्षा में"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/meeting-status.ts

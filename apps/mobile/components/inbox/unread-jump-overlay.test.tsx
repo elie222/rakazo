@@ -86,13 +86,28 @@ describe("useUnreadJumpPills", () => {
     vi.unstubAllGlobals();
   });
 
-  function Harness({ keys, signals }: { keys: string[]; signals: Signal[] }) {
+  function Harness({
+    keys,
+    signals,
+    topInset = 0,
+    bottomInset = 0,
+    restingOffset,
+  }: {
+    keys: string[];
+    signals: Signal[];
+    topInset?: number;
+    bottomInset?: number;
+    restingOffset?: number;
+  }) {
     const listRef = useRef({ scrollToOffset } as never);
-    pills = useUnreadJumpPills({ keys, signals, listRef, topInset: 0, bottomInset: 0 });
+    pills = useUnreadJumpPills({ keys, signals, listRef, topInset, bottomInset, restingOffset });
     return null;
   }
-  const render = (keys: string[], signals: Signal[]) =>
-    act(() => root.render(createElement(Harness, { keys, signals })));
+  const render = (
+    keys: string[],
+    signals: Signal[],
+    opts?: { topInset?: number; bottomInset?: number; restingOffset?: number },
+  ) => act(() => root.render(createElement(Harness, { keys, signals, ...opts })));
   const viewport = (height: number, content: number) =>
     act(() => {
       pills.listProps.onLayout({ nativeEvent: { layout: { height } } } as never);
@@ -251,5 +266,19 @@ describe("useUnreadJumpPills", () => {
     act(() => pills.listProps.onScrollBeginDrag());
     layOut("row-20", 2360);
     expect(scrollToOffset.mock.calls).toHaveLength(calls);
+  });
+
+  it("keeps visible bottom unread rows on screen before the first scroll on a padded list", () => {
+    render(["a", "b", "c"], [read, read, unread], {
+      topInset: 98,
+      bottomInset: 24,
+      restingOffset: 0,
+    });
+    layOut("a", 98, 100);
+    layOut("b", 198, 100);
+    // Sits within the 400pt viewport (bottom edge 400 - 24 = 376), before any scroll event.
+    layOut("c", 298, 70);
+    viewport(400, 400);
+    expect(below()).toBeNull();
   });
 });

@@ -1,5 +1,6 @@
 import { AnalyticsEvent, AnalyticsScreenInput } from "@rakazo/contracts";
 import { deferred } from "@rakazo/core/test-async";
+import { runWithLogContext } from "@rakazo/logging";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createProductAnalytics } from "./product-analytics.js";
 
@@ -36,6 +37,44 @@ describe("content-free product analytics", () => {
     expect(
       createProductAnalytics({ ANALYTICS_PROVIDER: "emulator", NODE_ENV: "production" }, fetch),
     ).toBeUndefined();
+  });
+
+  it("reserves capacity for product events during a flood of anonymous reports", async () => {
+    const fetch = vi.fn().mockResolvedValue(new Response(null, { status: 200 }));
+    const analytics = createProductAnalytics(env, fetch)!;
+    for (let i = 0; i < 300; i++) analytics.capture(String(i), { name: "desktop_sso_completed" });
+    analytics.capture("u", { name: "signed_in" });
+    await analytics.flush();
+    const { batch } = JSON.parse(fetch.mock.calls[0]![1].body);
+    expect(batch[0].properties.source).toBe("desktop_client_report");
+    expect(batch.at(-1).event).toBe("signed_in");
+  });
+
+  it("only exports validated client fields from the request that captured an event", async () => {
+    const fetch = vi.fn().mockResolvedValue(new Response(null, { status: 200 }));
+    const analytics = createProductAnalytics(env, fetch)!;
+    runWithLogContext(
+      { "client.os": "windows", "client.app_version": "0.28.1", "user_agent.original": "private" },
+      () => {
+        analytics.capture("u1", {
+          name: "model_connect_started",
+          method: "oauth",
+          appVersion: "0.1.0",
+        });
+      },
+    );
+    runWithLogContext({ "client.os": "private", "client.app_version": "private" }, () => {
+      analytics.capture("u2", { name: "signed_in" });
+    });
+    analytics.capture("u3", { name: "signed_in" });
+    await analytics.flush();
+    const body = JSON.parse(fetch.mock.calls[0]![1].body);
+    expect(body.batch[0].properties).toMatchObject({ os: "windows", appVersion: "0.28.1" });
+    expect(JSON.stringify(body)).not.toContain("private");
+    for (const event of body.batch.slice(1)) {
+      expect(event.properties).not.toHaveProperty("os");
+      expect(event.properties).not.toHaveProperty("appVersion");
+    }
   });
 
   it("tags events with the variants of the running experiments", async () => {

@@ -458,6 +458,21 @@ describe("reviewing submissions", () => {
     expect(preview).not.toHaveBeenCalled();
   });
 
+  it("rejects silently without emailing the submitter when notify is false", async () => {
+    const { deps, email } = await submitted();
+    const result = await reviewPluginSubmission(deps, {
+      id: "sub-1",
+      decision: "reject",
+      reason: "Duplicate of approved submission",
+      notify: false,
+    });
+    expect(result).toMatchObject({
+      status: "rejected",
+      reason: "Duplicate of approved submission",
+    });
+    expect(email.sent).toHaveLength(0);
+  });
+
   it("approves the previewed commit and lists it in the marketplace", async () => {
     const { deps, prisma } = await submitted();
     preview.mockResolvedValue({

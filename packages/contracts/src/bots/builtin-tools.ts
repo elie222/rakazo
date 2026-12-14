@@ -31,6 +31,7 @@ export const BUILTIN_TOOL_NAMES = [
   "write_file",
   "attach_file",
   "shell",
+  "sandbox",
   "user_computer_list",
   "user_computer_shell",
   "user_computer_observe",
@@ -158,7 +159,7 @@ export function canonicalBuiltinToolName(name: string): string {
 /**
  * Tool names to store, with each retired name beside the tool that replaced it. The previous
  * release still running during a deploy knows only the retired names, and would otherwise turn
- * the tool back on. compat-shim(after v0.28.1)
+ * the tool back on. compat-shim(after v0.30.0)
  */
 export function withRetiredBuiltinToolNames(names: readonly string[]): string[] {
   const stored = new Set(names);

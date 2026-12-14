@@ -213,6 +213,10 @@ function arrivalAfter(sender: string, previous: Arrival | undefined): Arrival {
   };
 }
 
+export function allowsDirectSignup(deps: MessagingInboundDeps, event: MessagingInboundMessage) {
+  return deps.openSignup && !event.installationSpaceId;
+}
+
 /**
  * Everything a direct message needs before its webhook is answered: the identity, owner
  * commands and link codes, and for a message that settles later, its backup job. Returns null
@@ -290,7 +294,7 @@ async function prepareDirectEvent(
     // account and bot; otherwise the line is silent unless the deployment
     // explicitly runs as an open Poke-style signup line.
     if (await tryRedeemLinkCode(deps, event)) return null;
-    if (!deps.openSignup || event.installationSpaceId) return null;
+    if (!allowsDirectSignup(deps, event)) return null;
     // Media-only delivery is for linked identities; retain text-based signup.
     if (!text) return null;
   }

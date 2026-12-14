@@ -43,8 +43,9 @@ the installer secret list, non-reuse rules, and recovery, see
 [Self-host secrets checklist](./self-host-secrets.md). To customize the public URL, image tag, or
 optional providers before startup, run `bash install-images.sh --prepare-only`, edit `.env`, then
 run `bash install-images.sh`. Flags may be combined in either order: `--prepare-only`, `--local`.
-When `RAKAZO_IMAGE_TAG` is a release such as `v0.8.0`, the installer downloads the Compose files
-from that release instead of `main`.
+The installer downloads the Compose files from the release the images run: the pinned release
+when `RAKAZO_IMAGE_TAG` is one such as `v0.8.0`, or the newest stable release for `latest`. Other
+tags, such as `edge`, use `main`.
 
 `SANDBOX_PROVIDER` defaults to `docker`. The images Compose file runs a sandbox supervisor
 (from the app image, on the internal network only) and pulls `ghcr.io/elie222/rakazo/computer`.
@@ -200,7 +201,11 @@ Compose bot homes mount only their own subdirectory of the application volume us
 - [Sign-in and accounts](./self-host-accounts.md): who can sign up, [setting up a team](./self-host-accounts.md#set-up-a-team),
   email, SSO, passkeys and passwords.
 - [Models](./self-host-models.md): model providers, local models, approvals, media generation and
-  voice.
+  [voice / live calls](./self-host-models.md#voice).
+- [Deployment speech](./deployment-voice.md): supply a shared server-wide default voice provider
+  (`DEPLOYMENT_VOICE`) for users without their own voice key.
+- [Phone calls](./self-host-phone-calls.md): outbound PSTN business phone calls via Twilio
+  (`TELEPHONY_*`).
 - [Tools and integrations](./self-host-integrations.md): web search, memory, MCP servers,
   messaging apps, cloud coding agents and payments.
 - [Bot email addresses](./self-host-inbound-email.md): an address for each bot, so mail you

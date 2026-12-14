@@ -6,7 +6,7 @@ use LabeledChoice from "../shapes.contract"
 use SettingsPage, SettingsSection, SettingsRow, SettingsError, SwitchRow, ActionRow from "../ui/settings.contract"
 use Switch from "../ui/switch.contract"
 use Segments from "../ui/segments.contract"
-use avatarStyles from "../ui/avatar.contract"
+use AvatarPackPicker from "../ui/avatar.contract"
 use AppIconLink from "./app-icon.contract"
 
 fn schemes(): LabeledChoice[] = [LabeledChoice(key="system", label="System"), LabeledChoice(key="light", label="Light"), LabeledChoice(key="dark", label="Dark")]
@@ -34,6 +34,7 @@ component GeneralPane
     setSidebarDensity: action
     showSidebarDensity: bool
     accountSessionRevision: number
+    avatarGenerationRevision: number
     avatarDesignerSpace: string
     avatarDesignerBusy: bool
     avatarDesignerError: string
@@ -45,7 +46,7 @@ component GeneralPane
   resource page = exactPage() as shape Page
   resource time = exactTime() as shape Time
   resource prefs = preferences(time.timeZone) as shape Preferences else empty()
-  resource avatarGeneration = botAvatarRequest(avatarDesignerSpace) with accountSessionRevision as shape string else empty()
+  resource avatarGeneration = botAvatarRequest(avatarDesignerSpace, true) with accountSessionRevision + avatarGenerationRevision as shape string else empty()
   mutation saved as shape Reply refreshes prefs then afterSave
   derive busy = pending(saved)
   derive problem = busy ? "" : replyError(saved)
@@ -79,9 +80,8 @@ component GeneralPane
         if page.platform == "ios"
           AppIconLink(go=go)
         if prefs.botStyle != ""
-          ChoiceRow(label="Bot style", first=false)
-            Segments(choices=avatarStyles(), value=prefs.botStyle, label="Bot style", enabled=(not busy), off=[],
-              pick=pickStyle, testId="bot-style")
+          SettingsRow(label="Bot style", first=false)
+            AvatarPackPicker(value=prefs.botStyle, label="Bot style", busy=busy, pick=pickStyle, testId="bot-style")
           if avatarDesignerLink != ""
             box height=1 background-color="border"
             link href=avatarDesignerLink target="main" display="flex" align-items="center" gap=12 min-height="row.default"
@@ -91,7 +91,7 @@ component GeneralPane
               text "Open designer chat" flex=1
               image "symbol:forward-chevron" color="faint-foreground" font="-exact-footnote" aria-hidden="true"
           else if avatarDesignerSpace != "" and current(avatarGeneration) and avatarGeneration != ""
-            ActionRow(label="Generate matching bot photos", destructive=false, busy=avatarDesignerBusy,
+            ActionRow(label="Custom bot style…", destructive=false, busy=avatarDesignerBusy,
               first=false, press=createAvatarSet, testId="generate-matching-bot-photos")
           if avatarDesignerError != ""
             text avatarDesignerError role="alert" color="destructive" font="-exact-footnote" margin="0 16px 8px" testId="avatar-designer-error"

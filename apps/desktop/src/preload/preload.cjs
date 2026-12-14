@@ -30,6 +30,10 @@ contextBridge.exposeInMainWorld("rakazoDesktop", {
     get: () => ipcRenderer.invoke("desktop.appIcon.get"),
     set: (icon) => ipcRenderer.invoke("desktop.appIcon.set", icon),
   },
+  pointAskSettings: {
+    get: () => ipcRenderer.invoke("desktop.pointAskSettings.get"),
+    set: (prefs) => ipcRenderer.invoke("desktop.pointAskSettings.set", prefs),
+  },
   appearance: {
     set: (preference) => ipcRenderer.invoke("desktop.appearance.set", preference),
   },
@@ -129,6 +133,24 @@ contextBridge.exposeInMainWorld("rakazoDesktop", {
         },
       }
     : {}),
+  ...(process.argv.includes("--rakazo-point-ask")
+    ? {
+        pointAsk: {
+          state: () => ipcRenderer.invoke("desktop.pointAsk.state"),
+          onState: (listener) => {
+            const handler = (_event, state) => listener(state);
+            ipcRenderer.on("desktop.pointAsk.state", handler);
+            return () => ipcRenderer.off("desktop.pointAsk.state", handler);
+          },
+          setBots: (bots, current, owner) =>
+            ipcRenderer.invoke("desktop.pointAsk.setBots", bots, current, owner),
+          layout: (height) => ipcRenderer.invoke("desktop.pointAsk.layout", height),
+          sent: (session) => ipcRenderer.invoke("desktop.pointAsk.sent", session),
+          close: () => ipcRenderer.invoke("desktop.pointAsk.close"),
+          openInApp: (botId) => ipcRenderer.invoke("desktop.pointAsk.openInApp", botId),
+        },
+      }
+    : {}),
   window: {
     close: () => ipcRenderer.invoke("desktop.window.close"),
     minimize: () => ipcRenderer.invoke("desktop.window.minimize"),
@@ -159,6 +181,11 @@ contextBridge.exposeInMainWorld("rakazoDesktop", {
           open: (authorizationUrl, nonce) =>
             ipcRenderer.invoke("desktop.sso.open", authorizationUrl, nonce),
           cancel: (nonce) => ipcRenderer.invoke("desktop.sso.cancel", nonce),
+          onCallback: (listener) => {
+            const handler = (_event, nonce) => listener(nonce);
+            ipcRenderer.on("desktop.sso.callback", handler);
+            return () => ipcRenderer.off("desktop.sso.callback", handler);
+          },
           onComplete: (listener) => {
             // The IpcRendererEvent stays in the preload: the renderer only sees the result.
             const handler = (_event, result) => listener(result);

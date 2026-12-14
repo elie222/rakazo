@@ -169,8 +169,11 @@ export const openaiVoice: VoiceProviderDefinition = {
   transcriptionUsageUnit: (model) => (model === "whisper-1" ? "seconds" : undefined),
   catalog: {
     name: "OpenAI",
-    description: "Simple TTS plus Whisper-class transcription. Reuse an OpenAI key.",
+    description:
+      "Live voice, TTS, and Whisper-class transcription. Reuse an OpenAI connection or key.",
     transcribe: true,
+    modelConnection: true,
+    realtime: true,
   },
   create: () => new OpenAIVoiceProvider(),
 };

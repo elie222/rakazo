@@ -18,7 +18,12 @@ vi.mock("../../../components/billing/SubscriptionGate", () => ({
 }));
 
 import { dictation } from "../../../lib/calls/dictation";
-import { replaceComposerDraft } from "../../../lib/composer/composer-draft";
+import {
+  composerHoldsUnsavedWork,
+  forgetUnsavedDrafts,
+  readComposerDraft,
+  replaceComposerDraft,
+} from "../../../lib/composer/composer-draft";
 import { createPageSession, PagesProvider } from "../../../lib/pages/pages";
 import { Composer, LARGE_PASTE_THRESHOLD } from "./composer";
 import { FileDropZoneContext } from "./use-composer-file-drop";
@@ -137,6 +142,55 @@ it("switches between voice chat and sending text or attachments without hiding d
   expect(call()).toBeNull();
   expect(send()?.disabled).toBe(true);
 });
+
+it("sends a pick without a caption and renews the nonce only when the pick changes", async () => {
+  const send = vi.fn(async (_text: string, _mentions: ComposerMention[], _nonce: string) => false);
+  renderComposer(send, { draftKey: "", pickKeys: "first" });
+  const click = async () =>
+    act(async () => {
+      container?.querySelector<HTMLButtonElement>('button[aria-label="Send"]')?.click();
+    });
+  await click();
+  await click();
+  rerenderComposer({ pickKeys: "second" });
+  await click();
+  const nonces = send.mock.calls.map(([, , nonce]) => nonce);
+  expect(nonces).toHaveLength(3);
+  expect(nonces[1]).toBe(nonces[0]);
+  expect(nonces[2]).not.toBe(nonces[1]);
+});
+
+it.each(["pill", "panel"] as const)(
+  "in the %s, shows the voice button with a pick until text is typed",
+  (point) => {
+    const textarea = renderComposer(async () => true, {
+      draftKey: "",
+      pickKeys: "first",
+      point,
+      phoneCallsEnabled: true,
+    });
+    const shown = () =>
+      [...(container?.querySelectorAll<HTMLButtonElement>("button[aria-label]") ?? [])]
+        .map((button) => button.getAttribute("aria-label"))
+        .filter((label) => label === "Send" || label === "Talk hands-free");
+    expect(shown()).toEqual(["Talk hands-free"]);
+    type(textarea, "why");
+    expect(shown()).toEqual(["Send"]);
+  },
+);
+
+it.each(["pill", "panel"] as const)(
+  "in the %s, sends a pick without a caption when voice is unavailable",
+  async (point) => {
+    const send = vi.fn(async () => true);
+    renderComposer(send, { draftKey: "", pickKeys: "first", point, phoneCallsEnabled: false });
+    expect(container?.querySelector('button[aria-label="Talk hands-free"]')).toBeNull();
+    await act(async () => {
+      container?.querySelector<HTMLButtonElement>('button[aria-label="Send"]')?.click();
+    });
+    expect(send).toHaveBeenCalledTimes(1);
+  },
+);
 
 it("colors the send button like the bot's user bubbles", () => {
   renderComposer(async () => true, {
@@ -1544,6 +1598,35 @@ it("restores dictation to the previous chat after switching draft keys", async (
   }
 });
 
+it("drops late dictation when its bot was deleted during transcription", () => {
+  let finish!: (text: string) => void;
+  const listen = vi.spyOn(dictation, "listen").mockImplementation(async (options) => {
+    finish = options.onFinal;
+  });
+  const key = "bot:deleted:thread";
+  const blocked = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+    throw new Error("full");
+  });
+  try {
+    renderComposer(
+      vi.fn(async () => true),
+      { phoneCallsEnabled: true, draftKey: key },
+    );
+    const mic = container?.querySelector<HTMLButtonElement>('button[aria-label="Hold to talk"]');
+    act(() => mic?.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 0 })));
+    act(() => root?.unmount());
+    root = null;
+    forgetUnsavedDrafts({ botId: "deleted" });
+    act(() => finish("late words"));
+    expect(readComposerDraft(key)).toBe("");
+    expect(composerHoldsUnsavedWork()).toBe(false);
+  } finally {
+    blocked.mockRestore();
+    listen.mockRestore();
+    forgetUnsavedDrafts({ botId: "deleted" });
+  }
+});
+
 it("keeps a dictation still being transcribed in the chat it was recorded in", async () => {
   const onSend = vi.fn(async () => true);
   let onFinal!: (text: string) => void;
@@ -2071,6 +2154,38 @@ it.each([true, false])(
     }
   },
 );
+
+it("does not restore queued speech when a deleted chat is still mounted", async () => {
+  const finish = deferred<boolean>();
+  let onFinal!: (text: string) => void;
+  const listen = vi.spyOn(dictation, "listen").mockImplementation(async (options) => {
+    onFinal = options.onFinal;
+  });
+  const blocked = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+    throw new Error("full");
+  });
+  try {
+    const draftKey = "bot:gone:thread";
+    const onSend = vi.fn(() => finish.promise);
+    const textarea = renderComposer(onSend, { phoneCallsEnabled: true, draftKey });
+    type(textarea, "first");
+    const mic = container?.querySelector<HTMLButtonElement>('button[aria-label="Hold to talk"]');
+    act(() => mic?.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 0 })));
+    pressEnter(textarea);
+    rerenderComposer({ sending: true });
+    act(() => onFinal("second"));
+    expect(readComposerDraft(draftKey)).toBe("second");
+    forgetUnsavedDrafts({ botId: "gone" });
+    await act(async () => finish.resolve(false));
+    rerenderComposer({ sending: false });
+    expect(onSend).toHaveBeenCalledTimes(1);
+    expect(readComposerDraft(draftKey)).toBe("");
+    expect(composerHoldsUnsavedWork()).toBe(false);
+  } finally {
+    blocked.mockRestore();
+    listen.mockRestore();
+  }
+});
 
 it("keeps a newer draft typed after returning to the chat when the queued send fails", async () => {
   let finish!: Deferred<boolean>;

@@ -13,6 +13,7 @@ import {
   botTemplateSkillText,
   formatCron,
 } from "@rakazo/core";
+import { botTemplateCopy } from "@rakazo/i18n/bot-template-copy";
 import { cronLabels } from "@rakazo/i18n/cron";
 import { Button, SectionHeading, Spinner } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
@@ -36,7 +37,6 @@ import { errorDetails } from "../../lib/query/user-error";
 import { ErrorNotice } from "../ErrorNotice";
 import { PluginLogo, ROW_HOVER } from "../integrations/plugin-marketplace";
 import { OverlayDialog } from "../OverlayDialog";
-import { useBotTemplateCopy } from "./bot-template-copy";
 
 const ICONS: Record<string, LucideIcon> = {
   "morning-briefing": Sun,
@@ -86,9 +86,8 @@ export function BotTemplatesDialog({
   onClose: () => void;
   onOpenBot: (bot: Bot) => void;
 }) {
-  const { t } = useLingui();
+  const { t, i18n } = useLingui();
   const queries = useSpaceQueries();
-  const copy = useBotTemplateCopy();
   const cardId = useId();
   // Read afresh each time it opens: a template's bot may have been made or deleted since.
   const templates = useQuery({ ...queries.bots.templates.queryOptions(), staleTime: 0 });
@@ -124,7 +123,7 @@ export function BotTemplatesDialog({
     const grid = (list: BotTemplateListing[], group: string) => (
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         {list.map((template, index) => {
-          const { name, summary, sample } = copy(template);
+          const { name, summary, sample } = botTemplateCopy(template, i18n);
           const titleId = `${cardId}-${group}-${index}-title`;
           const summaryId = `${cardId}-${group}-${index}-summary`;
           return (
@@ -204,9 +203,9 @@ function TemplateDetail({
   onOpenBot: (bot: Bot) => void;
   onChanged: () => void;
 }) {
-  const { t } = useLingui();
+  const { t, i18n } = useLingui();
   const queries = useSpaceQueries();
-  const { name, summary, sample } = useBotTemplateCopy()(template);
+  const { name, summary, sample } = botTemplateCopy(template, i18n);
   const open = useSave({
     save: async (input: { create: true } | { botId: string }, rpc) =>
       "botId" in input

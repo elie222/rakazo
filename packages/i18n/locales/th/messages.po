@@ -648,6 +648,7 @@ msgstr "{name} กำลังทำงาน"
 
 #: apps/mobile/components/models/model-role-settings.tsx
 #: apps/web/src/pages/model-settings/ModelRoleSettings.tsx
+#: apps/web/src/pages/model-settings/models-in-use.tsx
 msgid "{name} options"
 msgstr "ตัวเลือกของ {name}"
 
@@ -698,6 +699,11 @@ msgstr "{names} และอีก {more} รายการอาจหยุ�
 #: packages/i18n/src/model-disconnect.ts
 msgid "{names} may stop until you reconnect."
 msgstr "{names} อาจหยุดทำงานจนกว่าคุณจะเชื่อมต่อใหม่"
+
+#: apps/mobile/app/(settings)/messaging.tsx
+#: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
+msgid "{owner}'s {peer}"
+msgstr "{peer} ของ {owner}"
 
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 msgid "{owner}'s {peer} wants to connect to {agent}"
@@ -3188,6 +3194,10 @@ msgstr "เปลี่ยนบอท"
 msgid "Change model"
 msgstr "เปลี่ยนโมเดล"
 
+#: apps/web/src/pages/model-settings/models-in-use.tsx
+msgid "Change model for {name}"
+msgstr "เปลี่ยนโมเดลของ {name}"
+
 #: apps/mobile/app/(settings)/_layout.tsx
 #: apps/mobile/app/(settings)/change-password.tsx
 #: apps/mobile/app/(settings)/profile.tsx
@@ -3891,6 +3901,10 @@ msgstr "คอมพิวเตอร์พร้อมใช้งานแล
 msgid "Computers are off on this server."
 msgstr "คอมพิวเตอร์ปิดใช้งานอยู่บนเซิร์ฟเวอร์นี้"
 
+#: apps/web/src/pages/model-settings/models-in-use.tsx
+msgid "Configured models"
+msgstr "โมเดลที่กำหนดค่าไว้"
+
 #: apps/web/src/pages/settings/SharedNotesSettings.tsx
 #: apps/web/src/pages/space/KnowledgeSection.tsx
 msgid "Confirm delete"
@@ -3938,6 +3952,7 @@ msgstr "ยืนยันการนำออก"
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 #: apps/web/src/pages/settings/PaymentWalletSettingsPanel.tsx
 #: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
+#: apps/web/src/pages/shell/chat/chat-model-picker.tsx
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 msgid "Connect"
 msgstr "เชื่อมต่อ"
@@ -4490,6 +4505,10 @@ msgstr "เปลี่ยนบทบาทไม่สำเร็จ"
 msgid "Could not change the model"
 msgstr "เปลี่ยนโมเดลไม่สำเร็จ"
 
+#: apps/web/src/pages/model-settings/models-in-use.tsx
+msgid "Could not change the model. Try again."
+msgstr "เปลี่ยนโมเดลไม่สำเร็จ ลองอีกครั้ง"
+
 #: apps/mobile/components/settings/space-availability.tsx
 #: apps/web/src/components/integrations/space-availability.tsx
 msgid "Could not change where this is available"
@@ -4940,6 +4959,7 @@ msgstr "โหลดบอทไม่สำเร็จ"
 
 #: apps/mobile/app/index.tsx
 #: apps/mobile/lib/inbox/use-inbox.ts
+#: apps/web/src/pages/model-settings/models-in-use.tsx
 msgid "Could not load bots"
 msgstr "โหลดบอทไม่สำเร็จ"
 
@@ -5127,6 +5147,10 @@ msgstr "โหลดตัวเลือกการเข้าสู่ระ
 #: apps/web/src/pages/space/KnowledgeSection.tsx
 msgid "Could not load skill"
 msgstr "โหลดสกิลไม่สำเร็จ"
+
+#: apps/web/src/pages/model-settings/models-in-use.tsx
+msgid "Could not load Spaces"
+msgstr "โหลดสเปซไม่สำเร็จ"
 
 #: apps/mobile/app/(settings)/bot-template.tsx
 #: apps/mobile/app/(settings)/bot-templates.tsx
@@ -6112,6 +6136,24 @@ msgstr "สร้างไคลเอนต์ OAuth ของ {0}"
 msgid "Create {name} OAuth client"
 msgstr "สร้างไคลเอนต์ OAuth ของ {name}"
 
+#. placeholder {0}: hint.name
+#: apps/web/src/components/integrations/McpOAuthClientSetup.tsx
+msgid "Create a {0} OAuth client with this redirect URI, then enter its client ID."
+msgstr "สร้าง OAuth client ของ {0} ด้วย Redirect URI นี้ แล้วป้อน Client ID ของไคลเอนต์นั้น"
+
+#. placeholder {0}: hint.name
+#: apps/web/src/components/integrations/McpOAuthClientSetup.tsx
+msgid "Create a {0} OAuth web client with this redirect URI, then enter its client ID and secret."
+msgstr "สร้าง OAuth web client ของ {0} ด้วย Redirect URI นี้ แล้วป้อน Client ID และ Client secret ของไคลเอนต์นั้น"
+
+#: apps/mobile/components/integrations/mcp-oauth-client-setup.tsx
+msgid "Create a {name} OAuth client with this redirect URI, then enter its client ID."
+msgstr "สร้าง OAuth client ของ {name} ด้วย Redirect URI นี้ แล้วป้อน Client ID ของไคลเอนต์นั้น"
+
+#: apps/mobile/components/integrations/mcp-oauth-client-setup.tsx
+msgid "Create a {name} OAuth web client with this redirect URI, then enter its client ID and secret."
+msgstr "สร้าง OAuth web client ของ {name} ด้วย Redirect URI นี้ แล้วป้อน Client ID และ Client secret ของไคลเอนต์นั้น"
+
 #: apps/mobile/app/mail/index.tsx
 #: apps/web/src/pages/space/Board.tsx
 #: apps/web/src/pages/space/Mail.tsx
@@ -6423,6 +6465,7 @@ msgstr "ปฏิเสธแล้ว"
 #: apps/mobile/components/integrations/tool-permissions.tsx
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
 #: apps/web/src/pages/model-settings/deployment-model-settings.tsx
+#: apps/web/src/pages/model-settings/models-in-use.tsx
 #: apps/web/src/pages/model-settings/role-model-picker.tsx
 #: apps/web/src/pages/plugins/tool-permissions.tsx
 #: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
@@ -7782,6 +7825,22 @@ msgstr "ดอกไม้"
 #: apps/web/src/pages/shell/keyboard-shortcuts-dialog.tsx
 msgid "Focus message"
 msgstr "ไปที่ช่องข้อความ"
+
+#: apps/web/src/pages/model-settings/models-in-use.tsx
+msgid "Follow bot"
+msgstr "ใช้ตามบอท"
+
+#: apps/web/src/pages/model-settings/models-in-use.tsx
+msgid "Follow main model"
+msgstr "ใช้ตามโมเดลหลัก"
+
+#: apps/web/src/pages/model-settings/models-in-use.tsx
+msgid "Follows bot"
+msgstr "ใช้ตามบอท"
+
+#: apps/web/src/pages/model-settings/models-in-use.tsx
+msgid "Follows main model"
+msgstr "ใช้ตามโมเดลหลัก"
 
 #: apps/mobile/app/sign-in.tsx
 #: apps/web/src/pages/auth/Auth.tsx
@@ -9170,6 +9229,7 @@ msgstr "กำลังโหลดผู้ให้บริการเสี
 #: apps/web/src/pages/auth/JoinOrganization.tsx
 #: apps/web/src/pages/bot-templates/SharedBotsPanel.tsx
 #: apps/web/src/pages/integrations/IntegrationSetup.tsx
+#: apps/web/src/pages/model-settings/models-in-use.tsx
 #: apps/web/src/pages/plugins/PluginSubmissionsPanel.tsx
 #: apps/web/src/pages/routines/RoutineRunHistory.tsx
 #: apps/web/src/pages/settings/OrganizationVaultSettings.tsx
@@ -10475,6 +10535,10 @@ msgstr "ยังไม่มีข้อความกับ {peerBotName}"
 #: apps/mobile/lib/search/search-sheet.ts
 msgid "No messages yet"
 msgstr "ยังไม่มีข้อความ"
+
+#: apps/web/src/pages/model-settings/models-in-use.tsx
+msgid "No model"
+msgstr "ไม่มีโมเดล"
 
 #: apps/web/src/pages/model-settings/ModelSettingsOverlay.tsx
 msgid "No model catalog is available."
@@ -12324,6 +12388,7 @@ msgstr "URI เปลี่ยนเส้นทาง"
 #: apps/mobile/app/board.tsx
 #: apps/web/src/App.tsx
 #: apps/web/src/components/ErrorBoundary.tsx
+#: apps/web/src/pages/model-settings/models-in-use.tsx
 msgid "Refresh"
 msgstr "รีเฟรช"
 
@@ -12362,6 +12427,11 @@ msgstr "กำลังรีเฟรช…"
 #: apps/web/src/pages/onboarding/model-step.tsx
 msgid "Region"
 msgstr "ภูมิภาค"
+
+#: apps/mobile/components/integrations/mcp-oauth-client-setup.tsx
+#: apps/web/src/components/integrations/McpOAuthClientSetup.tsx
+msgid "Register an OAuth client with this redirect URI, then enter its client ID."
+msgstr "ลงทะเบียน OAuth client ด้วย Redirect URI นี้ แล้วป้อน Client ID ของไคลเอนต์นั้น"
 
 #: packages/i18n/src/user-error.ts
 msgid "Registration is closed"
@@ -13361,6 +13431,10 @@ msgstr "บันทึก {name} ไว้ในเครื่องแล้�
 msgid "Saved at"
 msgstr "บันทึกเมื่อ"
 
+#: apps/web/src/pages/model-settings/models-in-use.tsx
+msgid "Saved model"
+msgstr "โมเดลที่บันทึกไว้"
+
 #: apps/mobile/app/artifact.tsx
 #: apps/mobile/components/media/image-artifact-viewer.tsx
 msgid "Saved to Photos"
@@ -13675,6 +13749,11 @@ msgstr "โฮสต์เอง"
 msgid "Self-hosting guide"
 msgstr "คู่มือการโฮสต์เอง"
 
+#. js-lingui-explicit-id
+#: packages/i18n/src/model-provider.ts
+msgid "Self-hosting setup: install the CLI on the computer running Rakazo, run this command to sign in, then select Verify."
+msgstr "การตั้งค่าแบบโฮสต์เอง: ติดตั้ง CLI บนคอมพิวเตอร์ที่รัน Rakazo เรียกใช้คำสั่งนี้เพื่อเข้าสู่ระบบ แล้วเลือก ยืนยัน"
+
 #: apps/mobile/app/(settings)/feedback/index.tsx
 #: apps/mobile/app/mail/index.tsx
 #: apps/mobile/components/cards/AskActions.tsx
@@ -13853,6 +13932,10 @@ msgstr "บันทึกเซสชันแล้ว"
 #: apps/web/src/components/billing/SpendingLimitSettings.tsx
 msgid "Set"
 msgstr "ตั้งค่า"
+
+#: apps/web/src/pages/model-settings/models-in-use.tsx
+msgid "Set by this Space"
+msgstr "กำหนดโดยสเปซนี้"
 
 #: apps/mobile/lib/collections/crm-sheets.tsx
 msgid "Set date"
@@ -15329,11 +15412,17 @@ msgstr "พวกเขาจะได้ใช้ฟรี {weeks} สัปด
 #: apps/web/src/components/call/CallCard.tsx
 #: apps/web/src/pages/model-settings/model-settings-panel.tsx
 #: apps/web/src/pages/model-settings/ModelRoleSettings.tsx
+#: apps/web/src/pages/model-settings/models-in-use.tsx
 #: apps/web/src/pages/routines/routine-editor/model-settings.tsx
 #: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 #: apps/web/src/pages/shell/composer/composer-model-picker.tsx
 msgid "Thinking"
 msgstr "การคิด"
+
+#. placeholder {0}: thinkingLevelLabel(displayedThinking)
+#: apps/web/src/pages/model-settings/models-in-use.tsx
+msgid "Thinking: {0}"
+msgstr "การคิด: {0}"
 
 #: apps/mobile/components/models/model-role-settings.tsx
 msgid "Thinking: {level}"
@@ -15682,6 +15771,8 @@ msgid "This server cannot be assigned without a bot."
 msgstr "ต้องมีบอทจึงจะมอบหมายเซิร์ฟเวอร์นี้ได้"
 
 #: apps/mobile/components/cards/AppConnectCard.tsx
+#: apps/mobile/components/integrations/mcp-oauth-client-setup.tsx
+#: apps/web/src/components/integrations/McpOAuthClientSetup.tsx
 #: apps/web/src/pages/integrations/McpServersOverlay.tsx
 #: apps/web/src/pages/plugins/PluginsOverlay.tsx
 #: apps/web/src/pages/shell/chat/message-cards.tsx
@@ -16732,6 +16823,11 @@ msgstr "ไม่ได้รับอนุญาตให้แชร์ข้
 #: apps/web/src/lib/calls/tts.ts
 msgid "Voice request timed out."
 msgstr "คำขอเสียงหมดเวลา"
+
+#: apps/mobile/components/cards/ComputerCard.tsx
+#: apps/web/src/components/computers/ComputerCard.tsx
+msgid "Waiting"
+msgstr "กำลังรอ"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/meeting-status.ts

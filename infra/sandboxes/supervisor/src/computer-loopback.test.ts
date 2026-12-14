@@ -44,6 +44,7 @@ vi.mock("dockerode", () => ({
 }));
 vi.mock("./home-ownership.js", () => ({ assertComputerHomeWritable: mocks.assertHomeWritable }));
 vi.mock("./egress-probe.js", () => ({
+  EgressDnsUnreachable: class EgressDnsUnreachable extends Error {},
   EgressNotEnforced: class EgressNotEnforced extends Error {},
   verifyRestrictedEgress: mocks.verifyRestrictedEgress,
 }));

@@ -51,6 +51,7 @@ import {
   teamBrowserProfileName,
   withCleanupDeadline,
 } from "../computers/computer-workspace.js";
+import { queueBotDevSandboxCleanup } from "../computers/dev-sandboxes/dev-sandbox-service.js";
 import { deleteRetiredMemberComputers } from "../computers/member-computers.js";
 import { isSandboxGoneError } from "../computers/sandbox/sandbox-errors.js";
 import { sandboxKindCapabilities } from "../computers/sandbox/sandbox-kind-capabilities.js";
@@ -441,12 +442,17 @@ export async function archiveBot(
     await stopRunning(currentDedicated);
 
   async function stopRunning(computer: Computer) {
-    await checkpointAndStopComputer(deps, computer, toComputerRef(computer), context);
-    await deps.prisma.computer.updateMany({
+    const reason = await checkpointAndStopComputer(
+      deps,
+      computer,
+      toComputerRef(computer),
+      context,
+    );
+    const stopped = await deps.prisma.computer.updateMany({
       where: { id: computer.id, state: "running", providerRef: computer.providerRef },
       data: stoppedComputer({ machine: "kept", control: "keep" }),
     });
-    await recordComputerRunEnd(deps.prisma, computer, "stopped");
+    if (stopped.count) await recordComputerRunEnd(deps.prisma, computer, reason);
   }
 }
 
@@ -581,6 +587,7 @@ export async function destroyBot(
       const meetingRetirements = await deps.meetings?.recordBotRetirements(tx, bot);
       // Under the bot's lock, so a member's computer being made now waits and then is refused.
       const memberComputers = await retireMemberComputers(tx, deps.jobs, { memberBotId: bot.id });
+      await queueBotDevSandboxCleanup(tx, deps.jobs, bot.id);
       await tx.bot.delete({ where: { id: bot.id } });
       if (webhookSecretId) {
         await tx.secret.deleteMany({

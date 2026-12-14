@@ -5,6 +5,7 @@ import { applyLocalSignup } from "../this-computer/local-signup.js";
 import { serverHeadersFor } from "./setup-config.js";
 
 // Electron only retains one listener per session.
+const AUTH_CAPABILITIES_PATH = "/api/auth/capabilities";
 type Owner = { setup: DesktopSetup; signup: LocalSignup; names: Set<string> };
 type HeaderState = { windows: Map<number, Owner>; names: Set<string>; installed: boolean };
 const sessions = new WeakMap<Session, HeaderState>();
@@ -58,15 +59,19 @@ function installFilter(value: Session, { windows, names: allNames }: HeaderState
     }
     const initiator = details.frame?.url;
     const trustedInitiator = !initiator || !/^(devtools|chrome-extension):/i.test(initiator);
-    // The packaged renderer forwards app POSTs through Session.fetch, which keeps
+    // The packaged renderer forwards app requests through Session.fetch, which keeps
     // the app Origin set by forwardedRendererRequestInit but loses the frame.
     const origin = requestHeaders.Origin ?? requestHeaders.origin;
-    const signup =
-      nativeRequest && details.method === "POST" && origin
-        ? active.find((entry) => entry.signup?.origin === origin)?.signup
-        : initiator && URL.parse(initiator)?.origin === owner?.signup?.origin
-          ? owner?.signup
-          : undefined;
+    const forwardedLocalSignup =
+      nativeRequest &&
+      Boolean(origin) &&
+      (details.method === "POST" ||
+        (details.method === "GET" && URL.parse(details.url)?.pathname === AUTH_CAPABILITIES_PATH));
+    const signup = forwardedLocalSignup
+      ? active.find((entry) => entry.signup?.origin === origin)?.signup
+      : initiator && URL.parse(initiator)?.origin === owner?.signup?.origin
+        ? owner?.signup
+        : undefined;
     applyLocalSignup(requestHeaders, details.url, signup);
     callback({
       requestHeaders: {

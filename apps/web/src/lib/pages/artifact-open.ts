@@ -3,7 +3,7 @@ import { recheckSessionOnUnauthorized, withSpaceHeaders } from "../query/rpc";
 
 export type ArtifactTarget = { botId: string } | { groupId: string };
 
-export function decodeArtifactBase64(contentBase64: string): Uint8Array {
+export function decodeArtifactBase64(contentBase64: string) {
   const binary = atob(contentBase64);
   const bytes = new Uint8Array(binary.length);
   for (let index = 0; index < binary.length; index += 1) {
@@ -16,9 +16,15 @@ export function decodeArtifactBase64(contentBase64: string): Uint8Array {
 export async function uploadArtifactFile(
   target: ArtifactTarget,
   file: Blob,
-  meta: { name: string; mimeType: string; clientNonce: string; expectedThreadId?: string },
+  meta: {
+    name: string;
+    mimeType: string;
+    clientNonce: string;
+    expectedThreadId?: string;
+    pointSource?: "1";
+  },
   spaceId: string | null,
-): Promise<{ id: string }> {
+): Promise<{ id: string; replayed?: boolean }> {
   const { name, ...rest } = meta;
   const params = new URLSearchParams({ ...target, ...rest });
   return readArtifactResponse(

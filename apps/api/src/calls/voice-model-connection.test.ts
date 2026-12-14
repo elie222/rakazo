@@ -187,7 +187,7 @@ describe("voiceCredentialDetails", () => {
     const rows = [
       { ...linked, secretId: "broken" },
       linked,
-      { provider: "openai", secretId: "hosted" },
+      { provider: "elevenlabs", secretId: "hosted" },
       { ...linked, secretId: "unnamed" },
       { ...linked, secretId: "keyed" },
       { ...linked, secretId: "missing" },
