@@ -2,6 +2,7 @@ import {
   isVoiceProviderId,
   voiceDeploymentConnectionSupported,
   voiceDeploymentModelSupported,
+  voiceSupportsRealtimeAtTranscriptionRate,
   voiceTranscriptionUsageUnit,
 } from "@rakazo/adapters";
 import { z } from "zod";
@@ -44,7 +45,9 @@ export type DeploymentVoice = z.infer<typeof deploymentVoiceSchema>;
 /** True when a deployment voice policy opts into unmetered second-based metering for live calls. */
 export function deploymentSupportsRealtime(deployment: DeploymentVoice): boolean {
   return (
-    deployment.allowUnmeteredUsage === true && deployment.pricing.transcribe.unit === "seconds"
+    deployment.allowUnmeteredUsage === true &&
+    deployment.pricing.transcribe.unit === "seconds" &&
+    voiceSupportsRealtimeAtTranscriptionRate(deployment.provider)
   );
 }
 

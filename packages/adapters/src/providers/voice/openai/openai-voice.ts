@@ -166,6 +166,7 @@ export class OpenAIVoiceProvider implements VoiceProvider {
 }
 
 export const openaiVoice: VoiceProviderDefinition = {
+  realtimeAtTranscriptionRate: true,
   transcriptionUsageUnit: (model) => (model === "whisper-1" ? "seconds" : undefined),
   catalog: {
     name: "OpenAI",

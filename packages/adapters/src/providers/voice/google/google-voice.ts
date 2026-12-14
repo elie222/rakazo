@@ -166,6 +166,7 @@ export class GoogleVoiceProvider implements VoiceProvider {
 }
 
 export const googleVoice: VoiceProviderDefinition = {
+  realtimeAtTranscriptionRate: true,
   catalog: {
     name: "Google Gemini",
     description: "Gemini Live voice, TTS, and transcription. Reuse a Google connection or key.",

@@ -552,6 +552,9 @@ stream bidirectional audio over `/api/voice/live` using that provider's realtime
 with automatic tool handoff back to the bot when actions or lookups are needed. Other voice providers
 and mobile calls use turn-based speech recognition and text-to-speech.
 
+OpenRouter live calls require a personal connection with realtime access. Deployment-funded
+OpenRouter speech stays turn-based because its transcription rate does not price live sessions.
+
 - To supply a shared server-wide default voice provider for users without their own key, see
   [Deployment speech](./deployment-voice.md) (`DEPLOYMENT_VOICE`).
 - To point **Settings → Voice → Self-hosted** at a local Kokoro or Whisper server on loopback, LAN, or
