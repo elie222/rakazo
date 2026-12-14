@@ -19,8 +19,12 @@ export async function uploadArtifactFile(
   meta: { name: string; mimeType: string; clientNonce: string; expectedThreadId?: string },
   spaceId: string | null,
 ): Promise<{ id: string }> {
-  const { name, ...rest } = meta;
-  const params = new URLSearchParams({ ...target, ...rest });
+  const { name, expectedThreadId, ...rest } = meta;
+  const params = new URLSearchParams({
+    ...target,
+    ...rest,
+    ...(expectedThreadId !== undefined ? { expectedThreadId } : {}),
+  });
   return readArtifactResponse(
     await fetch(`/api/artifacts?${params}`, {
       method: "POST",
