@@ -455,6 +455,13 @@ it("holds a group's own sends while a send rerouted to it is out", async () => {
   });
   expect(accepted).toBe(false);
   expect(rpc.threads.send).toHaveBeenCalledTimes(1);
+  activeGroupId.current = undefined;
+  switchChat("bot-2");
+  await act(async () => {
+    accepted = await latest.sendMessage("@Team again", [team], "nonce-5");
+  });
+  expect(accepted).toBe(false);
+  expect(latest.sendError).toBe("That group is still sending. Try again in a moment.");
   // A bare mention only opens the group, so it still goes through.
   activeGroupId.current = undefined;
   switchChat("bot-2");

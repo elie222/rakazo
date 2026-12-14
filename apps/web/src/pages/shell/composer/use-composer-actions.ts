@@ -549,7 +549,10 @@ export function useComposerActions({
       // A send rerouted to a group holds that group too, so a send there cannot overtake it;
       // a bare mention only opens the group.
       const holdsGroup = reroutedToGroup && (plan.shouldSend || plan.shouldRunRoutines);
-      if (holdsGroup && busy(groupTarget!)) return false;
+      if (holdsGroup && busy(groupTarget!)) {
+        setSendError(t`That group is still sending. Try again in a moment.`);
+        return false;
+      }
       const botTarget = reroutedToGroup ? undefined : initialBotTarget;
       // The chat on screen: a bot that has since switched between shared and private chats refuses it.
       const expectedThreadId = shownBotThreadId(
