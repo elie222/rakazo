@@ -335,7 +335,7 @@ async function followDelegation(
       await authorize();
       if (!signal.aborted) session.respond(id, conversationFeedback.waiting);
     }
-    // Only narration shown in chat goes to the voice model. Tool arguments and outputs stay in the run.
+    // Keep detailed activity in chat; voice gets only a generic progress update.
     if (
       event.type === "thread.progress" &&
       event.payload.activity === true &&
@@ -343,7 +343,7 @@ async function followDelegation(
       Date.now() - lastProgress >= 5000
     ) {
       await authorize();
-      if (!signal.aborted) session.respond(id, event.payload.text.slice(0, 500), true);
+      if (!signal.aborted) session.respond(id, conversationFeedback.working, true);
       lastProgress = Date.now();
     }
     if (event.type === "run.cancelled" || event.type === "run.failed") {
