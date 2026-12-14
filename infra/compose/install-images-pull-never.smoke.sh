@@ -349,6 +349,13 @@ printf 'RAKAZO_IMAGE_TAG=v0.7.0\n' >> "$tmp/shell-empty/cwd/.env"
 grep -qF 'rakazo/v0.10.0/infra/compose/docker-compose.images.yml' "$tmp/shell-empty/curl.log" ||
   fail "an empty shell value should win over .env and mean latest, as in Compose: $(cat "$tmp/shell-empty/curl.log")"
 
+setup_work "$tmp/slash-mirror"
+if (export RAKAZO_DOWNLOAD_BASE=/; run_install "$tmp/slash-mirror" >"$tmp/slash-mirror/out" 2>&1); then
+  fail "a mirror that trims to nothing should be rejected"
+fi
+grep -qF 'must use https' "$tmp/slash-mirror/out" || fail "a bare / mirror should be rejected: $(cat "$tmp/slash-mirror/out")"
+[[ ! -s "$tmp/slash-mirror/curl.log" ]] || fail "a rejected mirror must not download: $(cat "$tmp/slash-mirror/curl.log")"
+
 setup_work "$tmp/mirror"
 printf 'RAKAZO_IMAGE_TAG=v0.7.0\n' >> "$tmp/mirror/cwd/.env"
 (export RAKAZO_DOWNLOAD_BASE=https://mirror.example/compose; run_install "$tmp/mirror" >/dev/null 2>&1) || fail "mirror install failed"

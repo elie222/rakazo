@@ -15,10 +15,12 @@ while [[ "$download_base" == */ ]]; do
   download_base="${download_base%/}"
 done
 case "$download_base" in
-  "" | https://*) ;;
+  https://*) ;;
   *)
-    echo "Rakazo setup failed: RAKAZO_DOWNLOAD_BASE must use https." >&2
-    exit 1
+    if [[ -n "${RAKAZO_DOWNLOAD_BASE:-}" ]]; then
+      echo "Rakazo setup failed: RAKAZO_DOWNLOAD_BASE must use https." >&2
+      exit 1
+    fi
     ;;
 esac
 
