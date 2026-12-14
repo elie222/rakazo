@@ -97,7 +97,14 @@ function OwnerPages({
   );
   const actions = pageMutationOptions(queries, queryClient);
   const pin = useMutation(actions.pin);
-  const chatUpdates = useMutation(actions.setChatUpdates);
+  // On the mutation, not the call, so the toast still shows after the list is left.
+  const chatUpdates = useMutation({
+    ...actions.setChatUpdates,
+    onError: (error: unknown, input: { pageId: string; chatUpdates: boolean }) => {
+      actions.setChatUpdates.onError(error, input);
+      toast.error(errorText(error, t`Could not change this page's chat updates. Try again.`));
+    },
+  });
   const remove = useMutation(actions.remove);
   const rename = useMutation(actions.rename);
   const [deleting, setDeleting] = useState<PageSummary | null>(null);
@@ -237,15 +244,7 @@ function OwnerPages({
             <DropdownMenuItem
               disabled={chatUpdates.isPending}
               onClick={() =>
-                chatUpdates.mutate(
-                  { pageId: page.id, chatUpdates: !page.chatUpdates },
-                  {
-                    onError: (error) =>
-                      toast.error(
-                        errorText(error, t`Could not change this page's chat updates. Try again.`),
-                      ),
-                  },
-                )
+                chatUpdates.mutate({ pageId: page.id, chatUpdates: !page.chatUpdates })
               }
             >
               {page.chatUpdates ? (
