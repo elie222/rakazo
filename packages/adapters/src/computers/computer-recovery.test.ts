@@ -131,7 +131,7 @@ function objectHome(root: string, revision: string | null = null) {
     versions: async () => undefined,
     restore: async () => undefined,
     revisions: async () => new Map(),
-    kinds: async () => new Map(),
+    cacheState: async () => ({ kind: "desktop", state: "stopped", stored: true }),
   };
   const host = (dir: string) => new ObjectAgentHomeStore(path.join(root, dir), storage, records);
   return Object.assign(host("object-homes"), { otherHost: () => host("other-host") });

@@ -383,6 +383,7 @@ export { createObjectStorage } from "./storage/create-object-storage.js";
 export * from "./storage/home.js";
 export * from "./storage/home-object-store.js";
 export { RemoteDiskAgentHomeStore } from "./storage/home-remote-disk.js";
+export * from "./storage/home-sweep.js";
 export { ObjectStorageUnavailableError } from "./storage/object-storage-common.js";
 export * from "./storage/storage-migration.js";
 export { workspaceSaveLimits } from "./storage/workspace-save-policy.js";

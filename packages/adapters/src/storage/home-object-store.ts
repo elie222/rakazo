@@ -49,9 +49,6 @@ import {
 import { workspaceSaveLimits } from "./workspace-save-policy.js";
 
 const HOMES_PREFIX = "homes/";
-const SWEEP_INTERVAL_MS = 60 * 60_000;
-/** Leftover staging and idle cached copies are cleared this often. */
-export const HOME_CACHE_SWEEP_INTERVAL_MS = 10 * 60_000;
 /** A remote computer's cached copy nothing has read for this long is removed. */
 const IDLE_CACHE_MS = 60 * 60_000;
 /** An export in progress marks its copy as used this often. */
@@ -101,8 +98,9 @@ export interface AgentHomeRecords {
   restore(homeKey: string, storageId: string, revision: string): Promise<void>;
   /** The current and kept revisions of each storage id that still belongs to a home. */
   revisions(storageIds: readonly string[]): Promise<Map<string, Set<string>>>;
-  /** The computer kind of each home that still has a computer. */
-  kinds(homeKeys: readonly string[]): Promise<Map<string, string>>;
+  cacheState(
+    homeKey: string,
+  ): Promise<{ kind: string; state: string; stored: boolean } | undefined>;
 }
 
 class StaleHomeCacheError extends Error {
@@ -206,7 +204,10 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
    */
   private startReading(botId: string) {
     this.readers.set(botId, (this.readers.get(botId) ?? 0) + 1);
-    const timer = setInterval(() => void this.touchRevision(botId), READER_HEARTBEAT_MS);
+    const timer = setInterval(
+      () => void bestEffort("refresh active home read", this.touchRevision(botId)),
+      READER_HEARTBEAT_MS,
+    );
     timer.unref();
     return () => {
       clearInterval(timer);
@@ -255,7 +256,7 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
       // stored keeps its only copy.
       if (stored && (await this.localRevision(botId)) === before) await this.remove(botId);
       // The computer was deleted meanwhile, and its stored home with it.
-      if (!(await this.records.kinds([botId])).has(botId)) return;
+      if (!(await this.records.cacheState(botId))) return;
       throw error;
     });
     return true;
@@ -295,40 +296,48 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
    * home), so it goes too, as hydrate does on read. A home never stored keeps its only copy.
    * Never call it for a Docker computer, which works directly in the copy.
    */
-  async evictCache(botId: string, { idleBefore }: { idleBefore?: number } = {}): Promise<boolean> {
-    return this.withBotWrite(botId, async () => {
-      if (this.readers.has(botId)) return false;
-      if (idleBefore !== undefined) {
-        // Checked under the lock: a read that started since the sweep looked keeps the copy.
-        const used = await this.revisionUsedAt(botId);
-        if (used === undefined || used > idleBefore) return false;
-      }
-      const stored = await this.records.load(botId);
-      if (
-        !stored?.revision &&
-        !((await this.isDownloaded(botId)) && !(await this.isLiveCache(botId)))
-      )
-        return false;
-      await this.removeCopy(botId);
-      return true;
-    });
+  async evictCache(
+    botId: string,
+    { idleBefore, signal }: { idleBefore?: number; signal?: AbortSignal } = {},
+  ): Promise<boolean> {
+    const idle = async () => {
+      if (signal?.aborted || this.readers.has(botId)) return false;
+      if (idleBefore === undefined) return true;
+      const used = await this.revisionUsedAt(botId);
+      return used !== undefined && used <= idleBefore;
+    };
+    if (!(await idle())) return false;
+    return this.withBotWrite(botId, () =>
+      this.detachIdleCache(botId, async () => {
+        if (signal?.aborted) return false;
+        const current = await this.records.cacheState(botId);
+        // A boot may mount this directory before it publishes the new provider kind.
+        if (
+          current &&
+          (current.state === "booting" ||
+            sandboxKindCapabilities(current.kind).serverHomeMount === "always")
+        )
+          return false;
+        if (!current?.stored && !(await this.isDownloaded(botId))) return false;
+        return idle();
+      }),
+    );
   }
 
   /** Leave several reader heartbeats even when disk space is low. */
   async evictIdleCaches(
     now = Date.now(),
-    space?: Pick<StatsFs, "bavail" | "blocks">,
+    { space, signal }: { space?: Pick<StatsFs, "bavail" | "blocks">; signal?: AbortSignal } = {},
   ): Promise<number> {
     const homes = await this.localHomes();
     if (!homes.length) return 0;
-    const disk = space ?? (await statfs(this.root));
-    const idleMs = disk.bavail < disk.blocks / 4 ? 3 * READER_HEARTBEAT_MS : IDLE_CACHE_MS;
-    const kinds = await this.records.kinds(homes);
+    const disk =
+      space ?? (await bestEffort("check free space for home cache cleanup", statfs(this.root)));
+    const idleMs = disk && disk.bavail < disk.blocks / 4 ? 3 * READER_HEARTBEAT_MS : IDLE_CACHE_MS;
     let evicted = 0;
     for (const botId of homes) {
-      const kind = kinds.get(botId);
-      if (!kind || sandboxKindCapabilities(kind).serverHomeMount === "always") continue;
-      if (await this.evictCache(botId, { idleBefore: now - idleMs })) evicted += 1;
+      if (signal?.aborted) break;
+      if (await this.evictCache(botId, { idleBefore: now - idleMs, signal })) evicted += 1;
     }
     return evicted;
   }
@@ -341,6 +350,7 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
    */
   async hydrate(botId: string, { keepLiveCache = false } = {}): Promise<void> {
     await this.withBotWrite(botId, async () => {
+      await this.beginCacheRead(botId);
       // A running computer's mounted copy can be newer than any save, so it is never replaced.
       // A folder whose revision was forgotten is not that copy, even once something recreates it.
       if (keepLiveCache && (await this.localRevision(botId)) && (await this.hasCache(botId)))
@@ -354,7 +364,6 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
       if (local === stored.revision && (await this.hasCache(botId))) {
         // Copies downloaded before downloads were recorded are recognized by matching the revision.
         if (!fromStorage) await this.markDownloaded(botId);
-        await this.touchRevision(botId);
         return;
       }
       const revision = stored.revision;
@@ -423,7 +432,7 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
   }
 
   private async isLiveCache(botId: string) {
-    const kind = (await this.records.kinds([botId])).get(botId);
+    const kind = (await this.records.cacheState(botId))?.kind;
     return kind === undefined || sandboxKindCapabilities(kind).serverHomeMount === "always";
   }
 
@@ -788,18 +797,26 @@ export class PrismaAgentHomeRecords implements AgentHomeRecords {
     return restoreHomeVersion(this.prisma, homeKey, storageId, revision);
   }
 
-  async kinds(homeKeys: readonly string[]) {
-    const kinds = new Map<string, string>();
-    for (let start = 0; start < homeKeys.length; start += 1000) {
-      const rows = await runAsSystem("find which cached agent homes this host may remove", () =>
-        this.prisma.computer.findMany({
-          where: { homeKey: { in: homeKeys.slice(start, start + 1000) } },
-          select: { homeKey: true, kind: true },
-        }),
-      );
-      for (const row of rows) kinds.set(row.homeKey, row.kind);
-    }
-    return kinds;
+  async cacheState(homeKey: string) {
+    const row = await runAsSystem("check whether a cached home can be removed", () =>
+      this.prisma.computer.findUnique({
+        where: { homeKey },
+        select: {
+          kind: true,
+          state: true,
+          homeStorageId: true,
+          homeStorageKey: true,
+          homeStorageRevision: true,
+        },
+      }),
+    );
+    return row
+      ? {
+          kind: row.kind,
+          state: row.state,
+          stored: Boolean(row.homeStorageId && row.homeStorageKey && row.homeStorageRevision),
+        }
+      : undefined;
   }
 
   async revisions(storageIds: readonly string[]) {
@@ -911,61 +928,6 @@ export function unwrapObjectAgentHomeStore(home: AgentHomeStore): ObjectAgentHom
     return home.migrationSource;
   }
   return undefined;
-}
-
-/** Each host has its own downloads. Only the worker sweeps shared storage. */
-export async function sweepHomeCache(home: LocalAgentHomeStore, now = Date.now()) {
-  const staging = await home.removeStaleStaging(now);
-  const cached = (await unwrapObjectAgentHomeStore(home)?.evictIdleCaches(now)) ?? 0;
-  if (staging || cached)
-    getLogger().info("home.cache.swept", {
-      "home.staging.removed": staging,
-      "home.cache.evicted": cached,
-    });
-}
-
-/**
- * Home cleanup for the worker's reconciler: staging left by killed processes and idle cached
- * copies every ten minutes, and unowned objects or remote disks hourly.
- */
-export function homeStorageSweeper(home: AgentHomeStore): (() => Promise<void>) | undefined {
-  if (!(home instanceof LocalAgentHomeStore)) return undefined;
-  const objectStore = unwrapObjectAgentHomeStore(home);
-  let lastCache: number | undefined;
-  let lastDisks: number | undefined;
-  let lastObjects: number | undefined;
-  return async () => {
-    const now = Date.now();
-    if (lastCache === undefined || now - lastCache >= HOME_CACHE_SWEEP_INTERVAL_MS) {
-      lastCache = now;
-      await sweepHomeCache(home, now);
-    }
-    let firstError: unknown;
-    if (
-      home instanceof RemoteDiskAgentHomeStore &&
-      (lastDisks === undefined || now - lastDisks >= SWEEP_INTERVAL_MS)
-    ) {
-      try {
-        const removedDisks = await home.sweep(now);
-        lastDisks = now;
-        if (removedDisks)
-          getLogger().info("home.storage.swept", { "home.disks.removed": removedDisks });
-      } catch (error) {
-        firstError = error;
-      }
-    }
-    if (objectStore && (lastObjects === undefined || now - lastObjects >= SWEEP_INTERVAL_MS)) {
-      try {
-        const removedObjects = await objectStore.sweep(now);
-        lastObjects = now;
-        if (removedObjects)
-          getLogger().info("home.storage.swept", { "home.objects.removed": removedObjects });
-      } catch (error) {
-        firstError ??= error;
-      }
-    }
-    if (firstError !== undefined) throw firstError;
-  };
 }
 
 function objectKey(storageId: string, revision: string) {

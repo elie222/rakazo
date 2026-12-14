@@ -11,6 +11,7 @@ import {
   realpath,
   rename,
   rm,
+  rmdir,
   stat,
   unlink,
   utimes,
@@ -28,6 +29,7 @@ import type {
   WorkspaceExportLimits,
 } from "@rakazo/adapter-kit";
 import { SandboxFileTooLargeError } from "@rakazo/adapter-kit";
+import { pollUntil } from "@rakazo/core";
 import { fileHandlePath } from "./file-handle-path.js";
 import {
   isTaggedCacheDirectory,
@@ -138,7 +140,7 @@ export class LocalAgentHomeStore implements AgentHomeStore {
    * has touched them for a while (another process may still be using them), and in the
    * system temp directory, which older releases used, once they also predate this process.
    */
-  async removeStaleStaging(now = Date.now()): Promise<number> {
+  async removeStaleStaging(now = Date.now(), signal?: AbortSignal): Promise<number> {
     const stale = now - STALE_STAGING_MS;
     const [staged, homes, temporary] = await Promise.all([
       staleEntries(path.join(this.root, "staging"), isStagingName, stale),
@@ -150,8 +152,13 @@ export class LocalAgentHomeStore implements AgentHomeStore {
       staleEntries(tmpdir(), isStagingName, Math.min(stale, performance.timeOrigin)),
     ]);
     const doomed = [...staged, ...homes, ...temporary];
-    await Promise.all(doomed.map((entry) => rm(entry, { recursive: true, force: true })));
-    return doomed.length;
+    let removed = 0;
+    for (const entry of doomed) {
+      if (signal?.aborted) break;
+      await rm(entry, { recursive: true, force: true });
+      removed++;
+    }
+    return removed;
   }
 
   async revise(botId: string): Promise<string> {
@@ -291,6 +298,56 @@ export class LocalAgentHomeStore implements AgentHomeStore {
     // The previous copy first, or a read in between would restore it as the home.
     await removeTree(`${dir}.previous`);
     await removeTree(dir);
+    await this.clearCacheMarkers(botId);
+  }
+
+  // A crashed eviction leaves a staging directory for the next sweep.
+  private evictionMarker(botId: string) {
+    return path.join(path.dirname(this.botDir(botId)), `.${botId}.staging-eviction`);
+  }
+
+  /** Publish use before checking the marker. A late reader hydrates after the rename. */
+  protected async beginCacheRead(botId: string) {
+    const marker = this.evictionMarker(botId);
+    await pollUntil(
+      async () => {
+        await this.touchRevision(botId);
+        try {
+          await stat(marker);
+          return false;
+        } catch (error) {
+          if (isMissing(error)) return true;
+          throw error;
+        }
+      },
+      { intervalMs: 50, timeoutMs: 5000, waitingFor: "home cache eviction" },
+    );
+  }
+
+  /** Only the eligibility check and rename exclude new readers, never the tree removal. */
+  protected async detachIdleCache(botId: string, eligible: () => Promise<boolean>) {
+    const marker = this.evictionMarker(botId);
+    try {
+      await mkdir(marker);
+    } catch (error) {
+      if (isMissing(error) || (error as NodeJS.ErrnoException).code === "EEXIST") return false;
+      throw error;
+    }
+    const home = this.botDir(botId);
+    const detached = `${marker}-${randomUUID()}`;
+    try {
+      // Leave an interrupted swap for recoverInterruptedCommit.
+      if ((await pathExists(`${home}.previous`)) || !(await eligible())) return false;
+      await rename(home, detached);
+      await this.clearCacheMarkers(botId);
+    } finally {
+      await rmdir(marker);
+    }
+    await removeTree(detached);
+    return true;
+  }
+
+  private async clearCacheMarkers(botId: string) {
     await rm(this.revisionFile(botId), { force: true });
     await rm(this.downloadedFile(botId), { force: true });
   }
@@ -313,7 +370,9 @@ export class LocalAgentHomeStore implements AgentHomeStore {
 
   protected async touchRevision(botId: string) {
     const now = new Date();
-    await utimes(this.revisionFile(botId), now, now).catch(() => undefined);
+    await utimes(this.revisionFile(botId), now, now).catch((error: unknown) => {
+      if (!isMissing(error)) throw error;
+    });
   }
 
   /** When the local copy was last saved, downloaded or used, if it has a revision. */

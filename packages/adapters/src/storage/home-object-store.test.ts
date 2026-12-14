@@ -25,8 +25,8 @@ import {
   HomeSaveConflictError,
   ObjectAgentHomeStore,
   PrismaAgentHomeRecords,
-  sweepHomeCache,
 } from "./home-object-store.js";
+import { sweepHomeCache } from "./home-sweep.js";
 import { HomeRestoreRunningError, HomeVersionNotFoundError } from "./home-versions.js";
 import { MemoryObjectStorage } from "./object-storage.test-support.js";
 
@@ -418,7 +418,7 @@ describe("ObjectAgentHomeStore", () => {
       versions: (homeKey) => records.versions(homeKey),
       restore: (...args) => records.restore(...args),
       revisions: (ids) => records.revisions(ids),
-      kinds: (keys) => records.kinds(keys),
+      cacheState: (key) => records.cacheState(key),
       create: async (homeKey) => {
         await interleave?.();
         return records.create(homeKey);
@@ -609,7 +609,7 @@ describe("ObjectAgentHomeStore", () => {
       load: (homeKey) => records.load(homeKey),
       create: (homeKey) => records.create(homeKey),
       revisions: (ids) => records.revisions(ids),
-      kinds: (keys) => records.kinds(keys),
+      cacheState: (key) => records.cacheState(key),
       prune: (...args) => records.prune(...args),
       versions: (homeKey) => records.versions(homeKey),
       restore: (...args) => records.restore(...args),
@@ -1464,6 +1464,74 @@ describe("the local cache of object-backed homes", () => {
     expect(await store.readFile("remote-idle", "a.txt", context)).toBe("remote-idle");
   });
 
+  it("keeps an export that another process started during the idle check", async () => {
+    const { root, store, records, storage } = await setup();
+    await store.commit("bot-1", await staged({ "a.txt": "a", "b.txt": "b" }), context);
+    await store.hydrate("bot-1");
+    const old = new Date(0);
+    await utimes(path.join(root, "home-revisions", "bot-1.txt"), old, old);
+    const reading = store.exportHome("bot-1", context);
+    class Sweeper extends ObjectAgentHomeStore {
+      override async revisionUsedAt(key: string) {
+        const used = await super.revisionUsedAt(key);
+        if (used === 0) await reading.next();
+        return used;
+      }
+    }
+    const other = new Sweeper(root, storage, records);
+    expect(await other.evictIdleCaches()).toBe(0);
+    expect((await reading.next()).done).toBe(false);
+    await reading.return(undefined);
+  });
+
+  it("stops before detaching a home when shutdown interrupts the eligibility check", async () => {
+    const { root, store, records, storage } = await setup();
+    await store.commit("bot-1", await staged({ "a.txt": "saved" }), context);
+    await store.hydrate("bot-1");
+    const stop = new AbortController();
+    class Sweeper extends ObjectAgentHomeStore {
+      override async detachIdleCache(key: string, eligible: () => Promise<boolean>) {
+        stop.abort();
+        return super.detachIdleCache(key, eligible);
+      }
+    }
+    const other = new Sweeper(root, storage, records);
+    await other.evictIdleCaches(Date.now() + 2 * 60 * 60_000, { signal: stop.signal });
+    expect(stop.signal.aborted).toBe(true);
+    expect(await readFile(path.join(store.pathFor("bot-1"), "a.txt"), "utf8")).toBe("saved");
+  });
+
+  it("rechecks a boot and a switch to Docker before dropping an idle copy", async () => {
+    const { root, rows, store, records, storage } = await setup();
+    await store.commit("bot-1", await staged({ "a.txt": "a" }), context);
+    await store.hydrate("bot-1");
+    const old = new Date(0);
+    await utimes(path.join(root, "home-revisions", "bot-1.txt"), old, old);
+    rows[0]!.state = "booting";
+    expect(await store.evictIdleCaches()).toBe(0);
+    rows[0]!.state = "running";
+    class Sweeper extends ObjectAgentHomeStore {
+      override async revisionUsedAt(key: string) {
+        const used = await super.revisionUsedAt(key);
+        rows[0]!.kind = "docker";
+        return used;
+      }
+    }
+    expect(await new Sweeper(root, storage, records).evictIdleCaches()).toBe(0);
+    expect(await readFile(path.join(store.pathFor("bot-1"), "a.txt"), "utf8")).toBe("a");
+  });
+
+  it("removes only proven downloads when another host deleted the computers", async () => {
+    const { root, rows, store } = await setup(["downloaded", "local"]);
+    await store.commit("downloaded", await staged({ "a.txt": "a" }), context);
+    await store.hydrate("downloaded");
+    await new LocalAgentHomeStore(root).commit("local", await staged({ "a.txt": "only" }), context);
+    rows.length = 0;
+    const later = Date.now() + 2 * 60 * 60_000;
+    expect(await store.evictIdleCaches(later)).toBe(1);
+    expect(await entries(path.join(root, "homes"))).toEqual(["local"]);
+  });
+
   it("shortens cache retention under disk pressure without evicting recent reads", async () => {
     const { root, store } = await setup(["warm", "recent"]);
     for (const key of ["warm", "recent"]) {
@@ -1473,8 +1541,8 @@ describe("the local cache of object-backed homes", () => {
     const now = Date.now();
     const warm = new Date(now - 30 * 60_000);
     await utimes(path.join(root, "home-revisions", "warm.txt"), warm, warm);
-    expect(await store.evictIdleCaches(now, { blocks: 100, bavail: 50 })).toBe(0);
-    expect(await store.evictIdleCaches(now, { blocks: 100, bavail: 10 })).toBe(1);
+    expect(await store.evictIdleCaches(now, { space: { blocks: 100, bavail: 50 } })).toBe(0);
+    expect(await store.evictIdleCaches(now, { space: { blocks: 100, bavail: 10 } })).toBe(1);
     expect(await entries(path.join(root, "homes"))).toEqual(["recent"]);
   });
 
