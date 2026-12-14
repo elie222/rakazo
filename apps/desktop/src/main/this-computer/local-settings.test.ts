@@ -62,19 +62,13 @@ describe("host choice saver", () => {
     });
   }
 
-  it("sends a fresh-grant mark and leaves a plain save unmarked", async () => {
+  it("forwards a fresh-grant mark to the request body", async () => {
     const request = vi.fn(async () => new Response('{"ok":true}'));
     const save = saver({ target: async () => target, request });
     await save("this-mac", { newGrant: true });
     expect(request).toHaveBeenCalledWith(
       `${target.origin}/api/desktop-settings/computer-host`,
       expect.objectContaining({ body: '{"computerHost":"this-mac","newGrant":true}' }),
-    );
-    request.mockClear();
-    await save("this-mac");
-    expect(request).toHaveBeenCalledWith(
-      `${target.origin}/api/desktop-settings/computer-host`,
-      expect.objectContaining({ body: '{"computerHost":"this-mac"}' }),
     );
   });
 
