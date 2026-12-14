@@ -192,7 +192,7 @@ describe("this computer's screen on the desktop app's own server", () => {
       }) as UserDeviceGateway["request"],
     });
     const older = gateway(paired(olderThanHost));
-    expect(await older.pairedSince("user")).toEqual(olderThanHost);
+    expect(await older.pairedSince("user")).toEqual(grantedAt);
     expect((await older.connected("user"))?.deviceId).toBe("laptop");
     expect(
       await collect(
@@ -204,8 +204,24 @@ describe("this computer's screen on the desktop app's own server", () => {
         ),
       ),
     ).toEqual(["from laptop"]);
-    // A paired computer's own time wins whether it is older or newer than this host's epoch.
+    // The later consent time wins. An older paired computer does not outrank this host's epoch.
     expect(await gateway(paired(newerThanHost)).pairedSince("user")).toEqual(newerThanHost);
+    expect(await gateway(paired(null)).pairedSince("user")).toEqual(grantedAt);
+  });
+
+  it("host-regrant-beats-older-paired-computer", async () => {
+    const paired = (since: Date | null): UserDeviceGateway => ({
+      list: async () => [],
+      connected: async () => null,
+      pairedSince: async () => since,
+      request: () => (async function* () {})(),
+    });
+    expect(await gateway(paired(new Date("2026-10-01T00:00:00Z"))).pairedSince("user")).toEqual(
+      grantedAt,
+    );
+    expect(await gateway(paired(new Date("2026-12-15T00:00:00Z"))).pairedSince("user")).toEqual(
+      new Date("2026-12-15T00:00:00Z"),
+    );
     expect(await gateway(paired(null)).pairedSince("user")).toEqual(grantedAt);
   });
 

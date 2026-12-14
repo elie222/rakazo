@@ -10,6 +10,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { RunContext } from "../../runs/assembly/run-context.js";
 import { userComputerGate } from "../../runs/tools/run-tools-user-computer.js";
 import { withHostComputerScreen } from "./host-computer-device.js";
+import type { UserDeviceGateway } from "./user-device-protocol.js";
 
 const databaseUrl = process.env.VERIFY_DATABASE === "1" ? process.env.DATABASE_URL : undefined;
 const token = "ab".repeat(32);
@@ -149,8 +150,17 @@ describe.skipIf(!databaseUrl)("host computer allow in this space", () => {
     );
   }
 
-  function gate() {
-    const devices = withHostComputerScreen(undefined, {
+  function pairedComputer(since: Date): UserDeviceGateway {
+    return {
+      connected: async () => null,
+      list: async () => [],
+      pairedSince: async () => since,
+      request: () => (async function* () {})(),
+    };
+  }
+
+  function gate(paired?: UserDeviceGateway) {
+    const devices = withHostComputerScreen(paired, {
       prisma,
       sandboxKind: "docker",
       url: "http://127.0.0.1:9",
@@ -302,5 +312,38 @@ describe.skipIf(!databaseUrl)("host computer allow in this space", () => {
       }),
     );
     expect(await gate()).toBe("allow");
+  });
+
+  it("host-regrant-asks-again-with-older-paired-computer", async () => {
+    const { approvedAt } = await allowNotepad();
+    await pause();
+    await runAsSystem("locally authorized computer host choice", () =>
+      saveComputerHostChoice(prisma, { computerHost: "this-mac", newGrant: true }),
+    );
+    const turnedOn = await readHost();
+    if (!turnedOn.computerHostEnabledAt) {
+      throw new Error("fresh grant did not record when it turned on");
+    }
+    expect(turnedOn.computerHostEnabledAt.getTime()).toBeGreaterThan(approvedAt.getTime());
+    const olderThanGrant = new Date(approvedAt.getTime() - 60_000);
+    const paired = pairedComputer(olderThanGrant);
+    expect(await gate(paired)).toBe("ask");
+    const approvedAfter = new Date(
+      Math.max(turnedOn.computerHostEnabledAt.getTime(), turnedOn.updatedAt.getTime()),
+    );
+    await runAsSystem("record an allow after the fresh grant", () =>
+      prisma.externalEffect.create({
+        data: {
+          spaceId: run.spaceId,
+          runId: run.id,
+          kind: "user_computer_observe",
+          idempotencyKey: randomUUID(),
+          status: "completed",
+          request: { app: "Notepad" },
+          createdAt: approvedAfter,
+        },
+      }),
+    );
+    expect(await gate(paired)).toBe("allow");
   });
 });

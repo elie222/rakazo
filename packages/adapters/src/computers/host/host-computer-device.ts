@@ -89,7 +89,12 @@ export function withHostComputerScreen(
         : paired;
     },
     async pairedSince(userId) {
-      return (await devices?.pairedSince(userId)) ?? enabledSince();
+      // Approvals are not keyed by device, so a fresh grant on this computer also
+      // re-asks for ones recorded while a paired computer was the cutoff.
+      const paired = (await devices?.pairedSince(userId)) ?? null;
+      const hostSince = await enabledSince();
+      if (!paired || !hostSince) return paired ?? hostSince;
+      return paired.getTime() > hostSince.getTime() ? paired : hostSince;
     },
     async *request<T>(
       userId: string,
