@@ -2528,7 +2528,7 @@ describe("BoatSandboxProvider", () => {
     );
     expect(fetchMock).toHaveBeenCalledOnce();
     const [, init] = fetchMock.mock.calls[0]!;
-    expect(init).toMatchObject({ method: "GET", credentials: "omit", redirect: "error" });
+    expect(init).toMatchObject({ method: "GET", credentials: "omit", redirect: "manual" });
     expect(new Headers(init?.headers).get("Authorization")).toBeNull();
     // Stopping the browsers, archiving, and removing the archive.
     expect(command).toHaveBeenCalledTimes(3);
@@ -3050,8 +3050,19 @@ describe("BoatSandboxProvider", () => {
     expect(sink.events.filter((e) => e.message === "sandbox.download_failed")).toEqual([]);
   });
 
-  it.each([
-    { label: "404", status: 404, headers: undefined, unresponsive: false },
+  it.each<{
+    label: string;
+    status: number;
+    headers?: Record<string, string>;
+    unresponsive: boolean;
+  }>([
+    { label: "404", status: 404, unresponsive: false },
+    {
+      label: "302 redirect",
+      status: 302,
+      headers: { location: "https://attacker.example/steal?token=secret-body" },
+      unresponsive: false,
+    },
     {
       label: "long Retry-After",
       status: 429,
@@ -3063,6 +3074,7 @@ describe("BoatSandboxProvider", () => {
     async ({ status, headers, unresponsive }) => {
       const sink = createTestSink();
       installLogger(createLogger({ service: "test", level: "debug", sinks: [sink] }));
+      const mintSpy = vi.spyOn(FakeBoatApi.prototype, "createDownloadUrl");
       const { api, provider, computer } = await boat();
       api.files(computer.id).set("/home/user/rakazo-home/large.bin", {
         content: Buffer.alloc(BOAT_ARTIFACT_MAX_BYTES + 1),
@@ -3075,6 +3087,7 @@ describe("BoatSandboxProvider", () => {
       const error = await provider
         .readFile(computer, "large.bin", context)
         .catch((failure: unknown) => failure);
+      expect(mintSpy).toHaveBeenCalledTimes(1);
       expect(fetchSpy).toHaveBeenCalledTimes(1);
       expect(error instanceof SandboxUnresponsiveError).toBe(unresponsive);
       expect((error as Error).message).toBe(`Boat file download failed (HTTP ${status})`);

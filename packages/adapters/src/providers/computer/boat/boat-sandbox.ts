@@ -1505,7 +1505,9 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
             response = await fetch(url, {
               method: "GET",
               credentials: "omit",
-              redirect: "error",
+              // Never follow redirects, but surface 3xx as a non-retryable HTTP response rather
+              // than a fetch rejection that looks like a retryable transport error.
+              redirect: "manual",
               signal: downloadSignal,
             });
           } catch (error) {
