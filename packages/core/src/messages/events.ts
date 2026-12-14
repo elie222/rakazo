@@ -730,13 +730,21 @@ function protectedMatcher(values: string[], numeric = coordinateValues(values)):
     )) {
       if (numeric.has(Number(match[1]))) spans.push([match.index, match.index + match[0].length]);
     }
+    // Keep comma decimals separate so the comma between two coordinates
+    // cannot consume the next value in a dot-decimal pair.
+    for (const match of text.matchAll(
+      /(?<![\w.-])(?:[NSEW])?([+-]?\d+,\d+(?:e[+-]?\d+)?)(?:[NSEW])?(?!\w)/gi,
+    )) {
+      if (numeric.has(Number(match[1]!.replace(",", "."))))
+        spans.push([match.index, match.index + match[0].length]);
+    }
     // A shared fix is rounded to thousandths of a degree. Map minutes and
     // seconds back to that precision before checking the same protected values.
     for (const match of text.matchAll(
-      /(?<!\d)[+-]?(\d{1,3})\s*°\s*(\d{1,2}(?:\.\d+)?)\s*['′’](?:\s*(\d{1,2}(?:\.\d+)?)\s*(?:"|″|”|''))?/g,
+      /(?<!\d)[+-]?(\d{1,3})\s*°\s*(\d{1,2}(?:[.,]\d+)?)\s*['′’](?:\s*(\d{1,2}(?:[.,]\d+)?)\s*(?:"|″|”|''))?/g,
     )) {
-      const minutes = Number(match[2]);
-      const seconds = Number(match[3] ?? 0);
+      const minutes = Number(match[2]!.replace(",", "."));
+      const seconds = Number(match[3]?.replace(",", ".") ?? 0);
       if (minutes >= 60 || seconds >= 60) continue;
       const degrees = Number((Number(match[1]) + minutes / 60 + seconds / 3600).toFixed(3));
       if (numeric.has(degrees) || numeric.has(-degrees))

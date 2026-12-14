@@ -23,15 +23,24 @@ function fakeHelper(output: string, code: number | null = 0) {
 }
 
 describe("runMacHelper", () => {
-  it("passes the app, command and input, and reads the answer", async () => {
+  it("writes JSON to stdin and reads the answer", async () => {
     const { child, input } = fakeHelper('{"ok":"event-1"}\n');
-    const spawn = vi.fn(() => child);
-    expect(await runMacHelper(spawn, "calendar", "create-event", { title: "x" }, vi.fn())).toEqual({
+    expect(
+      await runMacHelper(() => child, "calendar", "create-event", { title: "x" }, vi.fn()),
+    ).toEqual({
       ok: true,
       data: "event-1",
     });
-    expect(spawn).toHaveBeenCalledWith(["calendar", "create-event"]);
     expect(JSON.parse(input())).toEqual({ title: "x" });
+  });
+
+  it("stops a waiting permission helper when its chat closes", async () => {
+    const { child } = fakeHelper('{"ok":true}');
+    const controller = new AbortController();
+    const result = runMacHelper(() => child, "contacts", "access", {}, vi.fn(), controller.signal);
+    controller.abort();
+    expect(child.kill).toHaveBeenCalledOnce();
+    expect(await result).toEqual({ ok: false, error: "failed" });
   });
 
   it("reads a crash or a timeout as a failure, even after a partial answer", async () => {

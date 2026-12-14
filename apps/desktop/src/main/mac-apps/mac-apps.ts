@@ -27,6 +27,7 @@ type MacAppPrompt = { title: string; detail: string; action: string };
 
 /** What a handler may use. Both reach only the app and window the request came for. */
 export interface MacAppContext {
+  signal?: AbortSignal;
   /** Runs one of this app's commands in the helper. */
   helper: (command: string, input?: unknown) => Promise<MacHelperAnswer>;
   /** The native confirmation over the app window: true only when the person picks `action`. */
@@ -81,10 +82,15 @@ export function createMacApps(deps: {
   verifyClaim: (
     page: IpcCaller,
     request: unknown,
-    ticket: string,
+    ticket: string | undefined,
     signal: AbortSignal,
   ) => Promise<boolean>;
-  helper: (kind: string, command: string, input: unknown) => Promise<MacHelperAnswer>;
+  helper: (
+    kind: string,
+    command: string,
+    input: unknown,
+    signal?: AbortSignal,
+  ) => Promise<MacHelperAnswer>;
   confirm: (
     sender: WebContents,
     prompt: MacAppPrompt,
@@ -136,11 +142,21 @@ export function createMacApps(deps: {
         if (pending.has(id)) return UNAVAILABLE;
         pending.set(id, { page: event, controller });
       }
-      let prepared: MacAppPrepared;
+      let prepared: MacAppPrepared | undefined;
       let unavailable = false;
       try {
+        // Even looking up a title for consent can reveal whether a private item exists.
+        if (
+          !(await deps.verifyClaim(event, request, undefined, signal)) ||
+          signal.aborted ||
+          !deps.stillFromApp(event)
+        )
+          return UNAVAILABLE;
         prepared = await deps.handlers[kind]!.prepare(operation, {
-          helper: (command, input) => deps.helper(kind, command, input),
+          signal,
+          // Once started, let a confirmed write finish and report its outcome.
+          helper: (command, input) =>
+            deps.helper(kind, command, input, prepared ? undefined : signal),
           confirm: async (prompt) => {
             const pages = reviewPages(prompt.detail);
             for (const [index, detail] of pages.entries()) {
@@ -170,7 +186,7 @@ export function createMacApps(deps: {
         });
         if (unavailable) return UNAVAILABLE;
       } catch (error) {
-        deps.report(error);
+        if (!signal.aborted) deps.report(error);
         return UNAVAILABLE;
       } finally {
         if (typeof id === "string") pending.delete(id);

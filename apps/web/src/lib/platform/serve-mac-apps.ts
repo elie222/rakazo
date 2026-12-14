@@ -39,6 +39,7 @@ export async function serveMacApps(
       signal.addEventListener("abort", cancel, { once: true });
       try {
         const prepared = await macApps.prepare({
+          botId,
           id: request.id,
           runId: request.runId,
           threadId: request.threadId,

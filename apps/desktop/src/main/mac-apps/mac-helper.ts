@@ -36,7 +36,9 @@ export function runMacHelper(
   input: unknown,
   /** A helper that will not start, or answers in a shape it never writes, is a build fault. */
   report: (error: unknown) => void,
+  signal?: AbortSignal,
 ): Promise<MacHelperAnswer> {
+  if (signal?.aborted) return Promise.resolve(FAILED);
   return new Promise((resolve) => {
     let child: ChildProcessWithoutNullStreams;
     try {
@@ -52,8 +54,14 @@ export function runMacHelper(
     const finish = (answer: MacHelperAnswer) => {
       if (settled) return;
       settled = true;
+      signal?.removeEventListener("abort", cancel);
       resolve(answer);
     };
+    const cancel = () => {
+      child.kill();
+      finish(FAILED);
+    };
+    signal?.addEventListener("abort", cancel, { once: true });
     child.stdout.on("data", (chunk: Buffer) => {
       size += chunk.length;
       if (size <= MAX_ANSWER_BYTES) chunks.push(chunk);

@@ -77,15 +77,20 @@ function answer(command, input) {
       const found = mailbox().messages.whose({
         _or: [{ subject: { _contains: query } }, { sender: { _contains: query } }],
       });
-      // Keep each date with its message reference, even when sync reorders the mailbox.
-      const newest = found()
-        .map((message) => ({ message, date: message.dateReceived() }))
+      // One Apple event for dates, then read only the selected summaries. A sync can
+      // reorder the selection between calls, so check each selected date again.
+      const dates = found.dateReceived();
+      const matches = found();
+      if (dates.length !== matches.length) throw new Error("missing");
+      const newest = dates
+        .map((date, index) => ({ message: matches[index], date }))
         .filter(({ date }) => date)
         .sort((a, b) => b.date - a.date);
       const rows = [];
-      for (const { message } of newest) {
+      for (const { message, date } of newest) {
         if (rows.length === input.limit) break;
         const item = summary(message);
+        if (item && item.receivedAt !== date.toISOString()) throw new Error("missing");
         if (item) rows.push(item);
       }
       return { messages: rows, truncated: newest.length > rows.length };

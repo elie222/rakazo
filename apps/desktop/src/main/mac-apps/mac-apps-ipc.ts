@@ -33,13 +33,14 @@ export function registerMacApps() {
         }),
       );
     },
-    helper: (kind, command, input) =>
+    helper: (kind, command, input, signal) =>
       runMacHelper(
         (args) => spawn(helper, args, { stdio: "pipe", timeout: MAC_HELPER_TIMEOUT_MS }),
         kind,
         command,
         input,
         report,
+        signal,
       ),
     confirm: async (sender, { title, detail, action }, signal) => {
       const options: MessageBoxOptions = {

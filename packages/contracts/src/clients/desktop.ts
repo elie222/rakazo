@@ -245,6 +245,7 @@ export interface RakazoDesktop {
      */
     prepare: (
       request: RakazoDesktopMacAppRequest & {
+        botId: string;
         remainingMs: number;
         id: string;
         runId: string;

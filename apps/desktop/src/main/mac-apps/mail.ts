@@ -7,7 +7,11 @@ import type { MacHelperAnswer } from "./mac-helper.js";
 import { macScript, runMacHelper } from "./mac-helper.js";
 import { MAIL_SCRIPT } from "./mail-script.js";
 
-type RunMailScript = (request: { action: string; input?: unknown }) => Promise<MacHelperAnswer>;
+type RunMailScript = (request: {
+  action: string;
+  input?: unknown;
+  signal?: AbortSignal;
+}) => Promise<MacHelperAnswer>;
 
 const SEARCH_LIMIT = 10;
 const mailboxLabel = (box: "inbox" | "sent") => (box === "sent" ? t("Sent") : t("Inbox"));
@@ -20,10 +24,16 @@ function report(action: string, cause: string) {
   });
 }
 
-const runMailScript: RunMailScript = async ({ action, input }) => {
-  const answer = await runMacHelper(macScript(MAIL_SCRIPT), "mail", action, input, (error) =>
-    reportDesktopError(error, "desktop.ipc", { "ipc.channel": "macApps" }),
+const runMailScript: RunMailScript = async ({ action, input, signal }) => {
+  const answer = await runMacHelper(
+    macScript(MAIL_SCRIPT),
+    "mail",
+    action,
+    input,
+    (error) => reportDesktopError(error, "desktop.ipc", { "ipc.channel": "macApps" }),
+    signal,
   );
+  if (signal?.aborted) return answer;
   // The script names an unexpected failure with macOS's error number.
   if (answer.ok || answer.error === "denied" || answer.error === "missing") return answer;
   report(action, answer.error);
@@ -49,7 +59,7 @@ function result<Action extends keyof typeof MailResults>(
  */
 export function createMailHandler(run: RunMailScript): MacAppHandler {
   return {
-    async prepare(input, { confirm }) {
+    async prepare(input, { confirm, signal }) {
       const parsed = MailOperation.safeParse(input);
       if (!parsed.success) return { status: "unavailable" };
       const operation = parsed.data;
@@ -57,7 +67,7 @@ export function createMailHandler(run: RunMailScript): MacAppHandler {
       if (operation.action === "read_mac_mail") {
         const target = { ...operation.input, mailbox: operation.input.mailbox ?? "inbox" };
         // Also where macOS asks for Automation access the first time.
-        const summary = await run({ action: "summary", input: target });
+        const summary = await run({ action: "summary", signal, input: target });
         if (!summary.ok) return helperFailure(summary);
         const { subject, from, account, localId, accountId } = (summary.data ?? {}) as Record<
           string,
@@ -93,7 +103,7 @@ export function createMailHandler(run: RunMailScript): MacAppHandler {
         };
       }
 
-      const access = await run({ action: "access" });
+      const access = await run({ action: "access", signal });
       if (!access.ok) return helperFailure(access);
 
       if (operation.action === "search_mac_mail") {

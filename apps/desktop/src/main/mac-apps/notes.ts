@@ -8,7 +8,11 @@ import { macScript, runMacHelper } from "./mac-helper.js";
 import { NOTES_SCRIPT } from "./notes-script.js";
 
 export type NotesAnswer = MacHelperAnswer;
-type RunNotesScript = (request: { action: string; input?: unknown }) => Promise<NotesAnswer>;
+type RunNotesScript = (request: {
+  action: string;
+  input?: unknown;
+  signal?: AbortSignal;
+}) => Promise<NotesAnswer>;
 
 const SEARCH_LIMIT = 20;
 const UNCERTAIN = { status: "uncertain" } as const;
@@ -20,10 +24,16 @@ function report(action: string, cause: string) {
   });
 }
 
-const runNotesScript: RunNotesScript = async ({ action, input }) => {
-  const answer = await runMacHelper(macScript(NOTES_SCRIPT), "notes", action, input, (error) =>
-    reportDesktopError(error, "desktop.ipc", { "ipc.channel": "macApps" }),
+const runNotesScript: RunNotesScript = async ({ action, input, signal }) => {
+  const answer = await runMacHelper(
+    macScript(NOTES_SCRIPT),
+    "notes",
+    action,
+    input,
+    (error) => reportDesktopError(error, "desktop.ipc", { "ipc.channel": "macApps" }),
+    signal,
   );
+  if (signal?.aborted) return answer;
   // The script names an unexpected failure with macOS's error number.
   if (answer.ok || answer.error === "denied" || answer.error === "missing") return answer;
   report(action, answer.error);
@@ -46,14 +56,14 @@ function result<Action extends keyof typeof NotesResults>(
 /** The Mac's Notes app, reached by scripting it; each request is confirmed on the Mac first. */
 export function createNotesHandler(run: RunNotesScript): MacAppHandler {
   return {
-    async prepare(input, { confirm }) {
+    async prepare(input, { confirm, signal }) {
       const parsed = NotesOperation.safeParse(input);
       if (!parsed.success) return { status: "unavailable" };
       const operation = parsed.data;
 
       if (operation.action === "read_note") {
         // Also where macOS asks for Automation access the first time.
-        const summary = await run({ action: "summary", input: operation.input });
+        const summary = await run({ action: "summary", signal, input: operation.input });
         if (!summary.ok) return helperFailure(summary);
         const note = NoteSummary.safeParse(summary.data);
         if (!note.success || note.data.id !== operation.input.noteId) return UNAVAILABLE;
@@ -80,7 +90,7 @@ export function createNotesHandler(run: RunNotesScript): MacAppHandler {
         };
       }
 
-      const access = await run({ action: "access" });
+      const access = await run({ action: "access", signal });
       if (!access.ok) return helperFailure(access);
 
       if (operation.action === "search_notes") {

@@ -52,6 +52,14 @@ describe("containsSecret", () => {
     expect(containsSecret({ query: "45° 7′ 30″N" }, secrets)).toBe(false);
   });
 
+  it("redacts decimal commas without losing the second coordinate of a pair", () => {
+    const secrets = locationSecrets("45.500", "-73.456");
+    expect(redactSecrets("45,5N 73,456W", secrets)).toBe("[redacted] [redacted]");
+    expect(redactSecrets("45.5,-73.456", secrets)).toBe("[redacted],[redacted]");
+    expect(containsSecret("45%2C500", secrets)).toBe(true);
+    expect(containsSecret("73°27,36′W", secrets)).toBe(true);
+  });
+
   it("detects secrets that JSON escaping changes", () => {
     expect(containsSecret({ 'api"key': { nested: 'api"key' } }, ['api"key'])).toBe(true);
     expect(containsSecret({ nested: ["line\nbreak"] }, ["line\nbreak"])).toBe(true);
@@ -1115,7 +1123,7 @@ describe("redactSecrets", () => {
 });
 
 describe("createStreamingRedactor", () => {
-  it.each(["45° 7′ 22.8″N", "45%C2%B007%2722.8%22N", "4.5123e1"])(
+  it.each(["45,123", "45° 7′ 22.8″N", "45%C2%B007%2722.8%22N", "4.5123e1"])(
     "keeps transformed coordinates private across chunks: %s",
     (angle) => {
       const redactor = createStreamingRedactor(locationSecrets("45.123"));

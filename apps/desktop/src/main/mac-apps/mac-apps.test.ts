@@ -146,6 +146,7 @@ it("uses the remaining request time to dismiss an unanswered sheet", async () =>
 
 it("requires the server to return the exact operation approved on the Mac", async () => {
   const request = {
+    botId: "bot",
     id: "id",
     runId: "run",
     threadId: "thread",
@@ -153,14 +154,16 @@ it("requires the server to return the exact operation approved on the Mac", asyn
     deviceKey: "mac-v1:00000000-0000-4000-8000-000000000000",
     operation: { action: "create_note", input: { title: "Club", text: "Meeting" } },
   };
-  const verify = (json: unknown) =>
+  const verify = (json: unknown, pending = false) =>
     verifyMacClaim(
       "https://app.example/chat",
       request,
-      "attempt",
+      pending ? undefined : "attempt",
       new AbortController().signal,
       async () => Response.json({ json }),
     );
+  expect(await verify([request], true)).toBe(true);
+  expect(await verify([{ ...request, id: "other" }], true)).toBe(false);
   expect(await verify(null)).toBe(false);
   expect(
     await verify({
@@ -172,12 +175,31 @@ it("requires the server to return the exact operation approved on the Mac", asyn
   expect(await verify(request)).toBe(true);
 });
 
+it("does not look up a private item without a pending server request", async () => {
+  const prepare = vi.fn();
+  const mac = createMacApps({
+    handlers: { notes: { prepare } },
+    verifyClaim: async () => false,
+    helper: vi.fn(),
+    confirm: vi.fn(),
+    stillFromApp: () => true,
+    report: vi.fn(),
+  });
+  expect(
+    await mac.prepare(caller(), {
+      kind: "notes",
+      operation: { action: "read_note", input: { noteId: "test" } },
+    }),
+  ).toEqual({ status: "unavailable" });
+  expect(prepare).not.toHaveBeenCalled();
+});
+
 it("refuses a locally confirmed action when the server denies the claim", async () => {
   const { handler, perform } = performs();
   const page = caller();
   const mac = createMacApps({
     handlers: { calendar: handler },
-    verifyClaim: async () => false,
+    verifyClaim: async (_page, _request, ticket) => ticket === undefined,
     helper: vi.fn(),
     confirm: vi.fn(),
     stillFromApp: () => true,

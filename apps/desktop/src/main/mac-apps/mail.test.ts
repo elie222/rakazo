@@ -120,7 +120,16 @@ describe("mail handler", () => {
     }));
     const answer = vm.runInNewContext(`${MAIL_SCRIPT}\nanswer`, {
       ObjC: { import: () => {} },
-      Application: () => ({ inbox: { messages: { whose: () => () => copies } } }),
+      Application: () => ({
+        inbox: {
+          messages: {
+            whose: () =>
+              Object.assign(() => copies, {
+                dateReceived: () => copies.map((item) => item.dateReceived()),
+              }),
+          },
+        },
+      }),
     });
     expect(answer("search_mac_mail", { query: "Plan", limit: 1 })).toMatchObject({
       messages: [{ messageId: message.messageId }],
@@ -216,13 +225,18 @@ it("sorts a single Mail selection and clips a read before a split emoji", () => 
       ccRecipients: { address: () => [] },
     };
   }
-  const found = vi.fn(() => [item(1), item(2)]);
+  const older = item(1);
+  const olderDate = vi.spyOn(older, "dateReceived");
+  const found = Object.assign(
+    vi.fn(() => [older, item(2)]),
+    { dateReceived: () => [new Date(1000), new Date(2000)] },
+  );
   const answer = vm.runInNewContext(`${MAIL_SCRIPT}\nanswer`, {
     ObjC: { import: () => {} },
     Application: () => ({ inbox: { messages: { whose: () => found } } }),
   });
   const result = answer("search_mac_mail", { query: "plan", limit: 1 });
-  expect(found).toHaveBeenCalledTimes(1);
+  expect(olderDate).not.toHaveBeenCalled();
   expect(result.messages[0].messageId).toBe("2");
   expect(answer("read_mac_mail", { localId: 2, accountId: "primary", max: 2 })).toMatchObject({
     text: "a",
