@@ -22,7 +22,6 @@ describe("RailwaySandboxProvider lazy SDK loading", () => {
     const provider = new RailwaySandboxProvider(
       {
         token: "tok-1",
-        projectId: "proj-1",
         environmentId: "env-1",
       },
       loadSdk,
