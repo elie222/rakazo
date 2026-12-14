@@ -1323,6 +1323,29 @@ describe("maximum active lifetime", () => {
     expect(harness.jobs.enqueue).toHaveBeenCalledOnce();
   });
 
+  it("reports a failed rollback without masking the original check failure", async () => {
+    const sink = createTestSink();
+    installLogger(createLogger({ service: "test", sinks: [sink] }));
+    const harness = idleHarness({});
+    harness.home.commit.mockImplementationOnce(async () => {
+      harness.prisma.computer.findUnique.mockImplementationOnce(async () => {
+        harness.prisma.computer.updateMany.mockRejectedValueOnce(new Error("rollback failed"));
+        throw new Error("hold check failed");
+      });
+      return "saved";
+    });
+    await expect(sleepComputerIfIdle(harness.deps, harness.computer.id)).rejects.toThrow(
+      "hold check failed",
+    );
+    expect(sink.events).toContainEqual(
+      expect.objectContaining({
+        message: "computer.suspension_rollback_failed",
+        level: "error",
+        "computer.id": harness.computer.id,
+      }),
+    );
+  });
+
   it("forces a refused stop past the limit", async () => {
     const harness = idleHarness({ billsWhileRunning: true, runningSince: longAgo });
     harness.sandbox.stop.mockRejectedValueOnce(

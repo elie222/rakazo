@@ -4687,6 +4687,10 @@ describe("computer replacement", () => {
         .fn()
         .mockResolvedValueOnce({ count: 1 })
         .mockResolvedValue({ count: 1 });
+      if (stage === "hold check")
+        updateMany.mockRejectedValueOnce(
+          Object.assign(new Error("database restarting"), { code: "57P03" }),
+        );
       const prisma = {
         $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => fn(prisma)),
         $queryRaw: vi.fn(async () => []),
@@ -4724,6 +4728,7 @@ describe("computer replacement", () => {
             context,
           ),
         ).rejects.toThrow("ECONNRESET");
+        if (stage === "hold check") expect(updateMany).toHaveBeenCalledTimes(3);
         expect(destroy).not.toHaveBeenCalled();
         expect(updateMany).toHaveBeenLastCalledWith({
           where: {

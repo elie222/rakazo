@@ -42,6 +42,7 @@ import {
   planComputerStart,
   recordComputerRunEnd,
   recordComputerRunStart,
+  retryWhileDatabaseUnavailable,
   runsOnComputer,
   spaceTakesWork,
   withTransactionRetry,
@@ -1423,6 +1424,17 @@ export async function releaseComputerExecutionLease(
   });
 }
 
+/** Only retry a fenced write. A failed rollback must not hide the original failure. */
+export async function rollbackSuspension(computerId: string, release: () => Promise<unknown>) {
+  try {
+    await retryWhileDatabaseUnavailable(release, { source: "computer.suspension_rollback" });
+  } catch (rollbackError) {
+    getLogger().error("computer.suspension_rollback_failed", rollbackError, {
+      "computer.id": computerId,
+    });
+  }
+}
+
 export type ComputerReplaceMode = "recover" | "reset" | "update";
 
 export async function replaceComputer(
@@ -1571,10 +1583,12 @@ export async function replaceComputer(
   });
   if (claimed.count !== 1) throw new ComputerBusyError();
   const releaseClaim = () =>
-    deps.prisma.computer.updateMany({
-      where: { id: computerId, state: "suspending", updatedAt: claimStamp },
-      data: { state: previousState, ...previousControl },
-    });
+    rollbackSuspension(computerId, () =>
+      deps.prisma.computer.updateMany({
+        where: { id: computerId, state: "suspending", updatedAt: claimStamp },
+        data: { state: previousState, ...previousControl },
+      }),
+    );
   // Re-check after the claim in case a run started between the pre-check and CAS. Under this
   // operation's maintenance reservation, runs that arrived later wait for it without touching
   // the computer, so only a live lease means one is still using it.
@@ -1746,8 +1760,8 @@ export async function replaceComputer(
           : previousState === "running" && phase === "saving"
             ? "running"
             : "error";
-    await deps.prisma.computer
-      .updateMany({
+    await rollbackSuspension(computerId, () =>
+      deps.prisma.computer.updateMany({
         where: {
           id: computerId,
           state: "suspending",
@@ -1755,13 +1769,8 @@ export async function replaceComputer(
           maintenanceId: existing.maintenanceId ?? null,
         },
         data: { state: failedState },
-      })
-      .catch((rollbackError) =>
-        getLogger().error("computer.replacement_rollback_failed", rollbackError, {
-          "computer.id": computerId,
-          phase,
-        }),
-      );
+      }),
+    );
     throw error;
   }
 }

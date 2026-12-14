@@ -31,7 +31,12 @@ import { activeCodingAgent } from "../cloud-agents/coding-agent-activity.js";
 import { HomeSaveConflictError } from "../storage/home-object-store.js";
 import { RemoteDiskAgentHomeStore } from "../storage/home-remote-disk.js";
 import { diskUpdate, measureComputerDisk } from "./computer-disk.js";
-import { EXECUTION_LEASE_MS, screenLeaseIdForRun, toComputerRef } from "./computer-lifecycle.js";
+import {
+  EXECUTION_LEASE_MS,
+  rollbackSuspension,
+  screenLeaseIdForRun,
+  toComputerRef,
+} from "./computer-lifecycle.js";
 import { postComputerNote, reportStuckComputer } from "./computer-notes.js";
 import { announceComputerStatus } from "./computer-status-events.js";
 import { checkpointComputerWorkspace } from "./computer-workspace.js";
@@ -739,7 +744,7 @@ export async function sleepComputerIfIdle(
       backgroundHold(),
     ]).catch(async (error) => {
       // No stop has started. Release our own claim even if a hold query failed.
-      await resume();
+      await rollbackSuspension(computerId, resume);
       throw error;
     });
   const holdAfterCheckpoint =
