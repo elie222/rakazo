@@ -501,6 +501,7 @@ function Home({ embedded, onSelectSpace, onShareSelect }: InboxPaneProps & { emb
     listRef,
     topInset: nativeHeader ? topBarInset : topBarRoom,
     bottomInset: contentBottomInset + bottomBarRoom,
+    restingOffset: nativeHeader ? -topBarInset : 0,
   });
   const router = useRouter();
   const pathname = usePathname();
@@ -882,9 +883,8 @@ function Home({ embedded, onSelectSpace, onShareSelect }: InboxPaneProps & { emb
       archivedCount={onShareSelect ? 0 : archivedCount}
     />
   );
-  const refreshInbox = async () => {
-    await Promise.all([refreshBots(), loadActivity(), checklist.refresh()]);
-  };
+  const refreshInbox = () =>
+    Promise.all([refreshBots(), loadActivity(), checklist.refresh()]).then(() => undefined);
 
   return (
     <View style={styles.screen}>
