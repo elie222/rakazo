@@ -345,12 +345,7 @@ describe.skipIf(!process.env.VERIFY_DATABASE || !process.env.DATABASE_URL)(
           uses: ["voice", "model", "memory"],
         });
         const recipient = aiRecipient({ provider: "openai", use: "model" })!;
-        vi.spyOn(aiConsent, "aiConsentStatus")
-          .mockResolvedValueOnce(initial)
-          .mockResolvedValue({
-            ...initial,
-            recipients: [{ ...recipient, optional: false, allowed: false }],
-          });
+        const consentStatus = vi.spyOn(aiConsent, "aiConsentStatus").mockResolvedValue(initial);
         const session: VoiceConversation = {
           sessionId: "revoked",
           answerSdp: "answer",
@@ -367,6 +362,10 @@ describe.skipIf(!process.env.VERIFY_DATABASE || !process.env.DATABASE_URL)(
         const send = vi.fn();
         const stream = converseWithBot(deps, { actor }, input(), send);
         expect((await stream.next()).value).toMatchObject({ type: "connected" });
+        consentStatus.mockResolvedValue({
+          ...initial,
+          recipients: [{ ...recipient, optional: false, allowed: false }],
+        });
         await expect(stream.next()).rejects.toMatchObject({ code: "FORBIDDEN" });
         expect(send).not.toHaveBeenCalled();
         expect(session.close).toHaveBeenCalledOnce();
