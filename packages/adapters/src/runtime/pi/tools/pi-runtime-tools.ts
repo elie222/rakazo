@@ -92,11 +92,15 @@ export function maxToolCallsPerTurn(env: NodeJS.ProcessEnv = process.env): numbe
   return Number(raw);
 }
 
+function supportsResultRecovery(tool: ConnectorTool) {
+  return !!tool.route || tool.name === "read_note" || tool.name === "read_mac_mail";
+}
+
 export function toAgentTools(toolDefs: readonly ConnectorTool[], host: ToolHost): AgentTool[] {
   const { listed, deferred } = partitionTools(toolDefs);
-  if (listed.some((tool) => tool.route))
+  if (toolDefs.some(supportsResultRecovery))
     host.toolResultRecovery = new ToolResultRecovery(host.request.secrets);
-  const named = namedAgentTools(listed);
+  const named = namedAgentTools(listed, deferred);
   const listedByExposedName = named.map(({ tool, name }) => ({ ...tool, name }));
   const tools = named.map(({ tool, name }) =>
     toAgentTool(tool, host, name, { deferred, listed: listedByExposedName }),
@@ -134,12 +138,15 @@ export function agentToolDefinitions(toolDefs: readonly ConnectorTool[]) {
   const { listed, deferred } = partitionTools(toolDefs);
   return new Map([
     ...deferred.map((tool) => [tool.name, tool] as const),
-    ...namedAgentTools(listed).map(({ tool, name }) => [name, tool] as const),
+    ...namedAgentTools(listed, deferred).map(({ tool, name }) => [name, tool] as const),
   ]);
 }
 
 /** Shared canonical mapping for checkpoint validation and runtime exposure. */
-export function namedAgentTools(toolDefs: readonly ConnectorTool[]) {
+export function namedAgentTools(
+  toolDefs: readonly ConnectorTool[],
+  deferred: readonly ConnectorTool[] = [],
+) {
   // Registration order is incidental. Canonicalize before allocating collision suffixes
   // so both provider-visible names and JSON schema serialization stay stable.
   const canonicalJson = (value: unknown): unknown => {
@@ -174,7 +181,8 @@ export function namedAgentTools(toolDefs: readonly ConnectorTool[]) {
     )
     .map(({ tool }) => tool);
   // The notice must name the local reader even if a connector claims that name.
-  if (toolDefs.some((tool) => tool.route)) ordered.unshift(readToolResult);
+  if (toolDefs.some(supportsResultRecovery) || deferred.some(supportsResultRecovery))
+    ordered.unshift(readToolResult);
   const names = normalizeAgentToolNames(ordered);
   return ordered.map((tool, index) => ({ tool, name: names[index]! }));
 }
@@ -715,7 +723,7 @@ function toAgentTool(
                 );
                 const agentResult = isAgentToolExecutionResult(result);
                 const recovery =
-                  tool.route &&
+                  supportsResultRecovery(tool) &&
                   !isInternalTermination(result) &&
                   toolResultError(agentResult ? result : { details: result }) === undefined
                     ? host.toolResultRecovery

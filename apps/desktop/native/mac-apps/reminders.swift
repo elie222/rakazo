@@ -52,6 +52,11 @@ enum RemindersApp {
         var components = calendar.dateComponents(
           [.year, .month, .day, .hour, .minute, .second, .nanosecond], from: date)
         components.timeZone = zone
+        // EventKit has no repeated-hour flag. Pin the requested offset when the
+        // named zone would choose the other occurrence of the same wall time.
+        if let local = calendar.date(from: components), abs(local.timeIntervalSince(date)) >= 1 {
+          components.timeZone = TimeZone(secondsFromGMT: zone.secondsFromGMT(for: date))
+        }
         guard let rebuilt = calendar.date(from: components),
           abs(rebuilt.timeIntervalSince(date)) < 0.000_001
         else { throw HelperError.date }

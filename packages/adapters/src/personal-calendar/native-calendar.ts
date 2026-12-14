@@ -222,8 +222,15 @@ export async function finishNativeCalendar(
 ) {
   const where = { ...requestWhere(session, request), status: "claimed" };
   const row = await deps.prisma.nativeCalendarRequest.findFirst({ where });
-  if (!row || !sameAttempt(row, request.attemptId)) return false;
+  if (!row) return false;
   const operation = requestDto(row, request.threadId).operation;
+  // compat-shim(after v0.29.0): The previous API stored no marker. Only the original
+  // device can finish it. Never let an unmarked claim authorize a second start.
+  if (
+    !sameAttempt(row, request.attemptId) &&
+    !(row.result === null && isCalendarOperation(operation))
+  )
+    return false;
   if (response.status === "uncertain" && !NATIVE_DEVICE_WRITES.has(operation.action))
     response = { status: "unavailable" };
   let sealed: string | undefined;

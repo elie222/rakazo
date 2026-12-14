@@ -670,7 +670,8 @@ export function restoreTurnCheckpointEffects(
         ctx.state.outsideText = appendOutsideText(ctx.state.outsideText, message.content);
     }
     const unresolved = new Set(unresolvedTurnCheckpointCalls(saved.messages));
-    const namedTools = namedAgentTools(partitionTools(ctx.tools.offered).listed);
+    const { listed, deferred } = partitionTools(ctx.tools.offered);
+    const namedTools = namedAgentTools(listed, deferred);
     const available = new Set(namedTools.map((tool) => tool.name));
     if (computerMode) {
       // Only the authenticated saved role authorizes a runtime transition. Do not

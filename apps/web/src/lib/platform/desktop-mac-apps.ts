@@ -1,4 +1,5 @@
 import { MAC_DEVICE_PREFIX } from "@rakazo/contracts";
+import { newClientId } from "@rakazo/core";
 import { useEffect, useRef } from "react";
 import type { RpcClient } from "../query/rpc";
 import { useEventListener } from "../use-event-listener";
@@ -13,8 +14,8 @@ let deviceKey: string | undefined;
  * page's life and never sent anywhere but this app's own requests.
  */
 function macAppsDeviceKey(): string | undefined {
-  if (!desktopBridge()?.macApps) return undefined;
-  deviceKey ??= MAC_DEVICE_PREFIX + crypto.randomUUID();
+  if (!desktopBridge()?.macApps || !globalThis.crypto?.getRandomValues) return undefined;
+  deviceKey ??= MAC_DEVICE_PREFIX + newClientId();
   return deviceKey;
 }
 

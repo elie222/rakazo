@@ -39,7 +39,7 @@ export async function serveMacApps(
       if ("ticket" in prepared) return { perform: () => macApps.perform(prepared.ticket) };
       return prepared;
     },
-    claim: (ids) => rpc.threads.nativeCalendarClaim(ids),
+    claim: (ids) => rpc.threads.nativeCalendarClaim(ids, { signal }),
     report: (input) => rpc.threads.nativeCalendarResult(input),
     failed,
   });

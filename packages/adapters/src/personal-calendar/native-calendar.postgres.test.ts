@@ -177,7 +177,10 @@ describe.skipIf(!url)("native device execution", () => {
         ),
       ).toBe(false);
       const saved = { status: "ok", data: { id: "native-event", calendar } } as const;
-      expect(await inTenant(() => finishNativeCalendar(deps, origin, target, saved))).toBe(true);
+      // A previous API claimed without storing the new client's attempt ID.
+      const upgraded = { ...target, attemptId: randomUUID() };
+      expect(await inTenant(() => claimNativeCalendar(db.prisma, origin, upgraded))).toBeNull();
+      expect(await inTenant(() => finishNativeCalendar(deps, origin, upgraded, saved))).toBe(true);
       await expect(result).resolves.toEqual(saved);
       expect(await inTenant(() => finishNativeCalendar(deps, origin, target, saved))).toBe(false);
       expect(

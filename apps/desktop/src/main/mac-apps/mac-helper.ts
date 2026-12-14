@@ -15,7 +15,7 @@ export const SCRIPT_TEXT = `
     const end = text.charCodeAt(limit - 1);
     return text.slice(0, end >= 0xd800 && end <= 0xdbff ? limit - 1 : limit);
   };
-  const short = (value) => clip(String(value || ""), 500);
+  const short = (value) => clip(String(value || ""), 512);
 `;
 
 /**

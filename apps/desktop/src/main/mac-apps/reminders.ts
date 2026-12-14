@@ -81,7 +81,7 @@ export const remindersHandler: MacAppHandler = {
         due &&
         new Intl.DateTimeFormat(desktopLocale(), {
           dateStyle: "medium",
-          timeStyle: "short",
+          timeStyle: "long",
           timeZone: due.timeZone,
         }).format(new Date(due.at));
       const detail = [title, accountLabel(info), when, due?.timeZone, notes]

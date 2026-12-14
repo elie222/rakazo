@@ -79,7 +79,7 @@ async function serve(botId: string, signal: AbortSignal) {
         perform: async () => validateDeviceCalendarResult(operation, await prepared.perform()),
       };
     },
-    claim: (ids) => rpc("threads/nativeCalendarClaim", ids, options),
+    claim: (ids) => rpc("threads/nativeCalendarClaim", ids, { ...options, signal }),
     report: async (input) => {
       if (sameSession()) await rpc("threads/nativeCalendarResult", input, options);
     },

@@ -126,11 +126,12 @@ describe("mail handler", () => {
   });
 
   it("does not switch to another copy of the same message after confirmation", async () => {
+    const account = "a".repeat(512);
     const content = vi.fn(() => "Private");
     function copy(localId: number, accountId: string) {
       return {
         id: () => localId,
-        mailbox: () => ({ account: () => ({ id: () => accountId, name: () => message.account }) }),
+        mailbox: () => ({ account: () => ({ id: () => accountId, name: () => account }) }),
         messageId: () => message.messageId,
         subject: () => message.subject,
         sender: () => message.from,
@@ -154,7 +155,7 @@ describe("mail handler", () => {
       }
     });
     const prepared = await handler.prepare(
-      { action: "read_mac_mail", input: { messageId: message.messageId } },
+      { action: "read_mac_mail", input: { messageId: message.messageId, account } },
       setup().context,
     );
     if (!("perform" in prepared)) throw new Error("expected a confirmed read");

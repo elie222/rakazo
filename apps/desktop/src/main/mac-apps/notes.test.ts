@@ -113,7 +113,7 @@ it("reads search summaries by ID and drops locked, newly locked and removed note
             if (id === "deleted") throw Object.assign(new Error("gone"), { errorNumber: -1728 });
             return id === "locked" || (id === "changing" && ++checks > 1);
           },
-          name: () => "a".repeat(499).concat("💬"),
+          name: () => "a".repeat(511).concat("💬"),
           container: () => ({ name: () => "Folder" }),
           modificationDate: () => new Date(note.modifiedAt),
         }),
@@ -121,7 +121,7 @@ it("reads search summaries by ID and drops locked, newly locked and removed note
     }),
   });
   expect(answer("search_notes", { query: "a", limit: 5 }).notes).toEqual([
-    { id: "visible", title: "a".repeat(499), folder: "Folder", modifiedAt: note.modifiedAt },
+    { id: "visible", title: "a".repeat(511), folder: "Folder", modifiedAt: note.modifiedAt },
   ]);
 });
 
