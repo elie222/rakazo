@@ -114,7 +114,7 @@ export interface AgentRunModel {
   /** Opaque id of the stored connection serving it, so a model can fall back to another account. */
   connectionId?: string;
   /** Resolved from an owner-checked CLI credential by the server. */
-  cliProfile?: { ownerId: string; profileId: string; secretId: string };
+  cliProfile?: { ownerId: string; profileId: string; secretId: string; catalogVersion?: string };
   /** The bot explicitly chose this personal connection, disabling account backups. */
   fixedPersonalConnection?: boolean;
   apiKey?: string;

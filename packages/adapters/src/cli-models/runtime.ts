@@ -1,6 +1,6 @@
 import type { AgentRunRequest, AgentRuntime, RealtimeFanout } from "@rakazo/adapter-kit";
 import { ClientError } from "@rakazo/core";
-import type { PrismaClient } from "@rakazo/db";
+import type { Prisma, PrismaClient } from "@rakazo/db";
 import { runAsSystemInTransaction, runAsTenant } from "@rakazo/db";
 import { modelCreditBillingEnabled } from "../model-credits/billing-enabled.js";
 import type { RunRuntimeEnv } from "../runs/assembly/run-runtime.js";
@@ -77,12 +77,21 @@ export function cliModelRuntime(
             ? runAsTenant({ userId: profile.ownerId, spaceId: auxiliary.spaceId }, fn)
             : fn();
         let ticketRun: Parameters<typeof ownerAssignedTicket>[1] | undefined;
+        let routine: (Prisma.RoutineWhereInput & { id: string }) | undefined;
         const allowed = await asOwner(
           async () =>
             (await currentCredential()) &&
-            ownerCliRun(deps.prisma, request, profile.ownerId, (run) => {
-              ticketRun = run;
-            }),
+            ownerCliRun(
+              deps.prisma,
+              request,
+              profile.ownerId,
+              (run) => {
+                ticketRun = run;
+              },
+              (where) => {
+                routine = where;
+              },
+            ),
         );
         if (!allowed) throw new ClientError("FORBIDDEN", "Connect your CLI account again.");
         const mounted = await existingOwnerCliHome(
@@ -121,12 +130,26 @@ export function cliModelRuntime(
                     AND (${auxiliary?.spaceId ?? null}::text IS NULL OR sm."spaceId" = ${auxiliary?.spaceId ?? null})
                   FOR SHARE OF sm, b`;
                 if (!member) throw new ClientError("FORBIDDEN", "Connect your CLI account again.");
-                const [current] = await tx.$queryRaw<Array<{ id: string }>>`SELECT c.id
+                const [current] = await tx.$queryRaw<
+                  Array<{ version: string }>
+                >`SELECT encode(sha256(convert_to(s.ciphertext, 'UTF8')), 'hex') AS version
                   FROM user_model_credentials c JOIN "user" u ON u.id = c."userId"
+                  JOIN secrets s ON s.id = c."secretId" AND s."userId" = c."userId" AND s."spaceId" IS NULL
                   WHERE c.id = ${model.connectionId} AND c."userId" = ${profile.ownerId}
                     AND c.provider = ${descriptor.id} AND c."secretId" = ${profile.secretId}
-                    AND u."deactivatedAt" IS NULL FOR SHARE OF c, u`;
-                if (!current) throw new ClientError("FORBIDDEN", "Connect your CLI account again.");
+                    AND u."deactivatedAt" IS NULL FOR SHARE OF c, u, s`;
+                if (!current || current.version !== profile.catalogVersion)
+                  throw new ClientError("FORBIDDEN", "Connect your CLI account again.");
+                if (routine) {
+                  const [locked] = await tx.$queryRaw<
+                    Array<{ id: string }>
+                  >`SELECT id FROM routines WHERE id = ${routine.id} FOR SHARE`;
+                  if (
+                    !locked ||
+                    !(await tx.routine.findFirst({ where: routine, select: { id: true } }))
+                  )
+                    throw new ClientError("FORBIDDEN", "This run is no longer active.");
+                }
                 // A ticket can close or change hands during CLI initialization.
                 if (ticketRun && !(await ownerAssignedTicket(tx, ticketRun, true)))
                   throw new ClientError("FORBIDDEN", "This ticket assignment is no longer active.");

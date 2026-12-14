@@ -1,7 +1,7 @@
 import type { AgentRunRequest } from "@rakazo/adapter-kit";
 import { MessageBlock } from "@rakazo/contracts";
 import { ACTIVE_RUN_STATUSES } from "@rakazo/core";
-import type { PrismaClient } from "@rakazo/db";
+import type { Prisma, PrismaClient } from "@rakazo/db";
 import {
   currentDbContext,
   routineActorVisibleWhere,
@@ -59,6 +59,7 @@ export async function ownerCliRun(
   request: AgentRunRequest,
   ownerId: string,
   onTicket?: (run: Parameters<typeof ownerAssignedTicket>[1]) => void,
+  onRoutine?: (where: Prisma.RoutineWhereInput & { id: string }) => void,
 ) {
   const resource = request.auxiliaryResource;
   const space = { memberships: { some: { userId: ownerId } } };
@@ -293,19 +294,16 @@ export async function ownerCliRun(
         (resource?.kind === "compaction" && resource.sourceRunId === origin.id && manual === true)
       );
     }
-    return Boolean(
-      await prisma.routine.findFirst({
-        where: {
-          id: origin.routineId,
-          spaceId: origin.spaceId,
-          botId: origin.botId,
-          // Run now and chat mentions spend the caller's plan. Automatic work
-          // still requires the routine to belong to the account being used.
-          ...(manual ? routineActorVisibleWhere(ownerId) : { userId: ownerId }),
-        },
-        select: { id: true },
-      }),
-    );
+    const where = {
+      // Run now and chat mentions spend the caller's plan. Automatic work
+      // still requires the routine to belong to the account being used.
+      ...(manual ? routineActorVisibleWhere(ownerId) : { userId: ownerId }),
+      id: origin.routineId,
+      spaceId: origin.spaceId,
+      botId: origin.botId,
+    };
+    onRoutine?.(where);
+    return Boolean(await prisma.routine.findFirst({ where, select: { id: true } }));
   }
   // Team chat generates the prompt. Its linked event and the entire batch
   // establish authorship, even when the generated message has no member author.

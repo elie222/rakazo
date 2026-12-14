@@ -1,3 +1,4 @@
+import { hash } from "node:crypto";
 import { modelCreditBillingEnabled } from "../../model-credits/billing-enabled.js";
 
 export { modelCreditBillingEnabled } from "../../model-credits/billing-enabled.js";
@@ -542,6 +543,7 @@ async function resolveModelKeyMaterial(
               cliProfile: {
                 ownerId: userId,
                 profileId: resolved.secret.profileId,
+                catalogVersion: hash("sha256", row.ciphertext),
                 secretId: credential.secretId,
               },
             }

@@ -368,9 +368,19 @@ describe("cliModelRuntime", () => {
     executeTool: vi.fn(),
   });
 
-  it
-    .skipIf(process.platform !== "linux")
-    .each(["revision", "summary", "turn", "stop", "retry", "ticket", "archive", "archived sum"])(
+  const dispatchCases = [
+    "revision",
+    "summary",
+    "turn",
+    "stop",
+    "retry",
+    "ticket",
+    "archive",
+    "archived sum",
+    "catalog",
+    "routine",
+  ];
+  it.skipIf(process.platform !== "linux").each(dispatchCases)(
     "checks personal plan authorization at launch and prompt dispatch for %s",
     async (kind) => {
       const root = await mkdtemp(join(tmpdir(), "summary-cli-"));
@@ -390,9 +400,21 @@ describe("cliModelRuntime", () => {
         let status = "running";
         let fence = 3;
         let botLocked = false;
+        let refreshed = false;
+        let deleted = false;
         const lookup = async (query: TemplateStringsArray, ...values: unknown[]) => {
           const sql = query.join("");
-          if (sql.includes("FROM user_model_credentials")) expect(botLocked).toBe(true);
+          if (sql.includes("FROM user_model_credentials")) {
+            expect(botLocked).toBe(true);
+            expect(sql).toContain("JOIN secrets");
+            expect(sql).toContain("FOR SHARE OF c, u, s");
+            return [{ version: refreshed ? "new" : "original" }];
+          }
+          if (sql.includes("FROM routines")) {
+            expect(sql).toContain("FOR SHARE");
+            expect(values).toEqual(["routine-1"]);
+            if (deleted) return [];
+          }
           if (sql.includes("FROM runs")) {
             expect(sql).toContain("FOR SHARE");
             expect(sql).toContain("status = 'running'");
@@ -414,6 +436,7 @@ describe("cliModelRuntime", () => {
           return [{ id: "connection" }];
         };
         Object.assign(prisma, {
+          routine: { findFirst: async () => (deleted ? null : { id: "routine-1" }) },
           pageRevisionRequest: { findFirst: async () => ({ id: "revision" }) },
           userModelCredential: { findFirst: async () => ({ id: "connection" }) },
           thread: { findFirst: async () => ({ id: "thread-1" }) },
@@ -421,7 +444,8 @@ describe("cliModelRuntime", () => {
             findFirst: async () => ({
               id: "source",
               userId: "member",
-              trigger: kind === "ticket" ? "tickets" : "user",
+              trigger: kind === "ticket" ? "tickets" : kind === "routine" ? "routine" : "user",
+              routineId: kind === "routine" && !deleted ? "routine-1" : null,
               taskId: "task",
               clientNonce: kind === "ticket" ? "owner-ticket:task:ticket" : null,
               botId: "bot-1",
@@ -432,7 +456,7 @@ describe("cliModelRuntime", () => {
           },
           $transaction: (work: (tx: unknown) => Promise<unknown>) => {
             botLocked = false;
-            return work({ $queryRaw: lookup, ticket });
+            return work({ $queryRaw: lookup, ticket, routine: prisma.routine });
           },
           ticket,
         });
@@ -443,7 +467,12 @@ describe("cliModelRuntime", () => {
         );
         const request = sampleRequest(ANTIGRAVITY_CLI_PROVIDER_ID);
         request.model.connectionId = "connection";
-        request.model.cliProfile = { ownerId: "member", profileId: "fixture", secretId: "sealed" };
+        request.model.cliProfile = {
+          ownerId: "member",
+          profileId: "fixture",
+          secretId: "sealed",
+          catalogVersion: "original",
+        };
         if (kind === "summary" || kind === "archived sum") {
           request.auxiliaryResource = {
             kind: "compaction",
@@ -477,6 +506,8 @@ describe("cliModelRuntime", () => {
               else if (kind === "archive" || kind === "archived sum") archived = true;
               else if (kind === "stop") status = "cancelled";
               else if (kind === "retry") fence++;
+              else if (kind === "catalog") refreshed = true;
+              else if (kind === "routine") deleted = true;
               else member = false;
             }
             return {
