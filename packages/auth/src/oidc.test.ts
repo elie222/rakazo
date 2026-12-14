@@ -18,6 +18,7 @@ vi.mock("@rakazo/db", async (original) => ({
 }));
 
 const issuer = "https://identity.example.test";
+const OTHER_ORIGIN = "https://other.example.test";
 const origin = "https://rakazo.example.test";
 const secret = "offline-test-secret-with-at-least-32-characters";
 const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
@@ -276,7 +277,26 @@ beforeEach(() => {
     "fetch",
     vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
       const url = new URL(input instanceof Request ? input.url : String(input));
+      // A valid document for the redirect target proves the origin check refuses it rather than
+      // failing to fetch it.
+      if (url.origin === OTHER_ORIGIN) {
+        if (url.pathname !== "/openid-configuration") throw new Error("Unexpected offline request");
+        return json({
+          issuer: activeIssuer,
+          authorization_endpoint: `${activeIssuer}/authorize`,
+          token_endpoint: `${activeIssuer}/token`,
+          userinfo_endpoint: `${activeIssuer}/userinfo`,
+          jwks_uri: `${activeIssuer}/jwks`,
+          id_token_signing_alg_values_supported: ["RS256"],
+        });
+      }
       if (url.origin !== activeIssuer) throw new Error("Unexpected offline request");
+      if (url.pathname === "/redirect/.well-known/openid-configuration") {
+        const location = `${OTHER_ORIGIN}/openid-configuration`;
+        // Real fetch follows a redirect unless the caller asks to handle it.
+        if (init?.redirect !== "manual") return fetch(location, { ...init, redirect: undefined });
+        return new Response(null, { status: 302, headers: { location } });
+      }
       if (url.pathname.endsWith("openid-configuration")) {
         discoveryCalls.push(url.pathname);
         if (discoveryDown) return json({}, 503);
@@ -407,6 +427,23 @@ describe("OIDC callbacks", () => {
     expect((await request(await start())).headers.get("location")).toBe(`${origin}/app`);
     expect(discoveryCalls.length).toBeGreaterThan(0);
     expect(discoveryCalls.every((path) => path === scoped)).toBe(true);
+  });
+  it("refuses a discovery document that redirects to another origin", async () => {
+    setup({
+      oidc: {
+        issuer,
+        clientId: "test-client",
+        clientSecret: "test-client-secret",
+        name: "SSO",
+        scopes: ["openid", "email", "profile"],
+        allowSignupBypass: false,
+        discoveryUrl: `${issuer}/redirect/.well-known/openid-configuration`,
+      },
+    });
+    expect(
+      (await request("/sign-in/social", { provider: "oidc", callbackURL: `${origin}/app` })).status,
+    ).toBe(503);
+    expect(auth.ssoAvailability()).toBe("unavailable");
   });
   it.each(["ios", "android"])(
     "keeps the originating %s platform through the browser callback",
