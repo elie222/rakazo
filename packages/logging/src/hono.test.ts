@@ -102,6 +102,18 @@ describe("hono request logging", () => {
     expect(JSON.stringify(sink.events)).not.toContain("private-segment");
   });
 
+  it("lets a webhook registered after the logging middleware handle its request", async () => {
+    const sink = createTestSink();
+    const app = appWith(createLogger({ service: "rakazo-api", sinks: [sink] }));
+    app.use("*", logRouteMiss);
+    app.post("/calls/:id", (c) => c.body(null, 204));
+    const response = await app.request("/calls/private-segment", { method: "POST" });
+    expect(response.status).toBe(204);
+    expect(sink.events[0]).toMatchObject({ "http.route": "/calls/:id", "http.status": 204 });
+    expect(sink.events[0]).not.toHaveProperty("http.route_prefix");
+    expect(JSON.stringify(sink.events)).not.toContain("private-segment");
+  });
+
   it("logs a method miss after exact-path middleware as unmatched", async () => {
     const sink = createTestSink();
     const app = appWith(createLogger({ service: "rakazo-api", sinks: [sink] }));

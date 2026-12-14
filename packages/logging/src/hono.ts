@@ -71,8 +71,10 @@ function matchedRoute(routePath: string): string {
 }
 
 /** Mount last so explicit c.notFound() calls retain the endpoint's own template. */
-export const logRouteMiss: MiddlewareHandler = async (c) => {
+export const logRouteMiss: MiddlewareHandler = async (c, next) => {
+  const index = c.req.routeIndex;
+  await next();
+  if (c.req.routeIndex !== index) return;
   const prefix = matchedRoutes(c).findLast(({ path }) => matchedRoute(path) !== "unmatched");
   if (prefix) enrichLogContext({ "http.route_prefix": prefix.path });
-  return c.notFound();
 };
