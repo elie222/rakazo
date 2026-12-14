@@ -9,7 +9,6 @@ import type { Logger } from "./types.js";
 
 function appWith(logger: Logger) {
   const app = new Hono();
-  app.notFound(logRouteMiss);
   app.use("*", requestLogging(logger));
   app.get("/health", (c) => c.json({ ok: true }));
   app.get("/items/:id", (c) => c.json({ id: c.req.param("id") }));
@@ -78,6 +77,7 @@ describe("hono request logging", () => {
   it("keeps unmatched requests traceable without logging the supplied path", async () => {
     const sink = createTestSink();
     const app = appWith(createLogger({ service: "rakazo-api", sinks: [sink] }));
+    app.use("*", logRouteMiss);
     const response = await app.request("/unknown/private-segment?token=private-query");
     expect(sink.events[0]).toMatchObject({
       level: "warn",
@@ -91,11 +91,23 @@ describe("hono request logging", () => {
     expect(JSON.stringify(sink.events)).not.toContain("private-");
   });
 
+  it("retains the endpoint template when the handler explicitly calls notFound", async () => {
+    const sink = createTestSink();
+    const app = appWith(createLogger({ service: "rakazo-api", sinks: [sink] }));
+    app.get("/optional/:id", (c) => c.notFound());
+    app.use("*", logRouteMiss);
+    await app.request("/optional/private-segment");
+    expect(sink.events[0]).toMatchObject({ "http.route": "/optional/:id", "http.status": 404 });
+    expect(sink.events[0]).not.toHaveProperty("http.route_prefix");
+    expect(JSON.stringify(sink.events)).not.toContain("private-segment");
+  });
+
   it("logs a method miss after exact-path middleware as unmatched", async () => {
     const sink = createTestSink();
     const app = appWith(createLogger({ service: "rakazo-api", sinks: [sink] }));
     app.use("/models", (_, next) => next());
     app.get("/models", (c) => c.json([]));
+    app.use("*", logRouteMiss);
     await app.request("/models", { method: "POST" });
     expect(sink.events[0]).toMatchObject({
       "http.route": "unmatched",
@@ -110,6 +122,7 @@ describe("hono request logging", () => {
     app.use("/rpc/*", async (c, next) =>
       c.req.method === "POST" ? c.json({ error: "missing" }, 404) : next(),
     );
+    app.use("*", logRouteMiss);
     await app.request("/rpc/private-segment");
     await app.request("/rpc/private-segment", { method: "POST" });
     expect(sink.events[0]).toMatchObject({

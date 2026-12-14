@@ -758,11 +758,9 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
   };
   const router = createRouter(routerDeps);
   const app = new Hono();
-  app.onError(handleHttpError).notFound(logRouteMiss);
+  app.onError(handleHttpError);
   const inFlight = trackInFlightRequests();
-  app.use("*", inFlight.middleware);
-  app.use("*", requestLogging(logger));
-  app.use("*", clientSurfaceLogging());
+  app.use("*", inFlight.middleware, requestLogging(logger), clientSurfaceLogging());
   app.use("*", clientIpMiddleware(clientIp, env.clientIpHeader));
   app.use(
     "*",
@@ -943,6 +941,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
       databaseProbe(prisma),
     ),
   );
+  app.use("*", logRouteMiss);
 
   let stopped: Promise<void> | undefined;
   return {
