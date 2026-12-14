@@ -5,12 +5,24 @@ type Row = PushRecord & { userId: string };
 
 export class MemoryPushTokenStore implements PushTokenStore {
   private rows: Row[] = [];
+  private revision = 0;
   readonly desktop = new Map<
     string,
-    { userId: string; token: string; sessionId: string; live?: { spaceId: string; until: Date } }
+    {
+      userId: string;
+      token: string;
+      sessionId: string;
+      revision: string;
+      live?: { spaceId: string; until: Date };
+    }
   >();
   async saveDesktop(userId: string, token: string, sessionId: string) {
-    this.desktop.set(credentialDigest(token), { userId, token, sessionId });
+    this.desktop.set(credentialDigest(token), {
+      userId,
+      token,
+      sessionId,
+      revision: String(++this.revision),
+    });
     return true;
   }
   async desktopTargets(userId: string, spaceId: string): Promise<DesktopPushTarget[]> {
@@ -20,13 +32,14 @@ export class MemoryPushTokenStore implements PushTokenStore {
           row.userId === userId &&
           !(row.live?.spaceId === spaceId && row.live.until.getTime() > Date.now()),
       )
-      .map(([id, row]) => ({ id, token: row.token }));
+      .map(([id, row]) => ({ id, token: row.token, revision: row.revision }));
   }
   async hasDesktopTarget(userId: string, spaceId: string) {
     return (await this.desktopTargets(userId, spaceId)).length > 0;
   }
-  async removeDesktop(userId: string, id: string) {
-    if (this.desktop.get(id)?.userId === userId) this.desktop.delete(id);
+  async removeDesktop(userId: string, { id, revision }: DesktopPushTarget) {
+    const row = this.desktop.get(id);
+    if (row?.userId === userId && row.revision === revision) this.desktop.delete(id);
   }
   async markDesktopLive(
     userId: string,

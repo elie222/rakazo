@@ -191,6 +191,18 @@ suite("database push registrations", () => {
     expect(await api.list(user("a"))).toEqual([]);
   });
 
+  it("ignores a late rejection of a token the same Mac registered again", async () => {
+    const mac = "cd".repeat(32);
+    await api.saveDesktop(user("b"), mac, session("b"));
+    const [old] = await worker.desktopTargets(user("b"), "space-1");
+    await api.saveDesktop(user("b"), mac, session("b"));
+    await worker.removeDesktop(user("b"), old!);
+    const [current] = await worker.desktopTargets(user("b"), "space-1");
+    expect(current?.token).toBe(mac);
+    await worker.removeDesktop(user("b"), current!);
+    expect(await api.hasDesktopTarget(user("b"), "space-1")).toBe(false);
+  });
+
   it("leaves the old alert stream behind when a Mac changes sessions", async () => {
     const replacement = session("replacement");
     await runAsSystem("create a replacement session", () =>
@@ -219,7 +231,7 @@ suite("database push registrations", () => {
     const desktopToken = `${"ab".repeat(32)}`;
     await api.saveDesktop(user("a"), desktopToken, session("a"));
     // Never marked live: the nullable live columns must not hide it.
-    expect(await worker.desktopTargets(user("a"), "space-1")).toEqual([
+    expect(await worker.desktopTargets(user("a"), "space-1")).toMatchObject([
       { id: credentialDigest(desktopToken), token: desktopToken },
     ]);
     await worker.markDesktopLive(user("a"), session("a"), {
@@ -264,7 +276,7 @@ suite("database push registrations", () => {
     await api.saveDesktop(user("a"), rotated, session("a"));
     expect(await worker.desktopTargets(user("a"), "space-1")).toEqual([]);
     await worker.markDesktopLive(user("a"), session("a"), null, marked);
-    expect(await worker.desktopTargets(user("a"), "space-1")).toEqual([
+    expect(await worker.desktopTargets(user("a"), "space-1")).toMatchObject([
       { id: credentialDigest(rotated), token: rotated },
     ]);
     // A session that expires while the app is closed stops its pushes too.

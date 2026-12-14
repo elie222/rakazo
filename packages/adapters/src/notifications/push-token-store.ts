@@ -25,8 +25,8 @@ export type CallPushDevice = CallPushRegistration & {
 /** Desktop apps per account that get pushes; the oldest registration beyond it is dropped. */
 const MAX_DESKTOP_DEVICES = 10;
 
-/** A desktop app's notification token. `id` names it for removal without decrypting it again. */
-export type DesktopPushTarget = { id: string; token: string };
+/** Only the registration that received a rejection can be removed. */
+export type DesktopPushTarget = { id: string; token: string; revision: string };
 
 /** Per-device registrations, shared by API replicas and notification workers. */
 export interface PushTokenStore {
@@ -36,7 +36,7 @@ export interface PushTokenStore {
   desktopTargets?(userId: string, spaceId: string): Promise<DesktopPushTarget[]>;
   /** Whether any desktop app would get a push for this Space, without decrypting tokens. */
   hasDesktopTarget?(userId: string, spaceId: string): Promise<boolean>;
-  removeDesktop?(userId: string, id: string): Promise<void>;
+  removeDesktop?(userId: string, target: DesktopPushTarget): Promise<void>;
   /**
    * Marks this session's desktop apps as showing a Space's alerts until `live.until`. Null clears
    * the mark, but only the one `written` names, so an older stream cannot clear a newer one's.
@@ -304,6 +304,7 @@ export class PrismaPushTokenStore implements PushTokenStore {
       return Promise.all(
         rows.map(async (row) => ({
           id: row.id,
+          revision: row.ciphertext,
           token: await this.encryption.load(row.ciphertext, `desktop-push:${row.id}`),
         })),
       );
@@ -345,9 +346,11 @@ export class PrismaPushTokenStore implements PushTokenStore {
     return rows.filter((row) => sessions.has(row.sessionId));
   }
 
-  async removeDesktop(userId: string, id: string): Promise<void> {
+  async removeDesktop(userId: string, target: DesktopPushTarget): Promise<void> {
     await runAsSystem("remove an invalid desktop notification token", () =>
-      this.prisma.desktopPushDevice.deleteMany({ where: { id, userId } }),
+      this.prisma.desktopPushDevice.deleteMany({
+        where: { id: target.id, userId, ciphertext: target.revision },
+      }),
     );
   }
 

@@ -1128,6 +1128,21 @@ describe("desktop push", () => {
     },
   );
 
+  it("delivers to a Mac even if phone tokens cannot be loaded", async () => {
+    const tokens = new MemoryPushTokenStore();
+    await tokens.saveDesktop("user-1", "a".repeat(64), "session-1");
+    tokens.list = async () => {
+      throw new Error("phone token unavailable");
+    };
+    const desktop = desktopSender();
+    const push = new ExpoPushProvider(tokens, { desktop });
+    await expect(push.hasPushRecipient("user-1", "w")).resolves.toBe(true);
+    await expect(push.deliver(message, notifyContext)).resolves.toBe("delivered");
+    expect(desktop.send).toHaveBeenCalledOnce();
+    desktop.send.mockResolvedValue("failed");
+    await expect(push.deliver(message, notifyContext)).rejects.toThrow("phone token unavailable");
+  });
+
   it("starts phone delivery while the Mac push is still pending", async () => {
     const tokens = new MemoryPushTokenStore();
     await tokens.save("user-1", "ExponentPushToken[test]");

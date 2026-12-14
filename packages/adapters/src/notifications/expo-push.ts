@@ -218,9 +218,15 @@ export class ExpoPushProvider implements NotificationProvider {
 
   /** With a Space, a desktop app already showing that Space's alerts does not count. */
   async hasPushRecipient(userId: string, spaceId = ""): Promise<boolean> {
-    if ((await this.deliverableTokens(userId)).length > 0) return true;
-    if (!this.desktop) return false;
-    return (await this.tokens.hasDesktopTarget?.(userId, spaceId)) ?? false;
+    if (
+      this.desktop &&
+      (await bestEffort(
+        "check desktop recipients",
+        this.tokens.hasDesktopTarget?.(userId, spaceId),
+      ))
+    )
+      return true;
+    return (await this.deliverableTokens(userId)).length > 0;
   }
 
   async send(message: NotificationMessage, context: AdapterContext): Promise<void> {
@@ -331,44 +337,32 @@ export class ExpoPushProvider implements NotificationProvider {
    * device took the push, so a retry never repeats it on a device that already has it.
    */
   async deliver(message: NotificationMessage, context: AdapterContext): Promise<ExpoPushDelivery> {
-    const registrations = await this.deliverableTokens(context.userId);
     const urgent = chatAlertNeedsAttention(message.kind);
     const sound =
       urgent &&
-      (registrations.length > 0 || Boolean(this.desktop)) &&
       (await bestEffort(
         "read notification sound preference",
         this.notificationSounds?.(context.userId),
       )) === true;
-    const [desktop, results] = await Promise.all([
-      this.deliverDesktop(message, context, sound).catch((error) => {
-        getLogger().error("desktop push delivery failed", { error });
-        return "failed" as const;
-      }),
-      Promise.allSettled(
-        registrations.map((registration) =>
-          this.deliverTo(registration, message, context, urgent, sound),
-        ),
-      ),
+    return deliveryResult([
+      this.deliverPhones(message, context, urgent, sound),
+      this.deliverDesktop(message, context, sound),
     ]);
-    // A desktop app that took the alert counts like any phone that did.
-    const delivered =
-      desktop === "sent" ||
-      results.some((result) => result.status === "fulfilled" && result.value === "delivered");
-    const thrown = delivered ? -1 : results.findIndex((result) => result.status === "rejected");
-    // The caller reports the failure it is thrown; the rest are logged here, once each.
-    for (const [index, result] of results.entries())
-      if (result.status === "rejected" && index !== thrown)
-        getLogger().error("expo push device delivery failed", {
-          error: result.reason,
-          tokenDigest: credentialDigest(registrations[index]!.token),
-        });
-    if (delivered) return "delivered";
-    const failed = results[thrown];
-    if (failed?.status === "rejected") throw failed.reason;
-    // Thrown like an Expo failure, so callers that retry a notice retry this one too.
-    if (desktop === "failed") throw new Error("Desktop push failed.");
-    return "undeliverable";
+  }
+
+  private async deliverPhones(
+    message: NotificationMessage,
+    context: AdapterContext,
+    urgent: boolean,
+    sound: boolean,
+  ): Promise<ExpoPushDelivery> {
+    const registrations = await this.deliverableTokens(context.userId);
+    return deliveryResult(
+      registrations.map((registration) =>
+        this.deliverTo(registration, message, context, urgent, sound),
+      ),
+      registrations,
+    );
   }
 
   private async deliverTo(
@@ -443,19 +437,20 @@ export class ExpoPushProvider implements NotificationProvider {
     message: NotificationMessage,
     context: AdapterContext,
     sound: boolean,
-  ): Promise<"sent" | "failed" | "none"> {
+  ): Promise<ExpoPushDelivery> {
     const desktop = this.desktop;
-    if (!desktop) return "none";
+    if (!desktop) return "undeliverable";
     const targets = (await this.tokens.desktopTargets?.(context.userId, context.spaceId)) ?? [];
-    const results = await Promise.all(
+    return deliveryResult(
       targets.map(async (target) => {
         const result = await desktop.send(target.token, message, context.spaceId, sound);
-        if (result === "invalid") await this.tokens.removeDesktop?.(context.userId, target.id);
-        return result;
+        if (result === "sent") return "delivered";
+        if (result === "failed") throw new Error("Desktop push failed.");
+        await this.tokens.removeDesktop?.(context.userId, target);
+        return "undeliverable";
       }),
+      targets,
     );
-    if (results.includes("sent")) return "sent";
-    return results.includes("failed") ? "failed" : "none";
   }
 
   /** Drops the token when the receipt says the device is no longer registered. */
@@ -615,4 +610,27 @@ async function readExpoPushBody(response: Response, signal: AbortSignal): Promis
     if (error instanceof SyntaxError) return undefined;
     throw error;
   }
+}
+
+// A retry would duplicate an alert on any device that already accepted it.
+async function deliveryResult(
+  sends: Promise<ExpoPushDelivery>[],
+  targets?: readonly { token: string }[],
+): Promise<ExpoPushDelivery> {
+  const results = await Promise.allSettled(sends);
+  const delivered = results.some(
+    (result) => result.status === "fulfilled" && result.value === "delivered",
+  );
+  const thrown = delivered ? -1 : results.findIndex((result) => result.status === "rejected");
+  // The caller reports the failure it is thrown; the rest are logged here, once each.
+  for (const [index, result] of results.entries())
+    if (result.status === "rejected" && index !== thrown)
+      getLogger().error("push delivery failed", {
+        error: result.reason,
+        ...(targets ? { tokenDigest: credentialDigest(targets[index]!.token) } : {}),
+      });
+  if (delivered) return "delivered";
+  const failed = results[thrown];
+  if (failed?.status === "rejected") throw failed.reason;
+  return "undeliverable";
 }
