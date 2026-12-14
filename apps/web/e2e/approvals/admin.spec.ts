@@ -39,6 +39,33 @@ test("server admins can open the admin tools from one page", async ({ page }, te
   }
 });
 
+test("admins see why the updater cannot update the server", async ({ page }, testInfo) => {
+  await signup(page, `admin-updater-${Date.now()}@rakazo.test`, "password12", "Demo Admin");
+  await completeOnboarding(page);
+  await page.route("**/rpc/me", (route) => makeAdmin(route, "me"));
+  await page.route("**/rpc/bootstrap", (route) => makeAdmin(route, "bootstrap"));
+  const refusal =
+    "Could not read the deployment environment file at /srv/rakazo/.env: EACCES: permission denied, open '/srv/rakazo/.env'";
+  await page.route("**/rpc/updater/status", (route) =>
+    route.fulfill({
+      status: 400,
+      json: { json: { defined: false, code: "BAD_REQUEST", status: 400, message: refusal } },
+    }),
+  );
+  await page.goto("/admin");
+
+  const section = page.getByTestId("server-update-section");
+  await expect(section.getByText(refusal)).toBeVisible();
+  await expect(section.getByRole("button", { name: "Check for updates" })).toHaveCount(0);
+
+  for (const theme of ["dark", "light"]) {
+    await page.evaluate((theme) => localStorage.setItem("rakazo.uiAppearance", theme), theme);
+    await page.reload();
+    await expect(section.getByText(refusal)).toBeVisible();
+    await captureScreenshot(page, testInfo, `admin-updater-refusal-${theme}`);
+  }
+});
+
 test("an admin can retry a failed access check", async ({ page }) => {
   await signup(page, `admin-retry-${Date.now()}@rakazo.test`, "password12", "Demo Admin");
   await completeOnboarding(page);
