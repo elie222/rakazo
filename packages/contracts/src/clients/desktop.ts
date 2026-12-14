@@ -1,5 +1,10 @@
 import type { PageAbility } from "../artifacts/page-abilities.js";
 import type { AppIcon } from "./app-icons.js";
+import type {
+  RakazoDesktopPointAsk,
+  RakazoDesktopPointAskPrefs,
+  RakazoDesktopPointAskSettings,
+} from "./desktop-point-ask.js";
 import type { RakazoDesktopPhoneAccess } from "./phone-pairing.js";
 
 /**
@@ -203,6 +208,11 @@ export interface RakazoDesktop {
   passkeys?: {
     /** Relying parties this build is associated with for system passkeys (macOS); others fail. */
     rpIds: () => Promise<string[]>;
+  };
+  pointAsk?: RakazoDesktopPointAsk;
+  pointAskSettings?: {
+    get: () => Promise<RakazoDesktopPointAskSettings>;
+    set: (prefs: RakazoDesktopPointAskPrefs) => Promise<RakazoDesktopPointAskSettings | null>;
   };
   /** Absent on older desktop releases or remote servers; manages explicit phone access for This computer. */
   phoneAccess?: RakazoDesktopPhoneAccess;

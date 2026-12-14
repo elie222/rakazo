@@ -63,6 +63,8 @@ export interface ExecutorDeps {
   };
   /** Built-in MCP presets this deployment can connect, offered alongside managed app catalogs. */
   mcpSourcePresets?: () => Promise<McpSourcePreset[]>;
+  /** True when the deployment has an admin-configured default OAuth client covering this endpoint. */
+  hasDefaultMcpOAuthClient?: (endpoint: string) => Promise<boolean>;
   /** Fallback search against the public MCP directory when managed catalogs and presets miss. */
   searchPublicMcpCatalog?: (
     query: string,

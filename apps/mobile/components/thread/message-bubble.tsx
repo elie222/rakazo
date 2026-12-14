@@ -607,9 +607,12 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
   }
   const attachments = attachmentGroups(message.blocks);
   if (attachments.length > 0) {
-    const caption = message.blocks
-      .flatMap((block) => (block.kind === "text" && block.text ? [block.text] : []))
-      .join("\n");
+    const caption = blockText({
+      ...message,
+      blocks: message.blocks.filter(
+        (block) => block.kind === "text" || block.kind === "point_source",
+      ),
+    });
     const speaker =
       message.role === "bot"
         ? (botDisplayName(members, bots, message.botId) ?? botName)

@@ -274,6 +274,14 @@ export const TABLE_PLANS: Readonly<Record<string, TablePlan>> = {
   },
 
   // Left behind
+  dev_sandboxes: {
+    skip: "ephemeral dev sandboxes are bound to the source install's provider",
+    ...leftWith(IN_SPACES),
+  },
+  dev_sandbox_templates: {
+    skip: "dev sandbox template snapshots are bound to the source install's provider",
+    ...leftWith(IN_SPACES),
+  },
   session: { skip: SIGN_IN, count: OWN },
   passkey: { skip: "a passkey is bound to the source's domain", count: OWN },
   verification: { skip: SIGN_IN },

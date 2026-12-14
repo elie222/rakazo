@@ -1,10 +1,14 @@
 import type { DesktopSetup } from "@rakazo/contracts";
-import type { BrowserWindow } from "electron";
+import { secureHttpOrigin } from "@rakazo/contracts/network-host";
+import type { WebContents } from "electron";
+import { BrowserWindow } from "electron";
 import type { UserDeviceAccess } from "./devices/user-device.js";
 import type { prepareHostComputer } from "./this-computer/host-computer.js";
 import type { StackController } from "./this-computer/local-stack.js";
 import type { DesktopUpdateController } from "./updates/auto-update.js";
 import type { AppTarget } from "./windows/app-frame.js";
+
+export const POINT_ASK_ARGUMENT = "--point-ask";
 
 export const desktop = {
   mainWindow: null,
@@ -22,6 +26,7 @@ export const desktop = {
   // that runs before the first real window exists must not count as "all closed".
   liveProbeWindows: 0,
   launchUpdateCheckScheduled: false,
+  launchHidden: process.argv.includes(POINT_ASK_ARGUMENT),
   hostComputer: undefined,
   userDevices: undefined,
 } as {
@@ -46,6 +51,7 @@ export const desktop = {
   /** Created once the app's language is known, so its first message is in it. */
   desktopUpdater: DesktopUpdateController;
   launchUpdateCheckScheduled: boolean;
+  launchHidden: boolean;
   localStack: StackController;
   hostComputer: Awaited<ReturnType<typeof prepareHostComputer>> | undefined;
   userDevices: UserDeviceAccess | undefined;
@@ -64,7 +70,43 @@ export function permissionTarget(): AppTarget | null {
   return appTarget(desktop.mainWindow);
 }
 
+export const pointAskWindow: { current: BrowserWindow | null } = { current: null };
+
+export function pointAskTarget(): AppTarget | null {
+  const target = appTarget(pointAskWindow.current);
+  if (
+    !target ||
+    desktop.replacedAppWindow ||
+    target.url !== desktop.currentTargetUrl ||
+    !secureHttpOrigin(target.url)
+  )
+    return null;
+  if (desktop.mainWindow && permissionTarget()?.url !== target.url) return null;
+  return isPointPage(target.webContents.mainFrame.url, new URL(target.url).origin) ? target : null;
+}
+
+export function pointMicrophoneTarget(): AppTarget | null {
+  return pointAskWindow.current?.isVisible() ? pointAskTarget() : null;
+}
+
+export function isPointPage(address: string, origin: string) {
+  const url = URL.parse(address);
+  return url?.origin === origin && (url.pathname === "/app" || url.pathname.startsWith("/app/"));
+}
+
 /** The window a server switch is replacing and the server it was opened for; null outside a switch. */
 export function replacedAppTarget(): AppTarget | null {
   return appTarget(desktop.replacedAppWindow);
+}
+
+/** Server URLs the desktop app is running or displaying for `sender`. */
+export function serverUrlsForSender(sender: WebContents): string[] {
+  const urls: string[] = [];
+  const win = BrowserWindow.fromWebContents(sender);
+  const target = win ? appWindowTargets.get(win) : undefined;
+  if (target) urls.push(target);
+  if (desktop.currentTargetUrl) urls.push(desktop.currentTargetUrl);
+  const localWebUrl = desktop.localStack?.webUrl();
+  if (localWebUrl) urls.push(localWebUrl);
+  return urls;
 }
