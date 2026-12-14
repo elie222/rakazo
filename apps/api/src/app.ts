@@ -66,7 +66,6 @@ import {
   startServerFoundation,
   stripeBillingConfigFromEnv,
   UserDevices,
-  unwrapObjectAgentHomeStore,
   verifyModelServesAgents,
   withHostComputerScreen,
 } from "@rakazo/adapters";
@@ -117,7 +116,7 @@ import { mountBotAccess, prepareMcpAuthorization } from "./bot-access/public-api
 import { mountBotAvatarFiles } from "./bots/bot-avatar-file.js";
 import { createSpeechSummarizer } from "./calls/speech-summary.js";
 import { mountVoiceHttpRoutes } from "./calls/voice.js";
-import { homeRetentionSweep } from "./computers/home-retention.js";
+import { startHomeCleanup } from "./computers/home-cleanup.js";
 import { localSignupAdmitter, mountLocalComputerHost } from "./computers/local-settings.js";
 import { mountScreenTarget } from "./computers/screen-proxy.js";
 import { mountArtifactHttpRoutes } from "./content/artifact-routes.js";
@@ -143,8 +142,8 @@ import {
   withClientIp,
 } from "./http/client-ip.js";
 import { databaseProbe, healthRoutes } from "./http/health.js";
-import { startHourlySweep } from "./http/hourly-sweep.js";
 import { trackInFlightRequests } from "./http/in-flight-requests.js";
+import { startPeriodicSweep } from "./http/periodic-sweep.js";
 import { mountApiRequestBodyLimits } from "./http/request-body-limit.js";
 import { mountRpcRoute } from "./http/rpc-route.js";
 import { mountScriptAssets } from "./http/script-assets.js";
@@ -328,7 +327,6 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     deploymentLabs: env.deploymentLabs,
   });
   const home = createAgentHomeStore(env.dataDir, prisma, process.env, env.workspaceSaveLimits);
-  void home.removeStaleStaging().catch((error) => getLogger().error("home staging cleanup", error));
   const sandbox: SandboxProvider =
     sandboxOverride ??
     (await createRunSandbox(env.sandboxProvider, {
@@ -628,7 +626,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
   reconciler?.start();
   const stopReferralEmails =
     email && billing?.referralsEnabled && emailCopyAvailable("referral")
-      ? startHourlySweep(
+      ? startPeriodicSweep(
           sendReferralEmails({
             prisma,
             email,
@@ -641,26 +639,19 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
         )
       : undefined;
 
-  // Self-hosted deployments without billing keep every saved home.
-  const onRetentionError = emailErrorLogger("saved home retention failed");
-  const stopHomeRetention =
-    email &&
-    billing &&
-    (unwrapObjectAgentHomeStore(home) || home instanceof RemoteDiskAgentHomeStore)
-      ? startHourlySweep(
-          homeRetentionSweep({
-            prisma,
-            email,
-            appUrl: new URL("/app", env.webOrigin).href,
-            syncBilling: (customerId) => billing.sync(customerId),
-            remoteDiskHome: home instanceof RemoteDiskAgentHomeStore ? home : undefined,
-            onError: onRetentionError,
-          }),
-          onRetentionError,
-        )
-      : undefined;
+  const stopHomeCleanup = startHomeCleanup(
+    home,
+    email && billing
+      ? {
+          prisma,
+          email,
+          appUrl: new URL("/app", env.webOrigin).href,
+          syncBilling: (customerId) => billing.sync(customerId),
+        }
+      : undefined,
+  );
 
-  const stopOrganizationDeletions = startHourlySweep(
+  const stopOrganizationDeletions = startPeriodicSweep(
     finishStalledOrganizationDeletions({
       ...spaceDeletionDeps,
       billing,
@@ -978,7 +969,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
         await userDeviceHub?.close();
         await oauthLogins.abortAll();
         await stopReferralEmails?.();
-        await stopHomeRetention?.();
+        await stopHomeCleanup();
         await stopOrganizationDeletions();
         await reconciler?.stop();
         await oauthTokenUpgrade;

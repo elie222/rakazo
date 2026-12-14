@@ -1,6 +1,7 @@
 import type { Hash } from "node:crypto";
 import { createHash, randomBytes } from "node:crypto";
-import { mkdir, readdir, stat } from "node:fs/promises";
+import type { StatsFs } from "node:fs";
+import { mkdir, readdir, stat, statfs } from "node:fs/promises";
 import path from "node:path";
 import type {
   AdapterContext,
@@ -50,7 +51,7 @@ import { workspaceSaveLimits } from "./workspace-save-policy.js";
 const HOMES_PREFIX = "homes/";
 const SWEEP_INTERVAL_MS = 60 * 60_000;
 /** Leftover staging and idle cached copies are cleared this often. */
-const CACHE_SWEEP_INTERVAL_MS = 10 * 60_000;
+export const HOME_CACHE_SWEEP_INTERVAL_MS = 10 * 60_000;
 /** A remote computer's cached copy nothing has read for this long is removed. */
 const IDLE_CACHE_MS = 60 * 60_000;
 /** An export in progress marks its copy as used this often. */
@@ -313,15 +314,21 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
     });
   }
 
-  /** Evicts cached copies of remote computers' homes that nothing read in the last hour. */
-  async evictIdleCaches(now = Date.now()): Promise<number> {
+  /** Leave several reader heartbeats even when disk space is low. */
+  async evictIdleCaches(
+    now = Date.now(),
+    space?: Pick<StatsFs, "bavail" | "blocks">,
+  ): Promise<number> {
     const homes = await this.localHomes();
+    if (!homes.length) return 0;
+    const disk = space ?? (await statfs(this.root));
+    const idleMs = disk.bavail < disk.blocks / 4 ? 3 * READER_HEARTBEAT_MS : IDLE_CACHE_MS;
     const kinds = await this.records.kinds(homes);
     let evicted = 0;
     for (const botId of homes) {
       const kind = kinds.get(botId);
       if (!kind || sandboxKindCapabilities(kind).serverHomeMount === "always") continue;
-      if (await this.evictCache(botId, { idleBefore: now - IDLE_CACHE_MS })) evicted += 1;
+      if (await this.evictCache(botId, { idleBefore: now - idleMs })) evicted += 1;
     }
     return evicted;
   }
@@ -906,6 +913,17 @@ export function unwrapObjectAgentHomeStore(home: AgentHomeStore): ObjectAgentHom
   return undefined;
 }
 
+/** Each host has its own downloads. Only the worker sweeps shared storage. */
+export async function sweepHomeCache(home: LocalAgentHomeStore, now = Date.now()) {
+  const staging = await home.removeStaleStaging(now);
+  const cached = (await unwrapObjectAgentHomeStore(home)?.evictIdleCaches(now)) ?? 0;
+  if (staging || cached)
+    getLogger().info("home.cache.swept", {
+      "home.staging.removed": staging,
+      "home.cache.evicted": cached,
+    });
+}
+
 /**
  * Home cleanup for the worker's reconciler: staging left by killed processes and idle cached
  * copies every ten minutes, and unowned objects or remote disks hourly.
@@ -918,15 +936,9 @@ export function homeStorageSweeper(home: AgentHomeStore): (() => Promise<void>) 
   let lastObjects: number | undefined;
   return async () => {
     const now = Date.now();
-    if (lastCache === undefined || now - lastCache >= CACHE_SWEEP_INTERVAL_MS) {
+    if (lastCache === undefined || now - lastCache >= HOME_CACHE_SWEEP_INTERVAL_MS) {
       lastCache = now;
-      const staging = await home.removeStaleStaging(now);
-      const cached = objectStore ? await objectStore.evictIdleCaches(now) : 0;
-      if (staging || cached)
-        getLogger().info("home.cache.swept", {
-          "home.staging.removed": staging,
-          "home.cache.evicted": cached,
-        });
+      await sweepHomeCache(home, now);
     }
     let firstError: unknown;
     if (

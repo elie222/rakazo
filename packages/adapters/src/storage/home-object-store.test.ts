@@ -25,6 +25,7 @@ import {
   HomeSaveConflictError,
   ObjectAgentHomeStore,
   PrismaAgentHomeRecords,
+  sweepHomeCache,
 } from "./home-object-store.js";
 import { HomeRestoreRunningError, HomeVersionNotFoundError } from "./home-versions.js";
 import { MemoryObjectStorage } from "./object-storage.test-support.js";
@@ -1455,12 +1456,26 @@ describe("the local cache of object-backed homes", () => {
     for (const homeKey of ["remote-idle", "docker-idle"])
       await utimes(path.join(root, "home-revisions", `${homeKey}.txt`), hoursAgo, hoursAgo);
 
-    expect(await store.evictIdleCaches(now)).toBe(1);
+    await sweepHomeCache(store, now);
     expect((await readdir(path.join(root, "homes"))).sort()).toEqual([
       "docker-idle",
       "remote-recent",
     ]);
     expect(await store.readFile("remote-idle", "a.txt", context)).toBe("remote-idle");
+  });
+
+  it("shortens cache retention under disk pressure without evicting recent reads", async () => {
+    const { root, store } = await setup(["warm", "recent"]);
+    for (const key of ["warm", "recent"]) {
+      await store.commit(key, await staged({ "a.txt": key }), context);
+      await store.hydrate(key);
+    }
+    const now = Date.now();
+    const warm = new Date(now - 30 * 60_000);
+    await utimes(path.join(root, "home-revisions", "warm.txt"), warm, warm);
+    expect(await store.evictIdleCaches(now, { blocks: 100, bavail: 50 })).toBe(0);
+    expect(await store.evictIdleCaches(now, { blocks: 100, bavail: 10 })).toBe(1);
+    expect(await entries(path.join(root, "homes"))).toEqual(["recent"]);
   });
 
   it("evicts a downloaded copy once retention has cleared the stored home", async () => {
