@@ -1,5 +1,6 @@
 import type { HomeExportOptions } from "@rakazo/adapter-kit";
 import type { Actor } from "@rakazo/contracts";
+import { AGENT_IMPORT_MAX_FILES, GROK_BOT_EXPORT_MAX_LENGTH } from "@rakazo/contracts";
 import { readRakazoBotExport } from "@rakazo/core";
 import { illustratedAvatar } from "@rakazo/core/illustrated-avatar";
 import type { PrismaClient } from "@rakazo/db";
@@ -113,6 +114,32 @@ describe("exporting several bots", () => {
 
     expect(response.status).toBe(500);
   });
+
+  it.each(["count", "size"])(
+    "stops before the workspace when memory exceeds the import %s",
+    async (limit) => {
+      const memory =
+        limit === "count"
+          ? Array.from({ length: AGENT_IMPORT_MAX_FILES + 1 }, (_, i) => ({
+              path: `note-${i}.md`,
+              content: "ok",
+            }))
+          : [{ path: "notes.md", content: "x".repeat(GROK_BOT_EXPORT_MAX_LENGTH) }];
+      const prisma = botDb({ memory: async () => memory });
+      const home = homeOf();
+      const read = vi.spyOn(home, "exportHome");
+      await expect(
+        exportBotManifest(
+          { prisma: prisma as unknown as PrismaClient, home },
+          actor,
+          juniper as Parameters<typeof exportBotManifest>[2],
+        ),
+      ).rejects.toThrow("Too large to export");
+      expect(read).not.toHaveBeenCalled();
+      expect(prisma.message.findMany).not.toHaveBeenCalled();
+      if (limit === "count") expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
+    },
+  );
 
   it("rejects a single download when only the complete formatted manifest crosses the limit", async () => {
     const deps = { prisma: botDb() as unknown as PrismaClient, home: homeOf() };

@@ -3,9 +3,11 @@ import { resolveBotWorkspacePath } from "@rakazo/adapters";
 import type { Auth } from "@rakazo/auth";
 import type { Actor, ExportManifest } from "@rakazo/contracts";
 import {
+  AGENT_IMPORT_MAX_FILES,
   GROK_BOT_EXPORT_MAX_LENGTH,
   Id,
   RAKAZO_EXPORT_MAX_BYTES,
+  RakazoBotImportSchema,
   resolveBotAvatarSet,
 } from "@rakazo/contracts";
 import {
@@ -123,6 +125,24 @@ async function buildBotExport(
     budget.spend,
     signal,
   );
+  const setup = {
+    version: 1 as const,
+    exportedAt: new Date().toISOString(),
+    bot: {
+      name: bot.name,
+      description: bot.description,
+      instructions: bot.instructions,
+      color: restoredAvatarColor(bot),
+      avatarSet: resolveBotAvatarSet(bot.avatarSet),
+    },
+    memory,
+    routines,
+  };
+  // The import sends only these fields. Files and history can only add leftOut markers.
+  const projection = RakazoBotImportSchema.safeParse({ ...setup, leftOut: [] });
+  if (!projection.success || JSON.stringify(projection.data).length > GROK_BOT_EXPORT_MAX_LENGTH) {
+    throw new BotExportTooLargeError();
+  }
   const files: ExportManifest["files"] = [];
   if (!isPrivateBot(bot)) {
     const directory = resolveBotWorkspacePath(computerMode, bot.id, "");
@@ -147,7 +167,7 @@ async function buildBotExport(
     deps.prisma,
     bot.thread.id,
     EXPORT_MESSAGE_PAGE_SIZE,
-    { includePeerRuns: true, signal },
+    { format: "manifest", signal },
   )) {
     for (const message of page) budget.spend(message);
     pages.push(page);
@@ -155,17 +175,7 @@ async function buildBotExport(
   const history = pages.reverse().flat();
   signal?.throwIfAborted();
   const manifest: ExportManifest = {
-    version: 1 as const,
-    exportedAt: new Date().toISOString(),
-    bot: {
-      name: bot.name,
-      description: bot.description,
-      instructions: bot.instructions,
-      color: restoredAvatarColor(bot),
-      avatarSet: resolveBotAvatarSet(bot.avatarSet),
-    },
-    memory,
-    routines,
+    ...setup,
     files,
     history,
   };
@@ -193,6 +203,7 @@ async function exportRows<T>(
       const entries = await read(batch.map(({ id }) => id));
       signal?.throwIfAborted();
       for (const row of entries) {
+        if (rows.length >= AGENT_IMPORT_MAX_FILES) throw new BotExportTooLargeError();
         spend(row);
         rows.push(row);
       }

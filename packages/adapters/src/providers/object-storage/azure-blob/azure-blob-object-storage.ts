@@ -154,7 +154,8 @@ export class AzureBlobObjectStorage implements ObjectStorage {
     }
   }
 
-  async *get(key: string): AsyncGenerator<Uint8Array> {
+  async *get(key: string, signal?: AbortSignal): AsyncGenerator<Uint8Array> {
+    signal?.throwIfAborted();
     const { client } = await this.connect();
     const controller = new AbortController();
     let idle: NodeJS.Timeout | undefined;
@@ -174,10 +175,13 @@ export class AzureBlobObjectStorage implements ObjectStorage {
     try {
       const { readableStreamBody } = await client
         .getBlobClient(this.key(key))
-        .download(0, undefined, { abortSignal: controller.signal });
+        .download(0, undefined, {
+          abortSignal: signal ? AbortSignal.any([signal, controller.signal]) : controller.signal,
+        });
       if (!readableStreamBody) throw new Error("Object storage returned no body");
       for await (const chunk of readableStreamBody) {
         clearTimeout(idle);
+        signal?.throwIfAborted();
         yield chunk as Uint8Array;
         arm();
       }

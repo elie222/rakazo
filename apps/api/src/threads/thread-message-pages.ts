@@ -150,29 +150,52 @@ export async function* exportMessagePages(
   prisma: PrismaClient,
   threadId: string,
   pageSize: number,
-  { includePeerRuns, signal }: { includePeerRuns: boolean; signal?: AbortSignal },
+  { format, signal }: { format: "manifest" | "markdown"; signal?: AbortSignal },
 ): AsyncGenerator<ThreadMessage[]> {
+  const markdown = format === "markdown";
+  // Only the complete bot manifest includes reply previews. Markdown never needs parents.
+  const quoteBytes = markdown
+    ? Prisma.empty
+    : Prisma.sql`
+    + coalesce(octet_length(m."replyQuotes"::text), 0)
+    + coalesce(octet_length(m."replyQuote"), 0) + coalesce(octet_length(parent.blocks::text), 0)`;
+  const parentJoin = markdown
+    ? Prisma.empty
+    : Prisma.sql`
+    LEFT JOIN messages parent ON parent.id = m."replyToMessageId" AND parent."threadId" = m."threadId"`;
   let before: number | undefined;
   for (;;) {
     signal?.throwIfAborted();
-    // Keep content reads on Prisma's decryption path. Size reply parents too, since an
-    // off-page reply loads its parent to build the quote.
     const page: { seq: number; bytes: number }[] = await prisma.$queryRaw`
-      SELECT m.seq, octet_length(m.blocks::text) + coalesce(octet_length(m."replyQuotes"::text), 0)
-        + coalesce(octet_length(m."replyQuote"), 0) + coalesce(octet_length(parent.blocks::text), 0) AS bytes
-      FROM messages m LEFT JOIN messages parent ON parent.id = m."replyToMessageId" AND parent."threadId" = m."threadId"
+      SELECT m.seq, octet_length(m.blocks::text) ${quoteBytes} AS bytes
+      FROM messages m ${parentJoin}
       WHERE m."threadId" = ${threadId}
       ${before === undefined ? Prisma.empty : Prisma.sql`AND m.seq < ${before}`}
       ORDER BY m.seq DESC LIMIT ${pageSize}`;
     signal?.throwIfAborted();
     for (const batch of exportBatches(page)) {
       signal?.throwIfAborted();
-      const rows = await prisma.message.findMany({
+      const rows: MessageRow[] = await prisma.message.findMany({
+        ...(markdown
+          ? {
+              select: {
+                id: true,
+                threadId: true,
+                seq: true,
+                role: true,
+                blocks: true,
+                botId: true,
+                authorUserId: true,
+                runId: true,
+                createdAt: true,
+              },
+            }
+          : {}),
         where: { threadId, seq: { in: batch.map((row) => row.seq) } },
         orderBy: { seq: "asc" },
       });
       signal?.throwIfAborted();
-      const visible = includePeerRuns ? rows : await withoutPeerRunMessages(prisma, rows);
+      const visible = markdown ? await withoutPeerRunMessages(prisma, rows) : rows;
       signal?.throwIfAborted();
       const messages = await toThreadMessages(prisma, visible, signal);
       signal?.throwIfAborted();
@@ -313,8 +336,8 @@ type MessageRow = {
   blocks: Prisma.JsonValue;
   botId: string | null;
   authorUserId?: string | null;
-  replyToMessageId: string | null;
-  replyQuote: string | null;
+  replyToMessageId?: string | null;
+  replyQuote?: string | null;
   replyQuotes?: Prisma.JsonValue;
   replyTo?: {
     threadId: string;

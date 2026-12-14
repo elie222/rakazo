@@ -261,7 +261,7 @@ export async function exportChat(
     prisma,
     target.threadId,
     EXPORT_MESSAGE_PAGE_SIZE,
-    { includePeerRuns: false, signal },
+    { format: "markdown", signal },
   )) {
     const ids = new Set<string>();
     for (const message of messages) {

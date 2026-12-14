@@ -1025,7 +1025,7 @@ describe("thread message pages", () => {
     const prisma = { $queryRaw: sizes, message: { findMany } } as unknown as PrismaClient;
 
     const pages = [];
-    for await (const page of exportMessagePages(prisma, "thread-1", 2, { includePeerRuns: true }))
+    for await (const page of exportMessagePages(prisma, "thread-1", 2, { format: "manifest" }))
       pages.push(page);
     const messages = pages.reverse().flat();
 
@@ -1053,7 +1053,7 @@ describe("thread message pages", () => {
     } as unknown as PrismaClient;
     await expect(
       exportMessagePages(prisma, "thread-1", 1, {
-        includePeerRuns: false,
+        format: "markdown",
         signal: controller.signal,
       }).next(),
     ).rejects.toMatchObject({ name: "AbortError" });
@@ -1065,7 +1065,7 @@ describe("thread message pages", () => {
     const findMany = vi.fn();
     const prisma = { message: { findMany } } as unknown as PrismaClient;
     await expect(
-      exportMessagePages(prisma, "thread-1", 2, { includePeerRuns: true, signal }).next(),
+      exportMessagePages(prisma, "thread-1", 2, { format: "manifest", signal }).next(),
     ).rejects.toBe(signal.reason);
     expect(findMany).not.toHaveBeenCalled();
   });
