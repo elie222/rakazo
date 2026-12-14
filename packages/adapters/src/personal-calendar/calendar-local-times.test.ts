@@ -100,7 +100,11 @@ test("a calendar write is refused when its offset is not the zone's at that time
     ),
   ).toBeUndefined();
   expect(event("2024-01-15T10:00:00-04:00", "2024-01-15T11:00:00-05:00")).toContain(
-    "start is written with offset -04:00, but that moment is 2024-01-15T09:00:00-05:00 in America/New_York",
+    "start is written with offset -04:00, which America/New_York does not have then. Nothing was saved. For that clock time send 2024-01-15T10:00:00-05:00; for that exact moment send 2024-01-15T09:00:00-05:00.",
+  );
+  // 02:30 is skipped that night; either suggestion is a time the zone has.
+  expect(event("2024-03-10T02:30:00-05:00", "2024-03-10T05:00:00-04:00")).toContain(
+    "For that clock time send 2024-03-10T03:30:00-04:00; for that exact moment send 2024-03-10T03:30:00-04:00.",
   );
   expect(event("2024-01-15T10:00:00-05:00", "2024-01-15T16:00:00Z")).toContain(
     "end is written with offset +00:00",

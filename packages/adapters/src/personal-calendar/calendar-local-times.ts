@@ -1,5 +1,5 @@
 import { CalendarOperation, CalendarResults } from "@rakazo/contracts";
-import { offsetDateTime } from "@rakazo/core";
+import { offsetDateTime, zonedDateTime } from "@rakazo/core";
 import { calendarOffsetRefusal } from "./personal-calendar.tool-definition.js";
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -52,7 +52,12 @@ function offsetError(field: string, value: string, timeZone: string) {
   const actual = local.slice(-6);
   const sent = written[2] ? `${written[2]}${written[3]}:${written[4]}` : "+00:00";
   if (sent.replace("-00:00", "+00:00") === actual) return undefined;
-  return calendarOffsetRefusal(field, sent, local, timeZone);
+  // The clock time as written, moved past the gap when a clock change skips it.
+  const sameClock = zonedDateTime(value.slice(0, 19), timeZone);
+  return calendarOffsetRefusal(field, sent, timeZone, {
+    sameClock: offsetDateTime(sameClock ?? new Date(value), timeZone),
+    sameMoment: local,
+  });
 }
 
 /** Why a calendar write is refused: a time whose offset is not the one its zone has then. */

@@ -1,5 +1,5 @@
 import { routineWakeupJob, SecretStoreUnavailableError } from "@rakazo/adapter-kit";
-import { MISSING_MODEL_RUN_ERROR, ONCE_ROUTINE_CRON, offsetDateTime } from "@rakazo/core";
+import { MISSING_MODEL_RUN_ERROR, ONCE_ROUTINE_CRON } from "@rakazo/core";
 import { Prisma } from "@rakazo/db";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { McpEventRequestError } from "../mcp/events/event-client.js";
@@ -1746,43 +1746,43 @@ describe("updateScheduleFromTool", () => {
       "Europe/Berlin",
       "2026-11-16T09:00:00.000Z",
       "Europe/London",
-      "2026-11-16T10:00:00.000Z",
+      "2026-11-16T10:00:00+00:00",
     ],
     [
       "0 10 * * 1",
       "Europe/London",
       "2026-11-16T10:00:00.000Z",
       "Europe/Berlin",
-      "2026-11-16T09:00:00.000Z",
+      "2026-11-16T10:00:00+01:00",
     ],
-    ["30 2 * * 0", "UTC", "2027-03-28T02:30:00.000Z", "Europe/Berlin", "2027-03-28T01:30:00.000Z"],
+    ["30 2 * * 0", "UTC", "2027-03-28T02:30:00.000Z", "Europe/Berlin", "2027-03-28T03:30:00+02:00"],
     [
       "0 * * * *",
       "Asia/Kolkata",
       "2026-11-02T00:30:00.000Z",
       "Europe/Berlin",
-      "2026-11-02T01:00:00.000Z",
+      "2026-11-02T02:00:00+01:00",
     ],
     [
       "0 * * * *",
       "Europe/Berlin",
       "2026-11-02T01:00:00.000Z",
       "Asia/Kolkata",
-      "2026-11-01T20:30:00.000Z",
+      "2026-11-02T02:00:00+05:30",
     ],
     [
       "0 */7 * * *",
       "Europe/Berlin",
       "2026-10-20T03:00:00.000Z",
       "Europe/London",
-      "2026-10-20T03:00:00.000Z",
+      "2026-10-20T04:00:00+01:00",
     ],
     [
       "0 0 */3 * *",
       "Europe/Berlin",
       "2026-11-02T23:00:00.000Z",
       "America/New_York",
-      "2026-11-03T05:00:00.000Z",
+      "2026-11-03T00:00:00-05:00",
     ],
   ])(
     "keeps the next run (%s) when only the timezone changes from %s",
@@ -1793,10 +1793,7 @@ describe("updateScheduleFromTool", () => {
         timezone: from,
         nextRunAt: new Date(next),
       });
-      await expect(update({ timezone: to })).resolves.toMatchObject({
-        ok: true,
-        nextRunAt: offsetDateTime(new Date(moved), to),
-      });
+      await expect(update({ timezone: to })).resolves.toMatchObject({ ok: true, nextRunAt: moved });
     },
   );
 

@@ -30,8 +30,8 @@ export const personalCalendarTools: ConnectorTool[] = Object.entries(CalendarAct
 export function calendarOffsetRefusal(
   field: string,
   sent: string,
-  local: string,
   timeZone: string,
+  resend: { sameClock: string; sameMoment: string },
 ): string {
-  return `${field} is written with offset ${sent}, but that moment is ${local} in ${timeZone}. Nothing was saved. Send the local clock time you mean with the offset ${timeZone} has then.`;
+  return `${field} is written with offset ${sent}, which ${timeZone} does not have then. Nothing was saved. For that clock time send ${resend.sameClock}; for that exact moment send ${resend.sameMoment}.`;
 }
