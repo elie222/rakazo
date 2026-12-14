@@ -93,7 +93,12 @@ it("shows the complete note before offering Add and distinguishes focus loss fro
   const pages: Array<{ detail: string; action: string }> = [];
   const mac = createMacApps({
     verifyClaim: async () => true,
-    handlers: { notes: createNotesHandler(async () => ({ ok: true, data: true })) },
+    handlers: {
+      notes: createNotesHandler(async () => ({
+        ok: true,
+        data: { accountId: "one", folderId: "books", accountName: "Personal", name: "Notes" },
+      })),
+    },
     helper: vi.fn(),
     stillFromApp: () => true,
     report: vi.fn(),
@@ -105,7 +110,7 @@ it("shows the complete note before offering Add and distinguishes focus loss fro
   expect(await mac.prepare(caller(), { kind: "notes", operation })).toEqual({
     status: "unavailable",
   });
-  expect(pages.map((p) => p.detail).join("")).toBe(`Club\n\n${text}`);
+  expect(pages.map((p) => p.detail).join("")).toBe(`Notes\nPersonal\n\nClub\n\n${text}`);
   expect(pages[0]?.detail.endsWith(" ")).toBe(true);
   expect(pages.map((p) => p.action)).toEqual(["Continue", "Add"]);
 });
@@ -130,7 +135,12 @@ it("uses the remaining request time to dismiss an unanswered sheet", async () =>
   try {
     const mac = createMacApps({
       verifyClaim: async () => true,
-      handlers: { notes: createNotesHandler(async () => ({ ok: true, data: true })) },
+      handlers: {
+        notes: createNotesHandler(async () => ({
+          ok: true,
+          data: { accountId: "one", folderId: "books", accountName: "Personal", name: "Notes" },
+        })),
+      },
       helper: vi.fn(),
       stillFromApp: () => true,
       report: vi.fn(),
@@ -229,7 +239,12 @@ it.each(["denied", "chat closed"])(
 it("dismisses the active sheet when its chat closes", async () => {
   const page = caller();
   const mac = createMacApps({
-    handlers: { notes: createNotesHandler(async () => ({ ok: true, data: true })) },
+    handlers: {
+      notes: createNotesHandler(async () => ({
+        ok: true,
+        data: { accountId: "one", folderId: "books", accountName: "Personal", name: "Notes" },
+      })),
+    },
     verifyClaim: async () => true,
     helper: vi.fn(),
     stillFromApp: () => true,

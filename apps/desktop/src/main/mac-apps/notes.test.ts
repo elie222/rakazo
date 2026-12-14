@@ -5,6 +5,7 @@ import type { NotesAnswer } from "./notes.js";
 import { createNotesHandler } from "./notes.js";
 import { NOTES_SCRIPT } from "./notes-script.js";
 
+const destination = { accountId: "one", folderId: "books", accountName: "Personal", name: "Notes" };
 const note = {
   id: "x-coredata://note/p1",
   title: "Groceries",
@@ -15,7 +16,7 @@ const note = {
 function setup(answers: Record<string, NotesAnswer> = {}, confirmed = true) {
   const run = vi.fn(
     async ({ action }: { action: string }): Promise<NotesAnswer> =>
-      answers[action] ?? { ok: true, data: action === "summary" ? note : true },
+      answers[action] ?? { ok: true, data: action === "summary" ? note : destination },
   );
   const context = {
     helper: vi.fn(),
@@ -28,7 +29,7 @@ const create = { action: "create_note", input: { title: "Groceries", text: "Milk
 
 describe("notes handler", () => {
   it("reports a refused Automation permission before asking the person", async () => {
-    const { handler, context } = setup({ access: { ok: false, error: "denied" } });
+    const { handler, context } = setup({ destination: { ok: false, error: "denied" } });
     expect(await handler.prepare(create, context)).toEqual({ status: "denied" });
     expect(context.confirm).not.toHaveBeenCalled();
   });
@@ -146,11 +147,21 @@ it("reads search summaries by ID and drops locked, newly locked and removed note
 
 it("preserves indentation and escapes markup in the HTML sent to Notes", () => {
   let body = "";
+  const folder = { id: () => destination.folderId, name: () => destination.name };
+  const account = {
+    id: () => destination.accountId,
+    name: () => destination.accountName,
+    defaultFolder: folder,
+    folders: { byId: () => folder },
+  };
+  let current = account;
   const answer = vm.runInNewContext(`${NOTES_SCRIPT}\nanswer`, {
     ObjC: { import: () => {} },
     Application: () => ({
-      defaultAccount: { defaultFolder: {} },
-      make: ({ withProperties }: { withProperties: { body: string } }) => {
+      defaultAccount: current,
+      accounts: { byId: (id: string) => (id === account.id() ? account : undefined) },
+      make: ({ at, withProperties }: { at: unknown; withProperties: { body: string } }) => {
+        expect(at).toBe(folder);
         body = withProperties.body;
         return {
           id: () => note.id,
@@ -161,7 +172,9 @@ it("preserves indentation and escapes markup in the HTML sent to Notes", () => {
       },
     }),
   });
-  answer("create_note", { title: "A & B", text: "  a  b\n\n\t<x>" });
+  const approved = answer("destination", {});
+  current = { ...account, id: () => "other" };
+  answer("create_note", { ...approved, title: "A & B", text: "  a  b\n\n\t<x>" });
   expect(body).toContain("A &amp; B");
   expect(body).toContain("<pre><span>  a  b\n\n\t&lt;x&gt;</span></pre>");
 });

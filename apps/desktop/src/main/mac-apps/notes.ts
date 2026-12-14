@@ -2,7 +2,7 @@ import { NOTE_TEXT_MAX, NoteSummary, NotesOperation, NotesResults } from "@rakaz
 import { t } from "../i18n.js";
 import { reportDesktopError } from "../system/monitoring.js";
 import type { MacAppHandler } from "./mac-apps.js";
-import { helperFailure, oneLine, previewField, UNAVAILABLE } from "./mac-apps.js";
+import { accountLabel, helperFailure, oneLine, previewField, UNAVAILABLE } from "./mac-apps.js";
 import type { MacHelperAnswer } from "./mac-helper.js";
 import { macScript, runMacHelper } from "./mac-helper.js";
 import { NOTES_SCRIPT } from "./notes-script.js";
@@ -90,7 +90,10 @@ export function createNotesHandler(run: RunNotesScript): MacAppHandler {
         };
       }
 
-      const access = await run({ action: "access", signal });
+      const access = await run({
+        action: operation.action === "create_note" ? "destination" : "access",
+        signal,
+      });
       if (!access.ok) return helperFailure(access);
 
       if (operation.action === "search_notes") {
@@ -112,18 +115,40 @@ export function createNotesHandler(run: RunNotesScript): MacAppHandler {
         };
       }
 
+      const { accountId, folderId, accountName, name } = (access.data ?? {}) as Record<
+        string,
+        unknown
+      >;
+      if (
+        typeof accountId !== "string" ||
+        !accountId ||
+        typeof folderId !== "string" ||
+        !folderId ||
+        typeof name !== "string" ||
+        !oneLine(name) ||
+        typeof accountName !== "string" ||
+        !oneLine(accountName)
+      )
+        return UNAVAILABLE;
+      const target = { accountId, folderId, accountName, name };
       const { title, text } = operation.input;
       if (
         !(await confirm({
           title: t("Add note?"),
-          detail: [previewField(title), previewField(text)].filter(Boolean).join("\n\n"),
+          detail: [accountLabel(target), previewField(title), previewField(text)]
+            .filter(Boolean)
+            .join("\n\n"),
           action: t("Add"),
         }))
       )
         return { status: "cancelled" };
       return {
         perform: async () =>
-          result("create_note", await run({ action: "create_note", input: operation.input }), true),
+          result(
+            "create_note",
+            await run({ action: "create_note", input: { ...operation.input, ...target } }),
+            true,
+          ),
       };
     },
   };

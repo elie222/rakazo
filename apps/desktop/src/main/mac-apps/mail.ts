@@ -45,7 +45,7 @@ function result<Action extends keyof typeof MailResults>(
   answer: MacHelperAnswer,
   write = false,
 ) {
-  // The compose window opens before the save, so any failure but a refusal may leave a draft.
+  // A save can succeed even if opening the compose window fails.
   if (!answer.ok) return write && answer.error !== "denied" ? UNCERTAIN : helperFailure(answer);
   const parsed = MailResults[action].safeParse(answer.data);
   if (parsed.success) return { status: "ok", data: parsed.data } as const;

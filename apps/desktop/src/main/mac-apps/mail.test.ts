@@ -199,7 +199,7 @@ describe("mail handler", () => {
     expect(run).not.toHaveBeenCalledWith(expect.objectContaining({ action: "draft_mac_mail" }));
   });
 
-  it("reads a failed draft save as uncertain, since the compose window opens first", async () => {
+  it("reads a failed draft save as uncertain, since Mail may already have saved it", async () => {
     const { handler, context } = setup({ draft_mac_mail: { ok: false, error: "missing" } });
     const prepared = await handler.prepare(
       {
@@ -244,4 +244,32 @@ it("sorts a single Mail selection and clips a read before a split emoji", () => 
     text: "a",
     truncated: true,
   });
+});
+
+it("keeps a partial Mail draft hidden when a recipient cannot be added", () => {
+  const draft = {
+    visible: false,
+    toRecipients: [] as string[],
+    ccRecipients: {
+      push() {
+        throw new Error("refused");
+      },
+    },
+    save: vi.fn(),
+  };
+  const answer = vm.runInNewContext(`${MAIL_SCRIPT}\nanswer`, {
+    ObjC: { import: () => {} },
+    Application: () => ({
+      OutgoingMessage: (props: object) => Object.assign(draft, props),
+      outgoingMessages: [],
+      ToRecipient: ({ address }: { address: string }) => address,
+      CcRecipient: () => ({}),
+    }),
+  });
+  expect(() =>
+    answer("draft_mac_mail", { to: ["one@example.test"], cc: ["two@example.test"] }),
+  ).toThrow("refused");
+  expect(draft.toRecipients).toEqual(["one@example.test"]);
+  expect(draft.visible).toBe(false);
+  expect(draft.save).not.toHaveBeenCalled();
 });

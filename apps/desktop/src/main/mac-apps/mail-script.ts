@@ -112,12 +112,13 @@ function answer(command, input) {
       const draft = Mail.OutgoingMessage({
         subject: input.subject,
         content: input.text,
-        visible: true,
+        visible: false,
       });
       Mail.outgoingMessages.push(draft);
       for (const address of input.to) draft.toRecipients.push(Mail.ToRecipient({ address }));
       for (const address of input.cc || []) draft.ccRecipients.push(Mail.CcRecipient({ address }));
       draft.save();
+      draft.visible = true;
       return { subject: short(draft.subject()) };
     }
   }

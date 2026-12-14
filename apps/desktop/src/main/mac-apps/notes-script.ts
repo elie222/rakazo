@@ -38,6 +38,11 @@ function answer(command, input) {
     case "access":
       Notes.defaultAccount.name();
       return true;
+    case "destination": {
+      const account = Notes.accounts.byId(Notes.defaultAccount.id());
+      const folder = account.folders.byId(account.defaultFolder.id());
+      return { accountId: account.id(), folderId: folder.id(), accountName: account.name(), name: folder.name() };
+    }
     case "summary": {
       const note = Notes.notes.byId(input.noteId);
       if (note.passwordProtected()) throw new Error("locked");
@@ -85,9 +90,13 @@ function answer(command, input) {
     case "create_note": {
       const body = "<div><h1>" + escape(input.title) + "</h1></div><pre><span>" +
         escape(input.text) + "</span></pre>";
+      const account = Notes.accounts.byId(input.accountId);
+      const folder = account.folders.byId(input.folderId);
+      if (account.id() !== input.accountId || folder.id() !== input.folderId ||
+          account.name() !== input.accountName || folder.name() !== input.name) throw new Error("missing");
       const note = Notes.make({
         new: "note",
-        at: Notes.defaultAccount.defaultFolder,
+        at: folder,
         withProperties: { body },
       });
       return summary(note);

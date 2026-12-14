@@ -39,6 +39,7 @@
   },
   "build": {
     "appId": "dev.rakazo.desktop",
+    "afterPack": "./scripts/verify-mac-helpers.cjs",
     "protocols": [
       {
         "name": "Rakazo",
