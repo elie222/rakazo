@@ -1,4 +1,4 @@
-import { MISSING_MODEL_RUN_ERROR } from "@rakazo/core";
+import { ClientError, MISSING_MODEL_RUN_ERROR } from "@rakazo/core";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ExecutorDeps } from "../executor/executor-deps.js";
 import { resolveConnectedModelKey, resolveModelKey, resolveRunModel } from "./run-model.js";
@@ -83,7 +83,7 @@ describe("the model an admin set for everyone", () => {
         botId: "bot",
         summaryOf: { threadId: "thread", runId: "event" },
       }),
-    ).rejects.toThrow("Connect that model provider first");
+    ).rejects.toBeInstanceOf(ClientError);
     expect(load).not.toHaveBeenCalled();
   });
 

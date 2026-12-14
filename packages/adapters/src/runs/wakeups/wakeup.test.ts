@@ -71,10 +71,24 @@ const WHERE = { spaceId: "space-1", botId: "bot-1", receivedAt: 0 };
 describe("InMemoryJobQueue", () => {
   afterEach(() => vi.useRealTimers());
 
-  it("starts without worker tables on a Prisma-only database", async () => {
+  const cleanup = {
+    name: "cli.profile.cleanup" as const,
+    payload: { deletedUserId: "fixture" },
+    replaceKey: "cli.owner.cleanup:fixture",
+  };
+
+  it("runs and cancels cleanups without worker tables on a Prisma-only database", async () => {
     const query = vi.fn(async (_sql: TemplateStringsArray) => [{ installed: false }]);
     const queue = new InMemoryJobQueue({ $queryRaw: query } as unknown as PrismaClient);
-    await queue.start(handlers());
+    const target = handlers();
+    await queue.start(target);
+    await queue.enqueue(cleanup);
+    await queue.cancel(cleanup.replaceKey);
+    await queue.enqueueIn({} as JobTransaction, cleanup);
+    await queue.awaitIdle();
+    expect(target["cli.profile.cleanup"]).toHaveBeenCalledOnce();
+    await queue.cancelIn({} as JobTransaction, cleanup.replaceKey);
+    expect(queue.failureCounts()).toEqual([]);
     expect(query).toHaveBeenCalledOnce();
     expect(query.mock.calls[0]?.[0]).toEqual(
       expect.arrayContaining([expect.stringContaining("to_regclass")]),
@@ -82,29 +96,67 @@ describe("InMemoryJobQueue", () => {
     await queue.close();
   });
 
+  it("persists the remaining cleanup budget and deadline across restarts", async () => {
+    vi.useFakeTimers();
+    const update = vi.fn(async () => 1);
+    const row = {
+      key: cleanup.replaceKey,
+      payload: cleanup.payload,
+      run_at: new Date(),
+      attempts: 1,
+      max_attempts: 3,
+    };
+    const target = handlers();
+    target["cli.profile.cleanup"] = async () => {
+      throw new RetryJobLaterError(60000);
+    };
+    for (const attempts of [2, 3]) {
+      const queue = new InMemoryJobQueue({
+        $queryRaw: vi
+          .fn()
+          .mockResolvedValueOnce([{ installed: true }])
+          .mockResolvedValue([row]),
+        $executeRaw: update,
+      } as unknown as PrismaClient);
+      await queue.start(target);
+      await queue.awaitIdle();
+      const next = new Date(Date.now() + 60000);
+      expect(update).toHaveBeenLastCalledWith(
+        expect.anything(),
+        attempts,
+        next.toISOString(),
+        row.key,
+        JSON.stringify(row.payload),
+      );
+      expect(queue.failureCounts()).toHaveLength(attempts === 3 ? 1 : 0);
+      await queue.close();
+      row.attempts = attempts;
+      row.run_at = next;
+      vi.setSystemTime(next);
+    }
+  });
+
   it("acknowledges only the original cleanup when its handler queues a replacement", async () => {
     const backups: string[] = [];
     const acknowledge = vi.fn();
     const queue = new InMemoryJobQueue({
-      $queryRaw: async () => [{ installed: false }],
+      $queryRaw: vi
+        .fn()
+        .mockResolvedValueOnce([{ installed: true }])
+        .mockResolvedValue([]),
       $executeRawUnsafe: async (_sql: string, _name: string, payload: string) =>
         backups.push(payload),
       $executeRaw: acknowledge,
     } as unknown as PrismaClient);
-    const job = {
-      name: "cli.profile.cleanup" as const,
-      payload: { deletedUserId: "fixture" },
-      replaceKey: "cli.owner.cleanup:fixture",
-    };
     const target = handlers();
     target["cli.profile.cleanup"] = async () =>
-      queue.enqueue({ ...job, availableAt: new Date(Date.now() + 60000) });
+      queue.enqueue({ ...cleanup, availableAt: new Date(Date.now() + 60000) });
     await queue.start(target);
-    await queue.enqueue(job);
+    await queue.enqueue(cleanup);
     await queue.awaitIdle();
     expect(backups).toHaveLength(2);
     expect(backups[0]).not.toEqual(backups[1]);
-    expect(acknowledge).toHaveBeenCalledWith(expect.anything(), job.replaceKey, backups[0]);
+    expect(acknowledge).toHaveBeenCalledWith(expect.anything(), cleanup.replaceKey, backups[0]);
     await queue.close();
   });
 

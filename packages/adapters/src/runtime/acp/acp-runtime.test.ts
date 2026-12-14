@@ -798,7 +798,8 @@ describe("acpAgentRuntime", () => {
         }),
       );
       if (mode === "removed") expect(error?.message).toContain("disconnected");
-      else expect(text).toBe("from the fallback");
+      else expect(error).toBeInstanceOf(ProfileWatchError);
+      expect(text).toBe("");
     },
   );
 

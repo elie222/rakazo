@@ -1126,6 +1126,13 @@ describePostgres("Graphile background jobs (PostgreSQL contract)", () => {
       await system.$transaction((tx) => first.enqueueIn(tx, job));
       await first.awaitIdle();
       await first.close();
+      const held = await keyedRow(job.replaceKey);
+      expect(held?.attempts).toBe(0);
+      expect(held?.runAt.getTime()).toBeGreaterThan(Date.now());
+      await testPool().query(
+        "update graphile_worker._private_jobs set run_at = now() where key = $1",
+        [job.replaceKey],
+      );
       await second.start(handlers({ "cli.profile.cleanup": cleanup }));
       await second.awaitIdle();
       expect(cleanup).toHaveBeenCalledTimes(1);

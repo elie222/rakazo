@@ -15,7 +15,7 @@ import {
   creditOfferingFromConnectionId,
   OPENAI_COMPATIBLE_PROVIDER_ID,
 } from "@rakazo/contracts";
-import { MISSING_MODEL_RUN_ERROR, savedThinkingLevel } from "@rakazo/core";
+import { ClientError, MISSING_MODEL_RUN_ERROR, savedThinkingLevel } from "@rakazo/core";
 import { readSpacePolicy } from "@rakazo/db";
 import { agentCli } from "../../cli-models/agent-clis.js";
 import {
@@ -625,9 +625,9 @@ export function resolvedModelRunFields(
   };
 }
 
-class ProviderNotConnectedError extends Error {
+class ProviderNotConnectedError extends ClientError {
   constructor() {
-    super(PINNED_PROVIDER_NOT_CONNECTED);
+    super("BAD_REQUEST", PINNED_PROVIDER_NOT_CONNECTED);
   }
 }
 

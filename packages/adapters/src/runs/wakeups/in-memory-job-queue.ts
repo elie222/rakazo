@@ -87,10 +87,12 @@ export class InMemoryJobQueue implements JobPublisher, JobQueueOrder, JobWorkerH
   private acceptingClosingJobs = false;
   private closeRequested = false;
 
+  private backup?: PrismaClient;
+
   constructor(private readonly prisma?: PrismaClient) {}
 
   async enqueue(job: BackgroundJob): Promise<void> {
-    await this.queue(job, this.prisma);
+    await this.queue(job, this.backup);
   }
 
   private async queue(job: BackgroundJob, tx?: JobTransaction): Promise<void> {
@@ -144,7 +146,7 @@ export class InMemoryJobQueue implements JobPublisher, JobQueueOrder, JobWorkerH
   // Only the backup commits with the caller. The timer can still fire on rollback,
   // so the handler checks the current credential before touching a profile.
   async enqueueIn(tx: JobTransaction, job: BackgroundJob): Promise<void> {
-    await this.queue(job, this.prisma ? tx : undefined);
+    await this.queue(job, this.backup ? tx : undefined);
   }
 
   async enqueueManyIn(tx: JobTransaction, jobs: readonly BackgroundJob[]): Promise<void> {
@@ -156,13 +158,13 @@ export class InMemoryJobQueue implements JobPublisher, JobQueueOrder, JobWorkerH
    * rollback never loses a backup still needed. Marked ended, it holds its named queue back no more.
    */
   async cancelIn(tx: JobTransaction, replaceKey: string): Promise<void> {
-    if (this.prisma && isCleanupKey(replaceKey)) await cancelGraphileJob(tx, replaceKey);
+    if (this.backup && isCleanupKey(replaceKey)) await cancelGraphileJob(tx, replaceKey);
     const job = this.existingJob(replaceKey);
     if (job) job.ended = true;
   }
 
   async cancel(replaceKey: string): Promise<void> {
-    if (this.prisma && isCleanupKey(replaceKey)) await cancelGraphileJob(this.prisma, replaceKey);
+    if (this.backup && isCleanupKey(replaceKey)) await cancelGraphileJob(this.backup, replaceKey);
     this.unschedule(replaceKey);
   }
 
@@ -249,22 +251,24 @@ export class InMemoryJobQueue implements JobPublisher, JobQueueOrder, JobWorkerH
     // Prisma-only databases have no worker schema to recover from.
     const [worker] = await this.prisma.$queryRaw<Array<{ installed: boolean }>>`
       SELECT to_regclass('graphile_worker._private_jobs') IS NOT NULL AS installed`;
-    if (!worker?.installed) return;
+    this.backup = worker?.installed ? this.prisma : undefined;
+    if (!this.backup) return;
     const pending = await this.prisma.$queryRaw<
-      Array<{ key: string; payload: unknown; run_at: Date }>
+      Array<{ key: string; payload: unknown; run_at: Date; attempts: number; max_attempts: number }>
     >`
-      SELECT j.key, j.payload, j.run_at FROM graphile_worker._private_jobs j
+      SELECT j.key, j.payload, j.run_at, j.attempts, j.max_attempts FROM graphile_worker._private_jobs j
       JOIN graphile_worker._private_tasks t ON t.id = j.task_id
-      WHERE t.identifier = 'cli.profile.cleanup' AND j.key IS NOT NULL AND j.locked_at IS NULL`;
-    for (const { key, payload, run_at } of pending) {
+      WHERE t.identifier = 'cli.profile.cleanup' AND j.key IS NOT NULL AND j.locked_at IS NULL
+        AND j.attempts < j.max_attempts`;
+    for (const { key, payload, run_at, attempts, max_attempts } of pending) {
       if (!isCleanupKey(key) || this.existingJob(key)) continue;
       this.schedule({
         name: "cli.profile.cleanup",
         payload,
         replaceKey: key,
         availableAt: run_at,
-        attempts: 0,
-        maxAttempts: DEFAULT_JOB_MAX_ATTEMPTS,
+        attempts,
+        maxAttempts: max_attempts,
         place: ++this.places,
       });
     }
@@ -310,28 +314,37 @@ export class InMemoryJobQueue implements JobPublisher, JobQueueOrder, JobWorkerH
       // Handlers normally get one attempt. A held job hasn't used it yet.
       run: async () => {
         await dispatchJob(handlers, job.name, unpacked.payload, undefined, LAST_ATTEMPT);
-        if (this.prisma && job.name === "cli.profile.cleanup" && job.replaceKey)
+        if (this.backup && job.name === "cli.profile.cleanup" && job.replaceKey)
           // The wrapped payload includes a unique job ID. A replacement can reuse
           // both the key and business payload while this timer is running.
-          await this.prisma.$executeRaw`
+          await this.backup.$executeRaw`
             DELETE FROM graphile_worker._private_jobs
             WHERE key = ${job.replaceKey} AND locked_at IS NULL
               AND payload::jsonb = ${JSON.stringify(job.payload)}::jsonb`;
       },
-    }).catch((error: unknown) => {
-      // A deletion may still be committing. Bound retries if teardown was abandoned.
-      if (
-        error instanceof RetryJobLaterError &&
-        (error.held || (job.name === "cli.profile.cleanup" && job.attempts + 1 < job.maxAttempts))
-      ) {
+    })
+      .catch(async (error: unknown) => {
+        if (!(error instanceof RetryJobLaterError)) throw error;
+        const availableAt = new Date(Date.now() + error.delayMs);
         if (!error.held) job.attempts++;
+        if (job.name === "cli.profile.cleanup") {
+          // A replacement can share the key. Only advance this specific backup.
+          if (this.backup && job.replaceKey) {
+            await this.backup.$executeRaw`
+            UPDATE graphile_worker._private_jobs
+            SET attempts = ${job.attempts}, run_at = ${availableAt.toISOString()}::timestamptz
+            WHERE key = ${job.replaceKey} AND locked_at IS NULL
+              AND payload::jsonb = ${JSON.stringify(job.payload)}::jsonb`;
+          }
+          if (job.attempts >= job.maxAttempts) throw error;
+        } else if (!error.held) throw error;
         // Keep its queue position, but never displace a newer job or restart a closing queue.
         if (!this.closing && !this.existingJob(job.replaceKey))
-          this.schedule({ ...job, availableAt: new Date(Date.now() + error.delayMs) });
-        return;
-      }
-      this.failures.set(job.name, (this.failures.get(job.name) ?? 0) + 1);
-    });
+          this.schedule({ ...job, availableAt });
+      })
+      .catch(() => {
+        this.failures.set(job.name, (this.failures.get(job.name) ?? 0) + 1);
+      });
     this.active.add(active);
     void active.finally(() => {
       this.active.delete(active);

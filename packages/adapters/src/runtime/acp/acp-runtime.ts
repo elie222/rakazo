@@ -16,7 +16,6 @@ import { abortableDelay, ClientError, pollUntil } from "@rakazo/core";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { isTerminatingReplyResult, terminatingReplyText } from "../../approvals/approval-effect.js";
 import { cliEnv, privateFolder } from "../../cli-models/cli-process.js";
-import { ProfileWatchError } from "../../cli-models/owner-cli-profile.js";
 import type { PersonalCliAccessCheck } from "../../cli-models/personal-access.js";
 import { deliverFinishedShells } from "../../computers/sandbox/shell-command-stream.js";
 import { agentCliModelSeesImages } from "../../models/model-vision.js";
@@ -680,7 +679,7 @@ async function runAcpTurn(
     push(replyText.trim() ? { type: "done", text: replyText } : { type: "done" });
   } catch (error) {
     const reason = controller.signal.reason;
-    const profileFailure = reason instanceof ClientError || reason instanceof ProfileWatchError;
+    const profileFailure = reason instanceof ClientError;
     const stopped =
       !profileFailure && (error instanceof TurnAborted || (signal.aborted && !violation));
     // Only a clean stop after the agent heard the prompt can keep the chat's session.

@@ -2,6 +2,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ConnectionSetupError } from "@rakazo/contracts";
+import { deferred } from "@rakazo/core/test-async";
 import { expect, it, vi } from "vitest";
 import { signInOwner } from "./owner-sign-in.js";
 
@@ -9,7 +10,7 @@ it.skipIf(process.platform === "win32").each([true, false])(
   "requires a code before a clean exit (answered: %s)",
   async (answered) => {
     const home = await mkdtemp(join(tmpdir(), "cli-login-"));
-    const code = Promise.withResolvers<string>();
+    const code = deferred<string>();
     try {
       await writeFile(
         join(home, "agy"),
