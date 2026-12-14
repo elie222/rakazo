@@ -1,4 +1,5 @@
 import type { CalendarResponse, NativeCalendarRequest } from "@rakazo/contracts";
+import { isCalendarOperation } from "@rakazo/contracts";
 import { useEffect, useRef } from "react";
 import { AppState } from "react-native";
 import { captureApiRequestContext, currentApiBase, rpc, selectedSpaceId } from "../api/api";
@@ -72,7 +73,8 @@ async function serve(botId: string, signal: AbortSignal) {
   for (const request of pending) {
     if (!current()) return;
     const active = () => current() && performance.now() - pendingStartedAt < request.remainingMs;
-    if (!active()) continue;
+    // The server sends a phone only calendar requests; other apps answer on the desktop.
+    if (!active() || !isCalendarOperation(request.operation)) continue;
     const identifiers = { ...requestIds(request), deviceKey };
     const { prepareDeviceCalendar, validateDeviceCalendarResult } = await import(
       "./device-calendar"
@@ -92,7 +94,7 @@ async function serve(botId: string, signal: AbortSignal) {
     // its original owner/device still match. Losing this response cannot replay a write.
     const claimStartedAt = performance.now();
     const claimed = await rpc("threads/nativeCalendarClaim", identifiers, { ...options, signal });
-    if (!claimed) continue;
+    if (!claimed || !isCalendarOperation(claimed.operation)) continue;
     let response: CalendarResponse;
     if (!current() || performance.now() - claimStartedAt >= claimed.remainingMs)
       response = { status: "unavailable" };

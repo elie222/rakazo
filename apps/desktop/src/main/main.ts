@@ -31,6 +31,7 @@ import { confirmBrowserEgress, registerUserDeviceIpc } from "./devices/user-devi
 import { createWindowDevices } from "./devices/window-devices.js";
 import { createLocaleHandler, errorDetail, startDesktopLocale, t, withDetail } from "./i18n.js";
 import { handleIpc } from "./ipc/ipc.js";
+import { registerMacApps } from "./mac-apps/mac-apps-ipc.js";
 import { registerPageApps } from "./page-apps/page-apps-ipc.js";
 import {
   DEFAULT_LOCAL_WEB_URL,
@@ -872,7 +873,6 @@ app.whenReady().then(async () => {
   const tray = registerDesktopTrayQuickAsk(reopenAppWindow);
   refreshTray = tray.refreshMenu;
   if (process.platform === "darwin") {
-    // Installed builds ship the helper as an extra resource; `pnpm build` compiles it for development.
     const helper = app.isPackaged
       ? path.join(process.resourcesPath, "speech", "rakazo-speech")
       : path.join(app.getAppPath(), "build", "speech", "rakazo-speech");
@@ -884,6 +884,7 @@ app.whenReady().then(async () => {
     );
     handleIpc("desktop.speech.stop", (event, session) => speech.stop(event, session));
     handleIpc("desktop.speech.abort", (event, session) => speech.abort(event, session));
+    registerMacApps();
   }
   handleIpc(
     "desktop.clipboard.write",

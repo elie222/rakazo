@@ -6,12 +6,7 @@ import {
 } from "../runs/tools/run-tool-selection.js";
 import { describeToolActivity } from "../runtime/pi/tools/pi-runtime-tools.js";
 import { FIND_TOOL, USE_TOOL } from "./builtin.tool-definition.js";
-import {
-  CORE_BUILTIN_TOOL_NAMES,
-  findTools,
-  isDeferredTool,
-  partitionTools,
-} from "./builtin-tool-bridge.js";
+import { CORE_BUILTIN_TOOL_NAMES, findTools, partitionTools } from "./builtin-tool-bridge.js";
 
 const find = async (
   deferred: ConnectorTool[],
@@ -264,4 +259,31 @@ describe("bridge tool definitions", () => {
       },
     ]);
   });
+});
+
+it("keeps Mac tools out of other chats and defers their schemas on Mac", () => {
+  const options = {
+    trigger: "user",
+    groupId: null,
+    graphicalToolsAllowed: false,
+    semanticMemoryEnabled: false,
+    messagingChannelRun: false,
+  };
+  const eligible = partitionTools(selectBuiltinToolsForRun({ ...options, macApps: true }));
+  const names = eligible.deferred
+    .filter((t) => !ownerChat.some((other) => other.name === t.name))
+    .map((t) => t.name);
+  expect(names).toEqual(
+    expect.arrayContaining([
+      "search_notes",
+      "read_mac_messages",
+      "search_contacts",
+      "draft_mac_mail",
+      "get_current_location",
+    ]),
+  );
+  for (const groupId of [null, "group"]) {
+    const tools = selectBuiltinToolsForRun({ ...options, groupId, macApps: Boolean(groupId) });
+    expect(tools.some((t) => names.includes(t.name))).toBe(false);
+  }
 });

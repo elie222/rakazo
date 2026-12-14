@@ -7,10 +7,10 @@ import {
   TOOL_QUESTION_FIELDS_MAX,
   ToolQuestionValueSchema,
 } from "../integrations/tool-question.js";
+import { NativeCalendarRequest } from "../native-device/native-device.js";
 import {
   CalendarResponse,
   NativeCalendarDeviceKey,
-  NativeCalendarRequest,
 } from "../personal-calendar/personal-calendar.js";
 import { botId } from "../rpc/inputs.js";
 import { SpaceChangeKind } from "../spaces/space.js";

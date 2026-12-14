@@ -1,6 +1,6 @@
 import type { AgentRunRequest } from "@rakazo/adapter-kit";
 import type { MessageBlock } from "@rakazo/contracts";
-import { APP_USAGE_TODAY, disabledBuiltinToolSet } from "@rakazo/contracts";
+import { APP_USAGE_TODAY, disabledBuiltinToolSet, MAC_DEVICE_PREFIX } from "@rakazo/contracts";
 import {
   BACKGROUND_HELPER_TRIGGER,
   chatAppConnectNote,
@@ -53,6 +53,7 @@ import {
 } from "../../models/model-selection.js";
 import { modelAcceptsImageInput } from "../../models/model-vision.js";
 import { paymentWalletConnected } from "../../payments/payment-wallets.js";
+import { privateDeviceRun } from "../../personal-calendar/native-calendar.js";
 import { phoneCallToolAccess } from "../../phone-calls/phone-call-tool-access.js";
 import { backOffRoutineAfterAccountError } from "../../routines/routine-backoff.js";
 import { pauseRoutineAfterRepeatedFailures } from "../../routines/routine-failure-pause.js";
@@ -576,6 +577,7 @@ export async function resolveRunCapabilities(
           where: { id: run.sourceMessageId },
           select: {
             id: true,
+            nativeCalendarDeviceDigest: true,
             clientNonce: true,
             role: true,
             blocks: true,
@@ -811,6 +813,14 @@ export async function selectRunTools(
   const builtins = [
     ...selectBuiltinToolsForRun({
       ticketBoardEnabled,
+      macApps:
+        sourceMessage?.nativeCalendarDeviceDigest?.startsWith(MAC_DEVICE_PREFIX) &&
+        Boolean(
+          await deps.prisma.run.findFirst({
+            where: { id: run.id, ...privateDeviceRun(run.userId) },
+            select: { id: true },
+          }),
+        ),
       calendarEnabled,
       collectionsEnabled,
       ...(await phoneCallToolAccess(deps, run, parts)),

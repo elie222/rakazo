@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { CalendarOperation } from "@rakazo/contracts";
+import type { CalendarOperation, LocationOperation, NotesOperation } from "@rakazo/contracts";
 import { NATIVE_CALENDAR_WINDOW_MS } from "@rakazo/contracts";
 import {
   asSystem,
@@ -24,7 +24,7 @@ import {
 
 const url = process.env.VERIFY_DATABASE === "1" && process.env.DATABASE_URL;
 
-describe.skipIf(!url)("phone calendar execution", () => {
+describe.skipIf(!url)("native device execution", () => {
   const lease = { owner: "test-worker", fence: 1 };
   const calendar = { source: "device", accountId: "account", calendarId: "calendar" } as const;
   const operation: CalendarOperation = {
@@ -50,6 +50,7 @@ describe.skipIf(!url)("phone calendar execution", () => {
   let sessionId: string;
   const deviceDigest = nativeCalendarDeviceDigest("test device");
 
+  const macDigest = nativeCalendarDeviceDigest("mac-v1:test");
   beforeAll(async () => {
     db = createDb(url as string, {
       keyProvider: new LocalKeyProvider([{ id: "test-key", key: Buffer.alloc(32, 1) }]),
@@ -78,14 +79,18 @@ describe.skipIf(!url)("phone calendar execution", () => {
     if (db) await db.pool.end();
   });
 
-  async function run(trigger = "user", nativeCalendarSessionId: string | null = sessionId) {
+  async function run(
+    trigger = "user",
+    nativeCalendarSessionId: string | null = sessionId,
+    digest = deviceDigest,
+  ) {
     const source = await createThreadMessage(system, {
       threadId: identity.threadId,
       role: "user",
       authorUserId: identity.userId,
       blocks: [{ kind: "text", text: "Calendar fixture" }],
       nativeCalendarSessionId: nativeCalendarSessionId ?? undefined,
-      nativeCalendarDeviceDigest: nativeCalendarSessionId ? deviceDigest : undefined,
+      nativeCalendarDeviceDigest: nativeCalendarSessionId ? digest : undefined,
     });
     const task = await system.task.create({
       data: { ...identity, prompt: "Calendar fixture", status: "running" },
@@ -191,6 +196,88 @@ describe.skipIf(!url)("phone calendar execution", () => {
       ).resolves.toEqual({ status: "unavailable" });
     }
   });
+
+  it("keeps Mac apps off phone sessions", async () => {
+    const deps = { prisma: db.prisma, events };
+    const notes: NotesOperation = { action: "search_notes", input: { query: "Example" } };
+    const phone = await run();
+    await expect(
+      runAsTenant(identity, () =>
+        requestNativeCalendar(deps, phone, lease, notes, new AbortController().signal),
+      ),
+    ).resolves.toEqual({ status: "unsupported" });
+
+    const mac = await run("user", sessionId, macDigest);
+    const origin = {
+      userId: identity.userId,
+      spaceId: identity.spaceId,
+      sessionId,
+      deviceDigest: macDigest,
+    };
+    const signal = new AbortController();
+    const result = runAsTenant(identity, () =>
+      requestNativeCalendar(deps, mac, lease, notes, signal.signal),
+    );
+    const settled = Promise.allSettled([result]);
+    try {
+      await vi.waitFor(
+        async () => {
+          const rows = await runAsTenant(origin, () =>
+            pendingNativeCalendar(db.prisma, origin, identity.botId),
+          );
+          expect(rows.map((row) => row.operation)).toContainEqual(notes);
+        },
+        { timeout: 8_000 },
+      );
+    } finally {
+      signal.abort();
+      await settled;
+    }
+  }, 20_000);
+
+  it("keeps no copy of a location once the run has it", async () => {
+    const deps = { prisma: db.prisma, events };
+    const location: LocationOperation = { action: "get_current_location", input: {} };
+    const mac = await run("user", sessionId, macDigest);
+    const origin = {
+      userId: identity.userId,
+      spaceId: identity.spaceId,
+      sessionId,
+      deviceDigest: macDigest,
+    };
+    const inTenant = <T>(work: () => Promise<T>) => runAsTenant(origin, work);
+    const signal = new AbortController();
+    const result = inTenant(() => requestNativeCalendar(deps, mac, lease, location, signal.signal));
+    const settled = Promise.allSettled([result]);
+    try {
+      const pending = await vi.waitFor(
+        async () => {
+          const rows = await inTenant(() =>
+            pendingNativeCalendar(db.prisma, origin, identity.botId),
+          );
+          const row = rows.find(({ runId }) => runId === mac.id);
+          expect(row).toBeDefined();
+          return row!;
+        },
+        { timeout: 8_000 },
+      );
+      const target = { id: pending.id, runId: mac.id, threadId: identity.threadId };
+      await inTenant(() => claimNativeCalendar(db.prisma, origin, target));
+      const fix = { latitude: 45.5017, longitude: -73.5673, accuracyMeters: 35 };
+      const answer = {
+        status: "ok",
+        data: { ...fix, capturedAt: new Date().toISOString() },
+      } as const;
+      expect(await inTenant(() => finishNativeCalendar(deps, origin, target, answer))).toBe(true);
+      await expect(result).resolves.toEqual(answer);
+      expect(
+        await system.nativeCalendarRequest.findUnique({ where: { id: target.id } }),
+      ).toBeNull();
+    } finally {
+      signal.abort();
+      await settled;
+    }
+  }, 20_000);
 
   it("deletes a removed account's request even when its run is retained", async () => {
     const record = await run();

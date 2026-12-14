@@ -28,12 +28,14 @@ import { IMAGE_RETURNING_COMPUTER_TOOLS } from "../../models/model-vision.js";
 import { MODEL_CANNOT_SEE_MESSAGE } from "../../models/model-vision.prompt.js";
 import { personalCalendarTools } from "../../personal-calendar/personal-calendar.tool-definition.js";
 import { calendarTool } from "../../personal-calendar/run-calendar-tool.js";
+import { macAppTool } from "../../personal-calendar/run-mac-app-tool.js";
 import {
   replayRoutineItemResult,
   runRoutineItemsTool,
 } from "../../routines/items/routine-items.js";
 import { ROUTINE_ITEMS_TOOL } from "../../routines/items/routine-items.tool-definition.js";
 import { strategicInitiativeToolAllowed } from "../../routines/strategic-initiative.js";
+import { macAppTools } from "../../tools/builtin.tool-definition.js";
 import type { RunContext } from "../assembly/run-context.js";
 import { markReadOutsideContent } from "../assembly/run-context.js";
 import { noteComputerTaskStep } from "../lifecycle/run-progress.js";
@@ -138,6 +140,7 @@ const TOOL_HANDLERS = new Map<string, ToolHandler>([
       return call.finish(await readUsage(ctx.deps.prisma, ctx.fleetRun, input.data));
     },
   ],
+  ...macAppTools.map(({ name }) => [name, macAppTool] as const),
   ...[...PAGE_BROWSER_TOOL_NAMES].map((name) => [name, pageBrowserTool] as const),
 ]);
 

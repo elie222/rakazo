@@ -1,4 +1,13 @@
 import type { PageAbility } from "../artifacts/page-abilities.js";
+import type { MacMessagesOperation } from "../mac-messages/mac-messages.js";
+import type {
+  CalendarOperation,
+  CalendarResponse,
+} from "../personal-calendar/personal-calendar.js";
+import type { ContactsOperation } from "../personal-contacts/personal-contacts.js";
+import type { LocationOperation } from "../personal-location/personal-location.js";
+import type { MailOperation } from "../personal-mail/personal-mail.js";
+import type { NotesOperation } from "../personal-notes/personal-notes.js";
 import type { AppIcon } from "./app-icons.js";
 import type { RakazoDesktopPhoneAccess } from "./phone-pairing.js";
 
@@ -84,6 +93,33 @@ export type RakazoDesktopSpeechEvent =
   | { session: number; type: "result"; text: string }
   | { session: number; type: "error"; error: string }
   | { session: number; type: "end" };
+
+/**
+ * Sent by the desktop app's page on every RPC when it can answer bots' requests for the Mac's own
+ * apps. The server then ties those requests to this sign-in, as it does for the mobile app.
+ */
+export const NATIVE_DEVICE_HEADER = "x-rakazo-native-device";
+
+/**
+ * One server request for an app on this Mac. `kind` picks the handler in the desktop main
+ * process; `operation` is that kind's own server contract, which the handler validates again.
+ */
+export type RakazoDesktopMacAppRequest =
+  | { kind: "calendar"; operation: CalendarOperation }
+  | { kind: "reminders"; operation: CalendarOperation }
+  | { kind: "notes"; operation: NotesOperation }
+  | { kind: "messages"; operation: MacMessagesOperation }
+  | { kind: "contacts"; operation: ContactsOperation }
+  | { kind: "mail"; operation: MailOperation }
+  | { kind: "location"; operation: LocationOperation };
+
+/** Every kind answers in the device request shape the server already checks. */
+export type RakazoDesktopMacAppResponse = CalendarResponse;
+
+/** Only the server decides that a request expired. */
+export type RakazoDesktopMacAppFailure = {
+  status: Exclude<CalendarResponse["status"], "ok" | "expired">;
+};
 
 /** App menu items the page carries out; each matches a shortcut the page also handles itself. */
 export const DESKTOP_MENU_COMMANDS = [
@@ -198,6 +234,19 @@ export interface RakazoDesktop {
     open: (appId: string) => Promise<boolean>;
     /** Removes the app and revokes its token. */
     uninstall: (appId: string) => Promise<boolean>;
+  };
+  /**
+   * Private Mac requests. Absent on other platforms and older releases.
+   */
+  macApps?: {
+    /**
+     * Asks macOS for access and the person for confirmation. A ticket lets `perform` run the
+     * request once, from this page only; anything else is the answer to report.
+     */
+    prepare: (
+      request: RakazoDesktopMacAppRequest,
+    ) => Promise<{ ticket: string } | RakazoDesktopMacAppFailure>;
+    perform: (ticket: string) => Promise<RakazoDesktopMacAppResponse>;
   };
   /** Optional for compatibility with older desktop releases. */
   passkeys?: {

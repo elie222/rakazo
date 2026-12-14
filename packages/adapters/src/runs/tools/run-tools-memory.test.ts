@@ -207,6 +207,23 @@ describe("remembering in another private memory document", () => {
     return { memory, result };
   };
 
+  it("refuses a location in durable memory or an expiry condition", async () => {
+    for (const operation of [
+      { action: "add", content: "Near 45.502" },
+      { action: "add", content: "Going out", until: "Near 45.502" },
+    ]) {
+      const { memory, result } = remember({ operations: [operation] }, [], ["45.502"]);
+      await expect(result).resolves.toEqual({ error: expect.any(String) });
+      expect(memory.commit).not.toHaveBeenCalled();
+    }
+    const save = vi.fn();
+    await memoryTools.save_memory!(
+      { secrets: ["45.502"], memory: { semantic: { save } } } as never,
+      { args: { content: "Near 45.502" }, finish: (v: unknown) => v } as never,
+    );
+    expect(save).not.toHaveBeenCalled();
+  });
+
   it("edits one entry and leaves the rest of the document", async () => {
     const { memory, result } = remember(
       {

@@ -166,15 +166,24 @@ export function calendarOperationSource(operation: CalendarOperation) {
   return "calendar" in operation.input ? operation.input.calendar.source : "device";
 }
 
-export const NativeCalendarDeviceKey = z.uuidv4();
+/** Reminders live in their own app on Apple devices, apart from event calendars. */
+export function isReminderOperation(
+  operation: CalendarOperation,
+): operation is Extract<
+  CalendarOperation,
+  { action: "list_reminders" | "create_reminder" | "complete_reminder" }
+> {
+  const { action } = operation;
+  return (
+    action === "list_reminders" || action === "create_reminder" || action === "complete_reminder"
+  );
+}
+
+/** Version the desktop request protocol independently of mobile's existing UUID keys. */
+export const MAC_DEVICE_PREFIX = "mac-v1:";
+export const NativeCalendarDeviceKey = z.union([
+  z.uuidv4(),
+  z.templateLiteral([MAC_DEVICE_PREFIX, z.uuidv4()]),
+]);
 
 export const NATIVE_CALENDAR_WINDOW_MS = 90_000;
-
-export const NativeCalendarRequest = z.object({
-  id: key,
-  runId: key,
-  threadId: key,
-  remainingMs: z.number().int().min(0).max(NATIVE_CALENDAR_WINDOW_MS),
-  operation: CalendarOperation,
-});
-export type NativeCalendarRequest = z.infer<typeof NativeCalendarRequest>;

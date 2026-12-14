@@ -28,7 +28,11 @@ import {
 } from "../../messaging/team-chat/team-chat-tools.tool-definition.js";
 import { filterImageReturningComputerTools } from "../../models/model-vision.js";
 import { ROUTINE_ITEMS_TOOL } from "../../routines/items/routine-items.tool-definition.js";
-import { agentConnectionTools, builtinAgentTools } from "../../tools/builtin.tool-definition.js";
+import {
+  agentConnectionTools,
+  builtinAgentTools,
+  macAppTools,
+} from "../../tools/builtin.tool-definition.js";
 import {
   attachFileWithScreenshot,
   shellDescription,
@@ -68,6 +72,13 @@ export const READ_ONLY_AGENT_TOOLS = new Set([
   "list_calendars",
   "list_calendar_events",
   "list_reminders",
+  "search_notes",
+  "search_contacts",
+  "read_note",
+  "read_mac_messages",
+  "search_mac_mail",
+  "read_mac_mail",
+  "get_current_location",
   "search_history",
   "request_takeover",
   "run_subagent",
@@ -112,6 +123,7 @@ const COLLECTION_TOOL_NAMES = new Set(["collections", "save_collection"]);
 /** Offered only to a user who connected a wallet. */
 const PURCHASE_TOOL_NAMES = new Set(["request_purchase", "purchase_status", "paid_request"]);
 
+const MAC_APP_NAMES = new Set(macAppTools.map((tool) => tool.name));
 export const BUILTIN_AGENT_TOOL_NAMES = new Set(builtinAgentTools.map((tool) => tool.name));
 
 /**
@@ -265,6 +277,7 @@ export function selectBuiltinToolsForRun(options: {
   /** Their connected desktop can look at and drive its apps. */
   userComputerScreen?: boolean;
   /** One of their paired phones lets bots read its app usage. */
+  macApps?: boolean;
   phoneAppUsage?: boolean;
   /** The bot has an email address and this run is its owner's own, outside any group or channel. */
   emailInbox?: boolean;
@@ -365,6 +378,8 @@ export function selectBuiltinToolsForRun(options: {
       (options.userComputer || tool.name !== "user_computer_shell") &&
       (options.userComputer || options.userComputerScreen || tool.name !== "user_computer_list") &&
       (options.userComputerScreen || !USER_COMPUTER_SCREEN_TOOLS.has(tool.name)) &&
+      ((options.macApps && ownChatRun && options.trigger === "user" && !options.voiceCall) ||
+        !MAC_APP_NAMES.has(tool.name)) &&
       (options.phoneAppUsage || tool.name !== PHONE_APP_USAGE_TOOL) &&
       (options.routineItemsEnabled || tool.name !== ROUTINE_ITEMS_TOOL) &&
       ((options.phoneCallsEnabled && ownChatRun && !options.voiceCall) ||
