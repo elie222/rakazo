@@ -42,7 +42,7 @@ export async function runContainerCommand(
   }
 }
 
-async function execContainerCommand(
+export async function execContainerCommand(
   container: Docker.Container,
   argv: string[],
   options: ContainerCommandOptions = {},

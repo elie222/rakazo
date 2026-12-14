@@ -140,7 +140,8 @@ export function dockerComputerToolInstruction(
   disabled?: ReadonlySet<string>,
   offeredToolNames?: ReadonlySet<string>,
 ): string | undefined {
-  if (computerKind !== "docker") return undefined;
+  // Cluster computers run the same image on another host.
+  if (computerKind !== "docker" && computerKind !== "cluster") return undefined;
   const navigate = builtinOffered(disabled, "browser_navigate");
   const act = builtinOffered(disabled, "browser_act");
   const parts = [

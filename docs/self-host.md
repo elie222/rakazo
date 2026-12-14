@@ -210,6 +210,8 @@ Compose bot homes mount only their own subdirectory of the application volume us
 - [Computer providers](./self-host-sandbox-providers.md) and
   [Docker computers](./self-host-docker-computers.md): where bot computers run and how they are
   limited.
+- [Sandbox hosts](./self-host-sandbox-hosts.md): run chosen bots' computers on other machines,
+  each with network access only to what the control plane grants.
 - [Kubernetes / k3s installation](./self-host-kubernetes.md): a staged single-node recipe,
   computer isolation and login-gate troubleshooting ([한국어](./ko-KR/self-host-kubernetes.md)).
 - [Storage and encryption](./self-host-storage.md): content encryption, object storage and upload

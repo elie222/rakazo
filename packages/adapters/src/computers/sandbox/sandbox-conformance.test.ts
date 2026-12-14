@@ -110,6 +110,12 @@ const fixtures: Record<KnownSandboxKind, SandboxConformanceFixture> = {
     workspace: false,
     unsetEnv: true,
   },
+  // A sandbox host's supervisor is the Docker one; only the stored kind differs.
+  cluster: {
+    provider: () => new DockerSandboxProvider(supervisor.url, "test-supervisor-token", "cluster"),
+    workspace: false,
+    unsetEnv: true,
+  },
   daytona: { provider: () => emulatedDaytona().provider, workspace: true, unsetEnv: true },
   railway: { provider: () => emulatedRailway().provider, workspace: false, unsetEnv: true },
   digitalocean: {

@@ -78,6 +78,12 @@ export const COMPUTER_USER = `${COMPUTER_UID}:${COMPUTER_GID}`;
 export { screenPorts };
 export const COMPUTER_CONTROL_PORT = 7070;
 export const SCREEN_HOST = process.env.SANDBOX_SCREEN_HOST ?? "127.0.0.1";
+/**
+ * Host address the screen port is published on. Loopback by default; a supervisor on another
+ * machine than the web proxy publishes on its private-network address (with SANDBOX_SCREEN_HOST
+ * set to the same address) so the proxy can reach the screen.
+ */
+export const SCREEN_BIND = process.env.SANDBOX_SCREEN_BIND?.trim() || "127.0.0.1";
 export type ScreenNetworkMode = "published" | "internal" | "isolated";
 
 export function resolveTeamScreenLimit(value = process.env.SANDBOX_TEAM_SCREEN_LIMIT): number {
@@ -233,16 +239,17 @@ export function resolveScreenNetworkMode(value: string | undefined): ScreenNetwo
  * when that check passes, open otherwise, so a stack installed before the rules
  * existed keeps working on upgrade. Unset here means a host-run supervisor, usually
  * on Docker Desktop, whose VM-hosted bridges the host rules cannot reach, so it stays
- * open.
+ * open. `governed` starts every computer with no outbound network at all and opens only the
+ * destinations its control plane grants, for a bounded time (governed-egress.ts).
  */
-export type ComputerEgressMode = "open" | "restricted";
+export type ComputerEgressMode = "open" | "restricted" | "governed";
 export type ComputerEgressSetting = ComputerEgressMode | "auto";
 
 export function resolveComputerEgressMode(
   value = process.env.SANDBOX_COMPUTER_EGRESS,
 ): ComputerEgressSetting {
   if (value === undefined || value.trim() === "" || value === "open") return "open";
-  if (value === "restricted" || value === "auto") return value;
+  if (value === "restricted" || value === "auto" || value === "governed") return value;
   throw new Error(`Unsupported SANDBOX_COMPUTER_EGRESS value: ${value}`);
 }
 
@@ -591,7 +598,7 @@ export function computerNetworkCreateOptions(
     ...(ipv6 && egress === "open" ? { EnableIPv6: true } : {}),
     ...(subnet ? { IPAM: { Config: [{ Subnet: subnet }] } } : {}),
     Labels: { "rakazo.computerOwner": owner, "rakazo.botId": botId },
-    ...(egress === "restricted"
+    ...(egress !== "open"
       ? { Options: { "com.docker.network.bridge.name": computerBridgeNameFor(botId) } }
       : {}),
   };
@@ -627,7 +634,7 @@ export function computerPortBindings(publishControlPort = false) {
   const PortBindings: Record<string, Array<{ HostIp: string; HostPort: string }>> = {};
   const port = `${screenPorts(0).viewPort}/tcp`;
   ExposedPorts[port] = {};
-  PortBindings[port] = [{ HostIp: "127.0.0.1", HostPort: "0" }];
+  PortBindings[port] = [{ HostIp: SCREEN_BIND, HostPort: "0" }];
   // Host-run Docker Desktop supervisors need an opt-in loopback mapping.
   // Otherwise control stays unpublished on the container network.
   if (publishControlPort) {
@@ -671,22 +678,6 @@ function supportsVolumeSubpaths(apiVersion: string) {
   const match = /^(\d+)\.(\d+)$/.exec(apiVersion);
   return Boolean(
     match && (Number(match[1]) > 1 || (Number(match[1]) === 1 && Number(match[2]) >= 45)),
-  );
-}
-
-export function homeVolumeMatches(
-  mounts: Docker.ContainerInspectInfo["HostConfig"]["Mounts"],
-  volume: { name: string; subpath: string },
-) {
-  return (
-    mounts?.some(
-      (mount) =>
-        mount.Target === "/home/rakazo" &&
-        mount.Type === "volume" &&
-        mount.Source === volume.name &&
-        mount.VolumeOptions?.Subpath === volume.subpath &&
-        !mount.ReadOnly,
-    ) ?? false
   );
 }
 
@@ -762,10 +753,10 @@ export function containerCreateOptions(input: ComputerCreateInput) {
                 Source: input.homeVolume.name,
                 Target: "/home/rakazo",
                 // Docker makes Labels and DriverConfig optional; dockerode's types do not.
-                VolumeOptions: {
-                  NoCopy: true,
-                  Subpath: input.homeVolume.subpath,
-                } as Docker.MountSettings["VolumeOptions"],
+                // A computer's own volume (no subpath) starts as a copy of the image's home.
+                VolumeOptions: (input.homeVolume.subpath
+                  ? { NoCopy: true, Subpath: input.homeVolume.subpath }
+                  : { NoCopy: false }) as Docker.MountSettings["VolumeOptions"],
               },
               ...extraMounts,
             ],
@@ -901,6 +892,12 @@ export function publishedLoopbackControlHostPort(portBindings: ControlPortBindin
     return undefined;
   }
   return bindings.find((binding) => validHostPort(binding.HostPort))?.HostPort;
+}
+
+/** Reuse only containers whose screen is published where SANDBOX_SCREEN_BIND says now. */
+export function screenPublicationMatches(portBindings: ControlPortBindings) {
+  const bindings = portBindings?.[`${screenPorts(0).viewPort}/tcp`];
+  return !bindings?.length || bindings.every((binding) => binding.HostIp === SCREEN_BIND);
 }
 
 /**

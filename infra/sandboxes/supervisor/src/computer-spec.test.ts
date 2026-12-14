@@ -20,6 +20,7 @@ import {
 } from "@rakazo/core/node/desktop-runtime";
 import type Docker from "dockerode";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { homeMountMatches, homeVolumeMatches } from "./computer-homes.js";
 import {
   COMPUTER_IMAGE,
   COMPUTER_IMAGE_CONTEXT_FILES,
@@ -37,7 +38,6 @@ import {
   containerNameFor,
   containerNetworkName,
   controlPortPublicationMatches,
-  homeVolumeMatches,
   hostComputerUser,
   isIpv6NetworkUnavailable,
   isRegistryQualifiedImage,
@@ -2755,6 +2755,9 @@ describe("computer home storage", () => {
     ]);
     expect(homeVolumeMatches(options.HostConfig.Mounts, storage.homeVolume!)).toBe(true);
     expect(homeVolumeMatches(undefined, storage.homeVolume!)).toBe(false);
+    // A host switched back to bound directories replaces a computer still on a volume home.
+    expect(homeMountMatches(options, {})).toBe(false);
+    expect(homeMountMatches({ HostConfig: {} }, {})).toBe(true);
     expect(
       homeVolumeMatches(options.HostConfig.Mounts, {
         name: "example_appdata",

@@ -49,11 +49,13 @@ import {
   RunJobPublisher,
   RunStarter,
   RunWorkerHost,
+  reconcileSandboxHosts,
   resolvePiSessionRoot,
   resolveSandboxProvider,
   runRuntimeEnvFromProcess,
   ScriptedAgentRuntime,
   SpaceMemoryProviderResolver,
+  sandboxHostsOf,
   sandboxProviderOptionsFromEnv,
   shutdownPiTelemetry,
   startServerFoundation,
@@ -157,6 +159,7 @@ async function main() {
     unreferencedMachines: machineCleanupRecords(jobs),
     remoteDiskHome: home instanceof RemoteDiskAgentHomeStore ? home : undefined,
   });
+  const sandboxHosts = sandboxHostsOf(sandbox);
   const { messaging, installations: messagingInstallations } = configuredMessaging({
     prisma,
     secrets,
@@ -301,6 +304,9 @@ async function main() {
             executor.notifyRoutineRetryAttemptsExhausted(runId),
           ),
       reconcileHomeStorage: homeStorageSweeper(home),
+      reconcileSandboxHosts: sandboxHosts
+        ? () => reconcileSandboxHosts({ prisma, hosts: sandboxHosts, stopping: shutdown.signal })
+        : undefined,
       reconcileDeadJobs: inMemoryJobs ? undefined : createDeadJobPruner(pool),
     },
     { messagingDelivery, teamChat },

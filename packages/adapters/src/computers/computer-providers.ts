@@ -1,5 +1,6 @@
 import { boatComputer } from "../providers/computer/boat/boat-computer.js";
 import { boxdComputer } from "../providers/computer/boxd/boxd-computer.js";
+import { clusterComputer } from "../providers/computer/cluster/cluster-computer.js";
 import { createosComputer } from "../providers/computer/createos/createos-computer.js";
 import { daytonaComputer } from "../providers/computer/daytona/daytona-computer.js";
 import { desktopComputer } from "../providers/computer/desktop/desktop-computer.js";
@@ -40,6 +41,7 @@ export const computerProviders = {
   exe: exeComputer,
   "local-vm": appleContainerComputer,
   desktop: desktopComputer,
+  cluster: clusterComputer,
   fake: fakeComputer,
 } satisfies Record<string, ComputerProviderDefinition>;
 

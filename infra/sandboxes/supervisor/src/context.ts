@@ -1,4 +1,5 @@
 import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { isIPv4 } from "node:net";
 import { homedir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -7,6 +8,7 @@ import { loadRootEnv } from "@rakazo/core/node/load-root-env";
 import { resolveSupervisorToken } from "@rakazo/core/node/secrets-guard";
 import Docker from "dockerode";
 import { resolveComputerGpu } from "./computer-gpu.js";
+import { resolveComputerHomes } from "./computer-homes.js";
 import { computerImageEnsurer } from "./computer-image.js";
 import {
   assertComputerMountSources,
@@ -37,7 +39,20 @@ export let supervisorInfo: Docker.ContainerInspectInfo | undefined;
 export const supervisorToken = resolveSupervisorToken(process.env);
 export const screenNetworkMode = resolveScreenNetworkMode(process.env.SANDBOX_SCREEN_NETWORK);
 export const computerEgressSetting = resolveComputerEgressMode();
+if (computerEgressSetting === "governed" && screenNetworkMode === "internal") {
+  throw new Error(
+    "SANDBOX_COMPUTER_EGRESS=governed needs a network per computer; SANDBOX_SCREEN_NETWORK=internal shares one",
+  );
+}
 export const computerDns = resolveComputerDns();
+// Docker's embedded resolver forwards from the host's own network unless a computer names its
+// servers, so governed computers must name them: their lookups then leave through the
+// computer's network, where the control plane's grants decide whether they get out.
+// Governed networks and their DNS rules are IPv4-only.
+if (computerEgressSetting === "governed" && !computerDns?.every((server) => isIPv4(server))) {
+  throw new Error("SANDBOX_COMPUTER_EGRESS=governed needs IPv4 servers in SANDBOX_COMPUTER_DNS");
+}
+export const computerHomes = resolveComputerHomes();
 export const computerSubnets = resolveComputerSubnets();
 export const computerComputeGpus = resolveComputerComputeGpus();
 export const computerBrowserProxyPacUrl = resolveComputerBrowserProxyPacUrl();

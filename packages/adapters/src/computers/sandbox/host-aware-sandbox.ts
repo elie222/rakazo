@@ -25,6 +25,7 @@ import {
   DesktopSandboxProvider,
 } from "../../providers/computer/desktop/desktop-sandbox.js";
 import type { RemoteDiskAgentHomeStore } from "../../storage/home-remote-disk.js";
+import { withSandboxHosts } from "../cluster/cluster.js";
 import { cancelComputerRunWork, providerKeepsHome } from "../computer-idle.js";
 import { computerProviderDescriptor } from "../computer-provider-registry.js";
 import { manageComputerWorkspaceDirectories } from "../computer-workspace.js";
@@ -82,7 +83,7 @@ export async function createRunSandbox(
   await configured
     .refresh()
     .catch((error) => getLogger().warn("computer_provider.load_failed", { error }));
-  return configured;
+  return withSandboxHosts(configured, { prisma, secrets });
 }
 
 async function createBaseRunSandbox(

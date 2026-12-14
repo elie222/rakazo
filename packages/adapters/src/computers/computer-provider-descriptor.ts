@@ -146,6 +146,8 @@ export interface ComputerProviderDefinition {
   };
   /** Whether the environment leaves the provider unable to run beyond a missing required option. */
   unavailable?(source: NodeJS.ProcessEnv): boolean;
+  /** A kind computers get only from an operator's placement, never a deployment's SANDBOX_PROVIDER. */
+  placedOnly?: true;
   /** Loads the provider's module only when it is used. */
   create(options: SandboxProviderOptions): Promise<SandboxProvider>;
 }

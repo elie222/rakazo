@@ -222,7 +222,8 @@ export const TABLE_PLANS: Readonly<Record<string, TablePlan>> = {
   },
 
   // Computers
-  computers: bySpace,
+  // Sandbox hosts are the source install's machines: an operator places the bot again.
+  computers: { ...bySpace, cleared: ["hostId", "egressIp", "egressIpAt"] },
   computer_updates: { space: `"computerId" IN (${SPACE_COMPUTERS})` },
   computer_home_versions: { space: `"computerId" IN (${SPACE_COMPUTERS})` },
   home_deletion_notices: { space: `"computerId" IN (${SPACE_COMPUTERS})` },
@@ -323,6 +324,10 @@ export const TABLE_PLANS: Readonly<Record<string, TablePlan>> = {
   meeting_calendar_authorizations: { skip: TRANSIENT, ...leftWith(IN_SPACES) },
   messaging_outbound: { skip: QUEUED, ...leftWith(`"threadId" IN (${SPACE_THREADS})`) },
   messaging_delivery_receipts: { skip: TRANSIENT },
+  computer_egress_grants: {
+    skip: "egress is granted on the source install's sandbox hosts",
+    ...leftWith(`"computerId" IN (${SPACE_COMPUTERS})`),
+  },
   computer_execution_leases: {
     skip: "a computer's lease ends with the run that held it",
     ...leftWith(`"computerId" IN (${SPACE_COMPUTERS})`),
@@ -347,9 +352,11 @@ export const TABLE_PLANS: Readonly<Record<string, TablePlan>> = {
   usage_records: { skip: BILLING, count: IN_SPACES },
   speech_costs: { skip: BILLING },
   audit_events: { skip: AUDIT },
+  cluster_events: { skip: AUDIT },
   audit_event_forwarding: { skip: AUDIT },
   security_events: { skip: AUDIT },
   deployment_settings: { skip: INSTALL },
+  sandbox_hosts: { skip: INSTALL },
   integration_provider_configs: { skip: INSTALL },
   plugin_submissions: { skip: INSTALL },
   bot_template_shares: {

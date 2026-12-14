@@ -2568,11 +2568,81 @@ model Computer {
   /// Scope "member": a private bot's computer for one member's chats with it, kept for that member.
   memberBotId             String?
   memberBot               Bot?                     @relation("BotMemberComputers", fields: [memberBotId], references: [id], onDelete: SetNull)
+  /// Kind "cluster": the sandbox host this computer is pinned to.
+  hostId                  String?
+  host                    SandboxHost?             @relation(fields: [hostId], references: [id], onDelete: Restrict)
+  /// The public address the computer's traffic was last seen leaving from, and when.
+  egressIp                String?
+  egressIpAt              DateTime?
+  egressGrants            ComputerEgressGrant[]
 
   @@index([spaceId, scope])
   @@index([userId])
   @@index([memberBotId])
+  @@index([hostId])
   @@map("computers")
+}
+
+/// A machine running a sandbox supervisor that computers can be pinned to
+/// (docs/self-host-sandbox-hosts.md). System-only: operators manage hosts.
+model SandboxHost {
+  id            String     @id @default(cuid())
+  name          String     @unique
+  supervisorUrl String
+  /// The supervisor's bearer token, encrypted with the deployment key.
+  tokenCipher   String
+  /// unknown | healthy | unavailable
+  status        String     @default("unknown")
+  statusAt      DateTime?
+  lastError     String?
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
+  computers     Computer[]
+
+  @@map("sandbox_hosts")
+}
+
+/// Outbound destinations a governed computer may reach until `expiresAt`. The host enforces
+/// them; these rows are what the control plane sends it and the record of who opened what.
+model ComputerEgressGrant {
+  id           String    @id @default(cuid())
+  computerId   String
+  computer     Computer  @relation(fields: [computerId], references: [id], onDelete: Cascade)
+  /// [{ host, ports?, protocol? }]
+  destinations Json
+  dns          Boolean   @default(false)
+  expiresAt    DateTime
+  revokedAt    DateTime?
+  /// operator | baseline | approval
+  source       String
+  /// The approved action that opened it, when an approval did: one grant per approval.
+  effectId     String?   @unique
+  runId        String?
+  actor        String?
+  reason       String?
+  createdAt    DateTime  @default(now())
+
+  @@index([computerId, revokedAt, expiresAt])
+  @@index([runId])
+  @@map("computer_egress_grants")
+}
+
+/// Append-only record of sandbox host, placement, lifecycle and egress changes, in order.
+model ClusterEvent {
+  seq          BigInt   @id @default(autoincrement())
+  at           DateTime @default(now())
+  action       String
+  hostName     String?
+  botId        String?
+  computerId   String?
+  egressIp     String?
+  destinations Json?
+  actor        String?
+  runId        String?
+  facts        Json     @default("{}")
+
+  @@index([action, hostName])
+  @@map("cluster_events")
 }
 
 model ComputerHomeVersion {

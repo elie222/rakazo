@@ -336,7 +336,8 @@ describe("api and worker environment allowlists", () => {
 
 describe("supervisor environment", () => {
   /** SANDBOX_* settings the supervisor reads for computers, found in its computer spec. */
-  const NOT_OPERATOR_SETTINGS = new Set(["SANDBOX_SCREEN_HOST"]);
+  // Where screens are published only matters for a supervisor on another machine (sandbox hosts).
+  const NOT_OPERATOR_SETTINGS = new Set(["SANDBOX_SCREEN_HOST", "SANDBOX_SCREEN_BIND"]);
   const supervisorSettings = [
     ...new Set(
       readFileSync(

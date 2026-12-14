@@ -19,6 +19,7 @@ import type {
 import type { PrismaClient } from "@rakazo/db";
 import { runAsSystem } from "@rakazo/db";
 import { credentialDigest } from "../../secrets/credential-digest.js";
+import { ClusterSandbox } from "../cluster/cluster-sandbox.js";
 import { cancelComputerRunWork, probeBackgroundWork, providerKeepsHome } from "../computer-idle.js";
 import {
   computerProviderDescriptor,
@@ -212,7 +213,9 @@ export async function computerCreatedOnOwnConnection(
   });
 }
 export async function refreshComputerProvider(sandbox: SandboxProvider) {
-  if (sandbox instanceof ConfiguredSandbox) await sandbox.refresh();
+  // The sandbox-host router sits in front of the deployment's configured sandbox.
+  const configured = sandbox instanceof ClusterSandbox ? sandbox.inner : sandbox;
+  if (configured instanceof ConfiguredSandbox) await configured.refresh();
 }
 
 /** Resolve settings per operation; retain only the adapter for each current ciphertext. */
