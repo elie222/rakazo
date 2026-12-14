@@ -597,6 +597,32 @@ describe("normalizeRunError", () => {
       });
     });
 
+    it.each([
+      ["Provider stopped with: SAFETY", "Provider stopped with: SAFETY"],
+      [{ code: "data_inspection_failed", message: "Blocked by policy" }, "Blocked by policy"],
+      [
+        { error: { message: "Cyber safeguards flagged this message." } },
+        "Cyber safeguards flagged this message.",
+      ],
+      [
+        JSON.stringify({ error: { code: "data_inspection_failed", message: "Filtered" } }),
+        "Filtered",
+      ],
+    ])("shows the gateway's upstream refusal for %j", (raw, providerMessage) => {
+      const details = `400: ${JSON.stringify({
+        error: { message: "Provider returned error", metadata: { raw } },
+      })}`;
+      const result = normalizeRunError(details);
+      expect(result).toMatchObject({
+        summary: "The model provider declined this request.",
+        status: 400,
+        recovery: "model",
+        providerMessage,
+        details,
+      });
+      expect(result.retryMayHelp).toBeUndefined();
+    });
+
     it("says a retry may help only when the answer was garbled or empty", () => {
       for (const garbled of [
         "Unhandled stop reason: MALFORMED_RESPONSE",
@@ -652,6 +678,7 @@ describe("normalizeRunError", () => {
         status: "INVALID_ARGUMENT",
       }),
       '400: {"message":"failed to template request: Unexpected message role.","type":"invalid_request_error"}',
+      '400: {"error":{"message":"Provider returned error","metadata":{"raw":{"error":{"message":"Unknown parameter","detail":"Provider stopped with: SAFETY"}}}}}',
       '400: {"message":"Provider returned error","code":400,"metadata":{"raw":"The `uniqueItems` JSON Schema keyword is not supported."}}',
       "Approved tool requests were not fully replayed",
       "Internal failure while handling unexpected tokens remaining in message header: unknown",
