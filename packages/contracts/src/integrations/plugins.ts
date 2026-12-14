@@ -241,6 +241,12 @@ export type PluginSubmission = z.infer<typeof PluginSubmissionSchema>;
 
 export const PluginSubmissionReviewSchema = z.discriminatedUnion("decision", [
   z.object({ id: Id, decision: z.literal("approve") }),
-  z.object({ id: Id, decision: z.literal("reject"), reason: z.string().trim().min(1).max(1000) }),
+  z.object({
+    id: Id,
+    decision: z.literal("reject"),
+    reason: z.string().trim().min(1).max(1000),
+    /** When false, records the rejection without emailing the submitter (e.g. duplicates or spam). */
+    notify: z.boolean().optional(),
+  }),
 ]);
 export type PluginSubmissionReview = z.infer<typeof PluginSubmissionReviewSchema>;
