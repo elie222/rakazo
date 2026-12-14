@@ -3,8 +3,7 @@ import { historyCompactJob } from "@rakazo/adapter-kit";
 import { blocksToAgentHistoryText, botMessageContext, sliceWellFormed } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import {
-  completionHistoryOrigin,
-  completionTriggers,
+  inboundHistorySources,
   loadRunHistory,
   recordUsage,
   runAsTenant,
@@ -266,12 +265,9 @@ export async function compactHistory(
       },
     });
     if (!source) return;
-    const origin = completionTriggers.includes(source.trigger)
-      ? await completionHistoryOrigin(deps.prisma, source)
-      : source;
-    if (!origin) return;
-    if (origin.trigger === "webhook") {
-      if (!origin.sourceMessageId) return;
+    const inboundSources = await inboundHistorySources(deps.prisma, source);
+    if (!inboundSources) return;
+    if (inboundSources.length) {
       // Resolve every linked delivery, including groups outside the replay window.
       const { firstSiblingSeq, inboundDelivery } = await loadRunHistory(
         deps.prisma,
@@ -281,7 +277,8 @@ export async function compactHistory(
         undefined,
         {
           includeToolHistory: false,
-          inboundSource: { runId: origin.id, messageId: origin.sourceMessageId, finalized: true },
+          inboundSources,
+          finalized: true,
         },
       );
       if (firstSiblingSeq !== undefined) {

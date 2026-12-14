@@ -5,6 +5,7 @@ import { join } from "node:path";
 import type { AgentRunRequest, AgentRuntime, JobPublisher } from "@rakazo/adapter-kit";
 import { ConnectionSetupError } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
+import { currentDbContext, runAsTenant } from "@rakazo/db";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { buildModelConnectPlaintext, modelCredentialDto } from "../models/model-connect.js";
 import {
@@ -369,7 +370,7 @@ describe("cliModelRuntime", () => {
 
   it
     .skipIf(process.platform !== "linux")
-    .each(["summary", "turn", "ticket", "archive", "archived summary"])(
+    .each(["revision", "summary", "turn", "ticket", "archive", "archived summary"])(
     "checks personal plan authorization at launch and prompt dispatch for %s",
     async (kind) => {
       const root = await mkdtemp(join(tmpdir(), "summary-cli-"));
@@ -388,6 +389,11 @@ describe("cliModelRuntime", () => {
         let archived = false;
         const lookup = async (query: TemplateStringsArray) => {
           const sql = query.join("");
+          if (sql.includes("page_revision_requests")) {
+            expect(currentDbContext()?.kind).toBe("system");
+            expect(sql).toContain("FOR SHARE OF r");
+            if (closed && sql.includes("status = 'pending'")) return [];
+          }
           if (sql.includes("space_members")) {
             expect(sql).toContain("FOR SHARE OF sm, b");
             if (!member || (archived && sql.includes('b."archivedAt" IS NULL'))) return [];
@@ -395,6 +401,7 @@ describe("cliModelRuntime", () => {
           return [{ id: "connection" }];
         };
         Object.assign(prisma, {
+          pageRevisionRequest: { findFirst: async () => ({ id: "revision" }) },
           userModelCredential: { findFirst: async () => ({ id: "connection" }) },
           thread: { findFirst: async () => ({ id: "thread-1" }) },
           run: {
@@ -431,9 +438,15 @@ describe("cliModelRuntime", () => {
           };
           request.usageOperationKind = "compaction";
         }
-        const run = async () => {
+        if (kind === "revision")
+          request.auxiliaryResource = { kind: "pageRevision", requestId: "revision" };
+        const execute = async () => {
           for await (const event of runtime.run(request, {})) return event;
         };
+        const run = () =>
+          kind === "revision"
+            ? runAsTenant({ userId: "member", spaceId: "space" }, execute)
+            : execute();
         await expect(run()).rejects.toMatchObject({ kind: "FORBIDDEN" });
         expect(start).not.toHaveBeenCalled();
         member = true;
@@ -444,7 +457,7 @@ describe("cliModelRuntime", () => {
           request: async <T>(method: string) => {
             calls.push(method);
             if (method === "session/new") {
-              if (kind === "ticket") closed = true;
+              if (kind === "ticket" || kind === "revision") closed = true;
               else if (kind === "archive" || kind === "archived summary") archived = true;
               else member = false;
             }

@@ -116,7 +116,7 @@ function deliveryRoot(id: string, nonce: string | null | undefined) {
   return nonce?.startsWith(DELIVERY_GROUP) ? (nonce.split(":")[1] ?? id) : id;
 }
 
-export const completionTriggers: readonly string[] = [
+const completionTriggers: readonly string[] = [
   "media",
   "cloud_agent",
   "purchase",
@@ -134,44 +134,63 @@ function historyRuns(runId: Prisma.Sql) {
     SELECT p.id, p."spaceId", p."threadId", p."botId", p."userId", p.trigger, p."sourceMessageId", p."delegatedFromRunId", p."clientNonce"
     FROM lineage w
     -- The helper works in a private thread. Skip it and match its launch in the result's chat.
-    JOIN runs p ON p.id = CASE WHEN w.trigger = ${HELPER_RESULT_TRIGGER} THEN (
+    JOIN runs p ON p.id IN (CASE WHEN w.trigger = ${HELPER_RESULT_TRIGGER} THEN (
       SELECT h."delegatedFromRunId" FROM runs h
       WHERE h.id = w."delegatedFromRunId" AND h.trigger = ${BACKGROUND_HELPER_TRIGGER}
         AND h."spaceId" = w."spaceId" AND h."botId" = w."botId" AND h."userId" = w."userId"
-    ) WHEN w.trigger = 'cloud_agent' AND EXISTS (
+    ) ELSE COALESCE(w."delegatedFromRunId", (
+      SELECT e."runId" FROM external_effects e
+      WHERE w.trigger = 'media' AND starts_with(w."clientNonce", 'media-wake:') AND e.id = substr(w."clientNonce", 12)
+        AND e."spaceId" = w."spaceId" AND e.kind = 'media_generation_job' AND e.request->>'tool' = 'generate_video'
+    )) END,
+    CASE WHEN w.trigger = 'cloud_agent' AND EXISTS (
       SELECT 1 FROM runs reply WHERE reply.id = w."delegatedFromRunId"
         AND reply."spaceId" = w."spaceId" AND reply."userId" = w."userId"
         AND w."clientNonce" ~ '^cloud-agent-wake-run:[^:]+:[1-9][0-9]*$'
     ) THEN (
-      -- Even in the same chat a reply can come from another group. Use the
-      -- launch message without changing which run authorized the reply.
+      -- A follow-up inherits both the reply and launch history boundaries.
       SELECT launch."runId" FROM cloud_agents agent
       JOIN messages launch ON launch.id = agent."messageId" AND launch."threadId" = agent."threadId"
       WHERE agent.id = split_part(w."clientNonce", ':', 2)
         AND agent."spaceId" = w."spaceId" AND agent."userId" = w."userId"
         AND agent."threadId" = w."threadId" AND agent."botId" = w."botId"
-    ) ELSE COALESCE(w."delegatedFromRunId", (
-      SELECT e."runId" FROM external_effects e
-      WHERE w.trigger = 'media' AND starts_with(w."clientNonce", 'media-wake:') AND e.id = substr(w."clientNonce", 12)
-        AND e."spaceId" = w."spaceId" AND e.kind = 'media_generation_job' AND e.request->>'tool' = 'generate_video'
-    )) END
+    ) END)
     WHERE w.trigger IN (${Prisma.join(completionTriggers)}) AND p."spaceId" = w."spaceId" AND p."threadId" = w."threadId"
       AND p."botId" = w."botId" AND p."userId" = w."userId"
   )`;
 }
 
-export async function completionHistoryOrigin(
+type InboundSource = { runId: string; messageId: string };
+
+export async function inboundHistorySources(
   prisma: PrismaClient,
-  wake: { id: string; spaceId: string; threadId: string; botId: string; userId: string },
+  wake: {
+    id: string;
+    spaceId: string;
+    threadId: string;
+    botId: string;
+    userId: string;
+    trigger: string;
+    sourceMessageId: string | null;
+  },
 ) {
-  const [origin] = await prisma.$queryRaw<
-    Array<{ id: string; trigger: string; sourceMessageId: string | null }>
-  >`
+  const origins = completionTriggers.includes(wake.trigger)
+    ? await prisma.$queryRaw<
+        Array<{ id: string; trigger: string; sourceMessageId: string | null }>
+      >`
     ${historyRuns(Prisma.sql`${wake.id}`)}
     SELECT id, trigger, "sourceMessageId" FROM lineage
     WHERE trigger NOT IN (${Prisma.join(completionTriggers)}) AND "spaceId" = ${wake.spaceId} AND "threadId" = ${wake.threadId}
-      AND "botId" = ${wake.botId} AND "userId" = ${wake.userId}`;
-  return origin;
+      AND "botId" = ${wake.botId} AND "userId" = ${wake.userId}`
+    : [wake];
+  if (!origins.length) return undefined;
+  const sources = origins.flatMap((origin) =>
+    origin.trigger === "webhook" && origin.sourceMessageId
+      ? [{ runId: origin.id, messageId: origin.sourceMessageId }]
+      : [],
+  );
+  if (!sources.length && origins.some((origin) => origin.trigger === "webhook")) return undefined;
+  return sources;
 }
 
 // Busy runs temporarily own messages still waiting for another turn.
@@ -200,7 +219,7 @@ export function siblingDeliverySql(
         WHERE ${linkedInputSql(Prisma.sql`IN (SELECT id FROM lineage)`)}
     ) inputs JOIN messages source ON source.id = inputs.id
     WHERE source."threadId" = ${threadId} AND source."authorUserId" IS NULL
-      AND source.id NOT IN (${Prisma.join(delivery.sources)})
+      ${delivery.sources.length ? Prisma.sql`AND source.id NOT IN (${Prisma.join(delivery.sources)})` : Prisma.empty}
       AND (${Prisma.join(
         delivery.roots.map(
           (root) =>
@@ -234,7 +253,8 @@ export async function loadRunHistory(
      * already knows this run will not replay earlier tool calls. Defaults to `true`.
      */
     includeToolHistory?: boolean;
-    inboundSource?: { runId: string; messageId: string; finalized?: boolean };
+    inboundSources?: InboundSource[];
+    finalized?: boolean;
   },
 ) {
   const includeToolHistory = options?.includeToolHistory ?? true;
@@ -304,41 +324,59 @@ export async function loadRunHistory(
   const siblingIds = new Set<string>();
   let firstSiblingSeq: number | undefined;
   let inboundDelivery: InboundDeliveryScope | undefined;
-  const inbound = options?.inboundSource;
-  if (inbound) {
-    // A continuation can cover multiple deliveries. Each has its own sibling groups.
-    const queued = await prisma.steeringMessage.findMany({
-      where: {
-        runId: inbound.runId,
-        botId: run.botId,
-        userId: run.userId,
-        originTrigger: "webhook",
-      },
-      select: { message: { select: { id: true, clientNonce: true } } },
-    });
-    const sources = new Map(queued.map(({ message }) => [message.id, message.clientNonce]));
-    // Finalization removes the steering rows. Follow-ups still need every
-    // delivery in the batch, including inputs outside the replay window.
-    if (inbound.finalized || inbound.runId !== run.id) {
-      const linked = await prisma.$queryRaw<Array<{ id: string; clientNonce: string | null }>>`
+  if (options?.inboundSources?.length) {
+    const allowed = new Map<string, Set<string>>();
+    for (const inbound of options.inboundSources) {
+      // A continuation can cover multiple deliveries. Each has its own sibling groups.
+      const queued = await prisma.steeringMessage.findMany({
+        where: {
+          runId: inbound.runId,
+          botId: run.botId,
+          userId: run.userId,
+          originTrigger: "webhook",
+        },
+        select: { message: { select: { id: true, clientNonce: true } } },
+      });
+      const sources = new Map(queued.map(({ message }) => [message.id, message.clientNonce]));
+      // Finalization removes the steering rows. Follow-ups still need every
+      // delivery in the batch, including inputs outside the replay window.
+      if (options.finalized || inbound.runId !== run.id) {
+        const linked = await prisma.$queryRaw<Array<{ id: string; clientNonce: string | null }>>`
         SELECT linked.id, linked."clientNonce" FROM messages linked
         WHERE linked."threadId" = ${run.threadId} AND linked."authorUserId" IS NULL
           AND ${linkedInputSql(Prisma.sql`= ${inbound.runId}`)}`;
-      for (const message of linked) sources.set(message.id, message.clientNonce);
+        for (const message of linked) sources.set(message.id, message.clientNonce);
+      }
+      if (!sources.has(inbound.messageId)) {
+        const source =
+          recent.find(({ id }) => id === inbound.messageId) ??
+          (await prisma.message.findUnique({
+            where: { id: inbound.messageId, threadId: run.threadId },
+            select: { clientNonce: true },
+          }));
+        if (!source) firstSiblingSeq = -1;
+        sources.set(inbound.messageId, source?.clientNonce ?? null);
+      }
+      // When two origins cover the same delivery, only inputs allowed by both may replay.
+      const groups = new Map<string, Set<string>>();
+      for (const [id, nonce] of sources) {
+        const root = deliveryRoot(id, nonce);
+        const group = groups.get(root) ?? new Set<string>();
+        group.add(id);
+        groups.set(root, group);
+      }
+      for (const [root, group] of groups) {
+        const previous = allowed.get(root);
+        if (previous) {
+          for (const id of group) if (!previous.has(id)) group.delete(id);
+        }
+        allowed.set(root, group);
+      }
     }
-    if (!sources.has(inbound.messageId)) {
-      const source =
-        recent.find(({ id }) => id === inbound.messageId) ??
-        (await prisma.message.findUnique({
-          where: { id: inbound.messageId, threadId: run.threadId },
-          select: { clientNonce: true },
-        }));
-      if (!source) firstSiblingSeq = -1;
-      sources.set(inbound.messageId, source?.clientNonce ?? null);
-    }
-    const roots = new Set(Array.from(sources, ([id, nonce]) => deliveryRoot(id, nonce)));
+    const roots = new Set(allowed.keys());
+    const sources = new Set([...allowed.values()].flatMap((group) => [...group]));
     // Searches can reach older siblings that are no longer in the replay window.
-    inboundDelivery = { roots: [...roots], sources: [...sources.keys()] };
+    inboundDelivery = { roots: [...roots], sources: [...sources] };
     // Replies and their quoted targets may be inside the window even when the
     // inputs they belong to are outside it. Check them together by primary key.
     const candidates = recent.flatMap((m) => [
@@ -390,7 +428,8 @@ export async function loadRunHistory(
       ...(routine ||
       siblingIds.has(message.id) ||
       (message.replyToMessageId && siblingIds.has(message.replyToMessageId)) ||
-      (inbound && storedReplyQuotes(message).some((quote) => siblingIds.has(quote.messageId)))
+      (inboundDelivery &&
+        storedReplyQuotes(message).some((quote) => siblingIds.has(quote.messageId)))
         ? { replyToMessageId: null, replyQuote: null, replyQuotes: null, replyTo: null }
         : {}),
       // A result already in the recent window uses that window's replay budget.

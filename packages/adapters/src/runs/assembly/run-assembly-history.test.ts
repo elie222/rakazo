@@ -1,8 +1,7 @@
 import type { PrismaClient } from "@rakazo/db";
-import { loadRunHistory } from "@rakazo/db";
+import { inboundHistorySources, loadRunHistory } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import { loadTurnContext, readThreadHistory } from "./run-assembly-history.js";
-import { inboundHistorySource } from "./run-assembly-records.js";
 
 type ReadHistoryInput = Parameters<typeof readThreadHistory>;
 
@@ -96,7 +95,7 @@ it.each([
       undefined,
       {
         includeToolHistory: false,
-        inboundSource: await inboundHistorySource(prisma, run),
+        inboundSources: await inboundHistorySources(prisma, run),
       },
     );
     const { compactedHistory, threadContext } = await readThreadHistory(

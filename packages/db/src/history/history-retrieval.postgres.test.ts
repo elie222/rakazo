@@ -6,7 +6,7 @@ import { Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Prisma } from "../database/client.js";
 import { PrismaClient } from "../database/client.js";
-import { completionHistoryOrigin, loadRunHistory } from "../threads/messages.js";
+import { inboundHistorySources, loadRunHistory } from "../threads/messages.js";
 import { readHistory, searchHistory } from "./history-retrieval.js";
 
 // Temporary synthetic tables shadow product tables. Never inspect existing chat content.
@@ -91,7 +91,7 @@ postgres("history retrieval (PostgreSQL)", () => {
         1,
         undefined,
         undefined,
-        { includeToolHistory: false, inboundSource: { runId: "delayed-run", messageId } },
+        { includeToolHistory: false, inboundSources: [{ runId: "delayed-run", messageId }] },
       );
     expect((await delayed("single")).firstSiblingSeq).toBeUndefined();
     expect((await delayed("split")).firstSiblingSeq).toBeDefined();
@@ -131,7 +131,7 @@ postgres("history retrieval (PostgreSQL)", () => {
         10,
         undefined,
         undefined,
-        { includeToolHistory: false, inboundSource: { runId: "mine", messageId: "own" } },
+        { includeToolHistory: false, inboundSources: [{ runId: "mine", messageId: "own" }] },
       );
     const { messages } = await history();
     const visible = ["member", "my-reply", "own"];
@@ -206,13 +206,38 @@ postgres("history retrieval (PostgreSQL)", () => {
       UPDATE runs SET "threadId" = 'split-chat', "botId" = 'synthetic-bot' WHERE id = 'other-turn';
     `);
     expect.soft(ids(await readHistory(prisma, target, { messageId: "cloud-reply" }))).toEqual([]);
+    await pool.query(`
+      UPDATE runs SET trigger = 'webhook', "sourceMessageId" = 'own' WHERE id = 'other-turn';
+      UPDATE cloud_agents SET "messageId" = 'ordinary-reply' WHERE id = 'agent';
+      INSERT INTO runs VALUES ('ordinary','synthetic-space','synthetic-user','split-chat','synthetic-bot',NULL,'done',now(),now(),'user',NULL,NULL);
+      INSERT INTO messages VALUES ('ordinary-reply','split-chat',14,'bot','ordinary',NULL,'2026-01-01','[]');
+    `);
+    const cloud = { ...target, id: "cloud-return", trigger: "cloud_agent", sourceMessageId: null };
+    expect
+      .soft(await inboundHistorySources(prisma, cloud))
+      .toEqual([{ runId: "other-turn", messageId: "own" }]);
+    await pool.query(`UPDATE cloud_agents SET "messageId" = 'queued-reply' WHERE id = 'agent'`);
+    const inboundSources = await inboundHistorySources(prisma, cloud);
+    const both = await loadRunHistory(prisma, cloud, 15, undefined, undefined, {
+      includeToolHistory: false,
+      inboundSources,
+    });
+    expect(both.inboundDelivery?.sources).toEqual(["new-event"]);
+    for (const id of ["root", "own", "sibling"])
+      expect(both.messages.find((m) => m.id === id)?.siblingDelivery).toBe(true);
+    await pool.query(`
+      UPDATE runs SET trigger = 'user', "sourceMessageId" = NULL WHERE id = 'other-turn';
+    `);
     const afterCompletion = await loadRunHistory(
       prisma,
       { ...scope, id: "wake", threadId: target.threadId },
       15,
       undefined,
       undefined,
-      { includeToolHistory: false, inboundSource: { runId: "assigned", messageId: "new-event" } },
+      {
+        includeToolHistory: false,
+        inboundSources: [{ runId: "assigned", messageId: "new-event" }],
+      },
     );
     expect.soft(afterCompletion.inboundDelivery?.sources.sort()).toEqual(["new-event", "sibling"]);
     expect.soft(afterCompletion.messages.find((m) => m.id === "own")?.siblingDelivery).toBe(true);
@@ -225,18 +250,15 @@ postgres("history retrieval (PostgreSQL)", () => {
       "purchase",
       "phone_call",
     ]) {
-      expect.soft(await completionHistoryOrigin(prisma, { ...target, id })).toMatchObject({
-        id: "assigned",
-        sourceMessageId: "new-event",
-      });
+      expect
+        .soft(await inboundHistorySources(prisma, { ...cloud, id }))
+        .toEqual([{ runId: "assigned", messageId: "new-event" }]);
       expect(
-        await completionHistoryOrigin(prisma, { ...target, id, userId: "different" }),
+        await inboundHistorySources(prisma, { ...cloud, id, userId: "different" }),
       ).toBeUndefined();
     }
     await pool.query(`UPDATE runs SET "userId" = 'different' WHERE id = 'other-turn'`);
-    expect(
-      await completionHistoryOrigin(prisma, { ...target, id: "cloud-return" }),
-    ).toBeUndefined();
+    expect(await inboundHistorySources(prisma, { ...cloud, id: "cloud-return" })).toBeUndefined();
     await pool.query(`UPDATE runs SET "userId" = 'synthetic-user' WHERE id = 'other-turn'`);
     expect.soft(ids(await readHistory(prisma, target, { messageId: "video-reply" }))).toEqual([]);
     const files = async (messageId: string) =>
@@ -252,7 +274,7 @@ postgres("history retrieval (PostgreSQL)", () => {
       10,
       undefined,
       undefined,
-      { includeToolHistory: false, inboundSource: { runId: "mine", messageId: "own" } },
+      { includeToolHistory: false, inboundSources: [{ runId: "mine", messageId: "own" }] },
     );
     for (const id of [
       "queued-reply",

@@ -1,7 +1,7 @@
 import type { AgentRunRequest, AgentRuntime, RealtimeFanout } from "@rakazo/adapter-kit";
 import { ClientError } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
-import { runAsTenant } from "@rakazo/db";
+import { runAsSystemInTransaction, runAsTenant } from "@rakazo/db";
 import { modelCreditBillingEnabled } from "../model-credits/billing-enabled.js";
 import type { RunRuntimeEnv } from "../runs/assembly/run-runtime.js";
 import { acpAgentRuntime } from "../runtime/acp/acp-runtime.js";
@@ -129,6 +129,25 @@ export function cliModelRuntime(
                 // A ticket can close or change hands during CLI initialization.
                 if (ticketRun && !(await ownerAssignedTicket(tx, ticketRun, true)))
                   throw new ClientError("FORBIDDEN", "This ticket assignment is no longer active.");
+                if (resource?.kind === "pageRevision") {
+                  // Resolving a comment cancels pending drafts, even during CLI startup.
+                  const [pending] = await runAsSystemInTransaction(
+                    tx,
+                    "lock the owner's pending page revision for CLI dispatch",
+                    async () =>
+                      tx.$queryRaw<Array<{ id: string }>>`SELECT r.id
+                      FROM page_revision_requests r JOIN page_comments c ON c.id = r."commentId"
+                      JOIN pages p ON p.id = c."pageId"
+                      WHERE r.id = ${resource.requestId} AND r."requesterId" = ${profile.ownerId}
+                        AND p."userId" = ${profile.ownerId} AND p."botId" = ${request.botId}
+                        AND r.status = 'pending' FOR SHARE OF r`,
+                  );
+                  if (!pending)
+                    throw new ClientError(
+                      "FORBIDDEN",
+                      "Your personal CLI connection is unavailable.",
+                    );
+                }
                 return open();
               }),
             ),

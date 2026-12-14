@@ -8,11 +8,10 @@ import {
 } from "@rakazo/contracts";
 import { BACKGROUND_HELPER_TRIGGER, isMessagingChannelRun, messagingChannelId } from "@rakazo/core";
 import {
-  completionHistoryOrigin,
-  completionTriggers,
   connectionListIn,
   effectiveMemoryScope,
   expireRunToolQuestions,
+  inboundHistorySources,
   isPrivateBot,
   loadRunHistory,
   loadRunTurnState,
@@ -184,26 +183,6 @@ export function tracksRoutineItemsIn(
   );
 }
 
-export async function inboundHistorySource(
-  prisma: RunHold["deps"]["prisma"],
-  conversationRun: Pick<
-    RunHold["run"],
-    "id" | "trigger" | "sourceMessageId" | "spaceId" | "userId" | "botId" | "threadId"
-  >,
-) {
-  const source = completionTriggers.includes(conversationRun.trigger)
-    ? await completionHistoryOrigin(prisma, conversationRun)
-    : conversationRun;
-  if (!source) {
-    // Older jobs can lack a launch link and cloud replies can come from another bot.
-    if (conversationRun.trigger === "media") throw new RunOriginUnauthorizedError();
-    return undefined;
-  }
-  return source.trigger === "webhook" && source.sourceMessageId
-    ? { runId: source.id, messageId: source.sourceMessageId }
-    : undefined;
-}
-
 export async function loadRunRecords(
   services: RunExecutorServices,
   hold: RunHold,
@@ -216,7 +195,9 @@ export async function loadRunRecords(
   if (isDelegatedRun(run.trigger) && run.delegatedFromRunId && !origin)
     throw new RunOriginUnauthorizedError();
   const conversationRun = origin ?? run;
-  const inboundSource = await inboundHistorySource(deps.prisma, conversationRun);
+  const inboundSources = await inboundHistorySources(deps.prisma, conversationRun);
+  if (!inboundSources && conversationRun.trigger === "media")
+    throw new RunOriginUnauthorizedError();
   const messagingSource =
     conversationRun.trigger === "messaging" && conversationRun.sourceMessageId
       ? await deps.prisma.message.findUnique({
@@ -305,7 +286,7 @@ export async function loadRunRecords(
         : undefined,
       {
         includeToolHistory: mayReplayToolHistory,
-        inboundSource,
+        inboundSources,
       },
     ),
     run.trigger === "bot_message"

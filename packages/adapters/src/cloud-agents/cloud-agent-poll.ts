@@ -370,8 +370,8 @@ async function finishPoll(
             status: "queued",
           },
         });
-        // compat-shim(after v0.28.1): old writers can advance the generation without
-        // recording its origin. Never borrow authority from an earlier reply.
+        // Each reply authorizes only its own generation. A stale origin must
+        // never grant access to a personal connection for a later reply.
         const originId =
           saved.generation === 0
             ? message.runId

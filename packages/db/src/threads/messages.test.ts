@@ -295,7 +295,7 @@ describe("loadRunHistoryMessages", () => {
       10,
       undefined,
       undefined,
-      { includeToolHistory: false, inboundSource: { runId: "source-run", messageId: "b2" } },
+      { includeToolHistory: false, inboundSources: [{ runId: "source-run", messageId: "b2" }] },
     );
     expect(steering).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -338,7 +338,7 @@ describe("loadRunHistoryMessages", () => {
       10,
       undefined,
       undefined,
-      { includeToolHistory: false, inboundSource: { runId: "run", messageId: "first" } },
+      { includeToolHistory: false, inboundSources: [{ runId: "run", messageId: "first" }] },
     );
     expect(history[0]).toMatchObject(member);
     expect(history[0]?.siblingDelivery).toBeFalsy();
@@ -365,7 +365,7 @@ describe("loadRunHistoryMessages", () => {
         10,
         undefined,
         undefined,
-        { includeToolHistory: false, inboundSource: { runId: "run", messageId: source } },
+        { includeToolHistory: false, inboundSources: [{ runId: "run", messageId: source }] },
       );
       expect(history.map((message) => message.seq)).toEqual([4, 3, 2, 1, 0]);
       expect(
