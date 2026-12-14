@@ -111,13 +111,14 @@ export class RailwaySandboxProvider extends LinuxDesktopSandbox implements Sandb
 
   private readonly machines: UnreferencedMachineRecords | undefined;
 
-  constructor({
-    maxWorkspaceFileBytes,
-    region,
-    unreferencedMachines,
-    ...options
-  }: RailwaySandboxOptions) {
+  private readonly loadSdk: () => Promise<typeof Railway>;
+
+  constructor(
+    { maxWorkspaceFileBytes, region, unreferencedMachines, ...options }: RailwaySandboxOptions,
+    loadSdk: () => Promise<typeof Railway> = () => import("railway"),
+  ) {
     super();
+    this.loadSdk = loadSdk;
     this.machines = unreferencedMachines;
     this.maxWorkspaceFileBytes = z.coerce
       .number()
@@ -163,7 +164,7 @@ export class RailwaySandboxProvider extends LinuxDesktopSandbox implements Sandb
     },
     context: AdapterContext,
   ): Promise<ComputerRef> {
-    const railway = await loadRailway();
+    const railway = await loadRailway(this.loadSdk);
     context.signal.throwIfAborted();
     if (request.providerRef && request.providerKind === "railway") {
       try {
@@ -248,7 +249,7 @@ export class RailwaySandboxProvider extends LinuxDesktopSandbox implements Sandb
   }
 
   async isRunning(computer: ComputerRef, context: AdapterContext): Promise<boolean> {
-    const { SandboxNotFoundError } = await loadRailway();
+    const { SandboxNotFoundError } = await loadRailway(this.loadSdk);
     try {
       const sandbox = await this.lookup(computer, context);
       // Provisioning replaces a sandbox without PRIVATE networking.
@@ -359,7 +360,7 @@ export class RailwaySandboxProvider extends LinuxDesktopSandbox implements Sandb
       throw new Error("could not list Railway workspace");
     const entries = result.stdout.split("\0");
     const sandbox = await this.connect(computer, context);
-    const { SandboxFileNotFoundError } = await loadRailway();
+    const { SandboxFileNotFoundError } = await loadRailway(this.loadSdk);
     type ExportFile = { path: string; executable: boolean; size: number };
     const listed: ExportFile[] = [];
     let listedBytes = 0;
@@ -468,7 +469,7 @@ export class RailwaySandboxProvider extends LinuxDesktopSandbox implements Sandb
   }
 
   async keepAlive(computer: ComputerRef) {
-    const railway = await loadRailway();
+    const railway = await loadRailway(this.loadSdk);
     const sandbox = usable(
       railway,
       await connectSandbox(railway, computer.providerRef, this.options),
@@ -490,7 +491,7 @@ export class RailwaySandboxProvider extends LinuxDesktopSandbox implements Sandb
   }
 
   private async delete(id: string, signal?: AbortSignal) {
-    const railway = await loadRailway();
+    const railway = await loadRailway(this.loadSdk);
     const options = signal ? { ...this.options, fetch: fetchUntil(signal) } : this.options;
     try {
       // Cleanup must still run when provisioning or preparation was canceled.
@@ -514,12 +515,12 @@ export class RailwaySandboxProvider extends LinuxDesktopSandbox implements Sandb
 
   private async connect(computer: ComputerRef, context: AdapterContext) {
     const sandbox = await this.lookup(computer, context);
-    return usable(await loadRailway(), sandbox);
+    return usable(await loadRailway(this.loadSdk), sandbox);
   }
 
   private async lookup(computer: ComputerRef, context: AdapterContext) {
     context.signal.throwIfAborted();
-    return connectSandbox(await loadRailway(), computer.providerRef, {
+    return connectSandbox(await loadRailway(this.loadSdk), computer.providerRef, {
       ...this.options,
       fetch: (input, init) =>
         railwayFetch(input, {
@@ -576,8 +577,16 @@ function railwayIdleTimeoutMinutes() {
 let railwayModule: Promise<typeof Railway> | undefined;
 
 /** Deferred so deployments that never select this provider do not load the SDK at boot. */
-function loadRailway(): Promise<typeof Railway> {
-  railwayModule ??= import("railway");
+function loadRailway(
+  load: () => Promise<typeof Railway> = () => import("railway"),
+): Promise<typeof Railway> {
+  if (!railwayModule) {
+    const pending = load().catch((error: unknown) => {
+      if (railwayModule === pending) railwayModule = undefined;
+      throw error;
+    });
+    railwayModule = pending;
+  }
   return railwayModule;
 }
 
