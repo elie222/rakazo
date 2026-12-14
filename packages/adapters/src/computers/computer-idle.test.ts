@@ -407,7 +407,7 @@ describe("sandbox idle", () => {
         id: harness.computer.id,
         state: "suspending",
         providerRef: harness.computer.providerRef,
-        updatedAt: { gte: expect.any(Date) },
+        updatedAt: { gte: expect.any(Date), lt: expect.any(Date) },
       },
       data: {
         diskUsedBytes: 91n * 1024n,
@@ -1309,10 +1309,14 @@ describe("maximum active lifetime", () => {
     expect(harness.computer.state).toBe("suspended");
   });
 
-  it("releases the claim and surfaces a failed hold check after saving", async () => {
+  it("releases a renewed claim when a failed hold check returns late", async () => {
     const harness = idleHarness({});
     harness.home.commit.mockImplementationOnce(async () => {
-      harness.prisma.computer.findUnique.mockRejectedValueOnce(new Error("hold check unavailable"));
+      harness.prisma.computer.findUnique.mockImplementationOnce(async () => {
+        harness.computer.updatedAt = new Date(now + 1000);
+        vi.setSystemTime(now + EXECUTION_LEASE_MS);
+        throw new Error("hold check unavailable");
+      });
       return "saved";
     });
     await expect(sleepComputerIfIdle(harness.deps, harness.computer.id)).rejects.toThrow(
@@ -2332,7 +2336,7 @@ function idleHarness(
           stamp &&
           (stamp instanceof Date
             ? stamp.getTime() !== computer.updatedAt.getTime()
-            : computer.updatedAt < stamp.gte)
+            : computer.updatedAt < stamp.gte || computer.updatedAt >= stamp.lt)
         )
           return { count: 0 };
         Object.assign(computer, args.data);

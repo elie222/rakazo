@@ -619,24 +619,22 @@ export async function sleepComputerIfIdle(
     providerRef: computer.providerRef,
     updatedAt: checkpointedAt,
   };
-  // Writes that do not take the computer, such as a control lease renewal, still move updatedAt
-  // forward. Nothing takes a suspend claim over before its stamp is EXECUTION_LEASE_MS old, so
-  // until then a later stamp is still this claim, and giving the computer back or recording its
-  // stop must match it rather than leave the computer suspending. Half of it leaves room for
-  // clocks that differ between processes.
-  const ownClaim = () => ({
+  // Control renewals advance updatedAt without taking the claim. Bound the stamp itself,
+  // so a delayed retry still accepts those renewals but cannot release a successor's claim.
+  // Takeover requires a full lease. Leave half a lease for clock skew between processes.
+  const ownClaim = {
     ...suspensionClaim,
-    updatedAt:
-      Date.now() - checkpointedAt.getTime() < EXECUTION_LEASE_MS / 2
-        ? { gte: checkpointedAt }
-        : checkpointedAt,
-  });
+    updatedAt: {
+      gte: checkpointedAt,
+      lt: new Date(checkpointedAt.getTime() + EXECUTION_LEASE_MS / 2),
+    },
+  };
 
   const clearGone = async () => {
     // Nothing is left to checkpoint or stop. Retrying would fail the same way every idle
     // window, so clear the dead ref and let the next use boot from the last saved revision.
     const cleared = await deps.prisma.computer.updateMany({
-      where: ownClaim(),
+      where: ownClaim,
       data: stoppedComputer({ machine: "gone", control: "release" }),
     });
     if (cleared.count === 1) {
@@ -651,7 +649,7 @@ export async function sleepComputerIfIdle(
   );
   const resume = async (notAfter?: Date, notBefore?: Date) => {
     const kept = await deps.prisma.computer.updateMany({
-      where: ownClaim(),
+      where: ownClaim,
       data: { ...(await disk), state: "running" },
     });
     scheduleComputerSleep(deps.jobs, computerId, notAfter, notBefore);
@@ -775,7 +773,7 @@ export async function sleepComputerIfIdle(
   }
   const paused = outcome === "paused";
   const suspended = await deps.prisma.computer.updateMany({
-    where: ownClaim(),
+    where: ownClaim,
     data: {
       ...(await disk),
       state: "suspended",
