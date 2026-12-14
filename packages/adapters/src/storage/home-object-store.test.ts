@@ -917,6 +917,19 @@ describe("ObjectAgentHomeStore", () => {
     );
   });
 
+  it.each([true, false])(
+    "honors a restored base after a cached save (sweep: %s)",
+    async (sweep) => {
+      const { store, otherHost, rows } = await setup();
+      const base = await store.commit("bot-1", await staged({ file: "original" }), context);
+      await store.writeFile("bot-1", "file", "changed", context);
+      await (await otherHost()).restoreVersion("bot-1", base);
+      if (sweep) expect(await store.evictIdleCaches(Date.now() + 2 * 60 * 60_000)).toBe(1);
+      expect(await store.readFile("bot-1", "file", context)).toBe("original");
+      expect(rows[0]!.homeStorageRevision).toBe(base);
+    },
+  );
+
   it("restores an earlier version, keeping the one it replaces restorable", async () => {
     const { store, rows, otherHost } = await setup();
     const first = await store.commit("bot-1", await staged({ "a.txt": "good" }), context);
@@ -1515,9 +1528,10 @@ describe("the local cache of object-backed homes", () => {
     await store.commit("bot-1", await staged({ "a.txt": "saved" }), context);
     await store.hydrate("bot-1");
     const stop = new AbortController();
+    let checks = 0;
     class Sweeper extends ObjectAgentHomeStore {
       override async revisionUsedAt(key: string) {
-        stop.abort();
+        if (++checks === 2) stop.abort();
         return super.revisionUsedAt(key);
       }
     }

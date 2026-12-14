@@ -43,6 +43,8 @@ import { canDetachHome, sameComputer, withHomeEvictionLock } from "./home-cache-
 import { PrismaRemoteDiskHomeRecords, RemoteDiskAgentHomeStore } from "./home-remote-disk.js";
 import type { HomeVersion, HomeVersions } from "./home-versions.js";
 import {
+  cacheProposal,
+  HomeSaveConflictError,
   HomeVersionNotFoundError,
   loadHomeVersions,
   pruneHomeVersions,
@@ -115,25 +117,7 @@ class StaleHomeCacheError extends Error {
   }
 }
 
-export class HomeSaveConflictError extends Error {
-  constructor() {
-    super("Agent home was saved elsewhere at the same time");
-    this.name = "HomeSaveConflictError";
-  }
-}
-
-function cacheProposal(local: string | undefined) {
-  if (!local?.startsWith("{")) return;
-  const pending = JSON.parse(local) as Record<string, unknown>;
-  if (
-    pending.version !== 1 ||
-    typeof pending.storageId !== "string" ||
-    typeof pending.revision !== "string" ||
-    !(pending.base === null || typeof pending.base === "string")
-  )
-    throw new HomeSaveConflictError();
-  return { storageId: pending.storageId, revision: pending.revision, base: pending.base };
-}
+export { HomeSaveConflictError } from "./home-versions.js";
 
 /**
  * Homes whose source of truth is object storage, with `DATA_DIR/homes` as a local cache.
@@ -328,13 +312,18 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
     if (!(await idle())) return false;
     const before = await this.records.cacheState(botId);
     if (before && !(await canDetachHome(botId, before, options))) return false;
+    const marker = await this.localRevision(botId);
+    const proposal = cacheProposal(marker);
+    if (
+      proposal &&
+      proposal.base === before?.storedRevision &&
+      !(await this.wasSaved(botId, proposal))
+    )
+      return false;
     const detach = async (current: HomeCacheState | undefined) => {
-      if (!sameComputer(before, current)) return;
+      if (!sameComputer(before, current) || marker !== (await this.localRevision(botId))) return;
       if (!current?.storedRevision && !(await this.isDownloaded(botId))) return;
-      // At the proposal's base, hydration still needs these bytes to retry a rolled-back save.
-      const proposal = cacheProposal(await this.localRevision(botId));
-      if (proposal && proposal.base === current?.storedRevision) return;
-      if (await idle()) return this.detachIdleCache(botId);
+      if ((await idle()) && !signal?.aborted) return this.detachIdleCache(botId, signal);
     };
     const remove = await this.withBotWrite(botId, () =>
       pool
@@ -405,6 +394,15 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
     });
   }
 
+  // A restore can point back to the proposal's base. Only committed saves have version rows.
+  private async wasSaved(botId: string, proposal: { storageId: string; revision: string }) {
+    const history = await this.records.versions(botId);
+    return (
+      history?.storageId === proposal.storageId &&
+      history.versions.some((v) => v.revision === proposal.revision)
+    );
+  }
+
   /**
    * Cached saves retain their proposed revision and base in the marker. Unlike a plain
    * downloaded revision, this is a live copy: an unresolved or competing save must never
@@ -434,6 +432,7 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
     }
     if (stored.revision === pending.revision)
       return { stored, local: pending.revision, fromStorage };
+    if (await this.wasSaved(botId, pending)) return { stored, local: undefined, fromStorage };
     // Still at the base: save the latest local bytes with the usual compare-and-swap.
     // Never republish the old upload: it may have been swept during the outage.
     const { revision } = await this.upload(botId, { base: stored.revision, checkpoint });

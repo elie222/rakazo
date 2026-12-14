@@ -502,7 +502,12 @@ describe("RemoteDiskAgentHomeStore", () => {
     const root = await makeTempDir();
     const disk = new MemoryRemoteDiskProvider();
     const records = new MemoryDiskRecords();
-    const store = new RemoteDiskAgentHomeStore(root, disk, records);
+    class ReadOnlyMarkerStore extends RemoteDiskAgentHomeStore {
+      protected override async touchRevision() {
+        throw new Error("read-only marker");
+      }
+    }
+    const store = new ReadOnlyMarkerStore(root, disk, records);
 
     const staging = await makeTempDir();
     await writeFile(path.join(staging, "notes.txt"), "saved-v1");

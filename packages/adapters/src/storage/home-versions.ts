@@ -27,6 +27,26 @@ export interface HomeVersions {
   versions: HomeVersion[];
 }
 
+export class HomeSaveConflictError extends Error {
+  constructor() {
+    super("Agent home was saved elsewhere at the same time");
+    this.name = "HomeSaveConflictError";
+  }
+}
+
+export function cacheProposal(local: string | undefined) {
+  if (!local?.startsWith("{")) return;
+  const pending = JSON.parse(local) as Record<string, unknown>;
+  if (
+    pending.version !== 1 ||
+    typeof pending.storageId !== "string" ||
+    typeof pending.revision !== "string" ||
+    !(pending.base === null || typeof pending.base === "string")
+  )
+    throw new HomeSaveConflictError();
+  return { storageId: pending.storageId, revision: pending.revision, base: pending.base };
+}
+
 export class HomeVersionNotFoundError extends ClientError {
   constructor() {
     super("NOT_FOUND", "That version is no longer kept");

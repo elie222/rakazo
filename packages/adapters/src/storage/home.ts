@@ -306,12 +306,12 @@ export class LocalAgentHomeStore implements AgentHomeStore {
   }
 
   /** Rename under the cache lock. Remove the detached trees only after releasing it. */
-  protected async detachIdleCache(botId: string) {
+  protected async detachIdleCache(botId: string, signal?: AbortSignal) {
     const home = this.botDir(botId);
     const detached = path.join(path.dirname(home), `.staging-${randomUUID()}`);
     const previous = `${detached}.previous`;
     // Move the backup first so recovery cannot resurrect it after the current copy goes.
-    if (!(await pathExists(home))) return;
+    if (!(await pathExists(home)) || signal?.aborted) return;
     const hadPrevious = await moveIfPresent(`${home}.previous`, previous);
     if (!(await moveIfPresent(home, detached))) return;
     await this.clearCacheMarkers(botId);

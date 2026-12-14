@@ -330,7 +330,7 @@ export class RemoteDiskAgentHomeStore extends LocalAgentHomeStore {
         record.homeRevision !== "empty" &&
         (await this.localRevision(homeKey)) === record.homeRevision
       ) {
-        await this.touchRevision(homeKey);
+        await bestEffort("refresh mounted home timestamp", this.touchRevision(homeKey));
         return;
       }
       await this.replaceHome(homeKey, async (staging) => {

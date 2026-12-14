@@ -27,6 +27,7 @@ export function sameComputer(
 ) {
   return (
     current?.id === before?.id &&
+    current?.storedRevision === before?.storedRevision &&
     current?.kind === before?.kind &&
     current?.state === before?.state &&
     current?.providerRef === before?.providerRef &&
