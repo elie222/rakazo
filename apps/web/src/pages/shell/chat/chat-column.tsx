@@ -1,6 +1,8 @@
 import type { ReactNode, RefObject } from "react";
 import { useRef, useState } from "react";
 import { CallReturnBar } from "../../../components/call/CallCard";
+import type { CartComposer } from "../../../lib/composer/cart-composer";
+import { CartComposerContext } from "../../../lib/composer/cart-composer";
 import { AttachmentPlaybackPausedContext } from "../../../lib/pages/attachment-playback-context";
 import type { ChatTarget } from "../../../lib/query/query";
 import { FileDropZoneContext } from "../composer/use-composer-file-drop";
@@ -18,6 +20,7 @@ export function ChatColumn({
   onCloseFind,
   header,
   pinTarget,
+  cartThreadId,
   onJumpToMessage,
   children,
   composer,
@@ -31,11 +34,13 @@ export function ChatColumn({
   onCloseFind: () => void;
   header: ReactNode;
   pinTarget?: ChatTarget;
+  cartThreadId?: string;
   onJumpToMessage?: (messageId: string) => void;
   children: ReactNode;
   composer: ReactNode;
 }) {
   const chatColumnRef = useRef<HTMLDivElement>(null);
+  const cartComposer = useRef<CartComposer | null>(null);
   const [dropZone, setDropZone] = useState<HTMLElement | null>(null);
   return (
     // Keep the composer's z-index inside the chat so phone overlays like the side panel cover it.
@@ -75,7 +80,12 @@ export function ChatColumn({
           </div>
         ) : null}
         <MessagePinsProvider target={pinTarget} onJump={onJumpToMessage}>
-          <ChatCartProvider target={pinTarget}>
+          <ChatCartProvider
+            key={cartThreadId}
+            target={pinTarget}
+            threadId={cartThreadId}
+            composer={cartComposer}
+          >
             {header}
             <AttachmentPlaybackPausedContext value={drawerOpen || covered}>
               {children}
@@ -83,7 +93,9 @@ export function ChatColumn({
           </ChatCartProvider>
         </MessagePinsProvider>
       </div>
-      <FileDropZoneContext value={dropZone}>{composer}</FileDropZoneContext>
+      <CartComposerContext value={cartComposer}>
+        <FileDropZoneContext value={dropZone}>{composer}</FileDropZoneContext>
+      </CartComposerContext>
     </main>
   );
 }

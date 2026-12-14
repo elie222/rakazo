@@ -7,7 +7,7 @@ import {
   useLinkFavicon,
   useNativeLinkConfirm,
 } from "@rakazo/chat-ui/native";
-import type { MessageBlock, ProductItem } from "@rakazo/contracts";
+import type { ProductItem } from "@rakazo/contracts";
 import {
   productBuyTarget,
   productLinkHref,
@@ -37,7 +37,7 @@ import { useMobileTokens } from "../../lib/native/native";
 import { useThreadReadOnly } from "../../lib/thread/thread-read-only";
 import { NativeActionButton } from "../native/native-action-button";
 import type { MessageActionProps } from "./message-bubble";
-import { useThreadCartItems } from "./thread-cart";
+import { ThreadCartContext } from "./thread-cart-context";
 
 const CARD_GAP = 12;
 const CARD_MAX_WIDTH = 280;
@@ -47,22 +47,17 @@ export function ProductsBlockView({
   items,
   actionProps,
   target,
-  cart: { messageId, before },
+  cart: { messageId, offset },
 }: {
   items: readonly ProductItem[];
   actionProps: MessageActionProps;
   /** The chat whose composer an item's purchase or a sold-out item's restock watch is offered to. */
   target: { botId: string } | { groupId: string };
-  /** The message, and its blocks before these: cart positions count the product items before. */
-  cart: { messageId: string; before: readonly MessageBlock[] };
+  cart: { messageId: string; offset: number };
 }) {
   const { t } = useLingui();
   const readOnly = useThreadReadOnly();
-  const cartItems = useThreadCartItems();
-  const offset = before.reduce(
-    (total, block) => total + (block.kind === "products" ? block.items.length : 0),
-    0,
-  );
+  const cartItems = useContext(ThreadCartContext);
   const onBuy = readOnly
     ? undefined
     : (item: ProductItem) => {
@@ -110,24 +105,28 @@ export function ProductsBlockView({
         style={{ marginEnd: -bleed }}
         contentContainerStyle={[styles.strip, { paddingEnd: bleed }]}
       >
-        {items.map((item, index) => (
-          <ProductCard
-            key={`${item.title}-${index}`}
-            item={item}
-            width={cardWidth}
-            actionProps={actionProps}
-            onNotifyRestock={onNotifyRestock}
-            tokens={tokens}
-            loads={loads}
-            onFail={(src) => setFailed((current) => new Set(current).add(src))}
-            onBuy={onBuy}
-            inCart={cartItems ? cartItems.has(messageId, offset + index) : undefined}
-            onCart={
-              cartItems?.set &&
-              ((inCart) => cartItems.set?.({ messageId, index: offset + index, inCart }))
-            }
-          />
-        ))}
+        {items.map((item, index) => {
+          const entryId = cartItems?.entryId(messageId, offset + index);
+          return (
+            <ProductCard
+              key={`${item.title}-${index}`}
+              item={item}
+              width={cardWidth}
+              actionProps={actionProps}
+              onNotifyRestock={onNotifyRestock}
+              tokens={tokens}
+              loads={loads}
+              onFail={(src) => setFailed((current) => new Set(current).add(src))}
+              onBuy={entryId && onBuy ? () => cartItems?.buy?.(entryId) : onBuy}
+              buyDisabled={Boolean(entryId && !cartItems?.buy)}
+              inCart={cartItems ? Boolean(entryId) : undefined}
+              onCart={
+                cartItems?.set &&
+                ((inCart) => cartItems.set?.({ messageId, index: offset + index, inCart }))
+              }
+            />
+          );
+        })}
       </ScrollView>
       {held.length > 0 && (
         <NativeActionButton
@@ -154,6 +153,7 @@ function ProductCard({
   loads,
   onFail,
   onBuy,
+  buyDisabled,
   inCart,
   onCart,
 }: {
@@ -165,6 +165,7 @@ function ProductCard({
   loads: (src: string) => boolean;
   onFail: (src: string) => void;
   onBuy?: (item: ProductItem) => void;
+  buyDisabled: boolean;
   /** Absent where the chat has no cart. */
   inCart?: boolean;
   onCart?: (inCart: boolean) => void;
@@ -255,6 +256,7 @@ function ProductCard({
               accessibilityLabel={t`Buy ${ph({ title: item.title })}`}
               prominence="secondary"
               size="compact"
+              disabled={buyDisabled}
               onPress={() => buy(item)}
             />
             {inCart !== undefined && (

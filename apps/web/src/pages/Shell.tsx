@@ -740,6 +740,7 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
 
       <ChatColumn
         pinTarget={groupId ? { groupId } : active ? { botId: active.id } : undefined}
+        cartThreadId={view.shownThreadId}
         onJumpToMessage={jumpToReplyMessage}
         drawerOpen={mobileSidebarOpen}
         covered={panelCoversChat}

@@ -42,25 +42,35 @@ for (const theme of ["light", "dark"] as const) {
       await route.fulfill({ response, json: body });
     });
     // The server keeps the cart on that message; this keeps it for the card the test made up.
-    let cart: number[] = [];
+    let cart: Array<{ index: number; entryId: string }> = [];
+    let nextId = 0;
     await page.route(/\/rpc\/threads\/(cart|setCartItem|clearCart)$/, async (route) => {
       const procedure = new URL(route.request().url()).pathname.split("/").at(-1);
       const input = route.request().postDataJSON()?.json ?? {};
-      if (procedure === "setCartItem")
-        cart = input.inCart
-          ? [...new Set([...cart, input.index])]
-          : cart.filter((index) => index !== input.index);
-      if (procedure === "clearCart") cart = [];
+      expect(input.expectedThreadId).toBeTruthy();
+      if (procedure === "setCartItem") {
+        if (!input.inCart) cart = cart.filter(({ index }) => index !== input.index);
+        else if (!cart.some(({ index }) => index === input.index))
+          cart.push({ index: input.index, entryId: `entry-${++nextId}` });
+      }
+      if (procedure === "clearCart")
+        cart = input.only ? cart.filter(({ entryId }) => !input.only.includes(entryId)) : [];
       await route.fulfill({
         json: {
           json:
             procedure === "cart"
-              ? cart.map((index) => ({ messageId: "msg-cart-products", index, item: items[index] }))
+              ? cart.map((entry) => ({
+                  messageId: "msg-cart-products",
+                  ...entry,
+                  item: items[entry.index],
+                }))
               : { ok: true },
         },
       });
     });
+    await page.evaluate((theme) => localStorage.setItem("rakazo.uiAppearance", theme), theme);
     await page.reload();
+    await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
 
     const cartButton = page.getByTestId("chat-cart-button");
     await expect(cartButton).toBeHidden();
@@ -81,9 +91,21 @@ for (const theme of ["light", "dark"] as const) {
     await sheet.getByTestId("chat-cart-checkout").click();
     await expect(sheet).toBeHidden();
     await expect(cartButton).toBeHidden();
-    await expect(page.getByRole("combobox", { name: /^Message/ })).toHaveValue(
-      /Buy "Trail tumbler" for \$24\.00: .+\nBuy "Metro travel mug" for \$30\.00: /,
+    const draft = page.getByRole("combobox", { name: /^Message/ });
+    const [, listings] = (await draft.inputValue()).split("\n\n");
+    expect(listings?.split("\n").map((line) => JSON.parse(line))).toEqual(
+      items.map(({ title, price, href: url }) => ({ title, price, url })),
     );
     await captureScreenshot(page, testInfo, `cart-checkout-${theme}`);
+
+    await page.getByRole("button", { name: "Add Trail tumbler to cart" }).click();
+    await expect(cartButton).toHaveAccessibleName("Cart (1)");
+    await expect(sheet).toBeHidden();
+    await cartButton.click();
+    await sheet.getByRole("button", { name: "Clear", exact: true }).click();
+    await expect(cartButton).toBeHidden();
+    await page.getByRole("button", { name: "Add Metro travel mug to cart" }).click();
+    await expect(cartButton).toHaveAccessibleName("Cart (1)");
+    await expect(sheet).toBeHidden();
   });
 }

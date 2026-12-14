@@ -537,7 +537,7 @@ export function createRunReconciler(
       chatHistoryDays === null
         ? undefined
         : createChatHistoryPruner(prisma, chatHistoryDays, {
-            onPinsRemoved: (spaceId) => deps.events.publishSpaceChange?.(spaceId, "messagePins"),
+            onChange: (spaceId, kind) => deps.events.publishSpaceChange?.(spaceId, kind),
           }),
     reconcileNativeCalendarRetention: createRetentionPruner(
       "native_calendar_requests",

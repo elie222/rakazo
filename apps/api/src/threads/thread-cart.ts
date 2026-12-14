@@ -1,53 +1,99 @@
-import type { CartItem, ProductItem } from "@rakazo/contracts";
+import { randomUUID } from "node:crypto";
+import type { Actor, CartItem } from "@rakazo/contracts";
 import { MessageBlock } from "@rakazo/contracts";
-import { ClientError, productBuyTarget } from "@rakazo/core";
+import { ClientError, messageProductItems, productBuyTarget } from "@rakazo/core";
 import type { Prisma, PrismaClient } from "@rakazo/db";
-import { storedMessageBlocks, THREAD_LOCK_TRANSACTION_OPTIONS } from "@rakazo/db";
+import {
+  eligibleWaitingTextQuestion,
+  readJsonColumn,
+  storedMessageBlocks,
+  THREAD_LOCK_TRANSACTION_OPTIONS,
+} from "@rakazo/db";
+import * as z from "zod";
 import { withoutPeerRunMessages } from "./thread-message-pages.js";
+import type { ThreadTarget } from "./thread-target.js";
 
 const retentionMs = 14 * 24 * 60 * 60_000;
 const maxItems = 50;
-const cartSelection = {
-  id: true,
-  runId: true,
-  blocks: true,
-  cartItems: true,
-  cartedAt: true,
-} as const;
+const entriesSchema = z.array(
+  z.object({ entryId: z.uuid(), index: z.number().int().nonnegative(), addedAt: z.number().int() }),
+);
+const selection = { id: true, runId: true, blocks: true, cartEntries: true } as const;
+type CartRow = Prisma.MessageGetPayload<{ select: typeof selection }>;
 
-type CartRow = Prisma.MessageGetPayload<{ select: typeof cartSelection }>;
-
-/** Every product card item in the message, in order: a cart position indexes this list. */
-function productItems(row: CartRow): ProductItem[] {
+function productItems(row: CartRow) {
   const blocks = MessageBlock.array().safeParse(storedMessageBlocks(row));
-  if (!blocks.success) return [];
-  return blocks.data.flatMap((block) => (block.kind === "products" ? block.items : []));
+  return blocks.success ? messageProductItems(blocks.data) : [];
 }
 
-/** Items still buyable: one the bot has since marked ordered leaves the cart. */
-function cartItemsOf(row: CartRow): CartItem[] {
-  const items = productItems(row);
-  return row.cartItems.flatMap((index) => {
-    const item = items[index];
-    return item && productBuyTarget(item) ? [{ messageId: row.id, index, item }] : [];
-  });
+function entries(row: Pick<CartRow, "id" | "cartEntries">, after: number) {
+  return readJsonColumn(
+    entriesSchema,
+    row.cartEntries,
+    { table: "messages", column: "cartEntries", id: row.id },
+    "reject",
+  ).filter((entry) => entry.addedAt > after);
 }
 
-const cutoff = (now: Date) => new Date(now.getTime() - retentionMs);
+function entryData(cartEntries: z.infer<typeof entriesSchema>) {
+  const last = cartEntries.at(-1);
+  return { cartEntries, cartedAt: last ? new Date(last.addedAt) : null };
+}
 
-async function readCart(prisma: Prisma.TransactionClient | PrismaClient, threadId: string) {
+async function readCart(
+  prisma: Prisma.TransactionClient,
+  threadId: string,
+  after: number,
+): Promise<CartItem[]> {
   const rows = await prisma.message.findMany({
-    where: { threadId, cartedAt: { gt: cutoff(new Date()) } },
-    orderBy: [{ cartedAt: "asc" }, { seq: "asc" }],
-    take: maxItems,
-    select: cartSelection,
+    where: { threadId, cartedAt: { gt: new Date(after) } },
+    orderBy: { seq: "asc" },
+    select: selection,
   });
   const visible = await withoutPeerRunMessages(prisma, rows);
-  return visible.flatMap(cartItemsOf).slice(0, maxItems);
+  return visible
+    .flatMap((row) => {
+      const items = productItems(row);
+      return entries(row, after).flatMap(({ entryId, index, addedAt }) => {
+        const item = items[index];
+        return item && productBuyTarget(item)
+          ? [{ entryId, messageId: row.id, index, item, addedAt }]
+          : [];
+      });
+    })
+    .sort((a, b) => a.addedAt - b.addedAt)
+    .slice(0, maxItems)
+    .map(({ addedAt: _, ...item }) => item);
 }
 
 export function listThreadCart(prisma: PrismaClient, threadId: string) {
-  return readCart(prisma, threadId);
+  return readCart(prisma, threadId, Date.now() - retentionMs);
+}
+
+export async function assertCartCheckoutTarget(
+  prisma: PrismaClient,
+  actor: Actor,
+  target: ThreadTarget,
+  checkout: { botId?: string },
+) {
+  const botId = target.kind === "bot" ? target.botId : checkout.botId;
+  if (!botId || (target.kind === "group" && !target.memberBotIds.includes(botId)))
+    throw new ClientError("CONFLICT", "Mention one bot in the group before checking out.");
+  const waiting = await prisma.run.findMany({
+    where: { threadId: target.threadId, botId, status: "waiting_input", userId: actor.userId },
+    select: { id: true },
+  });
+  for (const run of waiting) {
+    if (
+      await eligibleWaitingTextQuestion(prisma, {
+        spaceId: actor.spaceId,
+        threadId: target.threadId,
+        answeredByUserId: actor.userId,
+        runId: run.id,
+      })
+    )
+      throw new ClientError("CONFLICT", "Answer the pending question before checking out.");
+  }
 }
 
 export async function setThreadCartItem(
@@ -56,63 +102,55 @@ export async function setThreadCartItem(
   input: { messageId: string; index: number; inCart: boolean },
 ) {
   await prisma.$transaction(async (tx) => {
-    // Serialize the limit check with other cart writes in this thread and with clearing it.
     await tx.$queryRaw`SELECT id FROM threads WHERE id = ${threadId} FOR NO KEY UPDATE`;
-    const now = new Date();
+    const now = Date.now();
+    const after = now - retentionMs;
     const where = { id: input.messageId, threadId };
-    const row = await tx.message.findFirst({ where, select: cartSelection });
+    const row = await tx.message.findFirst({ where, select: selection });
     if (!row || (await withoutPeerRunMessages(tx, [row])).length === 0)
       throw new ClientError("NOT_FOUND", "Message not found.");
-    const current = row.cartedAt && row.cartedAt > cutoff(now) ? row.cartItems : [];
+    const current = entries(row, after);
     if (!input.inCart) {
-      const rest = current.filter((index) => index !== input.index);
-      await tx.message.updateMany({
+      await tx.message.update({
         where,
-        data: { cartItems: rest, cartedAt: rest.length ? row.cartedAt : null },
+        data: entryData(current.filter(({ index }) => index !== input.index)),
       });
       return;
     }
-    if (current.includes(input.index)) return;
     const item = productItems(row)[input.index];
     if (!item || !productBuyTarget(item))
       throw new ClientError("BAD_REQUEST", "This item can't be added to the cart.");
-    if ((await readCart(tx, threadId)).length >= maxItems)
+    if (current.some(({ index }) => index === input.index)) return;
+    if ((await readCart(tx, threadId, after)).length >= maxItems)
       throw new ClientError("CONFLICT", "Remove an item from the cart before adding another.");
-    await tx.message.updateMany({
+    await tx.message.update({
       where,
-      data: { cartItems: [...current, input.index], cartedAt: now },
+      data: entryData([...current, { index: input.index, entryId: randomUUID(), addedAt: now }]),
     });
   }, THREAD_LOCK_TRANSACTION_OPTIONS);
 }
 
-/** Empties the cart, or removes only the named items so one added meanwhile stays. */
-export async function clearThreadCart(
-  prisma: PrismaClient,
-  threadId: string,
-  only?: ReadonlyArray<{ messageId: string; index: number }>,
-) {
+export async function clearThreadCart(prisma: PrismaClient, threadId: string, only?: string[]) {
   await prisma.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM threads WHERE id = ${threadId} FOR NO KEY UPDATE`;
     if (!only) {
       await tx.message.updateMany({
         where: { threadId, cartedAt: { not: null } },
-        data: { cartItems: [], cartedAt: null },
+        data: entryData([]),
       });
       return;
     }
+    const after = Date.now() - retentionMs;
+    const removed = new Set(only);
     const rows = await tx.message.findMany({
-      where: { threadId, id: { in: [...new Set(only.map((item) => item.messageId))] } },
-      select: { id: true, cartItems: true, cartedAt: true },
+      where: { threadId, cartedAt: { gt: new Date(after) } },
+      select: { id: true, cartEntries: true },
     });
     for (const row of rows) {
-      const removed = new Set(
-        only.filter((item) => item.messageId === row.id).map((item) => item.index),
-      );
-      const rest = row.cartItems.filter((index) => !removed.has(index));
-      await tx.message.update({
-        where: { id: row.id },
-        data: { cartItems: rest, cartedAt: rest.length ? row.cartedAt : null },
-      });
+      const current = entries(row, after);
+      const rest = current.filter(({ entryId }) => !removed.has(entryId));
+      if (rest.length !== current.length)
+        await tx.message.update({ where: { id: row.id }, data: entryData(rest) });
     }
   }, THREAD_LOCK_TRANSACTION_OPTIONS);
 }

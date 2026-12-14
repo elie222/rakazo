@@ -34,6 +34,7 @@ type RowEdges = { start: boolean; end: boolean; rtl: boolean };
 export function ProductsBlockView({
   items,
   onBuy,
+  onBuyFromCart,
   onNotifyRestock,
   inCart,
   onCart,
@@ -41,6 +42,7 @@ export function ProductsBlockView({
   items: readonly ProductItem[];
   /** Offers to buy an item; absent where the reader cannot write in the chat. */
   onBuy?: (item: ProductItem) => void;
+  onBuyFromCart?: (index: number) => void;
   /** Offers to watch a sold-out item; absent where the reader cannot write in the chat. */
   onNotifyRestock?: (item: ProductItem) => void;
   /** Whether the item at this position is in the chat's cart. */
@@ -113,6 +115,7 @@ export function ProductsBlockView({
               item={item}
               loads={loads}
               onBuy={onBuy}
+              onBuyFromCart={onBuyFromCart && (() => onBuyFromCart(index))}
               onNotifyRestock={onNotifyRestock}
               inCart={inCart?.(index) ?? false}
               onCart={onCart && ((next) => onCart(index, next))}
@@ -190,6 +193,7 @@ function ProductCard({
   item,
   loads,
   onBuy,
+  onBuyFromCart,
   onNotifyRestock,
   inCart,
   onCart,
@@ -198,6 +202,7 @@ function ProductCard({
   item: ProductItem;
   loads: (src: string) => boolean;
   onBuy?: (item: ProductItem) => void;
+  onBuyFromCart?: () => void;
   onNotifyRestock?: (item: ProductItem) => void;
   inCart: boolean;
   onCart?: (inCart: boolean) => void;
@@ -313,7 +318,8 @@ function ProductCard({
               variant="outline"
               size="sm"
               aria-label={t`Buy ${title}`}
-              onClick={() => buy(item)}
+              disabled={inCart && !onBuyFromCart}
+              onClick={() => (inCart ? onBuyFromCart?.() : buy(item))}
             >
               {t`Buy`}
             </Button>

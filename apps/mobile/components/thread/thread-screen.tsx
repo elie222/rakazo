@@ -91,7 +91,8 @@ import { FailedSendBubble } from "./failed-send-bubble";
 import { createThreadHeaderStyles } from "./header/thread-header-styles";
 import { QuoteSheet } from "./quote-sheet";
 import { SelectionBar } from "./selection-bar";
-import { ThreadCartContext, useThreadCart } from "./thread-cart";
+import { useThreadCart } from "./thread-cart";
+import { ThreadCartContext } from "./thread-cart-context";
 import { ThreadComposerDock } from "./thread-composer-dock";
 import { ThreadEdgeFade } from "./thread-edge-fade";
 import { ThreadErrorNotice, ThreadFetchErrorNotice } from "./thread-error-notice";
@@ -526,9 +527,13 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
   });
   const cart = useThreadCart({
     target: groupId ? { groupId } : { botId },
-    enabled: Boolean(botId || groupId),
-    focused,
+    expectedThreadId:
+      snap && (groupId ? snap.groupId === groupId : botId && snap.botId === botId)
+        ? snap.threadId
+        : undefined,
+    focused: focused && foreground,
     readOnly,
+    checkoutComposer: showingSaved || selection.ids ? undefined : composer.checkoutComposer,
   });
 
   const headerOptions = useThreadHeader({

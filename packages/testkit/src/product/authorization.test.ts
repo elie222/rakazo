@@ -557,12 +557,18 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["threads/exportMarkdown", { botId: "missing-bot" }],
       ["threads/pins", { botId: "missing-bot" }],
       ["threads/setPin", { botId: "missing-bot", messageId: "missing-message", pinned: true }],
-      ["threads/cart", { botId: "missing-bot" }],
+      ["threads/cart", { botId: "missing-bot", expectedThreadId: "missing-thread" }],
       [
         "threads/setCartItem",
-        { botId: "missing-bot", messageId: "missing-message", index: 0, inCart: true },
+        {
+          botId: "missing-bot",
+          expectedThreadId: "missing-thread",
+          messageId: "missing-message",
+          index: 0,
+          inCart: true,
+        },
       ],
-      ["threads/clearCart", { botId: "missing-bot" }],
+      ["threads/clearCart", { botId: "missing-bot", expectedThreadId: "missing-thread" }],
       ["threads/subscribe", { botId: "missing-bot", cursor: -1 }],
       ["threads/send", { botId: "missing-bot", text: "Nope" }],
       [
@@ -997,6 +1003,58 @@ describeWithDatabase("API authorization and resource isolation", () => {
     }
   });
 
+  it("refuses cart reads and writes for the chat shown before a mode switch", async () => {
+    const cookie = await signup(app, `cart-mode-${stamp}@rakazo.test`, "Owner");
+    const { id: botId } = await rpc<Bot>(app, cookie, "bots/create", botInput("Shopper"));
+    const cartTarget = async () => ({
+      botId,
+      expectedThreadId: (await rpc<{ threadId: string }>(app, cookie, "threads/head", { botId }))
+        .threadId,
+    });
+    const add = async (target: Awaited<ReturnType<typeof cartTarget>>, title: string) => {
+      const card = await db.message.create({
+        data: {
+          threadId: target.expectedThreadId,
+          seq: 10,
+          role: "bot",
+          blocks: [
+            {
+              kind: "products",
+              items: [
+                {
+                  title,
+                  href: "https://shop.example.test/product",
+                  images: ["https://shop.example.test/product.png"],
+                },
+              ],
+            },
+          ],
+        },
+      });
+      await rpc(app, cookie, "threads/setCartItem", {
+        ...target,
+        messageId: card.id,
+        index: 0,
+        inCart: true,
+      });
+      return card.id;
+    };
+    const shared = await cartTarget();
+    await add(shared, "Shared cart");
+    await rpc(app, cookie, "bots/update", { botId, conversationMode: "private" });
+    const current = await cartTarget();
+    expect(current.expectedThreadId).not.toBe(shared.expectedThreadId);
+    const messageId = await add(current, "Private cart");
+    for (const [path, input] of [
+      ["threads/cart", shared],
+      ["threads/setCartItem", { ...shared, messageId, index: 0, inCart: false }],
+      ["threads/clearCart", shared],
+    ] as const) {
+      expect((await raw(app, cookie, path, input)).status, path).toBe(409);
+    }
+    expect(await rpc(app, cookie, "threads/cart", current)).toMatchObject([{ messageId }]);
+  });
+
   it("prevents one user from reading or mutating another user's resources", async () => {
     const owner = await signup(app, `owner-authz-${stamp}@rakazo.test`, "Authorization Owner");
     const intruder = await signup(
@@ -1114,12 +1172,18 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["threads/exportMarkdown", { botId: ownerBot.id }],
       ["threads/pins", { botId: ownerBot.id }],
       ["threads/setPin", { botId: ownerBot.id, messageId: "missing-message", pinned: true }],
-      ["threads/cart", { botId: ownerBot.id }],
+      ["threads/cart", { botId: ownerBot.id, expectedThreadId: ownerThread.id }],
       [
         "threads/setCartItem",
-        { botId: ownerBot.id, messageId: "missing-message", index: 0, inCart: true },
+        {
+          botId: ownerBot.id,
+          expectedThreadId: ownerThread.id,
+          messageId: "missing-message",
+          index: 0,
+          inCart: true,
+        },
       ],
-      ["threads/clearCart", { botId: ownerBot.id }],
+      ["threads/clearCart", { botId: ownerBot.id, expectedThreadId: ownerThread.id }],
       ["threads/subscribe", { botId: ownerBot.id, cursor: -1 }],
       ["threads/send", { botId: ownerBot.id, text: "intruder message" }],
       ["threads/send", { botId: ownerBot.id, artifactIds: [ownerArtifact.id] }],

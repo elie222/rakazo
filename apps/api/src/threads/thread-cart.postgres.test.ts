@@ -8,7 +8,12 @@ import {
   runAsTenant,
 } from "@rakazo/db";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { clearThreadCart, listThreadCart, setThreadCartItem } from "./thread-cart.js";
+import {
+  assertCartCheckoutTarget,
+  clearThreadCart,
+  listThreadCart,
+  setThreadCartItem,
+} from "./thread-cart.js";
 
 const databaseUrl = process.env.DATABASE_URL;
 const enabled = process.env.VERIFY_DATABASE === "1" && Boolean(databaseUrl);
@@ -86,7 +91,8 @@ describe.skipIf(!enabled)("chat cart (PostgreSQL)", () => {
       expect((await listThreadCart(prisma, threadId)).map((entry) => entry.index)).toEqual([0]);
 
       await setThreadCartItem(prisma, threadId, { messageId: cards.id, index: 1, inCart: true });
-      await clearThreadCart(prisma, threadId, [{ messageId: cards.id, index: 0 }]);
+      const [mug] = await listThreadCart(prisma, threadId);
+      await clearThreadCart(prisma, threadId, [mug!.entryId]);
       expect((await listThreadCart(prisma, threadId)).map((entry) => entry.index)).toEqual([1]);
       await clearThreadCart(prisma, threadId);
       await expect(listThreadCart(prisma, threadId)).resolves.toEqual([]);
@@ -105,14 +111,15 @@ describe.skipIf(!enabled)("chat cart (PostgreSQL)", () => {
       },
       select: { thread: { select: { id: true } } },
     });
+    const staleTime = Date.now() - 15 * 24 * 60 * 60_000;
     const stale = await system.message.create({
       data: {
         threadId,
         seq: 0,
         role: "bot",
         blocks: [{ kind: "products", items: [product("Mug"), product("Kettle")] }],
-        cartItems: [0],
-        cartedAt: new Date(Date.now() - 15 * 24 * 60 * 60_000),
+        cartEntries: [{ index: 0, entryId: randomUUID(), addedAt: staleTime }],
+        cartedAt: new Date(staleTime),
       },
     });
     const foreign = await system.message.create({
@@ -128,9 +135,86 @@ describe.skipIf(!enabled)("chat cart (PostgreSQL)", () => {
       await expect(listThreadCart(prisma, threadId)).resolves.toEqual([]);
       await setThreadCartItem(prisma, threadId, { messageId: stale.id, index: 1, inCart: true });
       expect((await listThreadCart(prisma, threadId)).map((entry) => entry.index)).toEqual([1]);
+      // The indexed message time is fresh but its entries have independent retention.
+      const [fresh] = await listThreadCart(prisma, threadId);
+      await system.message.update({
+        where: { id: stale.id },
+        data: {
+          cartEntries: [
+            { index: 0, entryId: randomUUID(), addedAt: staleTime },
+            { index: 1, entryId: fresh!.entryId, addedAt: Date.now() },
+          ],
+        },
+      });
+      expect(await listThreadCart(prisma, threadId)).toEqual([fresh]);
       await expect(
         setThreadCartItem(prisma, threadId, { messageId: foreign.id, index: 0, inCart: true }),
       ).rejects.toMatchObject({ kind: "NOT_FOUND" });
+    });
+  });
+
+  it("does not clear a later addition of the same item", async () => {
+    const { spaceId, userId, threadId } = identity;
+    const { id: messageId } = await system.message.create({
+      data: {
+        threadId,
+        seq: 0,
+        role: "bot",
+        blocks: [{ kind: "products", items: [product("Tea")] }],
+      },
+    });
+    await runAsTenant({ spaceId, userId }, async () => {
+      const set = (inCart: boolean) =>
+        setThreadCartItem(prisma, threadId, { messageId, index: 0, inCart });
+      await set(true);
+      const [shown] = await listThreadCart(prisma, threadId);
+      await set(false);
+      await set(true);
+      await clearThreadCart(prisma, threadId, [shown!.entryId]);
+      const [current] = await listThreadCart(prisma, threadId);
+      expect(current).toMatchObject({ messageId, index: 0 });
+      expect(current!.entryId).not.toBe(shown!.entryId);
+    });
+  });
+
+  it("allows checkout to one addressed member unless its current question would consume the draft", async () => {
+    const { spaceId, userId, botId, threadId } = identity;
+    const data = { spaceId, userId, botId, threadId, status: "waiting_input" };
+    const task = await system.task.create({ data: { ...data, prompt: "Ask" } });
+    const run = await system.run.create({ data: { ...data, taskId: task.id, trigger: "user" } });
+    await system.message.create({
+      data: {
+        threadId,
+        seq: 0,
+        runId: run.id,
+        role: "bot",
+        blocks: [{ kind: "ask", text: "When?", status: "pending" }],
+      },
+    });
+    const target = {
+      kind: "group" as const,
+      threadId,
+      groupId: "group",
+      members: [],
+      groupName: "Group",
+      memberBotIds: [botId, "other"],
+    };
+    await runAsTenant({ spaceId, userId }, async () => {
+      const check = (addressed?: string) =>
+        assertCartCheckoutTarget(
+          prisma,
+          { userId, spaceId, email: "member@example.test", isDeploymentOwner: false },
+          target,
+          { botId: addressed },
+        );
+      await expect(check()).rejects.toMatchObject({ kind: "CONFLICT" });
+      await expect(check("not-a-member")).rejects.toMatchObject({ kind: "CONFLICT" });
+      await expect(check(botId)).rejects.toMatchObject({ kind: "CONFLICT" });
+      await expect(check("other")).resolves.toBeUndefined();
+      await system.message.create({
+        data: { threadId, seq: 1, role: "bot", blocks: [{ kind: "text", text: "New topic." }] },
+      });
+      await expect(check(botId)).resolves.toBeUndefined();
     });
   });
 });

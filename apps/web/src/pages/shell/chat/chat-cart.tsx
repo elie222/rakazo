@@ -1,86 +1,126 @@
-import { Trans, useLingui } from "@lingui/react/macro";
-import { useLinkPrompt } from "@rakazo/chat-ui/web";
-import type { CartItem, ProductItem } from "@rakazo/contracts";
-import { composerDraftKey, productLinkHref, productStoreName } from "@rakazo/core";
-import { productBuyText } from "@rakazo/i18n/product-buy";
-import { Button, Sheet, SheetContent, SheetFooter, SheetHeader, SheetTitle } from "@rakazo/ui-web";
+import { useLingui } from "@lingui/react/macro";
+import type { CartItem } from "@rakazo/contracts";
+import { chatThreadKey, composerDraftKey } from "@rakazo/core";
+import { Button } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
-import { ShoppingCart, X } from "lucide-react";
-import type { ReactNode } from "react";
-import { createContext, useContext, useMemo, useRef, useState } from "react";
+import { ShoppingCart } from "lucide-react";
+import type { ReactNode, RefObject } from "react";
+import {
+  createContext,
+  Suspense,
+  useContext,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { lazyOverlay } from "../../../components/ErrorBoundary";
 import { IconTooltip } from "../../../components/IconTooltip";
-import { offerComposerText } from "../../../lib/composer/composer-draft";
+import type { CartComposer } from "../../../lib/composer/cart-composer";
 import type { ChatTarget } from "../../../lib/query/query";
 import { useSave, useSpaceQueries } from "../../../lib/query/query";
+
+const ChatCartSheet = lazyOverlay(() =>
+  import("./chat-cart-sheet").then((module) => module.ChatCartSheet),
+);
 
 type CartInput = { messageId: string; index: number; inCart: boolean };
 
 const ChatCartContext = createContext<{
   items: readonly CartItem[];
-  has: (messageId: string, index: number) => boolean;
+  entry: (messageId: string, index: number) => CartItem | undefined;
   setItem?: (input: CartInput) => void;
   open: boolean;
   setOpen: (open: boolean) => void;
-  checkout?: () => void;
+  checkout?: (items: readonly CartItem[]) => void;
   clear?: () => void;
 } | null>(null);
 
 export function ChatCartProvider({
   target,
+  threadId,
+  composer,
   children,
 }: {
   target?: ChatTarget;
+  threadId?: string;
+  composer: RefObject<CartComposer | null>;
   children: ReactNode;
 }) {
   const { t } = useLingui();
   const queries = useSpaceQueries();
-  const [open, setOpen] = useState(false);
+  const [open, show] = useState(false);
+  const attempt = useRef(0);
+  useLayoutEffect(
+    () => () => {
+      attempt.current++;
+    },
+    [],
+  );
+  function setOpen(next: boolean) {
+    if (!next) attempt.current++;
+    show(next);
+  }
+  const input = { ...target, expectedThreadId: threadId ?? "" };
   const read = queries.threads.cart.queryOptions({
-    input: target ?? {},
-    enabled: Boolean(target),
+    input,
+    enabled: Boolean(target && threadId),
+    refetchOnMount: "always",
     refetchOnWindowFocus: "always",
   });
-  const { data } = useQuery(read);
+  const { data, isSuccess } = useQuery(read);
+  if (open && !data?.length) setOpen(false);
   const failed = t`Could not update the cart`;
   const save = useSave<CartInput>({
-    save: (input, rpc) => rpc.threads.setCartItem({ ...target, ...input }),
+    save: (item, rpc) => rpc.threads.setCartItem({ ...input, ...item }),
     stale: [read.queryKey],
     failed,
   });
   const clear = useSave({
-    save: (only: readonly CartItem[] | undefined, rpc) =>
-      rpc.threads.clearCart({
-        ...target,
-        ...(only ? { only: only.map(({ messageId, index }) => ({ messageId, index })) } : {}),
-      }),
+    save: (_, rpc) => rpc.threads.clearCart(input),
     stale: [read.queryKey],
     failed,
   });
-  const actions = useRef({ save: save.run, clear: clear.run });
-  actions.current = { save: save.run, clear: clear.run };
-  const busy = save.pending || clear.pending;
+  const draftKey =
+    target &&
+    (target.groupId ? composerDraftKey(target) : chatThreadKey(composerDraftKey(target), threadId));
+  const checkout = useSave<readonly CartItem[]>({
+    async save(shown, rpc) {
+      if (!target || !threadId) return;
+      const started = attempt.current;
+      const { handOffCart } = await import("./cart-handoff");
+      await handOffCart({
+        rpc: rpc.threads,
+        input: { ...target, expectedThreadId: threadId },
+        shown,
+        receiver: () => (composer.current?.draftKey === draftKey ? composer.current : null),
+        cancelled: () => attempt.current !== started,
+        close: () => setOpen(false),
+      });
+    },
+    stale: [read.queryKey],
+    failed,
+  });
+  const actions = useRef({ save: save.run, clear: clear.run, checkout: checkout.run });
+  actions.current = { save: save.run, clear: clear.run, checkout: checkout.run };
+  const writable = Boolean(
+    isSuccess && target && threadId && !save.pending && !clear.pending && !checkout.pending,
+  );
   const value = useMemo(() => {
     const items = data ?? [];
-    const keys = new Set(items.map((entry) => `${entry.messageId}:${entry.index}`));
-    const writable = Boolean(data && target && !busy);
+    const entries = new Map(items.map((entry) => [`${entry.messageId}:${entry.index}`, entry]));
     return {
       items,
-      has: (messageId: string, index: number) => keys.has(`${messageId}:${index}`),
+      entry: (messageId: string, index: number) => entries.get(`${messageId}:${index}`),
       setItem: writable ? (input: CartInput) => actions.current.save(input) : undefined,
-      open: open && items.length > 0,
+      open,
       setOpen,
-      clear: writable ? () => actions.current.clear(undefined) : undefined,
-      checkout:
-        writable && target
-          ? () => {
-              const text = items.flatMap((entry) => productBuyText(entry.item) ?? []).join("\n");
-              if (text) offerComposerText(composerDraftKey(target), text);
-              setOpen(false);
-              actions.current.clear(items);
-            }
-          : undefined,
+      clear: writable ? () => actions.current.clear() : undefined,
+      checkout: writable
+        ? (shown: readonly CartItem[]) => actions.current.checkout(shown)
+        : undefined,
     };
-  }, [data, target, busy, open]);
+  }, [data, writable, open]);
   return <ChatCartContext value={value}>{children}</ChatCartContext>;
 }
 
@@ -114,109 +154,11 @@ export function ChatCartButton() {
           </span>
         </Button>
       </IconTooltip>
-      <ChatCartSheet />
+      {cart.open && (
+        <Suspense fallback={null}>
+          <ChatCartSheet onClose={() => cart.setOpen(false)} />
+        </Suspense>
+      )}
     </>
-  );
-}
-
-function ChatCartSheet() {
-  const cart = useChatCart();
-  if (!cart) return null;
-  return (
-    <Sheet open={cart.open} onOpenChange={cart.setOpen}>
-      <SheetContent side="right" data-testid="chat-cart-sheet" className="gap-0">
-        <SheetHeader className="border-b border-border">
-          <SheetTitle>
-            <Trans>Cart</Trans>
-          </SheetTitle>
-        </SheetHeader>
-        <CartList>
-          {cart.items.map((entry) => (
-            <CartRow
-              key={`${entry.messageId}:${entry.index}`}
-              item={entry.item}
-              onRemove={
-                cart.setItem
-                  ? () =>
-                      cart.setItem?.({
-                        messageId: entry.messageId,
-                        index: entry.index,
-                        inCart: false,
-                      })
-                  : undefined
-              }
-            />
-          ))}
-        </CartList>
-        <SheetFooter className="flex-row justify-end border-t border-border">
-          <Button variant="ghost" disabled={!cart.clear} onClick={() => cart.clear?.()}>
-            <Trans>Clear</Trans>
-          </Button>
-          <Button
-            data-testid="chat-cart-checkout"
-            disabled={!cart.checkout}
-            onClick={() => cart.checkout?.()}
-          >
-            <Trans>Checkout</Trans>
-          </Button>
-        </SheetFooter>
-      </SheetContent>
-    </Sheet>
-  );
-}
-
-/** Product links go through the same confirmation as links in the chat; the sheet sits outside it. */
-function CartList({ children }: { children: ReactNode }) {
-  const list = useRef<HTMLUListElement>(null);
-  const linkDialog = useLinkPrompt(list);
-  return (
-    <>
-      <ul ref={list} className="min-h-0 flex-1 divide-y divide-border overflow-y-auto px-4">
-        {children}
-      </ul>
-      {linkDialog}
-    </>
-  );
-}
-
-function CartRow({ item, onRemove }: { item: ProductItem; onRemove?: () => void }) {
-  const { t } = useLingui();
-  const href = productLinkHref(item.href);
-  const store = productStoreName(item);
-  return (
-    <li className="flex items-start gap-2 py-3">
-      <div className="min-w-0 flex-1">
-        <a
-          href={href}
-          target="_blank"
-          rel="noopener noreferrer"
-          dir="auto"
-          className="line-clamp-2 text-body font-medium text-foreground hover:underline"
-        >
-          {item.title}
-        </a>
-        <div className="flex gap-3 text-body-sm text-muted-foreground">
-          {store ? (
-            <span className="truncate" dir="auto">
-              {store}
-            </span>
-          ) : null}
-          {item.price ? (
-            <span className="shrink-0" dir="auto">
-              {item.price}
-            </span>
-          ) : null}
-        </div>
-      </div>
-      <Button
-        variant="ghost"
-        size="icon-sm"
-        aria-label={t`Remove ${item.title} from cart`}
-        disabled={!onRemove}
-        onClick={onRemove}
-      >
-        <X />
-      </Button>
-    </li>
   );
 }

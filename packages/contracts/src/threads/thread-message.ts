@@ -70,6 +70,7 @@ export type PinnedMessage = z.infer<typeof PinnedMessageSchema>;
 
 /** A product card item someone added to the chat's cart, named by its card and position. */
 export const CartItemSchema = z.object({
+  entryId: Id,
   messageId: Id,
   index: z.number().int().nonnegative(),
   item: ProductItemSchema,

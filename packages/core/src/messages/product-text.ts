@@ -1,7 +1,16 @@
-import type { ProductItem } from "@rakazo/contracts";
+import type { MessageBlock, ProductItem } from "@rakazo/contracts";
 import { isRoutineWatchHttpsUrl, ProductsBlock } from "@rakazo/contracts";
 import { cloudAgentHttpsUrl } from "../integrations/cloud-agent.js";
 import { stripDirectionalControls } from "./text-safety.js";
+
+export function messageProductItems(blocks: readonly MessageBlock[]): ProductItem[] {
+  return blocks.flatMap((block) => (block.kind === "products" ? block.items : []));
+}
+
+/** Cart positions count every product in the message, including those in preceding blocks. */
+export function productOffset(blocks: readonly MessageBlock[], blockIndex: number) {
+  return messageProductItems(blocks.slice(0, blockIndex)).length;
+}
 
 /**
  * A product field as text-only readers show it: one line, directional controls dropped. Joiners
@@ -51,19 +60,22 @@ export const productPhotos = (item: Pick<ProductItem, "images">) =>
   item.images.filter((src) => cloudAgentHttpsUrl(src));
 
 /**
- * The item a member's composer offers to buy: its one-line title and price and the exact link the
- * card opens, or nothing for an item already ordered, sold out, or without such a link. Each client words the
- * request in its language; the bot still asks before anything is paid.
+ * The one-line listing details and exact link for a purchase draft, or nothing for an ordered,
+ * sold-out or unlinked item.
  */
 export function productBuyTarget(
-  item: Pick<ProductItem, "title" | "price" | "href" | "orderHref" | "inStock">,
-): { title: string; price?: string; url: string } | undefined {
+  item: Pick<ProductItem, "title" | "variant" | "price" | "href" | "orderHref" | "inStock">,
+) {
   const url = productLinkHref(item.href);
   const title = flatProductText(item.title);
   if (item.orderHref || item.inStock === false || !url || !title) return undefined;
-  const price = flatProductText(item.price);
   // A stored link can hold spaces and line breaks the browser drops when it opens it.
-  return { title, url: new URL(url).href, ...(price ? { price } : {}) };
+  return {
+    title,
+    variant: flatProductText(item.variant),
+    price: flatProductText(item.price),
+    url: new URL(url).href,
+  };
 }
 
 /** The longest address a watch takes; see RoutineWatch.url. */

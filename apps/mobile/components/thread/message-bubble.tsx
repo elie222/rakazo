@@ -4,7 +4,12 @@ import { ChatMarkdown, MarkdownLongPressContext, withBlockMentions } from "@raka
 import type { LoginFieldInput, MessageBlock } from "@rakazo/contracts";
 import { isAttachmentAudioMimeType } from "@rakazo/contracts";
 import type { ChildBotBlock, PeerExchange } from "@rakazo/core";
-import { isApprovalAskBlock, isQuestionAskBlock, messagingProviderLabel } from "@rakazo/core";
+import {
+  isApprovalAskBlock,
+  isQuestionAskBlock,
+  messagingProviderLabel,
+  productOffset,
+} from "@rakazo/core";
 import { fontWeight, typeScale } from "@rakazo/ui-tokens";
 import type { ComponentProps } from "react";
 import { memo, useContext, useMemo, useState } from "react";
@@ -181,7 +186,10 @@ function MessageBubbleBody(props: ComponentProps<typeof MessageBubbleContent>) {
           items={first.items}
           actionProps={props.actionProps}
           target={target}
-          cart={{ messageId: message.id, before: pieces.slice(0, index).flat() }}
+          cart={{
+            messageId: message.id,
+            offset: productOffset(message.blocks, message.blocks.indexOf(first)),
+          }}
         />
       );
     if (first.kind === "app")

@@ -29,6 +29,7 @@ import {
 import { createPortal } from "react-dom";
 import { useCallSession } from "../../../lib/calls/call-session";
 import { attachmentPickerAccept } from "../../../lib/composer/attachment-picker-accept";
+import { appendOfferText, useComposerOffers } from "../../../lib/composer/cart-composer";
 import {
   appendComposerDraftText,
   beginComposerDraftSubmission,
@@ -41,7 +42,6 @@ import {
   settleComposerDraftSubmission,
   subscribeComposerDraftAccepted,
   subscribeComposerDraftReplaced,
-  subscribeComposerOffer,
   writeComposerDraft,
   writeComposerRetryNonce,
 } from "../../../lib/composer/composer-draft";
@@ -113,6 +113,7 @@ const ComposerBody = memo(function Composer({
   onSlashOpen,
   onSlashAction,
   draftKey,
+  groupMembers,
   enterToSend,
   sendColors,
   modelPicker,
@@ -161,6 +162,7 @@ const ComposerBody = memo(function Composer({
   onSlashOpen?: () => void;
   onSlashAction?: (action: SlashActionId) => void;
   draftKey: string;
+  groupMembers?: readonly { botId: string; name: string }[];
   enterToSend: boolean;
   /** The bot's color, as your messages to it wear it; the send button matches them. */
   sendColors?: { background: string; foreground: string };
@@ -392,28 +394,23 @@ const ComposerBody = memo(function Composer({
     textareaRef.current?.setSelectionRange(selection.start, selection.end);
     textareaRef.current?.focus();
   });
-  // A reply button on the open page adds its text here for the user to send, about that page
-  // rather than a message picked before it.
-  const clearReply = useRef(onClearReply);
-  clearReply.current = onClearReply;
-  const appendOffered = useRef((_text: string) => {});
-  appendOffered.current = (text: string) => {
-    clearReply.current?.();
-    const current = compositionRef.current.text;
-    editSelections.current = [{ start: current.length, end: current.length }];
-    const next = current.trim() ? `${current.trimEnd()} ${text}` : text;
-    updateDraft(next);
-    pendingCaret.current = { start: next.length, end: next.length };
-  };
-  useEffect(
-    () => pageSession?.subscribeReply((text) => appendOffered.current(text)),
-    [pageSession],
-  );
-  // An app card in this chat offers its text the same way.
-  useEffect(
-    () => subscribeComposerOffer(draftKey, (text) => appendOffered.current(text)),
-    [draftKey],
-  );
+  useComposerOffers({
+    draftKey,
+    groupMembers,
+    pageSession,
+    composition: compositionRef,
+    blocked: Boolean(
+      disabled || sending || talk.recording || openPageId || selectedSkill || replyTarget,
+    ),
+    append(text) {
+      onClearReply?.();
+      const current = compositionRef.current.text;
+      editSelections.current = [{ start: current.length, end: current.length }];
+      const next = appendOfferText(current, text);
+      updateDraft(next);
+      pendingCaret.current = { start: next.length, end: next.length };
+    },
+  });
   const [replyAnnouncement, setReplyAnnouncement] = useState("");
   // What the live region currently holds — a send disarming the reply clears
   // "reply" text, while an explicit cancel must keep "Reply cancelled".

@@ -24,6 +24,7 @@ import type { MobileBot, MobileMessage, MobileSnapshot } from "../../api/mobile-
 import { currentSessionGeneration, loadSessionToken } from "../../api/session";
 import { errorText } from "../../api/user-error";
 import { findSwitchTarget } from "../../calls/bot-switch";
+import { cartComposer } from "../../composer/cart-composer";
 import { subscribeComposerOffer } from "../../composer/composer-offer";
 import { dateLocaleForUi } from "../../i18n/i18n";
 import { hapticImpact, hapticSuccess } from "../../native/haptics";
@@ -432,6 +433,15 @@ export function useThreadSend({
 
   return {
     composerRef,
+    checkoutComposer(threadId: string) {
+      const handle = composerRef.current;
+      const snap = history.snapRef.current;
+      if (!handle || snap?.threadId !== threadId || preparingSend.current || importingShare.current)
+        return undefined;
+      if (replyTarget || replyPage.current)
+        throw new Error(t`Finish the current draft before checking out.`);
+      return cartComposer(handle, groupId ? (snap.members ?? []) : undefined);
+    },
     replyTarget,
     replyToMessage,
     replyQuotes: replyTarget ? replyQuotes : NO_QUOTES,

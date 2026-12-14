@@ -1620,8 +1620,8 @@ model Message {
   externalTranscriptFor  ExternalMessage?
   steeringMessages SteeringMessage[]
   pinnedAt         DateTime?
-  /// Positions of this product card's items in the chat's cart, added at cartedAt.
-  cartItems        Int[]     @default([])
+  /// Each addition has its own position, ID and time. cartedAt indexes the newest.
+  cartEntries      Json      @default("[]")
   cartedAt         DateTime?
   createdAt        DateTime  @default(now())
 

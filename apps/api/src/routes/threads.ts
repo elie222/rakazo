@@ -47,7 +47,12 @@ import {
 } from "../routines/routines.js";
 import { exportChat } from "../threads/chat-export.js";
 import { assertShownThread } from "../threads/chat-moved.js";
-import { clearThreadCart, listThreadCart, setThreadCartItem } from "../threads/thread-cart.js";
+import {
+  assertCartCheckoutTarget,
+  clearThreadCart,
+  listThreadCart,
+  setThreadCartItem,
+} from "../threads/thread-cart.js";
 import { skipThreadImage } from "../threads/thread-images.js";
 import { purgeClearedThreadMemory } from "../threads/thread-memory.js";
 import {
@@ -250,19 +255,24 @@ export function threadsRoutes(ctx: RouterContext) {
         return { ok: true };
       }),
       cart: authed.threads.cart.handler(async ({ context, input }) => {
-        const { threadId } = await resolveThreadTarget(deps.prisma, context.actor, input, {
-          includeArchived: true,
+        const target = await resolveThreadTarget(deps.prisma, context.actor, input, {
+          includeArchived: !input.checkout,
         });
-        return listThreadCart(deps.prisma, threadId);
+        assertShownThread(target, input.expectedThreadId);
+        if (input.checkout)
+          await assertCartCheckoutTarget(deps.prisma, context.actor, target, input.checkout);
+        return listThreadCart(deps.prisma, target.threadId);
       }),
       setCartItem: authed.threads.setCartItem.handler(async ({ context, input }) => {
-        const { threadId } = await resolveThreadTarget(deps.prisma, context.actor, input);
-        await setThreadCartItem(deps.prisma, threadId, input);
+        const target = await resolveThreadTarget(deps.prisma, context.actor, input);
+        assertShownThread(target, input.expectedThreadId);
+        await setThreadCartItem(deps.prisma, target.threadId, input);
         return { ok: true };
       }),
       clearCart: authed.threads.clearCart.handler(async ({ context, input }) => {
-        const { threadId } = await resolveThreadTarget(deps.prisma, context.actor, input);
-        await clearThreadCart(deps.prisma, threadId, input.only);
+        const target = await resolveThreadTarget(deps.prisma, context.actor, input);
+        assertShownThread(target, input.expectedThreadId);
+        await clearThreadCart(deps.prisma, target.threadId, input.only);
         return { ok: true };
       }),
       messages: authed.threads.messages.handler(async ({ context, input }) => {

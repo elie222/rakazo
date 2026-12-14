@@ -66,7 +66,7 @@ export const ProductItemSchema = z.strictObject({
   variant: z.string().trim().min(1).max(120).optional(),
 });
 
-export const MAX_PRODUCTS = 10;
+const MAX_PRODUCTS = 10;
 export const ProductsInputSchema = z.strictObject({
   items: z.array(ProductItemSchema).min(1).max(MAX_PRODUCTS),
 });

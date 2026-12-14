@@ -13,21 +13,20 @@ import { consecutiveImageRun } from "@rakazo/contracts";
 import type { ChildBotBlock, PeerExchange } from "@rakazo/core";
 import {
   blocksWithoutQuoteComments,
-  composerDraftKey,
   isPeerReceiptBlocks,
   isToolActivityBlock,
   messageAuthorName,
   otherAuthor,
+  productOffset,
 } from "@rakazo/core";
 import { skippedImageLabel } from "@rakazo/i18n/image-skip";
-import { productBuyText } from "@rakazo/i18n/product-buy";
-import { restockNotifyText } from "@rakazo/i18n/restock-notify";
 import { BotAvatar, cn, resolvePersonaColorDef } from "@rakazo/ui-web";
 import { UserRound } from "lucide-react";
-import { memo, useCallback, useMemo } from "react";
+import { memo, Suspense, useCallback, useMemo } from "react";
 import { CollaborationMarker } from "../../../components/ai/CollaborationMarker";
 import { BuiCard } from "../../../components/ai/primitives";
 import { ComputerCard } from "../../../components/computers/ComputerCard";
+import { ErrorBoundary, SectionLoadFailed } from "../../../components/ErrorBoundary";
 import { ArtifactFileCard } from "../../../components/messages/ArtifactFileCard";
 import { AskCard } from "../../../components/messages/AskCard";
 import { CloudAgentCard } from "../../../components/messages/CloudAgentCard";
@@ -53,15 +52,14 @@ import {
   shouldRenderToolCard,
   toolStepCount,
 } from "../../../lib/chat/tool-activity-view";
-import { offerComposerText } from "../../../lib/composer/composer-draft";
 import { messageProviderLabel } from "../../../lib/integrations/messaging";
 import type { ArtifactTarget } from "../../../lib/pages/artifact-open";
 import type { PageBlock } from "../../../lib/pages/page-cards";
 import { useOpenPage } from "../../../lib/pages/pages";
+import { lazyComponent } from "../../../lib/platform/preload-recovery";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
 import type { ImportSetupTarget } from "../bots/import-setup-card";
 import { ImportSetupCard } from "../bots/import-setup-card";
-import { useChatCart } from "./chat-cart";
 import { QuoteWells, ReplyLine } from "./chat-context";
 import { FALLBACK_BOT_COLOR, previewMessageText } from "./chat-shared";
 import type { GalleryImage } from "./image-gallery";
@@ -74,8 +72,11 @@ import {
   McpApprovalCard,
 } from "./message-cards";
 import { MessageHoverActions } from "./message-hover-actions";
-import { ProductsBlockView } from "./products-block";
 import { RoutineEventRow } from "./routine-event-row";
+
+const ProductMessage = lazyComponent(() =>
+  import("./product-message").then((module) => module.ProductMessage),
+);
 
 export const MessageView = memo(function MessageView({
   artifactTarget,
@@ -175,7 +176,6 @@ export const MessageView = memo(function MessageView({
   onReact: (message: ThreadMessage, reaction: MessageReaction) => Promise<void>;
 }) {
   const { t } = useLingui();
-  const cart = useChatCart();
   const isNarration =
     message.role === "bot" &&
     message.blocks.length > 0 &&
@@ -578,27 +578,17 @@ export const MessageView = memo(function MessageView({
             );
           }
           if (block.kind === "products") {
-            const offset = productOffset(blocks, i);
             return (
-              <ProductsBlockView
-                key={i}
-                items={block.items}
-                onBuy={(item) => {
-                  const text = productBuyText(item);
-                  if (text) offerComposerText(composerDraftKey(artifactTarget), text);
-                }}
-                onNotifyRestock={(item) => {
-                  const text = restockNotifyText(item);
-                  if (text) offerComposerText(composerDraftKey(artifactTarget), text);
-                }}
-                inCart={cart ? (index) => cart.has(message.id, offset + index) : undefined}
-                onCart={
-                  cart?.setItem
-                    ? (index, inCart) =>
-                        cart.setItem?.({ messageId: message.id, index: offset + index, inCart })
-                    : undefined
-                }
-              />
+              <ErrorBoundary key={i} fallback={<SectionLoadFailed />}>
+                <Suspense fallback={null}>
+                  <ProductMessage
+                    messageId={message.id}
+                    items={block.items}
+                    offset={productOffset(blocks, i)}
+                    target={artifactTarget}
+                  />
+                </Suspense>
+              </ErrorBoundary>
             );
           }
           if (block.kind === "chart") {
@@ -903,11 +893,4 @@ function BotMention({
       {name}
     </button>
   );
-}
-
-/** Where a products block's items start among the message's product items: a cart position. */
-function productOffset(blocks: readonly MessageBlock[], blockIndex: number) {
-  return blocks
-    .slice(0, blockIndex)
-    .reduce((total, block) => total + (block.kind === "products" ? block.items.length : 0), 0);
 }
