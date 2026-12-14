@@ -1299,6 +1299,30 @@ describe("maximum active lifetime", () => {
     );
   });
 
+  it("accounts for a provider pause on the forced stop retry", async () => {
+    const harness = idleHarness({ billsWhileRunning: true, runningSince: longAgo });
+    harness.sandbox.stop
+      .mockRejectedValueOnce(new SandboxUnresponsiveError("refused"))
+      .mockResolvedValueOnce("paused");
+    await sleepComputerIfIdle(harness.deps, harness.computer.id);
+    expect(goneRuns(harness)).toEqual([harness.computer.id]);
+    expect(harness.computer.state).toBe("suspended");
+  });
+
+  it("releases the claim and surfaces a failed hold check after saving", async () => {
+    const harness = idleHarness({});
+    harness.home.commit.mockImplementationOnce(async () => {
+      harness.prisma.computer.findUnique.mockRejectedValueOnce(new Error("hold check unavailable"));
+      return "saved";
+    });
+    await expect(sleepComputerIfIdle(harness.deps, harness.computer.id)).rejects.toThrow(
+      "hold check unavailable",
+    );
+    expect(harness.computer.state).toBe("running");
+    expect(harness.sandbox.stop).not.toHaveBeenCalled();
+    expect(harness.jobs.enqueue).toHaveBeenCalledOnce();
+  });
+
   it("forces a refused stop past the limit", async () => {
     const harness = idleHarness({ billsWhileRunning: true, runningSince: longAgo });
     harness.sandbox.stop.mockRejectedValueOnce(
