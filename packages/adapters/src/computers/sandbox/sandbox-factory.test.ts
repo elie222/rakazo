@@ -35,6 +35,7 @@ describe("createSandboxProvider", () => {
     expect((await createSandboxProvider("boat", {})).describe().id).toBe("none");
     expect((await createSandboxProvider("boxd", {})).describe().id).toBe("none");
     expect((await createSandboxProvider("instabox", {})).describe().id).toBe("none");
+    expect((await createSandboxProvider("zipbox", {})).describe().id).toBe("none");
     await expect(
       (await createSandboxProvider("e2b", {})).provision({ botId: "b", homePath: "/tmp" }, ctx),
     ).rejects.toThrow(/E2B_API_KEY/);
@@ -58,6 +59,9 @@ describe("createSandboxProvider", () => {
       (await createSandboxProvider("instabox", { instaboxApiKey: "test-instabox-key" })).describe()
         .id,
     ).toBe("instabox");
+    expect(
+      (await createSandboxProvider("zipbox", { zipboxApiKey: "test-zipbox-key" })).describe().id,
+    ).toBe("zipbox");
   });
 
   it("runs an account's signed-in connection on its token instead of a key", async () => {
@@ -174,7 +178,7 @@ describe("createSandboxProvider", () => {
 
   it("throws on unknown provider", async () => {
     await expect(createSandboxProvider("bogus", {})).rejects.toThrow(
-      'Unknown SANDBOX_PROVIDER "bogus". Use none | docker | boat | wuying | e2b | novita | daytona | createos | boxd | instabox | railway | digitalocean | kubernetes | incus | exe | local-vm | desktop | fake.',
+      'Unknown SANDBOX_PROVIDER "bogus". Use none | docker | boat | wuying | e2b | novita | daytona | createos | boxd | instabox | zipbox | railway | digitalocean | kubernetes | incus | exe | local-vm | desktop | fake.',
     );
   });
 
