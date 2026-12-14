@@ -1,5 +1,6 @@
 import { onError } from "@orpc/server";
 import { RPCHandler } from "@orpc/server/fetch";
+import { assertInboundBotModel } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import { asSystem, createDb } from "@rakazo/db";
@@ -168,8 +169,56 @@ suite("personal connection removal preserves credit models (PostgreSQL)", () => 
   );
 
   it.skipIf(process.platform !== "linux")(
-    "keeps the only compatible connection serving a pinned webhook model",
+    "ignores only unreachable shared chat triggers when changing the bot model",
     async () => {
+      vi.stubEnv("RAKAZO_CLI_PROFILE_ROOT", "/fixture");
+      const spaceId = spaceIds[1]!;
+      const creator = await system.user.create({
+        data: {
+          name: "Fixture",
+          id: `creator-${stamp}`,
+          email: `creator-${stamp}@example.test`,
+          emailVerified: false,
+        },
+      });
+      const bot = await system.bot.create({
+        data: { spaceId, userId: creator.id, name: "Fixture", color: "blue" },
+      });
+      try {
+        const routine = await system.routine.create({
+          data: {
+            spaceId,
+            userId,
+            botId: bot.id,
+            name: "Chat",
+            prompt: "fixture",
+            crons: [],
+            active: true,
+            messageProvider: "chat",
+          },
+        });
+        const change = () =>
+          system.$transaction((tx) =>
+            assertInboundBotModel(tx, { spaceId, botId: bot.id }, "antigravity-cli"),
+          );
+        await expect(change()).resolves.toBeUndefined();
+        await system.bot.update({ where: { id: bot.id }, data: { conversationMode: "private" } });
+        await expect(change()).rejects.toMatchObject({ code: "BAD_REQUEST" });
+        await system.bot.update({ where: { id: bot.id }, data: { conversationMode: "shared" } });
+        await system.routine.update({ where: { id: routine.id }, data: { webhookEnabled: true } });
+        await expect(change()).rejects.toMatchObject({ code: "BAD_REQUEST" });
+      } finally {
+        vi.unstubAllEnvs();
+        await system.routine.deleteMany({ where: { botId: bot.id } });
+        await system.bot.delete({ where: { id: bot.id } });
+        await system.user.delete({ where: { id: creator.id } });
+      }
+    },
+  );
+
+  it.skipIf(process.platform !== "linux").each(["routine", "bot"])(
+    "keeps the only compatible connection serving a webhook model set on the %s",
+    async (source) => {
       vi.stubEnv("RAKAZO_CLI_PROFILE_ROOT", "/fixture");
       const provider = "openai-compatible";
       const endpoint = (...enabledModelIds: string[]) =>
@@ -197,6 +246,11 @@ suite("personal connection removal preserves credit models (PostgreSQL)", () => 
         await system.userModelCredential.create({
           data: { userId, provider, label: "Other", secretId: other.id },
         });
+        if (source === "bot")
+          await system.bot.update({
+            where: { id: bot.id },
+            data: { modelProvider: provider, modelId: "first" },
+          });
         for (const modelId of ["first", "second"]) {
           await system.routine.create({
             data: {
@@ -208,8 +262,9 @@ suite("personal connection removal preserves credit models (PostgreSQL)", () => 
               crons: [],
               active: true,
               webhookEnabled: true,
-              modelProvider: provider,
-              modelId,
+              ...(source === "bot" && modelId === "first"
+                ? {}
+                : { modelProvider: provider, modelId }),
             },
           });
         }

@@ -35,7 +35,7 @@ import {
 import { fallbackSystemPrompt } from "../runtime.prompt.js";
 import type { AcpAgentDescriptor } from "./acp-agent.js";
 import type { AcpConnection } from "./acp-connection.js";
-import { AcpRequestError, startAcpAgent } from "./acp-connection.js";
+import { AcpRequestError, dispatchAcpRequest, startAcpAgent } from "./acp-connection.js";
 import type { AgentSession } from "./acp-sessions.js";
 import {
   claimSession,
@@ -80,7 +80,7 @@ type Update = Record<string, unknown>;
 interface OwnerAgent {
   profile?: AsyncDisposable;
   descriptor: AcpAgentDescriptor;
-  start: (open: () => AcpConnection) => Promise<AcpConnection>;
+  start: <T>(open: () => T) => Promise<T>;
 }
 
 interface AcpAgentRuntimeOptions {
@@ -489,6 +489,13 @@ async function runAcpTurn(
         since: Math.max(quietSince, agent.lastHeardAt()),
       }));
 
+    const dispatch = (method: string, params: Update) =>
+      dispatchAcpRequest(owner, () => {
+        signal.throwIfAborted();
+        if (method === "session/prompt") sentPrompt = true;
+        return agent.request<Update>(method, params);
+      });
+
     const init = await step(
       agent.request<Update>("initialize", {
         protocolVersion: PROTOCOL_VERSION,
@@ -525,11 +532,11 @@ async function runAcpTurn(
       const resume = { sessionId: session.id, cwd: session.cwd, mcpServers, ...sessionParams };
       try {
         if (sessionCapabilities.resume) {
-          opened = await step(agent.request<Update>("session/resume", resume));
+          opened = await step(dispatch("session/resume", resume));
         } else {
           // Loading replays the session's history as updates; Rakazo already shows it.
           replaying = true;
-          opened = await step(agent.request<Update>("session/load", resume));
+          opened = await step(dispatch("session/load", resume));
         }
         sessionId = session.id;
       } catch (error) {
@@ -546,9 +553,7 @@ async function runAcpTurn(
     }
     if (known && !session) forgetSession(key);
     if (!session) {
-      opened = await step(
-        agent.request<Update>("session/new", { cwd, mcpServers, ...sessionParams }),
-      );
+      opened = await step(dispatch("session/new", { cwd, mcpServers, ...sessionParams }));
       if (typeof opened.sessionId !== "string") {
         throw new Error(`${descriptor.label} did not start a session.`);
       }
@@ -591,12 +596,11 @@ async function runAcpTurn(
     }
 
     const send = async (prompt: Update[]) => {
-      const prompting = agent.request<Update>("session/prompt", {
+      const prompting = dispatch("session/prompt", {
         sessionId: activeSessionId,
         prompt,
       });
       inFlight = prompting;
-      sentPrompt = true;
       try {
         return await step(prompting);
       } catch (error) {

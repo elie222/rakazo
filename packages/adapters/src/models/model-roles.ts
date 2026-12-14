@@ -325,17 +325,54 @@ export async function saveInboundTrigger<T>(
   );
 }
 
-const activeInbound = {
-  active: true,
-  OR: [
-    { webhookEnabled: true },
-    { githubEnabled: true },
-    { messageProvider: { not: null } },
-    { emailSenders: { not: null } },
-  ],
-} satisfies Prisma.RoutineWhereInput;
+// Only a shared bot's creator can link a chat identity. Other triggers remain
+// reachable independently, including on routines that also listen to chat.
+function activeInbound(userId?: string) {
+  return {
+    active: true,
+    OR: [
+      { webhookEnabled: true },
+      { githubEnabled: true },
+      {
+        messageProvider: { not: null },
+        ...(userId ? { bot: { OR: [{ userId }, { conversationMode: "private" }] } } : {}),
+      },
+      { emailSenders: { not: null } },
+    ],
+  } satisfies Prisma.RoutineWhereInput;
+}
 
-const inboundFollowers = { ...activeInbound, modelProvider: null };
+// When checking multiple owners, compare the routine and bot owners before
+// deduplicating. An unreachable chat can share a model with a live webhook.
+async function spaceInboundChoices(tx: Prisma.TransactionClient, spaceId: string, botId?: string) {
+  const choices = await tx.routine.findMany({
+    where: {
+      ...activeInbound(),
+      spaceId,
+      bot: { archivedAt: null },
+      ...(botId ? { botId, modelProvider: null } : {}),
+    },
+    select: {
+      userId: true,
+      modelProvider: true,
+      messageProvider: true,
+      webhookEnabled: true,
+      githubEnabled: true,
+      emailSenders: true,
+      bot: { select: { modelProvider: true, userId: true, conversationMode: true } },
+    },
+  });
+  return choices.filter(
+    (row) =>
+      !row.messageProvider ||
+      row.webhookEnabled ||
+      row.githubEnabled ||
+      row.emailSenders != null ||
+      row.bot.conversationMode === "private" ||
+      row.bot.userId === row.userId,
+  );
+}
+
 export const withoutModelLock = {
   OR: [{ policy: null }, { policy: { modelProvider: null } }, { policy: { modelId: null } }],
 } satisfies Prisma.SpaceWhereInput;
@@ -356,7 +393,7 @@ export async function assertInboundCliReplacement(
     () =>
       tx.routine.findFirst({
         where: {
-          ...activeInbound,
+          ...activeInbound(userId),
           userId,
           bot: { archivedAt: null },
           AND: {
@@ -396,12 +433,12 @@ export async function assertUnlockedInboundModels(tx: Prisma.TransactionClient, 
     tx,
     "check active inbound routines across the unlocked Space",
     async () => {
-      const choices = await tx.routine.findMany({
-        where: { ...activeInbound, spaceId, bot: { archivedAt: null } },
-        distinct: ["userId", "botId", "modelProvider"],
-        select: { userId: true, modelProvider: true, bot: { select: { modelProvider: true } } },
-      });
+      const choices = await spaceInboundChoices(tx, spaceId);
+      const checked = new Set<string>();
       for (const { userId, modelProvider, bot } of choices) {
+        const key = JSON.stringify([userId, modelProvider ?? bot.modelProvider]);
+        if (checked.has(key)) continue;
+        checked.add(key);
         const refusal = await inboundRoutineModelRefusal(
           tx,
           { spaceId, userId },
@@ -427,12 +464,8 @@ export async function assertInboundBotModel(
     async () => {
       // A tool may change the bot without having taken the editor's row lock.
       await tx.$queryRaw`SELECT id FROM bots WHERE id = ${botId} AND "spaceId" = ${spaceId} FOR UPDATE`;
-      const owners = await tx.routine.findMany({
-        where: { ...inboundFollowers, spaceId, botId },
-        distinct: ["userId"],
-        select: { userId: true },
-      });
-      for (const { userId } of owners) {
+      const choices = await spaceInboundChoices(tx, spaceId, botId);
+      for (const userId of new Set(choices.map((row) => row.userId))) {
         const refusal = await inboundRoutineModelRefusal(tx, { spaceId, userId }, provider);
         if (refusal) throw new ClientError("BAD_REQUEST", refusal);
       }
@@ -458,7 +491,8 @@ export async function assertInboundMainModel(
     () =>
       tx.routine.findMany({
         where: {
-          ...inboundFollowers,
+          ...activeInbound(userId),
+          modelProvider: null,
           userId,
           ...(scope === "space" ? { spaceId } : {}),
           bot,
@@ -499,7 +533,7 @@ export async function assertInboundDisconnect(
       const providers = { in: storedPiProviderIds(provider) };
       const choices = await tx.routine.findMany({
         where: {
-          ...activeInbound,
+          ...activeInbound(userId),
           userId,
           space: { ...withoutModelLock, memberships: { some: { userId } } },
           bot: { archivedAt: null },
@@ -512,14 +546,22 @@ export async function assertInboundDisconnect(
             },
           ],
         },
-        distinct: ["spaceId", "modelId", "modelProvider"],
-        select: { spaceId: true, modelId: true, modelProvider: true },
+        distinct: ["botId", "modelId", "modelProvider"],
+        select: {
+          spaceId: true,
+          modelId: true,
+          modelProvider: true,
+          bot: { select: { modelId: true } },
+        },
       });
       // An explicit event pin cannot fall back to the member's main model.
       const pins: string[] = [];
       const resolution: ConnectedModelResolution = { reads: new Map() };
-      for (const { spaceId, modelProvider, modelId } of choices) {
-        if (!modelProvider || !modelId) continue;
+      for (const choice of choices) {
+        const { spaceId, modelProvider, bot } = choice;
+        // With no endpoints the bot can fall back to the member's main model below.
+        const modelId = modelProvider ? choice.modelId : remainingEndpoints && bot.modelId;
+        if (!modelId) continue;
         if (remainingEndpoints) {
           const actor = { spaceId, userId };
           const credential = await findConnectedModelCredential(
@@ -577,7 +619,8 @@ export async function assertInheritedInboundModel(
   if (!refusal) return;
   const follows = await tx.routine.findFirst({
     where: {
-      ...inboundFollowers,
+      ...activeInbound(owner.userId),
+      modelProvider: null,
       userId: owner.userId,
       spaceId: owner.spaceId,
       bot: await botsUsingMain(tx, owner.userId),

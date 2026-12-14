@@ -368,7 +368,7 @@ describe("cliModelRuntime", () => {
   });
 
   it.skipIf(process.platform !== "linux").each(["summary", "turn"])(
-    "checks Space membership again at launch for a %s",
+    "checks Space membership at launch and prompt dispatch for a %s",
     async (kind) => {
       const root = await mkdtemp(join(tmpdir(), "summary-cli-"));
       const start = vi.spyOn(acp, "startAcpAgent").mockImplementation(() => {
@@ -421,6 +421,27 @@ describe("cliModelRuntime", () => {
         member = true;
         await expect(run()).rejects.toThrow("mock CLI started");
         expect(start).toHaveBeenCalledOnce();
+        const calls: string[] = [];
+        start.mockImplementationOnce(() => ({
+          request: async <T>(method: string) => {
+            calls.push(method);
+            if (method === "session/new") member = false;
+            return {
+              protocolVersion: 1,
+              sessionId: "session",
+              configOptions: [{ id: "model", currentValue: request.model.id }],
+              stopReason: "end_turn",
+            } as T;
+          },
+          exited: new Promise<Error>(() => {}),
+          lastHeardAt: Date.now,
+          stderrTail: () => "",
+          notify: vi.fn(),
+          stop: vi.fn(),
+        }));
+        await expect(run()).rejects.toMatchObject({ kind: "FORBIDDEN" });
+        expect(calls).toContain("session/new");
+        expect(calls).not.toContain("session/prompt");
       } finally {
         start.mockRestore();
         await rm(root, { recursive: true, force: true });

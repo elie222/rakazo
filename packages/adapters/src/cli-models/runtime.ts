@@ -4,7 +4,6 @@ import type { PrismaClient } from "@rakazo/db";
 import { runAsTenant } from "@rakazo/db";
 import { modelCreditBillingEnabled } from "../model-credits/billing-enabled.js";
 import type { RunRuntimeEnv } from "../runs/assembly/run-runtime.js";
-import type { AcpConnection } from "../runtime/acp/acp-connection.js";
 import { acpAgentRuntime } from "../runtime/acp/acp-runtime.js";
 import { connectableAgentClis } from "./agent-clis.js";
 import {
@@ -104,9 +103,9 @@ export function cliModelRuntime(
         return {
           descriptor: agent,
           profile: mounted,
-          // Disconnect and replacement take an exclusive lock. Cover just the synchronous
-          // spawn, never an exchange with the CLI or a model call.
-          start: (open: () => AcpConnection) =>
+          // Disconnect and replacement take an exclusive lock. Lock only for synchronous
+          // dispatch, never while waiting for the CLI or model.
+          start: <T>(open: () => T) =>
             asOwner(() =>
               deps.prisma.$transaction(async (tx) => {
                 const [current] = await tx.$queryRaw<Array<{ id: string }>>`SELECT c.id
