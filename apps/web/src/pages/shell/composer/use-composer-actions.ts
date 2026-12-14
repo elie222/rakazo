@@ -349,7 +349,8 @@ export function useComposerActions({
     void scheduleFocusPrompt({
       immediate: started.firstBot,
       signal: controller.signal,
-      shouldSkip: () => sendingThreadsRef.current.has(botId),
+      shouldSkip: () =>
+        sendingThreadsRef.current.has(botId) || stoppingThreadsRef.current.has(botId),
       prompt: async () => {
         if (focusPromptBotIdRef.current !== botId || activeBotId.current !== botId) return;
         await rpc.onboarding.promptFocus({ botId }).catch(() => undefined);
@@ -546,7 +547,8 @@ export function useComposerActions({
       );
       const groupTarget = plan.rerouteGroupId ?? initialGroupTarget;
       // A send rerouted to a group holds that group too, so a send there cannot overtake it.
-      if (reroutedToGroup && busy(groupTarget!)) return false;
+      const writes = plan.shouldSend || plan.shouldRunRoutines;
+      if (reroutedToGroup && writes && busy(groupTarget!)) return false;
       const botTarget = reroutedToGroup ? undefined : initialBotTarget;
       // The chat on screen: a bot that has since switched between shared and private chats refuses it.
       const expectedThreadId = shownBotThreadId(
