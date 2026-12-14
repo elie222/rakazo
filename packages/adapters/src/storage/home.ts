@@ -11,7 +11,6 @@ import {
   realpath,
   rename,
   rm,
-  rmdir,
   stat,
   unlink,
   utimes,
@@ -29,7 +28,7 @@ import type {
   WorkspaceExportLimits,
 } from "@rakazo/adapter-kit";
 import { SandboxFileTooLargeError } from "@rakazo/adapter-kit";
-import { pollUntil } from "@rakazo/core";
+import { bestEffort } from "@rakazo/logging";
 import { fileHandlePath } from "./file-handle-path.js";
 import {
   isTaggedCacheDirectory,
@@ -155,8 +154,13 @@ export class LocalAgentHomeStore implements AgentHomeStore {
     let removed = 0;
     for (const entry of doomed) {
       if (signal?.aborted) break;
-      await rm(entry, { recursive: true, force: true });
-      removed++;
+      if (
+        await bestEffort(
+          "remove stale home staging",
+          removeTree(entry).then(() => true),
+        )
+      )
+        removed++;
     }
     return removed;
   }
@@ -301,50 +305,20 @@ export class LocalAgentHomeStore implements AgentHomeStore {
     await this.clearCacheMarkers(botId);
   }
 
-  // A crashed eviction leaves a staging directory for the next sweep.
-  private evictionMarker(botId: string) {
-    return path.join(path.dirname(this.botDir(botId)), `.${botId}.staging-eviction`);
-  }
-
-  /** Publish use before checking the marker. A late reader hydrates after the rename. */
-  protected async beginCacheRead(botId: string) {
-    const marker = this.evictionMarker(botId);
-    await pollUntil(
-      async () => {
-        await this.touchRevision(botId);
-        try {
-          await stat(marker);
-          return false;
-        } catch (error) {
-          if (isMissing(error)) return true;
-          throw error;
-        }
-      },
-      { intervalMs: 50, timeoutMs: 5000, waitingFor: "home cache eviction" },
-    );
-  }
-
-  /** Only the eligibility check and rename exclude new readers, never the tree removal. */
-  protected async detachIdleCache(botId: string, eligible: () => Promise<boolean>) {
-    const marker = this.evictionMarker(botId);
-    try {
-      await mkdir(marker);
-    } catch (error) {
-      if (isMissing(error) || (error as NodeJS.ErrnoException).code === "EEXIST") return false;
-      throw error;
-    }
+  /** Rename under the cache lock. Remove the detached trees only after releasing it. */
+  protected async detachIdleCache(botId: string) {
     const home = this.botDir(botId);
-    const detached = `${marker}-${randomUUID()}`;
-    try {
-      // Leave an interrupted swap for recoverInterruptedCommit.
-      if ((await pathExists(`${home}.previous`)) || !(await eligible())) return false;
-      await rename(home, detached);
-      await this.clearCacheMarkers(botId);
-    } finally {
-      await rmdir(marker);
-    }
-    await removeTree(detached);
-    return true;
+    const detached = path.join(path.dirname(home), `.staging-${randomUUID()}`);
+    const previous = `${detached}.previous`;
+    // Move the backup first so recovery cannot resurrect it after the current copy goes.
+    if (!(await pathExists(home))) return;
+    const hadPrevious = await moveIfPresent(`${home}.previous`, previous);
+    if (!(await moveIfPresent(home, detached))) return;
+    await this.clearCacheMarkers(botId);
+    return async () => {
+      if (hadPrevious) await removeTree(previous);
+      await removeTree(detached);
+    };
   }
 
   private async clearCacheMarkers(botId: string) {
@@ -625,6 +599,16 @@ async function makeWritable(directory: string, root?: string) {
 
 function isMissing(error: unknown): error is NodeJS.ErrnoException {
   return error instanceof Error && "code" in error && error.code === "ENOENT";
+}
+
+async function moveIfPresent(source: string, target: string) {
+  try {
+    await rename(source, target);
+    return true;
+  } catch (error) {
+    if (isMissing(error)) return false;
+    throw error;
+  }
 }
 
 async function pathExists(target: string) {

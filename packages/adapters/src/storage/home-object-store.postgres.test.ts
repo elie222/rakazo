@@ -71,6 +71,11 @@ describePostgres("agent home storage records (PostgreSQL)", () => {
     });
     expect(finished.count).toBe(1);
     expect((await records.load(homeKey))?.revision).toBe("rev-1");
+    expect(await records.withCacheLock(homeKey, (state) => state())).toEqual({
+      kind: "fake",
+      state: "suspended",
+      stored: true,
+    });
   });
 
   it("leaves the revision where it was when its version cannot be recorded", async () => {

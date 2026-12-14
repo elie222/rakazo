@@ -1,5 +1,15 @@
 import { randomBytes } from "node:crypto";
-import { mkdir, mkdtemp, readdir, readFile, rm, stat, utimes, writeFile } from "node:fs/promises";
+import {
+  chmod,
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  stat,
+  utimes,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { PortableFile, SandboxProvider, StreamedPortableFile } from "@rakazo/adapter-kit";
@@ -176,6 +186,7 @@ function fakeComputers(
         return { count: doomed.length };
       },
     },
+    $executeRaw: async () => 1,
     $queryRaw: async (_query: TemplateStringsArray, _key: string, fence: number) =>
       readLease?.(fence) ? [1] : [],
     $transaction: async <T>(work: (tx: unknown) => Promise<T>) => work(client),
@@ -419,6 +430,7 @@ describe("ObjectAgentHomeStore", () => {
       restore: (...args) => records.restore(...args),
       revisions: (ids) => records.revisions(ids),
       cacheState: (key) => records.cacheState(key),
+      withCacheLock: (key, work) => records.withCacheLock(key, work),
       create: async (homeKey) => {
         await interleave?.();
         return records.create(homeKey);
@@ -610,6 +622,7 @@ describe("ObjectAgentHomeStore", () => {
       create: (homeKey) => records.create(homeKey),
       revisions: (ids) => records.revisions(ids),
       cacheState: (key) => records.cacheState(key),
+      withCacheLock: (key, work) => records.withCacheLock(key, work),
       prune: (...args) => records.prune(...args),
       versions: (homeKey) => records.versions(homeKey),
       restore: (...args) => records.restore(...args),
@@ -1058,6 +1071,18 @@ describe("ObjectAgentHomeStore", () => {
     });
   });
 
+  it("keeps a home in use until folder removal has been saved", async () => {
+    const { store, otherHost } = await setup(["team"]);
+    await store.commit("team", await staged({ "bots/gone/file": "old", kept: "yes" }), context);
+    const hydrate = store.hydrate.bind(store);
+    store.hydrate = async (...args) => {
+      await hydrate(...args);
+      expect(await store.evictCache("team")).toBe(false);
+    };
+    expect(await store.removeFolders("team", "bots", ["gone"])).toBe(true);
+    expect(await exported(await otherHost(), "team")).toEqual({ kept: "yes" });
+  });
+
   it("removes folders from a remote computer's copy saved elsewhere during removal", async () => {
     const { store, otherHost } = await setup(["team-1"]);
     await store.commit("team-1", await staged({ "bots/gone/notes.txt": "deleted bot" }), context);
@@ -1490,9 +1515,9 @@ describe("the local cache of object-backed homes", () => {
     await store.hydrate("bot-1");
     const stop = new AbortController();
     class Sweeper extends ObjectAgentHomeStore {
-      override async detachIdleCache(key: string, eligible: () => Promise<boolean>) {
+      override async revisionUsedAt(key: string) {
         stop.abort();
-        return super.detachIdleCache(key, eligible);
+        return super.revisionUsedAt(key);
       }
     }
     const other = new Sweeper(root, storage, records);
@@ -1519,6 +1544,35 @@ describe("the local cache of object-backed homes", () => {
     }
     expect(await new Sweeper(root, storage, records).evictIdleCaches()).toBe(0);
     expect(await readFile(path.join(store.pathFor("bot-1"), "a.txt"), "utf8")).toBe("a");
+  });
+
+  it("reclaims both sides of a completed swap but leaves a possible pod mount alone", async () => {
+    const { root, rows, store } = await setup(["swapped", "mounted"]);
+    rows[1]!.kind = "kubernetes";
+    for (const key of ["swapped", "mounted"]) {
+      await store.commit(key, await staged({ file: key }), context);
+      await store.hydrate(key);
+    }
+    await mkdir(`${store.pathFor("swapped")}.previous`);
+    expect(await store.evictIdleCaches(Date.now() + 2 * 60 * 60_000)).toBe(1);
+    expect(await entries(path.join(root, "homes"))).toEqual(["mounted"]);
+  });
+
+  it("continues when a different process removes a cache during eviction", async () => {
+    const { root, store, records, storage } = await setup(["first", "second"]);
+    for (const key of ["first", "second"]) {
+      await store.commit(key, await staged({ file: key }), context);
+      await store.hydrate(key);
+    }
+    class Sweeper extends ObjectAgentHomeStore {
+      override async detachIdleCache(key: string) {
+        if (key === "first") await store.remove(key);
+        return super.detachIdleCache(key);
+      }
+    }
+    const other = new Sweeper(root, storage, records);
+    expect(await other.evictIdleCaches(Date.now() + 2 * 60 * 60_000)).toBe(1);
+    expect(await entries(path.join(root, "homes"))).toEqual([]);
   });
 
   it("removes only proven downloads when another host deleted the computers", async () => {
@@ -1643,6 +1697,7 @@ describe("the local cache of object-backed homes", () => {
       await writeFile(path.join(dir, "file"), "x");
       await utimes(dir, old, old);
     }
+    await chmod(leftovers[1]!, 0o555);
     const live = await store.createStaging();
     await mkdir(path.join(root, "homes", "bot-2"), { recursive: true });
     await utimes(path.join(root, "homes", "bot-2"), old, old);

@@ -27,6 +27,7 @@ import {
 } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { sandboxKindCapabilities } from "../computers/sandbox/sandbox-kind-capabilities.js";
+import { advisoryLock } from "../locks/advisory-lock.js";
 import { createObjectStorage } from "./create-object-storage.js";
 import { createRemoteDiskProvider } from "./create-remote-disk.js";
 import { LocalAgentHomeStore, newRevision } from "./home.js";
@@ -67,6 +68,8 @@ export interface StoredHome {
   key: DataKey;
 }
 
+type HomeCacheState = { kind: string; state: string; stored: boolean };
+
 type MountedHomeCheckpoint = { lease: HeldLease; at: Date; screenGeneration: number };
 type HomePublication = {
   writeProposal: () => Promise<string>;
@@ -98,9 +101,11 @@ export interface AgentHomeRecords {
   restore(homeKey: string, storageId: string, revision: string): Promise<void>;
   /** The current and kept revisions of each storage id that still belongs to a home. */
   revisions(storageIds: readonly string[]): Promise<Map<string, Set<string>>>;
-  cacheState(
+  cacheState(homeKey: string): Promise<HomeCacheState | undefined>;
+  withCacheLock<T>(
     homeKey: string,
-  ): Promise<{ kind: string; state: string; stored: boolean } | undefined>;
+    work: (state: () => Promise<HomeCacheState | undefined>) => Promise<T>,
+  ): Promise<T>;
 }
 
 class StaleHomeCacheError extends Error {
@@ -223,9 +228,10 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
     content: string,
     context: AdapterContext,
   ) {
-    await this.hydrate(botId);
-    await super.writeFile(botId, filePath, content, context);
-    await this.revise(botId);
+    await this.reading(botId, async () => {
+      await super.writeFile(botId, filePath, content, context);
+      await this.revise(botId);
+    });
   }
 
   /**
@@ -235,7 +241,7 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
    * over from them. A Docker computer's mounted copy is never replaced, so that still fails.
    */
   override async removeFolders(botId: string, parent: string, names: readonly string[]) {
-    return retry(() => this.removeFoldersOnce(botId, parent, names), {
+    return retry(() => this.reading(botId, () => this.removeFoldersOnce(botId, parent, names)), {
       attempts: REMOVE_FOLDERS_ATTEMPTS,
       delayMs: 0,
       retryable: async (error) =>
@@ -245,7 +251,6 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
   }
 
   private async removeFoldersOnce(botId: string, parent: string, names: readonly string[]) {
-    await this.hydrate(botId);
     const stored = Boolean((await this.records.load(botId))?.revision);
     const before = await this.localRevision(botId);
     if (!(await super.removeFolders(botId, parent, names))) return false;
@@ -307,21 +312,24 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
       return used !== undefined && used <= idleBefore;
     };
     if (!(await idle())) return false;
-    return this.withBotWrite(botId, () =>
-      this.detachIdleCache(botId, async () => {
-        if (signal?.aborted) return false;
-        const current = await this.records.cacheState(botId);
-        // A boot may mount this directory before it publishes the new provider kind.
+    const remove = await this.withBotWrite(botId, () =>
+      this.records.withCacheLock(botId, async (state) => {
+        if (signal?.aborted) return;
+        const current = await state();
+        // A boot can change providers. Optional mounts may outlive a storage configuration change.
         if (
           current &&
           (current.state === "booting" ||
-            sandboxKindCapabilities(current.kind).serverHomeMount === "always")
+            sandboxKindCapabilities(current.kind).serverHomeMount !== "never")
         )
-          return false;
-        if (!current?.stored && !(await this.isDownloaded(botId))) return false;
-        return idle();
+          return;
+        if (!current?.stored && !(await this.isDownloaded(botId))) return;
+        if (await idle()) return this.detachIdleCache(botId);
       }),
     );
+    if (!remove) return false;
+    await remove();
+    return true;
   }
 
   /** Leave several reader heartbeats even when disk space is low. */
@@ -337,7 +345,13 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
     let evicted = 0;
     for (const botId of homes) {
       if (signal?.aborted) break;
-      if (await this.evictCache(botId, { idleBefore: now - idleMs, signal })) evicted += 1;
+      if (
+        await bestEffort(
+          "evict idle home cache",
+          this.evictCache(botId, { idleBefore: now - idleMs, signal }),
+        )
+      )
+        evicted += 1;
     }
     return evicted;
   }
@@ -350,7 +364,8 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
    */
   async hydrate(botId: string, { keepLiveCache = false } = {}): Promise<void> {
     await this.withBotWrite(botId, async () => {
-      await this.beginCacheRead(botId);
+      // A reader either refreshes the idle cutoff before eviction or sees the detached copy gone.
+      await this.records.withCacheLock(botId, () => this.touchRevision(botId));
       // A running computer's mounted copy can be newer than any save, so it is never replaced.
       // A folder whose revision was forgotten is not that copy, even once something recreates it.
       if (keepLiveCache && (await this.localRevision(botId)) && (await this.hasCache(botId)))
@@ -797,9 +812,21 @@ export class PrismaAgentHomeRecords implements AgentHomeRecords {
     return restoreHomeVersion(this.prisma, homeKey, storageId, revision);
   }
 
-  async cacheState(homeKey: string) {
+  async withCacheLock<T>(
+    homeKey: string,
+    work: (state: () => Promise<HomeCacheState | undefined>) => Promise<T>,
+  ) {
+    return runAsSystem("coordinate home cache readers and eviction", () =>
+      this.prisma.$transaction(async (tx) => {
+        await advisoryLock(tx, "home-cache", homeKey);
+        return work(() => this.cacheState(homeKey, tx));
+      }),
+    );
+  }
+
+  async cacheState(homeKey: string, db: Pick<PrismaClient, "computer"> = this.prisma) {
     const row = await runAsSystem("check whether a cached home can be removed", () =>
-      this.prisma.computer.findUnique({
+      db.computer.findUnique({
         where: { homeKey },
         select: {
           kind: true,
