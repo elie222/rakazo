@@ -241,6 +241,17 @@ describe.skipIf(!url)("native device execution", () => {
           ...events,
           async *followSpaceChanges(scope: string) {
             expect(scope).toBe(nativeCalendarScope(origin));
+            const followUp = await createThreadMessage(system, {
+              threadId,
+              role: "user",
+              authorUserId: userId,
+              blocks: [{ kind: "text", text: "Another device" }],
+            });
+            await system.steeringMessage.create({
+              data: { messageId: followUp.id, botId: identity.botId, userId, runId: record.id },
+            });
+            expect(await claim()).toBeNull();
+            expect(await finishNativeCalendar(deps, origin, other, saved)).toBe(false);
             expect(await finishNativeCalendar(deps, origin, target, saved)).toBe(true);
             yield "nativeCalendar" as const;
           },
@@ -258,7 +269,7 @@ describe.skipIf(!url)("native device execution", () => {
           new AbortController().signal,
           target.id,
         ),
-      ).toEqual(saved);
+      ).toEqual({ status: "unavailable" });
     });
   });
 

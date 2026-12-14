@@ -42,10 +42,10 @@ function answer(command, input) {
     // Internet Message-IDs can repeat. Bind the read to the exact Mail copy shown for consent.
     const matches = mailbox().messages.whose({ messageId: input.messageId })();
     if (command === "summary") {
-      const message = matches.find((each) =>
+      const candidates = matches.filter((each) =>
         !input.account || short(each.mailbox().account().name()) === input.account);
-      if (!message) throw new Error("missing");
-      return message;
+      if (candidates.length !== 1) throw new Error("missing");
+      return candidates[0];
     }
     const approved = matches.filter((each) =>
       each.id() === input.localId && each.mailbox().account().id() === input.accountId);

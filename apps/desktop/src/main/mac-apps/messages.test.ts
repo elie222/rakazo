@@ -73,7 +73,7 @@ describe("messagesHandler", () => {
     const text = "  👩‍💻\nRunning late  ";
     await run({ ...send, input: { ...send.input, text } }, ctx);
     expect(ctx.confirm).toHaveBeenCalledWith(
-      expect.objectContaining({ detail: `Sam\n+15550100\n\n${text}` }),
+      expect.objectContaining({ detail: "Sam\n+15550100\n\n  👩‍💻 ↵ Running late  " }),
     );
     expect(ctx.helper).toHaveBeenCalledWith("send", {
       chat: chat.id,

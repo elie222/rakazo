@@ -95,7 +95,7 @@ export function privateDeviceRun(userId: string): Prisma.RunWhereInput {
   };
 }
 
-function ownSource(session: Device, threadId?: string): Prisma.RunWhereInput {
+function originatingRun(session: Device, threadId?: string): Prisma.RunWhereInput {
   const { sessionId, userId, deviceDigest } = session;
   return {
     ...privateDeviceRun(userId),
@@ -106,6 +106,14 @@ function ownSource(session: Device, threadId?: string): Prisma.RunWhereInput {
       nativeCalendarSessionId: sessionId,
       nativeCalendarDeviceDigest: deviceDigest,
     },
+  };
+}
+
+// A follow-up from another device blocks new actions and reads, but cannot undo a claimed write.
+function ownSource(session: Device, threadId?: string): Prisma.RunWhereInput {
+  const { sessionId, deviceDigest } = session;
+  return {
+    ...originatingRun(session, threadId),
     steeringMessages: {
       none: {
         message: {
@@ -121,13 +129,17 @@ function ownSource(session: Device, threadId?: string): Prisma.RunWhereInput {
   };
 }
 
-function requestWhere(session: Device, request: RequestId): Prisma.NativeCalendarRequestWhereInput {
+function requestWhere(
+  session: Device,
+  request: RequestId,
+  source = ownSource,
+): Prisma.NativeCalendarRequestWhereInput {
   return {
     ...session,
     id: request.id,
     runId: request.runId,
     expiresAt: { gt: new Date() },
-    run: { ...ownSource(session, request.threadId), threadId: request.threadId },
+    run: { ...source(session, request.threadId), threadId: request.threadId },
   };
 }
 
@@ -220,7 +232,7 @@ export async function finishNativeCalendar(
   request: RequestId,
   response: Response,
 ) {
-  const where = { ...requestWhere(session, request), status: "claimed" };
+  const where = { ...requestWhere(session, request, originatingRun), status: "claimed" };
   const row = await deps.prisma.nativeCalendarRequest.findFirst({ where });
   if (!row) return false;
   const operation = requestDto(row, request.threadId).operation;
@@ -244,7 +256,9 @@ export async function finishNativeCalendar(
       sealed = sealTo(row.id, JSON.stringify(response));
   }
   const updated = await deps.prisma.nativeCalendarRequest.updateMany({
-    where: { ...where, id: request.id },
+    where: NATIVE_DEVICE_WRITES.has(operation.action)
+      ? where
+      : { ...requestWhere(session, request), status: "claimed" },
     data: {
       status: "finished",
       operation: Prisma.DbNull,
@@ -512,7 +526,7 @@ export async function nativeWriteReceipt(
       id: run.id,
       spaceId: run.spaceId,
       threadId: run.threadId,
-      ...ownSource(row, run.threadId),
+      ...originatingRun(row, run.threadId),
     },
     select: { id: true },
   });

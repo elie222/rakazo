@@ -153,7 +153,7 @@ describe("mail handler", () => {
         ccRecipients: { address: () => [] },
       };
     }
-    const copies = [copy(1, "primary"), copy(2, "primary"), copy(1, "secondary")];
+    const copies = [copy(1, "primary"), copy(1, "secondary")];
     const answer = vm.runInNewContext(`${MAIL_SCRIPT}\nanswer`, {
       ObjC: { import: () => {} },
       Application: () => ({ inbox: { messages: { whose: () => () => copies } } }),
@@ -166,12 +166,14 @@ describe("mail handler", () => {
         return { ok: false, error: "missing" };
       }
     });
-    const prepared = await handler.prepare(
-      { action: "read_mac_mail", input: { messageId: message.messageId, account } },
-      setup().context,
-    );
+    const read = { action: "read_mac_mail", input: { messageId: message.messageId, account } };
+    const { context } = setup();
+    expect(await handler.prepare(read, context)).toEqual({ status: "unavailable" });
+    expect(context.confirm).not.toHaveBeenCalled();
+    copies.pop();
+    const prepared = await handler.prepare(read, context);
     if (!("perform" in prepared)) throw new Error("expected a confirmed read");
-    copies.shift();
+    copies.splice(0, 1, copy(2, "primary"), copy(1, "secondary"));
     expect(await prepared.perform()).toEqual({ status: "unavailable" });
     expect(content).not.toHaveBeenCalled();
   });

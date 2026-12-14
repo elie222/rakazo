@@ -2,7 +2,7 @@ import { MacMessagesChat, MacMessagesOperation, MacMessagesResults } from "@raka
 import { t } from "../i18n.js";
 import { reportDesktopError } from "../system/monitoring.js";
 import type { MacAppContext, MacAppHandler } from "./mac-apps.js";
-import { cut, helperFailure, oneLine, UNAVAILABLE } from "./mac-apps.js";
+import { cut, helperFailure, oneLine, previewField, UNAVAILABLE } from "./mac-apps.js";
 
 type Fields = Record<string, unknown> | null | undefined;
 
@@ -90,7 +90,7 @@ export const messagesHandler: MacAppHandler = {
     if (target.people.length !== 1 || !recipient || oneLine(recipient) !== recipient)
       return UNAVAILABLE;
     if (/[\p{Cc}\p{Cf}]/u.test(text.replace(/[\n\r\t\u200c\u200d]/gu, ""))) return UNAVAILABLE;
-    const detail = `${chatLabel(target)}\n\n${text}`;
+    const detail = `${chatLabel(target)}\n\n${previewField(text)}`;
     if (!(await confirm({ title: t("Send this message?"), detail, action: t("Send") })))
       return { status: "cancelled" };
     return {

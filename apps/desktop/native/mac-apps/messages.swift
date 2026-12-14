@@ -75,6 +75,10 @@ enum MessagesApp {
         JOIN chat c ON c.ROWID = j.chat_id
         LEFT JOIN handle h ON h.ROWID = m.handle_id
         WHERE (?1 IS NULL OR c.guid = ?1) AND m.item_type = 0 AND m.associated_message_type = 0
+          AND (?1 IS NULL OR m.is_from_me = 1 OR EXISTS (
+            SELECT 1 FROM chat_handle_join member
+            WHERE member.chat_id = c.ROWID AND member.handle_id = m.handle_id
+          ))
         ORDER BY m.date DESC
         LIMIT ?2
         """, [chat, limit])
