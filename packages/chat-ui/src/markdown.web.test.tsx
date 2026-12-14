@@ -818,6 +818,18 @@ describe("web markdown direction", () => {
     expect(holder.querySelector("p")?.getAttribute("dir")).toBe("rtl");
   });
 
+  it("counts the visible link label, including formatted words but excluding a hidden query", () => {
+    const href = "https://example.com/x?tracking=abcdefghijklmnopqrstuvwxyz";
+    const holder = renderDirection(
+      `API: هذه صفحة التعليمات الخاصة بالفريق بالكامل ${href}\n\nAPI: [**شرح مفصل**](${href})`,
+    );
+    const [bare, authored] = holder.querySelectorAll("p");
+    expect(bare?.querySelector("a")?.textContent).toBe("example.com/x");
+    expect(bare?.getAttribute("dir")).toBe("rtl");
+    expect(authored?.querySelector("a strong")?.textContent).toBe("شرح مفصل");
+    expect(authored?.getAttribute("dir")).toBe("rtl");
+  });
+
   it("sets direction independently on tight and nested list items", () => {
     const holder = renderDirection("- First item\n- عنصر عربي طويل جدا وواضح\n  1. Nested item");
     const items = holder.querySelectorAll("li");
@@ -828,6 +840,17 @@ describe("web markdown direction", () => {
     const holder = renderDirection("- Setup\n  - OTG صفحة رواق موجودة على لينكدإن طويلة جدا");
     const items = holder.querySelectorAll("li");
     expect([...items].map((item) => item.getAttribute("dir"))).toEqual(["auto", "rtl"]);
+  });
+
+  it.each([
+    "> هذا اقتباس عربي طويل",
+    "# هذا عنوان عربي طويل",
+    "```js\n  // هذا تعليق عربي طويل\n  ```",
+  ])("keeps an English list label independent of a following block: %s", (block) => {
+    const holder = renderDirection(`- Setup\n  ${block}`);
+    const item = holder.querySelector("li");
+    expect(item?.textContent).toContain("عربي");
+    expect(item?.getAttribute("dir")).toBe("auto");
   });
 
   it("pins a tight item that opens with inline code by its majority script", () => {

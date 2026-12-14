@@ -86,14 +86,17 @@ function preserveSkippedTableText() {
   };
 }
 
-/** All descendant text, for direction counting. Unlike `hastText` below, mixed inline content
- * counts: a sentence's links and emphasis are part of its script majority. Nested list items are
- * excluded when counting for their parent item; each keeps its own direction. */
-function hastAllText(node: HastNode, skipNestedItems = false): string {
+/** Count visible inline content, including emphasis and the shortened labels of bare URLs. */
+function directionText(node: HastNode): string {
   if (node.type === "text") return node.value ?? "";
+  if (node.tagName === "a") {
+    const href = hastString(node.properties?.href);
+    const label = href && plainLinkLabel(node, href);
+    if (label !== undefined) return label;
+  }
   return (node.children ?? [])
-    .filter((child) => !(skipNestedItems && child.tagName === "li"))
-    .map((child) => hastAllText(child, skipNestedItems))
+    .filter((child) => !/^(?:ol|ul|blockquote|pre|table|h[1-6])$/.test(child.tagName ?? ""))
+    .map(directionText)
     .join("");
 }
 
@@ -106,7 +109,16 @@ function setMarkdownDirection() {
         node.properties.dir = "ltr";
       } else if (/^(?:p|li|h[1-6])$/.test(tag)) {
         node.properties ??= {};
-        node.properties.dir = majorityDirection(hastAllText(node, tag === "li"));
+        node.properties.dir = majorityDirection(directionText(node));
+      }
+      if (tag === "li" || tag === "blockquote") {
+        // CSS :first-child ignores a tight item's leading text, e.g. "Setup" before a heading.
+        const first = node.children?.find((child) => child.type !== "text" || child.value?.trim());
+        if (first && /^(?:p|h[1-6]|blockquote)$/.test(first.tagName ?? "")) {
+          first.properties ??= {};
+          first.properties["data-direction-source"] =
+            first.tagName === "blockquote" ? "quote" : "text";
+        }
       }
       for (const child of node.children ?? []) walk(child, tag);
     };
@@ -544,6 +556,11 @@ function hastText(node: MarkdownHast | undefined): string | undefined {
   return children.map((child) => child.value ?? "").join("");
 }
 
+function plainLinkLabel(node: MarkdownHast | undefined, href: string): string | undefined {
+  const text = hastText(node);
+  return text === undefined ? undefined : linkLabel(text, href);
+}
+
 function hastHasImage(node: MarkdownHast | undefined): boolean {
   return (node?.children ?? []).some((child) => child.tagName === "img" || hastHasImage(child));
 }
@@ -623,11 +640,10 @@ function MarkdownAnchor({
   }
   // urlTransform blanks unsafe URLs. Keep their text without a link that opens the app again.
   const opens = Boolean(props.href);
-  const text = hastText(node);
   const link =
     opens && linkFaviconOrigin(href) && !hastHasImage(node) ? (
       <WebsiteLink {...props} href={href}>
-        {text === undefined ? props.children : linkLabel(text, href)}
+        {plainLinkLabel(node, href) ?? props.children}
       </WebsiteLink>
     ) : opens ? (
       <ConfirmableAnchor {...props} />

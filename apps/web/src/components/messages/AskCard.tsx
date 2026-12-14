@@ -322,6 +322,8 @@ function PromptAskCard({
       </BuiCard>
     );
 
+  const detailDirection =
+    block.detailFormat === "code" ? "ltr" : majorityDirection(block.detail ?? "");
   if (isSettledApprovalBlock(block, answered)) {
     const accepted = isApprovalAccepted(block, displayedAnswer);
     const statusLabel = block.expired
@@ -368,7 +370,7 @@ function PromptAskCard({
         <CollapsibleContent>
           <pre
             data-testid="ask-detail"
-            dir={majorityDirection(block.detail)}
+            dir={detailDirection}
             className={
               block.detailFormat === "text"
                 ? "ms-5 mt-1 max-h-60 overflow-auto whitespace-pre-wrap break-words border-s border-border py-1 ps-3 font-sans text-body-sm leading-[1.5] text-muted-foreground"
@@ -496,7 +498,7 @@ function PromptAskCard({
       ) : block.detail ? (
         <pre
           data-testid="ask-detail"
-          dir={majorityDirection(block.detail)}
+          dir={detailDirection}
           className={
             block.detailFormat === "text"
               ? "mt-3 max-h-72 overflow-auto whitespace-pre-wrap break-words font-sans text-body-lg leading-[1.5] text-foreground"

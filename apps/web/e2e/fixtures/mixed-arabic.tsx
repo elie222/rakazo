@@ -10,10 +10,15 @@ import { BOT, FixtureTranscript } from "./thread-fixture";
 
 const markdown = `worldranklist: لينك الليكدإن اللي بعته باسم OTG مش RiwaQ، والفورم طالب تحديداً. أعمل إيه؟
 
+API: هذه صفحة التعليمات الخاصة بالفريق بالكامل https://example.com/x?tracking=abcdefghijklmnopqrstuvwxyz
+
 Here are the options.
 
 - Check the LinkedIn page.
-- OTG صفحة رواق موجودة على لينكدإن.`;
+- OTG صفحة رواق موجودة على لينكدإن.
+- Setup
+  # هذا عنوان عربي طويل
+- > هذا اقتباس عربي طويل`;
 
 const askMessageId = "message-2";
 const messages: ThreadMessage[] = [
@@ -46,6 +51,28 @@ const messages: ThreadMessage[] = [
     ],
     createdAt: "2026-10-26T09:02:00.000Z",
   },
+  {
+    id: "message-3",
+    threadId: "thread-1",
+    seq: 3,
+    role: "bot",
+    botId: BOT.botId,
+    blocks: [
+      {
+        kind: "ask",
+        approvalEffectId: "effect-1",
+        text: "Run on your computer?",
+        detail: 'echo "هذه رسالة طويلة باللغة العربية"',
+        detailFormat: "code",
+        status: "pending",
+        actions: [
+          { id: "allow", label: "Allow in this space" },
+          { id: "deny", label: "Deny" },
+        ],
+      },
+    ],
+    createdAt: "2026-10-26T09:03:00.000Z",
+  },
 ];
 
 await bootstrapI18n("en");
@@ -55,7 +82,7 @@ createRoot(document.getElementById("root")!).render(
     <QueryClientProvider client={queryClient}>
       <FixtureTranscript
         messages={messages}
-        answerableAskIds={new Set([askMessageId])}
+        answerableAskIds={new Set([askMessageId, "message-3"])}
         running={false}
         showToolActivity
       />

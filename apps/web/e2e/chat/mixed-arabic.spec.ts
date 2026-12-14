@@ -10,6 +10,8 @@ test("directs mixed Arabic-English text by its majority script", async ({ page }
   const detail = card.getByTestId("ask-detail");
   await expect(detail).toHaveText("OTG لينك الليكدإن اللي بعته باسم مش RiwaQ والفورم طالب تحديداً");
   await expect(detail).toHaveAttribute("dir", "rtl");
+  const command = page.getByTestId("ask-detail").filter({ hasText: "echo" });
+  await expect(command).toHaveCSS("direction", "ltr");
 
   const arabicLabel = "OTG صفحة رواق - سيبه وجرّب من غير IG/X";
   const arabicChoice = card.getByRole("button", { name: arabicLabel, exact: true });
@@ -26,6 +28,16 @@ test("directs mixed Arabic-English text by its majority script", async ({ page }
   const bubble = page.getByTestId("message-bot-bubble").filter({ hasText: "worldranklist:" });
   const arabicParagraph = bubble.locator("p").filter({ hasText: /^worldranklist:/ });
   await expect(arabicParagraph).toHaveAttribute("dir", "rtl");
+  const linked = bubble.locator("p").filter({ hasText: /^API:/ });
+  await expect(linked.getByRole("link")).toHaveText("example.com/x");
+  await expect(linked).toHaveCSS("direction", "rtl");
+  const setup = bubble.getByRole("listitem").filter({ hasText: /^Setup/ });
+  await expect(setup).toHaveCSS("direction", "ltr");
+  await expect(setup.getByRole("heading")).toHaveCSS("direction", "rtl");
+  await expect(bubble.getByRole("listitem").filter({ hasText: "هذا اقتباس" })).toHaveCSS(
+    "direction",
+    "rtl",
+  );
   await expect(bubble.getByText("Here are the options.", { exact: true })).toBeVisible();
   await expect(
     bubble.getByRole("listitem").filter({ hasText: "Check the LinkedIn page." }),

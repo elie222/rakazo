@@ -558,6 +558,31 @@ it.each(["Allow in this space", "Allow for this chat"])(
   },
 );
 
+it("keeps code previews LTR before and after approval even when Arabic letters dominate", async () => {
+  const block: AskBlock = {
+    kind: "ask",
+    approvalEffectId: "effect-1",
+    text: "Run on your computer?",
+    detail: 'echo "هذه رسالة طويلة باللغة العربية"',
+    detailFormat: "code",
+    status: "pending",
+    actions: [
+      { id: "allow", label: "Allow in this space" },
+      { id: "deny", label: "Deny" },
+    ],
+  };
+  const direction = () =>
+    container.querySelector('[data-testid="ask-detail"]')?.getAttribute("dir");
+  await render(block);
+  const pending = direction();
+  await render({ ...block, status: "answered", answer: "allow" });
+  const trigger = container.querySelector<HTMLButtonElement>(
+    '[data-testid="settled-approval"] button',
+  );
+  await act(async () => trigger!.click());
+  expect([pending, direction()]).toEqual(["ltr", "ltr"]);
+});
+
 it("shows a question's detail as plain text above its options", async () => {
   await render({
     kind: "ask",
