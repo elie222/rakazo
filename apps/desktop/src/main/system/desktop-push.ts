@@ -1,7 +1,3 @@
-import type { IpcMainInvokeEvent } from "electron";
-import type { AppTarget } from "../windows/app-frame.js";
-import { fromAppFrame } from "../windows/app-frame.js";
-
 /** The APNs environment a build's push entitlement names, from `RAKAZO_DESKTOP_PUSH`. */
 export function desktopPushEnvironment(value: string | undefined) {
   return value === "production" || value === "development" ? value : undefined;
@@ -51,30 +47,23 @@ export function chatFromLaunch(launchInfo: unknown): DesktopPushChat | null {
  * The app frame's view of push: the token to register with its server, and the chat a
  * notification click opened the app for, handed over once.
  */
-export function createDesktopPush(options: {
-  enabled: boolean;
-  getTarget: () => AppTarget | null;
-  register: () => Promise<string>;
-}) {
+export function createDesktopPush(options: { enabled: boolean; register: () => Promise<string> }) {
   let token: Promise<string | null> | undefined;
   let opened: DesktopPushChat | null = null;
-  const allowed = (event: Pick<IpcMainInvokeEvent, "sender" | "senderFrame">) =>
-    options.enabled && fromAppFrame(options.getTarget(), event);
   return {
     launched(launchInfo: unknown) {
       opened = chatFromLaunch(launchInfo);
     },
-    token(event: Pick<IpcMainInvokeEvent, "sender" | "senderFrame">): Promise<string | null> {
-      if (!allowed(event)) return Promise.resolve(null);
-      // A refusal (no entitlement, no network) is retried on the next page load.
-      token ??= options.register().catch(() => {
+    token(): Promise<string | null> {
+      if (!options.enabled) return Promise.resolve(null);
+      // Concurrent windows share only the in-flight request. APNs can rotate a token between loads.
+      token ??= options.register().finally(() => {
         token = undefined;
-        return null;
       });
       return token;
     },
-    takeOpened(event: Pick<IpcMainInvokeEvent, "sender" | "senderFrame">) {
-      if (!allowed(event)) return null;
+    takeOpened() {
+      if (!options.enabled) return null;
       const chat = opened;
       opened = null;
       return chat;

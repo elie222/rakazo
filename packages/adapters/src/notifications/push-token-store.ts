@@ -1,5 +1,6 @@
 import type { PrismaClient } from "@rakazo/db";
 import { runAsSystem, withTransactionRetry } from "@rakazo/db";
+import { getLogger } from "@rakazo/logging";
 import { advisoryLock } from "../locks/advisory-lock.js";
 import { credentialDigest } from "../secrets/credential-digest.js";
 import { EncryptedSecretStore } from "../secrets/secrets.js";
@@ -33,7 +34,11 @@ export interface PushTokenStore {
   /** False when the session ended before the registration could commit, as on sign-out. */
   saveDesktop?(userId: string, token: string, sessionId: string): Promise<boolean>;
   /** The desktop tokens to push to, leaving out apps showing this Space's alerts themselves. */
-  desktopTargets?(userId: string, spaceId: string): Promise<DesktopPushTarget[]>;
+  desktopTargets?(
+    userId: string,
+    spaceId: string,
+    publishedAt?: Date,
+  ): Promise<DesktopPushTarget[]>;
   /** Whether any desktop app would get a push for this Space, without decrypting tokens. */
   hasDesktopTarget?(userId: string, spaceId: string): Promise<boolean>;
   removeDesktop?(userId: string, target: DesktopPushTarget): Promise<void>;
@@ -44,7 +49,7 @@ export interface PushTokenStore {
   markDesktopLive?(
     userId: string,
     sessionId: string,
-    live: { spaceId: string; until: Date } | null,
+    live: { spaceId: string; since: Date; until: Date } | null,
     written?: Date,
   ): Promise<void>;
   saveDevice?(userId: string, registration: CallPushRegistration, sessionId: string): Promise<void>;
@@ -261,10 +266,11 @@ export class PrismaPushTokenStore implements PushTokenStore {
             : await tx.desktopPushDevice.findFirst({
                 where: { userId, sessionId, id: { not: id }, liveUntil: { gt: new Date() } },
                 orderBy: { liveUntil: "desc" },
-                select: { liveSpaceId: true, liveUntil: true },
+                select: { liveSpaceId: true, liveSince: true, liveUntil: true },
               });
           const live = {
             liveSpaceId: replaced?.liveSpaceId ?? null,
+            liveSince: replaced?.liveSince ?? null,
             liveUntil: replaced?.liveUntil ?? null,
           };
           await tx.desktopPushDevice.upsert({
@@ -298,16 +304,27 @@ export class PrismaPushTokenStore implements PushTokenStore {
     );
   }
 
-  async desktopTargets(userId: string, spaceId: string): Promise<DesktopPushTarget[]> {
+  async desktopTargets(
+    userId: string,
+    spaceId: string,
+    publishedAt?: Date,
+  ): Promise<DesktopPushTarget[]> {
     return runAsSystem("load an account's desktop notification tokens", async () => {
-      const rows = await this.eligibleDesktopRows(userId, spaceId);
-      return Promise.all(
+      const rows = await this.eligibleDesktopRows(userId, spaceId, publishedAt);
+      const results = await Promise.allSettled(
         rows.map(async (row) => ({
           id: row.id,
           revision: row.ciphertext,
           token: await this.encryption.load(row.ciphertext, `desktop-push:${row.id}`),
         })),
       );
+      const targets: DesktopPushTarget[] = [];
+      for (const result of results) {
+        if (result.status === "fulfilled") targets.push(result.value);
+        else getLogger().error("desktop token decryption failed", { error: result.reason });
+      }
+      if (rows.length && !targets.length) throw new Error("No desktop token could be decrypted.");
+      return targets;
     });
   }
 
@@ -318,12 +335,13 @@ export class PrismaPushTokenStore implements PushTokenStore {
   }
 
   /** Registrations of live sessions, except apps already showing this Space's alerts. */
-  private async eligibleDesktopRows(userId: string, spaceId: string) {
+  private async eligibleDesktopRows(userId: string, spaceId: string, publishedAt?: Date) {
     const rows = await this.prisma.desktopPushDevice.findMany({
       // Spelled out: a NOT over nullable columns would also drop rows that were never live.
       where: {
         userId,
         OR: [
+          ...(publishedAt ? [{ liveSince: { gte: publishedAt } }] : []),
           { liveSpaceId: null },
           { liveSpaceId: { not: spaceId } },
           { liveUntil: null },
@@ -357,13 +375,17 @@ export class PrismaPushTokenStore implements PushTokenStore {
   async markDesktopLive(
     userId: string,
     sessionId: string,
-    live: { spaceId: string; until: Date } | null,
+    live: { spaceId: string; since: Date; until: Date } | null,
     written?: Date,
   ): Promise<void> {
     await runAsSystem("mark a desktop app as showing its own alerts", () =>
       this.prisma.desktopPushDevice.updateMany({
         where: { userId, sessionId, ...(written ? { liveUntil: written } : {}) },
-        data: { liveSpaceId: live?.spaceId ?? null, liveUntil: live?.until ?? null },
+        data: {
+          liveSpaceId: live?.spaceId ?? null,
+          liveSince: live?.since ?? null,
+          liveUntil: live?.until ?? null,
+        },
       }),
     );
   }
@@ -508,7 +530,12 @@ export class PrismaPushTokenStore implements PushTokenStore {
             await tx.callPushDevice.updateMany({ where, data: { sessionId: nextSessionId } });
             await tx.desktopPushDevice.updateMany({
               where,
-              data: { sessionId: nextSessionId, liveSpaceId: null, liveUntil: null },
+              data: {
+                sessionId: nextSessionId,
+                liveSpaceId: null,
+                liveSince: null,
+                liveUntil: null,
+              },
             });
             await tx.pushRegistration.updateMany({ where, data: { sessionId: nextSessionId } });
           } else await tx.pushRegistration.deleteMany({ where });

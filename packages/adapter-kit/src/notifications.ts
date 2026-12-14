@@ -7,6 +7,8 @@ export interface NotificationMessage {
    * than Android's 96px limit, when one fits the payload budget.
    */
   sender?: { botId: string; name: string; avatar?: string; avatarLarge?: string };
+  /** A live stream opened after this instant could not see this transient alert. */
+  alertPublishedAt?: Date;
   kind: ChatAlert["kind"];
   title: string;
   body: string;

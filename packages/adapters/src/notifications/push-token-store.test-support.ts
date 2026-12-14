@@ -13,7 +13,7 @@ export class MemoryPushTokenStore implements PushTokenStore {
       token: string;
       sessionId: string;
       revision: string;
-      live?: { spaceId: string; until: Date };
+      live?: { spaceId: string; since: Date; until: Date };
     }
   >();
   async saveDesktop(userId: string, token: string, sessionId: string) {
@@ -25,12 +25,20 @@ export class MemoryPushTokenStore implements PushTokenStore {
     });
     return true;
   }
-  async desktopTargets(userId: string, spaceId: string): Promise<DesktopPushTarget[]> {
+  async desktopTargets(
+    userId: string,
+    spaceId: string,
+    publishedAt?: Date,
+  ): Promise<DesktopPushTarget[]> {
     return [...this.desktop.entries()]
       .filter(
         ([, row]) =>
           row.userId === userId &&
-          !(row.live?.spaceId === spaceId && row.live.until.getTime() > Date.now()),
+          !(
+            row.live?.spaceId === spaceId &&
+            row.live.until.getTime() > Date.now() &&
+            (!publishedAt || row.live.since < publishedAt)
+          ),
       )
       .map(([id, row]) => ({ id, token: row.token, revision: row.revision }));
   }
@@ -44,7 +52,7 @@ export class MemoryPushTokenStore implements PushTokenStore {
   async markDesktopLive(
     userId: string,
     sessionId: string,
-    live: { spaceId: string; until: Date } | null,
+    live: { spaceId: string; since: Date; until: Date } | null,
     written?: Date,
   ) {
     for (const row of this.desktop.values())

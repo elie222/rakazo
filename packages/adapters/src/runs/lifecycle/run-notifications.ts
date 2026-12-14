@@ -362,6 +362,7 @@ async function deliverChatNotice(
         })
       : new Set<string>();
   const recipients = input.recipients.filter((userId) => !snoozing.has(userId));
+  const alertPublishedAt = new Date();
   for (const userId of recipients) {
     publishChatAlert(
       deps.events,
@@ -385,6 +386,7 @@ async function deliverChatNotice(
       .send(
         {
           ...message,
+          alertPublishedAt,
           ...(sender ? { sender } : {}),
           ...notificationChat(message.kind, groupId, input.externalConversationId),
           ...(badge === undefined ? {} : { badge }),

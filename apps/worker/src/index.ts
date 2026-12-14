@@ -9,7 +9,6 @@ loadRootEnv();
 await unwrapEnvFromKeyManager();
 
 import {
-  apnsDesktopConfig,
   apnsVoipConfig,
   CodexCatalogCache,
   closeServerFoundation,
@@ -189,12 +188,9 @@ async function main() {
   const { notifications, workActivities } = await createPushDelivery({
     prisma,
     jobs,
-    env: {
-      encryptionKey: env.encryptionKey,
-      expoAccessToken: process.env.EXPO_ACCESS_TOKEN,
-      apnsVoip: apnsVoipConfig(process.env),
-      apnsDesktop: apnsDesktopConfig(process.env),
-    },
+    encryptionKey: env.encryptionKey,
+    expoAccessToken: process.env.EXPO_ACCESS_TOKEN,
+    apnsVoip: apnsVoipConfig(process.env),
   });
   foundation.useWorkActivities(workActivities);
   const email = configuredBotEmailProvider({

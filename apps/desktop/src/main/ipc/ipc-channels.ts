@@ -142,7 +142,7 @@ export const ipcChannels = {
   "desktop.phoneAccess.state": appPage<Desktop["phoneAccess"]["state"]>(null),
   "desktop.phoneAccess.update": appPage<Desktop["phoneAccess"]["update"]>(null),
   "desktop.push.takeOpened": appPage<Desktop["push"]["takeOpened"]>(null),
-  "desktop.push.token": appPage<Desktop["push"]["token"]>(null),
+  "desktop.push.token": backgroundPage<Desktop["push"]["token"]>(null),
   "desktop.server.change": appPage<Desktop["server"]["change"]>(undefined),
   "desktop.server.saved": appPage<NonNullable<Desktop["server"]["saved"]>>([]),
   "desktop.server.openWindow": appPage<NonNullable<Desktop["server"]["openWindow"]>>(undefined),

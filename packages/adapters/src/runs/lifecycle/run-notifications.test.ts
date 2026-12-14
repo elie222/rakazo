@@ -221,6 +221,7 @@ describe("notifications in a shared Space", () => {
         kind: "completion",
         title: "Scout",
         body: "Ada: Can you plan dinner for Saturday?",
+        alertPublishedAt: expect.any(Date),
         botId: "bot-1",
         threadId: "thread-1",
         badge: 5,

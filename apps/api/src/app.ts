@@ -429,7 +429,9 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
   const { pushTokens, notifications, workActivities } = await createPushDelivery({
     prisma,
     jobs,
-    env,
+    encryptionKey: env.encryptionKey,
+    expoAccessToken: env.expoAccessToken,
+    apnsVoip: env.apnsVoip,
     notifications: notificationsOverride,
   });
   foundation.useWorkActivities(workActivities);

@@ -1,19 +1,5 @@
-import { EventEmitter } from "node:events";
-import type { IpcMainInvokeEvent, WebContents } from "electron";
 import { describe, expect, it, vi } from "vitest";
 import { chatFromLaunch, createDesktopPush, desktopPushEnvironment } from "./desktop-push.js";
-
-function setup(register: () => Promise<string>, enabled = true) {
-  const frame = { url: "https://app.example.com/app/bot" };
-  const contents = Object.assign(new EventEmitter(), {
-    mainFrame: frame,
-    isDestroyed: () => false,
-  }) as unknown as WebContents;
-  const event = { sender: contents, senderFrame: frame } as IpcMainInvokeEvent;
-  const target = { webContents: contents, url: "https://app.example.com" };
-  const push = createDesktopPush({ enabled, getTarget: () => target, register });
-  return { event, push };
-}
 
 describe("desktop push", () => {
   it("reads the chat a notification click launched the app for", () => {
@@ -36,34 +22,32 @@ describe("desktop push", () => {
   });
 
   it("hands the opened chat to the app's page once", () => {
-    const { event, push } = setup(async () => "token");
+    const push = createDesktopPush({ enabled: true, register: async () => "token" });
     push.launched({ userInfo: { botId: "bot-1", threadId: "thread-1", groupId: "group-1" } });
-    expect(push.takeOpened({ ...event, senderFrame: null })).toBeNull();
-    expect(push.takeOpened(event)).toEqual({
+    expect(push.takeOpened()).toEqual({
       botId: "bot-1",
       threadId: "thread-1",
       groupId: "group-1",
     });
-    expect(push.takeOpened(event)).toBeNull();
+    expect(push.takeOpened()).toBeNull();
   });
 
-  it("registers once, retries after a refusal, and answers nothing to other frames", async () => {
+  it("shares an in-flight registration but refreshes the token on reload", async () => {
     const register = vi
       .fn<() => Promise<string>>()
-      .mockRejectedValueOnce(new Error("no entitlement"))
-      .mockResolvedValue("token");
-    const { event, push } = setup(register);
-    expect(await push.token({ ...event, sender: {} as WebContents })).toBeNull();
-    expect(await push.token(event)).toBeNull();
-    expect(await push.token(event)).toBe("token");
-    expect(await push.token(event)).toBe("token");
-    expect(register).toHaveBeenCalledTimes(2);
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValueOnce("first")
+      .mockResolvedValueOnce("rotated");
+    const push = createDesktopPush({ enabled: true, register });
+    await expect(push.token()).rejects.toThrow("offline");
+    expect(await Promise.all([push.token(), push.token()])).toEqual(["first", "first"]);
+    expect(await push.token()).toBe("rotated");
   });
 
   it("never asks macOS for a token in a build without push", async () => {
     const register = vi.fn(async () => "token");
-    const { event, push } = setup(register, false);
-    expect(await push.token(event)).toBeNull();
+    const push = createDesktopPush({ enabled: false, register });
+    expect(await push.token()).toBeNull();
     expect(register).not.toHaveBeenCalled();
   });
 

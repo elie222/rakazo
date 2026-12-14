@@ -1,8 +1,7 @@
 import { generateKeyPairSync } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
-import type { ApnsTransport } from "../calls/apns-voip.js";
+import type { ApnsTransport } from "../../../calls/apns-voip.js";
 import { ApnsDesktopProvider } from "./apns-desktop.js";
-import { apnsDesktopConfig } from "./apns-desktop-config.js";
 
 const keys = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
 const config = {
@@ -88,39 +87,6 @@ describe("APNs desktop alerts", () => {
     const transport = vi.fn<ApnsTransport>().mockRejectedValue(new Error("offline"));
     expect(await new ApnsDesktopProvider(config, transport).send("fake", message, "s")).toBe(
       "failed",
-    );
-  });
-});
-
-describe("APNs desktop configuration", () => {
-  const key = {
-    APNS_VOIP_KEY_ID: "key",
-    APNS_VOIP_TEAM_ID: "team",
-    APNS_VOIP_PRIVATE_KEY: "line1\\nline2",
-    APNS_VOIP_ENVIRONMENT: "sandbox",
-  };
-
-  it("is off without the team's APNs key", () => {
-    expect(apnsDesktopConfig({ APNS_DESKTOP_BUNDLE_ID: "test.desktop" })).toBeUndefined();
-  });
-
-  it("signs with the shared key, in its own environment and topic", () => {
-    expect(apnsDesktopConfig(key)).toEqual({
-      keyId: "key",
-      teamId: "team",
-      privateKey: "line1\nline2",
-      environment: "production",
-      bundleId: "dev.rakazo.desktop",
-    });
-    expect(
-      apnsDesktopConfig({
-        ...key,
-        APNS_DESKTOP_ENVIRONMENT: "sandbox",
-        APNS_DESKTOP_BUNDLE_ID: "test.desktop",
-      }),
-    ).toMatchObject({ environment: "sandbox", bundleId: "test.desktop" });
-    expect(() => apnsDesktopConfig({ ...key, APNS_DESKTOP_ENVIRONMENT: "staging" })).toThrow(
-      /sandbox or production/,
     );
   });
 });

@@ -191,6 +191,34 @@ suite("database push registrations", () => {
     expect(await api.list(user("a"))).toEqual([]);
   });
 
+  it("still reaches a second Mac when one token is unreadable", async () => {
+    const other = session("other-mac");
+    await runAsSystem("add another Mac", () =>
+      a.prisma.session.create({
+        data: {
+          id: other,
+          token: other,
+          userId: user("b"),
+          expiresAt: new Date(Date.now() + 3600_000),
+        },
+      }),
+    );
+    const bad = "12".repeat(32);
+    const good = "34".repeat(32);
+    await api.saveDesktop(user("b"), bad, session("b"));
+    await runAsSystem("corrupt one encrypted token", () =>
+      a.prisma.desktopPushDevice.update({
+        where: { id: credentialDigest(bad) },
+        data: { ciphertext: "invalid" },
+      }),
+    );
+    await expect(worker.desktopTargets(user("b"), "space-1")).rejects.toThrow("decrypt");
+    await api.saveDesktop(user("b"), good, other);
+    expect(await worker.desktopTargets(user("b"), "space-1")).toMatchObject([{ token: good }]);
+    await api.endSession(user("b"), other);
+    await api.endSession(user("b"), session("b"));
+  });
+
   it("ignores a late rejection of a token the same Mac registered again", async () => {
     const mac = "cd".repeat(32);
     await api.saveDesktop(user("b"), mac, session("b"));
@@ -219,6 +247,7 @@ suite("database push registrations", () => {
     await api.saveDesktop(user("a"), mac, session("a"));
     await api.markDesktopLive(user("a"), session("a"), {
       spaceId: "space-1",
+      since: new Date(1000),
       until: new Date(Date.now() + 60_000),
     });
     await api.endSession(user("a"), session("a"), replacement);
@@ -236,12 +265,17 @@ suite("database push registrations", () => {
     ]);
     await worker.markDesktopLive(user("a"), session("a"), {
       spaceId: "space-1",
+      since: new Date(1000),
       until: new Date(Date.now() + 60_000),
     });
     expect(await api.desktopTargets(user("a"), "space-1")).toEqual([]);
     expect(await api.desktopTargets(user("a"), "space-2")).toHaveLength(1);
+    // The Mac opened between publishing the alert and looking up its push target.
+    expect(await api.desktopTargets(user("a"), "space-1", new Date(999))).toHaveLength(1);
+    expect(await api.desktopTargets(user("a"), "space-1", new Date(1001))).toEqual([]);
     await worker.markDesktopLive(user("a"), session("a"), {
       spaceId: "space-1",
+      since: new Date(1000),
       until: new Date(Date.now() - 1),
     });
     expect(await api.desktopTargets(user("a"), "space-1")).toHaveLength(1);
@@ -258,7 +292,11 @@ suite("database push registrations", () => {
     // An older stream ending after a newer one wrote its mark leaves the newer mark alone.
     await api.saveDesktop(user("a"), desktopToken, session("a"));
     const newer = new Date(Date.now() + 60_000);
-    await api.markDesktopLive(user("a"), session("a"), { spaceId: "space-1", until: newer });
+    await api.markDesktopLive(user("a"), session("a"), {
+      spaceId: "space-1",
+      since: new Date(1000),
+      until: newer,
+    });
     await worker.markDesktopLive(user("a"), session("a"), null, new Date(Date.now() - 5_000));
     expect(await api.desktopTargets(user("a"), "space-1")).toEqual([]);
     // Registering again from the same app keeps the mark its open stream set.
@@ -271,7 +309,11 @@ suite("database push registrations", () => {
     // A new token from the same signed-in app replaces its old one and keeps its live mark,
     // which the open stream still clears by the time it wrote.
     const marked = new Date(Date.now() + 60_000);
-    await api.markDesktopLive(user("a"), session("a"), { spaceId: "space-1", until: marked });
+    await api.markDesktopLive(user("a"), session("a"), {
+      spaceId: "space-1",
+      since: new Date(1000),
+      until: marked,
+    });
     const rotated = "cd".repeat(32);
     await api.saveDesktop(user("a"), rotated, session("a"));
     expect(await worker.desktopTargets(user("a"), "space-1")).toEqual([]);

@@ -5,6 +5,7 @@ CREATE TABLE "desktop_push_devices" (
   "sessionId" TEXT NOT NULL,
   "ciphertext" TEXT NOT NULL,
   "liveSpaceId" TEXT,
+  "liveSince" TIMESTAMP(3),
   "liveUntil" TIMESTAMP(3),
   "updatedAt" TIMESTAMP(3) NOT NULL
 );

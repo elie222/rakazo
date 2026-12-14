@@ -169,16 +169,13 @@ The desktop app shows alerts while its chat page is loaded. Closing the last Mac
 On macOS it can also get them after you quit it, through APNs. It signs with the same team key
 as [iOS VoIP ringing](#mobile-incoming-calls) (`APNS_VOIP_KEY_ID`, `APNS_VOIP_TEAM_ID`,
 `APNS_VOIP_PRIVATE_KEY`), so the desktop app must belong to that team, with Push Notifications
-enabled on its App ID and in its provisioning profile. Optionally set, on both the API and worker:
+enabled on the `dev.rakazo.desktop` App ID and in its provisioning profile.
 
-| Setting                    | Value                                                                      |
-| -------------------------- | -------------------------------------------------------------------------- |
-| `APNS_DESKTOP_ENVIRONMENT` | `sandbox` for development signing, `production` for Developer ID (default) |
-| `APNS_DESKTOP_BUNDLE_ID`   | Your desktop bundle identifier; defaults to `dev.rakazo.desktop`           |
-
-Build the app with `RAKAZO_DESKTOP_PUSH=production` (or `development` for a development-signed
-build) so it carries the matching push entitlement. An app that is open never gets a push for the
-Space it shows: it alerts for that Space itself. Signing out removes the app's registration.
+Use `RAKAZO_DESKTOP_PUSH=production` for both the desktop build and entitlement generation.
+For a development-signed build, use `development` and set the shared `APNS_VOIP_ENVIRONMENT`
+to `sandbox` on the API and worker. The Mac and iOS builds must use the same APNs environment.
+The server skips pushes while the desktop chat view can display the Space's live alerts.
+Signing out removes the registration.
 
 ## Client updates
 

@@ -24,7 +24,11 @@ import type { Experiments } from "../analytics/experiments.js";
 import { addExperimentTags, createExperiments } from "../analytics/experiments.js";
 import { createProductAnalytics } from "../analytics/product-analytics.js";
 import type { ApnsVoipConfig } from "../calls/apns-voip.js";
-import { createApnsActivityProvider, createApnsVoipProvider } from "../calls/apns-voip-config.js";
+import {
+  createApnsActivityProvider,
+  createApnsDesktopProvider,
+  createApnsVoipProvider,
+} from "../calls/apns-voip-config.js";
 import { meetingCalendarScope } from "../meetings/calendar/calendar-notifications.js";
 import { MeetingCalendarService } from "../meetings/calendar/calendar-service.js";
 import { configuredMeetingMedia } from "../meetings/meeting-media-grant.js";
@@ -46,7 +50,6 @@ import {
   isMessagingSurfaceEnabled,
   messagingPlatformsFromEnv,
 } from "../messaging/messaging-platforms.js";
-import { createApnsDesktopProvider } from "../notifications/apns-desktop-config.js";
 import { ExpoPushProvider } from "../notifications/expo-push.js";
 import { PrismaPushTokenStore } from "../notifications/push-token-store.js";
 import { WorkActivities } from "../runs/lifecycle/work-activity.js";
@@ -171,18 +174,13 @@ export async function startServerFoundation(input: {
 export async function createPushDelivery(input: {
   prisma: PrismaClient;
   jobs: JobPublisher;
-  env: {
-    encryptionKey: string;
-    expoAccessToken?: string;
-    apnsVoip?: ApnsVoipConfig;
-    /** Desktop alerts sign with the same team key, under the desktop app's topic. */
-    apnsDesktop?: ApnsVoipConfig;
-  };
+  encryptionKey: string;
+  expoAccessToken: string | undefined;
+  apnsVoip: ApnsVoipConfig | undefined;
   /** Test-only stand-in; no push provider is built beside it. */
   notifications?: NotificationProvider;
 }) {
-  const { prisma } = input;
-  const { encryptionKey, apnsVoip } = input.env;
+  const { prisma, encryptionKey, apnsVoip } = input;
   const pushTokens = new PrismaPushTokenStore(prisma, encryptionKey);
   const notifications =
     input.notifications ??
@@ -196,9 +194,9 @@ export async function createPushDelivery(input: {
           })
         )?.notificationSounds === true,
       jobs: input.jobs,
-      accessToken: input.env.expoAccessToken,
+      accessToken: input.expoAccessToken,
       voip: await createApnsVoipProvider(apnsVoip),
-      desktop: await createApnsDesktopProvider(input.env.apnsDesktop),
+      desktop: await createApnsDesktopProvider(apnsVoip),
     });
   const activityPush = await createApnsActivityProvider(apnsVoip);
   const workActivities = activityPush

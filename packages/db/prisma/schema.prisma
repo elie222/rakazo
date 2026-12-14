@@ -251,6 +251,7 @@ model DesktopPushDevice {
   sessionId String
   ciphertext String
   liveSpaceId String?
+  liveSince DateTime?
   liveUntil DateTime?
   updatedAt DateTime @updatedAt
 

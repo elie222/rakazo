@@ -1,4 +1,4 @@
-import { ORPCError } from "@orpc/server";
+import { ClientError } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
 import type { RouterDeps } from "../router.js";
 import { HEARTBEAT_MS } from "../routes/shared.js";
@@ -24,18 +24,20 @@ export function desktopPresence(
   if (!sessionId || !displaysAlerts)
     return { onListening: undefined, follow: <T>(frames: AsyncIterable<T>) => frames };
   let markedAt = 0;
+  let since: Date | undefined;
   let written: Date | undefined;
   const mark = (on: boolean) => {
     markedAt = Date.now();
     // Clearing names this stream's own mark: after a reload or Space switch, a newer stream of
     // the same session may have written its own since.
     const previous = written;
+    if (!previous && on) since = new Date(markedAt);
     written = on ? new Date(markedAt + DESKTOP_LIVE_MS) : undefined;
     return deps.pushTokens
       .markDesktopLive?.(
         userId,
         sessionId,
-        written ? { spaceId, until: written } : null,
+        written && since ? { spaceId, since, until: written } : null,
         written ? undefined : previous,
       )
       .catch((error) => getLogger().warn("desktop live mark failed", { error }));
@@ -76,10 +78,12 @@ export async function registerDesktopPush(
   token: string,
 ) {
   if (!deps.env?.desktopPushEnabled || !deps.pushTokens.saveDesktop)
-    throw new ORPCError("NOT_FOUND");
-  if (!context.sessionId) throw new ORPCError("UNAUTHORIZED");
+    throw new ClientError("NOT_FOUND", "Desktop notifications are unavailable.");
   // A registration that lost a race with sign-out answers as signed out.
-  if (!(await deps.pushTokens.saveDesktop(context.actor.userId, token, context.sessionId)))
-    throw new ORPCError("UNAUTHORIZED");
+  if (
+    !context.sessionId ||
+    !(await deps.pushTokens.saveDesktop(context.actor.userId, token, context.sessionId))
+  )
+    throw new ClientError("UNAUTHORIZED", "Sign in again to receive notifications.");
   return { ok: true as const };
 }

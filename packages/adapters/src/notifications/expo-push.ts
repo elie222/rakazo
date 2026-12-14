@@ -14,7 +14,6 @@ import { bestEffort, getLogger } from "@rakazo/logging";
 import type { IncomingCallPush, VoipPushProvider } from "../calls/apns-voip.js";
 import { combineSignals } from "../integrations/connector-safety.js";
 import { credentialDigest } from "../secrets/credential-digest.js";
-import type { DesktopPushProvider } from "./apns-desktop.js";
 import type { PushRecord, PushTokenStore } from "./push-token-store.js";
 
 const EXPO_PUSH_URL = "https://exp.host/--/api/v2/push/send";
@@ -170,6 +169,16 @@ function expoPushReceipts(body: unknown): Record<string, ExpoPushTicket | undefi
   return data && typeof data === "object" && !Array.isArray(data)
     ? (data as Record<string, ExpoPushTicket>)
     : {};
+}
+
+/** Notifications for the desktop app while it is closed; open apps show the server's alerts. */
+export interface DesktopPushProvider {
+  send(
+    token: string,
+    message: NotificationMessage,
+    spaceId: string,
+    sound?: boolean,
+  ): Promise<"sent" | "invalid" | "failed">;
 }
 
 export type ExpoPushOptions = {
@@ -440,7 +449,12 @@ export class ExpoPushProvider implements NotificationProvider {
   ): Promise<ExpoPushDelivery> {
     const desktop = this.desktop;
     if (!desktop) return "undeliverable";
-    const targets = (await this.tokens.desktopTargets?.(context.userId, context.spaceId)) ?? [];
+    const targets =
+      (await this.tokens.desktopTargets?.(
+        context.userId,
+        context.spaceId,
+        message.alertPublishedAt,
+      )) ?? [];
     return deliveryResult(
       targets.map(async (target) => {
         const result = await desktop.send(target.token, message, context.spaceId, sound);

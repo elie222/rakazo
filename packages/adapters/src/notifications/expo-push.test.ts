@@ -1167,6 +1167,7 @@ describe("desktop push", () => {
     await tokens.saveDesktop("user-1", "a".repeat(64), "session-1");
     await tokens.markDesktopLive("user-1", "session-1", {
       spaceId: "w",
+      since: new Date(1000),
       until: new Date(Date.now() + 60_000),
     });
     const desktop = desktopSender();
@@ -1183,6 +1184,7 @@ describe("desktop push", () => {
     await tokens.saveDesktop("user-1", "a".repeat(64), "session-1");
     await tokens.markDesktopLive("user-1", "session-1", {
       spaceId: "w",
+      since: new Date(1000),
       until: new Date(Date.now() - 1),
     });
     const desktop = desktopSender();

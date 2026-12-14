@@ -209,7 +209,7 @@ describe("desktop push", () => {
     expect(markDesktopLive).toHaveBeenCalledWith(
       "user-1",
       "session-1",
-      { spaceId: "space-1", until: expect.any(Date) },
+      { spaceId: "space-1", since: expect.any(Date), until: expect.any(Date) },
       undefined,
     );
     await iterator.return?.(undefined);

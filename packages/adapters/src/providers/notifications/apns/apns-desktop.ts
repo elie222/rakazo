@@ -1,19 +1,10 @@
 import { randomUUID } from "node:crypto";
 import type { NotificationMessage } from "@rakazo/adapter-kit";
 import { chatAlertNeedsAttention } from "@rakazo/contracts";
-import type { ApnsTransport, ApnsVoipConfig } from "../calls/apns-voip.js";
-import { ApnsClient } from "../calls/apns-voip.js";
-import { capped, expoPushData } from "./expo-push.js";
-
-/** Notifications for the desktop app while it is closed; open apps show the server's alerts. */
-export interface DesktopPushProvider {
-  send(
-    token: string,
-    message: NotificationMessage,
-    spaceId: string,
-    sound?: boolean,
-  ): Promise<"sent" | "invalid" | "failed">;
-}
+import type { ApnsTransport, ApnsVoipConfig } from "../../../calls/apns-voip.js";
+import { ApnsClient } from "../../../calls/apns-voip.js";
+import type { DesktopPushProvider } from "../../../notifications/expo-push.js";
+import { capped, expoPushData } from "../../../notifications/expo-push.js";
 
 const MAX_TITLE_CHARS = 100;
 const MAX_BODY_CHARS = 180;
