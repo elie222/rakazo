@@ -320,7 +320,14 @@ export async function wakeRoutine(deps: ExecutorDeps, routineId: string, schedul
         },
         select: { id: true, status: true, updatedAt: true },
       });
-      if (activeTick?.status === "waiting_input") {
+      // An edit racing an earlier tick can rewind the schedule onto an occurrence that already ran.
+      const fired = await tx.run.findUnique({
+        where: { spaceId_clientNonce: { spaceId: routine.spaceId, clientNonce: timerNonce } },
+        select: { id: true },
+      });
+      if (fired) return "skipped" as const;
+      // A question asked after this occurrence was due (a late wake) is not yet unanswered.
+      if (activeTick?.status === "waiting_input" && activeTick.updatedAt <= scheduledAt) {
         superseded = await expireStuckRun(tx, {
           runId: activeTick.id,
           threadId: thread.id,
@@ -330,12 +337,6 @@ export async function wakeRoutine(deps: ExecutorDeps, routineId: string, schedul
         });
         if (!superseded) return "skipped" as const;
       } else if (activeTick) return "skipped" as const;
-      // An edit racing an earlier tick can rewind the schedule onto an occurrence that already ran.
-      const fired = await tx.run.findUnique({
-        where: { spaceId_clientNonce: { spaceId: routine.spaceId, clientNonce: timerNonce } },
-        select: { id: true },
-      });
-      if (fired) return "skipped" as const;
     }
     const task = await tx.task.create({
       data: {
@@ -386,15 +387,15 @@ export async function wakeRoutine(deps: ExecutorDeps, routineId: string, schedul
       await deps.events.notify(event.threadId, event.seq);
     }
   }
+  // Enqueue continuation first so a thread-signal failure cannot strand the run.
+  await wakeRun(deps.jobs, claimed.id, { keepExisting: claimed.coalesced });
   if ("superseded" in claimed && claimed.superseded) {
-    await deps.events.notify(thread.id, claimed.superseded.seq);
-    await deps.events.publishSpaceChange?.(routine.spaceId, "runs");
     if (claimed.superseded.continuationRunId) {
       await wakeRun(deps.jobs, claimed.superseded.continuationRunId);
     }
+    await deps.events.notify(thread.id, claimed.superseded.seq);
+    await deps.events.publishSpaceChange?.(routine.spaceId, "runs");
   }
-  // Enqueue continuation first so a thread-signal failure cannot strand the run.
-  await wakeRun(deps.jobs, claimed.id, { keepExisting: claimed.coalesced });
   if (claimed.coalesced) {
     getLogger().info("routine.coalesced", {
       "routine.id": routine.id,

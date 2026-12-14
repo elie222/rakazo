@@ -421,7 +421,10 @@ describePostgres("routine timer coalescing (PostgreSQL)", () => {
     const waiting = await system.$transaction((tx) =>
       create(tx, routineTimerNonce(routine.id, "earlier")),
     );
-    await system.run.update({ where: { id: waiting.id }, data: { status: "waiting_input" } });
+    await system.run.update({
+      where: { id: waiting.id },
+      data: { status: "waiting_input", updatedAt: new Date(dueAt.getTime() - 60_000) },
+    });
     await system.routine.update({ where: { id: routine.id }, data: { nextRunAt: dueAt } });
     const executor = createRunExecutor({
       prisma: system,
