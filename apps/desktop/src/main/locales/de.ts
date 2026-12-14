@@ -299,4 +299,24 @@ export const DE_MESSAGES: Record<string, string> = {
   Create: "Erstellen",
   "Share your location?": "Standort teilen?",
   Share: "Teilen",
+  "Can't read this part of the screen.": "Dieser Teil des Bildschirms kann nicht gelesen werden.",
+  "Can't tell which window is on top here.":
+    "Hier ist nicht erkennbar, welches Fenster vorne liegt.",
+  "Password fields can't be picked.": "Passwortfelder können nicht ausgewählt werden.",
+  "Picking isn't available on this desktop. Press Enter to ask without picking.":
+    "Auswählen ist auf diesem Desktop nicht verfügbar. Drücke die Eingabetaste, um ohne Auswahl zu fragen.",
+  "Point and Ask": "Zeigen und fragen",
+  "Region of {app}": "Bereich von {app}",
+  Screen: "Bildschirm",
+  "Screen region": "Bildschirmbereich",
+  "This looks like a password or key, so it can't be picked.":
+    "Das sieht nach einem Passwort oder Schlüssel aus und kann daher nicht ausgewählt werden.",
+  "This window is private, so it can't be picked.":
+    "Dieses Fenster ist privat und kann daher nicht ausgewählt werden.",
+  "To pick a region, allow Rakazo in System Settings > Privacy & Security > Screen Recording.":
+    "Um einen Bereich auszuwählen, erlaube Rakazo unter Systemeinstellungen > Datenschutz & Sicherheit > Bildschirmaufnahme.",
+  "To pick, allow Rakazo in System Settings > Privacy & Security > Accessibility.":
+    "Um auszuwählen, erlaube Rakazo unter Systemeinstellungen > Datenschutz & Sicherheit > Bedienungshilfen.",
+  "Turn on accessibility support to pick.":
+    "Aktiviere die Unterstützung für Barrierefreiheit, um auszuwählen.",
 };

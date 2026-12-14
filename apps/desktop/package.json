@@ -106,6 +106,10 @@
           "to": "mac-apps/rakazo-mac-apps"
         },
         {
+          "from": "build/point/rakazo-point",
+          "to": "point/rakazo-point"
+        },
+        {
           "from": "assets/es.lproj",
           "to": "es.lproj"
         },
@@ -150,6 +154,12 @@
     },
     "win": {
       "icon": "assets/icon.ico",
+      "extraResources": [
+        {
+          "from": "native/point/point-windows.ps1",
+          "to": "point/point-windows.ps1"
+        }
+      ],
       "target": [
         "nsis"
       ],
@@ -157,6 +167,12 @@
     },
     "linux": {
       "executableName": "rakazo",
+      "extraResources": [
+        {
+          "from": "native/point/point-linux.py",
+          "to": "point/point-linux.py"
+        }
+      ],
       "icon": "assets/icon.png",
       "target": [
         "AppImage"

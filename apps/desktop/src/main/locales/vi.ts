@@ -287,4 +287,22 @@ export const VI_MESSAGES: Record<string, string> = {
   Create: "Tạo",
   "Share your location?": "Chia sẻ vị trí của bạn?",
   Share: "Chia sẻ",
+  "Can't read this part of the screen.": "Không thể đọc phần này của màn hình.",
+  "Can't tell which window is on top here.": "Không thể biết cửa sổ nào đang ở trên cùng tại đây.",
+  "Password fields can't be picked.": "Không thể chọn trường mật khẩu.",
+  "Picking isn't available on this desktop. Press Enter to ask without picking.":
+    "Không thể chọn trên màn hình nền này. Nhấn Enter để hỏi mà không chọn.",
+  "Point and Ask": "Chỉ và hỏi",
+  "Region of {app}": "Vùng của {app}",
+  Screen: "Màn hình",
+  "Screen region": "Vùng màn hình",
+  "This looks like a password or key, so it can't be picked.":
+    "Đây có vẻ là mật khẩu hoặc khóa nên không thể chọn.",
+  "This window is private, so it can't be picked.":
+    "Cửa sổ này ở chế độ riêng tư nên không thể chọn.",
+  "To pick a region, allow Rakazo in System Settings > Privacy & Security > Screen Recording.":
+    "Để chọn một vùng, hãy cho phép Rakazo trong Cài đặt hệ thống > Quyền riêng tư & Bảo mật > Ghi màn hình.",
+  "To pick, allow Rakazo in System Settings > Privacy & Security > Accessibility.":
+    "Để chọn, hãy cho phép Rakazo trong Cài đặt hệ thống > Quyền riêng tư & Bảo mật > Trợ năng.",
+  "Turn on accessibility support to pick.": "Bật hỗ trợ trợ năng để chọn.",
 };

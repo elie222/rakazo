@@ -501,6 +501,7 @@ export function createWindow(
   options?: { waitForMount?: boolean; alongside?: boolean; signup?: LocalSignup },
 ) {
   markOnce("rk:main:window-create-start");
+  const hidden = desktop.launchHidden && desktop.mainWindow === null;
   const icon = windowIcon();
   // A window being replaced may have moved within the save delay; record it so this one opens there.
   if (desktop.mainWindow && !desktop.mainWindow.isDestroyed()) saveWindowBounds(desktop.mainWindow);
@@ -537,6 +538,7 @@ export function createWindow(
           ...(saved.fullScreen ? { fullscreen: true } : {}),
         }),
     ...(icon ? { icon } : {}),
+    ...(hidden ? { show: false } : {}),
     webPreferences: {
       preload: path.join(import.meta.dirname, "preload.cjs"),
       nodeIntegration: false,
@@ -549,7 +551,9 @@ export function createWindow(
       ...(additionalArguments.length > 0 ? { additionalArguments } : {}),
     },
   });
-  if (saved?.maximized === true && !saved.fullScreen) win.maximize();
+  if (saved?.maximized === true && !saved.fullScreen)
+    if (hidden) win.once("show", () => win.maximize());
+    else win.maximize();
   const contents = win.webContents;
   const removeHeaders = installServerHeaders(
     contents.session,

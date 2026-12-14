@@ -72,6 +72,7 @@ import { AvatarPackPicker } from "../shell/bots/avatar-pack-picker";
 import { CustomAvatarsOption } from "../shell/bots/custom-avatars-option";
 import { AppearancePicker } from "./AppearancePicker";
 import { AppIconPicker } from "./AppIconPicker";
+import { PointAskSettings } from "./PointAskSettings";
 
 export type SettingsGeneralProps = {
   email?: string | null;
@@ -449,6 +450,8 @@ export function GeneralSettingsPanels({
           />
         </SettingsGroup>
       ) : null}
+
+      <PointAskSettings />
 
       <TrustedLinkSitesSettings />
 

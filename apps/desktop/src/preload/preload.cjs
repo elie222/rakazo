@@ -30,6 +30,10 @@ contextBridge.exposeInMainWorld("rakazoDesktop", {
     get: () => ipcRenderer.invoke("desktop.appIcon.get"),
     set: (icon) => ipcRenderer.invoke("desktop.appIcon.set", icon),
   },
+  pointAskSettings: {
+    get: () => ipcRenderer.invoke("desktop.pointAskSettings.get"),
+    set: (prefs) => ipcRenderer.invoke("desktop.pointAskSettings.set", prefs),
+  },
   appearance: {
     set: (preference) => ipcRenderer.invoke("desktop.appearance.set", preference),
   },
@@ -136,6 +140,24 @@ contextBridge.exposeInMainWorld("rakazoDesktop", {
           installed: () => ipcRenderer.invoke("desktop.pageApps.installed"),
           open: (appId) => ipcRenderer.invoke("desktop.pageApps.open", appId),
           uninstall: (appId) => ipcRenderer.invoke("desktop.pageApps.uninstall", appId),
+        },
+      }
+    : {}),
+  ...(process.argv.includes("--rakazo-point-ask")
+    ? {
+        pointAsk: {
+          state: () => ipcRenderer.invoke("desktop.pointAsk.state"),
+          onState: (listener) => {
+            const handler = (_event, state) => listener(state);
+            ipcRenderer.on("desktop.pointAsk.state", handler);
+            return () => ipcRenderer.off("desktop.pointAsk.state", handler);
+          },
+          setBots: (bots, current, owner) =>
+            ipcRenderer.invoke("desktop.pointAsk.setBots", bots, current, owner),
+          layout: (height) => ipcRenderer.invoke("desktop.pointAsk.layout", height),
+          sent: (session) => ipcRenderer.invoke("desktop.pointAsk.sent", session),
+          close: () => ipcRenderer.invoke("desktop.pointAsk.close"),
+          openInApp: (botId) => ipcRenderer.invoke("desktop.pointAsk.openInApp", botId),
         },
       }
     : {}),

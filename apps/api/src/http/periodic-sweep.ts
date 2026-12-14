@@ -1,12 +1,13 @@
 const HOUR_MS = 60 * 60 * 1000;
 
 /**
- * Runs the sweep at startup and hourly; every API instance may run it, so sweeps claim their work.
+ * Runs the sweep at startup and periodically; every API instance may run it, so sweeps claim their work.
  * Stopping aborts the signal a running sweep was given and waits for it to return.
  */
-export function startHourlySweep(
+export function startPeriodicSweep(
   sweep: (signal: AbortSignal) => Promise<void>,
   onError: (error: unknown) => void,
+  intervalMs = HOUR_MS,
 ) {
   const stopping = new AbortController();
   let running: Promise<void> | undefined;
@@ -17,7 +18,7 @@ export function startHourlySweep(
         running = undefined;
       });
   };
-  const timer = setInterval(tick, HOUR_MS);
+  const timer = setInterval(tick, intervalMs);
   timer.unref();
   tick();
   return async () => {

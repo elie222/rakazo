@@ -63,6 +63,7 @@ import { clearActiveThreadRuns, threadRunError } from "../../../lib/query/thread
 import { errorText } from "../../../lib/query/user-error";
 import { takeFocusPrompt } from "../bots/create-bot-in-space";
 import type { PendingAttachment } from "../chat/chat-shared";
+import type { usePointAsk } from "../point-ask/use-point-ask";
 import type { useShellNavigation } from "../use-shell-navigation";
 
 type ThreadRefresh = RefObject<(id: string) => Promise<ThreadSnapshot>>;
@@ -89,6 +90,7 @@ export function useComposerActions({
   activeGroupId,
   botsRef,
   bootstrapMe,
+  pointAsk,
   activeSnapshot,
   navigate,
   refreshBots,
@@ -111,6 +113,7 @@ export function useComposerActions({
   activeGroupId: RefObject<string | undefined>;
   botsRef: RefObject<Bot[]>;
   bootstrapMe: Me | null | undefined;
+  pointAsk: ReturnType<typeof usePointAsk>;
   activeSnapshot: ThreadSnapshot | null;
   navigate: ReturnType<typeof useShellNavigation>["navigate"];
   refreshBots: () => Promise<void>;
@@ -498,7 +501,7 @@ export function useComposerActions({
     ) => {
       const initialBotTarget = activeBotId.current;
       const initialGroupTarget = activeGroupId.current;
-      if ((!initialBotTarget && !initialGroupTarget) || sending) return false;
+      if ((!initialBotTarget && !initialGroupTarget) || sendingRef.current) return false;
       const selectionAtSend = chatSelection.current;
       const originStillOpen = () => chatSelection.current === selectionAtSend;
       const editsAtSend = draftEdits.current;
@@ -506,6 +509,9 @@ export function useComposerActions({
       // a re-pick of the same message still carries the armed one; a reply picked
       // after this point is for the next message.
       const { target: replyAtSend, quotes: quotesAtSend } = armedReply.current;
+      const pointSend = pointAsk ? pointAsk.send() : null;
+      if (pointSend === false) return false;
+      const pointPicks = pointSend?.picks ? pointSend : null;
       const originThreadKey = initialGroupTarget ?? initialBotTarget;
       const attachments = attachmentsForThread(
         pendingAttachments,
@@ -515,7 +521,7 @@ export function useComposerActions({
         text: draft,
         mentions,
         // Quotes are a message of their own.
-        hasAttachments: attachments.length > 0 || quotesAtSend.length > 0,
+        hasAttachments: attachments.length > 0 || quotesAtSend.length > 0 || Boolean(pointPicks),
       });
       if (plan.isNoOp) return false;
       const reroutedToGroup = Boolean(
@@ -529,6 +535,22 @@ export function useComposerActions({
         activeSnapshot,
         botsRef.current.find((bot) => bot.id === botTarget)?.threadId,
       );
+      const stillCurrent = () =>
+        !pointSend ||
+        (originStillOpen() &&
+          pointSend.current(
+            groupTarget ? undefined : botTarget,
+            expectedThreadId,
+            botsRef.current,
+          ));
+      const refusal = pointSend?.refusal(
+        stillCurrent(),
+        attachmentMaxCount(bootstrapMe) - attachments.length,
+      );
+      if (refusal) {
+        setSendError(refusal);
+        return false;
+      }
       if (
         plan.shouldSend &&
         (groupTarget || botsRef.current.find((bot) => bot.id === botTarget)?.notifyOnFinish)
@@ -564,6 +586,7 @@ export function useComposerActions({
         plan.shouldSend &&
         !reroutedToGroup &&
         attachments.length === 0 &&
+        !pointPicks &&
         (pendingText || sentQuotes.length) &&
         messageTextFits(pendingText)
       ) {
@@ -668,6 +691,16 @@ export function useComposerActions({
           uploaded.set(pending.file, artifact.id);
           artifactIds.push(artifact.id);
         }
+        const pointSources =
+          pointPicks && botTarget && expectedThreadId
+            ? await pointPicks.input(botTarget, expectedThreadId, spaceId, stillCurrent, {
+                upload: uploadArtifactFile,
+                remove: (input) => rpc.artifacts.remove(input),
+              })
+            : undefined;
+        if (!stillCurrent() || (pointPicks && !pointSources)) return false;
+        for (const source of pointSources ?? [])
+          if (source.imageArtifactId) artifactIds.push(source.imageArtifactId);
         const payload = {
           ...(groupTarget ? { groupId: groupTarget } : { botId: botTarget! }),
           clientNonce,
@@ -675,6 +708,7 @@ export function useComposerActions({
           text: trimmed || undefined,
           mentions: plan.mentionPayload.length ? plan.mentionPayload : undefined,
           artifactIds: artifactIds.length ? artifactIds : undefined,
+          pointSources,
           replyToMessageId:
             reroutedToGroup || sentQuotes.length
               ? undefined
@@ -698,6 +732,7 @@ export function useComposerActions({
           }
         }
         accepted = true;
+        if (pointSend && sent) pointSend.sent(sent.seq);
         settlePendingSend(sent?.seq);
         if (sent && botTarget && activeBotId.current === botTarget) {
           updateSnapshot((current) =>
@@ -763,7 +798,9 @@ export function useComposerActions({
       flushPendingBrowserNotifications,
       navigate,
       pendingAttachments,
-      sending,
+      pointAsk,
+      bootstrapMe,
+      setSendError,
       t,
       i18n.locale,
     ],
@@ -844,6 +881,7 @@ export function useComposerActions({
   }
 
   return {
+    pointAsk: pointAsk && { ...pointAsk, sending },
     activePendingAttachments,
     attachmentNotice,
     fileInputRef,

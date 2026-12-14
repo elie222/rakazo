@@ -304,4 +304,23 @@ export const ID_MESSAGES: Record<string, string> = {
   "Share reminder list names?": "Bagikan nama daftar pengingat?",
   "Share your location?": "Bagikan lokasi Anda?",
   "{count} occurrences": "{count} kali",
+  "Can't read this part of the screen.": "Tidak dapat membaca bagian layar ini.",
+  "Can't tell which window is on top here.":
+    "Tidak dapat mengetahui jendela mana yang paling atas di sini.",
+  "Password fields can't be picked.": "Kolom kata sandi tidak dapat dipilih.",
+  "Picking isn't available on this desktop. Press Enter to ask without picking.":
+    "Memilih tidak tersedia di desktop ini. Tekan Enter untuk bertanya tanpa memilih.",
+  "Point and Ask": "Tunjuk dan Tanya",
+  "Region of {app}": "Area {app}",
+  Screen: "Layar",
+  "Screen region": "Area layar",
+  "This looks like a password or key, so it can't be picked.":
+    "Ini tampak seperti kata sandi atau kunci, jadi tidak dapat dipilih.",
+  "This window is private, so it can't be picked.":
+    "Jendela ini pribadi, jadi tidak dapat dipilih.",
+  "To pick a region, allow Rakazo in System Settings > Privacy & Security > Screen Recording.":
+    "Untuk memilih area, izinkan Rakazo di Pengaturan Sistem > Privasi & Keamanan > Perekaman Layar.",
+  "To pick, allow Rakazo in System Settings > Privacy & Security > Accessibility.":
+    "Untuk memilih, izinkan Rakazo di Pengaturan Sistem > Privasi & Keamanan > Aksesibilitas.",
+  "Turn on accessibility support to pick.": "Aktifkan dukungan aksesibilitas untuk memilih.",
 };

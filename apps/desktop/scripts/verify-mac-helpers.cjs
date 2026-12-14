@@ -7,8 +7,8 @@ module.exports = async ({ electronPlatformName, appOutDir, packager }) => {
   if (electronPlatformName !== "darwin") return;
   const name = packager.appInfo.productFilename;
   const contents = path.join(appOutDir, `${name}.app`, "Contents");
-  // A local build without Swift omits the helpers. Release CI separately requires both.
-  const binaries = ["speech", "mac-apps"]
+  // A local build without Swift omits the helpers. Release CI separately requires all three.
+  const binaries = ["speech", "point", "mac-apps"]
     .map((helper) => path.join(contents, "Resources", helper, `rakazo-${helper}`))
     .filter(existsSync);
   if (!binaries.length) return;

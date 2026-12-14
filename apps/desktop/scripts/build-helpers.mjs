@@ -11,6 +11,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 // Electron 45's own minimum.
 const MACOS_TARGET = "12";
 const HELPERS = [
+  { folder: "point", binary: "rakazo-point" },
   { folder: "speech", binary: "rakazo-speech" },
   { folder: "mac-apps", binary: "rakazo-mac-apps" },
 ];
@@ -42,14 +43,11 @@ for (const { folder, binary } of HELPERS) {
         "-target",
         `${arch}-apple-macos${MACOS_TARGET}`,
         ...files,
-        "-Xlinker",
-        "-sectcreate",
-        "-Xlinker",
-        "__TEXT",
-        "-Xlinker",
-        "__info_plist",
-        "-Xlinker",
-        path.join(source, "Info.plist"),
+        ...(folder === "point"
+          ? []
+          : ["-sectcreate", "__TEXT", "__info_plist", path.join(source, "Info.plist")].flatMap(
+              (arg) => ["-Xlinker", arg],
+            )),
         "-o",
         slice,
       ],
