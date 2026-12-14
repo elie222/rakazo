@@ -39,6 +39,7 @@ type Rpc = {
     send: ReturnType<typeof vi.fn>;
     sendWithRoutines: ReturnType<typeof vi.fn>;
     retry: ReturnType<typeof vi.fn>;
+    stop: ReturnType<typeof vi.fn>;
   };
 };
 
@@ -127,7 +128,13 @@ beforeEach(() => {
   rpc = {
     routines: { testRun: vi.fn() },
     artifacts: { create: vi.fn() },
-    threads: { get: vi.fn(), send: vi.fn(), sendWithRoutines: vi.fn(), retry: vi.fn() },
+    threads: {
+      get: vi.fn(),
+      send: vi.fn(),
+      sendWithRoutines: vi.fn(),
+      retry: vi.fn(),
+      stop: vi.fn(),
+    },
   };
   root = createQueryRoot(document.createElement("div"));
   act(() => root.render(<Harness />));
@@ -775,9 +782,27 @@ it("keeps a send in one chat from blocking another", async () => {
 
   switchChat("bot-1");
   expect(latest.sending).toBe(true);
+  // The other chat's finished send leaves this one's reply awaited for read-aloud.
+  expect(latest.pendingSendBotId).toBe("bot-1");
   send.resolve({ runId: "run-1" });
   await flush();
   expect(latest.sending).toBe(false);
+});
+
+it("refuses a send while the chat's stop is out", async () => {
+  const stop = deferred<unknown>();
+  rpc.threads.stop.mockReturnValue(stop.promise);
+  act(() => void latest.stopRun());
+  expect(latest.stopping).toBe(true);
+  let accepted!: boolean;
+  await act(async () => {
+    accepted = await latest.sendMessage("Again", [], "nonce-stop");
+  });
+  expect(accepted).toBe(false);
+  expect(rpc.threads.send).not.toHaveBeenCalled();
+  stop.resolve({});
+  await flush();
+  expect(latest.stopping).toBe(false);
 });
 
 it("shows a text send at once and keeps it when the follow-up refresh fails", async () => {

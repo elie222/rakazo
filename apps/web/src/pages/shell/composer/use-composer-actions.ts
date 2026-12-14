@@ -71,7 +71,7 @@ type ThreadRefresh = RefObject<(id: string) => Promise<ThreadSnapshot>>;
 export type ArmedQuote = { message: ThreadMessage; text: string; comment?: string };
 const NO_QUOTES: readonly ArmedQuote[] = [];
 const NO_SENDS: ReadonlyMap<string, readonly string[]> = new Map();
-const NO_STOPS: ReadonlySet<string> = new Set();
+const NO_IDS: ReadonlySet<string> = new Set();
 
 type RetryTarget = ({ botId: string; groupId?: never } | { groupId: string; botId?: never }) & {
   runId: string;
@@ -135,14 +135,15 @@ export function useComposerActions({
   // Each chat with a send under way, and the ids of the files that send carries.
   const [sendingThreads, setSendingThreads] =
     useState<ReadonlyMap<string, readonly string[]>>(NO_SENDS);
-  const [stoppingThreads, setStoppingThreads] = useState<ReadonlySet<string>>(NO_STOPS);
+  const [stoppingThreads, setStoppingThreads] = useState<ReadonlySet<string>>(NO_IDS);
   const [pendingSends, setPendingSends] = useState<PendingSend[]>([]);
   const activeThreadKey = inGroup ? groupId : activeId;
   const sendingAttachmentIds = activeThreadKey ? sendingThreads.get(activeThreadKey) : undefined;
   const sending = sendingAttachmentIds !== undefined;
   const stopping = activeThreadKey !== undefined && stoppingThreads.has(activeThreadKey);
-  // Updated before each state change, so a second send in the same tick sees the first.
+  // Updated before each state change, so a second request in the same tick sees the first.
   const sendingThreadsRef = useRef(sendingThreads);
+  const stoppingThreadsRef = useRef(stoppingThreads);
   // Files wait in the thread on screen, so a bot that moves this person between its shared and
   // private chats never carries them into the other one.
   const attachmentKey = inGroup
@@ -192,7 +193,10 @@ export function useComposerActions({
     return () => setComposerUnsavedWork({ sending: false, attachments: false });
   }, [sendingThreads.size, pendingAttachments.length]);
   const sentRunIds = useRef(new Set<string>());
-  const [pendingSendBotId, setPendingSendBotId] = useState<string>();
+  // Bots whose send request is out, for read-aloud to wait on that send's reply.
+  const [pendingSendBots, setPendingSendBots] = useState<ReadonlySet<string>>(NO_IDS);
+  const pendingSendBotId =
+    !inGroup && activeId && pendingSendBots.has(activeId) ? activeId : undefined;
   const [sendFailure, setSendFailure] = useState<{
     message: string;
     imageConfirmation: boolean;
@@ -516,7 +520,12 @@ export function useComposerActions({
       const initialBotTarget = activeBotId.current;
       const initialGroupTarget = activeGroupId.current;
       const originThreadKey = initialGroupTarget ?? initialBotTarget;
-      if (!originThreadKey || sendingThreadsRef.current.has(originThreadKey)) return false;
+      if (
+        !originThreadKey ||
+        sendingThreadsRef.current.has(originThreadKey) ||
+        stoppingThreadsRef.current.has(originThreadKey)
+      )
+        return false;
       const selectionAtSend = chatSelection.current;
       const originStillOpen = () => chatSelection.current === selectionAtSend;
       const editsAtSend = draftEdits.current;
@@ -705,7 +714,7 @@ export function useComposerActions({
           expectedThreadId,
         } as const;
         // The routines run in the same server operation as the message: both or neither.
-        setPendingSendBotId(botTarget);
+        if (botTarget) setPendingSendBots((current) => new Set(current).add(botTarget));
         const sent = plan.shouldRunRoutines
           ? (await rpc.threads.sendWithRoutines({ ...payload, routineIds: plan.routineIds })).send
           : await rpc.threads.send(payload);
@@ -771,7 +780,12 @@ export function useComposerActions({
         }
         return isConfirmation ? false : accepted;
       } finally {
-        setPendingSendBotId(undefined);
+        if (botTarget)
+          setPendingSendBots((current) => {
+            const next = new Set(current);
+            next.delete(botTarget);
+            return next;
+          });
         const next = new Map(sendingThreadsRef.current);
         next.delete(originThreadKey);
         sendingThreadsRef.current = next;
@@ -791,7 +805,6 @@ export function useComposerActions({
       i18n.locale,
     ],
   );
-  const stoppingThreadsRef = useRef(stoppingThreads);
   const stopRun = useCallback(async () => {
     const botTarget = activeBotId.current;
     const groupTarget = activeGroupId.current;
