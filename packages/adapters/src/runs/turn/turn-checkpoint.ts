@@ -1,7 +1,7 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { Message, ToolCall } from "@earendil-works/pi-ai";
 import type { AgentRunModel } from "@rakazo/adapter-kit";
-import { redactSecrets } from "@rakazo/core";
+import { containsSecret, redactSecrets } from "@rakazo/core";
 import { redactConnectorPayload } from "../../integrations/connector-safety.js";
 import { TRANSCRIPT_RESULT_OMITTED } from "../../meetings/meeting-chat.prompt.js";
 import { READ_MEETING_TRANSCRIPT } from "../../meetings/meeting-chat.tool-definition.js";
@@ -61,19 +61,29 @@ export function serializeTurnCheckpoint(
   checkpoint: TurnCheckpoint,
   coordinates?: string[],
 ): string {
-  // Keep counters and version numbers intact even when a coordinate is zero or one.
-  function redact(key: string, value: unknown) {
-    if (!coordinates || value === undefined) return value;
-    if (key === "arguments" || key === "details") return redactConnectorPayload(value, coordinates);
-    return typeof value === "string" ? redactSecrets(value, coordinates) : value;
+  const messages = checkpoint.messages.map(withoutSavedToolEvidence);
+  if (!coordinates?.length) return JSON.stringify({ ...checkpoint, messages });
+
+  // A redacted argument is evidence of a past call, never input to execute on resume.
+  for (const call of unresolvedTurnCheckpointCalls(messages)) {
+    if (!containsSecret(call.arguments, coordinates)) continue;
+    messages.push({
+      role: "toolResult",
+      toolCallId: call.id,
+      toolName: call.name,
+      content: [{ type: "text", text: TOOL_RESULT_UNAVAILABLE }],
+      isError: true,
+      timestamp: Date.now(),
+    });
   }
-  return JSON.stringify(
-    {
-      ...checkpoint,
-      messages: checkpoint.messages.map(withoutSavedToolEvidence),
-    },
-    coordinates ? redact : undefined,
-  );
+  // Preserve the original instruction baseline, identifiers and counters for exact replay.
+  return JSON.stringify({ ...checkpoint, messages }, (key, value) => {
+    if (key === "arguments" || key === "details" || key === "reply" || key === "routineItemNotes")
+      return value === undefined ? value : redactConnectorPayload(value, coordinates);
+    if (typeof value === "string" && (key === "text" || key === "thinking" || key === "content"))
+      return redactSecrets(value, coordinates);
+    return value;
+  });
 }
 
 /** Keep the wire result paired with its call without saving the evidence the tool read. */

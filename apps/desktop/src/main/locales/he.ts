@@ -278,6 +278,8 @@ export const HE_MESSAGES: Record<string, string> = {
   Send: "שליחה",
   "Search contacts?": "לחפש באנשי הקשר?",
   "Search Mail?": "לחפש ב-Mail?",
+  Inbox: "דואר נכנס",
+  Sent: "דואר שנשלח",
   "Read email?": "לקרוא דוא״ל?",
   "Create email draft?": "ליצור טיוטת דוא״ל?",
   Create: "יצירה",

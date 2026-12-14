@@ -10,6 +10,7 @@ import { MAIL_SCRIPT } from "./mail-script.js";
 type RunMailScript = (request: { action: string; input?: unknown }) => Promise<MacHelperAnswer>;
 
 const SEARCH_LIMIT = 10;
+const mailboxLabel = (box: "inbox" | "sent") => (box === "sent" ? t("Sent") : t("Inbox"));
 const UNCERTAIN = { status: "uncertain" } as const;
 
 // Only the action and a cause: the answer can quote mail or what the bot asked for.
@@ -73,7 +74,9 @@ export function createMailHandler(run: RunMailScript): MacAppHandler {
         if (
           !(await confirm({
             title: t("Read email?"),
-            detail: [accountName, oneLine(subject), oneLine(from)].filter(Boolean).join("\n"),
+            detail: [accountName, mailboxLabel(target.mailbox), oneLine(subject), oneLine(from)]
+              .filter(Boolean)
+              .join("\n"),
             action: t("Allow"),
           }))
         )
@@ -94,19 +97,19 @@ export function createMailHandler(run: RunMailScript): MacAppHandler {
       if (!access.ok) return helperFailure(access);
 
       if (operation.action === "search_mac_mail") {
-        if (
-          !(await confirm({
-            title: t("Search Mail?"),
-            detail: operation.input.query,
-            action: t("Allow"),
-          }))
-        )
-          return { status: "cancelled" };
         const search = {
           ...operation.input,
           mailbox: operation.input.mailbox ?? "inbox",
           limit: operation.input.limit ?? SEARCH_LIMIT,
         };
+        if (
+          !(await confirm({
+            title: t("Search Mail?"),
+            detail: [mailboxLabel(search.mailbox), search.query].join("\n"),
+            action: t("Allow"),
+          }))
+        )
+          return { status: "cancelled" };
         return {
           perform: async () =>
             result("search_mac_mail", await run({ action: "search_mac_mail", input: search })),

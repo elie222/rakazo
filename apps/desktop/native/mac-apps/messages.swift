@@ -78,7 +78,7 @@ enum MessagesApp {
           "id": id,
           "chat": ["id": chatId, "name": chatName(row[8], row[9])],
           "from": fromMe ? "me" : ((row[6] as? String) ?? ""),
-          "text": clipped(text),
+          "text": clipped(text, maxText: maxText),
           "service": (row[5] as? String) ?? "",
         ]
         if let sent = appleDate(row[4] as? Int64) { message["sentAt"] = sent }
@@ -137,18 +137,6 @@ enum MessagesApp {
       }
       return rows
     }
-  }
-
-  /// Whole characters only, so an emoji is never split.
-  static func clipped(_ text: String) -> String {
-    var length = 0
-    var end = text.startIndex
-    for index in text.indices {
-      length += text[index].utf16.count
-      if length > maxText { break }
-      end = text.index(after: index)
-    }
-    return String(text[..<end])
   }
 
   static func chatName(_ name: Any?, _ identifier: Any?) -> String {

@@ -82,7 +82,7 @@ enum ContactsApp {
   }
 
   /// Fields are cut to the length the app accepts, so one long field never hides the whole card.
-  static func text(_ value: String) -> String { String(value.prefix(512)) }
+  static func text(_ value: String) -> String { clipped(value, maxText: 512) }
 
   static func contactInfo(_ contact: CNContact) -> [String: Any] {
     var item: [String: Any] = [

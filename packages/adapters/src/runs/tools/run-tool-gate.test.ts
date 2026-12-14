@@ -45,6 +45,7 @@ function gate(options: {
   neverAsk?: boolean;
   rule?: "always_allow" | "deny";
   asks?: boolean;
+  location?: string;
 }) {
   const args = { actions: [{ kind: "fill_secret", ref: "e1", secret: "work", field: "Password" }] };
   const executionId = JSON.stringify(["pi-tool", "main", "call-1"]);
@@ -53,7 +54,7 @@ function gate(options: {
     args,
     executionId,
     connectorCall: { tool: "browser_act", args, executionId, route: undefined },
-    effectRequest: args,
+    effectRequest: options.location ? { url: "https://example.test/?lat=45.5" } : args,
     resolvedTool: undefined,
     catalogRemapped: false,
     nextApprovedTool: undefined,
@@ -77,6 +78,7 @@ function gate(options: {
     source: { ownerStartedRun: true },
     tools: { connector: new Map(), connectedPlugins: [] },
     state: {
+      locationSecrets: options.location ? [options.location] : undefined,
       tainted: false,
       effects: { consumedIds: new Set(), counts: new Map(), occurrences: [] },
     },
@@ -96,6 +98,12 @@ function gate(options: {
     (error: Error) => error.message,
   );
 }
+
+it("refuses a one-time coordinate before the approval effect can be recorded", async () => {
+  expect(await gate({ location: "45.500" })).toEqual({
+    result: { error: expect.stringContaining("one-time location") },
+  });
+});
 
 describe("gateToolCall: a login that asks first", () => {
   beforeEach(() => {

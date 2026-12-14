@@ -14,7 +14,7 @@ function run(argv) {
   } catch (error) {
     // macOS errors: -1743 is a refused Automation permission, -1728 an object that isn't there.
     if (error.errorNumber === -1743) return JSON.stringify({ error: "denied" });
-    if (error.errorNumber === -1728 || error.message === "locked")
+    if (error.errorNumber === -1728 || error.message === "locked" || error.message === "missing")
       return JSON.stringify({ error: "missing" });
     return JSON.stringify({ error: error.errorNumber ? "failed " + error.errorNumber : "failed" });
   }
@@ -36,10 +36,10 @@ function answer(command, input) {
     case "access":
       Notes.defaultAccount.name();
       return true;
-    case "title": {
+    case "summary": {
       const note = Notes.notes.byId(input.noteId);
       if (note.passwordProtected()) throw new Error("locked");
-      return note.name();
+      return summary(note);
     }
     case "search_notes": {
       const query = input.query;
@@ -72,9 +72,12 @@ function answer(command, input) {
     case "read_note": {
       const note = Notes.notes.byId(input.noteId);
       if (note.passwordProtected()) throw new Error("locked");
+      const current = summary(note);
+      if (current.title !== input.title || current.folder !== input.folder ||
+          current.modifiedAt !== input.modifiedAt) throw new Error("missing");
       const text = note.plaintext();
       return {
-        ...summary(note),
+        ...current,
         text: text.slice(0, input.max),
         truncated: text.length > input.max,
       };

@@ -286,6 +286,8 @@ export const FR_MESSAGES: Record<string, string> = {
   Send: "Envoyer",
   "Search contacts?": "Rechercher dans les contacts ?",
   "Search Mail?": "Rechercher dans Mail ?",
+  Inbox: "Boîte de réception",
+  Sent: "Envoyés",
   "Read email?": "Lire l’e-mail ?",
   "Create email draft?": "Créer un brouillon d’e-mail ?",
   Create: "Créer",

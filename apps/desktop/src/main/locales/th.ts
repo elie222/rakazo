@@ -270,6 +270,8 @@ export const TH_MESSAGES: Record<string, string> = {
   Send: "ส่ง",
   "Search contacts?": "ค้นหารายชื่อติดต่อไหม",
   "Search Mail?": "ค้นหาใน Mail ไหม",
+  Inbox: "กล่องเข้า",
+  Sent: "ส่งแล้ว",
   "Read email?": "อ่านอีเมลไหม",
   "Create email draft?": "สร้างฉบับร่างอีเมลไหม",
   Create: "สร้าง",

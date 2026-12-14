@@ -289,6 +289,8 @@ export const IT_MESSAGES: Record<string, string> = {
   Create: "Crea",
   "Create email draft?": "Creare una bozza di email?",
   "Read calendar events?": "Leggere gli eventi del calendario?",
+  Inbox: "Posta in arrivo",
+  Sent: "Posta inviata",
   "Read email?": "Leggere l’email?",
   "Read note?": "Leggere la nota?",
   "Read reminders?": "Leggere i promemoria?",

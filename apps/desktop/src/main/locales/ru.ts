@@ -287,6 +287,8 @@ export const RU_MESSAGES: Record<string, string> = {
   Send: "Отправить",
   "Search contacts?": "Искать в контактах?",
   "Search Mail?": "Искать в Почте?",
+  Inbox: "Входящие",
+  Sent: "Отправленные",
   "Read email?": "Прочитать письмо?",
   "Create email draft?": "Создать черновик письма?",
   Create: "Создать",

@@ -301,6 +301,8 @@ export const ES_MESSAGES: Record<string, string> = {
   Send: "Enviar",
   "Search contacts?": "¿Buscar en los contactos?",
   "Search Mail?": "¿Buscar en Mail?",
+  Inbox: "Bandeja de entrada",
+  Sent: "Enviados",
   "Read email?": "¿Leer correo?",
   "Create email draft?": "¿Crear borrador de correo?",
   Create: "Crear",

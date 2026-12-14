@@ -39,7 +39,7 @@ describe("mail handler", () => {
     );
     expect(context.confirm).toHaveBeenCalledWith(
       expect.objectContaining({
-        detail: `${message.account}\n${message.subject}\n${message.from}`,
+        detail: `${message.account}\nInbox\n${message.subject}\n${message.from}`,
       }),
     );
     if (!("perform" in prepared)) throw new Error("expected a confirmed read");
@@ -79,11 +79,33 @@ describe("mail handler", () => {
     ).toEqual({ status: "cancelled" });
     expect(context.confirm).toHaveBeenCalledWith(
       expect.objectContaining({
-        detail: "Work Mail\nBook club\nSam Example <sam@example.test>",
+        detail: "Work Mail\nInbox\nBook club\nSam Example <sam@example.test>",
       }),
     );
     expect(run).not.toHaveBeenCalledWith(expect.objectContaining({ action: "read_mac_mail" }));
   });
+
+  it.each(["inbox", "sent"] as const)(
+    "confirms the same %s mailbox it searches",
+    async (mailbox) => {
+      const { handler, context, run } = setup({
+        search_mac_mail: { ok: true, data: { messages: [] } },
+      });
+      const prepared = await handler.prepare(
+        { action: "search_mac_mail", input: { mailbox, query: "Plan" } },
+        context,
+      );
+      expect(context.confirm).toHaveBeenCalledWith(
+        expect.objectContaining({ detail: mailbox === "sent" ? "Sent\nPlan" : "Inbox\nPlan" }),
+      );
+      if (!("perform" in prepared)) throw new Error("expected a search");
+      await prepared.perform();
+      expect(run).toHaveBeenCalledWith({
+        action: "search_mac_mail",
+        input: expect.objectContaining({ mailbox }),
+      });
+    },
+  );
 
   it("does not switch to another copy of the same message after confirmation", async () => {
     const content = vi.fn(() => "Private");

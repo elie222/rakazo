@@ -299,6 +299,8 @@ export const PL_MESSAGES: Record<string, string> = {
   Send: "Wyślij",
   "Search contacts?": "Przeszukać kontakty?",
   "Search Mail?": "Przeszukać Mail?",
+  Inbox: "Odebrane",
+  Sent: "Wysłane",
   "Read email?": "Przeczytać e-mail?",
   "Create email draft?": "Utworzyć szkic e-maila?",
   Create: "Utwórz",

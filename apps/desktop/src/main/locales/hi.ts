@@ -277,6 +277,8 @@ export const HI_MESSAGES: Record<string, string> = {
   Send: "भेजें",
   "Search contacts?": "संपर्क खोजें?",
   "Search Mail?": "Mail में खोजें?",
+  Inbox: "इनबॉक्स",
+  Sent: "भेजे गए",
   "Read email?": "ईमेल पढ़ें?",
   "Create email draft?": "ईमेल ड्राफ़्ट बनाएँ?",
   Create: "बनाएँ",

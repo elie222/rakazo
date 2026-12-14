@@ -278,6 +278,8 @@ export const VI_MESSAGES: Record<string, string> = {
   Send: "Gửi",
   "Search contacts?": "Tìm trong danh bạ?",
   "Search Mail?": "Tìm trong Mail?",
+  Inbox: "Hộp thư đến",
+  Sent: "Đã gửi",
   "Read email?": "Đọc email?",
   "Create email draft?": "Tạo bản nháp email?",
   Create: "Tạo",

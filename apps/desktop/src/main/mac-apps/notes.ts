@@ -1,8 +1,8 @@
-import { NOTE_TEXT_MAX, NotesOperation, NotesResults } from "@rakazo/contracts";
+import { NOTE_TEXT_MAX, NoteSummary, NotesOperation, NotesResults } from "@rakazo/contracts";
 import { t } from "../i18n.js";
 import { reportDesktopError } from "../system/monitoring.js";
 import type { MacAppHandler } from "./mac-apps.js";
-import { helperFailure } from "./mac-apps.js";
+import { helperFailure, oneLine, UNAVAILABLE } from "./mac-apps.js";
 import type { MacHelperAnswer } from "./mac-helper.js";
 import { macScript, runMacHelper } from "./mac-helper.js";
 import { NOTES_SCRIPT } from "./notes-script.js";
@@ -53,12 +53,17 @@ export function createNotesHandler(run: RunNotesScript): MacAppHandler {
 
       if (operation.action === "read_note") {
         // Also where macOS asks for Automation access the first time.
-        const title = await run({ action: "title", input: operation.input });
-        if (!title.ok) return helperFailure(title);
+        const summary = await run({ action: "summary", input: operation.input });
+        if (!summary.ok) return helperFailure(summary);
+        const note = NoteSummary.safeParse(summary.data);
+        if (!note.success || note.data.id !== operation.input.noteId) return UNAVAILABLE;
+        const title = oneLine(note.data.title);
+        const folder = oneLine(note.data.folder);
+        if (!title || !folder) return UNAVAILABLE;
         if (
           !(await confirm({
             title: t("Read note?"),
-            detail: typeof title.data === "string" ? title.data : "",
+            detail: [folder, title].join("\n"),
             action: t("Allow"),
           }))
         )
@@ -67,7 +72,10 @@ export function createNotesHandler(run: RunNotesScript): MacAppHandler {
           perform: async () =>
             result(
               "read_note",
-              await run({ action: "read_note", input: { ...operation.input, max: NOTE_TEXT_MAX } }),
+              await run({
+                action: "read_note",
+                input: { ...operation.input, ...note.data, max: NOTE_TEXT_MAX },
+              }),
             ),
         };
       }

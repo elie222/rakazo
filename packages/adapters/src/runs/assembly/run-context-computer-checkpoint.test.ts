@@ -7,6 +7,7 @@ import { expect, it, vi } from "vitest";
 import { locationSecrets } from "../../personal-location/location-secrets.js";
 import { namedAgentTools } from "../../runtime/pi/tools/pi-runtime-tools.js";
 import { PausedTurnToolsUnavailableError } from "../lifecycle/run-lifecycle.js";
+import { resumingTurnCheckpointCalls } from "../turn/turn-checkpoint.js";
 import type { RunContext } from "./run-context.js";
 import {
   nextMutatingEffectOccurrence,
@@ -218,6 +219,15 @@ it("keeps a location call paired without persisting the fix or echoes in a pause
   ctx.state.ownInstructionsBaseline = "Near 45.50";
   const turn = JSON.parse(checkpoint("browser_act"));
   turn.messages[0].content[0].arguments = { point: [45.5, -73], zoom: 173 };
+  turn.messages[0].content.push(
+    {
+      type: "toolCall",
+      id: "tail",
+      name: "fetch_url",
+      arguments: { url: "https://example.test/?lat=45.5" },
+    },
+    { type: "toolCall", id: "safe", name: "list_calendars", arguments: {} },
+  );
   turn.messages.unshift(
     {
       role: "assistant",
@@ -243,5 +253,10 @@ it("keeps a location call paired without persisting the fix or echoes in a pause
     point: ["[redacted]", "[redacted]"],
     zoom: 173,
   });
-  expect(persisted.ownInstructionsBaseline).toBe("Near [redacted]");
+  expect(persisted.ownInstructionsBaseline).toBe("Near 45.50");
+  expect(resumingTurnCheckpointCalls(persisted).map((call) => call.id)).toEqual(["safe"]);
+  expect(persisted.messages.slice(-2)).toMatchObject([
+    { toolCallId: "pending", isError: true },
+    { toolCallId: "tail", isError: true },
+  ]);
 });

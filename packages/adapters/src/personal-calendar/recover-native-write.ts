@@ -6,9 +6,9 @@ import {
 } from "@rakazo/contracts";
 import type { RunContext } from "../runs/assembly/run-context.js";
 import type { ToolCall } from "../runs/tools/run-tool-gate.js";
+import { calendarOutcome } from "./calendar.prompt.js";
 import { calendarWriteKey } from "./calendar-write-key.js";
 import { nativeWriteReceipt } from "./native-calendar.js";
-import { calendarOutcome } from "./run-calendar-tool.js";
 import { macAppOutcome } from "./run-mac-app-tool.js";
 
 export async function recoverNativeWrite(ctx: RunContext, call: ToolCall) {

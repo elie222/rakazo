@@ -24,7 +24,7 @@ export const NotesOperation = z.discriminatedUnion("action", [
 ]);
 export type NotesOperation = z.infer<typeof NotesOperation>;
 
-const NoteSummary = z.object({
+export const NoteSummary = z.object({
   id: key,
   title: label,
   folder: label,

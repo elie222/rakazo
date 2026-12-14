@@ -265,6 +265,8 @@ export const ZH_CN_MESSAGES: Record<string, string> = {
   Send: "发送",
   "Search contacts?": "搜索通讯录？",
   "Search Mail?": "搜索“邮件”？",
+  Inbox: "收件箱",
+  Sent: "已发送",
   "Read email?": "阅读电子邮件？",
   "Create email draft?": "创建电子邮件草稿？",
   Create: "创建",

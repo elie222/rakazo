@@ -9,6 +9,7 @@ import {
   connectorReadRequiresApproval,
   connectorToolApprovalIdentity,
   connectorToolRequiresApproval,
+  containsSecret,
   decisiveActionApprovalRules,
   displayName,
   outboundSiteGate,
@@ -58,6 +59,7 @@ import { findConnectedModelCredential } from "../../models/model-selection.js";
 import { paidRequestEffect } from "../../payments/paid-request.js";
 import type { PurchaseApproval } from "../../payments/purchase-gate.js";
 import { PURCHASE_CHECKED_TOOLS, purchaseApprovalOf } from "../../payments/purchase-gate.js";
+import { LOCATION_INPUT_UNAVAILABLE } from "../../personal-calendar/mac-app.prompt.js";
 import { recoverNativeWrite } from "../../personal-calendar/recover-native-write.js";
 import { asksRoutineEvents } from "../../routines/routine-triggers.js";
 import { resolveCompletedSecretLeftover } from "../../secrets/run-secret.js";
@@ -554,39 +556,43 @@ export async function gateToolCall(
       : toolEffectIdempotencyKey(runId, replayEffectToolName, args, occurrence));
   // Connector read-only hints must not bypass approval, review, or replay decisions.
   // A fetch to a new site is gated like any action, so it needs an effect to approve.
-  const applied =
+  const transient =
     (READ_ONLY_AGENT_TOOLS.has(name) || toolDiscoveryRead) &&
     plan === "allow" &&
     siteGate !== "new" &&
     nextApprovedTool !== name &&
-    !approvedEffectKey
-      ? undefined
-      : await recordEffect(
-          deps,
-          run,
-          replayEffectToolName,
-          effectKey,
-          effectRequest,
-          executionId,
-          ctx.state.effects.consumedIds,
-          batch &&
-            (batch.complete
-              ? batch.actions.map((action) =>
-                  approvalScope
-                    ? {
-                        connectionId: approvalScope.connectionId,
-                        path: action,
-                        connectionName: approvalScope.connectionName,
-                        ...(approvalScope.connectionRevision === undefined
-                          ? {}
-                          : {
-                              connectionRevision: approvalScope.connectionRevision,
-                            }),
-                      }
-                    : action,
-                )
-              : []),
-        );
+    !approvedEffectKey;
+  const coordinates = ctx.state.locationSecrets;
+  if (!transient && coordinates && containsSecret([args, effectRequest], coordinates))
+    return { result: refusal("location_storage", LOCATION_INPUT_UNAVAILABLE) };
+  const applied = transient
+    ? undefined
+    : await recordEffect(
+        deps,
+        run,
+        replayEffectToolName,
+        effectKey,
+        effectRequest,
+        executionId,
+        ctx.state.effects.consumedIds,
+        batch &&
+          (batch.complete
+            ? batch.actions.map((action) =>
+                approvalScope
+                  ? {
+                      connectionId: approvalScope.connectionId,
+                      path: action,
+                      connectionName: approvalScope.connectionName,
+                      ...(approvalScope.connectionRevision === undefined
+                        ? {}
+                        : {
+                            connectionRevision: approvalScope.connectionRevision,
+                          }),
+                    }
+                  : action,
+              )
+            : []),
+      );
 
   if (
     approvalScope?.connectionRevision !== undefined &&

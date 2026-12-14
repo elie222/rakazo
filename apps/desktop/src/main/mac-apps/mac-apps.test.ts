@@ -2,7 +2,7 @@ import type { WebContents } from "electron";
 import { describe, expect, it, vi } from "vitest";
 import type { IpcCaller } from "../ipc/ipc.js";
 import type { MacAppHandler } from "./mac-apps.js";
-import { createMacApps } from "./mac-apps.js";
+import { createMacApps, reviewPages } from "./mac-apps.js";
 import { createNotesHandler } from "./notes.js";
 
 const caller = (sender = {} as WebContents) => ({ sender, senderFrame: null }) as IpcCaller;
@@ -105,4 +105,11 @@ it("shows the complete note before offering Add and distinguishes focus loss fro
   expect(pages.map((p) => p.detail).join("")).toBe(`Club\n\n${text}`);
   expect(pages[0]?.detail.endsWith(" ")).toBe(true);
   expect(pages.map((p) => p.action)).toEqual(["Continue", "Add"]);
+});
+
+it("counts carried lines after wrapping a long confirmation at a space", () => {
+  const text = `${"a".repeat(360)} ${"line\r\n".repeat(7)}${"b".repeat(120)}${"x\n".repeat(12)}end`;
+  const pages = reviewPages(text);
+  expect(pages.join("")).toBe(text);
+  for (const page of pages) expect(page.split(/\r\n|[\r\n]/).length).toBeLessThanOrEqual(10);
 });

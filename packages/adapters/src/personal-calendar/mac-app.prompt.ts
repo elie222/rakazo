@@ -62,3 +62,6 @@ export function macAppFailure(
   const app = nativeDeviceApp(operation);
   return app ? errors[app][status] : "Unavailable";
 }
+
+export const LOCATION_INPUT_UNAVAILABLE =
+  "This action would save a one-time location. Use a place name instead, or ask the owner for a location they want to share for this action.";

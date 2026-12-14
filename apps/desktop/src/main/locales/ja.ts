@@ -288,6 +288,8 @@ export const JA_MESSAGES: Record<string, string> = {
   Send: "送信",
   "Search contacts?": "連絡先を検索しますか？",
   "Search Mail?": "メールを検索しますか？",
+  Inbox: "受信",
+  Sent: "送信済み",
   "Read email?": "メールを読みますか？",
   "Create email draft?": "メールの下書きを作成しますか？",
   Create: "作成",

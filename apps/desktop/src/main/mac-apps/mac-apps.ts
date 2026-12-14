@@ -156,21 +156,24 @@ export function createMacApps(deps: {
 }
 
 // Native alerts do not scroll. Keep every line reviewable before offering the final action.
-function reviewPages(detail: string) {
-  if (detail.length <= 500 && detail.split(/\r\n|[\r\n]/).length <= 10) return [detail];
+export function reviewPages(detail: string) {
+  const lineCount = (value: string) => value.split(/\r\n|[\r\n\u2028\u2029]/).length;
+  if (detail.length <= 500 && lineCount(detail) <= 10) return [detail];
   const pages = [];
   let page = "";
   let lines = 1;
   for (const { segment } of new Intl.Segmenter().segment(detail)) {
-    if (page && (page.length + segment.length > 500 || lines > 10)) {
+    const breaks = lineCount(segment) - 1;
+    const full = lines + breaks > 10;
+    if (page && (page.length + segment.length > 500 || full)) {
       const space = page.lastIndexOf(" ");
-      const end = lines <= 10 && space >= 350 ? space + 1 : page.length;
+      const end = !full && space >= 350 ? space + 1 : page.length;
       pages.push(page.slice(0, end));
       page = page.slice(end);
-      lines = 1;
+      lines = lineCount(page);
     }
     page += segment;
-    if (/[\r\n]/.test(segment)) lines++;
+    lines += breaks;
   }
   pages.push(page);
   return pages;

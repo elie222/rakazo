@@ -284,6 +284,8 @@ export const ID_MESSAGES: Record<string, string> = {
   Create: "Buat",
   "Create email draft?": "Buat draf email?",
   "Read calendar events?": "Baca acara kalender?",
+  Inbox: "Kotak Masuk",
+  Sent: "Terkirim",
   "Read email?": "Baca email?",
   "Read note?": "Baca catatan?",
   "Read reminders?": "Baca pengingat?",
