@@ -165,6 +165,10 @@ describe("normalizeRunError", () => {
       "Your model provider can't run this model.",
     ],
     ["SAFETY margin exceeded", "The model provider returned an error."],
+    [
+      "<html><body>Gateway time-out Error reference number: 504</body></html>",
+      "Your model provider took too long to respond. Try again.",
+    ],
     ["Request timed out", "Your model provider took too long to respond. Try again."],
     [
       '504: {"message":"Gateway error"}',
@@ -533,12 +537,36 @@ describe("normalizeRunError", () => {
     });
 
     it.each([
-      "Provider finish_reason: error",
-      "Provider stopped with: MALFORMED_FUNCTION_CALL",
-      "Unhandled stop reason: MALFORMED_RESPONSE",
       "The model refused to complete the request",
       "This request triggered restrictions on violative cyber content and was blocked under Anthropic's Usage Policy. To learn more, see the refusals guide.",
       "This request was blocked as it seems to violate Anthropic's Terms of Service restrictions on reverse engineering or duplicating model outputs.",
+      "Codex error: This content was flagged for possible cybersecurity risk. If this seems wrong, try rephrasing your request.",
+      "Cyber safeguards flagged this message. If this is legitimate security work, you can apply for the Cyber Verification Program: https://support.claude.com/en/articles/<article-id>",
+      "This request triggered cyber-related safeguards. To learn about the Cyber Verification Program, see https://support.claude.com/en/articles/<article-id>",
+      "SAFETY",
+      "PROHIBITED_CONTENT",
+      '400: {"code":"data_inspection_failed","param":null,"message":"Input text data may contain inappropriate content.","type":"data_inspection_failed"}',
+      "Output data may contain inappropriate content.",
+      "Provider stopped with: SAFETY",
+      "Provider stopped with: sensitive",
+      "Provider stopped with: IMAGE_PROHIBITED_CONTENT",
+      "Provider finish_reason: content_filter",
+      '403: {"error":{"message":"This content was flagged for possible cybersecurity risk."}}',
+    ])("identifies a refusal without recommending a retry: %s", (details) => {
+      const error = normalizeRunError(details);
+      expect(error).toMatchObject({
+        summary: "The model provider declined this request.",
+        details,
+        kind: "output",
+        recovery: "model",
+      });
+      expect(error.retryMayHelp).toBeUndefined();
+    });
+
+    it.each([
+      "Provider finish_reason: error",
+      "Provider stopped with: MALFORMED_FUNCTION_CALL",
+      "Unhandled stop reason: MALFORMED_RESPONSE",
       "Provider returned an empty response",
       'unexpected tokens remaining in message header: Some("to=functions.example")',
       'HarmonyError: unexpected tokens remaining in message header: Some("analysis")',
@@ -555,13 +583,6 @@ describe("normalizeRunError", () => {
       "tool call validation failed: attempted to call tool 'commentary' which was not in request.tools",
       "Parsing failed. The model generated output that could not be parsed. Please adjust your prompt. See 'failed_generation' for more details.",
       '400 {"type":"error","error":{"type":"api_error","message":"Upstream request failed: [api_error] Upstream response was not valid JSON"}}',
-      "Codex error: This content was flagged for possible cybersecurity risk. If this seems wrong, try rephrasing your request.",
-      "Cyber safeguards flagged this message. If this is legitimate security work, you can apply for the Cyber Verification Program: https://support.claude.com/en/articles/<article-id>",
-      "This request triggered cyber-related safeguards. To learn about the Cyber Verification Program, see https://support.claude.com/en/articles/<article-id>",
-      "SAFETY",
-      "PROHIBITED_CONTENT",
-      '400: {"code":"data_inspection_failed","param":null,"message":"Input text data may contain inappropriate content.","type":"data_inspection_failed"}',
-      "Output data may contain inappropriate content.",
       MODEL_OUTPUT_LIMIT_ERROR,
       "Upstream error from Example: HttpError: HTTP 400: Tool calls cutoff by max_tokens.",
     ])("calls unusable model output what it is: %s", (details) => {
@@ -583,13 +604,6 @@ describe("normalizeRunError", () => {
         expect(normalizeRunError(garbled).retryMayHelp).toBe(true);
       }
       for (const sameAgain of [
-        "The model refused to complete the request",
-        "Provider stopped with: SAFETY",
-        "Provider stopped with: sensitive",
-        "Provider finish_reason: content_filter",
-        "Provider stopped with: IMAGE_PROHIBITED_CONTENT",
-        "Output data may contain inappropriate content.",
-        '400: {"code":"data_inspection_failed","param":null,"message":"Input text data may contain inappropriate content.","type":"data_inspection_failed"}',
         MODEL_OUTPUT_LIMIT_ERROR,
         MODEL_OUTPUT_CUT_ERROR,
         "Upstream error from Example: HttpError: HTTP 400: Tool calls cutoff by max_tokens.",

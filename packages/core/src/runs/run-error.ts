@@ -248,14 +248,15 @@ export function parseModelFallbackFailure(
   return { primaryError: record.primaryError, backups };
 }
 
-/**
- * Fixed failure strings from the model runtime's stop-reason mapping (including a stop reason
- * it does not know yet, such as Gemini's MALFORMED_RESPONSE, and a refusal), from Anthropic's
- * policy blocks, from a gateway passing on a bare safety finish reason, and from provider APIs
- * that reject a model's malformed tool call or empty reply. Never matched against model prose.
- */
+// Match fixed provider diagnostics only, never model prose.
+const MODEL_REFUSAL =
+  /^(?:The model refused to complete the request\b|(?:Codex error: )?This content was flagged for possible cybersecurity risk\b|Cyber safeguards flagged this message\b|This request triggered cyber-related safeguards\b|This request (?:triggered restrictions on [^\n.]{1,80} and )?was blocked (?:under|as it seems to violate) Anthropic's |(?:Input|Output)(?: text| image)? data may contain inappropriate content\b)/;
+
+const FILTERED_STOP_REASON =
+  /^(?:(?:Provider (?:finish_reason|stopped with)|Unhandled stop reason): (?:content_filter|sensitive)$|(?:(?:Provider (?:finish_reason|stopped with)|Unhandled stop reason): )?(?:SAFETY|BLOCKLIST|PROHIBITED_CONTENT|SPII|RECITATION|IMAGE_(?:SAFETY|PROHIBITED_CONTENT|RECITATION))$)/;
+
 const MODEL_OUTPUT_FAILURE =
-  /^(?:Provider (?:finish_reason|stopped with): |Unhandled stop reason: |Provider returned an empty response\b|[Tt]ool call validation failed\b|Parsing failed\. The model generated output that could not be parsed\b|Upstream request failed: \[api_error\] Upstream response was not valid JSON\b|The model refused to complete the request\b|(?:Codex error: )?This content was flagged for possible cybersecurity risk\b|Cyber safeguards flagged this message\b|This request triggered cyber-related safeguards\b|(?:SAFETY|BLOCKLIST|PROHIBITED_CONTENT|SPII|RECITATION|IMAGE_(?:SAFETY|PROHIBITED_CONTENT|RECITATION))$|This request (?:triggered restrictions on [^\n.]{1,80} and )?was blocked (?:under|as it seems to violate) Anthropic's |(?:[\w.]+Error: )?unexpected tokens remaining in message header:|(?:Input|Output)(?: text| image)? data may contain inappropriate content\b)/;
+  /^(?:Provider (?:finish_reason|stopped with): |Unhandled stop reason: |Provider returned an empty response\b|[Tt]ool call validation failed\b|Parsing failed\. The model generated output that could not be parsed\b|Upstream request failed: \[api_error\] Upstream response was not valid JSON\b|(?:[\w.]+Error: )?unexpected tokens remaining in message header:)/;
 
 /**
  * Provider and gateway wordings for a tool call whose arguments were not valid JSON. The
@@ -477,23 +478,27 @@ export function normalizeRunError(
   const malformedToolCall =
     isMalformedToolCallArguments(message) ||
     (message !== trimmed && isMalformedToolCallArguments(trimmed));
+  const refused =
+    payload.code === "data_inspection_failed" ||
+    [trimmed, message].some((text) => MODEL_REFUSAL.test(text) || FILTERED_STOP_REASON.test(text));
   // Output diagnostics can quote generated text that mentions a timeout or a quota.
   if (
     trimmed === MODEL_OUTPUT_LIMIT_ERROR ||
     MODEL_OUTPUT_FAILURE.test(trimmed) ||
     MODEL_OUTPUT_FAILURE.test(message) ||
     malformedToolCall ||
-    // The provider's content filter refused the conversation.
-    payload.code === "data_inspection_failed"
+    refused
   ) {
     return {
-      summary: translate("The model returned an unusable response. Try again."),
+      summary: refused
+        ? translate("The model provider declined this request.")
+        : translate("The model returned an unusable response. Try again."),
       details,
       recovery: "model",
       kind: "output",
       // A reply cut at the output limit would be cut there again.
       ...((malformedToolCall || MODEL_GARBLED_OUTPUT.test(message)) &&
-      payload.code !== "data_inspection_failed" &&
+      !refused &&
       !MODEL_OUTPUT_LIMIT_REACHED.test(message)
         ? { retryMayHelp: true as const }
         : {}),
