@@ -1,9 +1,10 @@
 import { randomBytes } from "node:crypto";
 import { DESKTOP_SSO_RETURN_URL, EXACT_SIGN_IN_CALLBACK_URL } from "@rakazo/contracts";
+import { decodePercentEncoded } from "@rakazo/core";
 import type { BetterAuthPlugin } from "better-auth";
 import { createAuthEndpoint, createAuthMiddleware } from "better-auth/api";
 import { symmetricDecrypt, symmetricEncrypt } from "better-auth/crypto";
-import { CODE_EXPIRES_MS, consumeSignInCode } from "./sign-in-code.js";
+import { CODE_EXPIRES_MS, consumeSignInCode, unreadableSession } from "./sign-in-code.js";
 
 /** Stored hashed (see `verification.storeIdentifier`), so the table never holds a usable code. */
 export const EXACT_SIGN_IN_CODE_PREFIX = "exact-sign-in-";
@@ -78,12 +79,13 @@ export function exactSignIn(): BetterAuthPlugin {
           const session = setCookies.find((cookie) =>
             /^(?:__Secure-)?better-auth\.session_token=/.exec(cookie),
           );
-          return ctx.json({
-            token: session
-              ? decodeURIComponent(session.split(";")[0]!.slice(session.indexOf("=") + 1))
-              : null,
-            setCookies,
-          });
+          const token = session
+            ? decodePercentEncoded(session.split(";")[0]!.slice(session.indexOf("=") + 1))
+            : null;
+          // A present but unreadable session cookie must not report success with the
+          // cookies: the desktop app installs them and completes the sign-in unchecked.
+          if (session && !token) throw unreadableSession();
+          return ctx.json({ token, setCookies });
         },
       ),
     },

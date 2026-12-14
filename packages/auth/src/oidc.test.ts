@@ -3,6 +3,7 @@ import { DESKTOP_SSO_RETURN_URL, EXACT_SIGN_IN_CALLBACK_URL } from "@rakazo/cont
 import type * as Db from "@rakazo/db";
 import { recordSecurityEvent } from "@rakazo/db";
 import { memoryAdapter } from "better-auth/adapters/memory";
+import { symmetricDecrypt, symmetricEncrypt } from "better-auth/crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Auth, AuthEnv } from "./index.js";
 import { createAuth } from "./index.js";
@@ -866,6 +867,62 @@ describe("OIDC callbacks", () => {
       vi.useFakeTimers({ toFake: ["Date"] });
       vi.setSystemTime(Date.now() + 5 * 60_000 + 1);
       expect((await exchange(code)).status).toBe(400);
+    });
+    it("does not hand out cookies when the stored session cookie cannot be decoded", async () => {
+      setup();
+      const context = await auth.$context;
+      const createVerificationValue = context.internalAdapter.createVerificationValue;
+      vi.spyOn(context.internalAdapter, "createVerificationValue").mockImplementation(
+        async (input) => {
+          // Corrupt the session cookie value while the code is being stored, as a
+          // malformed escape would arrive from the identity provider's cookie.
+          // Other verification values (the OAuth state) are not JSON; leave them be.
+          let payload: Record<string, string> | undefined;
+          try {
+            payload = JSON.parse(String(input.value)) as Record<string, string>;
+          } catch {
+            payload = undefined;
+          }
+          // The cookie list is stored encrypted; decrypt to corrupt the session value.
+          if (payload?.cookies) {
+            const plain = await symmetricDecrypt({
+              key: context.secretConfig,
+              data: payload.cookies,
+            });
+            const list = JSON.parse(plain) as string[];
+            const corrupted = list.map((cookie) =>
+              /^(?:__Secure-)?better-auth\.session_token=/.test(cookie)
+                ? cookie.replace(/=([^;]*)/, "=%ZZ")
+                : cookie,
+            );
+            if (corrupted.some((cookie) => cookie.includes("%ZZ"))) {
+              input = {
+                ...input,
+                value: JSON.stringify({
+                  ...payload,
+                  cookies: await symmetricEncrypt({
+                    key: context.secretConfig,
+                    data: JSON.stringify(corrupted),
+                  }),
+                }),
+              };
+            }
+          }
+          return createVerificationValue.call(context.internalAdapter, input);
+        },
+      );
+      const callback = await start(
+        undefined,
+        false,
+        `${EXACT_SIGN_IN_CALLBACK_URL}?${new URLSearchParams({ attempt: "a1", challenge })}`,
+      );
+      const returned = new URL((await request(callback)).headers.get("location")!);
+      cookies = "";
+      const exchanged = await exchange(returned.searchParams.get("code"));
+      expect(exchanged.status).toBe(400);
+      const text = await exchanged.text();
+      expect(text).not.toContain("setCookies");
+      expect(text).not.toContain("%ZZ");
     });
   });
   describe("Desktop single sign-on return", () => {

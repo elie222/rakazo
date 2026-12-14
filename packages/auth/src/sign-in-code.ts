@@ -19,6 +19,13 @@ const invalidCode = () =>
     code: "INVALID_SIGN_IN_CODE",
   });
 
+/** A sign-in whose session cookie cannot be read must not hand out the cookies unverified. */
+export const unreadableSession = () =>
+  new APIError("BAD_REQUEST", {
+    message: "This sign-in could not be read. Sign in again.",
+    code: "UNREADABLE_SESSION",
+  });
+
 export async function consumeSignInCode(
   ctx: GenericEndpointContext,
   prefix: string,
