@@ -375,12 +375,12 @@ jobs:
       - name: Prepare the snap build container
         if: runner.os == 'Linux'
         uses: canonical/setup-lxd@8c6a87bfb56aa48f3fb9b830baa18562d8bfd4ee # v1
-      - name: Install snapcraft and rpmbuild
+      - name: Install snapcraft
         if: runner.os == 'Linux'
         run: |
           sudo snap install snapcraft --classic
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends rpm
+          # The runner image ships rpmbuild, which the RPM target needs.
+          command -v rpmbuild
       - name: Package x64 Linux AppImage, RPM and snap
         if: runner.os == 'Linux'
         run: >-
