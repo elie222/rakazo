@@ -74,6 +74,22 @@ describe("hono request logging", () => {
     expect(JSON.stringify(sink.events[0])).not.toContain("secret=1");
   });
 
+  it("keeps unmatched requests traceable without logging the supplied path", async () => {
+    const sink = createTestSink();
+    const app = appWith(createLogger({ service: "rakazo-api", sinks: [sink] }));
+    const response = await app.request("/unknown/private-segment?token=private-query");
+    expect(sink.events[0]).toMatchObject({
+      level: "warn",
+      "http.route": "unmatched",
+      "http.method": "GET",
+      "http.status": 404,
+      "request.id": response.headers.get("x-request-id"),
+      "trace.id": expect.any(String),
+      "http.duration_ms": expect.any(Number),
+    });
+    expect(JSON.stringify(sink.events)).not.toContain("private-");
+  });
+
   it("uses info, warn, and error by status class", async () => {
     const sink = createTestSink();
     const logger = createLogger({ service: "rakazo-api", sinks: [sink] });

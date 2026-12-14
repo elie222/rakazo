@@ -39,7 +39,7 @@ export function requestLogging(logger?: Logger): MiddlewareHandler {
           // Completion records stay searchable without creating a second collector issue.
           "error.report": !failure && !context["error.reported"],
           "http.method": c.req.method,
-          "http.route": matchedRoute(c.req.path, c.req.routePath),
+          "http.route": matchedRoute(c.req.routePath),
           "http.status": status,
           "http.duration_ms": Math.round(performance.now() - started),
         });
@@ -64,7 +64,7 @@ export function markRequestFailure(error: unknown): void {
   enrichLogContext({ error });
 }
 
-function matchedRoute(path: string, routePath: string): string {
-  if (routePath && routePath !== "/*") return routePath;
-  return path;
+function matchedRoute(routePath: string): string {
+  // A path without a route template can contain arbitrary credentials or personal data.
+  return routePath && routePath !== "/*" && routePath !== "*" ? routePath : "unmatched";
 }
