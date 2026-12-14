@@ -521,9 +521,12 @@ export function useComposerActions({
       const initialBotTarget = activeBotId.current;
       const initialGroupTarget = activeGroupId.current;
       const originThreadKey = initialGroupTarget ?? initialBotTarget;
-      const busy = (key: string) =>
-        sendingThreadsRef.current.has(key) || stoppingThreadsRef.current.has(key);
-      if (!originThreadKey || busy(originThreadKey)) return false;
+      if (
+        !originThreadKey ||
+        sendingThreadsRef.current.has(originThreadKey) ||
+        stoppingThreadsRef.current.has(originThreadKey)
+      )
+        return false;
       const selectionAtSend = chatSelection.current;
       const originStillOpen = () => chatSelection.current === selectionAtSend;
       const editsAtSend = draftEdits.current;
@@ -546,13 +549,6 @@ export function useComposerActions({
         plan.rerouteGroupId && plan.rerouteGroupId !== initialGroupTarget,
       );
       const groupTarget = plan.rerouteGroupId ?? initialGroupTarget;
-      // A send rerouted to a group holds that group too, so a send there cannot overtake it;
-      // a bare mention only opens the group.
-      const holdsGroup = reroutedToGroup && (plan.shouldSend || plan.shouldRunRoutines);
-      if (holdsGroup && busy(groupTarget!)) {
-        setSendError(t`That group is still sending. Try again in a moment.`);
-        return false;
-      }
       const botTarget = reroutedToGroup ? undefined : initialBotTarget;
       // The chat on screen: a bot that has since switched between shared and private chats refuses it.
       const expectedThreadId = shownBotThreadId(
@@ -582,13 +578,11 @@ export function useComposerActions({
         }),
       );
       // Its files stay on screen until it settles, so their chips cannot be removed meanwhile.
-      const reserved = new Map(sendingThreadsRef.current);
-      if (holdsGroup) reserved.set(groupTarget!, []);
-      sendingThreadsRef.current = reserved.set(
+      sendingThreadsRef.current = new Map(sendingThreadsRef.current).set(
         originThreadKey,
         attachments.map((attachment) => attachment.id),
       );
-      setSendingThreads(reserved);
+      setSendingThreads(sendingThreadsRef.current);
       setSendError(null);
       clearReadBoundary();
       setSentCount((count) => count + 1);
@@ -795,7 +789,6 @@ export function useComposerActions({
           });
         const next = new Map(sendingThreadsRef.current);
         next.delete(originThreadKey);
-        if (holdsGroup) next.delete(groupTarget!);
         sendingThreadsRef.current = next;
         setSendingThreads(next);
       }
