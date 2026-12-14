@@ -12,7 +12,7 @@ export const MacMessagesActions = {
   }),
   send_mac_message: z.strictObject({
     chat: ChatId,
-    text: z.string().trim().min(1).max(MAC_MESSAGE_MAX_LENGTH),
+    text: z.string().max(MAC_MESSAGE_MAX_LENGTH).regex(/\S/),
   }),
 };
 

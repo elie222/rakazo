@@ -28,17 +28,24 @@ export async function serveMacApps(
   if (!macApps || signal.aborted) return;
   const current = () =>
     !signal.aborted && document.visibilityState === "visible" && document.hasFocus();
+  async function cancellable<T>(id: string, work: () => Promise<T>) {
+    const cancel = () => {
+      void macApps!.cancel(id).catch(failed);
+    };
+    signal.addEventListener("abort", cancel, { once: true });
+    try {
+      return await work();
+    } finally {
+      signal.removeEventListener("abort", cancel);
+    }
+  }
   return serveNativeRequests({
     deviceKey: key,
     current,
     pending: () => rpc.threads.nativeCalendarPending({ botId, deviceKey: key }, { signal }),
     prepare: async (request) => {
-      const cancel = () => {
-        void macApps.cancel(request.id).catch(failed);
-      };
-      signal.addEventListener("abort", cancel, { once: true });
-      try {
-        const prepared = await macApps.prepare({
+      const prepared = await cancellable(request.id, () =>
+        macApps.prepare({
           botId,
           id: request.id,
           runId: request.runId,
@@ -47,13 +54,14 @@ export async function serveMacApps(
           spaceId: selectedSpaceId(),
           ...macAppRequest(request),
           remainingMs: request.remainingMs,
-        });
-        if ("ticket" in prepared)
-          return { attemptId: prepared.ticket, perform: () => macApps.perform(prepared.ticket) };
-        return prepared;
-      } finally {
-        signal.removeEventListener("abort", cancel);
-      }
+        }),
+      );
+      if ("ticket" in prepared)
+        return {
+          attemptId: prepared.ticket,
+          perform: () => cancellable(prepared.ticket, () => macApps.perform(prepared.ticket)),
+        };
+      return prepared;
     },
     claim: (ids) => rpc.threads.nativeCalendarClaim(ids, { signal }),
     report: (input) => rpc.threads.nativeCalendarResult(input),

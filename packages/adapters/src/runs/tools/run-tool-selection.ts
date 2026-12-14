@@ -1,4 +1,4 @@
-import type { ConnectorTool } from "@rakazo/adapter-kit";
+import type { ConnectorRoute, ConnectorTool } from "@rakazo/adapter-kit";
 import {
   disabledBuiltinToolSet,
   FLEET_TOOL_NAMES,
@@ -126,12 +126,30 @@ const PURCHASE_TOOL_NAMES = new Set(["request_purchase", "purchase_status", "pai
 const MAC_APP_NAMES = new Set(macAppTools.map((tool) => tool.name));
 export const BUILTIN_AGENT_TOOL_NAMES = new Set(builtinAgentTools.map((tool) => tool.name));
 
+const CONNECTOR_PREFIX = "connector__";
+
+function connectorAlias(route: ConnectorRoute) {
+  return `${CONNECTOR_PREFIX}${route.connectorId}__${route.toolName}`;
+}
+
+export function connectorExecutionName(name: string, route?: ConnectorRoute) {
+  return route && name === connectorAlias(route) ? route.toolName : name;
+}
+
 /**
  * The name a connector tool runs under in a run, or undefined when it would reach a built-in.
  * An installed tool runs by its route, so a colliding one takes the prefixed name.
  */
 export function dispatchToolName(tool: ConnectorTool): string | undefined {
-  if (!BUILTIN_AGENT_TOOL_NAMES.has(tool.name)) return tool.name;
+  // A provider cannot impersonate another route's alias or inherit its approvals.
+  const reserved = tool.name.startsWith(CONNECTOR_PREFIX);
+  if (!reserved && !BUILTIN_AGENT_TOOL_NAMES.has(tool.name)) return tool.name;
+  if (
+    (reserved || MAC_APP_NAMES.has(tool.name)) &&
+    tool.route?.toolName === tool.name &&
+    tool.route.connectorId !== "installed"
+  )
+    return connectorAlias(tool.route);
   const installId = tool.route?.connectorId === "installed" ? tool.route.resourceId : undefined;
   return installId && uniquifyInstalledToolName(installId, tool.name);
 }

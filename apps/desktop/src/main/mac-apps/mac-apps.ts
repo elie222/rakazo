@@ -106,6 +106,7 @@ export function createMacApps(deps: {
     {
       page: IpcCaller;
       request: unknown;
+      controller: AbortController;
       signal: AbortSignal;
       perform: () => Promise<RakazoDesktopMacAppResponse>;
       expiresAt: number;
@@ -199,6 +200,7 @@ export function createMacApps(deps: {
       tickets.set(ticket, {
         page: event,
         request,
+        controller,
         signal,
         perform: prepared.perform,
         expiresAt,
@@ -207,9 +209,10 @@ export function createMacApps(deps: {
     },
 
     async perform(event: IpcCaller, ticket: unknown): Promise<RakazoDesktopMacAppResponse> {
-      const entry = typeof ticket === "string" ? tickets.get(ticket) : undefined;
+      if (typeof ticket !== "string" || pending.has(ticket)) return UNAVAILABLE;
+      const entry = tickets.get(ticket);
       if (!entry) return UNAVAILABLE;
-      tickets.delete(ticket as string);
+      tickets.delete(ticket);
       if (
         entry.page.sender !== event.sender ||
         entry.page.senderFrame !== event.senderFrame ||
@@ -217,12 +220,15 @@ export function createMacApps(deps: {
         entry.expiresAt <= Date.now()
       )
         return UNAVAILABLE;
+      pending.set(ticket, entry);
       try {
-        if (!(await deps.verifyClaim(event, entry.request, ticket as string, entry.signal)))
+        if (!(await deps.verifyClaim(event, entry.request, ticket, entry.signal)))
           return UNAVAILABLE;
       } catch (error) {
-        deps.report(error);
+        if (!entry.signal.aborted) deps.report(error);
         return UNAVAILABLE;
+      } finally {
+        pending.delete(ticket);
       }
       if (entry.signal.aborted || Date.now() >= entry.expiresAt || !deps.stillFromApp(entry.page))
         return UNAVAILABLE;

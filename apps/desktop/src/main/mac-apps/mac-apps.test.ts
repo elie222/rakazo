@@ -194,22 +194,30 @@ it("does not look up a private item without a pending server request", async () 
   expect(prepare).not.toHaveBeenCalled();
 });
 
-it("refuses a locally confirmed action when the server denies the claim", async () => {
-  const { handler, perform } = performs();
-  const page = caller();
-  const mac = createMacApps({
-    handlers: { calendar: handler },
-    verifyClaim: async (_page, _request, ticket) => ticket === undefined,
-    helper: vi.fn(),
-    confirm: vi.fn(),
-    stillFromApp: () => true,
-    report: vi.fn(),
-  });
-  const prepared = await mac.prepare(page, { kind: "calendar", operation: {} });
-  if (!("ticket" in prepared)) throw new Error("expected a ticket");
-  expect(await mac.perform(page, prepared.ticket)).toEqual({ status: "unavailable" });
-  expect(perform).not.toHaveBeenCalled();
-});
+it.each(["denied", "chat closed"])(
+  "stops before the helper starts during claim verification: %s",
+  async (reason) => {
+    const { handler, perform } = performs();
+    const page = caller();
+    const mac = createMacApps({
+      handlers: { calendar: handler },
+      verifyClaim: async (_page, _request, ticket) => {
+        if (!ticket) return true;
+        if (reason === "denied") return false;
+        mac.cancel(page, ticket);
+        return true;
+      },
+      helper: vi.fn(),
+      confirm: vi.fn(),
+      stillFromApp: () => true,
+      report: vi.fn(),
+    });
+    const prepared = await mac.prepare(page, { kind: "calendar", operation: {} });
+    if (!("ticket" in prepared)) throw new Error("expected a ticket");
+    expect(await mac.perform(page, prepared.ticket)).toEqual({ status: "unavailable" });
+    expect(perform).not.toHaveBeenCalled();
+  },
+);
 
 it("dismisses the active sheet when its chat closes", async () => {
   const page = caller();

@@ -10,6 +10,7 @@ import {
   resolveCatalogCall,
 } from "../../tools/lazy-tool-catalog.js";
 import { searchRunTools } from "./run-tool-search.js";
+import { dispatchToolName } from "./run-tool-selection.js";
 
 const audited = vi.hoisted(() => [] as { tool: string; outcome: string; metadata: unknown }[]);
 vi.mock("./run-tool-gate.js", async (importOriginal) => ({
@@ -204,7 +205,7 @@ describe("dispatchTool audit outcomes", () => {
     expect(ctx.state).toMatchObject({ routineItemNotes: items });
   });
 
-  it("dispatches a connector named delete_bot to its connector instead of local archival", async () => {
+  it.each(["delete_bot", "search_notes"])("keeps %s on its connector route", async (toolName) => {
     const execute = vi.fn(async function* () {
       yield { type: "result", data: { deleted: "remote-object" } };
     });
@@ -216,16 +217,25 @@ describe("dispatchTool audit outcomes", () => {
       thread: { id: "thread-1" },
       source: { ownerStartedRun: false },
     };
-    ctx.tools.connector.set("delete_bot", {
-      name: "delete_bot",
-      route: { connectorId: "remote", resourceId: "server-1", toolName: "delete_bot" },
-    });
+    const tool = {
+      name: toolName,
+      description: "",
+      inputSchema: {},
+      route: { connectorId: "remote", resourceId: "server-1", toolName },
+    };
+    const name = dispatchToolName(tool)!;
+    if (toolName === "search_notes") {
+      expect(name).not.toBe(toolName);
+      const other = { ...tool, name, route: { ...tool.route, toolName: name } };
+      expect(dispatchToolName(other)).toBe(`connector__remote__${name}`);
+    }
+    ctx.tools.connector.set(name, { ...tool, name });
 
-    await expect(
-      applyTool(ctx as never, "delete_bot", { id: "remote-object" }, "call-1"),
-    ).resolves.toEqual({ deleted: "remote-object" });
+    await expect(applyTool(ctx as never, name, { id: "remote-object" }, "call-1")).resolves.toEqual(
+      { deleted: "remote-object" },
+    );
     expect(execute).toHaveBeenCalledWith(
-      expect.objectContaining({ tool: "delete_bot", args: { id: "remote-object" } }),
+      expect.objectContaining({ tool: toolName, args: { id: "remote-object" } }),
       expect.objectContaining(ctx.context),
     );
   });

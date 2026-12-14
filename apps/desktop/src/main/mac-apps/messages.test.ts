@@ -70,8 +70,11 @@ describe("messagesHandler", () => {
 
   it("preserves emoji and multiline text addressed to a direct participant", async () => {
     const ctx = context({ send: { ok: true, data: true } });
-    const text = "👩‍💻\nRunning late";
+    const text = "  👩‍💻\nRunning late  ";
     await run({ ...send, input: { ...send.input, text } }, ctx);
+    expect(ctx.confirm).toHaveBeenCalledWith(
+      expect.objectContaining({ detail: `Sam\n+15550100\n\n${text}` }),
+    );
     expect(ctx.helper).toHaveBeenCalledWith("send", {
       chat: chat.id,
       text,

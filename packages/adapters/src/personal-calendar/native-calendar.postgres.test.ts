@@ -234,10 +234,21 @@ describe.skipIf(!url)("native device execution", () => {
         },
       } as const;
       expect(await finishNativeCalendar(deps, origin, other, saved)).toBe(false);
-      expect(await nativeWriteReceipt(db.prisma, record, target.id)).toBeUndefined();
-      expect(await finishNativeCalendar(deps, origin, target, saved)).toBe(true);
-      expect(await nativeWriteReceipt(db.prisma, record, target.id)).toEqual(saved);
-      expect(await nativeWriteReceipt(db.prisma, record, key(1))).toBeUndefined();
+      const signal = AbortSignal.timeout(5000);
+      const recovering = {
+        ...deps,
+        events: {
+          ...events,
+          async *followSpaceChanges(scope: string) {
+            expect(scope).toBe(nativeCalendarScope(origin));
+            expect(await finishNativeCalendar(deps, origin, target, saved)).toBe(true);
+            yield "nativeCalendar" as const;
+          },
+        },
+      };
+      expect(await nativeWriteReceipt(recovering, record, target.id, signal)).toEqual(saved);
+      expect(await nativeWriteReceipt(deps, record, target.id, signal)).toEqual(saved);
+      expect(await nativeWriteReceipt(deps, record, key(1), signal)).toBeUndefined();
       expect(
         await requestNativeCalendar(
           deps,

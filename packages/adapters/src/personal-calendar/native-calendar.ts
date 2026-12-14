@@ -420,35 +420,9 @@ export async function requestNativeCalendar(
     const terminal = readResult(row, locationKey);
     if (terminal) return terminal;
     const scope = nativeCalendarScope(session);
-    let until = row.expiresAt.getTime();
-    if (until > Date.now()) await events.publishSpaceChange(scope, "nativeCalendar");
-    // A claim made just before the original deadline gets its own completion window.
-    for (;;) {
-      if (until > Date.now()) {
-        const signal = deadlineSignal(Math.max(1, until - Date.now()), parent);
-        try {
-          for await (const change of events.followSpaceChanges(scope, signal)) {
-            if (change !== "nativeCalendar") continue;
-            const current = await prisma.nativeCalendarRequest.findUnique({ where: { id } });
-            if (!current) return { status: "unavailable" };
-            const result = readResult(current, locationKey);
-            if (result) return result;
-          }
-        } catch (error) {
-          if (!signal.aborted) throw error;
-        }
-      }
-      parent.throwIfAborted();
-      const final = await prisma.nativeCalendarRequest.findUnique({ where: { id } });
-      if (!final) return { status: "unavailable" };
-      if (final.status !== "claimed" || final.expiresAt.getTime() <= until)
-        return (
-          readResult(final, locationKey) ?? {
-            status: write && final.status === "claimed" ? "uncertain" : "expired",
-          }
-        );
-      until = final.expiresAt.getTime();
-    }
+    if (row.status === "pending" && row.expiresAt.getTime() > Date.now())
+      await events.publishSpaceChange(scope, "nativeCalendar");
+    return await waitForDevice(prisma, events, row, parent, write, locationKey);
   } finally {
     // A read's answer, such as the device's location, is for the run that asked and no later one.
     if (!write)
@@ -456,6 +430,48 @@ export async function requestNativeCalendar(
         "delete a read device request",
         prisma.nativeCalendarRequest.deleteMany({ where: { id } }),
       );
+  }
+}
+
+async function waitForDevice(
+  prisma: Store,
+  events: ThreadEvents,
+  row: NativeCalendarRequest,
+  parent: AbortSignal,
+  write: boolean,
+  locationKey?: SealedBoxKey,
+): Promise<Response> {
+  if (!events.followSpaceChanges)
+    return { status: write && row.status === "claimed" ? "uncertain" : "unavailable" };
+  const { id } = row;
+  const scope = nativeCalendarScope(row);
+  let until = row.expiresAt.getTime();
+  // A claim made just before the original deadline gets its own completion window.
+  for (;;) {
+    if (until > Date.now()) {
+      const signal = deadlineSignal(Math.max(1, until - Date.now()), parent);
+      try {
+        for await (const change of events.followSpaceChanges(scope, signal)) {
+          if (change !== "nativeCalendar") continue;
+          const current = await prisma.nativeCalendarRequest.findUnique({ where: { id } });
+          if (!current) return { status: "unavailable" };
+          const result = readResult(current, locationKey);
+          if (result) return result;
+        }
+      } catch (error) {
+        if (!signal.aborted) throw error;
+      }
+    }
+    parent.throwIfAborted();
+    const final = await prisma.nativeCalendarRequest.findUnique({ where: { id } });
+    if (!final) return { status: "unavailable" };
+    if (final.status !== "claimed" || final.expiresAt.getTime() <= until)
+      return (
+        readResult(final, locationKey) ?? {
+          status: write && final.status === "claimed" ? "uncertain" : "expired",
+        }
+      );
+    until = final.expiresAt.getTime();
   }
 }
 
@@ -476,12 +492,19 @@ function readResult(current: NativeCalendarRequest, key?: SealedBoxKey): Respons
 
 /** Recovery must never enqueue another write, even if the device already disconnected. */
 export async function nativeWriteReceipt(
-  prisma: Store,
+  { prisma, events }: { prisma: Store; events: ThreadEvents },
   run: { id: string; spaceId: string; userId: string; threadId: string },
   id: string,
+  parent: AbortSignal,
 ) {
   const row = await prisma.nativeCalendarRequest.findFirst({
-    where: { id, runId: run.id, spaceId: run.spaceId, userId: run.userId, status: "finished" },
+    where: {
+      id,
+      runId: run.id,
+      spaceId: run.spaceId,
+      userId: run.userId,
+      status: { in: ["claimed", "finished"] },
+    },
   });
   if (!row) return;
   const owner = await prisma.run.findFirst({
@@ -493,5 +516,8 @@ export async function nativeWriteReceipt(
     },
     select: { id: true },
   });
-  return owner ? readResult(row) : undefined;
+  if (!owner) return;
+  return row.status === "claimed"
+    ? waitForDevice(prisma, events, row, parent, true)
+    : readResult(row);
 }

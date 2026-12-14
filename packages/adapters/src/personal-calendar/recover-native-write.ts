@@ -18,6 +18,6 @@ export async function recoverNativeWrite(ctx: RunContext, call: ToolCall) {
   const calendar = isCalendarOperation(operation);
   if (calendar && calendarOperationSource(operation) !== "device") return;
   const key = calendar ? calendarWriteKey(ctx.run.id, operation) : call.effectKey;
-  const receipt = await nativeWriteReceipt(ctx.deps.prisma, ctx.run, key);
+  const receipt = await nativeWriteReceipt(ctx.deps, ctx.run, key, ctx.context.signal);
   if (receipt) return calendar ? calendarOutcome(receipt) : macAppOutcome(ctx, operation, receipt);
 }
