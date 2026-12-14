@@ -850,6 +850,7 @@ describe("running a routine retry", () => {
       expect(prisma.$transaction).not.toHaveBeenCalled();
       expect(send).toHaveBeenCalledExactlyOnceWith(
         {
+          alertPublishedAt: NOW,
           kind: "failure",
           title: "Assistant failed",
           body: overloaded().message,
