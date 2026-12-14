@@ -4,7 +4,7 @@ import { createReadStream } from "node:fs";
 import { rm } from "node:fs/promises";
 import path from "node:path";
 
-/** Public half of the key the release workflow signs Linux AppImages with. */
+/** Public half of the key the release workflow signs Linux AppImages and RPMs with. */
 export const LINUX_UPDATE_PUBLIC_KEY = `-----BEGIN PUBLIC KEY-----
 MCowBQYDK2VwAyEAklTbtzcfz7ZoFLioFRxwpa97Zs/N4/8oZNblx2Dfi/4=
 -----END PUBLIC KEY-----
@@ -12,12 +12,12 @@ MCowBQYDK2VwAyEAklTbtzcfz7ZoFLioFRxwpa97Zs/N4/8oZNblx2Dfi/4=
 
 const RELEASES = "https://github.com/elie222/rakazo/releases/download";
 const MAX_SIGNATURE_BYTES = 1_024;
-const UPDATE_FILE = /^[A-Za-z0-9][A-Za-z0-9._-]*\.AppImage$/;
+const UPDATE_FILE = /^[A-Za-z0-9][A-Za-z0-9._-]*\.(?:AppImage|rpm)$/;
 const VERSION = /^\d+\.\d+\.\d+$/;
 const SIGNATURE = /^[A-Za-z0-9+/]{86}==$/;
 
 /**
- * Signing a short message instead of the AppImage keeps verification streaming. The version is
+ * Signing a short message instead of the package keeps verification streaming. The version is
  * signed so a feed cannot relabel an older signed build as a newer release.
  */
 export function linuxUpdateSignatureMessage(version: string, fileName: string, sha512Hex: string) {
@@ -59,7 +59,7 @@ export class SignatureUnreachableError extends Error {
   }
 }
 
-/** Reads the `.sig` published beside the AppImage in the official release. */
+/** Reads the `.sig` published beside the AppImage or RPM in the official release. */
 export async function fetchLinuxUpdateSignature(
   version: string,
   fileName: string,

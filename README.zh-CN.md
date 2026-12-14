@@ -273,6 +273,13 @@ chmod +x Rakazo-*.AppImage
 ./Rakazo-*.AppImage --appimage-extract-and-run
 ```
 
+在 Fedora Workstation 等基于 RPM 的发行版上，也可以改为安装[最新版本](https://github.com/elie222/rakazo/releases/latest)中的 `.rpm`，无需 FUSE。
+应用会自动更新，每次安装更新时都会要求输入密码。
+
+```bash
+sudo dnf install ./rakazo-*.x86_64.rpm
+```
+
 **This computer** 的 Docker 路径会查找 `docker` CLI，但不会自动识别 Podman。若要尝试另一个支持 `compose` 命令的
 Docker 兼容 CLI，请在启动应用前把 `RAKAZO_DOCKER_BINARY` 设为该 CLI 的路径。
 

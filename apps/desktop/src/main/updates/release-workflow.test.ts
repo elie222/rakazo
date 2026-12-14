@@ -91,7 +91,7 @@ describe("desktop release workflow", () => {
     expect(workflow).toContain("compgen -G 'release-artifacts/*.exe' >/dev/null");
   });
 
-  it("signs every Linux AppImage and publishes its signature", () => {
+  it("signs every Linux AppImage and RPM and publishes their signatures", () => {
     expect(workflow).toContain(
       `SIGNING_KEY: ${expression("secrets.DESKTOP_LINUX_UPDATE_SIGNING_KEY")}`,
     );
@@ -101,6 +101,11 @@ describe("desktop release workflow", () => {
     expect(workflow).toContain("pnpm exec tsx apps/desktop/scripts/sign-linux-update.ts");
     expect(workflow).toContain("apps/desktop/out/*.AppImage.sig");
     expect(workflow).toContain('if [[ ! -s "$image.sig" ]]; then');
+    expect(workflow).toContain("--linux AppImage rpm snap --x64");
+    expect(workflow).toContain("apps/desktop/out/*.rpm.sig");
+    expect(workflow).toContain(
+      "for image in release-artifacts/*.AppImage release-artifacts/*.rpm; do",
+    );
   });
 
   it("pins every platform update feed to the official GitHub owner and repo", () => {

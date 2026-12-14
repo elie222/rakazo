@@ -375,14 +375,17 @@ jobs:
       - name: Prepare the snap build container
         if: runner.os == 'Linux'
         uses: canonical/setup-lxd@8c6a87bfb56aa48f3fb9b830baa18562d8bfd4ee # v1
-      - name: Install snapcraft
+      - name: Install snapcraft and rpmbuild
         if: runner.os == 'Linux'
-        run: sudo snap install snapcraft --classic
-      - name: Package x64 Linux AppImage and snap
+        run: |
+          sudo snap install snapcraft --classic
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends rpm
+      - name: Package x64 Linux AppImage, RPM and snap
         if: runner.os == 'Linux'
         run: >-
           pnpm --filter @rakazo/desktop exec electron-builder
-          --linux AppImage snap --x64 --publish never
+          --linux AppImage rpm snap --x64 --publish never
       - name: Verify Linux update feed is pinned to the official GitHub channel
         if: runner.os == 'Linux'
         shell: bash
@@ -401,7 +404,7 @@ jobs:
           grep -Fqx "repo: rakazo" "$config"
           test -f apps/desktop/out/latest-linux.yml
           grep -Fqx "version: $RELEASE_VERSION" apps/desktop/out/latest-linux.yml
-      - name: Sign Linux AppImage updates
+      - name: Sign Linux AppImage and RPM updates
         if: runner.os == 'Linux'
         shell: bash
         env:
@@ -420,12 +423,17 @@ jobs:
           printf '%s\n' "$SIGNING_KEY" > "$key"
           shopt -s nullglob
           images=(apps/desktop/out/*.AppImage)
+          rpms=(apps/desktop/out/*.rpm)
           if [[ ${#images[@]} -eq 0 ]]; then
             echo "::error::No AppImage was built."
             exit 1
           fi
-          # Signs each AppImage and checks the result against the public key the app embeds.
-          pnpm exec tsx apps/desktop/scripts/sign-linux-update.ts "$key" "$RELEASE_VERSION" "${images[@]}"
+          if [[ ${#rpms[@]} -eq 0 ]]; then
+            echo "::error::No RPM was built."
+            exit 1
+          fi
+          # Signs each package and checks the result against the public key the app embeds.
+          pnpm exec tsx apps/desktop/scripts/sign-linux-update.ts "$key" "$RELEASE_VERSION" "${images[@]}" "${rpms[@]}"
 
       - name: Retain the snap for the Snap Store
         if: runner.os == 'Linux'
@@ -445,6 +453,8 @@ jobs:
           path: |
             apps/desktop/out/*.AppImage
             apps/desktop/out/*.AppImage.sig
+            apps/desktop/out/*.rpm
+            apps/desktop/out/*.rpm.sig
             apps/desktop/out/*.blockmap
             apps/desktop/out/*.dmg
             apps/desktop/out/*.exe
@@ -506,7 +516,10 @@ jobs:
               linux)
                 test -f release-artifacts/latest-linux.yml
                 compgen -G 'release-artifacts/*.AppImage' >/dev/null
-                for image in release-artifacts/*.AppImage; do
+                compgen -G 'release-artifacts/*.rpm' >/dev/null
+                # RPM installs update from the same feed, so it must name the RPM too.
+                sed -nE 's/^ *(- )?(url|path): +//p' release-artifacts/latest-linux.yml | grep -Eq '\.rpm$'
+                for image in release-artifacts/*.AppImage release-artifacts/*.rpm; do
                   if [[ ! -s "$image.sig" ]]; then
                     echo "$image has no update signature." >&2
                     exit 1

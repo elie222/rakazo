@@ -1,6 +1,5 @@
-// Writes `<AppImage>.sig` for each AppImage in argv[4..], signed for release version argv[3] with
-// the Ed25519 key at argv[2], then
-// checks it against the public key the app embeds.
+// Writes `<file>.sig` for each AppImage or RPM in argv[4..], signed for release version argv[3]
+// with the Ed25519 key at argv[2], then checks it against the public key the app embeds.
 import { createPrivateKey, sign } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -17,7 +16,9 @@ if (
   !/^\d+\.\d+\.\d+$/.test(version) ||
   images.length === 0
 ) {
-  console.error("Usage: sign-linux-update.ts <ed25519-key.pem> <version> <file.AppImage>...");
+  console.error(
+    "Usage: sign-linux-update.ts <ed25519-key.pem> <version> <file.AppImage|file.rpm>...",
+  );
   process.exit(1);
 }
 for (const image of images) {
