@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk.Worker">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Aspire.Npgsql.EntityFrameworkCore.PostgreSQL" />
+    <ProjectReference Include="..\Autobots.Data\Autobots.Data.csproj" />
+    <ProjectReference Include="..\Autobots.ServiceDefaults\Autobots.ServiceDefaults.csproj" />
+  </ItemGroup>
+</Project>

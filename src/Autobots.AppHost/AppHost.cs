@@ -9,9 +9,15 @@ var database = builder.Configuration["ConnectionStrings:autobots"] is not null
 var dataDir = Path.Combine(builder.AppHostDirectory, ".data");
 Directory.CreateDirectory(dataDir);
 
+// Applies the schema, then exits. api and worker start only after it finishes.
+var migrator = builder.AddDotnetProject("migrator", "../Autobots.Data.Migrator/Autobots.Data.Migrator.csproj")
+    .WithReference(database)
+    .WaitFor(database);
+
 var api = builder.AddDotnetProject("api", "../Autobots.Api/Autobots.Api.csproj", NoLaunchProfile)
     .WithReference(database)
     .WaitFor(database)
+    .WaitForCompletion(migrator)
     .WithEnvironment("DATA_DIR", dataDir)
     .WithKestrelUrl()
     .WithHttpHealthCheck("/health", endpointName: "http");
@@ -19,6 +25,7 @@ var api = builder.AddDotnetProject("api", "../Autobots.Api/Autobots.Api.csproj",
 builder.AddDotnetProject("worker", "../Autobots.Worker/Autobots.Worker.csproj", NoLaunchProfile)
     .WithReference(database)
     .WaitFor(database)
+    .WaitForCompletion(migrator)
     .WithEnvironment("DATA_DIR", dataDir)
     .WithKestrelUrl()
     .WithHttpHealthCheck("/health", endpointName: "http");

@@ -11,6 +11,15 @@ indent_size = 2
 [*.{cs,csx}]
 indent_size = 4
 csharp_style_namespace_declarations = file_scoped:warning
+# Plain ILogger calls are fine here; source-generated logging is not worth the noise.
+dotnet_diagnostic.CA1848.severity = none
+dotnet_diagnostic.CA1873.severity = none
 
 [*.cshtml]
 indent_size = 4
+
+[**/Migrations/*.cs]
+generated_code = true
+
+[tests/**.cs]
+dotnet_diagnostic.CA1707.severity = none
