@@ -1,6 +1,5 @@
-import { redactSecrets, toolResultTaintsRun } from "@rakazo/core";
+import { locationSecrets, redactSecrets, toolResultTaintsRun } from "@rakazo/core";
 import { expect, it } from "vitest";
-import { locationSecrets } from "./location-secrets.js";
 
 it("hides shortened coordinates without hiding digits inside other numbers", () => {
   const secrets = locationSecrets("45.500", "-73.000");

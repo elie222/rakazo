@@ -105,4 +105,21 @@ describe("remindersHandler", () => {
 it("shares no names when the person cancels discovery", async () => {
   const ctx = context({}, false);
   expect(await run({ action: "list_reminders", input: {} }, ctx)).toEqual({ status: "cancelled" });
+  expect(ctx.helper).not.toHaveBeenCalled();
+});
+
+it("keeps synced list and account names on their own lines during read approval", async () => {
+  const ctx = context(
+    {
+      lists: {
+        ok: true,
+        data: [{ ...lists[0], name: "Errands\nWork\u202e", accountName: "Home\u2029Account" }],
+      },
+    },
+    false,
+  );
+  await run({ action: "list_reminders", input: { list: errands } }, ctx);
+  expect(ctx.confirm).toHaveBeenCalledWith(
+    expect.objectContaining({ detail: "Errands Work\nHome Account" }),
+  );
 });

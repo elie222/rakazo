@@ -24,10 +24,14 @@ export async function serveNativeRequests(client: {
     if (!live()) continue;
     const { id, runId, threadId } = request;
     const ids = { id, runId, threadId, deviceKey: client.deviceKey, attemptId: newClientId() };
-    const prepared = await client.prepare(request, live).catch((error: unknown) => {
-      client.failed(error);
-      return { status: "unavailable" as const };
-    });
+    const remainingMs = Math.floor(request.remainingMs - (performance.now() - readAt));
+    if (remainingMs <= 0) continue;
+    const prepared = await client
+      .prepare({ ...request, remainingMs }, live)
+      .catch((error: unknown) => {
+        client.failed(error);
+        return { status: "unavailable" as const };
+      });
     if (!prepared || !live()) continue;
     const started = performance.now();
     const claim = await retry(() => client.claim(ids), { attempts: 2, retryable: live });

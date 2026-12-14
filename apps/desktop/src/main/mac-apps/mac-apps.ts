@@ -49,7 +49,7 @@ export const cut = (value: unknown) =>
 
 /** How a confirmation names a calendar or list: its name, then its account on the next line. */
 export const accountLabel = ({ name, accountName }: { name: string; accountName: string }) =>
-  accountName ? `${name}\n${accountName}` : name;
+  [oneLine(name), oneLine(accountName)].filter(Boolean).join("\n");
 
 /**
  * What a handler answers for a helper failure. A write the helper may have saved before it
@@ -70,7 +70,11 @@ export function helperFailure(
 export function createMacApps(deps: {
   handlers: Record<string, MacAppHandler>;
   helper: (kind: string, command: string, input: unknown) => Promise<MacHelperAnswer>;
-  confirm: (sender: WebContents, prompt: MacAppPrompt) => Promise<boolean | undefined>;
+  confirm: (
+    sender: WebContents,
+    prompt: MacAppPrompt,
+    signal: AbortSignal,
+  ) => Promise<boolean | undefined>;
   /** Asked again after the confirmation, since the window can move to another server meanwhile. */
   stillFromApp: (event: IpcCaller) => boolean;
   report: (error: unknown) => void;
@@ -85,10 +89,18 @@ export function createMacApps(deps: {
       event: IpcCaller,
       request: unknown,
     ): Promise<{ ticket: string } | RakazoDesktopMacAppFailure> {
-      const { kind, operation } = (request ?? {}) as { kind?: unknown; operation?: unknown };
+      const {
+        kind,
+        operation,
+        remainingMs = NATIVE_CALENDAR_WINDOW_MS,
+      } = (request ?? {}) as { kind?: unknown; operation?: unknown; remainingMs?: unknown };
       if (typeof kind !== "string" || !Object.hasOwn(deps.handlers, kind))
         return { status: "unsupported" };
-      const expiresAt = Date.now() + NATIVE_CALENDAR_WINDOW_MS;
+      if (typeof remainingMs !== "number" || !Number.isInteger(remainingMs) || remainingMs <= 0)
+        return UNAVAILABLE;
+      const duration = Math.min(remainingMs, NATIVE_CALENDAR_WINDOW_MS);
+      const expiresAt = Date.now() + duration;
+      const signal = AbortSignal.timeout(duration);
       let prepared: MacAppPrepared;
       let unavailable = false;
       try {
@@ -99,16 +111,23 @@ export function createMacApps(deps: {
             for (const [index, detail] of pages.entries()) {
               const answer =
                 Date.now() < expiresAt && deps.stillFromApp(event)
-                  ? await deps.confirm(event.sender, {
-                      title:
-                        pages.length === 1
-                          ? prompt.title
-                          : `${prompt.title} (${index + 1}/${pages.length})`,
-                      detail,
-                      action: index === pages.length - 1 ? prompt.action : t("Continue"),
-                    })
+                  ? await deps.confirm(
+                      event.sender,
+                      {
+                        title:
+                          pages.length === 1
+                            ? prompt.title
+                            : `${prompt.title} (${index + 1}/${pages.length})`,
+                        detail,
+                        action: index === pages.length - 1 ? prompt.action : t("Continue"),
+                      },
+                      signal,
+                    )
                   : undefined;
-              if (answer === undefined) unavailable = true;
+              if (signal.aborted || answer === undefined) {
+                unavailable = true;
+                return false;
+              }
               if (!answer) return false;
             }
             return true;
@@ -120,11 +139,10 @@ export function createMacApps(deps: {
         return UNAVAILABLE;
       }
       if (!("perform" in prepared)) return prepared;
-      if (Date.now() >= expiresAt || !deps.stillFromApp(event)) return UNAVAILABLE;
+      if (signal.aborted || Date.now() >= expiresAt || !deps.stillFromApp(event))
+        return UNAVAILABLE;
       const ticket = randomUUID();
-      AbortSignal.timeout(Math.max(1, expiresAt - Date.now())).addEventListener("abort", () =>
-        tickets.delete(ticket),
-      );
+      signal.addEventListener("abort", () => tickets.delete(ticket));
       tickets.set(ticket, {
         page: event,
         perform: prepared.perform,

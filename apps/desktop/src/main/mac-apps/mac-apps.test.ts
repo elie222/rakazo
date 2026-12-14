@@ -113,3 +113,29 @@ it("counts carried lines after wrapping a long confirmation at a space", () => {
   expect(pages.join("")).toBe(text);
   for (const page of pages) expect(page.split(/\r\n|[\r\n]/).length).toBeLessThanOrEqual(10);
 });
+
+it("uses the remaining request time to dismiss an unanswered sheet", async () => {
+  const deadline = new AbortController();
+  const timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValue(deadline.signal);
+  try {
+    const mac = createMacApps({
+      handlers: { notes: createNotesHandler(async () => ({ ok: true, data: true })) },
+      helper: vi.fn(),
+      stillFromApp: () => true,
+      report: vi.fn(),
+      confirm: async (_, _prompt, signal) => {
+        deadline.abort();
+        return !signal.aborted;
+      },
+    });
+    const result = await mac.prepare(caller(), {
+      kind: "notes",
+      remainingMs: 1234,
+      operation: { action: "create_note", input: { title: "Club", text: "Meeting" } },
+    });
+    expect(timeout).toHaveBeenCalledWith(1234);
+    expect(result).toEqual({ status: "unavailable" });
+  } finally {
+    timeout.mockRestore();
+  }
+});

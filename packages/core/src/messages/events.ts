@@ -704,19 +704,31 @@ export const REDACTED_MARKER = "[redacted]";
 /** Shorter lines, or lines with spaces such as a key's BEGIN header, also appear in ordinary text. */
 const MIN_SECRET_LINE_LENGTH = 16;
 
-// A fixed-point secret (such as a shared location) can come back through JSON as a
-// shorter number. Match the complete number so "1.000" doesn't hide every digit 1.
-const FIXED_POINT_SECRET = /^-?\d+\.(?:\d*0|\d{3})$/;
+/** Protect both literal forms. Only degree values get coordinate equivalence, even after copying a run's secrets. */
+export function locationSecrets(...values: string[]) {
+  const degrees = new Set(values.flatMap((value) => [value, value.replace(/^-/, "")]));
+  return [...degrees].flatMap((value) => [value, `${value}°`]);
+}
 
-function protectedMatcher(values: string[]): SecretMatcher {
+function coordinateValues(values: string[]) {
+  const literals = new Set(values);
+  return new Set(
+    values
+      .filter((value) => /^-?\d{1,3}\.\d{3}$/.test(value) && literals.has(`${value}°`))
+      .map(Number),
+  );
+}
+
+function protectedMatcher(values: string[], numeric = coordinateValues(values)): SecretMatcher {
   const literal = createSecretMatcher(values);
-  const numeric = new Set(values.filter((value) => FIXED_POINT_SECRET.test(value)).map(Number));
   if (!numeric.size) return literal;
   function ranges(text: string, checkEncoding = true): Array<[number, number]> {
     const spans = literal.ranges(text);
     const count = spans.length;
-    for (const match of text.matchAll(/(?<![\w.-])-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?(?!\w)/g)) {
-      if (numeric.has(Number(match[0]))) spans.push([match.index, match.index + match[0].length]);
+    for (const match of text.matchAll(
+      /(?<![\w.-])(?:[NSEW])?([+-]?\d+(?:\.\d+)?(?:e[+-]?\d+)?)(?:[NSEW])?(?!\w)/gi,
+    )) {
+      if (numeric.has(Number(match[1]))) spans.push([match.index, match.index + match[0].length]);
     }
     // A shared fix is rounded to thousandths of a degree. Map minutes and
     // seconds back to that precision before checking the same protected values.
@@ -904,10 +916,11 @@ export function sanitizeJsonValue<T>(value: T): T {
 
 export function createStreamingRedactor(secrets: string[]) {
   const values = protectedValues(secrets);
-  const matcher = protectedMatcher(values);
+  const numeric = coordinateValues(values);
+  const matcher = protectedMatcher(values, numeric);
   // Angles and encoded coordinates have no fixed maximum length. Only release
   // those streams at finish, when a subsequent chunk cannot extend a match.
-  const holdUntilFinish = values.some((value) => FIXED_POINT_SECRET.test(value));
+  const holdUntilFinish = numeric.size > 0;
   const maxLength = values.reduce((longest, value) => Math.max(longest, value.length), 0);
   let buffer = "";
   let covered = 0;

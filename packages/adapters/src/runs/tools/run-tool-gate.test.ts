@@ -1,4 +1,5 @@
 import type * as Core from "@rakazo/core";
+import { locationSecrets } from "@rakazo/core";
 import type * as Db from "@rakazo/db";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { approvalPausedToolResult } from "../../approvals/approval-effect.js";
@@ -78,7 +79,7 @@ function gate(options: {
     source: { ownerStartedRun: true },
     tools: { connector: new Map(), connectedPlugins: [] },
     state: {
-      locationSecrets: options.location ? [options.location] : undefined,
+      locationSecrets: options.location ? locationSecrets(options.location) : undefined,
       tainted: false,
       effects: { consumedIds: new Set(), counts: new Map(), occurrences: [] },
     },

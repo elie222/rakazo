@@ -1,7 +1,7 @@
 import { CalendarOperation, CalendarResults, isReminderOperation } from "@rakazo/contracts";
 import { desktopLocale, t } from "../i18n.js";
 import type { MacAppHandler } from "./mac-apps.js";
-import { accountLabel, cut, helperFailure, ok, UNAVAILABLE } from "./mac-apps.js";
+import { accountLabel, cut, helperFailure, ok, oneLine, UNAVAILABLE } from "./mac-apps.js";
 
 const ReminderListInfo = CalendarResults.list_reminders.shape.lists.element;
 const ReminderInfo = CalendarResults.list_reminders.shape.reminders.unwrap().element;
@@ -19,6 +19,13 @@ export const remindersHandler: MacAppHandler = {
     const operation = parsed.data;
     if (!isReminderOperation(operation)) return { status: "unsupported" };
 
+    const { list } = operation.input;
+    if (!list) {
+      if (
+        !(await confirm({ title: t("Share reminder list names?"), detail: "", action: t("Allow") }))
+      )
+        return { status: "cancelled" };
+    }
     const access = await helper("access");
     if (!access.ok) return helperFailure(access);
     const listed = await helper("lists");
@@ -28,12 +35,7 @@ export const remindersHandler: MacAppHandler = {
       return info.success ? [info.data] : [];
     });
 
-    const { list } = operation.input;
     if (!list) {
-      if (
-        !(await confirm({ title: t("Share reminder list names?"), detail: "", action: t("Allow") }))
-      )
-        return { status: "cancelled" };
       return {
         perform: async () => ok({ lists: lists.slice(0, 200), truncated: lists.length > 200 }),
       };
@@ -41,7 +43,7 @@ export const remindersHandler: MacAppHandler = {
     const info = lists.find(
       (entry) => entry.accountId === list.accountId && entry.listId === list.listId,
     );
-    if (!info) return UNAVAILABLE;
+    if (!info || !oneLine(info.name)) return UNAVAILABLE;
     const target = { accountId: list.accountId, listId: list.listId };
 
     if (operation.action === "list_reminders") {
@@ -110,14 +112,14 @@ export const remindersHandler: MacAppHandler = {
       reminder.id !== reminderId ||
       !("title" in reminder) ||
       typeof reminder.title !== "string" ||
-      !reminder.title.trim()
+      !oneLine(reminder.title)
     )
       return UNAVAILABLE;
     const { title } = reminder;
     if (
       !(await confirm({
         title: t("Complete reminder?"),
-        detail: `${title}\n${accountLabel(info)}`,
+        detail: `${oneLine(title)}\n${accountLabel(info)}`,
         action: t("Complete"),
       }))
     )

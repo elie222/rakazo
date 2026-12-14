@@ -26,7 +26,7 @@ export function registerMacApps() {
         input,
         report,
       ),
-    confirm: async (sender, { title, detail, action }) => {
+    confirm: async (sender, { title, detail, action }, signal) => {
       const options: MessageBoxOptions = {
         type: "question",
         message: title,
@@ -36,6 +36,7 @@ export function registerMacApps() {
         defaultId: 1,
         cancelId: 1,
         noLink: true,
+        signal,
       };
       const win = BrowserWindow.fromWebContents(sender);
       if (!win || win.isDestroyed() || !win.isFocused()) return undefined;

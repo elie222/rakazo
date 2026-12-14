@@ -1,10 +1,10 @@
 import type { ConnectorTool } from "@rakazo/adapter-kit";
+import { locationSecrets } from "@rakazo/core";
 import { toolEffectIdempotencyKey } from "@rakazo/core/node/approval-effect-key";
 import type * as DbModule from "@rakazo/db";
 import type { PrismaClient } from "@rakazo/db";
 import { loadRunTurnState, retireIntroTurnCheckpoint } from "@rakazo/db";
 import { expect, it, vi } from "vitest";
-import { locationSecrets } from "../../personal-location/location-secrets.js";
 import { namedAgentTools } from "../../runtime/pi/tools/pi-runtime-tools.js";
 import { PausedTurnToolsUnavailableError } from "../lifecycle/run-lifecycle.js";
 import { resumingTurnCheckpointCalls } from "../turn/turn-checkpoint.js";

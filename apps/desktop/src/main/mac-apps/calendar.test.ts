@@ -170,4 +170,5 @@ it("shares no names when the person cancels discovery", async () => {
   expect(await run({ action: "list_calendars", input: { source: "device" } }, ctx)).toEqual({
     status: "cancelled",
   });
+  expect(ctx.helper).not.toHaveBeenCalled();
 });

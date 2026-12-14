@@ -32,7 +32,10 @@ export async function serveMacApps(
     current,
     pending: () => rpc.threads.nativeCalendarPending({ botId, deviceKey: key }, { signal }),
     prepare: async (request) => {
-      const prepared = await macApps.prepare(macAppRequest(request));
+      const prepared = await macApps.prepare({
+        ...macAppRequest(request),
+        remainingMs: request.remainingMs,
+      });
       if ("ticket" in prepared) return { perform: () => macApps.perform(prepared.ticket) };
       return prepared;
     },

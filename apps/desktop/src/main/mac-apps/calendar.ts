@@ -2,7 +2,7 @@ import type { CalendarRef } from "@rakazo/contracts";
 import { CalendarInfo, CalendarOperation, isReminderOperation } from "@rakazo/contracts";
 import { desktopLocale, t } from "../i18n.js";
 import type { MacAppHandler } from "./mac-apps.js";
-import { accountLabel, cut, helperFailure, ok, UNAVAILABLE } from "./mac-apps.js";
+import { accountLabel, cut, helperFailure, ok, oneLine, UNAVAILABLE } from "./mac-apps.js";
 
 type Draft = Extract<CalendarOperation, { action: "create_calendar_event" }>["input"]["event"];
 
@@ -52,6 +52,12 @@ export const calendarHandler: MacAppHandler = {
     const operation = parsed.data;
     if (isReminderOperation(operation)) return { status: "unsupported" };
 
+    if (operation.action === "list_calendars") {
+      const { source } = operation.input;
+      if (source !== "device") return UNAVAILABLE;
+      if (!(await confirm({ title: t("Share calendar names?"), detail: "", action: t("Allow") })))
+        return { status: "cancelled" };
+    }
     const access = await helper("access");
     if (!access.ok) return helperFailure(access);
     const listed = await helper("calendars");
@@ -60,17 +66,14 @@ export const calendarHandler: MacAppHandler = {
       const { name, accountName } = (entry ?? {}) as Record<string, unknown>;
       const info = CalendarInfo.safeParse({
         ...(entry as object),
-        name: cut(name),
-        accountName: cut(accountName),
+        name: cut(oneLine(name)),
+        accountName: cut(oneLine(accountName)),
       });
       return info.success ? [info.data] : [];
     });
 
     if (operation.action === "list_calendars") {
-      const { source, accountId } = operation.input;
-      if (source !== "device") return UNAVAILABLE;
-      if (!(await confirm({ title: t("Share calendar names?"), detail: "", action: t("Allow") })))
-        return { status: "cancelled" };
+      const { accountId } = operation.input;
       const entries = calendars.filter((info) => !accountId || info.accountId === accountId);
       return {
         perform: async () =>
@@ -80,7 +83,7 @@ export const calendarHandler: MacAppHandler = {
 
     const { calendar } = operation.input;
     const info = calendars.find((entry) => sameCalendar(entry, calendar));
-    if (calendar.source !== "device" || !info) return UNAVAILABLE;
+    if (calendar.source !== "device" || !info?.name) return UNAVAILABLE;
     const target = { accountId: calendar.accountId, calendarId: calendar.calendarId };
 
     if (operation.action === "list_calendar_events") {

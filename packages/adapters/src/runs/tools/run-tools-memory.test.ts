@@ -1,8 +1,8 @@
 import { MemoryRevisionConflictError } from "@rakazo/adapter-kit";
 import { HistoryReadInputSchema, HistorySearchInputSchema } from "@rakazo/contracts";
+import { locationSecrets } from "@rakazo/core";
 import { describe, expect, it, vi } from "vitest";
 import { MAX_RECALLED_MEMORY_CHARS } from "../../memory/recalled-memory.js";
-import { locationSecrets } from "../../personal-location/location-secrets.js";
 import { RememberInputSchema } from "../../tools/builtin-conversation.tool-definition.js";
 import { memoryTools, withoutBlankFields } from "./run-tools-memory.js";
 import { ARCHIVE_EDIT_REFUSAL, PRIVATE_BOT_MEMORY_REFUSAL } from "./run-tools-memory.prompt.js";

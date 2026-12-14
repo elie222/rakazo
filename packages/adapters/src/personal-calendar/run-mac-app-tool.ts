@@ -1,8 +1,8 @@
 import type { CalendarResponse } from "@rakazo/contracts";
 import { isCalendarOperation, LocationResults, NativeDeviceOperation } from "@rakazo/contracts";
+import { locationSecrets } from "@rakazo/core";
 import { uncertainEffectResult } from "../approvals/approval-effect.js";
 import { redactConnectorPayload } from "../integrations/connector-safety.js";
-import { locationSecrets } from "../personal-location/location-secrets.js";
 import type { RunContext } from "../runs/assembly/run-context.js";
 import { addRunSecrets } from "../runs/assembly/run-context.js";
 import type { ToolHandler } from "../runs/tools/run-tool-gate.js";

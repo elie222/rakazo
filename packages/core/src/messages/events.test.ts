@@ -16,6 +16,7 @@ import {
   humanizeToolName,
   isRunTerminalEvent,
   liveActivityLine,
+  locationSecrets,
   normalizeResponseStreamingPreference,
   noteLastToolStep,
   projectMessages,
@@ -38,8 +39,15 @@ import {
 } from "./events.js";
 
 describe("containsSecret", () => {
+  it("matches a numeric password literally without treating it as a shared location", () => {
+    const secrets = ["12.000"];
+    expect(containsSecret("width: 12", secrets)).toBe(false);
+    expect(containsSecret("password: 12.000", secrets)).toBe(true);
+    expect(createStreamingRedactor(secrets).push("An unrelated sentence")).not.toBe("");
+  });
+
   it("redacts equivalent angles at the precision of a shared fix", () => {
-    const secrets = ["45.123", "-73.456"];
+    const secrets = locationSecrets("45.123", "-73.456");
     expect(redactSecrets(`45° 7' 22.8"N 73°27.36′W`, secrets)).toBe("[redacted]N [redacted]W");
     expect(containsSecret({ query: "45° 7′ 30″N" }, secrets)).toBe(false);
   });
@@ -1110,10 +1118,10 @@ describe("createStreamingRedactor", () => {
   it.each(["45° 7′ 22.8″N", "45%C2%B007%2722.8%22N", "4.5123e1"])(
     "keeps transformed coordinates private across chunks: %s",
     (angle) => {
-      const redactor = createStreamingRedactor(["45.123"]);
+      const redactor = createStreamingRedactor(locationSecrets("45.123"));
       const text = `Near ${angle} today`;
       const live = Array.from(text, (chunk) => redactor.push(chunk)).join("");
-      expect(live + redactor.finish()).toBe(redactSecrets(text, ["45.123"]));
+      expect(live + redactor.finish()).toBe(redactSecrets(text, locationSecrets("45.123")));
       expect(live).not.toContain("45");
     },
   );

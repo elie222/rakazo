@@ -1,4 +1,4 @@
-import { BACKGROUND_HELPER_TRIGGER } from "@rakazo/core";
+import { BACKGROUND_HELPER_TRIGGER, locationSecrets } from "@rakazo/core";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   createApprovedEffectReplayQueue,
@@ -120,13 +120,15 @@ describe("dispatchTool audit outcomes", () => {
   it.each([
     ["web_search", { query: "weather at 45.500" }],
     ["web_search", { query: "weather at -73.5" }],
+    ["web_search", { query: "weather at 45.5N, 73.5W" }],
+    ["web_search", { query: "weather at W73.50" }],
     ["web_search", { query: "weather at 45°30′00″N 73°30′00″W" }],
     ["web_search", { query: "weather at 4.55e1" }],
     ["web_fetch", { url: "https://example.test/?lat=45.5" }],
     ["web_fetch", { url: "https://example.test/?q=45%C2%B030%2700%22N" }],
   ] as const)("keeps one-time coordinates out of %s before routing", async (name, args) => {
     const ctx = dispatchContext(false);
-    Object.assign(ctx.state, { locationSecrets: ["45.500", "-73.500", "73.500"] });
+    Object.assign(ctx.state, { locationSecrets: locationSecrets("45.500", "-73.500") });
     vi.mocked(gateToolCall).mockClear();
     expect(await applyTool(ctx as never, name, args, "call-1")).toMatchObject({
       error: expect.stringContaining("one-time location"),
@@ -138,7 +140,7 @@ describe("dispatchTool audit outcomes", () => {
   it("still sends a place-name search to the provider after location sharing", async () => {
     const search = vi.fn(async () => []);
     const ctx = { ...dispatchContext(false), providers: { web: { search } } };
-    Object.assign(ctx.state, { locationSecrets: ["45.500"] });
+    Object.assign(ctx.state, { locationSecrets: locationSecrets("45.500") });
     const query = "weather in Montreal";
     await applyTool(ctx as never, "web_search", { query }, "call-1");
     expect(search).toHaveBeenCalledWith(expect.objectContaining({ query }), ctx.context);

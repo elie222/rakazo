@@ -244,7 +244,7 @@ export interface RakazoDesktop {
      * request once, from this page only; anything else is the answer to report.
      */
     prepare: (
-      request: RakazoDesktopMacAppRequest,
+      request: RakazoDesktopMacAppRequest & { remainingMs: number },
     ) => Promise<{ ticket: string } | RakazoDesktopMacAppFailure>;
     perform: (ticket: string) => Promise<RakazoDesktopMacAppResponse>;
   };

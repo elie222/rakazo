@@ -1,7 +1,7 @@
 import type { AgentRunModel } from "@rakazo/adapter-kit";
 import { expectLinearTime } from "@rakazo/contracts/test-timing";
+import { locationSecrets } from "@rakazo/core";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { locationSecrets } from "../personal-location/location-secrets.js";
 import {
   autoReviewMinConfidence,
   autoReviewTimeoutMs,
