@@ -287,6 +287,8 @@ export const IT_MESSAGES: Record<string, string> = {
   Complete: "Completa",
   "Complete reminder?": "Completare il promemoria?",
   Create: "Crea",
+  "To: {addresses}": "A: {addresses}",
+  "Cc: {addresses}": "Cc: {addresses}",
   "Create email draft?": "Creare una bozza di email?",
   "Read calendar events?": "Leggere gli eventi del calendario?",
   Inbox: "Posta in arrivo",

@@ -268,6 +268,8 @@ export const ZH_CN_MESSAGES: Record<string, string> = {
   Inbox: "收件箱",
   Sent: "已发送",
   "Read email?": "阅读电子邮件？",
+  "To: {addresses}": "收件人：{addresses}",
+  "Cc: {addresses}": "抄送：{addresses}",
   "Create email draft?": "创建电子邮件草稿？",
   Create: "创建",
   "Share your location?": "共享你的位置？",

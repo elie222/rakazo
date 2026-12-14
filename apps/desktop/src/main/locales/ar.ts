@@ -274,6 +274,8 @@ export const AR_MESSAGES: Record<string, string> = {
   Complete: "إكمال",
   "Complete reminder?": "إكمال التذكير؟",
   Create: "إنشاء",
+  "To: {addresses}": "إلى: {addresses}",
+  "Cc: {addresses}": "نسخة: {addresses}",
   "Create email draft?": "إنشاء مسودة بريد إلكتروني؟",
   "Read calendar events?": "قراءة أحداث التقويم؟",
   Inbox: "الوارد",

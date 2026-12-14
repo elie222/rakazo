@@ -284,6 +284,8 @@ export const TR_MESSAGES: Record<string, string> = {
   Inbox: "Gelen Kutusu",
   Sent: "Gönderilenler",
   "Read email?": "E-posta okunsun mu?",
+  "To: {addresses}": "Kime: {addresses}",
+  "Cc: {addresses}": "Cc: {addresses}",
   "Create email draft?": "E-posta taslağı oluşturulsun mu?",
   Create: "Oluştur",
   "Share your location?": "Konumunuz paylaşılsın mı?",

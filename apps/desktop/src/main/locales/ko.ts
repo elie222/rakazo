@@ -284,6 +284,8 @@ export const KO_MESSAGES: Record<string, string> = {
   Inbox: "받은 편지함",
   Sent: "보낸 편지함",
   "Read email?": "이메일을 읽을까요?",
+  "To: {addresses}": "받는 사람: {addresses}",
+  "Cc: {addresses}": "참조: {addresses}",
   "Create email draft?": "이메일 초안을 만들까요?",
   Create: "만들기",
   "Share your location?": "위치를 공유하시겠습니까?",

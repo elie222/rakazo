@@ -271,6 +271,8 @@ export const ZH_TW_MESSAGES: Record<string, string> = {
   Inbox: "收件匣",
   Sent: "已寄出",
   "Read email?": "閱讀電子郵件？",
+  "To: {addresses}": "收件人：{addresses}",
+  "Cc: {addresses}": "副本：{addresses}",
   "Create email draft?": "建立電子郵件草稿？",
   Create: "建立",
   "Share your location?": "要分享你的位置嗎？",

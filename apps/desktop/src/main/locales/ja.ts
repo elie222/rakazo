@@ -291,6 +291,8 @@ export const JA_MESSAGES: Record<string, string> = {
   Inbox: "受信",
   Sent: "送信済み",
   "Read email?": "メールを読みますか？",
+  "To: {addresses}": "宛先：{addresses}",
+  "Cc: {addresses}": "Cc：{addresses}",
   "Create email draft?": "メールの下書きを作成しますか？",
   Create: "作成",
   "Share your location?": "現在地を共有しますか？",

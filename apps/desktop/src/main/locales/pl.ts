@@ -302,6 +302,8 @@ export const PL_MESSAGES: Record<string, string> = {
   Inbox: "Odebrane",
   Sent: "Wysłane",
   "Read email?": "Przeczytać e-mail?",
+  "To: {addresses}": "Do: {addresses}",
+  "Cc: {addresses}": "DW: {addresses}",
   "Create email draft?": "Utworzyć szkic e-maila?",
   Create: "Utwórz",
   "Share your location?": "Udostępnić Twoją lokalizację?",

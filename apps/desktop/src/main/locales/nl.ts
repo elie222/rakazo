@@ -291,6 +291,8 @@ export const NL_MESSAGES: Record<string, string> = {
   Inbox: "Postvak IN",
   Sent: "Verzonden",
   "Read email?": "E-mail lezen?",
+  "To: {addresses}": "Aan: {addresses}",
+  "Cc: {addresses}": "Cc: {addresses}",
   "Create email draft?": "E-mailconcept maken?",
   Create: "Maken",
   "Share your location?": "Je locatie delen?",

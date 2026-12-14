@@ -293,6 +293,8 @@ export const DE_MESSAGES: Record<string, string> = {
   Inbox: "Posteingang",
   Sent: "Gesendet",
   "Read email?": "E-Mail lesen?",
+  "To: {addresses}": "An: {addresses}",
+  "Cc: {addresses}": "Cc: {addresses}",
   "Create email draft?": "E-Mail-Entwurf erstellen?",
   Create: "Erstellen",
   "Share your location?": "Standort teilen?",

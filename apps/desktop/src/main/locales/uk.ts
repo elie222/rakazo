@@ -269,6 +269,8 @@ export const UK_MESSAGES: Record<string, string> = {
   Complete: "Завершити",
   "Complete reminder?": "Завершити нагадування?",
   Create: "Створити",
+  "To: {addresses}": "Кому: {addresses}",
+  "Cc: {addresses}": "Копія: {addresses}",
   "Create email draft?": "Створити чернетку листа?",
   "Read calendar events?": "Прочитати події календаря?",
   Inbox: "Вхідні",
