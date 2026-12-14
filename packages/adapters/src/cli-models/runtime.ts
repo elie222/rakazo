@@ -148,6 +148,17 @@ export function cliModelRuntime(
                       "Your personal CLI connection is unavailable.",
                     );
                 }
+                if (!resource) {
+                  // Stop or a new attempt can win before the local abort signal arrives.
+                  const lease = request.runLease;
+                  const [active] = lease
+                    ? await tx.$queryRaw<Array<{ id: string }>>`SELECT id FROM runs
+                        WHERE id = ${request.runId} AND status = 'running'
+                          AND "leaseOwner" = ${lease.owner} AND "leaseFence" = ${lease.fence}
+                        FOR SHARE`
+                    : [];
+                  if (!active) throw new ClientError("FORBIDDEN", "This run is no longer active.");
+                }
                 return open();
               }),
             ),

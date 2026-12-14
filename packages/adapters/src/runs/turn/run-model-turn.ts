@@ -187,6 +187,7 @@ function modelTurnRequest(
     verbatimMcpServers,
     threadId: thread.id,
     runId,
+    runLease: { owner: workerId, fence },
     usageOperationKind: run.trigger === BACKGROUND_HELPER_TRIGGER ? "subagent" : "answer",
     routineId: run.routineId,
     // Runtimes replay the original request because the new prompt only announces the connection.

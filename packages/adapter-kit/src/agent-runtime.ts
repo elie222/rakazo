@@ -173,6 +173,8 @@ export type AgentContextStrategy = "current" | "retrieval" | "snapshots" | "cach
 export const DEFAULT_CONTEXT_STRATEGY: AgentContextStrategy = "retrieval";
 
 export interface AgentRunRequest {
+  /** Identifies the live attempt for dispatch checks after runtime initialization. */
+  runLease?: { owner: string; fence: number };
   /** Server-authorized resource for model work performed outside a persisted chat run. */
   auxiliaryResource?:
     | { kind: "speechSummary"; requesterId: string; spaceId: string }

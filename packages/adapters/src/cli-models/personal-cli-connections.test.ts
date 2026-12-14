@@ -370,7 +370,7 @@ describe("cliModelRuntime", () => {
 
   it
     .skipIf(process.platform !== "linux")
-    .each(["revision", "summary", "turn", "ticket", "archive", "archived summary"])(
+    .each(["revision", "summary", "turn", "stop", "retry", "ticket", "archive", "archived sum"])(
     "checks personal plan authorization at launch and prompt dispatch for %s",
     async (kind) => {
       const root = await mkdtemp(join(tmpdir(), "summary-cli-"));
@@ -387,8 +387,18 @@ describe("cliModelRuntime", () => {
         let closed = false;
         const ticket = { findFirst: async () => ({ status: closed ? "done" : "todo" }) };
         let archived = false;
-        const lookup = async (query: TemplateStringsArray) => {
+        let status = "running";
+        let fence = 3;
+        const lookup = async (query: TemplateStringsArray, ...values: unknown[]) => {
           const sql = query.join("");
+          if (sql.includes("FROM runs")) {
+            expect(sql).toContain("FOR SHARE");
+            expect(sql).toContain("status = 'running'");
+            expect(sql).toContain('"leaseOwner" =');
+            expect(sql).toContain('"leaseFence" =');
+            expect(values).toEqual(["run-1", "worker", 3]);
+            if (status !== "running" || values[2] !== fence) return [];
+          }
           if (sql.includes("page_revision_requests")) {
             expect(currentDbContext()?.kind).toBe("system");
             expect(sql).toContain("FOR SHARE OF r");
@@ -429,7 +439,7 @@ describe("cliModelRuntime", () => {
         const request = sampleRequest(ANTIGRAVITY_CLI_PROVIDER_ID);
         request.model.connectionId = "connection";
         request.model.cliProfile = { ownerId: "member", profileId: "fixture", secretId: "sealed" };
-        if (kind === "summary" || kind === "archived summary") {
+        if (kind === "summary" || kind === "archived sum") {
           request.auxiliaryResource = {
             kind: "compaction",
             spaceId: "space",
@@ -440,6 +450,7 @@ describe("cliModelRuntime", () => {
         }
         if (kind === "revision")
           request.auxiliaryResource = { kind: "pageRevision", requestId: "revision" };
+        if (!request.auxiliaryResource) request.runLease = { owner: "worker", fence };
         const execute = async () => {
           for await (const event of runtime.run(request, {})) return event;
         };
@@ -458,7 +469,9 @@ describe("cliModelRuntime", () => {
             calls.push(method);
             if (method === "session/new") {
               if (kind === "ticket" || kind === "revision") closed = true;
-              else if (kind === "archive" || kind === "archived summary") archived = true;
+              else if (kind === "archive" || kind === "archived sum") archived = true;
+              else if (kind === "stop") status = "cancelled";
+              else if (kind === "retry") fence++;
               else member = false;
             }
             return {
