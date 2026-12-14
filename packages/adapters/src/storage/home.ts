@@ -166,26 +166,28 @@ export class LocalAgentHomeStore implements AgentHomeStore {
    */
   async removeStaleStaging(now = Date.now(), signal?: AbortSignal): Promise<number> {
     const stale = now - STALE_STAGING_MS;
-    const [staged, homes, temporary] = await Promise.all([
-      staleEntries(path.join(this.root, "staging"), isStagingName, stale),
+    const groups = [
+      staleEntries(path.join(this.root, "staging"), isStagingName, stale, signal),
       staleEntries(
         path.join(this.root, "homes"),
         (name) => name.startsWith(".") && name.includes(".staging-"),
         stale,
+        signal,
       ),
-      staleEntries(tmpdir(), isStagingName, Math.min(stale, performance.timeOrigin)),
-    ]);
-    const doomed = [...staged, ...homes, ...temporary];
+      staleEntries(tmpdir(), isStagingName, Math.min(stale, performance.timeOrigin), signal),
+    ];
     let removed = 0;
-    for (const entry of doomed) {
-      if (signal?.aborted) break;
-      if (
-        await bestEffort(
-          "remove stale home staging",
-          removeTree(entry).then(() => true),
+    for (const group of groups) {
+      for await (const entry of group) {
+        if (signal?.aborted) return removed;
+        if (
+          await bestEffort(
+            "remove stale home staging",
+            removeTree(entry).then(() => true),
+          )
         )
-      )
-        removed++;
+          removed++;
+      }
     }
     return removed;
   }
@@ -387,7 +389,7 @@ export class LocalAgentHomeStore implements AgentHomeStore {
     await this.withBotWrite(botId, async () => {
       await this.removeCopy(botId);
       const prefix = recoveryPrefix(botId);
-      for (const entry of await staleEntries(
+      for await (const entry of staleEntries(
         path.join(this.root, "homes"),
         (name) => name.startsWith(prefix),
         Infinity,
@@ -496,12 +498,13 @@ export class LocalAgentHomeStore implements AgentHomeStore {
 
   /** Bound the local lifetime of rejected imports and unpublished checkpoints. */
   async removeRejectedHomes(before: number, signal?: AbortSignal) {
-    const rejected = await staleEntries(
+    const rejected = staleEntries(
       path.join(this.root, "homes"),
       (name) => /^\.recovery-[a-f0-9]{64}-[a-zA-Z0-9]{6}$/.test(name),
       before,
+      signal,
     );
-    for (const entry of rejected) {
+    for await (const entry of rejected) {
       if (signal?.aborted) return;
       await bestEffort("remove expired rejected home", removeTree(entry));
     }
@@ -892,16 +895,22 @@ function isStagingName(name: string) {
   return name.startsWith(STAGING_PREFIX);
 }
 
-async function staleEntries(parent: string, matches: (name: string) => boolean, before: number) {
+// Check freshness after each preceding removal so a resumed writer can refresh its heartbeat.
+async function* staleEntries(
+  parent: string,
+  matches: (name: string) => boolean,
+  before: number,
+  signal?: AbortSignal,
+) {
+  if (signal?.aborted) return;
   const names = await readdir(parent).catch(() => [] as string[]);
-  const found = await Promise.all(
-    names.filter(matches).map(async (name) => {
-      const entry = path.join(parent, name);
-      const info = await lstat(entry).catch(() => undefined);
-      return info?.isDirectory() && info.mtimeMs < before ? entry : undefined;
-    }),
-  );
-  return found.filter((entry): entry is string => entry !== undefined);
+  for (const name of names) {
+    if (signal?.aborted) return;
+    if (!matches(name)) continue;
+    const entry = path.join(parent, name);
+    const info = await lstat(entry).catch(() => undefined);
+    if (info?.isDirectory() && info.mtimeMs < before) yield entry;
+  }
 }
 
 async function copyDir(

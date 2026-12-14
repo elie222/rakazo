@@ -1000,6 +1000,11 @@ describe("ObjectAgentHomeStore", () => {
     await expect(store.writeFile("bot-1", "file", "too large", context)).rejects.toEqual(
       new WorkspaceTooLargeError("bytes"),
     );
+    const uploads = vi.spyOn(storage, "put");
+    const later = Date.now() + 2 * 60 * 60_000;
+    expect(await store.evictIdleCaches(later)).toBe(0);
+    expect(await store.evictIdleCaches(later + 10 * 60_000)).toBe(0);
+    expect(uploads).toHaveBeenCalledTimes(1);
     expect(await store.readFile("bot-1", "file", context)).toBe("too large");
     await store.writeFile("bot-1", "file", "fits", context);
     expect(await (await otherHost()).readFile("bot-1", "file", context)).toBe("fits");

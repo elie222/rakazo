@@ -96,6 +96,9 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
   /** Exports in progress per home, which eviction waits out. */
   private lastTeamEntries?: ReturnType<typeof teamEntries>;
   private readonly readers = new Map<string, number>();
+  // A corrected edit gets a new revision immediately. Retry unchanged bytes daily
+  // in case the files were corrected outside the import path.
+  private readonly oversizedEdits = new Map<string, number>();
 
   constructor(
     root: string,
@@ -353,9 +356,16 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
       const original = marker;
       if (proposal.base === stored.revision) {
         // A failed import may be the only copy. Retry it against its original base.
+        if (this.oversizedEdits.has(proposal.revision)) return false;
         const saved = await this.withBotWrite(botId, async () => {
           if (!(await idle()) || (await this.localRevision(botId)) !== original) return;
-          return this.upload(botId, { recovery: stored, marker: original, signal });
+          return this.upload(botId, { recovery: stored, marker: original, signal }).catch(
+            (error: unknown) => {
+              if (!(error instanceof WorkspaceTooLargeError)) throw error;
+              this.oversizedEdits.set(proposal.revision, Date.now());
+              return undefined;
+            },
+          );
         });
         if (!saved) return false;
         marker = await this.localRevision(botId);
@@ -394,6 +404,9 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
     options: HomeCacheOptions & { space?: Pick<StatsFs, "bavail" | "blocks"> } = {},
   ): Promise<number> {
     const { space, signal } = options;
+    for (const [revision, rejectedAt] of this.oversizedEdits) {
+      if (now - rejectedAt >= 24 * 60 * 60_000) this.oversizedEdits.delete(revision);
+    }
     const homes = await this.localHomes();
     const disk =
       space ??
