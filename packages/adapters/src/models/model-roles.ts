@@ -46,7 +46,11 @@ import type { SavedDeploymentModel } from "./deployment-model.js";
 import { adminDeploymentModel, resolveDeploymentModel } from "./deployment-model.js";
 import { modelProviderDefinition } from "./model-provider-registry.js";
 import type { ConnectedModelResolution, ModelChoice, ModelCredential } from "./model-selection.js";
-import { findConnectedModelCredential, UnavailableModelForAuthError } from "./model-selection.js";
+import {
+  findConnectedModelCredential,
+  UnavailableModelForAuthError,
+  validateCompatibleModel,
+} from "./model-selection.js";
 
 export const ORGANIZATION_MODEL_CONNECTION_PREFIX = "organization:";
 
@@ -479,12 +483,13 @@ export async function assertInboundMainModel(
   if (routines.length) throw new ClientError("BAD_REQUEST", refusal);
 }
 
-/** Protect active event pins and inherited choices when the last connection goes away. */
+/** Protect active event pins and inherited choices against the connections remaining after removal. */
 export async function assertInboundDisconnect(
   tx: Prisma.TransactionClient,
   userId: string,
   provider: string,
   billingEnabled?: boolean,
+  remainingEndpoints?: Pick<SecretStore, "load">,
 ) {
   if (!ownerCliProfilesEnabled() || inboundModelRefusal(provider)) return;
   await runAsSystemInTransaction(
@@ -511,9 +516,36 @@ export async function assertInboundDisconnect(
         select: { spaceId: true, modelId: true, modelProvider: true },
       });
       // An explicit event pin cannot fall back to the member's main model.
-      const pins = choices.flatMap(({ modelProvider, modelId }) =>
-        modelProvider && modelId ? [modelId] : [],
-      );
+      const pins: string[] = [];
+      const resolution: ConnectedModelResolution = { reads: new Map() };
+      for (const { spaceId, modelProvider, modelId } of choices) {
+        if (!modelProvider || !modelId) continue;
+        if (remainingEndpoints) {
+          const actor = { spaceId, userId };
+          const credential = await findConnectedModelCredential(
+            tx,
+            remainingEndpoints,
+            actor,
+            provider,
+            modelId,
+            resolution,
+          );
+          if (
+            credential &&
+            !(await validateCompatibleModel(
+              tx,
+              remainingEndpoints,
+              actor,
+              provider,
+              modelId,
+              credential,
+              resolution,
+            ))
+          )
+            continue;
+        }
+        pins.push(modelId);
+      }
       if (pins.length) {
         const credits = await modelCreditBillingEnabled({ prisma: tx, billingEnabled });
         if (
@@ -526,6 +558,7 @@ export async function assertInboundDisconnect(
             "Change or pause active inbound routines using this provider before disconnecting.",
           );
       }
+      if (remainingEndpoints) return;
       for (const { spaceId, modelProvider } of choices) {
         if (modelProvider) continue;
         const refusal = await inboundRoutineModelRefusal(tx, { spaceId, userId });

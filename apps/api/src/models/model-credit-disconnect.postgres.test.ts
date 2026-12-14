@@ -95,9 +95,10 @@ suite("personal connection removal preserves credit models (PostgreSQL)", () => 
     await db.prisma.$disconnect();
     await db.pool.end();
   });
-  async function disconnect(kind: string) {
+  async function disconnect(kind: string, provider = "openai") {
     const deps = {
       prisma: db.prisma,
+      secrets: { load: async (value: string) => value },
       oauthLogins: { cancelProvider: vi.fn(async () => undefined) },
       env: {
         defaultProvider: "scripted",
@@ -123,7 +124,7 @@ suite("personal connection removal preserves credit models (PostgreSQL)", () => 
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
-          json: { provider: "openai", ...(kind === "named" ? { credentialId } : {}) },
+          json: { provider, ...(kind === "named" ? { credentialId } : {}) },
         }),
       }),
       { prefix: "/rpc", context: { actor } },
@@ -162,6 +163,67 @@ suite("personal connection removal preserves credit models (PostgreSQL)", () => 
         expect(await system.userModelCredential.count({ where: { id: credentialId } })).toBe(0);
       } finally {
         vi.unstubAllEnvs();
+      }
+    },
+  );
+
+  it.skipIf(process.platform !== "linux")(
+    "keeps the only compatible connection serving a pinned webhook model",
+    async () => {
+      vi.stubEnv("RAKAZO_CLI_PROFILE_ROOT", "/fixture");
+      const provider = "openai-compatible";
+      const endpoint = (...enabledModelIds: string[]) =>
+        JSON.stringify({
+          kind: "openai_compatible",
+          baseUrl: "https://example.test",
+          enabledModelIds,
+        });
+      const spaceId = spaceIds[1]!;
+      const bot = await system.bot.create({
+        data: { spaceId, userId, name: "Fixture", color: "blue" },
+      });
+      try {
+        await system.userModelCredential.update({
+          where: { id: credentialId },
+          data: { provider },
+        });
+        await system.secret.update({
+          where: { id: secretId },
+          data: { ciphertext: endpoint("first") },
+        });
+        const other = await system.secret.create({
+          data: { userId, kind: "model", ciphertext: endpoint("second") },
+        });
+        await system.userModelCredential.create({
+          data: { userId, provider, label: "Other", secretId: other.id },
+        });
+        for (const modelId of ["first", "second"]) {
+          await system.routine.create({
+            data: {
+              spaceId,
+              userId,
+              botId: bot.id,
+              name: modelId,
+              prompt: "fixture",
+              crons: [],
+              active: true,
+              webhookEnabled: true,
+              modelProvider: provider,
+              modelId,
+            },
+          });
+        }
+        expect((await disconnect("named", provider)).status).toBe(400);
+        expect(await system.userModelCredential.count({ where: { userId } })).toBe(2);
+        await system.secret.update({
+          where: { id: other.id },
+          data: { ciphertext: endpoint("first", "second") },
+        });
+        expect((await disconnect("named", provider)).status).toBe(200);
+        expect(await system.userModelCredential.count({ where: { userId } })).toBe(1);
+      } finally {
+        vi.unstubAllEnvs();
+        await system.routine.deleteMany({ where: { botId: bot.id } });
       }
     },
   );

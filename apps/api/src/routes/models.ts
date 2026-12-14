@@ -904,9 +904,10 @@ export function modelsRoutes(ctx: RouterContext) {
         const cleanup = await withTransactionRetry(() =>
           deps.prisma.$transaction(
             async (tx) => {
+              const { userId } = context.actor;
               const provider = modelCredentialProviderFilter(input.provider);
               const connections = await tx.userModelCredential.findMany({
-                where: { userId: context.actor.userId, provider },
+                where: { userId, provider },
               });
               // Older apps disconnect every connection of the provider.
               const existing = input.credentialId
@@ -915,12 +916,7 @@ export function modelsRoutes(ctx: RouterContext) {
               if (input.credentialId && existing.length === 0) return;
               const ids = existing.map((row) => row.id);
               const lastConnection = existing.length === connections.length;
-              const roleRows = disconnectedModelChoices(
-                context.actor.userId,
-                provider,
-                ids,
-                lastConnection,
-              );
+              const roleRows = disconnectedModelChoices(userId, provider, ids, lastConnection);
               // Its models leave every purpose in the account's models and every Space's,
               // like the connection itself; the tenant scope would otherwise limit the
               // Space deletes to the active Space.
@@ -933,13 +929,15 @@ export function modelsRoutes(ctx: RouterContext) {
                 },
               );
               if (existing.length === 0) return;
-              if (lastConnection)
-                await assertInboundDisconnect(
+              const checkPins = () =>
+                assertInboundDisconnect(
                   tx,
-                  context.actor.userId,
+                  userId,
                   input.provider,
                   deps.billing?.modelCreditsEnabled,
+                  lastConnection ? undefined : deps.secrets,
                 );
+              if (lastConnection) await checkPins();
               const { jobs, retained } = await prepareCliDisconnect(
                 deps,
                 tx,
@@ -949,10 +947,13 @@ export function modelsRoutes(ctx: RouterContext) {
               );
               await tx.userModelCredential.deleteMany({
                 where: {
-                  userId: context.actor.userId,
+                  userId,
                   id: { in: ids.filter((id) => !retained.has(id)) },
                 },
               });
+              // Resolve each pin against the remaining endpoints before the transaction commits.
+              if (!lastConnection && input.provider === OPENAI_COMPATIBLE_PROVIDER_ID)
+                await checkPins();
               for (const row of existing) {
                 await deleteUnreferencedCredentialSecret(tx, {
                   credentialKind: "model",

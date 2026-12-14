@@ -261,10 +261,15 @@ export class InMemoryJobQueue implements JobPublisher, JobQueueOrder, JobWorkerH
       payload: unpacked.payload,
       correlation: unpacked.correlation,
       deferral: jobDeferral,
-      // Failures are final. A held job hasn't used its attempt yet.
+      // Handlers normally get one attempt. A held job hasn't used it yet.
       run: () => dispatchJob(handlers, job.name, unpacked.payload, undefined, LAST_ATTEMPT),
     }).catch((error: unknown) => {
-      if (error instanceof RetryJobLaterError && error.held) {
+      // A deletion may still be committing. Bound retries if teardown was abandoned.
+      if (
+        error instanceof RetryJobLaterError &&
+        (error.held || (job.name === "cli.profile.cleanup" && job.attempts + 1 < job.maxAttempts))
+      ) {
+        if (!error.held) job.attempts++;
         // Keep its queue position, but never displace a newer job or restart a closing queue.
         if (!this.closing && !this.existingJob(job.replaceKey))
           this.schedule({ ...job, availableAt: new Date(Date.now() + error.delayMs) });

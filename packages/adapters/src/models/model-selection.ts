@@ -1227,6 +1227,26 @@ async function validateSelectedModelChoice(
     }
     return UNKNOWN_PROVIDER_MODEL;
   }
+  return validateCompatibleModel(
+    prisma,
+    secretStore,
+    actor,
+    provider,
+    modelId,
+    credential,
+    resolution,
+  );
+}
+
+export async function validateCompatibleModel(
+  prisma: Pick<PrismaClient, "userModelPreference" | "secret">,
+  secretStore: Pick<SecretStore, "load">,
+  actor: Pick<Actor, "userId" | "spaceId">,
+  provider: string,
+  modelId: string,
+  credential: NonNullable<ModelCredential>,
+  resolution: ConnectedModelResolution,
+) {
   const savedChoice = await prisma.userModelPreference.findFirst({
     where: {
       userId: actor.userId,
