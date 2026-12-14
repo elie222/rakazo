@@ -404,10 +404,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
   const modelCreditsEnabled = billing?.modelCreditsEnabled ?? false;
   await prisma.deploymentSettings.upsert({
     where: { id: "default" },
-    create: {
-      id: "default",
-      modelCreditsEnabled,
-    },
+    create: { id: "default", modelCreditsEnabled },
     update: { modelCreditsEnabled },
   });
   const connectors = createConnectorRuntime(
@@ -748,6 +745,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     modelConnectionCheck: env.agentRuntime === "pi" ? verifyModelServesAgents : undefined,
     artifacts,
     email,
+    botEmail,
     onEmailError,
     dataDir: env.dataDir,
     billing,
