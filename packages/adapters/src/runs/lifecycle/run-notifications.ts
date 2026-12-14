@@ -386,7 +386,7 @@ async function deliverChatNotice(
         {
           ...message,
           ...(sender ? { sender } : {}),
-          ...(groupId ? { groupId } : {}),
+          ...notificationChat(message.kind, groupId, input.externalConversationId),
           ...(badge === undefined ? {} : { badge }),
         },
         {
@@ -416,6 +416,18 @@ async function deliverChatNotice(
   if (failed && input.retryOnFailure) throw failed.error;
 }
 
+/** A team-chat page answers questions. Ordinary replies still open the bot. */
+export function notificationChat(
+  kind: NotificationMessage["kind"],
+  groupId: string | null,
+  externalConversationId?: string | null,
+) {
+  return {
+    ...(groupId ? { groupId } : {}),
+    ...(externalConversationId && kind === "help" ? { externalConversationId } : {}),
+  };
+}
+
 /** Open apps alert from the same message. Not awaited, so it never holds up the push. */
 export function publishChatAlert(
   events: Pick<ThreadEvents, "publishChatAlert"> | undefined,
@@ -433,9 +445,7 @@ export function publishChatAlert(
       spaceId: run.spaceId,
       botId: message.botId,
       threadId: message.threadId,
-      ...(groupId ? { groupId } : {}),
-      // Only a question goes to that page: it answers asks, and only the run's own person sees it.
-      ...(externalConversationId && message.kind === "help" ? { externalConversationId } : {}),
+      ...notificationChat(message.kind, groupId, externalConversationId),
     }))().catch((error) => getLogger().error("chat alert publish", error));
 }
 

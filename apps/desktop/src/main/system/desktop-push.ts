@@ -19,6 +19,7 @@ type DesktopPushChat = {
   threadId: string;
   spaceId?: string;
   groupId?: string;
+  externalConversationId?: string;
 };
 
 const text = (value: unknown) => (typeof value === "string" && value ? value : undefined);
@@ -36,7 +37,14 @@ export function chatFromLaunch(launchInfo: unknown): DesktopPushChat | null {
   if (!botId || !threadId) return null;
   const spaceId = text(data.spaceId);
   const groupId = text(data.groupId);
-  return { botId, threadId, ...(spaceId ? { spaceId } : {}), ...(groupId ? { groupId } : {}) };
+  const externalConversationId = text(data.externalConversationId);
+  return {
+    botId,
+    threadId,
+    ...(spaceId ? { spaceId } : {}),
+    ...(groupId ? { groupId } : {}),
+    ...(externalConversationId ? { externalConversationId } : {}),
+  };
 }
 
 /**

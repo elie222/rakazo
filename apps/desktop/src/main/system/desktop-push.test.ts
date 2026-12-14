@@ -23,6 +23,13 @@ describe("desktop push", () => {
         userInfo: { aps: {}, botId: "bot-1", threadId: "thread-1", spaceId: "space-1" },
       }),
     ).toEqual({ botId: "bot-1", threadId: "thread-1", spaceId: "space-1" });
+    const question = {
+      botId: "bot-1",
+      threadId: "thread-1",
+      spaceId: "space-1",
+      externalConversationId: "conversation-1",
+    };
+    expect(chatFromLaunch({ userInfo: question })).toEqual(question);
     expect(chatFromLaunch({})).toBeNull();
     expect(chatFromLaunch({ userInfo: { botId: "bot-1" } })).toBeNull();
     expect(chatFromLaunch(undefined)).toBeNull();

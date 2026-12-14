@@ -226,6 +226,7 @@ export interface RakazoDesktop {
       threadId: string;
       spaceId?: string;
       groupId?: string;
+      externalConversationId?: string;
     } | null>;
   };
   /** Absent on older desktop releases. */

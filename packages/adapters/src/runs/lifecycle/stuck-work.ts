@@ -23,7 +23,7 @@ import { getLogger } from "@rakazo/logging";
 import { ExpoPushProvider } from "../../notifications/expo-push.js";
 import { notificationIdentity } from "../../notifications/notification-identity.js";
 import { wakeRun } from "../wakeups/wake-run.js";
-import { publishChatAlert } from "./run-notifications.js";
+import { notificationChat, publishChatAlert } from "./run-notifications.js";
 
 type StuckCursor = { at: Date; id: string };
 
@@ -474,7 +474,7 @@ async function sendStuckNotice(
     const notice = {
       ...message,
       sender: await notificationIdentity({ id: run.botId, ...run.bot }),
-      ...(run.thread.groupId ? { groupId: run.thread.groupId } : {}),
+      ...notificationChat(message.kind, run.thread.groupId, run.thread.externalConversationId),
     };
     if (notifications instanceof ExpoPushProvider) {
       return await notifications.deliver(notice, context);

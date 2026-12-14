@@ -134,6 +134,12 @@ describe("notifyRun chat alerts", () => {
       | undefined;
     expect(sent).toBeDefined();
     expect(sent).not.toHaveProperty("messageId");
+    expect(sent).not.toHaveProperty("externalConversationId");
+    await notifyRun(teamChat.value, run, { ...message, kind: "help" });
+    expect(teamChat.send).toHaveBeenLastCalledWith(
+      expect.objectContaining({ externalConversationId: "ext-conv-1" }),
+      expect.anything(),
+    );
   });
 });
 

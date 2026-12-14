@@ -56,6 +56,7 @@ export class ApnsDesktopProvider implements DesktopPushProvider {
             ...(message.badge === undefined ? {} : { badge: message.badge }),
           },
           // Without the sender's picture: the dock icon already says which app it is.
+          externalConversationId: message.externalConversationId,
           ...expoPushData({ ...message, sender: undefined }, spaceId, randomUUID()),
         },
       },
