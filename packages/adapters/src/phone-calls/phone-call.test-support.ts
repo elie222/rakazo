@@ -119,8 +119,15 @@ export function phoneCallFixture() {
   }
 
   // Agent run tools run in the executor's system context.
-  const place = (calls: PhoneCallService, run: PlaceCallRun, effectKey: string = randomUUID()) =>
-    runAsSystem("agent run tool call", () => calls.place(run, PHONE_CALL_INPUT, effectKey, {}));
+  const place = (
+    calls: PhoneCallService,
+    run: PlaceCallRun,
+    effectKey: string = randomUUID(),
+    signal = new AbortController().signal,
+  ) =>
+    runAsSystem("agent run tool call", () =>
+      calls.place(run, PHONE_CALL_INPUT, effectKey, {}, signal),
+    );
 
   async function placed(calls: PhoneCallService, run: PlaceCallRun) {
     const result = await place(calls, run);

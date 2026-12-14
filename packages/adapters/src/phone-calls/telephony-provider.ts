@@ -24,7 +24,7 @@ export async function configuredPhoneCalls(
   }
   return new PhoneCallService({
     ...deps,
-    checkVoice: (owner) => checkPhoneVoice(deps.prisma, deps.secrets, owner),
+    checkVoice: (owner, signal) => checkPhoneVoice(deps.prisma, deps.secrets, owner, signal),
     telephony,
     providerId: id,
     publicOrigin,

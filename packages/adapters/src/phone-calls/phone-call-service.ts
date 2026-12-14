@@ -38,6 +38,7 @@ import {
   updatePhoneCallCard,
 } from "./phone-call-cards.js";
 import { readPhoneCallLines } from "./phone-call-readers.js";
+import { phoneVoiceFailure } from "./phone-call-voice.js";
 
 export const PHONE_CALL_ROUTES = {
   media: "/api/phone-calls/media",
@@ -75,7 +76,7 @@ export interface TelephonyLimits {
 }
 
 export interface PhoneCallServiceDeps {
-  checkVoice(owner: PhoneCallActor): Promise<void>;
+  checkVoice(owner: PhoneCallActor, signal: AbortSignal): Promise<void>;
   prisma: PrismaClient;
   events: Pick<ThreadEvents, "notify">;
   jobs: JobPublisher;
@@ -232,6 +233,7 @@ export class PhoneCallService {
     input: PlaceCallInput,
     effectKey: string,
     executor: Pick<ExecutorDeps, "runLease">,
+    signal: AbortSignal,
   ): Promise<{ ok: true; callId: string; status: PhoneCallStatus } | { error: string }> {
     if (!this.enabled(run.spaceId)) return { error: "Phone calls are not available here." };
     const callId = callIdFor(effectKey);
@@ -244,15 +246,16 @@ export class PhoneCallService {
       this.dailyLimitRefusal(this.deps.prisma, run.userId),
     );
     if (refused) return refused;
+    signal.throwIfAborted();
     try {
-      await this.deps.checkVoice({ userId: run.userId, spaceId: run.spaceId });
-    } catch {
-      return {
-        error:
-          "Could not start live voice. Check voice sharing, realtime access and credits before calling.",
-      };
+      await this.deps.checkVoice({ userId: run.userId, spaceId: run.spaceId }, signal);
+    } catch (error) {
+      signal.throwIfAborted();
+      return { error: phoneVoiceFailure(error) };
     }
-    const line = await this.lineFor(run);
+    signal.throwIfAborted();
+    const lease = runLeaseFor(executor, run.id);
+    const line = await this.lineFor(run, lease, signal);
     if ("error" in line) return line;
     const token = randomBytes(32).toString("base64url");
     const maxSeconds = this.deps.limits.maxCallMinutes * 60;
@@ -301,7 +304,7 @@ export class PhoneCallService {
               maxSeconds,
             },
           });
-          const lease = runLeaseFor(executor, run.id);
+          signal.throwIfAborted();
           const blocks: MessageBlock[] = [block];
           const message = await createThreadMessageInTransaction(tx, {
             threadId: run.threadId,
@@ -344,6 +347,7 @@ export class PhoneCallService {
     );
     let placed: { externalId: string };
     try {
+      signal.throwIfAborted();
       placed = await this.deps.telephony.placeCall(
         {
           from: line.number,
@@ -385,6 +389,8 @@ export class PhoneCallService {
   /** The user's line, bought on their first call. */
   private async lineFor(
     run: PlaceCallRun,
+    lease: ReturnType<typeof runLeaseFor>,
+    signal: AbortSignal,
   ): Promise<{ id: string; number: string } | { error: string }> {
     const where = { userId_provider: { userId: run.userId, provider: this.deps.providerId } };
     const existing = await runAsSystem("find a user's phone line", () =>
@@ -397,6 +403,24 @@ export class PhoneCallService {
     if (lines >= this.deps.limits.maxNumbers) {
       return { error: "This deployment has no phone numbers left to give out." };
     }
+    const active = await runAsSystem("verify the run still owns the number purchase", () =>
+      this.deps.prisma.run.findFirst({
+        where: {
+          id: run.id,
+          status: "running",
+          ...(lease
+            ? {
+                leaseOwner: lease.owner,
+                leaseFence: lease.fence,
+                leaseExpiresAt: { gt: new Date() },
+              }
+            : {}),
+        },
+        select: { id: true },
+      }),
+    );
+    if (!active) return { error: "The call is no longer active." };
+    signal.throwIfAborted();
     const bought = await this.deps.telephony
       .buyNumber({ voiceUrl: this.inboundUrl() }, AbortSignal.timeout(30_000))
       .catch((error: unknown) => {

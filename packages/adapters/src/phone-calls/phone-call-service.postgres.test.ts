@@ -1,4 +1,4 @@
-import { phoneCallRecoverJobKey } from "@rakazo/adapter-kit";
+import { phoneCallRecoverJobKey, VoiceAccountError } from "@rakazo/adapter-kit";
 import { ClientError } from "@rakazo/core";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { phoneCallFixture, postgresOnly } from "./phone-call.test-support.js";
@@ -23,15 +23,46 @@ postgres("phone calls (PostgreSQL)", () => {
     const run = await seed();
     const { calls, telephony } = service({
       checkVoice: async () => {
-        throw new Error("Access denied");
+        throw new VoiceAccountError("VOICE_KEY_REJECTED", "private details");
       },
     });
     const buy = vi.spyOn(telephony, "buyNumber");
     const dial = vi.spyOn(telephony, "placeCall");
-    await expect(place(calls, run)).resolves.toHaveProperty("error");
+    const refusal = await place(calls, run);
+    expect(refusal).toMatchObject({ error: expect.not.stringContaining("private details") });
     expect(buy).not.toHaveBeenCalled();
     expect(dial).not.toHaveBeenCalled();
   });
+
+  it.each(["signal", "database"])(
+    "stops a call cancelled during the voice check via %s",
+    async (source) => {
+      const run = await seed();
+      const controller = new AbortController();
+      let checkedSignal: AbortSignal | undefined;
+      const { calls, telephony } = service({
+        checkVoice: async (_owner, signal) => {
+          if (source === "signal") {
+            checkedSignal = signal;
+            controller.abort();
+          } else {
+            await fixture(() =>
+              db.prisma.run.update({ where: { id: run.id }, data: { status: "cancelled" } }),
+            );
+          }
+        },
+      });
+      const buy = vi.spyOn(telephony, "buyNumber");
+      const dial = vi.spyOn(telephony, "placeCall");
+      const result = place(calls, run, undefined, controller.signal);
+      if (source === "signal") {
+        await expect(result).rejects.toMatchObject({ name: "AbortError" });
+        expect(checkedSignal?.aborted).toBe(true);
+      } else await expect(result).resolves.toHaveProperty("error");
+      expect(buy).not.toHaveBeenCalled();
+      expect(dial).not.toHaveBeenCalled();
+    },
+  );
 
   it("places one call per approved request and buys the line on the first call only", async () => {
     const run = await seed();
