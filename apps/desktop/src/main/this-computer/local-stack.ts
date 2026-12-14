@@ -21,6 +21,12 @@ import {
   recordAppliedLanBind,
 } from "./phone-access.js";
 import { desktopServerEnv, hostConfigIdentity, STACK_HOST_CONFIG_FILE } from "./stack-config.js";
+import {
+  missingStackSecrets,
+  missingTemplateDefaults,
+  parseStackEnv,
+  renderStackEnv,
+} from "./stack-env.js";
 
 export const STACK_DIR_NAME = "stack";
 export const STACK_PROJECT_NAME = "rakazo-desktop";
@@ -115,68 +121,6 @@ export function resolveImageTag(input: {
   return "edge";
 }
 
-const GENERATED_SECRETS: Record<string, number> = {
-  POSTGRES_PASSWORD: 16,
-  POSTGRES_APP_PASSWORD: 16,
-  BETTER_AUTH_SECRET: 32,
-  ENCRYPTION_KEY: 32,
-  SCREEN_PROXY_SECRET: 32,
-  SANDBOX_SUPERVISOR_TOKEN: 32,
-};
-const LAUNCH_SUPPLIED = ["RAKAZO_IMAGE_TAG", "RAKAZO_COMPUTER_IMAGE_TAG"];
-
-/**
- * Port of install-images.sh `create_env`: fills the empty secret lines with random
- * hex and keeps everything else verbatim. Image tags are dropped because the app
- * supplies them per launch, so an update never leaves a stale pin behind.
- */
-export function renderStackEnv(template: string, randomHex: (bytes: number) => string): string {
-  const lines = template.split("\n");
-  const rendered: string[] = [];
-  for (const line of lines) {
-    const separator = line.indexOf("=");
-    const name = separator === -1 ? "" : line.slice(0, separator);
-    if (line === `${name}=` && Object.hasOwn(GENERATED_SECRETS, name)) {
-      rendered.push(`${name}=${randomHex(GENERATED_SECRETS[name]!)}`);
-      continue;
-    }
-    if (LAUNCH_SUPPLIED.includes(name)) continue;
-    rendered.push(line);
-  }
-  return rendered.join("\n");
-}
-
-// Secrets a later version added. A stack created before then gets them appended,
-// so an update keeps starting (Compose requires them) without touching other lines.
-const ADDED_SECRETS = ["POSTGRES_APP_PASSWORD"];
-
-/** The `.env` assignments as Compose reads them: the last assignment of a name wins. */
-export function parseStackEnv(env: string): Map<string, string> {
-  const values = new Map<string, string>();
-  // Consume quoted values across lines so their contents cannot become assignments.
-  const assignments = env
-    .replace(/^\uFEFF/, "")
-    .matchAll(
-      /^[\t ]*(?:export[\t ]+)?([^\s=:#]+)[\t ]*[:=]([\t ]*)(?:"((?:\\[\s\S]|[^"\\])*)"(?=[\t ]*(?:#.*)?\r?$)|'((?:\\[\s\S]|[^'\\])*)'(?=[\t ]*(?:#.*)?\r?$)|([^\r\n]*))/gm,
-    );
-  for (const [, name, gap = "", double, single, bare = ""] of assignments) {
-    // An unquoted ` #…` is a comment, but a `#` with no whitespace before it is part of the value.
-    const value = double ?? single ?? (gap + bare).replace(/\s+#.*$/, "").trim();
-    values.set(name!, value);
-  }
-  return values;
-}
-
-function missingStackSecrets(
-  values: ReadonlyMap<string, string>,
-  randomHex: (bytes: number) => string,
-): string {
-  // Compose uses the last assignment; empty quotes still fail its required-value check.
-  return ADDED_SECRETS.filter((name) => (values.get(name) ?? "") === "")
-    .map((name) => `${name}=${randomHex(GENERATED_SECRETS[name]!)}\n`)
-    .join("");
-}
-
 export class StartFailure extends Error {
   constructor(
     readonly userMessage: string,
@@ -199,8 +143,8 @@ async function readStackEnvFile(file: string) {
 }
 
 /**
- * Keeps an existing regular `.env` (appending only secrets added since it was
- * created), but replaces a final symlink instead of trusting its target.
+ * Keeps an existing regular `.env`, appending only secrets and template defaults added since it
+ * was created, but replaces a final symlink instead of trusting its target.
  */
 export async function ensureStackEnv(
   dir: string,
@@ -212,7 +156,8 @@ export async function ensureStackEnv(
   let contents: string;
   if (info && !info.isSymbolicLink()) {
     const { source: current, values } = await readStackEnvFile(destination);
-    const missing = missingStackSecrets(values, randomHex);
+    const missing =
+      missingStackSecrets(values, randomHex) + missingTemplateDefaults(values, template);
     if (!missing) return values;
     const separator = current === "" || current.endsWith("\n") ? "" : "\n";
     contents = current + separator + missing;

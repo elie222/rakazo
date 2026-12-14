@@ -22,10 +22,8 @@ import {
   ensureStackToken,
   initialStackState,
   LocalStackController,
-  parseStackEnv,
   readStackToken,
   reduceStackState,
-  renderStackEnv,
   resolveImageTag,
   STACK_COMPOSE_FILE,
   STACK_ENV_FILE,
@@ -39,6 +37,7 @@ import {
   stackResourceDir,
 } from "./local-stack.js";
 import { writePhoneAccessConfig } from "./phone-access.js";
+import { parseStackEnv, renderStackEnv } from "./stack-env.js";
 
 const COMPOSE_DIR = path.resolve(
   import.meta.dirname,
@@ -177,6 +176,27 @@ describe("ensureStackEnv", () => {
 
     await ensureStackEnv(dir, "POSTGRES_PASSWORD=\n", fakeHex);
     await expect(readFile(path.join(dir, STACK_ENV_FILE), "utf8")).resolves.toBe(updated);
+  });
+
+  it("appends template defaults an older .env lacks, keeping names it already assigns", async () => {
+    const file = path.join(dir, STACK_ENV_FILE);
+    const original = `POSTGRES_APP_PASSWORD=keep\nLOG_LEVEL=debug\nSIGNUPS_ENABLED=\n`;
+    await writeFile(file, original, "utf8");
+    const template = [
+      "POSTGRES_PASSWORD=",
+      "LOG_LEVEL=info",
+      "SIGNUPS_ENABLED=true",
+      "# PARALLEL_API_KEY=",
+      "RAKAZO_IMAGE_TAG=latest",
+      "WEB_PROVIDER=parallel,keyless-http\r",
+      "",
+    ].join("\n");
+    const updated = `${original}WEB_PROVIDER=parallel,keyless-http\n`;
+
+    await ensureStackEnv(dir, template, fakeHex);
+    await expect(readFile(file, "utf8")).resolves.toBe(updated);
+    await ensureStackEnv(dir, template, fakeHex);
+    await expect(readFile(file, "utf8")).resolves.toBe(updated);
   });
 
   it.each([
