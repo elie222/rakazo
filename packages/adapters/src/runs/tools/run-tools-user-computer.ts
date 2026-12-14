@@ -100,7 +100,7 @@ export async function userComputerGate(
   const where = {
     spaceId: run.spaceId,
     status: { in: ["approved", "executing", "completed", "uncertain"] },
-    createdAt: { gte: pairedSince },
+    createdAt: { gt: pairedSince },
     run: { userId: run.userId },
   };
   if (!USER_COMPUTER_SCREEN_TOOLS.has(name)) {

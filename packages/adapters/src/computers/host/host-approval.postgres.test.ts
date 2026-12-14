@@ -184,7 +184,7 @@ describe.skipIf(!databaseUrl)("host computer allow in this space", () => {
       throw new Error("host access did not record when it turned on");
     }
     const approvedAt = new Date(
-      Math.max(turnedOn.computerHostEnabledAt.getTime(), turnedOn.updatedAt.getTime()),
+      Math.max(turnedOn.computerHostEnabledAt.getTime(), turnedOn.updatedAt.getTime()) + 1,
     );
     await runAsSystem("record an allow in this space", () =>
       prisma.externalEffect.create({
@@ -297,7 +297,7 @@ describe.skipIf(!databaseUrl)("host computer allow in this space", () => {
       throw new Error("fresh grant did not record when it turned on");
     }
     const approvedAt = new Date(
-      Math.max(turnedOn.computerHostEnabledAt.getTime(), turnedOn.updatedAt.getTime()),
+      Math.max(turnedOn.computerHostEnabledAt.getTime(), turnedOn.updatedAt.getTime()) + 1,
     );
     await runAsSystem("record an allow after the fresh grant", () =>
       prisma.externalEffect.create({
@@ -330,7 +330,7 @@ describe.skipIf(!databaseUrl)("host computer allow in this space", () => {
     const paired = pairedComputer(olderThanGrant);
     expect(await gate(paired)).toBe("ask");
     const approvedAfter = new Date(
-      Math.max(turnedOn.computerHostEnabledAt.getTime(), turnedOn.updatedAt.getTime()),
+      Math.max(turnedOn.computerHostEnabledAt.getTime(), turnedOn.updatedAt.getTime()) + 1,
     );
     await runAsSystem("record an allow after the fresh grant", () =>
       prisma.externalEffect.create({
@@ -445,4 +445,44 @@ describe.skipIf(!databaseUrl)("host computer allow in this space", () => {
       );
     }
   }, 20_000);
+
+  it("host-approval-same-ms-as-cutoff-asks-again", async () => {
+    await pause();
+    await runAsSystem("locally authorized computer host choice", () =>
+      saveComputerHostChoice(prisma, { computerHost: "this-mac", newGrant: true }),
+    );
+    const turnedOn = await readHost();
+    if (turnedOn.computerHost !== "this-mac" || !turnedOn.computerHostEnabledAt) {
+      throw new Error("fresh grant did not record when it turned on");
+    }
+    const cutoff = turnedOn.computerHostEnabledAt;
+    await runAsSystem("record an allow in the grant millisecond", () =>
+      prisma.externalEffect.create({
+        data: {
+          spaceId: run.spaceId,
+          runId: run.id,
+          kind: "user_computer_observe",
+          idempotencyKey: randomUUID(),
+          status: "completed",
+          request: { app: "Notepad" },
+          createdAt: cutoff,
+        },
+      }),
+    );
+    expect(await gate()).toBe("ask");
+    await runAsSystem("record an allow one millisecond after the grant", () =>
+      prisma.externalEffect.create({
+        data: {
+          spaceId: run.spaceId,
+          runId: run.id,
+          kind: "user_computer_observe",
+          idempotencyKey: randomUUID(),
+          status: "completed",
+          request: { app: "Notepad" },
+          createdAt: new Date(cutoff.getTime() + 1),
+        },
+      }),
+    );
+    expect(await gate()).toBe("allow");
+  });
 });
