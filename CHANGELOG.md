@@ -25,7 +25,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Self-host upgrade notes
 
-- `PHONE_CALLS_ENABLED` now defaults to `true`, turning in-app voice calls on when a voice provider is configured. Set `PHONE_CALLS_ENABLED=false` to keep them off; see [docs/self-host.md](docs/self-host.md).
+- `PHONE_CALLS_ENABLED` now defaults to `true`, turning in-app voice calls on when a voice provider is configured. Set `PHONE_CALLS_ENABLED=false` on both the API and worker to keep them off; see [docs/self-host-models.md](docs/self-host-models.md#live-voice-chat-and-calls).
 
 ## [0.29.0] - 2026-12-14
 
