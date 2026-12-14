@@ -268,10 +268,14 @@ export class S3ObjectStorage implements ObjectStorage {
     }
   }
 
-  async *list(prefix: string): AsyncGenerator<{ key: string; lastModified: Date }> {
+  async *list(
+    prefix: string,
+    signal?: AbortSignal,
+  ): AsyncGenerator<{ key: string; lastModified: Date }> {
     const { sdk, client } = await this.connect();
     let ContinuationToken: string | undefined;
     do {
+      signal?.throwIfAborted();
       const page = await this.send(
         client.send(
           new sdk.ListObjectsV2Command({
@@ -279,6 +283,7 @@ export class S3ObjectStorage implements ObjectStorage {
             Prefix: this.key(prefix),
             ContinuationToken,
           }),
+          { abortSignal: signal },
         ),
       );
       for (const object of page.Contents ?? []) {
@@ -292,9 +297,10 @@ export class S3ObjectStorage implements ObjectStorage {
     } while (ContinuationToken);
   }
 
-  async delete(keys: readonly string[]): Promise<void> {
+  async delete(keys: readonly string[], signal?: AbortSignal): Promise<void> {
     const { sdk, client } = await this.connect();
     for (let start = 0; start < keys.length; start += DELETE_BATCH) {
+      signal?.throwIfAborted();
       const { Errors } = await this.send(
         client.send(
           new sdk.DeleteObjectsCommand({
@@ -306,6 +312,7 @@ export class S3ObjectStorage implements ObjectStorage {
                 .map((key) => ({ Key: this.key(key) })),
             },
           }),
+          { abortSignal: signal },
         ),
       );
       if (Errors?.length) {

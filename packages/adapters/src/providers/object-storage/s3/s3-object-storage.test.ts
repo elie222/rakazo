@@ -187,6 +187,19 @@ let run = 0;
 describe("S3ObjectStorage", () => {
   objectStorageConformance(async () => storage(`run-${++run}/`));
 
+  it("does not start another deletion batch after shutdown", async () => {
+    const stop = new AbortController();
+    fake.requests.length = 0;
+    fake.server.once("request", (_req, res) => res.once("finish", () => stop.abort()));
+    const keys = Array.from({ length: 1001 }, (_, index) => String(index));
+    await expect(storage("drain/").delete(keys, stop.signal)).rejects.toMatchObject({
+      name: "AbortError",
+    });
+    expect(
+      fake.requests.filter((request) => request.startsWith("POST bucket?delete")),
+    ).toHaveLength(1);
+  });
+
   it("keeps every object under the configured prefix", async () => {
     await storage("deployment-a/").put(
       "homes/x/1",

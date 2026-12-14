@@ -102,6 +102,26 @@ describe("createJobReconciler", () => {
     await stopping;
   });
 
+  it("bounds the wait for a stalled local cache move during shutdown", async () => {
+    const cache = deferred();
+    const { jobs } = publisher();
+    const reconciler = createJobReconciler({
+      prisma: fakePrisma(),
+      jobs,
+      reconcileHomeCache: () => cache.promise,
+    });
+    await reconciler.reconcileOnce();
+    vi.useFakeTimers();
+    try {
+      const stopped = reconciler.stop();
+      await vi.advanceTimersByTimeAsync(5000);
+      await stopped;
+    } finally {
+      cache.resolve();
+      vi.useRealTimers();
+    }
+  });
+
   it("waits for housekeeping a pass starts after stop was called", async () => {
     const { jobs } = publisher();
     const acquired = deferred();

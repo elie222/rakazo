@@ -459,13 +459,19 @@ export class LocalAgentHomeStore implements AgentHomeStore {
     );
   }
 
-  protected async writeRevision(botId: string, revision = newRevision()) {
+  protected async writeRevision(botId: string, revision = newRevision(), preserveUsage = false) {
     const directory = path.join(this.root, "home-revisions");
     await mkdir(directory, { recursive: true });
     const file = this.revisionFile(botId);
     const temporary = `${file}.${randomUUID()}.tmp`;
     try {
       await writeFile(temporary, revision, "utf8");
+      // Recovery changes bookkeeping, not the last time someone used the home.
+      // Carry the latest reader heartbeat onto the replacement before publishing it.
+      if (preserveUsage) {
+        const { atime, mtime } = await stat(file);
+        await utimes(temporary, atime, mtime);
+      }
       await rename(temporary, file);
     } finally {
       await rm(temporary, { force: true });

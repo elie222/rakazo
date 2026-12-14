@@ -1,7 +1,11 @@
 import { setImmediate } from "node:timers/promises";
 import type { JobPublisher, NotificationProvider } from "@rakazo/adapter-kit";
 import { routineWakeupJob, runContinueJob } from "@rakazo/adapter-kit";
-import { BACKGROUND_HELPER_TRIGGER, stuckWorkStatusMessages } from "@rakazo/core";
+import {
+  BACKGROUND_HELPER_TRIGGER,
+  settleWithTimeout,
+  stuckWorkStatusMessages,
+} from "@rakazo/core";
 import type { DatabaseOutage, Pool, PrismaClient, ThreadEvents } from "@rakazo/db";
 import { databaseOutage, reconcileComputerRuns, storedMessageBlocks } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
@@ -559,7 +563,13 @@ export function createJobReconciler(
       timer = undefined;
       await reconciling?.catch(() => undefined);
       // Read only after the pass settles: one waiting on leadership starts housekeeping late.
-      await Promise.all(housekeepingRunning.values());
+      // Local filesystem operations can outlive cancellation. Let the worker
+      // drain its jobs even when a cache move is stuck. Shared work still owns leadership.
+      await Promise.all(
+        Array.from(housekeepingRunning, ([task, pass]) =>
+          task === deps.reconcileHomeCache ? settleWithTimeout(pass, 5000) : pass,
+        ),
+      );
       await deps.leadership?.release();
     },
   };

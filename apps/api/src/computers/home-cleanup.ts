@@ -5,10 +5,10 @@ import {
   sweepHomeCache,
   unwrapObjectAgentHomeStore,
 } from "@rakazo/adapters";
+import { settleWithTimeout } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
 import { emailErrorLogger } from "../email/email.js";
 import { startPeriodicSweep } from "../http/periodic-sweep.js";
-import { settleWithTimeout } from "../messaging/team-chat-startup.js";
 import type { HomeRetentionDeps } from "./home-retention.js";
 import { homeRetentionSweep } from "./home-retention.js";
 

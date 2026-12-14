@@ -1137,8 +1137,8 @@ describe("ObjectAgentHomeStore", () => {
     expect(await readFile(path.join(store.pathFor("bot-1"), "file"), "utf8")).toBe("restored");
   });
 
-  it("retains the import when its retry rolls back before another checkpoint", async () => {
-    const { store, storage, records, otherHost } = await setup();
+  it("recovers and evicts an idle edit in the same sweep after a failed retry", async () => {
+    const { root, store, storage, records, otherHost } = await setup();
     const originalRevision = await store.commit(
       "bot-1",
       await staged({ file: "original" }),
@@ -1153,7 +1153,9 @@ describe("ObjectAgentHomeStore", () => {
     await expect(store.revise("bot-1")).rejects.toThrow("rolled back");
     const worker = await otherHost();
     await worker.commit("bot-1", await staged({ file: "checkpoint" }), context);
-    expect(await store.evictIdleCaches(Date.now() + 2 * 60 * 60_000)).toBe(1);
+    const old = new Date(0);
+    await utimes(path.join(root, "home-revisions", "bot-1.txt"), old, old);
+    expect(await store.evictIdleCaches()).toBe(1);
     await expect(stat(store.pathFor("bot-1"))).rejects.toMatchObject({ code: "ENOENT" });
     const recovered = (await worker.earlierVersions("bot-1")).find(
       (v) => v.revision !== originalRevision,

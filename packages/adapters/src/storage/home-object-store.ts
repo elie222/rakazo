@@ -167,7 +167,11 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
   private startReading(botId: string) {
     this.readers.set(botId, (this.readers.get(botId) ?? 0) + 1);
     const timer = setInterval(
-      () => void bestEffort("refresh active home read", this.touchRevision(botId)),
+      () =>
+        void bestEffort(
+          "refresh active home read",
+          this.records.withCacheLock(botId, () => this.touchRevision(botId)),
+        ),
       READER_HEARTBEAT_MS,
     );
     timer.unref();
@@ -535,7 +539,7 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
         await this.records.withCacheLock(botId, async () => {
           if (cacheProposal(await this.localRevision(botId))?.revision !== recovered.revision)
             throw new StaleHomeCacheError();
-          await super.writeRevision(botId, recovered.revision);
+          await super.writeRevision(botId, recovered.revision, true);
         });
         return { stored, local: undefined, fromStorage, recoveredMarker: recovered.revision };
       }
@@ -707,7 +711,7 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
               isCurrent: async (expected = expectedMarker) =>
                 (await this.localRevision(botId)) === expected,
               writeProposal: async () =>
-                options.edit ? proposal : super.writeRevision(botId, proposal),
+                options.edit ? proposal : super.writeRevision(botId, proposal, !!options.conflict),
               checkpoint: options.checkpoint,
             },
       )
@@ -834,7 +838,7 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
   async sweep(now = Date.now(), signal?: AbortSignal): Promise<number> {
     signal?.throwIfAborted();
     const found = new Map<string, Array<{ key: string; revision: string; lastModified: Date }>>();
-    for await (const object of this.storage.list(HOMES_PREFIX)) {
+    for await (const object of this.storage.list(HOMES_PREFIX, signal)) {
       signal?.throwIfAborted();
       const [storageId, revision, extra] = object.key.slice(HOMES_PREFIX.length).split("/");
       if (!storageId || !revision || extra !== undefined) continue;
@@ -859,7 +863,7 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
         .map((object) => object.key),
     );
     signal?.throwIfAborted();
-    await this.storage.delete(doomed);
+    await this.storage.delete(doomed, signal);
     return doomed.length;
   }
 
