@@ -19,6 +19,20 @@ postgres("phone calls (PostgreSQL)", () => {
       }),
     );
 
+  it("does not buy a number or dial when live voice refuses the approved call", async () => {
+    const run = await seed();
+    const { calls, telephony } = service({
+      checkVoice: async () => {
+        throw new Error("Access denied");
+      },
+    });
+    const buy = vi.spyOn(telephony, "buyNumber");
+    const dial = vi.spyOn(telephony, "placeCall");
+    await expect(place(calls, run)).resolves.toHaveProperty("error");
+    expect(buy).not.toHaveBeenCalled();
+    expect(dial).not.toHaveBeenCalled();
+  });
+
   it("places one call per approved request and buys the line on the first call only", async () => {
     const run = await seed();
     const { calls, telephony } = service();

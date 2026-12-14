@@ -221,6 +221,7 @@ export class OpenRouterVoiceProvider implements VoiceProvider {
 }
 
 export const openRouterVoice: VoiceProviderDefinition = {
+  checkRealtimeBeforeDial: true,
   transcriptionUsageUnit: (model) => (SECONDS_BILLED_STT.has(model) ? "seconds" : undefined),
   catalog: {
     name: "OpenRouter",

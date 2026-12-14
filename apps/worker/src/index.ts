@@ -224,7 +224,14 @@ async function main() {
     events,
     webOrigin: env.webOrigin,
   });
-  const phoneCalls = await configuredPhoneCalls({ prisma, events, jobs, realtime, notifications });
+  const phoneCalls = await configuredPhoneCalls({
+    prisma,
+    events,
+    jobs,
+    realtime,
+    notifications,
+    secrets,
+  });
   const { executor, jobHandlers, messagingDelivery, teamChat } = createRunRuntime(env, connectors, {
     analytics,
     phoneCalls,

@@ -4,7 +4,12 @@ import { createDb, createThreadEvents, runAsSystem, storedMessageBlocks } from "
 import { vi } from "vitest";
 import { TelephonyEmulator } from "../providers/telephony/emulator/telephony-emulator.js";
 import { phoneCallBlock, phoneCallCardNonce } from "./phone-call-cards.js";
-import type { PlaceCallInput, PlaceCallRun, TelephonyLimits } from "./phone-call-service.js";
+import type {
+  PhoneCallServiceDeps,
+  PlaceCallInput,
+  PlaceCallRun,
+  TelephonyLimits,
+} from "./phone-call-service.js";
 import { PhoneCallService } from "./phone-call-service.js";
 
 export const postgresOnly = Boolean(
@@ -92,11 +97,16 @@ export function phoneCallFixture() {
   }
 
   function service(
-    options: { limits?: Partial<TelephonyLimits>; realtime?: Pick<RealtimeFanout, "publish"> } = {},
+    options: {
+      checkVoice?: PhoneCallServiceDeps["checkVoice"];
+      limits?: Partial<TelephonyLimits>;
+      realtime?: Pick<RealtimeFanout, "publish">;
+    } = {},
   ) {
     const jobs = fakeJobs();
     const calls = new PhoneCallService({
       prisma: prismaOf(),
+      checkVoice: options.checkVoice ?? (async () => {}),
       events: createThreadEvents(prismaOf()),
       jobs,
       realtime: options.realtime,

@@ -75,6 +75,7 @@ export interface TelephonyLimits {
 }
 
 export interface PhoneCallServiceDeps {
+  checkVoice(owner: PhoneCallActor): Promise<void>;
   prisma: PrismaClient;
   events: Pick<ThreadEvents, "notify">;
   jobs: JobPublisher;
@@ -243,6 +244,14 @@ export class PhoneCallService {
       this.dailyLimitRefusal(this.deps.prisma, run.userId),
     );
     if (refused) return refused;
+    try {
+      await this.deps.checkVoice({ userId: run.userId, spaceId: run.spaceId });
+    } catch {
+      return {
+        error:
+          "Could not start live voice. Check voice sharing, realtime access and credits before calling.",
+      };
+    }
     const line = await this.lineFor(run);
     if ("error" in line) return line;
     const token = randomBytes(32).toString("base64url");
