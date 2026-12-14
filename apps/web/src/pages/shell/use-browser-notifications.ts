@@ -141,6 +141,7 @@ export function useBrowserNotifications(
   useEffect(() => {
     const show = (alert: ChatAlert) => {
       if (typeof Notification === "undefined" || Notification.permission !== "granted") return;
+      if (desktopBridge()?.pointAsk) return;
       // A team-chat conversation's thread is never the chat on screen.
       const isOpen =
         !alert.externalConversationId &&
@@ -216,7 +217,8 @@ export function useBrowserNotifications(
       : botsRef.current.find((bot) => bot.id === pending.botId);
   const deliverBrowserNotification = useCallback((pending: PendingBrowserNotification): boolean => {
     const currentBot = botsRef.current.find((bot) => bot.id === pending.botId);
-    if (!currentBot || typeof Notification === "undefined") return true;
+    if (!currentBot || typeof Notification === "undefined" || desktopBridge()?.pointAsk)
+      return true;
     // A reply queued while permission was pending can be snoozed before it is shown.
     if (snoozedOrdinaryReply(pending.event, chatFor(pending))) return true;
     const result = deliverNativeBrowserNotification(

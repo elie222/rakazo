@@ -12,6 +12,10 @@ const PRELOADS = {
   app: "preload/preload.cjs",
   appOrBackground: "preload/preload.cjs",
   appOrReplaced: "preload/preload.cjs",
+  appOrPoint: "preload/preload.cjs",
+  backgroundOrPoint: "preload/preload.cjs",
+  pointAsk: "preload/preload.cjs",
+  pointOverlay: "preload/point-overlay-preload.cjs",
   setup: "preload/setup-preload.cjs",
   pageApp: "preload/page-app-preload.cjs",
 } as const satisfies Record<IpcWindow, string>;
@@ -54,6 +58,7 @@ describe("desktop IPC channels", () => {
     "preload/preload.cjs",
     "preload/setup-preload.cjs",
     "preload/page-app-preload.cjs",
+    "preload/point-overlay-preload.cjs",
   ] as const)("exposes in %s exactly its window's channels", (file) => {
     const mapped = (sync: boolean) =>
       channels

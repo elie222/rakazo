@@ -12,7 +12,7 @@
   "main": "dist/launch.js",
   "scripts": {
     "dev": "pnpm build && electron .",
-    "build": "node scripts/build.mjs && node scripts/copy-static.mjs && node scripts/build-speech.mjs",
+    "build": "node scripts/build.mjs && node scripts/copy-static.mjs && node scripts/build-speech.mjs && node scripts/build-speech.mjs point",
     "pack": "pnpm --filter @rakazo/web build && pnpm build && electron-builder --mac --win --linux",
     "pack:dir": "pnpm --filter @rakazo/web build && pnpm build && electron-builder --dir",
     "check": "tsrs --noEmit -p tsconfig.json && tsrs --noEmit -p tsconfig.jsdom.json && tsrs --noEmit -p e2e/tsconfig.json && tsrs --noEmit -p scripts/tsconfig.json",
@@ -95,6 +95,10 @@
           "to": "speech/rakazo-speech"
         },
         {
+          "from": "build/point/rakazo-point",
+          "to": "point/rakazo-point"
+        },
+        {
           "from": "assets/es.lproj",
           "to": "es.lproj"
         },
@@ -139,6 +143,12 @@
     },
     "win": {
       "icon": "assets/icon.ico",
+      "extraResources": [
+        {
+          "from": "native/point/point-windows.ps1",
+          "to": "point/point-windows.ps1"
+        }
+      ],
       "target": [
         "nsis"
       ],
@@ -147,6 +157,12 @@
     "linux": {
       "executableName": "rakazo",
       "maintainer": "Rakazo <support@rakazo.com>",
+      "extraResources": [
+        {
+          "from": "native/point/point-linux.py",
+          "to": "point/point-linux.py"
+        }
+      ],
       "icon": "assets/icon.png",
       "target": [
         "AppImage"

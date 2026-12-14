@@ -519,10 +519,12 @@ export async function provisionComputer(
         (await deps.sandbox.provisionKind?.(existing.homeKey)) ?? deps.sandbox.describe().id,
       ).serverHomeMount === "always";
     if (hydrated) {
-      const keepLiveCache =
-        reconnecting && sandboxKindCapabilities(existing.kind).serverHomeMount === "always";
-      if (cache) await cache.hydrate(existing.homeKey, { keepLiveCache });
-      else if (remoteDisk) await remoteDisk.hydrate(existing.homeKey, context, { keepLiveCache });
+      const mount =
+        reconnecting && sandboxKindCapabilities(existing.kind).serverHomeMount === "always"
+          ? "reconnect"
+          : "fresh";
+      if (cache) await cache.hydrate(existing.homeKey, { mount });
+      else if (remoteDisk) await remoteDisk.hydrate(existing.homeKey, context, { mount });
     }
     await mkdir(homePath, { recursive: true });
     await onProgress?.("recreating");

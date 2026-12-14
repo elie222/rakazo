@@ -24,14 +24,14 @@ import {
 import { registerBrowserSignIns } from "./auth/browser-sign-ins.js";
 import { chooseLinuxKeyring, deviceTokenCipher } from "./auth/device-token-cipher.js";
 import { associatedPasskeyRpIds } from "./auth/passkeys.js";
-import { installSessionPermissions } from "./auth/session-permissions.js";
-import { appWindowTargets, desktop, permissionTarget } from "./desktop-state.js";
+import { appWindowTargets, desktop, permissionTarget, pointAskWindow } from "./desktop-state.js";
 import { deviceName, remoteComputerRoot } from "./devices/user-device.js";
 import { confirmBrowserEgress, registerUserDeviceIpc } from "./devices/user-device-ipc.js";
 import { createWindowDevices } from "./devices/window-devices.js";
 import { createLocaleHandler, errorDetail, startDesktopLocale, t, withDetail } from "./i18n.js";
 import { handleIpc } from "./ipc/ipc.js";
 import { registerPageApps } from "./page-apps/page-apps-ipc.js";
+import { registerTrayAndPointAsk } from "./point-ask/point-ask.js";
 import {
   DEFAULT_LOCAL_WEB_URL,
   desktopStackImageTag,
@@ -66,7 +66,7 @@ import {
   reportDesktopError,
 } from "./system/monitoring.js";
 import { createSystemSpeech } from "./system/system-speech.js";
-import { focusDesktopComposer, registerDesktopTrayQuickAsk } from "./system/tray-quick-ask.js";
+import { focusDesktopComposer } from "./system/tray-quick-ask.js";
 import {
   confirmRemoteComputerAccess,
   createComputerAccessHandler,
@@ -118,6 +118,7 @@ import type { ElectronAutoUpdater } from "./updates/auto-update.js";
 import { DesktopUpdateController } from "./updates/auto-update.js";
 import { installedBundleVersion } from "./updates/installed-version.js";
 import { verifyDownloadedLinuxUpdate } from "./updates/linux-update-signature.js";
+import { quitWithLastWindow } from "./windows/app-lifetime.js";
 import { applicationMenuInstaller, followUpdateState, installUpdate } from "./windows/app-menu.js";
 import type { OpenMode } from "./windows/app-opener.js";
 import { createAppOpener } from "./windows/app-opener.js";
@@ -144,8 +145,8 @@ import { registerDeepLinkHandlers, revealSecondInstanceWindow } from "./windows/
 import { openClosedPageServer } from "./windows/server-switch.js";
 import {
   commitServerWindow,
+  installPermissions,
   managedWindowOpen,
-  notificationTarget,
   openServerUrls,
   restoreServerWindow,
   selectServerWindow,
@@ -183,9 +184,7 @@ if (PERFORMANCE_USER_DATA) {
 app.once("will-finish-launching", () => markOnce("rk:main:will-finish-launching"));
 app.once("ready", () => markOnce("rk:main:ready"));
 // Includes fresh partitions and popup-created sessions, before they load remote content.
-app.on("session-created", (value) =>
-  installSessionPermissions(value, permissionTarget, notificationTarget),
-);
+app.on("session-created", installPermissions);
 const passkeyRpIds = associatedPasskeyRpIds({
   platform: process.platform,
   packaged: app.isPackaged,
@@ -401,6 +400,7 @@ async function openAppOnce(targetUrl: string, mode: OpenMode) {
       target.partition,
       desktop.currentSetup?.mode === "new",
     );
+    if (switching) pointAskWindow.current?.destroy();
     const created = createWindow(targetUrl, target.partition, {
       signup,
       waitForMount: switching,
@@ -597,7 +597,7 @@ if (!hasSingleInstanceLock) app.quit();
 app.whenReady().then(async () => {
   if (!hasSingleInstanceLock) return;
   if (app.isPackaged) app.setAsDefaultProtocolClient(DEEP_LINK_SCHEME);
-  installSessionPermissions(session.defaultSession, permissionTarget, notificationTarget);
+  installPermissions(session.defaultSession);
   const userDataDir = app.getPath("userData");
   startDesktopLocale(
     await readUiLocale(userDataDir),
@@ -870,7 +870,7 @@ app.whenReady().then(async () => {
     "desktop.locale.set",
     createLocaleHandler((locale) => writeUiLocale(userDataDir, locale), installApplicationMenu),
   );
-  const tray = registerDesktopTrayQuickAsk(reopenAppWindow);
+  const tray = registerTrayAndPointAsk(reopenAppWindow, screenPermissions);
   refreshTray = tray.refreshMenu;
   if (process.platform === "darwin") {
     // Installed builds ship the helper as an extra resource; `pnpm build` compiles it for development.
@@ -962,15 +962,9 @@ app.whenReady().then(async () => {
   } else {
     await openInitialServer(target.url);
   }
-  deepLinks?.finishStartup();
-  tray.startTray();
+  deepLinks?.finishStartup(tray.startTray());
 });
-app.on("window-all-closed", () => {
-  // A hidden session probe (defaultSessionHasOriginData) can be the only window
-  // during startup; its teardown must not quit the app.
-  if (desktop.liveProbeWindows > 0) return;
-  if (process.platform !== "darwin") app.quit();
-});
+quitWithLastWindow(app, () => BrowserWindow.getAllWindows(), desktop);
 app.on("quit", (_event, exitCode) => {
   if (exitCode === 0) desktop.desktopUpdater?.installOnQuit();
 });
