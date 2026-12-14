@@ -2,7 +2,15 @@ import type { CalendarRef } from "@rakazo/contracts";
 import { CalendarInfo, CalendarOperation, isReminderOperation } from "@rakazo/contracts";
 import { desktopLocale, t } from "../i18n.js";
 import type { MacAppHandler } from "./mac-apps.js";
-import { accountLabel, cut, helperFailure, ok, oneLine, UNAVAILABLE } from "./mac-apps.js";
+import {
+  accountLabel,
+  cut,
+  helperFailure,
+  ok,
+  oneLine,
+  previewField,
+  UNAVAILABLE,
+} from "./mac-apps.js";
 
 type Draft = Extract<CalendarOperation, { action: "create_calendar_event" }>["input"]["event"];
 
@@ -31,12 +39,12 @@ function eventPreview(event: Draft, calendar: CalendarInfo) {
       ? t("Repeats every {interval} day(s)", { interval: recurrence.interval })
       : t("Repeats every {interval} week(s)", { interval: recurrence.interval }));
   return [
-    event.title,
+    previewField(event.title),
     accountLabel(calendar),
     range,
     timing.allDay ? t("All day") : timing.timeZone,
-    event.location,
-    event.notes,
+    previewField(event.location),
+    previewField(event.notes),
     repeat,
     recurrence?.count && t("{count} occurrences", { count: recurrence.count }),
   ]

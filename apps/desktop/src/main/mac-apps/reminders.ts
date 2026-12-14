@@ -1,7 +1,15 @@
 import { CalendarOperation, CalendarResults, isReminderOperation } from "@rakazo/contracts";
 import { desktopLocale, t } from "../i18n.js";
 import type { MacAppHandler } from "./mac-apps.js";
-import { accountLabel, cut, helperFailure, ok, oneLine, UNAVAILABLE } from "./mac-apps.js";
+import {
+  accountLabel,
+  cut,
+  helperFailure,
+  ok,
+  oneLine,
+  previewField,
+  UNAVAILABLE,
+} from "./mac-apps.js";
 
 const ReminderListInfo = CalendarResults.list_reminders.shape.lists.element;
 const ReminderInfo = CalendarResults.list_reminders.shape.reminders.unwrap().element;
@@ -84,7 +92,13 @@ export const remindersHandler: MacAppHandler = {
           timeStyle: "long",
           timeZone: due.timeZone,
         }).format(new Date(due.at));
-      const detail = [title, accountLabel(info), when, due?.timeZone, notes]
+      const detail = [
+        previewField(title),
+        accountLabel(info),
+        when,
+        due?.timeZone,
+        previewField(notes),
+      ]
         .filter(Boolean)
         .join("\n");
       if (!(await confirm({ title: t("Add reminder?"), detail, action: t("Add") })))

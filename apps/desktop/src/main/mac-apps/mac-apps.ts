@@ -14,6 +14,15 @@ import type { MacHelperAnswer } from "./mac-helper.js";
 export const oneLine = (text: unknown) =>
   typeof text === "string" ? text.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+/gu, " ").trim() : "";
 
+/** A draft field cannot introduce a new approval row. Keep joiners for emoji and script shaping. */
+export function previewField(value?: string) {
+  return value?.replace(/\r\n|[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, (char) => {
+    if (char === "\u200c" || char === "\u200d") return char;
+    if (/[\r\n\p{Zl}\p{Zp}]/u.test(char)) return " ↵ ";
+    return `\\u{${char.codePointAt(0)!.toString(16)}}`;
+  });
+}
+
 type MacAppPrompt = { title: string; detail: string; action: string };
 
 /** What a handler may use. Both reach only the app and window the request came for. */

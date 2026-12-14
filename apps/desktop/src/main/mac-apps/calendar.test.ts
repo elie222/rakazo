@@ -74,6 +74,32 @@ describe("calendarHandler", () => {
     );
   });
 
+  it("keeps draft controls out of approval rows and saves the exact approved fields", async () => {
+    const ctx = context({ "create-event": { ok: true, data: "event-1" } });
+    const operation = create();
+    if (operation.action !== "create_calendar_event") throw new Error("expected event");
+    const fields = {
+      title: "Planning\r\nWork",
+      location: "Office\u202e123",
+      notes: "Bring\u2028slides 👩‍💻",
+    };
+    Object.assign(operation.input.event, fields);
+    await run(operation, ctx);
+    expect(ctx.confirm).toHaveBeenCalledWith(
+      expect.objectContaining({
+        detail: expect.stringMatching(
+          /^Planning ↵ Work\nHome\niCloud\n[^\n]+\nAmerica\/Toronto\nOffice\\u\{202e\}123\nBring ↵ slides 👩‍💻$/u,
+        ),
+      }),
+    );
+    expect(ctx.helper).toHaveBeenLastCalledWith(
+      "create-event",
+      expect.objectContaining({
+        draft: expect.objectContaining(fields),
+      }),
+    );
+  });
+
   it("distinguishes both hours when the clock moves back during an event", async () => {
     const ctx = context({}, false);
     const operation = create();
