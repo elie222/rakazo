@@ -11,5 +11,5 @@ export async function createAvatarDesignerDraft(
   const text = i18n.locale ? i18n._(avatarSetRequest) : avatarSetRequest.message;
   const bot = await create();
   const key = chatThreadKey(composerDraftKey({ botId: bot.id }), bot.threadId);
-  return { bot, unsavedText: write(key, text) === false ? text : undefined };
+  return { bot, draftSaved: write(key, text) };
 }

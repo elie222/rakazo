@@ -174,11 +174,13 @@ describe("useRosterSignals", () => {
     expect(organizations.refreshOrganizationReads).toHaveBeenCalledOnce();
   });
 
-  it("re-reads the vault and its provider logins on a vault signal", async () => {
-    const reads = ["vault/list", "credentialProviders/status", "credentialProviders/logins"];
+  it.each([
+    ["vault", ["vault/list", "credentialProviders/status", "credentialProviders/logins"]],
+    ["preferences", ["botAvatars/generation"]],
+  ] as const)("refreshes affected reads on a %s signal", async (kind, reads) => {
     for (const proc of reads) queryClient.setQueryData(["scope", proc, {}], []);
     await act(async () => root.render(<Stream />));
-    await act(async () => streams[0]!.change("vault"));
+    await act(async () => streams[0]!.change(kind));
     for (const proc of reads)
       expect(queryClient.getQueryState(["scope", proc, {}])?.isInvalidated, proc).toBe(true);
     queryClient.clear();

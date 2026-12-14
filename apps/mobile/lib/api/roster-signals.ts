@@ -71,6 +71,7 @@ async function follow(signal: AbortSignal) {
             void refreshRpcQueries("spaceSettings/overrides");
             void refreshRpcQueries("models/organizationConnections/available");
             void refreshRpcQueries("models/credentials");
+            void refreshRpcQueries("botAvatars/generation");
             void refreshRpcQueries("models/list");
           }
           if (kind === "integrations") {

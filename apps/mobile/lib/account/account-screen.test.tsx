@@ -33,9 +33,14 @@ import {
 } from "../auth/api-auth";
 import { replaceWithSignIn } from "../auth/auth-routing";
 import { endCallBeforeSessionEnd } from "../calls/call-session";
-import { composerDraftScope, readComposerDraft } from "../composer/composer-draft";
+import { failing, files } from "../composer/composer-disk.test-support";
+import {
+  composerDraftScope,
+  readComposerDraft,
+  writeComposerDraft,
+} from "../composer/composer-draft";
 import { setResponseStreamingPreference } from "../preferences/response-streaming";
-import { accountRpcQuery, queryClient } from "../query/query";
+import { accountRpcQuery, queryClient, rpcQuery } from "../query/query";
 import { registerSettingsSheet } from "../settings/settings-sheet";
 import type * as ThreadFeedback from "../thread/send/thread-feedback";
 import { hasUnsentSends } from "../thread/send/thread-feedback";
@@ -546,7 +551,17 @@ function botStyleButton(screen: HTMLElement, key = "organic") {
   )!;
 }
 
-it.each(["open", "blurred", "closed"])(
+it("removes Custom when generation becomes unavailable with General still open", async () => {
+  const { screen } = await renderAccount(General);
+  expect(botStyleButton(screen, "custom")).not.toBeNull();
+  await act(async () => {
+    queryClient.setQueryData(rpcQuery("botAvatars/generation").queryKey, { available: false });
+  });
+  expect(botStyleButton(screen, "custom")).toBeNull();
+  expect(botStyleButton(screen)).not.toBeNull();
+});
+
+it.each(["open", "blurred", "closed", "storage unavailable"])(
   "keeps the designer draft when General is %s",
   async (state) => {
     const { screen } = await renderAccount(General);
@@ -562,12 +577,22 @@ it.each(["open", "blurred", "closed"])(
         root = undefined;
       }
       if (state === "blurred") account.focused = false;
+      if (state === "storage unavailable") {
+        files.clear();
+        failing.create = true;
+      }
       const threadId = `thread-${state}`;
       await act(async () => created.resolve({ id: "designer", threadId }));
       await act(flush);
       const scope = composerDraftScope("user-1", "designer", undefined, threadId)!;
       expect(readComposerDraft(scope).text).toBe(avatarSetRequest.message);
-      if (state === "open") {
+      if (state === "storage unavailable") {
+        expect(Alert.alert).toHaveBeenCalled();
+        expect(readComposerDraft({ ...scope, userId: "other" }).text).toBe("");
+        writeComposerDraft(scope, "", []);
+        expect(readComposerDraft(scope).text).toBe("");
+      }
+      if (state === "open" || state === "storage unavailable") {
         expect(close).toHaveBeenCalledBefore(account.push);
         expect(account.push).toHaveBeenCalledWith({
           pathname: "/thread",
@@ -578,6 +603,7 @@ it.each(["open", "blurred", "closed"])(
         expect(account.push).not.toHaveBeenCalled();
       }
     } finally {
+      failing.create = false;
       account.focused = true;
       unregister();
     }

@@ -27,7 +27,7 @@ import {
   getCachedAppearancePreference,
   setAppearancePreference,
 } from "../../lib/appearance/appearance";
-import { writeComposerDraft } from "../../lib/composer/composer-draft";
+import { seedComposerDraft } from "../../lib/composer/composer-draft";
 import {
   setComposerEnterToSendPreference,
   useComposerHardwareEnterPreference,
@@ -91,12 +91,12 @@ export default function General() {
       const apiBase = currentApiBase();
       return createAvatarDesignerDraft(
         () => send("botAvatars/createDesigner", undefined),
-        (threadKey, text) => writeComposerDraft({ apiBase, userId, threadKey }, text, []),
+        (threadKey, text) => seedComposerDraft({ apiBase, userId, threadKey }, text),
       );
     },
-    onSaved: ({ bot, unsavedText }) => {
+    onSaved: ({ bot, draftSaved }) => {
       if (!navigation.isFocused()) return;
-      if (unsavedText) Alert.alert(t`Couldn't save the draft`, unsavedText);
+      if (!draftSaved) Alert.alert(t`This draft will be lost if you restart the app.`);
       openFromSettingsSheet(router, {
         pathname: "/thread",
         params: { botId: bot.id, threadId: bot.threadId },
