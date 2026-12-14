@@ -5629,7 +5629,7 @@ describe("user_computer_shell", () => {
       where: {
         spaceId: "space-1",
         status: { in: ["approved", "executing", "completed", "uncertain"] },
-        createdAt: { gte: new Date(0) },
+        createdAt: { gt: new Date(0) },
         run: { userId: "user-1" },
         kind: "user_computer_shell",
       },
