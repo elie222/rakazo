@@ -548,6 +548,8 @@ describe("normalizeRunError", () => {
       '400: {"code":"data_inspection_failed","param":null,"message":"Input text data may contain inappropriate content.","type":"data_inspection_failed"}',
       "Output data may contain inappropriate content.",
       "Provider stopped with: SAFETY",
+      "Provider stopped with: MODEL_ARMOR",
+      "Provider stopped with: LANGUAGE",
       "Provider stopped with: sensitive",
       "Provider stopped with: IMAGE_PROHIBITED_CONTENT",
       "Provider finish_reason: content_filter",

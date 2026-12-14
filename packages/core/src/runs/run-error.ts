@@ -253,7 +253,7 @@ const MODEL_REFUSAL =
   /^(?:The model refused to complete the request\b|(?:Codex error: )?This content was flagged for possible cybersecurity risk\b|Cyber safeguards flagged this message\b|This request triggered cyber-related safeguards\b|This request (?:triggered restrictions on [^\n.]{1,80} and )?was blocked (?:under|as it seems to violate) Anthropic's |(?:Input|Output)(?: text| image)? data may contain inappropriate content\b)/;
 
 const FILTERED_STOP_REASON =
-  /^(?:(?:Provider (?:finish_reason|stopped with)|Unhandled stop reason): (?:content_filter|sensitive)$|(?:(?:Provider (?:finish_reason|stopped with)|Unhandled stop reason): )?(?:SAFETY|BLOCKLIST|PROHIBITED_CONTENT|SPII|RECITATION|IMAGE_(?:SAFETY|PROHIBITED_CONTENT|RECITATION))$)/;
+  /^(?:(?:Provider (?:finish_reason|stopped with)|Unhandled stop reason): (?:content_filter|sensitive|MODEL_ARMOR|LANGUAGE)$|(?:(?:Provider (?:finish_reason|stopped with)|Unhandled stop reason): )?(?:SAFETY|BLOCKLIST|PROHIBITED_CONTENT|SPII|RECITATION|IMAGE_(?:SAFETY|PROHIBITED_CONTENT|RECITATION))$)/;
 
 const MODEL_OUTPUT_FAILURE =
   /^(?:Provider (?:finish_reason|stopped with): |Unhandled stop reason: |Provider returned an empty response\b|[Tt]ool call validation failed\b|Parsing failed\. The model generated output that could not be parsed\b|Upstream request failed: \[api_error\] Upstream response was not valid JSON\b|(?:[\w.]+Error: )?unexpected tokens remaining in message header:)/;
