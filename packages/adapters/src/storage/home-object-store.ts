@@ -216,21 +216,24 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
   private async removeFoldersOnce(botId: string, parent: string, names: readonly string[]) {
     const stored = (await this.records.load(botId))?.revision;
     const before = await this.localRevision(botId);
-    if (!(await super.removeFolders(botId, parent, names))) return false;
+    const pending = cacheProposal(before);
+    const unsavedEdit = pending?.edit && pending.base === stored;
+    const removed = await super.removeFolders(botId, parent, names);
+    // A failed save can leave the removal only in the edited local copy. Retry publication
+    // even when the folder is already gone here.
+    if (!removed && !unsavedEdit) return false;
     await this.revise(botId).catch(async (error) => {
       // Before publication, restore stored folders so a retry can remove them again.
       // After publication, keep the live copy: the UPDATE may have committed without a
       // reply. Hydration settles it before a retry inspects the folders. A home never
       // stored keeps its only copy.
-      const pending = cacheProposal(before);
-      const unsavedEdit = pending?.edit && pending.base === stored;
       if (stored && !unsavedEdit && (await this.localRevision(botId)) === before)
         await this.remove(botId);
       // The computer was deleted meanwhile, and its stored home with it.
       if (!(await this.records.cacheState(botId))) return;
       throw error;
     });
-    return true;
+    return removed;
   }
 
   /**

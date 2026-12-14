@@ -248,19 +248,25 @@ export class LocalAgentHomeStore implements AgentHomeStore {
   ) {
     await this.recoverInterruptedCommit(botId);
     const full = await containedWritePath(this.botDir(botId), filePath);
-    const handle = await open(
-      full,
-      constants.O_WRONLY | constants.O_CREAT | constants.O_NOFOLLOW,
-      0o666,
-    );
+    const flags = constants.O_WRONLY | constants.O_NOFOLLOW;
+    // Open existing files without truncating them. A new file must not appear at all
+    // until there is space for the edit marker.
+    let handle =
+      proposal === undefined
+        ? await open(full, flags | constants.O_CREAT | constants.O_TRUNC, 0o666)
+        : await open(full, flags).catch((error: unknown) => {
+            if (!isMissing(error)) throw error;
+            return undefined;
+          });
     try {
-      // Reject inaccessible paths before marking the edit, and reserve the marker
-      // before truncating existing bytes on a nearly full volume.
-      if (proposal !== undefined) await this.writeRevision(botId, proposal);
-      await handle.truncate(0);
+      if (proposal !== undefined) {
+        await this.writeRevision(botId, proposal);
+        if (handle) await handle.truncate(0);
+      }
+      handle ??= await open(full, flags | constants.O_CREAT | constants.O_EXCL, 0o666);
       await handle.writeFile(content, "utf8");
     } finally {
-      await handle.close();
+      await handle?.close();
     }
   }
 

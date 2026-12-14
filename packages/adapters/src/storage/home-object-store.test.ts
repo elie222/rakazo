@@ -959,6 +959,10 @@ describe("ObjectAgentHomeStore", () => {
     await expect(full.writeFile("bot-1", "file", "edited", context)).rejects.toMatchObject({
       code: "ENOSPC",
     });
+    await expect(full.writeFile("bot-1", "new", "edited", context)).rejects.toMatchObject({
+      code: "ENOSPC",
+    });
+    expect(await readdir(store.pathFor("bot-1"))).toEqual(["file"]);
     expect(await readFile(path.join(store.pathFor("bot-1"), "file"), "utf8")).toBe("original");
   });
 
@@ -1201,6 +1205,21 @@ describe("ObjectAgentHomeStore", () => {
     await expect(store.removeFolders("team-1", "bots", ["gone"])).rejects.toThrow(
       "The cached home is older than its stored revision",
     );
+  });
+
+  it("publishes a retried folder removal together with a pending edit", async () => {
+    const { store, storage, otherHost } = await setup(["team"]);
+    await store.commit(
+      "team",
+      await staged({ "bots/gone/file": "old", kept: "original" }),
+      context,
+    );
+    const offline = new Error("offline");
+    vi.spyOn(storage, "put").mockRejectedValueOnce(offline).mockRejectedValueOnce(offline);
+    await expect(store.writeFile("team", "kept", "edited", context)).rejects.toThrow("offline");
+    await expect(store.removeFolders("team", "bots", ["gone"])).rejects.toThrow("offline");
+    await store.removeFolders("team", "bots", ["gone"]);
+    expect(await exported(await otherHost(), "team")).toEqual({ kept: "edited" });
   });
 
   it("leaves the folders to a retry when the stored copy cannot be saved", async () => {
