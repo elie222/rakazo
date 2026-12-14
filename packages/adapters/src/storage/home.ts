@@ -123,9 +123,7 @@ export class LocalAgentHomeStore implements AgentHomeStore {
       await fill(staging);
       await publish(async (keepRejected) => {
         await removeTree(previous);
-        const backup = keepRejected
-          ? path.join(await mkdtemp(path.join(parent, recoveryPrefix(botId))), botId)
-          : previous;
+        const backup = keepRejected ? await rejectedHomePath(parent, botId) : previous;
         if (await pathExists(dest)) await rename(dest, backup);
         // Once an oversized edit is set aside, its marker must never describe
         // the incoming checkpoint, even if writing the new metadata fails.
@@ -408,9 +406,11 @@ export class LocalAgentHomeStore implements AgentHomeStore {
   }
 
   /** Rename under the cache lock. Remove the detached trees only after releasing it. */
-  protected async detachIdleCache(botId: string, signal?: AbortSignal) {
+  protected async detachIdleCache(botId: string, signal?: AbortSignal, keepRejected = false) {
     const home = this.botDir(botId);
-    const detached = path.join(path.dirname(home), `.staging-${randomUUID()}`);
+    const detached = keepRejected
+      ? await rejectedHomePath(path.dirname(home), botId)
+      : path.join(path.dirname(home), `.staging-${randomUUID()}`);
     const previous = `${detached}.previous`;
     // Move the backup first so recovery cannot resurrect it after the current copy goes.
     if (!(await pathExists(home)) || signal?.aborted) return;
@@ -419,7 +419,7 @@ export class LocalAgentHomeStore implements AgentHomeStore {
     await this.clearCacheMarkers(botId);
     return async () => {
       if (hadPrevious) await removeTree(previous);
-      await removeTree(detached);
+      if (!keepRejected) await removeTree(detached);
     };
   }
 
@@ -872,6 +872,10 @@ function keepFresh(directory: string) {
   }, STAGING_HEARTBEAT_MS);
   timer.unref();
   return () => clearInterval(timer);
+}
+
+async function rejectedHomePath(parent: string, botId: string) {
+  return path.join(await mkdtemp(path.join(parent, recoveryPrefix(botId))), botId);
 }
 
 function recoveryPrefix(botId: string) {

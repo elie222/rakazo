@@ -151,6 +151,17 @@ describePostgres("agent home storage records (PostgreSQL)", () => {
     }
   });
 
+  it("bounds contention when another process holds a home cache lock", async () => {
+    const records = new PrismaAgentHomeRecords(db.prisma, memoryRing(), db.pool);
+    const key = randomUUID();
+    await records.withCacheLock(key, async () => {
+      await expect(records.withCacheLock(key, async () => "unexpected")).rejects.toThrow(
+        "Home cache is busy",
+      );
+    });
+    expect(await records.withCacheLock(key, async () => "released")).toBe("released");
+  });
+
   it("holds off a boot claim and a reader until the cache has been detached", async () => {
     const homeKey = `cache-${randomUUID()}`;
     await system.computer.create({

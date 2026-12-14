@@ -189,7 +189,7 @@ function fakeComputers(
     },
     $executeRaw: async () => 1,
     $queryRaw: async (_query: TemplateStringsArray, _key: string, fence: number) =>
-      readLease?.(fence) ? [1] : [],
+      fence === undefined ? [{ acquired: true }] : readLease?.(fence) ? [1] : [],
     $transaction: async <T>(work: (tx: unknown) => Promise<T>) => work(client),
   };
   return client as unknown as Pick<
@@ -1081,15 +1081,29 @@ describe("ObjectAgentHomeStore", () => {
       HomeSaveConflictError,
     );
     const restarted = new ObjectAgentHomeStore(root, storage, records);
-    expect(await restarted.evictIdleCaches(Date.now() + 2 * 60 * 60_000)).toBe(0);
     vi.spyOn(storage, "put").mockRejectedValueOnce(new Error("offline"));
-    await expect(restarted.hydrate("bot-1")).rejects.toThrow("offline");
+    expect(await restarted.evictIdleCaches(Date.now() + 2 * 60 * 60_000)).toBe(0);
     expect(await readFile(path.join(store.pathFor("bot-1"), "file"), "utf8")).toBe("edited");
     expect(await restarted.readFile("bot-1", "file", context)).toBe("checkpoint");
     expect(await worker.readFile("bot-1", "file", context)).toBe("checkpoint");
     const recovered = (await worker.earlierVersions("bot-1")).find((v) => v.revision !== base);
     await worker.restoreVersion("bot-1", recovered!.revision);
     expect(await worker.readFile("bot-1", "file", context)).toBe("edited");
+  });
+
+  it("opens the checkpoint when the recovery commit reply is lost", async () => {
+    const { store, records, storage, otherHost } = await setup();
+    vi.spyOn(storage, "put").mockRejectedValueOnce(new Error("offline"));
+    await expect(store.writeFile("bot-1", "file", "edit", context)).rejects.toThrow("offline");
+    const worker = await otherHost();
+    await worker.commit("bot-1", await staged({ file: "checkpoint" }), context);
+    const advance = records.advance.bind(records);
+    vi.spyOn(records, "advance").mockImplementationOnce(async (...args) => {
+      await advance(...args);
+      throw new Error("connection terminated");
+    });
+    expect(await store.readFile("bot-1", "file", context)).toBe("checkpoint");
+    expect(await worker.earlierVersions("bot-1")).toHaveLength(1);
   });
 
   it("keeps only one recovery version when another reader opens the same edit before confirmation", async () => {
@@ -1125,7 +1139,11 @@ describe("ObjectAgentHomeStore", () => {
 
   it("retains the import when its retry rolls back before another checkpoint", async () => {
     const { store, storage, records, otherHost } = await setup();
-    await store.commit("bot-1", await staged({ file: "original" }), context);
+    const originalRevision = await store.commit(
+      "bot-1",
+      await staged({ file: "original" }),
+      context,
+    );
     vi.spyOn(storage, "put").mockRejectedValueOnce(new Error("offline"));
     await expect(store.writeFile("bot-1", "file", "edited", context)).rejects.toThrow("offline");
     vi.spyOn(records, "advance").mockImplementationOnce(async (...args) => {
@@ -1135,8 +1153,13 @@ describe("ObjectAgentHomeStore", () => {
     await expect(store.revise("bot-1")).rejects.toThrow("rolled back");
     const worker = await otherHost();
     await worker.commit("bot-1", await staged({ file: "checkpoint" }), context);
-    expect(await store.evictIdleCaches(Date.now() + 2 * 60 * 60_000)).toBe(0);
-    expect(await readFile(path.join(store.pathFor("bot-1"), "file"), "utf8")).toBe("edited");
+    expect(await store.evictIdleCaches(Date.now() + 2 * 60 * 60_000)).toBe(1);
+    await expect(stat(store.pathFor("bot-1"))).rejects.toMatchObject({ code: "ENOENT" });
+    const recovered = (await worker.earlierVersions("bot-1")).find(
+      (v) => v.revision !== originalRevision,
+    );
+    await worker.restoreVersion("bot-1", recovered!.revision);
+    expect(await worker.readFile("bot-1", "file", context)).toBe("edited");
   });
 
   it("rehydrates before installing an import if another host detached its cache", async () => {
@@ -1166,29 +1189,36 @@ describe("ObjectAgentHomeStore", () => {
     expect(await exported(await otherHost(), "bot-1")).toEqual({ "dir/file": "original" });
   });
 
-  it("opens a newer checkpoint and temporarily retains an oversized conflicting import", async () => {
-    const { root, storage, records, otherHost } = await setup();
-    const store = new ObjectAgentHomeStore(root, storage, records, undefined, {
-      maxBytes: 8,
-      maxFiles: 10,
-    });
-    await expect(store.writeFile("bot-1", "file", "too large", context)).rejects.toThrow(
-      WorkspaceTooLargeError,
-    );
-    const worker = await otherHost();
-    await worker.commit("bot-1", await staged({ file: "new" }), context);
-    expect(await exported(store, "bot-1")).toEqual({ file: "new" });
-    const homes = path.join(root, "homes");
-    const rejected = (await readdir(homes)).find((name) => name.startsWith(".recovery-"))!;
-    expect(await readFile(path.join(homes, rejected, "bot-1/file"), "utf8")).toBe("too large");
-    await store.writeFile("bot-1", "file", "fits", context);
-    expect(await worker.readFile("bot-1", "file", context)).toBe("fits");
-    const later = Date.now() + 20 * 60_000;
-    await store.evictIdleCaches(later, { space: { blocks: 100, bavail: 50 } });
-    expect(await readdir(homes)).toContain(rejected);
-    await store.evictIdleCaches(later, { space: { blocks: 100, bavail: 10 } });
-    expect(await readdir(homes)).not.toContain(rejected);
-  });
+  it.each(["read", "sweep"])(
+    "temporarily retains an oversized conflicting import on %s",
+    async (action) => {
+      const { root, storage, records, otherHost } = await setup();
+      const store = new ObjectAgentHomeStore(root, storage, records, undefined, {
+        maxBytes: 8,
+        maxFiles: 10,
+      });
+      await expect(store.writeFile("bot-1", "file", "too large", context)).rejects.toThrow(
+        WorkspaceTooLargeError,
+      );
+      const worker = await otherHost();
+      await worker.commit("bot-1", await staged({ file: "new" }), context);
+      if (action === "sweep") {
+        expect(await store.evictIdleCaches(Date.now() + 2 * 60 * 60_000)).toBe(1);
+        await expect(stat(store.pathFor("bot-1"))).rejects.toMatchObject({ code: "ENOENT" });
+      }
+      expect(await exported(store, "bot-1")).toEqual({ file: "new" });
+      const homes = path.join(root, "homes");
+      const rejected = (await readdir(homes)).find((name) => name.startsWith(".recovery-"))!;
+      expect(await readFile(path.join(homes, rejected, "bot-1/file"), "utf8")).toBe("too large");
+      await store.writeFile("bot-1", "file", "fits", context);
+      expect(await worker.readFile("bot-1", "file", context)).toBe("fits");
+      const later = Date.now() + 20 * 60_000;
+      await store.evictIdleCaches(later, { space: { blocks: 100, bavail: 50 } });
+      expect(await readdir(homes)).toContain(rejected);
+      await store.evictIdleCaches(later, { space: { blocks: 100, bavail: 10 } });
+      expect(await readdir(homes)).not.toContain(rejected);
+    },
+  );
 
   it("never archives a downloaded checkpoint as a rejected edit after metadata failure", async () => {
     const { root, storage, records, otherHost } = await setup();

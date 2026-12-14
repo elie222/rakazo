@@ -548,13 +548,14 @@ export async function writeImportedBot<PreparedKey>(
   );
   const workspaceFiles = selected(plan.workspaceFiles ?? [], input.selection.workspaceFiles ?? []);
   // A file cannot also be a parent directory. Reject the batch before creating the bot.
-  const targets = new Set(workspaceFiles.map((file) => file.path.trim()));
+  const targets = new Set(workspaceFiles.map((file) => file.path.trim().toLowerCase()));
   // Defense-in-depth: never import unsafe paths or credentials as workspace files.
   for (const file of workspaceFiles) {
     const safePath = isSafeWorkspaceImportPath(file.path);
     if (
       !safePath ||
       safePath
+        .toLowerCase()
         .split("/")
         .some((_, i, parts) => i > 0 && targets.has(parts.slice(0, i).join("/"))) ||
       isCredentialWorkspacePath(safePath) ||

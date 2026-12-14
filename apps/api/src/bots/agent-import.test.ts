@@ -587,7 +587,7 @@ describe("Grok Bot workspace files and group restoration", () => {
 
   it("rejects a file that is also a selected directory before creating the bot", async () => {
     const createBot = vi.fn();
-    const paths = ["docs/a.md", "docs"];
+    const paths = ["docs/a.md", "Docs"];
     const files = [
       {
         path: GROK_BOT_EXPORT_PATH,

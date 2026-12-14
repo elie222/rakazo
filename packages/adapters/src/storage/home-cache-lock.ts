@@ -1,5 +1,5 @@
 import type { SandboxProvider } from "@rakazo/adapter-kit";
-import { deadlineSignal } from "@rakazo/core";
+import { deadlineSignal, retry } from "@rakazo/core";
 import type { Pool, PoolClient, PrismaClient } from "@rakazo/db";
 import { Prisma, runAsSystem } from "@rakazo/db";
 import { sandboxKindCapabilities } from "../computers/sandbox/sandbox-kind-capabilities.js";
@@ -101,11 +101,30 @@ export async function homeCacheState(homeKey: string, db: Pick<PrismaClient, "co
   );
 }
 
-export function homeCacheLock(homeKey: string, mode: "wait" | "try") {
-  const key = Prisma.sql`hashtext('home-cache'), hashtext(${homeKey})`;
-  return mode === "wait"
-    ? Prisma.sql`SELECT pg_advisory_xact_lock(${key})`
-    : Prisma.sql`SELECT pg_try_advisory_xact_lock(${key}) AS acquired`;
+export function homeCacheLock(homeKey: string) {
+  return Prisma.sql`SELECT pg_try_advisory_xact_lock(hashtext('home-cache'), hashtext(${homeKey})) AS acquired`;
+}
+
+export class HomeCacheBusyError extends Error {
+  constructor() {
+    super("Home cache is busy");
+  }
+}
+
+// A stalled filesystem operation must not tie up a connection per waiter.
+// Retry outside the transaction, only when the lock was never acquired.
+export function retryCacheLock<T>(work: () => Promise<T>) {
+  return retry(work, {
+    attempts: 8,
+    delayMs: [20, 50, 100, 200, 400, 600, 800],
+    retryable: (error) => error instanceof HomeCacheBusyError,
+  });
+}
+
+async function tryCacheLock(client: PoolClient, homeKey: string) {
+  const lock = homeCacheLock(homeKey);
+  const result = await client.query<{ acquired: boolean }>(lock.text, lock.values);
+  return result.rows[0]?.acquired;
 }
 
 // pg needs the same fields as Prisma, with the timestamp interpreted as UTC.
@@ -145,20 +164,21 @@ export type CacheWork<T> = (
 ) => Promise<T>;
 
 export function withHomeCacheLock<T>(pool: Pool, homeKey: string, work: CacheWork<T>) {
-  return cacheTransaction(pool, async (client) => {
-    const lock = homeCacheLock(homeKey, "wait");
-    await client.query(lock.text, lock.values);
-    return work(
-      async () => cacheState((await client.query<CacheRow>(CACHE_STATE, [homeKey])).rows[0]),
-      async (storageId, revision) =>
-        (
-          await client.query(
-            'SELECT 1 FROM computer_home_versions WHERE "storageId" = $1 AND revision = $2',
-            [storageId, revision],
-          )
-        ).rowCount === 1,
-    );
-  });
+  return retryCacheLock(() =>
+    cacheTransaction(pool, async (client) => {
+      if (!(await tryCacheLock(client, homeKey))) throw new HomeCacheBusyError();
+      return work(
+        async () => cacheState((await client.query<CacheRow>(CACHE_STATE, [homeKey])).rows[0]),
+        async (storageId, revision) =>
+          (
+            await client.query(
+              'SELECT 1 FROM computer_home_versions WHERE "storageId" = $1 AND revision = $2',
+              [storageId, revision],
+            )
+          ).rowCount === 1,
+      );
+    }),
+  );
 }
 
 /** The row lock fences boot claims. Busy homes wait for a later sweep. */
@@ -168,9 +188,7 @@ export function withHomeEvictionLock<T>(
   work: (current: HomeCacheState | undefined) => Promise<T>,
 ) {
   return cacheTransaction(pool, async (client) => {
-    const lock = homeCacheLock(homeKey, "try");
-    const resultLock = await client.query<{ acquired: boolean }>(lock.text, lock.values);
-    if (!resultLock.rows[0]?.acquired) return;
+    if (!(await tryCacheLock(client, homeKey))) return;
     const locked = await client
       .query<CacheRow>(`${CACHE_STATE} FOR UPDATE NOWAIT`, [homeKey])
       .catch((error: unknown) => {

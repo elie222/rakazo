@@ -17,7 +17,13 @@ import {
   runAsSystem,
 } from "@rakazo/db";
 import type { CacheWork, HomeCacheState } from "./home-cache-lock.js";
-import { homeCacheLock, homeCacheState, withHomeCacheLock } from "./home-cache-lock.js";
+import {
+  HomeCacheBusyError,
+  homeCacheLock,
+  homeCacheState,
+  retryCacheLock,
+  withHomeCacheLock,
+} from "./home-cache-lock.js";
 import type { HomeVersions } from "./home-versions.js";
 import {
   loadHomeVersions,
@@ -76,6 +82,11 @@ export interface AgentHomeRecords {
   withCacheLock<T>(homeKey: string, work: CacheWork<T>): Promise<T>;
 }
 
+async function lockCache(tx: Pick<PrismaClient, "$queryRaw">, homeKey: string) {
+  const rows = await tx.$queryRaw<{ acquired: boolean }[]>(homeCacheLock(homeKey));
+  if (!rows[0]?.acquired) throw new HomeCacheBusyError();
+}
+
 /** Data keys live on the home's computer row, wrapped by the space's content key. */
 export class PrismaAgentHomeRecords implements AgentHomeRecords {
   constructor(
@@ -130,23 +141,25 @@ export class PrismaAgentHomeRecords implements AgentHomeRecords {
       async () => {
         const row = await this.row(homeKey);
         if (!row) return undefined;
-        const updated = await runAsSystem(reason, () =>
-          this.prisma.$transaction(async (tx) => {
-            if (lease) {
-              lease.signal.throwIfAborted();
-              await assertLeaseHeld(tx, lease);
-            }
-            if (isCurrent) {
-              await tx.$executeRaw(homeCacheLock(homeKey, "wait"));
-              if (!(await isCurrent())) return false;
-            }
-            const { count } = await tx.computer.updateMany({
-              where: { ...where, id: row.id, updatedAt: row.updatedAt },
-              data: { ...data, updatedAt: row.updatedAt },
-            });
-            if (count === 1) await alsoWrite?.(tx, row);
-            return count === 1;
-          }),
+        const updated = await retryCacheLock(() =>
+          runAsSystem(reason, () =>
+            this.prisma.$transaction(async (tx) => {
+              if (lease) {
+                lease.signal.throwIfAborted();
+                await assertLeaseHeld(tx, lease);
+              }
+              if (isCurrent) {
+                await lockCache(tx, homeKey);
+                if (!(await isCurrent())) return false;
+              }
+              const { count } = await tx.computer.updateMany({
+                where: { ...where, id: row.id, updatedAt: row.updatedAt },
+                data: { ...data, updatedAt: row.updatedAt },
+              });
+              if (count === 1) await alsoWrite?.(tx, row);
+              return count === 1;
+            }),
+          ),
         );
         if (updated) return row;
         const current = await this.row(homeKey);
@@ -261,20 +274,22 @@ export class PrismaAgentHomeRecords implements AgentHomeRecords {
 
   async withCacheLock<T>(homeKey: string, work: CacheWork<T>) {
     if (this.pool) return withHomeCacheLock(this.pool, homeKey, work);
-    return runAsSystem("coordinate home cache readers and eviction", () =>
-      this.prisma.$transaction(async (tx) => {
-        await tx.$executeRaw(homeCacheLock(homeKey, "wait"));
-        return work(
-          () => homeCacheState(homeKey, tx),
-          async (storageId, revision) =>
-            (
-              await tx.computerHomeVersion.findMany({
-                where: { storageId, revision },
-                select: { revision: true },
-              })
-            ).length > 0,
-        );
-      }),
+    return retryCacheLock(() =>
+      runAsSystem("coordinate home cache readers and eviction", () =>
+        this.prisma.$transaction(async (tx) => {
+          await lockCache(tx, homeKey);
+          return work(
+            () => homeCacheState(homeKey, tx),
+            async (storageId, revision) =>
+              (
+                await tx.computerHomeVersion.findMany({
+                  where: { storageId, revision },
+                  select: { revision: true },
+                })
+              ).length > 0,
+          );
+        }),
+      ),
     );
   }
 

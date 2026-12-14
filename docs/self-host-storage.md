@@ -188,7 +188,8 @@ cleans its local cache at startup and every ten minutes. The idle cutoff is an h
 minutes when less than 25% of the disk is free. Homes never saved to the bucket keep their only copy.
 
 If a remote checkpoint wins a race with an import, the server keeps the conflicting import in
-version history before opening the checkpoint. If the rejected import is too large to save,
+version history before opening the checkpoint or clearing the idle copy. If saving fails, cleanup
+leaves the edit in place for a later attempt. If the rejected import is too large to save,
 the server sets its local copy aside in `DATA_DIR/homes/.recovery-*/<home key>` instead.
 An operator can recover files there until the next cleanup after the same idle cutoff.
 Import staging lives beside the homes so that scratch storage can use a separate volume.
