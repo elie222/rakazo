@@ -9,6 +9,7 @@ import type {
   AgentRuntimeEvent,
   ConnectorTool,
 } from "@rakazo/adapter-kit";
+import { ModelOutputError } from "@rakazo/adapter-kit";
 import { ConnectionSetupError } from "@rakazo/contracts";
 import { normalizeRunError } from "@rakazo/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -631,7 +632,10 @@ describe("acpAgentRuntime", () => {
     const { error } = await collect(runtime, request({ prompt: "decline request" }));
 
     expect(error?.message).toContain("Fake agent");
-    expect(normalizeRunError(error!.message)).toMatchObject({ refused: true, recovery: "model" });
+    expect(error).toBeInstanceOf(ModelOutputError);
+    const failure = normalizeRunError(error!.message);
+    expect(failure).toMatchObject({ refused: true, recovery: "model" });
+    expect(failure.retryMayHelp).toBeUndefined();
   });
 
   it("reports the agent's error answer", async () => {

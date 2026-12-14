@@ -31,6 +31,7 @@ import {
   modelImageLimitError,
   normalizeRunError,
   parseModelFallbackFailure,
+  providerRejection,
   userRunError,
   VERBATIM_TOOL_RESULT_TOO_LARGE_ERROR,
 } from "./run-error.js";
@@ -622,6 +623,23 @@ describe("normalizeRunError", () => {
       });
       expect(result.retryMayHelp).toBeUndefined();
     });
+
+    it.each([
+      [{ code: "context_length_exceeded" }, "context"],
+      [{ param: "max_output_tokens" }, "output"],
+    ] as const)(
+      "keeps explicit limits ahead of gateway refusal wording for %j",
+      (limit, expected) => {
+        const upstream = {
+          error: { ...limit, message: "The model refused to complete the request" },
+        };
+        for (const raw of [upstream, JSON.stringify(upstream)]) {
+          const details = `400: ${JSON.stringify({ message: "Provider returned error", metadata: { raw } })}`;
+          expect(providerRejection(details).requestLimit).toBe(expected);
+          expect(normalizeRunError(details)).toMatchObject({ kind: "context", recovery: "model" });
+        }
+      },
+    );
 
     it("says a retry may help only when the answer was garbled or empty", () => {
       for (const garbled of [

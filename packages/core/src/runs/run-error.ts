@@ -745,15 +745,12 @@ function providerRequestLimit({
   refused,
   status,
   message,
-  payload,
-  record,
+  raw,
+  diagnostics,
 }: ReturnType<typeof readProviderError>): keyof typeof PROVIDER_LIMIT_SUMMARIES | undefined {
   if (status === 413) return "request";
   if (status !== undefined && status !== 400 && status !== 422) return undefined;
 
-  const raw = asRecord(payload.metadata ?? record.metadata).raw;
-  const upstream = asRecord(raw);
-  const diagnostics = [payload, upstream, asRecord(upstream.error)];
   if (diagnostics.some(({ param }) => isOutputLimitParam(param))) return "output";
 
   const codes = diagnostics
@@ -808,22 +805,30 @@ function readProviderError(trimmed: string) {
       .find((value) => Number.isInteger(value) && value >= 100 && value <= 599) ??
     // Bedrock names its modeled exception instead of reporting the HTTP status.
     (/^AccessDeniedException\b/.test(trimmed) ? 403 : undefined);
-  const refused = isRefusal(message, payload.code) || isRefusal(trimmed);
-  // Gateways can put the upstream error in metadata.raw and leave only a generic outer message.
+  // Gateways can send the same upstream diagnostic as an object or JSON text.
   const raw = asRecord(payload.metadata ?? record.metadata).raw;
+  const upstream = asRecord(typeof raw === "string" ? parseJson(raw) : raw);
+  const nested = asRecord(upstream.error);
+  const parsed = {
+    record,
+    payload,
+    message,
+    status,
+    raw,
+    diagnostics: [payload, upstream, nested],
+  };
+  const refused = isRefusal(message, payload.code) || isRefusal(trimmed);
   if (!refused && raw != null) {
-    const upstream = asRecord(typeof raw === "string" ? parseJson(raw) : raw);
-    const nested = asRecord(upstream.error);
     for (const diagnostic of [nested, upstream]) {
       const reason = typeof diagnostic.message === "string" ? diagnostic.message : "";
       if (isRefusal(reason, diagnostic.code)) {
-        return { record, payload, message: reason || message, status, refused: true };
+        return { ...parsed, message: reason || message, refused: true };
       }
     }
     if (typeof raw === "string" && isRefusal(raw))
-      return { record, payload, message: raw, status, refused: true };
+      return { ...parsed, message: raw, refused: true };
   }
-  return { record, payload, message, status, refused };
+  return { ...parsed, refused };
 }
 
 function isRefusal(message: string, code?: unknown) {
