@@ -15,7 +15,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { recheckSessionOnUnauthorized, rpc } from "../query/rpc.js";
 import { callAutoLanguage } from "./call-language-preference.js";
 import { pickUp } from "./call-pickup.js";
-import { endCall, getSnapshot, startCall, toggleMute } from "./call-session";
+import { endCall, getSnapshot, startCall, toggleMute, toggleTranscript } from "./call-session";
 import {
   dictation as composerDictation,
   callDictation as dictation,
@@ -139,6 +139,12 @@ describe("call session", () => {
       expect(getSnapshot()?.phase).toBe("listening");
       expect(getSnapshot()?.caption).toBeTruthy();
       expect(getSnapshot()?.caption).not.toContain("private details");
+      toggleTranscript();
+      const update = vi.mocked(dictation.subscribe).mock.calls.at(-1)![0];
+      update({ status: "listening", transcript: "" });
+      expect(getSnapshot()?.caption).toBeTruthy();
+      update({ status: "listening", transcript: "Hello" });
+      expect(getSnapshot()).toMatchObject({ transcriptOpen: true, caption: "", heard: "Hello" });
     } finally {
       vi.unstubAllGlobals();
     }

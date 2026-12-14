@@ -241,7 +241,7 @@ export function startCall(call: {
     heard: "",
     exchanges: [],
   };
-  const subscribeLegacyAudio = () => {
+  const subscribeLegacyAudio = (notice = "") => {
     unsubSpeech = speaker.subscribe((speech) => {
       if (!state || state.phase === "ringing" || liveMode) return;
       if (openingPending && speech.status === "idle") openingPending = false;
@@ -271,7 +271,9 @@ export function startCall(call: {
         return;
       }
       if (heard.status === "listening") {
-        set({ heard: pendingCallSecretAsk(thread) ? "" : heard.transcript });
+        const text = pendingCallSecretAsk(thread) ? "" : heard.transcript;
+        const caption = text && state.caption === notice ? "" : state.caption;
+        set({ heard: text, caption });
         watchInterim(heard.transcript);
       } else interim.clear();
       if (heard.error) {
@@ -291,7 +293,7 @@ export function startCall(call: {
       if (!active() || !state) return;
       liveMode = false;
       liveClient = null;
-      subscribeLegacyAudio();
+      subscribeLegacyAudio(caption);
       set({ phase: "listening", connectedAt: state.connectedAt ?? Date.now(), caption });
       void listen();
     };

@@ -25,6 +25,25 @@ test("a call answers each turn and sends the caller to the screen for an approva
   await captureScreenshot(page, testInfo, "call-approval-prompt");
 });
 
+test("a refused live call falls back to a working voice transcript", async ({ page }, testInfo) => {
+  await signup(page, `call-fallback-${Date.now()}@rakazo.test`, "password12", "Call Fallback");
+  await completeOnboarding(page);
+  await page.route("**/rpc/voice/status**", async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    await route.fulfill({ response, json: { ...body, json: { ...body.json, realtime: true } } });
+  });
+  await page.routeWebSocket("**/api/voice/live**", (socket) => {
+    socket.send(JSON.stringify({ type: "closed", accessRefused: true, error: "Forbidden" }));
+  });
+  const call = await startCall(page);
+  await expect(call.getByText(/turn-based audio/)).toBeVisible();
+  await captureScreenshot(page, testInfo, "call-realtime-fallback");
+  await call.getByRole("button", { name: "Transcript" }).click();
+  await say(page, "remember that I like tea");
+  await expect(call.getByText("remember that I like tea", { exact: true })).toBeVisible();
+});
+
 /** Connects the scripted voice and calls the bot, with the caller's words and playback in the test's hands. */
 async function startCall(page: Page) {
   await rpc(page, "voice/connect", { provider: "scripted", apiKey: "fake-call-voice-key" });
