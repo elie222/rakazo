@@ -16,9 +16,9 @@ export const oneLine = (text: unknown) =>
 
 /** A field cannot introduce a new approval row. Keep joiners for emoji and script shaping. */
 export function previewField(value = "") {
-  return value.replace(/\r\n|[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, (char) => {
+  return value.replace(/\r\n|[\\↵\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, (char) => {
     if (char === "\u200c" || char === "\u200d") return char;
-    if (/[\r\n\p{Zl}\p{Zp}]/u.test(char)) return " ↵ ";
+    if (char === "\n" || char === "\r\n") return " ↵ ";
     return `\\u{${char.codePointAt(0)!.toString(16)}}`;
   });
 }

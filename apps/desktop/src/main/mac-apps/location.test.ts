@@ -26,7 +26,7 @@ describe("locationHandler", () => {
   });
 
   it("answers unavailable rather than share a fix from earlier", async () => {
-    const capturedAt = new Date(Date.now() - 60 * 60_000).toISOString();
+    const capturedAt = new Date(Date.now() - 60_000).toISOString();
     const ctx = context({
       access: { ok: true, data: true },
       current: { ok: true, data: { latitude: 45.5, longitude: -73.6, capturedAt } },

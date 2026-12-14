@@ -4,8 +4,8 @@ import type { MacAppHandler } from "./mac-apps.js";
 import { helperFailure, UNAVAILABLE } from "./mac-apps.js";
 
 /** Only a fix from now answers "where am I": an old one is somewhere the person has left. */
-const MAX_FIX_AGE_MS = 10 * 60_000;
-const MAX_CLOCK_SKEW_MS = 60_000;
+const MAX_FIX_AGE_MS = 30_000;
+const MAX_CLOCK_SKEW_MS = 1_000;
 const isFresh = ({ capturedAt }: LocationFix) => {
   const age = Date.now() - Date.parse(capturedAt);
   return age <= MAX_FIX_AGE_MS && age >= -MAX_CLOCK_SKEW_MS;

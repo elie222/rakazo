@@ -52,6 +52,12 @@ describe("containsSecret", () => {
     expect(containsSecret({ query: "45° 7′ 30″N" }, secrets)).toBe(false);
   });
 
+  it("protects localized digits without shifting the surrounding text", () => {
+    const secrets = locationSecrets("45.123", "-73.456");
+    expect(redactSecrets("📍 ٤٥٫١٢٣ 𝟟𝟛,𝟜𝟝𝟞W!", secrets)).toBe("📍 [redacted] [redacted]!");
+    expect(containsSecret({ query: "४५° ७′ २२.८″N" }, secrets)).toBe(true);
+  });
+
   it("redacts decimal commas without losing the second coordinate of a pair", () => {
     const secrets = locationSecrets("45.500", "-73.456");
     expect(redactSecrets("45,5N 73,456W", secrets)).toBe("[redacted] [redacted]");

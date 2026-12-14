@@ -66,7 +66,7 @@ enum MessagesApp {
           let people = try self.chat(chat)?["people"] as? [String], people == approved
         else { throw HelperError.target }
       }
-      let rows = try query(
+      return try query(
         """
         SELECT m.guid, m.text, m.attributedBody, m.is_from_me, m.date, m.service, h.id,
                c.guid, c.display_name, c.chat_identifier
@@ -80,11 +80,22 @@ enum MessagesApp {
             WHERE member.chat_id = c.ROWID AND member.handle_id = m.handle_id
           ))
         ORDER BY m.date DESC
-        LIMIT ?2
-        """, [chat, limit])
-      return rows.compactMap { row in
+        LIMIT 500
+        """, [chat], limit: limit
+      ) { row in
         guard let id = row[0] as? String, let chatId = row[7] as? String else { return nil }
-        let text = (row[1] as? String) ?? (row[2] as? Data).flatMap(attributedText) ?? ""
+        func readable(_ value: String?) -> String? {
+          guard let value,
+            !value.trimmingCharacters(
+              in: .whitespacesAndNewlines.union(CharacterSet(charactersIn: "\u{fffc}"))
+            ).isEmpty
+          else { return nil }
+          return value
+        }
+        guard
+          let text = readable(row[1] as? String)
+            ?? readable((row[2] as? Data).flatMap(attributedText))
+        else { return nil }
         let fromMe = (row[3] as? Int64 ?? 0) != 0
         var message: [String: Any] = [
           "id": id,
@@ -116,6 +127,12 @@ enum MessagesApp {
     }
 
     private func query(_ sql: String, _ values: [Any?]) throws -> [[Any?]] {
+      try query(sql, values, limit: .max) { $0 }
+    }
+
+    private func query<T>(_ sql: String, _ values: [Any?], limit: Int, decode: ([Any?]) -> T?)
+      throws -> [T]
+    {
       var statement: OpaquePointer?
       guard sqlite3_prepare_v2(handle, sql, -1, &statement, nil) == SQLITE_OK else {
         throw HelperError(code: "failed")
@@ -131,22 +148,22 @@ enum MessagesApp {
         default: sqlite3_bind_null(statement, position)
         }
       }
-      var rows: [[Any?]] = []
-      while true {
+      var rows: [T] = []
+      while rows.count < limit {
         let step = sqlite3_step(statement)
         if step == SQLITE_DONE { break }
         guard step == SQLITE_ROW else { throw HelperError(code: "failed") }
-        rows.append(
-          (0..<sqlite3_column_count(statement)).map { column -> Any? in
-            switch sqlite3_column_type(statement, column) {
-            case SQLITE_INTEGER: return sqlite3_column_int64(statement, column)
-            case SQLITE_TEXT: return String(cString: sqlite3_column_text(statement, column))
-            case SQLITE_BLOB:
-              guard let bytes = sqlite3_column_blob(statement, column) else { return nil }
-              return Data(bytes: bytes, count: Int(sqlite3_column_bytes(statement, column)))
-            default: return nil
-            }
-          })
+        let row = (0..<sqlite3_column_count(statement)).map { column -> Any? in
+          switch sqlite3_column_type(statement, column) {
+          case SQLITE_INTEGER: return sqlite3_column_int64(statement, column)
+          case SQLITE_TEXT: return String(cString: sqlite3_column_text(statement, column))
+          case SQLITE_BLOB:
+            guard let bytes = sqlite3_column_blob(statement, column) else { return nil }
+            return Data(bytes: bytes, count: Int(sqlite3_column_bytes(statement, column)))
+          default: return nil
+          }
+        }
+        if let decoded = decode(row) { rows.append(decoded) }
       }
       return rows
     }
@@ -226,7 +243,8 @@ enum MessagesApp {
       targetDescriptor: NSAppleEventDescriptor.currentProcess(),
       returnID: AEReturnID(kAutoGenerateReturnID),
       transactionID: AETransactionID(kAnyTransactionID))
-    event.setParam(NSAppleEventDescriptor(string: "send_text"), forKeyword: AEKeyword(keyASSubroutineName))
+    event.setParam(
+      NSAppleEventDescriptor(string: "send_text"), forKeyword: AEKeyword(keyASSubroutineName))
     event.setParam(arguments, forKeyword: keyDirectObject)
     var error: NSDictionary?
     script.executeAppleEvent(event, error: &error)

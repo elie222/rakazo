@@ -41,7 +41,9 @@ enum LocationApp {
 
     func locationManager(_: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
       // A negative accuracy marks a coordinate CoreLocation itself calls invalid.
-      if let valid = locations.last(where: { $0.horizontalAccuracy >= 0 }) { location = valid }
+      location = locations.last {
+        $0.horizontalAccuracy >= 0 && (-30...1).contains($0.timestamp.timeIntervalSinceNow)
+      }
     }
 
     func locationManager(_: CLLocationManager, didFailWithError error: Error) {
@@ -88,7 +90,7 @@ enum LocationApp {
   }
 
   static func currentLocation() throws -> CLLocation {
-    manager.requestLocation()
+    manager.startUpdatingLocation()
     spin(until: { delegate.location != nil || delegate.failed }, timeout: fixTimeout)
     manager.stopUpdatingLocation()
     if delegate.failed && !authorized() { throw HelperError.denied }

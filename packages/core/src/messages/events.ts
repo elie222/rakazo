@@ -719,6 +719,20 @@ function coordinateValues(values: string[]) {
   );
 }
 
+// Unicode decimal digits come in consecutive sets of ten, sometimes adjacent.
+// Convert only matched numbers so redaction offsets stay in the original text.
+function coordinateNumber(value: string) {
+  return Number(
+    value.replace(/[,\u066b]/g, ".").replace(/\p{Nd}/gu, (digit) => {
+      const point = digit.codePointAt(0)!;
+      if (point <= 57) return digit;
+      let start = point;
+      while (/\p{Nd}/u.test(String.fromCodePoint(start - 1))) start--;
+      return String((point - start) % 10);
+    }),
+  );
+}
+
 function protectedMatcher(values: string[], numeric = coordinateValues(values)): SecretMatcher {
   const literal = createSecretMatcher(values);
   if (!numeric.size) return literal;
@@ -726,27 +740,30 @@ function protectedMatcher(values: string[], numeric = coordinateValues(values)):
     const spans = literal.ranges(text);
     const count = spans.length;
     for (const match of text.matchAll(
-      /(?<![\w.-])(?:[NSEW])?([+-]?\d+(?:\.\d+)?(?:e[+-]?\d+)?)(?:[NSEW])?(?!\w)/gi,
+      /(?<![\w.-])(?:[NSEW])?([+-]?\p{Nd}+(?:[.\u066b]\p{Nd}+)?(?:e[+-]?\p{Nd}+)?)(?:[NSEW])?(?!\w)/giu,
     )) {
-      if (numeric.has(Number(match[1]))) spans.push([match.index, match.index + match[0].length]);
+      if (numeric.has(coordinateNumber(match[1]!)))
+        spans.push([match.index, match.index + match[0].length]);
     }
     // Keep comma decimals separate so the comma between two coordinates
     // cannot consume the next value in a dot-decimal pair.
     for (const match of text.matchAll(
-      /(?<![\w.-])(?:[NSEW])?([+-]?\d+,\d+(?:e[+-]?\d+)?)(?:[NSEW])?(?!\w)/gi,
+      /(?<![\w.-])(?:[NSEW])?([+-]?\p{Nd}+,\p{Nd}+(?:e[+-]?\p{Nd}+)?)(?:[NSEW])?(?!\w)/giu,
     )) {
-      if (numeric.has(Number(match[1]!.replace(",", "."))))
+      if (numeric.has(coordinateNumber(match[1]!)))
         spans.push([match.index, match.index + match[0].length]);
     }
     // A shared fix is rounded to thousandths of a degree. Map minutes and
     // seconds back to that precision before checking the same protected values.
     for (const match of text.matchAll(
-      /(?<!\d)[+-]?(\d{1,3})\s*°\s*(\d{1,2}(?:[.,]\d+)?)\s*['′’](?:\s*(\d{1,2}(?:[.,]\d+)?)\s*(?:"|″|”|''))?/g,
+      /(?<!\p{Nd})[+-]?(\p{Nd}{1,3})\s*°\s*(\p{Nd}{1,2}(?:[.,\u066b]\p{Nd}+)?)\s*['′’](?:\s*(\p{Nd}{1,2}(?:[.,\u066b]\p{Nd}+)?)\s*(?:"|″|”|''))?/gu,
     )) {
-      const minutes = Number(match[2]!.replace(",", "."));
-      const seconds = Number(match[3]?.replace(",", ".") ?? 0);
+      const minutes = coordinateNumber(match[2]!);
+      const seconds = coordinateNumber(match[3] ?? "0");
       if (minutes >= 60 || seconds >= 60) continue;
-      const degrees = Number((Number(match[1]) + minutes / 60 + seconds / 3600).toFixed(3));
+      const degrees = Number(
+        (coordinateNumber(match[1]!) + minutes / 60 + seconds / 3600).toFixed(3),
+      );
       if (numeric.has(degrees) || numeric.has(-degrees))
         spans.push([match.index, match.index + match[0].length]);
     }
