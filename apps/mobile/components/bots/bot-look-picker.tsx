@@ -8,10 +8,13 @@ import {
   botLookWithShape,
   SHIPPED_BOT_AVATAR_SHAPE_KEYS,
 } from "@rakazo/core";
+import { wardrobeChoices } from "@rakazo/core/illustrated-avatar";
+import { avatarLabel } from "@rakazo/i18n/avatar-label";
 import type { ReactNode } from "react";
 import { Pressable, Text, View } from "react-native";
+
 import { useMobileTokens } from "../../lib/native/native";
-import { BotAvatar } from "./bot-avatar";
+import { AvatarArtwork, BotAvatar } from "./bot-avatar";
 
 /**
  * The shape grid and color row for a bot's look, as on web. With `organicIdentities`, the grid
@@ -41,6 +44,24 @@ export function BotLookPicker({
 
   return (
     <View style={{ gap: 20 }}>
+      {wardrobeChoices(avatarSet, value, identity ?? "").map(({ key, items }) => (
+        <View key={key}>
+          <Label>{avatarLabel(key)}</Label>
+          <View accessibilityRole="radiogroup" style={grid}>
+            {items.map((option) => (
+              <Choice
+                key={option.item}
+                label={avatarLabel(option.item, key)}
+                disabled={disabled || option.selected}
+                selected={option.selected}
+                onPress={() => onChange(option.value)}
+              >
+                <AvatarArtwork xml={option.art} size={36} />
+              </Choice>
+            ))}
+          </View>
+        </View>
+      ))}
       {avatarSet === "organic" ? (
         <View>
           {labeled ? <Label>{t`Shape`}</Label> : null}
@@ -52,7 +73,7 @@ export function BotLookPicker({
                   key={organic}
                   label={t`Shape ${ph({ number: index + 1 })}`}
                   selected={defaultLook && identity === organic}
-                  onPress={() => onChange(color, organic)}
+                  onPress={() => onChange(defaultLook ? value : color, organic)}
                 >
                   <BotAvatar color={color} identity={organic} size={40} />
                 </Choice>
@@ -62,7 +83,9 @@ export function BotLookPicker({
                 disabled={disabled}
                 label={t`Default`}
                 selected={defaultLook}
-                onPress={() => onChange(color)}
+                onPress={() => {
+                  if (!defaultLook) onChange(color);
+                }}
               >
                 <BotAvatar color={color} identity={identity} size={40} />
               </Choice>
