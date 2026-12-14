@@ -74,7 +74,7 @@ export function mediaDelivery(
   },
 ) {
   return {
-    attach: async (
+    attach: (
       output: { bytes: Uint8Array },
       fileName: string,
       job: {
@@ -83,8 +83,8 @@ export function mediaDelivery(
         charge?: StoredMediaCharge;
         spend?: OwnKeyMediaSpend;
       },
-    ) => {
-      const attached = await attachWorkspaceFileToThread(
+    ) =>
+      attachWorkspaceFileToThread(
         {
           prisma: deps.prisma,
           artifacts: deps.artifacts,
@@ -117,16 +117,16 @@ export function mediaDelivery(
             if (job.spend) await recordOwnKeyMediaSpend(tx, run, job.id, job.spend);
           },
         },
-      );
-      // Hosted media draws from one allowance across all of the organization's Spaces.
-      if (job.charge) await deps.events.publishOrganizationChange?.(job.charge.organizationId);
-      return attached;
-    },
+      ),
     publish: async (
       block: Parameters<typeof persistMessageInTransaction>[3][number],
       jobId: string,
       artifactId: string,
+      chargedOrganizationId?: string,
     ) => {
+      // The charge has committed. Signal before closing the job so recovery also refreshes the allowance.
+      if (chargedOrganizationId)
+        await deps.events.publishOrganizationChange?.(chargedOrganizationId);
       const committed = await deps.prisma.$transaction(async (tx) => {
         // Commit completion with the message so a restarted poll cannot post twice, and a job
         // closed meanwhile is never posted.

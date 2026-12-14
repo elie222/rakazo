@@ -5,7 +5,6 @@ import { canCreateAvatarDesigner } from "@rakazo/contracts";
 import { avatarDesignerRequest } from "@rakazo/i18n/avatar-designer";
 import { toast } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
 import { replaceComposerDraft } from "../../../lib/composer/composer-draft";
 import { useSave, useSpaceQueries } from "../../../lib/query/query";
 import { selectedSpaceId } from "../../../lib/query/rpc";
@@ -24,11 +23,12 @@ export function CustomAvatarsOption({ onOpenBot }: { onOpenBot: (bot: Bot) => vo
 
 function CustomAvatarsItem({ onOpenBot }: { onOpenBot: (bot: Bot) => void }) {
   const queries = useSpaceQueries();
-  const generation = useQuery(queries.botAvatars.generation.queryOptions());
-  const [createDesigner] = useState(avatarDesignerRequest);
+  const read = queries.botAvatars.generation.queryOptions();
+  const generation = useQuery(read);
   const request = useSave({
     save: (_, rpc) =>
-      createDesigner(
+      avatarDesignerRequest(
+        read.queryKey,
         (input) => rpc.botAvatars.createDesigner(input),
         (key, text) => {
           replaceComposerDraft(key, text, []);

@@ -338,6 +338,7 @@ describe("bot media tools", () => {
       const { options, externalEffect, row, provider, attach, publish } = setup();
       externalEffect.findFirst.mockResolvedValue({
         ...row,
+        request: { charge: { organizationId: "org", micros: 40000 } },
         result: { ...row.result, artifactId: "artifact" },
       });
       const artifact = {
@@ -371,6 +372,7 @@ describe("bot media tools", () => {
         expect.objectContaining({ artifactId: artifact.id }),
         row.id,
         artifact.id,
+        "org",
       );
     },
   );

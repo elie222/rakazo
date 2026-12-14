@@ -575,18 +575,24 @@ it.each([{ available: false }, { available: true, canCreateDesigner: false }])(
   },
 );
 
-it("retries a lost designer response with the same creation key", async () => {
+it("keeps a lost designer request scoped to its Space across picker visits", async () => {
   const { screen } = await renderAccount(General);
-  for (let attempt = 0; attempt < 2; attempt++) {
-    vi.mocked(rpc).mockRejectedValueOnce(new Error("offline"));
+  for (const [attempt, id] of ["space-1", "space-2", "space-1"].entries()) {
+    await act(async () => setSelectedSpace(id));
+    await act(flush);
+    if (attempt === 0) vi.mocked(rpc).mockRejectedValueOnce(new Error("offline"));
+    else vi.mocked(rpc).mockResolvedValueOnce({ id: "designer", threadId: id } as never);
     await act(async () => botStyleButton(screen, "custom").click());
+    await act(async () => root?.render(null));
+    await act(async () => root?.render(<General />));
     await act(flush);
   }
   const calls = vi
     .mocked(rpc)
     .mock.calls.filter(([method]) => method === "botAvatars/createDesigner");
-  expect(calls).toHaveLength(2);
-  expect(calls[1]?.[1]).toEqual(calls[0]?.[1]);
+  expect(calls).toHaveLength(3);
+  expect(calls[1]?.[1]).not.toEqual(calls[0]?.[1]);
+  expect(calls[2]?.[1]).toEqual(calls[0]?.[1]);
 });
 
 it.each(["open", "blurred", "closed", "storage unavailable"])(

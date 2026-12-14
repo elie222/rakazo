@@ -85,7 +85,12 @@ export async function generateMediaFromTool(options: {
       spend?: OwnKeyMediaSpend;
     },
   ) => Promise<{ artifactId: string; block: MessageBlock }>;
-  publish: (block: MessageBlock, jobId: string, artifactId: string) => Promise<unknown>;
+  publish: (
+    block: MessageBlock,
+    jobId: string,
+    artifactId: string,
+    chargedOrganizationId?: string,
+  ) => Promise<unknown>;
   /** Commits with a video's provider failure, so whatever follows it cannot be lost. */
   onSettled?: (tx: Prisma.TransactionClient, status: "failed") => Promise<void>;
   /** Prices a new submission, or refuses it; without one nothing is charged. */
@@ -221,16 +226,20 @@ export async function generateMediaFromTool(options: {
       }
     }
     const saved = savedJob.parse(reservation.result);
+    const charge = savedMediaCharge(reservation);
     if (saved.artifactId) {
       const artifact = await prisma.artifact.findFirst({
         where: { id: saved.artifactId, spaceId: run.spaceId, userId: run.userId, botId: run.botId },
       });
       if (!artifact) return { error: "Generated attachment is unavailable." };
-      await options.publish(messageBlockForArtifact(artifact), reservation.id, artifact.id);
+      await options.publish(
+        messageBlockForArtifact(artifact),
+        reservation.id,
+        artifact.id,
+        charge?.organizationId,
+      );
       return { status: "completed", artifactId: artifact.id };
     }
-    // Read before the provider is asked, so a request that cannot be read discards no output.
-    const charge = savedMediaCharge(reservation);
     if (video && typeof args.jobId === "string") {
       const claim = await prisma.externalEffect.updateMany({
         where: {
@@ -357,7 +366,12 @@ export async function generateMediaFromTool(options: {
       if (!video) await failImage(prisma, reservation.id);
       throw error;
     }
-    await options.publish(attached.block, reservation.id, attached.artifactId);
+    await options.publish(
+      attached.block,
+      reservation.id,
+      attached.artifactId,
+      charge?.organizationId,
+    );
     return { status: "completed", artifactId: attached.artifactId };
   } catch (error) {
     context.signal.throwIfAborted();

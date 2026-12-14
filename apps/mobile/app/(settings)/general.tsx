@@ -90,12 +90,12 @@ export default function General() {
   const generation = useScreenQuery(
     rpcQuery("botAvatars/generation", undefined, spaceId ?? undefined),
   );
-  const [createDesigner] = useState(avatarDesignerRequest);
   const designer = useSave({
     target: spaceId ? { scope: "space", spaceId } : undefined,
     save: (userId: string, send) => {
       const apiBase = currentApiBase();
-      return createDesigner(
+      return avatarDesignerRequest(
+        [apiBase, userId, spaceId],
         (input) => send("botAvatars/createDesigner", input),
         (threadKey, text) => writeComposerDraft({ apiBase, userId, threadKey }, text, []),
       );

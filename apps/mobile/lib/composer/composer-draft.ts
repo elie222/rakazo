@@ -164,7 +164,7 @@ function readScopeDraft(drafts: Directory, scope: ComposerDraftScope): ComposerD
 }
 
 // Only failed writes live here. A successful retry discards the in-memory copy.
-const unsavedDrafts = new Map<string, ComposerDraft>();
+const unsavedDrafts = new Map<string, { draft: ComposerDraft; legacy?: ComposerDraftScope }>();
 
 function draftKey({ apiBase, userId, threadKey }: ComposerDraftScope) {
   return JSON.stringify([apiBase, userId, threadKey]);
@@ -174,7 +174,7 @@ function draftKey({ apiBase, userId, threadKey }: ComposerDraftScope) {
 export function readComposerDraft(scope: ComposerDraftScope | undefined): ComposerDraft {
   if (!scope) return { text: "", bindings: [] };
   const unsaved = unsavedDrafts.get(draftKey(scope));
-  if (unsaved) return unsaved;
+  if (unsaved) return unsaved.draft;
   try {
     const drafts = draftsRoot();
     const current = readScopeDraft(drafts, scope);
@@ -185,10 +185,8 @@ export function readComposerDraft(scope: ComposerDraftScope | undefined): Compos
       const legacyScope = { ...scope, threadKey: legacyKey };
       const legacy = readScopeDraft(drafts, legacyScope);
       if (legacy) {
-        if (writeComposerDraft(scope, legacy.text, legacy.bindings)) {
-          deleteLeftover(draftFile(drafts, legacyScope));
-          deleteLeftover(nextDraftFile(drafts, legacyScope));
-        }
+        unsavedDrafts.set(draftKey(scope), { draft: legacy, legacy: legacyScope });
+        writeComposerDraft(scope, legacy.text, legacy.bindings);
         return legacy;
       }
     }
@@ -206,6 +204,7 @@ export function writeComposerDraft(
   bindings: readonly ComposerMentionBinding[],
 ): boolean {
   const key = draftKey(scope);
+  const legacy = unsavedDrafts.get(key)?.legacy;
   try {
     const drafts = draftsRoot();
     const file = draftFile(drafts, scope);
@@ -213,19 +212,22 @@ export function writeComposerDraft(
     if (!text) {
       if (file.exists) file.delete();
       if (next.exists) next.delete();
-      unsavedDrafts.delete(key);
-      return true;
+    } else {
+      draftFolder(drafts, scope).create({ intermediates: true, idempotent: true });
+      promoteRecoveredDraft(drafts, scope);
+      // Replace the saved draft only once the new one is fully written.
+      next.create({ overwrite: true });
+      next.writeSync(JSON.stringify({ version: 1, text, bindings }));
+      next.moveSync(file, { overwrite: true });
     }
-    draftFolder(drafts, scope).create({ intermediates: true, idempotent: true });
-    promoteRecoveredDraft(drafts, scope);
-    // Replace the saved draft only once the new one is fully written.
-    next.create({ overwrite: true });
-    next.writeSync(JSON.stringify({ version: 1, text, bindings }));
-    next.moveSync(file, { overwrite: true });
+    if (legacy) {
+      deleteLeftover(draftFile(drafts, legacy));
+      deleteLeftover(nextDraftFile(drafts, legacy));
+    }
     unsavedDrafts.delete(key);
     return true;
   } catch {
-    unsavedDrafts.set(key, { text, bindings: [...bindings] });
+    unsavedDrafts.set(key, { draft: { text, bindings: [...bindings] }, legacy });
     return false;
   }
 }

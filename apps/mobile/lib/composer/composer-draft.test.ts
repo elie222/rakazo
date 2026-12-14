@@ -32,6 +32,17 @@ it("keeps a bot's private and shared chats in separate drafts", () => {
   expect(readComposerDraft(privateChat).text).toBe("For me only");
 });
 
+it("does not restore a sent draft after a failed move to a thread", () => {
+  const thread = composerDraftScope("user-a", "bot-1", undefined, "thread")!;
+  expect(writeComposerDraft(scope, "Send once", [])).toBe(true);
+  failing.create = true;
+  expect(readComposerDraft(thread).text).toBe("Send once");
+  failing.create = false;
+  expect(readComposerDraft(thread).text).toBe("Send once");
+  expect(writeComposerDraft(thread, "", [])).toBe(true);
+  expect(readComposerDraft(thread).text).toBe("");
+});
+
 it("keeps drafts in documents, not the cache", () => {
   expect(writeComposerDraft(scope, "Draft text", [])).toBe(true);
   expect(files.has(draftPath("document"))).toBe(true);
