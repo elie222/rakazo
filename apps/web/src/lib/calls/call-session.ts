@@ -30,6 +30,7 @@ import {
   spokenMemory,
   withBotSpeech,
 } from "@rakazo/core";
+import { toast } from "@rakazo/ui-web";
 import { getGlobalBroadcastChannel } from "better-auth/client";
 import { useSyncExternalStore } from "react";
 import {
@@ -272,8 +273,7 @@ export function startCall(call: {
       }
       if (heard.status === "listening") {
         const text = pendingCallSecretAsk(thread) ? "" : heard.transcript;
-        const caption = text && state.caption === notice ? "" : state.caption;
-        set({ heard: text, caption });
+        set({ heard: text, caption: text && state.caption === notice ? "" : state.caption });
         watchInterim(heard.transcript);
       } else interim.clear();
       if (heard.error) {
@@ -315,10 +315,11 @@ export function startCall(call: {
             });
           },
           onFallback: fallback,
-          onEnd: () => {
+          onEnd: (failure) => {
             liveMode = false;
             liveClient = null;
             endCall();
+            if (failure) toast.error(failure);
           },
         });
       })

@@ -2,7 +2,6 @@ import { t } from "@lingui/core/macro";
 import type { LiveVoiceClientMessage, LiveVoiceServerMessage } from "@rakazo/contracts/voice-live";
 import { VOICE_LIVE_SAMPLE_RATE, VOICE_LIVE_WS_PATH } from "@rakazo/contracts/voice-live";
 import { bestEffort } from "@rakazo/logging/best-effort";
-import { toast } from "@rakazo/ui-web";
 import { speechRate } from "./speech-rate-preference.js";
 
 const FAREWELL_DRAIN_MS = 4_000;
@@ -31,7 +30,8 @@ interface LiveVoiceSessionHost {
     exchange?: { role: "user" | "bot"; text: string };
   }) => void;
   onFallback: (caption?: string) => void;
-  onEnd: () => void;
+  /** `failure` is set when the connection broke rather than ended. */
+  onEnd: (failure?: string) => void;
 }
 
 /** Wires a live voice client into the shared call session state store. */
@@ -71,8 +71,9 @@ export function startLiveVoiceSession(host: LiveVoiceSessionHost): LiveVoiceClie
         );
         return;
       }
-      host.onEnd();
-      if (reason?.error) toast.error(t`The live voice connection failed. Try calling again.`);
+      host.onEnd(
+        reason?.error ? t`The live voice connection failed. Try calling again.` : undefined,
+      );
     },
   });
 }
