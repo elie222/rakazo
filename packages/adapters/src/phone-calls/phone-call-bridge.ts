@@ -163,7 +163,10 @@ export class PhoneCallBridge {
       socket.close(1008, "unknown call");
       return;
     }
-    if (call.status === "ended") {
+    // A stopped run's call ends before the call agent hears any of its facts.
+    const stopped = call.status !== "ended" && (await this.deps.service.runStopped(call.id));
+    if (stopped) await this.deps.service.finish(call.id, { reason: "ended_by_user" });
+    if (call.status === "ended" || stopped) {
       // Ended, for example by the user, before the far end answered: nobody should stay on.
       await bestEffort(
         "hang up an ended call",

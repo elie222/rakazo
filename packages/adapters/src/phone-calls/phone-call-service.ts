@@ -378,16 +378,10 @@ export class PhoneCallService {
     });
     const owned = await this.activeRun(run, lease);
     if (!owned || signal.aborted) {
-      // A worker that took the run over goes on with this call, so it stays up. A stopped run
-      // hangs it up without a wake: the stop already ended the work it would report to.
+      // A worker that took the run over goes on with this call, so it stays up.
       if (!owned && (await this.runTakenOver(run)))
         return { error: "The call is no longer active." };
-      // Settled before the hang-up, so the provider's completion finds it over and wakes nobody.
-      await this.finish(callId, { reason: "ended_by_user", wake: false });
-      await bestEffort(
-        "hang up a stopped run's call",
-        this.deps.telephony.hangUp(placed.externalId, AbortSignal.timeout(15_000)),
-      );
+      await this.end(run, callId);
       return { error: "The call is no longer active." };
     }
     return { ok: true, callId, status: "dialing" };
@@ -672,6 +666,7 @@ export class PhoneCallService {
             userId: true,
             botId: true,
             threadId: true,
+            runId: true,
             toLabel: true,
             status: true,
             endReason: true,
@@ -713,7 +708,8 @@ export class PhoneCallService {
             ...(durationSeconds === undefined ? {} : { durationSeconds }),
           };
         });
-        if (input.wake === false) return { call, card };
+        if (input.wake === false || (await placingRunStopped(tx, call.runId)))
+          return { call, card };
         const clientNonce = `phone-call-wake:${callId}`;
         const task = await tx.task.create({
           data: {
@@ -750,6 +746,19 @@ export class PhoneCallService {
     }
     await this.signal(callId);
     if (result.wakeId) await wakeRun(this.deps.jobs, result.wakeId);
+  }
+
+  /** The run that placed the call was stopped, so the call must not go on. */
+  async runStopped(callId: string): Promise<boolean> {
+    return runAsSystem("check the run that placed a call", () =>
+      this.deps.prisma.$transaction(async (tx) => {
+        const call = await tx.phoneCall.findUnique({
+          where: { id: callId },
+          select: { runId: true },
+        });
+        return Boolean(call && (await placingRunStopped(tx, call.runId)));
+      }),
+    );
   }
 
   /** Tells the process holding the call to re-read it. */
@@ -953,4 +962,17 @@ export class PhoneCallService {
       AbortSignal.timeout(15_000),
     );
   }
+}
+
+/**
+ * A stop ends the work a wake would report to. The share lock holds off a stop until the caller
+ * commits, so a stop that lands meanwhile still sees the call settled.
+ */
+async function placingRunStopped(
+  tx: Pick<PrismaClient, "$queryRaw">,
+  runId: string,
+): Promise<boolean> {
+  const [run] = await tx.$queryRaw<{ status: string }[]>`
+    SELECT status FROM runs WHERE id = ${runId} FOR SHARE`;
+  return run?.status === "cancelled";
 }

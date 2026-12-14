@@ -135,6 +135,19 @@ postgres("phone call bridge (PostgreSQL)", () => {
     expect(socket.listenerCount("message")).toBe(0);
   });
 
+  it("ends a stopped run's call before the call agent starts", async () => {
+    const { bridge, socket, sessions, start, run, callId, telephony, externalId } = await connect();
+    await db.fixture(() =>
+      db.prisma.run.update({ where: { id: run.id }, data: { status: "cancelled" } }),
+    );
+    start();
+    await vi.waitFor(() => expect(socket.closedWith).toBe(1000));
+    await bridge.drain();
+    expect(sessions).toHaveLength(0);
+    expect(await db.row(callId)).toMatchObject({ status: "ended" });
+    expect(telephony.calls.get(externalId)?.status).toBe("completed");
+  });
+
   it("keeps a voice failure when telephony reports completion", async () => {
     const { bridge, socket, started, callId, calls, externalId } = await connect();
     const session = await started();

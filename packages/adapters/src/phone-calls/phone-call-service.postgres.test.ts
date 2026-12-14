@@ -119,6 +119,24 @@ postgres("phone calls (PostgreSQL)", () => {
     },
   );
 
+  it("wakes nobody when the provider ends a stopped run's call first", async () => {
+    const run = await seed();
+    const { calls, telephony } = service();
+    const dial = telephony.placeCall.bind(telephony);
+    vi.spyOn(telephony, "placeCall").mockImplementationOnce(async (input) => {
+      const placed = await dial(input);
+      await fixture(() =>
+        db.prisma.run.update({ where: { id: run.id }, data: { status: "cancelled" } }),
+      );
+      // The media stream records the provider's id, then the far end hangs up.
+      await calls.started(input.stream.parameters.callId!, placed.externalId);
+      await calls.observe({ externalId: placed.externalId, status: "completed" });
+      return placed;
+    });
+    await expect(place(calls, run)).resolves.toHaveProperty("error");
+    expect(await wakes(run)).toHaveLength(0);
+  });
+
   it("places one call per approved request and buys the line on the first call only", async () => {
     const run = await seed();
     const { calls, telephony } = service();
