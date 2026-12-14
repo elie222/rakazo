@@ -255,18 +255,19 @@ The archive must extract successfully before the SQL import starts. The clean st
 and the rollback tree sit beside the volume's active data directory, on the same filesystem.
 Recreating the application containers makes them mount the replacement directory.
 
-The snapshot loads into an empty database, `<db>_restore`, so tables that migrations created
-after the snapshot cannot block it. Any error leaves the current database untouched. The swap
-then renames the current database to `<db>_before_restore` and the restored one into its place,
-in one transaction. It stops without changing anything while another session is connected to
-the database (stop backups and other clients first) or while a `<db>_before_restore` from an
-earlier restore still exists. The final start applies migrations newer than the snapshot.
+The snapshot loads into a new, empty database, `rakazo_restore`, so tables that migrations
+added after the snapshot cannot get in its way. (Names follow `POSTGRES_DB`, which is `rakazo`
+by default.) If anything fails up to this point, the current database is unchanged. The swap then
+renames the current database to `rakazo_before_restore` and the restored one to `rakazo`, in one
+transaction. It changes nothing and stops if anything else is still connected to the database,
+so wait for a running backup to finish first. It also stops if a `rakazo_before_restore` from an
+earlier restore still exists. The final start applies any migrations newer than the snapshot.
 
 The swap cannot include the directory switch. After it commits, a failed switch or startup can
 leave the database and active tree out of sync. If startup fails, stop `api worker web` again,
 including containers that did start.
 
-Keep `<db>_before_restore` and the printed `$RESTORE/previous` tree until you have checked the
+Keep `rakazo_before_restore` and the printed `$RESTORE/previous` tree until you have checked the
 restored application. Do not remove the Docker volume while you need the rollback tree. To roll
 back, keep the application stopped and swap the databases back:
 
