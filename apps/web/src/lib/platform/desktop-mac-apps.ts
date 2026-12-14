@@ -1,16 +1,10 @@
-import type { NativeCalendarRequest, RakazoDesktopMacAppRequest } from "@rakazo/contracts";
-import {
-  isCalendarOperation,
-  isReminderOperation,
-  MAC_DEVICE_PREFIX,
-  nativeDeviceApp,
-} from "@rakazo/contracts";
-import { serveNativeRequests } from "@rakazo/core";
+import { MAC_DEVICE_PREFIX } from "@rakazo/contracts";
 import { useEffect, useRef } from "react";
 import type { RpcClient } from "../query/rpc";
 import { useEventListener } from "../use-event-listener";
 import { desktopBridge } from "./desktop";
 import { reportClientError } from "./monitoring";
+import { importChunk } from "./preload-recovery";
 
 let deviceKey: string | undefined;
 
@@ -34,18 +28,6 @@ const signals = new EventTarget();
 /** The server's signal that a bot asked this app for something. */
 export function macAppsSignalled() {
   signals.dispatchEvent(new Event("signal"));
-}
-
-/**
- * Which handler in the desktop app answers a server request. Every Mac app shares the one device
- * request, whose operation is keyed by `action`; an app picks its kind here by its actions.
- */
-export function macAppRequest({ operation }: NativeCalendarRequest): RakazoDesktopMacAppRequest {
-  if (isCalendarOperation(operation)) {
-    if (isReminderOperation(operation)) return { kind: "reminders", operation };
-    return { kind: "calendar", operation };
-  }
-  return { kind: nativeDeviceApp(operation), operation } as RakazoDesktopMacAppRequest;
 }
 
 /**
@@ -97,22 +79,10 @@ export function useDesktopMacApps(rpc: RpcClient, botId: string | undefined) {
 }
 
 async function serve(rpc: RpcClient, botId: string, signal: AbortSignal) {
-  const macApps = desktopBridge()?.macApps;
   const key = macAppsDeviceKey();
-  if (!macApps || !key) return;
-  const current = () =>
-    !signal.aborted && document.visibilityState === "visible" && document.hasFocus();
-  return serveNativeRequests({
-    deviceKey: key,
-    current,
-    pending: () => rpc.threads.nativeCalendarPending({ botId, deviceKey: key }, { signal }),
-    prepare: async (request) => {
-      const prepared = await macApps.prepare(macAppRequest(request));
-      if ("ticket" in prepared) return { perform: () => macApps.perform(prepared.ticket) };
-      return prepared;
-    },
-    claim: (ids) => rpc.threads.nativeCalendarClaim(ids),
-    report: (input) => rpc.threads.nativeCalendarResult(input),
-    failed: () => reportClientError(new Error("Mac app request failed"), "rpc.transport"),
-  });
+  if (!key) return;
+  const { serveMacApps } = await importChunk(() => import("./serve-mac-apps"));
+  return serveMacApps(rpc, botId, key, signal, () =>
+    reportClientError(new Error("Mac app request failed"), "rpc.transport"),
+  );
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { macAppRequest } from "./desktop-mac-apps";
+import { macAppRequest } from "./serve-mac-apps";
 
 describe("macAppRequest", () => {
   it("hands each operation to the app that owns its action", () => {
