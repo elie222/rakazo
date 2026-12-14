@@ -245,7 +245,11 @@ export class KubernetesSandboxProvider extends ImageComputerSandbox {
   private readonly homeColocateLabels: Record<string, string>;
   private clientsValue: KubernetesSandboxSdk | undefined;
 
-  constructor(options: KubernetesSandboxOptions = {}, clients?: KubernetesSandboxSdk) {
+  constructor(
+    options: KubernetesSandboxOptions = {},
+    clients?: KubernetesSandboxSdk,
+    loadSdk: () => Promise<typeof KubernetesClient> = () => import("@kubernetes/client-node"),
+  ) {
     super("kubernetes", "Kubernetes");
     this.namespace = options.namespace?.trim() || DEFAULT_NAMESPACE;
     this.runtimeClassName = options.runtimeClassName?.trim() || undefined;
@@ -265,7 +269,10 @@ export class KubernetesSandboxProvider extends ImageComputerSandbox {
       throw new Error("a mounted Kubernetes home requires a pod-affinity namespace and labels");
     }
     this.clientsValue = clients;
+    this.loadSdk = loadSdk;
   }
+
+  private readonly loadSdk: () => Promise<typeof KubernetesClient>;
 
   protected override persistentHome(): boolean {
     return this.homeClaim !== undefined;
@@ -420,7 +427,7 @@ export class KubernetesSandboxProvider extends ImageComputerSandbox {
 
   private async clients(): Promise<KubernetesSandboxSdk> {
     if (this.clientsValue) return this.clientsValue;
-    const kubernetes = await loadKubernetes();
+    const kubernetes = await loadKubernetes(this.loadSdk);
     if (this.clientsValue) return this.clientsValue;
     const config = new kubernetes.KubeConfig();
     config.loadFromDefault();
@@ -533,7 +540,7 @@ export class KubernetesSandboxProvider extends ImageComputerSandbox {
   ): Promise<T> {
     signal.throwIfAborted();
     const requestSignal = AbortSignal.any([signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)]);
-    const request = Promise.all([loadKubernetes(), this.clients()]).then(
+    const request = Promise.all([loadKubernetes(this.loadSdk), this.clients()]).then(
       ([{ Observable }, clients]) =>
         call(clients.core, {
           middlewareMergeStrategy: "append",
@@ -746,8 +753,16 @@ function execSocketError(event: unknown): unknown {
 let kubernetesModule: Promise<typeof KubernetesClient> | undefined;
 
 /** Deferred so deployments that never select this provider do not load the SDK at boot. */
-function loadKubernetes(): Promise<typeof KubernetesClient> {
-  kubernetesModule ??= import("@kubernetes/client-node");
+function loadKubernetes(
+  load: () => Promise<typeof KubernetesClient> = () => import("@kubernetes/client-node"),
+): Promise<typeof KubernetesClient> {
+  if (!kubernetesModule) {
+    const pending = load().catch((error: unknown) => {
+      if (kubernetesModule === pending) kubernetesModule = undefined;
+      throw error;
+    });
+    kubernetesModule = pending;
+  }
   return kubernetesModule;
 }
 
