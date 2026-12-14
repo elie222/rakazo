@@ -1974,6 +1974,8 @@ describe("the local cache of object-backed homes", () => {
     const later = Date.now() + 2 * 60 * 60_000;
     const sweep = (hasMountedHome: () => Promise<boolean>) =>
       store.evictIdleCaches(later, { sandbox: { hasMountedHome } });
+    expect(await sweep(async () => false)).toBe(0);
+    row.state = "suspended";
     expect(await sweep(async () => true)).toBe(0);
     expect(
       await sweep(async () => {

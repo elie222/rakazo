@@ -42,7 +42,7 @@ type HomePublication = {
   /** Keep a competing import as a restorable version without changing the current revision. */
   versionOnly?: boolean;
   restoreId: string | null;
-  isCurrent?: () => Promise<boolean>;
+  isCurrent: (proposal?: string) => Promise<boolean>;
   writeProposal: () => Promise<string>;
   checkpoint?: MountedHomeCheckpoint;
 };
@@ -207,6 +207,22 @@ export class PrismaAgentHomeRecords implements AgentHomeRecords {
     publication?: HomePublication,
   ) {
     const checkpoint = publication?.checkpoint;
+    // Prisma can expire a transaction while a filesystem rename is still running.
+    // Finish the rename under the cache lock first, then recheck the marker under
+    // the publication lock. Never hold a pool connection while requesting another.
+    const prepared =
+      publication &&
+      (await this.withCacheLock(homeKey, async (state) => {
+        checkpoint?.lease.signal.throwIfAborted();
+        const current = await state();
+        if (
+          current?.storedRevision !== from ||
+          current.restoreId !== publication.restoreId ||
+          !(await publication.isCurrent())
+        )
+          return undefined;
+        return publication.writeProposal();
+      }));
     const row = await this.updateKeepingClaim(
       "record an agent home's saved revision",
       homeKey,
@@ -223,12 +239,9 @@ export class PrismaAgentHomeRecords implements AgentHomeRecords {
       async (tx, before) => {
         await recordHomeVersion(tx, before, storageId, from, to);
         checkpoint?.lease.signal.throwIfAborted();
-        // The successful CAS holds the row lock until commit. A losing save never touches
-        // the marker, and a lost commit reply still leaves a recoverable proposal.
-        await publication?.writeProposal();
       },
       checkpoint?.lease,
-      publication?.isCurrent,
+      publication && (async () => prepared !== undefined && publication.isCurrent(prepared)),
     );
     return row !== undefined;
   }

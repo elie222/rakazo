@@ -657,7 +657,8 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
           : {
               restoreId,
               versionOnly: !!options.conflict,
-              isCurrent: async () => (await this.localRevision(botId)) === expectedMarker,
+              isCurrent: async (expected = expectedMarker) =>
+                (await this.localRevision(botId)) === expected,
               writeProposal: async () =>
                 options.edit ? proposal : super.writeRevision(botId, proposal),
               checkpoint: options.checkpoint,

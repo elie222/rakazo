@@ -46,6 +46,8 @@ export async function canDetachHome(
   if (row.state === "booting") return false;
   const mount = sandboxKindCapabilities(row.kind).serverHomeMount;
   if (mount !== "optional") return mount === "never";
+  // A missing pod in the current namespace says nothing about a live pod in a previous one.
+  if (row.state !== "stopped" && row.state !== "suspended") return false;
   if (!sandbox?.hasMountedHome) return false;
   const operationId = "home-cache-cleanup";
   return (

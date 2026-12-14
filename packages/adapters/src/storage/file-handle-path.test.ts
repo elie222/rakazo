@@ -12,7 +12,7 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { expect, it } from "vitest";
-import { fileHandlePath, renameIntoDirectory } from "./file-handle-path.js";
+import { fileHandlePath, mkdirInDirectory, renameIntoDirectory } from "./file-handle-path.js";
 
 it("resolves the held file after its original pathname is replaced", async () => {
   const root = await mkdtemp(path.join(tmpdir(), "rakazo-fd-path-"));
@@ -61,6 +61,10 @@ it("installs a staged file in the held directory after a parent rename", async (
     try {
       await rename(parent, moved);
       await mkdir(parent);
+      await mkdirInDirectory(handle.fd, "nested");
+      expect(await realpath(path.join(moved, "nested"))).toBe(
+        path.join(await realpath(moved), "nested"),
+      );
       await renameIntoDirectory(staged, handle.fd, "file");
       expect(await readFile(path.join(moved, "file"), "utf8")).toBe("replacement");
       await expect(readFile(path.join(parent, "file"))).rejects.toMatchObject({ code: "ENOENT" });

@@ -31,7 +31,12 @@ import type {
 } from "@rakazo/adapter-kit";
 import { SandboxFileTooLargeError } from "@rakazo/adapter-kit";
 import { bestEffort } from "@rakazo/logging";
-import { fileHandlePath, InvalidHomeFileError, renameIntoDirectory } from "./file-handle-path.js";
+import {
+  fileHandlePath,
+  InvalidHomeFileError,
+  mkdirInDirectory,
+  renameIntoDirectory,
+} from "./file-handle-path.js";
 import {
   isTaggedCacheDirectory,
   shouldSkipPortableWorkspaceFile,
@@ -616,11 +621,19 @@ async function ensureContainedDirectory(root: string, candidate: string) {
     } catch (error) {
       if (!isMissing(error)) throw error;
       // A concurrent request can make the folder first; a dangling link still fails realpath.
-      await mkdir(next).catch((failure: unknown) => {
-        if (!(failure instanceof Error && "code" in failure && failure.code === "EEXIST")) {
-          throw failure;
-        }
-      });
+      const parent = await open(
+        current,
+        constants.O_RDONLY | (constants.O_DIRECTORY ?? 0) | (constants.O_NOFOLLOW ?? 0),
+      );
+      try {
+        assertContained(resolvedRoot, await fileHandlePath(parent.fd));
+        await mkdirInDirectory(parent.fd, segment).catch((failure: unknown) => {
+          if (!(failure instanceof Error && "code" in failure && failure.code === "EEXIST"))
+            throw failure;
+        });
+      } finally {
+        await parent.close();
+      }
       current = await realpath(next);
     }
     assertContained(resolvedRoot, current);

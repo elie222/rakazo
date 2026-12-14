@@ -92,6 +92,35 @@ describePostgres("agent home storage records (PostgreSQL)", () => {
     });
   });
 
+  it("refuses a save if another edit replaces the proposal before publication", async () => {
+    const homeKey = randomUUID();
+    await system.computer.create({
+      data: {
+        spaceId: identity.spaceId,
+        userId: identity.userId,
+        homeKey,
+        scopeKey: homeKey,
+        kind: "fake",
+        state: "running",
+      },
+    });
+    const records = new PrismaAgentHomeRecords(db.prisma, memoryRing(), db.pool);
+    const { storageId } = (await records.create(homeKey))!;
+    let marker = "original";
+    const saved = await records.advance(homeKey, storageId, null, "checkpoint", {
+      restoreId: null,
+      isCurrent: async (expected = "original") => marker === expected,
+      writeProposal: async () => {
+        expect(await withHomeEvictionLock(db.pool, homeKey, async () => true)).toBeUndefined();
+        marker = "newer edit";
+        return "checkpoint";
+      },
+    });
+    expect(marker).toBe("newer edit");
+    expect(saved).toBe(false);
+    expect((await records.load(homeKey))?.revision).toBeNull();
+  });
+
   it("returns a usable connection after a cache operation fails", async () => {
     const records = new PrismaAgentHomeRecords(db.prisma, memoryRing(), db.pool);
     const key = randomUUID();
@@ -258,6 +287,7 @@ describePostgres("agent home storage records (PostgreSQL)", () => {
     expect(
       await records.advance(homeKey, storageId, "rev-1", "stale", {
         restoreId: null,
+        isCurrent: async () => true,
         writeProposal: async () => "stale",
       }),
     ).toBe(false);
