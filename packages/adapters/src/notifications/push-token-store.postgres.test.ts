@@ -280,7 +280,12 @@ suite("database push registrations", () => {
       until: new Date(Date.now() - 1),
     });
     expect(await api.desktopTargets(user("a"), "space-1")).toHaveLength(1);
-    // The same Mac signed in to another account moves the token there.
+    await expect(
+      worker.saveDesktop(user("b"), desktopToken.toUpperCase(), session("b")),
+    ).rejects.toMatchObject({ kind: "CONFLICT" });
+    expect(await api.desktopTargets(user("a"), "space-1")).toHaveLength(1);
+    // Signing out releases the Mac for another account.
+    await api.endSession(user("a"), session("a"));
     await worker.saveDesktop(user("b"), desktopToken.toUpperCase(), session("b"));
     expect(await api.desktopTargets(user("a"), "space-1")).toEqual([]);
     expect(await api.desktopTargets(user("b"), "space-1")).toHaveLength(1);
@@ -334,6 +339,8 @@ suite("database push registrations", () => {
     );
     try {
       expect(await worker.desktopTargets(user("a"), "space-1")).toEqual([]);
+      await expect(worker.saveDesktop(user("b"), rotated, session("b"))).resolves.toBe(true);
+      await worker.endSession(user("b"), session("b"));
     } finally {
       // The sessions are shared by the whole file: later tests sign in with this one.
       await runAsSystem("restore the desktop's session", () =>

@@ -175,7 +175,7 @@ Use `RAKAZO_DESKTOP_PUSH=production` for both the desktop build and entitlement 
 For a development-signed build, use `development` and set the shared `APNS_VOIP_ENVIRONMENT`
 to `sandbox` on the API and worker. The Mac and iOS builds must use the same APNs environment.
 The server skips pushes while the desktop chat view can display the Space's live alerts.
-Signing out removes the registration.
+Sign out before switching accounts on the same Mac. Signing out or letting the session expire releases the registration for another account.
 
 ## Client updates
 

@@ -1,3 +1,4 @@
+import { ClientError } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { runAsSystem, withTransactionRetry } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
@@ -257,6 +258,20 @@ export class PrismaPushTokenStore implements PushTokenStore {
             where: { id },
             select: { userId: true, sessionId: true },
           });
+          // A Mac can connect to several servers. Knowing its shared APNs token does not
+          // authorize a different account to take it from a still signed-in owner.
+          if (existing && existing.userId !== userId) {
+            const owner = await tx.session.findFirst({
+              where: {
+                id: existing.sessionId,
+                userId: existing.userId,
+                expiresAt: { gt: new Date() },
+              },
+              select: { id: true },
+            });
+            if (owner)
+              throw new ClientError("CONFLICT", "Desktop notification registration unavailable.");
+          }
           // The same app registering again keeps the live mark its open stream may have set. A new
           // token for that app takes over the mark from the row it replaces, so the open stream
           // keeps covering its own alerts until its next renewal.
