@@ -122,7 +122,8 @@ export function ChatComposerArea({
           ) : undefined
         }
         activeName={inGroup ? (activeGroup?.name ?? activeSnapshot?.groupName) : active?.name}
-        running={running}
+        // Stop leaves while its request is out, so it cannot be sent twice.
+        running={running && !composer.stopping}
         disabled={recordingSkill}
         pendingAttachments={composer.activePendingAttachments}
         attachmentNotice={composer.attachmentNotice}

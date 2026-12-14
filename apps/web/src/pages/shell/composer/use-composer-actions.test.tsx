@@ -189,6 +189,11 @@ it("keeps an attachment added while a send is in flight", async () => {
   });
   await flush();
   act(() => void latest.onAttachmentPick([fileB]));
+  // Only the file going out is locked; one picked after can still be removed.
+  expect(latest.activePendingAttachments.map((pending) => pending.sending)).toEqual([
+    true,
+    undefined,
+  ]);
   finishSend();
   await act(async () => void (await sent));
 
@@ -750,6 +755,29 @@ it("holds the retry while a new message is sending", async () => {
   act(() => void latest.sendMessage("Never mind.", [], "nonce-retry"));
   await flush();
   expect(latest.retryRun).toBeUndefined();
+});
+
+it("keeps a send in one chat from blocking another", async () => {
+  const send = deferred<unknown>();
+  rpc.threads.send.mockReturnValueOnce(send.promise).mockResolvedValue({ runId: "run-2" });
+  act(() => void latest.sendMessage("First", [], "nonce-a"));
+  await flush();
+  expect(latest.sending).toBe(true);
+
+  switchChat("bot-2");
+  expect(latest.sending).toBe(false);
+  let accepted!: boolean;
+  await act(async () => {
+    accepted = await latest.sendMessage("Second", [], "nonce-b");
+  });
+  expect(accepted).toBe(true);
+  expect(rpc.threads.send).toHaveBeenLastCalledWith(expect.objectContaining({ botId: "bot-2" }));
+
+  switchChat("bot-1");
+  expect(latest.sending).toBe(true);
+  send.resolve({ runId: "run-1" });
+  await flush();
+  expect(latest.sending).toBe(false);
 });
 
 it("shows a text send at once and keeps it when the follow-up refresh fails", async () => {

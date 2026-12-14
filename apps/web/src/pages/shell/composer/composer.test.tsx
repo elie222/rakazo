@@ -137,7 +137,10 @@ it("switches between voice chat and sending text or attachments without hiding d
   expect(send()?.disabled).toBe(false);
   rerenderComposer({ pendingAttachments: [], running: true, sending: true });
   expect(call()?.disabled).toBe(true);
-  expect(container?.querySelector('button[aria-label="Stop"]')).not.toBeNull();
+  // A send under way never holds back stopping the reply.
+  expect(container?.querySelector<HTMLButtonElement>('button[aria-label="Stop"]')?.disabled).toBe(
+    false,
+  );
   rerenderComposer({ sending: false, voiceCall: undefined });
   expect(call()).toBeNull();
   expect(send()?.disabled).toBe(true);

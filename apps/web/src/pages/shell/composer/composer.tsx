@@ -909,7 +909,7 @@ const ComposerBody = memo(function Composer({
                   event.altKey
                 )
                   return;
-                if (running && !sending && !talk.recording?.locked) {
+                if (running && !talk.recording?.locked) {
                   event.preventDefault();
                   void onStop();
                 }
