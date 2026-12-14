@@ -1,7 +1,8 @@
 import type { IpcMainInvokeEvent } from "electron";
 import { ipcMain } from "electron";
-import { desktop, permissionTarget, replacedAppTarget } from "../desktop-state.js";
+import { desktop, permissionTarget, pointAskTarget, replacedAppTarget } from "../desktop-state.js";
 import { fromPageAppShell } from "../page-apps/app/page-app-shell.js";
+import { fromPointOverlay } from "../point-ask/point-overlays.js";
 import { reportDesktopError } from "../system/monitoring.js";
 import { fromAppFrame } from "../windows/app-frame.js";
 import { serverWindowTarget } from "../windows/server-windows.js";
@@ -34,6 +35,13 @@ export type IpcHandler<Name extends IpcChannelName> = (
 export function sentFrom(window: IpcWindow, event: IpcCaller): boolean {
   try {
     if (window === "pageApp") return fromPageAppShell(desktop.pageAppWindow, event);
+    if (window === "pointOverlay") return fromPointOverlay(event);
+    if (window === "pointAsk") return fromAppFrame(pointAskTarget(), event);
+    if (window === "appOrPoint" || window === "backgroundOrPoint")
+      return (
+        fromAppFrame(pointAskTarget(), event) ||
+        sentFrom(window === "appOrPoint" ? "app" : "appOrBackground", event)
+      );
     if (window !== "setup")
       return (
         fromAppFrame(permissionTarget(), event) ||
@@ -62,8 +70,9 @@ export function sentFrom(window: IpcWindow, event: IpcCaller): boolean {
  * window is still reported.
  */
 function expected(window: IpcWindow, event: IpcCaller): boolean {
+  if (fromAppFrame(pointAskTarget(), event)) return true;
   return (
-    (window === "app" || window === "appOrBackground") &&
+    ["app", "appOrBackground", "appOrPoint", "backgroundOrPoint"].includes(window) &&
     (fromAppFrame(replacedAppTarget(), event) ||
       fromAppFrame(serverWindowTarget(event.sender), event))
   );

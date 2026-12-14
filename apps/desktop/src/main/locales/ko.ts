@@ -259,4 +259,21 @@ export const KO_MESSAGES: Record<string, string> = {
   "Allow {name} to show notifications?": "{name}이(가) 알림을 표시하도록 허용하시겠습니까?",
   "{name} was removed.": "{name}이(가) 제거되었습니다.",
   "Move to Trash": "휴지통으로 이동",
+  "Can't read this part of the screen.": "화면의 이 부분을 읽을 수 없습니다.",
+  "Can't tell which window is on top here.": "여기서 어떤 윈도우가 맨 위에 있는지 알 수 없습니다.",
+  "Password fields can't be picked.": "암호 필드는 선택할 수 없습니다.",
+  "Picking isn't available on this desktop. Press Enter to ask without picking.":
+    "이 데스크톱에서는 선택할 수 없습니다. 선택 없이 질문하려면 Enter 키를 누르세요.",
+  "Point and Ask": "가리키고 질문",
+  "Region of {app}": "{app} 영역",
+  Screen: "화면",
+  "Screen region": "화면 영역",
+  "This looks like a password or key, so it can't be picked.":
+    "암호나 키로 보이므로 선택할 수 없습니다.",
+  "This window is private, so it can't be picked.": "이 윈도우는 비공개이므로 선택할 수 없습니다.",
+  "To pick a region, allow Rakazo in System Settings > Privacy & Security > Screen Recording.":
+    "영역을 선택하려면 시스템 설정 > 개인정보 보호 및 보안 > 화면 기록에서 Rakazo를 허용하세요.",
+  "To pick, allow Rakazo in System Settings > Privacy & Security > Accessibility.":
+    "선택하려면 시스템 설정 > 개인정보 보호 및 보안 > 손쉬운 사용에서 Rakazo를 허용하세요.",
+  "Turn on accessibility support to pick.": "선택하려면 접근성 지원을 켜세요.",
 };

@@ -140,6 +140,7 @@ const BLOCK_MARKDOWN: { [K in MessageBlock["kind"]]: (block: Block<K>) => string
       .map((line) => `- ${line}`)
       .join("\n"),
   ],
+  point_source: (block) => [titled("↖", `${block.app}: ${block.label}`)],
   page: (block) => [titled("📄", block.title)],
   chart: (block) => [titled("📊", block.name)],
   skill_draft: (block) => [titled("📋", block.name, block.status), block.goal],
