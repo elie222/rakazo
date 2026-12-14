@@ -60,3 +60,4 @@ plans/
 bin/
 obj/
 *.user
+.vs/

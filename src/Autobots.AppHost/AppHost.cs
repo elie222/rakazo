@@ -9,23 +9,42 @@ var database = builder.Configuration["ConnectionStrings:autobots"] is not null
 var dataDir = Path.Combine(builder.AppHostDirectory, ".data");
 Directory.CreateDirectory(dataDir);
 
-var api = builder.AddDotnetProject("api", "../Autobots.Api/Autobots.Api.csproj")
+var api = builder.AddDotnetProject("api", "../Autobots.Api/Autobots.Api.csproj", NoLaunchProfile)
     .WithReference(database)
+    .WaitFor(database)
     .WithEnvironment("DATA_DIR", dataDir)
-    .WithHttpEndpoint(env: "ASPNETCORE_URLS")
-    .WithHttpHealthCheck("/health");
+    .WithKestrelUrl()
+    .WithHttpHealthCheck("/health", endpointName: "http");
 
-builder.AddDotnetProject("worker", "../Autobots.Worker/Autobots.Worker.csproj")
+builder.AddDotnetProject("worker", "../Autobots.Worker/Autobots.Worker.csproj", NoLaunchProfile)
     .WithReference(database)
+    .WaitFor(database)
     .WithEnvironment("DATA_DIR", dataDir)
-    .WithHttpEndpoint(env: "ASPNETCORE_URLS")
-    .WithHttpHealthCheck("/health");
+    .WithKestrelUrl()
+    .WithHttpHealthCheck("/health", endpointName: "http");
 
-builder.AddDotnetProject("web", "../Autobots.Web/Autobots.Web.csproj")
+builder.AddDotnetProject("web", "../Autobots.Web/Autobots.Web.csproj", NoLaunchProfile)
     .WithReference(api)
     .WaitFor(api)
     .WithExternalHttpEndpoints()
-    .WithHttpEndpoint(env: "ASPNETCORE_URLS")
-    .WithHttpHealthCheck("/health");
+    .WithKestrelUrl()
+    .WithHttpHealthCheck("/health", endpointName: "http");
 
 builder.Build().Run();
+
+// The AppHost owns ports and URLs. A launch profile (Visual Studio writes one) would make dotnet run bind its own ports.
+static void NoLaunchProfile(ProjectResourceOptions options) => options.ExcludeLaunchProfile = true;
+
+internal static class KestrelExtensions
+{
+    /// <summary>Gives the project one HTTP endpoint and tells Kestrel the full URL to bind (Aspire only sets the port). No proxy, so Kestrel owns the port.</summary>
+    public static IResourceBuilder<T> WithKestrelUrl<T>(this IResourceBuilder<T> builder)
+        where T : IResourceWithEndpoints, IResourceWithEnvironment
+    {
+        var endpoint = builder.WithHttpEndpoint(env: "PORT", isProxied: false).GetEndpoint("http");
+        return builder
+            .WithEnvironment("ASPNETCORE_URLS", ReferenceExpression.Create($"http://localhost:{endpoint.Property(EndpointProperty.Port)}"))
+            // Visual Studio gives the AppHost a hosting startup assembly that child processes cannot load.
+            .WithEnvironment("ASPNETCORE_PREVENTHOSTINGSTARTUP", "true");
+    }
+}
