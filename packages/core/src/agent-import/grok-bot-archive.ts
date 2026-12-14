@@ -446,9 +446,26 @@ export async function importBotBatch(options: {
       result?: { error: string; data?: Record<string, unknown> };
     }
   >();
-  const progress = { createdBots, botResults, createdGroups, failedGroups, hadPartialGroup: false };
-  if (!options.selectedGroupKeys.size) return { ...progress, kind: "skipped" as const };
-  const resolvedGroups = resolveGrokBotGroups(options.groups, options.bots, createdBots).filter(
+  const allGroups = resolveGrokBotGroups(options.groups, options.bots, createdBots);
+  // A retry may import a previously missing bot without adding it to an already created group.
+  const progress = () => ({
+    createdBots,
+    botResults,
+    createdGroups,
+    failedGroups,
+    hadPartialGroup: allGroups.some((group) => {
+      const created = createdGroups.get(group.key);
+      return (
+        created &&
+        (group.notImportedNames.length > 0 ||
+          group.missingMembers.length > 0 ||
+          group.ambiguousMembers.length > 0 ||
+          group.importedBotIds.some((id) => !created.members.some((member) => member.botId === id)))
+      );
+    }),
+  });
+  if (!options.selectedGroupKeys.size) return { ...progress(), kind: "skipped" as const };
+  const resolvedGroups = allGroups.filter(
     (group) => options.selectedGroupKeys.has(group.key) && !createdGroups.has(group.key),
   );
   for (const group of resolvedGroups) {
@@ -464,23 +481,16 @@ export async function importBotBatch(options: {
         chunk.map((group) => ({ name: group.name, botIds: group.importedBotIds })),
       );
     } catch (error) {
-      return { ...progress, kind: "interrupted" as const, error };
+      return { ...progress(), kind: "interrupted" as const, error };
     }
     results.forEach((result, index) => {
       const group = chunk[index]!;
       if ("group" in result) {
         createdGroups.set(group.key, result.group);
-        if (
-          group.notImportedNames.length > 0 ||
-          group.missingMembers.length > 0 ||
-          group.ambiguousMembers.length > 0
-        ) {
-          progress.hadPartialGroup = true;
-        }
       } else {
         failedGroups.set(group.key, { kind: "rpc", result });
       }
     });
   }
-  return { ...progress, kind: "finished" as const };
+  return { ...progress(), kind: "finished" as const };
 }

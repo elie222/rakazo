@@ -915,7 +915,7 @@ describe("Grok Bot groups and workspace files", () => {
     const groups = Array.from({ length: AGENT_IMPORT_MAX_BATCH + 1 }, (_, index) => ({
       exportId: String(index),
       name: String(index),
-      members: ["Ada", "Ben"],
+      members: index === 0 ? ["Ada", "Ben", "missing"] : ["Ada", "Ben"],
     }));
     const options = {
       sent: bots,
@@ -932,7 +932,9 @@ describe("Grok Bot groups and workspace files", () => {
       ...options,
       importGroups: async (chunk) => {
         if (chunk.length === 1) throw new Error("offline");
-        return chunk.map(({ name }) => ({ group: { id: name, name } as Group }));
+        return chunk.map(({ name, botIds }) => ({
+          group: { id: name, name, members: botIds.map((botId) => ({ botId })) } as Group,
+        }));
       },
     });
     expect(first.kind).toBe("interrupted");
@@ -944,11 +946,24 @@ describe("Grok Bot groups and workspace files", () => {
       existingCreatedGroups: first.createdGroups,
       importGroups: async (chunk) => {
         expect(chunk.map((group) => group.name)).toEqual([String(AGENT_IMPORT_MAX_BATCH)]);
-        return chunk.map(({ name }) => ({ group: { id: name, name } as Group }));
+        return chunk.map(({ name, botIds }) => ({
+          group: { id: name, name, members: botIds.map((botId) => ({ botId })) } as Group,
+        }));
       },
     });
     expect(retried.kind).toBe("finished");
     expect(retried.createdGroups.size).toBe(groups.length);
+    expect(retried.hadPartialGroup).toBe(true);
+    const complete = await importBotBatch({
+      ...options,
+      sent: [],
+      createdBots: first.createdBots,
+      groups: groups.slice(1),
+      selectedGroupKeys: new Set(),
+      existingCreatedGroups: retried.createdGroups,
+      importGroups: async () => [],
+    });
+    expect(complete.hadPartialGroup).toBe(false);
   });
 
   it("refuses to guess ambiguous bot names when group omits export_id", () => {
