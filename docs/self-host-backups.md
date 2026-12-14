@@ -5,6 +5,28 @@ a snapshot or a moment in time.
 
 English | [简体中文](./zh-CN/self-host-backups.md)
 
+## Keep the encryption key
+
+Snapshots hold the database and the data directory, but not `ENCRYPTION_KEY` (or
+`ENCRYPTION_MASTER_KEYS`, if set), which encrypts stored credentials and content. A restore
+without the same key cannot read them. Keep a copy apart from the snapshots, for example in a
+password manager, so one stolen backup does not carry both.
+
+- **Installer, source checkout or production Compose:** the key is in the deployment's `.env`.
+  Keep the whole file; a restored database volume also needs the passwords in it.
+- **[Docker panel](./self-host.md#from-a-docker-panel):** the key was generated into the
+  `secrets` volume. Print it with:
+
+  ```bash
+  docker compose exec api sh /run/rakazo-secrets/start sh -c 'printf "%s\n" "$ENCRYPTION_KEY"'
+  ```
+
+  To restore onto a new install, set `ENCRYPTION_KEY` in the panel before its first start. A value
+  set there takes the place of a generated one.
+
+If `MASTER_KEY_PROVIDER` wraps these keys in `.env`, a restore also needs access to that key
+manager.
+
 ## Source checkout backups
 
 ```bash
