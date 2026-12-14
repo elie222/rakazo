@@ -22,13 +22,15 @@ export async function signInOwner(
   const stop = () => stopProcessTree(child);
   signal.addEventListener("abort", stop, { once: true });
   const lines = createInterface({ input: child.stdout });
+  let closed = false;
   const done = new Promise<void>((resolve, reject) => {
     child.once("error", () =>
       reject(new ConnectionSetupError("Could not start Antigravity sign-in.")),
     );
     child.stdin.on("error", () => reject(new ConnectionSetupError("Antigravity sign-in ended.")));
     child.once("close", (code) => {
-      if (code === 0) resolve();
+      closed = true;
+      if (code === 0 && child.stdin.writableEnded) resolve();
       else reject(new ConnectionSetupError("Antigravity sign-in did not finish. Start again."));
     });
   });
@@ -39,6 +41,7 @@ export async function signInOwner(
         if (url?.origin !== "https://accounts.google.com" || url.username || url.password) continue;
         const code = (await authorize(url.href)).trim();
         signal.throwIfAborted();
+        if (closed) return;
         if (!code || code.length > 8192 || /[\r\n\0]/.test(code)) {
           throw new ClientError("BAD_REQUEST", "Paste the authorization code or callback URL.");
         }

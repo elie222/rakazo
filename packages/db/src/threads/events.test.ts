@@ -4930,6 +4930,7 @@ describe("sendUserMessage", () => {
           userId: "owner",
           status: "queued",
           trigger: "webhook",
+          OR: [{ wakeAt: null }, { wakeAt: { lte: expect.any(Date) } }],
           sourceMessage: { clientNonce: { startsWith: "delivery-group:first:" } },
         }),
       }),

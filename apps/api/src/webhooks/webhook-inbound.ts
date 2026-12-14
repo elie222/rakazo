@@ -434,8 +434,11 @@ export async function deliverWebhookEvent(
 
   if (!sent) return { ok: true as const, ignored: true as const };
   if (sent.runId) {
+    // A retry can be scheduled between replay lookup and enqueue.
     await Promise.all(
-      [sent.runId, ...(sent.additionalRunIds ?? [])].map((id) => wakeRun(deps.jobs, id)),
+      [sent.runId, ...(sent.additionalRunIds ?? [])].map((id) =>
+        wakeRun(deps.jobs, id, { keepExisting: true }),
+      ),
     );
   }
 

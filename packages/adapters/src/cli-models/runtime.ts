@@ -113,12 +113,7 @@ export function cliModelRuntime(
           start: <T>(open: () => T) =>
             asOwner(() =>
               deps.prisma.$transaction(async (tx) => {
-                const [current] = await tx.$queryRaw<Array<{ id: string }>>`SELECT c.id
-                  FROM user_model_credentials c JOIN "user" u ON u.id = c."userId"
-                  WHERE c.id = ${model.connectionId} AND c."userId" = ${profile.ownerId}
-                    AND c.provider = ${descriptor.id} AND c."secretId" = ${profile.secretId}
-                    AND u."deactivatedAt" IS NULL FOR SHARE OF c, u`;
-                if (!current) throw new ClientError("FORBIDDEN", "Connect your CLI account again.");
+                // Match bot settings writes: lock the bot before the credential.
                 // Membership or archive state may change during CLI initialization.
                 const [member] = await tx.$queryRaw<Array<{ userId: string }>>`SELECT sm."userId"
                   FROM space_members sm JOIN bots b ON b."spaceId" = sm."spaceId"
@@ -126,6 +121,12 @@ export function cliModelRuntime(
                     AND (${auxiliary?.spaceId ?? null}::text IS NULL OR sm."spaceId" = ${auxiliary?.spaceId ?? null})
                   FOR SHARE OF sm, b`;
                 if (!member) throw new ClientError("FORBIDDEN", "Connect your CLI account again.");
+                const [current] = await tx.$queryRaw<Array<{ id: string }>>`SELECT c.id
+                  FROM user_model_credentials c JOIN "user" u ON u.id = c."userId"
+                  WHERE c.id = ${model.connectionId} AND c."userId" = ${profile.ownerId}
+                    AND c.provider = ${descriptor.id} AND c."secretId" = ${profile.secretId}
+                    AND u."deactivatedAt" IS NULL FOR SHARE OF c, u`;
+                if (!current) throw new ClientError("FORBIDDEN", "Connect your CLI account again.");
                 // A ticket can close or change hands during CLI initialization.
                 if (ticketRun && !(await ownerAssignedTicket(tx, ticketRun, true)))
                   throw new ClientError("FORBIDDEN", "This ticket assignment is no longer active.");

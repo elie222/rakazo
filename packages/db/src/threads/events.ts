@@ -514,6 +514,7 @@ export async function sendUserMessage(
               userId: input.userId,
               status: "queued",
               trigger: "webhook",
+              OR: [{ wakeAt: null }, { wakeAt: { lte: new Date() } }],
               sourceMessage: { clientNonce: { startsWith: deliveryGroupPrefix(message.id) } },
             },
             select: { id: true },

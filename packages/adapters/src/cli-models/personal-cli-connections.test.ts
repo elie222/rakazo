@@ -389,8 +389,10 @@ describe("cliModelRuntime", () => {
         let archived = false;
         let status = "running";
         let fence = 3;
+        let botLocked = false;
         const lookup = async (query: TemplateStringsArray, ...values: unknown[]) => {
           const sql = query.join("");
+          if (sql.includes("FROM user_model_credentials")) expect(botLocked).toBe(true);
           if (sql.includes("FROM runs")) {
             expect(sql).toContain("FOR SHARE");
             expect(sql).toContain("status = 'running'");
@@ -406,6 +408,7 @@ describe("cliModelRuntime", () => {
           }
           if (sql.includes("space_members")) {
             expect(sql).toContain("FOR SHARE OF sm, b");
+            botLocked = true;
             if (!member || (archived && sql.includes('b."archivedAt" IS NULL'))) return [];
           }
           return [{ id: "connection" }];
@@ -427,8 +430,10 @@ describe("cliModelRuntime", () => {
               status: "completed",
             }),
           },
-          $transaction: (work: (tx: unknown) => Promise<unknown>) =>
-            work({ $queryRaw: lookup, ticket }),
+          $transaction: (work: (tx: unknown) => Promise<unknown>) => {
+            botLocked = false;
+            return work({ $queryRaw: lookup, ticket });
+          },
           ticket,
         });
         const runtime = cliModelRuntime(

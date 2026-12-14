@@ -442,6 +442,12 @@ describe("inbound webhook HTTP route", () => {
 
   it("accepts a valid secret and JSON payload", async () => {
     const deps = createDeps({ routines: [WEBHOOK_ROUTINE] });
+    deps.sendUserMessage.mockResolvedValueOnce({
+      messageId: "msg-1",
+      runId: "run-1",
+      additionalRunIds: ["run-2"],
+      seq: 3,
+    });
     const app = mount(deps);
     const res = await app.request("/api/v1/bots/bot-1/webhook", {
       method: "POST",
@@ -470,7 +476,13 @@ describe("inbound webhook HTTP route", () => {
     // Marked as a delivery; the prompt it was given stays in the text block.
     const { blocks, prompt } = deps.sendUserMessage.mock.calls[0]![0];
     expect(blocks).toEqual([{ kind: "delivery" }, { kind: "text", text: prompt }]);
-    expect(deps.enqueue).toHaveBeenCalled();
+    for (const runId of ["run-1", "run-2"])
+      expect(deps.enqueue).toHaveBeenCalledWith(
+        expect.objectContaining({
+          payload: expect.objectContaining({ runId }),
+          keepExisting: true,
+        }),
+      );
   });
 
   it("pins a routine model when every matching routine chose it", async () => {
