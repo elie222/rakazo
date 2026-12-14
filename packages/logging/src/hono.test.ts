@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { describe, expect, it } from "vitest";
 import { runWithLogContext } from "./context.js";
-import { markExpectedFailure, requestLogging } from "./hono.js";
+import { logRouteMiss, markExpectedFailure, requestLogging } from "./hono.js";
 import { outgoingCorrelationHeaders, parseTraceparent } from "./index.js";
 import { createLogger } from "./logger.js";
 import { createTestSink } from "./test-sink.js";
@@ -9,6 +9,7 @@ import type { Logger } from "./types.js";
 
 function appWith(logger: Logger) {
   const app = new Hono();
+  app.notFound(logRouteMiss);
   app.use("*", requestLogging(logger));
   app.get("/health", (c) => c.json({ ok: true }));
   app.get("/items/:id", (c) => c.json({ id: c.req.param("id") }));
@@ -88,6 +89,23 @@ describe("hono request logging", () => {
       "http.duration_ms": expect.any(Number),
     });
     expect(JSON.stringify(sink.events)).not.toContain("private-");
+  });
+
+  it("distinguishes a routing miss from a wildcard handler returning its own 404", async () => {
+    const sink = createTestSink();
+    const app = appWith(createLogger({ service: "rakazo-api", sinks: [sink] }));
+    app.use("/rpc/*", async (c, next) =>
+      c.req.method === "POST" ? c.json({ error: "missing" }, 404) : next(),
+    );
+    await app.request("/rpc/private-segment");
+    await app.request("/rpc/private-segment", { method: "POST" });
+    expect(sink.events[0]).toMatchObject({
+      "http.route": "unmatched",
+      "http.route_prefix": "/rpc/*",
+      "http.status": 404,
+    });
+    expect(sink.events[1]).toMatchObject({ "http.route": "/rpc/*", "http.status": 404 });
+    expect(JSON.stringify(sink.events)).not.toContain("private-segment");
   });
 
   it("uses info, warn, and error by status class", async () => {

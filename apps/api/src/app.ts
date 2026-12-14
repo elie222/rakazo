@@ -92,7 +92,7 @@ import {
   installLogger,
   SERVICE_NAMES,
 } from "@rakazo/logging";
-import { requestLogging } from "@rakazo/logging/hono";
+import { logRouteMiss, requestLogging } from "@rakazo/logging/hono";
 import { MarkdownMemoryStore } from "@rakazo/memory";
 import { Hono } from "hono";
 import { cors } from "hono/cors";
@@ -758,7 +758,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
   };
   const router = createRouter(routerDeps);
   const app = new Hono();
-  app.onError(handleHttpError);
+  app.onError(handleHttpError).notFound(logRouteMiss);
   const inFlight = trackInFlightRequests();
   app.use("*", inFlight.middleware);
   app.use("*", requestLogging(logger));

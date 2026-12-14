@@ -1,4 +1,4 @@
-import type { MiddlewareHandler } from "hono";
+import type { MiddlewareHandler, NotFoundHandler } from "hono";
 import { enrichLogContext, getLogContext } from "./context.js";
 import { correlationBindings, establishRequestCorrelation } from "./correlation.js";
 import { formatTraceparent } from "./ids.js";
@@ -39,7 +39,7 @@ export function requestLogging(logger?: Logger): MiddlewareHandler {
           // Completion records stay searchable without creating a second collector issue.
           "error.report": !failure && !context["error.reported"],
           "http.method": c.req.method,
-          "http.route": matchedRoute(c.req.routePath),
+          "http.route": context["http.route_prefix"] ? "unmatched" : matchedRoute(c.req.routePath),
           "http.status": status,
           "http.duration_ms": Math.round(performance.now() - started),
         });
@@ -68,3 +68,11 @@ function matchedRoute(routePath: string): string {
   // A path without a route template can contain arbitrary credentials or personal data.
   return routePath && routePath !== "/*" && routePath !== "*" ? routePath : "unmatched";
 }
+
+/** A prefix middleware can fall through to Hono's default 404. Preserve its safe
+ * template separately, without relabeling a handler's own 404 as a routing miss. */
+export const logRouteMiss: NotFoundHandler = (c) => {
+  const route = matchedRoute(c.req.routePath);
+  if (route.endsWith("/*")) enrichLogContext({ "http.route_prefix": route });
+  return c.text("404 Not Found", 404);
+};
