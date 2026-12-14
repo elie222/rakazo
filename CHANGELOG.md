@@ -6,6 +6,27 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.30.0] - 2026-12-14
+
+### Added
+
+- **Web and desktop:** Live speech-to-speech voice chat with OpenAI Realtime, Google Gemini Live, and xAI Realtime, with instant barge-in and automatic fallback to turn-based voice. Voice settings also add Google Gemini (live, text-to-speech, and speech-to-text) and reuse connected OpenAI and Google model keys.
+- Bots using a supported computer provider can spin up disposable Linux dev sandboxes and save configured environments as reusable Space templates.
+- Choose a bot style visually from Original, Graphic, Matte, Birds, and Minimal in General settings and Avatar Studio, customize mascot headwear and accessories or Birds outfits with a live preview, and start a Custom style generation request.
+
+### Changed
+
+- **Mobile:** Inbox header and footer glass controls float transparently over the scrolling chat list in split view.
+
+### Fixed
+
+- **iOS:** Audio attachments in chats play when Silent mode is on.
+- Large file and workspace archive downloads from Boat sandboxes retry transient network and server errors.
+
+### Self-host upgrade notes
+
+- `PHONE_CALLS_ENABLED` now defaults to `true`, turning in-app voice calls on when a voice provider is configured. Set `PHONE_CALLS_ENABLED=false` to keep them off; see [docs/self-host.md](docs/self-host.md).
+
 ## [0.29.0] - 2026-12-14
 
 ### Security
