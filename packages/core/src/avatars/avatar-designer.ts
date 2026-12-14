@@ -9,6 +9,7 @@ export async function avatarDesignerRequest(
   scope: readonly unknown[],
   text: string,
   create: (input: { requestId: string }) => Promise<Bot>,
+  read: (threadKey: string) => string,
   write: (threadKey: string, text: string) => boolean,
 ) {
   const key = JSON.stringify(scope);
@@ -19,7 +20,8 @@ export async function avatarDesignerRequest(
   // A second response for the same intent must not overwrite edits made after the first.
   if (intent.draftSaved === undefined) {
     const thread = chatThreadKey(composerDraftKey({ botId: bot.id }), bot.threadId);
-    intent.draftSaved = write(thread, text);
+    // The roster can expose the chat before creation returns. Preserve anything typed there.
+    intent.draftSaved = read(thread).length > 0 || write(thread, text);
   }
   // Only the latest picker can finish the request. It may still need to retry a lost response.
   if (attempt === intent.attempt) intents.delete(key);

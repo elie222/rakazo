@@ -642,7 +642,7 @@ it("keeps a lost designer request scoped to its Space across picker visits", asy
   expect(calls[2]?.[1]).toEqual(calls[0]?.[1]);
 });
 
-it.each(["open", "blurred", "closed", "storage unavailable"])(
+it.each(["open", "blurred", "closed", "storage unavailable", "edited from roster"])(
   "keeps the designer draft when General is %s",
   async (state) => {
     const { screen } = await renderAccount(General);
@@ -667,17 +667,21 @@ it.each(["open", "blurred", "closed", "storage unavailable"])(
         failing.create = true;
       }
       const threadId = `thread-${state}`;
+      const scope = composerDraftScope("user-1", "designer", undefined, threadId)!;
+      const edited = state === "edited from roster";
+      if (edited) writeComposerDraft(scope, "My own request", []);
       await act(async () => created.resolve({ id: "designer", threadId }));
       await act(flush);
-      const scope = composerDraftScope("user-1", "designer", undefined, threadId)!;
-      expect(readComposerDraft(scope).text).toBe(avatarSetRequest.message);
+      expect(readComposerDraft(scope).text).toBe(
+        edited ? "My own request" : avatarSetRequest.message,
+      );
       if (state === "storage unavailable") {
         expect(Alert.alert).toHaveBeenCalled();
         expect(readComposerDraft({ ...scope, userId: "other" }).text).toBe("");
         writeComposerDraft(scope, "", []);
         expect(readComposerDraft(scope).text).toBe("");
       }
-      if (state === "open" || state === "storage unavailable") {
+      if (state === "open" || state === "storage unavailable" || edited) {
         expect(close).toHaveBeenCalledBefore(account.push);
         expect(account.push).toHaveBeenCalledWith({
           pathname: "/thread",

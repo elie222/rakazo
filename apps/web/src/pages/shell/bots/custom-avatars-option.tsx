@@ -6,7 +6,7 @@ import { avatarDesignerRequest } from "@rakazo/core";
 import { avatarRequestText } from "@rakazo/i18n/avatar-label";
 import { toast } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
-import { replaceComposerDraft } from "../../../lib/composer/composer-draft";
+import { readComposerDraft, replaceComposerDraft } from "../../../lib/composer/composer-draft";
 import { useSave, useSpaceQueries } from "../../../lib/query/query";
 import { selectedSpaceId } from "../../../lib/query/rpc";
 import { SpaceRpcProvider } from "../../../lib/query/space-rpc";
@@ -32,6 +32,7 @@ function CustomAvatarsItem({ onOpenBot }: { onOpenBot: (bot: Bot) => void }) {
         read.queryKey,
         avatarRequestText(),
         (input) => rpc.botAvatars.createDesigner(input),
+        readComposerDraft,
         (key, text) => replaceComposerDraft(key, text, []),
       ),
     onSaved: ({ bot, draftSaved }) => {

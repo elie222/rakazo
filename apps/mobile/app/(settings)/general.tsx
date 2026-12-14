@@ -28,7 +28,7 @@ import {
   getCachedAppearancePreference,
   setAppearancePreference,
 } from "../../lib/appearance/appearance";
-import { writeComposerDraft } from "../../lib/composer/composer-draft";
+import { readComposerDraft, writeComposerDraft } from "../../lib/composer/composer-draft";
 import {
   setComposerEnterToSendPreference,
   useComposerHardwareEnterPreference,
@@ -98,6 +98,7 @@ export default function General() {
         [apiBase, userId, spaceId],
         avatarRequestText(),
         (input) => send("botAvatars/createDesigner", input),
+        (threadKey) => readComposerDraft({ apiBase, userId, threadKey }).text,
         (threadKey, text) => writeComposerDraft({ apiBase, userId, threadKey }, text, []),
       );
     },
