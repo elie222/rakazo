@@ -208,6 +208,8 @@ describePostgres("Space policies (PostgreSQL)", () => {
       media.capabilities.images = true;
     }
     expect(await system.bot.count({ where: { spaceId } })).toBe(1);
+    // Earlier Exact clients serialize a no-input RPC as an empty object.
+    expect((await call(owner, "botAvatars/createDesigner", {})).status).toBe(200);
     expect(media.generateImage).not.toHaveBeenCalled();
   });
 

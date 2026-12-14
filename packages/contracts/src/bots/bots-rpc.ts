@@ -319,7 +319,9 @@ export const botsRpc = {
       z.object({ available: z.boolean(), canCreateDesigner: z.boolean().optional() }),
     ),
     /** Creates a bot, with no intro, that the person asks for a matching picture for every bot in the space. */
-    createDesigner: oc.input(z.object({ requestId: z.uuid() }).optional()).output(BotSchema),
+    createDesigner: oc
+      .input(z.object({ requestId: z.uuid().optional() }).optional())
+      .output(BotSchema),
   },
   /** The vault this Space uses, for apps that predate it. The bot only checks access. */
   botSecrets: {

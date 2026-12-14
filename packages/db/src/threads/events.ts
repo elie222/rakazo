@@ -56,7 +56,11 @@ import {
   followOrganizationChanges,
   publishOrganizationChange,
 } from "../spaces/organization-changes.js";
-import { followSpaceChanges, publishSpaceChange } from "../spaces/space-changes.js";
+import {
+  followSpaceChanges,
+  publishMediaAllowanceChange,
+  publishSpaceChange,
+} from "../spaces/space-changes.js";
 import { SpaceDeletionInProgressError, spaceTakesWork } from "../spaces/spaces.js";
 import { createChatAlerts } from "./chat-alerts.js";
 import {
@@ -305,11 +309,8 @@ export function createThreadEvents(
         followOrganizationChanges(realtime, userId, signal),
     }),
     publishSpaceChange: (spaceId, kind) => publishSpaceChange(realtime, spaceId, kind),
-    // A Space guest shares its media allowance. The charge schedules its own retry.
     publishMediaAllowanceChange: (organizationId) =>
-      publishOrganizationChange(prisma, realtime, organizationId, [], {
-        mediaAllowance: true,
-      }),
+      publishMediaAllowanceChange(prisma, realtime, organizationId),
     publishOrganizationChange: (organizationId, alsoUserIds) =>
       publishOrganizationChange(prisma, realtime, organizationId, alsoUserIds),
     answerRunInput: (input) => answerRunInput(prisma, input, realtime, options.runSecretWriter),

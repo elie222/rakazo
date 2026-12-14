@@ -31,7 +31,8 @@ export function botAvatarRoutes(ctx: RouterContext) {
       }),
       // No intro run: the person's own first message, already in its composer, starts it.
       createDesigner: authed.botAvatars.createDesigner.handler(async ({ context, input }) => {
-        const spawnKey = input && `avatar-designer:${context.actor.userId}:${input.requestId}`;
+        const spawnKey =
+          input?.requestId && `avatar-designer:${context.actor.userId}:${input.requestId}`;
         if (spawnKey) {
           const existing = await deps.prisma.bot.findUnique({
             where: {

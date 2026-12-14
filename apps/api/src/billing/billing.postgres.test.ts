@@ -1,5 +1,5 @@
 import type { ProductAnalytics } from "@rakazo/adapter-kit";
-import { BillingEmulator } from "@rakazo/adapters";
+import { BillingEmulator, InMemoryRealtimeFanout } from "@rakazo/adapters";
 import type { Actor, AnalyticsEvent, AnalyticsPersonProperties } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import { billingAccountForOrganization, createBillingAccount, createDb } from "@rakazo/db";
@@ -29,6 +29,7 @@ describePostgres("billing service (PostgreSQL)", () => {
   };
   const member: Actor = { ...owner, userId: memberId, email: `${memberId}@rakazo.test` };
   const emulator = new BillingEmulator();
+  const realtime = new InMemoryRealtimeFanout();
   const events: Array<[string, AnalyticsEvent]> = [];
   const people: Array<[string, AnalyticsPersonProperties]> = [];
   const analytics: ProductAnalytics = {
@@ -47,7 +48,7 @@ describePostgres("billing service (PostgreSQL)", () => {
       await db.prisma.$disconnect();
       await db.pool.end();
     };
-    billing = createBillingService({ prisma, provider: emulator, webOrigin, analytics });
+    billing = createBillingService({ prisma, provider: emulator, webOrigin, analytics, realtime });
     const createdAt = new Date();
     for (const id of [ownerId, memberId]) {
       await prisma.user.create({
@@ -110,7 +111,13 @@ describePostgres("billing service (PostgreSQL)", () => {
     });
 
     emulator.completeCheckout(customerId);
+    const changes: string[] = [];
+    const unsubscribe = await realtime.subscribe(`space-changes:${spaceId}`, (kind) =>
+      changes.push(kind),
+    );
     await billing.syncForActor(owner);
+    await expect.poll(() => changes).toContain("mediaAllowance");
+    await unsubscribe();
     await expect(billing.status(owner)).resolves.toMatchObject({
       access: true,
       state: "trialing",

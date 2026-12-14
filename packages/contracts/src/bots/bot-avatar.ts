@@ -9,6 +9,10 @@ export function resolveBotAvatarSet(value?: string | null): BotAvatarSet {
   return BotAvatarSetSchema.options.find((set) => set === value) ?? "organic";
 }
 
+export function affectsAvatarGeneration(kind: unknown) {
+  return kind === "preferences" || kind === "capabilities" || kind === "mediaAllowance";
+}
+
 export function canCreateAvatarDesigner(generation?: {
   available: boolean;
   canCreateDesigner?: boolean;

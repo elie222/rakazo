@@ -32,6 +32,7 @@ import {
   shippedBotAvatarShapePath,
   wardrobeChoices,
 } from "@rakazo/core/avatar-art";
+import { newClientId } from "@rakazo/core/call-client";
 import { avatarMessage } from "@rakazo/i18n/avatar-messages";
 import { avatarSetRequest } from "@rakazo/i18n/avatar-set-request";
 import type { Result, Sources } from "../../app.contract.d.ts";
@@ -190,12 +191,13 @@ export const avatarSources: Pick<
       : "";
   },
   createAvatarDesigner: async ([space, retryId, retryKey], store, storage) => {
-    const requestId = retryKey || crypto.randomUUID();
+    let requestId = retryKey;
     let id = "";
     const { error } = await reply(async () => {
       const base = serverBase(store);
       const token = store.get(KEPT.token);
       if (!space || !token) return;
+      requestId ||= newClientId();
       const createdId =
         retryId ||
         (await rpc(store, "botAvatars/createDesigner", { requestId }, { base, token, space })).id;

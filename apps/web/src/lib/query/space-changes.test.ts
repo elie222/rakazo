@@ -28,8 +28,10 @@ it("marks only the reads a change kind covers as stale", async () => {
       .map(([name]) => name);
 
   await spaceChanged("runs", client);
-  expect(invalidated()).toEqual(["runs", "history", "usage", "generation"]);
+  expect(invalidated()).toEqual(["runs", "history", "usage"]);
   await spaceChanged("routines", client);
+  expect(invalidated()).toEqual(["runs", "history", "usage", "routines"]);
+  await spaceChanged("mediaAllowance", client);
   expect(invalidated()).toEqual(["runs", "history", "usage", "generation", "routines"]);
 });
 

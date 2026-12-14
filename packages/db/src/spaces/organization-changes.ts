@@ -22,17 +22,13 @@ export function publishOrganizationChange(
   realtime: RealtimeFanout | undefined,
   organizationId: string,
   alsoUserIds: readonly string[] = [],
-  options: {
-    sleep?: (ms: number) => Promise<void>;
-    waitForPublish?: boolean;
-    mediaAllowance?: boolean;
-  } = {},
+  options: { sleep?: (ms: number) => Promise<void>; waitForPublish?: boolean } = {},
 ): Promise<void> {
   if (!realtime) return Promise.resolve();
   const publish = async () => {
     const members = await runAsSystem("signal an organization's members", () =>
       prisma.member.findMany({
-        where: { organizationId, ...(options.mediaAllowance ? {} : { role: { not: GUEST_ROLE } }) },
+        where: { organizationId, role: { not: GUEST_ROLE } },
         select: { userId: true },
       }),
     );
@@ -41,8 +37,6 @@ export function publishOrganizationChange(
       [...userIds].map((userId) => realtime.publish(organizationChangesTopic(userId), "")),
     );
   };
-  // The charge already scheduled a durable retry. Propagate failures so it stays scheduled.
-  if (options.mediaAllowance) return publish();
   const published = retryWhileDatabaseUnavailable(publish, {
     source: "organization signal",
     waitMs: PUBLISH_RETRY_MS,
