@@ -4,8 +4,14 @@ import {
   meetingMediaPageUrl,
   meetingMediaSignature,
 } from "@rakazo/adapters/meeting-media";
-import type { Actor } from "@rakazo/contracts";
-import { isAbortError, isTimeoutError, pollUntil, requestDeadline } from "@rakazo/core";
+import type { Actor, MeetingSessionSafety } from "@rakazo/contracts";
+import {
+  isAbortError,
+  isTimeoutError,
+  meetingSafetyCapabilities,
+  pollUntil,
+  requestDeadline,
+} from "@rakazo/core";
 import { timingSafeStringEqual } from "@rakazo/core/node/secrets-guard";
 import { getLogger } from "@rakazo/logging";
 import type { Hono } from "hono";
@@ -36,6 +42,8 @@ export interface MeetingMediaSession {
   /** Whether this deployment has enabled voice for the camera page. */
   voice: boolean;
   admitted: boolean;
+  /** Enforced meeting safety snapshot for this session. */
+  safety?: MeetingSessionSafety;
 }
 
 type ActiveSession = MeetingMediaSession & { sessionId: string; recentSpeech: string };
@@ -65,16 +73,17 @@ export function createMeetingMediaBridge(deps: {
     const expected = meetingMediaSignature(deps.signingSecret, `${sessionId}.${expiresAt}.${mode}`);
     if (!timingSafeStringEqual(claimedSignature, expected)) return null;
     const session = await deps.loadSession(sessionId);
-    return session
-      ? {
-          ...session,
-          // The grant must match the join that disclosed live voice, regardless of config changes.
-          voice: session.voice && mode === "voice",
-          sessionId,
-          expiresAt: Number(expiresAt),
-          grant: token[0],
-        }
-      : null;
+    if (!session) return null;
+    const caps = meetingSafetyCapabilities(session.safety);
+    if (!caps.allowCamera) return null;
+    return {
+      ...session,
+      // The grant must match the join that disclosed live voice, and active safety modes win.
+      voice: session.voice && mode === "voice" && caps.allowVoice,
+      sessionId,
+      expiresAt: Number(expiresAt),
+      grant: token[0],
+    };
   }
 
   return {

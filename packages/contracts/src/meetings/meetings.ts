@@ -63,6 +63,24 @@ export const MeetingAttendanceSchema = z.object({
 });
 export type MeetingAttendance = z.infer<typeof MeetingAttendanceSchema>;
 
+export const MeetingSessionSafetySchema = z.object({
+  muted: z.boolean().default(false),
+  cameraOff: z.boolean().default(false),
+  awaitingTrustConfirmation: z.boolean().default(false),
+  initiatedByRoutine: z.boolean().default(false),
+  /** The user trusted this meeting, so calendar changes no longer ask again. */
+  trustConfirmed: z.boolean().default(false),
+});
+export type MeetingSessionSafety = z.infer<typeof MeetingSessionSafetySchema>;
+
+const MeetingControlActionSchema = z.enum([
+  "disableInteractivity",
+  "enableInteractivity",
+  "turnOffCamera",
+  "confirmTrust",
+]);
+export type MeetingControlAction = z.infer<typeof MeetingControlActionSchema>;
+
 const meeting = z.object({
   id: z.string(),
   platform: MeetingPlatformSchema,
@@ -70,6 +88,7 @@ const meeting = z.object({
   createdAt: z.number(),
   transcriptAvailable: z.boolean(),
   error: z.string().optional(),
+  safety: MeetingSessionSafetySchema.optional(),
 });
 
 const session = z.object({ id: z.string().min(1).max(128) });
@@ -91,6 +110,9 @@ export const meetingsRpc = {
       )
       .output(z.void()),
     leave: oc.input(session).output(z.void()),
+    control: oc
+      .input(session.extend({ action: MeetingControlActionSchema }))
+      .output(z.object({ safety: MeetingSessionSafetySchema, requiresRejoin: z.boolean() })),
     transcript: oc.input(session).output(transcript),
     shareTranscript: oc.input(session).output(z.void()),
     deleteTranscript: oc.input(session).output(z.void()),

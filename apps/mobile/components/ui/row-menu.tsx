@@ -9,10 +9,12 @@ import { resolveMobileAppearance } from "../../lib/appearance/appearance";
 export function RowMenu({
   actions,
   onAction,
+  disabled,
   children,
 }: {
   actions: MenuAction[];
   onAction: (action: string) => void;
+  disabled?: boolean;
   children: ReactNode;
 }) {
   // Native menu hosts size to their contents, so measure outside the host.
@@ -21,7 +23,14 @@ export function RowMenu({
     <View onLayout={(event) => setWidth(event.nativeEvent.layout.width)} style={styles.fullWidth}>
       <MenuView
         style={styles.fullWidth}
-        actions={actions}
+        actions={
+          disabled
+            ? actions.map((action) => ({
+                ...action,
+                attributes: { ...action.attributes, disabled: true },
+              }))
+            : actions
+        }
         colorScheme={resolveMobileAppearance()}
         onPressAction={({ nativeEvent }) => onAction(nativeEvent.event)}
       >

@@ -11,6 +11,12 @@ export interface MeetingCalendarEvent {
   meetingUrl: string | null;
   cancelled: boolean;
   declined: boolean;
+  /** Organizer email reported by the calendar provider, when present. */
+  organizerEmail?: string | null;
+  /** True when the connected calendar owner is the organizer. */
+  organizerIsSelf?: boolean;
+  /** Attendee email addresses reported by the calendar provider, when present. */
+  attendeeEmails?: readonly string[];
 }
 
 export type MeetingCalendarChange =

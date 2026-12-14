@@ -1,4 +1,4 @@
-import { createHash, createHmac, randomUUID, timingSafeEqual } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type {
   JobPublisher,
   MeetingCalendarEvent,
@@ -6,12 +6,12 @@ import type {
   MeetingJoinRequest,
 } from "@rakazo/adapter-kit";
 import { MeetingCalendarScheduleRejected, RetryJobLaterError } from "@rakazo/adapter-kit";
-import type { Actor, MeetingCalendarUpcoming } from "@rakazo/contracts";
-import { ClientError, deadlineSignal } from "@rakazo/core";
+import type { Actor, MeetingCalendarUpcoming, MeetingSessionSafety } from "@rakazo/contracts";
+import { ClientError, deadlineSignal, initialMeetingSafety } from "@rakazo/core";
 import type { HeldLease, Prisma, PrismaClient } from "@rakazo/db";
 import { assertLeaseHeld, LeaseHeldError, runAsSystem, withLease } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
-import { parseMeetingUrl } from "../meeting-link.js";
+
 import {
   countSpaceMeetingsForDay,
   MEETING_DAILY_LIMIT,
@@ -20,9 +20,18 @@ import {
 } from "../meeting-service.js";
 import { CalendarAuthorization, signCalendarConnectionRef } from "./calendar-authorization.js";
 import {
+  bookedMeetingSafety,
+  bookingConfigDigest,
+  calendarDigest,
+  eligibleCalendarLink,
+  loadBookedSessionSafety,
+  loadBookingSafety,
+  loadCalendarTrustContext,
+  matchCalendarConnectionRef,
   matchCalendarRule,
   meetingBookingKey,
   selectedCalendarRule,
+  settleBookedMeetingSafety,
   syncScheduledTranscriptSharing,
 } from "./calendar-rules.js";
 
@@ -102,13 +111,13 @@ export class MeetingCalendarService {
         where: { connectionId: connection.id, linked: true },
       }),
     ]);
-    const scheduled = new Set(bookings.map((booking) => booking.eventId));
+    const bookingSafety = await loadBookingSafety(prisma, actor, bookings);
     for await (const event of provider.listEvents(
       connection.externalCalendarId,
       this.upcomingWindow(),
       deadlineSignal(15_000),
     )) {
-      const link = this.eligibleLink(event);
+      const link = eligibleCalendarLink(event, this.upcomingWindow());
       if (!link) continue;
       const rule = matchCalendarRule(rules, event);
       const selection = !rule
@@ -128,7 +137,8 @@ export class MeetingCalendarService {
         platform: link.platform,
         recurring: event.seriesId !== null,
         selection,
-        scheduled: scheduled.has(event.id),
+        scheduled: bookingSafety.has(event.id),
+        ...bookingSafety.get(event.id),
       });
     }
     events.sort((first, second) => first.startsAt - second.startsAt);
@@ -175,7 +185,11 @@ export class MeetingCalendarService {
       throw new ClientError("CONFLICT", "Connect a calendar first.");
     }
     const event = await provider.getEvent(eventId, deadlineSignal(10_000));
-    if (!event || event.calendarId !== connection.externalCalendarId || !this.eligibleLink(event)) {
+    if (
+      !event ||
+      event.calendarId !== connection.externalCalendarId ||
+      !eligibleCalendarLink(event, this.upcomingWindow())
+    ) {
       throw new ClientError("NOT_FOUND", "This calendar meeting is no longer available.");
     }
     const scope = action === "series" || action === "removeSeries" ? "series" : "event";
@@ -294,7 +308,7 @@ export class MeetingCalendarService {
       if (!connection) {
         const signal = deadlineSignal(8_000);
         const remote = await provider.getConnection(calendarId, signal);
-        const id = this.matchConnectionRef(remote?.connectionRef);
+        const id = matchCalendarConnectionRef(this.options.oauthStateKey, remote?.connectionRef);
         if (!remote || !id) return;
         connection = await prisma.meetingCalendarConnection.findFirst({
           where: { id, provider: provider.id, externalCalendarId: null },
@@ -370,6 +384,7 @@ export class MeetingCalendarService {
 
           await this.scheduleCalendarRefresh(connectionId);
           const window = this.upcomingWindow();
+          const trustContext = await loadCalendarTrustContext(prisma, connection);
           const events = [];
           let retryCancellation: unknown;
           for await (const event of provider.listEvents(calendarId, window, lease.signal))
@@ -385,7 +400,7 @@ export class MeetingCalendarService {
               previous || matchCalendarRule(connection.rules, event)?.botId
                 ? await selectedCalendarRule(prisma, connectionId, event)
                 : null;
-            const link = this.eligibleLink(event, window);
+            const link = eligibleCalendarLink(event, window);
             const bot = rule?.botId
               ? await prisma.bot.findFirst({
                   where: { id: rule.botId, spaceId: connection.spaceId, archivedAt: null },
@@ -398,21 +413,25 @@ export class MeetingCalendarService {
               if (event.startsAt <= this.now()) continue;
               const key = meetingBookingKey(connection.spaceId, bot.id, link.key, event.startsAt);
               const expiresAt = new Date(event.startsAt.getTime() + MEETING_SESSION_DURATION);
-              const configDigest = createHmac("sha256", this.options.oauthStateKey)
-                .update(JSON.stringify([link.url, bot.name, event.startsAt.toISOString()]))
-                .digest("base64url");
-              const reservation = { configDigest, expiresAt, key };
-              if (previous) {
-                const prior = await prisma.meetingSession.findFirst({
+              const prior =
+                previous &&
+                (await prisma.meetingSession.findFirst({
                   where: { id: previous.sessionId },
-                  select: { activeKey: true, closedAt: true, status: true },
-                });
+                  select: { activeKey: true, closedAt: true, status: true, safety: true },
+                }));
+              const fresh = initialMeetingSafety({ ...trustContext, calendarEvent: event });
+              const { oauthStateKey } = this.options;
+              const digest = bookingConfigDigest(oauthStateKey, link.url, bot.name, event.startsAt);
+              const configDigest = digest(bookedMeetingSafety(previous?.sessionId, prior, fresh));
+              const reservation = { digest, expiresAt, key, fresh };
+              if (previous) {
                 if (!prior || prior.closedAt || prior.status === "leaving") {
                   await this.cancelBooking(connectionId, previous, event, bot.id, lease);
                   continue;
                 }
                 if (
                   prior.activeKey === key &&
+                  prior.safety !== null &&
                   previous.linked &&
                   previous.configDigest === configDigest
                 ) {
@@ -431,7 +450,7 @@ export class MeetingCalendarService {
                   await this.removeBooking(connectionId, previous, lease);
               }
 
-              const sessionId = await this.reserve(
+              const reserved = await this.reserve(
                 connection,
                 event,
                 bot.id,
@@ -439,7 +458,8 @@ export class MeetingCalendarService {
                 reservation,
                 lease,
               );
-              if (!sessionId) continue;
+              if (!reserved) continue;
+              const { id: sessionId, safety } = reserved;
 
               const booking = { eventId: event.id, sessionId, startsAt: event.startsAt };
               const request = await this.options.buildJoin({
@@ -448,6 +468,7 @@ export class MeetingCalendarService {
                 platform: link.platform,
                 botName: `${bot.name.slice(0, 88)} · Rakazo`,
                 expiresAt,
+                safety,
               });
               if ((await selectedCalendarRule(prisma, connectionId, event))?.botId !== bot.id) {
                 await this.removeBooking(connectionId, booking, lease);
@@ -673,15 +694,14 @@ export class MeetingCalendarService {
       prisma.meetingCalendarBooking.findMany({
         where: { connectionId: connection.id, linked: true },
         orderBy: { eventId: "asc" },
-        select: { eventId: true },
+        select: { eventId: true, sessionId: true },
       }),
     ]);
+    const sessions = await loadBookedSessionSafety(prisma, bookings);
     const visible = events
-      .filter((event) => this.eligibleLink(event))
+      .filter((event) => eligibleCalendarLink(event, this.upcomingWindow()))
       .sort((first, second) => first.id.localeCompare(second.id));
-    const digest = createHmac("sha256", this.options.oauthStateKey)
-      .update(JSON.stringify([visible, rules, bookings]))
-      .digest("base64url");
+    const digest = calendarDigest(this.options.oauthStateKey, [visible, rules, bookings, sessions]);
     if (connection.eventsDigest === digest) return;
 
     // Save the digest after publishing so the durable retry will send the signal
@@ -702,13 +722,15 @@ export class MeetingCalendarService {
     botId: string,
     platform: MeetingJoinRequest["platform"],
     {
-      configDigest,
+      digest,
       expiresAt,
+      fresh,
       key,
       linkedSessionId,
     }: {
       expiresAt: Date;
-      configDigest: string;
+      digest: (safety: MeetingSessionSafety) => string;
+      fresh: MeetingSessionSafety;
       key: string;
       linkedSessionId?: string;
     },
@@ -747,6 +769,8 @@ export class MeetingCalendarService {
           }
           const id = existing?.id ?? randomUUID();
           if (existing) await syncScheduledTranscriptSharing(tx, connection, id, shareTranscript);
+          const safety = existing ? await settleBookedMeetingSafety(tx, id, fresh) : fresh;
+          const configDigest = digest(safety);
           if (!existing) {
             await tx.meetingSession.create({
               data: {
@@ -757,6 +781,7 @@ export class MeetingCalendarService {
                 provider: provider.id,
                 platform,
                 status: "scheduled",
+                safety,
                 shareTranscript,
                 activeKey: key,
                 expiresAt,
@@ -791,7 +816,7 @@ export class MeetingCalendarService {
               shareTranscript,
             },
           });
-          return id;
+          return { id, safety };
         }),
     );
   }
@@ -913,39 +938,16 @@ export class MeetingCalendarService {
     return { upcoming, startsThrough: new Date(upcoming.getTime() + CALENDAR_LOOKAHEAD_MS) };
   }
 
-  private eligibleLink(
-    event: MeetingCalendarEvent,
-    { upcoming, startsThrough } = this.upcomingWindow(),
-  ) {
-    if (
-      event.cancelled ||
-      event.declined ||
-      event.startsAt <= upcoming ||
-      event.startsAt > startsThrough ||
-      event.endsAt <= event.startsAt ||
-      !event.meetingUrl
-    )
-      return null;
-    try {
-      return parseMeetingUrl(event.meetingUrl);
-    } catch (error) {
-      if (error instanceof ClientError) return null;
-      throw error;
-    }
+  async syncOwner(owner: Owner) {
+    const connection = await this.connection(owner);
+    if (!connection?.externalCalendarId || connection.disconnecting) return;
+    await this.runNow(this.backup(connection.id), { coalesceWhenBusy: true });
   }
 
   private requireEnabled(spaceId: string) {
     if (!this.options.enabled(spaceId)) {
       throw new ClientError("FORBIDDEN", "Calendar scheduling is unavailable in this Space.");
     }
-  }
-
-  private matchConnectionRef(ref?: string) {
-    const id = ref?.split(".", 1)[0];
-    if (!id || !ref || !/^[0-9a-f-]{36}$/u.test(id)) return null;
-    const expected = Buffer.from(signCalendarConnectionRef(this.options.oauthStateKey, id));
-    const received = Buffer.from(ref);
-    return expected.length === received.length && timingSafeEqual(expected, received) ? id : null;
   }
 
   private backup(connectionId: string, workMs = SYNC_MS) {

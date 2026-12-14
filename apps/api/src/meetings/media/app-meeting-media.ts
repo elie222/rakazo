@@ -1,4 +1,6 @@
 import type { configuredMeetingMedia } from "@rakazo/adapters/meeting-media";
+import { readMeetingSessionSafety } from "@rakazo/adapters/meeting-media";
+import { meetingSafetyCapabilities } from "@rakazo/core";
 import { memberHasModelAccess, runAsSystem, runAsTenant } from "@rakazo/db";
 import { createMeetingMedia, meetingVoiceReady } from "./meeting-media.js";
 
@@ -40,6 +42,7 @@ export function appMeetingMedia(
             botId: true,
             bot: { select: { name: true } },
             status: true,
+            safety: true,
           },
         });
         if (!row || !enabled(row.spaceId)) return null;
@@ -50,6 +53,10 @@ export function appMeetingMedia(
         return member ? row : null;
       });
       if (!session) return null;
+      const safety = readMeetingSessionSafety(id, session.safety);
+      const caps = meetingSafetyCapabilities(safety);
+      // Camera-off sessions refuse the camera output media page completely.
+      if (!caps.allowCamera) return null;
       const actor = {
         spaceId: session.spaceId,
         userId: session.userId,
@@ -61,7 +68,8 @@ export function appMeetingMedia(
         botId: session.botId,
         botName: session.bot.name,
         admitted: session.status === "joined",
-        voice: config.voice,
+        voice: config.voice && caps.allowVoice,
+        ...(safety && { safety }),
       };
     },
   });

@@ -9,7 +9,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import MeetingsDialog from "./meetings-dialog";
 
-const { list } = vi.hoisted(() => ({ list: vi.fn() }));
+const { list, control } = vi.hoisted(() => ({ list: vi.fn(), control: vi.fn() }));
 vi.mock("../../../lib/query/query", () => ({
   useSpaceQueries: () => ({
     meetings: {
@@ -21,11 +21,15 @@ vi.mock("../../../lib/query/query", () => ({
       },
     },
   }),
-  useSave: () => ({
+  useSave: ({
+    save,
+  }: {
+    save: (input: unknown, rpc: { meetings: { control: typeof control } }) => unknown;
+  }) => ({
     pending: false,
-    run: () => {
-      throw new Error("Unexpected meeting action");
-    },
+    error: null,
+    reset: vi.fn(),
+    run: (input: unknown) => save(input, { meetings: { control } }),
   }),
 }));
 vi.mock("@rakazo/ui-web", () => {
@@ -44,13 +48,29 @@ vi.mock("@rakazo/ui-web", () => {
     DialogContent: Container,
     DialogHeader: Container,
     DialogTitle: Container,
+    DropdownMenu: Container,
+    DropdownMenuContent: Container,
+    DropdownMenuItem: ({ children, onClick }: { children?: ReactNode; onClick?: () => void }) => (
+      <button type="button" role="menuitem" onClick={onClick}>
+        {children}
+      </button>
+    ),
+    DropdownMenuTrigger: ({
+      children,
+      "aria-label": ariaLabel,
+    }: {
+      children?: ReactNode;
+      "aria-label"?: string;
+    }) => (
+      <button type="button" aria-label={ariaLabel}>
+        {children}
+      </button>
+    ),
     Input: (props: ComponentProps<"input">) => <input {...props} />,
   };
 });
 vi.mock("./meeting-calendar", () => ({
-  MeetingCalendar: () => {
-    throw new Error("Unexpected calendar view");
-  },
+  MeetingCalendar: () => null,
 }));
 vi.mock("./meeting-transcript", () => ({
   MeetingTranscript: ({ id }: { id: string }) => <output data-testid="transcript-id">{id}</output>,
@@ -141,4 +161,67 @@ it.each(["en", "fr"])("names transcripts using their platform and %s row date", 
   await act(async () => buttons[1]?.click());
   expect(host.querySelector('[data-testid="transcript-id"]')?.textContent).toBe("second");
   expect(list).toHaveBeenCalledExactlyOnceWith({ botId: "offline-bot" });
+});
+
+it("shows Muted and per-row Grok meeting controls without Enable interactivity on live calls", async () => {
+  control.mockResolvedValue({
+    safety: {
+      muted: true,
+      cameraOff: false,
+      awaitingTrustConfirmation: false,
+      initiatedByRoutine: false,
+    },
+    requiresRejoin: false,
+  });
+  list.mockResolvedValue({
+    enabled: true,
+    meetings: [
+      {
+        id: "safe-call",
+        platform: "google_meet",
+        status: "joined",
+        transcriptAvailable: false,
+        createdAt: firstTime,
+        safety: {
+          muted: true,
+          cameraOff: true,
+          awaitingTrustConfirmation: true,
+          initiatedByRoutine: false,
+        },
+      },
+      {
+        id: "live-call",
+        platform: "zoom",
+        status: "joined",
+        transcriptAvailable: false,
+        createdAt: secondTime,
+        safety: {
+          muted: false,
+          cameraOff: false,
+          awaitingTrustConfirmation: false,
+          initiatedByRoutine: false,
+        },
+      },
+    ],
+  });
+
+  await act(async () =>
+    root.render(
+      <QueryClientProvider client={client}>
+        <MeetingsDialog botId="bot-1" showCalendar={false} onClose={vi.fn()} />
+      </QueryClientProvider>,
+    ),
+  );
+  await act(flush);
+
+  expect(host.textContent).toContain("Muted, Camera off, Trust check needed");
+  expect(host.textContent).not.toContain("Enable interactivity");
+
+  const items = [...host.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')];
+  await act(async () => items.find((b) => b.textContent === "Disable interactivity")?.click());
+  expect(control).toHaveBeenCalledWith({ id: "live-call", action: "disableInteractivity" });
+  await act(async () => items.find((b) => b.textContent === "Turn Off Camera")?.click());
+  expect(control).toHaveBeenCalledWith({ id: "live-call", action: "turnOffCamera" });
+  await act(async () => items.find((b) => b.textContent === "Trust meeting")?.click());
+  expect(control).toHaveBeenCalledWith({ id: "safe-call", action: "confirmTrust" });
 });

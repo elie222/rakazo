@@ -1,15 +1,22 @@
 import { i18n } from "@lingui/core";
-import type { MeetingPlatform, MeetingStatus } from "@rakazo/contracts";
+import type {
+  MeetingControlAction,
+  MeetingPlatform,
+  MeetingSessionSafety,
+  MeetingStatus,
+} from "@rakazo/contracts";
 import type { MeetingCalendarAction } from "@rakazo/core";
 import { meetingPlatformNames } from "@rakazo/core";
 import {
   meetingCalendarActionMessages,
   meetingCalendarStatusMessage,
+  meetingControlActionMessages,
   meetingStatusMessages,
 } from "./meeting-status.js";
 
+export type { MeetingControlAction } from "@rakazo/contracts";
 export type { MeetingCalendarAction } from "@rakazo/core";
-export { meetingCalendarActions, transcriptTime } from "@rakazo/core";
+export { meetingCalendarActions, meetingControlActions, transcriptTime } from "@rakazo/core";
 
 export function meetingPlatformLabel(platform: MeetingPlatform): string {
   return meetingPlatformNames[platform];
@@ -45,6 +52,21 @@ export function meetingCalendarSharingNotice(actions: readonly MeetingCalendarAc
 
 export function meetingCalendarActionLabel(action: MeetingCalendarAction) {
   return i18n._(meetingCalendarActionMessages[action]);
+}
+
+export function meetingControlActionLabel(action: MeetingControlAction) {
+  return i18n._(meetingControlActionMessages[action]);
+}
+
+export function meetingSafetyLabel(safety?: MeetingSessionSafety | null): string | undefined {
+  if (!safety) return undefined;
+  const parts: string[] = [];
+  if (safety.muted) parts.push(i18n._({ id: "Muted", message: "Muted" }));
+  if (safety.cameraOff) parts.push(i18n._({ id: "Camera off", message: "Camera off" }));
+  if (safety.awaitingTrustConfirmation) {
+    parts.push(i18n._({ id: "Trust check needed", message: "Trust check needed" }));
+  }
+  return parts.length > 0 ? parts.join(", ") : undefined;
 }
 
 export function meetingAttendeesLabel(

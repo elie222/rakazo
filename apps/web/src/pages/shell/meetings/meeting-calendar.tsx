@@ -1,12 +1,15 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import { showCalendarStatusRetry } from "@rakazo/core";
-import type { MeetingCalendarAction } from "@rakazo/i18n/meeting";
+import type { MeetingCalendarAction, MeetingControlAction } from "@rakazo/i18n/meeting";
 import {
   meetingCalendarActionLabel,
   meetingCalendarActions,
   meetingCalendarSharingNotice,
   meetingCalendarStatusLabel,
+  meetingControlActionLabel,
+  meetingControlActions,
   meetingPlatformLabel,
+  meetingSafetyLabel,
 } from "@rakazo/i18n/meeting";
 import {
   Button,
@@ -30,7 +33,10 @@ import { errorDetails } from "../../../lib/query/user-error";
 import { useEventListener } from "../../../lib/use-event-listener";
 
 type Selection = { eventId: string; action: MeetingCalendarAction };
-type Action = Selection | { action: "connect" | "disconnect" };
+type Action =
+  | Selection
+  | { action: "control"; sessionId: string; control: MeetingControlAction }
+  | { action: "connect" | "disconnect" };
 
 export function MeetingCalendar({
   botId,
@@ -67,6 +73,8 @@ export function MeetingCalendar({
         }
         case "disconnect":
           return rpc.meetingCalendar.disconnect({});
+        case "control":
+          return rpc.meetings.control({ id: input.sessionId, action: input.control });
         case "skip":
           return rpc.meetingCalendar.skip({ botId, eventId: input.eventId });
         case "removeSeries":
@@ -152,6 +160,13 @@ export function MeetingCalendar({
                     const status = meetingCalendarStatusLabel(event) ?? t`Choose`;
                     const actions = meetingCalendarActions(event);
                     const sharingNotice = meetingCalendarSharingNotice(actions);
+                    const sessionId = event.scheduled ? event.sessionId : undefined;
+                    const safetySummary = event.scheduled
+                      ? meetingSafetyLabel(event.safety)
+                      : undefined;
+                    const controls = sessionId
+                      ? meetingControlActions("scheduled", event.safety)
+                      : [];
                     return (
                       <li key={event.id} className="flex items-center justify-between gap-4 py-2">
                         <div className="min-w-0">
@@ -162,6 +177,9 @@ export function MeetingCalendar({
                             </time>
                             <span>{meetingPlatformLabel(event.platform)}</span>
                           </div>
+                          {safetySummary ? (
+                            <p className="text-label text-muted-foreground">{safetySummary}</p>
+                          ) : null}
                         </div>
                         <DropdownMenu>
                           <DropdownMenuTrigger
@@ -179,6 +197,18 @@ export function MeetingCalendar({
                                   {sharingNotice}
                                 </DropdownMenuLabel>
                               ) : null}
+                              {sessionId
+                                ? controls.map((control) => (
+                                    <DropdownMenuItem
+                                      key={control}
+                                      onClick={() =>
+                                        save.run({ action: "control", sessionId, control })
+                                      }
+                                    >
+                                      {meetingControlActionLabel(control)}
+                                    </DropdownMenuItem>
+                                  ))
+                                : null}
                               {actions.map((action) => (
                                 <DropdownMenuItem
                                   key={action}

@@ -29,12 +29,37 @@ const mocks = vi.hoisted(() => ({
   joinError: null as Error | null,
   leaveError: null as Error | null,
   actions: new Map<string, () => void>(),
+  os: "ios",
+  live: false,
+  controls: [] as string[],
+  menus: [] as { titles: string[]; press: (id: string) => void }[],
+  runs: [] as unknown[],
 }));
 
-vi.mock("@rakazo/contracts", () => ({ canLeaveMeeting: () => false }));
+vi.mock("@expo/ui/community/menu", () => ({
+  MenuView: ({
+    actions,
+    children,
+    onPressAction,
+  }: {
+    actions: { id?: string; title: string }[];
+    children?: ReactNode;
+    onPressAction?: (event: { nativeEvent: { event: string } }) => void;
+  }) => {
+    mocks.menus.push({
+      titles: actions.map(({ title }) => title),
+      press: (id) => onPressAction?.({ nativeEvent: { event: id } }),
+    });
+    return <div role="menu">{children}</div>;
+  },
+}));
+vi.mock("@rakazo/contracts", () => ({ canLeaveMeeting: () => mocks.live }));
 vi.mock("@rakazo/core", () => ({ showCalendarStatusRetry: () => mocks.calendarRetry }));
 vi.mock("@rakazo/i18n/meeting", () => ({
+  meetingControlActionLabel: (action: string) => action,
+  meetingControlActions: () => mocks.controls,
   meetingPlatformLabel: () => "Example meeting",
+  meetingSafetyLabel: () => undefined,
   meetingStatusLabel: () => "Finished",
   meetingTime: () => "10:00",
 }));
@@ -49,9 +74,12 @@ vi.mock("react-native", () => {
     ActivityIndicator: ({ accessibilityLabel }: { accessibilityLabel: string }) => (
       <div role="progressbar" aria-label={accessibilityLabel} />
     ),
+    Alert: { alert: vi.fn() },
     ScrollView: View,
     Platform: {
-      OS: "ios",
+      get OS() {
+        return mocks.os;
+      },
       select: <T,>(values: { ios?: T; default?: T }) => values.ios ?? values.default,
     },
     StyleSheet: { create: (styles: unknown) => styles },
@@ -95,19 +123,30 @@ vi.mock("../../components/settings/settings-group", () => ({
 }));
 vi.mock("../api/roster-signals", () => ({ useSpaceChanges: () => undefined }));
 vi.mock("../api/user-error", () => ({ errorText: (error: Error) => error.message }));
-vi.mock("../appearance/appearance", () => ({ mobileTokens: () => ({}) }));
+vi.mock("../appearance/appearance", () => ({
+  mobileTokens: () => ({}),
+  resolveMobileAppearance: () => "light",
+}));
 vi.mock("../i18n/i18n", () => ({ useDateLocale: () => "en-US" }));
 vi.mock("../layout/side-insets", () => ({ useSideInsets: () => ({}) }));
+vi.mock("../native/ios-action-sheet", () => ({ showIOSActionSheet: vi.fn() }));
 vi.mock("../native/native", () => ({
   native: {},
   useMobileTokens: () => ({}),
+  useResolvedAppearance: () => "light",
   useThemedStyles: <T,>(factory: () => T) => factory(),
 }));
 vi.mock("../navigation/screen-header", () => ({ useScreenHeader: () => undefined }));
 vi.mock("../query/query", () => ({
   rpcQuery: (method: string) => ({ queryKey: [method] }),
-  useSave: ({ onSaved }: { onSaved?: () => void }) => ({
-    error: onSaved ? mocks.joinError : mocks.leaveError,
+  useSave: ({ save }: { save: unknown }) => ({
+    pending: false,
+    run: (input: unknown) => mocks.runs.push(input),
+    error: String(save).includes("meetings/join")
+      ? mocks.joinError
+      : String(save).includes("meetings/leave")
+        ? mocks.leaveError
+        : null,
   }),
 }));
 vi.mock("../query/screen-query", () => ({
@@ -117,6 +156,7 @@ vi.mock("../query/screen-query", () => ({
 
 function render() {
   mocks.actions.clear();
+  mocks.menus = [];
   return renderToStaticMarkup(<MeetingsScreen />);
 }
 
@@ -130,6 +170,10 @@ beforeEach(() => {
   mocks.calendarRetry = false;
   mocks.joinError = null;
   mocks.leaveError = null;
+  mocks.os = "ios";
+  mocks.live = false;
+  mocks.controls = [];
+  mocks.runs = [];
 });
 
 it("offers Retry after a failed first read and recovers when it succeeds", async () => {
@@ -202,4 +246,34 @@ it("keeps unavailable state and calendar retry separate from the meetings retry"
   mocks.actions.get("Could not load calendar")?.();
   expect(mocks.calendar.refetch).toHaveBeenCalledTimes(1);
   expect(mocks.list.refetch).not.toHaveBeenCalled();
+});
+
+it("puts every live meeting control in an Android menu, which an alert would cut to three", () => {
+  mocks.os = "android";
+  mocks.live = true;
+  mocks.controls = ["disableInteractivity", "turnOffCamera", "confirmTrust"];
+  mocks.list.data = {
+    enabled: true,
+    meetings: [
+      {
+        id: "meeting-1",
+        platform: "google_meet",
+        status: "joined",
+        transcriptAvailable: false,
+        createdAt: "2026-12-14T10:00:00Z",
+      },
+    ],
+  };
+  render();
+  expect(mocks.menus).toHaveLength(1);
+  expect(mocks.menus[0]!.titles).toEqual(mocks.controls);
+  // The row opens the menu itself, so it keeps no alert of its own.
+  expect(mocks.actions.has("Example meeting")).toBe(false);
+  mocks.menus[0]!.press("confirmTrust");
+  expect(mocks.runs).toEqual([{ id: "meeting-1", action: "confirmTrust" }]);
+
+  mocks.os = "ios";
+  render();
+  expect(mocks.menus).toHaveLength(0);
+  expect(mocks.actions.has("Example meeting")).toBe(true);
 });

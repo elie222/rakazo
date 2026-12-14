@@ -250,6 +250,7 @@ export async function createMeetingServices(input: {
   const { prisma, jobs, events } = input;
   const { meeting: provider, calendar: calendarProvider } = await configuredMeetingProviders();
   const media = provider && configuredMeetingMedia();
+  let calendar: MeetingCalendarService | undefined;
   const meetings = new MeetingService({
     prisma,
     jobs,
@@ -257,8 +258,9 @@ export async function createMeetingServices(input: {
     provider,
     spaceIds: provider && configuredMeetingSpaces(provider),
     buildJoin: media?.buildJoin,
+    onSessionUpdated: (owner) => calendar?.syncOwner(owner) ?? Promise.resolve(),
   });
-  const calendar =
+  calendar =
     calendarProvider &&
     new MeetingCalendarService({
       prisma,

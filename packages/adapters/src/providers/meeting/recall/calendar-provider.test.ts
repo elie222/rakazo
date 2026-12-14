@@ -64,10 +64,19 @@ describe("calendar provider over its offline HTTP protocol", () => {
     expect(events.map((event) => event.seriesId)).toEqual(["design-review", null, "design-review"]);
 
     emulator.revision(events[0]!.id, {
-      raw: { summary: "Design review", attendees: [{ self: true, responseStatus: "declined" }] },
+      raw: {
+        summary: "Design review",
+        organizer: { email: "host@acme.com", self: false },
+        attendees: [
+          { email: "host@acme.com", organizer: true, responseStatus: "accepted" },
+          { email: "me@acme.com", self: true, responseStatus: "declined" },
+        ],
+      },
     });
     expect(await emulator.provider.getEvent(events[0]!.id, signal)).toMatchObject({
       declined: true,
+      organizerEmail: "host@acme.com",
+      attendeeEmails: ["host@acme.com", "me@acme.com"],
     });
     emulator.revision(events[1]!.id, { is_deleted: true });
     expect(await emulator.provider.getEvent(events[1]!.id, signal)).toMatchObject({

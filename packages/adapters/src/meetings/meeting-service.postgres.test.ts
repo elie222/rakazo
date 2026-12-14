@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 import { MeetingEmulator } from "../providers/meeting/emulator/meeting-emulator.js";
 import { GraphileJobPublisher } from "../runs/wakeups/wakeup.js";
 import { createArtifactStore } from "../storage/artifact-store-factory.js";
+import { meetingCalendarScope } from "./calendar/calendar-notifications.js";
 import { listChatTranscripts, readChatMeeting, recentChatMeetings } from "./meeting-chat.js";
 import { ATTENDANCE_DEADLINE, MeetingService } from "./meeting-service.js";
 
@@ -194,6 +195,121 @@ describe.skipIf(!databaseUrl)("meeting transcript recovery in PostgreSQL", () =>
         await service.shareTranscript(actor, privateSession);
         expect((await service.transcript(actor, privateSession)).artifactAvailable).toBe(true);
       });
+    } finally {
+      await jobs.close();
+      await pool.end();
+    }
+  });
+
+  it("keeps every meeting control and retries a camera change the provider missed", async () => {
+    const { prisma, pool } = createDb(databaseUrl!);
+    const jobs = new GraphileJobPublisher(pool);
+    const provider = new MeetingEmulator();
+    const events = createThreadEvents(prisma);
+    const publish = vi.spyOn(events, "publishSpaceChange");
+    const service = new MeetingService({ prisma, jobs, provider, events });
+    const organizationId = randomUUID();
+    const userId = randomUUID();
+    const spaceId = randomUUID();
+    const botId = randomUUID();
+    const email = "controls@meeting.example.test";
+    const actor = { userId, spaceId, email, isDeploymentOwner: false };
+    const cameraJob = async (id: string) =>
+      (
+        await pool.query("SELECT 1 FROM graphile_worker.jobs WHERE key = $1", [
+          `meeting:${id}:camera`,
+        ])
+      ).rowCount;
+    try {
+      await runAsSystem("seed meeting controls fixture", async () => {
+        const now = new Date();
+        await prisma.user.create({ data: { id: userId, email, name: "Fixture" } });
+        await prisma.organization.create({
+          data: { id: organizationId, name: "Fixture", slug: organizationId, createdAt: now },
+        });
+        await prisma.space.create({ data: { id: spaceId, organizationId, name: "Fixture" } });
+        await prisma.member.create({
+          data: { id: randomUUID(), organizationId, userId, role: "owner", createdAt: now },
+        });
+        await prisma.spaceMember.create({
+          data: {
+            id: randomUUID(),
+            organizationId,
+            userId,
+            spaceId,
+            role: "owner",
+            createdAt: now,
+          },
+        });
+        await prisma.bot.create({
+          data: { id: botId, userId, spaceId, color: "ink", name: "Atlas" },
+        });
+      });
+      await runAsTenant(actor, async () => {
+        await service.join(actor, botId, "https://meet.google.com/abc-defg-hij");
+        const id = (await service.list(actor, botId)).meetings[0]!.id;
+        const saved = () =>
+          prisma.meetingSession
+            .findUniqueOrThrow({ where: { id }, select: { safety: true } })
+            .then(({ safety }) => safety);
+
+        // Two controls at once each keep the other's change.
+        await Promise.all([
+          service.control(actor, id, "disableInteractivity"),
+          service.control(actor, id, "turnOffCamera"),
+        ]);
+        expect(await saved()).toMatchObject({ muted: true, cameraOff: true });
+        expect(await cameraJob(id)).toBe(0);
+
+        const missed = vi
+          .spyOn(provider, "disableCamera")
+          .mockRejectedValueOnce(new Error("provider unavailable"));
+        await service.control(actor, id, "turnOffCamera");
+        expect(missed).toHaveBeenCalledTimes(1);
+        // The saved setting stands, and Graphile holds the retry.
+        expect(await cameraJob(id)).toBe(1);
+        await service.work({ sessionId: id, action: "camera" });
+        expect(missed).toHaveBeenLastCalledWith(id, expect.any(AbortSignal));
+        expect(missed).toHaveBeenCalledTimes(2);
+        expect(publish).not.toHaveBeenCalledWith(
+          meetingCalendarScope(spaceId, userId),
+          "meetingCalendar",
+        );
+      });
+
+      const scheduled = randomUUID();
+      await runAsSystem("seed a calendar reservation", () =>
+        prisma.meetingSession.create({
+          data: {
+            id: scheduled,
+            spaceId,
+            userId,
+            botId,
+            provider: provider.describe().id,
+            platform: "google_meet",
+            status: "scheduled",
+            activeKey: `calendar:${scheduled}`,
+            expiresAt: new Date(Date.now() + 3 * 60 * 60_000),
+            scheduledFor: new Date(Date.now() + 60 * 60_000),
+            requestedAt: new Date(),
+          },
+        }),
+      );
+      await runAsTenant(actor, async () => {
+        await service.control(actor, scheduled, "disableInteractivity");
+        // The upcoming calendar list shows the controls, so it hears about the change too.
+        expect(publish).toHaveBeenCalledWith(
+          meetingCalendarScope(spaceId, userId),
+          "meetingCalendar",
+        );
+        expect(await cameraJob(scheduled)).toBe(0);
+      });
+      const teammate = { ...actor, userId: randomUUID() };
+      await runAsTenant(teammate, () =>
+        expect(service.control(teammate, scheduled, "turnOffCamera")).rejects.toMatchObject({
+          kind: "NOT_FOUND",
+        }),
+      );
     } finally {
       await jobs.close();
       await pool.end();

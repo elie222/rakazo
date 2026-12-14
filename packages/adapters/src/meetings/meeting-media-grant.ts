@@ -1,8 +1,27 @@
 import { createHmac } from "node:crypto";
 import type { MeetingJoinRequest } from "@rakazo/adapter-kit";
+import type { MeetingSessionSafety } from "@rakazo/contracts";
+import { MeetingSessionSafetySchema } from "@rakazo/contracts";
+import { meetingSafetyCapabilities } from "@rakazo/core";
 import { resolveMeetingSigningKey } from "@rakazo/core/node/secrets-guard";
+import { readJsonColumn } from "@rakazo/db";
 
 export const MEETING_MEDIA_PATH = "/api/meetings/media";
+
+export function readMeetingSessionSafety(
+  sessionId: string,
+  raw: unknown,
+): MeetingSessionSafety | undefined {
+  if (raw == null) return undefined;
+  return (
+    readJsonColumn<MeetingSessionSafety | null>(
+      MeetingSessionSafetySchema,
+      raw,
+      { table: "meeting_sessions", column: "safety", id: sessionId },
+      { fallback: null },
+    ) ?? undefined
+  );
+}
 
 export function meetingMediaSignature(signingSecret: string, value: string) {
   return createHmac("sha256", signingSecret)
@@ -35,10 +54,13 @@ export function configuredMeetingMedia(source = process.env) {
     ...options,
     voice,
     buildJoin(input: MeetingJoinRequest) {
+      const caps = meetingSafetyCapabilities(input.safety);
+      if (!caps.allowCamera) return { ...input, liveVoice: false, mediaUrl: undefined };
+      const effectiveVoice = voice && caps.allowVoice;
       return {
         ...input,
-        liveVoice: voice,
-        mediaUrl: meetingMediaPageUrl(options, input.sessionId, input.expiresAt, voice),
+        liveVoice: effectiveVoice,
+        mediaUrl: meetingMediaPageUrl(options, input.sessionId, input.expiresAt, effectiveVoice),
       };
     },
   };

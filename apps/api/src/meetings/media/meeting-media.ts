@@ -8,7 +8,12 @@ import {
 } from "@rakazo/adapters";
 import { parseModelJson } from "@rakazo/adapters/model-json";
 import type { Actor } from "@rakazo/contracts";
-import { ClientError, MISSING_MODEL_RUN_ERROR, truncatePlainText } from "@rakazo/core";
+import {
+  ClientError,
+  MISSING_MODEL_RUN_ERROR,
+  meetingSafetyCapabilities,
+  truncatePlainText,
+} from "@rakazo/core";
 import { LeaseHeldError, LeaseLostError, recordUsage, runAsTenant, withLease } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import * as z from "zod";
@@ -64,10 +69,17 @@ export function createMeetingMedia(
               signal,
               onRenew: async () => {
                 const current = await deps.loadSession(session.sessionId);
-                return Boolean(current?.admitted && current.voice);
+                return Boolean(
+                  current?.admitted &&
+                    current.voice &&
+                    meetingSafetyCapabilities(current.safety).allowVoice,
+                );
               },
             },
             async (lease) => {
+              if (!meetingSafetyCapabilities(session.safety).allowVoice) {
+                return { clip: null };
+              }
               const scope = {
                 userId: session.actor.userId,
                 spaceId: session.actor.spaceId,
@@ -163,6 +175,7 @@ Bot: ${answer}`,
           participantName: session.botName,
           earlierMeeting: session.recentSpeech,
           latestUtterance: utterance,
+          ...(session.safety && { safety: session.safety }),
         }),
         history: [],
         tools: [],

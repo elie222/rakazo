@@ -4,27 +4,29 @@ import {
   MeetingCalendarOAuthErrorSchema,
   MOBILE_MEETING_CALENDAR_CALLBACK_URL,
 } from "@rakazo/contracts";
-import type { MeetingCalendarAction } from "@rakazo/i18n/meeting";
 import {
-  meetingCalendarActionLabel,
   meetingCalendarActions,
   meetingCalendarSharingNotice,
   meetingCalendarStatusLabel,
   meetingPlatformLabel,
+  meetingSafetyLabel,
 } from "@rakazo/i18n/meeting";
 import { useIsFocused, useLocalSearchParams } from "expo-router";
 import { ActivityIndicator, Alert, Platform, ScrollView } from "react-native";
 import { SettingsFooter, SettingsGroup, SettingsRow } from "../components/settings/settings-group";
+import { RowMenu } from "../components/ui/row-menu";
 import { useSpaceChanges } from "../lib/api/roster-signals";
 import { errorText } from "../lib/api/user-error";
 import { useDateLocale } from "../lib/i18n/i18n";
 import { useSideInsets } from "../lib/layout/side-insets";
+import type { MeetingCalendarScreenAction } from "../lib/meetings/meeting-calendar-actions";
+import { meetingCalendarRowActions } from "../lib/meetings/meeting-calendar-actions";
 import { showIOSActionSheet } from "../lib/native/ios-action-sheet";
 import { useScreenHeader } from "../lib/navigation/screen-header";
 import { rpcQuery, useSave } from "../lib/query/query";
 import { useScreenQuery } from "../lib/query/screen-query";
 
-type Action = { kind: "connect" | "disconnect" } | { kind: MeetingCalendarAction; eventId: string };
+type Action = MeetingCalendarScreenAction;
 type UpcomingEvent = RpcOutput<"meetingCalendar/upcoming">["events"][number];
 
 export default function MeetingCalendarScreen() {
@@ -72,6 +74,8 @@ export default function MeetingCalendarScreen() {
         }
         case "disconnect":
           return send("meetingCalendar/disconnect", {});
+        case "control":
+          return send("meetings/control", { id: action.sessionId, action: action.control });
         case "skip":
           return send("meetingCalendar/skip", { botId, eventId: action.eventId });
         case "removeSeries":
@@ -94,34 +98,33 @@ export default function MeetingCalendarScreen() {
     timeStyle: "short",
   });
 
-  function pick(event: UpcomingEvent, title: string) {
-    const availableActions = meetingCalendarActions(event);
-    const message = meetingCalendarSharingNotice(availableActions);
-    const actions = availableActions.map((kind) => ({
-      kind,
-      label: meetingCalendarActionLabel(kind),
+  function eventActions(event: UpcomingEvent) {
+    return meetingCalendarRowActions(event).map(({ label, action }) => ({
+      label,
+      run: () => save.run(action),
     }));
-    const dispatch = (kind: MeetingCalendarAction) => save.run({ kind, eventId: event.id });
-    if (Platform.OS === "ios") {
-      showIOSActionSheet(
-        {
-          title,
-          message,
-          options: [...actions.map(({ label }) => label), t`Cancel`],
-          cancelButtonIndex: actions.length,
-        },
-        (index) => {
-          const action = actions[index];
-          if (action) dispatch(action.kind);
-        },
-      );
-    } else {
-      Alert.alert(title, message, [
-        { text: t`Cancel`, style: "cancel" },
-        ...actions.map(({ label, kind }) => ({ text: label, onPress: () => dispatch(kind) })),
-      ]);
-    }
   }
+
+  function pick(event: UpcomingEvent, title: string) {
+    const actions = eventActions(event);
+    showIOSActionSheet(
+      {
+        title,
+        message: meetingCalendarSharingNotice(meetingCalendarActions(event)),
+        options: [...actions.map(({ label }) => label), t`Cancel`],
+        cancelButtonIndex: actions.length,
+      },
+      (index) => actions[index]?.run(),
+    );
+  }
+
+  // An Android alert shows at most three buttons, so a row can need a menu for all its actions.
+  const android = Platform.OS === "android";
+  const sharingNotice = android
+    ? data?.events
+        .map((event) => meetingCalendarSharingNotice(meetingCalendarActions(event)))
+        .find(Boolean)
+    : undefined;
 
   return (
     <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={sideInsets}>
@@ -156,16 +159,44 @@ export default function MeetingCalendarScreen() {
         </SettingsGroup>
       ) : (
         <>
-          <SettingsGroup label={t`Upcoming meetings`}>
+          <SettingsGroup label={t`Upcoming meetings`} footer={sharingNotice}>
             {data.events.length ? (
               data.events.map((event) => {
                 const title = event.title || t`Untitled meeting`;
                 const value = meetingCalendarStatusLabel(event);
+                const safetySummary = event.scheduled
+                  ? meetingSafetyLabel(event.safety)
+                  : undefined;
+                const baseDetail = `${format.format(event.startsAt)} (${meetingPlatformLabel(event.platform)})`;
+                const detail = safetySummary ? `${baseDetail}, ${safetySummary}` : baseDetail;
+                if (android) {
+                  const actions = eventActions(event);
+                  return (
+                    <RowMenu
+                      key={event.id}
+                      disabled={save.pending}
+                      actions={actions.map(({ label }, index) => ({
+                        id: String(index),
+                        title: label,
+                      }))}
+                      onAction={(id) => actions[Number(id)]?.run()}
+                    >
+                      <SettingsRow
+                        title={title}
+                        detail={detail}
+                        value={value}
+                        chevron="right"
+                        disabled={save.pending}
+                        accessibilityRole="button"
+                      />
+                    </RowMenu>
+                  );
+                }
                 return (
                   <SettingsRow
                     key={event.id}
                     title={title}
-                    detail={`${format.format(event.startsAt)} (${meetingPlatformLabel(event.platform)})`}
+                    detail={detail}
                     value={value}
                     chevron="right"
                     disabled={save.pending}
