@@ -33,7 +33,7 @@ interface RealtimeSocketConfig {
 }
 
 /**
- * Shared WebSocket lifecycle for realtime voice adapters (OpenAI, xAI, Google Gemini):
+ * Shared WebSocket lifecycle for realtime voice adapters:
  * handshake timeout, abort handling, outbound backpressure cap, and graceful close.
  */
 export function openRealtimeSocket<T>(
@@ -168,7 +168,7 @@ export function realtimeAudioFormatSpec(
 }
 
 /**
- * Opens an OpenAI-protocol realtime WebSocket session (used by OpenAI and xAI).
+ * Opens an OpenAI-protocol realtime WebSocket session.
  * Resolves once the server acknowledges `session.update` with `session.updated`.
  */
 export function openOpenAiStyleRealtimeSession(

@@ -22,7 +22,9 @@ pick a **Provider** and add its **API key**:
   connected in **Models**, leave the **API key** empty to use that connection. **Speech model**
   suggests the models OpenRouter lists, and each model has its own voices. A model that returns
   only raw audio is converted to WAV, so it still plays. Speech is billed on your OpenRouter
-  account; Rakazo does not track that spend.
+  account; Rakazo does not track that spend. Live calls use GPT Realtime 2.1 independently of
+  **Speech model** and require [OpenRouter realtime access](https://openrouter.ai/openai/gpt-realtime-2.1)
+  and account credits.
 - **Cartesia** speaks only.
 - **Self-hosted** uses your own OpenAI-compatible speech server, such as Kokoro or Whisper. Enter its
   **Server URL**. If another server transcribes, enter it as **Transcription server URL**, with its own
@@ -64,7 +66,7 @@ In-app calls are enabled by default. On a
 [separately managed server](./self-host-models.md#live-voice-chat-and-calls), the waveform stays
 hidden only if the operator sets `PHONE_CALLS_ENABLED=false`.
 
-With **OpenAI**, **Google Gemini**, or **xAI** connected, web and desktop calls stream live
+With **OpenAI**, **Google Gemini**, **OpenRouter**, or **xAI** connected, web and desktop calls stream live
 speech-to-speech audio with low-latency barge-in and delegate tool or integration requests to your
 bot automatically. Other providers and mobile use turn-based speech recognition and synthesis.
 

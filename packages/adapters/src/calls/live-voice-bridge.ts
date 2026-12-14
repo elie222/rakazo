@@ -97,7 +97,7 @@ function blockText(blocks: Prisma.JsonValue): string {
 /**
  * Carries browser/desktop WebSocket connections for in-app live speech-to-speech calls
  * (`/api/voice/live`), bridging 24 kHz PCM16 audio to whichever realtime `VoiceProvider`
- * the user has configured (OpenAI, Google Gemini, or xAI).
+ * the user has configured.
  */
 export class LiveVoiceBridge {
   private readonly wss = new WebSocketServer({
