@@ -383,7 +383,13 @@ export class PrismaPushTokenStore implements PushTokenStore {
   ): Promise<void> {
     await runAsSystem("mark a desktop app as showing its own alerts", () =>
       this.prisma.desktopPushDevice.updateMany({
-        where: { userId, sessionId, ...(written ? { liveUntil: written } : {}) },
+        // A late heartbeat from the previous Space cannot take back a newer stream's mark.
+        where: {
+          userId,
+          sessionId,
+          ...(live ? { OR: [{ liveSince: null }, { liveSince: { lte: live.since } }] } : {}),
+          ...(written ? { liveUntil: written } : {}),
+        },
         data: {
           liveSpaceId: live?.spaceId ?? null,
           liveSince: live?.since ?? null,

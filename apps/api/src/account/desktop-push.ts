@@ -26,13 +26,12 @@ export function desktopPresence(
   let markedAt = 0;
   let since: Date | undefined;
   let written: Date | undefined;
-  const mark = (on: boolean) => {
-    markedAt = Date.now();
+  const mark = (on: boolean, at: number) => {
     // Clearing names this stream's own mark: after a reload or Space switch, a newer stream of
     // the same session may have written its own since.
     const previous = written;
-    if (!previous && on) since = new Date(markedAt);
-    written = on ? new Date(markedAt + DESKTOP_LIVE_MS) : undefined;
+    if (!previous && on) since = new Date(at);
+    written = on ? new Date(at + DESKTOP_LIVE_MS) : undefined;
     return deps.pushTokens
       .markDesktopLive?.(
         userId,
@@ -48,8 +47,10 @@ export function desktopPresence(
   let pending = Promise.resolve();
   const update = (on: boolean) => {
     listening = on;
+    const at = Date.now();
+    markedAt = at;
     pending = pending.then(() => {
-      if (on || written) return mark(on);
+      if (on || written) return mark(on, at);
     });
     return pending;
   };
@@ -60,7 +61,7 @@ export function desktopPresence(
     async *follow<T>(frames: AsyncIterable<T>) {
       try {
         for await (const frame of frames) {
-          if (listening && Date.now() - markedAt >= HEARTBEAT_MS) await update(true);
+          if (listening && Date.now() - markedAt >= HEARTBEAT_MS) void update(true);
           yield frame;
         }
       } finally {

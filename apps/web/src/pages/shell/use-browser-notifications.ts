@@ -1,12 +1,6 @@
 import type { Bot, ChatAlert, ProductEvent } from "@rakazo/contracts";
 import { botAvatarPhoto, chatAlertNeedsAttention } from "@rakazo/contracts";
-import {
-  abortableDelay,
-  chatSnoozed,
-  followStream,
-  isRetryableError,
-  retryDelayMs,
-} from "@rakazo/core";
+import { chatSnoozed, followStream, retry } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import type { RefObject } from "react";
 import { useCallback, useEffect, useRef } from "react";
@@ -16,6 +10,7 @@ import {
   deliverBrowserNotification as deliverNativeBrowserNotification,
   shouldNotifyBrowser,
 } from "../../lib/platform/browser-notifications";
+import type { RakazoDesktop } from "../../lib/platform/desktop";
 import { desktopBridge } from "../../lib/platform/desktop";
 import type { RpcClient } from "../../lib/query/rpc";
 import {
@@ -27,6 +22,18 @@ import {
   organizationsChanged,
   organizationUnreadMayHaveChanged,
 } from "../../lib/spaces/organizations";
+
+// The main process hands out a launch click once. A remount must join the pending read.
+type DesktopPush = NonNullable<RakazoDesktop["push"]>;
+const opening = new WeakMap<DesktopPush, ReturnType<DesktopPush["takeOpened"]>>();
+
+function takeOpened(push: DesktopPush) {
+  const pending = opening.get(push);
+  if (pending) return pending;
+  const read = push.takeOpened().finally(() => opening.delete(push));
+  opening.set(push, read);
+  return read;
+}
 
 type NotificationIcons = typeof import("../../lib/platform/notification-icon");
 
@@ -226,21 +233,20 @@ export function useBrowserNotifications(
     // First and on its own: a slow token or server must not hold up the clicked chat.
     void bestEffort(
       "open the chat a desktop notification launched",
-      push.takeOpened().then((opened) => {
+      takeOpened(push).then((opened) => {
         if (opened && !stopped.signal.aborted) openChatRef.current(opened);
       }),
     );
     void (async () => {
       const token = await bestEffort("read the desktop push token", push.token());
-      for (let attempt = 0; token && !stopped.signal.aborted && attempt < 5; attempt++) {
-        try {
-          await rpc.notifications.registerDesktopPush({ token });
-          return;
-        } catch (error) {
-          if (!isRetryableError(error)) return;
-          await abortableDelay(retryDelayMs(error, 2_000 * 2 ** attempt), stopped.signal);
-        }
-      }
+      if (!token || stopped.signal.aborted) return;
+      await bestEffort(
+        "register desktop push",
+        retry(() => rpc.notifications.registerDesktopPush({ token }, { signal: stopped.signal }), {
+          attempts: 5,
+          signal: stopped.signal,
+        }),
+      );
     })();
     return () => {
       stopped.abort();

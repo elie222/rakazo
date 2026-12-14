@@ -298,6 +298,11 @@ suite("database push registrations", () => {
       since: new Date(1000),
       until: newer,
     });
+    await worker.markDesktopLive(user("a"), session("a"), {
+      spaceId: "space-2",
+      since: new Date(500),
+      until: new Date(newer.getTime() + 5000),
+    });
     await worker.markDesktopLive(user("a"), session("a"), null, new Date(Date.now() - 5_000));
     expect(await api.desktopTargets(user("a"), "space-1")).toEqual([]);
     // Registering again from the same app keeps the mark its open stream set.

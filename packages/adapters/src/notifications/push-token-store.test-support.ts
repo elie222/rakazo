@@ -59,6 +59,7 @@ export class MemoryPushTokenStore implements PushTokenStore {
       if (
         row.userId === userId &&
         row.sessionId === sessionId &&
+        (!live || !row.live || row.live.since <= live.since) &&
         (!written || row.live?.until.getTime() === written.getTime())
       )
         row.live = live ?? undefined;

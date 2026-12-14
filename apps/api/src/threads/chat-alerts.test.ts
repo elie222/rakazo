@@ -223,9 +223,13 @@ describe("desktop push", () => {
     controller.abort();
   });
 
-  it("renews the live mark while alerts keep the stream busy", async () => {
+  it("keeps streaming busy alerts while a live mark renewal is pending", async () => {
     const controller = new AbortController();
-    const markDesktopLive = vi.fn(async () => {});
+    const renewal = deferred();
+    const markDesktopLive = vi
+      .fn(async () => {})
+      .mockResolvedValueOnce(undefined)
+      .mockImplementationOnce(() => renewal.promise);
     let now = 1_000_000;
     vi.spyOn(Date, "now").mockImplementation(() => now);
     const followChatAlerts = vi.fn(async function* (_user, _space, _signal, onListening) {
@@ -249,10 +253,15 @@ describe("desktop push", () => {
         Symbol.asyncIterator
       ]();
       await iterator.next();
-      await iterator.next();
+      const received = vi.fn();
+      const next = iterator.next().then(received);
+      await flush();
+      expect(received).toHaveBeenCalledOnce();
+      await next;
       const live = markDesktopLive.mock.calls.filter((call) => (call as unknown[])[2] !== null);
       expect(live).toHaveLength(2);
     } finally {
+      renewal.resolve();
       controller.abort();
       vi.restoreAllMocks();
     }

@@ -534,6 +534,20 @@ describe("useBrowserNotifications desktop push", () => {
     });
   });
 
+  it("opens a launch click once when the shell remounts during the read", async () => {
+    const click = deferred<{ botId: string; threadId: string; spaceId: string }>();
+    const takeOpened = vi.fn(() => click.promise);
+    vi.stubGlobal("rakazoDesktop", { push: { token: async () => null, takeOpened } });
+    await open({ botId: "bot-a" });
+    act(() => root.unmount());
+    root = createRoot(document.createElement("div"));
+    await open({ botId: "bot-a" });
+    const chat = { botId: "bot-b", threadId: "thread-b", spaceId: "space-2" };
+    await act(async () => click.resolve(chat));
+    expect(takeOpened).toHaveBeenCalledOnce();
+    expect(openChat).toHaveBeenCalledExactlyOnceWith(chat);
+  });
+
   it("registers nothing for a desktop build without push", async () => {
     registerDesktopPush.mockClear();
     vi.stubGlobal("rakazoDesktop", {
