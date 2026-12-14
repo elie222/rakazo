@@ -145,7 +145,7 @@ export function PointAskLayout({
           {bots.length ? (
             composer
           ) : (
-            <div className="flex items-center gap-2 py-2 ps-4 pe-2 text-sm">
+            <div className="flex items-center gap-2 py-2 ps-4 pe-2 text-body-sm">
               <span className="flex-1">{t`Point and Ask needs a bot with private chats.`}</span>
               <Button variant="ghost" size="icon" aria-label={t`Close`} onClick={close}>
                 <X />

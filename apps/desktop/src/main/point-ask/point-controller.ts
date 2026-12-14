@@ -155,7 +155,7 @@ export function createPointController(host: PointHost) {
       } else if (picking && hover?.kind === "refused") {
         const message = refusalMessage(hover.reason, platform);
         const rect = hover.rect ? local(hover.rect) : null;
-        if (message && (rect || display.id === lastDisplayId))
+        if (message && message !== notice && (rect || display.id === lastDisplayId))
           shown = { kind: "refused", message, ...(rect ? { rect } : {}) };
       }
       return {
@@ -507,6 +507,10 @@ export function createPointController(host: PointHost) {
     target?: PickTarget,
   ) {
     if (!session || phase !== "picking" || !backend || capture) return;
+    if (platform === "darwin" && !permissions.isTrustedAccessibilityClient(false)) {
+      showNotice(refusalMessage("denied", platform));
+      return;
+    }
     const screenAccess = () =>
       platform === "darwin" ? permissions.getMediaAccessStatus("screen") : "granted";
     if (!askedForScreen && screenAccess() !== "granted") {

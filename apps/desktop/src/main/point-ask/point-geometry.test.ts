@@ -214,23 +214,15 @@ describe("regions", () => {
     expect(capture).not.toHaveBeenCalled();
   });
 
-  it("still captures a region when accessibility is off", async () => {
-    const hit = vi.fn(async () => ({ status: "denied" as const }));
-    expect(await region({}, hit).result).toEqual({
-      ok: true,
-      app: "Mail",
-      crop: "data:image/png;base64,AA==",
-      mixed: false,
-    });
-    expect(hit).toHaveBeenCalledTimes(1);
-  });
-
-  it("refuses an element's region when accessibility cannot confirm its window", async () => {
-    const hit = vi.fn(async () => ({ status: "denied" as const }));
-    const { result, capture } = region({}, hit, undefined, { windowKey: "3:mail" });
-    expect(await result).toEqual({ ok: false, reason: "denied" });
-    expect(capture).not.toHaveBeenCalled();
-  });
+  it.each([undefined, "3:mail"])(
+    "refuses a region before capture when accessibility is denied (window %s)",
+    async (windowKey) => {
+      const hit = vi.fn(async () => ({ status: "denied" as const }));
+      const { result, capture } = region({}, hit, undefined, { windowKey });
+      expect(await result).toEqual({ ok: false, reason: "denied" });
+      expect(capture).not.toHaveBeenCalled();
+    },
+  );
 
   const text = async () => ({
     status: "ok" as const,

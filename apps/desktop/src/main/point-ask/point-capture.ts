@@ -77,7 +77,6 @@ export async function capturePointRegion(deps: {
       signal.throwIfAborted();
       const hit = await backend.hit(point, signal);
       const probe = acceptHit(hit, { ownPids, newKey: randomUUID, point });
-      if (probe.kind === "refused" && probe.reason === "denied" && !deps.windowKey) break;
       if (probe.kind === "refused") return { ok: false, reason: probe.reason };
       if (probe.kind === "none") return refused;
       if (deps.windowKey && probe.target.windowKey !== deps.windowKey) return refused;
