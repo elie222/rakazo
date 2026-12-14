@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
 
 import "../bots/avatar-animation.test-support";
+import "../composer/composer-disk.test-support";
 import type { AccountSecurity } from "@rakazo/contracts";
 import { deferred, flush } from "@rakazo/core/test-async";
+import { avatarSetRequest } from "@rakazo/i18n/avatar-set-request";
 import { tokensForAppearance } from "@rakazo/ui-tokens";
 import { notifyManager } from "@tanstack/react-query";
 import * as SecureStore from "expo-secure-store";
@@ -31,6 +33,7 @@ import {
 } from "../auth/api-auth";
 import { replaceWithSignIn } from "../auth/auth-routing";
 import { endCallBeforeSessionEnd } from "../calls/call-session";
+import { composerDraftScope, readComposerDraft } from "../composer/composer-draft";
 import { setResponseStreamingPreference } from "../preferences/response-streaming";
 import { accountRpcQuery, queryClient } from "../query/query";
 import { registerSettingsSheet } from "../settings/settings-sheet";
@@ -293,19 +296,21 @@ vi.mock("../api/api", async (importOriginal) => ({
   ...(await importOriginal<typeof Api>()),
   currentApiBase: () => "http://127.0.0.1:3100",
   rpc: vi.fn(async (method: string) =>
-    method === "me"
-      ? account.me
-      : method === "autoReview/get"
-        ? account.approvals
-        : method === "approvalRules/list"
-          ? account.rules
-          : method === "messaging/status"
-            ? account.messaging
-            : method === "usage/limits"
-              ? account.plans
-              : method === "billing/status"
-                ? account.billing
-                : {},
+    method === "botAvatars/generation"
+      ? { available: true }
+      : method === "me"
+        ? account.me
+        : method === "autoReview/get"
+          ? account.approvals
+          : method === "approvalRules/list"
+            ? account.rules
+            : method === "messaging/status"
+              ? account.messaging
+              : method === "usage/limits"
+                ? account.plans
+                : method === "billing/status"
+                  ? account.billing
+                  : {},
   ),
   selectedSpaceId: () => "space-1",
   captureApiRequestContext: async (spaceId: string | null = "space-1") => ({
@@ -540,6 +545,44 @@ function botStyleButton(screen: HTMLElement, key = "organic") {
     `[aria-label="Bot style"] [data-menu-action="choice:${key}"]`,
   )!;
 }
+
+it.each(["open", "blurred", "closed"])(
+  "keeps the designer draft when General is %s",
+  async (state) => {
+    const { screen } = await renderAccount(General);
+    const created = deferred<unknown>();
+    vi.mocked(rpc).mockImplementationOnce(async () => created.promise as never);
+    const close = vi.fn();
+    const unregister = registerSettingsSheet(close);
+    try {
+      await act(async () => botStyleButton(screen, "custom").click());
+      expect(rpc).toHaveBeenCalledWith("botAvatars/createDesigner", undefined, expect.anything());
+      if (state === "closed") {
+        act(() => root?.unmount());
+        root = undefined;
+      }
+      if (state === "blurred") account.focused = false;
+      const threadId = `thread-${state}`;
+      await act(async () => created.resolve({ id: "designer", threadId }));
+      await act(flush);
+      const scope = composerDraftScope("user-1", "designer", undefined, threadId)!;
+      expect(readComposerDraft(scope).text).toBe(avatarSetRequest.message);
+      if (state === "open") {
+        expect(close).toHaveBeenCalledBefore(account.push);
+        expect(account.push).toHaveBeenCalledWith({
+          pathname: "/thread",
+          params: { botId: "designer", threadId },
+        });
+      } else {
+        expect(close).not.toHaveBeenCalled();
+        expect(account.push).not.toHaveBeenCalled();
+      }
+    } finally {
+      account.focused = true;
+      unregister();
+    }
+  },
+);
 
 it("saves an Original choice even when the saved style is absent", async () => {
   const { screen } = await renderAccount(General);

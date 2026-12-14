@@ -2,9 +2,9 @@ import { useLingui } from "@lingui/react/macro";
 import type { AccountChatPreferencesPatch } from "@rakazo/contracts";
 import { APP_LOCALE_LABELS } from "@rakazo/core";
 import { appIconLabel } from "@rakazo/i18n/app-icon";
-import { avatarSetRequest } from "@rakazo/i18n/avatar-set-request";
+import { createAvatarDesignerDraft } from "@rakazo/i18n/avatar-designer";
 import * as Notifications from "expo-notifications";
-import { useFocusEffect, useIsFocused, useRouter } from "expo-router";
+import { useFocusEffect, useIsFocused, useNavigation, useRouter } from "expo-router";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Alert, AppState, Platform, Text, View } from "react-native";
 import { AvatarPackPicker } from "../../components/bots/avatar-pack-picker";
@@ -27,6 +27,7 @@ import {
   getCachedAppearancePreference,
   setAppearancePreference,
 } from "../../lib/appearance/appearance";
+import { writeComposerDraft } from "../../lib/composer/composer-draft";
 import {
   setComposerEnterToSendPreference,
   useComposerHardwareEnterPreference,
@@ -70,11 +71,13 @@ import { createQueuedSave } from "../../lib/query/queued-save";
 import { useScreenQuery } from "../../lib/query/screen-query";
 import { ACCOUNT_SETTINGS } from "../../lib/query/settings-target";
 import { createSettingsPageStyles } from "../../lib/settings/settings-page-styles";
+import { openFromSettingsSheet } from "../../lib/settings/settings-sheet";
 
 let hapticsSaveVersion = 0;
 
 export default function General() {
-  const { t, i18n } = useLingui();
+  const { t } = useLingui();
+  const navigation = useNavigation();
   const locale = useUiLocale();
   const router = useRouter();
   const styles = useThemedStyles(createSettingsPageStyles);
@@ -84,20 +87,24 @@ export default function General() {
   useLiveStream(useIsFocused());
   const generation = useScreenQuery(rpcQuery("botAvatars/generation"));
   const designer = useSave({
-    save: async (_, send) => {
-      const drafts = await import("../../lib/composer/composer-draft");
-      const bot = await send("botAvatars/createDesigner", undefined);
-      return { bot, drafts };
+    save: (userId: string, send) => {
+      const apiBase = currentApiBase();
+      return createAvatarDesignerDraft(
+        () => send("botAvatars/createDesigner", undefined),
+        (threadKey, text) => writeComposerDraft({ apiBase, userId, threadKey }, text, []),
+      );
     },
-    onSaved: ({ bot, drafts }) => {
-      if (!me) return;
-      const scope = drafts.composerDraftScope(me.userId, bot.id, undefined, bot.threadId);
-      if (!scope || !drafts.writeComposerDraft(scope, i18n._(avatarSetRequest), [])) {
-        Alert.alert(t`Couldn't save the draft`, i18n._(avatarSetRequest));
-      }
-      router.push({ pathname: "/thread", params: { botId: bot.id } });
+    onSaved: ({ bot, unsavedText }) => {
+      if (!navigation.isFocused()) return;
+      if (unsavedText) Alert.alert(t`Couldn't save the draft`, unsavedText);
+      openFromSettingsSheet(router, {
+        pathname: "/thread",
+        params: { botId: bot.id, threadId: bot.threadId },
+      });
     },
-    onFailed: () => Alert.alert(t`Couldn't start generating avatars`),
+    onFailed: () => {
+      if (navigation.isFocused()) Alert.alert(t`Couldn't start generating avatars`);
+    },
   });
   const botStyle = useSave({
     target: ACCOUNT_SETTINGS,
@@ -272,7 +279,7 @@ export default function General() {
           <AvatarPackPicker
             label={t`Bot style`}
             disabled={botStyle.pending || designer.pending}
-            onCustom={generation.data?.available ? () => designer.run() : undefined}
+            onCustom={generation.data?.available ? () => designer.run(me.userId) : undefined}
             onChange={updateBotStyle}
             value={botStyle.pending ? botStyle.input : me.botAvatarSet}
           />

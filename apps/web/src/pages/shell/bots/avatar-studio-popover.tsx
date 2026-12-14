@@ -27,7 +27,7 @@ import {
 } from "@rakazo/ui-web";
 import { BotShapePreview } from "@rakazo/ui-web/components/ui/bot-shape-preview";
 import { Button } from "@rakazo/ui-web/components/ui/button";
-import { Check, Pencil, Upload, X } from "lucide-react";
+import { Check, Pencil, Sparkles, Upload, X } from "lucide-react";
 import type { ClipboardEvent, DragEvent } from "react";
 import { useRef, useState } from "react";
 import { AvatarPackPicker, CustomAvatarAction } from "./avatar-pack-picker";
@@ -212,6 +212,11 @@ export function AvatarStudioPopover({
   const [dragOver, setDragOver] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  function generatePortrait() {
+    setOpen(false);
+    onGenerate?.();
+  }
+
   function restoreDefaultAvatar() {
     const next = defaultBotAvatarValue(value);
     if (next !== value) onChange(next);
@@ -359,13 +364,7 @@ export function AvatarStudioPopover({
                 identity={identity}
                 avatarSet={avatarSet}
                 onChange={(next) => onChange(next)}
-                onGenerate={
-                  onGenerate &&
-                  (() => {
-                    setOpen(false);
-                    onGenerate();
-                  })
-                }
+                onGenerate={onGenerate && generatePortrait}
                 onAvatarSetChange={(set, next) => onChange(next, set)}
               />
             </TabsContent>
@@ -411,6 +410,12 @@ export function AvatarStudioPopover({
           </Tabs>
 
           <DialogFooter className="border-border sm:justify-end">
+            {activeTab === "upload" && onGenerate ? (
+              <Button variant="ghost" size="sm" type="button" onClick={generatePortrait}>
+                <Sparkles size={14} />
+                <Trans>Generate</Trans>
+              </Button>
+            ) : null}
             <Button variant="secondary" size="sm" type="button" onClick={() => setOpen(false)}>
               <Check size={14} />
               <Trans>Done</Trans>

@@ -88,7 +88,7 @@ describe("selectable bot icon sets", () => {
     expect(button("wedge")).toBeDefined();
   });
 
-  it("opens custom generation without saving a preset", async () => {
+  it.each(["Bot", "Upload"])("opens generation from %s without saving a preset", async (tab) => {
     const generate = vi.fn();
     await act(async () =>
       root.render(
@@ -101,8 +101,13 @@ describe("selectable bot icon sets", () => {
       ),
     );
     await click("Customize bot avatar");
-    await click("Icon set Graphic");
-    await click("Custom");
+    if (tab === "Bot") {
+      await click("Icon set Graphic");
+      await click("Custom");
+    } else {
+      await click("Upload");
+      await click("Generate");
+    }
     expect(generate).toHaveBeenCalledOnce();
     expect(changed).not.toHaveBeenCalled();
   });
