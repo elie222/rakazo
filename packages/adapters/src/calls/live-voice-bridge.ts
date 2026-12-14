@@ -22,7 +22,7 @@ import { bestEffort, getLogger } from "@rakazo/logging";
 import type { WebSocket } from "ws";
 import { WebSocketServer } from "ws";
 import { wakeRun } from "../runs/wakeups/wake-run.js";
-import { liveVoiceInstructions } from "./live-voice.prompt.js";
+import { LIVE_VOICE_TOOL_REPLIES, liveVoiceInstructions } from "./live-voice.prompt.js";
 import { LIVE_VOICE_TOOLS } from "./live-voice.tool-definition.js";
 
 const MAX_CLIENT_MESSAGE_BYTES = 512 * 1024;
@@ -33,6 +33,8 @@ const MAX_SESSIONS_PER_USER = 2;
 /** 24 kHz mono PCM16 is ~64 KB/s base64; allow 128 KB/s sustained with 256 KB burst. */
 const INBOUND_AUDIO_BYTES_PER_SEC = 128 * 1024;
 const INBOUND_AUDIO_BURST_BYTES = 256 * 1024;
+/** Drop outbound audio frames to slow browsers if > 512 KiB is already queued. */
+const MAX_CLIENT_BUFFERED_BYTES = 512 * 1024;
 const SAFE_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 
 interface LiveVoiceBridgeDeps {
@@ -246,7 +248,9 @@ export class LiveVoiceBridge {
     };
 
     const sendClient = (message: LiveVoiceServerMessage) => {
-      if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(message));
+      if (ws.readyState !== ws.OPEN) return;
+      if (message.type === "audio" && ws.bufferedAmount > MAX_CLIENT_BUFFERED_BYTES) return;
+      ws.send(JSON.stringify(message));
     };
 
     const cleanup = async (error?: string, farewell?: string) => {
@@ -354,7 +358,7 @@ export class LiveVoiceBridge {
 
         if (name === "end_call") {
           const farewell = typeof args.farewell === "string" ? args.farewell.trim() : undefined;
-          providerSession?.toolResult(toolCallId, "Call ended.", false);
+          providerSession?.toolResult(toolCallId, LIVE_VOICE_TOOL_REPLIES.callEnded, false);
           setTimeout(() => {
             void cleanup(undefined, farewell);
           }, 1_500);
@@ -362,22 +366,18 @@ export class LiveVoiceBridge {
         }
 
         if (name !== "ask_bot") {
-          providerSession?.toolResult(toolCallId, `Unknown tool: ${name}`, true);
+          providerSession?.toolResult(toolCallId, LIVE_VOICE_TOOL_REPLIES.unknownTool(name), true);
           return;
         }
 
         if (!hasUserSpoken) {
-          providerSession?.toolResult(
-            toolCallId,
-            "Wait for the caller to finish speaking before starting bot work.",
-            true,
-          );
+          providerSession?.toolResult(toolCallId, LIVE_VOICE_TOOL_REPLIES.waitForCaller, true);
           return;
         }
 
         const requestText = typeof args.request === "string" ? args.request.trim() : "";
         if (!requestText) {
-          providerSession?.toolResult(toolCallId, "No request provided.", true);
+          providerSession?.toolResult(toolCallId, LIVE_VOICE_TOOL_REPLIES.noRequest, true);
           return;
         }
 
@@ -411,7 +411,11 @@ export class LiveVoiceBridge {
           providerSession?.toolResult(toolCallId, reply, true);
         } catch (error) {
           const message = error instanceof Error ? error.message : "Could not reach the bot.";
-          providerSession?.toolResult(toolCallId, `Tool handoff failed: ${message}`, true);
+          providerSession?.toolResult(
+            toolCallId,
+            LIVE_VOICE_TOOL_REPLIES.handoffFailed(message),
+            true,
+          );
         }
       };
 
@@ -468,6 +472,11 @@ export class LiveVoiceBridge {
 
       ws.on("message", (data, isBinary) => {
         if (isBinary || closed) return;
+        const frameBytes = Array.isArray(data)
+          ? data.reduce((sum, chunk) => sum + chunk.byteLength, 0)
+          : data.byteLength;
+        // Charge the rate budget before UTF-8 decoding or JSON parsing so floods cannot burn CPU.
+        if (!allowInboundAudio(frameBytes)) return;
         const parsed = parseJsonObject(data.toString()) as LiveVoiceClientMessage | null;
         if (!parsed) return;
         if (
@@ -475,7 +484,6 @@ export class LiveVoiceBridge {
           typeof parsed.payload === "string" &&
           parsed.payload.length
         ) {
-          if (!allowInboundAudio(parsed.payload.length)) return;
           providerSession?.appendAudio(parsed.payload);
         } else if (parsed.type === "end") {
           void cleanup();
@@ -518,7 +526,7 @@ export class LiveVoiceBridge {
     // Only wait on the run if this message created a fresh run (taskId is set);
     // otherwise the message was queued behind work already holding the chat.
     if (!sent.taskId || !sent.runId) {
-      return "Your request is queued in the chat.";
+      return LIVE_VOICE_TOOL_REPLIES.queued;
     }
     await wakeRun(this.deps.jobs, sent.runId);
     const runId = sent.runId;
@@ -534,10 +542,10 @@ export class LiveVoiceBridge {
         if (unsubscribe) void bestEffort("live-voice.unsubscribe-thread", unsubscribe());
         resolve(answer);
       };
-      const onAbort = () => finish("The call ended before the bot finished.");
+      const onAbort = () => finish(LIVE_VOICE_TOOL_REPLIES.callEndedEarly);
       signal.addEventListener("abort", onAbort, { once: true });
       const timer = setTimeout(
-        () => finish("The bot is still working on that in the chat."),
+        () => finish(LIVE_VOICE_TOOL_REPLIES.stillWorking),
         BOT_HANDOFF_TIMEOUT_MS,
       );
 
@@ -550,11 +558,11 @@ export class LiveVoiceBridge {
         );
         if (!run) return;
         if (run.status === "waiting_input" || run.status === "waiting_takeover") {
-          finish("I need your approval or answer in the chat to finish that.");
+          finish(LIVE_VOICE_TOOL_REPLIES.needsApproval);
           return;
         }
         if (run.status === "failed" || run.status === "cancelled") {
-          finish(run.errorMessage || "That action could not be completed.");
+          finish(run.errorMessage || LIVE_VOICE_TOOL_REPLIES.actionFailed);
           return;
         }
         if (run.status === "completed") {
@@ -566,7 +574,7 @@ export class LiveVoiceBridge {
             }),
           );
           const text = latest ? blockText(latest.blocks) : "";
-          finish(text || "Done.");
+          finish(text || LIVE_VOICE_TOOL_REPLIES.done);
         }
       };
 
@@ -580,7 +588,7 @@ export class LiveVoiceBridge {
           else void bestEffort("live-voice.check-run-initial", checkRun());
         })
         .catch(() => {
-          finish("Sent to the chat.");
+          finish(LIVE_VOICE_TOOL_REPLIES.sentToChat);
         });
     });
   }

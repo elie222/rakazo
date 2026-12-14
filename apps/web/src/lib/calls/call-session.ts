@@ -603,6 +603,11 @@ function watchThread(botId: string) {
       if (event.type !== "thread.call.ended" || event.payload.callId !== callId) return;
       if (ending.current.kind === "bot_ended") return;
       ending.botEnded();
+      if (liveMode) {
+        liveMode = false;
+        liveClient?.close();
+        liveClient = null;
+      }
       speakFarewell(event.payload);
     },
   });

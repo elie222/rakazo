@@ -23,6 +23,7 @@ import {
 } from "../../../voice/voice-http.js";
 import type { VoiceProviderDefinition } from "../../../voice/voice-provider-descriptor.js";
 import { openGoogleRealtimeSession } from "./google-realtime.js";
+import { googleTranscribePrompt } from "./google-voice.prompt.js";
 
 const GOOGLE_VOICE_PROVIDER_ID = "google";
 const API = "https://generativelanguage.googleapis.com/v1beta";
@@ -122,9 +123,7 @@ export class GoogleVoiceProvider implements VoiceProvider {
   ): Promise<{ text: string; usage?: VoiceUsage; providerRequestId?: string }> {
     const model = request.model || STT_MODEL;
     const language = voiceLanguageHint(request.language);
-    const prompt = language
-      ? `Transcribe the audio verbatim in ${language}. Return only the transcript.`
-      : "Transcribe the audio verbatim. Return only the transcript.";
+    const prompt = googleTranscribePrompt(language);
     const res = await fetch(`${API}/models/${encodeURIComponent(model)}:generateContent`, {
       method: "POST",
       headers: {

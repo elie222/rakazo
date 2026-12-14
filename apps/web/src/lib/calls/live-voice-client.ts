@@ -1,8 +1,11 @@
 import type { LiveVoiceClientMessage, LiveVoiceServerMessage } from "@rakazo/contracts/voice-live";
 import { VOICE_LIVE_SAMPLE_RATE, VOICE_LIVE_WS_PATH } from "@rakazo/contracts/voice-live";
 import { bestEffort } from "@rakazo/logging/best-effort";
+import { speechRate } from "./speech-rate-preference.js";
 
 const FAREWELL_DRAIN_MS = 4_000;
+const MAX_UPLOAD_BUFFERED_BYTES = 256 * 1024;
+const AUDIO_RESUME_TIMEOUT_MS = 500;
 
 export interface LiveVoiceClient {
   setMuted(muted: boolean): void;
@@ -144,7 +147,7 @@ function liveVoiceWsUrl(params: {
 function openLiveVoiceClient(options: LiveVoiceClientOptions): LiveVoiceClient {
   let closed = false;
   let ready = false;
-  let muted = options.isMuted();
+  let userMuted = false;
   let drainingReason: { farewell?: string } | null = null;
   let drainTimer: ReturnType<typeof setTimeout> | null = null;
   let ws: WebSocket | null = null;
@@ -156,9 +159,9 @@ function openLiveVoiceClient(options: LiveVoiceClientOptions): LiveVoiceClient {
   const playingSources = new Set<AudioBufferSourceNode>();
 
   const send = (msg: LiveVoiceClientMessage) => {
-    if (!closed && ws && ws.readyState === WebSocket.OPEN) {
-      ws.send(JSON.stringify(msg));
-    }
+    if (closed || !ws || ws.readyState !== WebSocket.OPEN) return;
+    if (msg.type === "audio" && ws.bufferedAmount > MAX_UPLOAD_BUFFERED_BYTES) return;
+    ws.send(JSON.stringify(msg));
   };
 
   const stopCapture = () => {
@@ -230,10 +233,12 @@ function openLiveVoiceClient(options: LiveVoiceClientOptions): LiveVoiceClient {
     }
     const node = audioCtx.createBufferSource();
     node.buffer = buffer;
+    const rate = speechRate.get();
+    node.playbackRate.value = rate;
     node.connect(audioCtx.destination);
     const now = audioCtx.currentTime;
     const startAt = Math.max(now + 0.02, nextPlayAt);
-    nextPlayAt = startAt + buffer.duration;
+    nextPlayAt = startAt + buffer.duration / rate;
     playingSources.add(node);
     options.onPhase("speaking");
     node.onended = () => {
@@ -279,14 +284,20 @@ function openLiveVoiceClient(options: LiveVoiceClientOptions): LiveVoiceClient {
 
     try {
       audioCtx = new AudioContext({ sampleRate: VOICE_LIVE_SAMPLE_RATE });
-      if (audioCtx.state === "suspended") await audioCtx.resume();
+      if (audioCtx.state === "suspended") {
+        // Bound resume() so browsers requiring a fresh gesture do not wedge call startup.
+        await Promise.race([
+          bestEffort("live-voice.resume-audio", audioCtx.resume()),
+          new Promise<void>((resolve) => setTimeout(resolve, AUDIO_RESUME_TIMEOUT_MS)),
+        ]);
+      }
       sourceNode = audioCtx.createMediaStreamSource(stream);
       // ScriptProcessorNode works across all browsers and Electron without separate worklet bundling.
       processor = audioCtx.createScriptProcessor(2048, 1, 1);
       const silentGain = audioCtx.createGain();
       silentGain.gain.value = 0;
       processor.onaudioprocess = (event) => {
-        if (closed || !ready || muted || options.isMuted()) return;
+        if (closed || !ready || userMuted || options.isMuted()) return;
         const input = event.inputBuffer.getChannelData(0);
         const pcm = float32ToPcm16AtTargetRate(
           input,
@@ -358,7 +369,7 @@ function openLiveVoiceClient(options: LiveVoiceClientOptions): LiveVoiceClient {
 
   return {
     setMuted(next) {
-      muted = next;
+      userMuted = next;
     },
     close() {
       teardown();

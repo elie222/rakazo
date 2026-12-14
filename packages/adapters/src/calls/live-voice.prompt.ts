@@ -3,6 +3,22 @@ interface LiveVoicePromptInput {
   botInstructions?: string | null;
 }
 
+/** Model-facing tool responses returned by `LiveVoiceBridge`. */
+export const LIVE_VOICE_TOOL_REPLIES = {
+  callEnded: "Call ended.",
+  unknownTool: (name: string) => `Unknown tool: ${name}`,
+  waitForCaller: "Wait for the caller to finish speaking before starting bot work.",
+  noRequest: "No request provided.",
+  handoffFailed: (message: string) => `Tool handoff failed: ${message}`,
+  queued: "Your request is queued in the chat.",
+  callEndedEarly: "The call ended before the bot finished.",
+  stillWorking: "The bot is still working on that in the chat.",
+  needsApproval: "I need your approval or answer in the chat to finish that.",
+  actionFailed: "That action could not be completed.",
+  done: "Done.",
+  sentToChat: "Sent to the chat.",
+} as const;
+
 /**
  * System instructions for an in-app live speech-to-speech session with a bot.
  * Kept stable per bot (no per-call chat history) so the prompt prefix stays cacheable
