@@ -226,7 +226,8 @@ export class PrismaAgentHomeRecords implements AgentHomeRecords {
         checkpoint?.lease.signal.throwIfAborted();
         const current = await state();
         if (
-          current?.storedRevision !== from ||
+          current?.storageId !== storageId ||
+          current.storedRevision !== from ||
           current.restoreId !== publication.restoreId ||
           !(await publication.isCurrent())
         )

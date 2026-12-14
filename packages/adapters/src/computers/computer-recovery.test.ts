@@ -145,6 +145,7 @@ function objectHome(root: string, revision: string | null = null) {
       updatedAt: new Date(0),
       kind: "desktop",
       state: "stopped",
+      storageId: stored.storageId,
       storedRevision: stored.revision,
       restoreId: stored.restoreId,
     }),

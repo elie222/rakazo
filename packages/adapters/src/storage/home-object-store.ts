@@ -320,7 +320,7 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
       return used !== undefined && used <= idleBefore;
     };
     if (!(await idle())) return false;
-    const before = await this.records.cacheState(botId);
+    let before = await this.records.cacheState(botId);
     if (before && !(await canDetachHome(botId, before, options))) return false;
     if (this.isWriting(botId)) return false;
     let marker = await this.localRevision(botId);
@@ -329,16 +329,14 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
     if (
       proposal &&
       before &&
+      proposal.storageId === before.storageId &&
       (proposal.base === before.storedRevision ||
         (proposal.edit && before.storedRevision && proposal.revision !== before.storedRevision)) &&
       !(await proposalSuperseded(this.records, botId, proposal, before.restoreId))
     ) {
-      // A competing checkpoint may leave an edit on a host that is never read
-      // again. Save it to history without downloading the winning checkpoint.
       if (
         !proposal.edit ||
-        !before.storedRevision ||
-        proposal.base === before.storedRevision ||
+        proposal.checkpoint ||
         idleBefore === undefined ||
         signal?.aborted ||
         !marker
@@ -353,12 +351,25 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
       )
         return false;
       const original = marker;
-      const recovery = await this.withBotWrite(botId, () =>
-        this.resolveCacheRevision(botId, stored, original, "read", signal),
-      );
-      if (!recovery.recoveredMarker && !recovery.keepRejected) return false;
-      marker = recovery.recoveredMarker ?? original;
-      keepRejected = !!recovery.keepRejected;
+      if (proposal.base === stored.revision) {
+        // A failed import may be the only copy. Retry it against its original base.
+        const saved = await this.withBotWrite(botId, async () => {
+          if (!(await idle()) || (await this.localRevision(botId)) !== original) return;
+          return this.upload(botId, { recovery: stored, marker: original, signal });
+        });
+        if (!saved) return false;
+        marker = await this.localRevision(botId);
+        if (cacheProposal(marker)?.revision !== saved.revision) return false;
+        before = { ...before, storedRevision: saved.revision };
+      } else {
+        // A competing checkpoint won. Keep the import in history only.
+        const recovery = await this.withBotWrite(botId, () =>
+          this.resolveCacheRevision(botId, stored, original, "read", signal),
+        );
+        if (!recovery.recoveredMarker && !recovery.keepRejected) return false;
+        marker = recovery.recoveredMarker ?? original;
+        keepRejected = !!recovery.keepRejected;
+      }
     }
     const detach = async (current: HomeCacheState | undefined) => {
       if (!sameComputer(before, current) || marker !== (await this.localRevision(botId))) return;
@@ -433,7 +444,7 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
             return this.localRevision(botId);
           });
           const { stored, local, fromStorage, recoveredMarker, keepRejected } =
-            await this.loadCacheRevision(botId);
+            await this.loadCacheRevision(botId, "read", signal);
           signal?.throwIfAborted();
           const publish = (install: () => Promise<void>) =>
             this.records.withCacheLock(botId, async (state) => {
@@ -488,12 +499,16 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
    * downloaded revision, this is a live copy: an unresolved or competing save must never
    * cause hydration to replace it before another copy is safe.
    */
-  private async loadCacheRevision(botId: string, mode: "read" | "save" = "read") {
+  private async loadCacheRevision(
+    botId: string,
+    mode: "read" | "save" = "read",
+    signal?: AbortSignal,
+  ) {
     // Read in this order: a newly stored revision must see the proposal published before
     // its UPDATE, even when another process saves while the database read is in flight.
     const stored = await this.records.load(botId);
     const marker = await this.localRevision(botId);
-    return { marker, ...(await this.resolveCacheRevision(botId, stored, marker, mode)) };
+    return { marker, ...(await this.resolveCacheRevision(botId, stored, marker, mode, signal)) };
   }
 
   private async resolveCacheRevision(
@@ -527,9 +542,10 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
         if (await proposalSuperseded(this.records, botId, pending, stored.restoreId))
           return { stored, local: undefined, fromStorage };
         const recovered = await this.upload(botId, {
-          base: stored.revision,
-          restoreId: stored.restoreId,
-          conflict: { marker: local, storageId: stored.storageId, signal },
+          recovery: stored,
+          marker: local,
+          conflict: true,
+          signal,
         }).catch((error: unknown) => {
           if (error instanceof WorkspaceTooLargeError) return undefined;
           throw error;
@@ -558,9 +574,9 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
     // Still at the base: save the latest local bytes with the usual compare-and-swap.
     // Never republish the old upload: it may have been swept during the outage.
     const { revision } = await this.upload(botId, {
-      base: stored.revision,
+      recovery: stored,
       marker: local,
-      restoreId: stored.restoreId,
+      signal,
     });
     return { stored: { ...stored, revision }, local: revision, fromStorage };
   }
@@ -604,13 +620,15 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
       restoreId?: string | null;
       edit?: FileEdit;
       marker?: string;
-      conflict?: { marker: string; storageId: string; signal?: AbortSignal };
+      recovery?: StoredHome;
+      conflict?: boolean;
+      signal?: AbortSignal;
       verify?: boolean;
       source?: string;
       checkpoint?: MountedHomeCheckpoint;
     } = {},
   ): Promise<{ revision: string }> {
-    const stored = await this.records.create(botId);
+    const stored = options.recovery ?? (await this.records.create(botId));
     if (!stored) throw new Error("Agent home has no computer");
     const base = options.base === undefined ? stored.revision : options.base;
     const revision = newRevision();
@@ -625,12 +643,7 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
       restoreId,
       ...(options.checkpoint && { checkpoint: true }),
     };
-    if (
-      options.conflict &&
-      (stored.storageId !== options.conflict.storageId || stored.revision !== base)
-    )
-      throw new StaleHomeCacheError();
-    const marker = options.conflict?.marker ?? options.marker;
+    const marker = options.marker;
     // Until the retry commits, its proposal must still protect the original edit.
     const previousProposal = cacheProposal(marker);
     const editing = !!options.edit || previousProposal?.edit;
@@ -647,7 +660,11 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
       await this.stageHomeEdit(botId, edit, (install) =>
         this.records.withCacheLock(botId, async (state) => {
           const current = await state();
-          if (current?.storedRevision !== base || current.restoreId !== restoreId)
+          if (
+            current?.storageId !== stored.storageId ||
+            current.storedRevision !== base ||
+            current.restoreId !== restoreId
+          )
             throw new HomeSaveConflictError();
           const previous = await this.localRevision(botId);
           // Another process may have detached the validated copy during staging.
@@ -668,9 +685,10 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
     const index = teamEntries(key);
     const digest = createHash("sha256");
     const home = options.source ?? this.pathFor(botId);
-    if (!base && !options.source) await mkdir(home, { recursive: true });
-    if (base && !options.source && !(await this.hasCache(botId))) throw new StaleHomeCacheError();
-    const signal = options.checkpoint?.lease.signal ?? options.conflict?.signal;
+    if (!base && !options.source && !options.recovery) await mkdir(home, { recursive: true });
+    if ((base || options.recovery) && !options.source && !(await this.hasCache(botId)))
+      throw new StaleHomeCacheError();
+    const signal = options.checkpoint?.lease.signal ?? options.signal;
     const discard = () => this.storage.delete([key]).catch(() => undefined);
     signal?.throwIfAborted();
     await this.storage.put(
@@ -708,10 +726,13 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
           : {
               restoreId,
               recoveryOf: options.conflict ? previousProposal?.revision : undefined,
-              isCurrent: async (expected = expectedMarker) =>
-                (await this.localRevision(botId)) === expected,
+              isCurrent: async (expected = expectedMarker) => {
+                const current = await this.localRevision(botId);
+                signal?.throwIfAborted();
+                return current === expected;
+              },
               writeProposal: async () =>
-                options.edit ? proposal : super.writeRevision(botId, proposal, !!options.conflict),
+                options.edit ? proposal : super.writeRevision(botId, proposal, !!options.recovery),
               checkpoint: options.checkpoint,
             },
       )
@@ -761,7 +782,11 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
         "confirm cached home edit",
         this.records.withCacheLock(botId, async () => {
           if ((await this.localRevision(botId)) === proposal)
-            await super.writeRevision(botId, JSON.stringify({ ...save, revision: published }));
+            await super.writeRevision(
+              botId,
+              JSON.stringify({ ...save, revision: published }),
+              !!options.recovery,
+            );
         }),
       );
     }

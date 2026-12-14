@@ -1044,7 +1044,7 @@ describe("ObjectAgentHomeStore", () => {
       yield* get(key);
     };
     expect(await store.readFile("bot-1", "file", context)).toBe("edited");
-    expect(await store.evictIdleCaches(Date.now() + 2 * 60 * 60_000)).toBe(0);
+    expect(await store.evictIdleCaches(Date.now() + 2 * 60 * 60_000)).toBe(1);
   });
 
   it("does not publish a packed edit over a newer failed upload on the same volume", async () => {
@@ -1063,8 +1063,7 @@ describe("ObjectAgentHomeStore", () => {
     await expect(store.writeFile("bot-1", "file", "first", context)).rejects.toThrow(
       HomeSaveConflictError,
     );
-    expect(await store.evictIdleCaches(Date.now() + 2 * 60 * 60_000)).toBe(0);
-    await other.revise("bot-1");
+    expect(await store.evictIdleCaches(Date.now() + 2 * 60 * 60_000)).toBe(1);
     expect(await (await otherHost()).readFile("bot-1", "file", context)).toBe("second");
   });
 
@@ -1278,16 +1277,56 @@ describe("ObjectAgentHomeStore", () => {
     expect(await readFile(path.join(store.pathFor("bot-1"), "file"), "utf8")).toBe("original");
   });
 
-  it("recovers a file edit after upload fails before publication and cleanup runs", async () => {
-    const { store, storage, root, records, otherHost } = await setup();
+  it.each([false, true])(
+    "retries an idle failed import before eviction (existing save %s)",
+    async (existing) => {
+      const { store, storage, root, records, otherHost } = await setup();
+      if (existing) await store.commit("bot-1", await staged({ file: "original" }), context);
+      vi.spyOn(storage, "put").mockRejectedValueOnce(new Error("offline"));
+      await expect(store.writeFile("bot-1", "file", "edited", context)).rejects.toThrow("offline");
+      const restarted = new ObjectAgentHomeStore(root, storage, records);
+      const old = new Date(0);
+      await utimes(path.join(root, "home-revisions", "bot-1.txt"), old, old);
+      expect(await restarted.evictIdleCaches()).toBe(1);
+      expect(await (await otherHost()).readFile("bot-1", "file", context)).toBe("edited");
+    },
+  );
+
+  it("drops an obsolete pending import after retention and recreation on another host", async () => {
+    const { store, rows, storage, otherHost } = await setup();
     await store.commit("bot-1", await staged({ file: "original" }), context);
     vi.spyOn(storage, "put").mockRejectedValueOnce(new Error("offline"));
-    await expect(store.writeFile("bot-1", "file", "edited", context)).rejects.toThrow("offline");
-    const restarted = new ObjectAgentHomeStore(root, storage, records);
-    expect(await restarted.evictIdleCaches(Date.now() + 2 * 60 * 60_000)).toBe(0);
-    expect(await restarted.readFile("bot-1", "file", context)).toBe("edited");
-    await restarted.revise("bot-1");
-    expect(await (await otherHost()).readFile("bot-1", "file", context)).toBe("edited");
+    await expect(store.writeFile("bot-1", "file", "edit", context)).rejects.toThrow("offline");
+    Object.assign(rows[0]!, {
+      homeStorageId: null,
+      homeStorageKey: null,
+      homeStorageRevision: null,
+    });
+    const worker = await otherHost();
+    await worker.commit("bot-1", await staged({ file: "fresh" }), context);
+    expect(await store.evictIdleCaches(Date.now() + 2 * 60 * 60_000)).toBe(1);
+    expect(await store.readFile("bot-1", "file", context)).toBe("fresh");
+    expect(await worker.earlierVersions("bot-1")).toHaveLength(0);
+  });
+
+  it("cancels export recovery before publishing history and preserves the pending import", async () => {
+    const { store, storage, otherHost } = await setup();
+    const put = storage.put.bind(storage);
+    const uploads = vi.spyOn(storage, "put").mockRejectedValueOnce(new Error("offline"));
+    await expect(store.writeFile("bot-1", "file", "edit", context)).rejects.toThrow("offline");
+    const worker = await otherHost();
+    await worker.commit("bot-1", await staged({ file: "checkpoint" }), context);
+    const controller = new AbortController();
+    uploads.mockImplementationOnce(async (...args) => {
+      await put(...args);
+      controller.abort();
+    });
+    await expect(
+      store.exportHome("bot-1", { ...context, signal: controller.signal }).next(),
+    ).rejects.toMatchObject({ name: "AbortError" });
+    expect(await worker.earlierVersions("bot-1")).toHaveLength(0);
+    expect(await store.readFile("bot-1", "file", context)).toBe("checkpoint");
+    expect(await worker.earlierVersions("bot-1")).toHaveLength(1);
   });
 
   it.each(["sweep", "read", "no restore"])(

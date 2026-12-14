@@ -11,6 +11,7 @@ export interface HomeCacheState {
   providerRef: string | null;
   kind: string;
   state: string;
+  storageId: string | null;
   storedRevision: string | null;
   restoreId: string | null;
   updatedAt: Date;
@@ -28,6 +29,7 @@ export function sameComputer(
 ) {
   return (
     current?.id === before?.id &&
+    current?.storageId === before?.storageId &&
     current?.restoreId === before?.restoreId &&
     current?.storedRevision === before?.storedRevision &&
     current?.kind === before?.kind &&
@@ -90,6 +92,7 @@ function cacheState(row: CacheRow | null | undefined): HomeCacheState | undefine
   const { homeStorageId, homeStorageKey, homeStorageRevision, homeRestoreId, ...computer } = row;
   return {
     ...computer,
+    storageId: homeStorageId,
     restoreId: homeRestoreId,
     storedRevision: homeStorageId && homeStorageKey ? homeStorageRevision : null,
   };
