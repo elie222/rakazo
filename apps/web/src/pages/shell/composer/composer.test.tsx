@@ -91,6 +91,7 @@ function renderComposer(
     onRunErrorPresented: () => {},
     onDismissError: () => {},
     sending: false,
+    stopping: false,
     fileInputRef: createRef(),
     onAttachmentPick: () => true,
     onRemoveAttachment: () => {},

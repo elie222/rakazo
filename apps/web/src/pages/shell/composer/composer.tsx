@@ -59,6 +59,7 @@ import { ComposerChip, ComposerMentionHighlights } from "./composer-mentions";
 import {
   ComposerActions,
   composerGrid,
+  isBareEscape,
   MentionPicker,
   PendingAttachmentChips,
   SlashPicker,
@@ -95,6 +96,7 @@ const ComposerBody = memo(function Composer({
   onDismissError,
   onRetryRun,
   sending,
+  stopping,
   fileInputRef,
   onAttachmentPick,
   onRemoveAttachment,
@@ -136,6 +138,7 @@ const ComposerBody = memo(function Composer({
   /** Present while the failed reply on screen can run again. */
   onRetryRun?: () => void;
   sending: boolean;
+  stopping: boolean;
   fileInputRef: RefObject<HTMLInputElement | null>;
   onAttachmentPick: (files: FileList | readonly File[] | null) => boolean;
   onRemoveAttachment: (attachment: PendingAttachment) => void;
@@ -898,18 +901,7 @@ const ComposerBody = memo(function Composer({
                   void send();
                   return;
                 }
-                if (
-                  event.key !== "Escape" ||
-                  event.repeat ||
-                  event.nativeEvent.isComposing ||
-                  event.keyCode === 229 ||
-                  event.shiftKey ||
-                  event.ctrlKey ||
-                  event.metaKey ||
-                  event.altKey
-                )
-                  return;
-                if (running && !talk.recording?.locked) {
+                if (isBareEscape(event) && running && !stopping && !talk.recording?.locked) {
                   event.preventDefault();
                   void onStop();
                 }
@@ -956,6 +948,7 @@ const ComposerBody = memo(function Composer({
           talkDisabled={disabled || onCall}
           sendDisabled={sending || !canSend || disabled}
           sending={sending}
+          stopping={stopping}
           sendColors={sendColors}
           modelPicker={modelPicker}
           onSend={() => void send()}

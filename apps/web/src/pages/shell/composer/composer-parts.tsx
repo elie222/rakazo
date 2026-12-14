@@ -4,7 +4,7 @@ import type { ComposerMention, SLASH_ACTIONS, SlashActionId } from "@rakazo/core
 import { mentionChipKey, truncateSlashDescription } from "@rakazo/core";
 import { Button, Dialog, DialogContent, DialogTitle, DialogTrigger } from "@rakazo/ui-web";
 import { ArrowUp, AudioLines, Box, Paperclip, Settings, Square, X } from "lucide-react";
-import type { CSSProperties, ReactNode, RefObject } from "react";
+import type { CSSProperties, KeyboardEvent, ReactNode, RefObject } from "react";
 import { useState } from "react";
 import { IconTooltip } from "../../../components/IconTooltip";
 import type { PendingAttachment } from "../chat/chat-shared";
@@ -286,6 +286,20 @@ export function SlashPicker({
   );
 }
 
+/** Escape on its own: not repeated, ending an IME composition, or with a modifier. */
+export function isBareEscape(event: KeyboardEvent) {
+  return (
+    event.key === "Escape" &&
+    !event.repeat &&
+    !event.nativeEvent.isComposing &&
+    event.keyCode !== 229 &&
+    !event.shiftKey &&
+    !event.ctrlKey &&
+    !event.metaKey &&
+    !event.altKey
+  );
+}
+
 /** Dictation sits beside the primary action. Stop stays separate while a reply runs. */
 export function ComposerActions({
   actionsRef,
@@ -297,6 +311,7 @@ export function ComposerActions({
   talkDisabled,
   sendDisabled,
   sending,
+  stopping,
   sendColors,
   modelPicker,
   onSend,
@@ -312,6 +327,7 @@ export function ComposerActions({
   talkDisabled: boolean;
   sendDisabled: boolean | undefined;
   sending: boolean;
+  stopping: boolean;
   /** The bot's color, as your messages to it wear it; the send button matches them. */
   sendColors?: { background: string; foreground: string };
   modelPicker?: ReactNode;
@@ -346,7 +362,7 @@ export function ComposerActions({
                 aria-label={callLabel}
                 data-testid="call-button"
                 data-voice-ready={voiceCall.ready ? "" : undefined}
-                disabled={sending || Boolean(talk.recording) || talk.transcribing}
+                disabled={sending || stopping || Boolean(talk.recording) || talk.transcribing}
                 onClick={voiceCall.open}
                 style={sendStyle}
                 className={sendClassName}
@@ -371,6 +387,7 @@ export function ComposerActions({
               variant="outline"
               size="icon"
               aria-label={t`Stop`}
+              disabled={stopping}
               onClick={onStop}
               className="rounded-full border border-border bg-muted text-foreground/80 shadow-sm transition-colors hover:bg-accent hover:text-foreground"
             >
