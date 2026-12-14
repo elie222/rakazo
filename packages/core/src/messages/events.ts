@@ -708,15 +708,37 @@ const MIN_SECRET_LINE_LENGTH = 16;
 // shorter number. Match the complete number so "1.000" doesn't hide every digit 1.
 function protectedMatcher(values: string[]): SecretMatcher {
   const literal = createSecretMatcher(values);
-  const numeric = new Set(values.filter((value) => /^-?\d+\.\d*0$/.test(value)).map(Number));
+  const numeric = new Set(
+    values.filter((value) => /^-?\d+\.(?:\d*0|\d{3})$/.test(value)).map(Number),
+  );
   if (!numeric.size) return literal;
-  function ranges(text: string) {
+  function ranges(text: string, checkEncoding = true): Array<[number, number]> {
     const spans = literal.ranges(text);
     const count = spans.length;
-    for (const match of text.matchAll(/(?<![\w.-])-?\d+(?:\.\d+)?(?!\w)/g)) {
+    for (const match of text.matchAll(/(?<![\w.-])-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?(?!\w)/g)) {
       if (numeric.has(Number(match[0]))) spans.push([match.index, match.index + match[0].length]);
     }
-    if (spans.length === count || count === 0) return spans;
+    // A shared fix is rounded to thousandths of a degree. Map minutes and
+    // seconds back to that precision before checking the same protected values.
+    for (const match of text.matchAll(
+      /(?<!\d)[+-]?(\d{1,3})\s*°\s*(\d{1,2}(?:\.\d+)?)\s*['′’](?:\s*(\d{1,2}(?:\.\d+)?)\s*(?:"|″|”|''))?/g,
+    )) {
+      const minutes = Number(match[2]);
+      const seconds = Number(match[3] ?? 0);
+      if (minutes >= 60 || seconds >= 60) continue;
+      const degrees = Number((Number(match[1]) + minutes / 60 + seconds / 3600).toFixed(3));
+      if (numeric.has(degrees) || numeric.has(-degrees))
+        spans.push([match.index, match.index + match[0].length]);
+    }
+    if (checkEncoding && text.includes("%")) {
+      for (const part of text.matchAll(/[^\s?&#=]+/g)) {
+        if (!part[0].includes("%")) continue;
+        const decoded = new URLSearchParams(`q=${part[0]}`).get("q");
+        if (decoded && ranges(decoded, false).length)
+          spans.push([part.index, part.index + part[0].length]);
+      }
+    }
+    if (spans.length === count) return spans;
     const merged: Array<[number, number]> = [];
     for (const span of spans.sort((a, b) => a[0] - b[0])) {
       const last = merged.at(-1);

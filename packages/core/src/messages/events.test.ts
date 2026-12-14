@@ -38,6 +38,12 @@ import {
 } from "./events.js";
 
 describe("containsSecret", () => {
+  it("redacts equivalent angles at the precision of a shared fix", () => {
+    const secrets = ["45.123", "-73.456"];
+    expect(redactSecrets(`45° 7' 22.8"N 73°27.36′W`, secrets)).toBe("[redacted]N [redacted]W");
+    expect(containsSecret({ query: "45° 7′ 30″N" }, secrets)).toBe(false);
+  });
+
   it("detects secrets that JSON escaping changes", () => {
     expect(containsSecret({ 'api"key': { nested: 'api"key' } }, ['api"key'])).toBe(true);
     expect(containsSecret({ nested: ["line\nbreak"] }, ["line\nbreak"])).toBe(true);

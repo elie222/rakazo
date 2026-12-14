@@ -120,7 +120,10 @@ describe("dispatchTool audit outcomes", () => {
   it.each([
     ["web_search", { query: "weather at 45.500" }],
     ["web_search", { query: "weather at -73.5" }],
+    ["web_search", { query: "weather at 45°30′00″N 73°30′00″W" }],
+    ["web_search", { query: "weather at 4.55e1" }],
     ["web_fetch", { url: "https://example.test/?lat=45.5" }],
+    ["web_fetch", { url: "https://example.test/?q=45%C2%B030%2700%22N" }],
   ] as const)("keeps one-time coordinates out of %s before routing", async (name, args) => {
     const ctx = dispatchContext(false);
     Object.assign(ctx.state, { locationSecrets: ["45.500", "-73.500", "73.500"] });
