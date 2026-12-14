@@ -10,7 +10,7 @@ export function resolveBotAvatarSet(value?: string | null): BotAvatarSet {
 }
 
 export function affectsAvatarGeneration(kind: unknown) {
-  return kind === "preferences" || kind === "capabilities" || kind === "mediaAllowance";
+  return kind === "preferences" || kind === "capabilities";
 }
 
 export function canCreateAvatarDesigner(generation?: {

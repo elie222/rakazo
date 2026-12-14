@@ -4,7 +4,7 @@ import type { MediaJobStatus } from "@rakazo/core";
 import { mediaJobStatusSources } from "@rakazo/core";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import { chargeMedia } from "@rakazo/db";
-import { bestEffort, getLogger } from "@rakazo/logging";
+import { getLogger } from "@rakazo/logging";
 import { persistMessageInTransaction } from "../runs/assembly/run-messages.js";
 import { wakeRun } from "../runs/wakeups/wake-run.js";
 import { mediaVideoWakePrompt } from "../runs/wakeups/wakes.prompt.js";
@@ -31,7 +31,7 @@ const VIDEO_JOB = { kind: MEDIA_JOB_KIND, request: { path: ["tool"], equals: "ge
 export interface MediaVideoDeps extends MediaSourceDeps {
   prisma: PrismaClient;
   jobs: JobPublisher;
-  events: Pick<ThreadEvents, "notify" | "publishSpaceChange" | "publishMediaAllowanceChange">;
+  events: Pick<ThreadEvents, "notify" | "publishSpaceChange">;
   artifacts?: ArtifactStore;
   maxUploadSizeBytes?: number;
 }
@@ -59,7 +59,7 @@ type Settled = "completed" | "failed";
 
 /** Attach a finished video to the run's chat and post it, once, with the job's completion. */
 export function mediaDelivery(
-  deps: Pick<MediaVideoDeps, "prisma" | "events" | "jobs" | "maxUploadSizeBytes"> & {
+  deps: Pick<MediaVideoDeps, "prisma" | "events" | "maxUploadSizeBytes"> & {
     artifacts: ArtifactStore;
   },
   run: MediaRun,
@@ -74,7 +74,7 @@ export function mediaDelivery(
   },
 ) {
   return {
-    attach: async (
+    attach: (
       output: { bytes: Uint8Array },
       fileName: string,
       job: {
@@ -83,9 +83,8 @@ export function mediaDelivery(
         charge?: StoredMediaCharge;
         spend?: OwnKeyMediaSpend;
       },
-    ) => {
-      const replaceKey = `media.allowance:${job.id}`;
-      const attached = await attachWorkspaceFileToThread(
+    ) =>
+      attachWorkspaceFileToThread(
         {
           prisma: deps.prisma,
           artifacts: deps.artifacts,
@@ -114,30 +113,11 @@ export function mediaDelivery(
               },
             });
             if (!checkpointed.count) throw new Error("Media attachment was already checkpointed");
-            if (job.charge) {
-              await chargeMedia(tx, { ...job.charge, source: `media:${job.id}` });
-              await deps.jobs.enqueueIn(tx, {
-                name: "media.allowance",
-                payload: { organizationId: job.charge.organizationId },
-                replaceKey,
-                availableAt: new Date(Date.now() + 60_000),
-              });
-            }
+            if (job.charge) await chargeMedia(tx, { ...job.charge, source: `media:${job.id}` });
             if (job.spend) await recordOwnKeyMediaSpend(tx, run, job.id, job.spend);
           },
         },
-      );
-      // Deliver the attachment immediately. The committed job covers an interrupted signal.
-      if (job.charge && deps.events.publishMediaAllowanceChange) {
-        void bestEffort(
-          "refresh the media allowance",
-          deps.events
-            .publishMediaAllowanceChange(job.charge.organizationId)
-            .then(() => deps.jobs.cancel(replaceKey)),
-        );
-      }
-      return attached;
-    },
+      ),
     publish: async (
       block: Parameters<typeof persistMessageInTransaction>[3][number],
       jobId: string,

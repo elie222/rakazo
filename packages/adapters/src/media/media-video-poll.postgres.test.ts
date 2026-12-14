@@ -9,7 +9,6 @@ import type {
   MediaVideoJob,
 } from "@rakazo/adapter-kit";
 import { MediaGenerationError } from "@rakazo/adapter-kit";
-import { deferred, flush } from "@rakazo/core/test-async";
 import type { PrismaClient } from "@rakazo/db";
 import { asSystem, chargeMedia, clearThread, createDb, runAsSystem, runAsTenant } from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -115,12 +114,11 @@ describePostgres("background video delivery (PostgreSQL)", () => {
     });
   }
 
-  async function setup(publishMediaAllowanceChange?: (id: string) => Promise<void>) {
+  async function setup() {
     const user = await owner();
     const media = new ScriptedVideoProvider();
     const enqueued: BackgroundJob[] = [];
     const queue = { down: false };
-    const cancel = vi.fn(async (_key: string) => undefined);
     // Each "process" gets fresh dependencies; nothing but the database survives a restart.
     const limits: { maxUploadSizeBytes?: number } = {};
     const process = () => {
@@ -129,18 +127,16 @@ describePostgres("background video delivery (PostgreSQL)", () => {
           if (queue.down) throw new Error("queue unavailable");
           enqueued.push(job);
         },
-        enqueueIn: async (_tx, job) => {
-          enqueued.push(job);
-        },
+        enqueueIn: async () => undefined,
         enqueueManyIn: async () => undefined,
         cancelIn: async () => undefined,
-        cancel,
+        cancel: async () => undefined,
         close: async () => undefined,
       };
       return {
         prisma,
         jobs,
-        events: { notify: vi.fn(async () => undefined), publishMediaAllowanceChange },
+        events: { notify: vi.fn(async () => undefined) },
         artifacts: createArtifactStore(dataDir, prisma, {}),
         mediaGeneration: media,
         secretStore: { load: async () => "" },
@@ -164,9 +160,6 @@ describePostgres("background video delivery (PostgreSQL)", () => {
         generateMediaFromTool({
           name: "generate_video",
           args: { prompt: "a lighthouse at dusk" },
-          price: publishMediaAllowanceChange
-            ? async () => ({ charge: { organizationId: user.id, micros: 40000 } })
-            : undefined,
           executionId: randomUUID(),
           provider: media,
           source,
@@ -244,7 +237,6 @@ describePostgres("background video delivery (PostgreSQL)", () => {
       user,
       media,
       enqueued,
-      cancel,
       queue,
       age,
       stall,
@@ -260,23 +252,6 @@ describePostgres("background video delivery (PostgreSQL)", () => {
       tenant,
     };
   }
-
-  it("delivers a charged video while its allowance signal is still pending", async () => {
-    const gate = deferred<void>();
-    const publish = vi.fn(() => gate.promise);
-    const h = await setup(publish);
-    const jobId = await h.submit();
-    h.media.remote = "completed";
-    await h.poll(jobId);
-    expect(await h.messages()).toHaveLength(1);
-    expect(publish).toHaveBeenCalledWith(h.user.id);
-    const backup = h.enqueued.find((job) => job.name === "media.allowance");
-    expect(backup?.payload).toEqual({ organizationId: h.user.id });
-    expect(h.cancel).not.toHaveBeenCalled();
-    gate.resolve();
-    await flush();
-    expect(h.cancel).toHaveBeenCalledWith(backup?.replaceKey);
-  });
 
   it("posts a video finished after a restart to the chat that asked, once", async () => {
     const h = await setup();

@@ -2,7 +2,8 @@ import { t } from "@lingui/core/macro";
 import { Trans } from "@lingui/react/macro";
 import type { Bot } from "@rakazo/contracts";
 import { canCreateAvatarDesigner } from "@rakazo/contracts";
-import { avatarDesignerRequest } from "@rakazo/i18n/avatar-designer";
+import { avatarDesignerRequest } from "@rakazo/core";
+import { avatarRequestText } from "@rakazo/i18n/avatar-label";
 import { toast } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
 import { replaceComposerDraft } from "../../../lib/composer/composer-draft";
@@ -29,13 +30,14 @@ function CustomAvatarsItem({ onOpenBot }: { onOpenBot: (bot: Bot) => void }) {
     save: (_, rpc) =>
       avatarDesignerRequest(
         read.queryKey,
+        avatarRequestText(),
         (input) => rpc.botAvatars.createDesigner(input),
-        (key, text) => {
-          replaceComposerDraft(key, text, []);
-          return true;
-        },
+        (key, text) => replaceComposerDraft(key, text, []),
       ),
-    onSaved: ({ bot }) => onOpenBot(bot),
+    onSaved: ({ bot, draftSaved }) => {
+      onOpenBot(bot);
+      if (!draftSaved) toast(t`This draft will be lost if you reload the page.`);
+    },
     onFailed: (error) => toast.error(errorText(error, t`Couldn't start generating avatars`)),
     closesScreen: true,
   });

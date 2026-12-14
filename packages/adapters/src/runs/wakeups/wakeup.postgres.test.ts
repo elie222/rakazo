@@ -81,7 +81,6 @@ function handlers(overrides: Partial<BackgroundJobHandlers> = {}): BackgroundJob
     "meeting.work": vi.fn(async () => undefined),
     "purchase.poll": vi.fn(async () => undefined),
     "media.poll": vi.fn(async () => undefined),
-    "media.allowance": vi.fn(async () => undefined),
     "push.receipt": vi.fn(async () => undefined),
     "email.lifecycle": vi.fn(async () => undefined),
     ...overrides,

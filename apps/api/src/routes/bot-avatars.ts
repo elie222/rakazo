@@ -1,11 +1,18 @@
-import { imageGenerationAvailable } from "@rakazo/adapters";
+import { avatarDesignerRefusal, imageGenerationAvailable } from "@rakazo/adapters";
+import { AVATAR_DESIGNER_PREFIX } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 import { mayCreateBots } from "@rakazo/db";
 import type { RouterContext } from "./context.js";
 
-class ImageGenerationUnavailableError extends ClientError {
+class DesignerConflictError extends ClientError {
   constructor() {
-    super("BAD_REQUEST", "Image generation is unavailable in this Space");
+    super("CONFLICT", "This request belongs to another bot");
+  }
+}
+
+class ImageGenerationUnavailableError extends ClientError {
+  constructor(message: string) {
+    super("BAD_REQUEST", message);
   }
 }
 
@@ -32,21 +39,21 @@ export function botAvatarRoutes(ctx: RouterContext) {
       // No intro run: the person's own first message, already in its composer, starts it.
       createDesigner: authed.botAvatars.createDesigner.handler(async ({ context, input }) => {
         const spawnKey =
-          input?.requestId && `avatar-designer:${context.actor.userId}:${input.requestId}`;
+          input?.requestId && `${AVATAR_DESIGNER_PREFIX}${context.actor.userId}:${input.requestId}`;
         if (spawnKey) {
           const existing = await deps.prisma.bot.findUnique({
             where: {
               spaceId_spawnKey: { spaceId: context.actor.spaceId, spawnKey },
-              userId: context.actor.userId,
               archivedAt: null,
             },
-            select: { id: true },
+            select: { id: true, userId: true },
           });
+          if (existing && existing.userId !== context.actor.userId)
+            throw new DesignerConflictError();
           if (existing) return repos.getBotView(context.actor, existing.id);
         }
-        if (!(await imageGenerationAvailable(sources, context.actor))) {
-          throw new ImageGenerationUnavailableError();
-        }
+        const refusal = await avatarDesignerRefusal(sources, context.actor);
+        if (refusal) throw new ImageGenerationUnavailableError(refusal);
         return repos.createBot(context.actor, {
           spawnKey,
           name: AVATAR_DESIGNER_NAME,

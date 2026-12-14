@@ -56,11 +56,7 @@ import {
   followOrganizationChanges,
   publishOrganizationChange,
 } from "../spaces/organization-changes.js";
-import {
-  followSpaceChanges,
-  publishMediaAllowanceChange,
-  publishSpaceChange,
-} from "../spaces/space-changes.js";
+import { followSpaceChanges, publishSpaceChange } from "../spaces/space-changes.js";
 import { SpaceDeletionInProgressError, spaceTakesWork } from "../spaces/spaces.js";
 import { createChatAlerts } from "./chat-alerts.js";
 import {
@@ -146,7 +142,6 @@ export interface ThreadEvents {
   ): AsyncGenerator<void>;
   publishSpaceChange?(spaceId: string, kind: SpaceChangeKind): Promise<void>;
   followSpaceChanges?(spaceId: string, signal?: AbortSignal): AsyncGenerator<SpaceChangeKind>;
-  publishMediaAllowanceChange?(organizationId: string): Promise<void>;
   publishOrganizationChange?(
     organizationId: string,
     alsoUserIds?: readonly string[],
@@ -309,8 +304,6 @@ export function createThreadEvents(
         followOrganizationChanges(realtime, userId, signal),
     }),
     publishSpaceChange: (spaceId, kind) => publishSpaceChange(realtime, spaceId, kind),
-    publishMediaAllowanceChange: (organizationId) =>
-      publishMediaAllowanceChange(prisma, realtime, organizationId),
     publishOrganizationChange: (organizationId, alsoUserIds) =>
       publishOrganizationChange(prisma, realtime, organizationId, alsoUserIds),
     answerRunInput: (input) => answerRunInput(prisma, input, realtime, options.runSecretWriter),

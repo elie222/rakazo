@@ -187,6 +187,8 @@ describePostgres("Space policies (PostgreSQL)", () => {
     });
     const input = { requestId: randomUUID() };
     const create = (actor: Actor) => call(actor, "botAvatars/createDesigner", input);
+    const spawnKey = `avatar-designer:${owner.userId}:${input.requestId}`;
+    expect((await call(owner, "bots/create", { name: "Helper", spawnKey })).status).toBe(400);
     expect((await create(member)).status).toBe(403);
     media.capabilities.images = false;
     try {

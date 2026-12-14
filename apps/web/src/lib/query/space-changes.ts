@@ -20,7 +20,6 @@ const READS: Record<ReadChangeKind, readonly Procedure[]> = {
     ["bots", "templateShares"],
   ],
   capabilities: [],
-  mediaAllowance: [],
   integrations: [
     ["connections", "catalog"],
     ["connections", "list"],

@@ -8,7 +8,6 @@
     "./activity": "./src/activity.ts",
     "./activity-preview": "./src/activity-preview.ts",
     "./avatar-messages": "./src/avatar-messages.ts",
-    "./avatar-designer": "./src/avatar-designer.ts",
     "./avatar-label": "./src/avatar-label.ts",
     "./app-icon": "./src/app-icon.ts",
     "./approval-action": "./src/approval-action.ts",

@@ -2,6 +2,7 @@ import type { MediaGenerationProvider } from "@rakazo/adapter-kit";
 import type { PrismaClient } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import {
+  avatarDesignerRefusal,
   hostedMediaPrice,
   hostedMediaWithinAllowance,
   imageGenerationAvailable,
@@ -140,14 +141,14 @@ describe("hosted media pricing", () => {
         capabilities: { images: true, video: false, offline: false },
       };
       expect(
-        await imageGenerationAvailable(
+        (await avatarDesignerRefusal(
           {
             prisma: prisma({ billing: true, status, chargedMicros }),
             mediaGeneration,
             secretStore: { load: vi.fn() },
           },
           { userId: "member", spaceId: "space" },
-        ),
+        )) === undefined,
       ).toBe(expected);
     },
   );

@@ -56,7 +56,6 @@ import {
   organizationSeatCount,
   ownedBillingAccounts,
   personalOrganizationIds,
-  publishMediaAllowanceChange,
   publishOrganizationChange,
   releaseByokTrialCheckout,
   releaseByokTrialCheckouts,
@@ -97,6 +96,8 @@ const PRICE_CACHE_MS = 60 * 60 * 1000;
 
 /** Stripe returns here after checkout; served by the API through the web origin. */
 export const BILLING_RETURN_PATH = "/api/v1/billing/return";
+
+/** Where checkout was opened; the mobile app's in-app browser closes on the return. */
 
 /** Product-side billing: access rules, checkout, and pull-based sync from the provider. */
 export interface BillingService extends ComputerSizes {
@@ -204,7 +205,10 @@ export function createBillingService(deps: {
   }
 
   async function organization(actor: Actor) {
-    const found = await organizationForMember(prisma, actor);
+    const found = await organizationForMember(prisma, {
+      spaceId: actor.spaceId,
+      userId: actor.userId,
+    });
     if (!found) throw new ORPCError("FORBIDDEN");
     return found;
   }
@@ -287,10 +291,6 @@ export function createBillingService(deps: {
       getLogger().warn("billing sync for unknown customer", { "billing.customer_id": customerId });
       return;
     }
-    void bestEffort(
-      "refresh media allowance after billing sync",
-      publishMediaAllowanceChange(prisma, deps.realtime, previous.organizationId),
-    );
     const live = snapshot;
     // Measurement never decides whether a paid plan activates.
     if (live)
@@ -437,7 +437,9 @@ export function createBillingService(deps: {
       analytics.capture(waiting.id, { name: "model_connected", method: "credits", attempt });
   }
 
-  const ownerUserId = (organizationId: string) => organizationOwnerId(prisma, organizationId);
+  function ownerUserId(organizationId: string) {
+    return organizationOwnerId(prisma, organizationId);
+  }
 
   async function cancel(organizationId: string, expectedCustomerId?: string) {
     // Holds the organization's checkout lease, so a checkout still opening finishes first and

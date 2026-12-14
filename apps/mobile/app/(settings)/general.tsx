@@ -1,9 +1,9 @@
 import { useLingui } from "@lingui/react/macro";
 import type { AccountChatPreferencesPatch } from "@rakazo/contracts";
 import { canCreateAvatarDesigner } from "@rakazo/contracts";
-import { APP_LOCALE_LABELS } from "@rakazo/core";
+import { APP_LOCALE_LABELS, avatarDesignerRequest } from "@rakazo/core";
 import { appIconLabel } from "@rakazo/i18n/app-icon";
-import { avatarDesignerRequest } from "@rakazo/i18n/avatar-designer";
+import { avatarRequestText } from "@rakazo/i18n/avatar-label";
 import * as Notifications from "expo-notifications";
 import { useFocusEffect, useIsFocused, useNavigation, useRouter } from "expo-router";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
@@ -96,6 +96,7 @@ export default function General() {
       const apiBase = currentApiBase();
       return avatarDesignerRequest(
         [apiBase, userId, spaceId],
+        avatarRequestText(),
         (input) => send("botAvatars/createDesigner", input),
         (threadKey, text) => writeComposerDraft({ apiBase, userId, threadKey }, text, []),
       );

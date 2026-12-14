@@ -492,9 +492,6 @@ export function createBackgroundJobHandlers(deps: {
         payload,
       );
     }),
-    "media.allowance": async ({ organizationId }) => {
-      await deps.events.publishMediaAllowanceChange?.(organizationId);
-    },
     "media.poll": spaceWork(mediaJob, async (payload) => {
       await pollMediaVideo(deps, payload);
     }),
