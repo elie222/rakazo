@@ -6,7 +6,7 @@ import {
   resolveLabs,
   TicketStatusSchema,
 } from "@rakazo/contracts";
-import type { PrismaClient } from "@rakazo/db";
+import type { Prisma, PrismaClient } from "@rakazo/db";
 import { wakeRun } from "../runs/wakeups/wake-run.js";
 import { ticketWakePrompt } from "../runs/wakeups/wakes.prompt.js";
 
@@ -19,7 +19,7 @@ const ownerAssignmentPrefix = (taskId: string) => `owner-ticket:${taskId}:`;
 
 /** A wake from a bot tool has no owner assignment marker, even if it ran as the owner. */
 export async function ownerAssignedTicket(
-  prisma: PrismaClient,
+  prisma: Pick<Prisma.TransactionClient, "ticket" | "$queryRaw">,
   run: {
     taskId: string;
     clientNonce: string | null;
@@ -28,12 +28,19 @@ export async function ownerAssignedTicket(
     botId: string;
     userId: string;
   },
+  lockForDispatch = false,
 ) {
   const prefix = ownerAssignmentPrefix(run.taskId);
   if (!run.clientNonce?.startsWith(prefix)) return false;
+  const id = run.clientNonce.slice(prefix.length);
+  if (lockForDispatch) {
+    const [locked] = await prisma.$queryRaw<Array<{ id: string }>>`SELECT id FROM tickets
+      WHERE id = ${id} AND "spaceId" = ${run.spaceId} FOR SHARE`;
+    if (!locked) return false;
+  }
   const ticket = await prisma.ticket.findFirst({
     where: {
-      id: run.clientNonce.slice(prefix.length),
+      id,
       spaceId: run.spaceId,
       archivedAt: null,
       assigneeBot: {

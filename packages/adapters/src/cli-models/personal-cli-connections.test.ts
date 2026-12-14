@@ -367,8 +367,8 @@ describe("cliModelRuntime", () => {
     executeTool: vi.fn(),
   });
 
-  it.skipIf(process.platform !== "linux").each(["summary", "turn"])(
-    "checks Space membership at launch and prompt dispatch for a %s",
+  it.skipIf(process.platform !== "linux").each(["summary", "turn", "ticket"])(
+    "checks personal plan authorization at launch and prompt dispatch for a %s",
     async (kind) => {
       const root = await mkdtemp(join(tmpdir(), "summary-cli-"));
       const start = vi.spyOn(acp, "startAcpAgent").mockImplementation(() => {
@@ -381,6 +381,8 @@ describe("cliModelRuntime", () => {
         await home[Symbol.asyncDispose]();
         const prisma = fakePrisma(1);
         let member = false;
+        let closed = false;
+        const ticket = { findFirst: async () => ({ status: closed ? "done" : "todo" }) };
         const lookup = async (query: TemplateStringsArray) =>
           query.join("").includes("space_members") && !member ? [] : [{ id: "connection" }];
         Object.assign(prisma, {
@@ -390,11 +392,18 @@ describe("cliModelRuntime", () => {
             findFirst: async () => ({
               id: "source",
               userId: "member",
-              trigger: "user",
+              trigger: kind === "ticket" ? "tickets" : "user",
+              taskId: "task",
+              clientNonce: kind === "ticket" ? "owner-ticket:task:ticket" : null,
+              botId: "bot-1",
+              threadId: "thread-1",
+              spaceId: "space",
               status: "completed",
             }),
           },
-          $transaction: (work: (tx: unknown) => Promise<unknown>) => work({ $queryRaw: lookup }),
+          $transaction: (work: (tx: unknown) => Promise<unknown>) =>
+            work({ $queryRaw: lookup, ticket }),
+          ticket,
         });
         const runtime = cliModelRuntime(
           { defaultProvider: "fixture", defaultModel: "default", deploymentModelConfigured: false },
@@ -425,7 +434,10 @@ describe("cliModelRuntime", () => {
         start.mockImplementationOnce(() => ({
           request: async <T>(method: string) => {
             calls.push(method);
-            if (method === "session/new") member = false;
+            if (method === "session/new") {
+              if (kind === "ticket") closed = true;
+              else member = false;
+            }
             return {
               protocolVersion: 1,
               sessionId: "session",

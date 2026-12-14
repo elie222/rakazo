@@ -54,7 +54,12 @@ async function crossBotCloudReply(
 }
 
 /** A shared bot's model preference alone never authorizes spending someone's personal plan. */
-export async function ownerCliRun(prisma: PrismaClient, request: AgentRunRequest, ownerId: string) {
+export async function ownerCliRun(
+  prisma: PrismaClient,
+  request: AgentRunRequest,
+  ownerId: string,
+  onTicket?: (run: Parameters<typeof ownerAssignedTicket>[1]) => void,
+) {
   const resource = request.auxiliaryResource;
   const space = { memberships: { some: { userId: ownerId } } };
   if (resource?.kind === "speechSummary") {
@@ -231,7 +236,10 @@ export async function ownerCliRun(prisma: PrismaClient, request: AgentRunRequest
     } else break;
   }
   if (!origin) return false;
-  if (origin.trigger === "tickets") return ownerAssignedTicket(prisma, origin);
+  if (origin.trigger === "tickets") {
+    onTicket?.(origin);
+    return ownerAssignedTicket(prisma, origin);
+  }
   if (origin.trigger === "routine") {
     // An unread handover is requeued with its original message. The scheduler's
     // completed run, not the steering row alone, proves who authorized the work.

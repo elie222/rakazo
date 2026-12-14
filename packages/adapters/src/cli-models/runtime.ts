@@ -5,6 +5,7 @@ import { runAsTenant } from "@rakazo/db";
 import { modelCreditBillingEnabled } from "../model-credits/billing-enabled.js";
 import type { RunRuntimeEnv } from "../runs/assembly/run-runtime.js";
 import { acpAgentRuntime } from "../runtime/acp/acp-runtime.js";
+import { ownerAssignedTicket } from "../tasks/ticket-wake.js";
 import { connectableAgentClis } from "./agent-clis.js";
 import {
   existingOwnerCliHome,
@@ -75,9 +76,13 @@ export function cliModelRuntime(
           auxiliary
             ? runAsTenant({ userId: profile.ownerId, spaceId: auxiliary.spaceId }, fn)
             : fn();
+        let ticketRun: Parameters<typeof ownerAssignedTicket>[1] | undefined;
         const allowed = await asOwner(
           async () =>
-            (await currentCredential()) && ownerCliRun(deps.prisma, request, profile.ownerId),
+            (await currentCredential()) &&
+            ownerCliRun(deps.prisma, request, profile.ownerId, (run) => {
+              ticketRun = run;
+            }),
         );
         if (!allowed) throw new ClientError("FORBIDDEN", "Connect your CLI account again.");
         const mounted = await existingOwnerCliHome(
@@ -121,6 +126,9 @@ export function cliModelRuntime(
                     AND (${auxiliary?.spaceId ?? null}::text IS NULL OR sm."spaceId" = ${auxiliary?.spaceId ?? null})
                   FOR SHARE OF sm`;
                 if (!member) throw new ClientError("FORBIDDEN", "Connect your CLI account again.");
+                // A ticket can close or change hands during CLI initialization.
+                if (ticketRun && !(await ownerAssignedTicket(tx, ticketRun, true)))
+                  throw new ClientError("FORBIDDEN", "This ticket assignment is no longer active.");
                 return open();
               }),
             ),
