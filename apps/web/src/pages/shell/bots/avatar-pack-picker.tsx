@@ -26,7 +26,7 @@ export function AvatarPackPicker({
       <PopoverTrigger
         disabled={disabled}
         data-testid="bot-style-select"
-        aria-label={label}
+        aria-label={`${label} ${packs.label}`}
         className="flex items-center gap-2 rounded-lg px-2 py-1 text-label font-medium hover:bg-accent"
       >
         <BotAvatar size={30} avatarSet={value} {...samples[0]!} />

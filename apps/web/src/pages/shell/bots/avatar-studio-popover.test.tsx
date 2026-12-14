@@ -71,17 +71,17 @@ describe("selectable bot icon sets", () => {
   it("keeps a legacy appearance on open, saves a Rakazo switch, and restores the saved set on reload", async () => {
     await render("#10B981");
     await click("Customize bot avatar");
-    expect(button("Icon set").textContent).toContain("Original");
+    expect(button("Icon set Original").textContent).toContain("Original");
     expect(document.querySelector(".rakazo-organic-avatar")).not.toBeNull();
     expect(changed).not.toHaveBeenCalled();
-    await click("Icon set");
+    await click("Icon set Original");
     await click("Rakazo");
     expect(changed).toHaveBeenLastCalledWith("#10B981", "rakazo");
     expect(document.querySelector(".rakazo-logo-avatar")).not.toBeNull();
     await render("#10B981", "rakazo", "reload");
     await click("Customize bot avatar");
-    expect(button("Icon set").textContent).toContain("Rakazo");
-    await click("Icon set");
+    expect(button("Icon set Rakazo").textContent).toContain("Rakazo");
+    await click("Icon set Rakazo");
     await click("Original");
     expect(changed).toHaveBeenLastCalledWith("#10B981", "organic");
     expect(document.querySelector(".rakazo-organic-avatar")).not.toBeNull();
@@ -95,7 +95,7 @@ describe("selectable bot icon sets", () => {
     await click("Customize bot avatar");
     expect(changed).not.toHaveBeenCalled();
     expect(document.querySelector(`img[src="${photo}"]`)).not.toBeNull();
-    await click("Icon set");
+    await click("Icon set Original");
     await click("Rakazo");
     expect(changed).toHaveBeenLastCalledWith(DEFAULT_BOT_AVATAR_COLOR, "rakazo");
     expect(document.querySelector(`img[src="${photo}"]`)).toBeNull();
@@ -114,8 +114,8 @@ describe("selectable bot icon sets", () => {
     expect(changed).not.toHaveBeenCalled();
     await click("Color #00C972");
     expect(changed).toHaveBeenLastCalledWith("#00C972::shape_2", undefined);
-    expect(button("Icon set").textContent).toContain("Original");
-    await click("Icon set");
+    expect(button("Icon set Original").textContent).toContain("Original");
+    await click("Icon set Original");
     await click("Rakazo");
     expect(changed).toHaveBeenLastCalledWith("#00C972", "rakazo");
   });
