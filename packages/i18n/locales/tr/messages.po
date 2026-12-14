@@ -654,6 +654,7 @@ msgstr "{name} çalışıyor"
 
 #: apps/mobile/components/models/model-role-settings.tsx
 #: apps/web/src/pages/model-settings/ModelRoleSettings.tsx
+#: apps/web/src/pages/model-settings/models-in-use.tsx
 msgid "{name} options"
 msgstr "{name} seçenekleri"
 
@@ -704,6 +705,11 @@ msgstr "{names} ve {more} tane daha, yeniden bağlanana kadar durabilir."
 #: packages/i18n/src/model-disconnect.ts
 msgid "{names} may stop until you reconnect."
 msgstr "{names}, yeniden bağlanana kadar durabilir."
+
+#: apps/mobile/app/(settings)/messaging.tsx
+#: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
+msgid "{owner}'s {peer}"
+msgstr "{owner} kişisinin {peer} botu"
 
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 msgid "{owner}'s {peer} wants to connect to {agent}"
@@ -1539,6 +1545,10 @@ msgstr "Başka siteler ekle"
 msgid "Add passkey"
 msgstr "Geçiş anahtarı ekle"
 
+#: apps/web/src/pages/shell/bots/bot-access-section.tsx
+msgid "Add person"
+msgstr "Kişi ekle"
+
 #: apps/mobile/app/(settings)/models.tsx
 #: apps/mobile/components/models/model-providers.tsx
 #: apps/web/src/pages/model-settings/providers-section.tsx
@@ -1583,6 +1593,10 @@ msgstr "Beceri ekle"
 msgid "Add the OAuth client's authorization server."
 msgstr "OAuth istemcisinin yetkilendirme sunucusunu ekle."
 
+#: apps/web/src/pages/shell/composer/hold-to-talk.tsx
+msgid "Add to draft"
+msgstr "Taslağa ekle"
+
 #: apps/web/src/components/teach/SkillDraftCard.tsx
 msgid "Add to routine"
 msgstr "Rutine ekle"
@@ -1603,7 +1617,6 @@ msgid "Added"
 msgstr "Eklendi"
 
 #: apps/mobile/app/(settings)/integrations.tsx
-#: apps/mobile/app/(settings)/plugin.tsx
 #: apps/mobile/app/(settings)/skills.tsx
 #: apps/mobile/components/integrations/integration-catalog-search.tsx
 #: apps/mobile/components/integrations/integration-plugins.tsx
@@ -1613,6 +1626,7 @@ msgid "Added"
 msgstr "Eklendi"
 
 #: apps/web/src/components/integrations/plugin-marketplace.tsx
+#: apps/web/src/pages/plugins/parts.tsx
 msgid "Added: {name}"
 msgstr "Eklendi: {name}"
 
@@ -1823,6 +1837,10 @@ msgstr "Tüm sitelere izin ver"
 msgid "Allow in this space"
 msgstr "Bu alanda izin ver"
 
+#: apps/web/src/lib/calls/dictation.ts
+msgid "Allow microphone access in your device or browser settings."
+msgstr "Cihaz veya tarayıcı ayarlarında mikrofon erişimine izin ver."
+
 #: apps/mobile/lib/voice/voice-clip.ts
 msgid "Allow microphone access to call a bot."
 msgstr "Bir botu aramak için mikrofon erişimine izin ver."
@@ -1877,11 +1895,12 @@ msgstr "İzin verilen alan adı"
 msgid "Allowed domains"
 msgstr "İzin verilen alan adları"
 
-#: apps/mobile/components/thread/message-bubble.tsx
+#: apps/mobile/components/cards/SettledApprovalRow.tsx
 #: apps/web/src/components/messages/AskCard.tsx
 msgid "Allowed in this space"
 msgstr "Bu alanda izinli"
 
+#: apps/mobile/components/cards/SettledApprovalRow.tsx
 #: apps/mobile/components/thread/message-bubble.tsx
 #: apps/web/src/components/messages/AskCard.tsx
 msgid "Allowed once"
@@ -1931,7 +1950,7 @@ msgstr "Bu araçlara her zaman izin ver"
 msgid "Always allow this tool"
 msgstr "Bu araca her zaman izin ver"
 
-#: apps/mobile/components/thread/message-bubble.tsx
+#: apps/mobile/components/cards/SettledApprovalRow.tsx
 #: apps/web/src/components/messages/AskCard.tsx
 msgid "Always allowed"
 msgstr "Her zaman izinli"
@@ -2009,13 +2028,13 @@ msgctxt "incoming call"
 msgid "Answer"
 msgstr "Yanıtla"
 
-#: apps/mobile/components/thread/message-bubble.tsx
+#: apps/mobile/components/cards/SettledApprovalRow.tsx
 #: apps/web/src/components/messages/AskCard.tsx
 msgid "Answered"
 msgstr "Yanıtlandı"
 
+#: apps/mobile/components/cards/SettledApprovalRow.tsx
 #: apps/mobile/components/thread/ask-block.tsx
-#: apps/mobile/components/thread/message-bubble.tsx
 #: apps/web/src/components/messages/AskCard.tsx
 msgid "Answered: {answer}"
 msgstr "Yanıtlandı: {answer}"
@@ -2177,7 +2196,7 @@ msgid "Approve this server to let your agent use its tools."
 msgstr "Agent'ının bu sunucunun araçlarını kullanabilmesi için sunucuyu onayla."
 
 #: apps/mobile/components/cards/OutgoingDraftCard.tsx
-#: apps/mobile/components/thread/message-bubble.tsx
+#: apps/mobile/components/cards/SettledApprovalRow.tsx
 #: apps/web/src/components/messages/AskCard.tsx
 #: apps/web/src/components/messages/OutgoingDraftCard.tsx
 #: apps/web/src/pages/bot-templates/SharedBotsPanel.tsx
@@ -2813,6 +2832,11 @@ msgstr "Bulut üzerinden geziniyor"
 msgid "FrKJfi"
 msgstr "Eşleştirilmiş bilgisayar üzerinden geziniyor"
 
+#: apps/mobile/app/(settings)/feedback/index.tsx
+#: apps/web/src/components/account/FeedbackDialog.tsx
+msgid "Bug"
+msgstr "Hata"
+
 #: apps/mobile/components/cards/feedback-receipt-card.tsx
 #: apps/web/src/pages/shell/chat/message-view.tsx
 msgid "Bug report sent"
@@ -2862,7 +2886,6 @@ msgid "Calendar sign-in is temporarily unavailable."
 msgstr "Takvim girişi geçici olarak kullanılamıyor."
 
 #: apps/mobile/components/composer/thread-composer.tsx
-#: apps/web/src/pages/shell/chat/chat-header.tsx
 msgid "Call"
 msgstr "Ara"
 
@@ -2930,6 +2953,14 @@ msgstr "Aramalar, dikte ve sesli okunan yanıtlar."
 msgid "Camera"
 msgstr "Kamera"
 
+#: apps/web/src/pages/shell/bots/bot-access-section.tsx
+msgid "Can edit"
+msgstr "Düzenleyebilir"
+
+#: apps/web/src/pages/shell/bots/bot-access-section.tsx
+msgid "Can use"
+msgstr "Kullanabilir"
+
 #: apps/web/src/components/pages/SharePopover.tsx
 msgid "Can view without signing in"
 msgstr "Oturum açmadan görüntüleyebilir"
@@ -2945,6 +2976,7 @@ msgid "Can't read images"
 msgstr "Görselleri okuyamaz"
 
 #: apps/mobile/app/_layout.tsx
+#: apps/mobile/app/(settings)/account.tsx
 #: apps/mobile/app/(settings)/ai-data-sharing.tsx
 #: apps/mobile/app/(settings)/archived-bots.tsx
 #: apps/mobile/app/(settings)/billing.tsx
@@ -3013,9 +3045,11 @@ msgstr "Görselleri okuyamaz"
 #: apps/mobile/lib/inbox/sections/confirm-delete-section.ts
 #: apps/mobile/lib/inbox/use-inbox-chat-actions.ts
 #: apps/mobile/lib/models/model-disconnect.ts
+#: apps/mobile/lib/pages/page-routine-action.tsx
 #: apps/mobile/lib/personal-calendar/device-calendar.ts
 #: apps/mobile/lib/thread/send/unsent-send-warning.ts
 #: apps/mobile/lib/thread/thread-voice.ts
+#: apps/web/src/components/account/FeedbackDialog.tsx
 #: apps/web/src/components/account/PasskeySettings.tsx
 #: apps/web/src/components/billing/SpendingLimitSettings.tsx
 #: apps/web/src/components/bot-templates/share-bot-template-dialog.tsx
@@ -3068,6 +3102,10 @@ msgstr "Yeni grubu iptal et"
 msgid "Cancel open invites"
 msgstr "Açık davetleri iptal et"
 
+#: apps/mobile/app/pair.tsx
+msgid "Cancel pairing, finish your edits, then open the pairing link again."
+msgstr "Eşleştirmeyi iptal et, düzenlemelerini bitir, ardından eşleştirme bağlantısını yeniden aç."
+
 #: apps/mobile/components/composer/reply-dismiss-button.ios.tsx
 #: apps/mobile/components/composer/reply-dismiss-button.tsx
 #: apps/web/src/pages/shell/chat/chat-context.tsx
@@ -3088,7 +3126,7 @@ msgstr "iptal edildi"
 msgid "Cancelled"
 msgstr "İptal edildi"
 
-#: apps/mobile/components/thread/message-bubble.tsx
+#: apps/mobile/components/cards/SettledApprovalRow.tsx
 #: apps/web/src/components/messages/AskCard.tsx
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Cancelled"
@@ -3161,6 +3199,10 @@ msgstr "Botu değiştir"
 #: apps/web/src/pages/shell/composer/composer-error.tsx
 msgid "Change model"
 msgstr "Modeli değiştir"
+
+#: apps/web/src/pages/model-settings/models-in-use.tsx
+msgid "Change model for {name}"
+msgstr "{name} için modeli değiştir"
 
 #: apps/mobile/app/(settings)/_layout.tsx
 #: apps/mobile/app/(settings)/change-password.tsx
@@ -3438,6 +3480,10 @@ msgstr "Klasör seç"
 #: apps/web/src/components/billing/SubscriptionGate.tsx
 msgid "Choose how to use Rakazo"
 msgstr "Rakazo'yu nasıl kullanacağını seç"
+
+#: apps/web/src/components/computers/PhonePairingSettings.tsx
+msgid "Choose Same network to pair a phone on trusted Wi-Fi over plain HTTP."
+msgstr "Güvenilir Wi-Fi üzerinden düz HTTP ile telefon eşleştirmek için Aynı ağ seçeneğini seç."
 
 #: apps/mobile/lib/api/client-update.ts
 msgid "Choose where you installed Rakazo."
@@ -3746,7 +3792,7 @@ msgid "Comment on: {excerpt}"
 msgstr "Şununla ilgili yorum: {excerpt}"
 
 #: apps/mobile/app/page-review.tsx
-#: apps/web/src/components/pages/PageReviewHost.tsx
+#: apps/web/src/components/pages/PageReviewComments.tsx
 msgid "Comments"
 msgstr "Yorumlar"
 
@@ -3849,6 +3895,10 @@ msgstr "Bilgisayar kullanım modeli…"
 msgid "Computers"
 msgstr "Bilgisayarlar"
 
+#: apps/web/src/pages/settings/settings-nav.ts
+msgid "Computers & phones"
+msgstr "Bilgisayarlar ve telefonlar"
+
 #: apps/web/src/components/computers/ComputersUnavailableHint.tsx
 msgid "Computers are available. Reload or open a bot to continue."
 msgstr "Bilgisayarlar hazır. Devam etmek için sayfayı yenile veya bir bot aç."
@@ -3856,6 +3906,10 @@ msgstr "Bilgisayarlar hazır. Devam etmek için sayfayı yenile veya bir bot aç
 #: apps/web/src/components/computers/ComputersUnavailableHint.tsx
 msgid "Computers are off on this server."
 msgstr "Bu sunucuda bilgisayarlar kapalı."
+
+#: apps/web/src/pages/model-settings/models-in-use.tsx
+msgid "Configured models"
+msgstr "Yapılandırılmış modeller"
 
 #: apps/web/src/pages/settings/SharedNotesSettings.tsx
 #: apps/web/src/pages/space/KnowledgeSection.tsx
@@ -3904,6 +3958,7 @@ msgstr "Kaldırmayı onayla"
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 #: apps/web/src/pages/settings/PaymentWalletSettingsPanel.tsx
 #: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
+#: apps/web/src/pages/shell/chat/chat-model-picker.tsx
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 msgid "Connect"
 msgstr "Bağlan"
@@ -4208,6 +4263,7 @@ msgstr "Bağlamı saklamak ve hatırlamak için sohbetler, adlar, hafıza kayıt
 #: apps/mobile/components/integrations/mcp-oauth-client-group.tsx
 #: apps/mobile/components/integrations/mcp-oauth-client-setup.tsx
 #: apps/mobile/components/messages/code-copy-button.tsx
+#: apps/web/src/components/account/FeedbackDialog.tsx
 #: apps/web/src/components/BotEmailAddressField.tsx
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 #: apps/web/src/components/CopyButton.tsx
@@ -4454,6 +4510,10 @@ msgstr "Rol değiştirilemedi"
 #: apps/web/src/pages/shell/composer/composer-model-picker.tsx
 msgid "Could not change the model"
 msgstr "Model değiştirilemedi"
+
+#: apps/web/src/pages/model-settings/models-in-use.tsx
+msgid "Could not change the model. Try again."
+msgstr "Model değiştirilemedi. Tekrar dene."
 
 #: apps/mobile/components/settings/space-availability.tsx
 #: apps/web/src/components/integrations/space-availability.tsx
@@ -4905,6 +4965,7 @@ msgstr "Bot yüklenemedi"
 
 #: apps/mobile/app/index.tsx
 #: apps/mobile/lib/inbox/use-inbox.ts
+#: apps/web/src/pages/model-settings/models-in-use.tsx
 msgid "Could not load bots"
 msgstr "Botlar yüklenemedi"
 
@@ -4935,6 +4996,10 @@ msgstr "Takvim yüklenemedi."
 #: apps/mobile/components/inbox/inbox-error-state.tsx
 msgid "Could not load chats"
 msgstr "Sohbetler yüklenemedi"
+
+#: apps/web/src/components/pages/PageReviewComments.tsx
+msgid "Could not load comments. Try again."
+msgstr "Yorumlar yüklenemedi. Tekrar dene."
 
 #: packages/i18n/src/computer-usage.ts
 msgid "Could not load computer hours"
@@ -5089,6 +5154,10 @@ msgstr "Giriş seçenekleri yüklenemedi"
 msgid "Could not load skill"
 msgstr "Beceri yüklenemedi"
 
+#: apps/web/src/pages/model-settings/models-in-use.tsx
+msgid "Could not load Spaces"
+msgstr "Alanlar yüklenemedi"
+
 #: apps/mobile/app/(settings)/bot-template.tsx
 #: apps/mobile/app/(settings)/bot-templates.tsx
 #: apps/web/src/components/bot-templates/bot-templates-dialog.tsx
@@ -5208,6 +5277,11 @@ msgstr "Döküm açılamadı"
 #: apps/mobile/components/media/pdf-preview.tsx
 msgid "Could not open this PDF."
 msgstr "Bu PDF açılamadı."
+
+#: apps/mobile/lib/pages/page-routine-action.tsx
+#: apps/web/src/components/pages/use-page-routine-action.tsx
+msgid "Could not open this routine"
+msgstr "Bu rutin açılamadı"
 
 #: apps/mobile/lib/devices/paired-phone.ts
 msgid "Could not pair this phone"
@@ -5423,6 +5497,8 @@ msgid "Could not revoke phone"
 msgstr "Telefonun erişimi kaldırılamadı"
 
 #: apps/mobile/app/routine.tsx
+#: apps/mobile/lib/pages/page-routine-action.tsx
+#: apps/web/src/components/pages/use-page-routine-action.tsx
 #: apps/web/src/pages/shell/use-routine-editor.ts
 msgid "Could not run routine"
 msgstr "Rutin çalıştırılamadı"
@@ -5602,6 +5678,11 @@ msgstr "Gönderilemedi"
 #: apps/mobile/components/vault/vault-item-editor.tsx
 msgid "Could not send answer"
 msgstr "Yanıt gönderilemedi"
+
+#: apps/mobile/app/(settings)/feedback/index.tsx
+#: apps/web/src/components/account/FeedbackDialog.tsx
+msgid "Could not send feedback"
+msgstr "Geri bildirim gönderilemedi"
 
 #: apps/mobile/app/mail/index.tsx
 msgid "Could not send reply"
@@ -5791,6 +5872,10 @@ msgstr "Yeniden denenemedi"
 msgid "Could not update"
 msgstr "Güncellenemedi"
 
+#: apps/web/src/pages/shell/bots/bot-access-section.tsx
+msgid "Could not update access"
+msgstr "Erişim güncellenemedi"
+
 #: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 msgid "Could not update allowed domains"
@@ -5851,6 +5936,7 @@ msgstr "Bildirimler güncellenemedi"
 msgid "Could not update phone access"
 msgstr "Telefon erişimi güncellenemedi"
 
+#: apps/web/src/components/pages/PageViewHost.tsx
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Could not update pin"
 msgstr "Sabitleme durumu güncellenemedi"
@@ -5886,6 +5972,11 @@ msgstr "Yerel CLI doğrulanamadı"
 #: apps/web/src/pages/settings/AppIconPicker.tsx
 msgid "Couldn't change the app icon"
 msgstr "Uygulama simgesi değiştirilemedi"
+
+#: apps/mobile/lib/pages/page-routine-action.tsx
+#: apps/web/src/components/pages/use-page-routine-action.tsx
+msgid "Couldn’t confirm the routine started"
+msgstr "Rutinin başladığı doğrulanamadı"
 
 #: apps/web/src/components/messages/OutgoingDraftCard.tsx
 msgid "Couldn’t copy the draft"
@@ -6051,6 +6142,24 @@ msgstr "{0} OAuth istemcisi oluştur"
 msgid "Create {name} OAuth client"
 msgstr "{name} OAuth istemcisi oluştur"
 
+#. placeholder {0}: hint.name
+#: apps/web/src/components/integrations/McpOAuthClientSetup.tsx
+msgid "Create a {0} OAuth client with this redirect URI, then enter its client ID."
+msgstr "Bu yönlendirme URI'siyle bir {0} OAuth istemcisi oluştur, ardından istemci kimliğini gir."
+
+#. placeholder {0}: hint.name
+#: apps/web/src/components/integrations/McpOAuthClientSetup.tsx
+msgid "Create a {0} OAuth web client with this redirect URI, then enter its client ID and secret."
+msgstr "Bu yönlendirme URI'siyle bir {0} OAuth web istemcisi oluştur, ardından istemci kimliğini ve gizli anahtarını gir."
+
+#: apps/mobile/components/integrations/mcp-oauth-client-setup.tsx
+msgid "Create a {name} OAuth client with this redirect URI, then enter its client ID."
+msgstr "Bu yönlendirme URI'siyle bir {name} OAuth istemcisi oluştur, ardından istemci kimliğini gir."
+
+#: apps/mobile/components/integrations/mcp-oauth-client-setup.tsx
+msgid "Create a {name} OAuth web client with this redirect URI, then enter its client ID and secret."
+msgstr "Bu yönlendirme URI'siyle bir {name} OAuth web istemcisi oluştur, ardından istemci kimliğini ve gizli anahtarını gir."
+
 #: apps/mobile/app/mail/index.tsx
 #: apps/web/src/pages/space/Board.tsx
 #: apps/web/src/pages/space/Mail.tsx
@@ -6141,7 +6250,7 @@ msgstr "Alan oluştur"
 msgid "Create your account"
 msgstr "Hesabını oluştur"
 
-#: apps/mobile/components/thread/message-bubble.tsx
+#: apps/mobile/components/cards/SettledApprovalRow.tsx
 #: apps/web/src/components/messages/AskCard.tsx
 msgid "Created"
 msgstr "Oluşturuldu"
@@ -6362,6 +6471,7 @@ msgstr "Reddedildi"
 #: apps/mobile/components/integrations/tool-permissions.tsx
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
 #: apps/web/src/pages/model-settings/deployment-model-settings.tsx
+#: apps/web/src/pages/model-settings/models-in-use.tsx
 #: apps/web/src/pages/model-settings/role-model-picker.tsx
 #: apps/web/src/pages/plugins/tool-permissions.tsx
 #: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
@@ -6641,7 +6751,7 @@ msgstr "Siliniyor…"
 msgid "Deletion code"
 msgstr "Silme kodu"
 
-#: apps/mobile/components/thread/message-bubble.tsx
+#: apps/mobile/components/cards/SettledApprovalRow.tsx
 #: apps/web/src/components/messages/AskCard.tsx
 msgid "Denied"
 msgstr "Reddedildi"
@@ -6679,6 +6789,7 @@ msgid "Desktop update"
 msgstr "Masaüstü güncellemesi"
 
 #: apps/mobile/components/thread/thread-error-notice.tsx
+#: apps/web/src/components/messages/AskCard.tsx
 #: apps/web/src/pages/routines/RoutineRunHistory.tsx
 #: apps/web/src/pages/shell/composer/composer-error.tsx
 msgid "Details"
@@ -6987,6 +7098,7 @@ msgid "Download CSV"
 msgstr "CSV indir"
 
 #: apps/web/src/components/pages/DownloadPdfButton.tsx
+#: apps/web/src/components/pages/PageView.tsx
 msgid "Download PDF"
 msgstr "PDF indir"
 
@@ -7154,6 +7266,11 @@ msgstr "E-posta gönderildi"
 #: apps/web/src/pages/auth/PasswordResetUnavailable.tsx
 msgid "Email setup guide"
 msgstr "E-posta kurulum kılavuzu"
+
+#: apps/mobile/app/(settings)/account.tsx
+#: apps/web/src/components/account/FeedbackDialog.tsx
+msgid "Email us"
+msgstr "Bize e-posta gönder"
 
 #: packages/i18n/src/user-error.ts
 msgid "Email verification required"
@@ -7407,6 +7524,10 @@ msgstr "Buradaki herkes bu alanın sohbetlerini, botlarını ve hafızasını g�
 msgid "Everyone in {organizationName} Organization"
 msgstr "{organizationName} kuruluşundaki herkes"
 
+#: apps/web/src/pages/shell/bots/bot-access-section.tsx
+msgid "Everyone in Space"
+msgstr "Alandaki herkes"
+
 #: apps/mobile/app/(settings)/messaging.tsx
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 msgid "Everyone in this bot's space can read the chats it gets from {app}."
@@ -7448,6 +7569,7 @@ msgid "expired"
 msgstr "süresi doldu"
 
 #: apps/mobile/components/cards/OutgoingDraftCard.tsx
+#: apps/mobile/components/cards/SettledApprovalRow.tsx
 #: apps/mobile/components/cards/ToolQuestionCard.tsx
 #: apps/mobile/components/thread/message-bubble.tsx
 #: apps/web/src/components/messages/AskCard.tsx
@@ -7575,6 +7697,11 @@ msgstr "Durdurulamadı"
 #: apps/web/src/lib/platform/browser-notifications.ts
 msgid "Failed."
 msgstr "Başarısız oldu."
+
+#: apps/mobile/app/(settings)/feedback/index.tsx
+#: apps/web/src/components/account/FeedbackDialog.tsx
+msgid "Feedback"
+msgstr "Geri bildirim"
 
 #: apps/mobile/components/cards/feedback-receipt-card.tsx
 #: apps/web/src/pages/shell/chat/message-view.tsx
@@ -7704,6 +7831,22 @@ msgstr "Çiçek"
 #: apps/web/src/pages/shell/keyboard-shortcuts-dialog.tsx
 msgid "Focus message"
 msgstr "Mesaja git"
+
+#: apps/web/src/pages/model-settings/models-in-use.tsx
+msgid "Follow bot"
+msgstr "Botu takip et"
+
+#: apps/web/src/pages/model-settings/models-in-use.tsx
+msgid "Follow main model"
+msgstr "Ana modeli takip et"
+
+#: apps/web/src/pages/model-settings/models-in-use.tsx
+msgid "Follows bot"
+msgstr "Botu takip ediyor"
+
+#: apps/web/src/pages/model-settings/models-in-use.tsx
+msgid "Follows main model"
+msgstr "Ana modeli takip ediyor"
 
 #: apps/mobile/app/sign-in.tsx
 #: apps/web/src/pages/auth/Auth.tsx
@@ -8140,6 +8283,10 @@ msgid "High"
 msgstr "Yüksek"
 
 #: apps/web/src/pages/shell/composer/hold-to-talk.tsx
+msgid "Hold to add to your draft"
+msgstr "Taslağına eklemek için basılı tut"
+
+#: apps/web/src/pages/shell/composer/hold-to-talk.tsx
 msgid "Hold to talk"
 msgstr "Konuşmak için basılı tut"
 
@@ -8354,10 +8501,6 @@ msgstr "Stokta"
 msgid "In the meeting"
 msgstr "Toplantıda"
 
-#: apps/mobile/app/pair.tsx
-msgid "In the Rakazo desktop app, open Settings → Computers → Phone access to scan the QR code or paste a pairing link below."
-msgstr "Rakazo masaüstü uygulamasında QR kodunu taramak için Ayarlar → Bilgisayarlar → Telefon erişimi'ni aç veya aşağıya bir eşleştirme bağlantısı yapıştır."
-
 #: apps/mobile/app/(settings)/plugin.tsx
 #: apps/web/src/components/integrations/plugin-marketplace.tsx
 msgid "In this bot"
@@ -8427,8 +8570,12 @@ msgid "Install {0}?"
 msgstr "{0} yüklensin mi?"
 
 #: apps/web/src/components/pages/PageAppButton.tsx
-msgid "Install app"
-msgstr "Uygulamayı yükle"
+msgid "Install as app"
+msgstr "Uygulama olarak yükle"
+
+#: apps/web/src/components/pages/PageAppButton.tsx
+msgid "Install as desktop app"
+msgstr "Masaüstü uygulaması olarak yükle"
 
 #: apps/mobile/app/(settings)/plugin.tsx
 #: apps/web/src/components/integrations/plugin-marketplace.tsx
@@ -9088,6 +9235,7 @@ msgstr "Ses sağlayıcıları yükleniyor…"
 #: apps/web/src/pages/auth/JoinOrganization.tsx
 #: apps/web/src/pages/bot-templates/SharedBotsPanel.tsx
 #: apps/web/src/pages/integrations/IntegrationSetup.tsx
+#: apps/web/src/pages/model-settings/models-in-use.tsx
 #: apps/web/src/pages/plugins/PluginSubmissionsPanel.tsx
 #: apps/web/src/pages/routines/RoutineRunHistory.tsx
 #: apps/web/src/pages/settings/OrganizationVaultSettings.tsx
@@ -9241,6 +9389,8 @@ msgstr "Özel yap"
 msgid "Make shared"
 msgstr "Paylaşımlı yap"
 
+#: apps/mobile/app/(settings)/plugin.tsx
+#: apps/web/src/components/integrations/plugin-marketplace.tsx
 #: apps/web/src/pages/settings/BillingSettingsPanel.tsx
 msgid "Manage"
 msgstr "Yönet"
@@ -9514,9 +9664,11 @@ msgstr "OpenClaw özelliklerinden bahsediyor"
 msgid "Mentions: {mentions}"
 msgstr "Bahsedilenler: {mentions}"
 
+#: apps/mobile/app/(settings)/feedback/index.tsx
 #: apps/mobile/components/cards/OutgoingDraftCard.tsx
 #: apps/mobile/components/thread/thread-pins.ts
 #: apps/mobile/lib/thread/thread-message-text.ts
+#: apps/web/src/components/account/FeedbackDialog.tsx
 #: apps/web/src/components/messages/OutgoingDraftCard.tsx
 #: apps/web/src/pages/shell/chat/chat-shared.ts
 #: apps/web/src/pages/shell/chat/message-pins.tsx
@@ -10224,7 +10376,11 @@ msgid "Next week"
 msgstr "Gelecek hafta"
 
 #: apps/mobile/app/collections/index.tsx
+#: apps/web/src/components/views/board-view.tsx
+#: apps/web/src/components/views/list-view.tsx
+#: apps/web/src/components/views/table-view.tsx
 #: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
+#: apps/web/src/pages/space/collection-dialogs.tsx
 msgid "No"
 msgstr "Hayır"
 
@@ -10385,6 +10541,10 @@ msgstr "{peerBotName} ile henüz mesaj yok."
 #: apps/mobile/lib/search/search-sheet.ts
 msgid "No messages yet"
 msgstr "Henüz mesaj yok"
+
+#: apps/web/src/pages/model-settings/models-in-use.tsx
+msgid "No model"
+msgstr "Model yok"
 
 #: apps/web/src/pages/model-settings/ModelSettingsOverlay.tsx
 msgid "No model catalog is available."
@@ -10820,6 +10980,10 @@ msgstr "ayın 1'inde saat {time}"
 msgid "On the button"
 msgstr "Düğmede"
 
+#: apps/mobile/app/pair.tsx
+msgid "On your computer, open Settings → Computers & phones. Turn on Phone access and choose Pair phone. Scan the QR code with your camera or paste the link below."
+msgstr "Bilgisayarında Ayarlar → Bilgisayarlar ve telefonlar bölümünü aç. Telefon erişimi'ni aç ve Telefonu eşleştir'i seç. QR kodunu kameranla tara veya aşağıdaki bağlantıyı yapıştır."
+
 #: packages/i18n/src/cron.ts
 msgid "One-time"
 msgstr "Tek seferlik"
@@ -10854,10 +11018,6 @@ msgstr "Yalnızca {codeHost} tarafından gönderilen kodu gir."
 msgid "Only enter a code {host} sent you."
 msgstr "Yalnızca {host} tarafından gönderilen bir kodu gir."
 
-#: apps/mobile/app/pair.tsx
-msgid "Only for Rakazo running locally on your computer. If you use a server, enter its address on the previous screen instead."
-msgstr "Yalnızca bilgisayarında yerel olarak çalışan Rakazo için. Bir sunucu kullanıyorsan bunun yerine adresini önceki ekrana gir."
-
 #: apps/mobile/components/routines/routine-email-trigger.tsx
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Only me"
@@ -10885,10 +11045,6 @@ msgstr "Yalnızca bu siteler (isteğe bağlı)"
 #: apps/web/src/pages/shell/bots/agent-import-plan.tsx
 msgid "Only this bot"
 msgstr "Yalnızca bu bot"
-
-#: apps/web/src/components/computers/PhonePairingSettings.tsx
-msgid "Only this computer can reach your local server."
-msgstr "Yerel sunucunuza yalnızca bu bilgisayar erişebilir."
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Only when it contains"
@@ -10923,6 +11079,11 @@ msgstr "Aç"
 msgid "Open {0}"
 msgstr "{0} aç"
 
+#. placeholder {0}: new URL(server).host
+#: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
+msgid "Open {0} in a new window"
+msgstr "{0} sunucusunu yeni pencerede aç"
+
 #: apps/mobile/app/(settings)/messaging.tsx
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 msgid "Open {app}"
@@ -10944,15 +11105,20 @@ msgstr "{name} öğesini aç"
 msgid "Open {title}"
 msgstr "{title} aç"
 
-#: apps/web/src/components/pages/PageAppButton.tsx
-msgid "Open app"
-msgstr "Uygulamayı aç"
+#: apps/mobile/app/(settings)/account.tsx
+#: apps/web/src/components/account/FeedbackDialog.tsx
+msgid "Open a GitHub issue"
+msgstr "GitHub'da sorun kaydı aç"
+
+#: apps/mobile/app/(settings)/account.tsx
+msgid "Open a GitHub issue or email {SUPPORT_EMAIL}."
+msgstr "GitHub'da sorun kaydı aç veya {SUPPORT_EMAIL} adresine e-posta gönder."
 
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Open bot"
 msgstr "Botu aç"
 
-#: apps/web/src/pages/shell/chat/chat-header.tsx
+#: apps/web/src/pages/shell/composer/composer-parts.tsx
 msgid "Open call"
 msgstr "Aramayı aç"
 
@@ -10973,6 +11139,10 @@ msgstr "Bilgisayar ayarlarını aç"
 #: apps/mobile/app/routine.tsx
 msgid "Open conversation"
 msgstr "Sohbeti aç"
+
+#: apps/web/src/components/pages/PageAppButton.tsx
+msgid "Open desktop app"
+msgstr "Masaüstü uygulamasını aç"
 
 #: apps/mobile/app/_layout.tsx
 #: apps/web/src/components/messages/markdown-link-prompt.tsx
@@ -10996,6 +11166,10 @@ msgstr "CRM'de aç"
 #: apps/web/src/pages/shell/computers/computer-panel.tsx
 msgid "Open in full window"
 msgstr "Tam pencerede aç"
+
+#: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
+msgid "Open in new window"
+msgstr "Yeni pencerede aç"
 
 #: apps/web/src/components/pages/SharePopover.tsx
 msgid "Open link"
@@ -11204,6 +11378,7 @@ msgstr "Kendi şekli"
 #: apps/web/src/components/pages/SharePopover.tsx
 #: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 #: apps/web/src/components/spaces/SpaceMembersSettings.tsx
+#: apps/web/src/pages/shell/bots/bot-access-section.tsx
 #: apps/web/src/pages/space/board-views.tsx
 #: apps/web/src/pages/space/Board.tsx
 #: packages/i18n/src/identity-display.ts
@@ -11313,6 +11488,7 @@ msgid "Pair a phone"
 msgstr "Telefon eşleştir"
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
+#: apps/web/src/pages/settings/settings-nav.ts
 msgid "Pair phone"
 msgstr "Telefonu eşleştir"
 
@@ -11323,6 +11499,7 @@ msgstr "Önce bu bilgisayarı Bilgisayarlar ayarlarında eşleştir."
 #: apps/mobile/app/_layout.tsx
 #: apps/mobile/app/pair.tsx
 #: apps/mobile/app/server.tsx
+#: apps/mobile/app/sign-in.tsx
 msgid "Pair with computer"
 msgstr "Bilgisayarla eşleştir"
 
@@ -11337,6 +11514,10 @@ msgstr "Eşleştirilmiş telefon"
 #: apps/mobile/lib/auth/phone-pairing.ts
 msgid "Pairing did not return a session"
 msgstr "Eşleştirme sonucunda oturum alınamadı"
+
+#: apps/mobile/app/pair.tsx
+msgid "Pairing is for Rakazo running on your computer. For a separate server, enter its address on the Server screen."
+msgstr "Eşleştirme, bilgisayarında çalışan Rakazo içindir. Ayrı bir sunucu için adresini Sunucu ekranına gir."
 
 #: apps/mobile/app/pair.tsx
 msgid "Pairing link"
@@ -11503,6 +11684,7 @@ msgid "Phone"
 msgstr "Telefon"
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
+#: apps/web/src/pages/settings/settings-nav.ts
 msgid "Phone access"
 msgstr "Telefon erişimi"
 
@@ -11585,6 +11767,7 @@ msgid "Pin message"
 msgstr "Mesajı sabitle"
 
 #: apps/mobile/app/collections/index.tsx
+#: apps/web/src/components/pages/PageViewHost.tsx
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Pin to sidebar"
 msgstr "Kenar çubuğuna sabitle"
@@ -12211,6 +12394,7 @@ msgstr "Yönlendirme URI'si"
 #: apps/mobile/app/board.tsx
 #: apps/web/src/App.tsx
 #: apps/web/src/components/ErrorBoundary.tsx
+#: apps/web/src/pages/model-settings/models-in-use.tsx
 msgid "Refresh"
 msgstr "Yenile"
 
@@ -12249,6 +12433,11 @@ msgstr "Yenileniyor…"
 #: apps/web/src/pages/onboarding/model-step.tsx
 msgid "Region"
 msgstr "Bölge"
+
+#: apps/mobile/components/integrations/mcp-oauth-client-setup.tsx
+#: apps/web/src/components/integrations/McpOAuthClientSetup.tsx
+msgid "Register an OAuth client with this redirect URI, then enter its client ID."
+msgstr "Bu yönlendirme URI'siyle bir OAuth istemcisi kaydet, ardından istemci kimliğini gir."
 
 #: packages/i18n/src/user-error.ts
 msgid "Registration is closed"
@@ -12333,8 +12522,10 @@ msgstr "Kaldır"
 
 #. placeholder {0}: attachment.file.name
 #. placeholder {0}: device.name
-#. placeholder {0}: phone.name
+#. placeholder {0}: item.name
 #: apps/web/src/components/computers/ComputerDeviceSettings.tsx
+#: apps/web/src/pages/plugins/manage-view.tsx
+#: apps/web/src/pages/shell/bots/bot-access-section.tsx
 #: apps/web/src/pages/shell/composer/composer-parts.tsx
 msgid "Remove {0}"
 msgstr "{0} kaldır"
@@ -12450,6 +12641,10 @@ msgstr "Bitiş tarihini kaldır"
 #: apps/web/src/pages/space/KnowledgeSection.tsx
 msgid "Remove from every space?"
 msgstr "Her alandan kaldırılsın mı?"
+
+#: apps/web/src/pages/shell/bots/bot-access-section.tsx
+msgid "Remove from group chats to limit access."
+msgstr "Erişimi sınırlamak için grup sohbetlerinden çıkar."
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Remove Git event"
@@ -12897,7 +13092,6 @@ msgid "Review {0}"
 msgstr "{0} gözden geçir"
 
 #: apps/mobile/app/page.tsx
-#: apps/web/src/components/pages/PageViewHost.tsx
 msgid "Review page"
 msgstr "Sayfayı incele"
 
@@ -12938,6 +13132,11 @@ msgstr "İptal edildi"
 msgid "Right"
 msgstr "Sağ"
 
+#. placeholder {0}: member.name
+#: apps/web/src/pages/shell/bots/bot-access-section.tsx
+msgid "Role for {0}"
+msgstr "{0} için rol"
+
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
 msgid "Root filesystem"
 msgstr "Kök dosya sistemi"
@@ -12972,6 +13171,11 @@ msgstr "\"{name}\" rutini sona erdi"
 #: apps/mobile/app/routine.tsx
 msgid "Routine link is incomplete"
 msgstr "Rutin bağlantısı eksik"
+
+#: apps/mobile/lib/pages/page-routine-action.tsx
+#: apps/web/src/components/pages/use-page-routine-action.tsx
+msgid "Routine started"
+msgstr "Rutin başladı"
 
 #: apps/mobile/app/_layout.tsx
 #: apps/mobile/app/(settings)/agent-import.tsx
@@ -13016,9 +13220,16 @@ msgid "Run in the chat"
 msgstr "Sohbette çalıştır"
 
 #: apps/mobile/app/routine.tsx
+#: apps/mobile/lib/pages/page-routine-action.tsx
+#: apps/web/src/components/pages/use-page-routine-action.tsx
 #: apps/web/src/pages/routines/RoutineEditor.tsx
 msgid "Run now"
 msgstr "Şimdi çalıştır"
+
+#: apps/mobile/lib/pages/page-routine-action.tsx
+#: apps/web/src/components/pages/use-page-routine-action.tsx
+msgid "Run this routine?"
+msgstr "Bu rutin çalıştırılsın mı?"
 
 #: apps/web/src/pages/shell/use-routine-editor.ts
 msgid "Run time must be in the future."
@@ -13225,6 +13436,10 @@ msgstr "{name} yerel olarak kaydedildi"
 #: apps/web/src/components/computers/ComputerHomeVersions.tsx
 msgid "Saved at"
 msgstr "Kaydedilme zamanı"
+
+#: apps/web/src/pages/model-settings/models-in-use.tsx
+msgid "Saved model"
+msgstr "Kayıtlı model"
 
 #: apps/mobile/app/artifact.tsx
 #: apps/mobile/components/media/image-artifact-viewer.tsx
@@ -13443,15 +13658,6 @@ msgstr "Çalıştırmaları ara"
 msgid "Search skills"
 msgstr "Beceri ara"
 
-#. placeholder {0}: directorySearch.term
-#: apps/web/src/components/integrations/skills-dialog.tsx
-msgid "Search skills.sh for “{0}”"
-msgstr "skills.sh üzerinde “{0}” ara"
-
-#: apps/mobile/app/(settings)/skills.tsx
-msgid "Search skills.sh for “{query}”"
-msgstr "skills.sh üzerinde “{query}” ara"
-
 #: apps/mobile/app/(settings)/approval-rule-add.tsx
 #: apps/web/src/components/settings/ApprovalRulesSettings.tsx
 msgid "Search tools"
@@ -13537,6 +13743,10 @@ msgstr "Metni seç"
 msgid "Selected"
 msgstr "Seçildi"
 
+#: apps/web/src/pages/shell/bots/bot-access-section.tsx
+msgid "Selected people"
+msgstr "Seçilen kişiler"
+
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
 msgid "Self-hosted"
 msgstr "Kendi sunucunuz"
@@ -13545,12 +13755,19 @@ msgstr "Kendi sunucunuz"
 msgid "Self-hosting guide"
 msgstr "Kendi sunucunda barındırma kılavuzu"
 
+#. js-lingui-explicit-id
+#: packages/i18n/src/model-provider.ts
+msgid "Self-hosting setup: install the CLI on the computer running Rakazo, run this command to sign in, then select Verify."
+msgstr "Kendi sunucunda barındırma kurulumu: CLI'yi Rakazo'nun çalıştığı bilgisayara yükle, oturum açmak için bu komutu çalıştır, ardından “Doğrula”yı seç."
+
+#: apps/mobile/app/(settings)/feedback/index.tsx
 #: apps/mobile/app/mail/index.tsx
 #: apps/mobile/components/cards/AskActions.tsx
 #: apps/mobile/components/cards/OutgoingDraftCard.tsx
 #: apps/mobile/components/cards/PhoneCallCard.tsx
 #: apps/mobile/components/composer/thread-composer.tsx
 #: apps/mobile/components/media/image-markup.tsx
+#: apps/web/src/components/account/FeedbackDialog.tsx
 #: apps/web/src/components/messages/AskCard.tsx
 #: apps/web/src/components/messages/OutgoingDraftCard.tsx
 #: apps/web/src/components/phone-calls/PhoneCallCard.tsx
@@ -13598,6 +13815,13 @@ msgstr "Veriler {name} hizmetine gönderilsin mi?"
 msgid "Send deletion code"
 msgstr "Silme kodu gönder"
 
+#: apps/mobile/app/(settings)/_layout.tsx
+#: apps/mobile/app/(settings)/account.tsx
+#: apps/web/src/components/account/FeedbackDialog.tsx
+#: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
+msgid "Send feedback"
+msgstr "Geri bildirim gönder"
+
 #: apps/mobile/app/(settings)/bot-templates/share.tsx
 #: apps/web/src/components/bot-templates/share-bot-template-dialog.tsx
 msgid "Send for review"
@@ -13633,7 +13857,9 @@ msgstr "Enter ile gönder"
 msgid "sender"
 msgstr "gönderen"
 
+#: apps/mobile/app/(settings)/feedback/index.tsx
 #: apps/mobile/components/thread/failed-send-bubble.tsx
+#: apps/web/src/components/account/FeedbackDialog.tsx
 #: apps/web/src/components/bot-templates/share-bot-template-dialog.tsx
 #: apps/web/src/components/messages/AskCard.tsx
 #: apps/web/src/components/messages/SecretAskCard.tsx
@@ -13712,6 +13938,10 @@ msgstr "Oturum kaydedildi"
 #: apps/web/src/components/billing/SpendingLimitSettings.tsx
 msgid "Set"
 msgstr "Ayarla"
+
+#: apps/web/src/pages/model-settings/models-in-use.tsx
+msgid "Set by this Space"
+msgstr "Bu Alan tarafından ayarlandı"
 
 #: apps/mobile/lib/collections/crm-sheets.tsx
 msgid "Set date"
@@ -13820,6 +14050,7 @@ msgstr "Şekil {number}"
 #: apps/mobile/app/pages.tsx
 #: apps/web/src/components/pages/PagesList.tsx
 #: apps/web/src/components/pages/SharePopover.tsx
+#: apps/web/src/pages/shell/bots/bot-access-section.tsx
 msgid "Share"
 msgstr "Paylaş"
 
@@ -14422,6 +14653,10 @@ msgstr "Alan oluşturuldu"
 msgid "Space limit reached"
 msgstr "Alan sınırına ulaşıldı"
 
+#: apps/web/src/pages/shell/bots/bot-access-section.tsx
+msgid "Space members"
+msgstr "Alan üyeleri"
+
 #: apps/mobile/app/(settings)/_layout.tsx
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/pages/settings/settings-nav.ts
@@ -14539,6 +14774,10 @@ msgstr "Bağlantıyı MCP istemcinden başlat."
 #: apps/mobile/app/paywall.tsx
 msgid "Start using Rakazo"
 msgstr "Rakazo'yu kullanmaya başla"
+
+#: apps/web/src/pages/shell/composer/composer-parts.tsx
+msgid "Start voice chat"
+msgstr "Sesli sohbet başlat"
 
 #: apps/mobile/app/(settings)/billing.tsx
 #: apps/web/src/components/billing/ModelCredits.tsx
@@ -14791,6 +15030,10 @@ msgstr "Saat dilimi {place} olarak değiştirilsin mi?"
 msgid "Switch to {tierTargetName}?"
 msgstr "{tierTargetName} planına geçilsin mi?"
 
+#: apps/web/src/pages/shell/bots/bot-access-section.tsx
+msgid "Switch to Own computer to limit access."
+msgstr "Erişimi sınırlamak için Kendi bilgisayarı seçeneğine geç."
+
 #: apps/mobile/app/(settings)/billing.tsx
 #: apps/web/src/components/billing/ModelCredits.tsx
 msgid "Switch to yearly"
@@ -14918,6 +15161,11 @@ msgstr "İlk kullanıcılardan biri olduğun için teşekkürler. Rakazo'yu bulu
 #: apps/mobile/app/paywall.tsx
 msgid "Thanks for being an early user. Running Rakazo in the cloud has real costs, so it's now paid. It's still free if you self-host."
 msgstr "İlk kullanıcılardan biri olduğun için teşekkürler. Rakazo'yu bulutta çalıştırmanın gerçek maliyetleri var, bu yüzden artık ücretli. Kendi sunucunda barındırırsan hâlâ ücretsiz."
+
+#: apps/mobile/app/(settings)/feedback/index.tsx
+#: apps/web/src/components/account/FeedbackDialog.tsx
+msgid "Thanks for your feedback"
+msgstr "Geri bildirimin için teşekkürler"
 
 #: apps/mobile/components/bots/bot-email.tsx
 #: apps/web/src/components/BotEmailAddressField.tsx
@@ -15170,11 +15418,17 @@ msgstr "Arkadaşın {weeks} hafta ücretsiz kullanır."
 #: apps/web/src/components/call/CallCard.tsx
 #: apps/web/src/pages/model-settings/model-settings-panel.tsx
 #: apps/web/src/pages/model-settings/ModelRoleSettings.tsx
+#: apps/web/src/pages/model-settings/models-in-use.tsx
 #: apps/web/src/pages/routines/routine-editor/model-settings.tsx
 #: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 #: apps/web/src/pages/shell/composer/composer-model-picker.tsx
 msgid "Thinking"
 msgstr "Düşünüyor"
+
+#. placeholder {0}: thinkingLevelLabel(displayedThinking)
+#: apps/web/src/pages/model-settings/models-in-use.tsx
+msgid "Thinking: {0}"
+msgstr "Düşünme: {0}"
 
 #: apps/mobile/components/models/model-role-settings.tsx
 msgid "Thinking: {level}"
@@ -15523,6 +15777,8 @@ msgid "This server cannot be assigned without a bot."
 msgstr "Bu sunucu bir bot olmadan atanamaz."
 
 #: apps/mobile/components/cards/AppConnectCard.tsx
+#: apps/mobile/components/integrations/mcp-oauth-client-setup.tsx
+#: apps/web/src/components/integrations/McpOAuthClientSetup.tsx
 #: apps/web/src/pages/integrations/McpServersOverlay.tsx
 #: apps/web/src/pages/plugins/PluginsOverlay.tsx
 #: apps/web/src/pages/shell/chat/message-cards.tsx
@@ -15846,10 +16102,12 @@ msgstr "Güvenilen siteler"
 #: apps/mobile/components/thread/failed-send-bubble.tsx
 #: apps/mobile/components/ui/app-error-boundary.tsx
 #: apps/mobile/lib/pages/page-load-failure.tsx
+#: apps/mobile/lib/pages/page-routine-action.tsx
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
 #: apps/web/src/components/pages/PageNotice.tsx
 #: apps/web/src/components/pages/PageReviewHost.tsx
 #: apps/web/src/components/pages/PagesList.tsx
+#: apps/web/src/components/pages/use-page-routine-action.tsx
 #: apps/web/src/pages/model-settings/compatible-model-fields.tsx
 #: apps/web/src/pages/onboarding/first-bot.tsx
 #: apps/web/src/pages/onboarding/model-step.tsx
@@ -15928,8 +16186,10 @@ msgstr "Kapat"
 msgid "Turn on"
 msgstr "Aç"
 
+#: apps/mobile/app/(settings)/feedback/index.tsx
 #: apps/mobile/components/vault/vault-item-editor.tsx
 #: apps/mobile/components/vault/vault-item-sheet.tsx
+#: apps/web/src/components/account/FeedbackDialog.tsx
 #: apps/web/src/components/vault/VaultItemDetail.tsx
 #: apps/web/src/components/vault/VaultItemEditor.tsx
 msgid "Type"
@@ -16003,6 +16263,7 @@ msgid "Unpin"
 msgstr "Sabitlemeyi kaldır"
 
 #: apps/mobile/app/collections/index.tsx
+#: apps/web/src/components/pages/PageViewHost.tsx
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Unpin from sidebar"
 msgstr "Kenar çubuğundan kaldır"
@@ -16051,6 +16312,11 @@ msgid "until {end}"
 msgstr "{end} tarihine kadar"
 
 #: apps/mobile/app/collections/index.tsx
+#: apps/web/src/components/views/board-view.tsx
+#: apps/web/src/components/views/calendar-view.tsx
+#: apps/web/src/components/views/list-view.tsx
+#: apps/web/src/components/views/table-view.tsx
+#: apps/web/src/pages/space/collection-dialogs.tsx
 msgid "Untitled"
 msgstr "Adsız"
 
@@ -16245,6 +16511,11 @@ msgstr "2 ile 64 karakter kullanın"
 #: apps/mobile/app/sign-in.tsx
 msgid "Use a custom server"
 msgstr "Özel sunucu kullan"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/model-provider.ts
+msgid "Use a dedicated API key and set a spending limit with your provider if available."
+msgstr "Ayrı bir API anahtarı kullan ve mümkünse sağlayıcında bir harcama sınırı belirle."
 
 #: apps/mobile/components/models/compatible-endpoint-form.tsx
 #: apps/web/src/pages/model-settings/compatible-model-fields.tsx
@@ -16547,6 +16818,10 @@ msgstr "Sesli aramalar, Ses ayarlarında bağlı bir ses sağlayıcısıyla en i
 msgid "Voice chat"
 msgstr "Sesli sohbet"
 
+#: apps/web/src/components/call/IncomingCall.tsx
+msgid "Voice chat isn’t ready on this device."
+msgstr "Sesli sohbet bu cihazda hazır değil."
+
 #: apps/web/src/lib/calls/voice-consent.ts
 msgid "Voice data sharing was not allowed."
 msgstr "Ses verisi paylaşımına izin verilmedi."
@@ -16554,6 +16829,11 @@ msgstr "Ses verisi paylaşımına izin verilmedi."
 #: apps/web/src/lib/calls/tts.ts
 msgid "Voice request timed out."
 msgstr "Ses isteği zaman aşımına uğradı."
+
+#: apps/mobile/components/cards/ComputerCard.tsx
+#: apps/web/src/components/computers/ComputerCard.tsx
+msgid "Waiting"
+msgstr "Bekliyor"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/meeting-status.ts
@@ -16677,6 +16957,11 @@ msgstr "Rakazo'nun en çok neye yardım etmesini istiyorsun?"
 msgid "What do you want me on first?"
 msgstr "İlk olarak neyle ilgilenmemi istiyorsun?"
 
+#: apps/mobile/app/(settings)/feedback/index.tsx
+#: apps/web/src/components/account/FeedbackDialog.tsx
+msgid "What happened or what would you like to see?"
+msgstr "Ne oldu veya ne görmek istersin?"
+
 #: apps/web/src/pages/bot-templates/SharedBotsPanel.tsx
 msgid "What it adds"
 msgstr "Ne ekliyor"
@@ -16797,6 +17082,10 @@ msgstr "Bu sayfayı kimler açabilir"
 msgid "Who can start it"
 msgstr "Kimler başlatabilir"
 
+#: apps/web/src/pages/shell/bots/bot-access-section.tsx
+msgid "Who can use"
+msgstr "Kimler kullanabilir"
+
 #: apps/mobile/app/page-share.tsx
 msgid "Who can view"
 msgstr "Kimler görebilir"
@@ -16908,7 +17197,11 @@ msgid "Yearly −{percent}%"
 msgstr "Yıllık −%{percent}"
 
 #: apps/mobile/app/collections/index.tsx
+#: apps/web/src/components/views/board-view.tsx
+#: apps/web/src/components/views/list-view.tsx
+#: apps/web/src/components/views/table-view.tsx
 #: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
+#: apps/web/src/pages/space/collection-dialogs.tsx
 msgid "Yes"
 msgstr "Evet"
 

@@ -18,7 +18,12 @@ vi.mock("../../../components/billing/SubscriptionGate", () => ({
 }));
 
 import { dictation } from "../../../lib/calls/dictation";
-import { replaceComposerDraft } from "../../../lib/composer/composer-draft";
+import {
+  composerHoldsUnsavedWork,
+  forgetUnsavedDrafts,
+  readComposerDraft,
+  replaceComposerDraft,
+} from "../../../lib/composer/composer-draft";
 import { createPageSession, PagesProvider } from "../../../lib/pages/pages";
 import { Composer, LARGE_PASTE_THRESHOLD } from "./composer";
 import { FileDropZoneContext } from "./use-composer-file-drop";
@@ -1544,6 +1549,35 @@ it("restores dictation to the previous chat after switching draft keys", async (
   }
 });
 
+it("drops late dictation when its bot was deleted during transcription", () => {
+  let finish!: (text: string) => void;
+  const listen = vi.spyOn(dictation, "listen").mockImplementation(async (options) => {
+    finish = options.onFinal;
+  });
+  const key = "bot:deleted:thread";
+  const blocked = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+    throw new Error("full");
+  });
+  try {
+    renderComposer(
+      vi.fn(async () => true),
+      { phoneCallsEnabled: true, draftKey: key },
+    );
+    const mic = container?.querySelector<HTMLButtonElement>('button[aria-label="Hold to talk"]');
+    act(() => mic?.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 0 })));
+    act(() => root?.unmount());
+    root = null;
+    forgetUnsavedDrafts({ botId: "deleted" });
+    act(() => finish("late words"));
+    expect(readComposerDraft(key)).toBe("");
+    expect(composerHoldsUnsavedWork()).toBe(false);
+  } finally {
+    blocked.mockRestore();
+    listen.mockRestore();
+    forgetUnsavedDrafts({ botId: "deleted" });
+  }
+});
+
 it("keeps a dictation still being transcribed in the chat it was recorded in", async () => {
   const onSend = vi.fn(async () => true);
   let onFinal!: (text: string) => void;
@@ -2071,6 +2105,38 @@ it.each([true, false])(
     }
   },
 );
+
+it("does not restore queued speech when a deleted chat is still mounted", async () => {
+  const finish = deferred<boolean>();
+  let onFinal!: (text: string) => void;
+  const listen = vi.spyOn(dictation, "listen").mockImplementation(async (options) => {
+    onFinal = options.onFinal;
+  });
+  const blocked = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+    throw new Error("full");
+  });
+  try {
+    const draftKey = "bot:gone:thread";
+    const onSend = vi.fn(() => finish.promise);
+    const textarea = renderComposer(onSend, { phoneCallsEnabled: true, draftKey });
+    type(textarea, "first");
+    const mic = container?.querySelector<HTMLButtonElement>('button[aria-label="Hold to talk"]');
+    act(() => mic?.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 0 })));
+    pressEnter(textarea);
+    rerenderComposer({ sending: true });
+    act(() => onFinal("second"));
+    expect(readComposerDraft(draftKey)).toBe("second");
+    forgetUnsavedDrafts({ botId: "gone" });
+    await act(async () => finish.resolve(false));
+    rerenderComposer({ sending: false });
+    expect(onSend).toHaveBeenCalledTimes(1);
+    expect(readComposerDraft(draftKey)).toBe("");
+    expect(composerHoldsUnsavedWork()).toBe(false);
+  } finally {
+    blocked.mockRestore();
+    listen.mockRestore();
+  }
+});
 
 it("keeps a newer draft typed after returning to the chat when the queued send fails", async () => {
   let finish!: Deferred<boolean>;

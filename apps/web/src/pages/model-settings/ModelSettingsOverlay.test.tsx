@@ -303,6 +303,8 @@ async function renderSettings(
   embedded = true,
   queryClient = testQueryClient(),
   scope: "account" | "space" = "account",
+  initialProvider?: string | null,
+  onClearInitialProvider?: () => void,
 ) {
   const container = document.createElement("div");
   document.body.append(container);
@@ -310,7 +312,13 @@ async function renderSettings(
   const render = () =>
     root.render(
       <QueryClientProvider client={queryClient}>
-        <ModelSettingsOverlay embedded={embedded} scope={scope} onClose={() => undefined} />
+        <ModelSettingsOverlay
+          embedded={embedded}
+          scope={scope}
+          initialProvider={initialProvider}
+          onClearInitialProvider={onClearInitialProvider}
+          onClose={() => undefined}
+        />
       </QueryClientProvider>,
     );
   await act(async () => {
@@ -626,7 +634,7 @@ it("leaves the key field empty until a key is saved", async () => {
   }
 });
 
-it("shows just the connection action when no model is available", async () => {
+it("keeps other Spaces accessible when this Space needs a first connection", async () => {
   vi.mocked(rpc.me).mockResolvedValue({
     ...account("deepseek", "deepseek-chat"),
     needsModel: true,
@@ -639,6 +647,7 @@ it("shows just the connection action when no model is available", async () => {
     expect(view.container.querySelector('[data-testid="model-role-approval"]')).toBeNull();
     expect(view.container.querySelector('[data-testid="model-role-computer"]')).toBeNull();
     expect(view.container.querySelector('[data-testid="model-providers"]')).toBeNull();
+    expect(view.container.querySelector('[data-testid="models-in-use"]')).not.toBeNull();
   } finally {
     await view.unmount();
   }
@@ -2174,6 +2183,50 @@ it("probes, verifies, and connects a personal local CLI provider without asking 
         enabledModelIds: ["gemini-3-pro", "gemini-3-flash"],
       }),
     );
+  } finally {
+    await view.unmount();
+  }
+});
+
+it("ModelSettingsOverlay opens directly on an initial local CLI provider", async () => {
+  models.list.mockResolvedValue([
+    {
+      provider: "antigravity-cli",
+      providerName: "Gemini (Antigravity CLI)",
+      id: "antigravity-cli",
+      label: "Gemini (Antigravity CLI)",
+      billing: "Uses your local Antigravity CLI sign-in and Google plan. Rakazo does not pay.",
+      auth: "cli",
+      authHint: "Gemini plan (local CLI)",
+      subscription: true,
+      placeholder: true,
+      images: true,
+      cliSetup: {
+        signInCommand: 'agy acp --gemini-dir "$HOME/.rakazo-antigravity" --login',
+      },
+    },
+  ]);
+  models.probeCli.mockRejectedValueOnce(new Error("Antigravity is not signed in."));
+
+  const onClearInitialProvider = vi.fn();
+  const view = await renderSettings(
+    true,
+    testQueryClient(),
+    "account",
+    "antigravity-cli",
+    onClearInitialProvider,
+  );
+  try {
+    await act(flush);
+    expect(models.probeCli).toHaveBeenCalledWith(
+      { provider: "antigravity-cli" },
+      { signal: expect.any(AbortSignal) },
+    );
+    expect(view.container.textContent).toContain("Connect Gemini (Antigravity CLI)");
+    expect(view.container.textContent).toContain(
+      'agy acp --gemini-dir "$HOME/.rakazo-antigravity" --login',
+    );
+    expect(onClearInitialProvider).toHaveBeenCalledOnce();
   } finally {
     await view.unmount();
   }

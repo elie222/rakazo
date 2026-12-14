@@ -132,6 +132,7 @@ describe("parseSsoLink", () => {
       "a nonce with other characters",
       "rakazo://sso?nonce=6f%2Fc&returnTo=https%3A%2F%2Frakazo.example",
     ],
+    ["two slashes", "rakazo://sso//?nonce=6f1c&returnTo=https%3A%2F%2Frakazo.example"],
     ["a path under sso", "rakazo://sso/done?nonce=6f1c&returnTo=https%3A%2F%2Frakazo.example"],
     ["a port", "rakazo://sso:8443?nonce=6f1c&returnTo=https%3A%2F%2Frakazo.example"],
     ["credentials", "rakazo://u:p@sso?nonce=6f1c&returnTo=https%3A%2F%2Frakazo.example"],
@@ -274,6 +275,10 @@ describe("navigateWindowToDeepLink", () => {
 describe("parseMcpOAuthLink", () => {
   it("parses desktop MCP OAuth codes and refusals", () => {
     expect(parseMcpOAuthLink("rakazo://mcp-oauth?state=desktop-1&code=abc")).toEqual({
+      state: "desktop-1",
+      code: "abc",
+    });
+    expect(parseMcpOAuthLink("rakazo://mcp-oauth/?state=desktop-1&code=abc")).toEqual({
       state: "desktop-1",
       code: "abc",
     });

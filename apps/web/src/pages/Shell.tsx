@@ -728,6 +728,7 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
         }
         footerLogos={footerLogos}
         user={session.data?.user}
+        billingEnabled={bootstrapMe?.billingEnabled}
         navLinks={desktopBridge() ? [] : (bootstrapMe?.navLinks ?? [])}
         openSettings={openSettings}
         openIntegrations={() => setOverlay({ kind: "integrations" })}
@@ -886,6 +887,7 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
         routineList={routineList}
         routineEditorProps={routineEditorProps}
         openBot={openBot}
+        onConnectModelProvider={(provider) => openSettings("models", null, provider)}
         modelFocusRequest={modelFocusRequest}
         onClearBot={(bot) => dialogs.setClearTarget({ kind: "bot", chat: bot })}
       />

@@ -242,8 +242,10 @@ export class FakeIncus implements IncusClient {
     } else {
       emit("1", result.stdout);
       emit("2", result.stderr);
-      exec.handlers.get("1")?.close();
-      exec.handlers.get("2")?.close();
+      // Incus 7 ends each of these streams with an empty text frame and leaves it open for
+      // the client to close, exactly as it does for a terminal.
+      exec.handlers.get("1")?.message(Buffer.alloc(0), false);
+      exec.handlers.get("2")?.message(Buffer.alloc(0), false);
     }
     exec.finish(result.code ?? 0);
   }

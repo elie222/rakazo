@@ -15,12 +15,15 @@ import {
   AVAILABILITY_SELECT,
   allowConnectedTool,
   allowSignedInMcpServer,
+  assertCanChangeBot,
+  assertEditableBotInSpace,
   assertMcpServerAllowed,
   assertNameFreeWhereAvailable,
   assertOwnsSpacesAllowing,
   assertThreadVisible,
   assertToolAllowed,
   availableInSpace,
+  canViewBot,
   IsolationError,
   isUniqueViolation,
   lockManagedOrganization,
@@ -107,16 +110,13 @@ export function mcpRoutes(ctx: RouterContext) {
       async (tx, decision) => {
         if (!decision.assign) throw new IsolationError();
         const [bot, server] = await Promise.all([
-          tx.bot.findFirst({
-            where: { id: input.botId, spaceId: actor.spaceId },
-            select: { id: true },
-          }),
+          assertEditableBotInSpace(tx, actor, input.botId, { ignorePrivateMode: true }),
           tx.mcpServer.findFirst({
             where: { id: input.serverId, ...personalOrOrganizationItemIn(actor), enabled: true },
             select: { id: true },
           }),
         ]);
-        if (!bot || !server) throw new IsolationError();
+        if (!server) throw new IsolationError();
         const owner = { botId: bot.id, serverId: server.id, userId: actor.userId };
         const assignment = await tx.botMcpServer.upsert({
           where: { botId_serverId_userId: owner },
@@ -149,12 +149,22 @@ export function mcpRoutes(ctx: RouterContext) {
   ) {
     const owner = { spaceId: actor.spaceId, userId: actor.userId };
     const requested = [...new Set(botIds)];
-    // Any bot in the Space can use the member's own servers, as assignments.replace allows.
+    // Any editable bot in the Space can use the member's own servers, as assignments.replace allows.
     const bots = await tx.bot.findMany({
       where: { spaceId: owner.spaceId, id: { in: requested } },
-      select: { id: true, archivedAt: true },
+      select: {
+        id: true,
+        userId: true,
+        conversationMode: true,
+        access: true,
+        spaceRole: true,
+        archivedAt: true,
+      },
     });
     if (bots.length !== requested.length) throw new IsolationError();
+    for (const bot of bots) {
+      await assertCanChangeBot(tx, actor, bot, { ignorePrivateMode: true });
+    }
     // A bot archived since the choice was loaded is no longer offered, so it gains nothing.
     const chosen = bots.filter((bot) => !bot.archivedAt).map((bot) => bot.id);
     // Archived bots are not offered to choose from, so their assignments stay for a restore.
@@ -802,17 +812,11 @@ export function mcpRoutes(ctx: RouterContext) {
           return rows.map(mcpAssignmentDto);
         }),
         list: authed.mcp.assignments.list.handler(async ({ context, input }) => {
-          const bot = await deps.prisma.bot.findFirst({
-            where: {
-              id: input.botId,
-              spaceId: context.actor.spaceId,
-            },
-            select: { id: true },
-          });
-          if (!bot) throw new IsolationError();
+          if (!(await canViewBot(deps.prisma, context.actor, input.botId)))
+            throw new IsolationError();
           const rows = await deps.prisma.botMcpServer.findMany({
             where: {
-              botId: bot.id,
+              botId: input.botId,
               spaceId: context.actor.spaceId,
               userId: context.actor.userId,
               server: personalOrOrganizationItemIn(context.actor),
@@ -839,14 +843,9 @@ export function mcpRoutes(ctx: RouterContext) {
         }),
         replace: authed.mcp.assignments.replace.handler(async ({ context, input }) => {
           const { rows, seqs } = await withMcpApprovalTransaction(deps.prisma, async (tx) => {
-            const bot = await tx.bot.findFirst({
-              where: {
-                id: input.botId,
-                spaceId: context.actor.spaceId,
-              },
-              select: { id: true },
+            const bot = await assertEditableBotInSpace(tx, context.actor, input.botId, {
+              ignorePrivateMode: true,
             });
-            if (!bot) throw new IsolationError();
             await lockMcpAssignments(tx, context.actor);
             const serverIds = input.assignments.map(({ serverId }) => serverId);
             await lockApprovalServers(tx, context.actor, serverIds);

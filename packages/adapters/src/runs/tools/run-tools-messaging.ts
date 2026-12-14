@@ -29,6 +29,7 @@ import {
   flushProgress,
   publishInterimMessage,
   publishMidTurnNarration,
+  publishNarrationBeforeAsk,
   showNarrationStatus,
 } from "../lifecycle/run-progress.js";
 import {
@@ -452,6 +453,9 @@ export const messagingTools: ToolHandlers = {
     if ("error" in stored) return call.finish({ error: stored.error });
     const delivered = deliveredMessage(ctx, args.message, stored.sharedPaths);
     if ("error" in delivered) return call.finish({ error: delivered.error });
+    // A handoff in its own group ends the turn with no reply, so the stage's result is posted
+    // first, where the next member reads it.
+    if (groupId === thread.groupId) await publishNarrationBeforeAsk(ctx);
     const result = await handoffToGroupBot(deps, run, groupId, {
       bot_id: stored.recipientId ?? (args.bot_id ? String(args.bot_id) : undefined),
       confirm_name: stored.recipientId

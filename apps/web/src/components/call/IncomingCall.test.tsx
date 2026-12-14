@@ -6,6 +6,7 @@ import type { ReactNode } from "react";
 import { act, Suspense } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { voiceWorkInProgress } from "../../lib/calls/call-activity";
 import { callAutoLanguage } from "../../lib/calls/call-language-preference";
 import type { CallState } from "../../lib/calls/call-session";
 import { getSnapshot, isLeavingSession, startCall } from "../../lib/calls/call-session";
@@ -223,7 +224,9 @@ it("hangs up an answer that lands after the call view is gone", async () => {
       .click(),
   );
   act(() => root.render(null));
+  expect(voiceWorkInProgress()).toBe(true);
   await act(async () => deliver.resolve({ opening: "Ready?", reason: "Review" }));
+  expect(voiceWorkInProgress()).toBe(false);
   expect(startCall).not.toHaveBeenCalled();
   expect(onAnswered).not.toHaveBeenCalled();
   expect(rpc.threads.endCall).toHaveBeenCalledWith(

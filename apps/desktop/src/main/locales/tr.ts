@@ -5,6 +5,7 @@ export const TR_MESSAGES: Record<string, string> = {
   "Revoke Local Computer Access": "Yerel Bilgisayar Erişimini İptal Et",
   "Change Rakazo Server…": "Rakazo Sunucusunu Değiştir…",
   "Switch Server": "Sunucu Değiştir",
+  "Open Server in New Window": "Sunucuyu yeni pencerede aç",
   "Add Server…": "Sunucu Ekle…",
   "Hide {name}": "{name} Uygulamasını Gizle",
   "Hide Others": "Diğerlerini Gizle",

@@ -1617,10 +1617,12 @@ describe("pauseRunForTakeover", () => {
       expect.objectContaining({
         data: expect.objectContaining({
           type: "computer.takeover.requested",
+          // Clients learn whose answer the request waits on without a run.started event.
           payload: {
             reason: "Sign in",
             takeoverRequested: true,
             retainedControl: true,
+            userId: "user-1",
           },
         }),
       }),

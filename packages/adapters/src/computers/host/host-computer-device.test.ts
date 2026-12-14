@@ -137,6 +137,28 @@ describe("this computer's screen on the desktop app's own server", () => {
     ).rejects.toThrow("Only screen control");
   });
 
+  it("reports the invalid action over HTTP without running the batch", async () => {
+    await expect(
+      collect(
+        gateway().request(
+          "user",
+          {
+            method: "screenAct",
+            botId: "bot",
+            app: "Notepad",
+            actions: [
+              { kind: "click", element: 0 },
+              { kind: "scroll", direction: "up", y: 0 },
+            ],
+          },
+          AbortSignal.timeout(5_000),
+          HOST_COMPUTER_DEVICE_ID,
+        ),
+      ),
+    ).rejects.toThrow(/actions\.1: scroll needs both x and y/);
+    expect(screen.act).not.toHaveBeenCalled();
+  });
+
   it("refuses the screen once bots stop running on this computer", async () => {
     const devices = gateway();
     computerHost = "docker";

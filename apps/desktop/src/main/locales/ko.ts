@@ -5,6 +5,7 @@ export const KO_MESSAGES: Record<string, string> = {
   "Revoke Local Computer Access": "로컬 컴퓨터 접근 취소",
   "Change Rakazo Server…": "Rakazo 서버 변경…",
   "Switch Server": "서버 전환",
+  "Open Server in New Window": "새 창에서 서버 열기",
   "Add Server…": "서버 추가…",
   "Hide {name}": "{name} 가리기",
   "Hide Others": "기타 가리기",

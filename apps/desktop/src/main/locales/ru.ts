@@ -5,6 +5,7 @@ export const RU_MESSAGES: Record<string, string> = {
   "Revoke Local Computer Access": "Отозвать доступ к локальному компьютеру",
   "Change Rakazo Server…": "Сменить сервер Rakazo…",
   "Switch Server": "Сменить сервер",
+  "Open Server in New Window": "Открыть сервер в новом окне",
   "Add Server…": "Добавить сервер…",
   "Hide {name}": "Скрыть {name}",
   "Hide Others": "Скрыть остальные",

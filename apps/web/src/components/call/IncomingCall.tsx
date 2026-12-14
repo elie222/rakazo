@@ -6,6 +6,7 @@ import { bestEffort } from "@rakazo/logging/best-effort";
 import { BotAvatar, Button, defaultBotAvatarValue } from "@rakazo/ui-web";
 import { Phone, PhoneOff } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { beginCallAnswer } from "../../lib/calls/call-activity";
 import { callAutoLanguage } from "../../lib/calls/call-language-preference";
 import {
   getSnapshot,
@@ -172,6 +173,7 @@ export function IncomingCall({
     setError(null);
     const target = { botId: bot.id, callId: call.callId };
     const context = { spaceId: selectedSpaceId() };
+    const finishAnswer = beginCallAnswer();
     try {
       const answered = await respondToIncomingCall(call, () =>
         rpc.threads.answerCall(target, { context }),
@@ -202,6 +204,7 @@ export function IncomingCall({
       }
       setError(errorText(cause, t`This call is no longer ringing.`));
     } finally {
+      finishAnswer();
       setBusy(false);
     }
   };

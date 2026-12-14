@@ -32,6 +32,7 @@ import type { ModelRoleConnectIntent } from "./ModelRoleSettings";
 import { ModelRoleSettings, useModelRole } from "./ModelRoleSettings";
 import { MediaModelSettings } from "./media-model-settings";
 import { ModelSettingsPanel } from "./model-settings-panel";
+import { ModelsInUse } from "./models-in-use";
 import { ProviderPage } from "./provider-page";
 import { ConnectionNameField, ProvidersSection } from "./providers-section";
 import type { ConnectableProvider } from "./role-model-picker";
@@ -47,6 +48,8 @@ export function ModelSettingsOverlay({
   onClose,
   embedded = false,
   scope,
+  initialProvider,
+  onClearInitialProvider,
 }: {
   onClose: () => void;
   /** Render the content only, inside the shared Settings shell's scroller. */
@@ -56,6 +59,10 @@ export function ModelSettingsOverlay({
    * account-wide, so a Space shows only its role lists.
    */
   scope: SettingsScope;
+  /** Opens directly on this provider's connection setup form once the catalog loads. */
+  initialProvider?: string | null;
+  /** Clears `initialProvider` from the URL once it has been consumed. */
+  onClearInitialProvider?: () => void;
 }) {
   const { t } = useLingui();
   const model = useModelSettings(onClose, scope);
@@ -189,6 +196,39 @@ export function ModelSettingsOverlay({
     };
     setConnectionAt(at);
   }
+
+  const appliedInitialProvider = useRef<string | null>(null);
+  const openConnectionRef = useRef(openConnection);
+  openConnectionRef.current = openConnection;
+  useEffect(() => {
+    if (!initialProvider) {
+      appliedInitialProvider.current = null;
+      return;
+    }
+    if (loading || appliedInitialProvider.current === initialProvider) return;
+    if (credentialByProvider.has(initialProvider)) {
+      appliedInitialProvider.current = initialProvider;
+      onClearInitialProvider?.();
+      return;
+    }
+    const target = allProviders.find((entry) => entry.id === initialProvider);
+    if (!target) return;
+    appliedInitialProvider.current = initialProvider;
+    openConnectionRef.current(
+      target,
+      firstConnection ? { makeDefault: true, onConnected: async () => undefined } : null,
+      null,
+      firstConnection ? "main" : "providers:add",
+    );
+    onClearInitialProvider?.();
+  }, [
+    allProviders,
+    credentialByProvider,
+    firstConnection,
+    initialProvider,
+    loading,
+    onClearInitialProvider,
+  ]);
 
   function closeConnection(reason: ModelSignInCancelReason = "left") {
     cancelOAuthAttempt(reason);
@@ -462,6 +502,12 @@ export function ModelSettingsOverlay({
               panel={connectionAt === "providers:add" ? panelFor(true) : null}
             />
           )}
+          <ModelsInUse
+            userId={me.userId}
+            spaceId={me.spaceId}
+            scope={scope}
+            providerLabel={providerLabel}
+          />
         </>
       ) : loading ? (
         <div className="grid place-items-center py-10">

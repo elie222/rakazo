@@ -102,7 +102,7 @@ export async function isSpaceOwner(
     where: { spaceId_userId: { spaceId: ref.spaceId, userId: ref.userId } },
     select: { role: true },
   });
-  return Boolean(membership && isOwnerRole(membership.role));
+  return Boolean(membership?.role && isOwnerRole(membership.role));
 }
 
 export async function listSpaceMembers(

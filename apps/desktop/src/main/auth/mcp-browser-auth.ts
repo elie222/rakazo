@@ -5,7 +5,7 @@ import type { IpcHandler } from "../ipc/ipc.js";
 import type { ParsedMcpOAuthLink } from "../windows/deep-link.js";
 import { isMcpOAuthServerId } from "../windows/window-open.js";
 import { openBrowserAuth } from "./browser-auth.js";
-import { LOOPBACK_HOSTS } from "./oauth-callback.js";
+import { LOOPBACK_HOSTS, MCP_OAUTH_CALLBACK_PATH } from "./oauth-callback.js";
 
 const ATTEMPT_TTL_MS = 10 * 60_000;
 const MAX_ATTEMPTS = 8;
@@ -16,12 +16,35 @@ type Attempt = {
   controller: AbortController;
 };
 
-function isLoopbackRedirect(url: URL): boolean {
+function knownServerOrigins(
+  sender: WebContents,
+  serverOrigins?: (sender: WebContents) => Iterable<string>,
+): Set<string> {
+  const origins = new Set<string>();
+  const add = (candidate: string | undefined) => {
+    if (!candidate) return;
+    try {
+      origins.add(new URL(candidate).origin);
+    } catch {
+      // Ignore non-URL values such as empty strings.
+    }
+  };
+  if (serverOrigins) {
+    for (const candidate of serverOrigins(sender)) add(candidate);
+  }
+  if (typeof sender.getURL === "function") add(sender.getURL());
+  return origins;
+}
+
+function needsLoopbackListener(url: URL, appOrigins: ReadonlySet<string>): boolean {
   const redirect = url.searchParams.get("redirect_uri");
   if (!redirect) return false;
   try {
     const parsed = new URL(redirect);
-    return parsed.protocol === "http:" && LOOPBACK_HOSTS.has(parsed.hostname);
+    if (parsed.protocol !== "http:" || !LOOPBACK_HOSTS.has(parsed.hostname)) return false;
+    // The app's own server already listens on this origin and handles /mcp/oauth/callback.
+    if (appOrigins.has(parsed.origin) && parsed.pathname === MCP_OAUTH_CALLBACK_PATH) return false;
+    return true;
   } catch {
     return false;
   }
@@ -34,7 +57,8 @@ function isLoopbackRedirect(url: URL): boolean {
  */
 export function createMcpBrowserAuthHandlers(
   openExternal: (url: string) => Promise<unknown>,
-  onLoopbackReturn?: () => void,
+  reveal?: (sender: WebContents) => void,
+  serverOrigins?: (sender: WebContents) => Iterable<string>,
 ) {
   const attempts = new Map<string, Attempt>();
 
@@ -42,6 +66,7 @@ export function createMcpBrowserAuthHandlers(
     if (attempts.get(state) !== attempt) return;
     attempt.controller.abort();
     if (!attempt.webContents.isDestroyed()) {
+      reveal?.(attempt.webContents);
       attempt.webContents.send("desktop.mcpBrowser.callback", {
         serverId: attempt.serverId,
         code,
@@ -97,27 +122,28 @@ export function createMcpBrowserAuthHandlers(
       { once: true },
     );
     try {
-      if (isLoopbackRedirect(url)) {
+      const appOrigins = knownServerOrigins(event.sender, serverOrigins);
+      if (needsLoopbackListener(url, appOrigins)) {
         await openBrowserAuth(url.href, {
           signal: controller.signal,
           openExternal,
           onCallback: ({ code, state }) => {
             if (state !== sessionId) return;
-            onLoopbackReturn?.();
             deliver(attempt, sessionId, code);
           },
           onRefusal: (state) => {
             if (state !== sessionId) return;
-            onLoopbackReturn?.();
             deliver(attempt, sessionId, null);
           },
         });
       } else {
         await openExternal(url.href);
       }
-    } catch {
+    } catch (error) {
       controller.abort();
-      throw new Error(t("Could not open browser sign-in. Close other sign-in attempts and retry."));
+      const code = (error as NodeJS.ErrnoException | null)?.code;
+      const message = t("Could not open browser sign-in. Close other sign-in attempts and retry.");
+      throw new Error(typeof code === "string" && code ? `${message} (${code})` : message);
     }
   };
 

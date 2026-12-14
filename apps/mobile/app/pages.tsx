@@ -129,7 +129,7 @@ export default function PagesScreen() {
             title: page.pinned ? t`Unpin` : t`Pin`,
             image: page.pinned ? "pin.slash" : "pin",
           },
-          // compat-shim(after v0.28.0): a server from before chat updates sends none and can't mute.
+          // compat-shim(after v0.29.0): a server from before chat updates sends none and can't mute.
           ...(typeof page.chatUpdates === "boolean"
             ? [
                 {
