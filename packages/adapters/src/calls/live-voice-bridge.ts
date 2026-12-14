@@ -7,6 +7,7 @@ import type {
   RealtimeVoiceSession,
   RealtimeVoiceSessionRequest,
 } from "@rakazo/adapter-kit";
+import { VoiceAccountError } from "@rakazo/adapter-kit";
 import type { Actor, MessageBlock } from "@rakazo/contracts";
 import type { LiveVoiceClientMessage, LiveVoiceServerMessage } from "@rakazo/contracts/voice-live";
 import { VOICE_LIVE_WS_PATH } from "@rakazo/contracts/voice-live";
@@ -253,7 +254,7 @@ export class LiveVoiceBridge {
       ws.send(JSON.stringify(message));
     };
 
-    const cleanup = async (error?: string, farewell?: string) => {
+    const cleanup = async (error?: string, farewell?: string, accessRefused = false) => {
       if (closed) return;
       closed = true;
       if (durationTimer) {
@@ -272,6 +273,7 @@ export class LiveVoiceBridge {
       if (ws.readyState === ws.OPEN) {
         sendClient({
           type: "closed",
+          ...(accessRefused ? { accessRefused } : {}),
           ...(error ? { error } : {}),
           ...(farewell ? { farewell } : {}),
         });
@@ -494,7 +496,7 @@ export class LiveVoiceBridge {
     } catch (error) {
       const message = error instanceof Error ? error.message : "Could not start live voice.";
       log.warn("live voice session failed to start", { reason: message });
-      await cleanup(message);
+      await cleanup(message, undefined, error instanceof VoiceAccountError && !!error.code);
     }
   }
 

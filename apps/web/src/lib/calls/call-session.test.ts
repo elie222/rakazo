@@ -67,6 +67,7 @@ vi.mock("./tts.js", () => ({
 
 vi.mock("../query/rpc.js", () => ({
   recheckSessionOnUnauthorized: vi.fn(),
+  selectedSpaceId: () => null,
   rpc: {
     threads: {
       answer: vi.fn(),
@@ -109,6 +110,38 @@ describe("call session", () => {
   afterEach(() => {
     endCall();
     vi.useRealTimers();
+  });
+
+  it("explains a refused live connection while listening in turn-based mode", async () => {
+    vi.stubGlobal(
+      "window",
+      Object.assign(new EventTarget(), { location: new URL("https://example.test") }),
+    );
+    const connected = deferred<(event: MessageEvent) => void>();
+    vi.stubGlobal(
+      "WebSocket",
+      class {
+        readyState = 1;
+        set onmessage(receive: (event: MessageEvent) => void) {
+          connected.resolve(receive);
+        }
+      },
+    );
+    try {
+      startCall({ botId: "call-bot", botName: "Ada", realtime: true });
+      const receive = await connected.promise;
+      receive(
+        new MessageEvent("message", {
+          data: JSON.stringify({ type: "closed", accessRefused: true, error: "private details" }),
+        }),
+      );
+      expect(listen).toHaveBeenCalledOnce();
+      expect(getSnapshot()?.phase).toBe("listening");
+      expect(getSnapshot()?.caption).toBeTruthy();
+      expect(getSnapshot()?.caption).not.toContain("private details");
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("ends the call once the bot has moved this person to another chat", async () => {

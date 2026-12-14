@@ -287,12 +287,12 @@ export function startCall(call: {
   if (call.realtime && !call.answered && typeof WebSocket !== "undefined") {
     liveMode = true;
     const active = () => Boolean(state && callId === startedCallId);
-    const fallback = () => {
+    const fallback = (caption = "") => {
       if (!active() || !state) return;
       liveMode = false;
       liveClient = null;
       subscribeLegacyAudio();
-      set({ phase: "listening", connectedAt: state.connectedAt ?? Date.now(), caption: "" });
+      set({ phase: "listening", connectedAt: state.connectedAt ?? Date.now(), caption });
       void listen();
     };
     void import("./live-voice-client.js")
@@ -320,7 +320,7 @@ export function startCall(call: {
           },
         });
       })
-      .catch(fallback);
+      .catch(() => fallback());
     return;
   }
 

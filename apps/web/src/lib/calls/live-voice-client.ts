@@ -1,3 +1,4 @@
+import { t } from "@lingui/core/macro";
 import type { LiveVoiceClientMessage, LiveVoiceServerMessage } from "@rakazo/contracts/voice-live";
 import { VOICE_LIVE_SAMPLE_RATE, VOICE_LIVE_WS_PATH } from "@rakazo/contracts/voice-live";
 import { bestEffort } from "@rakazo/logging/best-effort";
@@ -28,7 +29,7 @@ interface LiveVoiceSessionHost {
     microphoneError?: string;
     exchange?: { role: "user" | "bot"; text: string };
   }) => void;
-  onFallback: () => void;
+  onFallback: (caption?: string) => void;
   onEnd: () => void;
 }
 
@@ -62,7 +63,11 @@ export function startLiveVoiceSession(host: LiveVoiceSessionHost): LiveVoiceClie
     onClosed: (reason) => {
       if (!host.isActive()) return;
       if (reason?.beforeReady) {
-        host.onFallback();
+        host.onFallback(
+          reason.accessRefused
+            ? t`Using turn-based audio. Check realtime access and credits with your voice provider.`
+            : undefined,
+        );
         return;
       }
       if (reason?.error) host.onUpdate({ caption: reason.error });
@@ -70,6 +75,8 @@ export function startLiveVoiceSession(host: LiveVoiceSessionHost): LiveVoiceClie
     },
   });
 }
+
+type CloseReason = Omit<Extract<LiveVoiceServerMessage, { type: "closed" }>, "type">;
 
 interface LiveVoiceClientOptions {
   botId: string;
@@ -80,7 +87,7 @@ interface LiveVoiceClientOptions {
   onReady: () => void;
   onPhase: (phase: "listening" | "thinking" | "speaking") => void;
   onTranscript: (speaker: "user" | "bot", text: string) => void;
-  onClosed: (reason?: { error?: string; farewell?: string; beforeReady: boolean }) => void;
+  onClosed: (reason?: CloseReason & { beforeReady: boolean }) => void;
   onMicError: (message: string) => void;
 }
 
@@ -188,7 +195,7 @@ function openLiveVoiceClient(options: LiveVoiceClientOptions): LiveVoiceClient {
     nextPlayAt = 0;
   };
 
-  const teardown = (reason?: { error?: string; farewell?: string }) => {
+  const teardown = (reason?: CloseReason) => {
     if (closed) return;
     closed = true;
     drainingReason = null;
@@ -354,7 +361,7 @@ function openLiveVoiceClient(options: LiveVoiceClientOptions): LiveVoiceClient {
           drainTimer = setTimeout(() => teardown(drainingReason ?? {}), FAREWELL_DRAIN_MS);
           return;
         }
-        teardown({ error: msg.error, farewell: msg.farewell });
+        teardown(msg);
         return;
     }
   };
