@@ -232,7 +232,6 @@ age -d -i rakazo-backup.key <stamp>/appdata.tgz.age | ssh deploy@app.example.com
   "sudo tar -xzf - --numeric-owner -C '$RESTORE/staged'"
 
 printf '%s\n' \
-  'DROP DATABASE IF EXISTS :"restore";' \
   'CREATE DATABASE :"restore";' \
   "ALTER DATABASE :\"restore\" SET timezone TO 'UTC';" |
   ssh deploy@app.example.com "cd /srv/rakazo && $PSQL"
@@ -257,11 +256,15 @@ Recreating the application containers makes them mount the replacement directory
 
 The snapshot loads into a new, empty database, `rakazo_restore`, so tables that migrations
 added after the snapshot cannot get in its way. (Names follow `POSTGRES_DB`, which is `rakazo`
-by default.) If anything fails up to this point, the current database is unchanged. The swap then
-renames the current database to `rakazo_before_restore` and the restored one to `rakazo`, in one
-transaction. It changes nothing and stops if anything else is still connected to the database,
-so wait for a running backup to finish first. It also stops if a `rakazo_before_restore` from an
-earlier restore still exists. The final start applies any migrations newer than the snapshot.
+by default.) Creating it stops if a database by that name already exists. If anything fails up
+to this point, the current database is unchanged; drop `rakazo_restore` before you try again.
+The swap then renames the current database to `rakazo_before_restore` and the restored one to
+`rakazo`, in one transaction. It changes nothing and stops if anything else is still connected
+to the database, so wait for a running backup to finish first. It also stops if a
+`rakazo_before_restore` from an earlier restore still exists. The final start applies any
+migrations newer than the snapshot.
+The snapshot holds the database's contents, not settings you added to the database itself with
+`ALTER DATABASE ... SET` or `GRANT`/`REVOKE ... ON DATABASE`; reapply those after the swap.
 
 The swap cannot include the directory switch. After it commits, a failed switch or startup can
 leave the database and active tree out of sync. If startup fails, stop `api worker web` again,
@@ -269,7 +272,8 @@ including containers that did start.
 
 Keep `rakazo_before_restore` and the printed `$RESTORE/previous` tree until you have checked the
 restored application. Do not remove the Docker volume while you need the rollback tree. To roll
-back, keep the application stopped and swap the databases back:
+back, keep the application stopped and swap the databases back. In a new shell, set `COMPOSE`
+and `PSQL` as at the start of the procedure first.
 
 ```bash
 printf '%s\n' \
