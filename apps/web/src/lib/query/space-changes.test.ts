@@ -17,6 +17,7 @@ it("marks only the reads a change kind covers as stale", async () => {
     runs: key("runs", "list"),
     history: key("routines", "history"),
     usage: key("usage", "breakdown"),
+    generation: key("botAvatars", "generation"),
     routines: key("routines", "list"),
     bots: key("bots", "list"),
   };
@@ -30,6 +31,8 @@ it("marks only the reads a change kind covers as stale", async () => {
   expect(invalidated()).toEqual(["runs", "history", "usage"]);
   await spaceChanged("routines", client);
   expect(invalidated()).toEqual(["runs", "history", "usage", "routines"]);
+  await spaceChanged("capabilities", client);
+  expect(invalidated()).toEqual(["runs", "history", "usage", "generation", "routines"]);
 });
 
 it("marks applied main-role reads stale after a preferences signal, but not scoped ones", async () => {
@@ -41,11 +44,13 @@ it("marks applied main-role reads stale after a preferences signal, but not scop
   const applied = role({ role: "main", expectedUserId: "user-1" });
   const scoped = role({ role: "main", expectedUserId: "user-1", scope: "account" });
   const bots = key("bots", "list");
-  for (const queryKey of [applied, scoped, bots]) client.setQueryData(queryKey, {});
+  const generation = key("botAvatars", "generation");
+  for (const queryKey of [applied, scoped, bots, generation]) client.setQueryData(queryKey, {});
 
   await spaceChanged("preferences", client);
 
   expect(client.getQueryState(applied)?.isInvalidated).toBe(true);
+  expect(client.getQueryState(generation)?.isInvalidated).toBe(true);
   expect(client.getQueryState(scoped)?.isInvalidated).toBe(false);
   expect(client.getQueryState(bots)?.isInvalidated).toBe(false);
 });
