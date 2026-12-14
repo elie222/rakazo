@@ -115,84 +115,86 @@ export function ServerUpdateSection({ enabled }: { enabled: boolean }) {
           className="mt-3"
         />
       ) : (
-        <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-baseline gap-3 text-body text-muted-foreground">
-            {releaseLabel ? <span>{releaseLabel}</span> : null}
-            <span role="status">
-              {inProgress ? (
-                <Trans>Updating server…</Trans>
-              ) : check.isFetching ? (
-                <Trans>Checking…</Trans>
-              ) : updateAvailable ? (
-                <Trans>Update available</Trans>
-              ) : !staleOffer && check.data?.upToDate ? (
-                <Trans>Up to date</Trans>
-              ) : null}
-            </span>
+        <>
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-baseline gap-3 text-body text-muted-foreground">
+              {releaseLabel ? <span>{releaseLabel}</span> : null}
+              <span role="status">
+                {inProgress ? (
+                  <Trans>Updating server…</Trans>
+                ) : check.isFetching ? (
+                  <Trans>Checking…</Trans>
+                ) : updateAvailable ? (
+                  <Trans>Update available</Trans>
+                ) : !staleOffer && check.data?.upToDate ? (
+                  <Trans>Up to date</Trans>
+                ) : null}
+              </span>
+            </div>
+            {inProgress ? (
+              <Button variant="default" disabled>
+                <Trans>Updating…</Trans>
+              </Button>
+            ) : updateAvailable ? (
+              <Button
+                variant="default"
+                disabled={apply.isPending}
+                onClick={() => apply.mutate(undefined)}
+              >
+                <Trans>Update server</Trans>
+              </Button>
+            ) : (
+              <Button
+                variant="outline"
+                disabled={check.isFetching}
+                onClick={() =>
+                  void check.refetch().then((result) => {
+                    if (!result.isError) setStaleOffer(false);
+                  })
+                }
+              >
+                <Trans>Check for updates</Trans>
+              </Button>
+            )}
           </div>
-          {inProgress ? (
-            <Button variant="default" disabled>
-              <Trans>Updating…</Trans>
-            </Button>
-          ) : updateAvailable ? (
-            <Button
-              variant="default"
-              disabled={apply.isPending}
-              onClick={() => apply.mutate(undefined)}
-            >
-              <Trans>Update server</Trans>
-            </Button>
-          ) : (
-            <Button
-              variant="outline"
-              disabled={check.isFetching}
-              onClick={() =>
-                void check.refetch().then((result) => {
-                  if (!result.isError) setStaleOffer(false);
-                })
-              }
-            >
-              <Trans>Check for updates</Trans>
-            </Button>
-          )}
-        </div>
+          {completedNow && lastRun?.ok ? (
+            <Notice tone="success" className="mt-3 items-center justify-between">
+              <span>
+                <Trans>Server updated. Reload to use the new version.</Trans>
+              </span>{" "}
+              <Button
+                variant="outline"
+                size="sm"
+                className="ml-2"
+                onClick={() => window.location.reload()}
+              >
+                <Trans>Reload</Trans>
+              </Button>
+            </Notice>
+          ) : null}
+          {apply.isError ? (
+            <ErrorNotice
+              error={errorDetails(apply.error, t`Could not start the server update`)}
+              className="mt-3"
+            />
+          ) : null}
+          {check.isError && !inProgress ? (
+            <ErrorNotice
+              error={errorDetails(check.error, t`Could not check for updates`)}
+              className="mt-3"
+            />
+          ) : null}
+          {failedRun ? (
+            <ErrorNotice
+              error={{
+                message: failedRun.restartAdvice || failedRun.error || t`Server update failed`,
+                helpUrl: undefined,
+              }}
+              className="mt-3"
+            />
+          ) : null}
+        </>
       )}
-      {completedNow && lastRun?.ok ? (
-        <Notice tone="success" className="mt-3 items-center justify-between">
-          <span>
-            <Trans>Server updated. Reload to use the new version.</Trans>
-          </span>{" "}
-          <Button
-            variant="outline"
-            size="sm"
-            className="ml-2"
-            onClick={() => window.location.reload()}
-          >
-            <Trans>Reload</Trans>
-          </Button>
-        </Notice>
-      ) : null}
-      {apply.isError ? (
-        <ErrorNotice
-          error={errorDetails(apply.error, t`Could not start the server update`)}
-          className="mt-3"
-        />
-      ) : null}
-      {check.isError && !inProgress && !statusError ? (
-        <ErrorNotice
-          error={errorDetails(check.error, t`Could not check for updates`)}
-          className="mt-3"
-        />
-      ) : null}
-      {failedRun ? (
-        <ErrorNotice
-          error={{
-            message: failedRun.restartAdvice || failedRun.error || t`Server update failed`,
-            helpUrl: undefined,
-          }}
-          className="mt-3"
-        />
-      ) : null}
     </section>
   );
 }
