@@ -334,9 +334,14 @@ function clampRunFailure(message: string): string {
     return MODEL_CONTEXT_TOO_SMALL_ERROR;
   const diagnostic = status === 413 && !message.startsWith("413:") ? `413: ${message}` : message;
   const excerpt = `${sliceWellFormed(diagnostic, RUN_FAILURE_ERROR_MAX)}…`;
-  // Clipping a JSON envelope can hide both the refusal code and the provider message.
-  if (refused && !normalizeRunError(excerpt).refused)
-    return `${status ? `${status}: ` : ""}The model refused to complete the request`;
+  // Clipping JSON can hide the refusal code. Keep the provider's explanation within the same limit.
+  if (refused && !normalizeRunError(excerpt).refused) {
+    const prefix = status ? `${status}: ` : "";
+    const reason = `${prefix}The model refused to complete the request: ${providerMessage ?? message}`;
+    return reason.length <= RUN_FAILURE_ERROR_MAX
+      ? reason
+      : `${sliceWellFormed(reason, RUN_FAILURE_ERROR_MAX)}…`;
+  }
   return kind === "context" && status !== 413 && normalizeRunError(excerpt).kind !== "context"
     ? MODEL_REQUIRED_CONTEXT_ERROR
     : excerpt;

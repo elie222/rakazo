@@ -580,7 +580,8 @@ async function runAcpTurn(
     const stopReason = response.stopReason;
     // The CLI did the model work whatever the stop, so its usage is recorded first.
     await reportUsage(request, descriptor, response.usage, push);
-    if (stopReason === "refusal") throw new Error(`${descriptor.label} refused to answer.`);
+    if (stopReason === "refusal")
+      throw new Error(`The model refused to complete the request (${descriptor.label}).`);
     if (stopReason === "max_tokens") {
       throw new Error(`${descriptor.label} reached its output limit before it finished.`);
     }

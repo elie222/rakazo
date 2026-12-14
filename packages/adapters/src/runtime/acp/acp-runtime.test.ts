@@ -10,6 +10,7 @@ import type {
   ConnectorTool,
 } from "@rakazo/adapter-kit";
 import { ConnectionSetupError } from "@rakazo/contracts";
+import { normalizeRunError } from "@rakazo/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   approvalPausedToolResult,
@@ -623,6 +624,14 @@ describe("acpAgentRuntime", () => {
     );
 
     expect(events.at(-1)).toEqual({ type: "done", text: "ok" });
+  });
+
+  it("reports a refusal stop with the model recovery action", async () => {
+    const runtime = acpAgentRuntime(fallback, descriptor(), { accessCheck: allowed });
+    const { error } = await collect(runtime, request({ prompt: "decline request" }));
+
+    expect(error?.message).toContain("Fake agent");
+    expect(normalizeRunError(error!.message)).toMatchObject({ refused: true, recovery: "model" });
   });
 
   it("reports the agent's error answer", async () => {

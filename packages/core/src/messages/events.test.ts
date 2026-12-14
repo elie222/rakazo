@@ -274,10 +274,13 @@ describe("runFailureError", () => {
     { code: "data_inspection_failed", message: "Request blocked" },
     { message: "This content was flagged for possible cybersecurity risk." },
   ])("preserves a wrapped refusal beyond the display limit: %j", (reason) => {
-    const error = `400: ${JSON.stringify({ error: { detail: "x".repeat(400), ...reason } })}`;
+    const error = `400: ${JSON.stringify({
+      error: { detail: "x".repeat(400), ...reason, message: reason.message + "y".repeat(400) },
+    })}`;
     const displayed = runFailureError({ type: "run.failed", payload: { error } });
     expect(displayed!.length).toBeLessThanOrEqual(301);
     const result = normalizeRunError(displayed!);
+    expect(result.providerMessage).toContain(reason.message);
     expect(result).toMatchObject({
       summary: "The model provider declined this request.",
       status: 400,
