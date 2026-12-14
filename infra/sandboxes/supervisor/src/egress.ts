@@ -8,7 +8,7 @@ import {
   ensureComputerImage,
   screenNetworkMode,
 } from "./context.js";
-import { EgressNotEnforced, verifyRestrictedEgress } from "./egress-probe.js";
+import { EgressDnsUnreachable, EgressNotEnforced, verifyRestrictedEgress } from "./egress-probe.js";
 
 // `auto` starts open and becomes restricted once the probe shows the host rules are in place.
 export let computerEgressMode: ComputerEgressMode =
@@ -41,7 +41,7 @@ export async function ensureComputerEgress() {
   if (
     egressCheck === "missing" &&
     missingAt !== undefined &&
-    Date.now() - missingAt >= MISSING_RECHECK_MS
+    performance.now() - missingAt >= MISSING_RECHECK_MS
   ) {
     egressAttempt = undefined;
   }
@@ -55,8 +55,11 @@ export async function ensureComputerEgress() {
       },
       (error) => {
         const missing = error instanceof EgressNotEnforced;
-        // A re-check that could not finish keeps the open fallback it was checking.
-        if (computerEgressSetting === "auto" && (missing || missingAt !== undefined)) {
+        // A re-check that could not finish keeps the open fallback it was checking. One that found
+        // the rules in place but no DNS server answering fails the start, as a first check would.
+        const unfinishedRecheck =
+          missingAt !== undefined && !(error instanceof EgressDnsUnreachable);
+        if (computerEgressSetting === "auto" && (missing || unfinishedRecheck)) {
           if (missingAt === undefined) {
             getLogger().warn("computer egress is open: the host firewall rules are not installed", {
               error: error.message,
@@ -65,7 +68,7 @@ export async function ensureComputerEgress() {
             getLogger().error("computer egress re-check failed; egress stays open", error);
           }
           egressCheck = "missing";
-          missingAt = Date.now();
+          missingAt = performance.now();
           return;
         }
         egressCheck = missing ? "missing" : "failed";

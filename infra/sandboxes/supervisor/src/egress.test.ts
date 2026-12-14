@@ -2,7 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { EGRESS_PROBE_BRIDGE } from "./egress-probe.js";
 
 // Each probe container exits with the next queued status: 3 means the host answered (rules
-// missing), 0 means every connection was blocked. An Error makes creating the container fail.
+// missing), 5 that no DNS server answered, 0 that every connection was blocked and DNS worked.
+// An Error makes creating the container fail.
 const probe = vi.hoisted(() => {
   process.env.SANDBOX_COMPUTER_EGRESS = "auto";
   return { results: [] as (number | Error)[], runs: 0 };
@@ -47,7 +48,7 @@ async function freshEgress(...results: (number | Error)[]) {
 
 describe("auto computer egress", () => {
   beforeEach(() => {
-    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.useFakeTimers({ toFake: ["performance"] });
   });
   afterEach(() => {
     vi.useRealTimers();
@@ -77,6 +78,17 @@ describe("auto computer egress", () => {
     expect(egress.computerEgressMode).toBe("open");
 
     vi.advanceTimersByTime(60_000);
+    await egress.ensureComputerEgress();
+    expect(egress.computerEgressMode).toBe("restricted");
+  });
+
+  it("fails the start when a re-check finds the rules but no DNS server answering", async () => {
+    const egress = await freshEgress(3, 5, 0);
+
+    await egress.ensureComputerEgress();
+    vi.advanceTimersByTime(60_000);
+    await expect(egress.ensureComputerEgress()).rejects.toThrow("SANDBOX_COMPUTER_DNS");
+
     await egress.ensureComputerEgress();
     expect(egress.computerEgressMode).toBe("restricted");
   });
