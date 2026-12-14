@@ -136,9 +136,11 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
     context: AdapterContext,
     options?: HomeExportOptions,
   ): AsyncGenerator<PortableFile> {
+    context.signal.throwIfAborted();
     const done = this.startReading(botId);
     try {
-      await this.hydrate(botId);
+      await this.hydrate(botId, { signal: context.signal });
+      context.signal.throwIfAborted();
       yield* super.exportHome(botId, context, options);
     } finally {
       done();
@@ -344,8 +346,12 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
    * migrated or next saved. A remote computer's copy of a stored home whose stored copy was
    * since deleted is removed, so the deleted files never reach a computer again.
    */
-  async hydrate(botId: string, { keepLiveCache = false } = {}): Promise<void> {
+  async hydrate(
+    botId: string,
+    { keepLiveCache = false, signal }: { keepLiveCache?: boolean; signal?: AbortSignal } = {},
+  ): Promise<void> {
     await this.withBotWrite(botId, async () => {
+      signal?.throwIfAborted();
       // A running computer's mounted copy can be newer than any save, so it is never replaced.
       // A folder whose revision was forgotten is not that copy, even once something recreates it.
       if (keepLiveCache && (await this.localRevision(botId)) && (await this.hasCache(botId)))
@@ -353,6 +359,7 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
       // A reader either refreshes the idle cutoff before eviction or sees the detached copy gone.
       await this.records.withCacheLock(botId, () => this.touchRevision(botId));
       const { stored, local, fromStorage } = await this.loadCacheRevision(botId);
+      signal?.throwIfAborted();
       if (!stored?.revision) {
         if (fromStorage && !(await this.isLiveCache(botId))) await this.removeCopy(botId);
         return;
@@ -364,9 +371,10 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
         return;
       }
       const revision = stored.revision;
-      await this.replaceHome(botId, (staging) =>
-        unpackHome(this.download(stored, revision), staging, this.limits),
-      );
+      await this.replaceHome(botId, async (staging) => {
+        await unpackHome(this.download(stored, revision, signal), staging, this.limits, signal);
+        signal?.throwIfAborted();
+      });
       await this.markDownloaded(botId);
       await super.writeRevision(botId, revision);
     });
@@ -590,7 +598,11 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
   }
 
   /** Decrypted archive bytes of one revision; any tampering fails authentication. */
-  private download(stored: StoredHome, revision: string): AsyncIterable<Uint8Array> {
+  private download(
+    stored: StoredHome,
+    revision: string,
+    signal?: AbortSignal,
+  ): AsyncIterable<Uint8Array> {
     return openArtifact(
       async (keyId) => {
         if (keyId !== stored.key.id)
@@ -598,7 +610,7 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
         return stored.key;
       },
       sealedId(stored.storageId, revision),
-      this.storage.get(objectKey(stored.storageId, revision)),
+      this.storage.get(objectKey(stored.storageId, revision), signal),
     );
   }
 
