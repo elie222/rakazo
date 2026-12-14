@@ -5,7 +5,6 @@ import {
   ONCE_ROUTINE_CRON,
   zonedDateTime,
 } from "@rakazo/core";
-import { newRoutineEnd } from "../routines/routine-end.js";
 import { localDateTime } from "../runs/assembly/current-time.prompt.js";
 import type { ScheduleUnit } from "./schedule-intervals.js";
 import { intervalRangeError } from "./schedule-intervals.js";
@@ -204,15 +203,6 @@ function nowIn(timezone: string): string {
 
 export function withNow(error: string, timezone: string): string {
   return `${error} ${nowIn(timezone)}`;
-}
-
-export function toolRoutineEnd(
-  value: string | undefined,
-  timezone: string,
-  timing: Parameters<typeof newRoutineEnd>[2],
-): { endsAt: Date | null } | { error: string } {
-  const end = newRoutineEnd(value, timezone, timing);
-  return "error" in end ? { error: withNow(end.error, timezone) } : end;
 }
 
 function validateRepeatingCron(cron: string): string | null {

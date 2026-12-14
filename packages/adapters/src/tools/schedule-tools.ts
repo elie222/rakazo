@@ -24,6 +24,7 @@ import { getLogger } from "@rakazo/logging";
 import type { McpEventClient } from "../mcp/events/event-client.js";
 import { mcpEventToolError, validateMcpRoutineEvent } from "../mcp/events/event-client.js";
 import {
+  newRoutineEnd,
   routineEndError,
   routineEnded,
   routineEndFromText,
@@ -69,7 +70,6 @@ import {
   resolveScheduleTiming,
   SCHEDULE_TIMING_FIELDS,
   scheduleTimingArgs,
-  toolRoutineEnd,
   withNow,
 } from "./schedule-timing.js";
 import { describeRoutineTiming, routineChanges } from "./schedule-update-view.js";
@@ -81,11 +81,9 @@ export {
   isOneShotRoutineCron,
   isScheduleValueProvided,
   ONCE_ROUTINE_CRON,
-  type ResolvedSchedule,
   resolveScheduleTiming,
   SCHEDULE_TIMING_FIELDS,
   scheduleTimingArgs,
-  toolRoutineEnd,
 };
 
 export const SCHEDULE_TOOL_NAMES = new Set([
@@ -119,6 +117,15 @@ export function filterBuiltinToolsForThread<T extends { name: string }>(
       // rather than starting a private thread off to one side.
       !groupId || tool.name !== "message_bot",
   );
+}
+
+export function toolRoutineEnd(
+  value: string | undefined,
+  timezone: string,
+  timing: Parameters<typeof newRoutineEnd>[2],
+): { endsAt: Date | null } | { error: string } {
+  const end = newRoutineEnd(value, timezone, timing);
+  return "error" in end ? { error: withNow(end.error, timezone) } : end;
 }
 
 export interface ScheduleToolDeps {
