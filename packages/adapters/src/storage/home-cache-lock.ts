@@ -126,13 +126,24 @@ export function withHomeEvictionLock<T>(
         destroy = false;
         return;
       }
-      const { rows } = await client.query<HomeCacheState>(
-        `SELECT id, "spaceId", "userId", kind, state, "providerRef", "homeRestoreId" AS "restoreId", "updatedAt" AT TIME ZONE 'UTC' AS "updatedAt",
+      const locked = await client
+        .query<HomeCacheState>(
+          `SELECT id, "spaceId", "userId", kind, state, "providerRef", "homeRestoreId" AS "restoreId", "updatedAt" AT TIME ZONE 'UTC' AS "updatedAt",
           CASE WHEN "homeStorageId" IS NOT NULL AND "homeStorageKey" IS NOT NULL THEN "homeStorageRevision" END AS "storedRevision"
          FROM computers WHERE "homeKey" = $1 FOR UPDATE NOWAIT`,
-        [homeKey],
-      );
-      const result = await work(rows[0]);
+          [homeKey],
+        )
+        .catch((error: unknown) => {
+          // NOWAIT contention is a normal skip. A missing row still needs orphan cleanup.
+          if ((error as { code?: string })?.code === "55P03") return undefined;
+          throw error;
+        });
+      if (!locked) {
+        await client.query("ROLLBACK");
+        destroy = false;
+        return;
+      }
+      const result = await work(locked.rows[0]);
       await client.query("COMMIT");
       destroy = false;
       return result;

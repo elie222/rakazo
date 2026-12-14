@@ -97,6 +97,14 @@ describePostgres("agent home storage records (PostgreSQL)", () => {
     await records.withCacheLock(homeKey, async () => {
       expect(await withHomeEvictionLock(db.pool, homeKey, async () => "detached")).toBeUndefined();
     });
+    await runAsSystem("hold a lifecycle update during eviction", () =>
+      db.prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM computers WHERE "homeKey" = ${homeKey} FOR UPDATE`;
+        expect(
+          await withHomeEvictionLock(db.pool, homeKey, async () => "detached"),
+        ).toBeUndefined();
+      }),
+    );
     await withHomeEvictionLock(db.pool, homeKey, async (current) => {
       expect(current?.state).toBe("stopped");
       await runAsSystem("check home eviction exclusion", async () => {

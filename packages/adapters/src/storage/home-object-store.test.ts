@@ -1240,6 +1240,20 @@ describe("ObjectAgentHomeStore", () => {
     );
   });
 
+  it("skips absent folders when an unrelated pending edit exceeds the save limit", async () => {
+    const { root, storage, records, store } = await setup(["team"]);
+    await store.commit("team", await staged({ "bots/kept/file": "old" }), context);
+    const limited = new ObjectAgentHomeStore(root, storage, records, undefined, {
+      maxBytes: 8,
+      maxFiles: 10,
+    });
+    await expect(limited.writeFile("team", "notes", "too large", context)).rejects.toEqual(
+      new WorkspaceTooLargeError("bytes"),
+    );
+    expect(await limited.removeFolders("team", "bots", ["gone"])).toBe(false);
+    expect(await limited.readFile("team", "notes", context)).toBe("too large");
+  });
+
   it("publishes a retried folder removal together with a pending edit", async () => {
     const { store, storage, otherHost } = await setup(["team"]);
     await store.commit(

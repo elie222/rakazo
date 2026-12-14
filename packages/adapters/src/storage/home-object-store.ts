@@ -216,14 +216,23 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
   }
 
   private async removeFoldersOnce(botId: string, parent: string, names: readonly string[]) {
-    const stored = (await this.records.load(botId))?.revision;
+    const home = await this.records.load(botId);
+    const stored = home?.revision;
     const before = await this.localRevision(botId);
     const pending = cacheProposal(before);
     const unsavedEdit = pending?.edit && pending.base === stored;
     const removed = await super.removeFolders(botId, parent, names);
-    // A failed save can leave the removal only in the edited local copy. Retry publication
-    // even when the folder is already gone here.
-    if (!removed && !unsavedEdit) return false;
+    if (!removed) {
+      if (!unsavedEdit || !stored) return false;
+      // A pending edit may include a failed deletion. Check the saved directory names
+      // before making an unrelated edit (possibly over the save limit) block cleanup.
+      const targets = new Set(names.map((name) => path.posix.join(parent, name)));
+      let present = false;
+      await checkHomeArchive(this.download(home, stored), this.limits, (directory) => {
+        if (targets.has(directory)) present = true;
+      });
+      if (!present) return false;
+    }
     await this.revise(botId).catch(async (error) => {
       // Before publication, restore stored folders so a retry can remove them again.
       // After publication, keep the live copy: the UPDATE may have committed without a
