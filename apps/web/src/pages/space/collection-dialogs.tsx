@@ -130,6 +130,10 @@ export function CreateRecordDialog({
   const { t } = useLingui();
   const [values, setValues] = useState<Record<string, unknown>>({});
 
+  useEffect(() => {
+    if (!open) setValues({});
+  }, [open]);
+
   const save = useSave({
     save: async (_: undefined, client) => {
       await client.collections.records.save({
@@ -140,7 +144,6 @@ export function CreateRecordDialog({
     failed: t`Could not save record`,
     onSaved: () => {
       toast.success(t`Saved`);
-      setValues({});
       onOpenChange(false);
       onSaved();
     },
@@ -383,7 +386,7 @@ export function RecordDetailSheet({
     },
   });
 
-  const title = collectionRecordTitle(collection.fields, record);
+  const title = collectionRecordTitle(collection.fields, record, t`Untitled`);
   const displayFields = collection.fields.filter((f) => f.type !== "relation");
   const relations = relationsQuery.data ?? [];
   const activities = activitiesQuery.data ?? [];
@@ -419,7 +422,7 @@ export function RecordDetailSheet({
             <div className="flex flex-col gap-5">
               <dl className="divide-y divide-border rounded-xl border border-border bg-card">
                 {displayFields.map((field) => {
-                  const formatted = formatFieldValue(field, record.values[field.id]);
+                  const formatted = formatFieldValue(field, record.values[field.id], t`Yes`, t`No`);
                   return (
                     <div
                       key={field.id}

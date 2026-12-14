@@ -156,7 +156,6 @@
   "apps/mobile/lib/vault/vault.ts:valueStarted",
   "apps/mobile/lib/voice/voice.ts:PlaybackSpeaker",
   "apps/mobile/lib/voice/voice.ts:SpeechQueueItem",
-  "apps/mobile/lib/voice/voice.ts:VoicePlaybackState",
   "apps/mobile/lib/voice/voice.ts:VoicePlaybackStatus",
   "apps/web/server/api-proxy.ts:API_ROUTES",
   "apps/web/server/instance-theme.ts:INSTANCE_THEME_PATH",
@@ -977,6 +976,5 @@
   "packages/ui-tokens/src/index.ts:RADIUS",
   "packages/ui-tokens/src/index.ts:ResolveAppearancePreferenceOptions",
   "packages/ui-tokens/src/index.ts:isAppearancePreference",
-  "packages/ui-web/src/bot-avatar.tsx:BOT_SHAPES",
-  "packages/ui-web/src/bot-avatar.tsx:SHIPPED_SHAPE_KEYS"
+  "packages/ui-web/src/bot-avatar.tsx:BOT_SHAPES"
 ]

@@ -6,6 +6,7 @@ import * as Notifications from "expo-notifications";
 import { useFocusEffect, useIsFocused, useRouter } from "expo-router";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Alert, AppState, Platform, Text, View } from "react-native";
+import { AvatarPackPicker } from "../../components/bots/avatar-pack-picker";
 import { supportsComposerHardwareEnter } from "../../components/composer/composer-keyboard";
 import { NativeSegmentedControl } from "../../components/native/native-segmented-control";
 import {
@@ -249,17 +250,12 @@ export default function General() {
       </View>
 
       {me ? (
-        <View accessibilityLabel={t`Bot style`} style={styles.section}>
-          <SettingsLabel>{t`Bot style`}</SettingsLabel>
-          <NativeSegmentedControl
-            accessibilityLabel={t`Bot style`}
+        <View style={styles.section}>
+          <AvatarPackPicker
+            label={t`Bot style`}
             disabled={botStyle.pending}
             onChange={updateBotStyle}
-            options={[
-              { value: "organic", label: t`Original` },
-              { value: "rakazo", label: t`Rakazo` },
-            ]}
-            value={(botStyle.pending ? botStyle.input : me.botAvatarSet) ?? ""}
+            value={botStyle.pending ? botStyle.input : me.botAvatarSet}
           />
         </View>
       ) : null}

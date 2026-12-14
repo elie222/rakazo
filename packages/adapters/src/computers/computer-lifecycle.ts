@@ -61,15 +61,18 @@ import { sandboxAllowanceUsedUp } from "./sandbox/sandbox-allowance.js";
 import {
   isSandboxDamagedError,
   isSandboxGoneError,
+  isSandboxPausedError,
   isSandboxUnsafeStopError,
 } from "./sandbox/sandbox-errors.js";
 import { sandboxKindCapabilities } from "./sandbox/sandbox-kind-capabilities.js";
 import {
   clearInactiveUserComputerControl,
+  controlExpiryContext,
   endTeachingWithLease,
   expireComputerControl,
   hasActiveComputerControl,
   holdsUserControl,
+  revokeOnResume,
   revokeScreenControl,
 } from "./screens/computer-control.js";
 import { toComputerRef } from "./screens/computer-support.js";
@@ -283,10 +286,24 @@ export async function provisionComputer(
   if (existing.state === "quarantined") throw new ComputerRecoveryRequiredError();
   if (existing.maintenanceId && existing.maintenanceId !== context.operationId)
     throw busy("maintenance");
+  let pendingRevoke: string | undefined;
   if (existing.controlLeaseId && !hasActiveComputerControl(existing)) {
-    await expireComputerControl(deps, existing.id, existing.controlLeaseId);
+    const leaseId = existing.controlLeaseId;
+    try {
+      if (revokeOnResume(existing)) pendingRevoke = leaseId;
+      else await expireComputerControl(deps, existing.id, leaseId);
+    } catch (error) {
+      // Expiry fenced the lease, but a paused guest cannot revoke its input until resumed.
+      if (!isSandboxPausedError(error)) throw error;
+      pendingRevoke = leaseId;
+    }
     existing = await deps.prisma.computer.findUniqueOrThrow({ where: { id: computerId } });
-    if (existing.controlLeaseId && !hasActiveComputerControl(existing)) {
+    if (
+      pendingRevoke &&
+      (existing.controlLeaseId !== pendingRevoke || existing.controlLeaseExpiresAt?.getTime() !== 0)
+    )
+      throw busy("control_changed");
+    if (!pendingRevoke && existing.controlLeaseId && !hasActiveComputerControl(existing)) {
       throw new Error("computer control revocation is still in progress");
     }
   }
@@ -296,6 +313,7 @@ export async function provisionComputer(
   // Re-provisioning a live computer enters booting and revokes its screen URLs.
   // A provider-confirmed live reference needs setup, not a new lifecycle claim.
   if (
+    !pendingRevoke &&
     existing.state === "running" &&
     existing.providerRef &&
     !existing.restorePending &&
@@ -463,6 +481,7 @@ export async function provisionComputer(
     where: {
       id: computerId,
       ...claimWhere,
+      ...(pendingRevoke && { controlLeaseId: pendingRevoke, controlLeaseExpiresAt: new Date(0) }),
       // A start this one reclaims from may have marked its new machine since it was read.
       restorePending: existing.restorePending,
       maintenanceId: existing.maintenanceId ?? null,
@@ -595,6 +614,16 @@ export async function provisionComputer(
     };
     let ref = await provision();
     provisioned = ref;
+    if (
+      pendingRevoke &&
+      !ref.fresh &&
+      existing.providerRef === ref.providerRef &&
+      existing.kind === ref.kind
+    ) {
+      await revokeScreenControl(deps, existing, controlExpiryContext(existing), pendingRevoke, {
+        clearGoneRef: false,
+      });
+    }
     // The account may have disconnected its own connection since the allowance check above.
     if (
       ownConnection &&
@@ -682,7 +711,7 @@ export async function provisionComputer(
           restorePending: false,
           runningSince,
           ...sizing,
-          ...(!reconnecting
+          ...(!reconnecting || pendingRevoke
             ? {
                 controlHolder: activeControl ? "user" : controlHolder,
                 ...(!activeControl
@@ -697,8 +726,11 @@ export async function provisionComputer(
             : {}),
         },
       });
-      if (stored.count === 1)
+      if (stored.count === 1) {
         await deps.jobs.cancelIn(tx, machineCleanupJobKey(ref.kind, ref.providerRef));
+        if (pendingRevoke)
+          await deps.jobs.cancelIn(tx, computerControlExpireJobKey(computerId, pendingRevoke));
+      }
       return stored;
     });
     if (activated.count !== 1) {
@@ -711,7 +743,7 @@ export async function provisionComputer(
       );
     }
     // A start clears a lapsed lease it found; the recording made under it ends with it.
-    if (!reconnecting && !activeControl) {
+    if ((!reconnecting || pendingRevoke) && !activeControl) {
       await endTeachingWithLease(deps, existing.spaceId, existing.controlLeaseId);
     }
     // A computer we believed running that the provider had to resume or replace was stopped
@@ -752,6 +784,16 @@ export async function provisionComputer(
         ? provisioned
         : undefined;
     const parked = damaged && !rollbackError;
+    // A successful rollback put the same guest back to sleep with its spent lease.
+    const parkedAgain =
+      pendingRevoke &&
+      provisioned &&
+      !reconnecting &&
+      !rollbackError &&
+      !provisioned.fresh &&
+      provisioned.providerRef === existing.providerRef &&
+      provisioned.kind === existing.kind &&
+      (existing.state === "stopped" || existing.state === "suspended");
     let released = false;
     try {
       await deps.prisma.$transaction(async (tx) => {
@@ -767,9 +809,11 @@ export async function provisionComputer(
             state:
               damaged || ((reconnecting || rollbackError) && unsafeStop)
                 ? "quarantined"
-                : reconnecting && !existing.restorePending && !incomplete
-                  ? "running"
-                  : "error",
+                : parkedAgain
+                  ? existing.state
+                  : reconnecting && !existing.restorePending && !incomplete
+                    ? "running"
+                    : "error",
             ...(kept
               ? {
                   providerRef: kept.providerRef,
@@ -1409,7 +1453,13 @@ export async function replaceComputer(
     existing.controlHolder === "user" &&
     existing.controlBotId === botId &&
     holdsUserControl(existing, context.userId);
-  if (!handBackIdleTakeover && existing.controlLeaseId && !hasActiveComputerControl(existing)) {
+  const retained = mode !== "update" && revokeOnResume(existing) && existing.state !== "booting";
+  if (
+    !retained &&
+    !handBackIdleTakeover &&
+    existing.controlLeaseId &&
+    !hasActiveComputerControl(existing)
+  ) {
     const expired = await expireComputerControl(deps, existing.id, existing.controlLeaseId);
     existing = await deps.prisma.computer.findUniqueOrThrow({ where: { id: computerId } });
     // Failed provider revoke keeps the lease for retry; do not wipe it and continue reset.
@@ -1683,11 +1733,13 @@ export async function replaceComputer(
     return provisionComputer(deps, computerId, context, controlHolder, onProgress);
   } catch (error) {
     const failedState: ComputerState =
-      previousState === "quarantined"
-        ? "quarantined"
-        : previousState === "running" && !tornDown
-          ? "running"
-          : "error";
+      retained && (previousState === "stopped" || previousState === "suspended")
+        ? previousState
+        : previousState === "quarantined"
+          ? "quarantined"
+          : previousState === "running" && !tornDown
+            ? "running"
+            : "error";
     await deps.prisma.computer
       .updateMany({
         where: {

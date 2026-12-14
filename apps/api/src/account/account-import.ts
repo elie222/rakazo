@@ -31,6 +31,7 @@ import {
   resolveBotAvatarSet,
 } from "@rakazo/contracts";
 import { organicAvatarFamily, STOPPED_HELPER_RESULT } from "@rakazo/core";
+import { restoredAvatarColor } from "@rakazo/core/illustrated-avatar";
 import {
   createRepos,
   createSpaceForMember,
@@ -769,8 +770,6 @@ class AccountImporter implements ArchiveSink {
             title: record.title,
             icon: isPageIcon(record.icon) ? record.icon : null,
             iconColor: record.iconColor ?? null,
-            // compat-shim(after v0.28.0): v0.28.0 reads pinned pages from Page.pinnedAt.
-            pinnedAt,
             currentVersion: record.currentVersion,
             createdAt: new Date(record.createdAt),
             updatedAt: new Date(record.updatedAt),
@@ -1035,7 +1034,7 @@ class AccountImporter implements ArchiveSink {
       instructions: record.instructions,
       notifyOnFinish: record.notifyOnFinish,
       fleetManagement: record.fleetManagement,
-      color: record.color,
+      color: restoredAvatarColor(record),
       avatarSet: resolveBotAvatarSet(record.avatarSet),
       // Bot ids pick the avatar shape; keep the look the bot had.
       avatarFamily: organicAvatarFamily(record.id),

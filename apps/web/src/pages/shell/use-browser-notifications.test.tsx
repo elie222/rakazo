@@ -78,7 +78,15 @@ const rpc = {
 } as unknown as Pick<RpcClient, "notifications">;
 
 const noBots: Bot[] = [];
-const bots = [{ id: "bot-b", name: "Scout", threadId: "thread-b", notifyOnFinish: true } as Bot];
+const photo = "/api/v1/bot-avatars/space-1/bot-b/0123456789abcdef0123456789abcdef";
+const scout = {
+  id: "bot-b",
+  name: "Scout",
+  color: photo,
+  threadId: "thread-b",
+  notifyOnFinish: true,
+} as Bot;
+const bots = [scout];
 const groups: Array<{ id: string; snoozedUntil?: string | null; muted?: boolean }> = [
   { id: "group-g" },
 ];
@@ -151,7 +159,7 @@ beforeEach(() => {
   vi.stubGlobal("Notification", FakeNotification);
   FakeNotification.permission = "granted";
   FakeNotification.shown = [];
-  bots[0] = { id: "bot-b", name: "Scout", threadId: "thread-b", notifyOnFinish: true } as Bot;
+  bots[0] = scout;
   groups[0] = { id: "group-g" };
   streams = [];
   signals = [];
@@ -219,6 +227,7 @@ describe("useBrowserNotifications chat alerts", () => {
     await open({ botId: "bot-a" });
     await send({ groupId: "group-g", threadId: "thread-g" });
     const [notification] = FakeNotification.shown;
+    expect(notification!.options.icon).toBe(photo);
     notification!.onclick!();
     expect(focus).toHaveBeenCalled();
     expect(openChat).toHaveBeenCalledWith(expect.objectContaining({ groupId: "group-g" }));
@@ -323,6 +332,7 @@ describe("useBrowserNotifications chat alerts", () => {
     act(() => hook.notifyBrowserForEvent(event, "thread-g", 4, true, "Scout", true, "group-g"));
     const [notification] = FakeNotification.shown;
     expect(shown()).toEqual([["Scout", "The report is ready.", "thread-g"]]);
+    expect(notification!.options.icon).toBe(photo);
     notification!.onclick!();
     expect(focus).toHaveBeenCalled();
     expect(openChat).toHaveBeenCalledWith({ botId: "bot-b", groupId: "group-g" });
@@ -440,7 +450,7 @@ describe("useBrowserNotifications chat alerts", () => {
     const later = new Date(Date.now() + 60 * 60 * 1000).toISOString();
     const earlier = new Date(Date.now() - 60 * 1000).toISOString();
     visible = false;
-    bots[0] = { id: "bot-b", name: "Scout", notifyOnFinish: true, snoozedUntil: later } as Bot;
+    bots[0] = { ...scout, snoozedUntil: later };
     groups[0] = { id: "group-g", snoozedUntil: later };
     await open({ botId: "bot-b" });
     act(() =>
@@ -489,7 +499,7 @@ describe("useBrowserNotifications chat alerts", () => {
       ),
     );
     expect(shown().map((row) => row[2])).toEqual(["thread-b:ask", "thread-g:ask"]);
-    bots[0] = { id: "bot-b", name: "Scout", notifyOnFinish: true, snoozedUntil: earlier } as Bot;
+    bots[0] = { ...scout, snoozedUntil: earlier };
     groups[0] = { id: "group-g", snoozedUntil: earlier };
     act(() =>
       hook.notifyBrowserForEvent(
@@ -652,7 +662,7 @@ describe("useBrowserNotifications chat alerts", () => {
         undefined,
       ),
     );
-    bots[0] = { id: "bot-b", name: "Scout", notifyOnFinish: true, snoozedUntil: later } as Bot;
+    bots[0] = { ...scout, snoozedUntil: later };
     FakeNotification.permission = "granted";
     act(() => hook.flushPendingBrowserNotifications());
     expect(shown()).toEqual([]);

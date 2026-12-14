@@ -35,7 +35,11 @@ import { bestEffort } from "@rakazo/logging/best-effort";
 import type { RefObject } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { readSeenRunErrorIds, rememberSeenRunErrorId } from "../../../lib/chat/run-error-storage";
-import { setComposerUnsavedWork } from "../../../lib/composer/composer-draft";
+import {
+  chatWasDeleted,
+  setComposerUnsavedWork,
+  syncDraftDeletions,
+} from "../../../lib/composer/composer-draft";
 import { scheduleFocusPrompt } from "../../../lib/composer/focus-prompt";
 import {
   revokePendingAttachmentPreviews,
@@ -425,6 +429,8 @@ export function useComposerActions({
     (files: FileList | readonly File[] | null) => {
       const threadKey = activeGroupId.current ?? botAttachmentKey(activeBotId.current);
       if (!threadKey || !files?.length) return false;
+      if (chatWasDeleted(activeGroupId.current ? `group:${threadKey}` : `bot:${threadKey}`))
+        return false;
       const ATTACHMENT_MAX_COUNT = attachmentMaxCount(bootstrapMe);
       const existing = attachmentsForThread(pendingAttachments, threadKey);
       const next: PendingAttachment[] = [];
@@ -481,6 +487,7 @@ export function useComposerActions({
       return current.filter((attachment) => !discarded.includes(attachment));
     });
   }, []);
+  useEffect(() => syncDraftDeletions(discardThreadAttachments), [discardThreadAttachments]);
   const sendMessage = useCallback(
     async (
       draft: string,

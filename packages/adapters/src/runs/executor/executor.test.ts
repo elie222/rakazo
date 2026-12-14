@@ -810,22 +810,22 @@ describe("run tool selection", () => {
     expect(disabled).toEqual(baseline.filter((name) => name !== "web_search"));
   });
 
-  it("offers group messaging to bots outside group threads", () => {
-    expect(toolNames("user")).toContain("handoff_to_bot");
-    for (const trigger of ["bot_message", "routine", "webhook", "follow_up"]) {
-      expect(toolNames(trigger)).toContain("handoff_to_bot");
-      expect(toolNames(trigger, "group-1")).toContain("handoff_to_bot");
-    }
-    expect(
+  it("offers group handoffs in a group, and outside one to a bot that is in a group", () => {
+    const outside = (trigger: string, hasGroups?: boolean) =>
       selectBuiltinToolsForRun({
         graphicalToolsAllowed: false,
         groupId: null,
-        trigger: "follow_up",
+        trigger,
         followUpFromUser: true,
         semanticMemoryEnabled: false,
         messagingChannelRun: false,
-      }).map((tool) => tool.name),
-    ).toContain("handoff_to_bot");
+        hasGroups,
+      }).map((tool) => tool.name);
+    for (const trigger of ["user", "bot_message", "routine", "webhook", "follow_up"]) {
+      expect(outside(trigger, true)).toContain("handoff_to_bot");
+      expect(outside(trigger)).not.toContain("handoff_to_bot");
+      expect(toolNames(trigger, "group-1")).toContain("handoff_to_bot");
+    }
     expect(toolNames("user", "group-1")).not.toContain("message_bot");
     expect(toolNames("user")).toContain("message_bot");
   });

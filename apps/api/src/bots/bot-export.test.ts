@@ -1,6 +1,9 @@
 import type { HomeExportOptions } from "@rakazo/adapter-kit";
 import type { Actor } from "@rakazo/contracts";
+import { readRakazoBotExport } from "@rakazo/core";
+import { illustratedAvatar } from "@rakazo/core/illustrated-avatar";
 import type { PrismaClient } from "@rakazo/db";
+import { unzipSync } from "fflate";
 import { Hono } from "hono";
 import { describe, expect, it, vi } from "vitest";
 import { handleHttpError } from "../rpc-errors.js";
@@ -19,7 +22,7 @@ const juniper = {
   description: "",
   instructions: "",
   color: "#22C55E",
-  avatarSet: null,
+  avatarSet: "graphic",
   thread: { id: "thread-juniper" },
   computer: { homeKey: "home-1", scope: "team" },
 };
@@ -132,13 +135,17 @@ describe("exporting several bots", () => {
     ]);
   });
 
-  it("downloads the chosen bots once per link", async () => {
+  it("downloads the chosen bots once per link and preserves their automatic outfits", async () => {
     const { download, grant } = exportApp(botDb());
     const link = await grant();
 
     const first = await download(link);
     expect(first.headers.get("content-type")).toBe("application/zip");
-    await first.arrayBuffer();
+    const files = unzipSync(new Uint8Array(await first.arrayBuffer()));
+    const { bot } = readRakazoBotExport(new TextDecoder().decode(Object.values(files)[0]));
+    expect(illustratedAvatar(bot.avatarSet, bot.color ?? "", "imported")).toEqual(
+      illustratedAvatar(juniper.avatarSet, juniper.color, juniper.id),
+    );
     expect((await download(link)).status).toBe(410);
   });
 });

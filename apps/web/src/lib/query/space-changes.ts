@@ -137,11 +137,17 @@ export async function refreshOnboardingChecklist(client = queryClient): Promise<
   await refreshQueriesAfterInFlight(client, filters);
 }
 
+const hasScopeInput = (options: unknown) => {
+  const input =
+    options && typeof options === "object" && "input" in options ? options.input : undefined;
+  return Boolean(input && typeof input === "object" && "scope" in input && input.scope);
+};
+
 /** Reads again what the server says may have changed; only screens showing it refetch. */
 export async function spaceChanged(kind: ReadChangeKind, client = queryClient): Promise<void> {
   const procedures = READS[kind].map((procedure) => procedure.join("."));
   const filters: QueryFilters = {
-    predicate: ({ queryKey: [path, , segment] }) => {
+    predicate: ({ queryKey: [path, options, segment] }) => {
       if (!Array.isArray(path)) return false;
       // The credential provider reads, kept under their own key in the space's.
       if (kind === "vault" && segment === "credential-providers") return true;
@@ -152,6 +158,10 @@ export async function spaceChanged(kind: ReadChangeKind, client = queryClient): 
           path.slice(-3).join(".") === "models.organizationConnections.available")
       )
         return true;
+      // A main-model change reaches every Space that inherits it. Only the applied role reads
+      // refetch; a role read for an explicit scope belongs to an editor that keeps its own copy.
+      if (kind === "preferences" && path.slice(-2).join(".") === "models.role")
+        return !hasScopeInput(options);
       if (kind === "capabilities") {
         return CAPABILITY_READ_PATHS.some(
           (procedure) => path.slice(-procedure.split("/").length).join("/") === procedure,

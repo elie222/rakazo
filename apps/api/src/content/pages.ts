@@ -135,8 +135,7 @@ type ListCursor = { pin?: PinCursor; updatedAt: string; id: string };
 
 function encodeCursor(row: SummaryRow, pin: PinCursor | undefined): string {
   const cursor = {
-    // compat-shim(after v0.28.0): v0.28.0 reads a null pinnedAt as a cursor past the pinned pages.
-    ...(pin ? { pin } : { pinnedAt: null }),
+    ...(pin ? { pin } : {}),
     updatedAt: row.updatedAt.toISOString(),
     id: row.id,
   };
@@ -149,13 +148,9 @@ function validId(value: unknown): value is string {
 
 function decodeCursor(value: string): ListCursor {
   try {
-    const parsed = JSON.parse(Buffer.from(value, "base64url").toString("utf8")) as ListCursor & {
-      pinnedAt?: unknown;
-    };
+    const parsed = JSON.parse(Buffer.from(value, "base64url").toString("utf8")) as ListCursor;
     const pin = parsed.pin;
     const valid =
-      // compat-shim(after v0.28.0): a v0.28.0 cursor inside the pinned section has no pin to resume from.
-      (parsed.pinnedAt === undefined || parsed.pinnedAt === null) &&
       validId(parsed.id) &&
       !Number.isNaN(Date.parse(parsed.updatedAt)) &&
       (pin === undefined ||
@@ -367,12 +362,7 @@ export async function pinPage(
         });
         changed = deleted.count > 0;
       }
-      // compat-shim(after v0.28.0): v0.28.0 reads pinned pages from Page.pinnedAt.
-      const repaired = await tx.page.updateMany({
-        where: { id: pageId, pinnedAt: pinned ? null : { not: null } },
-        data: { pinnedAt: pinned ? new Date() : null },
-      });
-      return { page: current, pinsChanged: changed || repaired.count > 0 };
+      return { page: current, pinsChanged: changed };
     }),
   );
   if (events && pinsChanged) {

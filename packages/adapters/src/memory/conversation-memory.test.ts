@@ -322,6 +322,41 @@ const fromBea = () =>
   });
 
 describe("retainRunConversation", () => {
+  it("retains a message this bot sent another bot as its own words", async () => {
+    const { deps, provider } = harness({
+      messages: [
+        message({ id: "message-1", seq: 1, role: "user" }, "Tell Bea a secret."),
+        message({
+          id: "r-2",
+          seq: 2,
+          role: "bot",
+          botId: "bot-1",
+          runId: "run-1",
+          blocks: [
+            {
+              kind: "bot_message_sent",
+              toBotId: "bot-2",
+              toBotName: "Bea",
+              text: "The 14th step only appears on the way down.",
+              intent: "fyi",
+            },
+          ],
+        }),
+        message({ id: "r-3", seq: 3, role: "bot", botId: "bot-1", runId: "run-1" }, "Sent."),
+      ],
+    });
+    await retainRunConversation(deps, "run-1");
+    expect(provider.retainConversation).toHaveBeenCalledWith(
+      expect.objectContaining({
+        turns: [
+          turn("user", "Tell Bea a secret.", 1),
+          turn("assistant", "[to Bea] The 14th step only appears on the way down.\n\nSent.", 3),
+        ],
+      }),
+      expect.anything(),
+    );
+  });
+
   it("retains a quiet peer reply without treating the tool's working note as conversation", async () => {
     const { deps, provider } = harness({
       sourceMessageId: "inbound-1",

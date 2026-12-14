@@ -69,13 +69,14 @@ export async function assertEditableBotInSpace(
   db: Pick<PrismaClient, "bot" | "spaceMember"> & Partial<Pick<PrismaClient, "botMember">>,
   actor: Pick<Actor, "spaceId" | "userId">,
   botId: string,
+  options?: Parameters<typeof assertCanChangeBot>[3],
 ): Promise<{ id: string }> {
   const bot = await db.bot.findFirst({
     where: { id: botId, spaceId: actor.spaceId },
     select: { id: true, userId: true, conversationMode: true, access: true, spaceRole: true },
   });
   if (!bot) throw new IsolationError();
-  await assertCanChangeBot(db, actor, bot);
+  await assertCanChangeBot(db, actor, bot, options);
   return { id: bot.id };
 }
 
@@ -91,11 +92,22 @@ export function visibleBotWhere(userId: string, isOwner: boolean): Prisma.BotWhe
   };
 }
 
+/** `visibleBotWhere` for rows already loaded with the viewer's `members` row. */
+export function canViewBotRecord(
+  bot: { userId: string; access?: string | null; members?: unknown[] },
+  userId: string,
+  isOwner: boolean,
+): boolean {
+  return (
+    isOwner || botAccessOf(bot) === "space" || bot.userId === userId || Boolean(bot.members?.length)
+  );
+}
+
 /**
  * Narrow SQL visibility predicate for raw SQL branches (`search.ts` and the `artifacts.ts` CTE).
  */
 export function visibleBotSql(
-  userId: string,
+  userId: string | null,
   isOwner: boolean,
   alias: "b" | "bots" = "b",
 ): Prisma.Sql {

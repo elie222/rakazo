@@ -8,6 +8,7 @@ import { Platform } from "react-native";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { allowPromptedAiConsent, captureApiRequestContext, currentApiBase, rpc } from "../api/api";
 import { saveSpeechRate } from "../calls/speech-rate-preference";
+import { createAttachmentAudioPlayer } from "../messages/attachment-audio";
 import { promptAiConsent } from "../settings/ai-consent";
 import { setVoiceForBot } from "./bot-voices";
 import { DEVICE_VOICE_KEY, saveDeviceVoiceEnabled } from "./device-voice";
@@ -1116,6 +1117,43 @@ describe("call audio", () => {
     );
     return { player, report };
   }
+
+  it("sets an iOS audio mode that plays in Silent mode before playing an attachment", async () => {
+    const { player } = reportingPlayer(() => undefined);
+    vi.mocked(setAudioModeAsync).mockClear();
+    const attachment = createAttachmentAudioPlayer(async () => "file:///clip.mp3", vi.fn());
+    try {
+      await attachment.toggle();
+      expect(player.play).toHaveBeenCalledOnce();
+      expect(setAudioModeAsync).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ playsInSilentMode: true }),
+      );
+      expect(setAudioModeAsync).toHaveBeenCalledBefore(player.play);
+    } finally {
+      attachment.dispose();
+    }
+  });
+
+  it.each([
+    ["call", setCallAudio],
+    ["dictation session", setDictationAudio],
+  ])(
+    "plays an attachment without changing the audio mode of an active %s",
+    async (_name, setAudio) => {
+      const { player } = reportingPlayer(() => undefined);
+      const attachment = createAttachmentAudioPlayer(async () => "file:///clip.mp3", vi.fn());
+      await setAudio(true);
+      vi.mocked(setAudioModeAsync).mockClear();
+      try {
+        await attachment.toggle();
+        expect(player.play).toHaveBeenCalledOnce();
+        expect(setAudioModeAsync).not.toHaveBeenCalled();
+      } finally {
+        attachment.dispose();
+        await setAudio(false);
+      }
+    },
+  );
 
   it("gives up within seconds on a clip whose position never moves", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });

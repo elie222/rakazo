@@ -1,5 +1,6 @@
 import type { DesktopSetup } from "@rakazo/contracts";
-import type { BrowserWindow } from "electron";
+import type { WebContents } from "electron";
+import { BrowserWindow } from "electron";
 import type { UserDeviceAccess } from "./devices/user-device.js";
 import type { prepareHostComputer } from "./this-computer/host-computer.js";
 import type { StackController } from "./this-computer/local-stack.js";
@@ -67,4 +68,16 @@ export function permissionTarget(): AppTarget | null {
 /** The window a server switch is replacing and the server it was opened for; null outside a switch. */
 export function replacedAppTarget(): AppTarget | null {
   return appTarget(desktop.replacedAppWindow);
+}
+
+/** Server URLs the desktop app is running or displaying for `sender`. */
+export function serverUrlsForSender(sender: WebContents): string[] {
+  const urls: string[] = [];
+  const win = BrowserWindow.fromWebContents(sender);
+  const target = win ? appWindowTargets.get(win) : undefined;
+  if (target) urls.push(target);
+  if (desktop.currentTargetUrl) urls.push(desktop.currentTargetUrl);
+  const localWebUrl = desktop.localStack?.webUrl();
+  if (localWebUrl) urls.push(localWebUrl);
+  return urls;
 }
