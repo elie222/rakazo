@@ -703,7 +703,7 @@ msgstr "{names} mungkin berhenti hingga Anda terhubung kembali."
 #: apps/mobile/app/(settings)/messaging.tsx
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 msgid "{owner}'s {peer}"
-msgstr ""
+msgstr "{peer} milik {owner}"
 
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 msgid "{owner}'s {peer} wants to connect to {agent}"
@@ -3196,7 +3196,7 @@ msgstr "Ubah model"
 
 #: apps/web/src/pages/model-settings/models-in-use.tsx
 msgid "Change model for {name}"
-msgstr ""
+msgstr "Ubah model untuk {name}"
 
 #: apps/mobile/app/(settings)/_layout.tsx
 #: apps/mobile/app/(settings)/change-password.tsx
@@ -3903,7 +3903,7 @@ msgstr "Komputer dinonaktifkan di server ini."
 
 #: apps/web/src/pages/model-settings/models-in-use.tsx
 msgid "Configured models"
-msgstr ""
+msgstr "Model yang dikonfigurasi"
 
 #: apps/web/src/pages/settings/SharedNotesSettings.tsx
 #: apps/web/src/pages/space/KnowledgeSection.tsx
@@ -4507,7 +4507,7 @@ msgstr "Tidak dapat mengubah model"
 
 #: apps/web/src/pages/model-settings/models-in-use.tsx
 msgid "Could not change the model. Try again."
-msgstr ""
+msgstr "Tidak dapat mengubah model. Coba lagi."
 
 #: apps/mobile/components/settings/space-availability.tsx
 #: apps/web/src/components/integrations/space-availability.tsx
@@ -5150,7 +5150,7 @@ msgstr "Tidak dapat memuat keahlian"
 
 #: apps/web/src/pages/model-settings/models-in-use.tsx
 msgid "Could not load Spaces"
-msgstr ""
+msgstr "Tidak dapat memuat Ruang"
 
 #: apps/mobile/app/(settings)/bot-template.tsx
 #: apps/mobile/app/(settings)/bot-templates.tsx
@@ -6139,20 +6139,20 @@ msgstr "Buat klien OAuth {name}"
 #. placeholder {0}: hint.name
 #: apps/web/src/components/integrations/McpOAuthClientSetup.tsx
 msgid "Create a {0} OAuth client with this redirect URI, then enter its client ID."
-msgstr ""
+msgstr "Buat klien OAuth {0} dengan URI pengalihan ini, lalu masukkan ID kliennya."
 
 #. placeholder {0}: hint.name
 #: apps/web/src/components/integrations/McpOAuthClientSetup.tsx
 msgid "Create a {0} OAuth web client with this redirect URI, then enter its client ID and secret."
-msgstr ""
+msgstr "Buat klien web OAuth {0} dengan URI pengalihan ini, lalu masukkan ID klien dan rahasianya."
 
 #: apps/mobile/components/integrations/mcp-oauth-client-setup.tsx
 msgid "Create a {name} OAuth client with this redirect URI, then enter its client ID."
-msgstr ""
+msgstr "Buat klien OAuth {name} dengan URI pengalihan ini, lalu masukkan ID kliennya."
 
 #: apps/mobile/components/integrations/mcp-oauth-client-setup.tsx
 msgid "Create a {name} OAuth web client with this redirect URI, then enter its client ID and secret."
-msgstr ""
+msgstr "Buat klien web OAuth {name} dengan URI pengalihan ini, lalu masukkan ID klien dan rahasianya."
 
 #: apps/mobile/app/mail/index.tsx
 #: apps/web/src/pages/space/Board.tsx
@@ -7828,19 +7828,19 @@ msgstr "Fokus ke pesan"
 
 #: apps/web/src/pages/model-settings/models-in-use.tsx
 msgid "Follow bot"
-msgstr ""
+msgstr "Ikuti bot"
 
 #: apps/web/src/pages/model-settings/models-in-use.tsx
 msgid "Follow main model"
-msgstr ""
+msgstr "Ikuti model utama"
 
 #: apps/web/src/pages/model-settings/models-in-use.tsx
 msgid "Follows bot"
-msgstr ""
+msgstr "Mengikuti bot"
 
 #: apps/web/src/pages/model-settings/models-in-use.tsx
 msgid "Follows main model"
-msgstr ""
+msgstr "Mengikuti model utama"
 
 #: apps/mobile/app/sign-in.tsx
 #: apps/web/src/pages/auth/Auth.tsx
@@ -10538,7 +10538,7 @@ msgstr "Belum ada pesan"
 
 #: apps/web/src/pages/model-settings/models-in-use.tsx
 msgid "No model"
-msgstr ""
+msgstr "Tanpa model"
 
 #: apps/web/src/pages/model-settings/ModelSettingsOverlay.tsx
 msgid "No model catalog is available."
@@ -12431,7 +12431,7 @@ msgstr "Wilayah"
 #: apps/mobile/components/integrations/mcp-oauth-client-setup.tsx
 #: apps/web/src/components/integrations/McpOAuthClientSetup.tsx
 msgid "Register an OAuth client with this redirect URI, then enter its client ID."
-msgstr ""
+msgstr "Daftarkan klien OAuth dengan URI pengalihan ini, lalu masukkan ID kliennya."
 
 #: packages/i18n/src/user-error.ts
 msgid "Registration is closed"
@@ -13433,7 +13433,7 @@ msgstr "Disimpan pada"
 
 #: apps/web/src/pages/model-settings/models-in-use.tsx
 msgid "Saved model"
-msgstr ""
+msgstr "Model tersimpan"
 
 #: apps/mobile/app/artifact.tsx
 #: apps/mobile/components/media/image-artifact-viewer.tsx
@@ -13752,7 +13752,7 @@ msgstr "Panduan host mandiri"
 #. js-lingui-explicit-id
 #: packages/i18n/src/model-provider.ts
 msgid "Self-hosting setup: install the CLI on the computer running Rakazo, run this command to sign in, then select Verify."
-msgstr ""
+msgstr "Penyiapan host mandiri: instal CLI di komputer yang menjalankan Rakazo, jalankan perintah ini untuk masuk, lalu pilih Verifikasi."
 
 #: apps/mobile/app/(settings)/feedback/index.tsx
 #: apps/mobile/app/mail/index.tsx
@@ -13935,7 +13935,7 @@ msgstr "Atur"
 
 #: apps/web/src/pages/model-settings/models-in-use.tsx
 msgid "Set by this Space"
-msgstr ""
+msgstr "Diatur oleh Ruang ini"
 
 #: apps/mobile/lib/collections/crm-sheets.tsx
 msgid "Set date"
@@ -15422,7 +15422,7 @@ msgstr "Berpikir"
 #. placeholder {0}: thinkingLevelLabel(displayedThinking)
 #: apps/web/src/pages/model-settings/models-in-use.tsx
 msgid "Thinking: {0}"
-msgstr ""
+msgstr "Berpikir: {0}"
 
 #: apps/mobile/components/models/model-role-settings.tsx
 msgid "Thinking: {level}"
@@ -16827,7 +16827,7 @@ msgstr "Permintaan suara habis waktu."
 #: apps/mobile/components/cards/ComputerCard.tsx
 #: apps/web/src/components/computers/ComputerCard.tsx
 msgid "Waiting"
-msgstr ""
+msgstr "Menunggu"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/meeting-status.ts

@@ -709,7 +709,7 @@ msgstr "{names} có thể dừng cho đến khi bạn kết nối lại."
 #: apps/mobile/app/(settings)/messaging.tsx
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 msgid "{owner}'s {peer}"
-msgstr ""
+msgstr "{peer} của {owner}"
 
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 msgid "{owner}'s {peer} wants to connect to {agent}"
@@ -3202,7 +3202,7 @@ msgstr "Đổi mô hình"
 
 #: apps/web/src/pages/model-settings/models-in-use.tsx
 msgid "Change model for {name}"
-msgstr ""
+msgstr "Đổi mô hình cho {name}"
 
 #: apps/mobile/app/(settings)/_layout.tsx
 #: apps/mobile/app/(settings)/change-password.tsx
@@ -3909,7 +3909,7 @@ msgstr "Máy tính đang tắt trên máy chủ này."
 
 #: apps/web/src/pages/model-settings/models-in-use.tsx
 msgid "Configured models"
-msgstr ""
+msgstr "Mô hình đã cấu hình"
 
 #: apps/web/src/pages/settings/SharedNotesSettings.tsx
 #: apps/web/src/pages/space/KnowledgeSection.tsx
@@ -4513,7 +4513,7 @@ msgstr "Không đổi được mô hình"
 
 #: apps/web/src/pages/model-settings/models-in-use.tsx
 msgid "Could not change the model. Try again."
-msgstr ""
+msgstr "Không đổi được mô hình. Thử lại."
 
 #: apps/mobile/components/settings/space-availability.tsx
 #: apps/web/src/components/integrations/space-availability.tsx
@@ -5156,7 +5156,7 @@ msgstr "Không tải được kỹ năng"
 
 #: apps/web/src/pages/model-settings/models-in-use.tsx
 msgid "Could not load Spaces"
-msgstr ""
+msgstr "Không tải được Không gian"
 
 #: apps/mobile/app/(settings)/bot-template.tsx
 #: apps/mobile/app/(settings)/bot-templates.tsx
@@ -6145,20 +6145,20 @@ msgstr "Tạo client OAuth {name}"
 #. placeholder {0}: hint.name
 #: apps/web/src/components/integrations/McpOAuthClientSetup.tsx
 msgid "Create a {0} OAuth client with this redirect URI, then enter its client ID."
-msgstr ""
+msgstr "Tạo client OAuth {0} với Redirect URI này, rồi nhập Client ID của nó."
 
 #. placeholder {0}: hint.name
 #: apps/web/src/components/integrations/McpOAuthClientSetup.tsx
 msgid "Create a {0} OAuth web client with this redirect URI, then enter its client ID and secret."
-msgstr ""
+msgstr "Tạo web client OAuth {0} với Redirect URI này, rồi nhập Client ID và Client secret của nó."
 
 #: apps/mobile/components/integrations/mcp-oauth-client-setup.tsx
 msgid "Create a {name} OAuth client with this redirect URI, then enter its client ID."
-msgstr ""
+msgstr "Tạo client OAuth {name} với Redirect URI này, rồi nhập Client ID của nó."
 
 #: apps/mobile/components/integrations/mcp-oauth-client-setup.tsx
 msgid "Create a {name} OAuth web client with this redirect URI, then enter its client ID and secret."
-msgstr ""
+msgstr "Tạo web client OAuth {name} với Redirect URI này, rồi nhập Client ID và Client secret của nó."
 
 #: apps/mobile/app/mail/index.tsx
 #: apps/web/src/pages/space/Board.tsx
@@ -7834,19 +7834,19 @@ msgstr "Tập trung vào tin nhắn"
 
 #: apps/web/src/pages/model-settings/models-in-use.tsx
 msgid "Follow bot"
-msgstr ""
+msgstr "Theo trợ lý"
 
 #: apps/web/src/pages/model-settings/models-in-use.tsx
 msgid "Follow main model"
-msgstr ""
+msgstr "Theo mô hình chính"
 
 #: apps/web/src/pages/model-settings/models-in-use.tsx
 msgid "Follows bot"
-msgstr ""
+msgstr "Đang theo trợ lý"
 
 #: apps/web/src/pages/model-settings/models-in-use.tsx
 msgid "Follows main model"
-msgstr ""
+msgstr "Đang theo mô hình chính"
 
 #: apps/mobile/app/sign-in.tsx
 #: apps/web/src/pages/auth/Auth.tsx
@@ -10544,7 +10544,7 @@ msgstr "Chưa có tin nhắn"
 
 #: apps/web/src/pages/model-settings/models-in-use.tsx
 msgid "No model"
-msgstr ""
+msgstr "Không có mô hình"
 
 #: apps/web/src/pages/model-settings/ModelSettingsOverlay.tsx
 msgid "No model catalog is available."
@@ -12437,7 +12437,7 @@ msgstr "Khu vực"
 #: apps/mobile/components/integrations/mcp-oauth-client-setup.tsx
 #: apps/web/src/components/integrations/McpOAuthClientSetup.tsx
 msgid "Register an OAuth client with this redirect URI, then enter its client ID."
-msgstr ""
+msgstr "Đăng ký client OAuth với Redirect URI này, rồi nhập Client ID của nó."
 
 #: packages/i18n/src/user-error.ts
 msgid "Registration is closed"
@@ -13439,7 +13439,7 @@ msgstr "Lưu lúc"
 
 #: apps/web/src/pages/model-settings/models-in-use.tsx
 msgid "Saved model"
-msgstr ""
+msgstr "Mô hình đã lưu"
 
 #: apps/mobile/app/artifact.tsx
 #: apps/mobile/components/media/image-artifact-viewer.tsx
@@ -13758,7 +13758,7 @@ msgstr "Hướng dẫn tự lưu trữ"
 #. js-lingui-explicit-id
 #: packages/i18n/src/model-provider.ts
 msgid "Self-hosting setup: install the CLI on the computer running Rakazo, run this command to sign in, then select Verify."
-msgstr ""
+msgstr "Thiết lập tự lưu trữ: cài CLI trên máy tính đang chạy Rakazo, chạy lệnh này để đăng nhập, rồi chọn Xác minh."
 
 #: apps/mobile/app/(settings)/feedback/index.tsx
 #: apps/mobile/app/mail/index.tsx
@@ -13941,7 +13941,7 @@ msgstr "Đặt"
 
 #: apps/web/src/pages/model-settings/models-in-use.tsx
 msgid "Set by this Space"
-msgstr ""
+msgstr "Do Không gian này đặt"
 
 #: apps/mobile/lib/collections/crm-sheets.tsx
 msgid "Set date"
@@ -15428,7 +15428,7 @@ msgstr "Suy luận"
 #. placeholder {0}: thinkingLevelLabel(displayedThinking)
 #: apps/web/src/pages/model-settings/models-in-use.tsx
 msgid "Thinking: {0}"
-msgstr ""
+msgstr "Suy luận: {0}"
 
 #: apps/mobile/components/models/model-role-settings.tsx
 msgid "Thinking: {level}"
@@ -16833,7 +16833,7 @@ msgstr "Yêu cầu giọng nói quá thời gian."
 #: apps/mobile/components/cards/ComputerCard.tsx
 #: apps/web/src/components/computers/ComputerCard.tsx
 msgid "Waiting"
-msgstr ""
+msgstr "Đang chờ"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/meeting-status.ts

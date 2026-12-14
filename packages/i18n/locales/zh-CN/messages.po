@@ -709,7 +709,7 @@ msgstr "{names} 可能会停止，直到你重新连接。"
 #: apps/mobile/app/(settings)/messaging.tsx
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 msgid "{owner}'s {peer}"
-msgstr ""
+msgstr "{owner} 的 {peer}"
 
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 msgid "{owner}'s {peer} wants to connect to {agent}"
@@ -3202,7 +3202,7 @@ msgstr "更换模型"
 
 #: apps/web/src/pages/model-settings/models-in-use.tsx
 msgid "Change model for {name}"
-msgstr ""
+msgstr "更换 {name} 的模型"
 
 #: apps/mobile/app/(settings)/_layout.tsx
 #: apps/mobile/app/(settings)/change-password.tsx
@@ -3909,7 +3909,7 @@ msgstr "此服务器未启用电脑功能。"
 
 #: apps/web/src/pages/model-settings/models-in-use.tsx
 msgid "Configured models"
-msgstr ""
+msgstr "已配置的模型"
 
 #: apps/web/src/pages/settings/SharedNotesSettings.tsx
 #: apps/web/src/pages/space/KnowledgeSection.tsx
@@ -4513,7 +4513,7 @@ msgstr "无法更改模型"
 
 #: apps/web/src/pages/model-settings/models-in-use.tsx
 msgid "Could not change the model. Try again."
-msgstr ""
+msgstr "无法更换模型。请重试。"
 
 #: apps/mobile/components/settings/space-availability.tsx
 #: apps/web/src/components/integrations/space-availability.tsx
@@ -5156,7 +5156,7 @@ msgstr "无法加载技能"
 
 #: apps/web/src/pages/model-settings/models-in-use.tsx
 msgid "Could not load Spaces"
-msgstr ""
+msgstr "无法加载空间"
 
 #: apps/mobile/app/(settings)/bot-template.tsx
 #: apps/mobile/app/(settings)/bot-templates.tsx
@@ -6145,20 +6145,20 @@ msgstr "创建 {name} OAuth 客户端"
 #. placeholder {0}: hint.name
 #: apps/web/src/components/integrations/McpOAuthClientSetup.tsx
 msgid "Create a {0} OAuth client with this redirect URI, then enter its client ID."
-msgstr ""
+msgstr "使用此重定向 URI 创建一个 {0} OAuth 客户端，然后输入其客户端 ID。"
 
 #. placeholder {0}: hint.name
 #: apps/web/src/components/integrations/McpOAuthClientSetup.tsx
 msgid "Create a {0} OAuth web client with this redirect URI, then enter its client ID and secret."
-msgstr ""
+msgstr "使用此重定向 URI 创建一个 {0} OAuth Web 客户端，然后输入其客户端 ID 和密钥。"
 
 #: apps/mobile/components/integrations/mcp-oauth-client-setup.tsx
 msgid "Create a {name} OAuth client with this redirect URI, then enter its client ID."
-msgstr ""
+msgstr "使用此重定向 URI 创建一个 {name} OAuth 客户端，然后输入其客户端 ID。"
 
 #: apps/mobile/components/integrations/mcp-oauth-client-setup.tsx
 msgid "Create a {name} OAuth web client with this redirect URI, then enter its client ID and secret."
-msgstr ""
+msgstr "使用此重定向 URI 创建一个 {name} OAuth Web 客户端，然后输入其客户端 ID 和密钥。"
 
 #: apps/mobile/app/mail/index.tsx
 #: apps/web/src/pages/space/Board.tsx
@@ -7834,19 +7834,19 @@ msgstr "聚焦消息框"
 
 #: apps/web/src/pages/model-settings/models-in-use.tsx
 msgid "Follow bot"
-msgstr ""
+msgstr "跟随 Bot"
 
 #: apps/web/src/pages/model-settings/models-in-use.tsx
 msgid "Follow main model"
-msgstr ""
+msgstr "跟随主模型"
 
 #: apps/web/src/pages/model-settings/models-in-use.tsx
 msgid "Follows bot"
-msgstr ""
+msgstr "已跟随 Bot"
 
 #: apps/web/src/pages/model-settings/models-in-use.tsx
 msgid "Follows main model"
-msgstr ""
+msgstr "已跟随主模型"
 
 #: apps/mobile/app/sign-in.tsx
 #: apps/web/src/pages/auth/Auth.tsx
@@ -10544,7 +10544,7 @@ msgstr "还没有消息"
 
 #: apps/web/src/pages/model-settings/models-in-use.tsx
 msgid "No model"
-msgstr ""
+msgstr "无模型"
 
 #: apps/web/src/pages/model-settings/ModelSettingsOverlay.tsx
 msgid "No model catalog is available."
@@ -12437,7 +12437,7 @@ msgstr "区域"
 #: apps/mobile/components/integrations/mcp-oauth-client-setup.tsx
 #: apps/web/src/components/integrations/McpOAuthClientSetup.tsx
 msgid "Register an OAuth client with this redirect URI, then enter its client ID."
-msgstr ""
+msgstr "使用此重定向 URI 注册一个 OAuth 客户端，然后输入其客户端 ID。"
 
 #: packages/i18n/src/user-error.ts
 msgid "Registration is closed"
@@ -13439,7 +13439,7 @@ msgstr "保存时间"
 
 #: apps/web/src/pages/model-settings/models-in-use.tsx
 msgid "Saved model"
-msgstr ""
+msgstr "已保存的模型"
 
 #: apps/mobile/app/artifact.tsx
 #: apps/mobile/components/media/image-artifact-viewer.tsx
@@ -13758,7 +13758,7 @@ msgstr "自托管指南"
 #. js-lingui-explicit-id
 #: packages/i18n/src/model-provider.ts
 msgid "Self-hosting setup: install the CLI on the computer running Rakazo, run this command to sign in, then select Verify."
-msgstr ""
+msgstr "自托管设置：在运行 Rakazo 的电脑上安装 CLI，运行此命令登录，然后选择“验证”。"
 
 #: apps/mobile/app/(settings)/feedback/index.tsx
 #: apps/mobile/app/mail/index.tsx
@@ -13941,7 +13941,7 @@ msgstr "设置"
 
 #: apps/web/src/pages/model-settings/models-in-use.tsx
 msgid "Set by this Space"
-msgstr ""
+msgstr "由此空间设定"
 
 #: apps/mobile/lib/collections/crm-sheets.tsx
 msgid "Set date"
@@ -15428,7 +15428,7 @@ msgstr "思考"
 #. placeholder {0}: thinkingLevelLabel(displayedThinking)
 #: apps/web/src/pages/model-settings/models-in-use.tsx
 msgid "Thinking: {0}"
-msgstr ""
+msgstr "思考：{0}"
 
 #: apps/mobile/components/models/model-role-settings.tsx
 msgid "Thinking: {level}"
@@ -16833,7 +16833,7 @@ msgstr "语音请求超时。"
 #: apps/mobile/components/cards/ComputerCard.tsx
 #: apps/web/src/components/computers/ComputerCard.tsx
 msgid "Waiting"
-msgstr ""
+msgstr "等待中"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/meeting-status.ts

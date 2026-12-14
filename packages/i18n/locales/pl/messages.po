@@ -709,7 +709,7 @@ msgstr "{names} może przestać działać, dopóki nie połączysz ponownie."
 #: apps/mobile/app/(settings)/messaging.tsx
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 msgid "{owner}'s {peer}"
-msgstr ""
+msgstr "{peer} użytkownika {owner}"
 
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 msgid "{owner}'s {peer} wants to connect to {agent}"
@@ -3202,7 +3202,7 @@ msgstr "Zmień model"
 
 #: apps/web/src/pages/model-settings/models-in-use.tsx
 msgid "Change model for {name}"
-msgstr ""
+msgstr "Zmień model dla {name}"
 
 #: apps/mobile/app/(settings)/_layout.tsx
 #: apps/mobile/app/(settings)/change-password.tsx
@@ -3909,7 +3909,7 @@ msgstr "Komputery są wyłączone na tym serwerze."
 
 #: apps/web/src/pages/model-settings/models-in-use.tsx
 msgid "Configured models"
-msgstr ""
+msgstr "Skonfigurowane modele"
 
 #: apps/web/src/pages/settings/SharedNotesSettings.tsx
 #: apps/web/src/pages/space/KnowledgeSection.tsx
@@ -4513,7 +4513,7 @@ msgstr "Nie udało się zmienić modelu"
 
 #: apps/web/src/pages/model-settings/models-in-use.tsx
 msgid "Could not change the model. Try again."
-msgstr ""
+msgstr "Nie udało się zmienić modelu. Spróbuj ponownie."
 
 #: apps/mobile/components/settings/space-availability.tsx
 #: apps/web/src/components/integrations/space-availability.tsx
@@ -5156,7 +5156,7 @@ msgstr "Nie udało się wczytać umiejętności"
 
 #: apps/web/src/pages/model-settings/models-in-use.tsx
 msgid "Could not load Spaces"
-msgstr ""
+msgstr "Nie udało się wczytać przestrzeni"
 
 #: apps/mobile/app/(settings)/bot-template.tsx
 #: apps/mobile/app/(settings)/bot-templates.tsx
@@ -6145,20 +6145,20 @@ msgstr "Utwórz klienta OAuth {name}"
 #. placeholder {0}: hint.name
 #: apps/web/src/components/integrations/McpOAuthClientSetup.tsx
 msgid "Create a {0} OAuth client with this redirect URI, then enter its client ID."
-msgstr ""
+msgstr "Utwórz klienta OAuth {0} z tym adresem URI przekierowania, a następnie wpisz jego ID klienta."
 
 #. placeholder {0}: hint.name
 #: apps/web/src/components/integrations/McpOAuthClientSetup.tsx
 msgid "Create a {0} OAuth web client with this redirect URI, then enter its client ID and secret."
-msgstr ""
+msgstr "Utwórz webowego klienta OAuth {0} z tym adresem URI przekierowania, a następnie wpisz jego ID klienta i sekret."
 
 #: apps/mobile/components/integrations/mcp-oauth-client-setup.tsx
 msgid "Create a {name} OAuth client with this redirect URI, then enter its client ID."
-msgstr ""
+msgstr "Utwórz klienta OAuth {name} z tym adresem URI przekierowania, a następnie wpisz jego ID klienta."
 
 #: apps/mobile/components/integrations/mcp-oauth-client-setup.tsx
 msgid "Create a {name} OAuth web client with this redirect URI, then enter its client ID and secret."
-msgstr ""
+msgstr "Utwórz webowego klienta OAuth {name} z tym adresem URI przekierowania, a następnie wpisz jego ID klienta i sekret."
 
 #: apps/mobile/app/mail/index.tsx
 #: apps/web/src/pages/space/Board.tsx
@@ -7834,19 +7834,19 @@ msgstr "Przejdź do wiadomości"
 
 #: apps/web/src/pages/model-settings/models-in-use.tsx
 msgid "Follow bot"
-msgstr ""
+msgstr "Używaj modelu bota"
 
 #: apps/web/src/pages/model-settings/models-in-use.tsx
 msgid "Follow main model"
-msgstr ""
+msgstr "Używaj głównego modelu"
 
 #: apps/web/src/pages/model-settings/models-in-use.tsx
 msgid "Follows bot"
-msgstr ""
+msgstr "Używa modelu bota"
 
 #: apps/web/src/pages/model-settings/models-in-use.tsx
 msgid "Follows main model"
-msgstr ""
+msgstr "Używa głównego modelu"
 
 #: apps/mobile/app/sign-in.tsx
 #: apps/web/src/pages/auth/Auth.tsx
@@ -10544,7 +10544,7 @@ msgstr "Nie ma jeszcze wiadomości"
 
 #: apps/web/src/pages/model-settings/models-in-use.tsx
 msgid "No model"
-msgstr ""
+msgstr "Brak modelu"
 
 #: apps/web/src/pages/model-settings/ModelSettingsOverlay.tsx
 msgid "No model catalog is available."
@@ -12437,7 +12437,7 @@ msgstr "Region"
 #: apps/mobile/components/integrations/mcp-oauth-client-setup.tsx
 #: apps/web/src/components/integrations/McpOAuthClientSetup.tsx
 msgid "Register an OAuth client with this redirect URI, then enter its client ID."
-msgstr ""
+msgstr "Zarejestruj klienta OAuth z tym adresem URI przekierowania, a następnie wpisz jego ID klienta."
 
 #: packages/i18n/src/user-error.ts
 msgid "Registration is closed"
@@ -13439,7 +13439,7 @@ msgstr "Czas zapisu"
 
 #: apps/web/src/pages/model-settings/models-in-use.tsx
 msgid "Saved model"
-msgstr ""
+msgstr "Zapisany model"
 
 #: apps/mobile/app/artifact.tsx
 #: apps/mobile/components/media/image-artifact-viewer.tsx
@@ -13758,7 +13758,7 @@ msgstr "Przewodnik po samodzielnym hostingu"
 #. js-lingui-explicit-id
 #: packages/i18n/src/model-provider.ts
 msgid "Self-hosting setup: install the CLI on the computer running Rakazo, run this command to sign in, then select Verify."
-msgstr ""
+msgstr "Konfiguracja własnego serwera: zainstaluj CLI na komputerze, na którym działa Rakazo, uruchom to polecenie, aby się zalogować, a następnie wybierz Zweryfikuj."
 
 #: apps/mobile/app/(settings)/feedback/index.tsx
 #: apps/mobile/app/mail/index.tsx
@@ -13941,7 +13941,7 @@ msgstr "Ustaw"
 
 #: apps/web/src/pages/model-settings/models-in-use.tsx
 msgid "Set by this Space"
-msgstr ""
+msgstr "Ustawione przez tę przestrzeń"
 
 #: apps/mobile/lib/collections/crm-sheets.tsx
 msgid "Set date"
@@ -15428,7 +15428,7 @@ msgstr "Rozumowanie"
 #. placeholder {0}: thinkingLevelLabel(displayedThinking)
 #: apps/web/src/pages/model-settings/models-in-use.tsx
 msgid "Thinking: {0}"
-msgstr ""
+msgstr "Rozumowanie: {0}"
 
 #: apps/mobile/components/models/model-role-settings.tsx
 msgid "Thinking: {level}"
@@ -16833,7 +16833,7 @@ msgstr "Upłynął czas żądania głosowego."
 #: apps/mobile/components/cards/ComputerCard.tsx
 #: apps/web/src/components/computers/ComputerCard.tsx
 msgid "Waiting"
-msgstr ""
+msgstr "Oczekuje"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/meeting-status.ts

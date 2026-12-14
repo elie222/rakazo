@@ -709,7 +709,7 @@ msgstr "다시 연결할 때까지 {names}이(가) 중지될 수 있습니다."
 #: apps/mobile/app/(settings)/messaging.tsx
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 msgid "{owner}'s {peer}"
-msgstr ""
+msgstr "{owner}님의 {peer}"
 
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 msgid "{owner}'s {peer} wants to connect to {agent}"
@@ -3202,7 +3202,7 @@ msgstr "모델 변경"
 
 #: apps/web/src/pages/model-settings/models-in-use.tsx
 msgid "Change model for {name}"
-msgstr ""
+msgstr "{name}의 모델 변경"
 
 #: apps/mobile/app/(settings)/_layout.tsx
 #: apps/mobile/app/(settings)/change-password.tsx
@@ -3909,7 +3909,7 @@ msgstr "이 서버에서는 컴퓨터가 꺼져 있습니다."
 
 #: apps/web/src/pages/model-settings/models-in-use.tsx
 msgid "Configured models"
-msgstr ""
+msgstr "설정된 모델"
 
 #: apps/web/src/pages/settings/SharedNotesSettings.tsx
 #: apps/web/src/pages/space/KnowledgeSection.tsx
@@ -4513,7 +4513,7 @@ msgstr "모델을 변경하지 못했습니다"
 
 #: apps/web/src/pages/model-settings/models-in-use.tsx
 msgid "Could not change the model. Try again."
-msgstr ""
+msgstr "모델을 변경하지 못했습니다. 다시 시도하세요."
 
 #: apps/mobile/components/settings/space-availability.tsx
 #: apps/web/src/components/integrations/space-availability.tsx
@@ -5156,7 +5156,7 @@ msgstr "스킬을 불러오지 못했습니다"
 
 #: apps/web/src/pages/model-settings/models-in-use.tsx
 msgid "Could not load Spaces"
-msgstr ""
+msgstr "스페이스를 불러오지 못했습니다"
 
 #: apps/mobile/app/(settings)/bot-template.tsx
 #: apps/mobile/app/(settings)/bot-templates.tsx
@@ -6145,20 +6145,20 @@ msgstr "{name} OAuth 클라이언트 만들기"
 #. placeholder {0}: hint.name
 #: apps/web/src/components/integrations/McpOAuthClientSetup.tsx
 msgid "Create a {0} OAuth client with this redirect URI, then enter its client ID."
-msgstr ""
+msgstr "이 리디렉션 URI로 {0} OAuth 클라이언트를 만든 다음 클라이언트 ID를 입력하세요."
 
 #. placeholder {0}: hint.name
 #: apps/web/src/components/integrations/McpOAuthClientSetup.tsx
 msgid "Create a {0} OAuth web client with this redirect URI, then enter its client ID and secret."
-msgstr ""
+msgstr "이 리디렉션 URI로 {0} OAuth 웹 클라이언트를 만든 다음 클라이언트 ID와 시크릿을 입력하세요."
 
 #: apps/mobile/components/integrations/mcp-oauth-client-setup.tsx
 msgid "Create a {name} OAuth client with this redirect URI, then enter its client ID."
-msgstr ""
+msgstr "이 리디렉션 URI로 {name} OAuth 클라이언트를 만든 다음 클라이언트 ID를 입력하세요."
 
 #: apps/mobile/components/integrations/mcp-oauth-client-setup.tsx
 msgid "Create a {name} OAuth web client with this redirect URI, then enter its client ID and secret."
-msgstr ""
+msgstr "이 리디렉션 URI로 {name} OAuth 웹 클라이언트를 만든 다음 클라이언트 ID와 시크릿을 입력하세요."
 
 #: apps/mobile/app/mail/index.tsx
 #: apps/web/src/pages/space/Board.tsx
@@ -7834,19 +7834,19 @@ msgstr "메시지 입력란으로 이동"
 
 #: apps/web/src/pages/model-settings/models-in-use.tsx
 msgid "Follow bot"
-msgstr ""
+msgstr "봇 설정 따르기"
 
 #: apps/web/src/pages/model-settings/models-in-use.tsx
 msgid "Follow main model"
-msgstr ""
+msgstr "기본 모델 따르기"
 
 #: apps/web/src/pages/model-settings/models-in-use.tsx
 msgid "Follows bot"
-msgstr ""
+msgstr "봇 설정을 따름"
 
 #: apps/web/src/pages/model-settings/models-in-use.tsx
 msgid "Follows main model"
-msgstr ""
+msgstr "기본 모델을 따름"
 
 #: apps/mobile/app/sign-in.tsx
 #: apps/web/src/pages/auth/Auth.tsx
@@ -10544,7 +10544,7 @@ msgstr "아직 메시지가 없습니다"
 
 #: apps/web/src/pages/model-settings/models-in-use.tsx
 msgid "No model"
-msgstr ""
+msgstr "모델 없음"
 
 #: apps/web/src/pages/model-settings/ModelSettingsOverlay.tsx
 msgid "No model catalog is available."
@@ -12437,7 +12437,7 @@ msgstr "지역"
 #: apps/mobile/components/integrations/mcp-oauth-client-setup.tsx
 #: apps/web/src/components/integrations/McpOAuthClientSetup.tsx
 msgid "Register an OAuth client with this redirect URI, then enter its client ID."
-msgstr ""
+msgstr "이 리디렉션 URI로 OAuth 클라이언트를 등록한 다음 클라이언트 ID를 입력하세요."
 
 #: packages/i18n/src/user-error.ts
 msgid "Registration is closed"
@@ -13439,7 +13439,7 @@ msgstr "저장 시각"
 
 #: apps/web/src/pages/model-settings/models-in-use.tsx
 msgid "Saved model"
-msgstr ""
+msgstr "저장된 모델"
 
 #: apps/mobile/app/artifact.tsx
 #: apps/mobile/components/media/image-artifact-viewer.tsx
@@ -13758,7 +13758,7 @@ msgstr "자체 호스팅 가이드"
 #. js-lingui-explicit-id
 #: packages/i18n/src/model-provider.ts
 msgid "Self-hosting setup: install the CLI on the computer running Rakazo, run this command to sign in, then select Verify."
-msgstr ""
+msgstr "자체 호스팅 설정: Rakazo를 실행하는 컴퓨터에 CLI를 설치하고 이 명령을 실행해 로그인한 다음 확인을 선택하세요."
 
 #: apps/mobile/app/(settings)/feedback/index.tsx
 #: apps/mobile/app/mail/index.tsx
@@ -13941,7 +13941,7 @@ msgstr "설정"
 
 #: apps/web/src/pages/model-settings/models-in-use.tsx
 msgid "Set by this Space"
-msgstr ""
+msgstr "이 스페이스에서 설정함"
 
 #: apps/mobile/lib/collections/crm-sheets.tsx
 msgid "Set date"
@@ -15428,7 +15428,7 @@ msgstr "생각 깊이"
 #. placeholder {0}: thinkingLevelLabel(displayedThinking)
 #: apps/web/src/pages/model-settings/models-in-use.tsx
 msgid "Thinking: {0}"
-msgstr ""
+msgstr "생각 깊이: {0}"
 
 #: apps/mobile/components/models/model-role-settings.tsx
 msgid "Thinking: {level}"
@@ -16833,7 +16833,7 @@ msgstr "음성 요청 시간이 초과되었습니다."
 #: apps/mobile/components/cards/ComputerCard.tsx
 #: apps/web/src/components/computers/ComputerCard.tsx
 msgid "Waiting"
-msgstr ""
+msgstr "대기 중"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/meeting-status.ts
