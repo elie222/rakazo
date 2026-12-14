@@ -139,7 +139,7 @@ test("bot creation, editing, and deletion persist", async ({ page }, testInfo) =
   await expect(studio).toBeVisible();
   await expect(studio.getByTestId("avatar-studio-bot-tab")).toBeVisible();
   await studio.getByRole("button", { name: "Color #FFAF38" }).click();
-  await studio.getByRole("button", { name: "Done", exact: true }).click();
+  await studio.getByRole("button", { name: "Close", exact: true }).click();
   await expect(studio).toBeHidden();
   await expect(botList.getByRole("button", { name: /^Researcher/ })).toBeVisible();
   await expect(page.getByPlaceholder("Message Researcher")).toBeVisible();
@@ -156,7 +156,7 @@ test("bot creation, editing, and deletion persist", async ({ page }, testInfo) =
   await settings.getByTestId("avatar-studio-trigger").click();
   await expect(studio).toBeVisible();
   await expect(studio.getByRole("button", { name: "Color #FFAF38" })).toHaveClass(/ring-2/);
-  await studio.getByRole("button", { name: "Done", exact: true }).click();
+  await studio.getByRole("button", { name: "Close", exact: true }).click();
   const modelRow = settings.getByRole("button", { name: /^Model/ });
   const openWork = settings.getByTestId("bot-scratchpad");
   const notifications = settings.getByRole("switch", { name: "Notifications", exact: true });
@@ -337,6 +337,7 @@ test("the sidebar displays a saved photo from its avatar file", async ({ page },
   const portrait = page.locator("aside").first().locator('img[src^="/api/v1/bot-avatars/"]');
   await expect(portrait).toBeVisible();
   await expect(portrait).toHaveJSProperty("naturalWidth", 256);
+  await studio.getByRole("button", { name: "Close", exact: true }).click();
   await captureScreenshot(page, testInfo, "sidebar-avatar-file");
 
   const avatarFile = "**/api/v1/bot-avatars/**";

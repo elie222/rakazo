@@ -1,7 +1,7 @@
 import { t } from "@lingui/core/macro";
 import { Trans } from "@lingui/react/macro";
 import type { BotAvatarSet } from "@rakazo/contracts";
-import { resolveBotAvatarSet } from "@rakazo/contracts";
+import { isBotAvatarFileUrl, isBotAvatarValue, resolveBotAvatarSet } from "@rakazo/contracts";
 import {
   botLookState,
   botLookWithColor,
@@ -25,9 +25,27 @@ import {
   TabsTrigger,
 } from "@rakazo/ui-web";
 import { Button } from "@rakazo/ui-web/components/ui/button";
-import { Check, Pencil, Sparkles, Upload, X } from "lucide-react";
+import { Pencil, RotateCcw, Sparkles, Upload, X } from "lucide-react";
 import type { ClipboardEvent, DragEvent } from "react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+
+async function fetchAvatarDataUrl(url: string, signal: AbortSignal): Promise<string | null> {
+  try {
+    const response = await fetch(url, { credentials: "same-origin", signal });
+    if (!response.ok) return null;
+    const blob = await response.blob();
+    const dataUrl = await new Promise<string | null>((resolve) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(typeof reader.result === "string" ? reader.result : null);
+      reader.onerror = () => resolve(null);
+      reader.readAsDataURL(blob);
+    });
+    return dataUrl && isBotAvatarValue(dataUrl) ? dataUrl : null;
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "AbortError") return null;
+    return null;
+  }
+}
 
 /**
  * The shape grid and color row for a bot's look. With `organicIdentities`, the grid also offers
@@ -178,11 +196,75 @@ export function AvatarStudioPopover({
   const [open, setOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<"bot" | "upload">("bot");
   const [dragOver, setDragOver] = useState(false);
+  const [initialLook, setInitialLook] = useState<{
+    identity: string | undefined;
+    value: string;
+    persistValue: string | null;
+    avatarSet: BotAvatarSet;
+  } | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const pendingAvatarUrl =
+    open &&
+    initialLook !== null &&
+    initialLook.identity === identity &&
+    initialLook.persistValue === null &&
+    isBotAvatarFileUrl(initialLook.value)
+      ? initialLook.value
+      : null;
+
+  useEffect(() => {
+    if (!pendingAvatarUrl) return;
+    const controller = new AbortController();
+    void fetchAvatarDataUrl(pendingAvatarUrl, controller.signal).then((dataUrl) => {
+      if (controller.signal.aborted || !dataUrl) return;
+      setInitialLook((current) =>
+        current && current.value === pendingAvatarUrl && current.identity === identity
+          ? { ...current, persistValue: dataUrl }
+          : current,
+      );
+    });
+    return () => controller.abort();
+  }, [pendingAvatarUrl, identity]);
+
+  const isOriginalValue =
+    initialLook !== null &&
+    (value === initialLook.value ||
+      (initialLook.persistValue !== null && value === initialLook.persistValue));
+  const hasChanges =
+    initialLook !== null &&
+    initialLook.identity === identity &&
+    initialLook.persistValue !== null &&
+    (!isOriginalValue || avatarSet !== initialLook.avatarSet);
+  const isDefaultAvatar = defaultBotAvatarValue(value) === value;
+
+  function handleOpenChange(nextOpen: boolean) {
+    setInitialLook(
+      nextOpen
+        ? {
+            identity,
+            value,
+            persistValue: isBotAvatarValue(value) ? value : null,
+            avatarSet,
+          }
+        : null,
+    );
+    setOpen(nextOpen);
+  }
 
   function restoreDefaultAvatar() {
     const next = defaultBotAvatarValue(value);
     if (next !== value) onChange(next);
+  }
+
+  function undoChanges() {
+    if (!initialLook || initialLook.identity !== identity || initialLook.persistValue === null) {
+      return;
+    }
+    const nextSet = initialLook.avatarSet !== avatarSet ? initialLook.avatarSet : undefined;
+    if (!isOriginalValue || nextSet !== undefined) {
+      onChange(initialLook.persistValue, nextSet);
+    }
   }
 
   function processImageFile(file: File) {
@@ -210,11 +292,11 @@ export function AvatarStudioPopover({
         ctx.drawImage(img, sx, sy, minDim, minDim, 0, 0, targetSize, targetSize);
 
         onChange(canvas.toDataURL("image/webp", 0.9));
-        setOpen(false);
       };
       img.src = src;
     };
     reader.readAsDataURL(file);
+    if (fileInputRef.current) fileInputRef.current.value = "";
   }
 
   function handleDrop(event: DragEvent<HTMLButtonElement>) {
@@ -243,7 +325,7 @@ export function AvatarStudioPopover({
       <button
         type="button"
         disabled={disabled}
-        onClick={() => setOpen(true)}
+        onClick={() => handleOpenChange(true)}
         className="group relative cursor-pointer rounded-2xl outline-none transition-transform hover:scale-[1.03] focus-visible:ring-2 focus-visible:ring-ring"
         aria-label={t`Customize bot avatar`}
         data-testid="avatar-studio-trigger"
@@ -260,7 +342,7 @@ export function AvatarStudioPopover({
         </div>
       </button>
 
-      <Dialog open={open} onOpenChange={setOpen}>
+      <Dialog open={open} onOpenChange={handleOpenChange}>
         <DialogContent
           showCloseButton={false}
           className="w-[360px] max-w-full gap-4 rounded-3xl p-5 sm:max-w-[360px]"
@@ -271,15 +353,17 @@ export function AvatarStudioPopover({
               <Trans>Avatar Studio</Trans>
             </DialogTitle>
             <DialogDescription className="sr-only">
-              <Trans>Choose a bot shape, color, or upload an image</Trans>
+              <Trans>
+                Choose a bot shape, color, or upload an image. Changes apply immediately.
+              </Trans>
             </DialogDescription>
             <Button
               variant="ghost"
               size="icon-sm"
               type="button"
-              onClick={() => setOpen(false)}
+              onClick={() => handleOpenChange(false)}
               className="rounded-full text-muted-foreground"
-              aria-label={t`Close`}
+              aria-label={t`Close Avatar Studio`}
             >
               <X size={16} />
             </Button>
@@ -314,10 +398,11 @@ export function AvatarStudioPopover({
                 variant="ghost"
                 size="sm"
                 type="button"
+                disabled={isDefaultAvatar}
                 onClick={restoreDefaultAvatar}
                 className="text-label text-muted-foreground"
               >
-                <Trans>Reset</Trans>
+                <Trans>Use default</Trans>
               </Button>
             </div>
 
@@ -371,14 +456,26 @@ export function AvatarStudioPopover({
             </TabsContent>
           </Tabs>
 
-          <DialogFooter className="border-border sm:justify-end">
+          <DialogFooter className="-mx-5 -mb-5 flex-row flex-wrap items-center justify-end rounded-b-3xl border-border px-5 py-3">
+            {hasChanges ? (
+              <Button
+                variant="ghost"
+                size="sm"
+                type="button"
+                onClick={undoChanges}
+                className="mr-auto text-muted-foreground"
+              >
+                <RotateCcw size={14} />
+                <Trans>Undo</Trans>
+              </Button>
+            ) : null}
             {onGenerate ? (
               <Button
                 variant="ghost"
                 size="sm"
                 type="button"
                 onClick={() => {
-                  setOpen(false);
+                  handleOpenChange(false);
                   onGenerate();
                 }}
               >
@@ -386,9 +483,13 @@ export function AvatarStudioPopover({
                 <Trans>Generate</Trans>
               </Button>
             ) : null}
-            <Button variant="secondary" size="sm" type="button" onClick={() => setOpen(false)}>
-              <Check size={14} />
-              <Trans>Done</Trans>
+            <Button
+              variant="secondary"
+              size="sm"
+              type="button"
+              onClick={() => handleOpenChange(false)}
+            >
+              <Trans>Close</Trans>
             </Button>
           </DialogFooter>
         </DialogContent>
