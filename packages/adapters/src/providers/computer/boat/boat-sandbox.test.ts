@@ -2961,15 +2961,19 @@ describe("BoatSandboxProvider", () => {
   it.each(["transport", "http"])(
     "fails downloads without exposing signed URLs or response bodies (%s)",
     async (failure) => {
+      const sink = createTestSink();
+      installLogger(createLogger({ service: "test", level: "debug", sinks: [sink] }));
       const { api, provider, computer } = await boat();
       api.files(computer.id).set("/home/user/rakazo-home/large.bin", {
         content: Buffer.alloc(BOAT_ARTIFACT_MAX_BYTES + 1),
         executable: false,
       });
       const secret = "fake-private-download-token";
-      vi.spyOn(globalThis, "fetch").mockImplementation(async () => {
+      const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async () => {
         if (failure === "transport")
-          throw new Error(`https://downloads.on.boat.dev/?token=${secret}`);
+          throw Object.assign(new Error(`https://downloads.on.boat.dev/?token=${secret}`), {
+            code: "ECONNRESET",
+          });
         return new Response(secret, { status: 503 });
       });
 
@@ -2984,6 +2988,104 @@ describe("BoatSandboxProvider", () => {
       );
       expect((error as Error).cause).toBeUndefined();
       expect((error as Error).stack).not.toContain(secret);
+      expect(fetchSpy).toHaveBeenCalledTimes(3);
+      expect(JSON.stringify(sink.events)).not.toContain(secret);
+      expect(JSON.stringify(sink.events)).not.toContain("fake-download-");
+      expect(sink.events.filter((e) => e.message === "sandbox.download_retry")).toHaveLength(2);
+      expect(sink.events.find((e) => e.message === "sandbox.download_failed")).toMatchObject({
+        provider: "boat",
+        "sandbox.id": computer.id,
+        attempts: 3,
+        host: "downloads.on.boat.dev",
+        reason: failure,
+        ...(failure === "http" ? { status: 503 } : { code: "ECONNRESET" }),
+      });
+    },
+  );
+
+  it("retries transient signed download failures with a fresh URL and respects Retry-After", async () => {
+    const sink = createTestSink();
+    installLogger(createLogger({ service: "test", level: "debug", sinks: [sink] }));
+    const mintSpy = vi.spyOn(FakeBoatApi.prototype, "createDownloadUrl");
+    const { api, provider, computer } = await boat();
+    const content = Buffer.alloc(BOAT_ARTIFACT_MAX_BYTES + 1, 7);
+    api.files(computer.id).set("/home/user/rakazo-home/large.bin", {
+      content,
+      executable: false,
+    });
+    const seenUrls: string[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => {
+      seenUrls.push(String(url));
+      if (seenUrls.length === 1) {
+        throw Object.assign(new TypeError("fetch failed"), {
+          cause: Object.assign(new Error("socket closed"), { code: "UND_ERR_SOCKET" }),
+        });
+      }
+      if (seenUrls.length === 2) {
+        return new Response("slow down", { status: 429, headers: { "retry-after": "2" } });
+      }
+      return serveFakeBoatDownload(String(url)) ?? new Response(null, { status: 404 });
+    });
+
+    const result = await provider.readFile(computer, "large.bin", context);
+    expect(result.byteLength).toBe(content.byteLength);
+    expect(mintSpy).toHaveBeenCalledTimes(3);
+    expect(new Set(seenUrls).size).toBe(3);
+    const retries = sink.events.filter((e) => e.message === "sandbox.download_retry");
+    expect(retries).toHaveLength(2);
+    expect(retries[0]).toMatchObject({
+      attempt: 1,
+      reason: "transport",
+      code: "UND_ERR_SOCKET",
+      host: "downloads.on.boat.dev",
+      delayMs: 250,
+    });
+    expect(retries[1]).toMatchObject({
+      attempt: 2,
+      reason: "http",
+      status: 429,
+      host: "downloads.on.boat.dev",
+      delayMs: 2_000,
+    });
+    expect(sink.events.filter((e) => e.message === "sandbox.download_failed")).toEqual([]);
+  });
+
+  it.each([
+    { label: "404", status: 404, headers: undefined, unresponsive: false },
+    {
+      label: "long Retry-After",
+      status: 429,
+      headers: { "retry-after": "60" },
+      unresponsive: true,
+    },
+  ])(
+    "does not retry non-retryable download responses ($label)",
+    async ({ status, headers, unresponsive }) => {
+      const sink = createTestSink();
+      installLogger(createLogger({ service: "test", level: "debug", sinks: [sink] }));
+      const { api, provider, computer } = await boat();
+      api.files(computer.id).set("/home/user/rakazo-home/large.bin", {
+        content: Buffer.alloc(BOAT_ARTIFACT_MAX_BYTES + 1),
+        executable: false,
+      });
+      const fetchSpy = vi
+        .spyOn(globalThis, "fetch")
+        .mockResolvedValue(new Response("secret-body", { status, headers }));
+
+      const error = await provider
+        .readFile(computer, "large.bin", context)
+        .catch((failure: unknown) => failure);
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+      expect(error instanceof SandboxUnresponsiveError).toBe(unresponsive);
+      expect((error as Error).message).toBe(`Boat file download failed (HTTP ${status})`);
+      expect(JSON.stringify(sink.events)).not.toContain("secret-body");
+      expect(sink.events.filter((e) => e.message === "sandbox.download_retry")).toEqual([]);
+      expect(sink.events.find((e) => e.message === "sandbox.download_failed")).toMatchObject({
+        attempts: 1,
+        host: "downloads.on.boat.dev",
+        reason: "http",
+        status,
+      });
     },
   );
 
