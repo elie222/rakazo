@@ -2,7 +2,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ThinkingLevel } from "@rakazo/contracts";
-import { ConnectionSetupError, ThinkingLevelSchema } from "@rakazo/contracts";
+import { ConnectionSetupError, parseThinkingLevels } from "@rakazo/contracts";
 import { abortableDelay, deadlineSignal } from "@rakazo/core";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { cliEnv } from "../../cli-models/cli-process.js";
@@ -143,7 +143,7 @@ export async function probeAcpAgent(
     }
     try {
       const probed = extractModels(opened, descriptor);
-      await probeThinkingLevels(agent, sessionId, opened, probed.models, step);
+      await probeThinkingLevels(agent, sessionId, opened, probed.models, step, signal);
       return probed;
     } finally {
       if (endSession) {
@@ -188,15 +188,7 @@ export function flattenAcpOptionValues(options: unknown): string[] {
 export function extractAcpThinkingLevels(configOptions: unknown): ThinkingLevel[] {
   const choice = findAcpConfigOption(configOptions, "thought_level");
   if (!choice) return [];
-  const levels: ThinkingLevel[] = [];
-  const seen = new Set<ThinkingLevel>();
-  for (const raw of flattenAcpOptionValues(choice.options)) {
-    const parsed = ThinkingLevelSchema.safeParse(raw.trim());
-    if (!parsed.success || seen.has(parsed.data)) continue;
-    seen.add(parsed.data);
-    levels.push(parsed.data);
-  }
-  return levels;
+  return parseThinkingLevels(flattenAcpOptionValues(choice.options));
 }
 
 async function probeThinkingLevels(
@@ -205,40 +197,46 @@ async function probeThinkingLevels(
   opened: Update,
   models: ProbedCliModel[],
   step: <T>(work: Promise<T>) => Promise<T>,
+  signal: AbortSignal,
 ): Promise<void> {
   const modelChoice = findAcpConfigOption(opened.configOptions, "model");
   const currentValue =
     typeof modelChoice?.currentValue === "string" && modelChoice.currentValue.trim()
       ? modelChoice.currentValue.trim()
       : undefined;
+  const probedLevels = new Map<string, ThinkingLevel[]>();
   const initialLevels = extractAcpThinkingLevels(opened.configOptions);
-  if (currentValue && initialLevels.length > 0) {
-    const current = models.find((model) => model.id === currentValue);
-    if (current) current.thinkingLevels = initialLevels;
-  }
+  if (currentValue) probedLevels.set(currentValue, initialLevels);
   const configId = typeof modelChoice?.id === "string" ? modelChoice.id : undefined;
-  if (!configId || models.length <= 1) return;
-  let probed = 0;
-  for (const model of models) {
-    if (model.id === currentValue) continue;
-    if (probed >= MAX_THINKING_LEVEL_PROBES) break;
-    probed += 1;
-    let updated: Update;
-    try {
-      updated = await step(
-        agent.request<Update>("session/set_config_option", {
-          sessionId,
-          configId,
-          value: model.id,
-        }),
-      );
-    } catch {
-      // Stop probing extra models if switching fails; the model list itself is already valid.
-      break;
+  if (configId && models.length > 1) {
+    let probed = 0;
+    for (const model of models) {
+      if (model.id === currentValue) continue;
+      if (probed >= MAX_THINKING_LEVEL_PROBES) break;
+      probed += 1;
+      let updated: Update;
+      try {
+        updated = await step(
+          agent.request<Update>("session/set_config_option", {
+            sessionId,
+            configId,
+            value: model.id,
+          }),
+        );
+      } catch (error) {
+        if (signal.aborted) throw error;
+        // Stop probing extra models if switching fails; the model list itself is already valid.
+        break;
+      }
+      if (!Array.isArray(updated?.configOptions)) break;
+      probedLevels.set(model.id, extractAcpThinkingLevels(updated.configOptions));
     }
-    if (!Array.isArray(updated?.configOptions)) break;
-    const levels = extractAcpThinkingLevels(updated.configOptions);
-    if (levels.length > 0) model.thinkingLevels = levels;
+  }
+  // Only attach thinkingLevels when at least one model on this CLI advertises thought_level.
+  if (![...probedLevels.values()].some((levels) => levels.length > 0)) return;
+  for (const model of models) {
+    const levels = probedLevels.get(model.id);
+    if (levels !== undefined) model.thinkingLevels = levels;
   }
 }
 

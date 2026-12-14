@@ -193,15 +193,32 @@ export function modelSettingsDefaults(
  * for the whole connection before models had their own. Image input and thinking fall back to
  * what the model does by default; limits stay empty so a form saves only the ones someone set.
  */
+function ownModelThinkingLevels(
+  credential: Pick<ModelCredential, "modelThinkingLevels"> | undefined,
+  modelId: string | null | undefined,
+): ThinkingLevel[] | undefined {
+  if (!credential?.modelThinkingLevels || !modelId) return undefined;
+  if (!Object.hasOwn(credential.modelThinkingLevels, modelId)) return undefined;
+  return credential.modelThinkingLevels[modelId];
+}
+
 export function credentialModelSettings(
   credential: SettingsCredential,
   modelId: string,
 ): ModelSettings {
   const saved = savedModelSettings(credential, modelId);
   const runs = credential.modelDefaults?.[modelId];
+  const probedReasoning =
+    runs?.reasoning === undefined && (ownModelThinkingLevels(credential, modelId)?.length ?? 0) > 0
+      ? true
+      : undefined;
   return {
     ...(runs?.images !== undefined ? { images: runs.images } : {}),
-    ...(runs?.reasoning !== undefined ? { reasoning: runs.reasoning } : {}),
+    ...(runs?.reasoning !== undefined
+      ? { reasoning: runs.reasoning }
+      : probedReasoning !== undefined
+        ? { reasoning: probedReasoning }
+        : {}),
     ...saved,
   };
 }
@@ -235,8 +252,9 @@ export function modelThinkingLevels(
       credentialModelSettings(credential, modelId).reasoning ?? entry.defaultCapabilities.reasoning;
     return reasoning ? (entry.defaultCapabilities.thinkingLevels ?? []) : ["off"];
   }
-  if (credential && modelId && credential.modelThinkingLevels?.[modelId]?.length) {
-    return [...credential.modelThinkingLevels[modelId]];
+  const probedLevels = ownModelThinkingLevels(credential, modelId);
+  if (probedLevels?.length) {
+    return [...probedLevels];
   }
   if (credential?.provider !== OPENAI_COMPATIBLE_PROVIDER_ID || !modelId)
     return entry?.thinkingLevels ?? [];
@@ -254,11 +272,12 @@ export function modelSettingsThinkingLevels(
   entry: Pick<ModelCatalogEntry, "defaultCapabilities" | "thinkingLevels"> | undefined,
   modelId?: string,
 ): ThinkingLevel[] {
+  const probed = ownModelThinkingLevels(credential, modelId);
   const levels =
     (entry?.defaultCapabilities
       ? entry.defaultCapabilities.thinkingLevels
       : entry?.thinkingLevels) ??
-    (modelId ? credential.modelThinkingLevels?.[modelId] : undefined) ??
+    (probed?.length ? probed : undefined) ??
     compatibleThinkingLevels(credential.apiProtocol);
   return ["off", ...levels.filter((level) => level !== "off")];
 }

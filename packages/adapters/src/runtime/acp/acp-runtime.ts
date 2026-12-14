@@ -528,6 +528,7 @@ async function runAcpTurn(
       activeSessionId,
       configOptions,
       request.model.thinkingLevel,
+      request.model.reasoning,
       step,
     );
 
@@ -821,7 +822,8 @@ async function selectModel(
       value: modelId,
     }),
   );
-  return Array.isArray(updated?.configOptions) ? updated.configOptions : opened?.configOptions;
+  // Only trust configOptions returned for the newly selected model; never reuse the prior model's.
+  return Array.isArray(updated?.configOptions) ? updated.configOptions : undefined;
 }
 
 /** Sets the session's thinking effort when the CLI exposes a `thought_level` config option. */
@@ -830,13 +832,14 @@ async function selectThinkingLevel(
   sessionId: string,
   configOptions: unknown,
   thinkingLevel: AgentRunRequest["model"]["thinkingLevel"],
+  reasoning: AgentRunRequest["model"]["reasoning"],
   step: <T>(work: Promise<T>) => Promise<T>,
 ): Promise<void> {
   const choice = findAcpConfigOption(configOptions, "thought_level");
   if (!choice || typeof choice.id !== "string") return;
   const values = extractAcpThinkingLevels(configOptions);
   if (values.length === 0) return;
-  const requested = thinkingLevel ?? DEFAULT_THINKING_LEVEL;
+  const requested = thinkingLevel ?? (reasoning === false ? "off" : DEFAULT_THINKING_LEVEL);
   const target = values.includes(requested)
     ? requested
     : clampCatalogThinkingLevel(requested, values);

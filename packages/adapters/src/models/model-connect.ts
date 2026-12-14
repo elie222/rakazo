@@ -221,8 +221,7 @@ export function buildModelConnectPlaintext(
       options?.cliModelThinkingLevels !== undefined
         ? Object.fromEntries(
             Object.entries(options.cliModelThinkingLevels).filter(
-              ([id, levels]) =>
-                (!enabledModelIds || enabledModelIds.includes(id)) && levels.length > 0,
+              ([id]) => !enabledModelIds || enabledModelIds.includes(id),
             ),
           )
         : cliPrevious?.modelThinkingLevels;

@@ -1050,7 +1050,7 @@ describe("probeAcpAgent", () => {
           thinkingLevels: ["low", "medium", "high", "xhigh"],
         },
         { id: "fake/large", label: "Large", thinkingLevels: ["low", "medium", "high"] },
-        { id: "fake/plain", label: "Plain" },
+        { id: "fake/plain", label: "Plain", thinkingLevels: [] },
       ],
       defaultModelId: "fake/default",
     });

@@ -1064,17 +1064,18 @@ export async function prepareAllowedThinkingLevels(
 
 /**
  * Thinking levels probed for `modelId` on a personal CLI connection: the model's own levels when
- * probed, `"off"` when the CLI reported levels for other models but not this one, and undefined
- * when the connection was saved without probed levels.
+ * probed, `"off"` when the model was probed and offered none, and undefined when the model was
+ * not probed (or the connection predates probing).
  */
 export function cliThinkingLevels(
   secret: StoredModelSecret | undefined,
   modelId: string,
 ): ThinkingLevel[] | undefined {
-  if (secret?.kind !== "cli") return undefined;
-  const levels = secret.modelThinkingLevels?.[modelId.trim()];
-  if (levels?.length) return [...levels];
-  return secret.modelThinkingLevels !== undefined ? ["off"] : undefined;
+  if (secret?.kind !== "cli" || !secret.modelThinkingLevels) return undefined;
+  const key = modelId.trim();
+  if (!Object.hasOwn(secret.modelThinkingLevels, key)) return undefined;
+  const levels = secret.modelThinkingLevels[key] ?? [];
+  return levels.length > 0 ? [...levels] : ["off"];
 }
 
 /**

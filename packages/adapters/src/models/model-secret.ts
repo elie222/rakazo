@@ -13,6 +13,7 @@ import {
   ModelContextLimitsSchema,
   ModelSettingsSchema,
   parseModelHeaders,
+  parseThinkingLevels,
   ThinkingLevelSchema,
 } from "@rakazo/contracts";
 import type { ListedModelDetails } from "./endpoints/listed-model-details.js";
@@ -158,15 +159,7 @@ function parsedModelThinkingLevels(value: unknown): Record<string, ThinkingLevel
   for (const [rawId, rawLevels] of Object.entries(value as Record<string, unknown>)) {
     const id = rawId.trim();
     if (!id || !Array.isArray(rawLevels)) continue;
-    const levels: ThinkingLevel[] = [];
-    const seen = new Set<ThinkingLevel>();
-    for (const raw of rawLevels) {
-      const parsed = ThinkingLevelSchema.safeParse(raw);
-      if (!parsed.success || seen.has(parsed.data)) continue;
-      seen.add(parsed.data);
-      levels.push(parsed.data);
-    }
-    if (levels.length > 0) result[id] = levels;
+    result[id] = parseThinkingLevels(rawLevels);
   }
   return Object.keys(result).length > 0 ? result : undefined;
 }
