@@ -396,7 +396,7 @@ class OtaBaseStepTests(OtaBaseTestCase):
             ({"packages/logging/src/monitoring.ts": "export const m = 1;\n"}, "publish=true", eligible),
             ({"packages/i18n/locales/de/messages.po": 'msgid "Save"\n'}, "publish=true", eligible),
             ({"packages/i18n/src/cron.ts": "export const c = 1;\n"}, "publish=true", eligible),
-            ({"packages/i18n/package.json": "{}\n"}, "publish=false", "packages/i18n/package.json"),
+            ({"packages/i18n/package.json": '{"exports":{"./x":"./src/x.ts"}}\n'}, "publish=true", eligible),
             ({icon: "{}\n"}, "publish=false", icon),
             ({tokens: "export const a = 3;\n", SWIFT_FILE: "import UIKit\n"}, "publish=false", SWIFT_FILE),
             ({"packages/db/src/database/client.ts": "export const db = 1;\n"}, "publish=false", "No mobile OTA needed"),
