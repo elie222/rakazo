@@ -117,10 +117,16 @@ export function createMailHandler(run: RunMailScript): MacAppHandler {
       }
 
       const { to, cc, subject, text } = operation.input;
+      const recipients = [
+        t("To: {addresses}", { addresses: to.join(", ") }),
+        cc?.length && t("Cc: {addresses}", { addresses: cc.join(", ") }),
+      ]
+        .filter(Boolean)
+        .join("\n");
       if (
         !(await confirm({
           title: t("Create email draft?"),
-          detail: [[...to, ...(cc ?? [])].join(", "), subject, text].filter(Boolean).join("\n\n"),
+          detail: [recipients, subject, text].filter(Boolean).join("\n\n"),
           action: t("Create"),
         }))
       )

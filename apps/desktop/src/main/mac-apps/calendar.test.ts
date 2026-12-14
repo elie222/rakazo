@@ -74,6 +74,24 @@ describe("calendarHandler", () => {
     );
   });
 
+  it("distinguishes both hours when the clock moves back during an event", async () => {
+    const ctx = context({}, false);
+    const operation = create();
+    if (operation.action !== "create_calendar_event") throw new Error("expected event");
+    operation.input.event.timing = {
+      allDay: false,
+      start: "2026-11-01T05:50:00Z",
+      end: "2026-11-01T06:10:00Z",
+      timeZone: "America/Toronto",
+    };
+    await run(operation, ctx);
+    expect(ctx.confirm).toHaveBeenCalledWith(
+      expect.objectContaining({
+        detail: expect.stringMatching(/(EDT|GMT-4).*(EST|GMT-5)/),
+      }),
+    );
+  });
+
   it("saves nothing when the person cancels", async () => {
     const ctx = context({}, false);
     expect(await run(create(), ctx)).toEqual({ status: "cancelled" });

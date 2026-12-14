@@ -101,13 +101,23 @@ export const remindersHandler: MacAppHandler = {
     const { reminderId } = operation.input;
     const found = await helper("reminder", { target, id: reminderId });
     if (!found.ok) return helperFailure(found);
-    const reminder = ReminderInfo.safeParse(found.data);
-    if (!reminder.success || reminder.data.id !== reminderId || !reminder.data.title.trim())
+    // Only list previews are clipped. EventKit checks the full approved title before saving.
+    const reminder = found.data;
+    if (
+      !reminder ||
+      typeof reminder !== "object" ||
+      !("id" in reminder) ||
+      reminder.id !== reminderId ||
+      !("title" in reminder) ||
+      typeof reminder.title !== "string" ||
+      !reminder.title.trim()
+    )
       return UNAVAILABLE;
+    const { title } = reminder;
     if (
       !(await confirm({
         title: t("Complete reminder?"),
-        detail: `${reminder.data.title}\n${accountLabel(info)}`,
+        detail: `${title}\n${accountLabel(info)}`,
         action: t("Complete"),
       }))
     )
@@ -117,7 +127,7 @@ export const remindersHandler: MacAppHandler = {
         const done = await helper("complete-reminder", {
           target,
           id: reminderId,
-          title: reminder.data.title,
+          title,
         });
         if (!done.ok) return helperFailure(done, true);
         return done.data === reminderId

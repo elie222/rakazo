@@ -13,29 +13,17 @@ const sameCalendar = (info: CalendarInfo, ref: CalendarRef) =>
 
 function eventPreview(event: Draft, calendar: CalendarInfo) {
   const { timing, recurrence } = event;
-  const locale = desktopLocale();
-  const format = (options: Intl.DateTimeFormatOptions, date: Date) =>
-    new Intl.DateTimeFormat(locale, options).format(date);
-  const dateOptions: Intl.DateTimeFormatOptions = {
+  const format = new Intl.DateTimeFormat(desktopLocale(), {
     dateStyle: "medium",
-    ...(timing.allDay ? {} : { timeStyle: "short" }),
+    ...(timing.allDay ? {} : { timeStyle: "long" }),
     timeZone: timing.allDay ? "UTC" : timing.timeZone,
-  };
+  });
   const start = new Date(timing.start);
   // All-day end is exclusive in storage and inclusive in the confirmation.
   const end = timing.allDay ? new Date(Date.parse(timing.end) - 86_400_000) : new Date(timing.end);
-  let startLabel = format(dateOptions, start);
-  let endLabel = format(dateOptions, end);
-  if (!timing.allDay && startLabel === endLabel && start.getTime() !== end.getTime()) {
-    // A clock rollback can put different instants in the same displayed minute.
-    const withOffset: Intl.DateTimeFormatOptions = {
-      dateStyle: "medium",
-      timeStyle: "long",
-      timeZone: timing.timeZone,
-    };
-    startLabel = format(withOffset, start);
-    endLabel = format(withOffset, end);
-  }
+  // Include the zone at both ends so a clock rollback cannot reverse the visible range.
+  const startLabel = format.format(start);
+  const endLabel = format.format(end);
   const range = startLabel === endLabel ? startLabel : `${startLabel} – ${endLabel}`;
   const repeat =
     recurrence &&

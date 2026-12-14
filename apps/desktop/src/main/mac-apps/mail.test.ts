@@ -107,6 +107,24 @@ describe("mail handler", () => {
     },
   );
 
+  it("fills the search limit from readable messages when the newest lacks an ID", () => {
+    const copies = ["", message.messageId].map((id, index) => ({
+      messageId: () => id,
+      dateReceived: () => new Date(Date.parse(message.receivedAt) - index * 1000),
+      mailbox: () => ({ account: () => ({ name: () => message.account }) }),
+      sender: () => message.from,
+      subject: () => message.subject,
+    }));
+    const answer = vm.runInNewContext(`${MAIL_SCRIPT}\nanswer`, {
+      ObjC: { import: () => {} },
+      Application: () => ({ inbox: { messages: { whose: () => () => copies } } }),
+    });
+    expect(answer("search_mac_mail", { query: "Plan", limit: 1 })).toMatchObject({
+      messages: [{ messageId: message.messageId }],
+      truncated: true,
+    });
+  });
+
   it("does not switch to another copy of the same message after confirmation", async () => {
     const content = vi.fn(() => "Private");
     function copy(localId: number, accountId: string) {
@@ -159,7 +177,9 @@ describe("mail handler", () => {
     };
     expect(await handler.prepare(draft, context)).toEqual({ status: "cancelled" });
     expect(context.confirm).toHaveBeenCalledWith(
-      expect.objectContaining({ detail: `one@example.test, two@example.test\n\nPlan\n\n${body}` }),
+      expect.objectContaining({
+        detail: `To: one@example.test\nCc: two@example.test\n\nPlan\n\n${body}`,
+      }),
     );
     expect(run).not.toHaveBeenCalledWith(expect.objectContaining({ action: "draft_mac_mail" }));
   });

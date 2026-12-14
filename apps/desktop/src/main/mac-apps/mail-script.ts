@@ -28,7 +28,7 @@ function answer(command, input) {
   const mailbox = () => (box === "sent" ? Mail.sentMailbox : Mail.inbox);
   ${SCRIPT_TEXT}
   const row = (messageId, account, from, subject, date) =>
-    messageId && messageId.length <= 998 && date
+    typeof messageId === "string" && messageId.trim() && messageId.length <= 998 && date
       ? {
           messageId,
           mailbox: box,
@@ -52,14 +52,15 @@ function answer(command, input) {
     if (approved.length !== 1) throw new Error("missing");
     return approved[0];
   };
-  const summary = (message) => {
-    const found = row(
-      message.messageId(),
-      message.mailbox().account().name(),
-      message.sender(),
-      message.subject(),
-      message.dateReceived(),
-    );
+  const summary = (message) => row(
+    message.messageId(),
+    message.mailbox().account().name(),
+    message.sender(),
+    message.subject(),
+    message.dateReceived(),
+  );
+  const requiredSummary = (message) => {
+    const found = summary(message);
     if (!found) throw new Error("missing");
     return found;
   };
@@ -69,7 +70,7 @@ function answer(command, input) {
       return true;
     case "summary": {
       const message = find();
-      return { ...summary(message), localId: message.id(), accountId: message.mailbox().account().id() };
+      return { ...requiredSummary(message), localId: message.id(), accountId: message.mailbox().account().id() };
     }
     case "search_mac_mail": {
       const query = input.query;
@@ -81,8 +82,13 @@ function answer(command, input) {
         .map((message) => ({ message, date: message.dateReceived() }))
         .filter(({ date }) => date)
         .sort((a, b) => b.date - a.date);
-      const rows = newest.slice(0, input.limit).map(({ message }) => summary(message));
-      return { messages: rows, truncated: newest.length > input.limit };
+      const rows = [];
+      for (const { message } of newest) {
+        if (rows.length === input.limit) break;
+        const item = summary(message);
+        if (item) rows.push(item);
+      }
+      return { messages: rows, truncated: newest.length > rows.length };
     }
     case "read_mac_mail": {
       const message = find();
@@ -90,7 +96,7 @@ function answer(command, input) {
       const to = message.toRecipients.address().map(short);
       const cc = message.ccRecipients.address().map(short);
       return {
-        ...summary(message),
+        ...requiredSummary(message),
         to: to.slice(0, 100),
         cc: cc.slice(0, 100),
         text: clip(text, input.max),

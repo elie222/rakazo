@@ -53,6 +53,23 @@ describe("remindersHandler", () => {
     );
   });
 
+  it("confirms and completes the full title even when the list preview was clipped", async () => {
+    const title = `${"Long ".repeat(110)}end`;
+    const ctx = context({
+      reminder: { ok: true, data: { id: "milk", title } },
+      "complete-reminder": { ok: true, data: "milk" },
+    });
+    expect(await run(complete(), ctx)).toMatchObject({ status: "ok" });
+    expect(ctx.confirm).toHaveBeenCalledWith(
+      expect.objectContaining({ detail: expect.stringContaining(title) }),
+    );
+    expect(ctx.helper).toHaveBeenLastCalledWith("complete-reminder", {
+      target: errands,
+      id: "milk",
+      title,
+    });
+  });
+
   it("binds completion to the title seen before an edit", async () => {
     const ctx = context();
     const prepared = await remindersHandler.prepare(complete(), ctx);

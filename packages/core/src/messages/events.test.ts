@@ -1107,6 +1107,17 @@ describe("redactSecrets", () => {
 });
 
 describe("createStreamingRedactor", () => {
+  it.each(["45° 7′ 22.8″N", "45%C2%B007%2722.8%22N", "4.5123e1"])(
+    "keeps transformed coordinates private across chunks: %s",
+    (angle) => {
+      const redactor = createStreamingRedactor(["45.123"]);
+      const text = `Near ${angle} today`;
+      const live = Array.from(text, (chunk) => redactor.push(chunk)).join("");
+      expect(live + redactor.finish()).toBe(redactSecrets(text, ["45.123"]));
+      expect(live).not.toContain("45");
+    },
+  );
+
   it("hides a value split between skipped text and the next chunk", () => {
     const redactor = createStreamingRedactor(["hunter123xyz"]);
     const before = redactor.push("Checking hunter1");

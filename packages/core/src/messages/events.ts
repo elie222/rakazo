@@ -706,11 +706,11 @@ const MIN_SECRET_LINE_LENGTH = 16;
 
 // A fixed-point secret (such as a shared location) can come back through JSON as a
 // shorter number. Match the complete number so "1.000" doesn't hide every digit 1.
+const FIXED_POINT_SECRET = /^-?\d+\.(?:\d*0|\d{3})$/;
+
 function protectedMatcher(values: string[]): SecretMatcher {
   const literal = createSecretMatcher(values);
-  const numeric = new Set(
-    values.filter((value) => /^-?\d+\.(?:\d*0|\d{3})$/.test(value)).map(Number),
-  );
+  const numeric = new Set(values.filter((value) => FIXED_POINT_SECRET.test(value)).map(Number));
   if (!numeric.size) return literal;
   function ranges(text: string, checkEncoding = true): Array<[number, number]> {
     const spans = literal.ranges(text);
@@ -905,7 +905,9 @@ export function sanitizeJsonValue<T>(value: T): T {
 export function createStreamingRedactor(secrets: string[]) {
   const values = protectedValues(secrets);
   const matcher = protectedMatcher(values);
-  // A loop, not a spread: a Vault of many-line values can pass more lengths than a call takes.
+  // Angles and encoded coordinates have no fixed maximum length. Only release
+  // those streams at finish, when a subsequent chunk cannot extend a match.
+  const holdUntilFinish = values.some((value) => FIXED_POINT_SECRET.test(value));
   const maxLength = values.reduce((longest, value) => Math.max(longest, value.length), 0);
   let buffer = "";
   let covered = 0;
@@ -942,7 +944,7 @@ export function createStreamingRedactor(secrets: string[]) {
   return {
     push(chunk: string) {
       buffer += chunk;
-      return drain(false);
+      return holdUntilFinish ? "" : drain(false);
     },
     finish() {
       return drain(true);
