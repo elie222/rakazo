@@ -101,7 +101,11 @@ describe("desktop release workflow", () => {
     expect(workflow).toContain("pnpm exec tsx apps/desktop/scripts/sign-linux-update.ts");
     expect(workflow).toContain("apps/desktop/out/*.AppImage.sig");
     expect(workflow).toContain('if [[ ! -s "$image.sig" ]]; then');
-    expect(workflow).toContain("--linux AppImage rpm snap --x64");
+    // The RPM's package-type marker must never reach the AppImage.
+    expect(workflow).toContain("--linux AppImage snap --x64");
+    expect(workflow).toContain("--linux rpm --x64 --publish never -c.directories.output=out/rpm");
+    expect(workflow).toContain("test ! -e apps/desktop/out/linux-unpacked/resources/package-type");
+    expect(workflow).toContain("node apps/desktop/scripts/add-feed-files.mjs");
     expect(workflow).toContain("apps/desktop/out/*.rpm.sig");
     expect(workflow).toContain(
       "for image in release-artifacts/*.AppImage release-artifacts/*.rpm; do",

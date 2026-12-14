@@ -790,6 +790,23 @@ describe("DesktopUpdateController", () => {
       expect(fake.updater.quitAndInstall).toHaveBeenCalledWith(true, false);
     });
 
+    it("leaves an update that asks for a password to the person, not to quitting", async () => {
+      const fake = verifiedUpdater();
+      const controller = new DesktopUpdateController(
+        { ...packaged, installAsksForPassword: true },
+        async () => fake.updater,
+        clock,
+        undefined,
+        async () => undefined,
+      );
+      await controller.check(false);
+      expect(await controller.download()).toMatchObject({ phase: "ready" });
+      controller.installOnQuit();
+      expect(fake.updater.quitAndInstall).not.toHaveBeenCalled();
+      await controller.install();
+      expect(fake.updater.quitAndInstall).toHaveBeenCalledTimes(1);
+    });
+
     it("never installs an update the verifier rejects", async () => {
       const fake = verifiedUpdater();
       const verify = vi.fn(async () => {

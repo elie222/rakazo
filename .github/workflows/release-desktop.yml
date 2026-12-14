@@ -381,11 +381,22 @@ jobs:
           sudo snap install snapcraft --classic
           # The runner image ships rpmbuild, which the RPM target needs.
           command -v rpmbuild
-      - name: Package x64 Linux AppImage, RPM and snap
+      - name: Package x64 Linux AppImage and snap
         if: runner.os == 'Linux'
         run: >-
           pnpm --filter @rakazo/desktop exec electron-builder
-          --linux AppImage rpm snap --x64 --publish never
+          --linux AppImage snap --x64 --publish never
+      # A run of its own: the RPM marks the app's resources with its package type, which would
+      # make an AppImage packaged alongside it update through the RPM installer.
+      - name: Package x64 Linux RPM
+        if: runner.os == 'Linux'
+        run: |
+          set -euo pipefail
+          pnpm --filter @rakazo/desktop exec electron-builder \
+            --linux rpm --x64 --publish never -c.directories.output=out/rpm
+          node apps/desktop/scripts/add-feed-files.mjs \
+            apps/desktop/out/latest-linux.yml apps/desktop/out/rpm/latest-linux.yml
+          mv apps/desktop/out/rpm/*.rpm apps/desktop/out/
       - name: Verify Linux update feed is pinned to the official GitHub channel
         if: runner.os == 'Linux'
         shell: bash
@@ -393,15 +404,15 @@ jobs:
           RELEASE_VERSION: ${{ needs.validate.outputs.version }}
         run: |
           set -euo pipefail
-          config="apps/desktop/out/linux-unpacked/resources/app-update.yml"
-          if [[ ! -f "$config" ]]; then
-            config="$(find apps/desktop/out -name app-update.yml -print -quit)"
-          fi
-          test -n "$config"
-          test -f "$config"
-          grep -Fqx "provider: github" "$config"
-          grep -Fqx "owner: elie222" "$config"
-          grep -Fqx "repo: rakazo" "$config"
+          for resources in apps/desktop/out/linux-unpacked/resources apps/desktop/out/rpm/linux-unpacked/resources; do
+            config="$resources/app-update.yml"
+            test -f "$config"
+            grep -Fqx "provider: github" "$config"
+            grep -Fqx "owner: elie222" "$config"
+            grep -Fqx "repo: rakazo" "$config"
+          done
+          # The AppImage updates itself only while no package type marks its resources.
+          test ! -e apps/desktop/out/linux-unpacked/resources/package-type
           test -f apps/desktop/out/latest-linux.yml
           grep -Fqx "version: $RELEASE_VERSION" apps/desktop/out/latest-linux.yml
       - name: Sign Linux AppImage and RPM updates

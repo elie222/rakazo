@@ -149,8 +149,7 @@
       "maintainer": "Rakazo <support@rakazo.com>",
       "icon": "assets/icon.png",
       "target": [
-        "AppImage",
-        "rpm"
+        "AppImage"
       ]
     },
     "snapcraft": {
