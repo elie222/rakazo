@@ -1,4 +1,4 @@
-import type { PrismaClient } from "@rakazo/db";
+import type { PrismaClient } from "@autobots/db";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { serializeModelSecret } from "../../models/model-secret.js";
 import { modelCredentialAuthKindsForSpace } from "../../models/model-selection.js";
@@ -228,7 +228,6 @@ function oauthExecutor(
     isRemote: () => false,
   };
   const executor = createRunExecutor({
-    billingEnabled: false,
     // As the API and worker build it, so a replaced or unsaved copy is removed.
     prisma: withSecretPersistence(prisma, secretStore as never),
     secretStore,

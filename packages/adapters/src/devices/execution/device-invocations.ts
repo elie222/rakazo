@@ -1,14 +1,14 @@
-import type { JobPublisher } from "@rakazo/adapter-kit";
-import { deviceInvocationExpiryJob, deviceInvocationExpiryJobKey } from "@rakazo/adapter-kit";
-import type { DeviceActionId, DeviceWork } from "@rakazo/contracts";
+import type { JobPublisher } from "@autobots/adapter-kit";
+import { deviceInvocationExpiryJob, deviceInvocationExpiryJobKey } from "@autobots/adapter-kit";
+import type { DeviceActionId, DeviceWork } from "@autobots/contracts";
 import {
   DEVICE_INVOCATION_WINDOW_MS,
   DeviceActionId as DeviceActionIds,
   DeviceActions,
   PAIRED_DEVICE_KIND,
-} from "@rakazo/contracts";
-import { deadlineSignal } from "@rakazo/core";
-import type { PrismaClient, RunLease, ThreadEvents } from "@rakazo/db";
+} from "@autobots/contracts";
+import { deadlineSignal } from "@autobots/core";
+import type { PrismaClient, RunLease, ThreadEvents } from "@autobots/db";
 import {
   assertRunCanWriteHistory,
   JsonColumnMismatchError,
@@ -16,7 +16,7 @@ import {
   readJsonColumn,
   reportJsonColumnOnce,
   runAsSystem,
-} from "@rakazo/db";
+} from "@autobots/db";
 import { completeExternalEffect } from "../../approvals/approval-effect.js";
 import type { PairedPhone } from "../registry/paired-phones.js";
 import {

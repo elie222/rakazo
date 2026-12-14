@@ -1,9 +1,4 @@
-import { bestEffort } from "@rakazo/logging";
 import { resolveRunMediaSources } from "../../media/media-sources.js";
-import { hostedMediaWithinAllowance } from "../../media/media-usage.js";
-import { isMeetingChat, recentChatMeetings } from "../../meetings/meeting-chat.js";
-import { recentMeetingContext } from "../../meetings/meeting-chat.prompt.js";
-import { READ_MEETING_TRANSCRIPT } from "../../meetings/meeting-chat.tool-definition.js";
 import type { RunExecutorServices, RunHold } from "../lifecycle/run-attempt.js";
 import { mayOpenModelStream, requeueComputerRun } from "../lifecycle/run-lifecycle.js";
 import { takeoverCheckpointOf } from "../turn/takeover-resume.js";
@@ -38,22 +33,9 @@ export async function assembleRunTurn(services: RunExecutorServices, hold: RunHo
     model,
     computer,
   });
-  const meetingChat = isMeetingChat(hold.run, records.thread, capabilities.sourceMessage);
-  const meetings = meetingChat
-    ? ((await bestEffort(
-        "load recent meetings for direct chat",
-        recentChatMeetings(hold.deps.prisma, hold.run),
-      )) ?? [])
-    : [];
   const media = hold.deps.artifacts
     ? await resolveRunMediaSources(
-        {
-          ...hold.deps,
-          mediaGeneration: await hostedMediaWithinAllowance(
-            hold.deps.prisma,
-            services.mediaGeneration,
-          ),
-        },
+        { ...hold.deps, mediaGeneration: services.mediaGeneration },
         hold.run,
       )
     : {};
@@ -64,7 +46,6 @@ export async function assembleRunTurn(services: RunExecutorServices, hold: RunHo
     connected,
     turnContext,
     capabilities,
-    meetingTranscriptsAvailable: meetings.some(({ status }) => status === "ready"),
   });
   const computerInstructions = await loadComputerInstructions(hold, {
     records,
@@ -83,7 +64,6 @@ export async function assembleRunTurn(services: RunExecutorServices, hold: RunHo
     capabilities,
     tools,
     computerInstructions,
-    meetingChat,
     media,
   });
   const prompt = await buildTurnPrompt(hold, {
@@ -97,10 +77,6 @@ export async function assembleRunTurn(services: RunExecutorServices, hold: RunHo
     capabilities,
     tools,
     ctx,
-    meetingContext: recentMeetingContext(
-      meetings,
-      tools.tools.some(({ name }) => name === READ_MEETING_TRANSCRIPT),
-    ),
   });
   if (!(await turnMayStillStart(hold, { connected }))) return;
   const fallbacks = await loadModelFallbacks(hold, { records, model, capabilities });

@@ -3,15 +3,15 @@ const path = require("node:path");
 const { IOSConfig, withAppDelegate, withXcodeProject } = require("expo/config-plugins");
 const { addPbxGroupWithOwnFiles } = require("./pbx-group");
 
-const TARGET = "RakazoWatch";
-const COMPLICATIONS = "RakazoWatchComplications";
+const TARGET = "AutobotsWatch";
+const COMPLICATIONS = "AutobotsWatchComplications";
 const WATCH = path.join(__dirname, "..", "ios-watch");
 const COMPLICATION_SOURCES = path.join(__dirname, "..", "ios-watch-complications");
 const RELAY = path.join(__dirname, "..", "native", "watch");
 const SHARED = "WatchExchange.swift";
 /** Read by both the watch app and its complications. */
 const SHELF = "WatchShelf.swift";
-const WATCH_FILES = ["RakazoWatch.swift", "WatchShortcuts.swift", "WatchVoice.swift", SHELF];
+const WATCH_FILES = ["AutobotsWatch.swift", "WatchShortcuts.swift", "WatchVoice.swift", SHELF];
 
 function withAppleWatch(config) {
   config = withAppDelegate(config, (config) => {
@@ -91,7 +91,7 @@ function addWatchTarget(project, root, name, config) {
       // Quoted: a name with a space ("My App") otherwise breaks the project file.
       INFOPLIST_KEY_CFBundleDisplayName: JSON.stringify(config.name),
       INFOPLIST_KEY_NSMicrophoneUsageDescription:
-        '"Rakazo records your voice to send it as a message."',
+        '"Autobots records your voice to send it as a message."',
       INFOPLIST_KEY_WKCompanionAppBundleIdentifier: config.ios.bundleIdentifier,
       MARKETING_VERSION: config.version ?? "1.0",
       PRODUCT_BUNDLE_IDENTIFIER: `"${watchBundleIdentifier}"`,
@@ -128,7 +128,7 @@ function addComplicationTarget(project, root, watchUuid, watchBundleIdentifier, 
     project.addBuildPhase([], "PBXFrameworksBuildPhase", "Frameworks", uuid);
     project.addBuildPhase([], "PBXResourcesBuildPhase", "Resources", uuid);
   }
-  for (const filepath of ["RakazoComplications.swift", SHELF]) {
+  for (const filepath of ["AutobotsComplications.swift", SHELF]) {
     IOSConfig.XcodeUtils.addBuildSourceFileToGroup({
       filepath,
       groupName: COMPLICATIONS,

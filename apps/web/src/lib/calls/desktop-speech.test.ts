@@ -1,22 +1,22 @@
-import type { RakazoDesktopSpeechEvent } from "@rakazo/contracts";
+import type { AutobotsDesktopSpeechEvent } from "@autobots/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DesktopSpeechRecognition } from "./desktop-speech.js";
 import { Dictation } from "./dictation.js";
 
 function fakeSpeech(started: () => Promise<boolean> = async () => true) {
-  const listeners = new Set<(event: RakazoDesktopSpeechEvent) => void>();
+  const listeners = new Set<(event: AutobotsDesktopSpeechEvent) => void>();
   const speech = {
     start: vi.fn((_language: string, _session: number) => started()),
     stop: vi.fn(async (_session: number) => undefined),
     abort: vi.fn(async (_session: number) => undefined),
-    onEvent: vi.fn((listener: (event: RakazoDesktopSpeechEvent) => void) => {
+    onEvent: vi.fn((listener: (event: AutobotsDesktopSpeechEvent) => void) => {
       listeners.add(listener);
       return () => {
         listeners.delete(listener);
       };
     }),
   };
-  const emit = (event: RakazoDesktopSpeechEvent) => {
+  const emit = (event: AutobotsDesktopSpeechEvent) => {
     for (const listener of [...listeners]) listener(event);
   };
   const session = () => speech.start.mock.calls.at(-1)?.[1] ?? 0;
@@ -24,7 +24,7 @@ function fakeSpeech(started: () => Promise<boolean> = async () => true) {
 }
 
 function useDesktop(speech: ReturnType<typeof fakeSpeech>["speech"]) {
-  vi.stubGlobal("window", { rakazoDesktop: { platform: "darwin", speech } });
+  vi.stubGlobal("window", { autobotsDesktop: { platform: "darwin", speech } });
   vi.stubGlobal("navigator", { language: "es-CL", userAgent: "Mozilla/5.0 Electron/45.0.0" });
 }
 
@@ -148,7 +148,7 @@ describe("Dictation on the desktop app", () => {
     await dictation.listen({ mode: "hold", transcribe: false, onFinal: () => undefined });
     desktop.emit({ session: desktop.session(), type: "error", error: "not-allowed" });
     expect(dictation.state.error).toBe(
-      "Allow Rakazo to use Speech Recognition and the microphone in System Settings.",
+      "Allow Autobots to use Speech Recognition and the microphone in System Settings.",
     );
   });
 });

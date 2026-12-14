@@ -1,14 +1,14 @@
 // @vitest-environment jsdom
-import { i18n } from "@lingui/core";
+
 import type {
   MediaModelsView,
   ModelCatalogEntry,
   ModelCredential,
   ModelRoleView,
-} from "@rakazo/contracts";
-
-import { MAX_MODEL_CONTEXT_WINDOW, MAX_MODEL_MAX_TOKENS } from "@rakazo/contracts";
-import { deferred } from "@rakazo/core/test-async";
+} from "@autobots/contracts";
+import { MAX_MODEL_CONTEXT_WINDOW, MAX_MODEL_MAX_TOKENS } from "@autobots/contracts";
+import { deferred } from "@autobots/core/test-async";
+import { i18n } from "@lingui/core";
 import { notifyManager } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { act, createElement, useEffect } from "react";
@@ -35,7 +35,7 @@ const { push, back, replace, params, rpcCalls, saved, pinnedTo, focus } = vi.hoi
   pinnedTo: (spaceId: string) => ({
     apiBase: "https://app.example.test",
     sessionGeneration: 1,
-    headers: { "x-rakazo-space-id": spaceId },
+    headers: { "x-autobots-space-id": spaceId },
   }),
   push: vi.fn(),
   back: vi.fn(),
@@ -858,7 +858,7 @@ it("reads and saves a Space override's model settings in that Space", async () =
     for (const procedure of ["models/credentials", "models/list", "models/saveModelSettings"])
       expect(
         rpcCalls.find(([called]) => called === procedure)?.[2]?.requestContext?.headers,
-      ).toEqual({ "x-rakazo-space-id": "space-override" });
+      ).toEqual({ "x-autobots-space-id": "space-override" });
   } finally {
     delete params.credentialId;
     delete params.modelId;
@@ -1269,69 +1269,6 @@ describe("connection success with a failed refresh", () => {
     );
     expect(container.textContent).toContain("The server refused the header value •••.");
     expect(container.textContent).not.toContain("synthetic-test-key");
-  });
-});
-
-it("names a default the deployment pays for as included instead of by its provider", async () => {
-  saved.roleSettings = {
-    primary: null,
-    backups: [],
-    deploymentPrimary: { provider: "openrouter", modelId: "default-model" },
-    deploymentIncluded: true,
-  };
-  await remount(async () => {
-    await act(async () => root.render(createElement(Models)));
-  });
-  expect(container.textContent).toContain("Included");
-});
-
-it("keeps native picker credit and personal selections distinct for the same model", async () => {
-  saved.roleSettings.deploymentPrimary = { provider: "openrouter", modelId: "default-model" };
-  saved.roleCatalog = [
-    {
-      provider: "anthropic",
-      providerName: "Anthropic",
-      id: "model-example",
-      label: "Example",
-      billing: "",
-      creditOfferingId: "offering-example",
-    },
-  ];
-  saved.extraCredentials = [
-    {
-      id: "personal-example",
-      provider: "anthropic",
-      label: "Personal",
-      hasKey: true,
-      isDefault: false,
-    },
-  ];
-  await remount(async () => {
-    await act(async () => root.render(createElement(Models)));
-  });
-  const add = [...container.querySelectorAll("button")].find((button) =>
-    button.textContent?.includes("Add fallback"),
-  );
-  await act(async () => add!.click());
-  const request = modelPickerRequest(
-    (push.mock.calls.at(-1)![0] as { params: { requestId: string } }).params.requestId,
-  )!;
-  const credit = request.choices.find((choice) => choice.providerLabel === "Rakazo credits")!;
-  const personal = request.choices.find((choice) => choice.providerLabel?.includes("Personal"))!;
-  expect(credit.key).not.toBe(personal.key);
-  await act(async () => {
-    request.onSelect(credit);
-  });
-  expect(saved.roleSettings.backups).toEqual([
-    { provider: "anthropic", modelId: "model-example", creditOfferingId: "offering-example" },
-  ]);
-  await act(async () => {
-    request.onSelect(personal);
-  });
-  expect(saved.roleSettings.backups).toContainEqual({
-    provider: "anthropic",
-    modelId: "model-example",
-    credentialId: "personal-example",
   });
 });
 

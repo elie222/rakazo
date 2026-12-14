@@ -1,6 +1,6 @@
+import type { RoutineEventFilter, RoutineEventTrigger } from "@autobots/contracts";
 import { i18n } from "@lingui/core";
 import { t } from "@lingui/core/macro";
-import type { RoutineEventFilter, RoutineEventTrigger } from "@rakazo/contracts";
 import { describeRoutineEventField, routineEventConditionParts } from "./routine-event-messages.js";
 
 /** One field condition in words: `sender is "ann@example.com"`, `subject has "invoice"`. */

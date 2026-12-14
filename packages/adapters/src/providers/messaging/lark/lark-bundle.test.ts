@@ -30,7 +30,7 @@ it("keeps the Lark SDK dynamic in a production server bundle", async () => {
             if (args.path.startsWith("node:") || builtins.has(args.path)) {
               return { path: args.path, external: true };
             }
-            if (args.path.startsWith("@rakazo/")) return undefined;
+            if (args.path.startsWith("@autobots/")) return undefined;
             const resolved = await builder.resolve(args.path, {
               kind: args.kind,
               resolveDir: args.resolveDir,

@@ -1,9 +1,9 @@
-import { ClientError } from "@rakazo/core";
-import { GUEST_ROLE, LIVE_ORGANIZATION } from "../billing/billing.js";
+import { ClientError } from "@autobots/core";
 import type { PrismaClient } from "../database/client.js";
 import type { Prisma } from "../generated/prisma/client.js";
 import { availableInSpace, itemSecretIn } from "./availability.js";
 import { lockOrganizationMembers, organizationRole } from "./organization-members.js";
+import { GUEST_ROLE, LIVE_ORGANIZATION } from "./organization-roles.js";
 
 type Scope = { spaceId: string; userId: string };
 

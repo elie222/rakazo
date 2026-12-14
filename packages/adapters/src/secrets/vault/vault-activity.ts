@@ -1,7 +1,7 @@
-import type { VaultUse } from "@rakazo/contracts";
-import { VAULT_ACTIVITY_LIMIT } from "@rakazo/contracts";
-import type { PrismaClient } from "@rakazo/db";
-import { runAsSystem, tryRecordAuditEvent } from "@rakazo/db";
+import type { VaultUse } from "@autobots/contracts";
+import { VAULT_ACTIVITY_LIMIT } from "@autobots/contracts";
+import type { PrismaClient } from "@autobots/db";
+import { runAsSystem, tryRecordAuditEvent } from "@autobots/db";
 import type { BotSecretScope, VaultItemUse } from "../bot-secrets.js";
 import { vaultItemId } from "../bot-secrets.js";
 

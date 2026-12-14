@@ -1,15 +1,15 @@
-import { i18n } from "@lingui/core";
-import { I18nProvider } from "@lingui/react";
-import { useLingui } from "@lingui/react/macro";
-import type { LinkFavicons } from "@rakazo/chat-ui/native";
+import type { LinkFavicons } from "@autobots/chat-ui/native";
 import {
   CodeCopyButtonContext,
   LinkFaviconsContext,
   MarkdownLinkPromptProvider,
   MermaidDiagramContext,
   RemoteImagesContext,
-} from "@rakazo/chat-ui/native";
-import { analyticsScreen } from "@rakazo/core";
+} from "@autobots/chat-ui/native";
+import { analyticsScreen } from "@autobots/core";
+import { i18n } from "@lingui/core";
+import { I18nProvider } from "@lingui/react";
+import { useLingui } from "@lingui/react/macro";
 import {
   DarkTheme,
   Stack,
@@ -64,7 +64,6 @@ import {
 import { loadAppearancePreference, mobileTokens } from "../lib/appearance/appearance";
 import { capTextScaling } from "../lib/appearance/text-scale";
 import { replaceWithSignIn } from "../lib/auth/auth-routing";
-import { useReferral } from "../lib/billing/referral";
 import { AvatarScreenFocus } from "../lib/bots/avatar-life";
 import { CallKeyboardContext } from "../lib/calls/call-keyboard-context";
 import { useCallActive } from "../lib/calls/call-session";
@@ -298,7 +297,6 @@ function LayoutContent() {
   const insets = useSafeAreaInsets();
   // Beside the list a chat swaps in place, the way it does when picked from a sidebar.
   const { split, inboxHidden, foldActive } = useSplitView();
-  const canInvite = Boolean(useReferral());
   const router = useRouter();
   const chatAnimation = split ? "none" : undefined;
   const [ready, setReady] = useState(false);
@@ -475,7 +473,7 @@ function LayoutContent() {
                     >
                       <Stack.Screen
                         name="index"
-                        options={{ headerShown: false, title: "Rakazo" }}
+                        options={{ headerShown: false, title: "Autobots" }}
                       />
                       <Stack.Screen
                         name="search"
@@ -489,14 +487,6 @@ function LayoutContent() {
                       />
                       <Stack.Screen name="share" options={{ headerShown: false }} />
                       <Stack.Screen name="sign-in" options={{ headerShown: false }} />
-                      <Stack.Screen
-                        name="paywall"
-                        options={{
-                          headerShown: false,
-                          presentation: "fullScreenModal",
-                          gestureEnabled: false,
-                        }}
-                      />
                       <Stack.Screen
                         name="(settings)"
                         options={{
@@ -517,15 +507,6 @@ function LayoutContent() {
                           // Android formSheet hides the header Save action.
                           presentation: Platform.OS === "ios" ? "formSheet" : "card",
                           sheetAllowedDetents: [0.6, 1],
-                          sheetGrabberVisible: true,
-                        }}
-                      />
-                      <Stack.Screen
-                        name="invite"
-                        options={{
-                          headerShown: false,
-                          presentation: "formSheet",
-                          sheetAllowedDetents: "fitToContents",
                           sheetGrabberVisible: true,
                         }}
                       />
@@ -605,12 +586,7 @@ function LayoutContent() {
                         options={({ route }) => ({
                           title: t`Group`,
                           animation: chatAnimation,
-                          ...chatRouteHeader(
-                            route,
-                            { split, inboxHidden, foldActive },
-                            router,
-                            canInvite,
-                          ),
+                          ...chatRouteHeader(route, { split, inboxHidden, foldActive }, router),
                         })}
                       />
                       <Stack.Screen
@@ -618,15 +594,6 @@ function LayoutContent() {
                         options={glassHeaderOptions(t`Group settings`)}
                       />
                       <Stack.Screen name="bot-profile" options={glassHeaderOptions(t`Profile`)} />
-                      <Stack.Screen name="meetings" options={glassHeaderOptions(t`Meetings`)} />
-                      <Stack.Screen
-                        name="meeting-calendar"
-                        options={glassHeaderOptions(t`Auto-join`)}
-                      />
-                      <Stack.Screen
-                        name="meeting-transcript"
-                        options={glassHeaderOptions(t`Transcript`)}
-                      />
                       <Stack.Screen
                         name="bot-settings"
                         options={glassHeaderOptions(t`Chat settings`)}
@@ -646,12 +613,7 @@ function LayoutContent() {
                         options={({ route }) => ({
                           title: t`Thread`,
                           animation: chatAnimation,
-                          ...chatRouteHeader(
-                            route,
-                            { split, inboxHidden, foldActive },
-                            router,
-                            canInvite,
-                          ),
+                          ...chatRouteHeader(route, { split, inboxHidden, foldActive }, router),
                         })}
                       />
                       <Stack.Screen name="routines" options={glassHeaderOptions(t`Routines`)} />

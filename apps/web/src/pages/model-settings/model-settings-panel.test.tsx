@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
+import type { ModelCredential } from "@autobots/contracts";
 import { i18n } from "@lingui/core";
-import type { ModelCredential } from "@rakazo/contracts";
 import { QueryClient, useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { act } from "react";
@@ -10,7 +10,7 @@ import { useSpaceQueries } from "../../lib/query/query";
 import { createQueryRoot } from "../../lib/query/query-root.test-support";
 
 const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn() }));
-vi.mock("@rakazo/ui-web", () => ({
+vi.mock("@autobots/ui-web", () => ({
   toast,
   Button: ({ children, onClick }: { children: ReactNode; onClick?: () => void }) => (
     <button type="button" onClick={onClick}>

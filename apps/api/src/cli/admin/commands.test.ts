@@ -9,26 +9,10 @@ describe("parseAdminArgs", () => {
     });
   });
 
-  it.each([
-    ["account", "delete", "person@example.test"],
-    ["billing", "cancel", "person@example.test", "org_1"],
-    ["billing", "refund", "person@example.test", "EXAMPLE-0001"],
-  ])("accepts %s %s previews and confirmations", (...args) => {
+  it("accepts account delete previews and confirmations", () => {
+    const args = ["account", "delete", "person@example.test"];
     expect(parseAdminArgs(args)).toMatchObject({ json: false });
     expect(parseAdminArgs([...args, "--confirm", "--json"])).toMatchObject({ json: true });
-  });
-
-  it("reads the billing analytics backfill with and without a dry run", () => {
-    expect(parseAdminArgs(["billing", "analytics-backfill"])).toMatchObject({ json: false });
-    expect(parseAdminArgs(["billing", "analytics-backfill", "--dry-run"])).toMatchObject({
-      json: false,
-    });
-  });
-
-  it("previews a refund without naming the invoice", () => {
-    expect(parseAdminArgs(["billing", "refund", "person@example.test"])).toMatchObject({
-      json: false,
-    });
   });
 
   it.each([
@@ -41,11 +25,6 @@ describe("parseAdminArgs", () => {
     [["bot", "webhook-key", "bot_1", "--rotate=yes"]],
     [["bots", "webhook-key", "bot_1"]],
     [["account", "delete", "bad-email", "--confirm"]],
-    [["billing", "cancel", "person@example.test", "a", "b", "--confirm"]],
-    [["billing", "refund", "person@example.test", "--confirm"]],
-    [["billing", "analytics-backfill", "org_1"]],
-    [["access", "grant", "person@example.test", "13"]],
-    [["access", "grant", "person@example.test", "6", "premium"]],
   ])("refuses %j", (argv) => {
     expect(parseAdminArgs(argv)).toBeNull();
   });

@@ -1,4 +1,4 @@
-import type { ProcessEvent } from "@rakazo/adapter-kit";
+import type { ProcessEvent } from "@autobots/adapter-kit";
 import {
   SandboxDamagedError,
   SandboxFileTooLargeError,
@@ -6,10 +6,10 @@ import {
   SandboxUnavailableError,
   SandboxUnresponsiveError,
   WorkspaceTooLargeError,
-} from "@rakazo/adapter-kit";
-import { COMPUTER_UNRESPONSIVE_ERROR } from "@rakazo/contracts";
-import type { Deferred } from "@rakazo/core/test-async";
-import { deferred } from "@rakazo/core/test-async";
+} from "@autobots/adapter-kit";
+import { COMPUTER_UNRESPONSIVE_ERROR } from "@autobots/contracts";
+import type { Deferred } from "@autobots/core/test-async";
+import { deferred } from "@autobots/core/test-async";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { isSandboxGoneError } from "../../../computers/sandbox/sandbox-errors.js";
 import { assertSandboxReadLimit } from "../../../computers/sandbox/sandbox-test-support.js";
@@ -141,7 +141,7 @@ describe("Docker sandbox", () => {
 
     expect(JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body))).toMatchObject({
       argv: ["env", "-u", "FAILED", "--", "sleep", "10"],
-      cwd: "/home/rakazo",
+      cwd: "/home/autobots",
       timeoutMs: 75,
     });
     expect(events).toEqual([
@@ -150,8 +150,8 @@ describe("Docker sandbox", () => {
       { type: "exit", code: 124 },
     ]);
     expect(fetchMock.mock.calls[0]?.[1]?.headers).toMatchObject({
-      "x-rakazo-bot-id": "bot",
-      "x-rakazo-screen-id": "bot",
+      "x-autobots-bot-id": "bot",
+      "x-autobots-screen-id": "bot",
     });
     expect(fetchMock.mock.calls[0]?.[1]?.headers).toMatchObject({
       "x-request-id": expect.any(String),
@@ -556,7 +556,7 @@ describe("Docker sandbox", () => {
       expect(fetchMock.mock.calls.at(-1)).toEqual([
         "http://supervisor.test/computers/computer/stop",
         expect.objectContaining({
-          headers: expect.objectContaining({ "x-rakazo-discard-unsaved": "1" }),
+          headers: expect.objectContaining({ "x-autobots-discard-unsaved": "1" }),
         }),
       ]);
       await provider.prepare(computer, context);
@@ -852,10 +852,10 @@ describe("Docker sandbox", () => {
         method: "DELETE",
         headers: expect.objectContaining({
           authorization: "Bearer test-token",
-          "x-rakazo-bot-id": "home-bot",
-          "x-rakazo-screen-id": "bot",
-          "x-rakazo-screen-lease-id": "run-1:1",
-          "x-rakazo-space-id": "workspace",
+          "x-autobots-bot-id": "home-bot",
+          "x-autobots-screen-id": "bot",
+          "x-autobots-screen-lease-id": "run-1:1",
+          "x-autobots-space-id": "workspace",
         }),
       }),
     );
@@ -1034,7 +1034,7 @@ describe("Docker sandbox", () => {
       "http://supervisor.test/computers/computer-1/screen",
       expect.objectContaining({
         method: "DELETE",
-        headers: expect.objectContaining({ "x-rakazo-cancel-run-work": "1" }),
+        headers: expect.objectContaining({ "x-autobots-cancel-run-work": "1" }),
       }),
     );
   });
@@ -1052,7 +1052,7 @@ describe("Docker sandbox", () => {
 
     await provider.releaseScreen(computer, { ...context, keepScreenWarm: true });
     expect(fetchMock.mock.calls[0]?.[1]?.headers).toMatchObject({
-      "x-rakazo-preserve-screen": "1",
+      "x-autobots-preserve-screen": "1",
     });
 
     await provider.releaseScreen(computer, {
@@ -1061,9 +1061,9 @@ describe("Docker sandbox", () => {
       cancelRunWork: true,
     });
     expect(fetchMock.mock.calls[1]?.[1]?.headers).toMatchObject({
-      "x-rakazo-cancel-run-work": "1",
+      "x-autobots-cancel-run-work": "1",
     });
-    expect(fetchMock.mock.calls[1]?.[1]?.headers).not.toHaveProperty("x-rakazo-preserve-screen");
+    expect(fetchMock.mock.calls[1]?.[1]?.headers).not.toHaveProperty("x-autobots-preserve-screen");
 
     const abort = new AbortController();
     abort.abort();
@@ -1072,7 +1072,7 @@ describe("Docker sandbox", () => {
       keepScreenWarm: true,
       signal: abort.signal,
     });
-    expect(fetchMock.mock.calls[2]?.[1]?.headers).not.toHaveProperty("x-rakazo-preserve-screen");
+    expect(fetchMock.mock.calls[2]?.[1]?.headers).not.toHaveProperty("x-autobots-preserve-screen");
   });
 });
 
@@ -1097,8 +1097,8 @@ describe("Docker page browser", () => {
         signal: context.signal,
         body: JSON.stringify({ command: "snapshot" }),
         headers: expect.objectContaining({
-          "x-rakazo-bot-id": "team-home",
-          "x-rakazo-screen-lease-id": "run-1:1",
+          "x-autobots-bot-id": "team-home",
+          "x-autobots-screen-lease-id": "run-1:1",
         }),
       }),
     );

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="autobots_call_channel">กำลังพูดคุย</string>
+  <string name="autobots_call_title">สนทนาใน Autobots</string>
+  <string name="autobots_call_text">ไมโครโฟนกำลังทำงาน</string>
+</resources>

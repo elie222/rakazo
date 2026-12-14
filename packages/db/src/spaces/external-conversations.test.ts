@@ -1,4 +1,4 @@
-import type { Actor } from "@rakazo/contracts";
+import type { Actor } from "@autobots/contracts";
 import { describe, expect, it, vi } from "vitest";
 import { IsolationError } from "../database/scope.js";
 import { createExternalConversationRepos } from "./external-conversations.js";

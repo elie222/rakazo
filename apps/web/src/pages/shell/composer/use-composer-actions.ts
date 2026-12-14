@@ -1,4 +1,3 @@
-import { useLingui } from "@lingui/react/macro";
 import type {
   Bot,
   ComputerStatus,
@@ -7,7 +6,7 @@ import type {
   MessageReaction,
   ThreadMessage,
   ThreadSnapshot,
-} from "@rakazo/contracts";
+} from "@autobots/contracts";
 import {
   attachmentMaxBytes,
   attachmentMaxCount,
@@ -16,8 +15,8 @@ import {
   MAX_REPLY_QUOTES,
   messageTextFits,
   THREAD_MESSAGE_TEXT_MAX_LENGTH,
-} from "@rakazo/contracts";
-import type { ComposerMention } from "@rakazo/core";
+} from "@autobots/contracts";
+import type { ComposerMention } from "@autobots/core";
 import {
   applyThreadSendReceipt,
   attachmentsForThread,
@@ -28,8 +27,9 @@ import {
   newClientId,
   replyTextWithComments,
   resolveComposerSendPlan,
-} from "@rakazo/core";
-import { bestEffort } from "@rakazo/logging/best-effort";
+} from "@autobots/core";
+import { bestEffort } from "@autobots/logging/best-effort";
+import { useLingui } from "@lingui/react/macro";
 import type { RefObject } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { readSeenRunErrorIds, rememberSeenRunErrorId } from "../../../lib/chat/run-error-storage";

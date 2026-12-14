@@ -1,5 +1,5 @@
-import type { AdapterContext, ManagedConnectorProvider } from "@rakazo/adapter-kit";
-import type { PrismaClient } from "@rakazo/db";
+import type { AdapterContext, ManagedConnectorProvider } from "@autobots/adapter-kit";
+import type { PrismaClient } from "@autobots/db";
 import type { PluginConnectionRow } from "../providers/integration/composio/composio-connector.js";
 import { planLiveConnectionSync } from "../providers/integration/composio/composio-connector.js";
 import type { ExecutorDeps } from "../runs/executor/executor-deps.js";

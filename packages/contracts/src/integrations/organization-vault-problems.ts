@@ -10,9 +10,3 @@ export const organizationSignInProblems = {
   inProgress: "A protected sign-in is already in progress for this organization",
   loginMissing: "Organization login not found",
 } as const;
-
-const safeProblems = new Set<string>(Object.values(organizationSignInProblems));
-
-export function safeOrganizationSignInProblem(message: string): string {
-  return safeProblems.has(message) ? message : "Could not save the protected session.";
-}

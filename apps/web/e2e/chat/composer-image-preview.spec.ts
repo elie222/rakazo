@@ -4,7 +4,7 @@ import { captureScreenshot, completeOnboarding, signup } from "../helpers/helper
 test("a composer image thumbnail opens a preview that closes on Escape", async ({
   page,
 }, testInfo) => {
-  await signup(page, `image-preview-${Date.now()}@rakazo.test`, "password12", "Image Viewer");
+  await signup(page, `image-preview-${Date.now()}@autobots.test`, "password12", "Image Viewer");
   await completeOnboarding(page);
   await expect(page.getByRole("combobox", { name: /Message/ })).toBeVisible();
   await page.setViewportSize({ width: 1280, height: 1080 });

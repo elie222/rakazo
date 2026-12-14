@@ -1,8 +1,8 @@
+import type { ComputerUpdate } from "@autobots/contracts";
+import { COMPUTER_UPDATE_STAGES } from "@autobots/contracts";
+import { computerUpdateNeedsAttention, computerUpdateStages } from "@autobots/core";
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import type { ComputerUpdate } from "@rakazo/contracts";
-import { COMPUTER_UPDATE_STAGES } from "@rakazo/contracts";
-import { computerUpdateNeedsAttention, computerUpdateStages } from "@rakazo/core";
 import { usePathname } from "expo-router";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import {

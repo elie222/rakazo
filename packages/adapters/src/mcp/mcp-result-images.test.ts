@@ -1,4 +1,4 @@
-import { ATTACHMENT_MAX_BASE64_LENGTH } from "@rakazo/contracts";
+import { ATTACHMENT_MAX_BASE64_LENGTH } from "@autobots/contracts";
 import { describe, expect, it } from "vitest";
 import { liftMcpResultImages } from "./mcp-result-images.js";
 import { MCP_IMAGE_ATTACHED, MCP_IMAGE_NOT_ATTACHED } from "./mcp-result-images.prompt.js";

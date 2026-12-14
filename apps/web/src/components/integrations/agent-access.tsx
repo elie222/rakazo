@@ -1,5 +1,4 @@
-import { Trans } from "@lingui/react/macro";
-import type { BotAvatarSet } from "@rakazo/contracts";
+import type { BotAvatarSet } from "@autobots/contracts";
 import {
   BotAvatar,
   Button,
@@ -8,7 +7,8 @@ import {
   DropdownMenuContent,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-} from "@rakazo/ui-web";
+} from "@autobots/ui-web";
+import { Trans } from "@lingui/react/macro";
 import { ChevronDown } from "lucide-react";
 
 export type AgentAccess = { allBots: boolean; botIds: string[] };

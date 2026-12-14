@@ -1,4 +1,4 @@
-import type { AgentRunRequest } from "@rakazo/adapter-kit";
+import type { AgentRunRequest } from "@autobots/adapter-kit";
 import { catalogExecuteToolName } from "../approvals/approval-effect.js";
 import { GROUP_SEPARATORS } from "../tools/lazy-tool-catalog.js";
 

@@ -23,7 +23,7 @@ describe("computer image browser registration", () => {
       const check = start.match(/browser_handlers_set\(\) \{[\s\S]*?\n\}\n/)?.[0];
       expect(check).toBeDefined();
       expect(start).toMatch(/if ! browser_handlers_set; then\n\s+register_browser_handler/);
-      const dir = mkdtempSync(path.join(tmpdir(), "rakazo-mimeapps-"));
+      const dir = mkdtempSync(path.join(tmpdir(), "autobots-mimeapps-"));
       try {
         const home = path.join(dir, "home");
         const system = path.join(dir, "system-mimeapps.list");
@@ -54,7 +54,7 @@ describe("computer image browser registration", () => {
         expect(run()).toBe(0);
         writeFileSync(
           user,
-          "[Default Applications]\nx-scheme-handler/http=rakazo-browser.desktop\ntext/html=rakazo-browser.desktop;\n",
+          "[Default Applications]\nx-scheme-handler/http=autobots-browser.desktop\ntext/html=autobots-browser.desktop;\n",
         );
         expect(run()).toBe(0);
         // Another browser for any of them is put back by the registration.
@@ -64,7 +64,7 @@ describe("computer image browser registration", () => {
         expect(run()).toBe(0);
         writeFileSync(user, "[Default Applications]\ntext/html = firefox.desktop\n");
         expect(run()).toBe(1);
-        writeFileSync(user, "[Removed Associations]\ntext/html=rakazo-browser.desktop\n");
+        writeFileSync(user, "[Removed Associations]\ntext/html=autobots-browser.desktop\n");
         expect(run()).toBe(1);
         writeFileSync(
           user,

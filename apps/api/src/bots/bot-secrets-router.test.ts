@@ -1,14 +1,14 @@
-import { onError } from "@orpc/server";
-import { RPCHandler } from "@orpc/server/fetch";
-import { SecretStoreUnavailableError } from "@rakazo/adapter-kit";
-import type { Actor, BotSecretMetadata } from "@rakazo/contracts";
+import { SecretStoreUnavailableError } from "@autobots/adapter-kit";
+import type { Actor, BotSecretMetadata } from "@autobots/contracts";
 import {
   encodeLoginSecret,
   newVaultImportRows,
   parseVaultCsv,
   VAULT_ITEM_LIMIT,
-} from "@rakazo/contracts";
-import type { PrismaClient } from "@rakazo/db";
+} from "@autobots/contracts";
+import type { PrismaClient } from "@autobots/db";
+import { onError } from "@orpc/server";
+import { RPCHandler } from "@orpc/server/fetch";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { RouterDeps } from "../router.js";
 import { createRouter } from "../router.js";
@@ -18,7 +18,7 @@ import { handleRpcError } from "../rpc-errors.js";
 const TEST_KEY = ("GEZDGNBV" + "GY3TQOJQ").repeat(2);
 
 const events = vi.hoisted(() => ({ record: vi.fn() }));
-vi.mock("@rakazo/db", async (original) => ({
+vi.mock("@autobots/db", async (original) => ({
   ...(await original<Record<string, unknown>>()),
   recordSecurityEvent: events.record,
 }));
@@ -31,7 +31,7 @@ type Row = Record<string, unknown>;
 const actor = {
   spaceId: "space-1",
   userId: "user-1",
-  email: "user@rakazo.test",
+  email: "user@autobots.test",
   isDeploymentOwner: true,
 } satisfies Actor;
 
@@ -155,7 +155,7 @@ function botSecretDeps(seed: Row[] = []) {
       screenProxySecret: "fake-test-secret",
       sandboxProvider: "fake",
     },
-    dataDir: "/tmp/rakazo-router-test",
+    dataDir: "/tmp/autobots-router-test",
   } as unknown as RouterDeps;
   // Errors are answered as the app answers them, so a typed refusal keeps its status.
   const handler = new RPCHandler(createRouter(deps), {
@@ -217,7 +217,7 @@ describe("botSecrets router", () => {
   });
 
   it("rejects another space's bot and a missing bot before any secret access", async () => {
-    vi.stubEnv("RAKAZO_SECRETS_ALLOW_PRIVATE_HTTP", "1");
+    vi.stubEnv("AUTOBOTS_SECRETS_ALLOW_PRIVATE_HTTP", "1");
     const { prisma, secrets, call } = botSecretDeps();
     for (const botId of ["bot-other", "missing-bot"]) {
       const results = [
@@ -280,7 +280,7 @@ describe("botSecrets router", () => {
   });
 
   it("stores a LAN http origin only with the private-HTTP opt-in", async () => {
-    vi.stubEnv("RAKAZO_SECRETS_ALLOW_PRIVATE_HTTP", "1");
+    vi.stubEnv("AUTOBOTS_SECRETS_ALLOW_PRIVATE_HTTP", "1");
     const allowed = botSecretDeps();
     const saved = await allowed.call("put", putInput("http://192.168.1.20:8080"));
     expect(saved.status).toBe(200);
@@ -305,7 +305,7 @@ describe("botSecrets router", () => {
     expect(allowed.rows).toHaveLength(1);
     expect(allowed.rows[0]).toMatchObject({ userId: "user-1", spaceId: null });
 
-    vi.stubEnv("RAKAZO_SECRETS_ALLOW_PRIVATE_HTTP", "");
+    vi.stubEnv("AUTOBOTS_SECRETS_ALLOW_PRIVATE_HTTP", "");
     const denied = botSecretDeps();
     const rejected = await denied.call("put", putInput("http://192.168.1.20:8080"));
     expect(rejected.status).toBe(400);
@@ -317,7 +317,7 @@ describe("botSecrets router", () => {
 
   it("rejects public plain http and cloud-metadata hosts in both modes", async () => {
     for (const flag of ["1", ""]) {
-      vi.stubEnv("RAKAZO_SECRETS_ALLOW_PRIVATE_HTTP", flag);
+      vi.stubEnv("AUTOBOTS_SECRETS_ALLOW_PRIVATE_HTTP", flag);
       for (const origin of [
         "http://example.com",
         "http://100.100.100.200",
@@ -434,7 +434,7 @@ describe("botSecrets router", () => {
   });
 
   it("lists a private-HTTP origin as remove-only when the opt-in is off", async () => {
-    vi.stubEnv("RAKAZO_SECRETS_ALLOW_PRIVATE_HTTP", "");
+    vi.stubEnv("AUTOBOTS_SECRETS_ALLOW_PRIVATE_HTTP", "");
     const created = new Date("2026-08-01T00:00:00.000Z");
     const { call } = botSecretDeps([
       {

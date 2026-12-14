@@ -1,4 +1,4 @@
-import type { BotMessageIntent, MessageBlock } from "@rakazo/contracts";
+import type { BotMessageIntent, MessageBlock } from "@autobots/contracts";
 import { noteLastToolStep } from "../messages/events.js";
 import { truncatePlainText } from "../messages/markdown-plain.js";
 import { isToolActivityBlock } from "../runs/tool-activity.js";

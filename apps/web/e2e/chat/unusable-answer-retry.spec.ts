@@ -3,7 +3,12 @@ import { captureScreenshot, completeOnboarding, signup } from "../helpers/helper
 
 // Kept out of run-failure.spec.ts, which pull-request CI skips, so pull requests capture this banner.
 test("an unusable answer offers Try again beside Choose a model", async ({ page }, testInfo) => {
-  await signup(page, `unusable-answer-${Date.now()}@rakazo.test`, "password12", "Unusable Answer");
+  await signup(
+    page,
+    `unusable-answer-${Date.now()}@autobots.test`,
+    "password12",
+    "Unusable Answer",
+  );
   await completeOnboarding(page);
   await page.route("**/rpc/threads/get", async (route) => {
     const response = await route.fetch();

@@ -1,6 +1,5 @@
-import { ORPCError } from "@orpc/server";
-import type { SecretStore } from "@rakazo/adapter-kit";
-import type { CodexLiveCatalog } from "@rakazo/adapters";
+import type { SecretStore } from "@autobots/adapter-kit";
+import type { CodexLiveCatalog } from "@autobots/adapters";
 import {
   CHATGPT_OAUTH_PROVIDER,
   codexLiveModel,
@@ -18,12 +17,13 @@ import {
   runtimeModelAcceptsImages,
   selectConfiguredModel,
   selectedOrganizationModelConnection,
-} from "@rakazo/adapters";
-import type { Actor, MessageBlock } from "@rakazo/contracts";
-import { OPENAI_COMPATIBLE_PROVIDER_ID } from "@rakazo/contracts";
-import { MODEL_IMAGE_INPUT_ERROR, MODEL_IMAGE_INPUT_UNKNOWN } from "@rakazo/core";
-import type { PrismaClient } from "@rakazo/db";
-import { appliedModelRole, findModelCredential, findModelCredentialById } from "@rakazo/db";
+} from "@autobots/adapters";
+import type { Actor, MessageBlock } from "@autobots/contracts";
+import { OPENAI_COMPATIBLE_PROVIDER_ID } from "@autobots/contracts";
+import { MODEL_IMAGE_INPUT_ERROR, MODEL_IMAGE_INPUT_UNKNOWN } from "@autobots/core";
+import type { PrismaClient } from "@autobots/db";
+import { appliedModelRole, findModelCredential, findModelCredentialById } from "@autobots/db";
+import { ORPCError } from "@orpc/server";
 
 type ModelChoice = {
   modelProvider: string | null;
@@ -47,7 +47,6 @@ export async function assertThreadImageInput(
   configuration?: {
     secrets: Pick<SecretStore, "load">;
     deployment: { provider: string; model: string } | null;
-    hostedProvider?: string;
     codexCatalog?: CodexLiveCatalog;
   },
 ) {
@@ -84,7 +83,6 @@ export async function assertThreadImageInput(
       settings: await prisma.deploymentSettings.findUnique({ where: { id: "default" } }),
       deployment: configuration?.deployment ?? null,
     },
-    hostedProvider: configuration?.hostedProvider,
   });
   const provider = running ? run.modelProvider : selected.provider;
   const id = running ? run.modelId : selected.id;
@@ -201,10 +199,8 @@ async function mainModelWithoutSecrets(prisma: PrismaClient, actor: Actor) {
   if (!primary) return null;
   return {
     ...primary,
-    credential: primary.creditOfferingId
-      ? null
-      : primary.credentialId
-        ? await findModelCredentialById(prisma, actor, primary.credentialId, primary.provider)
-        : await findModelCredential(prisma, actor, primary.provider, primary.modelId),
+    credential: primary.credentialId
+      ? await findModelCredentialById(prisma, actor, primary.credentialId, primary.provider)
+      : await findModelCredential(prisma, actor, primary.provider, primary.modelId),
   };
 }

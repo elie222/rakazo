@@ -19,9 +19,6 @@ apps/**/data
 .tmp
 .DS_Store
 apps/web/dist
-apps/desktop/dist
-apps/desktop/out
-apps/desktop/e2e/screenshots
 apps/mobile/.expo
 apps/mobile/dist
 apps/mobile/android
@@ -37,7 +34,6 @@ artifacts
 backups
 test-report
 verify-report
-.astro
 .deploy.lock
 .last-deployed-revision
 design/
@@ -49,11 +45,13 @@ packages/i18n/locales/**/*.js
 # Every string in the source, extracted before each production build
 packages/i18n/locales/messages.pot
 apps/web/scripts/msgids.json
-playwright-report-www
 
 # Downloaded embedded computer screen SDK files
 apps/web/public/computer-screen/*.js
 apps/web/public/computer-screen/sdk/
 
-# Private marketing pages, cloned in by apps/www/scripts/clone-marketing.sh
-apps/www/src/marketing/
+# Local notes and agent files
+*.local.md
+.claude/settings.local.json
+notes/
+plans/

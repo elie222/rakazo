@@ -1,4 +1,4 @@
-import type { Prisma, PrismaClient } from "@rakazo/db";
+import type { Prisma, PrismaClient } from "@autobots/db";
 
 type Client = PrismaClient | Prisma.TransactionClient;
 

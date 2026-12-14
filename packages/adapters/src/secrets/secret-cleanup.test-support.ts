@@ -1,4 +1,4 @@
-import type { BackgroundJob } from "@rakazo/adapter-kit";
+import type { BackgroundJob } from "@autobots/adapter-kit";
 import { vi } from "vitest";
 import type { SecretCleanup, SecretCleanupDeps } from "./secret-cleanup.js";
 import { retrySecretCleanup } from "./secret-cleanup.js";

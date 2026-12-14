@@ -1,6 +1,6 @@
+import { Button, buttonVariants } from "@autobots/ui-web";
+import { cn } from "@autobots/ui-web/lib/utils";
 import { Plural, Trans, useLingui } from "@lingui/react/macro";
-import { Button, buttonVariants } from "@rakazo/ui-web";
-import { cn } from "@rakazo/ui-web/lib/utils";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { Link, Navigate } from "react-router-dom";
@@ -56,20 +56,6 @@ export function AdminPage() {
             <>
               {freshness.data ? <ReleaseFreshnessNotice {...freshness.data} /> : null}
               <nav className="space-y-1">
-                <Link to="/admin/access" className={linkClass}>
-                  <Trans>Free access</Trans>
-                  <ChevronRight
-                    aria-hidden="true"
-                    className="text-muted-foreground rtl:rotate-180"
-                  />
-                </Link>
-                <Link to="/admin/plugins" className={linkClass}>
-                  <Trans>Plugin submissions</Trans>
-                  <ChevronRight
-                    aria-hidden="true"
-                    className="text-muted-foreground rtl:rotate-180"
-                  />
-                </Link>
                 <Link to="/admin/defaults" className={linkClass}>
                   <Trans>Server defaults</Trans>
                   <ChevronRight
@@ -102,7 +88,7 @@ function ReleaseFreshnessNotice({
       />{" "}
       <a
         className="underline underline-offset-2"
-        href="https://rakazo.com/docs/self-host-upgrading/"
+        href="https://github.com/sahilsaini432/autobots/blob/HEAD/docs/self-host-upgrading.md"
         target="_blank"
         rel="noreferrer"
       >

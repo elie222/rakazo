@@ -1,8 +1,12 @@
+import { ChatMarkdown, useNativeLinkConfirm } from "@autobots/chat-ui/native";
+import type { MessageBlock } from "@autobots/contracts";
+import {
+  cloudAgentHttpsUrl,
+  helperCardState,
+  displayName as safeDisplayName,
+} from "@autobots/core";
+import { typeScale } from "@autobots/ui-tokens";
 import { useLingui } from "@lingui/react/macro";
-import { ChatMarkdown, useNativeLinkConfirm } from "@rakazo/chat-ui/native";
-import type { MessageBlock } from "@rakazo/contracts";
-import { cloudAgentHttpsUrl, helperCardState, displayName as safeDisplayName } from "@rakazo/core";
-import { typeScale } from "@rakazo/ui-tokens";
 import { useEffect, useRef, useState } from "react";
 import type { ViewInstance } from "react-native";
 import { Alert, Pressable, Text, View } from "react-native";

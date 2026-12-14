@@ -1,6 +1,6 @@
+import type { Actor } from "@autobots/contracts";
+import { accountPreferencesChangesScope, pageChangesScope, vaultChangesScope } from "@autobots/db";
 import { createRouterClient } from "@orpc/server";
-import type { Actor } from "@rakazo/contracts";
-import { accountPreferencesChangesScope, pageChangesScope, vaultChangesScope } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import type { RouterDeps } from "../router.js";
 import { createRouter } from "../router.js";
@@ -9,7 +9,7 @@ import { spaceChangesFor } from "./space-change-procedures.js";
 const actor: Actor = {
   spaceId: "space-1",
   userId: "user-1",
-  email: "user@rakazo.test",
+  email: "user@autobots.test",
   isDeploymentOwner: true,
 };
 
@@ -54,7 +54,7 @@ describe("notifications.subscribe space change signals", () => {
     async (kind, scopeForUser) => {
       // Vault signals come only from credential providers, so only people with one follow them.
       if (kind === "vault")
-        vi.stubEnv("RAKAZO_CREDENTIAL_PROVIDER_ORIGINS", "https://gateway.example.test");
+        vi.stubEnv("AUTOBOTS_CREDENTIAL_PROVIDER_ORIGINS", "https://gateway.example.test");
       const controller = new AbortController();
       const followSpaceChanges = vi.fn(async function* (scope: string) {
         if (scope === actor.spaceId || scope === scopeForUser(actor.userId)) {

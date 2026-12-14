@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-import { deferred } from "@rakazo/core/test-async";
-import type * as UiWeb from "@rakazo/ui-web";
+import { deferred } from "@autobots/core/test-async";
+import type * as UiWeb from "@autobots/ui-web";
 import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
 import type { ComponentProps, ReactNode } from "react";
 import { act } from "react";
@@ -10,7 +10,7 @@ import { useSpaceQueries } from "../../lib/query/query";
 import { ComputerProviderSettings } from "./ComputerProviderSettings";
 
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
-vi.mock("@rakazo/ui-web", async (importOriginal) => ({
+vi.mock("@autobots/ui-web", async (importOriginal) => ({
   toast,
   Button: ({ size: _size, ...props }: ComponentProps<"button"> & { size?: string }) => (
     <button {...props} />

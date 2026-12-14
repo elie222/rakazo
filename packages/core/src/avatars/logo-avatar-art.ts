@@ -1,4 +1,4 @@
-import { botEyeColor, lightTokens } from "@rakazo/ui-tokens";
+import { botEyeColor, lightTokens } from "@autobots/ui-tokens";
 import type { AvatarEyes } from "./avatar-shape.js";
 import { contrastRatio } from "./bot-avatar-colors.js";
 

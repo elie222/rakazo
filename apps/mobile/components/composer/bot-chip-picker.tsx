@@ -1,6 +1,6 @@
+import { GROUP_MEMBER_MAX, GROUP_MEMBER_MIN } from "@autobots/contracts";
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import { GROUP_MEMBER_MAX, GROUP_MEMBER_MIN } from "@rakazo/contracts";
 import { useState } from "react";
 import { AccessibilityInfo, Pressable, Text, TextInput, View } from "react-native";
 import type { MobileBot } from "../../lib/api/mobile-types";

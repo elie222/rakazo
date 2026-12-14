@@ -1,7 +1,7 @@
-import type { AdapterContext } from "@rakazo/adapter-kit";
-import { ATTACHMENT_MAX_BYTES } from "@rakazo/contracts";
-import { toolRequiresApproval } from "@rakazo/core";
-import type { PrismaClient } from "@rakazo/db";
+import type { AdapterContext } from "@autobots/adapter-kit";
+import { ATTACHMENT_MAX_BYTES } from "@autobots/contracts";
+import { toolRequiresApproval } from "@autobots/core";
+import type { PrismaClient } from "@autobots/db";
 import { describe, expect, it, vi } from "vitest";
 import { selectBuiltinToolsForRun } from "../runs/tools/run-tool-selection.js";
 import { FakeMediaGenerationProvider } from "./media-generation-provider.js";
@@ -98,51 +98,6 @@ describe("bot media tools", () => {
       expect.objectContaining({ id: "local-job" }),
     );
     expect(publish).toHaveBeenCalledTimes(1);
-  });
-  it("saves the submission's price and charges it with the stored image", async () => {
-    const { options, externalEffect, attach } = setup();
-    const charge = { organizationId: "org", micros: 40_000 };
-    externalEffect.create.mockImplementation(async ({ data }) => ({
-      id: "local-job",
-      status: "media_submitting",
-      request: data.request,
-      result: data.result,
-    }));
-    const result = await generateMediaFromTool({ ...options, price: async () => ({ charge }) });
-    expect(result).toMatchObject({ status: "completed" });
-    expect(externalEffect.create.mock.calls[0]?.[0].data.request).toMatchObject({ charge });
-    expect(attach.mock.calls[0]?.[2].charge).toEqual({
-      organizationId: "org",
-      kind: "image",
-      amountMicros: 40_000,
-    });
-  });
-  it("charges what the provider reported instead of the saved price", async () => {
-    const { options, externalEffect, attach, provider } = setup();
-    vi.spyOn(provider, "generateImage").mockResolvedValue({
-      bytes: new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
-      mimeType: "image/png",
-      costMicros: 12_000,
-    });
-    externalEffect.create.mockImplementation(async ({ data }) => ({
-      id: "local-job",
-      status: "media_submitting",
-      request: data.request,
-      result: data.result,
-    }));
-    const charge = { organizationId: "org", micros: 40_000 };
-    await generateMediaFromTool({ ...options, price: async () => ({ charge }) });
-    expect(attach.mock.calls[0]?.[2].charge.amountMicros).toBe(12_000);
-  });
-  it("submits nothing when the media balance cannot cover the price", async () => {
-    const { options, externalEffect, provider } = setup();
-    const generate = vi.spyOn(provider, "generateImage");
-    const error = "Not enough media balance left this month for this image.";
-    expect(await generateMediaFromTool({ ...options, price: async () => ({ error }) })).toEqual({
-      error,
-    });
-    expect(externalEffect.create).not.toHaveBeenCalled();
-    expect(generate).not.toHaveBeenCalled();
   });
   it("hands an own-key image's model and cost to be recorded, and none for a hosted one", async () => {
     const { options, provider, attach } = setup();
@@ -377,33 +332,6 @@ describe("bot media tools", () => {
       data: { status: "media_pending" },
     });
   });
-  it("backs out an image whose hold leaves the balance short once images started together count", async () => {
-    const { options, provider, externalEffect } = setup();
-    const generate = vi.spyOn(provider, "generateImage");
-    const charge = { organizationId: "org", micros: 40_000 };
-    const price = vi.fn(async (_kind: string, heldBy?: unknown) =>
-      heldBy ? { error: "No balance left." } : { charge },
-    );
-    expect(await generateMediaFromTool({ ...options, price })).toEqual({
-      error: "No balance left.",
-    });
-    expect(price).toHaveBeenLastCalledWith("image", expect.objectContaining({ id: "local-job" }));
-    expect(externalEffect.delete).toHaveBeenCalledWith({ where: { id: "local-job" } });
-    expect(generate).not.toHaveBeenCalled();
-  });
-  it("backs out an image whose second balance check fails", async () => {
-    const { options, provider, externalEffect } = setup();
-    const generate = vi.spyOn(provider, "generateImage");
-    const charge = { organizationId: "org", micros: 40_000 };
-    const price = vi.fn(async (_kind: string, heldBy?: unknown) => {
-      if (heldBy) throw new Error("database unavailable");
-      return { charge };
-    });
-    expect(await generateMediaFromTool({ ...options, price })).toHaveProperty("error");
-    expect(externalEffect.delete).toHaveBeenCalledWith({ where: { id: "local-job" } });
-    expect(generate).not.toHaveBeenCalled();
-  });
-
   it("releases a failed image's hold on the balance", async () => {
     const { options, provider, externalEffect } = setup();
     vi.spyOn(provider, "generateImage").mockRejectedValue(new Error("refused"));

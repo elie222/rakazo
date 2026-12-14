@@ -1,9 +1,9 @@
-import type { Actor, Bot } from "@rakazo/contracts";
+import type { Actor, Bot } from "@autobots/contracts";
 import {
   AgentImportCreateInput,
+  AUTOBOTS_BOT_EXPORT_PATH,
   GROK_BOT_EXPORT_PATH,
-  RAKAZO_BOT_EXPORT_PATH,
-} from "@rakazo/contracts";
+} from "@autobots/contracts";
 import { describe, expect, it, vi } from "vitest";
 import type { AgentImportServices } from "./agent-import.js";
 import {
@@ -285,7 +285,7 @@ describe("importing several Grok Bots at once", () => {
   });
 });
 
-describe("a Rakazo bot's export", () => {
+describe("a Autobots bot's export", () => {
   it("keeps its color, avatar set and every schedule of a routine, paused", async () => {
     const createBot = vi.fn<AgentImportServices["createBot"]>(async (_actor, request) => {
       await request.seed(fakeDb(), bot.id);
@@ -322,7 +322,9 @@ describe("a Rakazo bot's export", () => {
       }),
       actor,
       {
-        agents: [{ importKey: "import-key-1", files: [{ path: RAKAZO_BOT_EXPORT_PATH, content }] }],
+        agents: [
+          { importKey: "import-key-1", files: [{ path: AUTOBOTS_BOT_EXPORT_PATH, content }] },
+        ],
       },
     );
     expect(result).toEqual({ bot });
@@ -342,11 +344,11 @@ describe("a Rakazo bot's export", () => {
   });
 });
 
-describe("a batch of Rakazo exports", () => {
+describe("a batch of Autobots exports", () => {
   it("refuses a bot with no name, as a single create would, and creates the others", async () => {
     const exported = (name: string) => [
       {
-        path: RAKAZO_BOT_EXPORT_PATH,
+        path: AUTOBOTS_BOT_EXPORT_PATH,
         content: JSON.stringify({
           version: 1,
           bot: { name, description: "", instructions: "Check the forecast first." },
@@ -515,7 +517,7 @@ describe("an imported server asked for twice", () => {
 });
 
 describe("portable avatar appearance on import", () => {
-  it.each([undefined, "organic", "rakazo"] as const)(
+  it.each([undefined, "organic", "autobots"] as const)(
     "preserves explicit sets and leaves the rest to the owner's default (set=%s)",
     async (avatarSet) => {
       const createBot = vi.fn<AgentImportServices["createBot"]>(async (_actor, request) => {

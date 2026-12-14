@@ -1,5 +1,5 @@
-import type { AgentRunRequest } from "@rakazo/adapter-kit";
-import { createLogger, createTestSink, getLogger, installLogger } from "@rakazo/logging";
+import type { AgentRunRequest } from "@autobots/adapter-kit";
+import { createLogger, createTestSink, getLogger, installLogger } from "@autobots/logging";
 import { describe, expect, it, vi } from "vitest";
 import * as modelRoles from "../../models/model-roles.js";
 import { mainRole, withModelRoles } from "../../models/model-roles.test-support.js";
@@ -17,58 +17,6 @@ class ModelTeamChatEngagementJudge extends Judge {
 }
 
 describe("team chat engagement judge", () => {
-  it("uses the selected organization key even when hosted credits are enabled", async () => {
-    const run = vi.fn(async function* (_request: AgentRunRequest) {
-      yield { type: "done", text: '{"act":true}' };
-    });
-    const judge = new ModelTeamChatEngagementJudge({
-      prisma: {
-        deploymentSettings: { findUnique: async () => ({ modelCreditsEnabled: true }) },
-        spaceMember: {
-          findUnique: async () => ({
-            organizationModelConnectionId: "shared",
-            organizationModelProvider: "openai",
-            organizationModelId: "fixture-model",
-          }),
-        },
-        organizationModelConnection: {
-          findFirst: async () => ({
-            ciphertext: "sealed",
-            secretId: "fixture",
-            supportsImages: false,
-          }),
-        },
-      } as never,
-      runtime: { run } as never,
-      secrets: { load: async () => "fixture-organization-key" } as never,
-      deploymentProvider: "openai",
-      deploymentModel: "deployment-model",
-      deploymentModelKey: "fixture-deployment-key",
-    });
-    await expect(
-      judge.decide({
-        bot: {
-          id: "bot",
-          spaceId: "space",
-          userId: "member",
-          name: "Fixture",
-          modelProvider: null,
-          modelId: null,
-        },
-        channelId: "channel",
-        rules: "",
-        messages: [],
-      }),
-    ).resolves.toEqual({ act: true });
-    expect(run.mock.calls[0]?.[0].model).toMatchObject({
-      id: "fixture-model",
-      apiKey: "fixture-organization-key",
-      connectionId: "organization:shared",
-      billing: "organization",
-      callObserver: undefined,
-    });
-  });
-
   it("keeps saved project routing when deciding whether to engage", async () => {
     const prisma = {
       user: { findUnique: vi.fn(async () => null) },
@@ -213,8 +161,8 @@ describe("team chat engagement judge", () => {
   }
 
   it("skips a bot pin the allowlist refuses and judges on the member main model", async () => {
-    const savedAllowlist = process.env.RAKAZO_MODEL_PROVIDER_ALLOWLIST;
-    process.env.RAKAZO_MODEL_PROVIDER_ALLOWLIST = "google-vertex";
+    const savedAllowlist = process.env.AUTOBOTS_MODEL_PROVIDER_ALLOWLIST;
+    process.env.AUTOBOTS_MODEL_PROVIDER_ALLOWLIST = "google-vertex";
     try {
       const { decide, run } = allowlistJudge({
         memberProvider: "google-vertex",
@@ -224,13 +172,13 @@ describe("team chat engagement judge", () => {
       await expect(decide("anthropic")).resolves.toEqual({ act: true });
       expect(run).toHaveBeenCalledOnce();
     } finally {
-      if (savedAllowlist === undefined) delete process.env.RAKAZO_MODEL_PROVIDER_ALLOWLIST;
-      else process.env.RAKAZO_MODEL_PROVIDER_ALLOWLIST = savedAllowlist;
+      if (savedAllowlist === undefined) delete process.env.AUTOBOTS_MODEL_PROVIDER_ALLOWLIST;
+      else process.env.AUTOBOTS_MODEL_PROVIDER_ALLOWLIST = savedAllowlist;
     }
   });
 
   it("skips a refused organization choice without spending on the deployment model", async () => {
-    vi.stubEnv("RAKAZO_MODEL_PROVIDER_ALLOWLIST", "openai");
+    vi.stubEnv("AUTOBOTS_MODEL_PROVIDER_ALLOWLIST", "openai");
     try {
       const { decide, run, prisma } = allowlistJudge({
         memberProvider: "anthropic",
@@ -247,8 +195,8 @@ describe("team chat engagement judge", () => {
   });
 
   it("still uses the operator judge model when the allowlist leaves its provider out", async () => {
-    const savedAllowlist = process.env.RAKAZO_MODEL_PROVIDER_ALLOWLIST;
-    process.env.RAKAZO_MODEL_PROVIDER_ALLOWLIST = "google-vertex";
+    const savedAllowlist = process.env.AUTOBOTS_MODEL_PROVIDER_ALLOWLIST;
+    process.env.AUTOBOTS_MODEL_PROVIDER_ALLOWLIST = "google-vertex";
     try {
       const { decide, run, prisma } = allowlistJudge({
         memberProvider: "google-vertex",
@@ -264,8 +212,8 @@ describe("team chat engagement judge", () => {
         "anthropic",
       );
     } finally {
-      if (savedAllowlist === undefined) delete process.env.RAKAZO_MODEL_PROVIDER_ALLOWLIST;
-      else process.env.RAKAZO_MODEL_PROVIDER_ALLOWLIST = savedAllowlist;
+      if (savedAllowlist === undefined) delete process.env.AUTOBOTS_MODEL_PROVIDER_ALLOWLIST;
+      else process.env.AUTOBOTS_MODEL_PROVIDER_ALLOWLIST = savedAllowlist;
     }
   });
 
@@ -637,84 +585,6 @@ describe("team chat engagement judge", () => {
     });
   });
 
-  it.each([
-    { provider: "openrouter", key: "fixture-deployment-key", personal: true },
-    { provider: "amazon-bedrock", key: undefined, personal: true },
-    { provider: "amazon-bedrock", key: undefined, personal: false },
-  ])(
-    "uses $provider personal connection when present, otherwise meters host credentials",
-    async ({ provider, key, personal }) => {
-      vi.stubEnv("PI_DEFAULT_PROVIDER", provider);
-      vi.stubEnv("PI_DEFAULT_MODEL", "fixture-model");
-      vi.stubEnv("PI_DEFAULT_CREDENTIALS", "host");
-      vi.stubEnv("OPENROUTER_API_KEY", "fixture-deployment-key");
-      try {
-        const load = vi.fn().mockResolvedValue("fixture-personal-key");
-        const run = vi.fn(async function* (_request: unknown) {
-          yield { type: "done", text: '{"act":false}' };
-        });
-        const judge = new ModelTeamChatEngagementJudge({
-          prisma: {
-            deploymentSettings: { findUnique: async () => ({ modelCreditsEnabled: true }) },
-            userModelPreference: {
-              findFirst: async () =>
-                personal
-                  ? {
-                      isDefault: true,
-                      credential: { id: "personal", provider, secretId: "personal-secret" },
-                      modelId: "fixture-model",
-                    }
-                  : null,
-            },
-            userModelCredential: {
-              findFirst: async () => (personal ? { id: "personal" } : null),
-            },
-            secret: {
-              findFirst: async () => ({ id: "personal-secret", ciphertext: "fixture-ciphertext" }),
-            },
-            space: {
-              findFirst: async () => ({ organization: { modelCredits: { mode: "credits" } } }),
-              findUnique: async () => ({ organizationId: "org" }),
-            },
-            member: { findUnique: async () => ({ role: "owner" }) },
-            billingAccount: { findUnique: async () => null },
-            modelCreditAccount: { upsert: async () => ({ mode: "credits" }) },
-          } as never,
-          runtime: { run } as never,
-          secrets: { load } as never,
-          deploymentProvider: provider,
-          deploymentModel: "fixture-model",
-          deploymentModelKey: key,
-        });
-        await judge.decide({
-          bot: {
-            id: "bot",
-            spaceId: "space",
-            userId: "user",
-            name: "Fixture",
-            modelProvider: null,
-            modelId: null,
-          },
-          channelId: "channel",
-          rules: "",
-          messages: [],
-        });
-        expect(run).toHaveBeenCalledOnce();
-        if (personal) expect(run.mock.calls[0]?.[0]).not.toHaveProperty("model.callObserver");
-        else
-          expect(run.mock.calls[0]?.[0]).toMatchObject({
-            model: { callObserver: expect.any(Object) },
-          });
-        const expectedKey = personal ? "fixture-personal-key" : key;
-        if (expectedKey) expect(run.mock.calls[0]?.[0]).toHaveProperty("model.apiKey", expectedKey);
-        else expect(run.mock.calls[0]?.[0]).not.toHaveProperty("model.apiKey");
-        expect(load).toHaveBeenCalledTimes(personal ? 1 : 0);
-      } finally {
-        vi.unstubAllEnvs();
-      }
-    },
-  );
-
   it("judges on the connection the bot's model is set to", async () => {
     const run = vi.fn(async function* (_request: unknown) {
       yield { type: "done", text: '{"act":false}' };
@@ -762,42 +632,6 @@ describe("team chat engagement judge", () => {
     expect(run.mock.calls[0]?.[0]).toHaveProperty("model.apiKey", "chosen-key");
   });
 
-  it("blocks a hosted judge without credit access before running the model", async () => {
-    const run = vi.fn(async function* () {
-      yield { type: "done", text: '{"act":true}' };
-    });
-    const judge = new ModelTeamChatEngagementJudge({
-      prisma: {
-        deploymentSettings: { findUnique: async () => ({ modelCreditsEnabled: true }) },
-        userModelPreference: { findFirst: async () => null },
-        space: { findUnique: async () => ({ organizationId: "org" }) },
-        member: { findUnique: async () => ({ role: "owner" }) },
-        billingAccount: { findUnique: async () => null },
-        modelCreditAccount: { upsert: async () => ({ mode: "byok", balanceMicros: 0n }) },
-      } as never,
-      runtime: { run } as never,
-      secrets: {} as never,
-      deploymentProvider: "openrouter",
-      deploymentModel: "fixture",
-      deploymentModelKey: "fixture",
-    });
-    await expect(
-      judge.decide({
-        bot: {
-          id: "bot",
-          spaceId: "space",
-          userId: "user",
-          name: "Fixture",
-          modelProvider: null,
-          modelId: null,
-        },
-        channelId: "channel",
-        rules: "",
-        messages: [],
-      }),
-    ).resolves.toEqual({ act: false });
-    expect(run).not.toHaveBeenCalled();
-  });
   it.each(["saved", "lookup failure"])(
     "judges with optional owner timezone (%s)",
     async (state) => {
@@ -857,7 +691,7 @@ describe("team chat engagement judge", () => {
   );
 });
 
-it.each(["personal-main", "legacy-main", "missing-personal-pin", "withdrawn-credit-pin"])(
+it.each(["personal-main", "legacy-main", "missing-personal-pin"])(
   "keeps team judging funded without replacing an explicit choice (%s)",
   async (mode) => {
     const personal = mode === "personal-main";
@@ -876,11 +710,7 @@ it.each(["personal-main", "legacy-main", "missing-personal-pin", "withdrawn-cred
       provider: personal ? "openrouter" : "anthropic",
       modelId: personal ? "personal-model" : "unfunded-model",
       credential: personal ? credential : null,
-      ...(mode === "missing-personal-pin"
-        ? { credentialId: "removed" }
-        : mode === "withdrawn-credit-pin"
-          ? { creditOfferingId: "withdrawn" }
-          : {}),
+      ...(mode === "missing-personal-pin" ? { credentialId: "removed" } : {}),
     });
     vi.stubEnv(
       "MODEL_CREDIT_OFFERINGS",

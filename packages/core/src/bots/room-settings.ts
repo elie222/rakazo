@@ -3,7 +3,7 @@ import type {
   AutomatedSenderPolicies,
   AutomatedSenderPolicy,
   AutomatedSenderPolicyMode,
-} from "@rakazo/contracts";
+} from "@autobots/contracts";
 
 /** How a room listens: follow the bot's default, listen to everything, or only mentions. */
 export type ListenMode = "inherit" | "listen" | "mentions";
@@ -23,7 +23,7 @@ export const AUTOMATED_SENDER_MODES = [
   "user",
 ] as const satisfies readonly AutomatedSenderPolicyMode[];
 
-export const DEFAULT_ROLLUP_HOURS = 6;
+const DEFAULT_ROLLUP_HOURS = 6;
 const MIN_ROLLUP_HOURS = 1;
 const MAX_ROLLUP_HOURS = 720;
 

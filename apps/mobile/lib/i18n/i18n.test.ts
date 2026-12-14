@@ -1,6 +1,6 @@
+import type { Deferred } from "@autobots/core/test-async";
+import { deferred } from "@autobots/core/test-async";
 import { generateMessageId } from "@lingui/message-utils/generateMessageId";
-import type { Deferred } from "@rakazo/core/test-async";
-import { deferred } from "@rakazo/core/test-async";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("expo-localization", () => ({
@@ -126,7 +126,7 @@ describe("mobile i18n", () => {
     await setUiLocale("en");
     expect(getActiveUiLocale()).toBe("en");
     expect(t("Language")).toBe("Language");
-    expect(setItemAsync).toHaveBeenCalledWith("rakazo.uiLocale", "en");
+    expect(setItemAsync).toHaveBeenCalledWith("autobots.uiLocale", "en");
     expect(applyMobileUiDirection).toHaveBeenCalledWith("en");
   });
 
@@ -140,7 +140,7 @@ describe("mobile i18n", () => {
     expect(applyMobileUiDirection).toHaveBeenLastCalledWith("pl");
     await setUiLocale("en");
     await setUiLocale("pl");
-    expect(setItemAsync).toHaveBeenLastCalledWith("rakazo.uiLocale", "pl");
+    expect(setItemAsync).toHaveBeenLastCalledWith("autobots.uiLocale", "pl");
     expect(getActiveUiLocale()).toBe("pl");
   });
 
@@ -204,7 +204,7 @@ describe("mobile i18n", () => {
     await Promise.all([first, second]);
 
     expect(getActiveUiLocale()).toBe("zh-CN");
-    expect(setItemAsync).toHaveBeenLastCalledWith("rakazo.uiLocale", "zh-CN");
+    expect(setItemAsync).toHaveBeenLastCalledWith("autobots.uiLocale", "zh-CN");
     expect(applyMobileUiDirection).toHaveBeenLastCalledWith("zh-CN");
   });
 });
@@ -315,7 +315,7 @@ it("restores Traditional Chinese after saving the language choice", async () => 
   const { bootstrapI18n, dateLocaleForUi, resetI18nForTests, setUiLocale } = await import("./i18n");
   const t = await translator();
   await setUiLocale("zh-TW");
-  expect(setItemAsync).toHaveBeenLastCalledWith("rakazo.uiLocale", "zh-TW");
+  expect(setItemAsync).toHaveBeenLastCalledWith("autobots.uiLocale", "zh-TW");
   resetI18nForTests();
   vi.mocked(getItemAsync).mockResolvedValue("zh-TW");
   await expect(bootstrapI18n()).resolves.toBe("zh-TW");

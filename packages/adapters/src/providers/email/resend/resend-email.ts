@@ -1,7 +1,12 @@
 import { randomUUID } from "node:crypto";
-import type { TransactionalEmail, TransactionalEmailProvider } from "@rakazo/adapter-kit";
-import { EmailRecipientRejectedError } from "@rakazo/adapter-kit";
-import { cancelResponseBody, parseRetryAfter, readBoundedJsonResponse, retry } from "@rakazo/core";
+import type { TransactionalEmail, TransactionalEmailProvider } from "@autobots/adapter-kit";
+import { EmailRecipientRejectedError } from "@autobots/adapter-kit";
+import {
+  cancelResponseBody,
+  parseRetryAfter,
+  readBoundedJsonResponse,
+  retry,
+} from "@autobots/core";
 
 const MAX_RESPONSE_BYTES = 4_096;
 

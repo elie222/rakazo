@@ -1,7 +1,7 @@
+import type { ListedBot } from "@autobots/contracts";
+import { AUTOBOTS_BOTS_EXPORT_MAX } from "@autobots/core";
+import { Checkbox, Label, SectionHeading, Spinner } from "@autobots/ui-web";
 import { Plural, Trans, useLingui } from "@lingui/react/macro";
-import type { ListedBot } from "@rakazo/contracts";
-import { RAKAZO_BOTS_EXPORT_MAX } from "@rakazo/core";
-import { Checkbox, Label, SectionHeading, Spinner } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
@@ -27,7 +27,7 @@ export function ExportBotsDialog({ spaceId, onClose }: { spaceId: string; onClos
     .filter((group) => group.botIds.length > 0);
   const [unticked, setUnticked] = useState<ReadonlySet<string>>(new Set());
   const ticked = bots.filter((bot) => !unticked.has(bot.id));
-  const max = RAKAZO_BOTS_EXPORT_MAX;
+  const max = AUTOBOTS_BOTS_EXPORT_MAX;
   const tooMany = ticked.length > max;
   // Aborted when the dialog goes, so a late answer never downloads.
   const scope = useRef<AbortController | null>(null);

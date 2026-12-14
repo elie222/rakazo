@@ -1,5 +1,5 @@
-import { MessageBlock, storedImageMimeType, ToolStepCallSchema } from "@rakazo/contracts";
-import { reportJsonColumnOnce, runTurnCheckpointRow } from "@rakazo/db";
+import { MessageBlock, storedImageMimeType, ToolStepCallSchema } from "@autobots/contracts";
+import { reportJsonColumnOnce, runTurnCheckpointRow } from "@autobots/db";
 import { z } from "zod";
 import type { ReplyState } from "./run-context.js";
 

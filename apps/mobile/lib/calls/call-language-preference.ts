@@ -1,5 +1,5 @@
+import { callAutoLanguagePreference } from "@autobots/core";
 import { t } from "@lingui/core/macro";
-import { callAutoLanguagePreference } from "@rakazo/core";
 import * as SecureStore from "expo-secure-store";
 
 export async function loadCallAutoLanguage(): Promise<boolean> {

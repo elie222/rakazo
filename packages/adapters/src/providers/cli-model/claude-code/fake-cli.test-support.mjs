@@ -37,7 +37,7 @@ if (
 async function inventory() {
   const at = args.indexOf("--mcp-config");
   if (at < 0) return { tools: [] };
-  const server = JSON.parse(readFileSync(args[at + 1], "utf8")).mcpServers.rakazo;
+  const server = JSON.parse(readFileSync(args[at + 1], "utf8")).mcpServers.autobots;
   const child = spawn(server.command, server.args, { stdio: ["pipe", "pipe", "inherit"] });
   const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
   const request = async (id, method, params) => {
@@ -56,7 +56,7 @@ async function chat() {
   writeFileSync(`${recordPath}.spawned`, "");
   // Like the CLI, keeps each session in its config dir, when the test gives it a temporary one.
   const sessionId = args[args.indexOf("--session-id") + 1];
-  const folder = join(process.env.CLAUDE_CONFIG_DIR ?? "", "projects", "-rakazo");
+  const folder = join(process.env.CLAUDE_CONFIG_DIR ?? "", "projects", "-autobots");
   if (process.env.CLAUDE_CONFIG_DIR?.startsWith(tmpdir())) {
     mkdirSync(folder, { recursive: true });
     // Each reply below is saved after an entry of the CLI's own, where a resume continues.
@@ -74,10 +74,10 @@ async function chat() {
     tools:
       scenario === "built-in-tools"
         ? ["Bash", "Read"]
-        : tools.tools.map((tool) => `mcp__rakazo__${tool.name}`),
+        : tools.tools.map((tool) => `mcp__autobots__${tool.name}`),
     mcp_servers:
       tools.tools.length && scenario !== "no-tool-server"
-        ? [{ name: "rakazo", status: "connected" }]
+        ? [{ name: "autobots", status: "connected" }]
         : [],
   });
   if (scenario === "lost-session" && args.includes("--resume")) {
@@ -212,10 +212,10 @@ async function chat() {
           id: "toolu_1",
           name:
             {
-              "unoffered-tool": "mcp__rakazo__feedback",
+              "unoffered-tool": "mcp__autobots__feedback",
               "wrong-prefix": "mcp__other__lookup",
               "bare-tool": "lookup",
-            }[scenario] ?? "mcp__rakazo__lookup",
+            }[scenario] ?? "mcp__autobots__lookup",
           input: {},
         },
       });

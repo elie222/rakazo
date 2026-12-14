@@ -1,5 +1,5 @@
-import type { JobPublisher } from "@rakazo/adapter-kit";
-import type { PrismaClient } from "@rakazo/db";
+import type { JobPublisher } from "@autobots/adapter-kit";
+import type { PrismaClient } from "@autobots/db";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resumeRoutinesAfterRestore } from "./routine-resume.js";
 

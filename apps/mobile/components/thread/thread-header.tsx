@@ -4,7 +4,6 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { Alert } from "react-native";
 import type { MobileBot } from "../../lib/api/mobile-types";
 import { errorText } from "../../lib/api/user-error";
-import { useReferral } from "../../lib/billing/referral";
 import { restoreArchivedBot } from "../../lib/bots/bot-lifecycle";
 import { notifyArchivedChatsChanged } from "../../lib/inbox/archived/archived-chats";
 import { useMobileTokens } from "../../lib/native/native";
@@ -14,7 +13,7 @@ import { onConversationCleared } from "../../lib/thread/conversation-cleared";
 import { threadEdgeOptions } from "../../lib/thread/scroll/thread-edges";
 import type { ChatTitle } from "./header/chat-header-title";
 import { publishChatTitle } from "./header/chat-header-title";
-import { openInvite, threadHeaderRight } from "./header/thread-header-right";
+import { threadHeaderRight } from "./header/thread-header-right";
 
 /**
  * The chat's navigation header: its title (which opens the bot's profile), the invite gift (or
@@ -57,7 +56,6 @@ export function useThreadHeader({
   const route = useRoute();
   const router = useRouter();
   const [restoring, setRestoring] = useState(false);
-  const canInvite = Boolean(useReferral());
 
   const showPins = useRef(onShowPins);
   showPins.current = onShowPins;
@@ -123,7 +121,6 @@ export function useThreadHeader({
         color: foreground,
         onGroupSettings: () =>
           router.push({ pathname: "/group-settings", params: { groupId: groupId ?? "" } }),
-        onInvite: canInvite && botId ? () => openInvite(router) : undefined,
         onShowPins: hasPins ? () => showPins.current?.() : undefined,
         restore: readOnly
           ? { onPress: () => void restoreConversation(), pending: restoring }
@@ -136,7 +133,6 @@ export function useThreadHeader({
       foreground,
       router,
       groupId,
-      canInvite,
       botId,
       hasPins,
       restoreConversation,

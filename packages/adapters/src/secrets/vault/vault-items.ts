@@ -1,10 +1,10 @@
-import type { SecretStore } from "@rakazo/adapter-kit";
+import type { SecretStore } from "@autobots/adapter-kit";
 import type {
   CardSecretValue,
   LoginSecretValue,
   VaultPolicy,
   VaultPreview,
-} from "@rakazo/contracts";
+} from "@autobots/contracts";
 import {
   BotSecretAuth,
   cardExpiry,
@@ -13,11 +13,11 @@ import {
   decodeCardSecret,
   decodeContactSecret,
   decodeLoginSecret,
-} from "@rakazo/contracts";
-import { mapConcurrent } from "@rakazo/core";
-import type { PrismaClient } from "@rakazo/db";
-import { runAsSystem } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+} from "@autobots/contracts";
+import { mapConcurrent } from "@autobots/core";
+import type { PrismaClient } from "@autobots/db";
+import { runAsSystem } from "@autobots/db";
+import { getLogger } from "@autobots/logging";
 import { providerLoginListing } from "../../credential-providers/external-login-value.js";
 import {
   botSecretToolView,

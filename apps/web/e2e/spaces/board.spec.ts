@@ -15,7 +15,7 @@ test(
     const stamp = Date.now();
     const title = "Ship the board";
     const description = "Track the kanban launch.";
-    await signup(page, `board-${stamp}@rakazo.test`, "password12", "Board QA");
+    await signup(page, `board-${stamp}@autobots.test`, "password12", "Board QA");
     await completeOnboarding(page);
     await createNamedBot(page, "Planner");
     await createNamedBot(page, "Reviewer");
@@ -134,7 +134,7 @@ test("board hides finished work and can archive and restore a ticket", async ({
   page,
 }, testInfo) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await signup(page, `board-archive-${Date.now()}@rakazo.test`, "password12", "Board QA");
+  await signup(page, `board-archive-${Date.now()}@autobots.test`, "password12", "Board QA");
   await completeOnboarding(page);
   await createNamedBot(page, "Planner");
   const settings = await openUserSettings(page, "labs");

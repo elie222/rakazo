@@ -1,17 +1,17 @@
-import { createRouterClient } from "@orpc/server";
-import { RPCHandler } from "@orpc/server/fetch";
-import type { BackgroundJob, ManagedConnectorProvider } from "@rakazo/adapter-kit";
-import { connectionCleanupJob } from "@rakazo/adapter-kit";
+import type { BackgroundJob, ManagedConnectorProvider } from "@autobots/adapter-kit";
+import { connectionCleanupJob } from "@autobots/adapter-kit";
 import {
   EncryptedSecretStore,
   IntegrationProviderSettings,
   providerScopeKey,
-} from "@rakazo/adapters";
-import type { Actor } from "@rakazo/contracts";
-import { deferred } from "@rakazo/core/test-async";
-import type { PrismaClient } from "@rakazo/db";
-import { configureProviderTransactionPool, runProviderTransaction } from "@rakazo/db";
-import { createLogger, createTestSink, installLogger } from "@rakazo/logging";
+} from "@autobots/adapters";
+import type { Actor } from "@autobots/contracts";
+import { deferred } from "@autobots/core/test-async";
+import type { PrismaClient } from "@autobots/db";
+import { configureProviderTransactionPool, runProviderTransaction } from "@autobots/db";
+import { createLogger, createTestSink, installLogger } from "@autobots/logging";
+import { createRouterClient } from "@orpc/server";
+import { RPCHandler } from "@orpc/server/fetch";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { RouterDeps } from "../router.js";
 import { appHandler, createRouter, handle } from "../router-test-support.js";
@@ -129,7 +129,7 @@ describe("connections.complete", () => {
             actor: {
               spaceId: "workspace-1",
               userId: "user-1",
-              email: "user@rakazo.test",
+              email: "user@autobots.test",
               isDeploymentOwner: true,
             },
           },
@@ -205,12 +205,12 @@ describe("connections.complete", () => {
         screenProxySecret: "fake-test-secret",
         sandboxProvider: "fake",
       },
-      dataDir: "/tmp/rakazo-router-test",
+      dataDir: "/tmp/autobots-router-test",
     } as unknown as RouterDeps;
     const actor = {
       spaceId: "workspace-1",
       userId: "user-1",
-      email: "user@rakazo.test",
+      email: "user@autobots.test",
       isDeploymentOwner: true,
     } satisfies Actor;
     const handler = new RPCHandler(createRouter(deps));
@@ -271,7 +271,7 @@ describe("connections.complete", () => {
             screenProxySecret: "fake-test-secret",
             sandboxProvider: "fake",
           },
-          dataDir: "/tmp/rakazo-router-test",
+          dataDir: "/tmp/autobots-router-test",
         } as unknown as RouterDeps),
       );
       const slot = deferred();
@@ -297,7 +297,7 @@ describe("connections.complete", () => {
               actor: {
                 spaceId: "workspace-1",
                 userId: "user-1",
-                email: "user@rakazo.test",
+                email: "user@autobots.test",
                 isDeploymentOwner: true,
               },
             },
@@ -392,7 +392,7 @@ describe("connections.complete", () => {
           screenProxySecret: "fake-test-secret",
           sandboxProvider: "fake",
         },
-        dataDir: "/tmp/rakazo-router-test",
+        dataDir: "/tmp/autobots-router-test",
       } as unknown as RouterDeps),
     );
     const completeRequest = (connectionId: string, spaceId: string, userId: string) =>
@@ -406,7 +406,7 @@ describe("connections.complete", () => {
         {
           prefix: "/rpc",
           context: {
-            actor: { spaceId, userId, email: `${userId}@rakazo.test`, isDeploymentOwner: true },
+            actor: { spaceId, userId, email: `${userId}@autobots.test`, isDeploymentOwner: true },
           },
         },
       );
@@ -434,7 +434,7 @@ describe("connections.complete", () => {
   });
 
   afterEach(() => {
-    installLogger(createLogger({ service: "rakazo-api", level: "off", sinks: [] }));
+    installLogger(createLogger({ service: "autobots-api", level: "off", sinks: [] }));
   });
 
   function pollFixture(status: string) {
@@ -518,7 +518,7 @@ describe("connections.complete", () => {
       } as unknown as RouterDeps),
     );
     const sink = createTestSink();
-    installLogger(createLogger({ service: "rakazo-api", sinks: [sink] }));
+    installLogger(createLogger({ service: "autobots-api", sinks: [sink] }));
     async function complete(connectionId = row.id, signal?: AbortSignal) {
       return call("complete", connectionId, signal);
     }
@@ -539,7 +539,7 @@ describe("connections.complete", () => {
             actor: {
               spaceId: "workspace-1",
               userId: "user-1",
-              email: "user@rakazo.test",
+              email: "user@autobots.test",
               isDeploymentOwner: true,
             },
             signal,
@@ -1010,14 +1010,14 @@ describe("connections.complete", () => {
           actor: {
             spaceId: "workspace-1",
             userId: "user-1",
-            email: "user@rakazo.test",
+            email: "user@autobots.test",
             isDeploymentOwner: true,
           },
         } as never,
       },
     );
     const sink = createTestSink();
-    installLogger(createLogger({ service: "rakazo-api", sinks: [sink] }));
+    installLogger(createLogger({ service: "autobots-api", sinks: [sink] }));
 
     await client.connections.catalog({ connectorId: "composio" });
     await client.connections.catalog({ connectorId: "composio" });

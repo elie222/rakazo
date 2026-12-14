@@ -6,7 +6,7 @@ import { desktopBridge, windowChromeKind } from "../lib/platform/desktop";
 export function NotFoundPage() {
   const hasWindowChrome = windowChromeKind(desktopBridge()) !== "none";
   return (
-    <div className="flex min-h-full flex-col bg-background" data-rakazo-surface="not-found">
+    <div className="flex min-h-full flex-col bg-background" data-autobots-surface="not-found">
       {hasWindowChrome ? (
         <div className="app-drag flex gap-2 px-5 py-[18px]">
           <WindowChrome />

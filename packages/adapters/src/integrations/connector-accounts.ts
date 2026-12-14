@@ -5,7 +5,7 @@ import type {
   ConnectorCall,
   ConnectorRoute,
   ConnectorTool,
-} from "@rakazo/adapter-kit";
+} from "@autobots/adapter-kit";
 
 /** Older saved watches can use an action name only when it identifies one account. */
 export function resolveAccountToolCall(call: ConnectorCall, tools: ConnectorTool[]) {

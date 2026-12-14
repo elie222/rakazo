@@ -2,8 +2,8 @@ import { lookup } from "node:dns/promises";
 import { existsSync } from "node:fs";
 import { BlockList, isIP } from "node:net";
 import { networkInterfaces } from "node:os";
-import { CLIENT_IP_HEADER } from "@rakazo/auth";
-import { withSecurityRequest } from "@rakazo/db";
+import { CLIENT_IP_HEADER } from "@autobots/auth";
+import { withSecurityRequest } from "@autobots/db";
 import type { Context, MiddlewareHandler } from "hono";
 import { socketPeer } from "./socket-peer.js";
 
@@ -147,7 +147,7 @@ function normalizeIp(value: string): string {
   return (mapped?.[1] ?? value).toLowerCase();
 }
 
-const CLIENT_IP_KEY = "rakazo.clientIp";
+const CLIENT_IP_KEY = "autobots.clientIp";
 
 /** Resolve the caller once per request and make it available to security events. */
 export function clientIpMiddleware(resolver: ClientIpResolver, header: string): MiddlewareHandler {

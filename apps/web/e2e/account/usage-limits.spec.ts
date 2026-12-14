@@ -1,6 +1,5 @@
-import type { Route } from "@playwright/test";
+import type { PlanLimits, UsageBreakdownInput } from "@autobots/contracts";
 import { expect, test } from "@playwright/test";
-import type { BillingStatus, PlanLimits, UsageBreakdownInput } from "@rakazo/contracts";
 import {
   captureScreenshot,
   chooseOption,
@@ -181,31 +180,7 @@ const monthlyUsage = Array.from({ length: 30 }, (_, index) => {
   };
 });
 
-async function enableBilling(route: Route, path: "me" | "bootstrap") {
-  const response = await route.fetch();
-  const body = (await response.json()) as { json?: Record<string, unknown> };
-  const me = path === "me" ? body.json : (body.json?.me as Record<string, unknown> | undefined);
-  if (me) me.billingEnabled = true;
-  await route.fulfill({ response, json: body });
-}
-
-const creditStatus: BillingStatus = {
-  access: true,
-  canManage: true,
-  trialAvailable: false,
-  trialDays: 7,
-  state: "active",
-  price: null,
-  seats: 1,
-  trialEndsAt: null,
-  currentPeriodEndsAt: null,
-  cancelAtPeriodEnd: false,
-  hasCustomer: true,
-  funding: "credits",
-  balanceUsd: 12.5,
-};
-
-test("account menu shows the usage hint and Usage shows allowances and credits only when present", async ({
+test("account menu shows the usage hint and Usage shows allowances only when present", async ({
   page,
 }, testInfo) => {
   await page.route("**/rpc/models/list", async (route) => {
@@ -276,7 +251,7 @@ test("account menu shows the usage hint and Usage shows allowances and credits o
     });
   });
   const stamp = Date.now();
-  await signup(page, `usage-limits-${stamp}@rakazo.test`, "password12", "Usage limits");
+  await signup(page, `usage-limits-${stamp}@autobots.test`, "password12", "Usage limits");
   await completeOnboarding(page);
 
   await page.getByTestId("user-menu-trigger").click();
@@ -296,7 +271,6 @@ test("account menu shows the usage hint and Usage shows allowances and credits o
     "64",
   );
   await expect(cards.nth(1)).toContainText("work@example.com");
-  await expect(settings.getByTestId("credit-balance")).toHaveCount(0);
   await expect(settings.getByRole("cell", { name: /Claude Sonnet 4.5/ })).toBeVisible();
   await expect(settings.getByRole("cell", { name: /Claude Sonnet 4.5/ })).toContainText(
     "Anthropic",
@@ -370,31 +344,6 @@ test("account menu shows the usage hint and Usage shows allowances and credits o
   await expect(tooltip).toContainText("Nov 12: 330,000 tokens, $1.40");
   await page.keyboard.press("Escape");
   await captureScreenshot(page, testInfo, "usage-limits-chart");
-
-  await page.route("**/api/auth/capabilities", async (route) => {
-    const response = await route.fetch();
-    await route.fulfill({ response, json: { ...(await response.json()), billing: true } });
-  });
-  await page.route("**/rpc/me", (route) => enableBilling(route, "me"));
-  await page.route("**/rpc/bootstrap", (route) => enableBilling(route, "bootstrap"));
-  await page.route("**/rpc/billing/status", (route) =>
-    route.fulfill({ json: { json: creditStatus } }),
-  );
-  await page.reload();
-  await openUserSettings(page, "usage");
-  await expect(page.getByTestId("credit-balance")).toContainText("$12.50 left");
-  await captureScreenshot(page, testInfo, "usage-limits-settings-credits");
-
-  // A paid plan's media balance sits beside credits, apart from computer hours.
-  await page.route("**/rpc/billing/status", (route) =>
-    route.fulfill({
-      json: { json: { ...creditStatus, media: { leftCents: 62, limitCents: 100 } } },
-    }),
-  );
-  await page.reload();
-  await openUserSettings(page, "usage");
-  await expect(page.getByTestId("media-balance")).toContainText("$0.62 of $1.00 left");
-  await captureScreenshot(page, testInfo, "usage-media-balance");
 });
 
 test("Usage adds up every Space, and breaks it down by Space once there are two", async ({
@@ -407,7 +356,7 @@ test("Usage adds up every Space, and breaks it down by Space once there are two"
     return route.fulfill({ json: { json: { ...breakdown, range: input.range } } });
   });
   const stamp = Date.now();
-  await signup(page, `usage-spaces-${stamp}@rakazo.test`, "password12", "Usage spaces");
+  await signup(page, `usage-spaces-${stamp}@autobots.test`, "password12", "Usage spaces");
   await completeOnboarding(page);
   const work = await rpc<{ id: string }>(page, "spaces/create", { name: "Work" });
 

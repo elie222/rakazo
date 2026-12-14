@@ -1,7 +1,7 @@
 import type { ApnsConfig } from "./apns-client.js";
 
 /** The published app's bundle id (apps/mobile/app.json); self-built apps set their own. */
-const DEFAULT_BUNDLE_ID = "com.rakazo.app";
+const DEFAULT_BUNDLE_ID = "io.github.sahilsaini432.autobots";
 
 /** The `APNS_VOIP_*` names are kept so existing deployments keep working. */
 export function apnsConfig(source: Record<string, string | undefined>): ApnsConfig | undefined {

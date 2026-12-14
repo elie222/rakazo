@@ -1,4 +1,4 @@
-import { imageGenerationAvailable } from "@rakazo/adapters";
+import { imageGenerationAvailable } from "@autobots/adapters";
 import type { RouterContext } from "./context.js";
 
 /** The bot a matching set of pictures is made in, named for what it does. */

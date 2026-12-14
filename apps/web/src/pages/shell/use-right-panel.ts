@@ -1,4 +1,4 @@
-import type { Routine } from "@rakazo/contracts";
+import type { Routine } from "@autobots/contracts";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { SetURLSearchParams } from "react-router-dom";
 import type { Panel, RightPanelState } from "./right-panel-state";
@@ -68,7 +68,7 @@ export function useRightPanel({
   };
 }
 
-export type RightPanel = ReturnType<typeof useRightPanel>;
+type RightPanel = ReturnType<typeof useRightPanel>;
 
 /** Restores the open chat's saved panel and saves changes to it. */
 export function useRightPanelRestore({

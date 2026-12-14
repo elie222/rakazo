@@ -6,8 +6,6 @@ export const EMAIL_COPY_KEYS = {
   welcome: {
     subject: [],
     intro: [],
-    appsTitle: [],
-    apps: ["platforms"],
     communityTitle: [],
     community: ["discord"],
     starTitle: [],
@@ -15,34 +13,6 @@ export const EMAIL_COPY_KEYS = {
     starLink: [],
     closing: [],
     signature: [],
-  },
-  referral: {
-    subject: [],
-    body: ["weeks"],
-    link: [],
-    afterLink: [],
-    signature: [],
-  },
-  "model-credit": {
-    subject: [],
-    intro: [],
-    button: [],
-    connect: [],
-  },
-  "agent-import": {
-    subject: [],
-    intro: ["assistants"],
-    other: [],
-    button: [],
-  },
-  "plugin-approved": {
-    subject: ["plugin_name"],
-    thanks: ["plugin_name"],
-    about: [],
-    request: [],
-    placement: [],
-    promptIntro: [],
-    prompt: ["plugin_name", "rakazo_integration_url"],
   },
 } as const satisfies Record<string, Record<string, readonly string[]>>;
 

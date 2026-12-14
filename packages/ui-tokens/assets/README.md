@@ -1,6 +1,6 @@
 # App icon source
 
-`Rakazo.icon` is the shared editable source for macOS and iOS. Open it in Apple's
+`Autobots.icon` is the shared editable source for macOS and iOS. Open it in Apple's
 Icon Composer with Xcode 26 or newer. The orange foreground keeps its original
 lighting, sits 90 points below center, and uses the system dark background.
 
@@ -24,7 +24,7 @@ The platform exports are:
 Refresh platform exports after changing the source. Android supplies its own mask;
 never bake Mac corners, a rim, or an outer shadow into adaptive layers.
 
-Run `pnpm --filter @rakazo/ui-tokens export:brand` to refresh the web and marketing
+Run `pnpm --filter @autobots/ui-tokens export:brand` to refresh the web and marketing
 favicons, install icons, marketing mark, Windows/Linux icons, mobile splash, and
 mobile web favicon. These use the same orange foreground with the shared dark
 background, a rounded mask for small browser marks, and transparent splash padding.
@@ -32,21 +32,17 @@ The notification export uses the Android monochrome silhouette so its eyes remai
 transparent. Apple Icon Composer and Android launcher exports remain separate
 because their system masks and safe areas differ.
 
-After exporting, run `pnpm exec tsx apps/www/src/marketing/scripts/render-og.mjs` to refresh the
-marketing page social cards; set `CHROME_PATH` to a headless Chrome executable when
-it is not available at the script's default location.
-
 ## Alternate app icons
 
 `app-icons/` holds the 512-pixel opaque squares people can pick as the app's icon in settings,
 named by their id in `APP_ICONS` (`packages/contracts/src/clients/app-icons.ts`). The default is
-the primary icon above. Run `pnpm --filter @rakazo/ui-tokens export:app-icons` after adding or
+the primary icon above. Run `pnpm --filter @autobots/ui-tokens export:app-icons` after adding or
 changing one: it writes the desktop Dock and taskbar files, the 180-pixel mobile images the iOS
 build resizes into its alternate icon sets, and the web picker thumbnails.
 
 ## Animated vector avatars
 
-The animated Rakazo avatar uses SVG paths and gradients in the shared
+The animated Autobots avatar uses SVG paths and gradients in the shared
 `logo-avatar-art.ts` definition. Its contour is sampled from this canonical
 source's alpha silhouette. The hands and lighting are simplified vector shapes;
 the original photographic skin grain is intentionally not reproduced. No raster

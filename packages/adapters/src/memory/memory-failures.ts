@@ -1,5 +1,5 @@
-import type { SemanticMemoryResponse } from "@rakazo/adapter-kit";
-import { getLogger } from "@rakazo/logging";
+import type { SemanticMemoryResponse } from "@autobots/adapter-kit";
+import { getLogger } from "@autobots/logging";
 
 /**
  * The memory provider refused the operator's account, so memory is off until someone fixes it.

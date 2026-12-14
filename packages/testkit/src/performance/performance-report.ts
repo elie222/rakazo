@@ -1,4 +1,4 @@
-import { isRecord } from "@rakazo/core";
+import { isRecord } from "@autobots/core";
 export interface NumericSummary {
   count: number;
   min: number;
@@ -7,7 +7,7 @@ export interface NumericSummary {
   max: number;
 }
 
-export const PERFORMANCE_REPORT_SCHEMA_VERSION = 2 as const;
+const PERFORMANCE_REPORT_SCHEMA_VERSION = 2 as const;
 
 export interface PerformanceReport {
   schemaVersion: typeof PERFORMANCE_REPORT_SCHEMA_VERSION;

@@ -1,4 +1,4 @@
-import type { ConnectorTool } from "@rakazo/adapter-kit";
+import type { ConnectorTool } from "@autobots/adapter-kit";
 import { UNAVAILABLE_TOOL } from "../mcp/mcp-connector.tool-definition.js";
 
 /** Stand-in for an installed source whose tools could not be listed, so the model can say

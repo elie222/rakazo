@@ -12,12 +12,12 @@ x-generated-secrets: &generated-secrets >-
   SCREEN_PROXY_SECRET:32:api,web
   SANDBOX_SUPERVISOR_TOKEN:32:api,worker,supervisor
 
-# How each of those services starts, written beside its copies as /run/rakazo-secrets/start: a
+# How each of those services starts, written beside its copies as /run/autobots-secrets/start: a
 # secret left unset is read from the service's copy, and a database URL with an empty password
 # gets the matching one. Commands run with `compose exec` go through it too, for example
-# `exec api sh /run/rakazo-secrets/start node dist/cli/admin.js`.
+# `exec api sh /run/autobots-secrets/start node dist/cli/admin.js`.
 x-start: &start |
-  for file in /run/rakazo-secrets/*; do
+  for file in /run/autobots-secrets/*; do
     name=$${file##*/}
     case $$name in '' | *[!A-Z0-9_]*) continue ;; esac
     eval "current=\$${$$name:-}"
@@ -29,10 +29,10 @@ x-start: &start |
   case $${DATABASE_MIGRATION_URL-} in
     *://*:@*) export DATABASE_MIGRATION_URL="$${DATABASE_MIGRATION_URL%%:@*}:$$POSTGRES_PASSWORD@$${DATABASE_MIGRATION_URL#*:@}" ;;
   esac
-  if [ -n "$${RAKAZO_PUBLIC_URL-}" ]; then
-    host=$${RAKAZO_PUBLIC_URL#*://}
+  if [ -n "$${AUTOBOTS_PUBLIC_URL-}" ]; then
+    host=$${AUTOBOTS_PUBLIC_URL#*://}
     host=$${host%%[/?#]*}
-    export RAKAZO_ALLOWED_HOSTS="$${RAKAZO_ALLOWED_HOSTS:+$$RAKAZO_ALLOWED_HOSTS,}$${host%%:*}"
+    export AUTOBOTS_ALLOWED_HOSTS="$${AUTOBOTS_ALLOWED_HOSTS:+$$AUTOBOTS_ALLOWED_HOSTS,}$${host%%:*}"
   fi
   exec "$$@"
 
@@ -52,7 +52,7 @@ services:
       - |
         set -eu
         umask 077
-        for entry in $$RAKAZO_GENERATED_SECRETS; do
+        for entry in $$AUTOBOTS_GENERATED_SECRETS; do
           name=$${entry%%:*}
           rest=$${entry#*:}
           bytes=$${rest%%:*}
@@ -64,20 +64,20 @@ services:
         done
         sync
         find /services -mindepth 2 -delete
-        for entry in $$RAKAZO_GENERATED_SECRETS; do
+        for entry in $$AUTOBOTS_GENERATED_SECRETS; do
           name=$${entry%%:*}
           for service in $$(echo "$${entry##*:}" | tr , ' '); do
             cp "/secrets/$$name" "/services/$$service/$$name"
           done
         done
         for dir in /services/*; do
-          printf '%s' "$$RAKAZO_START" > "$$dir/start"
+          printf '%s' "$$AUTOBOTS_START" > "$$dir/start"
         done
         chown -R 1000:1000 /services
         chmod -R u=rX,go= /services
     environment:
-      RAKAZO_GENERATED_SECRETS: *generated-secrets
-      RAKAZO_START: *start
+      AUTOBOTS_GENERATED_SECRETS: *generated-secrets
+      AUTOBOTS_START: *start
     network_mode: none
     restart: "no"
     security_opt:
@@ -99,62 +99,62 @@ services:
 
   # Each service keeps its image's own entrypoint and command, started through the wrapper.
   postgres:
-    entrypoint: ["sh", "/run/rakazo-secrets/start", "docker-entrypoint.sh"]
+    entrypoint: ["sh", "/run/autobots-secrets/start", "docker-entrypoint.sh"]
     command: ["postgres"]
     environment:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}
     volumes:
-      - secrets-postgres:/run/rakazo-secrets:ro
+      - secrets-postgres:/run/autobots-secrets:ro
     depends_on: *after-secrets
 
   supervisor:
-    entrypoint: ["sh", "/run/rakazo-secrets/start", "docker-entrypoint.sh"]
+    entrypoint: ["sh", "/run/autobots-secrets/start", "docker-entrypoint.sh"]
     environment:
       SANDBOX_SUPERVISOR_TOKEN: ${SANDBOX_SUPERVISOR_TOKEN:-}
     volumes:
-      - secrets-supervisor:/run/rakazo-secrets:ro
+      - secrets-supervisor:/run/autobots-secrets:ro
     depends_on: *after-secrets
 
   migrate:
-    entrypoint: ["sh", "/run/rakazo-secrets/start", "docker-entrypoint.sh"]
+    entrypoint: ["sh", "/run/autobots-secrets/start", "docker-entrypoint.sh"]
     environment:
-      DATABASE_URL: postgres://rakazo_app:${POSTGRES_APP_PASSWORD:-}@postgres:5432/${POSTGRES_DB:-rakazo}
-      DATABASE_MIGRATION_URL: postgres://${POSTGRES_USER:-rakazo}:${POSTGRES_PASSWORD:-}@postgres:5432/${POSTGRES_DB:-rakazo}
+      DATABASE_URL: postgres://autobots_app:${POSTGRES_APP_PASSWORD:-}@postgres:5432/${POSTGRES_DB:-autobots}
+      DATABASE_MIGRATION_URL: postgres://${POSTGRES_USER:-autobots}:${POSTGRES_PASSWORD:-}@postgres:5432/${POSTGRES_DB:-autobots}
     volumes:
-      - secrets-migrate:/run/rakazo-secrets:ro
+      - secrets-migrate:/run/autobots-secrets:ro
     depends_on: *after-secrets
 
   api:
-    entrypoint: ["sh", "/run/rakazo-secrets/start", "docker-entrypoint.sh"]
+    entrypoint: ["sh", "/run/autobots-secrets/start", "docker-entrypoint.sh"]
     environment:
-      DATABASE_URL: postgres://rakazo_app:${POSTGRES_APP_PASSWORD:-}@postgres:5432/${POSTGRES_DB:-rakazo}
+      DATABASE_URL: postgres://autobots_app:${POSTGRES_APP_PASSWORD:-}@postgres:5432/${POSTGRES_DB:-autobots}
       SANDBOX_SUPERVISOR_TOKEN: ${SANDBOX_SUPERVISOR_TOKEN:-}
       SCREEN_PROXY_SECRET: ${SCREEN_PROXY_SECRET:-}
-      API_URL: ${API_URL:-${RAKAZO_PUBLIC_URL:-http://127.0.0.1:5173}}
-      BETTER_AUTH_URL: ${BETTER_AUTH_URL:-${RAKAZO_PUBLIC_URL:-http://127.0.0.1:5173}}
-      WEB_ORIGIN: ${WEB_ORIGIN:-${RAKAZO_PUBLIC_URL:-http://127.0.0.1:5173}}
+      API_URL: ${API_URL:-${AUTOBOTS_PUBLIC_URL:-http://127.0.0.1:5173}}
+      BETTER_AUTH_URL: ${BETTER_AUTH_URL:-${AUTOBOTS_PUBLIC_URL:-http://127.0.0.1:5173}}
+      WEB_ORIGIN: ${WEB_ORIGIN:-${AUTOBOTS_PUBLIC_URL:-http://127.0.0.1:5173}}
     volumes:
-      - secrets-api:/run/rakazo-secrets:ro
+      - secrets-api:/run/autobots-secrets:ro
     depends_on: *after-secrets
 
   worker:
-    entrypoint: ["sh", "/run/rakazo-secrets/start", "docker-entrypoint.sh"]
+    entrypoint: ["sh", "/run/autobots-secrets/start", "docker-entrypoint.sh"]
     environment:
-      DATABASE_URL: postgres://rakazo_app:${POSTGRES_APP_PASSWORD:-}@postgres:5432/${POSTGRES_DB:-rakazo}
+      DATABASE_URL: postgres://autobots_app:${POSTGRES_APP_PASSWORD:-}@postgres:5432/${POSTGRES_DB:-autobots}
       SANDBOX_SUPERVISOR_TOKEN: ${SANDBOX_SUPERVISOR_TOKEN:-}
-      API_URL: ${API_URL:-${RAKAZO_PUBLIC_URL:-http://127.0.0.1:5173}}
-      WEB_ORIGIN: ${WEB_ORIGIN:-${RAKAZO_PUBLIC_URL:-http://127.0.0.1:5173}}
+      API_URL: ${API_URL:-${AUTOBOTS_PUBLIC_URL:-http://127.0.0.1:5173}}
+      WEB_ORIGIN: ${WEB_ORIGIN:-${AUTOBOTS_PUBLIC_URL:-http://127.0.0.1:5173}}
     volumes:
-      - secrets-worker:/run/rakazo-secrets:ro
+      - secrets-worker:/run/autobots-secrets:ro
     depends_on: *after-secrets
 
   web:
-    entrypoint: ["sh", "/run/rakazo-secrets/start", "docker-entrypoint.sh"]
+    entrypoint: ["sh", "/run/autobots-secrets/start", "docker-entrypoint.sh"]
     environment:
       SCREEN_PROXY_SECRET: ${SCREEN_PROXY_SECRET:-}
-      RAKAZO_PUBLIC_URL: ${RAKAZO_PUBLIC_URL:-}
+      AUTOBOTS_PUBLIC_URL: ${AUTOBOTS_PUBLIC_URL:-}
     volumes:
-      - secrets-web:/run/rakazo-secrets:ro
+      - secrets-web:/run/autobots-secrets:ro
     depends_on: *after-secrets
 
 volumes:

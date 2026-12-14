@@ -1,4 +1,4 @@
-import { fetchFresh } from "@rakazo/core/query";
+import { fetchFresh } from "@autobots/core/query";
 import type { RefObject } from "react";
 import { useCallback, useState } from "react";
 import { settleTeachComputerInput } from "../../../components/teach/teach-computer-input-chain";

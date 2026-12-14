@@ -1,6 +1,6 @@
-import type { MessageBlock } from "@rakazo/contracts";
-import type { SealedBoxKey } from "@rakazo/core/node/sealed-box";
-import { createSealedBoxKey } from "@rakazo/core/node/sealed-box";
+import type { MessageBlock } from "@autobots/contracts";
+import type { SealedBoxKey } from "@autobots/core/node/sealed-box";
+import { createSealedBoxKey } from "@autobots/core/node/sealed-box";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { PrismaClient } from "../database/client.js";
 import { createDb } from "../database/client.js";

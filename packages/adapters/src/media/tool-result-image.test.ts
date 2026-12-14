@@ -1,5 +1,5 @@
-import type { AgentToolExecutionResult } from "@rakazo/adapter-kit";
-import { createLogger, getLogger, installLogger } from "@rakazo/logging";
+import type { AgentToolExecutionResult } from "@autobots/adapter-kit";
+import { createLogger, getLogger, installLogger } from "@autobots/logging";
 import sharp from "sharp";
 import { afterEach, describe, expect, it } from "vitest";
 import { imageToolResult, TOOL_IMAGE_MAX_EDGE } from "./tool-result-image.js";
@@ -22,7 +22,7 @@ function sent(result: unknown) {
   const tool = result as AgentToolExecutionResult;
   expect(tool.kind).toBe("agent_tool_result");
   const image = tool.content.find((part) => part.type === "image");
-  if (!image || image.type !== "image") throw new Error("no image part");
+  if (image?.type !== "image") throw new Error("no image part");
   return { tool, image, bytes: Buffer.from(image.data, "base64") };
 }
 

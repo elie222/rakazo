@@ -1,12 +1,12 @@
 import { createHash, randomUUID } from "node:crypto";
+import { ClientError } from "@autobots/core";
+import type { PrismaClient } from "@autobots/db";
+import { runAsSystem } from "@autobots/db";
+import { bestEffort } from "@autobots/logging";
 import { cimd } from "@better-auth/cimd";
 import { fetchClientMetadataResource } from "@better-auth/cimd/node";
 import { mcp } from "@better-auth/mcp";
 import { createResourceServerChallenge } from "@better-auth/oauth-provider";
-import { ClientError } from "@rakazo/core";
-import type { PrismaClient } from "@rakazo/db";
-import { runAsSystem } from "@rakazo/db";
-import { bestEffort } from "@rakazo/logging";
 import type { BetterAuthPlugin } from "better-auth";
 import { APIError, createAuthMiddleware, isAPIError } from "better-auth/api";
 import {
@@ -21,7 +21,7 @@ import type { McpOAuthConfig } from "./mcp-oauth-config.js";
 import { MCP_SCOPE } from "./mcp-oauth-config.js";
 
 const SCOPES = [MCP_SCOPE, "offline_access"];
-const CONSENT_CLAIM = "rakazo_mcp_consent";
+const CONSENT_CLAIM = "autobots_mcp_consent";
 const MCP_OAUTH_ENDPOINTS = new Set([
   "/oauth2/authorize",
   "/oauth2/consent",
@@ -63,7 +63,7 @@ export function mcpOAuthPlugins(
     jwt({ jwt: { issuer }, disableSettingJwtHeader: true }),
     mcp({
       resource,
-      resources: [{ identifier: resource, name: "Rakazo MCP", allowedScopes: SCOPES }],
+      resources: [{ identifier: resource, name: "Autobots MCP", allowedScopes: SCOPES }],
       loginPage: consentPage,
       consentPage,
       scopes: SCOPES,

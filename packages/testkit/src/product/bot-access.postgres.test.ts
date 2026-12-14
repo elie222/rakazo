@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import type { createApp } from "@rakazo/api/app";
+import type { createApp } from "@autobots/api/app";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { discardBotIntroRun } from "../discard-bot-intro.js";
 import { sessionCookieHeader } from "../index.js";
@@ -89,8 +89,8 @@ describe.skipIf(!databaseUrl)("bot access with an API key, through the composed 
     });
 
   beforeAll(async () => {
-    dataDir = await mkdtemp(path.join(tmpdir(), "rakazo-bot-access-"));
-    const { createApp } = await import("@rakazo/api/app");
+    dataDir = await mkdtemp(path.join(tmpdir(), "autobots-bot-access-"));
+    const { createApp } = await import("@autobots/api/app");
     handles = await createApp({
       databaseUrl: databaseUrl!,
       dataDir,
@@ -143,7 +143,7 @@ describe.skipIf(!databaseUrl)("bot access with an API key, through the composed 
       object: "chat.completion",
       choices: [{ message: { role: "assistant" }, finish_reason: "stop" }],
     });
-    const taskId = completion.headers.get("x-rakazo-task-id")!;
+    const taskId = completion.headers.get("x-autobots-task-id")!;
     expect(await (await api(`/tasks/${taskId}`)).json()).toMatchObject({ status: "completed" });
   });
 
@@ -167,7 +167,7 @@ describe.skipIf(!databaseUrl)("bot access with an API key, through the composed 
   it("keeps the API key challenge when an explicit MCP key is invalid", async () => {
     const response = await mcp("rkz_invalid_fixture_key");
     expect(response.status).toBe(401);
-    expect(response.headers.get("www-authenticate")).toBe('Bearer realm="rakazo"');
+    expect(response.headers.get("www-authenticate")).toBe('Bearer realm="autobots"');
   });
 
   async function connectMcpClient() {

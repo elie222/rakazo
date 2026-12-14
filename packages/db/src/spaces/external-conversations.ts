@@ -1,6 +1,6 @@
-import type { Actor, ExternalConversation, ExternalConversationPolicy } from "@rakazo/contracts";
-import { AutomatedSenderPoliciesSchema } from "@rakazo/contracts";
-import { ClientError } from "@rakazo/core";
+import type { Actor, ExternalConversation, ExternalConversationPolicy } from "@autobots/contracts";
+import { AutomatedSenderPoliciesSchema } from "@autobots/contracts";
+import { ClientError } from "@autobots/core";
 import type { PrismaClient } from "../database/client.js";
 import { Prisma } from "../database/client.js";
 import { IsolationError } from "../database/scope.js";

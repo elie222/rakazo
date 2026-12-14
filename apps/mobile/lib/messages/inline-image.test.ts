@@ -1,5 +1,5 @@
-import type { Deferred } from "@rakazo/core/test-async";
-import { deferred } from "@rakazo/core/test-async";
+import type { Deferred } from "@autobots/core/test-async";
+import { deferred } from "@autobots/core/test-async";
 import { describe, expect, it } from "vitest";
 import { createKeyedPromiseCache, fitImageSize, isInlineImageMimeType } from "./inline-image.js";
 

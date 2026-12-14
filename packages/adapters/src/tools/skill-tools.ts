@@ -1,4 +1,4 @@
-import type { SkillRecord, SkillSource } from "@rakazo/core";
+import type { SkillRecord, SkillSource } from "@autobots/core";
 import {
   buildSkillMd,
   ClientError,
@@ -8,8 +8,8 @@ import {
   parseSkillMd,
   renameRoutineSkillMentions,
   routineSkillMentionSequence,
-} from "@rakazo/core";
-import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
+} from "@autobots/core";
+import type { Prisma, PrismaClient, ThreadEvents } from "@autobots/db";
 import {
   AVAILABILITY_SELECT,
   assertNameFreeWhereAvailable,
@@ -19,7 +19,7 @@ import {
   personalOrOrganizationItemListIn,
   runAsSystemInTransaction,
   spaceAvailability,
-} from "@rakazo/db";
+} from "@autobots/db";
 import { BUILTIN_AGENT_SKILLS } from "./builtin-skills.prompt.js";
 
 export const SKILL_TOOL_NAMES = new Set([

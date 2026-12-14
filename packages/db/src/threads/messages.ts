@@ -1,6 +1,6 @@
-import type { MessageAuthor, MessageBlock, ReplyQuote, ToolHistory } from "@rakazo/contracts";
-import { ReplyQuotesSchema } from "@rakazo/contracts";
-import { splitToolHistory } from "@rakazo/core";
+import type { MessageAuthor, MessageBlock, ReplyQuote, ToolHistory } from "@autobots/contracts";
+import { ReplyQuotesSchema } from "@autobots/contracts";
+import { splitToolHistory } from "@autobots/core";
 import type { PrismaClient } from "../database/client.js";
 import { Prisma } from "../database/client.js";
 import { readJsonColumn } from "../database/json-column.js";

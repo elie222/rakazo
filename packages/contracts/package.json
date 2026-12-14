@@ -1,5 +1,5 @@
 {
-  "name": "@rakazo/contracts",
+  "name": "@autobots/contracts",
   "version": "0.1.0",
   "license": "Apache-2.0",
   "type": "module",
@@ -78,11 +78,6 @@
       "development": "./src/computers/computer.ts",
       "default": "./src/computers/computer.ts"
     },
-    "./billing": {
-      "types": "./src/billing/billing.ts",
-      "development": "./src/billing/billing.ts",
-      "default": "./src/billing/billing.ts"
-    },
     "./model-provider": {
       "types": "./src/models/model-provider.ts",
       "development": "./src/models/model-provider.ts",
@@ -132,11 +127,6 @@
       "types": "./src/account/auth.ts",
       "development": "./src/account/auth.ts",
       "default": "./src/account/auth.ts"
-    },
-    "./signup-survey": {
-      "types": "./src/account/signup-survey.ts",
-      "development": "./src/account/signup-survey.ts",
-      "default": "./src/account/signup-survey.ts"
     }
   },
   "scripts": {

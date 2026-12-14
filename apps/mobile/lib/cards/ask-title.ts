@@ -1,4 +1,4 @@
-import { CARD_TITLE_ESCAPED_CHARACTERS } from "@rakazo/core";
+import { CARD_TITLE_ESCAPED_CHARACTERS } from "@autobots/core";
 
 const ESCAPED = new RegExp(`\\\\(${CARD_TITLE_ESCAPED_CHARACTERS})`, "g");
 

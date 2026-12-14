@@ -1,13 +1,13 @@
-import { Trans } from "@lingui/react/macro";
-import { ChatMarkdown } from "@rakazo/chat-ui/web";
-import type { ThreadMessage } from "@rakazo/contracts";
-import { helperCardState } from "@rakazo/core";
-import { Button } from "@rakazo/ui-web/components/ui/button";
+import { ChatMarkdown } from "@autobots/chat-ui/web";
+import type { ThreadMessage } from "@autobots/contracts";
+import { helperCardState } from "@autobots/core";
+import { Button } from "@autobots/ui-web/components/ui/button";
 import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
-} from "@rakazo/ui-web/components/ui/collapsible";
+} from "@autobots/ui-web/components/ui/collapsible";
+import { Trans } from "@lingui/react/macro";
 import { ChevronDown } from "lucide-react";
 import { useState } from "react";
 

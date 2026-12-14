@@ -1,7 +1,7 @@
+import { SandboxRateLimitError } from "@autobots/adapter-kit";
+import { abortableDelay, deadlineSignal, withAbort } from "@autobots/core";
+import { getLogger } from "@autobots/logging";
 import type { BoatApi } from "@boatdev/sdk";
-import { SandboxRateLimitError } from "@rakazo/adapter-kit";
-import { abortableDelay, deadlineSignal, withAbort } from "@rakazo/core";
-import { getLogger } from "@rakazo/logging";
 import { sandboxNotFoundError } from "../../../computers/sandbox/sandbox-errors.js";
 import { createPublicOnlyFetch } from "../../../web/web-ssrf.js";
 import type { BoatSecret } from "./boat-errors.js";

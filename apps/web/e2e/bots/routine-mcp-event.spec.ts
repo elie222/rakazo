@@ -11,7 +11,7 @@ test.use({ timezoneId: "UTC" });
 
 test("selects an MCP event in the routine editor", async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 1280, height: 1000 });
-  await signup(page, `routine-mcp-${Date.now()}@rakazo.test`, "password12", "MCP Events");
+  await signup(page, `routine-mcp-${Date.now()}@autobots.test`, "password12", "MCP Events");
   await completeOnboarding(page);
   await page.route("**/rpc/routines/mcpEventServers", (route) =>
     route.fulfill({ json: { json: [{ id: "build-server", name: "Build events" }] } }),

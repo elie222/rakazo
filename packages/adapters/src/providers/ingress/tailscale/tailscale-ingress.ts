@@ -1,7 +1,7 @@
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { request } from "node:http";
 import { dirname } from "node:path";
-import type { IngressProvider, IngressStatus } from "@rakazo/adapter-kit";
+import type { IngressProvider, IngressStatus } from "@autobots/adapter-kit";
 import { z } from "zod";
 
 export type TailscaleIngressOptions = {

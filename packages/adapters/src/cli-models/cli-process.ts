@@ -4,7 +4,7 @@ import { lstatSync, mkdirSync, mkdtempSync, readdirSync } from "node:fs";
 import { lstat, mkdir } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
-import { getLogger } from "@rakazo/logging";
+import { getLogger } from "@autobots/logging";
 
 /**
  * What a signed-in CLI needs to find its own sign-in, reach the network and run; nothing else.
@@ -123,7 +123,7 @@ export async function privateProfile(name: string, label: string): Promise<strin
   }
   if (!isPrivateDirectory(await lstat(profile))) {
     throw new Error(
-      `Make ${name} in the Rakazo worker's home a private directory before using ${label}.`,
+      `Make ${name} in the Autobots worker's home a private directory before using ${label}.`,
     );
   }
   return profile;

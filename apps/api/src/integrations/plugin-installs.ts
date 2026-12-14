@@ -1,7 +1,6 @@
 import { createHash } from "node:crypto";
-import { ORPCError } from "@orpc/server";
-import type { SecretStore } from "@rakazo/adapter-kit";
-import type { PluginMcpServerEntry, PluginRepoFetcher } from "@rakazo/adapters";
+import type { SecretStore } from "@autobots/adapter-kit";
+import type { PluginMcpServerEntry, PluginRepoFetcher } from "@autobots/adapters";
 import {
   buildMcpCredentialBlob,
   isPluginLoadFault,
@@ -9,10 +8,10 @@ import {
   persistPreparedSecret,
   pluginPreviewDto,
   previewPluginInstall,
-} from "@rakazo/adapters";
-import type { Actor, CapabilityInstall, PluginPart } from "@rakazo/contracts";
-import { ClientError, installedPluginParts } from "@rakazo/core";
-import type { Prisma, PrismaClient } from "@rakazo/db";
+} from "@autobots/adapters";
+import type { Actor, CapabilityInstall, PluginPart } from "@autobots/contracts";
+import { ClientError, installedPluginParts } from "@autobots/core";
+import type { Prisma, PrismaClient } from "@autobots/db";
 import {
   AVAILABILITY_SELECT,
   assertNameFreeWhereAvailable,
@@ -27,8 +26,9 @@ import {
   requireManagedOrganizationId,
   runAsSystemInTransaction,
   spaceAvailability,
-} from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+} from "@autobots/db";
+import { getLogger } from "@autobots/logging";
+import { ORPCError } from "@orpc/server";
 import { assertNotInOrganization } from "./mcp-servers.js";
 
 export type PluginInstallOAuthInspection = {

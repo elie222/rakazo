@@ -1,8 +1,8 @@
+import type { McpServer } from "@autobots/contracts";
+import type { McpOAuthIssuerHint } from "@autobots/core";
+import { mcpOAuthIssuerHint, remoteMcpServerEdit, remoteMcpServerUpdate } from "@autobots/core";
+import { Button, Field, FieldLabel, Input } from "@autobots/ui-web";
 import { Trans, useLingui } from "@lingui/react/macro";
-import type { McpServer } from "@rakazo/contracts";
-import type { McpOAuthIssuerHint } from "@rakazo/core";
-import { mcpOAuthIssuerHint, remoteMcpServerEdit, remoteMcpServerUpdate } from "@rakazo/core";
-import { Button, Field, FieldLabel, Input } from "@rakazo/ui-web";
 import { ArrowUpRight, Check, Copy } from "lucide-react";
 import { useId, useState } from "react";
 import { useCopyText } from "../../lib/copy-text";

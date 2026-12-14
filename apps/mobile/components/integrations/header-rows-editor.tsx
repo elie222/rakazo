@@ -1,5 +1,5 @@
+import type { ModelHeaderRow } from "@autobots/contracts";
 import { useLingui } from "@lingui/react/macro";
-import type { ModelHeaderRow } from "@rakazo/contracts";
 import { StyleSheet, View } from "react-native";
 import { useMobileTokens, useThemedStyles } from "../../lib/native/native";
 import { NativeSymbol } from "../native/native-symbol";

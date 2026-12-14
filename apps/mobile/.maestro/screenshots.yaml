@@ -1,5 +1,5 @@
-appId: com.rakazo.app
-name: Rakazo mobile screenshots
+appId: io.github.sahilsaini432.autobots
+name: Autobots mobile screenshots
 tags:
   - screenshots
 ---
@@ -10,7 +10,7 @@ tags:
 
 # A cold API 34 emulator can show a launcher ANR over the healthy app.
 - extendedWaitUntil:
-    visible: "Sign up for Rakazo|Pixel Launcher isn't responding"
+    visible: "Sign up for Autobots|Pixel Launcher isn't responding"
     timeout: 60000
 - runFlow:
     when:
@@ -18,7 +18,7 @@ tags:
     commands:
       - tapOn: "Close app"
 - extendedWaitUntil:
-    visible: "Sign up for Rakazo"
+    visible: "Sign up for Autobots"
     timeout: 30000
 - takeScreenshot: "02-sign-up"
 - tapOn: "Sign in"
@@ -27,7 +27,7 @@ tags:
       notVisible:
         id: "server-address"
     commands:
-      - assertVisible: "Sign in to Rakazo"
+      - assertVisible: "Sign in to Autobots"
       - takeScreenshot: "01-sign-in"
       - tapOn: "Use a custom server"
 - assertVisible: "Server"
@@ -35,9 +35,9 @@ tags:
 - runFlow: helpers/server.yaml
 
 - tapOn: "Email"
-- inputText: ${RAKAZO_SCREENSHOT_EMAIL}
+- inputText: ${AUTOBOTS_SCREENSHOT_EMAIL}
 - tapOn: "Password"
-- inputText: ${RAKAZO_SCREENSHOT_PASSWORD}
+- inputText: ${AUTOBOTS_SCREENSHOT_PASSWORD}
 - hideKeyboard
 - tapOn: "Sign in"
 - tapOn:
@@ -76,50 +76,50 @@ tags:
 - tapOn:
     id: "search-sheet-close"
 
-- openLink: "rakazo:///new-group"
+- openLink: "autobots:///new-group"
 - assertVisible: "Search bots"
 - takeScreenshot: "08-new-group"
 
-- openLink: "rakazo:///new-bot"
+- openLink: "autobots:///new-bot"
 - assertVisible: "Name your Bot"
 - takeScreenshot: "08b-new-bot"
 
-- openLink: "rakazo:///new-space"
+- openLink: "autobots:///new-space"
 - assertVisible: "Customer support"
 - takeScreenshot: "09-new-space"
 
-- openLink: "rakazo:///account"
+- openLink: "autobots:///account"
 - extendedWaitUntil:
     visible: "General"
     timeout: 10000
 - takeScreenshot: "10-account"
-- openLink: "rakazo:///profile"
+- openLink: "autobots:///profile"
 - extendedWaitUntil:
     visible: "Change password"
     timeout: 10000
 - tapOn: "Change password"
 - assertVisible: "Current password"
 - takeScreenshot: "10b-change-password"
-- openLink: "rakazo:///general"
+- openLink: "autobots:///general"
 - scrollUntilVisible:
     element: "Notification settings"
     direction: DOWN
 - takeScreenshot: "10c-account-notifications"
 
-- openLink: "rakazo:///models"
+- openLink: "autobots:///models"
 - extendedWaitUntil:
     visible: "Main model"
     timeout: 10000
 - assertVisible: "Approval model"
 - takeScreenshot: "11-models"
 
-- openLink: "rakazo:///voice"
+- openLink: "autobots:///voice"
 - extendedWaitUntil:
     visible: "Scripted"
     timeout: 10000
 - takeScreenshot: "12-voice"
 
-- openLink: "rakazo:///integrations"
+- openLink: "autobots:///integrations"
 - extendedWaitUntil:
     visible: "Search apps"
     timeout: 10000
@@ -142,7 +142,7 @@ tags:
     timeout: 10000
 - takeScreenshot: "14b-mcp-server"
 
-- openLink: "rakazo:///thread?botId=${RAKAZO_SCREENSHOT_BOT_ID}&name=Researcher"
+- openLink: "autobots:///thread?botId=${AUTOBOTS_SCREENSHOT_BOT_ID}&name=Researcher"
 - extendedWaitUntil:
     visible: "The fixture workspace is ready."
     timeout: 10000
@@ -199,7 +199,7 @@ tags:
 - assertVisible: "Cancel reply"
 - tapOn: "Cancel reply"
 # Bot actions live in the bot's profile header.
-- openLink: "rakazo:///bot-profile?botId=${RAKAZO_SCREENSHOT_BOT_ID}&name=Researcher"
+- openLink: "autobots:///bot-profile?botId=${AUTOBOTS_SCREENSHOT_BOT_ID}&name=Researcher"
 - extendedWaitUntil:
     visible: "Bot actions"
     timeout: 10000
@@ -208,7 +208,7 @@ tags:
 - takeScreenshot: "16-bot-actions"
 - back
 
-- openLink: "rakazo:///bot-settings?botId=${RAKAZO_SCREENSHOT_BOT_ID}"
+- openLink: "autobots:///bot-settings?botId=${AUTOBOTS_SCREENSHOT_BOT_ID}"
 - extendedWaitUntil:
     visible: "Researcher"
     timeout: 10000
@@ -219,19 +219,19 @@ tags:
 - assertVisible: "Space default.*"
 - takeScreenshot: "17-bot-settings"
 
-- openLink: "rakazo:///computer?botId=${RAKAZO_SCREENSHOT_BOT_ID}&name=Researcher"
+- openLink: "autobots:///computer?botId=${AUTOBOTS_SCREENSHOT_BOT_ID}&name=Researcher"
 - extendedWaitUntil:
     visible: "Take control"
     timeout: 10000
 - takeScreenshot: "18-computer"
 
-- openLink: "rakazo:///computers"
+- openLink: "autobots:///computers"
 - extendedWaitUntil:
     visible: "Computers"
     timeout: 10000
 - takeScreenshot: "18b-computers"
 
-- openLink: "rakazo:///group-thread?groupId=${RAKAZO_SCREENSHOT_GROUP_ID}&name=Launch%20team"
+- openLink: "autobots:///group-thread?groupId=${AUTOBOTS_SCREENSHOT_GROUP_ID}&name=Launch%20team"
 - extendedWaitUntil:
     visible: "The fixture launch plan is ready."
     timeout: 10000
@@ -252,20 +252,20 @@ tags:
 - assertVisible: "Speak message"
 - back
 
-- openLink: "rakazo:///group-settings?groupId=${RAKAZO_SCREENSHOT_GROUP_ID}"
+- openLink: "autobots:///group-settings?groupId=${AUTOBOTS_SCREENSHOT_GROUP_ID}"
 - extendedWaitUntil:
     visible: "Delete group"
     timeout: 10000
 - takeScreenshot: "20-group-settings"
 
-- openLink: "rakazo:///routine?botId=${RAKAZO_SCREENSHOT_BOT_ID}&botName=Researcher&routineId=${RAKAZO_SCREENSHOT_ROUTINE_ID}"
+- openLink: "autobots:///routine?botId=${AUTOBOTS_SCREENSHOT_BOT_ID}&botName=Researcher&routineId=${AUTOBOTS_SCREENSHOT_ROUTINE_ID}"
 - extendedWaitUntil:
     visible: "Weekly fixture review"
     timeout: 10000
 - takeScreenshot: "21-routine"
 
 # Verify saved appearance changes on already-mounted screens and modal routes.
-- openLink: "rakazo:///general"
+- openLink: "autobots:///general"
 - extendedWaitUntil:
     visible: "Dark"
     timeout: 10000
@@ -276,37 +276,37 @@ tags:
     direction: DOWN
 - takeScreenshot: "22b-account-notifications-dark"
 
-- openLink: "rakazo:///new-group"
+- openLink: "autobots:///new-group"
 - assertVisible: "Search bots"
 - takeScreenshot: "24-new-group-dark"
 
-- openLink: "rakazo:///new-bot"
+- openLink: "autobots:///new-bot"
 - assertVisible: "Name your Bot"
 - takeScreenshot: "24b-new-bot-dark"
 
-- openLink: "rakazo:///new-space"
+- openLink: "autobots:///new-space"
 - assertVisible: "Customer support"
 - takeScreenshot: "25-new-space-dark"
 
-- openLink: "rakazo:///thread?botId=${RAKAZO_SCREENSHOT_BOT_ID}&name=Researcher"
+- openLink: "autobots:///thread?botId=${AUTOBOTS_SCREENSHOT_BOT_ID}&name=Researcher"
 - extendedWaitUntil:
     visible: "The fixture workspace is ready."
     timeout: 10000
 - takeScreenshot: "26-thread-dark"
 
-- openLink: "rakazo:///group-thread?groupId=${RAKAZO_SCREENSHOT_GROUP_ID}&name=Launch%20team"
+- openLink: "autobots:///group-thread?groupId=${AUTOBOTS_SCREENSHOT_GROUP_ID}&name=Launch%20team"
 - extendedWaitUntil:
     visible: "The fixture launch plan is ready."
     timeout: 10000
 - takeScreenshot: "27-group-thread-dark"
 
-- openLink: "rakazo:///group-settings?groupId=${RAKAZO_SCREENSHOT_GROUP_ID}"
+- openLink: "autobots:///group-settings?groupId=${AUTOBOTS_SCREENSHOT_GROUP_ID}"
 - assertVisible: "Delete group"
 - takeScreenshot: "28-group-settings-dark"
 
-- openLink: "rakazo:///general"
+- openLink: "autobots:///general"
 - tapOn: "Light"
-- openLink: "rakazo:///thread?botId=${RAKAZO_SCREENSHOT_BOT_ID}&name=Researcher"
+- openLink: "autobots:///thread?botId=${AUTOBOTS_SCREENSHOT_BOT_ID}&name=Researcher"
 - assertVisible: "The fixture workspace is ready."
 - takeScreenshot: "29-thread-light-restored"
 

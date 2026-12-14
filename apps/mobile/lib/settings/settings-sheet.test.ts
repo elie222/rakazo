@@ -1,10 +1,7 @@
 import { readdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import {
-  MOBILE_MCP_OAUTH_CALLBACK_URL,
-  MOBILE_MEETING_CALENDAR_CALLBACK_URL,
-} from "@rakazo/contracts";
+import { MOBILE_MCP_OAUTH_CALLBACK_URL } from "@autobots/contracts";
 import { describe, expect, it, vi } from "vitest";
 import { redirectSystemPath } from "../../app/+native-intent";
 import { receiveIncomingShare } from "../composer/incoming-share";
@@ -66,9 +63,9 @@ describe("settings sheet", () => {
 
 describe("settings links", () => {
   it.each([true, false])("opens the share target for cold/warm arrivals (%s)", (initial) => {
-    expect(redirectSystemPath({ path: "rakazo://expo-sharing", initial })).toBe("/share");
+    expect(redirectSystemPath({ path: "autobots://expo-sharing", initial })).toBe("/share");
   });
-  it.each([MOBILE_MCP_OAUTH_CALLBACK_URL, MOBILE_MEETING_CALENDAR_CALLBACK_URL])(
+  it.each([MOBILE_MCP_OAUTH_CALLBACK_URL])(
     "keeps the current screen when a browser sign-in returns to %s",
     (callback) => {
       const close = vi.fn();
@@ -82,7 +79,7 @@ describe("settings links", () => {
     },
   );
   it("still clears old shares when an MCP sign-in link starts the app", () => {
-    redirectSystemPath({ path: "rakazo://mcp-oauth?code=c&state=mobile-1", initial: true });
+    redirectSystemPath({ path: "autobots://mcp-oauth?code=c&state=mobile-1", initial: true });
 
     expect(receiveIncomingShare).toHaveBeenCalledWith(false, true);
   });
@@ -95,41 +92,43 @@ describe("settings links", () => {
   });
 
   it("reads the page from any link form", () => {
-    expect(isSettingsLink("rakazo:///models")).toBe(true);
+    expect(isSettingsLink("autobots:///models")).toBe(true);
     // Picker sessions only exist after an in-sheet push, never from a link.
-    expect(isSettingsLink("rakazo:///model-picker")).toBe(false);
-    expect(isSettingsLink("rakazo:///model-connection")).toBe(false);
-    expect(isSettingsLink("rakazo://voice")).toBe(true);
-    expect(isSettingsLink("rakazo:///account?focus=usage")).toBe(true);
-    expect(isSettingsLink("rakazo://integrations/")).toBe(true);
+    expect(isSettingsLink("autobots:///model-picker")).toBe(false);
+    expect(isSettingsLink("autobots:///model-connection")).toBe(false);
+    expect(isSettingsLink("autobots://voice")).toBe(true);
+    expect(isSettingsLink("autobots:///account?focus=usage")).toBe(true);
+    expect(isSettingsLink("autobots://integrations/")).toBe(true);
     expect(isSettingsLink("/change-password")).toBe(true);
-    expect(isSettingsLink("rakazo:///thread?botId=bot-1")).toBe(false);
-    expect(isSettingsLink("rakazo://group-thread?groupId=group-1")).toBe(false);
+    expect(isSettingsLink("autobots:///thread?botId=bot-1")).toBe(false);
+    expect(isSettingsLink("autobots://group-thread?groupId=group-1")).toBe(false);
     expect(isSettingsLink("/new")).toBe(false);
     expect(isSettingsLink("/artifacts")).toBe(false);
-    expect(isSettingsLink("rakazo:///artifacts")).toBe(false);
-    expect(isSettingsLink("rakazo://")).toBe(false);
-    expect(isSettingsLink("rakazo:///accounts")).toBe(false);
+    expect(isSettingsLink("autobots:///artifacts")).toBe(false);
+    expect(isSettingsLink("autobots://")).toBe(false);
+    expect(isSettingsLink("autobots:///accounts")).toBe(false);
   });
 
   it("closes the sheet before a link to another screen, and keeps settings links in it", () => {
     const close = vi.fn();
     const unregister = registerSettingsSheet(close);
 
-    expect(redirectSystemPath({ path: "rakazo:///voice", initial: false })).toBe("rakazo:///voice");
-    expect(redirectSystemPath({ path: "rakazo:///account?focus=usage", initial: false })).toBe(
-      "rakazo:///account?focus=usage",
+    expect(redirectSystemPath({ path: "autobots:///voice", initial: false })).toBe(
+      "autobots:///voice",
+    );
+    expect(redirectSystemPath({ path: "autobots:///account?focus=usage", initial: false })).toBe(
+      "autobots:///account?focus=usage",
     );
     expect(close).not.toHaveBeenCalled();
 
-    expect(redirectSystemPath({ path: "rakazo:///thread?botId=bot-1", initial: false })).toBe(
-      "rakazo:///thread?botId=bot-1",
+    expect(redirectSystemPath({ path: "autobots:///thread?botId=bot-1", initial: false })).toBe(
+      "autobots:///thread?botId=bot-1",
     );
     expect(close).toHaveBeenCalledTimes(1);
-    expect(redirectSystemPath({ path: "rakazo://expo-sharing", initial: true })).toBe("/share");
+    expect(redirectSystemPath({ path: "autobots://expo-sharing", initial: true })).toBe("/share");
     expect(close).toHaveBeenCalledTimes(2);
-    expect(redirectSystemPath({ path: "rakazo:///artifacts", initial: false })).toBe(
-      "rakazo:///artifacts",
+    expect(redirectSystemPath({ path: "autobots:///artifacts", initial: false })).toBe(
+      "autobots:///artifacts",
     );
     expect(close).toHaveBeenCalledTimes(3);
     unregister();
@@ -139,8 +138,8 @@ describe("settings links", () => {
 it("keeps Settings return markers out of incoming links", () => {
   expect(
     redirectSystemPath({
-      path: "rakazo:///space-members?spaceId=space-1&fromSettings=%2Fspaces#members",
+      path: "autobots:///space-members?spaceId=space-1&fromSettings=%2Fspaces#members",
       initial: false,
     }),
-  ).toBe("rakazo:///space-members?spaceId=space-1#members");
+  ).toBe("autobots:///space-members?spaceId=space-1#members");
 });

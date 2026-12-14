@@ -1,6 +1,26 @@
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type {
+  AdapterContext,
+  ConnectorCall,
+  ConnectorEvent,
+  ConnectorProvider,
+  ConnectorTool,
+  SecretStore,
+} from "@autobots/adapter-kit";
+import { SecretStoreUnavailableError } from "@autobots/adapter-kit";
+import type { McpOAuthEnvField } from "@autobots/contracts";
+import {
+  isLocalhostOrLoopbackIp,
+  mcpOAuthEnvReferences,
+  resolveMcpOAuthEnv,
+  resolveMcpOAuthFileTemplate,
+} from "@autobots/contracts";
+import type { McpServer, PrismaClient, ThreadEvents } from "@autobots/db";
+import { personalOrOrganizationItemIn, serverSecretIn } from "@autobots/db";
+import { getLogger } from "@autobots/logging";
+import { sanitizedError } from "@autobots/logging/monitoring";
 import { UnauthorizedError } from "@modelcontextprotocol/sdk/client/auth.js";
 import { SseError } from "@modelcontextprotocol/sdk/client/sse.js";
 import { StreamableHTTPError } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
@@ -12,26 +32,6 @@ import {
 } from "@modelcontextprotocol/sdk/server/auth/errors.js";
 import type { CallToolResult, Tool } from "@modelcontextprotocol/sdk/types.js";
 import { ErrorCode, McpError } from "@modelcontextprotocol/sdk/types.js";
-import type {
-  AdapterContext,
-  ConnectorCall,
-  ConnectorEvent,
-  ConnectorProvider,
-  ConnectorTool,
-  SecretStore,
-} from "@rakazo/adapter-kit";
-import { SecretStoreUnavailableError } from "@rakazo/adapter-kit";
-import type { McpOAuthEnvField } from "@rakazo/contracts";
-import {
-  isLocalhostOrLoopbackIp,
-  mcpOAuthEnvReferences,
-  resolveMcpOAuthEnv,
-  resolveMcpOAuthFileTemplate,
-} from "@rakazo/contracts";
-import type { McpServer, PrismaClient, ThreadEvents } from "@rakazo/db";
-import { personalOrOrganizationItemIn, serverSecretIn } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
-import { sanitizedError } from "@rakazo/logging/monitoring";
 import { catalogToolPrefix } from "../approvals/approval-effect.js";
 import {
   combineSignals,
@@ -1269,7 +1269,7 @@ export class McpConnector implements ConnectorProvider {
     credentialDir?: string;
     launchSecrets?: string[];
   }> {
-    let session = new McpSession({ name: `rakazo-${server.slug}`, elicitation: true });
+    let session = new McpSession({ name: `autobots-${server.slug}`, elicitation: true });
     let credentialDir: string | undefined;
     const launchSecrets: string[] = [];
     // Hoisted so a throw after the secret is decoded can still hand the material out.
@@ -1422,7 +1422,7 @@ export class McpConnector implements ConnectorProvider {
           // One private directory per launched process. A file path replaces an env value of
           // the same name; the API rejects such overlaps, so this is only a safe fallback.
           credentialDir = await mkdtemp(
-            join(this.options.credentialTempRoot ?? tmpdir(), "rakazo-mcp-"),
+            join(this.options.credentialTempRoot ?? tmpdir(), "autobots-mcp-"),
           );
           const dir = credentialDir;
           const previousOnClose = session.client.onclose;
@@ -1491,7 +1491,7 @@ export class McpConnector implements ConnectorProvider {
           if (!authProvider || !isRejectedTokenError(error)) throw error;
           await authProvider.replaceRejectedToken();
           await closeMcpResource(() => session.close());
-          session = new McpSession({ name: `rakazo-${server.slug}`, elicitation: true });
+          session = new McpSession({ name: `autobots-${server.slug}`, elicitation: true });
           await connect();
         }
       }

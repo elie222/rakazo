@@ -1,13 +1,13 @@
 import { randomBytes } from "node:crypto";
+import { deadlineSignal } from "@autobots/core";
+import { bestEffort } from "@autobots/logging";
 import type * as ExeSdk from "@exedev/sdk";
 import type { ExedevClient as Sdk, VM } from "@exedev/sdk";
-import { deadlineSignal } from "@rakazo/core";
-import { bestEffort } from "@rakazo/logging";
 
-/** Lifetime of the API tokens Rakazo signs with an SSH key; a fresh one is signed before it ends. */
+/** Lifetime of the API tokens Autobots signs with an SSH key; a fresh one is signed before it ends. */
 const SIGNED_TOKEN_MS = 60 * 60_000;
 const SIGNED_TOKEN_RENEW_MS = 5 * 60_000;
-/** The commands Rakazo runs: the ones a key for it needs. */
+/** The commands Autobots runs: the ones a key for it needs. */
 const COMMANDS = ["new", "ls", "ssh", "rm"];
 /**
  * With an API token, exe.dev issues each VM's token, adding a key to the account each time: one
@@ -128,7 +128,7 @@ export class ExeSdkClient implements ExeClient {
     const vm = (await this.sdk()).vm(name);
     const { signal } = options;
     if (!options.stdin) return this.ssh(vm, script, options);
-    const input = `/var/tmp/rakazo-input-${randomBytes(8).toString("hex")}`;
+    const input = `/var/tmp/autobots-input-${randomBytes(8).toString("hex")}`;
     let staged = false;
     try {
       const parts = await uploadInput(vm, input, options.stdin, signal, () => {
@@ -173,7 +173,7 @@ export class ExeSdkClient implements ExeClient {
     const sdk = await this.sdk();
     const result = await sdk.sshKeyGenerateApiKey({
       vm: name,
-      label: `rakazo-screen-${name}`,
+      label: `autobots-screen-${name}`,
       exp: `${hours}h`,
       signal,
     });
@@ -301,12 +301,12 @@ async function uploadInput(
 }
 
 /**
- * `rakazo/<revision>`: the commit the image was built from, which health reports too, since images
+ * `autobots/<revision>`: the commit the image was built from, which health reports too, since images
  * carry no release version. The SDK appends its own name and version.
  */
 export function userAgent(gitSha = process.env.GIT_SHA): string {
   const revision = gitSha?.trim();
-  return revision && revision !== "unknown" ? `rakazo/${revision.slice(0, 12)}` : "rakazo";
+  return revision && revision !== "unknown" ? `autobots/${revision.slice(0, 12)}` : "autobots";
 }
 
 function toVm(vm: VM): ExeVm {

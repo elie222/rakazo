@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
 
-import { TAKEOVER_COMPUTER_DONE_STATE } from "@rakazo/core";
+import { TAKEOVER_COMPUTER_DONE_STATE } from "@autobots/core";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { describe, expect, it, vi } from "vitest";
 
-vi.mock("@rakazo/chat-ui/web", () => ({
+vi.mock("@autobots/chat-ui/web", () => ({
   ChatMarkdown: ({ children }: { children: string }) => <p>{children}</p>,
 }));
 

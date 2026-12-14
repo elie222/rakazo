@@ -1,6 +1,6 @@
-import type { Bot, BotSection, Group } from "@rakazo/contracts";
-import { chatSnoozed, groupBotsForSidebar } from "@rakazo/core";
-import { bestEffort } from "@rakazo/logging/best-effort";
+import type { Bot, BotSection, Group } from "@autobots/contracts";
+import { chatSnoozed, groupBotsForSidebar } from "@autobots/core";
+import { bestEffort } from "@autobots/logging/best-effort";
 import type { Dispatch, SetStateAction } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { NavigateFunction } from "react-router-dom";

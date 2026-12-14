@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { isAbortError } from "@autobots/core";
 import type {
   Api,
   AssistantMessage,
@@ -10,7 +11,6 @@ import type {
   ProviderHeaders,
 } from "@earendil-works/pi-ai";
 import { AssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";
-import { isAbortError } from "@rakazo/core";
 import type { Dispatcher } from "undici";
 import { createNodeFetchDispatcher } from "../../../network/proxy-dispatcher.js";
 import { fetchPairedWithDispatcher, isNodeFetch } from "../../../network/undici-fetch.js";
@@ -334,7 +334,7 @@ export function reliableStreamOptions(
       sessionId,
       headers: {
         "x-opencode-session": sessionId,
-        "x-opencode-client": "rakazo",
+        "x-opencode-client": "autobots",
         ...next.headers,
       },
     };

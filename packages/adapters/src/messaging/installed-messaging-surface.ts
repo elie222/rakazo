@@ -7,7 +7,7 @@ import type {
   MessagingInstallProvider,
   MessagingSendRequest,
   MessagingSurface,
-} from "@rakazo/adapter-kit";
+} from "@autobots/adapter-kit";
 import { credentialDigest } from "../secrets/credential-digest.js";
 import { MessagingSendError, messagingAddresses } from "./chat-sdk-surface.js";
 

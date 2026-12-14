@@ -1,5 +1,5 @@
+import { PAGE_RUNTIME_PATH } from "@autobots/core";
 import { expect, test } from "@playwright/test";
-import { PAGE_RUNTIME_PATH } from "@rakazo/core";
 import { captureScreenshot } from "../helpers/helpers";
 
 test("ColumnSeries draws a comparison series in quiet grey beside the primary one", async ({
@@ -29,7 +29,7 @@ test("ColumnSeries draws a comparison series in quiet grey beside the primary on
   await page.setContent('<!doctype html><html><body><div id="root"></div></body></html>');
   await page.addScriptTag({ content: await runtime.text() });
   await page.addScriptTag({
-    content: `window.RakazoPage.mount(${JSON.stringify({ code, theme: "light", errorTitle: "Error", lang: "en" })});`,
+    content: `window.AutobotsPage.mount(${JSON.stringify({ code, theme: "light", errorTitle: "Error", lang: "en" })});`,
   });
 
   const charts = page.locator(".rk-chart");

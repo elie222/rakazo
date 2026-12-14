@@ -3,7 +3,7 @@ import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { USER_DEVICE_CONNECT_PATH } from "@rakazo/contracts";
+import { USER_DEVICE_CONNECT_PATH } from "@autobots/contracts";
 import type { PreviewServer } from "vite";
 import { preview } from "vite";
 import { afterEach, describe, expect, it } from "vitest";
@@ -33,7 +33,7 @@ async function startPreview(
   target: string,
   allowedHosts: string[] | true = ["app.example.test", ".team.example.test"],
 ) {
-  const root = await mkdtemp(path.join(tmpdir(), "rakazo-api-proxy-"));
+  const root = await mkdtemp(path.join(tmpdir(), "autobots-api-proxy-"));
   cleanup.push(() => rm(root, { recursive: true, force: true }));
   await mkdir(path.join(root, "dist"));
   await writeFile(path.join(root, "dist", "index.html"), "<!doctype html>");

@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <title>Rakazo computer</title>
+    <title>Autobots computer</title>
     <style>
       html,
       body,
@@ -188,12 +188,12 @@
         root.classList.add("noVNC_connected");
       });
       rfb.addEventListener("securityfailure", (event) => {
-        root.setAttribute("data-rakazo-screen-error", event.detail?.reason ?? "");
+        root.setAttribute("data-autobots-screen-error", event.detail?.reason ?? "");
       });
       rfb.addEventListener("disconnect", (event) => {
         root.classList.remove("noVNC_connecting", "noVNC_connected");
-        if (!event.detail?.clean && !root.hasAttribute("data-rakazo-screen-error")) {
-          root.setAttribute("data-rakazo-screen-error", "");
+        if (!event.detail?.clean && !root.hasAttribute("data-autobots-screen-error")) {
+          root.setAttribute("data-autobots-screen-error", "");
         }
       });
       rfb.viewOnly = flag("view_only");
@@ -201,7 +201,7 @@
       rfb.clipViewport = false;
       attachRemoteClipboardCopy(rfb);
       if (!rfb.viewOnly) attachHostClipboardPaste(rfb);
-      if (!rfb.viewOnly && (isTouchBrowser() || window.__rakazoNativeKeys)) {
+      if (!rfb.viewOnly && (isTouchBrowser() || window.__autobotsNativeKeys)) {
         const keyboardInput = document.getElementById("mobile-keyboard-input");
         attachMobilePaste(rfb, {
           button: document.getElementById("mobile-paste"),

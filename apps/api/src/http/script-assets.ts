@@ -1,8 +1,8 @@
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
-import { CHART_RUNTIME_PATH, PAGE_RUNTIME_PATH } from "@rakazo/core/page-viewer";
-import { buildChartRuntime, buildPageRuntime } from "@rakazo/page-kit/runtime-build";
+import { CHART_RUNTIME_PATH, PAGE_RUNTIME_PATH } from "@autobots/core/page-viewer";
+import { buildChartRuntime, buildPageRuntime } from "@autobots/page-kit/runtime-build";
 import type { Hono } from "hono";
 import { matchesIfNoneMatch } from "./conditional-request.js";
 
@@ -40,9 +40,9 @@ const loadDiagramScript = cachedScript(async () => {
 // Built with the server bundle, so no compiler runs in production; development builds it once per
 // process. Revalidated on every use, so a page never renders with a kit older than the server that
 // checked it.
-declare const __RAKAZO_PAGE_RUNTIME__: string;
+declare const __AUTOBOTS_PAGE_RUNTIME__: string;
 
-declare const __RAKAZO_CHART_RUNTIME__: string;
+declare const __AUTOBOTS_CHART_RUNTIME__: string;
 
 function viewerScript(name: string, build: () => Promise<string>) {
   return cachedScript(async () => {
@@ -53,10 +53,10 @@ function viewerScript(name: string, build: () => Promise<string>) {
 }
 
 const loadPageRuntime = viewerScript("page-runtime", async () =>
-  typeof __RAKAZO_PAGE_RUNTIME__ === "string" ? __RAKAZO_PAGE_RUNTIME__ : buildPageRuntime(),
+  typeof __AUTOBOTS_PAGE_RUNTIME__ === "string" ? __AUTOBOTS_PAGE_RUNTIME__ : buildPageRuntime(),
 );
 const loadChartRuntime = viewerScript("chart-runtime", async () =>
-  typeof __RAKAZO_CHART_RUNTIME__ === "string" ? __RAKAZO_CHART_RUNTIME__ : buildChartRuntime(),
+  typeof __AUTOBOTS_CHART_RUNTIME__ === "string" ? __AUTOBOTS_CHART_RUNTIME__ : buildChartRuntime(),
 );
 
 /** Public scripts with the same bytes for every caller. */

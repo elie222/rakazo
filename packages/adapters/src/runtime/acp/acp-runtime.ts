@@ -2,18 +2,18 @@ import { createHash, randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { AgentToolResult } from "@earendil-works/pi-agent-core";
-import type { Api, Model, Models } from "@earendil-works/pi-ai";
-import { validateToolArguments } from "@earendil-works/pi-ai";
-import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import type {
   AdapterContext,
   AgentRunRequest,
   AgentRuntime,
   AgentRuntimeEvent,
-} from "@rakazo/adapter-kit";
-import { abortableDelay, pollUntil } from "@rakazo/core";
-import { bestEffort, getLogger } from "@rakazo/logging";
+} from "@autobots/adapter-kit";
+import { abortableDelay, pollUntil } from "@autobots/core";
+import { bestEffort, getLogger } from "@autobots/logging";
+import type { AgentToolResult } from "@earendil-works/pi-agent-core";
+import type { Api, Model, Models } from "@earendil-works/pi-ai";
+import { validateToolArguments } from "@earendil-works/pi-ai";
+import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { isTerminatingReplyResult, terminatingReplyText } from "../../approvals/approval-effect.js";
 import { cliEnv, privateFolder } from "../../cli-models/cli-process.js";
 import type { PersonalCliAccessCheck } from "../../cli-models/personal-access.js";
@@ -49,8 +49,8 @@ import {
 import { contentHash, turnText } from "./acp-turn.js";
 import { unknownToolText } from "./acp-turn.prompt.js";
 
-/** The MCP server name the CLI sees Rakazo's tools under. */
-export const ACP_TOOL_SERVER = "rakazo";
+/** The MCP server name the CLI sees Autobots's tools under. */
+export const ACP_TOOL_SERVER = "autobots";
 
 /**
  * A CLI-run bot has one model, the CLI's, so there is no separate computer mode to switch into:
@@ -70,7 +70,7 @@ const MAX_REMEMBERED_REPLIES = 200;
 /** How long a turn that ends early waits for the CLI to settle its cancelled prompt. */
 const CANCEL_GRACE_MS = 3_000;
 
-const agentFolder = privateFolder("rakazo-agent-cli", false);
+const agentFolder = privateFolder("autobots-agent-cli", false);
 
 let toolHostModels: Models | undefined;
 
@@ -83,9 +83,9 @@ interface AcpAgentRuntimeOptions {
 /**
  * Runs the turns of the deployment model `descriptor` names through that agent CLI over the Agent
  * Client Protocol; every other model keeps running on `fallback`. The CLI runs the bot's loop with
- * its own tools off: it gets Rakazo's instructions as its system prompt and Rakazo's tools through
- * a loopback MCP endpoint, where each call runs the way any Rakazo tool call runs, approvals and
- * pauses included. Rakazo stores and shows the chat as it does for any bot.
+ * its own tools off: it gets Autobots's instructions as its system prompt and Autobots's tools through
+ * a loopback MCP endpoint, where each call runs the way any Autobots tool call runs, approvals and
+ * pauses included. Autobots stores and shows the chat as it does for any bot.
  */
 export function acpAgentRuntime(
   fallback: AgentRuntime,
@@ -159,7 +159,7 @@ export function acpAgentRuntime(
   return runtime;
 }
 
-/** The CLI used a tool of its own, which Rakazo keeps off. */
+/** The CLI used a tool of its own, which Autobots keeps off. */
 class OwnToolUseError extends Error {}
 
 class TurnAborted extends Error {}
@@ -174,11 +174,11 @@ async function runAcpTurn(
 ): Promise<void> {
   const refusal = options.accessCheck
     ? await options.accessCheck()
-    : `${descriptor.label} runs only inside the Rakazo API and worker.`;
+    : `${descriptor.label} runs only inside the Autobots API and worker.`;
   if (refusal) throw new Error(refusal);
   signal.throwIfAborted();
 
-  // A helper call (a summary, a check, a page revision, a meeting answer) is not a chat turn: it
+  // A helper call (a summary, a check, a page revision) is not a chat turn: it
   // gets a session of its own that is deleted afterwards, and leaves the chat's session alone.
   // Chat turns are answers or background helper runs, and always have tools.
   const oneShot =
@@ -190,7 +190,7 @@ async function runAcpTurn(
     createHash("sha256").update(`${descriptor.id}\0${request.botId}`).digest("hex").slice(0, 24),
   );
   await mkdir(cwd, { recursive: true, mode: 0o700 });
-  const files = await mkdtemp(join(tmpdir(), "rakazo-agent-cli-turn-"));
+  const files = await mkdtemp(join(tmpdir(), "autobots-agent-cli-turn-"));
 
   const toolBudget = toolCallBudgetFor(request.runId, 0);
   let connection: AcpConnection | undefined;
@@ -247,7 +247,7 @@ async function runAcpTurn(
     let thinking = false;
     let replaying = false;
 
-    // One call at a time, as Rakazo's tools expect where one call can change what the next acts on
+    // One call at a time, as Autobots's tools expect where one call can change what the next acts on
     // or pause the turn.
     let toolsDone: Promise<unknown> = Promise.resolve();
     const callTool = (name: string, args: Record<string, unknown>): Promise<CallToolResult> => {
@@ -298,7 +298,7 @@ async function runAcpTurn(
 
     const refuse = (reason: string) => {
       violation ??= new OwnToolUseError(
-        `${descriptor.label} tried to use its own tools (${reason}), which Rakazo keeps off. The turn was stopped.`,
+        `${descriptor.label} tried to use its own tools (${reason}), which Autobots keeps off. The turn was stopped.`,
       );
       cancelTurn();
       // After any answer the agent is owed has gone out.
@@ -336,7 +336,7 @@ async function runAcpTurn(
             : typeof update.name === "string"
               ? update.name
               : undefined;
-          // Every call the CLI reports must be one of Rakazo's; anything else means its own
+          // Every call the CLI reports must be one of Autobots's; anything else means its own
           // tools were not off after all.
           if (update.sessionUpdate === "tool_call" || name !== undefined) {
             if (!name || !ownToolCalls.has(name)) refuse(name ?? "an unnamed tool");
@@ -382,7 +382,7 @@ async function runAcpTurn(
         },
         async onRequest(method, params) {
           if (method === "session/request_permission") {
-            // Rakazo's own tools are allowed up front, so a request is for one of the CLI's.
+            // Autobots's own tools are allowed up front, so a request is for one of the CLI's.
             const toolCall = (params.toolCall ?? {}) as Update;
             refuse(String(toolCall.name ?? toolCall.title ?? "a permission request"));
             return { outcome: { outcome: "cancelled" } };
@@ -436,7 +436,7 @@ async function runAcpTurn(
         if (sessionCapabilities.resume) {
           opened = await step(agent.request<Update>("session/resume", resume));
         } else {
-          // Loading replays the session's history as updates; Rakazo already shows it.
+          // Loading replays the session's history as updates; Autobots already shows it.
           replaying = true;
           opened = await step(agent.request<Update>("session/load", resume));
         }
@@ -537,7 +537,7 @@ async function runAcpTurn(
         `${descriptor.label} reached its limit of steps in one turn before it finished.`,
       );
     }
-    // Only a finished turn, or one Rakazo cancelled itself, is complete.
+    // Only a finished turn, or one Autobots cancelled itself, is complete.
     if (stopReason !== "end_turn" && !(stopReason === "cancelled" && cancelled)) {
       throw new Error(`${descriptor.label} stopped the turn before it finished.`);
     }

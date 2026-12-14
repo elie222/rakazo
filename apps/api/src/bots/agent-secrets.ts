@@ -1,21 +1,21 @@
-import { ORPCError } from "@orpc/server";
-import type { SecretStore } from "@rakazo/adapter-kit";
+import type { SecretStore } from "@autobots/adapter-kit";
 import {
   forgetBotSecret,
   getBotSecretMetadata,
   listBotSecretMetadata,
   storeBotSecret,
-} from "@rakazo/adapters";
-import type { Actor } from "@rakazo/contracts";
+} from "@autobots/adapters";
+import type { Actor } from "@autobots/contracts";
 import {
   AGENT_SECRET_NAME_PATTERN,
   BotSecretAuth,
   BotSecretName,
   commandVariableName,
   commandVariableProblem,
-} from "@rakazo/contracts";
-import type { PrismaClient } from "@rakazo/db";
-import { requireSpaceOwner } from "@rakazo/db";
+} from "@autobots/contracts";
+import type { PrismaClient } from "@autobots/db";
+import { requireSpaceOwner } from "@autobots/db";
+import { ORPCError } from "@orpc/server";
 
 type AgentSecretDeps = {
   prisma: PrismaClient;

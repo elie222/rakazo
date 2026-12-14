@@ -3,8 +3,6 @@
 Move a deployment to a new release, handle one-time migrations, and let the updater sidecar do it
 for you.
 
-English | [简体中文](./zh-CN/self-host-upgrading.md)
-
 ## Knowing you are behind
 
 When the server was built from an official commit (`GIT_SHA` is set, as in published images), the
@@ -36,10 +34,10 @@ are running. Compose stops the old worker before it starts the new one, and the 
 jobs it is running to finish, for up to 50 minutes, instead of cutting them off; new jobs start once
 the new worker is up. The API starts only after the `migrate` container finishes, so a migration failure keeps the new API
 from starting. A failed CLI recreate does not auto-roll back; recover with the previous
-`RAKAZO_IMAGE_TAG` (or rebuild `local`) and `up -d --wait --pull never`.
+`AUTOBOTS_IMAGE_TAG` (or rebuild `local`) and `up -d --wait --pull never`.
 
 The updater sidecar has its own image and tag so an update never recreates the process performing
-it. Move it deliberately by setting `RAKAZO_UPDATER_IMAGE_TAG` to the full `sha-<commit>` tag, then
+it. Move it deliberately by setting `AUTOBOTS_UPDATER_IMAGE_TAG` to the full `sha-<commit>` tag, then
 running `docker compose … pull updater && docker compose … up -d --wait --pull never updater`.
 Sidecar `/apply` and `/rollback` recover a failed recreate by redeploying the previously cached
 image when possible; if that also fails, they report a possible mixed-version runtime.
@@ -55,12 +53,12 @@ desktop app, `install-images.sh`, the updater sidecar and `infra/compose/deploy-
 when it is missing.
 Elsewhere, add it yourself (`openssl rand -hex 16`) before you pull, or Compose stops at config
 validation with `Set POSTGRES_APP_PASSWORD in .env`. On first start, the API creates the
-`rakazo_app` login, and the API and worker then connect as it. Nothing else changes, and the
+`autobots_app` login, and the API and worker then connect as it. Nothing else changes, and the
 upgrade does not rewrite any data.
 
 If a feature misbehaves under row-level security, run `ALTER ROLE <login> BYPASSRLS;` on the login
-in `DATABASE_URL` (`rakazo_app` in Compose) as a superuser (the Compose owner is one), then
-restart the API and worker. Role attributes are not inherited, so granting it to `rakazo_app` does
+in `DATABASE_URL` (`autobots_app` in Compose) as a superuser (the Compose owner is one), then
+restart the API and worker. Role attributes are not inherited, so granting it to `autobots_app` does
 nothing for a separate login. The app then runs as before, with a startup warning, and later
 migrations leave that login alone. Undo it with
 `NOBYPASSRLS` and another restart, then search the API and worker logs for
@@ -82,21 +80,21 @@ Take a backup and run the drill on it first ([encrypted backups](./self-host-bac
 Then update the checkout and run the upgrade as root:
 
 ```bash
-cd /srv/rakazo
+cd /srv/autobots
 git pull --ff-only
 sudo infra/compose/upgrade-postgres.sh
 ```
 
 When the stack uses other Compose files, such as the Docker computers overlay or the
 source-checkout stack, pass all of them:
-`sudo RAKAZO_DEPLOY_DIR="$PWD" infra/compose/upgrade-postgres.sh infra/compose/docker-compose.yml`.
+`sudo AUTOBOTS_DEPLOY_DIR="$PWD" infra/compose/upgrade-postgres.sh infra/compose/docker-compose.yml`.
 Set `COMPOSE_PROJECT_NAME` if the stack runs under a custom `-p`, and on restricted networks set
-`RAKAZO_POSTGRES_16_IMAGE` to your mirror of the previous Postgres 16 image (`POSTGRES_IMAGE` must
+`AUTOBOTS_POSTGRES_16_IMAGE` to your mirror of the previous Postgres 16 image (`POSTGRES_IMAGE` must
 now name a Postgres 18 image).
 
 The script stops the stack, copies every role (with its password) and database from Postgres 16
 with `pg_dumpall`, and compares roles, memberships, ownership, grants, row-level security
-policies, sequences and the row count of every table. It also checks that `rakazo_app` signs in
+policies, sequences and the row count of every table. It also checks that `autobots_app` signs in
 with `POSTGRES_APP_PASSWORD` and does not bypass row-level security. Only then does it switch
 Postgres 18 over and restart the services that were running. The site is down for the whole copy,
 which takes about as long as dumping and restoring the database: a few minutes for a small one.
@@ -156,22 +154,22 @@ because a Space can have more than one account for the same app.
 
 ## Published images and tags
 
-`.github/workflows/publish-server-image.yml` publishes to `ghcr.io/<owner>/<repo>/…`, derived from
+The CI publish workflow publishes to `ghcr.io/<owner>/<repo>/…`, derived from
 `${{ github.repository }}` rather than hardcoded, so a fork's CI fills the fork's own namespace. For
 this repository that is:
 
-| Image                             | Contents                                                                |
-| --------------------------------- | ----------------------------------------------------------------------- |
-| `ghcr.io/elie222/rakazo/app`      | api, worker, web, and sandbox supervisor — one image, multiple commands |
-| `ghcr.io/elie222/rakazo/computer` | Linux desktop used as each bot computer                                 |
-| `ghcr.io/elie222/rakazo/updater`  | the updater sidecar, plus the Docker CLI                                |
+| Image                                     | Contents                                                                |
+| ----------------------------------------- | ----------------------------------------------------------------------- |
+| `ghcr.io/sahilsaini432/autobots/app`      | api, worker, web, and sandbox supervisor — one image, multiple commands |
+| `ghcr.io/sahilsaini432/autobots/computer` | Linux desktop used as each bot computer                                 |
+| `ghcr.io/sahilsaini432/autobots/updater`  | the updater sidecar, plus the Docker CLI                                |
 
 `infra/compose/docker-compose.images.yml` is the no-checkout path for those app and computer tags
 plus Postgres. The supervisor runs from the app image on the internal network only (not a separate
 published supervisor image, and no host port). Production Compose (`docker-compose.prod.yml`) can
-also pull the same app tags once `RAKAZO_IMAGE_TAG` is set to a published value.
+also pull the same app tags once `AUTOBOTS_IMAGE_TAG` is set to a published value.
 
-If you deploy from your own fork, set `RAKAZO_IMAGE` and `RAKAZO_UPDATER_IMAGE` to your namespace —
+If you deploy from your own fork, set `AUTOBOTS_IMAGE` and `AUTOBOTS_UPDATER_IMAGE` to your namespace —
 your CI cannot publish into someone else's.
 
 | Tag                   | Published on                                   | Moves?                                        |
@@ -197,8 +195,7 @@ stable `vX.Y.Z` has been published, GHCR may only have `edge` and `sha-*` tags; 
 `latest` unless that tag exists in the registry.
 
 Building the images yourself does not need QEMU. `docker compose up --build` builds for the host's
-own architecture, and a fork publishing multi-arch images should do what `publish-server-image.yml`
-does: build each architecture on a native runner (GitHub Actions provides `ubuntu-24.04-arm` for
+own architecture, and a fork publishing multi-arch images should do the same: build each architecture on a native runner (GitHub Actions provides `ubuntu-24.04-arm` for
 public repositories) and merge the digests into one manifest. QEMU emulation
 (`docker/setup-qemu-action`, `binfmt`) still works if you have no native arm64 machine, but it is
 many times slower, hours rather than minutes for the `computer` image.
@@ -208,7 +205,7 @@ not `latest` or a moving minor tag. A registry tag is not an OCI digest and GHCR
 replace it, so the trust boundary remains this repository's publishing credentials. The workflow
 reduces that boundary by using SHA-pinned actions, read-only pull-request jobs, digest-pinned base
 images, SBOM/provenance output, and a GitHub build attestation. Operators who require registry-level
-content addressing can pin `RAKAZO_IMAGE` outside the automatic updater to a verified digest.
+content addressing can pin `AUTOBOTS_IMAGE` outside the automatic updater to a verified digest.
 
 Rollback never contacts the registry: it redeploys the previous tag from the local Docker cache,
 so a later tag move cannot change rollback content. Do not prune the previous application image
@@ -224,7 +221,7 @@ and refuses the official path until a stable `vX.Y.Z` exists.
 
 Compose production deployments offer an opt-in `updater` profile on a private `control` network.
 Normal deployments do not start it or require its credential. To enable it, set a dedicated
-`RAKAZO_UPDATER_TOKEN` and explicitly start the profile:
+`AUTOBOTS_UPDATER_TOKEN` and explicitly start the profile:
 
 ```bash
 docker compose --env-file .env -f infra/compose/docker-compose.prod.yml \
@@ -232,7 +229,7 @@ docker compose --env-file .env -f infra/compose/docker-compose.prod.yml \
 ```
 
 It exposes `/health`, `/state`, `/plan`, `/apply`, and `/rollback` at `http://updater:7092` with
-`RAKAZO_UPDATER_TOKEN`. Operator CLI upgrades above do not need it; the sidecar is for automated
+`AUTOBOTS_UPDATER_TOKEN`. Operator CLI upgrades above do not need it; the sidecar is for automated
 apply/rollback over that private HTTP API. Only deployment tooling calls it; app accounts have no update endpoint, and the application API does not receive the updater token.
 
 The API cannot update itself — its image has no `.git`, and nothing inside the container would
@@ -240,10 +237,10 @@ restart it — so the work happens in a separate `updater` container that outliv
 
 - _Official repository:_ resolves the newest stable release and its source commit with
   `git ls-remote --tags`, pins the corresponding full `sha-<commit>` image tag in `.env`, keeps the
-  outgoing tag in `RAKAZO_IMAGE_TAG_PREVIOUS`, explicitly pulls the new image, then runs
+  outgoing tag in `AUTOBOTS_IMAGE_TAG_PREVIOUS`, explicitly pulls the new image, then runs
   `up -d --wait --pull never`. No build runs on the server.
 - _Fork (Advanced):_ a fork has no published images, so the sidecar fast-forwards the checkout in
-  `RAKAZO_DEPLOY_DIR` and runs `up -d --build`. This builds on the server and takes minutes rather
+  `AUTOBOTS_DEPLOY_DIR` and runs `up -d --build`. This builds on the server and takes minutes rather
   than seconds. Point it only at a fork you control and have reviewed — the sidecar runs that
   Compose file through a root-equivalent Docker socket.
 
@@ -267,19 +264,19 @@ For a published-image installation on Linux, add these settings to the host's `.
 
 ```dotenv
 COMPOSE_PROFILES=updater
-RAKAZO_DEPLOY_DIR=/srv/rakazo
-RAKAZO_AUTO_UPDATE_INTERVAL_HOURS=6
+AUTOBOTS_DEPLOY_DIR=/srv/autobots
+AUTOBOTS_AUTO_UPDATE_INTERVAL_HOURS=6
 ```
 
-Use the actual absolute deployment directory for `RAKAZO_DEPLOY_DIR`; Docker Desktop paths need
-the mapping described below. The installer generates `RAKAZO_UPDATER_TOKEN` for new installs.
+Use the actual absolute deployment directory for `AUTOBOTS_DEPLOY_DIR`; Docker Desktop paths need
+the mapping described below. The installer generates `AUTOBOTS_UPDATER_TOKEN` for new installs.
 For an older installation, append a dedicated token without printing it:
 
 ```bash
-printf '\nRAKAZO_UPDATER_TOKEN=%s\n' "$(openssl rand -hex 32)" >> .env
+printf '\nAUTOBOTS_UPDATER_TOKEN=%s\n' "$(openssl rand -hex 32)" >> .env
 ```
 
-Keep an existing token. If your stack uses an overlay, set `RAKAZO_COMPOSE_FILE` to the same
+Keep an existing token. If your stack uses an overlay, set `AUTOBOTS_COMPOSE_FILE` to the same
 ordered file list you use manually, for example
 `docker-compose.images.yml:docker-compose.override.yml`. The images stack pulls the computer
 image and recreates its one-shot pull stub along with the supervisor by default; existing bot
@@ -345,7 +342,7 @@ uniform previous release. A failed repair of the current release or a mixed runt
 manual intervention; retrying the failed target is not described as restoring a previous release. Database migrations are never
 reversed by image recovery.
 
-To pause scheduling, set `RAKAZO_AUTO_UPDATE_INTERVAL_HOURS=0` in `.env`, then run the same
+To pause scheduling, set `AUTOBOTS_AUTO_UPDATE_INTERVAL_HOURS=0` in `.env`, then run the same
 `up -d updater` command. Set it back to `6` and recreate the updater to resume. Pause before a
 manual rollback, or the next scheduled check will apply the newer release again. `/state` reports
 `autoUpdateIntervalHours` alongside the last update result; the existing `/apply` and `/rollback`
@@ -360,7 +357,7 @@ putting it in command-line arguments:
 # Inspect the schedule and last update result.
 docker compose --env-file .env -f docker-compose.images.yml exec -T updater node -e '
 fetch("http://127.0.0.1:7092/state", {
-  headers: {authorization: "Bearer " + process.env.RAKAZO_UPDATER_TOKEN}
+  headers: {authorization: "Bearer " + process.env.AUTOBOTS_UPDATER_TOKEN}
 }).then(async response => {
   console.log(await response.text());
   if (!response.ok) process.exitCode = 1;
@@ -370,7 +367,7 @@ fetch("http://127.0.0.1:7092/state", {
 docker compose --env-file .env -f docker-compose.images.yml exec -T updater node -e '
 fetch("http://127.0.0.1:7092/rollback", {
   method: "POST",
-  headers: {authorization: "Bearer " + process.env.RAKAZO_UPDATER_TOKEN}
+  headers: {authorization: "Bearer " + process.env.AUTOBOTS_UPDATER_TOKEN}
 }).then(async response => {
   const result = await response.json();
   console.log(JSON.stringify(result, null, 2));
@@ -401,17 +398,17 @@ manually before scheduling can proceed. Cloud CI deployment triggers remain unch
 
 ## The deploy directory must be one path
 
-`RAKAZO_DEPLOY_DIR` is bind-mounted into the updater at the same path it is read from
-(`${RAKAZO_DEPLOY_DIR}:${RAKAZO_DEPLOY_DIR}`), and that is load-bearing rather than tidy. Production
-Compose defaults both sides to `/srv/rakazo`; set the variable for any other layout. When the
-updater runs `docker compose -p <project> --file $RAKAZO_DEPLOY_DIR/infra/compose/docker-compose.prod.yml up -d`,
+`AUTOBOTS_DEPLOY_DIR` is bind-mounted into the updater at the same path it is read from
+(`${AUTOBOTS_DEPLOY_DIR}:${AUTOBOTS_DEPLOY_DIR}`), and that is load-bearing rather than tidy. Production
+Compose defaults both sides to `/srv/autobots`; set the variable for any other layout. When the
+updater runs `docker compose -p <project> --file $AUTOBOTS_DEPLOY_DIR/infra/compose/docker-compose.prod.yml up -d`,
 the Compose CLI _inside_ the container expands this file's relative bind mounts — `../../.env`,
 `./Caddyfile.prod` — against that path and hands the results to the daemon. The daemon has to be
 able to resolve the same strings, or it silently creates empty directories where your `.env` and
 Caddyfile should be. Compose makes the effective `-p` value available for interpolation but does
 not automatically put it in a container's environment, so the production file explicitly assigns
 `COMPOSE_PROJECT_NAME` to the updater. A standalone sidecar can instead set
-`RAKAZO_COMPOSE_PROJECT_NAME`; the final fallback is `rakazo-prod`. Without that propagation, a
+`AUTOBOTS_COMPOSE_PROJECT_NAME`; the final fallback is `autobots-prod`. Without that propagation, a
 stack started with `-p something-else` would be left alone while a second project with a new empty
 Postgres volume came up beside it.
 
@@ -419,16 +416,16 @@ The value therefore has to be the path **the daemon** sees, which is not always 
 sees:
 
 - **Linux.** The daemon shares the host filesystem, so the checkout path is the answer:
-  `/srv/rakazo` is the default and supported production layout. Set `RAKAZO_DEPLOY_DIR` explicitly
+  `/srv/autobots` is the default and supported production layout. Set `AUTOBOTS_DEPLOY_DIR` explicitly
   when the checkout is elsewhere.
 - **Docker Desktop (Windows/macOS).** The daemon runs in a VM that mounts your drive somewhere else.
-  On Windows, `C:` appears at `/run/desktop/mnt/host/c`, so a checkout at `C:\Users\you\rakazo` is
-  `RAKAZO_DEPLOY_DIR=/run/desktop/mnt/host/c/Users/you/rakazo`. Host Git may use `core.autocrlf=true`; the updater ignores CR-only diffs so that does not block `/apply`. Verify the mount before deploying:
+  On Windows, `C:` appears at `/run/desktop/mnt/host/c`, so a checkout at `C:\Users\you\autobots` is
+  `AUTOBOTS_DEPLOY_DIR=/run/desktop/mnt/host/c/Users/you/autobots`. Host Git may use `core.autocrlf=true`; the updater ignores CR-only diffs so that does not block `/apply`. Verify the mount before deploying:
 
 ```bash
 docker compose --env-file .env -f infra/compose/docker-compose.prod.yml \
   --profile updater run --rm updater \
-  sh -c 'git -C "$RAKAZO_DEPLOY_DIR" log --oneline -1'
+  sh -c 'git -C "$AUTOBOTS_DEPLOY_DIR" log --oneline -1'
 ```
 
 That must print your checkout's HEAD. The two tempting wrong answers both fail: a native Windows
@@ -438,22 +435,22 @@ starts, the mount is an empty directory, and the updater simply reports no check
 
 ## Deployments that layer a Compose overlay
 
-`RAKAZO_COMPOSE_FILE` takes a list, separated the way Compose's own `COMPOSE_FILE` is
+`AUTOBOTS_COMPOSE_FILE` takes a list, separated the way Compose's own `COMPOSE_FILE` is
 (`:` by default, or whatever `COMPOSE_PATH_SEPARATOR` says). Each entry becomes its own `--file`,
 in the order given, so the updater reconciles the same stack the operator runs by hand:
 
 ```
-RAKAZO_COMPOSE_FILE=infra/compose/docker-compose.prod.yml:ops/compose/overlay.yml
+AUTOBOTS_COMPOSE_FILE=infra/compose/docker-compose.prod.yml:ops/compose/overlay.yml
 ```
 
-Every entry is validated separately and must stay inside `RAKAZO_DEPLOY_DIR`.
+Every entry is validated separately and must stay inside `AUTOBOTS_DEPLOY_DIR`.
 
 If the overlay adds a service built from the application image, name it in
-`RAKAZO_UPDATE_SERVICES` (comma separated) so it is pulled, recreated and rolled back with the
+`AUTOBOTS_UPDATE_SERVICES` (comma separated) so it is pulled, recreated and rolled back with the
 rest. Otherwise an update leaves that service running the previous code:
 
 ```
-RAKAZO_UPDATE_SERVICES=supervisor
+AUTOBOTS_UPDATE_SERVICES=supervisor
 ```
 
 These names are appended to the built-in `api`, `worker`, `web`, never substituted for them, so no
@@ -468,13 +465,13 @@ as that allows:
 - Only on the dedicated `control` network shared with the API. Caddy is not attached, so the
   reverse proxy has no route to the updater.
 - Every route except `/health` requires the shared bearer token, compared in constant time.
-- The process environment carries only updater settings (`RAKAZO_UPDATER_TOKEN`, deploy path,
+- The process environment carries only updater settings (`AUTOBOTS_UPDATER_TOKEN`, deploy path,
   image name, project name). Application secrets stay in the bind-mounted `.env` that Compose
   reads for interpolation; they are not loaded into this container.
 - The Docker CLI lives only in the updater image. The api, worker, and web containers keep
   `cap_drop: ALL` and no socket.
 
-Enabling the `updater` profile requires `RAKAZO_UPDATER_TOKEN` to be a dedicated random value (at
+Enabling the `updater` profile requires `AUTOBOTS_UPDATER_TOKEN` to be a dedicated random value (at
 least 32 characters in production). It must differ from `BETTER_AUTH_SECRET`,
 `SANDBOX_SUPERVISOR_TOKEN`, and `SCREEN_PROXY_SECRET`. Leave the profile disabled if you would
 rather not grant the capability.

@@ -1,9 +1,9 @@
-import type { MessagingInboundMessage } from "@rakazo/adapter-kit";
+import type { MessagingInboundMessage } from "@autobots/adapter-kit";
 import {
   MESSAGING_INBOUND_SETTLE_MAX_ATTACHMENTS,
   messagingInboundSettleJobKey,
   messagingInboundSettleQueue,
-} from "@rakazo/adapter-kit";
+} from "@autobots/adapter-kit";
 import {
   filesNotReceivedReply,
   inboundArrivalTime,
@@ -13,17 +13,17 @@ import {
   sealSettleText,
   stoppedSince,
   wakeRun,
-} from "@rakazo/adapters";
-import { ATTACHMENT_MAX_COUNT, isAttachmentAudioMimeType } from "@rakazo/contracts";
+} from "@autobots/adapters";
+import { ATTACHMENT_MAX_COUNT, isAttachmentAudioMimeType } from "@autobots/contracts";
 import {
   messageBlockForArtifact,
   normalizeVoiceTranscript,
   parseMessagingCommand,
   promptTextForAttachments,
-} from "@rakazo/core";
-import type { ProvisionedMessagingIdentity } from "@rakazo/db";
-import { accountDeactivated, SpaceDeletionInProgressError, spacePaused } from "@rakazo/db";
-import { bestEffort, getLogger } from "@rakazo/logging";
+} from "@autobots/core";
+import type { ProvisionedMessagingIdentity } from "@autobots/db";
+import { accountDeactivated, SpaceDeletionInProgressError, spacePaused } from "@autobots/db";
+import { bestEffort, getLogger } from "@autobots/logging";
 import { storeInboundAttachments } from "../inbound-attachments.js";
 import type { MessagingInboundDeps, StoredAttachment } from "../messaging-inbound.js";
 import {

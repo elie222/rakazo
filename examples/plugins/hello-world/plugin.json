@@ -3,7 +3,7 @@
   "name": "hello-world",
   "version": "1.0.0",
   "description": "A minimal example plugin with one skill.",
-  "author": { "name": "Rakazo" },
+  "author": { "name": "Autobots" },
   "license": "Apache-2.0",
   "keywords": ["example"]
 }

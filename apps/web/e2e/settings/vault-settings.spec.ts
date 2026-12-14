@@ -15,7 +15,7 @@ test("saves a contact, a card billed to it, and a login from Settings, showing n
   page,
 }, testInfo) => {
   const stamp = Date.now();
-  await signup(page, `vault-${stamp}@rakazo.test`, "password12", "Vault Owner");
+  await signup(page, `vault-${stamp}@autobots.test`, "password12", "Vault Owner");
   await completeOnboarding(page);
   const settings = await openUserSettings(page, "vault");
   const vault = settings.getByTestId("vault");
@@ -322,7 +322,7 @@ test("saves a contact, a card billed to it, and a login from Settings, showing n
   // new Space never limited the item, so its bot starts chosen.
   const work = await rpc<{ id: string }>(page, "spaces/create", { name: "Work" });
   const analyst = await page.request.post("/rpc/bots/create", {
-    headers: { "x-rakazo-space-id": work.id },
+    headers: { "x-autobots-space-id": work.id },
     data: {
       json: {
         name: "Analyst",
@@ -353,7 +353,7 @@ test("saves a contact, a card billed to it, and a login from Settings, showing n
 
 test("imports logins from a CSV export after a review", async ({ page }, testInfo) => {
   const stamp = Date.now();
-  await signup(page, `vault-import-${stamp}@rakazo.test`, "password12", "Vault Import");
+  await signup(page, `vault-import-${stamp}@autobots.test`, "password12", "Vault Import");
   await completeOnboarding(page);
   const settings = await openUserSettings(page, "vault");
   const vault = settings.getByTestId("vault");

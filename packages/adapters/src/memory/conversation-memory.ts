@@ -3,10 +3,10 @@ import type {
   JobPublisher,
   SemanticMemoryConversationTurn,
   SemanticMemoryProvider,
-} from "@rakazo/adapter-kit";
-import { memoryRetainTurnJob } from "@rakazo/adapter-kit";
-import type { MessageBlock } from "@rakazo/contracts";
-import type { PrismaClient } from "@rakazo/db";
+} from "@autobots/adapter-kit";
+import { memoryRetainTurnJob } from "@autobots/adapter-kit";
+import type { MessageBlock } from "@autobots/contracts";
+import type { PrismaClient } from "@autobots/db";
 import {
   effectiveMemoryScope,
   isPartialReplyClientNonce,
@@ -14,8 +14,8 @@ import {
   loadMessageAuthors,
   partialReplyClientNonce,
   storedMessageBlocks,
-} from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+} from "@autobots/db";
+import { getLogger } from "@autobots/logging";
 import { messageBlocksText } from "../runs/assembly/run-replies.prompt.js";
 import {
   isUserProgressClientNonce,

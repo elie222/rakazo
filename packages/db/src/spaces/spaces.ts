@@ -1,8 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { ClientError, displayName } from "@rakazo/core";
+import { ClientError, displayName } from "@autobots/core";
 import type { PageShareSecret } from "../artifacts/page-shares.js";
 import { deletePageShareSecrets } from "../artifacts/page-shares.js";
-import { GUEST_ROLE, isOwnerRole, ownedOrganizationId } from "../billing/billing.js";
 import { releasePendingSpacePayments } from "../billing/spending.js";
 import type { PrismaClient } from "../database/client.js";
 import { Prisma } from "../database/client.js";
@@ -11,6 +10,7 @@ import { assertLeaseHeld } from "../database/leases.js";
 import { IsolationError } from "../database/scope.js";
 import { withTransactionRetry } from "../database/transaction-retry.js";
 import { pageImageStorageKeys } from "../pages/page-images.js";
+import { GUEST_ROLE, isOwnerRole, ownedOrganizationId } from "./organization-roles.js";
 
 /** Per member, per organization: one person cannot fan out unbounded boundaries. */
 export class SpacePausedError extends ClientError {

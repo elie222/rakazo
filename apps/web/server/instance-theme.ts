@@ -1,8 +1,8 @@
 import { readFileSync, realpathSync, statSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
-import type { ResolvedAppearance, WebColorTokens } from "@rakazo/ui-tokens";
-import { cssVariableName, webDarkTokens } from "@rakazo/ui-tokens";
+import type { ResolvedAppearance, WebColorTokens } from "@autobots/ui-tokens";
+import { cssVariableName, webDarkTokens } from "@autobots/ui-tokens";
 
 export const INSTANCE_THEME_PATH = "/instance-theme.css";
 const FONT_PATH = "/instance-theme/font/";
@@ -155,7 +155,7 @@ export function withInstanceThemeLink(html: string): string {
 }
 
 /**
- * Serves `RAKAZO_THEME`'s stylesheet and font files. The file is re-read when it changes, so a
+ * Serves `AUTOBOTS_THEME`'s stylesheet and font files. The file is re-read when it changes, so a
  * self-hoster sees edits on reload; an unchanged file is parsed once, and a bad file is logged
  * and serves nothing.
  */

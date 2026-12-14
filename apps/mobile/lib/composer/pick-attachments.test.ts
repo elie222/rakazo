@@ -1,6 +1,6 @@
-import { attachmentMaxBytes, attachmentMaxCount } from "@rakazo/contracts";
-import * as core from "@rakazo/core";
-import { inferAttachmentMimeType } from "@rakazo/core";
+import { attachmentMaxBytes, attachmentMaxCount } from "@autobots/contracts";
+import * as core from "@autobots/core";
+import { inferAttachmentMimeType } from "@autobots/core";
 import { describe, expect, it, vi } from "vitest";
 import { filterPickedAttachments } from "./pick-attachments-filter.js";
 

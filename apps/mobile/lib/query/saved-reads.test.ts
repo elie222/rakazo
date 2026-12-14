@@ -1,4 +1,4 @@
-import { deferred, flush } from "@rakazo/core/test-async";
+import { deferred, flush } from "@autobots/core/test-async";
 import type { FetchQueryOptions, QueryObserverOptions } from "@tanstack/react-query";
 import { QueryObserver } from "@tanstack/react-query";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";

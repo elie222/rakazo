@@ -5,21 +5,14 @@ import type {
   PaidService,
   PaidServiceCallResult,
   PaidServiceProvider,
-} from "@rakazo/adapter-kit";
-import type { PrismaClient } from "@rakazo/db";
-import {
-  organizationForMember,
-  recordModelCreditReceipt,
-  recordUsage,
-  reserveModelCredits,
-} from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+} from "@autobots/adapter-kit";
+import type { PrismaClient } from "@autobots/db";
+import { recordUsage } from "@autobots/db";
+import { getLogger } from "@autobots/logging";
 import { z } from "zod";
 
-/** Hosted calls are billed at the provider's cost plus this share. */
-export const PAID_SERVICE_MARKUP = 1.2;
-/** Usage and credit rows of these calls share this provider value; the model is the service id. */
-export const PAID_SERVICE_USAGE_PROVIDER = "services";
+/** Usage rows of these calls share this provider value; the model is the service id. */
+const PAID_SERVICE_USAGE_PROVIDER = "services";
 export const MAX_PAID_SERVICE_CALL_USD = 2;
 const RESULT_MAX_CHARS = 50_000;
 const BODY_MAX_CHARS = 20_000;
@@ -36,17 +29,15 @@ const callArgs = z.object({
 });
 
 type Scope = { userId: string; spaceId: string; runId: string; botId: string };
-type Deps = { prisma: PrismaClient; provider: PaidServiceProvider; billing: boolean };
+type Deps = { prisma: PrismaClient; provider: PaidServiceProvider };
 
 const roundUsd = (usd: number) => Math.round(usd * 1_000_000) / 1_000_000;
-const factor = (billing: boolean) => (billing ? PAID_SERVICE_MARKUP : 1);
-
-function shownService(service: PaidService, billing: boolean) {
+function shownService(service: PaidService) {
   return {
     id: service.id,
     name: service.name,
     description: service.description,
-    price_usd: service.priceUsd === null ? null : roundUsd(service.priceUsd * factor(billing)),
+    price_usd: service.priceUsd === null ? null : roundUsd(service.priceUsd),
     ...(service.priceVaries ? { price_varies: true } : {}),
     params: service.params,
   };
@@ -57,11 +48,10 @@ export async function findPaidServices(
   provider: PaidServiceProvider,
   query: string,
   context: AdapterContext,
-  billing: boolean,
 ) {
-  return affordable(await provider.search(query, context), billing)
+  return affordable(await provider.search(query, context))
     .slice(0, PAID_SERVICE_SEARCH_LIMIT)
-    .map((service) => shownService(service, billing));
+    .map(shownService);
 }
 
 /** One service by id, as the bot is shown it, or undefined when it cannot be called. */
@@ -69,18 +59,14 @@ export async function describePaidService(
   provider: PaidServiceProvider,
   serviceId: string,
   context: AdapterContext,
-  billing: boolean,
 ) {
   const service = await provider.describe(serviceId, context);
-  return service && affordable([service], billing).length
-    ? shownService(service, billing)
-    : undefined;
+  return service && affordable([service]).length ? shownService(service) : undefined;
 }
 
-function affordable(services: PaidService[], billing: boolean) {
+function affordable(services: PaidService[]) {
   return services.filter(
-    (service) =>
-      service.priceUsd === null || service.priceUsd * factor(billing) <= MAX_PAID_SERVICE_CALL_USD,
+    (service) => service.priceUsd === null || service.priceUsd <= MAX_PAID_SERVICE_CALL_USD,
   );
 }
 
@@ -101,11 +87,7 @@ function refusal(result: Extract<PaidServiceCallResult, { outcome: "refused" }>,
   return { error: "This service is unavailable right now. Try another one." };
 }
 
-/**
- * Run one paid service. A hosted deployment holds the most the call may cost from the
- * organization's credits first, then settles to what the provider charged plus the markup. A call
- * that may have run without an answer keeps its hold for the credit reconciler to flag.
- */
+/** Run one paid service on the deployment's account, then record what it cost. */
 export async function serviceCallFromTool(
   deps: Deps,
   scope: Scope,
@@ -138,30 +120,9 @@ export async function serviceCallFromTool(
   if (service === undefined) return { error: "Service search is unavailable right now." };
   if (!service) return { error: "Unknown service. Use find_tool to find one." };
 
-  const markup = factor(deps.billing);
   const maxUsd = roundUsd(max_cost_usd);
   const key = createHash("sha256").update(effectKey).digest("hex");
   const callId = `service:${key}`;
-  const membership = deps.billing ? await organizationForMember(deps.prisma, scope) : null;
-  if (deps.billing && !membership) return { error: "Credits are unavailable for this space." };
-
-  let reservationId: string | undefined;
-  if (membership) {
-    try {
-      reservationId = await reserveModelCredits(deps.prisma, membership.organizationId, maxUsd, {
-        callId,
-        userId: scope.userId,
-        spaceId: scope.spaceId,
-        runId: scope.runId,
-        provider: PAID_SERVICE_USAGE_PROVIDER,
-        model: service.id,
-      });
-    } catch (error) {
-      if (error instanceof Error && error.message.startsWith("Not enough"))
-        return { error: "Not enough credits for this service. Add credits in Billing." };
-      throw error;
-    }
-  }
 
   let result: PaidServiceCallResult;
   try {
@@ -170,8 +131,8 @@ export async function serviceCallFromTool(
       { ...(query ? { query } : {}), ...(body !== undefined ? { body } : {}) },
       {
         idempotencyKey: key,
-        customer: membership?.organizationId ?? scope.spaceId,
-        maxCostUsd: maxUsd / markup,
+        customer: scope.spaceId,
+        maxCostUsd: maxUsd,
       },
       context,
     );
@@ -188,9 +149,8 @@ export async function serviceCallFromTool(
   }
 
   // The agent agreed to at most maxUsd; a provider that settles above its ceiling is not passed on.
-  const costUsd =
-    result.outcome === "answered" ? Math.min(maxUsd, roundUsd(result.costUsd * markup)) : 0;
-  if (reservationId || result.outcome === "answered") {
+  const costUsd = result.outcome === "answered" ? Math.min(maxUsd, roundUsd(result.costUsd)) : 0;
+  if (result.outcome === "answered") {
     const usage: AgentUsage = {
       providerRequestId: result.outcome === "answered" ? (result.providerCallId ?? null) : null,
       inputTokens: 0,
@@ -200,16 +160,6 @@ export async function serviceCallFromTool(
       costSource: "provider-reported",
       usageSource: result.outcome === "answered" ? "provider-reported" : "not-started",
     };
-    if (reservationId) {
-      try {
-        await recordModelCreditReceipt(deps.prisma, reservationId, usage);
-      } catch (error) {
-        getLogger().error("paid_services.receipt_unrecorded", {
-          service: service.id,
-          error: error instanceof Error ? error.message : String(error),
-        });
-      }
-    }
     try {
       await recordUsage(
         deps.prisma,

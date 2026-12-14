@@ -13,7 +13,7 @@ let gestureAt = 0;
 const GESTURE_WINDOW_MS = 1000;
 function guard() {
   key = Array.from(crypto.getRandomValues(new Uint32Array(4)), (n) => n.toString(36)).join("");
-  return `<script>(() => { const win = window, up = parent, doc = document, El = Element, later = setTimeout, key = "${key}"; doc.currentScript.remove(); const apply = Reflect.apply, repeat = Object.getOwnPropertyDescriptor(KeyboardEvent.prototype, "repeat").get, keyOf = Object.getOwnPropertyDescriptor(KeyboardEvent.prototype, "key").get, composing = Object.getOwnPropertyDescriptor(KeyboardEvent.prototype, "isComposing").get, codeOf = Object.getOwnPropertyDescriptor(KeyboardEvent.prototype, "keyCode").get, prevented = Object.getOwnPropertyDescriptor(Event.prototype, "defaultPrevented").get, targetOf = Object.getOwnPropertyDescriptor(Event.prototype, "target").get, composedPath = Event.prototype.composedPath, closest = El.prototype.closest, checkVis = El.prototype.checkVisibility, parentEl = Object.getOwnPropertyDescriptor(Node.prototype, "parentElement").get, getStyle = getComputedStyle, query = Document.prototype.querySelector, queryAll = Document.prototype.querySelectorAll; const editableSel = "input, textarea, select, [contenteditable]:not([contenteditable=false])", roleOverlaySel = '[role="dialog"]:not([hidden]):not([aria-hidden="true"]), [role="alertdialog"]:not([hidden]):not([aria-hidden="true"]), [role="menu"]:not([hidden]):not([aria-hidden="true"])'; const isVisible = (el) => { if (checkVis) return apply(checkVis, el, [{ visibilityProperty: true }]); for (let cur = el; cur instanceof El; cur = apply(parentEl, cur, [])) { const style = apply(getStyle, win, [cur]); if (style.display === "none" || style.visibility === "hidden") return false; } return true; }; const hasOverlay = () => { if (apply(query, doc, ["dialog[open]"])) return true; try { if (apply(query, doc, [":popover-open"])) return true; } catch {} const list = apply(queryAll, doc, [roleOverlaySel]); let i = list.length; while (i--) if (isVisible(list[i])) return true; return false; }; const inBlockedTarget = (event) => { const path = composedPath ? apply(composedPath, event, []) : [apply(targetOf, event, [])]; let i = path.length; while (i--) { const node = path[i]; if (node instanceof El) { if (apply(closest, node, [editableSel])) return true; const overlay = apply(closest, node, ["dialog[open], " + roleOverlaySel]); if (overlay && isVisible(overlay)) return true; } } return false; }; let blockedEscape = null; const tell = () => up.postMessage({ type: "rakazo-page:gesture", key }, "*"); addEventListener("pointerup", (event) => { if (event.isTrusted) tell(); }, true); addEventListener("keydown", (event) => { if (!event.isTrusted || apply(repeat, event, [])) return; tell(); if (apply(keyOf, event, []) === "Escape") { blockedEscape = hasOverlay() || inBlockedTarget(event) ? event : null; if (blockedEscape) apply(later, win, [() => { if (blockedEscape === event) blockedEscape = null; }, 0]); } }, true); addEventListener("keydown", (event) => { const blocked = blockedEscape === event; if (blocked) blockedEscape = null; if (!event.isTrusted || apply(repeat, event, []) || apply(prevented, event, [])) return; if (apply(keyOf, event, []) !== "Escape" || apply(composing, event, []) || apply(codeOf, event, []) === 229) return; if (blocked || inBlockedTarget(event) || hasOverlay()) return; apply(later, win, [() => { if (!apply(prevented, event, []) && !hasOverlay()) up.postMessage({ type: "rakazo-page:escape", key }, "*"); }, 0]); }); addEventListener("click", (event) => { const link = event.isTrusted && !event.defaultPrevented && event.target instanceof Element ? event.target.closest("a[href]") : null; if (!link) return; const href = link.getAttribute("href"); if (href.startsWith("#")) { event.preventDefault(); try { document.getElementById(decodeURIComponent(href.slice(1)))?.scrollIntoView(); } catch {} } else if (/^https?:\\/\\//i.test(href) || /^mailto:/i.test(href)) { event.preventDefault(); up.postMessage({ type: "rakazo-page:open-link", url: link.href }, "*"); } }); })();</${"script"}>`;
+  return `<script>(() => { const win = window, up = parent, doc = document, El = Element, later = setTimeout, key = "${key}"; doc.currentScript.remove(); const apply = Reflect.apply, repeat = Object.getOwnPropertyDescriptor(KeyboardEvent.prototype, "repeat").get, keyOf = Object.getOwnPropertyDescriptor(KeyboardEvent.prototype, "key").get, composing = Object.getOwnPropertyDescriptor(KeyboardEvent.prototype, "isComposing").get, codeOf = Object.getOwnPropertyDescriptor(KeyboardEvent.prototype, "keyCode").get, prevented = Object.getOwnPropertyDescriptor(Event.prototype, "defaultPrevented").get, targetOf = Object.getOwnPropertyDescriptor(Event.prototype, "target").get, composedPath = Event.prototype.composedPath, closest = El.prototype.closest, checkVis = El.prototype.checkVisibility, parentEl = Object.getOwnPropertyDescriptor(Node.prototype, "parentElement").get, getStyle = getComputedStyle, query = Document.prototype.querySelector, queryAll = Document.prototype.querySelectorAll; const editableSel = "input, textarea, select, [contenteditable]:not([contenteditable=false])", roleOverlaySel = '[role="dialog"]:not([hidden]):not([aria-hidden="true"]), [role="alertdialog"]:not([hidden]):not([aria-hidden="true"]), [role="menu"]:not([hidden]):not([aria-hidden="true"])'; const isVisible = (el) => { if (checkVis) return apply(checkVis, el, [{ visibilityProperty: true }]); for (let cur = el; cur instanceof El; cur = apply(parentEl, cur, [])) { const style = apply(getStyle, win, [cur]); if (style.display === "none" || style.visibility === "hidden") return false; } return true; }; const hasOverlay = () => { if (apply(query, doc, ["dialog[open]"])) return true; try { if (apply(query, doc, [":popover-open"])) return true; } catch {} const list = apply(queryAll, doc, [roleOverlaySel]); let i = list.length; while (i--) if (isVisible(list[i])) return true; return false; }; const inBlockedTarget = (event) => { const path = composedPath ? apply(composedPath, event, []) : [apply(targetOf, event, [])]; let i = path.length; while (i--) { const node = path[i]; if (node instanceof El) { if (apply(closest, node, [editableSel])) return true; const overlay = apply(closest, node, ["dialog[open], " + roleOverlaySel]); if (overlay && isVisible(overlay)) return true; } } return false; }; let blockedEscape = null; const tell = () => up.postMessage({ type: "autobots-page:gesture", key }, "*"); addEventListener("pointerup", (event) => { if (event.isTrusted) tell(); }, true); addEventListener("keydown", (event) => { if (!event.isTrusted || apply(repeat, event, [])) return; tell(); if (apply(keyOf, event, []) === "Escape") { blockedEscape = hasOverlay() || inBlockedTarget(event) ? event : null; if (blockedEscape) apply(later, win, [() => { if (blockedEscape === event) blockedEscape = null; }, 0]); } }, true); addEventListener("keydown", (event) => { const blocked = blockedEscape === event; if (blocked) blockedEscape = null; if (!event.isTrusted || apply(repeat, event, []) || apply(prevented, event, [])) return; if (apply(keyOf, event, []) !== "Escape" || apply(composing, event, []) || apply(codeOf, event, []) === 229) return; if (blocked || inBlockedTarget(event) || hasOverlay()) return; apply(later, win, [() => { if (!apply(prevented, event, []) && !hasOverlay()) up.postMessage({ type: "autobots-page:escape", key }, "*"); }, 0]); }); addEventListener("click", (event) => { const link = event.isTrusted && !event.defaultPrevented && event.target instanceof Element ? event.target.closest("a[href]") : null; if (!link) return; const href = link.getAttribute("href"); if (href.startsWith("#")) { event.preventDefault(); try { document.getElementById(decodeURIComponent(href.slice(1)))?.scrollIntoView(); } catch {} } else if (/^https?:\\/\\//i.test(href) || /^mailto:/i.test(href)) { event.preventDefault(); up.postMessage({ type: "autobots-page:open-link", url: link.href }, "*"); } }); })();</${"script"}>`;
 }
 addEventListener("message", (event) => {
   const preview = document.getElementById("preview");
@@ -23,7 +23,7 @@ addEventListener("message", (event) => {
     // A click or key in the page also activates this shell, which the page cannot fake; the guard
     // says which click or key it was, so the app acts once for it and not again for the same one.
     const active = navigator.userActivation ? navigator.userActivation.isActive : false;
-    if (data && data.type === "rakazo-page:gesture") {
+    if (data && data.type === "autobots-page:gesture") {
       if (key && data.key === key && active) {
         gesture += 1;
         gestureAt = Date.now();
@@ -31,30 +31,30 @@ addEventListener("message", (event) => {
       return;
     }
     // Escape does not grant transient user activation, so rely on the guard's trusted keydown + per-document key.
-    if (data && data.type === "rakazo-page:escape") {
+    if (data && data.type === "autobots-page:escape") {
       if (key && data.key === key) {
-        parent.postMessage({ type: "rakazo-page:escape" }, "*");
+        parent.postMessage({ type: "autobots-page:escape" }, "*");
       }
       return;
     }
     const fresh = active && gesture > 0 && Date.now() - gestureAt <= GESTURE_WINDOW_MS ? `${key}:${gesture}` : null;
-    if (data && data.type === "rakazo-page:open-link" && typeof data.url === "string") {
+    if (data && data.type === "autobots-page:open-link" && typeof data.url === "string") {
       parent.postMessage({ type: data.type, url: data.url, gesture: fresh }, "*");
-    } else if (data && data.type === "rakazo-page:reply" && typeof data.text === "string") {
+    } else if (data && data.type === "autobots-page:reply" && typeof data.text === "string") {
       parent.postMessage({ type: data.type, text: data.text.slice(0, 300), gesture: fresh }, "*");
-    } else if (data && data.type === "rakazo-page:ask" && typeof data.id === "string" && typeof data.text === "string") {
+    } else if (data && data.type === "autobots-page:ask" && typeof data.id === "string" && typeof data.text === "string") {
       parent.postMessage({ type: data.type, id: data.id, text: data.text, gesture: fresh }, "*");
-    } else if (data && data.type === "rakazo-page:copy" && typeof data.id === "string" && typeof data.text === "string") {
+    } else if (data && data.type === "autobots-page:copy" && typeof data.id === "string" && typeof data.text === "string") {
       parent.postMessage({ type: data.type, id: data.id, text: data.text, gesture: fresh }, "*");
-    } else if (data && data.type === "rakazo-page:state" && data.values && typeof data.values === "object") {
+    } else if (data && data.type === "autobots-page:state" && data.values && typeof data.values === "object") {
       parent.postMessage({ type: data.type, values: data.values }, "*");
-    } else if (data && data.type === "rakazo-page:height" && Number.isFinite(data.height)) {
+    } else if (data && data.type === "autobots-page:height" && Number.isFinite(data.height)) {
       const dimensions = { type: data.type, height: data.height };
       if (Number.isFinite(data.scrollHeight) && data.scrollHeight >= 0) {
         dimensions.scrollHeight = data.scrollHeight;
       }
       parent.postMessage(dimensions, "*");
-    } else if (data && data.type === "rakazo-page:sections" && Array.isArray(data.sections)) {
+    } else if (data && data.type === "autobots-page:sections" && Array.isArray(data.sections)) {
       const sections = data.sections.slice(0, 80)
         .filter((section) => typeof section === "string")
         .map((section) => section.slice(0, 200));
@@ -71,19 +71,19 @@ addEventListener("message", (event) => {
   }
   if (event.source !== parent || parent === window) return;
   // The app's answer to a copy: only whether it worked comes back down, never clipboard contents.
-  if (event.data && event.data.type === "rakazo-page:copied") {
+  if (event.data && event.data.type === "autobots-page:copied") {
     preview.contentWindow.postMessage({ type: event.data.type, id: String(event.data.id), ok: event.data.ok === true }, "*");
     return;
   }
   // The bot's answer to the page's own question, and nothing else from the app.
-  if (event.data && event.data.type === "rakazo-page:answer") {
+  if (event.data && event.data.type === "autobots-page:answer") {
     const ok = event.data.ok === true && typeof event.data.text === "string";
     const answer = { type: event.data.type, id: String(event.data.id), ok };
     if (ok) answer.text = event.data.text.slice(0, 20000);
     preview.contentWindow.postMessage(answer, "*");
     return;
   }
-  if (event.data?.type === "rakazo-page:scroll-preview" && Number.isFinite(event.data.top) && event.data.top >= 0) {
+  if (event.data?.type === "autobots-page:scroll-preview" && Number.isFinite(event.data.top) && event.data.top >= 0) {
     preview.contentWindow.postMessage({ type: event.data.type, top: event.data.top }, "*");
     return;
   }

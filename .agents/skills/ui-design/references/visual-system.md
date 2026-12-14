@@ -15,7 +15,7 @@ One TypeScript file, `packages/ui-tokens/src/index.ts`, defines every palette:
 | `botColors`, `botEyeColor`              | Bot identity, every surface                                                  |
 | `pageKitPalette`                        | Bot-built pages only, never app chrome                                       |
 
-`pnpm --filter @rakazo/ui-tokens generate` renders `tokens.css`. `packages/ui-web/src/styles.css`
+`pnpm --filter @autobots/ui-tokens generate` renders `tokens.css`. `packages/ui-web/src/styles.css`
 exposes each token as a Tailwind colour (`bg-card`, `text-muted-foreground`, `border-input`).
 Use those utilities. Opacity modifiers on a token (`bg-input/50`) are fine.
 

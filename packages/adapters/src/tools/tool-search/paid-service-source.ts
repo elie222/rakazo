@@ -1,5 +1,5 @@
-import type { AdapterContext, PaidServiceProvider, ToolSearchHit } from "@rakazo/adapter-kit";
-import { bestEffort } from "@rakazo/logging";
+import type { AdapterContext, PaidServiceProvider, ToolSearchHit } from "@autobots/adapter-kit";
+import { bestEffort } from "@autobots/logging";
 import { describePaidService, findPaidServices } from "../../payments/paid-service-tools.js";
 import type { ToolSearchSource } from "./tool-search.js";
 
@@ -9,26 +9,19 @@ type ShownService = NonNullable<Awaited<ReturnType<typeof describePaidService>>>
 export function paidServiceSource(
   provider: PaidServiceProvider,
   context: AdapterContext,
-  billing: () => Promise<boolean>,
 ): ToolSearchSource {
   return {
     label: "paid services",
     async search(query, limit) {
-      const services = await findPaidServices(
-        provider,
-        query.slice(0, 200),
-        context,
-        await billing(),
-      );
+      const services = await findPaidServices(provider, query.slice(0, 200), context);
       return { hits: services.slice(0, limit).map(serviceHit) };
     },
     async find(ids) {
-      const billed = await billing();
       const services = await Promise.all(
         ids.map((name) =>
           bestEffort(
             `find_tool service ${name}`,
-            findServiceByName(provider, name, context, billed).then((service) => service ?? null),
+            findServiceByName(provider, name, context).then((service) => service ?? null),
           ),
         ),
       );
@@ -44,11 +37,10 @@ async function findServiceByName(
   provider: PaidServiceProvider,
   name: string,
   context: AdapterContext,
-  billed: boolean,
 ): Promise<ShownService | undefined> {
-  const exactId = await describePaidService(provider, name, context, billed);
+  const exactId = await describePaidService(provider, name, context);
   if (exactId || !name.trim()) return exactId;
-  const names = await findPaidServices(provider, name.slice(0, 200), context, billed);
+  const names = await findPaidServices(provider, name.slice(0, 200), context);
   const exactName = name.trim().toLowerCase();
   return names.find((service) => service.name.toLowerCase() === exactName);
 }

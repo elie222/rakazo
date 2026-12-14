@@ -1,10 +1,14 @@
-import type { CompatibleEndpointPreset, ModelApiProtocol, ModelHeaderRow } from "@rakazo/contracts";
+import type {
+  CompatibleEndpointPreset,
+  ModelApiProtocol,
+  ModelHeaderRow,
+} from "@autobots/contracts";
 import {
   ModelHeaderRowsSchema,
   modelHeadersInput,
   normalizeOpenAiCompatibleBaseUrl,
   savedCompatibleEndpointMatches,
-} from "@rakazo/contracts";
+} from "@autobots/contracts";
 
 export const MODEL_DISCOVERY_DELAY_MS = 450;
 

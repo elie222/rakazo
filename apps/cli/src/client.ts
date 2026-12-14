@@ -1,4 +1,4 @@
-import type { PublicTask } from "@rakazo/contracts";
+import type { PublicTask } from "@autobots/contracts";
 import type { CliConfig } from "./config.js";
 import { readEvents } from "./sse.js";
 

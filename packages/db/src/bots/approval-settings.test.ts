@@ -1,4 +1,4 @@
-import { APPROVAL_RULES_CHANGED } from "@rakazo/contracts";
+import { APPROVAL_RULES_CHANGED } from "@autobots/contracts";
 import { describe, expect, it, vi } from "vitest";
 import type { PrismaClient } from "../database/client.js";
 import {

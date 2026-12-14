@@ -1,23 +1,22 @@
 import { execFileSync } from "node:child_process";
 import { rm } from "node:fs/promises";
 import type { Server } from "node:http";
-import { serve } from "@hono/node-server";
 import {
-  BillingEmulator,
   ComposioConnector,
   EmailEmulator,
   FakeComposioClient,
   listPiCatalog,
   MessagingTeamChatEmulator,
   ThirdPartyConnectorEmulator,
-} from "@rakazo/adapters";
-import { createDb } from "@rakazo/db";
+} from "@autobots/adapters";
+import { createDb } from "@autobots/db";
+import { serve } from "@hono/node-server";
 import { disposableDatabaseEnv } from "../cli/postgres.js";
 import { createModelConnectionFixtureFetch } from "../model-connection-fixture.js";
 import { PluginMarketplaceFixture } from "../plugin-marketplace-fixture.js";
 
 /**
- * An isolated API for the iOS catalog: scripted models, a fake sandbox, and offline billing
+ * An isolated API for the iOS catalog: scripted models and a fake sandbox
  * and wallet, so every screen renders without a hosted provider.
  */
 export async function startIosScreenshotBackend(input: {
@@ -38,7 +37,7 @@ export async function startIosScreenshotBackend(input: {
     SANDBOX_PROVIDER: "fake",
     AGENT_RUNTIME: "scripted",
     CLOUD_AGENT_PROVIDER: "emulator",
-    RAKAZO_LIVE_MODEL_CATALOG: "off",
+    AUTOBOTS_LIVE_MODEL_CATALOG: "off",
     COMPOSIO_API_KEY: "",
     BETTER_AUTH_URL: apiUrl,
     WEB_ORIGIN: "http://127.0.0.1:5180",
@@ -55,11 +54,10 @@ export async function startIosScreenshotBackend(input: {
 
   execFileSync("pnpm", ["db:migrate"], { cwd: input.root, env: process.env, stdio: "inherit" });
 
-  const { createApp } = await import("@rakazo/api/app");
+  const { createApp } = await import("@autobots/api/app");
   // The same offline marketplace, app catalog, and model list the web end-to-end tests use.
   const thirdParties = new ThirdPartyConnectorEmulator();
   const marketplace = new PluginMarketplaceFixture(thirdParties.fetch);
-  const billing = new BillingEmulator({ modelCredits: true });
   const handles = await createApp({
     databaseUrl,
     dataDir: input.dataDir,
@@ -67,7 +65,6 @@ export async function startIosScreenshotBackend(input: {
     apiUrl,
     composio: new ComposioConnector({ client: new FakeComposioClient() }),
     email: new EmailEmulator(),
-    billing,
     // A chat app, so Messaging and its conversations appear.
     messaging: new MessagingTeamChatEmulator({ provider: "slack" }),
     modelConnectionFetch: createModelConnectionFixtureFetch(listPiCatalog()),
@@ -86,9 +83,6 @@ export async function startIosScreenshotBackend(input: {
   return {
     apiUrl,
     databaseUrl,
-    completeCheckout: (customerId: string) => {
-      billing.completeByokCheckout(customerId);
-    },
     async stop() {
       await new Promise<void>((resolve) => {
         server.close(() => resolve());
@@ -99,7 +93,7 @@ export async function startIosScreenshotBackend(input: {
   };
 }
 
-const DATABASE = "rakazo_ios_screenshots";
+const DATABASE = "autobots_ios_screenshots";
 
 /** A fresh database every run, so screenshots never depend on what an earlier run left. */
 async function recreateDatabase(serverUrl: string) {

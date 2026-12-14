@@ -1,9 +1,9 @@
+import type { Bot, ThinkingLevel } from "@autobots/contracts";
+import { botModelKey, botModelPick, botModelState } from "@autobots/core";
+import { localizeModelEntry } from "@autobots/i18n/model-provider";
+import { thinkingLevelLabel } from "@autobots/i18n/thinking-level";
+import { Command, CommandGroup, CommandItem, CommandList, Kbd, toast } from "@autobots/ui-web";
 import { useLingui } from "@lingui/react/macro";
-import type { Bot, ThinkingLevel } from "@rakazo/contracts";
-import { botModelKey, botModelPick, botModelState } from "@rakazo/core";
-import { localizeModelEntry } from "@rakazo/i18n/model-provider";
-import { thinkingLevelLabel } from "@rakazo/i18n/thinking-level";
-import { Command, CommandGroup, CommandItem, CommandList, Kbd, toast } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import { useSave, useSpaceQueries } from "../../../lib/query/query";
@@ -118,7 +118,7 @@ export function ComposerModelPicker({
   thinkingStep.current =
     thinkingLevels.length && !busy
       ? () => {
-          const current = thinkingLevels.findIndex((option) => option === level);
+          const current = thinkingLevels.indexOf(level);
           const next = thinkingLevels[(current + 1) % thinkingLevels.length];
           if (next === undefined) return false;
           const value = savedThinkingLevel(next);

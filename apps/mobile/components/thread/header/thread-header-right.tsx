@@ -1,13 +1,9 @@
 import { t } from "@lingui/core/macro";
-import type { ImperativeRouter, NativeStackNavigationOptions } from "expo-router";
+import type { NativeStackNavigationOptions } from "expo-router";
 import { Pressable, View } from "react-native";
 import { iosAtLeast } from "../../../lib/native/native-controls";
 import { NativeSymbol } from "../../native/native-symbol";
 import { trailingHeaderOptions } from "../../native/sheet-header";
-
-export function openInvite(router: ImperativeRouter) {
-  router.push("/invite");
-}
 
 /** Chat actions keep their shape from the route's first frame through the live header. */
 export function threadHeaderRight({
@@ -15,7 +11,6 @@ export function threadHeaderRight({
   readOnly,
   color,
   onGroupSettings,
-  onInvite,
   onShowPins,
   restore,
 }: {
@@ -23,16 +18,15 @@ export function threadHeaderRight({
   readOnly: boolean;
   color: string;
   onGroupSettings: () => void;
-  onInvite?: () => void;
   onShowPins?: () => void;
   restore?: { onPress: () => void; pending?: boolean };
 }): NativeStackNavigationOptions {
-  const onChatAction = readOnly ? undefined : inGroup ? onGroupSettings : onInvite;
+  const onChatAction = readOnly || !inGroup ? undefined : onGroupSettings;
   const chatAction = onChatAction
     ? ({
-        title: inGroup ? t`Group settings` : t`Invite a friend`,
-        ios: inGroup ? "gearshape" : "gift",
-        android: inGroup ? "settings-outline" : "gift-outline",
+        title: t`Group settings`,
+        ios: "gearshape",
+        android: "settings-outline",
         onPress: onChatAction,
       } as const)
     : null;

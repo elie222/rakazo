@@ -1,6 +1,6 @@
-import { VoiceAccountError } from "@rakazo/adapter-kit";
-import { MAX_VOICE_AUDIO_BYTES } from "@rakazo/core";
-import { createLogger, createTestSink, installLogger } from "@rakazo/logging";
+import { VoiceAccountError } from "@autobots/adapter-kit";
+import { MAX_VOICE_AUDIO_BYTES } from "@autobots/core";
+import { createLogger, createTestSink, installLogger } from "@autobots/logging";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CartesiaVoiceProvider } from "../providers/voice/cartesia/cartesia-voice.js";
 import { ElevenLabsVoiceProvider } from "../providers/voice/elevenlabs/elevenlabs-voice.js";
@@ -39,13 +39,13 @@ afterEach(() => {
   vi.unstubAllEnvs();
   if (previousRuntime === undefined) delete process.env.AGENT_RUNTIME;
   else process.env.AGENT_RUNTIME = previousRuntime;
-  installLogger(createLogger({ service: "rakazo", level: "off", sinks: [] }));
+  installLogger(createLogger({ service: "autobots", level: "off", sinks: [] }));
 });
 
 describe("createVoiceProvider", () => {
   it("exposes the hosted catalog behind one factory", () => {
     process.env.AGENT_RUNTIME = "pi";
-    vi.stubEnv("RAKAZO_OPENAI_COMPAT_ALLOW_PUBLIC", "0");
+    vi.stubEnv("AUTOBOTS_OPENAI_COMPAT_ALLOW_PUBLIC", "0");
     expect(listVoiceCatalog({ allowPrivateEndpoint: true }).map((entry) => entry.id)).toEqual([
       "elevenlabs",
       "openai",
@@ -76,14 +76,14 @@ describe("createVoiceProvider", () => {
   });
 
   it("shows self-hosted speech only when the operator allows custom endpoints", () => {
-    vi.stubEnv("RAKAZO_OPENAI_COMPAT_ALLOW_PUBLIC", "0");
+    vi.stubEnv("AUTOBOTS_OPENAI_COMPAT_ALLOW_PUBLIC", "0");
     expect(listVoiceCatalog().some((entry) => entry.id === "openai-compatible")).toBe(false);
     expect(
       listVoiceCatalog({ allowPrivateEndpoint: true }).some(
         (entry) => entry.id === "openai-compatible",
       ),
     ).toBe(true);
-    vi.stubEnv("RAKAZO_OPENAI_COMPAT_ALLOW_PUBLIC", "");
+    vi.stubEnv("AUTOBOTS_OPENAI_COMPAT_ALLOW_PUBLIC", "");
     expect(listVoiceCatalog().some((entry) => entry.id === "openai-compatible")).toBe(true);
   });
 
@@ -609,7 +609,7 @@ describe("FishAudioVoiceProvider", () => {
   it("logs the upstream Fish status and message without the API key", async () => {
     const apiKey = "sk-fishaudiokey12345";
     const sink = createTestSink();
-    installLogger(createLogger({ service: "rakazo-api", sinks: [sink] }));
+    installLogger(createLogger({ service: "autobots-api", sinks: [sink] }));
     vi.stubEnv("FISH_TTS_MODEL", "s1");
     vi.stubGlobal(
       "fetch",
@@ -655,7 +655,7 @@ describe("FishAudioVoiceProvider", () => {
     "raises Fish %i as a voice account error logged as a warning",
     async (status, code, message) => {
       const sink = createTestSink();
-      installLogger(createLogger({ service: "rakazo-api", sinks: [sink] }));
+      installLogger(createLogger({ service: "autobots-api", sinks: [sink] }));
       vi.stubGlobal(
         "fetch",
         vi.fn().mockResolvedValue(
@@ -694,7 +694,7 @@ describe("FishAudioVoiceProvider", () => {
     ["listing voices", (provider: FishAudioVoiceProvider) => provider.listVoices("sk-test", ctx)],
   ])("logs Fish %s status when the error body cannot be read", async (operation, call) => {
     const sink = createTestSink();
-    installLogger(createLogger({ service: "rakazo-api", sinks: [sink] }));
+    installLogger(createLogger({ service: "autobots-api", sinks: [sink] }));
     const cancel = vi.fn(() => new Promise<void>(() => undefined));
     vi.stubGlobal(
       "fetch",
@@ -723,7 +723,7 @@ describe("FishAudioVoiceProvider", () => {
   it("logs a non-JSON Fish body when speaking fails", async () => {
     const apiKey = "sk-fishaudiokey12345";
     const sink = createTestSink();
-    installLogger(createLogger({ service: "rakazo-api", sinks: [sink] }));
+    installLogger(createLogger({ service: "autobots-api", sinks: [sink] }));
     vi.stubGlobal(
       "fetch",
       vi.fn().mockResolvedValue(new Response(`gateway down ${apiKey}`, { status: 502 })),

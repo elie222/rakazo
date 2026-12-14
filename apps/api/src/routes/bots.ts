@@ -1,4 +1,3 @@
-import { ORPCError } from "@orpc/server";
 import {
   accountVaultSpaces,
   archiveBot,
@@ -27,7 +26,7 @@ import {
   VaultItemRefusedError,
   VaultRetryError,
   wakeRun,
-} from "@rakazo/adapters";
+} from "@autobots/adapters";
 import type {
   Actor,
   Bot,
@@ -37,7 +36,7 @@ import type {
   VaultImportReason,
   VaultImportResult,
   VaultPutInput,
-} from "@rakazo/contracts";
+} from "@autobots/contracts";
 import {
   BotAvatarSetSchema,
   BotSecretAuth,
@@ -49,9 +48,9 @@ import {
   VaultPolicy,
   vaultImportLogin,
   vaultImportOrigin,
-} from "@rakazo/contracts";
-import { ClientError, displayName } from "@rakazo/core";
-import type { Prisma } from "@rakazo/db";
+} from "@autobots/contracts";
+import { ClientError, displayName } from "@autobots/core";
+import type { Prisma } from "@autobots/db";
 import {
   botProfileLabelsChanged,
   commitBotUpdate,
@@ -62,8 +61,9 @@ import {
   runAsSystem,
   settingsTarget,
   THREAD_LOCK_TRANSACTION_OPTIONS,
-} from "@rakazo/db";
-import { bestEffort, getLogger } from "@rakazo/logging";
+} from "@autobots/db";
+import { bestEffort, getLogger } from "@autobots/logging";
+import { ORPCError } from "@orpc/server";
 import { managedAppCatalog } from "../account/onboarding.js";
 import { requireIdentityConfirmation } from "../auth/identity-confirmation.js";
 import type { AgentImportServices } from "../bots/agent-import.js";
@@ -352,8 +352,7 @@ export function botsRoutes(ctx: RouterContext) {
         repos.listBots(context.actor, { archived: true }),
       ),
       get: authed.bots.get.handler(async ({ context, input }) => {
-        const found = await repos.getBotView(context.actor, input.botId);
-        return { ...found, meetingsEnabled: await deps.meetings?.visible(context.actor, found.id) };
+        return repos.getBotView(context.actor, input.botId);
       }),
       create: authed.bots.create.handler(async ({ context, input }) => {
         // Older apps always send Original, which would pin every new bot to it.

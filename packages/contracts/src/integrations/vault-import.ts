@@ -408,7 +408,7 @@ export function vaultImportProblems(
   );
 }
 
-export type VaultImportCount =
+type VaultImportCount =
   | "added"
   | "toAdd"
   | "duplicate"

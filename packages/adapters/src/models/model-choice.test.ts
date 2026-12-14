@@ -1,4 +1,4 @@
-import type { PrismaClient } from "@rakazo/db";
+import type { PrismaClient } from "@autobots/db";
 import { describe, expect, it, vi } from "vitest";
 import type { ModelChoice } from "./model-choice.js";
 import {
@@ -275,7 +275,7 @@ describe("custom server models", () => {
   });
 
   it("skips a provider the deployment does not allow without loading its secret", async () => {
-    vi.stubEnv("RAKAZO_MODEL_PROVIDER_ALLOWLIST", "anthropic");
+    vi.stubEnv("AUTOBOTS_MODEL_PROVIDER_ALLOWLIST", "anthropic");
     const load = vi.fn(async () => secret);
     try {
       expect(await connectedModelChoices(customServer(load), scope)).toEqual([]);

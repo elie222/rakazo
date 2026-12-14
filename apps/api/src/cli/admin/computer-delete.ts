@@ -7,8 +7,8 @@ import {
   RunJobPublisher,
   RunStarter,
   sandboxKindCapabilities,
-} from "@rakazo/adapters";
-import { tryRecordAuditEvent } from "@rakazo/db";
+} from "@autobots/adapters";
+import { tryRecordAuditEvent } from "@autobots/db";
 import {
   DELETABLE_COMPUTER_SELECT,
   deleteUnusedComputer,

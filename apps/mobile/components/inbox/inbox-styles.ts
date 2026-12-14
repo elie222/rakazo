@@ -1,4 +1,4 @@
-import { typeScale } from "@rakazo/ui-tokens";
+import { typeScale } from "@autobots/ui-tokens";
 import { StyleSheet } from "react-native";
 import { mobileTokens } from "../../lib/appearance/appearance";
 import { native } from "../../lib/native/native";

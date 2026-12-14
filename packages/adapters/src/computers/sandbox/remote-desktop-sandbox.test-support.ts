@@ -1,7 +1,7 @@
 import { workspaceArchive } from "../../storage/workspace-archive.test-support.js";
 import type { CommandResult } from "./remote-desktop-sandbox.js";
 
-const WORKSPACE = "/home/user/rakazo-home/";
+const WORKSPACE = "/home/user/autobots-home/";
 
 /**
  * Answers the export's archive script over a fake's in-memory files: one part holding every
@@ -11,7 +11,7 @@ export function fakeWorkspaceArchive(
   command: string,
   files: Map<string, { content: Uint8Array; mode: number }>,
 ): CommandResult | undefined {
-  const archive = /archive=(\/tmp\/rakazo-workspace-export-[\w-]+)/.exec(command)?.[1];
+  const archive = /archive=(\/tmp\/autobots-workspace-export-[\w-]+)/.exec(command)?.[1];
   if (!archive) return undefined;
   const workspace = [...files]
     .filter(([path]) => path.startsWith(WORKSPACE))

@@ -4,8 +4,8 @@ import type {
   RunStatus,
   ThreadMessagePage,
   ThreadSnapshot,
-} from "@rakazo/contracts";
-import { activeThreadRuns, isActive, prependThreadHistoryPage } from "@rakazo/core";
+} from "@autobots/contracts";
+import { activeThreadRuns, isActive, prependThreadHistoryPage } from "@autobots/core";
 
 const computerStates: ReadonlySet<unknown> = new Set<ComputerStatus["state"]>([
   "stopped",
@@ -74,18 +74,6 @@ export function computerBusyWithRun(
   // holds the lease in finally.
   if (!runStatus || runStatus === "waiting_takeover") return false;
   return isActive(runStatus as RunStatus);
-}
-
-/**
- * The panel only reconnects a computer that is already running; starting a stopped one waits
- * for the user to open it, so showing the panel or switching bots never boots a sandbox.
- * Reconnect must use computer.boot — never computer.recover (that destroys the sandbox).
- */
-export function computerPanelNeedsScreen(
-  state: ComputerStatus["state"] | undefined,
-  screenUrl?: string | null,
-): boolean {
-  return state === "running" && !screenUrl;
 }
 
 export function reduceComputerStatus(

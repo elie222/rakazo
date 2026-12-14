@@ -3,8 +3,8 @@ import {
   ResponseBodyTooLargeError,
   readBoundedJsonResponse,
   withAbort,
-} from "@rakazo/core";
-import { bestEffort } from "@rakazo/logging";
+} from "@autobots/core";
+import { bestEffort } from "@autobots/logging";
 import { EventSourceParserStream, ParseError } from "eventsource-parser/stream";
 import * as z from "zod";
 import { encodeMcpHeader } from "./event-headers.js";
@@ -136,7 +136,7 @@ export class EventProtocol {
           ...params,
           _meta: {
             "io.modelcontextprotocol/protocolVersion": PROTOCOL,
-            "io.modelcontextprotocol/clientInfo": { name: "Rakazo", version: "1.0.0" },
+            "io.modelcontextprotocol/clientInfo": { name: "Autobots", version: "1.0.0" },
             "io.modelcontextprotocol/clientCapabilities": { extensions: { [EXTENSION]: {} } },
           },
         },

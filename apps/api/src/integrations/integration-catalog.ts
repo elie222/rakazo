@@ -1,5 +1,5 @@
-import type { IntegrationCatalogResult, IntegrationCatalogSurface } from "@rakazo/contracts";
-import { ClientError, cancelResponseBody, isRecord } from "@rakazo/core";
+import type { IntegrationCatalogResult, IntegrationCatalogSurface } from "@autobots/contracts";
+import { ClientError, cancelResponseBody, isRecord } from "@autobots/core";
 
 const RESPONSE_LIMIT = 1_000_000;
 const SEARCH_LIMIT = 8;

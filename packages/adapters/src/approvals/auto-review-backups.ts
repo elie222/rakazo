@@ -1,5 +1,5 @@
-import type { AutoReviewResult } from "@rakazo/adapter-kit";
-import { getLogger } from "@rakazo/logging";
+import type { AutoReviewResult } from "@autobots/adapter-kit";
+import { getLogger } from "@autobots/logging";
 import type { AutoReviewChecker } from "./auto-review.js";
 import { AUTO_REVIEW_FAILURE_REASONS, autoReviewFailureCode } from "./auto-review-failures.js";
 
@@ -26,12 +26,9 @@ export async function reviewWithBackups(
       candidate.provider,
       candidate.model,
       candidate.credentialId ?? null,
-      candidate.creditOfferingId ?? null,
-      candidate.included ?? false,
     ]);
     if (seen.has(key)) continue;
     seen.add(key);
-    const earlier = seen.size > 1 ? result : undefined;
     try {
       result = await review(candidate);
     } catch (error) {
@@ -42,7 +39,7 @@ export async function reviewWithBackups(
       getLogger().warn("auto_review.checker_failed", {
         "auto_review.reason": code,
         "auto_review.provider": candidate.provider,
-        "auto_review.role": candidate.included ? "included" : candidate.role,
+        "auto_review.role": candidate.role,
         "error.name": error instanceof Error ? error.name : typeof error,
       });
       result = {
@@ -52,8 +49,6 @@ export async function reviewWithBackups(
       };
     }
     if (result.decision !== "error") return result;
-    // The owner can act on why their own choice failed, not on why the fallback did.
-    if (candidate.included && earlier) result = earlier;
   }
   return result;
 }

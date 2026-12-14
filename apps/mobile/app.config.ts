@@ -29,19 +29,19 @@ export default ({ config }: ConfigContext): ExpoConfig => {
 
   // Self-signed iOS builds use their own bundle id and team. Config plugins derive extension ids
   // from ios.bundleIdentifier, and EAS appExtensions and the share extension's app group follow.
-  const ownBundleId = env("RAKAZO_IOS_BUNDLE_ID");
+  const ownBundleId = env("AUTOBOTS_IOS_BUNDLE_ID");
   if (ownBundleId && !BUNDLE_ID.test(ownBundleId)) {
-    throw new Error("RAKAZO_IOS_BUNDLE_ID must be a reverse-DNS bundle identifier.");
+    throw new Error("AUTOBOTS_IOS_BUNDLE_ID must be a reverse-DNS bundle identifier.");
   }
-  const ownTeamId = env("RAKAZO_APPLE_TEAM_ID");
+  const ownTeamId = env("AUTOBOTS_APPLE_TEAM_ID");
   if (ownTeamId && !APPLE_TEAM_ID.test(ownTeamId)) {
-    throw new Error("RAKAZO_APPLE_TEAM_ID must be a 10-character Apple Developer Team ID.");
+    throw new Error("AUTOBOTS_APPLE_TEAM_ID must be a 10-character Apple Developer Team ID.");
   }
-  const ownProjectId = env("RAKAZO_EXPO_PROJECT_ID");
+  const ownProjectId = env("AUTOBOTS_EXPO_PROJECT_ID");
   if (ownProjectId && !EXPO_PROJECT_ID.test(ownProjectId)) {
-    throw new Error("RAKAZO_EXPO_PROJECT_ID must be an Expo project ID.");
+    throw new Error("AUTOBOTS_EXPO_PROJECT_ID must be an Expo project ID.");
   }
-  const ownOwner = env("RAKAZO_EXPO_OWNER");
+  const ownOwner = env("AUTOBOTS_EXPO_OWNER");
 
   const prevBundleId = result.ios?.bundleIdentifier;
   const movedOffUpstreamBundle = Boolean(ownBundleId && ownBundleId !== prevBundleId);
@@ -105,7 +105,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     // same list at runtime to hide passkeys on other servers. Developer mode makes a
     // development-signed build fetch the association file itself, for a server on a private
     // network or VPN that Apple's CDN cannot reach.
-    const mode = process.env.RAKAZO_PASSKEY_DEVELOPER_MODE === "1" ? "?mode=developer" : "";
+    const mode = process.env.AUTOBOTS_PASSKEY_DEVELOPER_MODE === "1" ? "?mode=developer" : "";
     result = {
       ...result,
       ios: {

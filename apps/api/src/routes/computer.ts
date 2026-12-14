@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { ORPCError } from "@orpc/server";
-import type { AgentHomeStore, SandboxProvider } from "@rakazo/adapter-kit";
-import { computerControlExpireJobKey, SandboxFileTooLargeError } from "@rakazo/adapter-kit";
+import type { AgentHomeStore, SandboxProvider } from "@autobots/adapter-kit";
+import { computerControlExpireJobKey, SandboxFileTooLargeError } from "@autobots/adapter-kit";
 import {
   applyTeachingDesktopInput,
   ComputerScreenUnavailableError,
@@ -29,31 +28,32 @@ import {
   touchRunningComputer,
   WorkspacePathError,
   wakeableComputerRef,
-} from "@rakazo/adapters";
+} from "@autobots/adapters";
 import {
   attachmentMaxBytes,
   attachmentSizeLabel,
   ComputerCommandSchema,
   foldComputerCommands,
-} from "@rakazo/contracts";
-import { COMPUTER_SCREEN_PATH } from "@rakazo/contracts/content-security-policy";
+} from "@autobots/contracts";
+import { COMPUTER_SCREEN_PATH } from "@autobots/contracts/content-security-policy";
 import {
   ACTIVE_RUN_STATUSES,
   ClientError,
   computerUsingRuns,
   scrollDirection,
   stoppedComputer,
-} from "@rakazo/core";
-import { addScreenProxyCapability } from "@rakazo/core/node/screen-capability";
-import type { ComputerRunEnd } from "@rakazo/db";
+} from "@autobots/core";
+import { addScreenProxyCapability } from "@autobots/core/node/screen-capability";
+import type { ComputerRunEnd } from "@autobots/db";
 import {
   expireComputerExecutionLeases,
   IsolationError,
   isRecordNotFound,
   parseComputerMode,
   recordComputerRunEnd,
-} from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+} from "@autobots/db";
+import { getLogger } from "@autobots/logging";
+import { ORPCError } from "@orpc/server";
 import {
   acquireBootLease,
   answerComputerRequest,

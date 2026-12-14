@@ -1,10 +1,10 @@
-import type { RealtimeFanout } from "@rakazo/adapter-kit";
-import { getLogger } from "@rakazo/logging";
-import { GUEST_ROLE } from "../billing/billing.js";
+import type { RealtimeFanout } from "@autobots/adapter-kit";
+import { getLogger } from "@autobots/logging";
 import type { PrismaClient } from "../database/client.js";
 import { retryWhileDatabaseUnavailable } from "../database/database-outage.js";
 import { runAsSystem } from "../database/row-security.js";
 import { ChangeLatch } from "../threads/event-stream.js";
+import { GUEST_ROLE } from "./organization-roles.js";
 
 const IDLE_WAIT_MS = 60_000;
 const PUBLISH_RETRY_MS = 15_000;

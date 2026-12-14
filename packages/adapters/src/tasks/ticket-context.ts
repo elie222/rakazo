@@ -1,6 +1,6 @@
-import { parseTicketRef } from "@rakazo/contracts";
-import type { PrismaClient } from "@rakazo/db";
-import { coerceTicketStatus } from "@rakazo/db";
+import { parseTicketRef } from "@autobots/contracts";
+import type { PrismaClient } from "@autobots/db";
+import { coerceTicketStatus } from "@autobots/db";
 
 import type { TicketContextEntry } from "./ticket-context.prompt.js";
 import { renderTicketContext } from "./ticket-context.prompt.js";

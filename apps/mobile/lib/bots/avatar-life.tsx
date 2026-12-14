@@ -1,11 +1,11 @@
-import { useTimeout } from "@rakazo/chat-ui/hooks";
+import { useTimeout } from "@autobots/chat-ui/hooks";
 import type {
   AvatarClock,
   AvatarLifeState,
   AvatarMotionMode,
   AvatarPoke,
   AvatarSegment,
-} from "@rakazo/core";
+} from "@autobots/core";
 import {
   AVATAR_POKE_SECONDS,
   AVATAR_POKES,
@@ -15,7 +15,7 @@ import {
   avatarSchedulePose,
   avatarSharedSchedule,
   avatarSharedTimeMs,
-} from "@rakazo/core";
+} from "@autobots/core";
 import type { ReactNode } from "react";
 import {
   createContext,

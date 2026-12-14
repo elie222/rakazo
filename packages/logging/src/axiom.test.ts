@@ -46,22 +46,22 @@ function sampleEvent(): LogEvent {
     timestamp: "2026-01-02T03:04:05.000Z",
     level: "info",
     message: "hello",
-    "service.name": "rakazo-api",
+    "service.name": "autobots-api",
   };
 }
 
 describe("axiom sink", () => {
   it("ingests through the injected client and flushes", async () => {
     const client = new FakeAxiom();
-    const sink = await createAxiomSink({ dataset: "rakazo-logs", client });
-    const logger = createLogger({ service: "rakazo-api", sinks: [sink] });
+    const sink = await createAxiomSink({ dataset: "autobots-logs", client });
+    const logger = createLogger({ service: "autobots-api", sinks: [sink] });
     logger.info("hello", { "request.id": "r1" });
     await logger.flush();
     expect(client.ingested).toHaveLength(1);
-    expect(client.ingested[0]?.dataset).toBe("rakazo-logs");
+    expect(client.ingested[0]?.dataset).toBe("autobots-logs");
     expect(client.ingested[0]?.events[0]).toMatchObject({
       message: "hello",
-      "service.name": "rakazo-api",
+      "service.name": "autobots-api",
       "request.id": "r1",
     });
     expect(client.flushed).toBe(1);
@@ -70,7 +70,7 @@ describe("axiom sink", () => {
   it("does not throw when ingest or flush fails", async () => {
     const client = new FakeAxiom();
     client.failIngest = true;
-    const sink = await createAxiomSink({ dataset: "rakazo-logs", client });
+    const sink = await createAxiomSink({ dataset: "autobots-logs", client });
     expect(() => sink.write(sampleEvent())).not.toThrow();
     client.failFlush = true;
     await expect(sink.flush?.()).resolves.toBeUndefined();
@@ -136,8 +136,8 @@ describe("axiom sink", () => {
 
   it("keeps the other lines of a batch when one line is too large for the store", async () => {
     const store = new BatchingStore();
-    const sink = await createAxiomSink({ dataset: "rakazo-logs", client: store });
-    const logger = createLogger({ service: "rakazo-worker", sinks: [sink] });
+    const sink = await createAxiomSink({ dataset: "autobots-logs", client: store });
+    const logger = createLogger({ service: "autobots-worker", sinks: [sink] });
     logger.info("run.execution_started", { "run.id": "run-a" });
     logger.warn("run.setup_failed", {
       "run.id": "run-a",
@@ -159,8 +159,8 @@ describe("axiom sink", () => {
 
   it("keeps redacted text out of a stand-in", async () => {
     const store = new BatchingStore();
-    const sink = await createAxiomSink({ dataset: "rakazo-logs", client: store });
-    const logger = createLogger({ service: "rakazo-worker", sinks: [sink] });
+    const sink = await createAxiomSink({ dataset: "autobots-logs", client: store });
+    const logger = createLogger({ service: "autobots-worker", sinks: [sink] });
     logger.warn("run.setup_failed", {
       "run.id": "run-a",
       note: "token=hunter2secretvalue",
@@ -175,8 +175,8 @@ describe("axiom sink", () => {
 
   it("stands in for a line that cannot be serialized, and keeps the rest of its batch", async () => {
     const store = new BatchingStore();
-    const sink = await createAxiomSink({ dataset: "rakazo-logs", client: store });
-    const logger = createLogger({ service: "rakazo-worker", sinks: [sink] });
+    const sink = await createAxiomSink({ dataset: "autobots-logs", client: store });
+    const logger = createLogger({ service: "autobots-worker", sinks: [sink] });
     const unserializable = {
       toJSON() {
         throw new Error("cannot serialize");
@@ -198,8 +198,8 @@ describe("axiom sink", () => {
 
   it("stands in for a line too large overall, with its run named", async () => {
     const store = new BatchingStore();
-    const sink = await createAxiomSink({ dataset: "rakazo-logs", client: store });
-    const logger = createLogger({ service: "rakazo-worker", sinks: [sink] });
+    const sink = await createAxiomSink({ dataset: "autobots-logs", client: store });
+    const logger = createLogger({ service: "autobots-worker", sinks: [sink] });
     logger.warn("run.setup_failed", {
       "run.id": "run-a",
       attempts: Array.from({ length: 200 }, () => "y".repeat(10_000)),

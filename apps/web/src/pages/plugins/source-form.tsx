@@ -1,7 +1,7 @@
+import type { IntegrationCatalogSurface, McpSourcePreset } from "@autobots/contracts";
+import { Button, Field, FieldDescription, FieldLabel, Input, OptionSelect } from "@autobots/ui-web";
+import { Disclosure } from "@autobots/ui-web/components/ui/disclosure";
 import { Trans, useLingui } from "@lingui/react/macro";
-import type { IntegrationCatalogSurface, McpSourcePreset } from "@rakazo/contracts";
-import { Button, Field, FieldDescription, FieldLabel, Input, OptionSelect } from "@rakazo/ui-web";
-import { Disclosure } from "@rakazo/ui-web/components/ui/disclosure";
 import { useState } from "react";
 import { McpRedirectUriField } from "../../components/integrations/McpOAuthClientSetup";
 import { mcpOAuthRedirectUri } from "../../lib/integrations/mcp-connect";
@@ -206,7 +206,7 @@ export function SourceFormView({
             />
             {unreviewed ? (
               <FieldDescription>
-                <Trans>Not reviewed by Rakazo. Only add it if you trust this address.</Trans>
+                <Trans>Not reviewed by Autobots. Only add it if you trust this address.</Trans>
               </FieldDescription>
             ) : null}
           </Field>

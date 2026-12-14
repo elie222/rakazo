@@ -55,7 +55,7 @@ export function browserReadyCommand(
     // A browser that outlives SIGKILL still holds the profile: a second one must not open it.
     '        browser_matches "$hung" && break',
     '        date +%s >"$restarted_file"',
-    "        echo RAKAZO_BROWSER_RESTARTED=unresponsive",
+    "        echo AUTOBOTS_BROWSER_RESTARTED=unresponsive",
     "        launch_browser",
     "        deadline=$((SECONDS + 20))",
     "      fi",

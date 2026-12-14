@@ -1,4 +1,4 @@
-import type { QueuedAhead } from "@rakazo/adapter-kit";
+import type { QueuedAhead } from "@autobots/adapter-kit";
 
 /**
  * Graphile's side of `JobQueueOrder`. A job counts while it is queued, in backoff or running; one

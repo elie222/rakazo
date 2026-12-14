@@ -11,7 +11,7 @@ export interface ComputerGpu {
 }
 
 /** Tells the computer's browser to render on the node; set only with a render node. */
-export const BROWSER_GPU_ENV = "RAKAZO_BROWSER_GPU=1";
+export const BROWSER_GPU_ENV = "AUTOBOTS_BROWSER_GPU=1";
 
 const RENDER_NODE = /^\/dev\/dri\/renderD\d+$/;
 /** DRM's character device major; render nodes take minors from 128, below are display nodes. */

@@ -1,5 +1,5 @@
-import type { DesktopMenuCommand } from "@rakazo/contracts";
-import { isDesktopMenuCommand } from "@rakazo/contracts";
+import type { DesktopMenuCommand } from "@autobots/contracts";
+import { isDesktopMenuCommand } from "@autobots/contracts";
 import { useEffect, useEffectEvent } from "react";
 import { desktopBridge } from "../../lib/platform/desktop";
 import { hasOpenDialog } from "../../lib/platform/has-open-dialog";

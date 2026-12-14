@@ -9,7 +9,7 @@ import {
 } from "../helpers/helpers";
 
 test("a chat's menu exports the conversation as a Markdown file", async ({ page }, testInfo) => {
-  await signup(page, `chat-export-${Date.now()}@rakazo.test`, "password12", "Export User");
+  await signup(page, `chat-export-${Date.now()}@autobots.test`, "password12", "Export User");
   await completeOnboarding(page);
   await page.goto("/app");
   await page.waitForURL(/\/app\/[^/]+$/);

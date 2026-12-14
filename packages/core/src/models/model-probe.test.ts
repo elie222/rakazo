@@ -13,7 +13,7 @@ describe("automatic compatible model discovery", () => {
   const preset = { name: "Hosted models", baseUrl };
 
   it("recognizes edits that keep a key on the same normalized endpoint", () => {
-    expect(sameCompatibleModelEndpoint("https://models.example.test", baseUrl + "/")).toBe(true);
+    expect(sameCompatibleModelEndpoint("https://models.example.test", `${baseUrl}/`)).toBe(true);
     expect(sameCompatibleModelEndpoint(baseUrl, "https://models.example.test/v2")).toBe(false);
     expect(sameCompatibleModelEndpoint(baseUrl, "https://")).toBe(false);
   });

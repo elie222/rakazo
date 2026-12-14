@@ -1,4 +1,4 @@
-import type { ConnectorTool, OutgoingDraftDescriptor, ToolBatch } from "@rakazo/adapter-kit";
+import type { ConnectorTool, OutgoingDraftDescriptor, ToolBatch } from "@autobots/adapter-kit";
 
 export const COMPOSIO_MULTI_EXECUTE_TOOL = "COMPOSIO_MULTI_EXECUTE_TOOL";
 const outgoingDrafts: Readonly<Record<string, OutgoingDraftDescriptor>> = {

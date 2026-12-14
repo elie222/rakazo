@@ -1,5 +1,5 @@
+import { appendNewerThreadPage, forwardProbeAfterPage, threadWindowMessages } from "@autobots/core";
 import { useLingui } from "@lingui/react/macro";
-import { appendNewerThreadPage, forwardProbeAfterPage, threadWindowMessages } from "@rakazo/core";
 import { useState } from "react";
 import type { LayoutChangeEvent, NativeScrollEvent, NativeSyntheticEvent } from "react-native";
 import { rpc } from "../api/api";

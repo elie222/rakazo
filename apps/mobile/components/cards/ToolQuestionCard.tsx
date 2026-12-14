@@ -1,11 +1,11 @@
-import { useLingui } from "@lingui/react/macro";
-import type { MessageBlock, ToolQuestionDraft, ToolQuestionField } from "@rakazo/contracts";
+import type { MessageBlock, ToolQuestionDraft, ToolQuestionField } from "@autobots/contracts";
 import {
   toolQuestionInitialDraft,
   toolQuestionSentValues,
   toolQuestionShownStatus,
-} from "@rakazo/contracts";
-import { fontWeight, typeScale } from "@rakazo/ui-tokens";
+} from "@autobots/contracts";
+import { fontWeight, typeScale } from "@autobots/ui-tokens";
+import { useLingui } from "@lingui/react/macro";
 import { useState } from "react";
 import { StyleSheet, Text, TextInput, View } from "react-native";
 import { errorText } from "../../lib/api/user-error";

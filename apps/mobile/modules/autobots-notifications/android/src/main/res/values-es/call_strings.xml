@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="autobots_call_channel">Llamada en curso</string>
+  <string name="autobots_call_title">Llamada de Autobots</string>
+  <string name="autobots_call_text">El micrófono está activo</string>
+</resources>

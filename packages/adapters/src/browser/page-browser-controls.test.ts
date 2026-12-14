@@ -34,7 +34,7 @@ function installSecrets(html: string, url = "https://portal.example.test/") {
   (win.Element.prototype as unknown as { getBoundingClientRect: unknown }).getBoundingClientRect =
     () => ({ width: 10, height: 10, top: 0, left: 0, right: 10, bottom: 10, x: 0, y: 0 });
   vm.runInContext(match[1], dom.getInternalVMContext());
-  const secrets = (win as unknown as { __rakazoPageBrowser: Secrets }).__rakazoPageBrowser;
+  const secrets = (win as unknown as { __autobotsPageBrowser: Secrets }).__autobotsPageBrowser;
   const field = (label: string) =>
     win.document.querySelector(`[aria-label="${label}"]`) as HTMLInputElement;
   return { win, secrets, field };
@@ -71,7 +71,7 @@ describe("saved logins and cards in the focused field", () => {
     expect(field("Password").value).toBe("");
     fill("Password", "fake-password", origin, "password")();
     expect(field("Password").value).toBe("fake-password");
-    expect(field("Password").hasAttribute("data-rakazo-filled")).toBe(true);
+    expect(field("Password").hasAttribute("data-autobots-filled")).toBe(true);
   });
 
   it("picks a dropdown option for a visible saved field and marks it hidden", () => {
@@ -108,7 +108,7 @@ describe("saved logins and cards in the focused field", () => {
     expect(fill("4242", origin, "card")).toThrow(/Refused: A card can only be typed/);
     expect(field("Branch").value).toBe("A2");
     // Marked like any saved field, so the page browser's snapshots never show the choice.
-    expect(field("Branch").hasAttribute("data-rakazo-filled")).toBe(true);
+    expect(field("Branch").hasAttribute("data-autobots-filled")).toBe(true);
     expect(win.document.body.innerHTML).not.toContain("fake-999");
   });
 
@@ -170,7 +170,7 @@ describe("saved logins and cards in the focused field", () => {
     );
     expect(secrets.findCard("cc-number")).toBe(1);
     expect(secrets.focusCard()).toBe(true);
-    expect(field("Card").hasAttribute("data-rakazo-filled")).toBe(true);
+    expect(field("Card").hasAttribute("data-autobots-filled")).toBe(true);
     field("Card").value = "4242 4242";
     expect(secrets.cardTyped(8)).toBe(true);
     expect(secrets.findCard("cc-csc")).toBe(0);

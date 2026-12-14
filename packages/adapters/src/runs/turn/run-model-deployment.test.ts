@@ -1,4 +1,4 @@
-import { MISSING_MODEL_RUN_ERROR } from "@rakazo/core";
+import { MISSING_MODEL_RUN_ERROR } from "@autobots/core";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ExecutorDeps } from "../executor/executor-deps.js";
 import { resolveConnectedModelKey, resolveModelKey } from "./run-model.js";
@@ -8,13 +8,11 @@ const saved = {
   deploymentModelProvider: "anthropic",
   deploymentModelId: "claude-sonnet-5",
   deploymentModelCredentialCipher: "sealed-admin-key",
-  modelCreditsEnabled: false,
 };
 
-function setup(billingEnabled: boolean) {
+function setup() {
   const load = vi.fn(async () => JSON.stringify({ kind: "api_key", key: "fake-admin-key" }));
   const deps = {
-    billingEnabled,
     prisma: {
       deploymentSettings: { findUnique: vi.fn(async () => saved) },
       space: { findFirst: vi.fn(async () => null) },
@@ -30,7 +28,7 @@ afterEach(() => vi.unstubAllEnvs());
 
 describe("the model an admin set for everyone", () => {
   it("runs on the admin's key and redacts it", async () => {
-    const { deps } = setup(false);
+    const { deps } = setup();
     vi.mocked(deps.prisma.deploymentSettings.findUnique).mockResolvedValue(null);
     const registerSecrets = vi.fn();
     const resolved = await resolveModelKey(
@@ -50,7 +48,7 @@ describe("the model an admin set for everyone", () => {
   });
 
   it("restores the current shared model without a personal connection", async () => {
-    const { deps, load } = setup(false);
+    const { deps, load } = setup();
     const result = await resolveConnectedModelKey(
       deps,
       scope,
@@ -65,7 +63,7 @@ describe("the model an admin set for everyone", () => {
   });
 
   it("serves only the model it was saved for", async () => {
-    const { deps, load } = setup(false);
+    const { deps, load } = setup();
     await expect(
       resolveModelKey(
         deps,
@@ -82,7 +80,7 @@ describe("the model an admin set for everyone", () => {
   });
 
   it("is never used for the operator's own checker", async () => {
-    const { deps, load } = setup(false);
+    const { deps, load } = setup();
     await expect(
       resolveModelKey(
         deps,
@@ -92,30 +90,13 @@ describe("the model an admin set for everyone", () => {
         "anthropic",
         "claude-sonnet-5",
         undefined,
-      ),
-    ).rejects.toThrow(MISSING_MODEL_RUN_ERROR);
-    expect(load).not.toHaveBeenCalled();
-  });
-
-  it("is never used for a call on model credits", async () => {
-    const { deps, load } = setup(true);
-    await expect(
-      resolveModelKey(
-        deps,
-        scope.userId,
-        scope.spaceId,
-        null,
-        "anthropic",
-        "claude-sonnet-5",
-        undefined,
-        { adminSettings: saved },
       ),
     ).rejects.toThrow(MISSING_MODEL_RUN_ERROR);
     expect(load).not.toHaveBeenCalled();
   });
 
   it("is never used for a call the operator pays for", async () => {
-    const { deps, load } = setup(false);
+    const { deps, load } = setup();
     await expect(
       resolveModelKey(
         deps,

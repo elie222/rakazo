@@ -28,7 +28,7 @@ const sources = {
     'const answer = t({ message: "Answer — now", context: "call" });',
     'const empty = t({ message: "—" });',
   ].join("\n"),
-  "apps/desktop/src/main/setup/setup.ts": [
+  "apps/web/src/pages/Setup.tsx": [
     'throw new Error(t("Server is down — try again"));',
     'const blank = t("—");',
   ].join("\n"),
@@ -48,7 +48,7 @@ test("counts em dashes inside translatable UI strings, but not placeholders, com
     {
       "apps/web/src/pages/Files.tsx": [1, 2, 8],
       "apps/mobile/components/notice.tsx": [1, 3, 4],
-      "apps/desktop/src/main/setup/setup.ts": [1],
+      "apps/web/src/pages/Setup.tsx": [1],
     },
   );
 });

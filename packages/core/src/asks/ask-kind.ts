@@ -1,4 +1,4 @@
-import type { MessageBlock } from "@rakazo/contracts";
+import type { MessageBlock } from "@autobots/contracts";
 
 export function isSecretAskBlock(block: {
   kind: string;

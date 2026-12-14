@@ -1,10 +1,10 @@
-import * as adapters from "@rakazo/adapters";
-import type { Actor } from "@rakazo/contracts";
-import { AI_DISCLOSURE_VERSION } from "@rakazo/contracts";
-import type * as Database from "@rakazo/db";
-import { admitSpeech, remainingSpeechAllowance, settleSpeech } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import * as adapters from "@autobots/adapters";
+import type { Actor } from "@autobots/contracts";
+import { AI_DISCLOSURE_VERSION } from "@autobots/contracts";
+import type * as Database from "@autobots/db";
+import { admitSpeech, settleSpeech } from "@autobots/db";
+import { getLogger } from "@autobots/logging";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { VoiceDeps } from "../calls/voice.js";
 import {
   effectiveVoiceStatus,
@@ -16,11 +16,10 @@ import {
 } from "../calls/voice.js";
 import { deploymentVoiceFromEnv } from "./deployment-config.js";
 
-vi.mock("@rakazo/db", async (original) => ({
+vi.mock("@autobots/db", async (original) => ({
   ...(await original<typeof Database>()),
   admitSpeech: vi.fn(async () => "speech-call"),
   settleSpeech: vi.fn(async () => {}),
-  remainingSpeechAllowance: vi.fn(async () => 1000000n),
 }));
 
 const price = {
@@ -52,7 +51,6 @@ function deps(override = false, cred: unknown = null) {
     secrets: { load: vi.fn() },
   } as unknown as VoiceDeps;
 }
-beforeEach(() => vi.mocked(remainingSpeechAllowance).mockResolvedValue(1000000n));
 
 describe("deployment speech default", () => {
   it("is optional and rejects unsafe pricing without disclosing input", () => {
@@ -245,41 +243,6 @@ describe("deployment speech default", () => {
       );
     }
   });
-  it("does not advertise or choose included speech once the plan's allowance is spent", async () => {
-    for (const remaining of [0n, -5n]) {
-      const d = deps();
-      vi.mocked(remainingSpeechAllowance).mockResolvedValue(remaining);
-      expect(await effectiveVoiceStatus(d, actor)).toMatchObject({
-        ready: false,
-        configured: false,
-      });
-      expect(await loadDefaultVoiceCredential(d, actor)).toBeNull();
-    }
-  });
-  it.each(["synthesize", "transcribe"] as const)(
-    "keeps an affordable %s available independently of the other reservation",
-    async (operation) => {
-      const d = deps();
-      d.env!.deploymentVoice!.pricing[operation].maxRequestMicros = 10;
-      vi.mocked(remainingSpeechAllowance).mockResolvedValue(50n);
-      const status = await effectiveVoiceStatus(d, actor);
-      expect(status.ready).toBe(operation === "synthesize");
-      expect(status.transcribe).toBe(operation === "transcribe");
-      if (operation === "synthesize") {
-        expect(await synthesizeVoice(d, actor, { text: "Synthetic speech" })).toMatchObject({
-          mimeType: "audio/mpeg",
-        });
-        await expect(
-          transcribeVoice(d, actor, { audio: new Uint8Array([1]), mimeType: "audio/wav" }),
-        ).rejects.toBeDefined();
-      } else {
-        expect(
-          await transcribeVoice(d, actor, { audio: new Uint8Array([1]), mimeType: "audio/wav" }),
-        ).toMatchObject({ text: expect.any(String) });
-        await expect(synthesizeVoice(d, actor, { text: "Synthetic speech" })).rejects.toBeDefined();
-      }
-    },
-  );
   it("uses pricing models when compatible connection model fields are omitted", async () => {
     const configured = deploymentVoiceFromEnv(
       JSON.stringify({

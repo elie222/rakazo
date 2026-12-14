@@ -1,11 +1,14 @@
+import type {
+  ModelCredentialFailedState,
+  ModelCredentialRetireReason,
+} from "@autobots/adapter-kit";
+import { isModelCredentialRejected } from "@autobots/adapter-kit";
+import { containsSecret, redactSecrets } from "@autobots/core";
+import type { Deferred } from "@autobots/core/test-async";
+import { deferred, flush } from "@autobots/core/test-async";
+import type { PrismaClient } from "@autobots/db";
+import { createLogger, createTestSink, getLogger, installLogger } from "@autobots/logging";
 import type { Credential, OAuthCredential } from "@earendil-works/pi-ai";
-import type { ModelCredentialFailedState, ModelCredentialRetireReason } from "@rakazo/adapter-kit";
-import { isModelCredentialRejected } from "@rakazo/adapter-kit";
-import { containsSecret, redactSecrets } from "@rakazo/core";
-import type { Deferred } from "@rakazo/core/test-async";
-import { deferred, flush } from "@rakazo/core/test-async";
-import type { PrismaClient } from "@rakazo/db";
-import { createLogger, createTestSink, getLogger, installLogger } from "@rakazo/logging";
 import type { Mock } from "vitest";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {

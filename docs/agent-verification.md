@@ -2,7 +2,7 @@
 
 Generated JSON reports are preserved locally under ignored `test-report/evals/archive/`, with a second backup outside the disposable worktree. They are not tracked documentation or repository downloads; maintained findings and synthetic fixtures remain in source control. Report references below identify local archived evidence, including every original failed and partial run.
 
-Rakazo separates deterministic execution regressions from real-model task quality.
+Autobots separates deterministic execution regressions from real-model task quality.
 A scripted response can prove that a tool call executes correctly; only a real
 model can demonstrate that it chooses a useful action for a natural request.
 
@@ -58,7 +58,7 @@ serialization, model changes and context bounds without a database server.
 ## Deterministic Pi tests
 
 `packages/testkit/src/model-emulator.ts` serves a loopback OpenAI-compatible
-stream through Rakazo's existing generic connection. It does not replace Pi.
+stream through Autobots's existing generic connection. It does not replace Pi.
 Each step validates the actual request before streaming a response, and tests
 must assert that all expected steps were consumed without unexpected requests.
 The next request must contain the tool result from real execution.
@@ -86,7 +86,7 @@ covered by the separate real-model acceptance test.
 pnpm sandbox:build
 pnpm test:computer-replay
 # Or use an already built image:
-pnpm test:computer-replay --image=rakazo/computer:local
+pnpm test:computer-replay --image=autobots/computer:local
 # If Docker has exhausted its automatic address pools, choose an unused subnet:
 pnpm test:computer-replay --subnet=<unused-private-cidr>
 ```
@@ -108,7 +108,7 @@ To capture another successful run manually:
 
 ```bash
 # Requires OPENROUTER_API_KEY; incurs inference usage, with a local Docker sandbox.
-pnpm test:computer-replay --image=rakazo/computer:local \
+pnpm test:computer-replay --image=autobots/computer:local \
   --live --record=new-fixture.json
 ```
 
@@ -149,7 +149,7 @@ not support. Provider conformance tests remain separate. Live runs retain error 
 
 ## Weekly exploratory QA
 
-`.github/workflows/exploratory-qa.yml` lets a real model use the web app the way
+The exploratory QA script (`scripts/exploratory-qa/explore.mjs`) lets a real model use the web app the way
 a person would, once a week. It builds the pull request preview image (Postgres,
 the app and emulated services, with the public demo account and fake data only),
 starts it on the runner, and gives each of up to six workers one section of
@@ -202,7 +202,7 @@ the same `--session <folder>` and a database that outlives the run in
 account's Team Computer, and each flow restarts its own site. Finish with
 `pnpm test:flows --session <folder> --end-session`, which destroys the computer.
 
-Grading reads the website's own records (orders, logins) and Rakazo state
+Grading reads the website's own records (orders, logins) and Autobots state
 (routines, transcript); the bot's claims are not evidence. A versioned judge
 rubric checks that what the bot told the person matches those records. Each run
 writes `report.html` under `test-report/flows/`: the chat and the bot's screen

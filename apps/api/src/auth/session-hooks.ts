@@ -1,11 +1,9 @@
-import type { PrismaPushTokenStore, WorkActivities } from "@rakazo/adapters";
-import { removePiUserSessions } from "@rakazo/adapters";
-import type { AuthEnv } from "@rakazo/auth";
-import type { ThreadEvents } from "@rakazo/db";
-import { fullMembershipOrganizationIds } from "@rakazo/db";
-import { bestEffort, getLogger } from "@rakazo/logging";
+import type { PrismaPushTokenStore, WorkActivities } from "@autobots/adapters";
+import { removePiUserSessions } from "@autobots/adapters";
+import type { AuthEnv } from "@autobots/auth";
+import type { ThreadEvents } from "@autobots/db";
+import { getLogger } from "@autobots/logging";
 import { deleteAccountContent } from "../account/account-deletion.js";
-import type { BillingService } from "../billing/billing.js";
 import type { SpaceDeletionDeps } from "../spaces/space-deletion.js";
 import type { DeviceStore } from "./user-devices.js";
 import { endUserDeviceSession } from "./user-devices.js";
@@ -18,39 +16,24 @@ async function logged(label: string, cleanup: Promise<void> | undefined) {
 type AccountDeletionDeps = {
   spaceDeletion: SpaceDeletionDeps;
   events: ThreadEvents;
-  billing: BillingService | undefined;
   pushTokens: PrismaPushTokenStore;
   workActivities: WorkActivities | undefined;
 };
 
-/** The same teardown and seat reconciliation for self-service and operator deletion. */
+/** The same teardown for self-service and operator deletion. */
 export function accountDeletionHooks(
   deps: AccountDeletionDeps,
-): Required<Pick<AuthEnv, "beforeDeleteUser" | "afterDeleteUser">> {
-  const { spaceDeletion, billing, pushTokens, workActivities } = deps;
-  const { prisma, dataDir } = spaceDeletion;
-  // Keep the account's full memberships until it is gone so surviving organizations recount seats.
-  const seatsAfterDeletion = new Map<string, string[]>();
+): Required<Pick<AuthEnv, "beforeDeleteUser">> {
+  const { spaceDeletion, pushTokens, workActivities } = deps;
+  const { dataDir } = spaceDeletion;
   return {
     beforeDeleteUser: async (userId) => {
-      // Calendar cleanup and billing run under the Space claims, before content teardown.
-      await deleteAccountContent({ ...spaceDeletion, events: deps.events, billing }, userId);
+      // Calendar cleanup runs under the Space claims, before content teardown.
+      await deleteAccountContent({ ...spaceDeletion, events: deps.events }, userId);
       await removePiUserSessions(dataDir, userId);
       await logged("push token removal failed", pushTokens.remove(userId));
       // Before the rows go with the account, so its phones' cards end too.
       await logged("live status card removal failed", workActivities?.endUser(userId));
-      if (billing)
-        seatsAfterDeletion.set(userId, await fullMembershipOrganizationIds(prisma, userId));
-    },
-    // Its memberships went with it, including its seat in an organization it co-owned.
-    afterDeleteUser: async (userId) => {
-      const organizationIds = seatsAfterDeletion.get(userId) ?? [];
-      seatsAfterDeletion.delete(userId);
-      for (const organizationId of organizationIds)
-        await bestEffort(
-          "seat count after an account deletion",
-          billing?.syncSeats(organizationId),
-        );
     },
   };
 }
@@ -58,10 +41,7 @@ export function accountDeletionHooks(
 /** What the auth library calls as accounts and sessions end. */
 export function accountLifecycleHooks(
   deps: AccountDeletionDeps & { deviceSessions: DeviceStore },
-): Pick<
-  AuthEnv,
-  "beforeDeleteUser" | "afterDeleteUser" | "afterDeleteSession" | "afterReplaceSession"
-> {
+): Pick<AuthEnv, "beforeDeleteUser" | "afterDeleteSession" | "afterReplaceSession"> {
   const { pushTokens, workActivities, deviceSessions } = deps;
   return {
     ...accountDeletionHooks(deps),

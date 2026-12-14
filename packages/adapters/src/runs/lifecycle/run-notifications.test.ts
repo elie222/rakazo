@@ -1,4 +1,4 @@
-import type { NotificationMessage } from "@rakazo/adapter-kit";
+import type { NotificationMessage } from "@autobots/adapter-kit";
 import { describe, expect, it, vi } from "vitest";
 import type { ExecutorDeps } from "../executor/executor-deps.js";
 import { notifyMemberMessage, notifyRun } from "./run-notifications.js";
@@ -8,7 +8,7 @@ vi.mock("../../notifications/notification-identity.js", () => ({
 }));
 // Each person's own unread count: Ada has 2 unread chats, Bea 5.
 const snoozing = vi.hoisted(() => new Set<string>());
-vi.mock("@rakazo/db", () => ({
+vi.mock("@autobots/db", () => ({
   countUnreadInboxChats: async (_: unknown, { userId }: { userId: string }) =>
     userId === "user-1" ? 2 : 5,
   membersSnoozing: async (_: unknown, _threadId: string, userIds: string[]) =>

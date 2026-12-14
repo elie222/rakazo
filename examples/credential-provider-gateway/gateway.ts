@@ -1,4 +1,4 @@
-// An example credential provider for trying Rakazo's external credential providers
+// An example credential provider for trying Autobots's external credential providers
 // (docs/external-credentials.md). It serves logins from a plain-text JSON file, so it is for
 // practice logins only, never real secrets. Node 24 runs it as is: `node gateway.ts serve`.
 
@@ -467,7 +467,7 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
 // Commands.
 
 async function pair() {
-  process.stderr.write("Paste the pairing string from Rakazo, then press Enter: ");
+  process.stderr.write("Paste the pairing string from Autobots, then press Enter: ");
   const lines = createInterface({ input: process.stdin, terminal: false });
   const { value: line = "" } = await lines[Symbol.asyncIterator]().next();
   lines.close();
@@ -479,7 +479,7 @@ async function pair() {
     !ID.test(userId) ||
     decodeBase64Url(key)?.length !== 32
   ) {
-    console.error("\nThat is not a pairing string. Copy it again from Rakazo.");
+    console.error("\nThat is not a pairing string. Copy it again from Autobots.");
     process.exitCode = 1;
     return;
   }

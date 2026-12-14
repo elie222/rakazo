@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { flush } from "@rakazo/core/test-async";
+import { flush } from "@autobots/core/test-async";
 import type { ReactNode } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -50,9 +50,6 @@ vi.mock("./lib/query/rpc", () => ({
   rpc: { analytics: { screen: capability.screen } },
   selectedSpaceId: () => null,
 }));
-vi.mock("./components/billing/SubscriptionGate", () => ({
-  SubscriptionGate: ({ children }: { children: ReactNode }) => children,
-}));
 vi.mock("./pages/Shell", () => ({ ShellPage: () => <div>Shell</div> }));
 vi.mock("./components/call/CallLayout", async () => {
   const { Outlet } = await import("react-router-dom");
@@ -95,7 +92,7 @@ it.each([
       );
       expect(close).toHaveBeenCalledOnce();
       expect(container.textContent).toBe("You can close this window.");
-      expect(container.querySelector("[data-rakazo-app-state]")).toBeNull();
+      expect(container.querySelector("[data-autobots-app-state]")).toBeNull();
     } finally {
       await act(async () => root.unmount());
       close.mockRestore();

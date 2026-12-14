@@ -1,5 +1,5 @@
-import { runContinueJob } from "@rakazo/adapter-kit";
-import { createLogger, createTestSink, installLogger } from "@rakazo/logging";
+import { runContinueJob } from "@autobots/adapter-kit";
+import { createLogger, createTestSink, installLogger } from "@autobots/logging";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { wakeRun } from "./wake-run.js";
 

@@ -9,8 +9,8 @@ You can give this page, the error code, and the app version to an AI assistant f
 applying the instructions to your setup. Copy this prompt and fill in the placeholders:
 
 ```text
-Help me troubleshoot Rakazo using this guide:
-https://rakazo.com/docs/troubleshooting/
+Help me troubleshoot Autobots using this guide:
+https://github.com/sahilsaini432/autobots/blob/HEAD/docs/troubleshooting.md
 
 Error code: <code from the relevant section below>
 App version: <version>
@@ -40,7 +40,7 @@ it happens before the external service's sign-in flow starts.
 
 1. Copy the origin from the browser address: scheme, hostname, and port, without a path.
    For example, `https://app.example.com` or `http://127.0.0.1:5173`.
-2. Check the API's effective `WEB_ORIGIN`. If it is the intended public address, open Rakazo
+2. Check the API's effective `WEB_ORIGIN`. If it is the intended public address, open Autobots
    at that address instead. `localhost` and `127.0.0.1` differ for this check, as do
    HTTP and HTTPS or different ports.
 3. If the configuration is wrong, set `WEB_ORIGIN` to the address people actually use.
@@ -100,7 +100,7 @@ also logs `computer.memory_near_limit` when a command fails close to the ceiling
 docker compose --env-file .env -f docker-compose.images.yml logs --since 24h supervisor | grep memory_near_limit
 ```
 
-Raise `RAKAZO_COMPUTER_MEMORY` in `.env` (see [resource ceilings](./self-host-docker-computers.md#resource-ceilings)),
+Raise `AUTOBOTS_COMPUTER_MEMORY` in `.env` (see [resource ceilings](./self-host-docker-computers.md#resource-ceilings)),
 then recreate the supervisor with `up -d supervisor`. New computers get the new ceiling. The host
 needs enough memory for every computer running at once plus the API, worker and database, so on a
 small host run fewer bots at the same time or move to a larger one.
@@ -120,16 +120,16 @@ docker compose --env-file .env -f docker-compose.images.yml logs --since 24h wor
 - Raise the key's limit with the provider, or connect a key on a higher tier.
 - Spread scheduled routines over different times so they do not all start together.
 - For a local or OpenAI-compatible server with a fixed token quota, set
-  `RAKAZO_LOCAL_TOKENS_PER_MINUTE` so Rakazo paces calls under it. See [models](./self-host-models.md).
+  `AUTOBOTS_LOCAL_TOKENS_PER_MINUTE` so Autobots paces calls under it. See [models](./self-host-models.md).
 
 ## What to send when asking for help
 
 Include:
 
 - The [diagnostics report](./self-host.md#reporting-a-problem). It contains no secrets or message content.
-- The app version: `RAKAZO_IMAGE_TAG` from `.env`, or the revision in the diagnostics report.
+- The app version: `AUTOBOTS_IMAGE_TAG` from `.env`, or the revision in the diagnostics report.
 - Recent API and worker logs covering the problem, for example
-  `docker compose --env-file .env -f docker-compose.images.yml logs --since 2h api worker > rakazo-logs.txt`.
+  `docker compose --env-file .env -f docker-compose.images.yml logs --since 2h api worker > autobots-logs.txt`.
 - For cut-off browser sessions, the `out of memory` lines from `dmesg` or the kernel journal.
 
 Do not send your `.env` file or full log dumps. Trim logs to the time of the problem and remove

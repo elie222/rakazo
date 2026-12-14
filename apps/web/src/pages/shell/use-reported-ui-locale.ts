@@ -1,5 +1,5 @@
-import { reportUiLocale } from "@rakazo/core";
-import { bestEffort } from "@rakazo/logging/best-effort";
+import { reportUiLocale } from "@autobots/core";
+import { bestEffort } from "@autobots/logging/best-effort";
 import { useEffect, useRef } from "react";
 import { i18n } from "../../lib/locale/i18n";
 import { normalizeUiLocale } from "../../lib/locale/ui-locale";

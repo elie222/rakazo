@@ -1,25 +1,14 @@
-import type { AgentRunRequest, SecretStore } from "@rakazo/adapter-kit";
+import type { AgentRunRequest, SecretStore } from "@autobots/adapter-kit";
 import type {
   ModelRole,
   ModelRoleChoice,
   ModelRoleSettings,
   SettingsScope,
-} from "@rakazo/contracts";
-import { backupChoiceKey, modelRoleConnectionId, usableModelId } from "@rakazo/contracts";
-import type { PrismaClient } from "@rakazo/db";
-import {
-  appliedModelRole,
-  holdsUnspentCreditGrant,
-  organizationForMember,
-  organizationModelConnectionIn,
-  runAsSystem,
-} from "@rakazo/db";
+} from "@autobots/contracts";
+import { backupChoiceKey, modelRoleConnectionId, usableModelId } from "@autobots/contracts";
+import type { PrismaClient } from "@autobots/db";
+import { appliedModelRole, organizationModelConnectionIn, runAsSystem } from "@autobots/db";
 import { resolveAutoReviewChecker } from "../approvals/auto-review.js";
-import {
-  approvedModelCreditOffering,
-  cheapestModelCreditOffering,
-  modelCreditOfferings,
-} from "../model-credits/offerings.js";
 import type { SavedDeploymentModel } from "./deployment-model.js";
 import { adminDeploymentModel } from "./deployment-model.js";
 import type { ModelChoice, ModelCredential } from "./model-selection.js";
@@ -34,9 +23,6 @@ export type DeploymentModelDefaults = {
   /** The environment's model, when the deployment can run it. */
   deployment?: { provider: string; model: string } | null;
   env?: NodeJS.ProcessEnv;
-  includedApproval?: boolean;
-  /** The member's own-key organization still has its one-time credit grant to spend. */
-  unspentCreditGrant?: boolean;
 };
 
 /** What runs for a purpose without a member's choice, in the same shape as one. */
@@ -45,7 +31,7 @@ export function deploymentModelRole(
   defaults: DeploymentModelDefaults,
 ): ModelRoleSettings {
   if (role === "approval") {
-    const checker = resolveAutoReviewChecker(defaults.env, defaults.includedApproval);
+    const checker = resolveAutoReviewChecker(defaults.env);
     return {
       primary: checker ? { provider: checker.provider, modelId: checker.model } : null,
       backups: [],
@@ -53,13 +39,6 @@ export function deploymentModelRole(
   }
   // No computer model means the main model works the screen itself.
   if (role === "computer") return { primary: null, backups: [] };
-  // So the grant pays for many replies rather than a few expensive ones. Without offerings the
-  // deployment's one model is the only one there is.
-  const cheapest = defaults.unspentCreditGrant
-    ? cheapestModelCreditOffering(defaults.env)
-    : undefined;
-  if (cheapest)
-    return { primary: { provider: cheapest.provider, modelId: cheapest.modelId }, backups: [] };
   const admin = adminDeploymentModel(defaults.settings, defaults.env);
   const provider =
     admin?.provider ?? defaults.settings?.defaultModelProvider ?? defaults.deployment?.provider;
@@ -67,17 +46,6 @@ export function deploymentModelRole(
     admin?.modelId ??
     usableModelId(defaults.settings?.defaultModelId) ??
     usableModelId(defaults.deployment?.model);
-  const offerings = modelCreditOfferings(defaults.env);
-  if (
-    offerings &&
-    !offerings.offerings.some((entry) => entry.provider === provider && entry.modelId === modelId)
-  ) {
-    const fallback = offerings.offerings.find((entry) => entry.id === offerings.defaultOfferingId);
-    return {
-      primary: fallback ? { provider: fallback.provider, modelId: fallback.modelId } : null,
-      backups: [],
-    };
-  }
   return { primary: provider && modelId ? { provider, modelId } : null, backups: [] };
 }
 
@@ -105,18 +73,6 @@ export async function effectiveModelRole(
     backups: own.backups.length ? own.backups : deployment.backups,
     primarySource: deployment.primary ? "deployment" : null,
   };
-}
-
-/** Whether the member's own-key organization still has some of its one-time credit grant. */
-export async function memberHoldsUnspentCreditGrant(
-  prisma: PrismaClient,
-  scope: { userId: string; spaceId: string },
-): Promise<boolean> {
-  // Only a choice among offerings depends on the grant, so without them nothing is read.
-  if (!modelCreditOfferings()) return false;
-  const membership = await organizationForMember(prisma, scope);
-  if (!membership) return false;
-  return holdsUnspentCreditGrant(prisma, membership.organizationId);
 }
 
 export type MemberMainModel = ModelRoleChoice & {
@@ -179,16 +135,14 @@ export async function resolveMemberMainModel(
   if (organization) return organization;
   const { primary } = await appliedModelRole(deps.prisma, scope, "main");
   if (!primary) return null;
-  const credential = primary.creditOfferingId
-    ? null
-    : await findConnectedModelCredential(
-        deps.prisma,
-        deps.secretStore,
-        scope,
-        primary.provider,
-        primary.modelId,
-        { credentialId: primary.credentialId },
-      );
+  const credential = await findConnectedModelCredential(
+    deps.prisma,
+    deps.secretStore,
+    scope,
+    primary.provider,
+    primary.modelId,
+    { credentialId: primary.credentialId },
+  );
   return { ...primary, credential };
 }
 
@@ -196,34 +150,18 @@ export async function resolveMemberMainModel(
 export function selectConfiguredModel(input: {
   /** The bot's or the run's own model; null follows the main model. */
   override: ModelChoice | null;
-  hostedProvider?: string;
   overrideCredential: ModelCredential;
   main: MemberMainModel | null;
   defaults: DeploymentModelDefaults;
 }) {
   const { override: bot, overrideCredential, main } = input;
   const hasOverride = Boolean(bot?.modelProvider && usableModelId(bot.modelId));
-  // A model runs on its own connection, or on the deployment's for its funded provider.
-  const runnable = (
-    provider: string | null | undefined,
-    credential: ModelCredential,
-    modelId?: string | null,
-  ) =>
-    Boolean(
-      credential ||
-        (provider &&
-          input.hostedProvider &&
-          (modelCreditOfferings()
-            ? modelId && approvedModelCreditOffering(provider, modelId)
-            : provider === input.hostedProvider)),
-    );
   // The override provider, model and credential must win together.
-  const useOverride = hasOverride && runnable(bot?.modelProvider, overrideCredential, bot?.modelId);
+  const useOverride = hasOverride && Boolean(overrideCredential);
   const useMain =
     !useOverride &&
     main !== null &&
-    (Boolean(main.credentialId || main.creditOfferingId || main.organizationConnectionId) ||
-      runnable(main.provider, main.credential, main.modelId));
+    Boolean(main.credentialId || main.organizationConnectionId || main.credential);
   const fallback = deploymentModelRole("main", input.defaults).primary;
   const selected = useOverride
     ? {

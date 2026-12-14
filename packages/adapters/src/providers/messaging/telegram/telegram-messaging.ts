@@ -1,8 +1,8 @@
 import { createHash } from "node:crypto";
+import type { MessagingOutbound } from "@autobots/adapter-kit";
+import { deadlineSignal, withAbort } from "@autobots/core";
+import { getLogger } from "@autobots/logging";
 import { TelegramAdapter, TelegramFormatConverter } from "@chat-adapter/telegram";
-import type { MessagingOutbound } from "@rakazo/adapter-kit";
-import { deadlineSignal, withAbort } from "@rakazo/core";
-import { getLogger } from "@rakazo/logging";
 import type { AdapterPostableMessage, CardElement, Root } from "chat";
 import {
   convertEmojiPlaceholders,
@@ -77,7 +77,7 @@ const TELEGRAM_NAMED_TOKEN = /^TELEGRAM_BOT_TOKEN_([A-Z0-9]+)$/;
 /**
  * Extra Telegram bots from TELEGRAM_BOT_TOKEN_<NAME> plus
  * TELEGRAM_WEBHOOK_SECRET_TOKEN_<NAME>. Each is its own Telegram bot (own
- * token, own getUpdates slot), so one person can link a different Rakazo bot
+ * token, own getUpdates slot), so one person can link a different Autobots bot
  * — typically one per space — to each. <NAME> is letters and digits only and
  * becomes the provider id `telegram-<name>` (lowercased), which also names
  * its webhook route. A name with no secret is skipped, like the default bot.
@@ -218,7 +218,7 @@ class TelegramAdapterWithLinkAddresses extends TelegramAdapter {
     return signal ? withAbort(this.addressLookup, signal) : this.addressLookup;
   }
 
-  /** A deep link's "/start <code>" reaches linking as a message; Rakazo handles no commands. */
+  /** A deep link's "/start <code>" reaches linking as a message; Autobots handles no commands. */
   protected override parseSlashCommand(
     message: Parameters<TelegramAdapter["parseSlashCommand"]>[0],
   ): ReturnType<TelegramAdapter["parseSlashCommand"]> {

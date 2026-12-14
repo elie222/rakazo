@@ -1,6 +1,6 @@
-import type { AgentRunRequest } from "@rakazo/adapter-kit";
-import type { MessageBlock } from "@rakazo/contracts";
-import { APP_USAGE_TODAY, disabledBuiltinToolSet } from "@rakazo/contracts";
+import type { AgentRunRequest } from "@autobots/adapter-kit";
+import type { MessageBlock } from "@autobots/contracts";
+import { APP_USAGE_TODAY, disabledBuiltinToolSet } from "@autobots/contracts";
 import {
   BACKGROUND_HELPER_TRIGGER,
   chatAppConnectNote,
@@ -11,9 +11,9 @@ import {
   messagingChannelPrivacyBlock,
   messagingDmSurfaceNote,
   nonOwnerChatPrivacyBlock,
-} from "@rakazo/core";
-import { mayBeChannelMessage, parseComputerMode } from "@rakazo/db";
-import { bestEffort, getLogger } from "@rakazo/logging";
+} from "@autobots/core";
+import { mayBeChannelMessage, parseComputerMode } from "@autobots/db";
+import { bestEffort, getLogger } from "@autobots/logging";
 import { createApprovedEffectReplayQueue } from "../../approvals/approval-effect.js";
 import { appendOutsideText, taskPromptIsOutside } from "../../approvals/review-target-sources.js";
 import { loadGroupContext } from "../../bots/group-handoff.js";
@@ -32,10 +32,8 @@ import { teamWorkspaceInstruction } from "../../computers/screens/computer-suppo
 import { grantedPhones } from "../../devices/registry/paired-phones.js";
 import { PHONE_APP_USAGE_TOOL } from "../../devices/tools/phone-app-usage.tool-definition.js";
 import type { RunMediaSources } from "../../media/media-sources.js";
-import { approvedModelCreditOffering } from "../../model-credits/offerings.js";
 import { resolveDeploymentModel } from "../../models/deployment-model.js";
 import {
-  memberHoldsUnspentCreditGrant,
   ORGANIZATION_MODEL_CONNECTION_PREFIX,
   selectConfiguredModel,
 } from "../../models/model-roles.js";
@@ -81,11 +79,7 @@ import {
   USER_COMPUTER_SHELL_TOOL,
   userComputerOwner,
 } from "../tools/run-tools-user-computer.js";
-import {
-  modelCreditBillingEnabled,
-  resolvedModelRunFields,
-  runtimeFallbackModel,
-} from "../turn/run-model.js";
+import { resolvedModelRunFields, runtimeFallbackModel } from "../turn/run-model.js";
 import { runModelBackups, startRunModel } from "../turn/run-model-start.js";
 import { RECENT_TURN_IMAGE_TURNS } from "../turn/run-turn-images.js";
 import { refreshTakeoverContinuePlan } from "../turn/takeover-resume.js";
@@ -116,21 +110,10 @@ export async function startTurnModel(
   const defaults = {
     settings,
     deployment: runDeployment,
-    unspentCreditGrant:
-      (await modelCreditBillingEnabled(deps)) &&
-      (await memberHoldsUnspentCreditGrant(deps.prisma, run)),
   };
   const runtimeFallback = runtimeFallbackModel(deps.runtime);
   const pinError =
-    !pinnedComputerModels &&
-    run.modelPinned &&
-    !(
-      (await modelCreditBillingEnabled(deps)) &&
-      (modelChoice.modelProvider === runDeployment?.provider ||
-        (modelChoice.modelProvider &&
-          modelChoice.modelId &&
-          approvedModelCreditOffering(modelChoice.modelProvider, modelChoice.modelId)))
-    )
+    !pinnedComputerModels && run.modelPinned
       ? pinnedModelCredentialError(modelChoice, overrideCredential)
       : undefined;
   const selected = pinnedComputerModels
@@ -146,9 +129,6 @@ export async function startTurnModel(
         override: modelChoice,
         overrideCredential,
         main,
-        hostedProvider: (await modelCreditBillingEnabled(deps))
-          ? resolveDeploymentModel().provider
-          : undefined,
         defaults,
       });
   const selectedProvider = selected.provider ?? runtimeFallback?.provider;
@@ -686,7 +666,6 @@ export async function selectRunTools(
     connected: ConnectedRun;
     turnContext: TurnContext;
     capabilities: RunCapabilities;
-    meetingTranscriptsAvailable?: boolean;
     media: RunMediaSources;
   },
 ) {
@@ -771,7 +750,6 @@ export async function selectRunTools(
       historyMyChats: myChatsAllowed,
       ownPromptOnly: ownerComputerRoutine,
       routineItemsEnabled: Boolean(parts.records.routineItems),
-      meetingTranscriptsAvailable: parts.meetingTranscriptsAvailable,
       computerAvailable,
       graphicalToolsAllowed,
       computerScreenshotAllowed:

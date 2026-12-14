@@ -1,5 +1,5 @@
-import type { MessageBlock } from "@rakazo/contracts";
-import { BOT_DESCRIPTION_MAX_LENGTH } from "@rakazo/contracts";
+import type { MessageBlock } from "@autobots/contracts";
+import { BOT_DESCRIPTION_MAX_LENGTH } from "@autobots/contracts";
 import { describe, expect, it } from "vitest";
 import {
   BOT_DIRECTORY_DESCRIPTIONS_MAX_LENGTH,
@@ -45,11 +45,11 @@ describe("Unicode boundaries", () => {
   it("keeps surrogate pairs intact within the bot message limit", () => {
     const emoji = "\u{1f600}";
     expect(clampBotMessage("a".repeat(7998) + emoji)).toBe("a".repeat(7998) + emoji);
-    expect(clampBotMessage("a".repeat(7998) + emoji + "x")).toBe("a".repeat(7998) + "\u2026");
-    expect(clampBotMessage("a".repeat(7997) + emoji + "xx")).toBe(
-      "a".repeat(7997) + emoji + "\u2026",
+    expect(clampBotMessage(`${"a".repeat(7998) + emoji}x`)).toBe(`${"a".repeat(7998)}\u2026`);
+    expect(clampBotMessage(`${"a".repeat(7997) + emoji}xx`)).toBe(
+      `${"a".repeat(7997) + emoji}\u2026`,
     );
-    expect(clampBotMessage("a".repeat(7998) + "  xx")).toBe("a".repeat(7998) + "\u2026");
+    expect(clampBotMessage(`${"a".repeat(7998)}  xx`)).toBe(`${"a".repeat(7998)}\u2026`);
   });
 
   it("keeps descriptions well formed at individual and shared roster limits", () => {
@@ -64,7 +64,7 @@ describe("Unicode boundaries", () => {
     expect(lines[3]).toBe("- D (id: d): z");
     expect(
       formatBotRosterLines([{ id: "a", name: "A", description: "a".repeat(3999) + emoji }])[0],
-    ).toBe("- A (id: a): " + "a".repeat(3999));
+    ).toBe(`- A (id: a): ${"a".repeat(3999)}`);
   });
 });
 

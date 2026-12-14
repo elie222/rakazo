@@ -1,6 +1,6 @@
-import { botMessageContext } from "@rakazo/core";
-import type { PrismaClient } from "@rakazo/db";
-import { loadMessageAuthors, storedMessageBlocks } from "@rakazo/db";
+import { botMessageContext } from "@autobots/core";
+import type { PrismaClient } from "@autobots/db";
+import { loadMessageAuthors, storedMessageBlocks } from "@autobots/db";
 
 /** What the model reads for the person of a personal space: never their real name. */
 export const USER_SPEAKER = "User";

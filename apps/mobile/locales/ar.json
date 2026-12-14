@@ -1,11 +1,11 @@
 {
   "ios": {
-    "NSCameraUsageDescription": "يستخدم Rakazo الكاميرا لتتمكن من إرفاق صور برسالة إلى بوت.",
-    "NSPhotoLibraryUsageDescription": "يستخدم Rakazo مكتبة الصور لتتمكن من إرفاق صور برسالة إلى بوت.",
-    "NSPhotoLibraryAddUsageDescription": "يحفظ Rakazo في مكتبة الصور الصور ومقاطع الفيديو التي تنزّلها من المُخرَجات.",
-    "NSLocalNetworkUsageDescription": "يتصل Rakazo بخادم Rakazo مستضاف ذاتيًا على شبكتك المحلية.",
-    "NSMicrophoneUsageDescription": "يستخدم Rakazo الميكروفون للمكالمات الصوتية مع بوتاتك.",
-    "NSSpeechRecognitionUsageDescription": "يحوّل Rakazo كلامك إلى رسائل أثناء المكالمات الصوتية.",
-    "NSFaceIDUsageDescription": "اسمح لـ Rakazo باستخدام Face ID."
+    "NSCameraUsageDescription": "يستخدم Autobots الكاميرا لتتمكن من إرفاق صور برسالة إلى بوت.",
+    "NSPhotoLibraryUsageDescription": "يستخدم Autobots مكتبة الصور لتتمكن من إرفاق صور برسالة إلى بوت.",
+    "NSPhotoLibraryAddUsageDescription": "يحفظ Autobots في مكتبة الصور الصور ومقاطع الفيديو التي تنزّلها من المُخرَجات.",
+    "NSLocalNetworkUsageDescription": "يتصل Autobots بخادم Autobots مستضاف ذاتيًا على شبكتك المحلية.",
+    "NSMicrophoneUsageDescription": "يستخدم Autobots الميكروفون للمكالمات الصوتية مع بوتاتك.",
+    "NSSpeechRecognitionUsageDescription": "يحوّل Autobots كلامك إلى رسائل أثناء المكالمات الصوتية.",
+    "NSFaceIDUsageDescription": "اسمح لـ Autobots باستخدام Face ID."
   }
 }

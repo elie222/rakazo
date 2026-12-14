@@ -1,16 +1,16 @@
-import type { McpTransport, MessageBlock } from "@rakazo/contracts";
-import { McpRemoteEndpointSchema, McpTransportSchema } from "@rakazo/contracts";
-import { deriveMcpSlug } from "@rakazo/core";
-import type { McpServer } from "@rakazo/db";
-import { availableInSpace, isUniqueViolation, organizationServerAt } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+import type { McpTransport, MessageBlock } from "@autobots/contracts";
+import { McpRemoteEndpointSchema, McpTransportSchema } from "@autobots/contracts";
+import { deriveMcpSlug } from "@autobots/core";
+import type { McpServer } from "@autobots/db";
+import { availableInSpace, isUniqueViolation, organizationServerAt } from "@autobots/db";
+import { getLogger } from "@autobots/logging";
 import { toStringRecord } from "../memory/memory-provider-factory.js";
 import { persistMessageInTransaction, runLeaseFor } from "../runs/assembly/run-messages.js";
 import type { ExecutorDeps } from "../runs/executor/executor-deps.js";
 import { removeMcpServerInTransaction } from "./mcp-server-removal.js";
 import { assertNoMcpEndpointCredential, assertSafeRemoteUrl } from "./remote-mcp.js";
 
-export { deriveMcpSlug } from "@rakazo/core";
+export { deriveMcpSlug } from "@autobots/core";
 
 const MAX_HEADERS = 32;
 

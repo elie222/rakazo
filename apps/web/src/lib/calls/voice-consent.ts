@@ -1,6 +1,6 @@
+import type { AiRecipient, SettingsScope } from "@autobots/contracts";
+import { ensureAiDataConsent } from "@autobots/core";
 import { t } from "@lingui/core/macro";
-import type { AiRecipient, SettingsScope } from "@rakazo/contracts";
-import { ensureAiDataConsent } from "@rakazo/core";
 import { createSpaceRpc } from "../query/rpc";
 
 export type VoiceConsentRequest = {

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Explores product features on a running preview stack with a model driving a headless browser,
-// and writes what it found to QA_OUT_DIR for file-issues.mjs. Run by .github/workflows/exploratory-qa.yml.
+// and writes what it found to QA_OUT_DIR for file-issues.mjs.
 // The model is reached over the chat-completions protocol at MODEL_BASE_URL, so any compatible
 // endpoint works. Spend stops at QA_BUDGET_USD, priced from token usage.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";

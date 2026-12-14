@@ -1,7 +1,7 @@
+import { homeVersionChoices } from "@autobots/core";
+import { Button, RadioGroup, RadioGroupItem } from "@autobots/ui-web";
 import { i18n } from "@lingui/core";
 import { Trans, useLingui } from "@lingui/react/macro";
-import { homeVersionChoices } from "@rakazo/core";
-import { Button, RadioGroup, RadioGroupItem } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { useSave, useSpaceQueries } from "../../lib/query/query";

@@ -1,5 +1,5 @@
 export const message =
-  "Do not style a heading element by hand. Name a section with `SectionHeading` from @rakazo/ui-web (`heading`, `title` or `label`), a settings group with `SettingsGroup title`, and a dialog with `DialogTitle`.";
+  "Do not style a heading element by hand. Name a section with `SectionHeading` from @autobots/ui-web (`heading`, `title` or `label`), a settings group with `SettingsGroup title`, and a dialog with `DialogTitle`.";
 
 export const include = ["apps/web/src/**/*.tsx"];
 

@@ -1,4 +1,4 @@
-import type { AgentRunRequest } from "@rakazo/adapter-kit";
+import type { AgentRunRequest } from "@autobots/adapter-kit";
 import {
   expandSkillReferencesInPrompt,
   formatSkillRunPrompt,
@@ -6,9 +6,9 @@ import {
   promptInvokesSkill,
   redactSecrets,
   renderBotDirectory,
-} from "@rakazo/core";
-import { readRoutineItems } from "@rakazo/db";
-import { bestEffort } from "@rakazo/logging";
+} from "@autobots/core";
+import { readRoutineItems } from "@autobots/db";
+import { bestEffort } from "@autobots/logging";
 import { loadBotGroupDirectory } from "../../bots/group-handoff.js";
 import { parsePlaybook } from "../../bots/teaching-session.js";
 import type { RunMediaSources } from "../../media/media-sources.js";
@@ -67,7 +67,6 @@ export async function createRunContext(
     capabilities: RunCapabilities;
     tools: SelectedRunTools;
     computerInstructions: ComputerInstructions;
-    meetingChat: boolean;
     media: RunMediaSources;
   },
 ) {
@@ -204,7 +203,6 @@ export async function createRunContext(
     secrets: runSecrets,
     source: {
       ownerStartedRun,
-      meetingChat: parts.meetingChat,
       messagingChannelRun: nonOwnerChatRun,
       channelId,
       historySearchBeforeSeq,
@@ -279,7 +277,6 @@ export async function buildTurnPrompt(
     capabilities: RunCapabilities;
     tools: SelectedRunTools;
     ctx: RunContext;
-    meetingContext?: string;
   },
 ) {
   const { deps, run, current, executionStartedAt, firstLateSince, secrets: runSecrets } = hold;
@@ -430,7 +427,6 @@ export async function buildTurnPrompt(
       : undefined;
   const prompt = [
     replyContext,
-    parts.meetingContext,
     routineNote,
     run.trigger === "reaction" && replyContext ? undefined : basePrompt,
     takeoverResume?.promptNote,

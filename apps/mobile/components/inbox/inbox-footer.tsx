@@ -1,5 +1,5 @@
+import { connectedAppMarks } from "@autobots/core";
 import { useLingui } from "@lingui/react/macro";
-import { connectedAppMarks } from "@rakazo/core";
 import { useQuery } from "@tanstack/react-query";
 import { usePathname, useRouter } from "expo-router";
 import { useEffect, useRef } from "react";

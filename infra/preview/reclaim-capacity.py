@@ -91,7 +91,7 @@ def reclaim_capacity(org, repo, prefix, deploying_pr, high_water, now):
 
 
 if __name__ == "__main__":
-    prefix = os.environ.get("APP_PREFIX") or "rakazo-pr"
+    prefix = os.environ.get("APP_PREFIX") or "autobots-pr"
     if not re.fullmatch(r"[a-z0-9][a-z0-9-]*", prefix):
         raise ValueError("Invalid Fly preview app prefix")
     high_water = int(os.environ.get("MACHINE_HIGH_WATER") or "90")

@@ -1,5 +1,5 @@
 {
-  "name": "@rakazo/updater",
+  "name": "@autobots/updater",
   "version": "0.1.0",
   "private": true,
   "license": "Apache-2.0",
@@ -12,9 +12,9 @@
   },
   "dependencies": {
     "@hono/node-server": "2.1.6",
-    "@rakazo/contracts": "workspace:*",
-    "@rakazo/core": "workspace:*",
-    "@rakazo/logging": "workspace:*",
+    "@autobots/contracts": "workspace:*",
+    "@autobots/core": "workspace:*",
+    "@autobots/logging": "workspace:*",
     "hono": "4.13.17",
     "tsx": "4.23.15"
   },

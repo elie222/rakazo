@@ -19,7 +19,7 @@ it("stands in for a server whose tools could not be listed, with the reason", ()
       connectorId: "mcp",
       resourceId: "server-1",
       resourceRevision: 3,
-      toolName: "__rakazo_unavailable",
+      toolName: "__autobots_unavailable",
       catalogGroup: "Mail",
     },
   });

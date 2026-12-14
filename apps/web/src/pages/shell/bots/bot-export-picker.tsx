@@ -1,20 +1,20 @@
-import { Plural, Trans, useLingui } from "@lingui/react/macro";
-import type { Bot, GROK_BOT_EXPORT_PATH } from "@rakazo/contracts";
+import type { Bot, GROK_BOT_EXPORT_PATH } from "@autobots/contracts";
 import {
   AGENT_IMPORT_MAX_BATCH,
   AGENT_IMPORT_MAX_TOTAL_LENGTH,
+  AUTOBOTS_BOT_EXPORT_PATH,
   GROK_BOT_EXPORT_MAX_LENGTH,
-  RAKAZO_BOT_EXPORT_PATH,
-} from "@rakazo/contracts";
-import { AGENT_IMPORT_NOT_FOUND, newClientId } from "@rakazo/core";
-import { Button, Checkbox, Label } from "@rakazo/ui-web";
+} from "@autobots/contracts";
+import { AGENT_IMPORT_NOT_FOUND, newClientId } from "@autobots/core";
+import { Button, Checkbox, Label } from "@autobots/ui-web";
+import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import { Check, ChevronRight } from "lucide-react";
 import type { Dispatch, RefObject, SetStateAction } from "react";
 import {
   agentImportErrorText,
+  autobotsExportErrorText,
+  autobotsImportErrorText,
   grokBotErrorText,
-  rakazoExportErrorText,
-  rakazoImportErrorText,
 } from "../../../lib/bots/agent-import-errors";
 import { useSave } from "../../../lib/query/query";
 import type { ExportBatch, ExportedBot } from "./use-agent-import-source";
@@ -37,7 +37,7 @@ export function BotExportPicker({
   onError,
 }: {
   bots: readonly ExportedBot[];
-  path: typeof GROK_BOT_EXPORT_PATH | typeof RAKAZO_BOT_EXPORT_PATH;
+  path: typeof GROK_BOT_EXPORT_PATH | typeof AUTOBOTS_BOT_EXPORT_PATH;
   batch: ExportBatch;
   setBatch: Dispatch<SetStateAction<ExportBatch>>;
   /** One import key per Bot, so a retried import returns the bot it made. */
@@ -50,15 +50,15 @@ export function BotExportPicker({
   onError: (err: unknown) => void;
 }) {
   const { t } = useLingui();
-  const rakazo = path === RAKAZO_BOT_EXPORT_PATH;
+  const autobots = path === AUTOBOTS_BOT_EXPORT_PATH;
   const importable = bots.filter((bot) => bot.refusal === undefined);
   const picked = importable.filter(({ id }) => !batch.unpicked.has(id) && !batch.created.has(id));
   const first = bots.map(({ id }) => batch.created.get(id)).find(Boolean);
   function refusalText(result: { error: string; data?: Record<string, unknown> }): string {
     if (result.error === AGENT_IMPORT_NOT_FOUND) {
-      return (rakazo ? rakazoExportErrorText : grokBotErrorText)("not_export");
+      return (autobots ? autobotsExportErrorText : grokBotErrorText)("not_export");
     }
-    return (rakazo ? rakazoImportErrorText : agentImportErrorText)(result) ?? result.error;
+    return (autobots ? autobotsImportErrorText : agentImportErrorText)(result) ?? result.error;
   }
   const keyFor = (id: string) => {
     const known = keys.current.get(id);
@@ -98,7 +98,7 @@ export function BotExportPicker({
       setBatch((current) => ({ ...current, created, reasons }));
       const made = bots.map(({ id }) => created.get(id)).find(Boolean);
       const left = bots.some(({ id }) => !created.has(id));
-      if (made && reasons.size === 0 && (!rakazo || !left)) onImported(made);
+      if (made && reasons.size === 0 && (!autobots || !left)) onImported(made);
     },
     onFailed: (err) => {
       onCreatingChange(false);
@@ -108,7 +108,7 @@ export function BotExportPicker({
   const importing = importBots.pending;
   const sendable = picked.filter(({ content }) => content.length <= GROK_BOT_EXPORT_MAX_LENGTH);
   const tooMuch =
-    rakazo &&
+    autobots &&
     (sendable.length > AGENT_IMPORT_MAX_BATCH ||
       sendable.reduce((sum, { content }) => sum + content.length, 0) >
         AGENT_IMPORT_MAX_TOTAL_LENGTH);
@@ -181,7 +181,7 @@ export function BotExportPicker({
       ) : null}
       {importable.length === 0 ? null : (
         <div className="mt-4 flex justify-end gap-2">
-          {first && (rakazo || picked.length === 0) ? (
+          {first && (autobots || picked.length === 0) ? (
             <Button
               variant={picked.length ? "outline" : "default"}
               disabled={busy || importing}
@@ -198,7 +198,7 @@ export function BotExportPicker({
             >
               {importing ? (
                 <Trans>Importing…</Trans>
-              ) : rakazo ? (
+              ) : autobots ? (
                 <Plural value={picked.length} one="Import # bot" other="Import # bots" />
               ) : (
                 <Plural value={picked.length} one="Import # Bot" other="Import # Bots" />

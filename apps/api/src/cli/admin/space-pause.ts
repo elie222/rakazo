@@ -6,7 +6,7 @@ import {
   queueSteeringAfterResume,
   setSpacePaused,
   tryRecordAuditEvent,
-} from "@rakazo/db";
+} from "@autobots/db";
 import type { AdminCommand, AdminContext, AdminResult } from "./admin-command.js";
 import { AdminCommandError } from "./admin-command.js";
 

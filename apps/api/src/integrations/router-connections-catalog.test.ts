@@ -1,6 +1,6 @@
+import type { PrismaClient } from "@autobots/db";
+import { getLogger } from "@autobots/logging";
 import { createRouterClient } from "@orpc/server";
-import type { PrismaClient } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
 import { describe, expect, it, vi } from "vitest";
 import type { RouterDeps } from "../router.js";
 import { createRouter } from "../router-test-support.js";
@@ -38,7 +38,7 @@ function catalogClient(
         actor: {
           spaceId: "workspace-1",
           userId: "user-1",
-          email: "user@rakazo.test",
+          email: "user@autobots.test",
           isDeploymentOwner: true,
         },
       } as never,

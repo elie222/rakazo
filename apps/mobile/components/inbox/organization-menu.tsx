@@ -1,5 +1,5 @@
+import type { OrganizationList } from "@autobots/contracts";
 import { useLingui } from "@lingui/react/macro";
-import type { OrganizationList } from "@rakazo/contracts";
 import type { ReactNode } from "react";
 import { Alert } from "react-native";
 import {

@@ -1,4 +1,4 @@
-import { CIPHERTEXT_PREFIX } from "@rakazo/db";
+import { CIPHERTEXT_PREFIX } from "@autobots/db";
 import { expect, it } from "vitest";
 import { routineItemsPrompt } from "./routine-items.prompt.js";
 import { routineItemNotes } from "./routine-items.tool-definition.js";

@@ -7,10 +7,10 @@ import type {
   AutoReviewRequest,
   DecisionProvider,
   ModelCallObserver,
-} from "@rakazo/adapter-kit";
-import { ModelConnectInputSchema } from "@rakazo/contracts";
-import { escapePromptData, toolResultTaintsRun } from "@rakazo/core";
-import { loadRootEnv } from "@rakazo/core/node/load-root-env";
+} from "@autobots/adapter-kit";
+import { ModelConnectInputSchema } from "@autobots/contracts";
+import { escapePromptData, toolResultTaintsRun } from "@autobots/core";
+import { loadRootEnv } from "@autobots/core/node/load-root-env";
 import { caseKey, runFingerprint } from "../evals/fingerprint.js";
 import type { EvalPricing, MeasuredCall } from "../evals/measurement.js";
 import { SpendBudget, validatePricing } from "../evals/measurement.js";
@@ -224,13 +224,13 @@ export async function runApprovalSuite(
     connection = { ...parsed.data, modelId: parsed.data.modelId, headers: parsed.data.headers };
   } else {
     // The deployment's included decision reviewer by default, so scores describe what Auto mode
-    // actually does; set RAKAZO_AUTO_REVIEW_* (or pass --connection) to score another one, the same
+    // actually does; set AUTOBOTS_AUTO_REVIEW_* (or pass --connection) to score another one, the same
     // selection the product makes from those settings and the deployment model.
-    const chosen = process.env.RAKAZO_AUTO_REVIEW_PROVIDER?.trim();
+    const chosen = process.env.AUTOBOTS_AUTO_REVIEW_PROVIDER?.trim();
     const included = chosen ? undefined : includedDecisionModel(process.env);
     if (!chosen && !included)
       return notRun(
-        "Approval evals use the deployment's included decision reviewer by default and its key is not in env; add it, or choose another reviewer with --connection or RAKAZO_AUTO_REVIEW_PROVIDER",
+        "Approval evals use the deployment's included decision reviewer by default and its key is not in env; add it, or choose another reviewer with --connection or AUTOBOTS_AUTO_REVIEW_PROVIDER",
       );
     const checker = included
       ? { provider: included.provider, model: included.id }

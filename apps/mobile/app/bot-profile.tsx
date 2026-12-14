@@ -1,6 +1,6 @@
+import { displayName } from "@autobots/core";
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import { displayName } from "@rakazo/core";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useState } from "react";
 import { Alert, Platform, ScrollView, StyleSheet, Text, View } from "react-native";
@@ -152,18 +152,6 @@ function BotProfileScreen() {
           }
           onPress={() => router.push({ pathname: "/artifacts", params: { botId } })}
         />
-        {bot?.meetingsEnabled ? (
-          <SettingsRow
-            key="meetings"
-            accessibilityRole="button"
-            chevron="right"
-            title={t`Meetings`}
-            leading={
-              <NativeSymbol ios="video" android="videocam-outline" color={tokens.mutedForeground} />
-            }
-            onPress={() => router.push({ pathname: "/meetings", params: { botId } })}
-          />
-        ) : null}
       </SettingsGroup>
       <BotEmailGroup botId={botId} botName={name} />
       {bot ? (

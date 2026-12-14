@@ -1,6 +1,5 @@
-import { ORPCError } from "@orpc/server";
-import type { AdapterContext, SecretStore } from "@rakazo/adapter-kit";
-import { SecretStoreUnavailableError, VoiceAccountError } from "@rakazo/adapter-kit";
+import type { AdapterContext, SecretStore } from "@autobots/adapter-kit";
+import { SecretStoreUnavailableError, VoiceAccountError } from "@autobots/adapter-kit";
 import {
   createVoiceProvider,
   isModelConnectionVoiceSecret,
@@ -16,16 +15,16 @@ import {
   serializeOpenAiCompatibleVoiceSecret,
   VoiceProviderUnavailableError,
   voiceCatalogEntry,
-} from "@rakazo/adapters";
-import type { Actor, SettingsScope, VoiceCredential, VoiceStatus } from "@rakazo/contracts";
+} from "@autobots/adapters";
+import type { Actor, SettingsScope, VoiceCredential, VoiceStatus } from "@autobots/contracts";
 import {
   AI_CONSENT_REQUIRED,
   ConnectionSetupError,
   MIN_VOICE_API_KEY_LENGTH,
   SettingsScopeSchema,
-} from "@rakazo/contracts";
-import { ClientError, isTimeoutError, speakable, toUtterances } from "@rakazo/core";
-import type { PrismaClient } from "@rakazo/db";
+} from "@autobots/contracts";
+import { ClientError, isTimeoutError, speakable, toUtterances } from "@autobots/core";
+import type { PrismaClient } from "@autobots/db";
 import {
   deleteUnreferencedCredentialSecret,
   findDefaultVoiceCredential,
@@ -36,16 +35,16 @@ import {
   lockSpaceSettings,
   newestVoiceCredentialOrder,
   Prisma,
-  remainingSpeechAllowance,
   runAsSystemInTransaction,
   runAsTenant,
   saveVoicePreference,
   selectVoicePreference,
   voicePreferenceTarget,
   withTransactionRetry,
-} from "@rakazo/db";
-import { bestEffort, getLogger } from "@rakazo/logging";
-import { markExpectedFailure } from "@rakazo/logging/hono";
+} from "@autobots/db";
+import { bestEffort, getLogger } from "@autobots/logging";
+import { markExpectedFailure } from "@autobots/logging/hono";
+import { ORPCError } from "@orpc/server";
 import type { Context, Hono } from "hono";
 import type { isTrustedOrigin } from "../auth/trusted-origins.js";
 import { readBoundedBody } from "../http/http-body.js";
@@ -247,7 +246,7 @@ export function speechModelValue(speechModel: string): string | null {
   return trimmed;
 }
 
-/** A configured service is available while the organization's plan has speech allowance left. */
+/** A configured deployment voice service is available to every account. */
 export async function includedVoice(
   deps: VoiceDeps,
   actor: Pick<Actor, "userId" | "spaceId">,
@@ -257,14 +256,10 @@ export async function includedVoice(
   if (!deployment) return undefined;
   const target = await voicePreferenceTarget(deps.prisma, actor, scope);
   if (target.scope !== "account") return undefined;
-  const remaining = await remainingSpeechAllowance(deps.prisma, actor.spaceId);
-  const affords = (micros: number) => remaining === null || remaining >= BigInt(micros);
   return {
     deployment,
-    synthesize: affords(deployment.pricing.synthesize.maxRequestMicros),
-    transcribe:
-      Boolean(catalogEntry(deployment.provider)?.transcribe) &&
-      affords(deployment.pricing.transcribe.maxRequestMicros),
+    synthesize: true,
+    transcribe: Boolean(catalogEntry(deployment.provider)?.transcribe),
   };
 }
 

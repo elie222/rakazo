@@ -1,5 +1,5 @@
-import type { MessageBlock } from "@rakazo/contracts";
-import { canMarkMessageUnread, copyableMessageText } from "@rakazo/core";
+import type { MessageBlock } from "@autobots/contracts";
+import { canMarkMessageUnread, copyableMessageText } from "@autobots/core";
 
 type SelectableMessage = { id: string; blocks: readonly MessageBlock[] };
 

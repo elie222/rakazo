@@ -1,4 +1,4 @@
-import { EncryptedSecretStore, parseModelSecret } from "@rakazo/adapters";
+import { EncryptedSecretStore, parseModelSecret } from "@autobots/adapters";
 import { expect, it, vi } from "vitest";
 import type { RouterDeps } from "../router.js";
 import { appHandler, handle } from "../router-test-support.js";

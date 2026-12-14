@@ -1,4 +1,4 @@
-import { createAuth } from "@rakazo/auth";
+import { createAuth } from "@autobots/auth";
 import { describe, expect, it } from "vitest";
 import { isTrustedOrigin, mobileAuthOrigins, trustedRequestOrigins } from "./trusted-origins.js";
 
@@ -31,7 +31,7 @@ describe("CORS origins", () => {
       "http://localhost:8081",
       "http://127.0.0.1:19006",
       "http://[::1]:8081",
-      "rakazo://sign-in",
+      "autobots://sign-in",
       "",
     ]) {
       expect(isTrustedOrigin(origin, env), origin).toBe(true);
@@ -69,7 +69,7 @@ describe("CORS origins", () => {
     };
     expect(isTrustedOrigin("http://localhost:8081", production)).toBe(false);
     expect(isTrustedOrigin("http://127.0.0.1:19006", production)).toBe(false);
-    expect(isTrustedOrigin("rakazo://sign-in", production)).toBe(true);
+    expect(isTrustedOrigin("autobots://sign-in", production)).toBe(true);
   });
 });
 
@@ -84,7 +84,7 @@ describe("request origin list", () => {
   }
 
   function previousVariants(origin: string): string[] {
-    if (!origin || origin === "rakazo://") return [];
+    if (!origin || origin === "autobots://") return [];
     const variants = [origin, ...previousLoopbackTwins(origin)];
     try {
       const url = new URL(origin);
@@ -157,7 +157,7 @@ describe("mobile auth origins", () => {
 
   it("keeps the app scheme, Expo web dev server and web origin", async () => {
     for (const url of [
-      "rakazo://sign-in",
+      "autobots://sign-in",
       "http://localhost:8081/sign-in",
       "https://app.example.test/sign-in",
     ]) {

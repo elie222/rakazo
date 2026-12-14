@@ -1,4 +1,4 @@
-import type { ProviderSettingsField } from "@rakazo/contracts";
+import type { ProviderSettingsField } from "@autobots/contracts";
 import { describe, expect, it } from "vitest";
 import {
   initialSettingsValues,

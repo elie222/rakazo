@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
-import type { AdapterContext, ArtifactStore, SecretStore } from "@rakazo/adapter-kit";
-import { forgetPageShareSecrets } from "@rakazo/adapters";
+import type { AdapterContext, ArtifactStore, SecretStore } from "@autobots/adapter-kit";
+import { forgetPageShareSecrets } from "@autobots/adapters";
 import type {
   Actor,
   PageDetail,
@@ -8,7 +8,7 @@ import type {
   PageSummary,
   PageVisibility,
   SharedPage,
-} from "@rakazo/contracts";
+} from "@autobots/contracts";
 import {
   knownPageAbilities,
   PageIconColorSchema,
@@ -17,15 +17,15 @@ import {
   pageShareTokenFromSlug,
   pageShareUrl,
   pageWebAppUrl,
-} from "@rakazo/contracts";
-import { ClientError, escapeSearchWildcards } from "@rakazo/core";
+} from "@autobots/contracts";
+import { ClientError, escapeSearchWildcards } from "@autobots/core";
 import type {
   PageShareSecret,
   Prisma,
   PrismaClient,
   StoredPageImage,
   ThreadEvents,
-} from "@rakazo/db";
+} from "@autobots/db";
 import {
   cancelPageGrantRequests,
   findPageVersionImage,
@@ -39,8 +39,8 @@ import {
   runAsSystem,
   signalPage,
   signalPageUsers,
-} from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+} from "@autobots/db";
+import { getLogger } from "@autobots/logging";
 
 const PAGE_SHARE_SECRET_KIND = "page_share";
 const DEFAULT_LIST_LIMIT = 30;

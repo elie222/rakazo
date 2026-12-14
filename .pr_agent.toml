@@ -1,4 +1,4 @@
-# Qodo is the default reviewer (see .github/workflows/review-bot.yml).
+# Qodo is the default reviewer.
 [github_app]
 handle_push_trigger = true
 

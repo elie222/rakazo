@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import type { Artifact, ArtifactWithContent } from "@autobots/contracts";
 import { expect, test } from "@playwright/test";
-import type { Artifact, ArtifactWithContent } from "@rakazo/contracts";
 import {
   activeBotId,
   captureScreenshot,
@@ -13,7 +13,7 @@ import {
 test("Excel files can be attached and uploaded without losing their bytes", async ({
   page,
 }, testInfo) => {
-  await signup(page, `spreadsheet-${Date.now()}@rakazo.test`, "password12", "Sheet Reader");
+  await signup(page, `spreadsheet-${Date.now()}@autobots.test`, "password12", "Sheet Reader");
   await completeOnboarding(page);
   const composer = page.getByRole("combobox", { name: /Message/ });
   await expect(composer).toBeVisible();

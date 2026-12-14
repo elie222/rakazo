@@ -1,14 +1,12 @@
-import { t } from "@lingui/core/macro";
 import {
   ANDROID_APK_URL,
-  ANDROID_APP_STORE_URL,
+  APP_RELEASES_URL,
   buildIdAt,
   CLIENT_BUILD_HEADER,
   formatClientBuild,
-  IOS_APP_STORE_URL,
-} from "@rakazo/contracts";
-import { bestEffort } from "@rakazo/logging/best-effort";
-import { requireOptionalNativeModule } from "expo-modules-core";
+} from "@autobots/contracts";
+import { bestEffort } from "@autobots/logging/best-effort";
+import { t } from "@lingui/core/macro";
 import * as Updates from "expo-updates";
 import type { AppStateStatus } from "react-native";
 import { Alert, AppState, Linking, Platform } from "react-native";
@@ -45,28 +43,7 @@ async function downloadUpdate(): Promise<boolean> {
   return true;
 }
 
-async function androidUpdateUrl(): Promise<string> {
-  const native = requireOptionalNativeModule<{
-    getInstallSource(): Promise<"play" | "apk" | null>;
-  }>("RakazoInstallSource");
-  const source = await bestEffort("read Android install source", native?.getInstallSource());
-  if (source === "play") return ANDROID_APP_STORE_URL;
-  if (source === "apk") return ANDROID_APK_URL;
-
-  return new Promise((resolve) => {
-    Alert.alert(
-      t`Update required`,
-      t`Choose where you installed Rakazo.`,
-      [
-        { text: t`Google Play`, onPress: () => resolve(ANDROID_APP_STORE_URL) },
-        { text: t`GitHub APK`, onPress: () => resolve(ANDROID_APK_URL) },
-      ],
-      { cancelable: false },
-    );
-  });
-}
-
-/** Apply an over-the-air update now if one exists; otherwise send the user to the store. */
+/** Apply an over-the-air update now if one exists; otherwise send the user to a new build. */
 export async function applyRequiredUpdate(): Promise<void> {
   try {
     if (await downloadUpdate()) {
@@ -74,14 +51,9 @@ export async function applyRequiredUpdate(): Promise<void> {
       return;
     }
   } catch {
-    // An unreachable update server falls through to the store.
+    // An unreachable update server falls through to a new build.
   }
-  const url =
-    Platform.OS === "android"
-      ? await androidUpdateUrl()
-      : Platform.OS === "ios"
-        ? IOS_APP_STORE_URL
-        : ANDROID_APK_URL;
+  const url = Platform.OS === "android" ? ANDROID_APK_URL : APP_RELEASES_URL;
   await bestEffort("open required update", Linking.openURL(url));
 }
 

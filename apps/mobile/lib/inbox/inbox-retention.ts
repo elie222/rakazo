@@ -1,4 +1,4 @@
-import { isRecord } from "@rakazo/core";
+import { isRecord } from "@autobots/core";
 /** Retain unchanged JSON response branches, including rows moved within an ID-keyed list. */
 export function retainInboxValue<T>(current: T, next: T): T {
   if (current === next) return current;

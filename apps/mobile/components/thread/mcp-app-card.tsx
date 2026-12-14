@@ -1,14 +1,14 @@
-import { useTimeout } from "@rakazo/chat-ui/hooks";
-import { useNativeLinkConfirm } from "@rakazo/chat-ui/native";
-import type { MessageBlock } from "@rakazo/contracts";
-import { MCP_APP_MIME_TYPE } from "@rakazo/contracts";
+import { useTimeout } from "@autobots/chat-ui/hooks";
+import { useNativeLinkConfirm } from "@autobots/chat-ui/native";
+import type { MessageBlock } from "@autobots/contracts";
+import { MCP_APP_MIME_TYPE } from "@autobots/contracts";
 import {
   createMcpAppHost,
   mcpAppCardHeight,
   mcpAppCsp,
   mcpAppDocument,
   mcpAppShellDocument,
-} from "@rakazo/core";
+} from "@autobots/core";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { currentApiBase } from "../../lib/api/api";
@@ -95,7 +95,7 @@ export function McpAppCard({ block, target }: { block: AppBlock; target: MobileA
           deviceCapabilities: { touch: true, hover: false },
         },
         csp,
-        send: (message) => answer.current?.({ type: "rakazo-app:host", message }),
+        send: (message) => answer.current?.({ type: "autobots-app:host", message }),
         // One tap, one action.
         allowAction: () => {
           if (!pageActionAllowed(tappedAt.current, Date.now())) return false;
@@ -161,7 +161,7 @@ export function McpAppCard({ block, target }: { block: AppBlock; target: MobileA
             onMessage={(data, reply) => {
               answer.current = reply;
               const envelope = pageMessage(data) as { type?: unknown; message?: unknown } | null;
-              if (envelope?.type !== "rakazo-app:view") return;
+              if (envelope?.type !== "autobots-app:view") return;
               if ((envelope.message as { method?: unknown })?.method === "ui/initialize") {
                 setStarted(true);
               }

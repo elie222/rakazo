@@ -1,5 +1,5 @@
-import type { MessageBlock } from "@rakazo/contracts";
-import type { ActionApprovalRule } from "@rakazo/core";
+import type { MessageBlock } from "@autobots/contracts";
+import type { ActionApprovalRule } from "@autobots/core";
 import {
   BACKGROUND_HELPER_TRIGGER,
   connectorKindFromToolName,
@@ -9,8 +9,8 @@ import {
   resolveAskChoice,
   SITE_SENDING_TOOLS,
   siteAlwaysAllowed,
-} from "@rakazo/core";
-import { sitesInText, urlSite } from "@rakazo/core/egress";
+} from "@autobots/core";
+import { sitesInText, urlSite } from "@autobots/core/egress";
 import {
   findAutoReviewPreference,
   JsonColumnMismatchError,
@@ -19,7 +19,7 @@ import {
   reportJsonColumnOnce,
   storedBatchActions,
   storedMessageBlocks,
-} from "@rakazo/db";
+} from "@autobots/db";
 import { approvalRequestRoute } from "../../approvals/approval-effect.js";
 import {
   REVIEW_OWNER_MESSAGES,
@@ -32,7 +32,6 @@ import type { ExecutorDeps } from "../executor/executor-deps.js";
 import { CATALOG_APPROVAL_TOOL, PASSED_EFFECT_STATUSES } from "../lifecycle/run-effects.js";
 import { loadRunOrigin } from "../lifecycle/run-origin.js";
 import { BUILTIN_AGENT_TOOL_NAMES } from "../tools/run-tool-selection.js";
-import { modelCreditBillingEnabled } from "../turn/run-model.js";
 
 /**
  * The connection a connector call reaches, for read trust. Installed APIs are told apart by their
@@ -115,10 +114,11 @@ export function createRunTrustLoaders(
   };
   let approvalModelPromise: Promise<EffectiveModelRole> | undefined;
   const loadApprovalModel = () =>
-    (approvalModelPromise ??= modelCreditBillingEnabled(deps).then((includedApproval) =>
-      effectiveModelRole(deps.prisma, { userId: run.userId, spaceId: run.spaceId }, "approval", {
-        includedApproval,
-      }),
+    (approvalModelPromise ??= effectiveModelRole(
+      deps.prisma,
+      { userId: run.userId, spaceId: run.spaceId },
+      "approval",
+      {},
     ));
   let autoReviewPreferencePromise:
     | Promise<{ enabled: boolean; skipApprovals: boolean }>
@@ -178,7 +178,7 @@ export function createRunTrustLoaders(
       ),
     );
   };
-  // The owner's own words for this run: the message they sent (in Rakazo or their own chat app),
+  // The owner's own words for this run: the message they sent (in Autobots or their own chat app),
   // or the instructions of the routine that started it, then what they typed into its cards. Never a bot, channel or webhook message,
   // or a tool result. These name the sites a run is given, and are all Auto Review sees of a new
   // site's run and of a memory save after outside content.

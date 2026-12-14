@@ -7,7 +7,7 @@ function event(fields: Record<string, unknown> = {}): LogEvent {
     timestamp: "2026-01-02T03:04:05.000Z",
     level: "warn",
     message: "run.setup_failed",
-    "service.name": "rakazo-worker",
+    "service.name": "autobots-worker",
     "run.id": "run-a",
     ...fields,
   };

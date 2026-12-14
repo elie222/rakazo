@@ -2,8 +2,8 @@ import { isIP } from "node:net";
 import {
   BOT_MCP_ISSUER_METADATA_PATH,
   BOT_MCP_RESOURCE_METADATA_PATH,
-} from "@rakazo/contracts/mcp-paths";
-import { USER_DEVICE_CONNECT_PATH } from "@rakazo/contracts/user-devices";
+} from "@autobots/contracts/mcp-paths";
+import { USER_DEVICE_CONNECT_PATH } from "@autobots/contracts/user-devices";
 import type { ProxyOptions } from "vite";
 import { appendForwardedFor } from "./forwarded-for.js";
 

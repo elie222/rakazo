@@ -1,0 +1,9 @@
+{
+  "platforms": ["android", "apple"],
+  "android": {
+    "modules": ["com.autobots.filedrop.AutobotsFileDropModule"]
+  },
+  "apple": {
+    "modules": ["AutobotsFileDropModule"]
+  }
+}

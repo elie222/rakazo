@@ -1,15 +1,13 @@
-import { i18n } from "@lingui/core";
-import { Trans, useLingui } from "@lingui/react/macro";
-import type { MessageReaction, ThreadMessage } from "@rakazo/contracts";
-import { canReactToThreadMessage, MESSAGE_REACTIONS } from "@rakazo/contracts";
+import type { MessageReaction, ThreadMessage } from "@autobots/contracts";
+import { canReactToThreadMessage, MESSAGE_REACTIONS } from "@autobots/contracts";
 import {
   canMarkMessageUnread,
   canPinMessage,
   copyableMessageText,
   formatTimeSeparator,
   skippableMessageImages,
-} from "@rakazo/core";
-import { imageSkipActionLabel, imageSkipFailedLabel } from "@rakazo/i18n/image-skip";
+} from "@autobots/core";
+import { imageSkipActionLabel, imageSkipFailedLabel } from "@autobots/i18n/image-skip";
 import {
   CopyTextFallback,
   DropdownMenu,
@@ -20,7 +18,9 @@ import {
   PopoverContent,
   PopoverTrigger,
   useCopyText,
-} from "@rakazo/ui-web";
+} from "@autobots/ui-web";
+import { i18n } from "@lingui/core";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Check,
   Copy,

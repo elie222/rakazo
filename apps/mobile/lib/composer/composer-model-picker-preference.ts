@@ -1,6 +1,6 @@
 import { createDeviceBooleanPreference } from "./device-boolean-preference";
 
-export const COMPOSER_MODEL_PICKER_STORAGE_KEY = "rakazo.composerModelPicker";
+export const COMPOSER_MODEL_PICKER_STORAGE_KEY = "autobots.composerModelPicker";
 
 const preference = createDeviceBooleanPreference(COMPOSER_MODEL_PICKER_STORAGE_KEY, false);
 

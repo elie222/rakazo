@@ -7,7 +7,7 @@ import type { CallState } from "../../lib/calls/call-session";
 import { endCall } from "../../lib/calls/call-session";
 import { CallCard } from "./CallCard";
 
-vi.mock("@rakazo/ui-web", () => ({
+vi.mock("@autobots/ui-web", () => ({
   BotAvatar: () => null,
   cn: (...classes: unknown[]) => classes.filter(Boolean).join(" "),
   defaultBotAvatarValue: () => "",

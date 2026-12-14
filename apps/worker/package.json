@@ -1,5 +1,5 @@
 {
-  "name": "@rakazo/worker",
+  "name": "@autobots/worker",
   "version": "0.1.0",
   "license": "Apache-2.0",
   "type": "module",
@@ -11,14 +11,12 @@
     "test": "vitest run --root ../.. apps/worker/src"
   },
   "dependencies": {
-    "@rakazo/adapter-kit": "workspace:*",
-    "@rakazo/adapters": "workspace:*",
-    "@rakazo/auth": "workspace:*",
-    "@rakazo/contracts": "workspace:*",
-    "@rakazo/core": "workspace:*",
-    "@rakazo/db": "workspace:*",
-    "@rakazo/logging": "workspace:*",
-    "@rakazo/memory": "workspace:*"
+    "@autobots/adapter-kit": "workspace:*",
+    "@autobots/adapters": "workspace:*",
+    "@autobots/core": "workspace:*",
+    "@autobots/db": "workspace:*",
+    "@autobots/logging": "workspace:*",
+    "@autobots/memory": "workspace:*"
   },
   "devDependencies": {
     "typescript": "7.0.2",

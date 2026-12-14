@@ -1,10 +1,10 @@
-import { useLingui } from "@lingui/react/macro";
 import {
   AiConsentBlocked,
   recognitionLocaleTag,
   requestDeadline,
   VOICE_RESPONSE_TIMEOUT_MS,
-} from "@rakazo/core";
+} from "@autobots/core";
+import { useLingui } from "@lingui/react/macro";
 import { useNavigation, useRouter } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Alert, AppState } from "react-native";

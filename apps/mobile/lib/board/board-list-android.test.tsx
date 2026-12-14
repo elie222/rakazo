@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
+import type { Ticket } from "@autobots/contracts";
 import type { MenuComponentProps, MenuComponentRef } from "@expo/ui/community/menu";
-import type { Ticket } from "@rakazo/contracts";
 import type { ReactNode, Ref } from "react";
 import { act, useImperativeHandle, useState } from "react";
 import { createRoot } from "react-dom/client";

@@ -1,4 +1,4 @@
-import { DEFAULT_COMPUTER_SCREEN } from "@rakazo/core";
+import { DEFAULT_COMPUTER_SCREEN } from "@autobots/core";
 import type { ComputerProviderDefinition } from "../../../computers/computer-provider-descriptor.js";
 import { HOST_COMPUTER_TRANSFER_MAX_FILE_BYTES } from "../../../computers/host/host-computer-protocol.js";
 

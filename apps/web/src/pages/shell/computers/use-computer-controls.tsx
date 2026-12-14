@@ -1,16 +1,16 @@
-import { Trans, useLingui } from "@lingui/react/macro";
-import { useTimeout } from "@rakazo/chat-ui/hooks";
-import type { Bot, ComputerReleaseReason, Me, Run, ThreadSnapshot } from "@rakazo/contracts";
-import { COMPUTER_BUSY_ERROR, isComputerAllowanceUsed } from "@rakazo/contracts";
+import { useTimeout } from "@autobots/chat-ui/hooks";
+import type { Bot, ComputerReleaseReason, Me, Run, ThreadSnapshot } from "@autobots/contracts";
+import { COMPUTER_BUSY_ERROR } from "@autobots/contracts";
 import {
   COMPUTER_CONTROL_HEARTBEAT_MS,
   COMPUTER_HEARTBEAT_MS,
   errorCode,
   isRetryableError,
   newClientId,
-} from "@rakazo/core";
-import { bestEffort } from "@rakazo/logging/best-effort";
-import { Button, Spinner } from "@rakazo/ui-web";
+} from "@autobots/core";
+import { bestEffort } from "@autobots/logging/best-effort";
+import { Button, Spinner } from "@autobots/ui-web";
+import { Trans, useLingui } from "@lingui/react/macro";
 import type { RefObject } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ComputerMaintenanceActions } from "../../../components/computers/ComputerMaintenanceActions";
@@ -42,7 +42,6 @@ export function useComputerControls({
   sandboxProvider,
   refreshThread,
   refreshGroupThread,
-  onUpgrade,
   onSendError,
 }: {
   rpc: ReturnType<typeof createSpaceRpc>;
@@ -61,7 +60,6 @@ export function useComputerControls({
     options?: { readScreen?: boolean },
   ) => Promise<ThreadSnapshot>;
   refreshGroupThread: (groupId: string) => Promise<ThreadSnapshot>;
-  onUpgrade: () => void;
   onSendError: (message: string) => void;
 }) {
   const { t } = useLingui();
@@ -484,8 +482,6 @@ export function useComputerControls({
           : !booting && computer?.state === "error"
             ? t`Computer failed to boot`
             : null));
-  // Retrying cannot help once the hours are spent; only a plan change can.
-  const allowanceUsed = computer?.state !== "running" && isComputerAllowanceUsed(computerFailure);
   const busyBotName =
     !running && refusedBootBotId === computer?.botId ? computer?.busyBotName : null;
   const computerScreenError = computerFailure ? (
@@ -496,46 +492,36 @@ export function useComputerControls({
         </p>
       ) : null}
       <p className="text-destructive">{computerFailure}</p>
-      {allowanceUsed ? (
-        <Button variant="outline" size="sm" onClick={onUpgrade}>
-          <Trans>Upgrade</Trans>
-        </Button>
-      ) : (
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() => {
-            if (!computerBot) return;
-            setScreenLoadError(null);
-            setScreenUrlLoadedBotId(null);
-            // An explicit retry clears any error and starts the screen's reconnects over;
-            // background screen reads clear only their own error.
-            screenAwaitsRetry.current = false;
-            resetScreenReconnect();
-            if (computer?.state === "running") {
-              setComputerError(null);
-              setComputerErrorFromScreen(false);
-              void refreshComputerScreen(computerBot.id);
-            } else
-              void bootComputer({
-                botId: computerBot.id,
-                takeControl: false,
-                force: true,
-              }).catch(() => undefined);
-          }}
-        >
-          {computer?.state === "running" ? (
-            <Trans>Reconnect</Trans>
-          ) : (
-            <Trans>Restart computer</Trans>
-          )}
-        </Button>
-      )}
+      <Button
+        variant="outline"
+        size="sm"
+        onClick={() => {
+          if (!computerBot) return;
+          setScreenLoadError(null);
+          setScreenUrlLoadedBotId(null);
+          // An explicit retry clears any error and starts the screen's reconnects over;
+          // background screen reads clear only their own error.
+          screenAwaitsRetry.current = false;
+          resetScreenReconnect();
+          if (computer?.state === "running") {
+            setComputerError(null);
+            setComputerErrorFromScreen(false);
+            void refreshComputerScreen(computerBot.id);
+          } else
+            void bootComputer({
+              botId: computerBot.id,
+              takeControl: false,
+              force: true,
+            }).catch(() => undefined);
+        }}
+      >
+        {computer?.state === "running" ? <Trans>Reconnect</Trans> : <Trans>Restart computer</Trans>}
+      </Button>
       {computerBot &&
       // A screen that will not load on a running computer offers Recover, never a Reset that
       // wipes unsaved work; a failed computer offers whichever repair it has.
       ((screenFailure && computer?.state === "running" && computer.canUpdate) ||
-        (computer?.state === "error" && !allowanceUsed)) ? (
+        computer?.state === "error") ? (
         <ComputerMaintenanceActions
           botId={computerBot.id}
           computer={computer}

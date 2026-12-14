@@ -1,6 +1,5 @@
-import { Trans, useLingui } from "@lingui/react/macro";
-import type { Me } from "@rakazo/contracts";
-import { deviceTimezoneStep, localTimezone, timeZonePlace } from "@rakazo/core";
+import type { Me } from "@autobots/contracts";
+import { deviceTimezoneStep, localTimezone, timeZonePlace } from "@autobots/core";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -9,7 +8,8 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from "@rakazo/ui-web";
+} from "@autobots/ui-web";
+import { Trans, useLingui } from "@lingui/react/macro";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { keepTimezone, keptTimezones } from "../../lib/locale/kept-timezone";
 import { useSave, useSpaceQueries } from "../../lib/query/query";

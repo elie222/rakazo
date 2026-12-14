@@ -1,9 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { INVITED_TRIAL_WEEKS } from "@rakazo/contracts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { agentImportEmail } from "./agent-import-email.js";
 import {
   accountDeletionEmail,
   CATALOGS,
@@ -15,25 +13,14 @@ import {
 } from "./email.js";
 import { writeEmailCopyDir } from "./email-copy/email-copy.test-support.js";
 import { homeDeletionEmail } from "./home-deletion-email.js";
-import { modelCreditEmail } from "./model-connection-email.js";
 import {
   organizationInvitationEmail,
   spaceInvitationEmail,
 } from "./organization-invitation-email.js";
-import {
-  integrationClaimConfirmEmail,
-  pluginSubmissionAdminEmail,
-  pluginSubmissionReceivedEmail,
-  pluginSubmissionReviewedEmail,
-} from "./plugin-submission-email.js";
-import { referralEmail } from "./referral-email.js";
 import { welcomeEmail } from "./welcome-email.js";
 
 const copyDir = writeEmailCopyDir({
   welcome: true,
-  referral: true,
-  "model-credit": true,
-  "agent-import": true,
 });
 beforeEach(() => {
   vi.stubEnv("EMAIL_COPY_DIR", copyDir);
@@ -80,32 +67,10 @@ it("shares the layout across account, product and marketplace emails", async () 
     welcomeEmail(user, url),
     homeDeletionEmail(user, new Date(), "plan-ended", url),
     homeDeletionEmail(user, new Date(), "unused", url),
-    referralEmail(user, url, url),
-    modelCreditEmail(user, { webOrigin: url, unsubscribeUrl: url }),
-    agentImportEmail(user, { webOrigin: url, unsubscribeUrl: url }),
     organizationInvitationEmail(user.email, {
       organizationName: "Acme",
       inviterName: "Sam",
       url,
-    }),
-    pluginSubmissionReceivedEmail(user.email),
-    integrationClaimConfirmEmail(user.email, url),
-    pluginSubmissionAdminEmail(
-      user.email,
-      { name: "Example plugin", source: "https://example.com/plugin", email: user.email },
-      url,
-    ),
-    pluginSubmissionReviewedEmail({
-      email: user.email,
-      name: "Example plugin",
-      status: "approved",
-      reason: null,
-    }),
-    pluginSubmissionReviewedEmail({
-      email: user.email,
-      name: "Example plugin",
-      status: "rejected",
-      reason: "Example reason",
     }),
   ]);
   for (const message of messages) {
@@ -209,13 +174,7 @@ describe("email languages", () => {
     const deletionDate = new Date("2030-01-15T00:00:00Z");
     const deletion = await homeDeletionEmail(user, deletionDate, "plan-ended", url, "pl");
     const welcome = await welcomeEmail(user, unsubscribeUrl, "pl");
-    const referral = await referralEmail(user, url, unsubscribeUrl, "pl");
-    const name = "Example <Plugin>";
-    const plugin = await pluginSubmissionReviewedEmail(
-      { email: user.email, name, status: "approved", reason: null },
-      "pl",
-    );
-    for (const message of [deletion, welcome, referral, plugin]) {
+    for (const message of [deletion, welcome]) {
       expect(message.html).toContain('lang="pl"');
       expect(message.html).toContain('dir="ltr"');
       expect(message.text).not.toMatch(/\{\w+\}/);
@@ -225,11 +184,7 @@ describe("email languages", () => {
       timeZone: "UTC",
     }).format(deletionDate);
     expect(deletion.text).toContain(formattedDate);
-    expect(referral.text).toContain(String(INVITED_TRIAL_WEEKS));
-    expect(plugin.subject).toContain(name);
-    expect(plugin.text).toContain(name);
-    expect(plugin.html).toContain("Example &lt;Plugin&gt;");
-    for (const message of [welcome, referral]) {
+    for (const message of [welcome]) {
       expect(message.text).toContain(user.name);
       expect(message.text).toContain(unsubscribeUrl);
       expect(message.headers?.["List-Unsubscribe"]).toBe(`<${unsubscribeUrl}>`);
@@ -238,28 +193,10 @@ describe("email languages", () => {
 
   it("writes a code email in Spanish", async () => {
     const message = await signInCodeEmail("user@example.test", "123456", "es");
-    expect(message.subject).toBe("Tu código para iniciar sesión en Rakazo");
+    expect(message.subject).toBe("Tu código para iniciar sesión en Autobots");
     expect(message.html).toContain('lang="es"');
-    expect(message.text).toContain("Introduce este código para iniciar sesión en Rakazo:");
+    expect(message.text).toContain("Introduce este código para iniciar sesión en Autobots:");
     expect(message.html).toContain('dir="ltr"');
-  });
-
-  it("renders configured plugin approval copy without adding it to other review emails", async () => {
-    vi.stubEnv("EMAIL_COPY_DIR", writeEmailCopyDir({ "plugin-approved": true }));
-    const submission = {
-      email: "user@example.test",
-      name: "Example <Plugin>",
-      status: "approved",
-      reason: null,
-      integrationUrl: "https://app.example.test/integrations/example/",
-    } as const;
-    const approved = await pluginSubmissionReviewedEmail(submission);
-    expect(approved.subject).toBe("Test subject Example <Plugin>");
-    expect(approved.html).toContain("Example &lt;Plugin&gt;");
-    expect(approved.text).toContain(`Test prompt ${submission.name} ${submission.integrationUrl}`);
-    const rejected = await pluginSubmissionReviewedEmail({ ...submission, status: "rejected" });
-    const claim = await pluginSubmissionReviewedEmail({ ...submission, claim: true });
-    for (const email of [rejected, claim]) expect(email.text).not.toContain("Test prompt");
   });
 
   it("lays a right-to-left language out right to left", async () => {
@@ -276,17 +213,17 @@ describe("email languages", () => {
     const english = await welcomeEmail(user, "https://example.test/u");
     expect(english.subject).toBe("Test subject");
     expect(english.text).toContain("Hi Ana,");
-    expect(english.text).toContain("Test apps iPhone");
+    expect(english.text).toContain("Test community Discord");
   });
 
   it("names a Space invitation's Space, never an organization, in every language", async () => {
     const invitation = { spaceName: "Clients", inviterName: "Ana", url: "https://example.test/i" };
     const english = await spaceInvitationEmail("guest@example.test", invitation);
-    expect(english.subject).toBe("Ana invited you to Clients on Rakazo");
+    expect(english.subject).toBe("Ana invited you to Clients on Autobots");
     expect(english.text).toContain("This invitation expires in 7 days.");
     expect(english.text).not.toContain("Sign in with this email address");
     const turkish = await spaceInvitationEmail("guest@example.test", invitation, "tr");
-    expect(turkish.subject).toBe("Ana sizi Rakazo'da Clients alanına davet etti");
+    expect(turkish.subject).toBe("Ana sizi Autobots'da Clients alanına davet etti");
     expect(turkish.text).not.toContain("kuruluş");
   });
 
@@ -309,33 +246,4 @@ describe("email languages", () => {
       }
     },
   );
-});
-
-it("leads the model credit email with chatting, and offers connecting a model after", async () => {
-  const unsubscribeUrl = "https://app.example.test/unsubscribe?token=fake-token";
-  const message = await modelCreditEmail(
-    { name: "Ana", email: "user@example.test" },
-    { webOrigin: "https://app.example.test", unsubscribeUrl },
-  );
-  expect(message.subject).toBe("Test subject");
-  const links = [...message.html!.matchAll(/href="([^"]+)"/g)].map((match) => match[1]);
-  expect(links).toEqual([
-    "https://app.example.test/app",
-    "https://app.example.test/sign-in?next=%2Fonboarding%2Fmodel",
-    unsubscribeUrl,
-  ]);
-});
-
-it("asks for one thing in the agent import email: opening the import", async () => {
-  const unsubscribeUrl = "https://app.example.test/unsubscribe?token=fake-token";
-  const message = await agentImportEmail(
-    { name: "Ana", email: "user@example.test" },
-    { webOrigin: "https://app.example.test", unsubscribeUrl },
-  );
-  expect(message.subject).toBe("Test subject");
-  expect(message.text).toContain("Hi Ana,");
-  expect(message.text).toContain("Test intro Grok Bot, Hermes, or OpenClaw");
-  const links = [...message.html!.matchAll(/href="([^"]+)"/g)].map((match) => match[1]);
-  expect(links).toEqual(["https://app.example.test/sign-in?next=%2Fapp%3Fimport", unsubscribeUrl]);
-  expect(message.headers?.["List-Unsubscribe"]).toBe(`<${unsubscribeUrl}>`);
 });

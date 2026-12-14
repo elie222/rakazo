@@ -1,4 +1,4 @@
-import type { LabFeature } from "@rakazo/contracts";
+import type { LabFeature } from "@autobots/contracts";
 import { useSyncExternalStore } from "react";
 import { getLabs, subscribeLabs } from "./bootstrap";
 

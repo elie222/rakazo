@@ -1,5 +1,6 @@
-import { t } from "@lingui/core/macro";
-import { alwaysAllowActionLabel } from "@rakazo/i18n/approval-action";
+import { selectedAskActionLabel } from "@autobots/core";
+import { alwaysAllowActionLabel } from "@autobots/i18n/approval-action";
+import { ph, t } from "@lingui/core/macro";
 
 export type AskAction = { id: string; label: string; outcome?: "created" | "cancelled" };
 
@@ -27,4 +28,21 @@ export function askActionLabel(
   if (action.id === "always") return alwaysAllowActionLabel(action.label, site);
   if (action.id === "deny") return t`Deny`;
   return action.label;
+}
+
+export function formatApprovalAnswer(
+  answer: string | undefined,
+  actions: AskAction[] | undefined,
+  approval: boolean,
+): string {
+  if (!answer) return t`Answered`;
+  const selectedAction = actions?.find((action) => action.id === answer);
+  const outcome = selectedAction?.outcome;
+  if (approval && outcome === "created") return t`Created`;
+  if (approval && outcome === "cancelled") return t`Cancelled`;
+  if (approval && answer === "allow")
+    return allowsSpace(actions) ? t`Allowed in this space` : t`Allowed once`;
+  if (approval && answer === "always") return t`Always allowed`;
+  if (approval && answer === "deny") return t`Denied`;
+  return t`Answered: ${ph({ answer: selectedAskActionLabel(answer, actions) })}`;
 }

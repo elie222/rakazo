@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="autobots_channel_live">Стан бота наживо</string>
+  <string name="autobots_channel_messages">Повідомлення бота</string>
+  <string name="autobots_channel_scheduled">Заплановані завдання</string>
+  <string name="autobots_channel_attention">Потрібна увага</string>
+
+  <string name="autobots_live_one">%1$s працює</string>
+  <string name="autobots_live_many">%1$s і ще %2$d в роботі</string>
+  <string name="autobots_live_working">Працює</string>
+
+  <string name="autobots_scheduled_title">%1$s · заплановане завдання</string>
+  <string name="autobots_replied_group">%1$s відповів у %2$s</string>
+  <string name="autobots_replied">%1$s відповів</string>
+
+  <string name="autobots_attention_failed">%1$s не впорався</string>
+  <string name="autobots_attention_takeover">%1$s потребує вас на екрані</string>
+  <string name="autobots_attention_input">%1$s чекає на вашу відповідь</string>
+</resources>

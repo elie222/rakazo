@@ -1,5 +1,4 @@
-import { ORPCError } from "@orpc/server";
-import type { McpServerHealthUpdate } from "@rakazo/adapters";
+import type { McpServerHealthUpdate } from "@autobots/adapters";
 import {
   lockMcpOAuthMaterial,
   McpOAuthClientRequiredError,
@@ -7,11 +6,11 @@ import {
   recordMcpServerHealth,
   wakeRun,
   writeMcpServerHealth,
-} from "@rakazo/adapters";
-import type { Actor } from "@rakazo/contracts";
-import { MCP_OAUTH_REDIRECT_MISMATCH, McpServerConfigInput } from "@rakazo/contracts";
-import { ClientError, customMcpServerInput } from "@rakazo/core";
-import type { Prisma } from "@rakazo/db";
+} from "@autobots/adapters";
+import type { Actor } from "@autobots/contracts";
+import { MCP_OAUTH_REDIRECT_MISMATCH, McpServerConfigInput } from "@autobots/contracts";
+import { ClientError, customMcpServerInput } from "@autobots/core";
+import type { Prisma } from "@autobots/db";
 import {
   AVAILABILITY_SELECT,
   assertNameFreeWhereAvailable,
@@ -26,9 +25,10 @@ import {
   personalOrOrganizationItemIn,
   serverSecretIn,
   serverSecretOwner,
-} from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
-import { markExpectedFailure } from "@rakazo/logging/hono";
+} from "@autobots/db";
+import { getLogger } from "@autobots/logging";
+import { markExpectedFailure } from "@autobots/logging/hono";
+import { ORPCError } from "@orpc/server";
 import {
   checkMcpSignInCard,
   queueMcpConnectedRun,

@@ -1,8 +1,8 @@
+import type { ModelMark } from "@autobots/core";
+import { botModelKey, botModelState } from "@autobots/core";
+import { localizeModelEntry } from "@autobots/i18n/model-provider";
+import { thinkingLevelLabel } from "@autobots/i18n/thinking-level";
 import { t } from "@lingui/core/macro";
-import type { ModelMark } from "@rakazo/core";
-import { botModelKey, botModelState } from "@rakazo/core";
-import { localizeModelEntry } from "@rakazo/i18n/model-provider";
-import { thinkingLevelLabel } from "@rakazo/i18n/thinking-level";
 import { useRouter } from "expo-router";
 import { useSyncExternalStore } from "react";
 import type { MobileMe, MobileModel, MobileModelCredential } from "../api/mobile-types";

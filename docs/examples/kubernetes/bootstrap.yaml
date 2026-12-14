@@ -2,22 +2,22 @@
 apiVersion: batch/v1
 kind: Job
 metadata:
-  name: rakazo-bootstrap
+  name: autobots-bootstrap
   labels:
-    rakazo.example/phase: bootstrap
-  namespace: rakazo
+    autobots.example/phase: bootstrap
+  namespace: autobots
 spec:
   backoffLimit: 1
   template:
     metadata:
       labels:
-        app: rakazo-bootstrap
+        app: autobots-bootstrap
     spec:
       restartPolicy: Never
       automountServiceAccountToken: false
       containers:
         - name: bootstrap
-          image: ghcr.io/elie222/rakazo/app@sha256:cec37eeb8230131ebf3e8aaf752e09439558d05e3581c6990734e8b4b515adeb
+          image: ghcr.io/sahilsaini432/autobots/app@sha256:cec37eeb8230131ebf3e8aaf752e09439558d05e3581c6990734e8b4b515adeb
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:
@@ -41,26 +41,26 @@ spec:
             - name: DATABASE_URL
               valueFrom:
                 secretKeyRef:
-                  name: rakazo-secrets
+                  name: autobots-secrets
                   key: DATABASE_URL
             - name: ENCRYPTION_KEY
               valueFrom:
                 secretKeyRef:
-                  name: rakazo-secrets
+                  name: autobots-secrets
                   key: ENCRYPTION_KEY
             - name: BETTER_AUTH_SECRET
               valueFrom:
                 secretKeyRef:
-                  name: rakazo-secrets
+                  name: autobots-secrets
                   key: BETTER_AUTH_SECRET
             - name: OWNER_PASSWORD
               valueFrom:
                 secretKeyRef:
-                  name: rakazo-secrets
+                  name: autobots-secrets
                   key: OWNER_PASSWORD
           envFrom:
             - configMapRef:
-                name: rakazo-config
+                name: autobots-config
           command:
             - node
             - dist/cli/bootstrap-owner.js

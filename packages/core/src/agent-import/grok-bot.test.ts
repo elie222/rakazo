@@ -2,7 +2,7 @@ import {
   GROK_BOT_EXPORT_MAX_LENGTH,
   GROK_BOT_EXPORT_PATH,
   THREAD_MESSAGE_TEXT_MAX_LENGTH,
-} from "@rakazo/contracts";
+} from "@autobots/contracts";
 import { describe, expect, it } from "vitest";
 import type { GrokBot, RoutineTriggersAvailable } from "./index.js";
 import {

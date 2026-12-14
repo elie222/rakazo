@@ -1,8 +1,6 @@
-import { ph } from "@lingui/core/macro";
-import { useLingui } from "@lingui/react/macro";
-import { useListSearch } from "@rakazo/chat-ui/hooks";
-import { useCompatibleModelDiscovery } from "@rakazo/chat-ui/model-discovery";
-import type { ModelApiProtocol, ModelHeaderRow, ThinkingLevel } from "@rakazo/contracts";
+import { useListSearch } from "@autobots/chat-ui/hooks";
+import { useCompatibleModelDiscovery } from "@autobots/chat-ui/model-discovery";
+import type { ModelApiProtocol, ModelHeaderRow, ThinkingLevel } from "@autobots/contracts";
 import {
   compatibleEndpointPresets,
   matchCompatibleEndpointPreset,
@@ -12,7 +10,7 @@ import {
   OPENAI_COMPATIBLE_PROVIDER_ID,
   providerDisplayName,
   savedCompatibleEndpointMatches,
-} from "@rakazo/contracts";
+} from "@autobots/contracts";
 import {
   compatibleConnectionReady,
   compatibleModelRows,
@@ -25,8 +23,10 @@ import {
   sameCompatibleModelEndpoint,
   sanitizeModelConnectionError,
   savedCompatibleModelIds,
-} from "@rakazo/core";
-import { localizeModelEntry } from "@rakazo/i18n/model-provider";
+} from "@autobots/core";
+import { localizeModelEntry } from "@autobots/i18n/model-provider";
+import { ph } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
 import { useFocusEffect, useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -583,7 +583,7 @@ export default function ModelConnection() {
   ) : null;
 
   const signInHost = oauth?.mode === "auth-url" ? new URL(oauth.verificationUri).hostname : "";
-  const deviceCodeInstructions = t`In your browser, sign in and paste this code when asked. Then return to Rakazo.`;
+  const deviceCodeInstructions = t`In your browser, sign in and paste this code when asked. Then return to Autobots.`;
   const catalogConnectionControls =
     !isOpenAiCompatible && selected ? (
       <>
@@ -801,7 +801,7 @@ export default function ModelConnection() {
         ) : null}
         {selected.auth === "oauth" && !subscriptionSignIn ? (
           <Text style={styles.secondary}>
-            {t`This subscription sign-in is not available in Rakazo yet. Use a deployment credential or choose another provider.`}
+            {t`This subscription sign-in is not available in Autobots yet. Use a deployment credential or choose another provider.`}
           </Text>
         ) : null}
       </>

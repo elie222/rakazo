@@ -1,6 +1,6 @@
 import { createStoredPreference } from "../preferences/stored-preference";
 
-export const TOOL_ACTIVITY_STORAGE_KEY = "rakazo.showToolActivity";
+export const TOOL_ACTIVITY_STORAGE_KEY = "autobots.showToolActivity";
 
 /** Only a saved "on" shows tool cards. Missing or unreadable storage stays off so chats stay clean. */
 export function normalizeToolActivityEnabled(raw: string | null | undefined): boolean {

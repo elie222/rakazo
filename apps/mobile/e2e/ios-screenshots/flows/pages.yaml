@@ -1,11 +1,11 @@
-appId: com.rakazo.app
+appId: io.github.sahilsaini432.autobots
 name: Pages
 ---
 - runFlow:
     file: ../subflows/sign-in.yaml
     env:
-      RAKAZO_ACTIVE_EMAIL: ${RAKAZO_SCREENSHOT_EMAIL}
-- openLink: "rakazo:///thread?botId=${RAKAZO_SCREENSHOT_BOT_ID}&name=Researcher"
+      AUTOBOTS_ACTIVE_EMAIL: ${AUTOBOTS_SCREENSHOT_EMAIL}
+- openLink: "autobots:///thread?botId=${AUTOBOTS_SCREENSHOT_BOT_ID}&name=Researcher"
 - extendedWaitUntil:
     visible: "Open Launch dashboard"
     timeout: 20000
@@ -52,7 +52,7 @@ name: Pages
     timeout: 10000
 - takeScreenshot: 04-page-review-sections
 - tapOn: "Launch dashboard"
-- openLink: "rakazo:///pages?botId=${RAKAZO_SCREENSHOT_BOT_ID}"
+- openLink: "autobots:///pages?botId=${AUTOBOTS_SCREENSHOT_BOT_ID}"
 - extendedWaitUntil:
     visible: "Launch dashboard"
     timeout: 20000
@@ -62,7 +62,7 @@ name: Pages
     visible: "Pin"
     timeout: 10000
 - takeScreenshot: 06-pages-menu
-- openLink: "rakazo:///shared-pages"
+- openLink: "autobots:///shared-pages"
 - extendedWaitUntil:
     visible: "No pages shared with you yet."
     timeout: 20000

@@ -7,9 +7,9 @@ import {
   FakeSandboxProvider,
   hashUserDeviceToken,
   USER_DEVICE_LIMIT,
-} from "@rakazo/adapters";
-import { USER_DEVICE_PAIR_PATH } from "@rakazo/contracts";
-import { runAsSystem } from "@rakazo/db";
+} from "@autobots/adapters";
+import { USER_DEVICE_PAIR_PATH } from "@autobots/contracts";
+import { runAsSystem } from "@autobots/db";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { sessionCookieHeader } from "../../../../packages/testkit/src/index.js";
 import type { AppHandles } from "../app.js";
@@ -26,7 +26,7 @@ describe.skipIf(!databaseUrl)("pairing holds the per-user device limit under rac
   let account = 0;
 
   beforeAll(async () => {
-    dataDir = await mkdtemp(join(tmpdir(), "rakazo-device-pair-limit-"));
+    dataDir = await mkdtemp(join(tmpdir(), "autobots-device-pair-limit-"));
     handles = await createApp({
       databaseUrl: databaseUrl!,
       dataDir,

@@ -1,5 +1,4 @@
 {
-  "apps/desktop/e2e/setup.spec.ts": 1,
   "apps/web/e2e/bots/avatar-motion.spec.ts": 3,
   "apps/web/e2e/bots/logo-avatar-motion-conformance.spec.ts": 1,
   "apps/web/e2e/bots/logo-avatars.spec.ts": 10,

@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
-import type { RoutineEventFilter, RoutineWatchState } from "@rakazo/contracts";
-import { eventPassesFilter, jsonRoutineEvent, redactSecrets } from "@rakazo/core";
+import type { RoutineEventFilter, RoutineWatchState } from "@autobots/contracts";
+import { eventPassesFilter, jsonRoutineEvent, redactSecrets } from "@autobots/core";
 import { RoutineWatchError } from "./routine-watch-errors.js";
 
 /** Above this, a watch keeps only the fingerprint and reports a count. */

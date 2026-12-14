@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
+import type { MemoryDocument } from "@autobots/contracts";
 import { expect, test } from "@playwright/test";
-import type { MemoryDocument } from "@rakazo/contracts";
 import {
   activeBotId,
   captureScreenshot,
@@ -15,7 +15,7 @@ import {
 test("memory and skills are readable and editable in the app", async ({ page }, testInfo) => {
   const stamp = Date.now();
   const userName = `Knowledge ${stamp}`;
-  await signup(page, `knowledge-${stamp}@rakazo.test`, "password12", userName);
+  await signup(page, `knowledge-${stamp}@autobots.test`, "password12", userName);
   await completeOnboarding(page);
   await page.goto("/app");
   await page.waitForURL(/\/app\/[^/]+$/);

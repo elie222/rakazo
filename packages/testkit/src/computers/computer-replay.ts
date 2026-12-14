@@ -4,7 +4,7 @@ import type {
   BrowserProvider,
   ComputerRef,
   SandboxProvider,
-} from "@rakazo/adapter-kit";
+} from "@autobots/adapter-kit";
 import {
   browserActFromTool,
   browserNavigateFromTool,
@@ -12,7 +12,7 @@ import {
   builtinAgentTools,
   observationToolResult,
   PiAgentRuntime,
-} from "@rakazo/adapters";
+} from "@autobots/adapters";
 import type {
   ModelEmulatorRequest,
   ModelEmulatorResponse,

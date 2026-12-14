@@ -2,10 +2,10 @@
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
-  name: rakazo-database
+  name: autobots-database
   labels:
-    rakazo.example/phase: foundation
-  namespace: rakazo
+    autobots.example/phase: foundation
+  namespace: autobots
 spec:
   accessModes:
     - ReadWriteOnce
@@ -17,10 +17,10 @@ spec:
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
-  name: rakazo-data
+  name: autobots-data
   labels:
-    rakazo.example/phase: foundation
-  namespace: rakazo
+    autobots.example/phase: foundation
+  namespace: autobots
 spec:
   accessModes:
     - ReadWriteOnce
@@ -32,10 +32,10 @@ spec:
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
-  name: rakazo-web-assets
+  name: autobots-web-assets
   labels:
-    rakazo.example/phase: foundation
-  namespace: rakazo
+    autobots.example/phase: foundation
+  namespace: autobots
 spec:
   accessModes:
     - ReadWriteOnce

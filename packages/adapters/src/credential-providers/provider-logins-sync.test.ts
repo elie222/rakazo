@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
-import type { ExternalLoginReference, ProviderCatalogItem } from "@rakazo/contracts";
-import { encodeExternalLoginReference, encodeLoginSecret } from "@rakazo/contracts";
+import type { ExternalLoginReference, ProviderCatalogItem } from "@autobots/contracts";
+import { encodeExternalLoginReference, encodeLoginSecret } from "@autobots/contracts";
 import type { Mock } from "vitest";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { listVaultItems, storeBotSecret } from "../secrets/bot-secrets.js";
@@ -90,7 +90,7 @@ async function connected(deps: ReturnType<typeof setup>["deps"], catalog: Provid
     catalog,
   });
   closers.push(provider.close);
-  vi.stubEnv("RAKAZO_CREDENTIAL_PROVIDER_ORIGINS", `${provider.origin}@${scope.userId}`);
+  vi.stubEnv("AUTOBOTS_CREDENTIAL_PROVIDER_ORIGINS", `${provider.origin}@${scope.userId}`);
   await createConnection(
     deps,
     scope,
@@ -112,7 +112,7 @@ const GATEWAY = "http://gateway.example.test:8080";
 /** A paired connection whose saved list is `items`, without asking any provider. */
 async function listed(deps: ReturnType<typeof setup>["deps"], items: ProviderCatalogItem[]) {
   const id = `c${randomBytes(9).toString("base64url")}`;
-  vi.stubEnv("RAKAZO_CREDENTIAL_PROVIDER_ORIGINS", `${GATEWAY}@${scope.userId}`);
+  vi.stubEnv("AUTOBOTS_CREDENTIAL_PROVIDER_ORIGINS", `${GATEWAY}@${scope.userId}`);
   await createConnection(
     deps,
     scope,

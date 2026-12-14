@@ -1,14 +1,13 @@
 // @vitest-environment jsdom
 
-import { buildComposerMentionOptions } from "@rakazo/core";
-import { MAX_FONT_SCALE } from "@rakazo/ui-tokens";
+import { buildComposerMentionOptions } from "@autobots/core";
+import { MAX_FONT_SCALE } from "@autobots/ui-tokens";
 import type { ComponentProps, ReactNode, Ref } from "react";
 import { act, Children, createElement, createRef, isValidElement, useMemo } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { setComposerEnterToSendPreference } from "../../lib/composer/composer-enter-to-send-preference";
-import { settleComposer } from "../../lib/thread/send/thread-feedback";
 import { useThreadMentionCatalog } from "../../lib/thread/thread-mention-catalog";
 import type { ThreadComposerHandle } from "./thread-composer";
 import { ThreadComposer } from "./thread-composer";
@@ -381,7 +380,7 @@ describe("thread composer isolation", () => {
     mentionApi.capture.mockReset().mockImplementation(async () => ({
       apiBase: "https://api.test",
       sessionGeneration: mentionApi.generation,
-      headers: { authorization: "Bearer account-a", "x-rakazo-space-id": "space-a" },
+      headers: { authorization: "Bearer account-a", "x-autobots-space-id": "space-a" },
     }));
     container = document.createElement("div");
     document.body.append(container);
@@ -1345,20 +1344,6 @@ describe("thread composer isolation", () => {
     act(() => composer.current!.reset());
     expect(input.clear).toHaveBeenCalledOnce();
     expect(field().value).toBe("");
-  });
-
-  it("keeps edits during send and clears an unchanged composition, including popovers", () => {
-    type("Submitted");
-    const submitted = composer.current!.snapshot();
-    render({ sending: true });
-    type("Dictated replacement @He");
-    expect(container.querySelector('[data-testid="mention-picker"]')).not.toBeNull();
-    expect(settleComposer(submitted, composer.current!.snapshot()).clearComposer).toBe(false);
-    const current = composer.current!.snapshot();
-    expect(settleComposer(current, composer.current!.snapshot()).clearComposer).toBe(true);
-    act(() => composer.current!.reset());
-    expect(composer.current!.snapshot().promptText).toBe("");
-    expect(container.querySelector('[data-testid="mention-picker"]')).toBeNull();
   });
 
   it("selects mention and skill popovers, clears replaced mentions, and removes skills with backspace", () => {

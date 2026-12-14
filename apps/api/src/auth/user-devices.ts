@@ -1,12 +1,12 @@
 import { createHmac } from "node:crypto";
-import type { UserDeviceHub, UserDeviceRevokeReason, UserDevices } from "@rakazo/adapters";
+import type { UserDeviceHub, UserDeviceRevokeReason, UserDevices } from "@autobots/adapters";
 import {
   createUserDeviceToken,
   hashUserDeviceToken,
   listPhones,
   USER_DEVICE_LIMIT,
-} from "@rakazo/adapters";
-import type { UserDeviceList, UserDevicePairResponse } from "@rakazo/contracts";
+} from "@autobots/adapters";
+import type { UserDeviceList, UserDevicePairResponse } from "@autobots/contracts";
 import {
   PAIRED_DEVICE_KIND,
   PAIRING_KEY_TAKEN,
@@ -15,9 +15,9 @@ import {
   USER_DEVICE_PATH,
   USER_DEVICE_SESSION_PATH,
   userDevicePairRequest,
-} from "@rakazo/contracts";
-import type { PrismaClient } from "@rakazo/db";
-import { lockOwner, recordSecurityEvent, runAsSystem } from "@rakazo/db";
+} from "@autobots/contracts";
+import type { PrismaClient } from "@autobots/db";
+import { lockOwner, recordSecurityEvent, runAsSystem } from "@autobots/db";
 import type { Hono } from "hono";
 import { mountUserDeviceForwardingRoutes } from "../devices/desktop-forwarding.js";
 import { parseJson, readBoundedBody } from "../http/http-body.js";

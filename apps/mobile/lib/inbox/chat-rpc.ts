@@ -1,4 +1,4 @@
-import type { RpcInput, RpcPath } from "@rakazo/contracts";
+import type { RpcInput, RpcPath } from "@autobots/contracts";
 import type { ApiRequestContext, RpcArgs } from "../api/api";
 import { captureApiRequestContext, rpc, selectedSpaceId } from "../api/api";
 
@@ -8,7 +8,7 @@ async function chatRequestContext(
 ): Promise<ApiRequestContext | undefined> {
   if (!spaceId || spaceId === selectedSpaceId()) return undefined;
   const context = await captureApiRequestContext();
-  return { ...context, headers: { ...context.headers, "x-rakazo-space-id": spaceId } };
+  return { ...context, headers: { ...context.headers, "x-autobots-space-id": spaceId } };
 }
 
 export async function chatRpc<P extends RpcPath>(

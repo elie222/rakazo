@@ -1,5 +1,5 @@
 // Where each client stands against the feature map: `node scripts/feature-map/parity.mjs` prints
-// Exact's gaps, missing first. `--json` prints the map with the drift `pnpm checks` fails on.
+// where mobile differs from web. `--json` prints the map with the drift `pnpm checks` fails on.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { relative } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -8,7 +8,6 @@ import { areas } from "./feature-map.mjs";
 
 const repo = new URL("../../", import.meta.url);
 const read = (file) => readFileSync(new URL(file, repo), "utf8");
-const statuses = ["missing", "partial", "done", "n/a"];
 
 function listIn(file, block, item) {
   const found = [...(block.exec(read(file))?.[1] ?? "").matchAll(item)].map((match) => match[1]);
@@ -56,20 +55,10 @@ export function readInventory() {
       ).map((id) => `panel:${id}`),
     ],
     mobile: mobileRoutes(),
-    exact: [
-      ...listIn("apps/exact/app.contract", /^routes nav\n([\s\S]*?)\n\n/m, /^\s+(\w+)\s+"/gm).map(
-        (id) => `route:${id}`,
-      ),
-      ...listIn(
-        "apps/exact/src/settings/settings.contract",
-        /fn panes\(\): Pane\[\] = \[(.*)\]/,
-        /Pane\(id="([\w-]+)"/g,
-      ).map((id) => `pane:${id}`),
-    ],
   };
 }
 
-const fileRoots = { web: "apps/web/src/", mobile: "apps/mobile/app/", exact: "apps/exact/" };
+const fileRoots = { web: "apps/web/src/", mobile: "apps/mobile/app/" };
 
 function placeExists(surface, place, ids) {
   if (ids.includes(place)) return true;
@@ -80,17 +69,11 @@ function placeExists(surface, place, ids) {
 /** What the map gets wrong about the clients: places it misses, names that are gone, bad entries. */
 export function findDrift(inventory, map = areas) {
   const problems = [];
-  const named = { web: new Set(), mobile: new Set(), exact: new Set() };
+  const named = { web: new Set(), mobile: new Set() };
   const ids = new Set();
   for (const feature of map.flatMap((area) => area.features)) {
     if (ids.has(feature.id)) problems.push(`Two features are named ${feature.id}`);
     ids.add(feature.id);
-    if (!statuses.includes(feature.status))
-      problems.push(`${feature.id}: status must be one of ${statuses.join(", ")}`);
-    if ((feature.status === "partial" || feature.status === "n/a") && !feature.gap)
-      problems.push(`${feature.id}: a ${feature.status} feature says why in gap`);
-    if ((feature.status === "done" || feature.status === "partial") && !feature.exact.length)
-      problems.push(`${feature.id}: a ${feature.status} feature names where Exact has it`);
     for (const surface of Object.keys(named)) {
       for (const place of feature[surface]) {
         named[surface].add(place);
@@ -109,30 +92,11 @@ export function findDrift(inventory, map = areas) {
 
 function gapList(map) {
   const lines = [];
-  for (const status of ["missing", "partial"]) {
-    const rows = map.flatMap((area) =>
-      area.features
-        .filter((feature) => feature.status === status)
-        .map((feature) => ({ area: area.area, feature })),
-    );
-    if (!rows.length) continue;
-    lines.push(`${status === "missing" ? "Missing" : "Partial"} (${rows.length})`);
-    let area = "";
-    for (const row of rows) {
-      if (row.area !== area) lines.push(`  ${row.area}`);
-      area = row.area;
-      lines.push(`    ${row.feature.name}${row.feature.gap ? `: ${row.feature.gap}` : ""}`);
-    }
-    lines.push("");
-  }
-  const count = (status) =>
-    map.flatMap((area) => area.features).filter((feature) => feature.status === status).length;
-  lines.push(`Done ${count("done")}, not applicable ${count("n/a")}`);
   const mobile = map
     .flatMap((area) => area.features)
     .filter((feature) => feature.mobileGap || !feature.mobile.length);
   if (mobile.length) {
-    lines.push("", "Where mobile differs from web");
+    lines.push("Where mobile differs from web");
     for (const feature of mobile)
       lines.push(`  ${feature.name}: ${feature.mobileGap ?? "Not on mobile."}`);
   }

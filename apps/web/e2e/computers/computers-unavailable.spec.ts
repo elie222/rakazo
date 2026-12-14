@@ -1,6 +1,6 @@
+import { deferred } from "@autobots/core/test-async";
 import type { Route } from "@playwright/test";
 import { expect, test } from "@playwright/test";
-import { deferred } from "@rakazo/core/test-async";
 import { captureScreenshot, completeOnboarding, openBotPanel, signup } from "../helpers/helpers";
 
 async function patchJson(route: Route, patch: (body: { json?: Record<string, unknown> }) => void) {
@@ -22,7 +22,7 @@ function stopComputer(computer: unknown) {
 }
 
 test("unavailable computers say so plainly and link setup help", async ({ page }, testInfo) => {
-  await signup(page, `computers-off-${Date.now()}@rakazo.test`, "password12", "Computers Off");
+  await signup(page, `computers-off-${Date.now()}@autobots.test`, "password12", "Computers Off");
   await completeOnboarding(page);
   let sandboxProvider = "none";
   let meFails = false;

@@ -1,4 +1,4 @@
-import type { ToolSearchRequest, ToolSearchResult } from "@rakazo/adapter-kit";
+import type { ToolSearchRequest, ToolSearchResult } from "@autobots/adapter-kit";
 import { PAID_SERVICE_SEARCH_LIMIT } from "../../payments/paid-service-tools.js";
 import { appCatalogSource } from "../../tools/tool-search/app-catalog-source.js";
 import { connectorCatalogSource } from "../../tools/tool-search/connector-catalog-source.js";
@@ -7,7 +7,6 @@ import type { ToolSearchSource } from "../../tools/tool-search/tool-search.js";
 import { searchToolSources } from "../../tools/tool-search/tool-search.js";
 import type { RunContext } from "../assembly/run-context.js";
 import { markReadOutsideContent } from "../assembly/run-context.js";
-import { modelCreditBillingEnabled } from "../turn/run-model.js";
 
 /**
  * find_tool's search beyond the listed tools, over what this run was offered: a connector's held
@@ -41,10 +40,7 @@ function runSearchSources(
   const { deps, context, runId } = ctx;
   const offered = (name: string) => ctx.tools.offered.some((tool) => tool.name === name);
   const paid = ctx.providers.paidServices;
-  const paidSource =
-    paid && offered("service_call")
-      ? paidServiceSource(paid, context, () => modelCreditBillingEnabled(deps))
-      : undefined;
+  const paidSource = paid && offered("service_call") ? paidServiceSource(paid, context) : undefined;
   if (source === "paid_services") return paidSource ? [paidSource] : [];
 
   const sources: ToolSearchSource[] = [];

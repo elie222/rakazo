@@ -4,8 +4,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const adapters = vi.hoisted(() => ({
   postRoutineNotice: vi.fn(async (_deps: unknown, _input: Record<string, unknown>) => true),
 }));
-vi.mock("@rakazo/adapters", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@rakazo/adapters")>()),
+vi.mock("@autobots/adapters", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@autobots/adapters")>()),
   ...adapters,
 }));
 

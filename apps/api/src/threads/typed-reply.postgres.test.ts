@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
-import type { Actor, MessageBlock, OutgoingDraft } from "@rakazo/contracts";
-import { outgoingDraftAnswer } from "@rakazo/contracts";
-import type { PrismaClient } from "@rakazo/db";
+import type { Actor, MessageBlock, OutgoingDraft } from "@autobots/contracts";
+import { outgoingDraftAnswer } from "@autobots/contracts";
+import type { PrismaClient } from "@autobots/db";
 import {
   answerRunInput,
   asSystem,
@@ -14,7 +14,7 @@ import {
   runAsSystem,
   runAsTenant,
   SpaceDeletionInProgressError,
-} from "@rakazo/db";
+} from "@autobots/db";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ThreadTarget } from "./thread-target.js";
 import { sendThreadMessage } from "./thread-target.js";
@@ -1169,7 +1169,7 @@ describe.skipIf(!enabled)("typed replies to waiting cards (PostgreSQL)", () => {
     expect(sandbox.execute).toHaveBeenCalledWith(
       expect.objectContaining({ providerRef: `ref-${run.id}` }),
       expect.objectContaining({
-        argv: expect.arrayContaining(["rakazo-cancel-run-work", computer.id, run.id]),
+        argv: expect.arrayContaining(["autobots-cancel-run-work", computer.id, run.id]),
       }),
       expect.objectContaining({ cancelRunWork: true, runId: run.id }),
     );

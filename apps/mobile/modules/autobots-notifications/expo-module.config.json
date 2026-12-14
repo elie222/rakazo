@@ -1,0 +1,10 @@
+{
+  "platforms": ["android", "apple"],
+  "android": {
+    "modules": ["com.autobots.notifications.AutobotsNotificationsModule"]
+  },
+  "apple": {
+    "modules": ["AutobotsNotificationsModule"],
+    "appDelegateSubscribers": ["AutobotsWorkActivitySubscriber"]
+  }
+}

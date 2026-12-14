@@ -14,7 +14,7 @@ const SOURCE = /^(?:apps|packages)\/[^/]+\/.+\.(?:ts|tsx|mts|mjs|js)$/;
 // Tests, declarations and config files; Expo Router screens, whose exports the router reads; and
 // the marketing site, whose modules also serve pages cloned in from a private repository at build.
 const SKIP =
-  /\.(?:test|spec)\.|\.d\.ts$|(?:^|\/)[^/]+\.config\.[a-z]+$|^apps\/mobile\/app\/|^apps\/www\/|^apps\/exact\//;
+  /\.(?:test|spec)\.|\.d\.ts$|(?:^|\/)[^/]+\.config\.[a-z]+$|^apps\/mobile\/app\/|^apps\/exact\//;
 const EXPORT =
   /^export\s+(?:declare\s+)?(?:async\s+)?(?:abstract\s+)?(?:function\*?|const|let|var|class|type|interface|enum)\s+([A-Za-z_$][\w$]*)/gm;
 const IDENTIFIER = /[A-Za-z_$][\w$]*/g;

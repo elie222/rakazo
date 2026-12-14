@@ -1,14 +1,14 @@
 import { spawnSync } from "node:child_process";
 import { createServer } from "node:net";
 import path from "node:path";
-import type { RunsListOutput, ThreadSnapshot } from "@rakazo/contracts";
-import { isTerminal } from "@rakazo/core";
-import { computerNetworkNameFor } from "@rakazo/sandbox-supervisor/computer-spec";
+import type { RunsListOutput, ThreadSnapshot } from "@autobots/contracts";
+import { isTerminal } from "@autobots/core";
+import { computerNetworkNameFor } from "@autobots/sandbox-supervisor/computer-spec";
 
 const composeFile = path.resolve("infra/compose/docker-compose.topology.yml");
 const keep = process.argv.includes("--keep");
 const skipBuild = process.argv.includes("--skip-build");
-const project = `rakazo-topology-${process.pid}-${Date.now().toString(36)}`;
+const project = `autobots-topology-${process.pid}-${Date.now().toString(36)}`;
 
 async function main() {
   docker(["info", "--format", "{{.ServerVersion}}"]);
@@ -17,8 +17,8 @@ async function main() {
   const env = {
     ...process.env,
     TOPOLOGY_API_PORT: String(port),
-    TOPOLOGY_APP_IMAGE: process.env.TOPOLOGY_APP_IMAGE ?? "rakazo/app:topology",
-    TOPOLOGY_COMPUTER_IMAGE: process.env.TOPOLOGY_COMPUTER_IMAGE ?? "rakazo/computer:topology",
+    TOPOLOGY_APP_IMAGE: process.env.TOPOLOGY_APP_IMAGE ?? "autobots/app:topology",
+    TOPOLOGY_COMPUTER_IMAGE: process.env.TOPOLOGY_COMPUTER_IMAGE ?? "autobots/computer:topology",
   };
   const compose = (args: string[], capture = false) =>
     command(
@@ -146,7 +146,7 @@ async function signup(baseUrl: string) {
     method: "POST",
     headers: { "content-type": "application/json", origin: baseUrl },
     body: JSON.stringify({
-      email: `topology-${Date.now()}@rakazo.test`,
+      email: `topology-${Date.now()}@autobots.test`,
       password: "password12",
       name: "Topology",
     }),
@@ -283,7 +283,7 @@ function assertComputerNetworkIsolation(
     "inspect",
     computerId,
     "--format",
-    '{{index .Config.Labels "rakazo.managed"}}',
+    '{{index .Config.Labels "autobots.managed"}}',
   ]).trim();
   if (managed !== "true") throw new Error("isolated peer is not a managed computer");
   const [spec] = JSON.parse(docker(["inspect", computerId])) as Array<{
@@ -332,9 +332,9 @@ function removeManagedComputers(
           "postgres",
           "psql",
           "-U",
-          "rakazo",
+          "autobots",
           "-d",
-          "rakazo",
+          "autobots",
           "-Atc",
           'SELECT "homeKey" FROM computers',
         ],
@@ -354,7 +354,7 @@ function removeManagedComputers(
         "--filter",
         `network=${networkName}`,
         "--filter",
-        "label=rakazo.managed=true",
+        "label=autobots.managed=true",
       ])
         .split("\n")
         .map((id) => id.trim())

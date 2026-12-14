@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
-import { deferred } from "@rakazo/core/test-async";
-import { tokensForAppearance } from "@rakazo/ui-tokens";
+import { deferred } from "@autobots/core/test-async";
+import { tokensForAppearance } from "@autobots/ui-tokens";
 import type { ReactNode } from "react";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";

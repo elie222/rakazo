@@ -1,4 +1,4 @@
-import type { AdapterContext, AutoReviewRequest, DecisionRequest } from "@rakazo/adapter-kit";
+import type { AdapterContext, AutoReviewRequest, DecisionRequest } from "@autobots/adapter-kit";
 import { afterEach, expect, it, vi } from "vitest";
 import {
   INSTRUCTIONS_WRITE_ASK,
@@ -196,7 +196,7 @@ it.each([
 ])(
   "keeps %s/%s passing from confidence 0.5 (p 0.75), as before calibration",
   async (provider, id) => {
-    vi.stubEnv("RAKAZO_AUTO_REVIEW_MIN_CONFIDENCE", "");
+    vi.stubEnv("AUTOBOTS_AUTO_REVIEW_MIN_CONFIDENCE", "");
     const decide = async (confidence: number) =>
       (await answering(confidence, { provider, id }).review(request, context)).decision;
     expect(await decide(0.5)).toBe("pass");
@@ -207,7 +207,7 @@ it.each([
 );
 
 it("passes each model at its own pass probability, read through its confidence scale", async () => {
-  vi.stubEnv("RAKAZO_AUTO_REVIEW_MIN_CONFIDENCE", "");
+  vi.stubEnv("AUTOBOTS_AUTO_REVIEW_MIN_CONFIDENCE", "");
   const model = { provider: "openrouter", id: "microsoft/microsoft-decision-1.1" };
   const { minPassProbability } = decisionModel(model.provider, model.id)!.calibration;
   const decide = async (p: number) =>
@@ -218,7 +218,7 @@ it("passes each model at its own pass probability, read through its confidence s
 });
 
 it("lets the operator's confidence floor replace every model's calibration", async () => {
-  vi.stubEnv("RAKAZO_AUTO_REVIEW_MIN_CONFIDENCE", "0.8");
+  vi.stubEnv("AUTOBOTS_AUTO_REVIEW_MIN_CONFIDENCE", "0.8");
   const model = { provider: "openrouter", id: "microsoft/microsoft-decision-1.1" };
   expect((await answering(0.79, model).review(request, context)).decision).toBe("ask");
   expect((await answering(0.8, model).review(request, context)).decision).toBe("pass");

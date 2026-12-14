@@ -14,7 +14,7 @@ test("bot creation, editing, and deletion persist", async ({ page }, testInfo) =
   const stamp = Date.now();
   // Installed before the shell starts its roster poll, so the focus check below can hold it.
   await page.clock.install();
-  await signup(page, `bot-crud-${stamp}@rakazo.test`, "password12", "Bot CRUD");
+  await signup(page, `bot-crud-${stamp}@autobots.test`, "password12", "Bot CRUD");
   await completeOnboarding(page);
   await page.goto("/app");
   await page.waitForURL(/\/app\/[^/]+$/);
@@ -318,7 +318,7 @@ test("bot creation, editing, and deletion persist", async ({ page }, testInfo) =
 });
 
 test("the sidebar displays a saved photo from its avatar file", async ({ page }, testInfo) => {
-  await signup(page, `avatar-file-${Date.now()}@rakazo.test`, "password12", "Avatar File");
+  await signup(page, `avatar-file-${Date.now()}@autobots.test`, "password12", "Avatar File");
   await completeOnboarding(page);
   await page.goto("/app");
   await page.waitForURL(/\/app\/[^/]+$/);
@@ -347,7 +347,7 @@ test("the sidebar displays a saved photo from its avatar file", async ({ page },
   await page.reload();
   await failedImage;
   const chief = page.getByTestId("bots-sidebar").getByRole("button", { name: /^Chief/ });
-  await expect(chief.locator(".rakazo-organic-avatar, .rakazo-logo-avatar")).toBeVisible();
+  await expect(chief.locator(".autobots-organic-avatar, .autobots-logo-avatar")).toBeVisible();
   await expect(portrait).toHaveCount(0);
   await captureScreenshot(page, testInfo, "sidebar-avatar-file-fallback");
 });

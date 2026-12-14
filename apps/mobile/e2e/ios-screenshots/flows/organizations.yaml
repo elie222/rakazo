@@ -1,12 +1,12 @@
-appId: com.rakazo.app
+appId: io.github.sahilsaini432.autobots
 name: Organizations
 ---
 # Last in the catalog: it leaves a second organization in the populated account.
 - runFlow:
     file: ../subflows/sign-in.yaml
     env:
-      RAKAZO_ACTIVE_EMAIL: ${RAKAZO_SCREENSHOT_EMAIL}
-- openLink: "rakazo:///account"
+      AUTOBOTS_ACTIVE_EMAIL: ${AUTOBOTS_SCREENSHOT_EMAIL}
+- openLink: "autobots:///account"
 - scrollUntilVisible:
     element: "Organization.*"
     direction: DOWN
@@ -29,20 +29,16 @@ name: Organizations
     timeout: 3000
 - takeScreenshot: 02-new-organization
 - tapOn: "Create"
-# Billing belongs to each organization, so the new one starts on the paywall.
+# The new organization opens on its inbox; switch back to the populated one.
 - extendedWaitUntil:
-    visible: ".*Put your bots to work.*"
+    visible:
+      id: "organization-menu"
     timeout: 20000
-- waitForAnimationToEnd:
-    timeout: 3000
-- takeScreenshot: 03-organization-paywall
-- tapOn: "Account"
+- tapOn:
+    id: "organization-menu"
 - extendedWaitUntil:
     visible: "Personal"
     timeout: 10000
-- waitForAnimationToEnd:
-    timeout: 3000
-- takeScreenshot: 04-organization-paywall-menu
 - tapOn: "Personal"
 - extendedWaitUntil:
     visible:
@@ -51,7 +47,7 @@ name: Organizations
 - waitForAnimationToEnd:
     timeout: 3000
 - takeScreenshot: 05-organization-inbox
-- openLink: "rakazo:///account"
+- openLink: "autobots:///account"
 - extendedWaitUntil:
     visible: "Organization.*"
     timeout: 15000
@@ -72,7 +68,7 @@ name: Organizations
 - waitForAnimationToEnd:
     timeout: 3000
 - takeScreenshot: 07-organization-delete-confirm
-- openLink: "rakazo:///"
+- openLink: "autobots:///"
 - tapOn:
     id: "organization-menu"
 - extendedWaitUntil:
@@ -81,7 +77,7 @@ name: Organizations
 - waitForAnimationToEnd:
     timeout: 3000
 - takeScreenshot: 08-organization-menu
-- openLink: "rakazo:///account"
+- openLink: "autobots:///account"
 - extendedWaitUntil:
     visible: "Organization.*"
     timeout: 15000
@@ -96,7 +92,7 @@ name: Organizations
 - waitForAnimationToEnd:
     timeout: 3000
 - takeScreenshot: 09-organization-members
-- openLink: "rakazo:///organization/models"
+- openLink: "autobots:///organization/models"
 - extendedWaitUntil:
     visible: "Add model"
     timeout: 15000

@@ -1,5 +1,5 @@
+import type { ComputerSize } from "@autobots/contracts";
 import type { SandboxTypeEnum } from "@boatdev/sdk";
-import type { ComputerSize } from "@rakazo/contracts";
 import type { ComputerProviderDefinition } from "../../../computers/computer-provider-descriptor.js";
 
 export const BOAT_MACHINE_TYPES: Record<ComputerSize, SandboxTypeEnum> = {
@@ -45,7 +45,7 @@ export const boatComputer: ComputerProviderDefinition = {
       authorizeUrl: "https://boat.dev/api/boat/oauth2/authorize",
       tokenUrl: "https://boat.dev/api/boat/oauth2/token",
       revokeUrl: "https://boat.dev/api/boat/oauth2/revoke",
-      // Deleting is limited to sandboxes Rakazo created; nothing else in the account is touched.
+      // Deleting is limited to sandboxes Autobots created; nothing else in the account is touched.
       scopes: [
         "sandbox.read",
         "sandbox.create",

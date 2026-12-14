@@ -60,7 +60,6 @@ model User {
   signupUtmContent             String?
   signupUtmTerm                String?
   signupReferringDomain        String?
-  signupPartnerClickId         String?
   image                       String?
   createdAt                   DateTime                     @default(now())
   updatedAt                   DateTime                     @updatedAt
@@ -79,24 +78,10 @@ model User {
   marketingEmailOptOutAt      DateTime?
   modelConnectStarts          Int                          @default(0)
   pendingCreditsConnect       Int?
-  /// When an organization this person owns first subscribed; uses up every trial kind.
-  billingTrialUsedAt          DateTime?
-  /// When an organization this person owns was given free own-key days; uses up only that
-  /// trial, and survives the organization the days belonged to.
-  byokTrialUsedAt             DateTime?
-  /// When an organization this person owns was given the one-time model credit; survives the
-  /// organization, so its owner never gets a second one.
-  modelCreditGrantedAt        DateTime?
-  /// The organization whose open checkout session holds this owner's one own-key trial,
-  /// and until when that hold lasts. Null once the session is paid, expired, or cancelled.
-  byokTrialCheckoutOrganizationId String?
-  byokTrialCheckoutExpiresAt      DateTime?
   deactivatedAt               DateTime?
   /// The size this person's bots' computers start at, unless a Space sets its own. Null is
   /// Standard.
   computerSize                String?
-  /// Operator-set recorded hosted model usage ceiling, including pending reservations.
-  modelCreditCapMicros        BigInt?
   botEmailDailyLimit          Int                          @default(10)
   /// Allows replies to authenticated incoming senders; never arbitrary outbound recipients.
   botEmailRepliesEnabled      Boolean                      @default(false)
@@ -110,7 +95,6 @@ model User {
   passkeys                    Passkey[]
   apiKeys                     ApiKey[]
   members                     Member[]
-  accessGrants                AccessGrant[]
   invitations                 Invitation[]
   modelCredentials            UserModelCredential[]
   voiceCredentials            UserVoiceCredential[]
@@ -141,7 +125,6 @@ model User {
   feedbackReports             FeedbackReport[]
   emailSends                  EmailSend[]
   botEmailSends               BotEmailSend[]
-  signupSurvey                SignupSurvey?
   computerRuns                ComputerRun[]
   devices                     UserDevice[]
 
@@ -149,19 +132,6 @@ model User {
   @@map("user")
   messagingInstallations MessagingInstallation[]
   messagingInstallSessions MessagingInstallSession[]
-}
-
-/// A row with no answers means the user skipped the survey.
-model SignupSurvey {
-  userId    String   @id
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  reason    String?
-  use       String?
-  teamSize  String?
-  source    String?
-  createdAt DateTime @default(now())
-
-  @@map("signup_surveys")
 }
 
 model Session {
@@ -708,14 +678,7 @@ model Organization {
   members      Member[]
   invitations  Invitation[]
   spaces       Space[]
-  billing      BillingAccount?
-  modelCredits ModelCreditAccount?
   modelConnections OrganizationModelConnection[]
-  computerAllowanceGrants ComputerAllowanceGrant[]
-  mediaCharges MediaCharge[]
-  referralCode ReferralCode?
-  referredBy   Referral?           @relation("ReferredOrganization")
-  referrals    Referral[]          @relation("ReferrerOrganization")
   organizationLogins OrganizationLogin[]
   mcpServers   McpServer[]
   connections  Connection[]
@@ -742,157 +705,6 @@ model OrganizationModelConnection {
 
   @@index([organizationId, createdAt])
   @@map("organization_model_connections")
-}
-
-model BillingAccount {
-  organizationId      String       @id
-  organization        Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  customerId          String       @unique
-  creditAmountCents   Int?
-  byokPriceCents      Int?
-  byokInterval        String?
-  /// "standard", "pro" or "max": the own-key plan's tier; null reads as standard.
-  byokTier            String?
-  subscriptionId      String?
-  subscriptionItemId  String?
-  priceId             String?
-  status              String?
-  seats               Int?
-  trialEndsAt         DateTime?
-  currentPeriodStartsAt DateTime?
-  currentPeriodEndsAt DateTime?
-  cancelAtPeriodEnd   Boolean      @default(false)
-  endedAt             DateTime?
-  cancellationReason  String?
-  cancellationComment String?
-  subscribedAt        DateTime?
-  paidAt              DateTime?
-  syncedAt            DateTime?
-  createdAt           DateTime     @default(now())
-  updatedAt           DateTime     @updatedAt
-
-  @@map("billing_accounts")
-}
-
-model ReferralCode {
-  code           String       @id
-  organizationId String       @unique
-  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  createdAt      DateTime     @default(now())
-
-  @@map("referral_codes")
-}
-
-model Referral {
-  organizationId         String       @id
-  organization           Organization @relation("ReferredOrganization", fields: [organizationId], references: [id], onDelete: Cascade)
-  referrerOrganizationId String
-  referrer               Organization @relation("ReferrerOrganization", fields: [referrerOrganizationId], references: [id], onDelete: Cascade)
-  cardFingerprint        String?      @unique
-  outcome                String?
-  rewardedAt             DateTime?
-
-  @@index([referrerOrganizationId])
-  @@map("referrals")
-}
-
-/// A plan payment reported to the partner program, so each is reported, and refunded, once.
-/// Kept by billing customer, not organization: a refund after the account is deleted must still
-/// withdraw the commission.
-model PartnerSale {
-  invoiceId  String    @id
-  customerId       String
-  /// When the provider created the invoice, so a later refund check reads back far enough.
-  invoiceCreatedAt DateTime
-  createdAt        DateTime  @default(now())
-  /// When the sale was sent, set just before sending; cleared when the send failed so it is retried.
-  reportedAt       DateTime?
-  refundedAt       DateTime?
-
-  @@index([customerId])
-  @@map("partner_sales")
-}
-
-model AccessGrant {
-  id             String    @id @default(cuid())
-  email          String
-  creditCents    Int       @default(0)
-  freeMonths     Int       @default(0)
-  byokTier       String?
-  createdById    String?
-  createdBy      User?     @relation(fields: [createdById], references: [id], onDelete: SetNull)
-  organizationId String?
-  appliedAt      DateTime?
-  revokedAt      DateTime?
-  /// The credit code the account redeemed for this grant; each account redeems a code once.
-  code           String?
-  createdAt      DateTime  @default(now())
-
-  @@unique([code, email])
-  @@index([email])
-  @@index([createdAt])
-  @@map("access_grants")
-}
-
-model ComputerAllowanceGrant {
-  id             String       @id @default(cuid())
-  organizationId String
-  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  amountCents    Int
-  createdAt      DateTime     @default(now())
-
-  @@index([organizationId, createdAt])
-  @@map("computer_allowance_grants")
-}
-
-/// Hosted image and video generation an organization spent its monthly media balance on. Kept
-/// apart from the run that spent it, so deleting a bot or Space does not give the balance back.
-model MediaCharge {
-  id             String       @id @default(cuid())
-  organizationId String
-  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  /// The generation charged, as `media:<external effect id>`; unique so a retry charges once.
-  source         String       @unique
-  kind           String
-  amountMicros   Int
-  createdAt      DateTime     @default(now())
-
-  @@index([organizationId, createdAt])
-  @@map("media_charges")
-}
-
-model PluginSubmission {
-  id           String    @id @default(cuid())
-  email        String
-  name         String
-  website      String?
-  logo         String?
-  claim        String?
-  pageSubmissionId String?
-  integrationClaim PluginSubmission? @relation("PluginPageClaim", fields: [pageSubmissionId], references: [id], onDelete: SetNull)
-  relatedPlugins PluginSubmission[] @relation("PluginPageClaim")
-  confirmToken     String?   @unique
-  confirmExpiresAt DateTime?
-  source       String?
-  endpoint     String?
-  description  String
-  testing      String?
-  status       String    @default("pending")
-  reason       String?
-  pinnedSource String?
-  hasConnector Boolean   @default(false)
-  skillCount   Int       @default(0)
-  reviewedAt   DateTime?
-  createdAt    DateTime  @default(now())
-  updatedAt    DateTime  @updatedAt
-
-  @@index([status, createdAt])
-  @@index([source])
-  @@index([endpoint])
-  @@index([claim, status])
-  @@index([email])
-  @@index([pageSubmissionId])
-  @@map("plugin_submissions")
 }
 
 model ActionApprovalRule {
@@ -1101,7 +913,6 @@ model SpaceInvite {
 }
 
 model DeploymentSettings {
-  modelCreditsEnabled             Boolean  @default(false)
   id                              String   @id @default("default")
   /// Deprecated: retained for rolling-release compatibility; never authorizes app users.
   ownerUserId                     String?
@@ -2286,7 +2097,7 @@ model Computer {
   homeRevision            String                   @default("empty")
   /// When the sandbox was read for `homeRevision`; null when an older release saved it.
   homeRevisionAt          DateTime?
-  /// When a damaged system last made Rakazo stop and start the computer by itself. Tried once
+  /// When a damaged system last made Autobots stop and start the computer by itself. Tried once
   /// until a later save shows the computer works again.
   autoRecoveredAt         DateTime?
   /// The machine at `providerRef` came from a start whose restore never finished, so it holds no
@@ -3190,115 +3001,6 @@ model TicketComment {
 
   @@index([ticketId, createdAt])
   @@map("ticket_comments")
-}
-
-/// Wallet projection; financial deltas live in the append-only billing journal.
-model ModelCreditAccount {
-  organizationId        String             @id
-  organization          Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  mode                  String?
-  balanceMicros         BigInt             @default(0)
-  pendingCreditCheckout Boolean            @default(false)
-  byokFreeUntil         DateTime?
-  /// When a model call first spent this organization's one-time credit grant.
-  grantSpentAt          DateTime?
-  freeByokTiers          FreeByokTier[]
-  purchaseReadsStarted  BigInt             @default(0)
-  purchaseReadApplied   BigInt             @default(0)
-  /// The sum of the account's billing audit events created before auditedBefore.
-  auditedMicros         BigInt             @default(0)
-  auditedBefore         DateTime?
-  entries               ModelCreditEntry[]
-  lots                  ModelCreditLot[]
-  createdAt             DateTime           @default(now())
-  updatedAt             DateTime           @updatedAt
-
-  @@map("model_credit_accounts")
-}
-
-/// The current expiry for a named complimentary own-key tier, tracked separately from other tiers.
-model FreeByokTier {
-  organizationId String
-  account        ModelCreditAccount @relation(fields: [organizationId], references: [organizationId], onDelete: Cascade)
-  tier           String
-  expiresAt      DateTime
-
-  @@id([organizationId, tier])
-  @@map("free_byok_tiers")
-}
-
-/// Current purchase, reservation, or expiry projection. Database triggers journal every change.
-model ModelCreditEntry {
-  id                     String             @id @default(cuid())
-  organizationId         String
-  account                ModelCreditAccount @relation(fields: [organizationId], references: [organizationId], onDelete: Cascade)
-  source                 String             @unique
-  amountMicros           BigInt
-  /// A purchase's paid credits an open dispute holds back; `amountMicros` excludes them.
-  disputedMicros         BigInt             @default(0)
-  purchaseRead           BigInt             @default(0)
-  pending                Boolean            @default(false)
-  callId                 String?            @unique
-  userId                 String?
-  spaceId                String?
-  runId                  String?
-  provider               String?
-  model                  String?
-  providerRequestId      String?
-  usage                  Json?
-  reconciliationState    String?
-  reconciliationAttempts Int                @default(0)
-  nextReconcileAt        DateTime?
-  auditRevision          Int                @default(0)
-  allocations            Json?
-  /// Sum of allocations; detects settlements by older writers without inferring credit provenance.
-  fundedMicros           BigInt?
-  createdAt              DateTime           @default(now())
-
-  @@index([reconciliationState, nextReconcileAt])
-  @@index([organizationId, createdAt])
-  @@map("model_credit_entries")
-}
-
-/// Immutable financial journal. Deliberately no lifecycle foreign keys.
-model BillingAuditEvent {
-  id                String   @id @default(cuid())
-  source            String   @unique
-  kind              String
-  organizationId    String?
-  callId            String?
-  userId            String?
-  spaceId           String?
-  provider          String?
-  model             String?
-  providerRequestId String?
-  amountMicros      BigInt   @default(0)
-  currency          String   @default("usd")
-  details           Json
-  createdAt         DateTime @default(now())
-
-  @@index([organizationId, createdAt])
-  @@index([organizationId, amountMicros])
-  @@index([callId, createdAt])
-  @@map("billing_audit_events")
-}
-
-/// Grant allocation projection. Used funds include reservations; null expiry means non-expiring.
-model ModelCreditLot {
-  id              String             @id
-  organizationId  String
-  account         ModelCreditAccount @relation(fields: [organizationId], references: [organizationId], onDelete: Cascade)
-  amountMicros    BigInt
-  availableMicros BigInt
-  usedMicros      BigInt             @default(0)
-  expiredMicros   BigInt             @default(0)
-  expiresAt       DateTime?
-  auditRevision   Int                @default(0)
-  createdAt       DateTime           @default(now())
-
-  @@index([organizationId, expiresAt])
-  // Partial indexes for outstanding grants are managed in SQL migrations.
-  @@map("model_credit_lots")
 }
 
 model SpaceModelRoleChoice {

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
-import type { Bot, BotTemplateListing } from "@rakazo/contracts";
-import { BOT_TEMPLATE_CHANGED } from "@rakazo/contracts";
-import { deferred } from "@rakazo/core/test-async";
+import type { Bot, BotTemplateListing } from "@autobots/contracts";
+import { BOT_TEMPLATE_CHANGED } from "@autobots/contracts";
+import { deferred } from "@autobots/core/test-async";
 import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
 import type { ComponentProps, ReactNode } from "react";
 import { act } from "react";
@@ -19,10 +19,10 @@ vi.mock("../../lib/query/rpc", () => {
   const rpc = { bots, connections: { catalog: vi.fn(async () => []) } };
   return { rpc, rpcForSpace: () => rpc, createSpaceRpc: () => rpc, selectedSpaceId: () => null };
 });
-vi.mock("@rakazo/chat-ui/web", () => ({
+vi.mock("@autobots/chat-ui/web", () => ({
   ChatMarkdown: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
 }));
-vi.mock("@rakazo/ui-web", () => {
+vi.mock("@autobots/ui-web", () => {
   const Box = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
   return {
     Button: ({

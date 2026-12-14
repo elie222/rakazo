@@ -1,4 +1,4 @@
-import { controlHeight as heights } from "@rakazo/ui-tokens/layout";
+import { controlHeight as heights } from "@autobots/ui-tokens/layout";
 import { describe, expect, it } from "vitest";
 import { controlHeight, controlSquare } from "./control-size.js";
 

@@ -1,4 +1,4 @@
-import type { Connection, ConnectionCatalogItem, MessageBlock } from "@rakazo/contracts";
+import type { Connection, ConnectionCatalogItem, MessageBlock } from "@autobots/contracts";
 import { sliceWellFormed } from "../primitives/utf8.js";
 import { connectionLabelFrom } from "./connection-catalog.js";
 import { featuredConnectorProvidersMatch } from "./featured-connectors.js";

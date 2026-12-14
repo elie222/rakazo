@@ -1,31 +1,20 @@
-import type { KeyProvider } from "@rakazo/adapter-kit";
+import type { KeyProvider } from "@autobots/adapter-kit";
 import {
   LocalKeyProvider,
   lazyKeyProvider,
   masterKeysFromEnv,
   withLocalMasterKeys,
-} from "@rakazo/db";
-import {
-  AwsKmsKeyProvider,
-  awsKmsConfigFromEnv,
-} from "../providers/key/aws-kms/aws-kms-key-provider.js";
+} from "@autobots/db";
 import { isWrappedEnvValue, unwrapEnv } from "./wrapped-env.js";
 
 /** Settings that build the key provider, which must be readable before anything unwraps. */
-export const KEY_PROVIDER_SETTINGS = [
-  "MASTER_KEY_PROVIDER",
-  "AWS_KMS_KEY_ARN",
-  "AWS_KMS_ACCESS_KEY_ID",
-  "AWS_KMS_SECRET_ACCESS_KEY",
-  "AWS_KMS_PROFILE",
-];
+export const KEY_PROVIDER_SETTINGS = ["MASTER_KEY_PROVIDER"];
 
 /** The external key manager alone, without the local master keys. */
 export function keyManagerFromEnv(env: NodeJS.ProcessEnv = process.env): KeyProvider | undefined {
   const provider = env.MASTER_KEY_PROVIDER?.trim() || "local";
   if (provider === "local") return undefined;
-  if (provider !== "aws-kms") throw new Error("Unsupported MASTER_KEY_PROVIDER");
-  return new AwsKmsKeyProvider(awsKmsConfigFromEnv(env));
+  throw new Error("Unsupported MASTER_KEY_PROVIDER");
 }
 
 /**

@@ -1,24 +1,14 @@
-import type { SecretStore } from "@rakazo/adapter-kit";
-import { SecretStoreUnavailableError } from "@rakazo/adapter-kit";
-import type { Actor, ModelSettings } from "@rakazo/contracts";
+import type { SecretStore } from "@autobots/adapter-kit";
+import { SecretStoreUnavailableError } from "@autobots/adapter-kit";
+import type { Actor, ModelSettings } from "@autobots/contracts";
 import {
   ConnectionSetupError,
   canonicalPiProviderId,
   selectCompatibleModelCredential,
   usableModelId,
-} from "@rakazo/contracts";
-import { MODEL_UNPRICED_FOR_CREDITS_ERROR } from "@rakazo/core";
-import type { PrismaClient } from "@rakazo/db";
-import {
-  chooseModelCredential,
-  findModelCredential,
-  findModelCredentialById,
-  GUEST_ROLE,
-  modelCredentialProviderFilter,
-  organizationForMember,
-} from "@rakazo/db";
-import { approvedModelCreditOffering, modelCreditOfferings } from "../model-credits/offerings.js";
-import { availableModelCreditOfferings } from "../model-credits/routing.js";
+} from "@autobots/contracts";
+import type { PrismaClient } from "@autobots/db";
+import { chooseModelCredential, findModelCredential, findModelCredentialById } from "@autobots/db";
 import type { ModelCredentialAuthKind } from "../runtime/pi/models/pi-catalog-availability.js";
 import {
   catalogModelAvailableForAuth,
@@ -39,14 +29,12 @@ import {
 } from "../runtime/pi/models/pi-live-catalog.js";
 import type { PiCatalogEntry } from "../runtime/pi/models/pi-models.js";
 import {
-  creditsCanPriceModel,
   listPiCatalog,
   offeredCatalog,
   scriptedCatalogEntry,
 } from "../runtime/pi/models/pi-models.js";
 import { CHATGPT_OAUTH_PROVIDER } from "../runtime/pi/models/pi-oauth.js";
 import { OPENAI_COMPATIBLE_PROVIDER_ID } from "../runtime/pi/models/pi-openai-compatible-provider.js";
-import { resolveDeploymentModel } from "./deployment-model.js";
 import {
   assertAllowedOpenAiCompatibleUrl,
   assertHttpsForKeyedOpenAiCompatibleUrl,
@@ -194,9 +182,7 @@ export class ModelConnectionGoneError extends Error {
   }
 }
 
-export type SpaceCatalogAuth = {
-  managedProvider?: string;
-  managedProviders?: string[];
+type SpaceCatalogAuth = {
   byProvider: Partial<Record<string, ModelCredentialAuthKind>>;
   /** Model-specific kinds. `"disconnected"` blocks the provider fallback. */
   byModel: Partial<
@@ -213,27 +199,6 @@ export type SpaceCatalogAuth = {
   modelSettingsBySecretId?: Partial<Record<string, Record<string, ModelSettings>>>;
 };
 
-/** Whether this space would run the model on Rakazo credits rather than a member's own connection. */
-export function runsOnHostedCredits(
-  auth: SpaceCatalogAuth,
-  entry: { provider: string; id: string },
-): boolean {
-  return (
-    (entry.provider === auth.managedProvider ||
-      auth.managedProviders?.includes(entry.provider) === true) &&
-    !auth.secretIdByModel[entry.provider]?.[entry.id] &&
-    !auth.secretIdByProvider[entry.provider]
-  );
-}
-
-/** Credits refuse a model they cannot price; the member's own connection still runs it. */
-export function spaceCanRunCatalogModel(
-  auth: SpaceCatalogAuth,
-  entry: { provider: string; id: string },
-): boolean {
-  return !runsOnHostedCredits(auth, entry) || creditsCanPriceModel(entry);
-}
-
 /**
  * Auth kinds for the credentials `chooseModelCredential` would select in this space.
  * Each catalog model uses the preference that owns that model id, then the provider
@@ -244,25 +209,7 @@ export async function modelCredentialAuthKindsForSpace(
   prisma: PrismaClient,
   secretStore: Pick<SecretStore, "load">,
   scope: Pick<Actor, "userId" | "spaceId">,
-  hostedProvider?: string,
 ): Promise<SpaceCatalogAuth> {
-  const allowlist = modelProviderAllowlist();
-  const providers =
-    modelCreditOfferings()?.offerings.map((entry) => entry.provider) ??
-    (hostedProvider ? [hostedProvider] : []);
-  const managedProviders = hostedProvider
-    ? (
-        await Promise.all(
-          [...new Set(providers)].map(async (provider) =>
-            (await hasHostedModelCredits(prisma, scope, provider)) ? provider : null,
-          ),
-        )
-      ).filter(
-        (provider): provider is string =>
-          provider !== null && modelProviderAllowed(allowlist, provider),
-      )
-    : [];
-  const hosted = hostedProvider && managedProviders.includes(hostedProvider);
   // Start with connections so a concurrent detach can only leave an empty list of preferences.
   const accountRows = await prisma.userModelCredential.findMany({
     where: { userId: scope.userId },
@@ -277,6 +224,7 @@ export async function modelCredentialAuthKindsForSpace(
       },
     },
   });
+  const allowlist = modelProviderAllowlist();
   // Filter refused providers before loading secrets for catalog choices.
   const rows =
     allowlist === null
@@ -333,15 +281,12 @@ export async function modelCredentialAuthKindsForSpace(
     });
   }
   const empty: SpaceCatalogAuth = {
-    managedProvider: hosted ? hostedProvider : undefined,
-    ...(modelCreditOfferings() ? { managedProviders } : {}),
     byProvider: {},
     byModel: {},
     secretIdByProvider: {},
     secretIdByModel: {},
     modelSettingsBySecretId: {},
   };
-  for (const provider of managedProviders) empty.byProvider[provider] = "api_key";
   if (selections.length === 0) return empty;
 
   const secrets = await prisma.secret.findMany({
@@ -389,8 +334,6 @@ export async function modelCredentialAuthKindsForSpace(
     if (kind) auth.byProvider[selection.provider] = kind;
     auth.secretIdByProvider[selection.provider] = selection.secretId;
   }
-  if (hosted && hostedProvider && !auth.byProvider[hostedProvider])
-    auth.byProvider[hostedProvider] = "api_key";
   return auth;
 }
 
@@ -654,7 +597,6 @@ export type ConnectedModelResolution = {
   credentialId?: string | null;
   /** A bot's connection: it serves the model when the member owns it, else selection runs as usual. */
   preferredCredentialId?: string | null;
-  hostedProvider?: string;
   codexCatalog?: CodexLiveCatalog;
   reads?: CatalogReads;
   /** Preview a connection save using the same runtime selection. */
@@ -791,7 +733,6 @@ export async function hasReadyModelCredential(
 }
 
 export type BotModelChangeDeps = {
-  hostedProvider?: string;
   prisma: PrismaClient;
   secretStore: Pick<SecretStore, "load">;
   codexCatalog?: CodexLiveCatalog;
@@ -841,37 +782,15 @@ export async function validateBotModelChange(
     if (!modelProviderAllowed(modelProviderAllowlist(), provider)) {
       return { ok: false, error: MODEL_PROVIDER_NOT_ALLOWED_ERROR };
     }
-    const hosted =
-      !credentialId &&
-      Boolean(deps.hostedProvider) &&
-      (await hasHostedModelCredits(deps.prisma, scope, provider));
-    const credential = hosted
-      ? null
-      : await findConnectedModelCredential(deps.prisma, deps.secretStore, scope, provider, model, {
-          credentialId,
-        });
-    if (!credential) {
-      if (
-        hosted &&
-        (modelCreditOfferings()
-          ? approvedModelCreditOffering(provider, model)
-          : isCatalogModelChoice(provider, model))
-      ) {
-        if (!creditsCanPriceModel({ provider, id: model }))
-          return { ok: false, error: MODEL_UNPRICED_FOR_CREDITS_ERROR };
-        const allowed = listPiCatalog().find(
-          (entry) => entry.provider === provider && entry.id === model,
-        )?.thinkingLevels;
-        if (
-          input.thinkingLevel &&
-          allowed &&
-          !allowed.some((level) => level === input.thinkingLevel)
-        )
-          return { ok: false, error: "Unsupported thinking level" };
-        return { ok: true, provider, model, thinkingLevel: input.thinkingLevel ?? null };
-      }
-      return { ok: false, error: PINNED_PROVIDER_NOT_CONNECTED };
-    }
+    const credential = await findConnectedModelCredential(
+      deps.prisma,
+      deps.secretStore,
+      scope,
+      provider,
+      model,
+      { credentialId },
+    );
+    if (!credential) return { ok: false, error: PINNED_PROVIDER_NOT_CONNECTED };
     const inCatalog =
       isCatalogModelChoice(provider, model) ||
       (await credentialLiveListsModel(
@@ -1030,15 +949,6 @@ export async function validateConnectedModelChoice(
   modelId: string,
   resolution: ConnectedModelResolution = {},
 ) {
-  if (resolution.hostedProvider && (await hasHostedModelCredits(prisma, actor, provider))) {
-    return (
-      modelCreditOfferings()
-        ? approvedModelCreditOffering(provider, modelId)
-        : isCatalogModelChoice(provider, modelId)
-    )
-      ? undefined
-      : UNKNOWN_PROVIDER_MODEL;
-  }
   const credential = await findConnectedModelCredential(
     prisma,
     secretStore,
@@ -1194,66 +1104,4 @@ export function pinnedModelCredentialError(
     return UNKNOWN_PROVIDER_MODEL;
   }
   return undefined;
-}
-
-/**
- * A server key is available only to a funded organization and only for its configured provider.
- * A personal connection takes precedence over hosted credits in every funding mode.
- */
-export async function hasHostedModelCredits(
-  prisma: PrismaClient,
-  scope: { userId: string; spaceId: string },
-  provider: string,
-  allowPersonal = false,
-): Promise<boolean> {
-  const deployment = resolveDeploymentModel();
-  if (
-    !deployment.configured ||
-    (modelCreditOfferings()
-      ? !modelCreditOfferings()!.offerings.some((entry) => entry.provider === provider)
-      : deployment.provider !== provider)
-  )
-    return false;
-  const space = await prisma.space.findFirst({
-    where: {
-      id: scope.spaceId,
-      organization: { members: { some: { userId: scope.userId, role: { not: GUEST_ROLE } } } },
-    },
-    select: {
-      organization: { select: { modelCredits: { select: { mode: true, balanceMicros: true } } } },
-    },
-  });
-  // A guest in someone's shared Space is paid for by their own organization.
-  const guestPayer = space ? null : await organizationForMember(prisma, scope);
-  const credits = space
-    ? space.organization.modelCredits
-    : guestPayer
-      ? await prisma.modelCreditAccount.findUnique({
-          where: { organizationId: guestPayer.organizationId },
-          select: { mode: true, balanceMicros: true },
-        })
-      : null;
-  if (credits?.mode !== "credits" && (!credits || credits.balanceMicros <= 0n)) return false;
-  if (allowPersonal) return true;
-  return !(await prisma.userModelCredential.findFirst({
-    where: { userId: scope.userId, provider: modelCredentialProviderFilter(provider) },
-    select: { id: true },
-  }));
-}
-
-/** A saved credit route must still name the exact approved offering, even if BYOK exists. */
-export async function validateCreditOfferingChoice(
-  prisma: PrismaClient,
-  secrets: Pick<SecretStore, "load">,
-  scope: { userId: string; spaceId: string },
-  provider: string,
-  modelId: string,
-  offeringId: string,
-  reads?: CatalogReads,
-) {
-  return (
-    approvedModelCreditOffering(provider, modelId)?.id === offeringId &&
-    (await hasHostedModelCredits(prisma, scope, provider, true)) &&
-    (await availableModelCreditOfferings(prisma, secrets, { offeringId, reads })).length > 0
-  );
 }

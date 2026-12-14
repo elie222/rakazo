@@ -1,12 +1,12 @@
-import type { JobPublisher } from "@rakazo/adapter-kit";
+import type { JobPublisher } from "@autobots/adapter-kit";
 import {
   pageRevisionAuthorized,
   pageRevisionJob,
   pageRevisionRequestSelect,
-} from "@rakazo/adapters";
-import type { Actor } from "@rakazo/contracts";
-import { ClientError } from "@rakazo/core";
-import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
+} from "@autobots/adapters";
+import type { Actor } from "@autobots/contracts";
+import { ClientError } from "@autobots/core";
+import type { Prisma, PrismaClient, ThreadEvents } from "@autobots/db";
 import {
   canPageRequestRevision,
   IsolationError,
@@ -15,8 +15,8 @@ import {
   pageVersionImages,
   signalPage,
   verifiedPageAccount,
-} from "@rakazo/db";
-import { pageAbilities } from "@rakazo/page-kit/validate";
+} from "@autobots/db";
+import { pageAbilities } from "@autobots/page-kit/validate";
 import type { RouterDeps } from "../router.js";
 import { readPageReview, StalePageReviewError, writePageReview } from "./page-collaboration.js";
 

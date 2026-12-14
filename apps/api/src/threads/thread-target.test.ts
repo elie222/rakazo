@@ -1,9 +1,9 @@
-import type { SandboxProvider } from "@rakazo/adapter-kit";
-import type { Actor, MessageBlock } from "@rakazo/contracts";
-import { callClientNonce } from "@rakazo/core";
-import type * as MessageQuoteModule from "@rakazo/core/message-quote";
-import { flush } from "@rakazo/core/test-async";
-import type { PrismaClient } from "@rakazo/db";
+import type { SandboxProvider } from "@autobots/adapter-kit";
+import type { Actor, MessageBlock } from "@autobots/contracts";
+import { callClientNonce } from "@autobots/core";
+import type * as MessageQuoteModule from "@autobots/core/message-quote";
+import { flush } from "@autobots/core/test-async";
+import type { PrismaClient } from "@autobots/db";
 import { describe, expect, it, vi } from "vitest";
 import { reactToThreadMessage } from "./thread-reactions.js";
 import { threadSnapshot } from "./thread-snapshot.js";
@@ -20,7 +20,7 @@ import {
 
 // Passthrough mock: every hint derives for real except the sentinel that
 // exercises the "derivation must never cost the send" path.
-vi.mock("@rakazo/core/message-quote", async (importOriginal) => {
+vi.mock("@autobots/core/message-quote", async (importOriginal) => {
   const actual = await importOriginal<typeof MessageQuoteModule>();
   return {
     ...actual,
@@ -1757,7 +1757,6 @@ describe("sendThreadMessage", () => {
       const enqueue = vi.fn().mockResolvedValue(undefined);
       const analytics = {
         capture: vi.fn(),
-        setPersonProperties: vi.fn(),
         flush: async () => undefined,
       };
 
@@ -2075,7 +2074,6 @@ describe("sendThreadMessage", () => {
     } as ThreadTarget;
     const analytics = {
       capture: vi.fn(),
-      setPersonProperties: vi.fn(),
       flush: async () => undefined,
     };
 
@@ -4835,14 +4833,14 @@ describe("stopThreadRuns", () => {
     expect(execute).toHaveBeenCalledWith(
       expect.objectContaining({ providerRef: "computer-team" }),
       expect.objectContaining({
-        argv: expect.arrayContaining(["rakazo-cancel-run-work", "computer-db-team", "run-a"]),
+        argv: expect.arrayContaining(["autobots-cancel-run-work", "computer-db-team", "run-a"]),
       }),
       expect.objectContaining({ cancelRunWork: true, runId: "run-a", botId: "bot-a" }),
     );
     expect(execute).toHaveBeenCalledWith(
       expect.objectContaining({ providerRef: "computer-team" }),
       expect.objectContaining({
-        argv: expect.arrayContaining(["rakazo-cancel-run-work", "computer-db-team", "run-b"]),
+        argv: expect.arrayContaining(["autobots-cancel-run-work", "computer-db-team", "run-b"]),
       }),
       expect.objectContaining({ cancelRunWork: true, runId: "run-b", botId: "bot-b" }),
     );

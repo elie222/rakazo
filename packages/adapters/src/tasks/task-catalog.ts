@@ -1,4 +1,4 @@
-import type { PrismaClient } from "@rakazo/db";
+import type { PrismaClient } from "@autobots/db";
 import { listSchedulesFromTool } from "../tools/schedule-tools.js";
 import { listAgentSkillRecords } from "../tools/skill-tools.js";
 import { listScratchpadItems } from "./scratchpad-tools.js";

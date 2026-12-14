@@ -1,10 +1,9 @@
-import { Trans, useLingui } from "@lingui/react/macro";
-import type { ThreadMessage, ToolQuestionDraft, ToolQuestionField } from "@rakazo/contracts";
+import type { ThreadMessage, ToolQuestionDraft, ToolQuestionField } from "@autobots/contracts";
 import {
   toolQuestionInitialDraft,
   toolQuestionSentValues,
   toolQuestionShownStatus,
-} from "@rakazo/contracts";
+} from "@autobots/contracts";
 import {
   Button,
   Checkbox,
@@ -13,7 +12,8 @@ import {
   FieldLabel,
   Input,
   OptionSelect,
-} from "@rakazo/ui-web";
+} from "@autobots/ui-web";
+import { Trans, useLingui } from "@lingui/react/macro";
 import { Check } from "lucide-react";
 import { useId, useState } from "react";
 import type { ArtifactTarget } from "../../lib/pages/artifact-open";

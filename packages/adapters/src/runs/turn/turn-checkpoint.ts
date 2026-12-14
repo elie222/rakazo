@@ -1,8 +1,6 @@
+import type { AgentRunModel } from "@autobots/adapter-kit";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { Message, ToolCall } from "@earendil-works/pi-ai";
-import type { AgentRunModel } from "@rakazo/adapter-kit";
-import { TRANSCRIPT_RESULT_OMITTED } from "../../meetings/meeting-chat.prompt.js";
-import { READ_MEETING_TRANSCRIPT } from "../../meetings/meeting-chat.tool-definition.js";
 import {
   expireToolResultNotice,
   TOOL_RESULT_UNAVAILABLE,
@@ -63,12 +61,7 @@ export function serializeTurnCheckpoint(checkpoint: TurnCheckpoint): string {
 /** Keep the wire result paired with its call without saving the evidence the tool read. */
 export function withoutSavedToolEvidence<T extends AgentMessage>(message: T): T {
   if (message.role !== "toolResult") return message;
-  const note =
-    message.toolName === READ_MEETING_TRANSCRIPT
-      ? TRANSCRIPT_RESULT_OMITTED
-      : message.toolName === READ_TOOL_RESULT
-        ? TOOL_RESULT_UNAVAILABLE
-        : undefined;
+  const note = message.toolName === READ_TOOL_RESULT ? TOOL_RESULT_UNAVAILABLE : undefined;
   if (!note) {
     const content = message.content.map((part) => {
       if (part.type !== "text") return part;

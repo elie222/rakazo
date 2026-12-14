@@ -1,6 +1,6 @@
-@import "@rakazo/ui-tokens/css";
+@import "@autobots/ui-tokens/css";
 
-.rakazo-logo-avatar {
+.autobots-logo-avatar {
   display: inline-block;
   overflow: hidden;
   vertical-align: middle;
@@ -28,20 +28,20 @@
 }
 
 /* Separate clocks keep a bot's two eyes paired without synchronising the fleet. */
-.rakazo-logo-avatar[data-motion="true"] .logo-avatar-eye {
+.autobots-logo-avatar[data-motion="true"] .logo-avatar-eye {
   animation: var(--logo-blink-name) var(--logo-blink-duration) ease-in-out var(--logo-blink-delay)
     infinite;
 }
-.rakazo-logo-avatar[data-motion="true"] .logo-avatar-body,
-.rakazo-logo-avatar[data-motion="true"] .logo-avatar-scan,
-.rakazo-logo-avatar:where([data-motion="true"]) .logo-avatar-eye-lid,
-.rakazo-logo-avatar[data-motion="true"] .logo-avatar-action {
+.autobots-logo-avatar[data-motion="true"] .logo-avatar-body,
+.autobots-logo-avatar[data-motion="true"] .logo-avatar-scan,
+.autobots-logo-avatar:where([data-motion="true"]) .logo-avatar-eye-lid,
+.autobots-logo-avatar[data-motion="true"] .logo-avatar-action {
   animation-duration: var(--logo-move-duration);
   animation-delay: var(--logo-move-delay);
   animation-timing-function: cubic-bezier(0.45, 0, 0.25, 1);
   animation-iteration-count: infinite;
 }
-.rakazo-logo-avatar[data-motion="true"]
+.autobots-logo-avatar[data-motion="true"]
   .logo-avatar-layer:where([data-activity="working"])
   .logo-avatar-body {
   animation-name: logo-avatar-breathe;
@@ -81,44 +81,44 @@
   transform: scaleY(0.9);
 }
 
-.rakazo-logo-avatar[data-motion="true"]
+.autobots-logo-avatar[data-motion="true"]
   .logo-avatar-layer:where([data-activity="reading"])
   .logo-avatar-scan {
   animation-name: logo-avatar-read;
 }
-.rakazo-logo-avatar[data-motion="true"]
+.autobots-logo-avatar[data-motion="true"]
   .logo-avatar-layer:where([data-activity="writing"])
   .logo-avatar-scan {
   animation-name: logo-avatar-write;
 }
-.rakazo-logo-avatar[data-motion="true"]
+.autobots-logo-avatar[data-motion="true"]
   .logo-avatar-layer:where([data-activity="writing"])
   .logo-avatar-body {
   animation-name: logo-avatar-write-body;
 }
-.rakazo-logo-avatar[data-motion="true"]
+.autobots-logo-avatar[data-motion="true"]
   .logo-avatar-layer:where([data-activity="thinking"])
   .logo-avatar-scan {
   animation-name: logo-avatar-think;
 }
-.rakazo-logo-avatar[data-motion="true"]
+.autobots-logo-avatar[data-motion="true"]
   .logo-avatar-layer:where([data-activity="computer"])
   .logo-avatar-scan {
   animation-name: logo-avatar-computer;
 }
 /* Idle avatars hold still: SVG motion repaints on the main thread. */
-.rakazo-logo-avatar .logo-avatar-layer:where([data-activity="idle"]) .logo-avatar-eye,
-.rakazo-logo-avatar .logo-avatar-layer:where([data-activity="error"]) .logo-avatar-eye,
-.rakazo-logo-avatar .logo-avatar-layer:where([data-activity="waiting"]) .logo-avatar-eye {
+.autobots-logo-avatar .logo-avatar-layer:where([data-activity="idle"]) .logo-avatar-eye,
+.autobots-logo-avatar .logo-avatar-layer:where([data-activity="error"]) .logo-avatar-eye,
+.autobots-logo-avatar .logo-avatar-layer:where([data-activity="waiting"]) .logo-avatar-eye {
   animation: none;
 }
 
 /* Pausing preserves phase; no timers, animation frames or React updates drive motion. */
-.rakazo-logo-avatar[data-paused="true"][data-motion] .logo-avatar-body,
-.rakazo-logo-avatar[data-paused="true"][data-motion] .logo-avatar-scan,
-.rakazo-logo-avatar[data-paused="true"][data-motion] .logo-avatar-eye,
-.rakazo-logo-avatar[data-paused="true"][data-motion] .logo-avatar-eye-lid,
-.rakazo-logo-avatar[data-paused="true"][data-motion] .logo-avatar-action {
+.autobots-logo-avatar[data-paused="true"][data-motion] .logo-avatar-body,
+.autobots-logo-avatar[data-paused="true"][data-motion] .logo-avatar-scan,
+.autobots-logo-avatar[data-paused="true"][data-motion] .logo-avatar-eye,
+.autobots-logo-avatar[data-paused="true"][data-motion] .logo-avatar-eye-lid,
+.autobots-logo-avatar[data-paused="true"][data-motion] .logo-avatar-action {
   animation-play-state: paused;
 }
 
@@ -291,7 +291,7 @@
     transform: translateY(1.4px);
   }
 }
-/* Soft thinking gaze is an original Rakazo pose study, not a runtime reasoning signal. */
+/* Soft thinking gaze is an original Autobots pose study, not a runtime reasoning signal. */
 @keyframes logo-avatar-think {
   0%,
   8%,
@@ -369,33 +369,33 @@
 .logo-avatar-selection {
   opacity: 0;
 }
-.rakazo-logo-avatar[data-compact="true"] .logo-avatar-task-detail {
+.autobots-logo-avatar[data-compact="true"] .logo-avatar-task-detail {
   display: none;
 }
-.rakazo-logo-avatar[data-small="true"] .logo-avatar-task {
+.autobots-logo-avatar[data-small="true"] .logo-avatar-task {
   display: none;
 }
-.rakazo-logo-avatar[data-motion="true"]
+.autobots-logo-avatar[data-motion="true"]
   .logo-avatar-layer:where([data-activity="reading"])
   .logo-avatar-eye-lid {
   animation-name: logo-avatar-read-lids;
 }
-.rakazo-logo-avatar[data-motion="true"] .logo-avatar-page-cursor {
+.autobots-logo-avatar[data-motion="true"] .logo-avatar-page-cursor {
   animation-name: logo-avatar-page-line;
 }
-.rakazo-logo-avatar[data-motion="true"] .logo-avatar-key-left {
+.autobots-logo-avatar[data-motion="true"] .logo-avatar-key-left {
   animation-name: logo-avatar-type-left;
 }
-.rakazo-logo-avatar[data-motion="true"] .logo-avatar-key-right {
+.autobots-logo-avatar[data-motion="true"] .logo-avatar-key-right {
   animation-name: logo-avatar-type-right;
 }
-.rakazo-logo-avatar[data-motion="true"] .logo-avatar-pointer {
+.autobots-logo-avatar[data-motion="true"] .logo-avatar-pointer {
   animation-name: logo-avatar-pointer;
 }
-.rakazo-logo-avatar[data-motion="true"] .logo-avatar-selection {
+.autobots-logo-avatar[data-motion="true"] .logo-avatar-selection {
   animation-name: logo-avatar-select;
 }
-.rakazo-logo-avatar[data-motion="true"]
+.autobots-logo-avatar[data-motion="true"]
   .logo-avatar-layer:where([data-activity="thinking"])
   .logo-avatar-eye-lid {
   animation-name: logo-avatar-think-lids;
@@ -495,15 +495,15 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .rakazo-logo-avatar[data-motion][data-activity] .logo-avatar-body,
-  .rakazo-logo-avatar[data-motion][data-activity] .logo-avatar-eye,
-  .rakazo-logo-avatar[data-motion][data-activity] .logo-avatar-scan,
-  .rakazo-logo-avatar[data-motion][data-activity] .logo-avatar-action,
-  .rakazo-logo-avatar[data-motion][data-activity] .logo-avatar-eye-lid {
+  .autobots-logo-avatar[data-motion][data-activity] .logo-avatar-body,
+  .autobots-logo-avatar[data-motion][data-activity] .logo-avatar-eye,
+  .autobots-logo-avatar[data-motion][data-activity] .logo-avatar-scan,
+  .autobots-logo-avatar[data-motion][data-activity] .logo-avatar-action,
+  .autobots-logo-avatar[data-motion][data-activity] .logo-avatar-eye-lid {
     animation: none;
   }
-  .rakazo-logo-avatar[data-motion][data-activity] .logo-avatar-gaze,
-  .rakazo-logo-avatar[data-motion][data-activity] .logo-avatar-eye-lid {
+  .autobots-logo-avatar[data-motion][data-activity] .logo-avatar-gaze,
+  .autobots-logo-avatar[data-motion][data-activity] .logo-avatar-eye-lid {
     transition: none;
   }
 }
@@ -532,7 +532,7 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .rakazo-logo-avatar[data-motion] .logo-avatar-layer {
+  .autobots-logo-avatar[data-motion] .logo-avatar-layer {
     animation: none;
   }
 }

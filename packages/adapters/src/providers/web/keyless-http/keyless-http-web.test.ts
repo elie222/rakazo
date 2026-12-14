@@ -1,6 +1,6 @@
-import type { AdapterContext, AgentToolExecutionResult } from "@rakazo/adapter-kit";
-import { expectLinearTime } from "@rakazo/contracts/test-timing";
-import { deferred } from "@rakazo/core/test-async";
+import type { AdapterContext, AgentToolExecutionResult } from "@autobots/adapter-kit";
+import { expectLinearTime } from "@autobots/contracts/test-timing";
+import { deferred } from "@autobots/core/test-async";
 import sharp from "sharp";
 import { describe, expect, it } from "vitest";
 import { IMAGE_MODEL_CANNOT_SEE } from "../../../media/tool-result-image.prompt.js";

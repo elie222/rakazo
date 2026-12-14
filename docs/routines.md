@@ -43,7 +43,7 @@ bot to watch, say, what is due before `{{today+2d}}`. Turn on **Post "No changes
 watch can't be combined with a schedule.
 
 For a connected MCP app that offers events, tell the bot which app and change to watch. The bot can
-look up which events and filters the app offers, then create or update the watch in chat. Rakazo
+look up which events and filters the app offers, then create or update the watch in chat. Autobots
 checks for new events at the selected interval.
 
 ### Webhook

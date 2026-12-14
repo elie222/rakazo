@@ -3,8 +3,8 @@ import type {
   ConnectorCatalogItem,
   ManagedConnectorProvider,
   ToolSearchHit,
-} from "@rakazo/adapter-kit";
-import { bestEffort } from "@rakazo/logging";
+} from "@autobots/adapter-kit";
+import { bestEffort } from "@autobots/logging";
 import type { ToolSearchSource } from "./tool-search.js";
 
 /** Shorter words ("use", "the", "app") would match the start of too many app names. */

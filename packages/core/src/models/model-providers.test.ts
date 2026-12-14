@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
   botsWithOwnModel,
-  canUseCompatibleModelAsDefault,
   chatModelChoices,
   clampCatalogThinkingLevel,
   compatibleModelRows,
@@ -465,12 +464,6 @@ describe("openai-compatible model rows", () => {
     expect(toggleEnabledModelId(["a"], "b", true)).toEqual(["a", "b"]);
     expect(toggleEnabledModelId(["a", "b"], "b", true)).toEqual(["a", "b"]);
     expect(toggleEnabledModelId(["a", "b"], "a", false)).toEqual(["b"]);
-  });
-
-  it("allows a default only from a saved list, and any default when the list is unread", () => {
-    expect(canUseCompatibleModelAsDefault(["a", "b"], "b")).toBe(true);
-    expect(canUseCompatibleModelAsDefault(["a"], "b")).toBe(false);
-    expect(canUseCompatibleModelAsDefault(undefined, "b")).toBe(true);
   });
 });
 

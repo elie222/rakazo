@@ -1,6 +1,5 @@
-import { useLingui } from "@lingui/react/macro";
-import type { McpEventArgumentField } from "@rakazo/contracts";
-import { mcpEventLabel, readMcpEventArguments } from "@rakazo/core/routine-presets";
+import type { McpEventArgumentField } from "@autobots/contracts";
+import { mcpEventLabel, readMcpEventArguments } from "@autobots/core/routine-presets";
 import {
   Disclosure,
   Field,
@@ -10,7 +9,8 @@ import {
   Input,
   OptionSelect,
   Textarea,
-} from "@rakazo/ui-web";
+} from "@autobots/ui-web";
+import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import { useId } from "react";
 import { useSpaceQueries } from "../../../lib/query/query";
@@ -45,7 +45,7 @@ export function useMcpEventCatalog(botId: string, watch: RoutineWatchDraft) {
     : events.isPending
       ? t`Loading MCP events…`
       : events.data?.length === 0
-        ? t`This server has no events Rakazo can watch`
+        ? t`This server has no events Autobots can watch`
         : watch.mcpEventName && !event
           ? t`The saved MCP event is unavailable`
           : null;

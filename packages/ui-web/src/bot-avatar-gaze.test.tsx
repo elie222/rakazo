@@ -66,14 +66,14 @@ const everySet = (
   <>
     <BotAvatar color="#14B8A6" identity="bot-a" />
     <BotAvatar color="#8B5CF6::shape_2" identity="bot-b" />
-    <BotAvatar color="#F97316" identity="bot-c" avatarSet="rakazo" activity="idle" />
+    <BotAvatar color="#F97316" identity="bot-c" avatarSet="autobots" activity="idle" />
   </>
 );
 
 const eachSet = [
   <BotAvatar key="a" color="#14B8A6" identity="bot-a" />,
   <BotAvatar key="b" color="#8B5CF6::shape_2" identity="bot-b" />,
-  <BotAvatar key="c" color="#F97316" identity="bot-c" avatarSet="rakazo" activity="idle" />,
+  <BotAvatar key="c" color="#F97316" identity="bot-c" avatarSet="autobots" activity="idle" />,
 ];
 
 it.each(eachSet.map((node, index) => [index, node] as const))(
@@ -138,7 +138,7 @@ it("keeps an avatar too small to read as a face still", () => {
   const avatars = render(
     <>
       <BotAvatar color="#14B8A6" identity="bot-a" size={18} />
-      <BotAvatar color="#F97316" identity="bot-c" avatarSet="rakazo" activity="idle" size={18} />
+      <BotAvatar color="#F97316" identity="bot-c" avatarSet="autobots" activity="idle" size={18} />
     </>,
   );
   movePointer(120, 18);
@@ -193,7 +193,7 @@ it("poses a new logo layer under a resting pointer, and only the newest layer", 
   const logo = (activity: "reading" | "idle") => (
     <>
       <BotAvatar color="#14B8A6" identity="bot-a" />
-      <BotAvatar color="#F97316" identity="bot-c" avatarSet="rakazo" activity={activity} />
+      <BotAvatar color="#F97316" identity="bot-c" avatarSet="autobots" activity={activity} />
     </>
   );
   const [, svg] = render(logo("reading"));

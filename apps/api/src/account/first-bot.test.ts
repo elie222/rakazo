@@ -1,5 +1,5 @@
-import type { Actor, Bot } from "@rakazo/contracts";
-import { FIRST_BOT_SPAWN_KEY } from "@rakazo/contracts";
+import type { Actor, Bot } from "@autobots/contracts";
+import { FIRST_BOT_SPAWN_KEY } from "@autobots/contracts";
 import { describe, expect, it, vi } from "vitest";
 import type { FirstBotDeps } from "./first-bot.js";
 import { ensureFirstBot } from "./first-bot.js";
@@ -7,7 +7,7 @@ import { ensureFirstBot } from "./first-bot.js";
 const actor: Actor = {
   userId: "user-1",
   spaceId: "space-1",
-  email: "user@rakazo.test",
+  email: "user@autobots.test",
   isDeploymentOwner: false,
 };
 

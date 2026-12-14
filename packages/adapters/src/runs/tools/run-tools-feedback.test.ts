@@ -1,5 +1,5 @@
-import type { MessageBlock } from "@rakazo/contracts";
-import { sanitizeUtf16ForJson, toolRequiresApproval, toolResultTaintsRun } from "@rakazo/core";
+import type { MessageBlock } from "@autobots/contracts";
+import { sanitizeUtf16ForJson, toolRequiresApproval, toolResultTaintsRun } from "@autobots/core";
 import { describe, expect, it, vi } from "vitest";
 import { selectBuiltinToolsForRun } from "./run-tool-selection.js";
 import { FEEDBACK_REPORTS_PER_HOUR, feedbackTools } from "./run-tools-feedback.js";

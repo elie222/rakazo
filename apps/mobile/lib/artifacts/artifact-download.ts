@@ -1,4 +1,4 @@
-import { bestEffort } from "@rakazo/logging/best-effort";
+import { bestEffort } from "@autobots/logging/best-effort";
 import { requireOptionalNativeModule } from "expo";
 import { File } from "expo-file-system";
 import { Platform } from "react-native";

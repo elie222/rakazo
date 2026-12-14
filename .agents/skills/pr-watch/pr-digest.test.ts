@@ -220,13 +220,13 @@ describe("pr-digest", () => {
           id: 53,
           user: "github-actions[bot]",
           kind: "Bot",
-          body: "<!-- rakazo-playwright-screenshots -->\n<!-- screenshot-commit:abc -->\n### Playwright screenshots\n",
+          body: "<!-- autobots-playwright-screenshots -->\n<!-- screenshot-commit:abc -->\n### Playwright screenshots\n",
         }),
         comment({
           id: 42,
           user: "github-actions[bot]",
           kind: "Bot",
-          body: "<!-- rakazo-playwright-screenshots -->\n### Playwright screenshots\n",
+          body: "<!-- autobots-playwright-screenshots -->\n### Playwright screenshots\n",
         }),
         comment({
           id: 43,
@@ -276,7 +276,7 @@ describe("pr-digest", () => {
           id: 50,
           user: "github-actions[bot]",
           kind: "Bot",
-          body: "<!-- rakazo-preview -->\n**Preview:** https://example.fly.dev",
+          body: "<!-- autobots-preview -->\n**Preview:** https://example.fly.dev",
         }),
       ],
     });

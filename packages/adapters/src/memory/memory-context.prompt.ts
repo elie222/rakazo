@@ -1,7 +1,7 @@
-import type { MemoryPromptBudget, MemoryPromptDocumentUse } from "@rakazo/contracts";
-import { MEMORY_INDEX_PATH } from "@rakazo/contracts";
-import { byteLength, escapePromptData, truncateUtf8 } from "@rakazo/core";
-import { botMemoryMaxBytes } from "@rakazo/core/node/bot-memory-limit";
+import type { MemoryPromptBudget, MemoryPromptDocumentUse } from "@autobots/contracts";
+import { MEMORY_INDEX_PATH } from "@autobots/contracts";
+import { byteLength, escapePromptData, truncateUtf8 } from "@autobots/core";
+import { botMemoryMaxBytes } from "@autobots/core/node/bot-memory-limit";
 
 /**
  * How much durable memory a prompt carries before the rest is left out: 32 KB, or four times what

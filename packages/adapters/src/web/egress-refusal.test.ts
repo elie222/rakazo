@@ -1,4 +1,4 @@
-import { createLogger, createTestSink, installLogger } from "@rakazo/logging";
+import { createLogger, createTestSink, installLogger } from "@autobots/logging";
 import { beforeEach, describe, expect, it } from "vitest";
 import { assertSafeRemoteUrl, createSafeLookup } from "../mcp/remote-mcp.js";
 import { egressRefused, isEgressRefused } from "../network/network-address.js";
@@ -8,7 +8,7 @@ let sink: ReturnType<typeof createTestSink>;
 
 beforeEach(() => {
   sink = createTestSink();
-  installLogger(createLogger({ service: "rakazo-worker", sinks: [sink] }));
+  installLogger(createLogger({ service: "autobots-worker", sinks: [sink] }));
 });
 
 const refusals = () =>

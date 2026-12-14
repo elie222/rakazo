@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="autobots_channel_live">Status bot langsung</string>
+  <string name="autobots_channel_messages">Pesan bot</string>
+  <string name="autobots_channel_scheduled">Tugas terjadwal</string>
+  <string name="autobots_channel_attention">Perlu perhatian</string>
+
+  <string name="autobots_live_one">%1$s sedang bekerja</string>
+  <string name="autobots_live_many">%1$s dan %2$d lainnya sedang bekerja</string>
+  <string name="autobots_live_working">Sedang bekerja</string>
+
+  <string name="autobots_scheduled_title">%1$s · Tugas terjadwal</string>
+  <string name="autobots_replied_group">%1$s membalas di %2$s</string>
+  <string name="autobots_replied">%1$s membalas</string>
+
+  <string name="autobots_attention_failed">%1$s mengalami masalah</string>
+  <string name="autobots_attention_takeover">%1$s membutuhkan Anda di layar</string>
+  <string name="autobots_attention_input">%1$s membutuhkan balasan Anda</string>
+</resources>

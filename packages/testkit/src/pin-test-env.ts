@@ -8,7 +8,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 // Stand-ins for native modules (aliased in vitest.config.ts) start each test from their defaults.
-const stubResets = Symbol.for("rakazo.test-stub-resets");
+const stubResets = Symbol.for("autobots.test-stub-resets");
 beforeEach(() => {
   const resets = (globalThis as { [stubResets]?: Set<() => void> })[stubResets];
   for (const reset of resets ?? []) reset();
@@ -44,7 +44,7 @@ if (dom) {
  * Pi, Docker, Graphile, or live Composio. Opt-in canaries set VERIFY_PROVIDERS.
  */
 if (!process.env.VERIFY_PROVIDERS) {
-  process.env.RAKAZO_LIVE_MODEL_CATALOG = "off";
+  process.env.AUTOBOTS_LIVE_MODEL_CATALOG = "off";
   process.env.AGENT_RUNTIME = "scripted";
   process.env.SANDBOX_PROVIDER = "fake";
   process.env.CLOUD_AGENT_PROVIDER = "emulator";
@@ -88,7 +88,7 @@ process.env.ANALYTICS_PROVIDER = "none";
 // without runAsTenant/runAsSystem returns nothing there, as in production, so
 // fail the suite on it instead. Loaded only then: other tests need no database.
 if (process.env.VERIFY_DATABASE) {
-  const { createPool, drainUnscopedDatabaseAccess } = await import("@rakazo/db");
+  const { createPool, drainUnscopedDatabaseAccess } = await import("@autobots/db");
   // Each app reconciles all durable work in its database, including a fixture's unfinished
   // runs, so parallel files each get a copy of the pristine migrated database.
   if (process.env.COPY_TEST_DATABASE) {

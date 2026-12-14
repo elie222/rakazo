@@ -1,5 +1,5 @@
+import type { ModelCatalogEntry, ModelCredential } from "@autobots/contracts";
 import { i18n } from "@lingui/core";
-import type { ModelCatalogEntry, ModelCredential } from "@rakazo/contracts";
 import { describe, expect, it, vi } from "vitest";
 import type { MobileMe } from "../api/mobile-types";
 import { composerModelChip } from "./composer-model";

@@ -1,8 +1,7 @@
 // @vitest-environment jsdom
 
-import { COMPUTER_ALLOWANCE_USED_ERROR } from "@rakazo/contracts";
-import { SCREEN_RECONNECT_STABLE_MS } from "@rakazo/core";
-import { deferred } from "@rakazo/core/test-async";
+import { SCREEN_RECONNECT_STABLE_MS } from "@autobots/core";
+import { deferred } from "@autobots/core/test-async";
 import type { ComponentProps } from "react";
 import { act } from "react";
 import type { Root } from "react-dom/client";
@@ -10,7 +9,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { SCREEN_FRAME_LOAD_TIMEOUT_MS, screenFrames } from "../../../lib/computers/computer-screen";
 
-vi.mock("@rakazo/ui-web", () => ({
+vi.mock("@autobots/ui-web", () => ({
   Button: (props: ComponentProps<"button">) => <button type="button" {...props} />,
   Spinner: () => null,
 }));
@@ -71,11 +70,11 @@ async function read() {
   });
 }
 
-async function report(rakazoScreen: string) {
+async function report(autobotsScreen: string) {
   const frame = container.querySelector("iframe");
   await act(async () => {
     window.dispatchEvent(
-      new MessageEvent("message", { data: { rakazoScreen }, source: frame?.contentWindow }),
+      new MessageEvent("message", { data: { autobotsScreen }, source: frame?.contentWindow }),
     );
   });
 }
@@ -549,10 +548,10 @@ it("keeps a newer read's answer when the hung reconnect read runs out of time", 
 const proxied = (policy: "view" | "control", token: string) =>
   `/novnc/session/${policy}/9999999999999.${token}/embed.html`;
 
-async function reportFrom(frame: HTMLIFrameElement, rakazoScreen: string) {
+async function reportFrom(frame: HTMLIFrameElement, autobotsScreen: string) {
   await act(async () => {
     window.dispatchEvent(
-      new MessageEvent("message", { data: { rakazoScreen }, source: frame.contentWindow }),
+      new MessageEvent("message", { data: { autobotsScreen }, source: frame.contentWindow }),
     );
   });
 }
@@ -643,7 +642,6 @@ it("still reads the screen when the refresh after this tab's release fails", asy
         throw new Error("offline");
       }),
       refreshGroupThread: vi.fn(),
-      onUpgrade: vi.fn(),
       onSendError: vi.fn(),
     });
     return null;
@@ -691,7 +689,6 @@ it("reads the new screen beside the thread refresh after this tab releases contr
       sandboxProvider: undefined,
       refreshThread,
       refreshGroupThread: vi.fn(),
-      onUpgrade: vi.fn(),
       onSendError: vi.fn(),
     });
     return null;
@@ -762,7 +759,6 @@ it("closes the computer view on Escape, but not on the Escape that ends an IME c
       sandboxProvider: undefined,
       refreshThread: vi.fn(),
       refreshGroupThread: vi.fn(),
-      onUpgrade: vi.fn(),
       onSendError: vi.fn(),
     });
     // Stands in for the view's "Teach a task" goal box, whose popover lets a composing Escape bubble.
@@ -824,7 +820,6 @@ it("reads a running computer's screen for the bot panel without keeping it awake
       sandboxProvider: undefined,
       refreshThread: vi.fn(),
       refreshGroupThread: vi.fn(),
-      onUpgrade: vi.fn(),
       onSendError: vi.fn(),
     });
     return null;
@@ -893,7 +888,6 @@ async function renderTakingControl(
         return {} as never;
       }),
       refreshGroupThread: vi.fn(),
-      onUpgrade: vi.fn(),
       onSendError: vi.fn(),
     });
     return null;
@@ -1062,43 +1056,6 @@ it("reads the screen for the live event of a takeover that failed", async () => 
   expect(state.computerError).toBeTruthy();
 });
 
-it("offers Upgrade instead of a retry once the computer hours are spent", async () => {
-  const onUpgrade = vi.fn();
-  function Controls() {
-    state = useComputerState({
-      rpc: {} as never,
-      panel: null,
-      activeId: undefined,
-      activeBotId: { current: undefined },
-    });
-    const controls = useComputerControls({
-      rpc: {} as never,
-      state,
-      panel: null,
-      active: undefined,
-      bots: [],
-      botsRef: { current: [] },
-      activeBotId: { current: undefined },
-      activeGroupId: { current: undefined },
-      runStatus: undefined,
-      sandboxProvider: undefined,
-      refreshThread: vi.fn(),
-      refreshGroupThread: vi.fn(),
-      onUpgrade,
-      onSendError: vi.fn(),
-    });
-    return <>{controls.computerScreenError}</>;
-  }
-  await act(async () => root.render(<Controls />));
-  await act(async () => state.setComputerError(COMPUTER_ALLOWANCE_USED_ERROR));
-  const buttons = [...container.querySelectorAll("button")].map((button) => button.textContent);
-  expect(buttons).toEqual(["Upgrade"]);
-  await act(async () => container.querySelector("button")!.click());
-  expect(onUpgrade).toHaveBeenCalledOnce();
-  await act(async () => state.commitComputer({ state: "running", kind: "browser" } as never));
-  expect(container.textContent).not.toContain("Upgrade");
-});
-
 it("names the bot using the computer when a boot is refused as busy", async () => {
   const bot = { id: "bot-1", name: "Atlas" } as never;
   const rpc = {
@@ -1132,7 +1089,6 @@ it("names the bot using the computer when a boot is refused as busy", async () =
         return {} as never;
       }),
       refreshGroupThread: vi.fn(),
-      onUpgrade: vi.fn(),
       onSendError: vi.fn(),
     });
     return <>{controls.computerScreenError}</>;
@@ -1167,7 +1123,6 @@ it("offers Recover for a computer that failed to boot", async () => {
       sandboxProvider: undefined,
       refreshThread: vi.fn(),
       refreshGroupThread: vi.fn(),
-      onUpgrade: vi.fn(),
       onSendError: vi.fn(),
     });
     return <>{controls.computerScreenError}</>;

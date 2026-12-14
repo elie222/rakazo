@@ -1,5 +1,5 @@
-import type { ProductAnalytics } from "@rakazo/adapter-kit";
-import { matchFeaturedConnectorId } from "@rakazo/core";
+import type { ProductAnalytics } from "@autobots/adapter-kit";
+import { matchFeaturedConnectorId } from "@autobots/core";
 
 /**
  * Reports a connection turning connected. Keyed to the row and its creation, so a poll that

@@ -1,4 +1,4 @@
-import { deferred } from "@rakazo/core/test-async";
+import { deferred } from "@autobots/core/test-async";
 import { Hono } from "hono";
 import { describe, expect, it, vi } from "vitest";
 import type { InboundAttachmentStore } from "./inbound-attachments.js";

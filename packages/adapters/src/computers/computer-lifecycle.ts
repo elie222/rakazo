@@ -6,18 +6,17 @@ import type {
   JobPublisher,
   RealtimeFanout,
   SandboxProvider,
-} from "@rakazo/adapter-kit";
+} from "@autobots/adapter-kit";
 import {
   computerControlExpireJobKey,
   machineCleanupJobKey,
-  SandboxAllowanceUsedError,
   SandboxRateLimitError,
   SandboxSizeUnavailableError,
   SandboxUnavailableError,
   SandboxUnresponsiveError,
-} from "@rakazo/adapter-kit";
-import type { ComputerSize, ComputerState, ComputerUpdate } from "@rakazo/contracts";
-import { COMPUTER_BUSY_ERROR, COMPUTER_RECOVERY_REQUIRED_ERROR } from "@rakazo/contracts";
+} from "@autobots/adapter-kit";
+import type { ComputerSize, ComputerState, ComputerUpdate } from "@autobots/contracts";
+import { COMPUTER_BUSY_ERROR, COMPUTER_RECOVERY_REQUIRED_ERROR } from "@autobots/contracts";
 import {
   ACTIVE_RUN_STATUSES,
   abortableDelay,
@@ -30,21 +29,21 @@ import {
   RELEASED_CONTROL,
   stoppedComputer,
   WakeLatch,
-} from "@rakazo/core";
-import { parseScreenLeaseId, screenLeaseId } from "@rakazo/core/node/screen-lease";
-import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
+} from "@autobots/core";
+import { parseScreenLeaseId, screenLeaseId } from "@autobots/core/node/screen-lease";
+import type { Prisma, PrismaClient, ThreadEvents } from "@autobots/db";
 import {
   computerLeaseTopic,
   expireComputerExecutionLeases,
   isUniqueViolation,
   parseComputerMode,
-  planComputerSize,
   recordComputerRunEnd,
   recordComputerRunStart,
   spaceTakesWork,
+  startComputerSize,
   withTransactionRetry,
-} from "@rakazo/db";
-import { bestEffort, getLogger } from "@rakazo/logging";
+} from "@autobots/db";
+import { bestEffort, getLogger } from "@autobots/logging";
 import { resolveAgentHomePath } from "../storage/home.js";
 import { ObjectAgentHomeStore } from "../storage/home-object-store.js";
 import { announceComputerStatus } from "./computer-status-events.js";
@@ -54,7 +53,6 @@ import {
   removeDeletedBotWorkspaces,
   restoreComputerWorkspace,
 } from "./computer-workspace.js";
-import { sandboxAllowanceUsedUp } from "./sandbox/sandbox-allowance.js";
 import {
   isSandboxDamagedError,
   isSandboxGoneError,
@@ -288,7 +286,7 @@ export async function provisionComputer(
     }
   }
   const homePath = resolveAgentHomePath(deps.home, existing.homeKey, deps.dataDir ?? "./data");
-  const size = await planComputerSize(deps.prisma, computerId);
+  const size = await startComputerSize(deps.prisma, computerId);
 
   // Re-provisioning a live computer enters booting and revokes its screen URLs.
   // A provider-confirmed live reference needs setup, not a new lifecycle claim.
@@ -344,18 +342,6 @@ export async function provisionComputer(
       context.signal.throwIfAborted();
     }
   }
-
-  // A computer that bills starts only while its organization has allowance left this period.
-  const startKind = (await deps.sandbox.provisionKind?.(existing.homeKey)) ?? existing.kind;
-  const ownConnection = (await deps.sandbox.ownConnection?.(existing.homeKey)) ?? false;
-  if (
-    await sandboxAllowanceUsedUp(deps, {
-      spaceId: existing.spaceId,
-      kind: startKind,
-      ownConnection,
-    })
-  )
-    throw new SandboxAllowanceUsedError();
 
   // If we first observe abandoned "booting", remember that stamp before waiting. A concurrent
   // reclaim bumps updatedAt while state stays "booting"; fencing the claim on the pre-wait
@@ -584,17 +570,6 @@ export async function provisionComputer(
     };
     let ref = await provision();
     provisioned = ref;
-    // The account may have disconnected its own connection since the allowance check above.
-    if (
-      ownConnection &&
-      ref.ownConnection !== true &&
-      (await sandboxAllowanceUsedUp(deps, {
-        spaceId: existing.spaceId,
-        kind: ref.kind,
-        ownConnection: false,
-      }))
-    )
-      throw new SandboxAllowanceUsedError();
     await markReplacement(ref);
     let replacement: boolean;
     try {

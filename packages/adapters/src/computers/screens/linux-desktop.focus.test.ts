@@ -3,8 +3,8 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync 
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import type { AdapterContext, ComputerAction, ComputerRef } from "@rakazo/adapter-kit";
-import { browserProfilePathForScreen } from "@rakazo/core/node/desktop-runtime";
+import type { AdapterContext, ComputerAction, ComputerRef } from "@autobots/adapter-kit";
+import { browserProfilePathForScreen } from "@autobots/core/node/desktop-runtime";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import { LinuxDesktop } from "./linux-desktop.js";
 
@@ -80,14 +80,14 @@ async function focusCommand(action: ComputerAction) {
   const runs: string[] = [];
   const desktop = new LinuxDesktop({
     environment: async () => ({
-      homeDir: "/home/rakazo",
+      homeDir: "/home/autobots",
       workspaceDir: workspace,
-      browserProfilesDir: "/home/rakazo/.browser-profiles",
+      browserProfilesDir: "/home/autobots/.browser-profiles",
       displayStart: 1,
     }),
     run: async (_computer, command) => {
       runs.push(command);
-      if (runs.length === 1) return { code: 0, stdout: "RAKAZO_DESKTOP=0:token\n" };
+      if (runs.length === 1) return { code: 0, stdout: "AUTOBOTS_DESKTOP=0:token\n" };
       return { code: 0, stdout: "" };
     },
     screenUrl: async () => "http://screen.example",
@@ -204,7 +204,7 @@ describe("provider focus command", () => {
     writeFileSync(path.join(workspace, "shot.png"), "png");
     const command = await focusCommand({ kind: "open", path: "shot.png" });
     expect(command).toContain(
-      `nohup /tmp/rakazo/browser-launch-1 '${pathToFileURL(path.join(workspace, "shot.png")).href}'`,
+      `nohup /tmp/autobots/browser-launch-1 '${pathToFileURL(path.join(workspace, "shot.png")).href}'`,
     );
     const started = Date.now();
     const result = runFocus(command);
@@ -243,9 +243,9 @@ describe("provider focus command", () => {
     "raises the browser window for this screen's profile",
     async () => {
       const env = {
-        homeDir: "/home/rakazo",
+        homeDir: "/home/autobots",
         workspaceDir: workspace,
-        browserProfilesDir: "/home/rakazo/.browser-profiles",
+        browserProfilesDir: "/home/autobots/.browser-profiles",
         displayStart: 1,
       };
       const mine = browserProfilePathForScreen("bot-1", env);
@@ -283,7 +283,7 @@ describe("provider focus command", () => {
       application: "firefox",
       uri: "https://example.test",
     });
-    expect(command).toContain("nohup /tmp/rakazo/browser-launch-1 'https://example.test'");
+    expect(command).toContain("nohup /tmp/autobots/browser-launch-1 'https://example.test'");
     expect(command).toContain(
       "in chromium|chromium-browser|google-chrome|google-chrome-stable|chrome|brave-browser)",
     );

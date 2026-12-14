@@ -1,4 +1,4 @@
-name: rakazo-prod
+name: autobots-prod
 
 # Bounded container logs even on hosts without infra/compose/docker-daemon.json;
 # same driver and limits it installs, so both layers agree.
@@ -15,16 +15,13 @@ x-logging: &logging
 x-app-environment: &app-environment # Runtime
   NODE_ENV: production
   # The app's own login, subject to row-level security (docs/self-host-configuration.md#database-roles).
-  DATABASE_URL: postgres://rakazo_app:${POSTGRES_APP_PASSWORD:?Set POSTGRES_APP_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-rakazo}
+  DATABASE_URL: postgres://autobots_app:${POSTGRES_APP_PASSWORD:?Set POSTGRES_APP_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-autobots}
   REALTIME_DATABASE_URL:
   DB_POOL_MAX:
   DATA_DIR: /data
   ENCRYPTION_KEY:
   ENCRYPTION_MASTER_KEYS:
   MASTER_KEY_PROVIDER:
-  AWS_KMS_KEY_ARN:
-  AWS_KMS_ACCESS_KEY_ID:
-  AWS_KMS_SECRET_ACCESS_KEY:
   # on encrypts new content at rest; off stores it readable (docs/self-host-storage.md#content-encryption).
   CONTENT_ENCRYPTION: ${CONTENT_ENCRYPTION:-on}
   # Optional: keep computer homes and artifacts in S3-compatible or Azure Blob storage (docs/self-host-storage.md#shared-storage-migration).
@@ -48,12 +45,12 @@ x-app-environment: &app-environment # Runtime
   MAX_UPLOAD_SIZE_MB:
   MAX_ATTACHMENTS_PER_MESSAGE:
   WORKSPACE_SAVE_MAX_GB:
-  RAKAZO_UPDATE_RESTART_SUPERVISOR:
+  AUTOBOTS_UPDATE_RESTART_SUPERVISOR:
   TICKET_BOARD_ENABLED:
   AUTH_RATE_LIMIT_ENABLED:
   USER_DEVICES_ENABLED:
-  RAKAZO_MESSAGE_USER_MAX_CHARS:
-  RAKAZO_BOT_MEMORY_MAX_KB:
+  AUTOBOTS_MESSAGE_USER_MAX_CHARS:
+  AUTOBOTS_BOT_MEMORY_MAX_KB:
   TEACH_RECORDING_TTL_MS:
   STUCK_WORK_NOTIFY_AFTER_MS:
   STUCK_WORK_EXPIRE_AFTER_MS:
@@ -69,7 +66,7 @@ x-app-environment: &app-environment # Runtime
   EMAIL_FROM:
   EMAIL_REPLY_TO:
   EMAIL_COPY_DIR: ${EMAIL_COPY_DIR:-/app/email-copy}
-  RAKAZO_SECRETS_ALLOW_PRIVATE_HTTP:
+  AUTOBOTS_SECRETS_ALLOW_PRIVATE_HTTP:
   EXPO_ACCESS_TOKEN:
   APNS_VOIP_KEY_ID:
   APNS_VOIP_TEAM_ID:
@@ -119,7 +116,7 @@ x-app-environment: &app-environment # Runtime
   PI_DEFAULT_MODEL:
   PI_DEFAULT_CREDENTIALS:
   PI_SESSION_RECORDING:
-  RAKAZO_LIVE_MODEL_CATALOG:
+  AUTOBOTS_LIVE_MODEL_CATALOG:
   OPENROUTER_API_KEY:
   ANTHROPIC_API_KEY:
   TYPESAFE_API_KEY:
@@ -127,27 +124,26 @@ x-app-environment: &app-environment # Runtime
   MODEL_STREAM_MAX_RETRIES:
   MODEL_STREAM_TIMEOUT_MS:
   MODEL_CONNECT_TIMEOUT_MS:
-  MODEL_CREDIT_OFFERINGS:
   MODEL_STREAM_IDLE_TIMEOUT_MS:
-  RAKAZO_LOCAL_MODELS:
-  RAKAZO_LOCAL_MODELS_URL:
-  RAKAZO_LOCAL_MODELS_API_KEY:
-  RAKAZO_LOOPBACK_HOST:
-  RAKAZO_LOCAL_VISION_MODELS:
-  RAKAZO_LOCAL_REASONING_MODELS:
-  RAKAZO_LOCAL_CONTEXT_WINDOW:
-  RAKAZO_LOCAL_MAX_TOKENS:
-  RAKAZO_LOCAL_TOKENS_PER_MINUTE:
-  RAKAZO_LOCAL_PROMPT_CACHE:
-  RAKAZO_OPENAI_COMPATIBLE_VISION_MODELS:
-  RAKAZO_OPENAI_COMPAT_ALLOW_PUBLIC:
-  RAKAZO_OPENAI_COMPAT_PRIVATE_HOSTS:
-  RAKAZO_MODEL_PROVIDER_ALLOWLIST:
-  RAKAZO_AUTO_REVIEW_PROVIDER:
-  RAKAZO_AUTO_REVIEW_MODEL:
-  RAKAZO_AUTO_REVIEW_MIN_CONFIDENCE:
-  RAKAZO_AUTO_REVIEW_TIMEOUT_MS:
-  RAKAZO_CREDENTIAL_PROVIDER_ORIGINS:
+  AUTOBOTS_LOCAL_MODELS:
+  AUTOBOTS_LOCAL_MODELS_URL:
+  AUTOBOTS_LOCAL_MODELS_API_KEY:
+  AUTOBOTS_LOOPBACK_HOST:
+  AUTOBOTS_LOCAL_VISION_MODELS:
+  AUTOBOTS_LOCAL_REASONING_MODELS:
+  AUTOBOTS_LOCAL_CONTEXT_WINDOW:
+  AUTOBOTS_LOCAL_MAX_TOKENS:
+  AUTOBOTS_LOCAL_TOKENS_PER_MINUTE:
+  AUTOBOTS_LOCAL_PROMPT_CACHE:
+  AUTOBOTS_OPENAI_COMPATIBLE_VISION_MODELS:
+  AUTOBOTS_OPENAI_COMPAT_ALLOW_PUBLIC:
+  AUTOBOTS_OPENAI_COMPAT_PRIVATE_HOSTS:
+  AUTOBOTS_MODEL_PROVIDER_ALLOWLIST:
+  AUTOBOTS_AUTO_REVIEW_PROVIDER:
+  AUTOBOTS_AUTO_REVIEW_MODEL:
+  AUTOBOTS_AUTO_REVIEW_MIN_CONFIDENCE:
+  AUTOBOTS_AUTO_REVIEW_TIMEOUT_MS:
+  AUTOBOTS_CREDENTIAL_PROVIDER_ORIGINS:
   RELEASE_WATCH_EVAL_MODEL:
   FISH_TTS_MODEL:
   FISH_ASR_MODEL:
@@ -165,18 +161,6 @@ x-app-environment: &app-environment # Runtime
   TAILSCALE_INGRESS_TAILNET:
   TAILSCALE_INGRESS_SERVE_CONFIG:
   TAILSCALE_INGRESS_SOCKET:
-  MEETING_PROVIDER:
-  MEETING_API_KEY:
-  MEETING_REGION:
-  MEETING_SPACE_IDS:
-  MEETING_WEBHOOK_SECRET:
-  MEETING_WEBHOOK_SIGNATURE:
-  MEETING_SIGNING_KEY:
-  MEETING_PUBLIC_ORIGIN:
-  MEETING_LIVE_VOICE:
-  MEETING_CALENDAR_CLIENT_ID:
-  MEETING_CALENDAR_CLIENT_SECRET:
-  MEETING_CALENDAR_WEBHOOK_SECRET:
   PAID_SERVICES_PROVIDER:
   PAID_SERVICES_API_KEY:
   PAID_SERVICES_BASE_URL:
@@ -273,7 +257,7 @@ x-app-environment: &app-environment # Runtime
   RAILWAY_ENVIRONMENT_ID:
   RAILWAY_SANDBOX_REGION:
   RAILWAY_MAX_WORKSPACE_FILE_BYTES:
-  RAKAZO_COMPUTER_PROXY:
+  AUTOBOTS_COMPUTER_PROXY:
   WUYING_ACCESS_KEY_ID:
   WUYING_ACCESS_KEY_SECRET:
   WUYING_DESKTOP_ID:
@@ -302,7 +286,6 @@ x-app-environment: &app-environment # Runtime
   CLOUD_AGENT_PROVIDER: ${CLOUD_AGENT_PROVIDER:-none}
   CLOUD_AGENT_SPACE_ID: ${CLOUD_AGENT_SPACE_ID:-}
   PAYMENT_WALLET_PROVIDER: ${PAYMENT_WALLET_PROVIDER:-none}
-  PAYMENT_WALLET_CLIENT_ID: ${PAYMENT_WALLET_CLIENT_ID:-}
   CURSOR_API_KEY: ${CURSOR_API_KEY:-}
   # Tools and integrations
   WEB_PROVIDER:
@@ -368,7 +351,7 @@ x-app-environment: &app-environment # Runtime
   https_proxy: ${https_proxy:-${HTTPS_PROXY:-}}
   no_proxy: ${no_proxy:-${NO_PROXY:-}}
   # Hosts the proxy must be asked for by name instead of the checked address.
-  RAKAZO_PROXY_CONNECT_BY_HOSTNAME_HOSTS:
+  AUTOBOTS_PROXY_CONNECT_BY_HOSTNAME_HOSTS:
 
 services:
   postgres:
@@ -412,9 +395,9 @@ services:
     # No swap: at the cap the kernel would swap shared_buffers out and stall queries holding locks.
     memswap_limit: ${POSTGRES_MEMORY_LIMIT:-2560m}
     environment:
-      POSTGRES_USER: ${POSTGRES_USER:-rakazo}
+      POSTGRES_USER: ${POSTGRES_USER:-autobots}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
-      POSTGRES_DB: ${POSTGRES_DB:-rakazo}
+      POSTGRES_DB: ${POSTGRES_DB:-autobots}
     volumes:
       # Postgres 18 keeps each major version's cluster in /var/lib/postgresql/<major>/docker.
       - postgres:/var/lib/postgresql
@@ -425,7 +408,7 @@ services:
     networks:
       - data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-rakazo} -d ${POSTGRES_DB:-rakazo}"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-autobots} -d ${POSTGRES_DB:-autobots}"]
       interval: 5s
       timeout: 5s
       retries: 20
@@ -437,7 +420,7 @@ services:
     profiles: [pitr]
     # Tagged with a hash of Dockerfile.pitr, pitr-agent.sh, and apt-security.sh, so a deploy
     # builds it once per change instead of on every run (compose-service.test.ts checks the hash).
-    image: rakazo-pitr:01b2ca5aac855fdd
+    image: autobots-pitr:8258bcea7655101b
     build:
       context: .
       dockerfile: Dockerfile.pitr
@@ -460,7 +443,7 @@ services:
       # Stops pg_receivewal and uploads with the container, not only the script.
       TINI_KILL_PROCESS_GROUP: "1"
       PGHOST: postgres
-      PGUSER: rakazo_pitr
+      PGUSER: autobots_pitr
       PGDATABASE: postgres
       PGPASSWORD: ${PITR_DATABASE_PASSWORD:-}
       PITR_AGE_RECIPIENTS:
@@ -474,7 +457,7 @@ services:
       PITR_RETAIN_DAYS:
       PITR_MAX_WAL_GB:
     volumes:
-      - pitrspool:/var/lib/rakazo-pitr
+      - pitrspool:/var/lib/autobots-pitr
     tmpfs:
       - /tmp
     networks:
@@ -484,17 +467,17 @@ services:
       postgres:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "rakazo-pitr", "health"]
+      test: ["CMD", "autobots-pitr", "health"]
       interval: 1m
       timeout: 20s
       retries: 3
       start_period: 2m
 
   # Applies migrations as the database owner, creates the runtime login, and exits. Only this
-  # container gets the owner login: the API and worker connect as rakazo_app, which row-level
+  # container gets the owner login: the API and worker connect as autobots_app, which row-level
   # security binds, so code running in either cannot find a login that bypasses it.
   migrate:
-    image: ${RAKAZO_IMAGE:-ghcr.io/elie222/rakazo/app}:${RAKAZO_IMAGE_TAG:-local}
+    image: ${AUTOBOTS_IMAGE:-ghcr.io/sahilsaini432/autobots/app}:${AUTOBOTS_IMAGE_TAG:-local}
     build:
       context: ../..
       dockerfile: infra/compose/Dockerfile
@@ -511,8 +494,8 @@ services:
     pids_limit: 256
     mem_limit: 1536m
     environment:
-      DATABASE_URL: postgres://rakazo_app:${POSTGRES_APP_PASSWORD:?Set POSTGRES_APP_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-rakazo}
-      DATABASE_MIGRATION_URL: postgres://${POSTGRES_USER:-rakazo}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-rakazo}
+      DATABASE_URL: postgres://autobots_app:${POSTGRES_APP_PASSWORD:?Set POSTGRES_APP_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-autobots}
+      DATABASE_MIGRATION_URL: postgres://${POSTGRES_USER:-autobots}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-autobots}
     networks:
       - data
     depends_on:
@@ -525,8 +508,8 @@ services:
     #
     # The default tag is `local`, which no registry serves, so a fresh install builds from the
     # checkout via `up -d --build` instead of failing on a `pull` of an image that does not exist
-    # yet. Once a release is published, pin RAKAZO_IMAGE_TAG to it and the pull path takes over.
-    image: ${RAKAZO_IMAGE:-ghcr.io/elie222/rakazo/app}:${RAKAZO_IMAGE_TAG:-local}
+    # yet. Once a release is published, pin AUTOBOTS_IMAGE_TAG to it and the pull path takes over.
+    image: ${AUTOBOTS_IMAGE:-ghcr.io/sahilsaini432/autobots/app}:${AUTOBOTS_IMAGE_TAG:-local}
     build:
       context: ../..
       dockerfile: infra/compose/Dockerfile
@@ -545,11 +528,11 @@ services:
       - ALL
     # Chat runs execute in the API that receives them, so it gets the worker's headroom.
     pids_limit: 512
-    mem_limit: ${RAKAZO_API_MEMORY_LIMIT:-2g}
+    mem_limit: ${AUTOBOTS_API_MEMORY_LIMIT:-2g}
     # No swap: a garbage collection over a swapped heap freezes every request for minutes.
-    memswap_limit: ${RAKAZO_API_MEMORY_LIMIT:-2g}
+    memswap_limit: ${AUTOBOTS_API_MEMORY_LIMIT:-2g}
     deploy:
-      replicas: ${RAKAZO_API_REPLICAS:-1}
+      replicas: ${AUTOBOTS_API_REPLICAS:-1}
     environment:
       <<: *app-environment
       # Sign-in, sessions, billing and inbound webhooks: API only.
@@ -560,7 +543,7 @@ services:
       BETTER_AUTH_SECRET:
       BETTER_AUTH_URL:
       WEB_ORIGIN:
-      RAKAZO_EXTRA_AUTH_ORIGINS:
+      AUTOBOTS_EXTRA_AUTH_ORIGINS:
       AUTH_PASSWORD_ENABLED: ${AUTH_PASSWORD_ENABLED:-true}
       AUTH_BREACHED_PASSWORD_CHECK_ENABLED: ${AUTH_BREACHED_PASSWORD_CHECK_ENABLED:-false}
       PASSKEY_APPLE_APP_IDS:
@@ -586,27 +569,21 @@ services:
       APPLE_PRIVATE_KEY_FILE: ${APPLE_PRIVATE_KEY_FILE:-}
       SCIM_BEARER_TOKEN: ${SCIM_BEARER_TOKEN:-}
       SIGNUPS_ENABLED:
-      RAKAZO_FIRST_ACCOUNT_SETUP:
+      AUTOBOTS_FIRST_ACCOUNT_SETUP:
       SIGNUP_ALLOWLIST:
       SCREEN_PROXY_SECRET: ${SCREEN_PROXY_SECRET:?Set SCREEN_PROXY_SECRET in .env}
-      RAKAZO_DESKTOP_STACK_TOKEN:
-      RAKAZO_GIT_SHA:
+      AUTOBOTS_DESKTOP_STACK_TOKEN:
+      AUTOBOTS_GIT_SHA:
       SENTRY_BROWSER_DSN: ${SENTRY_BROWSER_DSN:-}
       PRIVACY_POLICY_URL:
       INBOUND_EMAIL_SECRET:
-      STRIPE_SECRET_KEY:
-      STRIPE_WEBHOOK_SECRET:
-      STRIPE_PRICE_ID:
-      DUB_API_KEY:
-      CRISP_WEBSITE_ID:
       INTEGRATIONS_CATALOG_URL:
       TEAM_CHAT_BOT_ID:
-      SLACK_RAKAZO_BOT_ID:
+      SLACK_AUTOBOTS_BOT_ID:
       SPACE_TEARDOWN_TIMEOUT_MS:
-      RAKAZO_MIN_CLIENT_BUILD:
-      RAKAZO_NAV_LINKS:
-      RAKAZO_ADMIN_EMAILS:
-      CREDIT_CODES:
+      AUTOBOTS_MIN_CLIENT_BUILD:
+      AUTOBOTS_NAV_LINKS:
+      AUTOBOTS_ADMIN_EMAILS:
       DEPLOYMENT_VOICE:
       VOICE_SUMMARY_MIN_CHARS:
       MAX_API_KEYS_PER_ACCOUNT:
@@ -639,7 +616,7 @@ services:
       start_interval: 1s
 
   worker:
-    image: ${RAKAZO_IMAGE:-ghcr.io/elie222/rakazo/app}:${RAKAZO_IMAGE_TAG:-local}
+    image: ${AUTOBOTS_IMAGE:-ghcr.io/sahilsaini432/autobots/app}:${AUTOBOTS_IMAGE_TAG:-local}
     build:
       context: ../..
       dockerfile: infra/compose/Dockerfile
@@ -669,10 +646,10 @@ services:
     cap_drop:
       - ALL
     pids_limit: 512
-    mem_limit: ${RAKAZO_WORKER_MEMORY_LIMIT:-2g}
-    memswap_limit: ${RAKAZO_WORKER_MEMORY_LIMIT:-2g}
+    mem_limit: ${AUTOBOTS_WORKER_MEMORY_LIMIT:-2g}
+    memswap_limit: ${AUTOBOTS_WORKER_MEMORY_LIMIT:-2g}
     deploy:
-      replicas: ${RAKAZO_WORKER_REPLICAS:-1}
+      replicas: ${AUTOBOTS_WORKER_REPLICAS:-1}
     environment:
       <<: *app-environment
       WEB_ORIGIN:
@@ -692,7 +669,7 @@ services:
         condition: service_healthy
 
   web:
-    image: ${RAKAZO_IMAGE:-ghcr.io/elie222/rakazo/app}:${RAKAZO_IMAGE_TAG:-local}
+    image: ${AUTOBOTS_IMAGE:-ghcr.io/sahilsaini432/autobots/app}:${AUTOBOTS_IMAGE_TAG:-local}
     build:
       context: ../..
       dockerfile: infra/compose/Dockerfile
@@ -719,13 +696,12 @@ services:
       # Keep that fixed so pids_limit holds on many-core hosts (#2430).
       RAYON_NUM_THREADS: "4"
       API_PROXY_TARGET: http://api:3100
-      RAKAZO_HOST: ${RAKAZO_HOST:-app.example.com}
-      RAKAZO_ALLOWED_HOSTS: ${RAKAZO_ALLOWED_HOSTS:-}
+      AUTOBOTS_HOST: ${AUTOBOTS_HOST:-app.example.com}
+      AUTOBOTS_ALLOWED_HOSTS: ${AUTOBOTS_ALLOWED_HOSTS:-}
       SCREEN_PROXY_SECRET: ${SCREEN_PROXY_SECRET:?Set SCREEN_PROXY_SECRET in .env}
-      RAKAZO_CSP_SCRIPT_SRC: ${RAKAZO_CSP_SCRIPT_SRC:-}
-      RAKAZO_CSP_CONNECT_SRC: ${RAKAZO_CSP_CONNECT_SRC:-}
-      RAKAZO_THEME: ${RAKAZO_THEME:-}
-      CRISP_WEBSITE_ID:
+      AUTOBOTS_CSP_SCRIPT_SRC: ${AUTOBOTS_CSP_SCRIPT_SRC:-}
+      AUTOBOTS_CSP_CONNECT_SRC: ${AUTOBOTS_CSP_CONNECT_SRC:-}
+      AUTOBOTS_THEME: ${AUTOBOTS_THEME:-}
     expose:
       - "5173"
     networks:
@@ -782,7 +758,7 @@ services:
     profiles: [updater]
     # Pinned separately from the application image: the updater does not recreate itself, so moving
     # its own version is an operator action, not something an update can do underneath itself.
-    image: ${RAKAZO_UPDATER_IMAGE:-ghcr.io/elie222/rakazo/updater}:${RAKAZO_UPDATER_IMAGE_TAG:-local}
+    image: ${AUTOBOTS_UPDATER_IMAGE:-ghcr.io/sahilsaini432/autobots/updater}:${AUTOBOTS_UPDATER_IMAGE_TAG:-local}
     build:
       context: ../..
       dockerfile: infra/updater/Dockerfile
@@ -802,23 +778,23 @@ services:
       NODE_ENV: production
       # Keep interpolation optional so deployments that do not enable this profile need no token.
       # resolveUpdaterConfig still refuses to start the sidecar without a dedicated secure value.
-      RAKAZO_UPDATER_TOKEN: ${RAKAZO_UPDATER_TOKEN:-}
-      RAKAZO_AUTO_UPDATE_INTERVAL_HOURS: ${RAKAZO_AUTO_UPDATE_INTERVAL_HOURS:-0}
-      RAKAZO_UPDATER_HOST: "0.0.0.0"
-      RAKAZO_UPDATER_PORT: "7092"
-      RAKAZO_IMAGE: ${RAKAZO_IMAGE:-ghcr.io/elie222/rakazo/app}
-      RAKAZO_COMPUTER_IMAGE: ${RAKAZO_COMPUTER_IMAGE:-ghcr.io/elie222/rakazo/computer}
+      AUTOBOTS_UPDATER_TOKEN: ${AUTOBOTS_UPDATER_TOKEN:-}
+      AUTOBOTS_AUTO_UPDATE_INTERVAL_HOURS: ${AUTOBOTS_AUTO_UPDATE_INTERVAL_HOURS:-0}
+      AUTOBOTS_UPDATER_HOST: "0.0.0.0"
+      AUTOBOTS_UPDATER_PORT: "7092"
+      AUTOBOTS_IMAGE: ${AUTOBOTS_IMAGE:-ghcr.io/sahilsaini432/autobots/app}
+      AUTOBOTS_COMPUTER_IMAGE: ${AUTOBOTS_COMPUTER_IMAGE:-ghcr.io/sahilsaini432/autobots/computer}
       # `-p` is available to Compose interpolation but is not injected into containers unless it is
       # declared here. The sidecar must target the project the operator actually started.
-      COMPOSE_PROJECT_NAME: ${COMPOSE_PROJECT_NAME:-rakazo-prod}
+      COMPOSE_PROJECT_NAME: ${COMPOSE_PROJECT_NAME:-autobots-prod}
       # Must equal the host path it is mounted from, or every relative bind mount in this file would
-      # resolve somewhere else. /srv/rakazo is the supported Linux production layout.
-      RAKAZO_DEPLOY_DIR: ${RAKAZO_DEPLOY_DIR:-/srv/rakazo}
+      # resolve somewhere else. /srv/autobots is the supported Linux production layout.
+      AUTOBOTS_DEPLOY_DIR: ${AUTOBOTS_DEPLOY_DIR:-/srv/autobots}
       # A deployment that layers an overlay has to be reconciled with the same file list and the
       # same services the operator runs by hand, so these are read from the environment rather
       # than pinned to the base stack. Defaults reproduce the previous behaviour exactly.
-      RAKAZO_COMPOSE_FILE: ${RAKAZO_COMPOSE_FILE:-infra/compose/docker-compose.prod.yml}
-      RAKAZO_UPDATE_SERVICES: ${RAKAZO_UPDATE_SERVICES:-}
+      AUTOBOTS_COMPOSE_FILE: ${AUTOBOTS_COMPOSE_FILE:-infra/compose/docker-compose.prod.yml}
+      AUTOBOTS_UPDATE_SERVICES: ${AUTOBOTS_UPDATE_SERVICES:-}
       COMPOSE_PATH_SEPARATOR: ${COMPOSE_PATH_SEPARATOR:-}
       LOG_LEVEL: ${LOG_LEVEL:-info}
       LOG_FORMAT: ${LOG_FORMAT:-}
@@ -831,7 +807,7 @@ services:
       SENTRY_RELEASE: ${SENTRY_RELEASE:-}
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
-      - ${RAKAZO_DEPLOY_DIR:-/srv/rakazo}:${RAKAZO_DEPLOY_DIR:-/srv/rakazo}
+      - ${AUTOBOTS_DEPLOY_DIR:-/srv/autobots}:${AUTOBOTS_DEPLOY_DIR:-/srv/autobots}
     networks:
       - control
     healthcheck:
@@ -858,7 +834,7 @@ services:
     pids_limit: 128
     mem_limit: 256m
     environment:
-      RAKAZO_HOST: ${RAKAZO_HOST:-app.example.com}
+      AUTOBOTS_HOST: ${AUTOBOTS_HOST:-app.example.com}
       # Go listens with multipath TCP by default, which widens the kernel attack surface.
       GODEBUG: multipathtcp=0
     ports:

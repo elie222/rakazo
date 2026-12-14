@@ -1,7 +1,7 @@
+import { databaseOutage } from "@autobots/db";
+import { enrichLogContext } from "@autobots/logging";
 import { getRouter, isProcedure, onError } from "@orpc/server";
 import { RPCHandler } from "@orpc/server/fetch";
-import { databaseOutage } from "@rakazo/db";
-import { enrichLogContext } from "@rakazo/logging";
 import type { Hono } from "hono";
 import type { requestSessions } from "../auth/request-session.js";
 import { isTrustedOrigin } from "../auth/trusted-origins.js";
@@ -59,7 +59,7 @@ export function mountRpcRoute(
         sessionId: session?.sessionId,
         browserSessionCookie: c.req.header("authorization") ? undefined : c.req.header("cookie"),
         nativeSessionId:
-          c.req.header("origin") === "rakazo://" &&
+          c.req.header("origin") === "autobots://" &&
           c.req.header("authorization")?.startsWith("Bearer ")
             ? session?.sessionId
             : undefined,

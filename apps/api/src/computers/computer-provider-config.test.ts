@@ -1,13 +1,13 @@
-import type { BackgroundJob, SandboxProvider } from "@rakazo/adapter-kit";
-import { SecretStoreUnavailableError } from "@rakazo/adapter-kit";
+import type { BackgroundJob, SandboxProvider } from "@autobots/adapter-kit";
+import { SecretStoreUnavailableError } from "@autobots/adapter-kit";
 import {
   computerProviderDescriptors,
   computerSignInClient,
   recordSecretCleanup,
   retrySecretCleanup,
   secretCleanupJobKey,
-} from "@rakazo/adapters";
-import type { PrismaClient } from "@rakazo/db";
+} from "@autobots/adapters";
+import type { PrismaClient } from "@autobots/db";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   beginAccountComputerSignIn,
@@ -106,7 +106,7 @@ function makeDeps(
       sandboxProvider: "docker",
       adminEmails: options.admin === false ? [] : ["admin@example.com"],
       computerSettingsEnabled: options.computerSettingsEnabled ?? true,
-      webOrigin: "https://rakazo.example",
+      webOrigin: "https://autobots.example",
     },
     resolveHostname: vi.fn(async () => [{ address: "93.184.216.34", family: 4 }]),
     verifyConnection: vi.fn(async () => undefined),
@@ -650,7 +650,7 @@ describe("signing in to an account's computer provider", () => {
     const { deps, state, rows } = signInDeps();
     const { url } = await beginAccountComputerSignIn(deps, actor, "test-sign-in");
     const params = new URL(url).searchParams;
-    expect(params.get("redirect_uri")).toBe("https://rakazo.example/computers/sign-in/callback");
+    expect(params.get("redirect_uri")).toBe("https://autobots.example/computers/sign-in/callback");
     const callback = { state: params.get("state")!, code: "fake-code" };
 
     await expect(completeAccountComputerSignIn(deps, other, callback)).rejects.toThrow("expired");

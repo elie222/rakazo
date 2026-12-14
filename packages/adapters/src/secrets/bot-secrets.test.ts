@@ -1,11 +1,11 @@
-import type { BotSecretDestination } from "@rakazo/contracts";
-import { BOT_SECRET_ORIGIN_MISSING_MESSAGE, encodeLoginSecret } from "@rakazo/contracts";
-import { redactSecrets } from "@rakazo/core";
-import type { Deferred } from "@rakazo/core/test-async";
-import { deferred, flush } from "@rakazo/core/test-async";
-import type { PrismaClient } from "@rakazo/db";
-import { installAuditEventStore, TransactionConflictError } from "@rakazo/db";
-import * as Logging from "@rakazo/logging";
+import type { BotSecretDestination } from "@autobots/contracts";
+import { BOT_SECRET_ORIGIN_MISSING_MESSAGE, encodeLoginSecret } from "@autobots/contracts";
+import { redactSecrets } from "@autobots/core";
+import type { Deferred } from "@autobots/core/test-async";
+import { deferred, flush } from "@autobots/core/test-async";
+import type { PrismaClient } from "@autobots/db";
+import { installAuditEventStore, TransactionConflictError } from "@autobots/db";
+import * as Logging from "@autobots/logging";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { recordVaultUse } from "../runs/assembly/run-context.js";
 import { secretTools } from "../runs/tools/run-tools-secrets.js";
@@ -548,7 +548,7 @@ describe("authenticated secret requests", () => {
     expect(recordUse).toHaveBeenCalledTimes(2);
     // An owner's private destination: a redirect is its answer; one resolving publicly is
     // refused before anything is sent.
-    vi.stubEnv("RAKAZO_SECRETS_ALLOW_PRIVATE_HTTP", "1");
+    vi.stubEnv("AUTOBOTS_SECRETS_ALLOW_PRIVATE_HTTP", "1");
     const encrypted = await secretStore.put(
       secret,
       { ...scope, operationId: "test", traceId: "test", signal: new AbortController().signal },
@@ -618,7 +618,7 @@ describe("authenticated secret requests", () => {
   });
 
   it("delivers plain-HTTP private destination requests directly when the owner opts in", async () => {
-    vi.stubEnv("RAKAZO_SECRETS_ALLOW_PRIVATE_HTTP", "1");
+    vi.stubEnv("AUTOBOTS_SECRETS_ALLOW_PRIVATE_HTTP", "1");
     const encrypted = await secretStore.put(
       secret,
       { ...scope, operationId: "test", traceId: "test", signal: new AbortController().signal },
@@ -665,7 +665,7 @@ describe("authenticated secret requests", () => {
   });
 
   it("refuses an opted-in private destination that resolves publicly", async () => {
-    vi.stubEnv("RAKAZO_SECRETS_ALLOW_PRIVATE_HTTP", "1");
+    vi.stubEnv("AUTOBOTS_SECRETS_ALLOW_PRIVATE_HTTP", "1");
     const encrypted = await secretStore.put(
       secret,
       { ...scope, operationId: "test", traceId: "test", signal: new AbortController().signal },
@@ -1205,7 +1205,7 @@ describe("normalizeSecretDestination", () => {
   });
 
   it("accepts plain-HTTP private origins when the owner opts in", () => {
-    vi.stubEnv("RAKAZO_SECRETS_ALLOW_PRIVATE_HTTP", "1");
+    vi.stubEnv("AUTOBOTS_SECRETS_ALLOW_PRIVATE_HTTP", "1");
     expect(normalizeSecretDestination(lanDestination)).toMatchObject({
       name: "hive_api_token",
       origin: "http://192.168.2.10:8080",
@@ -1213,7 +1213,7 @@ describe("normalizeSecretDestination", () => {
   });
 
   it("still rejects public HTTP origins when the owner opts in", () => {
-    vi.stubEnv("RAKAZO_SECRETS_ALLOW_PRIVATE_HTTP", "1");
+    vi.stubEnv("AUTOBOTS_SECRETS_ALLOW_PRIVATE_HTTP", "1");
     expect(() =>
       normalizeSecretDestination({ ...lanDestination, origin: "http://api.example.test" }),
     ).toThrow();
@@ -1226,7 +1226,7 @@ describe("normalizeSecretDestination", () => {
   });
 
   it("names the failing field instead of a generic instruction", () => {
-    vi.stubEnv("RAKAZO_SECRETS_ALLOW_PRIVATE_HTTP", "1");
+    vi.stubEnv("AUTOBOTS_SECRETS_ALLOW_PRIVATE_HTTP", "1");
     expect(() =>
       normalizeSecretDestination({
         name: "Feishu Creds",
@@ -1300,7 +1300,7 @@ describe("normalizeSecretDestination", () => {
       expect(error).toMatch(/^Invalid credential destination — origin: /);
       expect(error).not.toContain("example.test/");
     }
-    vi.stubEnv("RAKAZO_SECRETS_ALLOW_PRIVATE_HTTP", "1");
+    vi.stubEnv("AUTOBOTS_SECRETS_ALLOW_PRIVATE_HTTP", "1");
     expect(requestedOrigin("http://192.168.2.10:8080/api/v1", { type: "bearer" })).toBe(
       "http://192.168.2.10:8080",
     );
@@ -1310,7 +1310,7 @@ describe("normalizeSecretDestination", () => {
   });
 
   it("reports login-over-plain-HTTP as an origin problem", () => {
-    vi.stubEnv("RAKAZO_SECRETS_ALLOW_PRIVATE_HTTP", "1");
+    vi.stubEnv("AUTOBOTS_SECRETS_ALLOW_PRIVATE_HTTP", "1");
     expect(() =>
       normalizeSecretDestination({
         name: "feishu_app_credentials",
@@ -1635,7 +1635,7 @@ describe("saved website logins", () => {
   });
 
   it("refuses to fill a login saved on plain HTTP, including a private LAN origin", async () => {
-    vi.stubEnv("RAKAZO_SECRETS_ALLOW_PRIVATE_HTTP", "1");
+    vi.stubEnv("AUTOBOTS_SECRETS_ALLOW_PRIVATE_HTTP", "1");
     const { prisma } = await loginFixture(
       "fake-user@example.test",
       login.auth,
@@ -1814,7 +1814,7 @@ describe("a one-time code request", () => {
   );
 
   it("refuses a private-LAN HTTP origin even when the owner allows it for credentials", () => {
-    vi.stubEnv("RAKAZO_SECRETS_ALLOW_PRIVATE_HTTP", "1");
+    vi.stubEnv("AUTOBOTS_SECRETS_ALLOW_PRIVATE_HTTP", "1");
     expect(
       resolveRequestSecretDestination({
         oneTimeCode: oneTimeCodeArgument({ origin: "http://192.168.1.20" }),
@@ -2357,7 +2357,7 @@ describe("replacing a saved login's site", () => {
   });
 
   it("moves only a login, only to another HTTPS login", async () => {
-    vi.stubEnv("RAKAZO_SECRETS_ALLOW_PRIVATE_HTTP", "1");
+    vi.stubEnv("AUTOBOTS_SECRETS_ALLOW_PRIVATE_HTTP", "1");
     const db = fakeDatabase();
     const token = await save(db, { name: "api", origin: WWW, auth: { type: "bearer" } });
     const saved = await save(db);

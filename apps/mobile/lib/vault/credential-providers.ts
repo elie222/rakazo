@@ -1,5 +1,5 @@
+import type { CredentialProviderConnection } from "@autobots/contracts";
 import { t } from "@lingui/core/macro";
-import type { CredentialProviderConnection } from "@rakazo/contracts";
 import { dateLocaleForUi } from "../i18n/i18n";
 
 /** How a connection stands, for its row and its sheet. */

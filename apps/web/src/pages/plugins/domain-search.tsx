@@ -1,6 +1,6 @@
+import type { IntegrationCatalogResult, IntegrationCatalogSurface } from "@autobots/contracts";
+import { Button, Input } from "@autobots/ui-web";
 import { Trans, useLingui } from "@lingui/react/macro";
-import type { IntegrationCatalogResult, IntegrationCatalogSurface } from "@rakazo/contracts";
-import { Button, Input } from "@rakazo/ui-web";
 import { useState } from "react";
 import { rpc } from "../../lib/query/rpc";
 import { errorText } from "../../lib/query/user-error";

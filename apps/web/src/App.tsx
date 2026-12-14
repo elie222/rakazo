@@ -1,7 +1,6 @@
-import { Trans, useLingui } from "@lingui/react/macro";
-import { useTimeout } from "@rakazo/chat-ui/hooks";
-import type { LinkFavicons } from "@rakazo/chat-ui/web";
-import { LinkFaviconsContext, RemoteImagesContext } from "@rakazo/chat-ui/web";
+import { useTimeout } from "@autobots/chat-ui/hooks";
+import type { LinkFavicons } from "@autobots/chat-ui/web";
+import { LinkFaviconsContext, RemoteImagesContext } from "@autobots/chat-ui/web";
 import {
   ACCOUNT_EXPORT_PAGE_PATH,
   ACCOUNT_IMPORT_PAGE_PATH,
@@ -10,13 +9,13 @@ import {
   COMPUTER_SIGN_IN_CALLBACK_PATH,
   mcpOAuthAppReturnUrl,
   PAGE_WEB_APP_SPACE_PARAM,
-} from "@rakazo/contracts";
-import { analyticsScreen } from "@rakazo/core";
-import { Button } from "@rakazo/ui-web";
+} from "@autobots/contracts";
+import { analyticsScreen } from "@autobots/core";
+import { Button } from "@autobots/ui-web";
+import { Trans, useLingui } from "@lingui/react/macro";
 import { Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Navigate, Outlet, Route, Routes, useLocation, useSearchParams } from "react-router-dom";
 import { LoadingState } from "./components/ai/primitives";
-import { SubscriptionGate } from "./components/billing/SubscriptionGate";
 import { AiDataConsentPrompt } from "./components/call/AiDataConsentPrompt";
 import { CallLayout } from "./components/call/CallLayout";
 import { ErrorBoundary } from "./components/ErrorBoundary";
@@ -102,17 +101,8 @@ const AdminDefaultsPage = lazyComponent(() =>
 const AdminPage = lazyComponent(() =>
   import("./pages/auth/AdminPage").then((module) => module.AdminPage),
 );
-const AdminPluginsPage = lazyComponent(() =>
-  import("./pages/plugins/AdminPluginsPage").then((module) => module.AdminPluginsPage),
-);
-const AdminAccessPage = lazyComponent(() =>
-  import("./pages/auth/AdminAccessPage").then((module) => module.AdminAccessPage),
-);
 const NavLinkPage = lazyComponent(() =>
   import("./pages/NavLinkPage").then((module) => module.NavLinkPage),
-);
-const RedeemPage = lazyComponent(() =>
-  import("./pages/auth/Redeem").then((module) => module.RedeemPage),
 );
 const InvitePage = lazyComponent(() =>
   import("./pages/auth/Invite").then((module) => module.InvitePage),
@@ -231,7 +221,7 @@ function SessionApp() {
     return <SessionUnavailable refetch={session.refetch} />;
   }
   if (gate === "loading" && !nextHoldingAnonymous) {
-    return <PageLoading data-rakazo-app-state="session-pending" />;
+    return <PageLoading data-autobots-app-state="session-pending" />;
   }
 
   const user = session.data?.user;
@@ -239,7 +229,7 @@ function SessionApp() {
     <QueryUserProvider value={user?.id ?? null}>
       <AiDataConsentPrompt key={user?.id ?? "anonymous"} />
       <MarkdownLinkPrompt>
-        <div className="h-full" data-rakazo-app-state="ready">
+        <div className="h-full" data-autobots-app-state="ready">
           <Suspense fallback={<PageLoading />}>
             <Routes>
               <Route
@@ -427,16 +417,6 @@ function SessionApp() {
                 element={user ? <AdminPage /> : <Navigate to="/sign-in?next=/admin" replace />}
               />
               <Route
-                path="/admin/plugins"
-                element={
-                  user ? (
-                    <AdminPluginsPage />
-                  ) : (
-                    <Navigate to="/sign-in?next=/admin/plugins" replace />
-                  )
-                }
-              />
-              <Route
                 path="/join/:invitationId"
                 element={
                   user ? (
@@ -457,19 +437,6 @@ function SessionApp() {
                 }
               />
               <Route
-                path="/redeem/:code?"
-                element={
-                  user ? (
-                    <RedeemPage key={pathname} />
-                  ) : (
-                    <Navigate
-                      to={`${hasSignedInBefore() ? "/sign-in" : "/sign-up"}?next=${encodeURIComponent(pathname)}`}
-                      replace
-                    />
-                  )
-                }
-              />
-              <Route
                 path="/admin/defaults"
                 element={
                   user ? (
@@ -480,29 +447,17 @@ function SessionApp() {
                 }
               />
               <Route
-                path="/admin/access"
-                element={
-                  user ? <AdminAccessPage /> : <Navigate to="/sign-in?next=/admin/access" replace />
-                }
-              />
-              <Route
                 element={
                   user ? (
-                    <SubscriptionGate fallback={<PageLoading />}>
-                      <Outlet />
-                    </SubscriptionGate>
+                    <Outlet />
                   ) : (
                     <Navigate
-                      to={
-                        pathname === "/app" && searchParams.has("plans")
-                          ? `${hasSignedInBefore() ? "/sign-in" : "/sign-up"}?next=${encodeURIComponent(pathname + search)}`
-                          : `/sign-in?next=${encodeURIComponent(
-                              // A team-chat conversation's page keeps the Space it is in.
-                              pathname.startsWith(CONVERSATION_ASKS_PREFIX)
-                                ? pathname + search
-                                : pathname,
-                            )}`
-                      }
+                      to={`/sign-in?next=${encodeURIComponent(
+                        // A team-chat conversation's page keeps the Space it is in.
+                        pathname.startsWith(CONVERSATION_ASKS_PREFIX)
+                          ? pathname + search
+                          : pathname,
+                      )}`}
                       replace
                     />
                   )
@@ -581,7 +536,7 @@ function AppFailed() {
   return (
     <div
       className="grid h-full place-items-center bg-background px-6 text-center"
-      data-rakazo-app-state="failed"
+      data-autobots-app-state="failed"
     >
       <div className="flex flex-col items-center">
         <p className="text-body text-muted-foreground/80">

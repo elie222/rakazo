@@ -1,4 +1,4 @@
-import type { PrismaClient } from "@rakazo/db";
+import type { PrismaClient } from "@autobots/db";
 import { describe, expect, it } from "vitest";
 import type { PurchaseApproval } from "../payments/purchase-gate.js";
 import { fakeSpendingPrisma } from "./fake-spending.js";

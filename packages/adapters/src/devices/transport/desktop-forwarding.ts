@@ -2,7 +2,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import { createSocket } from "node:dgram";
 import { lookup } from "node:dns/promises";
 import { networkInterfaces } from "node:os";
-import { getLogger } from "@rakazo/logging";
+import { getLogger } from "@autobots/logging";
 import { z } from "zod";
 import type { HostComputerRequest } from "../../computers/host/host-computer-protocol.js";
 import {
@@ -16,11 +16,11 @@ import { userDeviceRevokeReason } from "../../computers/host/user-device-protoco
 export const USER_DEVICE_FORWARD_PATH = "/internal/user-devices/request";
 export const USER_DEVICE_DISCONNECT_PATH = "/internal/user-devices/disconnect";
 export const USER_DEVICE_OFFLINE_MESSAGE =
-  "Your computer is not connected. Open the Rakazo desktop app.";
+  "Your computer is not connected. Open the Autobots desktop app.";
 export const DISCONNECTED_MESSAGE = "Your computer disconnected. Check the result before retrying.";
 export const MAX_MESSAGE_BYTES = HOST_COMPUTER_MAX_BYTES + 64 * 1024;
 const FORWARD_FAILED_MESSAGE =
-  "Rakazo could not reach your computer. Check the result before retrying.";
+  "Autobots could not reach your computer. Check the result before retrying.";
 
 export class UserDeviceOfflineError extends Error {
   constructor(message = USER_DEVICE_OFFLINE_MESSAGE, options?: ErrorOptions) {
@@ -31,7 +31,9 @@ export class UserDeviceOfflineError extends Error {
 
 /** API and worker share ENCRYPTION_KEY; forwarding uses a key derived from it for this purpose only. */
 export function userDeviceForwardSecret(encryptionKey: string): string {
-  return createHmac("sha256", encryptionKey).update("rakazo:user-device-forward:v1").digest("hex");
+  return createHmac("sha256", encryptionKey)
+    .update("autobots:user-device-forward:v1")
+    .digest("hex");
 }
 
 export function validUserDeviceForwardSecret(expected: string, header: string | null | undefined) {

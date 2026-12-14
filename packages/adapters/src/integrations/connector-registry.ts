@@ -5,8 +5,8 @@ import type {
   ConnectorProvider,
   ConnectorTool,
   ManagedConnectorProvider,
-} from "@rakazo/adapter-kit";
-import { getLogger } from "@rakazo/logging";
+} from "@autobots/adapter-kit";
+import { getLogger } from "@autobots/logging";
 import type { ComposioProvider } from "../providers/integration/composio/composio-connector.js";
 import { sanitizeIntegrationError } from "../providers/integration/composio/composio-connector.js";
 

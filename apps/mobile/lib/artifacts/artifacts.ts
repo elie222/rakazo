@@ -1,4 +1,4 @@
-import type { Artifact, RpcInput, RpcOutput } from "@rakazo/contracts";
+import type { Artifact, RpcInput, RpcOutput } from "@autobots/contracts";
 import { rpc } from "../api/api";
 import type { MobileArtifactTarget } from "./artifact-open";
 

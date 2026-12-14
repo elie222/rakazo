@@ -1,5 +1,5 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
-import { EXACT_SIGN_IN_CALLBACK_URL } from "@rakazo/contracts";
+import { EXACT_SIGN_IN_CALLBACK_URL } from "@autobots/contracts";
 import type { BetterAuthPlugin } from "better-auth";
 import { APIError, createAuthEndpoint, createAuthMiddleware } from "better-auth/api";
 import { symmetricDecrypt, symmetricEncrypt } from "better-auth/crypto";

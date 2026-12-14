@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
+import type { McpDefaultOAuthClients } from "@autobots/contracts";
 import type { Route } from "@playwright/test";
 import { expect, test } from "@playwright/test";
-import type { McpDefaultOAuthClients } from "@rakazo/contracts";
 import { captureScreenshot, completeOnboarding, signup } from "../helpers/helpers";
 
 async function asAdmin(route: Route) {
@@ -20,7 +20,7 @@ test.afterEach(async ({ page }) => {
 test("an admin adds an OAuth client every user's MCP servers can sign in with", async ({
   page,
 }, testInfo) => {
-  await signup(page, `mcp-default-clients-${randomUUID()}@rakazo.test`, "password12", "Admin");
+  await signup(page, `mcp-default-clients-${randomUUID()}@autobots.test`, "password12", "Admin");
   await completeOnboarding(page);
   await page.route("**/rpc/me", asAdmin);
   await page.route("**/rpc/bootstrap", asAdmin);

@@ -1,7 +1,7 @@
 vi.mock("../settings/ai-consent", () => ({ promptAiConsent: vi.fn() }));
 
-import { mergeThreadSnapshot, reduceThreadSnapshot } from "@rakazo/core";
-import { deferred } from "@rakazo/core/test-async";
+import { mergeThreadSnapshot, reduceThreadSnapshot } from "@autobots/core";
+import { deferred } from "@autobots/core/test-async";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { threadRefreshDelayMs } from "../thread/refresh";
 import type { MobileMessage, MobileSnapshot } from "./mobile-types.js";

@@ -10,7 +10,7 @@ import {
 test("shows the spending limit once a card is saved, sets a monthly limit, and lists a payment", async ({
   page,
 }, testInfo) => {
-  await signup(page, `spending-limit-${Date.now()}@rakazo.test`, "password12", "Spender");
+  await signup(page, `spending-limit-${Date.now()}@autobots.test`, "password12", "Spender");
   await completeOnboarding(page);
   const settings = await openUserSettings(page);
   await settings.getByTestId("settings-nav-confirmations").click();
@@ -63,7 +63,7 @@ test("shows the spending limit once a card is saved, sets a monthly limit, and l
 });
 
 test("shows zero- and three-decimal currencies in payment history", async ({ page }, testInfo) => {
-  await signup(page, `spending-currencies-${Date.now()}@rakazo.test`, "password12", "Spender");
+  await signup(page, `spending-currencies-${Date.now()}@autobots.test`, "password12", "Spender");
   await completeOnboarding(page);
   await page.route("**/rpc/spendingLimit/get", (route) =>
     route.fulfill({ json: { json: { shown: true, limit: null, spent: 0 } } }),

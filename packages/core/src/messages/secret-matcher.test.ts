@@ -1,4 +1,4 @@
-import { expectLinearTime } from "@rakazo/contracts/test-timing";
+import { expectLinearTime } from "@autobots/contracts/test-timing";
 import { describe, expect, it } from "vitest";
 import { createStreamingRedactor, redactedRanges, redactSecrets } from "./events.js";
 import { createIndexedMatcher, createSecretMatcher } from "./secret-matcher.js";

@@ -1,5 +1,5 @@
-import type { ConnectorTool } from "@rakazo/adapter-kit";
-import { ConnectionToolPath } from "@rakazo/contracts";
+import type { ConnectorTool } from "@autobots/adapter-kit";
+import { ConnectionToolPath } from "@autobots/contracts";
 import * as z from "zod";
 
 const describedTools = z.object({

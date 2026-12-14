@@ -9,7 +9,7 @@ import { ANTIGRAVITY_CLI_PROVIDER_ID } from "./provider-id.js";
 let operatorHome: string | undefined;
 
 function useTestHome(): string {
-  operatorHome = mkdtempSync(join(tmpdir(), "rakazo-antigravity-test-"));
+  operatorHome = mkdtempSync(join(tmpdir(), "autobots-antigravity-test-"));
   vi.stubEnv(process.platform === "win32" ? "USERPROFILE" : "HOME", operatorHome);
   return operatorHome;
 }
@@ -21,13 +21,13 @@ afterEach(() => {
 });
 
 describe("antigravityAgent", () => {
-  it("turns off every built-in tool and adds Rakazo's instructions to each session", () => {
+  it("turns off every built-in tool and adds Autobots's instructions to each session", () => {
     expect(
-      antigravityAgent.sessionMeta?.({ instructions: "You are Pip.", toolServer: "rakazo" }),
+      antigravityAgent.sessionMeta?.({ instructions: "You are Pip.", toolServer: "autobots" }),
     ).toEqual({
       antigravity: {
         enabledTools: [],
-        eagerMcpServers: ["rakazo"],
+        eagerMcpServers: ["autobots"],
         systemPrompt: { append: "You are Pip." },
       },
     });
@@ -44,10 +44,10 @@ describe("antigravityAgent", () => {
     const launch = await antigravityAgent.launch({
       files: operatorHome,
       instructions: "You are Pip.",
-      toolServer: "rakazo",
+      toolServer: "autobots",
       env,
     });
-    const profile = join(operatorHome, ".rakazo-antigravity");
+    const profile = join(operatorHome, ".autobots-antigravity");
     expect(launch).toEqual({
       args: ["acp", "--gemini-dir", profile, "--process-per-session"],
       env,
@@ -59,7 +59,7 @@ describe("antigravityAgent", () => {
     "refuses a profile accessible to other users",
     async () => {
       const home = useTestHome();
-      const profile = join(home, ".rakazo-antigravity");
+      const profile = join(home, ".autobots-antigravity");
       mkdirSync(profile);
       chmodSync(profile, 0o755);
 
@@ -73,7 +73,7 @@ describe("antigravityAgent", () => {
     const home = useTestHome();
     const target = join(home, "another-profile");
     mkdirSync(target, { mode: 0o700 });
-    symlinkSync(target, join(home, ".rakazo-antigravity"), "junction");
+    symlinkSync(target, join(home, ".autobots-antigravity"), "junction");
 
     await expect(
       antigravityAgent.launch({ files: home, instructions: "", toolServer: "", env: {} }),

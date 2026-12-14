@@ -1,4 +1,4 @@
-import type { RealtimeFanout } from "@rakazo/adapter-kit";
+import type { RealtimeFanout } from "@autobots/adapter-kit";
 import { describe, expect, it, vi } from "vitest";
 import type { PrismaClient } from "../database/client.js";
 import { notifyCommittedEvent, notifyRealtime, observeThreadChanges } from "./event-stream.js";

@@ -13,7 +13,7 @@ test("answers a team-chat conversation's waiting approval from its link", async 
   page,
 }, testInfo) => {
   const stamp = Date.now();
-  await signup(page, `team-chat-approval-${stamp}@rakazo.test`, "password12", "Team Approval");
+  await signup(page, `team-chat-approval-${stamp}@autobots.test`, "password12", "Team Approval");
   await completeOnboarding(page);
 
   let answered: unknown;

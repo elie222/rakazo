@@ -1,4 +1,3 @@
-import { Trans } from "@lingui/react/macro";
 import {
   Button,
   Dialog,
@@ -10,7 +9,8 @@ import {
   FieldError,
   FieldLabel,
   Input,
-} from "@rakazo/ui-web";
+} from "@autobots/ui-web";
+import { Trans } from "@lingui/react/macro";
 import { useId, useState } from "react";
 import { useQueryUserId, useSave } from "../../lib/query/query";
 import { errorText } from "../../lib/query/user-error";

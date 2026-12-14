@@ -1,5 +1,13 @@
 import { randomUUID } from "node:crypto";
 import type {
+  AgentRuntimeEvent,
+  AgentUsage,
+  ModelBilling,
+  ModelCallObserver,
+  UsageOperationKind,
+} from "@autobots/adapter-kit";
+import { getLogger } from "@autobots/logging";
+import type {
   Api,
   AssistantMessage,
   Context,
@@ -9,14 +17,6 @@ import type {
   Usage,
 } from "@earendil-works/pi-ai";
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai";
-import type {
-  AgentRuntimeEvent,
-  AgentUsage,
-  ModelBilling,
-  ModelCallObserver,
-  UsageOperationKind,
-} from "@rakazo/adapter-kit";
-import { getLogger } from "@rakazo/logging";
 import { withDataRetentionPayload } from "../../../models/endpoints/data-retention.js";
 import { withGoogleToolHistory } from "../../../models/endpoints/google-tool-history.js";
 import { openRouterInferenceFetch } from "../../../models/endpoints/openrouter-usage.js";
@@ -687,7 +687,7 @@ function receivedText(message: AssistantMessage): string {
 }
 
 /** Includes higher context tiers and long-lived cache writes before any request can spend. */
-export function maximumModelCallCost(
+function maximumModelCallCost(
   cost: Model<Api>["cost"],
   inputTokens: number,
   outputTokens: number,

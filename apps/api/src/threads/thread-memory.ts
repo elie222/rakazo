@@ -1,5 +1,5 @@
-import { purgeClearedConversationMemory } from "@rakazo/adapters";
-import type { Actor } from "@rakazo/contracts";
+import { purgeClearedConversationMemory } from "@autobots/adapters";
+import type { Actor } from "@autobots/contracts";
 import type { RouterDeps } from "../router.js";
 import { computerContext } from "../routes/shared.js";
 

@@ -1,4 +1,4 @@
-import type { MessageBlock, PageSectionAnchor, PageState } from "@rakazo/contracts";
+import type { PageSectionAnchor, PageState } from "@autobots/contracts";
 import {
   PAGE_ASK_MAX_LENGTH,
   PAGE_STATE_MAX_BYTES,
@@ -6,7 +6,7 @@ import {
   PageSectionOccurrence,
   PageStateSchema,
   pageStateBytes,
-} from "@rakazo/contracts";
+} from "@autobots/contracts";
 
 // Same policy as the web preview: nothing loads from the network, so a script
 // cannot send what it reads to a remote image or font URL.
@@ -35,36 +35,7 @@ const HEX_COLOR = /^#[0-9a-f]{3,8}$/i;
 export const PAGE_RUNTIME_PATH = "/api/v1/assets/page-runtime.js";
 export const CHART_RUNTIME_PATH = "/api/v1/assets/chart-runtime.js";
 
-export function chartViewerDocument(
-  runtime: string,
-  { spec, data }: Extract<MessageBlock, { kind: "chart" }>,
-  theme: "light" | "dark",
-): string {
-  const boot = JSON.stringify({ spec, data }).replace(/</g, "\\u003c");
-  return withSandboxedArtifactCsp(
-    [
-      `<!DOCTYPE html><html lang="en" style="color-scheme:${theme}"><meta charset="utf-8">`,
-      '<meta name="viewport" content="width=device-width, initial-scale=1">',
-      `<style>
-        body{box-sizing:border-box;height:100dvh;margin:0;padding:12px 16px;color:CanvasText;background:transparent;font:14px system-ui}
-        main{height:100%;display:flex;flex-direction:column}
-        #plot{flex:1;min-height:180px}
-        [hidden]{display:none}
-        h1{font-size:16px;margin:0 0 6px;font-weight:600;overflow-wrap:anywhere}
-        ul{display:flex;flex-wrap:wrap;gap:4px 12px;margin:0 0 6px;padding:0;list-style:none;font-size:12px}
-        li{display:inline-flex;align-items:center;gap:6px;overflow-wrap:anywhere}
-        li span{flex:none;width:0.75em;height:0.75em;border-radius:25%}
-        svg{display:block;max-width:100%;height:auto}
-        [role=alert]{font-size:14px}
-      </style>`,
-      '<main><h1 hidden></h1><ul hidden></ul><div id="plot"></div></main>',
-      `<script id="chart-data" type="application/json">${boot}</script>`,
-      `<script>${runtime.replace(/<\/script/gi, "<\\/script")}</script>`,
-    ].join(""),
-  );
-}
-
-export const PAGE_PREVIEW_SCROLL_MESSAGE = "rakazo-page:scroll-preview";
+export const PAGE_PREVIEW_SCROLL_MESSAGE = "autobots-page:scroll-preview";
 export function pagePreviewScrollGuard(requireFinePointer: boolean): string {
   const scrollbarRules = `
   :root { overflow-anchor: none; scrollbar-width: none; }
@@ -146,7 +117,7 @@ export function pageViewerDocument(input: {
       : "",
     inset,
     "</head>",
-    `<body><div id="root"></div><script>RakazoPage.mount(${boot})</script></body></html>`,
+    `<body><div id="root"></div><script>AutobotsPage.mount(${boot})</script></body></html>`,
   ].join("");
 }
 
@@ -161,7 +132,8 @@ export function pageReplyText(text: unknown): string | null {
 export function pageAskRequest(data: unknown): { id: string; text: string } | null {
   if (!data || typeof data !== "object") return null;
   const { type, id, text } = data as { type?: unknown; id?: unknown; text?: unknown };
-  if (type !== "rakazo-page:ask" || typeof id !== "string" || typeof text !== "string") return null;
+  if (type !== "autobots-page:ask" || typeof id !== "string" || typeof text !== "string")
+    return null;
   const question = text.trim();
   if (id.length === 0 || id.length > 64 || !question || question.length > PAGE_ASK_MAX_LENGTH)
     return null;
@@ -171,8 +143,8 @@ export function pageAskRequest(data: unknown): { id: string; text: string } | nu
 /** The answer `askBot` waits for: the bot's reply, or null when there is none to give. */
 export function pageAskAnswer(id: string, text: string | null) {
   return text === null
-    ? { type: "rakazo-page:answer", id, ok: false }
-    : { type: "rakazo-page:answer", id, ok: true, text };
+    ? { type: "autobots-page:answer", id, ok: false }
+    : { type: "autobots-page:answer", id, ok: true, text };
 }
 
 /** A page's copy buttons send at most this much; the kit refuses longer text before asking. */
@@ -185,7 +157,7 @@ export const PAGE_COPY_MAX_LENGTH = 20_000;
 export function pageCopyRequest(data: unknown): { id: string; text: string } | null {
   if (!data || typeof data !== "object") return null;
   const { type, id, text } = data as { type?: unknown; id?: unknown; text?: unknown };
-  if (type !== "rakazo-page:copy" || typeof id !== "string" || typeof text !== "string")
+  if (type !== "autobots-page:copy" || typeof id !== "string" || typeof text !== "string")
     return null;
   if (id.length === 0 || id.length > 64 || text.length === 0) return null;
   return text.length <= PAGE_COPY_MAX_LENGTH ? { id, text } : null;
@@ -195,7 +167,8 @@ export function pageCopyRequest(data: unknown): { id: string; text: string } | n
 export function pageLinkRequest(data: unknown): string | null {
   if (!data || typeof data !== "object") return null;
   const { type, url } = data as { type?: unknown; url?: unknown };
-  if (type !== "rakazo-page:open-link" || typeof url !== "string" || url.length > 4096) return null;
+  if (type !== "autobots-page:open-link" || typeof url !== "string" || url.length > 4096)
+    return null;
   try {
     const parsed = new URL(url);
     return ["http:", "https:", "mailto:"].includes(parsed.protocol) ? parsed.href : null;
@@ -204,7 +177,7 @@ export function pageLinkRequest(data: unknown): string | null {
   }
 }
 
-const PAGE_STATE_MESSAGE = "rakazo-page:state";
+const PAGE_STATE_MESSAGE = "autobots-page:state";
 
 export function pageStateRequest(data: unknown): PageState | null {
   if (!data || typeof data !== "object") return null;
@@ -222,7 +195,7 @@ export function pageStateRequest(data: unknown): PageState | null {
 
 /** The answer a page's copy button waits for. */
 export function pageCopyResult(id: string, ok: boolean) {
-  return { type: "rakazo-page:copied", id, ok };
+  return { type: "autobots-page:copied", id, ok };
 }
 
 /** Untrusted labels from the shown frame, used only as choices in the host's comment form. */
@@ -231,7 +204,7 @@ export function pageReviewSections(message: unknown): PageSectionAnchor[] | unde
     !message ||
     typeof message !== "object" ||
     !("type" in message) ||
-    message.type !== "rakazo-page:sections" ||
+    message.type !== "autobots-page:sections" ||
     !("sections" in message) ||
     !Array.isArray(message.sections)
   )

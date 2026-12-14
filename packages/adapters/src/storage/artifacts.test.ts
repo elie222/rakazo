@@ -13,9 +13,9 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import type { AdapterContext } from "@rakazo/adapter-kit";
-import type { SpaceKeyRecord, SpaceKeyStore } from "@rakazo/db";
-import { ContentDecryptionError, ContentKeyRing, LocalKeyProvider } from "@rakazo/db";
+import type { AdapterContext } from "@autobots/adapter-kit";
+import type { SpaceKeyRecord, SpaceKeyStore } from "@autobots/db";
+import { ContentDecryptionError, ContentKeyRing, LocalKeyProvider } from "@autobots/db";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { LocalArtifactStore } from "./artifacts.js";
 
@@ -35,7 +35,7 @@ afterEach(async () => {
 
 describe("LocalArtifactStore", () => {
   it("creates artifact files with owner-only permissions", async () => {
-    const root = await mkdtemp(path.join(tmpdir(), "rakazo-artifacts-"));
+    const root = await mkdtemp(path.join(tmpdir(), "autobots-artifacts-"));
     dirs.push(root);
     const store = new LocalArtifactStore(root);
 
@@ -49,7 +49,7 @@ describe("LocalArtifactStore", () => {
   });
 
   it("bounds regular plaintext reads at the exact length in a space with a dotted ID", async () => {
-    const root = await mkdtemp(path.join(tmpdir(), "rakazo-artifacts-"));
+    const root = await mkdtemp(path.join(tmpdir(), "autobots-artifacts-"));
     dirs.push(root);
     const store = new LocalArtifactStore(root);
     const dottedSpace = { ...context, spaceId: "space.v1" };
@@ -81,7 +81,7 @@ describe("LocalArtifactStore", () => {
     [1, "truncated"],
     [3, "grew"],
   ])("refuses a plaintext file resized to %i bytes during the read", async (size, reason) => {
-    const root = await mkdtemp(path.join(tmpdir(), "rakazo-artifacts-"));
+    const root = await mkdtemp(path.join(tmpdir(), "autobots-artifacts-"));
     dirs.push(root);
     const store = new LocalArtifactStore(root);
     const { id } = await store.put(
@@ -107,7 +107,7 @@ describe("LocalArtifactStore", () => {
   });
 
   it("does not follow a replacement symlink when reading an artifact", async () => {
-    const root = await mkdtemp(path.join(tmpdir(), "rakazo-artifacts-"));
+    const root = await mkdtemp(path.join(tmpdir(), "autobots-artifacts-"));
     dirs.push(root);
     const store = new LocalArtifactStore(root);
     const stored = await store.put(
@@ -146,7 +146,7 @@ function memoryKeys() {
 
 describe("LocalArtifactStore with encryption off", () => {
   it("writes plaintext and still reads files sealed while encryption was on", async () => {
-    const root = await mkdtemp(path.join(tmpdir(), "rakazo-artifacts-"));
+    const root = await mkdtemp(path.join(tmpdir(), "autobots-artifacts-"));
     dirs.push(root);
     const on = memoryKeys();
     const off = on.withWrites(false);
@@ -180,7 +180,7 @@ describe("LocalArtifactStore with encryption off", () => {
 
 describe("LocalArtifactStore with content keys", () => {
   async function setup() {
-    const root = await mkdtemp(path.join(tmpdir(), "rakazo-artifacts-"));
+    const root = await mkdtemp(path.join(tmpdir(), "autobots-artifacts-"));
     dirs.push(root);
     const keys = memoryKeys();
     return { root, keys, store: new LocalArtifactStore(root, keys) };

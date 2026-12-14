@@ -48,7 +48,7 @@ describe("computer render node", () => {
   });
 
   it("refuses a render node name that is not the render node itself", () => {
-    const temp = mkdtempSync(path.join(tmpdir(), "rakazo-render-node-"));
+    const temp = mkdtempSync(path.join(tmpdir(), "autobots-render-node-"));
     // The names stay /dev/dri/renderD*; only what they are on disk changes.
     const real = (node: string) => lstatSync(path.join(temp, path.basename(node)));
     try {
@@ -82,7 +82,7 @@ describe("computer render node", () => {
 
   it("passes the render node and its group into computers only when configured", () => {
     const base = {
-      name: "rakazo-bot-x",
+      name: "autobots-bot-x",
       image: "img",
       botId: "x",
       spaceId: "s",
@@ -112,13 +112,13 @@ describe("computer render node", () => {
 
   it("tells the browser to render on the GPU only with a render node", () => {
     const base = {
-      name: "rakazo-bot-x",
+      name: "autobots-bot-x",
       image: "img",
       botId: "x",
       spaceId: "s",
       homePath: "/data/x",
     };
-    const intent = "RAKAZO_BROWSER_GPU=1";
+    const intent = "AUTOBOTS_BROWSER_GPU=1";
     expect(containerCreateOptions(base).Env).not.toContain(intent);
     // Compute GPUs are for programs; the browser keeps software rendering with them alone.
     expect(containerCreateOptions({ ...base, computeGpus: -1 }).Env).not.toContain(intent);
@@ -132,7 +132,7 @@ describe("computer render node", () => {
     // A computer as Docker's inspect reports it after creation.
     const created = (want?: typeof gpu) => {
       const options = containerCreateOptions({
-        name: "rakazo-bot-x",
+        name: "autobots-bot-x",
         image: "img",
         botId: "x",
         spaceId: "s",
@@ -213,7 +213,7 @@ describe("supervisor startup with SANDBOX_COMPUTER_GPU", () => {
     const { containerCreateOptions: create } = await import("./computer-spec.js");
     expect(
       create({
-        name: "rakazo-bot-x",
+        name: "autobots-bot-x",
         image: "img",
         botId: "x",
         spaceId: "s",

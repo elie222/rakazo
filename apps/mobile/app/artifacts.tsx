@@ -1,6 +1,6 @@
+import { artifactTypeLabel, matchesArtifactQuery } from "@autobots/core";
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import { artifactTypeLabel, matchesArtifactQuery } from "@rakazo/core";
 import {
   useFocusEffect,
   useIsFocused,

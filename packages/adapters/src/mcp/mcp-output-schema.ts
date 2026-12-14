@@ -1,3 +1,5 @@
+import { isRecord } from "@autobots/core";
+import { getLogger } from "@autobots/logging";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { AjvJsonSchemaValidator } from "@modelcontextprotocol/sdk/validation/ajv";
 import type {
@@ -6,8 +8,6 @@ import type {
   JsonSchemaValidatorResult,
   jsonSchemaValidator,
 } from "@modelcontextprotocol/sdk/validation/types.js";
-import { isRecord } from "@rakazo/core";
-import { getLogger } from "@rakazo/logging";
 
 const PATTERN_PREVIEW_CHARS = 160;
 const REASON_PREVIEW_CHARS = 300;

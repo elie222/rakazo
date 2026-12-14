@@ -1,11 +1,10 @@
+import type { MessageBlock, ThreadMessage } from "@autobots/contracts";
 import { I18nProvider } from "@lingui/react";
-import type { MessageBlock, ThreadMessage } from "@rakazo/contracts";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { createRoot } from "react-dom/client";
 import { toolActivityPreference } from "../../src/lib/chat/tool-activity-preference";
 import { bootstrapI18n, i18n } from "../../src/lib/locale/i18n";
 import { queryClient } from "../../src/lib/query/query";
-import { rpc } from "../../src/lib/query/rpc";
 import { SettingsOverlay } from "../../src/pages/settings/SettingsOverlay";
 import "../../src/styles.css";
 import { FixtureTranscript } from "./thread-fixture";
@@ -75,7 +74,6 @@ function SettingsFixture() {
   return (
     <main className="min-h-screen bg-background text-foreground">
       <SettingsOverlay
-        shellRpc={rpc}
         email="owner@example.test"
         name="Owner"
         timezone="UTC"

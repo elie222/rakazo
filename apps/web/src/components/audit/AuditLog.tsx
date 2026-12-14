@@ -1,6 +1,6 @@
+import type { AuditEvent } from "@autobots/contracts";
+import { Button } from "@autobots/ui-web";
 import { Trans, useLingui } from "@lingui/react/macro";
-import type { AuditEvent } from "@rakazo/contracts";
-import { Button } from "@rakazo/ui-web";
 import { useInfiniteQuery, useMutation } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { downloadArtifactBytes } from "../../lib/pages/artifact-open";
@@ -46,7 +46,7 @@ async function downloadExport(spaceId: string): Promise<void> {
   }
   const name =
     /filename="([^"]+)"/.exec(response.headers.get("content-disposition") ?? "")?.[1] ??
-    "rakazo-audit-log.jsonl";
+    "autobots-audit-log.jsonl";
   downloadArtifactBytes(name, "application/x-ndjson", new Uint8Array(await response.arrayBuffer()));
 }
 

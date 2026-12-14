@@ -9,7 +9,7 @@ describe("mcpOAuthAppReturnUrl", () => {
   it("hands an Exact sign-in back to Exact", () => {
     const state = `${mcpOAuthStatePrefix("exact")}session-1`;
     const url = new URL(mcpOAuthAppReturnUrl(new URLSearchParams({ code: "code-1", state }))!);
-    expect(`${url.protocol}//${url.host}`).toBe("rakazo-exact://mcp-oauth");
+    expect(`${url.protocol}//${url.host}`).toBe("autobots-exact://mcp-oauth");
     expect(url.searchParams.get("state")).toBe(state);
     expect(url.searchParams.get("code")).toBe("code-1");
   });
@@ -18,7 +18,7 @@ describe("mcpOAuthAppReturnUrl", () => {
     const state = `${MOBILE_MCP_OAUTH_STATE_PREFIX}session-1`;
     const url = new URL(mcpOAuthAppReturnUrl(new URLSearchParams({ code: "code-1", state }))!);
 
-    expect(`${url.protocol}//${url.host}`).toBe("rakazo://mcp-oauth");
+    expect(`${url.protocol}//${url.host}`).toBe("autobots://mcp-oauth");
     expect(url.searchParams.get("code")).toBe("code-1");
     expect(url.searchParams.get("state")).toBe(state);
   });

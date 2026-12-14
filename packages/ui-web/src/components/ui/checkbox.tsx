@@ -1,6 +1,5 @@
+import { cn } from "@autobots/ui-web/lib/utils";
 import { Checkbox as CheckboxPrimitive } from "@base-ui/react/checkbox";
-
-import { cn } from "@rakazo/ui-web/lib/utils";
 import { CheckIcon, MinusIcon } from "lucide-react";
 
 function Checkbox({ className, ...props }: CheckboxPrimitive.Root.Props) {

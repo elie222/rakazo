@@ -30,18 +30,18 @@ function reader(dir: string | undefined) {
   return { reports, copy: emailCopyReader(dir, (report) => reports.push(report)) };
 }
 
-const referral = fakeEmailStrings("referral");
+const welcome = fakeEmailStrings("welcome");
 
 describe("deployment email copy", () => {
   it.each([undefined, join(tmpdir(), "email-copy-absent")])(
     "turns an email off, and says so once, without copy at %s",
     (dir) => {
       const { copy, reports } = reader(dir);
-      expect(copy.available("referral")).toBe(false);
-      expect(copy.available("referral")).toBe(false);
-      expect(() => copy.copy("referral", "en")("subject")).toThrow("no copy");
+      expect(copy.available("welcome")).toBe(false);
+      expect(copy.available("welcome")).toBe(false);
+      expect(() => copy.copy("welcome", "en")("subject")).toThrow("no copy");
       expect(reports).toEqual([
-        { email: "referral", off: "missing", problems: [expect.any(String)] },
+        { email: "welcome", off: "missing", problems: [expect.any(String)] },
       ]);
     },
   );
@@ -49,59 +49,65 @@ describe("deployment email copy", () => {
   it("sends an email whose English is complete, in its language, else that English", () => {
     const { copy, reports } = reader(
       copyDir({
-        referral: { ...everyLanguage(referral), de: fakeEmailStrings("referral", "Test de") },
+        welcome: {
+          ...everyLanguage(welcome),
+          de: fakeEmailStrings("welcome", "Test de"),
+        },
       }),
     );
-    expect(copy.available("referral")).toBe(true);
-    expect(copy.available("welcome")).toBe(false);
-    expect(copy.copy("referral", "de")("body", { weeks: 3 })).toBe("Test de body 3");
-    expect(copy.copy("referral", "fr")("body", { weeks: 3 })).toBe("Test body 3");
-    expect(reports).toEqual([
-      { email: "referral", problems: [] },
-      { email: "welcome", off: "missing", problems: [expect.any(String)] },
-    ]);
+    expect(copy.available("welcome")).toBe(true);
+    expect(copy.copy("welcome", "de")("community", { discord: "X" })).toBe("Test de community X");
+    expect(copy.copy("welcome", "fr")("community", { discord: "X" })).toBe("Test community X");
+    expect(reports).toEqual([{ email: "welcome", problems: [] }]);
   });
 
   it("falls back to the file's English string by string and names each problem", () => {
     const { copy, reports } = reader(
       copyDir({
-        referral: { en: referral, de: { ...referral, subject: 3, body: "Test no weeks" } },
+        welcome: {
+          en: welcome,
+          de: { ...welcome, subject: 3, community: "Test no name" },
+        },
       }),
     );
-    const de = copy.copy("referral", "de");
+    const de = copy.copy("welcome", "de");
     expect(de("subject")).toBe("Test subject");
-    expect(de("body", { weeks: 2 })).toBe("Test body 2");
-    expect(de("link")).toBe("Test link");
+    expect(de("community", { discord: "Y" })).toBe("Test community Y");
+    expect(de("intro")).toBe("Test intro");
     expect(reports).toHaveLength(1);
     expect(reports[0]?.off).toBeUndefined();
     expect(reports[0]?.problems).toEqual(
       expect.arrayContaining([
-        "referral.fr: missing",
-        "referral.de.subject: not a non-empty string",
-        "referral.de.body: placeholders none, expected weeks",
+        "welcome.fr: missing",
+        "welcome.de.subject: not a non-empty string",
+        "welcome.de.community: placeholders none, expected discord",
       ]),
     );
   });
 
   it.each([
-    ["an English string is missing", { en: { ...referral, link: undefined } }],
-    ["an English string has the wrong placeholders", { en: { ...referral, body: "Test" } }],
-    ["the file has no English", { de: referral }],
+    ["an English string is missing", { en: { ...welcome, intro: undefined } }],
+    ["an English string has the wrong placeholders", { en: { ...welcome, community: "Test" } }],
+    ["the file has no English", { de: welcome }],
     ["the file is not JSON", "{not json"],
   ])("turns an email off when %s", (_case, file) => {
-    const { copy, reports } = reader(copyDir({ referral: file }));
-    expect(copy.available("referral")).toBe(false);
+    const { copy, reports } = reader(copyDir({ welcome: file }));
+    expect(copy.available("welcome")).toBe(false);
     expect(reports).toEqual([
-      { email: "referral", off: "invalid", problems: expect.arrayContaining([expect.any(String)]) },
+      {
+        email: "welcome",
+        off: "invalid",
+        problems: expect.arrayContaining([expect.any(String)]),
+      },
     ]);
   });
 
   it("lists copy this release does not use without failing", () => {
-    const file = { ...everyLanguage(referral), "pt-br": referral };
-    const read = readCopyFile(EMAIL_COPY_KEYS, EMAIL_LOCALES, "referral", file);
+    const file = { ...everyLanguage(welcome), "pt-br": welcome };
+    const read = readCopyFile(EMAIL_COPY_KEYS, EMAIL_LOCALES, "welcome", file);
     expect(read.problems).toEqual([]);
     expect(read.complete).toBe(true);
-    expect(read.unused).toEqual(["referral.pt-br: no such language"]);
+    expect(read.unused).toEqual(["welcome.pt-br: no such language"]);
     expect(readCopyFile(EMAIL_COPY_KEYS, EMAIL_LOCALES, "later", {}).unused).toEqual([
       "later: no such email",
     ]);

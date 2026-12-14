@@ -2,12 +2,12 @@ import { privateProfile } from "../../../cli-models/cli-process.js";
 import type { AcpAgentDescriptor } from "../../../runtime/acp/acp-agent.js";
 import { ANTIGRAVITY_CLI_PROVIDER_ID } from "./provider-id.js";
 
-const PROFILE_DIRECTORY = ".rakazo-antigravity";
+const PROFILE_DIRECTORY = ".autobots-antigravity";
 
 /**
  * The operator signs in through `agy acp --login` using the same profile as the bots. Every
- * session turns off the CLI's built-in tools, loads Rakazo's tool server up front so its calls
- * carry the server's name, and appends Rakazo's instructions to the CLI's system prompt.
+ * session turns off the CLI's built-in tools, loads Autobots's tool server up front so its calls
+ * carry the server's name, and appends Autobots's instructions to the CLI's system prompt.
  */
 export const antigravityAgent: AcpAgentDescriptor = {
   id: ANTIGRAVITY_CLI_PROVIDER_ID,
@@ -15,8 +15,8 @@ export const antigravityAgent: AcpAgentDescriptor = {
   command: "agy",
   acceptsImages: true,
   notInstalled:
-    "The Antigravity CLI is not installed on this server. Install it for the user that runs the Rakazo worker.",
-  signIn: `Run \`agy acp --gemini-dir "$HOME/${PROFILE_DIRECTORY}" --login\` as the user that runs the Rakazo worker.`,
+    "The Antigravity CLI is not installed on this server. Install it for the user that runs the Autobots worker.",
+  signIn: `Run \`agy acp --gemini-dir "$HOME/${PROFILE_DIRECTORY}" --login\` as the user that runs the Autobots worker.`,
   async launch({ env }) {
     const profile = await privateProfile(PROFILE_DIRECTORY, "Antigravity");
     // The CLI advertises HTTP MCP support only with a process per session.

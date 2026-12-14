@@ -1,8 +1,8 @@
+import type { AgentSkillCatalogEntry } from "@autobots/contracts";
+import type { ComposerMention, SLASH_ACTIONS, SlashActionId } from "@autobots/core";
+import { mentionChipKey, truncateSlashDescription } from "@autobots/core";
+import { Button, Dialog, DialogContent, DialogTitle, DialogTrigger } from "@autobots/ui-web";
 import { useLingui } from "@lingui/react/macro";
-import type { AgentSkillCatalogEntry } from "@rakazo/contracts";
-import type { ComposerMention, SLASH_ACTIONS, SlashActionId } from "@rakazo/core";
-import { mentionChipKey, truncateSlashDescription } from "@rakazo/core";
-import { Button, Dialog, DialogContent, DialogTitle, DialogTrigger } from "@rakazo/ui-web";
 import { ArrowUp, Box, Paperclip, Settings, Square, X } from "lucide-react";
 import type { CSSProperties, ReactNode, RefObject } from "react";
 import type { PendingAttachment } from "../chat/chat-shared";

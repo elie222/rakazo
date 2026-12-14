@@ -1,6 +1,4 @@
-import { Trans, useLingui } from "@lingui/react/macro";
-import type { NavLink, SwitchableAccount } from "@rakazo/contracts";
-import { ANDROID_APP_STORE_URL, IOS_APP_STORE_URL } from "@rakazo/contracts";
+import type { NavLink, SwitchableAccount } from "@autobots/contracts";
 import {
   AppMarkStack,
   Button,
@@ -8,7 +6,8 @@ import {
   Popover,
   PopoverContent,
   PopoverTrigger,
-} from "@rakazo/ui-web";
+} from "@autobots/ui-web";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   BookOpen,
   Building2,
@@ -24,9 +23,7 @@ import {
   ScrollText,
   Server,
   Settings,
-  Smartphone,
   SquareKanban,
-  UserPlus,
   UserRound,
 } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
@@ -54,7 +51,6 @@ type Props = {
   /** How much of the member's allowance is used; the Usage row shows only with one. */
   usage?: string | null;
   onUsage?: () => void;
-  onInvite?: () => void;
   onLogOut: () => void;
   signingOut: boolean;
   logOutError: string | null;
@@ -95,7 +91,6 @@ export function SidebarFooter({
   onSettings,
   usage,
   onUsage,
-  onInvite,
   onLogOut,
   signingOut,
   logOutError,
@@ -272,29 +267,7 @@ export function SidebarFooter({
             <div className="my-1 border-t border-border" />
             <a
               className={`${buttonVariants({ variant: "ghost", size: "lg" })} w-full justify-start gap-2.5 font-normal`}
-              href={
-                /Android/i.test(navigator.userAgent) ? ANDROID_APP_STORE_URL : IOS_APP_STORE_URL
-              }
-              target="_blank"
-              rel="noreferrer"
-            >
-              <Smartphone className="text-muted-foreground" strokeWidth={1.75} />
-              <Trans>Get the mobile app</Trans>
-            </a>
-            {onInvite ? (
-              <Button
-                variant="ghost"
-                size="lg"
-                className="w-full justify-start gap-2.5 font-normal"
-                onClick={onInvite}
-              >
-                <UserPlus className="text-muted-foreground" strokeWidth={1.75} />
-                <Trans>Invite friends</Trans>
-              </Button>
-            ) : null}
-            <a
-              className={`${buttonVariants({ variant: "ghost", size: "lg" })} w-full justify-start gap-2.5 font-normal`}
-              href="https://github.com/elie222/rakazo/blob/main/docs/self-host.md"
+              href="https://github.com/sahilsaini432/autobots/blob/HEAD/docs/self-host.md"
               target="_blank"
               rel="noreferrer"
             >

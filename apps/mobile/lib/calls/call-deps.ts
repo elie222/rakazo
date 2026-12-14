@@ -1,4 +1,3 @@
-import { t } from "@lingui/core/macro";
 import {
   ACTIVE_RUN_STATUSES,
   abortableDelay,
@@ -8,8 +7,9 @@ import {
   reduceThreadSnapshot,
   retryDelayMs,
   speechFromBlocks,
-} from "@rakazo/core";
-import { bestEffort } from "@rakazo/logging/best-effort";
+} from "@autobots/core";
+import { bestEffort } from "@autobots/logging/best-effort";
+import { t } from "@lingui/core/macro";
 import type { ApiRequestContext } from "../api/api";
 import { captureApiRequestContext, rpc } from "../api/api";
 import { subscribeThread } from "../api/api-live";

@@ -28,9 +28,9 @@ import type {
   ScreenRequest,
   ScreenSession,
   WorkspaceDirectoryRequest,
-} from "@rakazo/adapter-kit";
-import { SandboxFileTooLargeError } from "@rakazo/adapter-kit";
-import { boundedSandboxCommandTimeoutMs } from "@rakazo/core/node/sandbox-command";
+} from "@autobots/adapter-kit";
+import { SandboxFileTooLargeError } from "@autobots/adapter-kit";
+import { boundedSandboxCommandTimeoutMs } from "@autobots/core/node/sandbox-command";
 import { hostCommandEnvironment } from "../../../computers/sandbox/sandbox-command-environment.js";
 import { abortedCommandEvents } from "../../../computers/sandbox/sandbox-command-events.js";
 import {
@@ -887,7 +887,7 @@ async function* walkDesktopWorkspace(
 }
 
 function resolveExecuteCwd(requestCwd: string | undefined, home: string) {
-  if (!requestCwd || requestCwd === "/home/rakazo" || requestCwd === "/home/user") return home;
+  if (!requestCwd || requestCwd === "/home/autobots" || requestCwd === "/home/user") return home;
   return path.resolve(home, requestCwd);
 }
 

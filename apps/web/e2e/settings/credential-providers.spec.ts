@@ -44,7 +44,7 @@ test("shows a connected credential provider in the vault and offers a login from
 }, testInfo) => {
   await page.route("**/rpc/credentialProviders/status", answer(status));
   await page.route("**/rpc/credentialProviders/logins", answer([]));
-  await signup(page, `providers-${Date.now()}@rakazo.test`, "password12", "Provider Owner");
+  await signup(page, `providers-${Date.now()}@autobots.test`, "password12", "Provider Owner");
   await completeOnboarding(page);
   const settings = await openUserSettings(page, "vault");
   const vault = settings.getByTestId("vault");

@@ -1,31 +1,21 @@
-import type { AgentRunRequest } from "@rakazo/adapter-kit";
-import { isModelCredentialRejected } from "@rakazo/adapter-kit";
-import type { ModelRoleChoice } from "@rakazo/contracts";
-import {
-  AI_CONSENT_REQUIRED,
-  creditOfferingFromConnectionId,
-  modelRoleConnectionId,
-} from "@rakazo/contracts";
-import { MISSING_MODEL_RUN_ERROR, MODEL_ACCESS_REQUIRED_RUN_ERROR } from "@rakazo/core";
-import { memberHasModelAccess } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
-import { HostedModelCreditsRequiredError } from "../../models/credits/model-credit-observer.js";
+import type { AgentRunRequest } from "@autobots/adapter-kit";
+import { isModelCredentialRejected } from "@autobots/adapter-kit";
+import type { ModelRoleChoice } from "@autobots/contracts";
+import { AI_CONSENT_REQUIRED, modelRoleConnectionId } from "@autobots/contracts";
+import { MISSING_MODEL_RUN_ERROR } from "@autobots/core";
+import { getLogger } from "@autobots/logging";
 import type { SavedDeploymentModel } from "../../models/deployment-model.js";
 import {
   restoredModelsIncludeDeclinedRecipient,
   withoutDeclinedModels,
 } from "../../models/model-ai-recipient.js";
 import type { DeploymentModelDefaults } from "../../models/model-roles.js";
-import {
-  effectiveModelRole,
-  ORGANIZATION_MODEL_CONNECTION_PREFIX,
-} from "../../models/model-roles.js";
+import { effectiveModelRole } from "../../models/model-roles.js";
 import { isRetiredModelCredentialError } from "../../runtime/pi/models/pi-oauth.js";
 import type { restoreComputerModels } from "../../runtime/pi/tools/pi-runtime-computer-mode.js";
 import type { ExecutorDeps } from "../executor/executor-deps.js";
 import {
   isTerminalModelSetupError,
-  modelCreditBillingEnabled,
   resolveConnectedModelKey,
   resolveModelKey,
 } from "./run-model.js";
@@ -115,19 +105,10 @@ export async function startRunModel(
     return { failure: { message: AI_CONSENT_REQUIRED, accountFailure: false } };
   }
   const pinned = restored?.main;
-  const modelAccessDenied = async () =>
-    (await modelCreditBillingEnabled(deps)) && !(await memberHasModelAccess(deps.prisma, run));
   let start: Awaited<ReturnType<typeof backups.startOnBackup>>;
   let primaryFailure = { message: MISSING_MODEL_RUN_ERROR, accountFailure: true };
   let retryPrimary: unknown;
   if (selected.provider && selected.id) {
-    const connectionId = pinned?.connectionId ?? selected.connectionId;
-    if (
-      !connectionId?.startsWith(ORGANIZATION_MODEL_CONNECTION_PREFIX) &&
-      (await modelAccessDenied())
-    ) {
-      return { failure: { message: MODEL_ACCESS_REQUIRED_RUN_ERROR, accountFailure: true } };
-    }
     try {
       start = {
         provider: selected.provider,
@@ -139,7 +120,6 @@ export async function startRunModel(
               ...pinned,
               connectionId: pinned.connectionId,
               apiKey: pinned.apiKey,
-              callObserver: pinned.callObserver,
               oauth: pinned.oauth?.credential,
               persistOAuth: pinned.oauth?.persist,
               refreshOAuth: pinned.oauth?.refresh,
@@ -158,10 +138,7 @@ export async function startRunModel(
                 adminSettings: selected.adminSettings,
                 connectionId: selected.connectionId,
                 fixedPersonalConnection: selected.fixedPersonalConnection,
-                creditOfferingId: creditOfferingFromConnectionId(selected.connectionId),
-                requireStoredSecret: Boolean(
-                  selected.connectionId && !creditOfferingFromConnectionId(selected.connectionId),
-                ),
+                requireStoredSecret: Boolean(selected.connectionId),
               },
             ),
       };
@@ -172,13 +149,10 @@ export async function startRunModel(
       if (!terminal && !isModelCredentialRejected(error)) throw error;
       primaryFailure = {
         message: error instanceof Error ? error.message : "Connect the provider again.",
-        accountFailure:
-          error instanceof HostedModelCreditsRequiredError || isRetiredModelCredentialError(error),
+        accountFailure: isRetiredModelCredentialError(error),
       };
       if (!terminal) retryPrimary = error;
     }
-  } else if (await modelAccessDenied()) {
-    return { failure: { message: MISSING_MODEL_RUN_ERROR, accountFailure: true } };
   }
   start ??= await backups.startOnBackup();
   if (!start) {

@@ -15,13 +15,13 @@ afterEach(() => {
 });
 
 describe("openCodeAgent", () => {
-  it("starts OpenCode with only the tool server allowed and Rakazo's instructions as its prompt", async () => {
-    files = mkdtempSync(join(tmpdir(), "rakazo-opencode-test-"));
+  it("starts OpenCode with only the tool server allowed and Autobots's instructions as its prompt", async () => {
+    files = mkdtempSync(join(tmpdir(), "autobots-opencode-test-"));
 
     const launch = await openCodeAgent.launch({
       files,
       instructions: "You are Pip.",
-      toolServer: "rakazo",
+      toolServer: "autobots",
       env: { PATH: "/usr/bin", HOME: "/home/operator" },
     });
 
@@ -37,19 +37,22 @@ describe("openCodeAgent", () => {
     expect(readdirSync(launch.env.OPENCODE_CONFIG_DIR!)).toEqual([]);
     expect(readdirSync(launch.env.XDG_CONFIG_HOME!)).toEqual([]);
     const config = JSON.parse(readFileSync(launch.env.OPENCODE_CONFIG!, "utf8"));
-    const permission = { "*": "deny", "rakazo_*": "allow" };
+    const permission = { "*": "deny", "autobots_*": "allow" };
     expect(config).toMatchObject({
       permission,
-      default_agent: "rakazo",
-      agent: { rakazo: { mode: "primary", prompt: "You are Pip.", permission } },
+      default_agent: "autobots",
+      agent: { autobots: { mode: "primary", prompt: "You are Pip.", permission } },
       plugins: ["-opencode.tool.skill"],
     });
   });
 
   it("reads a tool call's name from the title where older releases put it", () => {
     expect(
-      openCodeAgent.reportedToolName?.({ sessionUpdate: "tool_call", title: "rakazo_get_weather" }),
-    ).toBe("rakazo_get_weather");
+      openCodeAgent.reportedToolName?.({
+        sessionUpdate: "tool_call",
+        title: "autobots_get_weather",
+      }),
+    ).toBe("autobots_get_weather");
     expect(
       openCodeAgent.reportedToolName?.({ sessionUpdate: "tool_call_update", title: "Paris" }),
     ).toBeUndefined();

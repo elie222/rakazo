@@ -3,16 +3,16 @@
 # preview whose pull request is no longer open, to catch a missed close, and the retired main
 # preview if it still exists in the preview organization.
 #
-# Env: FLY_API_TOKEN, FLY_ORG, GH_TOKEN, REPO, optional PR, APP_PREFIX (default rakazo-pr).
+# Env: FLY_API_TOKEN, FLY_ORG, GH_TOKEN, REPO, optional PR, APP_PREFIX (default autobots-pr).
 set -euo pipefail
 
-prefix="${APP_PREFIX:-rakazo-pr}"
+prefix="${APP_PREFIX:-autobots-pr}"
 
 destroy() {
   local number=$1 app="$prefix-$1"
   flyctl status --app "$app" > /dev/null 2>&1 || return 0
   flyctl apps destroy "$app" --yes
-  local marker="<!-- rakazo-preview -->" existing
+  local marker="<!-- autobots-preview -->" existing
   existing=$(gh api "repos/$REPO/issues/$number/comments" --paginate \
     --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$marker\"))) | .id" |
     head -n 1)

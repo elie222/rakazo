@@ -5,8 +5,8 @@ import type {
   ArtifactStore,
   ComputerRef,
   SandboxProvider,
-} from "@rakazo/adapter-kit";
-import type { AttachmentImageMimeType, ComputerMode, MessageBlock } from "@rakazo/contracts";
+} from "@autobots/adapter-kit";
+import type { AttachmentImageMimeType, ComputerMode, MessageBlock } from "@autobots/contracts";
 import {
   ARTIFACT_DESCRIPTION_MAX_LENGTH,
   ARTIFACT_NAME_MAX_LENGTH,
@@ -16,21 +16,21 @@ import {
   HISTORY_ATTACHMENTS_PER_RESPONSE,
   MCP_APP_MIME_TYPE,
   stepScreenshotMimeType,
-} from "@rakazo/contracts";
+} from "@autobots/contracts";
 import {
   attachmentComputerPath,
   attachmentStoredName,
   inferAttachmentMimeType,
   messageBlockForArtifact,
   validateAttachmentMimeType,
-} from "@rakazo/core";
-import type { Artifact, Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
+} from "@autobots/core";
+import type { Artifact, Prisma, PrismaClient, ThreadEvents } from "@autobots/db";
 import {
   THREAD_LOCK_TRANSACTION_OPTIONS,
   withResolvedArtifactVersion,
   withTransactionRetry,
-} from "@rakazo/db";
-import { bestEffort, getLogger } from "@rakazo/logging";
+} from "@autobots/db";
+import { bestEffort, getLogger } from "@autobots/logging";
 import { resolveBotWorkspacePath } from "../computers/screens/computer-support.js";
 
 export type MaterializedThreadFile = {

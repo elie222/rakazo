@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { mkdir } from "node:fs/promises";
 import path from "node:path";
-import { boundedSandboxCommandTimeoutMs } from "@rakazo/core/node/sandbox-command";
-import { getLogger } from "@rakazo/logging";
-import { requestLogging } from "@rakazo/logging/hono";
+import { boundedSandboxCommandTimeoutMs } from "@autobots/core/node/sandbox-command";
+import { getLogger } from "@autobots/logging";
+import { requestLogging } from "@autobots/logging/hono";
 import type Docker from "dockerode";
 import type { Context } from "hono";
 import { Hono } from "hono";
@@ -66,7 +66,7 @@ import {
   ComputerIdentityError,
   countSpaceContainers,
   findBotContainer,
-  isRakazoContainer,
+  isAutobotsContainer,
   managedContainer,
 } from "./identity.js";
 import { withBotLifecycleLock, withSpaceComputerLock } from "./locks.js";
@@ -127,10 +127,10 @@ app.use("*", requestLogging());
 /** The bot, Space, and screen a request acts for, as the API sends them. */
 function identityHeaders(c: Context) {
   return {
-    botId: c.req.header("x-rakazo-bot-id"),
-    spaceId: c.req.header("x-rakazo-space-id"),
-    screenId: c.req.header("x-rakazo-screen-id"),
-    screenLeaseId: c.req.header("x-rakazo-screen-lease-id"),
+    botId: c.req.header("x-autobots-bot-id"),
+    spaceId: c.req.header("x-autobots-space-id"),
+    screenId: c.req.header("x-autobots-screen-id"),
+    screenLeaseId: c.req.header("x-autobots-screen-lease-id"),
   };
 }
 
@@ -348,7 +348,7 @@ app.post("/computers", async (c) => {
           removeOwnedComputer(
             docker.getContainer(name),
             (id) => docker.getContainer(id).remove({ force: true }),
-            (info) => isRakazoContainer(info, body.botId, body.spaceId),
+            (info) => isAutobotsContainer(info, body.botId, body.spaceId),
             (id) => clearComputerScreenRegistry(computerScreens, computerScreenBoots, id),
           );
         try {
@@ -493,7 +493,7 @@ app.post("/computers/:id/exec", async (c) => {
             container,
             body.argv.length ? body.argv : ["/bin/echo", "ready"],
             {
-              workingDir: body.cwd ?? "/home/rakazo",
+              workingDir: body.cwd ?? "/home/autobots",
               env: [
                 ...computerCommandEnv(layout),
                 ...Object.entries(body.env ?? {}).map(([k, v]) => `${k}=${v}`),
@@ -576,7 +576,7 @@ app.post("/computers/:id/browser", async (c) => {
               z.object({
                 kind: z.literal("click"),
                 ref: z.string().min(1).max(200),
-                // The user approved a purchase click on this site (see rakazo-page-browser).
+                // The user approved a purchase click on this site (see autobots-page-browser).
                 approved: z.boolean().optional(),
                 // Empty for a page without a host (about:blank, data:, file:).
                 site: z.string().max(253).optional(),
@@ -660,20 +660,20 @@ app.post("/computers/:id/browser", async (c) => {
       // also keep the argv copy so a computer still on an older image keeps working until it is
       // replaced.
       [
-        "/usr/local/bin/rakazo-page-browser",
+        "/usr/local/bin/autobots-page-browser",
         body.command,
         ...(carriesSavedLogin ? [] : [JSON.stringify(body)]),
       ],
       {
         env: [
           `DISPLAY=${layout.display}`,
-          `RAKAZO_CDP_PORT=${layout.debugPort}`,
-          "HOME=/home/rakazo",
+          `AUTOBOTS_CDP_PORT=${layout.debugPort}`,
+          "HOME=/home/autobots",
           "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
-          "RAKAZO_BROWSER_WATCH_STDIN=1",
-          "RAKAZO_BROWSER_ARGS_STDIN=1",
-          ...(process.env.RAKAZO_BROWSER_UPLOAD_MAX_BYTES !== undefined
-            ? [`RAKAZO_BROWSER_UPLOAD_MAX_BYTES=${process.env.RAKAZO_BROWSER_UPLOAD_MAX_BYTES}`]
+          "AUTOBOTS_BROWSER_WATCH_STDIN=1",
+          "AUTOBOTS_BROWSER_ARGS_STDIN=1",
+          ...(process.env.AUTOBOTS_BROWSER_UPLOAD_MAX_BYTES !== undefined
+            ? [`AUTOBOTS_BROWSER_UPLOAD_MAX_BYTES=${process.env.AUTOBOTS_BROWSER_UPLOAD_MAX_BYTES}`]
             : []),
         ],
         timeoutMs: 25_000,
@@ -1078,8 +1078,8 @@ app.delete("/computers/:id/screen", async (c) => {
     const { container } = await managedContainer(id, headers.botId, headers.spaceId);
     containerFound = true;
     const screenId = headers.screenId || headers.botId || id;
-    const cancelRunWork = c.req.header("x-rakazo-cancel-run-work") === "1";
-    const keepScreenWarm = c.req.header("x-rakazo-preserve-screen") === "1" && !cancelRunWork;
+    const cancelRunWork = c.req.header("x-autobots-cancel-run-work") === "1";
+    const keepScreenWarm = c.req.header("x-autobots-preserve-screen") === "1" && !cancelRunWork;
     const screenLeaseId = headers.screenLeaseId;
     await withComputerScreenLock(id, async () => {
       const info = await container.inspect();
@@ -1181,7 +1181,7 @@ app.post("/computers/:id/stop", async (c) => {
   try {
     const { container } = await managedContainer(id, botId, spaceId);
     // The caller gave up on what is running: the computer may be unable to run the checkpoint.
-    const discardUnsaved = c.req.header("x-rakazo-discard-unsaved") === "1";
+    const discardUnsaved = c.req.header("x-autobots-discard-unsaved") === "1";
     if (discardUnsaved) {
       // A screen command on a stuck computer can hold the screen lock forever, so this stop
       // does not wait for it. Stopping the container ends that command and frees the lock.

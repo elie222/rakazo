@@ -21,7 +21,7 @@ test("a fresh deployment explains where to get its first-account link", async ({
   page,
 }, testInfo) => {
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: "Set up Rakazo" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Set up Autobots" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Get a setup link" })).toBeVisible();
   await expect(page.getByLabel("Email")).toHaveCount(0);
   await captureScreenshot(page, testInfo, "first-account-locked");
@@ -130,6 +130,6 @@ test("a setup form opened before another claim redirects to sign-in", async ({
   await page.getByLabel("Password", { exact: true }).fill("fake-owner-password-123");
   await page.getByRole("button", { name: "Create account" }).click();
   await expect(page).toHaveURL(/\/sign-in$/);
-  await expect(page.getByRole("heading", { name: "Sign in to Rakazo" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Sign in to Autobots" })).toBeVisible();
   await captureScreenshot(page, testInfo, "first-account-completed-sign-in");
 });

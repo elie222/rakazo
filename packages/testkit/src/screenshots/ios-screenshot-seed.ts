@@ -1,8 +1,8 @@
 import { readFile } from "node:fs/promises";
-import type { BotSecretDestination, MessageBlock } from "@rakazo/contracts";
-import { encodeCardSecret, encodeContactSecret, encodeLoginSecret } from "@rakazo/contracts";
-import { allocateTicketNumber, createDb, createThreadMessage, ensureBoard } from "@rakazo/db";
-import { pageViewerCode } from "@rakazo/page-kit/compile";
+import type { BotSecretDestination, MessageBlock } from "@autobots/contracts";
+import { encodeCardSecret, encodeContactSecret, encodeLoginSecret } from "@autobots/contracts";
+import { allocateTicketNumber, createDb, createThreadMessage, ensureBoard } from "@autobots/db";
+import { pageViewerCode } from "@autobots/page-kit/compile";
 import { PNG } from "pngjs";
 import { sessionCookieHeader } from "../index.js";
 import { ensureMcpServer } from "./mcp-server-fixture.js";
@@ -75,9 +75,6 @@ interface MeRow {
   spaceId: string;
 }
 
-/** Finishes a plan checkout in the billing provider, as paying does in production. */
-export type CompleteCheckout = (customerId: string) => void;
-
 export async function seedIosScreenshotFixture(input: {
   apiUrl: string;
   databaseUrl: string;
@@ -85,12 +82,10 @@ export async function seedIosScreenshotFixture(input: {
   emptyEmail: string;
   freeEmail: string;
   password: string;
-  /** Present when the API bills: the main user then pays for Pro, the empty one is on a trial. */
-  completeCheckout: CompleteCheckout;
 }): Promise<IosScreenshotFixture> {
   const populated = await ensureUser(input.apiUrl, input.email, input.password, "Screenshot User");
   const empty = await ensureUser(input.apiUrl, input.emptyEmail, input.password, "Empty User");
-  // Signs in without a plan or a survey answer, to show what a new account meets first.
+  // Signs in as a new account, to show what a new account meets first.
   await ensureUser(input.apiUrl, input.freeEmail, input.password, "Free User");
   for (const bot of await rpc<BotRow[]>(input.apiUrl, empty.headers, "bots/list")) {
     await rpc(input.apiUrl, empty.headers, "bots/remove", { botId: bot.id, deleteMemories: false });
@@ -312,7 +307,6 @@ export async function seedIosScreenshotFixture(input: {
     }));
 
   const me = await rpc<MeRow>(input.apiUrl, populated.headers, "me");
-  const emptyMe = await rpc<MeRow>(input.apiUrl, empty.headers, "me");
   const db = createDb(input.databaseUrl, { applicationName: "ios-screenshots" });
   try {
     await ensureThreadCopy(db.prisma, {
@@ -353,19 +347,7 @@ export async function seedIosScreenshotFixture(input: {
       researcher,
       writer,
     });
-    const billing = { apiUrl: input.apiUrl, prisma: db.prisma, complete: input.completeCheckout };
-    await ensurePlan({ ...billing, headers: populated.headers, userId: me.userId, trial: false });
-    await ensurePlan({ ...billing, headers: empty.headers, userId: emptyMe.userId, trial: true });
-    // After the plan, since a bot only runs for an account with billing access.
     await ensureWaitingKeyRequest(input.apiUrl, populated.headers, support.id);
-    for (const userId of [me.userId, emptyMe.userId]) {
-      // Hosted sign-ups answer a survey first; the free user's flow shows it.
-      await db.prisma.signupSurvey.upsert({
-        where: { userId },
-        create: { userId, use: "work" },
-        update: {},
-      });
-    }
     return {
       botId: researcher.id,
       peerBotId: writer.id,
@@ -754,31 +736,6 @@ async function ensureTickets(
   }
 }
 
-/** Subscribes through the API and the billing provider, so every billing screen reads it back. */
-export async function ensurePlan(input: {
-  apiUrl: string;
-  headers: Record<string, string>;
-  prisma: ReturnType<typeof createDb>["prisma"];
-  complete: CompleteCheckout;
-  userId: string;
-  trial: boolean;
-}) {
-  const status = await rpc<{ access: boolean }>(input.apiUrl, input.headers, "billing/status");
-  if (status.access) return;
-  await rpc(input.apiUrl, input.headers, "billing/checkout", { client: "mobile" });
-  const member = await input.prisma.member.findFirstOrThrow({
-    where: { userId: input.userId },
-    select: { organizationId: true },
-  });
-  const account = await input.prisma.billingAccount.findUniqueOrThrow({
-    where: { organizationId: member.organizationId },
-    select: { customerId: true },
-  });
-  input.complete(account.customerId);
-  await rpc(input.apiUrl, input.headers, "billing/refresh");
-  if (!input.trial) await rpc(input.apiUrl, input.headers, "billing/endTrial");
-}
-
 const CARDS_READY = "Set up the weekly support digest.";
 
 /** The cards a bot shows when it needs something: a key, a sign-in, a site, an app, a choice. */
@@ -937,7 +894,7 @@ export async function ensureUser(apiUrl: string, email: string, password: string
     headers: {
       authorization: `Bearer ${session.token}`,
       cookie: session.cookie,
-      origin: "rakazo://",
+      origin: "autobots://",
     },
   };
 }
@@ -949,7 +906,7 @@ async function postAuth(
 ) {
   const response = await fetch(`${apiUrl}/api/auth/${action}/email`, {
     method: "POST",
-    headers: { "content-type": "application/json", origin: "rakazo://" },
+    headers: { "content-type": "application/json", origin: "autobots://" },
     body: JSON.stringify(body),
   });
   const text = await response.text();

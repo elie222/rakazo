@@ -1,5 +1,5 @@
+import type { MediaModelOption, MediaModelRole, SettingsScope } from "@autobots/contracts";
 import { useLingui } from "@lingui/react/macro";
-import type { MediaModelOption, MediaModelRole, SettingsScope } from "@rakazo/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { SettingsGroup } from "../../components/settings/SettingsRows";
 import { spaceQueries, useSave } from "../../lib/query/query";

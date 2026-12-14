@@ -13,13 +13,13 @@ import type {
   PurchaseCredentialKind,
   PurchaseRequest,
   PurchaseSnapshot,
-} from "@rakazo/adapter-kit";
-import { PaymentWalletDisconnected, PaymentWalletRequestRejected } from "@rakazo/adapter-kit";
+} from "@autobots/adapter-kit";
+import { PaymentWalletDisconnected, PaymentWalletRequestRejected } from "@autobots/adapter-kit";
 import {
   readStripeChargeChallenge,
   stripeChargeAuthorization,
   stripeChargeTerms,
-} from "../providers/payment-wallet/link/mpp-stripe.js";
+} from "./mpp-charge.js";
 
 /** Purchases above this many minor units are denied, so callers can drive both outcomes. */
 export const EMULATOR_DENY_ABOVE = 100_000;

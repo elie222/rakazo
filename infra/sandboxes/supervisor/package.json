@@ -1,5 +1,5 @@
 {
-  "name": "@rakazo/sandbox-supervisor",
+  "name": "@autobots/sandbox-supervisor",
   "version": "0.1.0",
   "license": "Apache-2.0",
   "type": "module",
@@ -16,8 +16,8 @@
   },
   "dependencies": {
     "@hono/node-server": "2.1.6",
-    "@rakazo/core": "workspace:*",
-    "@rakazo/logging": "workspace:*",
+    "@autobots/core": "workspace:*",
+    "@autobots/logging": "workspace:*",
     "dockerode": "5.0.1",
     "hono": "4.13.17",
     "tsx": "4.23.15",

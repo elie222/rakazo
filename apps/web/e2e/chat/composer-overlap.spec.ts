@@ -12,7 +12,12 @@ const model = "e2e-long-model-name-for-composer-layout";
 
 test("the composer fits between open sidebars", async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 1500, height: 700 });
-  await signup(page, `composer-layout-${Date.now()}@rakazo.test`, "password12", "Composer Layout");
+  await signup(
+    page,
+    `composer-layout-${Date.now()}@autobots.test`,
+    "password12",
+    "Composer Layout",
+  );
   await completeOnboarding(page);
   await page.goto("/app");
   await page.waitForURL(/\/app\/[^/]+$/);

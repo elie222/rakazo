@@ -1,4 +1,4 @@
-import type { AdapterContext, ConnectorEvent } from "@rakazo/adapter-kit";
+import type { AdapterContext, ConnectorEvent } from "@autobots/adapter-kit";
 import { describe, expect, it, vi } from "vitest";
 import {
   DigitalOceanConnector,

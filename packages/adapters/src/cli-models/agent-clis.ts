@@ -1,18 +1,17 @@
 import type { Api, Model } from "@earendil-works/pi-ai";
 import { antigravityAgent } from "../providers/agent-cli/antigravity/antigravity-agent.js";
-import { kimiCodeAgent } from "../providers/agent-cli/kimi-code/kimi-code-agent.js";
 import { openCodeAgent } from "../providers/agent-cli/opencode/opencode-agent.js";
 import type { AcpAgentDescriptor } from "../runtime/acp/acp-agent.js";
 
 /** The agent CLIs a deployment model can run on, each described by its own provider. */
-const agentClis: readonly AcpAgentDescriptor[] = [openCodeAgent, antigravityAgent, kimiCodeAgent];
+const agentClis: readonly AcpAgentDescriptor[] = [openCodeAgent, antigravityAgent];
 
 export function agentCli(provider: string): AcpAgentDescriptor | undefined {
   return agentClis.find((descriptor) => descriptor.id === provider);
 }
 
 /**
- * What the rest of Rakazo knows about a model an agent CLI runs: only whether it sees images,
+ * What the rest of Autobots knows about a model an agent CLI runs: only whether it sees images,
  * which the CLI's descriptor says. The CLI keeps its own limits, and its plan pays, so no cost.
  */
 export function agentCliModel(descriptor: AcpAgentDescriptor, id: string): Model<Api> {

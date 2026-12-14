@@ -1,5 +1,5 @@
-import type { RoutineEventFilter, RoutineWatch } from "@rakazo/contracts";
-import { ROUTINE_WATCH_MIN_MINUTES, RoutineWatchSchema } from "@rakazo/contracts";
+import type { RoutineEventFilter, RoutineWatch } from "@autobots/contracts";
+import { ROUTINE_WATCH_MIN_MINUTES, RoutineWatchSchema } from "@autobots/contracts";
 import { toolWatchFilter } from "../routines/routine-triggers.js";
 import { stableStringify } from "../routines/routine-watch-reading.js";
 

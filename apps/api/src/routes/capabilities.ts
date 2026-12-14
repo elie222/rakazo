@@ -1,5 +1,4 @@
 import { createHash } from "node:crypto";
-import { ORPCError } from "@orpc/server";
 import {
   applyMcpSourcePreset,
   createPluginMarketplace,
@@ -10,18 +9,11 @@ import {
   prepareGraphqlInstall,
   previewPluginInstall,
   verifyMcpInstall,
-} from "@rakazo/adapters";
-import type { Actor } from "@rakazo/contracts";
-import { ConnectionSetupError } from "@rakazo/contracts";
-import {
-  ClientError,
-  comparePlugins,
-  containsSecret,
-  mapConcurrent,
-  matchesPluginQuery,
-  mcpSourcePresetsFor,
-} from "@rakazo/core";
-import type { Prisma } from "@rakazo/db";
+} from "@autobots/adapters";
+import type { Actor } from "@autobots/contracts";
+import { ConnectionSetupError } from "@autobots/contracts";
+import { ClientError, containsSecret, mapConcurrent, mcpSourcePresetsFor } from "@autobots/core";
+import type { Prisma } from "@autobots/db";
 import {
   AVAILABILITY_SELECT,
   itemSecretIn,
@@ -29,8 +21,8 @@ import {
   OrganizationAdminRequiredError,
   personalOrOrganizationItemIn,
   spaceAvailability,
-} from "@rakazo/db";
-import { requireAdmin } from "../auth/admins.js";
+} from "@autobots/db";
+import { ORPCError } from "@orpc/server";
 import { searchIntegrationCatalog } from "../integrations/integration-catalog.js";
 import { assertMcpRemoteEndpoint, mayUsePrivateEndpoint } from "../integrations/mcp-servers.js";
 import {
@@ -40,11 +32,6 @@ import {
   rethrowUnlessPluginSourceFailed,
   setPluginParts,
 } from "../integrations/plugin-installs.js";
-import {
-  approvedPluginEntries,
-  listPluginSubmissions,
-  reviewPluginSubmission,
-} from "../integrations/plugin-submissions.js";
 import { signalOrganizationCapabilities } from "../spaces/organization-capabilities.js";
 import type { RouterContext } from "./context.js";
 
@@ -99,29 +86,9 @@ export function capabilitiesRoutes(ctx: RouterContext) {
   };
   return {
     marketplace: {
-      catalog: authed.marketplace.catalog.handler(async ({ input }) => {
-        const [catalog, approved] = await Promise.all([
-          pluginMarketplace.catalog(input.query),
-          approvedPluginEntries(deps.prisma),
-        ]);
-        // A plugin also listed by another registry shows once, as the version we reviewed.
-        const reviewed = new Set(approved.map((entry) => entry.installedSource));
-        return {
-          ...catalog,
-          entries: [
-            ...approved.filter((entry) => matchesPluginQuery(entry, input.query)),
-            ...catalog.entries.filter((entry) => !reviewed.has(entry.installedSource)),
-          ].sort(comparePlugins),
-        };
-      }),
-      submissions: authed.marketplace.submissions.handler(async ({ context, input }) => {
-        await requireAdmin(deps, context.actor.userId);
-        return listPluginSubmissions(deps.prisma, input.status);
-      }),
-      review: authed.marketplace.review.handler(async ({ context, input }) => {
-        await requireAdmin(deps, context.actor.userId);
-        return reviewPluginSubmission(deps, input, context.signal);
-      }),
+      catalog: authed.marketplace.catalog.handler(({ input }) =>
+        pluginMarketplace.catalog(input.query),
+      ),
     },
     capabilities: {
       list: authed.capabilities.list.handler(async ({ context }) => {

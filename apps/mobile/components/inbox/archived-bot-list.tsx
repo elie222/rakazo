@@ -1,7 +1,7 @@
+import { typeScale } from "@autobots/ui-tokens";
 import type { MenuComponentRef } from "@expo/ui/community/menu";
 import { MenuView } from "@expo/ui/community/menu";
 import { useLingui } from "@lingui/react/macro";
-import { typeScale } from "@rakazo/ui-tokens";
 import { useRef } from "react";
 import { Platform, Pressable, ScrollView, Text, View } from "react-native";
 import type { MobileBot, MobileGroup } from "../../lib/api/mobile-types";

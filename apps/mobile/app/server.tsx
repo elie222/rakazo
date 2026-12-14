@@ -1,6 +1,6 @@
+import type { ModelHeaderRow } from "@autobots/contracts";
+import { serverHeadersFromRows } from "@autobots/contracts";
 import { useLingui } from "@lingui/react/macro";
-import type { ModelHeaderRow } from "@rakazo/contracts";
-import { serverHeadersFromRows } from "@rakazo/contracts";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useContext, useEffect, useRef, useState } from "react";
 import { KeyboardAvoidingView, Platform, ScrollView, Text, TextInput } from "react-native";

@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import type { AgentRuntime } from "@autobots/adapter-kit";
 import type { Models } from "@earendil-works/pi-ai";
-import type { AgentRuntime } from "@rakazo/adapter-kit";
 
 const runtimeModels = new AsyncLocalStorage<Models>();
 

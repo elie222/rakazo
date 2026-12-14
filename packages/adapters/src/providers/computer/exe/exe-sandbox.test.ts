@@ -1,4 +1,4 @@
-import type { AdapterContext, ComputerRef, ProcessEvent } from "@rakazo/adapter-kit";
+import type { AdapterContext, ComputerRef, ProcessEvent } from "@autobots/adapter-kit";
 import { describe, expect, it } from "vitest";
 import {
   MachineRecords,
@@ -16,10 +16,10 @@ const context: AdapterContext = {
 };
 
 const computer: ComputerRef = {
-  id: "rakazo-box",
+  id: "autobots-box",
   botId: "bot-a",
   kind: "exe",
-  providerRef: "rakazo-box",
+  providerRef: "autobots-box",
 };
 
 async function collect(events: AsyncIterable<ProcessEvent>) {
@@ -38,8 +38,8 @@ describe("ExeSandboxProvider", () => {
   it("creates a tagged standalone VM from the computer image and boots it", async () => {
     const fake = new FakeExe();
     const provider = providerFor(fake, {
-      tag: "rakazo-computers",
-      computerImage: "ghcr.io/elie222/rakazo/computer:v1",
+      tag: "autobots-computers",
+      computerImage: "ghcr.io/sahilsaini432/autobots/computer:v1",
       cpus: 4,
       memory: "8GB",
     });
@@ -47,13 +47,13 @@ describe("ExeSandboxProvider", () => {
     const created = await provider.provision({ botId: "bot-a", homePath: "/unused" }, context);
 
     expect(created).toMatchObject({ kind: "exe", botId: "bot-a", fresh: true });
-    expect(created.providerRef).toMatch(/^rakazo-[0-9a-f]{16}$/);
+    expect(created.providerRef).toMatch(/^autobots-[0-9a-f]{16}$/);
     const made = fake.vms.get(created.providerRef!)!;
     expect(made.created).toEqual({
       name: created.providerRef,
-      image: "ghcr.io/elie222/rakazo/computer:v1",
-      tag: "rakazo-computers",
-      comment: "rakazo computer for bot bot-a",
+      image: "ghcr.io/sahilsaini432/autobots/computer:v1",
+      tag: "autobots-computers",
+      comment: "autobots computer for bot bot-a",
       cpus: 4,
       memory: "8GB",
     });
@@ -62,7 +62,7 @@ describe("ExeSandboxProvider", () => {
     const after = fake.runs.filter((run) => run.command[0] === EXEC_WRAPPER);
     expect(after.length).toBeGreaterThan(0);
     expect(fake.runs[0]?.command).toEqual([
-      expect.stringMatching(/^RAKAZO_EXTRA_ENV=/),
+      expect.stringMatching(/^AUTOBOTS_EXTRA_ENV=/),
       "bash",
       "-c",
       BOOT_SCRIPT,
@@ -89,33 +89,33 @@ describe("ExeSandboxProvider", () => {
   });
 
   it("reconnects to a running VM of the same bot and boots it again", async () => {
-    const fake = fakeWith(vm("rakazo-box"));
+    const fake = fakeWith(vm("autobots-box"));
     const found = await providerFor(fake).provision(
-      { botId: "bot-a", homePath: "/unused", providerKind: "exe", providerRef: "rakazo-box" },
+      { botId: "bot-a", homePath: "/unused", providerKind: "exe", providerRef: "autobots-box" },
       context,
     );
-    expect(found).toMatchObject({ providerRef: "rakazo-box", fresh: false });
+    expect(found).toMatchObject({ providerRef: "autobots-box", fresh: false });
     expect(fake.vms.size).toBe(1);
     // The boot script returns at once on a VM it already booted; one that restarted needs it.
-    expect(fake.vms.get("rakazo-box")?.boots).toBe(1);
+    expect(fake.vms.get("autobots-box")?.boots).toBe(1);
   });
 
   it("never reuses or deletes another bot's VM", async () => {
-    const fake = fakeWith(vm("rakazo-box", "bot-b"));
+    const fake = fakeWith(vm("autobots-box", "bot-b"));
     const provider = providerFor(fake);
     await expect(
       provider.provision(
-        { botId: "bot-a", homePath: "/unused", providerKind: "exe", providerRef: "rakazo-box" },
+        { botId: "bot-a", homePath: "/unused", providerKind: "exe", providerRef: "autobots-box" },
         context,
       ),
     ).rejects.toThrow("belongs to another bot");
     await expect(provider.destroy(computer, context)).rejects.toThrow("belongs to another bot");
-    expect(fake.vms.has("rakazo-box")).toBe(true);
+    expect(fake.vms.has("autobots-box")).toBe(true);
   });
 
   it("does not take a VM with the bot's comment but another tag", async () => {
-    const fake = fakeWith(vm("rakazo-box", "bot-a", ["someone-else"]));
-    await expect(providerFor(fake, { tag: "rakazo" }).destroy(computer, context)).rejects.toThrow(
+    const fake = fakeWith(vm("autobots-box", "bot-a", ["someone-else"]));
+    await expect(providerFor(fake, { tag: "autobots" }).destroy(computer, context)).rejects.toThrow(
       "belongs to another bot",
     );
   });
@@ -149,18 +149,18 @@ describe("ExeSandboxProvider", () => {
   });
 
   it("ignores a stored reference from another provider", async () => {
-    const fake = fakeWith(vm("rakazo-box"));
+    const fake = fakeWith(vm("autobots-box"));
     const created = await providerFor(fake).provision(
-      { botId: "bot-a", homePath: "/unused", providerKind: "incus", providerRef: "rakazo-box" },
+      { botId: "bot-a", homePath: "/unused", providerKind: "incus", providerRef: "autobots-box" },
       context,
     );
-    expect(created.providerRef).not.toBe("rakazo-box");
+    expect(created.providerRef).not.toBe("autobots-box");
   });
 
   it("replaces a stored VM that is no longer running", async () => {
-    const fake = fakeWith(vm("rakazo-box", "bot-a", ["rakazo"], "stopped"));
+    const fake = fakeWith(vm("autobots-box", "bot-a", ["autobots"], "stopped"));
     const created = await providerFor(fake).provision(
-      { botId: "bot-a", homePath: "/unused", providerKind: "exe", providerRef: "rakazo-box" },
+      { botId: "bot-a", homePath: "/unused", providerKind: "exe", providerRef: "autobots-box" },
       context,
     );
     expect(created.fresh).toBe(true);
@@ -168,10 +168,10 @@ describe("ExeSandboxProvider", () => {
   });
 
   it("replaces a running stored VM whose computer does not start again", async () => {
-    const fake = fakeWith(vm("rakazo-box"));
-    fake.vms.get("rakazo-box")!.computerDied = true;
+    const fake = fakeWith(vm("autobots-box"));
+    fake.vms.get("autobots-box")!.computerDied = true;
     const created = await providerFor(fake).provision(
-      { botId: "bot-a", homePath: "/unused", providerKind: "exe", providerRef: "rakazo-box" },
+      { botId: "bot-a", homePath: "/unused", providerKind: "exe", providerRef: "autobots-box" },
       context,
     );
     expect(created.fresh).toBe(true);
@@ -179,41 +179,41 @@ describe("ExeSandboxProvider", () => {
   });
 
   it("hands a stored VM it could not delete to the records before replacing it", async () => {
-    const fake = fakeWith(vm("rakazo-box", "bot-a", ["rakazo"], "stopped"));
+    const fake = fakeWith(vm("autobots-box", "bot-a", ["autobots"], "stopped"));
     fake.onCall = (call) => {
-      if (call === "rm rakazo-box") throw new Error("exe.dev rm: busy");
+      if (call === "rm autobots-box") throw new Error("exe.dev rm: busy");
     };
     const records = new MachineRecords();
     let created: ComputerRef | undefined;
     let endedAt = 0;
     const { left } = await settleMachineCleanup(async () => {
       created = await providerFor(fake, { unreferencedMachines: records }).provision(
-        { botId: "bot-a", homePath: "/unused", providerKind: "exe", providerRef: "rakazo-box" },
+        { botId: "bot-a", homePath: "/unused", providerKind: "exe", providerRef: "autobots-box" },
         context,
       );
       endedAt = Date.now();
     });
     expect(created?.fresh).toBe(true);
-    expect(left).toEqual([{ provider: "exe", machineId: "rakazo-box" }]);
-    const stored = records.dueIn(endedAt).find((entry) => entry.machineId === "rakazo-box");
+    expect(left).toEqual([{ provider: "exe", machineId: "autobots-box" }]);
+    const stored = records.dueIn(endedAt).find((entry) => entry.machineId === "autobots-box");
     expect(stored).toMatchObject({ homeKey: "bot-a" });
     expect(stored!.dueInMs).toBeLessThanOrEqual(0);
   });
 
   it("removes this bot's VMs that no saved reference points to before starting", async () => {
     const fake = fakeWith(
-      vm("rakazo-old"),
-      vm("rakazo-kept"),
-      vm("rakazo-other", "bot-b"),
-      vm("rakazo-foreign", "bot-a", ["x"]),
+      vm("autobots-old"),
+      vm("autobots-kept"),
+      vm("autobots-other", "bot-b"),
+      vm("autobots-foreign", "bot-a", ["x"]),
     );
-    fake.vms.get("rakazo-kept")!.status = "stopped";
-    const created = await providerFor(fake, { tag: "rakazo" }).provision(
-      { botId: "bot-a", homePath: "/unused", providerKind: "exe", providerRef: "rakazo-kept" },
+    fake.vms.get("autobots-kept")!.status = "stopped";
+    const created = await providerFor(fake, { tag: "autobots" }).provision(
+      { botId: "bot-a", homePath: "/unused", providerKind: "exe", providerRef: "autobots-kept" },
       context,
     );
     expect([...fake.vms.keys()].sort()).toEqual(
-      [created.providerRef, "rakazo-foreign", "rakazo-other"].sort(),
+      [created.providerRef, "autobots-foreign", "autobots-other"].sort(),
     );
   });
 
@@ -287,24 +287,24 @@ describe("ExeSandboxProvider", () => {
   });
 
   it("deletes the VM on stop and counts one already gone as removed", async () => {
-    const fake = fakeWith(vm("rakazo-box"));
+    const fake = fakeWith(vm("autobots-box"));
     const provider = providerFor(fake);
     await provider.stop(computer, context);
     expect(fake.vms.size).toBe(0);
     await expect(provider.stop(computer, context)).resolves.toBeUndefined();
     await expect(
       provider.deleteMachine(
-        { provider: "exe", machineId: "rakazo-box" },
+        { provider: "exe", machineId: "autobots-box" },
         AbortSignal.timeout(5_000),
       ),
     ).resolves.toBeUndefined();
   });
 
   it("reports whether the VM runs", async () => {
-    const fake = fakeWith(vm("rakazo-box"));
+    const fake = fakeWith(vm("autobots-box"));
     const provider = providerFor(fake);
     expect(await provider.isRunning(computer, context)).toBe(true);
-    fake.vms.get("rakazo-box")!.status = "stopped";
+    fake.vms.get("autobots-box")!.status = "stopped";
     expect(await provider.isRunning(computer, context)).toBe(false);
     fake.vms.clear();
     expect(await provider.isRunning(computer, context)).toBe(false);
@@ -312,7 +312,7 @@ describe("ExeSandboxProvider", () => {
 
   it("streams stdout and stderr separately and keeps the exit code", async () => {
     const fake = new FakeExe(() => ({ stdout: "out", stderr: "err", code: 7 }));
-    fake.vms.set("rakazo-box", vm("rakazo-box"));
+    fake.vms.set("autobots-box", vm("autobots-box"));
     const events = await collect(
       providerFor(fake).execute(
         computer,
@@ -326,29 +326,29 @@ describe("ExeSandboxProvider", () => {
       { type: "exit", code: 7 },
     ]);
     const run = fake.runs[0]!;
-    expect(run.name).toBe("rakazo-box");
+    expect(run.name).toBe("autobots-box");
     expect(run.command[0]).toBe(EXEC_WRAPPER);
     expect(run.command).toEqual(
-      expect.arrayContaining(["/home/rakazo/nested", "TEST_VALUE=value", "printf", "done"]),
+      expect.arrayContaining(["/home/autobots/nested", "TEST_VALUE=value", "printf", "done"]),
     );
     expect(run.input).toBeUndefined();
   });
 
   it("sends a file's content as the command's input", async () => {
     const fake = new FakeExe();
-    fake.vms.set("rakazo-box", vm("rakazo-box"));
+    fake.vms.set("autobots-box", vm("autobots-box"));
     await providerFor(fake).writeFile(
       computer,
       { path: "notes/today.txt", content: Buffer.from("hello there") },
       context,
     );
-    const write = fake.runs.find((run) => run.command.includes("rakazo-write"))!;
+    const write = fake.runs.find((run) => run.command.includes("autobots-write"))!;
     expect(write.input?.toString()).toBe("hello there");
   });
 
   it("stops a cancelled command", async () => {
     const fake = new FakeExe(() => "hang");
-    fake.vms.set("rakazo-box", vm("rakazo-box"));
+    fake.vms.set("autobots-box", vm("autobots-box"));
     const controller = new AbortController();
     const events = collect(
       providerFor(fake).execute(
@@ -365,7 +365,7 @@ describe("ExeSandboxProvider", () => {
 
   it("reports a command on a deleted VM as a gone computer", async () => {
     const fake = new FakeExe();
-    fake.vms.set("rakazo-box", vm("rakazo-box"));
+    fake.vms.set("autobots-box", vm("autobots-box"));
     const provider = providerFor(fake);
     expect(await provider.isRunning(computer, context)).toBe(true);
     fake.vms.clear();
@@ -376,7 +376,7 @@ describe("ExeSandboxProvider", () => {
 
   it("does not report a failure on a running VM as a gone computer", async () => {
     const fake = new FakeExe();
-    fake.vms.set("rakazo-box", vm("rakazo-box"));
+    fake.vms.set("autobots-box", vm("autobots-box"));
     const provider = providerFor(fake);
     fake.run = async () => {
       throw new Error("exe.dev API error (502) during ssh");
@@ -388,18 +388,18 @@ describe("ExeSandboxProvider", () => {
 
   it("serves screens through the VM's HTTPS proxy with a VM token", async () => {
     const fake = new FakeExe((command) =>
-      command.some((arg) => arg.includes("RAKAZO_DESKTOP="))
-        ? { stdout: "RAKAZO_DESKTOP=0:view-token\n" }
+      command.some((arg) => arg.includes("AUTOBOTS_DESKTOP="))
+        ? { stdout: "AUTOBOTS_DESKTOP=0:view-token\n" }
         : {},
     );
-    fake.vms.set("rakazo-box", vm("rakazo-box"));
+    fake.vms.set("autobots-box", vm("autobots-box"));
     const session = await providerFor(fake).connectScreen(
       computer,
       { view: "stream", interactive: false },
       context,
     );
-    expect(session.url).toMatch(/^https:\/\/rakazo-box\.exe\.xyz:\d+\/embed\.html/);
-    expect(session.headers?.["X-Exedev-Authorization"]).toMatch(/^Bearer token:rakazo-box:\d+$/);
+    expect(session.url).toMatch(/^https:\/\/autobots-box\.exe\.xyz:\d+\/embed\.html/);
+    expect(session.headers?.["X-Exedev-Authorization"]).toMatch(/^Bearer token:autobots-box:\d+$/);
     const expiresAt = Number(session.headers!["X-Exedev-Authorization"]!.split(":").at(-1));
     // It outlives the hour the screen capability that carries it lasts.
     expect(expiresAt * 1000).toBeGreaterThan(Date.now() + 60 * 60_000);

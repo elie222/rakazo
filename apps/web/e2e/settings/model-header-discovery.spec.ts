@@ -1,6 +1,6 @@
+import { deferred } from "@autobots/core/test-async";
 import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
-import { deferred } from "@rakazo/core/test-async";
 import {
   captureScreenshot,
   completeOnboarding,
@@ -34,7 +34,7 @@ for (const surface of ["settings", "onboarding"] as const) {
       }
       await signup(
         page,
-        `header-${surface}-${action}-${Date.now()}@rakazo.test`,
+        `header-${surface}-${action}-${Date.now()}@autobots.test`,
         "password12",
         "Header discovery",
       );

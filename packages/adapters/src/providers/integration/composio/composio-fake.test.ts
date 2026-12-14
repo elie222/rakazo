@@ -1,7 +1,7 @@
+import type { AdapterContext, ConnectorEvent } from "@autobots/adapter-kit";
+import { ConnectorAuthUnavailableError } from "@autobots/adapter-kit";
+import { CONNECTOR_AUTH_UNAVAILABLE } from "@autobots/contracts";
 import type { ConnectedAccountStatus } from "@composio/core";
-import type { AdapterContext, ConnectorEvent } from "@rakazo/adapter-kit";
-import { ConnectorAuthUnavailableError } from "@rakazo/adapter-kit";
-import { CONNECTOR_AUTH_UNAVAILABLE } from "@rakazo/contracts";
 import { describe, expect, it } from "vitest";
 import { createConnectorStack } from "../../../integrations/connector-registry.js";
 import { ComposioConnector } from "./composio-connector.js";

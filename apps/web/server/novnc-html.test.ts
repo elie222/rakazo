@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 import {
   collectNovncHtml,
   injectNovncStorageShim,
-  isNovncExtensionError,
   isNovncPage,
   MAX_NOVNC_HTML_BYTES,
   NOVNC_EXTENSION_ERROR,
@@ -146,13 +145,6 @@ describe("noVNC storage shim gate", () => {
     expect(stopped("")).toBe(false);
     expect(injectNovncStorageShim("<head>")).toContain(NOVNC_EXTENSION_ERROR.source);
   });
-
-  it("treats extension URLs as frame errors and leaves page errors alone", () => {
-    expect(isNovncExtensionError("chrome-extension://abc")).toBe(true);
-    expect(isNovncExtensionError("moz-extension://abc")).toBe(true);
-    expect(isNovncExtensionError("")).toBe(false);
-    expect(isNovncExtensionError("https://screens.example/vnc.html")).toBe(false);
-  });
 });
 
 describe("noVNC key bridge", () => {
@@ -182,8 +174,8 @@ describe("noVNC key bridge", () => {
           Object.assign(this, init);
         }
       },
-      ...(options.nativeKeys === false ? {} : { __rakazoNativeKeys: true }),
-      ...(options.existing ? { rakazoComputerKeyboard: options.existing } : {}),
+      ...(options.nativeKeys === false ? {} : { __autobotsNativeKeys: true }),
+      ...(options.existing ? { autobotsComputerKeyboard: options.existing } : {}),
     };
     const document = {
       documentElement: {
@@ -208,7 +200,7 @@ describe("noVNC key bridge", () => {
       window,
       events,
       install,
-      bridge: () => window.rakazoComputerKeyboard as Bridge | undefined,
+      bridge: () => window.autobotsComputerKeyboard as Bridge | undefined,
       draw() {
         drawn = true;
         observed?.();
@@ -311,7 +303,7 @@ describe("noVNC key bridge", () => {
     const own = { run() {} };
     const p = page({ canvas: false });
     p.install(injectNovncStorageShim("<head>"));
-    p.window.rakazoComputerKeyboard = own;
+    p.window.autobotsComputerKeyboard = own;
     p.draw();
     expect(p.bridge()).toBe(own);
   });
@@ -463,7 +455,7 @@ describe("noVNC frame state report", () => {
 
   it("posts loading at once, then follows noVNC's connection classes", () => {
     const p = page();
-    expect(p.posted).toEqual([{ rakazoScreen: "loading" }]);
+    expect(p.posted).toEqual([{ autobotsScreen: "loading" }]);
     p.classes.add("noVNC_connecting");
     p.mutate();
     p.mutate();
@@ -473,10 +465,10 @@ describe("noVNC frame state report", () => {
     p.classes.clear();
     p.mutate();
     expect(p.posted).toEqual([
-      { rakazoScreen: "loading" },
-      { rakazoScreen: "connecting" },
-      { rakazoScreen: "connected" },
-      { rakazoScreen: "disconnected" },
+      { autobotsScreen: "loading" },
+      { autobotsScreen: "connecting" },
+      { autobotsScreen: "connected" },
+      { autobotsScreen: "disconnected" },
     ]);
   });
 
@@ -490,9 +482,9 @@ describe("noVNC frame state report", () => {
     p.status.textContent = "Failed to connect to wss://screen.example/websockify?token=secret";
     p.mutate();
     expect(p.nativePosted).toEqual([
-      '{"rakazoScreen":"loading"}',
-      '{"rakazoScreen":"connected"}',
-      '{"rakazoScreen":"failed"}',
+      '{"autobotsScreen":"loading"}',
+      '{"autobotsScreen":"connected"}',
+      '{"autobotsScreen":"failed"}',
     ]);
     expect(page().nativePosted).toEqual([]);
   });
@@ -500,12 +492,12 @@ describe("noVNC frame state report", () => {
   it("gives the screen the keyboard back only when the app itself asks", () => {
     const p = page({ canvas: true });
     const message = p.windowListeners.message!;
-    message({ source: {}, data: { rakazoScreenFocus: true } });
-    message({ source: p.parent, data: { rakazoScreenFocus: "yes" } });
+    message({ source: {}, data: { autobotsScreenFocus: true } });
+    message({ source: p.parent, data: { autobotsScreenFocus: "yes" } });
     message({ source: p.parent, data: null });
-    message({ source: p.parent, data: { rakazoScreenFocus: true, extra: "x" } });
+    message({ source: p.parent, data: { autobotsScreenFocus: true, extra: "x" } });
     expect(p.canvas.focused).toBe(0);
-    message({ source: p.parent, data: { rakazoScreenFocus: true } });
+    message({ source: p.parent, data: { autobotsScreenFocus: true } });
     expect(p.canvas.focused).toBe(1);
   });
 
@@ -519,44 +511,44 @@ describe("noVNC frame state report", () => {
     p.status.textContent = "Failed to connect to server";
     p.mutate();
     expect(p.posted.at(-1)).toEqual({
-      rakazoScreen: "failed",
+      autobotsScreen: "failed",
       detail: "Failed to connect to server",
     });
   });
 
   it("reports the embed page's failure attribute, with or without a reason", () => {
     const p = page();
-    p.attributes.set("data-rakazo-screen-error", "");
+    p.attributes.set("data-autobots-screen-error", "");
     p.mutate();
-    expect(p.posted.at(-1)).toEqual({ rakazoScreen: "failed" });
+    expect(p.posted.at(-1)).toEqual({ autobotsScreen: "failed" });
     const reasoned = page();
-    reasoned.attributes.set("data-rakazo-screen-error", "Authentication failure");
+    reasoned.attributes.set("data-autobots-screen-error", "Authentication failure");
     reasoned.mutate();
     expect(reasoned.posted.at(-1)).toEqual({
-      rakazoScreen: "failed",
+      autobotsScreen: "failed",
       detail: "Authentication failure",
     });
   });
 
   it("reports an empty embed failure without a status bar", () => {
     const p = page({ canvas: true, statusBar: false });
-    expect(p.posted.at(-1)).toEqual({ rakazoScreen: "connecting" });
-    p.attributes.set("data-rakazo-screen-error", "");
+    expect(p.posted.at(-1)).toEqual({ autobotsScreen: "connecting" });
+    p.attributes.set("data-autobots-screen-error", "");
     p.mutate();
-    expect(p.posted.at(-1)).toEqual({ rakazoScreen: "failed" });
+    expect(p.posted.at(-1)).toEqual({ autobotsScreen: "failed" });
   });
 
-  it("treats a Rakazo embed page that built its viewer as connecting", () => {
+  it("treats a Autobots embed page that built its viewer as connecting", () => {
     const p = page({ canvas: true });
     p.mutate();
-    expect(p.posted).toEqual([{ rakazoScreen: "loading" }, { rakazoScreen: "connecting" }]);
+    expect(p.posted).toEqual([{ autobotsScreen: "loading" }, { autobotsScreen: "connecting" }]);
   });
 
   it("stays quiet about a page that has not started connecting", () => {
     const p = page({ readyState: "loading" });
-    expect(p.posted).toEqual([{ rakazoScreen: "loading" }]);
+    expect(p.posted).toEqual([{ autobotsScreen: "loading" }]);
     p.listeners.DOMContentLoaded?.();
     p.mutate();
-    expect(p.posted).toEqual([{ rakazoScreen: "loading" }]);
+    expect(p.posted).toEqual([{ autobotsScreen: "loading" }]);
   });
 });

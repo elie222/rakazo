@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
 
-import { i18n } from "@lingui/core";
-import type { LoginFieldInput } from "@rakazo/contracts";
+import type { LoginFieldInput } from "@autobots/contracts";
 import {
   AGENT_IMPORT_ASK_ACTION_ID,
   BLOCKED_ITEM_ANSWER,
   UNCHOSEN_ITEM_ANSWER,
-} from "@rakazo/contracts";
+} from "@autobots/contracts";
+import { i18n } from "@lingui/core";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { act } from "react";
@@ -15,7 +15,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 const favicon = vi.hoisted(() => ({ icon: null as string | null, asked: [] as string[] }));
-vi.mock("@rakazo/chat-ui/web", () => ({
+vi.mock("@autobots/chat-ui/web", () => ({
   ChatMarkdown: ({ children }: { children: ReactNode }) => <span>{children}</span>,
   useLinkFavicon: (href: string) => {
     if (href) favicon.asked.push(href);

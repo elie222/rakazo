@@ -1,10 +1,9 @@
 import {
-  COMPUTER_ALLOWANCE_USED_ERROR,
   COMPUTER_DAMAGED_ERROR,
   COMPUTER_PROVIDER_UNAVAILABLE_ERROR,
   COMPUTER_RATE_LIMIT_ERROR,
   COMPUTER_START_FAILED_ERROR,
-} from "@rakazo/contracts";
+} from "@autobots/contracts";
 
 /** The sandbox provider refused the request because an account rate limit or quota was hit. */
 export class SandboxRateLimitError extends Error {
@@ -28,15 +27,6 @@ export class SandboxRequestRejectedError extends Error {
   constructor() {
     super("The page browser could not accept this request, so nothing was done.");
     this.name = "SandboxRequestRejectedError";
-  }
-}
-
-/** The organization spent this month's computer allowance, so no computer that bills starts. */
-export class SandboxAllowanceUsedError extends Error {
-  readonly code = "SANDBOX_ALLOWANCE_USED";
-  constructor() {
-    super(COMPUTER_ALLOWANCE_USED_ERROR);
-    this.name = "SandboxAllowanceUsedError";
   }
 }
 

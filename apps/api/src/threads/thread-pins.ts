@@ -1,9 +1,9 @@
-import type { PinnedMessage } from "@rakazo/contracts";
-import { MessageBlock, MessageRole } from "@rakazo/contracts";
-import { ClientError, canPinMessage } from "@rakazo/core";
-import { messageReplyPreview } from "@rakazo/core/message-quote";
-import type { Prisma, PrismaClient } from "@rakazo/db";
-import { readMessageBlocks, THREAD_LOCK_TRANSACTION_OPTIONS } from "@rakazo/db";
+import type { PinnedMessage } from "@autobots/contracts";
+import { MessageBlock, MessageRole } from "@autobots/contracts";
+import { ClientError, canPinMessage } from "@autobots/core";
+import { messageReplyPreview } from "@autobots/core/message-quote";
+import type { Prisma, PrismaClient } from "@autobots/db";
+import { readMessageBlocks, THREAD_LOCK_TRANSACTION_OPTIONS } from "@autobots/db";
 import { withoutPeerRunMessages } from "./thread-message-pages.js";
 
 const maxPins = 20;

@@ -54,29 +54,28 @@ const NOT_PASSED: Record<string, string> = {
   DEMO_ACCOUNT_PASSWORD: "publishes a shared login; only throwaway pull request previews set it",
   PM2_HOME: "restart-supervisor detection for PM2 hosts; Compose restarts containers",
   INVOCATION_ID: "restart-supervisor detection for systemd hosts; Compose restarts containers",
-  RAKAZO_ALLOW_DEV_SECRETS: "development-only escape hatch for placeholder secrets",
-  RAKAZO_CLAUDE_CODE_SETUP_TOKEN:
+  AUTOBOTS_ALLOW_DEV_SECRETS: "development-only escape hatch for placeholder secrets",
+  AUTOBOTS_CLAUDE_CODE_SETUP_TOKEN:
     "the Claude Code CLI runs only from a source checkout; the images do not include it",
   EMAIL_EMULATOR: "ignored when NODE_ENV=production",
-  BILLING_EMULATOR: "ignored when NODE_ENV=production",
   NODE_USE_ENV_PROXY:
     "Node's own proxy switch, read to match it; Compose sends proxied traffic through HTTP_PROXY",
   NODE_OPTIONS: "Node's own startup flags, read to match its proxy switch; never set by Compose",
   NODE_TLS_REJECT_UNAUTHORIZED:
     "Node's own switch, read so a hostname CONNECT stays off while verification is disabled",
-  AWS_KMS_PROFILE: "for maintainer laptops; servers use AWS_KMS_ACCESS_KEY_ID and its secret",
   GIT_SHA: "baked into the image at build time; a pass-through entry would unset it",
   SHELL: "host shell for the desktop computer, which only the Electron app runs",
   CLOUDFLARE_ACCOUNT_ID: "written into Pi's environment from stored gateway settings",
   CLOUDFLARE_GATEWAY_ID: "written into Pi's environment from stored gateway settings",
   COMPOSE_PROJECT_NAME: "read by the updater sidecar, which has its own environment",
-  RAKAZO_COMPOSE_PROJECT_NAME: "read by the updater sidecar, which has its own environment",
-  RAKAZO_COMPUTER_PROXY_CONFIG: "built by the API and passed only to the computer prepare command",
-  RAKAZO_IMAGE_TAG: "read by deployment tooling and the updater sidecar, not app processes",
-  RAKAZO_DEPLOYED_MIGRATIONS: "passed only to the migration CLI by the production deploy script",
-  RAKAZO_IMAGE_TAG_PREVIOUS: "read by the updater sidecar, which has its own environment",
-  RAKAZO_DB_PACKAGE_DIR: "passed only to the migration CLI by the desktop app's native stack",
-  RAKAZO_ENV_FILE: "set by the desktop app's native stack so no stray .env is read",
+  AUTOBOTS_COMPOSE_PROJECT_NAME: "read by the updater sidecar, which has its own environment",
+  AUTOBOTS_COMPUTER_PROXY_CONFIG:
+    "built by the API and passed only to the computer prepare command",
+  AUTOBOTS_IMAGE_TAG: "read by deployment tooling and the updater sidecar, not app processes",
+  AUTOBOTS_DEPLOYED_MIGRATIONS: "passed only to the migration CLI by the production deploy script",
+  AUTOBOTS_IMAGE_TAG_PREVIOUS: "read by the updater sidecar, which has its own environment",
+  AUTOBOTS_DB_PACKAGE_DIR: "passed only to the migration CLI by the desktop app's native stack",
+  AUTOBOTS_ENV_FILE: "set by the desktop app's native stack so no stray .env is read",
   PROTECTED_BROWSER_IMAGE: PROTECTED_BROWSER_HOST,
   PROTECTED_BROWSER_SECCOMP_PROFILE: PROTECTED_BROWSER_HOST,
   LOCAL_VM_CLI: LOCAL_VM,
@@ -111,10 +110,9 @@ const INDIRECT = {
   shared: [
     // core/secrets-guard.ts resolves these by name.
     "SANDBOX_SUPERVISOR_TOKEN",
-    "MEETING_SIGNING_KEY",
     // pi-local-provider.ts reads these through a small helper.
-    "RAKAZO_LOCAL_CONTEXT_WINDOW",
-    "RAKAZO_LOCAL_MAX_TOKENS",
+    "AUTOBOTS_LOCAL_CONTEXT_WINDOW",
+    "AUTOBOTS_LOCAL_MAX_TOKENS",
     // The OTLP exporter reads its standard settings itself.
     "OTEL_EXPORTER_OTLP_HEADERS",
     "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
@@ -136,7 +134,14 @@ const INDIRECT = {
     // core/secrets-guard.ts resolves these by name.
     "SCREEN_PROXY_SECRET",
   ],
-  worker: [],
+  worker: [
+    // The shared environment block also passes the API's email settings; the worker sends no email.
+    "EMAIL_API_KEY",
+    "EMAIL_FROM",
+    "EMAIL_PROVIDER",
+    "EMAIL_REPLY_TO",
+    "SMTP_URL",
+  ],
 } as const;
 
 const ENV_NAME = "[A-Z][A-Z0-9_]+";
@@ -290,13 +295,12 @@ describe("api and worker environment allowlists", () => {
         "BETTER_AUTH_SECRET",
         "OIDC_CLIENT_SECRET",
         "SCREEN_PROXY_SECRET",
-        "RAKAZO_UPDATER_TOKEN",
-        "STRIPE_SECRET_KEY",
+        "AUTOBOTS_UPDATER_TOKEN",
         "POSTGRES_PASSWORD",
       ]) {
         expect(worker).not.toHaveProperty(key);
       }
-      expect(stackEnvironment(files, "api")).not.toHaveProperty("RAKAZO_UPDATER_TOKEN");
+      expect(stackEnvironment(files, "api")).not.toHaveProperty("AUTOBOTS_UPDATER_TOKEN");
       // The database password reaches both processes only inside DATABASE_URL.
       expect(stackEnvironment(files, "api")).not.toHaveProperty("POSTGRES_PASSWORD");
       // The owner login goes only to the migrate container, which gets nothing else.

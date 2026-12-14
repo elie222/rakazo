@@ -1,15 +1,15 @@
 import { domainToASCII } from "node:url";
-import { ipVersion } from "@rakazo/contracts";
-import { isPublicSuffix } from "@rakazo/core/egress";
+import { ipVersion } from "@autobots/contracts";
+import { isPublicSuffix } from "@autobots/core/egress";
 
 /**
- * Hosts an operator lists in `RAKAZO_PROXY_CONNECT_BY_HOSTNAME_HOSTS`. A listed host may be sent
+ * Hosts an operator lists in `AUTOBOTS_PROXY_CONNECT_BY_HOSTNAME_HOSTS`. A listed host may be sent
  * to the proxy by name instead of by the address that was checked. Unset means no host is listed,
  * which is the default and leaves the checked-address tunnel unchanged.
  */
 export type ProxyConnectHostPattern = { wildcard: boolean; hostname: string };
 
-const ENV_NAME = "RAKAZO_PROXY_CONNECT_BY_HOSTNAME_HOSTS";
+const ENV_NAME = "AUTOBOTS_PROXY_CONNECT_BY_HOSTNAME_HOSTS";
 
 const ENTRY = /^[a-z0-9\u0080-\uffff.-]+$/;
 const LABEL = /^(?!-)[a-z0-9-]{1,63}(?<!-)$/;

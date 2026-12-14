@@ -1,6 +1,6 @@
-import type { RoutineEventFilter, RoutineEventTrigger } from "@rakazo/contracts";
-import { ROUTINE_EVENT_FIELDS, ROUTINE_EVENT_WHOLE_FIELDS } from "@rakazo/contracts";
-import { quotedEventPhrases } from "@rakazo/core/routine-presets";
+import type { RoutineEventFilter, RoutineEventTrigger } from "@autobots/contracts";
+import { ROUTINE_EVENT_FIELDS, ROUTINE_EVENT_WHOLE_FIELDS } from "@autobots/contracts";
+import { quotedEventPhrases } from "@autobots/core/routine-presets";
 
 type RoutineEventMessage = {
   id: string;
@@ -27,10 +27,6 @@ const fields: Record<string, RoutineEventMessage> = {
   branch: /* i18n */ { id: "qQHMSM", message: "branch" },
   result: /* i18n */ { id: "ORYfvg", message: "CI result" },
 };
-
-export function englishRoutineEventMessage({ message, values }: RoutineEventMessage): string {
-  return message.replace(/\{(\w+)\}/g, (match, key: string) => values?.[key] ?? match);
-}
 
 /** The saved field in words. Body paths and item fields use the owner's own wording. */
 export function describeRoutineEventField(

@@ -1,5 +1,5 @@
+import type { ThreadSnapshot } from "@autobots/contracts";
 import { expect, test } from "@playwright/test";
-import type { ThreadSnapshot } from "@rakazo/contracts";
 import {
   activeBotId,
   captureScreenshot,
@@ -11,7 +11,7 @@ import {
 
 test("a bot connects an app inline in a normal chat", async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 1280, height: 900 });
-  await signup(page, `inline-connect-${Date.now()}@rakazo.test`, "password12", "Sample");
+  await signup(page, `inline-connect-${Date.now()}@autobots.test`, "password12", "Sample");
   await completeOnboarding(page);
   const botId = activeBotId(page);
   await rpc(page, "onboarding/dismissFocus", { botId });
@@ -65,7 +65,7 @@ test("a bot connects an app inline in a normal chat", async ({ page }, testInfo)
 
 test("one group sign-in resolves both bots' requests", async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 1280, height: 900 });
-  await signup(page, `group-connect-${Date.now()}@rakazo.test`, "password12", "Sample");
+  await signup(page, `group-connect-${Date.now()}@autobots.test`, "password12", "Sample");
   await completeOnboarding(page);
   const firstBotId = activeBotId(page);
   const peerId = await createNamedBot(page, "Assistant");

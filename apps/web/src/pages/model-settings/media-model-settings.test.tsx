@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
+
+import type { MediaModelsView } from "@autobots/contracts";
+import { flush } from "@autobots/core/test-async";
 import { i18n } from "@lingui/core";
-import type { MediaModelsView } from "@rakazo/contracts";
-import { flush } from "@rakazo/core/test-async";
 import { notifyManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";

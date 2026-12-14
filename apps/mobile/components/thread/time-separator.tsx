@@ -1,6 +1,6 @@
+import { formatTimeSeparator } from "@autobots/core";
+import { typeScale } from "@autobots/ui-tokens";
 import { useLingui } from "@lingui/react/macro";
-import { formatTimeSeparator } from "@rakazo/core";
-import { typeScale } from "@rakazo/ui-tokens";
 import { Text } from "react-native";
 import { mobileTokens } from "../../lib/appearance/appearance";
 import { useDateLocale } from "../../lib/i18n/i18n";

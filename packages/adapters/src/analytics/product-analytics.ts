@@ -1,7 +1,7 @@
 import { createHmac, randomUUID } from "node:crypto";
-import type { ProductAnalytics } from "@rakazo/adapter-kit";
-import { AnalyticsEvent, AnalyticsPersonProperties } from "@rakazo/contracts";
-import { getLogger } from "@rakazo/logging";
+import type { ProductAnalytics } from "@autobots/adapter-kit";
+import { AnalyticsEvent } from "@autobots/contracts";
+import { getLogger } from "@autobots/logging";
 
 /** Vendor configuration and translation stay here; no SDK ever reads the UI or request context. */
 export function createProductAnalytics(
@@ -99,18 +99,6 @@ export function createProductAnalytics(
         },
       });
     },
-    setPersonProperties(userId, input) {
-      const parsed = AnalyticsPersonProperties.safeParse(input);
-      if (!parsed.success || typeof userId !== "string" || !userId || pending.length >= 256) return;
-      // Setting a property creates the person profile that ordinary events skip.
-      enqueue({
-        event: "$set",
-        distinct_id: distinctId(userId),
-        uuid: randomUUID(),
-        timestamp: new Date().toISOString(),
-        properties: { $set: parsed.data, source: "product", $geoip_disable: true },
-      });
-    },
     flush,
   };
 }
@@ -122,11 +110,6 @@ function logAnalytics(): ProductAnalytics {
       const parsed = AnalyticsEvent.safeParse(input);
       if (parsed.success)
         getLogger().info("analytics event", { "analytics.event": parsed.data, experiments });
-    },
-    setPersonProperties(_userId, input) {
-      const parsed = AnalyticsPersonProperties.safeParse(input);
-      if (parsed.success)
-        getLogger().info("analytics person properties", { "analytics.person": parsed.data });
     },
     flush: async () => {},
   };

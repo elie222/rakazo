@@ -3,9 +3,9 @@ import {
   EncryptedSecretStore,
   loadAdminDeploymentModelKey,
   matchingAdminDeploymentModel,
-} from "@rakazo/adapters";
-import type { Actor } from "@rakazo/contracts";
-import { asSystem, createDb } from "@rakazo/db";
+} from "@autobots/adapters";
+import type { Actor } from "@autobots/contracts";
+import { asSystem, createDb } from "@autobots/db";
 import { expect, it, vi } from "vitest";
 import type { DeploymentModelSettingsDeps } from "./deployment-model-settings.js";
 import {

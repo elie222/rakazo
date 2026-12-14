@@ -1,13 +1,13 @@
 import { createHash, randomUUID } from "node:crypto";
-import type { ComputerMode } from "@rakazo/contracts";
-import { ComputerModeSchema } from "@rakazo/contracts";
-import { ClientError } from "@rakazo/core";
+import type { ComputerMode } from "@autobots/contracts";
+import { ComputerModeSchema } from "@autobots/contracts";
+import { ClientError } from "@autobots/core";
 import type { PrismaClient } from "../database/client.js";
 import { Prisma } from "../database/client.js";
 import { runAsSystem, runAsSystemInTransaction } from "../database/row-security.js";
 import { withTransactionRetry } from "../database/transaction-retry.js";
 
-export type { ComputerMode } from "@rakazo/contracts";
+export type { ComputerMode } from "@autobots/contracts";
 
 /**
  * Whether this person may act on a computer's user control. Members of a Space share its

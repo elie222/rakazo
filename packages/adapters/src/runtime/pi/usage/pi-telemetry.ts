@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import type { AgentRunRequest } from "@autobots/adapter-kit";
 import type { SpanAttributes, TelemetryContext, TelemetrySpan } from "@earendil-works/pi-telemetry";
-import type { AgentRunRequest } from "@rakazo/adapter-kit";
 
 const current = new AsyncLocalStorage<TelemetryContext>();
 let exporter: Promise<{ context: TelemetryContext; shutdown(): Promise<void> }> | undefined;
@@ -23,11 +23,11 @@ export async function withPiTelemetry<T>(
   }
   return telemetry.startSpan(
     {
-      name: "rakazo.agent.run",
+      name: "autobots.agent.run",
       attributes: {
-        "rakazo.bot.id": request.botId,
-        "rakazo.run.id": request.runId,
-        "rakazo.routine.id": request.routineId ?? undefined,
+        "autobots.bot.id": request.botId,
+        "autobots.run.id": request.runId,
+        "autobots.routine.id": request.routineId ?? undefined,
       },
     },
     (span) => current.run(span, () => work(span)),

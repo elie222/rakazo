@@ -1,4 +1,3 @@
-import { useLingui } from "@lingui/react/macro";
 import type {
   AiDataUse,
   MessageBlock,
@@ -6,7 +5,7 @@ import type {
   PageImages,
   PageSectionAnchor,
   PageState,
-} from "@rakazo/contracts";
+} from "@autobots/contracts";
 import {
   ensureAiDataConsent,
   newClientId,
@@ -14,8 +13,9 @@ import {
   pageReply,
   pageReplyText,
   pageViewerDocument,
-} from "@rakazo/core";
-import { bestEffort } from "@rakazo/logging/best-effort";
+} from "@autobots/core";
+import { bestEffort } from "@autobots/logging/best-effort";
+import { useLingui } from "@lingui/react/macro";
 import type { QueryKey } from "@tanstack/react-query";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import {

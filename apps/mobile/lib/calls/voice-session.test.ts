@@ -16,7 +16,7 @@ vi.mock("expo-localization", () => ({ getLocales: () => [{ languageTag: "en-US" 
 vi.mock("../settings/ai-consent", () => ({ promptAiConsent: vi.fn() }));
 vi.mock("expo-file-system", () => ({
   File: class {
-    uri = "file:///cache/rakazo-voice.mp3";
+    uri = "file:///cache/autobots-voice.mp3";
     create() {}
     writeSync() {}
     delete() {}

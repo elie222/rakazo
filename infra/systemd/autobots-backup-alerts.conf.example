@@ -1,0 +1,9 @@
+# Optional drop-in: /etc/systemd/system/autobots-backup.service.d/alerts.conf
+[Unit]
+OnFailure=autobots-backup-alert.service
+
+[Service]
+ExecStartPost=-/usr/local/sbin/autobots-host-alert backup-failure ""
+ReadWritePaths=/var/lib/autobots/alerts
+StateDirectory=autobots/alerts
+StateDirectoryMode=0700

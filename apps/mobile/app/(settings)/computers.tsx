@@ -1,5 +1,5 @@
+import type { UserDeviceSummary } from "@autobots/contracts";
 import { useLingui } from "@lingui/react/macro";
-import type { UserDeviceSummary } from "@rakazo/contracts";
 import { useState } from "react";
 import {
   ActivityIndicator,
@@ -10,7 +10,6 @@ import {
   Text,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { ComputerSizeRow, computerSizeRead } from "../../components/computers/computer-size-row";
 import { NativeActionButton } from "../../components/native/native-action-button";
 import { SettingsGroup, SettingsRow } from "../../components/settings/settings-group";
 import { listUserDevices, removeUserDevice } from "../../lib/account/user-devices";
@@ -28,8 +27,6 @@ export default function ComputersSettings() {
   const { t } = useLingui();
   const devicesRead = accountQuery("userDevices", listUserDevices);
   const devicesQuery = useScreenQuery(devicesRead);
-  const cloudQuery = useScreenQuery(computerSizeRead(ACCOUNT_SETTINGS));
-  const cloud = cloudQuery.data;
   const [refreshing, setRefreshing] = useState(false);
 
   // Paired devices are not an rpc, so this save writes through their own route.
@@ -48,14 +45,14 @@ export default function ComputersSettings() {
   const devices = devicesQuery.data?.filter(
     (device) => !(removal.pending && removal.input?.deviceId === device.deviceId),
   );
-  const loadFailure = devicesQuery.error ?? cloudQuery.error;
+  const loadFailure = devicesQuery.error;
   const loadError = loadFailure ? errorText(loadFailure, t`Could not load`) : null;
   const error = removal.error ? errorText(removal.error, t`Could not remove`) : loadError;
 
   async function refresh() {
     setRefreshing(true);
     removal.reset();
-    await Promise.all([devicesQuery.refetch(), cloudQuery.refetch()]);
+    await devicesQuery.refetch();
     setRefreshing(false);
   }
 
@@ -82,16 +79,11 @@ export default function ComputersSettings() {
         {!devices && !error ? (
           <ActivityIndicator color={native.secondaryLabel} accessibilityLabel={t`Loading…`} />
         ) : null}
-        {cloud ? (
-          <SettingsGroup>
-            <ComputerSizeRow target={ACCOUNT_SETTINGS} setting={cloud} />
-          </SettingsGroup>
-        ) : null}
-        {devices?.length === 0 && cloud === null ? (
+        {devices?.length === 0 ? (
           <Text style={styles.secondary}>{t`No paired computers`}</Text>
         ) : null}
         {devices?.length ? (
-          <SettingsGroup label={cloud ? t`Your devices` : undefined}>
+          <SettingsGroup label={t`Your devices`}>
             {devices.map((device) => {
               const status = device.connected ? t`Connected` : t`Offline`;
               return (
@@ -117,7 +109,7 @@ export default function ComputersSettings() {
           <NativeActionButton
             fill={false}
             label={t`Retry`}
-            onPress={() => void Promise.all([devicesQuery.refetch(), cloudQuery.refetch()])}
+            onPress={() => void devicesQuery.refetch()}
             prominence="secondary"
           />
         ) : null}

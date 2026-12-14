@@ -3,7 +3,7 @@ import {
   BUILTIN_TOOL_NAMES,
   DisabledBuiltinToolsSchema,
   FLEET_TOOL_NAMES,
-} from "@rakazo/contracts";
+} from "@autobots/contracts";
 import { describe, expect, it } from "vitest";
 import {
   offersAgentConnectionTools,
@@ -11,11 +11,7 @@ import {
 } from "./runs/tools/run-tool-selection.js";
 import { inferScript, ScriptedAgentRuntime } from "./runtime/scripted-runtime.js";
 import { EncryptedSecretStore } from "./secrets/secrets.js";
-import {
-  agentConnectionTools,
-  builtinAgentTools,
-  DELEGATION_TOOL_NAMES,
-} from "./tools/builtin.tool-definition.js";
+import { agentConnectionTools, builtinAgentTools } from "./tools/builtin.tool-definition.js";
 
 describe("secret store", () => {
   it("round-trips and never stores plaintext in ciphertext", async () => {
@@ -182,10 +178,6 @@ describe("scripted runtime", () => {
 });
 
 describe("builtin tools", () => {
-  it("keeps every bot management tool out of helper tool lists", () => {
-    for (const name of FLEET_TOOL_NAMES) expect(DELEGATION_TOOL_NAMES.has(name), name).toBe(true);
-  });
-
   it("offers subagents action tools without further delegation or parent configuration", () => {
     const options = {
       graphicalToolsAllowed: true,
@@ -324,18 +316,5 @@ describe("builtin tools", () => {
         .filter((name) => serviceNames.includes(name));
     expect(services({})).toEqual([]);
     expect(services({ paidServicesEnabled: true })).toEqual(serviceNames);
-    expect(enabled).not.toContain("read_meeting_transcript");
-    expect(
-      selectBuiltinToolsForRun({ ...options, meetingTranscriptsAvailable: true }).map(
-        (tool) => tool.name,
-      ),
-    ).toContain("read_meeting_transcript");
-    expect(
-      selectBuiltinToolsForRun({
-        ...options,
-        meetingTranscriptsAvailable: true,
-        disabledBuiltinTools: ["read_meeting_transcript"],
-      }).map((tool) => tool.name),
-    ).not.toContain("read_meeting_transcript");
   });
 });

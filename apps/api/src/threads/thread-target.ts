@@ -1,23 +1,22 @@
-import { ORPCError } from "@orpc/server";
 import type {
   JobPublisher,
   NotificationProvider,
   ProductAnalytics,
   SandboxProvider,
-} from "@rakazo/adapter-kit";
-import { notifyMemberMessage, wakeRun } from "@rakazo/adapters";
+} from "@autobots/adapter-kit";
+import { notifyMemberMessage, wakeRun } from "@autobots/adapters";
 import type {
   Actor,
   GroupMember,
   MessageBlock,
   ReplyPreview,
   ReplyQuoteInput,
-} from "@rakazo/contracts";
+} from "@autobots/contracts";
 import {
   GROUP_MEMBER_MIN,
   MessageBlock as MessageBlockSchema,
   resolveBotAvatarSet,
-} from "@rakazo/contracts";
+} from "@autobots/contracts";
 import {
   ACTIVE_RUN_STATUSES,
   BACKGROUND_HELPER_TRIGGER,
@@ -31,9 +30,9 @@ import {
   QUEUE_HOLDING_RUN_STATUSES,
   resolveGroupTargetBotIds,
   runReadsThreadHistory,
-} from "@rakazo/core";
-import { messageReplyPreview } from "@rakazo/core/message-quote";
-import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
+} from "@autobots/core";
+import { messageReplyPreview } from "@autobots/core/message-quote";
+import type { Prisma, PrismaClient, ThreadEvents } from "@autobots/db";
 import {
   answerWaitingRunWithTextInTransaction,
   appendEventInTransaction,
@@ -54,8 +53,9 @@ import {
   THREAD_LOCK_TRANSACTION_OPTIONS,
   touchGroupUpdatedAt,
   withTransactionRetry,
-} from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+} from "@autobots/db";
+import { getLogger } from "@autobots/logging";
+import { ORPCError } from "@orpc/server";
 import {
   buildSendPrompt,
   buildUserMessageBlocks,

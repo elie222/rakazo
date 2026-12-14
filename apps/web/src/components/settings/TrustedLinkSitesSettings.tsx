@@ -1,5 +1,5 @@
+import { Button } from "@autobots/ui-web";
 import { Trans, useLingui } from "@lingui/react/macro";
-import { Button } from "@rakazo/ui-web";
 import { useTrustedLinkSites } from "../../lib/integrations/trusted-link-sites";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
 import { SpaceRpcProvider } from "../../lib/query/space-rpc";

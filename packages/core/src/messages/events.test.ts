@@ -1,4 +1,4 @@
-import type { MessageBlock } from "@rakazo/contracts";
+import type { MessageBlock } from "@autobots/contracts";
 import { describe, expect, it } from "vitest";
 import { modelFallbackFailure, normalizeRunError } from "../runs/run-error.js";
 import {
@@ -24,9 +24,7 @@ import {
   sanitizeUtf16ForJson,
   splitToolHistory,
   stripLiveStreamingProgress,
-  toolNameFromLabel,
   trackToolCallStreak,
-  trackToolNameStreak,
   withLiveStreamingProgress,
   withoutLastToolStepNotes,
   withToolHistory,
@@ -743,13 +741,6 @@ describe("projectMessages", () => {
   });
 });
 
-describe("toolNameFromLabel", () => {
-  it("turns a displayed name back into the tool name", () => {
-    expect(toolNameFromLabel(" Write  file ")).toBe("Write_file");
-    expect(toolNameFromLabel("write_file")).toBe("write_file");
-  });
-});
-
 describe("appToolLabel", () => {
   it("drops the app's own prefix only", () => {
     expect(appToolLabel("GMAIL_SEND_EMAIL", "gmail")).toBe("Send email");
@@ -840,28 +831,6 @@ describe("trackToolCallStreak", () => {
     let streak = trackToolCallStreak({ key: undefined, count: 0 }, "read_file", { offset: 1 });
     streak = trackToolCallStreak(streak, "read_file", { offset: 2 });
     expect(streak).toMatchObject({ count: 1, shapeCount: 1 });
-  });
-});
-
-describe("trackToolNameStreak", () => {
-  it("starts a streak of 1 for the first call", () => {
-    expect(trackToolNameStreak({ name: undefined, count: 0 }, "shell")).toEqual({
-      name: "shell",
-      count: 1,
-    });
-  });
-
-  it("increments the count when the same tool name repeats, even with different arguments", () => {
-    const first = trackToolNameStreak({ name: undefined, count: 0 }, "shell");
-    expect(trackToolNameStreak(first, "shell")).toEqual({ name: "shell", count: 2 });
-  });
-
-  it("resets the streak when a different tool is called", () => {
-    const first = trackToolNameStreak({ name: undefined, count: 0 }, "shell");
-    expect(trackToolNameStreak(first, "recall_memory")).toEqual({
-      name: "recall_memory",
-      count: 1,
-    });
   });
 });
 

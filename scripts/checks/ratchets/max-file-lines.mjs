@@ -6,7 +6,7 @@ export const message = `A new source file may not exceed ${SOURCE_LIMIT} lines. 
 
 export const include = ["**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs,astro,css,py,sh,swift,kt}"];
 
-export const exclude = ["apps/www/src/i18n/**"];
+export const exclude = [];
 
 /** One hit for a source file over the limit. */
 export function count(text, file) {

@@ -3,7 +3,7 @@ import type {
   ModelCredential,
   ModelSettings,
   ThinkingLevel,
-} from "@rakazo/contracts";
+} from "@autobots/contracts";
 import {
   canonicalPiProviderId,
   DEFAULT_MODEL_CONTEXT_WINDOW,
@@ -15,7 +15,7 @@ import {
   parseModelMaxImagesPerPrompt,
   parseModelMaxTokens,
   ThinkingLevelSchema,
-} from "@rakazo/contracts";
+} from "@autobots/contracts";
 import {
   clampCatalogThinkingLevel,
   compatibleThinkingLevels,

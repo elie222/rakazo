@@ -1,4 +1,4 @@
-import type { PrismaClient } from "@rakazo/db";
+import type { PrismaClient } from "@autobots/db";
 import { describe, expect, it, vi } from "vitest";
 import type { AdminContext } from "./admin-command.js";
 import { AdminCommandError } from "./admin-command.js";

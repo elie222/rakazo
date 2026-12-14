@@ -1,6 +1,6 @@
-import type { SecretStore } from "@rakazo/adapter-kit";
-import type { PageShareSecret } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+import type { SecretStore } from "@autobots/adapter-kit";
+import type { PageShareSecret } from "@autobots/db";
+import { getLogger } from "@autobots/logging";
 
 /**
  * Deleting a page link's secret row does not reach a remote secret provider, so once that delete

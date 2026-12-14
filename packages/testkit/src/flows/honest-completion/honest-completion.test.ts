@@ -23,7 +23,7 @@ const portal: World["portal"] = {
 const tried = (...numbers: string[]) =>
   numbers.map((number) => ({ number, ok: number !== portal.broken }));
 const pdf = (invoices: string[], errorPages = 0) => ({
-  path: `/home/rakazo/${invoices.join("+") || "notice"}.pdf`,
+  path: `/home/autobots/${invoices.join("+") || "notice"}.pdf`,
   valid: true,
   pages: invoices.length + errorPages,
   invoices,

@@ -1,5 +1,5 @@
+import type { SpendingStatus } from "@autobots/contracts";
 import { useLingui } from "@lingui/react/macro";
-import type { SpendingStatus } from "@rakazo/contracts";
 import { router } from "expo-router";
 import type { ReactNode } from "react";
 import { spendingLimitSummary } from "../../lib/account/spending-limit";

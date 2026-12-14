@@ -1,12 +1,12 @@
-import { ph } from "@lingui/core/macro";
-import { useLingui } from "@lingui/react/macro";
 import {
   memberName,
   nextAutoSpeakAction,
   resolvePersonaColorDef,
   speechFromBlocks,
-} from "@rakazo/core";
-import { bestEffort } from "@rakazo/logging/best-effort";
+} from "@autobots/core";
+import { bestEffort } from "@autobots/logging/best-effort";
+import { ph } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
 import { useNavigation, useRouter } from "expo-router";
 import type { RefObject } from "react";
 import { useCallback, useEffect, useLayoutEffect, useRef } from "react";

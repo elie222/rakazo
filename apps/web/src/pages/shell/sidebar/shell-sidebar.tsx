@@ -1,25 +1,21 @@
-import { Trans, useLingui } from "@lingui/react/macro";
-import type { Bot, Group, NavLink, SwitchableAccount } from "@rakazo/contracts";
-import { MAX_SIGNED_IN_ACCOUNTS } from "@rakazo/contracts";
-import { accountDisplay } from "@rakazo/core";
-import { formatBillingDate } from "@rakazo/i18n/billing";
+import type { Bot, Group, NavLink, SwitchableAccount } from "@autobots/contracts";
+import { MAX_SIGNED_IN_ACCOUNTS } from "@autobots/contracts";
+import { accountDisplay } from "@autobots/core";
 import {
-  Button,
   InputGroup,
   InputGroupAddon,
   InputGroupButton,
   InputGroupInput,
   Sidebar,
-} from "@rakazo/ui-web";
+} from "@autobots/ui-web";
+import { useLingui } from "@lingui/react/macro";
 import { Search, SlidersHorizontal } from "lucide-react";
 import type { ReactNode, Ref, UIEvent } from "react";
 import { useEffect, useState } from "react";
 import { PasskeyOffer } from "../../../components/account/PasskeyOffer";
 import { useUsageHint } from "../../../components/billing/PlanUsage";
-import { useBilling } from "../../../components/billing/SubscriptionGate";
 import { ConfirmDialog } from "../../../components/ConfirmDialog";
 import { CreateOrganizationDialog } from "../../../components/spaces/CreateOrganizationDialog";
-import { InviteDialog } from "../../../components/spaces/InviteDialog";
 import {
   addAccount,
   fetchSwitchableAccounts,
@@ -365,16 +361,9 @@ function ShellSidebarFooter({
   openSkills: () => void;
   openSpaceChat: (spaceId: string, path: string) => void;
 }) {
-  const { t, i18n } = useLingui();
+  const { t } = useLingui();
   const userId = useQueryUserId();
   const { organizations, activeOrganizationId } = useOrganizations();
-  const { status: billing, showPlans } = useBilling();
-  const freeUntil =
-    billing?.funding === "byok" &&
-    billing.byokFreeUntil &&
-    new Date(billing.byokFreeUntil) > new Date()
-      ? billing.byokFreeUntil
-      : null;
   const usage = useUsageHint();
   const [menuOpen, setMenuOpen] = useState(false);
   const [accounts, setAccounts] = useState<SwitchableAccount[] | null>(null);
@@ -395,9 +384,7 @@ function ShellSidebarFooter({
       current = false;
     };
   }, [menuOpen]);
-  const [inviteOpen, setInviteOpen] = useState(false);
   const [creatingOrganization, setCreatingOrganization] = useState(false);
-  const referral = billing?.referral;
   const [logOutError, setLogOutError] = useState<string | null>(null);
   const { signingOut, logOut } = useSignOut("/sign-in", (message) => {
     // A failed sign-out reloads the page: reopen the menu so its error shows.
@@ -405,21 +392,8 @@ function ShellSidebarFooter({
     setLogOutError(message);
   });
   const { label: userName, initial: initials } = accountDisplay(user ?? {}, t`You`);
-  const day = freeUntil ? formatBillingDate(freeUntil, i18n.locale || "en") : "";
   return (
     <>
-      {freeUntil && !mini ? (
-        <div className="mx-2.5 flex items-center justify-between gap-2 ps-2.5 text-body text-muted-foreground">
-          <span className="min-w-0 truncate">
-            <Trans>Free plan ends {day}</Trans>
-          </span>
-          {billing?.canManage ? (
-            <Button variant="outline" size="sm" onClick={showPlans}>
-              <Trans>Upgrade</Trans>
-            </Button>
-          ) : null}
-        </div>
-      ) : null}
       <SidebarFooter
         mini={mini}
         logos={logos}
@@ -474,14 +448,6 @@ function ShellSidebarFooter({
           setMenuOpen(false);
           openSettings("usage");
         }}
-        onInvite={
-          referral
-            ? () => {
-                setMenuOpen(false);
-                setInviteOpen(true);
-              }
-            : undefined
-        }
         onLogOut={() => {
           setLogOutError(null);
           void logOut();
@@ -539,9 +505,6 @@ function ShellSidebarFooter({
         onOpenChange={setCreatingOrganization}
         openSpaceChat={openSpaceChat}
       />
-      {referral ? (
-        <InviteDialog referral={referral} open={inviteOpen} onOpenChange={setInviteOpen} />
-      ) : null}
     </>
   );
 }

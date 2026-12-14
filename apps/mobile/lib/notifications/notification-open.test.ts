@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
   notificationOpenTarget,
-  notificationOpenTargetFromLink,
   notificationResponseRoute,
   threadRouteId,
   threadRouteSpaceOnFocus,
@@ -80,46 +79,14 @@ describe("notification tap routing", () => {
   it("reads the Android notification extra keys", () => {
     expect(
       notificationOpenTarget({
-        "rakazo.botId": "bot-1",
-        "rakazo.threadId": "thread-9",
-        "rakazo.spaceId": "space-2",
+        "autobots.botId": "bot-1",
+        "autobots.threadId": "thread-9",
+        "autobots.spaceId": "space-2",
       }),
     ).toEqual({
       pathname: "/thread",
       params: { botId: "bot-1", threadId: "thread-9", spaceId: "space-2" },
     });
-  });
-
-  it("opens the thread named by an Android deep link, including its thread id", () => {
-    expect(
-      notificationOpenTargetFromLink(
-        "rakazo://thread?botId=bot-1&name=Ada%20Lovelace&spaceId=space-2&threadId=thread-9",
-      ),
-    ).toEqual({
-      pathname: "/thread",
-      params: {
-        botId: "bot-1",
-        name: "Ada Lovelace",
-        spaceId: "space-2",
-        threadId: "thread-9",
-      },
-    });
-    expect(
-      notificationOpenTargetFromLink(
-        "rakazo://group-thread?groupId=group-1&name=Squad&spaceId=space-2&threadId=thread-9",
-      ),
-    ).toEqual({
-      pathname: "/group-thread",
-      params: { groupId: "group-1", name: "Squad", spaceId: "space-2", threadId: "thread-9" },
-    });
-  });
-
-  it("ignores taps that do not name a bot or group", () => {
-    expect(notificationOpenTarget(null)).toBeNull();
-    expect(notificationOpenTarget({ kind: "completion" })).toBeNull();
-    expect(notificationOpenTargetFromLink("https://example.com/thread?botId=bot-1")).toBeNull();
-    expect(notificationOpenTargetFromLink("rakazo://account")).toBeNull();
-    expect(notificationOpenTargetFromLink("not a url")).toBeNull();
   });
 
   it("routes only the default tap, which is how a notification opens the app", () => {

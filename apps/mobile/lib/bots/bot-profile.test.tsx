@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 
-import type { Routine } from "@rakazo/contracts";
-import type { Deferred } from "@rakazo/core/test-async";
-import { deferred, flush } from "@rakazo/core/test-async";
+import type { Routine } from "@autobots/contracts";
+import type { Deferred } from "@autobots/core/test-async";
+import { deferred, flush } from "@autobots/core/test-async";
 import { notifyManager } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { act, createElement, useEffect, useLayoutEffect } from "react";
@@ -307,7 +307,7 @@ beforeEach(() => {
   session.generation += 1;
   requestContext.mockImplementation(async () => ({
     apiBase: "https://api.example",
-    headers: { "x-rakazo-space-id": "space-a" },
+    headers: { "x-autobots-space-id": "space-a" },
     sessionGeneration: session.generation,
   }));
 });
@@ -383,32 +383,23 @@ const routinesRow = () => button("Routines");
 
 describe("bot profile", () => {
   it("links the bot's settings and features in order of priority", async () => {
-    profileRpc(async () => [], { bot: async () => ({ ...fixtureBot, meetingsEnabled: true }) });
+    profileRpc(async () => []);
     await render(createElement(BotProfile));
 
     expect(container.textContent).toContain("Fixture");
     const rows = [...container.querySelectorAll("button")].map((node) => node.textContent);
-    expect(rows.slice(0, 6)).toEqual([
-      "Edit",
-      "Computer",
-      "Routines0 on",
-      "Pages",
-      "Artifacts",
-      "Meetings",
-    ]);
+    expect(rows.slice(0, 5)).toEqual(["Edit", "Computer", "Routines0 on", "Pages", "Artifacts"]);
     button("Edit").click();
     button("Computer").click();
     routinesRow().click();
     button("Pages").click();
     button("Artifacts").click();
-    button("Meetings").click();
     expect(push.mock.calls).toEqual([
       [{ pathname: "/bot-settings", params: { botId: "bot-fixture" } }],
       [{ pathname: "/computer", params: { botId: "bot-fixture", name: "Fixture" } }],
       [{ pathname: "/routines", params: { botId: "bot-fixture", name: "Fixture" } }],
       [{ pathname: "/pages", params: { botId: "bot-fixture" } }],
       [{ pathname: "/artifacts", params: { botId: "bot-fixture" } }],
-      [{ pathname: "/meetings", params: { botId: "bot-fixture" } }],
     ]);
   });
 
@@ -923,7 +914,7 @@ describe("routines screen", () => {
       {
         requestContext: {
           apiBase: "https://api.example",
-          headers: { "x-rakazo-space-id": "space-a" },
+          headers: { "x-autobots-space-id": "space-a" },
           sessionGeneration: session.generation,
         },
       },
@@ -1097,7 +1088,7 @@ describe("routines screen", () => {
       {
         requestContext: {
           apiBase: "https://api.example",
-          headers: { "x-rakazo-space-id": "space-a" },
+          headers: { "x-autobots-space-id": "space-a" },
           sessionGeneration: session.generation,
         },
       },
@@ -1790,10 +1781,6 @@ describe("artifacts opened for one bot", () => {
     expect(container.textContent).toContain("second-report.md");
 
     const readsBeforeSignal = listSpaceArtifacts.mock.calls.length;
-    await act(async () => {
-      for (const listener of spaceChangeListeners.get("meetings") ?? []) await listener();
-    });
-    expect(listSpaceArtifacts).toHaveBeenCalledTimes(readsBeforeSignal);
     await act(async () => {
       for (const listener of spaceChangeListeners.get("artifacts") ?? []) await listener();
     });

@@ -1,7 +1,7 @@
+import type { Actor } from "@autobots/contracts";
+import type { PrismaClient } from "@autobots/db";
 import { onError } from "@orpc/server";
 import { RPCHandler } from "@orpc/server/fetch";
-import type { Actor } from "@rakazo/contracts";
-import type { PrismaClient } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import type { RouterDeps } from "../router.js";
 import { createRouter } from "../router.js";
@@ -10,7 +10,7 @@ import { handleRpcError } from "../rpc-errors.js";
 const actor = {
   spaceId: "space-current",
   userId: "user-1",
-  email: "user@rakazo.test",
+  email: "user@autobots.test",
   isDeploymentOwner: false,
 } satisfies Actor;
 
@@ -70,7 +70,7 @@ function renameHarness(
       screenProxySecret: "fake-test-secret",
       sandboxProvider: "fake",
     },
-    dataDir: "/tmp/rakazo-space-rename-test",
+    dataDir: "/tmp/autobots-space-rename-test",
   } as unknown as RouterDeps;
   // As the app does, so a domain error answers with its own status.
   const handler = new RPCHandler(createRouter(deps), {

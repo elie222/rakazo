@@ -1,25 +1,21 @@
 // `docker compose exec api node dist/cli/account-status.js deactivate|reactivate <email>`:
 // turns an account off or back on, as the identity provider would over SCIM.
 import {
-  configuredMeetingProviders,
   contentKeyProviderFromEnv,
   GraphileJobPublisher,
-  MeetingCalendarService,
-  meetingCalendarScope,
   PostgresRealtimeFanout,
   PrismaPushTokenStore,
   UserDevices,
   unwrapEnvFromKeyManager,
   userDeviceForwardSecret,
-} from "@rakazo/adapters";
-import { resolveMeetingSigningKey } from "@rakazo/core/node/secrets-guard";
+} from "@autobots/adapters";
 import {
   createDb,
   createThreadEvents,
   installAuditEventStore,
   installSecurityEventStore,
   runAsSystem,
-} from "@rakazo/db";
+} from "@autobots/db";
 import { setAccountActive } from "../account/account-status.js";
 import { loadEnv } from "../env.js";
 
@@ -59,24 +55,6 @@ try {
   } else {
     const active = action === "reactivate";
     const events = createThreadEvents(prisma, realtime);
-    const provider = active ? undefined : (await configuredMeetingProviders()).calendar;
-    const meetingCalendar =
-      provider &&
-      new MeetingCalendarService({
-        prisma,
-        jobs,
-        provider,
-        webOrigin: env.webOrigin,
-        oauthStateKey: resolveMeetingSigningKey(),
-        enabled: () => false,
-        buildJoin: (input) => input,
-        publish: async ({ spaceId, userId }) => {
-          await events.publishSpaceChange?.(
-            meetingCalendarScope(spaceId, userId),
-            "meetingCalendar",
-          );
-        },
-      });
     const outcome = await setAccountActive(
       {
         prisma,
@@ -89,7 +67,6 @@ try {
           }),
         },
         events,
-        meetingCalendar,
         // Without the API's computers and jobs: open chats hear of it now, and screens and
         // waiting follow-ups are picked up by lease expiry and the job reconciler.
         afterDeparture: async (_actor, departure) => {

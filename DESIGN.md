@@ -30,7 +30,7 @@ control-sizes: [xs, sm, default, lg, xl]
 radius: [sm, md, lg, xl, 2xl] # all derived from --radius
 ---
 
-# Rakazo design
+# Autobots design
 
 The token roles above are the machine-readable summary; values live in the files under `sources`.
 How to build and check UI is the [ui-design skill](.agents/skills/ui-design/SKILL.md), with

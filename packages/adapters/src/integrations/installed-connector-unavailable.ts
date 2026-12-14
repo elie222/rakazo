@@ -1,5 +1,5 @@
-import type { ConnectorEvent, ConnectorTool } from "@rakazo/adapter-kit";
-import { getLogger } from "@rakazo/logging";
+import type { ConnectorEvent, ConnectorTool } from "@autobots/adapter-kit";
+import { getLogger } from "@autobots/logging";
 import { UNAVAILABLE_TOOL } from "../mcp/mcp-connector.tool-definition.js";
 import { sanitizeConnectorError } from "./connector-safety.js";
 import { unavailableInstalledTool } from "./installed-connectors.tool-definition.js";

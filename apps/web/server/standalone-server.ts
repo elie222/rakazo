@@ -12,7 +12,7 @@ import type { Duplex } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import tls from "node:tls";
 import { pathToFileURL } from "node:url";
-import { createServiceLogger } from "@rakazo/logging";
+import { createServiceLogger } from "@autobots/logging";
 import { forwardsToApi, hostAllowed } from "./api-proxy.js";
 import { appendForwardedFor } from "./forwarded-for.js";
 import { CONTENT_TYPES } from "./missing-asset.js";
@@ -169,7 +169,7 @@ function forwardUpgrade(api: string, req: IncomingMessage, socket: Duplex, head:
 export function createWebServer(root: string, env: NodeJS.ProcessEnv): http.Server {
   const settings = webServerSettings(
     (name) => env[name],
-    createServiceLogger({ service: "rakazo-web" }),
+    createServiceLogger({ service: "autobots-web" }),
   );
   const dist = path.join(root, "dist");
   const chain: Middleware[] = [];

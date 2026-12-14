@@ -1,6 +1,6 @@
-import type { Actor, MessageBlock } from "@rakazo/contracts";
-import { ClientError, QUEUE_HOLDING_RUN_STATUSES } from "@rakazo/core";
-import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
+import type { Actor, MessageBlock } from "@autobots/contracts";
+import { ClientError, QUEUE_HOLDING_RUN_STATUSES } from "@autobots/core";
+import type { Prisma, PrismaClient, ThreadEvents } from "@autobots/db";
 import {
   appendEventInTransaction,
   changeMessageBlocks,
@@ -11,7 +11,7 @@ import {
   readMessageBlocks,
   storedMessageBlocks,
   withTransactionRetry,
-} from "@rakazo/db";
+} from "@autobots/db";
 import { requireBotThread } from "../bots/bot-thread.js";
 import { mcpConnectedPrompt } from "../bots/hidden-turns.prompt.js";
 import { queueConnectionFollowUp } from "./connection-follow-up.js";

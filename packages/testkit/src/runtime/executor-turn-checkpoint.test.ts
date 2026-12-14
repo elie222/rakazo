@@ -1,6 +1,6 @@
-import type { AgentRunModel } from "@rakazo/adapter-kit";
-import { APPROVED_ACTION_NOT_RUN_ERROR, isConversationalRun } from "@rakazo/core";
-import { deferred } from "@rakazo/core/test-async";
+import type { AgentRunModel } from "@autobots/adapter-kit";
+import { APPROVED_ACTION_NOT_RUN_ERROR, isConversationalRun } from "@autobots/core";
+import { deferred } from "@autobots/core/test-async";
 import { describe, expect, it, vi } from "vitest";
 import type * as ComputerLifecycle from "../../../adapters/src/computers/computer-lifecycle.js";
 import { createRunExecutor } from "../../../adapters/src/runs/executor/executor.js";

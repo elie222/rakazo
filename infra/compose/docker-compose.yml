@@ -5,16 +5,13 @@
 x-app-environment: &app-environment # Runtime
   NODE_ENV: ${NODE_ENV:-production}
   # The app's own login, subject to row-level security (docs/self-host-configuration.md#database-roles).
-  DATABASE_URL: postgres://rakazo_app:${POSTGRES_APP_PASSWORD:?Set POSTGRES_APP_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-rakazo}
+  DATABASE_URL: postgres://autobots_app:${POSTGRES_APP_PASSWORD:?Set POSTGRES_APP_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-autobots}
   REALTIME_DATABASE_URL:
   DB_POOL_MAX:
   DATA_DIR: /data
   ENCRYPTION_KEY:
   ENCRYPTION_MASTER_KEYS:
   MASTER_KEY_PROVIDER:
-  AWS_KMS_KEY_ARN:
-  AWS_KMS_ACCESS_KEY_ID:
-  AWS_KMS_SECRET_ACCESS_KEY:
   # on encrypts new content at rest; off stores it readable (docs/self-host-storage.md#content-encryption).
   CONTENT_ENCRYPTION: ${CONTENT_ENCRYPTION:-on}
   # Optional: keep computer homes and artifacts in S3-compatible or Azure Blob storage (docs/self-host-storage.md#shared-storage-migration).
@@ -38,12 +35,12 @@ x-app-environment: &app-environment # Runtime
   MAX_UPLOAD_SIZE_MB:
   MAX_ATTACHMENTS_PER_MESSAGE:
   WORKSPACE_SAVE_MAX_GB:
-  RAKAZO_UPDATE_RESTART_SUPERVISOR:
+  AUTOBOTS_UPDATE_RESTART_SUPERVISOR:
   TICKET_BOARD_ENABLED:
   AUTH_RATE_LIMIT_ENABLED:
   USER_DEVICES_ENABLED:
-  RAKAZO_MESSAGE_USER_MAX_CHARS:
-  RAKAZO_BOT_MEMORY_MAX_KB:
+  AUTOBOTS_MESSAGE_USER_MAX_CHARS:
+  AUTOBOTS_BOT_MEMORY_MAX_KB:
   TEACH_RECORDING_TTL_MS:
   STUCK_WORK_NOTIFY_AFTER_MS:
   STUCK_WORK_EXPIRE_AFTER_MS:
@@ -59,7 +56,7 @@ x-app-environment: &app-environment # Runtime
   EMAIL_FROM:
   EMAIL_REPLY_TO:
   EMAIL_COPY_DIR: ${EMAIL_COPY_DIR:-/app/email-copy}
-  RAKAZO_SECRETS_ALLOW_PRIVATE_HTTP:
+  AUTOBOTS_SECRETS_ALLOW_PRIVATE_HTTP:
   EXPO_ACCESS_TOKEN:
   APNS_VOIP_KEY_ID:
   APNS_VOIP_TEAM_ID:
@@ -109,7 +106,7 @@ x-app-environment: &app-environment # Runtime
   PI_DEFAULT_MODEL:
   PI_DEFAULT_CREDENTIALS:
   PI_SESSION_RECORDING:
-  RAKAZO_LIVE_MODEL_CATALOG:
+  AUTOBOTS_LIVE_MODEL_CATALOG:
   OPENROUTER_API_KEY:
   ANTHROPIC_API_KEY:
   TYPESAFE_API_KEY:
@@ -117,28 +114,27 @@ x-app-environment: &app-environment # Runtime
   MODEL_STREAM_MAX_RETRIES:
   MODEL_STREAM_TIMEOUT_MS:
   MODEL_CONNECT_TIMEOUT_MS:
-  MODEL_CREDIT_OFFERINGS:
   MODEL_STREAM_IDLE_TIMEOUT_MS:
-  RAKAZO_LOCAL_MODELS:
-  RAKAZO_LOCAL_MODELS_URL:
-  RAKAZO_LOCAL_MODELS_API_KEY:
+  AUTOBOTS_LOCAL_MODELS:
+  AUTOBOTS_LOCAL_MODELS_URL:
+  AUTOBOTS_LOCAL_MODELS_API_KEY:
   # Where a localhost model or speech URL goes: the computer running Docker.
-  RAKAZO_LOOPBACK_HOST: host.docker.internal
-  RAKAZO_LOCAL_VISION_MODELS:
-  RAKAZO_LOCAL_REASONING_MODELS:
-  RAKAZO_LOCAL_CONTEXT_WINDOW:
-  RAKAZO_LOCAL_MAX_TOKENS:
-  RAKAZO_LOCAL_TOKENS_PER_MINUTE:
-  RAKAZO_LOCAL_PROMPT_CACHE:
-  RAKAZO_OPENAI_COMPATIBLE_VISION_MODELS:
-  RAKAZO_OPENAI_COMPAT_ALLOW_PUBLIC:
-  RAKAZO_OPENAI_COMPAT_PRIVATE_HOSTS:
-  RAKAZO_MODEL_PROVIDER_ALLOWLIST:
-  RAKAZO_AUTO_REVIEW_PROVIDER:
-  RAKAZO_AUTO_REVIEW_MODEL:
-  RAKAZO_AUTO_REVIEW_MIN_CONFIDENCE:
-  RAKAZO_AUTO_REVIEW_TIMEOUT_MS:
-  RAKAZO_CREDENTIAL_PROVIDER_ORIGINS:
+  AUTOBOTS_LOOPBACK_HOST: host.docker.internal
+  AUTOBOTS_LOCAL_VISION_MODELS:
+  AUTOBOTS_LOCAL_REASONING_MODELS:
+  AUTOBOTS_LOCAL_CONTEXT_WINDOW:
+  AUTOBOTS_LOCAL_MAX_TOKENS:
+  AUTOBOTS_LOCAL_TOKENS_PER_MINUTE:
+  AUTOBOTS_LOCAL_PROMPT_CACHE:
+  AUTOBOTS_OPENAI_COMPATIBLE_VISION_MODELS:
+  AUTOBOTS_OPENAI_COMPAT_ALLOW_PUBLIC:
+  AUTOBOTS_OPENAI_COMPAT_PRIVATE_HOSTS:
+  AUTOBOTS_MODEL_PROVIDER_ALLOWLIST:
+  AUTOBOTS_AUTO_REVIEW_PROVIDER:
+  AUTOBOTS_AUTO_REVIEW_MODEL:
+  AUTOBOTS_AUTO_REVIEW_MIN_CONFIDENCE:
+  AUTOBOTS_AUTO_REVIEW_TIMEOUT_MS:
+  AUTOBOTS_CREDENTIAL_PROVIDER_ORIGINS:
   RELEASE_WATCH_EVAL_MODEL:
   FISH_TTS_MODEL:
   FISH_ASR_MODEL:
@@ -156,18 +152,6 @@ x-app-environment: &app-environment # Runtime
   TAILSCALE_INGRESS_TAILNET:
   TAILSCALE_INGRESS_SERVE_CONFIG:
   TAILSCALE_INGRESS_SOCKET:
-  MEETING_PROVIDER:
-  MEETING_API_KEY:
-  MEETING_REGION:
-  MEETING_SPACE_IDS:
-  MEETING_WEBHOOK_SECRET:
-  MEETING_WEBHOOK_SIGNATURE:
-  MEETING_SIGNING_KEY:
-  MEETING_PUBLIC_ORIGIN:
-  MEETING_LIVE_VOICE:
-  MEETING_CALENDAR_CLIENT_ID:
-  MEETING_CALENDAR_CLIENT_SECRET:
-  MEETING_CALENDAR_WEBHOOK_SECRET:
   PAID_SERVICES_PROVIDER: ${PAID_SERVICES_PROVIDER:-disabled}
   PAID_SERVICES_API_KEY: ${PAID_SERVICES_API_KEY:-}
   PAID_SERVICES_BASE_URL: ${PAID_SERVICES_BASE_URL:-}
@@ -264,7 +248,7 @@ x-app-environment: &app-environment # Runtime
   RAILWAY_ENVIRONMENT_ID:
   RAILWAY_SANDBOX_REGION:
   RAILWAY_MAX_WORKSPACE_FILE_BYTES:
-  RAKAZO_COMPUTER_PROXY:
+  AUTOBOTS_COMPUTER_PROXY:
   WUYING_ACCESS_KEY_ID:
   WUYING_ACCESS_KEY_SECRET:
   WUYING_DESKTOP_ID:
@@ -293,7 +277,6 @@ x-app-environment: &app-environment # Runtime
   CLOUD_AGENT_PROVIDER: ${CLOUD_AGENT_PROVIDER:-none}
   CLOUD_AGENT_SPACE_ID: ${CLOUD_AGENT_SPACE_ID:-}
   PAYMENT_WALLET_PROVIDER: ${PAYMENT_WALLET_PROVIDER:-none}
-  PAYMENT_WALLET_CLIENT_ID: ${PAYMENT_WALLET_CLIENT_ID:-}
   CURSOR_API_KEY: ${CURSOR_API_KEY:-}
   # Tools and integrations
   WEB_PROVIDER:
@@ -359,7 +342,7 @@ x-app-environment: &app-environment # Runtime
   https_proxy: ${https_proxy:-${HTTPS_PROXY:-}}
   no_proxy: ${no_proxy:-${NO_PROXY:-}}
   # Hosts the proxy must be asked for by name instead of the checked address.
-  RAKAZO_PROXY_CONNECT_BY_HOSTNAME_HOSTS:
+  AUTOBOTS_PROXY_CONNECT_BY_HOSTNAME_HOSTS:
 
 services:
   postgres:
@@ -380,9 +363,9 @@ services:
       # USER/PASSWORD/DB apply only on first volume init. Keep existing values in
       # .env, or ALTER ROLE / rename in place. Recreate the volume only after backup
       # (or when it is disposable); down -v deletes all DB state.
-      POSTGRES_USER: ${POSTGRES_USER:-rakazo}
+      POSTGRES_USER: ${POSTGRES_USER:-autobots}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
-      POSTGRES_DB: ${POSTGRES_DB:-rakazo}
+      POSTGRES_DB: ${POSTGRES_DB:-autobots}
     volumes:
       # Postgres 18 keeps each major version's cluster in /var/lib/postgresql/<major>/docker.
       - postgres:/var/lib/postgresql
@@ -391,7 +374,7 @@ services:
       # upgrade-postgres.sh (docs/self-host-upgrading.md#upgrading-to-postgres-18).
       - pgdata:/var/lib/postgresql/16/docker:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-rakazo} -d ${POSTGRES_DB:-rakazo}"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-autobots} -d ${POSTGRES_DB:-autobots}"]
       interval: 3s
       timeout: 5s
       retries: 20
@@ -406,11 +389,11 @@ services:
       SUPERVISOR_HOST: "0.0.0.0"
       SUPERVISOR_PORT: "7091"
       DOCKER_SOCKET: /var/run/docker.sock
-      RAKAZO_COMPUTER_IMAGE: rakazo/computer:local
-      RAKAZO_COMPUTER_MEMORY: ${RAKAZO_COMPUTER_MEMORY:-2g}
-      RAKAZO_COMPUTER_SWAP: ${RAKAZO_COMPUTER_SWAP:-0}
-      RAKAZO_COMPUTER_CPUS: ${RAKAZO_COMPUTER_CPUS:-2}
-      RAKAZO_COMPUTER_PIDS_LIMIT: ${RAKAZO_COMPUTER_PIDS_LIMIT:-2048}
+      AUTOBOTS_COMPUTER_IMAGE: autobots/computer:local
+      AUTOBOTS_COMPUTER_MEMORY: ${AUTOBOTS_COMPUTER_MEMORY:-2g}
+      AUTOBOTS_COMPUTER_SWAP: ${AUTOBOTS_COMPUTER_SWAP:-0}
+      AUTOBOTS_COMPUTER_CPUS: ${AUTOBOTS_COMPUTER_CPUS:-2}
+      AUTOBOTS_COMPUTER_PIDS_LIMIT: ${AUTOBOTS_COMPUTER_PIDS_LIMIT:-2048}
       SANDBOX_COMMAND_TIMEOUT_MS: ${SANDBOX_COMMAND_TIMEOUT_MS:-300000}
       SANDBOX_TEAM_SCREEN_LIMIT: ${SANDBOX_TEAM_SCREEN_LIMIT:-0}
       SANDBOX_MAX_COMPUTERS_PER_SPACE: ${SANDBOX_MAX_COMPUTERS_PER_SPACE:-0}
@@ -440,7 +423,7 @@ services:
         condition: service_completed_successfully
 
   computer:
-    image: rakazo/computer:local
+    image: autobots/computer:local
     build:
       context: ../sandboxes/computer
     command: ["true"]
@@ -473,7 +456,7 @@ services:
       - ../../data:/data
 
   # Applies migrations as the database owner, creates the runtime login, and exits. Only this
-  # container gets the owner login: the API and worker connect as rakazo_app, which row-level
+  # container gets the owner login: the API and worker connect as autobots_app, which row-level
   # security binds, so code running in either cannot find a login that bypasses it.
   migrate:
     build:
@@ -483,8 +466,8 @@ services:
     command: ["pnpm", "db:deploy"]
     restart: "no"
     environment:
-      DATABASE_URL: postgres://rakazo_app:${POSTGRES_APP_PASSWORD:?Set POSTGRES_APP_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-rakazo}
-      DATABASE_MIGRATION_URL: postgres://${POSTGRES_USER:-rakazo}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-rakazo}
+      DATABASE_URL: postgres://autobots_app:${POSTGRES_APP_PASSWORD:?Set POSTGRES_APP_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-autobots}
+      DATABASE_MIGRATION_URL: postgres://${POSTGRES_USER:-autobots}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-autobots}
     depends_on:
       postgres:
         condition: service_healthy
@@ -509,7 +492,7 @@ services:
       BETTER_AUTH_SECRET:
       BETTER_AUTH_URL:
       WEB_ORIGIN:
-      RAKAZO_EXTRA_AUTH_ORIGINS:
+      AUTOBOTS_EXTRA_AUTH_ORIGINS:
       AUTH_PASSWORD_ENABLED: ${AUTH_PASSWORD_ENABLED:-true}
       AUTH_BREACHED_PASSWORD_CHECK_ENABLED: ${AUTH_BREACHED_PASSWORD_CHECK_ENABLED:-false}
       PASSKEY_APPLE_APP_IDS:
@@ -536,27 +519,21 @@ services:
       APPLE_PRIVATE_KEY_FILE: ${APPLE_PRIVATE_KEY_FILE:-}
       SCIM_BEARER_TOKEN: ${SCIM_BEARER_TOKEN:-}
       SIGNUPS_ENABLED:
-      RAKAZO_FIRST_ACCOUNT_SETUP:
+      AUTOBOTS_FIRST_ACCOUNT_SETUP:
       SIGNUP_ALLOWLIST:
       SCREEN_PROXY_SECRET: ${SCREEN_PROXY_SECRET:?Set SCREEN_PROXY_SECRET in .env}
-      RAKAZO_DESKTOP_STACK_TOKEN:
-      RAKAZO_GIT_SHA:
+      AUTOBOTS_DESKTOP_STACK_TOKEN:
+      AUTOBOTS_GIT_SHA:
       SENTRY_BROWSER_DSN: ${SENTRY_BROWSER_DSN:-}
       PRIVACY_POLICY_URL:
       INBOUND_EMAIL_SECRET:
-      STRIPE_SECRET_KEY:
-      STRIPE_WEBHOOK_SECRET:
-      STRIPE_PRICE_ID:
-      DUB_API_KEY:
-      CRISP_WEBSITE_ID:
       INTEGRATIONS_CATALOG_URL:
       TEAM_CHAT_BOT_ID:
-      SLACK_RAKAZO_BOT_ID:
+      SLACK_AUTOBOTS_BOT_ID:
       SPACE_TEARDOWN_TIMEOUT_MS:
-      RAKAZO_MIN_CLIENT_BUILD:
-      RAKAZO_NAV_LINKS:
-      RAKAZO_ADMIN_EMAILS:
-      CREDIT_CODES:
+      AUTOBOTS_MIN_CLIENT_BUILD:
+      AUTOBOTS_NAV_LINKS:
+      AUTOBOTS_ADMIN_EMAILS:
       DEPLOYMENT_VOICE:
       VOICE_SUMMARY_MIN_CHARS:
       MAX_API_KEYS_PER_ACCOUNT:
@@ -632,14 +609,13 @@ services:
     environment:
       API_PROXY_TARGET: http://api:3100
       SCREEN_PROXY_SECRET: ${SCREEN_PROXY_SECRET:?Set SCREEN_PROXY_SECRET in .env}
-      RAKAZO_HOST: ${RAKAZO_HOST:-localhost}
-      RAKAZO_ALLOWED_HOSTS: ${RAKAZO_ALLOWED_HOSTS:-}
-      RAKAZO_CSP_SCRIPT_SRC: ${RAKAZO_CSP_SCRIPT_SRC:-}
-      RAKAZO_CSP_CONNECT_SRC: ${RAKAZO_CSP_CONNECT_SRC:-}
-      RAKAZO_THEME: ${RAKAZO_THEME:-}
-      CRISP_WEBSITE_ID:
+      AUTOBOTS_HOST: ${AUTOBOTS_HOST:-localhost}
+      AUTOBOTS_ALLOWED_HOSTS: ${AUTOBOTS_ALLOWED_HOSTS:-}
+      AUTOBOTS_CSP_SCRIPT_SRC: ${AUTOBOTS_CSP_SCRIPT_SRC:-}
+      AUTOBOTS_CSP_CONNECT_SRC: ${AUTOBOTS_CSP_CONNECT_SRC:-}
+      AUTOBOTS_THEME: ${AUTOBOTS_THEME:-}
     ports:
-      - "${RAKAZO_WEB_BIND:-127.0.0.1}:5173:5173"
+      - "${AUTOBOTS_WEB_BIND:-127.0.0.1}:5173:5173"
     depends_on:
       - api
 
@@ -677,15 +653,15 @@ services:
       - no-new-privileges:true
     environment:
       TS_AUTHKEY: ${TAILSCALE_AUTH_KEY:-}
-      TS_HOSTNAME: ${TAILSCALE_HOSTNAME:-rakazo}
+      TS_HOSTNAME: ${TAILSCALE_HOSTNAME:-autobots}
       TS_STATE_DIR: /var/lib/tailscale
       TS_USERSPACE: "true"
       TS_SERVE_CONFIG: /tmp/serve.json
-      RAKAZO_SERVE_CONFIG: '{"TCP": {"443": {"HTTPS": true}}, "Web": {"$${TS_CERT_DOMAIN}:443": {"Handlers": {"/": {"Proxy": "http://web:5173"}}}}}'
+      AUTOBOTS_SERVE_CONFIG: '{"TCP": {"443": {"HTTPS": true}}, "Web": {"$${TS_CERT_DOMAIN}:443": {"Handlers": {"/": {"Proxy": "http://web:5173"}}}}}'
     entrypoint:
       - /bin/sh
       - -c
-      - printf "%s" "$$RAKAZO_SERVE_CONFIG" > /tmp/serve.json && exec /usr/local/bin/containerboot
+      - printf "%s" "$$AUTOBOTS_SERVE_CONFIG" > /tmp/serve.json && exec /usr/local/bin/containerboot
     volumes:
       - tailscale-state:/var/lib/tailscale
     depends_on:

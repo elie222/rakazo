@@ -1,7 +1,7 @@
-import type { ConnectorApp } from "@rakazo/adapter-kit";
-import { isBackgroundRunTrigger, redactSecrets } from "@rakazo/core";
-import { normalizedHttpUrl } from "@rakazo/core/egress";
-import { getLogger } from "@rakazo/logging";
+import type { ConnectorApp } from "@autobots/adapter-kit";
+import { isBackgroundRunTrigger, redactSecrets } from "@autobots/core";
+import { normalizedHttpUrl } from "@autobots/core/egress";
+import { getLogger } from "@autobots/logging";
 import { executeCloudAgentTool } from "../../cloud-agents/cloud-agent-service.js";
 import { connectApp } from "../../integrations/connect-app.js";
 import {
@@ -23,7 +23,6 @@ import {
   publishMidTurnNarration,
   showNarrationStatus,
 } from "../lifecycle/run-progress.js";
-import { modelCreditBillingEnabled } from "../turn/run-model.js";
 import type { ToolCall, ToolHandlers } from "./run-tool-gate.js";
 import { toolAskFor } from "./run-tool-questions.js";
 import { connectorFileReader } from "./run-tools-files.js";
@@ -158,7 +157,7 @@ export async function callPaidService(ctx: RunContext, call: ToolCall) {
   const provider = ctx.providers.paidServices;
   if (!provider) return { error: "Paid services are unavailable." };
   return serviceCallFromTool(
-    { prisma: deps.prisma, provider, billing: await modelCreditBillingEnabled(deps) },
+    { prisma: deps.prisma, provider },
     { userId: run.userId, spaceId: run.spaceId, runId: run.id, botId: bot.id },
     call.args,
     call.effectKey,

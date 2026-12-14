@@ -1,17 +1,17 @@
 import { createHash } from "node:crypto";
-import type { HistoryReadInput, HistorySearchInput } from "@rakazo/contracts";
+import type { HistoryReadInput, HistorySearchInput } from "@autobots/contracts";
 import {
   HISTORY_ATTACHMENTS_PER_RESPONSE,
   HISTORY_SEARCH_COMPACT_PAGE_SIZE,
   HISTORY_SEARCH_MAX_RESULTS,
   HistoryQueriesSchema,
-} from "@rakazo/contracts";
+} from "@autobots/contracts";
 import {
   attachmentComputerPath,
   originalLowercaseOffset,
   shortenedTextLength,
   textBoundary,
-} from "@rakazo/core";
+} from "@autobots/core";
 import { LISTED_ARTIFACT } from "../artifacts/artifact-versions.js";
 import type { PrismaClient } from "../database/client.js";
 import { Prisma } from "../database/client.js";

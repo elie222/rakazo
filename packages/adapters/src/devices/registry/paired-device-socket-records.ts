@@ -1,5 +1,5 @@
-import type { PrismaClient } from "@rakazo/db";
-import { runAsSystem } from "@rakazo/db";
+import type { PrismaClient } from "@autobots/db";
+import { runAsSystem } from "@autobots/db";
 
 const connectedDeviceSession = {
   id: true,

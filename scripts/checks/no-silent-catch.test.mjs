@@ -48,6 +48,6 @@ test("counts a discarded rejection in server and client code, but not in tests",
 
 test("a client silent catch fails with a message naming the client subpath", () => {
   const failure = report(rule, violations({}, found));
-  assert.match(failure, /@rakazo\/logging\/best-effort in mobile and web code/);
+  assert.match(failure, /@autobots\/logging\/best-effort in mobile and web code/);
   assert.match(failure, /apps\/mobile\/lib\/query\/query\.ts:1/);
 });

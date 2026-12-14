@@ -1,5 +1,5 @@
-import { MCP_OAUTH_CLIENT_REQUIRED } from "@rakazo/contracts";
-import { ClientError } from "@rakazo/core";
+import { MCP_OAUTH_CLIENT_REQUIRED } from "@autobots/contracts";
+import { ClientError } from "@autobots/core";
 import { MCP_DYNAMIC_REGISTRATION_UNSUPPORTED } from "./mcp-server-health.js";
 
 /** Our own text, so callers may show it as is. */

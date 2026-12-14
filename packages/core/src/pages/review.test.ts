@@ -1,4 +1,4 @@
-import type { PageReview } from "@rakazo/contracts";
+import type { PageReview } from "@autobots/contracts";
 import { expect, it } from "vitest";
 import { pageReviewSections } from "../computers/artifact-sandbox.js";
 import { pageCommentSubmission, pageReviewContent, pageSectionChoices } from "./review.js";
@@ -55,7 +55,7 @@ it("uses only the authorized review and matching revision's headings", () => {
 });
 
 it("offers distinct choices for repeated headings and accepts labels from older runtimes", () => {
-  const type = "rakazo-page:sections";
+  const type = "autobots-page:sections";
   const sections = ["Timeline", "Timeline"];
   const first = { section: "Timeline", sectionOccurrence: 0 };
   const second = { section: "Timeline", sectionOccurrence: 1 };

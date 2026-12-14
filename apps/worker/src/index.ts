@@ -1,8 +1,8 @@
 import { setTimeout as sleep } from "node:timers/promises";
-import type { JobPublisher, JobQueueOrder, JobWorkerHost } from "@rakazo/adapter-kit";
-import { liveModelCatalogEnabled, unwrapEnvFromKeyManager } from "@rakazo/adapters";
-import { loadRootEnv } from "@rakazo/core/node/load-root-env";
-import { stopOnShutdownSignals } from "@rakazo/core/node/shutdown-signals";
+import type { JobPublisher, JobQueueOrder, JobWorkerHost } from "@autobots/adapter-kit";
+import { liveModelCatalogEnabled, unwrapEnvFromKeyManager } from "@autobots/adapters";
+import { loadRootEnv } from "@autobots/core/node/load-root-env";
+import { stopOnShutdownSignals } from "@autobots/core/node/shutdown-signals";
 import { startWorkerHealth } from "./health.js";
 
 loadRootEnv();
@@ -13,7 +13,6 @@ import {
   CodexCatalogCache,
   closeServerFoundation,
   configuredBotEmailProvider,
-  configuredEmailProvider,
   configuredMessaging,
   contentKeyProviderFromEnv,
   createAgentHomeStore,
@@ -21,9 +20,7 @@ import {
   createCloudAgentConnection,
   createConnectorRuntime,
   createDeadJobPruner,
-  createLifecycleEmailSender,
   createMediaGenerationProvider,
-  createMeetingServices,
   createPaymentWalletProvider,
   createPostgresReconciliationLeadership,
   createPushDelivery,
@@ -34,7 +31,6 @@ import {
   createRunSandbox,
   createTicketChangeNotifier,
   drainRuns,
-  emailProviderConfigFromEnv,
   GraphileJobPublisher,
   homeStorageSweeper,
   InMemoryJobQueue,
@@ -59,15 +55,13 @@ import {
   userDeviceForwardSecret,
   withHostComputerScreen,
   withRunWorker,
-} from "@rakazo/adapters";
-import { emailCopyAvailable } from "@rakazo/auth/email-copy";
-import { LIFECYCLE_EMAIL_KINDS } from "@rakazo/contracts";
-import { abortableDelay, parseEnvFlag } from "@rakazo/core";
+} from "@autobots/adapters";
+import { abortableDelay, parseEnvFlag } from "@autobots/core";
 import {
   MAX_SANDBOX_COMMAND_TIMEOUT_MS,
   sandboxCommandTimeoutExceedsMax,
-} from "@rakazo/core/node/sandbox-command";
-import { resolveEncryptionKey, resolveSupervisorToken } from "@rakazo/core/node/secrets-guard";
+} from "@autobots/core/node/sandbox-command";
+import { resolveEncryptionKey, resolveSupervisorToken } from "@autobots/core/node/secrets-guard";
 import {
   createBoardEvents,
   createDb,
@@ -75,11 +69,11 @@ import {
   databaseOutage,
   parsePositiveInteger,
   runAsSystem,
-} from "@rakazo/db";
-import { bestEffort, SERVICE_NAMES } from "@rakazo/logging";
-import { createRootLogger } from "@rakazo/logging/axiom";
-import { watchEventLoopStalls } from "@rakazo/logging/event-loop";
-import { MarkdownMemoryStore } from "@rakazo/memory";
+} from "@autobots/db";
+import { bestEffort, SERVICE_NAMES } from "@autobots/logging";
+import { createRootLogger } from "@autobots/logging/axiom";
+import { watchEventLoopStalls } from "@autobots/logging/event-loop";
+import { MarkdownMemoryStore } from "@autobots/memory";
 
 const logger = await createRootLogger(SERVICE_NAMES.worker);
 
@@ -101,7 +95,7 @@ async function main() {
   // A larger max competes for Postgres max_connections (53300).
   const created = createDb(databaseUrl, {
     poolMax,
-    applicationName: "rakazo-worker",
+    applicationName: "autobots-worker",
     keyProvider: contentKeyProviderFromEnv(),
   });
   const { pool } = created;
@@ -191,40 +185,10 @@ async function main() {
     smtpUrl: process.env.BOT_EMAIL_SMTP_URL?.trim() || undefined,
     domain: process.env.INBOUND_EMAIL_DOMAIN?.trim() || undefined,
   });
-  // Account mail, for the lifecycle mails the queue holds. A job whose mail has no copy here, or
-  // with no account mail at all, is dropped. Read only when some lifecycle mail has copy, so
-  // incomplete mail settings never stop a worker that sends none.
-  const lifecycleEmailKinds = LIFECYCLE_EMAIL_KINDS.filter((kind) => emailCopyAvailable(kind));
-  const accountEmail =
-    lifecycleEmailKinds.length > 0
-      ? configuredEmailProvider(emailProviderConfigFromEnv(process.env))
-      : undefined;
-  const lifecycleEmail = accountEmail
-    ? createLifecycleEmailSender({
-        kinds: lifecycleEmailKinds,
-        prisma,
-        email: accountEmail,
-        jobs,
-        analytics,
-      })
-    : undefined;
-  const {
-    provider: meetingProvider,
-    meetings,
-    calendar: meetingCalendar,
-  } = await createMeetingServices({
-    prisma,
-    jobs,
-    events,
-    webOrigin: env.webOrigin,
-  });
   const { executor, jobHandlers, messagingDelivery, teamChat } = createRunRuntime(env, connectors, {
     analytics,
     pageRevisionRuntime: new PiAgentRuntime(),
     mediaGeneration,
-    meetingWork: meetingProvider && meetings.work.bind(meetings),
-    meetingCalendarSync:
-      meetingCalendar && (({ connectionId }) => meetingCalendar.sync(connectionId)),
     prisma,
     runtime,
     // Live per-account Codex catalog; never refreshes or writes credentials.
@@ -240,7 +204,6 @@ async function main() {
     events,
     onTicketChange: ticketChanges,
     email,
-    lifecycleEmail,
     messaging,
     isMessagingInstallationActive: messagingInstallations
       ? (id: string) => messagingInstallations.isActive(id)
@@ -313,7 +276,6 @@ async function main() {
         await reconciler.stop();
         await jobHost.stop();
         await email?.drain?.();
-        await accountEmail?.drain?.();
         await closeServerFoundation(foundation, { jobs, connectors });
         // Once the job hosts have stopped, only work they gave up on can still hold a
         // connection, such as Graphile's listener whose UNLISTEN never answered, so the

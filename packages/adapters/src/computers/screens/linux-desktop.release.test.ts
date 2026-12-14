@@ -1,9 +1,9 @@
-import type { AdapterContext, ComputerRef } from "@rakazo/adapter-kit";
+import type { AdapterContext, ComputerRef } from "@autobots/adapter-kit";
 import {
   BROWSER_STILL_RUNNING_EXIT,
   SCREEN_NOT_READY_EXIT,
-} from "@rakazo/core/node/desktop-runtime";
-import { createLogger, createTestSink, installLogger } from "@rakazo/logging";
+} from "@autobots/core/node/desktop-runtime";
+import { createLogger, createTestSink, installLogger } from "@autobots/logging";
 import { describe, expect, it } from "vitest";
 import {
   BrowserStillRunningError,
@@ -34,9 +34,9 @@ type Result = { code: number; stdout: string; stderr?: string };
 function host(result: Result | ((command: string) => Result), commands: string[] = []) {
   return {
     environment: async () => ({
-      homeDir: "/home/rakazo",
-      workspaceDir: "/home/rakazo",
-      browserProfilesDir: "/home/rakazo/.browser-profiles",
+      homeDir: "/home/autobots",
+      workspaceDir: "/home/autobots",
+      browserProfilesDir: "/home/autobots/.browser-profiles",
       displayStart: 1,
     }),
     run: async (_computer: ComputerRef, command: string) => {
@@ -47,12 +47,12 @@ function host(result: Result | ((command: string) => Result), commands: string[]
   };
 }
 
-const releasesBrowser = (command: string) => command.includes("RAKAZO_DESKTOP_RELEASED");
+const releasesBrowser = (command: string) => command.includes("AUTOBOTS_DESKTOP_RELEASED");
 
 describe("LinuxDesktop.releaseScreen", () => {
   it("reports the browser stopped when slot cleanup fails after the release marker", async () => {
     const desktop = new LinuxDesktop(
-      host({ code: 1, stdout: "RAKAZO_DESKTOP_RELEASED=0\n", stderr: "slot lock failed" }),
+      host({ code: 1, stdout: "AUTOBOTS_DESKTOP_RELEASED=0\n", stderr: "slot lock failed" }),
     );
 
     await expect(desktop.releaseScreen(computer, context)).rejects.toBeInstanceOf(

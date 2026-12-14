@@ -1,12 +1,12 @@
-import { t } from "@lingui/core/macro";
 import type {
   CalendarEvent,
   CalendarInfo,
   CalendarOperation,
   CalendarRef,
   CalendarResponse,
-} from "@rakazo/contracts";
-import { CalendarResults } from "@rakazo/contracts";
+} from "@autobots/contracts";
+import { CalendarResults } from "@autobots/contracts";
+import { t } from "@lingui/core/macro";
 import type { ExpoCalendar as AndroidCalendar, ExpoCalendarEvent } from "expo-calendar";
 import { requireOptionalNativeModule } from "expo-modules-core";
 import { Alert, Platform } from "react-native";
@@ -35,7 +35,7 @@ type AppleCalendar = {
   completeReminder(target: Target, id: string): Promise<string>;
 };
 
-const apple = () => requireOptionalNativeModule<AppleCalendar>("RakazoCalendar");
+const apple = () => requireOptionalNativeModule<AppleCalendar>("AutobotsCalendar");
 type Prepared = { perform: () => Promise<CalendarResponse> } | CalendarResponse;
 const ok = (data: unknown): CalendarResponse => ({ status: "ok", data });
 const unavailable: CalendarResponse = { status: "unavailable" };

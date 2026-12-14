@@ -1,4 +1,4 @@
-import { bestEffort } from "@rakazo/logging/best-effort";
+import { bestEffort } from "@autobots/logging/best-effort";
 import * as SecureStore from "expo-secure-store";
 
 export function createDeviceBooleanPreference(key: string, defaultValue: boolean) {

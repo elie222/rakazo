@@ -1,6 +1,6 @@
+import type { Bot } from "@autobots/contracts";
+import { Dialog, DialogContent, DialogTitle } from "@autobots/ui-web";
 import { Trans } from "@lingui/react/macro";
-import type { Bot } from "@rakazo/contracts";
-import { Dialog, DialogContent, DialogTitle } from "@rakazo/ui-web";
 import { useRef } from "react";
 import { AgentImportForm } from "./agent-import";
 

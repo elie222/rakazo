@@ -2,11 +2,10 @@ import { randomBytes } from "node:crypto";
 import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import type { AdapterContext } from "@rakazo/adapter-kit";
-import type { DataKey, PrismaClient } from "@rakazo/db";
-import { isSealedArtifact } from "@rakazo/db";
+import type { AdapterContext } from "@autobots/adapter-kit";
+import type { DataKey, PrismaClient } from "@autobots/db";
+import { isSealedArtifact } from "@autobots/db";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { MEETING_TRANSCRIPT_STORAGE_PREFIX } from "../meetings/meeting-transcript.js";
 import {
   createArtifactStore,
   DeploymentArtifactStore,
@@ -115,9 +114,6 @@ describe("object artifacts", () => {
     const router = new DeploymentArtifactStore(local, remote);
     const saved = await router.put(artifact(), context());
     await expect(router.getBounded(saved.id, context(), 32)).rejects.toThrow("bounded reads");
-    await expect(
-      router.getBounded(`${MEETING_TRANSCRIPT_STORAGE_PREFIX}fixture`, context(), 32),
-    ).rejects.toThrow("Derived artifacts");
     expect(defaultRead).not.toHaveBeenCalled();
   });
 

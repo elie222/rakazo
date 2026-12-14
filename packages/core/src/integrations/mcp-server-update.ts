@@ -1,4 +1,4 @@
-import type { McpServer, McpServerConfigInput } from "@rakazo/contracts";
+import type { McpServer, McpServerConfigInput } from "@autobots/contracts";
 
 /**
  * The save rules web and mobile share for a remote MCP server's form. A form edits one header,

@@ -1,14 +1,12 @@
-import { t } from "@lingui/core/macro";
-import { Plural, Trans, useLingui } from "@lingui/react/macro";
-import type { BotMcpServer, McpServer } from "@rakazo/contracts";
-import { MCP_OAUTH_CLIENT_REQUIRED } from "@rakazo/contracts";
+import type { BotMcpServer, McpServer } from "@autobots/contracts";
+import { MCP_OAUTH_CLIENT_REQUIRED } from "@autobots/contracts";
 import {
   connectionSharingOrganization,
   isRetryableError,
   organizationOfSpace,
   sameMcpServerAccess,
-} from "@rakazo/core";
-import { fetchFresh, writeSaved } from "@rakazo/core/query";
+} from "@autobots/core";
+import { fetchFresh, writeSaved } from "@autobots/core/query";
 import {
   Button,
   Dialog,
@@ -26,7 +24,9 @@ import {
   EmptyDescription,
   Spinner,
   toast,
-} from "@rakazo/ui-web";
+} from "@autobots/ui-web";
+import { t } from "@lingui/core/macro";
+import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Ellipsis, Plus, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";

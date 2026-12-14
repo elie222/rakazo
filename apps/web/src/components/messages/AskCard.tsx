@@ -1,8 +1,6 @@
-import { t } from "@lingui/core/macro";
-import { Trans, useLingui } from "@lingui/react/macro";
-import { ChatMarkdown } from "@rakazo/chat-ui/web";
-import type { AskReceipt, LoginFieldInput, ThreadMessage } from "@rakazo/contracts";
-import { AGENT_IMPORT_ASK_ACTION_ID, BOT_INSTRUCTIONS_MAX_LENGTH } from "@rakazo/contracts";
+import { ChatMarkdown } from "@autobots/chat-ui/web";
+import type { AskReceipt, LoginFieldInput, ThreadMessage } from "@autobots/contracts";
+import { AGENT_IMPORT_ASK_ACTION_ID, BOT_INSTRUCTIONS_MAX_LENGTH } from "@autobots/contracts";
 import {
   askOptionLetter,
   isApprovalAskBlock,
@@ -11,9 +9,9 @@ import {
   receiptItems,
   resolveAskChoice,
   selectedAskActionLabel,
-} from "@rakazo/core";
-import { alwaysAllowActionLabel } from "@rakazo/i18n/approval-action";
-import { routineApprovalActionLabel } from "@rakazo/i18n/routine-approval";
+} from "@autobots/core";
+import { alwaysAllowActionLabel } from "@autobots/i18n/approval-action";
+import { routineApprovalActionLabel } from "@autobots/i18n/routine-approval";
 import {
   Button,
   cn,
@@ -22,7 +20,9 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
   Textarea,
-} from "@rakazo/ui-web";
+} from "@autobots/ui-web";
+import { t } from "@lingui/core/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import { Check, MoreHorizontal } from "lucide-react";
 import { useState } from "react";
 import type { RpcClient } from "../../lib/query/rpc";

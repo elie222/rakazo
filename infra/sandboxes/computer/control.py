@@ -1,5 +1,5 @@
 #!/usr/bin/python3 -I
-"""Token-auth desktop control for the Rakazo supervisor."""
+"""Token-auth desktop control for the Autobots supervisor."""
 
 import base64
 import ctypes
@@ -12,29 +12,29 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-TOKEN = os.environ.get("RAKAZO_COMPUTER_CONTROL_TOKEN", "")
+TOKEN = os.environ.get("AUTOBOTS_COMPUTER_CONTROL_TOKEN", "")
 # Commands this server starts are found only in the image's folders, never in the user's
 # ~/.local/bin, and never get the control token.
 CHILD_PATH = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 
 
 def child_env(display):
-    env = {key: value for key, value in os.environ.items() if key != "RAKAZO_COMPUTER_CONTROL_TOKEN"}
+    env = {key: value for key, value in os.environ.items() if key != "AUTOBOTS_COMPUTER_CONTROL_TOKEN"}
     return {**env, "PATH": CHILD_PATH, "DISPLAY": display}
 MAX_BODY_BYTES = 256 * 1024
 MAX_ARGV = 32
 MAX_ARG_LEN = 16_384
 KNOWN_LAUNCH = frozenset(
     {
-        "rakazo-browser",
+        "autobots-browser",
         "xterm",
     }
 )
-# Focus-or-launch wraps KNOWN_LAUNCH launchers: rakazo-focus-or-launch <launcher> [uri].
-FOCUS_OR_LAUNCH = "rakazo-focus-or-launch"
+# Focus-or-launch wraps KNOWN_LAUNCH launchers: autobots-focus-or-launch <launcher> [uri].
+FOCUS_OR_LAUNCH = "autobots-focus-or-launch"
 CONTROL_TIMEOUT_SEC = 10
 LAUNCH_SPAWN_POLL_SEC = 0.2
-# A live browser opens a URL in this process, then exits. rakazo-browser caps the
+# A live browser opens a URL in this process, then exits. autobots-browser caps the
 # profile scan at 0.4s and that forward at 1.6s. This poll outlasts both, plus a
 # little shell, so a forward that fails after the scan is not reported as success.
 BROWSER_OPEN_POLL_SEC = 2.4
@@ -57,30 +57,30 @@ class NativeCapture:
     """Persistent MIT-SHM frame source with native lossless PNG encoding."""
 
     def __init__(self, display):
-        library = ctypes.CDLL("/usr/local/lib/librakazo-xcapture.so")
-        library.rakazo_xcapture_open.argtypes = [ctypes.c_char_p]
-        library.rakazo_xcapture_open.restype = ctypes.c_void_p
-        library.rakazo_xcapture_png.argtypes = [
+        library = ctypes.CDLL("/usr/local/lib/libautobots-xcapture.so")
+        library.autobots_xcapture_open.argtypes = [ctypes.c_char_p]
+        library.autobots_xcapture_open.restype = ctypes.c_void_p
+        library.autobots_xcapture_png.argtypes = [
             ctypes.c_void_p,
             ctypes.POINTER(ctypes.POINTER(ctypes.c_ubyte)),
             ctypes.POINTER(ctypes.c_size_t),
             ctypes.POINTER(ctypes.c_int),
             ctypes.POINTER(ctypes.c_int),
         ]
-        library.rakazo_xcapture_png.restype = ctypes.c_int
-        library.rakazo_xcapture_damage.argtypes = [
+        library.autobots_xcapture_png.restype = ctypes.c_int
+        library.autobots_xcapture_damage.argtypes = [
             ctypes.c_void_p,
             ctypes.POINTER(ctypes.c_int),
             ctypes.POINTER(ctypes.c_int),
             ctypes.POINTER(ctypes.c_int),
             ctypes.POINTER(ctypes.c_int),
         ]
-        library.rakazo_xcapture_damage.restype = ctypes.c_int
-        library.rakazo_xinput_argv.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.POINTER(ctypes.c_char_p)]
-        library.rakazo_xinput_argv.restype = ctypes.c_int
-        library.rakazo_xcapture_close.argtypes = [ctypes.c_void_p]
-        library.rakazo_xcapture_close.restype = None
-        context = library.rakazo_xcapture_open(display.encode("utf-8"))
+        library.autobots_xcapture_damage.restype = ctypes.c_int
+        library.autobots_xinput_argv.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.POINTER(ctypes.c_char_p)]
+        library.autobots_xinput_argv.restype = ctypes.c_int
+        library.autobots_xcapture_close.argtypes = [ctypes.c_void_p]
+        library.autobots_xcapture_close.restype = None
+        context = library.autobots_xcapture_open(display.encode("utf-8"))
         if not context:
             raise RuntimeError("MIT-SHM capture is unavailable")
         self.library = library
@@ -90,12 +90,12 @@ class NativeCapture:
         png = ctypes.POINTER(ctypes.c_ubyte)()
         png_size = ctypes.c_size_t()
         width, height = ctypes.c_int(), ctypes.c_int()
-        if self.library.rakazo_xcapture_png(
+        if self.library.autobots_xcapture_png(
             self.context, ctypes.byref(png), ctypes.byref(png_size), ctypes.byref(width), ctypes.byref(height)
         ):
             raise RuntimeError("MIT-SHM screen capture failed")
         damage = (ctypes.c_int(), ctypes.c_int(), ctypes.c_int(), ctypes.c_int())
-        changed = self.library.rakazo_xcapture_damage(
+        changed = self.library.autobots_xcapture_damage(
             self.context, *(ctypes.byref(value) for value in damage)
         )
         return (
@@ -110,13 +110,13 @@ class NativeCapture:
         if not self.context:
             return -1
         encoded = (ctypes.c_char_p * len(argv))(*(value.encode("utf-8") for value in argv))
-        return self.library.rakazo_xinput_argv(self.context, len(argv), encoded)
+        return self.library.autobots_xinput_argv(self.context, len(argv), encoded)
 
     def close(self):
         context = self.context
         self.context = None
         if context:
-            self.library.rakazo_xcapture_close(context)
+            self.library.autobots_xcapture_close(context)
 
 
 def native_capture(display, reset=False):
@@ -199,7 +199,7 @@ def _allowed_wheel(argv):
 
 def control_command_index(argv):
     """Locate the executable after the optional supervisor-owned browser profile."""
-    return 3 if len(argv) > 2 and argv[2].startswith("RAKAZO_BROWSER_PROFILE=") else 2
+    return 3 if len(argv) > 2 and argv[2].startswith("AUTOBOTS_BROWSER_PROFILE=") else 2
 
 
 def allowed_control_argv(argv, display):
@@ -215,10 +215,10 @@ def allowed_control_argv(argv, display):
         return False
     command = argv[index]
     if index == 3:
-        profile = argv[2].removeprefix("RAKAZO_BROWSER_PROFILE=")
-        if not re.fullmatch(r"/home/rakazo/\.browser-profiles/chromium-bot-[a-f0-9]{32}", profile):
+        profile = argv[2].removeprefix("AUTOBOTS_BROWSER_PROFILE=")
+        if not re.fullmatch(r"/home/autobots/\.browser-profiles/chromium-bot-[a-f0-9]{32}", profile):
             return False
-        if command not in ("xdg-open", "rakazo-browser", FOCUS_OR_LAUNCH):
+        if command not in ("xdg-open", "autobots-browser", FOCUS_OR_LAUNCH):
             return False
     if command == "xdotool":
         return allowed_xdotool_argv(argv)
@@ -228,7 +228,7 @@ def allowed_control_argv(argv, display):
         return (
             len(argv) in (index + 2, index + 3)
             and argv[index + 1] in KNOWN_LAUNCH
-            and (index == 2 or argv[index + 1] == "rakazo-browser")
+            and (index == 2 or argv[index + 1] == "autobots-browser")
         )
     if "/" in command or command not in KNOWN_LAUNCH:
         return False
@@ -259,7 +259,7 @@ def launch_spawn_poll_sec(argv):
     if command == FOCUS_OR_LAUNCH:
         # The wrapped launcher keeps its own poll bound through the wrapper.
         command = argv[index + 1] if len(argv) > index + 1 else ""
-    if command == "rakazo-browser":
+    if command == "autobots-browser":
         return BROWSER_OPEN_POLL_SEC
     return LAUNCH_SPAWN_POLL_SEC
 

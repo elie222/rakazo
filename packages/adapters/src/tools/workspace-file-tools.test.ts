@@ -3,9 +3,9 @@ import type {
   AgentToolExecutionResult,
   ComputerRef,
   SandboxProvider,
-} from "@rakazo/adapter-kit";
-import { SandboxFileTooLargeError } from "@rakazo/adapter-kit";
-import { redactSecrets } from "@rakazo/core";
+} from "@autobots/adapter-kit";
+import { SandboxFileTooLargeError } from "@autobots/adapter-kit";
+import { redactSecrets } from "@autobots/core";
 import sharp from "sharp";
 import { describe, expect, it, vi } from "vitest";
 import { TOOL_IMAGE_MAX_BYTES } from "../media/tool-result-image.js";

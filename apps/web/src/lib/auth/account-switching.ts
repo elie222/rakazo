@@ -1,7 +1,7 @@
-import type { SwitchableAccount } from "@rakazo/contracts";
-import { switchableAccountsSchema } from "@rakazo/contracts";
-import { readBoundedJsonResponse } from "@rakazo/core";
-import { bestEffort } from "@rakazo/logging/best-effort";
+import type { SwitchableAccount } from "@autobots/contracts";
+import { switchableAccountsSchema } from "@autobots/contracts";
+import { readBoundedJsonResponse } from "@autobots/core";
+import { bestEffort } from "@autobots/logging/best-effort";
 import {
   endCallBeforeSignOut,
   forgetSignedInUser,
@@ -12,7 +12,7 @@ import { clearSpaceSelection } from "../query/rpc";
 import { cancelSsoFlow } from "./sso-flow";
 
 /** Kept for the sign-in page: it stays open for this signed-in user, who is adding another. */
-const ADDING_ACCOUNT_KEY = "rakazo.addingAccountFrom";
+const ADDING_ACCOUNT_KEY = "autobots.addingAccountFrom";
 
 /**
  * The other accounts this browser is signed in to, or null when the server cannot switch

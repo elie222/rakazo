@@ -1,10 +1,10 @@
-import type { ComputerProviderDescriptor, ComputerProviderField } from "@rakazo/contracts";
+import type { ComputerProviderDescriptor, ComputerProviderField } from "@autobots/contracts";
 import {
   ipVersion,
   isCloudMetadataHost,
   isInternalHostname,
   isNonPublicAddress,
-} from "@rakazo/contracts";
+} from "@autobots/contracts";
 import type {
   ComputerProviderDefinition,
   SandboxProviderOptions,

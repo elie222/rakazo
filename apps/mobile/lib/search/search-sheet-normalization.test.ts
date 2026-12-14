@@ -1,4 +1,4 @@
-import type { SearchHit, SpaceBot, SpaceGroup } from "@rakazo/contracts";
+import type { SearchHit, SpaceBot, SpaceGroup } from "@autobots/contracts";
 import { describe, expect, it } from "vitest";
 import type { InboxSpace } from "../inbox/inbox-spaces";
 import { searchSheetRows } from "./search-sheet";

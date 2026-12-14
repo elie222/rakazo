@@ -1,11 +1,11 @@
 # Production deployment
 
-Run Rakazo on a public server with automatic HTTPS, hardened hosts and zero-downtime deploys.
+Run Autobots on a public server with automatic HTTPS, hardened hosts and zero-downtime deploys.
 
 For a personal server, the [one-line installer](./self-host.md#published-images-no-checkout) on any
 VPS with 4 GB of RAM, or the [Railway template](../infra/railway/README.md), is enough. Once your account
 exists on a public host, set `SIGNUPS_ENABLED=false` ([accounts](./self-host-accounts.md)) so nobody else
-can sign up. This page covers running Rakazo for many users.
+can sign up. This page covers running Autobots for many users.
 
 For a single-node cluster, see [Kubernetes / k3s installation](./self-host-kubernetes.md).
 Putting a cookie-based login gate in front of any deployment also needs
@@ -44,18 +44,18 @@ container logs, default no-new-privileges, and the kernel NAT path instead of Do
 2. Clone the repository on the VM and create a root `.env` with production-only values. At minimum set
    `POSTGRES_PASSWORD`, `POSTGRES_APP_PASSWORD`, `BETTER_AUTH_SECRET`, `ENCRYPTION_KEY`,
    `SCREEN_PROXY_SECRET`, `OPENROUTER_API_KEY`, the API key for your selected sandbox provider,
-   `RAKAZO_HOST`, and the three public origins. Set `RAKAZO_DEPLOY_DIR` when the checkout is not at
-   the supported Linux default, `/srv/rakazo`. Use URL-safe random values for database credentials.
-   If you enable the `updater` profile, also set a dedicated `RAKAZO_UPDATER_TOKEN` (at least 32
+   `AUTOBOTS_HOST`, and the three public origins. Set `AUTOBOTS_DEPLOY_DIR` when the checkout is not at
+   the supported Linux default, `/srv/autobots`. Use URL-safe random values for database credentials.
+   If you enable the `updater` profile, also set a dedicated `AUTOBOTS_UPDATER_TOKEN` (at least 32
    characters) that differs from `BETTER_AUTH_SECRET`, `SANDBOX_SUPERVISOR_TOKEN`, and
    `SCREEN_PROXY_SECRET`.
 3. Keep registration allowlisted while the service is private:
 
 ```env
 NODE_ENV=production
-RAKAZO_HOST=app.example.com
+AUTOBOTS_HOST=app.example.com
 # Optional operator-owned override, for example the Cloudflare allowlist file:
-# CADDYFILE_PATH=/etc/rakazo/Caddyfile.prod
+# CADDYFILE_PATH=/etc/autobots/Caddyfile.prod
 BETTER_AUTH_URL=https://app.example.com
 WEB_ORIGIN=https://app.example.com
 API_URL=https://app.example.com
@@ -66,12 +66,12 @@ SANDBOX_PROVIDER=e2b
 AGENT_RUNTIME=pi
 WAKEUP_DRIVER=graphile
 DATA_DIR=/data
-# Absolute path of this checkout as the Docker daemon sees it. /srv/rakazo is the Linux default;
+# Absolute path of this checkout as the Docker daemon sees it. /srv/autobots is the Linux default;
 # set this explicitly for every other layout. See "The deploy directory must be one path" in Upgrading.
-RAKAZO_DEPLOY_DIR=/srv/rakazo
-RAKAZO_IMAGE_TAG=local
+AUTOBOTS_DEPLOY_DIR=/srv/autobots
+AUTOBOTS_IMAGE_TAG=local
 # Optional: required only with `--profile updater`.
-# RAKAZO_UPDATER_TOKEN=replace-with-32-plus-character-updater-token
+# AUTOBOTS_UPDATER_TOKEN=replace-with-32-plus-character-updater-token
 ```
 
 4. Pull the database and proxy images, build the app images from your checkout and start the stack,
@@ -87,7 +87,7 @@ docker compose --env-file .env -f infra/compose/docker-compose.prod.yml \
 curl --fail https://app.example.com/health
 ```
 
-**Build the app images, do not pull them, for a first deployment.** `RAKAZO_IMAGE_TAG` ships as
+**Build the app images, do not pull them, for a first deployment.** `AUTOBOTS_IMAGE_TAG` ships as
 `local`, a tag no registry serves, so the commands above build `api`, `worker`, and `web` from the
 checkout you just cloned. `pull --ignore-buildable` fetches only Postgres and Caddy, which are not
 built. The opt-in command under [Updater sidecar](./self-host-upgrading.md#updater-sidecar) builds
@@ -107,7 +107,7 @@ switching to a release tag needs nothing more: the containers report the revisio
 from, not a `GIT_SHA` in `.env`.
 
 Once a release has been published you can switch this host to prebuilt images by setting
-`RAKAZO_IMAGE_TAG` to that release tag and running `pull` followed by `up -d --wait --pull never`.
+`AUTOBOTS_IMAGE_TAG` to that release tag and running `pull` followed by `up -d --wait --pull never`.
 See [Published images and tags](./self-host-upgrading.md#published-images-and-tags) for the tag contract.
 
 The root `.env` is excluded from both Git and the Docker build context. The database, application data,
@@ -145,8 +145,8 @@ example before this change, copy it again.
 ## Firewall changes
 
 Host hardening preserves existing firewall rules and installs `firewall-change.sh` as
-`/usr/local/sbin/rakazo-firewall-change`. For subsequent firewall edits, use
-`sudo --preserve-env=SSH_CONNECTION /usr/local/sbin/rakazo-firewall-change apply COMMAND...`.
+`/usr/local/sbin/autobots-firewall-change`. For subsequent firewall edits, use
+`sudo --preserve-env=SSH_CONNECTION /usr/local/sbin/autobots-firewall-change apply COMMAND...`.
 This requires `SSH_CONNECTION` to be preserved, saves both `/etc/ufw` and `/etc/default/ufw`,
 and arms a three-minute rollback before running the command.
 Open a **new SSH connection** and run the printed `confirm TOKEN` command; confirmation from the
@@ -155,34 +155,34 @@ The guard does not protect arbitrary direct `ufw` commands or SSH daemon configu
 
 ## Deploying from CI
 
-To deploy from CI, install `infra/compose/deploy-launcher.sh` as `/usr/local/sbin/rakazo-deploy-main`
+To deploy from CI, install `infra/compose/deploy-launcher.sh` as `/usr/local/sbin/autobots-deploy-main`
 and give CI a key restricted to it in the deploy user's `authorized_keys`
-(`restrict,command="/usr/local/sbin/rakazo-deploy-main" ssh-ed25519 …`). CI deploys a main commit
+(`restrict,command="/usr/local/sbin/autobots-deploy-main" ssh-ed25519 …`). CI deploys a main commit
 only after its checks pass and `ci.yml` has published its images, so the host pulls
-`<RAKAZO_DEPLOY_IMAGE>:sha-<commit>` instead of building next to live traffic.
-`RAKAZO_DEPLOY_IMAGE` defaults to `ghcr.io/<owner>/<repo>/app` for the GitHub repository the
+`<AUTOBOTS_DEPLOY_IMAGE>:sha-<commit>` instead of building next to live traffic.
+`AUTOBOTS_DEPLOY_IMAGE` defaults to `ghcr.io/<owner>/<repo>/app` for the GitHub repository the
 checkout tracks, so a fork pulls what its own CI published. If the pull fails or takes longer than
-`RAKAZO_DEPLOY_PULL_TIMEOUT` (default `5m`), the deploy logs a warning and builds the checkout on
-the host instead; set `RAKAZO_DEPLOY_IMAGE=` (empty) to always build. This repository's images are public, so the
+`AUTOBOTS_DEPLOY_PULL_TIMEOUT` (default `5m`), the deploy logs a warning and builds the checkout on
+the host instead; set `AUTOBOTS_DEPLOY_IMAGE=` (empty) to always build. This repository's images are public, so the
 host needs no registry login; for a private fork package, `docker login ghcr.io` as root with a
 token that can only read packages. The deploy
 starts each new API, web and worker container beside the running ones, one at a time, and stops
 the old one it replaces only once the new one is healthy, so a deploy does not take the site offline or pause chat, then waits for
-`https://$RAKAZO_HOST/health` and rolls back on failure by restoring the image the previous
+`https://$AUTOBOTS_HOST/health` and rolls back on failure by restoring the image the previous
 containers ran. The old worker is not stopped: it finishes the jobs it is running, for up to 45
 minutes, while the new one takes new jobs, and the deploy waits for it before it exits. The
 previous release keeps running after migrations run, so a migration must keep working with it:
 add first, and drop or rename only in a later deploy. Pull, build and
 start are time-limited so a stuck step fails the deploy instead of holding its lock; a deploy that
 finds the lock held exits non-zero. A deploy refuses to start with less than
-`RAKAZO_DEPLOY_MIN_FREE_GB` (default `5`) free, and after a healthy rollout it keeps the current and
-previous app images (the previous ones tagged `rakazo-rollback`), removes untagged images, and
-trims the build cache that fallback builds leave to `RAKAZO_DEPLOY_BUILD_CACHE_GB` (8 GB by default).
-For a checkout outside `/srv/rakazo`, put `RAKAZO_DEPLOY_DIR=/absolute/path` (and any of these
-settings) in a root-owned `/etc/rakazo/deploy.env` readable by the deploy user. The launcher runs
+`AUTOBOTS_DEPLOY_MIN_FREE_GB` (default `5`) free, and after a healthy rollout it keeps the current and
+previous app images (the previous ones tagged `autobots-rollback`), removes untagged images, and
+trims the build cache that fallback builds leave to `AUTOBOTS_DEPLOY_BUILD_CACHE_GB` (8 GB by default).
+For a checkout outside `/srv/autobots`, put `AUTOBOTS_DEPLOY_DIR=/absolute/path` (and any of these
+settings) in a root-owned `/etc/autobots/deploy.env` readable by the deploy user. The launcher runs
 `infra/compose/deploy-main.sh` from `origin/main`, so deploy changes apply on the next deploy; only
 a change to the launcher itself needs
-`sudo install -m 0755 infra/compose/deploy-launcher.sh /usr/local/sbin/rakazo-deploy-main`.
+`sudo install -m 0755 infra/compose/deploy-launcher.sh /usr/local/sbin/autobots-deploy-main`.
 
 ## Docker computers on the production stack
 
@@ -212,7 +212,7 @@ file without the overlay. If `docker compose up --help` lacks `--wait-timeout`
 The overlay adds the supervisor (app image, `user: root`, Docker socket), the one-shot `computer`
 image build and `data-init` ownership fix, points the API and worker at `http://supervisor:7091`,
 and makes `SANDBOX_PROVIDER=docker` the default. It needs a dedicated `SANDBOX_SUPERVISOR_TOKEN`
-in `.env`; `RAKAZO_COMPUTER_*` and the `SANDBOX_*` limits apply as documented in `.env.example`.
+in `.env`; `AUTOBOTS_COMPUTER_*` and the `SANDBOX_*` limits apply as documented in `.env.example`.
 Like the updater, the supervisor is root-equivalent on the host: it publishes no port, joins only
 the internal `app` network, and Caddy has no route to it. Bot computers are sibling containers on
 per-bot networks that only the supervisor and the `web` screen proxy join.
@@ -221,8 +221,8 @@ When the `updater` profile is enabled too, give the sidecar the same file list a
 updates do not leave the supervisor on the previous app image:
 
 ```env
-RAKAZO_COMPOSE_FILE=infra/compose/docker-compose.prod.yml:infra/compose/docker-compose.prod.docker.yml
-RAKAZO_UPDATE_SERVICES=supervisor
+AUTOBOTS_COMPOSE_FILE=infra/compose/docker-compose.prod.yml:infra/compose/docker-compose.prod.docker.yml
+AUTOBOTS_UPDATE_SERVICES=supervisor
 ```
 
 The updater pulls and recreates services but cannot rebuild the `computer` stub image
@@ -250,4 +250,3 @@ host. The [data directory](./self-host-storage.md#data-directory) lists what eac
 Use the same HTTPS origin for the web app, `/api`, and `/rpc`. Preserve the authenticated screen
 proxy routes. Behind a cookie login gate, exempt only `/novnc/session/*` ([why](./self-host-kubernetes.md#add-a-login-gate-without-breaking-the-computer)). Choose a [computer provider](./self-host-sandbox-providers.md#choosing-a-provider) appropriate to the
 service's trust boundary. `SIGNUPS_ENABLED` and `SIGNUP_ALLOWLIST` apply from the environment on every API start.
-The optional marketing site in `apps/www` can be hosted separately.

@@ -33,7 +33,7 @@ it("falls back when the system opener throws instead of rejecting", async () => 
 it("never hands another scheme to the system opener", async () => {
   await openExternalUrl("javascript:alert(1)");
   await openExternalUrl("file:///etc/passwd");
-  await openExternalUrl("rakazo://auth/callback?token=secret");
+  await openExternalUrl("autobots://auth/callback?token=secret");
   expect(mocks.openURL).not.toHaveBeenCalled();
   expect(mocks.openBrowserAsync).not.toHaveBeenCalled();
 });

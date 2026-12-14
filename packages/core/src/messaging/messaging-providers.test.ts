@@ -90,13 +90,13 @@ describe("messaging chat apps", () => {
 
 describe("messagingLinkUrl", () => {
   it("opens a Telegram bot with the code as its start payload, and nothing else", () => {
-    expect(messagingLinkUrl("telegram", "@RakazoAppBot", "Z9KF-CVBD")).toBe(
-      "https://t.me/RakazoAppBot?start=Z9KFCVBD",
+    expect(messagingLinkUrl("telegram", "@AutobotsAppBot", "Z9KF-CVBD")).toBe(
+      "https://t.me/AutobotsAppBot?start=Z9KFCVBD",
     );
     expect(messagingLinkUrl("telegram-work", "@work_bot", "ABCD-2345")).toBe(
       "https://t.me/work_bot?start=ABCD2345",
     );
     expect(messagingLinkUrl("whatsapp", "+15550001111", "ABCD-2345")).toBeNull();
-    expect(messagingLinkUrl("telegram", "RakazoAppBot", "ABCD-2345")).toBeNull();
+    expect(messagingLinkUrl("telegram", "AutobotsAppBot", "ABCD-2345")).toBeNull();
   });
 });

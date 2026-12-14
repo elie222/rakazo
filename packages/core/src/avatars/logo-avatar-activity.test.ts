@@ -1,4 +1,4 @@
-import type { ProductEvent } from "@rakazo/contracts";
+import type { ProductEvent } from "@autobots/contracts";
 import { describe, expect, it } from "vitest";
 import {
   initialLogoAvatarSignals,

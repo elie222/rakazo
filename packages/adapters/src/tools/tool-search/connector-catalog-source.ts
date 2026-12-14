@@ -5,8 +5,8 @@ import type {
   ConnectorRoute,
   ConnectorTool,
   ToolSearchHit,
-} from "@rakazo/adapter-kit";
-import { bestEffort } from "@rakazo/logging";
+} from "@autobots/adapter-kit";
+import { bestEffort } from "@autobots/logging";
 import type { CatalogSearchHit } from "../lazy-tool-catalog.js";
 import { CATALOG_LOAD, CATALOG_SEARCH, UnknownCatalogToolError } from "../lazy-tool-catalog.js";
 import type { ToolSearchSource } from "./tool-search.js";

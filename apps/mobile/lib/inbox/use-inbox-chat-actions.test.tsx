@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
-import type { Deferred } from "@rakazo/core/test-async";
-import { deferred } from "@rakazo/core/test-async";
+import type { Deferred } from "@autobots/core/test-async";
+import { deferred } from "@autobots/core/test-async";
 import { useEffect } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
@@ -40,7 +40,7 @@ vi.mock("react-native", () => ({ Alert: { alert: session.alert } }));
 vi.mock("../api/api", () => ({
   captureApiRequestContext: vi.fn(async (spaceId = session.space) => ({
     apiBase: "",
-    headers: { authorization: "Bearer token", "x-rakazo-space-id": spaceId },
+    headers: { authorization: "Bearer token", "x-autobots-space-id": spaceId },
     sessionGeneration: session.generation,
   })),
   currentApiBase: () => "",
@@ -230,7 +230,7 @@ it("sends a queued change in the Space it was swiped in after a Space switch", a
     .mock.calls.map(
       (call) =>
         (call[2] as { requestContext: { headers: Record<string, string> } }).requestContext.headers[
-          "x-rakazo-space-id"
+          "x-autobots-space-id"
         ],
     );
   expect(spaces).toEqual(["space-a", "space-a"]);
@@ -304,7 +304,7 @@ it("bot delete asks with the chat's own confirmation and refreshes once deleted"
   expect(vi.mocked(confirmDeleteBot).mock.calls[0]![0]).toEqual({ id: "x", name: "Ada" });
   // A chat in the selected space is deleted with the session's own space.
   expect(vi.mocked(confirmDeleteBot).mock.calls[0]![3]).toMatchObject({
-    headers: { "x-rakazo-space-id": "space-a" },
+    headers: { "x-autobots-space-id": "space-a" },
   });
   vi.mocked(confirmDeleteBot).mock.calls[0]![1]!([]);
   expect(h.loadBots).toHaveBeenCalledTimes(1);
@@ -326,7 +326,7 @@ it("group delete asks with the chat's own confirmation and refreshes once delete
       { groupId: "x" },
       {
         requestContext: expect.objectContaining({
-          headers: expect.objectContaining({ "x-rakazo-space-id": "space-a" }),
+          headers: expect.objectContaining({ "x-autobots-space-id": "space-a" }),
         }),
       },
     ],
@@ -356,7 +356,7 @@ it("bot delete from another space targets that space", async () => {
   const h = await handlers(async () => ({ ok: true }));
   await h.runRowAction("bot", { id: "x", name: "Ada", spaceId: "space-b" }, "delete");
   expect(vi.mocked(confirmDeleteBot).mock.calls[0]![3]).toMatchObject({
-    headers: { "x-rakazo-space-id": "space-b" },
+    headers: { "x-autobots-space-id": "space-b" },
   });
 });
 
@@ -366,7 +366,7 @@ it("group delete from another space targets that space", async () => {
   vi.mocked(confirmDeleteGroup).mock.calls[0]![1]!();
   await vi.waitFor(() => expect(h.loadBots).toHaveBeenCalledTimes(1));
   expect(vi.mocked(rpc).mock.calls[0]![2]).toMatchObject({
-    requestContext: { headers: { "x-rakazo-space-id": "space-b" } },
+    requestContext: { headers: { "x-autobots-space-id": "space-b" } },
   });
 });
 
@@ -397,7 +397,7 @@ it("creates and renames a section from the row menu in the chat's own space", as
       { sectionId: "s-b", name: "Home" },
       expect.objectContaining({
         requestContext: expect.objectContaining({
-          headers: expect.objectContaining({ "x-rakazo-space-id": "space-b" }),
+          headers: expect.objectContaining({ "x-autobots-space-id": "space-b" }),
         }),
       }),
     ],
@@ -406,7 +406,7 @@ it("creates and renames a section from the row menu in the chat's own space", as
       { botId: "x", name: "Home" },
       expect.objectContaining({
         requestContext: expect.objectContaining({
-          headers: expect.objectContaining({ "x-rakazo-space-id": "space-b" }),
+          headers: expect.objectContaining({ "x-autobots-space-id": "space-b" }),
         }),
       }),
     ],
@@ -517,7 +517,7 @@ it("archives a chat from another space in that space", async () => {
   const h = await handlers(async () => ({ ok: true }));
   await h.runRowAction("group", { id: "x", spaceId: "space-b" }, "archive");
   expect(vi.mocked(rpc).mock.calls[0]?.[2]).toMatchObject({
-    requestContext: { headers: { "x-rakazo-space-id": "space-b" } },
+    requestContext: { headers: { "x-autobots-space-id": "space-b" } },
   });
 });
 
@@ -525,7 +525,7 @@ it("marks a chat from another space read in that space", async () => {
   const h = await handlers(async () => ({ ok: true }));
   await h.runRowAction("bot", { id: "x", spaceId: "space-b" }, "read");
   expect(vi.mocked(rpc).mock.calls[0]?.[2]).toMatchObject({
-    requestContext: { headers: { "x-rakazo-space-id": "space-b" } },
+    requestContext: { headers: { "x-autobots-space-id": "space-b" } },
   });
 });
 
@@ -539,7 +539,7 @@ it("updates a chat from another space in that space without switching", async ()
       {
         requestContext: {
           apiBase: "",
-          headers: { authorization: "Bearer token", "x-rakazo-space-id": "space-b" },
+          headers: { authorization: "Bearer token", "x-autobots-space-id": "space-b" },
           sessionGeneration: 1,
         },
         skipSpaceAuthRecovery: true,
@@ -617,7 +617,7 @@ it.each([true, false])(
     await h.runRowAction("bot", { id: "x", name: "Ada" }, "delete");
     vi.mocked(confirmDeleteBot).mock.calls[0]![1]!([], {
       apiBase: "",
-      headers: { "x-rakazo-space-id": "space-a" },
+      headers: { "x-autobots-space-id": "space-a" },
       sessionGeneration: 1,
     });
     await Promise.resolve();
@@ -633,7 +633,7 @@ it("preserves another Space's open group after concurrent deletion", async () =>
   session.space = "space-b";
   vi.mocked(confirmDeleteBot).mock.calls[0]![1]!([], {
     apiBase: "",
-    headers: { "x-rakazo-space-id": "space-a" },
+    headers: { "x-autobots-space-id": "space-a" },
     sessionGeneration: 1,
   });
   await Promise.resolve();
@@ -648,7 +648,7 @@ it("preserves an archived group after concurrent deletion", async () => {
   await h.runRowAction("bot", { id: "x", name: "Ada" }, "delete");
   vi.mocked(confirmDeleteBot).mock.calls[0]![1]!([], {
     apiBase: "",
-    headers: { "x-rakazo-space-id": "space-a" },
+    headers: { "x-autobots-space-id": "space-a" },
     sessionGeneration: 1,
   });
   await Promise.resolve();

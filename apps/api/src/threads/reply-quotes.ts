@@ -1,9 +1,9 @@
-import type { MessageBlock, ReplyQuote, ReplyQuoteInput } from "@rakazo/contracts";
-import { ClientError, replyTextWithComments } from "@rakazo/core";
-import { deriveMessageQuote } from "@rakazo/core/message-quote";
-import type { Prisma } from "@rakazo/db";
-import { storedMessageBlocks } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+import type { MessageBlock, ReplyQuote, ReplyQuoteInput } from "@autobots/contracts";
+import { ClientError, replyTextWithComments } from "@autobots/core";
+import { deriveMessageQuote } from "@autobots/core/message-quote";
+import type { Prisma } from "@autobots/db";
+import { storedMessageBlocks } from "@autobots/db";
+import { getLogger } from "@autobots/logging";
 
 /**
  * The passages a send quotes, each checked against its message in this thread, and the text the

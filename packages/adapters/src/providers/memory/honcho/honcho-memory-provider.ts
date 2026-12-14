@@ -7,8 +7,8 @@ import type {
   SemanticMemoryResponse,
   SemanticMemoryResult,
   SemanticMemorySaveRequest,
-} from "@rakazo/adapter-kit";
-import { byteLength, withAbort } from "@rakazo/core";
+} from "@autobots/adapter-kit";
+import { byteLength, withAbort } from "@autobots/core";
 import {
   assertLocalServiceBaseUrlSync,
   LocalServiceHost,
@@ -38,7 +38,7 @@ import {
 export const HONCHO_PROVIDER_ID = "honcho";
 
 // Shared peers are workspace-scoped; only an explicit workspace opts Spaces into sharing.
-const SHARED_PEER_ID = honchoResourceId("rakazo-shared");
+const SHARED_PEER_ID = honchoResourceId("autobots-shared");
 const BOT_PEER_PREFIX = "bot-";
 
 const DEFAULT_REASONING_LEVEL: HonchoReasoningLevel = "low";
@@ -63,14 +63,14 @@ export function honchoRequiresPrivateEndpoint(settings: Record<string, string>):
 /** Spaces do not share memory implicitly, so each Space gets its own Honcho workspace by default. */
 export function honchoWorkspaceId(settings: Record<string, string>, spaceId: string): string {
   const configured = settings.workspaceId?.trim();
-  return honchoResourceId(configured || `rakazo-${spaceId}`);
+  return honchoResourceId(configured || `autobots-${spaceId}`);
 }
 
 export function honchoBotPeerId(botId: string): string {
   return honchoResourceId(`${BOT_PEER_PREFIX}${botId}`);
 }
 
-/** Peer IDs Rakazo creates and writes to: the shared Space peer and every bot peer. */
+/** Peer IDs Autobots creates and writes to: the shared Space peer and every bot peer. */
 export function isReservedHonchoPeerId(peerId: string): boolean {
   return peerId === SHARED_PEER_ID || peerId.startsWith(BOT_PEER_PREFIX);
 }
@@ -113,9 +113,9 @@ function parseHonchoConnection(
   if (userPeerId && !/^[A-Za-z0-9_-]{1,512}$/.test(userPeerId)) {
     throw new Error("userPeerId may contain only letters, digits, '_' and '-'");
   }
-  // Rakazo writes to its own peers, so a user peer that aliases one would not stay read-only.
+  // Autobots writes to its own peers, so a user peer that aliases one would not stay read-only.
   if (userPeerId && isReservedHonchoPeerId(userPeerId)) {
-    throw new Error("userPeerId uses a peer ID reserved for Rakazo");
+    throw new Error("userPeerId uses a peer ID reserved for Autobots");
   }
   // A user peer only exists in a workspace another Honcho app already writes to.
   if (userPeerId && !workspaceId) {
@@ -318,7 +318,7 @@ export class HonchoMemoryProvider implements SemanticMemoryProvider {
       perspectives.map(async ({ entity, ...perspective }) => {
         const [result, conclusions] = await Promise.all([
           honchoPeerChat(connection.value, workspaceId, perspective, context.signal),
-          // Only Rakazo's own facts are cited, so forget never reaches the user peer.
+          // Only Autobots's own facts are cited, so forget never reaches the user peer.
           observers.includes(entity)
             ? queryHonchoConclusions(
                 connection.value,
@@ -390,7 +390,7 @@ export class HonchoMemoryProvider implements SemanticMemoryProvider {
     context: AdapterContext,
   ): Promise<SemanticMemoryResponse> {
     if (request.source.kind === "history") {
-      // Compaction summaries stay in Rakazo; Honcho holds durable facts only.
+      // Compaction summaries stay in Autobots; Honcho holds durable facts only.
       return { ok: true, value: undefined };
     }
     const content = request.content.trim();

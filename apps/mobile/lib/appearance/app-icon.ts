@@ -1,5 +1,5 @@
-import type { AppIcon } from "@rakazo/contracts";
-import { DEFAULT_APP_ICON, isAppIcon } from "@rakazo/contracts";
+import type { AppIcon } from "@autobots/contracts";
+import { DEFAULT_APP_ICON, isAppIcon } from "@autobots/contracts";
 import { requireOptionalNativeModule } from "expo-modules-core";
 import type { ImageSourcePropType } from "react-native";
 
@@ -11,7 +11,7 @@ type NativeAppIcon = {
 };
 
 /** iOS only: Android launchers need one manifest alias per icon and restart the app to switch. */
-const native = () => requireOptionalNativeModule<NativeAppIcon>("RakazoAppIcon");
+const native = () => requireOptionalNativeModule<NativeAppIcon>("AutobotsAppIcon");
 
 /** Matches the icon sets `plugins/with-alternate-app-icons.js` adds to the build. */
 const ICON_SET_PREFIX = "AppIcon-";
@@ -34,7 +34,7 @@ export async function appIconSupported(): Promise<boolean> {
   return (await native()?.supported()) === true;
 }
 
-export async function currentAppIcon(): Promise<AppIcon> {
+async function currentAppIcon(): Promise<AppIcon> {
   const name = await native()?.current();
   const icon = name?.startsWith(ICON_SET_PREFIX) ? name.slice(ICON_SET_PREFIX.length) : null;
   return isAppIcon(icon) ? icon : DEFAULT_APP_ICON;

@@ -9,7 +9,12 @@ import {
 } from "../helpers/helpers";
 
 test("choose and clear an organization model in settings", async ({ page }, testInfo) => {
-  await signup(page, `organization-model-${Date.now()}@rakazo.test`, "password12", "Model Preview");
+  await signup(
+    page,
+    `organization-model-${Date.now()}@autobots.test`,
+    "password12",
+    "Model Preview",
+  );
   await completeOnboarding(page);
   await rpc(page, "models/organizationConnections/create", {
     provider: "openrouter",

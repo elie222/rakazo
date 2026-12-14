@@ -203,7 +203,7 @@ export function renderPlaywrightDashboard(history: PlaywrightRun[]): string {
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="color-scheme" content="dark" />
-  <title>Playwright · Rakazo</title>
+  <title>Playwright · Autobots</title>
   <style>
     ${SHARED_PAGE_STYLES}
     body { margin: 0; min-height: 100vh; background: radial-gradient(circle at top, #312e81 0, #09090b 34rem); }
@@ -244,14 +244,14 @@ export function renderPlaywrightDashboard(history: PlaywrightRun[]): string {
   <main>
     <header>
       <div>
-        <p class="eyebrow">Rakazo · browser checks</p>
+        <p class="eyebrow">Autobots · browser checks</p>
         <h1>Playwright</h1>
         <p class="subtitle">Persistent visual evidence and results from the emulated end-to-end suite.</p>
       </div>
       <div class="actions">
         <a class="button" href="#" id="latest-screenshots">Latest screenshots</a>
         <a class="button" href="#" id="latest-report">Latest report</a>
-        <a class="button" href="https://github.com/elie222/rakazo/actions">GitHub Actions</a>
+        <a class="button" href="https://github.com/sahilsaini432/autobots/actions">GitHub Actions</a>
       </div>
     </header>
 
@@ -476,7 +476,7 @@ function renderGalleryPage(input: GalleryInput): string {
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="color-scheme" content="dark" />
-  <title>${mobile ? "Android screenshots" : "Run screenshots"} · Rakazo</title>
+  <title>${mobile ? "Android screenshots" : "Run screenshots"} · Autobots</title>
   <style>
     ${SHARED_PAGE_STYLES}
     body { margin: 0; min-height: 100vh; background: radial-gradient(circle at top, #312e81 0, #09090b 36rem); }
@@ -527,7 +527,7 @@ function renderGalleryPage(input: GalleryInput): string {
   <main>
     <header>
       <div>
-        <p class="eyebrow">Rakazo · visual review</p>
+        <p class="eyebrow">Autobots · visual review</p>
         <h1>${mobile ? "Android screenshots" : input.pullRequestNumber ? `PR #${input.pullRequestNumber} screenshots` : "Run screenshots"}</h1>
         ${mobile ? "" : '<p class="subtitle">Review intentional checkpoints separately from automatic failure captures.</p>'}
       </div>
@@ -582,7 +582,7 @@ function renderGalleryPage(input: GalleryInput): string {
   <script>
     const gallery = document.querySelector(".gallery");
     const viewOptions = Array.from(document.querySelectorAll(".view-option"));
-    const storageKey = "rakazo-playwright-gallery-columns";
+    const storageKey = "autobots-playwright-gallery-columns";
 
     function setGalleryColumns(value, persist = false) {
       if (!gallery || !["1", "2", "3", "4"].includes(value)) return;

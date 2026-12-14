@@ -26,7 +26,7 @@ export interface DesktopUpdateState {
   checkedAt: string | null;
 }
 
-export interface RakazoDesktopUpdate {
+export interface AutobotsDesktopUpdate {
   state: () => Promise<DesktopUpdateState>;
   check: () => Promise<DesktopUpdateState>;
   download: () => Promise<DesktopUpdateState>;
@@ -34,7 +34,7 @@ export interface RakazoDesktopUpdate {
   install: () => Promise<DesktopUpdateState>;
 }
 
-export interface RakazoDesktopOAuthCallback {
+export interface AutobotsDesktopOAuthCallback {
   code: string;
   state?: string;
 }
@@ -43,17 +43,17 @@ export interface RakazoDesktopOAuthCallback {
  * A per-server MCP sign-in window is named this prefix plus its server id, so
  * the desktop shell can give it that server's own browser session.
  */
-export const MCP_SIGNIN_WINDOW_PREFIX = "rakazo-mcp-signin:";
+export const MCP_SIGNIN_WINDOW_PREFIX = "autobots-mcp-signin:";
 
 /** A code the app's own MCP callback page carried, captured before that page loads. */
-export interface RakazoDesktopMcpOAuthCallback {
+export interface AutobotsDesktopMcpOAuthCallback {
   serverId: string;
   /** Null when the provider refused or the user declined. */
   code: string | null;
   state: string;
 }
 
-export interface RakazoDesktopDevice {
+interface AutobotsDesktopDevice {
   /** Null until paired. */
   deviceId: string | null;
   name: string;
@@ -65,7 +65,7 @@ export interface RakazoDesktopDevice {
  * `result` carries the session's whole text so far, `error` a Web Speech error code,
  * and `end` always comes last.
  */
-export type RakazoDesktopSpeechEvent =
+export type AutobotsDesktopSpeechEvent =
   | { session: number; type: "result"; text: string }
   | { session: number; type: "error"; error: string }
   | { session: number; type: "end" };
@@ -93,13 +93,13 @@ export function isDesktopMenuCommand(value: unknown): value is DesktopMenuComman
   return (DESKTOP_MENU_COMMANDS as readonly unknown[]).includes(value);
 }
 
-export interface RakazoDesktopPageApp {
+export interface AutobotsDesktopPageApp {
   appId: string;
   pageId: string;
   title: string;
 }
 
-export interface RakazoDesktopPageAppInstall extends RakazoDesktopPageApp {
+export interface AutobotsDesktopPageAppInstall extends AutobotsDesktopPageApp {
   /** The app's own token from `pageApps.install`; only the desktop's main process keeps it. */
   token: string;
   abilities: PageAbility[];
@@ -117,7 +117,7 @@ export interface DesktopRecentBot {
   icon?: string;
 }
 
-export interface RakazoDesktop {
+export interface AutobotsDesktop {
   /** Optional for older desktop releases. Returns false when the native write is refused. */
   clipboard?: {
     writeText: (text: string) => Promise<boolean>;
@@ -142,9 +142,9 @@ export interface RakazoDesktop {
   /** Optional for compatibility with older desktop releases. */
   device?: {
     /** Null when the app shows its own local server. */
-    state: () => Promise<RakazoDesktopDevice | null>;
+    state: () => Promise<AutobotsDesktopDevice | null>;
     /** Turning it on asks with a native prompt the page cannot answer. */
-    setAllowed: (allowed: boolean) => Promise<RakazoDesktopDevice | null>;
+    setAllowed: (allowed: boolean) => Promise<AutobotsDesktopDevice | null>;
   };
   /** Absent on older desktop releases, whose menus carry no app commands. */
   menu?: {
@@ -165,8 +165,8 @@ export interface RakazoDesktop {
    */
   pageApps?: {
     /** False when the app could not be made; nothing is left behind then. */
-    install: (input: RakazoDesktopPageAppInstall) => Promise<boolean>;
-    installed: () => Promise<RakazoDesktopPageApp[]>;
+    install: (input: AutobotsDesktopPageAppInstall) => Promise<boolean>;
+    installed: () => Promise<AutobotsDesktopPageApp[]>;
     open: (appId: string) => Promise<boolean>;
     /** Removes the app and revokes its token. */
     uninstall: (appId: string) => Promise<boolean>;
@@ -178,7 +178,7 @@ export interface RakazoDesktop {
   };
   /** Absent on older desktop releases. */
   server?: {
-    /** Opens the desktop setup window to pick another Rakazo server. */
+    /** Opens the desktop setup window to pick another Autobots server. */
     change: () => Promise<void>;
     /** Origins of the other servers this app has used, most recent first. Absent on older releases. */
     saved?: () => Promise<string[]>;
@@ -200,7 +200,7 @@ export interface RakazoDesktop {
     /** Ends the utterance: its final text and `end` still arrive. */
     stop: (session: number) => Promise<void>;
     abort: (session: number) => Promise<void>;
-    onEvent: (listener: (event: RakazoDesktopSpeechEvent) => void) => () => void;
+    onEvent: (listener: (event: AutobotsDesktopSpeechEvent) => void) => () => void;
   };
   /**
    * The browser each MCP server signs in through. Every server gets its own
@@ -214,7 +214,7 @@ export interface RakazoDesktop {
      * Codes captured from that browser's redirect to the app callback, which has
      * no app session of its own. Returns an unsubscribe function.
      */
-    onOAuthCallback: (listener: (callback: RakazoDesktopMcpOAuthCallback) => void) => () => void;
+    onOAuthCallback: (listener: (callback: AutobotsDesktopMcpOAuthCallback) => void) => () => void;
   };
   platform: string;
   /** Absent on older frameless releases, which still need in-app controls. */
@@ -230,7 +230,7 @@ export interface RakazoDesktop {
     toggleMaximize: () => Promise<void>;
     state: () => Promise<{ minimized: boolean; maximized: boolean; fullScreen: boolean }>;
   };
-  update: RakazoDesktopUpdate;
+  update: AutobotsDesktopUpdate;
   oauth: {
     /**
      * Open system-browser auth. A redirect_uri must be HTTP loopback with state;
@@ -242,103 +242,11 @@ export interface RakazoDesktop {
      * Authorization codes captured from the system browser or a legacy popup.
      * Returns an unsubscribe function.
      */
-    onCallback: (listener: (callback: RakazoDesktopOAuthCallback) => void) => () => void;
+    onCallback: (listener: (callback: AutobotsDesktopOAuthCallback) => void) => () => void;
   };
-}
-
-/**
- * How the desktop app was pointed at a Rakazo server during first-run setup.
- * `new` is the Docker Compose stack this app installs and runs on the same computer.
- */
-export type DesktopInstanceMode = "new" | "existing";
-
-export interface DesktopSetup {
-  mode: DesktopInstanceMode;
-  serverUrl: string;
-  /** Sent with every request to an existing server, such as an access proxy's credentials. */
-  headers?: Record<string, string>;
-}
-
-export interface DesktopSetupState {
-  defaultLocalUrl: string;
-  /** Hosted Rakazo origin, saved as an `existing` server when chosen. */
-  cloudUrl: string;
-  saved: DesktopSetup | null;
-  /** Present when a saved or newly selected server could not be reopened. */
-  error?: string;
-}
-
-export interface DesktopReachability {
-  ok: boolean;
-  /** HTTP status when the server answered, absent when it could not be reached. */
-  status?: number;
-  /** Normalized URL that was probed, absent when the input was not a usable URL. */
-  url?: string;
-  error?: string;
 }
 
 export interface DesktopStackProbeResponse {
   ok: true;
   imageTag: string;
-}
-
-/**
- * Lifecycle of the Docker Compose stack the desktop app manages for mode `new`.
- * `docker-missing` and `docker-not-running` wait for the person to act; `ready` and
- * `failed` are terminal until the next start.
- */
-export type DesktopLocalStackPhase =
-  | "idle"
-  | "checking-docker"
-  | "docker-missing"
-  | "docker-not-running"
-  | "preparing"
-  | "pulling"
-  | "starting"
-  | "waiting-healthy"
-  | "ready"
-  | "failed";
-
-export interface DesktopLocalStackState {
-  phase: DesktopLocalStackPhase;
-  /** One actionable sentence; null while the stack is progressing normally. */
-  message: string | null;
-  /** Bounded tail of docker output for the current attempt. */
-  output: string[];
-  /** Bytes pulled per image layer in the current attempt; the sum is the only progress Docker reports. */
-  layerBytes: Record<string, number>;
-  /** Full size of each download whose size is known in advance; Docker layers never have one. */
-  layerTotals: Record<string, number>;
-  /** Image tag this app launches (`v<app version>` for installed builds, `edge` otherwise). */
-  imageTag: string;
-}
-
-/** The official Docker download for this platform (an installer, or Linux install docs). */
-export type DesktopSetupLink = "docker-download";
-
-/**
- * Bridge exposed only to the first-run setup window. The app window keeps the
- * narrower `rakazoDesktop` bridge so a connected server can never re-point the app.
- */
-export interface RakazoSetup {
-  /** Used only to reserve space for native window controls in the local setup UI. */
-  platform: string;
-  /** False where the app cannot run its own server, so setup offers only a remote one. */
-  thisComputer: boolean;
-  /** The page's language and its translations, keyed by the English text; empty for English. */
-  locale: { lang: string; dir: "ltr" | "rtl"; messages: Readonly<Record<string, string>> };
-  state: () => Promise<DesktopSetupState>;
-  test: (url: string, headers?: Record<string, string>) => Promise<DesktopReachability>;
-  save: (setup: DesktopSetup) => Promise<{ ok: boolean; error?: string }>;
-  quit: () => Promise<void>;
-  /** Opens the Docker download in the system browser; the person runs the installer. */
-  openLink: (link: DesktopSetupLink) => Promise<void>;
-  /** The Docker Compose stack this app installs and runs for mode `new`. */
-  stack: {
-    state: () => Promise<DesktopLocalStackState>;
-    /** Starts (or retries) the stack; a no-op while a start is already in flight. */
-    start: () => Promise<DesktopLocalStackState>;
-    /** Fires on every state change so progress never depends on a renderer timer. */
-    onChange: (listener: (state: DesktopLocalStackState) => void) => void;
-  };
 }

@@ -1,5 +1,5 @@
+import type { Me } from "@autobots/contracts";
 import { t } from "@lingui/core/macro";
-import type { Me } from "@rakazo/contracts";
 import { currentApiBase, rpc, selectedSpaceId } from "./api";
 import { currentSessionGeneration, saveVerifiedScope } from "./session";
 

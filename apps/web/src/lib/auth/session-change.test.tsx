@@ -1,9 +1,8 @@
 // @vitest-environment jsdom
 
-import type * as CoreModule from "@rakazo/core";
-import { CALL_HANG_UP_WAIT_MS } from "@rakazo/core";
+import type * as CoreModule from "@autobots/core";
+import { CALL_HANG_UP_WAIT_MS } from "@autobots/core";
 import type { ReactNode } from "react";
-import { act } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
@@ -17,7 +16,7 @@ const mocks = vi.hoisted(() => ({
   assign: vi.fn(),
 }));
 
-vi.mock("@rakazo/ui-web", () => ({
+vi.mock("@autobots/ui-web", () => ({
   BotAvatar: () => null,
   defaultBotAvatarValue: () => "",
   Button: ({ children, ...props }: { children: ReactNode }) => (
@@ -25,7 +24,7 @@ vi.mock("@rakazo/ui-web", () => ({
   ),
 }));
 vi.mock("./auth", () => ({ authClient: { signOut: mocks.signOut } }));
-vi.mock("@rakazo/core", async (importOriginal) => ({
+vi.mock("@autobots/core", async (importOriginal) => ({
   ...(await importOriginal<typeof CoreModule>()),
   runThreadSubscription: vi.fn(async () => undefined),
 }));

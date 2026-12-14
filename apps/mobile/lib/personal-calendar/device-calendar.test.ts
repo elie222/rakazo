@@ -1,4 +1,4 @@
-import type { CalendarOperation } from "@rakazo/contracts";
+import type { CalendarOperation } from "@autobots/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { prepareDeviceCalendar } from "./device-calendar";
 

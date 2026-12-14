@@ -1,4 +1,4 @@
-import { cancelResponseBody, deadlineSignal, readResponseWithin } from "@rakazo/core";
+import { cancelResponseBody, deadlineSignal, readResponseWithin } from "@autobots/core";
 
 export const MAX_MEMORY_RESPONSE_BYTES = 1024 * 1024;
 

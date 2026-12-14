@@ -5,8 +5,8 @@ vi.mock("../../api/session", () => ({
   currentSessionAccountGeneration: () => 0,
 }));
 
-import type { Deferred } from "@rakazo/core/test-async";
-import { deferred } from "@rakazo/core/test-async";
+import type { Deferred } from "@autobots/core/test-async";
+import { deferred } from "@autobots/core/test-async";
 import { notifyManager } from "@tanstack/react-query";
 import type { CSSProperties, ReactNode } from "react";
 import { act, useEffect, useMemo } from "react";
@@ -107,7 +107,7 @@ vi.mock("../../api/api", () => ({
   captureApiRequestContext: async (spaceId: string | null = "space-a") => ({
     apiBase: "https://example.test",
     sessionGeneration: 0,
-    headers: spaceId ? { "x-rakazo-space-id": spaceId } : {},
+    headers: spaceId ? { "x-autobots-space-id": spaceId } : {},
   }),
 }));
 vi.mock("../../native/native", () => ({

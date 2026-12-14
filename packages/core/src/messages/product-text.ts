@@ -1,5 +1,5 @@
-import type { ProductItem } from "@rakazo/contracts";
-import { ProductsBlock } from "@rakazo/contracts";
+import type { ProductItem } from "@autobots/contracts";
+import { ProductsBlock } from "@autobots/contracts";
 import { cloudAgentHttpsUrl } from "../integrations/cloud-agent.js";
 import { stripDirectionalControls } from "./text-safety.js";
 

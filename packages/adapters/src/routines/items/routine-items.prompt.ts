@@ -1,5 +1,5 @@
-import { escapePromptData } from "@rakazo/core";
-import type { readRoutineItems } from "@rakazo/db";
+import { escapePromptData } from "@autobots/core";
+import type { readRoutineItems } from "@autobots/db";
 
 const PREVIEW_BYTES = 2_048;
 

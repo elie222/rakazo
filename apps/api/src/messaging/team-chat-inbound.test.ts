@@ -1,5 +1,5 @@
-import type { MessagingInboundMessage, TeamChatInboundMessage } from "@rakazo/adapter-kit";
-import { SpaceDeletionInProgressError } from "@rakazo/db";
+import type { MessagingInboundMessage, TeamChatInboundMessage } from "@autobots/adapter-kit";
+import { SpaceDeletionInProgressError } from "@autobots/db";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { MessagingInboundDeps } from "./messaging-inbound.js";
 import type * as RoutineWakes from "./messaging-routine-wakes.js";

@@ -1,4 +1,4 @@
-appId: com.rakazo.app
+appId: io.github.sahilsaini432.autobots
 name: Android live working status demonstration
 ---
 - launchApp:
@@ -7,7 +7,7 @@ name: Android live working status demonstration
       notifications: allow
 # A cold API 34 emulator can show a launcher ANR over the healthy app.
 - extendedWaitUntil:
-    visible: "Sign up for Rakazo|Pixel Launcher isn't responding"
+    visible: "Sign up for Autobots|Pixel Launcher isn't responding"
     timeout: 60000
 - runFlow:
     when:
@@ -15,14 +15,14 @@ name: Android live working status demonstration
     commands:
       - tapOn: "Close app"
 - extendedWaitUntil:
-    visible: "Sign up for Rakazo"
+    visible: "Sign up for Autobots"
     timeout: 30000
 - tapOn: "Sign in"
 - runFlow: helpers/server.yaml
 - tapOn: "Email"
-- inputText: ${RAKAZO_SCREENSHOT_EMAIL}
+- inputText: ${AUTOBOTS_SCREENSHOT_EMAIL}
 - tapOn: "Password"
-- inputText: ${RAKAZO_SCREENSHOT_PASSWORD}
+- inputText: ${AUTOBOTS_SCREENSHOT_PASSWORD}
 - hideKeyboard
 - tapOn: "Sign in"
 - extendedWaitUntil:
@@ -30,13 +30,13 @@ name: Android live working status demonstration
     timeout: 30000
 
 # Only the public demo is recorded; sign-in uses disposable fixture credentials.
-- startRecording: ${RAKAZO_NOTIFICATION_VIDEO}
-- openLink: "rakazo:///general"
+- startRecording: ${AUTOBOTS_NOTIFICATION_VIDEO}
+- openLink: "autobots:///general"
 - scrollUntilVisible:
     element: "Live working status"
     direction: DOWN
 - tapOn: "Live working status"
-- openLink: "rakazo:///thread?botId=${RAKAZO_SCREENSHOT_BOT_ID}&name=Researcher"
+- openLink: "autobots:///thread?botId=${AUTOBOTS_SCREENSHOT_BOT_ID}&name=Researcher"
 - extendedWaitUntil:
     visible: "Message Researcher"
     timeout: 10000
@@ -54,7 +54,7 @@ name: Android live working status demonstration
     while:
       notVisible: "Researcher is working"
     commands:
-      - evalScript: ${output.expandNotifications = http.get(RAKAZO_EXPAND_NOTIFICATIONS_URL)}
+      - evalScript: ${output.expandNotifications = http.get(AUTOBOTS_EXPAND_NOTIFICATIONS_URL)}
       - assertTrue: ${output.expandNotifications.ok}
       - waitForAnimationToEnd:
           timeout: 2000
@@ -70,13 +70,13 @@ name: Android live working status demonstration
 - extendedWaitUntil:
     notVisible: "Stop"
     timeout: 30000
-- openLink: "rakazo:///general"
+- openLink: "autobots:///general"
 - scrollUntilVisible:
     element: "Live working status"
     direction: DOWN
 - tapOn: "Live working status"
 - pressKey: HOME
-- evalScript: ${output.expandNotifications = http.get(RAKAZO_EXPAND_NOTIFICATIONS_URL)}
+- evalScript: ${output.expandNotifications = http.get(AUTOBOTS_EXPAND_NOTIFICATIONS_URL)}
 - assertTrue: ${output.expandNotifications.ok}
 - waitForAnimationToEnd:
     timeout: 2000

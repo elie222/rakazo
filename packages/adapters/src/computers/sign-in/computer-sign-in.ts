@@ -1,5 +1,5 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
-import { ClientError, cancelResponseBody, readBoundedJsonResponse } from "@rakazo/core";
+import { ClientError, cancelResponseBody, readBoundedJsonResponse } from "@autobots/core";
 import * as z from "zod";
 import type {
   ComputerSignInDefinition,
@@ -205,7 +205,7 @@ export async function refreshComputerGrant(
   return grant === "invalid_grant" ? grant : { refreshToken, ...grant };
 }
 
-/** Ends the grant at the provider, so disconnecting in Settings removes Rakazo's access there too. */
+/** Ends the grant at the provider, so disconnecting in Settings removes Autobots's access there too. */
 export async function revokeComputerGrant(
   client: ComputerSignInClient,
   grant: ComputerGrant,

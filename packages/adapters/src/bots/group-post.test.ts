@@ -1,5 +1,5 @@
-import { BOT_MESSAGE_MAX_LENGTH, BOT_MESSAGE_TOO_LONG } from "@rakazo/core";
-import type { PrismaClient } from "@rakazo/db";
+import { BOT_MESSAGE_MAX_LENGTH, BOT_MESSAGE_TOO_LONG } from "@autobots/core";
+import type { PrismaClient } from "@autobots/db";
 import { describe, expect, it, vi } from "vitest";
 import { findPostableGroup, postToGroup } from "./group-post.js";
 

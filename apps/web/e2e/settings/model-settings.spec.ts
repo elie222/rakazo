@@ -1,16 +1,15 @@
 import type { IncomingMessage } from "node:http";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
+import type { MediaModelsView, ModelCredential, ModelRoleSettings } from "@autobots/contracts";
 import type { Route } from "@playwright/test";
 import { expect, test } from "@playwright/test";
-import type { MediaModelsView, ModelCredential, ModelRoleSettings } from "@rakazo/contracts";
 import {
   captureScreenshot,
   chooseOption,
   completeOnboarding,
   manageModelConnection,
   modelConnectionDialog,
-  modelConnectOption,
   openBotSettings,
   openModelConnection,
   openUserSettings,
@@ -19,8 +18,8 @@ import {
   signup,
 } from "../helpers/helpers";
 
-const LOCAL_MODEL_ID = "rakazo-e2e-local-extended-reasoning-and-code-generation-model-preview";
-const SECOND_MODEL_ID = "rakazo-e2e-second";
+const LOCAL_MODEL_ID = "autobots-e2e-local-extended-reasoning-and-code-generation-model-preview";
+const SECOND_MODEL_ID = "autobots-e2e-second";
 const LOCAL_MODEL_REPLY = "OpenAI-compatible endpoint verified end to end.";
 
 test.afterEach(async ({ page }) => {
@@ -31,7 +30,7 @@ test.afterEach(async ({ page }) => {
 test("model settings cleanup frames", { tag: "@nightly" }, async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
   const stamp = Date.now();
-  await signup(page, `model-cleanup-${stamp}@rakazo.test`, "password12", "Model Preview");
+  await signup(page, `model-cleanup-${stamp}@autobots.test`, "password12", "Model Preview");
   await completeOnboarding(page);
 
   // Keep account persistence real; the harness supplies offline provider verification.
@@ -205,7 +204,7 @@ test("connects, lists, and uses an OpenAI-compatible endpoint", async ({ page },
       const created = Math.floor(Date.now() / 1_000);
       response.write(
         `data: ${JSON.stringify({
-          id: "chatcmpl-rakazo-e2e",
+          id: "chatcmpl-autobots-e2e",
           object: "chat.completion.chunk",
           created,
           model: LOCAL_MODEL_ID,
@@ -220,7 +219,7 @@ test("connects, lists, and uses an OpenAI-compatible endpoint", async ({ page },
       );
       response.write(
         `data: ${JSON.stringify({
-          id: "chatcmpl-rakazo-e2e",
+          id: "chatcmpl-autobots-e2e",
           object: "chat.completion.chunk",
           created,
           model: LOCAL_MODEL_ID,
@@ -250,7 +249,7 @@ test("connects, lists, and uses an OpenAI-compatible endpoint", async ({ page },
     // the fake endpoint from settings instead, so skip that step on the client.
     const skipModelStep = process.env.AGENT_RUNTIME === "pi";
     if (skipModelStep) await page.route("**/rpc/me", fulfillWithoutModelStep);
-    await signup(page, `local-model-${stamp}@rakazo.test`, "password12", userName);
+    await signup(page, `local-model-${stamp}@autobots.test`, "password12", userName);
     await completeOnboarding(page);
     if (skipModelStep) await page.unroute("**/rpc/me", fulfillWithoutModelStep);
 
@@ -436,7 +435,7 @@ test("connects, lists, and uses an OpenAI-compatible endpoint", async ({ page },
 
 test("a rejected subscription sign-in asks to sign in again", async ({ page }, testInfo) => {
   const stamp = Date.now();
-  await signup(page, `reconnect-${stamp}@rakazo.test`, "password12", "Reconnect Preview");
+  await signup(page, `reconnect-${stamp}@autobots.test`, "password12", "Reconnect Preview");
   await completeOnboarding(page);
   await page.route("**/rpc/models/credentials", (route) =>
     route.fulfill({
@@ -508,7 +507,7 @@ test("a refused private model server names the setting that allows it", async ({
   page,
 }, testInfo) => {
   const stamp = Date.now();
-  await signup(page, `private-model-${stamp}@rakazo.test`, "password12", "Private Model Preview");
+  await signup(page, `private-model-${stamp}@autobots.test`, "password12", "Private Model Preview");
   await completeOnboarding(page);
   // The e2e server allows private endpoints, so replay the refusal a default install sends.
   const message =
@@ -530,7 +529,7 @@ test("a refused private model server names the setting that allows it", async ({
 test("project-scoped model connection keeps its routing after reopening", async ({
   page,
 }, testInfo) => {
-  await signup(page, `model-project-${Date.now()}@rakazo.test`, "password12", "Model Preview");
+  await signup(page, `model-project-${Date.now()}@autobots.test`, "password12", "Model Preview");
   await completeOnboarding(page);
   await openUserSettings(page, "models");
   const dialog = await openModelConnection(page, "Google Vertex AI");
@@ -556,81 +555,11 @@ test("project-scoped model connection keeps its routing after reopening", async 
   await expect(saved.getByLabel("Region", { exact: true })).toHaveValue("global");
 });
 
-test("model funding connections", async ({ page }, testInfo) => {
-  const stamp = Date.now();
-  await signup(page, `model-funding-${stamp}@rakazo.test`, "password12", "Model Settings");
-  await completeOnboarding(page);
-  const model = {
-    provider: "example",
-    providerName: "Example",
-    id: "reasoning-example",
-    label: "Reasoning model",
-    billing: "",
-    creditOfferingId: "offering-example",
-  };
-  let settings: ModelRoleSettings = {
-    primary: { provider: model.provider, modelId: model.id, credentialId: "personal-example" },
-    backups: [],
-  };
-  await page.route("**/rpc/models/credentials", (route) =>
-    route.fulfill({
-      json: {
-        json: [
-          {
-            id: "personal-example",
-            provider: model.provider,
-            label: "Personal",
-            hasKey: true,
-            isDefault: true,
-          },
-        ],
-      },
-    }),
-  );
-  await page.route("**/rpc/models/forRole", (route) => route.fulfill({ json: { json: [model] } }));
-  await page.route("**/rpc/models/role", (route) => route.fulfill({ json: { json: settings } }));
-  await page.route("**/rpc/models/setRole", async (route) => {
-    const { json } = route.request().postDataJSON() as { json: Partial<ModelRoleSettings> };
-    settings = { ...settings, ...json };
-    await route.fulfill({ json: { json: settings } });
-  });
-  await page.reload();
-  await openUserSettings(page, "models");
-  const main = page.getByTestId("model-role-main");
-  await main.getByRole("button", { name: "Change Reasoning model", exact: true }).click();
-  await expect(page.locator("[cmdk-group]").filter({ hasText: "Rakazo credits" })).toBeVisible();
-  await captureScreenshot(page, testInfo, "model-funding-connections-picker");
-  await page
-    .locator("[cmdk-group]")
-    .filter({ hasText: "Rakazo credits" })
-    .getByRole("option", { name: "Reasoning model", exact: true })
-    .click();
-  await expect(main.getByTestId("model-role-row-1")).toContainText("Rakazo credits");
-  expect(settings.primary).toEqual({
-    provider: model.provider,
-    modelId: model.id,
-    creditOfferingId: model.creditOfferingId,
-  });
-  await captureScreenshot(page, testInfo, "model-funding-connections-credits");
-  await main.getByRole("button", { name: "Change Reasoning model", exact: true }).click();
-  await page
-    .locator("[cmdk-group]")
-    .filter({ hasText: "Example (Personal)" })
-    .getByRole("option", { name: "Reasoning model", exact: true })
-    .click();
-  await expect(main.getByTestId("model-role-row-1")).toContainText("Example (Personal)");
-  expect(settings.primary).toEqual({
-    provider: model.provider,
-    modelId: model.id,
-    credentialId: "personal-example",
-  });
-});
-
 test("image and video models are chosen from the connections that make them", async ({
   page,
 }, testInfo) => {
   const stamp = Date.now();
-  await signup(page, `media-models-${stamp}@rakazo.test`, "password12", "Media Models");
+  await signup(page, `media-models-${stamp}@autobots.test`, "password12", "Media Models");
   await completeOnboarding(page);
   // A media-capable key connection, without a real key or the provider's live catalog.
   await page.route("**/rpc/models/credentials", async (route) => {
@@ -704,66 +633,6 @@ test("image and video models are chosen from the connections that make them", as
   await captureScreenshot(page, testInfo, "model-settings-media-models");
 });
 
-test("an approval default the deployment pays for reads as included", async ({
-  page,
-}, testInfo) => {
-  const stamp = Date.now();
-  await signup(page, `approval-included-${stamp}@rakazo.test`, "password12", "Model Settings");
-  await completeOnboarding(page);
-  const included = {
-    provider: "example",
-    providerName: "Example",
-    id: "reviewer-example",
-    label: "Reviewer",
-    billing: "",
-    protocol: "decisions" as const,
-  };
-  const other = {
-    provider: "example",
-    providerName: "Example",
-    id: "judge-example",
-    label: "Judge",
-    billing: "",
-    creditOfferingId: "offering-example",
-  };
-  let settings: ModelRoleSettings = { primary: null, backups: [] };
-  const view = () => ({
-    ...settings,
-    deploymentPrimary: { provider: included.provider, modelId: included.id },
-    deploymentIncluded: true,
-  });
-  const approval = (route: Route) =>
-    (route.request().postDataJSON() as { json: { role: string } }).json.role === "approval";
-  await page.route("**/rpc/models/forRole", (route) =>
-    approval(route) ? route.fulfill({ json: { json: [included, other] } }) : route.continue(),
-  );
-  await page.route("**/rpc/models/role", (route) =>
-    approval(route) ? route.fulfill({ json: { json: view() } }) : route.continue(),
-  );
-  await page.route("**/rpc/models/setRole", async (route) => {
-    if (!approval(route)) return route.continue();
-    const { json } = route.request().postDataJSON() as { json: Partial<ModelRoleSettings> };
-    settings = { ...settings, ...json };
-    await route.fulfill({ json: { json: view() } });
-  });
-  await page.reload();
-  await openUserSettings(page, "models");
-  const section = page.getByTestId("model-role-approval");
-  await expect(section.getByTestId("model-role-default")).toHaveText("ReviewerIncluded");
-  await captureScreenshot(page, testInfo, "model-settings-approval-included");
-
-  await section.getByRole("button", { name: "Change Approval model", exact: true }).click();
-  await page.getByRole("option", { name: "Judge", exact: true }).click();
-  await expect(section.getByTestId("model-role-row-1")).toContainText("Judge");
-  await section.getByRole("button", { name: "Change Judge", exact: true }).click();
-  const back = page.getByRole("option").filter({ hasText: "Reviewer" });
-  await expect(back).toHaveText("ReviewerIncluded");
-  await captureScreenshot(page, testInfo, "model-settings-approval-included-picker");
-  await back.click();
-  await expect(section.getByTestId("model-role-default")).toHaveText("ReviewerIncluded");
-  expect(settings.primary).toBeNull();
-});
-
 test("a device-code sign-in shows its setup before issuing the code", async ({
   page,
 }, testInfo) => {
@@ -772,7 +641,6 @@ test("a device-code sign-in shows its setup before issuing the code", async ({
     const response = await route.fetch();
     const body = (await response.json()) as { json: Record<string, unknown> };
     body.json.needsModel = true;
-    body.json.needsSignupSurvey = false;
     await route.fulfill({ response, json: body });
   });
   let codesIssued = 0;
@@ -794,7 +662,7 @@ test("a device-code sign-in shows its setup before issuing the code", async ({
   await page.route("**/rpc/models/completeOAuth", (route) =>
     route.fulfill({ json: { json: { status: "pending" } } }),
   );
-  await signup(page, `device-code-${stamp}@rakazo.test`, "password12", "Device Code Preview");
+  await signup(page, `device-code-${stamp}@autobots.test`, "password12", "Device Code Preview");
   await chooseOption(page.getByLabel("Provider", { exact: true }), "ChatGPT subscription");
   await expect(
     page.getByText("Turn on device code sign-in in ChatGPT security settings"),
@@ -827,7 +695,6 @@ test("a pasted-code sign-in opens its page from a click and then takes the code"
     const response = await route.fetch();
     const body = (await response.json()) as { json: Record<string, unknown> };
     body.json.needsModel = true;
-    body.json.needsSignupSurvey = false;
     await route.fulfill({ response, json: body });
   });
   await page.route("**/rpc/models/beginOAuth", (route) =>
@@ -846,7 +713,7 @@ test("a pasted-code sign-in opens its page from a click and then takes the code"
   await page.route("**/rpc/models/completeOAuth", (route) =>
     route.fulfill({ json: { json: { status: "pending" } } }),
   );
-  await signup(page, `paste-code-${stamp}@rakazo.test`, "password12", "Paste Code Preview");
+  await signup(page, `paste-code-${stamp}@autobots.test`, "password12", "Paste Code Preview");
   await chooseOption(page.getByLabel("Provider", { exact: true }), "Claude subscription");
   await page.getByRole("button", { name: "Sign in with Claude" }).click();
   const open = page.getByRole("link", { name: "Open auth.example.test" });

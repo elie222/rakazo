@@ -1,10 +1,10 @@
 import { timingSafeEqual } from "node:crypto";
-import { sandboxKindCapabilities } from "@rakazo/adapters";
-import { LOCAL_COMPUTER_HOST_PATH, LOCAL_SETTINGS_TOKEN_HEADER } from "@rakazo/contracts";
-import { LOCAL_SIGNUP_COOKIE, localSignupKey } from "@rakazo/core/node/local-signup";
-import type { PrismaClient } from "@rakazo/db";
-import { runAsSystem } from "@rakazo/db";
-import { bestEffort } from "@rakazo/logging";
+import { sandboxKindCapabilities } from "@autobots/adapters";
+import { LOCAL_COMPUTER_HOST_PATH, LOCAL_SETTINGS_TOKEN_HEADER } from "@autobots/contracts";
+import { LOCAL_SIGNUP_COOKIE, localSignupKey } from "@autobots/core/node/local-signup";
+import type { PrismaClient } from "@autobots/db";
+import { runAsSystem } from "@autobots/db";
+import { bestEffort } from "@autobots/logging";
 import type { Hono } from "hono";
 import { parse } from "hono/utils/cookie";
 import { readBoundedBody } from "../http/http-body.js";

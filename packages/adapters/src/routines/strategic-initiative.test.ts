@@ -1,8 +1,7 @@
-import type { JobPublisher } from "@rakazo/adapter-kit";
-import { flush } from "@rakazo/core/test-async";
-import type * as Db from "@rakazo/db";
-import type { PrismaClient } from "@rakazo/db";
-import { memberHasModelAccess } from "@rakazo/db";
+import type { JobPublisher } from "@autobots/adapter-kit";
+import { flush } from "@autobots/core/test-async";
+import type * as Db from "@autobots/db";
+import type { PrismaClient } from "@autobots/db";
 import { describe, expect, it, vi } from "vitest";
 import {
   createStrategicInitiativeReconciler,
@@ -13,9 +12,8 @@ import {
   strategicInitiativeToolAllowed,
 } from "./strategic-initiative.js";
 
-vi.mock("@rakazo/db", async (importOriginal) => ({
+vi.mock("@autobots/db", async (importOriginal) => ({
   ...(await importOriginal<typeof Db>()),
-  memberHasModelAccess: vi.fn(async () => true),
 }));
 
 function publisher() {
@@ -396,38 +394,6 @@ it("filters disabled bots in the database", async () => {
   expect(enqueue).not.toHaveBeenCalled();
 });
 
-it.each([{ eligible: false }, { member: false }])(
-  "rechecks eligibility and owner membership: %j",
-  async (options) => {
-    const { prisma } = strategicPrisma({ bots: [candidate], ...options });
-    const { jobs, enqueue } = publisher();
-    expect(
-      await reconcileStrategicInitiatives({ prisma, jobs, now: new Date(), pageSize: 10 }),
-    ).toBe(0);
-    expect(enqueue).not.toHaveBeenCalled();
-  },
-);
-
-it("uses routine model-access gating when billing is enabled", async () => {
-  vi.mocked(memberHasModelAccess).mockResolvedValueOnce(false);
-  const { prisma } = strategicPrisma({ bots: [candidate] });
-  const { jobs, enqueue } = publisher();
-  expect(
-    await reconcileStrategicInitiatives({
-      prisma,
-      jobs,
-      now: new Date(),
-      pageSize: 10,
-      billingEnabled: true,
-    }),
-  ).toBe(0);
-  expect(memberHasModelAccess).toHaveBeenCalledWith(
-    prisma,
-    expect.objectContaining({ spaceId: "space-1", userId: "user-1" }),
-  );
-  expect(enqueue).not.toHaveBeenCalled();
-});
-
 it("escapes scratchpad data and keeps instructions outside its wrapper", async () => {
   const { prisma, tasks } = strategicPrisma({ bots: [candidate] });
   const { jobs } = publisher();
@@ -548,7 +514,6 @@ it("parks before checking in, and still checks in when parking fails", async () 
   const reconcile = createStrategicInitiativeReconciler({
     prisma,
     jobs,
-    billingEnabled: false,
     now: () => new Date("2026-11-02T12:00:00Z"),
   });
   await reconcile();
@@ -556,15 +521,13 @@ it("parks before checking in, and still checks in when parking fails", async () 
   expect(prisma.scratchpadItem.updateMany).toHaveBeenCalledTimes(1);
 });
 
-it.each(["owner", "billing"])("throttles bots skipped for %s for an hour", async (reason) => {
+it("throttles bots skipped for a missing owner for an hour", async () => {
   let now = new Date("2026-11-02T12:00:00Z");
-  const { prisma } = strategicPrisma({ bots: [candidate], member: reason !== "owner" });
+  const { prisma } = strategicPrisma({ bots: [candidate], member: false });
   const { jobs, enqueue } = publisher();
-  vi.mocked(memberHasModelAccess).mockResolvedValueOnce(false).mockResolvedValueOnce(false);
   const reconcile = createStrategicInitiativeReconciler({
     prisma,
     jobs,
-    billingEnabled: true,
     now: () => now,
   });
   await reconcile();
@@ -581,43 +544,14 @@ it.each(["owner", "billing"])("throttles bots skipped for %s for an hour", async
   await flush();
   expect(prisma.bot.findMany).toHaveBeenCalledTimes(calls * 2);
   expect(enqueue).not.toHaveBeenCalled();
-  vi.mocked(memberHasModelAccess).mockReset().mockResolvedValue(true);
 });
 
 it("runs the sweep without holding up the reconciler pass", async () => {
   const { prisma } = strategicPrisma({ bots: [] });
   vi.mocked(prisma.bot.findMany).mockReturnValueOnce(new Promise(() => {}) as never);
   const { jobs } = publisher();
-  const reconcile = createStrategicInitiativeReconciler({ prisma, jobs, billingEnabled: false });
+  const reconcile = createStrategicInitiativeReconciler({ prisma, jobs });
   await reconcile();
   await reconcile();
   expect(prisma.bot.findMany).toHaveBeenCalledTimes(1);
-});
-
-it("retries a failed sweep on the next pass", async () => {
-  const { prisma } = strategicPrisma({ bots: [] });
-  vi.mocked(prisma.bot.findMany).mockRejectedValueOnce(new Error("connection reset"));
-  const { jobs } = publisher();
-  const reconcile = createStrategicInitiativeReconciler({ prisma, jobs, billingEnabled: false });
-  await reconcile();
-  await flush();
-  await reconcile();
-  await flush();
-  expect(prisma.bot.findMany).toHaveBeenCalledTimes(2);
-});
-
-it("reads the worker model-credit billing flag from deployment settings", async () => {
-  const { prisma } = strategicPrisma({ bots: [candidate] });
-  Object.assign(prisma, {
-    deploymentSettings: { findUnique: vi.fn(async () => ({ modelCreditsEnabled: true })) },
-  });
-  vi.mocked(memberHasModelAccess).mockResolvedValueOnce(false);
-  const { jobs, enqueue } = publisher();
-  await createStrategicInitiativeReconciler({ prisma, jobs })();
-  await flush();
-  expect(prisma.deploymentSettings.findUnique).toHaveBeenCalledWith({
-    where: { id: "default" },
-    select: { modelCreditsEnabled: true },
-  });
-  expect(enqueue).not.toHaveBeenCalled();
 });

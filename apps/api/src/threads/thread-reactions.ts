@@ -1,7 +1,7 @@
-import type { JobPublisher } from "@rakazo/adapter-kit";
-import type { Actor, MessageBlock, MessageReaction } from "@rakazo/contracts";
-import { ACTIVE_RUN_STATUSES, messageReaction, QUEUE_HOLDING_RUN_STATUSES } from "@rakazo/core";
-import type { Prisma, PrismaClient } from "@rakazo/db";
+import type { JobPublisher } from "@autobots/adapter-kit";
+import type { Actor, MessageBlock, MessageReaction } from "@autobots/contracts";
+import { ACTIVE_RUN_STATUSES, messageReaction, QUEUE_HOLDING_RUN_STATUSES } from "@autobots/core";
+import type { Prisma, PrismaClient } from "@autobots/db";
 import {
   answerWaitingRunWithTextInTransaction,
   appendEventInTransaction,
@@ -12,7 +12,7 @@ import {
   runHoldsChat,
   THREAD_LOCK_TRANSACTION_OPTIONS,
   touchGroupUpdatedAt,
-} from "@rakazo/db";
+} from "@autobots/db";
 import type { ThreadTarget } from "./thread-target.js";
 import {
   cancelSupersededQueuedRuns,

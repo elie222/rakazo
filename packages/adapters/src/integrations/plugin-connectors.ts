@@ -1,7 +1,7 @@
 /** Portable plugin parsing plus a bounded, public-GitHub acquisition adapter.
  * No repository code is executed and no files are written to the host. */
 import { createHash } from "node:crypto";
-import { McpServerConfigInput, trimEndChars, trimStartChars } from "@rakazo/contracts";
+import { McpServerConfigInput, trimEndChars, trimStartChars } from "@autobots/contracts";
 import {
   buildSkillMd,
   deadlineSignal,
@@ -10,7 +10,7 @@ import {
   isRecord,
   isTimeoutError,
   parseSkillMd,
-} from "@rakazo/core";
+} from "@autobots/core";
 import { z } from "zod";
 import { BUILTIN_AGENT_SKILLS } from "../tools/builtin-skills.prompt.js";
 import { fetchSafeWebText } from "../web/web-ssrf.js";
@@ -236,14 +236,6 @@ export function pluginSourceHeaders(
 
 export const readPublicPluginText: PluginTextReader = async (url, maxBytes, signal) =>
   (await fetchSafeWebText(url, { maxBytes, signal, headers: pluginSourceHeaders(url) })).body;
-
-/** An unauthenticated caller may only preview repositories that GitHub serves anonymously. */
-export const fetchAnonymousGitHubRepo: PluginRepoFetcher = (ref, signal) =>
-  fetchGitHubRepo(
-    ref,
-    signal,
-    async (url, maxBytes, signal) => (await fetchSafeWebText(url, { maxBytes, signal })).body,
-  );
 
 export async function fetchGitHubRepo(
   ref: PluginSourceRef,

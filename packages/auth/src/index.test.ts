@@ -183,7 +183,7 @@ describe("buildTrustedOrigins", () => {
   }
 
   const mobile = [
-    "rakazo://",
+    "autobots://",
     "http://localhost:8081",
     "http://127.0.0.1:8081",
     "http://localhost:19006",
@@ -214,14 +214,14 @@ describe("passwordResetEmail", () => {
   it("keeps the reset URL in text and escapes user-controlled HTML", async () => {
     const message = await passwordResetEmail(
       { id: "user-1", email: "ada@example.test", name: '<Ada & "team">' },
-      "https://rakazo.test/reset-password?token=secret&next=1",
+      "https://autobots.test/reset-password?token=secret&next=1",
     );
 
     expect(message).toMatchObject({
       to: "ada@example.test",
-      subject: "Reset your Rakazo password",
+      subject: "Reset your Autobots password",
     });
-    expect(message.text).toContain("https://rakazo.test/reset-password?token=secret&next=1");
+    expect(message.text).toContain("https://autobots.test/reset-password?token=secret&next=1");
     expect(message.html).toContain("&lt;Ada &amp; &quot;team&quot;&gt;");
     expect(message.html).toContain("token=secret&amp;next=1");
     expect(message.html).not.toContain('<Ada & "team">');
@@ -231,7 +231,10 @@ describe("passwordResetEmail", () => {
 describe("signInCodeEmail", () => {
   it("puts the code in plain text and HTML without links", async () => {
     const message = await signInCodeEmail("ada@example.test", "042517");
-    expect(message).toMatchObject({ to: "ada@example.test", subject: "Your Rakazo sign-in code" });
+    expect(message).toMatchObject({
+      to: "ada@example.test",
+      subject: "Your Autobots sign-in code",
+    });
     expect(message.text).toContain("042517");
     expect(message.html).toContain("042517");
     expect(message.text).not.toMatch(/https?:/);

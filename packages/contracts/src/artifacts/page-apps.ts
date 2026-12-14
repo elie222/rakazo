@@ -11,7 +11,7 @@ export const PAGE_APP_TOKEN_PREFIX = "rkpa_";
 export const PAGE_APP_TOKEN = /^rkpa_[A-Za-z0-9_-]{43}$/;
 
 /** What an installed app reads on start and after each change signal. */
-export const PageAppViewSchema = z.strictObject({
+const PageAppViewSchema = z.strictObject({
   appId: Id,
   page: PageDetailSchema,
   /** Abilities the person approved for this app; the page's own list says what it uses. */

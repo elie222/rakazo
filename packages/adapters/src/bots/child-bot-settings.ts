@@ -1,9 +1,9 @@
-import type { AdapterContext } from "@rakazo/adapter-kit";
-import type { VoiceInfo } from "@rakazo/contracts";
-import { ComputerModeSchema } from "@rakazo/contracts";
-import { ClientError, redactSecrets } from "@rakazo/core";
-import type { ThreadEvents } from "@rakazo/db";
-import { commitBotUpdate, createRepos } from "@rakazo/db";
+import type { AdapterContext } from "@autobots/adapter-kit";
+import type { VoiceInfo } from "@autobots/contracts";
+import { ComputerModeSchema } from "@autobots/contracts";
+import { ClientError, redactSecrets } from "@autobots/core";
+import type { ThreadEvents } from "@autobots/db";
+import { commitBotUpdate, createRepos } from "@autobots/db";
 import type { FleetCardSummary } from "../approvals/approval-ask.js";
 import { approvalDetailLength, MAX_APPROVAL_SUMMARY_LENGTH } from "../approvals/approval-ask.js";
 import type { BotComputerSwitchDeps } from "../computers/bot-computer-switch.js";

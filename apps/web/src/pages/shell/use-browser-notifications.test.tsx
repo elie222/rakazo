@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 
+import type { Bot, ChatAlert } from "@autobots/contracts";
+import { TAKEOVER_COMPUTER_PENDING_STATE } from "@autobots/core";
+import type { Deferred } from "@autobots/core/test-async";
+import { deferred } from "@autobots/core/test-async";
 import { i18n } from "@lingui/core";
-import type { Bot, ChatAlert } from "@rakazo/contracts";
-import { TAKEOVER_COMPUTER_PENDING_STATE } from "@rakazo/core";
-import type { Deferred } from "@rakazo/core/test-async";
-import { deferred } from "@rakazo/core/test-async";
 import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
@@ -172,14 +172,14 @@ afterEach(() => {
 
 describe("useBrowserNotifications chat alerts", () => {
   it("keeps desktop alerts silent by default", async () => {
-    vi.stubGlobal("rakazoDesktop", {});
+    vi.stubGlobal("autobotsDesktop", {});
     await open({ botId: "bot-a" });
     await send({ kind: "help" });
     expect(FakeNotification.shown[0]?.options.silent).toBe(true);
   });
 
   it("plays only desktop attention alerts after the preference changes", async () => {
-    vi.stubGlobal("rakazoDesktop", {});
+    vi.stubGlobal("autobotsDesktop", {});
     await open({ botId: "bot-a" });
     await open({ botId: "bot-a", notificationSounds: true });
     await send({ kind: "completion" });
@@ -189,7 +189,7 @@ describe("useBrowserNotifications chat alerts", () => {
   });
 
   it("lets the server alert sound for a backgrounded desktop's open chat", async () => {
-    vi.stubGlobal("rakazoDesktop", {});
+    vi.stubGlobal("autobotsDesktop", {});
     visible = false;
     await open({ botId: "bot-b", notificationSounds: true });
     await send({ kind: "failure" });

@@ -1,6 +1,11 @@
+import type { CronLabels, CronUnit } from "@autobots/core";
+import {
+  ENGLISH_CRON_LABELS,
+  localizedClock,
+  polishInterval,
+  russianInterval,
+} from "@autobots/core";
 import { ph, t } from "@lingui/core/macro";
-import type { CronLabels, CronUnit } from "@rakazo/core";
-import { ENGLISH_CRON_LABELS, localizedClock, polishInterval, russianInterval } from "@rakazo/core";
 
 const SUFFIX_INTERVAL_LOCALES = new Set(["ja", "zh-CN", "zh-TW"]);
 

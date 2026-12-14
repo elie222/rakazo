@@ -1,13 +1,13 @@
-import type { VoiceVerifyResult } from "@rakazo/adapter-kit";
-import { VoiceAccountError } from "@rakazo/adapter-kit";
-import type { VoiceAccountErrorCode } from "@rakazo/contracts";
+import type { VoiceVerifyResult } from "@autobots/adapter-kit";
+import { VoiceAccountError } from "@autobots/adapter-kit";
+import type { VoiceAccountErrorCode } from "@autobots/contracts";
 import {
   ClientError,
   cancelResponseBody,
   deadlineSignal,
   MAX_VOICE_AUDIO_BYTES,
   ResponseTooLargeError,
-} from "@rakazo/core";
+} from "@autobots/core";
 import { readBodyCapped } from "../web/web-ssrf.js";
 
 export const MAX_SPEAK_CHARS = 2000;

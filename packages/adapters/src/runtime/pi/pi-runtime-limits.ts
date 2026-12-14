@@ -1,6 +1,6 @@
+import { DEFAULT_MODEL_MAX_TOKENS } from "@autobots/contracts";
+import { sliceWellFormed } from "@autobots/core";
 import type { Api, Model } from "@earendil-works/pi-ai";
-import { DEFAULT_MODEL_MAX_TOKENS } from "@rakazo/contracts";
-import { sliceWellFormed } from "@rakazo/core";
 import { LOCAL_PROVIDER_ID } from "./models/pi-local-provider-id.js";
 
 /** Per-attempt wait for response headers; this does not cap active streaming duration. */
@@ -108,31 +108,6 @@ export function clipToolResultContent<T>(
 }
 
 /**
- * Prompt tokens providers bill, including cache read/write rather than the uncached remainder.
- * The cache halves are reported alongside so downstream views can show what a cache hit saved.
- */
-export function billedPromptTokens(usage: {
-  input?: number;
-  output?: number;
-  cacheRead?: number;
-  cacheWrite?: number;
-}): {
-  inputTokens: number;
-  outputTokens: number;
-  cacheReadTokens: number;
-  cacheWriteTokens: number;
-} {
-  const cacheReadTokens = nonNegativeCount(usage.cacheRead);
-  const cacheWriteTokens = nonNegativeCount(usage.cacheWrite);
-  return {
-    inputTokens: nonNegativeCount(usage.input) + cacheReadTokens + cacheWriteTokens,
-    outputTokens: nonNegativeCount(usage.output),
-    cacheReadTokens,
-    cacheWriteTokens,
-  };
-}
-
-/**
  * A reasoning model spends this same budget on its thinking, so the modest default
  * can be consumed before the reply starts. Wide enough for thinking plus an answer,
  * still far below a model card's 128k ceiling.
@@ -146,13 +121,13 @@ export function effectiveOutputReserve(contextWindow: number, maxTokens: number)
 
 /**
  * The output cap the operator chose for a model that has no per-connection field: the local
- * model server's own limit, when RAKAZO_LOCAL_MAX_TOKENS is set. Unset, and for other providers,
+ * model server's own limit, when AUTOBOTS_LOCAL_MAX_TOKENS is set. Unset, and for other providers,
  * the defaults apply.
  */
 export function operatorMaxTokens(
   model: Pick<Model<Api>, "provider" | "maxTokens">,
 ): number | undefined {
-  return model.provider === LOCAL_PROVIDER_ID && process.env.RAKAZO_LOCAL_MAX_TOKENS?.trim()
+  return model.provider === LOCAL_PROVIDER_ID && process.env.AUTOBOTS_LOCAL_MAX_TOKENS?.trim()
     ? model.maxTokens
     : undefined;
 }
@@ -190,8 +165,4 @@ export function resolveCompletionMaxTokens(
       ? Math.min(modelMaxTokens, optionCap)
       : optionCap;
   return contextWindow === undefined ? maxTokens : effectiveOutputReserve(contextWindow, maxTokens);
-}
-
-function nonNegativeCount(value: number | undefined): number {
-  return typeof value === "number" && Number.isFinite(value) ? Math.max(0, value) : 0;
 }

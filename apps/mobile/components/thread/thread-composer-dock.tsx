@@ -1,8 +1,8 @@
+import { REPLY_QUOTE_COMMENT_MAX_LENGTH } from "@autobots/contracts";
+import { replyAttachment } from "@autobots/core";
+import { typeScale } from "@autobots/ui-tokens";
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import { REPLY_QUOTE_COMMENT_MAX_LENGTH } from "@rakazo/contracts";
-import { replyAttachment } from "@rakazo/core";
-import { typeScale } from "@rakazo/ui-tokens";
 import type { ReactNode } from "react";
 import { useContext, useEffect, useRef } from "react";
 import { Image, Platform, Pressable, Text, TextInput, View } from "react-native";

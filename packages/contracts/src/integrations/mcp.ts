@@ -132,7 +132,7 @@ export function resolveMcpOAuthFileTemplate(
  * a value. The key is the env variable that receives the file's path; the value
  * is the file content template, which may use the same `{{oauth.*}}` references.
  */
-export const McpStdioFilesSchema = z
+const McpStdioFilesSchema = z
   .record(z.string().regex(/^[A-Z_][A-Z0-9_]*$/), z.string().max(65536))
   .superRefine((value, ctx) => {
     if (Object.keys(value).length > 8) {
@@ -251,7 +251,7 @@ export type McpDefaultOAuthClientInput = z.infer<typeof McpDefaultOAuthClientInp
  * authorization server, so the client is bound to it on first use. */
 const McpOAuthClientInput = z.object(McpOAuthClientFields).nullable().optional();
 /** A stdio server has no URL to discover from, so its client names the
- * authorization server (its issuer, e.g. https://accounts.google.com). Rakazo
+ * authorization server (its issuer, e.g. https://accounts.google.com). Autobots
  * runs the OAuth flow and passes the grant through `{{oauth.*}}` env references. */
 const McpStdioOAuthClientInput = z
   .object({ ...McpOAuthClientFields, authorizationServer: McpRemoteEndpointSchema })

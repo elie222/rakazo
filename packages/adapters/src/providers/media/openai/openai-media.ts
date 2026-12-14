@@ -4,8 +4,8 @@ import type {
   MediaGenerationInput,
   MediaGenerationProvider,
   MediaVideoJob,
-} from "@rakazo/adapter-kit";
-import { MediaGenerationError } from "@rakazo/adapter-kit";
+} from "@autobots/adapter-kit";
+import { MediaGenerationError } from "@autobots/adapter-kit";
 import {
   checkMediaModelId,
   mediaBaseUrl,

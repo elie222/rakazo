@@ -1,12 +1,12 @@
-import { createRouterClient, onError } from "@orpc/server";
 import {
   EncryptedSecretStore,
   loadConnection,
   saveConnection,
   storeBotSecret,
-} from "@rakazo/adapters";
-import type { Actor } from "@rakazo/contracts";
-import { encodeExternalLoginReference, IDENTITY_CONFIRMATION_REQUIRED } from "@rakazo/contracts";
+} from "@autobots/adapters";
+import type { Actor } from "@autobots/contracts";
+import { encodeExternalLoginReference, IDENTITY_CONFIRMATION_REQUIRED } from "@autobots/contracts";
+import { createRouterClient, onError } from "@orpc/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   fakeCredentialProvider,
@@ -36,7 +36,7 @@ function setup(options: { confirmed?: boolean; origins?: string } = {}) {
   const db = providerDatabase();
   const secrets = new EncryptedSecretStore("test-only-encryption-key");
   if (options.origins !== undefined)
-    vi.stubEnv("RAKAZO_CREDENTIAL_PROVIDER_ORIGINS", options.origins);
+    vi.stubEnv("AUTOBOTS_CREDENTIAL_PROVIDER_ORIGINS", options.origins);
   const prisma = db.prisma as unknown as Record<string, unknown>;
   prisma.user = {
     findUniqueOrThrow: vi.fn(async () => ({ email: "user@example.test" })),
@@ -182,7 +182,7 @@ describe("credential provider settings", () => {
     });
     closers.push(provider.close);
     await saveConnection(store, actor, { ...stored, origin: provider.origin });
-    vi.stubEnv("RAKAZO_CREDENTIAL_PROVIDER_ORIGINS", `${provider.origin}@user_a`);
+    vi.stubEnv("AUTOBOTS_CREDENTIAL_PROVIDER_ORIGINS", `${provider.origin}@user_a`);
     provider.control.behavior = "bad_signature";
     await expect(
       client.credentialProviders.sync({ connectionId: connection.id }),
@@ -210,7 +210,7 @@ describe("credential provider settings", () => {
     });
     closers.push(repairedProvider.close);
     await saveConnection(store, actor, { ...rekeyed, origin: repairedProvider.origin });
-    vi.stubEnv("RAKAZO_CREDENTIAL_PROVIDER_ORIGINS", `${repairedProvider.origin}@user_a`);
+    vi.stubEnv("AUTOBOTS_CREDENTIAL_PROVIDER_ORIGINS", `${repairedProvider.origin}@user_a`);
     expect((await client.credentialProviders.sync({ connectionId: connection.id })).items).toEqual(
       catalog,
     );

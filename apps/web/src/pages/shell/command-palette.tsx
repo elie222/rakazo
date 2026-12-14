@@ -1,7 +1,5 @@
-import { t } from "@lingui/core/macro";
-import { Trans } from "@lingui/react/macro";
-import { PageIcon } from "@rakazo/chat-ui/web";
-import type { Bot, PageSummary } from "@rakazo/contracts";
+import { PageIcon } from "@autobots/chat-ui/web";
+import type { Bot, PageSummary } from "@autobots/contracts";
 import {
   BotAvatar,
   Command,
@@ -13,7 +11,9 @@ import {
   CommandList,
   CommandShortcut,
   Kbd,
-} from "@rakazo/ui-web";
+} from "@autobots/ui-web";
+import { t } from "@lingui/core/macro";
+import { Trans } from "@lingui/react/macro";
 import { Check } from "lucide-react";
 import type { ComponentType } from "react";
 import { useEffect, useMemo, useState } from "react";

@@ -1,18 +1,18 @@
+import type { AppContract, ProductEvent } from "@autobots/contracts";
+import { CLIENT_BUILD_HEADER, formatClientBuild } from "@autobots/contracts";
+import { displayIdentityEvent, displayIdentityResult } from "@autobots/core";
+import { identityLabels } from "@autobots/i18n/identity-display";
+import { clientCorrelationHeaders, responseCorrelation } from "@autobots/logging/monitoring";
 import { createORPCClient } from "@orpc/client";
 import { RPCLink } from "@orpc/client/fetch";
 import type { ContractRouterClient } from "@orpc/contract";
-import type { AppContract, ProductEvent } from "@rakazo/contracts";
-import { CLIENT_BUILD_HEADER, formatClientBuild } from "@rakazo/contracts";
-import { displayIdentityEvent, displayIdentityResult } from "@rakazo/core";
-import { identityLabels } from "@rakazo/i18n/identity-display";
-import { clientCorrelationHeaders, responseCorrelation } from "@rakazo/logging/monitoring";
 import { authClient } from "../auth/auth";
 import { i18n } from "../locale/i18n";
 import { CLIENT_BUILD } from "../platform/client-build";
 import { reportClientError } from "../platform/monitoring";
 
-const SPACE_STORAGE_KEY = "rakazo:space-id";
-export const ORGANIZATION_SPACES_STORAGE_KEY = "rakazo:org-spaces";
+const SPACE_STORAGE_KEY = "autobots:space-id";
+export const ORGANIZATION_SPACES_STORAGE_KEY = "autobots:org-spaces";
 
 type RpcClientContext = {
   spaceId?: string | null;
@@ -29,8 +29,8 @@ export function selectedSpaceId(): string | null {
   }
 }
 
-/** Fired after the selected Space changes, so per-organization state (billing) can reload. */
-export const SPACE_SELECTED_EVENT = "rakazo:space-selected";
+/** Fired after the selected Space changes, so per-organization state can reload. */
+export const SPACE_SELECTED_EVENT = "autobots:space-selected";
 
 export function selectSpace(id: string): boolean {
   let selected: boolean;
@@ -58,14 +58,14 @@ export function clearSpaceSelection(): void {
   }
 }
 
-/** Adds `x-rakazo-space-id` when a space is selected. */
+/** Adds `x-autobots-space-id` when a space is selected. */
 export function withSpaceHeaders(
   init?: HeadersInit,
   spaceId: string | null = selectedSpaceId(),
 ): Headers {
   const headers = new Headers(init);
-  if (spaceId) headers.set("x-rakazo-space-id", spaceId);
-  else headers.delete("x-rakazo-space-id");
+  if (spaceId) headers.set("x-autobots-space-id", spaceId);
+  else headers.delete("x-autobots-space-id");
   return headers;
 }
 

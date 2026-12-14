@@ -1,10 +1,10 @@
 import { setImmediate } from "node:timers/promises";
-import type { JobPublisher, NotificationProvider } from "@rakazo/adapter-kit";
-import { routineWakeupJob, runContinueJob } from "@rakazo/adapter-kit";
-import { BACKGROUND_HELPER_TRIGGER, stuckWorkStatusMessages } from "@rakazo/core";
-import type { DatabaseOutage, Pool, PrismaClient, ThreadEvents } from "@rakazo/db";
-import { databaseOutage, reconcileComputerRuns, storedMessageBlocks } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+import type { JobPublisher, NotificationProvider } from "@autobots/adapter-kit";
+import { routineWakeupJob, runContinueJob } from "@autobots/adapter-kit";
+import { BACKGROUND_HELPER_TRIGGER, stuckWorkStatusMessages } from "@autobots/core";
+import type { DatabaseOutage, Pool, PrismaClient, ThreadEvents } from "@autobots/db";
+import { databaseOutage, reconcileComputerRuns, storedMessageBlocks } from "@autobots/db";
+import { getLogger } from "@autobots/logging";
 import type { PoolClient } from "pg";
 import { scheduleComputerControlExpiry } from "../../computers/screens/computer-control.js";
 import { returnBotMessageOutcome } from "../../messaging/bot-messages.js";
@@ -26,7 +26,7 @@ const CONTROL_LOOKAHEAD_MS = 60_000;
  * finishing a failed attempt holds it for seconds before Graphile unlocks it.
  */
 const ABANDONED_QUEUED_LOCK_MS = 5 * 60_000;
-// Two keys give Rakazo's lock a namespace without relying on a hash that might collide
+// Two keys give Autobots's lock a namespace without relying on a hash that might collide
 // with an application using the one-key advisory-lock API.
 const RECONCILIATION_LOCK_NAMESPACE = 1_380_019_075;
 const RECONCILIATION_LOCK_ID = 1;
@@ -119,7 +119,6 @@ export function createJobReconciler(
     reconcileCloudAgents?: () => Promise<void>;
     reconcilePurchases?: () => Promise<void>;
     reconcileMediaVideos?: () => Promise<void>;
-    reconcileModelCredits?: () => Promise<void>;
     reconcileRoutineRetryNotices?: () => Promise<void>;
     reconcileEndedRoutines?: () => Promise<void>;
     reconcileStrategicInitiatives?: () => Promise<void>;
@@ -167,7 +166,6 @@ export function createJobReconciler(
     deps.reconcileCloudAgents,
     deps.reconcilePurchases,
     deps.reconcileMediaVideos,
-    deps.reconcileModelCredits,
     deps.reconcileComputerUpdates,
     deps.reconcileRoutineRetryNotices,
     deps.reconcileEndedRoutines,

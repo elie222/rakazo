@@ -1,6 +1,6 @@
-import type { Auth } from "@rakazo/auth";
-import type { Actor } from "@rakazo/contracts";
-import type { PrismaClient } from "@rakazo/db";
+import type { Auth } from "@autobots/auth";
+import type { Actor } from "@autobots/contracts";
+import type { PrismaClient } from "@autobots/db";
 import type { Hono } from "hono";
 import type { isTrustedOrigin } from "../auth/trusted-origins.js";
 import { mountBotsExportRoute } from "../bots/bot-export.js";

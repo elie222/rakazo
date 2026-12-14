@@ -25,7 +25,6 @@ describe("isInboundDelivery", () => {
     ["GET", "/api/v1/messaging/webhook/whatsapp"],
     ["POST", "/api/v1/messaging/webhook/telegram"],
     ["POST", "/api/v1/email/inbound"],
-    ["POST", "/api/meetings/events"],
   ])("lets %s %s through", (method, path) => {
     expect(isInboundDelivery(method, path)).toBe(true);
   });

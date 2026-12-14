@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { MCP_APP_VIEWER_PATH } from "@rakazo/contracts/content-security-policy";
-import { MCP_APP_SHELL_HTML } from "@rakazo/core";
+import { MCP_APP_VIEWER_PATH } from "@autobots/contracts/content-security-policy";
+import { MCP_APP_SHELL_HTML } from "@autobots/core";
 import { expect, it } from "vitest";
 
 it("serves the app shell exactly as core defines it", () => {

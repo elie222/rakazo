@@ -1,52 +1,37 @@
-import { randomBytes, randomUUID } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { createRouterClient } from "@orpc/server";
 import type {
   ArtifactStore,
   ComputerRef,
   JobPublisher,
   SandboxProvider,
-} from "@rakazo/adapter-kit";
-import {
-  BillingEmulator,
-  ObjectAgentHomeStore,
-  PrismaAgentHomeRecords,
-  PrismaPushTokenStore,
-} from "@rakazo/adapters";
-import type { Actor } from "@rakazo/contracts";
-import { deferred } from "@rakazo/core/test-async";
-import type { PrismaClient, SpaceKeyRecord, SpaceKeyStore } from "@rakazo/db";
+} from "@autobots/adapter-kit";
+import { ObjectAgentHomeStore, PrismaAgentHomeRecords } from "@autobots/adapters";
+import type { Actor } from "@autobots/contracts";
+import { deferred } from "@autobots/core/test-async";
+import type { PrismaClient, SpaceKeyRecord, SpaceKeyStore } from "@autobots/db";
 import {
   asSystem,
-  billingAccountForOrganization,
   bootstrapUserSpace,
   ContentKeyRing,
   claimOrganizationForDeletion,
-  clearAccountIdentity,
   createDb,
-  createThreadEvents,
   deleteClaimedSpace,
-  extendByokFreePeriod,
   IsolationError,
   installAuditEventStore,
-  LeaseLostError,
   LocalKeyProvider,
-  personalOrganizationIds,
   requireMembership,
   runAsSystem,
-  setOrganizationDeletionLease,
-} from "@rakazo/db";
+} from "@autobots/db";
+import { createRouterClient } from "@orpc/server";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryObjectStorage } from "../../../../packages/adapters/src/storage/object-storage.test-support.js";
 import {
-  deleteAccountContent,
   deleteOrganization,
   finishStalledOrganizationDeletions,
 } from "../account/account-deletion.js";
-import { accountDeletionHooks } from "../auth/session-hooks.js";
-import { createBillingService } from "../billing/billing.js";
 import type { RouterDeps } from "../router.js";
 import { createRouter } from "../router.js";
 
@@ -62,8 +47,6 @@ describePostgres("organizations (PostgreSQL)", () => {
   let root: string;
   let home: ObjectAgentHomeStore;
   let sandbox: ReturnType<typeof fakeSandbox>;
-  let emulator: BillingEmulator;
-  let billing: ReturnType<typeof createBillingService>;
   let sequence = 0;
   const artifacts = { remove: vi.fn(async () => undefined) };
 
@@ -76,7 +59,6 @@ describePostgres("organizations (PostgreSQL)", () => {
       jobs: { cancel: vi.fn(), enqueue: vi.fn() } as unknown as JobPublisher,
       artifacts: artifacts as unknown as ArtifactStore,
       dataDir: root,
-      billing,
     }) as unknown as RouterDeps;
   const client = (actor: Actor) => createRouterClient(createRouter(deps()), { context: { actor } });
   const asUser = (actor: Actor, spaceId: string): Actor => ({ ...actor, spaceId });
@@ -84,19 +66,10 @@ describePostgres("organizations (PostgreSQL)", () => {
   async function signup(): Promise<Actor> {
     const userId = `orgs-${++sequence}-${suffix}`;
     users.push(userId);
-    const email = `${userId}@rakazo.test`;
+    const email = `${userId}@autobots.test`;
     await system.user.create({ data: { id: userId, name: userId, email, emailVerified: false } });
     const { spaceId } = await bootstrapUserSpace(system, { id: userId });
     return { userId, spaceId, email, isDeploymentOwner: false };
-  }
-
-  async function subscribe(actor: Actor) {
-    await runAsSystem("organizations test", () => billing.checkout(actor));
-    const space = await system.space.findUniqueOrThrow({ where: { id: actor.spaceId } });
-    const { customerId } = (await billingAccountForOrganization(system, space.organizationId))!;
-    emulator.completeCheckout(customerId, "active");
-    await billing.sync(customerId);
-    return customerId;
   }
 
   async function botWithComputer(spaceId: string, userId: string, providerRef: string) {
@@ -121,7 +94,7 @@ describePostgres("organizations (PostgreSQL)", () => {
     prisma = db.prisma;
     system = asSystem(prisma);
     installAuditEventStore(prisma);
-    root = await mkdtemp(path.join(tmpdir(), "rakazo-organizations-"));
+    root = await mkdtemp(path.join(tmpdir(), "autobots-organizations-"));
     home = new ObjectAgentHomeStore(
       root,
       new MemoryObjectStorage(),
@@ -131,12 +104,6 @@ describePostgres("organizations (PostgreSQL)", () => {
 
   beforeEach(() => {
     sandbox = fakeSandbox();
-    emulator = new BillingEmulator({ namespace: `orgs-${++sequence}-${suffix}` });
-    billing = createBillingService({
-      prisma: system,
-      provider: emulator,
-      webOrigin: "https://app.example.test",
-    });
   });
 
   afterAll(async () => {
@@ -419,45 +386,6 @@ describePostgres("organizations (PostgreSQL)", () => {
     });
   });
 
-  it("cancels the organization's billing and deletes its content, leaving the other intact", async () => {
-    const ada = await signup();
-    const work = await client(ada).organizations.create({ name: "Work" });
-    const inWork = asUser(ada, work.id);
-    const side = await client(inWork).spaces.create({ name: "Side" });
-    const customerId = await subscribe(inWork);
-    await botWithComputer(work.id, ada.userId, `sb-work-${suffix}`);
-    await botWithComputer(side.id, ada.userId, `sb-side-${suffix}`);
-    const kept = await botWithComputer(ada.spaceId, ada.userId, `sb-personal-${suffix}`);
-
-    await expect(client(inWork).organizations.remove({ organizationId: work.id })).resolves.toEqual(
-      { ok: true, activeSpaceId: ada.spaceId },
-    );
-
-    expect(emulator.subscriptions.filter((sub) => sub.customerId === customerId)).toEqual([
-      expect.objectContaining({ status: "canceled" }),
-    ]);
-    expect(sandbox.destroyed.sort()).toEqual([`sb-side-${suffix}`, `sb-work-${suffix}`]);
-    await expect(system.organization.findUnique({ where: { id: work.id } })).resolves.toBeNull();
-    await expect(system.space.count({ where: { id: { in: [work.id, side.id] } } })).resolves.toBe(
-      0,
-    );
-    await expect(
-      system.computer.count({
-        where: { providerRef: { in: [`sb-work-${suffix}`, `sb-side-${suffix}`] } },
-      }),
-    ).resolves.toBe(0);
-    await expect(system.billingAccount.count({ where: { customerId } })).resolves.toBe(0);
-    await expect(system.bot.findUnique({ where: { id: kept.id } })).resolves.not.toBeNull();
-    await expect(
-      system.auditEvent.count({
-        where: { organizationId: work.id, action: "organization.deleted" },
-      }),
-    ).resolves.toBe(1);
-    expect((await client(ada).organizations.list()).organizations.map((org) => org.id)).toEqual([
-      ada.spaceId,
-    ]);
-  });
-
   it("finishes deleting an organization on a retry after a provider fails", async () => {
     const ada = await signup();
     const work = await client(ada).organizations.create({ name: "Work" });
@@ -507,7 +435,7 @@ describePostgres("organizations (PostgreSQL)", () => {
    * Ages the attempt's lease past the claim timeout, as if it had last been renewed minutes ago,
    * then lets one renewal fire on the faked timeout and waits for it to land.
    */
-  async function outlastClaimTimeout(organizationId: string) {
+  async function _outlastClaimTimeout(organizationId: string) {
     const aged = new Date(Date.now() - 10 * 60_000);
     await system.space.updateMany({ where: { organizationId }, data: { deletingAt: aged } });
     await vi.advanceTimersByTimeAsync(60_000);
@@ -528,7 +456,7 @@ describePostgres("organizations (PostgreSQL)", () => {
   const deletedAudits = (organizationId: string) =>
     system.auditEvent.count({ where: { organizationId, action: "organization.deleted" } });
 
-  const leaseRows = async (key: string) => {
+  const _leaseRows = async (key: string) => {
     const [row] = await system.$queryRaw<Array<{ rows: bigint }>>`
       SELECT count(*) AS rows FROM "leases" WHERE "key" = ${key}`;
     return Number(row!.rows);
@@ -539,68 +467,6 @@ describePostgres("organizations (PostgreSQL)", () => {
     system.$executeRaw`
       UPDATE "leases" SET "fence" = nextval('leases_fence_seq')
       WHERE "key" = ${`organization-deletion:${organizationId}`}`;
-
-  /** Starts deleting the organization and holds it at its billing call. */
-  async function deletionHeldAtBilling(userId: string, organizationId: string) {
-    const called = deferred();
-    const held = deferred();
-    const deleting = runAsSystem("an attempt held at billing", () =>
-      deleteOrganization(
-        {
-          ...deps(),
-          billing: {
-            cancelOrganizationSubscriptions: async () => {
-              called.resolve();
-              await held.promise;
-            },
-          },
-        } as Parameters<typeof deleteOrganization>[0],
-        userId,
-        organizationId,
-      ),
-    );
-    deleting.catch(() => undefined);
-    await called.promise;
-    return { deleting, release: () => held.resolve() };
-  }
-
-  it("refuses a delete by someone who does not own the organization before taking its lease", async () => {
-    const ada = await signup();
-    const grace = await signup();
-    const work = await client(ada).organizations.create({ name: "Work" });
-    const missing = randomUUID();
-
-    await expect(
-      client(grace).organizations.remove({ organizationId: missing }),
-    ).rejects.toBeInstanceOf(IsolationError);
-    await expect(leaseRows(`organization-deletion:${missing}`)).resolves.toBe(0);
-
-    // While the owner's deletion holds the lease, a stranger still sees only that it is not theirs.
-    const owners = await deletionHeldAtBilling(ada.userId, work.id);
-    await expect(
-      client(grace).organizations.remove({ organizationId: work.id }),
-    ).rejects.toBeInstanceOf(IsolationError);
-    owners.release();
-    await owners.deleting;
-    await expect(system.organization.findUnique({ where: { id: work.id } })).resolves.toBeNull();
-    await expect(leaseRows(`organization-deletion:${work.id}`)).resolves.toBe(0);
-  });
-
-  it("commits no Space or organization delete from an attempt that lost its lease", async () => {
-    const ada = await signup();
-    const work = await client(ada).organizations.create({ name: "Work" });
-    const stale = await deletionHeldAtBilling(ada.userId, work.id);
-
-    await takeLeaseFrom(work.id);
-    stale.release();
-
-    await expect(stale.deleting).rejects.toBeInstanceOf(LeaseLostError);
-    await expect(system.space.findUnique({ where: { id: work.id } })).resolves.not.toBeNull();
-    await expect(
-      system.organization.findUnique({ where: { id: work.id } }),
-    ).resolves.not.toBeNull();
-    await expect(deletedAudits(work.id)).resolves.toBe(0);
-  });
 
   it("reports success once the organization went with its last Space, even if the lease is lost after", async () => {
     const ada = await signup();
@@ -677,106 +543,6 @@ describePostgres("organizations (PostgreSQL)", () => {
 
     await expect(system.organization.findUnique({ where: { id: work.id } })).resolves.toBeNull();
     expect(sandbox.destroyed).toEqual([ref]);
-    await expect(deletedAudits(work.id)).resolves.toBe(1);
-  });
-
-  it("never runs beside the previous release's attempt on the same organization", async () => {
-    const ada = await signup();
-    const work = await client(ada).organizations.create({ name: "Work" });
-    const other = await client(ada).organizations.create({ name: "Other" });
-    const leaseKey = `organization-deletion:${work.id}`;
-
-    // The previous release claims without a lease row; a live claim refuses this release's attempt,
-    // which gives its own lease straight back.
-    await runAsSystem("the previous release's attempt", () =>
-      claimOrganizationForDeletion(system, { userId: ada.userId, organizationId: work.id }),
-    );
-    await expect(client(ada).organizations.remove({ organizationId: work.id })).rejects.toThrow(
-      "already in progress",
-    );
-    await expect(leaseRows(leaseKey)).resolves.toBe(0);
-
-    // This release's attempt keeps its Spaces' claim fresh, so the previous release's is refused.
-    const called = deferred();
-    const held = deferred();
-    const current = runAsSystem("this release's attempt", () =>
-      deleteOrganization(
-        {
-          ...deps(),
-          billing: {
-            cancelOrganizationSubscriptions: async () => {
-              called.resolve();
-              await held.promise;
-            },
-          },
-        } as Parameters<typeof deleteOrganization>[0],
-        ada.userId,
-        other.id,
-      ),
-    );
-    await called.promise;
-    await expect(
-      runAsSystem("the previous release's attempt", () =>
-        claimOrganizationForDeletion(system, { userId: ada.userId, organizationId: other.id }),
-      ),
-    ).rejects.toThrow("already in progress");
-    held.resolve();
-    await current;
-    await expect(system.organization.findUnique({ where: { id: other.id } })).resolves.toBeNull();
-  });
-
-  it("starts no second deletion beside a request whose provider call outlasts the claim timeout", async () => {
-    const ada = await signup();
-    const work = await client(ada).organizations.create({ name: "Work" });
-    const ref = `sb-held-rpc-${suffix}`;
-    await botWithComputer(work.id, ada.userId, ref);
-    const cancel = vi.spyOn(billing, "cancelOrganizationSubscriptions");
-    const release = sandbox.hold(ref);
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-    try {
-      const removing = client(ada).organizations.remove({ organizationId: work.id });
-      await until(() => sandbox.started.includes(ref));
-      await outlastClaimTimeout(work.id);
-
-      await sweep();
-      await expect(client(ada).organizations.remove({ organizationId: work.id })).rejects.toThrow(
-        "already in progress",
-      );
-      release();
-      await removing;
-    } finally {
-      vi.useRealTimers();
-    }
-
-    expect(cancel.mock.calls.filter(([id]) => id === work.id)).toHaveLength(1);
-    expect(sandbox.started.filter((started) => started === ref)).toHaveLength(1);
-    await expect(deletedAudits(work.id)).resolves.toBe(1);
-  });
-
-  it("lets one sweep at a time resume a deletion whose provider call outlasts the claim timeout", async () => {
-    const ada = await signup();
-    const work = await client(ada).organizations.create({ name: "Work" });
-    const ref = `sb-held-sweep-${suffix}`;
-    await botWithComputer(work.id, ada.userId, ref);
-    await failRemoval(ada, work.id, ref);
-    const cancel = vi.spyOn(billing, "cancelOrganizationSubscriptions");
-    const release = sandbox.hold(ref);
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-    try {
-      const first = sweep();
-      await until(() => sandbox.started.includes(ref));
-      await outlastClaimTimeout(work.id);
-
-      await sweep();
-      release();
-      await first;
-    } finally {
-      vi.useRealTimers();
-    }
-
-    await expect(system.organization.findUnique({ where: { id: work.id } })).resolves.toBeNull();
-    expect(cancel.mock.calls.filter(([id]) => id === work.id)).toHaveLength(1);
-    expect(sandbox.started.filter((started) => started === ref)).toHaveLength(1);
     await expect(deletedAudits(work.id)).resolves.toBe(1);
   });
 
@@ -861,162 +627,6 @@ describePostgres("organizations (PostgreSQL)", () => {
     expect(await system.organization.findUnique({ where: { id: work.id } })).toBeNull();
   });
 
-  it("starts no teardown from an attempt whose billing call returns after its deadline", async () => {
-    const ada = await signup();
-    const work = await client(ada).organizations.create({ name: "Work" });
-    const ref = `sb-late-${suffix}`;
-    await botWithComputer(work.id, ada.userId, ref);
-    const called = deferred();
-    const held = deferred();
-    const deadline = new AbortController();
-    // Going on after its deadline, the attempt's next step would be a query; record any it makes.
-    let billingReturned = false;
-    const queriesAfterBilling: string[] = [];
-    const late = runAsSystem("an attempt cut off at its deadline", () =>
-      deleteOrganization(
-        {
-          ...deps(),
-          prisma: recordingQueries(prisma, () => billingReturned, queriesAfterBilling),
-          billing: {
-            cancelOrganizationSubscriptions: async () => {
-              called.resolve();
-              await held.promise;
-            },
-          },
-        } as Parameters<typeof deleteOrganization>[0],
-        ada.userId,
-        work.id,
-        deadline.signal,
-      ),
-    );
-    await called.promise;
-    deadline.abort(new Error("Organization deletion timed out"));
-    await expect(late).rejects.toThrow("timed out");
-    // Its lease lapses, and a retry takes over and starts tearing the bot down.
-    await lapse(work.id);
-    const release = sandbox.hold(ref);
-    const retry = client(ada).organizations.remove({ organizationId: work.id });
-    await until(() => sandbox.started.includes(ref));
-
-    billingReturned = true;
-    held.resolve();
-    // The cut-off attempt resumes within these microtasks, so by now it has stopped or gone on.
-    await new Promise(setImmediate);
-    expect(queriesAfterBilling).toEqual([]);
-    expect(sandbox.started.filter((started) => started === ref)).toHaveLength(1);
-    release();
-    await retry;
-
-    await expect(system.organization.findUnique({ where: { id: work.id } })).resolves.toBeNull();
-    expect(sandbox.started.filter((started) => started === ref)).toHaveLength(1);
-  });
-
-  it("starts no teardown from an attempt whose claim another attempt took while billing waited", async () => {
-    const ada = await signup();
-    const work = await client(ada).organizations.create({ name: "Work" });
-    const ref = `sb-lost-${suffix}`;
-    await botWithComputer(work.id, ada.userId, ref);
-    const called = deferred();
-    const held = deferred();
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-    try {
-      const stale = runAsSystem("an attempt whose renewals stopped landing", () =>
-        deleteOrganization(
-          {
-            ...deps(),
-            billing: {
-              cancelOrganizationSubscriptions: async () => {
-                called.resolve();
-                await held.promise;
-              },
-            },
-          } as Parameters<typeof deleteOrganization>[0],
-          ada.userId,
-          work.id,
-        ),
-      );
-      stale.catch(() => undefined);
-      await called.promise;
-      // Its lease lapses, and a retry takes the claim over and starts tearing the bot down.
-      await lapse(work.id);
-      const release = sandbox.hold(ref);
-      const retry = client(ada).organizations.remove({ organizationId: work.id });
-      await until(() => sandbox.started.includes(ref));
-
-      // The first attempt's next renewal finds the lease taken; then its billing call returns.
-      const stopped = expect(stale).rejects.toBeInstanceOf(LeaseLostError);
-      await vi.advanceTimersByTimeAsync(60_000);
-      await stopped;
-      held.resolve();
-      await new Promise(setImmediate);
-      expect(sandbox.started.filter((started) => started === ref)).toHaveLength(1);
-      release();
-      await retry;
-    } finally {
-      vi.useRealTimers();
-    }
-
-    await expect(system.organization.findUnique({ where: { id: work.id } })).resolves.toBeNull();
-    expect(sandbox.started.filter((started) => started === ref)).toHaveLength(1);
-  });
-
-  it("takes over a claim the previous release left, keeping it when billing fails", async () => {
-    const ada = await signup();
-    const work = await client(ada).organizations.create({ name: "Work" });
-    await subscribe(asUser(ada, work.id));
-    // A deletion that stalled under the previous release's bare claim id.
-    await system.space.updateMany({
-      where: { organizationId: work.id },
-      data: {
-        deletionClaimId: `organization-deletion:${work.id}`,
-        deletingAt: new Date(Date.now() - 10 * 60_000),
-      },
-    });
-    vi.spyOn(emulator, "cancelCustomerSubscriptions").mockRejectedValueOnce(
-      new Error("billing unavailable"),
-    );
-
-    await expect(client(ada).organizations.remove({ organizationId: work.id })).rejects.toThrow(
-      "billing unavailable",
-    );
-
-    expect(await system.space.findUnique({ where: { id: work.id } })).toMatchObject({
-      deletingAt: expect.any(Date),
-      deletionClaimId: expect.stringContaining(`organization-deletion:${work.id}:`),
-    });
-    expect((await client(ada).organizations.list()).organizations).toHaveLength(1);
-  });
-
-  it("takes over an account deletion's lapsed claim, keeping it when billing fails", async () => {
-    const ada = await signup();
-    const work = await client(ada).organizations.create({ name: "Work" });
-    await subscribe(asUser(ada, work.id));
-    // An account deletion that stalled after claiming the Space.
-    await system.space.updateMany({
-      where: { organizationId: work.id },
-      data: {
-        deletionClaimId: `account-deletion:${ada.userId}`,
-        deletionAttemptId: "account-attempt",
-        deletingAt: new Date(Date.now() - 10 * 60_000),
-      },
-    });
-    vi.spyOn(emulator, "cancelCustomerSubscriptions").mockRejectedValueOnce(
-      new Error("billing unavailable"),
-    );
-
-    await expect(client(ada).organizations.remove({ organizationId: work.id })).rejects.toThrow(
-      "billing unavailable",
-    );
-
-    // Parked, not released: the lease is at the epoch and the account attempt id is gone.
-    expect(await system.space.findUnique({ where: { id: work.id } })).toMatchObject({
-      deletingAt: new Date(0),
-      deletionAttemptId: null,
-      deletionClaimId: expect.stringContaining(`organization-deletion:${work.id}:`),
-    });
-    expect((await client(ada).organizations.list()).organizations).toHaveLength(1);
-  });
-
   it("deletes the organization with its last Space, so no crash leaves it without its claim", async () => {
     const ada = await signup();
     const work = await client(ada).organizations.create({ name: "Work" });
@@ -1063,127 +673,6 @@ describePostgres("organizations (PostgreSQL)", () => {
     );
   });
 
-  it("hides nothing when cancelling the organization's billing fails", async () => {
-    const ada = await signup();
-    const work = await client(ada).organizations.create({ name: "Work" });
-    await subscribe(asUser(ada, work.id));
-    vi.spyOn(emulator, "cancelCustomerSubscriptions").mockRejectedValueOnce(
-      new Error("billing unavailable"),
-    );
-
-    await expect(client(ada).organizations.remove({ organizationId: work.id })).rejects.toThrow(
-      "billing unavailable",
-    );
-
-    expect((await client(ada).organizations.list()).organizations.map((org) => org.id)).toEqual([
-      ada.spaceId,
-      work.id,
-    ]);
-    expect(await system.space.findUnique({ where: { id: work.id } })).toMatchObject({
-      deletionClaimId: null,
-      deletingAt: null,
-    });
-  });
-
-  it("leaves another attempt's claim in place when a joining attempt's billing fails", async () => {
-    const ada = await signup();
-    const work = await client(ada).organizations.create({ name: "Work" });
-    await subscribe(asUser(ada, work.id));
-    await runAsSystem("an earlier deletion attempt", async () => {
-      const { claimId } = await claimOrganizationForDeletion(system, {
-        userId: ada.userId,
-        organizationId: work.id,
-      });
-      // That attempt stopped, so its lease lapsed.
-      await setOrganizationDeletionLease(system, {
-        organizationId: work.id,
-        claimId,
-        at: new Date(0),
-      });
-    });
-    vi.spyOn(emulator, "cancelCustomerSubscriptions").mockRejectedValueOnce(
-      new Error("billing unavailable"),
-    );
-
-    await expect(client(ada).organizations.remove({ organizationId: work.id })).rejects.toThrow(
-      "billing unavailable",
-    );
-
-    expect(await system.space.findUnique({ where: { id: work.id } })).toMatchObject({
-      deletingAt: expect.any(Date),
-      deletionClaimId: expect.stringContaining(`organization-deletion:${work.id}:`),
-    });
-  });
-
-  it("keeps the claim another attempt took over when the placing attempt's billing fails", async () => {
-    const ada = await signup();
-    const work = await client(ada).organizations.create({ name: "Work" });
-    await subscribe(asUser(ada, work.id));
-    await botWithComputer(work.id, ada.userId, `sb-takeover-${suffix}`);
-    sandbox.failDestroy.add(`sb-takeover-${suffix}`);
-
-    // The placing attempt stalls in billing, after its claim is in place.
-    const placed = deferred();
-    const stalled = deferred();
-    const placing = runAsSystem("an earlier deletion attempt", () =>
-      deleteOrganization(
-        {
-          ...deps(),
-          billing: {
-            cancelOrganizationSubscriptions: async () => {
-              placed.resolve();
-              await stalled.promise;
-              throw new Error("billing unavailable");
-            },
-          },
-        } as Parameters<typeof deleteOrganization>[0],
-        ada.userId,
-        work.id,
-      ),
-    );
-    await placed.promise;
-    // Its lease lapses, as if it had stopped renewing it.
-    await lapse(work.id);
-
-    // Another attempt takes the claim over and gets stuck destroying the bot.
-    await expect(client(ada).organizations.remove({ organizationId: work.id })).rejects.toThrow(
-      "provider unavailable",
-    );
-
-    stalled.resolve();
-    await expect(placing).rejects.toThrow("billing unavailable");
-
-    expect(await system.space.findUnique({ where: { id: work.id } })).toMatchObject({
-      deletingAt: expect.any(Date),
-      deletionClaimId: expect.any(String),
-    });
-    expect((await client(ada).organizations.list()).organizations).toHaveLength(1);
-
-    // Deleting again finishes what the stuck attempt left behind.
-    sandbox.failDestroy.clear();
-    await client(ada).organizations.remove({ organizationId: work.id });
-
-    await expect(system.organization.findUnique({ where: { id: work.id } })).resolves.toBeNull();
-    expect(sandbox.destroyed).toEqual([`sb-takeover-${suffix}`]);
-  });
-
-  it("deletes only one of two organizations removed at once, leaving the other's billing live", async () => {
-    const ada = await signup();
-    const work = await client(ada).organizations.create({ name: "Work" });
-    const customers = [await subscribe(ada), await subscribe(asUser(ada, work.id))];
-
-    const results = await Promise.allSettled([
-      client(ada).organizations.remove({ organizationId: ada.spaceId }),
-      client(ada).organizations.remove({ organizationId: work.id }),
-    ]);
-
-    expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1);
-    const live = customers[results[0].status === "fulfilled" ? 1 : 0];
-    expect(emulator.subscriptions.filter((sub) => sub.customerId === live)).toEqual([
-      expect.objectContaining({ status: "active" }),
-    ]);
-  });
-
   it("never leaves a Space created during an organization's deletion behind", async () => {
     const ada = await signup();
     const work = await client(ada).organizations.create({ name: "Work" });
@@ -1219,185 +708,6 @@ describePostgres("organizations (PostgreSQL)", () => {
 
     expect(await system.space.findUnique({ where: { id: work.id } })).toMatchObject({
       deletionClaimId: null,
-    });
-  });
-
-  it("shows a team member the owner's trial, not their own", async () => {
-    const ada = await signup();
-    const grace = await signup();
-    await subscribe(grace);
-    const team = await client(grace).organizations.create({ name: "Team" });
-    await system.member.create({
-      data: {
-        id: `member-${ada.userId}-trial-team`,
-        organizationId: team.id,
-        userId: ada.userId,
-        role: "member",
-        createdAt: new Date(),
-      },
-    });
-
-    await expect(billing.status(ada)).resolves.toMatchObject({ trialAvailable: true });
-    await expect(billing.status(asUser(ada, team.defaultSpaceId))).resolves.toMatchObject({
-      trialAvailable: false,
-    });
-  });
-
-  it("refuses a checkout for an organization being deleted", async () => {
-    const ada = await signup();
-    const work = await client(ada).organizations.create({ name: "Work" });
-    await system.space.update({ where: { id: work.id }, data: { deletingAt: new Date() } });
-
-    await expect(
-      runAsSystem("organizations test", () => billing.checkout(asUser(ada, work.id))),
-    ).rejects.toMatchObject({ code: "CONFLICT" });
-    expect(await billingAccountForOrganization(system, work.id)).toBeNull();
-  });
-
-  it("offers a new organization no trial once another of the owner's subscribed", async () => {
-    const ada = await signup();
-    await expect(billing.status(ada)).resolves.toMatchObject({ trialAvailable: true });
-    await subscribe(ada);
-    const work = await client(ada).organizations.create({ name: "Work" });
-    const inWork = asUser(ada, work.id);
-
-    await expect(billing.status(inWork)).resolves.toMatchObject({ trialAvailable: false });
-    await runAsSystem("organizations test", () => billing.checkout(inWork));
-    const { customerId } = (await billingAccountForOrganization(system, work.id))!;
-    expect(emulator.checkouts.get(customerId)?.trialDays).toBeUndefined();
-  });
-
-  it("offers no trial again after the organization that used it is deleted", async () => {
-    const ada = await signup();
-    const used = await client(ada).organizations.create({ name: "Used" });
-    await subscribe(asUser(ada, used.id));
-    await client(ada).organizations.remove({ organizationId: used.id });
-    const next = await client(ada).organizations.create({ name: "Next" });
-    const inNext = asUser(ada, next.id);
-
-    await expect(billing.status(inNext)).resolves.toMatchObject({ trialAvailable: false });
-    await expect(billing.status(ada)).resolves.toMatchObject({ trialAvailable: false });
-    await runAsSystem("organizations test", () => billing.checkout(inNext));
-    const { customerId } = (await billingAccountForOrganization(system, next.id))!;
-    expect(emulator.checkouts.get(customerId)?.trialDays).toBeUndefined();
-  });
-
-  it("keeps the trial used by a deleted organization from before the user-level mark", async () => {
-    const ada = await signup();
-    const used = await client(ada).organizations.create({ name: "Used" });
-    await subscribe(asUser(ada, used.id));
-    await system.user.update({ where: { id: ada.userId }, data: { billingTrialUsedAt: null } });
-
-    await client(ada).organizations.remove({ organizationId: used.id });
-    const next = await client(ada).organizations.create({ name: "Next" });
-
-    await expect(
-      system.user.findUniqueOrThrow({ where: { id: ada.userId } }),
-    ).resolves.toMatchObject({ billingTrialUsedAt: expect.any(Date) });
-    await expect(billing.status(asUser(ada, next.id))).resolves.toMatchObject({
-      trialAvailable: false,
-    });
-  });
-
-  it("offers a new organization no own-key trial once another of the owner's had free days", async () => {
-    const provider = new BillingEmulator({ modelCredits: true, namespace: `orgs-byok-${suffix}` });
-    const byok = createBillingService({
-      prisma: system,
-      provider,
-      webOrigin: "https://app.example.test",
-    });
-    const ada = await signup();
-    const work = await client(ada).organizations.create({ name: "Work" });
-    const inWork = asUser(ada, work.id);
-    await expect(byok.status(inWork)).resolves.toMatchObject({ trialAvailable: true });
-
-    await system.modelCreditAccount.create({ data: { organizationId: ada.spaceId } });
-    await system.$transaction((tx) => extendByokFreePeriod(tx, ada.spaceId, 30));
-
-    await expect(byok.status(inWork)).resolves.toMatchObject({ trialAvailable: false });
-    await runAsSystem("organizations test", () => byok.selectFunding(inWork, "byok"));
-    const { customerId } = (await billingAccountForOrganization(system, work.id))!;
-    expect(provider.byokCheckouts.get(customerId)?.trialDays).toBeUndefined();
-  });
-
-  it("still offers the managed plan's trial after free own-key days", async () => {
-    const ada = await signup();
-    const work = await client(ada).organizations.create({ name: "Work" });
-    const inWork = asUser(ada, work.id);
-    await system.modelCreditAccount.create({ data: { organizationId: ada.spaceId } });
-    await system.$transaction((tx) => extendByokFreePeriod(tx, ada.spaceId, 30));
-
-    await expect(
-      system.user.findUniqueOrThrow({ where: { id: ada.userId } }),
-    ).resolves.toMatchObject({ billingTrialUsedAt: null });
-    await expect(billing.status(inWork)).resolves.toMatchObject({ trialAvailable: true });
-    await runAsSystem("organizations test", () => billing.checkout(inWork));
-    const { customerId } = (await billingAccountForOrganization(system, work.id))!;
-    expect(emulator.checkouts.get(customerId)?.trialDays).toEqual(expect.any(Number));
-  });
-
-  it("deletes and cancels every organization of a deleted account", async () => {
-    const ada = await signup();
-    const work = await client(ada).organizations.create({ name: "Work" });
-    const customers = [await subscribe(ada), await subscribe(asUser(ada, work.id))];
-    await botWithComputer(work.id, ada.userId, `sb-account-${suffix}`);
-
-    await billing.cancelForDeletedUser(ada.userId);
-    await runAsSystem("organizations test", () =>
-      deleteAccountContent(deps() as Parameters<typeof deleteAccountContent>[0], ada.userId),
-    );
-
-    for (const customerId of customers)
-      expect(emulator.subscriptions.filter((sub) => sub.customerId === customerId)).toEqual([
-        expect.objectContaining({ status: "canceled" }),
-      ]);
-    expect((await personalOrganizationIds(system, ada.userId)).sort()).toEqual(
-      [ada.spaceId, work.id].sort(),
-    );
-    await expect(
-      system.space.count({ where: { id: { in: [ada.spaceId, work.id] } } }),
-    ).resolves.toBe(0);
-    expect(sandbox.destroyed).toEqual([`sb-account-${suffix}`]);
-  });
-
-  it("recounts the seats of a surviving co-owned organization when an owner is deleted", async () => {
-    const ada = await signup();
-    const grace = await signup();
-    const work = await client(grace).organizations.create({ name: "Work" });
-    await system.member.create({
-      data: {
-        id: randomUUID(),
-        organizationId: work.id,
-        userId: ada.userId,
-        role: "owner",
-        createdAt: new Date(),
-      },
-    });
-    const customerId = await subscribe(asUser(grace, work.id));
-    await expect(emulator.getCustomerSubscription(customerId)).resolves.toMatchObject({
-      status: "active",
-      seats: 2,
-    });
-
-    const hooks = accountDeletionHooks({
-      spaceDeletion: deps() as Parameters<typeof accountDeletionHooks>[0]["spaceDeletion"],
-      events: createThreadEvents(system),
-      billing,
-      pushTokens: new PrismaPushTokenStore(system, "fixture-encryption-key-for-push-token-store"),
-      workActivities: undefined,
-    });
-    await runAsSystem("delete a co-owner account", async () => {
-      await hooks.beforeDeleteUser(ada.userId);
-      await system.$transaction(async (tx) => {
-        await clearAccountIdentity(tx, ada.userId);
-        await tx.user.delete({ where: { id: ada.userId } });
-      });
-      await hooks.afterDeleteUser(ada.userId);
-    });
-
-    await expect(emulator.getCustomerSubscription(customerId)).resolves.toMatchObject({
-      status: "active",
-      seats: 1,
     });
   });
 });
@@ -1444,7 +754,7 @@ function memoryRing() {
 }
 
 /** `prisma`, recording each model query made while `recording()` is true. */
-function recordingQueries(
+function _recordingQueries(
   prisma: PrismaClient,
   recording: () => boolean,
   queries: string[],

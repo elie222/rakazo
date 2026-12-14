@@ -1,4 +1,4 @@
-import { useTimeout } from "@rakazo/chat-ui/hooks";
+import { useTimeout } from "@autobots/chat-ui/hooks";
 import { createContext, useEffect, useRef, useState } from "react";
 import type { ViewInstance } from "react-native";
 

@@ -1,4 +1,4 @@
-import { deferred } from "@rakazo/core/test-async";
+import { deferred } from "@autobots/core/test-async";
 import * as SecureStore from "expo-secure-store";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type * as Session from "../api/session";
@@ -89,12 +89,12 @@ describe("last bot ownership", () => {
     ["other account", JSON.stringify({ ...record, userId: "account-b" })],
     ["other server", JSON.stringify({ ...record, apiBase: "https://other.example.test" })],
   ])("ignores a stored %s", async (_name, stored) => {
-    saved.set("rakazo.last_bot_id", stored);
+    saved.set("autobots.last_bot_id", stored);
     expect(await lastBot.loadLastBotId()).toBe("");
   });
 
   it("reads a matching owner from disk on a cold start", async () => {
-    saved.set("rakazo.last_bot_id", JSON.stringify(record));
+    saved.set("autobots.last_bot_id", JSON.stringify(record));
     await restart();
     expect(await lastBot.loadLastBotId()).toBe("researcher");
   });
@@ -141,14 +141,14 @@ describe("last bot ownership", () => {
     async (change) => {
       await lastBot.saveLastBotId("researcher", "space-a");
       vi.mocked(SecureStore.deleteItemAsync).mockImplementation(async (key) => {
-        if (key === "rakazo.last_bot_id") await new Promise<void>(() => {});
+        if (key === "autobots.last_bot_id") await new Promise<void>(() => {});
         else saved.delete(key);
       });
       if (change === "account") account.userId = "account-b";
       else account.apiBase = "https://other.example.test";
       await session.saveSessionToken("session-b");
-      expect(saved.get("rakazo.session_token")).toBe("session-b");
-      expect(saved.has("rakazo.last_bot_id")).toBe(true);
+      expect(saved.get("autobots.session_token")).toBe("session-b");
+      expect(saved.has("autobots.last_bot_id")).toBe(true);
       vi.useFakeTimers();
       const loaded = vi.fn();
       void lastBot.loadLastBotId().then(loaded);

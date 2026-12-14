@@ -120,7 +120,7 @@ const pounds = (pence: number) => {
   return text.includes(",") ? `"${text}"` : text;
 };
 
-export const HEADER = "Date,Description,Category,Amount,Account,Ref";
+const HEADER = "Date,Description,Category,Amount,Account,Ref";
 
 /** The file as exported, and what a careful reader of it should find. */
 export function expenseFile() {

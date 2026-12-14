@@ -1,9 +1,9 @@
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { promisify } from "node:util";
-import { createSecretStore } from "@rakazo/adapters";
-import { resolveEncryptionKey } from "@rakazo/core/node/secrets-guard";
-import { asSystem, bootstrapUserSpace, createDb } from "@rakazo/db";
+import { createSecretStore } from "@autobots/adapters";
+import { resolveEncryptionKey } from "@autobots/core/node/secrets-guard";
+import { asSystem, bootstrapUserSpace, createDb } from "@autobots/db";
 import { Hono } from "hono";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { mountWebhookHttpRoutes } from "../../webhooks/webhook.js";

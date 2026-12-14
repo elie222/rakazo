@@ -1,4 +1,4 @@
-import type { PrismaClient } from "@rakazo/db";
+import type { PrismaClient } from "@autobots/db";
 import { argumentGiven } from "../bots/update-bot-patch.js";
 import type { FleetRun } from "../tools/fleet-tools.js";
 import { resolveBot } from "../tools/fleet-tools.js";

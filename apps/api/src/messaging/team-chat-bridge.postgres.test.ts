@@ -6,10 +6,10 @@ import type {
   MessagingInboundMessage,
   MessagingSurface,
   TeamChatInboundMessage,
-} from "@rakazo/adapter-kit";
-import { teamChatEngageJobKey } from "@rakazo/adapter-kit";
-import { GraphileJobPublisher, MessagingDelivery, TeamChat } from "@rakazo/adapters";
-import type { PrismaClient } from "@rakazo/db";
+} from "@autobots/adapter-kit";
+import { teamChatEngageJobKey } from "@autobots/adapter-kit";
+import { GraphileJobPublisher, MessagingDelivery, TeamChat } from "@autobots/adapters";
+import type { PrismaClient } from "@autobots/db";
 import {
   asSystem,
   createDb,
@@ -17,7 +17,7 @@ import {
   provisionMessagingIdentity,
   runAsSystem,
   sendUserMessage as sendUserMessageTo,
-} from "@rakazo/db";
+} from "@autobots/db";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { wakeMessageRoutines } from "./messaging-routine-wakes.js";
 import { TeamChatBridge } from "./team-chat-bridge.js";

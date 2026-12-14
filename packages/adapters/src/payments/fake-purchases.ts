@@ -10,13 +10,10 @@ import type {
   PaymentWalletProvider,
   PurchaseRequest,
   PurchaseSnapshot,
-} from "@rakazo/adapter-kit";
-import type { PrismaClient, Purchase } from "@rakazo/db";
+} from "@autobots/adapter-kit";
+import type { PrismaClient, Purchase } from "@autobots/db";
 import { fakeSpendingPrisma } from "../billing/fake-spending.js";
-import {
-  readStripeChargeChallenge,
-  stripeChargeAuthorization,
-} from "../providers/payment-wallet/link/mpp-stripe.js";
+import { readStripeChargeChallenge, stripeChargeAuthorization } from "./mpp-charge.js";
 
 export const FAKE_PAY_TOKEN = "fake_pay_token_secret";
 export const FAKE_SHARED_PAYMENT_TOKEN = "spt_fake_secret";

@@ -14,7 +14,7 @@ afterEach(() => {
 });
 
 function fixture(envContent: string) {
-  const root = mkdtempSync(path.join(os.tmpdir(), "rakazo-pitr-"));
+  const root = mkdtempSync(path.join(os.tmpdir(), "autobots-pitr-"));
   temporaryDirectories.push(root);
   const envFile = path.join(root, ".env");
   const bin = path.join(root, "bin");
@@ -56,7 +56,7 @@ if (args[0] === "compose" && args.includes("exec") && args.at(-1)?.includes("psq
         input: "",
         env: {
           PATH: `${bin}:${path.dirname(process.execPath)}:${process.env.PATH}`,
-          RAKAZO_DEPLOY_DIR: root,
+          AUTOBOTS_DEPLOY_DIR: root,
           PITR_ENV_FILE: envFile,
           COMMANDS_FILE: commandsFile,
           SQL_FILE: sqlFile,
@@ -129,7 +129,7 @@ describe("point-in-time recovery script", () => {
       ].join("\r\n"),
     );
 
-    const result = pitr.run("restore", "latest", "rakazo_postgres");
+    const result = pitr.run("restore", "latest", "autobots_postgres");
 
     expect(result.status, result.stderr).toBe(0);
     expect(pitr.runEnv()).toMatchObject({
@@ -155,7 +155,7 @@ describe("point-in-time recovery script", () => {
       ].join("\n"),
     );
 
-    const result = pitr.run("restore", "latest", "rakazo_postgres");
+    const result = pitr.run("restore", "latest", "autobots_postgres");
 
     expect(result.status, result.stderr).toBe(0);
     expect(pitr.runEnv()).toMatchObject({

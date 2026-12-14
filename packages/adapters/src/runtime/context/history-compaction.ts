@@ -1,14 +1,13 @@
-import type { AgentRunRequest, AgentRuntime, JobPublisher } from "@rakazo/adapter-kit";
-import { historyCompactJob } from "@rakazo/adapter-kit";
-import { blocksToAgentHistoryText, botMessageContext } from "@rakazo/core";
-import type { PrismaClient } from "@rakazo/db";
-import { recordUsage, runAsTenant, storedMessageBlocks } from "@rakazo/db";
-import { getLogger, unwrapJobPayload } from "@rakazo/logging";
+import type { AgentRunRequest, AgentRuntime, JobPublisher } from "@autobots/adapter-kit";
+import { historyCompactJob } from "@autobots/adapter-kit";
+import { blocksToAgentHistoryText, botMessageContext } from "@autobots/core";
+import type { PrismaClient } from "@autobots/db";
+import { recordUsage, runAsTenant, storedMessageBlocks } from "@autobots/db";
+import { getLogger, unwrapJobPayload } from "@autobots/logging";
 import type {
   ConfiguredMemoryProvider,
   MemoryProviderResolver,
 } from "../../memory/memory-provider-factory.js";
-import { modelCreditOfferings } from "../../model-credits/offerings.js";
 import { resolveDeploymentModel } from "../../models/deployment-model.js";
 import { modelBilling } from "../../models/model-secret.js";
 import {
@@ -386,8 +385,6 @@ export async function compactHistory(
   const { spaceId, botId } = thread;
   const userId = requesterId ?? thread.userId;
   const resolveModel = deps.resolveModel;
-  if (modelCreditOfferings() && !resolveModel)
-    throw new Error("Approved model summaries require the metered model resolver");
   const model = resolveModel
     ? // Their credentials are only readable as them.
       await runAsTenant({ spaceId, userId }, () => resolveModel({ userId, spaceId, botId }))

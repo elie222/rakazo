@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
-import { ChatMarkdown } from "@rakazo/chat-ui/web";
-import { flush } from "@rakazo/core/test-async";
+import { ChatMarkdown } from "@autobots/chat-ui/web";
+import { flush } from "@autobots/core/test-async";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";

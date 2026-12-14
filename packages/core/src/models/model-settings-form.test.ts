@@ -1,4 +1,4 @@
-import type { ModelCredential } from "@rakazo/contracts";
+import type { ModelCredential } from "@autobots/contracts";
 import { describe, expect, it } from "vitest";
 import { newestModelsFirst } from "./model-providers.js";
 import {

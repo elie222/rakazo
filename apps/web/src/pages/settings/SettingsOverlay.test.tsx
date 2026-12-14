@@ -6,7 +6,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 
-vi.mock("@rakazo/ui-web", () => ({
+vi.mock("@autobots/ui-web", () => ({
   Button: ({ children, ...props }: React.ComponentProps<"button">) => (
     <button type="button" {...props}>
       {children}
@@ -164,7 +164,6 @@ async function render(props: Partial<React.ComponentProps<typeof SettingsOverlay
             onClose={() => undefined}
             section="general"
             onSectionChange={() => undefined}
-            shellRpc={{} as never}
             {...next}
           />
         </QueryClientProvider>,
@@ -263,22 +262,6 @@ it("reports a section picked in the nav so the shell can keep it in the URL", as
   }
 });
 
-it("opens a linked billing section once billing turns out to be on", async () => {
-  const { container, rerender, cleanup } = await render({
-    section: "billing",
-    billingEnabled: false,
-  });
-  const shown = () =>
-    container.querySelector("[data-settings-section]")?.getAttribute("data-settings-section");
-  try {
-    expect(shown()).toBe("general");
-    await rerender({ section: "billing", billingEnabled: true });
-    expect(shown()).toBe("billing");
-  } finally {
-    await cleanup();
-  }
-});
-
 it("edits the account's models, voice, confirmations, and vault", async () => {
   scopes.length = 0;
   const props = { space: acme, spaces };
@@ -324,7 +307,7 @@ it("hides server updates and never requests server authority", async () => {
 });
 
 it("shows Updates in the desktop app", async () => {
-  vi.stubGlobal("rakazoDesktop", { update: {} });
+  vi.stubGlobal("autobotsDesktop", { update: {} });
   const { container, cleanup } = await render({});
   try {
     expect(updatesNav(container)).not.toBeNull();

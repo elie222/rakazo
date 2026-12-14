@@ -1,4 +1,4 @@
-import { BOT_TEMPLATES } from "@rakazo/core";
+import { BOT_TEMPLATES } from "@autobots/core";
 import { afterEach, describe, expect, it } from "vitest";
 import { resetI18nForTests } from "../i18n/i18n";
 import { botTemplateCopy } from "./bot-template-copy";

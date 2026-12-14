@@ -1,5 +1,9 @@
-import { API_KEY_RATE_LIMIT } from "@rakazo/auth";
-import { CreateTaskInputSchema, PublicTaskSchema, TaskMessageInputSchema } from "@rakazo/contracts";
+import { API_KEY_RATE_LIMIT } from "@autobots/auth";
+import {
+  CreateTaskInputSchema,
+  PublicTaskSchema,
+  TaskMessageInputSchema,
+} from "@autobots/contracts";
 import * as z from "zod";
 import { ChatCompletionRequestSchema } from "./openai-compat.js";
 
@@ -74,11 +78,11 @@ export function publicApiOpenApi(requestsPerMinute: number = API_KEY_RATE_LIMIT.
   return {
     openapi: "3.1.0",
     info: {
-      title: "Rakazo API",
+      title: "Autobots API",
       version: "1",
       description: `Hand work to your bots from scripts and other agents. An API key acts as you: it can use the bots you can use. Each key may make ${requestsPerMinute} ${requestsPerMinute === 1 ? "request" : "requests"} a minute.`,
     },
-    externalDocs: { url: "https://rakazo.com/docs/bot-api/" },
+    externalDocs: { url: "https://github.com/sahilsaini432/autobots/blob/HEAD/docs/bot-api.md" },
     servers: [{ url: "/api/v1" }],
     security: [{ bearerAuth: [] }],
     paths: PUBLIC_API_PATHS,
@@ -100,7 +104,7 @@ const PUBLIC_API_PATHS = {
     post: {
       summary: "Send the last user message to a bot and return its reply",
       description:
-        "`model` is a bot's id or exact name. Streams server-sent chunks when `stream` is true. The `x-rakazo-task-id` header names the task the turn runs as.",
+        "`model` is a bot's id or exact name. Streams server-sent chunks when `stream` is true. The `x-autobots-task-id` header names the task the turn runs as.",
       requestBody: {
         required: true,
         description: "The last message must be a `user` message with text: it is the one sent.",
@@ -109,7 +113,7 @@ const PUBLIC_API_PATHS = {
       responses: {
         "200": {
           description: "The bot's reply",
-          headers: { "x-rakazo-task-id": { schema: { type: "string" } } },
+          headers: { "x-autobots-task-id": { schema: { type: "string" } } },
           content: {
             "application/json": { schema: ref("ChatCompletion") },
             "text/event-stream": { schema: { type: "string" } },

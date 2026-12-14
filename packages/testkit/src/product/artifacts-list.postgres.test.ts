@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import type { PrismaClient } from "@rakazo/db";
+import type { PrismaClient } from "@autobots/db";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { sessionCookieHeader } from "../index.js";
 import { asSystem } from "../system-db.js";
@@ -25,8 +25,8 @@ describe.skipIf(!hasDb)("artifacts.listSpace made by bots", () => {
   let dataDir = "";
 
   beforeAll(async () => {
-    dataDir = mkdtempSync(path.join(tmpdir(), "rakazo-artifacts-list-"));
-    const { createApp } = await import("@rakazo/api/app");
+    dataDir = mkdtempSync(path.join(tmpdir(), "autobots-artifacts-list-"));
+    const { createApp } = await import("@autobots/api/app");
     const handles = await createApp({
       databaseUrl: process.env.DATABASE_URL!,
       dataDir,
@@ -47,7 +47,7 @@ describe.skipIf(!hasDb)("artifacts.listSpace made by bots", () => {
   });
 
   it("keeps files whose newest version a bot made, page by page", async () => {
-    const cookie = await signup(app, `artifacts-list-${Date.now()}@rakazo.test`);
+    const cookie = await signup(app, `artifacts-list-${Date.now()}@autobots.test`);
     const bot = await rpc<{ id: string }>(app, cookie, "bots/create", {
       name: "Analyst",
       title: "Analyst",

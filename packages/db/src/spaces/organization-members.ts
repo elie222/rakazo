@@ -1,11 +1,11 @@
 import { randomUUID } from "node:crypto";
-import type { OrganizationRole } from "@rakazo/contracts";
-import { ClientError } from "@rakazo/core";
-import { GUEST_ROLE, isOwnerRole, LIVE_ORGANIZATION } from "../billing/billing.js";
+import type { OrganizationRole } from "@autobots/contracts";
+import { ClientError } from "@autobots/core";
 import type { PrismaClient } from "../database/client.js";
 import { Prisma } from "../database/client.js";
 import { IsolationError } from "../database/scope.js";
 import { withTransactionRetry } from "../database/transaction-retry.js";
+import { GUEST_ROLE, isOwnerRole, LIVE_ORGANIZATION } from "./organization-roles.js";
 import { createOwnSpace, lockOrganizationSpaces, MAX_SPACES_PER_MEMBER } from "./spaces.js";
 
 export const ORGANIZATION_INVITATION_TTL_MS = 7 * 24 * 60 * 60 * 1000;

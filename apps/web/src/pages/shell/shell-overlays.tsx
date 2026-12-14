@@ -1,6 +1,6 @@
-import type { Bot, BotAvatarSet, LabFeature, Me, Space } from "@rakazo/contracts";
-import { parseLabs } from "@rakazo/contracts";
-import type { connectedAppMarks } from "@rakazo/core";
+import type { Bot, BotAvatarSet, LabFeature, Me, Space } from "@autobots/contracts";
+import { parseLabs } from "@autobots/contracts";
+import type { connectedAppMarks } from "@autobots/core";
 import type { RefObject } from "react";
 import { lazyOverlay } from "../../components/ErrorBoundary";
 import { setLabs } from "../../lib/bootstrap";
@@ -158,7 +158,6 @@ export function SettingsOverlays({
     <>
       {overlay?.kind === "settings" && showSettings ? (
         <SettingsOverlay
-          shellRpc={rpc}
           space={settingsSpace}
           spaces={spaces}
           onRenameSpace={renameSpace}
@@ -182,7 +181,6 @@ export function SettingsOverlays({
           email={user?.email}
           section={overlay.section}
           onSectionChange={(section) => setOverlay({ ...overlay, section })}
-          billingEnabled={bootstrapMe?.billingEnabled === true}
           sandboxProvider={bootstrapMe?.sandboxProvider}
           computerSettingsEnabled={bootstrapMe?.computerSettingsEnabled === true}
           onSandboxProviderChange={(sandboxProvider) =>

@@ -1,4 +1,4 @@
-import { AGENT_IMPORT_MAX_FILE_LENGTH, AgentImportPreviewInput } from "@rakazo/contracts";
+import { AGENT_IMPORT_MAX_FILE_LENGTH, AgentImportPreviewInput } from "@autobots/contracts";
 import { describe, expect, it, vi } from "vitest";
 import { AGENT_DOCUMENT_MAX_BYTES, readAgentDocument } from "./agent-document";
 

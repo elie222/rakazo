@@ -1,12 +1,12 @@
 name: Bug report
-description: Something is broken in Rakazo
+description: Something is broken in Autobots
 labels:
   - bug
 body:
   - type: markdown
     attributes:
       value: |
-        For **security vulnerabilities**, email [security@rakazo.com](mailto:security@rakazo.com) — do not use this form. See [SECURITY.md](https://github.com/elie222/rakazo/blob/main/SECURITY.md).
+        For **security vulnerabilities**, [report them privately](https://github.com/sahilsaini432/autobots/security/advisories/new) — do not use this form. See [SECURITY.md](https://github.com/sahilsaini432/autobots/blob/HEAD/SECURITY.md).
 
   - type: textarea
     id: description
@@ -42,7 +42,7 @@ body:
   - type: input
     id: version
     attributes:
-      label: Rakazo version or commit
+      label: Autobots version or commit
       placeholder: v0.1.0 or abc1234
     validations:
       required: true

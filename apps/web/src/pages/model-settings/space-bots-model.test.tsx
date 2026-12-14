@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { deferred } from "@rakazo/core/test-async";
+import { deferred } from "@autobots/core/test-async";
 import type { ComponentProps, ReactNode } from "react";
 import { act } from "react";
 import { afterEach, expect, it, vi } from "vitest";
@@ -21,7 +21,7 @@ vi.mock("../../lib/query/rpc", () => ({
   createSpaceRpc: () => client,
   selectedSpaceId: () => "space-a",
 }));
-vi.mock("@rakazo/ui-web", () => ({
+vi.mock("@autobots/ui-web", () => ({
   Button: ({
     variant: _v,
     size: _s,

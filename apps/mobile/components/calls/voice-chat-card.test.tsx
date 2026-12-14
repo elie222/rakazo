@@ -68,7 +68,7 @@ vi.mock("../../lib/native/native", () => ({
 
 vi.mock("../native/native-symbol", () => ({ NativeSymbol: () => null }));
 
-import type { VoiceChatGroup } from "@rakazo/core";
+import type { VoiceChatGroup } from "@autobots/core";
 import type { MobileMessage } from "../../lib/api/mobile-types";
 import { VoiceChatCard } from "./VoiceChatCard";
 

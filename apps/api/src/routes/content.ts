@@ -1,12 +1,12 @@
-import { planLimitsReader, readMemberPlanLimits } from "@rakazo/adapters";
-import type { UsageRecord } from "@rakazo/contracts";
+import { planLimitsReader, readMemberPlanLimits } from "@autobots/adapters";
+import type { UsageRecord } from "@autobots/contracts";
 import {
   ACCOUNT_EXPORT_PAGE_PATH,
   ACCOUNT_IMPORT_PAGE_PATH,
   attachmentMaxBytes,
-} from "@rakazo/contracts";
-import { AttachmentValidationError, ClientError } from "@rakazo/core";
-import { IsolationError, LISTED_ARTIFACT } from "@rakazo/db";
+} from "@autobots/contracts";
+import { AttachmentValidationError, ClientError } from "@autobots/core";
+import { IsolationError, LISTED_ARTIFACT } from "@autobots/db";
 import { requireIdentityConfirmation } from "../auth/identity-confirmation.js";
 import { MEDIA_OPERATION_KINDS, readUsageBreakdown } from "../billing/usage-breakdown.js";
 import { exportBotManifest } from "../bots/bot-export.js";

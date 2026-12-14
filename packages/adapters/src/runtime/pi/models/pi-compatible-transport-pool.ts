@@ -1,6 +1,6 @@
 import { setImmediate } from "node:timers/promises";
 import { getCACertificates } from "node:tls";
-import { bestEffort } from "@rakazo/logging";
+import { bestEffort } from "@autobots/logging";
 import type { Dispatcher } from "undici";
 import type { ResolveHostname } from "../../../network/network-address.js";
 import type { captureProxySettings } from "../../../network/proxy-dispatcher.js";

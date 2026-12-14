@@ -1,6 +1,5 @@
-import { Trans, useLingui } from "@lingui/react/macro";
-import type { PageAbility, PageIconColor } from "@rakazo/contracts";
-import { pageWebAppUrl } from "@rakazo/contracts";
+import type { PageAbility, PageIconColor } from "@autobots/contracts";
+import { pageWebAppUrl } from "@autobots/contracts";
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -11,7 +10,8 @@ import {
   AlertDialogMedia,
   AlertDialogTitle,
   Button,
-} from "@rakazo/ui-web";
+} from "@autobots/ui-web";
+import { Trans, useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import { AppWindow, MonitorDown } from "lucide-react";
 import { useState } from "react";
@@ -34,7 +34,7 @@ type InstallablePage = {
 
 /**
  * Installs the page as its own app where the desktop can, or opens the app already installed. A
- * browser installs it from the page opened on its own, which this opens in a new window. Rakazo
+ * browser installs it from the page opened on its own, which this opens in a new window. Autobots
  * installed as an app keeps that window as one of its own, where the browser offers no install.
  */
 export function PageAppButton({ page, className }: { page: InstallablePage; className?: string }) {

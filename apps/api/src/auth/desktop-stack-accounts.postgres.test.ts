@@ -1,9 +1,9 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { FakeSandboxProvider } from "@rakazo/adapters";
-import { LOCAL_SIGNUP_COOKIE, localSignupKey } from "@rakazo/core/node/local-signup";
-import { runAsSystem } from "@rakazo/db";
+import { FakeSandboxProvider } from "@autobots/adapters";
+import { LOCAL_SIGNUP_COOKIE, localSignupKey } from "@autobots/core/node/local-signup";
+import { runAsSystem } from "@autobots/db";
 import { expect, it } from "vitest";
 import { createApp } from "../app.js";
 
@@ -16,7 +16,7 @@ const appCookie = `${LOCAL_SIGNUP_COOKIE}=${localSignupKey(stackToken)}`;
 it.skipIf(!databaseUrl)(
   "the app-managed stack on this computer admits accounts only from the desktop app",
   async () => {
-    const dataDir = await mkdtemp(join(tmpdir(), "rakazo-desktop-accounts-"));
+    const dataDir = await mkdtemp(join(tmpdir(), "autobots-desktop-accounts-"));
     const handles = await createApp({
       databaseUrl: databaseUrl!,
       dataDir,

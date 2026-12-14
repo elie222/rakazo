@@ -40,7 +40,7 @@ test("rejects local paths and real email addresses but not placeholders", () => 
   assert.equal(privacyProblems("mail someone@company.io").length, 1);
   assert.equal(privacyProblems("path=/Users/someone/project").length, 1);
   assert.equal(privacyProblems("ask someone@anthropic.com").length, 1);
-  assert.deepEqual(privacyProblems("the computer's /home/rakazo, user@example.com"), []);
+  assert.deepEqual(privacyProblems("the computer's /home/autobots, user@example.com"), []);
   assert.deepEqual(privacyProblems("Co-Authored-By: Claude <noreply@anthropic.com>"), []);
 });
 

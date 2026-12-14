@@ -1,5 +1,5 @@
+import { homeVersionChoices } from "@autobots/core";
 import { useLingui } from "@lingui/react/macro";
-import { homeVersionChoices } from "@rakazo/core";
 import type { ReactElement } from "react";
 import { useState } from "react";
 import { Alert, View } from "react-native";

@@ -1,5 +1,5 @@
-import type { Deferred } from "@rakazo/core/test-async";
-import { deferred, flush } from "@rakazo/core/test-async";
+import type { Deferred } from "@autobots/core/test-async";
+import { deferred, flush } from "@autobots/core/test-async";
 import { describe, expect, it, vi } from "vitest";
 import { PART_CONCURRENCY, uploadParts } from "./object-storage-common.js";
 

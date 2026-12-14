@@ -1,7 +1,7 @@
-import type { ConnectedCalendarOperation } from "@rakazo/adapter-kit";
-import type { CalendarResponse } from "@rakazo/contracts";
-import { CalendarOperation, CalendarResults, calendarOperationSource } from "@rakazo/contracts";
-import { connectionIn } from "@rakazo/db";
+import type { ConnectedCalendarOperation } from "@autobots/adapter-kit";
+import type { CalendarResponse } from "@autobots/contracts";
+import { CalendarOperation, CalendarResults, calendarOperationSource } from "@autobots/contracts";
+import { connectionIn } from "@autobots/db";
 import { connectedContext } from "../integrations/connection-context.js";
 import type { RunContext } from "../runs/assembly/run-context.js";
 import type { ToolHandler } from "../runs/tools/run-tool-gate.js";

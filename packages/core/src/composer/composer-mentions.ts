@@ -1,4 +1,4 @@
-import type { BotAvatarSet, Connection, ConnectionCatalogItem } from "@rakazo/contracts";
+import type { BotAvatarSet, Connection, ConnectionCatalogItem } from "@autobots/contracts";
 import { displayName } from "../bots/display-name.js";
 import type { CronLabels } from "../routines/schedule.js";
 import { ENGLISH_CRON_LABELS, formatCron } from "../routines/schedule.js";
@@ -233,22 +233,6 @@ export function completeComposerMention(
   };
 }
 
-/** Remove selected full tokens without rewriting surrounding text or whitespace. */
-export function removeComposerMention(
-  text: string,
-  mention: MentionName,
-  knownMentions: readonly MentionName[] = [],
-): string {
-  const spans = composerMentionSpans(text, [...knownMentions, mention]);
-  let result = text;
-  for (const span of spans.reverse()) {
-    if (span.name === mention.name.trim().toLowerCase()) {
-      result = result.slice(0, span.start) + result.slice(span.end);
-    }
-  }
-  return result;
-}
-
 function removeSendMention(text: string, { start, end }: ComposerMentionRange): string {
   // Consume at most one separator introduced around a removed chip. Other spaces, tabs
   // and line endings can be meaningful in code, Markdown, and quoted text.
@@ -272,14 +256,6 @@ function stripSendMentionName(
     if (span.name === normalized) text = removeSendMention(text, span);
   }
   return text;
-}
-
-export function stripMentionToken(
-  text: string,
-  mentionName: string,
-  knownMentions: readonly MentionName[] = [],
-): string {
-  return stripSendMentionName(text, mentionName, knownMentions).trim();
 }
 
 export function stripMentionKinds(

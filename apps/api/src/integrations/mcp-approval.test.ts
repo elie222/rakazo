@@ -1,5 +1,5 @@
-import type * as db from "@rakazo/db";
-import { personalOrOrganizationItemIn } from "@rakazo/db";
+import type * as db from "@autobots/db";
+import { personalOrOrganizationItemIn } from "@autobots/db";
 import { describe, expect, it, vi } from "vitest";
 import {
   queueMcpConnectedRun,
@@ -7,7 +7,7 @@ import {
   revertConnectedMcpApprovals,
 } from "./mcp-approval.js";
 
-vi.mock("@rakazo/db", async (original) => ({
+vi.mock("@autobots/db", async (original) => ({
   ...(await original<typeof db>()),
   appendEventInTransaction: vi.fn(async () => ({ seq: 1 })),
 }));
@@ -38,7 +38,7 @@ function fixture(blocks: unknown[]) {
   const actor = {
     userId: "user",
     spaceId: "space",
-    email: "user@rakazo.test",
+    email: "user@autobots.test",
     isDeploymentOwner: true,
   };
   return { deps, actor, tx };
@@ -307,7 +307,7 @@ describe("queueMcpConnectedRun", () => {
   const actor = {
     userId: "user",
     spaceId: "space",
-    email: "user@rakazo.test",
+    email: "user@autobots.test",
     isDeploymentOwner: true,
   };
   const input = { botId: "bot", serverId: "srv-a", threadId: "thread" };

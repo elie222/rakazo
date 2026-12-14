@@ -2,17 +2,17 @@ import { randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { AdapterContext } from "@rakazo/adapter-kit";
+import type { AdapterContext } from "@autobots/adapter-kit";
 import {
   InMemoryRealtimeFanout,
   RUN_DRAIN_MS,
   ScriptedAgentRuntime,
   wakeRun,
-} from "@rakazo/adapters";
-import type { Deferred } from "@rakazo/core/test-async";
-import { deferred } from "@rakazo/core/test-async";
-import type { PrismaClient } from "@rakazo/db";
-import { asSystem, createDb, runAsSystem, runAsTenant } from "@rakazo/db";
+} from "@autobots/adapters";
+import type { Deferred } from "@autobots/core/test-async";
+import { deferred } from "@autobots/core/test-async";
+import type { PrismaClient } from "@autobots/db";
+import { asSystem, createDb, runAsSystem, runAsTenant } from "@autobots/db";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { AppHandles } from "../app.js";
 import { createApp } from "../app.js";
@@ -35,7 +35,7 @@ describePostgres("an API a deploy replaces, and the chat turns it is running (Po
     vi.waitFor(assertion, { timeout: 10_000, interval: 20 });
 
   beforeAll(async () => {
-    dataDir = await mkdtemp(join(tmpdir(), "rakazo-api-run-drain-"));
+    dataDir = await mkdtemp(join(tmpdir(), "autobots-api-run-drain-"));
     db = createDb(process.env.DATABASE_URL!);
     system = asSystem(db.prisma);
     defaultModelBefore = await system.deploymentSettings.findUnique({

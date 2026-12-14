@@ -1,7 +1,7 @@
+import type { VoiceChatGroup } from "@autobots/core";
+import { speechFromBlocks, voiceChatDuration, voiceChatSummary } from "@autobots/core";
+import { buttonVariants, Collapsible, CollapsibleContent, cn } from "@autobots/ui-web";
 import { useLingui } from "@lingui/react/macro";
-import type { VoiceChatGroup } from "@rakazo/core";
-import { speechFromBlocks, voiceChatDuration, voiceChatSummary } from "@rakazo/core";
-import { buttonVariants, Collapsible, CollapsibleContent, cn } from "@rakazo/ui-web";
 import { ChevronDown, Phone } from "lucide-react";
 import { useState } from "react";
 import { BuiCard } from "../ai/primitives";

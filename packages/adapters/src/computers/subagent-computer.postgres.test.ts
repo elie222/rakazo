@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
-import type { PrismaClient } from "@rakazo/db";
-import { asSystem, createDb, provisionMessagingIdentity, runAsSystem } from "@rakazo/db";
+import type { PrismaClient } from "@autobots/db";
+import { asSystem, createDb, provisionMessagingIdentity, runAsSystem } from "@autobots/db";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { releaseComputerExecutionLease, waitForRunComputerLease } from "./computer-lifecycle.js";
 

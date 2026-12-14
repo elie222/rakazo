@@ -8,7 +8,7 @@ import {
 } from "../helpers/helpers";
 
 test("the short texts lab adds a per-bot switch that saves", async ({ page }, testInfo) => {
-  await signup(page, `brief-updates-${Date.now()}@rakazo.test`, "password12", "Tester");
+  await signup(page, `brief-updates-${Date.now()}@autobots.test`, "password12", "Tester");
   await completeOnboarding(page);
   await openBotSettings(page);
   const briefUpdates = page.getByRole("switch", { name: "Reply in short texts" });

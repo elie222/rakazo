@@ -1,13 +1,12 @@
-import { Trans, useLingui } from "@lingui/react/macro";
-import type { BotAvatarSet, Space } from "@rakazo/contracts";
-import { BOT_NAME_MAX_LENGTH } from "@rakazo/contracts";
+import type { BotAvatarSet, Space } from "@autobots/contracts";
+import { BOT_NAME_MAX_LENGTH } from "@autobots/contracts";
 import {
   chooseSpaceId,
   newBotLook,
   newBotLookInput,
   newBotPreviewIdentity,
   ORGANIC_PREVIEW_IDENTITIES,
-} from "@rakazo/core";
+} from "@autobots/core";
 import {
   BotAvatar,
   Button,
@@ -20,7 +19,8 @@ import {
   FieldLabel,
   Input,
   OptionSelect,
-} from "@rakazo/ui-web";
+} from "@autobots/ui-web";
+import { Trans, useLingui } from "@lingui/react/macro";
 import { useEffect, useId, useRef, useState } from "react";
 import { useSave } from "../../../lib/query/query";
 import type { RpcClient } from "../../../lib/query/rpc";

@@ -1,18 +1,15 @@
 import { randomUUID } from "node:crypto";
-import { ORPCError, onError, os } from "@orpc/server";
-import { RPCHandler } from "@orpc/server/fetch";
 import {
-  SandboxAllowanceUsedError,
   SandboxDamagedError,
   SandboxDiskTooLargeError,
   SandboxRateLimitError,
   SandboxUnavailableError,
   SandboxUnresponsiveError,
   VoiceAccountError,
-} from "@rakazo/adapter-kit";
-import { ThreadMessagePageSchema } from "@rakazo/contracts";
-import { ClientError, MODEL_IMAGE_INPUT_ERROR } from "@rakazo/core";
-import { IsolationError, SpaceDeletionInProgressError } from "@rakazo/db";
+} from "@autobots/adapter-kit";
+import { ThreadMessagePageSchema } from "@autobots/contracts";
+import { ClientError, MODEL_IMAGE_INPUT_ERROR } from "@autobots/core";
+import { IsolationError, SpaceDeletionInProgressError } from "@autobots/db";
 import {
   createLogger,
   createTestSink,
@@ -20,20 +17,22 @@ import {
   installLogger,
   runWithLogContext,
   warnExpectedFailure,
-} from "@rakazo/logging";
-import { markExpectedFailure, requestLogging } from "@rakazo/logging/hono";
+} from "@autobots/logging";
+import { markExpectedFailure, requestLogging } from "@autobots/logging/hono";
+import { ORPCError, onError, os } from "@orpc/server";
+import { RPCHandler } from "@orpc/server/fetch";
 import { Hono } from "hono";
 import { afterEach, describe, expect, it } from "vitest";
 import { handleHttpError, handleRpcError, logUnexpectedRpcError } from "./rpc-errors.js";
 
 describe("logUnexpectedRpcError", () => {
   afterEach(() => {
-    installLogger(createLogger({ service: "rakazo-api", level: "off", sinks: [] }));
+    installLogger(createLogger({ service: "autobots-api", level: "off", sinks: [] }));
   });
 
   it("stays quiet for an error the router chose to return", () => {
     const sink = createTestSink();
-    installLogger(createLogger({ service: "rakazo-api", sinks: [sink] }));
+    installLogger(createLogger({ service: "autobots-api", sinks: [sink] }));
 
     logUnexpectedRpcError(new ORPCError("BAD_REQUEST", { message: "file is too large" }), [
       "computer",
@@ -45,7 +44,7 @@ describe("logUnexpectedRpcError", () => {
 
   it("reports a procedure's own 5xx under the procedure with its cause", () => {
     const sink = createTestSink();
-    installLogger(createLogger({ service: "rakazo-api", sinks: [sink] }));
+    installLogger(createLogger({ service: "autobots-api", sinks: [sink] }));
     const cause = new Error("key service unreachable");
 
     logUnexpectedRpcError(new ORPCError("SERVICE_UNAVAILABLE", { cause }), ["models", "list"]);
@@ -59,7 +58,7 @@ describe("logUnexpectedRpcError", () => {
 
   it("completes a request the provider outage answered with 503 as a warning", async () => {
     const sink = createTestSink();
-    const logger = createLogger({ service: "rakazo-api", sinks: [sink] });
+    const logger = createLogger({ service: "autobots-api", sinks: [sink] });
     installLogger(logger);
     const rpc = new RPCHandler(
       {
@@ -91,7 +90,7 @@ describe("logUnexpectedRpcError", () => {
 
   it("leaves a 5xx out of error reports when the procedure marked its outage expected", async () => {
     const sink = createTestSink();
-    const logger = createLogger({ service: "rakazo-api", sinks: [sink] });
+    const logger = createLogger({ service: "autobots-api", sinks: [sink] });
     installLogger(logger);
     const rpc = new RPCHandler(
       {
@@ -125,7 +124,7 @@ describe("logUnexpectedRpcError", () => {
 
   it("keeps an image send the model cannot read out of error reports", () => {
     const sink = createTestSink();
-    installLogger(createLogger({ service: "rakazo-api", sinks: [sink] }));
+    installLogger(createLogger({ service: "autobots-api", sinks: [sink] }));
     const rejection = new ORPCError("CONFLICT", {
       message: MODEL_IMAGE_INPUT_ERROR,
       data: { reason: "model_image_input_unsupported" },
@@ -137,7 +136,7 @@ describe("logUnexpectedRpcError", () => {
 
   it("answers work refused in a Space being deleted as a conflict, without an error report", () => {
     const sink = createTestSink();
-    installLogger(createLogger({ service: "rakazo-api", sinks: [sink] }));
+    installLogger(createLogger({ service: "autobots-api", sinks: [sink] }));
 
     expect(() => handleRpcError(new SpaceDeletionInProgressError(), ["threads", "send"])).toThrow(
       expect.objectContaining({ code: "CONFLICT" }),
@@ -147,7 +146,7 @@ describe("logUnexpectedRpcError", () => {
 
   it("names the fields a procedure's output got wrong, without their values", async () => {
     const sink = createTestSink();
-    installLogger(createLogger({ service: "rakazo-api", sinks: [sink] }));
+    installLogger(createLogger({ service: "autobots-api", sinks: [sink] }));
     // The whole report event is scanned for the value, and its stack carries this checkout's
     // path, so generate a fresh value that no checkout path can contain.
     const privateFieldValue = `private-output-${randomUUID()}`;
@@ -195,7 +194,7 @@ describe("logUnexpectedRpcError", () => {
 
   it("names the procedure and every cause behind an opaque failure", () => {
     const sink = createTestSink();
-    installLogger(createLogger({ service: "rakazo-api", sinks: [sink] }));
+    installLogger(createLogger({ service: "autobots-api", sinks: [sink] }));
     const error = new Error("fetch failed", {
       cause: Object.assign(new Error("connect ECONNREFUSED 127.0.0.1:7091"), {
         code: "ECONNREFUSED",
@@ -215,7 +214,7 @@ describe("logUnexpectedRpcError", () => {
 
   it("keeps a failure after the client disconnected out of error reports", async () => {
     const sink = createTestSink();
-    installLogger(createLogger({ service: "rakazo-api", sinks: [sink] }));
+    installLogger(createLogger({ service: "autobots-api", sinks: [sink] }));
     const client = new AbortController();
     const router = {
       voices: os.handler(() => {
@@ -246,7 +245,7 @@ describe("logUnexpectedRpcError", () => {
 
   it("returns a provider rate limit as too many requests without an error report", () => {
     const sink = createTestSink();
-    installLogger(createLogger({ service: "rakazo-api", sinks: [sink] }));
+    installLogger(createLogger({ service: "autobots-api", sinks: [sink] }));
     const error = new SandboxRateLimitError({ cause: new Error("HTTP 429, rate_limited") });
 
     let thrown: unknown;
@@ -269,7 +268,7 @@ describe("logUnexpectedRpcError", () => {
 
   it("returns a computer the provider never started as a retryable 503 without an error report", () => {
     const sink = createTestSink();
-    installLogger(createLogger({ service: "rakazo-api", sinks: [sink] }));
+    installLogger(createLogger({ service: "autobots-api", sinks: [sink] }));
     const error = new SandboxUnavailableError({ cause: new Error("sandbox did not become ready") });
 
     let thrown: unknown;
@@ -292,7 +291,7 @@ describe("logUnexpectedRpcError", () => {
 
   it("returns an unreachable computer provider as a retryable 503 without an error report", () => {
     const sink = createTestSink();
-    installLogger(createLogger({ service: "rakazo-api", sinks: [sink] }));
+    installLogger(createLogger({ service: "autobots-api", sinks: [sink] }));
     const error = new SandboxUnresponsiveError("Boat API request failed (HTTP 502)");
 
     let thrown: unknown;
@@ -316,27 +315,9 @@ describe("logUnexpectedRpcError", () => {
     ]);
   });
 
-  it("returns a spent computer allowance with its message and no error report", () => {
-    const sink = createTestSink();
-    installLogger(createLogger({ service: "rakazo-api", sinks: [sink] }));
-    const error = new SandboxAllowanceUsedError();
-
-    let thrown: unknown;
-    try {
-      handleRpcError(error, ["computer", "boot"]);
-    } catch (failure) {
-      thrown = failure;
-    }
-
-    expect(thrown).toMatchObject({ code: "FORBIDDEN", status: 403, message: error.message });
-    expect(sink.events.map((event) => [event.level, event.message])).toEqual([
-      ["warn", "rpc computer/boot computer allowance used up"],
-    ]);
-  });
-
   it("returns a damaged computer's Recover message as a conflict without an error report", () => {
     const sink = createTestSink();
-    installLogger(createLogger({ service: "rakazo-api", sinks: [sink] }));
+    installLogger(createLogger({ service: "autobots-api", sinks: [sink] }));
     const error = new SandboxDamagedError();
 
     let thrown: unknown;
@@ -355,7 +336,7 @@ describe("logUnexpectedRpcError", () => {
 
   it("returns a computer too large to start as a conflict without an error report", () => {
     const sink = createTestSink();
-    installLogger(createLogger({ service: "rakazo-api", sinks: [sink] }));
+    installLogger(createLogger({ service: "autobots-api", sinks: [sink] }));
     const error = new SandboxDiskTooLargeError();
 
     expect(() => handleRpcError(error, ["computer", "screenUrl"])).toThrow(
@@ -367,7 +348,7 @@ describe("logUnexpectedRpcError", () => {
   });
 
   it("sends a provider rate limit to the client as HTTP 429 with the plain message", async () => {
-    installLogger(createLogger({ service: "rakazo-api", sinks: [createTestSink()] }));
+    installLogger(createLogger({ service: "autobots-api", sinks: [createTestSink()] }));
     const router = {
       boot: os.handler(() => {
         throw new SandboxRateLimitError({ cause: new Error("HTTP 429, rate_limited") });
@@ -392,7 +373,7 @@ describe("logUnexpectedRpcError", () => {
 
   it("sends a spent voice provider account to the client as HTTP 402 with its code and no error report", async () => {
     const sink = createTestSink();
-    installLogger(createLogger({ service: "rakazo-api", sinks: [sink] }));
+    installLogger(createLogger({ service: "autobots-api", sinks: [sink] }));
     const router = {
       voices: os.handler(() => {
         throw new VoiceAccountError(
@@ -423,7 +404,7 @@ describe("logUnexpectedRpcError", () => {
 
   it("sends a missing or foreign resource to the client as HTTP 404 without an error report", async () => {
     const sink = createTestSink();
-    installLogger(createLogger({ service: "rakazo-api", sinks: [sink] }));
+    installLogger(createLogger({ service: "autobots-api", sinks: [sink] }));
     const router = {
       read: os.handler(() => {
         throw new IsolationError();
@@ -454,12 +435,12 @@ describe("logUnexpectedRpcError", () => {
 
 describe("handleRpcError with a client error its thrower already logged", () => {
   afterEach(() => {
-    installLogger(createLogger({ service: "rakazo-api", level: "off", sinks: [] }));
+    installLogger(createLogger({ service: "autobots-api", level: "off", sinks: [] }));
   });
 
   it("answers the outage as expected without reporting it again", () => {
     const sink = createTestSink();
-    installLogger(createLogger({ service: "rakazo-api", sinks: [sink] }));
+    installLogger(createLogger({ service: "autobots-api", sinks: [sink] }));
     const outage = new ClientError("SERVICE_UNAVAILABLE", "Try again in a moment.");
     runWithLogContext({}, () => {
       warnExpectedFailure("store unavailable", outage);
@@ -473,7 +454,7 @@ describe("handleRpcError with a client error its thrower already logged", () => 
 
   it("still reports a different failure after an outage was logged", () => {
     const sink = createTestSink();
-    installLogger(createLogger({ service: "rakazo-api", sinks: [sink] }));
+    installLogger(createLogger({ service: "autobots-api", sinks: [sink] }));
     runWithLogContext({}, () => {
       warnExpectedFailure("store unavailable", new ClientError("SERVICE_UNAVAILABLE", "Later."));
       const other = new ClientError("SERVICE_UNAVAILABLE", "Verification failed.");
@@ -488,12 +469,12 @@ describe("handleRpcError with a client error its thrower already logged", () => 
 
 describe("handleHttpError with a client error its thrower already logged", () => {
   afterEach(() => {
-    installLogger(createLogger({ service: "rakazo-api", level: "off", sinks: [] }));
+    installLogger(createLogger({ service: "autobots-api", level: "off", sinks: [] }));
   });
 
   it("answers its status and completes the request as a warning", async () => {
     const sink = createTestSink();
-    const logger = createLogger({ service: "rakazo-api", sinks: [sink] });
+    const logger = createLogger({ service: "autobots-api", sinks: [sink] });
     installLogger(logger);
     const app = new Hono();
     app.use("*", requestLogging(logger));

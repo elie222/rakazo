@@ -1,7 +1,7 @@
-import type { VoiceUsage } from "@rakazo/adapter-kit";
-import type { Actor } from "@rakazo/contracts";
-import { admitSpeech, settleSpeech } from "@rakazo/db";
-import { bestEffort, getLogger } from "@rakazo/logging";
+import type { VoiceUsage } from "@autobots/adapter-kit";
+import type { Actor } from "@autobots/contracts";
+import { admitSpeech, settleSpeech } from "@autobots/db";
+import { bestEffort, getLogger } from "@autobots/logging";
 import type { VoiceDeps } from "../calls/voice.js";
 import type { DeploymentVoice } from "./deployment-config.js";
 import { requireDeploymentVoiceConsent } from "./deployment-consent.js";

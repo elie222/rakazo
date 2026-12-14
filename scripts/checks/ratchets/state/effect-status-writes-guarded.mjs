@@ -1,5 +1,5 @@
 export const message =
-  'A write that sets an external effect\'s status must say which statuses it moves from, or an effect that changed after your read is overwritten. Put the expected status in the `where`, or `status: approvalEffectStatusSources("<to>")` / `mediaJobStatusSources("<to>")` from @rakazo/core when every legal source applies.';
+  'A write that sets an external effect\'s status must say which statuses it moves from, or an effect that changed after your read is overwritten. Put the expected status in the `where`, or `status: approvalEffectStatusSources("<to>")` / `mediaJobStatusSources("<to>")` from @autobots/core when every legal source applies.';
 
 export const include = ["{apps,packages}/**/*.{ts,tsx,mts}"];
 

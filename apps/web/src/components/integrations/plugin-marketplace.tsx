@@ -1,18 +1,17 @@
-import { Plural, Trans, useLingui } from "@lingui/react/macro";
-import { useLinkFavicon } from "@rakazo/chat-ui/web";
+import { useLinkFavicon } from "@autobots/chat-ui/web";
 import type {
   CapabilityInstall,
   McpServer,
   PluginMarketplaceEntry,
   PluginPart,
   PluginPreview,
-} from "@rakazo/contracts";
+} from "@autobots/contracts";
 import {
   MCP_OAUTH_CLIENT_REQUIRED,
   mcpServerConnection,
   mcpServerNeedsSignIn,
   PluginPreviewSchema,
-} from "@rakazo/contracts";
+} from "@autobots/contracts";
 import {
   activeOrganizationForSpace,
   canShareWithOrganization,
@@ -21,8 +20,9 @@ import {
   pluginInstallScope,
   pluginSite,
   selectPluginInstall,
-} from "@rakazo/core";
-import { Button, Checkbox, Field, FieldLabel, Spinner } from "@rakazo/ui-web";
+} from "@autobots/core";
+import { Button, Checkbox, Field, FieldLabel, Spinner } from "@autobots/ui-web";
+import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import { ArrowUpRight, Check, ChevronLeft, FileText, Plug } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { connectMcpOauth } from "../../lib/integrations/mcp-connect";

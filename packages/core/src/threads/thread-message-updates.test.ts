@@ -1,9 +1,7 @@
-import type { MessageBlock } from "@rakazo/contracts";
+import type { MessageBlock } from "@autobots/contracts";
 import { describe, expect, it } from "vitest";
 import {
-  releasedTakeoverComputerBlocks,
   TAKEOVER_COMPUTER_DONE_STATE,
-  TAKEOVER_COMPUTER_PENDING_STATE,
   TAKEOVER_COMPUTER_SKIPPED_STATE,
   takeLiveMessage,
   takeoverComputerSettledState,
@@ -55,49 +53,6 @@ describe("shared message updates", () => {
     expect(result[0]?.blocks[1]).toBe(messages[0]?.blocks[1]);
     expect(result[2]).toBe(messages[2]);
     expect(messages[0]?.blocks[0]).toMatchObject({ status: "running" });
-  });
-
-  it("settles only a pending takeover computer card", () => {
-    const text = { kind: "text" as const, text: "keep" };
-    const ask = { kind: "ask" as const, text: "Which one?", status: "pending" as const };
-    const settled = { kind: "computer" as const, state: "Ready", text: "leave" };
-    const pending = releasedTakeoverComputerBlocks(
-      [
-        text,
-        ask,
-        settled,
-        { kind: "computer", state: TAKEOVER_COMPUTER_PENDING_STATE, text: "Sign in if you want." },
-      ],
-      "done",
-    );
-    expect(pending).toEqual([
-      text,
-      ask,
-      settled,
-      {
-        kind: "computer",
-        state: TAKEOVER_COMPUTER_DONE_STATE,
-        text: "Sign in if you want.",
-      },
-    ]);
-    expect(pending?.[0]).toBe(text);
-    expect(pending?.[2]).toBe(settled);
-    expect(
-      releasedTakeoverComputerBlocks(
-        [
-          { kind: "computer", state: TAKEOVER_COMPUTER_DONE_STATE, text: "done" },
-          { kind: "computer", state: TAKEOVER_COMPUTER_SKIPPED_STATE, text: "skipped" },
-          { kind: "text", text: "keep" },
-        ],
-        "released",
-      ),
-    ).toBeNull();
-    expect(
-      releasedTakeoverComputerBlocks(
-        [{ kind: "computer", state: TAKEOVER_COMPUTER_PENDING_STATE, text: "Still there." }],
-        "skipped",
-      ),
-    ).toEqual([{ kind: "computer", state: TAKEOVER_COMPUTER_SKIPPED_STATE, text: "Still there." }]);
   });
 
   it("names Done and Skipped from the release reason and checkpoint", () => {

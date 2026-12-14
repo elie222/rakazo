@@ -2,7 +2,6 @@ import { createHmac } from "node:crypto";
 import type {
   AgentContextStrategy,
   AgentRuntime,
-  BillingProvider,
   BrowserProvider,
   ConnectorProvider,
   JobPublisher,
@@ -13,7 +12,7 @@ import type {
   SandboxProvider,
   TransactionalEmailProvider,
   WebProvider,
-} from "@rakazo/adapter-kit";
+} from "@autobots/adapter-kit";
 import type {
   ComposioProvider,
   ConnectorRegistry,
@@ -23,9 +22,8 @@ import type {
   RemoteConnectorDependencies,
   RunRuntimeEnv,
   UserDeviceGateway,
-} from "@rakazo/adapters";
+} from "@autobots/adapters";
 import {
-  BillingEmulator,
   CodexCatalogCache,
   closeServerFoundation,
   configuredMessaging,
@@ -34,10 +32,7 @@ import {
   createArtifactStore,
   createCloudAgentConnection,
   createConnectorRuntime,
-  createDubPartnerProgram,
-  createLifecycleEmailSender,
   createMediaGenerationProvider,
-  createMeetingServices,
   createPaymentWalletProvider,
   createPushDelivery,
   createRunReconciler,
@@ -51,7 +46,6 @@ import {
   InMemoryRealtimeFanout,
   machineCleanupRecords,
   messagingAddresses,
-  ObjectAgentHomeStore,
   PiAgentRuntime,
   PiOAuthLogins,
   PostgresRealtimeFanout,
@@ -59,24 +53,21 @@ import {
   RUN_DRAIN_MS,
   RunJobPublisher,
   RunStarter,
-  resolveDeploymentModel,
   ScriptedAgentRuntime,
   SpaceMemoryProviderResolver,
-  StripeBillingProvider,
   startServerFoundation,
-  stripeBillingConfigFromEnv,
   UserDeviceHub,
   UserDevices,
   userDeviceForwardSecret,
   userDeviceInternalAddress,
   verifyModelServesAgents,
   withHostComputerScreen,
-} from "@rakazo/adapters";
-import { createAuth, emailCopyAvailable, isBlockedAuthPath } from "@rakazo/auth";
-import type { ModelCredential } from "@rakazo/contracts";
-import { isLocalhostOrLoopbackIp, SERVER_BUILD_HEADER } from "@rakazo/contracts";
-import { encryptionKeyWarning } from "@rakazo/core/node/secrets-guard";
-import type { Pool, PrismaClient } from "@rakazo/db";
+} from "@autobots/adapters";
+import { createAuth, emailCopyAvailable, isBlockedAuthPath } from "@autobots/auth";
+import type { ModelCredential } from "@autobots/contracts";
+import { SERVER_BUILD_HEADER } from "@autobots/contracts";
+import { encryptionKeyWarning } from "@autobots/core/node/secrets-guard";
+import type { Pool, PrismaClient } from "@autobots/db";
 import {
   configureProviderTransactionPool,
   createBoardEvents,
@@ -84,17 +75,17 @@ import {
   createPool,
   parsePositiveInteger,
   runAsSystem,
-} from "@rakazo/db";
-import type { Logger } from "@rakazo/logging";
+} from "@autobots/db";
+import type { Logger } from "@autobots/logging";
 import {
   bestEffort,
   createServiceLogger,
   getLogger,
   installLogger,
   SERVICE_NAMES,
-} from "@rakazo/logging";
-import { requestLogging } from "@rakazo/logging/hono";
-import { MarkdownMemoryStore } from "@rakazo/memory";
+} from "@autobots/logging";
+import { requestLogging } from "@autobots/logging/hono";
+import { MarkdownMemoryStore } from "@autobots/memory";
 import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { finishStalledOrganizationDeletions } from "./account/account-deletion.js";
@@ -112,13 +103,10 @@ import { createAuthResponseAudit } from "./auth/security-audit.js";
 import { accountLifecycleHooks } from "./auth/session-hooks.js";
 import { isTrustedOrigin, mobileAuthOrigins } from "./auth/trusted-origins.js";
 import { mountUserDeviceRoutes } from "./auth/user-devices.js";
-import { createBillingService } from "./billing/billing.js";
-import { mountBillingRoutes } from "./billing/billing-webhook.js";
 import { mountBotAccess, prepareMcpAuthorization } from "./bot-access/public-api-routes.js";
 import { mountBotAvatarFiles } from "./bots/bot-avatar-file.js";
 import { createSpeechSummarizer } from "./calls/speech-summary.js";
 import { mountVoiceHttpRoutes } from "./calls/voice.js";
-import { homeRetentionSweep } from "./computers/home-retention.js";
 import { localSignupAdmitter, mountLocalComputerHost } from "./computers/local-settings.js";
 import { mountScreenTarget } from "./computers/screen-proxy.js";
 import { mountArtifactHttpRoutes } from "./content/artifact-routes.js";
@@ -127,9 +115,7 @@ import { mountPageAppRoutes } from "./content/page-app-routes.js";
 import { mountSharedPages } from "./content/shared-pages.js";
 import { apiEmail, emailErrorLogger } from "./email/email.js";
 import { mountEmailInboundRoute } from "./email/email-inbound.js";
-import { lifecycleEmailScheduler } from "./email/lifecycle-email.js";
 import { marketingEmailRoutes, sendWelcomeEmail } from "./email/marketing-email.js";
-import { sendReferralEmails } from "./email/referral-email.js";
 import type { AppEnv } from "./env.js";
 import { loadEnv, withEnvOverrides } from "./env.js";
 import { mountAppAssociation } from "./http/app-association.js";
@@ -150,14 +136,6 @@ import { mountRpcRoute } from "./http/rpc-route.js";
 import { mountScriptAssets } from "./http/script-assets.js";
 import { SYSTEM_CONTEXT_PATHS } from "./http/system-context-routes.js";
 import { moveMcpArgsIntoSecrets } from "./integrations/mcp-args-migration.js";
-import {
-  isPublicPluginSubmissionPath,
-  pluginSubmissionRoutes,
-  withListedServers,
-} from "./integrations/plugin-submissions.js";
-import { mountMeetingCalendarHttp } from "./meetings/calendar/calendar-routes.js";
-import { createMeetingAnswers } from "./meetings/meeting-answers.js";
-import { mountMeetingWebhook } from "./meetings/meeting-routes.js";
 import { startMessagingRuntime } from "./messaging/messaging-runtime.js";
 import { mountSlackInstallCallback } from "./messaging/messaging-webhook.js";
 import { settleWithTimeout } from "./messaging/team-chat-startup.js";
@@ -207,7 +185,6 @@ type CreateAppOverrides = Partial<AppEnv> & {
   messaging?: MessagingSurface;
   email?: TransactionalEmailProvider;
   notifications?: NotificationProvider;
-  billing?: BillingProvider;
   remoteConnectors?: RemoteConnectorDependencies;
   pluginRepoFetcher?: PluginRepoFetcher;
   pluginMarketplaceRead?: PluginTextReader;
@@ -236,7 +213,6 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     messaging: messagingOverride,
     email: emailOverride,
     notifications: notificationsOverride,
-    billing: billingOverride,
     remoteConnectors,
     modelConnectionFetch,
     pluginRepoFetcher,
@@ -260,7 +236,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     ? { prisma: prismaOverride, pool: undefined }
     : createDb(env.databaseUrl, {
         poolMax,
-        applicationName: "rakazo-api",
+        applicationName: "autobots-api",
         keyProvider: contentKeyProviderFromEnv(),
         encryptContent: env.contentEncryption,
       });
@@ -287,7 +263,6 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     runningExperiments: env.experiments,
   });
   const { prisma, realtime, secrets, analytics, experiments, events } = foundation;
-  const partnerProgram = env.dubApiKey ? createDubPartnerProgram(env.dubApiKey) : undefined;
   const boardEvents = createBoardEvents(realtime);
   const inMemoryJobs = env.wakeupDriver === "memory" ? new InMemoryJobQueue() : undefined;
   // prismaOverride skips createDb, so there is no shared pool; keep a bounded one for jobs.
@@ -295,7 +270,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
   if (!inMemoryJobs && !created.pool) {
     ownedJobPool = createPool(env.databaseUrl, {
       poolMax: parsePositiveInteger(process.env.DB_POOL_MAX, 4),
-      applicationName: "rakazo-api-jobs",
+      applicationName: "autobots-api-jobs",
     });
   }
   const jobPool = created.pool ?? ownedJobPool;
@@ -354,57 +329,12 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
         // This process registers the inbound sink, so it must hold Telegram's getUpdates connection.
         pollInboundMessages: true,
       });
-  const { email, localEmailEmulator, lifecycleEmailKinds, botEmail } = apiEmail(env, {
+  const { email, localEmailEmulator, botEmail } = apiEmail(env, {
     override: emailOverride,
-    singleProcess: Boolean(inMemoryJobs),
   });
   const onEmailError = emailErrorLogger("transactional email delivery failed");
-  const stripeBilling = stripeBillingConfigFromEnv(env);
-  const localBillingEmulator =
-    !billingOverride && !stripeBilling && env.billingEmulator
-      ? new BillingEmulator({ modelCredits: true })
-      : undefined;
-  if (localBillingEmulator && !isLocalhostOrLoopbackIp(env.apiHost)) {
-    throw new Error("BILLING_EMULATOR requires API_HOST to be a loopback host");
-  }
-  const billingProvider: BillingProvider | undefined =
-    billingOverride ??
-    (stripeBilling ? new StripeBillingProvider(stripeBilling) : localBillingEmulator);
   // One instance: chat runs submit videos and, in single-process mode, background polls finish them.
   const mediaGeneration = createMediaGenerationProvider();
-  const billing = billingProvider
-    ? createBillingService({
-        prisma,
-        provider: billingProvider,
-        sandbox,
-        mediaGeneration,
-        realtime,
-        webOrigin: env.webOrigin,
-        managedModelsAvailable: resolveDeploymentModel().configured,
-        analytics,
-        partnerProgram,
-        scheduleLifecycleEmail:
-          lifecycleEmailKinds.length > 0
-            ? lifecycleEmailScheduler({
-                kinds: lifecycleEmailKinds,
-                prisma,
-                jobs,
-                webOrigin: env.webOrigin,
-                origin: env.authUrl,
-                secret: env.authSecret,
-              })
-            : undefined,
-      })
-    : undefined;
-  const modelCreditsEnabled = billing?.modelCreditsEnabled ?? false;
-  await prisma.deploymentSettings.upsert({
-    where: { id: "default" },
-    create: {
-      id: "default",
-      modelCreditsEnabled,
-    },
-    update: { modelCreditsEnabled },
-  });
   const connectors = createConnectorRuntime(
     runtimeEnv,
     { prisma, secrets, events, jobs },
@@ -432,14 +362,8 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     notifications: notificationsOverride,
   });
   foundation.useWorkActivities(workActivities);
-  const {
-    provider: meetingProvider,
-    media: meetingMediaConfig,
-    meetings,
-    calendar: meetingCalendar,
-  } = await createMeetingServices({ prisma, jobs, events, webOrigin: env.webOrigin });
   // Every Space deletion, from account deletion, the organization sweep or an import rollback,
-  // tears down the same bots, computers, meetings and secrets.
+  // tears down the same bots, computers and secrets.
   const spaceDeletionDeps: SpaceDeletionDeps = {
     prisma,
     sandbox,
@@ -450,8 +374,6 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     dataDir: env.dataDir,
     messagingInstallations,
     secrets,
-    meetings,
-    meetingCalendar,
   };
   const userDeviceSecret = userDeviceForwardSecret(env.encryptionKey);
   const address = await userDeviceInternalAddress(env);
@@ -470,7 +392,6 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     directoryProvisioning: Boolean(directory),
     apiKeyRequestsPerMinute: env.apiKeyRequestsPerMinute,
     analytics,
-    partnerProgram,
     passwordAuth: env.passwordAuth,
     breachedPasswordCheck: env.breachedPasswordCheck,
     oidc: env.oidc,
@@ -504,7 +425,6 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     ...accountLifecycleHooks({
       spaceDeletion: spaceDeletionDeps,
       events,
-      billing,
       pushTokens,
       workActivities,
       deviceSessions,
@@ -528,7 +448,6 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
   });
   const paymentWallet = await createPaymentWalletProvider({
     PAYMENT_WALLET_PROVIDER: env.paymentWalletProvider,
-    PAYMENT_WALLET_CLIENT_ID: env.paymentWalletClientId,
   });
   // One cache serves models.list, selection checks and run model resolution: a list warms runs.
   const codexCatalog = new CodexCatalogCache();
@@ -543,12 +462,8 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     });
   const { runtime, executor, jobHandlers, messagingDelivery, teamChat, pageRevisions } =
     createRunRuntime(runtimeEnv, connectors, {
-      billingEnabled: modelCreditsEnabled,
       analytics,
       mediaGeneration,
-      meetingWork: meetingProvider && meetings.work.bind(meetings),
-      meetingCalendarSync:
-        meetingCalendar && (({ connectionId }) => meetingCalendar.sync(connectionId)),
       contextStrategy,
       prisma,
       runtime: baseRuntime,
@@ -567,16 +482,6 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
       onTicketChange: ticketChanges,
       email: botEmail,
       // Single-process mode answers the job here; otherwise the worker does.
-      lifecycleEmail:
-        email && lifecycleEmailKinds.length > 0
-          ? createLifecycleEmailSender({
-              kinds: lifecycleEmailKinds,
-              prisma,
-              email,
-              jobs,
-              analytics,
-            })
-          : undefined,
       messaging,
       isMessagingInstallationActive: messagingInstallations
         ? (id: string) => messagingInstallations.isActive(id)
@@ -608,82 +513,25 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
           userCloudAgents,
           paymentWallet,
           mediaGeneration,
-          billingEnabled: modelCreditsEnabled,
         },
         {},
         { messagingDelivery, teamChat },
       )
     : undefined;
   reconciler?.start();
-  const stopReferralEmails =
-    email && billing?.referralsEnabled && emailCopyAvailable("referral")
-      ? startHourlySweep(
-          sendReferralEmails({
-            prisma,
-            email,
-            appUrl: new URL("/app", env.webOrigin).href,
-            origin: env.authUrl,
-            secret: env.authSecret,
-            onError: onEmailError,
-          }),
-          onEmailError,
-        )
-      : undefined;
-
-  // Self-hosted deployments without billing keep every saved home.
-  const onRetentionError = emailErrorLogger("saved home retention failed");
-  const stopHomeRetention =
-    email && billing && home instanceof ObjectAgentHomeStore
-      ? startHourlySweep(
-          homeRetentionSweep({
-            prisma,
-            email,
-            appUrl: new URL("/app", env.webOrigin).href,
-            syncBilling: (customerId) => billing.sync(customerId),
-            onError: onRetentionError,
-          }),
-          onRetentionError,
-        )
-      : undefined;
-
   const stopOrganizationDeletions = startHourlySweep(
     finishStalledOrganizationDeletions({
       ...spaceDeletionDeps,
-      billing,
       connectors: stack.connector,
     }),
     (error) => getLogger().error("stalled organization deletion failed", error),
   );
-  const meetingRuntime = new PiAgentRuntime();
-  const meetingMedia =
-    meetingMediaConfig &&
-    meetingProvider &&
-    (await import("./meetings/media/app-meeting-media.js")).appMeetingMedia({
-      prisma,
-      secrets,
-      env,
-      runtime: meetingRuntime,
-      resolveModel: executor.resolveModel,
-      config: meetingMediaConfig,
-      billingEnabled: modelCreditsEnabled,
-      providerId: meetingProvider.describe().id,
-      enabled: (spaceId) => meetings.enabled(spaceId),
-    });
   const routerDeps: RouterDeps = {
     organizationLoginBrowser: await organizationLoginBrowser(env.encryptionKey),
     // The server's own screen is independent of a routine's paired-computer approval.
     userDevices: userDevicesOverride ?? userDevices,
     mediaGeneration,
     pageRevisions,
-    meetings,
-    meetingCalendar,
-    meetingAnswers: createMeetingAnswers({
-      prisma,
-      runtime: meetingRuntime,
-      resolveModel: executor.resolveModel,
-      offline: meetingProvider?.describe().capabilities.offline === true,
-      billingEnabled: modelCreditsEnabled,
-    }),
     speechSummary:
       env.voiceSummaryMinChars === undefined
         ? undefined
@@ -697,7 +545,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
           },
     analytics,
     experiments,
-    pluginRepoFetcher: withListedServers(prisma, pluginRepoFetcher ?? fetchGitHubRepo),
+    pluginRepoFetcher: pluginRepoFetcher ?? fetchGitHubRepo,
     pluginMarketplaceRead,
     cloudAgent,
     userCloudAgents,
@@ -732,7 +580,6 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     email,
     onEmailError,
     dataDir: env.dataDir,
-    billing,
     messagingInstallations,
     messagingDelivery,
     messaging: {
@@ -757,8 +604,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
   app.use(
     "*",
     cors({
-      origin: (origin, c) => {
-        if (isPublicPluginSubmissionPath(c.req.path)) return "*";
+      origin: (origin) => {
         if (!origin) return env.webOrigin;
         return isTrustedOrigin(origin, env) ? origin : "";
       },
@@ -791,17 +637,6 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     ),
   );
   app.route("/", cspReportRoutes(requestClientIp));
-  app.route(
-    "/",
-    pluginSubmissionRoutes({
-      prisma,
-      email,
-      adminEmails: env.adminEmails,
-      webOrigin: env.webOrigin,
-      clientIp: requestClientIp,
-      onEmailError,
-    }),
-  );
   app.route("/", marketingEmailRoutes(prisma, env.authSecret));
   mountApiRequestBodyLimits(app);
   mountScreenTarget(app, prisma, env.screenProxySecret);
@@ -818,15 +653,10 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     pushTokens,
     devices: deviceSessions,
     events,
-    meetingCalendar,
     afterDeparture: (actor, departure) =>
-      afterSpaceDeparture(
-        { prisma, sandbox, jobs, events, meetings, meetingCalendar },
-        actor,
-        departure,
-      ),
+      afterSpaceDeparture({ prisma, sandbox, jobs, events }, actor, departure),
   });
-  mountAuthCapabilities(app, { env, auth, email, billing, prisma });
+  mountAuthCapabilities(app, { env, auth, email, prisma });
   app.on(["GET", "POST"], "/api/auth/*", async (c) => {
     const path = new URL(c.req.url).pathname.replace("/api/auth", "");
     if (isBlockedAuthPath(path)) {
@@ -851,7 +681,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
       devices: userDevices,
       forwardSecret: userDeviceSecret,
       pairingSecret: createHmac("sha256", env.encryptionKey)
-        .update("rakazo:user-device-pair:v1")
+        .update("autobots:user-device-pair:v1")
         .digest("hex"),
       session: async (request) => {
         const found = await readSession(request);
@@ -871,9 +701,6 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     { ...spaceDeletionDeps, maxArtifactBytes: env.maxUploadSizeBytes, realtime },
     sessionActor,
   );
-  if (meetingProvider) mountMeetingWebhook(app, meetings);
-  meetingMedia?.mount(app);
-  if (meetingCalendar) mountMeetingCalendarHttp(app, meetingCalendar, sessionActor);
   mountWebhookHttpRoutes(app, { prisma, secrets, events, jobs });
   if (env.inboundEmail) {
     mountEmailInboundRoute(app, {
@@ -887,14 +714,6 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
           { spaceId, userId },
           input,
         ),
-    });
-  }
-  if (billing && billingProvider) {
-    mountBillingRoutes(app, {
-      billing,
-      provider: billingProvider,
-      webOrigin: env.webOrigin,
-      authenticate: sessionActor,
     });
   }
   const messagingRuntime =
@@ -926,7 +745,6 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
         ),
         messaging: Boolean(messaging),
         email: email?.describe().id ?? null,
-        billing: billingProvider?.describe().id ?? null,
         jobs: env.wakeupDriver,
         realtime: realtime.describe().id,
         secrets: secrets.describe(),
@@ -969,8 +787,6 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
         auth.disposeOidcDiscovery();
         await userDeviceHub?.close();
         await oauthLogins.abortAll();
-        await stopReferralEmails?.();
-        await stopHomeRetention?.();
         await stopOrganizationDeletions();
         await reconciler?.stop();
         await oauthTokenUpgrade;

@@ -1,9 +1,8 @@
-import { Trans, useLingui } from "@lingui/react/macro";
-import type { PageReview, PageSectionAnchor } from "@rakazo/contracts";
-import { pageReviewPath } from "@rakazo/contracts";
-import type { PageReviewSections } from "@rakazo/core";
-import { pageReviewContent } from "@rakazo/core";
-import { unavailablePageReviewText } from "@rakazo/i18n/page-review";
+import type { PageReview, PageSectionAnchor } from "@autobots/contracts";
+import { pageReviewPath } from "@autobots/contracts";
+import type { PageReviewSections } from "@autobots/core";
+import { pageReviewContent } from "@autobots/core";
+import { unavailablePageReviewText } from "@autobots/i18n/page-review";
 import {
   Button,
   Dialog,
@@ -14,7 +13,8 @@ import {
   PopoverTitle,
   PopoverTrigger,
   Spinner,
-} from "@rakazo/ui-web";
+} from "@autobots/ui-web";
+import { Trans, useLingui } from "@lingui/react/macro";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { MessageSquare } from "lucide-react";
 import { useEffect, useState } from "react";

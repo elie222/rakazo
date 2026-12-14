@@ -1,6 +1,6 @@
+import type { LabFeature } from "@autobots/contracts";
+import { parseLabs, withLab } from "@autobots/contracts";
 import { useLingui } from "@lingui/react/macro";
-import type { LabFeature } from "@rakazo/contracts";
-import { parseLabs, withLab } from "@rakazo/contracts";
 import { Alert, ScrollView } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import {

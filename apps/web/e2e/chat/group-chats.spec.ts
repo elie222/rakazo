@@ -15,7 +15,7 @@ async function createBot(page: Page, name: string) {
 
 test("create group from + and see two bots in one transcript", async ({ page }, testInfo) => {
   const stamp = Date.now();
-  await signup(page, `group-${stamp}@rakazo.test`, "password12", "Group E2E");
+  await signup(page, `group-${stamp}@autobots.test`, "password12", "Group E2E");
   await completeOnboarding(page);
   await page.goto("/app");
   await page.waitForURL(/\/app\/[^/]+$/);
@@ -93,14 +93,14 @@ test("create group from + and see two bots in one transcript", async ({ page }, 
     .locator("aside")
     .first()
     .getByRole("button", { name: /^Draft team/ })
-    .locator(".rakazo-group-avatar");
+    .locator(".autobots-group-avatar");
   await expect(groupAvatar).toBeVisible();
-  await expect(groupAvatar.locator(".rakazo-organic-avatar")).toHaveCount(2);
+  await expect(groupAvatar.locator(".autobots-organic-avatar")).toHaveCount(2);
   const workingAvatar = groupAvatar.locator('[data-working="true"]');
   await expect(workingAvatar).toHaveCount(1);
-  await expect(workingAvatar.locator(".rakazo-mascot-avatar-body-working")).toHaveCSS(
+  await expect(workingAvatar.locator(".autobots-mascot-avatar-body-working")).toHaveCSS(
     "animation-name",
-    /rakazo-mascot-/,
+    /autobots-mascot-/,
   );
   await captureScreenshot(page, testInfo, "group-avatar-active");
   await page.unroute("**/rpc/groups/list");
@@ -340,7 +340,12 @@ test("create group from + and see two bots in one transcript", async ({ page }, 
 test("subagents keep group approvals answerable across reload while conversation continues", async ({
   page,
 }, testInfo) => {
-  await signup(page, `group-subagent-${Date.now()}@rakazo.test`, "password12", "Group Delegation");
+  await signup(
+    page,
+    `group-subagent-${Date.now()}@autobots.test`,
+    "password12",
+    "Group Delegation",
+  );
   await completeOnboarding(page);
   const researcherId = await createBot(page, "Researcher");
   const writerId = await createBot(page, "Writer");
@@ -357,7 +362,7 @@ test("subagents keep group approvals answerable across reload while conversation
   await page.goto(`/app/g/${group.id}`);
   const composer = page.getByRole("combobox", { name: "Message Delegation team" });
   await composer.fill(
-    "@Researcher delegate to a helper: fetch https://group-approval.rakazo.test/notes",
+    "@Researcher delegate to a helper: fetch https://group-approval.autobots.test/notes",
   );
   await page.keyboard.press("Enter");
   const allow = page.getByRole("button", { name: "Allow once", exact: true });

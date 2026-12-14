@@ -1,6 +1,5 @@
+import { cn } from "@autobots/ui-web/lib/utils";
 import { Separator as SeparatorPrimitive } from "@base-ui/react/separator";
-
-import { cn } from "@rakazo/ui-web/lib/utils";
 
 function Separator({ className, orientation = "horizontal", ...props }: SeparatorPrimitive.Props) {
   return (

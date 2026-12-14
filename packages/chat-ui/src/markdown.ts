@@ -1,8 +1,8 @@
 /// <reference path="./linkify-it.d.ts" />
 
-import type { MessageBlock } from "@rakazo/contracts";
-import { httpUrl } from "@rakazo/contracts";
-import { urlSite } from "@rakazo/core/egress";
+import type { MessageBlock } from "@autobots/contracts";
+import { httpUrl } from "@autobots/contracts";
+import { urlSite } from "@autobots/core/egress";
 import LinkifyIt from "linkify-it";
 import type { ReactNode } from "react";
 import { createContext, useContext, useEffect, useMemo, useSyncExternalStore } from "react";
@@ -27,7 +27,7 @@ export function markdownPageId(href: string | undefined): string | undefined {
   return href ? PAGE_URL_PATTERN.exec(href)?.[1] : undefined;
 }
 
-const MENTION_URL_PREFIX = "rakazo-mention:";
+const MENTION_URL_PREFIX = "autobots-mention:";
 // Ends a mention the renderer put in front of text that doesn't name the bot. An encoded id
 // never holds a `#`, so the mark can't be part of one.
 const ADDED_MENTION_MARK = "#added";
@@ -108,7 +108,7 @@ function rewriteProse(
     return text;
   }
 }
-const MODEL_MENTION_LINK = /\[([^\]\n]*)\]\(\s*<?rakazo-mention:[^)\n]*\)/gi;
+const MODEL_MENTION_LINK = /\[([^\]\n]*)\]\(\s*<?autobots-mention:[^)\n]*\)/gi;
 const OPENS_WITH_BLOCK = /^\s*(#|>|\||```|~~~|[$]{2,}|\\\[|[-*+]\s|\d+[.)]\s)/;
 
 function linkFirstName(
@@ -200,11 +200,6 @@ type LinkifyRules = {
   add(schema: string, definition: null): unknown;
 };
 
-type LinkifyParser = {
-  set(options: { linkify: boolean }): unknown;
-  linkify: LinkifyRules;
-};
-
 type ExplicitLinkMatch = {
   index: number;
   lastIndex: number;
@@ -219,18 +214,6 @@ function applyExplicitLinkRules(linkify: LinkifyRules) {
   linkify.set({ fuzzyLink: false });
   linkify.add("ftp:", null);
   linkify.add("//", null);
-}
-
-/**
- * Turn bare http(s) URLs and email addresses into links, as the web renderer's GFM autolinks
- * do. Bare domains stay text: fuzzy matching would also link file names like setup.py or
- * notes.md. ftp: and protocol-relative URLs stay text because sanitizeMarkdownUrl would not
- * open them.
- */
-export function linkifyExplicitUrls<T extends LinkifyParser>(parser: T): T {
-  parser.set({ linkify: true });
-  applyExplicitLinkRules(parser.linkify);
-  return parser;
 }
 
 const plainTextLinkify: ExplicitLinkify = new LinkifyIt();
@@ -460,7 +443,7 @@ export function linkFaviconOrigin(href: string): string | undefined {
 }
 
 /**
- * Where link icons come from. Apps load them through the Rakazo API, which fetches and caches
+ * Where link icons come from. Apps load them through the Autobots API, which fetches and caches
  * them, so a device never contacts the linked site or an icon service. `globe` is the native
  * fallback glyph; web draws its own.
  */

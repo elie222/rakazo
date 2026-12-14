@@ -1,4 +1,4 @@
-import { MODEL_SIGN_IN_EXPIRED_ERROR } from "@rakazo/contracts";
+import { MODEL_SIGN_IN_EXPIRED_ERROR } from "@autobots/contracts";
 import { pollUntil } from "../primitives/retry.js";
 import { isRetryableError } from "../primitives/retry-policy.js";
 

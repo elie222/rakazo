@@ -1,7 +1,7 @@
+import { COMPUTER_BUSY_ERROR } from "@autobots/contracts";
+import { errorCode, isTimeoutError } from "@autobots/core";
+import { bestEffort } from "@autobots/logging/best-effort";
 import { useLingui } from "@lingui/react/macro";
-import { COMPUTER_BUSY_ERROR } from "@rakazo/contracts";
-import { errorCode, isTimeoutError } from "@rakazo/core";
-import { bestEffort } from "@rakazo/logging/best-effort";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { rpc } from "../api/api";
 import { computerBootErrorDetail, errorText } from "../api/user-error";

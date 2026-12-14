@@ -10,9 +10,9 @@ function run(scenario: string, args = ["migrate"]) {
   const dir = mkdtempSync(path.join(tmpdir(), "home-storage-test-"));
   try {
     const source = readFileSync(new URL("./home-storage.ts", import.meta.url), "utf8")
-      .replace('"@rakazo/adapters"', '"./stubs.mjs"')
-      .replace('"@rakazo/core/node/load-root-env"', '"./stubs.mjs"')
-      .replace('"@rakazo/db"', '"./stubs.mjs"');
+      .replace('"@autobots/adapters"', '"./stubs.mjs"')
+      .replace('"@autobots/core/node/load-root-env"', '"./stubs.mjs"')
+      .replace('"@autobots/db"', '"./stubs.mjs"');
     writeFileSync(path.join(dir, "cli.mts"), source);
     writeFileSync(
       path.join(dir, "stubs.mjs"),

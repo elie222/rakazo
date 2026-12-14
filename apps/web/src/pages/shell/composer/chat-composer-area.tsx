@@ -1,12 +1,12 @@
-import { Trans, useLingui } from "@lingui/react/macro";
 import type {
   AgentSkillCatalogEntry,
   Bot,
   Group,
   ThreadMessage,
   ThreadSnapshot,
-} from "@rakazo/contracts";
-import { messageAuthorName } from "@rakazo/core";
+} from "@autobots/contracts";
+import { messageAuthorName } from "@autobots/core";
+import { Trans, useLingui } from "@lingui/react/macro";
 import type { ComponentProps } from "react";
 import type { ArtifactTarget } from "../../../lib/pages/artifact-open";
 import type { Panel } from "../right-panel-state";
@@ -128,7 +128,6 @@ export function ChatComposerArea({
           } else openSettings("models");
         }}
         onOpenConnections={() => openSettings("models")}
-        onOpenBilling={() => openSettings("billing")}
         runError={composer.displayedRunError}
         runErrorId={composer.displayedRunErrorId}
         onRunErrorPresented={composer.handleRunErrorPresented}

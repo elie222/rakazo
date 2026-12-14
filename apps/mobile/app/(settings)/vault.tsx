@@ -1,6 +1,3 @@
-import { MenuView } from "@expo/ui/community/menu";
-import { ph } from "@lingui/core/macro";
-import { useLingui } from "@lingui/react/macro";
 import type {
   BotSecretMetadata,
   VaultCsv,
@@ -9,7 +6,7 @@ import type {
   VaultPolicy,
   VaultRevealed,
   VaultUse,
-} from "@rakazo/contracts";
+} from "@autobots/contracts";
 import {
   cardExpiry,
   isIdentityConfirmationRequired,
@@ -19,15 +16,18 @@ import {
   vaultImportCounts,
   vaultImportProblems,
   vaultKind,
-} from "@rakazo/contracts";
-import { vaultBotChoices, vaultBotsChoosable } from "@rakazo/core";
+} from "@autobots/contracts";
+import { vaultBotChoices, vaultBotsChoosable } from "@autobots/core";
 import {
   vaultBotsNote,
   vaultImportProblemLines,
   vaultImportText,
   vaultOwnSpaceNote,
   vaultSaveNotice,
-} from "@rakazo/i18n/vault";
+} from "@autobots/i18n/vault";
+import { MenuView } from "@expo/ui/community/menu";
+import { ph } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import * as Clipboard from "expo-clipboard";
 import type { NativeStackNavigationOptions } from "expo-router";

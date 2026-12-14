@@ -138,18 +138,6 @@
     "screens": ["messaging", "team-conversation"]
   },
   {
-    "id": "billing",
-    "title": "Billing",
-    "flow": "flows/billing.yaml",
-    "screens": ["billing", "wallet", "spending-limit"]
-  },
-  {
-    "id": "new-account",
-    "title": "New account",
-    "flow": "flows/new-account.yaml",
-    "screens": ["signup-survey", "paywall"]
-  },
-  {
     "id": "pages",
     "title": "Pages",
     "flow": "flows/pages.yaml",

@@ -1,5 +1,5 @@
+import type { VoiceCatalogEntry } from "@autobots/contracts";
 import { useLingui } from "@lingui/react/macro";
-import type { VoiceCatalogEntry } from "@rakazo/contracts";
 import { useFocusEffect, useRouter } from "expo-router";
 import { useCallback, useEffect, useRef } from "react";
 import {

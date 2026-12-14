@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import type { TaughtSkill } from "@rakazo/contracts";
+import type { TaughtSkill } from "@autobots/contracts";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";

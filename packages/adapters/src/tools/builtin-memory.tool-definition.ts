@@ -1,10 +1,10 @@
-import type { ConnectorTool } from "@rakazo/adapter-kit";
+import type { ConnectorTool } from "@autobots/adapter-kit";
 import {
   HISTORY_QUERIES_MAX_BYTES,
   HISTORY_SEARCH_COMPACT_PAGE_SIZE,
   HISTORY_SEARCH_KINDS,
   HISTORY_SEARCH_MAX_RESULTS,
-} from "@rakazo/contracts";
+} from "@autobots/contracts";
 
 /** my_chats is offered only to runs historyMyChatsAllowed lets use it. */
 function searchHistoryTool(myChats: boolean): ConnectorTool {

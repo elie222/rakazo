@@ -1,10 +1,10 @@
+import type { Bot } from "@autobots/contracts";
+import { hasLab } from "@autobots/contracts";
+import { chatWoke } from "@autobots/core";
+import { bestEffort } from "@autobots/logging/best-effort";
+import { Button } from "@autobots/ui-web";
+import { useIsMobile } from "@autobots/ui-web/hooks/use-mobile";
 import { Trans } from "@lingui/react/macro";
-import type { Bot } from "@rakazo/contracts";
-import { hasLab } from "@rakazo/contracts";
-import { chatWoke } from "@rakazo/core";
-import { bestEffort } from "@rakazo/logging/best-effort";
-import { Button } from "@rakazo/ui-web";
-import { useIsMobile } from "@rakazo/ui-web/hooks/use-mobile";
 import { useQuery } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
 import type { Ref } from "react";
@@ -179,7 +179,7 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
     messagingProviders,
     voiceStatus,
   } = useShellStatus(queries, Boolean(session.data?.user));
-  const { call, callBot, openCall } = useBotCall({
+  const { call, openCall } = useBotCall({
     phoneCallsEnabled: Boolean(bootstrapMe?.phoneCallsEnabled),
     voiceStatus,
     openVoiceSettings: () => openSettings("voice"),
@@ -475,7 +475,6 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
     sandboxProvider: bootstrapMe?.sandboxProvider,
     refreshThread,
     refreshGroupThread: (id) => refreshGroupThreadRef.current(id),
-    onUpgrade: () => openSettings("billing"),
     onSendError: (message) => composer.setSendError(message),
   });
   const { computerBot, openComputer } = computerControls;
@@ -754,7 +753,6 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
             activeGroup={activeGroup}
             activeSnapshot={activeSnapshot}
             phoneCallsEnabled={Boolean(bootstrapMe?.phoneCallsEnabled)}
-            meetingsEnabled={Boolean(bootstrapMe?.meetingsEnabled)}
             voiceReady={Boolean(voiceStatus?.ready)}
             inCall={Boolean(active) && call?.botId === active?.id}
             panelOpen={chatPanelOpen}

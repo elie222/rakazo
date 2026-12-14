@@ -3,8 +3,6 @@
 Back up the database and application data, keep encrypted copies off the server, and recover to
 a snapshot or a moment in time.
 
-English | [简体中文](./zh-CN/self-host-backups.md)
-
 ## Source checkout backups
 
 ```bash
@@ -13,7 +11,7 @@ English | [简体中文](./zh-CN/self-host-backups.md)
 
 This dumps Postgres (`pg_dump`) and archives `data/` into `backups/<stamp>/`. Backup
 directories have mode `0700`, and both artifacts have mode `0600`, including on reused paths.
-A missing `data/` fails the backup; `RAKAZO_BACKUP_SKIP_HOMES=1` backs up only the database and
+A missing `data/` fails the backup; `AUTOBOTS_BACKUP_SKIP_HOMES=1` backs up only the database and
 writes an empty archive that restore treats as omitted homes. A failed dump or archive leaves a
 previous backup under the same stamp intact. Use a fresh stamp if the destination contains other
 files. The script reserves `backups/.pending/` for work in progress. If a run is killed during
@@ -24,7 +22,7 @@ original stamp is missing before clearing that stamp's staging directory.
 
 For backups created by `scripts/backup.sh`, use an empty database in the development
 Compose stack. Both scripts use the Postgres container’s `POSTGRES_USER` and `POSTGRES_DB` settings
-(defaulting to `rakazo` in Compose). The script validates and extracts the homes archive in a clean sibling directory
+(defaulting to `autobots` in Compose). The script validates and extracts the homes archive in a clean sibling directory
 before touching the database, then stops the API, worker, and supervisor. It rejects a `data/`
 path that is a symlink or a non-directory. Stop bot computers and any other processes that
 write to this database or tree before running the script.
@@ -49,7 +47,7 @@ A failure after the SQL commit cannot roll back the database automatically. Leav
 application stopped, preserve both trees, and recover a matching database before moving the
 rollback tree back to `data/`. Keep a separate database backup from before recovery if you
 need that rollback. This script does not consume the production snapshot's custom-format
-`rakazo.dump` or `appdata.tgz`.
+`autobots.dump` or `appdata.tgz`.
 
 ```bash
 ./scripts/restore.sh backups/<stamp>
@@ -58,10 +56,10 @@ need that rollback. This script does not consume the production snapshot's custo
 ## Production backups
 
 For the single-VM production layout, install `infra/compose/backup-prod.sh` as
-`/usr/local/sbin/rakazo-backup` and enable the supplied `rakazo-backup.timer`. It creates a verified
-Postgres custom-format dump plus an application-data archive under `/var/backups/rakazo`, with mode
-`0600`. It keeps up to `RAKAZO_BACKUP_KEEP` verified snapshots (default `3`), bounded by
-`RAKAZO_BACKUP_MAX_GB` (default `50` GiB), and reserves `RAKAZO_BACKUP_MIN_FREE_GB` (default `5`
+`/usr/local/sbin/autobots-backup` and enable the supplied `autobots-backup.timer`. It creates a verified
+Postgres custom-format dump plus an application-data archive under `/var/backups/autobots`, with mode
+`0600`. It keeps up to `AUTOBOTS_BACKUP_KEEP` verified snapshots (default `3`), bounded by
+`AUTOBOTS_BACKUP_MAX_GB` (default `50` GiB), and reserves `AUTOBOTS_BACKUP_MIN_FREE_GB` (default `5`
 GiB) of free disk space. Before starting, it removes abandoned partial snapshots and excess history,
 then checks capacity by scaling only the previous appdata archive by appdata source growth,
 plus the previous database dump size. Snapshots without source-size
@@ -70,8 +68,8 @@ verified snapshot when capacity is insufficient, caps output file sizes, and rem
 partial snapshot. Local snapshots alone do not survive losing the host; encrypt them and copy them
 off-site as described below.
 
-The scheduled backup uses `/srv/rakazo` by default. For another deployment directory, set
-`RAKAZO_DEPLOY_DIR=/absolute/path/to/checkout` in a root-owned `/etc/rakazo/backup.env`
+The scheduled backup uses `/srv/autobots` by default. For another deployment directory, set
+`AUTOBOTS_DEPLOY_DIR=/absolute/path/to/checkout` in a root-owned `/etc/autobots/backup.env`
 (mode `0600`). The service reads this optional file on each run; the script uses the selected
 checkout's `.env` and production Compose file. If the stack was started with a custom `-p`,
 set the same `COMPOSE_PROJECT_NAME` in that file. Set the retention and space settings there too.
@@ -81,52 +79,52 @@ When updating an existing installation, reinstall the script and units, then run
 ### Published-images installs
 
 The same script backs up an install made with `install-images.sh`, which has no checkout. Set
-`RAKAZO_DEPLOY_DIR` to the directory holding `docker-compose.images.yml` and `.env`; with no
+`AUTOBOTS_DEPLOY_DIR` to the directory holding `docker-compose.images.yml` and `.env`; with no
 production Compose file there, the script uses `docker-compose.images.yml` and, when present,
-`docker-compose.override.yml`. For any other set of files, list them in `RAKAZO_COMPOSE_FILE`, in
+`docker-compose.override.yml`. For any other set of files, list them in `AUTOBOTS_COMPOSE_FILE`, in
 order, as paths inside the deployment directory, separated the way the
 [updater](./self-host-upgrading.md#deployments-that-layer-a-compose-overlay) takes them. A list
 already set in the deployment's `.env` for the updater is used as it is; a value in
-`/etc/rakazo/backup.env` takes its place.
+`/etc/autobots/backup.env` takes its place.
 
 Fetch the script and units for the release you run, then enable the timer:
 
 ```bash
-base=https://raw.githubusercontent.com/elie222/rakazo/vX.Y.Z/infra
-sudo curl -fsSL "$base/compose/backup-prod.sh" -o /usr/local/sbin/rakazo-backup
-sudo chmod 755 /usr/local/sbin/rakazo-backup
-for unit in rakazo-backup.service rakazo-backup.timer; do
+base=https://raw.githubusercontent.com/sahilsaini432/autobots/vX.Y.Z/infra
+sudo curl -fsSL "$base/compose/backup-prod.sh" -o /usr/local/sbin/autobots-backup
+sudo chmod 755 /usr/local/sbin/autobots-backup
+for unit in autobots-backup.service autobots-backup.timer; do
   sudo curl -fsSL "$base/systemd/$unit" -o "/etc/systemd/system/$unit"
 done
-sudo install -d -m 700 /etc/rakazo
-printf '\nRAKAZO_DEPLOY_DIR=%s\n' "$PWD" | sudo tee -a /etc/rakazo/backup.env >/dev/null
-sudo chmod 600 /etc/rakazo/backup.env
+sudo install -d -m 700 /etc/autobots
+printf '\nAUTOBOTS_DEPLOY_DIR=%s\n' "$PWD" | sudo tee -a /etc/autobots/backup.env >/dev/null
+sudo chmod 600 /etc/autobots/backup.env
 sudo systemctl daemon-reload
-sudo systemctl enable --now rakazo-backup.timer
-sudo systemctl start rakazo-backup.service
+sudo systemctl enable --now autobots-backup.timer
+sudo systemctl start autobots-backup.service
 ```
 
 Run it from the deployment directory. The deployment directory is added to
-`/etc/rakazo/backup.env` on a line of its own, without replacing settings already there. The
+`/etc/autobots/backup.env` on a line of its own, without replacing settings already there. The
 last command takes the first backup now, so a misconfiguration shows at once in
-`journalctl -u rakazo-backup.service`. [Restoring](#restoring-an-encrypted-backup) says what to
+`journalctl -u autobots-backup.service`. [Restoring](#restoring-an-encrypted-backup) says what to
 change for this install. That first backup is plaintext until you set recipients as described under
 [encrypted and off-site backups](#encrypted-and-off-site-backups); the drill reads encrypted
 snapshots only. Its script is not part of this install. Where you keep the identity file, fetch
 it and run it on an encrypted snapshot you copied there:
 
 ```bash
-curl -fsSLO https://raw.githubusercontent.com/elie222/rakazo/vX.Y.Z/infra/compose/backup-drill.sh
-bash backup-drill.sh ./<stamp> rakazo-backup.key
+curl -fsSLO https://raw.githubusercontent.com/sahilsaini432/autobots/vX.Y.Z/infra/compose/backup-drill.sh
+bash backup-drill.sh ./<stamp> autobots-backup.key
 ```
 
 This stack runs Postgres 16, so the drill needs `pg_restore` 16 or newer. A file list in `.env`
 that uses a `$` reference is refused, since the script does not expand it: set the plain list
-in `/etc/rakazo/backup.env`.
+in `/etc/autobots/backup.env`.
 
 For a dedicated backup disk, mount it persistently and bind its `backups` directory onto
 `/var/backups` in `/etc/fstab`. Add `x-systemd.requires-mounts-for=/mnt/your-backup-volume` to the bind
-mount options. Set `RAKAZO_BACKUP_REQUIRE_VOLUME=1` and add a service drop-in containing
+mount options. Set `AUTOBOTS_BACKUP_REQUIRE_VOLUME=1` and add a service drop-in containing
 `RequiresMountsFor=/var/backups` and `AssertPathIsMountPoint=/var/backups` under `[Unit]`. The script
 then refuses to fall back to root storage if the mount is missing or points at the root filesystem.
 
@@ -138,7 +136,7 @@ and keep the identity file (the private key) offline, ideally with a second reci
 another operator:
 
 ```bash
-age-keygen -pq -o rakazo-backup.key   # prints "Public key: age1pq1..."
+age-keygen -pq -o autobots-backup.key   # prints "Public key: age1pq1..."
 ```
 
 `-pq` makes a hybrid post-quantum key, so backups copied today stay private if quantum computers
@@ -147,14 +145,14 @@ a `-pq` key. This needs age 1.3 or newer wherever you generate keys, back up or 
 distribution packages are older, so `harden-host.sh` installs a current release on the server. When
 replacing a classic key, keep its identity until every snapshot encrypted to it has expired. Then
 set the public keys in
-`/etc/rakazo/backup.env`, separated by spaces, or point at a recipients file with one key per line:
+`/etc/autobots/backup.env`, separated by spaces, or point at a recipients file with one key per line:
 
 ```env
-RAKAZO_BACKUP_AGE_RECIPIENTS=age1pq1exampleprimaryrecipient age1pq1examplerecoveryrecipient
-# or: RAKAZO_BACKUP_AGE_RECIPIENTS_FILE=/etc/rakazo/backup-recipients.txt
+AUTOBOTS_BACKUP_AGE_RECIPIENTS=age1pq1exampleprimaryrecipient age1pq1examplerecoveryrecipient
+# or: AUTOBOTS_BACKUP_AGE_RECIPIENTS_FILE=/etc/autobots/backup-recipients.txt
 ```
 
-With recipients set, each snapshot holds `rakazo.dump.age`, `appdata.tgz.age`, `SOURCE_SIZE_KB`,
+With recipients set, each snapshot holds `autobots.dump.age`, `appdata.tgz.age`, `SOURCE_SIZE_KB`,
 and `SHA256SUMS`. `pg_dump` and `tar` stream straight into age, so plaintext never touches disk.
 Verification needs no private key: `pg_restore --list` and `tar -t` read the same plaintext stream
 while it is encrypted, each file must carry an age header, and the checksums cover the encrypted
@@ -162,16 +160,16 @@ files.
 
 Without recipients the backup stays plaintext as before, logs a warning, and the host check alerts
 that the latest backup is not encrypted. After the first encrypted backup, a run without recipients
-fails instead of quietly writing plaintext. Set `RAKAZO_BACKUP_ALLOW_PLAINTEXT=1` only to accept
+fails instead of quietly writing plaintext. Set `AUTOBOTS_BACKUP_ALLOW_PLAINTEXT=1` only to accept
 plaintext on purpose; it also silences the host-check alert.
 
-For an off-site copy, install `rclone` and set `RAKAZO_BACKUP_OFFSITE_REMOTE` to any
+For an off-site copy, install `rclone` and set `AUTOBOTS_BACKUP_OFFSITE_REMOTE` to any
 [rclone remote](https://rclone.org/overview/) and path, such as an S3-compatible bucket or an SFTP
 server. Configure the remote with rclone's own settings in the same file, for example:
 
 ```env
-RAKAZO_BACKUP_OFFSITE_REMOTE=offsite:rakazo-backups
-RAKAZO_BACKUP_OFFSITE_KEEP=14
+AUTOBOTS_BACKUP_OFFSITE_REMOTE=offsite:autobots-backups
+AUTOBOTS_BACKUP_OFFSITE_KEEP=14
 RCLONE_CONFIG_OFFSITE_TYPE=s3
 RCLONE_CONFIG_OFFSITE_PROVIDER=Other
 RCLONE_CONFIG_OFFSITE_ENDPOINT=https://s3.example.com
@@ -181,21 +179,21 @@ RCLONE_CONFIG_OFFSITE_SECRET_ACCESS_KEY=replace-me
 
 After each verified local snapshot, the encrypted files are uploaded to `<remote>/<stamp>/`,
 checked with `rclone check`, and only then given `SHA256SUMS`, which marks the copy complete. Off-site copies require encryption. The remote
-keeps the newest `RAKAZO_BACKUP_OFFSITE_KEEP` complete snapshots (default `14`), independent of
-`RAKAZO_BACKUP_KEEP`; only stamp-named directories are removed. Set it to `0` to leave deletion to
+keeps the newest `AUTOBOTS_BACKUP_OFFSITE_KEEP` complete snapshots (default `14`), independent of
+`AUTOBOTS_BACKUP_KEEP`; only stamp-named directories are removed. Set it to `0` to leave deletion to
 the bucket's lifecycle rules, so the credentials need list, read and write but no delete permission. A failed upload keeps the
 local snapshot but fails the service, so the backup alert fires.
 
 ## Restoring an encrypted backup
 
 Run these where the identity file lives, never leaving it on the server. Fetch a snapshot with
-`rclone copy offsite:rakazo-backups/<stamp> ./<stamp>` or `scp`, then run the drill, which checks the
+`rclone copy offsite:autobots-backups/<stamp> ./<stamp>` or `scp`, then run the drill, which checks the
 checksums and decrypts each file into `pg_restore --list` and `tar -t` without writing plaintext
 (it needs `age`, `pg_restore` of the server's major version or newer, which is 18 for the
 production Compose file, and `tar`):
 
 ```bash
-bash infra/compose/backup-drill.sh ./<stamp> rakazo-backup.key
+bash infra/compose/backup-drill.sh ./<stamp> autobots-backup.key
 ```
 
 **Never extract appdata over the active volume.** Files created after the snapshot would survive
@@ -209,41 +207,41 @@ snapshot and volume names first. `VOLUME` must name the volume the API currently
 `/data`, which can differ when the stack uses another project name.
 
 For a [published-images install](#published-images-installs), run the same steps from its
-deployment directory in place of `/srv/rakazo`, with
+deployment directory in place of `/srv/autobots`, with
 `COMPOSE="sudo docker compose --env-file .env -f docker-compose.images.yml"` (add `-f` for each
-overlay you layer) and `VOLUME=rakazo_appdata`. That stack's `supervisor` also writes to the
+overlay you layer) and `VOLUME=autobots_appdata`. That stack's `supervisor` also writes to the
 volume, so stop and start `api worker web supervisor` wherever the steps name `api worker web`.
 
 ```bash
 set -euo pipefail
 umask 077
 COMPOSE="sudo docker compose --env-file .env -f infra/compose/docker-compose.prod.yml"
-VOLUME=rakazo-prod_appdata
+VOLUME=autobots-prod_appdata
 
-ssh deploy@app.example.com "cd /srv/rakazo && $COMPOSE stop api worker web"
+ssh deploy@app.example.com "cd /srv/autobots && $COMPOSE stop api worker web"
 ROLLBACK_DUMP="$(mktemp "$PWD/before-restore.dump.XXXXXX")"
 if ! ssh deploy@app.example.com \
-  "cd /srv/rakazo && $COMPOSE exec -T postgres sh -c 'pg_dump -Fc -U \"\$POSTGRES_USER\" \"\$POSTGRES_DB\"'" \
+  "cd /srv/autobots && $COMPOSE exec -T postgres sh -c 'pg_dump -Fc -U \"\$POSTGRES_USER\" \"\$POSTGRES_DB\"'" \
   > "$ROLLBACK_DUMP"; then
   printf 'Pre-restore dump failed. Do not use the partial file at %s. Keep the application stopped.\n' "$ROLLBACK_DUMP" >&2
   exit 1
 fi
 
 APPDATA="$(ssh deploy@app.example.com "sudo docker volume inspect -f '{{.Mountpoint}}' '$VOLUME'")"
-RESTORE="$(ssh deploy@app.example.com "sudo mktemp -d '${APPDATA%/*}/rakazo-restore.XXXXXX'")"
+RESTORE="$(ssh deploy@app.example.com "sudo mktemp -d '${APPDATA%/*}/autobots-restore.XXXXXX'")"
 ssh deploy@app.example.com "sudo mkdir '$RESTORE/staged'"
 printf 'Record this rollback pair:\nDatabase dump: %s\nData tree on deploy@app.example.com: %s/previous\n' \
   "$ROLLBACK_DUMP" "$RESTORE"
-age -d -i rakazo-backup.key <stamp>/appdata.tgz.age | ssh deploy@app.example.com \
+age -d -i autobots-backup.key <stamp>/appdata.tgz.age | ssh deploy@app.example.com \
   "sudo tar -xzf - --numeric-owner -C '$RESTORE/staged'"
 
-age -d -i rakazo-backup.key <stamp>/rakazo.dump.age | ssh deploy@app.example.com \
-  "cd /srv/rakazo && $COMPOSE exec -T postgres sh -c 'pg_restore --clean --if-exists --no-owner --exit-on-error --single-transaction -U \"\$POSTGRES_USER\" -d \"\$POSTGRES_DB\"'"
+age -d -i autobots-backup.key <stamp>/autobots.dump.age | ssh deploy@app.example.com \
+  "cd /srv/autobots && $COMPOSE exec -T postgres sh -c 'pg_restore --clean --if-exists --no-owner --exit-on-error --single-transaction -U \"\$POSTGRES_USER\" -d \"\$POSTGRES_DB\"'"
 
 ssh deploy@app.example.com \
   "sudo mv -- '$APPDATA' '$RESTORE/previous' && sudo mv -- '$RESTORE/staged' '$APPDATA'"
 ssh deploy@app.example.com \
-  "cd /srv/rakazo && $COMPOSE up -d --force-recreate --wait --pull never api worker web"
+  "cd /srv/autobots && $COMPOSE up -d --force-recreate --wait --pull never api worker web"
 ```
 
 The archive must extract successfully before the SQL import starts. The clean staging directory
@@ -268,17 +266,17 @@ recorded `$RESTORE/previous` tree back to `$APPDATA` and recreate the applicatio
 If the first directory move failed, the old tree is still at `$APPDATA`. Inspect both paths
 before moving anything. Switching the tree alone does not roll back the database.
 
-Plaintext snapshots use `cat` in place of `age -d` and the filenames `rakazo.dump` and
+Plaintext snapshots use `cat` in place of `age -d` and the filenames `autobots.dump` and
 `appdata.tgz`. Use the same clean-directory procedure.
 
-To restore into a new stack, create the `rakazo_app` role before the procedure above. The dump
+To restore into a new stack, create the `autobots_app` role before the procedure above. The dump
 grants to it, and on a new stack only the migration step would create it, so `pg_restore`
 stops without it. Do not run the migrations first: tables newer than the snapshot would block
 the restore. The procedure's final start applies them.
 
 ```bash
-ssh deploy@app.example.com "cd /srv/rakazo && $COMPOSE up -d --wait postgres"
-ssh deploy@app.example.com "cd /srv/rakazo && $COMPOSE exec -T postgres sh -c 'psql -U \"\$POSTGRES_USER\" -d \"\$POSTGRES_DB\" -c \"CREATE ROLE rakazo_app NOLOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE\"'"
+ssh deploy@app.example.com "cd /srv/autobots && $COMPOSE up -d --wait postgres"
+ssh deploy@app.example.com "cd /srv/autobots && $COMPOSE exec -T postgres sh -c 'psql -U \"\$POSTGRES_USER\" -d \"\$POSTGRES_DB\" -c \"CREATE ROLE autobots_app NOLOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE\"'"
 ```
 
 ## Point-in-time recovery
@@ -310,7 +308,7 @@ deleted, so no delete permission is needed and the bucket's lifecycle rules hand
 ```env
 COMPOSE_PROFILES=pitr
 PITR_DATABASE_PASSWORD=replace-with-openssl-rand-hex-24
-PITR_BUCKET=example-rakazo-pitr
+PITR_BUCKET=example-autobots-pitr
 PITR_ENDPOINT=https://s3.example.com
 PITR_REGION=example-region
 PITR_ACCESS_KEY_ID=replace-me
@@ -327,7 +325,7 @@ unset for AWS S3. Then turn it on from the checkout:
 sudo infra/compose/pitr.sh enable
 ```
 
-This creates the `rakazo_pitr` replication login, allows it in `pg_hba.conf`, sets
+This creates the `autobots_pitr` replication login, allows it in `pg_hba.conf`, sets
 `archive_timeout` and `max_slot_wal_keep_size`, and reloads Postgres without restarting it. The
 sidecar then takes its first base backup. Run `enable` again after changing `PITR_DATABASE_PASSWORD`
 or `PITR_MAX_WAL_GB`, or after moving Postgres to a new cluster. Uploads are grouped by the
@@ -335,10 +333,10 @@ cluster's system identifier, so a new cluster never overwrites an old one's WAL.
 
 The sidecar's health check fails when an upload has waited over ten minutes, streaming is paused,
 nothing is streaming from the slot, or the last base backup is over 30 hours old. With
-`RAKAZO_MONITOR_COMPOSE_PROJECT` set, the host check alerts on it. For details:
+`AUTOBOTS_MONITOR_COMPOSE_PROJECT` set, the host check alerts on it. For details:
 
 ```bash
-sudo docker compose --env-file .env -f infra/compose/docker-compose.prod.yml exec pitr rakazo-pitr health
+sudo docker compose --env-file .env -f infra/compose/docker-compose.prod.yml exec pitr autobots-pitr health
 ```
 
 Restores run on any machine with Docker and this checkout. The identity comes on stdin and stays in
@@ -346,7 +344,7 @@ memory inside the restore container. Prove the latest point restores, into a scr
 removed afterwards. Run it after enabling, after changing the PITR scripts, and periodically:
 
 ```bash
-sudo infra/compose/pitr.sh drill < rakazo-backup.key
+sudo infra/compose/pitr.sh drill < autobots-backup.key
 ```
 
 Away from the server, set `PITR_ENV_FILE` to a file holding only the `PITR_` storage settings. To
@@ -356,11 +354,11 @@ unless it names a zone:
 
 ```bash
 COMPOSE="sudo docker compose --env-file .env -f infra/compose/docker-compose.prod.yml"
-ssh deploy@app.example.com "cd /srv/rakazo && $COMPOSE stop api worker web pitr postgres"
+ssh deploy@app.example.com "cd /srv/autobots && $COMPOSE stop api worker web pitr postgres"
 ssh deploy@app.example.com \
-  "cd /srv/rakazo && sudo infra/compose/pitr.sh restore '2026-01-31 09:41:00+00' rakazo-prod_postgres" \
-  < rakazo-backup.key
-ssh deploy@app.example.com "cd /srv/rakazo && $COMPOSE up -d --wait"
+  "cd /srv/autobots && sudo infra/compose/pitr.sh restore '2026-01-31 09:41:00+00' autobots-prod_postgres" \
+  < autobots-backup.key
+ssh deploy@app.example.com "cd /srv/autobots && $COMPOSE up -d --wait"
 ```
 
 The restore uses the newest base backup that finished before the target, replays WAL up to it, and
@@ -369,7 +367,7 @@ CI deploys during recovery. Once the restored database checks out, remove the ol
 
 ```bash
 ssh deploy@app.example.com \
-  "cd /srv/rakazo && $COMPOSE run --rm --no-deps --entrypoint sh postgres -c 'rm -rf \"\$PGDATA\".before-restore-*'"
+  "cd /srv/autobots && $COMPOSE run --rm --no-deps --entrypoint sh postgres -c 'rm -rf \"\$PGDATA\".before-restore-*'"
 ```
 
 To turn it off, remove `pitr` from `COMPOSE_PROFILES`, then run `sudo infra/compose/pitr.sh disable`.
@@ -378,7 +376,7 @@ settings. Uploaded backups stay in the bucket.
 
 ## Moving an account between installs
 
-To move from Rakazo Cloud to your own install (or back), use **Settings → Export data** on the
+To move from Autobots Cloud to your own install (or back), use **Settings → Export data** on the
 old install and **Import data** on the new one. The export is a zip of every space you belong
 to: bots, chats, files, memory, routines, skills, bot workspace files and, in spaces you own,
 the board. Content is decrypted inside the zip, so keep it private. Importing creates new

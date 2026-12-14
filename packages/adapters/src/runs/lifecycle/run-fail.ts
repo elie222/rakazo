@@ -1,11 +1,10 @@
 import {
   ModelAccountError,
   ModelOutputError,
-  SandboxAllowanceUsedError,
   SandboxProviderAccountError,
   SandboxRateLimitError,
   TransientModelError,
-} from "@rakazo/adapter-kit";
+} from "@autobots/adapter-kit";
 import {
   BACKGROUND_HELPER_TRIGGER,
   containsSecret,
@@ -14,10 +13,10 @@ import {
   normalizeRunError,
   redactSecrets,
   userRunError,
-} from "@rakazo/core";
-import { isDatabaseUnavailable, retryWhileDatabaseUnavailable } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
-import { sanitizedError } from "@rakazo/logging/monitoring";
+} from "@autobots/core";
+import { isDatabaseUnavailable, retryWhileDatabaseUnavailable } from "@autobots/db";
+import { getLogger } from "@autobots/logging";
+import { sanitizedError } from "@autobots/logging/monitoring";
 import { returnBotMessageOutcome } from "../../messaging/bot-messages.js";
 import {
   backOffRoutineAfterAccountError,
@@ -119,9 +118,7 @@ export async function failRun(
       ...(computerError instanceof AggregateError ? computerError.errors : []),
     ].find(
       (cause) =>
-        cause instanceof SandboxRateLimitError ||
-        cause instanceof SandboxAllowanceUsedError ||
-        cause instanceof SandboxProviderAccountError,
+        cause instanceof SandboxRateLimitError || cause instanceof SandboxProviderAccountError,
     );
     if (!refusal && !computerNeedsRecovery(computerError))
       throw new RunComputerFailedError(computerError);
@@ -183,12 +180,11 @@ export async function failRun(
     error instanceof TransientModelError ||
     error instanceof ModelAccountError ||
     error instanceof ModelOutputError ||
-    error instanceof SandboxRateLimitError ||
-    error instanceof SandboxAllowanceUsedError
+    error instanceof SandboxRateLimitError
   ) {
     // Provider outages that outlasted retries, provider accounts, plans and model
-    // choices the user fixes, unusable model output, the computer provider's own rate limit,
-    // a spent computer allowance and a computer awaiting Recover are not server faults; the
+    // choices the user fixes, unusable model output, the computer provider's own rate limit
+    // and a computer awaiting Recover are not server faults; the
     // run error tells the user.
     getLogger().warn("run.failed", {
       "run.outcome": "failed",
@@ -235,9 +231,7 @@ export async function failRun(
   if (
     run.trigger === "routine" &&
     run.routineId &&
-    (refusal ||
-      error instanceof SandboxAllowanceUsedError ||
-      error instanceof SandboxProviderAccountError)
+    (refusal || error instanceof SandboxProviderAccountError)
   ) {
     await backOffRoutineAfterAccountError(
       deps,
@@ -257,11 +251,10 @@ export async function failRun(
     run.trigger === "routine" &&
     run.routineId &&
     !retrying &&
-    ((model.ownCredential &&
-      (error instanceof TransientModelError ||
-        error instanceof ModelAccountError ||
-        error instanceof ModelOutputError)) ||
-      error instanceof SandboxAllowanceUsedError)
+    model.ownCredential &&
+    (error instanceof TransientModelError ||
+      error instanceof ModelAccountError ||
+      error instanceof ModelOutputError)
   ) {
     await pauseRoutineAfterRepeatedFailures(deps, {
       routineId: run.routineId,

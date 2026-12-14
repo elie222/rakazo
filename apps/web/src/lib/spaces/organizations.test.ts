@@ -127,21 +127,19 @@ describe("leaving an organization", () => {
     expect(queryClient.getQueryData(spaceQueries("user-1", "home").me.queryKey())).toEqual({
       spaceId: "home",
     });
-    expect(items.has("rakazo:org-spaces")).toBe(false);
+    expect(items.has("autobots:org-spaces")).toBe(false);
   });
 });
 
 describe("an organization signal", () => {
-  it("refreshes organization lists and billing status", async () => {
+  it("refreshes organization lists", async () => {
     const list = organizationsQuery("user-1").queryKey;
     const members = organizationMembersQuery("user-1", "org-work").queryKey;
     const other = spaceQueries("user-1", "home").key();
-    const billing = spaceQueries("user-1", "home").billing.status.queryKey();
-    for (const key of [list, members, billing, other]) queryClient.setQueryData(key, {});
+    for (const key of [list, members, other]) queryClient.setQueryData(key, {});
     await organizationsChanged();
     expect(queryClient.getQueryState(list)?.isInvalidated).toBe(true);
     expect(queryClient.getQueryState(members)?.isInvalidated).toBe(true);
-    expect(queryClient.getQueryState(billing)?.isInvalidated).toBe(true);
     expect(queryClient.getQueryState(other)?.isInvalidated).toBe(false);
   });
 });

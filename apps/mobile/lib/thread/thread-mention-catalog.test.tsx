@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
-import type { Deferred } from "@rakazo/core/test-async";
-import { deferred } from "@rakazo/core/test-async";
+import type { Deferred } from "@autobots/core/test-async";
+import { deferred } from "@autobots/core/test-async";
 import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
@@ -87,7 +87,7 @@ beforeEach(() => {
   state.capture.mockReset().mockImplementation(async () => ({
     apiBase: state.apiBase,
     sessionGeneration: state.generation,
-    headers: { authorization: "Bearer account-a", "x-rakazo-space-id": state.spaceId },
+    headers: { authorization: "Bearer account-a", "x-autobots-space-id": state.spaceId },
   }));
   state.rpc.mockReset().mockResolvedValue([]);
   container = document.createElement("div");
@@ -327,7 +327,7 @@ describe("screen-owned mention catalog", () => {
         return {
           apiBase: state.apiBase,
           sessionGeneration: state.generation,
-          headers: { "x-rakazo-space-id": state.spaceId },
+          headers: { "x-autobots-space-id": state.spaceId },
         };
       });
       state.rpc.mockImplementation(async (proc: string, body: { botId?: string }) => {
@@ -350,7 +350,7 @@ describe("screen-owned mention catalog", () => {
         capture.resolve({
           apiBase: state.apiBase,
           sessionGeneration: state.generation,
-          headers: { "x-rakazo-space-id": state.spaceId },
+          headers: { "x-autobots-space-id": state.spaceId },
         }),
       );
       expect(visible().routines).toHaveLength(2);
@@ -450,7 +450,7 @@ describe("screen-owned mention catalog", () => {
       capture.resolve({
         apiBase: state.apiBase,
         sessionGeneration: 1,
-        headers: { "x-rakazo-space-id": "space-a" },
+        headers: { "x-autobots-space-id": "space-a" },
       }),
     );
     expect(state.rpc).not.toHaveBeenCalled();
@@ -464,7 +464,7 @@ describe("screen-owned mention catalog", () => {
         apiBase: identity === "server" ? "https://other.test" : state.apiBase,
         sessionGeneration: identity === "session" ? 2 : state.generation,
         headers: {
-          "x-rakazo-space-id": identity === "space" ? "space-b" : state.spaceId,
+          "x-autobots-space-id": identity === "space" ? "space-b" : state.spaceId,
         },
       });
       await render("thread-a", roster);
@@ -513,7 +513,7 @@ describe("screen-owned mention catalog", () => {
         capture.resolve({
           apiBase: state.apiBase,
           sessionGeneration: state.generation,
-          headers: { "x-rakazo-space-id": "space-b" },
+          headers: { "x-autobots-space-id": "space-b" },
         }),
       );
       expect(visible()).toEqual(fresh);
@@ -533,7 +533,7 @@ describe("screen-owned mention catalog", () => {
       capture.resolve({
         apiBase: state.apiBase,
         sessionGeneration: 1,
-        headers: { "x-rakazo-space-id": "space-a" },
+        headers: { "x-autobots-space-id": "space-a" },
       }),
     );
     expect(state.rpc).not.toHaveBeenCalled();

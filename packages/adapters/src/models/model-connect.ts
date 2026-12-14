@@ -1,17 +1,17 @@
-import { getSupportedThinkingLevels } from "@earendil-works/pi-ai";
 import type {
   ModelConnectInput,
   ModelCredential,
   ModelSettings,
   ThinkingLevel,
-} from "@rakazo/contracts";
+} from "@autobots/contracts";
 import {
   assertHeaderSafeApiKey,
   OPENAI_COMPATIBLE_PROVIDER_ID as CONTRACT_OPENAI_COMPAT,
   canonicalPiProviderId,
   MAX_ENABLED_MODEL_IDS,
   modelOutputLeavesInputRoom,
-} from "@rakazo/contracts";
+} from "@autobots/contracts";
+import { getSupportedThinkingLevels } from "@earendil-works/pi-ai";
 import { modelCredentialAuthKind } from "../runtime/pi/models/pi-catalog-availability.js";
 import { CHATGPT_OAUTH_PROVIDER } from "../runtime/pi/models/pi-oauth.js";
 import {

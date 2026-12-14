@@ -10,15 +10,15 @@ import type {
   UnreferencedMachine,
   UnreferencedMachineRecords,
   WorkspaceExportLimits,
-} from "@rakazo/adapter-kit";
+} from "@autobots/adapter-kit";
 import {
   SandboxFileTooLargeError,
   SandboxRateLimitError,
   WorkspaceTooLargeError,
-} from "@rakazo/adapter-kit";
-import { anySignal, cancelResponseBody, parseRetryAfter } from "@rakazo/core";
-import { COMPUTER_CACHE_ENV } from "@rakazo/core/node/desktop-runtime";
-import { boundedSandboxCommandTimeoutMs } from "@rakazo/core/node/sandbox-command";
+} from "@autobots/adapter-kit";
+import { anySignal, cancelResponseBody, parseRetryAfter } from "@autobots/core";
+import { COMPUTER_CACHE_ENV } from "@autobots/core/node/desktop-runtime";
+import { boundedSandboxCommandTimeoutMs } from "@autobots/core/node/sandbox-command";
 import type * as Railway from "railway";
 import type { ConnectOptions, Sandbox, SandboxStatus } from "railway";
 import WebSocket from "ws";
@@ -56,7 +56,7 @@ import {
 import { readBodyCapped } from "../../../web/web-ssrf.js";
 
 const DISPLAY_START = 1;
-const WORKSPACE = "/home/rakazo";
+const WORKSPACE = "/home/autobots";
 const SCREEN_PORT = 6080;
 const RAILWAY_API = "https://backboard.railway.com/graphql/v2";
 const MAX_RESPONSE_BYTES = 16 * 1024 * 1024;
@@ -565,7 +565,7 @@ export class RailwaySandboxProvider extends LinuxDesktopSandbox implements Sandb
 
 /**
  * Railway destroys an idle sandbox, so it must outlast the checkpointing idle sleep. When no
- * finite timeout can, Railway never idles it out and Rakazo's own idle sleep stops it.
+ * finite timeout can, Railway never idles it out and Autobots's own idle sleep stops it.
  */
 function railwayIdleTimeoutMinutes() {
   if (!computerIdleSleepEnabled()) return 0;
@@ -748,7 +748,7 @@ function railwayErrorCode(error: unknown) {
 
 const PREPARE_RAILWAY_DESKTOP = [
   "set -eu",
-  "exec 9>/tmp/rakazo-prepare.lock; flock -w 300 9",
+  "exec 9>/tmp/autobots-prepare.lock; flock -w 300 9",
   PREPARE_LINUX_DESKTOP,
   INSTALL_LINUX_BROWSER,
   PREPARE_COMPUTER_PROXY,

@@ -1,4 +1,4 @@
-import { installConsoleLogger } from "@rakazo/logging/console-logger";
+import { installConsoleLogger } from "@autobots/logging/console-logger";
 import { installMobileEarlyErrorReporting } from "./lib/platform/monitoring";
 
 // So failures handed to `bestEffort` show in the development console instead of vanishing.

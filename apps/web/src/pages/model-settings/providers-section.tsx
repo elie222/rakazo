@@ -1,6 +1,5 @@
-import { Trans, useLingui } from "@lingui/react/macro";
-import { useListSearch } from "@rakazo/chat-ui/hooks";
-import { MAX_MODEL_CONNECTION_LABEL } from "@rakazo/contracts";
+import { useListSearch } from "@autobots/chat-ui/hooks";
+import { MAX_MODEL_CONNECTION_LABEL } from "@autobots/contracts";
 import {
   Button,
   Command,
@@ -13,7 +12,8 @@ import {
   Popover,
   PopoverContent,
   PopoverTrigger,
-} from "@rakazo/ui-web";
+} from "@autobots/ui-web";
+import { Trans, useLingui } from "@lingui/react/macro";
 import { Plus } from "lucide-react";
 import type { ReactNode } from "react";
 import { useRef, useState } from "react";

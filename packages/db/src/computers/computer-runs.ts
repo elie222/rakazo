@@ -1,4 +1,4 @@
-import { getLogger } from "@rakazo/logging";
+import { getLogger } from "@autobots/logging";
 import type { PrismaClient } from "../generated/prisma/client.js";
 
 /**
@@ -47,7 +47,7 @@ export async function recordComputerRunStart(
   startedAt: Date,
   previousEnd: ComputerRunEnd = "reconciled",
 ): Promise<void> {
-  // Host computers run on the user's own machine, and Electron, not Rakazo, sees them stop.
+  // Host computers run on the user's own machine, and Electron, not Autobots, sees them stop.
   if (computer.kind === "desktop") return;
   try {
     await prisma.$executeRaw`

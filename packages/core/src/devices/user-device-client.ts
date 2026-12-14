@@ -1,5 +1,5 @@
-import type { UserDeviceList, UserDeviceSummary } from "@rakazo/contracts";
-import { USER_DEVICE_PATH, userDeviceListSchema } from "@rakazo/contracts";
+import type { UserDeviceList, UserDeviceSummary } from "@autobots/contracts";
+import { USER_DEVICE_PATH, userDeviceListSchema } from "@autobots/contracts";
 
 export type UserDeviceRequest = (
   path: string,

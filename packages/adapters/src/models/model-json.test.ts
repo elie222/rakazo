@@ -1,4 +1,4 @@
-import { expectLinearTime } from "@rakazo/contracts/test-timing";
+import { expectLinearTime } from "@autobots/contracts/test-timing";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { outermostJsonObject, parseModelJson } from "./model-json.js";

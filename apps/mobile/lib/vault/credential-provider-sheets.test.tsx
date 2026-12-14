@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import type { CredentialProviderConnection, ProviderLogin } from "@rakazo/contracts";
+import type { CredentialProviderConnection, ProviderLogin } from "@autobots/contracts";
 import type { ReactNode } from "react";
 import { act, createElement } from "react";
 import type { Root } from "react-dom/client";
@@ -33,7 +33,7 @@ vi.mock("../api/api", () => ({
   selectedSpaceId: () => "space-a",
   captureApiRequestContext: async (spaceId?: string) => ({
     apiBase: "https://api.example",
-    headers: { "x-rakazo-space-id": spaceId ?? "space-a" },
+    headers: { "x-autobots-space-id": spaceId ?? "space-a" },
     sessionGeneration: 1,
   }),
 }));
@@ -72,7 +72,7 @@ vi.mock("react-native-safe-area-context", () => ({
 }));
 vi.mock("expo-clipboard", () => ({ setStringAsync: state.copy }));
 vi.mock("../../components/vault/confirm-identity", async () => {
-  const { runWithIdentityConfirmation } = await import("@rakazo/contracts");
+  const { runWithIdentityConfirmation } = await import("@autobots/contracts");
   return {
     useIdentityConfirmation: () => ({
       withIdentityConfirmation: <T,>(action: () => Promise<T>) =>

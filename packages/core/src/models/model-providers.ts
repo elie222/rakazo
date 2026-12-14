@@ -1,4 +1,4 @@
-import type { Bot, ModelApiProtocol, ModelCatalogEntry, ModelSettings } from "@rakazo/contracts";
+import type { Bot, ModelApiProtocol, ModelCatalogEntry, ModelSettings } from "@autobots/contracts";
 import {
   canonicalPiProviderId,
   modelConnectionNames,
@@ -6,7 +6,7 @@ import {
   OPENAI_COMPATIBLE_PROVIDER_ID,
   selectCompatibleModelCredential,
   withConnectionName,
-} from "@rakazo/contracts";
+} from "@autobots/contracts";
 import { listSearch } from "../primitives/list-search.js";
 
 /** Bots that pick their own model ignore the space default and its changes. */
@@ -328,10 +328,8 @@ export function connectionForModelChoice<C extends CredentialModelRef>(
     provider: string;
     modelId: string;
     credentialId?: string | null;
-    creditOfferingId?: string | null;
   },
 ): C | undefined {
-  if (choice.creditOfferingId) return undefined;
   if (choice.credentialId) return credentials.find((entry) => entry.id === choice.credentialId);
   const provider = credentials.filter(
     (entry) => canonicalPiProviderId(entry.provider) === canonicalPiProviderId(choice.provider),
@@ -720,17 +718,6 @@ export function toggleEnabledModelId(
   enabled: boolean,
 ): string[] {
   return enabled ? [...new Set([...enabledIds, id])] : enabledIds.filter((entry) => entry !== id);
-}
-
-/**
- * Whether "Use this model" may switch the default to `modelId`. The server
- * refuses ids outside a saved list; an unread list (undefined) is not checked.
- */
-export function canUseCompatibleModelAsDefault(
-  savedIds: readonly string[] | undefined,
-  modelId: string,
-): boolean {
-  return savedIds === undefined || savedIds.includes(modelId);
 }
 
 export const modelCatalogSearchText = (entry: ModelCatalogEntry) => [

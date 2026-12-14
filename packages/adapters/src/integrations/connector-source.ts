@@ -1,8 +1,8 @@
+import { ConnectionSetupError } from "@autobots/contracts";
+import { isTimeoutError } from "@autobots/core";
 import { UnauthorizedError } from "@modelcontextprotocol/sdk/client/auth.js";
 import { StreamableHTTPError } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { McpError } from "@modelcontextprotocol/sdk/types.js";
-import { ConnectionSetupError } from "@rakazo/contracts";
-import { isTimeoutError } from "@rakazo/core";
 import { McpResponseTooLargeError } from "../mcp/mcp-response-limit.js";
 import {
   ConnectorRedirectError,

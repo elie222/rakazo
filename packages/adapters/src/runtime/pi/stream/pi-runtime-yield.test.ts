@@ -1,9 +1,9 @@
+import type { AgentRunRequest, AgentRuntimeEvent } from "@autobots/adapter-kit";
+import type { MessageBlock } from "@autobots/contracts";
+import { isConversationalRun } from "@autobots/core";
+import { deferred } from "@autobots/core/test-async";
 import type { AssistantMessage, Context, Model, ToolCall } from "@earendil-works/pi-ai";
 import { AssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";
-import type { AgentRunRequest, AgentRuntimeEvent } from "@rakazo/adapter-kit";
-import type { MessageBlock } from "@rakazo/contracts";
-import { isConversationalRun } from "@rakazo/core";
-import { deferred } from "@rakazo/core/test-async";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { checkpointAnswerHistory } from "../../../runs/assembly/checkpoint-answer-history.js";
 import { readThreadHistory } from "../../../runs/assembly/run-assembly-history.js";

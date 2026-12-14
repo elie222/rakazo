@@ -1,7 +1,7 @@
+import type { VoiceChatGroup } from "@autobots/core";
+import { speechFromBlocks, voiceChatDuration, voiceChatSummary } from "@autobots/core";
+import { typeScale } from "@autobots/ui-tokens";
 import { useLingui } from "@lingui/react/macro";
-import type { VoiceChatGroup } from "@rakazo/core";
-import { speechFromBlocks, voiceChatDuration, voiceChatSummary } from "@rakazo/core";
-import { typeScale } from "@rakazo/ui-tokens";
 import { Fragment, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import type { MobileMessage } from "../../lib/api/mobile-types";

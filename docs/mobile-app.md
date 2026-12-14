@@ -11,8 +11,7 @@ You can also choose **Get the mobile app** from the account menu in the web or d
 
 ## Sign in
 
-Sign in with your rakazo.com account. To use your own server instead, tap **Use a custom server** on
-the sign-in screen and enter its address. For a server on your local network, follow
+To use your server, tap **Use a custom server** on the sign-in screen and enter its address. For a server on your local network, follow
 [Connecting a phone on the same network](./self-host-clients.md#connecting-a-phone-on-the-same-network);
 over Tailscale, follow [Connecting a phone over Tailscale](./self-host-clients.md#connecting-a-phone-over-tailscale).
 The desktop app's **This computer** server can't be reached from a phone; see
@@ -44,7 +43,7 @@ Turn off **Haptics** in Settings if you don't want touch feedback.
 ## What stays on web and desktop
 
 - [Teach a task](./skills.md#teach-a-task-by-showing-it).
-- [Using your own computer](./desktop-app.md) with bots.
+- Using your own computer with bots.
 
 ## Notifications
 
@@ -60,7 +59,7 @@ working status while a bot runs.
 
 ## Shortcuts and Siri
 
-On iPhone, Rakazo adds actions to Shortcuts, Siri and the Action button:
+On iPhone, Autobots adds actions to Shortcuts, Siri and the Action button:
 
 - **Message Bot** and **Ask Bot**: send a message. Ask Bot also returns the reply.
 - **Record Message**: talk, then pause or press again to send it to the bot whose chat you opened last.
@@ -69,8 +68,8 @@ On iPhone, Rakazo adds actions to Shortcuts, Siri and the Action button:
 
 ## Share to a bot
 
-On iOS, open another app's share sheet and choose **Rakazo** to share text, a link, images or files.
+On iOS, open another app's share sheet and choose **Autobots** to share text, a link, images or files.
 Pick a bot to open the chat with the shared content in the draft, then review it before sending.
 
-On Android, share text, images, audio, video, PDFs or files from another app to Rakazo.
+On Android, share text, images, audio, video, PDFs or files from another app to Autobots.
 Pick a bot to open the chat with the shared content in the draft, then review it before sending.

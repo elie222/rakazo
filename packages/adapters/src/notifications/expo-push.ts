@@ -6,11 +6,11 @@ import type {
   JobPublisher,
   NotificationMessage,
   NotificationProvider,
-} from "@rakazo/adapter-kit";
-import { pushReceiptJob } from "@rakazo/adapter-kit";
-import { chatAlertNeedsAttention } from "@rakazo/contracts";
-import { ResponseTooLargeError, readResponseWithin } from "@rakazo/core";
-import { bestEffort, getLogger } from "@rakazo/logging";
+} from "@autobots/adapter-kit";
+import { pushReceiptJob } from "@autobots/adapter-kit";
+import { chatAlertNeedsAttention } from "@autobots/contracts";
+import { ResponseTooLargeError, readResponseWithin } from "@autobots/core";
+import { bestEffort, getLogger } from "@autobots/logging";
 import { combineSignals } from "../integrations/connector-safety.js";
 import { credentialDigest } from "../secrets/credential-digest.js";
 import type { PushRecord, PushTokenStore } from "./push-token-store.js";

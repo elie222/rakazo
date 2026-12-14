@@ -1,21 +1,21 @@
-import type { ProductAnalytics } from "@rakazo/adapter-kit";
-import type { PiOAuthEnded, PiOAuthMeasure, PiOAuthPending } from "@rakazo/adapters";
-import { listPiCatalog } from "@rakazo/adapters";
+import type { ProductAnalytics } from "@autobots/adapter-kit";
+import type { PiOAuthEnded, PiOAuthMeasure, PiOAuthPending } from "@autobots/adapters";
+import { listPiCatalog } from "@autobots/adapters";
 import type {
   Actor,
   AnalyticsErrorKind,
   AnalyticsModelConnectMethod,
   AnalyticsModelSignInFlow,
   AnalyticsModelSignInStep,
-} from "@rakazo/contracts";
+} from "@autobots/contracts";
 import {
   AnalyticsSurface,
   canonicalPiProviderId,
   MODEL_KEY_REJECTED_ERROR,
   OPENAI_COMPATIBLE_PROVIDER_ID,
-} from "@rakazo/contracts";
-import { normalizeRunError } from "@rakazo/core";
-import { bestEffort } from "@rakazo/logging";
+} from "@autobots/contracts";
+import { normalizeRunError } from "@autobots/core";
+import { bestEffort } from "@autobots/logging";
 import type { RouterDeps } from "../router.js";
 import { modelSetup } from "../routes/shared.js";
 
@@ -87,8 +87,7 @@ export async function startModelConnect(
     "model connect try number",
     deps.prisma.user.update({
       where: { id: actor.userId },
-      // A newer try replaces a credits choice still waiting for its purchase.
-      data: { modelConnectStarts: { increment: 1 }, pendingCreditsConnect: null },
+      data: { modelConnectStarts: { increment: 1 } },
       select: { modelConnectStarts: true },
     }),
   );
@@ -99,28 +98,6 @@ export async function startModelConnect(
   const record = recorder(analytics, actor.userId, method, tried);
   record(provider, { name: "model_connect_started", ...(appVersion ? { appVersion } : {}) });
   return { record, measure: tried };
-}
-
-/**
- * Choosing credits connects at once when the account already holds some. Otherwise the
- * try waits for the purchase that funds it, which billing reports when it lands.
- */
-export async function recordCreditsChoice(
-  deps: RouterDeps,
-  actor: Actor,
-  started: Awaited<ReturnType<typeof startModelConnect>>,
-): Promise<void> {
-  if (!started.measure) return;
-  const needsModel = await needsFirstModel(deps, actor);
-  if (needsModel === false) started.record(undefined, { name: "model_connected" });
-  if (needsModel !== true) return;
-  await bestEffort(
-    "credits choice awaiting its purchase",
-    deps.prisma.user.updateMany({
-      where: { id: actor.userId, modelConnectStarts: started.measure.attempt },
-      data: { pendingCreditsConnect: started.measure.attempt },
-    }),
-  );
 }
 
 /** Only fixed catalog ids leave the server; compatible endpoints never send their address. */

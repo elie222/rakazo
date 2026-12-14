@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
-import type { AccountSecurity } from "@rakazo/contracts";
-import { deferred, flush } from "@rakazo/core/test-async";
+import type { AccountSecurity } from "@autobots/contracts";
+import { deferred, flush } from "@autobots/core/test-async";
 import { notifyManager } from "@tanstack/react-query";
 import * as SecureStore from "expo-secure-store";
 import type { ReactNode } from "react";
@@ -61,7 +61,6 @@ const { element, account } = vi.hoisted(() => ({
     rules: [] as { id: string }[],
     messaging: { enabled: true },
     plans: [] as unknown[],
-    billing: {} as Record<string, unknown>,
   },
 }));
 
@@ -275,15 +274,13 @@ vi.mock("../api/api", async (importOriginal) => ({
             ? account.messaging
             : method === "usage/limits"
               ? account.plans
-              : method === "billing/status"
-                ? account.billing
-                : {},
+              : {},
   ),
   selectedSpaceId: () => "space-1",
   captureApiRequestContext: async (spaceId: string | null = "space-1") => ({
     apiBase: "http://127.0.0.1:3100",
     sessionGeneration: currentSessionGeneration(),
-    headers: spaceId ? { "x-rakazo-space-id": spaceId } : {},
+    headers: spaceId ? { "x-autobots-space-id": spaceId } : {},
   }),
 }));
 vi.mock("../platform/app-foreground", () => ({ useAppForeground: () => true }));
@@ -302,16 +299,6 @@ vi.mock("../api/session", async (importOriginal) => ({
 vi.mock("../platform/app-version", () => ({
   formatUpdateLabel: () => "",
   getAppVersionInfo: () => ({ version: "1.0.0", build: "1" }),
-}));
-const storeReview = vi.hoisted(() => ({ url: null as string | null, open: vi.fn() }));
-vi.mock("../platform/store-review", () => ({
-  openWriteReview: storeReview.open,
-  writeReviewUrl: () => storeReview.url,
-}));
-const storeUpdate = vi.hoisted(() => ({ available: false, open: vi.fn() }));
-vi.mock("../platform/store-update", () => ({
-  openStoreListing: storeUpdate.open,
-  useStoreUpdateAvailable: () => storeUpdate.available,
 }));
 vi.mock("../appearance/app-icon", () => ({
   appIconRead: { queryKey: ["device", "app-icon"], queryFn: async () => ({ supported: false }) },
@@ -433,10 +420,7 @@ beforeEach(() => {
   account.rules = [];
   account.messaging = { enabled: true };
   account.plans = [];
-  account.billing = {};
   haptics.enabled = true;
-  storeUpdate.available = false;
-  storeReview.url = null;
   haptics.listeners.clear();
   haptics.save.mockReset().mockResolvedValue(undefined);
   haptics.load.mockReset().mockResolvedValue(undefined);
@@ -538,18 +522,18 @@ it("saves an Original choice even when the saved style is absent", async () => {
 });
 
 it("puts the bot style back and releases it when the save fails", async () => {
-  account.me = { ...account.me, botAvatarSet: "rakazo" };
+  account.me = { ...account.me, botAvatarSet: "autobots" };
   const { screen } = await renderAccount(General);
   const { saving } = holdPreferenceSave();
   await act(async () => botStyleButton(screen, "Original").click());
-  await act(async () => botStyleButton(screen, "Rakazo").click());
+  await act(async () => botStyleButton(screen, "Autobots").click());
   expect(
     vi.mocked(rpc).mock.calls.filter(([method]) => method === "preferences/update"),
   ).toHaveLength(1);
   await act(async () => saving.reject(new Error("offline")));
   await act(flush);
   expect(Alert.alert).toHaveBeenCalledWith("Couldn't update bot style");
-  expect(botStyleButton(screen, "Rakazo").getAttribute("aria-pressed")).toBe("true");
+  expect(botStyleButton(screen, "Autobots").getAttribute("aria-pressed")).toBe("true");
   expect(
     screen.querySelector('[aria-label="Bot style"][data-disabled]')?.getAttribute("data-disabled"),
   ).toBe("false");
@@ -586,7 +570,7 @@ async function renderAccount(Screen: () => ReactNode = Account) {
 
 it("navigates to sign-in while a silent server still owes the sign-out delivery", async () => {
   const actual = await vi.importActual<typeof ApiAuth>("../auth/api-auth");
-  const store = new Map<string, string>([["rakazo.session_token", "session-token"]]);
+  const store = new Map<string, string>([["autobots.session_token", "session-token"]]);
   vi.mocked(SecureStore.getItemAsync).mockImplementation(async (key) => store.get(key) ?? null);
   vi.mocked(SecureStore.setItemAsync).mockImplementation(async (key, value) => {
     store.set(key, value);
@@ -607,8 +591,8 @@ it("navigates to sign-in while a silent server still owes the sign-out delivery"
 
     // The screen leaves before the request timeout fires; the device is signed out.
     expect(replaceWithSignIn).toHaveBeenCalled();
-    expect(store.has("rakazo.session_token")).toBe(false);
-    expect(JSON.parse(store.get("rakazo.pending_sign_out") ?? "[]")).toHaveLength(1);
+    expect(store.has("autobots.session_token")).toBe(false);
+    expect(JSON.parse(store.get("autobots.pending_sign_out") ?? "[]")).toHaveLength(1);
 
     // The delivery still runs: it times out and the record waits for retry.
     await vi.advanceTimersByTimeAsync(8_000);
@@ -616,32 +600,10 @@ it("navigates to sign-in while a silent server still owes the sign-out delivery"
       "http://127.0.0.1:3100/api/auth/sign-out",
       expect.anything(),
     );
-    expect(JSON.parse(store.get("rakazo.pending_sign_out") ?? "[]")).toHaveLength(1);
+    expect(JSON.parse(store.get("autobots.pending_sign_out") ?? "[]")).toHaveLength(1);
   } finally {
     vi.useRealTimers();
   }
-});
-
-it("offers a store update beside the version only when one is available", async () => {
-  const view = await renderAccount();
-  expect(view.button("Update")).toBeUndefined();
-  act(() => root?.unmount());
-
-  storeUpdate.available = true;
-  const updatable = await renderAccount();
-  await updatable.press("Update");
-  expect(storeUpdate.open).toHaveBeenCalled();
-});
-
-it("offers rating the app only on store builds", async () => {
-  const view = await renderAccount();
-  expect(view.button("Rate Rakazo")).toBeUndefined();
-  act(() => root?.unmount());
-
-  storeReview.url = "https://apps.apple.com/app/rakazo/id6801531099?action=write-review";
-  const rateable = await renderAccount();
-  await rateable.press("Rate Rakazo");
-  expect(storeReview.open).toHaveBeenCalled();
 });
 
 it("shows a device haptics switch that follows and saves the local preference", async () => {
@@ -1151,11 +1113,10 @@ it("hangs up the active call before signing out", async () => {
   expect(order).toEqual(["hang-up", "sign-out"]);
 });
 
-it("shows subscription allowances and credits only for members who have them", async () => {
+it("shows subscription allowances only for members who have them", async () => {
   let view = await renderAccount();
   let titles = Array.from(view.screen.querySelectorAll("[data-row]"), (row) => row.textContent);
   expect(titles).not.toContain("Session");
-  expect(titles).not.toContain("Credits");
 
   act(() => root?.unmount());
   container?.remove();
@@ -1167,10 +1128,8 @@ it("shows subscription allowances and credits only for members who have them", a
       windows: [{ period: "session", usedPercent: 37.6, resetsAt: null }],
     },
   ];
-  account.billing = { funding: "credits", balanceUsd: 12.5 };
   view = await renderAccount();
   titles = Array.from(view.screen.querySelectorAll("[data-row]"), (row) => row.textContent);
   expect(titles).toContain("Session");
   expect(view.button("Session")!.dataset.value).toBe("38% used");
-  expect(view.button("Credits")!.dataset.value).toBe("$12.50 left");
 });

@@ -9,7 +9,7 @@ reviews:
         Request a comment only when you can name a missing contract or constraint
         the code cannot express and explain why it matters.
   # Qodo is the default reviewer; CodeRabbit only reviews PRs labeled
-  # review:cr (see .github/workflows/review-bot.yml).
+  # review:cr.
   auto_review:
     enabled: false
     labels:

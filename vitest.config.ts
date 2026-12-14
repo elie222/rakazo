@@ -10,7 +10,6 @@ const include = [
   "packages/*/src/**/*.test.{ts,tsx}",
   "infra/sandboxes/supervisor/src/**/*.test.ts",
   "infra/updater/src/**/*.test.ts",
-  "apps/desktop/src/**/*.test.ts",
   "apps/web/src/**/*.test.{ts,tsx}",
   "apps/web/server/**/*.test.ts",
   "apps/mobile/{lib,components}/**/*.test.{ts,tsx}",
@@ -38,7 +37,7 @@ const processes: string[] = JSON.parse(
 // The model catalog is built once per process from the model env vars, so files that stub them
 // stay isolated too. Database runs give every file its own database, so they never share.
 const mutatesSharedState =
-  /vi\.(mock|doMock|resetModules)\(|globalThis\.\w+ *=[^=]|(globalThis|global|window)\[[^\]]+\] *=[^=]|process\.env(\.\w+|\[[^\]]+\]) *=[^=]|delete process\.env|defineProperty\((globalThis|global|window|document|navigator|process)|process\.chdir|@vitest-environment|\.prototype\.\w+ *=[^=]|stubEnv\(\s*["'`](RAKAZO_LOCAL_|RAKAZO_OPENAI_COMPATIBLE|PI_)|@hono\/node-server/;
+  /vi\.(mock|doMock|resetModules)\(|globalThis\.\w+ *=[^=]|(globalThis|global|window)\[[^\]]+\] *=[^=]|process\.env(\.\w+|\[[^\]]+\]) *=[^=]|delete process\.env|defineProperty\((globalThis|global|window|document|navigator|process)|process\.chdir|@vitest-environment|\.prototype\.\w+ *=[^=]|stubEnv\(\s*["'`](AUTOBOTS_LOCAL_|AUTOBOTS_OPENAI_COMPATIBLE|PI_)|@hono\/node-server/;
 const isolated = isolatedTestFiles(
   include.flatMap((pattern) => globSync(pattern, { cwd: root })),
   processes,

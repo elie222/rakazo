@@ -7,11 +7,11 @@ const require = createRequire(import.meta.url);
  * policy allows only inline scripts, so hosts fetch this text and inline it into the page.
  */
 export function buildPageRuntime(): Promise<string> {
-  return buildViewerRuntime("@rakazo/page-kit/runtime");
+  return buildViewerRuntime("@autobots/page-kit/runtime");
 }
 
 export function buildChartRuntime(): Promise<string> {
-  return buildViewerRuntime("@rakazo/core/chart-runtime");
+  return buildViewerRuntime("@autobots/core/chart-runtime");
 }
 
 async function buildViewerRuntime(entry: string): Promise<string> {

@@ -6,7 +6,7 @@ tools the bot called during the run.
 ## Behavior
 
 - Off by default, so chats stay clean. **Settings → General → Chat → Show tool activity** turns it on. Nothing stored counts as off; only a saved "on" shows the cards.
-- The choice is stored in the browser's local storage (`rakazo.showToolActivity`), so it
+- The choice is stored in the browser's local storage (`autobots.showToolActivity`), so it
   applies to that browser or desktop install only. It is not saved to the account and does
   not sync between devices.
 - While a run is live, the card starts open and lists the last six steps, with a count

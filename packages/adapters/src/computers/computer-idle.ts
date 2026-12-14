@@ -4,7 +4,7 @@ import type {
   ComputerRef,
   JobPublisher,
   SandboxProvider,
-} from "@rakazo/adapter-kit";
+} from "@autobots/adapter-kit";
 import {
   computerSleepJob,
   isSandboxProviderOutage,
@@ -16,12 +16,11 @@ import {
   SandboxUnresponsiveError,
   WorkspaceSaveFailedError,
   WorkspaceTooLargeError,
-} from "@rakazo/adapter-kit";
-import { COMPUTER_ALLOWANCE_USED_ERROR } from "@rakazo/contracts";
-import { RELEASED_CONTROL, stoppedComputer, withAbort } from "@rakazo/core";
-import type { PrismaClient, ThreadEvents } from "@rakazo/db";
-import { createGroupRepos, recordComputerRunEnd, recordComputerRunSeen } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+} from "@autobots/adapter-kit";
+import { RELEASED_CONTROL, stoppedComputer, withAbort } from "@autobots/core";
+import type { PrismaClient, ThreadEvents } from "@autobots/db";
+import { createGroupRepos, recordComputerRunEnd, recordComputerRunSeen } from "@autobots/db";
+import { getLogger } from "@autobots/logging";
 import { activeCodingAgent } from "../cloud-agents/coding-agent-activity.js";
 import { HomeSaveConflictError } from "../storage/home-object-store.js";
 import { diskUpdate, measureComputerDisk } from "./computer-disk.js";
@@ -29,7 +28,6 @@ import { EXECUTION_LEASE_MS, screenLeaseIdForRun, toComputerRef } from "./comput
 import { postComputerNote, reportStuckComputer } from "./computer-notes.js";
 import { announceComputerStatus } from "./computer-status-events.js";
 import { checkpointComputerWorkspace } from "./computer-workspace.js";
-import { sandboxAllowanceUsedUp } from "./sandbox/sandbox-allowance.js";
 import { isSandboxDamagedError, isSandboxGoneError } from "./sandbox/sandbox-errors.js";
 import { sandboxKindCapabilities, sandboxKindsWhere } from "./sandbox/sandbox-kind-capabilities.js";
 import {
@@ -70,8 +68,8 @@ type SleepHold =
   | "coding_agent"
   | "suspension_claim_unavailable"
   | "suspension_claim_changed";
-const BACKGROUND_WORK_MARKER_PREFIX = "/tmp/rakazo-background-";
-const BACKGROUND_WORK_IDLE_SENTINEL = "rakazo-background-idle";
+const BACKGROUND_WORK_MARKER_PREFIX = "/tmp/autobots-background-";
+const BACKGROUND_WORK_IDLE_SENTINEL = "autobots-background-idle";
 
 export const BACKGROUND_WORK_LAUNCH = [
   `marker="${BACKGROUND_WORK_MARKER_PREFIX}$1-$2-$3"`,
@@ -171,7 +169,7 @@ export const CANCEL_COMPUTER_RUN_WORK = [
   "  fi",
   "  exit 0",
   'elif [ "$(uname -s 2>/dev/null)" = "Darwin" ] && command -v lsof >/dev/null 2>&1; then',
-  `  pkill -TERM -f "rakazo-background-launch $computerId $runId " 2>/dev/null || true`,
+  `  pkill -TERM -f "autobots-background-launch $computerId $runId " 2>/dev/null || true`,
   '  for marker in "$prefix"*; do',
   '    [ -e "$marker" ] || continue',
   '    for pid in $(lsof -t -- "$marker" 2>/dev/null); do',
@@ -182,7 +180,7 @@ export const CANCEL_COMPUTER_RUN_WORK = [
   "  exit 0",
   "fi",
   "sleep 0.2",
-  `pkill -KILL -f "rakazo-background-launch $computerId $runId " 2>/dev/null || true`,
+  `pkill -KILL -f "autobots-background-launch $computerId $runId " 2>/dev/null || true`,
   'if [ "$(uname -s 2>/dev/null)" = "Darwin" ] && command -v lsof >/dev/null 2>&1; then',
   '  for marker in "$prefix"*; do',
   '    [ -e "$marker" ] || continue',
@@ -194,44 +192,8 @@ export const CANCEL_COMPUTER_RUN_WORK = [
   'rm -f -- "$prefix"* 2>/dev/null || true',
 ].join("\n");
 
-/**
- * Kill the primary browser session without matching chromium-screen-* profiles.
- * Covers Docker (--user-data-dir=.../chromium) and portable launches that only
- * use the symlinked primary profile (E2B desktop.launch / Daytona nohup).
- */
-export const CANCEL_PRIMARY_BROWSER_WORK = [
-  "pkill -TERM -f -- '--user-data-dir=.*/.browser-profiles/chromium$' || true",
-  "pkill -TERM -f -- '--user-data-dir=.*/.browser-profiles/chromium ' || true",
-  // Portable primary browsers often omit --user-data-dir; match argv0 only so
-  // unrelated processes (e.g. node --engine=chromium) are not killed.
-  "if [ -d /proc ]; then for pid in /proc/[0-9]*; do",
-  '  cmdline="$(tr "\\0" " " <"$pid/cmdline" 2>/dev/null)" || continue',
-  '  case "$cmdline" in *chromium-screen-*) continue ;; esac',
-  '  argv0=""; IFS= read -r -d "" argv0 <"$pid/cmdline" || true',
-  '  case "$argv0" in',
-  "    */google-chrome|*/google-chrome-*|google-chrome|google-chrome-*|*/chromium|*/chromium-*|chromium|chromium-*|*/chrome|chrome|*/firefox|*/firefox-*|firefox|firefox-*)",
-  `      kill -TERM "\${pid#/proc/}" 2>/dev/null || true`,
-  "      ;;",
-  "  esac",
-  "done; fi",
-  "sleep 0.2",
-  "pkill -KILL -f -- '--user-data-dir=.*/.browser-profiles/chromium$' || true",
-  "pkill -KILL -f -- '--user-data-dir=.*/.browser-profiles/chromium ' || true",
-  "if [ -d /proc ]; then for pid in /proc/[0-9]*; do",
-  '  cmdline="$(tr "\\0" " " <"$pid/cmdline" 2>/dev/null)" || continue',
-  '  case "$cmdline" in *chromium-screen-*) continue ;; esac',
-  '  argv0=""; IFS= read -r -d "" argv0 <"$pid/cmdline" || true',
-  '  case "$argv0" in',
-  "    */google-chrome|*/google-chrome-*|google-chrome|google-chrome-*|*/chromium|*/chromium-*|chromium|chromium-*|*/chrome|chrome|*/firefox|*/firefox-*|firefox|firefox-*)",
-  `      kill -KILL "\${pid#/proc/}" 2>/dev/null || true`,
-  "      ;;",
-  "  esac",
-  "done; fi",
-  'rm -f "$HOME/.browser-profiles/chromium/SingletonLock" "$HOME/.browser-profiles/chromium/SingletonCookie" "$HOME/.browser-profiles/chromium/SingletonSocket" 2>/dev/null || true',
-].join("; ");
-
 export function cancelComputerRunWorkArgv(computerId: string, runId: string): string[] {
-  return ["bash", "-c", CANCEL_COMPUTER_RUN_WORK, "rakazo-cancel-run-work", computerId, runId];
+  return ["bash", "-c", CANCEL_COMPUTER_RUN_WORK, "autobots-cancel-run-work", computerId, runId];
 }
 
 export async function cancelComputerRunWork(
@@ -473,15 +435,11 @@ export async function sleepComputerIfIdle(
   // Past the lifetime limit only a run executing right now, or a coding agent CLI still writing
   // its session, holds the computer up. Waiting runs and other background work start it again
   // when they next need it. Otherwise a run waiting for takeover holds an unbilled computer for
-  // TAKEOVER_IDLE_GRACE_MS. Once its organization has spent this period's allowance, nothing holds
-  // the computer up. A person's control holds an idle computer up, but never past those limits;
+  // TAKEOVER_IDLE_GRACE_MS. A person's control holds an idle computer up, but never past those limits;
   // stopping the computer then ends the control and any recording under it.
   const activeControl = hasActiveComputerControl(computer);
-  const allowanceUsed = await sandboxAllowanceUsedUp(deps, computer);
-  const limitReached =
-    allowanceUsed || activeLimitReached(deps.sandbox, ref, computer.runningSince);
+  const limitReached = activeLimitReached(deps.sandbox, ref, computer.runningSince);
   const runHold = async (): Promise<SleepHold | undefined> => {
-    if (allowanceUsed) return;
     const run = await findComputerHoldingRun(
       deps.prisma,
       computerId,
@@ -490,7 +448,6 @@ export async function sleepComputerIfIdle(
     if (run) return run.status === "waiting_takeover" ? "takeover" : "computer_run";
   };
   const backgroundHold = async (): Promise<SleepHold | undefined> => {
-    if (allowanceUsed) return;
     if (!limitReached) {
       const work = await inspectBackgroundWork(deps.sandbox, ref, ctx, computerId);
       if (work !== "idle") return work === "active" ? "background_work" : "background_work_unknown";
@@ -498,7 +455,7 @@ export async function sleepComputerIfIdle(
     if (await activeCodingAgent(deps.sandbox, ref, ctx, sandboxIdleMs())) return "coding_agent";
   };
   const graceEndsAt = () =>
-    allowanceUsed || activeControl || deps.sandbox.billsWhileRunning?.(ref) === true
+    activeControl || deps.sandbox.billsWhileRunning?.(ref) === true
       ? Promise.resolve(null)
       : takeoverGraceEndsAt(deps.prisma, computerId);
   const logHold = (reason: SleepHold, phase: "before_checkpoint" | "after_checkpoint") => {
@@ -738,7 +695,7 @@ export async function sleepComputerIfIdle(
     getLogger().warn("computer.suspend_superseded", { "computer.id": computerId });
     return;
   }
-  const reason = allowanceUsed ? "allowance" : limitReached ? "active_limit" : "idle";
+  const reason = limitReached ? "active_limit" : "idle";
   await recordComputerRunEnd(deps.prisma, computer, reason);
   await endTeachingWithLease(deps, computer.spaceId, computer.controlLeaseId);
   getLogger().info("computer.suspended", {
@@ -748,13 +705,6 @@ export async function sleepComputerIfIdle(
     activeMs: computer.runningSince ? Date.now() - computer.runningSince.getTime() : undefined,
   });
   await announceComputerStatus(deps, computer, "suspended");
-  if (allowanceUsed)
-    await postComputerNote(
-      deps,
-      computer,
-      `computer-allowance:${computer.id}:${computer.runningSince?.toISOString() ?? ""}`,
-      `${COMPUTER_ALLOWANCE_USED_ERROR} The computer was saved and stopped.`,
-    );
 }
 
 /**
@@ -1121,7 +1071,7 @@ export async function probeBackgroundWork(
   for await (const event of sandbox.execute(
     computer,
     {
-      argv: ["bash", "-c", BACKGROUND_WORK_PROBE, "rakazo-background-probe", computerId],
+      argv: ["bash", "-c", BACKGROUND_WORK_PROBE, "autobots-background-probe", computerId],
       timeoutMs: 10_000,
     },
     context,

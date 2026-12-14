@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import type { ModelHeaderRow } from "@rakazo/contracts";
+import type { ModelHeaderRow } from "@autobots/contracts";
 import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";

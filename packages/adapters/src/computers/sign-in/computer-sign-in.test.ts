@@ -21,7 +21,7 @@ afterEach(() => {
 function startSignIn() {
   return computerSignInUrl(client, {
     userId: "user-1",
-    redirectUri: "https://rakazo.example/computers/sign-in/callback",
+    redirectUri: "https://autobots.example/computers/sign-in/callback",
     key,
     now: 1_000,
   });
@@ -85,7 +85,7 @@ describe("computer sign-in", () => {
     const grant = await exchangeComputerSignInCode(client, {
       code: "fake-code",
       verifier: "fake-verifier",
-      redirectUri: "https://rakazo.example/computers/sign-in/callback",
+      redirectUri: "https://autobots.example/computers/sign-in/callback",
       signal: AbortSignal.timeout(1_000),
     });
     expect(grant).toMatchObject({ accessToken: "fake-access", refreshToken: "fake-refresh" });
@@ -104,7 +104,7 @@ describe("computer sign-in", () => {
       exchangeComputerSignInCode(client, {
         code: "fake-code",
         verifier: "fake-verifier",
-        redirectUri: "https://rakazo.example/computers/sign-in/callback",
+        redirectUri: "https://autobots.example/computers/sign-in/callback",
         signal: AbortSignal.timeout(1_000),
       }),
     ).rejects.toMatchObject({ kind: "BAD_REQUEST" });

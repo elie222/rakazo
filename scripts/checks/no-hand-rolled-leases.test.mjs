@@ -9,7 +9,6 @@ const SCHEMA = new URL("../../packages/db/prisma/schema.prisma", import.meta.url
 const EXISTING = new Set([
   "ScimConnectionBinding.decommissionLeaseId",
   "ScimConnectionBinding.decommissionLeaseExpiresAt",
-  "PluginSubmission.claim",
   "Space.deletionClaimId",
   "Space.deletionAttemptId",
   "AuditEventForwarding.nextAttemptAt",
@@ -65,7 +64,7 @@ test("adds no hand-written lease, claim or attempt column", () => {
   assert.deepEqual(
     added,
     [],
-    "Coordinate long work across processes with `withLease` from @rakazo/db (packages/db/src/database/leases.ts), " +
+    "Coordinate long work across processes with `withLease` from @autobots/db (packages/db/src/database/leases.ts), " +
       "and retries with the job queue's attempts and backoff, instead of new lease, claim or attempt columns.",
   );
 });

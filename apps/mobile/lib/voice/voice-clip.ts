@@ -1,10 +1,10 @@
-import { t } from "@lingui/core/macro";
 import {
   abortableDelay,
   MAX_TRANSCRIPTION_RESPONSE_BYTES,
   readJsonObjectWithin,
   recognitionLocaleTag,
-} from "@rakazo/core";
+} from "@autobots/core";
+import { t } from "@lingui/core/macro";
 import type { AudioRecorder } from "expo-audio";
 import { File } from "expo-file-system";
 import { Platform } from "react-native";
@@ -172,7 +172,7 @@ export async function transcribeClip(
     `${apiBase}/api/voice/transcribe`,
     {
       method: "POST",
-      headers: { "content-type": "application/json", origin: "rakazo://", ...headers },
+      headers: { "content-type": "application/json", origin: "autobots://", ...headers },
       body: JSON.stringify({
         audioBase64: clip.base64,
         mimeType: clip.mimeType,

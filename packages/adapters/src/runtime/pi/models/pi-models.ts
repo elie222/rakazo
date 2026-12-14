@@ -1,13 +1,10 @@
-import type { Api, Model } from "@earendil-works/pi-ai";
-import { getSupportedThinkingLevels } from "@earendil-works/pi-ai";
-import { builtinModels } from "@earendil-works/pi-ai/providers/all";
 import type {
   CompatibleEndpointPreset,
   ModelCatalogEntry,
   ModelOAuthSignInMode,
   ModelRoutingField,
   ThinkingLevel,
-} from "@rakazo/contracts";
+} from "@autobots/contracts";
 import {
   assertHeaderSafeApiKey,
   ConnectionSetupError,
@@ -15,11 +12,10 @@ import {
   DEFAULT_MODEL_CONTEXT_WINDOW,
   MODEL_KEY_REJECTED_ERROR,
   trimEndChars,
-} from "@rakazo/contracts";
-import {
-  approvedModelCreditOffering,
-  modelCreditOfferings,
-} from "../../../model-credits/offerings.js";
+} from "@autobots/contracts";
+import type { Api, Model } from "@earendil-works/pi-ai";
+import { getSupportedThinkingLevels } from "@earendil-works/pi-ai";
+import { builtinModels } from "@earendil-works/pi-ai/providers/all";
 import { cloudflareRoutingFields } from "../../../models/endpoints/cloudflare-ai-gateway.js";
 import {
   COMPATIBLE_ENDPOINT_PRESETS,
@@ -31,7 +27,6 @@ import {
 } from "../../../models/model-provider-allowlist.js";
 import { modelProviderDefinition } from "../../../models/model-provider-registry.js";
 import { MODEL_CONNECT_TIMEOUT_MS } from "../pi-runtime-limits.js";
-import { maximumModelCallCost } from "../usage/pi-usage.js";
 import { LOCAL_PROVIDER_ID, registerLocalProvider } from "./pi-local-provider.js";
 import { applyPiModelCompatibility } from "./pi-model-compat.js";
 import { loadProviderOAuth } from "./pi-oauth.js";
@@ -114,14 +109,6 @@ export function hiddenCatalogModel(entry: { provider: string; id: string }): boo
 }
 
 const hiddenCatalogKeys = new Set<string>();
-const pricedCatalogKeys = new Set<string>();
-
-/** Rakazo credits reserve a call's price before sending it, so they only run a model with one. */
-export function creditsCanPriceModel(entry: { provider: string; id: string }): boolean {
-  if (modelCreditOfferings()) return Boolean(approvedModelCreditOffering(entry.provider, entry.id));
-  listPiCatalog();
-  return pricedCatalogKeys.has(`${canonicalPiProviderId(entry.provider)}:${entry.id}`);
-}
 
 const catalogProbeBaseUrls = new Map<string, string>();
 const catalogBaseUrls = new Map<string, Set<string>>();
@@ -229,7 +216,7 @@ export function listPiCatalog(): PiCatalogEntry[] {
   const allowlist = modelProviderAllowlist();
   if (allowlist === null) return cachedCatalog;
   // Built once per distinct list, not once per call: the catalog filters run per entry.
-  const key = process.env.RAKAZO_MODEL_PROVIDER_ALLOWLIST?.trim() ?? "";
+  const key = process.env.AUTOBOTS_MODEL_PROVIDER_ALLOWLIST?.trim() ?? "";
   if (filteredCatalogKey === key) return filteredCatalogEntries ?? cachedCatalog;
   const entries = cachedCatalog.flatMap((entry) => {
     if (!modelProviderAllowed(allowlist, entry.provider)) return [];
@@ -251,7 +238,6 @@ function buildPiCatalog(): PiCatalogEntry[] {
   catalogProbeBaseUrls.clear();
   catalogBaseUrls.clear();
   hiddenCatalogKeys.clear();
-  pricedCatalogKeys.clear();
   const models = registerOpenAiCompatibleCatalog(
     registerLocalProvider(applyPiModelCompatibility(builtinModels())),
   );
@@ -283,8 +269,6 @@ function buildPiCatalog(): PiCatalogEntry[] {
     const routingFields = definition?.routingFields ?? cloudflareRoutingFields(provider.id);
     for (const model of providerModels) {
       if (!catalogModelServesAgents(model)) hiddenCatalogKeys.add(`${provider.id}:${model.id}`);
-      if (maximumModelCallCost(model.cost, 0, 0) !== undefined)
-        pricedCatalogKeys.add(`${provider.id}:${model.id}`);
       const thinkingLevels = getSupportedThinkingLevels(model) as ThinkingLevel[];
       entries.push({
         provider: provider.id,
@@ -403,18 +387,18 @@ function catalogBilling(
   const signInMeta = modelProviderDefinition(providerId)?.signIn;
   if (signInMeta) return signInMeta.billing;
   if (providerId === LOCAL_PROVIDER_ID) {
-    return "Runs on infrastructure configured by the server operator. No model charges from Rakazo.";
+    return "Runs on infrastructure configured by the server operator. No model charges from Autobots.";
   }
   if (providerId === OPENAI_COMPATIBLE_PROVIDER_ID) {
-    return "Runs on a URL you control. Rakazo does not pay for model usage.";
+    return "Runs on a URL you control. Autobots does not pay for model usage.";
   }
   if (opts.oauth && !opts.apiKey) {
-    return `${name} subscription login is not in the Rakazo UI yet. Skip if this deployment already has credentials.`;
+    return `${name} subscription login is not in the Autobots UI yet. Skip if this deployment already has credentials.`;
   }
   if (opts.apiKey) {
-    return `Uses your ${name} API key. Rakazo does not pay for model usage.`;
+    return `Uses your ${name} API key. Autobots does not pay for model usage.`;
   }
-  return `Uses your ${name} key. Rakazo does not pay for model usage.`;
+  return `Uses your ${name} key. Autobots does not pay for model usage.`;
 }
 
 export const scriptedCatalogEntry: PiCatalogEntry = {

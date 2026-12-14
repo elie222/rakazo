@@ -1,9 +1,9 @@
 import { once } from "node:events";
 import type { Readable } from "node:stream";
 import { PassThrough } from "node:stream";
+import type { AdapterContext, ComputerRef, PortableFile } from "@autobots/adapter-kit";
 import type { Exec } from "@kubernetes/client-node";
 import { WebSocketHandler } from "@kubernetes/client-node/dist/web-socket-handler.js";
-import type { AdapterContext, ComputerRef, PortableFile } from "@rakazo/adapter-kit";
 import { describe, expect, it, vi } from "vitest";
 import { WebSocket, WebSocketServer } from "ws";
 import type { KubernetesSandboxSdk } from "./kubernetes-sandbox.js";

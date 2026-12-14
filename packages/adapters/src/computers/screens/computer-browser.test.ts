@@ -1,5 +1,5 @@
-import type { AdapterContext, ComputerRef, PageBrowserCommand } from "@rakazo/adapter-kit";
-import * as Logging from "@rakazo/logging";
+import type { AdapterContext, ComputerRef, PageBrowserCommand } from "@autobots/adapter-kit";
+import * as Logging from "@autobots/logging";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   createBrowserProvider,

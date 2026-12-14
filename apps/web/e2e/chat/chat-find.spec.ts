@@ -4,7 +4,7 @@ import { captureScreenshot, completeOnboarding, signup } from "../helpers/helper
 test("the desktop app finds text in the open chat", async ({ page }, testInfo) => {
   // Browsers keep Cmd/Ctrl+F for their own find, so the bar belongs to the desktop app.
   await page.addInitScript(() => {
-    Object.defineProperty(window, "rakazoDesktop", {
+    Object.defineProperty(window, "autobotsDesktop", {
       value: {
         platform: "linux",
         window: {
@@ -17,7 +17,7 @@ test("the desktop app finds text in the open chat", async ({ page }, testInfo) =
       },
     });
   });
-  await signup(page, `find-${Date.now()}@rakazo.test`, "password12", "Find Chat");
+  await signup(page, `find-${Date.now()}@autobots.test`, "password12", "Find Chat");
   await completeOnboarding(page);
   await page.goto("/app");
   await page.waitForURL(/\/app\/[^/]+$/);

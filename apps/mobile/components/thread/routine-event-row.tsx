@@ -1,7 +1,7 @@
+import { botInboundUrl, isIdentityConfirmationRequired } from "@autobots/contracts";
+import { errorCode } from "@autobots/core";
+import { bestEffort } from "@autobots/logging/best-effort";
 import { useLingui } from "@lingui/react/macro";
-import { botInboundUrl, isIdentityConfirmationRequired } from "@rakazo/contracts";
-import { errorCode } from "@rakazo/core";
-import { bestEffort } from "@rakazo/logging/best-effort";
 import * as Clipboard from "expo-clipboard";
 import { useIsFocused } from "expo-router";
 import { useRef } from "react";

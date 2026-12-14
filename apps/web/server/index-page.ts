@@ -5,7 +5,7 @@ import path from "node:path";
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
 /**
- * The address link crawlers reach the app at, from `RAKAZO_HOST`. A loopback host has none,
+ * The address link crawlers reach the app at, from `AUTOBOTS_HOST`. A loopback host has none,
  * since no crawler can reach it, and a public host is served over TLS.
  */
 export function publicOrigin(host: string | undefined): string | undefined {

@@ -1,4 +1,4 @@
-import { BOT_MCP_CONSENT_PATH, BOT_MCP_PATH } from "@rakazo/contracts/mcp-paths";
+import { BOT_MCP_CONSENT_PATH, BOT_MCP_PATH } from "@autobots/contracts/mcp-paths";
 
 export const MCP_SCOPE = "mcp:use";
 

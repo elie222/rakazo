@@ -10,9 +10,9 @@ import {
   provisionComputer,
   releaseComputerExecutionLease,
   screenLeaseIdForRun,
-} from "@rakazo/adapters";
-import type { createApp } from "@rakazo/api/app";
-import { approvalEffectKey } from "@rakazo/core/node/approval-effect-key";
+} from "@autobots/adapters";
+import type { createApp } from "@autobots/api/app";
+import { approvalEffectKey } from "@autobots/core/node/approval-effect-key";
 import {
   createDb,
   createThreadEvents,
@@ -20,8 +20,8 @@ import {
   loadRunHistoryMessages,
   runAsSystem,
   runAsTenant,
-} from "@rakazo/db";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+} from "@autobots/db";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { discardBotIntroFromCreate } from "../discard-bot-intro.js";
 import { asSystem } from "../system-db.js";
 
@@ -40,8 +40,8 @@ describeIntegration("run executor lifecycle", () => {
   const stamp = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 
   beforeAll(async () => {
-    dataDir = mkdtempSync(path.join(tmpdir(), "rakazo-executor-lifecycle-"));
-    const { createApp } = await import("@rakazo/api/app");
+    dataDir = mkdtempSync(path.join(tmpdir(), "autobots-executor-lifecycle-"));
+    const { createApp } = await import("@autobots/api/app");
     handles = await createApp({
       databaseUrl: process.env.DATABASE_URL!,
       dataDir,
@@ -60,101 +60,6 @@ describeIntegration("run executor lifecycle", () => {
       await handles?.stop();
     } finally {
       if (dataDir) rmSync(dataDir, { recursive: true, force: true });
-    }
-  });
-
-  it.each([
-    { label: "user", trigger: "user", role: "user", canRead: true },
-    { label: "user-follow-up", trigger: "follow_up", role: "user", canRead: true },
-    { label: "bot-follow-up", trigger: "follow_up", role: "bot", canRead: false },
-  ] as const)("scopes meeting transcript access for $label chat turns", async (scenario) => {
-    const question = "What happened in the meeting before these?";
-    const seeded = await seedRun(`meeting-${scenario.label}`, question);
-    const source = await runAsSystem("test fixture", () =>
-      createThreadMessage(handles.prisma, {
-        threadId: seeded.thread.id,
-        role: scenario.role,
-        blocks: [{ kind: "text", text: question }],
-      }),
-    );
-    await db.run.update({
-      where: { id: seeded.run.id },
-      data: { trigger: scenario.trigger, sourceMessageId: source.id },
-    });
-    const closedAt = new Date(Date.now() - 60_000);
-    const identity = {
-      spaceId: seeded.me.spaceId,
-      userId: seeded.me.userId,
-      botId: seeded.bot.id,
-      provider: "emulator",
-      platform: "google_meet",
-      shareTranscript: true,
-      expiresAt: new Date(),
-    };
-    const meeting = await db.meetingSession.create({
-      data: {
-        ...identity,
-        status: "ready",
-        transcript: JSON.stringify([
-          { speaker: "Sam", startMs: 0, text: "The deadline is Friday." },
-        ]),
-        closedAt,
-      },
-    });
-    await db.meetingSession.createMany({
-      data: Array.from({ length: 5 }, (_, index) => ({
-        ...identity,
-        status: "processing",
-        closedAt: new Date(closedAt.getTime() + (index + 1) * 1_000),
-      })),
-    });
-    const originalRun = handles.runtime.run.bind(handles.runtime);
-    const read = vi.fn();
-    const runtime = vi
-      .spyOn(handles.runtime, "run")
-      .mockImplementation(async function* (request, context) {
-        if (request.runId !== seeded.run.id) {
-          yield* originalRun(request, context);
-          return;
-        }
-        const toolNames = request.tools.map(({ name }) => name);
-        read(request.prompt, toolNames);
-        if (!scenario.canRead) {
-          yield { type: "done", text: "Done." };
-          return;
-        }
-        yield {
-          type: "tool",
-          name: "read_meeting_transcript",
-          args: { meeting_id: meeting.id },
-          executionId: "read-meeting",
-        };
-        yield { type: "done", text: "The deadline is Friday." };
-      });
-    try {
-      await runAsTenant(seeded.me, () =>
-        handles.executor.continueRun(seeded.run.id, "meeting-worker"),
-      );
-      if (!scenario.canRead) {
-        expect(read).toHaveBeenCalledWith(
-          expect.not.stringContaining(meeting.id),
-          expect.not.arrayContaining(["read_meeting_transcript"]),
-        );
-        return;
-      }
-      expect(read).toHaveBeenCalledWith(
-        expect.stringContaining(meeting.id),
-        expect.arrayContaining(["read_meeting_transcript"]),
-      );
-      const completion = await db.event.findFirstOrThrow({
-        where: { runId: seeded.run.id, type: "agent.tool.completed" },
-      });
-      expect(completion.payload).toMatchObject({
-        name: "read_meeting_transcript",
-        outcome: "succeeded",
-      });
-    } finally {
-      runtime.mockRestore();
     }
   });
 
@@ -223,7 +128,7 @@ describeIntegration("run executor lifecycle", () => {
   it("records an uncertain result without replaying an interrupted external effect", async () => {
     const prompt = "write this to the destination crm as a note";
     const seeded = await seedRun("uncertain-effect", prompt);
-    const args = { collection: "notes", title: "Rakazo result", body: prompt };
+    const args = { collection: "notes", title: "Autobots result", body: prompt };
     const executionId = approvalEffectKey(seeded.run.id, "destination.write", args);
     await db.externalEffect.create({
       data: {
@@ -263,7 +168,7 @@ describeIntegration("run executor lifecycle", () => {
   it("recreates the approval pause when an intended effect was interrupted before the card", async () => {
     const prompt = "write this to the destination crm as a note";
     const seeded = await seedRun("interrupted-before-approval", prompt);
-    const args = { collection: "notes", title: "Rakazo result", body: prompt };
+    const args = { collection: "notes", title: "Autobots result", body: prompt };
     const executionId = approvalEffectKey(seeded.run.id, "destination.write", args);
     const effect = await db.externalEffect.create({
       data: {
@@ -727,7 +632,7 @@ describeIntegration("run executor lifecycle", () => {
 
   it("applies the same no-parallel-run rule to the targeted group member", async () => {
     const cookie = await signup(
-      `executor-group-steering-${stamp}@rakazo.test`,
+      `executor-group-steering-${stamp}@autobots.test`,
       "Executor group steering",
     );
     const me = await rpc<{ userId: string; spaceId: string }>(cookie, "me");
@@ -1673,7 +1578,7 @@ describeIntegration("run executor lifecycle", () => {
     } = {},
     computerMode?: "team" | "dedicated",
   ) {
-    const cookie = await signup(`executor-${label}-${stamp}@rakazo.test`, `Executor ${label}`);
+    const cookie = await signup(`executor-${label}-${stamp}@autobots.test`, `Executor ${label}`);
     const me = await rpc<{ userId: string; spaceId: string }>(cookie, "me");
     const bot = await rpc<{ id: string }>(cookie, "bots/create", {
       name: `Executor ${label}`,

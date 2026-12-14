@@ -1,5 +1,5 @@
+import type { Actor } from "@autobots/contracts";
 import { createRouterClient } from "@orpc/server";
-import type { Actor } from "@rakazo/contracts";
 import { describe, expect, it, vi } from "vitest";
 import type { RouterDeps } from "../router.js";
 import { appHandler, createRouter, handle } from "../router-test-support.js";
@@ -8,7 +8,7 @@ describe("routine live Codex model validation", () => {
   it.each(["create", "update"] as const)(
     "saves a listed live-only model on %s and rejects an unlisted id",
     async (operation) => {
-      const actor = { userId: "user-1", spaceId: "space-1", email: "user@rakazo.test" };
+      const actor = { userId: "user-1", spaceId: "space-1", email: "user@autobots.test" };
       const modelId = "gpt-6-luna-latest";
       const stamp = new Date("2026-01-01T00:00:00Z");
       const row = {
@@ -273,7 +273,7 @@ describe("routines.update", () => {
   const actor = {
     spaceId: "space-1",
     userId: "user-1",
-    email: "user@rakazo.test",
+    email: "user@autobots.test",
     isDeploymentOwner: true,
   } satisfies Actor;
   const routine = {
@@ -784,7 +784,7 @@ describe("routine watch creation boundaries", () => {
   const actor = {
     spaceId: "space-1",
     userId: "user-1",
-    email: "user@rakazo.test",
+    email: "user@autobots.test",
     isDeploymentOwner: true,
   } satisfies Actor;
 
@@ -963,14 +963,14 @@ describe("creator-only inbound event triggers", () => {
         },
         run: { updateManyAndReturn: vi.fn(async () => []) },
       },
-      env: { sandboxProvider: "fake", inboundEmailDomain: "bots.rakazo.test" },
+      env: { sandboxProvider: "fake", inboundEmailDomain: "bots.autobots.test" },
       events: { append: vi.fn(async () => undefined) },
       jobs: { enqueue: vi.fn(), cancel: vi.fn() },
     } as unknown as RouterDeps;
     const actor = {
       spaceId: "space-1",
       userId: caller,
-      email: `${caller}@rakazo.test`,
+      email: `${caller}@autobots.test`,
       isDeploymentOwner: false,
     } satisfies Actor;
     const client = createRouterClient(createRouter(deps), { context: { actor } as never });
@@ -1070,7 +1070,7 @@ describe("creator-only inbound event triggers", () => {
             actor: {
               spaceId: "space-1",
               userId: caller,
-              email: `${caller}@rakazo.test`,
+              email: `${caller}@autobots.test`,
               isDeploymentOwner: false,
             } satisfies Actor,
           } as never,

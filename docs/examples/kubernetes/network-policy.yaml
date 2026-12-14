@@ -2,10 +2,10 @@
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: rakazo-default-deny
+  name: autobots-default-deny
   labels:
-    rakazo.example/phase: foundation
-  namespace: rakazo
+    autobots.example/phase: foundation
+  namespace: autobots
 spec:
   podSelector: {}
   policyTypes:
@@ -15,10 +15,10 @@ spec:
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: rakazo-computers
+  name: autobots-computers
   labels:
-    rakazo.example/phase: foundation
-  namespace: rakazo-sandboxes
+    autobots.example/phase: foundation
+  namespace: autobots-sandboxes
 spec:
   podSelector: {}
   policyTypes:
@@ -28,22 +28,22 @@ spec:
     - from:
         - namespaceSelector:
             matchLabels:
-              kubernetes.io/metadata.name: rakazo
+              kubernetes.io/metadata.name: autobots
           podSelector:
             matchLabels:
-              app: rakazo-api
+              app: autobots-api
         - namespaceSelector:
             matchLabels:
-              kubernetes.io/metadata.name: rakazo
+              kubernetes.io/metadata.name: autobots
           podSelector:
             matchLabels:
-              app: rakazo-worker
+              app: autobots-worker
         - namespaceSelector:
             matchLabels:
-              kubernetes.io/metadata.name: rakazo
+              kubernetes.io/metadata.name: autobots
           podSelector:
             matchLabels:
-              app: rakazo-web
+              app: autobots-web
       ports:
         - port: 6080
           protocol: TCP
@@ -89,14 +89,14 @@ spec:
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: rakazo-postgres
+  name: autobots-postgres
   labels:
-    rakazo.example/phase: foundation
-  namespace: rakazo
+    autobots.example/phase: foundation
+  namespace: autobots
 spec:
   podSelector:
     matchLabels:
-      app: rakazo-postgres
+      app: autobots-postgres
   policyTypes:
     - Ingress
     - Egress
@@ -104,16 +104,16 @@ spec:
     - from:
         - podSelector:
             matchLabels:
-              app: rakazo-api
+              app: autobots-api
         - podSelector:
             matchLabels:
-              app: rakazo-worker
+              app: autobots-worker
         - podSelector:
             matchLabels:
-              app: rakazo-migrate
+              app: autobots-migrate
         - podSelector:
             matchLabels:
-              app: rakazo-bootstrap
+              app: autobots-bootstrap
       ports:
         - port: 5432
   egress: []
@@ -121,14 +121,14 @@ spec:
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: rakazo-web
+  name: autobots-web
   labels:
-    rakazo.example/phase: foundation
-  namespace: rakazo
+    autobots.example/phase: foundation
+  namespace: autobots
 spec:
   podSelector:
     matchLabels:
-      app: rakazo-web
+      app: autobots-web
   policyTypes:
     - Ingress
     - Egress
@@ -158,13 +158,13 @@ spec:
     - to:
         - podSelector:
             matchLabels:
-              app: rakazo-api
+              app: autobots-api
       ports:
         - port: 3100
     - to:
         - namespaceSelector:
             matchLabels:
-              kubernetes.io/metadata.name: rakazo-sandboxes
+              kubernetes.io/metadata.name: autobots-sandboxes
       ports:
         - port: 6080
           protocol: TCP
@@ -175,14 +175,14 @@ spec:
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: rakazo-api
+  name: autobots-api
   labels:
-    rakazo.example/phase: foundation
-  namespace: rakazo
+    autobots.example/phase: foundation
+  namespace: autobots
 spec:
   podSelector:
     matchLabels:
-      app: rakazo-api
+      app: autobots-api
   policyTypes:
     - Ingress
     - Egress
@@ -190,10 +190,10 @@ spec:
     - from:
         - podSelector:
             matchLabels:
-              app: rakazo-web
+              app: autobots-web
         - podSelector:
             matchLabels:
-              app: rakazo-worker
+              app: autobots-worker
       ports:
         - port: 3100
   egress:
@@ -212,19 +212,19 @@ spec:
     - to:
         - podSelector:
             matchLabels:
-              app: rakazo-postgres
+              app: autobots-postgres
       ports:
         - port: 5432
     - to:
         - podSelector:
             matchLabels:
-              app: rakazo-api
+              app: autobots-api
       ports:
         - port: 3100
     - to:
         - namespaceSelector:
             matchLabels:
-              kubernetes.io/metadata.name: rakazo-sandboxes
+              kubernetes.io/metadata.name: autobots-sandboxes
       ports:
         - port: 6080
           protocol: TCP
@@ -260,14 +260,14 @@ spec:
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: rakazo-worker
+  name: autobots-worker
   labels:
-    rakazo.example/phase: foundation
-  namespace: rakazo
+    autobots.example/phase: foundation
+  namespace: autobots
 spec:
   podSelector:
     matchLabels:
-      app: rakazo-worker
+      app: autobots-worker
   policyTypes:
     - Ingress
     - Egress
@@ -288,19 +288,19 @@ spec:
     - to:
         - podSelector:
             matchLabels:
-              app: rakazo-postgres
+              app: autobots-postgres
       ports:
         - port: 5432
     - to:
         - podSelector:
             matchLabels:
-              app: rakazo-api
+              app: autobots-api
       ports:
         - port: 3100
     - to:
         - namespaceSelector:
             matchLabels:
-              kubernetes.io/metadata.name: rakazo-sandboxes
+              kubernetes.io/metadata.name: autobots-sandboxes
       ports:
         - port: 6080
           protocol: TCP
@@ -336,14 +336,14 @@ spec:
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: rakazo-migrate
+  name: autobots-migrate
   labels:
-    rakazo.example/phase: foundation
-  namespace: rakazo
+    autobots.example/phase: foundation
+  namespace: autobots
 spec:
   podSelector:
     matchLabels:
-      app: rakazo-migrate
+      app: autobots-migrate
   policyTypes:
     - Ingress
     - Egress
@@ -364,21 +364,21 @@ spec:
     - to:
         - podSelector:
             matchLabels:
-              app: rakazo-postgres
+              app: autobots-postgres
       ports:
         - port: 5432
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: rakazo-bootstrap
+  name: autobots-bootstrap
   labels:
-    rakazo.example/phase: foundation
-  namespace: rakazo
+    autobots.example/phase: foundation
+  namespace: autobots
 spec:
   podSelector:
     matchLabels:
-      app: rakazo-bootstrap
+      app: autobots-bootstrap
   policyTypes:
     - Ingress
     - Egress
@@ -399,6 +399,6 @@ spec:
     - to:
         - podSelector:
             matchLabels:
-              app: rakazo-postgres
+              app: autobots-postgres
       ports:
         - port: 5432

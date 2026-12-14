@@ -1,7 +1,7 @@
-import type { AdapterContext, AgentHomeStore, SandboxProvider } from "@rakazo/adapter-kit";
-import { removeAgentHome, toComputerRef } from "@rakazo/adapters";
-import type { HeldLease, PrismaClient } from "@rakazo/db";
-import { assertLeaseHeld, recordComputerRunEnd } from "@rakazo/db";
+import type { AdapterContext, AgentHomeStore, SandboxProvider } from "@autobots/adapter-kit";
+import { removeAgentHome, toComputerRef } from "@autobots/adapters";
+import type { HeldLease, PrismaClient } from "@autobots/db";
+import { assertLeaseHeld, recordComputerRunEnd } from "@autobots/db";
 
 export const DELETABLE_COMPUTER_SELECT = {
   id: true,

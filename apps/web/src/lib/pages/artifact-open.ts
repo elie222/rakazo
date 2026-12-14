@@ -1,4 +1,4 @@
-import { bestEffort } from "@rakazo/logging/best-effort";
+import { bestEffort } from "@autobots/logging/best-effort";
 import { recheckSessionOnUnauthorized, withSpaceHeaders } from "../query/rpc";
 
 export type ArtifactTarget = { botId: string } | { groupId: string };
@@ -27,7 +27,7 @@ export async function uploadArtifactFile(
       headers: withSpaceHeaders(
         {
           "content-type": "application/octet-stream",
-          "x-rakazo-file-name": encodeURIComponent(name),
+          "x-autobots-file-name": encodeURIComponent(name),
         },
         spaceId,
       ),

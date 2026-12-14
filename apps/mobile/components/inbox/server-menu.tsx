@@ -1,5 +1,5 @@
+import type { OrganizationList } from "@autobots/contracts";
 import { useLingui } from "@lingui/react/macro";
-import type { OrganizationList } from "@rakazo/contracts";
 import { useNavigation, useRouter } from "expo-router";
 import { Alert } from "react-native";
 import { saveApiBase } from "../../lib/api/api-server";

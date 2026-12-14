@@ -1,15 +1,15 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { basename, extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { serve } from "@hono/node-server";
 import {
   ComposioConnector,
   FakeComposioClient,
   PipedreamConnector,
   ThirdPartyConnectorEmulator,
-} from "@rakazo/adapters";
-import { createApp } from "@rakazo/api/app";
-import { stopOnShutdownSignals } from "@rakazo/core/node/shutdown-signals";
+} from "@autobots/adapters";
+import { createApp } from "@autobots/api/app";
+import { stopOnShutdownSignals } from "@autobots/core/node/shutdown-signals";
+import { serve } from "@hono/node-server";
 
 /**
  * The API with offline app connectors, for developing a client's connect flow with no vendor

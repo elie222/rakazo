@@ -1,6 +1,6 @@
 vi.mock("../settings/ai-consent", () => ({ promptAiConsent: vi.fn() }));
 
-import { IDLE_TIMEOUT_MS, MAX_RPC_RESPONSE_BYTES } from "@rakazo/core";
+import { IDLE_TIMEOUT_MS, MAX_RPC_RESPONSE_BYTES } from "@autobots/core";
 import * as SecureStore from "expo-secure-store";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { subscribeThread } from "./api-live.js";

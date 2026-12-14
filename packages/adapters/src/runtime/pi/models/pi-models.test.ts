@@ -2,14 +2,13 @@ import {
   ConnectionSetupError,
   DEFAULT_MODEL_CONTEXT_WINDOW,
   MODEL_KEY_FORMAT_ERROR,
-} from "@rakazo/contracts";
-import { expectLinearTime } from "@rakazo/contracts/test-timing";
-import { modelSettingsRequest } from "@rakazo/core";
-import { deferred } from "@rakazo/core/test-async";
+} from "@autobots/contracts";
+import { expectLinearTime } from "@autobots/contracts/test-timing";
+import { modelSettingsRequest } from "@autobots/core";
+import { deferred } from "@autobots/core/test-async";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { COMPATIBLE_ENDPOINT_PRESETS } from "../../../models/endpoints/openai-compatible-url.js";
-import type { SpaceCatalogAuth } from "../../../models/model-selection.js";
-import { defaultCatalogModelId, spaceCanRunCatalogModel } from "../../../models/model-selection.js";
+import { defaultCatalogModelId } from "../../../models/model-selection.js";
 import { modelAcceptsImageInput } from "../../../models/model-vision.js";
 import { MODEL_CONNECT_TIMEOUT_MS } from "../pi-runtime-limits.js";
 import {
@@ -283,7 +282,7 @@ describe("Pi model catalog", () => {
         providerName: "OpenAI",
         auth: "api-key",
         subscription: false,
-        billing: "Uses your OpenAI API key. Rakazo does not pay for model usage.",
+        billing: "Uses your OpenAI API key. Autobots does not pay for model usage.",
       });
       expect(entry.oauthLabel).toBeUndefined();
       expect(entry.signIn).toBeUndefined();
@@ -296,7 +295,7 @@ describe("Pi model catalog", () => {
         providerName: "Azure OpenAI",
         auth: "api-key",
         subscription: false,
-        billing: "Uses your Azure OpenAI API key. Rakazo does not pay for model usage.",
+        billing: "Uses your Azure OpenAI API key. Autobots does not pay for model usage.",
       });
     }
   });
@@ -417,8 +416,8 @@ describe("Pi model catalog", () => {
     expect(routing("cloudflare-ai-gateway")).toEqual(["accountId", "gatewayId"]);
     expect(routing("anthropic")).toBeUndefined();
 
-    const previous = process.env.RAKAZO_OPENAI_COMPAT_ALLOW_PUBLIC;
-    process.env.RAKAZO_OPENAI_COMPAT_ALLOW_PUBLIC = "0";
+    const previous = process.env.AUTOBOTS_OPENAI_COMPAT_ALLOW_PUBLIC;
+    process.env.AUTOBOTS_OPENAI_COMPAT_ALLOW_PUBLIC = "0";
     try {
       await expect(
         probeOpenAiCompatibleModels(
@@ -443,8 +442,8 @@ describe("Pi model catalog", () => {
         expect(requestedUrl).toContain(baseUrl);
       }
     } finally {
-      if (previous === undefined) delete process.env.RAKAZO_OPENAI_COMPAT_ALLOW_PUBLIC;
-      else process.env.RAKAZO_OPENAI_COMPAT_ALLOW_PUBLIC = previous;
+      if (previous === undefined) delete process.env.AUTOBOTS_OPENAI_COMPAT_ALLOW_PUBLIC;
+      else process.env.AUTOBOTS_OPENAI_COMPAT_ALLOW_PUBLIC = previous;
     }
   });
 
@@ -481,15 +480,15 @@ describe("Pi model catalog", () => {
 
   it("adds a configured OpenRouter model that is newer than the static catalog", async () => {
     vi.stubEnv("PI_DEFAULT_PROVIDER", " openrouter ");
-    vi.stubEnv("PI_DEFAULT_MODEL", " rakazo-test/unknown-future-model ");
+    vi.stubEnv("PI_DEFAULT_MODEL", " autobots-test/unknown-future-model ");
     vi.resetModules();
 
     const { listPiCatalog: listConfiguredCatalog } = await import("./pi-models.js");
     const entry = listConfiguredCatalog()[0];
     expect(entry).toMatchObject({
       provider: "openrouter",
-      id: "rakazo-test/unknown-future-model",
-      label: "rakazo-test/unknown-future-model",
+      id: "autobots-test/unknown-future-model",
+      label: "autobots-test/unknown-future-model",
       contextWindow: DEFAULT_MODEL_CONTEXT_WINDOW,
       live: true,
     });
@@ -646,48 +645,6 @@ describe("models agents can run", () => {
       { provider: "openrouter", id: "fixture/model:batch" },
     ];
     expect(offeredCatalog(entries, new Set(["google:gemini-2.5-flash"]))).toEqual([entries[0]]);
-  });
-
-  describe("models Rakazo credits cannot price", () => {
-    const credits: SpaceCatalogAuth = {
-      managedProvider: "openrouter",
-      byProvider: { openrouter: "api_key" },
-      byModel: {},
-      secretIdByProvider: {},
-      secretIdByModel: {},
-    };
-    const ownKey: SpaceCatalogAuth = {
-      byProvider: { openrouter: "api_key" },
-      byModel: {},
-      secretIdByProvider: { openrouter: "personal-secret" },
-      secretIdByModel: {},
-    };
-
-    it.each(["openrouter/free", "openrouter/pareto-code", "auto", "google/gemma-4-31b-it:free"])(
-      "keeps %s for an own key but not on credits",
-      (id) => {
-        const entry = { provider: "openrouter", id };
-        expect(spaceCanRunCatalogModel(credits, entry)).toBe(false);
-        expect(spaceCanRunCatalogModel(ownKey, entry)).toBe(true);
-        expect(
-          spaceCanRunCatalogModel(
-            { ...credits, secretIdByModel: { openrouter: { [id]: "model-secret" } } },
-            entry,
-          ),
-        ).toBe(true);
-      },
-    );
-
-    it("offers priced models on credits", () => {
-      const entry = { provider: "openrouter", id: "anthropic/claude-haiku-5.5" };
-      expect(spaceCanRunCatalogModel(credits, entry)).toBe(true);
-    });
-
-    it("treats a live id the registry does not price as unpriced on credits", () => {
-      expect(spaceCanRunCatalogModel(credits, { provider: "openrouter", id: "fixture/live" })).toBe(
-        false,
-      );
-    });
   });
 
   it("judges live ids the catalog does not bundle by their id", () => {

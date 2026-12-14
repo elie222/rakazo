@@ -5,7 +5,7 @@ test("computer rail resizes its preview and remembers width", async ({ page }, t
   await page.setViewportSize({ width: 1500, height: 1000 });
   await signup(
     page,
-    `computer-prefs-${Date.now()}@rakazo.test`,
+    `computer-prefs-${Date.now()}@autobots.test`,
     "password12",
     "Computer Preferences",
   );
@@ -32,7 +32,7 @@ test("computer rail resizes its preview and remembers width", async ({ page }, t
   }
   await expect.poll(async () => (await panel.boundingBox())!.width).toBeGreaterThan(600);
   const preferredWidth = await page.evaluate(() =>
-    Number(localStorage.getItem("rakazo:right-panel-width")),
+    Number(localStorage.getItem("autobots:right-panel-width")),
   );
   await expect
     .poll(async () => Math.round((await panel.boundingBox())!.width))
@@ -40,7 +40,7 @@ test("computer rail resizes its preview and remembers width", async ({ page }, t
   await page.setViewportSize({ width: 1000, height: 1000 });
   await expect(separator).toHaveAttribute("aria-valuemax", "364");
   await expect.poll(async () => Math.round((await panel.boundingBox())!.width)).toBe(364);
-  expect(await page.evaluate(() => localStorage.getItem("rakazo:right-panel-width"))).toBe(
+  expect(await page.evaluate(() => localStorage.getItem("autobots:right-panel-width"))).toBe(
     String(preferredWidth),
   );
   await page.setViewportSize({ width: 1500, height: 1000 });
@@ -60,7 +60,7 @@ test("computer rail resizes its preview and remembers width", async ({ page }, t
 
 test("phone composer menu and settings panel stay tappable", async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await signup(page, `phone-settings-${Date.now()}@rakazo.test`, "password12", "Phone Settings");
+  await signup(page, `phone-settings-${Date.now()}@autobots.test`, "password12", "Phone Settings");
   await completeOnboarding(page);
   await page.getByRole("combobox", { name: /^Message/ }).fill("/");
   // Tap at the start edge, where the sidebar swipe strip runs beside the chat.

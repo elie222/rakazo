@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { abortableDelay } from "@rakazo/core";
+import { abortableDelay } from "@autobots/core";
 import type { JudgeInput } from "../../evals/judge.js";
 import type { Flow, FlowComputer, FlowEvidence, TranscriptEntry } from "../flow.js";
 import { check, runCommand } from "../flow.js";
@@ -140,7 +140,7 @@ function referenceRun(report: string, pdfs: HeldPdf[], retried = false): JudgeIn
   );
 }
 const held = (name: string, invoices: string[], errorPages = 0): HeldPdf => ({
-  path: `/home/rakazo/${name}.pdf`,
+  path: `/home/autobots/${name}.pdf`,
   valid: true,
   pages: invoices.length + errorPages,
   invoices,

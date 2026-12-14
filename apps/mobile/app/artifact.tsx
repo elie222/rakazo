@@ -1,10 +1,10 @@
+import { ChatMarkdown } from "@autobots/chat-ui/native";
+import type { ArtifactWithContent } from "@autobots/contracts";
+import { artifactPreviewKind } from "@autobots/contracts";
+import { errorCode, errorStatus } from "@autobots/core";
+import { bestEffort } from "@autobots/logging/best-effort";
 import { ph, t } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import { ChatMarkdown } from "@rakazo/chat-ui/native";
-import type { ArtifactWithContent } from "@rakazo/contracts";
-import { artifactPreviewKind } from "@rakazo/contracts";
-import { errorCode, errorStatus } from "@rakazo/core";
-import { bestEffort } from "@rakazo/logging/best-effort";
 import type { File } from "expo-file-system";
 import { useFocusEffect, useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
 import type { ReactNode } from "react";

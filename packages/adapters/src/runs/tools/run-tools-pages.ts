@@ -1,4 +1,4 @@
-import type { MessageBlock } from "@rakazo/contracts";
+import type { MessageBlock } from "@autobots/contracts";
 import {
   Id,
   IsoDate,
@@ -9,15 +9,15 @@ import {
   PAGE_TITLE_MAX_LENGTH,
   PageIconColorSchema,
   PageTitleSchema,
-} from "@rakazo/contracts";
+} from "@autobots/contracts";
 import {
   CARD_TITLE_ESCAPED_CHARACTERS,
   containsSecret,
   escapeSearchWildcards,
   redactSecrets,
   textEditsGiven,
-} from "@rakazo/core";
-import type { Prisma } from "@rakazo/db";
+} from "@autobots/core";
+import type { Prisma } from "@autobots/db";
 import {
   isUniqueViolation,
   pageImageNames,
@@ -27,10 +27,10 @@ import {
   runAsSystem,
   signalPage,
   signalPageUsers,
-} from "@rakazo/db";
-import { bestEffort } from "@rakazo/logging";
-import { isPageIcon } from "@rakazo/page-kit/icon-names";
-import { checkPageSource, PAGE_KIT_GUIDE } from "@rakazo/page-kit/validate";
+} from "@autobots/db";
+import { bestEffort } from "@autobots/logging";
+import { isPageIcon } from "@autobots/page-kit/icon-names";
+import { checkPageSource, PAGE_KIT_GUIDE } from "@autobots/page-kit/validate";
 import { z } from "zod";
 import { MAX_APPROVAL_DETAIL_LENGTH } from "../../approvals/approval-ask.js";
 import { argumentGiven } from "../../bots/update-bot-patch.js";

@@ -1,13 +1,13 @@
 import { promisify } from "node:util";
 import { gunzip } from "node:zlib";
-import { AnalyticsScreen } from "@rakazo/contracts";
+import { AnalyticsScreen } from "@autobots/contracts";
 import {
   CORRELATION_TAG_KEYS,
   isMonitoringUserId,
   sanitizeMonitoringEvent,
   scrubMonitoringText,
   stripMonitoringUrl,
-} from "@rakazo/logging/monitoring";
+} from "@autobots/logging/monitoring";
 
 const decompress = promisify(gunzip);
 const MAX_BYTES = 1024 * 1024;
@@ -210,5 +210,5 @@ export async function sanitizeNativeEnvelope(
     output.push(JSON.stringify({ type: "event", length: encoder.encode(event).length }), event);
   }
   if (!events) throw new Error("No error events");
-  return encoder.encode(output.join("\n") + "\n");
+  return encoder.encode(`${output.join("\n")}\n`);
 }

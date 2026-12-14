@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="autobots_call_channel">चल रही कॉल</string>
+  <string name="autobots_call_title">Autobots कॉल</string>
+  <string name="autobots_call_text">माइक्रोफ़ोन चालू है</string>
+</resources>

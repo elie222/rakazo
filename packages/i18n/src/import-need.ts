@@ -1,4 +1,4 @@
-import type { AgentImportNeed } from "@rakazo/contracts";
+import type { AgentImportNeed } from "@autobots/contracts";
 
 type ImportNeedMessage = { id: string; message: string; values?: Record<string, string> };
 

@@ -1,5 +1,5 @@
-import { BACKGROUND_HELPER_TRIGGER, HELPER_RESULT_TRIGGER } from "@rakazo/core";
-import { sitesInText, urlSite } from "@rakazo/core/egress";
+import { BACKGROUND_HELPER_TRIGGER, HELPER_RESULT_TRIGGER } from "@autobots/core";
+import { sitesInText, urlSite } from "@autobots/core/egress";
 
 /**
  * Where an action's targets came from, worked out by the server rather than asked of the reviewer.

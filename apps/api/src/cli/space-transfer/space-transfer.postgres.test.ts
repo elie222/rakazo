@@ -1,8 +1,8 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { Readable, Writable } from "node:stream";
-import type { ObjectStorage } from "@rakazo/adapter-kit";
-import { EncryptedSecretStore, ObjectArtifactStore, openVaultValue } from "@rakazo/adapters";
-import type { PrismaClient } from "@rakazo/db";
+import type { ObjectStorage } from "@autobots/adapter-kit";
+import { EncryptedSecretStore, ObjectArtifactStore, openVaultValue } from "@autobots/adapters";
+import type { PrismaClient } from "@autobots/db";
 import {
   asSystem,
   bootstrapUserSpace,
@@ -15,7 +15,7 @@ import {
   masterKeysFromEnv,
   runAsSystem,
   withLocalMasterKeys,
-} from "@rakazo/db";
+} from "@autobots/db";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { BundleEnd } from "./transfer-bundle.js";
 import { deleteSource } from "./transfer-delete.js";
@@ -296,9 +296,6 @@ dbTests("moving Spaces between installs", { timeout: 180_000 }, () => {
         acceptedAt: new Date(),
         acceptedByUserId: ids.b,
       },
-    });
-    await old.billingAccount.create({
-      data: { organizationId, customerId: `customer-${organizationId}` },
     });
     const task = await current.task.create({
       data: {
@@ -808,19 +805,14 @@ dbTests("moving Spaces between installs", { timeout: 180_000 }, () => {
       await source.space.count({ where: { id: { in: [seeded.team, seeded.defaultSpace] } } }),
     ).toBe(0);
     expect(await source.spaceInvite.count({ where: { spaceId: seeded.team } })).toBe(0);
-    // Its billing record keeps the organization, with its members, on the source.
-    expect(await source.organization.count({ where: { id: seeded.organization } })).toBe(1);
-    expect(
-      await source.billingAccount.count({ where: { organizationId: seeded.organization } }),
-    ).toBe(1);
+    // Nothing the source keeps names the organization, so it leaves with its Spaces.
+    expect(await source.organization.count({ where: { id: seeded.organization } })).toBe(0);
     expect(
       await source.organizationModelConnection.count({ where: { id: seeded.modelConnection } }),
-    ).toBe(1);
-    expect(end.followUps).toMatchObject({
-      "Organizations `delete-source` keeps on the source, because its billing records name them": [
-        seeded.organization,
-      ],
-    });
+    ).toBe(0);
+    expect(Object.keys(end.followUps ?? {})).not.toContain(
+      "Organizations `delete-source` keeps on the source, because its billing records name them",
+    );
     expect(await source.space.count({ where: { id: seeded.elsewhere } })).toBe(1);
     expect(await source.user.count({ where: { id: { in: Object.values(ids) } } })).toBe(6);
     expect(await source.paymentWallet.count({ where: { userId: ids.a } })).toBe(1);

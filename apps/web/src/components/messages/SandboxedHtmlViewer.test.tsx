@@ -2,7 +2,7 @@
 
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { HTML_VIEWER_PATH } from "@rakazo/contracts/content-security-policy";
+import { HTML_VIEWER_PATH } from "@autobots/contracts/content-security-policy";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
@@ -76,7 +76,7 @@ it("posts the guarded preview once the shell loads, and again on change or reloa
   );
   expect(document).toContain('<meta name="referrer" content="no-referrer">');
   expect(document).toContain("https://example.invalid/pixel.png");
-  expect(document).not.toContain("rakazo-page:scroll-preview");
+  expect(document).not.toContain("autobots-page:scroll-preview");
 
   await view.rerender("<p>Next</p>");
   expect(view.postMessage.mock.lastCall?.[0]).toContain("<p>Next</p>");
@@ -90,14 +90,14 @@ it("scrolls a Page card without replacing its sandboxed document", async () => {
   const html = "<p>Long Page</p>";
   const view = await render(html, 0);
   await view.load();
-  expect(view.postMessage.mock.lastCall?.[0]).toContain("rakazo-page:scroll-preview");
+  expect(view.postMessage.mock.lastCall?.[0]).toContain("autobots-page:scroll-preview");
   view.postMessage.mockClear();
 
   await view.rerender(html, 120);
-  const scroll = { type: "rakazo-page:scroll-preview", top: 120 };
+  const scroll = { type: "autobots-page:scroll-preview", top: 120 };
   expect(view.postMessage.mock.calls).toEqual([[scroll, "*"]]);
 
-  const height = { type: "rakazo-page:height", height: 400 };
+  const height = { type: "autobots-page:height", height: 400 };
   await act(async () => {
     window.dispatchEvent(new MessageEvent("message", { source: window, data: height }));
     window.dispatchEvent(
@@ -161,10 +161,10 @@ it("renders only string messages from the embedding app", () => {
   shellFrame.send(shellFrame.parent, "<p>Hello</p>");
   // The gesture guard goes first, ahead of anything the page runs.
   expect(shellFrame.preview.srcdoc).toMatch(
-    /^<script>[^<]*rakazo-page:gesture[^<]*<\/script><p>Hello<\/p>$/,
+    /^<script>[^<]*autobots-page:gesture[^<]*<\/script><p>Hello<\/p>$/,
   );
 
-  const scroll = { type: "rakazo-page:scroll-preview", top: 120 };
+  const scroll = { type: "autobots-page:scroll-preview", top: 120 };
   shellFrame.send({}, scroll);
   shellFrame.send(shellFrame.preview.contentWindow, scroll);
   shellFrame.send(shellFrame.parent, { ...scroll, top: -1 });
@@ -199,8 +199,8 @@ it("vouches for one click or key the guard saw, never a forged, stale or inactiv
   listener?.({ source: parent, data: "<p>Page</p>" });
   const key = /key = "([^"]+)"/.exec(preview.srcdoc)?.[1];
   const page = (data: object) => listener?.({ source: preview.contentWindow, data });
-  const gesture = (value = key) => page({ type: "rakazo-page:gesture", key: value });
-  const copy = (id: string) => page({ type: "rakazo-page:copy", id, text: id });
+  const gesture = (value = key) => page({ type: "autobots-page:gesture", key: value });
+  const copy = (id: string) => page({ type: "autobots-page:copy", id, text: id });
 
   copy("on load");
   gesture("forged");
@@ -208,7 +208,7 @@ it("vouches for one click or key the guard saw, never a forged, stale or inactiv
   gesture();
   copy("first");
   copy("same click");
-  const dimensions = { type: "rakazo-page:height", height: 300, scrollHeight: 900 };
+  const dimensions = { type: "autobots-page:height", height: 300, scrollHeight: 900 };
   listener?.({ source: {}, data: dimensions });
   page({ ...dimensions, stray: "ignored" });
   page({ ...dimensions, height: 400, scrollHeight: Infinity });
@@ -238,20 +238,20 @@ it("vouches for one click or key the guard saw, never a forged, stale or inactiv
     null,
     `${key}:3`,
   ]);
-  expect(posted.filter(({ type }) => type === "rakazo-page:height")).toEqual([
+  expect(posted.filter(({ type }) => type === "autobots-page:height")).toEqual([
     dimensions,
-    { type: "rakazo-page:height", height: 400 },
+    { type: "autobots-page:height", height: 400 },
   ]);
 
   // Escape passes up with the guard's own key even after transient user activation expires.
   posted.length = 0;
-  page({ type: "rakazo-page:escape", key: "forged" });
-  page({ type: "rakazo-page:escape" });
+  page({ type: "autobots-page:escape", key: "forged" });
+  page({ type: "autobots-page:escape" });
   activation.isActive = false;
-  page({ type: "rakazo-page:escape", key });
+  page({ type: "autobots-page:escape", key });
   activation.isActive = true;
-  page({ type: "rakazo-page:escape", key });
-  expect(posted).toEqual([{ type: "rakazo-page:escape" }, { type: "rakazo-page:escape" }]);
+  page({ type: "autobots-page:escape", key });
+  expect(posted).toEqual([{ type: "autobots-page:escape" }, { type: "autobots-page:escape" }]);
 
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -269,13 +269,13 @@ it("calls onEscape only for an escape message from its focused viewer frame", as
       window.dispatchEvent(
         new MessageEvent("message", {
           source: view.iframe.contentWindow,
-          data: { type: "rakazo-page:escape" },
+          data: { type: "autobots-page:escape" },
         }),
       );
       // Wrong source is ignored even when the frame is focused.
       view.iframe.focus();
       window.dispatchEvent(
-        new MessageEvent("message", { source: window, data: { type: "rakazo-page:escape" } }),
+        new MessageEvent("message", { source: window, data: { type: "autobots-page:escape" } }),
       );
     });
     expect(onEscape).not.toHaveBeenCalled();
@@ -285,7 +285,7 @@ it("calls onEscape only for an escape message from its focused viewer frame", as
       window.dispatchEvent(
         new MessageEvent("message", {
           source: view.iframe.contentWindow,
-          data: { type: "rakazo-page:escape" },
+          data: { type: "autobots-page:escape" },
         }),
       );
     });
@@ -460,7 +460,7 @@ it("guard script forwards only trusted, unhandled, non-editable Escape keys", as
     expect(captureListeners).toHaveLength(1);
     expect(bubbleListeners).toHaveLength(1);
 
-    const escapePosts = () => posted.filter((message) => message.type === "rakazo-page:escape");
+    const escapePosts = () => posted.filter((message) => message.type === "autobots-page:escape");
     const fire = async (
       init: {
         trusted?: boolean;
@@ -560,7 +560,7 @@ it("guard script forwards only trusted, unhandled, non-editable Escape keys", as
     cssHiddenDialog.style.display = "none";
     doc.body.append(cssHiddenDialog);
     await fire({ target: doc.body });
-    expect(escapePosts()).toEqual([{ type: "rakazo-page:escape", key }]);
+    expect(escapePosts()).toEqual([{ type: "autobots-page:escape", key }]);
   } finally {
     querySpy.mockRestore();
   }

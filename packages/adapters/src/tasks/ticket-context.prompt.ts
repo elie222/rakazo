@@ -1,4 +1,4 @@
-import { byteLength, escapePromptData, truncateUtf8 } from "@rakazo/core";
+import { byteLength, escapePromptData, truncateUtf8 } from "@autobots/core";
 
 const MAX_TICKET_CONTEXT_BYTES = 4 * 1024;
 

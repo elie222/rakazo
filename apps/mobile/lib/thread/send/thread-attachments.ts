@@ -1,8 +1,8 @@
+import { attachmentMaxBytes, attachmentMaxCount } from "@autobots/contracts";
+import { attachmentsForThread } from "@autobots/core";
 import type { MenuAction } from "@expo/ui/community/menu";
 import { ph, t } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import { attachmentMaxBytes, attachmentMaxCount } from "@rakazo/contracts";
-import { attachmentsForThread } from "@rakazo/core";
 import type { RefObject } from "react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ThreadComposerHandle } from "../../../components/composer/thread-composer";

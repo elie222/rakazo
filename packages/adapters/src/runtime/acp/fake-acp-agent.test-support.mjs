@@ -71,7 +71,7 @@ async function callTool(sessionId, name, args) {
   update(sessionId, {
     sessionUpdate: "tool_call",
     toolCallId: "call-1",
-    name: `rakazo_${name}`,
+    name: `autobots_${name}`,
     title: name,
     status: "pending",
   });
@@ -114,7 +114,7 @@ async function prompt(params) {
     content: { type: "text", text: "hmm" },
   });
   if (text.includes("silent")) return { stopReason: "end_turn" };
-  // Rakazo's continuation after an approval: call the approved request as listed, as a model would.
+  // Autobots's continuation after an approval: call the approved request as listed, as a model would.
   const approved = text.includes("approved the exact tool request")
     ? /^(\w+): (\{.*\})$/m.exec(text)
     : null;

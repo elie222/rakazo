@@ -1,29 +1,29 @@
-import type { AdapterContext, ConnectorCatalogItem } from "@rakazo/adapter-kit";
+import type { AdapterContext, ConnectorCatalogItem } from "@autobots/adapter-kit";
 import {
   connectedContext,
   isLazyCatalogControlRoute,
   loadOrganizationReconnectCheck,
   planLiveConnectionSync,
   sanitizeIntegrationError,
-} from "@rakazo/adapters";
-import type { Actor } from "@rakazo/contracts";
-import type { AppPermissionTool } from "@rakazo/core";
+} from "@autobots/adapters";
+import type { Actor } from "@autobots/contracts";
+import type { AppPermissionTool } from "@autobots/core";
 import {
   appToolApprovalKey,
   availableChatApps,
   deadlineSignal,
   isAvailableChatApp,
   withAbort,
-} from "@rakazo/core";
-import type { Prisma } from "@rakazo/db";
+} from "@autobots/core";
+import type { Prisma } from "@autobots/db";
 import {
   connectionIn,
   connectionListIn,
   IsolationError,
   managedOrganizationId,
   recordSecurityEvent,
-} from "@rakazo/db";
-import { bestEffort, getLogger } from "@rakazo/logging";
+} from "@autobots/db";
+import { bestEffort, getLogger } from "@autobots/logging";
 import { connectionCreatedEvent } from "../auth/security-audit.js";
 import {
   completeConnection,

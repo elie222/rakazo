@@ -1,6 +1,5 @@
-import { Trans, useLingui } from "@lingui/react/macro";
-import type { CronFreq, CronPreset } from "@rakazo/core";
-import { CRON_FREQS, cronFromPreset, defaultCronPreset } from "@rakazo/core";
+import type { CronFreq, CronPreset } from "@autobots/core";
+import { CRON_FREQS, cronFromPreset, defaultCronPreset } from "@autobots/core";
 import {
   Button,
   DropdownMenu,
@@ -10,7 +9,8 @@ import {
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
-} from "@rakazo/ui-web";
+} from "@autobots/ui-web";
+import { Trans, useLingui } from "@lingui/react/macro";
 import { Clock, Eye, GitBranch, Globe, Mail, MessageSquare, Plus } from "lucide-react";
 import { cronFreqLabel } from "../../../lib/routines/cron";
 import type { RoutineDraftState } from "../../../lib/routines/routine-draft";

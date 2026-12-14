@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
-import { deferred, flush } from "@rakazo/core/test-async";
-import type * as UiWeb from "@rakazo/ui-web";
+import { deferred, flush } from "@autobots/core/test-async";
+import type * as UiWeb from "@autobots/ui-web";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ComponentProps, ReactNode } from "react";
 import { act } from "react";
@@ -43,7 +43,7 @@ vi.mock("../../lib/query/rpc", () => ({
   selectedSpaceId: () => null,
 }));
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
-vi.mock("@rakazo/ui-web", async (importOriginal) => {
+vi.mock("@autobots/ui-web", async (importOriginal) => {
   const { buttonVariants, Disclosure, Label, OptionSelect, Stepper, Switch, useCopyText } =
     await importOriginal<typeof UiWeb>();
   const Container = ({ children }: { children?: ReactNode }) => <div>{children}</div>;

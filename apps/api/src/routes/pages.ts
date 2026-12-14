@@ -1,5 +1,5 @@
-import { AI_CONSENT_REQUIRED } from "@rakazo/contracts";
-import { ClientError } from "@rakazo/core";
+import { AI_CONSENT_REQUIRED } from "@autobots/contracts";
+import { ClientError } from "@autobots/core";
 import { aiConsentStatus } from "../account/ai-consent.js";
 import { installPageApp, removePageApp } from "../content/page-apps.js";
 import { askFromPage } from "../content/page-ask.js";

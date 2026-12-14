@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { CacheCapabilities } from "@rakazo/adapter-kit";
+import type { CacheCapabilities } from "@autobots/adapter-kit";
 
 const MAX_PREFIX_LOOKBACK = 256;
 

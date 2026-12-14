@@ -1,12 +1,11 @@
 {
-  "name": "@rakazo/ui-tokens",
+  "name": "@autobots/ui-tokens",
   "version": "0.1.0",
   "license": "Apache-2.0",
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
     "./layout": "./src/layout.ts",
-    "./icons": "./src/icons.ts",
     "./css": "./src/tokens.css"
   },
   "scripts": {

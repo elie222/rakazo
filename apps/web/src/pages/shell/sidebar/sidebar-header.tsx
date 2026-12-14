@@ -1,6 +1,6 @@
+import type { Bot } from "@autobots/contracts";
+import { Button, Popover, PopoverContent, PopoverTrigger } from "@autobots/ui-web";
 import { useLingui } from "@lingui/react/macro";
-import type { Bot } from "@rakazo/contracts";
-import { Button, Popover, PopoverContent, PopoverTrigger } from "@rakazo/ui-web";
 import { Bell, PanelLeft, PanelLeftClose, Plus, Search } from "lucide-react";
 import { IconTooltip } from "../../../components/IconTooltip";
 import { WindowChrome } from "../../../components/WindowChrome";

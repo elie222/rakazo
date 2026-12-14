@@ -1,15 +1,13 @@
-import type { AdapterContext, ArtifactStore, JobPublisher } from "@rakazo/adapter-kit";
-import { mediaPollJob } from "@rakazo/adapter-kit";
-import type { MediaJobStatus } from "@rakazo/core";
-import { mediaJobStatusSources } from "@rakazo/core";
-import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
-import { chargeMedia } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+import type { AdapterContext, ArtifactStore, JobPublisher } from "@autobots/adapter-kit";
+import { mediaPollJob } from "@autobots/adapter-kit";
+import type { MediaJobStatus } from "@autobots/core";
+import { mediaJobStatusSources } from "@autobots/core";
+import type { Prisma, PrismaClient, ThreadEvents } from "@autobots/db";
+import { getLogger } from "@autobots/logging";
 import { persistMessageInTransaction } from "../runs/assembly/run-messages.js";
 import { wakeRun } from "../runs/wakeups/wake-run.js";
 import { mediaVideoWakePrompt } from "../runs/wakeups/wakes.prompt.js";
 import { attachWorkspaceFileToThread } from "../storage/thread-artifacts.js";
-import type { StoredMediaCharge } from "./media-generation-tools.js";
 import { generateMediaFromTool, MEDIA_JOB_KIND } from "./media-generation-tools.js";
 import type { MediaSourceDeps } from "./media-sources.js";
 import { mediaVideoProviderForSource, readMediaJobSource } from "./media-sources.js";
@@ -80,7 +78,6 @@ export function mediaDelivery(
       job: {
         id: string;
         result: { provider: string; jobId?: string };
-        charge?: StoredMediaCharge;
         spend?: OwnKeyMediaSpend;
       },
     ) =>
@@ -113,7 +110,6 @@ export function mediaDelivery(
               },
             });
             if (!checkpointed.count) throw new Error("Media attachment was already checkpointed");
-            if (job.charge) await chargeMedia(tx, { ...job.charge, source: `media:${job.id}` });
             if (job.spend) await recordOwnKeyMediaSpend(tx, run, job.id, job.spend);
           },
         },

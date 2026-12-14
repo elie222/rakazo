@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
-import type { Deferred } from "@rakazo/core/test-async";
-import { deferred } from "@rakazo/core/test-async";
+import type { Deferred } from "@autobots/core/test-async";
+import { deferred } from "@autobots/core/test-async";
 import type { CSSProperties, ReactElement, ReactNode } from "react";
 import { act, cloneElement, useEffect, useMemo, useState } from "react";
 import type { Root } from "react-dom/client";
@@ -160,7 +160,7 @@ vi.mock("../../lib/api/api-server", () => ({}));
 vi.mock("../../lib/api/api", () => ({
   rpc: ui.rpc,
   captureApiRequestContext: async (spaceId: string | null = "space-selected") => ({
-    headers: { "x-rakazo-space-id": spaceId },
+    headers: { "x-autobots-space-id": spaceId },
   }),
   selectedSpaceId: () => ui.spaceId,
   spaceSelectionSeq: () => ui.spaceSeq,
@@ -169,7 +169,7 @@ vi.mock("../../lib/api/session", () => ({ currentSessionGeneration: () => 1 }));
 /** The caller's save: it pins every request to the Space it names, as `useSave` does. */
 function sendTo(spaceId?: string): SaveSend {
   const options = spaceId
-    ? { requestContext: { headers: { "x-rakazo-space-id": spaceId } } }
+    ? { requestContext: { headers: { "x-autobots-space-id": spaceId } } }
     : undefined;
   return (proc, input) => ui.rpc(proc, input, options);
 }
@@ -527,7 +527,7 @@ it("says a ghost bot is waiting on you without marking a read chat unread", () =
     name: "Helper",
     preview: "Hi",
     status: "waiting_input",
-    avatarSet: "rakazo",
+    avatarSet: "autobots",
     color: "#8B5CF6",
   } as MobileBot;
   render(
@@ -938,7 +938,7 @@ it.each([true, false])(
       spaceId: "space-work",
     });
     expect(ui.rpc).toHaveBeenCalledWith("spaceSettings/overrides", undefined, {
-      requestContext: { headers: { "x-rakazo-space-id": "space-work" } },
+      requestContext: { headers: { "x-autobots-space-id": "space-work" } },
     });
     const buttons = ui.alert.mock.lastCall?.[2] as { text: string; onPress?: () => void }[];
     buttons.find((button) => button.text === "Add model")?.onPress?.();

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="autobots_call_channel">Actief gesprek</string>
+  <string name="autobots_call_title">Autobots-gesprek</string>
+  <string name="autobots_call_text">Microfoon is actief</string>
+</resources>

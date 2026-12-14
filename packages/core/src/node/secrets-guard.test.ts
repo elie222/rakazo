@@ -26,7 +26,7 @@ describe("secrets-guard", () => {
     expect(resolveAuthSecret({ NODE_ENV: "production", VITEST: "true" })).toBe(
       DEV_AUTH_SECRET_PLACEHOLDER,
     );
-    expect(resolveAuthSecret({ NODE_ENV: "production", RAKAZO_ALLOW_DEV_SECRETS: "1" })).toBe(
+    expect(resolveAuthSecret({ NODE_ENV: "production", AUTOBOTS_ALLOW_DEV_SECRETS: "1" })).toBe(
       DEV_AUTH_SECRET_PLACEHOLDER,
     );
   });
@@ -212,11 +212,11 @@ describe("secrets-guard", () => {
   it("requires the updater to use a dedicated token", () => {
     expect(() =>
       resolveUpdaterToken({ NODE_ENV: "test", BETTER_AUTH_SECRET: "custom-auth" }),
-    ).toThrow(/RAKAZO_UPDATER_TOKEN/);
+    ).toThrow(/AUTOBOTS_UPDATER_TOKEN/);
     expect(
       resolveUpdaterToken({
         NODE_ENV: "test",
-        RAKAZO_UPDATER_TOKEN: "updater-only",
+        AUTOBOTS_UPDATER_TOKEN: "updater-only",
         SANDBOX_SUPERVISOR_TOKEN: "supervisor-only",
         BETTER_AUTH_SECRET: "custom-auth",
       }),
@@ -224,28 +224,28 @@ describe("secrets-guard", () => {
     expect(() =>
       resolveUpdaterToken({
         NODE_ENV: "test",
-        RAKAZO_UPDATER_TOKEN: "custom-auth",
+        AUTOBOTS_UPDATER_TOKEN: "custom-auth",
         BETTER_AUTH_SECRET: "custom-auth",
       }),
     ).toThrow(/must differ/);
     expect(() =>
       resolveUpdaterToken({
         NODE_ENV: "test",
-        RAKAZO_UPDATER_TOKEN: "supervisor-only",
+        AUTOBOTS_UPDATER_TOKEN: "supervisor-only",
         SANDBOX_SUPERVISOR_TOKEN: "supervisor-only",
       }),
     ).toThrow(/must differ/);
     expect(() =>
       resolveUpdaterToken({
         NODE_ENV: "test",
-        RAKAZO_UPDATER_TOKEN: "screen-only",
+        AUTOBOTS_UPDATER_TOKEN: "screen-only",
         SCREEN_PROXY_SECRET: "screen-only",
       }),
     ).toThrow(/must differ/);
     expect(() =>
       resolveUpdaterToken({
         NODE_ENV: "production",
-        RAKAZO_UPDATER_TOKEN: "too-short",
+        AUTOBOTS_UPDATER_TOKEN: "too-short",
       }),
     ).toThrow(/at least 32 characters/);
   });
@@ -283,7 +283,7 @@ describe("resolveContentEncryption", () => {
     expect(resolveContentEncryption({ NODE_ENV: "test" })).toBe(true);
     expect(resolveContentEncryption({ NODE_ENV: "development" })).toBe(false);
     expect(
-      resolveContentEncryption({ NODE_ENV: "production", RAKAZO_ALLOW_DEV_SECRETS: "1" }),
+      resolveContentEncryption({ NODE_ENV: "production", AUTOBOTS_ALLOW_DEV_SECRETS: "1" }),
     ).toBe(false);
   });
 

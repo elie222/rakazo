@@ -1,4 +1,4 @@
-import type { MessageBlock } from "@rakazo/contracts";
+import type { MessageBlock } from "@autobots/contracts";
 import { cloudAgentBlockFromPayload } from "../integrations/cloud-agent.js";
 
 /** Computer-card state while a takeover is still waiting on the user. */
@@ -25,24 +25,6 @@ export function takeoverComputerSettledState(reason: unknown): TakeoverComputerS
 /** A computer card still asking the person to take control. */
 export function isPendingTakeoverComputer(block: MessageBlock): boolean {
   return block.kind === "computer" && block.state === TAKEOVER_COMPUTER_PENDING_STATE;
-}
-
-/**
- * Settle pending takeover computer cards. Returns null when none are pending,
- * so a second release or resume does not write the message again.
- */
-export function releasedTakeoverComputerBlocks(
-  blocks: readonly MessageBlock[],
-  reason: unknown,
-): MessageBlock[] | null {
-  const state = takeoverComputerSettledState(reason);
-  let changed = false;
-  const next = blocks.map((block) => {
-    if (!isPendingTakeoverComputer(block)) return block;
-    changed = true;
-    return { ...block, state };
-  });
-  return changed ? next : null;
 }
 
 /** Remove this run's live message and obsolete unscoped progress without reordering history. */

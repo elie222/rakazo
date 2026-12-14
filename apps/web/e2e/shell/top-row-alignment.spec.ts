@@ -59,12 +59,12 @@ async function expectIconButtons(controls: Locator[], centreY: number) {
 async function setUp(page: Page, shell: boolean) {
   if (shell) {
     await page.addInitScript(() => {
-      Object.defineProperty(window, "rakazoDesktop", {
+      Object.defineProperty(window, "autobotsDesktop", {
         value: { platform: "darwin", nativeWindowFrame: false, window: {} },
       });
     });
   }
-  await signup(page, `top-row-${Date.now()}@rakazo.test`, "password12", "Sample");
+  await signup(page, `top-row-${Date.now()}@autobots.test`, "password12", "Sample");
   await completeOnboarding(page);
   const botId = activeBotId(page);
   await rpc(page, "onboarding/dismissFocus", { botId });
@@ -113,7 +113,6 @@ for (const shell of [false, true]) {
         page.getByRole("button", { name: "Activity" }),
         page.getByTestId("create-menu-trigger"),
         page.getByTestId("call-button"),
-        page.getByRole("button", { name: "Meetings" }),
         panelMore,
         panelClose,
       ],
@@ -199,11 +198,7 @@ test("the mobile chat header keeps its buttons 36px on one line", async ({ page 
   await expect(pill).toBeVisible();
   const centreY = (await box(pill)).centreY;
   await expectIconButtons(
-    [
-      page.getByRole("button", { name: "Open navigation" }),
-      page.getByTestId("call-button"),
-      page.getByRole("button", { name: "Meetings" }),
-    ],
+    [page.getByRole("button", { name: "Open navigation" }), page.getByTestId("call-button")],
     centreY,
   );
   const header = await page.getByTestId("chat-header").boundingBox();

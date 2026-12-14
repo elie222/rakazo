@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { PrismaClient } from "@rakazo/db";
+import type { PrismaClient } from "@autobots/db";
 import {
   asSystem,
   bootstrapUserSpace,
@@ -7,7 +7,7 @@ import {
   createRepos,
   installAuditEventStore,
   runAsSystem,
-} from "@rakazo/db";
+} from "@autobots/db";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { AdminContext } from "./admin-command.js";
 import { parseAdminArgs } from "./commands.js";

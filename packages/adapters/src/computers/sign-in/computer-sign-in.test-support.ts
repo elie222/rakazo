@@ -1,4 +1,4 @@
-import type { PrismaClient } from "@rakazo/db";
+import type { PrismaClient } from "@autobots/db";
 import { vi } from "vitest";
 
 /** One stored copy of an account's sign-in, as its secret row and the secret store hold it. */

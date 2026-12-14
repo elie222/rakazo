@@ -1,14 +1,14 @@
 import { randomUUID } from "node:crypto";
-import { createRouterClient } from "@orpc/server";
-import type { Actor, MessageBlock } from "@rakazo/contracts";
-import type { PrismaClient } from "@rakazo/db";
+import type { Actor, MessageBlock } from "@autobots/contracts";
+import type { PrismaClient } from "@autobots/db";
 import {
   createDb,
   createThreadMessageInTransaction,
   runAsSystem,
   runAsTenant,
   storedMessageBlocks,
-} from "@rakazo/db";
+} from "@autobots/db";
+import { createRouterClient } from "@orpc/server";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { RouterDeps } from "../router.js";
 import { createRouter } from "../router.js";

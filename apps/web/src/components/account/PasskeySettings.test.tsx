@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
-import type { Deferred } from "@rakazo/core/test-async";
-import { deferred } from "@rakazo/core/test-async";
+import type { Deferred } from "@autobots/core/test-async";
+import { deferred } from "@autobots/core/test-async";
 import type { ComponentProps, ReactNode } from "react";
 import { act } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -11,7 +11,7 @@ import { usePasskeysVersion } from "../../lib/auth/passkeys";
 import { createQueryRoot as createRoot } from "../../lib/query/query-root.test-support";
 import { PasskeySettings } from "./PasskeySettings";
 
-vi.mock("@rakazo/ui-web", () => {
+vi.mock("@autobots/ui-web", () => {
   const Plain = ({ children }: { children?: ReactNode }) => <>{children}</>;
   return {
     Button: ({

@@ -1,4 +1,4 @@
-import type { MessageBlock } from "@rakazo/contracts";
+import type { MessageBlock } from "@autobots/contracts";
 import { progressMessageId } from "../messages/events.js";
 import { sentenceKey, splitSentences } from "./speech-text.js";
 

@@ -1,5 +1,5 @@
+import type { AgentRunRequest, ConnectorTool } from "@autobots/adapter-kit";
 import type { Model } from "@earendil-works/pi-ai";
-import type { AgentRunRequest, ConnectorTool } from "@rakazo/adapter-kit";
 import { expect, it } from "vitest";
 import type { ToolHost } from "./pi-runtime-tools.js";
 import { toAgentTools } from "./pi-runtime-tools.js";

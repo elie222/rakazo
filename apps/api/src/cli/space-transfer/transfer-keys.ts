@@ -1,9 +1,9 @@
 import { timingSafeEqual } from "node:crypto";
 import { text } from "node:stream/consumers";
-import type { AdapterContext, KeyProvider, SecretStore } from "@rakazo/adapter-kit";
-import { EncryptedSecretStore } from "@rakazo/adapters";
-import { resolveEncryptionKey } from "@rakazo/core/node/secrets-guard";
-import { LocalKeyProvider, masterKeysFromEnv } from "@rakazo/db";
+import type { AdapterContext, KeyProvider, SecretStore } from "@autobots/adapter-kit";
+import { EncryptedSecretStore } from "@autobots/adapters";
+import { resolveEncryptionKey } from "@autobots/core/node/secrets-guard";
+import { LocalKeyProvider, masterKeysFromEnv } from "@autobots/db";
 import type { Row } from "./transfer-selection.js";
 import { rowNumber, TransferError } from "./transfer-selection.js";
 import type { SecretColumn } from "./transfer-tables.js";
@@ -14,7 +14,7 @@ import type { SecretColumn } from "./transfer-tables.js";
  */
 export type DestinationKeys = { encryptionKey: string; masterKeys: string; storageMarker?: string };
 
-const KEY_CHECK = { recordId: "space-transfer:key-check", value: "rakazo-space-transfer" };
+const KEY_CHECK = { recordId: "space-transfer:key-check", value: "autobots-space-transfer" };
 const CONTENT_PREFIX = "rkz1:";
 
 export function destinationKeysFromEnv(env: NodeJS.ProcessEnv): DestinationKeys {

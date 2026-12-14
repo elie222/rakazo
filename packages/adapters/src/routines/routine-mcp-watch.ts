@@ -3,11 +3,11 @@ import type {
   McpRoutineEvent,
   RoutineEventFilter,
   StoredRoutineWatchState,
-} from "@rakazo/contracts";
-import { StoredRoutineWatchStateSchema } from "@rakazo/contracts";
-import type { RoutineEvent } from "@rakazo/core";
-import { eventPassesFilter, jsonEventField } from "@rakazo/core";
-import { readJsonColumn } from "@rakazo/db";
+} from "@autobots/contracts";
+import { StoredRoutineWatchStateSchema } from "@autobots/contracts";
+import type { RoutineEvent } from "@autobots/core";
+import { eventPassesFilter, jsonEventField } from "@autobots/core";
+import { readJsonColumn } from "@autobots/db";
 import type { McpEventClient } from "../mcp/events/event-client.js";
 import { isMcpEventRetryable, McpEventRequestError } from "../mcp/events/event-client.js";
 import type { RoutineWatchTarget } from "./routine-watch.js";

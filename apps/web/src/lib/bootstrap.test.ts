@@ -1,4 +1,3 @@
-import { deferred } from "@rakazo/core/test-async";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("./query/rpc", () => {
@@ -18,21 +17,6 @@ import { rpc, selectedSpaceId } from "./query/rpc";
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.resetModules();
-});
-
-describe("bootstrap upload configuration", () => {
-  it.each([undefined, 2 * 1024 * 1024, 25 * 1024 * 1024])(
-    "uses the server limit %s with an older-server fallback",
-    async (maxUploadSizeBytes) => {
-      vi.stubGlobal("window", { location: { pathname: "/sign-in" } });
-      vi.mocked(rpc.bootstrap).mockResolvedValue({
-        me: { maxUploadSizeBytes },
-      } as Awaited<ReturnType<typeof rpc.bootstrap>>);
-      const { takeInitialBootstrap, getMaxUploadSizeBytes } = await import("./bootstrap");
-      await takeInitialBootstrap();
-      expect(getMaxUploadSizeBytes()).toBe(maxUploadSizeBytes ?? 10 * 1024 * 1024);
-    },
-  );
 });
 
 describe("the first load of a group link", () => {
@@ -91,29 +75,6 @@ describe("switching spaces in place", () => {
 });
 
 describe("revisiting a space", () => {
-  it("opens with the cached bootstrap and still refreshes it", async () => {
-    vi.stubGlobal("window", { location: { pathname: "/sign-in" } });
-    const cached = { me: { labs: ["board"], maxUploadSizeBytes: 4321 } } as Awaited<
-      ReturnType<typeof rpc.bootstrap>
-    >;
-    const fresh = { me: {} } as Awaited<ReturnType<typeof rpc.bootstrap>>;
-    vi.mocked(rpc.bootstrap).mockReset().mockResolvedValue(fresh);
-    const { getMaxUploadSizeBytes, peekBootstrapSeed, primeSpaceBootstrap, takeInitialBootstrap } =
-      await import("./bootstrap");
-    void primeSpaceBootstrap("space-b", "bot-b", cached);
-    vi.mocked(selectedSpaceId).mockReturnValue("space-b");
-    expect(peekBootstrapSeed("bot-b")).toBe(cached);
-    expect(peekBootstrapSeed("bot-c")).toBeUndefined();
-    const taken = takeInitialBootstrap("bot-b");
-    expect(getMaxUploadSizeBytes()).toBe(4321);
-    await expect(taken).resolves.toBe(fresh);
-    expect(rpc.bootstrap).toHaveBeenCalledWith(
-      { botId: "bot-b" },
-      { context: { spaceId: "space-b" } },
-    );
-    expect(peekBootstrapSeed("bot-b")).toBeUndefined();
-  });
-
   it("opens a visited space through any of its chats, not only the one it was left on", async () => {
     vi.stubGlobal("window", { location: { pathname: "/sign-in" } });
     vi.mocked(rpc.bootstrap)
@@ -147,65 +108,6 @@ describe("revisiting a space", () => {
 });
 
 describe("primed space isolation", () => {
-  it("applies capabilities only when the selected shell takes the bootstrap", async () => {
-    vi.stubGlobal("window", { location: { pathname: "/sign-in" } });
-    const other = { me: { labs: ["board"], maxUploadSizeBytes: 1234 } } as Awaited<
-      ReturnType<typeof rpc.bootstrap>
-    >;
-    vi.mocked(rpc.bootstrap).mockReset().mockResolvedValue(other);
-    vi.mocked(selectedSpaceId).mockReturnValue("space-b");
-    const {
-      primeSpaceBootstrap,
-      discardPrimedBootstrap,
-      takeInitialBootstrap,
-      getMaxUploadSizeBytes,
-      getLabs,
-      subscribeLabs,
-    } = await import("./bootstrap");
-    const initialLimit = getMaxUploadSizeBytes();
-    const listener = vi.fn();
-    subscribeLabs(listener);
-    const discarded = primeSpaceBootstrap("space-b");
-    discardPrimedBootstrap(discarded);
-    await discarded;
-    expect(getMaxUploadSizeBytes()).toBe(initialLimit);
-    expect(getLabs()).toEqual([]);
-    expect(listener).not.toHaveBeenCalled();
-    await primeSpaceBootstrap("space-b");
-    expect(getMaxUploadSizeBytes()).toBe(initialLimit);
-    await takeInitialBootstrap();
-    expect(getMaxUploadSizeBytes()).toBe(1234);
-    expect(getLabs()).toEqual(["board"]);
-    expect(listener).toHaveBeenCalledOnce();
-  });
-
-  it("does not let a superseded response overwrite the selected space's capabilities", async () => {
-    vi.stubGlobal("window", { location: { pathname: "/sign-in" } });
-    type Bootstrap = Awaited<ReturnType<typeof rpc.bootstrap>>;
-    const old = deferred<Bootstrap>();
-    const current = { me: { labs: ["board"], maxUploadSizeBytes: 4321 } } as Bootstrap;
-    vi.mocked(rpc.bootstrap)
-      .mockReset()
-      .mockReturnValueOnce(old.promise)
-      .mockResolvedValue(current);
-    vi.mocked(selectedSpaceId).mockReturnValue("space-c");
-    const {
-      primeSpaceBootstrap,
-      discardPrimedBootstrap,
-      takeInitialBootstrap,
-      getMaxUploadSizeBytes,
-      getLabs,
-    } = await import("./bootstrap");
-    const superseded = primeSpaceBootstrap("space-b");
-    await primeSpaceBootstrap("space-c");
-    discardPrimedBootstrap(superseded);
-    await expect(takeInitialBootstrap()).resolves.toBe(current);
-    old.resolve({ me: { maxUploadSizeBytes: 1234 } } as Bootstrap);
-    await superseded;
-    expect(getMaxUploadSizeBytes()).toBe(4321);
-    expect(getLabs()).toEqual(["board"]);
-  });
-
   it("drops another space's group bootstrap and requests the selected space", async () => {
     vi.stubGlobal("window", { location: { pathname: "/sign-in" } });
     vi.mocked(selectedSpaceId).mockReturnValue("space-a");
@@ -220,27 +122,6 @@ describe("primed space isolation", () => {
     expect(rpc.bootstrap).toHaveBeenLastCalledWith({});
     expect(rpc.bootstrap).toHaveBeenCalledTimes(2);
     expect(getLabs()).toEqual([]);
-  });
-
-  it("does not expose a switch bootstrap to the subscription gate", async () => {
-    vi.stubGlobal("window", { location: { pathname: "/sign-in" } });
-    vi.mocked(rpc.bootstrap).mockResolvedValue({ me: {} } as Awaited<
-      ReturnType<typeof rpc.bootstrap>
-    >);
-    const { primeSpaceBootstrap, peekInitialBootstrap } = await import("./bootstrap");
-    await primeSpaceBootstrap("space-b");
-    expect(peekInitialBootstrap()).toBeUndefined();
-  });
-
-  it("keeps the first-load speculative bootstrap available without an explicit space", async () => {
-    vi.stubGlobal("window", { location: { pathname: "/app" } });
-    const initial = { me: { labs: ["board"] } } as Awaited<ReturnType<typeof rpc.bootstrap>>;
-    vi.mocked(rpc.bootstrap).mockReset().mockResolvedValue(initial);
-    const { peekInitialBootstrap, takeInitialBootstrap, getLabs } = await import("./bootstrap");
-    await expect(peekInitialBootstrap()).resolves.toBe(initial);
-    expect(getLabs()).toEqual(["board"]);
-    await expect(takeInitialBootstrap()).resolves.toBe(initial);
-    expect(rpc.bootstrap).toHaveBeenCalledTimes(1);
   });
 
   it("applies a saved Labs list to subscribers at once", async () => {

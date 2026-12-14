@@ -7,7 +7,7 @@ silently replaced with an operator-paid one. Device speech continues to run on t
 
 The existing call session still sends a recognized utterance through the normal thread/run path,
 then speaks its reply. Reasoning keeps its selected connection and funding source, tools and
-approvals. Speech costs are operator costs; this path never touches model-credit balances.
+approvals. Speech costs are operator costs.
 
 ## Configure
 
@@ -73,19 +73,6 @@ All operator-funded speech checks the member's recorded consent for the actual o
 recipient and current disclosure version in that Space before dispatch or allowance admission.
 Web, Electron and mobile ask through their voice disclosure. Automatic messaging voice-note
 transcription leaves the attachment without a transcript when that consent is absent.
-
-## Allowance
-
-Each organization may spend a fifth of its plan's monthly list price on included speech per
-billing period: the own-key tier's price, or the monthly credit amount on a credit plan. A trial
-gets the Standard tier's share; a cancelled trial and an organization without a live plan get none.
-Yearly plans renew monthly on the day their period began, as the computer allowance does. A
-deployment without model-credit billing does not limit speech.
-
-Usage is every reservation and recorded cost from `speech_costs` for any of the organization's
-Spaces since the period began. Admission locks the organization, so concurrent requests on several
-API instances cannot overspend it. A spent allowance stops advertising included voice, which
-leaves device speech and personal setup in place.
 
 ## Cost evidence and recovery
 

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { deferred } from "@rakazo/core/test-async";
-import { createDb, runAsSystem, runAsTenant } from "@rakazo/db";
+import { deferred } from "@autobots/core/test-async";
+import { createDb, runAsSystem, runAsTenant } from "@autobots/db";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { credentialDigest } from "../secrets/credential-digest.js";
 import { PrismaPushTokenStore, PushSessionEndedError } from "./push-token-store.js";

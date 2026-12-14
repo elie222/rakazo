@@ -1,6 +1,6 @@
 /// <reference path="./sucrase-parser.d.ts" />
-import type { PageAbility } from "@rakazo/contracts";
-import { PAGE_ABILITIES, PAGE_SOURCE_MAX_BYTES, pageSourceBytes } from "@rakazo/contracts";
+import type { PageAbility } from "@autobots/contracts";
+import { PAGE_ABILITIES, PAGE_SOURCE_MAX_BYTES, pageSourceBytes } from "@autobots/contracts";
 // Sucrase's own parser, pinned with it, so the check reads the same tokens the compiler does.
 import { parse } from "sucrase/dist/parser/index.js";
 import { IdentifierRole } from "sucrase/dist/parser/tokenizer/index.js";

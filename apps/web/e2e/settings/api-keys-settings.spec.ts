@@ -9,7 +9,7 @@ import {
 test("creates an API key in Settings, shows it once, and deletes it", async ({
   page,
 }, testInfo) => {
-  await signup(page, `api-keys-${Date.now()}@rakazo.test`, "password12", "API keys");
+  await signup(page, `api-keys-${Date.now()}@autobots.test`, "password12", "API keys");
   await completeOnboarding(page);
   const settings = await openUserSettings(page);
   const group = settings.getByTestId("api-keys");

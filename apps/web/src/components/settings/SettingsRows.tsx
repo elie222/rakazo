@@ -1,4 +1,4 @@
-import { cn, Label, SectionHeading, Switch } from "@rakazo/ui-web";
+import { cn, Label, SectionHeading, Switch } from "@autobots/ui-web";
 import { ChevronRight } from "lucide-react";
 import type { ReactNode } from "react";
 import { useId } from "react";

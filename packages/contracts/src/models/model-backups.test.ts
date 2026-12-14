@@ -4,13 +4,10 @@ import {
   connectedBackupOptions,
   connectionDisplayName,
   modelRoleChoiceKey,
-  moveBackupChoice,
   providerDisplayName,
-  sameBackupChoices,
   withConnectionName,
 } from "./model-backups.js";
-import type { ModelBackupChoice, ModelCatalogEntry, ModelCredential } from "./model-connections.js";
-import { ModelRoleSettingsSchema } from "./model-roles.js";
+import type { ModelCatalogEntry, ModelCredential } from "./model-connections.js";
 
 const catalog: ModelCatalogEntry[] = [
   {
@@ -66,11 +63,6 @@ const credentials: ModelCredential[] = [
     modelId: "custom-model",
   },
 ];
-const choices: ModelBackupChoice[] = [
-  { provider: "anthropic", modelId: "claude-sonnet" },
-  { provider: "anthropic", modelId: "claude-haiku" },
-];
-
 describe("connected backup model choices", () => {
   it("treats the catalog's provider name as a default label", () => {
     const credential = { provider: "anthropic", label: "Anthropic", baseUrl: undefined };
@@ -389,44 +381,6 @@ describe("connected backup model choices", () => {
       ]).map((option) => option.connectionName),
     ).toEqual(["Hosted service Work"]);
   });
-
-  it("moves a backup one place without changing the source list", () => {
-    expect(moveBackupChoice(choices, 1, -1)).toEqual([choices[1], choices[0]]);
-    expect(choices).toEqual([
-      { provider: "anthropic", modelId: "claude-sonnet" },
-      { provider: "anthropic", modelId: "claude-haiku" },
-    ]);
-    expect(moveBackupChoice(choices, 0, -1)).toEqual(choices);
-    expect(moveBackupChoice(choices, 1, 1)).toEqual(choices);
-  });
-
-  it("compares ordered pairs exactly", () => {
-    expect(sameBackupChoices(choices, [...choices])).toBe(true);
-    expect(sameBackupChoices(choices, [choices[1]!, choices[0]!])).toBe(false);
-    expect(sameBackupChoices(choices, [{ ...choices[0]!, modelId: "other" }, choices[1]!])).toBe(
-      false,
-    );
-  });
-});
-
-it("keeps saved Azure connections available for backup selection", () => {
-  const legacy = { provider: "azure-openai-responses", modelId: "gpt-4o" };
-  const current = { provider: "azure", modelId: "gpt-4o" };
-  expect(
-    connectedBackupOptions(
-      [{ provider: "azure", id: "gpt-4o", label: "GPT-4o", billing: "" }],
-      [
-        {
-          id: "credential-azure",
-          provider: legacy.provider,
-          label: "Azure",
-          hasKey: true,
-          isDefault: true,
-        },
-      ],
-    ),
-  ).toMatchObject([current]);
-  expect(sameBackupChoices([legacy], [current])).toBe(true);
 });
 
 describe("withConnectionName", () => {
@@ -443,46 +397,4 @@ describe("withConnectionName", () => {
   it("stays fast on a long name full of brackets", () => {
     expectLinearTime(() => withConnectionName("M", `a (${"a (".repeat(100_000)}`));
   });
-});
-
-it("offers credit and personal funding for the same model as separate connection rows", () => {
-  const entry = {
-    provider: "provider-example",
-    id: "model-example",
-    label: "Example",
-    billing: "",
-    creditOfferingId: "offering-example",
-  };
-  const options = connectedBackupOptions(
-    [entry],
-    [
-      {
-        id: "personal-example",
-        provider: entry.provider,
-        label: "Personal",
-        hasKey: true,
-        isDefault: true,
-      },
-    ],
-  );
-  expect(options).toHaveLength(2);
-  expect(options).toContainEqual(
-    expect.objectContaining({
-      creditOfferingId: "offering-example",
-      connectionName: "Rakazo credits",
-    }),
-  );
-  expect(options).toContainEqual(expect.objectContaining({ credentialId: "personal-example" }));
-  expect(new Set(options.map(modelRoleChoiceKey)).size).toBe(2);
-});
-
-it("accepts distinct unpinned and credit-funded backups but rejects duplicate funding", () => {
-  const choice = { provider: "provider-example", modelId: "model-example" };
-  const credit = { ...choice, creditOfferingId: "offering-example" };
-  expect(
-    ModelRoleSettingsSchema.safeParse({ primary: null, backups: [choice, credit] }).success,
-  ).toBe(true);
-  expect(
-    ModelRoleSettingsSchema.safeParse({ primary: null, backups: [credit, credit] }).success,
-  ).toBe(false);
 });

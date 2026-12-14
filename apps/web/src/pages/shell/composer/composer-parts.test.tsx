@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import type { ComposerMention } from "@rakazo/core";
+import type { ComposerMention } from "@autobots/core";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";

@@ -1,5 +1,5 @@
-import { BOT_SECTION_NAME_MAX_LENGTH } from "@rakazo/contracts";
-import { truncatePlainText } from "@rakazo/core";
+import { BOT_SECTION_NAME_MAX_LENGTH } from "@autobots/contracts";
+import { truncatePlainText } from "@autobots/core";
 import { Alert } from "react-native";
 
 /**

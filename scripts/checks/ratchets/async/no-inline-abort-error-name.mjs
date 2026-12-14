@@ -1,5 +1,5 @@
 export const message =
-  'Do not compare an error\'s name to "AbortError" or "TimeoutError" inline. Use isAbortError(error) or isTimeoutError(error) from @rakazo/core.';
+  'Do not compare an error\'s name to "AbortError" or "TimeoutError" inline. Use isAbortError(error) or isTimeoutError(error) from @autobots/core.';
 
 export const include = ["{packages,apps,infra}/**/*.{ts,tsx,mts,cts,js,mjs,cjs}"];
 

@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 
-import type * as CoreModule from "@rakazo/core";
-import { reduceThreadSnapshot } from "@rakazo/core";
-import { deferred } from "@rakazo/core/test-async";
+import type * as CoreModule from "@autobots/core";
+import { reduceThreadSnapshot } from "@autobots/core";
+import { deferred } from "@autobots/core/test-async";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -10,7 +10,6 @@ import { rpc } from "../api/api";
 import { subscribeThread } from "../api/api-live";
 import type { MobileSnapshot } from "../api/mobile-types";
 import { hapticSuccess } from "../native/haptics";
-import { noteRunCompleted } from "../platform/store-review";
 import type { ThreadJumpAnchor } from "./thread-jump";
 import { useThreadLiveSubscription } from "./thread-live";
 import type { PinnedThreadWindow } from "./thread-window";
@@ -21,7 +20,7 @@ vi.mock("../api/api", () => ({
 vi.mock("../api/api-live", () => ({
   subscribeThread: vi.fn(),
 }));
-vi.mock("@rakazo/core", async (importOriginal) => ({
+vi.mock("@autobots/core", async (importOriginal) => ({
   ...(await importOriginal<typeof CoreModule>()),
   reduceThreadSnapshot: vi.fn(),
 }));
@@ -32,7 +31,6 @@ vi.mock("../api/user-error", () => ({ errorText: String }));
 vi.mock("../settings/ai-consent", () => ({}));
 vi.mock("../notifications/live-notifications", () => ({}));
 vi.mock("../native/haptics", () => ({ getHapticsEnabled: () => true, hapticSuccess: vi.fn() }));
-vi.mock("../platform/store-review", () => ({ noteRunCompleted: vi.fn() }));
 
 type LiveEvent = { type: string; seq: number; runId?: string };
 const ref = <T>(current: T) => ({ current });
@@ -116,7 +114,7 @@ describe("thread foreground subscription", () => {
   });
 
   it("keeps group member status right in older history, where no refresh corrects it", async () => {
-    const actual = await vi.importActual<typeof CoreModule>("@rakazo/core");
+    const actual = await vi.importActual<typeof CoreModule>("@autobots/core");
     vi.mocked(reduceThreadSnapshot).mockImplementation(actual.reduceThreadSnapshot);
     vi.mocked(rpc).mockResolvedValue({ cursor: 10, threadId: "thread-1" } as never);
     let deliver: (event: LiveEvent & { botId?: string; createdAt?: string }) => void = () => {};
@@ -190,7 +188,7 @@ describe("thread foreground subscription", () => {
   });
 
   it("confirms live completions once and suppresses failures, hidden chats and catch-up events", async () => {
-    const actual = await vi.importActual<typeof CoreModule>("@rakazo/core");
+    const actual = await vi.importActual<typeof CoreModule>("@autobots/core");
     vi.mocked(reduceThreadSnapshot).mockImplementation(actual.reduceThreadSnapshot);
     type Event = Parameters<Parameters<typeof subscribeThread>[2]>[0];
     let deliver: (event: Event) => void = () => {};
@@ -265,7 +263,6 @@ describe("thread foreground subscription", () => {
     deliver(event("run.failed", 15, "run-2"));
     deliver(event("run.cancelled", 16, "run-3"));
     expect(hapticSuccess).toHaveBeenCalledTimes(1);
-    expect(noteRunCompleted).toHaveBeenCalledTimes(1);
     await render(false);
     expect(subscribeThread).toHaveBeenCalledTimes(1);
     deliver(event("run.completed", 18, "hidden-run"));
@@ -281,7 +278,6 @@ describe("thread foreground subscription", () => {
     expect(hapticSuccess).toHaveBeenCalledTimes(2);
     deliver(event("run.completed", 20, "pending-head-run"));
     expect(hapticSuccess).toHaveBeenCalledTimes(2);
-    expect(noteRunCompleted).toHaveBeenCalledTimes(2);
     headCursor = 21;
     await render(true, false);
     deliver(event("run.completed", 21, "aborted-stream"));
@@ -291,7 +287,6 @@ describe("thread foreground subscription", () => {
     deliver(event("run.started", 22, "run-4"));
     deliver(event("run.completed", 23, "run-4"));
     expect(hapticSuccess).toHaveBeenCalledTimes(3);
-    expect(noteRunCompleted).toHaveBeenCalledTimes(4);
     await act(async () => {});
     expect(refresh).not.toHaveBeenCalled();
     act(() => root.unmount());
@@ -301,7 +296,7 @@ describe("thread foreground subscription", () => {
     "replays feedback without rewinding a newer snapshot (head retry %s)",
     async (retryHead) => {
       if (retryHead) vi.useFakeTimers();
-      const actual = await vi.importActual<typeof CoreModule>("@rakazo/core");
+      const actual = await vi.importActual<typeof CoreModule>("@autobots/core");
       vi.mocked(reduceThreadSnapshot).mockImplementation(actual.reduceThreadSnapshot);
       type Event = Parameters<Parameters<typeof subscribeThread>[2]>[0];
       let deliver: (event: Event) => void = () => {};
@@ -489,7 +484,7 @@ describe("thread foreground subscription", () => {
     "bounds a slow feedback lookup and handles HTTP %s without holding up chat",
     async (status) => {
       vi.useFakeTimers();
-      const actual = await vi.importActual<typeof CoreModule>("@rakazo/core");
+      const actual = await vi.importActual<typeof CoreModule>("@autobots/core");
       vi.mocked(reduceThreadSnapshot).mockImplementation(actual.reduceThreadSnapshot);
       type Event = Parameters<Parameters<typeof subscribeThread>[2]>[0];
       let deliver: (event: Event) => void = () => {};
@@ -590,7 +585,7 @@ describe("thread foreground subscription", () => {
 
   it("recovers feedback on a 500 ms connection without delaying live chat or refocusing", async () => {
     vi.useFakeTimers();
-    const actual = await vi.importActual<typeof CoreModule>("@rakazo/core");
+    const actual = await vi.importActual<typeof CoreModule>("@autobots/core");
     vi.mocked(reduceThreadSnapshot).mockImplementation(actual.reduceThreadSnapshot);
     type Event = Parameters<Parameters<typeof subscribeThread>[2]>[0];
     let deliver: (event: Event) => void = () => {};

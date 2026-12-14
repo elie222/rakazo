@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { promisify } from "node:util";
-import { asSystem, bootstrapUserSpace, createDb } from "@rakazo/db";
+import { asSystem, bootstrapUserSpace, createDb } from "@autobots/db";
 import { describe, expect, it } from "vitest";
 
 const databaseUrl = process.env.VERIFY_DATABASE === "1" ? process.env.DATABASE_URL : undefined;

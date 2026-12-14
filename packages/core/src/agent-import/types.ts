@@ -5,8 +5,8 @@ import type {
   AgentImportNeed,
   AgentImportPlan,
   AgentImportSkill,
-} from "@rakazo/contracts";
-import { THREAD_MESSAGE_TEXT_MAX_LENGTH } from "@rakazo/contracts";
+} from "@autobots/contracts";
+import { THREAD_MESSAGE_TEXT_MAX_LENGTH } from "@autobots/contracts";
 import { parse as parseYaml } from "yaml";
 import { parseSkillMd } from "../skills/agent-skill.js";
 
@@ -202,7 +202,7 @@ function skillAssessment(
 
 /**
  * OpenClaw `metadata.openclaw.requires`/`os`; Hermes `platforms`, `prerequisites`,
- * `required_environment_variables`, `metadata.hermes.requires_toolsets`. Rakazo runs skills
+ * `required_environment_variables`, `metadata.hermes.requires_toolsets`. Autobots runs skills
  * on Linux, so a platform list without it is another platform.
  */
 function skillRequirements(front: Record<string, unknown>): {

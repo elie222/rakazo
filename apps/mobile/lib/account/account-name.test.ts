@@ -1,4 +1,4 @@
-import { deferred } from "@rakazo/core/test-async";
+import { deferred } from "@autobots/core/test-async";
 import { expect, it, vi } from "vitest";
 import { createAccountNameEditor } from "./account-name-editor";
 

@@ -2,8 +2,12 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import type { AutoReviewProvider, AutoReviewRequest, AutoReviewResult } from "@rakazo/adapter-kit";
-import { deferred } from "@rakazo/core/test-async";
+import type {
+  AutoReviewProvider,
+  AutoReviewRequest,
+  AutoReviewResult,
+} from "@autobots/adapter-kit";
+import { deferred } from "@autobots/core/test-async";
 import { describe, expect, it, vi } from "vitest";
 import type { MeasuredCall } from "../measurement.js";
 import type { ApprovalCase } from "./approval.js";
@@ -326,7 +330,7 @@ describe("approval suite CLI", () => {
       import { registerHooks } from 'node:module';
       registerHooks({
         resolve(specifier, context, nextResolve) {
-          if (specifier === '@rakazo/db' || specifier === '@rakazo/adapters' || specifier.includes('adapters/src/'))
+          if (specifier === '@autobots/db' || specifier === '@autobots/adapters' || specifier.includes('adapters/src/'))
             throw new Error('Runtime imported for --list');
           return nextResolve(specifier, context);
         }

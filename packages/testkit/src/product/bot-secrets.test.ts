@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import type { AgentRuntimeEvent } from "@rakazo/adapter-kit";
+import type { AgentRuntimeEvent } from "@autobots/adapter-kit";
 import {
   EncryptedSecretStore,
   forgetBotSecret,
@@ -14,11 +14,11 @@ import {
   revealBotSecret,
   ScriptedAgentRuntime,
   storeBotSecret,
-} from "@rakazo/adapters";
-import type { createApp } from "@rakazo/api/app";
-import { resolveEncryptionKey } from "@rakazo/core/node/secrets-guard";
-import { deferred } from "@rakazo/core/test-async";
-import { answerRunInput, runAsSystem, runAsTenant } from "@rakazo/db";
+} from "@autobots/adapters";
+import type { createApp } from "@autobots/api/app";
+import { resolveEncryptionKey } from "@autobots/core/node/secrets-guard";
+import { deferred } from "@autobots/core/test-async";
+import { answerRunInput, runAsSystem, runAsTenant } from "@autobots/db";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { discardBotIntroFromCreate } from "../discard-bot-intro.js";
 import { asSystem } from "../system-db.js";
@@ -50,8 +50,8 @@ describeIntegration("reusable credential lifecycle", () => {
   });
 
   beforeAll(async () => {
-    dataDir = mkdtempSync(path.join(tmpdir(), "rakazo-secret-lifecycle-"));
-    const { createApp } = await import("@rakazo/api/app");
+    dataDir = mkdtempSync(path.join(tmpdir(), "autobots-secret-lifecycle-"));
+    const { createApp } = await import("@autobots/api/app");
     handles = await createApp({
       databaseUrl: process.env.DATABASE_URL!,
       dataDir,
@@ -380,7 +380,7 @@ describeIntegration("reusable credential lifecycle", () => {
         );
         expect(uses[0]!.at >= uses[1]!.at).toBe(true);
         const stranger = await signup(
-          `vault-stranger-${requireApproval}-${stamp}@rakazo.test`,
+          `vault-stranger-${requireApproval}-${stamp}@autobots.test`,
           "S",
         );
         await expect(rpc(stranger, "vault/activity", { name: destination.name })).rejects.toThrow(
@@ -459,7 +459,7 @@ describeIntegration("reusable credential lifecycle", () => {
     expect(await rpc(seeded.cookie, "vault/list", {})).toEqual([
       expect.objectContaining({ title: "Stripe live", policy: "off" }),
     ]);
-    const stranger = await signup(`vault-access-stranger-${stamp}@rakazo.test`, "S");
+    const stranger = await signup(`vault-access-stranger-${stamp}@autobots.test`, "S");
     await expect(
       rpc(stranger, "vault/put", {
         destination: { name: saved.name, origin: destination.origin, auth },
@@ -802,7 +802,7 @@ describeIntegration("reusable credential lifecycle", () => {
     expect(saved).toMatchObject({ allBots: false, botIds: [seeded.bot.id] });
     const item = { name: saved.name, origin: destination.origin, auth };
     // Only bots of the Space they act in.
-    const stranger = await signup(`vault-bots-stranger-${stamp}@rakazo.test`, "S");
+    const stranger = await signup(`vault-bots-stranger-${stamp}@autobots.test`, "S");
     const second = await rpc<{ id: string }>(seeded.cookie, "spaces/create", { name: "Second" });
     const there = await newBot(seeded.cookie, second.id);
     for (const botId of [(await newBot(stranger)).id, there.id, "missing-bot"]) {
@@ -1333,7 +1333,7 @@ describeIntegration("reusable credential lifecycle", () => {
       completedAt?: Date;
     } = {},
   ) {
-    const cookie = await signup(`executor-${label}-${stamp}@rakazo.test`, `Executor ${label}`);
+    const cookie = await signup(`executor-${label}-${stamp}@autobots.test`, `Executor ${label}`);
     const me = await rpc<{ userId: string; spaceId: string }>(cookie, "me");
     const bot = await rpc<{ id: string }>(cookie, "bots/create", {
       name: `Executor ${label}`,
@@ -1397,7 +1397,7 @@ describeIntegration("reusable credential lifecycle", () => {
         "content-type": "application/json",
         origin: "http://127.0.0.1:5173",
         cookie,
-        ...(space ? { "x-rakazo-space-id": space } : {}),
+        ...(space ? { "x-autobots-space-id": space } : {}),
       },
       body: JSON.stringify({ json: body }),
     });

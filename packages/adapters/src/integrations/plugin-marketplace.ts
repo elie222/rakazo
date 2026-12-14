@@ -1,5 +1,5 @@
-import type { PluginMarketplaceCatalog, PluginMarketplaceEntry } from "@rakazo/contracts";
-import { comparePlugins, matchesPluginQuery, pluginCategory } from "@rakazo/core";
+import type { PluginMarketplaceCatalog, PluginMarketplaceEntry } from "@autobots/contracts";
+import { comparePlugins, matchesPluginQuery, pluginCategory } from "@autobots/core";
 import { z } from "zod";
 import type { PluginCompleteness, PluginTextReader } from "./plugin-connectors.js";
 import {
@@ -169,7 +169,7 @@ function parseManifest(text: string): z.infer<typeof manifestSchema> | undefined
   }
 }
 
-export function pluginDisplayName(name: string): string {
+function pluginDisplayName(name: string): string {
   return name
     .split(/[-_\s]+/)
     .filter(Boolean)

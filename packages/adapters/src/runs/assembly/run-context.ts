@@ -9,20 +9,20 @@ import type {
   SandboxProvider,
   SemanticMemoryProvider,
   WebProvider,
-} from "@rakazo/adapter-kit";
+} from "@autobots/adapter-kit";
 import type {
   AttachmentImageMimeType,
   ComputerMode,
   MessageBlock,
   ReplyMode,
   ToolStepCall,
-} from "@rakazo/contracts";
-import type { ToolStepOutcome } from "@rakazo/core";
-import { createStreamingRedactor, toolResultTaintsRun } from "@rakazo/core";
+} from "@autobots/contracts";
+import type { ToolStepOutcome } from "@autobots/core";
+import { createStreamingRedactor, toolResultTaintsRun } from "@autobots/core";
 import {
   isToolEffectIdempotencyKey,
   toolEffectIdempotencyKey,
-} from "@rakazo/core/node/approval-effect-key";
+} from "@autobots/core/node/approval-effect-key";
 import type {
   Bot,
   Computer,
@@ -32,9 +32,9 @@ import type {
   Run,
   Task,
   Thread,
-} from "@rakazo/db";
-import { dropRunTurnCheckpoint, saveRunTurnCheckpoint } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+} from "@autobots/db";
+import { dropRunTurnCheckpoint, saveRunTurnCheckpoint } from "@autobots/db";
+import { getLogger } from "@autobots/logging";
 import type {
   ApprovalPausedToolResult,
   ApprovedEffectReplayQueue,
@@ -301,7 +301,6 @@ export interface RunComputerContext {
 
 export interface RunSource {
   ownerStartedRun: boolean;
-  meetingChat: boolean;
   messagingChannelRun: boolean;
   channelId: string | undefined;
   historySearchBeforeSeq: number;

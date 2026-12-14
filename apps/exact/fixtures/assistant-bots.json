@@ -1,8 +1,0 @@
-{
-  "format": "grok-bot-export",
-  "version": 1,
-  "bots": [
-    { "name": "Bramble", "instructions": "Keep replies short." },
-    { "name": "Fern", "instructions": "Plan the week." }
-  ]
-}

@@ -1,5 +1,5 @@
-import { modelRoleConnectionId } from "@rakazo/contracts";
-import { personalOrOrganizationItemIn } from "@rakazo/db";
+import { modelRoleConnectionId } from "@autobots/contracts";
+import { personalOrOrganizationItemIn } from "@autobots/db";
 import type { ExecutorDeps } from "../executor/executor-deps.js";
 import type { RunHold } from "../lifecycle/run-attempt.js";
 import type { RunCapabilities, StartedTurnModel } from "./run-assembly-capabilities.js";

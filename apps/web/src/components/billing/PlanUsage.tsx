@@ -1,37 +1,26 @@
+import type { PlanLimitWindow } from "@autobots/contracts";
+import { planUsagePercent } from "@autobots/contracts";
+import { formatTimeUntil } from "@autobots/core";
+import { Progress } from "@autobots/ui-web";
 import { useLingui } from "@lingui/react/macro";
-import type { PlanLimitWindow } from "@rakazo/contracts";
-import { modelCreditsUsd, planUsagePercent } from "@rakazo/contracts";
-import { formatTimeUntil } from "@rakazo/core";
-import { Progress } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
 import { useSpaceQueries } from "../../lib/query/query";
 import { SettingsGroup } from "../settings/SettingsRows";
-import { useBilling } from "./SubscriptionGate";
 
 /** Shared by the account menu and Settings > Usage; the server caches provider reads. */
 export function usePlanUsage() {
   const queries = useSpaceQueries();
-  const { status } = useBilling();
   const { data } = useQuery({ ...queries.usage.limits.queryOptions(), staleTime: 60_000 });
   const plans = data ?? [];
-  return { plans, creditsUsd: modelCreditsUsd(status), media: status?.media };
-}
-
-function useFormatUsd() {
-  const { i18n } = useLingui();
-  return (value: number) =>
-    new Intl.NumberFormat(i18n.locale, { style: "currency", currency: "USD" }).format(value);
+  return { plans };
 }
 
 /** What the account menu shows beside Usage, or null when there is nothing to watch. */
 export function useUsageHint(): string | null {
   const { t } = useLingui();
-  const { plans, creditsUsd } = usePlanUsage();
-  const usd = useFormatUsd();
+  const { plans } = usePlanUsage();
   const used = planUsagePercent(plans);
-  if (used !== null) return t`${Math.round(used)}% used`;
-  if (creditsUsd !== null) return t`${usd(creditsUsd)} left`;
-  return null;
+  return used !== null ? t`${Math.round(used)}% used` : null;
 }
 
 function WindowUsage({ window }: { window: PlanLimitWindow }) {
@@ -57,11 +46,9 @@ function WindowUsage({ window }: { window: PlanLimitWindow }) {
   );
 }
 
-/** Each subscription's allowances and the credit balance; the caller frames them. */
+/** Each subscription's allowances; the caller frames them. */
 export function PlanUsageRows() {
-  const { t } = useLingui();
-  const { plans, creditsUsd, media } = usePlanUsage();
-  const usd = useFormatUsd();
+  const { plans } = usePlanUsage();
   return (
     <div className="divide-y divide-border">
       {plans.map((plan) => (
@@ -81,34 +68,14 @@ export function PlanUsageRows() {
           </div>
         </div>
       ))}
-      {creditsUsd !== null ? (
-        <div
-          data-testid="credit-balance"
-          className="flex items-baseline justify-between gap-3 px-4 py-3"
-        >
-          <span className="text-body font-medium text-foreground">{t`Credits`}</span>
-          <span className="text-body tabular-nums text-foreground">{t`${usd(creditsUsd)} left`}</span>
-        </div>
-      ) : null}
-      {media ? (
-        <div
-          data-testid="media-balance"
-          className="flex items-baseline justify-between gap-3 px-4 py-3"
-        >
-          <span className="text-body font-medium text-foreground">{t`Images and video`}</span>
-          <span className="text-body tabular-nums text-foreground">
-            {t`${usd(media.leftCents / 100)} of ${usd(media.limitCents / 100)} left`}
-          </span>
-        </div>
-      ) : null}
     </div>
   );
 }
 
-/** Settings > Usage; renders nothing for a member with no subscription or credits. */
+/** Settings > Usage; renders nothing for a member with no subscription. */
 export function PlanUsage() {
-  const { plans, creditsUsd, media } = usePlanUsage();
-  if (!plans.length && creditsUsd === null && !media) return null;
+  const { plans } = usePlanUsage();
+  if (!plans.length) return null;
   return (
     <SettingsGroup className="mb-3">
       <PlanUsageRows />

@@ -1,12 +1,8 @@
-import { textDirectionForLocale } from "@rakazo/core";
+import { textDirectionForLocale } from "@autobots/core";
 import { reloadAppAsync } from "expo";
 import { I18nManager, Platform } from "react-native";
 
 let directionReloadScheduled = false;
-
-export function resolveMobileUiLocale(): string {
-  return Intl.DateTimeFormat().resolvedOptions().locale || "en";
-}
 
 /**
  * Apply layout direction for a UI locale.

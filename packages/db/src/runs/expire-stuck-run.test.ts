@@ -1,4 +1,4 @@
-import { stuckWorkStatusMessage, TAKEOVER_COMPUTER_SKIPPED_STATE } from "@rakazo/core";
+import { stuckWorkStatusMessage, TAKEOVER_COMPUTER_SKIPPED_STATE } from "@autobots/core";
 import { describe, expect, it, vi } from "vitest";
 import type { Prisma } from "../database/client.js";
 import { TransactionConflictError } from "../database/transaction-retry.js";

@@ -13,11 +13,11 @@
   "iconLibrary": "lucide",
   "rtl": false,
   "aliases": {
-    "components": "@rakazo/ui-web/components",
-    "utils": "@rakazo/ui-web/lib/utils",
-    "ui": "@rakazo/ui-web/components/ui",
-    "lib": "@rakazo/ui-web/lib",
-    "hooks": "@rakazo/ui-web/hooks"
+    "components": "@autobots/ui-web/components",
+    "utils": "@autobots/ui-web/lib/utils",
+    "ui": "@autobots/ui-web/components/ui",
+    "lib": "@autobots/ui-web/lib",
+    "hooks": "@autobots/ui-web/hooks"
   },
   "menuColor": "default",
   "menuAccent": "subtle",

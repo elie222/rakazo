@@ -1,5 +1,5 @@
-import type { MessageBlock } from "@rakazo/contracts";
-import { canReactToThreadMessage } from "@rakazo/contracts";
+import type { MessageBlock } from "@autobots/contracts";
+import { canReactToThreadMessage } from "@autobots/contracts";
 import { isPeerReplyBlock } from "../peers/peer-exchanges.js";
 import { messageReaction } from "./message-reactions.js";
 

@@ -1,4 +1,4 @@
-import type { AgentRuntime } from "@rakazo/adapter-kit";
+import type { AgentRuntime } from "@autobots/adapter-kit";
 import {
   CLAUDE_CODE_PROVIDER_ID,
   registerClaudeCodeProvider,
@@ -16,7 +16,7 @@ type PersonalCliRoute = (
 
 /**
  * How each signed-in CLI runs a deployment model: one that only answers as the model inside
- * Rakazo's own loop, or an agent CLI that runs the bot's loop itself over the Agent Client Protocol.
+ * Autobots's own loop, or an agent CLI that runs the bot's loop itself over the Agent Client Protocol.
  */
 const routes: Record<string, PersonalCliRoute> = {
   [CLAUDE_CODE_PROVIDER_ID]: (modelId, accessCheck) => {

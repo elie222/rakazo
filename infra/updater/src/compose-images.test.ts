@@ -22,26 +22,13 @@ interface ComposeService {
 
 const repoRoot = path.resolve(import.meta.dirname, "../../..");
 const composeFile = path.resolve(repoRoot, "infra/compose/docker-compose.images.yml");
-const publishWorkflowFile = path.resolve(repoRoot, ".github/workflows/publish-server-image.yml");
 const compose = parse(readFileSync(composeFile, "utf8"), { merge: true }) as {
   services: Record<string, ComposeService>;
 };
-const publishWorkflow = parse(readFileSync(publishWorkflowFile, "utf8")) as {
-  jobs?: {
-    publish?: {
-      strategy?: {
-        matrix?: {
-          include?: Array<{ name?: string }>;
-        };
-      };
-    };
-  };
-};
-
 const interpolated = (name: string, fallback = "") => `\${${name}:-${fallback}}`;
 
 const appServices = ["api", "worker", "web", "supervisor", "migrate"] as const;
-const FIRST_PARTY_IMAGE = /ghcr\.io\/elie222\/rakazo\/([a-z0-9][a-z0-9._-]*)/g;
+const FIRST_PARTY_IMAGE = /ghcr\.io\/sahilsaini432\/autobots\/([a-z0-9][a-z0-9._-]*)/g;
 
 function firstPartyImageNames(value: unknown): string[] {
   if (typeof value !== "string") return [];
@@ -69,12 +56,12 @@ describe("the images compose file", () => {
       "worker",
     ]);
     for (const service of appServices) {
-      expect(compose.services[service]?.image).toContain("ghcr.io/elie222/rakazo/app");
-      expect(compose.services[service]?.image).toContain("RAKAZO_IMAGE_TAG");
+      expect(compose.services[service]?.image).toContain("ghcr.io/sahilsaini432/autobots/app");
+      expect(compose.services[service]?.image).toContain("AUTOBOTS_IMAGE_TAG");
     }
-    expect(compose.services.computer?.image).toContain("ghcr.io/elie222/rakazo/computer");
+    expect(compose.services.computer?.image).toContain("ghcr.io/sahilsaini432/autobots/computer");
     expect(compose.services.computer?.pull_policy).toBe("missing");
-    expect(compose.services.computer?.image).toContain("RAKAZO_COMPUTER_IMAGE_TAG");
+    expect(compose.services.computer?.image).toContain("AUTOBOTS_COMPUTER_IMAGE_TAG");
     expect(compose.services.postgres?.image).toMatch(
       /^\$\{POSTGRES_IMAGE:-postgres:16@sha256:[0-9a-f]{64}\}$/,
     );
@@ -85,70 +72,45 @@ describe("the images compose file", () => {
     expect(firstPartyImageNames(null)).toEqual([]);
     expect(firstPartyImageNames(true)).toEqual([]);
     expect(firstPartyImageNames(7091)).toEqual([]);
-    expect(firstPartyImageNames("ghcr.io/elie222/rakazo/computer:edge")).toEqual(["computer"]);
+    expect(firstPartyImageNames("ghcr.io/sahilsaini432/autobots/computer:edge")).toEqual([
+      "computer",
+    ]);
   });
 
   it("defaults application and computer images to stable releases", () => {
     for (const name of appServices) {
-      expect(compose.services[name]?.image).toContain("RAKAZO_IMAGE_TAG:-latest");
+      expect(compose.services[name]?.image).toContain("AUTOBOTS_IMAGE_TAG:-latest");
     }
-    expect(compose.services.computer?.image).toContain("RAKAZO_COMPUTER_IMAGE_TAG:-latest");
+    expect(compose.services.computer?.image).toContain("AUTOBOTS_COMPUTER_IMAGE_TAG:-latest");
     const template = readFileSync(path.join(repoRoot, "infra/compose/.env.images.example"), "utf8");
-    expect(template).toContain("RAKAZO_IMAGE_TAG=latest\n");
-    expect(template).toContain("RAKAZO_COMPUTER_IMAGE_TAG=latest\n");
+    expect(template).toContain("AUTOBOTS_IMAGE_TAG=latest\n");
+    expect(template).toContain("AUTOBOTS_COMPUTER_IMAGE_TAG=latest\n");
   });
 
   it("keeps the optional scheduled updater private and disabled by default", () => {
     const updater = compose.services.updater;
     expect(updater?.profiles).toEqual(["updater"]);
-    expect(updater?.environment?.RAKAZO_COMPUTER_IMAGE).toBe(
-      interpolated("RAKAZO_COMPUTER_IMAGE", "ghcr.io/elie222/rakazo/computer"),
+    expect(updater?.environment?.AUTOBOTS_COMPUTER_IMAGE).toBe(
+      interpolated("AUTOBOTS_COMPUTER_IMAGE", "ghcr.io/sahilsaini432/autobots/computer"),
     );
     expect(updater?.ports).toBeUndefined();
     expect(updater?.env_file).toBeUndefined();
     expect(updater?.build).toBeUndefined();
     expect(updater?.networks).toEqual(["control"]);
-    expect(updater?.environment?.RAKAZO_AUTO_UPDATE_INTERVAL_HOURS).toBe(
-      interpolated("RAKAZO_AUTO_UPDATE_INTERVAL_HOURS", "0"),
+    expect(updater?.environment?.AUTOBOTS_AUTO_UPDATE_INTERVAL_HOURS).toBe(
+      interpolated("AUTOBOTS_AUTO_UPDATE_INTERVAL_HOURS", "0"),
     );
-    expect(updater?.environment?.RAKAZO_COMPOSE_FILE).toBe(
-      interpolated("RAKAZO_COMPOSE_FILE", "docker-compose.images.yml"),
+    expect(updater?.environment?.AUTOBOTS_COMPOSE_FILE).toBe(
+      interpolated("AUTOBOTS_COMPOSE_FILE", "docker-compose.images.yml"),
     );
-    expect(updater?.environment?.RAKAZO_UPDATE_SERVICES).toBe(
-      interpolated("RAKAZO_UPDATE_SERVICES", "supervisor,computer"),
+    expect(updater?.environment?.AUTOBOTS_UPDATE_SERVICES).toBe(
+      interpolated("AUTOBOTS_UPDATE_SERVICES", "supervisor,computer"),
     );
     expect(updater?.volumes).toContain(
-      `${interpolated("RAKAZO_DEPLOY_DIR", "/srv/rakazo")}:${interpolated("RAKAZO_DEPLOY_DIR", "/srv/rakazo")}`,
+      `${interpolated("AUTOBOTS_DEPLOY_DIR", "/srv/autobots")}:${interpolated("AUTOBOTS_DEPLOY_DIR", "/srv/autobots")}`,
     );
-    expect(compose.services.api?.environment?.RAKAZO_UPDATER_TOKEN).toBeUndefined();
-    expect(compose.services.worker?.environment?.RAKAZO_UPDATER_TOKEN).toBeUndefined();
-  });
-
-  it("only references first-party images that the publish matrix publishes", () => {
-    const published = new Set(
-      (publishWorkflow.jobs?.publish?.strategy?.matrix?.include ?? [])
-        .map((entry) => entry.name)
-        .filter((name): name is string => typeof name === "string" && name.length > 0),
-    );
-    const referenced = new Set<string>();
-    for (const service of Object.values(compose.services)) {
-      for (const name of firstPartyImageNames(service.image)) {
-        referenced.add(name);
-      }
-      for (const value of Object.values(service.environment ?? {})) {
-        for (const name of firstPartyImageNames(value)) {
-          referenced.add(name);
-        }
-      }
-    }
-    expect(published.size).toBeGreaterThan(0);
-    expect(referenced.has("computer")).toBe(true);
-    for (const name of referenced) {
-      expect(
-        published.has(name),
-        `${name} referenced by images compose but omitted from publish matrix`,
-      ).toBe(true);
-    }
+    expect(compose.services.api?.environment?.AUTOBOTS_UPDATER_TOKEN).toBeUndefined();
+    expect(compose.services.worker?.environment?.AUTOBOTS_UPDATER_TOKEN).toBeUndefined();
   });
 
   it("passes optional HTTP(S)_PROXY / NO_PROXY into api and worker", () => {
@@ -221,9 +183,9 @@ describe("the images compose file", () => {
 
   it("defaults the configurable web bind to loopback and keeps the API private", () => {
     expect(compose.services.web?.ports).toEqual([
-      "${RAKAZO_WEB_BIND:-127.0.0.1}:${RAKAZO_WEB_PORT:-5173}:5173",
+      "${AUTOBOTS_WEB_BIND:-127.0.0.1}:${AUTOBOTS_WEB_PORT:-5173}:5173",
     ]);
-    expect(compose.services.api?.ports).toEqual(["127.0.0.1:${RAKAZO_API_PORT:-3100}:3100"]);
+    expect(compose.services.api?.ports).toEqual(["127.0.0.1:${AUTOBOTS_API_PORT:-3100}:3100"]);
     for (const key of ["BETTER_AUTH_URL", "WEB_ORIGIN", "API_URL"]) {
       expect(compose.services.api?.environment?.[key]).toBe(`\${${key}:-http://127.0.0.1:5173}`);
     }

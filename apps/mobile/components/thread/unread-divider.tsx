@@ -1,5 +1,5 @@
+import { fontWeight, typeScale } from "@autobots/ui-tokens";
 import { useLingui } from "@lingui/react/macro";
-import { fontWeight, typeScale } from "@rakazo/ui-tokens";
 import { StyleSheet, Text, View } from "react-native";
 import { useMobileTokens } from "../../lib/native/native";
 

@@ -1,9 +1,9 @@
+import { BOT_INSTRUCTIONS_MAX_LENGTH } from "@autobots/contracts";
+import { askOptionLetter, resolveAskChoice } from "@autobots/core";
+import { routineApprovalActionLabel } from "@autobots/i18n/routine-approval";
+import { typeScale } from "@autobots/ui-tokens";
 import { MenuView } from "@expo/ui/community/menu";
 import { useLingui } from "@lingui/react/macro";
-import { BOT_INSTRUCTIONS_MAX_LENGTH } from "@rakazo/contracts";
-import { askOptionLetter, resolveAskChoice } from "@rakazo/core";
-import { routineApprovalActionLabel } from "@rakazo/i18n/routine-approval";
-import { typeScale } from "@rakazo/ui-tokens";
 import { useState } from "react";
 import type { ViewProps } from "react-native";
 import {

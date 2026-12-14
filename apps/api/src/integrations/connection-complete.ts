@@ -1,5 +1,5 @@
-import type { BackgroundJobPayloads } from "@rakazo/adapter-kit";
-import { connectionCleanupJob } from "@rakazo/adapter-kit";
+import type { BackgroundJobPayloads } from "@autobots/adapter-kit";
+import { connectionCleanupJob } from "@autobots/adapter-kit";
 import {
   connectionCleanupRetryAt,
   connectionOwnerWhere,
@@ -11,11 +11,11 @@ import {
   providerScopeKey,
   readHostedSignIn,
   tryLockProviderConnectionScope,
-} from "@rakazo/adapters";
-import type { Actor } from "@rakazo/contracts";
-import { ClientError } from "@rakazo/core";
-import { IsolationError, ProviderTransactionBusyError, recordSecurityEvent } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+} from "@autobots/adapters";
+import type { Actor } from "@autobots/contracts";
+import { ClientError } from "@autobots/core";
+import { IsolationError, ProviderTransactionBusyError, recordSecurityEvent } from "@autobots/db";
+import { getLogger } from "@autobots/logging";
 import { connectionCreatedEvent } from "../auth/security-audit.js";
 import type { RouterDeps } from "../router.js";
 import {

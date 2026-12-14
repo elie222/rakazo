@@ -3,7 +3,6 @@ import {
   completeComposerMention,
   composerMentionQuery,
   filterComposerMentionTargets,
-  removeComposerMention,
   resolveComposerSendPlan,
 } from "./composer-mentions.js";
 
@@ -86,12 +85,6 @@ describe("inline mention completion", () => {
   it("does not complete a selected range", () => {
     expect(composerMentionQuery("ask @bo later", 5, 7)).toBeNull();
   });
-
-  it("removes repeated tokens without touching suffixes or whitespace", () => {
-    expect(removeComposerMention("ask @Bot  and @Bot\n@Botany", { name: "Bot" })).toBe(
-      "ask   and \n@Botany",
-    );
-  });
   it("replaces a complete multiword name when the caret is inside either word", () => {
     const names = [{ name: "Bob" }, { name: "Bob Smith" }, { name: "Bob Jones" }];
     for (const caret of [7, 11]) {
@@ -103,27 +96,6 @@ describe("inline mention completion", () => {
         caret: 15,
       });
     }
-  });
-
-  it("does not retain or remove a shorter name inside a recognized longer mention", () => {
-    const short = { kind: "group", id: "group-bob", name: "Bob" } as const;
-    const long = { kind: "bot", id: "bot-bob", name: "Bob Smith" } as const;
-    const text = "ask @Bob Smith ";
-    expect(removeComposerMention(text, short, [short, long])).toBe(text);
-    expect(
-      resolveComposerSendPlan({ text, mentions: [long], hasAttachments: false }),
-    ).toMatchObject({
-      trimmed: "ask @Bob Smith",
-      rerouteGroupId: null,
-      mentionPayload: [{ kind: "bot", id: "bot-bob" }],
-    });
-  });
-
-  it("removes a separate shorter occurrence without changing the longer name", () => {
-    const short = { name: "Bob" },
-      long = { name: "Bob Smith" };
-    const text = "@Bob and ask @Bob Smith ";
-    expect(removeComposerMention(text, short, [short, long])).toBe(" and ask @Bob Smith ");
   });
   it("strips a separate group occurrence without stripping a longer bot name on send", () => {
     const short = { kind: "group", id: "group-bob", name: "Bob" } as const;

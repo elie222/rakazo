@@ -3,8 +3,8 @@ import {
   ipVersion,
   isLocalhostOrLoopbackIp,
   isPrivateNetworkAddress,
-} from "@rakazo/contracts/network-host";
-import { AES_GCM_NONCE_BYTES, openAesGcm, sealAesGcm } from "@rakazo/core/node/aes-gcm";
+} from "@autobots/contracts/network-host";
+import { AES_GCM_NONCE_BYTES, openAesGcm, sealAesGcm } from "@autobots/core/node/aes-gcm";
 
 export const SCREEN_PROXY_TTL_MS = 60 * 60_000;
 export const SCREEN_TARGET_ENDPOINT = "/api/internal/screen-target";
@@ -283,6 +283,6 @@ function isAllowedTargetName(hostname: string) {
   return (
     hostname === "localhost" ||
     (ipVersion(hostname) !== 0 && isPrivateNetworkAddress(hostname)) ||
-    /^rakazo-bot-[a-zA-Z0-9_.-]+$/.test(hostname)
+    /^autobots-bot-[a-zA-Z0-9_.-]+$/.test(hostname)
   );
 }

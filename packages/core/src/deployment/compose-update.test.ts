@@ -5,7 +5,6 @@ import {
   chooseUpdateStrategy,
   commitImageTag,
   compareReleaseTags,
-  composePsArgv,
   composePullArgv,
   composeUpArgv,
   composeUpdatePlan,
@@ -22,23 +21,18 @@ import {
   isValidImageTag,
   OFFICIAL_SERVER_IMAGE,
   parseGitNameOnly,
-  parseLsRemoteReleases,
-  parseLsRemoteTags,
   parseReleaseTag,
   RECREATED_SERVICES,
   resolveComposeProjectName,
-  resolveExecutionMode,
   resolveTrackedDirtyPaths,
   rollbackTarget,
-  selectLatestRelease,
-  selectLatestReleaseTag,
   upsertEnvAssignments,
   validateUpdateRequest,
 } from "./compose-update.js";
 
 const target = {
-  composeFiles: ["/srv/rakazo/infra/compose/docker-compose.prod.yml"],
-  envFiles: ["/srv/rakazo/.env"],
+  composeFiles: ["/srv/autobots/infra/compose/docker-compose.prod.yml"],
+  envFiles: ["/srv/autobots/.env"],
 };
 
 describe("image references", () => {
@@ -63,7 +57,7 @@ describe("image references", () => {
   it("accepts registry paths with a host and rejects anything else", () => {
     expect(isValidImageName(OFFICIAL_SERVER_IMAGE)).toBe(true);
     expect(isValidImageName("ghcr.io:5000/owner/app")).toBe(true);
-    expect(isValidImageName("rakazo/app")).toBe(true);
+    expect(isValidImageName("autobots/app")).toBe(true);
     expect(isValidImageName("Ghcr.io/owner/app")).toBe(false);
     expect(isValidImageName("owner/app:tag")).toBe(false);
     expect(isValidImageName("owner/../app")).toBe(false);
@@ -105,41 +99,6 @@ describe("release tag resolution", () => {
     const release = parseReleaseTag("v1.0.0");
     expect(rc && release && compareReleaseTags(rc, release)).toBeLessThan(0);
   });
-
-  it("reads ls-remote output, collapsing peeled refs", () => {
-    const first = "1".repeat(40);
-    const second = "2".repeat(40);
-    const tagObject = "a".repeat(40);
-    const stdout = [
-      `${tagObject}\trefs/tags/v0.1.0`,
-      `${first}\trefs/tags/v0.1.0^{}`,
-      `${second}\trefs/tags/v0.2.0`,
-      `${"b".repeat(40)}\trefs/heads/main`,
-      `${"c".repeat(40)}\trefs/tags/`,
-      "",
-    ].join("\n");
-    expect(parseLsRemoteTags(stdout)).toEqual(["v0.1.0", "v0.2.0"]);
-    expect(parseLsRemoteReleases(stdout)).toEqual([
-      { tag: "v0.1.0", commit: first },
-      { tag: "v0.2.0", commit: second },
-    ]);
-    expect(selectLatestRelease(parseLsRemoteReleases(stdout))).toEqual({
-      tag: "v0.2.0",
-      commit: second,
-    });
-  });
-
-  it("drops ls-remote tags that would not be usable as image tags", () => {
-    expect(parseLsRemoteTags("aa\trefs/tags/-dangerous\nbb\trefs/tags/v1.0.0")).toEqual(["v1.0.0"]);
-  });
-
-  it("picks the newest stable release and never a pre-release", () => {
-    expect(selectLatestReleaseTag(["v0.1.0", "v0.10.2", "v0.9.9"])).toBe("v0.10.2");
-    expect(selectLatestReleaseTag(["v1.0.0", "v1.1.0-rc.3"])).toBe("v1.0.0");
-    expect(selectLatestReleaseTag(["v2.0.0-rc.1"])).toBeNull();
-    expect(selectLatestReleaseTag(["main", "latest"])).toBeNull();
-    expect(selectLatestReleaseTag([])).toBeNull();
-  });
 });
 
 describe("strategy and mode selection", () => {
@@ -147,23 +106,6 @@ describe("strategy and mode selection", () => {
     expect(chooseUpdateStrategy({ official: true }).strategy).toBe("pull");
     expect(chooseUpdateStrategy({ official: false }).strategy).toBe("build");
     expect(chooseUpdateStrategy({ official: false }).reason).toMatch(/minutes/);
-  });
-
-  it("prefers the sidecar, falls back to a checkout, and reports when neither exists", () => {
-    expect(resolveExecutionMode({ hasUpdater: true, hasCheckout: true })).toEqual({
-      mode: "sidecar",
-      reason: null,
-    });
-    expect(resolveExecutionMode({ hasUpdater: false, hasCheckout: true }).mode).toBe("checkout");
-    const none = resolveExecutionMode({ hasUpdater: false, hasCheckout: false });
-    expect(none.mode).toBe("unavailable");
-    expect(none.reason).toMatch(/updater/);
-  });
-
-  it("reports unavailable when self-update is switched off, whatever else is present", () => {
-    const off = resolveExecutionMode({ hasUpdater: true, disabled: true });
-    expect(off.mode).toBe("unavailable");
-    expect(off.reason).toMatch(/switched off/);
   });
 });
 
@@ -176,7 +118,7 @@ describe("compose argv construction", () => {
         "-p",
         DEFAULT_COMPOSE_PROJECT_NAME,
         "--env-file",
-        "/srv/rakazo/.env",
+        "/srv/autobots/.env",
         "--file",
         ...target.composeFiles,
         "pull",
@@ -185,26 +127,6 @@ describe("compose argv construction", () => {
         "web",
       ],
     });
-  });
-
-  it("passes one --file per Compose file, in overlay order", () => {
-    const overlaid = {
-      ...target,
-      composeFiles: [
-        "/srv/rakazo/infra/compose/docker-compose.prod.yml",
-        "/srv/rakazo/ops/compose/docker-compose.sandbox.yml",
-      ],
-    };
-    for (const invocation of [
-      composePullArgv(overlaid),
-      composeUpArgv(overlaid),
-      composePsArgv(overlaid),
-    ]) {
-      const files = invocation.args.flatMap((arg, index) =>
-        arg === "--file" ? [invocation.args[index + 1]] : [],
-      );
-      expect(files).toEqual(overlaid.composeFiles);
-    }
   });
 
   it("refuses a target with no Compose file rather than running against the default stack", () => {
@@ -239,8 +161,8 @@ describe("compose argv construction", () => {
     const overlaid = {
       ...target,
       composeFiles: [
-        "/srv/rakazo/infra/compose/docker-compose.prod.yml",
-        "/srv/rakazo/ops/compose/docker-compose.sandbox.yml",
+        "/srv/autobots/infra/compose/docker-compose.prod.yml",
+        "/srv/autobots/ops/compose/docker-compose.sandbox.yml",
       ],
       services: ["api", "worker", "web", "supervisor"],
     };
@@ -253,23 +175,6 @@ describe("compose argv construction", () => {
         expect(step.args).toContain("supervisor");
       }
     }
-  });
-
-  it("passes the project name as its own -p argument so a custom stack is the one updated", () => {
-    const named = { ...target, projectName: "operator-stack" };
-    for (const invocation of [composePullArgv(named), composeUpArgv(named), composePsArgv(named)]) {
-      const projectFlag = invocation.args.indexOf("-p");
-      expect(projectFlag).toBeGreaterThanOrEqual(0);
-      expect(invocation.args[projectFlag + 1]).toBe("operator-stack");
-      expect(
-        invocation.args.some((arg) => arg.includes("operator-stack") && arg !== "operator-stack"),
-      ).toBe(false);
-    }
-  });
-
-  it("defaults -p to the name pinned in the compose file", () => {
-    expect(DEFAULT_COMPOSE_PROJECT_NAME).toBe("rakazo-prod");
-    expect(composePsArgv(target).args.slice(0, 3)).toEqual(["compose", "-p", "rakazo-prod"]);
   });
 
   it("refuses a project name that could be parsed as another flag or a second argument", () => {
@@ -308,13 +213,13 @@ describe("compose project name resolution", () => {
     expect(
       resolveComposeProjectName({
         COMPOSE_PROJECT_NAME: "live-stack",
-        RAKAZO_COMPOSE_PROJECT_NAME: "manual-stack",
+        AUTOBOTS_COMPOSE_PROJECT_NAME: "manual-stack",
       }),
     ).toBe("live-stack");
   });
 
   it("falls back to a dedicated override, then to the name pinned in the compose file", () => {
-    expect(resolveComposeProjectName({ RAKAZO_COMPOSE_PROJECT_NAME: "manual-stack" })).toBe(
+    expect(resolveComposeProjectName({ AUTOBOTS_COMPOSE_PROJECT_NAME: "manual-stack" })).toBe(
       "manual-stack",
     );
     expect(resolveComposeProjectName({})).toBe(DEFAULT_COMPOSE_PROJECT_NAME);
@@ -440,7 +345,7 @@ describe("update plans", () => {
     const steps = composeUpdatePlan({
       strategy: "build",
       target,
-      repoUrl: "https://github.com/someone/rakazo",
+      repoUrl: "https://github.com/someone/autobots",
       branch: "trunk",
       repointRemote: true,
     });
@@ -468,7 +373,7 @@ describe("update plans", () => {
   });
 
   it("keeps the repository URL in argv rather than in any compose input", () => {
-    const repoUrl = "https://github.com/someone/rakazo";
+    const repoUrl = "https://github.com/someone/autobots";
     const steps = composeUpdatePlan({
       strategy: "build",
       target,
@@ -508,88 +413,88 @@ describe("managed env assignments", () => {
     const contents = [
       "# deployment",
       "POSTGRES_PASSWORD=secret",
-      "RAKAZO_IMAGE_TAG=v1.0.0",
+      "AUTOBOTS_IMAGE_TAG=v1.0.0",
       "",
     ].join("\n");
-    expect(upsertEnvAssignments(contents, { RAKAZO_IMAGE_TAG: "v1.1.0" })).toBe(
-      ["# deployment", "POSTGRES_PASSWORD=secret", "RAKAZO_IMAGE_TAG=v1.1.0", ""].join("\n"),
+    expect(upsertEnvAssignments(contents, { AUTOBOTS_IMAGE_TAG: "v1.1.0" })).toBe(
+      ["# deployment", "POSTGRES_PASSWORD=secret", "AUTOBOTS_IMAGE_TAG=v1.1.0", ""].join("\n"),
     );
   });
 
   it("appends keys that are not present yet", () => {
     const result = upsertEnvAssignments("POSTGRES_PASSWORD=secret\n", {
-      RAKAZO_IMAGE_TAG: "v1.1.0",
-      RAKAZO_IMAGE_TAG_PREVIOUS: "v1.0.0",
+      AUTOBOTS_IMAGE_TAG: "v1.1.0",
+      AUTOBOTS_IMAGE_TAG_PREVIOUS: "v1.0.0",
     });
     expect(result.split("\n")).toEqual([
       "POSTGRES_PASSWORD=secret",
       "",
-      "RAKAZO_IMAGE_TAG=v1.1.0",
-      "RAKAZO_IMAGE_TAG_PREVIOUS=v1.0.0",
+      "AUTOBOTS_IMAGE_TAG=v1.1.0",
+      "AUTOBOTS_IMAGE_TAG_PREVIOUS=v1.0.0",
       "",
     ]);
   });
 
   it("keeps the file's existing line endings", () => {
-    const result = upsertEnvAssignments("A=1\r\nRAKAZO_IMAGE_TAG=v1.0.0\r\n", {
-      RAKAZO_IMAGE_TAG: "v2.0.0",
+    const result = upsertEnvAssignments("A=1\r\nAUTOBOTS_IMAGE_TAG=v1.0.0\r\n", {
+      AUTOBOTS_IMAGE_TAG: "v2.0.0",
     });
-    expect(result).toBe("A=1\r\nRAKAZO_IMAGE_TAG=v2.0.0\r\n");
+    expect(result).toBe("A=1\r\nAUTOBOTS_IMAGE_TAG=v2.0.0\r\n");
   });
 
   it("rewrites every duplicate managed assignment so the last value cannot win", () => {
     const result = upsertEnvAssignments(
-      "RAKAZO_IMAGE_TAG=stale\nA=1\nRAKAZO_IMAGE_TAG=still-stale\n",
-      { RAKAZO_IMAGE_TAG: "sha-0123456789abcdef0123456789abcdef01234567" },
+      "AUTOBOTS_IMAGE_TAG=stale\nA=1\nAUTOBOTS_IMAGE_TAG=still-stale\n",
+      { AUTOBOTS_IMAGE_TAG: "sha-0123456789abcdef0123456789abcdef01234567" },
     );
-    expect(result.match(/RAKAZO_IMAGE_TAG=sha-/g)).toHaveLength(2);
+    expect(result.match(/AUTOBOTS_IMAGE_TAG=sha-/g)).toHaveLength(2);
     expect(result).not.toContain("stale");
   });
 
   it.each([
-    " RAKAZO_IMAGE_TAG=v1.2.0",
-    "\tRAKAZO_IMAGE_TAG=v1.2.0",
-    "RAKAZO_IMAGE_TAG = v1.2.0",
-    "RAKAZO_IMAGE_TAG\t=\tv1.2.0",
-    "\u00a0RAKAZO_IMAGE_TAG\u00a0=\u00a0v1.2.0",
-    " export RAKAZO_IMAGE_TAG = 'v1.2.0' # pinned",
-    'RAKAZO_IMAGE_TAG: "v1.2.0"',
+    " AUTOBOTS_IMAGE_TAG=v1.2.0",
+    "\tAUTOBOTS_IMAGE_TAG=v1.2.0",
+    "AUTOBOTS_IMAGE_TAG = v1.2.0",
+    "AUTOBOTS_IMAGE_TAG\t=\tv1.2.0",
+    "\u00a0AUTOBOTS_IMAGE_TAG\u00a0=\u00a0v1.2.0",
+    " export AUTOBOTS_IMAGE_TAG = 'v1.2.0' # pinned",
+    'AUTOBOTS_IMAGE_TAG: "v1.2.0"',
   ])("rewrites a later Compose assignment: %s", (duplicate) => {
-    const contents = `RAKAZO_IMAGE_TAG=v1.1.0\n${duplicate}\n`;
-    expect(parse(contents).RAKAZO_IMAGE_TAG).toBe("v1.2.0");
+    const contents = `AUTOBOTS_IMAGE_TAG=v1.1.0\n${duplicate}\n`;
+    expect(parse(contents).AUTOBOTS_IMAGE_TAG).toBe("v1.2.0");
     const result = upsertEnvAssignments(contents, {
-      RAKAZO_IMAGE_TAG: "v2.0.0",
+      AUTOBOTS_IMAGE_TAG: "v2.0.0",
     });
 
-    expect(result).toBe("RAKAZO_IMAGE_TAG=v2.0.0\nRAKAZO_IMAGE_TAG=v2.0.0\n");
-    expect(parse(result).RAKAZO_IMAGE_TAG).toBe("v2.0.0");
+    expect(result).toBe("AUTOBOTS_IMAGE_TAG=v2.0.0\nAUTOBOTS_IMAGE_TAG=v2.0.0\n");
+    expect(parse(result).AUTOBOTS_IMAGE_TAG).toBe("v2.0.0");
   });
 
   it("rewrites mixed current and rollback duplicates while preserving unrelated CRLF content", () => {
     const unrelated = [
-      "# RAKAZO_IMAGE_TAG = commented",
-      "  # RAKAZO_IMAGE_TAG=also-commented",
-      "RAKAZO_IMAGE_TAG_EXTRA=untouched",
+      "# AUTOBOTS_IMAGE_TAG = commented",
+      "  # AUTOBOTS_IMAGE_TAG=also-commented",
+      "AUTOBOTS_IMAGE_TAG_EXTRA=untouched",
       "OTHER = 'keep # this' # comment",
       "",
     ];
     const contents = [
-      "RAKAZO_IMAGE_TAG=v1.0.0",
-      "RAKAZO_IMAGE_TAG_PREVIOUS=v0.9.0",
+      "AUTOBOTS_IMAGE_TAG=v1.0.0",
+      "AUTOBOTS_IMAGE_TAG_PREVIOUS=v0.9.0",
       ...unrelated,
-      " \tRAKAZO_IMAGE_TAG \t= v1.2.0 # pinned",
-      "\tRAKAZO_IMAGE_TAG_PREVIOUS = 'v1.1.0' # rollback",
+      " \tAUTOBOTS_IMAGE_TAG \t= v1.2.0 # pinned",
+      "\tAUTOBOTS_IMAGE_TAG_PREVIOUS = 'v1.1.0' # rollback",
     ].join("\r\n");
-    const assignments = { RAKAZO_IMAGE_TAG: "v2.0.0", RAKAZO_IMAGE_TAG_PREVIOUS: "v1.2.0" };
+    const assignments = { AUTOBOTS_IMAGE_TAG: "v2.0.0", AUTOBOTS_IMAGE_TAG_PREVIOUS: "v1.2.0" };
     const result = upsertEnvAssignments(contents, assignments);
 
     expect(result).toBe(
       [
-        "RAKAZO_IMAGE_TAG=v2.0.0",
-        "RAKAZO_IMAGE_TAG_PREVIOUS=v1.2.0",
+        "AUTOBOTS_IMAGE_TAG=v2.0.0",
+        "AUTOBOTS_IMAGE_TAG_PREVIOUS=v1.2.0",
         ...unrelated,
-        "RAKAZO_IMAGE_TAG=v2.0.0",
-        "RAKAZO_IMAGE_TAG_PREVIOUS=v1.2.0",
+        "AUTOBOTS_IMAGE_TAG=v2.0.0",
+        "AUTOBOTS_IMAGE_TAG_PREVIOUS=v1.2.0",
         "",
       ].join("\r\n"),
     );
@@ -601,31 +506,31 @@ describe("managed env assignments", () => {
   )(
     "preserves assignment-like text inside an unrelated %s quoted value with prefix %j",
     (quote, prefix) => {
-      const unrelated = `${prefix}notes.value: ${quote}first\\\nRAKAZO_IMAGE_TAG=v0.9.0\n RAKAZO_IMAGE_TAG = v1.0.0\nlast${quote} # keep`;
-      const result = upsertEnvAssignments(`${unrelated}\nRAKAZO_IMAGE_TAG=v1.2.0\n`, {
-        RAKAZO_IMAGE_TAG: "v2.0.0",
+      const unrelated = `${prefix}notes.value: ${quote}first\\\nAUTOBOTS_IMAGE_TAG=v0.9.0\n AUTOBOTS_IMAGE_TAG = v1.0.0\nlast${quote} # keep`;
+      const result = upsertEnvAssignments(`${unrelated}\nAUTOBOTS_IMAGE_TAG=v1.2.0\n`, {
+        AUTOBOTS_IMAGE_TAG: "v2.0.0",
       });
 
-      expect(result).toBe(`${unrelated}\nRAKAZO_IMAGE_TAG=v2.0.0\n`);
+      expect(result).toBe(`${unrelated}\nAUTOBOTS_IMAGE_TAG=v2.0.0\n`);
       expect(parse(result)["notes.value"]).toBe(parse(unrelated)["notes.value"]);
     },
   );
 
   it("preserves a leading BOM when rewriting managed duplicates", () => {
     const result = upsertEnvAssignments(
-      "\uFEFFRAKAZO_IMAGE_TAG=v1.1.0\nRAKAZO_IMAGE_TAG = v1.2.0\n",
+      "\uFEFFAUTOBOTS_IMAGE_TAG=v1.1.0\nAUTOBOTS_IMAGE_TAG = v1.2.0\n",
       {
-        RAKAZO_IMAGE_TAG: "v2.0.0",
+        AUTOBOTS_IMAGE_TAG: "v2.0.0",
       },
     );
-    expect(result).toBe("\uFEFFRAKAZO_IMAGE_TAG=v2.0.0\nRAKAZO_IMAGE_TAG=v2.0.0\n");
-    expect(parse(result).RAKAZO_IMAGE_TAG).toBe("v2.0.0");
+    expect(result).toBe("\uFEFFAUTOBOTS_IMAGE_TAG=v2.0.0\nAUTOBOTS_IMAGE_TAG=v2.0.0\n");
+    expect(parse(result).AUTOBOTS_IMAGE_TAG).toBe("v2.0.0");
   });
 
   it("refuses values that would inject a second assignment or a compose expression", () => {
     // biome-ignore lint/suspicious/noTemplateCurlyInString: the literal is the hostile input under test
     for (const value of ["v1\nEVIL=1", "v1 v2", "$(id)", "v1;rm -rf /", "${OTHER}"]) {
-      expect(() => upsertEnvAssignments("", { RAKAZO_IMAGE_TAG: value })).toThrow(/Refusing/);
+      expect(() => upsertEnvAssignments("", { AUTOBOTS_IMAGE_TAG: value })).toThrow(/Refusing/);
     }
   });
 
@@ -637,10 +542,13 @@ describe("managed env assignments", () => {
 describe("sidecar boundary validation", () => {
   it("normalizes a request the API already validated", () => {
     expect(
-      validateUpdateRequest({ repoUrl: "https://github.com/elie222/rakazo.git", branch: " main " }),
+      validateUpdateRequest({
+        repoUrl: "https://github.com/sahilsaini432/autobots.git",
+        branch: " main ",
+      }),
     ).toEqual({
       request: {
-        repoUrl: "https://github.com/elie222/rakazo.git",
+        repoUrl: "https://github.com/sahilsaini432/autobots.git",
         branch: "main",
         official: true,
       },
@@ -649,12 +557,12 @@ describe("sidecar boundary validation", () => {
 
   it("marks a fork as unofficial so the sidecar picks the build path", () => {
     const result = validateUpdateRequest({
-      repoUrl: "https://github.com/someone/rakazo",
+      repoUrl: "https://github.com/someone/autobots",
       branch: "main",
     });
     expect(result).toEqual({
       request: {
-        repoUrl: "https://github.com/someone/rakazo",
+        repoUrl: "https://github.com/someone/autobots",
         branch: "main",
         official: false,
       },

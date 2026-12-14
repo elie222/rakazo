@@ -1,7 +1,6 @@
-import { ORPCError } from "@orpc/server";
-import { spaceInvitationEmail } from "@rakazo/auth";
-import type { Actor, SpaceNavigation } from "@rakazo/contracts";
-import type { createGroupRepos, createRepos, PrismaClient } from "@rakazo/db";
+import { spaceInvitationEmail } from "@autobots/auth";
+import type { Actor, SpaceNavigation } from "@autobots/contracts";
+import type { createGroupRepos, createRepos, PrismaClient } from "@autobots/db";
 import {
   acceptSpaceInvite,
   accountPreferencesChangesScope,
@@ -28,7 +27,8 @@ import {
   SpaceNotFoundError,
   setSpaceSettingOverride,
   spaceSettingOverrides,
-} from "@rakazo/db";
+} from "@autobots/db";
+import { ORPCError } from "@orpc/server";
 import { hasChatHistory } from "../account/first-bot.js";
 import { rosterAvatarFile } from "../bots/bot-avatar-file.js";
 import { otherSpaceOfBot, otherSpaceOfGroup } from "../bots/bot-space.js";

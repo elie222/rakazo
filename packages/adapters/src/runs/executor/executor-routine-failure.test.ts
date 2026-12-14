@@ -1,14 +1,13 @@
-import type { NotificationMessage } from "@rakazo/adapter-kit";
+import type { NotificationMessage } from "@autobots/adapter-kit";
 import {
   ModelAccountError,
-  SandboxAllowanceUsedError,
   SandboxProviderAccountError,
   SandboxRateLimitError,
   TransientModelError,
-} from "@rakazo/adapter-kit";
-import type * as DbModule from "@rakazo/db";
-import { countUnreadInboxChats } from "@rakazo/db";
-import { createLogger, createTestSink, installLogger } from "@rakazo/logging";
+} from "@autobots/adapter-kit";
+import type * as DbModule from "@autobots/db";
+import { countUnreadInboxChats } from "@autobots/db";
+import { createLogger, createTestSink, installLogger } from "@autobots/logging";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createRunExecutor } from "./executor.js";
 import { executorDeps, fakeRuntime } from "./executor.test-support.js";
@@ -17,7 +16,7 @@ vi.mock("../../computers/computer-lifecycle.js", async (importOriginal) =>
   (await import("./executor.test-support.js")).fakeComputerLifecycle(importOriginal),
 );
 
-vi.mock("@rakazo/db", async (importOriginal) => ({
+vi.mock("@autobots/db", async (importOriginal) => ({
   ...(await importOriginal<typeof DbModule>()),
   countUnreadInboxChats: vi.fn(),
 }));
@@ -648,16 +647,16 @@ describe("backing off a routine after its model connection refuses it", () => {
     expect(retries).toEqual([]);
   });
 
-  it.each([
-    ["a spent computer allowance", new SandboxAllowanceUsedError()],
-    ["an unusable computer provider account", new SandboxProviderAccountError()],
-  ])("counts %s, without a quick retry", async (_label, error) => {
-    const { prisma, retries } = await failRun({ error });
+  it.each([["an unusable computer provider account", new SandboxProviderAccountError()]])(
+    "counts %s, without a quick retry",
+    async (_label, error) => {
+      const { prisma, retries } = await failRun({ error });
 
-    // The run's lease is one transaction, the refusal count the other.
-    expect(prisma.$transaction).toHaveBeenCalledTimes(2);
-    expect(retries).toEqual([]);
-  });
+      // The run's lease is one transaction, the refusal count the other.
+      expect(prisma.$transaction).toHaveBeenCalledTimes(2);
+      expect(retries).toEqual([]);
+    },
+  );
 
   it.each([
     ["the deployment's own key", { error: refusedKey() }],

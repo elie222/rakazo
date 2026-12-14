@@ -1,7 +1,7 @@
 # External credential providers
 
 A deployment can let people fill website logins from a password manager they run themselves,
-without saving the passwords in Rakazo. A small gateway next to the password manager (the
+without saving the passwords in Autobots. A small gateway next to the password manager (the
 _provider_) answers signed requests over a private address. The vault keeps a _reference_ to one
 of the provider's items, and a fill fetches the item's fields for one `browser_act` call. Nothing
 of the value is stored, not even for the rest of the run. A provider can also make the item's
@@ -13,12 +13,12 @@ makes the login's codes, `authenticatorCode: true`.
 
 ## Turning it on
 
-Set `RAKAZO_CREDENTIAL_PROVIDER_ORIGINS` on the API and the worker. Entries are separated by
+Set `AUTOBOTS_CREDENTIAL_PROVIDER_ORIGINS` on the API and the worker. Entries are separated by
 commas or spaces; each is an origin (`http://` or `https://`, no path), optionally bound to
 people with `@userId+userId`:
 
 ```
-RAKAZO_CREDENTIAL_PROVIDER_ORIGINS=http://host.docker.internal:8080@user-id-1
+AUTOBOTS_CREDENTIAL_PROVIDER_ORIGINS=http://host.docker.internal:8080@user-id-1
 ```
 
 Unset or empty hides the feature. People see it only when an entry names them (or names no one).
@@ -74,7 +74,7 @@ Storage), so it needs no column of its own.
 When a paired provider's catalog says it takes new logins (`saves: true`), a login a bot creates
 with `generate_secret` goes to that provider instead of the vault. The provider stores it and
 answers with its new item; the vault keeps a provider login pointing at that item, as it does for
-any other, and Rakazo keeps no copy of the values. With more than one such provider, the first
+any other, and Autobots keeps no copy of the values. With more than one such provider, the first
 paired one is used. The call is approved like any other `generate_secret` call; the provider
 decides which bots may use the login afterwards.
 
@@ -85,7 +85,7 @@ still go to the vault: the person typed the one and the bot's shell needs the ot
 ## When a provider login fills
 
 A provider login fills under the same rules as a login saved in the vault. Before the call is
-gated and again at the fill, Rakazo checks only that the login's connection is the run user's,
+gated and again at the fill, Autobots checks only that the login's connection is the run user's,
 paired and still allowed for them, and that the bot itself fills it rather than a helper. Who
 started the run, whether the Space is shared and what the run has read are left to the approval
 mode, as for every other call.
@@ -99,7 +99,7 @@ login whose provider makes no codes is refused before the gate, a code past its 
 not typed, and codes stop after a site keeps asking for them, as with a saved key.
 
 A provider login's values are hidden from the model's view of the run that filled them only:
-Rakazo keeps no copy, so a later run cannot recognize them. Fill only fields a site does not
+Autobots keeps no copy, so a later run cannot recognize them. Fill only fields a site does not
 show back after sign-in.
 
 Any failure types nothing: the call reports "This login could not be loaded from its provider" and
@@ -123,7 +123,7 @@ files. A fill from a credential provider is therefore no more secret from a bot 
 on its computer than a login saved in the vault.
 
 Every item the provider lists is a login the person's bots can fill, so the provider decides what
-is shared. Point it at a vault or collection kept for Rakazo, holding only the logins bots should
+is shared. Point it at a vault or collection kept for Autobots, holding only the logins bots should
 use, rather than the whole password manager.
 
 ## Protocol (`ecp1`)

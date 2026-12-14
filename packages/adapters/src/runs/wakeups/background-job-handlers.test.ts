@@ -6,12 +6,12 @@ import type {
   JobPublisher,
   JobQueueOrder,
   SandboxProvider,
-} from "@rakazo/adapter-kit";
-import { memoryRetainTurnJob, SandboxUnresponsiveError } from "@rakazo/adapter-kit";
-import { deferred } from "@rakazo/core/test-async";
-import type { PrismaClient, ThreadEvents } from "@rakazo/db";
-import { currentDbContext } from "@rakazo/db";
-import { createLogger, createTestSink, installLogger } from "@rakazo/logging";
+} from "@autobots/adapter-kit";
+import { memoryRetainTurnJob, SandboxUnresponsiveError } from "@autobots/adapter-kit";
+import { deferred } from "@autobots/core/test-async";
+import type { PrismaClient, ThreadEvents } from "@autobots/db";
+import { currentDbContext } from "@autobots/db";
+import { createLogger, createTestSink, installLogger } from "@autobots/logging";
 import { describe, expect, it, vi } from "vitest";
 import type * as ComputerControl from "../../computers/screens/computer-control.js";
 import { expireComputerControl } from "../../computers/screens/computer-control.js";
@@ -303,7 +303,7 @@ describe("createBackgroundJobHandlers", () => {
 
   it("tries a control release again later when the computer provider is unreachable", async () => {
     const sink = createTestSink();
-    installLogger(createLogger({ service: "rakazo-worker", sinks: [sink] }));
+    installLogger(createLogger({ service: "autobots-worker", sinks: [sink] }));
     vi.mocked(expireComputerControl).mockRejectedValueOnce(
       new SandboxUnresponsiveError("Boat could not be reached"),
     );
@@ -649,30 +649,5 @@ describe("memory.retain-turn", () => {
       "run-1",
       expect.objectContaining({ generation: 3 }),
     );
-  });
-});
-
-describe("lifecycle email job", () => {
-  const job = {
-    kind: "model-credit",
-    organizationId: "org-1",
-    userId: "user-1",
-    message: { subject: "Subject", text: "Text" },
-  } as const;
-  const handlers = (lifecycleEmail?: (payload: typeof job) => Promise<void>) =>
-    createBackgroundJobHandlers({ lifecycleEmail } as unknown as Parameters<
-      typeof createBackgroundJobHandlers
-    >[0]);
-
-  it("is dropped where account mail is not configured", async () => {
-    await expect(handlers()["email.lifecycle"](job)).resolves.toBeUndefined();
-  });
-
-  it("hands the job to the sender outside any Space", async () => {
-    const sent = vi.fn(async (_payload: typeof job) => {
-      expect(currentDbContext()).toMatchObject({ kind: "system" });
-    });
-    await handlers(sent)["email.lifecycle"](job);
-    expect(sent).toHaveBeenCalledWith(job);
   });
 });

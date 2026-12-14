@@ -1,10 +1,10 @@
-import { isModelImageBlock } from "@rakazo/contracts";
-import { botMessageAllowsSilence, sliceWellFormed, userTurnMessageForRun } from "@rakazo/core";
+import { isModelImageBlock } from "@autobots/contracts";
+import { botMessageAllowsSilence, sliceWellFormed, userTurnMessageForRun } from "@autobots/core";
 import {
   isPartialReplyClientNonce,
   loadCurrentRunImageMessages,
   storedMessageBlocks,
-} from "@rakazo/db";
+} from "@autobots/db";
 import { loadAgentMemoryContext } from "../../memory/memory-context.js";
 import { latestEndedDate } from "../../memory/memory-expiry.js";
 import { reportRecallFailure } from "../../memory/memory-failures.js";

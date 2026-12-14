@@ -1,6 +1,6 @@
 import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from "node:crypto";
-import type { KeyProvider, KeyWrapContext, WrappedDataKey } from "@rakazo/adapter-kit";
-import { resolveEncryptionKey } from "@rakazo/core/node/secrets-guard";
+import type { KeyProvider, KeyWrapContext, WrappedDataKey } from "@autobots/adapter-kit";
+import { resolveEncryptionKey } from "@autobots/core/node/secrets-guard";
 import { createRowId } from "../database/row-id.js";
 import { runAsSystem } from "../database/row-security.js";
 import type { DataKey } from "./content-crypto.js";
@@ -36,8 +36,8 @@ export function masterKeysFromEnv(env: NodeJS.ProcessEnv = process.env): MasterK
       hkdfSync(
         "sha256",
         Buffer.from(resolveEncryptionKey(env), "utf8"),
-        Buffer.from("rakazo"),
-        "rakazo/content-master-key/v1",
+        Buffer.from("autobots"),
+        "autobots/content-master-key/v1",
         32,
       ),
     ),
@@ -59,7 +59,7 @@ export function masterKeysFromEnv(env: NodeJS.ProcessEnv = process.env): MasterK
 }
 
 function wrapAad(context: KeyWrapContext): Buffer {
-  return Buffer.from(`rakazo/space-key/v1\0${context.spaceId}\0${context.version}`);
+  return Buffer.from(`autobots/space-key/v1\0${context.spaceId}\0${context.version}`);
 }
 
 /** Default provider: AES-256-GCM key wrapping under master keys held in process memory. */

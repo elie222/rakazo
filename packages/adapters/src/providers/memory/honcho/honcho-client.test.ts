@@ -34,14 +34,14 @@ describe("Honcho client boundaries", () => {
   it("rejects unsafe ids returned by a conclusion search", async () => {
     const fetch = vi.fn(async () =>
       Response.json([
-        { id: "..", content: "Fact", observer_id: "bot-1", observed_id: "rakazo-shared" },
+        { id: "..", content: "Fact", observer_id: "bot-1", observed_id: "autobots-shared" },
       ]),
     );
     expect(
       await queryHonchoConclusions({ ...config, fetch }, "team", {
         query: "Fact",
         observerId: "bot-1",
-        observedId: "rakazo-shared",
+        observedId: "autobots-shared",
         topK: 100,
       }),
     ).toEqual({ ok: false, error: "Honcho returned invalid conclusions." });
@@ -124,7 +124,7 @@ describe("Honcho client boundaries", () => {
   );
 
   it("discards remote error bodies rather than reflecting credentials or unbounded detail", async () => {
-    const response = new Response("hch-test-key" + "x".repeat(100_000), { status: 403 });
+    const response = new Response(`hch-test-key${"x".repeat(100_000)}`, { status: 403 });
     const cancel = vi.spyOn(response.body!, "cancel");
     const fetch = vi.fn(async () => response);
     expect(await honchoPeerChat({ ...config, fetch }, "team", chat)).toEqual({

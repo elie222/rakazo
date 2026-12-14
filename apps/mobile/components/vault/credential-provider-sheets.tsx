@@ -1,15 +1,16 @@
 import { ph } from "@lingui/core/macro";
+
 /**
  * The sheets of Settings → Vault's credential providers. They load only once one opens, so a
  * deployment without a provider never loads them.
  */
 
+import type { CredentialProviderConnection, ProviderLogin } from "@autobots/contracts";
+import { isIdentityConfirmationRequired, itemHttpsSites, neverAnswered } from "@autobots/contracts";
+import { siteHost } from "@autobots/core";
+import { bestEffort } from "@autobots/logging/best-effort";
 import { MenuView } from "@expo/ui/community/menu";
 import { useLingui } from "@lingui/react/macro";
-import type { CredentialProviderConnection, ProviderLogin } from "@rakazo/contracts";
-import { isIdentityConfirmationRequired, itemHttpsSites, neverAnswered } from "@rakazo/contracts";
-import { siteHost } from "@rakazo/core";
-import { bestEffort } from "@rakazo/logging/best-effort";
 import * as Clipboard from "expo-clipboard";
 import type { ReactNode } from "react";
 import { useState } from "react";

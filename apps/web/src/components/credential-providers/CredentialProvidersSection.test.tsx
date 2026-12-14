@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 
-import type { CredentialProviderConnection, CredentialProvidersStatus } from "@rakazo/contracts";
-import type { Deferred } from "@rakazo/core/test-async";
-import { flush } from "@rakazo/core/test-async";
+import type { CredentialProviderConnection, CredentialProvidersStatus } from "@autobots/contracts";
+import type { Deferred } from "@autobots/core/test-async";
+import { flush } from "@autobots/core/test-async";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import type { Root } from "react-dom/client";
@@ -20,8 +20,8 @@ const writeText = vi.hoisted(() => vi.fn(async (_text: string) => undefined));
 
 vi.mock("../account/ConfirmIdentityDialog", async () => {
   const { useState } = await import("react");
-  const { runWithIdentityConfirmation } = await import("@rakazo/contracts");
-  const { deferred } = await import("@rakazo/core/test-async");
+  const { runWithIdentityConfirmation } = await import("@autobots/contracts");
+  const { deferred } = await import("@autobots/core/test-async");
   return {
     useIdentityConfirmation: () => {
       const [asking, setAsking] = useState<Deferred<boolean> | null>(null);

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { deferred } from "@rakazo/core/test-async";
+import { deferred } from "@autobots/core/test-async";
 import type { ReactNode } from "react";
 import { act, createElement } from "react";
 import type { Root } from "react-dom/client";
@@ -44,7 +44,7 @@ vi.mock("../../lib/api/api", () => ({
   captureApiRequestContext: async () => ({
     apiBase: "https://app.example.test",
     sessionGeneration: 1,
-    headers: { "x-rakazo-space-id": "space-1" },
+    headers: { "x-autobots-space-id": "space-1" },
   }),
 }));
 vi.mock("../../lib/api/session", () => ({ currentSessionGeneration: () => 1 }));
@@ -54,7 +54,7 @@ vi.mock("../../lib/api/user-error", () => ({
 vi.mock("../native/native-symbol", () => ({ NativeSymbol: () => null }));
 // The real retry rule from contracts, with the device prompt replaced by `confirmIdentity`.
 vi.mock("../vault/confirm-identity", async () => {
-  const { runWithIdentityConfirmation } = await import("@rakazo/contracts");
+  const { runWithIdentityConfirmation } = await import("@autobots/contracts");
   return {
     useIdentityConfirmation: () => ({
       withIdentityConfirmation: <T,>(action: () => Promise<T>) =>

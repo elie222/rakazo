@@ -805,7 +805,7 @@ describe("outbound proxy", () => {
   });
 
   it("keeps the checked-address tunnel for an empty hostname list", async () => {
-    vi.stubEnv("RAKAZO_PROXY_CONNECT_BY_HOSTNAME_HOSTS", "");
+    vi.stubEnv("AUTOBOTS_PROXY_CONNECT_BY_HOSTNAME_HOSTS", "");
     await withConnectProxy(async ({ proxied }) => {
       await expect(
         fetchSafeWebText("https://example.test/page", { resolveHostname: publicResolver }),
@@ -815,7 +815,7 @@ describe("outbound proxy", () => {
   });
 
   it("tunnels a listed HTTPS host by name and leaves an unlisted host pinned", async () => {
-    vi.stubEnv("RAKAZO_PROXY_CONNECT_BY_HOSTNAME_HOSTS", "example.test, *.cdn.example.org");
+    vi.stubEnv("AUTOBOTS_PROXY_CONNECT_BY_HOSTNAME_HOSTS", "example.test, *.cdn.example.org");
     await withConnectProxy(async ({ proxied, connectHosts }) => {
       const fetchOne = (url: string) =>
         fetchSafeWebText(url, { resolveHostname: publicResolver }).catch(() => undefined);
@@ -834,7 +834,7 @@ describe("outbound proxy", () => {
   });
 
   it("keeps a listed host pinned for plain HTTP", async () => {
-    vi.stubEnv("RAKAZO_PROXY_CONNECT_BY_HOSTNAME_HOSTS", "example.test");
+    vi.stubEnv("AUTOBOTS_PROXY_CONNECT_BY_HOSTNAME_HOSTS", "example.test");
     await withConnectProxy(async ({ proxied, connectHosts, hosts }) => {
       const response = await fetchSafeWebText("http://example.test/page", {
         resolveHostname: publicResolver,
@@ -848,7 +848,7 @@ describe("outbound proxy", () => {
   });
 
   it("keeps a listed host pinned while certificate verification is off", async () => {
-    vi.stubEnv("RAKAZO_PROXY_CONNECT_BY_HOSTNAME_HOSTS", "example.test");
+    vi.stubEnv("AUTOBOTS_PROXY_CONNECT_BY_HOSTNAME_HOSTS", "example.test");
     vi.stubEnv("NODE_TLS_REJECT_UNAUTHORIZED", "0");
     await withConnectProxy(async ({ proxied }) => {
       await expect(
@@ -859,7 +859,7 @@ describe("outbound proxy", () => {
   });
 
   it("does not tunnel a listed host that matches NO_PROXY", async () => {
-    vi.stubEnv("RAKAZO_PROXY_CONNECT_BY_HOSTNAME_HOSTS", "example.test");
+    vi.stubEnv("AUTOBOTS_PROXY_CONNECT_BY_HOSTNAME_HOSTS", "example.test");
     await withConnectProxy(async ({ proxied }) => {
       vi.stubEnv("NO_PROXY", "example.test");
       vi.stubEnv("no_proxy", "example.test");
@@ -874,7 +874,7 @@ describe("outbound proxy", () => {
   });
 
   it("refuses a listed host that resolves to a private address before the proxy is asked", async () => {
-    vi.stubEnv("RAKAZO_PROXY_CONNECT_BY_HOSTNAME_HOSTS", "example.test");
+    vi.stubEnv("AUTOBOTS_PROXY_CONNECT_BY_HOSTNAME_HOSTS", "example.test");
     await withConnectProxy(async ({ proxied }) => {
       await expect(
         fetchSafeWebText("https://example.test/page", {
@@ -886,14 +886,14 @@ describe("outbound proxy", () => {
   });
 
   it("refuses a hostname list that is a public suffix", async () => {
-    vi.stubEnv("RAKAZO_PROXY_CONNECT_BY_HOSTNAME_HOSTS", "*.com");
+    vi.stubEnv("AUTOBOTS_PROXY_CONNECT_BY_HOSTNAME_HOSTS", "*.com");
     await expect(
       fetchSafeWebText("https://example.test/page", { resolveHostname: publicResolver }),
     ).rejects.toThrow(/public suffix/);
   });
 
   it("refuses a bare wildcard in the hostname list", async () => {
-    vi.stubEnv("RAKAZO_PROXY_CONNECT_BY_HOSTNAME_HOSTS", "*");
+    vi.stubEnv("AUTOBOTS_PROXY_CONNECT_BY_HOSTNAME_HOSTS", "*");
     await expect(
       fetchSafeWebText("https://example.test/page", { resolveHostname: publicResolver }),
     ).rejects.toThrow(/rejects "\*"/);

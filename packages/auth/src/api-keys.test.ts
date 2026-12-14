@@ -8,7 +8,7 @@ function authWithApiKeys(apiKeyRequestsPerMinute?: number) {
     user: {
       findUnique: vi.fn(async ({ where }: { where: { id: string } }) => ({
         id: where.id,
-        email: "user@rakazo.test",
+        email: "user@autobots.test",
       })),
     },
     apiKey: {

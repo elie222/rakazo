@@ -78,12 +78,12 @@ function payload(token: string) {
 
 const signal = new AbortController().signal;
 const listed = {
-  vm_name: "rakazo-box",
-  ssh_dest: "rakazo-box.exe.xyz",
-  https_url: "https://rakazo-box.exe.xyz",
+  vm_name: "autobots-box",
+  ssh_dest: "autobots-box.exe.xyz",
+  https_url: "https://autobots-box.exe.xyz",
   status: "running",
-  comment: "rakazo computer for bot bot-a",
-  tags: ["rakazo"],
+  comment: "autobots computer for bot bot-a",
+  tags: ["autobots"],
 };
 
 describe("parseKey", () => {
@@ -108,10 +108,10 @@ describe("parseKey", () => {
 });
 
 describe("userAgent", () => {
-  it("names Rakazo and the commit it was built from", () => {
-    expect(userAgent("5f66c817a1b2c3d4e5f6")).toBe("rakazo/5f66c817a1b2");
-    expect(userAgent("unknown")).toBe("rakazo");
-    expect(userAgent("")).toBe("rakazo");
+  it("names Autobots and the commit it was built from", () => {
+    expect(userAgent("5f66c817a1b2c3d4e5f6")).toBe("autobots/5f66c817a1b2");
+    expect(userAgent("unknown")).toBe("autobots");
+    expect(userAgent("")).toBe("autobots");
   });
 });
 
@@ -121,17 +121,17 @@ describe("ExeSdkClient", () => {
     const client = await ExeSdkClient.create("exe1.token", api.fetch);
     expect(await client.list(signal)).toEqual([
       {
-        name: "rakazo-box",
-        host: "rakazo-box.exe.xyz",
+        name: "autobots-box",
+        host: "autobots-box.exe.xyz",
         status: "running",
-        comment: "rakazo computer for bot bot-a",
-        tags: ["rakazo"],
+        comment: "autobots computer for bot bot-a",
+        tags: ["autobots"],
       },
     ]);
     expect(api.requests).toEqual([
       {
         token: "exe1.token",
-        agent: expect.stringMatching(/^rakazo(\/\w+)? exedev-js\//),
+        agent: expect.stringMatching(/^autobots(\/\w+)? exedev-js\//),
         argv: ["ls"],
       },
     ]);
@@ -140,7 +140,7 @@ describe("ExeSdkClient", () => {
   it("signs short-lived API tokens for only its commands with an SSH key", async () => {
     const api = fakeApi(() => ({ vms: [] }));
     const client = await ExeSdkClient.create(opensshKey().replaceAll("\n", "\\n"), api.fetch);
-    expect(await client.get("rakazo-box", signal)).toBeUndefined();
+    expect(await client.get("autobots-box", signal)).toBeUndefined();
     const token = api.requests[0]!.token;
     expect(token).toMatch(/^exe0\./);
     const { exp, cmds } = payload(token);
@@ -154,44 +154,48 @@ describe("ExeSdkClient", () => {
     const client = await ExeSdkClient.create("exe1.token", api.fetch);
     const created = await client.create(
       {
-        name: "rakazo-box",
-        image: "ghcr.io/elie222/rakazo/computer:v1",
-        comment: "rakazo computer for bot bot-a",
+        name: "autobots-box",
+        image: "ghcr.io/sahilsaini432/autobots/computer:v1",
+        comment: "autobots computer for bot bot-a",
         cpus: 4,
       },
       signal,
     );
-    expect(created.host).toBe("rakazo-box.exe.xyz");
+    expect(created.host).toBe("autobots-box.exe.xyz");
     const argv = api.requests[0]!.argv;
     expect(argv[0]).toBe("new");
     expect(argv).toEqual(
       expect.arrayContaining([
-        "--name=rakazo-box",
-        "--image=ghcr.io/elie222/rakazo/computer:v1",
+        "--name=autobots-box",
+        "--image=ghcr.io/sahilsaini432/autobots/computer:v1",
         "--sandbox",
         "--no-email",
-        "--comment=rakazo computer for bot bot-a",
+        "--comment=autobots computer for bot bot-a",
         "--cpu=4",
       ]),
     );
     expect(argv.some((arg) => arg.startsWith("--tag"))).toBe(false);
-    expect(api.requests[1]?.argv).toEqual(["ssh", "rakazo-box", "true"]);
+    expect(api.requests[1]?.argv).toEqual(["ssh", "autobots-box", "true"]);
   });
 
   it("counts a VM that is already gone as deleted", async () => {
-    const api = fakeApi(() => ({ deleted: [], failed: ["rakazo-box"], not_found: ["rakazo-box"] }));
+    const api = fakeApi(() => ({
+      deleted: [],
+      failed: ["autobots-box"],
+      not_found: ["autobots-box"],
+    }));
     const client = await ExeSdkClient.create("exe1.token", api.fetch);
-    await expect(client.remove("rakazo-box", signal)).resolves.toBeUndefined();
+    await expect(client.remove("autobots-box", signal)).resolves.toBeUndefined();
   });
 
   it("reports a VM it could not delete", async () => {
     const api = fakeApi(() => ({
       deleted: [],
-      failed: ["rakazo-box"],
-      errors: { "rakazo-box": "busy" },
+      failed: ["autobots-box"],
+      errors: { "autobots-box": "busy" },
     }));
     const client = await ExeSdkClient.create("exe1.token", api.fetch);
-    await expect(client.remove("rakazo-box", signal)).rejects.toThrow("busy");
+    await expect(client.remove("autobots-box", signal)).rejects.toThrow("busy");
   });
 
   it("streams a script's output and returns its exit status", async () => {
@@ -202,7 +206,7 @@ describe("ExeSdkClient", () => {
     ]);
     const client = await ExeSdkClient.create("exe1.token", api.fetch);
     const output: string[] = [];
-    const code = await client.run("rakazo-box", "echo hi", {
+    const code = await client.run("autobots-box", "echo hi", {
       signal,
       stdout: (data) => {
         output.push(`out:${data}`);
@@ -211,13 +215,13 @@ describe("ExeSdkClient", () => {
     });
     expect(code).toBe(3);
     expect(output).toEqual(["out:out", "err:err"]);
-    expect(api.requests[0]!.argv).toEqual(["ssh", "rakazo-box", "echo hi"]);
+    expect(api.requests[0]!.argv).toEqual(["ssh", "autobots-box", "echo hi"]);
   });
 
   it("hands input to a script through files on disk that the script removes", async () => {
     const api = fakeApi();
     const client = await ExeSdkClient.create("exe1.token", api.fetch);
-    await client.run("rakazo-box", "cat >/tmp/x", {
+    await client.run("autobots-box", "cat >/tmp/x", {
       stdin: [Buffer.from("hel"), Buffer.from("lo")],
       signal,
       stdout: () => undefined,
@@ -225,7 +229,7 @@ describe("ExeSdkClient", () => {
     });
     const scripts = api.requests.map((request) => request.argv[2]!);
     const run = scripts.at(-1)!;
-    const input = /^cat (\/var\/tmp\/rakazo-input-[0-9a-f]{16})\/\* \|/.exec(run)?.[1];
+    const input = /^cat (\/var\/tmp\/autobots-input-[0-9a-f]{16})\/\* \|/.exec(run)?.[1];
     expect(input).toBeDefined();
     expect(run).toBe(`cat ${input}/* | (cat >/tmp/x); status=$?; rm -rf ${input}; exit $status`);
     // The SDK writes the one part before the script runs, and nothing runs after it.
@@ -237,7 +241,7 @@ describe("ExeSdkClient", () => {
     const api = fakeApi();
     const client = await ExeSdkClient.create("exe1.token", api.fetch);
     const data = randomBytes(6 * 1024 * 1024);
-    await client.run("rakazo-box", "cat >/tmp/x", {
+    await client.run("autobots-box", "cat >/tmp/x", {
       // Chunks that straddle parts.
       stdin: [data.subarray(0, 100_000), data.subarray(100_000)],
       signal,
@@ -250,7 +254,7 @@ describe("ExeSdkClient", () => {
     // sh -c <script> sh <path> <base64 data> <mode> ...
     const writes = scripts
       .map((script) => parse(script).map(String))
-      .filter((argv) => /\/rakazo-input-[0-9a-f]{16}\/\d{6}$/.test(argv[4] ?? ""))
+      .filter((argv) => /\/autobots-input-[0-9a-f]{16}\/\d{6}$/.test(argv[4] ?? ""))
       .sort((a, b) => a[4]!.localeCompare(b[4]!));
     expect(writes).toHaveLength(Math.ceil(data.byteLength / (40 * 1024)));
     expect(writes.at(-1)![4]).toMatch(/\/000153$/);
@@ -264,7 +268,7 @@ describe("ExeSdkClient", () => {
     });
     const client = await ExeSdkClient.create("exe1.token", api.fetch);
     await expect(
-      client.run("rakazo-box", "cat >/tmp/x", {
+      client.run("autobots-box", "cat >/tmp/x", {
         stdin: [randomBytes(2 * 1024 * 1024)],
         signal,
         stdout: () => undefined,
@@ -273,14 +277,14 @@ describe("ExeSdkClient", () => {
     ).rejects.toThrow();
     const scripts = api.requests.map((request) => request.argv[2]!);
     expect(scripts.some((script) => script.startsWith("cat "))).toBe(false);
-    expect(scripts.at(-1)).toMatch(/^rm -rf \/var\/tmp\/rakazo-input-[0-9a-f]{16}$/);
+    expect(scripts.at(-1)).toMatch(/^rm -rf \/var\/tmp\/autobots-input-[0-9a-f]{16}$/);
     expect(scripts.filter((script) => /\/\d{6} /.test(script)).length).toBeLessThan(52);
   });
 
   it("runs a script with empty input without uploading anything", async () => {
     const api = fakeApi();
     const client = await ExeSdkClient.create("exe1.token", api.fetch);
-    await client.run("rakazo-box", "cat", {
+    await client.run("autobots-box", "cat", {
       stdin: [],
       signal,
       stdout: () => undefined,
@@ -296,7 +300,7 @@ describe("ExeSdkClient", () => {
     });
     const client = await ExeSdkClient.create("exe1.token", api.fetch);
     await expect(
-      client.run("rakazo-box", "cat >/tmp/x", {
+      client.run("autobots-box", "cat >/tmp/x", {
         stdin: [Buffer.from("hello")],
         signal,
         stdout: () => undefined,
@@ -304,14 +308,14 @@ describe("ExeSdkClient", () => {
       }),
     ).rejects.toThrow();
     const last = api.requests.at(-1)!.argv;
-    expect(last.slice(0, 2)).toEqual(["ssh", "rakazo-box"]);
-    expect(last[2]).toMatch(/^rm -rf \/var\/tmp\/rakazo-input-[0-9a-f]{16}$/);
+    expect(last.slice(0, 2)).toEqual(["ssh", "autobots-box"]);
+    expect(last[2]).toMatch(/^rm -rf \/var\/tmp\/autobots-input-[0-9a-f]{16}$/);
   });
 
   it("signs a VM token locally with an SSH key", async () => {
     const api = fakeApi();
     const client = await ExeSdkClient.create(opensshKey(), api.fetch);
-    const token = await client.vmToken("rakazo-box", 1_900_000_000, signal);
+    const token = await client.vmToken("autobots-box", 1_900_000_000, signal);
     expect(token).toMatch(/^exe0\./);
     expect(payload(token)).toEqual({ exp: 1_900_000_000 });
     expect(api.requests).toEqual([]);
@@ -321,18 +325,18 @@ describe("ExeSdkClient", () => {
     const api = fakeApi(() => ({ token: "exe1.vm" }));
     const client = await ExeSdkClient.create("exe1.token", api.fetch);
     const expiresAt = Math.floor(Date.now() / 1000) + 2 * 3600;
-    expect(await client.vmToken("rakazo-box", expiresAt, signal)).toBe("exe1.vm");
+    expect(await client.vmToken("autobots-box", expiresAt, signal)).toBe("exe1.vm");
     expect(api.requests[0]!.argv).toEqual([
       "ssh-key",
       "generate-api-key",
-      "--vm=rakazo-box",
-      "--label=rakazo-screen-rakazo-box",
+      "--vm=autobots-box",
+      "--label=autobots-screen-autobots-box",
       "--exp=24h",
     ]);
     // Each one adds a key to the account, so one serves the VM's screens while it lasts.
-    expect(await client.vmToken("rakazo-box", expiresAt + 3600, signal)).toBe("exe1.vm");
+    expect(await client.vmToken("autobots-box", expiresAt + 3600, signal)).toBe("exe1.vm");
     expect(api.requests).toHaveLength(1);
-    await client.vmToken("rakazo-box", expiresAt + 30 * 3600, signal);
+    await client.vmToken("autobots-box", expiresAt + 30 * 3600, signal);
     expect(api.requests).toHaveLength(2);
     expect(api.requests[1]!.argv.at(-1)).toBe("--exp=32h");
   });

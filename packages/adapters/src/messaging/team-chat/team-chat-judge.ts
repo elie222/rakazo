@@ -1,15 +1,9 @@
 import { randomUUID } from "node:crypto";
-import type { AgentRunModel, AgentRuntime, SecretStore } from "@rakazo/adapter-kit";
-import { redactSecrets, savedThinkingLevel } from "@rakazo/core";
-import type { PrismaClient } from "@rakazo/db";
-import { findModelCredential, findModelCredentialById, recordUsage } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
-import {
-  approvedModelCreditOffering,
-  modelCreditOfferings,
-} from "../../model-credits/offerings.js";
-import { approvedModelCreditMaterial } from "../../model-credits/routing.js";
-import { hostedModelCreditObserver } from "../../models/credits/model-credit-observer.js";
+import type { AgentRunModel, AgentRuntime, SecretStore } from "@autobots/adapter-kit";
+import { redactSecrets, savedThinkingLevel } from "@autobots/core";
+import type { PrismaClient } from "@autobots/db";
+import { findModelCredential, findModelCredentialById, recordUsage } from "@autobots/db";
+import { getLogger } from "@autobots/logging";
 import {
   loadAdminDeploymentModelKey,
   matchingAdminDeploymentModel,
@@ -27,15 +21,10 @@ import {
 } from "../../models/model-provider-allowlist.js";
 import {
   deploymentModelRole,
-  memberHoldsUnspentCreditGrant,
   ORGANIZATION_MODEL_CONNECTION_PREFIX,
   resolveMemberMainModel,
 } from "../../models/model-roles.js";
 import { modelBilling, secretValuesToRedact } from "../../models/model-secret.js";
-import {
-  hasHostedModelCredits,
-  validateCreditOfferingChoice,
-} from "../../models/model-selection.js";
 import { connectionModelSettings } from "../../models/model-settings.js";
 import { resolvedModelRunFields, resolveOrganizationModelKey } from "../../runs/turn/run-model.js";
 import {
@@ -245,33 +234,16 @@ export class ModelTeamChatEngagementJudge implements TeamChatEngagementJudge {
         : null;
     const explicitJudgeOverride = Boolean(this.deps.providerOverride && this.deps.modelOverride);
     const useOverride = Boolean(
-      requestedProvider &&
-        requestedModel &&
-        (explicitJudgeOverride ||
-          overrideCredential ||
-          (settings?.modelCreditsEnabled &&
-            modelCreditOfferings() &&
-            approvedModelCreditOffering(requestedProvider, requestedModel))),
+      requestedProvider && requestedModel && (explicitJudgeOverride || overrideCredential),
     );
-    // The member's main model runs on its connection, or on funded deployment credits.
+    // The member's main model runs on its connection.
     const main =
-      member &&
-      (member.organizationConnectionId ||
-        member.creditOfferingId ||
-        member.credentialId ||
-        member.credential ||
-        (settings?.modelCreditsEnabled &&
-          (!modelCreditOfferings() ||
-            approvedModelCreditOffering(member.provider, member.modelId)) &&
-          (await hasHostedModelCredits(this.deps.prisma, scope, member.provider))))
+      member && (member.organizationConnectionId || member.credentialId || member.credential)
         ? member
         : null;
     const fallback = deploymentModelRole("main", {
       settings,
       deployment: { provider: this.deps.deploymentProvider, model: this.deps.deploymentModel },
-      unspentCreditGrant:
-        settings?.modelCreditsEnabled === true &&
-        (await memberHoldsUnspentCreditGrant(this.deps.prisma, scope)),
     }).primary;
     // The operator's own judge setting is deployment configuration, not a user choice, so
     // the allowlist never refuses it. Any other pin the list refuses is skipped rather than
@@ -307,55 +279,21 @@ export class ModelTeamChatEngagementJudge implements TeamChatEngagementJudge {
       };
     }
 
-    const hosted =
-      settings?.modelCreditsEnabled &&
-      (await hasHostedModelCredits(this.deps.prisma, scope, provider));
     if (!pinned && mainModel?.credentialId && !credential) return null;
-    const offeringId = !pinned ? mainModel?.creditOfferingId : undefined;
-    if (
-      offeringId &&
-      (!settings?.modelCreditsEnabled ||
-        !(await validateCreditOfferingChoice(
-          this.deps.prisma,
-          this.deps.secrets,
-          scope,
-          provider,
-          modelId,
-          offeringId,
-        )))
-    )
-      return null;
-    if (!credential || hosted) {
-      if (modelCreditOfferings() && !settings?.modelCreditsEnabled) return null;
-      const material = await approvedModelCreditMaterial(
-        this.deps.prisma,
-        this.deps.secrets,
-        provider,
-        modelId,
-      );
+    if (!credential) {
       const admin =
-        !hosted &&
-        !pinned &&
-        !mainModel &&
-        matchingAdminDeploymentModel(settings, provider, modelId);
-      const apiKey =
-        material?.apiKey ??
-        (admin
-          ? await loadAdminDeploymentModelKey(this.deps.secrets, admin.cipher)
-          : provider === this.deps.deploymentProvider
-            ? this.deps.deploymentModelKey
-            : undefined);
-      const callObserver = settings?.modelCreditsEnabled
-        ? await hostedModelCreditObserver(this.deps.prisma, scope)
-        : undefined;
+        !pinned && !mainModel && matchingAdminDeploymentModel(settings, provider, modelId);
+      const apiKey = admin
+        ? await loadAdminDeploymentModelKey(this.deps.secrets, admin.cipher)
+        : provider === this.deps.deploymentProvider
+          ? this.deps.deploymentModelKey
+          : undefined;
       return {
         model: {
           provider,
           id: modelId,
-          ...material,
           ...(apiKey ? { apiKey } : {}),
-          callObserver,
-          billing: modelBilling({ credits: Boolean(callObserver || material) }),
+          billing: modelBilling({}),
         },
       };
     }

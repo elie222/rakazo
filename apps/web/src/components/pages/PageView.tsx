@@ -1,8 +1,8 @@
+import { PageIcon } from "@autobots/chat-ui/web";
+import type { PageSectionAnchor, PageState } from "@autobots/contracts";
+import { PAGE_TITLE_MAX_LENGTH } from "@autobots/contracts";
+import { cn, Dialog, DialogClose, DialogContent, DialogTitle } from "@autobots/ui-web";
 import { useLingui } from "@lingui/react/macro";
-import { PageIcon } from "@rakazo/chat-ui/web";
-import type { PageSectionAnchor, PageState } from "@rakazo/contracts";
-import { PAGE_TITLE_MAX_LENGTH } from "@rakazo/contracts";
-import { cn, Dialog, DialogClose, DialogContent, DialogTitle } from "@rakazo/ui-web";
 import { Pencil, X } from "lucide-react";
 import type { ReactNode } from "react";
 import { useRef, useState } from "react";

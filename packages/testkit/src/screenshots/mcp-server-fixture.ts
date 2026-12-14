@@ -1,4 +1,4 @@
-import type { PrismaClient } from "@rakazo/db";
+import type { PrismaClient } from "@autobots/db";
 
 /**
  * A working remote MCP server two bots can use, for the integrations and MCP server screens. It

@@ -1,5 +1,5 @@
+import { siteHost } from "@autobots/core";
 import { t } from "@lingui/core/macro";
-import { siteHost } from "@rakazo/core";
 
 /** The destination line a credential request card shows beneath its prompt. */
 export function secretDestinationLabel(credential: {

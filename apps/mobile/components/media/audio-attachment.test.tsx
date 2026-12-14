@@ -125,17 +125,15 @@ it("names each clip's play and pause controls, with a fallback for a blank name"
   try {
     await act(async () =>
       root.render(
-        <>
-          {filenames.map((name) => (
-            <AudioAttachment
-              key={name}
-              target={{ botId: "bot-1" }}
-              artifactId={name}
-              name={name}
-              mimeType="audio/mp4"
-            />
-          ))}
-        </>,
+        filenames.map((name) => (
+          <AudioAttachment
+            key={name}
+            target={{ botId: "bot-1" }}
+            artifactId={name}
+            name={name}
+            mimeType="audio/mp4"
+          />
+        )),
       ),
     );
     expect(playbackLabels()).toEqual(["Play first.m4a", "Play second.m4a", "Play"]);

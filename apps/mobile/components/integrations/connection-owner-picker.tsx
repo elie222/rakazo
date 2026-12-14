@@ -1,5 +1,5 @@
+import type { ConnectionOwnerChoice } from "@autobots/core";
 import { useLingui } from "@lingui/react/macro";
-import type { ConnectionOwnerChoice } from "@rakazo/core";
 import { MenuPicker } from "../ui/menu-picker";
 
 export function ConnectionOwnerPicker({

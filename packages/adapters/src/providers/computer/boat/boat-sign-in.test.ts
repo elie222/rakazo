@@ -15,7 +15,7 @@ import { boatOAuthEmulator } from "./boat-oauth.test-support.js";
 const app = {
   clientId: "fake-boat-client",
   clientSecret: "fake-boat-client-secret",
-  redirectUri: "https://rakazo.example/computers/sign-in/callback",
+  redirectUri: "https://autobots.example/computers/sign-in/callback",
 };
 const client = computerSignInClient("boat", {
   boatOAuthClientId: app.clientId,
@@ -37,7 +37,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-/** The user signs in to Boat from Settings and shares `sandboxes` with Rakazo. */
+/** The user signs in to Boat from Settings and shares `sandboxes` with Autobots. */
 async function signIn(sandboxes: string[]): Promise<ComputerGrant> {
   const back = boat.approve(
     computerSignInUrl(client, { userId: "user-1", redirectUri: app.redirectUri, key }),

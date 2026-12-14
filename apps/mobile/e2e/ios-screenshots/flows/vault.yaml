@@ -1,11 +1,11 @@
-appId: com.rakazo.app
+appId: io.github.sahilsaini432.autobots
 name: Vault logins
 ---
 - runFlow:
     file: ../subflows/sign-in.yaml
     env:
-      RAKAZO_ACTIVE_EMAIL: ${RAKAZO_SCREENSHOT_EMAIL}
-- openLink: "rakazo:///vault"
+      AUTOBOTS_ACTIVE_EMAIL: ${AUTOBOTS_SCREENSHOT_EMAIL}
+- openLink: "autobots:///vault"
 - extendedWaitUntil:
     visible: ".*Help desk.*"
     timeout: 15000
@@ -22,7 +22,7 @@ name: Vault logins
 - extendedWaitUntil:
     visible: "Confirm it's you"
     timeout: 10000
-- inputText: ${RAKAZO_SCREENSHOT_PASSWORD}
+- inputText: ${AUTOBOTS_SCREENSHOT_PASSWORD}
 - tapOn: "Continue"
 - extendedWaitUntil:
     visible: "Save"

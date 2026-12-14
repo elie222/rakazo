@@ -1,8 +1,8 @@
 # Pull request previews
 
-Every pull request that changes the app gets its own live copy at `https://rakazo-pr-<number>.fly.dev`,
+Every pull request that changes the app gets its own live copy at `https://autobots-pr-<number>.fly.dev`,
 linked from a comment on the pull request and updated on each push. Sign in with
-`preview@example.com` / `rakazo-preview-demo` (the sign-in page has a button for it), or sign up.
+`preview@example.com` / `autobots-preview-demo` (the sign-in page has a button for it), or sign up.
 
 A preview is one Fly.io machine holding Postgres and the whole app, with every outside service
 emulated: scripted model replies, fake computers, and emulated billing and cloud agents. Fly's
@@ -45,7 +45,7 @@ and `PREVIEW_SCHEME=http`; see [agent verification](../../docs/agent-verificatio
    `fly tokens create org --org <org>`.
 2. In the repository's Actions settings, add the secret `FLY_PREVIEW_TOKEN` and the variable
    `FLY_PREVIEW_ORG` (the organization's slug). Optional variables: `FLY_PREVIEW_REGION`
-   (default `iad`), `FLY_PREVIEW_APP_PREFIX` (default `rakazo-pr`; app names are global), and
+   (default `iad`), `FLY_PREVIEW_APP_PREFIX` (default `autobots-pr`; app names are global), and
    `FLY_PREVIEW_MACHINE_HIGH_WATER` (default `90`; set below the organization's Machine limit).
 3. Set a spending alert on the organization.
 

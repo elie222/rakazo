@@ -1,4 +1,4 @@
-import type { DecisionProviderOptions } from "@rakazo/adapter-kit";
+import type { DecisionProviderOptions } from "@autobots/adapter-kit";
 import { DEFAULT_JEV_MODEL } from "../../../approvals/auto-review.js";
 import { AutoReviewSetupError } from "../../../approvals/auto-review-failures.js";
 import { DecisionAutoReviewProvider } from "../../../approvals/decision-auto-review.js";

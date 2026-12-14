@@ -1,6 +1,6 @@
+import type { PageDetail, PageSummary } from "@autobots/contracts";
 import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
-import type { PageDetail, PageSummary } from "@rakazo/contracts";
 import {
   activeBotId,
   captureScreenshot,
@@ -13,7 +13,7 @@ const title = "Packing list";
 
 async function makePackingPage(page: Page, use: string) {
   await page.setViewportSize({ width: 1280, height: 860 });
-  await signup(page, `page-${use}-${Date.now()}@rakazo.test`, "password12", "App Maker");
+  await signup(page, `page-${use}-${Date.now()}@autobots.test`, "password12", "App Maker");
   await completeOnboarding(page);
   const source = `function Packing() {
     return <Page title="Packing list">

@@ -1,4 +1,4 @@
-import type { PoolClient } from "@rakazo/db";
+import type { PoolClient } from "@autobots/db";
 import type { FollowUps } from "./transfer-bundle.js";
 import type { Row, TransferScope } from "./transfer-selection.js";
 import { quote } from "./transfer-selection.js";

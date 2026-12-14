@@ -1,5 +1,5 @@
+import type { IdentityLabels } from "@autobots/core";
 import { t } from "@lingui/core/macro";
-import type { IdentityLabels } from "@rakazo/core";
 
 export function identityLabels(): IdentityLabels {
   return {

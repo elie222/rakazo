@@ -1,6 +1,6 @@
+import { botModelState } from "@autobots/core";
+import { localizeModelEntry } from "@autobots/i18n/model-provider";
 import { useLingui } from "@lingui/react/macro";
-import { botModelState } from "@rakazo/core";
-import { localizeModelEntry } from "@rakazo/i18n/model-provider";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { ModelPickerList } from "../components/models/model-picker-list";
 import { errorText } from "../lib/api/user-error";

@@ -1,6 +1,6 @@
 ---
 name: release
-description: Prepare a Rakazo release - draft the CHANGELOG section from the pull requests merged since the last tag, bump the desktop version, open the release PR, and tag it once merged. Use when asked to cut, prepare, or ship a release or a new version.
+description: Prepare a Autobots release - draft the CHANGELOG section from the pull requests merged since the last tag, bump the version, open the release PR, and tag it once merged. Use when asked to cut, prepare, or ship a release or a new version.
 ---
 
 # Release
@@ -28,7 +28,7 @@ Pick the version: patch for fixes, minor when users get new capability or self-h
 
 ## 3. Release PR
 
-Bump `apps/desktop/package.json` to the new version in the same branch and open the PR titled `Release vX.Y.Z`. If `pnpm checks` then names compatibility shims that are due, remove them in the same PR. The maintainer reviews the changelog wording there. Right before it merges, rerun the gather against current `main` and add entries for anything merged since, because the tag covers everything up to the release PR's merge commit.
+Bump `package.json` to the new version in the same branch and open the PR titled `Release vX.Y.Z`. If `pnpm checks` then names compatibility shims that are due, remove them in the same PR. The maintainer reviews the changelog wording there. Right before it merges, rerun the gather against current `main` and add entries for anything merged since, because the tag covers everything up to the release PR's merge commit.
 
 ## 4. Tag
 
@@ -39,4 +39,4 @@ sha="$(gh pr view <release PR> --json mergeCommit -q .mergeCommit.oid)"
 git fetch origin main && git tag vX.Y.Z "$sha" && git push origin vX.Y.Z
 ```
 
-The tag runs `release-desktop` (desktop builds, GitHub release text from the changelog section followed by the merged PR list) and publishes the server images. The workflow refuses a tag without a matching changelog section.
+The tag publishes the server images. The workflow refuses a tag without a matching changelog section.

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
-import type { Deferred } from "@rakazo/core/test-async";
-import { deferred } from "@rakazo/core/test-async";
+import type { Deferred } from "@autobots/core/test-async";
+import { deferred } from "@autobots/core/test-async";
 import type { ReactNode } from "react";
 import { act, useRef } from "react";
 import { createRoot } from "react-dom/client";
@@ -859,7 +859,7 @@ describe("web markdown mentions", () => {
       <ChatMarkdown
         renderMention={(id, name) => (id === "bot-1" ? <b data-id={id}>{name}</b> : undefined)}
       >
-        {"[Planner](rakazo-mention:bot-1) and [Other](rakazo-mention:bot-2)"}
+        {"[Planner](autobots-mention:bot-1) and [Other](autobots-mention:bot-2)"}
       </ChatMarkdown>,
     );
     expect(html).toContain('<b data-id="bot-1">Planner</b>');
@@ -871,13 +871,13 @@ describe("web markdown mentions", () => {
     const renderMention = (_id: string, name: string) => <b>{name}</b>;
     const added = renderToStaticMarkup(
       <ChatMarkdown renderMention={renderMention}>
-        {"[Reporter](rakazo-mention:bot-1#added) I set up the weekly report."}
+        {"[Reporter](autobots-mention:bot-1#added) I set up the weekly report."}
       </ChatMarkdown>,
     );
     expect(added).toContain('<span class="select-none"><b>Reporter</b></span>');
     const named = renderToStaticMarkup(
       <ChatMarkdown renderMention={renderMention}>
-        {"[Reporter](rakazo-mention:bot-1) is ready."}
+        {"[Reporter](autobots-mention:bot-1) is ready."}
       </ChatMarkdown>,
     );
     expect(named).toContain("<b>Reporter</b>");
@@ -991,7 +991,7 @@ describe("web markdown page links", () => {
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
     const openPage = vi.fn();
     const markdown =
-      "See [Duplex voice](page:page_1) and [x](javascript:alert(1)) and [y](rakazo://settings) and [z](page:a/b)";
+      "See [Duplex voice](page:page_1) and [x](javascript:alert(1)) and [y](autobots://settings) and [z](page:a/b)";
     const container = document.createElement("div");
     document.body.appendChild(container);
     const root = createRoot(container);

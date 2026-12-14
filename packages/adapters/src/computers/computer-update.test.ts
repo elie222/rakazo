@@ -1,13 +1,12 @@
 import {
-  SandboxAllowanceUsedError,
   SandboxProviderAccountError,
   SandboxRateLimitError,
   SandboxUnavailableError,
   SandboxUnresponsiveError,
   WorkspaceTooLargeError,
-} from "@rakazo/adapter-kit";
-import { deferred } from "@rakazo/core/test-async";
-import { createLogger, createTestSink, installLogger } from "@rakazo/logging";
+} from "@autobots/adapter-kit";
+import { deferred } from "@autobots/core/test-async";
+import { createLogger, createTestSink, installLogger } from "@autobots/logging";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type * as ComputerIdleModule from "./computer-idle.js";
 import { announceUnsavedHome } from "./computer-idle.js";
@@ -174,7 +173,6 @@ describe("background computer maintenance", () => {
     expect(replacement).toHaveBeenCalledOnce();
   });
   it.each([
-    ["a spent computer allowance", new SandboxAllowanceUsedError(), "warn"],
     ["a provider outage", new SandboxUnresponsiveError("provider down"), "error"],
     ["a provider rate limit", new SandboxRateLimitError(), "warn"],
     ["a computer that did not start", new SandboxUnavailableError(), "error"],

@@ -1,7 +1,7 @@
-import type { AgentRunRequest, AgentRuntimeEvent } from "@rakazo/adapter-kit";
-import { deferred } from "@rakazo/core/test-async";
-import type { AppendEventInput, Prisma } from "@rakazo/db";
-import { appendEventInTransaction } from "@rakazo/db";
+import type { AgentRunRequest, AgentRuntimeEvent } from "@autobots/adapter-kit";
+import { deferred } from "@autobots/core/test-async";
+import type { AppendEventInput, Prisma } from "@autobots/db";
+import { appendEventInTransaction } from "@autobots/db";
 import { describe, expect, it, vi } from "vitest";
 import type { RemoteConnectorDependencies } from "../../integrations/installed-connectors.js";
 import { InstalledConnectorProvider } from "../../integrations/installed-connectors.js";

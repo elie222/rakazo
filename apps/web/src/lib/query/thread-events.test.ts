@@ -3,13 +3,12 @@ import type {
   ProductEvent,
   ThreadMessage,
   ThreadSnapshot,
-} from "@rakazo/contracts";
-import { reconcileRefreshedThread, reduceThreadSnapshot } from "@rakazo/core";
+} from "@autobots/contracts";
+import { reconcileRefreshedThread, reduceThreadSnapshot } from "@autobots/core";
 import { describe, expect, it } from "vitest";
 import {
   clearActiveThreadRuns,
   computerBusyWithRun,
-  computerPanelNeedsScreen,
   reduceComputerStatus,
   screenMissing,
   screenReadLoaded,
@@ -364,16 +363,6 @@ describe("computer event reduction", () => {
         event({ type: "computer.takeover.requested", payload: {} }),
       ),
     ).toMatchObject({ controlHolder: "user", controlBotId: "bot-1", takeoverRequested: true });
-  });
-
-  it("only reconnects a running computer whose screen has no URL", () => {
-    expect(computerPanelNeedsScreen("running", null)).toBe(true);
-    expect(computerPanelNeedsScreen("running", "https://screen.example")).toBe(false);
-    expect(computerPanelNeedsScreen("stopped")).toBe(false);
-    expect(computerPanelNeedsScreen("error")).toBe(false);
-    expect(computerPanelNeedsScreen(undefined)).toBe(false);
-    expect(computerPanelNeedsScreen("booting")).toBe(false);
-    expect(computerPanelNeedsScreen("suspended")).toBe(false);
   });
 
   it("waits for this computer's screen read before diagnosing a missing screen", () => {

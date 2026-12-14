@@ -1,5 +1,5 @@
+import { ResponseTooLargeError } from "@autobots/core";
 import type { AuthInteraction } from "@earendil-works/pi-ai";
-import { ResponseTooLargeError } from "@rakazo/core";
 import { describe, expect, it, vi } from "vitest";
 import {
   createManualAnthropicOAuthLogin,

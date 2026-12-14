@@ -1,7 +1,6 @@
-import { Trans, useLingui } from "@lingui/react/macro";
-import { useListSearch } from "@rakazo/chat-ui/hooks";
-import { canonicalPiProviderId } from "@rakazo/contracts";
-import { modelCatalogSearchText, newestModelsFirst } from "@rakazo/core";
+import { useListSearch } from "@autobots/chat-ui/hooks";
+import { canonicalPiProviderId } from "@autobots/contracts";
+import { modelCatalogSearchText, newestModelsFirst } from "@autobots/core";
 import {
   Command,
   CommandEmpty,
@@ -14,7 +13,8 @@ import {
   Popover,
   PopoverContent,
   PopoverTrigger,
-} from "@rakazo/ui-web";
+} from "@autobots/ui-web";
+import { Trans, useLingui } from "@lingui/react/macro";
 import type { ReactElement } from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ModelCatalogEntry } from "../../lib/models/model-auth";
@@ -23,10 +23,7 @@ import type { ModelCatalogEntry } from "../../lib/models/model-auth";
 export type ConnectableProvider = { id: string; name: string; baseUrl?: string };
 
 /** A model on one connection; `providerName` is that connection's name. */
-export type RoleModelOption = ModelCatalogEntry & {
-  credentialId?: string;
-  creditOfferingId?: string;
-};
+export type RoleModelOption = ModelCatalogEntry & { credentialId?: string };
 
 /** The row that opens a role's picker: the model's name, and what runs it beside. */
 export function rolePickerTrigger(label: string, sub?: string) {
@@ -42,7 +39,7 @@ export function rolePickerTrigger(label: string, sub?: string) {
 }
 
 const optionValue = (option: RoleModelOption) =>
-  `${option.provider}:${option.id}:${option.creditOfferingId ? `credits:${option.creditOfferingId}` : (option.credentialId ?? "")}`;
+  `${option.provider}:${option.id}:${option.credentialId ?? ""}`;
 
 /**
  * One picker for every model a role can use: connected models pick directly, and
@@ -66,9 +63,9 @@ export function RoleModelPicker({
   options: RoleModelOption[];
   providers: ConnectableProvider[];
   /** The deployment's model, offered to clear the slot back to it; `included` when it pays. */
-  defaultOption?: { label: string; included?: boolean };
+  defaultOption?: { label: string };
   /** The model in use; its row is checked and active when the picker opens, and picking it only closes. */
-  current?: { provider: string; modelId: string; credentialId?: string; creditOfferingId?: string };
+  current?: { provider: string; modelId: string; credentialId?: string };
   disabled?: boolean;
   onPick: (option: RoleModelOption | null) => void;
   onConnect: (provider: ConnectableProvider) => void;
@@ -127,8 +124,7 @@ export function RoleModelPicker({
       (option) =>
         canonicalPiProviderId(option.provider) === canonicalPiProviderId(current.provider) &&
         option.id === current.modelId &&
-        option.credentialId === current.credentialId &&
-        option.creditOfferingId === current.creditOfferingId,
+        option.credentialId === current.credentialId,
     );
   const currentValue = currentOption ? optionValue(currentOption) : undefined;
   // The model in use is active when opened, else the first row, so Enter always picks something;
@@ -225,7 +221,7 @@ export function RoleModelPicker({
                 >
                   <span className="min-w-0 truncate">{defaultOption.label}</span>
                   <CommandShortcut className="text-body-sm tracking-normal">
-                    {defaultOption.included ? <Trans>Included</Trans> : <Trans>Default</Trans>}
+                    <Trans>Default</Trans>
                   </CommandShortcut>
                 </CommandItem>
               </CommandGroup>

@@ -1,10 +1,10 @@
-import type { ToolAsk } from "@rakazo/adapter-kit";
-import type { ToolQuestion, ToolQuestionAnswer } from "@rakazo/contracts";
-import { checkToolQuestionValues } from "@rakazo/contracts";
-import { deadlineSignal, displayName, isAbortError } from "@rakazo/core";
-import { createSealedBoxKey } from "@rakazo/core/node/sealed-box";
-import { takeToolQuestionAnswer } from "@rakazo/db";
-import { bestEffort, getLogger } from "@rakazo/logging";
+import type { ToolAsk } from "@autobots/adapter-kit";
+import type { ToolQuestion, ToolQuestionAnswer } from "@autobots/contracts";
+import { checkToolQuestionValues } from "@autobots/contracts";
+import { deadlineSignal, displayName, isAbortError } from "@autobots/core";
+import { createSealedBoxKey } from "@autobots/core/node/sealed-box";
+import { takeToolQuestionAnswer } from "@autobots/db";
+import { bestEffort, getLogger } from "@autobots/logging";
 import type { RunContext } from "../assembly/run-context.js";
 import { publishMessage } from "../assembly/run-messages.js";
 import { notifyRun } from "../lifecycle/run-notifications.js";

@@ -1,4 +1,4 @@
-import { ClientError } from "@rakazo/core";
+import { ClientError } from "@autobots/core";
 
 /** Upload part size: large enough that most homes are one request, small enough to hold in memory. */
 export const PART_BYTES = 16 * 1024 * 1024;

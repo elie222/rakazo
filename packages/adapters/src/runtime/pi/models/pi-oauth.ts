@@ -1,12 +1,12 @@
 import { randomBytes, randomUUID } from "node:crypto";
+import type { SecretStore } from "@autobots/adapter-kit";
+import type { ModelOAuthBegin, ModelSignInCancelReason, SettingsScope } from "@autobots/contracts";
+import { retry } from "@autobots/core";
+import type { Prisma, PrismaClient } from "@autobots/db";
+import { runAsSystem, runAsTenant } from "@autobots/db";
+import { getLogger } from "@autobots/logging";
 import type { AuthInteraction, Credential, OAuthCredential } from "@earendil-works/pi-ai";
 import { builtinModels } from "@earendil-works/pi-ai/providers/all";
-import type { SecretStore } from "@rakazo/adapter-kit";
-import type { ModelOAuthBegin, ModelSignInCancelReason, SettingsScope } from "@rakazo/contracts";
-import { retry } from "@rakazo/core";
-import type { Prisma, PrismaClient } from "@rakazo/db";
-import { runAsSystem, runAsTenant } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
 import { ModelProviderNotAllowedError } from "../../../models/model-provider-allowlist.js";
 import type { ModelProviderDefinition } from "../../../models/model-provider-registry.js";
 import { modelProviders } from "../../../models/model-provider-registry.js";
@@ -41,7 +41,7 @@ export const COPILOT_OAUTH_PROVIDER = "github-copilot";
 export const XAI_OAUTH_PROVIDER = "xai";
 export const ANTHROPIC_OAUTH_PROVIDER = "anthropic";
 
-/** Providers Rakazo offers a subscription sign-in for, by id. */
+/** Providers Autobots offers a subscription sign-in for, by id. */
 export const SUBSCRIPTION_SIGN_IN_PROVIDERS = Object.fromEntries(
   Object.entries(modelProviders as Record<string, ModelProviderDefinition>).flatMap(
     ([id, { signIn }]) => (signIn ? [[id, signIn]] : []),

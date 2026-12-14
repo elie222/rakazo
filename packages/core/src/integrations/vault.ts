@@ -4,7 +4,7 @@ import type {
   VaultImportProblem,
   VaultKind,
   VaultPolicy,
-} from "@rakazo/contracts";
+} from "@autobots/contracts";
 import {
   authenticatorKey,
   BLOCKED_ITEM_ANSWER,
@@ -15,7 +15,7 @@ import {
   LoginSecretValue,
   typedOtherSites,
   UNCHOSEN_ITEM_ANSWER,
-} from "@rakazo/contracts";
+} from "@autobots/contracts";
 
 /** The host a site shows as, without a leading `www.`; the origin itself when it has none. */
 export function siteHost(origin: string): string {

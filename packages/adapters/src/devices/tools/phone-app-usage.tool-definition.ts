@@ -1,4 +1,4 @@
-import type { ConnectorTool } from "@rakazo/adapter-kit";
+import type { ConnectorTool } from "@autobots/adapter-kit";
 import { z } from "zod";
 
 export const PHONE_APP_USAGE_TOOL = "phone_app_usage";

@@ -1,8 +1,8 @@
-import type { Actor, UsageBreakdown, UsageBreakdownInput } from "@rakazo/contracts";
-import { MediaModelRoleSchema } from "@rakazo/contracts";
-import { validTimezoneOrUtc, wallClock, zonedDateTime } from "@rakazo/core";
-import type { PrismaClient } from "@rakazo/db";
-import { Prisma, runAsSystem } from "@rakazo/db";
+import type { Actor, UsageBreakdown, UsageBreakdownInput } from "@autobots/contracts";
+import { MediaModelRoleSchema } from "@autobots/contracts";
+import { validTimezoneOrUtc, wallClock, zonedDateTime } from "@autobots/core";
+import type { PrismaClient } from "@autobots/db";
+import { Prisma, runAsSystem } from "@autobots/db";
 
 /**
  * Images and videos made on a member's own key. They count no tokens, and one without a known cost

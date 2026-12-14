@@ -1,8 +1,8 @@
-import { validateBotModelChange } from "@rakazo/adapters";
-import type { Actor } from "@rakazo/contracts";
-import { ClientError } from "@rakazo/core";
-import type { Bot } from "@rakazo/db";
-import { botModelCredentialAfter } from "@rakazo/db";
+import { validateBotModelChange } from "@autobots/adapters";
+import type { Actor } from "@autobots/contracts";
+import { ClientError } from "@autobots/core";
+import type { Bot } from "@autobots/db";
+import { botModelCredentialAfter } from "@autobots/db";
 
 class InvalidBotModelSettingsError extends ClientError {
   constructor(message: string) {

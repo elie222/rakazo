@@ -1,11 +1,11 @@
 {
   "ios": {
-    "NSCameraUsageDescription": "Rakazo はボットへのメッセージに写真を添付するためにカメラを使用します。",
-    "NSPhotoLibraryUsageDescription": "Rakazo はボットへのメッセージに画像を添付するために写真ライブラリを使用します。",
-    "NSPhotoLibraryAddUsageDescription": "Rakazo は成果物からダウンロードした写真やビデオを写真ライブラリに保存します。",
-    "NSLocalNetworkUsageDescription": "Rakazo はローカルネットワーク上のセルフホストの Rakazo サーバーに接続します。",
-    "NSMicrophoneUsageDescription": "Rakazo はボットとの音声通話にマイクを使用します。",
-    "NSSpeechRecognitionUsageDescription": "Rakazo は音声通話中にあなたの話した内容をメッセージに変換します。",
-    "NSFaceIDUsageDescription": "Rakazo に Face ID の使用を許可します。"
+    "NSCameraUsageDescription": "Autobots はボットへのメッセージに写真を添付するためにカメラを使用します。",
+    "NSPhotoLibraryUsageDescription": "Autobots はボットへのメッセージに画像を添付するために写真ライブラリを使用します。",
+    "NSPhotoLibraryAddUsageDescription": "Autobots は成果物からダウンロードした写真やビデオを写真ライブラリに保存します。",
+    "NSLocalNetworkUsageDescription": "Autobots はローカルネットワーク上のセルフホストの Autobots サーバーに接続します。",
+    "NSMicrophoneUsageDescription": "Autobots はボットとの音声通話にマイクを使用します。",
+    "NSSpeechRecognitionUsageDescription": "Autobots は音声通話中にあなたの話した内容をメッセージに変換します。",
+    "NSFaceIDUsageDescription": "Autobots に Face ID の使用を許可します。"
   }
 }

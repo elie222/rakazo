@@ -2,7 +2,7 @@ import { mkdtemp } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { IngressProvider } from "@rakazo/adapter-kit";
+import type { IngressProvider } from "@autobots/adapter-kit";
 import { afterAll, describe, expect, it } from "vitest";
 import { createIngressProvider } from "./ingress-factory.js";
 

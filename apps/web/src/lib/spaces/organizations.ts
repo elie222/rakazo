@@ -1,5 +1,5 @@
-import type { OrganizationList } from "@rakazo/contracts";
-import { organizationLandingSpaceId, organizationOfSpace } from "@rakazo/core";
+import type { OrganizationList } from "@autobots/contracts";
+import { organizationLandingSpaceId, organizationOfSpace } from "@autobots/core";
 import { queryOptions, useQuery } from "@tanstack/react-query";
 import { queryClient, spaceQueries, useQueryUserId } from "../query/query";
 import { ORGANIZATION_SPACES_STORAGE_KEY, rpc, selectedSpaceId, selectSpace } from "../query/rpc";
@@ -128,19 +128,16 @@ export function organizationMembersQuery(userId: string | null, organizationId: 
 }
 
 /**
- * Refreshes organization lists, billing settings and computer sizes on screens showing them.
+ * Refreshes organization lists and settings that follow them on screens showing them.
  */
 export function organizationsChanged(client = queryClient): Promise<void> {
   return client.invalidateQueries({
     predicate: ({ queryKey }) =>
       queryKey[1] === ORGANIZATIONS_KEY ||
       (Array.isArray(queryKey[0]) &&
-        (queryKey[0].slice(-2).join(".") === "billing.status" ||
-          [
-            "organizations.vault.settings",
-            "models.organizationConnections.available",
-            "cloudComputers.size.get",
-          ].includes(queryKey[0].slice(-3).join(".")))),
+        ["organizations.vault.settings", "models.organizationConnections.available"].includes(
+          queryKey[0].slice(-3).join("."),
+        )),
   });
 }
 

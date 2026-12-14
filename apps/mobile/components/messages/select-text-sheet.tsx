@@ -1,5 +1,5 @@
+import { typeScale } from "@autobots/ui-tokens";
 import { useLingui } from "@lingui/react/macro";
-import { typeScale } from "@rakazo/ui-tokens";
 import { Modal, Platform, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { mobileTokens } from "../../lib/appearance/appearance";
 import { useSheetPadding } from "../../lib/layout/side-insets";

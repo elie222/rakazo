@@ -1,14 +1,14 @@
 // @vitest-environment jsdom
 
+import type { Bot, ComputerStatus } from "@autobots/contracts";
 import { i18n } from "@lingui/core";
-import type { Bot, ComputerStatus } from "@rakazo/contracts";
 import type { ComponentProps } from "react";
 import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-vi.mock("@rakazo/ui-web", () => ({
+vi.mock("@autobots/ui-web", () => ({
   BotAvatar: () => null,
   Button: ({
     variant: _variant,

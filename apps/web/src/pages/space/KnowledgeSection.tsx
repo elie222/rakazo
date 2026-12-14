@@ -1,13 +1,11 @@
-import { Trans, useLingui } from "@lingui/react/macro";
-import { ORPCError } from "@orpc/client";
-import type { AgentSkill, AgentSkillCatalogEntry, MemoryDocument } from "@rakazo/contracts";
+import type { AgentSkill, AgentSkillCatalogEntry, MemoryDocument } from "@autobots/contracts";
 import {
   isDeletableMemoryDocument,
   isEmptyBotMemory,
   omittedMemoryKilobytes,
-} from "@rakazo/contracts/bot-memory";
-import { activeOrganizationForSpace, canShareWithOrganization } from "@rakazo/core";
-import { fetchFresh, writeSaved } from "@rakazo/core/query";
+} from "@autobots/contracts/bot-memory";
+import { activeOrganizationForSpace, canShareWithOrganization } from "@autobots/core";
+import { fetchFresh, writeSaved } from "@autobots/core/query";
 import {
   Badge,
   Button,
@@ -17,8 +15,10 @@ import {
   SectionHeading,
   Skeleton,
   Textarea,
-} from "@rakazo/ui-web";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@rakazo/ui-web/components/ui/tooltip";
+} from "@autobots/ui-web";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@autobots/ui-web/components/ui/tooltip";
+import { Trans, useLingui } from "@lingui/react/macro";
+import { ORPCError } from "@orpc/client";
 import { skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Download, Plus } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";

@@ -1,4 +1,4 @@
-import { bestEffort } from "@rakazo/logging/best-effort";
+import { bestEffort } from "@autobots/logging/best-effort";
 import type katex from "katex";
 import { useEffect, useMemo, useState } from "react";
 

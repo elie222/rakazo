@@ -3,7 +3,7 @@ import type {
   HistoryToolStep,
   MessageBlock,
   ThreadMessage,
-} from "@rakazo/contracts";
+} from "@autobots/contracts";
 import {
   AGENT_IMPORT_ASK_ACTION_ID,
   ATTACHMENT_COUNT_CEILING,
@@ -12,7 +12,7 @@ import {
   isAllowedAttachmentMimeType,
   isAttachmentImageMimeType,
   isModelImageBlock,
-} from "@rakazo/contracts";
+} from "@autobots/contracts";
 import { askOptionLetter, isQuestionAskBlock } from "../asks/ask-kind.js";
 import { positiveIntFromEnv } from "../deployment/env-flag.js";
 import { sliceWellFormed } from "../primitives/utf8.js";
@@ -550,14 +550,6 @@ export function attachmentsForThread<T extends { threadKey: string }>(
 ): T[] {
   if (!threadKey) return [];
   return attachments.filter((attachment) => attachment.threadKey === threadKey);
-}
-
-export function attachmentsForBot<T extends { botId: string }>(
-  attachments: readonly T[],
-  botId: string | undefined,
-): T[] {
-  if (!botId) return [];
-  return attachments.filter((attachment) => attachment.botId === botId);
 }
 
 /**

@@ -4,34 +4,7 @@ import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { benchmarkEnvironment, safeName, stopProcess, waitForUrl } from "./performance-stack.js";
-
-describe("benchmarkEnvironment", () => {
-  afterEach(() => vi.unstubAllEnvs());
-
-  it("disables inherited billing configuration without changing the parent environment", () => {
-    const billing = {
-      STRIPE_SECRET_KEY: "sk_test_benchmark_placeholder",
-      STRIPE_WEBHOOK_SECRET: "whsec_benchmark_placeholder",
-      STRIPE_PRICE_ID: "price_benchmark_placeholder",
-    };
-    for (const [name, value] of Object.entries(billing)) vi.stubEnv(name, value);
-    const env = benchmarkEnvironment({
-      databaseUrl: "postgres://benchmark:benchmark@127.0.0.1:5432/benchmark",
-      webPort: 5173,
-      apiPort: 3000,
-      dataDir: "/tmp/benchmark-data",
-    });
-    expect(env).toMatchObject({
-      STRIPE_SECRET_KEY: "",
-      STRIPE_WEBHOOK_SECRET: "",
-      STRIPE_PRICE_ID: "",
-      AGENT_RUNTIME: "scripted",
-      SIGNUPS_ENABLED: "true",
-    });
-    expect(process.env).toMatchObject(billing);
-  });
-});
+import { safeName, stopProcess, waitForUrl } from "./performance-stack.js";
 
 describe("stopProcess", () => {
   it("returns for a child that exited normally", async () => {

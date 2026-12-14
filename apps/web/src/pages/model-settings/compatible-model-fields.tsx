@@ -1,6 +1,5 @@
-import { Plural, Trans, useLingui } from "@lingui/react/macro";
-import { useListSearch } from "@rakazo/chat-ui/hooks";
-import { isUnlistedCompatibleModel, toggleEnabledModelId } from "@rakazo/core";
+import { useListSearch } from "@autobots/chat-ui/hooks";
+import { isUnlistedCompatibleModel, toggleEnabledModelId } from "@autobots/core";
 import {
   Button,
   Checkbox,
@@ -9,7 +8,8 @@ import {
   Label,
   ListSearchInput,
   OptionSelect,
-} from "@rakazo/ui-web";
+} from "@autobots/ui-web";
+import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import type { ReactNode } from "react";
 import { ModelHeadersEditor } from "../../components/models/ModelHeadersEditor";
 import { Notice } from "../../components/Notice";

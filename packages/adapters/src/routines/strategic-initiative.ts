@@ -1,14 +1,12 @@
-import type { JobPublisher } from "@rakazo/adapter-kit";
-import { ACTIVE_RUN_STATUSES, computerUsingRuns, ONCE_ROUTINE_CRON } from "@rakazo/core";
-import type { Prisma, PrismaClient } from "@rakazo/db";
+import type { JobPublisher } from "@autobots/adapter-kit";
+import { ACTIVE_RUN_STATUSES, computerUsingRuns, ONCE_ROUTINE_CRON } from "@autobots/core";
+import type { Prisma, PrismaClient } from "@autobots/db";
 import {
   isUniqueViolation,
-  memberHasModelAccess,
   STRATEGIC_INITIATIVE_NONCE_PREFIX,
   THREAD_LOCK_TRANSACTION_OPTIONS,
-} from "@rakazo/db";
-import { bestEffort, getLogger } from "@rakazo/logging";
-import { modelCreditBillingEnabled } from "../runs/turn/run-model.js";
+} from "@autobots/db";
+import { bestEffort, getLogger } from "@autobots/logging";
 import { wakeRun } from "../runs/wakeups/wake-run.js";
 import { initiativePrompt } from "./strategic-initiative.prompt.js";
 
@@ -139,7 +137,6 @@ function strategicBotEligibility(now: Date): Prisma.BotWhereInput {
 export function createStrategicInitiativeReconciler(deps: {
   prisma: PrismaClient;
   jobs: JobPublisher;
-  billingEnabled?: boolean;
   now?: () => Date;
 }): () => Promise<void> {
   let lastRun: number | undefined;
@@ -158,7 +155,6 @@ export function createStrategicInitiativeReconciler(deps: {
       return reconcileStrategicInitiatives({
         prisma: deps.prisma,
         jobs: deps.jobs,
-        billingEnabled: await modelCreditBillingEnabled(deps),
         now,
         pageSize: 100,
       });
@@ -186,7 +182,6 @@ export async function reconcileStrategicInitiatives(deps: {
   jobs: JobPublisher;
   now: Date;
   pageSize: number;
-  billingEnabled?: boolean;
 }): Promise<number> {
   const eligibleWhere = strategicBotEligibility(deps.now);
   let queued = 0;
@@ -229,8 +224,6 @@ export async function reconcileStrategicInitiatives(deps: {
         select: { id: true },
       });
       if (!membership) continue;
-      // The bot's person pays: a guest's run is decided by their own plan, not the space's.
-      if (deps.billingEnabled && !(await memberHasModelAccess(deps.prisma, bot))) continue;
       const runId = await queueStrategicInitiativeRun(deps, { ...bot, scratchpadItems }, deps.now);
       if (!runId) continue;
       queued += 1;

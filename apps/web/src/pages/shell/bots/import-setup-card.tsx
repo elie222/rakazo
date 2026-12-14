@@ -1,13 +1,13 @@
-import { Trans, useLingui } from "@lingui/react/macro";
-import type { AgentImportSetupState, MessageBlock } from "@rakazo/contracts";
+import type { AgentImportSetupState, MessageBlock } from "@autobots/contracts";
 import {
   importSetupStateInput,
   isImportSetupComplete,
   isImportSetupDone,
   isImportSetupVerifiable,
   isRetiredImportSetup,
-} from "@rakazo/core";
-import { Button } from "@rakazo/ui-web";
+} from "@autobots/core";
+import { Button } from "@autobots/ui-web";
+import { Trans, useLingui } from "@lingui/react/macro";
 import { Check } from "lucide-react";
 import { useEffect, useState } from "react";
 import { BuiCard, SuccessPop } from "../../../components/ai/primitives";

@@ -12,7 +12,7 @@ function streamOf(...chunks: string[]) {
   });
 }
 
-const config = { url: "https://rakazo.example.test", key: "rkz_key" };
+const config = { url: "https://autobots.example.test", key: "rkz_key" };
 
 describe("readEvents", () => {
   it("joins events split across chunks and skips keep-alives", async () => {
@@ -51,13 +51,13 @@ describe("createClient", () => {
     const parts = [];
     for await (const part of client.chat("Scout", "hi")) parts.push(part);
     expect(parts.join("")).toBe("Hello");
-    expect(request?.url).toBe("https://rakazo.example.test/api/v1/chat/completions");
+    expect(request?.url).toBe("https://autobots.example.test/api/v1/chat/completions");
     expect(request?.headers.get("authorization")).toBe("Bearer rkz_key");
     expect(await request?.json()).toMatchObject({ model: "Scout", stream: true });
   });
 
   it("sends the key only over HTTPS, or plain HTTP to this machine", () => {
-    expect(() => createClient({ url: "http://rakazo.example.test", key: "rkz_key" })).toThrow(
+    expect(() => createClient({ url: "http://autobots.example.test", key: "rkz_key" })).toThrow(
       "https://",
     );
     expect(() => createClient({ url: "http://localhost:5173", key: "rkz_key" })).not.toThrow();

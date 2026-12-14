@@ -15,7 +15,6 @@
   "packages/adapters/src/messaging/messaging-outbound-queue.ts": 1,
   "packages/adapters/src/models/model-credential-refresh.ts": 1,
   "packages/adapters/src/notifications/expo-push.ts": 1,
-  "packages/adapters/src/providers/billing/stripe/stripe-billing.ts": 1,
   "packages/adapters/src/providers/computer/createos/createos-sandbox.ts": 2,
   "packages/adapters/src/providers/computer/instabox/instabox-sandbox.ts": 2,
   "packages/adapters/src/providers/computer/novita/novita-sandbox.ts": 6,

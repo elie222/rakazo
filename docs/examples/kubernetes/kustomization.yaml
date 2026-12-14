@@ -13,53 +13,53 @@ resources:
   - network-policy.yaml
   - sandbox-policy.yaml
 configMapGenerator:
-  - name: rakazo-config
-    namespace: rakazo
+  - name: autobots-config
+    namespace: autobots
     envs:
       - config.env
-  - name: rakazo-installation
-    namespace: rakazo
+  - name: autobots-installation
+    namespace: autobots
     envs:
       - installation.env
-  - name: rakazo-migration-state
-    namespace: rakazo
+  - name: autobots-migration-state
+    namespace: autobots
     envs:
       - migration.env
 secretGenerator:
-  - name: rakazo-secrets
-    namespace: rakazo
+  - name: autobots-secrets
+    namespace: autobots
     envs:
       - secrets.env
 generatorOptions:
   disableNameSuffixHash: true
   labels:
-    rakazo.example/phase: foundation
+    autobots.example/phase: foundation
 replacements:
   - source:
       kind: ConfigMap
-      name: rakazo-installation
+      name: autobots-installation
       fieldPath: data.KUBERNETES_API_CIDR
     targets:
       - select:
           kind: NetworkPolicy
-          name: rakazo-api
+          name: autobots-api
         fieldPaths:
           - spec.egress.5.to.0.ipBlock.cidr
       - select:
           kind: NetworkPolicy
-          name: rakazo-worker
+          name: autobots-worker
         fieldPaths:
           - spec.egress.5.to.0.ipBlock.cidr
   # Render the image boundary from the same setting as API/worker; no runtime
   # admission parameter lookup or extra ConfigMap access is needed by the controller.
   - source:
       kind: ConfigMap
-      name: rakazo-config
+      name: autobots-config
       fieldPath: data.KUBERNETES_SANDBOX_COMPUTER_IMAGE
     targets:
       - select:
           kind: ValidatingAdmissionPolicy
-          name: rakazo-example-computers
+          name: autobots-example-computers
         fieldPaths:
           - spec.validations.0.expression
         options:
@@ -67,12 +67,12 @@ replacements:
           index: 1
   - source:
       kind: ConfigMap
-      name: rakazo-installation
+      name: autobots-installation
       fieldPath: data.PREVIOUS_COMPUTER_IMAGE
     targets:
       - select:
           kind: ValidatingAdmissionPolicy
-          name: rakazo-example-computers
+          name: autobots-example-computers
         fieldPaths:
           - spec.validations.0.expression
         options:

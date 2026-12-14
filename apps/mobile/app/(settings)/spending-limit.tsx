@@ -1,8 +1,8 @@
+import type { SpendingCurrency, SpendingLimit, SpendingPeriod } from "@autobots/contracts";
+import { SPENDING_CURRENCIES } from "@autobots/contracts";
+import { formatMinorAmount, parseLimitInput } from "@autobots/core";
+import { writeSaved } from "@autobots/core/query";
 import { useLingui } from "@lingui/react/macro";
-import type { SpendingCurrency, SpendingLimit, SpendingPeriod } from "@rakazo/contracts";
-import { SPENDING_CURRENCIES } from "@rakazo/contracts";
-import { formatMinorAmount, parseLimitInput } from "@rakazo/core";
-import { writeSaved } from "@rakazo/core/query";
 import { useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Alert, Platform, ScrollView, StyleSheet, View } from "react-native";

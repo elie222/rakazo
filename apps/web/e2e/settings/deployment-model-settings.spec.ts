@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
+import type { DeploymentModelSettings } from "@autobots/contracts";
 import type { Route } from "@playwright/test";
 import { expect, test } from "@playwright/test";
-import type { DeploymentModelSettings } from "@rakazo/contracts";
 import { captureScreenshot, chooseOption, completeOnboarding, signup } from "../helpers/helpers";
 
 async function asAdmin(route: Route) {
@@ -37,7 +37,7 @@ test.afterEach(async ({ page }) => {
 test("an admin sets the model for everyone without a model of their own", async ({
   page,
 }, testInfo) => {
-  await signup(page, `deployment-model-${randomUUID()}@rakazo.test`, "password12", "Admin");
+  await signup(page, `deployment-model-${randomUUID()}@autobots.test`, "password12", "Admin");
   await completeOnboarding(page);
   await page.route("**/rpc/me", asAdmin);
   await page.route("**/rpc/bootstrap", asAdmin);

@@ -1,7 +1,6 @@
-import { ORPCError } from "@orpc/server";
-import { MessagingInstallRefusedError } from "@rakazo/adapter-kit";
-import { ClientError, displayName } from "@rakazo/core";
-import type { PrismaClient } from "@rakazo/db";
+import { MessagingInstallRefusedError } from "@autobots/adapter-kit";
+import { ClientError, displayName } from "@autobots/core";
+import type { PrismaClient } from "@autobots/db";
 import {
   crossSpaceCommunicationAllowed,
   formatMessagingLinkCode,
@@ -9,7 +8,8 @@ import {
   isUniqueViolation,
   runAsSystem,
   spaceIsShared,
-} from "@rakazo/db";
+} from "@autobots/db";
+import { ORPCError } from "@orpc/server";
 import type { RouterContext } from "./context.js";
 
 function ownedMessagingBots(userId: string) {

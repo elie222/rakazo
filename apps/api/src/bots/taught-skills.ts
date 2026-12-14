@@ -1,12 +1,11 @@
 import { randomUUID } from "node:crypto";
-import { ORPCError } from "@orpc/server";
-import type { AgentHomeStore, JobPublisher, SandboxProvider } from "@rakazo/adapter-kit";
+import type { AgentHomeStore, JobPublisher, SandboxProvider } from "@autobots/adapter-kit";
 import {
   createAdapterContext,
   skillTeachingExpireJob,
   skillTeachingExpireJobKey,
-} from "@rakazo/adapter-kit";
-import type { TaughtSkillRow, TeachComputerInput } from "@rakazo/adapters";
+} from "@autobots/adapter-kit";
+import type { TaughtSkillRow, TeachComputerInput } from "@autobots/adapters";
 import {
   acquireComputerExecutionLease,
   anotherPersonHoldsControl,
@@ -27,9 +26,9 @@ import {
   sandboxKindCapabilities,
   screenLeaseIdForRun,
   wakeRun,
-} from "@rakazo/adapters";
-import type { Actor, MessageBlock, TaughtSkill } from "@rakazo/contracts";
-import type { SkillPlaybook, TeachRecordingEvent } from "@rakazo/core";
+} from "@autobots/adapters";
+import type { Actor, MessageBlock, TaughtSkill } from "@autobots/contracts";
+import type { SkillPlaybook, TeachRecordingEvent } from "@autobots/core";
 import {
   ACTIVE_RUN_STATUSES,
   buildPlaybookFromRecording,
@@ -38,8 +37,8 @@ import {
   formatSkillRunPrompt,
   runStatusSources,
   teachRecordingTtlMs,
-} from "@rakazo/core";
-import type { createRepos, PrismaClient, ThreadEvents } from "@rakazo/db";
+} from "@autobots/core";
+import type { createRepos, PrismaClient, ThreadEvents } from "@autobots/db";
 import {
   changeMessageBlocks,
   clearEndedRunState,
@@ -47,8 +46,9 @@ import {
   IsolationError,
   isUniqueViolation,
   storedMessageBlocks,
-} from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+} from "@autobots/db";
+import { getLogger } from "@autobots/logging";
+import { ORPCError } from "@orpc/server";
 import { takeComputerControl } from "../computers/computer-control.js";
 
 export interface TaughtSkillsDeps {

@@ -2,7 +2,7 @@
  * What a client needs to draw a bot's still avatar and colour its chat, without loading the
  * rest of core. Motion and activity stay in the main entry.
  */
-export { BOT_COLOR_LIST, parseBotAvatarValue } from "@rakazo/contracts";
+export { BOT_COLOR_LIST, parseBotAvatarValue } from "@autobots/contracts";
 export { botLookWithShape, newBotLook } from "../bots/bot-look.js";
 export {
   avatarEyeRects,

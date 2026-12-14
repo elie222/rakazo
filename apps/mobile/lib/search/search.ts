@@ -1,5 +1,5 @@
-import type { SearchHit } from "@rakazo/contracts";
-import { normalizeSpaceSearchQuery } from "@rakazo/core";
+import type { SearchHit } from "@autobots/contracts";
+import { normalizeSpaceSearchQuery } from "@autobots/core";
 import { rpc } from "../api/api";
 
 export async function querySpaceSearch(q: string, signal?: AbortSignal): Promise<SearchHit[]> {

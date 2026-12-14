@@ -1,4 +1,4 @@
-import type { AppLocaleSchema } from "@rakazo/contracts";
+import type { AppLocaleSchema } from "@autobots/contracts";
 import { createContext, useContext } from "react";
 import { ar } from "./locales/ar.js";
 import { de } from "./locales/de.js";

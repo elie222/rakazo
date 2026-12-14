@@ -8,9 +8,9 @@ export type McpOAuthClientKind = z.infer<typeof McpOAuthClientKindSchema>;
  * window does, so a server that registers only loopback redirects can still be signed in to. */
 export const McpCapturesLoopbackSchema = z.boolean().optional();
 
-export const MOBILE_MCP_OAUTH_CALLBACK_URL = "rakazo://mcp-oauth";
+export const MOBILE_MCP_OAUTH_CALLBACK_URL = "autobots://mcp-oauth";
 export const MOBILE_MCP_OAUTH_STATE_PREFIX = "mobile-";
-const EXACT_MCP_OAUTH_CALLBACK_URL = "rakazo-exact://mcp-oauth";
+const EXACT_MCP_OAUTH_CALLBACK_URL = "autobots-exact://mcp-oauth";
 const EXACT_MCP_OAUTH_STATE_PREFIX = "exact-";
 
 const appReturns = {

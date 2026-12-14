@@ -69,7 +69,7 @@ export interface PurchaseRequest {
   idempotencyKey: string;
 }
 
-export interface PaymentBillingAddress {
+interface PaymentBillingAddress {
   name: string;
   line1: string;
   line2?: string;

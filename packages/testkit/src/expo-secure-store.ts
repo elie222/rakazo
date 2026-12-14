@@ -6,7 +6,7 @@ import { vi } from "vitest";
  * functions are reset before each test (see pin-test-env.ts). The keychain lives on globalThis, so
  * like the real one it survives a reload with vi.resetModules() within a test.
  */
-const keychainKey = Symbol.for("rakazo.test-secure-store-keychain");
+const keychainKey = Symbol.for("autobots.test-secure-store-keychain");
 const globals = globalThis as { [keychainKey]?: Map<string, string> };
 globals[keychainKey] ??= new Map();
 const keychain = globals[keychainKey];
@@ -29,7 +29,7 @@ export const isAvailableAsync = vi.fn(async () => true);
 const fakes = [getItem, setItem, getItemAsync, setItemAsync, deleteItemAsync, isAvailableAsync];
 
 // pin-test-env.ts runs every registered reset before each test.
-const resets = Symbol.for("rakazo.test-stub-resets");
+const resets = Symbol.for("autobots.test-stub-resets");
 // A Set, so a copy loaded again after vi.resetModules() adds its reset instead of replacing one.
 const registry = globalThis as { [resets]?: Set<() => void> };
 registry[resets] ??= new Set();

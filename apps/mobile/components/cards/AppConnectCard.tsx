@@ -1,8 +1,13 @@
+import type { MessageBlock } from "@autobots/contracts";
+import {
+  appConnectedInput,
+  appConnectRequest,
+  appConnectState,
+  waitForSignIn,
+} from "@autobots/core";
+import { fontWeight, typeScale } from "@autobots/ui-tokens";
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import type { MessageBlock } from "@rakazo/contracts";
-import { appConnectedInput, appConnectRequest, appConnectState, waitForSignIn } from "@rakazo/core";
-import { fontWeight, typeScale } from "@rakazo/ui-tokens";
 import { useEffect, useRef, useState } from "react";
 import type { ViewProps } from "react-native";
 import { AppState, Linking, Text, View } from "react-native";

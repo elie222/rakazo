@@ -1,0 +1,14 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'com.autobots.appusage'
+version = '0.1.0'
+
+android {
+  namespace 'com.autobots.appusage'
+  defaultConfig {
+    versionName '0.1.0'
+  }
+}

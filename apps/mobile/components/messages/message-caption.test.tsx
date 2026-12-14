@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { lightTokens } from "@rakazo/ui-tokens";
+import { lightTokens } from "@autobots/ui-tokens";
 import type { ReactNode } from "react";
 import { act, createElement } from "react";
 import type { Root } from "react-dom/client";

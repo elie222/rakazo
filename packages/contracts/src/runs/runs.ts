@@ -4,9 +4,6 @@ import { Id, IsoDate, RunStatus } from "../ids.js";
 /** The computer provider refused a request at its own rate limit; the run tells the user to wait. */
 export const COMPUTER_RATE_LIMIT_ERROR = "Too many computer requests. Try again later.";
 
-/** The organization spent this period's computer allowance; computers start again at renewal. */
-export const COMPUTER_ALLOWANCE_USED_ERROR = "No computer hours left.";
-
 /** The deployment's computer provider account cannot start computers, such as when it is unpaid. */
 export const COMPUTER_PROVIDER_UNAVAILABLE_ERROR =
   "Computers are unavailable right now. Try again later.";
@@ -24,11 +21,6 @@ export const COMPUTER_DAMAGED_ERROR =
 /** The computer is isolated until its owner recovers it; nothing starts it before then. */
 export const COMPUTER_RECOVERY_REQUIRED_ERROR =
   "This computer stopped working. Recover the computer to rebuild it.";
-
-/** Whether an error says the computer hours are spent, which only a plan change can fix. */
-export function isComputerAllowanceUsed(message: string | null | undefined): boolean {
-  return message?.startsWith(COMPUTER_ALLOWANCE_USED_ERROR) ?? false;
-}
 
 export const RUN_TRIGGERS = [
   "user",

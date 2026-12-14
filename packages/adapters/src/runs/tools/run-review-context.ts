@@ -1,5 +1,5 @@
-import { redactSecrets, textEditsGiven, writesRoutinePrompt } from "@rakazo/core";
-import { bestEffort } from "@rakazo/logging";
+import { redactSecrets, textEditsGiven, writesRoutinePrompt } from "@autobots/core";
+import { bestEffort } from "@autobots/logging";
 import { reviewOwnerMessages } from "../../approvals/review-owner-messages.js";
 import { outsideOnlyTargets, taskPromptIsOutside } from "../../approvals/review-target-sources.js";
 import { findRoutinesTarget } from "../../routines/routine-target.js";

@@ -1,8 +1,8 @@
+import type { AdapterContext, ComputerRef, ProcessEvent } from "@autobots/adapter-kit";
+import { SandboxRateLimitError, WorkspaceTooLargeError } from "@autobots/adapter-kit";
+import { screenDisplayArgv, shellQuote } from "@autobots/core/node/desktop-runtime";
+import { deferred } from "@autobots/core/test-async";
 import { RateLimitError } from "@boxd-sh/sdk";
-import type { AdapterContext, ComputerRef, ProcessEvent } from "@rakazo/adapter-kit";
-import { SandboxRateLimitError, WorkspaceTooLargeError } from "@rakazo/adapter-kit";
-import { screenDisplayArgv, shellQuote } from "@rakazo/core/node/desktop-runtime";
-import { deferred } from "@rakazo/core/test-async";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { isSandboxGoneError } from "../../../computers/sandbox/sandbox-errors.js";
 import {
@@ -64,7 +64,7 @@ describe("boxd computers", () => {
     // One build machine, deleted once the snapshot was saved, and later computers use it.
     expect(boxd.calls.filter((call) => call === "snapshots.create")).toHaveLength(1);
     expect([...boxd.machines.values()].map((machine) => machine.name)).not.toContainEqual(
-      expect.stringMatching(/^rakazo-snapshot-/),
+      expect.stringMatching(/^autobots-snapshot-/),
     );
     const next = await provider.provision({ botId: "third", homePath: "/unused" }, ctx);
     expect(boxd.machine(next.providerRef).params).toMatchObject({
@@ -125,7 +125,7 @@ describe("boxd computers", () => {
     expect(sent.cwd).toBe(`${BOXD_WORKSPACE}/notes`);
     // The command removed its environment file as it started.
     expect([...boxd.machine(computer.providerRef).files.keys()]).not.toContainEqual(
-      expect.stringContaining(".rakazo-command-env/"),
+      expect.stringContaining(".autobots-command-env/"),
     );
   });
 
@@ -213,7 +213,7 @@ describe("boxd computers", () => {
     );
     const url = new URL(screen.url!);
 
-    expect(url.origin).toMatch(/^https:\/\/screen\.rakazo-[0-9a-f]{20}\.boxd\.test$/);
+    expect(url.origin).toMatch(/^https:\/\/screen\.autobots-[0-9a-f]{20}\.boxd\.test$/);
     expect(url.pathname).toBe("/vnc.html");
     expect(url.searchParams.get("path")).toMatch(/token=view-/);
     expect(probe).toHaveBeenCalledTimes(2);
@@ -253,9 +253,11 @@ describe("boxd computers", () => {
     const token = new URLSearchParams(url.searchParams.get("path")!.split("?")[1]).get("token");
     expect(token).toMatch(/^[0-9a-f-]{36}$/);
     // The shell server starts in the machine and joins the gateway on the proxied port.
-    const started = boxd.commands.findLast(({ command }) => command.includes("rakazo-terminal.py"));
+    const started = boxd.commands.findLast(({ command }) =>
+      command.includes("autobots-terminal.py"),
+    );
     expect(started?.command).toContain(String(token));
-    expect(started?.command).toContain("/tmp/rakazo/sockets/terminal-");
+    expect(started?.command).toContain("/tmp/autobots/sockets/terminal-");
     expect(started?.command).toContain("0.0.0.0:6100");
     expect(started?.command).toContain(BOXD_WORKSPACE);
   });

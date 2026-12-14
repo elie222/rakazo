@@ -1,20 +1,16 @@
-import type { MediaGenerationProvider, ModelUsageLookup } from "@rakazo/adapter-kit";
+import type { MediaGenerationProvider, ModelUsageLookup } from "@autobots/adapter-kit";
 import type {
   ModelCatalogEntry,
   ModelOAuthSignInMode,
   ModelRoutingField,
   ThinkingLevel,
-} from "@rakazo/contracts";
-import { bestEffort } from "@rakazo/logging";
+} from "@autobots/contracts";
+import { bestEffort } from "@autobots/logging";
 import type { MediaModelList } from "../media/media-models.js";
 import {
   ANTIGRAVITY_CLI_CREDENTIAL_SOURCE,
   ANTIGRAVITY_CLI_PROVIDER_ID,
 } from "../providers/agent-cli/antigravity/provider-id.js";
-import {
-  KIMI_CODE_CLI_CREDENTIAL_SOURCE,
-  KIMI_CODE_CLI_PROVIDER_ID,
-} from "../providers/agent-cli/kimi-code/provider-id.js";
 import {
   OPENCODE_CLI_CREDENTIAL_SOURCE,
   OPENCODE_CLI_PROVIDER_ID,
@@ -32,7 +28,7 @@ import { openRouterMediaModels } from "../providers/media/openrouter/openrouter-
 import { OpenRouterUsageLookup } from "./endpoints/openrouter-usage.js";
 
 /**
- * What Rakazo knows about a model provider beyond the model registry it runs on. A provider
+ * What Autobots knows about a model provider beyond the model registry it runs on. A provider
  * without an entry is used exactly as the registry describes it.
  */
 export interface ModelProviderDefinition {
@@ -66,7 +62,7 @@ export interface ModelProviderDefinition {
     /** Resolved when a request is made, so the environment cannot report them up front. */
     resolvedAtRequest?: boolean;
   };
-  /** Subscription sign-in Rakazo offers. */
+  /** Subscription sign-in Autobots offers. */
   signIn?: {
     mode: ModelOAuthSignInMode;
     loginLabel: string;
@@ -129,7 +125,7 @@ export const modelProviders = {
       loginLabel: "Sign in with ChatGPT",
       hint: "ChatGPT Plus/Pro",
       billing:
-        "Sign in with ChatGPT Plus or Pro. Uses your OpenAI subscription. Rakazo does not pay.",
+        "Sign in with ChatGPT Plus or Pro. Uses your OpenAI subscription. Autobots does not pay.",
       setup: {
         label: "Turn on device code sign-in in ChatGPT security settings",
         url: "https://chatgpt.com/#settings/Security",
@@ -214,7 +210,8 @@ export const modelProviders = {
       mode: "device-code",
       loginLabel: "Sign in with GitHub Copilot",
       hint: "Copilot",
-      billing: "Sign in with GitHub Copilot. Uses your Copilot subscription. Rakazo does not pay.",
+      billing:
+        "Sign in with GitHub Copilot. Uses your Copilot subscription. Autobots does not pay.",
     },
   },
   xai: {
@@ -222,7 +219,8 @@ export const modelProviders = {
       mode: "device-code",
       loginLabel: "Sign in with SuperGrok or X Premium",
       hint: "SuperGrok / key",
-      billing: "Sign in with SuperGrok or X Premium, or paste an xAI API key. Rakazo does not pay.",
+      billing:
+        "Sign in with SuperGrok or X Premium, or paste an xAI API key. Autobots does not pay.",
     },
   },
   deepseek: {
@@ -241,9 +239,6 @@ export const modelProviders = {
   },
   [ANTIGRAVITY_CLI_PROVIDER_ID]: {
     hostCredentials: { source: ANTIGRAVITY_CLI_CREDENTIAL_SOURCE, resolvedAtRequest: true },
-  },
-  [KIMI_CODE_CLI_PROVIDER_ID]: {
-    hostCredentials: { source: KIMI_CODE_CLI_CREDENTIAL_SOURCE, resolvedAtRequest: true },
   },
 } satisfies Record<string, ModelProviderDefinition>;
 

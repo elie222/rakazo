@@ -9,7 +9,7 @@ const complete = vi.hoisted(() => vi.fn());
 
 vi.mock("../../lib/query/rpc", () => ({ rpc: { messaging: { installations: { complete } } } }));
 vi.mock("../../components/PageLoading", () => ({ PageLoading: () => <div>Loading</div> }));
-vi.mock("@rakazo/ui-web", () => ({
+vi.mock("@autobots/ui-web", () => ({
   Button: (props: ComponentProps<"button">) => <button type="button" {...props} />,
 }));
 

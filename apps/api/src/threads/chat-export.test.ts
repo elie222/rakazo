@@ -1,4 +1,4 @@
-import type { ThreadMessage } from "@rakazo/contracts";
+import type { ThreadMessage } from "@autobots/contracts";
 import { describe, expect, it } from "vitest";
 import { chatExportFileName, chatMarkdown } from "./chat-export.js";
 

@@ -1,21 +1,21 @@
 import { createHash } from "node:crypto";
-import type { MessagingInboundAttachment } from "@rakazo/adapter-kit";
-import type { InboundEmail } from "@rakazo/adapters";
+import type { MessagingInboundAttachment } from "@autobots/adapter-kit";
+import type { InboundEmail } from "@autobots/adapters";
 import {
   INBOUND_EMAIL_MAX_BYTES,
   readInboundEmail,
   storedRoutinesStartedBy,
-} from "@rakazo/adapters";
-import type { RoutineEmailSenders } from "@rakazo/contracts";
-import { ATTACHMENT_MAX_COUNT } from "@rakazo/contracts";
-import type { EventFieldValue, RoutineEvent } from "@rakazo/core";
+} from "@autobots/adapters";
+import type { RoutineEmailSenders } from "@autobots/contracts";
+import { ATTACHMENT_MAX_COUNT } from "@autobots/contracts";
+import type { EventFieldValue, RoutineEvent } from "@autobots/core";
 import {
   AttachmentValidationError,
   INBOUND_ROUTINE_MAX,
   sanitizeMessagingLabel,
-} from "@rakazo/core";
-import { hasValidBearerToken } from "@rakazo/core/node/secrets-guard";
-import type { EmailAttachment, ThreadEvents } from "@rakazo/db";
+} from "@autobots/core";
+import { hasValidBearerToken } from "@autobots/core/node/secrets-guard";
+import type { EmailAttachment, ThreadEvents } from "@autobots/db";
 import {
   appendEventInTransaction,
   createThreadMessageInTransaction,
@@ -23,8 +23,8 @@ import {
   SpaceDeletionInProgressError,
   spacePaused,
   storedEmailAttachments,
-} from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+} from "@autobots/db";
+import { getLogger } from "@autobots/logging";
 import type { Hono } from "hono";
 import { cancelBody, readBoundedBytes } from "../http/http-body.js";
 import {

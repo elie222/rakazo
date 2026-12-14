@@ -1,7 +1,7 @@
-import type { AgentRunModel } from "@rakazo/adapter-kit";
-import { OPENAI_COMPATIBLE_PROVIDER_ID } from "@rakazo/contracts";
-import { deadlineSignal, isUnreachableModelServerError, normalizeRunError } from "@rakazo/core";
-import { bestEffort } from "@rakazo/logging";
+import type { AgentRunModel } from "@autobots/adapter-kit";
+import { OPENAI_COMPATIBLE_PROVIDER_ID } from "@autobots/contracts";
+import { deadlineSignal, isUnreachableModelServerError, normalizeRunError } from "@autobots/core";
+import { bestEffort } from "@autobots/logging";
 import { localBaseUrl, localModelFetch } from "./pi-local-provider.js";
 import { LOCAL_PROVIDER_ID } from "./pi-local-provider-id.js";
 import { createOpenAiCompatibleFetch } from "./pi-openai-compatible-provider.js";
@@ -14,14 +14,14 @@ const MODEL_SERVER_CHECK_TIMEOUT_MS = 8_000;
  * read as a quota or billing word) and no status word next to a code (it would read as the run's
  * own status). The error above it already names the address.
  */
-const CHECKED = "Checked again from inside Rakazo:";
+const CHECKED = "Checked again from inside Autobots:";
 
 type CheckedModel = Pick<AgentRunModel, "provider" | "baseUrl" | "allowPrivateEndpoint">;
 
 /**
  * When a run could not reach the user's own model server, ask the server once more over the
  * same route and add what happened to the error. The user's own machine can often reach the
- * server while Rakazo cannot, so only a check from inside Rakazo tells them where to look.
+ * server while Autobots cannot, so only a check from inside Autobots tells them where to look.
  */
 export async function withModelServerCheck(
   error: string,

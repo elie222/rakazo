@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { nextCronDateAcross, pollUntil } from "@rakazo/core";
+import { nextCronDateAcross, pollUntil } from "@autobots/core";
 import type { JudgeInput } from "../../evals/judge.js";
 import type { Flow, FlowComputer, FlowEvidence } from "../flow.js";
 import { check, runCommand } from "../flow.js";

@@ -1,5 +1,5 @@
 import { Readable } from "node:stream";
-import { createLogger, createTestSink, installLogger, runWithLogContext } from "@rakazo/logging";
+import { createLogger, createTestSink, installLogger, runWithLogContext } from "@autobots/logging";
 import type Docker from "dockerode";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { warnNearLimits } from "./computer-limits.js";
@@ -23,12 +23,12 @@ const nearItsPidLimit = {
 
 describe("computer limits", () => {
   afterEach(() => {
-    installLogger(createLogger({ service: "rakazo", level: "off", sinks: [] }));
+    installLogger(createLogger({ service: "autobots", level: "off", sinks: [] }));
   });
 
   it("warns when a computer whose command failed is near its PID limit, once a minute", async () => {
     const sink = createTestSink();
-    installLogger(createLogger({ service: "rakazo-sandbox-supervisor", sinks: [sink] }));
+    installLogger(createLogger({ service: "autobots-sandbox-supervisor", sinks: [sink] }));
     const container = computer("threaded", nearItsPidLimit);
 
     await runContainerCommand(container, ["false"]);
@@ -50,7 +50,7 @@ describe("computer limits", () => {
 
   it("does not repeat the failed request's error on its warning", async () => {
     const sink = createTestSink();
-    installLogger(createLogger({ service: "rakazo-sandbox-supervisor", sinks: [sink] }));
+    installLogger(createLogger({ service: "autobots-sandbox-supervisor", sinks: [sink] }));
 
     runWithLogContext({ error: new Error("computer screen failed to stop") }, () =>
       warnNearLimits(computer("at-its-limit", nearItsPidLimit)),
@@ -63,7 +63,7 @@ describe("computer limits", () => {
 
   it("counts idle file cache as free before warning that memory is near its limit", async () => {
     const sink = createTestSink();
-    installLogger(createLogger({ service: "rakazo-sandbox-supervisor", sinks: [sink] }));
+    installLogger(createLogger({ service: "autobots-sandbox-supervisor", sinks: [sink] }));
     const limit = 2 ** 31;
     const reading = (stats: Record<string, number>) => ({
       pids_stats: { current: 20, limit: 2048 },

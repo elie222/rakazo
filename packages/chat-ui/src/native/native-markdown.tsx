@@ -1,6 +1,6 @@
-import { linkLabel } from "@rakazo/contracts";
-import type { ColorTokens, ResolvedAppearance } from "@rakazo/ui-tokens";
-import { fontWeight, MAX_FONT_SCALE, typeScale } from "@rakazo/ui-tokens";
+import { linkLabel } from "@autobots/contracts";
+import type { ColorTokens, ResolvedAppearance } from "@autobots/ui-tokens";
+import { fontWeight, MAX_FONT_SCALE, typeScale } from "@autobots/ui-tokens";
 import type { ReactElement } from "react";
 import { useCallback, useContext, useMemo, useState } from "react";
 import { Platform } from "react-native";
@@ -33,11 +33,11 @@ import type { FenceStyles } from "./styles";
 const MONO_FONT = Platform.select({ ios: "Menlo", default: "monospace" });
 const BLOCK_GAP = 8;
 const WEBSITE_LINK = "^[Hh][Tt][Tt][Pp][Ss]?://";
-const MENTION_LINK = "^rakazo-mention:";
+const MENTION_LINK = "^autobots-mention:";
 const PAGE_LINK = "^page:";
 // Addresses the app will not open (any scheme but these) read as plain text, as they do on web.
 const UNOPENABLE_LINK =
-  "^(?![Hh][Tt][Tt][Pp][Ss]?:|[Mm][Aa][Ii][Ll][Tt][Oo]:|[Tt][Ee][Ll]:|rakazo-mention:|page:)";
+  "^(?![Hh][Tt][Tt][Pp][Ss]?:|[Mm][Aa][Ii][Ll][Tt][Oo]:|[Tt][Ee][Ll]:|autobots-mention:|page:)";
 
 /** How a mention link draws and opens: its bot's color, or nothing for a bot that is gone. */
 export type MentionLink = { color: string; open: () => void };

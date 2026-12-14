@@ -1,4 +1,4 @@
-import type { IngressProvider, IngressStatus } from "@rakazo/adapter-kit";
+import type { IngressProvider, IngressStatus } from "@autobots/adapter-kit";
 
 /** The operator runs the tunnel or port forward; this only knows the address they gave it. */
 export class ManualIngressProvider implements IngressProvider {
@@ -11,7 +11,7 @@ export class ManualIngressProvider implements IngressProvider {
   async publish(): Promise<void> {}
 
   async unpublish(): Promise<void> {
-    throw new Error("Rakazo does not run this tunnel: stop it or its port forward yourself");
+    throw new Error("Autobots does not run this tunnel: stop it or its port forward yourself");
   }
 
   async status(): Promise<IngressStatus> {

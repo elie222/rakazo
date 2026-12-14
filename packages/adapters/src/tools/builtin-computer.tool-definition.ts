@@ -1,5 +1,5 @@
-import type { ConnectorTool } from "@rakazo/adapter-kit";
-import { PURCHASE_CARD_FIELDS } from "@rakazo/contracts";
+import type { ConnectorTool } from "@autobots/adapter-kit";
+import { PURCHASE_CARD_FIELDS } from "@autobots/contracts";
 import { BROWSER_ACT_KINDS } from "../browser/browser-tools.js";
 
 const attachFileTool = {
@@ -19,7 +19,7 @@ const attachFileTool = {
 
 export const attachFileWithScreenshot: ConnectorTool = {
   ...attachFileTool,
-  description: `${attachFileTool.description} To attach a fresh screenshot of this bot's full display to the current Rakazo chat, set screenshot to true and omit path. Only do this if the user requests it or needs to see the screen to complete their task. Everyone with access to the attachment can see everything captured, so check that the screen is safe to share.`,
+  description: `${attachFileTool.description} To attach a fresh screenshot of this bot's full display to the current Autobots chat, set screenshot to true and omit path. Only do this if the user requests it or needs to see the screen to complete their task. Everyone with access to the attachment can see everything captured, so check that the screen is safe to share.`,
   inputSchema: {
     ...attachFileTool.inputSchema,
     properties: {

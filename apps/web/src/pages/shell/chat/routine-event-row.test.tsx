@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { deferred } from "@rakazo/core/test-async";
+import { deferred } from "@autobots/core/test-async";
 import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
@@ -10,7 +10,7 @@ import { RoutineEventRow } from "./routine-event-row";
 const identity = vi.hoisted(() => ({ cancel: vi.fn(), confirm: vi.fn(async () => true) }));
 // The real retry rule from contracts, with the dialog replaced by `identity.confirm`.
 vi.mock("../../../components/account/ConfirmIdentityDialog", async () => {
-  const { runWithIdentityConfirmation } = await import("@rakazo/contracts");
+  const { runWithIdentityConfirmation } = await import("@autobots/contracts");
   return {
     useIdentityConfirmation: () => ({
       withIdentityConfirmation: <T,>(action: () => Promise<T>) =>

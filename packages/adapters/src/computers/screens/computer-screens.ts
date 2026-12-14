@@ -1,5 +1,5 @@
-import type { AdapterContext } from "@rakazo/adapter-kit";
-import { canReleaseScreenLease, canTakeScreenLease } from "@rakazo/core/node/screen-lease";
+import type { AdapterContext } from "@autobots/adapter-kit";
+import { canReleaseScreenLease, canTakeScreenLease } from "@autobots/core/node/screen-lease";
 
 /** How the page browser helper's own failures begin, which the failure log reads. */
 export const PAGE_BROWSER_TIMED_OUT = "Page browser timed out";

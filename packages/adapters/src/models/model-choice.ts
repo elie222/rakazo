@@ -1,12 +1,12 @@
-import type { Actor } from "@rakazo/contracts";
-import { canonicalPiProviderId } from "@rakazo/contracts";
-import { connectedModelChoices as pickerModelChoices } from "@rakazo/core";
+import type { Actor } from "@autobots/contracts";
+import { canonicalPiProviderId } from "@autobots/contracts";
+import { connectedModelChoices as pickerModelChoices } from "@autobots/core";
 import { listAvailablePiCatalog } from "../runtime/pi/models/pi-catalog-availability.js";
 import type { PiCatalogEntry } from "../runtime/pi/models/pi-models.js";
 import { listPiCatalog, offeredCatalog } from "../runtime/pi/models/pi-models.js";
 import { listModelCredentials } from "./model-credential-list.js";
 import type { BotModelChangeDeps } from "./model-selection.js";
-import { modelCredentialAuthKindsForSpace, spaceCanRunCatalogModel } from "./model-selection.js";
+import { modelCredentialAuthKindsForSpace } from "./model-selection.js";
 
 export type ModelChoice = Pick<PiCatalogEntry, "provider" | "providerName" | "id" | "label">;
 
@@ -28,16 +28,16 @@ export const echoedQuery = (query: string) =>
  * the model pickers list them.
  */
 export async function connectedModelChoices(
-  deps: Pick<BotModelChangeDeps, "prisma" | "secretStore" | "hostedProvider">,
+  deps: Pick<BotModelChangeDeps, "prisma" | "secretStore">,
   scope: Pick<Actor, "userId" | "spaceId">,
 ): Promise<ModelChoice[]> {
   const [auth, credentials] = await Promise.all([
-    modelCredentialAuthKindsForSpace(deps.prisma, deps.secretStore, scope, deps.hostedProvider),
+    modelCredentialAuthKindsForSpace(deps.prisma, deps.secretStore, scope),
     listModelCredentials(deps, scope, { runnable: true }),
   ]);
   const catalog = offeredCatalog(listAvailablePiCatalog(auth.byProvider, auth.byModel)).filter(
     (entry) => {
-      if (entry.placeholder || !spaceCanRunCatalogModel(auth, entry)) return false;
+      if (entry.placeholder) return false;
       const kind = auth.byModel[entry.provider]?.[entry.id] ?? auth.byProvider[entry.provider];
       return kind !== undefined && kind !== "disconnected";
     },
@@ -142,7 +142,7 @@ export function matchModelChoice(
  * to one provider; `preferredProvider` breaks ties toward it.
  */
 export async function resolveModelChoice(
-  deps: Pick<BotModelChangeDeps, "prisma" | "secretStore" | "hostedProvider">,
+  deps: Pick<BotModelChangeDeps, "prisma" | "secretStore">,
   scope: Pick<Actor, "userId" | "spaceId">,
   input: { model: string; provider?: string; preferredProvider?: string | null },
 ): Promise<ModelChoiceResult> {

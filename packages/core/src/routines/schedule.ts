@@ -427,16 +427,6 @@ function ordinal(n: number): string {
   return `${n}${["th", "st", "nd", "rd"][n % 10] ?? "th"}`;
 }
 
-export function resolveRoutineNextRunAt(
-  cron: string,
-  from: Date,
-  timezone: string,
-  existing: Date | null | undefined,
-): Date | null {
-  if (isOneShotRoutineCron(cron)) return existing ?? null;
-  return nextCronDate(cron, from, timezone);
-}
-
 export class InvalidRecurringCronError extends RangeError {}
 
 export function nextCronDate(cron: string, from: Date, timezone = "UTC"): Date {

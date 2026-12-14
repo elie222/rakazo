@@ -1,6 +1,5 @@
-import { t } from "@lingui/core/macro";
-import type { AgentSkillCatalogEntry, RpcPath } from "@rakazo/contracts";
-import type { ComposerMention, resolveComposerSendPlan } from "@rakazo/core";
+import type { AgentSkillCatalogEntry, RpcPath } from "@autobots/contracts";
+import type { ComposerMention, resolveComposerSendPlan } from "@autobots/core";
 import {
   abortableDelay,
   errorStatus,
@@ -8,8 +7,9 @@ import {
   isModelRequiredSendError,
   isServerUnreachable,
   retryDelayMs,
-} from "@rakazo/core";
-import { bestEffort } from "@rakazo/logging/best-effort";
+} from "@autobots/core";
+import { bestEffort } from "@autobots/logging/best-effort";
+import { t } from "@lingui/core/macro";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { RpcOptions, rpc } from "../../api/api";
 import type { PickedAttachment } from "../../composer/pick-attachments";
@@ -25,12 +25,6 @@ export type ComposerSnapshot = {
 
 /** A picked passage as a send carries it. */
 export type ReplyQuoteInput = { messageId: string; text: string; comment?: string };
-
-export function settleComposer(submitted: ComposerSnapshot, current: ComposerSnapshot) {
-  return {
-    clearComposer: JSON.stringify(current) === JSON.stringify(submitted),
-  };
-}
 
 export type SendPayload = {
   originThreadKey: string;

@@ -1,4 +1,4 @@
-import { withAbort } from "@rakazo/core";
+import { withAbort } from "@autobots/core";
 
 /** Reads a request body without buffering more than maxBytes. */
 export async function readBoundedBody(request: Request, maxBytes: number): Promise<string | null> {

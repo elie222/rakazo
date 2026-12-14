@@ -1,5 +1,5 @@
-import { USER_DEVICE_CONNECT_PATH } from "@rakazo/contracts";
-import { secureHttpOrigin } from "@rakazo/contracts/network-host";
+import { USER_DEVICE_CONNECT_PATH } from "@autobots/contracts";
+import { secureHttpOrigin } from "@autobots/contracts/network-host";
 import WebSocket from "ws";
 import type { HostComputerFrame } from "../../computers/host/host-computer-protocol.js";
 import { HOST_COMPUTER_MAX_BYTES } from "../../computers/host/host-computer-protocol.js";
@@ -23,7 +23,7 @@ const BUSY_MESSAGE = "Local computer is busy. Try again shortly.";
 const NOT_ALLOWED_MESSAGE =
   'Not allowed on this computer. In the desktop app, open Settings → Computers and turn on "Let bots use this computer".';
 
-export interface UserDeviceClientOptions {
+interface UserDeviceClientOptions {
   serverUrl: string;
   /** Configured access-proxy authentication for this destination, refreshed on reconnect. */
   serverHeaders?: (url: string) => Record<string, string>;
@@ -39,7 +39,7 @@ export interface UserDeviceClientOptions {
 }
 
 /**
- * Connects outbound to a Rakazo server so its bots can use this computer. The server never
+ * Connects outbound to a Autobots server so its bots can use this computer. The server never
  * connects in. Runs only while started; `close` stops every command and the connection, and
  * `cancelAll` stops every command and refuses requests still waiting on `authorize`.
  */

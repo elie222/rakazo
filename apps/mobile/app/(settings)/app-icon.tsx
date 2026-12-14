@@ -1,7 +1,7 @@
+import type { AppIcon } from "@autobots/contracts";
+import { APP_ICONS } from "@autobots/contracts";
+import { appIconLabel } from "@autobots/i18n/app-icon";
 import { useLingui } from "@lingui/react/macro";
-import type { AppIcon } from "@rakazo/contracts";
-import { APP_ICONS } from "@rakazo/contracts";
-import { appIconLabel } from "@rakazo/i18n/app-icon";
 import { Image, ScrollView, StyleSheet, Text } from "react-native";
 import { SettingsGroup, SettingsRow } from "../../components/settings/settings-group";
 import { Checkmark } from "../../components/ui/row-accessories";

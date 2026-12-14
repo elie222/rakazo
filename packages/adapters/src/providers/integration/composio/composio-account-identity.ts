@@ -1,4 +1,4 @@
-import type { AdapterContext } from "@rakazo/adapter-kit";
+import type { AdapterContext } from "@autobots/adapter-kit";
 import { accountIdentityFromResponse } from "../../../integrations/account-identity.js";
 import type { ComposioClient } from "./composio-connector.js";
 import { isStaleConnectedAccountError, sanitizeIntegrationError } from "./composio-errors.js";

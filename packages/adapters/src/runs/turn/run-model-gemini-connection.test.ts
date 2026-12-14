@@ -33,7 +33,6 @@ function fixture() {
       : null;
   });
   const deps = {
-    billingEnabled: false,
     deploymentModelKey: "fixture-deployment-key",
     prisma: {
       deploymentSettings: { findUnique: async () => null },

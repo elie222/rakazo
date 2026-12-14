@@ -4,10 +4,10 @@ import type {
   ArtifactStore,
   SandboxProvider,
   SecretStore,
-} from "@rakazo/adapter-kit";
-import { deferred } from "@rakazo/core/test-async";
-import type { PrismaClient, ThreadEvents } from "@rakazo/db";
-import { createDb, runAsSystem, runAsTenant } from "@rakazo/db";
+} from "@autobots/adapter-kit";
+import { deferred } from "@autobots/core/test-async";
+import type { PrismaClient, ThreadEvents } from "@autobots/db";
+import { createDb, runAsSystem, runAsTenant } from "@autobots/db";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { InMemoryRealtimeFanout } from "../../notifications/realtime.js";
 import { createBackgroundJobHandlers } from "../wakeups/background-job-handlers.js";
@@ -50,7 +50,12 @@ describePostgres("tenant-scoped background jobs (PostgreSQL)", () => {
     });
     for (const t of tenants) {
       await o.user.create({
-        data: { id: t.userId, name: t.name, email: `${t.userId}@rakazo.test`, emailVerified: true },
+        data: {
+          id: t.userId,
+          name: t.name,
+          email: `${t.userId}@autobots.test`,
+          emailVerified: true,
+        },
       });
       await o.space.create({ data: { id: t.spaceId, organizationId, name: t.name } });
       await o.bot.create({

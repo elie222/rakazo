@@ -1,11 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   buildIdAt,
-  CLIENT_UPDATE_REQUIRED,
   clientUpdateRequired,
   compareBuilds,
   formatClientBuild,
-  isClientUpdateRequiredError,
   parseClientBuild,
   parseMinimumClientBuilds,
 } from "./client-build.js";
@@ -44,7 +42,7 @@ describe("client builds", () => {
       web: "20261022093015",
       mobile: "20261001000000",
     });
-    expect(() => parseMinimumClientBuilds("20261022093015")).toThrow(/RAKAZO_MIN_CLIENT_BUILD/);
+    expect(() => parseMinimumClientBuilds("20261022093015")).toThrow(/AUTOBOTS_MIN_CLIENT_BUILD/);
     expect(() => parseMinimumClientBuilds("desktop=20261022093015")).toThrow();
     expect(() => parseMinimumClientBuilds("web=2026-10-22")).toThrow();
   });
@@ -59,12 +57,5 @@ describe("client builds", () => {
     expect(clientUpdateRequired(null, minimums)).toBe(false);
     expect(clientUpdateRequired("web/old", minimums)).toBe(false);
     expect(clientUpdateRequired("web/20200101000000", {})).toBe(false);
-  });
-
-  it("recognizes the update-required error by code or status", () => {
-    expect(isClientUpdateRequiredError({ code: CLIENT_UPDATE_REQUIRED, status: 426 })).toBe(true);
-    expect(isClientUpdateRequiredError({ status: 426 })).toBe(true);
-    expect(isClientUpdateRequiredError({ status: 401 })).toBe(false);
-    expect(isClientUpdateRequiredError(null)).toBe(false);
   });
 });

@@ -14,25 +14,25 @@ for target in / /var/backups; do
     report "${target} storage is low (at least 80% used or less than 5GiB free)"
   fi
 done
-if [[ "${RAKAZO_BACKUP_REQUIRE_VOLUME:-0}" == 1 ]] && { ! mountpoint -q /var/backups || [[ "$(stat -c %d /var/backups)" == "$(stat -c %d /)" ]]; }; then
+if [[ "${AUTOBOTS_BACKUP_REQUIRE_VOLUME:-0}" == 1 ]] && { ! mountpoint -q /var/backups || [[ "$(stat -c %d /var/backups)" == "$(stat -c %d /)" ]]; }; then
   report "Backup volume is not mounted separately"
 fi
 latest=""
-if [[ -d /var/backups/rakazo ]]; then
-  if ! latest="$(find /var/backups/rakazo -mindepth 2 -maxdepth 2 -name SHA256SUMS -type f -printf '%T@ %h\n' | sort -nr | head -1)"; then
+if [[ -d /var/backups/autobots ]]; then
+  if ! latest="$(find /var/backups/autobots -mindepth 2 -maxdepth 2 -name SHA256SUMS -type f -printf '%T@ %h\n' | sort -nr | head -1)"; then
     report "Could not inspect backup history"
   fi
 fi
 latest_time="${latest%% *}"
 if [[ -z "${latest}" ]] || (($(date +%s) - ${latest_time%.*} > 36 * 3600)); then
   report "No verified backup completed in the last 36 hours"
-elif [[ -e "${latest#* }/rakazo.dump" && "${RAKAZO_BACKUP_ALLOW_PLAINTEXT:-0}" != 1 ]]; then
-  report "The latest backup is not encrypted; set RAKAZO_BACKUP_AGE_RECIPIENTS"
+elif [[ -e "${latest#* }/autobots.dump" && "${AUTOBOTS_BACKUP_ALLOW_PLAINTEXT:-0}" != 1 ]]; then
+  report "The latest backup is not encrypted; set AUTOBOTS_BACKUP_AGE_RECIPIENTS"
 fi
-if systemctl is-failed --quiet rakazo-backup.service; then
+if systemctl is-failed --quiet autobots-backup.service; then
   report "The last backup service run failed"
 else
-  /usr/local/sbin/rakazo-host-alert backup-failure "" || report "Could not deliver backup recovery notification"
+  /usr/local/sbin/autobots-host-alert backup-failure "" || report "Could not deliver backup recovery notification"
 fi
 if ! ports="$(/usr/sbin/sshd -T | awk '$1 == "port" { print $2 }')" || [[ -z "${ports}" ]]; then
   report "Could not inspect SSH configuration"
@@ -71,16 +71,16 @@ if [[ -e /run/reboot-required ]]; then
   report "Installed updates need a reboot to take effect"
 fi
 
-if grep -q '^RAKAZO_AUDIT_SINK_URL=.' /etc/rakazo/audit-ship.env 2>/dev/null && ! systemctl is-active --quiet rakazo-audit-ship.service; then
+if grep -q '^AUTOBOTS_AUDIT_SINK_URL=.' /etc/autobots/audit-ship.env 2>/dev/null && ! systemctl is-active --quiet autobots-audit-ship.service; then
   report "Audit trail shipping is not running"
 fi
 
 # Opt-in because self-hosted Compose project names are chosen by the operator.
-if [[ -n "${RAKAZO_MONITOR_COMPOSE_PROJECT:-}" ]]; then
-  if ! service_health="$(/usr/local/sbin/rakazo-check-services "${RAKAZO_MONITOR_COMPOSE_PROJECT}")"; then
+if [[ -n "${AUTOBOTS_MONITOR_COMPOSE_PROJECT:-}" ]]; then
+  if ! service_health="$(/usr/local/sbin/autobots-check-services "${AUTOBOTS_MONITOR_COMPOSE_PROJECT}")"; then
     report "${service_health:-Could not inspect application container health}"
   fi
 fi
 
-printf '%s\n' "${messages[@]}" | /usr/local/sbin/rakazo-host-alert host-check
+printf '%s\n' "${messages[@]}" | /usr/local/sbin/autobots-host-alert host-check
 ((${#messages[@]} == 0))

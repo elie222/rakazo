@@ -1,7 +1,7 @@
+import { useTimeout } from "@autobots/chat-ui/hooks";
+import { chatMermaidConfig } from "@autobots/chat-ui/mermaid";
+import type { MermaidDiagramProps } from "@autobots/chat-ui/native";
 import { useLingui } from "@lingui/react/macro";
-import { useTimeout } from "@rakazo/chat-ui/hooks";
-import { chatMermaidConfig } from "@rakazo/chat-ui/mermaid";
-import type { MermaidDiagramProps } from "@rakazo/chat-ui/native";
 import { useMemo, useState, useSyncExternalStore } from "react";
 import { StyleSheet, View } from "react-native";
 import { WebView } from "react-native-webview";

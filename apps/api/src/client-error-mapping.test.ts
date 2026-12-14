@@ -1,7 +1,5 @@
-import { ORPCError, onError, os } from "@orpc/server";
-import { RPCHandler } from "@orpc/server/fetch";
-import { WorkspacePathError } from "@rakazo/adapters";
-import { ClientError } from "@rakazo/core";
+import { WorkspacePathError } from "@autobots/adapters";
+import { ClientError } from "@autobots/core";
 import {
   BotSectionNameConflictError,
   CannotDeleteDefaultSpaceError,
@@ -24,8 +22,10 @@ import {
   SpaceNotFoundError,
   SpaceOwnerCannotLeaveError,
   SpaceOwnerRequiredError,
-} from "@rakazo/db";
-import { createLogger, createTestSink, installLogger } from "@rakazo/logging";
+} from "@autobots/db";
+import { createLogger, createTestSink, installLogger } from "@autobots/logging";
+import { ORPCError, onError, os } from "@orpc/server";
+import { RPCHandler } from "@orpc/server/fetch";
 import { afterEach, describe, expect, it } from "vitest";
 import { ArtifactListCursorError } from "./content/artifacts.js";
 import { PageListCursorError, PageShareConflictError } from "./content/pages.js";
@@ -133,14 +133,14 @@ async function answer(error: unknown) {
 
 describe("domain refusals answered by the central mapping", () => {
   afterEach(() => {
-    installLogger(createLogger({ service: "rakazo-api", level: "off", sinks: [] }));
+    installLogger(createLogger({ service: "autobots-api", level: "off", sinks: [] }));
   });
 
   it.each(REFUSALS.map(([error, ...expected]) => [error.name, error, ...expected] as const))(
     "answers %s exactly as its routes did by hand",
     async (_name, error, code, status, message) => {
       const sink = createTestSink();
-      installLogger(createLogger({ service: "rakazo-api", sinks: [sink] }));
+      installLogger(createLogger({ service: "autobots-api", sinks: [sink] }));
 
       const mapped = await answer(error);
 
@@ -161,7 +161,7 @@ describe("domain refusals answered by the central mapping", () => {
 
   it("answers an ended session exactly as a bare unauthorized answer", async () => {
     const sink = createTestSink();
-    installLogger(createLogger({ service: "rakazo-api", sinks: [sink] }));
+    installLogger(createLogger({ service: "autobots-api", sinks: [sink] }));
 
     const mapped = await answer(new ClientError("UNAUTHORIZED", "Unauthorized"));
 
@@ -175,7 +175,7 @@ describe("domain refusals answered by the central mapping", () => {
 
   it("answers a known outage as unavailable and still reports it with its cause", async () => {
     const sink = createTestSink();
-    installLogger(createLogger({ service: "rakazo-api", sinks: [sink] }));
+    installLogger(createLogger({ service: "autobots-api", sinks: [sink] }));
     const outage = new ClientError("SERVICE_UNAVAILABLE", "Service Unavailable", undefined, {
       cause: new Error("key service unreachable"),
     });
@@ -200,7 +200,7 @@ describe("domain refusals answered by the central mapping", () => {
   it("reports a path that leaves the workspace as a server failure unless a route answers it", async () => {
     // The path may be one a computer provider listed, not one the caller typed.
     const sink = createTestSink();
-    installLogger(createLogger({ service: "rakazo-api", sinks: [sink] }));
+    installLogger(createLogger({ service: "autobots-api", sinks: [sink] }));
 
     await expect(
       answer(new WorkspacePathError("Path escapes the computer workspace")),
@@ -210,7 +210,7 @@ describe("domain refusals answered by the central mapping", () => {
 
   it("still reports an error that carries no client answer as a server failure", async () => {
     const sink = createTestSink();
-    installLogger(createLogger({ service: "rakazo-api", sinks: [sink] }));
+    installLogger(createLogger({ service: "autobots-api", sinks: [sink] }));
 
     await expect(answer(new Error("connection reset"))).resolves.toMatchObject({ status: 500 });
     expect(sink.events).toMatchObject([{ level: "error", message: "rpc fail failed" }]);

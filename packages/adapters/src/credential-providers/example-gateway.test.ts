@@ -16,7 +16,7 @@ import {
 } from "./external-credentials.js";
 import { parseProviderCatalog } from "./external-login-use.js";
 
-// The example gateway in examples/credential-provider-gateway, answering Rakazo's own client.
+// The example gateway in examples/credential-provider-gateway, answering Autobots's own client.
 const example = fileURLToPath(
   new URL("../../../../examples/credential-provider-gateway/", import.meta.url),
 );

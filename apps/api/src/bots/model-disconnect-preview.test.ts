@@ -1,4 +1,4 @@
-import type { Actor } from "@rakazo/contracts";
+import type { Actor } from "@autobots/contracts";
 import { describe, expect, it, vi } from "vitest";
 import type { RouterDeps } from "../router.js";
 import { modelDisconnectPreview } from "./model-pins.js";
@@ -6,7 +6,7 @@ import { modelDisconnectPreview } from "./model-pins.js";
 const actor = {
   spaceId: "space-1",
   userId: "user-1",
-  email: "user@rakazo.test",
+  email: "user@autobots.test",
   isDeploymentOwner: true,
 } satisfies Actor;
 
@@ -59,7 +59,7 @@ describe("modelDisconnectPreview", () => {
     expect(prisma.userModelRoleChoice.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({
-          OR: [{ credentialId: { in: ["only"] } }, { credentialId: null, creditOfferingId: null }],
+          OR: [{ credentialId: { in: ["only"] } }, { credentialId: null }],
         }),
       }),
     );

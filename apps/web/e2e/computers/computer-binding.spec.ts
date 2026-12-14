@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
+import { createDb, runAsSystem } from "@autobots/db";
 import { expect, test } from "@playwright/test";
-import { createDb, runAsSystem } from "@rakazo/db";
 import {
   captureScreenshot,
   completeOnboarding,
@@ -13,7 +13,7 @@ test("settings identifies the computer bound to bots among two connected compute
 }, testInfo) => {
   await signup(
     page,
-    `computer-binding-${randomUUID()}@rakazo.test`,
+    `computer-binding-${randomUUID()}@autobots.test`,
     "password12",
     "Computer Settings",
   );

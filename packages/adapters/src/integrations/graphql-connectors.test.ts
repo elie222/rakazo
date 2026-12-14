@@ -1,5 +1,5 @@
-import { ConnectionSetupError } from "@rakazo/contracts";
-import { getLogger } from "@rakazo/logging";
+import { ConnectionSetupError } from "@autobots/contracts";
+import { getLogger } from "@autobots/logging";
 import { describe, expect, it, vi } from "vitest";
 import {
   executeGraphqlOperation,

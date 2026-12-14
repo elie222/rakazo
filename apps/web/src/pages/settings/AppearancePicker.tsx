@@ -1,5 +1,5 @@
+import { ToggleGroup, ToggleGroupItem } from "@autobots/ui-web";
 import { useLingui } from "@lingui/react/macro";
-import { ToggleGroup, ToggleGroupItem } from "@rakazo/ui-web";
 import { lazy, Suspense } from "react";
 import { uiAppearancePreference } from "../../lib/preferences/ui-appearance";
 import type { AppearanceItem } from "./AppearanceAgentPilot";

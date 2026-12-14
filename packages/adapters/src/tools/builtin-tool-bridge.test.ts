@@ -1,4 +1,4 @@
-import type { ConnectorTool } from "@rakazo/adapter-kit";
+import type { ConnectorTool } from "@autobots/adapter-kit";
 import { describe, expect, it } from "vitest";
 import {
   BUILTIN_AGENT_TOOL_NAMES,

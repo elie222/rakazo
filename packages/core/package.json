@@ -1,5 +1,5 @@
 {
-  "name": "@rakazo/core",
+  "name": "@autobots/core",
   "version": "0.1.0",
   "license": "Apache-2.0",
   "type": "module",
@@ -50,11 +50,6 @@
       "development": "./src/messaging/messaging-requests.ts",
       "default": "./src/messaging/messaging-requests.ts"
     },
-    "./meeting-display": {
-      "types": "./src/meetings/meeting-display.ts",
-      "development": "./src/meetings/meeting-display.ts",
-      "default": "./src/meetings/meeting-display.ts"
-    },
     "./avatar-art": {
       "types": "./src/avatars/avatar-art.ts",
       "development": "./src/avatars/avatar-art.ts",
@@ -75,10 +70,10 @@
       "development": "./src/agent-import/document.ts",
       "default": "./src/agent-import/document.ts"
     },
-    "./agent-import-rakazo-export": {
-      "types": "./src/agent-import/rakazo-export.ts",
-      "development": "./src/agent-import/rakazo-export.ts",
-      "default": "./src/agent-import/rakazo-export.ts"
+    "./agent-import-autobots-export": {
+      "types": "./src/agent-import/autobots-export.ts",
+      "development": "./src/agent-import/autobots-export.ts",
+      "default": "./src/agent-import/autobots-export.ts"
     },
     "./import-setup": {
       "types": "./src/agent-import/setup.ts",
@@ -432,8 +427,8 @@
   },
   "dependencies": {
     "@observablehq/plot": "0.6.19",
-    "@rakazo/contracts": "workspace:*",
-    "@rakazo/ui-tokens": "workspace:*",
+    "@autobots/contracts": "workspace:*",
+    "@autobots/ui-tokens": "workspace:*",
     "@tanstack/query-core": "5.107.1",
     "croner": "10.0.1",
     "d3-dsv": "3.0.2",

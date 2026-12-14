@@ -12,16 +12,16 @@ export function execComputerShell() {
   const files = new Map<string, { content: Buffer; executable: boolean }>();
   let exportedNames: string[] = [];
   function run(command: string[], input: Buffer = Buffer.alloc(0)): ExecOutput {
-    const write = command.indexOf("rakazo-write");
+    const write = command.indexOf("autobots-write");
     if (write >= 0) {
       files.set(command[write + 1]!, { content: input, executable: command[write + 2] === "700" });
       return {};
     }
-    if (command.includes("rakazo-export-list")) {
+    if (command.includes("autobots-export-list")) {
       exportedNames = input.toString().split("\0").filter(Boolean);
       return {};
     }
-    const exec = command.indexOf("rakazo-exec");
+    const exec = command.indexOf("autobots-exec");
     if (exec >= 0) {
       // `cd`, the request's environment, then `timeout` and its three options before the command.
       const timeout = command.indexOf("timeout");
@@ -37,7 +37,7 @@ export function execComputerShell() {
     if (command.includes("find") || command.some((arg) => arg.includes("find . -regextype"))) {
       const directory = command.includes("find")
         ? command[command.indexOf("find") + 1]!
-        : "/home/rakazo";
+        : "/home/autobots";
       let stdout = "";
       for (const [name, file] of files) {
         if (!name.startsWith(`${directory}/`)) continue;
@@ -55,13 +55,13 @@ export function execComputerShell() {
     }
     if (command.includes("tar")) {
       const chunks = exportedNames.flatMap((name) => {
-        const file = files.get(`/home/rakazo/${name}`)!;
+        const file = files.get(`/home/autobots/${name}`)!;
         return [...encodeTarEntry(name, file.content, file.executable)];
       });
       return { stdout: Buffer.concat([...chunks, Buffer.alloc(1024)]) };
     }
-    if (command.some((arg) => arg.includes("RAKAZO_DESKTOP=")))
-      return { stdout: "RAKAZO_DESKTOP=0:offline-view-token\n" };
+    if (command.some((arg) => arg.includes("AUTOBOTS_DESKTOP=")))
+      return { stdout: "AUTOBOTS_DESKTOP=0:offline-view-token\n" };
     if (command.some((arg) => arg.includes("getmouselocation")))
       return { stdout: "cG5n\nCURSOR X=1 Y=2\n" };
     return {};

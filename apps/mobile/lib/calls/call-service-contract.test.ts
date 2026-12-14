@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { UI_LOCALES } from "../i18n/ui-locale";
 
 const mobileRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
-const nativeRoot = resolve(mobileRoot, "modules/rakazo-notifications/android/src/main");
+const nativeRoot = resolve(mobileRoot, "modules/autobots-notifications/android/src/main");
 
 function source(path: string) {
   return readFileSync(resolve(nativeRoot, path), "utf8");
@@ -16,12 +16,12 @@ describe("Android call foreground service", () => {
     const manifest = source("AndroidManifest.xml");
     expect(manifest).toContain("android.permission.FOREGROUND_SERVICE_MICROPHONE");
     expect(manifest).toContain("android.permission.WAKE_LOCK");
-    expect(manifest).toContain('android:name=".RakazoCallService"');
+    expect(manifest).toContain('android:name=".AutobotsCallService"');
     expect(manifest).toContain('android:foregroundServiceType="microphone"');
   });
 
   it("starts immediately as a foreground service and holds a partial wake lock", () => {
-    const service = source("java/com/rakazo/notifications/RakazoCallService.kt");
+    const service = source("java/com/autobots/notifications/AutobotsCallService.kt");
     expect(service).toContain("startForeground");
     expect(service).toContain("FOREGROUND_SERVICE_TYPE_MICROPHONE");
     expect(service).toContain("PowerManager.PARTIAL_WAKE_LOCK");
@@ -33,7 +33,7 @@ describe("Android call foreground service", () => {
   });
 
   it("uses the saved app locale for call notification strings and keeps a supplied title", () => {
-    const service = source("java/com/rakazo/notifications/RakazoCallService.kt");
+    const service = source("java/com/autobots/notifications/AutobotsCallService.kt");
     expect(service).toContain(
       "val copyContext = localizedContext(this, NotificationStorage(this).locale)",
     );
@@ -46,7 +46,7 @@ describe("Android call foreground service", () => {
     expect(service).toContain(
       "private fun startForegroundCompat(copyContext: Context, title: String)",
     );
-    for (const key of ["rakazo_call_title", "rakazo_call_text", "rakazo_call_channel"]) {
+    for (const key of ["autobots_call_title", "autobots_call_text", "autobots_call_channel"]) {
       expect(service).toMatch(new RegExp(`copyContext\\.getString\\(\\s*R\\.string\\.${key}`));
     }
   });
@@ -75,7 +75,7 @@ describe("Android call foreground service", () => {
       uk: "values-uk",
       vi: "values-vi",
     } as const satisfies Record<(typeof UI_LOCALES)[number], string>;
-    const keys = ["rakazo_call_channel", "rakazo_call_title", "rakazo_call_text"];
+    const keys = ["autobots_call_channel", "autobots_call_title", "autobots_call_text"];
     for (const locale of UI_LOCALES) {
       const xml = source(`res/${directories[locale]}/call_strings.xml`);
       for (const key of keys) expect(xml).toContain(`name="${key}"`);
@@ -84,7 +84,7 @@ describe("Android call foreground service", () => {
 
   // call-card-keep-awake.test.tsx covers the call card starting the service instead of keep-awake.
   it("is exposed to the JS bridge", () => {
-    const module = source("java/com/rakazo/notifications/RakazoNotificationsModule.kt");
+    const module = source("java/com/autobots/notifications/AutobotsNotificationsModule.kt");
     expect(module).toContain('AsyncFunction("startCall")');
     expect(module).toContain('AsyncFunction("stopCall")');
   });

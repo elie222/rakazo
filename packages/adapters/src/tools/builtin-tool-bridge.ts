@@ -3,9 +3,8 @@ import type {
   ToolSearchHit,
   ToolSearchRequest,
   ToolSearchResult,
-} from "@rakazo/adapter-kit";
-import { FLEET_TOOL_NAMES } from "@rakazo/contracts";
-import { READ_MEETING_TRANSCRIPT } from "../meetings/meeting-chat.tool-definition.js";
+} from "@autobots/adapter-kit";
+import { FLEET_TOOL_NAMES } from "@autobots/contracts";
 import { BUILTIN_AGENT_TOOL_NAMES } from "../runs/tools/run-tool-selection.js";
 import { bridgeToolDefinitions } from "./builtin.tool-definition.js";
 import type { CatalogEntry } from "./lazy-tool-catalog.js";
@@ -64,7 +63,6 @@ export const CORE_BUILTIN_TOOL_NAMES: ReadonlySet<string> = new Set([
   "search_history",
   "read_history",
   "routine_items",
-  READ_MEETING_TRANSCRIPT,
   "read_email",
   "send_email",
   "end_call",

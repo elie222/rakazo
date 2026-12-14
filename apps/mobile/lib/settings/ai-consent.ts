@@ -1,6 +1,6 @@
+import type { AiDataUse, AiRecipient } from "@autobots/contracts";
+import { pageRevisionDataDisclosure } from "@autobots/i18n/page-review";
 import { ph, t } from "@lingui/core/macro";
-import type { AiDataUse, AiRecipient } from "@rakazo/contracts";
-import { pageRevisionDataDisclosure } from "@rakazo/i18n/page-review";
 import { Alert } from "react-native";
 
 /** What a provider receives for one use of AI data, in full, for the settings screen. */

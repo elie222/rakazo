@@ -1,9 +1,9 @@
 {
   "expo": {
-    "name": "Rakazo",
-    "slug": "rakazo",
+    "name": "Autobots",
+    "slug": "autobots",
     "owner": "inbox-zero",
-    "scheme": "rakazo",
+    "scheme": "autobots",
     "version": "1.0.24",
     "orientation": "default",
     "userInterfaceStyle": "automatic",
@@ -26,29 +26,29 @@
         "expo-audio",
         {
           "enableBackgroundPlayback": false,
-          "microphonePermission": "Rakazo uses the microphone for voice calls with your bots."
+          "microphonePermission": "Autobots uses the microphone for voice calls with your bots."
         }
       ],
       [
         "expo-speech-recognition",
         {
-          "speechRecognitionPermission": "Rakazo turns your speech into messages during voice calls.",
-          "microphonePermission": "Rakazo uses the microphone for voice calls with your bots."
+          "speechRecognitionPermission": "Autobots turns your speech into messages during voice calls.",
+          "microphonePermission": "Autobots uses the microphone for voice calls with your bots."
         }
       ],
       "expo-localization",
       [
         "expo-media-library",
         {
-          "savePhotosPermission": "Rakazo saves photos and videos you download from Artifacts to your photo library.",
+          "savePhotosPermission": "Autobots saves photos and videos you download from Artifacts to your photo library.",
           "granularPermissions": []
         }
       ],
       [
         "expo-calendar",
         {
-          "calendarPermission": "Allow Rakazo to read and add events in calendars you choose for your bots.",
-          "remindersPermission": "Allow Rakazo to create and complete reminders in lists you choose for your bots."
+          "calendarPermission": "Allow Autobots to read and add events in calendars you choose for your bots.",
+          "remindersPermission": "Allow Autobots to create and complete reminders in lists you choose for your bots."
         }
       ],
       "@react-native-vector-icons/ionicons",
@@ -62,9 +62,9 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "Rakazo uses your photo library so you can attach images to a bot message.",
-          "cameraPermission": "Rakazo uses the camera so you can attach photos to a bot message.",
-          "microphonePermission": "Rakazo uses the microphone for voice calls with your bots."
+          "photosPermission": "Autobots uses your photo library so you can attach images to a bot message.",
+          "cameraPermission": "Autobots uses the camera so you can attach photos to a bot message.",
+          "microphonePermission": "Autobots uses the microphone for voice calls with your bots."
         }
       ],
       "./plugins/with-share-extension",
@@ -73,7 +73,7 @@
         {
           "ios": {
             "enabled": true,
-            "appGroupId": "group.com.rakazo.app",
+            "appGroupId": "group.io.github.sahilsaini432.autobots",
             "activationRule": {
               "supportsText": true,
               "supportsWebUrlWithMaxCount": 1,
@@ -135,17 +135,17 @@
       "zh-Hant": "./locales/zh-Hant.json"
     },
     "ios": {
-      "bundleIdentifier": "com.rakazo.app",
+      "bundleIdentifier": "io.github.sahilsaini432.autobots",
       "buildNumber": "1",
       "supportsTablet": true,
-      "icon": "../../packages/ui-tokens/assets/Rakazo.icon",
+      "icon": "../../packages/ui-tokens/assets/Autobots.icon",
       "config": {
         "usesNonExemptEncryption": false
       },
       "infoPlist": {
-        "NSCameraUsageDescription": "Rakazo uses the camera so you can attach photos to a bot message.",
-        "NSPhotoLibraryUsageDescription": "Rakazo uses your photo library so you can attach images to a bot message.",
-        "NSLocalNetworkUsageDescription": "Rakazo connects to a self-hosted Rakazo server on your local network.",
+        "NSCameraUsageDescription": "Autobots uses the camera so you can attach photos to a bot message.",
+        "NSPhotoLibraryUsageDescription": "Autobots uses your photo library so you can attach images to a bot message.",
+        "NSLocalNetworkUsageDescription": "Autobots connects to a self-hosted Autobots server on your local network.",
         "NSAppTransportSecurity": {
           "NSAllowsLocalNetworking": true
         },
@@ -159,7 +159,7 @@
     },
     "android": {
       "blockedPermissions": ["android.permission.READ_MEDIA_VISUAL_USER_SELECTED"],
-      "package": "com.rakazo.app",
+      "package": "io.github.sahilsaini432.autobots",
       "versionCode": 10,
       "softwareKeyboardLayoutMode": "resize",
       "icon": "./assets/icon.png",
@@ -182,33 +182,39 @@
             "ios": {
               "appExtensions": [
                 {
-                  "targetName": "RakazoWatch",
-                  "bundleIdentifier": "com.rakazo.app.watchkitapp",
+                  "targetName": "AutobotsWatch",
+                  "bundleIdentifier": "io.github.sahilsaini432.autobots.watchkitapp",
                   "entitlements": {
-                    "com.apple.security.application-groups": ["group.com.rakazo.app"]
+                    "com.apple.security.application-groups": [
+                      "group.io.github.sahilsaini432.autobots"
+                    ]
                   }
                 },
                 {
-                  "targetName": "RakazoWatchComplications",
-                  "bundleIdentifier": "com.rakazo.app.watchkitapp.complications",
+                  "targetName": "AutobotsWatchComplications",
+                  "bundleIdentifier": "io.github.sahilsaini432.autobots.watchkitapp.complications",
                   "entitlements": {
-                    "com.apple.security.application-groups": ["group.com.rakazo.app"]
+                    "com.apple.security.application-groups": [
+                      "group.io.github.sahilsaini432.autobots"
+                    ]
                   }
                 },
                 {
-                  "targetName": "RakazoWidgets",
-                  "bundleIdentifier": "com.rakazo.app.widgets"
+                  "targetName": "AutobotsWidgets",
+                  "bundleIdentifier": "io.github.sahilsaini432.autobots.widgets"
                 },
                 {
                   "targetName": "expo-sharing-extension",
-                  "bundleIdentifier": "com.rakazo.app.expo-sharing-extension",
+                  "bundleIdentifier": "io.github.sahilsaini432.autobots.expo-sharing-extension",
                   "entitlements": {
-                    "com.apple.security.application-groups": ["group.com.rakazo.app"]
+                    "com.apple.security.application-groups": [
+                      "group.io.github.sahilsaini432.autobots"
+                    ]
                   }
                 },
                 {
                   "targetName": "AgentNotifications",
-                  "bundleIdentifier": "com.rakazo.app.notifications",
+                  "bundleIdentifier": "io.github.sahilsaini432.autobots.notifications",
                   "entitlements": {
                     "com.apple.developer.usernotifications.communication": true
                   }

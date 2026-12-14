@@ -1,5 +1,5 @@
+import { toast, writeClipboard } from "@autobots/ui-web";
 import { useLingui } from "@lingui/react/macro";
-import { toast, writeClipboard } from "@rakazo/ui-web";
 import { useRef, useState } from "react";
 
 /**

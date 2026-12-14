@@ -1,12 +1,12 @@
-import type { ConnectorTool, ToolBatch } from "@rakazo/adapter-kit";
-import type { AskReceipt, MessageBlock, RoutineUpdateApproval } from "@rakazo/contracts";
+import type { ConnectorTool, ToolBatch } from "@autobots/adapter-kit";
+import type { AskReceipt, MessageBlock, RoutineUpdateApproval } from "@autobots/contracts";
 import {
   ALWAYS_ALLOW_BATCH_LABEL,
   BOT_INSTRUCTIONS_MAX_LENGTH,
   draftBatchEntry,
   OutgoingDraft,
   TEAM_CHAT_RULES_MAX_LENGTH,
-} from "@rakazo/contracts";
+} from "@autobots/contracts";
 import {
   batchActions,
   CARD_TITLE_ESCAPED_CHARACTERS,
@@ -18,8 +18,8 @@ import {
   sanitizeMessagingLabel,
   sliceWellFormed,
   toolAllowsStandingApproval,
-} from "@rakazo/core";
-import { urlSite } from "@rakazo/core/egress";
+} from "@autobots/core";
+import { urlSite } from "@autobots/core/egress";
 import {
   USER_COMPUTER_SCREEN_TOOLS,
   userComputerAppName,

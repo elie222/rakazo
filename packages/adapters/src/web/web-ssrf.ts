@@ -6,13 +6,13 @@ import {
   isInternalHostname,
   isNonPublicAddress,
   normalizeHost,
-} from "@rakazo/contracts";
+} from "@autobots/contracts";
 import {
   parseRetryAfter,
   ResponseTooLargeError,
   readBoundedResponseBytes,
   withAbort,
-} from "@rakazo/core";
+} from "@autobots/core";
 import type { Dispatcher } from "undici";
 import type { ResolvedAddress, ResolveHostname } from "../network/network-address.js";
 import { egressRefused } from "../network/network-address.js";
@@ -22,7 +22,7 @@ import { dispatcherFetch, fetchPairedWithDispatcher } from "../network/undici-fe
 const DEFAULT_TIMEOUT_MS = 15_000;
 const DEFAULT_MAX_BYTES = 5 * 1024 * 1024;
 const MAX_REDIRECTS = 5;
-const DEFAULT_USER_AGENT = "Rakazo/0.1 (+https://github.com/elie222/rakazo)";
+const DEFAULT_USER_AGENT = "Autobots/0.1 (+https://github.com/sahilsaini432/autobots)";
 
 export class WebHttpError extends Error {
   constructor(

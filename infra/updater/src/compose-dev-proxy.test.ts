@@ -51,16 +51,16 @@ describe("source-checkout compose postgres hardening", () => {
     expect(postgres?.environment?.POSTGRES_PASSWORD).toBe(
       "${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}",
     );
-    expect(postgres?.environment?.POSTGRES_USER).toBe("${POSTGRES_USER:-rakazo}");
-    expect(postgres?.environment?.POSTGRES_DB).toBe("${POSTGRES_DB:-rakazo}");
+    expect(postgres?.environment?.POSTGRES_USER).toBe("${POSTGRES_USER:-autobots}");
+    expect(postgres?.environment?.POSTGRES_DB).toBe("${POSTGRES_DB:-autobots}");
     for (const name of ["api", "worker"] as const) {
       expect(compose.services[name]?.environment?.DATABASE_URL).toBe(
-        "postgres://rakazo_app:${POSTGRES_APP_PASSWORD:?Set POSTGRES_APP_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-rakazo}",
+        "postgres://autobots_app:${POSTGRES_APP_PASSWORD:?Set POSTGRES_APP_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-autobots}",
       );
     }
     // Only the migrate container gets the owner login; the API starts once it has finished.
     expect(compose.services.migrate?.environment?.DATABASE_MIGRATION_URL).toBe(
-      "postgres://${POSTGRES_USER:-rakazo}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-rakazo}",
+      "postgres://${POSTGRES_USER:-autobots}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-autobots}",
     );
     expect(compose.services.migrate?.command).toEqual(["pnpm", "db:deploy"]);
     for (const name of ["api", "worker"] as const)
@@ -79,14 +79,14 @@ describe("source-checkout compose postgres hardening", () => {
 });
 
 describe("web allowed hosts passthrough", () => {
-  it("passes RAKAZO_ALLOWED_HOSTS to the web service in the checkout, prod, and images compose files", () => {
+  it("passes AUTOBOTS_ALLOWED_HOSTS to the web service in the checkout, prod, and images compose files", () => {
     for (const rel of [
       "infra/compose/docker-compose.yml",
       "infra/compose/docker-compose.prod.yml",
       "infra/compose/docker-compose.images.yml",
     ]) {
       const env = loadCompose(rel).services.web?.environment;
-      expect(env?.RAKAZO_ALLOWED_HOSTS, rel).toBe("${RAKAZO_ALLOWED_HOSTS:-}");
+      expect(env?.AUTOBOTS_ALLOWED_HOSTS, rel).toBe("${AUTOBOTS_ALLOWED_HOSTS:-}");
     }
   });
 });

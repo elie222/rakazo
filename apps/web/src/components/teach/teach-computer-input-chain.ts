@@ -1,4 +1,4 @@
-import { requestDeadline, withAbort } from "@rakazo/core";
+import { requestDeadline, withAbort } from "@autobots/core";
 
 const SETTLE_MS = 5_000;
 const chains = new Map<string, Promise<void>>();

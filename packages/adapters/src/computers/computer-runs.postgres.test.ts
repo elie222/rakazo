@@ -2,8 +2,8 @@ import { randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import type { AdapterContext, JobPublisher } from "@rakazo/adapter-kit";
-import type { PrismaClient, ThreadEvents } from "@rakazo/db";
+import type { AdapterContext, JobPublisher } from "@autobots/adapter-kit";
+import type { PrismaClient, ThreadEvents } from "@autobots/db";
 import {
   asSystem,
   createDb,
@@ -12,7 +12,7 @@ import {
   recordComputerRunStart,
   runAsSystem,
   runAsTenant,
-} from "@rakazo/db";
+} from "@autobots/db";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { FakeSandboxProvider } from "../providers/computer/fake/fake-sandbox.js";
 import { LocalAgentHomeStore } from "../storage/home.js";
@@ -32,7 +32,7 @@ describePostgres("computer runs (PostgreSQL)", () => {
   beforeAll(async () => {
     db = createDb(url!);
     system = asSystem(db.prisma);
-    dataDir = await mkdtemp(path.join(tmpdir(), "rakazo-computer-runs-"));
+    dataDir = await mkdtemp(path.join(tmpdir(), "autobots-computer-runs-"));
   });
 
   afterAll(async () => {

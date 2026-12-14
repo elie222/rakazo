@@ -1,23 +1,22 @@
-import type * as Adapters from "@rakazo/adapters";
-import { destroyBot } from "@rakazo/adapters";
-import { deferred } from "@rakazo/core/test-async";
-import type * as Db from "@rakazo/db";
+import type * as Adapters from "@autobots/adapters";
+import { destroyBot } from "@autobots/adapters";
+import { deferred } from "@autobots/core/test-async";
+import type * as Db from "@autobots/db";
 import {
   claimOrganizationForDeletion,
   deleteClaimedSpace,
   recordAuditEvent,
-  releaseOrganizationDeletionClaim,
   setOrganizationDeletionLease,
-} from "@rakazo/db";
+} from "@autobots/db";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { deleteOrganization } from "./account-deletion.js";
 
-vi.mock("@rakazo/adapters", async (importOriginal) => ({
+vi.mock("@autobots/adapters", async (importOriginal) => ({
   ...(await importOriginal<typeof Adapters>()),
   destroyBot: vi.fn(),
 }));
 
-vi.mock("@rakazo/db", async (importOriginal) => ({
+vi.mock("@autobots/db", async (importOriginal) => ({
   ...(await importOriginal<typeof Db>()),
   assertOrganizationOwner: vi.fn(async () => undefined),
   claimOrganizationForDeletion: vi.fn(),
@@ -37,9 +36,6 @@ describe("deleteOrganization lease", () => {
     artifact: { findMany: vi.fn(async () => []) },
     bot: { findMany: vi.fn(async () => []) },
     computer: { findMany: vi.fn(async () => []) },
-    meetingCalendarConnection: {
-      findFirst: vi.fn<() => Promise<{ id: string } | null>>(async () => null),
-    },
     space: { count: vi.fn(async () => spacesLeft) },
     // The lease table: every take, renewal, release and fence check finds the row.
     $queryRaw: vi.fn(async () => [{ fence: 1 }]),
@@ -66,34 +62,6 @@ describe("deleteOrganization lease", () => {
 
   afterEach(() => {
     vi.useRealTimers();
-  });
-
-  it("preserves billing and files when the calendar provider cannot disconnect", async () => {
-    const outage = new Error("calendar provider unavailable");
-    const disconnectSpace = vi.fn().mockRejectedValue(outage);
-    const cancelOrganizationSubscriptions = vi.fn();
-    const remove = vi.fn();
-    prisma.meetingCalendarConnection.findFirst.mockResolvedValueOnce({ id: "calendar-1" });
-
-    await expect(
-      deleteOrganization(
-        deps({
-          meetingCalendar: { disconnectSpace },
-          billing: { cancelOrganizationSubscriptions },
-          artifacts: { remove },
-        }),
-        "user-1",
-        "org-1",
-      ),
-    ).rejects.toMatchObject({ kind: "SERVICE_UNAVAILABLE", cause: outage });
-    expect(disconnectSpace).toHaveBeenCalledWith("space-1");
-    expect(cancelOrganizationSubscriptions).not.toHaveBeenCalled();
-    expect(prisma.artifact.findMany).not.toHaveBeenCalled();
-    expect(remove).not.toHaveBeenCalled();
-    expect(releaseOrganizationDeletionClaim).toHaveBeenCalledWith(prisma, {
-      organizationId: "org-1",
-      claimId: "organization-deletion:org-1:attempt",
-    });
   });
 
   it("finishes and records a deletion whose last file cleanup outlasts the lease", async () => {
@@ -142,28 +110,21 @@ describe("deleteOrganization lease", () => {
   });
 
   it("stops before teardown once renewals fail for most of the lease", async () => {
-    const billing = deferred();
-    let billingCalled = false;
+    const cleanup = deferred<never[]>();
+    let cleanupCalled = false;
     vi.mocked(setOrganizationDeletionLease).mockRejectedValue(new Error("database unavailable"));
+    prisma.connection.findMany.mockImplementationOnce(() => {
+      cleanupCalled = true;
+      return cleanup.promise;
+    });
 
-    const deleting = deleteOrganization(
-      deps({
-        billing: {
-          cancelOrganizationSubscriptions: () => {
-            billingCalled = true;
-            return billing.promise;
-          },
-        },
-      }),
-      "user-1",
-      "org-1",
-    );
+    const deleting = deleteOrganization(deps(), "user-1", "org-1");
     deleting.catch(() => undefined);
-    await vi.waitFor(() => expect(billingCalled).toBe(true));
+    await vi.waitFor(() => expect(cleanupCalled).toBe(true));
     await vi.advanceTimersByTimeAsync(4 * 60_000);
 
     await expect(deleting).rejects.toThrow("Lost the lease");
-    billing.resolve();
+    cleanup.resolve([]);
     await vi.advanceTimersByTimeAsync(0);
     expect(prisma.artifact.findMany).not.toHaveBeenCalled();
     expect(prisma.bot.findMany).not.toHaveBeenCalled();

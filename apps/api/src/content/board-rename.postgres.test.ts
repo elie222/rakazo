@@ -1,9 +1,15 @@
 import { randomUUID } from "node:crypto";
+import type { Actor } from "@autobots/contracts";
+import { deferred } from "@autobots/core/test-async";
+import type { PrismaClient } from "@autobots/db";
+import {
+  allocateTicketNumber,
+  createDb,
+  ensureBoard,
+  runAsSystem,
+  runAsTenant,
+} from "@autobots/db";
 import { createRouterClient } from "@orpc/server";
-import type { Actor } from "@rakazo/contracts";
-import { deferred } from "@rakazo/core/test-async";
-import type { PrismaClient } from "@rakazo/db";
-import { allocateTicketNumber, createDb, ensureBoard, runAsSystem, runAsTenant } from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { RouterDeps } from "../router.js";
 import { createRouter } from "../router.js";
@@ -34,7 +40,7 @@ describe.skipIf(!enabled)("board prefix rename (PostgreSQL)", () => {
         data: {
           id: userId,
           name: "Board rename",
-          email: `${userId}@rakazo.test`,
+          email: `${userId}@autobots.test`,
           emailVerified: false,
           labs: ["board"],
         },
@@ -59,7 +65,7 @@ describe.skipIf(!enabled)("board prefix rename (PostgreSQL)", () => {
       const board = await ensureBoard(prisma, spaceId);
       expect(board.nextNumber).toBe(1);
       boardId = board.id;
-      actor = { spaceId, userId, email: `${userId}@rakazo.test`, isDeploymentOwner: false };
+      actor = { spaceId, userId, email: `${userId}@autobots.test`, isDeploymentOwner: false };
     }),
   );
 

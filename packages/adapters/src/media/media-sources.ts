@@ -1,14 +1,14 @@
-import type { MediaGenerationProvider, SecretStore } from "@rakazo/adapter-kit";
-import type { MediaModelRole, ModelRoleSettings } from "@rakazo/contracts";
-import type { PrismaClient } from "@rakazo/db";
+import type { MediaGenerationProvider, SecretStore } from "@autobots/adapter-kit";
+import type { MediaModelRole, ModelRoleSettings } from "@autobots/contracts";
+import type { PrismaClient } from "@autobots/db";
 import {
   appliedModelRole,
   JsonColumnMismatchError,
   newestModelCredentialOrder,
   readJsonColumn,
   reportJsonColumnOnce,
-} from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+} from "@autobots/db";
+import { getLogger } from "@autobots/logging";
 import { z } from "zod";
 import {
   modelProviderAllowed,
@@ -21,7 +21,7 @@ import type { MediaKind } from "./media-models.js";
 
 /**
  * What made a generation, saved on its job: the run owner's own model connection, which costs
- * them nothing on Rakazo's side, or the deployment's hosted provider, which metering charges.
+ * them nothing on Autobots's side, or the deployment's hosted provider, which metering charges.
  */
 export const mediaSourceSchema = z.discriminatedUnion("kind", [
   z.object({
@@ -213,4 +213,13 @@ export async function resolveRunMediaSources(
     };
   };
   return { image: source("image", image), video: source("video", video) };
+}
+
+/** Whether this member's bots can make images, as a run would resolve them. */
+export async function imageGenerationAvailable(
+  deps: MediaSourceDeps,
+  scope: { userId: string; spaceId: string },
+): Promise<boolean> {
+  const image = (await resolveRunMediaSources(deps, scope)).image;
+  return Boolean(await image?.());
 }

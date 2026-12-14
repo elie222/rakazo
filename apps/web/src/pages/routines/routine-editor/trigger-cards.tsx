@@ -1,14 +1,12 @@
-import { plural } from "@lingui/core/macro";
-import { Trans, useLingui } from "@lingui/react/macro";
 import type {
   Routine,
   RoutineEmailSenders,
   RoutineEventTrigger,
   RoutineEventWhere,
-} from "@rakazo/contracts";
-import { ROUTINE_WATCH_MIN_MINUTES } from "@rakazo/contracts";
-import { mcpEventLabel } from "@rakazo/core/routine-presets";
-import { routineEventFieldText } from "@rakazo/i18n/routine-event";
+} from "@autobots/contracts";
+import { ROUTINE_WATCH_MIN_MINUTES } from "@autobots/contracts";
+import { mcpEventLabel } from "@autobots/core/routine-presets";
+import { routineEventFieldText } from "@autobots/i18n/routine-event";
 import {
   Button,
   cn,
@@ -22,7 +20,9 @@ import {
   OptionSelect,
   Switch,
   Textarea,
-} from "@rakazo/ui-web";
+} from "@autobots/ui-web";
+import { plural } from "@lingui/core/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Check,
   ChevronUp,

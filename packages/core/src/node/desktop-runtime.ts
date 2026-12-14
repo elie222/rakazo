@@ -16,7 +16,7 @@ export const BROWSER_APPLICATIONS = new Set([
   "firefox",
   "google-chrome",
   "google-chrome-stable",
-  "rakazo-browser",
+  "autobots-browser",
 ]);
 export interface DesktopEnvironment {
   homeDir: string;
@@ -28,21 +28,21 @@ export interface DesktopEnvironment {
   bindHost?: string;
 }
 export const DEFAULT_DESKTOP_ENV: DesktopEnvironment = {
-  homeDir: "/home/rakazo",
-  workspaceDir: "/home/rakazo",
-  browserProfilesDir: "/home/rakazo/.browser-profiles",
+  homeDir: "/home/autobots",
+  workspaceDir: "/home/autobots",
+  browserProfilesDir: "/home/autobots/.browser-profiles",
   displayStart: 1,
   bindHost: "127.0.0.1",
   preservePrimaryDisplay: true,
 };
 /** Rebuildable tool caches live outside the saved home. Tools create these under /tmp. */
 export const COMPUTER_CACHE_ENV = {
-  XDG_CACHE_HOME: "/tmp/rakazo-cache/xdg",
-  npm_config_cache: "/tmp/rakazo-cache/npm",
-  PIP_CACHE_DIR: "/tmp/rakazo-cache/pip",
-  PLAYWRIGHT_BROWSERS_PATH: "/tmp/rakazo-cache/ms-playwright",
-  UV_CACHE_DIR: "/tmp/rakazo-cache/uv",
-  GOMODCACHE: "/tmp/rakazo-cache/go-mod",
+  XDG_CACHE_HOME: "/tmp/autobots-cache/xdg",
+  npm_config_cache: "/tmp/autobots-cache/npm",
+  PIP_CACHE_DIR: "/tmp/autobots-cache/pip",
+  PLAYWRIGHT_BROWSERS_PATH: "/tmp/autobots-cache/ms-playwright",
+  UV_CACHE_DIR: "/tmp/autobots-cache/uv",
+  GOMODCACHE: "/tmp/autobots-cache/go-mod",
 };
 
 function gatewayHost(host = "127.0.0.1") {
@@ -118,7 +118,7 @@ export function browserProfilePathForScreen(screenId: string, env = DEFAULT_DESK
 }
 
 function browserPidPathForScreen(screenId: string) {
-  return `/tmp/rakazo/browser-pid-${browserKeyForScreen(screenId)}`;
+  return `/tmp/autobots/browser-pid-${browserKeyForScreen(screenId)}`;
 }
 
 function browserRunningFunction(profile: string, pidFile: string) {
@@ -184,7 +184,7 @@ function browserRunningFunction(profile: string, pidFile: string) {
 }
 
 export function browserLauncherPath(displayNumber: number | string) {
-  return `/tmp/rakazo/browser-launch-${displayNumber}`;
+  return `/tmp/autobots/browser-launch-${displayNumber}`;
 }
 
 // Bookworm installs the portal backends as flat files. Same paths as the boot script.
@@ -193,12 +193,12 @@ const DESKTOP_PORTAL_GTK = "/usr/libexec/xdg-desktop-portal-gtk";
 
 function screenSessionPaths(displayNumber: string) {
   return {
-    bus: `/tmp/rakazo/dbus-session-${displayNumber}`,
-    dbusPid: `/tmp/rakazo/dbus-pid-${displayNumber}`,
-    portalPid: `/tmp/rakazo/portal-pid-${displayNumber}`,
-    gtkPid: `/tmp/rakazo/portal-gtk-pid-${displayNumber}`,
-    portalLog: `/tmp/rakazo/portal-${displayNumber}.log`,
-    gtkLog: `/tmp/rakazo/portal-gtk-${displayNumber}.log`,
+    bus: `/tmp/autobots/dbus-session-${displayNumber}`,
+    dbusPid: `/tmp/autobots/dbus-pid-${displayNumber}`,
+    portalPid: `/tmp/autobots/portal-pid-${displayNumber}`,
+    gtkPid: `/tmp/autobots/portal-gtk-pid-${displayNumber}`,
+    portalLog: `/tmp/autobots/portal-${displayNumber}.log`,
+    gtkLog: `/tmp/autobots/portal-gtk-${displayNumber}.log`,
   };
 }
 
@@ -395,22 +395,22 @@ function browserSessionBusLines(index: number | undefined, env: DesktopEnvironme
   if (index === 0) {
     return [
       // biome-ignore lint/suspicious/noTemplateCurlyInString: generated shell parameter expansion
-      'if [ -z "${DBUS_SESSION_BUS_ADDRESS:-}" ] && [ -r /tmp/rakazo/dbus-session ]; then . /tmp/rakazo/dbus-session; fi',
+      'if [ -z "${DBUS_SESSION_BUS_ADDRESS:-}" ] && [ -r /tmp/autobots/dbus-session ]; then . /tmp/autobots/dbus-session; fi',
     ];
   }
   if (index === undefined) {
     return [
       `if [ "$desktop_display" = "${env.displayStart}" ]; then`,
       // biome-ignore lint/suspicious/noTemplateCurlyInString: generated shell parameter expansion
-      '  if [ -z "${DBUS_SESSION_BUS_ADDRESS:-}" ] && [ -r /tmp/rakazo/dbus-session ]; then . /tmp/rakazo/dbus-session; fi',
+      '  if [ -z "${DBUS_SESSION_BUS_ADDRESS:-}" ] && [ -r /tmp/autobots/dbus-session ]; then . /tmp/autobots/dbus-session; fi',
       "else",
-      "  screen_bus=/tmp/rakazo/dbus-session-$desktop_display",
+      "  screen_bus=/tmp/autobots/dbus-session-$desktop_display",
       '  if [ -r "$screen_bus" ]; then . "$screen_bus"; else unset DBUS_SESSION_BUS_ADDRESS; fi',
       "  unset screen_bus",
       "fi",
     ];
   }
-  const bus = `/tmp/rakazo/dbus-session-${env.displayStart + index}`;
+  const bus = `/tmp/autobots/dbus-session-${env.displayStart + index}`;
   return [`if [ -r ${bus} ]; then . ${bus}; else unset DBUS_SESSION_BUS_ADDRESS; fi`];
 }
 
@@ -428,7 +428,7 @@ function browserLauncherCommand(
       ? // biome-ignore lint/suspicious/noTemplateCurlyInString: generated shell parameter expansion
         ['desktop_display="${0##*-}"', "desktop_debug=$((9221 + desktop_display))"]
       : []),
-    "browser=$(command -v rakazo-browser || command -v google-chrome || command -v google-chrome-stable || command -v chromium || command -v chromium-browser)",
+    "browser=$(command -v autobots-browser || command -v google-chrome || command -v google-chrome-stable || command -v chromium || command -v chromium-browser)",
     `export DISPLAY=${layout.display} HOME=${shellQuote(env.homeDir)}`,
     // The boot portal draws on displayStart; other screens use their own portal bus
     // and must not fall back to the image's boot bus.
@@ -455,11 +455,11 @@ function browserLauncherCommand(
     '  if [ -n "$_kept" ]; then export LD_PRELOAD="$_kept"; else unset LD_PRELOAD; fi',
     "  unset _kept _rest _entry",
     "fi",
-    // rakazo-browser owns the full Chromium flag set (and derives the debugger port from DISPLAY);
+    // autobots-browser owns the full Chromium flag set (and derives the debugger port from DISPLAY);
     // passing those flags here too duplicates every flag in Chromium's argv.
     // biome-ignore lint/suspicious/noTemplateCurlyInString: generated shell parameter expansion
     'case "${browser##*/}" in',
-    `  rakazo-browser) exec "$browser" --user-data-dir=${profile} "$@" ;;`,
+    `  autobots-browser) exec "$browser" --user-data-dir=${profile} "$@" ;;`,
     `  *) exec "$browser" --test-type --no-sandbox --disable-dev-shm-usage --disable-gpu --enable-unsafe-swiftshader --no-first-run --no-default-browser-check --disable-session-crashed-bubble --hide-crash-restore-bubble --password-store=basic --restore-last-session --start-maximized --remote-debugging-address=127.0.0.1 --remote-debugging-port=${layout.debugPort} --user-data-dir=${profile} "$@" ;;`,
     "esac",
   ].join("\n");
@@ -517,10 +517,6 @@ with socket.create_connection(('127.0.0.1', port), timeout=2) as connection:
     connection.recv(4096)
 `;
 
-export function browserCloseProgram() {
-  return CLOSE_BROWSER;
-}
-
 /** Exit status of a browser stop that found a browser open on the profile again. */
 export const BROWSER_STILL_RUNNING_EXIT = 76;
 /**
@@ -555,7 +551,7 @@ export function stopBrowserProfileCommand(profile: string, pidFile: string) {
 }
 
 function stopProfileDirectoriesCommand(profileList: string) {
-  const placeholder = "RAKAZO_INTERNAL_PROFILE";
+  const placeholder = "AUTOBOTS_INTERNAL_PROFILE";
   const stop = stopBrowserProfileCommand(placeholder, '"$pid_file"')
     .replaceAll(shellQuote(`--user-data-dir=${placeholder}`), '"--user-data-dir=$profile"')
     .replaceAll(shellQuote(placeholder), '"$profile"');
@@ -563,7 +559,7 @@ function stopProfileDirectoriesCommand(profileList: string) {
     "set -eu",
     "failed=0",
     "running=0",
-    "mkdir -p /tmp/rakazo",
+    "mkdir -p /tmp/autobots",
     `for profile in ${profileList}; do`,
     '  [ -d "$profile" ] || continue',
     '  case "$profile" in',
@@ -571,7 +567,7 @@ function stopProfileDirectoriesCommand(profileList: string) {
     "    */chromium-bot-*) hash=${profile##*chromium-bot-} ;;",
     '    *) hash=$(basename -- "$profile") ;;',
     "  esac",
-    '  pid_file="/tmp/rakazo/browser-pid-$hash"',
+    '  pid_file="/tmp/autobots/browser-pid-$hash"',
     `  bash -eu -c ${shellQuote(`profile=$1; pid_file=$2;\n${stop}`)} desktop "$profile" "$pid_file" || { [ "$?" -eq ${BROWSER_STILL_RUNNING_EXIT} ] && running=1 || failed=1; }`,
     "done",
     '[ "$failed" -eq 0 ] || exit 1',
@@ -619,7 +615,7 @@ export function resetDesktopRuntimeCommand(env = DEFAULT_DESKTOP_ENV) {
     "sleep 0.1",
     `pkill -KILL -f ${shellQuote(gatewayPattern)} || true`,
     stopAllDesktopBrowsersCommand(env),
-    "for marker in /tmp/rakazo/browser-profile-*; do",
+    "for marker in /tmp/autobots/browser-profile-*; do",
     '  [ -f "$marker" ] || continue',
     // biome-ignore lint/suspicious/noTemplateCurlyInString: generated shell parameter expansion
     "  display=${marker##*-}",
@@ -630,11 +626,11 @@ export function resetDesktopRuntimeCommand(env = DEFAULT_DESKTOP_ENV) {
     "done",
     // Retire the default image's legacy primary VNC process too.
     "pkill -f '^([^ ]*/)?x11vnc .* -rfbport 5900( |$)' || true",
-    `rm -f ${TARGETS}/view-* ${TARGETS}/control-* /tmp/rakazo/browser-pid-* /tmp/rakazo/browser-profile-* /tmp/rakazo/browser-launch-*`,
+    `rm -f ${TARGETS}/view-* ${TARGETS}/control-* /tmp/autobots/browser-pid-* /tmp/autobots/browser-profile-* /tmp/autobots/browser-launch-*`,
   ].join("\n");
 }
 
-const TARGETS = "/tmp/rakazo/desktop-targets";
+const TARGETS = "/tmp/autobots/desktop-targets";
 
 // Menu exec strings run through `/bin/sh -c`, where `#` starts a comment; rgb:a/b/c keeps
 // hex colors intact. infra/sandboxes/computer/fluxbox.menu carries the same entry.
@@ -644,11 +640,11 @@ export const TERMINAL_MENU_COMMAND =
 
 // Keep fixed mapping files present: TokenFile may be reading the directory concurrently.
 function revokeTargetCommand(kind: "view" | "control" | "terminal", display: number | string) {
-  return `mkdir -p ${TARGETS}; : >/tmp/rakazo/${kind}-target-next-${display}; mv /tmp/rakazo/${kind}-target-next-${display} ${TARGETS}/${kind}-${display}`;
+  return `mkdir -p ${TARGETS}; : >/tmp/autobots/${kind}-target-next-${display}; mv /tmp/autobots/${kind}-target-next-${display} ${TARGETS}/${kind}-${display}`;
 }
 
 function stopVncCommand(kind: "view" | "control", layout: DesktopLayout) {
-  const socketPrefix = `/tmp/rakazo/sockets/${kind}-${layout.displayNumber}-`;
+  const socketPrefix = `/tmp/autobots/sockets/${kind}-${layout.displayNumber}-`;
   const pattern = quoteLayout(`^([^ ]*/)?x11vnc .* -unixsock ${socketPrefix}[^ ]+( |$)`);
   return [
     `pkill -f ${pattern} || true`,
@@ -660,14 +656,14 @@ function stopVncCommand(kind: "view" | "control", layout: DesktopLayout) {
   ].join("\n");
 }
 
-const TERMINAL_SERVER = "/tmp/rakazo/rakazo-terminal.py";
+const TERMINAL_SERVER = "/tmp/autobots/autobots-terminal.py";
 
 function terminalServerPattern(socket: string) {
   return `^([^ ]*/)?python[0-9.]* ${TERMINAL_SERVER} ${socket}( |$)`;
 }
 
 function stopTerminalCommand(layout: DesktopLayout) {
-  const socketPrefix = `/tmp/rakazo/sockets/terminal-${layout.displayNumber}-`;
+  const socketPrefix = `/tmp/autobots/sockets/terminal-${layout.displayNumber}-`;
   const pattern = quoteLayout(terminalServerPattern(`${socketPrefix}[^ ]+`));
   return [
     revokeTargetCommand("terminal", layout.displayNumber),
@@ -675,7 +671,7 @@ function stopTerminalCommand(layout: DesktopLayout) {
     `pkill -f ${pattern} || true`,
     `for i in $(seq 1 10); do pgrep -f ${pattern} >/dev/null || break; sleep 0.1; done`,
     `pkill -KILL -f ${pattern} || true`,
-    `rm -rf ${socketPrefix}* /tmp/rakazo/terminal-state-${layout.displayNumber}`,
+    `rm -rf ${socketPrefix}* /tmp/autobots/terminal-state-${layout.displayNumber}`,
   ].join("\n");
 }
 
@@ -692,19 +688,19 @@ function gatewayCommand(port: string, host = "127.0.0.1") {
     proxyEnvironmentCommand(),
     `mkdir -p ${TARGETS}`,
     // This lock only covers gateway startup; desktop startup remains independent.
-    `exec 10>/tmp/rakazo/gateway-${port}.lock; flock -w 120 10`,
+    `exec 10>/tmp/autobots/gateway-${port}.lock; flock -w 120 10`,
     `if ! pgrep -f ${gatewayPattern} >/dev/null || ! (echo >/dev/tcp/${probeHost}/${port}) >/dev/null 2>&1; then`,
     // Older images boot a single-screen gateway on this port. Retire it under the startup lock.
     `  pkill -f ${portPattern} || true`,
     `  for i in $(seq 1 20); do if ! (echo >/dev/tcp/${probeHost}/${port}) >/dev/null 2>&1; then break; fi; sleep 0.1; done`,
     `  if (echo >/dev/tcp/${probeHost}/${port}) >/dev/null 2>&1; then echo 'screen gateway port is busy' >&2; exit 1; fi`,
-    `  nohup "$proxy" --heartbeat=30 --web="$web" --token-plugin=TokenFile --token-source=${TARGETS} ${host}:${port} 8>&- 9>&- 10>&- </dev/null >/tmp/rakazo/gateway-${port}.log 2>&1 &`,
+    `  nohup "$proxy" --heartbeat=30 --web="$web" --token-plugin=TokenFile --token-source=${TARGETS} ${host}:${port} 8>&- 9>&- 10>&- </dev/null >/tmp/autobots/gateway-${port}.log 2>&1 &`,
     "fi",
     `for i in $(seq 1 50); do (echo >/dev/tcp/${probeHost}/${port}) >/dev/null 2>&1 && break; sleep 0.1; done`,
     `flock -u 10; exec 10>&-`,
     `if ! (echo >/dev/tcp/${probeHost}/${port}) >/dev/null 2>&1; then`,
     "  echo 'screen gateway did not start' >&2",
-    `  tail -c 2000 /tmp/rakazo/gateway-${port}.log >&2 || true`,
+    `  tail -c 2000 /tmp/autobots/gateway-${port}.log >&2 || true`,
     `  exit ${SCREEN_NOT_READY_EXIT}`,
     "fi",
   ].join("\n");
@@ -737,7 +733,7 @@ function renderStopScreenTransportsCommand(index: number | undefined, env = DEFA
     stopVncCommand("view", layout),
     stopVncCommand("control", layout),
     stopTerminalCommand(layout),
-    `rm -f /tmp/rakazo/control-token-${layout.displayNumber}`,
+    `rm -f /tmp/autobots/control-token-${layout.displayNumber}`,
   ].join("\n");
 }
 
@@ -753,7 +749,7 @@ function renderStopExtraScreenCommand(
     // Stop every client before touching browser state or recycling the display.
     renderStopScreenTransportsCommand(index, env),
     stopBrowserCommand(screenId, env),
-    `rm -f /tmp/rakazo/browser-profile-${layout.displayNumber} ${browserLauncherPath(layout.displayNumber)}`,
+    `rm -f /tmp/autobots/browser-profile-${layout.displayNumber} ${browserLauncherPath(layout.displayNumber)}`,
     ...renderStopScreenSessionCommand(index, env),
     ...(index === 0 && env.preservePrimaryDisplay
       ? []
@@ -791,7 +787,7 @@ function renderEnsureScreenCommand(
 ) {
   const layout = commandLayout(index, env);
   const fluxHome = `/tmp/fluxbox-home-${layout.displayNumber}`;
-  const log = `/tmp/rakazo/screen-${layout.displayNumber}`;
+  const log = `/tmp/autobots/screen-${layout.displayNumber}`;
   const profile = browserProfilePathForScreen(screenId, env);
   const pidFile = browserPidPathForScreen(screenId);
   const setupDisplay =
@@ -805,15 +801,15 @@ function renderEnsureScreenCommand(
           // so leave the display and window manager running.
           `mkdir -p ${fluxHome}/.fluxbox`,
           // Keep apps a derived image adds to its menu; its browser entries open this screen's browser.
-          `{ [ -r /etc/rakazo/fluxbox/menu ] && sed "s#{rakazo-browser\\([ }]\\)#{${browserLauncherPath(layout.displayNumber)}\\1#g" /etc/rakazo/fluxbox/menu || printf '[begin] (Desktop)\\n[exec] (Browser) {%s}\\n[exec] (Terminal) {%s}\\n[end]\\n' ${browserLauncherPath(layout.displayNumber)} ${shellQuote(TERMINAL_MENU_COMMAND)}; } >${fluxHome}/.fluxbox/menu`,
+          `{ [ -r /etc/autobots/fluxbox/menu ] && sed "s#{autobots-browser\\([ }]\\)#{${browserLauncherPath(layout.displayNumber)}\\1#g" /etc/autobots/fluxbox/menu || printf '[begin] (Desktop)\\n[exec] (Browser) {%s}\\n[exec] (Terminal) {%s}\\n[end]\\n' ${browserLauncherPath(layout.displayNumber)} ${shellQuote(TERMINAL_MENU_COMMAND)}; } >${fluxHome}/.fluxbox/menu`,
           `if ! xdpyinfo -display ${layout.display} >/dev/null 2>&1; then`,
-          `  mkdir -p /tmp/rakazo ${fluxHome}/.fluxbox /tmp/.X11-unix`,
+          `  mkdir -p /tmp/autobots ${fluxHome}/.fluxbox /tmp/.X11-unix`,
           `  rm -f /tmp/.X${layout.displayNumber}-lock /tmp/.X11-unix/X${layout.displayNumber}`,
           `  nohup Xvfb ${layout.display} -screen 0 1280x800x24 -ac +extension RANDR +render -noreset -nolisten tcp 8>&- 9>&- </dev/null >${log}-xvfb.log 2>&1 &`,
           `  for i in $(seq 1 100); do xdpyinfo -display ${layout.display} >/dev/null 2>&1 && break; sleep 0.1; done`,
           `  if ! xdpyinfo -display ${layout.display} >/dev/null 2>&1; then echo 'computer display did not start' >&2; tail -c 2000 ${log}-xvfb.log >&2 || true; exit ${SCREEN_NOT_READY_EXIT}; fi`,
-          `  if [ -f /etc/rakazo/fluxbox/init ]; then cp /etc/rakazo/fluxbox/init ${fluxHome}/.fluxbox/init; else printf "session.screen0.toolbar.visible: false\\n" >${fluxHome}/.fluxbox/init; fi`,
-          `  cp /etc/rakazo/fluxbox/apps ${fluxHome}/.fluxbox/apps 2>/dev/null || true`,
+          `  if [ -f /etc/autobots/fluxbox/init ]; then cp /etc/autobots/fluxbox/init ${fluxHome}/.fluxbox/init; else printf "session.screen0.toolbar.visible: false\\n" >${fluxHome}/.fluxbox/init; fi`,
+          `  cp /etc/autobots/fluxbox/apps ${fluxHome}/.fluxbox/apps 2>/dev/null || true`,
           `  printf '\\nsession.menuFile: %s\\n' ${fluxHome}/.fluxbox/menu >>${fluxHome}/.fluxbox/init`,
           // A stock image's style sets its wallpaper through fbsetbg, which opens an error dialog
           // on the screen when no wallpaper tool is installed. Paint the computer image's color.
@@ -824,9 +820,9 @@ function renderEnsureScreenCommand(
           "fi",
         ];
   const targetFile = `${TARGETS}/view-${layout.displayNumber}`;
-  const socket = `/tmp/rakazo/sockets/view-${layout.displayNumber}-\${desktop_view_token}`;
+  const socket = `/tmp/autobots/sockets/view-${layout.displayNumber}-\${desktop_view_token}`;
   const setupView = [
-    `mkdir -p ${TARGETS} /tmp/rakazo/sockets`,
+    `mkdir -p ${TARGETS} /tmp/autobots/sockets`,
     // The viewer takes no keys: -repeat leaves X key autorepeat to the control process, which
     // turns it off while a person types. Without it the viewer turns autorepeat back on, and a
     // key-up delayed on the network repeats the key. Replace a viewer started without it.
@@ -840,8 +836,8 @@ function renderEnsureScreenCommand(
     // TokenFile, which reloads the directory on each handshake.
     `desired=$(printf '%s: unix_socket:%s\\n' "$desktop_view_token" ${socket})`,
     `if [ ! -f ${targetFile} ] || [ "$(cat ${targetFile})" != "$desired" ]; then`,
-    `  printf '%s\\n' "$desired" >/tmp/rakazo/view-target-next-${layout.displayNumber}`,
-    `  mv /tmp/rakazo/view-target-next-${layout.displayNumber} ${targetFile}`,
+    `  printf '%s\\n' "$desired" >/tmp/autobots/view-target-next-${layout.displayNumber}`,
+    `  mv /tmp/autobots/view-target-next-${layout.displayNumber} ${targetFile}`,
     "fi",
     gatewayCommand(layout.viewPort, layout.bindHost),
   ];
@@ -851,14 +847,14 @@ function renderEnsureScreenCommand(
     `desktop_view_token=${shellQuote(viewToken)}`,
     '[[ "$desktop_view_token" =~ ^[a-zA-Z0-9_-]{1,64}$ ]] || exit 75',
     proxyEnvironmentCommand(),
-    `mkdir -p /tmp/rakazo`,
+    `mkdir -p /tmp/autobots`,
     `printf %s ${shellQuote(browserLauncherCommand(index, screenId, env))} >${browserLauncherPath(layout.displayNumber)}`,
     `chmod 700 ${browserLauncherPath(layout.displayNumber)}`,
     ...setupDisplay,
     `xdpyinfo -display ${layout.display} >/dev/null 2>&1 || { echo 'computer display is not running' >&2; exit 1; }`,
-    `mkdir -p /tmp/rakazo ${shellQuote(path.posix.dirname(profile))}`,
+    `mkdir -p /tmp/autobots ${shellQuote(path.posix.dirname(profile))}`,
     ...browserRunningFunction(profile, pidFile),
-    `printf %s ${shellQuote(profile)} >/tmp/rakazo/browser-profile-${layout.displayNumber}`,
+    `printf %s ${shellQuote(profile)} >/tmp/autobots/browser-profile-${layout.displayNumber}`,
     ...renderStartScreenSessionCommand(index, env),
     "launch_browser() {",
     `  ${prepareBrowserProfileCommand(screenId, env)}`,
@@ -879,7 +875,7 @@ export function interactiveScreenCommand(
   controlToken?: string,
   layout: DesktopLayout = screenPorts(0),
 ) {
-  const tokenFile = `/tmp/rakazo/control-token-${layout.displayNumber}`;
+  const tokenFile = `/tmp/autobots/control-token-${layout.displayNumber}`;
   const targetFile = `${TARGETS}/control-${layout.displayNumber}`;
   const stopProcesses = [
     "set -eu",
@@ -894,20 +890,20 @@ export function interactiveScreenCommand(
     return [
       `if [ -f ${tokenFile} ] && [ "$(cat ${tokenFile})" = ${shellQuote(controlToken)} ]; then`,
       stopProcesses,
-      "printf 'RAKAZO_CONTROL_RELEASED\\n'",
+      "printf 'AUTOBOTS_CONTROL_RELEASED\\n'",
       "fi",
     ].join("\n");
   }
   if (!controlToken) throw new Error("interactive screen requires a control token");
-  const socket = `/tmp/rakazo/sockets/control-${layout.displayNumber}-${browserKeyForScreen(controlToken)}`;
+  const socket = `/tmp/autobots/sockets/control-${layout.displayNumber}-${browserKeyForScreen(controlToken)}`;
   const process = quoteLayout(`^([^ ]*/)?x11vnc .* -unixsock ${socket}( |$)`);
   return [
     "set -eu",
     `if ! { [ -f ${tokenFile} ] && [ "$(cat ${tokenFile})" = ${shellQuote(controlToken)} ] && [ -S ${socket} ] && pgrep -f ${process} >/dev/null; }; then`,
     stopProcesses,
-    `mkdir -p ${TARGETS} /tmp/rakazo/sockets`,
+    `mkdir -p ${TARGETS} /tmp/autobots/sockets`,
     // A person is typing here: shorter polling and batching show input sooner.
-    `nohup x11vnc -display ${layout.display} -forever -shared -nopw -rfbport 0 -unixsock ${socket} -xkb -ncache 0 -wait 5 -defer 5 8>&- 9>&- </dev/null >/tmp/rakazo/x11vnc-control-${layout.displayNumber}.log 2>&1 &`,
+    `nohup x11vnc -display ${layout.display} -forever -shared -nopw -rfbport 0 -unixsock ${socket} -xkb -ncache 0 -wait 5 -defer 5 8>&- 9>&- </dev/null >/tmp/autobots/x11vnc-control-${layout.displayNumber}.log 2>&1 &`,
     `for i in $(seq 1 50); do [ -S ${socket} ] && pgrep -f ${process} >/dev/null && break; sleep 0.1; done`,
     `[ -S ${socket} ] && pgrep -f ${process} >/dev/null || exit 1`,
     `printf %s ${shellQuote(controlToken)} >${tokenFile}`,
@@ -915,8 +911,8 @@ export function interactiveScreenCommand(
     // Repair missing/empty routes even when the input-capable process is already alive.
     `desired=$(printf '%s: unix_socket:%s\\n' ${shellQuote(controlToken)} ${socket})`,
     `if [ ! -f ${targetFile} ] || [ "$(cat ${targetFile})" != "$desired" ]; then`,
-    `  printf '%s\\n' "$desired" >/tmp/rakazo/control-target-next-${layout.displayNumber}`,
-    `  mv /tmp/rakazo/control-target-next-${layout.displayNumber} ${targetFile}`,
+    `  printf '%s\\n' "$desired" >/tmp/autobots/control-target-next-${layout.displayNumber}`,
+    `  mv /tmp/autobots/control-target-next-${layout.displayNumber} ${targetFile}`,
     "fi",
     gatewayCommand(layout.controlPort, layout.bindHost),
   ].join("\n");
@@ -951,10 +947,10 @@ export function startTerminalCommand(
 ) {
   if (!/^[A-Za-z0-9_-]{1,64}$/.test(terminalToken)) throw new Error("invalid terminal token");
   const display = layout.displayNumber;
-  const tokenFile = `/tmp/rakazo/control-token-${display}`;
-  const socket = `/tmp/rakazo/sockets/terminal-${display}-${browserKeyForScreen(controlToken)}`;
+  const tokenFile = `/tmp/autobots/control-token-${display}`;
+  const socket = `/tmp/autobots/sockets/terminal-${display}-${browserKeyForScreen(controlToken)}`;
   const target = `${TARGETS}/terminal-${display}`;
-  const next = `/tmp/rakazo/terminal-target-next-${display}`;
+  const next = `/tmp/autobots/terminal-target-next-${display}`;
   const entry = `printf '%s: unix_socket:%s\\n' ${shellQuote(terminalToken)} ${socket}`;
   return [
     // Callers differ (the Docker supervisor runs plain `bash -c`); an unpublished token must
@@ -965,11 +961,11 @@ export function startTerminalCommand(
     `  { cat ${target} 2>/dev/null || true; ${entry}; } >${next}`,
     "else",
     stopTerminalCommand(layout),
-    `  mkdir -p ${TARGETS} /tmp/rakazo/sockets`,
+    `  mkdir -p ${TARGETS} /tmp/autobots/sockets`,
     // Displays share the program file; replace it whole so a starting server never reads half.
     `  printf %s ${shellQuote(TERMINAL_SERVER_PROGRAM)} >${TERMINAL_SERVER}.$$`,
     `  mv ${TERMINAL_SERVER}.$$ ${TERMINAL_SERVER}`,
-    `  HOME=${shellQuote(env.homeDir)} nohup python3 ${TERMINAL_SERVER} ${socket} ${shellQuote(cwd)} /tmp/rakazo/terminal-state-${display} 8>&- 9>&- </dev/null >/tmp/rakazo/terminal-${display}.log 2>&1 &`,
+    `  HOME=${shellQuote(env.homeDir)} nohup python3 ${TERMINAL_SERVER} ${socket} ${shellQuote(cwd)} /tmp/autobots/terminal-state-${display} 8>&- 9>&- </dev/null >/tmp/autobots/terminal-${display}.log 2>&1 &`,
     `  for i in $(seq 1 50); do [ -S ${socket} ] && break; sleep 0.1; done`,
     `  [ -S ${socket} ] || exit 1`,
     `  ${entry} >${next}`,
@@ -978,8 +974,8 @@ export function startTerminalCommand(
   ].join("\n");
 }
 
-const REGISTRY = "/tmp/rakazo/desktop-assignments";
-const TOKEN_PLACEHOLDER = "RAKAZO_INTERNAL_VIEW_TOKEN";
+const REGISTRY = "/tmp/autobots/desktop-assignments";
+const TOKEN_PLACEHOLDER = "AUTOBOTS_INTERNAL_VIEW_TOKEN";
 
 function registryLockCommand(screenId: string) {
   return [
@@ -1048,7 +1044,7 @@ for slot in pathlib.Path(sys.argv[1]).glob("*.slot"):
         with slot.open() as source: used.add(int(source.readline()))
     except ValueError: pass
 # A damaged assignment must not make a live display available to another bot.
-for marker in pathlib.Path("/tmp/rakazo").glob("browser-profile-*"):
+for marker in pathlib.Path("/tmp/autobots").glob("browser-profile-*"):
     display = marker.name.rsplit("-", 1)[-1]
     if display.isascii() and display.isdigit(): used.add(int(display) - ${env.displayStart})
 index = 0
@@ -1065,7 +1061,7 @@ print(index)
     'mv "$slot.next" "$slot"',
     "flock -u 9; exec 9>&-",
     `bash -eu -c ${shellQuote(renderEnsureScreenCommand(undefined, screenId, TOKEN_PLACEHOLDER, env).replace(shellQuote(TOKEN_PLACEHOLDER), '"$2"'))} desktop "$index" "$view_token"`,
-    'printf "RAKAZO_DESKTOP=%s:%s\\n" "$index" "$view_token"',
+    'printf "AUTOBOTS_DESKTOP=%s:%s\\n" "$index" "$view_token"',
   ].join("\n");
 }
 
@@ -1100,7 +1096,7 @@ export function releaseDesktopCommand(
     // lock or removal failure is not read as a browser that is still running.
     // set -e leaves that failure non-zero, and the slot is removed only while
     // the shared registry lock is held.
-    'printf "RAKAZO_DESKTOP_RELEASED=%s\\n" "$index"',
+    'printf "AUTOBOTS_DESKTOP_RELEASED=%s\\n" "$index"',
     'exec 9>"$dir/.lock"',
     "flock -w 120 9",
     'rm -f -- "$slot"',

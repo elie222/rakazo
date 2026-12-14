@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { promisify } from "node:util";
-import { asSystem, bootstrapUserSpace, createDb, createRepos } from "@rakazo/db";
+import { asSystem, bootstrapUserSpace, createDb, createRepos } from "@autobots/db";
 import { expect, it } from "vitest";
 import { opaque } from "../telemetry/diagnostics.js";
 
@@ -41,7 +41,7 @@ it.skipIf(!testDatabase)(
 
       const { stdout } = await run(
         "pnpm",
-        ["--filter", "@rakazo/api", "exec", "tsx", "src/cli/diagnostics.ts"],
+        ["--filter", "@autobots/api", "exec", "tsx", "src/cli/diagnostics.ts"],
         {
           env: {
             ...process.env,
@@ -113,7 +113,7 @@ it.skipIf(!testDatabase)(
 
       const { stdout } = await run(
         "pnpm",
-        ["--filter", "@rakazo/api", "exec", "tsx", "src/cli/diagnostics.ts"],
+        ["--filter", "@autobots/api", "exec", "tsx", "src/cli/diagnostics.ts"],
         { env: { ...process.env, DATABASE_MIGRATION_URL: undefined } },
       );
       expect(stdout).toMatch(/- Due and unclaimed: [1-9]/);

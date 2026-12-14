@@ -4,7 +4,7 @@ import {
   phoneState,
   setPhoneGrant,
   submitDeviceResult,
-} from "@rakazo/adapters";
+} from "@autobots/adapters";
 import type { RouterContext } from "./context.js";
 
 /** A paired phone proves itself with its credential, under the sign-in that paired it. */

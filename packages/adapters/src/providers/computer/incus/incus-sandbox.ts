@@ -10,10 +10,10 @@ import type {
   PageBrowserResult,
   UnreferencedMachine,
   UnreferencedMachineRecords,
-} from "@rakazo/adapter-kit";
-import { SandboxUnavailableError } from "@rakazo/adapter-kit";
-import { COMPUTER_CACHE_ENV } from "@rakazo/core/node/desktop-runtime";
-import { getLogger } from "@rakazo/logging";
+} from "@autobots/adapter-kit";
+import { SandboxUnavailableError } from "@autobots/adapter-kit";
+import { COMPUTER_CACHE_ENV } from "@autobots/core/node/desktop-runtime";
+import { getLogger } from "@autobots/logging";
 import { Agent, request as httpRequest } from "undici";
 import WebSocket from "ws";
 import type { RawExecEvent } from "../../../computers/sandbox/exec-computer.js";
@@ -31,7 +31,7 @@ import { computerGoneError } from "../../../computers/sandbox/sandbox-errors.js"
 
 const DEFAULT_PROJECT = "default";
 // Pin a release tag or digest with INCUS_SANDBOX_COMPUTER_IMAGE in production.
-const DEFAULT_COMPUTER_IMAGE = "ghcr.io/elie222/rakazo/computer:edge";
+const DEFAULT_COMPUTER_IMAGE = "ghcr.io/sahilsaini432/autobots/computer:edge";
 // The Docker computer's default ceilings, in Incus units.
 const DEFAULT_CPU_LIMIT = "2";
 const DEFAULT_MEMORY_LIMIT = "2GiB";
@@ -52,10 +52,10 @@ const IMAGE_USER = 1000;
 // The computer image's own command (its Dockerfile CMD). The instance starts it without privilege
 // escalation, as Docker and Kubernetes computers start, which a restricted project cannot set on
 // the container itself.
-const IMAGE_COMMAND = "/usr/bin/env -u LD_PRELOAD /usr/local/bin/rakazo-computer";
+const IMAGE_COMMAND = "/usr/bin/env -u LD_PRELOAD /usr/local/bin/autobots-computer";
 // Names the bot that owns an instance. An instance carrying another bot's value is never
 // reused or replaced.
-const BOT_ID_KEY = "user.rakazo-bot-id";
+const BOT_ID_KEY = "user.autobots-bot-id";
 
 export interface IncusSandboxOptions {
   /** HTTPS address of the Incus API, such as `https://incus.example.test:8443`. */
@@ -194,7 +194,7 @@ export class IncusSandboxProvider extends ImageComputerSandbox {
     await this.removeOrphans(request.botId, request.providerRef, signal);
     // A new name for every start, as the Daytona provider does: a later start never adopts an
     // instance that an abandoned one created, so that one can be deleted without a race.
-    const name = `rakazo-${randomUUID()}`;
+    const name = `autobots-${randomUUID()}`;
     const machine = { provider: "incus", machineId: name, homeKey: request.botId };
     // The name is chosen here, so it is recorded before Incus is asked: a create whose answer is
     // lost, or that this process does not outlive, is still deleted.
@@ -236,7 +236,7 @@ export class IncusSandboxProvider extends ImageComputerSandbox {
   }
 
   /**
-   * The page tools on the computer's Chrome, through the image's `rakazo-page-browser` helper.
+   * The page tools on the computer's Chrome, through the image's `autobots-page-browser` helper.
    * The Incus exec websocket carries the request on stdin, so `browser_act` fills a saved login
    * without the value reaching argv. This also tells the run the page tools exist: the tool
    * selection offers them only when a provider implements `pageBrowser`.

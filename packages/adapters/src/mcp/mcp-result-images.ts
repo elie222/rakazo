@@ -1,5 +1,5 @@
-import type { AgentToolResultContent } from "@rakazo/adapter-kit";
-import { AttachmentValidationError, decodeAttachmentBase64 } from "@rakazo/core";
+import type { AgentToolResultContent } from "@autobots/adapter-kit";
+import { AttachmentValidationError, decodeAttachmentBase64 } from "@autobots/core";
 import { imageHeaderDimensions } from "../media/image-dimensions.js";
 import { detectImageMimeType } from "../media/image-mime-type.js";
 import { MCP_IMAGE_ATTACHED, MCP_IMAGE_NOT_ATTACHED } from "./mcp-result-images.prompt.js";

@@ -3,9 +3,9 @@ import { createServer } from "node:http";
 import type { Socket } from "node:net";
 import { BlockList, connect } from "node:net";
 import { networkInterfaces } from "node:os";
-import { isCloudMetadataHost, isInternalHostname, isNonPublicAddress } from "@rakazo/contracts";
+import { isCloudMetadataHost, isInternalHostname, isNonPublicAddress } from "@autobots/contracts";
 
-import { deadlineSignal } from "@rakazo/core";
+import { deadlineSignal } from "@autobots/core";
 
 const SETUP_TIMEOUT_MS = 10_000;
 const IDLE_TIMEOUT_MS = 15_000;

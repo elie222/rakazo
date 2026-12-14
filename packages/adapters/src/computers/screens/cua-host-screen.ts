@@ -1,10 +1,5 @@
 import { setTimeout as sleep } from "node:timers/promises";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import {
-  getDefaultEnvironment,
-  StdioClientTransport,
-} from "@modelcontextprotocol/sdk/client/stdio.js";
-import { pollUntil } from "@rakazo/core/retry";
+import { pollUntil } from "@autobots/core/retry";
 import type { HostScreen, HostScreenAction, HostScreenObservation } from "./host-screen.js";
 import {
   actThenObserve,
@@ -61,41 +56,6 @@ interface Target {
 }
 
 const LAUNCH_WAIT_MS = 4_000;
-
-/** Starts the driver as this app's child, so the OS credits its permissions to this app. */
-export function cuaDriverConnector(options: {
-  command: string;
-  /** The driver's own state and config, kept apart from any standalone install. */
-  home: string;
-}): () => Promise<CuaToolClient> {
-  return async () => {
-    const transport = new StdioClientTransport({
-      command: options.command,
-      args: ["mcp", "--direct"],
-      env: {
-        ...getDefaultEnvironment(),
-        CUA_DRIVER_RS_HOME: options.home,
-        CUA_DRIVER_RS_TELEMETRY_ENABLED: "0",
-        CUA_TELEMETRY_ENABLED: "0",
-        CUA_DRIVER_RS_UPDATE_CHECK: "0",
-        CUA_DRIVER_DISABLE_RUN_SCRIPT: "1",
-        CUA_DRIVER_DISABLE_UNRESTRICTED: "1",
-      },
-      stderr: "ignore",
-    });
-    const client = new Client({ name: "rakazo", version: "1" });
-    await client.connect(transport);
-    return {
-      async call(name, args, signal) {
-        return (await client.callTool({ name, arguments: args }, undefined, {
-          signal,
-          timeout: 60_000,
-        })) as CuaToolResult;
-      },
-      close: () => client.close(),
-    };
-  };
-}
 
 export function createCuaHostScreen(options: CuaHostScreenOptions): HostScreen {
   let client: Promise<CuaToolClient> | undefined;
@@ -208,7 +168,7 @@ export function createCuaHostScreen(options: CuaHostScreenOptions): HostScreen {
   async function target(query: string, signal: AbortSignal): Promise<Target> {
     const app = matchApp(await listApps(signal), query);
     if (app.running && app.pid === options.selfPid)
-      throw new HostScreenError("Rakazo can't use its own window.");
+      throw new HostScreenError("Autobots can't use its own window.");
     const pid = app.running ? app.pid : await launch(app, signal);
     if (!pid) throw new HostScreenError(`${app.name} did not open.`);
     // An app started in the background may open no window; launching it again asks it to

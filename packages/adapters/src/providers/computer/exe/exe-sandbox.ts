@@ -7,11 +7,11 @@ import type {
   TerminalRequest,
   UnreferencedMachine,
   UnreferencedMachineRecords,
-} from "@rakazo/adapter-kit";
-import { SandboxUnavailableError } from "@rakazo/adapter-kit";
-import { deadlineSignal, pollUntil } from "@rakazo/core";
-import { COMPUTER_CACHE_ENV, shellQuote } from "@rakazo/core/node/desktop-runtime";
-import { getLogger } from "@rakazo/logging";
+} from "@autobots/adapter-kit";
+import { SandboxUnavailableError } from "@autobots/adapter-kit";
+import { deadlineSignal, pollUntil } from "@autobots/core";
+import { COMPUTER_CACHE_ENV, shellQuote } from "@autobots/core/node/desktop-runtime";
+import { getLogger } from "@autobots/logging";
 import type { RawExecEvent } from "../../../computers/sandbox/exec-computer.js";
 import { RawExecChannel } from "../../../computers/sandbox/exec-computer.js";
 import { ImageComputerSandbox } from "../../../computers/sandbox/image-computer-sandbox.js";
@@ -24,7 +24,7 @@ import { BOOT_SCRIPT, EXEC_WRAPPER } from "./exe-boot.js";
 import type { ExeClient, ExeVm } from "./exe-client.js";
 
 // Pin a release tag or digest with EXE_SANDBOX_COMPUTER_IMAGE in production.
-const DEFAULT_COMPUTER_IMAGE = "ghcr.io/elie222/rakazo/computer:edge";
+const DEFAULT_COMPUTER_IMAGE = "ghcr.io/sahilsaini432/autobots/computer:edge";
 const DEFAULT_READY_TIMEOUT_MS = 180_000;
 /** A new VM pulls the computer image first. */
 const CREATE_TIMEOUT_MS = 10 * 60_000;
@@ -32,8 +32,8 @@ const REQUEST_TIMEOUT_MS = 60_000;
 const BOOT_TIMEOUT_MS = 120_000;
 // Keep a stable proxy token across screen reads. It must outlive the hour-long screen capability.
 const SCREEN_TOKEN_WINDOW_SECONDS = 3600;
-const COMMENT_PREFIX = "rakazo computer for bot ";
-const NAME_PREFIX = "rakazo-";
+const COMMENT_PREFIX = "autobots computer for bot ";
+const NAME_PREFIX = "autobots-";
 
 export interface ExeSandboxOptions {
   /**
@@ -255,7 +255,7 @@ export class ExeSandboxProvider extends ImageComputerSandbox {
     const output: Buffer[] = [];
     const code = await this.client.run(
       name,
-      `RAKAZO_EXTRA_ENV=${shellQuote(environment)} bash -c ${shellQuote(BOOT_SCRIPT)}`,
+      `AUTOBOTS_EXTRA_ENV=${shellQuote(environment)} bash -c ${shellQuote(BOOT_SCRIPT)}`,
       {
         signal: deadlineSignal(BOOT_TIMEOUT_MS, signal),
         stdout: (data) => {

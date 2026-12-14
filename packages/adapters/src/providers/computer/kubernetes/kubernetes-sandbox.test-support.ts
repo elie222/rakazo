@@ -5,7 +5,7 @@ import type { KubernetesSandboxSdk } from "./kubernetes-sandbox.js";
 import { KubernetesSandboxProvider } from "./kubernetes-sandbox.js";
 
 export const readyPod: V1Pod = {
-  metadata: { name: "pod", labels: { "rakazo-bot-id": "bot-a" } },
+  metadata: { name: "pod", labels: { "autobots-bot-id": "bot-a" } },
   status: {
     phase: "Running",
     podIP: "10.0.0.8",

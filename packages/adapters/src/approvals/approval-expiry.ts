@@ -1,8 +1,8 @@
-import type { JobPublisher, JobTransaction } from "@rakazo/adapter-kit";
-import { approvalExpireJob } from "@rakazo/adapter-kit";
-import { approvalCardExpires, unattendedApprovalExpireAfterMs } from "@rakazo/core";
-import type { PrismaClient, ThreadEvents } from "@rakazo/db";
-import { storedMessageBlocks } from "@rakazo/db";
+import type { JobPublisher, JobTransaction } from "@autobots/adapter-kit";
+import { approvalExpireJob } from "@autobots/adapter-kit";
+import { approvalCardExpires, unattendedApprovalExpireAfterMs } from "@autobots/core";
+import type { PrismaClient, ThreadEvents } from "@autobots/db";
+import { storedMessageBlocks } from "@autobots/db";
 import { wakeRun } from "../runs/wakeups/wake-run.js";
 
 /**

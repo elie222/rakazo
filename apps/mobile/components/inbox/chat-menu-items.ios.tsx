@@ -1,7 +1,7 @@
+import { SNOOZE_PRESETS, snoozePresetTime } from "@autobots/core";
 import { Button, Divider, Menu, Toggle } from "@expo/ui/swift-ui";
 import { labelStyle, tint } from "@expo/ui/swift-ui/modifiers";
 import { useLingui } from "@lingui/react/macro";
-import { SNOOZE_PRESETS, snoozePresetTime } from "@rakazo/core";
 import { PlatformColor } from "react-native";
 import type { InboxRowAction } from "../../lib/inbox/inbox-swipe";
 import { INBOX_ROW_ACTIONS, inboxRowActions, SNOOZE_LABELS } from "../../lib/inbox/inbox-swipe";

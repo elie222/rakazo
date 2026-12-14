@@ -1,9 +1,9 @@
+import { PageIcon } from "@autobots/chat-ui/native";
+import type { MessageBlock, PageDetail } from "@autobots/contracts";
+import { pageCardSuperseded } from "@autobots/core";
+import { pageSharingLabel } from "@autobots/i18n/page-review";
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import { PageIcon } from "@rakazo/chat-ui/native";
-import type { MessageBlock, PageDetail } from "@rakazo/contracts";
-import { pageCardSuperseded } from "@rakazo/core";
-import { pageSharingLabel } from "@rakazo/i18n/page-review";
 import { useRouter } from "expo-router";
 import { createContext, useContext, useEffect, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";

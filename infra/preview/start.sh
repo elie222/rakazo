@@ -47,7 +47,7 @@ init_database() {
   chown postgres "$pwfile"
   # The image sets no locale, so name one: initdb would otherwise pick SQL_ASCII, which rejects
   # characters outside ASCII that migrations and user text rely on.
-  as_postgres "$PG_BIN/initdb" -D "$PGDATA" -U rakazo --auth=scram-sha-256 --pwfile="$pwfile" \
+  as_postgres "$PG_BIN/initdb" -D "$PGDATA" -U autobots --auth=scram-sha-256 --pwfile="$pwfile" \
     --encoding=UTF8 --locale=C.UTF-8 > /dev/null
   rm -f "$pwfile"
 }
@@ -55,10 +55,10 @@ init_database() {
 start_database() {
   as_postgres "$PG_BIN/pg_ctl" -D "$PGDATA" -l "$PGDATA/server.log" -w -s \
     -o "-c listen_addresses=127.0.0.1 -c port=5432 -c unix_socket_directories=''" start
-  if ! PGPASSWORD=$PG_OWNER_PASSWORD "$PG_BIN/psql" -qtA -h 127.0.0.1 -U rakazo -d postgres \
-    -c "SELECT 1 FROM pg_database WHERE datname = 'rakazo'" | grep -q 1; then
+  if ! PGPASSWORD=$PG_OWNER_PASSWORD "$PG_BIN/psql" -qtA -h 127.0.0.1 -U autobots -d postgres \
+    -c "SELECT 1 FROM pg_database WHERE datname = 'autobots'" | grep -q 1; then
     rm -f "$INITIALIZED_IMAGE"
-    PGPASSWORD=$PG_OWNER_PASSWORD "$PG_BIN/createdb" -h 127.0.0.1 -U rakazo rakazo
+    PGPASSWORD=$PG_OWNER_PASSWORD "$PG_BIN/createdb" -h 127.0.0.1 -U autobots autobots
   fi
 }
 
@@ -67,28 +67,28 @@ stop_database() {
 }
 
 export NODE_ENV=production
-export DATABASE_URL="postgres://rakazo_app:${PG_APP_PASSWORD}@127.0.0.1:5432/rakazo"
+export DATABASE_URL="postgres://autobots_app:${PG_APP_PASSWORD}@127.0.0.1:5432/autobots"
 export DATA_DIR="$DATA/app"
-export WEB_ORIGIN="$SCHEME://$HOST" BETTER_AUTH_URL="$SCHEME://$HOST" RAKAZO_HOST="$HOST"
+export WEB_ORIGIN="$SCHEME://$HOST" BETTER_AUTH_URL="$SCHEME://$HOST" AUTOBOTS_HOST="$HOST"
 export API_HOST=127.0.0.1 API_PORT=3100 API_URL=http://127.0.0.1:3100
 export API_PROXY_TARGET=http://127.0.0.1:3100 WEB_PORT="$PORT"
 export TRUSTED_PROXIES=127.0.0.1 CLIENT_IP_HEADER=fly-client-ip
 export WAKEUP_DRIVER=graphile AGENT_RUNTIME=scripted SANDBOX_PROVIDER=fake
 export CLOUD_AGENT_PROVIDER=emulator PAYMENT_WALLET_PROVIDER=emulator
-export RAKAZO_LIVE_MODEL_CATALOG=off CONTENT_ENCRYPTION=on
+export AUTOBOTS_LIVE_MODEL_CATALOG=off CONTENT_ENCRYPTION=on
 export DEMO_ACCOUNT_EMAIL=$OWNER_EMAIL DEMO_ACCOUNT_PASSWORD=$OWNER_PASSWORD
 # The demo account is the preview's admin, so reviewers can open /admin.
-export RAKAZO_ADMIN_EMAILS=$OWNER_EMAIL
+export AUTOBOTS_ADMIN_EMAILS=$OWNER_EMAIL
 
 migrate() {
-  DATABASE_MIGRATION_URL="postgres://rakazo:${PG_OWNER_PASSWORD}@127.0.0.1:5432/rakazo" \
+  DATABASE_MIGRATION_URL="postgres://autobots:${PG_OWNER_PASSWORD}@127.0.0.1:5432/autobots" \
     gosu node bash -c 'cd "$1/apps/api" && node --enable-source-maps dist/cli/migrate-database.js' \
     _ "$ROOT"
 }
 
 demo_account_exists() {
   PGPASSWORD=$PG_OWNER_PASSWORD "$PG_BIN/psql" -qtA -v ON_ERROR_STOP=1 \
-    -v owner_email="$OWNER_EMAIL" -h 127.0.0.1 -U rakazo -d rakazo <<'SQL' | grep -qx t
+    -v owner_email="$OWNER_EMAIL" -h 127.0.0.1 -U autobots -d autobots <<'SQL' | grep -qx t
 SELECT EXISTS (SELECT 1 FROM "user" WHERE email = :'owner_email' AND "emailVerified");
 SQL
 }

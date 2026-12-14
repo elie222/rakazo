@@ -1,11 +1,10 @@
-import type { OAuthCredential } from "@earendil-works/pi-ai";
-import type { ModelBilling } from "@rakazo/adapter-kit";
+import type { ModelBilling } from "@autobots/adapter-kit";
 import type {
   ModelApiProtocol,
   ModelContextLimits,
   ModelSettings,
   ThinkingLevel,
-} from "@rakazo/contracts";
+} from "@autobots/contracts";
 import {
   MAX_MODEL_CONTEXT_WINDOW,
   MAX_MODEL_MAX_TOKENS,
@@ -14,7 +13,8 @@ import {
   ModelSettingsSchema,
   parseModelHeaders,
   ThinkingLevelSchema,
-} from "@rakazo/contracts";
+} from "@autobots/contracts";
+import type { OAuthCredential } from "@earendil-works/pi-ai";
 import type { ListedModelDetails } from "./endpoints/listed-model-details.js";
 import { listedDetails } from "./endpoints/listed-model-details.js";
 
@@ -343,11 +343,7 @@ const STORED_MODEL_SECRET_BILLING = {
   openai_compatible: "custom_endpoint",
 } as const satisfies Record<StoredModelSecret["kind"], ModelBilling>;
 
-/** Who pays for a call: credits when metered, else the user's stored connection, else the deployment. */
-export function modelBilling(funding: {
-  credits?: boolean;
-  secret?: Pick<StoredModelSecret, "kind">;
-}): ModelBilling {
-  if (funding.credits) return "credits";
+/** Who pays for a call: the user's stored connection, else the deployment. */
+export function modelBilling(funding: { secret?: Pick<StoredModelSecret, "kind"> }): ModelBilling {
   return funding.secret ? STORED_MODEL_SECRET_BILLING[funding.secret.kind] : "deployment";
 }

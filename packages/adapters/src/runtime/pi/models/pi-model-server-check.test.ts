@@ -1,9 +1,9 @@
 import { createServer } from "node:http";
 import type { AddressInfo, Server, Socket } from "node:net";
 import { createServer as createTcpServer } from "node:net";
-import { isTransientModelError } from "@rakazo/adapter-kit";
-import { normalizeRunError } from "@rakazo/core";
-import { deferred } from "@rakazo/core/test-async";
+import { isTransientModelError } from "@autobots/adapter-kit";
+import { normalizeRunError } from "@autobots/core";
+import { deferred } from "@autobots/core/test-async";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { withModelServerCheck } from "./pi-model-server-check.js";
 
@@ -12,7 +12,7 @@ const closers: Array<() => void> = [];
 afterEach(() => {
   for (const close of closers.splice(0)) close();
   vi.restoreAllMocks();
-  delete process.env.RAKAZO_LOCAL_MODELS_URL;
+  delete process.env.AUTOBOTS_LOCAL_MODELS_URL;
 });
 
 async function listen(server: Server): Promise<string> {
@@ -82,7 +82,7 @@ describe("model server check", () => {
       new AbortController().signal,
     );
     expect(checked).toBe(
-      `${error}\nChecked again from inside Rakazo: the server answered with response code 401.`,
+      `${error}\nChecked again from inside Autobots: the server answered with response code 401.`,
     );
     expect(paths).toEqual(["/v1/models"]);
     expect(normalizeRunError(checked).summary).toBe(
@@ -104,7 +104,7 @@ describe("model server check", () => {
     deadline.abort(new DOMException("The operation timed out.", "TimeoutError"));
     const checked = await checking;
     expect(checked).toBe(
-      `${connectTimeout(host)}\nChecked again from inside Rakazo: no answer within 8 seconds.`,
+      `${connectTimeout(host)}\nChecked again from inside Autobots: no answer within 8 seconds.`,
     );
     expect(timeout).toHaveBeenCalledWith(8_000);
     expectSameMeaning(connectTimeout(host), checked);
@@ -120,7 +120,7 @@ describe("model server check", () => {
       new AbortController().signal,
     );
     expect(checked).toBe(
-      `${connectTimeout(host)}\nChecked again from inside Rakazo: the request failed (ECONNREFUSED).`,
+      `${connectTimeout(host)}\nChecked again from inside Autobots: the request failed (ECONNREFUSED).`,
     );
     expectSameMeaning(connectTimeout(host), checked);
   });
@@ -130,7 +130,7 @@ describe("model server check", () => {
     const { host, paths } = await answeringServer(302, {
       location: `http://${elsewhere.host}/v1/models`,
     });
-    process.env.RAKAZO_LOCAL_MODELS_URL = `http://${host}/v1`;
+    process.env.AUTOBOTS_LOCAL_MODELS_URL = `http://${host}/v1`;
     expect(
       await withModelServerCheck(
         connectTimeout(host),
@@ -138,7 +138,7 @@ describe("model server check", () => {
         new AbortController().signal,
       ),
     ).toBe(
-      `${connectTimeout(host)}\nChecked again from inside Rakazo: the server answered with response code 302.`,
+      `${connectTimeout(host)}\nChecked again from inside Autobots: the server answered with response code 302.`,
     );
     expect(paths).toEqual(["/v1/models"]);
     expect(elsewhere.paths).toEqual([]);
@@ -156,7 +156,7 @@ describe("model server check", () => {
         new AbortController().signal,
       ),
     ).toBe(
-      `${connectTimeout(host)}\nChecked again from inside Rakazo: the server answered with a redirect.`,
+      `${connectTimeout(host)}\nChecked again from inside Autobots: the server answered with a redirect.`,
     );
     expect(paths).toEqual(["/v1/models"]);
     expect(elsewhere.paths).toEqual([]);

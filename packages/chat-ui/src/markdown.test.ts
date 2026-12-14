@@ -1,11 +1,9 @@
-import { createRequire } from "node:module";
-import { expectLinearTime } from "@rakazo/contracts/test-timing";
+import { expectLinearTime } from "@autobots/contracts/test-timing";
 import { describe, expect, it } from "vitest";
 import {
   closeUnterminatedFence,
   inlineMarkdownImageSrc,
   linkFaviconOrigin,
-  linkifyExplicitUrls,
   markdownLinkDisplayParts,
   markdownLinkNeedsPrompt,
   markdownLinkRequiresConfirmation,
@@ -18,41 +16,6 @@ import {
   withBlockMentions,
   withMentions,
 } from "./markdown";
-
-type Token = { type: string; attrGet(name: string): string | null; children: Token[] | null };
-type Parser = Parameters<typeof linkifyExplicitUrls>[0] & {
-  parseInline(source: string, env: object): Token[];
-};
-
-// The markdown-it the native renderer ships; chat-ui has no direct dependency on it.
-const rendererRequire = createRequire(
-  createRequire(import.meta.url).resolve("@ronradtke/react-native-markdown-display/package.json"),
-);
-const markdownIt = rendererRequire("markdown-it") as (options: { typographer: boolean }) => Parser;
-
-function linkHrefs(text: string) {
-  const parser = linkifyExplicitUrls(markdownIt({ typographer: true }));
-  return (parser.parseInline(text, {})[0]?.children ?? [])
-    .filter((token) => token.type === "link_open")
-    .map((token) => token.attrGet("href"));
-}
-
-/** The input is sized so a backtracking pattern takes far longer, so a slow runner never trips the limit. */
-describe("linkifyExplicitUrls", () => {
-  it("links bare http(s) URLs and email addresses", () => {
-    expect(
-      linkHrefs("see http://example.test and https://example.com/a?b=1, or bob@example.com"),
-    ).toEqual(["http://example.test", "https://example.com/a?b=1", "mailto:bob@example.com"]);
-  });
-
-  it("leaves file names, bare domains and unopenable schemes as text", () => {
-    expect(
-      linkHrefs(
-        "setup.py notes.md example.com www.example.com ftp://example.com //example.com javascript:alert(1)",
-      ),
-    ).toEqual([]);
-  });
-});
 
 describe("plainTextLinkParts", () => {
   function visible(text: string) {
@@ -104,17 +67,17 @@ describe("plainTextLinkParts", () => {
   });
 
   it("matches bot autolinks when parentheses are nested or trailing", () => {
-    const samples = [
-      "https://en.wikipedia.org/wiki/Foo_(bar)",
-      "(see https://example.com)",
-      "https://example.com/foo_(bar))",
-      "https://example.com/Foo_(bar_(baz))",
-      "https://example.com/path_(a)_(b).",
+    const samples: [string, string][] = [
+      ["https://en.wikipedia.org/wiki/Foo_(bar)", "https://en.wikipedia.org/wiki/Foo_(bar)"],
+      ["(see https://example.com)", "https://example.com"],
+      ["https://example.com/foo_(bar))", "https://example.com/foo_(bar)"],
+      ["https://example.com/Foo_(bar_(baz))", "https://example.com/Foo_(bar_(baz)"],
+      ["https://example.com/path_(a)_(b).", "https://example.com/path_(a)_(b)"],
     ];
-    for (const text of samples) {
+    for (const [text, href] of samples) {
       expect(
         plainTextLinkParts(text).flatMap((part) => (part.type === "link" ? [part.href] : [])),
-      ).toEqual(linkHrefs(text));
+      ).toEqual([href]);
       expect(visible(text)).toBe(text);
     }
   });
@@ -378,8 +341,8 @@ describe("link icons", () => {
 
 describe("withMentions", () => {
   const planner = { id: "bot-1", name: "Planner" };
-  const link = "[Planner](rakazo-mention:bot-1)";
-  const added = "[Planner](rakazo-mention:bot-1#added)";
+  const link = "[Planner](autobots-mention:bot-1)";
+  const added = "[Planner](autobots-mention:bot-1#added)";
 
   it("links the first appearance of the name across the message", () => {
     expect(
@@ -421,10 +384,10 @@ describe("withMentions", () => {
   });
 
   it.each([
-    "``[Planner](rakazo-mention:bot-1) `literal` ``",
-    "`[Planner](rakazo-mention:bot-1)\nexample`",
-    "````md\n```\n[Planner](rakazo-mention:bot-1)\n```\n````",
-    "~~~~md\n~~~\n[Planner](rakazo-mention:bot-1)\n~~~\n~~~~",
+    "``[Planner](autobots-mention:bot-1) `literal` ``",
+    "`[Planner](autobots-mention:bot-1)\nexample`",
+    "````md\n```\n[Planner](autobots-mention:bot-1)\n```\n````",
+    "~~~~md\n~~~\n[Planner](autobots-mention:bot-1)\n~~~\n~~~~",
   ])("does not strip model mention links inside code: %s", (code) => {
     expect(withMentions([`${code}\n\nPlanner is ready.`], [planner])).toEqual([
       `${code}\n\n${link} is ready.`,
@@ -432,12 +395,12 @@ describe("withMentions", () => {
   });
 
   it("preserves literal mention syntax in an ordinary link's code label", () => {
-    const text = "[`[Planner](rakazo-mention:bot-1)`](https://example.com)";
+    const text = "[`[Planner](autobots-mention:bot-1)`](https://example.com)";
     expect(withMentions([text], [planner])).toEqual([`${added} ${text}`]);
   });
 
   it("strips a model mention wrapper while preserving inline code in its label", () => {
-    expect(withMentions(["[Use `Planner`](rakazo-mention:bot-1) is ready."], [planner])).toEqual([
+    expect(withMentions(["[Use `Planner`](autobots-mention:bot-1) is ready."], [planner])).toEqual([
       `${added} Use \`Planner\` is ready.`,
     ]);
   });
@@ -456,21 +419,22 @@ describe("withMentions", () => {
   });
 
   it("keeps a mention link already in the text as its name", () => {
-    expect(withMentions(["[Planner](rakazo-mention:bot-1) is ready."], [planner])).toEqual([
+    expect(withMentions(["[Planner](autobots-mention:bot-1) is ready."], [planner])).toEqual([
       `${link} is ready.`,
     ]);
-    const code = "`[Planner](rakazo-mention:bot-1)`\n\n```\n[Planner](rakazo-mention:bot-1)\n```";
+    const code =
+      "`[Planner](autobots-mention:bot-1)`\n\n```\n[Planner](autobots-mention:bot-1)\n```";
     expect(withMentions([code], [planner])).toEqual([`${added} ${code}`]);
   });
 
   it("escapes markdown in the name and encodes the id", () => {
     expect(withMentions(["hi"], [{ id: "a/b", name: "[x]_y" }])).toEqual([
-      "[\\[x\\]\\_y](rakazo-mention:a%2Fb#added) hi",
+      "[\\[x\\]\\_y](autobots-mention:a%2Fb#added) hi",
     ]);
-    expect(markdownMentionId("rakazo-mention:a%2Fb")).toBe("a/b");
-    expect(markdownMentionId("rakazo-mention:a%2Fb#added")).toBe("a/b");
-    expect(markdownMentionAdded("rakazo-mention:a%2Fb#added")).toBe(true);
-    expect(markdownMentionAdded("rakazo-mention:a%2Fb")).toBe(false);
+    expect(markdownMentionId("autobots-mention:a%2Fb")).toBe("a/b");
+    expect(markdownMentionId("autobots-mention:a%2Fb#added")).toBe("a/b");
+    expect(markdownMentionAdded("autobots-mention:a%2Fb#added")).toBe(true);
+    expect(markdownMentionAdded("autobots-mention:a%2Fb")).toBe(false);
     expect(markdownMentionId("https://example.test")).toBeUndefined();
   });
 

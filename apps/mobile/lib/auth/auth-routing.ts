@@ -1,4 +1,4 @@
-import type { AuthMode } from "@rakazo/core";
+import type { AuthMode } from "@autobots/core";
 import { router } from "expo-router";
 
 export const explicitSignInRoute = {

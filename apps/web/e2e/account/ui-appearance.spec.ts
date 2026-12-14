@@ -5,7 +5,7 @@ test("sidebar list fades above the transparent footer and keeps the last row rea
   page,
 }, testInfo) => {
   await page.setViewportSize({ width: 1280, height: 720 });
-  await signup(page, `footer-scroll-${Date.now()}@rakazo.test`, "password12", "Demo User");
+  await signup(page, `footer-scroll-${Date.now()}@autobots.test`, "password12", "Demo User");
   await completeOnboarding(page);
   for (let index = 0; index < 20; index++) {
     await rpc(page, "bots/create", {
@@ -22,7 +22,7 @@ test("sidebar list fades above the transparent footer and keeps the last row rea
   const lastRow = list.getByRole("button", { name: /^Demo chat 19/ }).first();
   await expect(lastRow).toHaveCount(1);
   for (const theme of ["light", "dark"]) {
-    await page.evaluate((theme) => localStorage.setItem("rakazo.uiAppearance", theme), theme);
+    await page.evaluate((theme) => localStorage.setItem("autobots.uiAppearance", theme), theme);
     await page.reload();
     await expect(lastRow).toHaveCount(1);
     await expect(footer).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");

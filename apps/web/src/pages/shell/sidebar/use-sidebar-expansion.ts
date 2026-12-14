@@ -2,7 +2,7 @@ import { useCallback, useState } from "react";
 
 function collapsedSidebarSectionsStorageKey(userId: string | null | undefined): string | null {
   if (!userId) return null;
-  return `rakazo:collapsed-sidebar-sections:${userId}`;
+  return `autobots:collapsed-sidebar-sections:${userId}`;
 }
 
 function readCollapsedIdSet(storageKey: string | null): Set<string> {

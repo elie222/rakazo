@@ -1,12 +1,10 @@
-import type { Actor } from "@rakazo/contracts";
-import { AI_DISCLOSURE_VERSION } from "@rakazo/contracts";
-import type * as Database from "@rakazo/db";
-import { remainingSpeechAllowance } from "@rakazo/db";
+import type { Actor } from "@autobots/contracts";
+import { AI_DISCLOSURE_VERSION } from "@autobots/contracts";
+import type * as Database from "@autobots/db";
 import { describe, expect, it, vi } from "vitest";
 
-vi.mock("@rakazo/db", async (original) => ({
+vi.mock("@autobots/db", async (original) => ({
   ...(await original<typeof Database>()),
-  remainingSpeechAllowance: vi.fn(async () => 1000n),
 }));
 vi.mock("../threads/thread-target.js", () => ({
   resolveThreadTarget: async () => ({ kind: "bot", botId: "bot" }),
@@ -523,10 +521,8 @@ it("requires consent for included speech and a separate recognition endpoint wit
   expect(granted.recipients.every((recipient) => recipient.allowed)).toBe(true);
 });
 
-it("omits unavailable included speech and respects an explicitly empty Space voice copy", async () => {
+it("respects an explicitly empty Space voice copy", async () => {
   const { deps, actor } = includedSpeechSetup();
-  vi.mocked(remainingSpeechAllowance).mockResolvedValueOnce(0n);
-  expect((await aiConsentStatus(deps, actor, { uses: ["voice"] })).recipients).toEqual([]);
   vi.mocked(deps.prisma.spaceSettingOverride.findUnique).mockResolvedValue({
     setting: "voice",
   } as never);
@@ -566,7 +562,6 @@ it("discloses only the saved personal voice when it overrides included speech", 
   } as never);
   const status = await aiConsentStatus(deps, actor, { uses: ["voice"] });
   expect(status.recipients.map((recipient) => recipient.name)).toEqual(["OpenAI"]);
-  expect(remainingSpeechAllowance).not.toHaveBeenCalled();
 });
 
 it("allows included speech consent with saved non-default voice preferences", async () => {

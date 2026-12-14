@@ -1,8 +1,8 @@
-import { skillReadFromTool } from "@rakazo/adapters";
-import type { Actor } from "@rakazo/contracts";
-import { buildSkillMd, parseSkillMd } from "@rakazo/core";
-import type { PrismaClient } from "@rakazo/db";
-import { Prisma } from "@rakazo/db";
+import { skillReadFromTool } from "@autobots/adapters";
+import type { Actor } from "@autobots/contracts";
+import { buildSkillMd, parseSkillMd } from "@autobots/core";
+import type { PrismaClient } from "@autobots/db";
+import { Prisma } from "@autobots/db";
 import { describe, expect, it, vi } from "vitest";
 import type { RouterDeps } from "../router.js";
 import { appHandler, handle } from "../router-test-support.js";
@@ -11,7 +11,7 @@ import { createAgentSkillsService, resolveSkillContent } from "./agent-skills.js
 const actor: Actor = {
   spaceId: "space-1",
   userId: "user-1",
-  email: "user@rakazo.test",
+  email: "user@autobots.test",
   isDeploymentOwner: true,
 };
 

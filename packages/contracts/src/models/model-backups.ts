@@ -3,12 +3,11 @@ import { OPENAI_COMPATIBLE_PROVIDER_ID } from "./model-connections.js";
 import { canonicalPiProviderId } from "./model-provider.js";
 import type { ModelRoleChoice } from "./model-roles.js";
 
-export type ConnectedBackupOption = ModelBackupChoice & {
+type ConnectedBackupOption = ModelBackupChoice & {
   label: string;
   providerName: string;
   /** The connection serving it; absent for a deployment-managed model. */
   credentialId?: string;
-  creditOfferingId?: string;
   /** The connection's name, or the provider's for a deployment-managed model. */
   connectionName: string;
 };
@@ -20,7 +19,7 @@ export function backupChoiceKey(choice: ModelBackupChoice): string {
 
 /** One row of a role list: the same model on two connections is two rows. */
 export function modelRoleChoiceKey(
-  choice: ModelBackupChoice & { credentialId?: string | null; creditOfferingId?: string | null },
+  choice: ModelBackupChoice & { credentialId?: string | null },
 ): string {
   return JSON.stringify([
     canonicalPiProviderId(choice.provider),
@@ -45,14 +44,8 @@ export function canAddModelRoleChoice(
 /** A runtime identity keeps funding distinct through retries and checkpoints. */
 export function modelRoleConnectionId(choice: {
   credentialId?: string | null;
-  creditOfferingId?: string | null;
 }): string | undefined {
-  return choice.creditOfferingId
-    ? `credits:${choice.creditOfferingId}`
-    : (choice.credentialId ?? undefined);
-}
-export function creditOfferingFromConnectionId(connectionId?: string | null): string | undefined {
-  return connectionId?.startsWith("credits:") ? connectionId.slice("credits:".length) : undefined;
+  return choice.credentialId ?? undefined;
 }
 
 /**
@@ -158,21 +151,9 @@ export function connectedBackupOptions(
         connectionName: names.connectionName,
       };
     };
-    for (const entry of models) {
-      if (!entry.creditOfferingId || (computerUse && entry.images === false)) continue;
-      options.push({
-        ...option(entry),
-        creditOfferingId: entry.creditOfferingId,
-        connectionName: "Rakazo credits",
-      });
-    }
     if (owners.length === 0) {
       if (!computerUse)
-        options.push(
-          ...models
-            .filter((entry) => entry.managed && !entry.creditOfferingId)
-            .map((entry) => option(entry)),
-        );
+        options.push(...models.filter((entry) => entry.managed).map((entry) => option(entry)));
       continue;
     }
     for (const connection of owners)
@@ -206,30 +187,4 @@ export function connectedBackupOptions(
     }
   }
   return options;
-}
-
-export function moveBackupChoice(
-  choices: ModelBackupChoice[],
-  index: number,
-  direction: -1 | 1,
-): ModelBackupChoice[] {
-  const target = index + direction;
-  if (index < 0 || index >= choices.length || target < 0 || target >= choices.length) {
-    return choices;
-  }
-  const next = [...choices];
-  [next[index], next[target]] = [next[target]!, next[index]!];
-  return next;
-}
-
-export function sameBackupChoices(left: ModelBackupChoice[], right: ModelBackupChoice[]): boolean {
-  return (
-    left.length === right.length &&
-    left.every(
-      (choice, index) =>
-        canonicalPiProviderId(choice.provider) ===
-          canonicalPiProviderId(right[index]?.provider ?? "") &&
-        choice.modelId === right[index]?.modelId,
-    )
-  );
 }

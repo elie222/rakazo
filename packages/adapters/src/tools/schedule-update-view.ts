@@ -1,6 +1,6 @@
-import type { RoutineApprovalChange } from "@rakazo/contracts";
-import { RoutineApprovalField } from "@rakazo/contracts";
-import { formatCron, redactSecrets, sliceWellFormed } from "@rakazo/core";
+import type { RoutineApprovalChange } from "@autobots/contracts";
+import { RoutineApprovalField } from "@autobots/contracts";
+import { formatCron, redactSecrets, sliceWellFormed } from "@autobots/core";
 import type { routineEventsView } from "../routines/routine-triggers.js";
 import { localDateTime } from "../runs/assembly/current-time.prompt.js";
 

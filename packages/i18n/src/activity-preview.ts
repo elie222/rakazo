@@ -1,4 +1,4 @@
-import type { RunActivityRow } from "@rakazo/contracts";
+import type { RunActivityRow } from "@autobots/contracts";
 
 // Keep the existing Lingui IDs when formatting the same messages on the Exact host.
 const messages = {

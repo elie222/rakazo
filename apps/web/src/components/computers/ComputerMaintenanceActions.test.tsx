@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-import type { ComputerStatus, ComputerUpdate } from "@rakazo/contracts";
-import { deferred } from "@rakazo/core/test-async";
+import type { ComputerStatus, ComputerUpdate } from "@autobots/contracts";
+import { deferred } from "@autobots/core/test-async";
 import type { ComponentProps } from "react";
 import { act } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -8,7 +8,7 @@ import { computerUpdates } from "../../lib/computers/computer-updates";
 import { createQueryRoot as createRoot } from "../../lib/query/query-root.test-support";
 import { ComputerMaintenanceActions } from "./ComputerMaintenanceActions";
 
-vi.mock("@rakazo/ui-web", () => ({
+vi.mock("@autobots/ui-web", () => ({
   Button: (props: ComponentProps<"button">) => <button {...props} />,
 }));
 vi.mock("../ConfirmDialog", () => ({

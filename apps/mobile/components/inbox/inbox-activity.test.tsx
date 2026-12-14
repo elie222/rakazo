@@ -21,7 +21,7 @@ vi.mock("react-native", () => ({
 }));
 vi.mock("../../lib/native/native", () => ({ useThemedStyles: () => ({}) }));
 vi.mock("../../lib/inbox/activity", () => ({ formatActivityRelativeTime: () => "" }));
-vi.mock("@rakazo/i18n/activity", () => ({
+vi.mock("@autobots/i18n/activity", () => ({
   activityPreview: () => "",
   runStatusLabel: (status: string) => status,
 }));

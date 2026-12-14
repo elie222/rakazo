@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
-import type { VoiceUsage } from "@rakazo/adapter-kit";
-import { ClientError, sanitizeJsonValue } from "@rakazo/core";
-import { speechAllowancePlan } from "../billing/sandbox-allowance.js";
+import type { VoiceUsage } from "@autobots/adapter-kit";
+import { ClientError, sanitizeJsonValue } from "@autobots/core";
 import type { PrismaClient } from "../database/client.js";
 import { currentDbContext, runAsSystem } from "../database/row-security.js";
 import { storedText } from "../database/text-sanitization.js";
@@ -13,35 +12,6 @@ export interface SpeechPrice {
   maxRequestMicros: number;
   source: string;
   version: string;
-}
-
-/**
- * Micros the space's organization may still spend on deployment-funded speech this period, or
- * null when the deployment does not limit it. Every reservation and cost recorded for any of the
- * organization's Spaces since the period began counts.
- */
-export async function remainingSpeechAllowance(
-  prisma: Pick<
-    PrismaClient,
-    "space" | "deploymentSettings" | "organization" | "accessGrant" | "speechCost"
-  >,
-  spaceId: string,
-  now = new Date(),
-): Promise<bigint | null> {
-  return runAsSystem("speech allowance across an organization's Spaces", async () => {
-    const space = await prisma.space.findUnique({
-      where: { id: spaceId },
-      select: { organizationId: true },
-    });
-    if (!space) return 0n;
-    const plan = await speechAllowancePlan(prisma, space.organizationId, now);
-    if (!plan) return null;
-    const used = await prisma.speechCost.aggregate({
-      where: { organizationId: space.organizationId, createdAt: { gte: plan.since } },
-      _sum: { accountedMicros: true },
-    });
-    return plan.limitMicros - (used._sum.accountedMicros ?? 0n);
-  });
 }
 
 /** A reservation survives a crash/cancel: only evidence of no charge may release it. */
@@ -62,12 +32,9 @@ export async function admitSpeech(
   const id = randomUUID();
   await runAsSystem("Admit operator-funded speech for the authenticated account", () =>
     prisma.$transaction(async (tx) => {
-      // One organization's admissions run one at a time, so concurrent requests cannot overspend.
+      // One organization's admissions run one at a time.
       await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(
         'speech:' || (SELECT "organizationId" FROM spaces WHERE id = ${scope.spaceId}), 0))::text`;
-      const remaining = await remainingSpeechAllowance(tx, scope.spaceId);
-      if (remaining !== null && remaining < BigInt(price.maxRequestMicros))
-        throw new ClientError("TOO_MANY_REQUESTS", "Speech allowance unavailable.");
       await tx.$executeRaw`
       INSERT INTO speech_costs
         (id, "userId", "spaceId", "organizationId", "callId", provider, operation, model, unit,

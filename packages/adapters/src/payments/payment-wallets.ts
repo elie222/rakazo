@@ -3,16 +3,16 @@ import type {
   PaymentWalletCredential,
   PaymentWalletProvider,
   SecretStore,
-} from "@rakazo/adapter-kit";
+} from "@autobots/adapter-kit";
 import {
   PaymentWalletDisconnected,
   PaymentWalletRequestRejected,
   SecretStoreUnavailableError,
-} from "@rakazo/adapter-kit";
-import type { PaymentWalletStatus } from "@rakazo/contracts";
-import { WalletVerificationUrlSchema } from "@rakazo/contracts";
-import type { PaymentWallet, Prisma, PrismaClient } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+} from "@autobots/adapter-kit";
+import type { PaymentWalletStatus } from "@autobots/contracts";
+import { WalletVerificationUrlSchema } from "@autobots/contracts";
+import type { PaymentWallet, Prisma, PrismaClient } from "@autobots/db";
+import { getLogger } from "@autobots/logging";
 import { advisoryLock } from "../locks/advisory-lock.js";
 import { withRefreshLock } from "../locks/refresh-lock.js";
 import type { SecretCleanup, SecretCleanupDeps } from "../secrets/secret-cleanup.js";
@@ -307,7 +307,7 @@ export async function connectPaymentWallet(
   const provider = deps.paymentWallet;
   if (!provider) throw new Error("No payment wallet is configured");
   const start = await provider.beginConnect(
-    { clientName: "Rakazo" },
+    { clientName: "Autobots" },
     providerContext(actor, "connect"),
   );
   const url = WalletVerificationUrlSchema.safeParse(start.verificationUrl);

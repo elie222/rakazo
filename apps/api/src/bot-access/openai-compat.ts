@@ -1,6 +1,6 @@
-import type { PublicBot, PublicTask } from "@rakazo/contracts";
-import { THREAD_MESSAGE_TEXT_MAX_LENGTH, taskSettled } from "@rakazo/contracts";
-import { ClientError } from "@rakazo/core";
+import type { PublicBot, PublicTask } from "@autobots/contracts";
+import { THREAD_MESSAGE_TEXT_MAX_LENGTH, taskSettled } from "@autobots/contracts";
+import { ClientError } from "@autobots/core";
 import * as z from "zod";
 
 const ContentPart = z.looseObject({ type: z.string(), text: z.string().optional() });
@@ -22,7 +22,7 @@ export const ChatCompletionRequestSchema = z.looseObject({
 export type ChatCompletionRequest = z.infer<typeof ChatCompletionRequestSchema>;
 
 /**
- * The new message for the bot. Rakazo keeps each bot's conversation itself, so only the last user
+ * The new message for the bot. Autobots keeps each bot's conversation itself, so only the last user
  * message is sent; the history and system messages a client repeats are already in the chat.
  */
 export function latestUserText(messages: ChatCompletionRequest["messages"]): string {

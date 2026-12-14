@@ -1,4 +1,4 @@
-import type { ConnectorTool } from "@rakazo/adapter-kit";
+import type { ConnectorTool } from "@autobots/adapter-kit";
 import { describe, expect, it, vi } from "vitest";
 import type { CatalogEntry } from "./lazy-tool-catalog.js";
 import {

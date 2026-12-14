@@ -7,7 +7,7 @@ export const hasNoNulByte = (value: string) => !value.includes("\u0000");
 export const Id = z.string().min(1).refine(hasNoNulByte, NO_NUL_MESSAGE);
 export const IsoDate = z.string().datetime({ offset: true });
 
-export const ActorSchema = z.object({
+const ActorSchema = z.object({
   userId: Id,
   spaceId: Id,
   email: z.string().email(),

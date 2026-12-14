@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
-import { ATTACHMENT_IMAGE_MAX_EDGE, ATTACHMENT_MAX_BYTES } from "@rakazo/contracts";
-import { getLogger } from "@rakazo/logging";
+import { ATTACHMENT_IMAGE_MAX_EDGE, ATTACHMENT_MAX_BYTES } from "@autobots/contracts";
+import { getLogger } from "@autobots/logging";
 import { detectImageMimeType } from "../media/image-mime-type.js";
 import type { SafeWebFetchOptions } from "../web/web-ssrf.js";
 import { fetchSafeWebBytes } from "../web/web-ssrf.js";

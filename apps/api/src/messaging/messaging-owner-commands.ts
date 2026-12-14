@@ -1,14 +1,14 @@
-import type { MessagingInboundMessage } from "@rakazo/adapter-kit";
-import { ownerStopKey } from "@rakazo/adapters";
-import type { MessagingCommand } from "@rakazo/core";
-import type { Prisma } from "@rakazo/db";
+import type { MessagingInboundMessage } from "@autobots/adapter-kit";
+import { ownerStopKey } from "@autobots/adapters";
+import type { MessagingCommand } from "@autobots/core";
+import type { Prisma } from "@autobots/db";
 import {
   accountPreferencesChangesScope,
   crossSpaceCommunicationAllowed,
   normalizeMessagingLinkCode,
   redeemMessagingLinkCode,
   THREAD_LOCK_TRANSACTION_OPTIONS,
-} from "@rakazo/db";
+} from "@autobots/db";
 import {
   cancelThreadRuns,
   finishThreadStop,

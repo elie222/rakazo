@@ -9,9 +9,15 @@ import type {
   ObjectStorage,
   PortableFile,
   WorkspaceExportLimits,
-} from "@rakazo/adapter-kit";
-import { retry } from "@rakazo/core";
-import type { ContentKeyRing, ContentLocation, DataKey, HeldLease, PrismaClient } from "@rakazo/db";
+} from "@autobots/adapter-kit";
+import { retry } from "@autobots/core";
+import type {
+  ContentKeyRing,
+  ContentLocation,
+  DataKey,
+  HeldLease,
+  PrismaClient,
+} from "@autobots/db";
 import {
   assertLeaseHeld,
   ContentDecryptionError,
@@ -23,8 +29,8 @@ import {
   openArtifact,
   runAsSystem,
   sealArtifact,
-} from "@rakazo/db";
-import { bestEffort, getLogger } from "@rakazo/logging";
+} from "@autobots/db";
+import { bestEffort, getLogger } from "@autobots/logging";
 import { sandboxKindCapabilities } from "../computers/sandbox/sandbox-kind-capabilities.js";
 import { createObjectStorage } from "./create-object-storage.js";
 import { LocalAgentHomeStore, newRevision } from "./home.js";

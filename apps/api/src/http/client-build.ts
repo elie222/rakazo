@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import type { MinimumClientBuilds } from "@rakazo/contracts";
+import type { MinimumClientBuilds } from "@autobots/contracts";
 import {
   CLIENT_BUILD_HEADER,
   CLIENT_SURFACE_HEADER,
@@ -9,8 +9,8 @@ import {
   clientUpdateRequired,
   isBuildId,
   SERVER_BUILD_HEADER,
-} from "@rakazo/contracts";
-import { enrichLogContext } from "@rakazo/logging";
+} from "@autobots/contracts";
+import { enrichLogContext } from "@autobots/logging";
 import type { MiddlewareHandler } from "hono";
 
 /**

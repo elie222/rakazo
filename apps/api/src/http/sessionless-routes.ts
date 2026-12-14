@@ -5,12 +5,9 @@
 export const INBOUND_DELIVERY_ROUTES = {
   "POST /api/v1/bots/:botId/webhook": "the bot's webhook secret as a bearer token",
   "POST /api/v1/bots/:botId/github": "a body signature made with the bot's webhook secret",
-  "POST /api/meetings/calendar/webhook": "the calendar provider’s timestamped body signature",
-  "POST /api/meetings/events": "the meeting provider’s timestamped body signature",
   "POST /api/v1/email/inbound": "the mail relay's shared secret as a bearer token",
   "ALL /api/v1/messaging/webhook/:provider": "the platform's signature, checked by its adapter",
   "POST /api/v1/phone/webhook": "the platform's signature, checked by its adapter",
-  "POST /api/v1/billing/webhook": "the billing provider's signature, checked by its adapter",
 } as const satisfies Readonly<Record<string, string>>;
 
 /**
@@ -36,32 +33,13 @@ export const SESSIONLESS_ROUTES: Readonly<Record<string, string>> = {
   "DELETE /api/auth/scim/v2/*": "the directory's bearer token",
   "GET /api/v1/email/unsubscribe": "a signed token in the link, bound to one user",
   "POST /api/v1/email/unsubscribe": "a signed token in the link, bound to one user",
-  "GET /api/meetings/media": "public: static meeting camera page, no session data",
-  "GET /api/meetings/media/tile.css": "public: static camera tile styles",
-  "GET /api/meetings/media/mark.webp": "public: static camera tile mark",
-  "GET /api/meetings/media/bridge.js": "public: static camera media bridge",
-  "GET /api/meetings/media/audio-worklet.js": "public: static audio worklet",
-  "GET /api/meetings/media/session": "a signed expiring bearer grant scoped to one meeting",
-  "POST /api/meetings/media/turn": "a signed expiring bearer grant scoped to one admitted meeting",
-  "POST /api/meetings/media/status": "a signed expiring bearer grant scoped to one meeting",
-  "GET /api/meetings/calendar/oauth/callback":
-    "a fixed mobile relay or one-time Desktop loopback state; web completion requires the initiating user",
-  "GET /api/meetings/calendar/oauth/desktop":
-    "a short-lived opaque state tied to the initiating Desktop sign-in session",
   "GET /api/v1/messaging/install/slack/callback":
     "none: redirects to the web app, where the signed-in installer finishes; no database",
-  "GET /api/v1/billing/return?client=mobile":
-    "none: redirects to the mobile app's own link, a constant the request cannot change; no database",
   "GET /api/account/export": "a one-time token in the link, issued to the signed-in user",
   "GET /api/bots/export": "a one-time token in the link, issued to a signed-in member",
-  "GET /api/v1/integration-claims/confirm": "a one-time token in the emailed link",
   "GET /api/v1/pages/shared/:token": "public to anyone holding the page's share link",
   "GET /api/v1/pages/shared/:token/images/:imageId":
     "public to anyone holding the page's share link, for a picture its current version shows",
-  "GET /api/v1/integration-claims": "public: approved claims, read when the marketing site builds",
-  "POST /api/v1/plugin-submissions": "public: anyone may submit a plugin, limited per address",
-  "POST /api/v1/plugin-submissions/preview":
-    "public: reads a public GitHub repository anonymously, limited per address",
   "GET /api/v1/assets/mermaid.js": "public: a script that is the same for every caller",
   "GET /api/v1/assets/page-runtime.js": "public: a script that is the same for every caller",
   "GET /api/v1/assets/chart-runtime.js": "public: a script that is the same for every caller",

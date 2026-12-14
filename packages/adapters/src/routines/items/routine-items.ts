@@ -1,5 +1,5 @@
-import { containsSecret, isRecord } from "@rakazo/core";
-import { ROUTINE_ITEM_BATCH_SIZE, readRoutineItems } from "@rakazo/db";
+import { containsSecret, isRecord } from "@autobots/core";
+import { ROUTINE_ITEM_BATCH_SIZE, readRoutineItems } from "@autobots/db";
 import type { RunContext } from "../../runs/assembly/run-context.js";
 import { isSubagentToolExecution } from "../../runs/lifecycle/run-effects.js";
 import type { ToolCall } from "../../runs/tools/run-tool-gate.js";

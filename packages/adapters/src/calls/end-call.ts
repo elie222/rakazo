@@ -1,5 +1,5 @@
-import { CALL_CLIENT_NONCE_PREFIX, callIdFromClientNonce, sliceWellFormed } from "@rakazo/core";
-import { changeMessageBlocks, isUniqueViolation } from "@rakazo/db";
+import { CALL_CLIENT_NONCE_PREFIX, callIdFromClientNonce, sliceWellFormed } from "@autobots/core";
+import { changeMessageBlocks, isUniqueViolation } from "@autobots/db";
 import { publishMessage } from "../runs/assembly/run-messages.js";
 import type { ExecutorDeps } from "../runs/executor/executor-deps.js";
 

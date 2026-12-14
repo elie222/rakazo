@@ -10,7 +10,7 @@ import { ExportManifestSchema } from "./account-export.js";
 import { AiConsentQuerySchema, AiConsentStatusSchema } from "./ai-consent.js";
 import { AnalyticsModelSignInStepInput, AnalyticsScreenInput } from "./analytics.js";
 import { AuditEventListInputSchema, AuditEventPageSchema } from "./audit-events.js";
-import { AppBootstrapSchema, MeSchema, SignupSurveySchema } from "./me.js";
+import { AppBootstrapSchema, MeSchema } from "./me.js";
 import {
   AccountChatPreferencesPatchSchema,
   AppLocaleSchema,
@@ -122,8 +122,6 @@ export const accountRpc = {
     events: oc.input(AuditEventListInputSchema).output(AuditEventPageSchema),
   },
   onboarding: {
-    /** Record the optional signup survey; an empty submission marks it skipped. */
-    signupSurvey: oc.input(SignupSurveySchema).output(z.object({ ok: z.literal(true) })),
     /**
      * The Space's first-run bot, created and greeted when the Space has never held a chat; null
      * once it has (or had) other bots, so deleting them never brings it back.

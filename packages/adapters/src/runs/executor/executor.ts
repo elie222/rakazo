@@ -1,7 +1,7 @@
-import { DEFAULT_CONTEXT_STRATEGY } from "@rakazo/adapter-kit";
-import type { ThreadEvents } from "@rakazo/db";
-import { retryWhileDatabaseUnavailable } from "@rakazo/db";
-import { bestEffort } from "@rakazo/logging";
+import { DEFAULT_CONTEXT_STRATEGY } from "@autobots/adapter-kit";
+import type { ThreadEvents } from "@autobots/db";
+import { retryWhileDatabaseUnavailable } from "@autobots/db";
+import { bestEffort } from "@autobots/logging";
 import { createBrowserProvider } from "../../browser/browser-provider-factory.js";
 import { createMediaGenerationProvider } from "../../media/media-generation-factory.js";
 import { createPaidServiceProvider } from "../../payments/paid-services-factory.js";

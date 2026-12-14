@@ -9,9 +9,6 @@ export const controlHeight = { xs: 24, sm: 28, default: 32, lg: 36, xl: 48 } as 
 
 export type ControlSize = keyof typeof controlHeight;
 
-/** The smallest control a finger can reliably hit. */
-export const touchTarget = 44;
-
 /** List rows: a settings row, and a compact row inside a panel or card. */
 export const rowHeight = { default: 52, compact: 40 } as const;
 

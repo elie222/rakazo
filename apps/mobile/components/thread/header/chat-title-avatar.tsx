@@ -1,4 +1,4 @@
-import type { SpaceBot } from "@rakazo/contracts";
+import type { SpaceBot } from "@autobots/contracts";
 import { StyleSheet, View } from "react-native";
 import type { MobileBot } from "../../../lib/api/mobile-types";
 import { mobileTokens } from "../../../lib/appearance/appearance";

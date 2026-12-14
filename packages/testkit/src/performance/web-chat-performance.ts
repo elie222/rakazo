@@ -3,14 +3,14 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
+import type { createApp } from "@autobots/api/app";
+import { abortableDelay, RESPONSE_STREAMING_STORAGE_KEY } from "@autobots/core";
+import { loadRootEnv } from "@autobots/core/node/load-root-env";
+import type { PrismaClient, ThreadEvents } from "@autobots/db";
+import { createThreadEvents, runAsSystem } from "@autobots/db";
 import { serve } from "@hono/node-server";
 import type { Browser, BrowserContext, CDPSession, Page } from "@playwright/test";
 import { chromium } from "@playwright/test";
-import type { createApp } from "@rakazo/api/app";
-import { abortableDelay, RESPONSE_STREAMING_STORAGE_KEY } from "@rakazo/core";
-import { loadRootEnv } from "@rakazo/core/node/load-root-env";
-import type { PrismaClient, ThreadEvents } from "@rakazo/db";
-import { createThreadEvents, runAsSystem } from "@rakazo/db";
 import type { NumericSummary } from "./performance-report.js";
 import {
   checkBudgets,
@@ -117,7 +117,7 @@ async function benchmark() {
   const reportPath =
     argument("--out") ??
     path.join(root, ".context/performance", `web-chat-${safeName(label)}.json`);
-  const temporaryRoot = await mkdtemp(path.join(os.tmpdir(), "rakazo-web-chat-performance-"));
+  const temporaryRoot = await mkdtemp(path.join(os.tmpdir(), "autobots-web-chat-performance-"));
   const database = await startBenchmarkDatabase(
     argument("--database-url") ?? process.env.PERF_DATABASE_URL,
   );
@@ -133,12 +133,12 @@ async function benchmark() {
       dataDir: path.join(temporaryRoot, "data"),
     });
     Object.assign(process.env, env);
-    if (!skipBuild) run("pnpm", ["--filter", "@rakazo/web", "build"], env);
+    if (!skipBuild) run("pnpm", ["--filter", "@autobots/web", "build"], env);
     migrateDatabase(env);
 
     const [{ InMemoryRealtimeFanout }, { createApp }] = await Promise.all([
-      import("@rakazo/adapters"),
-      import("@rakazo/api/app"),
+      import("@autobots/adapters"),
+      import("@autobots/api/app"),
     ]);
     // Shared with the event writer below, so streamed updates reach the app's subscribers.
     const realtime = new InMemoryRealtimeFanout();
@@ -275,7 +275,7 @@ async function prepareAccount(bench: Bench, sizes: number[]): Promise<Account> {
   const context = await newContext(bench);
   try {
     const page = await context.newPage();
-    const email = `benchmark-${Date.now()}@rakazo.test`;
+    const email = `benchmark-${Date.now()}@autobots.test`;
     const response = await page.request.post("/api/auth/sign-up/email", {
       data: { email, password: "password12", name: "Benchmark User" },
       headers: { origin: bench.webOrigin },
@@ -299,7 +299,7 @@ async function prepareAccount(bench: Bench, sizes: number[]): Promise<Account> {
         page,
         "bots/create",
         benchmarkBot(name),
-        spaceId ? { "x-rakazo-space-id": spaceId } : undefined,
+        spaceId ? { "x-autobots-space-id": spaceId } : undefined,
       );
       return seedBenchmarkThread(bench.prisma, created.id, name, size);
     };

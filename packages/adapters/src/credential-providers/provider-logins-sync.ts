@@ -1,14 +1,14 @@
 import { isDeepStrictEqual } from "node:util";
-import type { SecretStore } from "@rakazo/adapter-kit";
-import type { ExternalLoginReference, ProviderCatalogItem } from "@rakazo/contracts";
+import type { SecretStore } from "@autobots/adapter-kit";
+import type { ExternalLoginReference, ProviderCatalogItem } from "@autobots/contracts";
 import {
   BotSecretAuth,
   encodeExternalLoginReference,
   itemHttpsSites,
   parseExternalLoginReference,
-} from "@rakazo/contracts";
-import { deadlineSignal, mapConcurrent, retry, withAbort } from "@rakazo/core";
-import type { HeldLease, PrismaClient, ThreadEvents } from "@rakazo/db";
+} from "@autobots/contracts";
+import { deadlineSignal, mapConcurrent, retry, withAbort } from "@autobots/core";
+import type { HeldLease, PrismaClient, ThreadEvents } from "@autobots/db";
 import {
   assertLeaseHeld,
   LeaseHeldError,
@@ -16,8 +16,8 @@ import {
   settingsTarget,
   vaultChangesScope,
   withLease,
-} from "@rakazo/db";
-import { bestEffort, getLogger, warnExpectedFailure } from "@rakazo/logging";
+} from "@autobots/db";
+import { bestEffort, getLogger, warnExpectedFailure } from "@autobots/logging";
 import type { BotSecretScope } from "../secrets/vault/vault-access.js";
 import {
   lockVault,

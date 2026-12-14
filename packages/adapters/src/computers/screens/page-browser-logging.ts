@@ -1,5 +1,5 @@
-import type { AdapterContext, ComputerRef, PageBrowserCommand } from "@rakazo/adapter-kit";
-import { getLogger } from "@rakazo/logging";
+import type { AdapterContext, ComputerRef, PageBrowserCommand } from "@autobots/adapter-kit";
+import { getLogger } from "@autobots/logging";
 import { z } from "zod";
 import {
   COMPUTER_SCREEN_UNAVAILABLE,

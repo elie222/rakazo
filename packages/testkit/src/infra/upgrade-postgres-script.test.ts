@@ -14,7 +14,7 @@ afterEach(() => {
 });
 
 function fixture(envContent: string) {
-  const root = mkdtempSync(path.join(os.tmpdir(), "rakazo-upgrade-pg-"));
+  const root = mkdtempSync(path.join(os.tmpdir(), "autobots-upgrade-pg-"));
   temporaryDirectories.push(root);
   const envFile = path.join(root, ".env");
   const bin = path.join(root, "bin");
@@ -31,7 +31,7 @@ const args = process.argv.slice(2);
 if (args[0] === "compose" && args.includes("run")) {
   const cmd = args.at(-1) || "";
   if (cmd.includes("PG_VERSION")) {
-    console.log(["-", "16", "rakazo", "rakazo", "1000", "10000000", "none"].join("\\n"));
+    console.log(["-", "16", "autobots", "autobots", "1000", "10000000", "none"].join("\\n"));
   }
 } else if (args[0] === "inspect") {
   console.log("fake-volume");
@@ -44,7 +44,7 @@ if (args[0] === "compose" && args.includes("run")) {
     if (cmd.includes("SELECT rolsuper") || cmd.includes("rolcanlogin")) {
       console.log("1");
     } else if (cmd.includes("pg_roles")) {
-      console.log("role|rakazo_app|t");
+      console.log("role|autobots_app|t");
     } else if (cmd.includes("server_version")) {
       console.log("18.1");
     } else if (cmd.includes("count(*)")) {
@@ -67,7 +67,7 @@ if (args[0] === "compose" && args.includes("run")) {
         input: "",
         env: {
           PATH: `${bin}:${path.dirname(process.execPath)}:${process.env.PATH}`,
-          RAKAZO_DEPLOY_DIR: root,
+          AUTOBOTS_DEPLOY_DIR: root,
           PASSWORD_FILE: passwordFile,
         },
       });

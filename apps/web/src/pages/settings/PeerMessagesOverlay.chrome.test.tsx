@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import type { RakazoDesktop } from "@rakazo/contracts";
+import type { AutobotsDesktop } from "@autobots/contracts";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -30,7 +30,7 @@ afterEach(async () => {
   await act(async () => root.unmount());
   host.remove();
   document.documentElement.removeAttribute("dir");
-  delete window.rakazoDesktop;
+  delete window.autobotsDesktop;
   vi.unstubAllGlobals();
 });
 
@@ -56,7 +56,7 @@ async function render() {
 }
 
 it("clears the macOS window controls in the desktop app", async () => {
-  window.rakazoDesktop = { platform: "darwin" } as RakazoDesktop;
+  window.autobotsDesktop = { platform: "darwin" } as AutobotsDesktop;
   const view = await render();
   const header = view.firstElementChild!;
   expect(header.classList).toContain("app-drag");
@@ -66,7 +66,7 @@ it("clears the macOS window controls in the desktop app", async () => {
 
 it("keeps the macOS header aligned to the native controls in RTL", async () => {
   document.documentElement.dir = "rtl";
-  window.rakazoDesktop = { platform: "darwin" } as RakazoDesktop;
+  window.autobotsDesktop = { platform: "darwin" } as AutobotsDesktop;
   const view = await render();
   const header = view.firstElementChild!;
   expect(header.getAttribute("dir")).toBe("ltr");
@@ -84,7 +84,7 @@ it("leaves the header flush and inherited in an RTL browser", async () => {
 });
 
 it("uses the compact header grid with a native Windows frame", async () => {
-  window.rakazoDesktop = { platform: "win32", nativeWindowFrame: true } as RakazoDesktop;
+  window.autobotsDesktop = { platform: "win32", nativeWindowFrame: true } as AutobotsDesktop;
   const view = await render();
   const header = view.firstElementChild!;
   expect(header.classList).toContain("grid-cols-[1.75rem_minmax(0,1fr)_1.75rem]");
@@ -95,7 +95,7 @@ it("uses the compact header grid with a native Windows frame", async () => {
 
 it("does not override RTL for application-rendered window controls", async () => {
   document.documentElement.dir = "rtl";
-  window.rakazoDesktop = { platform: "win32" } as RakazoDesktop;
+  window.autobotsDesktop = { platform: "win32" } as AutobotsDesktop;
   const view = await render();
   const header = view.firstElementChild!;
   expect(header.getAttribute("dir")).toBeNull();

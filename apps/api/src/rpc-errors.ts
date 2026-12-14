@@ -1,20 +1,19 @@
-import { ORPCError, ValidationError } from "@orpc/server";
 import {
   ConnectorAuthUnavailableError,
-  SandboxAllowanceUsedError,
   SandboxDamagedError,
   SandboxDiskTooLargeError,
   SandboxRateLimitError,
   SandboxUnavailableError,
   SandboxUnresponsiveError,
   VoiceAccountError,
-} from "@rakazo/adapter-kit";
-import { ComputerRecoveryRequiredError } from "@rakazo/adapters";
-import { ConnectionSetupError } from "@rakazo/contracts";
-import { ClientError } from "@rakazo/core";
-import { databaseOutage, IsolationError, ProviderTransactionBusyError } from "@rakazo/db";
-import { enrichLogContext, getLogContext, getLogger, wasReportedError } from "@rakazo/logging";
-import { markExpectedFailure } from "@rakazo/logging/hono";
+} from "@autobots/adapter-kit";
+import { ComputerRecoveryRequiredError } from "@autobots/adapters";
+import { ConnectionSetupError } from "@autobots/contracts";
+import { ClientError } from "@autobots/core";
+import { databaseOutage, IsolationError, ProviderTransactionBusyError } from "@autobots/db";
+import { enrichLogContext, getLogContext, getLogger, wasReportedError } from "@autobots/logging";
+import { markExpectedFailure } from "@autobots/logging/hono";
+import { ORPCError, ValidationError } from "@orpc/server";
 import type { Context } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { clientErrorStatus } from "./client-error-status.js";
@@ -134,11 +133,6 @@ export function handleRpcError(
       reason: error.cause instanceof Error ? error.cause.message : undefined,
     });
     throw new ORPCError("TOO_MANY_REQUESTS", { message: error.message, cause: error });
-  }
-  // The organization spent this period's computer allowance; its message says so.
-  if (error instanceof SandboxAllowanceUsedError) {
-    getLogger().warn(`rpc ${path.join("/")} computer allowance used up`);
-    throw new ORPCError("FORBIDDEN", { message: error.message, cause: error });
   }
   // An unconfirmed stop leaves the computer isolated until the owner recovers it.
   if (error instanceof ComputerRecoveryRequiredError) {

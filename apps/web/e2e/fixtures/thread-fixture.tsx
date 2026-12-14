@@ -1,7 +1,7 @@
-import type { ProductEvent, ThreadMessage, ThreadSnapshot } from "@rakazo/contracts";
-import { foldPeerReplies, reduceThreadSnapshot } from "@rakazo/core";
-import type { GroupAvatarMember } from "@rakazo/ui-web";
-import { DEFAULT_BOT_AVATAR_COLOR } from "@rakazo/ui-web";
+import type { ProductEvent, ThreadMessage, ThreadSnapshot } from "@autobots/contracts";
+import { foldPeerReplies, reduceThreadSnapshot } from "@autobots/core";
+import type { GroupAvatarMember } from "@autobots/ui-web";
+import { DEFAULT_BOT_AVATAR_COLOR } from "@autobots/ui-web";
 import type { ReactNode } from "react";
 import { useMemo, useRef } from "react";
 import { rpc } from "../../src/lib/query/rpc";
@@ -12,7 +12,7 @@ const NO_IDS = new Set<string>();
 const noop = () => {};
 const resolved = async () => {};
 
-export function threadEvent(seq: number, overrides: Partial<ProductEvent>): ProductEvent {
+function threadEvent(seq: number, overrides: Partial<ProductEvent>): ProductEvent {
   return {
     id: `event-${seq}`,
     spaceId: "workspace-1",

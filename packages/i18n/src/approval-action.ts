@@ -1,5 +1,5 @@
+import { ALWAYS_ALLOW_BATCH_LABEL } from "@autobots/contracts";
 import { t } from "@lingui/core/macro";
-import { ALWAYS_ALLOW_BATCH_LABEL } from "@rakazo/contracts";
 
 export function alwaysAllowActionLabel(label: string, site?: string): string {
   if (site) return t`Always allow ${site}`;

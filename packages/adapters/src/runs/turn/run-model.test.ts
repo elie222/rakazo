@@ -1,4 +1,4 @@
-import type { ModelSettings } from "@rakazo/contracts";
+import type { ModelSettings } from "@autobots/contracts";
 import { expect, it } from "vitest";
 import { serializeModelSecret } from "../../models/model-secret.js";
 import type { ExecutorDeps } from "../executor/executor-deps.js";
@@ -32,7 +32,6 @@ it("runs a model at its own level, else at the one its connection keeps for that
       models,
     });
     const deps = {
-      billingEnabled: false,
       prisma: {
         secret: { findFirst: async () => ({ id: credential.secretId, ciphertext: "sealed" }) },
       },

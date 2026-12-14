@@ -1,4 +1,4 @@
-import { SandboxRateLimitError, SandboxSizeUnavailableError } from "@rakazo/adapter-kit";
+import { SandboxRateLimitError, SandboxSizeUnavailableError } from "@autobots/adapter-kit";
 import { describe, expect, it } from "vitest";
 import { DigitalOceanApi } from "./digitalocean-api.js";
 import { DigitalOceanEmulator, emulatedDigitalOcean } from "./digitalocean-sandbox.test-support.js";
@@ -77,7 +77,7 @@ describe("DigitalOcean computer backend", () => {
       true,
     );
     const session = emulator.sessions.get(computer.providerRef)!;
-    expect([...session.files.keys()].some((path) => path.startsWith("/tmp/rakazo-upload-"))).toBe(
+    expect([...session.files.keys()].some((path) => path.startsWith("/tmp/autobots-upload-"))).toBe(
       false,
     );
   });

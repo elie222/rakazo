@@ -1,4 +1,4 @@
-import type { ModelCatalogEntry, ModelCredential, ThinkingLevel } from "@rakazo/contracts";
+import type { ModelCatalogEntry, ModelCredential, ThinkingLevel } from "@autobots/contracts";
 import { modelMark } from "../models/model-marks.js";
 import type { ConnectedModelChoice } from "../models/model-providers.js";
 import {

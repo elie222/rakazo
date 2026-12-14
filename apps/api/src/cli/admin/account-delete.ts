@@ -2,7 +2,6 @@ import {
   configuredMessaging,
   createAgentHomeStore,
   createArtifactStore,
-  createMeetingServices,
   createPushDelivery,
   createRunSandbox,
   GraphileJobPublisher,
@@ -13,25 +12,21 @@ import {
   SpaceMemoryProviderResolver,
   UserDevices,
   userDeviceForwardSecret,
-} from "@rakazo/adapters";
+} from "@autobots/adapters";
 import {
   assertNoOwnedOrganizationWithMembers,
   clearAccountIdentity,
   createThreadEvents,
   fullMembershipOrganizationIds,
-  ownedBillingAccounts,
-  personalOrganizationIds,
   recordAuditEvent,
   recordSecurityEvent,
-} from "@rakazo/db";
-import { bestEffort } from "@rakazo/logging";
+} from "@autobots/db";
+import { bestEffort } from "@autobots/logging";
 import { accountDeletionHooks } from "../../auth/session-hooks.js";
 import { revokeUserDevices } from "../../auth/user-devices.js";
-import { createBillingService } from "../../billing/billing.js";
 import { adminEmail, findAdminAccount } from "./account-target.js";
 import type { AdminCommand, AdminContext } from "./admin-command.js";
 import { AdminCommandError } from "./admin-command.js";
-import { adminBillingProvider } from "./billing-provider.js";
 
 export const accountDeleteCommand: AdminCommand = {
   path: ["account", "delete"],
@@ -60,15 +55,6 @@ async function deleteAccount(
 ) {
   if (env.wakeupDriver === "memory")
     throw new AdminCommandError("Account deletion from the CLI requires the database job runner");
-  const provider = adminBillingProvider(env);
-  if (!provider) {
-    const departing = new Set(await personalOrganizationIds(prisma, userId));
-    const billing = await ownedBillingAccounts(prisma, userId);
-    if (billing.some(({ organizationId }) => departing.has(organizationId)))
-      throw new AdminCommandError(
-        "Configure billing before deleting an account with billing records",
-      );
-  }
 
   const realtime = new PostgresRealtimeFanout({
     connectionString: env.realtimeDatabaseUrl,
@@ -97,12 +83,6 @@ async function deleteAccount(
       openSignup: env.messagingOpenSignup,
       pollInboundMessages: false,
     });
-    const { meetings, calendar: meetingCalendar } = await createMeetingServices({
-      prisma,
-      jobs,
-      events,
-      webOrigin: env.webOrigin,
-    });
     const { pushTokens, workActivities } = await createPushDelivery({
       prisma,
       jobs,
@@ -112,8 +92,6 @@ async function deleteAccount(
     });
     const hooks = accountDeletionHooks({
       events,
-      billing:
-        provider && createBillingService({ prisma, provider, realtime, webOrigin: env.webOrigin }),
       pushTokens,
       workActivities,
       spaceDeletion: {
@@ -125,8 +103,6 @@ async function deleteAccount(
         artifacts: createArtifactStore(env.dataDir, prisma),
         memoryProviders: new SpaceMemoryProviderResolver(prisma, secrets),
         messagingInstallations,
-        meetings,
-        meetingCalendar,
         secrets,
       },
     });
@@ -173,7 +149,6 @@ async function deleteAccount(
           }),
         ),
       );
-      await hooks.afterDeleteUser(userId);
     }
   } finally {
     await starter.stop();

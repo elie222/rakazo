@@ -1,12 +1,12 @@
-import type { MeetingCalendarService, PushTokenStore } from "@rakazo/adapters";
-import type { DirectoryAccountChange } from "@rakazo/auth";
-import type { PrismaClient, SpaceDeparture, ThreadEvents } from "@rakazo/db";
+import type { PushTokenStore } from "@autobots/adapters";
+import type { DirectoryAccountChange } from "@autobots/auth";
+import type { PrismaClient, SpaceDeparture, ThreadEvents } from "@autobots/db";
 import {
   cancelDeactivatedAccountRuns,
   leaveInvitedSpaces,
   recordSecurityEvent,
   runAsSystem,
-} from "@rakazo/db";
+} from "@autobots/db";
 import type { DeviceStore } from "../auth/user-devices.js";
 import { revokeUserDevices } from "../auth/user-devices.js";
 
@@ -15,7 +15,6 @@ export interface AccountStatusDeps {
   pushTokens: Pick<PushTokenStore, "remove">;
   devices: DeviceStore;
   events: Pick<ThreadEvents, "notify">;
-  meetingCalendar?: Pick<MeetingCalendarService, "disconnectUser">;
   /** What follows leaving a Space (as after `afterSpaceDeparture`); never throws. */
   afterDeparture(
     actor: { spaceId: string; userId: string },
@@ -120,7 +119,6 @@ export async function endDeactivatedAccess(deps: AccountStatusDeps, userId: stri
     () => prisma.session.deleteMany({ where: { userId } }),
     () => revokeUserDevices(deps.devices, userId),
     () => deps.pushTokens.remove(userId),
-    async () => deps.meetingCalendar?.disconnectUser(userId),
     // A pending code would otherwise link a chat app to the account after this.
     () => prisma.messagingLinkCode.deleteMany({ where: { userId } }),
     // Installed page apps hold their own tokens, which a reactivation must not bring back.

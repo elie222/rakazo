@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="autobots_call_channel">Appel en cours</string>
+  <string name="autobots_call_title">Appel Autobots</string>
+  <string name="autobots_call_text">Le micro est actif</string>
+</resources>

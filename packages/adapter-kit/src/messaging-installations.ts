@@ -1,7 +1,7 @@
 import type { MessagingSurface } from "./interfaces.js";
 import type { MessagingPlatformDescriptor } from "./messaging.js";
 
-/** A verified external workspace belongs to exactly one Rakazo space. */
+/** A verified external workspace belongs to exactly one Autobots space. */
 export interface MessagingInstallation {
   id: string;
   provider: string;

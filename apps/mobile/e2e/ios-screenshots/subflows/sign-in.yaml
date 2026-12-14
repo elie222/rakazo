@@ -1,20 +1,20 @@
-appId: com.rakazo.app
+appId: io.github.sahilsaini432.autobots
 ---
 - runFlow: launch-app.yaml
 - runFlow:
     when:
-      visible: "Sign up for Rakazo"
+      visible: "Sign up for Autobots"
     commands:
       - tapOn: "Sign in"
 - extendedWaitUntil:
-    visible: "Sign in to Rakazo"
+    visible: "Sign in to Autobots"
     timeout: 15000
 - tapOn: "Email"
-- inputText: ${RAKAZO_ACTIVE_EMAIL}
+- inputText: ${AUTOBOTS_ACTIVE_EMAIL}
 - tapOn: "Password"
-- inputText: ${RAKAZO_SCREENSHOT_PASSWORD}
+- inputText: ${AUTOBOTS_SCREENSHOT_PASSWORD}
 # hideKeyboard fails on newer simulators; tapping the title dismisses the keyboard everywhere.
-- tapOn: "Sign in to Rakazo"
+- tapOn: "Sign in to Autobots"
 - tapOn: "Sign in"
 - tapOn:
     text: "Not Now"
@@ -25,7 +25,6 @@ appId: com.rakazo.app
 - tapOn:
     text: "Don't allow"
     optional: true
-# A new account answers the signup survey before the inbox.
 - extendedWaitUntil:
-    visible: "Account|Settings|.*How did you hear about us.*"
+    visible: "Account|Settings"
     timeout: 40000

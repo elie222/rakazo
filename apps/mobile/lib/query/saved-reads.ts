@@ -1,8 +1,8 @@
-import type { RpcPath } from "@rakazo/contracts";
-import { appContract } from "@rakazo/contracts";
-import { displayIdentityResult, identitySource } from "@rakazo/core";
-import { identityLabels } from "@rakazo/i18n/identity-display";
-import { bestEffort } from "@rakazo/logging/best-effort";
+import type { RpcPath } from "@autobots/contracts";
+import { appContract } from "@autobots/contracts";
+import { displayIdentityResult, identitySource } from "@autobots/core";
+import { identityLabels } from "@autobots/i18n/identity-display";
+import { bestEffort } from "@autobots/logging/best-effort";
 import type { Query, QueryClient } from "@tanstack/react-query";
 import { Directory, File, Paths } from "expo-file-system";
 import { z } from "zod";

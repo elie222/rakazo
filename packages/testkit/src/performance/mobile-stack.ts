@@ -1,11 +1,11 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { asSystem, createDb } from "@rakazo/db";
-import { bestEffort } from "@rakazo/logging";
+import { createDb } from "@autobots/db";
+import { bestEffort } from "@autobots/logging";
 import { startPostgres } from "../cli/postgres.js";
 import { startIosScreenshotBackend } from "../screenshots/ios-screenshot-backend.js";
-import { ensurePlan, ensureUser, rpc } from "../screenshots/ios-screenshot-seed.js";
+import { ensureUser, rpc } from "../screenshots/ios-screenshot-seed.js";
 import { startDelayProxy } from "./delay-proxy.js";
 import { parseTcpPort } from "./performance-report.js";
 import { argument, nonnegativeInteger, repositoryRoot as root } from "./performance-stack.js";
@@ -32,7 +32,7 @@ const interrupted = new AbortController();
 process.once("SIGINT", () => interrupted.abort());
 process.once("SIGTERM", () => interrupted.abort());
 
-const dataDir = await mkdtemp(path.join(os.tmpdir(), "rakazo-mobile-perf-"));
+const dataDir = await mkdtemp(path.join(os.tmpdir(), "autobots-mobile-perf-"));
 const stops: Array<[label: string, stop: () => Promise<unknown>]> = [
   ["remove the data directory", () => rm(dataDir, { recursive: true, force: true })],
 ];
@@ -79,23 +79,8 @@ async function serve(serverUrl: string) {
 async function seed(backend: Awaited<ReturnType<typeof startIosScreenshotBackend>>) {
   const { apiUrl } = backend;
   const { headers } = await ensureUser(apiUrl, EMAIL, PASSWORD, "Mobile Perf");
-  const me = await rpc<{ userId: string }>(apiUrl, headers, "me");
   const db = createDb(backend.databaseUrl, { applicationName: "mobile-perf-seed" });
   try {
-    const prisma = asSystem(db.prisma, "mobile performance fixture");
-    await ensurePlan({
-      apiUrl,
-      headers,
-      prisma,
-      complete: backend.completeCheckout,
-      userId: me.userId,
-      trial: false,
-    });
-    await prisma.signupSurvey.upsert({
-      where: { userId: me.userId },
-      create: { userId: me.userId, use: "work" },
-      update: {},
-    });
     const second = await rpc<{ id: string }>(apiUrl, headers, "spaces/create", {
       name: "Second space",
     });
@@ -103,7 +88,7 @@ async function seed(backend: Awaited<ReturnType<typeof startIosScreenshotBackend
       ...["Alpha", "Bravo", ...numbered("Same")].map((name) => ({ name, headers })),
       ...numbered("Other").map((name) => ({
         name,
-        headers: { ...headers, "x-rakazo-space-id": second.id },
+        headers: { ...headers, "x-autobots-space-id": second.id },
       })),
     ];
     for (const chat of chats) {

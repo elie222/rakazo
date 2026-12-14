@@ -1,13 +1,13 @@
-import { Trans, useLingui } from "@lingui/react/macro";
-import type { ComputerMode, ThinkingLevel } from "@rakazo/contracts";
+import type { ComputerMode, ThinkingLevel } from "@autobots/contracts";
 import {
   BOT_COMPUTER_MODES,
   BOT_DESCRIPTION_MAX_LENGTH,
   BUILTIN_TOOL_NAMES,
-} from "@rakazo/contracts";
-import type { ChatModelChoice } from "@rakazo/core";
-import { thinkingLevelLabel } from "@rakazo/i18n/thinking-level";
-import { Button, OptionSelect, SectionHeading, Switch, Textarea, Toggle } from "@rakazo/ui-web";
+} from "@autobots/contracts";
+import type { ChatModelChoice } from "@autobots/core";
+import { thinkingLevelLabel } from "@autobots/i18n/thinking-level";
+import { Button, OptionSelect, SectionHeading, Switch, Textarea, Toggle } from "@autobots/ui-web";
+import { Trans, useLingui } from "@lingui/react/macro";
 import { X } from "lucide-react";
 import type { ReactNode, RefObject } from "react";
 import { ChatModelPicker } from "../chat/chat-model-picker";
@@ -114,7 +114,6 @@ export function ModelRow({
   thinkingLevel: ThinkingLevel;
   onThinkingLevelChange: (level: string) => void;
 }) {
-  const { t } = useLingui();
   return (
     <>
       <div ref={containerRef}>

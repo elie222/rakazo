@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import type { CapabilityInstall } from "@rakazo/contracts";
+import type { CapabilityInstall } from "@autobots/contracts";
 import type { ReactNode } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -24,7 +24,7 @@ vi.mock("../../components/integrations/space-availability", () => ({
   AvailabilityControl: () => null,
   AvailabilityLabel: () => null,
 }));
-vi.mock("@rakazo/ui-web", async () => {
+vi.mock("@autobots/ui-web", async () => {
   const { createElement } = await import("react");
   return {
     Button: ({

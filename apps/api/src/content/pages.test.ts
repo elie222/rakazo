@@ -87,7 +87,7 @@ function fakeDeps(hooks: { onUpdate?: (attempt: number) => void } = {}) {
     }),
   };
   const artifacts = { remove: vi.fn() };
-  const deps = { prisma, secrets: store, artifacts, webOrigin: "https://rakazo.test" } as never;
+  const deps = { prisma, secrets: store, artifacts, webOrigin: "https://autobots.test" } as never;
   return {
     deps,
     store,
@@ -167,7 +167,7 @@ describe("page links", () => {
     fake.store.load.mockRejectedValueOnce(new Error("provider down"));
     fake.store.delete.mockRejectedValueOnce(new Error("provider down"));
     const result = await share(fake.deps, "link");
-    expect(result.shareUrl).toMatch(/^https:\/\/rakazo\.test\//);
+    expect(result.shareUrl).toMatch(/^https:\/\/autobots\.test\//);
     expect(fake.page()).toMatchObject({ visibility: "link", shareSecretId: "secret-2" });
     expect(fake.secretIds()).toEqual(["secret-2"]);
     expect(fake.store.delete).toHaveBeenCalledWith(
@@ -195,14 +195,14 @@ describe("page links", () => {
     const detail = await getPage(fake.deps, actor, { pageId: "page-1", link: true });
     expect(detail).toMatchObject({
       shareUrl: null,
-      printUrl: "https://rakazo.test/page/page-1/print?space=space-1",
+      printUrl: "https://autobots.test/page/page-1/print?space=space-1",
     });
   });
 
   it("gives a private page an installable app URL in its Space", async () => {
     const fake = fakeDeps();
     const detail = await getPage(fake.deps, actor, { pageId: "page-1", link: true });
-    expect(detail.appUrl).toBe("https://rakazo.test/page/page-1?space=space-1");
+    expect(detail.appUrl).toBe("https://autobots.test/page/page-1?space=space-1");
   });
 
   it("opens a shared page for its owner when its link token cannot be read", async () => {

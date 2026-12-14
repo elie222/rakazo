@@ -1,7 +1,7 @@
 import { once } from "node:events";
 import { createServer, request as forward } from "node:http";
 import type { AddressInfo } from "node:net";
-import { abortableDelay } from "@rakazo/core";
+import { abortableDelay } from "@autobots/core";
 
 /**
  * A loopback HTTP proxy that holds every request for `delayMs` before forwarding it, then

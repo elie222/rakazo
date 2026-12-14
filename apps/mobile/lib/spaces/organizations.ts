@@ -1,12 +1,12 @@
-import type { MenuAction } from "@expo/ui/community/menu";
-import { t } from "@lingui/core/macro";
-import type { OrganizationList } from "@rakazo/contracts";
+import type { OrganizationList } from "@autobots/contracts";
 import {
   activeOrganizationForSpace,
   organizationLandingSpaceId,
   organizationOfSpace,
-} from "@rakazo/core";
-import { tokens } from "@rakazo/ui-tokens";
+} from "@autobots/core";
+import { tokens } from "@autobots/ui-tokens";
+import type { MenuAction } from "@expo/ui/community/menu";
+import { t } from "@lingui/core/macro";
 import { useQuery } from "@tanstack/react-query";
 import { router } from "expo-router";
 import { selectedSpaceId } from "../api/api";
@@ -84,7 +84,6 @@ export function refreshOrganizationReads(): Promise<void> {
     predicate: ({ queryKey }) =>
       queryKey.includes("organizations/list") ||
       queryKey.includes("organizations/members/list") ||
-      queryKey.includes("billing/status") ||
       queryKey.includes("cloudComputers/size/get") ||
       queryKey.includes("models/organizationConnections/available"),
   });

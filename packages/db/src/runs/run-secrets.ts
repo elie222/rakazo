@@ -1,4 +1,4 @@
-import { approvalEffectStatusSources } from "@rakazo/core";
+import { approvalEffectStatusSources } from "@autobots/core";
 import type { Prisma, PrismaClient } from "../database/client.js";
 import { readMessageBlocks } from "../threads/message-blocks.js";
 import { clearRunTurnCheckpoints } from "./run-turn-checkpoint.js";

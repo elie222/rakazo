@@ -1,4 +1,4 @@
-import type { RunStatus, RunTrigger } from "@rakazo/contracts";
+import type { RunStatus, RunTrigger } from "@autobots/contracts";
 
 /** Runs the bot is working on, which the chat shows as working. */
 export const WORKING_RUN_STATUSES = [

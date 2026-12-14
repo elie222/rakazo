@@ -9,10 +9,10 @@ import type {
   AutoReviewRequest,
   AutoReviewResult,
   CacheCapabilities,
-} from "@rakazo/adapter-kit";
-import type { AutoReviewJudgeDecision } from "@rakazo/core";
-import { isTimeoutError, redactSecrets } from "@rakazo/core";
-import { sitesInText } from "@rakazo/core/egress";
+} from "@autobots/adapter-kit";
+import type { AutoReviewJudgeDecision } from "@autobots/core";
+import { isTimeoutError, redactSecrets } from "@autobots/core";
+import { sitesInText } from "@autobots/core/egress";
 import { z } from "zod";
 import { resolveDeploymentModel } from "../models/deployment-model.js";
 import { parseModelJson } from "../models/model-json.js";
@@ -24,7 +24,7 @@ import {
   buildAutoReviewPrompt,
   truncateReviewText,
 } from "./auto-review.prompt.js";
-import { decisionModel, includedDecisionModel } from "./decision-models.js";
+import { decisionModel } from "./decision-models.js";
 
 const DEFAULT_TIMEOUT_MS = 10_000;
 const MAX_ARGS_CHARS = 8_000;
@@ -39,9 +39,7 @@ export type AutoReviewChecker = {
   thinkingLevel?: AgentRunModel["thinkingLevel"];
   /** The connection the approval choice is pinned to. */
   credentialId?: string;
-  creditOfferingId?: string;
   /** The deployment's operator-funded reviewer, added last so a member's unusable choice still gets a decision. */
-  included?: true;
 };
 
 export type AutoReviewJudgeResult = AutoReviewResult;
@@ -53,7 +51,7 @@ export const SCRIPTED_AUTO_REVIEW_PROVIDER = "scripted";
 export const DEFAULT_JEV_MODEL = "jev-latest";
 
 export function autoReviewTimeoutMs(env: NodeJS.ProcessEnv = process.env): number {
-  const raw = env.RAKAZO_AUTO_REVIEW_TIMEOUT_MS?.trim();
+  const raw = env.AUTOBOTS_AUTO_REVIEW_TIMEOUT_MS?.trim();
   if (!raw) return DEFAULT_TIMEOUT_MS;
   const value = Number(raw);
   if (!Number.isFinite(value) || value < 200 || value > 30_000) return DEFAULT_TIMEOUT_MS;
@@ -71,11 +69,11 @@ export function typesafeApiKey(env: NodeJS.ProcessEnv = process.env): string | u
  * An unreadable value throws rather than falling back, since a typo would quietly loosen the floor.
  */
 export function autoReviewMinConfidence(env: NodeJS.ProcessEnv = process.env): number | undefined {
-  const raw = env.RAKAZO_AUTO_REVIEW_MIN_CONFIDENCE?.trim();
+  const raw = env.AUTOBOTS_AUTO_REVIEW_MIN_CONFIDENCE?.trim();
   if (!raw) return undefined;
   const value = Number(raw);
   if (!Number.isFinite(value) || value < 0 || value > 1)
-    throw new Error("RAKAZO_AUTO_REVIEW_MIN_CONFIDENCE must be a number from 0 to 1");
+    throw new Error("AUTOBOTS_AUTO_REVIEW_MIN_CONFIDENCE must be a number from 0 to 1");
   return value;
 }
 
@@ -85,14 +83,14 @@ function isVerifierKind(value: string | undefined): value is "jev" | "scripted" 
 }
 
 /**
- * `RAKAZO_AUTO_REVIEW_PROVIDER=jev` selects TypeSafe Jev when a key is present;
+ * `AUTOBOTS_AUTO_REVIEW_PROVIDER=jev` selects TypeSafe Jev when a key is present;
  * otherwise the existing LLM checker. `scripted` is the offline test adapter.
  * Any other value remains the LLM provider id (openrouter, anthropic, …).
  */
 export function resolveAutoReviewProviderKind(
   env: NodeJS.ProcessEnv = process.env,
 ): AutoReviewProviderKind {
-  const requested = env.RAKAZO_AUTO_REVIEW_PROVIDER?.trim().toLowerCase();
+  const requested = env.AUTOBOTS_AUTO_REVIEW_PROVIDER?.trim().toLowerCase();
   if (requested === "jev") return typesafeApiKey(env) ? "jev" : "llm";
   if (requested === "scripted" && env.AGENT_RUNTIME === "scripted") return "scripted";
   return "llm";
@@ -104,28 +102,22 @@ export function resolveAutoReviewProviderKind(
  */
 export function resolveAutoReviewChecker(
   env: NodeJS.ProcessEnv = process.env,
-  included = false,
 ): AutoReviewChecker | null {
   const kind = resolveAutoReviewProviderKind(env);
   if (kind === "jev") {
     return {
       provider: JEV_AUTO_REVIEW_PROVIDER,
-      model: env.RAKAZO_AUTO_REVIEW_MODEL?.trim() || DEFAULT_JEV_MODEL,
+      model: env.AUTOBOTS_AUTO_REVIEW_MODEL?.trim() || DEFAULT_JEV_MODEL,
     };
   }
   if (kind === "scripted") {
     return { provider: SCRIPTED_AUTO_REVIEW_PROVIDER, model: "scripted" };
   }
 
-  const overrideProvider = env.RAKAZO_AUTO_REVIEW_PROVIDER?.trim();
-  const overrideModel = env.RAKAZO_AUTO_REVIEW_MODEL?.trim();
+  const overrideProvider = env.AUTOBOTS_AUTO_REVIEW_PROVIDER?.trim();
+  const overrideModel = env.AUTOBOTS_AUTO_REVIEW_MODEL?.trim();
   if (overrideProvider && overrideModel && !isVerifierKind(overrideProvider)) {
     return { provider: overrideProvider, model: overrideModel };
-  }
-
-  if (included && !overrideProvider && !overrideModel) {
-    const model = includedDecisionModel(env);
-    if (model) return { provider: model.provider, model: model.id };
   }
 
   const localIds = localModelIds(env);
@@ -136,43 +128,6 @@ export function resolveAutoReviewChecker(
   const deployment = resolveDeploymentModel(env);
   if (!deployment.model) return null;
   return { provider: deployment.provider, model: deployment.model };
-}
-
-/**
- * The deployment's operator-funded reviewer, when hosted credits include one. It is what a
- * member who chose no approval model runs, and needs no connection or credits of theirs.
- */
-export function includedReviewChecker(
-  creditsEnabled: boolean,
-  env: NodeJS.ProcessEnv = process.env,
-): AutoReviewChecker | null {
-  if (!creditsEnabled) return null;
-  const checker = resolveAutoReviewChecker(env, true);
-  if (
-    !checker ||
-    !decisionModel(checker.provider, checker.model) ||
-    !isAutoReviewCheckerConfigured({ env, checker })
-  )
-    return null;
-  return { ...checker, included: true };
-}
-
-/**
- * Whether the deployment pays for its default reviewer, as runs fund it for a member who chose
- * no approval model: with hosted credits on, a configured decision model or verifier.
- */
-export function deploymentPaysForReview(
-  checker: AutoReviewChecker,
-  creditsEnabled: boolean,
-  env: NodeJS.ProcessEnv = process.env,
-): boolean {
-  return (
-    creditsEnabled &&
-    (Boolean(decisionModel(checker.provider, checker.model)) ||
-      checker.provider === JEV_AUTO_REVIEW_PROVIDER ||
-      checker.provider === SCRIPTED_AUTO_REVIEW_PROVIDER) &&
-    isAutoReviewCheckerConfigured({ env, checker })
-  );
 }
 
 /**

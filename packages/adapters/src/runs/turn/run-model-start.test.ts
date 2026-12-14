@@ -17,7 +17,6 @@ it("starts on the authorized organization key without hosted model access", asyn
       },
     },
     secretStore: { load },
-    billingEnabled: true,
   } as unknown as ExecutorDeps;
   const run = { id: "run", userId: "user", spaceId: "space", modelPinned: false };
   const backups = runModelBackups(deps, run, {}, false, vi.fn(), true);
@@ -52,7 +51,6 @@ it("fails a removed organization selection before reading saved personal backups
       userModelRoleChoice: { findMany: findPersonalChoices },
       spaceSettingOverride: { findUnique: async () => null },
     },
-    billingEnabled: false,
   } as unknown as ExecutorDeps;
   const run = { id: "run", userId: "user", spaceId: "space", modelPinned: false };
   const backups = runModelBackups(deps, run, {}, false, vi.fn(), true);
@@ -92,7 +90,6 @@ it("leaves out a backup whose provider the member declined in the Space", async 
       userModelPreference: { findMany: async () => [] },
       userModelCredential: { findMany: async () => [] },
     },
-    billingEnabled: false,
   } as unknown as ExecutorDeps;
   const run = { id: "run", userId: "user", spaceId: "space", modelPinned: false };
   const backups = await runModelBackups(deps, run, {}, false, vi.fn()).load();

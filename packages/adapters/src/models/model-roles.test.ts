@@ -1,4 +1,4 @@
-import type { PrismaClient } from "@rakazo/db";
+import type { PrismaClient } from "@autobots/db";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { DeploymentModelDefaults, MemberMainModel } from "./model-roles.js";
 import {
@@ -153,19 +153,6 @@ describe("configured model selection", () => {
       },
     },
     {
-      name: "runs a deployment-managed main model on the funded provider",
-      input: {
-        main: { provider: "deployment-provider", modelId: "managed-model", credential: null },
-        hostedProvider: "deployment-provider",
-      },
-      expected: {
-        provider: "deployment-provider",
-        id: "managed-model",
-        credential: null,
-        thinkingLevel: null,
-      },
-    },
-    {
       name: "applies the main model's own thinking level",
       input: { main: { ...main, thinkingLevel: "low" } },
       expected: {
@@ -229,7 +216,10 @@ describe("model roles", () => {
     });
     expect(
       deploymentModelRole("approval", {
-        env: { RAKAZO_AUTO_REVIEW_PROVIDER: "local-provider", RAKAZO_AUTO_REVIEW_MODEL: "judge" },
+        env: {
+          AUTOBOTS_AUTO_REVIEW_PROVIDER: "local-provider",
+          AUTOBOTS_AUTO_REVIEW_MODEL: "judge",
+        },
       }),
     ).toEqual({ primary: { provider: "local-provider", modelId: "judge" }, backups: [] });
   });
@@ -358,64 +348,16 @@ describe("model roles", () => {
 });
 
 afterEach(() => vi.unstubAllEnvs());
-it("falls back from an unapproved bot override even on an approved provider", () => {
-  vi.stubEnv(
-    "MODEL_CREDIT_OFFERINGS",
-    JSON.stringify({
-      defaultOfferingId: "approved",
-      offerings: [
-        {
-          id: "approved",
-          connectionId: "operator",
-          provider: "bot-provider",
-          modelId: "approved-model",
-          price: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 },
-        },
-      ],
-    }),
-  );
-  expect(
-    selectConfiguredModel({ ...defaults, override: bot, hostedProvider: "bot-provider" }),
-  ).toMatchObject({ provider: main.provider, id: main.modelId, credential: main.credential });
-  expect(
-    selectConfiguredModel({
-      ...defaults,
-      override: { ...bot, modelId: "approved-model" },
-      hostedProvider: "bot-provider",
-    }),
-  ).toMatchObject({ provider: "bot-provider", id: "approved-model", credential: null });
-});
-
-it.each([undefined, "personal", "credits"])(
+it.each([undefined, "personal"])(
   "falls back only for an unpinned legacy main choice (pin=%s)",
   (pin) => {
-    vi.stubEnv(
-      "MODEL_CREDIT_OFFERINGS",
-      JSON.stringify({
-        defaultOfferingId: "approved",
-        offerings: [
-          {
-            id: "approved",
-            connectionId: "operator",
-            provider: "deployment-provider",
-            modelId: "deployment-model",
-            price: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 },
-          },
-        ],
-      }),
-    );
     const selected = selectConfiguredModel({
       ...defaults,
       main: {
         ...main,
         credential: null,
-        ...(pin === "personal"
-          ? { credentialId: "removed-personal" }
-          : pin === "credits"
-            ? { creditOfferingId: "withdrawn-offering" }
-            : {}),
+        ...(pin === "personal" ? { credentialId: "removed-personal" } : {}),
       },
-      hostedProvider: "deployment-provider",
       defaults: { settings: null, deployment: deploymentDefaults.deployment },
     });
     expect(selected).toMatchObject(
@@ -423,48 +365,15 @@ it.each([undefined, "personal", "credits"])(
         ? { provider: main.provider, id: main.modelId }
         : { provider: "deployment-provider", id: "deployment-model" },
     );
-    if (pin)
-      expect(selected.connectionId).toBe(
-        pin === "personal" ? "removed-personal" : "credits:withdrawn-offering",
-      );
+    if (pin) expect(selected.connectionId).toBe("removed-personal");
   },
 );
-
-it("uses the approved default when owner settings name an unapproved model", () => {
-  const entry = {
-    id: "default-offering",
-    connectionId: "operator-connection",
-    provider: "approved-provider",
-    modelId: "approved-model",
-    price: { input: 1, output: 2, cacheRead: 0, cacheWrite: 0 },
-  };
-  const env = {
-    MODEL_CREDIT_OFFERINGS: JSON.stringify({ defaultOfferingId: entry.id, offerings: [entry] }),
-  };
-  expect(deploymentModelRole("main", { ...deploymentDefaults, env }).primary).toEqual({
-    provider: entry.provider,
-    modelId: entry.modelId,
-  });
-  expect(
-    deploymentModelRole("main", {
-      ...deploymentDefaults,
-      env: { MODEL_CREDIT_OFFERINGS: JSON.stringify({ defaultOfferingId: null, offerings: [] }) },
-    }).primary,
-  ).toBeNull();
-  expect(
-    deploymentModelRole("main", {
-      settings: { defaultModelProvider: entry.provider, defaultModelId: entry.modelId },
-      env,
-    }).primary,
-  ).toEqual({ provider: entry.provider, modelId: entry.modelId });
-});
 
 describe("an admin's default for everyone", () => {
   const saved = {
     deploymentModelProvider: "anthropic",
     deploymentModelId: "claude-sonnet-5",
     deploymentModelCredentialCipher: "sealed-admin-key",
-    modelCreditsEnabled: false,
   };
   const deployment = { provider: "openrouter", model: "anthropic/claude-haiku-5.5" };
   afterEach(() => vi.unstubAllEnvs());
@@ -474,15 +383,6 @@ describe("an admin's default for everyone", () => {
       provider: "anthropic",
       modelId: "claude-sonnet-5",
     });
-  });
-
-  it("leaves the environment's model in charge on a credits deployment", () => {
-    expect(
-      deploymentModelRole("main", {
-        settings: { ...saved, modelCreditsEnabled: true },
-        deployment,
-      }).primary,
-    ).toEqual({ provider: "openrouter", modelId: "anthropic/claude-haiku-5.5" });
   });
 
   it("falls back to the environment if an update removes the saved model", () => {
@@ -495,60 +395,10 @@ describe("an admin's default for everyone", () => {
   });
 
   it("leaves the environment's model in charge once the allowlist refuses its provider", () => {
-    vi.stubEnv("RAKAZO_MODEL_PROVIDER_ALLOWLIST", "openrouter");
+    vi.stubEnv("AUTOBOTS_MODEL_PROVIDER_ALLOWLIST", "openrouter");
     expect(deploymentModelRole("main", { settings: saved, deployment }).primary).toEqual({
       provider: "openrouter",
       modelId: "anthropic/claude-haiku-5.5",
     });
   });
-});
-
-it("runs an own-key plan's credit on the cheapest offering, and on the deployment's model without offerings", () => {
-  const offering = (id: string, input: number, output: number) => ({
-    id,
-    connectionId: "operator-connection",
-    provider: "approved-provider",
-    modelId: `${id}-model`,
-    price: { input, output, cacheRead: 0, cacheWrite: 0 },
-  });
-  const env = {
-    MODEL_CREDIT_OFFERINGS: JSON.stringify({
-      defaultOfferingId: "frontier",
-      offerings: [offering("frontier", 5, 25), offering("small", 0.5, 2), offering("mid", 1, 4)],
-    }),
-  };
-  expect(deploymentModelRole("main", { ...deploymentDefaults, env }).primary).toEqual({
-    provider: "approved-provider",
-    modelId: "frontier-model",
-  });
-  expect(
-    deploymentModelRole("main", { ...deploymentDefaults, env, unspentCreditGrant: true }).primary,
-  ).toEqual({ provider: "approved-provider", modelId: "small-model" });
-  expect(
-    deploymentModelRole("main", { ...deploymentDefaults, env: {}, unspentCreditGrant: true }),
-  ).toEqual(deploymentModelRole("main", { ...deploymentDefaults, env: {} }));
-});
-
-it("skips a cheaper offering whose provider the deployment does not allow", () => {
-  vi.stubEnv("RAKAZO_MODEL_PROVIDER_ALLOWLIST", "allowed-provider");
-  const offering = (id: string, provider: string, price: number) => ({
-    id,
-    connectionId: "operator-connection",
-    provider,
-    modelId: `${id}-model`,
-    price: { input: price, output: price, cacheRead: 0, cacheWrite: 0 },
-  });
-  const env = {
-    MODEL_CREDIT_OFFERINGS: JSON.stringify({
-      defaultOfferingId: "frontier",
-      offerings: [
-        offering("frontier", "allowed-provider", 5),
-        offering("mid", "allowed-provider", 1),
-        offering("blocked", "blocked-provider", 0.1),
-      ],
-    }),
-  };
-  expect(
-    deploymentModelRole("main", { ...deploymentDefaults, env, unspentCreditGrant: true }).primary,
-  ).toEqual({ provider: "allowed-provider", modelId: "mid-model" });
 });

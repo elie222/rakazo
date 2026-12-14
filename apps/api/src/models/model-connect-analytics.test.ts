@@ -1,16 +1,15 @@
-import type { PiOAuthPending } from "@rakazo/adapters";
-import type { Actor } from "@rakazo/contracts";
+import type { PiOAuthPending } from "@autobots/adapters";
+import type { Actor } from "@autobots/contracts";
 import {
   AnalyticsEvent,
   MODEL_KEY_REJECTED_ERROR,
   OPENAI_COMPATIBLE_PROVIDER_ID,
-} from "@rakazo/contracts";
+} from "@autobots/contracts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { RouterDeps } from "../router.js";
 import {
   modelConnectErrorKind,
   modelConnectProperties,
-  recordCreditsChoice,
   recordSignInEnded,
   recordSignInStep,
   signInRecorder,
@@ -56,7 +55,7 @@ describe("model connect analytics", () => {
     const update = vi.fn(async () => ({ modelConnectStarts: ++count }));
     const updateMany = vi.fn(async () => ({ count: 1 }));
     const deps = {
-      analytics: { capture, setPersonProperties: vi.fn(), flush: async () => undefined },
+      analytics: { capture, flush: async () => undefined },
       prisma: { user: { update, updateMany } },
     } as unknown as RouterDeps;
     return { deps, capture, update, updateMany };
@@ -133,7 +132,7 @@ describe("model connect analytics", () => {
 
   it("records a sign-in's outcome by how it began, not by what its person has since", () => {
     const capture = vi.fn();
-    const analytics = { capture, setPersonProperties: vi.fn(), flush: async () => undefined };
+    const analytics = { capture, flush: async () => undefined };
 
     signInRecorder(analytics, "user-1", undefined)("openai-codex", { name: "model_connected" });
     expect(capture).not.toHaveBeenCalled();
@@ -160,27 +159,6 @@ describe("model connect analytics", () => {
     expect(modelSetup).not.toHaveBeenCalled();
   });
 
-  it("connects a credits choice at once when credits can run a model, else waits for the purchase", async () => {
-    const { deps, capture, updateMany } = measuredDeps();
-    modelSetup.mockResolvedValue({ needsModel: true });
-    const started = await startModelConnect(deps, actor, "credits", undefined, { surface: "ios" });
-
-    await recordCreditsChoice(deps, actor, started);
-    expect(capture).toHaveBeenCalledTimes(1);
-    expect(updateMany).toHaveBeenCalledWith({
-      where: { id: "user-1", modelConnectStarts: 1 },
-      data: { pendingCreditsConnect: 1 },
-    });
-
-    modelSetup.mockResolvedValue({ needsModel: false });
-    await recordCreditsChoice(deps, actor, started);
-    expect(updateMany).toHaveBeenCalledTimes(1);
-    expect(capture.mock.calls[1]).toEqual([
-      "user-1",
-      { name: "model_connected", method: "credits", surface: "ios", attempt: 1 },
-    ]);
-  });
-
   const signIn: PiOAuthPending = {
     userId: "user-1",
     provider: "openai-codex",
@@ -191,7 +169,7 @@ describe("model connect analytics", () => {
 
   it("reports sign-in steps and endings with fixed fields the contract accepts", () => {
     const capture = vi.fn();
-    const analytics = { capture, setPersonProperties: vi.fn(), flush: async () => undefined };
+    const analytics = { capture, flush: async () => undefined };
 
     recordSignInStep(analytics, signIn, "code_issued");
     recordSignInStep(analytics, { ...signIn, mode: "auth-url" }, "page_opened");
@@ -224,7 +202,7 @@ describe("model connect analytics", () => {
 
   it("leaves out a sign-in that is not measured, an unknown app and an unknown provider", () => {
     const capture = vi.fn();
-    const analytics = { capture, setPersonProperties: vi.fn(), flush: async () => undefined };
+    const analytics = { capture, flush: async () => undefined };
 
     recordSignInStep(analytics, { ...signIn, measure: undefined }, "code_issued");
     recordSignInEnded(analytics, { ...signIn, measure: undefined, reason: "cancelled" });

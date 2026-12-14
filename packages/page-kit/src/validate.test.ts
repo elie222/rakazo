@@ -1,4 +1,4 @@
-import { PAGE_SOURCE_MAX_BYTES } from "@rakazo/contracts";
+import { PAGE_SOURCE_MAX_BYTES } from "@autobots/contracts";
 import { describe, expect, it } from "vitest";
 import { pageViewerCode } from "./compile.js";
 import { PAGE_HELPERS, PAGE_KIT_COMPONENTS } from "./components.js";
@@ -48,7 +48,7 @@ describe("checkPageSource", () => {
     ],
     [
       "imports of React and the kit, which change nothing",
-      "import React, { useEffect } from 'react';\nimport * as Kit from 'rakazo/page';\nimport { Page as P, Status } from \"rakazo/page\";\nfunction App() { useEffect(() => {}, []); return <P title='t'><Status>ok</Status><Kit.Text /></P>; }",
+      "import React, { useEffect } from 'react';\nimport * as Kit from 'autobots/page';\nimport { Page as P, Status } from \"autobots/page\";\nfunction App() { useEffect(() => {}, []); return <P title='t'><Status>ok</Status><Kit.Text /></P>; }",
     ],
     [
       "HTML escapes where JSX decodes them",
@@ -87,22 +87,22 @@ describe("checkPageSource", () => {
     [
       "an import from any other module",
       "import x from 'lodash';\nconst App = () => <Text />;",
-      'line 1: only "react" and "rakazo/page" can be imported',
+      'line 1: only "react" and "autobots/page" can be imported',
     ],
     [
       "a dynamic import, even of React",
       "const App = () => <Text />;\nconst later = import('react');",
-      'line 2: only "react" and "rakazo/page" can be imported',
+      'line 2: only "react" and "autobots/page" can be imported',
     ],
     [
       "a name the kit does not have",
-      "import { Page, Card as C } from 'rakazo/page';\nconst App = () => <Page title='t' />;",
+      "import { Page, Card as C } from 'autobots/page';\nconst App = () => <Page title='t' />;",
       "line 1: Card is not in the kit",
     ],
     [
       "a default import from the kit",
-      "import Kit from 'rakazo/page';\nconst App = () => <Text />;",
-      'line 1: "rakazo/page" has no default export',
+      "import Kit from 'autobots/page';\nconst App = () => <Text />;",
+      'line 1: "autobots/page" has no default export',
     ],
     [
       "require",
@@ -351,7 +351,7 @@ describe("checkPageSource", () => {
     ).toEqual(["ask", "notify"]);
     expect(
       abilities(
-        "import { askBot as ask } from 'rakazo/page';\nconst App = () => <Button label='Ask' onClick={() => ask('x')} />;",
+        "import { askBot as ask } from 'autobots/page';\nconst App = () => <Button label='Ask' onClick={() => ask('x')} />;",
       ),
     ).toEqual(["ask"]);
     // An escaped name still reaches the helper.
@@ -360,7 +360,7 @@ describe("checkPageSource", () => {
     ).toEqual(["ask"]);
     expect(
       abilities(
-        "import * as Kit from 'rakazo/page';\nconst App = () => <Kit.Text>askBot</Kit.Text>;",
+        "import * as Kit from 'autobots/page';\nconst App = () => <Kit.Text>askBot</Kit.Text>;",
       ),
     ).toEqual(["ask", "notify"]);
   });
@@ -369,12 +369,12 @@ describe("checkPageSource", () => {
     for (const name of PAGE_HELPERS)
       expect(
         checkPageSource(
-          `import {${name}} from 'rakazo/page'; export default function App(){return <Page title="x"/>}`,
+          `import {${name}} from 'autobots/page'; export default function App(){return <Page title="x"/>}`,
         ).ok,
       ).toBe(true);
     expect(
       checkPageSource(
-        `import {missing} from 'rakazo/page'; export default function App(){return <Page title="x"/>}`,
+        `import {missing} from 'autobots/page'; export default function App(){return <Page title="x"/>}`,
       ).ok,
     ).toBe(false);
   });

@@ -1,13 +1,12 @@
-import type { TransactionalEmailProvider } from "@rakazo/adapter-kit";
-import { EmailRecipientRejectedError } from "@rakazo/adapter-kit";
+import type { TransactionalEmailProvider } from "@autobots/adapter-kit";
+import { EmailRecipientRejectedError } from "@autobots/adapter-kit";
 import {
   configuredBotEmailProvider,
   EmailEmulator,
   configuredEmailProvider as providerFor,
-} from "@rakazo/adapters";
-import { emailCopyAvailable } from "@rakazo/auth";
-import { isLocalhostOrLoopbackIp, LIFECYCLE_EMAIL_KINDS } from "@rakazo/contracts";
-import { getLogger } from "@rakazo/logging";
+} from "@autobots/adapters";
+import { isLocalhostOrLoopbackIp } from "@autobots/contracts";
+import { getLogger } from "@autobots/logging";
 import type { AppEnv } from "../env.js";
 
 export function configuredEmailProvider(
@@ -32,10 +31,7 @@ export function emailErrorLogger(message: string) {
 }
 
 /** The API's account mail, the local emulator standing in for it, and bots' own mail. */
-export function apiEmail(
-  env: AppEnv,
-  { override, singleProcess }: { override?: TransactionalEmailProvider; singleProcess: boolean },
-) {
+export function apiEmail(env: AppEnv, { override }: { override?: TransactionalEmailProvider }) {
   const configuredEmail = override ?? configuredEmailProvider(env);
   const localEmailEmulator =
     !configuredEmail && env.emailEmulator
@@ -49,16 +45,10 @@ export function apiEmail(
     throw new Error("EMAIL_EMULATOR requires API_HOST to be a loopback host");
   }
   const email: TransactionalEmailProvider | undefined = configuredEmail ?? localEmailEmulator;
-  // Lifecycle mail goes out only where the deployment supplies its copy. The worker sends it, and
-  // the local emulator lives in this process, so the emulator counts only in single-process mode.
-  const lifecycleEmailKinds =
-    (configuredEmail ?? (singleProcess ? email : undefined))
-      ? LIFECYCLE_EMAIL_KINDS.filter((kind) => emailCopyAvailable(kind))
-      : [];
   const botEmail: TransactionalEmailProvider | undefined =
     configuredBotEmailProvider({
       smtpUrl: env.botEmailSmtpUrl,
       domain: env.inboundEmail?.domain,
     }) ?? localEmailEmulator;
-  return { email, localEmailEmulator, lifecycleEmailKinds, botEmail };
+  return { email, localEmailEmulator, botEmail };
 }

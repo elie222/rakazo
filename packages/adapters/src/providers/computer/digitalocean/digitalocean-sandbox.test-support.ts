@@ -1,4 +1,4 @@
-import type { UnreferencedMachineRecords } from "@rakazo/adapter-kit";
+import type { UnreferencedMachineRecords } from "@autobots/adapter-kit";
 import { parse } from "shell-quote";
 import { TarReader } from "../../../computers/sandbox/exec-computer.js";
 import { fakeWorkspaceArchive } from "../../../computers/sandbox/remote-desktop-sandbox.test-support.js";

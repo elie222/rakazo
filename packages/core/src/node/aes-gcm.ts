@@ -2,7 +2,7 @@ import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 
 export const AES_GCM_NONCE_BYTES = 12;
 const TAG_BYTES = 16;
-export const AES_GCM_OVERHEAD_BYTES = AES_GCM_NONCE_BYTES + TAG_BYTES;
+const AES_GCM_OVERHEAD_BYTES = AES_GCM_NONCE_BYTES + TAG_BYTES;
 
 /** Seal a payload as a 96-bit nonce, 128-bit tag and ciphertext, in that order. */
 export function sealAesGcm(

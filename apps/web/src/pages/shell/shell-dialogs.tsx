@@ -1,6 +1,6 @@
+import type { Bot, BotAvatarSet, BotSection, Group, Space } from "@autobots/contracts";
+import { DEFAULT_NEW_BOT_AVATAR_SET } from "@autobots/contracts";
 import { Trans } from "@lingui/react/macro";
-import type { Bot, BotAvatarSet, BotSection, Group, Space } from "@rakazo/contracts";
-import { DEFAULT_NEW_BOT_AVATAR_SET } from "@rakazo/contracts";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import type { ComponentProps, RefObject } from "react";
 import { useDeferredValue, useState } from "react";

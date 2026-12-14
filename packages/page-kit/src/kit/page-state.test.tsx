@@ -67,14 +67,14 @@ describe("usePageState", () => {
       ["bad key", false],
     ]);
     set("note", "Adapter");
-    expect(posted).toEqual([{ type: "rakazo-page:state", values: { note: "Adapter" } }]);
+    expect(posted).toEqual([{ type: "autobots-page:state", values: { note: "Adapter" } }]);
     set("note", "Adapter for EU");
     set("ticks", { passport: true });
     set("bad key", true);
     expect(posted).toHaveLength(1);
     vi.advanceTimersByTime(400);
     expect(posted[1]).toEqual({
-      type: "rakazo-page:state",
+      type: "autobots-page:state",
       values: { note: "Adapter for EU", ticks: { passport: true } },
     });
     expect(shown("bad key")).toBe("true");
@@ -111,11 +111,13 @@ describe("usePageState", () => {
       [false, false],
     ]);
     act(() => boxes[1]!.click());
-    expect(posted).toEqual([{ type: "rakazo-page:state", values: { packing: { charger: true } } }]);
+    expect(posted).toEqual([
+      { type: "autobots-page:state", values: { packing: { charger: true } } },
+    ]);
     act(() => boxes[0]!.click());
     act(() => window.dispatchEvent(new Event("pagehide")));
     expect(posted[1]).toEqual({
-      type: "rakazo-page:state",
+      type: "autobots-page:state",
       values: { packing: { charger: true, Passport: false } },
     });
   });

@@ -1,5 +1,3 @@
-import { carryPlanSelection } from "../../lib/billing/plan-selection";
-
 const SETTINGS_SECTIONS = [
   "general",
   "organization",
@@ -15,7 +13,6 @@ const SETTINGS_SECTIONS = [
   "usage",
   "computer",
   "labs",
-  "billing",
   "updates",
 ] as const;
 
@@ -92,7 +89,5 @@ export function searchString(params: URLSearchParams): string {
 /** Only the overlay params, for redirects that change the route but should keep the overlay open. */
 export function shellOverlaySearch(params: URLSearchParams): string {
   const next = withShellOverlay(new URLSearchParams(), readShellOverlay(params));
-  // The plan choice opens above the shell from its own link, so it survives the redirect too.
-  carryPlanSelection(params, next);
   return searchString(next);
 }

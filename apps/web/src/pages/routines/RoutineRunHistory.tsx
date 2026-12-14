@@ -1,15 +1,15 @@
-import { Trans, useLingui } from "@lingui/react/macro";
-import type { RoutineRun, RoutineRunCursor } from "@rakazo/contracts";
+import type { RoutineRun, RoutineRunCursor } from "@autobots/contracts";
 import {
   formatRoutineRunAt,
   mergeRoutineRunPages,
   normalizeRunError,
   routineHistoryPage,
   routineRunAt,
-} from "@rakazo/core";
-import { routineRunLateLabel, runStatusLabel } from "@rakazo/i18n/activity";
-import { translateRunError } from "@rakazo/i18n/run-error";
-import { Button, SectionHeading, Spinner } from "@rakazo/ui-web";
+} from "@autobots/core";
+import { routineRunLateLabel, runStatusLabel } from "@autobots/i18n/activity";
+import { translateRunError } from "@autobots/i18n/run-error";
+import { Button, SectionHeading, Spinner } from "@autobots/ui-web";
+import { Trans, useLingui } from "@lingui/react/macro";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { ChevronRight } from "lucide-react";
 import { Link } from "react-router-dom";

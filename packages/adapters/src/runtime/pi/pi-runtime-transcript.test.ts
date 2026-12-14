@@ -1,4 +1,4 @@
-import type { AgentRunRequest } from "@rakazo/adapter-kit";
+import type { AgentRunRequest } from "@autobots/adapter-kit";
 import { describe, expect, it } from "vitest";
 import {
   historyReplaysOutsideContent,
@@ -209,7 +209,7 @@ describe("Pi turn transcript", () => {
     );
     expect(JSON.stringify(replayed)).not.toContain("<current_time>");
     // The prompt is listed under the person's message, not the reply.
-    expect(whole[0]).toMatchObject({ role: "user", rakazoMessageId: "ask-0" });
+    expect(whole[0]).toMatchObject({ role: "user", autobotsMessageId: "ask-0" });
     expect(replayed.at(-1)).toMatchObject({ role: "assistant", content: [{ text: "Saved a." }] });
   });
 });

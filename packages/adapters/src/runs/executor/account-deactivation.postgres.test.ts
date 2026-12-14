@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
-import type { BackgroundJob } from "@rakazo/adapter-kit";
-import type { PrismaClient } from "@rakazo/db";
+import type { BackgroundJob } from "@autobots/adapter-kit";
+import type { PrismaClient } from "@autobots/db";
 import {
   appendEvent,
   asSystem,
@@ -9,7 +9,7 @@ import {
   createRepos,
   provisionMessagingIdentity,
   runAsSystem,
-} from "@rakazo/db";
+} from "@autobots/db";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createRunExecutor } from "./executor.js";
 
@@ -42,7 +42,7 @@ describePostgres("a deactivated account's work (PostgreSQL)", () => {
     const { userId, spaceId, botId, threadId } = await runAsSystem("deactivation fixture", () =>
       provisionMessagingIdentity(db.prisma, {
         provider: "email",
-        address: `deactivation-${randomUUID()}@rakazo.test`,
+        address: `deactivation-${randomUUID()}@autobots.test`,
       }),
     );
     const identity = { userId, spaceId, botId, threadId };

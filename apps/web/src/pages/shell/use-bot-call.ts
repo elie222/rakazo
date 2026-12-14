@@ -1,4 +1,4 @@
-import type { Bot, VoiceStatus } from "@rakazo/contracts";
+import type { Bot, VoiceStatus } from "@autobots/contracts";
 import { setCallMinimized, startCall, useCallSession } from "../../lib/calls/call-session";
 
 /** The call in progress, and calling a bot from the chat. */

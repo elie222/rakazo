@@ -1,5 +1,5 @@
-import { EmailEmulator } from "@rakazo/adapters";
-import { writeEmailCopyDir } from "@rakazo/auth/test-email-copy";
+import { EmailEmulator } from "@autobots/adapters";
+import { writeEmailCopyDir } from "@autobots/auth/test-email-copy";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { marketingEmailRoutes, sendWelcomeEmail, unsubscribeUrl } from "./marketing-email.js";
 

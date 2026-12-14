@@ -1,6 +1,7 @@
 /// <reference lib="dom" />
+
+import { MAX_CHART_DATA_ROWS } from "@autobots/contracts/chart-limits";
 import * as Plot from "@observablehq/plot";
-import { MAX_CHART_DATA_ROWS } from "@rakazo/contracts/chart-limits";
 import { autoType, csvParseRows, tsvParseRows } from "d3-dsv";
 
 /**

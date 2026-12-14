@@ -1,7 +1,7 @@
+import type { OrganizationInvitationPreview } from "@autobots/contracts";
+import { Button, cn } from "@autobots/ui-web";
 import { Trans } from "@lingui/react/macro";
 import { ORPCError } from "@orpc/client";
-import type { OrganizationInvitationPreview } from "@rakazo/contracts";
-import { Button, cn } from "@rakazo/ui-web";
 import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { useSave } from "../../lib/query/query";
@@ -90,7 +90,7 @@ export function JoinOrganizationPage() {
         }}
       >
         <Button type="submit" size="xl" className={submitClass}>
-          {state.kind === "error" ? <Trans>Retry</Trans> : <Trans>Open Rakazo</Trans>}
+          {state.kind === "error" ? <Trans>Retry</Trans> : <Trans>Open Autobots</Trans>}
         </Button>
       </AuthFrame>
     );

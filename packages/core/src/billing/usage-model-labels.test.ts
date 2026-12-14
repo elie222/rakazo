@@ -1,4 +1,4 @@
-import { expectLinearTime } from "@rakazo/contracts/test-timing";
+import { expectLinearTime } from "@autobots/contracts/test-timing";
 import { expect, it } from "vitest";
 import { usageHistoryBars, usageModelKey, usageModelLabels } from "./usage-model-labels.js";
 

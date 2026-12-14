@@ -1,7 +1,7 @@
-import type { HistoryToolStep, RunTrigger } from "@rakazo/contracts";
-import { RUN_TRIGGERS } from "@rakazo/contracts";
-import { appendToolCallSegment } from "@rakazo/core";
-import { getLogger } from "@rakazo/logging";
+import type { HistoryToolStep, RunTrigger } from "@autobots/contracts";
+import { RUN_TRIGGERS } from "@autobots/contracts";
+import { appendToolCallSegment } from "@autobots/core";
+import { getLogger } from "@autobots/logging";
 import { describe, expect, it, vi } from "vitest";
 import type { ReplyState, RunContext } from "../assembly/run-context.js";
 import { redactBlocks } from "../assembly/run-messages.js";
@@ -160,16 +160,6 @@ describe("tool step outcomes", () => {
     expect(
       keptToolResult(
         { ...base, name: "generate_secret", result: { content: [{ type: "text", text: "v" }] } },
-        [],
-      ),
-    ).toBeUndefined();
-    expect(
-      keptToolResult(
-        {
-          ...base,
-          name: "read_meeting_transcript",
-          result: { content: [{ type: "text", text: "Recorded speech" }] },
-        },
         [],
       ),
     ).toBeUndefined();

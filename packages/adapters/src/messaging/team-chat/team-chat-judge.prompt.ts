@@ -1,4 +1,4 @@
-import { sanitizeMessagingLabel, sliceWellFormed } from "@rakazo/core";
+import { sanitizeMessagingLabel, sliceWellFormed } from "@autobots/core";
 import { formatCurrentTimeInstruction } from "../../runs/assembly/current-time.prompt.js";
 import type { TeamChatEngagementMessage } from "./team-chat-judge.js";
 

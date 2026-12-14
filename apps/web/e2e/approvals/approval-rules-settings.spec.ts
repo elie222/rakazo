@@ -1,5 +1,5 @@
+import { connectionToolRuleValue } from "@autobots/contracts";
 import { expect, test } from "@playwright/test";
-import { connectionToolRuleValue } from "@rakazo/contracts";
 import {
   captureScreenshot,
   completeOnboarding,
@@ -11,7 +11,7 @@ import {
 test("picks a tool for a rule and moves it from Always ask to Blocked", async ({
   page,
 }, testInfo) => {
-  await signup(page, `approval-rules-${Date.now()}@rakazo.test`, "password12", "Permissions");
+  await signup(page, `approval-rules-${Date.now()}@autobots.test`, "password12", "Permissions");
   await completeOnboarding(page);
   const settings = await openUserSettings(page);
   await settings.getByTestId("settings-nav-confirmations").click();
@@ -30,7 +30,7 @@ test("picks a tool for a rule and moves it from Always ask to Blocked", async ({
 });
 
 test("shows the connection and exact path beside a scoped rule", async ({ page }, testInfo) => {
-  await signup(page, `scoped-approval-${Date.now()}@rakazo.test`, "password12", "Permissions");
+  await signup(page, `scoped-approval-${Date.now()}@autobots.test`, "password12", "Permissions");
   await completeOnboarding(page);
   const path = "tools.notes.renameNote";
   await rpc(page, "approvalRules/set", {

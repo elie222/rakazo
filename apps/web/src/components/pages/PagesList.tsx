@@ -1,9 +1,8 @@
-import { Trans, useLingui } from "@lingui/react/macro";
-import { PageIcon } from "@rakazo/chat-ui/web";
-import type { PageSummary, PageVisibility } from "@rakazo/contracts";
-import { PAGE_TITLE_MAX_LENGTH } from "@rakazo/contracts";
-import { uniquePages } from "@rakazo/core";
-import { pageSharingLabel } from "@rakazo/i18n/page-review";
+import { PageIcon } from "@autobots/chat-ui/web";
+import type { PageSummary, PageVisibility } from "@autobots/contracts";
+import { PAGE_TITLE_MAX_LENGTH } from "@autobots/contracts";
+import { uniquePages } from "@autobots/core";
+import { pageSharingLabel } from "@autobots/i18n/page-review";
 import {
   Button,
   DropdownMenu,
@@ -12,7 +11,8 @@ import {
   DropdownMenuTrigger,
   SectionHeading,
   Spinner,
-} from "@rakazo/ui-web";
+} from "@autobots/ui-web";
+import { Trans, useLingui } from "@lingui/react/macro";
 import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { ChevronRight, Globe, MoreHorizontal, Search, Users } from "lucide-react";
 import { useDeferredValue, useState } from "react";

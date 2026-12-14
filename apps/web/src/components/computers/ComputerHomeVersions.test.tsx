@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { COMPUTER_RUNNING_ERROR } from "@rakazo/contracts";
+import { COMPUTER_RUNNING_ERROR } from "@autobots/contracts";
 import { QueryClient } from "@tanstack/react-query";
 import type { ComponentProps, ReactNode } from "react";
 import { act } from "react";
@@ -7,7 +7,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createQueryRoot as createRoot } from "../../lib/query/query-root.test-support";
 import { ComputerHomeVersions } from "./ComputerHomeVersions";
 
-vi.mock("@rakazo/ui-web", () => ({
+vi.mock("@autobots/ui-web", () => ({
   Button: (props: ComponentProps<"button">) => <button {...props} />,
   RadioGroup: ({
     children,

@@ -1,4 +1,4 @@
-import type { ReplyQuote, ThreadMessage } from "@rakazo/contracts";
+import type { ReplyQuote, ThreadMessage } from "@autobots/contracts";
 
 /** A text send shown in its chat before its stored message arrives. */
 export type PendingSend = {

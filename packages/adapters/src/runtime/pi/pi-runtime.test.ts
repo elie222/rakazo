@@ -1,4 +1,4 @@
-import type { ConnectorTool } from "@rakazo/adapter-kit";
+import type { ConnectorTool } from "@autobots/adapter-kit";
 import { describe, expect, it } from "vitest";
 import {
   agentToolDefinitions,
@@ -82,8 +82,8 @@ describe("describeToolActivity", () => {
     expect(describeToolActivity("create_space", { name: "Customer support" })).toBe(
       "Creating space: Customer support",
     );
-    expect(describeToolActivity("web_search", { query: "rakazo agents" })).toBe(
-      "Searching the web: rakazo agents",
+    expect(describeToolActivity("web_search", { query: "autobots agents" })).toBe(
+      "Searching the web: autobots agents",
     );
     expect(describeToolActivity("web_fetch", { url: "https://example.com" })).toBe(
       "Reading page: https://example.com/",

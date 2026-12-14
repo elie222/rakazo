@@ -1,7 +1,7 @@
+import type { BotSecretMetadata, CredentialProvidersStatus } from "@autobots/contracts";
+import { CREDENTIAL_PROVIDER_LIMIT } from "@autobots/contracts";
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import type { BotSecretMetadata, CredentialProvidersStatus } from "@rakazo/contracts";
-import { CREDENTIAL_PROVIDER_LIMIT } from "@rakazo/contracts";
 import { lazy, Suspense, useCallback, useMemo, useState } from "react";
 import { Alert } from "react-native";
 import { accountRpcQuery, targetRpcQuery } from "../../lib/query/query";

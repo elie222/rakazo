@@ -18,7 +18,7 @@ vi.mock("../../lib/query/rpc", () => ({
 }));
 vi.mock("../../lib/locale/relative-time", () => ({ formatRelativeTime: () => "2h ago" }));
 const toast = vi.hoisted(() => ({ error: vi.fn() }));
-vi.mock("@rakazo/ui-web", async () => {
+vi.mock("@autobots/ui-web", async () => {
   const { createContext, useContext } = await import("react");
   type Choice = {
     value: string;

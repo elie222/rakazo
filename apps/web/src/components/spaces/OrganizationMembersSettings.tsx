@@ -1,10 +1,9 @@
-import { Trans, useLingui } from "@lingui/react/macro";
 import type {
   OrganizationInvitation,
   OrganizationMember,
   OrganizationMembers,
-} from "@rakazo/contracts";
-import { accountDisplay } from "@rakazo/core";
+} from "@autobots/contracts";
+import { accountDisplay } from "@autobots/core";
 import {
   Badge,
   Button,
@@ -16,7 +15,8 @@ import {
   DropdownMenuTrigger,
   Input,
   toast,
-} from "@rakazo/ui-web";
+} from "@autobots/ui-web";
+import { Trans, useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import { MoreHorizontal } from "lucide-react";
 import { useState } from "react";

@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="autobots_channel_live">حالة البوتات المباشرة</string>
+  <string name="autobots_channel_messages">رسائل البوتات</string>
+  <string name="autobots_channel_scheduled">المهام المجدولة</string>
+  <string name="autobots_channel_attention">بحاجة إلى انتباه</string>
+
+  <string name="autobots_live_one">%1$s قيد العمل</string>
+  <string name="autobots_live_many">%1$s و%2$d غيره قيد العمل</string>
+  <string name="autobots_live_working">قيد العمل</string>
+
+  <string name="autobots_scheduled_title">%1$s · مهمة مجدولة</string>
+  <string name="autobots_replied_group">ردّ %1$s في %2$s</string>
+  <string name="autobots_replied">ردّ %1$s</string>
+
+  <string name="autobots_attention_failed">واجه %1$s مشكلة</string>
+  <string name="autobots_attention_takeover">يحتاجك %1$s على الشاشة</string>
+  <string name="autobots_attention_input">يحتاج %1$s إلى ردك</string>
+</resources>

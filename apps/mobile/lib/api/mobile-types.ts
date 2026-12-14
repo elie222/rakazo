@@ -9,9 +9,9 @@ import type {
   Space,
   SpaceNavigation,
   ThreadSnapshot,
-} from "@rakazo/contracts";
-import type { LiveThreadMessage, LiveThreadRun, ThreadHistory } from "@rakazo/core";
-import { channelMessageLine, prependThreadHistoryPage } from "@rakazo/core";
+} from "@autobots/contracts";
+import type { LiveThreadMessage, LiveThreadRun, ThreadHistory } from "@autobots/core";
+import { channelMessageLine, prependThreadHistoryPage } from "@autobots/core";
 
 export type MobileBot = Pick<
   Bot,
@@ -39,7 +39,6 @@ export type MobileBot = Pick<
   | "fleetManagement"
   | "crossSpaceCommunication"
   | "dailyCheckIns"
-  | "meetingsEnabled"
 > &
   Partial<Pick<Bot, "parentBotId" | "spaceId" | "instructions" | "snoozedUntil">>;
 export type MobileBotSection = BotSection;
@@ -56,8 +55,6 @@ export type MobileMe = Pick<
   | "hostCredentialSource"
   | "needsModel"
   | "isDeploymentOwner"
-  | "needsSignupSurvey"
-  | "billingEnabled"
   | "paymentWalletProvider"
   | "labs"
   | "labsAvailable"

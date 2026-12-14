@@ -1,4 +1,4 @@
-import { CRON_FREQ_LABELS, CRON_FREQS } from "@rakazo/core";
+import { CRON_FREQ_LABELS, CRON_FREQS } from "@autobots/core";
 import { expect, test } from "vitest";
 import { cronFreqLabel } from "./cron";
 

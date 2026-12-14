@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { PoolClient } from "@rakazo/db";
+import type { PoolClient } from "@autobots/db";
 import type { CopiedTable, Scope } from "./transfer-tables.js";
 import {
   isSkipped,

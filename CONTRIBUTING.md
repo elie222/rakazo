@@ -1,6 +1,6 @@
-# Contributing to Rakazo
+# Contributing to Autobots
 
-Thanks for helping improve Rakazo. Keep changes focused and testable.
+Thanks for helping improve Autobots. Keep changes focused and testable.
 
 ## Run locally
 
@@ -13,7 +13,7 @@ The main checkout is the original clone, located through `git worktree list` rat
 a fixed directory or branch name.
 Worktrees attached to a bare repository skip copying because there is no original checkout.
 The source must be a Git-ignored regular file; symbolic links are rejected.
-Settings such as `RAKAZO_DEV_TAILNET=1` are inherited only when you enabled them locally;
+Settings such as `AUTOBOTS_DEV_TAILNET=1` are inherited only when you enabled them locally;
 the setup command does not enable sharing or change any settings. If the main checkout
 has no `.env`, development uses its usual defaults.
 
@@ -35,14 +35,8 @@ Run `pnpm install --frozen-lockfile` when you need to run or test the worktree.
 | `pnpm test:computer-replay` | Real Pi and Docker Chromium against a local model fixture. Needs the computer image; no keys or Electron windows.                                   |
 | `pnpm test:evals --list`    | List agent-quality cases. Add `--live` and a model connection to measure repeated real-model task success.                                          |
 | `pnpm test:computer`        | Real vision model + E2B desktop. Needs keys; see [computer verification](docs/computer-runtime.md#verification). Not PR CI.                         |
-| `pnpm check`                | TypeScript checks via `tsrs` and Astro's own checker for the marketing site.                                                                        |
+| `pnpm check`                | TypeScript checks via `tsrs`.                                                                                                                       |
 | `pnpm lint`                 | Biome lint and format check.                                                                                                                        |
-
-PR CI always runs `pnpm lint`. Typechecks and unit tests target affected packages and
-their dependents unless a change requires checking all packages. Production builds
-(including Electron smoke tests), Postgres integration tests, and web E2E run according to the
-[changed-area classification](.github/scripts/changed-areas.sh) in the
-[CI workflow](.github/workflows/ci.yml).
 
 Ordinary test processes (`NODE_ENV=test`) do not load the checkout's `.env`.
 Verification CLIs load configuration before starting isolated test processes;
@@ -53,11 +47,8 @@ live canaries explicitly enabled with `VERIFY_PROVIDERS` also opt into loading i
 Add or change web and mobile strings in code only, with Lingui's `t` or `<Trans>`; leave the
 `messages.po` catalogs alone in feature pull requests (adding a UI language, below, is the
 one exception). Every production build extracts the
-source strings first, so a new string shows in English until someone translates it. After a
-merge to main, the
-[translation catalogs workflow](.github/workflows/translation-catalogs.yml) keeps one
-"Update translation catalogs" pull request in step with main. Translate by editing `msgstr`
-entries on that pull request, or in a separate translation-only pull request once it merges.
+source strings first, so a new string shows in English until someone translates it. Translate by editing `msgstr`
+entries in a separate translation-only pull request.
 
 ## Adding a UI language
 
@@ -81,8 +72,7 @@ Keep message IDs, placeholders, JSX markers, and ICU plural branches intact; do 
 generated `*.js`/`*.mjs` catalog files or unrelated changes to existing catalogs.
 
 Update the shared and platform locale tests, including normalization and plural rules, and a
-UI E2E scenario for each supported surface. The marketing homepage in `apps/www` and the
-native Electron setup window and menus (`apps/desktop/src/main/locale-catalogs.ts` and `apps/desktop/src/main/locales/`) have
+UI E2E scenario for each supported surface. The native Electron setup window and menus (`apps/desktop/src/main/locale-catalogs.ts` and `apps/desktop/src/main/locales/`) have
 separate localization paths; scope and test those changes explicitly instead of assuming the
 web catalog covers them.
 
@@ -130,8 +120,4 @@ capability config, fixtures, logs, or snapshots; use the encrypted secret store 
 
 ## Contact
 
-| Address                                           | Use for                                               |
-| ------------------------------------------------- | ----------------------------------------------------- |
-| [security@rakazo.com](mailto:security@rakazo.com) | Vulnerabilities only — see [SECURITY.md](SECURITY.md) |
-| [support@rakazo.com](mailto:support@rakazo.com)   | User and support questions                            |
-| [elie@rakazo.com](mailto:elie@rakazo.com)         | Maintainer                                            |
+Report vulnerabilities privately through [GitHub security advisories](https://github.com/sahilsaini432/autobots/security/advisories/new). See [SECURITY.md](SECURITY.md).

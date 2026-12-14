@@ -23,17 +23,6 @@ describe("mobile ui direction", () => {
     vi.clearAllMocks();
   });
 
-  it("resolves a locale tag from Intl", async () => {
-    const resolvedOptions = vi.fn().mockReturnValue({ locale: "he-IL" });
-    vi.stubGlobal("Intl", {
-      ...Intl,
-      DateTimeFormat: vi.fn().mockImplementation(() => ({ resolvedOptions })),
-    });
-    const { resolveMobileUiLocale } = await import("./ui-direction");
-
-    expect(resolveMobileUiLocale()).toBe("he-IL");
-  });
-
   it("forces rtl and reloads when the runtime is still ltr", async () => {
     const { I18nManager } = await import("react-native");
     const { reloadAppAsync } = await import("expo");

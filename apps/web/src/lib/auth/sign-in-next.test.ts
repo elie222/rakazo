@@ -1,12 +1,11 @@
 import { expect, it } from "vitest";
 import { newAccountDestination, signInNext } from "./sign-in-next.js";
 
-it("returns to integration setup, plugin admin, MCP sign-in and invite links only", () => {
+it("returns to integration setup, MCP sign-in and invite links only", () => {
   expect(signInNext("/integrations/setup")).toBe("/integrations/setup");
   expect(signInNext("/account-data/export")).toBe("/account-data/export");
   expect(signInNext("/account-data/import")).toBe("/account-data/import");
   expect(signInNext("/account/api-keys")).toBe("/account/api-keys");
-  expect(signInNext("/admin/plugins")).toBe("/admin/plugins");
   expect(signInNext("/onboarding/model")).toBe("/onboarding/model");
   expect(signInNext("/onboarding/model/../../app")).toBeNull();
   expect(signInNext("/mcp/oauth/callback?code=c&state=s")).toBe(
@@ -25,11 +24,8 @@ it("returns to integration setup, plugin admin, MCP sign-in and invite links onl
   expect(signInNext("/invite/")).toBeNull();
 });
 
-it("starts a new account in onboarding unless it came for an invite, invitation or code", () => {
+it("starts a new account in onboarding unless it came for an invite or invitation", () => {
   expect(newAccountDestination("/invite/abc_DEF-123")).toBe("/invite/abc_DEF-123");
-  expect(newAccountDestination("/redeem/SPRING-CODE")).toBe("/redeem/SPRING-CODE");
-  expect(newAccountDestination("/redeem")).toBe("/redeem");
-  expect(newAccountDestination("/redeem/SPRING-CODE/")).toBe("/redeem/SPRING-CODE/");
   expect(newAccountDestination("/join/abc_DEF-123")).toBe("/join/abc_DEF-123");
   expect(newAccountDestination("/integrations/setup")).toBe("/onboarding");
   expect(newAccountDestination(null)).toBe("/onboarding");
@@ -66,10 +62,4 @@ it("returns to a bot's chat", () => {
 
 it("returns to the admin page after sign-in", () => {
   expect(signInNext("/admin")).toBe("/admin");
-});
-
-it("carries a pricing plan through sign-in or new-account onboarding", () => {
-  const link = "/app?plans=pro&interval=month";
-  expect(signInNext(link)).toBe(link);
-  expect(newAccountDestination(link)).toBe("/onboarding?plans=pro&interval=month");
 });

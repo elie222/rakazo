@@ -1,7 +1,5 @@
-import { ph } from "@lingui/core/macro";
-import { useLingui } from "@lingui/react/macro";
-import type { Routine } from "@rakazo/contracts";
-import { ROUTINE_NAME_MAX_LENGTH } from "@rakazo/contracts";
+import type { Routine } from "@autobots/contracts";
+import { ROUTINE_NAME_MAX_LENGTH } from "@autobots/contracts";
 import {
   cronFromPreset,
   defaultCronPreset,
@@ -13,7 +11,9 @@ import {
   routineCanEnd,
   routineCopy,
   wallClock,
-} from "@rakazo/core";
+} from "@autobots/core";
+import { ph } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
 import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Alert, BackHandler, ScrollView, Text, View } from "react-native";

@@ -1,5 +1,5 @@
+import type { Routine } from "@autobots/contracts";
 import { useLingui } from "@lingui/react/macro";
-import type { Routine } from "@rakazo/contracts";
 
 /** The owner's name, only on another member's routine: its runs use their accounts and approval rules. */
 export function OwnerLabel({ routine }: { routine: Routine }) {

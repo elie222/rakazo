@@ -1,4 +1,4 @@
-import { MAX_SIGNED_IN_ACCOUNTS } from "@rakazo/contracts";
+import { MAX_SIGNED_IN_ACCOUNTS } from "@autobots/contracts";
 import { betterAuth } from "better-auth";
 import { memoryAdapter } from "better-auth/adapters/memory";
 import { parseSetCookieHeader } from "better-auth/cookies";

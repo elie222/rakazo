@@ -1,7 +1,7 @@
-import type { ConnectorProvider, JobPublisher, SecretStore } from "@rakazo/adapter-kit";
-import { routineJobKey, routineWakeupJob } from "@rakazo/adapter-kit";
-import type { ChatPreferencesPatch, RoutineWatch } from "@rakazo/contracts";
-import { ROUTINE_NAME_MAX_LENGTH, RoutineWatchSchema, TimeZoneSchema } from "@rakazo/contracts";
+import type { ConnectorProvider, JobPublisher, SecretStore } from "@autobots/adapter-kit";
+import { routineJobKey, routineWakeupJob } from "@autobots/adapter-kit";
+import type { ChatPreferencesPatch, RoutineWatch } from "@autobots/contracts";
+import { ROUTINE_NAME_MAX_LENGTH, RoutineWatchSchema, TimeZoneSchema } from "@autobots/contracts";
 import {
   cronFromPreset,
   isOneShotRoutineCron,
@@ -12,10 +12,10 @@ import {
   unevenInterval,
   wallClock,
   zonedDateTime,
-} from "@rakazo/core";
-import type { PrismaClient, ThreadEvents } from "@rakazo/db";
-import { Prisma, runAsSystemInTransaction } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+} from "@autobots/core";
+import type { PrismaClient, ThreadEvents } from "@autobots/db";
+import { Prisma, runAsSystemInTransaction } from "@autobots/db";
+import { getLogger } from "@autobots/logging";
 import type { McpEventClient } from "../mcp/events/event-client.js";
 import { mcpEventToolError, validateMcpRoutineEvent } from "../mcp/events/event-client.js";
 import {

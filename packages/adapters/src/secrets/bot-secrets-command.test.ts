@@ -1,11 +1,11 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import type { ProcessEvent } from "@rakazo/adapter-kit";
-import type { BotSecretDestination } from "@rakazo/contracts";
-import { createStreamingRedactor, redactSecrets } from "@rakazo/core";
-import { deferred, flush } from "@rakazo/core/test-async";
-import { installAuditEventStore } from "@rakazo/db";
+import type { ProcessEvent } from "@autobots/adapter-kit";
+import type { BotSecretDestination } from "@autobots/contracts";
+import { createStreamingRedactor, redactSecrets } from "@autobots/core";
+import { deferred, flush } from "@autobots/core/test-async";
+import { installAuditEventStore } from "@autobots/db";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { redactAgentCommandResult } from "../computers/sandbox/agent-environment.js";
 import { DesktopSandboxProvider } from "../providers/computer/desktop/desktop-sandbox.js";
@@ -394,7 +394,7 @@ describe("shell command environment", () => {
       scope,
       registerRedactions: vi.fn(),
     });
-    const root = mkdtempSync(path.join(tmpdir(), "rakazo-command-env-"));
+    const root = mkdtempSync(path.join(tmpdir(), "autobots-command-env-"));
     const desktop = new DesktopSandboxProvider({ root });
     const context = {
       operationId: "test",

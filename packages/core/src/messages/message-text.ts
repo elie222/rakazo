@@ -1,4 +1,4 @@
-import type { MessageBlock } from "@rakazo/contracts";
+import type { MessageBlock } from "@autobots/contracts";
 import { messagingProviderLabel } from "../messaging/messaging-providers.js";
 import { productTextLines } from "./product-text.js";
 

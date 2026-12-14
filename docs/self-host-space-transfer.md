@@ -54,14 +54,14 @@ says no run is active, then take a backup of both databases. The Spaces arrive p
 Then, from a machine that can reach both hosts:
 
 ```sh
-ssh destination 'cd /path/to/rakazo && ./space-transfer keys' \
-  | ssh source 'cd /path/to/rakazo && ./space-transfer export <space-id> <space-id>' \
-  | ssh destination 'cd /path/to/rakazo && ./space-transfer import --dry-run'
+ssh destination 'cd /path/to/autobots && ./space-transfer keys' \
+  | ssh source 'cd /path/to/autobots && ./space-transfer export <space-id> <space-id>' \
+  | ssh destination 'cd /path/to/autobots && ./space-transfer import --dry-run'
 ```
 
 The dry run reads the whole bundle, checks every value and file, and writes nothing. Run it
 again without `--dry-run` to import. A source checkout uses
-`pnpm --filter @rakazo/api space-transfer <command>` instead.
+`pnpm --filter @autobots/api space-transfer <command>` instead.
 
 Every Space of an organization that should move must be named together with its default
 Space. Members of the moved Spaces and their organizations come with their accounts; a member who owns no organization
@@ -71,7 +71,7 @@ comment by someone who has since left) are copied as an account without a sign-i
 `import` prints row counts, the sample it opened, and a follow-up list. To check again later:
 
 ```sh
-ssh destination 'cd /path/to/rakazo && ./space-transfer verify <space-id> <space-id>'
+ssh destination 'cd /path/to/autobots && ./space-transfer verify <space-id> <space-id>'
 ```
 
 ## Practice run
@@ -85,9 +85,9 @@ The imported Spaces arrive paused and their computers detached, since they hold 
 connections and machines. Both commands log how long each table and step takes.
 
 ```sh
-time (ssh practice 'cd /path/to/rakazo && ./space-transfer keys' \
-  | ssh source 'cd /path/to/rakazo && ./space-transfer export <space-id> <space-id> --rehearsal' \
-  | ssh practice 'cd /path/to/rakazo && ./space-transfer import --rehearsal')
+time (ssh practice 'cd /path/to/autobots && ./space-transfer keys' \
+  | ssh source 'cd /path/to/autobots && ./space-transfer export <space-id> <space-id> --rehearsal' \
+  | ssh practice 'cd /path/to/autobots && ./space-transfer import --rehearsal')
 ```
 
 ## What moves and what changes
@@ -115,8 +115,8 @@ them. Export refuses when the source can see the destination's object storage, s
 the source's files would then delete the destination's.
 
 ```sh
-ssh source "cd /path/to/rakazo && ./space-transfer delete-source <space-id> <space-id> --receipt <receipt>"  # preview
-ssh source "cd /path/to/rakazo && ./space-transfer delete-source <space-id> <space-id> --receipt <receipt> --confirm"
+ssh source "cd /path/to/autobots && ./space-transfer delete-source <space-id> <space-id> --receipt <receipt>"  # preview
+ssh source "cd /path/to/autobots && ./space-transfer delete-source <space-id> <space-id> --receipt <receipt> --confirm"
 ```
 
 Members' accounts stay on the source, since they may belong to other Spaces there. An

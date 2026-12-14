@@ -8,21 +8,21 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import { serve } from "@hono/node-server";
 import {
   EmailEmulator,
   FakeSandboxProvider,
   UserDevices,
   userDeviceForwardSecret,
-} from "@rakazo/adapters";
-import { startUserDeviceClient } from "@rakazo/adapters/user-device-client";
-import type { AppHandles } from "@rakazo/api/app";
-import { createApp } from "@rakazo/api/app";
-import type { UserDevicePairResponse } from "@rakazo/contracts/user-devices";
-import { USER_DEVICE_PAIR_PATH } from "@rakazo/contracts/user-devices";
-import { withAbort } from "@rakazo/core";
-import { deferred } from "@rakazo/core/test-async";
-import { runAsSystem } from "@rakazo/db";
+} from "@autobots/adapters";
+import { startUserDeviceClient } from "@autobots/adapters/user-device-client";
+import type { AppHandles } from "@autobots/api/app";
+import { createApp } from "@autobots/api/app";
+import type { UserDevicePairResponse } from "@autobots/contracts/user-devices";
+import { USER_DEVICE_PAIR_PATH } from "@autobots/contracts/user-devices";
+import { withAbort } from "@autobots/core";
+import { deferred } from "@autobots/core/test-async";
+import { runAsSystem } from "@autobots/db";
+import { serve } from "@hono/node-server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { sessionCookieHeader } from "../index.js";
 
@@ -32,7 +32,7 @@ const encryptionKey = "test-desktop-forwarding-encryption-key";
 type ForwardingApi = { handles: AppHandles; server: Server; url: string; dataDir: string };
 
 async function startForwardingApi(forwardHost?: string): Promise<ForwardingApi> {
-  const dataDir = await mkdtemp(join(tmpdir(), "rakazo-desktop-forward-"));
+  const dataDir = await mkdtemp(join(tmpdir(), "autobots-desktop-forward-"));
   let handles: AppHandles | undefined;
   const server = serve({
     hostname: "127.0.0.1",

@@ -4,7 +4,7 @@ export function localTimezone(): string {
 }
 
 /** The runtime's own spelling of a zone, so aliases such as Asia/Kolkata and Asia/Calcutta match. */
-export function canonicalTimeZone(zone: string): string {
+function canonicalTimeZone(zone: string): string {
   try {
     return new Intl.DateTimeFormat("en-US", { timeZone: zone }).resolvedOptions().timeZone;
   } catch {

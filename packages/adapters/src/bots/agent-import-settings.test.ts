@@ -1,4 +1,4 @@
-import { agentImportUpload, parseGrokBotExport, readAgentImportFolder } from "@rakazo/core";
+import { agentImportUpload, parseGrokBotExport, readAgentImportFolder } from "@autobots/core";
 import { describe, expect, it } from "vitest";
 import {
   intervalCron,
@@ -214,7 +214,7 @@ describe("OpenClaw settings", () => {
     });
   });
 
-  it("maps MCP servers and skips what Rakazo cannot express", () => {
+  it("maps MCP servers and skips what Autobots cannot express", () => {
     const settings = openclaw(false);
     expect(settings.mcpServers.map((server) => [server.title, server.config])).toEqual([
       [

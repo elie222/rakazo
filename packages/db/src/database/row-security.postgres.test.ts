@@ -148,7 +148,12 @@ describePostgres("row-level security (PostgreSQL)", () => {
     });
     for (const t of tenants) {
       await o.user.create({
-        data: { id: t.userId, name: t.name, email: `${t.userId}@rakazo.test`, emailVerified: true },
+        data: {
+          id: t.userId,
+          name: t.name,
+          email: `${t.userId}@autobots.test`,
+          emailVerified: true,
+        },
       });
       await o.space.create({ data: { id: t.spaceId, organizationId, name: t.name } });
       await o.bot.create({
@@ -342,30 +347,6 @@ describePostgres("row-level security (PostgreSQL)", () => {
     expect(await system(() => db.$executeRaw`DELETE FROM security_events WHERE id = ${id}`)).toBe(
       1,
     );
-  });
-
-  it("keeps operator computer allowance grants out of tenant reach", async () => {
-    const id = `rls-allowance-grant-${suffix}`;
-    await runAsSystem("row-level security test", () =>
-      db.computerAllowanceGrant.create({ data: { id, organizationId, amountCents: 500 } }),
-    );
-    await expect(
-      runAsTenant(a, () =>
-        db.computerAllowanceGrant.create({ data: { organizationId, amountCents: 500 } }),
-      ),
-    ).rejects.toThrow(/row-level security/);
-    await runAsTenant(a, async () => {
-      expect(await db.computerAllowanceGrant.count({ where: { id } })).toBe(0);
-      expect(
-        await db.$executeRaw`UPDATE computer_allowance_grants SET "amountCents" = 1 WHERE id = ${id}`,
-      ).toBe(0);
-      expect(await db.$executeRaw`DELETE FROM computer_allowance_grants WHERE id = ${id}`).toBe(0);
-    });
-    expect(
-      await runAsSystem("row-level security test", () =>
-        db.computerAllowanceGrant.delete({ where: { id }, select: { amountCents: true } }),
-      ),
-    ).toEqual({ amountCents: 500 });
   });
 
   it("applies the same rules to the remaining Space-owned tables", async () => {
@@ -607,7 +588,7 @@ describePostgres("row-level security (PostgreSQL)", () => {
   it("reports a bypass key that no longer matches until db:migrate runs again", async () => {
     expect((await describeRowSecurity(db)).systemBlocked).toBeUndefined();
     await owner.prisma
-      .$executeRaw`UPDATE rakazo_private.rls_bypass_keys SET digest = sha256('stale')`;
+      .$executeRaw`UPDATE autobots_private.rls_bypass_keys SET digest = sha256('stale')`;
     expect((await describeRowSecurity(db)).systemBlocked).toBe(true);
     await provisionRuntimeRole(migrationUrl!, runtimeUrl!);
     expect((await describeRowSecurity(db)).systemBlocked).toBeUndefined();
@@ -632,7 +613,7 @@ describePostgres("row-level security (PostgreSQL)", () => {
         expect(bots.rows.map((row) => row.id)).toEqual([a.botId]);
       }
       await expect(
-        client.query("SELECT count(*) FROM rakazo_private.rls_bypass_keys"),
+        client.query("SELECT count(*) FROM autobots_private.rls_bypass_keys"),
       ).rejects.toThrow(/permission denied/);
     } finally {
       client.release(true);

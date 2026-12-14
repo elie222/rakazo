@@ -1,5 +1,5 @@
 export const message =
-  "Do not hardcode a color or reach for a CSS variable in an arbitrary Tailwind value. Use the semantic token classes from @rakazo/ui-tokens (bg-background, text-muted-foreground, border-border, bg-destructive, ...); add a token there if none fits.";
+  "Do not hardcode a color or reach for a CSS variable in an arbitrary Tailwind value. Use the semantic token classes from @autobots/ui-tokens (bg-background, text-muted-foreground, border-border, bg-destructive, ...); add a token there if none fits.";
 
 export const include = [
   "apps/web/src/**/*.{ts,tsx}",

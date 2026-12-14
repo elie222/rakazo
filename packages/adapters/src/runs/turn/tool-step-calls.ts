@@ -1,13 +1,12 @@
-import type { AgentRunRequest, AgentToolCompletion } from "@rakazo/adapter-kit";
-import type { ToolStepCall } from "@rakazo/contracts";
-import { storedImageMimeType } from "@rakazo/contracts";
-import { redactSecrets } from "@rakazo/core";
-import { isForeignKeyViolation } from "@rakazo/db";
-import { bestEffort, getLogger } from "@rakazo/logging";
+import type { AgentRunRequest, AgentToolCompletion } from "@autobots/adapter-kit";
+import type { ToolStepCall } from "@autobots/contracts";
+import { storedImageMimeType } from "@autobots/contracts";
+import { redactSecrets } from "@autobots/core";
+import { isForeignKeyViolation } from "@autobots/db";
+import { bestEffort, getLogger } from "@autobots/logging";
 import { redactToolArgsForReview } from "../../approvals/auto-review.js";
 import { redactKeptToolText, sanitizeConnectorError } from "../../integrations/connector-safety.js";
 import { PICTURE_READING_TOOLS } from "../../media/tool-result-image.js";
-import { READ_MEETING_TRANSCRIPT } from "../../meetings/meeting-chat.tool-definition.js";
 import { expireToolResultNotice } from "../../runtime/context/tool-result-recovery.prompt.js";
 import { READ_TOOL_RESULT } from "../../runtime/context/tool-result-recovery.tool-definition.js";
 import {
@@ -83,11 +82,9 @@ export function keptToolArguments(args: unknown, secrets: string[]): ToolStepCal
 /** Tools whose results carry secret values or their names are not kept. */
 const SECRET_TOOL = /secret/i;
 
-// Re-read meeting transcripts through their access policy, including after deletion.
 const resultNeverKept = (completion: AgentToolCompletion) =>
   Boolean(completion.paused) ||
   SECRET_TOOL.test(completion.name) ||
-  completion.name === READ_MEETING_TRANSCRIPT ||
   completion.name === READ_TOOL_RESULT;
 
 /** Whether a call whose result may be kept returned an image. */

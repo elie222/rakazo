@@ -3,7 +3,7 @@
 ## Most plugins wrap an MCP server
 
 Host your tools, describe the connection in two JSON files, then publish them in a public
-GitHub repository. Rakazo reads the plugin files; it never runs code from the repository.
+GitHub repository. Autobots reads the plugin files; it never runs code from the repository.
 Start with the [MCP server example](../examples/plugins/mcp-server/README.md).
 
 ### 1. Host your server
@@ -64,7 +64,7 @@ names to string values. Use headers only for non-secret configuration, for examp
 or put them in the endpoint URL.
 
 - **OAuth:** users choose **Sign in** on the installed server and authorize in the browser.
-  Rakazo discovers OAuth from the server; no OAuth fields belong in the plugin files.
+  Autobots discovers OAuth from the server; no OAuth fields belong in the plugin files.
   If dynamic client registration is unavailable, users can supply their registered client ID
   and optional secret under **Manage MCP servers** → edit the server → **Advanced**.
 - **API key or bearer token:** users open **Integrations** → **+** → **Manage MCP servers**,
@@ -92,9 +92,9 @@ description: Search the connected documentation server. Use when the user asks h
 
 Use the actual tool names and workflows your server exposes. Skills require nonempty YAML
 `name` (up to 80 characters) and `description` (up to 2000). Keep skill names distinct from
-each other and from Rakazo's built-in skills.
+each other and from Autobots's built-in skills.
 
-### 4. Test in Rakazo
+### 4. Test in Autobots
 
 1. Publish your plugin files in a public GitHub repository. Private repositories and local
    folders are not supported sources.
@@ -105,31 +105,15 @@ each other and from Rakazo's built-in skills.
 4. Sign in if needed. With a bot selected, choose **Use in this bot** for the server, then
    ask the bot to call a real tool. Verify a useful result and any companion skill.
 
-Fix skipped parts before submitting. A valid config does not prove that tool calls or
+Fix skipped parts before you share the plugin. A valid config does not prove that tool calls or
 sign-in work. Installed content is pinned to a commit; if files change during preview,
 preview again.
-
-### 5. Submit to the marketplace
-
-1. Open [Submit a plugin](https://rakazo.com/plugins/submit/), also linked from Integrations.
-2. Enter the public GitHub repository or folder URL and your email. Review the name and
-   description from the manifest and fill in anything missing.
-3. Add reviewer notes if access requires an invitation or there is a particular action to try.
-   To claim an existing integration page at the same time, paste its Rakazo URL and enter
-   a website to link and an email at that domain.
-
-Every submission is reviewed and the result is emailed to you. Approval checks the plugin
-preview and remote endpoint safety, requires at least one skill or MCP server, and refuses
-unsupported or invalid parts. Approval lists the exact commit reviewed; later pushes do not
-automatically update the listing. Test changes and resubmit through the same form.
-The [submission API reference](https://rakazo.com/plugins/submit.md) covers submitting by API.
 
 ## Skills-only plugins
 
 For a plugin without tools, copy the [hello world example](../examples/plugins/hello-world/README.md).
 Keep `plugin.json` and at least one `skills/<name>/SKILL.md`; omit `mcp.json`. Publish and
 preview it through the same GitHub flow, choose **Add**, then try the skill with a bot.
-Submit through the same marketplace form.
 
 Optional `commands/<name>.md` files become skills invoked with `/name`; `$ARGUMENTS` is the
 text after the command. Optional `agents/<name>.md` files use skill-style frontmatter and
@@ -137,7 +121,7 @@ become skills that instruct the bot to call `run_subagent`.
 
 ## Compatibility and updates
 
-Rakazo also reads Agent Plugins 1.0.0 and legacy `.cursor-plugin/plugin.json`,
+Autobots also reads Agent Plugins 1.0.0 and legacy `.cursor-plugin/plugin.json`,
 `.grok-plugin/plugin.json`, `.claude-plugin/plugin.json` (Claude Code) or
 `.codex-plugin/plugin.json` (Codex) manifests, in that order when a plugin ships more than
 one. Legacy formats use `mcp.json` or `.mcp.json` and also

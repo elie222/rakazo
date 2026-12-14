@@ -1,7 +1,7 @@
+import { useTimeout } from "@autobots/chat-ui/hooks";
+import type { PageVisibility } from "@autobots/contracts";
+import { pageSharingLabel } from "@autobots/i18n/page-review";
 import { Trans, useLingui } from "@lingui/react/macro";
-import { useTimeout } from "@rakazo/chat-ui/hooks";
-import type { PageVisibility } from "@rakazo/contracts";
-import { pageSharingLabel } from "@rakazo/i18n/page-review";
 import type { CSSProperties } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { formatRelativeTime } from "../../lib/locale/relative-time";

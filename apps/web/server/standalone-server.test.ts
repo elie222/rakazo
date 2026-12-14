@@ -4,7 +4,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { USER_DEVICE_CONNECT_PATH } from "@rakazo/contracts";
+import { USER_DEVICE_CONNECT_PATH } from "@autobots/contracts";
 import { afterEach, describe, expect, it } from "vitest";
 import { createWebServer, isEntrypoint } from "./standalone-server.js";
 
@@ -39,7 +39,7 @@ async function start(handler?: http.RequestListener) {
     );
   });
   const apiPort = await listen(api);
-  const root = await mkdtemp(path.join(tmpdir(), "rakazo-standalone-web-"));
+  const root = await mkdtemp(path.join(tmpdir(), "autobots-standalone-web-"));
   cleanup.push(() => rm(root, { recursive: true, force: true }));
   await mkdir(path.join(root, "dist", "assets"), { recursive: true });
   await writeFile(path.join(root, "dist", "index.html"), "<!doctype html><title>app</title>");
@@ -47,7 +47,7 @@ async function start(handler?: http.RequestListener) {
   await writeFile(path.join(root, "dist", "build-id"), "test\n");
   const web = createWebServer(root, {
     API_PROXY_TARGET: `http://127.0.0.1:${apiPort}`,
-    RAKAZO_HOST: "app.example.test",
+    AUTOBOTS_HOST: "app.example.test",
     SCREEN_PROXY_SECRET: "test-screen-proxy-secret-0123456789abcdef",
   });
   return listen(web);
@@ -222,7 +222,7 @@ describe("standalone web server", () => {
 });
 
 it("starts when its install folder is reached through a directory link", async () => {
-  const real = await realpath(await mkdtemp(path.join(tmpdir(), "rakazo-standalone-entry-")));
+  const real = await realpath(await mkdtemp(path.join(tmpdir(), "autobots-standalone-entry-")));
   cleanup.push(() => rm(real, { recursive: true, force: true }));
   const entry = path.join(real, "dist-server", "index.js");
   await mkdir(path.dirname(entry));

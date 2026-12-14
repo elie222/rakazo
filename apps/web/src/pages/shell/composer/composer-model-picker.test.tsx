@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
+import type { Bot } from "@autobots/contracts";
 import { i18n } from "@lingui/core";
-import type { Bot } from "@rakazo/contracts";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import type { Root } from "react-dom/client";

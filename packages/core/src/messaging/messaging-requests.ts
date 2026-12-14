@@ -2,7 +2,7 @@ import type {
   MessagingAgentConnection,
   MessagingChannelMembership,
   MessagingStatus,
-} from "@rakazo/contracts";
+} from "@autobots/contracts";
 
 /**
  * The requests waiting on the caller, each with the name of the caller's agent it asks about,

@@ -5,16 +5,15 @@ import type {
   BackgroundJob,
   BackgroundJobAttempt,
   JobPublisher,
-} from "@rakazo/adapter-kit";
-import { AI_DISCLOSURE_VERSION } from "@rakazo/contracts";
-import { containsSecret, deadlineSignal, withAbort } from "@rakazo/core";
-import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
+} from "@autobots/adapter-kit";
+import { AI_DISCLOSURE_VERSION } from "@autobots/contracts";
+import { containsSecret, deadlineSignal, withAbort } from "@autobots/core";
+import type { Prisma, PrismaClient, ThreadEvents } from "@autobots/db";
 import {
   assertLeaseHeld,
   assertSpaceNotPaused,
   canPageRequestRevision,
   lockPage,
-  memberHasModelAccess,
   pageRevisionBotSelect,
   pageRevisionPendingCutoff,
   recordUsage,
@@ -24,11 +23,10 @@ import {
   spacePaused,
   verifiedPageAccount,
   withLease,
-} from "@rakazo/db";
-import { bestEffort, getLogger } from "@rakazo/logging";
-import { checkPageSource } from "@rakazo/page-kit/validate";
+} from "@autobots/db";
+import { bestEffort, getLogger } from "@autobots/logging";
+import { checkPageSource } from "@autobots/page-kit/validate";
 import { aiRecipient } from "../models/ai-consent.js";
-import { modelCreditBillingEnabled } from "../runs/turn/run-model.js";
 import { PAGE_REVISION_INSTRUCTIONS, pageRevisionPrompt } from "./page-revision.prompt.js";
 
 const MODEL_TIMEOUT = 90_000;
@@ -279,11 +277,6 @@ async function generateDraft(
   authorized: (model: AgentRunRequest["model"]) => Promise<boolean>,
 ) {
   const signal = deadlineSignal(MODEL_TIMEOUT, parentSignal);
-  if (
-    (await modelCreditBillingEnabled({ prisma: deps.prisma })) &&
-    !(await memberHasModelAccess(deps.prisma, scope))
-  )
-    return;
   const model = await withAbort(deps.resolveModel(scope), signal);
   if (!(await authorized(model))) return;
   signal.throwIfAborted();

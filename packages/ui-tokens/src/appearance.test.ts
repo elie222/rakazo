@@ -8,12 +8,9 @@ import {
   darkTokens,
   lightTokens,
   normalizeAppearancePreference,
-  persistAppearancePreference,
   renderTokensCss,
   resolveAppearance,
-  resolveAppearancePreference,
   tokensForAppearance,
-  UI_APPEARANCE_STORAGE_KEY,
   webDarkOverrides,
   webDarkTokens,
   webLightOverrides,
@@ -32,20 +29,6 @@ describe("appearance preference", () => {
     expect(resolveAppearance("system", "light")).toBe("light");
     expect(resolveAppearance("system", "dark")).toBe("dark");
     expect(resolveAppearance("dark", "light")).toBe("dark");
-  });
-
-  it("reads and writes storage", () => {
-    const store = new Map<string, string>();
-    const storage = {
-      getItem: (key: string) => store.get(key) ?? null,
-      setItem: (key: string, value: string) => {
-        store.set(key, value);
-      },
-    };
-    expect(resolveAppearancePreference({ storage })).toBe("system");
-    persistAppearancePreference("light", storage);
-    expect(store.get(UI_APPEARANCE_STORAGE_KEY)).toBe("light");
-    expect(resolveAppearancePreference({ storage })).toBe("light");
   });
 
   it("returns distinct light and dark token sets", () => {
@@ -94,24 +77,6 @@ describe("appearance preference", () => {
     expect(light.chatUser).not.toBe(light.muted);
     expect(dark.sidebar).not.toBe(dark.background);
     expect(light.sidebar).not.toBe(light.background);
-  });
-
-  it("tolerates a throwing localStorage getter", () => {
-    const desc = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
-    Object.defineProperty(globalThis, "localStorage", {
-      configurable: true,
-      get() {
-        throw new Error("blocked");
-      },
-    });
-    try {
-      expect(resolveAppearancePreference()).toBe("system");
-      persistAppearancePreference("light");
-      expect(resolveAppearancePreference()).toBe("system");
-    } finally {
-      if (desc) Object.defineProperty(globalThis, "localStorage", desc);
-      else delete (globalThis as { localStorage?: Storage }).localStorage;
-    }
   });
 });
 

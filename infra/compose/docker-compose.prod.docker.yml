@@ -9,15 +9,15 @@
 # The base file alone keeps the remote-provider (E2B) topology. Adding this file
 # flips the default SANDBOX_PROVIDER to docker and adds the in-stack supervisor,
 # matching docker-compose.images.yml. When the `updater` profile is enabled too,
-# mirror the file list into RAKAZO_COMPOSE_FILE and add supervisor to
-# RAKAZO_UPDATE_SERVICES (see docs/self-host-upgrading.md).
+# mirror the file list into AUTOBOTS_COMPOSE_FILE and add supervisor to
+# AUTOBOTS_UPDATE_SERVICES (see docs/self-host-upgrading.md).
 
 services:
   # One-shot stub whose build produces the image the supervisor launches bot
   # computers from. pull_policy build means Compose builds it and a registry is
   # never contacted for the `local` tag.
   computer:
-    image: ${RAKAZO_COMPUTER_IMAGE:-rakazo/computer}:${RAKAZO_COMPUTER_IMAGE_TAG:-local}
+    image: ${AUTOBOTS_COMPUTER_IMAGE:-autobots/computer}:${AUTOBOTS_COMPUTER_IMAGE_TAG:-local}
     build:
       context: ../sandboxes/computer
     pull_policy: build
@@ -58,14 +58,14 @@ services:
   # container with the project, which is how it finds the `web` screen proxy to
   # join each bot network.
   supervisor:
-    image: ${RAKAZO_IMAGE:-ghcr.io/elie222/rakazo/app}:${RAKAZO_IMAGE_TAG:-local}
+    image: ${AUTOBOTS_IMAGE:-ghcr.io/sahilsaini432/autobots/app}:${AUTOBOTS_IMAGE_TAG:-local}
     build:
       context: ../..
       dockerfile: infra/compose/Dockerfile
       args:
         GIT_SHA: ${GIT_SHA:-}
     restart: unless-stopped
-    command: ["pnpm", "--filter", "@rakazo/sandbox-supervisor", "start"]
+    command: ["pnpm", "--filter", "@autobots/sandbox-supervisor", "start"]
     init: true
     user: root
     security_opt:
@@ -84,11 +84,11 @@ services:
       SUPERVISOR_HOST: "0.0.0.0"
       SUPERVISOR_PORT: "7091"
       DOCKER_SOCKET: /var/run/docker.sock
-      RAKAZO_COMPUTER_IMAGE: ${RAKAZO_COMPUTER_IMAGE:-rakazo/computer}:${RAKAZO_COMPUTER_IMAGE_TAG:-local}
-      RAKAZO_COMPUTER_MEMORY: ${RAKAZO_COMPUTER_MEMORY:-2g}
-      RAKAZO_COMPUTER_SWAP: ${RAKAZO_COMPUTER_SWAP:-0}
-      RAKAZO_COMPUTER_CPUS: ${RAKAZO_COMPUTER_CPUS:-2}
-      RAKAZO_COMPUTER_PIDS_LIMIT: ${RAKAZO_COMPUTER_PIDS_LIMIT:-2048}
+      AUTOBOTS_COMPUTER_IMAGE: ${AUTOBOTS_COMPUTER_IMAGE:-autobots/computer}:${AUTOBOTS_COMPUTER_IMAGE_TAG:-local}
+      AUTOBOTS_COMPUTER_MEMORY: ${AUTOBOTS_COMPUTER_MEMORY:-2g}
+      AUTOBOTS_COMPUTER_SWAP: ${AUTOBOTS_COMPUTER_SWAP:-0}
+      AUTOBOTS_COMPUTER_CPUS: ${AUTOBOTS_COMPUTER_CPUS:-2}
+      AUTOBOTS_COMPUTER_PIDS_LIMIT: ${AUTOBOTS_COMPUTER_PIDS_LIMIT:-2048}
       SANDBOX_COMMAND_TIMEOUT_MS: ${SANDBOX_COMMAND_TIMEOUT_MS:-300000}
       SANDBOX_TEAM_SCREEN_LIMIT: ${SANDBOX_TEAM_SCREEN_LIMIT:-0}
       SANDBOX_MAX_COMPUTERS_PER_SPACE: ${SANDBOX_MAX_COMPUTERS_PER_SPACE:-0}

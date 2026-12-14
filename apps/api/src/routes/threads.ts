@@ -1,5 +1,4 @@
-import { ORPCError } from "@orpc/server";
-import { createAdapterContext, runJobKey } from "@rakazo/adapter-kit";
+import { createAdapterContext, runJobKey } from "@autobots/adapter-kit";
 import {
   claimNativeCalendar,
   finishNativeCalendar,
@@ -7,17 +6,17 @@ import {
   nativeCalendarDeviceDigest,
   pendingNativeCalendar,
   wakeRun,
-} from "@rakazo/adapters";
-import type { Actor, CardAnswer } from "@rakazo/contracts";
-import { sendHasContent } from "@rakazo/contracts";
+} from "@autobots/adapters";
+import type { Actor, CardAnswer } from "@autobots/contracts";
+import { sendHasContent } from "@autobots/contracts";
 import {
   CALL_CLIENT_NONCE_PREFIX,
   ClientError,
   callClientNonce,
   expandSkillReferencesInPrompt,
   QUEUE_HOLDING_RUN_STATUSES,
-} from "@rakazo/core";
-import type { Prisma } from "@rakazo/db";
+} from "@autobots/core";
+import type { Prisma } from "@autobots/db";
 import {
   AnswerTooLongError,
   answerToolQuestion,
@@ -31,7 +30,8 @@ import {
   THREAD_LOCK_TRANSACTION_OPTIONS,
   touchGroupUpdatedAt,
   withTransactionRetry,
-} from "@rakazo/db";
+} from "@autobots/db";
+import { ORPCError } from "@orpc/server";
 import { HANG_UP_PROMPT } from "../bots/hidden-turns.prompt.js";
 import { assertTeachingSendAllowed } from "../bots/taught-skills.js";
 import {

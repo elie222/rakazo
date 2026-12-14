@@ -120,7 +120,7 @@ it("keeps math source intact and links a bot name in prose", () => {
   const equations = String.raw`Use $x$ or \(x\), then compare $$x^2$$.`;
   const bot = { id: "bot-x", name: "x" };
   expect(withBlockMentions([{ kind: "text", text: `${equations} Ask x.` }], [bot])).toEqual([
-    { kind: "text", text: `${equations} Ask [x](rakazo-mention:bot-x).` },
+    { kind: "text", text: `${equations} Ask [x](autobots-mention:bot-x).` },
   ]);
 });
 
@@ -128,7 +128,7 @@ it("leaves a display math fence on its own line when adding a mention", () => {
   const equation = "$$\nx^2\n$$";
   const bot = { id: "bot-x", name: "x" };
   expect(withBlockMentions([{ kind: "text", text: equation }], [bot])).toEqual([
-    { kind: "text", text: `[x](rakazo-mention:bot-x#added)\n\n${equation}` },
+    { kind: "text", text: `[x](autobots-mention:bot-x#added)\n\n${equation}` },
   ]);
 });
 
@@ -138,7 +138,7 @@ it("preserves a leading bracket display equation after adding a mention", async 
   const [block] = withBlockMentions([{ kind: "text", text: equation }], [bot]);
   expect(block).toEqual({
     kind: "text",
-    text: `[x](rakazo-mention:bot-x#added)\n\n${equation}`,
+    text: `[x](autobots-mention:bot-x#added)\n\n${equation}`,
   });
   await withMarkdown(async ({ container, render }) => {
     if (block?.kind !== "text") throw new Error("Expected a text block");

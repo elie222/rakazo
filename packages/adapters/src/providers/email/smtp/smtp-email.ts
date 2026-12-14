@@ -1,6 +1,6 @@
-import type { TransactionalEmail, TransactionalEmailProvider } from "@rakazo/adapter-kit";
-import { EmailRecipientRejectedError } from "@rakazo/adapter-kit";
-import { retry } from "@rakazo/core";
+import type { TransactionalEmail, TransactionalEmailProvider } from "@autobots/adapter-kit";
+import { EmailRecipientRejectedError } from "@autobots/adapter-kit";
+import { retry } from "@autobots/core";
 import type { NodemailerError, Transporter } from "nodemailer";
 import nodemailer from "nodemailer";
 

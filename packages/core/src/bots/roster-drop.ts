@@ -1,4 +1,4 @@
-import { GROUP_MEMBER_MAX } from "@rakazo/contracts";
+import { GROUP_MEMBER_MAX } from "@autobots/contracts";
 
 type DraggedBot = { id: string; sectionId: string | null; pinned: boolean };
 

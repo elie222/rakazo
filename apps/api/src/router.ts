@@ -11,7 +11,7 @@ import type {
   SandboxProvider,
   SecretStore,
   TransactionalEmailProvider,
-} from "@rakazo/adapter-kit";
+} from "@autobots/adapter-kit";
 import type {
   CloudAgentConnection,
   CodexLiveCatalog,
@@ -26,8 +26,6 @@ import type {
   McpEventClient,
   McpOAuthBroker,
   McpOAuthDefaultClientSettings,
-  MeetingCalendarService,
-  MeetingService,
   MemoryProviderResolver,
   MessagingDelivery,
   MessagingInstallations,
@@ -44,19 +42,14 @@ import type {
   UserDeviceGateway,
   verifyModelServesAgents,
   WorkActivities,
-} from "@rakazo/adapters";
-import { computerProviderRegistry, computerSignInClient } from "@rakazo/adapters";
-import type { Auth } from "@rakazo/auth";
-import type { LabFeature, ModelCredential, NavLink } from "@rakazo/contracts";
-import type { BoardEvents, PrismaClient, ThreadEvents } from "@rakazo/db";
-import type { BillingService } from "./billing/billing.js";
-import type { CreditCode } from "./billing/credit-codes.js";
+} from "@autobots/adapters";
+import { computerProviderRegistry, computerSignInClient } from "@autobots/adapters";
+import type { Auth } from "@autobots/auth";
+import type { LabFeature, ModelCredential, NavLink } from "@autobots/contracts";
+import type { BoardEvents, PrismaClient, ThreadEvents } from "@autobots/db";
 import { apiKeysRoutes } from "./bot-access/api-key-routes.js";
 import type { VoiceDeps } from "./calls/voice.js";
 import type { AppEnv } from "./env.js";
-import { meetingCalendarRoutes } from "./meetings/calendar/calendar-routes.js";
-import type { createMeetingAnswers } from "./meetings/meeting-answers.js";
-import { meetingRoutes } from "./meetings/meeting-routes.js";
 import { accountRoutes } from "./routes/account.js";
 import { availabilityRoutes } from "./routes/availability.js";
 import { boardsRoutes } from "./routes/boards.js";
@@ -90,9 +83,6 @@ export { HEARTBEAT_MS, SESSION_RECHECK_MS } from "./routes/shared.js";
 export { callMarkerClientNonce } from "./routes/threads.js";
 
 export interface RouterDeps {
-  meetings?: MeetingService;
-  meetingCalendar?: MeetingCalendarService;
-  meetingAnswers?: ReturnType<typeof createMeetingAnswers>;
   pushTokens: PushTokenStore;
   /** Absent when the deployment cannot update a phone's live status card. */
   workActivities?: Pick<WorkActivities, "register" | "registerStarts" | "endSession">;
@@ -166,7 +156,6 @@ export interface RouterDeps {
     openSignup: boolean;
   };
   /** Present only when the deployment bills; self-hosted installs leave it unset. */
-  billing?: BillingService;
   email?: TransactionalEmailProvider;
   onEmailError?: (error: unknown) => void;
   speechSummary?: VoiceDeps["speechSummary"];
@@ -178,7 +167,6 @@ export interface RouterDeps {
     publishedInboundOrigin?: string;
     navLinks?: NavLink[];
     adminEmails?: string[];
-    creditCodes?: Map<string, CreditCode>;
     /** Labs features this deployment turns on for every account. */
     deploymentLabs?: LabFeature[];
     phoneCallsEnabled?: boolean;
@@ -220,8 +208,6 @@ export function createRouter(deps: RouterDeps) {
   return os.router({
     ...accountRoutes(ctx),
     ...apiKeysRoutes(ctx),
-    ...meetingRoutes(ctx),
-    ...meetingCalendarRoutes(ctx),
     ...spacesRoutes(ctx),
     ...organizationsRoutes(ctx),
     ...modelsRoutes(ctx),
@@ -258,7 +244,6 @@ export function routerEnv(env: AppEnv): RouterDeps["env"] {
     phoneCallsEnabled: env.phoneCallsEnabled,
     navLinks: env.navLinks,
     adminEmails: env.adminEmails,
-    creditCodes: env.creditCodes,
     maxUploadSizeBytes: env.maxUploadSizeBytes,
     maxAttachmentsPerMessage: env.maxAttachmentsPerMessage,
     maxApiKeysPerAccount: env.maxApiKeysPerAccount,

@@ -1,4 +1,4 @@
-import { McpServerSchema } from "@rakazo/contracts";
+import { McpServerSchema } from "@autobots/contracts";
 import { describe, expect, it } from "vitest";
 import { assertMcpRemoteEndpoint, filterValidMcpServerDtos, mcpServerDto } from "./mcp-servers.js";
 

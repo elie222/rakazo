@@ -1,4 +1,4 @@
-import { deferred, flush } from "@rakazo/core/test-async";
+import { deferred, flush } from "@autobots/core/test-async";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../settings/ai-consent", () => ({ promptAiConsent: vi.fn() }));
@@ -187,7 +187,7 @@ it("does not restore a signed-out session while push registration loads its toke
     await loaded.promise;
     await signOut();
     expect(stopLiveNotifications).toHaveBeenCalledWith(true);
-    expect(native.store.has("rakazo.session_token")).toBe(false);
+    expect(native.store.has("autobots.session_token")).toBe(false);
   } finally {
     release.resolve();
     await registration;

@@ -1,6 +1,6 @@
+import type { PageVisibility } from "@autobots/contracts";
+import { accountDisplay } from "@autobots/core";
 import { useLingui } from "@lingui/react/macro";
-import type { PageVisibility } from "@rakazo/contracts";
-import { accountDisplay } from "@rakazo/core";
 import * as Clipboard from "expo-clipboard";
 import { useLocalSearchParams } from "expo-router";
 import * as WebBrowser from "expo-web-browser";

@@ -1,4 +1,4 @@
-import { redactSecrets, textEditsGiven } from "@rakazo/core";
+import { redactSecrets, textEditsGiven } from "@autobots/core";
 import type { FleetCardSummary } from "../../approvals/approval-ask.js";
 import { approvalDetailLength, MAX_APPROVAL_SUMMARY_LENGTH } from "../../approvals/approval-ask.js";
 import { mcpEventToolError } from "../../mcp/events/event-client.js";

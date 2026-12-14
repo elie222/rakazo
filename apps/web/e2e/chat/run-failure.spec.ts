@@ -17,7 +17,7 @@ function seenRunErrorCount(page: Page) {
   return page.evaluate(() => {
     let count = 0;
     for (let index = 0; index < localStorage.length; index += 1) {
-      if (localStorage.key(index)?.startsWith("rakazo:seen-run-error:")) count += 1;
+      if (localStorage.key(index)?.startsWith("autobots:seen-run-error:")) count += 1;
     }
     return count;
   });
@@ -25,7 +25,7 @@ function seenRunErrorCount(page: Page) {
 
 test("a failed run is visible once without returning after reload", async ({ page }, testInfo) => {
   const stamp = Date.now();
-  await signup(page, `run-failure-${stamp}@rakazo.test`, "password12", "Run Failure");
+  await signup(page, `run-failure-${stamp}@autobots.test`, "password12", "Run Failure");
   await completeOnboarding(page);
 
   // "fail this run" makes the scripted runtime throw, so the run fails the same way a
@@ -70,7 +70,7 @@ test("a failed run is visible once without returning after reload", async ({ pag
 
 test("a covered run error is not remembered until it is presented", async ({ page }, testInfo) => {
   const stamp = Date.now();
-  await signup(page, `covered-run-failure-${stamp}@rakazo.test`, "password12", "Covered Failure");
+  await signup(page, `covered-run-failure-${stamp}@autobots.test`, "password12", "Covered Failure");
   await completeOnboarding(page);
   await page.setViewportSize({ width: 390, height: 844 });
 
@@ -139,31 +139,8 @@ test("a covered run error is not remembered until it is presented", async ({ pag
   await expect(error).toBeHidden();
 });
 
-test("an operator usage cap explains the pause without offering a billing upgrade", async ({
-  page,
-}, testInfo) => {
-  await signup(page, `usage-cap-${Date.now()}@rakazo.test`, "password12", "Usage Limit");
-  await completeOnboarding(page);
-  // Use the normal failure fixture and replace only the server's error message.
-  await page.route("**/rpc/threads/get", async (route) => {
-    const response = await route.fetch();
-    const body = (await response.json()) as { json?: { run?: { error?: string | null } } };
-    if (body.json?.run?.error)
-      body.json.run.error = "Usage limit reached. Contact support to continue.";
-    await route.fulfill({ response, json: body });
-  });
-  await page.getByPlaceholder(/^Message /).fill("fail this run");
-  await page.getByRole("button", { name: "Send" }).click();
-  const error = page.getByTestId("composer-error");
-  await expect(error).toContainText("Usage limit reached. Contact support to continue.", {
-    timeout: 30_000,
-  });
-  await expect(error.getByTestId("composer-error-action")).toBeHidden();
-  await captureScreenshot(page, testInfo, "model-credit-usage-cap");
-});
-
 test("a retryable failure offers Try again on the original message", async ({ page }, testInfo) => {
-  await signup(page, `run-retry-${Date.now()}@rakazo.test`, "password12", "Run Retry");
+  await signup(page, `run-retry-${Date.now()}@autobots.test`, "password12", "Run Retry");
   await completeOnboarding(page);
   // The normal failure fixture supplies the run and its sender. Simulate the worker's
   // eligibility flag so the scripted runtime need not emulate a transient model error.
@@ -198,15 +175,20 @@ test("a retryable failure offers Try again on the original message", async ({ pa
   await expect(page.getByTestId("message-user-bubble").filter({ hasText: prompt })).toHaveCount(1);
 });
 
-test("a model server Rakazo cannot reach says so, with what the check found", async ({
+test("a model server Autobots cannot reach says so, with what the check found", async ({
   page,
 }, testInfo) => {
-  await signup(page, `run-unreachable-${Date.now()}@rakazo.test`, "password12", "Run Unreachable");
+  await signup(
+    page,
+    `run-unreachable-${Date.now()}@autobots.test`,
+    "password12",
+    "Run Unreachable",
+  );
   await completeOnboarding(page);
   // What the worker records when the user's own server never took the connection.
   const runError = [
     "Request timed out.: Connect Timeout Error (attempted address: 192.168.1.20:8000, timeout: 30000ms) (UND_ERR_CONNECT_TIMEOUT)",
-    "Checked again from inside Rakazo: no answer within 8 seconds.",
+    "Checked again from inside Autobots: no answer within 8 seconds.",
   ].join("\n");
   await page.route("**/rpc/threads/get", async (route) => {
     const response = await route.fetch();

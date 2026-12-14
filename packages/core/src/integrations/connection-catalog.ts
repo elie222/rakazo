@@ -1,5 +1,5 @@
-import type { Connection, ConnectionCatalogItem } from "@rakazo/contracts";
-import { CONNECTION_LABEL_MAX_LENGTH } from "@rakazo/contracts";
+import type { Connection, ConnectionCatalogItem } from "@autobots/contracts";
+import { CONNECTION_LABEL_MAX_LENGTH } from "@autobots/contracts";
 import { abortableDelay } from "../primitives/async.js";
 import { sliceWellFormed } from "../primitives/utf8.js";
 

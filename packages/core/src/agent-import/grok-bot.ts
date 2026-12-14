@@ -1,14 +1,14 @@
 // Reads the grok-bot-export v1 document a Grok Bot writes about itself. The export prompt,
 // reply repairs and export reading adapt OpenMausBot (Apache-2.0), which adapts Hermes'
 // agent-importers plugin (MIT); see NOTICE. Exports written for either import here.
-import type { AgentImportLeftover, AgentImportMemory, AgentImportSkill } from "@rakazo/contracts";
+import type { AgentImportLeftover, AgentImportMemory, AgentImportSkill } from "@autobots/contracts";
 import {
   AGENT_IMPORT_MAX_FILE_LENGTH,
   AGENT_IMPORT_MAX_TOTAL_LENGTH,
   BOT_DESCRIPTION_MAX_LENGTH,
   BOT_NAME_MAX_LENGTH,
   THREAD_MESSAGE_TEXT_MAX_LENGTH,
-} from "@rakazo/contracts";
+} from "@autobots/contracts";
 import JSON5 from "json5";
 import { messagingProviderNamed } from "../messaging/messaging-providers.js";
 import { isRecord } from "../primitives/records.js";

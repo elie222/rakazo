@@ -1,16 +1,9 @@
-import { expo } from "@better-auth/expo";
-import { passkey } from "@better-auth/passkey";
-import type {
-  PartnerProgram,
-  ProductAnalytics,
-  TransactionalEmailProvider,
-} from "@rakazo/adapter-kit";
+import type { ProductAnalytics, TransactionalEmailProvider } from "@autobots/adapter-kit";
 import {
   EXACT_SIGN_IN_CALLBACK_URL,
   LAST_SIGN_IN_COOKIE,
-  PartnerClickId,
   SignupAttribution,
-} from "@rakazo/contracts";
+} from "@autobots/contracts";
 import {
   displayName,
   emailAllowed,
@@ -18,11 +11,10 @@ import {
   MAX_PASSWORD_LENGTH,
   MIN_PASSWORD_LENGTH,
   parseEnvFlag,
-  partnerClickFromHeaders,
   signupAttributionFromHeaders,
   signupPolicyFromEnv,
-} from "@rakazo/core";
-import type { PrismaClient, SecurityEventType } from "@rakazo/db";
+} from "@autobots/core";
+import type { PrismaClient, SecurityEventType } from "@autobots/db";
 import {
   bootstrapUserSpace,
   clearAccountIdentity,
@@ -30,8 +22,9 @@ import {
   recordSecurityEvent,
   runAsSystem,
   SpaceDeletionInProgressError,
-} from "@rakazo/db";
-import { bestEffort } from "@rakazo/logging";
+} from "@autobots/db";
+import { expo } from "@better-auth/expo";
+import { passkey } from "@better-auth/passkey";
 import type { BetterAuthOptions, BetterAuthPlugin } from "better-auth";
 import { betterAuth } from "better-auth";
 import { prismaAdapter } from "better-auth/adapters/prisma";
@@ -82,7 +75,6 @@ import { socialCallbackProtection } from "./social-callback-protection.js";
 import type { TokenKey } from "./token-storage.js";
 import { encryptStoredOAuthTokens, openIdToken, sealIdToken } from "./token-storage.js";
 
-export { agentImportEmail } from "./agent-import-email.js";
 export type { VerifiedApiKey } from "./api-keys.js";
 export { API_KEY_PREFIX, API_KEY_RATE_LIMIT } from "./api-keys.js";
 export { checkBreachedPassword } from "./breached-password.js";
@@ -97,7 +89,6 @@ export {
 export { emailCopyAvailable } from "./email-copy/deployment-copy.js";
 export type { HomeDeletionReason } from "./home-deletion-email.js";
 export { homeDeletionEmail } from "./home-deletion-email.js";
-export { modelCreditEmail } from "./model-connection-email.js";
 export type { OidcConfig } from "./oidc.js";
 export { oidcAuthorizationParams } from "./oidc.js";
 export {
@@ -105,13 +96,6 @@ export {
   spaceInvitationEmail,
 } from "./organization-invitation-email.js";
 export { passkeyRelyingParty } from "./passkey.js";
-export {
-  integrationClaimConfirmEmail,
-  pluginSubmissionAdminEmail,
-  pluginSubmissionReceivedEmail,
-  pluginSubmissionReviewedEmail,
-} from "./plugin-submission-email.js";
-export { referralEmail } from "./referral-email.js";
 export type { SocialAuthConfig } from "./social.js";
 export { publicSignInProviders, socialAuthFromFields } from "./social.js";
 export { welcomeEmail } from "./welcome-email.js";
@@ -119,7 +103,6 @@ export { welcomeEmail } from "./welcome-email.js";
 export interface AuthEnv {
   mcpOAuthPlugins?: ReturnType<typeof mcpOAuthPlugins>;
   analytics?: ProductAnalytics;
-  partnerProgram?: PartnerProgram;
   passwordAuth?: boolean;
   /** Opt-in: rejects new passwords found in Have I Been Pwned. Calls an outside service. */
   breachedPasswordCheck?: boolean;
@@ -140,8 +123,6 @@ export interface AuthEnv {
   logger?: BetterAuthOptions["logger"];
   onEmailError?: (error: unknown) => void;
   beforeDeleteUser?: (userId: string) => Promise<void>;
-  /** Runs once the account is gone. */
-  afterDeleteUser?: (userId: string) => Promise<void>;
   /** Runs when a session row is deleted. Delivery also drops a token whose session is missing or expired. */
   afterDeleteSession?: (session: AuthSession) => Promise<void>;
   /** Runs when a password change replaces the caller's own session instead of ending it. */
@@ -172,7 +153,7 @@ export const SIGN_IN_CODE_EXPIRES_IN_SECONDS = 10 * 60;
 
 /**
  * The email OTP plugin also exposes OTP email verification, password reset and
- * email change. Rakazo uses links for those, so only sign-in codes stay open.
+ * email change. Autobots uses links for those, so only sign-in codes stay open.
  */
 function isUnusedEmailCodePath(path: string, body: { type?: unknown } | undefined): boolean {
   if (path === SEND_SIGN_IN_CODE_PATH) return body?.type !== "sign-in";
@@ -183,7 +164,7 @@ function isUnusedEmailCodePath(path: string, body: { type?: unknown } | undefine
  * The only header Better Auth reads a client IP from. The API sets it from the socket peer and its
  * trusted proxies and drops any client-supplied copy, so a caller cannot choose its own address.
  */
-export const CLIENT_IP_HEADER = "x-rakazo-client-ip";
+export const CLIENT_IP_HEADER = "x-autobots-client-ip";
 
 /** Routes that end sessions other than the caller's own sign-out. Recorded per deleted session. */
 const REVOCATION_PATHS = new Set(["/revoke-session", "/revoke-sessions", "/revoke-other-sessions"]);
@@ -306,7 +287,7 @@ export function createAuth(prisma: PrismaClient, env: AuthEnv) {
     returned: false,
   } as const;
   const auth = betterAuth({
-    appName: "Rakazo",
+    appName: "Autobots",
     logger: env.logger,
     secret: env.secret,
     baseURL: env.baseURL,
@@ -427,7 +408,6 @@ export function createAuth(prisma: PrismaClient, env: AuthEnv) {
         signupUtmContent: attributionField,
         signupUtmTerm: attributionField,
         signupReferringDomain: attributionField,
-        signupPartnerClickId: attributionField,
       },
       validateUserInfo: async ({ user, source }, ctx) => {
         if (source.method !== "oauth") return;
@@ -521,7 +501,6 @@ export function createAuth(prisma: PrismaClient, env: AuthEnv) {
         },
         afterDelete: async (user) => {
           await recordSecurityEvent({ type: "auth.account.deleted", userId: user.id });
-          await env.afterDeleteUser?.(user.id);
         },
       },
     },
@@ -567,7 +546,7 @@ export function createAuth(prisma: PrismaClient, env: AuthEnv) {
         ? [
             passkey({
               rpID: relyingParty.rpID,
-              rpName: "Rakazo",
+              rpName: "Autobots",
               origin: relyingParty.origins,
             }) as BetterAuthPlugin,
           ]
@@ -594,7 +573,6 @@ export function createAuth(prisma: PrismaClient, env: AuthEnv) {
         if (ctx.path === "/sign-in/social") {
           await addOAuthServerContext({
             signupAttribution: signupAttributionFromHeaders(ctx.headers),
-            partnerClickId: partnerClickFromHeaders(ctx.headers),
           });
         }
         if (
@@ -743,7 +721,7 @@ export function createAuth(prisma: PrismaClient, env: AuthEnv) {
               internalAdapter: {
                 ...ctx.context.internalAdapter,
                 // Better Auth drops an unverified account's logins and sessions when a
-                // code proves the mailbox; credentials Rakazo stores elsewhere go too.
+                // code proves the mailbox; credentials Autobots stores elsewhere go too.
                 ...(ctx.path === CODE_SIGN_IN_PATH
                   ? {
                       updateUser: async (...args: Parameters<typeof updateUser>) => {
@@ -968,18 +946,6 @@ export function createAuth(prisma: PrismaClient, env: AuthEnv) {
               userId: user.id,
               metadata: { via: ctx?.path ?? null },
             });
-            // Never holds up the signup it reports.
-            const partnerClick = PartnerClickId.safeParse(user.signupPartnerClickId);
-            if (env.partnerProgram && partnerClick.success)
-              void bestEffort(
-                "partner program signup",
-                env.partnerProgram.trackSignup({
-                  clickId: partnerClick.data,
-                  customerId: user.id,
-                  name: user.name,
-                  email: user.email,
-                }),
-              );
           },
           before: async (user, ctx = null) => {
             if (isMessagingEmail(user.email)) {
@@ -993,14 +959,6 @@ export function createAuth(prisma: PrismaClient, env: AuthEnv) {
             const attribution = callbackAttribution.success
               ? callbackAttribution.data
               : signupAttributionFromHeaders(ctx?.headers);
-            const callbackClick = PartnerClickId.safeParse(
-              ctx?.path === "/callback/:id"
-                ? (await getOAuthState())?.serverContext?.partnerClickId
-                : undefined,
-            );
-            const partnerClickId = callbackClick.success
-              ? callbackClick.data
-              : partnerClickFromHeaders(ctx?.headers);
             return {
               data: {
                 ...user,
@@ -1011,7 +969,6 @@ export function createAuth(prisma: PrismaClient, env: AuthEnv) {
                 signupUtmContent: attribution.utmContent,
                 signupUtmTerm: attribution.utmTerm,
                 signupReferringDomain: attribution.referringDomain,
-                signupPartnerClickId: partnerClickId,
                 ...(user.name !== undefined ? { name: displayName(user.name, "") } : {}),
               },
             };
@@ -1184,7 +1141,7 @@ export function buildTrustedOrigins({
   return [...new Set([...listed, ...extraOrigins, ...variants])];
 }
 
-const APP_SCHEME_ORIGIN = "rakazo://";
+const APP_SCHEME_ORIGIN = "autobots://";
 const EXACT_SCHEME_ORIGIN = `${new URL(EXACT_SIGN_IN_CALLBACK_URL).protocol}//`;
 
 function requestOriginVariants(origin: string): string[] {

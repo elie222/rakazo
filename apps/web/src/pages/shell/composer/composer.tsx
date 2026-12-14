@@ -1,7 +1,6 @@
-import { useLingui } from "@lingui/react/macro";
-import { useTimeout } from "@rakazo/chat-ui/hooks";
-import type { AgentSkillCatalogEntry, ThreadMessage } from "@rakazo/contracts";
-import type { ComposerMention, ComposerMentionRange, SlashActionId } from "@rakazo/core";
+import { useTimeout } from "@autobots/chat-ui/hooks";
+import type { AgentSkillCatalogEntry, ThreadMessage } from "@autobots/contracts";
+import type { ComposerMention, ComposerMentionRange, SlashActionId } from "@autobots/core";
 import {
   composerMentionQuery,
   composerMentionsForPrompt,
@@ -13,8 +12,9 @@ import {
   resolveMentionPickerKey,
   serializeComposerPrompt,
   updateComposerMentionBindings,
-} from "@rakazo/core";
-import { Button } from "@rakazo/ui-web";
+} from "@autobots/core";
+import { Button } from "@autobots/ui-web";
+import { useLingui } from "@lingui/react/macro";
 import { Box, Plus } from "lucide-react";
 import type { ClipboardEvent, ComponentProps, ReactNode, RefObject } from "react";
 import {
@@ -87,7 +87,6 @@ const ComposerBody = memo(function Composer({
   onDraftEdited,
   onOpenModels,
   onOpenConnections,
-  onOpenBilling,
   runError,
   runErrorId,
   onRunErrorPresented,
@@ -126,7 +125,6 @@ const ComposerBody = memo(function Composer({
   onDraftEdited?: () => void;
   onOpenModels: () => void;
   onOpenConnections: () => void;
-  onOpenBilling: () => void;
   runError: string | null;
   runErrorId: string | null;
   onRunErrorPresented: (runId: string) => void;
@@ -666,7 +664,6 @@ const ComposerBody = memo(function Composer({
         onRunErrorPresented={onRunErrorPresented}
         onOpenModels={onOpenModels}
         onOpenConnections={onOpenConnections}
-        onOpenBilling={onOpenBilling}
         onDismissError={onDismissError}
         onRetryRun={onRetryRun}
         textareaRef={textareaRef}

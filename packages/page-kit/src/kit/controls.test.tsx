@@ -85,8 +85,8 @@ describe("controls", () => {
     click(ask!);
     click(label!);
     expect(posted).toEqual([
-      { type: "rakazo-page:reply", text: "Summarise the tickets" },
-      { type: "rakazo-page:reply", text: "Use my label" },
+      { type: "autobots-page:reply", text: "Summarise the tickets" },
+      { type: "autobots-page:reply", text: "Use my label" },
     ]);
     expect(replyText("x".repeat(300))).toHaveLength(300);
     expect(replyText("   ")).toBeUndefined();
@@ -101,7 +101,7 @@ describe("controls", () => {
       vi.advanceTimersByTime(3000);
       window.dispatchEvent(
         new MessageEvent("message", {
-          data: JSON.stringify({ type: "rakazo-page:copied", id: request!.id, ok: true }),
+          data: JSON.stringify({ type: "autobots-page:copied", id: request!.id, ok: true }),
         }),
       );
       await expect(result).resolves.toBe(true);
@@ -129,17 +129,17 @@ describe("controls", () => {
     const [yes, no, silent] = host.querySelectorAll("button");
     await act(async () => yes!.click());
     const asked = posted as { type: string; id: string; text: string }[];
-    expect(asked).toEqual([{ type: "rakazo-page:copy", id: expect.any(String), text: "yes" }]);
+    expect(asked).toEqual([{ type: "autobots-page:copy", id: expect.any(String), text: "yes" }]);
     // Another copy's answer, or a forged one for no request, changes nothing.
-    await answer({ type: "rakazo-page:copied", id: "other", ok: true });
+    await answer({ type: "autobots-page:copied", id: "other", ok: true });
     expect(yes!.textContent).toBe("Copy yes");
-    await answer({ type: "rakazo-page:copied", id: asked[0]!.id, ok: true });
+    await answer({ type: "autobots-page:copied", id: asked[0]!.id, ok: true });
     expect(yes!.textContent).toBe("Copied");
     await act(async () => vi.advanceTimersByTime(1600));
     expect(yes!.textContent).toBe("Copy yes");
 
     await act(async () => no!.click());
-    await answer({ type: "rakazo-page:copied", id: asked[1]!.id, ok: false });
+    await answer({ type: "autobots-page:copied", id: asked[1]!.id, ok: false });
     expect(no!.textContent).toBe("Copy no");
     expect(q(".rk-copy-fallback")!.textContent).toBe("no");
 
@@ -164,14 +164,14 @@ describe("controls", () => {
     await act(async () => {
       window.dispatchEvent(
         new MessageEvent("message", {
-          data: { type: "rakazo-page:copied", id: requests[1]!.id, ok },
+          data: { type: "autobots-page:copied", id: requests[1]!.id, ok },
         }),
       );
     });
     await act(async () => {
       window.dispatchEvent(
         new MessageEvent("message", {
-          data: { type: "rakazo-page:copied", id: requests[0]!.id, ok: !ok },
+          data: { type: "autobots-page:copied", id: requests[0]!.id, ok: !ok },
         }),
       );
     });
@@ -188,7 +188,7 @@ describe("controls", () => {
     await act(async () => {
       window.dispatchEvent(
         new MessageEvent("message", {
-          data: { type: "rakazo-page:copied", id: request.id, ok },
+          data: { type: "autobots-page:copied", id: request.id, ok },
         }),
       );
     });
@@ -206,7 +206,7 @@ describe("controls", () => {
       await act(async () => {
         window.dispatchEvent(
           new MessageEvent("message", {
-            data: { type: "rakazo-page:copied", id: request.id, ok },
+            data: { type: "autobots-page:copied", id: request.id, ok },
           }),
         );
       });
@@ -234,7 +234,7 @@ describe("controls", () => {
     await act(async () => {
       window.dispatchEvent(
         new MessageEvent("message", {
-          data: { type: "rakazo-page:copied", id: request.id, ok },
+          data: { type: "autobots-page:copied", id: request.id, ok },
         }),
       );
     });
@@ -251,7 +251,7 @@ describe("controls", () => {
     await act(async () => {
       window.dispatchEvent(
         new MessageEvent("message", {
-          data: { type: "rakazo-page:copied", id: requests[0]!.id, ok: false },
+          data: { type: "autobots-page:copied", id: requests[0]!.id, ok: false },
         }),
       );
     });
@@ -260,7 +260,7 @@ describe("controls", () => {
     await act(async () => {
       window.dispatchEvent(
         new MessageEvent("message", {
-          data: { type: "rakazo-page:copied", id: requests[1]!.id, ok: true },
+          data: { type: "autobots-page:copied", id: requests[1]!.id, ok: true },
         }),
       );
     });
@@ -279,7 +279,7 @@ describe("controls", () => {
       await act(async () => {
         window.dispatchEvent(
           new MessageEvent("message", {
-            data: { type: "rakazo-page:copied", id: requests[1]!.id, ok: true },
+            data: { type: "autobots-page:copied", id: requests[1]!.id, ok: true },
           }),
         );
       });
@@ -290,7 +290,7 @@ describe("controls", () => {
       await act(async () => {
         window.dispatchEvent(
           new MessageEvent("message", {
-            data: { type: "rakazo-page:copied", id: requests[2]!.id, ok: true },
+            data: { type: "autobots-page:copied", id: requests[2]!.id, ok: true },
           }),
         );
       });
@@ -320,9 +320,9 @@ describe("controls", () => {
     expect(host.textContent).toContain("plain");
     for (const link of links) click(link);
     expect(posted).toEqual([
-      { type: "rakazo-page:open-link", url: "https://example.com/a" },
-      { type: "rakazo-page:open-link", url: "mailto:a@example.com" },
-      { type: "rakazo-page:open-link", url: "https://example.com/b" },
+      { type: "autobots-page:open-link", url: "https://example.com/a" },
+      { type: "autobots-page:open-link", url: "mailto:a@example.com" },
+      { type: "autobots-page:open-link", url: "https://example.com/b" },
     ]);
   });
 

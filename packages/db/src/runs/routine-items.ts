@@ -1,6 +1,6 @@
 import { createHmac, hkdfSync } from "node:crypto";
-import type { MessageBlock } from "@rakazo/contracts";
-import { bestEffort } from "@rakazo/logging";
+import type { MessageBlock } from "@autobots/contracts";
+import { bestEffort } from "@autobots/logging";
 import { runAsSystem } from "../database/row-security.js";
 import { contentEncryptionOf } from "../encryption/content-encryption.js";
 import type { Prisma, PrismaClient } from "../generated/prisma/client.js";
@@ -35,7 +35,7 @@ async function routineItemIndexKey(db: PrismaClient, spaceId: string, create = f
     [original] = await ring.all(spaceId);
   }
   if (!original) return undefined;
-  return Buffer.from(hkdfSync("sha256", original.key, "", "rakazo/routine-items/v1", 32));
+  return Buffer.from(hkdfSync("sha256", original.key, "", "autobots/routine-items/v1", 32));
 }
 
 function routineWhere({ routineId, spaceId, botId, userId }: RoutineItemScope) {

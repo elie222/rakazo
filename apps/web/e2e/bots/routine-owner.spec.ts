@@ -1,6 +1,6 @@
+import type { Routine } from "@autobots/contracts";
 import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
-import type { Routine } from "@rakazo/contracts";
 import {
   captureScreenshot,
   completeOnboarding,
@@ -11,7 +11,7 @@ import {
 
 async function inSpace<T>(page: Page, spaceId: string, path: string, json: unknown): Promise<T> {
   const response = await page.request.post(`/rpc/${path}`, {
-    headers: { "x-rakazo-space-id": spaceId },
+    headers: { "x-autobots-space-id": spaceId },
     data: { json },
   });
   const body = (await response.json()) as { json: T };
@@ -25,9 +25,9 @@ test("another member's routine is read-only, can be turned on, and can be copied
   const stamp = Date.now();
   const owner = await (await browser.newContext()).newPage();
   const member = await (await browser.newContext()).newPage();
-  await signup(owner, `routine-owner-${stamp}@rakazo.test`, "password12", "Dana Owner");
+  await signup(owner, `routine-owner-${stamp}@autobots.test`, "password12", "Dana Owner");
   await completeOnboarding(owner);
-  await signup(member, `routine-member-${stamp}@rakazo.test`, "password12", "Ada Member");
+  await signup(member, `routine-member-${stamp}@autobots.test`, "password12", "Ada Member");
   await completeOnboarding(member);
 
   const home = await rpc<{ id: string }>(owner, "spaces/create", { name: "Home" });
@@ -51,7 +51,7 @@ test("another member's routine is read-only, can be turned on, and can be copied
     active: false,
   });
 
-  await member.evaluate((id) => localStorage.setItem("rakazo:space-id", id), home.id);
+  await member.evaluate((id) => localStorage.setItem("autobots:space-id", id), home.id);
   await member.goto(`/app/${bot.id}`);
   await expect(member.getByPlaceholder("Message Family")).toBeVisible();
   await openBotPanel(member);

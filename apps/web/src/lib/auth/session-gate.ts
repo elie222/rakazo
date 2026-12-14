@@ -1,4 +1,4 @@
-import { jitterMs } from "@rakazo/core";
+import { jitterMs } from "@autobots/core";
 
 export interface SessionGateInput {
   data: { user?: unknown } | null | undefined;

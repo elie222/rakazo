@@ -1,13 +1,12 @@
+import type { SpaceSetting } from "@autobots/contracts";
+import { writeSaved } from "@autobots/core/query";
+import { Button } from "@autobots/ui-web";
 import { useLingui } from "@lingui/react/macro";
-import type { SpaceSetting } from "@rakazo/contracts";
-import { writeSaved } from "@rakazo/core/query";
-import { Button } from "@rakazo/ui-web";
 import type { QueryKey } from "@tanstack/react-query";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { useEffect, useState } from "react";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
-import { ComputerSizeRow, useCloudComputers } from "../../components/computers/CloudComputerSizes";
 import { Notice } from "../../components/Notice";
 import { ApprovalRulesSettings } from "../../components/settings/ApprovalRulesSettings";
 import { SettingsGroup, SettingsRow } from "../../components/settings/SettingsRows";
@@ -26,15 +25,12 @@ export function SpaceSettingOverrides({
   onClose,
   onBusyChange,
   hideUntilCustomized = false,
-  onUpgrade,
   ownsSpace = false,
 }: {
   onClose: () => void;
   onBusyChange?: (busy: boolean) => void;
   /** Shows nothing while the Space follows every account setting. */
   hideUntilCustomized?: boolean;
-  /** Opens billing, offered when a size above the plan is picked. */
-  onUpgrade?: () => void;
   /** The memory provider is the whole Space's, so only its owner customizes it. */
   ownsSpace?: boolean;
 }) {
@@ -42,7 +38,6 @@ export function SpaceSettingOverrides({
   const queries = useSpaceQueries();
   const queryClient = useQueryClient();
   const overrides = useQuery(queries.spaceSettings.overrides.queryOptions());
-  const computerSize = useCloudComputers("space");
   const memory = useQuery({
     ...queries.memory.providerConfig.queryOptions({ input: { scope: "space" } }),
     enabled: ownsSpace,
@@ -127,13 +122,7 @@ export function SpaceSettingOverrides({
   const memoryCustomized = ownsSpace && Boolean(memory.data);
   // A failed memory lookup may hide the Space's own provider, so it shows with Retry.
   const memoryUnknown = ownsSpace && memory.isError;
-  if (
-    hideUntilCustomized &&
-    customized.length === 0 &&
-    !memoryCustomized &&
-    !memoryUnknown &&
-    !computerSize.data?.savedSize
-  ) {
+  if (hideUntilCustomized && customized.length === 0 && !memoryCustomized && !memoryUnknown) {
     return null;
   }
   const confirmTitle = settings.find(({ id }) => id === confirmingReset)?.resetConfirmation;
@@ -188,27 +177,6 @@ export function SpaceSettingOverrides({
               </Button>
             </Notice>
           </div>
-        ) : null}
-        {computerSize.data ? (
-          <ComputerSizeRow scope="space" setting={computerSize.data} onUpgrade={onUpgrade} />
-        ) : computerSize.isError ? (
-          <SettingsRow
-            label={<p>{t`Computer size`}</p>}
-            control={
-              <Button
-                variant="secondary"
-                size="sm"
-                disabled={computerSize.isFetching}
-                onClick={() => void computerSize.refetch()}
-              >
-                {t`Retry`}
-              </Button>
-            }
-          >
-            <Notice tone="error" className="mt-2">
-              {errorText(computerSize.error)}
-            </Notice>
-          </SettingsRow>
         ) : null}
       </SettingsGroup>
       {confirmingReset && confirmTitle ? (

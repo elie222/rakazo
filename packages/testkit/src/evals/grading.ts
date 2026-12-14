@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { getLogger, serializeError } from "@rakazo/logging";
+import { getLogger, serializeError } from "@autobots/logging";
 import type { Criterion, EvalCase, Evidence } from "./cases.js";
 import type { EvalJudge } from "./judge.js";
 import type { FailureCategory, TrialResult } from "./report.js";

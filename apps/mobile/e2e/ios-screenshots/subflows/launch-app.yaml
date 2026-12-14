@@ -1,10 +1,10 @@
-appId: com.rakazo.app
+appId: io.github.sahilsaini432.autobots
 ---
 # Restart without clearing app data, so a dev client's bundler URL stays put.
 - launchApp:
     stopApp: true
 - extendedWaitUntil:
-    visible: "Account|Settings|Sign up for Rakazo|Sign in to Rakazo"
+    visible: "Account|Settings|Sign up for Autobots|Sign in to Autobots"
     timeout: 40000
 - runFlow:
     when:
@@ -17,5 +17,5 @@ appId: com.rakazo.app
           timeout: 15000
       - tapOn: "Sign out"
 - extendedWaitUntil:
-    visible: "Sign up for Rakazo|Sign in to Rakazo"
+    visible: "Sign up for Autobots|Sign in to Autobots"
     timeout: 20000

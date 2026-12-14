@@ -1,5 +1,5 @@
-import { displayIdentityResult, displayMessageBlock } from "@rakazo/core";
-import { identityLabels } from "@rakazo/i18n/identity-display";
+import { displayIdentityResult, displayMessageBlock } from "@autobots/core";
+import { identityLabels } from "@autobots/i18n/identity-display";
 import { beforeEach, expect, it, vi } from "vitest";
 import type { MobileMe, MobileSnapshot, MobileSpaceNavigation } from "../api/mobile-types";
 import { resetI18nForTests } from "../i18n/i18n";

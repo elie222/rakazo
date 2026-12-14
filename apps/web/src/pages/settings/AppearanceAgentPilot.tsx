@@ -13,7 +13,7 @@ type AppearanceOptions = {
 };
 
 const appearanceControl = definePrimitive({
-  name: "rakazo-appearance",
+  name: "autobots-appearance",
   options: { value: "string", items: "value", onValueChange: "callback" },
   controlled: ["value"],
   state: ({ value }: AppearanceOptions) => ({ value }),

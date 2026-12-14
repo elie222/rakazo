@@ -1,7 +1,7 @@
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import type { ServerUpdateRun } from "@rakazo/contracts";
+import type { ServerUpdateRun } from "@autobots/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createUpdaterApp } from "./index.js";
 import { DEFAULT_COMPOSE_FILE, resolveUpdaterConfig } from "./updater-logic.js";
@@ -12,7 +12,7 @@ const targetCommit = "2".repeat(40);
 const oldTag = `local-${currentCommit}`;
 const originalRemote = "https://github.com/example/previous-fork";
 const nextRemote = "https://github.com/example/next-fork";
-const originalEnv = `POSTGRES_APP_PASSWORD=fake-app-password\nRAKAZO_IMAGE_TAG=${oldTag}\nRAKAZO_IMAGE_TAG_PREVIOUS=v0.9.0\n`;
+const originalEnv = `POSTGRES_APP_PASSWORD=fake-app-password\nAUTOBOTS_IMAGE_TAG=${oldTag}\nAUTOBOTS_IMAGE_TAG_PREVIOUS=v0.9.0\n`;
 const directories: string[] = [];
 
 afterEach(async () => {
@@ -55,7 +55,7 @@ if (command === "docker") {
   call.compose = fs.readFileSync(args[args.indexOf("--file") + 1], "utf8");
   call.serviceEnv = fs.readFileSync(fixture.serviceEnv, "utf8");
   call.envFile = fs.readFileSync(args[args.indexOf("--env-file") + 1], "utf8");
-  call.imageTag = process.env.RAKAZO_IMAGE_TAG;
+  call.imageTag = process.env.AUTOBOTS_IMAGE_TAG;
   log();
   if (!args.includes("up")) fail("Unexpected Docker command");
   if (args.includes("--build") && fixture.failures.length > 0) fail("new API unhealthy");
@@ -94,19 +94,19 @@ if (command === "docker") {
 `;
 
 async function deployment(options: { failures: Failure[]; branch?: string; composePath?: string }) {
-  const deployDir = await mkdtemp(path.join(os.tmpdir(), "rakazo-fork-recovery-"));
+  const deployDir = await mkdtemp(path.join(os.tmpdir(), "autobots-fork-recovery-"));
   directories.push(deployDir);
   const bin = path.join(deployDir, "fake-bin");
   const composeFile = path.join(deployDir, options.composePath ?? DEFAULT_COMPOSE_FILE);
   const config = resolveUpdaterConfig({
-    RAKAZO_DEPLOY_DIR: deployDir,
-    RAKAZO_UPDATER_TOKEN: token,
-    RAKAZO_COMPOSE_FILE: options.composePath,
+    AUTOBOTS_DEPLOY_DIR: deployDir,
+    AUTOBOTS_UPDATER_TOKEN: token,
+    AUTOBOTS_COMPOSE_FILE: options.composePath,
     COMPOSE_PROJECT_NAME: "fixture-stack",
   });
   const serviceEnv = path.join(path.dirname(composeFile), "service.env");
   const compose = (revision: string) =>
-    `services:\n  api:\n    image: example/app:\${RAKAZO_IMAGE_TAG}\n    env_file: ./service.env\n    command: ${revision}\n`;
+    `services:\n  api:\n    image: example/app:\${AUTOBOTS_IMAGE_TAG}\n    env_file: ./service.env\n    command: ${revision}\n`;
   await Promise.all([
     mkdir(bin),
     mkdir(path.join(deployDir, ".git")),
@@ -291,7 +291,7 @@ describe.skipIf(process.platform === "win32")("fork recovery through fake execut
     expect(fixture.calls.filter((call) => call.command === "docker")).toHaveLength(1);
     expect(fixture.state).toEqual({ commit: targetCommit, branch: "main", remote: nextRemote });
     expect(await readFile(fixture.config.envFile, "utf8")).toContain(
-      `RAKAZO_IMAGE_TAG=local-${targetCommit}\n`,
+      `AUTOBOTS_IMAGE_TAG=local-${targetCommit}\n`,
     );
   });
 });

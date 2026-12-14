@@ -1,5 +1,5 @@
 {
-  "name": "@rakazo/page-kit",
+  "name": "@autobots/page-kit",
   "version": "0.1.0",
   "license": "Apache-2.0",
   "type": "module",
@@ -17,9 +17,9 @@
     "test": "vitest run --root ../.. packages/page-kit/src"
   },
   "dependencies": {
-    "@rakazo/contracts": "workspace:*",
-    "@rakazo/core": "workspace:*",
-    "@rakazo/ui-tokens": "workspace:*",
+    "@autobots/contracts": "workspace:*",
+    "@autobots/core": "workspace:*",
+    "@autobots/ui-tokens": "workspace:*",
     "esbuild": "0.28.2",
     "lucide-react": "1.70.0",
     "react": "19.3.1",

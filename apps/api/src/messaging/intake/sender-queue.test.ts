@@ -1,4 +1,4 @@
-import { deferred, flush } from "@rakazo/core/test-async";
+import { deferred, flush } from "@autobots/core/test-async";
 import { describe, expect, it } from "vitest";
 import { createSenderQueue } from "./sender-queue.js";
 

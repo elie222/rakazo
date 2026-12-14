@@ -1,10 +1,10 @@
-appId: com.rakazo.app
+appId: io.github.sahilsaini432.autobots
 name: Search
 ---
 - runFlow:
     file: ../subflows/sign-in.yaml
     env:
-      RAKAZO_ACTIVE_EMAIL: ${RAKAZO_SCREENSHOT_EMAIL}
+      AUTOBOTS_ACTIVE_EMAIL: ${AUTOBOTS_SCREENSHOT_EMAIL}
 - tapOn:
     id: "home-search-button"
     optional: true

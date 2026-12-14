@@ -8,16 +8,16 @@ import {
   modelAiRecipient,
   resolveMemberMainModel,
   selectConfiguredModel,
-} from "@rakazo/adapters";
+} from "@autobots/adapters";
 import type {
   Actor,
   AiConsentQuery,
   AiConsentStatus,
   AiRecipient,
   SettingsScope,
-} from "@rakazo/contracts";
-import { AI_DISCLOSURE_VERSION, AI_PRIVACY_URL } from "@rakazo/contracts";
-import { ClientError } from "@rakazo/core";
+} from "@autobots/contracts";
+import { AI_DISCLOSURE_VERSION } from "@autobots/contracts";
+import { ClientError } from "@autobots/core";
 import {
   findDefaultVoiceCredential,
   findModelCredential,
@@ -26,7 +26,7 @@ import {
   listVoicePreferences,
   modelRoleTarget,
   voicePreferenceTarget,
-} from "@rakazo/db";
+} from "@autobots/db";
 import { includedVoice, voiceCredentialServer } from "../calls/voice.js";
 import { getPageRevisionRecipient } from "../content/page-revisions.js";
 import type { RouterDeps } from "../router.js";
@@ -56,7 +56,7 @@ export async function aiConsentStatus(
     return {
       scope: consentScope(actor, query.pageId),
       version: AI_DISCLOSURE_VERSION,
-      privacyUrl: deps.env.privacyPolicyUrl ?? AI_PRIVACY_URL,
+      privacyUrl: deps.env.privacyPolicyUrl,
       recipients: recipient ? [{ ...recipient, allowed: Boolean(allowed) }] : [],
     };
   }
@@ -195,7 +195,6 @@ export async function aiConsentStatus(
           override,
           overrideCredential,
           main,
-          hostedProvider: deps.billing?.modelCreditsEnabled ? deps.env.defaultProvider : undefined,
           defaults: { settings, deployment },
         });
       }),
@@ -328,7 +327,7 @@ export async function aiConsentStatus(
   return {
     scope: consentScope(actor),
     version: AI_DISCLOSURE_VERSION,
-    privacyUrl: deps.env.privacyPolicyUrl ?? AI_PRIVACY_URL,
+    privacyUrl: deps.env.privacyPolicyUrl,
     recipients: [...recipients.values()],
   };
 }

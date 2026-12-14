@@ -1,4 +1,4 @@
-import type { AgentSkillCatalogEntry, VoiceStatus } from "@rakazo/contracts";
+import type { AgentSkillCatalogEntry, VoiceStatus } from "@autobots/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { useCallback } from "react";
 import type { SpaceQueries } from "../../lib/query/query";

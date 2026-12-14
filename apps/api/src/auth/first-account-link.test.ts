@@ -1,4 +1,4 @@
-import { deferred } from "@rakazo/core/test-async";
+import { deferred } from "@autobots/core/test-async";
 import { afterEach, expect, it, vi } from "vitest";
 import { cacheFirstAccountAvailability } from "./first-account-link.js";
 

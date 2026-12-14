@@ -1,5 +1,5 @@
 {
-  "name": "@rakazo/i18n",
+  "name": "@autobots/i18n",
   "version": "0.1.0",
   "license": "Apache-2.0",
   "private": true,
@@ -10,7 +10,6 @@
     "./app-icon": "./src/app-icon.ts",
     "./approval-action": "./src/approval-action.ts",
     "./avatar-set-request": "./src/avatar-set-request.prompt.ts",
-    "./billing": "./src/billing.ts",
     "./bot-removal": "./src/bot-removal.ts",
     "./computer-preview": "./src/computer-preview.ts",
     "./computer-usage": "./src/computer-usage.ts",
@@ -18,8 +17,6 @@
     "./image-skip": "./src/image-skip.ts",
     "./import-need": "./src/import-need.ts",
     "./identity-display": "./src/identity-display.ts",
-    "./meeting": "./src/meeting.ts",
-    "./meeting-status": "./src/meeting-status.ts",
     "./model-disconnect": "./src/model-disconnect.ts",
     "./model-provider": "./src/model-provider.ts",
     "./page-review": "./src/page-review.ts",
@@ -42,8 +39,8 @@
   },
   "dependencies": {
     "@lingui/core": "6.12.0",
-    "@rakazo/contracts": "workspace:*",
-    "@rakazo/core": "workspace:*"
+    "@autobots/contracts": "workspace:*",
+    "@autobots/core": "workspace:*"
   },
   "devDependencies": {
     "typescript": "7.0.2",

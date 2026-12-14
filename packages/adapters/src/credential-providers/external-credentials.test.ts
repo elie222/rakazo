@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { createLogger, createTestSink, installLogger } from "@rakazo/logging";
+import { createLogger, createTestSink, installLogger } from "@autobots/logging";
 import { afterEach, describe, expect, it } from "vitest";
 import type { ProviderPairing } from "./external-credentials.js";
 import {
@@ -376,7 +376,7 @@ describe("credential provider client", () => {
 
   it("logs a 200 that fails its checks as invalid, not as an answer", async () => {
     const sink = createTestSink();
-    installLogger(createLogger({ service: "rakazo-worker", sinks: [sink] }));
+    installLogger(createLogger({ service: "autobots-worker", sinks: [sink] }));
     let pairing!: ProviderPairing;
     pairing = await fakeProvider(({ nonce }, response) =>
       signed(

@@ -1,6 +1,6 @@
-import type { JobPublisher, JobTransaction } from "@rakazo/adapter-kit";
-import { runForgetSecretsJob } from "@rakazo/adapter-kit";
-import { waitExpireAfterMs } from "@rakazo/core";
+import type { JobPublisher, JobTransaction } from "@autobots/adapter-kit";
+import { runForgetSecretsJob } from "@autobots/adapter-kit";
+import { waitExpireAfterMs } from "@autobots/core";
 import { expireWaitHoldingSecrets } from "../runs/lifecycle/stuck-work.js";
 
 /** A paused run may keep its run-only logins and codes only until the expiry. Commits with the pause. */

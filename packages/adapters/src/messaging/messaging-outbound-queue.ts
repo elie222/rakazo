@@ -7,9 +7,9 @@ import type {
   MessagingOutboundAttachment,
   MessagingOutboundStatus,
   MessagingSurface,
-} from "@rakazo/adapter-kit";
-import { messagingSendJob, messagingSendJobKey, RetryJobLaterError } from "@rakazo/adapter-kit";
-import type { DatabaseOutage, Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
+} from "@autobots/adapter-kit";
+import { messagingSendJob, messagingSendJobKey, RetryJobLaterError } from "@autobots/adapter-kit";
+import type { DatabaseOutage, Prisma, PrismaClient, ThreadEvents } from "@autobots/db";
 import {
   accountDeactivated,
   crossSpaceCommunicationAllowed,
@@ -18,8 +18,8 @@ import {
   isDatabaseUnavailable,
   runAsSystem,
   spacePaused,
-} from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+} from "@autobots/db";
+import { getLogger } from "@autobots/logging";
 import { MessagingSendError } from "./chat-sdk-surface.js";
 
 /**
@@ -31,7 +31,7 @@ export const MESSAGING_DM_OUTBOUND_CAP = 140;
 
 /**
  * How long one send may take, file upload included. Providers that take the abort signal stop
- * there; the vendor clients Rakazo configures (Slack, Sendblue) already give up well before it.
+ * there; the vendor clients Autobots configures (Slack, Sendblue) already give up well before it.
  */
 export const MESSAGING_SEND_TIMEOUT_MS = 60_000;
 

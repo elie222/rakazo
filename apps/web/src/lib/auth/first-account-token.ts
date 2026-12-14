@@ -1,4 +1,4 @@
-const setupTokenKey = "rakazo.firstAccountSetupToken";
+const setupTokenKey = "autobots.firstAccountSetupToken";
 
 export function readFirstAccountSetupToken(): string | null {
   try {

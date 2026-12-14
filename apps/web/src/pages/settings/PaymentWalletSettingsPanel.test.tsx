@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { deferred } from "@rakazo/core/test-async";
+import { deferred } from "@autobots/core/test-async";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ComponentProps, ReactNode } from "react";
 import { act } from "react";
@@ -37,7 +37,7 @@ vi.mock("../../lib/query/rpc", () => {
   };
 });
 const toastError = vi.hoisted(() => vi.fn());
-vi.mock("@rakazo/ui-web", () => {
+vi.mock("@autobots/ui-web", () => {
   const Pass = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
   const ButtonLike = ({
     children,

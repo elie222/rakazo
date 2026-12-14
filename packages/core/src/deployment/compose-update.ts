@@ -13,7 +13,7 @@ import {
  * `OFFICIAL_REPO_URL` names the same repository, so the source commit selected from a release is
  * guaranteed to have been eligible for this repository's publishing workflow.
  */
-export const PUBLISHED_IMAGE_REPO = "elie222/rakazo";
+export const PUBLISHED_IMAGE_REPO = "sahilsaini432/autobots";
 
 /** The published server image. One image runs api, worker, and web. */
 export const OFFICIAL_SERVER_IMAGE = `ghcr.io/${PUBLISHED_IMAGE_REPO}/app`;
@@ -25,21 +25,21 @@ export const OFFICIAL_SERVER_IMAGE = `ghcr.io/${PUBLISHED_IMAGE_REPO}/app`;
  */
 export const LOCAL_IMAGE_TAG = "local";
 export const DEFAULT_IMAGE_TAG = LOCAL_IMAGE_TAG;
-export const IMAGE_TAG_ENV = "RAKAZO_IMAGE_TAG";
-export const PREVIOUS_IMAGE_TAG_ENV = "RAKAZO_IMAGE_TAG_PREVIOUS";
+export const IMAGE_TAG_ENV = "AUTOBOTS_IMAGE_TAG";
+export const PREVIOUS_IMAGE_TAG_ENV = "AUTOBOTS_IMAGE_TAG_PREVIOUS";
 
 /**
  * The `name:` pinned in `infra/compose/docker-compose.prod.yml`. Used when Compose has not
  * injected `COMPOSE_PROJECT_NAME` (it does, into running services) and no dedicated override is set.
  */
-export const DEFAULT_COMPOSE_PROJECT_NAME = "rakazo-prod";
+export const DEFAULT_COMPOSE_PROJECT_NAME = "autobots-prod";
 export const COMPOSE_PROJECT_NAME_ENV = "COMPOSE_PROJECT_NAME";
-export const COMPOSE_PROJECT_NAME_OVERRIDE_ENV = "RAKAZO_COMPOSE_PROJECT_NAME";
+export const COMPOSE_PROJECT_NAME_OVERRIDE_ENV = "AUTOBOTS_COMPOSE_PROJECT_NAME";
 
 /**
  * The services a recreate replaces. `updater` is deliberately absent: it is the process running
  * the update, and recreating it would kill the run half way through. `postgres` and `caddy` are
- * absent because neither uses the Rakazo image.
+ * absent because neither uses the Autobots image.
  */
 export const RECREATED_SERVICES = ["api", "worker", "web"] as const;
 
@@ -106,15 +106,6 @@ export function forkImageTag(commit: string): string {
 }
 
 /**
- * A tag that only exists on this host, so trying to pull it would fail rather than find nothing.
- * Covers both the per-commit fork builds (`local-<commit>`) and the bare `local` a fresh install
- * builds, because a rollback onto either has to skip `docker compose pull`.
- */
-export function isLocalImageTag(tag: string): boolean {
-  return tag === LOCAL_IMAGE_TAG || tag.startsWith(`${LOCAL_IMAGE_TAG}-`);
-}
-
-/**
  * The source-addressed per-commit tag the publish workflow pushes. This has to agree character for
  * character with `docker/metadata-action`'s `type=sha`. The workflow deliberately raises
  * `DOCKER_METADATA_SHORT_SHA_LENGTH` to 40 so source-addressed image tags cannot collide at the
@@ -155,17 +146,6 @@ export function compareReleaseTags(a: ReleaseTag, b: ReleaseTag): number {
   return a.prerelease < b.prerelease ? -1 : 1;
 }
 
-export function parseLsRemoteTags(stdout: string): string[] {
-  const tags = new Set<string>();
-  for (const line of stdout.split("\n")) {
-    const ref = line.split("\t")[1]?.trim();
-    if (!ref?.startsWith("refs/tags/")) continue;
-    const tag = ref.slice("refs/tags/".length).replace(/\^\{\}$/, "");
-    if (tag !== "" && isValidImageTag(tag)) tags.add(tag);
-  }
-  return [...tags];
-}
-
 export interface RemoteRelease {
   tag: string;
   /** The commit behind the tag, never the object id of an annotated tag. */
@@ -193,20 +173,6 @@ export function parseLsRemoteReleases(stdout: string): RemoteRelease[] {
     const commit = commits.peeled ?? commits.direct;
     return commit === undefined ? [] : [{ tag, commit }];
   });
-}
-
-/**
- * The newest stable release. Pre-releases are skipped because "update to latest" should not move a
- * deployment onto a release candidate, and there is no way to opt back out once it has recreated.
- */
-export function selectLatestReleaseTag(tags: readonly string[]): string | null {
-  let best: ReleaseTag | null = null;
-  for (const tag of tags) {
-    const parsed = parseReleaseTag(tag);
-    if (!parsed || parsed.prerelease !== null) continue;
-    if (best === null || compareReleaseTags(parsed, best) > 0) best = parsed;
-  }
-  return best?.tag ?? null;
 }
 
 export function selectLatestRelease(releases: readonly RemoteRelease[]): RemoteRelease | null {
@@ -251,28 +217,6 @@ export type ExecutionMode = "sidecar" | "checkout" | "unavailable";
 export interface ExecutionModeDecision {
   mode: ExecutionMode;
   reason: string | null;
-}
-
-/**
- * Which of the two engines can actually apply an update here. The sidecar wins whenever it is
- * configured: a Compose deployment's own container has no `.git` and nothing to restart it, so its
- * only route is the container that outlives it.
- */
-export function resolveExecutionMode(input: {
-  hasUpdater?: boolean;
-  hasCheckout?: boolean;
-  disabled?: boolean;
-}): ExecutionModeDecision {
-  if (input.disabled === true) {
-    return { mode: "unavailable", reason: "Self-update is switched off for this deployment." };
-  }
-  if (input.hasUpdater === true) return { mode: "sidecar", reason: null };
-  if (input.hasCheckout === true) return { mode: "checkout", reason: null };
-  return {
-    mode: "unavailable",
-    reason:
-      "This deployment has neither an updater sidecar nor a git checkout, so it cannot update itself. Add the `updater` service from infra/compose/docker-compose.prod.yml.",
-  };
 }
 
 export interface ComposeInvocation {
@@ -341,10 +285,6 @@ export function composeUpArgv(
   args.push(options.build === true ? "--build" : "--no-build");
   args.push(...(options.services ?? targetServices(target)));
   return { command: "docker", args };
-}
-
-export function composePsArgv(target: ComposeTarget): ComposeInvocation {
-  return { command: "docker", args: [...composeBase(target), "ps", "--format", "json"] };
 }
 
 /**

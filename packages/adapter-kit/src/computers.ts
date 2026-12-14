@@ -1,4 +1,4 @@
-import type { ComputerSize, SandboxKind } from "@rakazo/contracts";
+import type { ComputerSize, SandboxKind } from "@autobots/contracts";
 
 /**
  * A provider machine no stored computer points at: one a start created and has not stored, or a

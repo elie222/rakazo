@@ -1,5 +1,5 @@
+import { Button, Input } from "@autobots/ui-web";
 import { Trans, useLingui } from "@lingui/react/macro";
-import { Button, Input } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
 import { Trash2 } from "lucide-react";
 import { useEffect, useId, useState } from "react";
@@ -24,7 +24,6 @@ export function SpaceSettingsPanel({
   onLeft,
   onClose,
   onBusyChange,
-  onUpgrade,
 }: {
   space: SettingsSpace;
   /** The only Space follows the account, so its overrides show only once one was customized. */
@@ -36,7 +35,6 @@ export function SpaceSettingsPanel({
   onClose: () => void;
   onBusyChange?: (busy: boolean) => void;
   /** Opens billing, offered when a size above the plan is picked. */
-  onUpgrade?: () => void;
 }) {
   const { t } = useLingui();
   const nameId = useId();
@@ -110,7 +108,6 @@ export function SpaceSettingsPanel({
       <SpaceMembersSettings space={space} onLeft={onLeft} />
       <SpaceSettingOverrides
         hideUntilCustomized={lone}
-        onUpgrade={onUpgrade}
         ownsSpace={space.canRename}
         onClose={onClose}
         onBusyChange={setOverridesBusy}

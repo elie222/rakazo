@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-import type { ThreadMessage } from "@rakazo/contracts";
-import { foldPeerReplies } from "@rakazo/core";
+import type { ThreadMessage } from "@autobots/contracts";
+import { foldPeerReplies } from "@autobots/core";
 import type { ComponentProps, RefObject } from "react";
 import { act } from "react";
 import { flushSync } from "react-dom";

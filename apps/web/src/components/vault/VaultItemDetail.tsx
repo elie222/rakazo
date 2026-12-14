@@ -1,6 +1,5 @@
-import { Trans, useLingui } from "@lingui/react/macro";
-import { useTimeout } from "@rakazo/chat-ui/hooks";
-import type { BotSecretMetadata, SettingsScope, VaultRevealed } from "@rakazo/contracts";
+import { useTimeout } from "@autobots/chat-ui/hooks";
+import type { BotSecretMetadata, SettingsScope, VaultRevealed } from "@autobots/contracts";
 import {
   BotSecretName,
   cardExpiry,
@@ -8,10 +7,11 @@ import {
   hasVaultAccess,
   otherSitesText,
   vaultKind,
-} from "@rakazo/contracts";
-import { siteHost } from "@rakazo/core";
-import { vaultBotsLine } from "@rakazo/i18n/vault";
-import { Button } from "@rakazo/ui-web";
+} from "@autobots/contracts";
+import { siteHost } from "@autobots/core";
+import { vaultBotsLine } from "@autobots/i18n/vault";
+import { Button } from "@autobots/ui-web";
+import { Trans, useLingui } from "@lingui/react/macro";
 import { Check, Copy, Eye, EyeOff, Trash2 } from "lucide-react";
 import type { ReactNode } from "react";
 import { useEffect, useId, useRef, useState } from "react";

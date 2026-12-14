@@ -1,6 +1,5 @@
+import type { normalizeRunError, RunErrorRecovery } from "@autobots/core";
 import { t } from "@lingui/core/macro";
-import type { computerHoursOut } from "@rakazo/contracts";
-import type { normalizeRunError, RunErrorRecovery } from "@rakazo/core";
 
 /** The label of the one action that fixes the failure; transient failures have none. */
 export function runErrorActionLabel(error: { recovery?: RunErrorRecovery; kind?: string }) {
@@ -37,29 +36,12 @@ function readable(value: string) {
   return value.replace(/[{}[\]"“”]/g, "").trim();
 }
 
-/** Why computers ran out of hours, and the billing action that gives them more. */
-export function computerHoursOutCopy(reason: ReturnType<typeof computerHoursOut>) {
-  switch (reason) {
-    case "trial":
-      return {
-        summary: t`Your trial's computer hours are used up.`,
-        action: t`Start plan now`,
-      };
-    case "cancelled_trial":
-      return { summary: t`Cancelled trials have no computer hours.`, action: t`Renew plan` };
-    default:
-      return { summary: t`This month's computer hours are used up.`, action: t`Upgrade` };
-  }
-}
-
 /** The shared classifier owns error meaning; recovery actions only open settings. */
 export function runErrorWhatHappened(error: {
   kind?: string;
   period?: string;
   recovery?: RunErrorRecovery;
 }) {
-  // The summary already names the plan's hours as the cause.
-  if (error.recovery === "plan") return null;
   if (error.kind === "key") {
     switch (error.period) {
       case "daily":

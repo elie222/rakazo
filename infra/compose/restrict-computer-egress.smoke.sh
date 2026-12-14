@@ -24,33 +24,33 @@ printed="$(PATH="$print_bin:$PATH" bash "$script" --print)"
 # under br_netfilter, where bridged frames traverse FORWARD) is returned to
 # Docker's own chains before any drop.
 last_v4_user="$(grep '^iptables -I DOCKER-USER' <<<"$printed" | tail -1)"
-[[ "$last_v4_user" == 'iptables -I DOCKER-USER 1 -i rakazo-c+ -o rakazo-c+ -j RETURN' ]] ||
+[[ "$last_v4_user" == 'iptables -I DOCKER-USER 1 -i autobotc+ -o autobotc+ -j RETURN' ]] ||
   fail "same-bridge RETURN must print last among IPv4 DOCKER-USER rules"
-grep -qxF 'ip6tables -I DOCKER-USER 1 -i rakazo-c+ -o rakazo-c+ -j RETURN' <<<"$printed" ||
+grep -qxF 'ip6tables -I DOCKER-USER 1 -i autobotc+ -o autobotc+ -j RETURN' <<<"$printed" ||
   fail "missing IPv6 same-bridge RETURN"
 
 # Replies on connections opened from outside the bridge (the web container's
 # published port DNATed onto a computer bridge) return before the private-range
 # drops, so LAN clients keep getting answers. It prints just before the
 # same-bridge RETURN and therefore lands second in DOCKER-USER.
-est_user='iptables -I DOCKER-USER 1 -i rakazo-c+ -m conntrack --ctstate ESTABLISHED,RELATED -j RETURN'
+est_user='iptables -I DOCKER-USER 1 -i autobotc+ -m conntrack --ctstate ESTABLISHED,RELATED -j RETURN'
 [[ "$(grep '^iptables -I DOCKER-USER' <<<"$printed" | tail -2 | head -1)" == "$est_user" ]] ||
   fail "established RETURN must print just before the same-bridge RETURN"
-grep -qxF 'ip6tables -I DOCKER-USER 1 -i rakazo-c+ -m conntrack --ctstate ESTABLISHED,RELATED -j RETURN' <<<"$printed" ||
+grep -qxF 'ip6tables -I DOCKER-USER 1 -i autobotc+ -m conntrack --ctstate ESTABLISHED,RELATED -j RETURN' <<<"$printed" ||
   fail "missing IPv6 established RETURN"
 
 # Every non-public IPv4 block is dropped on the computer bridges' forwarded path.
 for cidr in 0.0.0.0/8 10.0.0.0/8 100.64.0.0/10 127.0.0.0/8 169.254.0.0/16 \
   172.16.0.0/12 192.0.0.0/24 192.168.0.0/16 198.18.0.0/15 224.0.0.0/4 240.0.0.0/4; do
-  grep -qxF "iptables -I DOCKER-USER 1 -i rakazo-c+ -d $cidr -j DROP" <<<"$printed" ||
+  grep -qxF "iptables -I DOCKER-USER 1 -i autobotc+ -d $cidr -j DROP" <<<"$printed" ||
     fail "missing DOCKER-USER drop for $cidr"
 done
 
 # Host input: the catch-all drop executes before the established-accept so the
 # accept ends up above it (host/supervisor-initiated control and screen
 # connections keep working while the computer cannot open connections out).
-drop_i="$(grep -nx 'iptables -I INPUT 1 -i rakazo-c+ -j DROP' <<<"$printed" | head -1 | cut -d: -f1)"
-est_i="$(grep -nx 'iptables -I INPUT 1 -i rakazo-c+ -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT' <<<"$printed" | head -1 | cut -d: -f1)"
+drop_i="$(grep -nx 'iptables -I INPUT 1 -i autobotc+ -j DROP' <<<"$printed" | head -1 | cut -d: -f1)"
+est_i="$(grep -nx 'iptables -I INPUT 1 -i autobotc+ -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT' <<<"$printed" | head -1 | cut -d: -f1)"
 [[ -n "$drop_i" && -n "$est_i" && "$drop_i" -lt "$est_i" ]] ||
   fail "--print must emit the INPUT drop before the established accept"
 
@@ -62,7 +62,7 @@ last_user_i="$(grep -n '^iptables -I DOCKER-USER' <<<"$printed" | tail -1 | cut 
 
 # IPv6 drops ULA (includes AWS metadata fd00:ec2::254), link-local, multicast, loopback.
 for cidr in ::1/128 fc00::/7 fe80::/10 ff00::/8; do
-  grep -qxF "ip6tables -I DOCKER-USER 1 -i rakazo-c+ -d $cidr -j DROP" <<<"$printed" ||
+  grep -qxF "ip6tables -I DOCKER-USER 1 -i autobotc+ -d $cidr -j DROP" <<<"$printed" ||
     fail "missing IPv6 drop for $cidr"
 done
 
@@ -164,35 +164,35 @@ STUB
   chmod +x "$bin/$tool"
 done
 
-RAKAZO_IPTABLES="$bin/iptables" RAKAZO_IP6TABLES="$bin/ip6tables" bash "$script" --apply
+AUTOBOTS_IPTABLES="$bin/iptables" AUTOBOTS_IP6TABLES="$bin/ip6tables" bash "$script" --apply
 v4_state="$STUB_DIR/iptables.state"
 v6_state="$STUB_DIR/ip6tables.state"
 v4_calls="$STUB_DIR/iptables.calls"
 
 [[ "$(wc -l <"$v4_state")" -eq 15 ]] || fail "expected 15 IPv4 rules, got $(wc -l <"$v4_state")"
 [[ "$(wc -l <"$v6_state")" -eq 8 ]] || fail "expected 8 IPv6 rules, got $(wc -l <"$v6_state")"
-grep -qxF 'INPUT -i rakazo-c+ -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT' "$v4_state" ||
+grep -qxF 'INPUT -i autobotc+ -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT' "$v4_state" ||
   fail "established accept missing after apply"
-grep -qxF 'INPUT -i rakazo-c+ -j DROP' "$v4_state" || fail "INPUT drop missing after apply"
-grep -qxF 'DOCKER-USER -i rakazo-c+ -d 169.254.0.0/16 -j DROP' "$v4_state" ||
+grep -qxF 'INPUT -i autobotc+ -j DROP' "$v4_state" || fail "INPUT drop missing after apply"
+grep -qxF 'DOCKER-USER -i autobotc+ -d 169.254.0.0/16 -j DROP' "$v4_state" ||
   fail "metadata drop missing after apply"
-grep -qxF 'DOCKER-USER -i rakazo-c+ -o rakazo-c+ -j RETURN' "$v4_state" ||
+grep -qxF 'DOCKER-USER -i autobotc+ -o autobotc+ -j RETURN' "$v4_state" ||
   fail "same-bridge RETURN missing after apply"
-est_ret_at="$(grep -nxF 'DOCKER-USER -i rakazo-c+ -m conntrack --ctstate ESTABLISHED,RELATED -j RETURN' "$v4_state" | head -1 | cut -d: -f1)"
-first_drop_at="$(grep -n '^DOCKER-USER -i rakazo-c+ -d ' "$v4_state" | head -1 | cut -d: -f1)"
+est_ret_at="$(grep -nxF 'DOCKER-USER -i autobotc+ -m conntrack --ctstate ESTABLISHED,RELATED -j RETURN' "$v4_state" | head -1 | cut -d: -f1)"
+first_drop_at="$(grep -n '^DOCKER-USER -i autobotc+ -d ' "$v4_state" | head -1 | cut -d: -f1)"
 [[ -n "$est_ret_at" && -n "$first_drop_at" && "$est_ret_at" -lt "$first_drop_at" ]] ||
   fail "established RETURN must sit above the DOCKER-USER drops"
 
 # The established accept must end up above the INPUT drop. Call order is not
 # the chain: a prefix check may probe the accept before the drop is inserted.
-acc_at="$(grep -nxF 'INPUT -i rakazo-c+ -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT' "$v4_state" | head -1 | cut -d: -f1)"
-drop_at="$(grep -nxF 'INPUT -i rakazo-c+ -j DROP' "$v4_state" | head -1 | cut -d: -f1)"
+acc_at="$(grep -nxF 'INPUT -i autobotc+ -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT' "$v4_state" | head -1 | cut -d: -f1)"
+drop_at="$(grep -nxF 'INPUT -i autobotc+ -j DROP' "$v4_state" | head -1 | cut -d: -f1)"
 [[ -n "$acc_at" && -n "$drop_at" && "$acc_at" -lt "$drop_at" ]] ||
   fail "established accept must sit above the INPUT drop"
 
 # Second apply inserts nothing when the managed rules are already the prefix.
 # The stub's -S output has already moved -d ahead of -i and swapped ctstate.
-RAKAZO_IPTABLES="$bin/iptables" RAKAZO_IP6TABLES="$bin/ip6tables" bash "$script" --apply
+AUTOBOTS_IPTABLES="$bin/iptables" AUTOBOTS_IP6TABLES="$bin/ip6tables" bash "$script" --apply
 [[ "$(grep -c '^-I ' "$v4_calls")" == 15 ]] ||
   fail "rules re-inserted on repeat apply"
 [[ "$(grep -c '^-I ' "$STUB_DIR/ip6tables.calls")" == 8 ]] ||
@@ -203,15 +203,15 @@ cp "$v4_state" "$scratch/v4.clean"
 
 # Same interface and destination with a different target is not the managed
 # drop. --apply must install the drop and leave the foreign accept in place.
-sed 's/DOCKER-USER -i rakazo-c+ -d 169.254.0.0\/16 -j DROP/DOCKER-USER -i rakazo-c+ -d 169.254.0.0\/16 -j ACCEPT/' \
+sed 's/DOCKER-USER -i autobotc+ -d 169.254.0.0\/16 -j DROP/DOCKER-USER -i autobotc+ -d 169.254.0.0\/16 -j ACCEPT/' \
   "$scratch/v4.clean" >"$v4_state"
-RAKAZO_IPTABLES="$bin/iptables" RAKAZO_IP6TABLES="$bin/ip6tables" bash "$script" --apply
-grep -qxF 'DOCKER-USER -i rakazo-c+ -d 169.254.0.0/16 -j DROP' "$v4_state" ||
+AUTOBOTS_IPTABLES="$bin/iptables" AUTOBOTS_IP6TABLES="$bin/ip6tables" bash "$script" --apply
+grep -qxF 'DOCKER-USER -i autobotc+ -d 169.254.0.0/16 -j DROP' "$v4_state" ||
   fail "metadata drop not restored when an accept occupied its slot"
-grep -qxF 'DOCKER-USER -i rakazo-c+ -d 169.254.0.0/16 -j ACCEPT' "$v4_state" ||
+grep -qxF 'DOCKER-USER -i autobotc+ -d 169.254.0.0/16 -j ACCEPT' "$v4_state" ||
   fail "foreign accept for the metadata destination was deleted"
-meta_drop_at="$(grep -nxF 'DOCKER-USER -i rakazo-c+ -d 169.254.0.0/16 -j DROP' "$v4_state" | head -1 | cut -d: -f1)"
-meta_acc_at="$(grep -nxF 'DOCKER-USER -i rakazo-c+ -d 169.254.0.0/16 -j ACCEPT' "$v4_state" | head -1 | cut -d: -f1)"
+meta_drop_at="$(grep -nxF 'DOCKER-USER -i autobotc+ -d 169.254.0.0/16 -j DROP' "$v4_state" | head -1 | cut -d: -f1)"
+meta_acc_at="$(grep -nxF 'DOCKER-USER -i autobotc+ -d 169.254.0.0/16 -j ACCEPT' "$v4_state" | head -1 | cut -d: -f1)"
 [[ -n "$meta_drop_at" && -n "$meta_acc_at" && "$meta_drop_at" -lt "$meta_acc_at" ]] ||
   fail "metadata drop is not above the foreign accept"
 
@@ -221,17 +221,17 @@ meta_acc_at="$(grep -nxF 'DOCKER-USER -i rakazo-c+ -d 169.254.0.0/16 -j ACCEPT' 
   printf '%s\n' 'DOCKER-USER -j ACCEPT'
   cat "$scratch/v4.clean"
   printf '%s\n' \
-    'DOCKER-USER -i rakazo-c+ -d 10.0.0.0/8 -p tcp --dport 22 -j DROP' \
-    'INPUT -i rakazo-c+ -p tcp -j ACCEPT'
+    'DOCKER-USER -i autobotc+ -d 10.0.0.0/8 -p tcp --dport 22 -j DROP' \
+    'INPUT -i autobotc+ -p tcp -j ACCEPT'
 } >"$v4_state"
-RAKAZO_IPTABLES="$bin/iptables" RAKAZO_IP6TABLES="$bin/ip6tables" bash "$script" --apply
-grep -qxF 'DOCKER-USER -i rakazo-c+ -d 10.0.0.0/8 -p tcp --dport 22 -j DROP' "$v4_state" ||
+AUTOBOTS_IPTABLES="$bin/iptables" AUTOBOTS_IP6TABLES="$bin/ip6tables" bash "$script" --apply
+grep -qxF 'DOCKER-USER -i autobotc+ -d 10.0.0.0/8 -p tcp --dport 22 -j DROP' "$v4_state" ||
   fail "narrower drop was deleted"
-grep -qxF 'INPUT -i rakazo-c+ -p tcp -j ACCEPT' "$v4_state" ||
+grep -qxF 'INPUT -i autobotc+ -p tcp -j ACCEPT' "$v4_state" ||
   fail "port-specific accept was deleted"
-[[ "$(grep -cxF 'DOCKER-USER -i rakazo-c+ -d 10.0.0.0/8 -j DROP' "$v4_state")" == 1 ]] ||
+[[ "$(grep -cxF 'DOCKER-USER -i autobotc+ -d 10.0.0.0/8 -j DROP' "$v4_state")" == 1 ]] ||
   fail "managed 10/8 drop missing or duplicated"
-[[ "$(grep -cxF 'INPUT -i rakazo-c+ -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT' "$v4_state")" == 1 ]] ||
+[[ "$(grep -cxF 'INPUT -i autobotc+ -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT' "$v4_state")" == 1 ]] ||
   fail "established accept missing or duplicated after keeping foreign rules"
 
 cp "$scratch/v4.clean" "$v4_state"
@@ -264,15 +264,15 @@ diff "$v6_state" "$replay_dir/ip6tables.state" >/dev/null ||
 # rules return to the head of DOCKER-USER and the foreign accept falls below.
 { printf '%s\n' 'DOCKER-USER -j ACCEPT'; cat "$v4_state"; } >"$v4_state.tmp"
 mv "$v4_state.tmp" "$v4_state"
-RAKAZO_IPTABLES="$bin/iptables" RAKAZO_IP6TABLES="$bin/ip6tables" bash "$script" --apply
+AUTOBOTS_IPTABLES="$bin/iptables" AUTOBOTS_IP6TABLES="$bin/ip6tables" bash "$script" --apply
 first="$(head -1 "$v4_state")"
-[[ "$first" == 'DOCKER-USER -i rakazo-c+ -o rakazo-c+ -j RETURN' ]] ||
+[[ "$first" == 'DOCKER-USER -i autobotc+ -o autobotc+ -j RETURN' ]] ||
   fail "same-bridge RETURN was not restored to the head, got: $first"
 accept_at="$(grep -nxF 'DOCKER-USER -j ACCEPT' "$v4_state" | head -1 | cut -d: -f1)"
-meta_at="$(grep -nxF 'DOCKER-USER -i rakazo-c+ -d 169.254.0.0/16 -j DROP' "$v4_state" | head -1 | cut -d: -f1)"
+meta_at="$(grep -nxF 'DOCKER-USER -i autobotc+ -d 169.254.0.0/16 -j DROP' "$v4_state" | head -1 | cut -d: -f1)"
 [[ -n "$accept_at" && -n "$meta_at" && "$meta_at" -lt "$accept_at" ]] ||
   fail "metadata drop is not above the foreign ACCEPT"
-[[ "$(grep -cxF 'DOCKER-USER -i rakazo-c+ -d 169.254.0.0/16 -j DROP' "$v4_state")" == 1 ]] ||
+[[ "$(grep -cxF 'DOCKER-USER -i autobotc+ -d 169.254.0.0/16 -j DROP' "$v4_state")" == 1 ]] ||
   fail "repair left a stale metadata drop"
 [[ "$(wc -l <"$v4_state")" -eq 16 ]] ||
   fail "repair left duplicate rules, got $(wc -l <"$v4_state") lines"
@@ -284,10 +284,10 @@ meta_at="$(grep -nxF 'DOCKER-USER -i rakazo-c+ -d 169.254.0.0/16 -j DROP' "$v4_s
 mv "$v4_state.tmp" "$v4_state"
 rm -f "$STUB_DIR/mutation.count"
 calls_before="$(wc -l <"$v4_calls")"
-STUB_FAIL_ON_MUTATION=16 RAKAZO_IPTABLES="$bin/iptables" RAKAZO_IP6TABLES="$bin/ip6tables" \
+STUB_FAIL_ON_MUTATION=16 AUTOBOTS_IPTABLES="$bin/iptables" AUTOBOTS_IP6TABLES="$bin/ip6tables" \
   bash "$script" --apply && fail "repair should fail when iptables fails midway" || true
-meta_drop='DOCKER-USER -i rakazo-c+ -d 169.254.0.0/16 -j DROP'
-input_drop='INPUT -i rakazo-c+ -j DROP'
+meta_drop='DOCKER-USER -i autobotc+ -d 169.254.0.0/16 -j DROP'
+input_drop='INPUT -i autobotc+ -j DROP'
 [[ "$(grep -cxF "$meta_drop" "$v4_state")" == 2 ]] ||
   fail "metadata drop missing after a midway repair failure"
 [[ "$(grep -cxF "$input_drop" "$v4_state")" == 2 ]] ||
@@ -306,26 +306,26 @@ inet6_global="$scratch/if_inet6.global"
 printf '%s\n' "00000000000000000000000000000001 01 80 10 80 lo" >"$inet6_local"
 printf '%s\n' "20010db800000000000000000000000001 02 40 00 00 eth0" >"$inet6_global"
 rm -f "$v4_state" "$v6_state" "$v4_calls" "$STUB_DIR/ip6tables.calls"
-RAKAZO_IF_INET6="$inet6_local" RAKAZO_IPTABLES="$bin/iptables" \
-  RAKAZO_IP6TABLES="$bin/missing-ip6tables" bash "$script" --apply
+AUTOBOTS_IF_INET6="$inet6_local" AUTOBOTS_IPTABLES="$bin/iptables" \
+  AUTOBOTS_IP6TABLES="$bin/missing-ip6tables" bash "$script" --apply
 [[ ! -e "$v6_state" ]] || fail "IPv6 rules applied despite missing ip6tables"
 [[ -f "$v4_state" ]] || fail "IPv4 rules missing when ip6tables absent"
-RAKAZO_IF_INET6="$inet6_global" RAKAZO_IPTABLES="$bin/iptables" \
-  RAKAZO_IP6TABLES="$bin/missing-ip6tables" bash "$script" --apply &&
+AUTOBOTS_IF_INET6="$inet6_global" AUTOBOTS_IPTABLES="$bin/iptables" \
+  AUTOBOTS_IP6TABLES="$bin/missing-ip6tables" bash "$script" --apply &&
   fail "--apply succeeded on dual-stack host without programmable IPv6" || true
 
 # Missing IPv4 iptables must fail loudly — a silent no-op would claim
 # restricted egress while installing nothing.
-RAKAZO_IPTABLES="$bin/missing-iptables" RAKAZO_IP6TABLES="$bin/missing-ip6tables" \
+AUTOBOTS_IPTABLES="$bin/missing-iptables" AUTOBOTS_IP6TABLES="$bin/missing-ip6tables" \
   bash "$script" --apply && fail "--apply succeeded with no iptables binary" || true
 
 # Docs and Compose keep the flag and script wired together.
 docs="$root/../../docs/self-host-docker-computers.md"
 grep -q 'restrict-computer-egress.sh' "$docs" || fail "self-host-docker-computers.md does not mention the script"
 grep -q 'SANDBOX_COMPUTER_EGRESS' "$docs" || fail "self-host-docker-computers.md does not document the flag"
-grep -q 'https://raw.githubusercontent.com/elie222/rakazo/main/infra/compose/restrict-computer-egress.sh' "$docs" ||
+grep -q 'https://raw.githubusercontent.com/sahilsaini432/autobots/main/infra/compose/restrict-computer-egress.sh' "$docs" ||
   fail "self-host-docker-computers.md does not point VM hosts at the egress script"
-grep -q 'name: rakazo-computer-egress' "$docs" ||
+grep -q 'name: autobots-computer-egress' "$docs" ||
   fail "self-host-docker-computers.md does not keep the VM egress helper in its own Compose project"
 for compose in docker-compose.yml docker-compose.images.yml docker-compose.topology.yml \
   docker-compose.prod.docker.yml; do

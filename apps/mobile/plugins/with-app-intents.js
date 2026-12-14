@@ -6,14 +6,14 @@ const { addPbxGroupWithOwnFiles } = require("./pbx-group");
 const INTENTS = path.join(__dirname, "..", "ios-intents");
 const WIDGETS = path.join(__dirname, "..", "ios-widgets");
 const APP_FILES = [
-  "RakazoIntents.swift",
+  "AutobotsIntents.swift",
   "VoiceMessageRecorder.swift",
   "VoiceMessageActivity.swift",
 ];
-const WIDGET_TARGET = "RakazoWidgets";
-const NOTIFICATIONS = path.join(__dirname, "..", "modules", "rakazo-notifications", "ios");
+const WIDGET_TARGET = "AutobotsWidgets";
+const NOTIFICATIONS = path.join(__dirname, "..", "modules", "autobots-notifications", "ios");
 const WIDGET_FILES = [
-  "RakazoWidgets.swift",
+  "AutobotsWidgets.swift",
   "WorkLiveActivity.swift",
   "VoiceMessageActivity.swift",
   "WorkActivityAttributes.swift",
@@ -31,7 +31,7 @@ const WIDGET_FILES = [
 function withAppIntents(config) {
   config = withInfoPlist(config, (config) => {
     const plist = config.modResults;
-    plist.RakazoDefaultApiBase = process.env.EXPO_PUBLIC_API_URL ?? "http://127.0.0.1:3100";
+    plist.AutobotsDefaultApiBase = process.env.EXPO_PUBLIC_API_URL ?? "http://127.0.0.1:3100";
     plist.NSSupportsLiveActivities = true;
     // Keeps the microphone, and so the app, running while a recorded message sends.
     plist.UIBackgroundModes = [...new Set([...(plist.UIBackgroundModes ?? []), "audio"])];

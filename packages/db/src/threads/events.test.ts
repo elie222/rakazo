@@ -1,15 +1,15 @@
-import type { RealtimeFanout } from "@rakazo/adapter-kit";
+import type { RealtimeFanout } from "@autobots/adapter-kit";
 import {
   BOT_SECRET_VALUE_MAX_LENGTH,
   connectionToolRuleValue,
   encodeLoginSecret,
   STEP_SCREENSHOT_MIME_TYPES,
-} from "@rakazo/contracts";
+} from "@autobots/contracts";
 import {
   TAKEOVER_COMPUTER_DONE_STATE,
   TAKEOVER_COMPUTER_PENDING_STATE,
   TAKEOVER_COMPUTER_SKIPPED_STATE,
-} from "@rakazo/core";
+} from "@autobots/core";
 import { describe, expect, it, vi } from "vitest";
 import { installSecurityEventStore } from "../account/security-events.js";
 import { commitBotUpdate } from "../bots/bot-update.js";
@@ -4479,7 +4479,6 @@ describe("sendUserMessage", () => {
     let committed = false;
     const analytics = {
       capture: vi.fn(() => expect(committed).toBe(true)),
-      setPersonProperties: vi.fn(),
       flush: async () => undefined,
     };
     const fanout = new TestFanout();
@@ -4602,7 +4601,6 @@ describe("sendUserMessage", () => {
     } as unknown as PrismaClient;
     const analytics = {
       capture: vi.fn(),
-      setPersonProperties: vi.fn(),
       flush: async () => undefined,
     };
     await expect(
@@ -5850,7 +5848,6 @@ describe("appendEvent", () => {
     } as unknown as PrismaClient;
     const analytics = {
       capture: vi.fn(),
-      setPersonProperties: vi.fn(),
       flush: async () => undefined,
     };
     const input = {

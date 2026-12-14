@@ -1,4 +1,0 @@
-name,url,username,password
-Example,https://example.test,ada,fake-password-1
-Plain,http://plain.test,ada,fake-password-2
-Shop,https://shop.test,ada,fake-password-3

@@ -1,16 +1,12 @@
-import type { AppBootstrap, LabFeature, Me } from "@rakazo/contracts";
-import { ATTACHMENT_MAX_BYTES, attachmentMaxBytes, parseLabs } from "@rakazo/contracts";
-import { displayIdentityResult } from "@rakazo/core";
-import { identityLabels } from "@rakazo/i18n/identity-display";
+import type { AppBootstrap, LabFeature, Me } from "@autobots/contracts";
+import { parseLabs } from "@autobots/contracts";
+import { displayIdentityResult } from "@autobots/core";
+import { identityLabels } from "@autobots/i18n/identity-display";
 import { initialBootstrapTarget } from "./bootstrap-target";
 import { markOnce } from "./platform/performance";
 import { rpc, selectedSpaceId } from "./query/rpc";
 
 let labs: readonly LabFeature[] = [];
-let maxUploadSizeBytes = ATTACHMENT_MAX_BYTES;
-export function getMaxUploadSizeBytes() {
-  return maxUploadSizeBytes;
-}
 const capabilityListeners = new Set<() => void>();
 export function getLabs() {
   return labs;
@@ -39,7 +35,7 @@ let primedBootstrap: {
 
 const initialTarget = initialBootstrapTarget(
   window.location.pathname,
-  Boolean(window.rakazoDesktop),
+  Boolean(window.autobotsDesktop),
 );
 if (initialTarget) {
   const { botId, groupId } = initialTarget;
@@ -48,12 +44,6 @@ if (initialTarget) {
   // Register a rejection handler immediately while preserving rejection for a consumer.
   void promise.catch(() => undefined);
   primedBootstrap = { botId, groupId, promise };
-}
-
-/** The speculative first-load bootstrap, left in place for the shell to take. */
-export function peekInitialBootstrap(): Promise<AppBootstrap> | undefined {
-  // Only the speculative first load may be shared with the subscription gate.
-  return primedBootstrap?.spaceId === undefined ? primedBootstrap?.promise : undefined;
 }
 
 function primedFor(botId: string | undefined, groupId?: string) {
@@ -120,9 +110,8 @@ function applyCapabilities(bootstrap: AppBootstrap): AppBootstrap {
   return bootstrap;
 }
 
-/** Applies what the account allows (Labs, upload size), as a bootstrap does. */
+/** Applies what the account allows (Labs), as a bootstrap does. */
 export function applyAccountCapabilities(me: Me) {
   labs = parseLabs(me.labs);
-  maxUploadSizeBytes = attachmentMaxBytes(me);
   for (const listener of capabilityListeners) listener();
 }

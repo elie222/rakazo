@@ -1,14 +1,14 @@
-import { useLingui } from "@lingui/react/macro";
-import { ChatMarkdown } from "@rakazo/chat-ui/native";
-import type { PeerConversation } from "@rakazo/core";
+import { ChatMarkdown } from "@autobots/chat-ui/native";
+import type { PeerConversation } from "@autobots/core";
 import {
   displayName,
   loadPeerHistory,
   newestPageCards,
   peerConversations,
   productTextLines,
-} from "@rakazo/core";
-import { typeScale } from "@rakazo/ui-tokens";
+} from "@autobots/core";
+import { typeScale } from "@autobots/ui-tokens";
+import { useLingui } from "@lingui/react/macro";
 import type { DataTag, QueryKey } from "@tanstack/react-query";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useRef } from "react";

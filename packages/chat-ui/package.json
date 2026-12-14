@@ -1,5 +1,5 @@
 {
-  "name": "@rakazo/chat-ui",
+  "name": "@autobots/chat-ui",
   "version": "0.1.0",
   "license": "Apache-2.0",
   "type": "module",
@@ -16,11 +16,11 @@
     "test": "vitest run --root ../.. packages/chat-ui/src"
   },
   "dependencies": {
-    "@rakazo/contracts": "workspace:*",
-    "@rakazo/core": "workspace:*",
-    "@rakazo/logging": "workspace:*",
-    "@rakazo/ui-tokens": "workspace:*",
-    "@rakazo/ui-web": "workspace:*",
+    "@autobots/contracts": "workspace:*",
+    "@autobots/core": "workspace:*",
+    "@autobots/logging": "workspace:*",
+    "@autobots/ui-tokens": "workspace:*",
+    "@autobots/ui-web": "workspace:*",
     "katex": "0.19.1",
     "linkify-it": "5.0.2",
     "mermaid": "11.17.2",

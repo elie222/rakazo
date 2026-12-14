@@ -2,7 +2,7 @@ import {
   encodeExternalLoginReference,
   GENERATED_SECRET_SYMBOLS,
   GeneratedSecretRules,
-} from "@rakazo/contracts";
+} from "@autobots/contracts";
 import { describe, expect, it, vi } from "vitest";
 import { PROVIDER_SAVE_FAILED } from "../credential-providers/external-login.prompt.js";
 import { findProviderLogin } from "../credential-providers/external-login-use.js";

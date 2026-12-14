@@ -1,13 +1,13 @@
-import { useLingui } from "@lingui/react/macro";
-import type { Connection, ConnectionCatalogItem } from "@rakazo/contracts";
-import type { CatalogConnectionTarget } from "@rakazo/core";
+import type { Connection, ConnectionCatalogItem } from "@autobots/contracts";
+import type { CatalogConnectionTarget } from "@autobots/core";
 import {
   catalogConnectionBegin,
   catalogItemAccounts,
   catalogItemKey,
   connectCatalogItem,
-} from "@rakazo/core";
-import { bestEffort } from "@rakazo/logging/best-effort";
+} from "@autobots/core";
+import { bestEffort } from "@autobots/logging/best-effort";
+import { useLingui } from "@lingui/react/macro";
 import type { DataTag, QueryKey } from "@tanstack/react-query";
 import type { Dispatch, SetStateAction } from "react";
 import { useCallback, useRef } from "react";

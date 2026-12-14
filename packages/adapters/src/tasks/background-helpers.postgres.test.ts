@@ -2,9 +2,9 @@ import { randomUUID } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import type { MessageBlock } from "@rakazo/contracts";
-import { MCP_APP_MIME_TYPE } from "@rakazo/contracts";
-import { BACKGROUND_HELPER_TRIGGER } from "@rakazo/core";
+import type { MessageBlock } from "@autobots/contracts";
+import { MCP_APP_MIME_TYPE } from "@autobots/contracts";
+import { BACKGROUND_HELPER_TRIGGER } from "@autobots/core";
 import {
   asSystem,
   createDb,
@@ -12,7 +12,7 @@ import {
   provisionMessagingIdentity,
   runAsSystem,
   storedMessageBlocks,
-} from "@rakazo/db";
+} from "@autobots/db";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { createArtifactStore } from "../storage/artifact-store-factory.js";
 import { storeMcpAppHtml } from "../storage/thread-artifacts.js";
@@ -22,7 +22,7 @@ const databaseUrl = process.env.DATABASE_URL;
 const describePostgres = process.env.VERIFY_DATABASE && databaseUrl ? describe : describe.skip;
 
 describePostgres("a helper's widgets and cards in its parent chat (PostgreSQL)", () => {
-  const dataDir = mkdtempSync(path.join(tmpdir(), "rakazo-helper-widgets-"));
+  const dataDir = mkdtempSync(path.join(tmpdir(), "autobots-helper-widgets-"));
   const db = createDb(databaseUrl!);
   const system = asSystem(db.prisma);
   const artifacts = createArtifactStore(dataDir, db.prisma, {});

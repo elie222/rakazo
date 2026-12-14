@@ -1,11 +1,11 @@
+import { ACCOUNT_EXPORT_PAGE_PATH } from "@autobots/contracts";
 import { expect, test } from "@playwright/test";
-import { ACCOUNT_EXPORT_PAGE_PATH } from "@rakazo/contracts";
 import { captureScreenshot, completeOnboarding, rpc, signup } from "../helpers/helpers";
 
 test("exports the account shown on its own page after confirming identity", async ({
   page,
 }, testInfo) => {
-  const email = `account-export-${Date.now()}@rakazo.test`;
+  const email = `account-export-${Date.now()}@autobots.test`;
   const password = "password12";
   await signup(page, email, password, "Export Reader");
   await completeOnboarding(page);
@@ -22,6 +22,6 @@ test("exports the account shown on its own page after confirming identity", asyn
     page.waitForEvent("download"),
     confirm.getByRole("button", { name: "Continue" }).click(),
   ]);
-  expect(download.suggestedFilename()).toMatch(/^rakazo-export-\d{4}-\d{2}-\d{2}\.zip$/);
+  expect(download.suggestedFilename()).toMatch(/^autobots-export-\d{4}-\d{2}-\d{2}\.zip$/);
   expect(await download.failure()).toBeNull();
 });

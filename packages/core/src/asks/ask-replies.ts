@@ -1,4 +1,4 @@
-import type { MessageBlock } from "@rakazo/contracts";
+import type { MessageBlock } from "@autobots/contracts";
 import { isQuestionAskBlock } from "./ask-kind.js";
 
 export { askOptionLetter, isQuestionAskBlock } from "./ask-kind.js";

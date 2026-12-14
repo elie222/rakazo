@@ -3,8 +3,8 @@ import type {
   RpcInput,
   RpcOutput,
   ActionApprovalRule as StoredActionApprovalRule,
-} from "@rakazo/contracts";
-import { BUILTIN_TOOL_NAMES, parseConnectionToolRuleValue } from "@rakazo/contracts";
+} from "@autobots/contracts";
+import { BUILTIN_TOOL_NAMES, parseConnectionToolRuleValue } from "@autobots/contracts";
 import { humanizeToolName } from "../../messages/events.js";
 import type { ActionApprovalRule, ApprovalMode } from "../action-approval.js";
 import { connectorToolRequiresApproval, toolAllowsStandingApproval } from "../action-approval.js";
@@ -35,7 +35,7 @@ export function approvalRuleEffectChoices(
 }
 
 export type AppPermissionTool = RpcOutput<"connections/tools">[number];
-export type AppToolPermission = ActionApprovalRule["effect"] | "default";
+type AppToolPermission = ActionApprovalRule["effect"] | "default";
 export type AppToolPermissionChange = { key: string; permission: AppToolPermission };
 
 export function appToolPermissionChoices(mode: ApprovalMode | null | undefined) {

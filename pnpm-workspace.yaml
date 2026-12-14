@@ -12,13 +12,6 @@ saveExact: true
 # pnpm 11+ reinstalls stale dependencies before `pnpm exec` and `pnpm run`. Tests that start
 # nested pnpm commands could then relink node_modules under the running suite.
 verifyDepsBeforeRun: false
-# astro2tsx pins @emnapi/core 1.x but takes @emnapi/runtime as a peer, which otherwise resolves to
-# the 2.0 beta that rolldown's wasm binding brings in and breaks `astro check`.
-packageExtensions:
-  "@astrojs/astro2tsx@0.1.3":
-    dependencies:
-      "@emnapi/runtime": 1.11.3
-
 supportedArchitectures:
   os:
     - current
@@ -87,7 +80,6 @@ patchedDependencies:
   expo-sharing@58.0.23: patches/expo-sharing@58.0.23.patch
   expo-speech@58.0.4: patches/expo-speech@58.0.4.patch
   fflate@0.8.3: patches/fflate@0.8.3.patch
-  node-gyp@12.4.0: patches/node-gyp@12.4.0.patch
   react-native-enriched-markdown@1.2.0: patches/react-native-enriched-markdown@1.2.0.patch
   react-native-screens@4.30.1: patches/react-native-screens@4.30.1.patch
 
@@ -96,7 +88,6 @@ patchedDependencies:
 allowBuilds:
   "@prisma/engines": true
   "@sentry/cli": true
-  electron-winstaller: true
   esbuild: true
   koffi: true
   prisma: true

@@ -13,7 +13,7 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { WorkspaceTooLargeError } from "@rakazo/adapter-kit";
+import { WorkspaceTooLargeError } from "@autobots/adapter-kit";
 import { afterEach, describe, expect, it } from "vitest";
 import { checkHomeArchive, isArchivePath, packHome, unpackHome } from "./home-archive.js";
 
@@ -24,7 +24,7 @@ afterEach(async () => {
 });
 
 async function tempDir() {
-  const dir = await mkdtemp(path.join(tmpdir(), "rakazo-home-archive-"));
+  const dir = await mkdtemp(path.join(tmpdir(), "autobots-home-archive-"));
   dirs.push(dir);
   return dir;
 }

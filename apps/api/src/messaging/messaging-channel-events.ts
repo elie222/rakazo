@@ -1,10 +1,10 @@
-import type { MessagingInboundMessage } from "@rakazo/adapter-kit";
-import type { OutboundLane } from "@rakazo/adapters";
-import { wakeRun } from "@rakazo/adapters";
-import type { MessageBlock } from "@rakazo/contracts";
-import { displayName, sanitizeMessagingLabel } from "@rakazo/core";
-import type { PrismaClient } from "@rakazo/db";
-import { accountDeactivated, createThreadMessage, spacePaused } from "@rakazo/db";
+import type { MessagingInboundMessage } from "@autobots/adapter-kit";
+import type { OutboundLane } from "@autobots/adapters";
+import { wakeRun } from "@autobots/adapters";
+import type { MessageBlock } from "@autobots/contracts";
+import { displayName, sanitizeMessagingLabel } from "@autobots/core";
+import type { PrismaClient } from "@autobots/db";
+import { accountDeactivated, createThreadMessage, spacePaused } from "@autobots/db";
 import { droppedWhileDeleting } from "./intake/direct-intake.js";
 import type { IdentityRow, MessagingInboundDeps } from "./messaging-inbound.js";
 import { wakeMessageRoutines } from "./messaging-routine-wakes.js";
@@ -188,7 +188,7 @@ export async function handleChannelEvent(
           idempotencyKey: `intro:${channel.id}`,
           kind: "intro",
           threadId: channel.threadId,
-          body: "Hi. This line hosts Rakazo personal agents. Some people in this group haven't messaged it yet; send any message to this line first if you want your own agent here.",
+          body: "Hi. This line hosts Autobots personal agents. Some people in this group haven't messaged it yet; send any message to this line first if you want your own agent here.",
         },
       ]);
       await tx.messagingChannel.update({
@@ -289,7 +289,7 @@ async function queueInvite(
     idempotencyKey,
     kind: "dm",
     identityId: identity.id,
-    body: `"${name}" was linked to your Rakazo agent. Reply YES to let your agent join the conversation there, or NO to stay out.`,
+    body: `"${name}" was linked to your Autobots agent. Reply YES to let your agent join the conversation there, or NO to stay out.`,
   });
   return true;
 }

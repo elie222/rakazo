@@ -1,17 +1,17 @@
 import { createServer, Agent as HttpAgent } from "node:http";
 import { Agent as HttpsAgent } from "node:https";
 import type { AddressInfo } from "node:net";
-import type * as S3Sdk from "@aws-sdk/client-s3";
-import { S3Client } from "@aws-sdk/client-s3";
-import type { Deferred } from "@rakazo/core/test-async";
-import { deferred } from "@rakazo/core/test-async";
+import type { Deferred } from "@autobots/core/test-async";
+import { deferred } from "@autobots/core/test-async";
 import {
   createLogger,
   createTestSink,
   getLogger,
   installLogger,
   runCorrelatedJob,
-} from "@rakazo/logging";
+} from "@autobots/logging";
+import type * as S3Sdk from "@aws-sdk/client-s3";
+import { S3Client } from "@aws-sdk/client-s3";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   MemoryObjectStorage,
@@ -514,7 +514,7 @@ describe("objectStorageConfigFromEnv", () => {
         OBJECT_STORAGE_ENDPOINT: "https://storage.example.invalid",
         OBJECT_STORAGE_ACCESS_KEY_ID: "id",
         OBJECT_STORAGE_SECRET_ACCESS_KEY: "secret",
-        OBJECT_STORAGE_PREFIX: "/rakazo/",
+        OBJECT_STORAGE_PREFIX: "/autobots/",
         OBJECT_STORAGE_PATH_STYLE: "true",
       }),
     ).toEqual({
@@ -523,7 +523,7 @@ describe("objectStorageConfigFromEnv", () => {
       region: "us-east-1",
       accessKeyId: "id",
       secretAccessKey: "secret",
-      prefix: "rakazo/",
+      prefix: "autobots/",
       pathStyle: true,
     });
   });

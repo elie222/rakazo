@@ -1,9 +1,9 @@
+import { useTimeout } from "@autobots/chat-ui/hooks";
+import type { McpServer } from "@autobots/contracts";
+import { mcpOAuthIssuerHint, remoteMcpServerEdit, remoteMcpServerUpdate } from "@autobots/core";
+import { bestEffort } from "@autobots/logging/best-effort";
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import { useTimeout } from "@rakazo/chat-ui/hooks";
-import type { McpServer } from "@rakazo/contracts";
-import { mcpOAuthIssuerHint, remoteMcpServerEdit, remoteMcpServerUpdate } from "@rakazo/core";
-import { bestEffort } from "@rakazo/logging/best-effort";
 import type { QueryKey } from "@tanstack/react-query";
 import * as Clipboard from "expo-clipboard";
 import { useState } from "react";

@@ -1,9 +1,9 @@
+import type { PageComment, PageReview, PageSectionAnchor } from "@autobots/contracts";
+import type { PageCommentSubmission } from "@autobots/core";
+import { pageCommentActions, pageCommentSubmission, pageSectionChoices } from "@autobots/core";
+import { pageCommentStatusLabel } from "@autobots/i18n/page-review";
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import type { PageComment, PageReview, PageSectionAnchor } from "@rakazo/contracts";
-import type { PageCommentSubmission } from "@rakazo/core";
-import { pageCommentActions, pageCommentSubmission, pageSectionChoices } from "@rakazo/core";
-import { pageCommentStatusLabel } from "@rakazo/i18n/page-review";
 import { useRef, useState } from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
 import {

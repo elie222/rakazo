@@ -1,11 +1,11 @@
-import type { AdapterContext } from "@rakazo/adapter-kit";
+import type { AdapterContext } from "@autobots/adapter-kit";
 import {
   destroyBot,
   forgetPageShareSecrets,
   removeDeletedBotsFromLegacyTeamHome,
-} from "@rakazo/adapters";
-import { requestDeadline } from "@rakazo/core";
-import type { HeldLease, Prisma, ThreadEvents } from "@rakazo/db";
+} from "@autobots/adapters";
+import { requestDeadline } from "@autobots/core";
+import type { HeldLease, Prisma, ThreadEvents } from "@autobots/db";
 import {
   assertLeaseHeld,
   assertNoOwnedOrganizationWithMembers,
@@ -16,7 +16,6 @@ import {
   deleteEmptyOrganization,
   deletePageShareSecrets,
   expireSpaceDeletionClaims,
-  keepOrganizationTrialUse,
   LeaseHeldError,
   leaveInvitedSpaces,
   listStalledOrganizationDeletions,
@@ -30,14 +29,12 @@ import {
   setOrganizationDeletionLease,
   withLease,
   withTransactionRetry,
-} from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
-import type { BillingService } from "../billing/billing.js";
+} from "@autobots/db";
+import { getLogger } from "@autobots/logging";
 import { DELETABLE_COMPUTER_SELECT, deleteUnusedComputer } from "../computers/computer-deletion.js";
 import { cleanOrganizationConnections } from "../integrations/organization-connection-deletion.js";
 import type { RouterDeps } from "../router.js";
 import type { SpaceDeletionDeps } from "../spaces/space-deletion.js";
-import { disconnectMeetingCalendarsForDeletion } from "../spaces/space-deletion.js";
 import { afterSpaceDeparture } from "../spaces/space-departure.js";
 
 /** Bounds one account or organization deletion attempt. Providers may ignore the abort signal, so
@@ -54,7 +51,6 @@ const DELETION_TIMEOUT_MS = 15 * 60_000;
 export async function deleteAccountContent(
   deps: SpaceDeletionDeps & {
     events: ThreadEvents;
-    billing?: Pick<BillingService, "cancelForDeletedUser">;
   },
   userId: string,
 ): Promise<void> {
@@ -89,19 +85,6 @@ export async function deleteAccountContent(
     await assertNoOwnedOrganizationWithMembers(deps.prisma, userId);
     const { claimId, spaceIds } = claim;
     lease.signal.throwIfAborted();
-    await disconnectMeetingCalendarsForDeletion(deps, { userId });
-    lease.signal.throwIfAborted();
-    await disconnectClaimedSpaceCalendars(deps, spaceIds);
-    lease.signal.throwIfAborted();
-    // Cancel under the claims, so a checkout opened while another organization's cancellation
-    // waits is refused by the deletion check instead of outliving the account.
-    await deps.billing?.cancelForDeletedUser(userId);
-    // Cut off during billing: billing has settled and nothing was torn down, so the claims go back
-    // now. The caller may already have its error and skipped the hand-back below.
-    if (lease.signal.aborted) {
-      await handBack(claim);
-      lease.signal.throwIfAborted();
-    }
     stage = "teardown";
     const leaving = { OR: [{ userId }, { spaceId: { in: spaceIds } }] };
     // Then leave other people's Spaces, so what this account made there passes to their owners
@@ -195,10 +178,7 @@ export async function deleteAccountContent(
   }
 }
 
-type OrganizationDeletionDeps = SpaceDeletionDeps &
-  Pick<RouterDeps, "connectors"> & {
-    billing?: Pick<BillingService, "cancelOrganizationSubscriptions">;
-  };
+type OrganizationDeletionDeps = SpaceDeletionDeps & Pick<RouterDeps, "connectors">;
 
 /**
  * Claiming hides the organization from the owner's list. Calendar cleanup and subscription
@@ -222,7 +202,6 @@ export async function deleteOrganization(
   });
   const deadline = requestDeadline(DELETION_TIMEOUT_MS, "Organization deletion timed out", signal);
   let claim: Awaited<ReturnType<typeof claimOrganizationForDeletion>> | undefined;
-  let billingCancelled = false;
   let leaseSignal: AbortSignal | undefined;
   const keepClaim = async () => {
     if (!claim) return true;
@@ -242,8 +221,7 @@ export async function deleteOrganization(
   /** Lets the next attempt start at once: nothing of this one is left running. */
   const handBack = async (taken: NonNullable<typeof claim>) => {
     const { claimId, fresh } = taken;
-    if (fresh && !billingCancelled)
-      await releaseOrganizationDeletionClaim(deps.prisma, { organizationId, claimId });
+    if (fresh) await releaseOrganizationDeletionClaim(deps.prisma, { organizationId, claimId });
     else
       await setOrganizationDeletionLease(deps.prisma, { organizationId, claimId, at: new Date(0) });
   };
@@ -262,13 +240,6 @@ export async function deleteOrganization(
     // Work cut off by the deadline or a lost lease that resumes later starts nothing new: a later
     // attempt may own it.
     const stillLeased = () => lease.signal.throwIfAborted();
-    await disconnectClaimedSpaceCalendars(deps, spaceIds);
-    stillLeased();
-    await keepOrganizationTrialUse(deps.prisma, organizationId);
-    stillLeased();
-    await deps.billing?.cancelOrganizationSubscriptions(organizationId);
-    billingCancelled = true;
-    stillLeased();
     await cleanOrganizationConnections(
       deps,
       { organizationId, userId, spaceId: spaceIds[0] ?? organizationId },
@@ -359,12 +330,6 @@ export function finishStalledOrganizationDeletions(
         ),
       );
     });
-}
-
-function disconnectClaimedSpaceCalendars(deps: SpaceDeletionDeps, spaceIds: string[]) {
-  return settleAll(
-    spaceIds.map((spaceId) => disconnectMeetingCalendarsForDeletion(deps, { spaceId })),
-  );
 }
 
 /** Tears down the bots and computers matched, then deletes the claimed Spaces and their files. */

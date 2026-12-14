@@ -1,4 +1,4 @@
-import type { AdapterContext, ManagedConnectorProvider, SecretStore } from "@rakazo/adapter-kit";
+import type { AdapterContext, ManagedConnectorProvider, SecretStore } from "@autobots/adapter-kit";
 import {
   BOT_SECRET_VALUE_MAX_LENGTH,
   encodeLoginSecret,
@@ -6,10 +6,10 @@ import {
   MessageBlock as MessageBlockSchema,
   normalizeOneTimeCode,
   SecretAskPurpose,
-} from "@rakazo/contracts";
-import { BACKGROUND_HELPER_TRIGGER, isSecretAskBlock } from "@rakazo/core";
-import type { PrismaClient, RunSecretWriter } from "@rakazo/db";
-import { runCodeKind, runLoginKind, runSecretKind, withTransactionRetry } from "@rakazo/db";
+} from "@autobots/contracts";
+import { BACKGROUND_HELPER_TRIGGER, isSecretAskBlock } from "@autobots/core";
+import type { PrismaClient, RunSecretWriter } from "@autobots/db";
+import { runCodeKind, runLoginKind, runSecretKind, withTransactionRetry } from "@autobots/db";
 import type { ApprovalPausedToolResult } from "../approvals/approval-effect.js";
 import {
   internalTerminatingResult,

@@ -124,7 +124,7 @@ describe("PlanLimitsReader", () => {
 
 describe("readMemberPlanLimits", () => {
   it("never reads a sign-in to a provider the allowlist leaves out", async () => {
-    vi.stubEnv("RAKAZO_MODEL_PROVIDER_ALLOWLIST", "openai-codex");
+    vi.stubEnv("AUTOBOTS_MODEL_PROVIDER_ALLOWLIST", "openai-codex");
     try {
       const findMany = vi.fn(async () => []);
       const reader = new PlanLimitsReader((async () => json(claudeBody)) as typeof fetch);

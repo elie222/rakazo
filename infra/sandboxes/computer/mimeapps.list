@@ -1,6 +1,6 @@
 [Default Applications]
-x-scheme-handler/http=rakazo-browser.desktop
-x-scheme-handler/https=rakazo-browser.desktop
-text/html=rakazo-browser.desktop
-x-scheme-handler/about=rakazo-browser.desktop
-x-scheme-handler/unknown=rakazo-browser.desktop
+x-scheme-handler/http=autobots-browser.desktop
+x-scheme-handler/https=autobots-browser.desktop
+text/html=autobots-browser.desktop
+x-scheme-handler/about=autobots-browser.desktop
+x-scheme-handler/unknown=autobots-browser.desktop

@@ -1,5 +1,5 @@
+import { Button, Input, toast } from "@autobots/ui-web";
 import { Trans, useLingui } from "@lingui/react/macro";
-import { Button, Input, toast } from "@rakazo/ui-web";
 import { Pencil, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { authClient } from "../../lib/auth/auth";

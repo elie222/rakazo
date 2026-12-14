@@ -2,8 +2,7 @@ import {
   connectedBackupOptions,
   MODEL_KEY_FORMAT_ERROR,
   ModelConnectInputSchema,
-} from "@rakazo/contracts";
-import { canUseCompatibleModelAsDefault } from "@rakazo/core";
+} from "@autobots/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   CLOUDFLARE_AI_GATEWAY_CONFIG_MESSAGE,
@@ -464,33 +463,6 @@ describe("modelCredentialDto", () => {
     });
   });
 
-  it.each([
-    { name: "legacy secret", enabledModelIds: undefined, expected: undefined },
-    { name: "listed secret with the default", enabledModelIds: ["Y", "X"], expected: ["Y", "X"] },
-    { name: "listed secret without the default", enabledModelIds: ["X"], expected: ["Y", "X"] },
-  ])("exposes the effective enabled models for a $name", ({ enabledModelIds, expected }) => {
-    const plaintext = serializeModelSecret({
-      kind: "openai_compatible",
-      baseUrl: "https://example.invalid/v1",
-      ...(enabledModelIds ? { enabledModelIds } : {}),
-    });
-    const row = {
-      id: "cred-listed",
-      provider: "openai-compatible",
-      label: "Server",
-      isDefault: true,
-      defaultModel: "Y",
-    };
-    const dto = modelCredentialDto(row, plaintext);
-    expect(dto.enabledModelIds).toEqual(expected);
-    if (enabledModelIds === undefined) {
-      expect(dto).not.toHaveProperty("enabledModelIds");
-      expect(canUseCompatibleModelAsDefault(dto.enabledModelIds, "new-default")).toBe(true);
-    } else {
-      expect(canUseCompatibleModelAsDefault(dto.enabledModelIds, "new-default")).toBe(false);
-    }
-  });
-
   it("projects image support for the selected model only", () => {
     const plaintext = serializeModelSecret({
       kind: "openai_compatible",
@@ -886,7 +858,7 @@ describe("compatible connection updates", () => {
     });
   });
   it("revalidates inherited keys against the public-HTTPS policy", () => {
-    vi.stubEnv("RAKAZO_OPENAI_COMPAT_ALLOW_PUBLIC", "1");
+    vi.stubEnv("AUTOBOTS_OPENAI_COMPAT_ALLOW_PUBLIC", "1");
     const baseUrl = "http://example.invalid/v1";
     const legacy = serializeModelSecret({ kind: "openai_compatible", baseUrl, apiKey: "fake-key" });
     expect(() => connectAsOwner({ ...input, baseUrl }, legacy)).toThrow(/HTTPS/);
@@ -987,7 +959,7 @@ it("returns only header names in a compatible credential DTO", () => {
 });
 
 it("requires HTTPS when saving new or inherited headers on public HTTP", () => {
-  vi.stubEnv("RAKAZO_OPENAI_COMPAT_ALLOW_PUBLIC", "1");
+  vi.stubEnv("AUTOBOTS_OPENAI_COMPAT_ALLOW_PUBLIC", "1");
   try {
     const input = {
       provider: "openai-compatible",

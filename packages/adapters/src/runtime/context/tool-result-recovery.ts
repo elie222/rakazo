@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { sliceWellFormed, textBoundary } from "@rakazo/core";
+import { sliceWellFormed, textBoundary } from "@autobots/core";
 import { redactKeptToolText } from "../../integrations/connector-safety.js";
 import {
   TOOL_RESULT_BAD_OFFSET,

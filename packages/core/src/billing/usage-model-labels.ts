@@ -3,8 +3,8 @@ import type {
   RpcOutput,
   UsageBreakdown,
   UsageBreakdownBot,
-} from "@rakazo/contracts";
-import { canonicalPiProviderId } from "@rakazo/contracts/model-provider";
+} from "@autobots/contracts";
+import { canonicalPiProviderId } from "@autobots/contracts/model-provider";
 
 type ModelIdentity = UsageBreakdown["modelOptions"][number];
 type CatalogName = Pick<ModelCatalogEntry, "provider" | "id" | "label" | "providerName">;

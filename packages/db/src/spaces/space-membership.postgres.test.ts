@@ -33,7 +33,7 @@ describePostgres("default Space membership trigger (PostgreSQL)", () => {
       data: {
         id: userId,
         name: "Trigger Test User",
-        email: `${userId}@rakazo.test`,
+        email: `${userId}@autobots.test`,
         emailVerified: false,
       },
     });

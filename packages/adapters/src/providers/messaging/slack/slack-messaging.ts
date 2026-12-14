@@ -1,5 +1,5 @@
+import type { MessagingInboundMessage, MessagingOutbound } from "@autobots/adapter-kit";
 import { replaceBareMentions } from "@chat-adapter/shared";
-import type { MessagingInboundMessage, MessagingOutbound } from "@rakazo/adapter-kit";
 import type { Adapter } from "chat";
 import { convertEmojiPlaceholders } from "chat";
 import { boundInboundMarkdown } from "../../../messaging/chat-sdk-surface.js";

@@ -1,21 +1,21 @@
-appId: com.rakazo.app
-name: Rakazo mobile smoke
+appId: io.github.sahilsaini432.autobots
+name: Autobots mobile smoke
 ---
 - launchApp:
     clearState: true
 
-- assertVisible: "Sign up for Rakazo"
+- assertVisible: "Sign up for Autobots"
 - assertVisible: "Name"
 - tapOn: "Sign in"
 - runFlow:
     when:
-      true: ${typeof RAKAZO_MOBILE_API_URL !== "undefined" && RAKAZO_MOBILE_API_URL != null && RAKAZO_MOBILE_API_URL.trim() !== ""}
+      true: ${typeof AUTOBOTS_MOBILE_API_URL !== "undefined" && AUTOBOTS_MOBILE_API_URL != null && AUTOBOTS_MOBILE_API_URL.trim() !== ""}
     file: helpers/server.yaml
-- assertVisible: "Sign in to Rakazo"
+- assertVisible: "Sign in to Autobots"
 - tapOn: "Email"
-- inputText: ${RAKAZO_E2E_EMAIL}
+- inputText: ${AUTOBOTS_E2E_EMAIL}
 - tapOn: "Password"
-- inputText: ${RAKAZO_E2E_PASSWORD}
+- inputText: ${AUTOBOTS_E2E_PASSWORD}
 - hideKeyboard
 - tapOn: "Sign in"
 
@@ -32,9 +32,9 @@ name: Rakazo mobile smoke
     visible: "Message…"
     timeout: 30000
 - tapOn: "Message…"
-- inputText: ${RAKAZO_E2E_MESSAGE}
+- inputText: ${AUTOBOTS_E2E_MESSAGE}
 - pressKey: Enter
-- assertVisible: ${RAKAZO_E2E_MESSAGE}
+- assertVisible: ${AUTOBOTS_E2E_MESSAGE}
 
 - tapOn: "Bot actions"
 - tapOn: "Open computer"

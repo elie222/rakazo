@@ -1,6 +1,6 @@
 import { useCallback, useRef, useSyncExternalStore } from "react";
 
-const STATE_MESSAGE = "rakazo-page:state";
+const STATE_MESSAGE = "autobots-page:state";
 const SAVED_KEY = /^(?!__proto__$)[A-Za-z0-9_.:-]{1,64}$/;
 const SEND_DELAY_MS = 400;
 const SEND_MAX_KEYS = 100;

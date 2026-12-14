@@ -2,18 +2,18 @@ import type {
   JobPublisher,
   MessagingInboundAttachment,
   TeamChatInboundMessage,
-} from "@rakazo/adapter-kit";
-import { teamChatEngageJob } from "@rakazo/adapter-kit";
-import type { TeamChat } from "@rakazo/adapters";
+} from "@autobots/adapter-kit";
+import { teamChatEngageJob } from "@autobots/adapter-kit";
+import type { TeamChat } from "@autobots/adapters";
 import {
   TEAM_CHAT_ENGAGE_BACKUP_MS,
   TEAM_CHAT_ROUTING_MS,
   teamChatAttachmentNonce,
-} from "@rakazo/adapters";
-import { ATTACHMENT_MAX_COUNT } from "@rakazo/contracts";
-import type { Prisma, PrismaClient } from "@rakazo/db";
-import { isUniqueViolation, spacePaused } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+} from "@autobots/adapters";
+import { ATTACHMENT_MAX_COUNT } from "@autobots/contracts";
+import type { Prisma, PrismaClient } from "@autobots/db";
+import { isUniqueViolation, spacePaused } from "@autobots/db";
+import { getLogger } from "@autobots/logging";
 import type { InboundAttachmentStore } from "./inbound-attachments.js";
 import { storeInboundAttachments } from "./inbound-attachments.js";
 import type { MessagingReceipts } from "./messaging-receipts.js";
@@ -45,7 +45,7 @@ export type TeamChatInboundTarget = {
 
 /**
  * One workspace's team chat for one bot, as seen by the API process its webhooks reach. Each
- * message is recorded with the job that backs it up, mirrored into the bot's Rakazo thread, and
+ * message is recorded with the job that backs it up, mirrored into the bot's Autobots thread, and
  * answered at once: a direct message or mention starts its agent run here, an ambient one waits
  * for its conversation's scheduled decision, and a deferred one goes to routine routing first.
  */
@@ -365,7 +365,7 @@ export class TeamChatBridge {
       conversation.spaceId !== target.spaceId ||
       !conversation.thread
     ) {
-      throw new Error("Team chat conversation belongs to a different Rakazo target");
+      throw new Error("Team chat conversation belongs to a different Autobots target");
     }
     return { ...conversation, thread: conversation.thread };
   }

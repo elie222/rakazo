@@ -14,7 +14,7 @@ const observation = { app: "TextEdit", tree: "- [0] AXWindow" };
 describe("host screen requests", () => {
   let root: string;
   beforeEach(async () => {
-    root = await mkdtemp(path.join(tmpdir(), "rakazo-screen-test-"));
+    root = await mkdtemp(path.join(tmpdir(), "autobots-screen-test-"));
   });
   afterEach(async () => {
     await rm(root, { recursive: true, force: true });
@@ -119,7 +119,7 @@ describe("host screen requests", () => {
 describe("host computer refusals", () => {
   let root: string;
   beforeEach(async () => {
-    root = await mkdtemp(path.join(tmpdir(), "rakazo-host-refusal-test-"));
+    root = await mkdtemp(path.join(tmpdir(), "autobots-host-refusal-test-"));
   });
   afterEach(async () => {
     vi.restoreAllMocks();

@@ -1,14 +1,14 @@
 name: Self-host setup
-description: Cannot start Rakazo, run compose, migrate, or build the sandbox
+description: Cannot start Autobots, run compose, migrate, or build the sandbox
 labels:
   - self-host
 body:
   - type: markdown
     attributes:
       value: |
-        For **security vulnerabilities**, email [security@rakazo.com](mailto:security@rakazo.com). See [SECURITY.md](https://github.com/elie222/rakazo/blob/main/SECURITY.md).
+        For **security vulnerabilities**, [report them privately](https://github.com/sahilsaini432/autobots/security/advisories/new). See [SECURITY.md](https://github.com/sahilsaini432/autobots/blob/HEAD/SECURITY.md).
 
-        Setup steps are in [README.md](https://github.com/elie222/rakazo/blob/main/README.md). Do not paste `.env` contents or API keys.
+        Setup steps are in [README.md](https://github.com/sahilsaini432/autobots/blob/HEAD/README.md). Do not paste `.env` contents or API keys.
 
   - type: dropdown
     id: step
@@ -52,7 +52,7 @@ body:
   - type: input
     id: version
     attributes:
-      label: Rakazo version or commit
+      label: Autobots version or commit
       placeholder: main @ abc1234
     validations:
       required: true

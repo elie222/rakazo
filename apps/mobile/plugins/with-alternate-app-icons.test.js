@@ -1,4 +1,4 @@
-import { APP_ICONS, DEFAULT_APP_ICON } from "@rakazo/contracts";
+import { APP_ICONS, DEFAULT_APP_ICON } from "@autobots/contracts";
 import { expect, it } from "vitest";
 import { alternateIcons } from "./with-alternate-app-icons.js";
 

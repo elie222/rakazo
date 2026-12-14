@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { deferred } from "@rakazo/core/test-async";
+import { deferred } from "@autobots/core/test-async";
 import type { ReactNode } from "react";
 import { act, useEffect } from "react";
 import type { Root } from "react-dom/client";
@@ -29,7 +29,7 @@ vi.mock("../api/api", () => ({
   selectedSpaceId: () => "space-fixture",
   captureApiRequestContext: async (spaceId?: string) => ({
     apiBase: "https://app.example.test",
-    headers: spaceId ? { "x-rakazo-space-id": spaceId } : {},
+    headers: spaceId ? { "x-autobots-space-id": spaceId } : {},
   }),
 }));
 vi.mock("../api/session", () => ({ currentSessionGeneration: () => 1 }));
@@ -431,7 +431,7 @@ it("edits a Space's override in that Space, leaving this device's voice and soun
   const spaceContext = {
     requestContext: {
       apiBase: "https://app.example.test",
-      headers: { "x-rakazo-space-id": "space-other" },
+      headers: { "x-autobots-space-id": "space-other" },
     },
   };
   // Reads also carry an abort signal.

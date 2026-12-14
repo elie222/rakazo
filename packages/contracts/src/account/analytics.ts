@@ -1,11 +1,5 @@
 import { z } from "zod";
-import {
-  BILLING_CANCELLATION_REASONS,
-  ByokIntervalSchema,
-  ByokTierSchema,
-} from "../billing/billing.js";
 import { RUN_ERROR_KINDS, RunTriggerSchema } from "../runs/runs.js";
-import { SIGNUP_SURVEY_TEAM_SIZES, SIGNUP_SURVEY_USES } from "./me.js";
 import { SignupAttribution } from "./signup-attribution.js";
 
 // Explicitly validated fields only: this is also the final allowlist at the external boundary.
@@ -113,35 +107,6 @@ const durationMs = z.number().int().nonnegative();
 export const AnalyticsModelSignInStepInput = z
   .object({ loginId: z.string().min(1).max(64), step: AnalyticsModelSignInStep })
   .strict();
-export const AnalyticsPlan = z.enum(["own_key", "credits"]);
-/** A paid plan and what it bills each period; credits bill monthly and have no tier. */
-const planTerms = {
-  plan: AnalyticsPlan,
-  tier: ByokTierSchema.optional(),
-  interval: ByokIntervalSchema,
-  amountCents: z.number().int().positive(),
-};
-/**
- * The billing provider's id for the paying organization's customer, so billing data joins to the
- * owner's pseudonymous analytics person. Never an email or a name.
- */
-export const AnalyticsBillingCustomerId = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/);
-const billing = { ...planTerms, billingCustomerId: AnalyticsBillingCustomerId };
-/** How a trial ended: its first charge paid, failed and awaiting payment, or stopped without one. */
-export const AnalyticsTrialOutcome = z.enum(["paid", "payment_failed", "cancelled"]);
-export type AnalyticsTrialOutcome = z.infer<typeof AnalyticsTrialOutcome>;
-/** Properties set on a person rather than on one event. */
-export const AnalyticsPersonProperties = z
-  .object({ billingCustomerId: AnalyticsBillingCustomerId })
-  .strict();
-export type AnalyticsPersonProperties = z.infer<typeof AnalyticsPersonProperties>;
-/**
- * The mails of a person's lifecycle sequence. One job sends each, no two within a day of each
- * other, and each at most once per person.
- */
-export const LIFECYCLE_EMAIL_KINDS = ["model-credit", "agent-import"] as const;
-export const LifecycleEmailKind = z.enum(LIFECYCLE_EMAIL_KINDS);
-export type LifecycleEmailKind = z.infer<typeof LifecycleEmailKind>;
 
 export const AnalyticsEvent = z.discriminatedUnion("name", [
   SignupAttribution.extend({ name: z.literal("account_created") }).strict(),
@@ -212,49 +177,6 @@ export const AnalyticsEvent = z.discriminatedUnion("name", [
     .object({
       name: z.literal("computer_repair_started"),
       action: z.enum(["reset", "recover"]),
-    })
-    .strict(),
-  // Only the fixed choices; free-text answers stay in the database.
-  z
-    .object({
-      name: z.literal("signup_survey_answered"),
-      skipped: z.boolean(),
-      use: z.enum(SIGNUP_SURVEY_USES).optional(),
-      teamSize: z.enum(SIGNUP_SURVEY_TEAM_SIZES).optional(),
-    })
-    .strict(),
-  z.object({ name: z.literal("checkout_opened"), ...planTerms }).strict(),
-  z.object({ name: z.literal("subscription_started"), ...billing, trial: z.boolean() }).strict(),
-  z
-    .object({
-      name: z.literal("subscription_first_paid"),
-      ...billing,
-      paymentDateEstimated: z.literal(true).optional(),
-    })
-    .strict(),
-  // Once per trial: converted only when its first charge was paid.
-  z
-    .object({
-      name: z.literal("trial_ended"),
-      ...billing,
-      converted: z.boolean(),
-      outcome: AnalyticsTrialOutcome,
-    })
-    .strict(),
-  // A trial that ended on a failed first charge, paid later. Its trial_ended stays unconverted.
-  z.object({ name: z.literal("payment_recovered"), ...billing }).strict(),
-  // Which lifecycle mail went out; never the address or the person.
-  z.object({ name: z.literal("lifecycle_email_sent"), email: LifecycleEmailKind }).strict(),
-  // An own-key plan's owner was given the one-time model credit, and a model call first spent it.
-  z.object({ name: z.literal("model_credit_granted") }).strict(),
-  z.object({ name: z.literal("model_credit_grant_spent") }).strict(),
-  // Only the fixed reason; the comment stays in the database.
-  z
-    .object({
-      name: z.literal("subscription_cancel_feedback"),
-      billingCustomerId: AnalyticsBillingCustomerId,
-      reason: z.enum(BILLING_CANCELLATION_REASONS).optional(),
-      commented: z.boolean(),
     })
     .strict(),
 ]);

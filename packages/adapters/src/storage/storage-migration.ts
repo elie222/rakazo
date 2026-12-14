@@ -1,10 +1,9 @@
 import { constants } from "node:fs";
 import { open, readdir, rename } from "node:fs/promises";
 import path from "node:path";
-import type { AdapterContext, ArtifactStore } from "@rakazo/adapter-kit";
-import type { PrismaClient } from "@rakazo/db";
-import { runAsSystem } from "@rakazo/db";
-import { MEETING_TRANSCRIPT_STORAGE_PREFIX } from "../meetings/meeting-transcript.js";
+import type { AdapterContext, ArtifactStore } from "@autobots/adapter-kit";
+import type { PrismaClient } from "@autobots/db";
+import { runAsSystem } from "@autobots/db";
 import type { PushTokenStore } from "../notifications/push-token-store.js";
 import { PushSessionEndedError } from "../notifications/push-token-store.js";
 import type { LocalArtifactStore } from "./artifacts.js";
@@ -19,10 +18,7 @@ type StoredFile = {
 };
 
 const LOCAL_ONLY = {
-  NOT: [
-    { storageKey: { startsWith: "object:" } },
-    { storageKey: { startsWith: MEETING_TRANSCRIPT_STORAGE_PREFIX } },
-  ],
+  NOT: [{ storageKey: { startsWith: "object:" } }],
 };
 
 /**

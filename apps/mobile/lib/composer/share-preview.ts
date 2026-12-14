@@ -1,4 +1,4 @@
-import { inferAttachmentMimeType } from "@rakazo/core";
+import { inferAttachmentMimeType } from "@autobots/core";
 import type { IncomingShare } from "./incoming-share";
 
 /** Preview source URIs directly: choosing a target must not copy or read entire files. */

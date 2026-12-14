@@ -9,13 +9,13 @@ import WatchConnectivity
 @MainActor
 final class WatchRelay: NSObject, WCSessionDelegate {
   static let shared = WatchRelay()
-  private static let logger = Logger(subsystem: "com.rakazo.app", category: "WatchRelay")
+  private static let logger = Logger(subsystem: "io.github.sahilsaini432.autobots", category: "WatchRelay")
   private var scope: UUID?
   private var identityRevision = UUID()
   private var rosterRevision = UUID()
   private var sessionReady = true
   private var selectedSpace: String?
-  private var scopedSession: RakazoSession?
+  private var scopedSession: AutobotsSession?
   private var spaceId: String?
   private var chats: [WatchChat] = []
   /// The recording the watch is sending in parts.
@@ -47,7 +47,7 @@ final class WatchRelay: NSObject, WCSessionDelegate {
     // The relay lives for the process. Enqueue session changes in order without making
     // the React Native thread wait on the main queue.
     _ = NotificationCenter.default.addObserver(
-      forName: Notification.Name("RakazoWatchChatChanged"), object: nil, queue: nil
+      forName: Notification.Name("AutobotsWatchChatChanged"), object: nil, queue: nil
     ) { [weak self] notification in
       guard let kind = notification.object as? String, let change = Change(rawValue: kind)
       else { return }
@@ -81,7 +81,7 @@ final class WatchRelay: NSObject, WCSessionDelegate {
   /// readable only while unlocked become readable after the first unlock. A new sign-in saves
   /// fresh items, so this runs again on every session change.
   private func keepSessionReadableWhileLocked() {
-    let keys = ["rakazo.session_token", "rakazo.api_base", "rakazo.space_id", "rakazo.server_headers"]
+    let keys = ["autobots.session_token", "autobots.api_base", "autobots.space_id", "autobots.server_headers"]
     for key in keys {
       for service in ["app:no-auth", "app"] {
         let query: [String: Any] = [
@@ -162,16 +162,16 @@ final class WatchRelay: NSObject, WCSessionDelegate {
     }
   }
 
-  private func sameSession(_ first: RakazoSession, _ second: RakazoSession) -> Bool {
+  private func sameSession(_ first: AutobotsSession, _ second: AutobotsSession) -> Bool {
     first.apiBase == second.apiBase && first.token == second.token
       && first.selectedSpaceId == second.selectedSpaceId && first.headers == second.headers
   }
 
-  private func currentSession() throws -> RakazoSession {
+  private func currentSession() throws -> AutobotsSession {
     guard sessionReady else { throw WatchFailure.signIn }
-    let session: RakazoSession
+    let session: AutobotsSession
     do {
-      session = try RakazoSession.load()
+      session = try AutobotsSession.load()
     } catch MessageBotError.signedOut where !UIApplication.shared.isProtectedDataAvailable {
       // Before the first unlock after a restart, the Keychain stays closed.
       throw WatchFailure.unlockPhone
@@ -183,12 +183,12 @@ final class WatchRelay: NSObject, WCSessionDelegate {
     } else {
       spaceId = session.selectedSpaceId
     }
-    return RakazoSession(
+    return AutobotsSession(
       apiBase: session.apiBase, token: session.token, selectedSpaceId: spaceId,
-      headers: session.headers.merging(["x-rakazo-client-surface": "watch"]) { _, surface in surface })
+      headers: session.headers.merging(["x-autobots-client-surface": "watch"]) { _, surface in surface })
   }
 
-  private func verify(_ session: RakazoSession, revision: UUID) throws {
+  private func verify(_ session: AutobotsSession, revision: UUID) throws {
     guard revision == identityRevision, try sameSession(session, currentSession()) else {
       throw WatchFailure.reload
     }
@@ -346,7 +346,7 @@ final class WatchRelay: NSObject, WCSessionDelegate {
   ]
 
   private func readThread(
-    _ target: [String: String], session: RakazoSession, spaceId: String
+    _ target: [String: String], session: AutobotsSession, spaceId: String
   ) async throws -> WatchThread {
     do {
       return try await session.rpc("threads/get", target, spaceId: spaceId, timeout: 8)
@@ -374,7 +374,7 @@ final class WatchRelay: NSObject, WCSessionDelegate {
   }
 
   /// Turns speech into text with the voice provider the account set up, as the app's dictation does.
-  private func transcribe(_ audio: Data, session: RakazoSession, spaceId: String) async throws -> String {
+  private func transcribe(_ audio: Data, session: AutobotsSession, spaceId: String) async throws -> String {
     var body: [String: Any] = ["audioBase64": audio.base64EncodedString(), "mimeType": "audio/m4a"]
     // Without a language the provider guesses one, and a short clip can come back in another.
     if let language = Locale.current.language.languageCode?.identifier { body["language"] = language }
@@ -442,7 +442,7 @@ final class WatchRelay: NSObject, WCSessionDelegate {
   }
 
   private func write(
-    _ procedure: String, _ input: [String: Any], session: RakazoSession, spaceId: String,
+    _ procedure: String, _ input: [String: Any], session: AutobotsSession, spaceId: String,
     failure: WatchFailure
   ) async throws {
     do {

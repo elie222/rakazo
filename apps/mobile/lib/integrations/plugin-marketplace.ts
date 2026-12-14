@@ -2,8 +2,8 @@ import type {
   CapabilityInstall,
   ConnectionCatalogItem,
   PluginMarketplaceEntry,
-} from "@rakazo/contracts";
-import { installedPluginParts, installedPluginSelection, pluginSite } from "@rakazo/core";
+} from "@autobots/contracts";
+import { installedPluginParts, installedPluginSelection, pluginSite } from "@autobots/core";
 
 /** What the plugin screen needs, from a catalog entry or a pasted GitHub URL. */
 export type PluginParams = {
@@ -74,4 +74,4 @@ export function installedPluginParams(
   return { ...selection, ...(organization ? { organization: "1" } : {}) };
 }
 
-export { pluginSkillCount, skillPacks } from "@rakazo/core";
+export { pluginSkillCount, skillPacks } from "@autobots/core";

@@ -1,4 +1,4 @@
-import { parseServerHeaders } from "@rakazo/contracts";
+import { parseServerHeaders } from "@autobots/contracts";
 import * as SecureStore from "expo-secure-store";
 import { currentSessionGeneration } from "./session";
 
@@ -27,7 +27,7 @@ export type ParkedAccount = SignedInAccount & {
   leftAt: number;
 };
 
-const PARKED_ACCOUNTS_KEY = "rakazo.parked_accounts";
+const PARKED_ACCOUNTS_KEY = "autobots.parked_accounts";
 
 function hex(value: string): string {
   return Array.from(value, (char) => char.codePointAt(0)?.toString(16)).join("_");
@@ -35,7 +35,7 @@ function hex(value: string): string {
 
 /** One SecureStore entry per server and account; its key spells both out in characters a key allows. */
 function storageKey(apiBase: string, userId: string): string {
-  const server = `rakazo.server_session.${hex(apiBase)}`;
+  const server = `autobots.server_session.${hex(apiBase)}`;
   return userId ? `${server}.${hex(userId)}` : server;
 }
 

@@ -1,6 +1,10 @@
+import type { UserDeviceRequest } from "@autobots/core";
+import {
+  listPairedDevicesWith,
+  readBoundedJsonResponse,
+  removeUserDeviceWith,
+} from "@autobots/core";
 import { t } from "@lingui/core/macro";
-import type { UserDeviceRequest } from "@rakazo/core";
-import { listPairedDevicesWith, readBoundedJsonResponse, removeUserDeviceWith } from "@rakazo/core";
 
 const request: UserDeviceRequest = async (path, method) => {
   const response = await fetch(path, {

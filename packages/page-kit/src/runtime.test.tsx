@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { flush } from "@rakazo/core/test-async";
+import { flush } from "@autobots/core/test-async";
 import { act } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import { pageViewerCode } from "./compile.js";
@@ -33,7 +33,8 @@ it("mounts a page and reports its height where the browser has no ResizeObserver
   const code = pageViewerCode(
     `const App = () => (\n  <Page title="Hello">\n    <Text>Drawn</Text>\n  </Page>\n);\nexport default App;\n`,
   );
-  const page = (window as unknown as { RakazoPage: { mount: (boot: object) => void } }).RakazoPage;
+  const page = (window as unknown as { AutobotsPage: { mount: (boot: object) => void } })
+    .AutobotsPage;
   await act(async () => {
     page.mount({ code, theme: "light", errorTitle: "This page couldn't be shown." });
     await flush();
@@ -42,7 +43,7 @@ it("mounts a page and reports its height where the browser has no ResizeObserver
   // that mounting got that far instead of throwing before anything drew.
   expect(document.body.textContent).toContain("This page couldn't be shown.");
   await vi.waitFor(() =>
-    expect(posted).toContainEqual(expect.objectContaining({ type: "rakazo-page:height" })),
+    expect(posted).toContainEqual(expect.objectContaining({ type: "autobots-page:height" })),
   );
 });
 
@@ -71,7 +72,7 @@ it("reports overflow changes even when the body box stays the same size", async 
   await import("./runtime.js");
   runInlineScripts();
   await act(async () => {
-    window.RakazoPage!.mount({
+    window.AutobotsPage!.mount({
       code: pageViewerCode(`
         export default function Report() {
           return <div style={{ position: "relative", height: 100 }}>
@@ -86,7 +87,7 @@ it("reports overflow changes even when the body box stays the same size", async 
   });
   for (const report of frames.splice(0)) report(0);
   expect(posted).toHaveBeenCalledWith(
-    { type: "rakazo-page:height", height: 121, scrollHeight: 400 },
+    { type: "autobots-page:height", height: 121, scrollHeight: 400 },
     "*",
   );
   readHeight.mockClear();
@@ -101,7 +102,7 @@ it("reports overflow changes even when the body box stays the same size", async 
   expect(frames).toHaveLength(1);
   frames.shift()!(0);
   expect(readHeight).toHaveBeenCalledTimes(1);
-  const dimensions = { type: "rakazo-page:height", height: 121, scrollHeight: 903 };
+  const dimensions = { type: "autobots-page:height", height: 121, scrollHeight: 903 };
   expect(posted).toHaveBeenCalledExactlyOnceWith(dimensions, "*");
 
   lastLine.style.color = "blue";
@@ -128,7 +129,8 @@ it("runs a saved page that declares its own component under a kit component's na
   );
   if (!checked.ok) throw new Error(checked.errors.join("\n"));
   document.body.replaceChildren();
-  const page = (window as unknown as { RakazoPage: { mount: (boot: object) => void } }).RakazoPage;
+  const page = (window as unknown as { AutobotsPage: { mount: (boot: object) => void } })
+    .AutobotsPage;
   await act(async () => {
     page.mount({ code: checked.code, theme: "light", errorTitle: "This page couldn't be shown." });
     await flush();
@@ -149,7 +151,7 @@ it("reports repeated headings separately and finds a pending anchor after a reve
   const posted = vi.spyOn(window.parent, "postMessage").mockImplementation(() => {});
   document.body.replaceChildren();
   await act(async () => {
-    window.RakazoPage!.mount({
+    window.AutobotsPage!.mount({
       code: pageViewerCode(`
         export default function Report() {
           return <><h2>Timeline</h2><div className="collapsed"><h2>Timeline</h2></div></>;
@@ -168,7 +170,7 @@ it("reports repeated headings separately and finds a pending anchor after a reve
   second!.scrollIntoView = () => scrolled(second);
   const firstAnchor = { section: "Timeline", sectionOccurrence: 0 };
   expect(posted).toHaveBeenCalledWith(
-    { type: "rakazo-page:sections", sections: ["Timeline"], anchors: [firstAnchor] },
+    { type: "autobots-page:sections", sections: ["Timeline"], anchors: [firstAnchor] },
     "*",
   );
   expect(scrolled).not.toHaveBeenCalled();
@@ -187,7 +189,7 @@ it("reports repeated headings separately and finds a pending anchor after a reve
   expect(scrolled).toHaveBeenCalledExactlyOnceWith(second);
   expect(posted).toHaveBeenCalledWith(
     {
-      type: "rakazo-page:sections",
+      type: "autobots-page:sections",
       sections: ["Timeline", "Timeline"],
       anchors: [firstAnchor, { section: "Timeline", sectionOccurrence: 1 }],
     },

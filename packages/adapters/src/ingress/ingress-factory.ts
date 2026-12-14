@@ -1,4 +1,4 @@
-import type { IngressProvider } from "@rakazo/adapter-kit";
+import type { IngressProvider } from "@autobots/adapter-kit";
 import { ManualIngressProvider } from "../providers/ingress/manual/manual-ingress.js";
 import { TailscaleIngressProvider } from "../providers/ingress/tailscale/tailscale-ingress.js";
 

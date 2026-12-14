@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import type { Me } from "@rakazo/contracts";
+import type { Me } from "@autobots/contracts";
 import { act } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { keptTimezones } from "../../lib/locale/kept-timezone";
@@ -8,8 +8,8 @@ import { createQueryRoot } from "../../lib/query/query-root.test-support";
 import { TimezonePrompt } from "./timezone-prompt";
 
 const device = vi.hoisted(() => ({ zone: "Asia/Tokyo" }));
-vi.mock("@rakazo/core", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@rakazo/core")>()),
+vi.mock("@autobots/core", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@autobots/core")>()),
   localTimezone: () => device.zone,
 }));
 const rpc = vi.hoisted(() => ({

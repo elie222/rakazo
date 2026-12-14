@@ -1,5 +1,5 @@
-import type { ActionApprovalRule as StoredActionApprovalRule } from "@rakazo/contracts";
-import { parseConnectionToolRuleValue } from "@rakazo/contracts";
+import type { ActionApprovalRule as StoredActionApprovalRule } from "@autobots/contracts";
+import { parseConnectionToolRuleValue } from "@autobots/contracts";
 
 export { isSecretAskBlock } from "../asks/ask-kind.js";
 
@@ -685,15 +685,6 @@ export function resolveActionApprovalDetail(input: {
     };
   }
   return { decision: "allow", source: "always_allow", matchingRules, decisiveRules: [] };
-}
-
-export function resolveActionApproval(input: {
-  toolName: string;
-  connectorKind?: string;
-  readOnly?: boolean;
-  rules: ActionApprovalRule[];
-}): "ask" | "allow" | "deny" {
-  return resolveActionApprovalDetail(input).decision;
 }
 
 /**

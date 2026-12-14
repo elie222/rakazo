@@ -1,4 +1,4 @@
-import { mcpOAuthEnvReferences } from "@rakazo/contracts";
+import { mcpOAuthEnvReferences } from "@autobots/contracts";
 import type { OAuthMaterial } from "./mcp-oauth.js";
 
 /** Values that must never appear in model-visible tool results or errors. */

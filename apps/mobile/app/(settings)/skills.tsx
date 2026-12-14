@@ -1,7 +1,7 @@
+import type { CapabilityInstall } from "@autobots/contracts";
+import { pluginSite } from "@autobots/core";
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import type { CapabilityInstall } from "@rakazo/contracts";
-import { pluginSite } from "@rakazo/core";
 import { useRouter } from "expo-router";
 import { useState } from "react";
 import {

@@ -1,4 +1,4 @@
-import { Button, cn } from "@rakazo/ui-web";
+import { Button, cn } from "@autobots/ui-web";
 import type { ReactNode } from "react";
 
 /** A lettered answer row for question cards; it only fills on hover, and its letter fills once chosen. */

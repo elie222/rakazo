@@ -1,8 +1,8 @@
-import type { MessagingInboundMessage } from "@rakazo/adapter-kit";
-import type { TeamChat } from "@rakazo/adapters";
-import { toTeamChatInbound } from "@rakazo/adapters";
-import { SpaceDeletionInProgressError } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+import type { MessagingInboundMessage } from "@autobots/adapter-kit";
+import type { TeamChat } from "@autobots/adapters";
+import { toTeamChatInbound } from "@autobots/adapters";
+import { SpaceDeletionInProgressError } from "@autobots/db";
+import { getLogger } from "@autobots/logging";
 import type { MessagingInboundDeps } from "./messaging-inbound.js";
 import {
   teamChatSenderCanWakeMessageRoutines,

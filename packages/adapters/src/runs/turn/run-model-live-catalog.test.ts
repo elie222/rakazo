@@ -21,7 +21,6 @@ it("validates live-only models against the caller's account catalog before readi
   const deps = {
     prisma: {},
     secretStore: {},
-    billingEnabled: false,
     codexCatalog: catalog,
   } as unknown as ExecutorDeps;
   const scope = { userId: "fixture-user", spaceId: "fixture-space" };
@@ -47,14 +46,13 @@ it("validates live-only models against the caller's account catalog before readi
 });
 
 it("refuses a run on a stored connection to a provider the allowlist leaves out", async () => {
-  const savedAllowlist = process.env.RAKAZO_MODEL_PROVIDER_ALLOWLIST;
-  process.env.RAKAZO_MODEL_PROVIDER_ALLOWLIST = "openrouter";
+  const savedAllowlist = process.env.AUTOBOTS_MODEL_PROVIDER_ALLOWLIST;
+  process.env.AUTOBOTS_MODEL_PROVIDER_ALLOWLIST = "openrouter";
   try {
     validate.mockResolvedValueOnce(undefined);
     const deps = {
       prisma: {},
       secretStore: {},
-      billingEnabled: false,
     } as unknown as ExecutorDeps;
     await expect(
       resolveConnectedModelKey(
@@ -68,8 +66,8 @@ it("refuses a run on a stored connection to a provider the allowlist leaves out"
       ),
     ).rejects.toThrow("This model provider is not allowed on this server.");
   } finally {
-    if (savedAllowlist === undefined) delete process.env.RAKAZO_MODEL_PROVIDER_ALLOWLIST;
-    else process.env.RAKAZO_MODEL_PROVIDER_ALLOWLIST = savedAllowlist;
+    if (savedAllowlist === undefined) delete process.env.AUTOBOTS_MODEL_PROVIDER_ALLOWLIST;
+    else process.env.AUTOBOTS_MODEL_PROVIDER_ALLOWLIST = savedAllowlist;
     validate.mockReset();
     validate.mockImplementation(async () => "stop-before-credentials");
   }

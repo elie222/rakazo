@@ -1,4 +1,4 @@
-import { deferred } from "@rakazo/core/test-async";
+import { deferred } from "@autobots/core/test-async";
 import * as SecureStore from "expo-secure-store";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type * as Session from "../api/session";
@@ -67,7 +67,7 @@ async function stall(operation: "write" | "delete") {
   if (operation === "delete") {
     const remove = vi.mocked(SecureStore.deleteItemAsync).getMockImplementation()!;
     vi.mocked(SecureStore.deleteItemAsync).mockImplementation((key) =>
-      key === "rakazo.last_bot_id" ? new Promise<void>(() => {}) : remove(key),
+      key === "autobots.last_bot_id" ? new Promise<void>(() => {}) : remove(key),
     );
   } else {
     const writing = deferred();
@@ -88,7 +88,7 @@ describe("stalled last-bot storage", () => {
       const signedOut = vi.fn();
       void session.clearSessionToken().then(signedOut);
       await vi.advanceTimersByTimeAsync(1_000);
-      expect(saved.has("rakazo.session_token")).toBe(false);
+      expect(saved.has("autobots.session_token")).toBe(false);
       expect(signedOut).toHaveBeenCalledExactlyOnceWith(true);
 
       const signedIn = vi.fn();

@@ -1,10 +1,10 @@
-import type * as Db from "@rakazo/db";
+import type * as Db from "@autobots/db";
 import { describe, expect, it, vi } from "vitest";
 import { revokeUserDevices } from "../auth/user-devices.js";
 import type { AccountStatusDeps } from "./account-status.js";
 import { endDeactivatedAccess } from "./account-status.js";
 
-vi.mock("@rakazo/db", async (original) => ({
+vi.mock("@autobots/db", async (original) => ({
   ...(await original<typeof Db>()),
   cancelDeactivatedAccountRuns: vi.fn(
     async (_prisma: unknown, events: { notify(threadId: string, seq: number): Promise<void> }) => {

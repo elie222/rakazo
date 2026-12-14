@@ -1,8 +1,8 @@
+import type { PlanLimits, UsageSummary } from "@autobots/contracts";
+import { hasLab, parseLabs } from "@autobots/contracts";
+import { accountDisplay, formatTimeUntil } from "@autobots/core";
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import type { BillingStatus, PlanLimits, UsageSummary } from "@rakazo/contracts";
-import { hasLab, modelCreditsUsd, parseLabs } from "@rakazo/contracts";
-import { accountDisplay, formatTimeUntil } from "@rakazo/core";
 import type { Href } from "expo-router";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import type { ComponentProps } from "react";
@@ -36,15 +36,12 @@ import {
 import { errorText } from "../../lib/api/user-error";
 import { signOut } from "../../lib/auth/api-auth";
 import { replaceWithSignIn } from "../../lib/auth/auth-routing";
-import { selfHosted, showSelfHostedSupport } from "../../lib/billing/self-hosted-support";
 import { endCallBeforeSessionEnd } from "../../lib/calls/call-session";
 import { appUsageSupported } from "../../lib/devices/app-usage";
 import { dateLocaleForUi, useUiLocale } from "../../lib/i18n/i18n";
 import { useSideInsets } from "../../lib/layout/side-insets";
 import { native, useMobileTokens, useThemedStyles } from "../../lib/native/native";
 import { formatUpdateLabel, getAppVersionInfo } from "../../lib/platform/app-version";
-import { openWriteReview, writeReviewUrl } from "../../lib/platform/store-review";
-import { openStoreListing, useStoreUpdateAvailable } from "../../lib/platform/store-update";
 import { ACCOUNT_SETTINGS } from "../../lib/query/settings-target";
 import { useApprovalSettings } from "../../lib/settings/approval-settings";
 import { openFromSettings, useRestoreSpaces } from "../../lib/settings/back-to-settings";
@@ -85,8 +82,6 @@ export default function Account() {
   const [usage, setUsage] = useState<UsageSummary | null>(null);
   // Subscription allowances and a credit balance show only for members who have them.
   const [plans, setPlans] = useState<PlanLimits[]>([]);
-  const [creditsUsd, setCreditsUsd] = useState<number | null>(null);
-  const [media, setMedia] = useState<BillingStatus["media"]>();
   // Messaging appears only on servers that have a chat app connected, as on web.
   const [messagingEnabled, setMessagingEnabled] = useState(false);
   const stacked = useStackedSettings();
@@ -94,7 +89,6 @@ export default function Account() {
   const versionInfo = getAppVersionInfo();
   const updateLabel = formatUpdateLabel(versionInfo.update);
   const versionAccessibility = [versionInfo.nativeLabel, updateLabel].filter(Boolean).join(". ");
-  const storeUpdateAvailable = useStoreUpdateAvailable();
   const approvals = useApprovalSettings(ACCOUNT_SETTINGS);
   const spending = useSpendingStatus();
   const organizations = useOrganizations().data;
@@ -144,12 +138,6 @@ export default function Account() {
     void rpc("usage/limits")
       .then(setPlans)
       .catch(() => undefined);
-    void rpc("billing/status")
-      .then((status) => {
-        setCreditsUsd(modelCreditsUsd(status));
-        setMedia(status.media);
-      })
-      .catch(() => undefined);
   }, []);
 
   // Checked on every visit, so a failed check never hides Messaging for good.
@@ -193,23 +181,6 @@ export default function Account() {
       value={cost(usage?.costUsd)}
     />
   );
-  const creditsRow =
-    creditsUsd !== null ? (
-      <SettingsRow
-        key="credits"
-        accessible
-        title={t`Credits`}
-        value={t`${ph({ amount: usd.format(creditsUsd) })} left`}
-      />
-    ) : null;
-  const mediaRow = media ? (
-    <SettingsRow
-      key="media"
-      accessible
-      title={t`Images and video`}
-      value={t`${ph({ left: usd.format(media.leftCents / 100) })} of ${ph({ limit: usd.format(media.limitCents / 100) })} left`}
-    />
-  ) : null;
   const period = { session: t`Session`, week: t`Weekly`, month: t`Monthly` };
   const planGroups = plans.map((plan) => (
     <SettingsGroup
@@ -307,11 +278,7 @@ export default function Account() {
       >
         {focus === "usage" ? (
           <>
-            <SettingsGroup>
-              {usageBlock}
-              {creditsRow}
-              {mediaRow}
-            </SettingsGroup>
+            <SettingsGroup>{usageBlock}</SettingsGroup>
             {planGroups}
             {usageModels}
           </>
@@ -351,7 +318,6 @@ export default function Account() {
             />
           </RowMenu>
           {focus !== "usage" ? usageBlock : null}
-          {focus !== "usage" ? creditsRow : null}
         </SettingsGroup>
         {focus !== "usage" ? planGroups : null}
 
@@ -470,43 +436,13 @@ export default function Account() {
           ].map(settingsLink)}
         </SettingsGroup>
 
-        {me?.billingEnabled || parseLabs(me?.labsAvailable).length ? (
+        {parseLabs(me?.labsAvailable).length ? (
           <SettingsGroup>
-            {me?.billingEnabled
-              ? settingsLink({
-                  title: t`Billing`,
-                  href: "/billing",
-                  icon: { ios: "creditcard", android: "card-outline" },
-                })
-              : null}
-            {parseLabs(me?.labsAvailable).length
-              ? settingsLink({
-                  title: t`Labs`,
-                  href: "/labs",
-                  icon: { ios: "flask", android: "flask-outline" },
-                })
-              : null}
-          </SettingsGroup>
-        ) : null}
-
-        {writeReviewUrl() || selfHosted() ? (
-          <SettingsGroup>
-            {selfHosted() ? (
-              <SettingsRow
-                accessibilityRole="button"
-                leading={icon({ ios: "heart", android: "heart-outline" })}
-                title={t`Support Rakazo`}
-                onPress={showSelfHostedSupport}
-              />
-            ) : null}
-            {writeReviewUrl() ? (
-              <SettingsRow
-                accessibilityRole="button"
-                leading={icon({ ios: "star", android: "star-outline" })}
-                title={t`Rate Rakazo`}
-                onPress={openWriteReview}
-              />
-            ) : null}
+            {settingsLink({
+              title: t`Labs`,
+              href: "/labs",
+              icon: { ios: "flask", android: "flask-outline" },
+            })}
           </SettingsGroup>
         ) : null}
 
@@ -539,15 +475,6 @@ export default function Account() {
               {updateLabel ? <Text style={styles.versionLine}>{updateLabel}</Text> : null}
             </View>
           ) : null}
-          {storeUpdateAvailable ? (
-            <NativeActionButton
-              label={t`Update`}
-              onPress={openStoreListing}
-              prominence="secondary"
-              size="compact"
-              style={styles.updateButton}
-            />
-          ) : null}
         </View>
       </ScrollView>
     </SafeAreaView>
@@ -565,9 +492,6 @@ function createAccountStyles() {
     },
     versionFooter: {
       alignItems: "center",
-    },
-    updateButton: {
-      alignSelf: "center",
     },
     versionLine: {
       color: native.secondaryLabel,

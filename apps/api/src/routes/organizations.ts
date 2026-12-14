@@ -1,5 +1,4 @@
-import { ORPCError } from "@orpc/server";
-import { organizationInvitationEmail } from "@rakazo/auth";
+import { organizationInvitationEmail } from "@autobots/auth";
 import {
   acceptOrganizationInvitation,
   cancelOrganizationInvitation,
@@ -18,8 +17,8 @@ import {
   revokeOrganizationMember,
   runAsSystem,
   setOrganizationMemberRole,
-} from "@rakazo/db";
-import { bestEffort } from "@rakazo/logging";
+} from "@autobots/db";
+import { ORPCError } from "@orpc/server";
 import { deleteOrganization } from "../account/account-deletion.js";
 import { invitationRecipientKey, sendInvitationEmail } from "../email/invitation-email.js";
 import type { RouterDeps } from "../router.js";
@@ -131,11 +130,6 @@ export function organizationsRoutes(ctx: RouterContext) {
             // The members changed once the revocation committed, so they hear it even if a later
             // step fails; the removed person's own list loses the organization too.
             try {
-              // Their seat ends with their membership, before their Spaces change hands.
-              await bestEffort(
-                "seat count after a removal",
-                deps.billing?.syncSeats(input.organizationId),
-              );
               await leaveOrganizationSpaces(
                 deps.prisma,
                 {
@@ -250,10 +244,6 @@ export function organizationsRoutes(ctx: RouterContext) {
               organizationId: joined.organizationId,
               target: { type: "invitation", id: input.invitationId },
             });
-            await bestEffort(
-              "seat count after a join",
-              deps.billing?.syncSeats(joined.organizationId),
-            );
             void deps.events?.publishOrganizationChange?.(joined.organizationId);
             return { spaceId: joined.spaceId };
           }),

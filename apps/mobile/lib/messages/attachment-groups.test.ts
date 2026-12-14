@@ -1,4 +1,4 @@
-import type { MessageBlock } from "@rakazo/contracts";
+import type { MessageBlock } from "@autobots/contracts";
 import { expect, it } from "vitest";
 import { attachmentGroups } from "./attachment-groups";
 

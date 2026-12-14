@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { setImmediate } from "node:timers/promises";
 import { promisify } from "node:util";
-import { deferred, flush } from "@rakazo/core/test-async";
+import { deferred, flush } from "@autobots/core/test-async";
 import { describe, expect, it, vi } from "vitest";
 import {
   createToolkitDirectoryCache,

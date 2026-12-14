@@ -1,7 +1,7 @@
+import type { AccountSecurity, SignInProvider } from "@autobots/contracts";
+import { identityConfirmationProviders } from "@autobots/contracts";
+import { Button, Field, FieldLabel, Input } from "@autobots/ui-web";
 import { Trans, useLingui } from "@lingui/react/macro";
-import type { AccountSecurity, SignInProvider } from "@rakazo/contracts";
-import { identityConfirmationProviders } from "@rakazo/contracts";
-import { Button, Field, FieldLabel, Input } from "@rakazo/ui-web";
 import { Trash2, TriangleAlert } from "lucide-react";
 import { useEffect, useState } from "react";
 import { fetchAccountSecurity, requestAccountDeletionCode } from "../../lib/auth/account-security";

@@ -28,7 +28,7 @@ const launch = createProtectedBrowserLauncher({
   seccompProfile: "/fake-seccomp.json",
 });
 const id = "a".repeat(64);
-const name = "rakazo-protected-browser-1";
+const name = "autobots-protected-browser-1";
 
 function conflict(slot: string): never {
   throw Object.assign(new Error("conflict"), {
@@ -62,7 +62,7 @@ describe("protected browser slot recovery", () => {
       ["container", "inspect", "--format"],
       ["rm", id],
       ["create", "--name", name],
-      ["create", "--name", "rakazo-protected-browser-2"],
+      ["create", "--name", "autobots-protected-browser-2"],
       ["container", "inspect", "--format"],
     ]);
   });

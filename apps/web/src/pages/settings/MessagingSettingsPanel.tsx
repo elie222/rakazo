@@ -1,5 +1,4 @@
-import { Trans, useLingui } from "@lingui/react/macro";
-import { useTimeout } from "@rakazo/chat-ui/hooks";
+import { useTimeout } from "@autobots/chat-ui/hooks";
 import type {
   ExternalConversation,
   MessagingAgentConnection,
@@ -7,7 +6,7 @@ import type {
   MessagingInstallationSummary,
   MessagingInstallationsStatus,
   MessagingStatus,
-} from "@rakazo/contracts";
+} from "@autobots/contracts";
 import {
   abortableDelay,
   createMessagingLinkGuard,
@@ -15,8 +14,8 @@ import {
   messagingChatApps,
   messagingLinkUrl,
   messagingRequests,
-} from "@rakazo/core";
-import { fetchFresh, writeSaved } from "@rakazo/core/query";
+} from "@autobots/core";
+import { fetchFresh, writeSaved } from "@autobots/core/query";
 import {
   Button,
   buttonVariants,
@@ -32,7 +31,8 @@ import {
   DropdownMenuTrigger,
   SectionHeading,
   toast,
-} from "@rakazo/ui-web";
+} from "@autobots/ui-web";
+import { Trans, useLingui } from "@lingui/react/macro";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckIcon, EllipsisIcon, PlusIcon } from "lucide-react";
 import type { ReactElement, ReactNode } from "react";
@@ -336,7 +336,7 @@ export function MessagingSettingsPanel() {
   }
 
   function installSlack(botId: string | undefined) {
-    const popup = window.open("about:blank", "rakazo-slack-install");
+    const popup = window.open("about:blank", "autobots-slack-install");
     if (popup) popup.opener = null;
     void act(async () => {
       try {

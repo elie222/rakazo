@@ -1,5 +1,5 @@
-import type { MessageAuthor, ThreadMessage, ThreadMessagePage } from "@rakazo/contracts";
-import { MessageBlock as MessageBlockSchema } from "@rakazo/contracts";
+import type { MessageAuthor, ThreadMessage, ThreadMessagePage } from "@autobots/contracts";
+import { MessageBlock as MessageBlockSchema } from "@autobots/contracts";
 import {
   BACKGROUND_HELPER_TRIGGER,
   BACKGROUND_RUN_TRIGGERS,
@@ -8,10 +8,10 @@ import {
   isBackgroundRunTrigger,
   isPeerReceiptBlocks,
   isPeerReplyBlock,
-} from "@rakazo/core";
-import { messageReplyPreview } from "@rakazo/core/message-quote";
-import type { Prisma, PrismaClient } from "@rakazo/db";
-import { loadMessageAuthors, storedMessageBlocks, storedReplyQuotes } from "@rakazo/db";
+} from "@autobots/core";
+import { messageReplyPreview } from "@autobots/core/message-quote";
+import type { Prisma, PrismaClient } from "@autobots/db";
+import { loadMessageAuthors, storedMessageBlocks, storedReplyQuotes } from "@autobots/db";
 
 type MessageDb = PrismaClient | Prisma.TransactionClient;
 

@@ -1,12 +1,12 @@
 import type * as TimersPromises from "node:timers/promises";
-import { FetchError, ResponseError } from "@boatdev/sdk";
 import {
   SandboxProviderAccountError,
   SandboxRateLimitError,
   SandboxUnavailableError,
   SandboxUnresponsiveError,
-} from "@rakazo/adapter-kit";
-import { COMPUTER_PROVIDER_UNAVAILABLE_ERROR } from "@rakazo/contracts";
+} from "@autobots/adapter-kit";
+import { COMPUTER_PROVIDER_UNAVAILABLE_ERROR } from "@autobots/contracts";
+import { FetchError, ResponseError } from "@boatdev/sdk";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { isSandboxGoneError } from "../../../computers/sandbox/sandbox-errors.js";
 import { BoatApiError, BoatRequestGate, boatResponseError, wrapBoatCall } from "./boat-errors.js";

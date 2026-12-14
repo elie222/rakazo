@@ -1,5 +1,5 @@
-import type { AgentRunRequest } from "@rakazo/adapter-kit";
-import { SecretStoreUnavailableError } from "@rakazo/adapter-kit";
+import type { AgentRunRequest } from "@autobots/adapter-kit";
+import { SecretStoreUnavailableError } from "@autobots/adapter-kit";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { withModelRoles } from "../../models/model-roles.test-support.js";
 import { serializeModelSecret } from "../../models/model-secret.js";
@@ -65,28 +65,10 @@ const plaintexts: Record<string, string> = {
 async function runTurn({
   primaryConnected,
   backupConnected = true,
-  creditPrimary = false,
 }: {
   primaryConnected: boolean;
   backupConnected?: boolean;
-  creditPrimary?: boolean;
 }) {
-  if (creditPrimary)
-    vi.stubEnv(
-      "MODEL_CREDIT_OFFERINGS",
-      JSON.stringify({
-        defaultOfferingId: "approved",
-        offerings: [
-          {
-            id: "approved",
-            connectionId: "missing-operator-key",
-            provider: BACKUP.provider,
-            modelId: BACKUP.modelId,
-            price: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 },
-          },
-        ],
-      }),
-    );
   const run: Record<string, unknown> = {
     id: "run-1",
     botId: "bot-1",
@@ -279,7 +261,7 @@ async function runTurn({
         role: "main",
         position: 0,
         thinkingLevel: null,
-        ...(creditPrimary ? { ...BACKUP, creditOfferingId: "approved" } : PRIMARY),
+        ...PRIMARY,
       },
       {
         userId: USER_ID,
@@ -287,7 +269,6 @@ async function runTurn({
         position: 1,
         thinkingLevel: null,
         ...BACKUP,
-        ...(creditPrimary ? { credentialId: connection(BACKUP.provider, "secret-backup").id } : {}),
       },
     ],
   );
@@ -301,7 +282,6 @@ async function runTurn({
   const executor = createRunExecutor(
     executorDeps({
       prisma,
-      billingEnabled: creditPrimary,
       secretStore: {
         load: vi.fn(async (_ciphertext: string, secretId: string) => plaintexts[secretId]),
         put: vi.fn(async () => ({ ciphertext: "sealed-marker" })),
@@ -335,22 +315,6 @@ describe("a main model that cannot start runs on the member's backup", () => {
     vi.unstubAllEnvs();
   });
 
-  it("starts on the explicit personal backup when its credit primary's operator key is missing", async () => {
-    const { request, run, operatorLookup, finalizeRun } = await runTurn({
-      primaryConnected: false,
-      creditPrimary: true,
-    });
-    expect(operatorLookup).toHaveBeenCalledWith({ where: { id: "missing-operator-key" } });
-    expect(request?.model).toMatchObject({
-      provider: BACKUP.provider,
-      id: BACKUP.modelId,
-      apiKey: "fake-backup-key",
-      connectionId: connection(BACKUP.provider, "secret-backup").id,
-    });
-    expect(request?.model.callObserver).toBeUndefined();
-    expect(run).toMatchObject({ modelProvider: BACKUP.provider, modelId: BACKUP.modelId });
-    expect(finalizeRun).not.toHaveBeenCalledWith(expect.objectContaining({ outcome: "failed" }));
-  });
   it("keeps secret-store outages retryable rather than treating them as broken model choices", () => {
     expect(isTerminalModelSetupError(new SecretStoreUnavailableError(503, "fake-outage"))).toBe(
       false,

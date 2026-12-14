@@ -1,11 +1,11 @@
 import path from "node:path";
-import type { AdapterContext, ComputerRef, SandboxProvider } from "@rakazo/adapter-kit";
-import { isSandboxProviderOutage, SandboxFileTooLargeError } from "@rakazo/adapter-kit";
-import type { ComputerMode, MessageBlock } from "@rakazo/contracts";
-import { ATTACHMENT_MAX_BYTES, attachmentSizeLabel } from "@rakazo/contracts";
-import { inferAttachmentMimeType, redactSecrets } from "@rakazo/core";
-import { PLOT_TOOL_GUIDE, searchChartCatalog } from "@rakazo/core/plot-catalog";
-import { getLogger } from "@rakazo/logging";
+import type { AdapterContext, ComputerRef, SandboxProvider } from "@autobots/adapter-kit";
+import { isSandboxProviderOutage, SandboxFileTooLargeError } from "@autobots/adapter-kit";
+import type { ComputerMode, MessageBlock } from "@autobots/contracts";
+import { ATTACHMENT_MAX_BYTES, attachmentSizeLabel } from "@autobots/contracts";
+import { inferAttachmentMimeType, redactSecrets } from "@autobots/core";
+import { PLOT_TOOL_GUIDE, searchChartCatalog } from "@autobots/core/plot-catalog";
+import { getLogger } from "@autobots/logging";
 import {
   displayBotWorkspacePath,
   resolveBotWorkspacePath,

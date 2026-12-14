@@ -1,6 +1,6 @@
-import type { Bot, ChatAlert, Group } from "@rakazo/contracts";
-import { externalConversationAsksPath } from "@rakazo/contracts";
-import { chatSnoozed } from "@rakazo/core";
+import type { Bot, ChatAlert, Group } from "@autobots/contracts";
+import { externalConversationAsksPath } from "@autobots/contracts";
+import { chatSnoozed } from "@autobots/core";
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import type { NavigateFunction, NavigateOptions, To } from "react-router-dom";
 import { useNavigate, useSearchParams } from "react-router-dom";

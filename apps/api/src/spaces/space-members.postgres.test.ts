@@ -1,9 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
-import { onError } from "@orpc/server";
-import { RPCHandler } from "@orpc/server/fetch";
-import { listVaultItems } from "@rakazo/adapters";
-import type { Actor } from "@rakazo/contracts";
-import type { PrismaClient } from "@rakazo/db";
+import { listVaultItems } from "@autobots/adapters";
+import type { Actor } from "@autobots/contracts";
+import type { PrismaClient } from "@autobots/db";
 import {
   asSystem,
   claimSpacesLeavingWithAccount,
@@ -14,12 +12,12 @@ import {
   installAuditEventStore,
   leaveInvitedSpaces,
   MAX_OPEN_SPACE_INVITES,
-  organizationForMember,
-  organizationSeatCount,
   personalOrganizationIds,
   recordAuditEvent,
   runAsTenant,
-} from "@rakazo/db";
+} from "@autobots/db";
+import { onError } from "@orpc/server";
+import { RPCHandler } from "@orpc/server/fetch";
 import { Hono } from "hono";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { mountBotAvatarFiles, rosterAvatarFile } from "../bots/bot-avatar-file.js";
@@ -37,7 +35,6 @@ describePostgres("shared spaces: invites and membership (PostgreSQL)", () => {
   let prisma: PrismaClient;
   let system: PrismaClient;
   let handler: RPCHandler<Record<string, unknown>>;
-  const syncSeats = vi.fn(async (_organizationId: string) => undefined);
   const cancelJob = vi.fn(async (_key: string) => undefined);
   const enqueueJob = vi.fn(async (_job: { name: string; payload: unknown }) => undefined);
   const notify = vi.fn(async (_threadId: string, _seq: number) => undefined);
@@ -129,7 +126,6 @@ describePostgres("shared spaces: invites and membership (PostgreSQL)", () => {
     installAuditEventStore(prisma);
     const deps = {
       prisma,
-      billing: { syncSeats },
       jobs: { cancel: cancelJob, enqueue: enqueueJob },
       events: { ...createThreadEvents(prisma), notify },
       env: {
@@ -140,7 +136,7 @@ describePostgres("shared spaces: invites and membership (PostgreSQL)", () => {
         screenProxySecret: "fake-test-secret",
         sandboxProvider: "fake",
       },
-      dataDir: "/tmp/rakazo-shared-spaces-test",
+      dataDir: "/tmp/autobots-shared-spaces-test",
     } as unknown as RouterDeps;
     // As the app does, so domain errors answer with their own status.
     handler = new RPCHandler(createRouter(deps), {
@@ -228,8 +224,6 @@ describePostgres("shared spaces: invites and membership (PostgreSQL)", () => {
 
     const accepted = await call(invitee.actor, "spaces/invites/accept", { token });
     expect(accepted).toEqual({ status: 200, json: { spaceId: home } });
-    // A guest adds no seat to the owner's subscription.
-    expect(syncSeats).not.toHaveBeenCalled();
     await expect(
       system.spaceMember.findUnique({
         where: { spaceId_userId: { spaceId: home, userId: invitee.id } },
@@ -838,19 +832,11 @@ describePostgres("shared spaces: invites and membership (PostgreSQL)", () => {
       userId: owner.id,
     });
   });
-  it("bills, seats and audits a guest under their own organization", async () => {
+  it("audits a guest under their own organization", async () => {
     const owner = await person("owner");
     const invitee = await person("invitee");
     const home = await sharedSpace(owner, "Home");
     await call(invitee.actor, "spaces/invites/accept", { token: await invite(owner, home) });
-
-    await expect(
-      organizationForMember(system, { spaceId: home, userId: invitee.id }),
-    ).resolves.toEqual({ organizationId: invitee.organizationId, isOwner: true });
-    await expect(
-      organizationForMember(system, { spaceId: home, userId: owner.id }),
-    ).resolves.toEqual({ organizationId: owner.organizationId, isOwner: true });
-    await expect(organizationSeatCount(system, owner.organizationId)).resolves.toBe(1);
 
     await recordAuditEvent({ action: "auth.sign_in", actor: { type: "user", id: invitee.id } });
     await expect(

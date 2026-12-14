@@ -1,6 +1,6 @@
 # Model subscriptions
 
-Can you use the AI plan you already pay for? It depends on the plan: some support a Rakazo
+Can you use the AI plan you already pay for? It depends on the plan: some support a Autobots
 connection, while others cover only the provider's own apps. Subscription allowances and API
 billing are often separate.
 
@@ -40,7 +40,7 @@ bot's workflow.
 usage comes from your OpenCode credit balance rather than Go's allowance. Its free-tier chat
 models require the OpenCode app and are not offered as a connection. See [OpenCode's model documentation](https://opencode.ai/docs/console/models/).
 
-If you run Rakazo from a source checkout for yourself, your bots can also run through the official
+If you run Autobots from a source checkout for yourself, your bots can also run through the official
 [OpenCode CLI](./self-host-models.md#opencode-cli), which reaches its free models and the plans you
 sign in to there.
 
@@ -49,23 +49,22 @@ sign in to there.
 Check the exact plan before connecting or buying it:
 
 - **Gemini:** API keys use the Gemini API's own [billing tiers and limits](https://ai.google.dev/gemini-api/docs/billing).
-  Do not assume a Google AI app subscription funds API requests. If you run Rakazo from a source
+  Do not assume a Google AI app subscription funds API requests. If you run Autobots from a source
   checkout for yourself, a Google plan that covers Antigravity can run your bots through the official
   [Antigravity CLI](./self-host-models.md#antigravity-cli).
 - **Kimi:** Code membership and Moonshot's general API have different keys, endpoints, and billing.
   Check the [Kimi account documentation](https://www.kimi.ai/help/kimi-code/faq) for your plan. If you run
-  Rakazo from a source checkout for yourself, a Kimi Code membership can run your bots through the
+  Autobots from a source checkout for yourself, a Kimi Code membership can run your bots through the
   official [Kimi Code CLI](./self-host-models.md#kimi-code-cli).
 - **Copilot, Grok, and other coding plans:** check the provider's current terms, eligible clients,
-  and included models. A sign-in option alone does not establish permission for every Rakazo workload.
+  and included models. A sign-in option alone does not establish permission for every Autobots workload.
 
-You need both a connection Rakazo supports and permission from the provider for your intended use.
+You need both a connection Autobots supports and permission from the provider for your intended use.
 For compatible APIs, see [Models](./models.md) for custom server connections.
 
 ## Billing and limits
 
 Your provider's allowance, charges, and rate limits apply when you connect your own account.
-This does not add Rakazo model credits or change your Rakazo hosting plan.
 
 A [fallback model](./models.md#main-model-and-fallbacks) can use a separately billed connection
-when your subscription reaches a limit. See [Account and billing](./account.md).
+when your subscription reaches a limit.

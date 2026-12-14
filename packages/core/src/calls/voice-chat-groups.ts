@@ -1,4 +1,4 @@
-import type { MessageBlock } from "@rakazo/contracts";
+import type { MessageBlock } from "@autobots/contracts";
 import { sliceWellFormed } from "../primitives/utf8.js";
 import { speechFromBlocks } from "./speech-text.js";
 

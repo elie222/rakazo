@@ -1,6 +1,5 @@
-import { MAX_VOICE_AUDIO_BYTES, VOICE_RESPONSE_TIMEOUT_MS } from "@rakazo/core";
-import type { Deferred } from "@rakazo/core/test-async";
-import { deferred, flush } from "@rakazo/core/test-async";
+import type { Deferred } from "@autobots/core/test-async";
+import { deferred, flush } from "@autobots/core/test-async";
 import { createAudioPlayer, setAudioModeAsync, setIsAudioActiveAsync } from "expo-audio";
 import * as SecureStore from "expo-secure-store";
 import * as Speech from "expo-speech";
@@ -23,8 +22,6 @@ import {
   setDictationAudio,
   speakQueue,
   speakText,
-  speakUtterance,
-  speakWithDeviceVoice,
   speechClipType,
   stopSpeaking,
   stopVoicePlayback,
@@ -37,7 +34,7 @@ vi.mock("../settings/ai-consent", () => ({ promptAiConsent: vi.fn() }));
 const storedFiles = vi.hoisted(() => new Map<string, string>());
 vi.mock("expo-file-system", () => ({
   File: class {
-    uri = "file:///cache/rakazo-voice.mp3";
+    uri = "file:///cache/autobots-voice.mp3";
     private readonly key: string;
     constructor(...parts: string[]) {
       this.key = parts.join("/");
@@ -115,7 +112,7 @@ describe("mobile speech", () => {
       apiBase: "https://support.example",
       headers: {
         authorization: "Bearer support-token",
-        "x-rakazo-space-id": "space-support",
+        "x-autobots-space-id": "space-support",
       },
     });
     vi.mocked(rpc).mockImplementation(async (proc) => {
@@ -203,7 +200,7 @@ describe("mobile speech", () => {
       apiBase: "https://support.example",
       headers: {
         authorization: "Bearer support-token",
-        "x-rakazo-space-id": "space-support",
+        "x-autobots-space-id": "space-support",
       },
     };
     expect(rpc).toHaveBeenCalledWith(
@@ -244,47 +241,6 @@ describe("mobile speech", () => {
 
     await expect(playSpeechClip(new Uint8Array([1, 2, 3]))).resolves.toBeUndefined();
   });
-
-  it("rejects oversized audio without waiting for response cancellation", async () => {
-    const cancel = vi.fn(() => new Promise<void>(() => undefined));
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(
-        async () =>
-          new Response(new ReadableStream({ cancel }), {
-            headers: { "content-length": String(MAX_VOICE_AUDIO_BYTES + 1) },
-          }),
-      ),
-    );
-
-    await expect(
-      speakUtterance("Hello.", { requestContext: await captureApiRequestContext() }),
-    ).rejects.toThrow("Voice response is too large.");
-    expect(cancel).toHaveBeenCalledOnce();
-  });
-
-  it("times out while a voice response body is stalled", async () => {
-    vi.useFakeTimers();
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(
-        async () =>
-          new Response(
-            new ReadableStream({
-              pull: () => new Promise<void>(() => undefined),
-            }),
-          ),
-      ),
-    );
-
-    const pending = speakUtterance("Hello.", {
-      requestContext: await captureApiRequestContext(),
-    });
-    const rejected = expect(pending).rejects.toThrow("Voice request timed out.");
-    await vi.advanceTimersByTimeAsync(VOICE_RESPONSE_TIMEOUT_MS);
-
-    await rejected;
-  });
 });
 
 class ControllableAudio {
@@ -314,7 +270,7 @@ describe("hosted voice playback controls", () => {
     );
     vi.mocked(captureApiRequestContext).mockResolvedValue({
       apiBase: "https://support.example",
-      headers: { authorization: "Bearer support-token", "x-rakazo-space-id": "space-support" },
+      headers: { authorization: "Bearer support-token", "x-autobots-space-id": "space-support" },
     });
     vi.mocked(rpc).mockImplementation(async (proc) => {
       if (proc === "aiConsent/status") return { version: "2026-09-14", recipients: [] } as never;
@@ -1248,15 +1204,6 @@ describe("call audio", () => {
     await setCallAudio(false);
   });
 
-  it("keeps a dictation recording when a reply is read aloud during it", async () => {
-    vi.mocked(Speech.speak).mockImplementation((_text, options) => options?.onDone?.());
-    await setDictationAudio(true);
-    vi.mocked(setAudioModeAsync).mockClear();
-    await speakWithDeviceVoice("Hello");
-    expect(setAudioModeAsync).not.toHaveBeenCalled();
-    await setDictationAudio(false);
-  });
-
   it("keeps a dictation recording when a call ends under it, then releases audio after it", async () => {
     vi.mocked(setIsAudioActiveAsync).mockClear();
     await setDictationAudio(true);
@@ -1301,149 +1248,6 @@ describe("on-device speech", () => {
   afterEach(() => {
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
-  });
-
-  it("can pause and resume on iOS, where the OS engine supports it", async () => {
-    Platform.OS = "ios";
-    vi.mocked(SecureStore.getItemAsync).mockResolvedValue("1");
-    let finishUtterance: () => void = () => undefined;
-    vi.mocked(Speech.speak).mockImplementation((_text, options) => {
-      finishUtterance = () => options?.onDone?.();
-    });
-
-    const spoken = speakWithDeviceVoice("Hello", "bot-1");
-    await flushDeviceSpeechImport();
-    expect(getVoicePlaybackState()).toEqual({ status: "playing", botId: "bot-1", canPause: true });
-
-    pauseVoicePlayback();
-    expect(vi.mocked(Speech.pause)).toHaveBeenCalledOnce();
-    expect(getVoicePlaybackState()).toEqual({ status: "paused", botId: "bot-1", canPause: true });
-
-    resumeVoicePlayback();
-    expect(vi.mocked(Speech.resume)).toHaveBeenCalledOnce();
-    expect(getVoicePlaybackState()).toEqual({ status: "playing", botId: "bot-1", canPause: true });
-
-    finishUtterance();
-    await expect(spoken).resolves.toBe(true);
-    expect(getVoicePlaybackState()).toEqual({ status: "idle", canPause: false });
-  });
-
-  it("speaks with the platform default voice and does not select a network voice", async () => {
-    vi.mocked(SecureStore.getItemAsync).mockResolvedValue("1");
-    for (const os of ["ios", "android"] as const) {
-      Platform.OS = os;
-      const calls: Array<Parameters<typeof Speech.speak>[1]> = [];
-      vi.mocked(Speech.speak).mockImplementation((_text, options) => {
-        calls.push(options);
-        options?.onDone?.();
-      });
-
-      await expect(speakWithDeviceVoice("Bonjour")).resolves.toBe(true);
-
-      expect(Speech.getAvailableVoicesAsync).not.toHaveBeenCalled();
-      expect(calls[0]?.voice).toBeUndefined();
-      expect(calls[0]?.language).toBeUndefined();
-      expect(rpc).not.toHaveBeenCalled();
-      expect(fetch).not.toHaveBeenCalled();
-      vi.mocked(Speech.speak).mockReset();
-    }
-  });
-
-  it("cannot pause on Android, only stop, and pausing there is a no-op", async () => {
-    Platform.OS = "android";
-    vi.mocked(SecureStore.getItemAsync).mockResolvedValue("1");
-    let finishUtterance: () => void = () => undefined;
-    vi.mocked(Speech.speak).mockImplementation((_text, options) => {
-      finishUtterance = () => options?.onDone?.();
-    });
-
-    const spoken = speakWithDeviceVoice("Hello", "bot-1");
-    await flushDeviceSpeechImport();
-
-    pauseVoicePlayback();
-    expect(vi.mocked(Speech.pause)).not.toHaveBeenCalled();
-    expect(getVoicePlaybackState().status).toBe("playing");
-    expect(getVoicePlaybackState().canPause).toBe(false);
-
-    finishUtterance();
-    await expect(spoken).resolves.toBe(true);
-  });
-
-  it("stops immediately on Stop, interrupting the remaining utterances", async () => {
-    Platform.OS = "android";
-    vi.mocked(SecureStore.getItemAsync).mockResolvedValue("1");
-    const spoken: Array<{ text: string; options: Parameters<typeof Speech.speak>[1] }> = [];
-    vi.mocked(Speech.speak).mockImplementation((text, options) => {
-      spoken.push({ text, options });
-    });
-
-    const call = speakWithDeviceVoice("First sentence. Second sentence.", "bot-1");
-    await flushDeviceSpeechImport();
-    expect(spoken.map((s) => s.text)).toEqual(["First sentence."]);
-
-    stopVoicePlayback();
-    expect(getVoicePlaybackState()).toEqual({ status: "idle", canPause: false });
-
-    spoken[0]?.options?.onStopped?.();
-    await expect(call).resolves.toBe(true);
-    expect(spoken.map((s) => s.text)).toEqual(["First sentence."]);
-  });
-
-  it("does not continue a reply after playback is stopped for a voice sample", async () => {
-    Platform.OS = "ios";
-    vi.mocked(SecureStore.getItemAsync).mockResolvedValue("1");
-    const spoken: Array<{ text: string; options: Parameters<typeof Speech.speak>[1] }> = [];
-    vi.mocked(Speech.speak).mockImplementation((text, options) => {
-      spoken.push({ text, options });
-    });
-    vi.mocked(Speech.stop).mockResolvedValue(undefined);
-
-    const call = speakWithDeviceVoice("First sentence. Second sentence.", "bot-1");
-    await flushDeviceSpeechImport();
-    expect(spoken.map((s) => s.text)).toEqual(["First sentence."]);
-
-    stopVoicePlayback();
-    await Speech.stop();
-    Speech.speak("Hi, this is how I'll sound.", { voice: "sample" });
-    spoken[0]?.options?.onStopped?.();
-    await expect(call).resolves.toBe(true);
-    expect(spoken.map((s) => s.text)).toEqual(["First sentence.", "Hi, this is how I'll sound."]);
-  });
-
-  it("does not stop a device voice sample that replaced the owner's speech", async () => {
-    Platform.OS = "ios";
-    vi.mocked(SecureStore.getItemAsync).mockResolvedValue("1");
-    const utterances: Array<{ text: string; done: () => void; stopped: () => void }> = [];
-    vi.mocked(Speech.speak).mockImplementation((text, options) => {
-      utterances.push({
-        text,
-        done: () => options?.onDone?.(),
-        stopped: () => options?.onStopped?.(),
-      });
-    });
-    vi.mocked(Speech.stop).mockResolvedValue(undefined);
-
-    const owner = createSpeechOwner();
-    const call = speakText("Call reply.", { botId: "bot-1", owner });
-    await flushDeviceSpeechImport();
-    expect(utterances.map((u) => u.text)).toEqual(["Call reply."]);
-
-    const sample = speakWithDeviceVoice("Hi, this is how I'll sound.", "bot-1");
-    await flushDeviceSpeechImport();
-    expect(utterances.map((u) => u.text)).toEqual(["Call reply.", "Hi, this is how I'll sound."]);
-    // One stop started the call's speech; replacing it and starting the sample stopped twice more.
-    const stops = vi.mocked(Speech.stop).mock.calls.length;
-
-    // Hanging up the call must not cut the sample that replaced its speech.
-    stopSpeaking(owner);
-    expect(Speech.stop).toHaveBeenCalledTimes(stops);
-    expect(getVoicePlaybackState()).toMatchObject({ status: "playing", botId: "bot-1" });
-
-    utterances[1]!.done();
-    await expect(sample).resolves.toBe(true);
-    // The superseded call speech settles as not spoken, not as a voice setup failure.
-    utterances[0]!.stopped();
-    await expect(call).resolves.toBe(false);
   });
 
   it("says a call's queued texts in order on the device voice, and stops them for the owner", async () => {
@@ -1491,121 +1295,5 @@ describe("on-device speech", () => {
     expect(Speech.speak).toHaveBeenCalledWith("Read this", expect.any(Object));
     expect(rpc).not.toHaveBeenCalled();
     expect(fetch).not.toHaveBeenCalled();
-  });
-
-  it("speaks in the read-aloud audio mode so a screen lock does not cut it off", async () => {
-    vi.mocked(Speech.speak).mockImplementation((_text, options) => options?.onDone?.());
-
-    await expect(speakWithDeviceVoice("Hello")).resolves.toBe(true);
-
-    expect(setAudioModeAsync).toHaveBeenCalledWith(
-      expect.objectContaining({ shouldPlayInBackground: true }),
-    );
-  });
-
-  it("resolves false on empty text without calling the OS engine", async () => {
-    await expect(speakWithDeviceVoice("   ")).resolves.toBe(false);
-    expect(Speech.speak).not.toHaveBeenCalled();
-  });
-
-  it("rejects with the OS engine's own error instead of resolving false", async () => {
-    vi.mocked(Speech.speak).mockImplementation((_text, options) =>
-      options?.onError?.(new Error("synth failed")),
-    );
-
-    await expect(speakWithDeviceVoice("Hello")).rejects.toThrow("synth failed");
-  });
-
-  it("rejects when expo-speech is not usable instead of calling hosted voice", async () => {
-    const originalSpeak = Speech.speak;
-    Object.defineProperty(Speech, "speak", { configurable: true, value: undefined });
-    try {
-      await expect(speakWithDeviceVoice("Hello")).rejects.toThrow("Could not play that clip.");
-      expect(rpc).not.toHaveBeenCalled();
-      expect(fetch).not.toHaveBeenCalled();
-    } finally {
-      Object.defineProperty(Speech, "speak", { configurable: true, value: originalSpeak });
-    }
-  });
-
-  it("strips markdown and splits a long reply into bounded utterances, in order", async () => {
-    const spoken: string[] = [];
-    vi.mocked(Speech.speak).mockImplementation((text, options) => {
-      spoken.push(text);
-      options?.onDone?.();
-    });
-    const longSentence = `${"word ".repeat(70).trim()}.`;
-    const text = `**Bold** intro. ${longSentence} A short close.`;
-
-    await expect(speakWithDeviceVoice(text)).resolves.toBe(true);
-
-    expect(spoken.length).toBeGreaterThan(1);
-    for (const utterance of spoken) {
-      expect(utterance.length).toBeLessThan(500);
-      expect(utterance).not.toContain("**");
-    }
-    expect(spoken.join(" ")).toContain("Bold intro");
-  });
-
-  it("stops queuing more chunks once a newer call interrupts it", async () => {
-    const calls: Array<{ text: string; options: Parameters<typeof Speech.speak>[1] }> = [];
-    vi.mocked(Speech.speak).mockImplementation((text, options) => {
-      calls.push({ text, options });
-    });
-
-    const first = speakWithDeviceVoice("First sentence. Second sentence.");
-    await flushDeviceSpeechImport();
-    expect(calls.map((c) => c.text)).toEqual(["First sentence."]);
-
-    const second = speakWithDeviceVoice("Different message.");
-    calls[0]?.options?.onStopped?.();
-    await flushDeviceSpeechImport();
-
-    expect(calls.map((c) => c.text)).not.toContain("Second sentence.");
-    await expect(first).resolves.toBe(true);
-
-    calls[1]?.options?.onDone?.();
-    await expect(second).resolves.toBe(true);
-    expect(calls.map((c) => c.text)).toEqual(["First sentence.", "Different message."]);
-  });
-
-  it("awaits Speech.stop before speaking and skips if a newer session started during stop", async () => {
-    const stopPending = deferred();
-    vi.mocked(Speech.stop).mockReturnValue(stopPending.promise);
-    vi.mocked(Speech.speak).mockImplementation((_text, options) => options?.onDone?.());
-
-    const first = speakWithDeviceVoice("Hello there.");
-    await flushDeviceSpeechImport();
-    expect(Speech.speak).not.toHaveBeenCalled();
-
-    const second = speakWithDeviceVoice("Different message.");
-    await flushDeviceSpeechImport();
-    stopPending.resolve();
-    await flushDeviceSpeechImport();
-
-    await expect(first).resolves.toBe(true);
-    await expect(second).resolves.toBe(true);
-    expect(Speech.speak).toHaveBeenCalledOnce();
-    expect(Speech.speak).toHaveBeenCalledWith("Different message.", expect.any(Object));
-  });
-
-  it("resolves true, not false, when interrupted on its final utterance", async () => {
-    const calls: Array<{ text: string; options: Parameters<typeof Speech.speak>[1] }> = [];
-    vi.mocked(Speech.speak).mockImplementation((text, options) => {
-      calls.push({ text, options });
-    });
-
-    const first = speakWithDeviceVoice("Only one sentence here.");
-    await flushDeviceSpeechImport();
-    expect(calls).toHaveLength(1);
-
-    const second = speakWithDeviceVoice("Different message.");
-    calls[0]?.options?.onStopped?.();
-    await flushDeviceSpeechImport();
-
-    await expect(first).resolves.toBe(true);
-
-    calls[1]?.options?.onDone?.();
-    await expect(second).resolves.toBe(true);
   });
 });

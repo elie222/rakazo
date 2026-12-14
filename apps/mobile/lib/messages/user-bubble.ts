@@ -1,4 +1,4 @@
-import type { ColorTokens } from "@rakazo/ui-tokens";
+import type { ColorTokens } from "@autobots/ui-tokens";
 
 export type UserBubble = { background: string; foreground: string };
 

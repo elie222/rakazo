@@ -1,4 +1,4 @@
-import { snoozeWakeDay } from "@rakazo/core";
+import { snoozeWakeDay } from "@autobots/core";
 import { dateLocaleForUi } from "../i18n/i18n";
 
 const DAY_MS = 86_400_000;

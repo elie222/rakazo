@@ -1,6 +1,5 @@
-import { t } from "@lingui/core/macro";
-import type { SettingsScope } from "@rakazo/contracts";
-import type { SpeechFeed } from "@rakazo/core";
+import type { SettingsScope } from "@autobots/contracts";
+import type { SpeechFeed } from "@autobots/core";
 import {
   createSpeechFeed,
   ensureAiDataConsent,
@@ -10,7 +9,8 @@ import {
   toUtterances,
   VOICE_RESPONSE_TIMEOUT_MS,
   withAbort,
-} from "@rakazo/core";
+} from "@autobots/core";
+import { t } from "@lingui/core/macro";
 import { createAudioPlayer, setAudioModeAsync, setIsAudioActiveAsync } from "expo-audio";
 import { File, Paths } from "expo-file-system";
 import type * as ExpoSpeech from "expo-speech";
@@ -554,14 +554,6 @@ function isCurrentDeviceSpeechSession(session: number): boolean {
   return session === deviceSpeechSession;
 }
 
-export async function speakWithDeviceVoice(
-  text: string,
-  botId?: string,
-  messageId?: string,
-): Promise<boolean> {
-  return speakOnDevice(text, botId, messageId);
-}
-
 async function speakOnDevice(
   text: string,
   botId?: string,
@@ -652,15 +644,6 @@ function speakOneUtterance(Speech: typeof ExpoSpeech, text: string, voice?: stri
   });
 }
 
-export async function speakUtterance(
-  text: string,
-  opts: SpeechOptions & { requestContext?: ApiRequestContext } = {},
-): Promise<Uint8Array> {
-  const requestContext = opts.requestContext ?? (await captureApiRequestContext());
-  await ensureVoiceConsent(requestContext, opts.scope);
-  return renderUtterance(text, opts, requestContext);
-}
-
 /** Asks before audio or text reaches a voice recipient the user has not allowed yet; throws AiConsentBlocked on a refusal. */
 export async function ensureVoiceConsent(
   requestContext: ApiRequestContext,
@@ -697,7 +680,7 @@ async function renderUtterance(
           method: "POST",
           headers: {
             "content-type": "application/json",
-            origin: "rakazo://",
+            origin: "autobots://",
             ...requestContext.headers,
           },
           body: JSON.stringify({
@@ -858,7 +841,7 @@ async function playWithNativeAudio(bytes: Uint8Array, session?: HostedSession): 
   await enterReadAloudAudio();
   const file = new File(
     Paths.cache,
-    `rakazo-voice-${Date.now()}.${speechClipType(bytes).extension}`,
+    `autobots-voice-${Date.now()}.${speechClipType(bytes).extension}`,
   );
   file.create({ overwrite: true });
   file.writeSync(bytesToBase64(bytes), { encoding: "base64" });

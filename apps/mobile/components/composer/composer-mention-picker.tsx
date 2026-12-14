@@ -1,7 +1,7 @@
+import type { ComposerMention } from "@autobots/core";
+import { mentionChipKey } from "@autobots/core";
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import type { ComposerMention } from "@rakazo/core";
-import { mentionChipKey } from "@rakazo/core";
 import type { Ref } from "react";
 import type { ScrollViewInstance } from "react-native";
 import { Pressable, ScrollView, Text, View } from "react-native";

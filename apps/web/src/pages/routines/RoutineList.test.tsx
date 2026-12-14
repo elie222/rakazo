@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
+
+import type { Routine } from "@autobots/contracts";
 import { i18n } from "@lingui/core";
-import type { Routine } from "@rakazo/contracts";
 import type { ComponentProps } from "react";
 import { act } from "react";
 import type { Root } from "react-dom/client";

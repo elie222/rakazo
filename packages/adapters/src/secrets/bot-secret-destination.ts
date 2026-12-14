@@ -1,4 +1,4 @@
-import type { BotSecretDestination } from "@rakazo/contracts";
+import type { BotSecretDestination } from "@autobots/contracts";
 import {
   AUTHENTICATOR_KEY_UNREADABLE,
   BotSecretAuth,
@@ -14,8 +14,8 @@ import {
   LOGIN_FIELD_LIMIT,
   LoginFieldLabels,
   OneTimeCodeTarget,
-} from "@rakazo/contracts";
-import { isRecord } from "@rakazo/core";
+} from "@autobots/contracts";
+import { isRecord } from "@autobots/core";
 import { z } from "zod";
 import { VaultItemRefusedError } from "./vault/vault-access.js";
 
@@ -58,7 +58,7 @@ export function credentialHeader(destination: BotSecretDestination, plaintext: s
 
 /** Owner escape enabling plain-HTTP origins on private LAN hosts (see #907). */
 export function allowPrivateHttpSecretOrigins(): boolean {
-  return process.env.RAKAZO_SECRETS_ALLOW_PRIVATE_HTTP === "1";
+  return process.env.AUTOBOTS_SECRETS_ALLOW_PRIVATE_HTTP === "1";
 }
 
 export function normalizeSecretDestination(value: unknown): BotSecretDestination {

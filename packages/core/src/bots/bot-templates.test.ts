@@ -1,4 +1,4 @@
-import { BotTemplateSchema } from "@rakazo/contracts";
+import { BotTemplateSchema } from "@autobots/contracts";
 import { describe, expect, it } from "vitest";
 import { looksLikeCredential } from "../agent-import/index.js";
 import { matchFeaturedConnectorId } from "../integrations/featured-connectors.js";

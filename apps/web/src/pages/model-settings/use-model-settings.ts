@@ -1,11 +1,10 @@
-import { useLingui } from "@lingui/react/macro";
-import type { Me, SettingsScope, ThinkingLevel } from "@rakazo/contracts";
+import type { Me, SettingsScope, ThinkingLevel } from "@autobots/contracts";
 import {
   modelConnectionNames,
   modelRoutingDirty,
   providerDisplayName,
   savedCompatibleEndpointMatches,
-} from "@rakazo/contracts";
+} from "@autobots/contracts";
 import {
   clampCatalogThinkingLevel,
   compatibleConnectionReady,
@@ -16,11 +15,12 @@ import {
   modelConnectRequest,
   popularModelProvidersFirst,
   savedCompatibleModelIds,
-} from "@rakazo/core";
-import { fetchFresh } from "@rakazo/core/query";
-import { modelDisconnectWarning } from "@rakazo/i18n/model-disconnect";
-import { localizeModelEntry } from "@rakazo/i18n/model-provider";
-import { toast } from "@rakazo/ui-web";
+} from "@autobots/core";
+import { fetchFresh } from "@autobots/core/query";
+import { modelDisconnectWarning } from "@autobots/i18n/model-disconnect";
+import { localizeModelEntry } from "@autobots/i18n/model-provider";
+import { toast } from "@autobots/ui-web";
+import { useLingui } from "@lingui/react/macro";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useCopyText } from "../../lib/copy-text";

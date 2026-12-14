@@ -1,19 +1,19 @@
-import type { Actor } from "@rakazo/contracts";
+import type { Actor } from "@autobots/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { RouterDeps } from "../router.js";
 import { assertRoutineModel } from "./model-pins.js";
 
 const actor = { userId: "user-fixture", spaceId: "space-fixture" } as Actor;
-const savedAllowlist = process.env.RAKAZO_MODEL_PROVIDER_ALLOWLIST;
+const savedAllowlist = process.env.AUTOBOTS_MODEL_PROVIDER_ALLOWLIST;
 
 afterEach(() => {
-  if (savedAllowlist === undefined) delete process.env.RAKAZO_MODEL_PROVIDER_ALLOWLIST;
-  else process.env.RAKAZO_MODEL_PROVIDER_ALLOWLIST = savedAllowlist;
+  if (savedAllowlist === undefined) delete process.env.AUTOBOTS_MODEL_PROVIDER_ALLOWLIST;
+  else process.env.AUTOBOTS_MODEL_PROVIDER_ALLOWLIST = savedAllowlist;
 });
 
 describe("a routine's model pin", () => {
   it("refuses a provider the deployment allowlist leaves out, before reading credentials", async () => {
-    process.env.RAKAZO_MODEL_PROVIDER_ALLOWLIST = "openrouter";
+    process.env.AUTOBOTS_MODEL_PROVIDER_ALLOWLIST = "openrouter";
     const deps = {
       prisma: {
         userModelCredential: { findFirst: vi.fn() },
@@ -33,7 +33,7 @@ describe("a routine's model pin", () => {
   });
 
   it("leaves a routine without its own pin alone", async () => {
-    process.env.RAKAZO_MODEL_PROVIDER_ALLOWLIST = "openrouter";
+    process.env.AUTOBOTS_MODEL_PROVIDER_ALLOWLIST = "openrouter";
     const deps = {
       prisma: {},
       secrets: {},

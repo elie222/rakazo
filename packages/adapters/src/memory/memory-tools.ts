@@ -1,6 +1,6 @@
-import type { ConnectorTool } from "@rakazo/adapter-kit";
-import { byteLength, unescapePromptData } from "@rakazo/core";
-import { botMemoryMaxBytes } from "@rakazo/core/node/bot-memory-limit";
+import type { ConnectorTool } from "@autobots/adapter-kit";
+import { byteLength, unescapePromptData } from "@autobots/core";
+import { botMemoryMaxBytes } from "@autobots/core/node/bot-memory-limit";
 import type { z } from "zod";
 import type { RememberInputSchema } from "../tools/builtin-conversation.tool-definition.js";
 import { withoutSavedDate } from "./memory-expiry.js";

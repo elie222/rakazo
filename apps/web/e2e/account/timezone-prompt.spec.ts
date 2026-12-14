@@ -1,6 +1,6 @@
+import type { Me } from "@autobots/contracts";
 import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
-import type { Me } from "@rakazo/contracts";
 import { captureScreenshot, completeOnboarding, rpc, signup } from "../helpers/helpers";
 
 test.use({ timezoneId: "Asia/Tokyo" });
@@ -10,7 +10,7 @@ async function accountZone(page: Page) {
 }
 
 async function openWithAccountIn(page: Page, prefix: string, zone: string) {
-  await signup(page, `${prefix}-${Date.now()}@rakazo.test`, "password12", "Traveller");
+  await signup(page, `${prefix}-${Date.now()}@autobots.test`, "password12", "Traveller");
   await completeOnboarding(page);
   await expect.poll(() => accountZone(page)).toBe("Asia/Tokyo");
   await expect(page.getByTestId("timezone-prompt")).toHaveCount(0);

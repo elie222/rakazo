@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
+
+import { deferred, flush } from "@autobots/core/test-async";
 import { i18n } from "@lingui/core";
-import type { ComputerSizeSetting } from "@rakazo/contracts";
-import { deferred, flush } from "@rakazo/core/test-async";
 import { notifyManager } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { act, useEffect } from "react";
@@ -14,8 +14,6 @@ import { listUserDevices, removeUserDevice } from "../account/user-devices";
 import { queryClient } from "../query/query";
 
 const mocks = vi.hoisted(() => ({
-  cloud: vi.fn(),
-  setSize: vi.fn(),
   push: vi.fn(),
 }));
 
@@ -31,11 +29,9 @@ vi.mock("../api/api", () => ({
   captureApiRequestContext: async (spaceId: string | null = "space-fixture") => ({
     apiBase: "https://app.example.test",
     sessionGeneration: 1,
-    headers: spaceId ? { "x-rakazo-space-id": spaceId } : {},
+    headers: spaceId ? { "x-autobots-space-id": spaceId } : {},
   }),
-  rpc: (method: string, body: unknown) => {
-    if (method === "cloudComputers/size/get") return mocks.cloud(body);
-    if (method === "cloudComputers/size/set") return mocks.setSize(body);
+  rpc: (method: string, _body: unknown) => {
     throw new Error(`Unexpected ${method}`);
   },
 }));
@@ -158,7 +154,6 @@ beforeEach(() => {
   i18n.load("en", {});
   i18n.activate("en");
   queryClient.clear();
-  mocks.cloud.mockResolvedValue(null);
   container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
@@ -194,16 +189,6 @@ function lastAlertButtons() {
 
 const laptop = { deviceId: "d1", name: "Laptop", connected: true };
 const desk = { deviceId: "d2", name: "Desk PC", connected: false };
-const cloud: ComputerSizeSetting = {
-  savedSize: "standard",
-  size: "standard",
-  available: ["standard", "large"],
-  canManage: true,
-};
-function sizeRow() {
-  return button("Computer size");
-}
-
 it("lists paired computers and removes one after confirmation", async () => {
   vi.mocked(listUserDevices).mockResolvedValueOnce([laptop, desk]).mockResolvedValue([laptop]);
   vi.mocked(removeUserDevice).mockResolvedValue();
@@ -264,19 +249,6 @@ it("keeps a removed computer gone when the list read after it fails", async () =
   expect(container.textContent).toContain("LaptopConnected");
 });
 
-it("says when the computer size fails to load and retries it", async () => {
-  vi.mocked(listUserDevices).mockResolvedValue([]);
-  mocks.cloud.mockRejectedValueOnce(new Error("offline")).mockResolvedValue(cloud);
-  await render();
-  expect(container.textContent).toContain("offline");
-  expect(container.textContent).not.toContain("No paired computers");
-  await act(async () => button("Retry")?.click());
-  await settle();
-  expect(container.textContent).not.toContain("offline");
-  expect(mocks.cloud).toHaveBeenLastCalledWith({ scope: "account" });
-  expect(sizeRow()?.textContent).toBe("Computer sizeStandard");
-});
-
 it("says when none are paired, and retries a failed load", async () => {
   vi.mocked(listUserDevices).mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce([]);
   await render();
@@ -285,74 +257,4 @@ it("says when none are paired, and retries a failed load", async () => {
   await settle();
   expect(container.textContent).toContain("No paired computers");
   expect(container.textContent).not.toContain("offline");
-});
-
-it("shows the account's computer size above paired computers and changes it", async () => {
-  vi.mocked(listUserDevices).mockResolvedValue([laptop]);
-  mocks.cloud.mockResolvedValueOnce(cloud).mockResolvedValue({
-    ...cloud,
-    savedSize: "large",
-    size: "large",
-  });
-  mocks.setSize.mockResolvedValue({ ok: true });
-  await render();
-  const text = container.textContent ?? "";
-  expect(text.indexOf("Computer size")).toBeLessThan(text.indexOf("Your devices"));
-
-  await act(async () => button("Choose Large (uses 2× hours)")?.click());
-  await settle();
-  expect(mocks.setSize).toHaveBeenCalledWith({ scope: "account", size: "large" });
-  expect(sizeRow()?.textContent).toBe("Computer sizeLarge (uses 2× hours)Applies on next start.");
-});
-
-it("keeps a confirmed size selected when refreshing it fails", async () => {
-  vi.mocked(listUserDevices).mockResolvedValue([]);
-  mocks.cloud.mockResolvedValueOnce(cloud).mockRejectedValue(new Error("offline"));
-  mocks.setSize.mockResolvedValue({ ok: true });
-  await render();
-
-  const large = button("Choose Large (uses 2× hours)");
-  expect(large?.getAttribute("aria-pressed")).toBe("false");
-  await act(async () => large?.click());
-  await settle();
-
-  expect(mocks.cloud).toHaveBeenCalledTimes(2);
-  expect(sizeRow()?.textContent).toMatch(/Computer sizeLarge.*Applies on next start/);
-  expect(button("Choose Large (uses 2× hours)")?.getAttribute("aria-pressed")).toBe("true");
-  expect(container.textContent).toContain("offline");
-
-  await act(async () => button("Choose Large (uses 2× hours)")?.click());
-  await settle();
-  expect(mocks.setSize).toHaveBeenCalledOnce();
-});
-
-it("points a size above the plan to Billing without saving it", async () => {
-  vi.mocked(listUserDevices).mockResolvedValue([]);
-  mocks.cloud.mockResolvedValue(cloud);
-  await render();
-  expect(container.textContent).not.toContain("No paired computers");
-  await act(async () => button("Choose Extra large (uses 4× hours)")?.click());
-  expect(mocks.setSize).not.toHaveBeenCalled();
-  expect(vi.mocked(Alert.alert).mock.calls.at(-1)?.[0]).toBe(
-    "Your plan does not include this size.",
-  );
-  await act(async () =>
-    lastAlertButtons()
-      .find((b) => b.text === "Upgrade")
-      ?.onPress?.(),
-  );
-  expect(mocks.push).toHaveBeenCalledWith("/billing");
-});
-
-it("alerts when a size change fails", async () => {
-  vi.mocked(listUserDevices).mockResolvedValue([]);
-  mocks.cloud.mockResolvedValue(cloud);
-  mocks.setSize.mockRejectedValue(new Error("nope"));
-  await render();
-  await act(async () => button("Choose Large (uses 2× hours)")?.click());
-  await settle();
-  expect(Alert.alert).toHaveBeenCalledWith("Could not change computer size");
-  expect(sizeRow()?.textContent).toBe("Computer sizeStandard");
-  expect(button("Choose Standard")?.getAttribute("aria-pressed")).toBe("true");
-  expect(mocks.cloud).toHaveBeenCalledOnce();
 });

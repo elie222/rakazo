@@ -1,4 +1,4 @@
-import type { CompatibleEndpointPreset } from "@rakazo/contracts";
+import type { CompatibleEndpointPreset } from "@autobots/contracts";
 import {
   ConnectionSetupError,
   ipVersion,
@@ -10,8 +10,8 @@ import {
   normalizeHost,
   normalizeOpenAiCompatibleBaseUrl,
   OPENAI_COMPATIBLE_PROVIDER_ID,
-} from "@rakazo/contracts";
-import { parseEnvFlag } from "@rakazo/core";
+} from "@autobots/contracts";
+import { parseEnvFlag } from "@autobots/core";
 import { modelProviderAllowlist } from "../model-provider-allowlist.js";
 
 export { normalizeOpenAiCompatibleBaseUrl, OPENAI_COMPATIBLE_PROVIDER_ID };
@@ -36,7 +36,7 @@ function presetHosts(presets: CompatibleEndpointPreset[]): ReadonlySet<string> {
 }
 
 /**
- * Public hosts still exempt from RAKAZO_OPENAI_COMPAT_ALLOW_PUBLIC=0: unset keeps the
+ * Public hosts still exempt from AUTOBOTS_OPENAI_COMPAT_ALLOW_PUBLIC=0: unset keeps the
  * built-in set; set keeps only the hosts of presets the allowlist still offers.
  */
 function builtInPublicModelHosts(): ReadonlySet<string> {
@@ -63,11 +63,11 @@ export function compatibleEndpointPreset(baseUrl: string | undefined) {
 }
 
 export function openAiCompatAllowPublicHosts(
-  source: { RAKAZO_OPENAI_COMPAT_ALLOW_PUBLIC?: string } = process.env,
+  source: { AUTOBOTS_OPENAI_COMPAT_ALLOW_PUBLIC?: string } = process.env,
 ): boolean {
   return parseEnvFlag(
-    "RAKAZO_OPENAI_COMPAT_ALLOW_PUBLIC",
-    source.RAKAZO_OPENAI_COMPAT_ALLOW_PUBLIC,
+    "AUTOBOTS_OPENAI_COMPAT_ALLOW_PUBLIC",
+    source.AUTOBOTS_OPENAI_COMPAT_ALLOW_PUBLIC,
     true,
   );
 }
@@ -84,7 +84,7 @@ export function isPrivateOpenAiCompatibleHostname(hostname: string): boolean {
     return true;
   if (isCloudMetadataHost(normalized)) return false;
   if (ipVersion(normalized) !== 0) return isNonPublicAddress(normalized);
-  return (process.env.RAKAZO_OPENAI_COMPAT_PRIVATE_HOSTS ?? "")
+  return (process.env.AUTOBOTS_OPENAI_COMPAT_PRIVATE_HOSTS ?? "")
     .split(",")
     .some((entry) => entry.trim() !== "" && normalizeHost(entry.trim()) === normalized);
 }
@@ -94,7 +94,7 @@ export function isPrivateOpenAiCompatibleHostname(hostname: string): boolean {
  * on their own computer is reached through the host address the deployment names.
  */
 export function loopbackOnHost(url: URL): URL {
-  const host = process.env.RAKAZO_LOOPBACK_HOST?.trim();
+  const host = process.env.AUTOBOTS_LOOPBACK_HOST?.trim();
   if (!host || !isLoopbackHost(normalizeHost(url.hostname))) return url;
   const target = new URL(url);
   target.hostname = host;

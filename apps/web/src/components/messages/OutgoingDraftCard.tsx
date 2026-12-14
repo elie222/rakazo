@@ -1,11 +1,11 @@
-import { Trans, useLingui } from "@lingui/react/macro";
-import type { MessageBlock, ThreadMessage } from "@rakazo/contracts";
+import type { MessageBlock, ThreadMessage } from "@autobots/contracts";
 import {
   OutgoingDraftValues,
   outgoingDraftAnswer,
   outgoingDraftPresentation,
-} from "@rakazo/contracts";
-import { Button, Input, Textarea } from "@rakazo/ui-web";
+} from "@autobots/contracts";
+import { Button, Input, Textarea } from "@autobots/ui-web";
+import { Trans, useLingui } from "@lingui/react/macro";
 import { Mail, MessageSquare } from "lucide-react";
 import { useId, useState } from "react";
 import type { ArtifactTarget } from "../../lib/pages/artifact-open";

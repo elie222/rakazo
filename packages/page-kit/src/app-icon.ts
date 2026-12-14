@@ -1,6 +1,6 @@
-import type { PageIconColor } from "@rakazo/contracts";
-import { PAGE_ICON_COLORS } from "@rakazo/contracts";
-import { pageAppIconGlyph, pageAppIconGradients } from "@rakazo/ui-tokens";
+import type { PageIconColor } from "@autobots/contracts";
+import { PAGE_ICON_COLORS } from "@autobots/contracts";
+import { pageAppIconGlyph, pageAppIconGradients } from "@autobots/ui-tokens";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { pageIconComponent } from "./kit/icon.js";

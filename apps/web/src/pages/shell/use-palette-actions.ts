@@ -1,5 +1,5 @@
+import type { Me } from "@autobots/contracts";
 import { useLingui } from "@lingui/react/macro";
-import type { Me } from "@rakazo/contracts";
 import {
   Import,
   Keyboard,
@@ -46,7 +46,6 @@ export function usePaletteActions({
     messaging: messagingEnabled,
     wallet: Boolean(me?.paymentWalletProvider),
     computer: me?.computerSettingsEnabled === true && computersAreUnavailable(me?.sandboxProvider),
-    billing: me?.billingEnabled === true,
     updates: Boolean(desktopBridge()?.update),
     labs: Boolean(me?.labsAvailable.length),
   });

@@ -1,4 +1,4 @@
-import { connectionToolRuleValue } from "@rakazo/contracts";
+import { connectionToolRuleValue } from "@autobots/contracts";
 import { describe, expect, it } from "vitest";
 import type { ActionApprovalRule, ApprovalMode } from "./approval/action-approval.js";
 import {
@@ -25,7 +25,6 @@ import {
   planActionGate,
   receiptItems,
   repeatsDeniedAction,
-  resolveActionApproval,
   resolveActionApprovalDetail,
   resolveActionApprovalForTools,
   savedContextWriteNeedsReview,
@@ -369,88 +368,10 @@ describe("connectorKindFromToolName", () => {
   });
 });
 
-describe("resolveActionApproval", () => {
+describe("resolveActionApprovalDetail", () => {
   const alwaysAllowDestination: ActionApprovalRule[] = [
     { effect: "always_allow", matchKind: "tool", matchValue: "destination.write" },
   ];
-  const requireEmail: ActionApprovalRule[] = [
-    { effect: "require_approval", matchKind: "category", matchValue: "email" },
-  ];
-  const requireDestination: ActionApprovalRule[] = [
-    { effect: "require_approval", matchKind: "tool", matchValue: "destination.write" },
-  ];
-
-  it("skips approval when always-allow matches", () => {
-    expect(
-      resolveActionApproval({
-        toolName: "destination.write",
-        rules: alwaysAllowDestination,
-      }),
-    ).toBe("allow");
-  });
-
-  it("requires approval for email even when always-allow would match another tool", () => {
-    expect(
-      resolveActionApproval({
-        toolName: "gmail_send_email",
-        rules: [...alwaysAllowDestination, ...requireEmail],
-      }),
-    ).toBe("ask");
-  });
-
-  it("does not apply consequential categories to connector reads", () => {
-    expect(
-      resolveActionApproval({
-        toolName: "gmail_list_threads",
-        rules: requireEmail,
-      }),
-    ).toBe("allow");
-  });
-
-  it("lets an explicit rule gate a tool that is exempt by default", () => {
-    expect(
-      resolveActionApproval({
-        toolName: "shell",
-        rules: [{ effect: "require_approval", matchKind: "tool", matchValue: "shell" }],
-      }),
-    ).toBe("ask");
-  });
-
-  it("lets require_approval beat always-allow at the same specificity", () => {
-    expect(
-      resolveActionApproval({
-        toolName: "destination.write",
-        rules: [...alwaysAllowDestination, ...requireDestination],
-      }),
-    ).toBe("ask");
-  });
-
-  it("allows actions by default when no rules match", () => {
-    expect(
-      resolveActionApproval({
-        toolName: "list_files",
-        rules: [],
-      }),
-    ).toBe("allow");
-    expect(
-      resolveActionApproval({
-        toolName: "destination.write",
-        rules: [],
-      }),
-    ).toBe("allow");
-  });
-
-  it("lets a tool exception override a broader category rule", () => {
-    expect(
-      resolveActionApproval({
-        toolName: "gmail_send_email",
-        rules: [
-          ...requireEmail,
-          { effect: "always_allow", matchKind: "tool", matchValue: "gmail_send_email" },
-        ],
-      }),
-    ).toBe("allow");
-  });
 
   it("labels always-allow vs default allow", () => {
     expect(

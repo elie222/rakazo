@@ -1,6 +1,6 @@
-import type { UnreferencedMachine, UnreferencedMachineRecords } from "@rakazo/adapter-kit";
-import { deadlineSignal, retry, withAbort } from "@rakazo/core";
-import { bestEffort, getLogger } from "@rakazo/logging";
+import type { UnreferencedMachine, UnreferencedMachineRecords } from "@autobots/adapter-kit";
+import { deadlineSignal, retry, withAbort } from "@autobots/core";
+import { bestEffort, getLogger } from "@autobots/logging";
 
 const ATTEMPTS = 4;
 /**

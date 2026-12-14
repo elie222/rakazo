@@ -4,11 +4,10 @@ export const message =
 export const include = [
   "apps/web/src/**/*.{ts,tsx}",
   "apps/mobile/{app,components,lib}/**/*.{ts,tsx}",
-  "apps/desktop/src/**/*.{ts,tsx}",
   "packages/{i18n,ui-web,chat-ui,page-kit}/src/**/*.{ts,tsx}",
 ];
 
-export const exclude = ["**/*.{test,spec}.*", "apps/desktop/src/main/locales/**"];
+export const exclude = ["**/*.{test,spec}.*"];
 
 const EM_DASH = /—|\\u2014|&mdash;/g;
 

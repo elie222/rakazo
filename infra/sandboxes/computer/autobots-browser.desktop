@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Autobots Browser
+Comment=Chromium with Autobots container flags and profile isolation
+Exec=/usr/local/bin/autobots-browser %U
+Terminal=false
+Categories=Network;WebBrowser;
+MimeType=x-scheme-handler/http;x-scheme-handler/https;text/html;
+StartupNotify=false

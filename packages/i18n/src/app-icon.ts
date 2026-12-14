@@ -1,5 +1,5 @@
+import type { AppIcon } from "@autobots/contracts";
 import { t } from "@lingui/core/macro";
-import type { AppIcon } from "@rakazo/contracts";
 
 export function appIconLabel(icon: AppIcon): string {
   switch (icon) {

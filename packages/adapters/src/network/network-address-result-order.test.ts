@@ -1,5 +1,5 @@
 import dns from "node:dns";
-import { deferred } from "@rakazo/core/test-async";
+import { deferred } from "@autobots/core/test-async";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ResolvedAddress } from "./network-address.js";
 import { createAddressCheckedLookup } from "./network-address.js";

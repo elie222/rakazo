@@ -8,7 +8,7 @@ import {
   DESKTOP_STACK_CHALLENGE_HEADER,
   DESKTOP_STACK_PROOF_HEADER,
   stackIdentityProof,
-} from "@rakazo/core/node/desktop-stack-identity";
+} from "@autobots/core/node/desktop-stack-identity";
 import { afterEach, describe, expect, it } from "vitest";
 import { createWebServer } from "./standalone-server.js";
 
@@ -18,8 +18,8 @@ import { createWebServer } from "./standalone-server.js";
  * the proof of it, and a server started without the token cannot. A server that only relays the
  * question to the stack must not obtain a proof for an address that is not the stack's own.
  */
-const PROBE_PATH = "/.well-known/rakazo-desktop-stack";
-const TOKEN_HEADER = "x-rakazo-desktop-stack-token";
+const PROBE_PATH = "/.well-known/autobots-desktop-stack";
+const TOKEN_HEADER = "x-autobots-desktop-stack-token";
 const token = "ab".repeat(32);
 const challenge = "cd".repeat(32);
 const IMAGE_TAG = "v1.0.0";
@@ -41,7 +41,7 @@ async function start(stackToken?: string): Promise<number> {
  * listen on it.
  */
 async function startOn(host: string, stackToken?: string): Promise<number | null> {
-  const root = await mkdtemp(path.join(tmpdir(), "rakazo-desktop-stack-probe-"));
+  const root = await mkdtemp(path.join(tmpdir(), "autobots-desktop-stack-probe-"));
   cleanup.push(() => rm(root, { recursive: true, force: true }));
   await mkdir(path.join(root, "dist", "assets"), { recursive: true });
   await writeFile(path.join(root, "dist", "index.html"), "<!doctype html><title>app</title>");
@@ -49,9 +49,9 @@ async function startOn(host: string, stackToken?: string): Promise<number | null
   await writeFile(path.join(root, "dist", "build-id"), "test\n");
   const server = createWebServer(root, {
     API_PROXY_TARGET: "http://127.0.0.1:9",
-    RAKAZO_HOST: "app.example.test",
-    RAKAZO_IMAGE_TAG: IMAGE_TAG,
-    ...(stackToken === undefined ? {} : { RAKAZO_DESKTOP_STACK_TOKEN: stackToken }),
+    AUTOBOTS_HOST: "app.example.test",
+    AUTOBOTS_IMAGE_TAG: IMAGE_TAG,
+    ...(stackToken === undefined ? {} : { AUTOBOTS_DESKTOP_STACK_TOKEN: stackToken }),
   });
   const listening = await new Promise<boolean>((resolve) => {
     server.once("error", () => resolve(false));
@@ -94,7 +94,7 @@ function get(port: number, headers: http.OutgoingHttpHeaders, host = "127.0.0.1"
 /** The stack token's own proof for `asked`, over the image and the host after the challenge. */
 function proofOver(asked: string, ...bound: string[]) {
   return createHmac("sha256", token)
-    .update(JSON.stringify(["rakazo-desktop-stack-identity-v2", asked, ...bound]))
+    .update(JSON.stringify(["autobots-desktop-stack-identity-v2", asked, ...bound]))
     .digest("hex");
 }
 

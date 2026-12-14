@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="autobots_channel_live">Stato dei bot in tempo reale</string>
+  <string name="autobots_channel_messages">Messaggi dei bot</string>
+  <string name="autobots_channel_scheduled">Attività pianificate</string>
+  <string name="autobots_channel_attention">Richiede attenzione</string>
+
+  <string name="autobots_live_one">%1$s sta lavorando</string>
+  <string name="autobots_live_many">%1$s e %2$d in più stanno lavorando</string>
+  <string name="autobots_live_working">In corso</string>
+
+  <string name="autobots_scheduled_title">%1$s · Attività pianificata</string>
+  <string name="autobots_replied_group">%1$s ha risposto in %2$s</string>
+  <string name="autobots_replied">%1$s ha risposto</string>
+
+  <string name="autobots_attention_failed">%1$s ha riscontrato un problema</string>
+  <string name="autobots_attention_takeover">%1$s ha bisogno di te sullo schermo</string>
+  <string name="autobots_attention_input">%1$s ha bisogno della tua risposta</string>
+</resources>

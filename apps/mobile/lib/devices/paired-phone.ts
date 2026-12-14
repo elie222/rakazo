@@ -1,8 +1,8 @@
+import type { DevicePhone } from "@autobots/contracts";
+import { APP_USAGE_TODAY, USER_DEVICE_PAIR_PATH } from "@autobots/contracts";
+import { newClientId } from "@autobots/core";
+import { bestEffort } from "@autobots/logging/best-effort";
 import { t } from "@lingui/core/macro";
-import type { DevicePhone } from "@rakazo/contracts";
-import { APP_USAGE_TODAY, USER_DEVICE_PAIR_PATH } from "@rakazo/contracts";
-import { newClientId } from "@rakazo/core";
-import { bestEffort } from "@rakazo/logging/best-effort";
 import * as SecureStore from "expo-secure-store";
 import { Platform } from "react-native";
 import * as z from "zod";
@@ -19,7 +19,7 @@ import { registerSessionDiskCache } from "../api/session";
 import type { SaveSend } from "../query/query";
 import { hasUsageAccess } from "./app-usage";
 
-const STORAGE_KEY = "rakazo.paired_phone";
+const STORAGE_KEY = "autobots.paired_phone";
 
 /** The pairing key is kept before the request, so a lost answer pairs the same device again. */
 const Stored = z.object({

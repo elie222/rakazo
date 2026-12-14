@@ -1,14 +1,14 @@
 // @vitest-environment jsdom
 
-import * as core from "@rakazo/core";
+import * as core from "@autobots/core";
 import {
   AiConsentBlocked,
   MODEL_REQUIRED_SEND_ERROR,
   reduceThreadSnapshot,
   resolveComposerSendPlan,
-} from "@rakazo/core";
-import type { Deferred } from "@rakazo/core/test-async";
-import { deferred } from "@rakazo/core/test-async";
+} from "@autobots/core";
+import type { Deferred } from "@autobots/core/test-async";
+import { deferred } from "@autobots/core/test-async";
 import { router } from "expo-router";
 import type { ReactNode } from "react";
 import { act, createElement, useMemo } from "react";
@@ -21,7 +21,7 @@ import type { rpc } from "../../api/api";
 import type { MobileSnapshot } from "../../api/mobile-types";
 import { filterPickedAttachments } from "../../composer/pick-attachments-filter";
 import { showIOSActionSheet } from "../../native/ios-action-sheet";
-import type { ComposerSnapshot, SendAttempt, SendPayload } from "./thread-feedback";
+import type { SendAttempt, SendPayload } from "./thread-feedback";
 import {
   clearFailedSends,
   configureUnsentSends,
@@ -30,7 +30,6 @@ import {
   hasUnsentSends,
   restoreUnsentSends,
   sendWaitingMessages,
-  settleComposer,
   unsentSendsReadable,
   useThreadFeedback,
 } from "./thread-feedback";
@@ -108,35 +107,6 @@ function payload(text = "Hello"): SendPayload {
     replyQuotes: [{ messageId: "reply-1", text: "Quoted message" }],
   };
 }
-
-describe("composer settlement", () => {
-  const submitted: ComposerSnapshot = {
-    promptText: "Hello",
-    mentions: [{ kind: "bot", id: "bot-1", name: "Bot" }],
-    skill: null,
-    replyTargetId: "reply-1",
-    replyQuotes: [{ messageId: "reply-1", text: "Quoted message" }],
-    attachmentIds: ["attachment-1"],
-  };
-  it("clears an unchanged composition", () => {
-    expect(settleComposer(submitted, structuredClone(submitted))).toEqual({ clearComposer: true });
-  });
-
-  it.each<Partial<ComposerSnapshot>>([
-    { promptText: "Edited" },
-    { mentions: [{ kind: "bot", id: "bot-2", name: "Bot" }] },
-    { skill: { id: "skill-1", name: "Skill", description: "", source: "user", readOnly: false } },
-    { replyTargetId: "reply-2" },
-    { replyQuotes: [{ messageId: "reply-1", text: "Edited quote" }] },
-    { attachmentIds: ["attachment-1", "attachment-2"] },
-    { attachmentIds: [] },
-  ])("keeps an edited composition: %j", (edit) => {
-    const current = { ...submitted, ...edit };
-    const before = structuredClone(current);
-    expect(settleComposer(submitted, current)).toEqual({ clearComposer: false });
-    expect(current).toEqual(before);
-  });
-});
 
 describe("scoped mobile outbox", () => {
   let root: Root;

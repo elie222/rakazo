@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
+
+import type { ModelCatalogEntry, ModelRoleView as Settings } from "@autobots/contracts";
 import { i18n } from "@lingui/core";
-import type { ModelCatalogEntry, ModelRoleView as Settings } from "@rakazo/contracts";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ComponentProps } from "react";
 import { act } from "react";
@@ -332,17 +333,6 @@ describe("shared role editor", () => {
       "1ChatOpenRouter",
     );
   });
-  it("marks a default the deployment pays for as included, in its row and in the picker", async () => {
-    saved = { primary: null, backups: [], deploymentPrimary: jev, deploymentIncluded: true };
-    await render({ modelRole: "approval", title: "Approval model" });
-    expect(container.querySelector('[data-testid="model-role-default"]')?.textContent).toBe(
-      "Jev 1.14Included",
-    );
-    await pick("Change Approval model", "Chat");
-    await click(trigger("Change Chat"));
-    const options = [...document.querySelectorAll<HTMLElement>('[role="option"]')];
-    expect(options[0]?.textContent).toBe("Jev 1.14Included");
-  });
   it("leaves a model where the loaded list has it when it is picked again", async () => {
     saved = { primary: chat, backups: [jev] };
     await render();
@@ -621,48 +611,6 @@ it("reads and saves a Space's own list without mixing it with the account's", as
 
   await render({ scope: "account" });
   await vi.waitFor(() => expect(rows()).toEqual(["ChatOpenRouter"]));
-});
-
-it("saves credit and personal routes to the same model without mixing their identities", async () => {
-  api.forRole.mockResolvedValue(
-    catalog.map((entry) =>
-      entry.id === chat.modelId ? { ...entry, creditOfferingId: "offering-example" } : entry,
-    ),
-  );
-  saved = { primary: pin(chat), backups: [] };
-  await render();
-  await click(trigger("Add fallback"));
-  const credit = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(
-    (entry) =>
-      optionName(entry) === "Chat" &&
-      entry.closest("[cmdk-group]")?.textContent?.startsWith("Rakazo credits"),
-  );
-  await click(credit);
-  expect(saved).toEqual({
-    primary: pin(chat),
-    backups: [{ ...chat, creditOfferingId: "offering-example" }],
-  });
-  expect(rows()).toEqual(["ChatOpenRouter", "ChatRakazo credits"]);
-  await click(
-    container.querySelectorAll<HTMLButtonElement>('button[aria-label="Chat options"]')[1],
-  );
-  await click(
-    [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
-      (item) => item.textContent === "Move up",
-    ),
-  );
-  expect(saved.primary).toEqual({ ...chat, creditOfferingId: "offering-example" });
-  expect(saved.backups).toEqual([pin(chat)]);
-  await click(trigger("Change Chat"));
-  await click(
-    [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(
-      (entry) =>
-        optionName(entry) === "Chat" &&
-        entry.closest("[cmdk-group]")?.textContent?.startsWith("OpenRouter"),
-    ),
-  );
-  expect(saved.primary).toEqual(pin(chat));
-  expect(saved.primary?.creditOfferingId).toBeUndefined();
 });
 
 it("names a managed OAuth-only role by its catalog name without a credential", async () => {

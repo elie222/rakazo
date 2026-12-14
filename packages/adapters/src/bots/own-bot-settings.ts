@@ -1,9 +1,9 @@
-import type { AdapterContext, SecretStore } from "@rakazo/adapter-kit";
-import { VoiceAccountError } from "@rakazo/adapter-kit";
-import type { Actor, BotSettingsValues, VoiceInfo } from "@rakazo/contracts";
-import { ThinkingLevelSchema } from "@rakazo/contracts";
-import type { PrismaClient } from "@rakazo/db";
-import { findDefaultVoiceCredential } from "@rakazo/db";
+import type { AdapterContext, SecretStore } from "@autobots/adapter-kit";
+import { VoiceAccountError } from "@autobots/adapter-kit";
+import type { Actor, BotSettingsValues, VoiceInfo } from "@autobots/contracts";
+import { ThinkingLevelSchema } from "@autobots/contracts";
+import type { PrismaClient } from "@autobots/db";
+import { findDefaultVoiceCredential } from "@autobots/db";
 import {
   connectedModelChoices,
   echoedQuery,

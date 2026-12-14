@@ -1,4 +1,4 @@
-import type { AdapterContext } from "@rakazo/adapter-kit";
+import type { AdapterContext } from "@autobots/adapter-kit";
 import { describe, expect, it, vi } from "vitest";
 import { COMPOSIO_MULTI_EXECUTE_TOOL } from "./composio-batch.js";
 import { composioFileInputs, withComputerFileInputs } from "./composio-file-inputs.js";

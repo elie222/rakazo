@@ -1,4 +1,4 @@
-import { deadlineSignal } from "@rakazo/core";
+import { deadlineSignal } from "@autobots/core";
 import { z } from "zod";
 import { isMediaModelId } from "../../../media/images-api.js";
 import type { MediaModelOption } from "../../../media/media-models.js";

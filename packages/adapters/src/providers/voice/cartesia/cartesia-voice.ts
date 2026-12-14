@@ -7,8 +7,8 @@ import type {
   VoiceProvider,
   VoiceSynthesizeRequest,
   VoiceVerifyResult,
-} from "@rakazo/adapter-kit";
-import { deadlineSignal } from "@rakazo/core";
+} from "@autobots/adapter-kit";
+import { deadlineSignal } from "@autobots/core";
 import {
   readVoiceAudio,
   readVoiceJson,

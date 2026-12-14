@@ -1,4 +1,4 @@
-import { toolRequiresApproval } from "@rakazo/core";
+import { toolRequiresApproval } from "@autobots/core";
 import { describe, expect, it } from "vitest";
 import { builtinAgentTools } from "../tools/builtin.tool-definition.js";
 import { validCloudAgentArgs } from "./cloud-agent-tools.js";

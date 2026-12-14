@@ -1,4 +1,4 @@
-import { notificationAvatarSource } from "@rakazo/core";
+import { notificationAvatarSource } from "@autobots/core";
 
 type AvatarBot = { id: string; color: string; avatarSet?: string | null };
 

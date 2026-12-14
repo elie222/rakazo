@@ -57,7 +57,7 @@ export async function loadArchivedChatsBySpace(signal?: AbortSignal) {
       navigation.spaces.map(async (space) => {
         const loaded = await loadArchivedChats(signal, {
           ...context,
-          headers: { ...context.headers, "x-rakazo-space-id": space.id },
+          headers: { ...context.headers, "x-autobots-space-id": space.id },
         });
         return {
           spaceId: space.id,

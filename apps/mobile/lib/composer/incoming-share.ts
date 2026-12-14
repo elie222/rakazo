@@ -21,10 +21,10 @@ let chosen: { generation: number; threadKey: string } | null = null;
 let expiry: ReturnType<typeof setTimeout> | undefined;
 const listeners = new Set<() => void>();
 
-const DEFAULT_IOS_SHARE_APP_GROUP = "group.com.rakazo.app";
+const DEFAULT_IOS_SHARE_APP_GROUP = "group.io.github.sahilsaini432.autobots";
 
 /** The app group where the iOS share extension copies shared files: app.json's, or the
- * self-signed build's own (app.config.ts sets extra.iosAppGroup for RAKAZO_IOS_BUNDLE_ID). */
+ * self-signed build's own (app.config.ts sets extra.iosAppGroup for AUTOBOTS_IOS_BUNDLE_ID). */
 function iosShareAppGroup(): string {
   const configured = Constants.expoConfig?.extra?.iosAppGroup;
   return typeof configured === "string" && configured.trim()

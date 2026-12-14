@@ -1,5 +1,5 @@
+import type { Actor } from "@autobots/contracts";
 import { ORPCError } from "@orpc/server";
-import type { Actor } from "@rakazo/contracts";
 import { answerComputerRequest } from "../computers/computer-control.js";
 import type { RouterDeps } from "../router.js";
 import type { ThreadTarget } from "./thread-target.js";

@@ -1,7 +1,6 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
-import type { ObjectStorage } from "@rakazo/adapter-kit";
-import { MEETING_TRANSCRIPT_STORAGE_PREFIX } from "@rakazo/adapters";
+import type { ObjectStorage } from "@autobots/adapter-kit";
 import type { Row } from "./transfer-selection.js";
 import { TransferError } from "./transfer-selection.js";
 
@@ -21,7 +20,8 @@ export class TransferFiles {
   add(table: string, row: Row) {
     if (table === "artifacts" || table === "page_images") {
       const storageKey = String(row.storageKey);
-      if (storageKey.startsWith(MEETING_TRANSCRIPT_STORAGE_PREFIX)) return;
+      // Transcript views from the removed meeting feature have no stored object.
+      if (storageKey.startsWith("meeting-transcript:")) return;
       const id = OBJECT_ID.exec(storageKey)?.[1];
       if (!id)
         throw new TransferError(

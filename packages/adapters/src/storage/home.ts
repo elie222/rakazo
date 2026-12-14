@@ -26,15 +26,15 @@ import type {
   HomeExportOptions,
   PortableFile,
   WorkspaceExportLimits,
-} from "@rakazo/adapter-kit";
-import { SandboxFileTooLargeError } from "@rakazo/adapter-kit";
+} from "@autobots/adapter-kit";
+import { SandboxFileTooLargeError } from "@autobots/adapter-kit";
 import { fileHandlePath } from "./file-handle-path.js";
 import {
   isTaggedCacheDirectory,
   shouldSkipPortableWorkspaceFile,
 } from "./workspace-save-policy.js";
 
-const STAGING_PREFIX = "rakazo-workspace-";
+const STAGING_PREFIX = "autobots-workspace-";
 /** Staging directories in use are touched this often, so other processes can tell them apart. */
 const STAGING_HEARTBEAT_MS = 30_000;
 /** A staging directory untouched this long belongs to a process that died. */

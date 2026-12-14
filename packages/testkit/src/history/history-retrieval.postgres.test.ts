@@ -2,8 +2,8 @@ import { randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { ComposioConnector, FakeComposioClient } from "@rakazo/adapters";
-import type { PrismaClient } from "@rakazo/db";
+import { ComposioConnector, FakeComposioClient } from "@autobots/adapters";
+import type { PrismaClient } from "@autobots/db";
 import { describe, expect, it } from "vitest";
 import { discardBotIntroRun } from "../discard-bot-intro.js";
 import { sessionCookieHeader } from "../index.js";
@@ -206,10 +206,10 @@ describe.skipIf(!enabled)("history retrieval through executor", () => {
         })),
       ],
     });
-    const dataDir = await mkdtemp(path.join(tmpdir(), "rakazo-history-redaction-"));
+    const dataDir = await mkdtemp(path.join(tmpdir(), "autobots-history-redaction-"));
     let stop: (() => Promise<void>) | undefined;
     try {
-      const { createApp } = await import("@rakazo/api/app");
+      const { createApp } = await import("@autobots/api/app");
       const handles = await createApp({
         databaseUrl: process.env.DATABASE_URL!,
         realtimeDatabaseUrl: process.env.DATABASE_URL!,
@@ -233,7 +233,7 @@ describe.skipIf(!enabled)("history retrieval through executor", () => {
         method: "POST",
         headers: { "content-type": "application/json", origin },
         body: JSON.stringify({
-          email: `history-${randomUUID()}@rakazo.test`,
+          email: `history-${randomUUID()}@autobots.test`,
           password: "password12",
           name: "History fixture",
         }),

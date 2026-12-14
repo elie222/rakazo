@@ -1,7 +1,6 @@
-import { Trans, useLingui } from "@lingui/react/macro";
-import type { ModelCatalogEntry, ModelCredential } from "@rakazo/contracts";
-import { credentialForModel, modelDefaultThinkingLevel, modelThinkingLevels } from "@rakazo/core";
-import { thinkingLevelLabel } from "@rakazo/i18n/thinking-level";
+import type { ModelCatalogEntry, ModelCredential } from "@autobots/contracts";
+import { credentialForModel, modelDefaultThinkingLevel, modelThinkingLevels } from "@autobots/core";
+import { thinkingLevelLabel } from "@autobots/i18n/thinking-level";
 import {
   Button,
   Checkbox,
@@ -10,7 +9,8 @@ import {
   PopoverContent,
   PopoverTrigger,
   Switch,
-} from "@rakazo/ui-web";
+} from "@autobots/ui-web";
+import { Trans, useLingui } from "@lingui/react/macro";
 import { SlidersHorizontal } from "lucide-react";
 import { useEffect, useState } from "react";
 import { connectedModelOptions, parseModelOptionKey } from "../../../lib/models/model-catalog";

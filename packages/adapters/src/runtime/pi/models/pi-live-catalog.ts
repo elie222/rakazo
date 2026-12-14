@@ -1,10 +1,10 @@
 import { createHash } from "node:crypto";
+import type { SecretStore } from "@autobots/adapter-kit";
+import type { ModelSettings, ThinkingLevel } from "@autobots/contracts";
+import { canonicalPiProviderId, MediaModelRoleSchema } from "@autobots/contracts";
+import type { PrismaClient } from "@autobots/db";
 import { getSupportedThinkingLevels } from "@earendil-works/pi-ai";
 import { builtinModels } from "@earendil-works/pi-ai/providers/all";
-import type { SecretStore } from "@rakazo/adapter-kit";
-import type { ModelSettings, ThinkingLevel } from "@rakazo/contracts";
-import { canonicalPiProviderId, MediaModelRoleSchema } from "@rakazo/contracts";
-import type { PrismaClient } from "@rakazo/db";
 import { parseModelSecret } from "../../../models/model-secret.js";
 import type { ModelCredentialAuthKind } from "./pi-catalog-availability.js";
 import { LiveCatalogCache, liveModelCatalogEnabled } from "./pi-live-cache.js";

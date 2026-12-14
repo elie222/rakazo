@@ -57,7 +57,7 @@ if (process.argv[2] === "fixture") {
   const { ProtectedBrowserError } = await import("../../../browser/protected-browser.ts");
   const { createProtectedBrowserLauncher } = await import("./docker-protected-browser.ts");
   const run = createProtectedBrowserLauncher({
-    image: "rakazo/protected-browser:smoke",
+    image: "autobots/protected-browser:smoke",
     seccompProfile: process.argv[2],
   });
   const url = "https://protected-browser-fixture.example.com";

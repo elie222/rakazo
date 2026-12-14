@@ -1,8 +1,7 @@
-import { ORPCError } from "@orpc/server";
-import { commentTicket, createTicket, updateTicket } from "@rakazo/adapters";
-import { parseTicketRef, TICKET_COMPLETED_STATUSES } from "@rakazo/contracts";
-import { escapeSearchWildcards } from "@rakazo/core";
-import type { Board as BoardRow, Prisma, PrismaClient } from "@rakazo/db";
+import { commentTicket, createTicket, updateTicket } from "@autobots/adapters";
+import { parseTicketRef, TICKET_COMPLETED_STATUSES } from "@autobots/contracts";
+import { escapeSearchWildcards } from "@autobots/core";
+import type { Board as BoardRow, Prisma, PrismaClient } from "@autobots/db";
 import {
   ensureBoard,
   findTicket,
@@ -12,7 +11,8 @@ import {
   toBoardDto,
   toTicketCommentDto,
   toTicketDto,
-} from "@rakazo/db";
+} from "@autobots/db";
+import { ORPCError } from "@orpc/server";
 import type { RouterContext } from "./context.js";
 import { HEARTBEAT, withHeartbeats } from "./shared.js";
 

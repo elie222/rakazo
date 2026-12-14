@@ -13,7 +13,7 @@ vi.mock("../../lib/query/rpc", () => ({
   createSpaceRpc: () => ({ runs }),
   selectedSpaceId: () => null,
 }));
-vi.mock("@rakazo/ui-web", () => {
+vi.mock("@autobots/ui-web", () => {
   const Container = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
   return {
     BotAvatar: ({ identity }: { identity: string }) => <i data-avatar={identity} />,

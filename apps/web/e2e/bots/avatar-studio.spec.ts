@@ -3,7 +3,7 @@ import { captureScreenshot, completeOnboarding, openBotPanel, signup } from "../
 
 test("bot settings open Avatar Studio on the Bot tab", async ({ page }, testInfo) => {
   const stamp = Date.now();
-  await signup(page, `avatar-studio-${stamp}@rakazo.test`, "password12", "Avatar Studio");
+  await signup(page, `avatar-studio-${stamp}@autobots.test`, "password12", "Avatar Studio");
   await completeOnboarding(page);
   await page.goto("/app");
   await page.waitForURL(/\/app\/[^/]+$/);
@@ -32,13 +32,13 @@ test("bot settings open Avatar Studio on the Bot tab", async ({ page }, testInfo
   await wedge.click();
   await expect(wedge).toHaveAttribute("aria-pressed", "true");
   await expect(ownShape).toHaveAttribute("aria-pressed", "false");
-  await expect(studio.locator(".rakazo-organic-avatar")).toHaveCount(1);
+  await expect(studio.locator(".autobots-organic-avatar")).toHaveCount(1);
 
   await ownShape.click();
   await expect(ownShape).toHaveAttribute("aria-pressed", "true");
   await expect(wedge).toHaveAttribute("aria-pressed", "false");
-  await expect(studio.locator(".rakazo-organic-avatar")).toHaveCount(2);
-  await expect(studio.locator(".rakazo-mascot-avatar-eyes").first()).toBeVisible();
+  await expect(studio.locator(".autobots-organic-avatar")).toHaveCount(2);
+  await expect(studio.locator(".autobots-mascot-avatar-eyes").first()).toBeVisible();
 
   await studio.getByRole("button", { name: "Color #FFAF38" }).click();
   await expect(ownShape).toHaveAttribute("aria-pressed", "true");
@@ -48,17 +48,17 @@ test("bot settings open Avatar Studio on the Bot tab", async ({ page }, testInfo
   await studio.getByRole("button", { name: "Reset", exact: true }).click();
   await expect(ownShape).toHaveAttribute("aria-pressed", "true");
   await expect(wedge).toHaveAttribute("aria-pressed", "false");
-  await expect(studio.locator(".rakazo-organic-avatar")).toHaveCount(2);
+  await expect(studio.locator(".autobots-organic-avatar")).toHaveCount(2);
 
   await captureScreenshot(page, testInfo, "avatar-studio-bot-tab");
-  await studio.getByRole("tab", { name: "Rakazo", exact: true }).click();
-  await expect(studio.locator(".rakazo-logo-avatar").first()).toBeVisible();
+  await studio.getByRole("tab", { name: "Autobots", exact: true }).click();
+  await expect(studio.locator(".autobots-logo-avatar").first()).toBeVisible();
   await studio.getByRole("button", { name: "Done", exact: true }).click();
   await page.reload();
   await openBotPanel(page);
   await page.getByTestId("bot-settings").getByTestId("avatar-studio-trigger").click();
   await expect(
-    page.getByTestId("avatar-studio").getByRole("tab", { name: "Rakazo", exact: true }),
+    page.getByTestId("avatar-studio").getByRole("tab", { name: "Autobots", exact: true }),
   ).toHaveAttribute("aria-selected", "true");
-  await captureScreenshot(page, testInfo, "avatar-studio-rakazo-set");
+  await captureScreenshot(page, testInfo, "avatar-studio-autobots-set");
 });

@@ -1,6 +1,6 @@
+import { formatCron } from "@autobots/core";
 import type { Messages } from "@lingui/core";
 import { i18n } from "@lingui/core";
-import { formatCron } from "@rakazo/core";
 import { afterEach, describe, expect, it } from "vitest";
 import { messages as de } from "../locales/de/messages.po";
 import { messages as ja } from "../locales/ja/messages.po";

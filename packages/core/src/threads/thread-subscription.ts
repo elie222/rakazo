@@ -1,4 +1,4 @@
-import type { ProductEvent } from "@rakazo/contracts";
+import type { ProductEvent } from "@autobots/contracts";
 import { abortableDelay } from "../primitives/async.js";
 import { isRetryableError, reconnectDelayMs, retryDelayMs } from "../primitives/retry-policy.js";
 

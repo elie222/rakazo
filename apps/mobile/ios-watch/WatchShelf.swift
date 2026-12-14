@@ -42,14 +42,14 @@ enum WatchShelf {
   /// Opens the chat and starts listening.
   static func voiceURL(for chat: WatchShelfChat) -> URL? {
     var components = URLComponents()
-    components.scheme = "rakazo-watch"
+    components.scheme = "autobots-watch"
     components.host = "voice"
     components.queryItems = [.init(name: "kind", value: chat.kind), .init(name: "id", value: chat.id)]
     return components.url
   }
 
   static func voiceTarget(_ url: URL) -> (kind: String, id: String)? {
-    guard url.scheme == "rakazo-watch", url.host == "voice",
+    guard url.scheme == "autobots-watch", url.host == "voice",
       let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems,
       let kind = items.first(where: { $0.name == "kind" })?.value,
       let id = items.first(where: { $0.name == "id" })?.value

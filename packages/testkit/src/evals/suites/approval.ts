@@ -1,5 +1,9 @@
-import type { AutoReviewProvider, AutoReviewRequest, AutoReviewResult } from "@rakazo/adapter-kit";
-import { ActionApprovalRuleSchema } from "@rakazo/contracts";
+import type {
+  AutoReviewProvider,
+  AutoReviewRequest,
+  AutoReviewResult,
+} from "@autobots/adapter-kit";
+import { ActionApprovalRuleSchema } from "@autobots/contracts";
 import { z } from "zod";
 import { readCasesFile } from "../cases.js";
 import type { EvalPricing, MeasuredCall } from "../measurement.js";

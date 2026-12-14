@@ -1,12 +1,12 @@
 import { randomUUID } from "node:crypto";
+import type { ManagedConnectorProvider } from "@autobots/adapter-kit";
+import { ConnectorRegistry, retryConnectionCleanup } from "@autobots/adapters";
+import { ORGANIZATION_CONNECTION_NAME_TAKEN } from "@autobots/contracts";
+import { catalogWithOrganizationConnections } from "@autobots/core/app-catalog";
+import { deferred } from "@autobots/core/test-async";
+import type { PrismaClient } from "@autobots/db";
+import { createDb, releaseOrganizationDeletionClaim, runAsSystem, runAsTenant } from "@autobots/db";
 import { createRouterClient } from "@orpc/server";
-import type { ManagedConnectorProvider } from "@rakazo/adapter-kit";
-import { ConnectorRegistry, retryConnectionCleanup } from "@rakazo/adapters";
-import { ORGANIZATION_CONNECTION_NAME_TAKEN } from "@rakazo/contracts";
-import { catalogWithOrganizationConnections } from "@rakazo/core/app-catalog";
-import { deferred } from "@rakazo/core/test-async";
-import type { PrismaClient } from "@rakazo/db";
-import { createDb, releaseOrganizationDeletionClaim, runAsSystem, runAsTenant } from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { deleteOrganization } from "../account/account-deletion.js";
 import type { RouterDeps } from "../router.js";
@@ -75,7 +75,7 @@ describe.skipIf(!enabled)("organization app connections (PostgreSQL)", () => {
         jobs: { enqueueIn, cancelIn: vi.fn() },
         events: { publishSpaceChange },
         messaging,
-        env: { webOrigin: "https://rakazo.example.test" },
+        env: { webOrigin: "https://autobots.example.test" },
       } as unknown as RouterDeps),
       { context: { actor: identity(role, spaceId) } },
     ).connections;

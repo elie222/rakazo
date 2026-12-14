@@ -1,5 +1,5 @@
-import { validateModelAuthAvailability } from "@rakazo/adapters";
-import { ClientError } from "@rakazo/core";
+import { validateModelAuthAvailability } from "@autobots/adapters";
+import { ClientError } from "@autobots/core";
 import {
   accountPreferencesChangesScope,
   lockOrganizationMembers,
@@ -9,7 +9,7 @@ import {
   Prisma,
   runAsSystem,
   withTransactionRetry,
-} from "@rakazo/db";
+} from "@autobots/db";
 import { createModelConnector } from "../models/model-credentials.js";
 import type { RouterContext } from "./context.js";
 

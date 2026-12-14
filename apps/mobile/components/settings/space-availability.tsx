@@ -1,6 +1,6 @@
+import type { AvailabilityKind, SpaceAvailability } from "@autobots/contracts";
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import type { AvailabilityKind, SpaceAvailability } from "@rakazo/contracts";
 import type { QueryKey } from "@tanstack/react-query";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
@@ -11,7 +11,7 @@ import { announceToScreenReader } from "../../lib/native/announce";
 import { queryClient, rpcQuery, useSave } from "../../lib/query/query";
 import { MenuPicker } from "../ui/menu-picker";
 
-export { reachesOtherSpaces } from "@rakazo/core";
+export { reachesOtherSpaces } from "@autobots/core";
 
 type Space = { id: string; name: string };
 

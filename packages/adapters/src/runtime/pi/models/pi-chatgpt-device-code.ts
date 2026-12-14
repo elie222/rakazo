@@ -1,4 +1,3 @@
-import type { AuthInteraction, OAuthCredential } from "@earendil-works/pi-ai";
 import {
   deadlineSignal,
   isRetryableError,
@@ -6,8 +5,9 @@ import {
   ResponseBodyTooLargeError,
   readBoundedJsonResponse,
   retry,
-} from "@rakazo/core";
-import { getLogger } from "@rakazo/logging";
+} from "@autobots/core";
+import { getLogger } from "@autobots/logging";
+import type { AuthInteraction, OAuthCredential } from "@earendil-works/pi-ai";
 import { oauthCredentialAccountId } from "./model-auth-resolution.js";
 
 const AUTH_BASE_URL = "https://auth.openai.com";

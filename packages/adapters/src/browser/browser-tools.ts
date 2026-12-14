@@ -5,11 +5,11 @@ import type {
   BrowserDownload,
   BrowserProvider,
   ComputerRef,
-} from "@rakazo/adapter-kit";
-import { MAX_BROWSER_UPLOAD_FILES } from "@rakazo/adapter-kit";
-import type { PurchaseCardField } from "@rakazo/contracts";
-import { PURCHASE_CARD_FIELDS } from "@rakazo/contracts";
-import { getLogger } from "@rakazo/logging";
+} from "@autobots/adapter-kit";
+import { MAX_BROWSER_UPLOAD_FILES } from "@autobots/adapter-kit";
+import type { PurchaseCardField } from "@autobots/contracts";
+import { PURCHASE_CARD_FIELDS } from "@autobots/contracts";
+import { getLogger } from "@autobots/logging";
 import { redactConnectorPayload } from "../integrations/connector-safety.js";
 import type { PurchaseApproval } from "../payments/purchase-gate.js";
 import { MAX_ACTIONS_PER_CALL } from "../runs/turn/tool-loop.js";

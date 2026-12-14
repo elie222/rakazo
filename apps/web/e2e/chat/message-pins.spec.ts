@@ -8,7 +8,7 @@ import {
 } from "../helpers/helpers";
 
 test("a chat pin survives reload and opens its original message", async ({ page }, testInfo) => {
-  await signup(page, `message-pin-${Date.now()}@rakazo.test`, "password12", "Message Pins");
+  await signup(page, `message-pin-${Date.now()}@autobots.test`, "password12", "Message Pins");
   await completeOnboarding(page);
   const composer = page.getByRole("combobox", { name: /^Message/ });
   const text = "Keep this launch checklist within reach";

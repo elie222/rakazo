@@ -1,17 +1,17 @@
-import { ORPCError } from "@orpc/server";
-import type { CodexLiveCatalog, parseModelSecret } from "@rakazo/adapters";
+import type { CodexLiveCatalog, parseModelSecret } from "@autobots/adapters";
 import {
   assertModelProviderAllowed,
   findConnectedModelCredential,
   validateConnectedModelChoice,
-} from "@rakazo/adapters";
-import type { Actor, ModelDisconnectPreview } from "@rakazo/contracts";
+} from "@autobots/adapters";
+import type { Actor, ModelDisconnectPreview } from "@autobots/contracts";
 import {
   MAX_MODEL_DISCONNECT_NAMES,
   OPENAI_COMPATIBLE_PROVIDER_ID,
   usableModelId,
-} from "@rakazo/contracts";
-import { modelCredentialProviderFilter, modelRoleTarget, runAsSystem } from "@rakazo/db";
+} from "@autobots/contracts";
+import { modelCredentialProviderFilter, modelRoleTarget, runAsSystem } from "@autobots/db";
+import { ORPCError } from "@orpc/server";
 import type { RouterDeps } from "../router.js";
 
 /**
@@ -154,7 +154,7 @@ export function disconnectedModelChoices(
     OR: [
       { credentialId: { in: credentialIds } },
       // Legacy choices without a funding pin ran on the provider's last connection.
-      ...(lastConnection ? [{ credentialId: null, creditOfferingId: null }] : []),
+      ...(lastConnection ? [{ credentialId: null }] : []),
     ],
   };
 }

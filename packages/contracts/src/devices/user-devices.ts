@@ -17,7 +17,6 @@ export const userDevicePairRequest = z.object({
     .regex(/^[a-f0-9]{64}$/)
     .optional(),
 });
-export type UserDevicePairRequest = z.infer<typeof userDevicePairRequest>;
 
 /** A 409 code: the pairing key already paired a device under another sign-in; pair with a new key. */
 export const PAIRING_KEY_TAKEN = "PAIRING_KEY_TAKEN";

@@ -1,4 +1,4 @@
-import type { PrismaClient } from "@rakazo/db";
+import type { PrismaClient } from "@autobots/db";
 import { describe, expect, it } from "vitest";
 import { resolvePhoneTarget } from "./phone-app-usage.js";
 import { NO_GRANTED_PHONE } from "./phone-app-usage.prompt.js";

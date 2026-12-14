@@ -1,4 +1,4 @@
-import type { SecretCleanup } from "@rakazo/adapters";
+import type { SecretCleanup } from "@autobots/adapters";
 import {
   adminDeploymentModel,
   assertModelProviderAllowed,
@@ -7,53 +7,41 @@ import {
   deploymentModelProviders,
   finishSecretCleanup,
   loadAdminDeploymentModelKey,
-  modelCreditOfferings,
   recordSecretCleanup,
   savedSecretIn,
   verifyCatalogProviderApiKey,
-} from "@rakazo/adapters";
-import type { Actor, DeploymentModelSettings, DeploymentModelUpdate } from "@rakazo/contracts";
-import { canonicalPiProviderId } from "@rakazo/contracts";
-import { ClientError } from "@rakazo/core";
-import { Prisma, recordSecurityEvent, runAsSystem, withTransactionRetry } from "@rakazo/db";
+} from "@autobots/adapters";
+import type { Actor, DeploymentModelSettings, DeploymentModelUpdate } from "@autobots/contracts";
+import { canonicalPiProviderId } from "@autobots/contracts";
+import { ClientError } from "@autobots/core";
+import { Prisma, recordSecurityEvent, runAsSystem, withTransactionRetry } from "@autobots/db";
 import { requireAdmin } from "../auth/admins.js";
 import type { RouterDeps } from "../router.js";
 import { modelConnectionErrorMessage } from "./model-credentials.js";
 
 export type DeploymentModelSettingsDeps = Pick<
   RouterDeps,
-  "prisma" | "secrets" | "jobs" | "billing" | "modelConnectionFetch" | "modelConnectionCheck"
+  "prisma" | "secrets" | "jobs" | "modelConnectionFetch" | "modelConnectionCheck"
 > & { env: Pick<RouterDeps["env"], "adminEmails"> };
 
 const SAVED = {
   deploymentModelProvider: true,
   deploymentModelId: true,
   deploymentModelCredentialCipher: true,
-  modelCreditsEnabled: true,
 } as const;
 
 type SavedSettings = Prisma.DeploymentSettingsGetPayload<{ select: typeof SAVED }>;
 
-function available(
-  deps: DeploymentModelSettingsDeps,
-  saved: Pick<SavedSettings, "modelCreditsEnabled"> | null,
-) {
-  return (
-    !deps.billing?.modelCreditsEnabled && !saved?.modelCreditsEnabled && !modelCreditOfferings()
-  );
-}
-
 function view(
-  deps: DeploymentModelSettingsDeps,
+  _deps: DeploymentModelSettingsDeps,
   saved: SavedSettings | null,
 ): DeploymentModelSettings {
-  const canSet = available(deps, saved);
-  const active = canSet ? adminDeploymentModel(saved) : null;
+  const active = adminDeploymentModel(saved);
   return {
     provider: active?.provider ?? null,
     modelId: active?.modelId ?? null,
     keySaved: Boolean(saved?.deploymentModelCredentialCipher),
-    providers: canSet ? deploymentModelProviders() : [],
+    providers: deploymentModelProviders(),
   };
 }
 
@@ -107,9 +95,6 @@ export async function updateDeploymentModelSettings(
           });
           const before = current?.deploymentModelCredentialCipher;
           if (input.provider === null && !before) return { saved: current };
-          if (input.provider !== null && !available(deps, current)) {
-            throw new ClientError("BAD_REQUEST", "This server's model is set by its operator");
-          }
           if (keptSecret && before !== keptSecret) {
             throw new ClientError("CONFLICT", "The model settings changed. Try again.");
           }
@@ -131,7 +116,7 @@ export async function updateDeploymentModelSettings(
               : undefined;
           if (cleanup) await recordSecretCleanup(deps, tx, cleanup);
           return {
-            saved: { ...data, modelCreditsEnabled: current?.modelCreditsEnabled ?? false },
+            saved: data,
             cleanup,
             event: {
               type:
@@ -169,8 +154,6 @@ async function prepareModel(
   signal?: AbortSignal,
 ) {
   const previous = await readSaved(deps);
-  if (!available(deps, previous))
-    throw new ClientError("BAD_REQUEST", "This server's model is set by its operator");
   assertModelProviderAllowed(input.provider);
   const provider = deploymentModelProviders().find(
     (entry) => canonicalPiProviderId(entry.id) === canonicalPiProviderId(input.provider),

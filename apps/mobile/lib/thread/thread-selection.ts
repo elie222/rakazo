@@ -1,4 +1,4 @@
-import { copyableMessagesText } from "@rakazo/core";
+import { copyableMessagesText } from "@autobots/core";
 import * as Clipboard from "expo-clipboard";
 import { useCallback, useEffect, useState } from "react";
 import { BackHandler, Keyboard } from "react-native";

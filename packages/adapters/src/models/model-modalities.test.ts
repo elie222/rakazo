@@ -1,5 +1,5 @@
+import { OPENAI_COMPATIBLE_PROVIDER_ID } from "@autobots/contracts";
 import { builtinModels } from "@earendil-works/pi-ai/providers/all";
-import { OPENAI_COMPATIBLE_PROVIDER_ID } from "@rakazo/contracts";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { LOCAL_VISION_MODELS_ENV, localProvider } from "../runtime/pi/models/pi-local-provider.js";
 import {
@@ -98,7 +98,7 @@ describe("operator-declared vision modalities", () => {
   });
 
   it("applies the same declaration to the local provider", () => {
-    vi.stubEnv("RAKAZO_LOCAL_MODELS", "qwen3-vl,qwen3-text");
+    vi.stubEnv("AUTOBOTS_LOCAL_MODELS", "qwen3-vl,qwen3-text");
     vi.stubEnv(LOCAL_VISION_MODELS_ENV, "qwen3-vl");
     const models = localProvider()?.getModels() ?? [];
     expect(models.find((m) => m.id === "qwen3-vl")?.input).toContain("image");

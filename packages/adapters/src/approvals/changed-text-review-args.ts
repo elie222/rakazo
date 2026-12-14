@@ -1,4 +1,4 @@
-import { instructionUpdateDiff } from "@rakazo/core";
+import { instructionUpdateDiff } from "@autobots/core";
 
 /** A long text field the reviewer sees as its changed lines only, as the owner's card shows it. */
 export type ReviewedChanges = { changes: string };

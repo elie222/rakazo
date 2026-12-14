@@ -1,8 +1,8 @@
+import type { CapabilityInstall, ConnectionCatalogItem, McpServer } from "@autobots/contracts";
+import { mcpServerNeedsSignIn } from "@autobots/contracts";
+import { catalogItemKey } from "@autobots/core";
+import { Button } from "@autobots/ui-web";
 import { Plural, Trans } from "@lingui/react/macro";
-import type { CapabilityInstall, ConnectionCatalogItem, McpServer } from "@rakazo/contracts";
-import { mcpServerNeedsSignIn } from "@rakazo/contracts";
-import { catalogItemKey } from "@rakazo/core";
-import { Button } from "@rakazo/ui-web";
 import { useId } from "react";
 import type { PluginSelection } from "../../components/integrations/plugin-marketplace";
 import {

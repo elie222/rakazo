@@ -1,10 +1,10 @@
-/** The repository a stock Rakazo deployment tracks. */
-export const OFFICIAL_REPO_URL = "https://github.com/elie222/rakazo";
+/** The repository a stock Autobots deployment tracks. */
+export const OFFICIAL_REPO_URL = "https://github.com/sahilsaini432/autobots";
 /**
  * The same repository under the organization it is moving to. GitHub redirects the old address, so
  * an install cloned from either one tracks the official repository and pulls its published images.
  */
-const OFFICIAL_REPO_URLS = [OFFICIAL_REPO_URL, "https://github.com/rakazobot/rakazo"];
+const OFFICIAL_REPO_URLS = [OFFICIAL_REPO_URL, "https://github.com/autobotsbot/autobots"];
 export const DEFAULT_UPDATE_REMOTE = "origin";
 
 const SCP_LIKE = /^(?<user>[A-Za-z0-9._-]+)@(?<host>[A-Za-z0-9._-]+):(?<path>[^:]+)$/;
@@ -84,7 +84,7 @@ function normalizeRepoPath(raw: string): string | null {
   return segments.join("/");
 }
 
-/** `github.com/elie222/rakazo` for every spelling of the same remote, for comparison only. */
+/** `github.com/sahilsaini432/autobots` for every spelling of the same remote, for comparison only. */
 export function repoIdentity(url: string): string | null {
   const normalized = normalizeRepoUrl(url);
   if ("error" in normalized) return null;
@@ -162,32 +162,4 @@ export function parseGitStatusPorcelain(stdout: string): PorcelainStatus {
     .map((line) => line.slice(3).trim())
     .filter((path) => path !== "");
   return { clean: changed.length === 0, changed };
-}
-
-export type RestartSupervisor =
-  | { kind: "systemd" | "pm2" | "declared"; label: string }
-  | { kind: "none"; label: null };
-
-export const RESTART_SUPERVISOR_ENV = "RAKAZO_UPDATE_RESTART_SUPERVISOR";
-
-/**
- * Whether something outside this process will start it again after it exits. Docker restart
- * policies are invisible from inside the container, so that case has to be declared by the
- * operator; exiting without a supervisor would take the deployment down for good.
- */
-export function detectRestartSupervisor(
-  env: Record<string, string | undefined>,
-): RestartSupervisor {
-  const declared = env[RESTART_SUPERVISOR_ENV]?.trim();
-  if (declared) return { kind: "declared", label: declared };
-  if (env.INVOCATION_ID?.trim()) return { kind: "systemd", label: "systemd" };
-  if (env.pm_id?.trim() || env.PM2_HOME?.trim()) return { kind: "pm2", label: "pm2" };
-  return { kind: "none", label: null };
-}
-
-export function restartSupervisorAdvice(supervisor: RestartSupervisor): string {
-  if (supervisor.kind !== "none") {
-    return `Rakazo will exit after updating and ${supervisor.label} will start it on the new code.`;
-  }
-  return `No process supervisor was detected, so Rakazo will not exit on its own. Restart the API, worker, and web processes yourself, or set ${RESTART_SUPERVISOR_ENV} to the supervisor that restarts them (for example "docker" with restart: unless-stopped, or run under systemd with Restart=always).`;
 }

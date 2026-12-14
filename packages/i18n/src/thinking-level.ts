@@ -1,5 +1,5 @@
+import type { ThinkingLevel } from "@autobots/contracts";
 import { t } from "@lingui/core/macro";
-import type { ThinkingLevel } from "@rakazo/contracts";
 
 export function thinkingLevelLabel(level: ThinkingLevel): string {
   if (level === "off") return t`Off`;

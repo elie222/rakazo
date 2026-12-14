@@ -1,16 +1,16 @@
-import { t } from "@lingui/core/macro";
-import { Trans, useLingui } from "@lingui/react/macro";
-import type { Routine, RoutineEventTrigger } from "@rakazo/contracts";
-import type { CronLabels } from "@rakazo/core";
+import type { Routine, RoutineEventTrigger } from "@autobots/contracts";
+import type { CronLabels } from "@autobots/core";
 import {
   ENGLISH_CRON_LABELS,
   formatCron,
   formatRoutineEnd,
   isOneShotRoutineCrons,
-} from "@rakazo/core";
-import { cronLabels } from "@rakazo/i18n/cron";
-import { routineEventFilterText } from "@rakazo/i18n/routine-event";
-import { Button, Empty, EmptyHeader, EmptyMedia, EmptyTitle, Switch } from "@rakazo/ui-web";
+} from "@autobots/core";
+import { cronLabels } from "@autobots/i18n/cron";
+import { routineEventFilterText } from "@autobots/i18n/routine-event";
+import { Button, Empty, EmptyHeader, EmptyMedia, EmptyTitle, Switch } from "@autobots/ui-web";
+import { t } from "@lingui/core/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import type { LucideIcon } from "lucide-react";
 import { Clock, Eye, GitBranch, Globe, Mail, MessageSquare, Plus, Repeat } from "lucide-react";
 import { OwnerLabel } from "./routine-editor/access-note";

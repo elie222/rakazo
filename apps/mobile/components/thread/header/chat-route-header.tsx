@@ -8,7 +8,7 @@ import { threadEdgeOptions } from "../../../lib/thread/scroll/thread-edges";
 import { NativeSymbol } from "../../native/native-symbol";
 import type { ChatTitleParams } from "./chat-header-title";
 import { ChatHeaderTitle } from "./chat-header-title";
-import { openInvite, threadHeaderRight } from "./thread-header-right";
+import { threadHeaderRight } from "./thread-header-right";
 
 /**
  * Whether the chat sits beside the chat list, whether that list is hidden, and whether a
@@ -27,10 +27,9 @@ export function chatRouteHeader(
   route: { key?: string; params?: object },
   { split, inboxHidden, foldActive }: ChatSplit,
   router: ImperativeRouter,
-  canInvite = false,
 ): NativeStackNavigationOptions {
   const params = (route.params ?? {}) as ChatTitleParams;
-  const { groupId, botId } = params;
+  const { groupId } = params;
   const readOnly = params.readOnly === "1";
   const color = mobileTokens().foreground;
   return {
@@ -43,7 +42,6 @@ export function chatRouteHeader(
       color,
       onGroupSettings: () =>
         router.push({ pathname: "/group-settings", params: { groupId: groupId ?? "" } }),
-      onInvite: canInvite && botId ? () => openInvite(router) : undefined,
       restore: readOnly ? { onPress: () => undefined } : undefined,
     }),
     ...threadHeaderLeft({ split, inboxHidden, foldActive, color }),

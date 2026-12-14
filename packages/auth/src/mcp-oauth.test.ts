@@ -1,4 +1,4 @@
-import type { PrismaClient } from "@rakazo/db";
+import type { PrismaClient } from "@autobots/db";
 import { describe, expect, it, vi } from "vitest";
 import type { Auth } from "./index.js";
 import { mcpOAuthAccess } from "./mcp-oauth.js";
@@ -14,13 +14,13 @@ describe("mcpOAuthAccess requestRetryAfter", () => {
     } as unknown as PrismaClient;
 
     const access = mcpOAuthAccess({} as Auth, prisma, {
-      resource: "https://rakazo.test/mcp",
-      issuer: "https://rakazo.test",
-      consentPage: "https://rakazo.test/oauth/consent",
+      resource: "https://autobots.test/mcp",
+      issuer: "https://autobots.test",
+      consentPage: "https://autobots.test/oauth/consent",
     });
     const grant = {
       userId: "user-1",
-      email: "user@rakazo.test",
+      email: "user@autobots.test",
       clientId: "client-1",
       stillActive: async () => true,
     };
@@ -58,16 +58,16 @@ describe("mcpOAuthAccess requestRetryAfter", () => {
       {} as Auth,
       prisma,
       {
-        resource: "https://rakazo.test/mcp",
-        issuer: "https://rakazo.test",
-        consentPage: "https://rakazo.test/oauth/consent",
+        resource: "https://autobots.test/mcp",
+        issuer: "https://autobots.test",
+        consentPage: "https://autobots.test/oauth/consent",
       },
       240,
     );
     await expect(
       access.requestRetryAfter({
         userId: "user-1",
-        email: "user@rakazo.test",
+        email: "user@autobots.test",
         clientId: "client-1",
         stillActive: async () => true,
       }),

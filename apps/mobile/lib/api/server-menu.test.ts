@@ -16,14 +16,14 @@ import type { ParkedAccount } from "./server-sessions";
 describe("server menu", () => {
   const titles = { addServer: "Add server…", addAccount: "Add account…" };
   const saved: SavedServer[] = [
-    { apiBase: "https://rakazo.example.com", headers: {} },
+    { apiBase: "https://autobots.example.com", headers: {} },
     { apiBase: "https://other.example.net", headers: { "x-a": "1" } },
   ];
 
   it("puts the current server first and lists the rest once", () => {
     expect(serverMenuEntries("https://other.example.net", saved).map((s) => s.apiBase)).toEqual([
       "https://other.example.net",
-      "https://rakazo.example.com",
+      "https://autobots.example.com",
       defaultApiBase(),
     ]);
   });
@@ -41,11 +41,16 @@ describe("server menu", () => {
   });
 
   it("checks the current server, keeps organizations, and ends with Add server", () => {
-    const entries = serverMenuEntries("https://rakazo.example.com", saved);
+    const entries = serverMenuEntries("https://autobots.example.com", saved);
     const organizations = [{ id: "organization:o1", title: "Team", state: "on" as const }];
-    const actions = serverMenuActions("https://rakazo.example.com", entries, organizations, titles);
+    const actions = serverMenuActions(
+      "https://autobots.example.com",
+      entries,
+      organizations,
+      titles,
+    );
     expect(actions[0]?.subactions?.map((a) => [a.title, a.state])).toEqual([
-      ["rakazo.example.com", "on"],
+      ["autobots.example.com", "on"],
       ["other.example.net", "off"],
       [displaySavedServer(defaultApiBase()), "off"],
     ]);
@@ -60,7 +65,7 @@ describe("server menu", () => {
   const parked: ParkedAccount[] = [
     { apiBase: defaultApiBase(), userId: "u2", email: "work@example.com", headers: {}, leftAt: 2 },
     {
-      apiBase: "https://rakazo.example.com",
+      apiBase: "https://autobots.example.com",
       userId: "u3",
       email: "home@example.com",
       headers: {},
@@ -73,9 +78,9 @@ describe("server menu", () => {
     const actions = serverMenuActions(current, serverMenuEntries(current, saved), [], titles, {
       current: me,
       others: otherAccounts(current, me, parked),
-      hasPerServerSession: (apiBase) => apiBase === "https://rakazo.example.com",
+      hasPerServerSession: (apiBase) => apiBase === "https://autobots.example.com",
     });
-    expect(actions[0]?.subactions?.map((a) => a.title)).toContain("rakazo.example.com");
+    expect(actions[0]?.subactions?.map((a) => a.title)).toContain("autobots.example.com");
   });
 
   it("lists signed-in accounts in place of their servers, with the server when not the default", () => {
@@ -89,7 +94,7 @@ describe("server menu", () => {
     expect(actions[0]?.subactions?.map((a) => [a.title, a.state])).toEqual([
       ["me@example.com", "on"],
       ["work@example.com", "off"],
-      ["home@example.com on rakazo.example.com", "off"],
+      ["home@example.com on autobots.example.com", "off"],
       ["other.example.net", "off"],
     ]);
     const id = actions[0]?.subactions?.[2]?.id ?? "";

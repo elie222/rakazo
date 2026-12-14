@@ -1,7 +1,7 @@
+import type { RoutineRun, RunActivityRow } from "@autobots/contracts";
+import { formatShortHistoryDate, routineRunLateness } from "@autobots/core";
 import { i18n } from "@lingui/core";
 import { ph, t } from "@lingui/core/macro";
-import type { RoutineRun, RunActivityRow } from "@rakazo/contracts";
-import { formatShortHistoryDate, routineRunLateness } from "@rakazo/core";
 import { activityPreviewText } from "./activity-preview.js";
 import { runStatusMessages } from "./run-status.js";
 

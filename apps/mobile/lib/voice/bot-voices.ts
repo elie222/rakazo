@@ -1,6 +1,6 @@
-import type { SpeechLocale } from "@rakazo/core";
-import { speechLocaleTag } from "@rakazo/core";
-import { isNoveltyVoice, pickUnusedVoice } from "@rakazo/core/voice-assignment";
+import type { SpeechLocale } from "@autobots/core";
+import { speechLocaleTag } from "@autobots/core";
+import { isNoveltyVoice, pickUnusedVoice } from "@autobots/core/voice-assignment";
 import { File, Paths } from "expo-file-system";
 import { getLocales } from "expo-localization";
 import type * as ExpoSpeech from "expo-speech";
@@ -10,7 +10,7 @@ import { getActiveUiLocale } from "../i18n/i18n";
 
 // Assignments stay on this device.
 function assignmentsFile(): File {
-  return new File(Paths.document, "rakazo-bot-voices.json");
+  return new File(Paths.document, "autobots-bot-voices.json");
 }
 
 async function loadAssignments(): Promise<Record<string, string>> {

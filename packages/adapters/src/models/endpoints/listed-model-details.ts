@@ -1,5 +1,5 @@
-import type { ModelSettings } from "@rakazo/contracts";
-import { ModelSettingsSchema, modelOutputLeavesInputRoom } from "@rakazo/contracts";
+import type { ModelSettings } from "@autobots/contracts";
+import { ModelSettingsSchema, modelOutputLeavesInputRoom } from "@autobots/contracts";
 
 /** What a server's model list says one model can do. */
 export type ListedModelDetails = Pick<

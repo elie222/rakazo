@@ -1,5 +1,5 @@
+import type { MessageBlock } from "@autobots/contracts";
 import { t } from "@lingui/core/macro";
-import type { MessageBlock } from "@rakazo/contracts";
 
 export type AppConnectBlock = Extract<MessageBlock, { kind: "app_connect" }>;
 

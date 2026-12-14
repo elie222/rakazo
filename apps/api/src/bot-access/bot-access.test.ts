@@ -1,7 +1,7 @@
+import type { VerifiedApiKey } from "@autobots/auth";
+import type { Actor } from "@autobots/contracts";
+import type { PrismaClient } from "@autobots/db";
 import { os } from "@orpc/server";
-import type { VerifiedApiKey } from "@rakazo/auth";
-import type { Actor } from "@rakazo/contracts";
-import type { PrismaClient } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import type { BotAccessDeps } from "./bot-access.js";
 import { createBotAccess, presentedApiKey } from "./bot-access.js";
@@ -76,7 +76,7 @@ function setup(
     },
     user: {
       findUnique: vi.fn(async ({ where }: { where: { id: string } }) =>
-        where.id === "user-1" ? { email: "user@rakazo.test", deactivatedAt: null } : null,
+        where.id === "user-1" ? { email: "user@autobots.test", deactivatedAt: null } : null,
       ),
     },
     spaceMember: {
@@ -136,7 +136,7 @@ function setup(
     jobs: { enqueue, enqueueIn },
     taskCallbackRootKey: "root",
   });
-  const caller = { userId: "user-1", email: "user@rakazo.test", keyId: "key-1" };
+  const caller = { userId: "user-1", email: "user@autobots.test", keyId: "key-1" };
   return { access, caller, listedFor, sentAs, prisma, callbacks, enqueueIn };
 }
 

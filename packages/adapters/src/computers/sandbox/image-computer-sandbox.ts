@@ -10,7 +10,7 @@ import type {
   SandboxCapabilities,
   SandboxProvider,
   TerminalRequest,
-} from "@rakazo/adapter-kit";
+} from "@autobots/adapter-kit";
 import { LinuxDesktop, LinuxDesktopSandbox, onBotScreen } from "../screens/linux-desktop.js";
 import type { RawExec } from "./exec-computer.js";
 import { ExecComputer, COMPUTER_IMAGE_WORKSPACE as WORKSPACE } from "./exec-computer.js";

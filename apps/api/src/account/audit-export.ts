@@ -1,7 +1,7 @@
-import type { Actor } from "@rakazo/contracts";
-import { AuditEventFilterSchema } from "@rakazo/contracts";
-import type { PrismaClient } from "@rakazo/db";
-import { auditLogAccess, auditLogScope, exportAuditEvents, recordAuditEvent } from "@rakazo/db";
+import type { Actor } from "@autobots/contracts";
+import { AuditEventFilterSchema } from "@autobots/contracts";
+import type { PrismaClient } from "@autobots/db";
+import { auditLogAccess, auditLogScope, exportAuditEvents, recordAuditEvent } from "@autobots/db";
 import type { Hono } from "hono";
 import type { isTrustedOrigin } from "../auth/trusted-origins.js";
 import { cookieAuthenticated, crossSiteCookieGet } from "../http/rpc-route.js";
@@ -21,11 +21,11 @@ export function mountAuditExportRoute(
   app.get("/api/audit-events/export", async (c) => {
     const headers = { "cache-control": "no-store" };
     // A page on another site can start this download with the browser's cookies, which would
-    // record an export, so it is refused before the session is read. Requiring `x-rakazo-space-id`
+    // record an export, so it is refused before the session is read. Requiring `x-autobots-space-id`
     // also blocks plain-HTTP LAN navigations where browsers omit Fetch Metadata headers.
     if (
       crossSiteCookieGet(c.req.raw, deps.env) ||
-      (cookieAuthenticated(c.req.raw) && !c.req.raw.headers.get("x-rakazo-space-id")?.trim())
+      (cookieAuthenticated(c.req.raw) && !c.req.raw.headers.get("x-autobots-space-id")?.trim())
     ) {
       return c.text("Forbidden", 403, headers);
     }
@@ -58,7 +58,7 @@ export function mountAuditExportRoute(
       headers: {
         ...headers,
         "content-type": "application/x-ndjson",
-        "content-disposition": `attachment; filename="rakazo-audit-log-${new Date().toISOString().slice(0, 10)}.jsonl"`,
+        "content-disposition": `attachment; filename="autobots-audit-log-${new Date().toISOString().slice(0, 10)}.jsonl"`,
       },
     });
   });

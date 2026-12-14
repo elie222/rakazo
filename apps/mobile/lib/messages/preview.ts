@@ -1,1 +1,1 @@
-export { previewSnippet } from "@rakazo/core";
+export { previewSnippet } from "@autobots/core";

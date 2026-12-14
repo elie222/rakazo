@@ -1,8 +1,8 @@
+import type { SkillPlaybook } from "@autobots/contracts";
+import { formatSkillRunPrompt } from "@autobots/core";
+import { bestEffort } from "@autobots/logging/best-effort";
+import { Button, Field, FieldGroup, FieldLabel, Input, Textarea } from "@autobots/ui-web";
 import { Plural, Trans, useLingui } from "@lingui/react/macro";
-import type { SkillPlaybook } from "@rakazo/contracts";
-import { formatSkillRunPrompt } from "@rakazo/core";
-import { bestEffort } from "@rakazo/logging/best-effort";
-import { Button, Field, FieldGroup, FieldLabel, Input, Textarea } from "@rakazo/ui-web";
 import { useEffect, useId, useRef, useState } from "react";
 import { rpc } from "../../lib/query/rpc";
 import { errorText } from "../../lib/query/user-error";

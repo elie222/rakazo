@@ -1,5 +1,5 @@
+import type { CronFreq } from "@autobots/core";
 import { t } from "@lingui/core/macro";
-import type { CronFreq } from "@rakazo/core";
 
 /** `CRON_FREQ_LABELS` from core, translated. */
 export function cronFreqLabel(freq: CronFreq): string {

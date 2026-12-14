@@ -1,7 +1,7 @@
 import { unlink, writeFile } from "node:fs/promises";
-import { getLogger, logSinkHealth } from "@rakazo/logging";
+import { getLogger, logSinkHealth } from "@autobots/logging";
 
-export const WORKER_HEALTH_FILE = "/tmp/rakazo-worker-health.json";
+export const WORKER_HEALTH_FILE = "/tmp/autobots-worker-health.json";
 
 /** Longer than the relaunches a database blip causes, so those never count as down. */
 export const JOBS_DOWN_LIMIT_MS = 5 * 60_000;

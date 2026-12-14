@@ -3,7 +3,7 @@ import {
   sanitizeJsonValue,
   sanitizeUtf16ForJson,
   stripDirectionalControls,
-} from "@rakazo/core";
+} from "@autobots/core";
 import type { PrismaClient } from "../generated/prisma/client.js";
 
 const WRITE_OPERATIONS = new Set([

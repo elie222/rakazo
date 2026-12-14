@@ -2,14 +2,14 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import type { AdapterContext, AgentRunRequest, AgentRuntimeEvent } from "@rakazo/adapter-kit";
+import type { AdapterContext, AgentRunRequest, AgentRuntimeEvent } from "@autobots/adapter-kit";
 import {
   EncryptedSecretStore,
   listPiCatalog,
   pageRevisionJob,
   ScriptedAgentRuntime,
-} from "@rakazo/adapters";
-import type { createApp } from "@rakazo/api/app";
+} from "@autobots/adapters";
+import type { createApp } from "@autobots/api/app";
 import type {
   AiConsentStatus,
   PageAppInstall,
@@ -19,15 +19,15 @@ import type {
   PageReview,
   PageSummary,
   ThreadSnapshot,
-} from "@rakazo/contracts";
+} from "@autobots/contracts";
 import {
   PAGE_APP_API_PATH,
   PAGE_APP_TOKEN_PREFIX,
   SHARED_PAGE_PATH_PREFIX,
-} from "@rakazo/contracts";
-import { deferred } from "@rakazo/core/test-async";
-import { deletePageShareSecrets, pageRevisionPendingCutoff } from "@rakazo/db";
-import { pageViewerCode } from "@rakazo/page-kit/compile";
+} from "@autobots/contracts";
+import { deferred } from "@autobots/core/test-async";
+import { deletePageShareSecrets, pageRevisionPendingCutoff } from "@autobots/db";
+import { pageViewerCode } from "@autobots/page-kit/compile";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { BotIntroHarness } from "../discard-bot-intro.js";
 import { discardBotIntroFromCreate } from "../discard-bot-intro.js";
@@ -70,8 +70,8 @@ describePages("pages", () => {
   let dataDir = "";
 
   beforeAll(async () => {
-    dataDir = mkdtempSync(path.join(tmpdir(), "rakazo-pages-"));
-    const { createApp } = await import("@rakazo/api/app");
+    dataDir = mkdtempSync(path.join(tmpdir(), "autobots-pages-"));
+    const { createApp } = await import("@autobots/api/app");
     const handles = await createApp({
       databaseUrl: process.env.DATABASE_URL!,
       dataDir,
@@ -636,48 +636,6 @@ describePages("pages", () => {
     expect(revisionCalls).toHaveBeenCalledTimes(dispatched);
 
     await allow(reviewer);
-    const { id: creditCommentId } = await rpc<{ id: string }>(
-      app,
-      reviewer,
-      "pageReviews/comment",
-      {
-        pageId,
-        submissionId: randomUUID(),
-        version: 1,
-        section: "Consent fixture",
-        body: "Check the timing.",
-      },
-    );
-    const creditRequest = await db().pageRevisionRequest.create({
-      data: {
-        commentId: creditCommentId,
-        requesterId: reviewerId,
-        consentSpaceId: stored.spaceId,
-        grantId: grant.id,
-      },
-    });
-    const { modelCreditsEnabled } = await db().deploymentSettings.findUniqueOrThrow({
-      where: { id: "default" },
-    });
-    try {
-      await db().deploymentSettings.update({
-        where: { id: "default" },
-        data: { modelCreditsEnabled: true },
-      });
-      await jobs.enqueue(pageRevisionJob(creditRequest.id));
-      await vi.waitFor(async () => {
-        const row = await db().pageRevisionRequest.findUniqueOrThrow({
-          where: { id: creditRequest.id },
-        });
-        expect(row.status).toBe("failed");
-      });
-      expect(revisionCalls).toHaveBeenCalledTimes(dispatched);
-    } finally {
-      await db().deploymentSettings.update({
-        where: { id: "default" },
-        data: { modelCreditsEnabled },
-      });
-    }
     revisionCalls.mockResolvedValueOnce(page("Consented revision"));
     expect(
       (
@@ -903,7 +861,7 @@ describePages("pages", () => {
   });
 
   it("saves, edits and guards pages through the bot's save_page", async () => {
-    const cookie = await signup(app, `pages-${stamp}@rakazo.test`, "Page Owner");
+    const cookie = await signup(app, `pages-${stamp}@autobots.test`, "Page Owner");
     const bot = await createBot(app, cookie, "Reporter");
     const save = (args: unknown, botId = bot.id, as = cookie) =>
       sendAndWait(app, as, botId, { text: `call save_page with ${JSON.stringify(args)}` });
@@ -977,7 +935,7 @@ describePages("pages", () => {
     expect(await lastResult(bot.id)).toMatchObject({ version: 3, source: page("Fourth") });
 
     // Another account cannot read or write it by id.
-    const otherCookie = await signup(app, `pages-other-${stamp}@rakazo.test`, "Other");
+    const otherCookie = await signup(app, `pages-other-${stamp}@autobots.test`, "Other");
     const intruder = await createBot(app, otherCookie, "Intruder");
     await save({ pageId, source: page("Stolen") }, intruder.id, otherCookie);
     expect(await lastResult(intruder.id)).toMatchObject({ error: expect.any(String) });
@@ -1048,7 +1006,7 @@ describePages("pages", () => {
   });
 
   it("keeps a page to the bot that made it, in any of its chats, and to its group", async () => {
-    const cookie = await signup(app, `pages-scope-${stamp}@rakazo.test`, "Scope Owner");
+    const cookie = await signup(app, `pages-scope-${stamp}@autobots.test`, "Scope Owner");
     const maker = await createBot(app, cookie, "Maker");
     const other = await createBot(app, cookie, "Other");
     const save = (botId: string, args: unknown) =>
@@ -1115,7 +1073,7 @@ describePages("pages", () => {
   });
 
   it("shows a routine's new page once and refreshes it each run without a new card", async () => {
-    const cookie = await signup(app, `pages-routine-${stamp}@rakazo.test`, "Routine Owner");
+    const cookie = await signup(app, `pages-routine-${stamp}@autobots.test`, "Routine Owner");
     const bot = await createBot(app, cookie, "Refresher");
     const routine = await rpc<{ id: string }>(app, cookie, "routines/create", {
       botId: bot.id,
@@ -1171,7 +1129,7 @@ describePages("pages", () => {
   });
 
   it("lists, renames, pins, shares and removes pages only for their owner", async () => {
-    const cookie = await signup(app, `pages-lib-${stamp}@rakazo.test`, "Library Owner");
+    const cookie = await signup(app, `pages-lib-${stamp}@autobots.test`, "Library Owner");
     const bot = await createBot(app, cookie, "Librarian");
     const other = await createBot(app, cookie, "Other bot");
     const ids: string[] = [];
@@ -1277,7 +1235,7 @@ describePages("pages", () => {
     ).toBe(1);
 
     // Another account sees none of it and can change none of it.
-    const otherCookie = await signup(app, `pages-lib-other-${stamp}@rakazo.test`, "Outsider");
+    const otherCookie = await signup(app, `pages-lib-other-${stamp}@autobots.test`, "Outsider");
     expect(await rpc(app, otherCookie, "pages/list", {})).toEqual({ items: [], nextCursor: null });
     for (const [proc, body] of [
       ["pages/get", { pageId: middle }],
@@ -1310,7 +1268,7 @@ describePages("pages", () => {
   });
 
   it("keeps one live link under racing share changes and deletes it with the page's group", async () => {
-    const cookie = await signup(app, `pages-race-${stamp}@rakazo.test`, "Race Owner");
+    const cookie = await signup(app, `pages-race-${stamp}@autobots.test`, "Race Owner");
     const userId = (await me(app, cookie)).id;
     const bot = await createBot(app, cookie, "Racer");
     const partner = await createBot(app, cookie, "Partner");
@@ -1377,7 +1335,7 @@ describePages("pages", () => {
   });
 
   it("hands cleanup the link a swap commits while its pages' links are being deleted", async () => {
-    const cookie = await signup(app, `pages-swap-delete-${stamp}@rakazo.test`, "Swap Owner");
+    const cookie = await signup(app, `pages-swap-delete-${stamp}@autobots.test`, "Swap Owner");
     const owner = await rpc<{ userId: string; spaceId: string }>(app, cookie, "me");
     const sealed = (ciphertext: string) =>
       db().secret.create({
@@ -1431,7 +1389,7 @@ describePages("pages", () => {
   });
 
   it("deletes a deleted bot's own pages and their links, and leaves its group's pages", async () => {
-    const cookie = await signup(app, `pages-bot-gone-${stamp}@rakazo.test`, "Bot Owner");
+    const cookie = await signup(app, `pages-bot-gone-${stamp}@autobots.test`, "Bot Owner");
     const userId = (await me(app, cookie)).id;
     const bot = await createBot(app, cookie, "Leaving");
     const partner = await createBot(app, cookie, "Staying");
@@ -1468,7 +1426,7 @@ describePages("pages", () => {
   });
 
   it("shows a page a bot saved while answering another bot in that bot's history", async () => {
-    const cookie = await signup(app, `pages-peer-${stamp}@rakazo.test`, "Peer Owner");
+    const cookie = await signup(app, `pages-peer-${stamp}@autobots.test`, "Peer Owner");
     const asker = await createBot(app, cookie, "Asker");
     const builder = await createBot(app, cookie, "Builder");
     const args = { title: "Peer report", source: page("Peer report") };
@@ -1492,13 +1450,13 @@ describePages("pages", () => {
   });
 
   it("ends a member's shared pages with their account, and any link whose sealed token is gone", async () => {
-    const ownerCookie = await signup(app, `pages-host-${stamp}@rakazo.test`, "Space Host");
+    const ownerCookie = await signup(app, `pages-host-${stamp}@autobots.test`, "Space Host");
     const host = await rpc<{ userId: string; spaceId: string }>(app, ownerCookie, "me");
     const space = await db().space.findUniqueOrThrow({
       where: { id: host.spaceId },
       select: { organizationId: true },
     });
-    const leaverCookie = await signup(app, `pages-leaver-${stamp}@rakazo.test`, "Leaver");
+    const leaverCookie = await signup(app, `pages-leaver-${stamp}@autobots.test`, "Leaver");
     const leaver = await rpc<{ userId: string }>(app, leaverCookie, "me");
     // The leaver joins the host's Space and shares a page there.
     await db().member.create({
@@ -1556,7 +1514,7 @@ describePages("pages", () => {
   });
 
   it("keeps a page from a co-member of its Space and from its owner's other Space", async () => {
-    const ownerCookie = await signup(app, `pages-cospace-${stamp}@rakazo.test`, "Space Owner");
+    const ownerCookie = await signup(app, `pages-cospace-${stamp}@autobots.test`, "Space Owner");
     const owner = await rpc<{ userId: string; spaceId: string }>(app, ownerCookie, "me");
     const space = await db().space.findUniqueOrThrow({
       where: { id: owner.spaceId },
@@ -1577,7 +1535,7 @@ describePages("pages", () => {
         },
       },
     });
-    const memberCookie = await signup(app, `pages-cospace-member-${stamp}@rakazo.test`, "Member");
+    const memberCookie = await signup(app, `pages-cospace-member-${stamp}@autobots.test`, "Member");
     const member = await rpc<{ userId: string }>(app, memberCookie, "me");
     await db().member.deleteMany({ where: { userId: member.userId } });
     await db().member.create({
@@ -1621,13 +1579,13 @@ describePages("pages", () => {
   });
 
   it("forgets every member's page links when the owner deletes their shared space", async () => {
-    const ownerCookie = await signup(app, `pages-space-owner-${stamp}@rakazo.test`, "Owner");
+    const ownerCookie = await signup(app, `pages-space-owner-${stamp}@autobots.test`, "Owner");
     const shared = await rpc<{ id: string }>(app, ownerCookie, "spaces/create", { name: "Crew" });
     const { organizationId } = await db().space.findUniqueOrThrow({
       where: { id: shared.id },
       select: { organizationId: true },
     });
-    const memberCookie = await signup(app, `pages-space-member-${stamp}@rakazo.test`, "Member");
+    const memberCookie = await signup(app, `pages-space-member-${stamp}@autobots.test`, "Member");
     const member = await rpc<{ userId: string }>(app, memberCookie, "me");
     await db().member.create({
       data: {
@@ -1681,7 +1639,7 @@ describePages("pages", () => {
   });
 
   it("lets only one of two saves built on the same version through", async () => {
-    const cookie = await signup(app, `pages-save-race-${stamp}@rakazo.test`, "Save Racer");
+    const cookie = await signup(app, `pages-save-race-${stamp}@autobots.test`, "Save Racer");
     const first = await createBot(app, cookie, "First");
     const second = await createBot(app, cookie, "Second");
     await sendAndWait(app, cookie, first.id, {
@@ -1736,7 +1694,7 @@ describePages("pages", () => {
   });
 
   it("keeps a page editable after importing an export that a save raced", async () => {
-    const cookie = await signup(app, `pages-export-race-${stamp}@rakazo.test`, "Export Racer");
+    const cookie = await signup(app, `pages-export-race-${stamp}@autobots.test`, "Export Racer");
     const bot = await createBot(app, cookie, "Builder");
     await sendAndWait(app, cookie, bot.id, {
       text: `call save_page with ${JSON.stringify({ title: "Plan", source: page("One") })}`,
@@ -1782,7 +1740,7 @@ describePages("pages", () => {
   });
 
   it("keeps a rename that lands while a bot's untitled save is in flight", async () => {
-    const cookie = await signup(app, `pages-rename-race-${stamp}@rakazo.test`, "Rename Racer");
+    const cookie = await signup(app, `pages-rename-race-${stamp}@autobots.test`, "Rename Racer");
     const bot = await createBot(app, cookie, "Builder");
     await sendAndWait(app, cookie, bot.id, {
       text: `call save_page with ${JSON.stringify({ title: "Q3 plan", source: page("One") })}`,
@@ -1809,7 +1767,7 @@ describePages("pages", () => {
   });
 
   it("pages through pinned then unpinned pages one at a time with no gap or repeat, and finds titles", async () => {
-    const cookie = await signup(app, `pages-walk-${stamp}@rakazo.test`, "Walker");
+    const cookie = await signup(app, `pages-walk-${stamp}@autobots.test`, "Walker");
     const owner = await rpc<{ userId: string; spaceId: string }>(app, cookie, "me");
     const at = (minute: number) => new Date(Date.UTC(2026, 9, 1, 12, minute));
     const made = async (title: string, updatedAt: Date, pinnedAt: Date | null) =>
@@ -2133,7 +2091,7 @@ async function raw(app: App, cookie: string, proc: string, body: unknown, spaceI
       "content-type": "application/json",
       cookie,
       origin: "http://127.0.0.1:5173",
-      ...(spaceId ? { "x-rakazo-space-id": spaceId } : {}),
+      ...(spaceId ? { "x-autobots-space-id": spaceId } : {}),
     },
     body: JSON.stringify({ json: body }),
   });

@@ -1,8 +1,11 @@
 import { createHash, timingSafeEqual } from "node:crypto";
-import { hasActiveComputerControl } from "@rakazo/adapters";
-import { openScreenCapability, SCREEN_TARGET_ENDPOINT } from "@rakazo/core/node/screen-capability";
-import type { PrismaClient } from "@rakazo/db";
-import { runAsSystem } from "@rakazo/db";
+import { hasActiveComputerControl } from "@autobots/adapters";
+import {
+  openScreenCapability,
+  SCREEN_TARGET_ENDPOINT,
+} from "@autobots/core/node/screen-capability";
+import type { PrismaClient } from "@autobots/db";
+import { runAsSystem } from "@autobots/db";
 import type { Hono } from "hono";
 import { requestBodyLimit } from "../http/request-body-limit.js";
 

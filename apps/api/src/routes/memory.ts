@@ -1,5 +1,4 @@
-import { ORPCError } from "@orpc/server";
-import { MemoryRevisionConflictError } from "@rakazo/adapter-kit";
+import { MemoryRevisionConflictError } from "@autobots/adapter-kit";
 import {
   buildAgentMemoryPrompt,
   isScratchpadStatus,
@@ -8,11 +7,12 @@ import {
   mapScratchpadItem,
   memoryProviderDescriptors,
   readAgentMemory,
-} from "@rakazo/adapters";
-import type { Actor, SettingsScope } from "@rakazo/contracts";
-import { isDeletableMemoryDocument } from "@rakazo/contracts";
-import { ClientError } from "@rakazo/core";
-import { accountPreferencesChangesScope, IsolationError } from "@rakazo/db";
+} from "@autobots/adapters";
+import type { Actor, SettingsScope } from "@autobots/contracts";
+import { isDeletableMemoryDocument } from "@autobots/contracts";
+import { ClientError } from "@autobots/core";
+import { accountPreferencesChangesScope, IsolationError } from "@autobots/db";
+import { ORPCError } from "@orpc/server";
 import {
   disconnectMemoryProvider,
   persistMemoryProviderConfig,

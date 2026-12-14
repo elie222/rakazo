@@ -10,7 +10,7 @@ import {
   joinTranscript,
   normalizedTranscript,
   supportedSpeechTag,
-} from "@rakazo/core";
+} from "@autobots/core";
 import { Platform } from "react-native";
 import { reportMobileError } from "../platform/monitoring";
 

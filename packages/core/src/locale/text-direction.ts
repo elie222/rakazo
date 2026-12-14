@@ -1,4 +1,4 @@
-export type TextDirection = "ltr" | "rtl";
+type TextDirection = "ltr" | "rtl";
 
 const RTL_LANGUAGE_PREFIXES = ["ar", "fa", "he", "ur"] as const;
 

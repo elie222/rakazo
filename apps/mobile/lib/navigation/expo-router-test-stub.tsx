@@ -53,7 +53,7 @@ const allowRemoval = vi.fn();
 export const usePreventRemove = vi.fn(() => allowRemoval);
 
 /** Runs while mounted, and again when the callback changes, as on a focused screen. */
-export function useFocusEffect(effect: () => undefined | void | (() => void)) {
+export function useFocusEffect(effect: () => undefined | undefined | (() => void)) {
   useEffect(effect, [effect]);
 }
 
@@ -93,7 +93,7 @@ const fakes = [
 ];
 
 // pin-test-env.ts runs every registered reset before each test.
-const resets = Symbol.for("rakazo.test-stub-resets");
+const resets = Symbol.for("autobots.test-stub-resets");
 // A Set, so a copy loaded again after vi.resetModules() adds its reset instead of replacing one.
 const registry = globalThis as { [resets]?: Set<() => void> };
 registry[resets] ??= new Set();

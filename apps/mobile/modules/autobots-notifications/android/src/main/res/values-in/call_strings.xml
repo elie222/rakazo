@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="autobots_call_channel">Panggilan berlangsung</string>
+  <string name="autobots_call_title">Panggilan Autobots</string>
+  <string name="autobots_call_text">Mikrofon aktif</string>
+</resources>

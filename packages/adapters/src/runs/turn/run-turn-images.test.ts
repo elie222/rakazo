@@ -1,5 +1,5 @@
-import type { MessageBlock } from "@rakazo/contracts";
-import { blocksToAgentHistoryText } from "@rakazo/core";
+import type { MessageBlock } from "@autobots/contracts";
+import { blocksToAgentHistoryText } from "@autobots/core";
 import sharp from "sharp";
 import { expect, it, vi } from "vitest";
 import {

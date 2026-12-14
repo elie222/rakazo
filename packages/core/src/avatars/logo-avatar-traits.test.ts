@@ -1,4 +1,4 @@
-import { BOT_COLORS } from "@rakazo/contracts";
+import { BOT_COLORS } from "@autobots/contracts";
 import { describe, expect, it } from "vitest";
 import { seededLogoAvatarColor } from "./logo-avatar-traits.js";
 

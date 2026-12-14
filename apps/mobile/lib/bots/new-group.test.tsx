@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 
-import { GROUP_MEMBER_MAX } from "@rakazo/contracts";
-import type { Deferred } from "@rakazo/core/test-async";
-import { deferred } from "@rakazo/core/test-async";
+import { GROUP_MEMBER_MAX } from "@autobots/contracts";
+import type { Deferred } from "@autobots/core/test-async";
+import { deferred } from "@autobots/core/test-async";
 import { notifyManager } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { act } from "react";
@@ -46,7 +46,7 @@ vi.mock("../api/api", () => ({
   captureApiRequestContext: async (spaceId: string | null = session.selectedSpace) => ({
     apiBase: "http://api.test",
     sessionGeneration: 1,
-    headers: spaceId ? { "x-rakazo-space-id": spaceId } : {},
+    headers: spaceId ? { "x-autobots-space-id": spaceId } : {},
   }),
 }));
 vi.mock("../api/session", () => ({ currentSessionGeneration: () => 1 }));
@@ -233,7 +233,7 @@ const sentFor = (spaceId: string) =>
     requestContext: {
       apiBase: "http://api.test",
       sessionGeneration: 1,
-      headers: { "x-rakazo-space-id": spaceId },
+      headers: { "x-autobots-space-id": spaceId },
     },
   });
 const creations = () => rpc.mock.calls.filter(([procedure]) => procedure === "groups/create");
@@ -297,7 +297,7 @@ it("keeps each selected bot's icon set in the name-step group preview", async ()
   const looks = bots.map((bot, index) => ({
     ...bot,
     color: index === 0 ? "#10B981" : "#8B5CF6",
-    avatarSet: index === 0 ? "rakazo" : "organic",
+    avatarSet: index === 0 ? "autobots" : "organic",
   }));
   rpc.mockImplementation(async (procedure: string) =>
     procedure === "bots/list" ? looks : { id: "group-1", name: "Created" },
@@ -308,7 +308,7 @@ it("keeps each selected bot's icon set in the name-step group preview", async ()
     expect.objectContaining({
       members: [
         { botId: "bot-2", color: "#8B5CF6", avatarSet: "organic" },
-        { botId: "bot-1", color: "#10B981", avatarSet: "rakazo" },
+        { botId: "bot-1", color: "#10B981", avatarSet: "autobots" },
       ],
     }),
   );

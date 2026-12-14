@@ -7,12 +7,7 @@ export const include = [
   "{apps,packages,infra,scripts}/**/Dockerfile*",
 ];
 
-export const exclude = [
-  "**/*.{test,spec}.*",
-  "**/e2e/**",
-  "apps/www/src/i18n/**",
-  "scripts/checks/ratchets/**",
-];
+export const exclude = ["**/*.{test,spec}.*", "**/e2e/**", "scripts/checks/ratchets/**"];
 
 // The tags are upper case only: lower-case "todo" is a ticket status and a Spanish word.
 const HEDGE = String.raw`(?:\b(?:workarounds?|hacks?|hacky)\b|(?-i:\b(?:TODO|FIXME|XXX)\b))`;

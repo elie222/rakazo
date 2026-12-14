@@ -1,6 +1,6 @@
+import type { Ticket, TicketStatus } from "@autobots/contracts";
+import { TICKET_STATUSES } from "@autobots/contracts";
 import { t } from "@lingui/core/macro";
-import type { Ticket, TicketStatus } from "@rakazo/contracts";
-import { TICKET_STATUSES } from "@rakazo/contracts";
 
 /** The board's columns, in the order the web board shows them. */
 export const BOARD_COLUMN_STATUSES = TICKET_STATUSES;

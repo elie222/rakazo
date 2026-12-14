@@ -4,8 +4,8 @@ import { chmod, mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { promisify } from "node:util";
-import { deadlineSignal } from "@rakazo/core";
-import { bestEffort, getLogger } from "@rakazo/logging";
+import { deadlineSignal } from "@autobots/core";
+import { bestEffort, getLogger } from "@autobots/logging";
 import type {
   ProtectedBrowserLauncher,
   ProtectedBrowserRequest,
@@ -16,8 +16,8 @@ import { createProtectedBrowserProxy } from "./protected-browser-proxy.js";
 
 const docker = promisify(execFile);
 // The daemon reserves these names atomically across all API replicas using its socket.
-const CONTAINER_NAMES = ["rakazo-protected-browser-1", "rakazo-protected-browser-2"];
-const SLOT_LABEL = "com.rakazo.protected-browser";
+const CONTAINER_NAMES = ["autobots-protected-browser-1", "autobots-protected-browser-2"];
+const SLOT_LABEL = "com.autobots.protected-browser";
 const BROWSER_TIMEOUT_MS = 60_000;
 const ABANDONED_AFTER_MS = 2 * BROWSER_TIMEOUT_MS;
 const MAX_BYTES = 2_000_000;
@@ -121,7 +121,7 @@ export function createProtectedBrowserLauncher({
     let phase: "proxy-setup" | "container-create" | "container-run" = "proxy-setup";
     const proxy = createProtectedBrowserProxy();
     try {
-      directory = await mkdtemp(join(tmpdir(), "rakazo-browser-"));
+      directory = await mkdtemp(join(tmpdir(), "autobots-browser-"));
       const engine = ["--host=unix:///var/run/docker.sock", "--config", directory];
       const mount = join(directory, "proxy");
       await mkdir(mount, { mode: 0o755 });

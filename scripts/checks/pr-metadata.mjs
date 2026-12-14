@@ -10,7 +10,7 @@ const TYPE_PREFIX =
 const LOCAL_PATH = /(?:^|[\s`'"(=:])(?:\/Users\/|[A-Z]:\\Users\\)(?!<|\{|\$|\.\.\.)[\w.-]+/;
 const EMAIL = /\b[\w.+-]+@[\w-]+(?:\.[\w-]+)*\.[a-z]{2,}\b/gi;
 const ALLOWED_EMAIL =
-  /(?:@users\.noreply\.github\.com|^noreply@anthropic\.com|@example\.(?:com|org|net)|@rakazo\.example)$/i;
+  /(?:@users\.noreply\.github\.com|^noreply@anthropic\.com|@example\.(?:com|org|net)|@autobots\.example)$/i;
 const RELEASE_TITLE = /^Release v\d+\.\d+\.\d+$/;
 const CATALOG = /(?:^|\/)locales\/[^/]+\/messages\.po$/;
 

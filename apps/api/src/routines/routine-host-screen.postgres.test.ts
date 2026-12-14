@@ -1,8 +1,8 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { FakeSandboxProvider } from "@rakazo/adapters";
-import { runAsSystem } from "@rakazo/db";
+import { FakeSandboxProvider } from "@autobots/adapters";
+import { runAsSystem } from "@autobots/db";
 import { expect, it } from "vitest";
 import { createApp } from "../app.js";
 
@@ -12,7 +12,7 @@ const origin = "http://127.0.0.1:5173";
 // Nothing clears an approval when the server's own screen is turned off and on again, so only a
 // computer the owner paired counts for "Use my computer".
 it.skipIf(!databaseUrl)("never offers Use my computer for the server's own screen", async () => {
-  const dataDir = await mkdtemp(join(tmpdir(), "rakazo-routine-host-screen-"));
+  const dataDir = await mkdtemp(join(tmpdir(), "autobots-routine-host-screen-"));
   const email = `routine-host-screen-${Date.now()}@example.test`;
   const handles = await createApp({
     databaseUrl: databaseUrl!,

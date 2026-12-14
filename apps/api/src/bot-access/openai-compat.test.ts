@@ -1,4 +1,4 @@
-import type { PublicTask } from "@rakazo/contracts";
+import type { PublicTask } from "@autobots/contracts";
 import { describe, expect, it } from "vitest";
 import {
   ChatCompletionRequestSchema,

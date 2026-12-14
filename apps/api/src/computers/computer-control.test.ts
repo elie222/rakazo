@@ -1,12 +1,12 @@
-import { clearInactiveUserComputerControl, expireComputerControl } from "@rakazo/adapters";
-import type { TestSink } from "@rakazo/logging";
-import { createLogger, createTestSink, installLogger } from "@rakazo/logging";
+import { clearInactiveUserComputerControl, expireComputerControl } from "@autobots/adapters";
+import type { TestSink } from "@autobots/logging";
+import { createLogger, createTestSink, installLogger } from "@autobots/logging";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { RouterDeps } from "../router.js";
 import { expireStaleComputerControl } from "./computer-control.js";
 
-vi.mock("@rakazo/adapters", async (original) => ({
-  ...(await original<typeof import("@rakazo/adapters")>()),
+vi.mock("@autobots/adapters", async (original) => ({
+  ...(await original<typeof import("@autobots/adapters")>()),
   expireComputerControl: vi.fn(),
   clearInactiveUserComputerControl: vi.fn(),
 }));
@@ -33,10 +33,10 @@ describe("expireStaleComputerControl", () => {
     vi.mocked(expireComputerControl).mockReset();
     vi.mocked(clearInactiveUserComputerControl).mockReset();
     sink = createTestSink();
-    installLogger(createLogger({ service: "rakazo-api", sinks: [sink] }));
+    installLogger(createLogger({ service: "autobots-api", sinks: [sink] }));
   });
   afterEach(() => {
-    installLogger(createLogger({ service: "rakazo-api", level: "off", sinks: [] }));
+    installLogger(createLogger({ service: "autobots-api", level: "off", sinks: [] }));
   });
 
   it("ends a lapsed lease and asks the caller to read the computer again", async () => {

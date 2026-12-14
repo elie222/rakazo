@@ -1,5 +1,5 @@
-import { UserDevices, userDeviceForwardSecret } from "@rakazo/adapters";
-import { createDb } from "@rakazo/db";
+import { UserDevices, userDeviceForwardSecret } from "@autobots/adapters";
+import { createDb } from "@autobots/db";
 
 // Standalone caller in the PostgreSQL transport test; this process has no hub or shared JS state.
 const [userId, deviceId] = process.argv.slice(2);

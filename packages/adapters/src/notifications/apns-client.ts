@@ -1,6 +1,6 @@
 import { createPrivateKey, sign } from "node:crypto";
 import { connect } from "node:http2";
-import { getLogger } from "@rakazo/logging";
+import { getLogger } from "@autobots/logging";
 
 export type ApnsConfig = {
   keyId: string;

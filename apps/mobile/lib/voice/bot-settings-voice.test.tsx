@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
-import { BOT_COLORS, BOT_SETTINGS_SECTIONS } from "@rakazo/contracts";
-import { deferred } from "@rakazo/core/test-async";
+import { BOT_COLORS } from "@autobots/contracts";
+import { deferred } from "@autobots/core/test-async";
 import { notifyManager } from "@tanstack/react-query";
 import * as Notifications from "expo-notifications";
 import type { ComponentProps, ReactNode } from "react";
@@ -21,7 +21,7 @@ const mocks = vi.hoisted(() => ({
   autoSpeak: false,
   dailyCheckIns: undefined as boolean | undefined,
   fleetManagement: false,
-  avatarSet: undefined as "organic" | "rakazo" | undefined,
+  avatarSet: undefined as "organic" | "autobots" | undefined,
   focus: undefined as string | undefined,
   os: "ios",
   work: [] as unknown[],
@@ -68,7 +68,7 @@ vi.mock("../api/api", () => ({
   captureApiRequestContext: async () => ({
     apiBase: "https://api.example.test",
     sessionGeneration: 1,
-    headers: { "x-rakazo-space-id": "space-a" },
+    headers: { "x-autobots-space-id": "space-a" },
   }),
   rpc: async (procedure: string, input?: unknown) => {
     if (procedure === "bots/update") {
@@ -654,8 +654,8 @@ describe("bot settings device voice menu", () => {
       )!;
     expect(option("Original").dataset.state).toBe("on");
     expect(mocks.rpc).not.toHaveBeenCalled();
-    await act(async () => option("Rakazo").click());
-    mocks.rpc.mockResolvedValueOnce({ avatarSet: "rakazo" });
+    await act(async () => option("Autobots").click());
+    mocks.rpc.mockResolvedValueOnce({ avatarSet: "autobots" });
     await act(async () =>
       [...container.querySelectorAll<HTMLButtonElement>("button")]
         .find((button) => button.textContent === "Save")!
@@ -663,16 +663,16 @@ describe("bot settings device voice menu", () => {
     );
     expect(mocks.rpc).toHaveBeenCalledWith("bots/update", {
       botId: "bot-fixture",
-      avatarSet: "rakazo",
+      avatarSet: "autobots",
     });
     act(() => root.unmount());
     root = createRoot(container);
-    mocks.avatarSet = "rakazo";
+    mocks.avatarSet = "autobots";
     await render();
     await act(async () =>
       container.querySelector<HTMLButtonElement>('[aria-label="Edit avatar"]')!.click(),
     );
-    expect(option("Rakazo").dataset.state).toBe("on");
+    expect(option("Autobots").dataset.state).toBe("on");
     await act(async () => option("Original").click());
     mocks.rpc.mockResolvedValueOnce({ avatarSet: "organic" });
     await act(async () =>
@@ -808,75 +808,6 @@ describe("bot settings device voice menu", () => {
     }
   });
 
-  it("hides advanced controls until expanded and follows the shared order", async () => {
-    mocks.autoSpeak = true;
-    mocks.dailyCheckIns = false;
-    await act(async () => root.render(<BotSettingsScreen />));
-    for (const label of [
-      "Model",
-      "Thinking",
-      "Own computer",
-      "Read replies aloud",
-      "Device voice",
-      "Manage other bots",
-      "Instructions",
-    ]) {
-      expect(container.textContent).not.toContain(label);
-    }
-    const trigger = container.querySelector<HTMLButtonElement>('[aria-label="Advanced"]')!;
-    expect(trigger.getAttribute("aria-expanded")).toBe("false");
-    expect(trigger.getAttribute("role")).toBe("button");
-    expect(JSON.parse(trigger.dataset.style!)).toMatchObject({ marginTop: 24, minHeight: 44 });
-    const headings = [...container.querySelectorAll<HTMLElement>('[role="header"]')];
-    expect(headings.map((heading) => heading.textContent)).toEqual(["Notifications"]);
-    expect(trigger.querySelector('[data-ios="chevron.right"]')).not.toBeNull();
-    expect(container.querySelector('[aria-label="Instructions"]')).toBeNull();
-    await expand();
-    expect(container.querySelector('[aria-label="Instructions"]')).not.toBeNull();
-    expect(trigger.getAttribute("aria-expanded")).toBe("true");
-    expect(trigger.querySelector('[data-ios="chevron.down"]')).not.toBeNull();
-    expect(JSON.parse((trigger.nextElementSibling as HTMLElement).dataset.style!)).toMatchObject({
-      gap: 24,
-      marginTop: 24,
-    });
-    const labels = {
-      instructions: "Instructions",
-      computer: "Own computer",
-      model: "Model",
-      readAloud: "Read replies aloud",
-      voice: "Device voice",
-      dailyCheckIns: "Daily check-ins on unfinished work",
-      crossSpaceCommunication: "Allow cross-space bot communication",
-      fleetManagement: "Manage other bots",
-    };
-    const actual = [...container.querySelectorAll("span")].flatMap((span) =>
-      Object.entries(labels)
-        .filter(
-          ([key, label]) =>
-            label === span.textContent &&
-            (span.getAttribute("role") !== "header" || key === "model"),
-        )
-        .map(([key]) => key),
-    );
-    expect(actual).toEqual(
-      Object.values(BOT_SETTINGS_SECTIONS)
-        .flat()
-        .filter((key) => key in labels && key !== "instructions"),
-    );
-    expect(actual).toEqual([
-      "model",
-      "computer",
-      "readAloud",
-      "voice",
-      "dailyCheckIns",
-      "crossSpaceCommunication",
-      "fleetManagement",
-    ]);
-
-    await expand();
-    expect(container.textContent).not.toContain("Read replies aloud");
-  });
-
   it("propagates each saved notification choice from chat settings only after the save succeeds", async () => {
     vi.mocked(Notifications.getPresentedNotificationsAsync).mockResolvedValue([
       {
@@ -941,13 +872,17 @@ describe("bot settings device voice menu", () => {
       {
         request: {
           identifier: "direct-chat",
-          content: { data: { "rakazo.botId": "bot-fixture", "rakazo.threadId": "thread-fixture" } },
+          content: {
+            data: { "autobots.botId": "bot-fixture", "autobots.threadId": "thread-fixture" },
+          },
         },
       },
       {
         request: {
           identifier: "group-chat",
-          content: { data: { "rakazo.botId": "bot-fixture", "rakazo.threadId": "group-thread" } },
+          content: {
+            data: { "autobots.botId": "bot-fixture", "autobots.threadId": "group-thread" },
+          },
         },
       },
     ] as never);

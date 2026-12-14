@@ -1,7 +1,6 @@
-import { Trans, useLingui } from "@lingui/react/macro";
-import type { ScratchpadItem } from "@rakazo/contracts";
-import { shownOpenWork } from "@rakazo/core";
-import { writeSaved } from "@rakazo/core/query";
+import type { ScratchpadItem } from "@autobots/contracts";
+import { shownOpenWork } from "@autobots/core";
+import { writeSaved } from "@autobots/core/query";
 import {
   Button,
   Checkbox,
@@ -10,7 +9,8 @@ import {
   CollapsibleTrigger,
   Input,
   SectionHeading,
-} from "@rakazo/ui-web";
+} from "@autobots/ui-web";
+import { Trans, useLingui } from "@lingui/react/macro";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronDown, Plus, Undo2, X } from "lucide-react";
 import { useState } from "react";

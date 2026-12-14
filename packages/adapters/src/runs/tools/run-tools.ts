@@ -1,5 +1,5 @@
-import type { AgentToolExecutionObserver } from "@rakazo/adapter-kit";
-import { BACKGROUND_HELPER_TRIGGER, toolResultTaintsRun } from "@rakazo/core";
+import type { AgentToolExecutionObserver } from "@autobots/adapter-kit";
+import { BACKGROUND_HELPER_TRIGGER, toolResultTaintsRun } from "@autobots/core";
 import {
   isInternalTermination,
   isTerminatingReplyResult,
@@ -7,11 +7,6 @@ import {
 import { argumentGiven } from "../../bots/update-bot-patch.js";
 import { phoneAppUsage } from "../../devices/tools/phone-app-usage.js";
 import { PHONE_APP_USAGE_TOOL } from "../../devices/tools/phone-app-usage.tool-definition.js";
-import { listChatTranscripts, readChatMeeting } from "../../meetings/meeting-chat.js";
-import {
-  meetingTranscriptArgs,
-  READ_MEETING_TRANSCRIPT,
-} from "../../meetings/meeting-chat.tool-definition.js";
 import { IMAGE_RETURNING_COMPUTER_TOOLS } from "../../models/model-vision.js";
 import { MODEL_CANNOT_SEE_MESSAGE } from "../../models/model-vision.prompt.js";
 import { personalCalendarTools } from "../../personal-calendar/personal-calendar.tool-definition.js";
@@ -72,20 +67,6 @@ const TOOL_HANDLERS = new Map<string, ToolHandler>([
   ...Object.entries(pageTools),
   ...Object.entries(memoryTools),
   [ROUTINE_ITEMS_TOOL, runRoutineItemsTool],
-  [
-    READ_MEETING_TRANSCRIPT,
-    async (ctx, call) => {
-      const input = meetingTranscriptArgs.safeParse(call.args);
-      if (!input.success || !ctx.source.meetingChat || (await ctx.trust.receivedOutsideMessage())) {
-        return call.finish({ error: "A meeting in this bot’s chat is required." });
-      }
-      const { meeting_id, offset, before } = input.data;
-      if (!meeting_id)
-        return call.finish(await listChatTranscripts(ctx.deps.prisma, ctx.run, before));
-      const transcript = await readChatMeeting(ctx.deps.prisma, ctx.run, meeting_id, offset);
-      return call.finish(transcript ?? { error: "The meeting transcript is unavailable." });
-    },
-  ],
   ...Object.entries(integrationTools),
   ...Object.entries(taskTools),
   ...Object.entries(messagingTools),

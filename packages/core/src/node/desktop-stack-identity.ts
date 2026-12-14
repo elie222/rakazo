@@ -1,5 +1,5 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
-import { isLoopbackAddress } from "@rakazo/contracts/network-host";
+import { isLoopbackAddress } from "@autobots/contracts/network-host";
 
 /**
  * The desktop app asks a loopback address whether the stack it manages answers there. Another
@@ -8,8 +8,8 @@ import { isLoopbackAddress } from "@rakazo/contracts/network-host";
  * The proof binds the challenge to the requested host and the running image. Desktop
  * verifies the listener at the managed address before it trusts an alias.
  */
-export const DESKTOP_STACK_CHALLENGE_HEADER = "x-rakazo-desktop-stack-challenge";
-export const DESKTOP_STACK_PROOF_HEADER = "x-rakazo-desktop-stack-proof";
+export const DESKTOP_STACK_CHALLENGE_HEADER = "x-autobots-desktop-stack-challenge";
+export const DESKTOP_STACK_PROOF_HEADER = "x-autobots-desktop-stack-proof";
 
 const CHALLENGE = /^[0-9a-f]{32,128}$/;
 const PROOF = /^[0-9a-f]{64}$/;
@@ -95,7 +95,7 @@ export function stackIdentityProof(stackToken: string, subject: StackProofSubjec
   return createHmac("sha256", stackToken)
     .update(
       JSON.stringify([
-        "rakazo-desktop-stack-identity-v2",
+        "autobots-desktop-stack-identity-v2",
         subject.challenge,
         subject.imageTag,
         host,

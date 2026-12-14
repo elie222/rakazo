@@ -29,8 +29,8 @@ describe("the standalone compose file", () => {
     for (const name of services) {
       const service = standalone.services[name];
       expect(standalone.services.secrets?.volumes).toContain(`secrets-${name}:/services/${name}`);
-      expect(service?.volumes).toContain(`secrets-${name}:/run/rakazo-secrets:ro`);
-      expect(service?.entrypoint?.slice(0, 2)).toEqual(["sh", "/run/rakazo-secrets/start"]);
+      expect(service?.volumes).toContain(`secrets-${name}:/run/autobots-secrets:ro`);
+      expect(service?.entrypoint?.slice(0, 2)).toEqual(["sh", "/run/autobots-secrets/start"]);
     }
     for (const [name, service] of Object.entries(standalone.services)) {
       if (name === "secrets") continue;

@@ -1,14 +1,14 @@
-import { deferred } from "@rakazo/core/test-async";
+import { deferred } from "@autobots/core/test-async";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { AuthCapabilities } from "./auth-capabilities";
 
 // Load the dependencies once; resetModules below only needs a fresh request cache.
 const loaded = await vi.hoisted(async () => ({
-  contracts: await import("@rakazo/contracts"),
-  core: await import("@rakazo/core"),
+  contracts: await import("@autobots/contracts"),
+  core: await import("@autobots/core"),
 }));
-vi.mock("@rakazo/contracts", () => loaded.contracts);
-vi.mock("@rakazo/core", () => loaded.core);
+vi.mock("@autobots/contracts", () => loaded.contracts);
+vi.mock("@autobots/core", () => loaded.core);
 
 let fetchAuthCapabilities: () => Promise<AuthCapabilities>;
 beforeEach(async () => {
@@ -54,14 +54,13 @@ it("rejects HTTP errors", async () => {
 it("accepts old capabilities for the bundled desktop client", async () => {
   vi.stubGlobal(
     "fetch",
-    vi.fn(async () => Response.json({ passwordReset: false, resetUrl: null, billing: false })),
+    vi.fn(async () => Response.json({ passwordReset: false, resetUrl: null })),
   );
   await expect(fetchAuthCapabilities()).resolves.toEqual({
     passwordAuth: true,
     sso: null,
     passwordReset: false,
     resetUrl: null,
-    billing: false,
   });
 });
 

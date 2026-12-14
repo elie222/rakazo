@@ -1,12 +1,10 @@
 import { randomUUID } from "node:crypto";
-import { onError } from "@orpc/server";
-import { RPCHandler } from "@orpc/server/fetch";
-import type { TransactionalEmail } from "@rakazo/adapter-kit";
-import type { ProtectedBrowserLauncher } from "@rakazo/adapters";
-import { EncryptedSecretStore, ProtectedBrowserError } from "@rakazo/adapters";
-import type { Actor } from "@rakazo/contracts";
-import { deferred } from "@rakazo/core/test-async";
-import type { PrismaClient } from "@rakazo/db";
+import type { TransactionalEmail } from "@autobots/adapter-kit";
+import type { ProtectedBrowserLauncher } from "@autobots/adapters";
+import { EncryptedSecretStore, ProtectedBrowserError } from "@autobots/adapters";
+import type { Actor } from "@autobots/contracts";
+import { deferred } from "@autobots/core/test-async";
+import type { PrismaClient } from "@autobots/db";
 import {
   acceptOrganizationInvitation,
   asSystem,
@@ -20,7 +18,9 @@ import {
   OwnedOrganizationHasMembersError,
   publishOrganizationChange,
   revokeOrganizationMember,
-} from "@rakazo/db";
+} from "@autobots/db";
+import { onError } from "@orpc/server";
+import { RPCHandler } from "@orpc/server/fetch";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { RouterDeps } from "../router.js";
 import { createRouter } from "../router.js";
@@ -61,7 +61,6 @@ describePostgres("organization members and invitations (PostgreSQL)", () => {
     successHeading: "Account",
   };
 
-  const syncSeats = vi.fn(async (_organizationId: string) => undefined);
   const publishRosterChange = vi.fn(async (_change: unknown) => undefined);
   /** The topics organization signals went to, as the fanout received them. */
   const organizationSignals: string[] = [];
@@ -180,7 +179,6 @@ describePostgres("organization members and invitations (PostgreSQL)", () => {
     const deps = {
       prisma,
       organizationLoginBrowser: { launch, encryption },
-      billing: { syncSeats },
       email,
       jobs: { cancel: vi.fn(async () => undefined), enqueue: vi.fn(async () => undefined) },
       events: {
@@ -199,7 +197,7 @@ describePostgres("organization members and invitations (PostgreSQL)", () => {
         invitationRecipientKey: "fake-recipient-key",
         sandboxProvider: "fake",
       },
-      dataDir: "/tmp/rakazo-organization-members-test",
+      dataDir: "/tmp/autobots-organization-members-test",
     } as unknown as RouterDeps;
     handler = new RPCHandler(createRouter(deps), {
       clientInterceptors: [
@@ -739,7 +737,6 @@ describePostgres("organization members and invitations (PostgreSQL)", () => {
     });
     expect(accepted.status).toBe(200);
     const ownSpaceId = accepted.json.spaceId as string;
-    expect(syncSeats).toHaveBeenCalledWith(organizationId);
     await expect(role(organizationId, invitee.id)).resolves.toEqual({ role: "member" });
     // They see none of the owner's Spaces, only one of their own.
     const memberships = await system.spaceMember.findMany({
@@ -1038,7 +1035,6 @@ describePostgres("organization members and invitations (PostgreSQL)", () => {
     await expect(
       system.bot.findUniqueOrThrow({ where: { id: bot.id }, select: { userId: true } }),
     ).resolves.toEqual({ userId: owner.id });
-    expect(syncSeats).toHaveBeenCalledWith(organizationId);
     // Whoever took over one of their Spaces is told, like everyone left in each.
     for (const spaceId of [ownSpaceId, team])
       expect(publishRosterChange).toHaveBeenCalledWith({ spaceIds: [spaceId] });
@@ -1089,7 +1085,7 @@ describePostgres("organization members and invitations (PostgreSQL)", () => {
     expect(sent.slice(before)).toHaveLength(1);
     const message = sent.at(-1)!;
     expect(message.to).toBe(outsider.email);
-    expect(message.subject).toBe("owner invited you to Clients on Rakazo");
+    expect(message.subject).toBe("owner invited you to Clients on Autobots");
     expect(message.text).toContain(url);
     // Anyone holding the link may join, so the email asks for no particular address.
     expect(message.text).not.toContain("Sign in with this email address");

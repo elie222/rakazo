@@ -33,7 +33,6 @@ function deps(
               position: 0,
               provider: list.find((item) => item.id === row.credentialId)?.provider ?? "openai",
               thinkingLevel: null,
-              creditOfferingId: null,
             })),
         ),
       },

@@ -9,19 +9,18 @@ import type {
   JobPublisher,
   JobTransaction,
   SandboxProvider,
-} from "@rakazo/adapter-kit";
+} from "@autobots/adapter-kit";
 import {
   machineCleanupJobKey,
-  SandboxAllowanceUsedError,
   SandboxDamagedError,
   SandboxSizeUnavailableError,
   SandboxUnresponsiveError,
-} from "@rakazo/adapter-kit";
-import { deferred } from "@rakazo/core/test-async";
-import type * as Db from "@rakazo/db";
-import type { PrismaClient, ThreadEvents } from "@rakazo/db";
-import { clearThread, computerLeaseTopic, planComputerSize } from "@rakazo/db";
-import { createLogger, createTestSink, installLogger } from "@rakazo/logging";
+} from "@autobots/adapter-kit";
+import { deferred } from "@autobots/core/test-async";
+import type * as Db from "@autobots/db";
+import type { PrismaClient, ThreadEvents } from "@autobots/db";
+import { clearThread, computerLeaseTopic, startComputerSize } from "@autobots/db";
+import { createLogger, createTestSink, installLogger } from "@autobots/logging";
 import { describe, expect, it, vi } from "vitest";
 import { InMemoryRealtimeFanout } from "../notifications/realtime.js";
 import { FakeSandboxProvider } from "../providers/computer/fake/fake-sandbox.js";
@@ -42,9 +41,9 @@ import { checkpointComputerWorkspace } from "./computer-workspace.js";
 import { SandboxUnsafeStopError, sandboxNotFoundError } from "./sandbox/sandbox-errors.js";
 
 // The plan's size is read from billing, which these Prisma doubles do not model.
-vi.mock("@rakazo/db", async (importOriginal) => ({
+vi.mock("@autobots/db", async (importOriginal) => ({
   ...(await importOriginal<typeof Db>()),
-  planComputerSize: vi.fn(async () => "standard"),
+  startComputerSize: vi.fn(async () => "standard"),
 }));
 
 /**
@@ -78,7 +77,7 @@ const context = {
 
 describe("computer provisioning", () => {
   it("provisions a Private Computer with Wuying selected", async () => {
-    const dataDir = await mkdtemp(path.join(tmpdir(), "rakazo-private-provision-"));
+    const dataDir = await mkdtemp(path.join(tmpdir(), "autobots-private-provision-"));
     const ref: ComputerRef = {
       id: "computer-1",
       botId: "bot-1",
@@ -133,7 +132,7 @@ describe("computer provisioning", () => {
   });
 
   it("starts a computer in its owner's time zone and language, or the provider's defaults", async () => {
-    const dataDir = await mkdtemp(path.join(tmpdir(), "rakazo-owner-locale-"));
+    const dataDir = await mkdtemp(path.join(tmpdir(), "autobots-owner-locale-"));
     const ref: ComputerRef = {
       id: "computer-1",
       botId: "bot-1",
@@ -205,7 +204,7 @@ describe("computer provisioning", () => {
   });
 
   it("stops a provider when archive invalidates its boot claim", async () => {
-    const dataDir = await mkdtemp(path.join(tmpdir(), "rakazo-provision-race-"));
+    const dataDir = await mkdtemp(path.join(tmpdir(), "autobots-provision-race-"));
     const stop = vi.fn().mockResolvedValue(undefined);
     const releaseScreen = vi.fn().mockResolvedValue(undefined);
     const updateMany = vi
@@ -411,7 +410,7 @@ describe("computer provisioning", () => {
   });
 
   it("reclaims a stale suspending computer after the wait times out", async () => {
-    const dataDir = await mkdtemp(path.join(tmpdir(), "rakazo-stale-suspend-reclaim-"));
+    const dataDir = await mkdtemp(path.join(tmpdir(), "autobots-stale-suspend-reclaim-"));
     const observed = new Date("2024-01-01T00:00:00.000Z");
     const row = {
       id: "computer-1",
@@ -532,7 +531,7 @@ describe("computer provisioning", () => {
   });
 
   it("waits for a sleep a run turned back and reuses the computer without a restart", async () => {
-    const dataDir = await mkdtemp(path.join(tmpdir(), "rakazo-suspend-turned-back-"));
+    const dataDir = await mkdtemp(path.join(tmpdir(), "autobots-suspend-turned-back-"));
     const sandbox = new FakeSandboxProvider();
     const ref = await sandbox.provision({ botId: "bot-1", homePath: dataDir }, context);
     const row = {
@@ -598,7 +597,7 @@ describe("computer provisioning", () => {
   });
 
   it("waits out a teammate's save that writes to the computer while it holds it", async () => {
-    const dataDir = await mkdtemp(path.join(tmpdir(), "rakazo-suspend-save-writes-"));
+    const dataDir = await mkdtemp(path.join(tmpdir(), "autobots-suspend-save-writes-"));
     const sandbox = new FakeSandboxProvider();
     const ref = await sandbox.provision({ botId: "bot-1", homePath: dataDir }, context);
     const claimedAt = new Date();
@@ -713,7 +712,7 @@ describe("computer provisioning", () => {
   });
 
   it("does not adopt a concurrent reclaim stamp after claiming", async () => {
-    const dataDir = await mkdtemp(path.join(tmpdir(), "rakazo-claim-stamp-race-"));
+    const dataDir = await mkdtemp(path.join(tmpdir(), "autobots-claim-stamp-race-"));
     const row = {
       id: "computer-1",
       homeKey: "bot-1",
@@ -771,7 +770,7 @@ describe("computer provisioning", () => {
   });
 
   it("advances the claim stamp past the observed updatedAt when the clock does not move", async () => {
-    const dataDir = await mkdtemp(path.join(tmpdir(), "rakazo-claim-stamp-skew-"));
+    const dataDir = await mkdtemp(path.join(tmpdir(), "autobots-claim-stamp-skew-"));
     const observed = new Date("2024-01-01T00:00:00.000Z");
     const row = {
       id: "computer-1",
@@ -853,7 +852,7 @@ describe("computer provisioning", () => {
   });
 
   it("does not reclaim a fresh booting claim without waiting", async () => {
-    const dataDir = await mkdtemp(path.join(tmpdir(), "rakazo-fresh-boot-claim-"));
+    const dataDir = await mkdtemp(path.join(tmpdir(), "autobots-fresh-boot-claim-"));
     const nowMs = Date.parse("2024-06-01T12:00:00.000Z");
     const row = {
       id: "computer-1",
@@ -909,7 +908,7 @@ describe("computer provisioning", () => {
   });
 
   it("does not reclaim a stale booting claim while another run still holds a live worker lease", async () => {
-    const dataDir = await mkdtemp(path.join(tmpdir(), "rakazo-stale-boot-live-run-"));
+    const dataDir = await mkdtemp(path.join(tmpdir(), "autobots-stale-boot-live-run-"));
     const row = {
       id: "computer-1",
       homeKey: "bot-1",
@@ -971,7 +970,7 @@ describe("computer provisioning", () => {
   });
 
   it("activates a boot even if another Team bot takes a lease mid-provision", async () => {
-    const dataDir = await mkdtemp(path.join(tmpdir(), "rakazo-team-lease-mid-boot-"));
+    const dataDir = await mkdtemp(path.join(tmpdir(), "autobots-team-lease-mid-boot-"));
     const row = {
       id: "computer-1",
       homeKey: "bot-1",
@@ -1049,7 +1048,7 @@ describe("computer provisioning", () => {
   ] as const)(
     "reuses a running Team Computer only when the provider confirms it runs: %s",
     async (status) => {
-      const dataDir = await mkdtemp(path.join(tmpdir(), "rakazo-team-reuse-"));
+      const dataDir = await mkdtemp(path.join(tmpdir(), "autobots-team-reuse-"));
       const sandbox = new FakeSandboxProvider();
       const ref = await sandbox.provision({ botId: "team-1", homePath: dataDir }, context);
       const row = {
@@ -1193,7 +1192,7 @@ describe("computer provisioning", () => {
     "handles a failed reconnect $stage (rollbackFails=$rollbackFails, replacement $kind/$providerRef)",
     async ({ stage, rollbackFails, providerRef, kind }) => {
       const sameName = providerRef === "provider-1" && kind === "boat";
-      const dataDir = await mkdtemp(path.join(tmpdir(), "rakazo-reconnect-rollback-"));
+      const dataDir = await mkdtemp(path.join(tmpdir(), "autobots-reconnect-rollback-"));
       const failure = new Error(`${stage} failed`);
       const rollbackError = new Error("replacement deletion failed");
       const original = {
@@ -1291,7 +1290,7 @@ describe("computer provisioning", () => {
   );
 
   it("does not stop a pre-existing computer when reconnect setup fails", async () => {
-    const dataDir = await mkdtemp(path.join(tmpdir(), "rakazo-reconnect-unowned-"));
+    const dataDir = await mkdtemp(path.join(tmpdir(), "autobots-reconnect-unowned-"));
     const failure = new Error("prepare failed");
     const original = {
       id: "computer-1",
@@ -1351,7 +1350,7 @@ describe("computer provisioning", () => {
   });
 
   it("marks a new machine under the stored name that automatic recovery creates", async () => {
-    const dataDir = await mkdtemp(path.join(tmpdir(), "rakazo-auto-recover-mark-"));
+    const dataDir = await mkdtemp(path.join(tmpdir(), "autobots-auto-recover-mark-"));
     const resumed = {
       id: "provider-1",
       botId: "bot-1",
@@ -1419,7 +1418,7 @@ describe("computer provisioning", () => {
   });
 
   it("does not restore a new machine under the stored name once the boot claim is lost", async () => {
-    const dataDir = await mkdtemp(path.join(tmpdir(), "rakazo-provision-mark-lost-"));
+    const dataDir = await mkdtemp(path.join(tmpdir(), "autobots-provision-mark-lost-"));
     const sandbox = new FakeSandboxProvider();
     const ref = {
       ...(await sandbox.provision({ botId: "bot-1", homePath: dataDir }, context)),
@@ -1486,7 +1485,7 @@ describe("computer provisioning", () => {
   ])(
     "restores saved files before starting $kind/$providerRef (fresh=$fresh) from $state (team=$team)",
     async ({ state, team, ...next }) => {
-      const dataDir = await mkdtemp(path.join(tmpdir(), "rakazo-provision-reconnect-update-"));
+      const dataDir = await mkdtemp(path.join(tmpdir(), "autobots-provision-reconnect-update-"));
       const home = new LocalAgentHomeStore(dataDir);
       const sandbox = new FakeSandboxProvider();
       const ref = {
@@ -1658,7 +1657,7 @@ describe("computer provisioning", () => {
     },
     { saved: "no save", homeRevision: "empty", homeRevisionAt: savedAt, expected: undefined },
   ])("tells the provider when the workspace was saved for $saved", async (row) => {
-    const dataDir = await mkdtemp(path.join(tmpdir(), "rakazo-provision-saved-at-"));
+    const dataDir = await mkdtemp(path.join(tmpdir(), "autobots-provision-saved-at-"));
     const home = new LocalAgentHomeStore(dataDir);
     const sandbox = new FakeSandboxProvider();
     const ref = await sandbox.provision({ botId: "bot-1", homePath: dataDir }, context);
@@ -1708,7 +1707,7 @@ describe("computer provisioning", () => {
     { fresh: true, cleanup: "destroy" as const },
     { fresh: false, cleanup: "stop" as const },
   ])("rolls back $cleanup when shared preparation fails", async ({ fresh, cleanup }) => {
-    const dataDir = await mkdtemp(path.join(tmpdir(), "rakazo-prepare-rollback-"));
+    const dataDir = await mkdtemp(path.join(tmpdir(), "autobots-prepare-rollback-"));
     const ref = {
       id: "provider-1",
       botId: "bot-1",
@@ -1768,7 +1767,7 @@ describe("computer provisioning", () => {
   });
 
   it("uses a fresh non-aborted signal to destroy a freshly provisioned computer when preparation is cancelled", async () => {
-    const dataDir = await mkdtemp(path.join(tmpdir(), "rakazo-abort-rollback-"));
+    const dataDir = await mkdtemp(path.join(tmpdir(), "autobots-abort-rollback-"));
     const abort = new AbortController();
     const abortedContext = { ...context, signal: abort.signal };
     const ref = {
@@ -1830,7 +1829,7 @@ describe("computer provisioning", () => {
   });
 
   it("releases the screen when activation fails on a resumed Team computer", async () => {
-    const dataDir = await mkdtemp(path.join(tmpdir(), "rakazo-team-activation-rollback-"));
+    const dataDir = await mkdtemp(path.join(tmpdir(), "autobots-team-activation-rollback-"));
     const ref = {
       id: "provider-1",
       botId: "team-home",
@@ -1900,7 +1899,7 @@ describe("computer provisioning", () => {
   ])(
     "retains a fresh provider reference when rollback also fails (unsafe stop=$unsafeStop, reconnecting=$reconnecting)",
     async ({ unsafeStop, reconnecting }) => {
-      const dataDir = await mkdtemp(path.join(tmpdir(), "rakazo-prepare-rollback-failure-"));
+      const dataDir = await mkdtemp(path.join(tmpdir(), "autobots-prepare-rollback-failure-"));
       const prepareError = unsafeStop
         ? new SandboxUnsafeStopError("provider preparation failed", new Error("stop unconfirmed"))
         : new Error("provider preparation failed");
@@ -1983,7 +1982,7 @@ describe("computer provisioning", () => {
   );
 
   it("reports only the start failure when the provider is also down for the rollback", async () => {
-    const dataDir = await mkdtemp(path.join(tmpdir(), "rakazo-rollback-outage-"));
+    const dataDir = await mkdtemp(path.join(tmpdir(), "autobots-rollback-outage-"));
     const prepareError = new SandboxUnresponsiveError("provider unreachable");
     const updateMany = vi.fn().mockResolvedValue({ count: 1 });
     const prisma = transactional({
@@ -2045,7 +2044,7 @@ describe("computer provisioning", () => {
   it.each([false, true])(
     "preserves a running computer's files on ordinary reconnect (prepare fails=%s)",
     async (prepareFails) => {
-      const dataDir = await mkdtemp(path.join(tmpdir(), "rakazo-provision-reconnect-"));
+      const dataDir = await mkdtemp(path.join(tmpdir(), "autobots-provision-reconnect-"));
       const ref = {
         id: "provider-1",
         botId: "bot-1",
@@ -2111,7 +2110,7 @@ describe("computer provisioning", () => {
   );
 
   it("restores the workspace and records the new reference when reconnect replaces the sandbox", async () => {
-    const dataDir = await mkdtemp(path.join(tmpdir(), "rakazo-reconnect-replacement-"));
+    const dataDir = await mkdtemp(path.join(tmpdir(), "autobots-reconnect-replacement-"));
     const ref = {
       id: "provider-2",
       botId: "bot-1",
@@ -2243,7 +2242,7 @@ describe("the record of a machine a start created", () => {
       destroy: vi.fn().mockResolvedValue(undefined),
     } as unknown as SandboxProvider;
     const run = async () => {
-      const dataDir = await mkdtemp(path.join(tmpdir(), "rakazo-machine-record-"));
+      const dataDir = await mkdtemp(path.join(tmpdir(), "autobots-machine-record-"));
       try {
         return await provisionComputer(
           {
@@ -2353,7 +2352,7 @@ describe("Team Computer wake", () => {
   }
 
   async function boot(harness: ReturnType<typeof wakeHarness>, bootContext = context) {
-    const dataDir = await mkdtemp(path.join(tmpdir(), "rakazo-team-wake-"));
+    const dataDir = await mkdtemp(path.join(tmpdir(), "autobots-team-wake-"));
     try {
       return await provisionComputer(
         {
@@ -2379,69 +2378,13 @@ describe("Team Computer wake", () => {
     return calls.map(([args]) => args).find((args) => args.data.state === "running")?.data;
   }
 
-  it("does not start a billed computer once its organization spent the month's allowance", async () => {
-    const harness = wakeHarness("stopped");
-    Object.assign(harness.sandbox, { billsWhileRunning: () => true });
-    Object.assign(harness.prisma, {
-      space: { findUnique: vi.fn().mockResolvedValue({ organizationId: "organization-1" }) },
-      deploymentSettings: { findUnique: vi.fn().mockResolvedValue({ modelCreditsEnabled: true }) },
-      organization: {
-        findUnique: vi.fn().mockResolvedValue({
-          modelCredits: { mode: "credits" },
-          billing: { creditAmountCents: 5000 },
-        }),
-      },
-      computerAllowanceGrant: {
-        aggregate: vi.fn().mockResolvedValue({ _sum: { amountCents: null } }),
-      },
-      // $10 of a $50 plan, at the default $0.10 an hour.
-      $queryRaw: vi.fn().mockResolvedValue([{ kind: "e2b", hours: 100 }]),
-    });
-
-    await expect(boot(harness)).rejects.toBeInstanceOf(SandboxAllowanceUsedError);
-
-    expect(harness.prisma.computer.updateMany).not.toHaveBeenCalled();
-    expect(harness.sandbox.provision).not.toHaveBeenCalled();
-  });
-
-  it("does not start on the deployment's account past the allowance when the owner disconnects mid-start", async () => {
-    // The deployment's connection cannot reach the owner's sandbox, so it makes a new one.
-    const harness = wakeHarness("stopped", undefined, { fresh: true });
-    Object.assign(harness.sandbox, {
-      billsWhileRunning: () => true,
-      // Checked as the owner's own account, then provisioned after they disconnected.
-      ownConnection: vi.fn().mockResolvedValue(true),
-      destroy: vi.fn().mockResolvedValue(undefined),
-    });
-    Object.assign(harness.prisma, {
-      space: { findUnique: vi.fn().mockResolvedValue({ organizationId: "organization-1" }) },
-      deploymentSettings: { findUnique: vi.fn().mockResolvedValue({ modelCreditsEnabled: true }) },
-      organization: {
-        findUnique: vi.fn().mockResolvedValue({
-          modelCredits: { mode: "credits" },
-          billing: { creditAmountCents: 5000 },
-        }),
-      },
-      computerAllowanceGrant: {
-        aggregate: vi.fn().mockResolvedValue({ _sum: { amountCents: null } }),
-      },
-      $queryRaw: vi.fn().mockResolvedValue([{ kind: "e2b", hours: 100 }]),
-    });
-
-    await expect(boot(harness)).rejects.toBeInstanceOf(SandboxAllowanceUsedError);
-
-    expect(harness.sandbox.provision).toHaveBeenCalledOnce();
-    expect(harness.sandbox.destroy).toHaveBeenCalled();
-    expect(activation(harness)).toBeUndefined();
-  });
-
   it("starts the computer at the size its plan provides", async () => {
     const harness = wakeHarness("stopped");
-    vi.mocked(planComputerSize).mockResolvedValueOnce("large");
+    vi.mocked(startComputerSize).mockResolvedValueOnce("large");
 
     await boot(harness);
 
-    expect(planComputerSize).toHaveBeenLastCalledWith(harness.prisma, expect.any(String));
+    expect(startComputerSize).toHaveBeenLastCalledWith(harness.prisma, expect.any(String));
     expect(harness.sandbox.provision).toHaveBeenCalledOnce();
     expect(vi.mocked(harness.sandbox.provision).mock.calls[0]![0].size).toBe("large");
   });
@@ -2596,7 +2539,7 @@ describe("Team Computer wake", () => {
 
   it("hands back a reference that wakes the computer at its planned size", async () => {
     const harness = wakeHarness("stopped");
-    vi.mocked(planComputerSize).mockResolvedValueOnce("large");
+    vi.mocked(startComputerSize).mockResolvedValueOnce("large");
 
     await expect(boot(harness)).resolves.toMatchObject({ startSize: "large" });
   });
@@ -2604,7 +2547,7 @@ describe("Team Computer wake", () => {
   it("wakes a reused running computer at its planned size", async () => {
     const harness = wakeHarness("running", undefined, { kind: "boat" }, { kind: "boat" });
     Object.assign(harness.sandbox, { isRunning: vi.fn().mockResolvedValue(true) });
-    vi.mocked(planComputerSize).mockResolvedValueOnce("large");
+    vi.mocked(startComputerSize).mockResolvedValueOnce("large");
 
     await expect(boot(harness)).resolves.toMatchObject({
       providerRef: "sandbox-1",
@@ -3451,8 +3394,8 @@ function leasePrisma(options: {
 
 describe("computer replacement", () => {
   it("replaces a wedged computer and restores the durable home", async () => {
-    const dataDir = await mkdtemp(path.join(tmpdir(), "rakazo-replace-"));
-    const homeRoot = await mkdtemp(path.join(tmpdir(), "rakazo-replace-home-"));
+    const dataDir = await mkdtemp(path.join(tmpdir(), "autobots-replace-"));
+    const homeRoot = await mkdtemp(path.join(tmpdir(), "autobots-replace-home-"));
     const home = new LocalAgentHomeStore(homeRoot);
     const sandbox = new FakeSandboxProvider();
     const first = await sandbox.provision({ botId: "bot-1", homePath: dataDir }, context);
@@ -4313,7 +4256,7 @@ describe("computer replacement", () => {
   });
 
   it("claims a stopped computer before teardown so concurrent replacements serialize", async () => {
-    const dataDir = await mkdtemp(path.join(tmpdir(), "rakazo-replace-stopped-claim-"));
+    const dataDir = await mkdtemp(path.join(tmpdir(), "autobots-replace-stopped-claim-"));
     const updateMany = vi
       .fn()
       .mockResolvedValueOnce({ count: 1 })
@@ -4436,8 +4379,8 @@ describe("computer replacement", () => {
   ] as const)(
     "records the action when $action skips a checkpoint ($reason, $phase)",
     async ({ action, failure, reason, phase }) => {
-      const dataDir = await mkdtemp(path.join(tmpdir(), "rakazo-recover-checkpoint-"));
-      const homeRoot = await mkdtemp(path.join(tmpdir(), "rakazo-recover-checkpoint-home-"));
+      const dataDir = await mkdtemp(path.join(tmpdir(), "autobots-recover-checkpoint-"));
+      const homeRoot = await mkdtemp(path.join(tmpdir(), "autobots-recover-checkpoint-home-"));
       const home = new LocalAgentHomeStore(homeRoot);
       const sandbox = new FakeSandboxProvider();
       const first = await sandbox.provision({ botId: "bot-1", homePath: dataDir }, context);
@@ -4528,8 +4471,8 @@ describe("computer replacement", () => {
   );
 
   it("aborts update when checkpoint fails with an ordinary provider error", async () => {
-    const dataDir = await mkdtemp(path.join(tmpdir(), "rakazo-update-checkpoint-"));
-    const homeRoot = await mkdtemp(path.join(tmpdir(), "rakazo-update-checkpoint-home-"));
+    const dataDir = await mkdtemp(path.join(tmpdir(), "autobots-update-checkpoint-"));
+    const homeRoot = await mkdtemp(path.join(tmpdir(), "autobots-update-checkpoint-home-"));
     const home = new LocalAgentHomeStore(homeRoot);
     const sandbox = new FakeSandboxProvider();
     const first = await sandbox.provision({ botId: "bot-1", homePath: dataDir }, context);

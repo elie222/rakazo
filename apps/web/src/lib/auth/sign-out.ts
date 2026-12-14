@@ -11,7 +11,7 @@ import { authClient } from "./auth";
 import { holdSsoAutoStart } from "./sso-auto-start";
 
 /** Kept across the reload after a failed sign-out, so the fresh page can say it failed. */
-export const LOG_OUT_FAILED_KEY = "rakazo.logOutFailed";
+export const LOG_OUT_FAILED_KEY = "autobots.logOutFailed";
 /** The reload after a failed sign-out found the user still signed in. */
 let logOutFailed = false;
 

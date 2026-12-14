@@ -1,6 +1,6 @@
+import type { AdapterContext, MessagingInboundEvent } from "@autobots/adapter-kit";
+import { deferred } from "@autobots/core/test-async";
 import { createTelegramAdapter } from "@chat-adapter/telegram";
-import type { AdapterContext, MessagingInboundEvent } from "@rakazo/adapter-kit";
-import { deferred } from "@rakazo/core/test-async";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ChatSdkMessagingSurface } from "../../../messaging/chat-sdk-surface.js";
 import type { MessagingEnvironmentValues } from "../../../messaging/messaging-platforms.js";
@@ -283,7 +283,7 @@ describe("Telegram deep link start", () => {
     const text = "/start ABCD2345";
     const response = await surface.handleWebhook(
       "telegram",
-      new Request("https://rakazo.test/api/v1/messaging/webhook/telegram", {
+      new Request("https://autobots.test/api/v1/messaging/webhook/telegram", {
         method: "POST",
         headers: {
           "content-type": "application/json",
@@ -563,7 +563,7 @@ describe("Telegram bots side by side", () => {
   }
 
   const webhook = (secret: string, text: string) =>
-    new Request("https://rakazo.test/api/v1/messaging/webhook/x", {
+    new Request("https://autobots.test/api/v1/messaging/webhook/x", {
       method: "POST",
       headers: {
         "content-type": "application/json",
@@ -686,7 +686,7 @@ describe("Telegram groups", () => {
   }
 
   const webhook = (secret: string, update: unknown) =>
-    new Request("https://rakazo.test/api/v1/messaging/webhook/x", {
+    new Request("https://autobots.test/api/v1/messaging/webhook/x", {
       method: "POST",
       headers: {
         "content-type": "application/json",
@@ -1092,7 +1092,7 @@ describe("Telegram redelivery", () => {
         if (inbound.length === 1) throw new Error("database unavailable");
       });
       const update = () =>
-        new Request("https://rakazo.test/api/v1/messaging/webhook/telegram", {
+        new Request("https://autobots.test/api/v1/messaging/webhook/telegram", {
           method: "POST",
           headers: {
             "content-type": "application/json",

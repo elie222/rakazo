@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import type { AccountSecurity } from "@rakazo/contracts";
+import type { AccountSecurity } from "@autobots/contracts";
 import type { ComponentProps, ReactNode } from "react";
 import { act } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -12,7 +12,7 @@ import { readComposerDraft, writeComposerDraft } from "../../lib/composer/compos
 import { createQueryRoot as createRoot } from "../../lib/query/query-root.test-support";
 import { AccountAccess, LinkSsoRow } from "./AccountAccess";
 
-vi.mock("@rakazo/ui-web", () => ({
+vi.mock("@autobots/ui-web", () => ({
   Button: ({ variant: _variant, ...props }: ComponentProps<"button"> & { variant?: string }) => (
     <button {...props} />
   ),

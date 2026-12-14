@@ -1,6 +1,6 @@
-import { isPrivateNetworkAddress } from "@rakazo/contracts/network-host";
-import type { PrismaClient } from "@rakazo/db";
-import { logSinkHealth } from "@rakazo/logging";
+import { isPrivateNetworkAddress } from "@autobots/contracts/network-host";
+import type { PrismaClient } from "@autobots/db";
+import { logSinkHealth } from "@autobots/logging";
 import { Hono } from "hono";
 import { socketPeer } from "./socket-peer.js";
 

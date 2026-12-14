@@ -6,16 +6,16 @@ import type {
   JobPublisher,
   SandboxProvider,
   SecretStore,
-} from "@rakazo/adapter-kit";
-import { isSandboxProviderOutage, routineJobKey, runJobKey } from "@rakazo/adapter-kit";
-import type { Actor, Bot, ComputerMode } from "@rakazo/contracts";
+} from "@autobots/adapter-kit";
+import { isSandboxProviderOutage, routineJobKey, runJobKey } from "@autobots/adapter-kit";
+import type { Actor, Bot, ComputerMode } from "@autobots/contracts";
 import {
   BOT_DESCRIPTION_MAX_LENGTH,
   BOT_INSTRUCTIONS_MAX_LENGTH,
   GROUP_MEMBER_MIN,
-} from "@rakazo/contracts";
-import { ACTIVE_RUN_STATUSES, RELEASED_CONTROL, retry, stoppedComputer } from "@rakazo/core";
-import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
+} from "@autobots/contracts";
+import { ACTIVE_RUN_STATUSES, RELEASED_CONTROL, retry, stoppedComputer } from "@autobots/core";
+import type { Prisma, PrismaClient, ThreadEvents } from "@autobots/db";
 import {
   cancelRunsInTransaction,
   computerScopeKey,
@@ -30,8 +30,8 @@ import {
   THREAD_LOCK_TRANSACTION_OPTIONS,
   teamComputerUserId,
   withTransactionRetry,
-} from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+} from "@autobots/db";
+import { getLogger } from "@autobots/logging";
 import {
   checkpointAndStopComputer,
   isTeamBotFolderName,
@@ -43,7 +43,6 @@ import { isSandboxGoneError } from "../computers/sandbox/sandbox-errors.js";
 import { sandboxKindCapabilities } from "../computers/sandbox/sandbox-kind-capabilities.js";
 import { BrowserStoppedReleaseError } from "../computers/screens/computer-screens.js";
 import { toComputerRef } from "../computers/screens/computer-support.js";
-import type { MeetingService } from "../meetings/meeting-service.js";
 import { purgeClearedConversationMemory } from "../memory/conversation-memory-cleanup.js";
 import type { MemoryProviderResolver } from "../memory/memory-provider-factory.js";
 import { wakeRun } from "../runs/wakeups/wake-run.js";
@@ -213,7 +212,6 @@ async function ensureSpawnRun(
 }
 
 type BotLifecycleDeps = {
-  meetings?: Pick<MeetingService, "recordBotRetirements" | "retireDeletedBotSessions">;
   prisma: PrismaClient;
   sandbox: SandboxProvider;
   home: AgentHomeStore;
@@ -519,7 +517,6 @@ export async function destroyBot(
           memoriesPreserved: !deleteMemories,
         },
       });
-      const meetingRetirements = await deps.meetings?.recordBotRetirements(tx, bot);
       await tx.bot.delete({ where: { id: bot.id } });
       if (webhookSecretId) {
         await tx.secret.deleteMany({
@@ -534,7 +531,6 @@ export async function destroyBot(
           ...groupCleanup.artifactKeys,
         ],
         removedGroupIds: groupCleanup.removedGroupIds,
-        meetingRetirements,
         directMemory,
         groupMemberMemory: groupMemberMemory.map((run) => run.thread),
         groupMemory: groupCleanup.memory,
@@ -544,9 +540,6 @@ export async function destroyBot(
     }, THREAD_LOCK_TRANSACTION_OPTIONS),
   );
   if (!deletion) return { removedGroupIds: [] as string[], alreadyRemoved: true };
-  if (deletion.meetingRetirements?.length) {
-    await deps.meetings?.retireDeletedBotSessions(deletion.meetingRetirements);
-  }
   await Promise.allSettled(
     deletion.cancelledGroupRuns.map((run) => deps.jobs.cancel(runJobKey(run.id))),
   );

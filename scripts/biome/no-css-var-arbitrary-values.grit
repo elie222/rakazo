@@ -6,5 +6,5 @@ or {
   JsTemplateChunkElement()
 } as $text where {
   $text <: r"(?s).*\[var\(--.*",
-  register_diagnostic(span=$text, message="Use a semantic Tailwind color from @rakazo/ui-tokens instead of a [var(--…)] arbitrary value.")
+  register_diagnostic(span=$text, message="Use a semantic Tailwind color from @autobots/ui-tokens instead of a [var(--…)] arbitrary value.")
 }

@@ -1,6 +1,6 @@
-import type { RealtimeFanout } from "@rakazo/adapter-kit";
-import type { BoardEvent } from "@rakazo/contracts";
-import { bestEffort } from "@rakazo/logging";
+import type { RealtimeFanout } from "@autobots/adapter-kit";
+import type { BoardEvent } from "@autobots/contracts";
+import { bestEffort } from "@autobots/logging";
 import { publishSpaceChange } from "../spaces/space-changes.js";
 
 /** A transient "this board changed" signal. Clients refetch the list on any frame. */

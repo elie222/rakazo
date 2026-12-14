@@ -1,4 +1,4 @@
-import type { MessageBlock } from "@rakazo/contracts";
+import type { MessageBlock } from "@autobots/contracts";
 
 // Served by the dev server, so product cards show real photos without reaching the web.
 // Cards load only https photos; the spec serves this host from the gallery's own files.

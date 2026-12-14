@@ -1,4 +1,4 @@
-import type { Routine } from "@rakazo/contracts";
+import type { Routine } from "@autobots/contracts";
 import { describe, expect, it } from "vitest";
 import { routineRowDetail, routineTriggerRows } from "./routine.js";
 

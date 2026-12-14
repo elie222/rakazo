@@ -1,5 +1,5 @@
+import { Button, buttonVariants } from "@autobots/ui-web";
 import { Trans, useLingui } from "@lingui/react/macro";
-import { Button, buttonVariants } from "@rakazo/ui-web";
 import { MessagesSquare, SquareKanban } from "lucide-react";
 import type { ReactNode, RefObject } from "react";
 import { createContext, Suspense, use, useLayoutEffect, useMemo, useRef } from "react";

@@ -1,7 +1,3 @@
-import type { MenuAction, MenuComponentRef } from "@expo/ui/community/menu";
-import { MenuView } from "@expo/ui/community/menu";
-import { ph } from "@lingui/core/macro";
-import { useLingui } from "@lingui/react/macro";
 import type {
   ModelCatalogEntry,
   ModelCredential,
@@ -12,7 +8,7 @@ import type {
   ModelRoleSettings as Settings,
   SettingsScope,
   ThinkingLevel,
-} from "@rakazo/contracts";
+} from "@autobots/contracts";
 import {
   backupChoiceKey,
   connectedBackupOptions,
@@ -20,7 +16,7 @@ import {
   modelConnectionNames,
   modelRoleChoiceKey,
   withConnectionName,
-} from "@rakazo/contracts";
+} from "@autobots/contracts";
 import {
   catalogEntryFor,
   connectionForModelChoice,
@@ -32,9 +28,13 @@ import {
   organizationChoiceKey,
   organizationModelRoleState,
   sameModelRoleChoice,
-} from "@rakazo/core";
-import { localizeModelEntry } from "@rakazo/i18n/model-provider";
-import { thinkingLevelLabel } from "@rakazo/i18n/thinking-level";
+} from "@autobots/core";
+import { localizeModelEntry } from "@autobots/i18n/model-provider";
+import { thinkingLevelLabel } from "@autobots/i18n/thinking-level";
+import type { MenuAction, MenuComponentRef } from "@expo/ui/community/menu";
+import { MenuView } from "@expo/ui/community/menu";
+import { ph } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
 import type { Href } from "expo-router";
 import type { ReactNode } from "react";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
@@ -174,10 +174,7 @@ export function ModelRoleSettings({
   // What runs when the member chose no first model; named in the empty row.
   const deployment = state.settings?.deploymentPrimary ?? null;
   const deploymentName = deployment ? modelLabel(deployment) : null;
-  // The deployment pays for its default, so it reads as included rather than as a provider bill.
-  const included = state.settings?.deploymentIncluded ? t`Included` : undefined;
-  const connectionName = (choice: ModelRoleChoice) =>
-    choice.creditOfferingId ? t`Rakazo credits` : namesFor(choice).connectionName;
+  const connectionName = (choice: ModelRoleChoice) => namesFor(choice).connectionName;
   const isPrimarySlot = (slot: Slot) => slot === "empty" || (slot === 0 && primary !== null);
 
   const organizationRead = rpcQuery("models/organizationConnections/available", undefined, spaceId);
@@ -286,16 +283,14 @@ export function ModelRoleSettings({
         : undefined;
     // A row that names no connection runs on its provider's, so its model is taken too.
     const taken = new Set(
-      rows.map((row) =>
-        row.credentialId || row.creditOfferingId ? modelRoleChoiceKey(row) : backupChoiceKey(row),
-      ),
+      rows.map((row) => (row.credentialId ? modelRoleChoiceKey(row) : backupChoiceKey(row))),
     );
     const offerDefault = primarySlot && role !== "main" && !narrowed && deployment !== null;
     const offerOrganization = primarySlot && !narrowed;
     // A row that names no connection is checked on its provider's first connection.
     const currentKey = current
       ? modelRoleChoiceKey(
-          current.credentialId || current.creditOfferingId
+          current.credentialId
             ? current
             : (pool.find((option) => backupChoiceKey(option) === backupChoiceKey(current)) ??
                 current),
@@ -314,11 +309,8 @@ export function ModelRoleSettings({
           ? [
               {
                 key: "default",
-                label: included
-                  ? withConnectionName(deploymentName ?? defaultLabel, included)
-                  : (deploymentName ?? defaultLabel),
+                label: deploymentName ?? defaultLabel,
                 modelLabel: deploymentName ?? defaultLabel,
-                detail: included,
               },
             ]
           : []),
@@ -330,12 +322,9 @@ export function ModelRoleSettings({
           )
           .map((option) => ({
             key: modelRoleChoiceKey(option),
-            label: withConnectionName(
-              option.label,
-              option.creditOfferingId ? t`Rakazo credits` : option.connectionName,
-            ),
+            label: withConnectionName(option.label, option.connectionName),
             modelLabel: option.label,
-            providerLabel: option.creditOfferingId ? t`Rakazo credits` : option.connectionName,
+            providerLabel: option.connectionName,
             provider: option.provider,
             modelId: option.modelId,
           })),
@@ -392,7 +381,6 @@ export function ModelRoleSettings({
         const picked: ModelRoleChoice = {
           provider: option.provider,
           modelId: option.modelId,
-          ...(option.creditOfferingId ? { creditOfferingId: option.creditOfferingId } : {}),
           ...(option.credentialId ? { credentialId: option.credentialId } : {}),
         };
         // Saving a main model replaces the organization model on the server.
@@ -473,7 +461,7 @@ export function ModelRoleSettings({
           key="empty"
           leading={ordered ? number(0) : undefined}
           title={deploymentName ?? defaultLabel}
-          detail={deployment ? (included ?? namesFor(deployment).providerName) : undefined}
+          detail={deployment ? namesFor(deployment).providerName : undefined}
           disabled={locked}
           onPress={() => pick("empty")}
         />

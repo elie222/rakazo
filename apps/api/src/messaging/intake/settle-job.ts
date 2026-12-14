@@ -1,5 +1,5 @@
-import type { BackgroundJobPayloads, JobPublisher, JobTransaction } from "@rakazo/adapter-kit";
-import { messagingInboundSettleJob, messagingInboundSettleJobKey } from "@rakazo/adapter-kit";
+import type { BackgroundJobPayloads, JobPublisher, JobTransaction } from "@autobots/adapter-kit";
+import { messagingInboundSettleJob, messagingInboundSettleJobKey } from "@autobots/adapter-kit";
 import { DIRECT_MESSAGE_SETTLE_BUDGET_MS } from "./limits.js";
 
 export type SettlePayload = BackgroundJobPayloads["messaging.inbound_settle"];

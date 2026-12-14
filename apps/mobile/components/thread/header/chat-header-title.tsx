@@ -1,6 +1,6 @@
+import type { SpaceBot } from "@autobots/contracts";
+import { displayName as safeDisplayName } from "@autobots/core";
 import { useLingui } from "@lingui/react/macro";
-import type { SpaceBot } from "@rakazo/contracts";
-import { displayName as safeDisplayName } from "@rakazo/core";
 import { useNavigation, useRouter } from "expo-router";
 import { useSyncExternalStore } from "react";
 import { Pressable } from "react-native";

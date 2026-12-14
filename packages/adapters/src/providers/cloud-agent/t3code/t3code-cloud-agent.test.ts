@@ -1,5 +1,5 @@
-import type { AdapterContext } from "@rakazo/adapter-kit";
-import { CloudAgentRequestRejected, CloudAgentRetryLater } from "@rakazo/adapter-kit";
+import type { AdapterContext } from "@autobots/adapter-kit";
+import { CloudAgentRequestRejected, CloudAgentRetryLater } from "@autobots/adapter-kit";
 import { describe, expect, it, vi } from "vitest";
 import {
   cloudAgentsEnabled,
