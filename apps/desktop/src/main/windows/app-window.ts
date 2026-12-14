@@ -556,6 +556,7 @@ export function createWindow(
     desktop.currentSetup,
     contents.id,
     options?.signup,
+    process.platform === "darwin" ? targetOrigin : null,
   );
   if (removeHeaders) win.once("closed", removeHeaders);
   bindPendingAppearanceSender(contents);

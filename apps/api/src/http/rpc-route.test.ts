@@ -71,7 +71,11 @@ describe("crossSiteCookieGet", () => {
 
 describe("nativeDeviceRequest", () => {
   it("takes the desktop page's marker on a cookie request but never on another bearer client", () => {
-    const marker = { "x-rakazo-native-device": "1" };
+    expect(
+      nativeDeviceRequest(rpcRequest({ cookie: "session=1", "x-rakazo-native-device": "1" })),
+    ).toBe(false);
+    const marker = { "sec-rakazo-native-device": "1" };
+    expect(nativeDeviceRequest(rpcRequest(marker))).toBe(false);
     expect(nativeDeviceRequest(rpcRequest({ cookie: "session=1", ...marker }))).toBe(true);
     expect(nativeDeviceRequest(rpcRequest({ authorization: "Bearer token", ...marker }))).toBe(
       false,

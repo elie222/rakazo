@@ -1,11 +1,17 @@
 import type { DesktopSetup } from "@rakazo/contracts";
+import { NATIVE_DEVICE_HEADER } from "@rakazo/contracts";
 import type { Session } from "electron";
 import type { LocalSignup } from "../this-computer/local-signup.js";
 import { applyLocalSignup } from "../this-computer/local-signup.js";
 import { serverHeadersFor } from "./setup-config.js";
 
 // Electron only retains one listener per session.
-type Owner = { setup: DesktopSetup; signup: LocalSignup; names: Set<string> };
+type Owner = {
+  macOrigin: string | null;
+  setup: DesktopSetup | null;
+  signup: LocalSignup;
+  names: Set<string>;
+};
 type HeaderState = { windows: Map<number, Owner>; names: Set<string>; installed: boolean };
 const sessions = new WeakMap<Session, HeaderState>();
 export function installServerHeaders(
@@ -13,20 +19,21 @@ export function installServerHeaders(
   setup: DesktopSetup | null,
   appContentsId: number,
   signup?: LocalSignup,
+  macOrigin: string | null = null,
 ) {
-  if (!setup) return;
-  const names = new Set(Object.keys(setup.headers ?? {}).map((name) => name.toLowerCase()));
+  if (!setup && !macOrigin) return;
+  const names = new Set(Object.keys(setup?.headers ?? {}).map((name) => name.toLowerCase()));
   const state = sessions.get(value) ?? {
     windows: new Map<number, Owner>(),
     names: new Set<string>(),
     installed: false,
   };
   sessions.set(value, state);
-  state.windows.set(appContentsId, { setup, signup, names });
+  state.windows.set(appContentsId, { setup, signup, names, macOrigin });
   // A native redirect may finish after the source closes. Retain only header
   // names for stripping, never the closed window's credential values.
   for (const name of names) state.names.add(name);
-  if (!state.installed && (signup || names.size)) {
+  if (!state.installed && (signup || names.size || macOrigin)) {
     installFilter(value, state);
     state.installed = true;
   }
@@ -52,6 +59,7 @@ function installFilter(value: Session, { windows, names: allNames }: HeaderState
     const names = owner?.names ?? allNames;
     for (const [name, value] of Object.entries(requestHeaders)) {
       const key = name.toLowerCase();
+      if (key === NATIVE_DEVICE_HEADER) delete requestHeaders[name];
       if (!names.has(key)) continue;
       if (!allowed.some(([header, saved]) => header.toLowerCase() === key && saved === value))
         delete requestHeaders[name];
@@ -61,6 +69,21 @@ function installFilter(value: Session, { windows, names: allNames }: HeaderState
     // The packaged renderer forwards app POSTs through Session.fetch, which keeps
     // the app Origin set by forwardedRendererRequestInit but loses the frame.
     const origin = requestHeaders.Origin ?? requestHeaders.origin;
+    const url = URL.parse(details.url);
+    if (url?.pathname.startsWith("/rpc/") && details.method === "POST") {
+      const fromWindow =
+        owner?.macOrigin === url.origin &&
+        !details.frame?.parent &&
+        (initiator ? URL.parse(initiator)?.origin : origin) === url.origin;
+      // The main process also verifies pending requests and claims directly, with no frame.
+      const fromMain =
+        active.some((entry) => entry.macOrigin === url.origin) &&
+        (origin === url.origin ||
+          (!origin &&
+            (url.pathname === "/rpc/threads/nativeCalendarPending" ||
+              url.pathname === "/rpc/threads/nativeCalendarClaim")));
+      if (fromWindow || fromMain) requestHeaders[NATIVE_DEVICE_HEADER] = "1";
+    }
     const signup =
       nativeRequest && details.method === "POST" && origin
         ? active.find((entry) => entry.signup?.origin === origin)?.signup

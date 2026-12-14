@@ -83,7 +83,7 @@ export interface PauseRunForInput {
   leaseFence: number;
   blocks: MessageBlock[];
   /**
-   * Unredacted choice actions for resume. Persisted only on the run checkpoint
+   * Choice actions for resume, with one-time location removed. Persisted only on the run checkpoint
    * (not in message blocks) so clients still see redacted labels.
    */
   offeredActions?: Array<{ id: string; label: string }>;

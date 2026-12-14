@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
-import { MAC_DEVICE_PREFIX, NATIVE_DEVICE_HEADER, NativeCalendarRequest } from "@rakazo/contracts";
+import { MAC_DEVICE_PREFIX, NativeCalendarRequest } from "@rakazo/contracts";
 
 export async function verifyMacClaim(
   frameUrl: string,
@@ -26,7 +26,6 @@ export async function verifyMacClaim(
     redirect: "error",
     headers: {
       "content-type": "application/json",
-      [NATIVE_DEVICE_HEADER]: "1",
       ...(typeof spaceId === "string" && spaceId ? { "x-rakazo-space-id": spaceId } : {}),
     },
     signal,

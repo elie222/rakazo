@@ -4,6 +4,7 @@ import { locationSecrets } from "@rakazo/core";
 import { describe, expect, it } from "vitest";
 import { createRuntimeContextPolicy } from "../../runtime/context/runtime-context.js";
 import { toolResultRecoveryNotice } from "../../runtime/context/tool-result-recovery.prompt.js";
+import { resumeActions } from "./run-turn-pause.js";
 import { restoreTurnCheckpoint, serializeTurnCheckpoint } from "./turn-checkpoint.js";
 
 const assistant = {
@@ -28,6 +29,18 @@ const checkpoint = {
 };
 
 describe("turn checkpoint", () => {
+  it("removes one-time positions from choice labels saved for resume", () => {
+    const actions = [
+      { id: "choice-1", label: "Near 45,5N" },
+      { id: "choice-2", label: "Home" },
+    ];
+    expect(resumeActions(actions, locationSecrets("45.500"))).toEqual([
+      { id: "choice-1", label: "Near [redacted]" },
+      actions[1],
+    ]);
+    expect(resumeActions(actions)).toEqual(actions);
+  });
+
   it("round trips deterministically and preserves its original prefix", () => {
     const blob = serializeTurnCheckpoint(checkpoint);
     const first = restoreTurnCheckpoint(blob, { provider: "fixture", id: "first" });

@@ -69,7 +69,7 @@ export function mountRpcRoute(
         userLabs: session?.userLabs,
         sessionId: session?.sessionId,
         browserSessionCookie: c.req.header("authorization") ? undefined : c.req.header("cookie"),
-        desktopDevice: cookieAuthenticated(c.req.raw) && c.req.header(NATIVE_DEVICE_HEADER) === "1",
+        desktopDevice: desktopDeviceRequest(c.req.raw),
         nativeSessionId: nativeDeviceRequest(c.req.raw) ? session?.sessionId : undefined,
         signal: c.req.raw.signal,
         // Same user in the same space, so leaving the space also ends a stream.
@@ -120,9 +120,11 @@ export function cookieAuthenticated(request: Request): boolean {
  */
 export function nativeDeviceRequest(request: Request): boolean {
   const bearer = request.headers.get("authorization")?.startsWith("Bearer ") === true;
-  return bearer
-    ? request.headers.get("origin") === "rakazo://"
-    : request.headers.get(NATIVE_DEVICE_HEADER) === "1";
+  return bearer ? request.headers.get("origin") === "rakazo://" : desktopDeviceRequest(request);
+}
+
+function desktopDeviceRequest(request: Request) {
+  return cookieAuthenticated(request) && request.headers.get(NATIVE_DEVICE_HEADER) === "1";
 }
 
 /**

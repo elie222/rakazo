@@ -95,10 +95,10 @@ export type RakazoDesktopSpeechEvent =
   | { session: number; type: "end" };
 
 /**
- * Sent by the desktop app's page on every RPC when it can answer bots' requests for the Mac's own
- * apps. The server then ties those requests to this sign-in, as it does for the mobile app.
+ * Electron sets this on Mac app RPCs. The reserved Sec- prefix prevents browser scripts from
+ * setting it. It identifies a transport, not a credential or a substitute for device consent.
  */
-export const NATIVE_DEVICE_HEADER = "x-rakazo-native-device";
+export const NATIVE_DEVICE_HEADER = "sec-rakazo-native-device";
 
 /**
  * One server request for an app on this Mac. `kind` picks the handler in the desktop main
