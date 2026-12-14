@@ -213,6 +213,7 @@ export function chatMarkdown(
 function chatSections(
   messages: readonly ThreadMessage[],
   botName: (botId: string | undefined) => string | undefined,
+  spend?: (section: string) => void,
 ) {
   return messages.flatMap((message) => {
     if (isDeliveryMessage(message.blocks) || isPeerReceiptBlocks(message.blocks)) return [];
@@ -223,9 +224,11 @@ function chatSections(
     if (!text && files.length === 0) return [];
     const sender = (message.role === "user" ? message.author?.name : botName(message.botId)) ?? "—";
     const time = `${message.createdAt.slice(0, 16).replace("T", " ")} UTC`;
-    return [
-      [`**${oneLine(sender)}** · ${time}`, text, files.join("\n")].filter(Boolean).join("\n\n"),
-    ];
+    const section = [`**${oneLine(sender)}** · ${time}`, text, files.join("\n")]
+      .filter(Boolean)
+      .join("\n\n");
+    spend?.(section);
+    return [section];
   });
 }
 
@@ -244,13 +247,14 @@ export async function exportChat(
   target: ThreadTarget,
   signal?: AbortSignal,
 ) {
+  signal?.throwIfAborted();
   const title = target.kind === "bot" ? target.bot.name : target.groupName;
   if (
     (await prisma.message.count({ where: { threadId: target.threadId } })) > EXPORT_MAX_MESSAGES
   ) {
     throw new ChatTooLongError();
   }
-  const spend = exportBudget(MAX_RPC_RESPONSE_BYTES, () => new ChatTooLongError());
+  const { spend } = exportBudget(MAX_RPC_RESPONSE_BYTES, () => new ChatTooLongError());
   const names = new Map<string, string | undefined>();
   const pages: string[][] = [];
   for await (const messages of exportMessagePages(
@@ -268,6 +272,7 @@ export async function exportChat(
         where: { spaceId, id: { in: [...ids] } },
         select: { id: true, name: true },
       });
+      signal?.throwIfAborted();
       for (const id of ids) names.set(id, undefined);
       for (const bot of bots) names.set(bot.id, bot.name);
     }
@@ -275,8 +280,8 @@ export async function exportChat(
       messages,
       (botId) =>
         (botId ? names.get(botId) : undefined) ?? (target.kind === "bot" ? title : undefined),
+      spend,
     );
-    for (const section of sections) spend(section);
     pages.push(sections);
   }
   const file = {

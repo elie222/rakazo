@@ -166,9 +166,11 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
     context: AdapterContext,
     options?: HomeExportOptions,
   ): AsyncGenerator<PortableFile> {
+    context.signal.throwIfAborted();
     const done = this.startReading(botId);
     try {
       await this.hydrate(botId);
+      context.signal.throwIfAborted();
       yield* super.exportHome(botId, context, options);
     } finally {
       done();

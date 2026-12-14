@@ -11,8 +11,10 @@ import {
   peerReceiptHasFiles,
 } from "@rakazo/core";
 import { messageReplyPreview } from "@rakazo/core/message-quote";
-import type { Prisma, PrismaClient } from "@rakazo/db";
-import { loadMessageAuthors, storedMessageBlocks, storedReplyQuotes } from "@rakazo/db";
+import type { PrismaClient } from "@rakazo/db";
+import { loadMessageAuthors, Prisma, storedMessageBlocks, storedReplyQuotes } from "@rakazo/db";
+
+import { exportBatches } from "../http/export-budget.js";
 
 type MessageDb = PrismaClient | Prisma.TransactionClient;
 
@@ -151,20 +153,34 @@ export async function* exportMessagePages(
   { includePeerRuns, signal }: { includePeerRuns: boolean; signal?: AbortSignal },
 ): AsyncGenerator<ThreadMessage[]> {
   let before: number | undefined;
-  do {
+  for (;;) {
     signal?.throwIfAborted();
-    const page = await loadMessagePage(
-      prisma,
-      threadId,
-      before,
-      pageSize,
-      undefined,
-      includePeerRuns,
-    );
+    // Keep content reads on Prisma's decryption path. Size reply parents too, since an
+    // off-page reply loads its parent to build the quote.
+    const page: { seq: number; bytes: number }[] = await prisma.$queryRaw`
+      SELECT m.seq, octet_length(m.blocks::text) + coalesce(octet_length(m."replyQuotes"::text), 0)
+        + coalesce(octet_length(m."replyQuote"), 0) + coalesce(octet_length(parent.blocks::text), 0) AS bytes
+      FROM messages m LEFT JOIN messages parent ON parent.id = m."replyToMessageId" AND parent."threadId" = m."threadId"
+      WHERE m."threadId" = ${threadId}
+      ${before === undefined ? Prisma.empty : Prisma.sql`AND m.seq < ${before}`}
+      ORDER BY m.seq DESC LIMIT ${pageSize}`;
     signal?.throwIfAborted();
-    yield page.messages;
-    before = page.olderCursor ?? undefined;
-  } while (before !== undefined);
+    for (const batch of exportBatches(page)) {
+      signal?.throwIfAborted();
+      const rows = await prisma.message.findMany({
+        where: { threadId, seq: { in: batch.map((row) => row.seq) } },
+        orderBy: { seq: "asc" },
+      });
+      signal?.throwIfAborted();
+      const visible = includePeerRuns ? rows : await withoutPeerRunMessages(prisma, rows);
+      signal?.throwIfAborted();
+      const messages = await toThreadMessages(prisma, visible, signal);
+      signal?.throwIfAborted();
+      yield messages;
+    }
+    if (page.length < pageSize) return;
+    before = page.at(-1)!.seq;
+  }
 }
 
 export async function withoutPeerRunMessages<
@@ -312,7 +328,11 @@ type MessageRow = {
   createdAt: Date;
 };
 
-async function toThreadMessages(prisma: MessageDb, rows: MessageRow[]): Promise<ThreadMessage[]> {
+async function toThreadMessages(
+  prisma: MessageDb,
+  rows: MessageRow[],
+  signal?: AbortSignal,
+): Promise<ThreadMessage[]> {
   // Resolve same-page reply targets in memory and batch-fetch only off-page parents.
   const rowsById = new Map<string, MessageRow>();
   for (const row of rows) rowsById.set(row.id, row);
@@ -328,6 +348,7 @@ async function toThreadMessages(prisma: MessageDb, rows: MessageRow[]): Promise<
       where: { id: { in: [...missingReplyIds] }, threadId: firstRow.threadId },
       select: { id: true, ...replySelection },
     });
+    signal?.throwIfAborted();
     for (const parent of parents) fetchedParents.set(parent.id, parent);
   }
   const resolvedRows = rows.map((row) => {
@@ -339,6 +360,7 @@ async function toThreadMessages(prisma: MessageDb, rows: MessageRow[]): Promise<
     prisma,
     resolvedRows.flatMap((row) => [row.authorUserId, row.replyTo?.authorUserId]),
   );
+  signal?.throwIfAborted();
   return resolvedRows.map((row) => toThreadMessage(row, authors));
 }
 

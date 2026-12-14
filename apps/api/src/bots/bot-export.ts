@@ -23,6 +23,7 @@ import {
   createRepos,
   IsolationError,
   isPrivateBot,
+  Prisma,
   parseComputerMode,
   requireMembership,
   routineActorVisibleWhere,
@@ -33,7 +34,7 @@ import type { Hono } from "hono";
 import * as z from "zod";
 import { zipStream } from "../account/account-export.js";
 import { actorFromMembership } from "../auth/request-session.js";
-import { exportBudget } from "../http/export-budget.js";
+import { exportBatches, exportBudget } from "../http/export-budget.js";
 import { requestBodyLimit } from "../http/request-body-limit.js";
 import { exportMessagePages } from "../threads/thread-message-pages.js";
 
@@ -68,6 +69,18 @@ export async function exportBotManifest(
   bot: ExportedBot,
   { signal, maxBytes = RAKAZO_EXPORT_MAX_BYTES }: { signal?: AbortSignal; maxBytes?: number } = {},
 ): Promise<ExportManifest> {
+  return (await buildBotExport(deps, actor, bot, signal, maxBytes)).manifest;
+}
+
+async function buildBotExport(
+  deps: ExportDeps,
+  actor: Actor,
+  bot: ExportedBot,
+  signal: AbortSignal | undefined,
+  maxBytes: number,
+) {
+  signal?.throwIfAborted();
+  if (maxBytes <= 0) throw new BotExportTooLargeError();
   if (!bot.thread || !bot.computer) throw new IsolationError();
   const homeKey = bot.computer.homeKey;
   const computerMode = parseComputerMode(bot.computer.scope);
@@ -79,25 +92,35 @@ export async function exportBotManifest(
     userId: actor.userId,
     signal: signal ?? new AbortController().signal,
   };
-  const spend = exportBudget(maxBytes, () => new BotExportTooLargeError());
+  const budget = exportBudget(maxBytes, () => new BotExportTooLargeError());
   const memory = await exportRows(
-    (page) =>
+    (after, take) => deps.prisma.$queryRaw<ExportSize[]>`
+      SELECT id, octet_length(content) + octet_length(path) AS bytes FROM memory_documents
+      WHERE "spaceId" = ${actor.spaceId} AND "botId" = ${bot.id}
+      ${after === undefined ? Prisma.empty : Prisma.sql`AND id > ${after}`}
+      ORDER BY id LIMIT ${take}`,
+    (ids) =>
       deps.prisma.memoryDocument.findMany({
-        ...page,
-        where,
-        select: { id: true, path: true, content: true },
+        where: { ...where, id: { in: ids } },
+        orderBy: { id: "asc" },
+        select: { path: true, content: true },
       }),
-    spend,
+    budget.spend,
     signal,
   );
   const routines = await exportRows(
-    (page) =>
+    (after, take) => deps.prisma.$queryRaw<ExportSize[]>`
+      SELECT id, octet_length(prompt) + octet_length(name) + octet_length(crons::text) + octet_length(timezone) AS bytes FROM routines
+      WHERE "spaceId" = ${actor.spaceId} AND "botId" = ${bot.id}
+      ${after === undefined ? Prisma.empty : Prisma.sql`AND id > ${after}`}
+      ORDER BY id LIMIT ${take}`,
+    (ids) =>
       deps.prisma.routine.findMany({
-        ...page,
-        where: { ...where, AND: [routineActorVisibleWhere(actor.userId)] },
-        select: { id: true, name: true, prompt: true, crons: true, timezone: true },
+        where: { ...where, id: { in: ids }, AND: [routineActorVisibleWhere(actor.userId)] },
+        orderBy: { id: "asc" },
+        select: { name: true, prompt: true, crons: true, timezone: true },
       }),
-    spend,
+    budget.spend,
     signal,
   );
   const files: ExportManifest["files"] = [];
@@ -106,14 +129,16 @@ export async function exportBotManifest(
     for await (const file of deps.home.exportHome(homeKey, exportContext, {
       directory,
       skipHidden: true,
-      maxFileBytes: maxBytes,
+      get maxFileBytes() {
+        return budget.remaining;
+      },
       onOversizedFile: () => {
         throw new BotExportTooLargeError();
       },
     })) {
       signal?.throwIfAborted();
       const entry = exportFile(file.path, file.content);
-      spend(entry);
+      budget.spend(entry);
       files.push(entry);
     }
   }
@@ -124,11 +149,12 @@ export async function exportBotManifest(
     EXPORT_MESSAGE_PAGE_SIZE,
     { includePeerRuns: true, signal },
   )) {
-    for (const message of page) spend(message);
+    for (const message of page) budget.spend(message);
     pages.push(page);
   }
   const history = pages.reverse().flat();
-  return {
+  signal?.throwIfAborted();
+  const manifest: ExportManifest = {
     version: 1 as const,
     exportedAt: new Date().toISOString(),
     bot: {
@@ -143,30 +169,36 @@ export async function exportBotManifest(
     files,
     history,
   };
+  const data = exportJson(manifest);
+  if (data.length > maxBytes || !importable(data)) throw new BotExportTooLargeError();
+  return { manifest, data };
 }
 
-async function exportRows<T extends { id: string }>(
-  read: (page: {
-    take: number;
-    orderBy: { id: "asc" };
-    cursor?: { id: string };
-    skip?: number;
-  }) => Promise<T[]>,
+type ExportSize = { id: string; bytes: number };
+
+async function exportRows<T>(
+  sizes: (after: string | undefined, take: number) => Promise<ExportSize[]>,
+  read: (ids: string[]) => Promise<T[]>,
   spend: (row: unknown) => void,
   signal?: AbortSignal,
 ) {
-  const rows = [];
-  const take = 64;
-  let cursor: { id: string } | undefined;
+  const rows: T[] = [];
+  const take = 256;
+  let after: string | undefined;
   for (;;) {
     signal?.throwIfAborted();
-    const page = await read({ take, orderBy: { id: "asc" }, ...(cursor && { cursor, skip: 1 }) });
-    for (const { id, ...row } of page) {
-      spend(row);
-      rows.push(row);
-      cursor = { id };
+    const page = await sizes(after, take);
+    signal?.throwIfAborted();
+    for (const batch of exportBatches(page)) {
+      const entries = await read(batch.map(({ id }) => id));
+      signal?.throwIfAborted();
+      for (const row of entries) {
+        spend(row);
+        rows.push(row);
+      }
     }
     if (page.length < take) return rows;
+    after = page.at(-1)!.id;
   }
 }
 
@@ -245,13 +277,13 @@ async function* botExports(
     const overhead = ZIP_ENTRY_OVERHEAD_BYTES + 2 * encoder.encode(path).length;
     let data: Uint8Array;
     try {
-      const manifest = await exportBotManifest(deps, actor, bot, {
+      ({ data } = await buildBotExport(
+        deps,
+        actor,
+        bot,
         signal,
-        maxBytes: Math.min(RAKAZO_EXPORT_MAX_BYTES, room - overhead),
-      });
-      data = exportJson(manifest);
-      // Checked by the import's own rules, so it never refuses what was exported.
-      if (data.length + overhead > room || !importable(data)) throw new BotExportTooLargeError();
+        Math.min(RAKAZO_EXPORT_MAX_BYTES, room - overhead),
+      ));
     } catch (error) {
       signal.throwIfAborted();
       if (!(error instanceof BotExportTooLargeError)) throw error;
