@@ -742,10 +742,7 @@ export function providerRejection(details: string) {
 }
 
 function providerRequestLimit({
-  refused,
   status,
-  message,
-  raw,
   diagnostics,
 }: ReturnType<typeof readProviderError>): keyof typeof PROVIDER_LIMIT_SUMMARIES | undefined {
   if (status === 413) return "request";
@@ -758,11 +755,9 @@ function providerRequestLimit({
     .filter((value): value is string => typeof value === "string");
   if (codes.some((value) => EXPLICIT_SIZE_REFUSAL.test(value))) return "context";
 
-  // Refusal explanations can quote size-related words without reporting a size limit.
-  if (refused) return undefined;
-
-  const messages = [message, raw, ...diagnostics.map((item) => item.message)].filter(
-    (value): value is string => typeof value === "string",
+  // A refusal may quote size words while a separate gateway diagnostic reports a real limit.
+  const messages = diagnostics.flatMap(({ message, code }) =>
+    typeof message === "string" && !isRefusal(message, code) ? [message] : [],
   );
   if (
     messages.some((value) => MALFORMED_TOOL_CALL_ARGUMENTS.test(value)) ||
@@ -781,7 +776,8 @@ function readProviderError(trimmed: string) {
     /^(?:[^\n():]{1,60} API error \((\d{3})\):\s*|(\d{3})(?:\s*:\s*|\s+))/,
   );
   const body = trimmed.slice(prefix?.[0].length ?? 0);
-  const record = asRecord(parseJson(body));
+  const decodedBody = parseJson(body);
+  const record = asRecord(decodedBody);
   const error = asRecord(record.error);
   let payload = Object.keys(error).length ? error : record;
   // Gateways in front of Google pass Google's own error envelope as a JSON string message.
@@ -807,16 +803,13 @@ function readProviderError(trimmed: string) {
     (/^AccessDeniedException\b/.test(trimmed) ? 403 : undefined);
   // Gateways can send the same upstream diagnostic as an object or JSON text.
   const raw = asRecord(payload.metadata ?? record.metadata).raw;
-  const upstream = asRecord(typeof raw === "string" ? parseJson(raw) : raw);
+  const decodedRaw = typeof raw === "string" ? parseJson(raw) : raw;
+  const upstream = asRecord(decodedRaw);
   const nested = asRecord(upstream.error);
-  const parsed = {
-    record,
-    payload,
-    message,
-    status,
-    raw,
-    diagnostics: [payload, upstream, nested],
-  };
+  const diagnostics: Record<string, unknown>[] = [payload, upstream, nested];
+  if (decodedBody === undefined) diagnostics.push({ message: body });
+  if (decodedRaw === undefined && typeof raw === "string") diagnostics.push({ message: raw });
+  const parsed = { record, payload, message, status, diagnostics };
   const refused = isRefusal(message, payload.code) || isRefusal(trimmed);
   if (!refused && raw != null) {
     for (const diagnostic of [nested, upstream]) {

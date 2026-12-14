@@ -359,6 +359,10 @@ describe("Pi runtime transient model retries", () => {
       "gateway metadata",
     ],
     [
+      '400: {"message":"The model refused to complete the request","metadata":{"raw":"Upstream maximum context length exceeded"}}',
+      "upstream size limit behind a gateway refusal",
+    ],
+    [
       '400: {"error":{"message":"Provider returned error","metadata":{"raw":{"error":{"code":"context_length_exceeded"}}}}}',
       "structured gateway metadata",
     ],

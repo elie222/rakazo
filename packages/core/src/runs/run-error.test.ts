@@ -624,6 +624,19 @@ describe("normalizeRunError", () => {
       expect(result.retryMayHelp).toBeUndefined();
     });
 
+    it("ignores size words quoted inside a gateway refusal", () => {
+      const upstream = {
+        error: { code: "data_inspection_failed", message: "Filtered text: prompt is too long" },
+      };
+      for (const raw of [upstream, JSON.stringify(upstream)]) {
+        const details = `400: ${JSON.stringify({ metadata: { raw } })}`;
+        expect(providerRejection(details).requestLimit).toBeUndefined();
+        expect(normalizeRunError(details).summary).toBe(
+          "The model provider declined this request.",
+        );
+      }
+    });
+
     it.each([
       [{ code: "context_length_exceeded" }, "context"],
       [{ param: "max_output_tokens" }, "output"],
