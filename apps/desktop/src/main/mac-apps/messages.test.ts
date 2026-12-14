@@ -92,6 +92,17 @@ describe("messagesHandler", () => {
     expect(await run(send, context())).toEqual({ status: "uncertain" });
   });
 
+  it("declines a selected conversation when the helper rejects the approved roster", async () => {
+    const ctx = context({ recent: { ok: false, error: "target" } });
+    expect(await run({ action: "read_mac_messages", input: { chat: chat.id } }, ctx)).toEqual({
+      status: "unavailable",
+    });
+    expect(ctx.helper).toHaveBeenCalledWith(
+      "recent",
+      expect.objectContaining({ chat: chat.id, people: chat.people }),
+    );
+  });
+
   it("reports missing Full Disk Access as denied before asking the person", async () => {
     const ctx = context({ access: { ok: false, error: "denied" } });
     const read = { action: "read_mac_messages", input: {} };

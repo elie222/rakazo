@@ -66,11 +66,16 @@ function answer(command, input) {
     }
     case "read_note": {
       const note = Notes.notes.byId(input.noteId);
-      if (note.passwordProtected()) throw new Error("locked");
-      const current = summary(note);
-      if (current.title !== input.title || current.folder !== input.folder ||
-          current.modifiedAt !== input.modifiedAt) throw new Error("missing");
+      const checkApproval = () => {
+        const current = summary(note);
+        if (current.id !== input.noteId || current.title !== input.title ||
+            current.folder !== input.folder || current.modifiedAt !== input.modifiedAt ||
+            note.passwordProtected() !== false) throw new Error("missing");
+        return current;
+      };
+      checkApproval();
       const text = note.plaintext();
+      const current = checkApproval();
       return {
         ...current,
         text: clip(text, input.max),

@@ -58,7 +58,11 @@ export const messagesHandler: MacAppHandler = {
         return { status: "cancelled" };
       return {
         perform: async () => {
-          const recent = await helper("recent", { chat: id, limit: limit ?? 20 });
+          const recent = await helper("recent", {
+            chat: id,
+            people: target?.people,
+            limit: limit ?? 20,
+          });
           if (!recent.ok) return helperFailure(recent);
           const messages = MacMessagesResults.read_mac_messages.safeParse({
             messages: (Array.isArray(recent.data) ? recent.data : []).map((entry: Fields) => {

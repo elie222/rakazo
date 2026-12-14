@@ -61,14 +61,18 @@ describe("notes handler", () => {
     expect(await prepared.perform()).toEqual({ status: "uncertain" });
   });
 
-  it("does not read a note moved to another folder after approval", async () => {
+  it.each(["before", "during"])("rejects a note revised %s the approved read", async (timing) => {
     let folder = note.folder;
-    const plaintext = vi.fn(() => "Private");
+    let modified = new Date(note.modifiedAt);
+    const plaintext = vi.fn(() => {
+      modified = new Date(modified.getTime() + 1000);
+      return "Private";
+    });
     const item = {
       id: () => note.id,
       name: () => note.title,
       container: () => ({ name: () => folder }),
-      modificationDate: () => new Date(note.modifiedAt),
+      modificationDate: () => modified,
       passwordProtected: () => false,
       plaintext,
     };
@@ -89,9 +93,9 @@ describe("notes handler", () => {
       setup().context,
     );
     if (!("perform" in prepared)) throw new Error("expected a confirmed read");
-    folder = "Other";
+    if (timing === "before") folder = "Other";
     expect(await prepared.perform()).toEqual({ status: "unavailable" });
-    expect(plaintext).not.toHaveBeenCalled();
+    expect(plaintext).toHaveBeenCalledTimes(timing === "before" ? 0 : 1);
   });
 
   it("names the note in the read confirmation and returns its text", async () => {

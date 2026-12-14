@@ -110,6 +110,13 @@ it("shows the complete note before offering Add and distinguishes focus loss fro
   expect(pages.map((p) => p.action)).toEqual(["Continue", "Add"]);
 });
 
+it("refuses an indivisible character too long to review and keeps large characters intact", () => {
+  const cluster = `a${"\u0301".repeat(499)}`;
+  expect(reviewPages(`start ${cluster}\u0301`)).toEqual([]);
+  const prefix = `${"a".repeat(360)} word`;
+  expect(reviewPages(prefix + cluster)).toEqual([prefix, cluster]);
+});
+
 it("counts carried lines after wrapping a long confirmation at a space", () => {
   const text = `${"a".repeat(360)} ${"line\r\n".repeat(7)}${"b".repeat(120)}${"x\n".repeat(12)}end`;
   const pages = reviewPages(text);

@@ -36,7 +36,11 @@ export function macAppsSignalled() {
  * once from the server, run it, and report the result. One pass at a time; a signal during a pass
  * runs one more.
  */
-export function useDesktopMacApps(rpc: RpcClient, botId: string | undefined) {
+export function useDesktopMacApps(
+  rpc: RpcClient,
+  spaceId: string | null,
+  botId: string | undefined,
+) {
   const enabled = Boolean(botId && macAppsDeviceKey());
   const state = useRef<{ running: boolean; again: boolean; controller?: AbortController }>({
     running: false,
@@ -52,7 +56,7 @@ export function useDesktopMacApps(rpc: RpcClient, botId: string | undefined) {
       return;
     }
     current.running = true;
-    void serve(rpc, botId, controller.signal)
+    void serve(rpc, spaceId, botId, controller.signal)
       .catch((error: unknown) => {
         if (!controller.signal.aborted) reportClientError(error, "rpc.transport");
       })
@@ -73,17 +77,17 @@ export function useDesktopMacApps(rpc: RpcClient, botId: string | undefined) {
       controller.abort();
       state.current.controller = undefined;
     };
-  }, [enabled, botId, rpc]);
+  }, [enabled, botId, rpc, spaceId]);
   useEventListener(enabled ? signals : null, "signal", () => read.current());
   useEventListener(enabled ? window : null, "focus", () => read.current());
   useEventListener(enabled ? document : null, "visibilitychange", () => read.current());
 }
 
-async function serve(rpc: RpcClient, botId: string, signal: AbortSignal) {
+async function serve(rpc: RpcClient, spaceId: string | null, botId: string, signal: AbortSignal) {
   const key = macAppsDeviceKey();
   if (!key) return;
   const { serveMacApps } = await importChunk(() => import("./serve-mac-apps"));
-  return serveMacApps(rpc, botId, key, signal, () =>
+  return serveMacApps(rpc, spaceId, botId, key, signal, () =>
     reportClientError(new Error("Mac app request failed"), "rpc.transport"),
   );
 }

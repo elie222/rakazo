@@ -247,7 +247,7 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
       roster: rosterSignals,
     },
   );
-  useDesktopMacApps(rpc, inGroup ? undefined : active?.id);
+  useDesktopMacApps(rpc, shellSpaceId, inGroup ? undefined : active?.id);
   const read = useChatRead({ rpc, active, groupId, activeGroup, setBots, setGroups });
   const openChatWoke = active
     ? chatWoke(active, snoozeNow)

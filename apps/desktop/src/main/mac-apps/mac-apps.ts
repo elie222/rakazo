@@ -160,6 +160,10 @@ export function createMacApps(deps: {
             deps.helper(kind, command, input, prepared ? undefined : signal),
           confirm: async (prompt) => {
             const pages = reviewPages(prompt.detail);
+            if (!pages.length) {
+              unavailable = true;
+              return false;
+            }
             for (const [index, detail] of pages.entries()) {
               const answer =
                 !signal.aborted && Date.now() < expiresAt && deps.stillFromApp(event)
@@ -251,11 +255,15 @@ export function reviewPages(detail: string) {
   let page = "";
   let lines = 1;
   for (const { segment } of new Intl.Segmenter().segment(detail)) {
+    if (segment.length > 500) return [];
     const breaks = lineCount(segment) - 1;
     const full = lines + breaks > 10;
     if (page && (page.length + segment.length > 500 || full)) {
       const space = page.lastIndexOf(" ");
-      const end = !full && space >= 350 ? space + 1 : page.length;
+      const end =
+        !full && space >= 350 && page.length - space - 1 + segment.length <= 500
+          ? space + 1
+          : page.length;
       pages.push(page.slice(0, end));
       page = page.slice(end);
       lines = lineCount(page);

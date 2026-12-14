@@ -2,7 +2,6 @@ import type { NativeCalendarRequest, RakazoDesktopMacAppRequest } from "@rakazo/
 import { isCalendarOperation, isReminderOperation, nativeDeviceApp } from "@rakazo/contracts";
 import { serveNativeRequests } from "@rakazo/core";
 import type { RpcClient } from "../query/rpc";
-import { selectedSpaceId } from "../query/rpc";
 import { desktopBridge } from "./desktop";
 
 /**
@@ -19,6 +18,7 @@ export function macAppRequest({ operation }: NativeCalendarRequest): RakazoDeskt
 
 export async function serveMacApps(
   rpc: RpcClient,
+  spaceId: string | null,
   botId: string,
   key: string,
   signal: AbortSignal,
@@ -51,7 +51,7 @@ export async function serveMacApps(
           runId: request.runId,
           threadId: request.threadId,
           deviceKey: key,
-          spaceId: selectedSpaceId(),
+          spaceId,
           ...macAppRequest(request),
           remainingMs: request.remainingMs,
         }),

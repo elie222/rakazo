@@ -1,7 +1,7 @@
 // Messages: the person's own texts in the Mac's Messages app.
 //
 //   access   opens the Messages database once; denied without Full Disk Access
-//   recent   {chat?, limit}: the newest messages, in one chat or across all of them
+//   recent   {chat?, people?, limit}: the newest messages, in one chat or across all of them
 //   chat     {chat}: that chat's name and the people in it
 //   send     {chat, text, recipient}: send to one approved participant by ID
 //
@@ -20,7 +20,9 @@ enum MessagesApp {
     },
     "recent": { input in
       let limit = min(max(optionalField(input, "limit", as: Int.self) ?? 20, 1), 50)
-      return try Database().recent(chat: optionalField(input, "chat", as: String.self), limit: limit)
+      let id = optionalField(input, "chat", as: String.self)
+      let approved = try id.map { _ in try field(input, "people", as: [String].self) }
+      return try Database().recent(chat: id, approved: approved, limit: limit)
     },
     "chat": { input in
       guard let chat = try Database().chat(try field(input, "chat")) else {
@@ -57,7 +59,13 @@ enum MessagesApp {
 
     deinit { sqlite3_close(handle) }
 
-    func recent(chat: String?, limit: Int) throws -> [[String: Any]] {
+    func recent(chat: String?, approved: [String]?, limit: Int) throws -> [[String: Any]] {
+      // This read-only connection closes after one command. Keep the roster and texts in one snapshot.
+      if let chat {
+        guard sqlite3_exec(handle, "BEGIN", nil, nil, nil) == SQLITE_OK,
+          let people = try self.chat(chat)?["people"] as? [String], people == approved
+        else { throw HelperError.target }
+      }
       let rows = try query(
         """
         SELECT m.guid, m.text, m.attributedBody, m.is_from_me, m.date, m.service, h.id,
