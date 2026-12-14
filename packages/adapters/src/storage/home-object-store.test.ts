@@ -29,9 +29,9 @@ import {
   checkpointRunComputerWorkspace,
   restoreComputerWorkspace,
 } from "../computers/computer-workspace.js";
+import { createAgentHomeStore } from "./create-home-store.js";
 import { LocalAgentHomeStore } from "./home.js";
 import {
-  createAgentHomeStore,
   HomeSaveConflictError,
   ObjectAgentHomeStore,
   PrismaAgentHomeRecords,
@@ -977,6 +977,21 @@ describe("ObjectAgentHomeStore", () => {
     });
     await store.writeFile("bot-1", "file", "edited", context);
     expect(uploads).toHaveBeenCalledTimes(1);
+  });
+
+  it("discards a late download when another process installs an unsaved edit", async () => {
+    const { root, store, storage, records } = await setup();
+    await store.commit("bot-1", await staged({ file: "original" }), context);
+    const other = new ObjectAgentHomeStore(root, storage, records);
+    const get = storage.get.bind(storage);
+    storage.get = async function* (key) {
+      storage.get = get;
+      vi.spyOn(storage, "put").mockRejectedValueOnce(new Error("offline"));
+      await expect(other.writeFile("bot-1", "file", "edited", context)).rejects.toThrow("offline");
+      yield* get(key);
+    };
+    expect(await store.readFile("bot-1", "file", context)).toBe("edited");
+    expect(await store.evictIdleCaches(Date.now() + 2 * 60 * 60_000)).toBe(0);
   });
 
   it("does not publish a packed edit over a newer failed upload on the same volume", async () => {

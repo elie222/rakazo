@@ -3,6 +3,7 @@ import { constants, createWriteStream } from "node:fs";
 import {
   access,
   chmod,
+  chown,
   lstat,
   mkdir,
   mkdtemp,
@@ -99,7 +100,11 @@ export class LocalAgentHomeStore implements AgentHomeStore {
    * Fills a staging directory beside the home, then swaps it in. An interruption leaves the
    * previous copy, which the next access restores. Callers hold the bot's write lock.
    */
-  protected async replaceHome(botId: string, fill: (staging: string) => Promise<void>) {
+  protected async replaceHome(
+    botId: string,
+    fill: (staging: string) => Promise<void>,
+    publish: (install: () => Promise<void>) => Promise<void> = (install) => install(),
+  ) {
     await this.recoverInterruptedCommit(botId);
     const dest = this.botDir(botId);
     const parent = path.dirname(dest);
@@ -110,20 +115,23 @@ export class LocalAgentHomeStore implements AgentHomeStore {
     const stopHeartbeat = keepFresh(staging);
     try {
       await fill(staging);
-      await removeTree(previous);
-      if (await pathExists(dest)) await rename(dest, previous);
-      try {
-        await rename(staging, dest);
-      } catch (error) {
-        if (!(await pathExists(dest)) && (await pathExists(previous))) {
-          await rename(previous, dest).catch(() => undefined);
+      await publish(async () => {
+        await removeTree(previous);
+        if (await pathExists(dest)) await rename(dest, previous);
+        try {
+          await rename(staging, dest);
+        } catch (error) {
+          if (!(await pathExists(dest)) && (await pathExists(previous))) {
+            await rename(previous, dest).catch(() => undefined);
+          }
+          throw error;
         }
-        throw error;
-      }
-      await removeTree(previous);
+        // Delete the old tree outside the shared lock. The staging name is now free.
+        await moveIfPresent(previous, staging);
+      });
     } finally {
       stopHeartbeat();
-      await rm(staging, { recursive: true, force: true });
+      await removeTree(staging);
     }
   }
 
@@ -279,7 +287,10 @@ export class LocalAgentHomeStore implements AgentHomeStore {
         );
         if (existing) {
           try {
-            await chmod(staged, (await existing.stat()).mode & 0o777);
+            const { uid, gid, mode } = await existing.stat();
+            const replacement = await stat(staged);
+            if (uid !== replacement.uid || gid !== replacement.gid) await chown(staged, uid, gid);
+            await chmod(staged, mode & 0o777);
           } finally {
             await existing.close();
           }

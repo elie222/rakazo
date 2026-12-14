@@ -1,6 +1,6 @@
 import type { SandboxProvider } from "@rakazo/adapter-kit";
 import { deadlineSignal } from "@rakazo/core";
-import type { Pool, PrismaClient } from "@rakazo/db";
+import type { Pool, PoolClient, PrismaClient } from "@rakazo/db";
 import { Prisma, runAsSystem } from "@rakazo/db";
 import { sandboxKindCapabilities } from "../computers/sandbox/sandbox-kind-capabilities.js";
 
@@ -103,52 +103,57 @@ export function homeCacheLock(homeKey: string, mode: "wait" | "try") {
     : Prisma.sql`SELECT pg_try_advisory_xact_lock(${key}) AS acquired`;
 }
 
-/**
- * Keep the transaction open through the filesystem rename, without Prisma's interactive
- * transaction deadline. The row lock fences boot claims, including remote disk hydration.
- * Recursive deletion and provider calls stay outside the transaction.
- */
-export function withHomeEvictionLock<T>(
-  pool: Pool,
-  homeKey: string,
-  work: (current: HomeCacheState | undefined) => Promise<T>,
-) {
-  return runAsSystem("detach an idle cached home", async () => {
+const CACHE_STATE = `SELECT id, "spaceId", "userId", kind, state, "providerRef", "homeRestoreId" AS "restoreId", "updatedAt" AT TIME ZONE 'UTC' AS "updatedAt",
+  CASE WHEN "homeStorageId" IS NOT NULL AND "homeStorageKey" IS NOT NULL THEN "homeStorageRevision" END AS "storedRevision"
+  FROM computers WHERE "homeKey" = $1`;
+
+/** A transaction deadline cannot cancel a filesystem operation that is already in flight. */
+function cacheTransaction<T>(pool: Pool, work: (client: PoolClient) => Promise<T>) {
+  return runAsSystem("coordinate home cache operations", async () => {
     const client = await pool.connect();
     let destroy = true;
     try {
       await client.query("BEGIN");
       await client.query("SET LOCAL idle_in_transaction_session_timeout = 0");
-      const lock = homeCacheLock(homeKey, "try");
-      const resultLock = await client.query<{ acquired: boolean }>(lock.text, lock.values);
-      if (!resultLock.rows[0]?.acquired) {
-        await client.query("ROLLBACK");
-        destroy = false;
-        return;
-      }
-      const locked = await client
-        .query<HomeCacheState>(
-          `SELECT id, "spaceId", "userId", kind, state, "providerRef", "homeRestoreId" AS "restoreId", "updatedAt" AT TIME ZONE 'UTC' AS "updatedAt",
-          CASE WHEN "homeStorageId" IS NOT NULL AND "homeStorageKey" IS NOT NULL THEN "homeStorageRevision" END AS "storedRevision"
-         FROM computers WHERE "homeKey" = $1 FOR UPDATE NOWAIT`,
-          [homeKey],
-        )
-        .catch((error: unknown) => {
-          // NOWAIT contention is a normal skip. A missing row still needs orphan cleanup.
-          if ((error as { code?: string })?.code === "55P03") return undefined;
-          throw error;
-        });
-      if (!locked) {
-        await client.query("ROLLBACK");
-        destroy = false;
-        return;
-      }
-      const result = await work(locked.rows[0]);
+      const result = await work(client);
       await client.query("COMMIT");
       destroy = false;
       return result;
     } finally {
       client.release(destroy);
     }
+  });
+}
+
+export function withHomeCacheLock<T>(
+  pool: Pool,
+  homeKey: string,
+  work: (state: () => Promise<HomeCacheState | undefined>) => Promise<T>,
+) {
+  return cacheTransaction(pool, async (client) => {
+    const lock = homeCacheLock(homeKey, "wait");
+    await client.query(lock.text, lock.values);
+    return work(async () => (await client.query<HomeCacheState>(CACHE_STATE, [homeKey])).rows[0]);
+  });
+}
+
+/** The row lock fences boot claims. Busy homes wait for a later sweep. */
+export function withHomeEvictionLock<T>(
+  pool: Pool,
+  homeKey: string,
+  work: (current: HomeCacheState | undefined) => Promise<T>,
+) {
+  return cacheTransaction(pool, async (client) => {
+    const lock = homeCacheLock(homeKey, "try");
+    const resultLock = await client.query<{ acquired: boolean }>(lock.text, lock.values);
+    if (!resultLock.rows[0]?.acquired) return;
+    const locked = await client
+      .query<HomeCacheState>(`${CACHE_STATE} FOR UPDATE NOWAIT`, [homeKey])
+      .catch((error: unknown) => {
+        // COMMIT rolls back an aborted transaction. Keep the connection for the next user.
+        if ((error as { code?: string })?.code === "55P03") return undefined;
+        throw error;
+      });
+    if (locked) return work(locked.rows[0]);
   });
 }

@@ -93,8 +93,9 @@ describePostgres("agent home storage records (PostgreSQL)", () => {
         state: "stopped",
       },
     });
-    const records = new PrismaAgentHomeRecords(db.prisma, memoryRing());
-    await records.withCacheLock(homeKey, async () => {
+    const records = new PrismaAgentHomeRecords(db.prisma, memoryRing(), db.pool);
+    await records.withCacheLock(homeKey, async (state) => {
+      expect((await state())?.state).toBe("stopped");
       expect(await withHomeEvictionLock(db.pool, homeKey, async () => "detached")).toBeUndefined();
     });
     await runAsSystem("hold a lifecycle update during eviction", () =>

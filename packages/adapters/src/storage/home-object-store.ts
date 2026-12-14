@@ -12,12 +12,18 @@ import type {
   WorkspaceExportLimits,
 } from "@rakazo/adapter-kit";
 import { retry } from "@rakazo/core";
-import type { ContentKeyRing, ContentLocation, DataKey, HeldLease, PrismaClient } from "@rakazo/db";
+import type {
+  ContentKeyRing,
+  ContentLocation,
+  DataKey,
+  HeldLease,
+  Pool,
+  PrismaClient,
+} from "@rakazo/db";
 import {
   assertLeaseHeld,
   ContentDecryptionError,
   ciphertextKeyId,
-  contentEncryptionOf,
   decryptText,
   encryptText,
   LeaseLostError,
@@ -27,8 +33,6 @@ import {
 } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { sandboxKindCapabilities } from "../computers/sandbox/sandbox-kind-capabilities.js";
-import { createObjectStorage } from "./create-object-storage.js";
-import { createRemoteDiskProvider } from "./create-remote-disk.js";
 import { LocalAgentHomeStore, newRevision } from "./home.js";
 import type { HomeArchiveLimits } from "./home-archive.js";
 import {
@@ -43,6 +47,7 @@ import {
   homeCacheLock,
   homeCacheState,
   sameComputer,
+  withHomeCacheLock,
   withHomeEvictionLock,
 } from "./home-cache-lock.js";
 import type {
@@ -51,7 +56,7 @@ import type {
   MountedHomeCheckpoint,
   StoredHome,
 } from "./home-records.js";
-import { PrismaRemoteDiskHomeRecords, RemoteDiskAgentHomeStore } from "./home-remote-disk.js";
+import { RemoteDiskAgentHomeStore } from "./home-remote-disk.js";
 import type { HomeVersion } from "./home-versions.js";
 import {
   cacheProposal,
@@ -64,7 +69,6 @@ import {
   restoreHomeVersion,
   storedHomeRevisions,
 } from "./home-versions.js";
-import { workspaceSaveLimits } from "./workspace-save-policy.js";
 
 type FileEdit = { filePath: string; content: string };
 
@@ -360,34 +364,67 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
     botId: string,
     { keepLiveCache = false, signal }: { keepLiveCache?: boolean; signal?: AbortSignal } = {},
   ): Promise<void> {
-    await this.withBotWrite(botId, async () => {
-      signal?.throwIfAborted();
-      // A running computer's mounted copy can be newer than any save, so it is never replaced.
-      // A folder whose revision was forgotten is not that copy, even once something recreates it.
-      if (keepLiveCache && (await this.localRevision(botId)) && (await this.hasCache(botId)))
-        return;
-      // A reader either refreshes the idle cutoff before eviction or sees the detached copy gone.
-      await this.records.withCacheLock(botId, () => this.touchRevision(botId));
-      const { stored, local, fromStorage } = await this.loadCacheRevision(botId);
-      signal?.throwIfAborted();
-      if (!stored?.revision) {
-        if (fromStorage && !(await this.isLiveCache(botId))) await this.removeCopy(botId);
-        return;
-      }
-      // A removed cache directory leaves its marker behind; only a present copy counts.
-      if (local === stored.revision && (await this.hasCache(botId))) {
-        // Copies downloaded before downloads were recorded are recognized by matching the revision.
-        if (!fromStorage) await this.markDownloaded(botId);
-        return;
-      }
-      const revision = stored.revision;
-      await this.replaceHome(botId, async (staging) => {
-        await unpackHome(this.download(stored, revision, signal), staging, this.limits, signal);
-        signal?.throwIfAborted();
-      });
-      await this.markDownloaded(botId);
-      await super.writeRevision(botId, revision);
-    });
+    await this.withBotWrite(botId, () =>
+      retry(
+        async () => {
+          signal?.throwIfAborted();
+          // A running computer's mounted copy can be newer than any save, so it is never replaced.
+          // A folder whose revision was forgotten is not that copy, even once something recreates it.
+          if (keepLiveCache && (await this.localRevision(botId)) && (await this.hasCache(botId)))
+            return;
+          // A reader either refreshes the idle cutoff before eviction or sees the detached copy gone.
+          const marker = await this.records.withCacheLock(botId, async () => {
+            await this.touchRevision(botId);
+            return this.localRevision(botId);
+          });
+          const { stored, local, fromStorage } = await this.loadCacheRevision(botId);
+          signal?.throwIfAborted();
+          const publish = (install: () => Promise<void>) =>
+            this.records.withCacheLock(botId, async (state) => {
+              const current = await state();
+              signal?.throwIfAborted();
+              if (
+                (current?.storedRevision ?? null) !== (stored?.revision ?? null) ||
+                (current?.restoreId ?? null) !== (stored?.restoreId ?? null) ||
+                (await this.localRevision(botId)) !== marker
+              )
+                throw new StaleHomeCacheError();
+              await install();
+            });
+          if (!stored?.revision) {
+            if (fromStorage && !(await this.isLiveCache(botId)))
+              await publish(() => this.removeCopy(botId));
+            return;
+          }
+          // A removed cache directory leaves its marker behind; only a present copy counts.
+          if (local === stored.revision && (await this.hasCache(botId))) {
+            // Copies downloaded before downloads were recorded are recognized by matching the revision.
+            if (!fromStorage) await this.markDownloaded(botId);
+            return;
+          }
+          const revision = stored.revision;
+          await this.replaceHome(
+            botId,
+            async (staging) => {
+              await unpackHome(
+                this.download(stored, revision, signal),
+                staging,
+                this.limits,
+                signal,
+              );
+              signal?.throwIfAborted();
+            },
+            (install) =>
+              publish(async () => {
+                await install();
+                await this.markDownloaded(botId);
+                await super.writeRevision(botId, revision);
+              }),
+          );
+        },
+        { attempts: 3, delayMs: 0, retryable: (error) => error instanceof StaleHomeCacheError },
+      ),
+    );
   }
 
   /**
@@ -714,6 +751,7 @@ export class PrismaAgentHomeRecords implements AgentHomeRecords {
       "computer" | "computerHomeVersion" | "$transaction"
     >,
     private readonly ring: Pick<ContentKeyRing, "current" | "byId">,
+    private readonly pool?: Pool,
   ) {}
 
   // The caller already decided who may use this home; the row only says where it is stored.
@@ -868,6 +906,7 @@ export class PrismaAgentHomeRecords implements AgentHomeRecords {
     homeKey: string,
     work: (state: () => Promise<HomeCacheState | undefined>) => Promise<T>,
   ) {
+    if (this.pool) return withHomeCacheLock(this.pool, homeKey, work);
     return runAsSystem("coordinate home cache readers and eviction", () =>
       this.prisma.$transaction(async (tx) => {
         await tx.$executeRaw(homeCacheLock(homeKey, "wait"));
@@ -903,56 +942,6 @@ export class PrismaAgentHomeRecords implements AgentHomeRecords {
     if (key.length !== 32) throw new ContentDecryptionError("Stored home key is malformed");
     return { id: row.homeStorageId, spaceId: row.spaceId, version: 1, key };
   }
-}
-
-/**
- * Where homes live: `HOME_STORAGE=local` keeps them under `DATA_DIR` even when object storage is
- * configured for files; `object` (the default) stores them in object storage when it is set.
- */
-export function homeStorageMode(env: NodeJS.ProcessEnv = process.env): "local" | "object" {
-  const mode = env.HOME_STORAGE?.trim().toLowerCase() || "object";
-  if (mode !== "local" && mode !== "object")
-    throw new Error('HOME_STORAGE must be "local" or "object"');
-  return mode;
-}
-
-/**
- * The home store for this deployment: remote POSIX disk when `REMOTE_DISK_PROVIDER` is configured
- * (and `HOME_STORAGE` is not `local`), object storage when `OBJECT_STORAGE_BUCKET` is set and
- * `HOME_STORAGE` is not `local`, otherwise homes stay on local disk under `DATA_DIR`.
- */
-export function createAgentHomeStore(
-  dataDir: string,
-  prisma: PrismaClient,
-  env: NodeJS.ProcessEnv = process.env,
-  /** Read once at startup; defaults to the environment's `WORKSPACE_SAVE_MAX_GB`. */
-  saveLimits: WorkspaceExportLimits = workspaceSaveLimits(env),
-): LocalAgentHomeStore {
-  const localOnly = homeStorageMode(env) === "local";
-  const storage = localOnly ? undefined : createObjectStorage(env);
-  let base: LocalAgentHomeStore;
-  if (!storage) {
-    base = new LocalAgentHomeStore(dataDir, saveLimits);
-  } else {
-    const ring = contentEncryptionOf(prisma)?.ring;
-    if (!ring) throw new Error("Storing homes in object storage needs content encryption keys");
-    base = new ObjectAgentHomeStore(
-      dataDir,
-      storage,
-      new PrismaAgentHomeRecords(prisma, ring),
-      DEFAULT_HOME_ARCHIVE_LIMITS,
-      saveLimits,
-    );
-  }
-  const remoteDisk = localOnly ? undefined : createRemoteDiskProvider(env);
-  if (!remoteDisk) return base;
-  return new RemoteDiskAgentHomeStore(
-    dataDir,
-    remoteDisk,
-    new PrismaRemoteDiskHomeRecords(prisma),
-    base,
-    saveLimits,
-  );
 }
 
 /** Returns the deployment's `ObjectAgentHomeStore`, including when wrapped by remote disks. */
