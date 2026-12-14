@@ -1558,6 +1558,25 @@ describe("the local cache of object-backed homes", () => {
     expect(await entries(path.join(root, "homes"))).toEqual(["mounted"]);
   });
 
+  it("evicts an optional mount only when the same pod is confirmed unmounted", async () => {
+    const { rows, store } = await setup();
+    const row = rows[0]!;
+    Object.assign(row, { kind: "kubernetes", state: "running", providerRef: "pod" });
+    await store.commit("bot-1", await staged({ file: "saved" }), context);
+    await store.hydrate("bot-1");
+    const later = Date.now() + 2 * 60 * 60_000;
+    const sweep = (hasMountedHome: () => Promise<boolean>) =>
+      store.evictIdleCaches(later, { sandbox: { hasMountedHome } });
+    expect(await sweep(async () => true)).toBe(0);
+    expect(
+      await sweep(async () => {
+        row.providerRef = "replacement";
+        return false;
+      }),
+    ).toBe(0);
+    expect(await sweep(async () => false)).toBe(1);
+  });
+
   it("continues when a different process removes a cache during eviction", async () => {
     const { root, store, records, storage } = await setup(["first", "second"]);
     for (const key of ["first", "second"]) {

@@ -38,6 +38,8 @@ import {
   packHome,
   unpackHome,
 } from "./home-archive.js";
+import type { HomeCacheOptions, HomeCacheState } from "./home-cache-lock.js";
+import { canDetachHome, withHomeEvictionLock } from "./home-cache-lock.js";
 import { PrismaRemoteDiskHomeRecords, RemoteDiskAgentHomeStore } from "./home-remote-disk.js";
 import type { HomeVersion, HomeVersions } from "./home-versions.js";
 import {
@@ -67,8 +69,6 @@ export interface StoredHome {
   revision: string | null;
   key: DataKey;
 }
-
-type HomeCacheState = { kind: string; state: string; stored: boolean };
 
 type MountedHomeCheckpoint = { lease: HeldLease; at: Date; screenGeneration: number };
 type HomePublication = {
@@ -303,8 +303,9 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
    */
   async evictCache(
     botId: string,
-    { idleBefore, signal }: { idleBefore?: number; signal?: AbortSignal } = {},
+    options: HomeCacheOptions & { idleBefore?: number } = {},
   ): Promise<boolean> {
+    const { idleBefore, signal, pool } = options;
     const idle = async () => {
       if (signal?.aborted || this.readers.has(botId)) return false;
       if (idleBefore === undefined) return true;
@@ -312,20 +313,24 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
       return used !== undefined && used <= idleBefore;
     };
     if (!(await idle())) return false;
+    const before = await this.records.cacheState(botId);
+    if (before && !(await canDetachHome(botId, before, options))) return false;
+    const detach = async (current: HomeCacheState | undefined) => {
+      if (
+        current?.id !== before?.id ||
+        current?.kind !== before?.kind ||
+        current?.state !== before?.state ||
+        current?.providerRef !== before?.providerRef ||
+        current?.updatedAt.getTime() !== before?.updatedAt.getTime()
+      )
+        return;
+      if (!current?.stored && !(await this.isDownloaded(botId))) return;
+      if (await idle()) return this.detachIdleCache(botId);
+    };
     const remove = await this.withBotWrite(botId, () =>
-      this.records.withCacheLock(botId, async (state) => {
-        if (signal?.aborted) return;
-        const current = await state();
-        // A boot can change providers. Optional mounts may outlive a storage configuration change.
-        if (
-          current &&
-          (current.state === "booting" ||
-            sandboxKindCapabilities(current.kind).serverHomeMount !== "never")
-        )
-          return;
-        if (!current?.stored && !(await this.isDownloaded(botId))) return;
-        if (await idle()) return this.detachIdleCache(botId);
-      }),
+      pool
+        ? withHomeEvictionLock(pool, botId, detach)
+        : this.records.withCacheLock(botId, async (state) => detach(await state())),
     );
     if (!remove) return false;
     await remove();
@@ -335,8 +340,9 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
   /** Leave several reader heartbeats even when disk space is low. */
   async evictIdleCaches(
     now = Date.now(),
-    { space, signal }: { space?: Pick<StatsFs, "bavail" | "blocks">; signal?: AbortSignal } = {},
+    options: HomeCacheOptions & { space?: Pick<StatsFs, "bavail" | "blocks"> } = {},
   ): Promise<number> {
+    const { space, signal } = options;
     const homes = await this.localHomes();
     if (!homes.length) return 0;
     const disk =
@@ -348,7 +354,7 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
       if (
         await bestEffort(
           "evict idle home cache",
-          this.evictCache(botId, { idleBefore: now - idleMs, signal }),
+          this.evictCache(botId, { ...options, idleBefore: now - idleMs }),
         )
       )
         evicted += 1;
@@ -829,6 +835,11 @@ export class PrismaAgentHomeRecords implements AgentHomeRecords {
       db.computer.findUnique({
         where: { homeKey },
         select: {
+          id: true,
+          spaceId: true,
+          userId: true,
+          providerRef: true,
+          updatedAt: true,
           kind: true,
           state: true,
           homeStorageId: true,
@@ -839,6 +850,11 @@ export class PrismaAgentHomeRecords implements AgentHomeRecords {
     );
     return row
       ? {
+          id: row.id,
+          spaceId: row.spaceId,
+          userId: row.userId,
+          providerRef: row.providerRef,
+          updatedAt: row.updatedAt,
           kind: row.kind,
           state: row.state,
           stored: Boolean(row.homeStorageId && row.homeStorageKey && row.homeStorageRevision),

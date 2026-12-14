@@ -1,4 +1,4 @@
-import type { LocalAgentHomeStore } from "@rakazo/adapters";
+import type { HomeCacheOptions, LocalAgentHomeStore } from "@rakazo/adapters";
 import {
   HOME_CACHE_SWEEP_INTERVAL_MS,
   RemoteDiskAgentHomeStore,
@@ -14,10 +14,11 @@ import { homeRetentionSweep } from "./home-retention.js";
 
 export function startHomeCleanup(
   home: LocalAgentHomeStore,
+  options: HomeCacheOptions,
   retention?: Omit<HomeRetentionDeps, "remoteDiskHome" | "onError">,
 ) {
   const stopSweep = startPeriodicSweep(
-    (signal) => sweepHomeCache(home, Date.now(), signal),
+    (signal) => sweepHomeCache(home, Date.now(), { ...options, signal }),
     (error) => getLogger().error("home cache cleanup", error),
     HOME_CACHE_SWEEP_INTERVAL_MS,
   );

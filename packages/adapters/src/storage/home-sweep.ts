@@ -1,6 +1,7 @@
 import type { AgentHomeStore } from "@rakazo/adapter-kit";
 import { getLogger } from "@rakazo/logging";
 import { LocalAgentHomeStore } from "./home.js";
+import type { HomeCacheOptions } from "./home-cache-lock.js";
 import { unwrapObjectAgentHomeStore } from "./home-object-store.js";
 import { RemoteDiskAgentHomeStore } from "./home-remote-disk.js";
 
@@ -12,11 +13,12 @@ export const HOME_CACHE_SWEEP_INTERVAL_MS = 10 * 60_000;
 export async function sweepHomeCache(
   home: LocalAgentHomeStore,
   now = Date.now(),
-  signal?: AbortSignal,
+  options: HomeCacheOptions = {},
 ) {
+  const { signal } = options;
   const staging = await home.removeStaleStaging(now, signal);
   if (signal?.aborted) return;
-  const cached = (await unwrapObjectAgentHomeStore(home)?.evictIdleCaches(now, { signal })) ?? 0;
+  const cached = (await unwrapObjectAgentHomeStore(home)?.evictIdleCaches(now, options)) ?? 0;
   if (staging || cached)
     getLogger().info("home.cache.swept", {
       "home.staging.removed": staging,
@@ -28,7 +30,10 @@ export async function sweepHomeCache(
  * Home cleanup for the worker's reconciler: staging left by killed processes and idle cached
  * copies every ten minutes, and unowned objects or remote disks hourly.
  */
-export function homeStorageSweeper(home: AgentHomeStore): (() => Promise<void>) | undefined {
+export function homeStorageSweeper(
+  home: AgentHomeStore,
+  options: HomeCacheOptions,
+): (() => Promise<void>) | undefined {
   if (!(home instanceof LocalAgentHomeStore)) return undefined;
   const objectStore = unwrapObjectAgentHomeStore(home);
   let lastCache: number | undefined;
@@ -38,7 +43,7 @@ export function homeStorageSweeper(home: AgentHomeStore): (() => Promise<void>) 
     const now = Date.now();
     if (lastCache === undefined || now - lastCache >= HOME_CACHE_SWEEP_INTERVAL_MS) {
       lastCache = now;
-      await sweepHomeCache(home, now);
+      await sweepHomeCache(home, now, options);
     }
     let firstError: unknown;
     if (

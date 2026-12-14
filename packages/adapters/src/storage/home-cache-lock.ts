@@ -1,0 +1,82 @@
+import type { SandboxProvider } from "@rakazo/adapter-kit";
+import { deadlineSignal } from "@rakazo/core";
+import type { Pool } from "@rakazo/db";
+import { runAsSystem } from "@rakazo/db";
+import { sandboxKindCapabilities } from "../computers/sandbox/sandbox-kind-capabilities.js";
+
+export interface HomeCacheState {
+  id: string;
+  spaceId: string;
+  userId: string;
+  providerRef: string | null;
+  kind: string;
+  state: string;
+  stored: boolean;
+  updatedAt: Date;
+}
+
+export interface HomeCacheOptions {
+  pool?: Pool;
+  sandbox?: Pick<SandboxProvider, "hasMountedHome">;
+  signal?: AbortSignal;
+}
+
+/** Probe optional mounts outside the lock. A changed lifecycle stamp invalidates the result. */
+export async function canDetachHome(
+  homeKey: string,
+  row: HomeCacheState,
+  { sandbox, signal }: HomeCacheOptions,
+) {
+  if (row.state === "booting") return false;
+  const mount = sandboxKindCapabilities(row.kind).serverHomeMount;
+  if (mount !== "optional") return mount === "never";
+  if (!row.providerRef || !sandbox?.hasMountedHome) return false;
+  const operationId = "home-cache-cleanup";
+  return (
+    (await sandbox.hasMountedHome(
+      { id: row.id, botId: homeKey, providerRef: row.providerRef, kind: row.kind },
+      {
+        operationId,
+        traceId: operationId,
+        spaceId: row.spaceId,
+        userId: row.userId,
+        signal: deadlineSignal(5000, signal),
+      },
+    )) === false
+  );
+}
+
+/**
+ * Keep the transaction open through the filesystem rename, without Prisma's interactive
+ * transaction deadline. The row lock fences boot claims, including remote disk hydration.
+ * Recursive deletion and provider calls stay outside the transaction.
+ */
+export function withHomeEvictionLock<T>(
+  pool: Pool,
+  homeKey: string,
+  work: (current: HomeCacheState | undefined) => Promise<T>,
+) {
+  return runAsSystem("detach an idle cached home", async () => {
+    const client = await pool.connect();
+    let destroy = true;
+    try {
+      await client.query("BEGIN");
+      await client.query("SET LOCAL idle_in_transaction_session_timeout = 0");
+      await client.query("SELECT pg_advisory_xact_lock(hashtext('home-cache'), hashtext($1))", [
+        homeKey,
+      ]);
+      const { rows } = await client.query<HomeCacheState>(
+        `SELECT id, "spaceId", "userId", kind, state, "providerRef", "updatedAt" AT TIME ZONE 'UTC' AS "updatedAt",
+          ("homeStorageId" IS NOT NULL AND "homeStorageKey" IS NOT NULL AND "homeStorageRevision" IS NOT NULL) AS stored
+         FROM computers WHERE "homeKey" = $1 FOR UPDATE NOWAIT`,
+        [homeKey],
+      );
+      const result = await work(rows[0]);
+      await client.query("COMMIT");
+      destroy = false;
+      return result;
+    } finally {
+      client.release(destroy);
+    }
+  });
+}

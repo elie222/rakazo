@@ -641,6 +641,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
 
   const stopHomeCleanup = startHomeCleanup(
     home,
+    { pool: created.pool, sandbox },
     email && billing
       ? {
           prisma,

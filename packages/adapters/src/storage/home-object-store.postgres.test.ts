@@ -9,6 +9,7 @@ import {
   runAsSystem,
 } from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { withHomeEvictionLock } from "./home-cache-lock.js";
 import { PrismaAgentHomeRecords } from "./home-object-store.js";
 import { HomeRestoreRunningError, HomeVersionNotFoundError } from "./home-versions.js";
 
@@ -71,11 +72,43 @@ describePostgres("agent home storage records (PostgreSQL)", () => {
     });
     expect(finished.count).toBe(1);
     expect((await records.load(homeKey))?.revision).toBe("rev-1");
-    expect(await records.withCacheLock(homeKey, (state) => state())).toEqual({
+    const current = await records.withCacheLock(homeKey, (state) => state());
+    expect(await withHomeEvictionLock(db.pool, homeKey, async (row) => row)).toEqual(current);
+    expect(current).toMatchObject({
       kind: "fake",
       state: "suspended",
       stored: true,
     });
+  });
+
+  it("holds off a boot claim and a reader until the cache has been detached", async () => {
+    const homeKey = `cache-${randomUUID()}`;
+    await system.computer.create({
+      data: {
+        userId: identity.userId,
+        spaceId: identity.spaceId,
+        scopeKey: homeKey,
+        homeKey,
+        kind: "fake",
+        state: "stopped",
+      },
+    });
+    await withHomeEvictionLock(db.pool, homeKey, async (current) => {
+      expect(current?.state).toBe("stopped");
+      await runAsSystem("check home eviction exclusion", async () => {
+        const result = await db.pool.query(
+          "SELECT pg_try_advisory_xact_lock(hashtext('home-cache'), hashtext($1)) AS acquired",
+          [homeKey],
+        );
+        expect(result.rows[0].acquired).toBe(false);
+        await expect(
+          db.pool.query('SELECT id FROM computers WHERE "homeKey" = $1 FOR UPDATE NOWAIT', [
+            homeKey,
+          ]),
+        ).rejects.toMatchObject({ code: "55P03" });
+      });
+    });
+    await system.computer.update({ where: { homeKey }, data: { state: "booting" } });
   });
 
   it("leaves the revision where it was when its version cannot be recorded", async () => {

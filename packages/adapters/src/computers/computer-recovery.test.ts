@@ -132,7 +132,16 @@ function objectHome(root: string, revision: string | null = null) {
     restore: async () => undefined,
     revisions: async () => new Map(),
     withCacheLock: (key, work) => work(() => records.cacheState(key)),
-    cacheState: async () => ({ kind: "desktop", state: "stopped", stored: true }),
+    cacheState: async () => ({
+      id: "computer",
+      spaceId: "space",
+      userId: "user",
+      providerRef: null,
+      updatedAt: new Date(0),
+      kind: "desktop",
+      state: "stopped",
+      stored: true,
+    }),
   };
   const host = (dir: string) => new ObjectAgentHomeStore(path.join(root, dir), storage, records);
   return Object.assign(host("object-homes"), { otherHost: () => host("other-host") });
