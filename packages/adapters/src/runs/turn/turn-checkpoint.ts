@@ -1,6 +1,8 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { Message, ToolCall } from "@earendil-works/pi-ai";
 import type { AgentRunModel } from "@rakazo/adapter-kit";
+import { redactSecrets } from "@rakazo/core";
+import { redactConnectorPayload } from "../../integrations/connector-safety.js";
 import { TRANSCRIPT_RESULT_OMITTED } from "../../meetings/meeting-chat.prompt.js";
 import { READ_MEETING_TRANSCRIPT } from "../../meetings/meeting-chat.tool-definition.js";
 import {
@@ -55,11 +57,23 @@ export interface TurnCheckpoint {
   executionMode?: "parallel" | "sequential";
 }
 
-export function serializeTurnCheckpoint(checkpoint: TurnCheckpoint): string {
-  return JSON.stringify({
-    ...checkpoint,
-    messages: checkpoint.messages.map(withoutSavedToolEvidence),
-  });
+export function serializeTurnCheckpoint(
+  checkpoint: TurnCheckpoint,
+  coordinates?: string[],
+): string {
+  // Keep counters and version numbers intact even when a coordinate is zero or one.
+  function redact(key: string, value: unknown) {
+    if (!coordinates || value === undefined) return value;
+    if (key === "arguments" || key === "details") return redactConnectorPayload(value, coordinates);
+    return typeof value === "string" ? redactSecrets(value, coordinates) : value;
+  }
+  return JSON.stringify(
+    {
+      ...checkpoint,
+      messages: checkpoint.messages.map(withoutSavedToolEvidence),
+    },
+    coordinates ? redact : undefined,
+  );
 }
 
 /** Keep the wire result paired with its call without saving the evidence the tool read. */
@@ -68,7 +82,7 @@ export function withoutSavedToolEvidence<T extends AgentMessage>(message: T): T 
   const note =
     message.toolName === READ_MEETING_TRANSCRIPT
       ? TRANSCRIPT_RESULT_OMITTED
-      : message.toolName === READ_TOOL_RESULT
+      : message.toolName === READ_TOOL_RESULT || message.toolName === "get_current_location"
         ? TOOL_RESULT_UNAVAILABLE
         : undefined;
   if (!note) {

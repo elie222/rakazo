@@ -2,6 +2,7 @@ import { MemoryRevisionConflictError } from "@rakazo/adapter-kit";
 import { HistoryReadInputSchema, HistorySearchInputSchema } from "@rakazo/contracts";
 import { describe, expect, it, vi } from "vitest";
 import { MAX_RECALLED_MEMORY_CHARS } from "../../memory/recalled-memory.js";
+import { locationSecrets } from "../../personal-location/location-secrets.js";
 import { RememberInputSchema } from "../../tools/builtin-conversation.tool-definition.js";
 import { memoryTools, withoutBlankFields } from "./run-tools-memory.js";
 import { ARCHIVE_EDIT_REFUSAL, PRIVATE_BOT_MEMORY_REFUSAL } from "./run-tools-memory.prompt.js";
@@ -208,18 +209,19 @@ describe("remembering in another private memory document", () => {
   };
 
   it("refuses a location in durable memory or an expiry condition", async () => {
+    const secrets = locationSecrets("45.500", "-73.000");
     for (const operation of [
-      { action: "add", content: "Near 45.502" },
-      { action: "add", content: "Going out", until: "Near 45.502" },
+      { action: "add", content: "Near 45.5" },
+      { action: "add", content: "Going out", until: "Near -73" },
     ]) {
-      const { memory, result } = remember({ operations: [operation] }, [], ["45.502"]);
+      const { memory, result } = remember({ operations: [operation] }, [], secrets);
       await expect(result).resolves.toEqual({ error: expect.any(String) });
       expect(memory.commit).not.toHaveBeenCalled();
     }
     const save = vi.fn();
     await memoryTools.save_memory!(
-      { secrets: ["45.502"], memory: { semantic: { save } } } as never,
-      { args: { content: "Near 45.502" }, finish: (v: unknown) => v } as never,
+      { secrets, memory: { semantic: { save } } } as never,
+      { args: { content: "Near 73" }, finish: (v: unknown) => v } as never,
     );
     expect(save).not.toHaveBeenCalled();
   });

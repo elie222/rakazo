@@ -37,12 +37,18 @@ function answer(command, input) {
         }
       : undefined;
   const find = () => {
-    // A Message-ID can repeat across accounts; the account from search picks the copy.
-    const message = mailbox()
-      .messages.whose({ messageId: input.messageId })()
-      .find((each) => !input.account || short(each.mailbox().account().name()) === input.account);
-    if (!message) throw new Error("missing");
-    return message;
+    // Internet Message-IDs can repeat. Bind the read to the exact Mail copy shown for consent.
+    const matches = mailbox().messages.whose({ messageId: input.messageId })();
+    if (command === "summary") {
+      const message = matches.find((each) =>
+        !input.account || short(each.mailbox().account().name()) === input.account);
+      if (!message) throw new Error("missing");
+      return message;
+    }
+    const approved = matches.filter((each) =>
+      each.id() === input.localId && each.mailbox().account().id() === input.accountId);
+    if (approved.length !== 1) throw new Error("missing");
+    return approved[0];
   };
   const summary = (message) => {
     const found = row(
@@ -59,8 +65,10 @@ function answer(command, input) {
     case "access":
       Mail.accounts.name();
       return true;
-    case "summary":
-      return summary(find());
+    case "summary": {
+      const message = find();
+      return { ...summary(message), localId: message.id(), accountId: message.mailbox().account().id() };
+    }
     case "search_mac_mail": {
       const query = input.query;
       const found = mailbox().messages.whose({

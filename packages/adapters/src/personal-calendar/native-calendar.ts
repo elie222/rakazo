@@ -41,7 +41,11 @@ export const nativeCalendarDeviceDigest = (key: string) =>
   (key.startsWith(MAC_DEVICE_PREFIX) ? MAC_DEVICE_PREFIX : "") +
   createHash("sha256").update(key).digest("hex");
 
-type RequestId = Pick<Request, "id" | "runId" | "threadId">;
+type RequestId = Pick<Request, "id" | "runId" | "threadId"> & { attemptId?: string };
+
+// After the client starts, reserve the helper's full runtime and a result round trip.
+const COMPLETION_MS = 90_000 + 10_000;
+const START_WINDOW_MS = 15_000;
 
 export async function pruneExpiredNativeCalendarRequests(store: Store, now: Date) {
   // A running or resumable turn still needs its write record to prevent another save.
@@ -171,15 +175,41 @@ export async function pendingNativeCalendar(store: Store, session: Device, botId
 }
 
 export async function claimNativeCalendar(store: Store, session: Device, request: RequestId) {
-  const where = { ...requestWhere(session, request), status: "pending" };
-  const row = await store.nativeCalendarRequest.findFirst({ where });
-  if (!row) return null;
-  const payload = requestDto(row, request.threadId);
-  const claimed = await store.nativeCalendarRequest.updateMany({
-    where,
-    data: { status: "claimed" },
+  const pending = { ...requestWhere(session, request), status: "pending" };
+  const row = await store.nativeCalendarRequest.findFirst({ where: pending });
+  const { attemptId } = request;
+  if (row) {
+    const payload = requestDto(row, request.threadId);
+    const expiresAt = new Date(Date.now() + START_WINDOW_MS + COMPLETION_MS);
+    const claimed = await store.nativeCalendarRequest.updateMany({
+      where: { ...requestWhere(session, request), status: "pending" },
+      // The encrypted result slot holds the attempt until its terminal receipt replaces it.
+      data: { status: "claimed", ...(attemptId && { result: { attemptId }, expiresAt }) },
+    });
+    if (claimed.count) {
+      if (attemptId)
+        payload.remainingMs = Math.max(0, expiresAt.getTime() - Date.now() - COMPLETION_MS);
+      return payload;
+    }
+  }
+  if (!attemptId) return null;
+  const existing = await store.nativeCalendarRequest.findFirst({
+    where: { ...requestWhere(session, request), status: "claimed" },
   });
-  return claimed.count === 1 ? payload : null;
+  if (!existing || !sameAttempt(existing, attemptId)) return null;
+  const remainingMs = existing.expiresAt.getTime() - Date.now() - COMPLETION_MS;
+  return remainingMs > 0 ? { ...requestDto(existing, request.threadId), remainingMs } : null;
+}
+
+function sameAttempt(row: NativeCalendarRequest, attemptId?: string) {
+  const marker = row.result;
+  if (marker === null) return !attemptId;
+  return (
+    !!attemptId &&
+    typeof marker === "object" &&
+    "attemptId" in marker &&
+    marker.attemptId === attemptId
+  );
 }
 
 export async function finishNativeCalendar(
@@ -190,7 +220,7 @@ export async function finishNativeCalendar(
 ) {
   const where = { ...requestWhere(session, request), status: "claimed" };
   const row = await deps.prisma.nativeCalendarRequest.findFirst({ where });
-  if (!row) return false;
+  if (!row || !sameAttempt(row, request.attemptId)) return false;
   if (response.status === "ok") {
     const operation = requestDto(row, request.threadId).operation;
     const parsed = NativeDeviceResults[operation.action].safeParse(response.data);
@@ -366,43 +396,38 @@ export async function requestNativeCalendar(
   });
   if (!row) return { status: "unavailable" };
   try {
-    const readResult = (current: NativeCalendarRequest) =>
-      current.status === "finished" && current.result
-        ? readJsonColumn(
-            CalendarResponse,
-            current.result,
-            { table: "native_calendar_requests", column: "result", id },
-            "reject",
-          )
-        : undefined;
     const terminal = readResult(row);
     if (terminal) return terminal;
-    const expired: Response = {
-      status: write && row.status === "claimed" ? "uncertain" : "expired",
-    };
-    if (row.expiresAt.getTime() <= Date.now()) return expired;
-    const signal = deadlineSignal(Math.max(1, row.expiresAt.getTime() - Date.now()), parent);
     const scope = nativeCalendarScope(session);
-    await events.publishSpaceChange(scope, "nativeCalendar");
-    try {
-      // The subscription emits an initial signal after attaching. A reply before it
-      // attaches is covered by that first read.
-      for await (const change of events.followSpaceChanges(scope, signal)) {
-        if (change !== "nativeCalendar") continue;
-        const current = await prisma.nativeCalendarRequest.findUnique({ where: { id } });
-        if (!current) return { status: "unavailable" };
-        const result = readResult(current);
-        if (result) return result;
+    let until = row.expiresAt.getTime();
+    if (until > Date.now()) await events.publishSpaceChange(scope, "nativeCalendar");
+    // A claim made just before the original deadline gets its own completion window.
+    for (;;) {
+      if (until > Date.now()) {
+        const signal = deadlineSignal(Math.max(1, until - Date.now()), parent);
+        try {
+          for await (const change of events.followSpaceChanges(scope, signal)) {
+            if (change !== "nativeCalendar") continue;
+            const current = await prisma.nativeCalendarRequest.findUnique({ where: { id } });
+            if (!current) return { status: "unavailable" };
+            const result = readResult(current);
+            if (result) return result;
+          }
+        } catch (error) {
+          if (!signal.aborted) throw error;
+        }
       }
-    } catch (error) {
-      if (!signal.aborted) throw error;
+      parent.throwIfAborted();
+      const final = await prisma.nativeCalendarRequest.findUnique({ where: { id } });
+      if (!final) return { status: "unavailable" };
+      if (final.status !== "claimed" || final.expiresAt.getTime() <= until)
+        return (
+          readResult(final) ?? {
+            status: write && final.status === "claimed" ? "uncertain" : "expired",
+          }
+        );
+      until = final.expiresAt.getTime();
     }
-    parent.throwIfAborted();
-    const final = await prisma.nativeCalendarRequest.findUnique({ where: { id } });
-    if (!final) return { status: "unavailable" };
-    return (
-      readResult(final) ?? { status: write && final.status === "claimed" ? "uncertain" : "expired" }
-    );
   } finally {
     // A read's answer, such as the device's location, is for the run that asked and no later one.
     if (!write)
@@ -411,4 +436,37 @@ export async function requestNativeCalendar(
         prisma.nativeCalendarRequest.deleteMany({ where: { id } }),
       );
   }
+}
+
+function readResult(current: NativeCalendarRequest) {
+  return current.status === "finished" && current.result
+    ? readJsonColumn(
+        CalendarResponse,
+        current.result,
+        { table: "native_calendar_requests", column: "result", id: current.id },
+        "reject",
+      )
+    : undefined;
+}
+
+/** Recovery must never enqueue another write, even if the device already disconnected. */
+export async function nativeWriteReceipt(
+  prisma: Store,
+  run: { id: string; spaceId: string; userId: string; threadId: string },
+  id: string,
+) {
+  const row = await prisma.nativeCalendarRequest.findFirst({
+    where: { id, runId: run.id, spaceId: run.spaceId, userId: run.userId, status: "finished" },
+  });
+  if (!row) return;
+  const owner = await prisma.run.findFirst({
+    where: {
+      id: run.id,
+      spaceId: run.spaceId,
+      threadId: run.threadId,
+      ...ownSource(row, run.threadId),
+    },
+    select: { id: true },
+  });
+  return owner ? readResult(row) : undefined;
 }

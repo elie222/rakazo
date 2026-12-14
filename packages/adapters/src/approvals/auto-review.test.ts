@@ -1,6 +1,7 @@
 import type { AgentRunModel } from "@rakazo/adapter-kit";
 import { expectLinearTime } from "@rakazo/contracts/test-timing";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { locationSecrets } from "../personal-location/location-secrets.js";
 import {
   autoReviewMinConfidence,
   autoReviewTimeoutMs,
@@ -294,11 +295,11 @@ describe("redactToolArgsForReview", () => {
 
   it("redacts a hidden value sent as a number", () => {
     expect(
-      redactToolArgsForReview({ latitude: 45.502, near: { longitude: -73.567 }, radius: 500 }, [
-        "45.502",
-        "73.567",
-      ]),
-    ).toEqual({ latitude: "[redacted]", near: { longitude: "-[redacted]" }, radius: 500 });
+      redactToolArgsForReview(
+        { latitude: 45.5, near: { longitude: -73 }, radius: 7300 },
+        locationSecrets("45.500", "-73.000"),
+      ),
+    ).toEqual({ latitude: "[redacted]", near: { longitude: "[redacted]" }, radius: 7300 });
   });
 
   it("redacts sensitive keys recursively before sending args to the checker", () => {

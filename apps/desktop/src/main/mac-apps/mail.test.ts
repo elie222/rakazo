@@ -1,7 +1,9 @@
+import vm from "node:vm";
 import { describe, expect, it, vi } from "vitest";
 import type { MacAppContext } from "./mac-apps.js";
 import type { MacHelperAnswer } from "./mac-helper.js";
 import { createMailHandler } from "./mail.js";
+import { MAIL_SCRIPT } from "./mail-script.js";
 
 const message = {
   messageId: "<example@example.test>",
@@ -15,7 +17,10 @@ const message = {
 function setup(answers: Record<string, MacHelperAnswer> = {}, confirmed = true) {
   const run = vi.fn(
     async ({ action }: { action: string }): Promise<MacHelperAnswer> =>
-      answers[action] ?? { ok: true, data: action === "summary" ? message : true },
+      answers[action] ?? {
+        ok: true,
+        data: action === "summary" ? { ...message, localId: 1, accountId: "primary" } : true,
+      },
   );
   const context = {
     helper: vi.fn(),
@@ -33,14 +38,59 @@ describe("mail handler", () => {
       context,
     );
     expect(context.confirm).toHaveBeenCalledWith(
-      expect.objectContaining({ detail: `${message.subject}\n${message.from}` }),
+      expect.objectContaining({
+        detail: `${message.account}\n${message.subject}\n${message.from}`,
+      }),
     );
     if (!("perform" in prepared)) throw new Error("expected a confirmed read");
     expect(await prepared.perform()).toEqual({ status: "ok", data: read });
     expect(run).toHaveBeenCalledWith({
       action: "read_mac_mail",
-      input: expect.objectContaining({ messageId: message.messageId, mailbox: "inbox" }),
+      input: expect.objectContaining({
+        messageId: message.messageId,
+        mailbox: "inbox",
+        localId: 1,
+        accountId: "primary",
+      }),
     });
+  });
+
+  it("does not switch to another copy of the same message after confirmation", async () => {
+    const content = vi.fn(() => "Private");
+    function copy(localId: number, accountId: string) {
+      return {
+        id: () => localId,
+        mailbox: () => ({ account: () => ({ id: () => accountId, name: () => message.account }) }),
+        messageId: () => message.messageId,
+        subject: () => message.subject,
+        sender: () => message.from,
+        dateReceived: () => new Date(message.receivedAt),
+        content,
+        toRecipients: { address: () => [] },
+        ccRecipients: { address: () => [] },
+      };
+    }
+    const copies = [copy(1, "primary"), copy(2, "primary"), copy(1, "secondary")];
+    const answer = vm.runInNewContext(`${MAIL_SCRIPT}\nanswer`, {
+      ObjC: { import: () => {} },
+      Application: () => ({ inbox: { messages: { whose: () => () => copies } } }),
+    });
+    const handler = createMailHandler(async ({ action, input }) => {
+      try {
+        return { ok: true, data: answer(action, input) };
+      } catch (error) {
+        if ((error as Error).message !== "missing") throw error;
+        return { ok: false, error: "missing" };
+      }
+    });
+    const prepared = await handler.prepare(
+      { action: "read_mac_mail", input: { messageId: message.messageId } },
+      setup().context,
+    );
+    if (!("perform" in prepared)) throw new Error("expected a confirmed read");
+    copies.shift();
+    expect(await prepared.perform()).toEqual({ status: "unavailable" });
+    expect(content).not.toHaveBeenCalled();
   });
 
   it("shows the recipients before a draft and saves nothing when cancelled", async () => {

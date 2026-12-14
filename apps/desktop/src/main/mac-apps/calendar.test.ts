@@ -96,6 +96,30 @@ describe("calendarHandler", () => {
     ).toEqual({ status: "unavailable" });
   });
 
+  it("shows both endpoints of the authorized window in local time before reading", async () => {
+    const ctx = context({ events: { ok: true, data: [] } });
+    const local = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeStyle: "long" });
+    const from = "2026-12-01T03:00:00Z";
+    for (const to of ["2026-12-02T03:00:00Z", "2026-12-30T03:00:00Z"]) {
+      await run(
+        { action: "list_calendar_events", input: { calendar: home, window: { from, to } } },
+        ctx,
+      );
+      expect(ctx.confirm).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          detail: [
+            "Home",
+            "iCloud",
+            local.format(new Date(from)),
+            local.format(new Date(to)),
+            local.resolvedOptions().timeZone,
+          ].join("\n"),
+        }),
+      );
+      expect(ctx.helper).toHaveBeenLastCalledWith("events", expect.objectContaining({ from, to }));
+    }
+  });
+
   it("cuts long calendar names and event titles to what the server accepts", async () => {
     const long = "x".repeat(600);
     const ctx = context({
@@ -118,7 +142,7 @@ describe("calendarHandler", () => {
     const parsed = CalendarResults.list_calendar_events.parse((result as { data: unknown }).data);
     expect(parsed.events[0]?.title).toHaveLength(512);
     expect(ctx.confirm).toHaveBeenCalledWith(
-      expect.objectContaining({ detail: `${"x".repeat(512)}\niCloud` }),
+      expect.objectContaining({ detail: expect.stringContaining(`${"x".repeat(512)}\niCloud\n`) }),
     );
   });
 });

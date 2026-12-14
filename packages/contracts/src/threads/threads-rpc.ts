@@ -113,6 +113,7 @@ export const threadsRpc = {
       .input(
         NativeCalendarRequest.pick({ id: true, runId: true, threadId: true }).extend({
           deviceKey: NativeCalendarDeviceKey,
+          attemptId: z.uuidv4().optional(),
         }),
       )
       .output(NativeCalendarRequest.nullable()),
@@ -120,6 +121,7 @@ export const threadsRpc = {
       .input(
         NativeCalendarRequest.pick({ id: true, runId: true, threadId: true }).extend({
           deviceKey: NativeCalendarDeviceKey,
+          attemptId: z.uuidv4().optional(),
           response: CalendarResponse,
         }),
       )

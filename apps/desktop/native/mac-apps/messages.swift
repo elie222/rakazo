@@ -3,7 +3,7 @@
 //   access   opens the Messages database once; denied without Full Disk Access
 //   recent   {chat?, limit}: the newest messages, in one chat or across all of them
 //   chat     {chat}: that chat's name and the people in it
-//   send     {chat, text, people}: sends the text in that chat while its people are those approved
+//   send     {chat, text, recipient}: send to one approved participant by ID
 //
 // Reading opens the database read-only and binds every value. Sending passes the chat and text to
 // a fixed AppleScript handler as arguments, never as script source.
@@ -31,7 +31,7 @@ enum MessagesApp {
     "send": { input in
       try send(
         chat: try field(input, "chat"), text: try field(input, "text"),
-        people: try field(input, "people", as: [String].self))
+        recipient: try field(input, "recipient"))
       return true
     },
   ]
@@ -196,20 +196,29 @@ enum MessagesApp {
   }
 
   static let sendScript = """
-    on send_text(chatId, messageText)
-      tell application "Messages" to send messageText to chat id chatId
+    on send_text(chatId, messageText, approvedHandle)
+      tell application "Messages"
+        set members to participants of chat id chatId
+        if (count of members) is not 1 then error number -1728
+        set targetId to id of item 1 of members
+        considering case
+          if handle of participant id targetId is not approvedHandle then error number -1728
+        end considering
+        send messageText to participant id targetId
+      end tell
     end send_text
     """
 
-  /// `people` are those the person saw when approving; anyone added since did not get approved.
-  static func send(chat: String, text: String, people: [String]) throws {
-    guard !text.isEmpty, text.utf16.count <= maxText,
-      try Database().chat(chat)?["people"] as? [String] == people
+  /// Address the participant directly, never a chat whose membership can change during delivery.
+  static func send(chat: String, text: String, recipient: String) throws {
+    guard !recipient.isEmpty, !text.isEmpty, text.utf16.count <= maxText,
+      try Database().chat(chat)?["people"] as? [String] == [recipient]
     else { throw HelperError.target }
     guard let script = NSAppleScript(source: sendScript) else { throw HelperError(code: "failed") }
     let arguments = NSAppleEventDescriptor.list()
     arguments.insert(NSAppleEventDescriptor(string: chat), at: 1)
     arguments.insert(NSAppleEventDescriptor(string: text), at: 2)
+    arguments.insert(NSAppleEventDescriptor(string: recipient), at: 3)
     let event = NSAppleEventDescriptor(
       eventClass: AEEventClass(kASAppleScriptSuite),
       eventID: AEEventID(kASSubroutineEvent),

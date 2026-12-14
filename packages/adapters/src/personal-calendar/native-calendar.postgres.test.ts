@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { CalendarOperation, LocationOperation, NotesOperation } from "@rakazo/contracts";
 import { NATIVE_CALENDAR_WINDOW_MS } from "@rakazo/contracts";
+import { toolEffectIdempotencyKey } from "@rakazo/core/node/approval-effect-key";
 import {
   asSystem,
   contentEncryptionStatus,
@@ -17,6 +18,7 @@ import {
   claimNativeCalendar,
   finishNativeCalendar,
   nativeCalendarDeviceDigest,
+  nativeWriteReceipt,
   pendingNativeCalendar,
   pruneExpiredNativeCalendarRequests,
   requestNativeCalendar,
@@ -185,6 +187,65 @@ describe.skipIf(!url)("native device execution", () => {
       await settled;
     }
   }, 20_000);
+
+  it("recovers a lost claim and completed Mac receipt without reusing a different occurrence", async () => {
+    const record = await run("user", sessionId, macDigest);
+    const { userId, spaceId, threadId } = identity;
+    const origin = { userId, spaceId, sessionId, deviceDigest: macDigest };
+    const deps = { prisma: db.prisma, events };
+    const notes: NotesOperation = {
+      action: "create_note",
+      input: { title: "Test", text: "Hello" },
+    };
+    const key = (occurrence: number) =>
+      toolEffectIdempotencyKey(record.id, notes.action, notes.input, occurrence);
+    const target = { id: key(0), runId: record.id, threadId, attemptId: randomUUID() };
+    const other = { ...target, attemptId: randomUUID() };
+    await system.nativeCalendarRequest.create({
+      data: {
+        ...origin,
+        id: target.id,
+        runId: record.id,
+        status: "pending",
+        operation: notes,
+        expiresAt: new Date(Date.now() + 5000),
+      },
+    });
+    await runAsTenant(origin, async () => {
+      const claim = () => claimNativeCalendar(db.prisma, origin, target);
+      expect(await claim()).toBeTruthy();
+      expect(await claim()).toBeTruthy();
+      expect(await claimNativeCalendar(db.prisma, origin, other)).toBeNull();
+      const row = await db.prisma.nativeCalendarRequest.findUniqueOrThrow({
+        where: { id: target.id },
+      });
+      expect(row.expiresAt.getTime() - Date.now()).toBeGreaterThan(90_000);
+      const saved = {
+        status: "ok",
+        data: {
+          id: "new-note",
+          title: "Test",
+          folder: "Notes",
+          modifiedAt: new Date().toISOString(),
+        },
+      } as const;
+      expect(await finishNativeCalendar(deps, origin, other, saved)).toBe(false);
+      expect(await nativeWriteReceipt(db.prisma, record, target.id)).toBeUndefined();
+      expect(await finishNativeCalendar(deps, origin, target, saved)).toBe(true);
+      expect(await nativeWriteReceipt(db.prisma, record, target.id)).toEqual(saved);
+      expect(await nativeWriteReceipt(db.prisma, record, key(1))).toBeUndefined();
+      expect(
+        await requestNativeCalendar(
+          deps,
+          record,
+          lease,
+          notes,
+          new AbortController().signal,
+          target.id,
+        ),
+      ).toEqual(saved);
+    });
+  });
 
   it("refuses unattended or device-less runs", async () => {
     const deps = { prisma: db.prisma, events };

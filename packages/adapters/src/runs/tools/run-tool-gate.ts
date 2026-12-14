@@ -58,6 +58,7 @@ import { findConnectedModelCredential } from "../../models/model-selection.js";
 import { paidRequestEffect } from "../../payments/paid-request.js";
 import type { PurchaseApproval } from "../../payments/purchase-gate.js";
 import { PURCHASE_CHECKED_TOOLS, purchaseApprovalOf } from "../../payments/purchase-gate.js";
+import { recoverNativeWrite } from "../../personal-calendar/recover-native-write.js";
 import { asksRoutineEvents } from "../../routines/routine-triggers.js";
 import { resolveCompletedSecretLeftover } from "../../secrets/run-secret.js";
 import { scheduleRunSecretsExpiry } from "../../secrets/run-secrets-expiry.js";
@@ -877,6 +878,9 @@ async function settleToolUncertainty(
   effectId: string,
   toolName: string,
 ) {
+  const native = await recoverNativeWrite(ctx, call);
+  if (native && (await completeEffect(ctx.deps.prisma, effectId, "executing", native)))
+    return native;
   if (call.name === "generate_image" || call.name === "generate_video") {
     const recovered = await callMediaTool(ctx, call, true);
     if (

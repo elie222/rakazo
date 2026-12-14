@@ -1,14 +1,11 @@
-import type {
-  CalendarResponse,
-  NativeCalendarRequest,
-  RakazoDesktopMacAppRequest,
-} from "@rakazo/contracts";
+import type { NativeCalendarRequest, RakazoDesktopMacAppRequest } from "@rakazo/contracts";
 import {
   isCalendarOperation,
   isReminderOperation,
   MAC_DEVICE_PREFIX,
   nativeDeviceApp,
 } from "@rakazo/contracts";
+import { serveNativeRequests } from "@rakazo/core";
 import { useEffect, useRef } from "react";
 import type { RpcClient } from "../query/rpc";
 import { useEventListener } from "../use-event-listener";
@@ -104,31 +101,17 @@ async function serve(rpc: RpcClient, botId: string, signal: AbortSignal) {
   const key = macAppsDeviceKey();
   if (!macApps || !key) return;
   const current = () => !signal.aborted && document.visibilityState === "visible";
-  // Each request's budget runs from before the read, so this clock never extends the server's.
-  const readAt = performance.now();
-  const pending = await rpc.threads.nativeCalendarPending({ botId, deviceKey: key }, { signal });
-  for (const request of pending) {
-    const live = () => current() && performance.now() - readAt < request.remainingMs;
-    if (!live()) continue;
-    const ids = {
-      id: request.id,
-      runId: request.runId,
-      threadId: request.threadId,
-      deviceKey: key,
-    };
-    const prepared = await macApps.prepare(macAppRequest(request));
-    if (!live()) continue;
-    // Confirmed first: the server hands out the single claim only while the run and this app
-    // still match, so a lost answer cannot replay a write.
-    const claimedAt = performance.now();
-    // Not aborted: a claim the server took must still be answered, or a write reads as uncertain.
-    const claimed = await rpc.threads.nativeCalendarClaim(ids);
-    if (!claimed) continue;
-    let response: CalendarResponse;
-    if (!current() || performance.now() - claimedAt >= claimed.remainingMs)
-      response = { status: "unavailable" };
-    else if ("ticket" in prepared) response = await macApps.perform(prepared.ticket);
-    else response = prepared;
-    await rpc.threads.nativeCalendarResult({ ...ids, response });
-  }
+  return serveNativeRequests({
+    deviceKey: key,
+    current,
+    pending: () => rpc.threads.nativeCalendarPending({ botId, deviceKey: key }, { signal }),
+    prepare: async (request) => {
+      const prepared = await macApps.prepare(macAppRequest(request));
+      if ("ticket" in prepared) return { perform: () => macApps.perform(prepared.ticket) };
+      return prepared;
+    },
+    claim: (ids) => rpc.threads.nativeCalendarClaim(ids),
+    report: (input) => rpc.threads.nativeCalendarResult(input),
+    failed: () => reportClientError(new Error("Mac app request failed"), "rpc.transport"),
+  });
 }

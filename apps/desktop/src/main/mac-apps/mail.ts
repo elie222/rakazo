@@ -64,11 +64,16 @@ export function createMailHandler(run: RunMailScript): MacAppHandler {
         // Also where macOS asks for Automation access the first time.
         const summary = await run({ action: "summary", input: target });
         if (!summary.ok) return helperFailure(summary);
-        const { subject, from } = (summary.data ?? {}) as Record<string, unknown>;
+        const { subject, from, account, localId, accountId } = (summary.data ?? {}) as Record<
+          string,
+          unknown
+        >;
+        if (!Number.isSafeInteger(localId) || !line(accountId) || !line(account))
+          return { status: "unavailable" };
         if (
           !(await confirm({
             title: t("Read email?"),
-            detail: [line(subject), line(from)].filter(Boolean).join("\n"),
+            detail: [line(account), line(subject), line(from)].filter(Boolean).join("\n"),
             action: t("Allow"),
           }))
         )
@@ -77,7 +82,10 @@ export function createMailHandler(run: RunMailScript): MacAppHandler {
           perform: async () =>
             result(
               "read_mac_mail",
-              await run({ action: "read_mac_mail", input: { ...target, max: MAIL_TEXT_MAX } }),
+              await run({
+                action: "read_mac_mail",
+                input: { ...target, localId, accountId, max: MAIL_TEXT_MAX },
+              }),
             ),
         };
       }

@@ -96,15 +96,24 @@ export const calendarHandler: MacAppHandler = {
     const target = { accountId: calendar.accountId, calendarId: calendar.calendarId };
 
     if (operation.action === "list_calendar_events") {
+      const { from, to } = operation.input.window;
+      const local = new Intl.DateTimeFormat(desktopLocale(), {
+        dateStyle: "medium",
+        timeStyle: "long",
+      });
       if (
         !(await confirm({
           title: t("Read calendar events?"),
-          detail: accountLabel(info),
+          detail: [
+            accountLabel(info),
+            local.format(new Date(from)),
+            local.format(new Date(to)),
+            local.resolvedOptions().timeZone,
+          ].join("\n"),
           action: t("Allow"),
         }))
       )
         return { status: "cancelled" };
-      const { from, to } = operation.input.window;
       return {
         perform: async () => {
           const events = await helper("events", { target, from, to });

@@ -4,6 +4,7 @@ import type * as DbModule from "@rakazo/db";
 import type { PrismaClient } from "@rakazo/db";
 import { loadRunTurnState, retireIntroTurnCheckpoint } from "@rakazo/db";
 import { expect, it, vi } from "vitest";
+import { locationSecrets } from "../../personal-location/location-secrets.js";
 import { namedAgentTools } from "../../runtime/pi/tools/pi-runtime-tools.js";
 import { PausedTurnToolsUnavailableError } from "../lifecycle/run-lifecycle.js";
 import type { RunContext } from "./run-context.js";
@@ -209,4 +210,38 @@ it("drops a checkpoint that used item tracking once item tracking is turned off"
 
   const resumed = fixture([tool("browser_act")]);
   expect(restoreTurnCheckpointEffects(resumed, saved.blob, model)).toBeUndefined();
+});
+
+it("keeps a location call paired without persisting the fix or echoes in a paused turn", async () => {
+  const ctx = Object.assign(fixture(), { deps: {}, run: {} });
+  ctx.state.locationSecrets = locationSecrets("45.500", "-73.000");
+  ctx.state.ownInstructionsBaseline = "Near 45.50";
+  const turn = JSON.parse(checkpoint("browser_act"));
+  turn.messages[0].content[0].arguments = { point: [45.5, -73], zoom: 173 };
+  turn.messages.unshift(
+    {
+      role: "assistant",
+      content: [{ type: "toolCall", id: "loc", name: "get_current_location", arguments: {} }],
+    },
+    {
+      role: "toolResult",
+      toolCallId: "loc",
+      toolName: "get_current_location",
+      content: [{ type: "text", text: "45.500,-73.000" }],
+      details: { latitude: 45.5 },
+    },
+  );
+  await saveTurnCheckpoint(ctx, JSON.stringify(turn));
+  const persisted = JSON.parse(saved.blob);
+  expect(persisted.messages[1]).toEqual({
+    role: "toolResult",
+    toolName: "get_current_location",
+    toolCallId: "loc",
+    content: [{ type: "text", text: expect.stringContaining("unavailable") }],
+  });
+  expect(persisted.messages[2].content[0].arguments).toEqual({
+    point: ["[redacted]", "[redacted]"],
+    zoom: 173,
+  });
+  expect(persisted.ownInstructionsBaseline).toBe("Near [redacted]");
 });

@@ -704,6 +704,30 @@ export const REDACTED_MARKER = "[redacted]";
 /** Shorter lines, or lines with spaces such as a key's BEGIN header, also appear in ordinary text. */
 const MIN_SECRET_LINE_LENGTH = 16;
 
+// A fixed-point secret (such as a shared location) can come back through JSON as a
+// shorter number. Match the complete number so "1.000" doesn't hide every digit 1.
+function protectedMatcher(values: string[]): SecretMatcher {
+  const literal = createSecretMatcher(values);
+  const numeric = new Set(values.filter((value) => /^-?\d+\.\d*0$/.test(value)).map(Number));
+  if (!numeric.size) return literal;
+  function ranges(text: string) {
+    const spans = literal.ranges(text);
+    const count = spans.length;
+    for (const match of text.matchAll(/(?<![\w.-])-?\d+(?:\.\d+)?(?!\w)/g)) {
+      if (numeric.has(Number(match[0]))) spans.push([match.index, match.index + match[0].length]);
+    }
+    if (spans.length === count || count === 0) return spans;
+    const merged: Array<[number, number]> = [];
+    for (const span of spans.sort((a, b) => a[0] - b[0])) {
+      const last = merged.at(-1);
+      if (last && span[0] < last[1]) last[1] = Math.max(last[1], span[1]);
+      else merged.push(span);
+    }
+    return merged;
+  }
+  return { empty: false, ranges, test: (text) => ranges(text).length > 0 };
+}
+
 /**
  * The values to hide for `secrets`: each value, and each long unspaced line of a multi-line value
  * such as a private key's body, since output that prints only some lines or joins them with
@@ -732,7 +756,7 @@ const matchers = new WeakMap<object, { from: string[]; matcher: SecretMatcher }>
  * weakly, so it goes with the array. Other iterables build a new one each time.
  */
 function matcherFor(secrets: Iterable<string>): SecretMatcher {
-  if (!Array.isArray(secrets)) return createSecretMatcher(protectedValues(secrets));
+  if (!Array.isArray(secrets)) return protectedMatcher(protectedValues(secrets));
   const cached = matchers.get(secrets);
   if (
     cached &&
@@ -740,7 +764,7 @@ function matcherFor(secrets: Iterable<string>): SecretMatcher {
     cached.from.every((value, index) => value === secrets[index])
   )
     return cached.matcher;
-  const matcher = createSecretMatcher(protectedValues(secrets));
+  const matcher = protectedMatcher(protectedValues(secrets));
   matchers.set(secrets, { from: [...secrets], matcher });
   return matcher;
 }
@@ -858,7 +882,7 @@ export function sanitizeJsonValue<T>(value: T): T {
 
 export function createStreamingRedactor(secrets: string[]) {
   const values = protectedValues(secrets);
-  const matcher = createSecretMatcher(values);
+  const matcher = protectedMatcher(values);
   // A loop, not a spread: a Vault of many-line values can pass more lengths than a call takes.
   const maxLength = values.reduce((longest, value) => Math.max(longest, value.length), 0);
   let buffer = "";

@@ -49,10 +49,40 @@ describe("messagesHandler", () => {
     );
   });
 
+  it("declines group sends before confirmation because membership can change", async () => {
+    const ctx = context({
+      chat: { ok: true, data: { ...chat, people: [...chat.people, "+15550199"] } },
+    });
+    expect(await run(send, ctx)).toEqual({ status: "unavailable" });
+    expect(ctx.confirm).not.toHaveBeenCalled();
+  });
+
+  it.each(["\u202e", "\u2067", "\u200e", "\u061c", "\u200b", "\0"])(
+    "refuses hidden formatting %j in the outgoing text",
+    async (control) => {
+      const ctx = context();
+      expect(
+        await run({ ...send, input: { ...send.input, text: `Pay ${control}123` } }, ctx),
+      ).toEqual({ status: "unavailable" });
+      expect(ctx.confirm).not.toHaveBeenCalled();
+    },
+  );
+
+  it("preserves emoji and multiline text addressed to a direct participant", async () => {
+    const ctx = context({ send: { ok: true, data: true } });
+    const text = "👩‍💻\nRunning late";
+    await run({ ...send, input: { ...send.input, text } }, ctx);
+    expect(ctx.helper).toHaveBeenCalledWith("send", {
+      chat: chat.id,
+      text,
+      recipient: chat.people[0],
+    });
+  });
+
   it("sends only while the chat holds the people the person approved", async () => {
     const ctx = context({ send: { ok: false, error: "target" } });
     expect(await run(send, ctx)).toEqual({ status: "unavailable" });
-    expect(ctx.helper).toHaveBeenCalledWith("send", { ...send.input, people: chat.people });
+    expect(ctx.helper).toHaveBeenCalledWith("send", { ...send.input, recipient: chat.people[0] });
   });
 
   it("reports a failed send as uncertain, since Messages may have sent it", async () => {

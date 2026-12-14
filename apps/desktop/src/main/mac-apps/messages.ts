@@ -86,14 +86,18 @@ export const messagesHandler: MacAppHandler = {
     const { chat: id, text } = operation.input;
     const target = await chat(helper, id, operation.action);
     if ("status" in target) return target;
-    if (!target.people.length || target.people.some((person) => !oneLine(person)))
+    // A chat's roster can change after approval. Only a single participant can be
+    // addressed directly. Joiners are part of ordinary emoji and script shaping.
+    const [recipient] = target.people;
+    if (target.people.length !== 1 || !recipient || oneLine(recipient) !== recipient)
       return UNAVAILABLE;
+    if (/[\p{Cc}\p{Cf}]/u.test(text.replace(/[\n\r\t\u200c\u200d]/gu, ""))) return UNAVAILABLE;
     const detail = `${chatLabel(target)}\n\n${text}`;
     if (!(await confirm({ title: t("Send this message?"), detail, action: t("Send") })))
       return { status: "cancelled" };
     return {
       perform: async () => {
-        const sent = await helper("send", { chat: id, text, people: target.people });
+        const sent = await helper("send", { chat: id, text, recipient });
         return sent.ok ? { status: "ok", data: { chat: id } } : helperFailure(sent, true);
       },
     };

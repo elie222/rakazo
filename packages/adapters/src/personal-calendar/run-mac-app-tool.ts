@@ -1,7 +1,9 @@
+import type { CalendarResponse } from "@rakazo/contracts";
 import { isCalendarOperation, LocationResults, NativeDeviceOperation } from "@rakazo/contracts";
 import { uncertainEffectResult } from "../approvals/approval-effect.js";
 import { redactConnectorPayload } from "../integrations/connector-safety.js";
 import { locationSecrets } from "../personal-location/location-secrets.js";
+import type { RunContext } from "../runs/assembly/run-context.js";
 import { addRunSecrets } from "../runs/assembly/run-context.js";
 import type { ToolHandler } from "../runs/tools/run-tool-gate.js";
 import { macAppFailure } from "./mac-app.prompt.js";
@@ -20,15 +22,11 @@ export const macAppTool: ToolHandler = async (ctx, call) => {
         { owner: ctx.workerId, fence: ctx.fence },
         operation,
         ctx.context.signal,
-        // Two identical texts may be deliberately sent in separately approved calls.
-        operation.action === "send_mac_message" ? call.effectKey : undefined,
+        // Separately approved writes can have identical inputs.
+        call.effectKey,
       );
-  if (result.status !== "ok")
-    return call.finish({ status: result.status, error: macAppFailure(operation, result.status) });
-  if (operation.action !== "get_current_location") {
-    const data = redactConnectorPayload(result.data, ctx.secrets);
-    return call.finish({ untrusted: true, status: "ok", data });
-  }
+  if (result.status !== "ok" || operation.action !== "get_current_location")
+    return call.finish(macAppOutcome(ctx, operation, result));
   const fix = LocationResults.get_current_location.parse(result.data);
   const answer = {
     status: "ok",
@@ -38,7 +36,20 @@ export const macAppTool: ToolHandler = async (ctx, call) => {
     capturedAt: fix.capturedAt,
   };
   // The model sees the position for this run; what the run stores and shows has it redacted.
-  addRunSecrets(ctx, locationSecrets(answer.latitude, answer.longitude));
+  const coordinates = locationSecrets(answer.latitude, answer.longitude);
+  ctx.state.locationSecrets ??= [];
+  ctx.state.locationSecrets.push(...coordinates);
+  addRunSecrets(ctx, coordinates);
   const stored = await call.persistEffectResult(redactConnectorPayload(answer, ctx.secrets));
   return stored ? answer : uncertainEffectResult(call.name, call.args);
 };
+
+export function macAppOutcome(
+  ctx: RunContext,
+  operation: NativeDeviceOperation,
+  result: CalendarResponse,
+) {
+  if (result.status !== "ok")
+    return { status: result.status, error: macAppFailure(operation, result.status) };
+  return { untrusted: true, status: "ok", data: redactConnectorPayload(result.data, ctx.secrets) };
+}

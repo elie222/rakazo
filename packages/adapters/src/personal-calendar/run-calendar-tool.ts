@@ -87,7 +87,7 @@ async function connectedCalendar(
 
 const unavailable: CalendarResponse = { status: "unavailable" };
 
-function outcome(result: CalendarResponse) {
+export function calendarOutcome(result: CalendarResponse) {
   if (result.status === "ok") return result;
   const message = {
     denied: "Calendar access was denied.",
@@ -109,9 +109,9 @@ export const calendarTool: ToolHandler = async (ctx, call) => {
     return call.finish({ error: parsed.error.issues[0]?.message ?? "Invalid calendar request." });
   const operation = parsed.data;
   if (calendarOperationSource(operation) === "device") {
-    if (await ctx.trust.receivedOutsideMessage()) return call.finish(outcome(unavailable));
+    if (await ctx.trust.receivedOutsideMessage()) return call.finish(calendarOutcome(unavailable));
     return call.finish(
-      outcome(
+      calendarOutcome(
         await requestNativeCalendar(
           ctx.deps,
           ctx.run,
@@ -127,6 +127,6 @@ export const calendarTool: ToolHandler = async (ctx, call) => {
     operation.action === "list_calendar_events" ||
     operation.action === "create_calendar_event"
   )
-    return call.finish(outcome(await connectedCalendar(ctx, operation)));
-  return call.finish(outcome(unavailable));
+    return call.finish(calendarOutcome(await connectedCalendar(ctx, operation)));
+  return call.finish(calendarOutcome(unavailable));
 };
