@@ -274,14 +274,21 @@ function fixture({
       async ({
         where,
       }: {
-        where: { kind: string; status: { in: string[] }; createdAt?: { gte: Date } };
+        where: { kind: string; status: { in: string[] }; createdAt?: { gte?: Date; gt?: Date } };
       }) =>
-        effects.find(
-          (effect) =>
-            effect.kind === where.kind &&
-            where.status.in.includes(effect.status) &&
-            !(where.createdAt && createdAt.get(effect.id)! < where.createdAt.gte),
-        ) ?? null,
+        effects.find((effect) => {
+          const recordedAt = createdAt.get(effect.id);
+          const cutoff = where.createdAt;
+          const inPeriod =
+            !cutoff ||
+            recordedAt === undefined ||
+            (cutoff.gt !== undefined
+              ? recordedAt > cutoff.gt
+              : cutoff.gte !== undefined
+                ? recordedAt >= cutoff.gte
+                : true);
+          return effect.kind === where.kind && where.status.in.includes(effect.status) && inPeriod;
+        }) ?? null,
     ),
     findMany: vi.fn(
       async ({
