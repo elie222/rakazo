@@ -109,8 +109,9 @@ export default function General() {
         params: { botId: bot.id, threadId: bot.threadId },
       });
     },
-    onFailed: () => {
-      if (navigation.isFocused()) Alert.alert(t`Couldn't start generating avatars`);
+    onFailed: (error) => {
+      if (navigation.isFocused())
+        Alert.alert(errorText(error, t`Couldn't start generating avatars`));
     },
   });
   const botStyle = useSave({

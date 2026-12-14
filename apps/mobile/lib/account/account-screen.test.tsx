@@ -439,7 +439,6 @@ vi.mock("../settings/trusted-link-sites", () => ({
   removeTrustedLinkSite: trusted.remove,
   useTrustedLinkSites: () => trusted.sites,
 }));
-vi.mock("../api/user-error", () => ({ errorText: (_: unknown, fallback: string) => fallback }));
 
 function security(overrides: Partial<AccountSecurity> = {}): AccountSecurity {
   return {
@@ -593,6 +592,34 @@ it("sends a fresh request after reopening while the previous connection is still
   await act(async () => previous.resolve(bot));
   await act(flush);
   expect(readComposerDraft(scope).text).toBe("My edits");
+});
+
+it("retries the same designer when a closed picker succeeds and the current attempt fails", async () => {
+  const { screen } = await renderAccount(General);
+  const previous = deferred<unknown>();
+  const current = deferred<unknown>();
+  const bot = { id: "designer", threadId: "overlap" };
+  vi.mocked(rpc).mockImplementationOnce(async () => previous.promise as never);
+  await act(async () => botStyleButton(screen, "custom").click());
+  await act(async () => root?.render(null));
+  await act(async () => root?.render(<General />));
+  await act(flush);
+  vi.mocked(rpc).mockImplementationOnce(async () => current.promise as never);
+  await act(async () => botStyleButton(screen, "custom").click());
+  await act(async () => previous.resolve(bot));
+  await act(flush);
+  const reason = "Not enough media balance left this month for this image.";
+  await act(async () => current.reject(new Error(reason)));
+  await act(flush);
+  expect(Alert.alert).toHaveBeenCalledWith(reason);
+  vi.mocked(rpc).mockResolvedValueOnce(bot as never);
+  await act(async () => botStyleButton(screen, "custom").click());
+  await act(flush);
+  const requests = vi
+    .mocked(rpc)
+    .mock.calls.filter(([method]) => method === "botAvatars/createDesigner");
+  expect(requests).toHaveLength(3);
+  expect(requests[2]?.[1]).toEqual(requests[0]?.[1]);
 });
 
 it("keeps a lost designer request scoped to its Space across picker visits", async () => {
@@ -925,7 +952,7 @@ it("asks for the current password, shows a failed delete, and signs out after a 
   await view.type("Current password", "hunter2");
   await view.press("Delete");
   expect(deleteAccount).toHaveBeenCalledWith("hunter2");
-  expect(view.alert()).toBe("Could not delete account");
+  expect(view.alert()).toBe("wrong password");
   expect(replaceWithSignIn).not.toHaveBeenCalled();
 
   await view.type("Current password", "correct horse");
@@ -1260,7 +1287,7 @@ it("turns a Labs switch back and releases it when the save fails", async () => {
   await act(flush);
   expect(board().getAttribute("aria-checked")).toBe("true");
   expect(board().disabled).toBe(false);
-  expect(Alert.alert).toHaveBeenCalledWith("Labs", "Could not save");
+  expect(Alert.alert).toHaveBeenCalledWith("Labs", "offline");
 });
 
 it("starts one sign-out when Sign out is tapped again while the warning is open", async () => {
