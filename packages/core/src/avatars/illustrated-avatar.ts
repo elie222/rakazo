@@ -58,7 +58,19 @@ export function wardrobeChoices(set: BotAvatarSet, value: string, identity: stri
   if (parsed.kind !== "color") return [];
   const wardrobe = avatarWardrobe(identity, value);
   const color = resolvePersonaColorDef(identity, parsed.color).hex;
-  function group(key: keyof AvatarWardrobe, items: readonly string[]) {
+  function group<K extends keyof AvatarWardrobe>(
+    key: K,
+    items: readonly AvatarWardrobe[K][],
+    preview?: (item: AvatarWardrobe[K]) => string,
+  ): {
+    key: K;
+    items: {
+      item: AvatarWardrobe[keyof AvatarWardrobe];
+      selected: boolean;
+      value: string;
+      art: string;
+    }[];
+  } {
     return {
       key,
       items: items.map((item) => {
@@ -67,14 +79,19 @@ export function wardrobeChoices(set: BotAvatarSet, value: string, identity: stri
           item,
           selected: wardrobe[key] === item,
           value,
-          art: itemArt(key, item) ?? illustratedAvatar(set, value, identity)!,
+          art: preview?.(item) ?? illustratedAvatar(set, value, identity)!,
         };
       }),
     };
   }
   if (set === "birds") return [group("outfit", BIRD_OUTFITS)];
   return set === "graphic" || set === "matte"
-    ? [group("hat", AVATAR_HATS), group("prop", ["none", ...automaticProps])]
+    ? [
+        group("hat", AVATAR_HATS, (item) => itemArt(hats[item].art, hats[item].box)),
+        group("prop", ["none", ...automaticProps], (item) =>
+          itemArt(accessories[item].art, "39 64 122 122"),
+        ),
+      ]
     : [];
 }
 
@@ -112,15 +129,8 @@ export function illustratedAvatar(
   const light = mix(fill, 255, 0.34);
   const content =
     set === "birds"
-      ? birdArt(BIRD_OUTFITS.indexOf(outfit), fill, dark, mix(fill, 255, 0.75))
-      : mascotArt(
-          AVATAR_PROPS.indexOf(prop),
-          AVATAR_HATS.indexOf(hat),
-          set === "graphic",
-          fill,
-          light,
-          dark,
-        );
+      ? birdArt(outfit, fill, dark, mix(fill, 255, 0.75))
+      : mascotArt(prop, hat, set === "graphic", fill, light, dark);
   const motion = animate
     ? `<style>@media(prefers-reduced-motion:no-preference){.eyes{transform-origin:100px ${set === "birds" ? 108 : 63}px;animation:blink ${4 + (shippedHash(identity) % 24) / 10}s infinite}.body{transform-origin:100px 190px;animation:breath 2.5s ease-in-out infinite alternate}.lift{transform-origin:152px 120px;animation:lift 3s ease-in-out infinite}@keyframes lift{0%,65%,100%{transform:rotate(0)}75%,92%{transform:rotate(10deg)}83%{transform:rotate(-6deg)}}@keyframes blink{0%,92%,98%,100%{transform:scaleY(1)}95%{transform:scaleY(.06)}}@keyframes breath{to{transform:scale(1.005,.98)}}}</style>`
     : "";
@@ -293,77 +303,72 @@ const globe =
   );
 const sides = "C201 149 179 183 150 188C131 192 69 192 50 188C21 183 -1 149 26 101";
 
-const hats = ["", headset, leaf, wizard, flower, hat, knit];
-const accessories = [
-  mail,
-  lens,
-  code,
-  mug,
-  camera,
-  calendar,
-  book,
-  rocket,
-  disc,
-  chart,
-  gift,
-  globe,
-  "",
-];
-function itemArt(key: keyof AvatarWardrobe, item: string) {
-  if (key === "outfit") return;
-  const head = key === "hat";
-  const options: readonly string[] = head ? AVATAR_HATS : AVATAR_PROPS;
-  const index = options.indexOf(item);
-  const art = (head ? hats : accessories)[index];
+const hats: Record<AvatarWardrobe["hat"], { art: string; box: string }> = {
+  none: { art: "", box: "" },
+  headphones: { art: headset, box: "0 -15 200 200" },
+  sprout: { art: leaf, box: "54 -18 92 92" },
+  wizard: { art: wizard, box: "8 -40 184 184" },
+  flower: { art: flower, box: "108 26 74 74" },
+  rain: { art: hat, box: "8 -40 184 184" },
+  beanie: { art: knit, box: "24 -34 152 152" },
+};
+const accessories: Record<
+  AvatarWardrobe["prop"],
+  { art: string; palmX: number; gaze: number; angle: number }
+> = {
+  mail: { art: mail, palmX: 40, gaze: -5, angle: -6 },
+  search: { art: lens, palmX: 48, gaze: -6, angle: 0 },
+  code: { art: code, palmX: 40, gaze: 0, angle: 0 },
+  coffee: { art: mug, palmX: 44, gaze: 0, angle: 0 },
+  camera: { art: camera, palmX: 40, gaze: 0, angle: 0 },
+  calendar: { art: calendar, palmX: 42, gaze: 5, angle: 5 },
+  book: { art: book, palmX: 38, gaze: -3, angle: -4 },
+  rocket: { art: rocket, palmX: 56, gaze: 0, angle: 0 },
+  record: { art: disc, palmX: 46, gaze: 3, angle: 6 },
+  chart: { art: chart, palmX: 41, gaze: -4, angle: -4 },
+  gift: { art: gift, palmX: 44, gaze: 0, angle: 0 },
+  globe: { art: globe, palmX: 46, gaze: 3, angle: 0 },
+  none: { art: "", palmX: 43, gaze: 0, angle: 0 },
+};
+function itemArt(art: string, box: string) {
   if (!art)
     return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><path d="M22 78L78 22" stroke="#93939c" stroke-width="7" stroke-linecap="round"/></svg>';
-  const box = head
-    ? [
-        "",
-        "0 -15 200 200",
-        "54 -18 92 92",
-        "8 -40 184 184",
-        "108 26 74 74",
-        "8 -40 184 184",
-        "24 -34 152 152",
-      ][index]
-    : "39 64 122 122";
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${box}"><g stroke="#737381" stroke-width="1.3" stroke-opacity=".45" stroke-linejoin="round">${art}</g></svg>`;
 }
 function mascotArt(
-  i: number,
-  head: number,
+  prop: AvatarWardrobe["prop"],
+  head: AvatarWardrobe["hat"],
   graphic: boolean,
   fill: string,
   light: string,
   dark: string,
 ) {
-  const accessory = head
-    ? g(
-        head === AVATAR_HATS.indexOf("wizard")
-          ? "translate(20 -21) scale(.8)"
-          : head === AVATAR_HATS.indexOf("flower")
-            ? "translate(25 -21) scale(.8)"
-            : "translate(20 -15) scale(.8)",
-        hats[head]!,
-      )
-    : "";
-  const crown = head === AVATAR_HATS.indexOf("wizard") ? 35 : 9;
+  const accessory =
+    head !== "none"
+      ? g(
+          head === "wizard"
+            ? "translate(20 -21) scale(.8)"
+            : head === "flower"
+              ? "translate(25 -21) scale(.8)"
+              : "translate(20 -15) scale(.8)",
+          hats[head].art,
+        )
+      : "";
+  const crown = head === "wizard" ? 35 : 9;
   const outline = `M100 ${crown}C151 ${crown} 151 62 174 101${sides}C49 62 49 ${crown} 100 ${crown}Z`;
   const body = p(outline, fill) + accessory;
-  const wrap = (art: string) => (head ? g("translate(8 16) scale(.92)", art) : art);
+  const wrap = (art: string) => (head !== "none" ? g("translate(8 16) scale(.92)", art) : art);
   const eyes = (face: string) => `<g class="eyes">${face}</g>`;
   const palm = (x: number, y: number, angle: number, w = 26, h = 20) =>
     g(`translate(${x} ${y}) rotate(${angle})`, e(0, 0, w, h, light));
 
-  if (!graphic || i === AVATAR_PROPS.indexOf("none")) {
-    const prop = accessories[i]!;
-    const x = [40, 48, 40, 44, 40, 42, 38, 56, 46, 41, 44, 46, 43][i]!;
-    const y = prop ? 131 : 149;
+  const { art, palmX: x, gaze, angle } = accessories[prop];
+  if (!graphic || prop === "none") {
+    const y = art ? 131 : 149;
     return wrap(
       body +
         eyes(pair(e(85, 63, 9, 13, black))) +
-        prop +
+        art +
         pair(e(x, y + 4, 26, 19, dark, 0.42) + palm(x, y, 26)),
     );
   }
@@ -371,16 +376,10 @@ function mascotArt(
   const doteye = e(83, 62, 9.7, 14.3, black),
     joy = l("M73 65Q82 46 92 65", black, 7.5);
   const wink = doteye + l("M109 64Q118 53 127 64", black, 7);
-  const gaze = [-5, -6, 0, 0, 0, 5, -3, 0, 3, -4, 0, 3][i];
+  const gazeY = prop === "code" || prop === "book" || prop === "chart" ? 5 : 0;
   let face = g(
-    "translate(" +
-      gaze +
-      " " +
-      ([2, 6, 9].includes(i) ? 5 : 0) +
-      ") rotate(" +
-      [-6, 0, 0, 0, 0, 5, -4, 0, 6, -4, 0, 0][i] +
-      " 100 63)",
-    [3, 10].includes(i) ? pair(joy) : i === 4 ? wink : pair(doteye),
+    `translate(${gaze} ${gazeY}) rotate(${angle} 100 63)`,
+    prop === "coffee" || prop === "gift" ? pair(joy) : prop === "camera" ? wink : pair(doteye),
   );
   const ring = (x: number, y: number, r: number, c: string, w: number) =>
     '<circle cx="' +
@@ -394,7 +393,7 @@ function mascotArt(
     '" stroke-width="' +
     w +
     '"/>';
-  if (i === 6) face = pair(e(80, 67, 8, 11, black));
+  if (prop === "book") face = pair(e(80, 67, 8, 11, black));
   const glasses = pair(ring(80, 67, 18, ink, 4.5)) + l("M98 66H102", ink, 5);
   const wave =
     palm(161, 93, -56, 28, 20) + l("M154 56L157 44M171 60L181 49M182 71L193 67", dark, 5);
@@ -416,38 +415,38 @@ function mascotArt(
     circle(123, 65, 28, "#fff1b8") +
     e(121, 65, 13, 19, black) +
     l("M103 58Q106 49 114 46", paper, 5);
-  const poses = [
-    () => mailArt + palm(43, 135, 32) + bounce(wave),
-    () => search + palm(149, 119, -33) + palm(43, 141, 24),
-    () => tilt(2, code + palm(41, 132, 24) + palm(159, 132, -24)),
-    () =>
+  const poses = {
+    mail: () => mailArt + palm(43, 135, 32) + bounce(wave),
+    search: () => search + palm(149, 119, -33) + palm(43, 141, 24),
+    code: () => tilt(2, code + palm(41, 132, 24) + palm(159, 132, -24)),
+    coffee: () =>
       g("translate(3 3)", mug) +
       pair(palm(55, 137, 31)) +
       bounce(l("M96 94q-6 -4 0 -10M106 94q-6 -4 0 -10", paper, 3)),
-    () => tilt(-8, camera + palm(42, 120, 35) + palm(157, 136, -25)) + sparkle(40, 85, 1.4),
-    () => tilt(7, calendar + palm(51, 138, 24) + palm(153, 121, -47)),
-    () => tilt(-4, book + palm(42, 131, 31) + palm(156, 136, -28)),
-    () =>
+    camera: () => tilt(-8, camera + palm(42, 120, 35) + palm(157, 136, -25)) + sparkle(40, 85, 1.4),
+    calendar: () => tilt(7, calendar + palm(51, 138, 24) + palm(153, 121, -47)),
+    book: () => tilt(-4, book + palm(42, 131, 31) + palm(156, 136, -28)),
+    rocket: () =>
       tilt(9, rocket + palm(60, 141, 26) + palm(145, 120, -40)) +
       sparkle(56, 96, 1.3) +
       sparkle(146, 151, 0.8),
-    () =>
+    record: () =>
       g("translate(-10 3)", disc) +
       palm(44, 134, 31) +
       palm(154, 94, -48) +
       bounce(g("translate(177 49) rotate(10) scale(.8)", note)),
-    () => tilt(-6, chart + palm(48, 133, 25) + palm(154, 107, -30)),
-    () =>
+    chart: () => tilt(-6, chart + palm(48, 133, 25) + palm(154, 107, -30)),
+    gift: () =>
       tilt(-7, gift + palm(54, 132, 35) + palm(151, 140, -30)) +
       sparkle(40, 94, 1.1) +
       sparkle(161, 102, 1.35),
-    () =>
+    globe: () =>
       globe +
       palm(55, 120, 27) +
       palm(141, 143, -27) +
       p("M119 124Q90 90 119 87Q148 90 119 124", red) +
       circle(119, 100, 6, paper),
-  ];
+  };
 
-  return wrap(body + eyes(face) + (i === 6 ? glasses : "") + poses[i]!());
+  return wrap(body + eyes(face) + (prop === "book" ? glasses : "") + poses[prop]());
 }
