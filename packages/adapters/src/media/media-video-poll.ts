@@ -10,7 +10,11 @@ import { wakeRun } from "../runs/wakeups/wake-run.js";
 import { mediaVideoWakePrompt } from "../runs/wakeups/wakes.prompt.js";
 import { attachWorkspaceFileToThread } from "../storage/thread-artifacts.js";
 import type { StoredMediaCharge } from "./media-generation-tools.js";
-import { generateMediaFromTool, MEDIA_JOB_KIND } from "./media-generation-tools.js";
+import {
+  generateMediaFromTool,
+  MEDIA_JOB_KIND,
+  savedMediaCharge,
+} from "./media-generation-tools.js";
 import type { MediaSourceDeps } from "./media-sources.js";
 import { mediaVideoProviderForSource, readMediaJobSource } from "./media-sources.js";
 import type { OwnKeyMediaSpend } from "./media-spend.js";
@@ -31,7 +35,7 @@ const VIDEO_JOB = { kind: MEDIA_JOB_KIND, request: { path: ["tool"], equals: "ge
 export interface MediaVideoDeps extends MediaSourceDeps {
   prisma: PrismaClient;
   jobs: JobPublisher;
-  events: Pick<ThreadEvents, "notify" | "publishSpaceChange" | "publishOrganizationChange">;
+  events: Pick<ThreadEvents, "notify" | "publishSpaceChange" | "publishMediaAllowanceChange">;
   artifacts?: ArtifactStore;
   maxUploadSizeBytes?: number;
 }
@@ -74,6 +78,7 @@ export function mediaDelivery(
   },
 ) {
   return {
+    onAllowanceChange: deps.events.publishMediaAllowanceChange,
     attach: (
       output: { bytes: Uint8Array },
       fileName: string,
@@ -122,11 +127,7 @@ export function mediaDelivery(
       block: Parameters<typeof persistMessageInTransaction>[3][number],
       jobId: string,
       artifactId: string,
-      chargedOrganizationId?: string,
     ) => {
-      // The charge has committed. Signal before closing the job so recovery also refreshes the allowance.
-      if (chargedOrganizationId)
-        await deps.events.publishOrganizationChange?.(chargedOrganizationId);
       const committed = await deps.prisma.$transaction(async (tx) => {
         // Commit completion with the message so a restarted poll cannot post twice, and a job
         // closed meanwhile is never posted.
@@ -218,6 +219,10 @@ export async function pollMediaVideo(deps: MediaVideoDeps, payload: { jobId: str
     },
   });
   if (!job) return;
+  const releaseAllowance = async () => {
+    const charge = savedMediaCharge(job);
+    if (charge) await deps.events.publishMediaAllowanceChange?.(charge.organizationId);
+  };
   const { thread, ...run } = job.run;
   const source = readMediaJobSource(job);
   const provider = source && (await mediaVideoProviderForSource(deps, run.userId, source));
@@ -235,10 +240,11 @@ export async function pollMediaVideo(deps: MediaVideoDeps, payload: { jobId: str
     (threadGeneration === undefined && expired) ||
     !(await recipientRemains(deps.prisma, run, threadGeneration))
   ) {
-    await deps.prisma.externalEffect.updateMany({
+    const failed = await deps.prisma.externalEffect.updateMany({
       where: { id: job.id, status: { in: PENDING_STATUSES } },
       data: { status: "media_failed" },
     });
+    if (failed.count) await releaseAllowance();
     return;
   }
   let wakeRunId: string | null = null;
@@ -251,8 +257,8 @@ export async function pollMediaVideo(deps: MediaVideoDeps, payload: { jobId: str
     wakeRunId = await queueWake(tx, job.id, run, status === "completed");
   };
   // Only a released or abandoned claim is taken, so a check still in flight decides instead.
-  const fail = () =>
-    deps.prisma.$transaction(async (tx) => {
+  const fail = async () => {
+    const closed = await deps.prisma.$transaction(async (tx) => {
       const failed = await tx.externalEffect.updateMany({
         where: {
           id: job.id,
@@ -269,6 +275,9 @@ export async function pollMediaVideo(deps: MediaVideoDeps, payload: { jobId: str
       if (failed.count) await onSettled(tx, "failed");
       return failed.count > 0;
     });
+    if (closed) await releaseAllowance();
+    return closed;
+  };
   if (!source || !provider || lost) {
     if (!(await fail())) await scheduleMediaPoll(deps.jobs, job.id, job.createdAt);
     if (wakeRunId) await wakeRun(deps.jobs, wakeRunId);

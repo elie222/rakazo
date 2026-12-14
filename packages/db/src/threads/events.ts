@@ -142,6 +142,7 @@ export interface ThreadEvents {
   ): AsyncGenerator<void>;
   publishSpaceChange?(spaceId: string, kind: SpaceChangeKind): Promise<void>;
   followSpaceChanges?(spaceId: string, signal?: AbortSignal): AsyncGenerator<SpaceChangeKind>;
+  publishMediaAllowanceChange?(organizationId: string): Promise<void>;
   publishOrganizationChange?(
     organizationId: string,
     alsoUserIds?: readonly string[],
@@ -304,6 +305,12 @@ export function createThreadEvents(
         followOrganizationChanges(realtime, userId, signal),
     }),
     publishSpaceChange: (spaceId, kind) => publishSpaceChange(realtime, spaceId, kind),
+    // A Space guest shares its media allowance. Finish the signal before the media job closes.
+    publishMediaAllowanceChange: (organizationId) =>
+      publishOrganizationChange(prisma, realtime, organizationId, [], {
+        includeGuests: true,
+        waitForPublish: true,
+      }),
     publishOrganizationChange: (organizationId, alsoUserIds) =>
       publishOrganizationChange(prisma, realtime, organizationId, alsoUserIds),
     answerRunInput: (input) => answerRunInput(prisma, input, realtime, options.runSecretWriter),

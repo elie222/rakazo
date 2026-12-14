@@ -575,6 +575,26 @@ it.each([{ available: false }, { available: true, canCreateDesigner: false }])(
   },
 );
 
+it("sends a fresh request after reopening while the previous connection is still pending", async () => {
+  const { screen } = await renderAccount(General);
+  const previous = deferred<unknown>();
+  vi.mocked(rpc).mockImplementationOnce(async () => previous.promise as never);
+  await act(async () => botStyleButton(screen, "custom").click());
+  await act(async () => root?.render(null));
+  await act(async () => root?.render(<General />));
+  await act(flush);
+  const bot = { id: "designer", threadId: "reconnected" };
+  vi.mocked(rpc).mockResolvedValueOnce(bot as never);
+  await act(async () => botStyleButton(screen, "custom").click());
+  await act(flush);
+  const scope = composerDraftScope("user-1", bot.id, undefined, bot.threadId)!;
+  expect(readComposerDraft(scope).text).toBe(avatarSetRequest.message);
+  writeComposerDraft(scope, "My edits", []);
+  await act(async () => previous.resolve(bot));
+  await act(flush);
+  expect(readComposerDraft(scope).text).toBe("My edits");
+});
+
 it("keeps a lost designer request scoped to its Space across picker visits", async () => {
   const { screen } = await renderAccount(General);
   for (const [attempt, id] of ["space-1", "space-2", "space-1"].entries()) {

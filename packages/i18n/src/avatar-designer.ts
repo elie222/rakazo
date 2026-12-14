@@ -3,30 +3,24 @@ import type { Bot } from "@rakazo/contracts";
 import { chatThreadKey, composerDraftKey, newClientId } from "@rakazo/core";
 import { avatarSetRequest } from "./avatar-set-request.prompt.js";
 
-type Designer = { bot: Bot; draftSaved: boolean };
+// A picker can close before the response arrives. Share the ID across taps, never credentials or promises.
+const intents = new Map<string, { requestId: string; draftSaved?: boolean }>();
 
-// The picker can close or change Spaces before a lost response is retried.
-const requests = new Map<string, { requestId: string; pending?: Promise<Designer> }>();
-
-export function avatarDesignerRequest(
+export async function avatarDesignerRequest(
   scope: readonly unknown[],
   create: (input: { requestId: string }) => Promise<Bot>,
   write: (threadKey: string, text: string) => boolean,
-): Promise<Designer> {
+) {
   const key = JSON.stringify(scope);
-  const request = requests.get(key) ?? { requestId: newClientId() };
-  if (request.pending) return request.pending;
-  requests.set(key, request);
+  const intent = intents.get(key) ?? { requestId: newClientId() };
+  intents.set(key, intent);
   const text = i18n.locale ? i18n._(avatarSetRequest) : avatarSetRequest.message;
-  request.pending = create({ requestId: request.requestId })
-    .then((bot) => {
-      const thread = chatThreadKey(composerDraftKey({ botId: bot.id }), bot.threadId);
-      const draftSaved = write(thread, text);
-      requests.delete(key);
-      return { bot, draftSaved };
-    })
-    .finally(() => {
-      request.pending = undefined;
-    });
-  return request.pending;
+  const bot = await create({ requestId: intent.requestId });
+  // A second response for the same intent must not overwrite edits made after the first.
+  if (intent.draftSaved === undefined) {
+    const thread = chatThreadKey(composerDraftKey({ botId: bot.id }), bot.threadId);
+    intent.draftSaved = write(thread, text);
+    intents.delete(key);
+  }
+  return { bot, draftSaved: intent.draftSaved };
 }

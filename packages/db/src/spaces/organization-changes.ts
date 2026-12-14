@@ -22,13 +22,17 @@ export function publishOrganizationChange(
   realtime: RealtimeFanout | undefined,
   organizationId: string,
   alsoUserIds: readonly string[] = [],
-  options: { sleep?: (ms: number) => Promise<void>; waitForPublish?: boolean } = {},
+  options: {
+    sleep?: (ms: number) => Promise<void>;
+    waitForPublish?: boolean;
+    includeGuests?: boolean;
+  } = {},
 ): Promise<void> {
   if (!realtime) return Promise.resolve();
   const publish = async () => {
     const members = await runAsSystem("signal an organization's members", () =>
       prisma.member.findMany({
-        where: { organizationId, role: { not: GUEST_ROLE } },
+        where: { organizationId, ...(options.includeGuests ? {} : { role: { not: GUEST_ROLE } }) },
         select: { userId: true },
       }),
     );

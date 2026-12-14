@@ -1,4 +1,4 @@
-import { flush } from "@rakazo/core/test-async";
+import { deferred, flush } from "@rakazo/core/test-async";
 import { describe, expect, it, vi } from "vitest";
 import { followOrganizationChanges, publishOrganizationChange } from "./organization-changes.js";
 
@@ -46,6 +46,26 @@ describe("organization changes", () => {
         where: { organizationId: "org-1", role: { not: "guest" } },
       }),
     );
+  });
+
+  it("includes guests and awaits delivery for shared media allowance changes", async () => {
+    const { findMany, prisma } = fakePrisma(["guest"]);
+    const gate = deferred<void>();
+    const fanout = fakeFanout();
+    const publish = vi.spyOn(fanout, "publish").mockReturnValue(gate.promise);
+    const done = vi.fn();
+    const delivery = publishOrganizationChange(prisma, fanout as never, "org", [], {
+      includeGuests: true,
+      waitForPublish: true,
+    }).then(done);
+    await flush();
+    expect(findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { organizationId: "org" } }),
+    );
+    expect(publish).toHaveBeenCalledWith("organization-changes:guest", "");
+    expect(done).not.toHaveBeenCalled();
+    gate.resolve();
+    await delivery;
   });
 
   it("signals on open, then on the user's own changes only", async () => {
