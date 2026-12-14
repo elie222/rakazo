@@ -1,4 +1,5 @@
 import { Trans, useLingui } from "@lingui/react/macro";
+import { ORPCError } from "@orpc/client";
 import { useTimeout } from "@rakazo/chat-ui/hooks";
 import type { ServerUpdateStatus } from "@rakazo/contracts";
 import { Button, SectionHeading } from "@rakazo/ui-web";
@@ -80,8 +81,12 @@ export function ServerUpdateSection({ enabled }: { enabled: boolean }) {
     pollTick,
   );
 
-  // While the updater recreates the API, status reads fail on their own; that is not an error.
-  const statusError = status.isError && !inProgress ? status.error : null;
+  // Only the updater's own refusal is shown: a network failure, including the API restarting
+  // during an update, keeps the section as it was.
+  const statusError =
+    !inProgress && status.error instanceof ORPCError && status.error.code === "BAD_REQUEST"
+      ? status.error
+      : null;
   if (!available && !waiting && !statusError) return null;
 
   const releaseLabel = formatReleaseTag(status.data?.currentTag ?? null);
