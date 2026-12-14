@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import type { RakazoDesktopMcpOAuthCallback, RakazoDesktopOAuthCallback } from "@rakazo/contracts";
+import { deferred } from "@rakazo/core/test-async";
 import { beforeEach, expect, it, vi } from "vitest";
 import { connectMcpEndpoint, connectMcpOauth, MCP_OAUTH_CHANNEL } from "./mcp-connect";
 
@@ -295,6 +296,48 @@ it("opens MCP OAuth in the regular system browser on desktop when mcpBrowser.ope
     expect(cancel).not.toHaveBeenCalled();
     expect(unsubscribe).toHaveBeenCalled();
   } finally {
+    delete window.rakazoDesktop;
+  }
+});
+
+it("does not post to the closed BroadcastChannel when OAuth completion resolves after abort", async () => {
+  let captured: ((callback: RakazoDesktopMcpOAuthCallback) => void) | undefined;
+  const complete = deferred<void>();
+  rpcMock.mcp.oauth.begin.mockResolvedValueOnce({
+    status: "authorization_required",
+    sessionId: "desktop-session-2",
+    authorizationUrl: "https://provider.example.com/authorize?state=desktop-session-2",
+  });
+  rpcMock.mcp.oauth.complete.mockImplementationOnce(() => complete.promise);
+  const open = vi.fn(async () => undefined);
+  const cancel = vi.fn(async () => undefined);
+  window.rakazoDesktop = {
+    platform: "darwin",
+    mcpBrowser: {
+      open,
+      cancel,
+      onOAuthCallback: (listener: (callback: RakazoDesktopMcpOAuthCallback) => void) => {
+        captured = listener;
+        return () => undefined;
+      },
+    },
+  } as unknown as NonNullable<Window["rakazoDesktop"]>;
+  const postSpy = vi.spyOn(BroadcastChannel.prototype, "postMessage");
+  const controller = new AbortController();
+
+  try {
+    const connecting = connectMcpOauth("clx123", undefined, undefined, {
+      signal: controller.signal,
+    });
+    await vi.waitFor(() => expect(open).toHaveBeenCalledOnce());
+    captured?.({ serverId: "clx123", code: "code-2", state: "desktop-session-2" });
+    controller.abort();
+    await expect(connecting).resolves.toBe("cancelled");
+    complete.resolve();
+    await Promise.resolve();
+    expect(postSpy).not.toHaveBeenCalled();
+  } finally {
+    postSpy.mockRestore();
     delete window.rakazoDesktop;
   }
 });
