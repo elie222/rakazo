@@ -24,6 +24,8 @@ export function ServerUpdateSection({ enabled }: { enabled: boolean }) {
     ...queries.updater.status.queryOptions(),
     enabled,
     retry: false,
+    // An admin who fixes the host elsewhere comes back to see whether it worked.
+    refetchOnWindowFocus: "always",
   });
 
   const [waiting, setWaiting] = useState(false);
@@ -79,7 +81,7 @@ export function ServerUpdateSection({ enabled }: { enabled: boolean }) {
   );
 
   // While the updater recreates the API, status reads fail on their own; that is not an error.
-  const statusError = status.isError && !waiting ? status.error : null;
+  const statusError = status.isError && !inProgress ? status.error : null;
   if (!available && !waiting && !statusError) return null;
 
   const releaseLabel = formatReleaseTag(status.data?.currentTag ?? null);
