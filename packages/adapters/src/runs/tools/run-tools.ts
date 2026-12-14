@@ -43,7 +43,7 @@ import { logToolRefusal } from "../turn/tool-completion-audit.js";
 import { refusal, refusalCode } from "../turn/tool-refusal.js";
 import { auditToolCall } from "./run-tool-audit.js";
 import type { ToolHandler } from "./run-tool-gate.js";
-import { gateToolCall } from "./run-tool-gate.js";
+import { gateToolCall, locationInputRefusal } from "./run-tool-gate.js";
 import { prepareToolRequest, resolveToolRequest } from "./run-tool-request.js";
 import {
   BUILTIN_AGENT_TOOL_NAMES,
@@ -358,6 +358,9 @@ async function dispatchTool(
   if (IMAGE_RETURNING_COMPUTER_TOOLS.has(name) && !ctx.computer.acceptsImages) {
     return refuse(refusal("model_cannot_see_images", MODEL_CANNOT_SEE_MESSAGE));
   }
+  // Even read-only discovery and search can send their arguments to another service.
+  const blocked = locationInputRefusal(ctx, args);
+  if (blocked) return refuse(blocked);
   const request = await resolveToolRequest(ctx, name, args, executionId);
   if ("error" in request) return refuse(request);
   // A catalog call resolves to a connector tool after the checks above; one named like a local

@@ -144,6 +144,12 @@ export type ToolHandlers = Record<string, ToolHandler>;
 
 type GateOutcome = { result: unknown; replayed?: true } | { call: ToolCall };
 
+export function locationInputRefusal(ctx: RunContext, input: unknown) {
+  const coordinates = ctx.state.locationSecrets;
+  if (coordinates && containsSecret(input, coordinates))
+    return refusal("location_disclosure", LOCATION_INPUT_UNAVAILABLE);
+}
+
 /**
  * Decide whether a resolved call runs, asks the owner, is reviewed, or is refused, and record
  * the effect it claims. Returns the result to hand back when the call stops here.
@@ -532,6 +538,9 @@ export async function gateToolCall(
     name === "request_secret" ||
     needsApprovalEarly ||
     gated;
+  // Preparation can replace the original input with a routed call or a stored approval.
+  const blocked = locationInputRefusal(ctx, [args, connectorCall.args, effectRequest]);
+  if (blocked) return { result: blocked };
   // Count before choosing a key so an approved replay (occurrence 0 / base
   // key) cannot collide with a later identical-args call in this attempt.
   // request_secret stays single-use: retries must reuse the same card. A code is the exception:
@@ -562,9 +571,6 @@ export async function gateToolCall(
     siteGate !== "new" &&
     nextApprovedTool !== name &&
     !approvedEffectKey;
-  const coordinates = ctx.state.locationSecrets;
-  if (!transient && coordinates && containsSecret([args, effectRequest], coordinates))
-    return { result: refusal("location_storage", LOCATION_INPUT_UNAVAILABLE) };
   const applied = transient
     ? undefined
     : await recordEffect(

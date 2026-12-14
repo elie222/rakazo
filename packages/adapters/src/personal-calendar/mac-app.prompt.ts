@@ -64,4 +64,4 @@ export function macAppFailure(
 }
 
 export const LOCATION_INPUT_UNAVAILABLE =
-  "This action would save a one-time location. Use a place name instead, or ask the owner for a location they want to share for this action.";
+  "Do not send or save one-time location coordinates. Use a place name or ask the owner which area to use.";

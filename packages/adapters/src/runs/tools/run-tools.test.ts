@@ -117,6 +117,30 @@ describe("dispatchTool audit outcomes", () => {
     expect(gateToolCall).not.toHaveBeenCalled();
     expect(audited).toEqual([]);
   });
+  it.each([
+    ["web_search", { query: "weather at 45.500" }],
+    ["web_search", { query: "weather at -73.5" }],
+    ["web_fetch", { url: "https://example.test/?lat=45.5" }],
+  ] as const)("keeps one-time coordinates out of %s before routing", async (name, args) => {
+    const ctx = dispatchContext(false);
+    Object.assign(ctx.state, { locationSecrets: ["45.500", "-73.500", "73.500"] });
+    vi.mocked(gateToolCall).mockClear();
+    expect(await applyTool(ctx as never, name, args, "call-1")).toMatchObject({
+      error: expect.stringContaining("one-time location"),
+    });
+    expect(gateToolCall).not.toHaveBeenCalled();
+    expect(audited).toEqual([]);
+  });
+
+  it("still sends a place-name search to the provider after location sharing", async () => {
+    const search = vi.fn(async () => []);
+    const ctx = { ...dispatchContext(false), providers: { web: { search } } };
+    Object.assign(ctx.state, { locationSecrets: ["45.500"] });
+    const query = "weather in Montreal";
+    await applyTool(ctx as never, "web_search", { query }, "call-1");
+    expect(search).toHaveBeenCalledWith(expect.objectContaining({ query }), ctx.context);
+  });
+
   it("marks a replayed outside tool result before handing it to the model", async () => {
     const ctx = dispatchContext(false);
     vi.mocked(gateToolCall).mockResolvedValueOnce({
