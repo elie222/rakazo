@@ -100,6 +100,7 @@ import {
   PREPARE_LINUX_DESKTOP,
   VERIFY_LINUX_DESKTOP,
 } from "../../../computers/screens/linux-desktop.js";
+import { TLS_CERTIFICATE_CODES } from "../../../mcp/remote-mcp.js";
 import { readWorkspaceArchive } from "../../../storage/workspace-archive.js";
 import {
   shouldSkipPortableWorkspaceFile,
@@ -1372,8 +1373,9 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
       if (signal.aborted) throw signal.reason;
       throw new SandboxUnresponsiveError("Boat file upload failed");
     }
+    const retryAfterMs = parseRetryAfter(response.headers.get("retry-after"));
     await response.body?.cancel().catch(() => undefined);
-    if (!response.ok) throw transferError("upload", response.status);
+    if (!response.ok) throw transferError("upload", response.status, retryAfterMs);
   }
 
   private async readRemoteFile(
@@ -1513,19 +1515,20 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
           } catch (error) {
             if (signal?.aborted) throw signal.reason;
             const timedOut = timeout.aborted;
+            const code = timedOut ? undefined : safeTransportCode(error);
             throw new BoatDownloadAttemptError({
               publicError: downloadFailure(signal, timeout) as Error,
-              retryable: !timedOut,
+              retryable: !timedOut && !(code && TLS_CERTIFICATE_CODES.has(code)),
               host: url.hostname,
               reason: timedOut ? "timeout" : "transport",
-              code: timedOut ? undefined : safeTransportCode(error),
+              code,
             });
           }
           if (!response.ok) {
             const retryAfterMs = parseRetryAfter(response.headers.get("retry-after"));
             await response.body?.cancel().catch(() => undefined);
             throw new BoatDownloadAttemptError({
-              publicError: transferError("download", response.status),
+              publicError: transferError("download", response.status, retryAfterMs),
               retryable:
                 isRetryableTransferStatus(response.status) &&
                 !timeout.aborted &&
@@ -1588,6 +1591,15 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
         });
         throw downloadFailure(signal, timeout);
       }
+      getLogger().warn("sandbox.download_failed", {
+        provider: "boat",
+        "sandbox.id": sandbox.id,
+        attempts,
+        phase: "sign",
+        ...(lastHost ? { host: lastHost } : {}),
+        reason: error instanceof BoatApiError ? "http" : "sign",
+        ...(error instanceof BoatApiError ? { status: error.response.status } : {}),
+      });
       throw error;
     }
 
@@ -1596,13 +1608,14 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
     // The body keeps arriving long after the headers, so a dropped connection or this download's
     // own time limit can still end it there.
     const reader = response.body.getReader();
+    let cancelled = false;
     const body = new ReadableStream<Uint8Array>({
       async pull(controller) {
+        let read: ReadableStreamReadResult<Uint8Array>;
         try {
-          const { done, value } = await reader.read();
-          if (done) controller.close();
-          else controller.enqueue(value);
+          read = await reader.read();
         } catch (error) {
+          if (cancelled) return;
           if (!signal?.aborted) {
             const timedOut = timeout.aborted;
             const code = timedOut ? undefined : safeTransportCode(error);
@@ -1616,9 +1629,16 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
             });
           }
           controller.error(downloadFailure(signal, timeout));
+          return;
         }
+        if (cancelled) return;
+        if (read.done) controller.close();
+        else controller.enqueue(read.value);
       },
-      cancel: (reason) => reader.cancel(reason),
+      cancel(reason) {
+        cancelled = true;
+        return reader.cancel(reason);
+      },
     });
     return new Response(body, { status: response.status, headers: response.headers });
   }
@@ -2018,9 +2038,14 @@ function safeTransportCode(error: unknown): string | undefined {
 }
 
 /** A signed transfer Boat failed on its side is an outage there, like any other Boat call. */
-function transferError(direction: "upload" | "download", status: number): Error {
+function transferError(
+  direction: "upload" | "download",
+  status: number,
+  retryAfterMs?: number,
+): Error {
+  if (status === 429) return new SandboxRateLimitError({ retryAfterMs });
   const message = `Boat file ${direction} failed (HTTP ${status})`;
-  return isRetryableTransferStatus(status)
+  return status === 408 || status >= 500
     ? new SandboxUnresponsiveError(message)
     : new Error(message);
 }

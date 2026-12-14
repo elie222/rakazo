@@ -3054,24 +3054,23 @@ describe("BoatSandboxProvider", () => {
     label: string;
     status: number;
     headers?: Record<string, string>;
-    unresponsive: boolean;
+    rateLimited?: number;
   }>([
-    { label: "404", status: 404, unresponsive: false },
+    { label: "404", status: 404 },
     {
       label: "302 redirect",
       status: 302,
       headers: { location: "https://attacker.example/steal?token=secret-body" },
-      unresponsive: false,
     },
     {
       label: "long Retry-After",
       status: 429,
       headers: { "retry-after": "60" },
-      unresponsive: true,
+      rateLimited: 60_000,
     },
   ])(
     "does not retry non-retryable download responses ($label)",
-    async ({ status, headers, unresponsive }) => {
+    async ({ status, headers, rateLimited }) => {
       const sink = createTestSink();
       installLogger(createLogger({ service: "test", level: "debug", sinks: [sink] }));
       const mintSpy = vi.spyOn(FakeBoatApi.prototype, "createDownloadUrl");
@@ -3089,8 +3088,13 @@ describe("BoatSandboxProvider", () => {
         .catch((failure: unknown) => failure);
       expect(mintSpy).toHaveBeenCalledTimes(1);
       expect(fetchSpy).toHaveBeenCalledTimes(1);
-      expect(error instanceof SandboxUnresponsiveError).toBe(unresponsive);
-      expect((error as Error).message).toBe(`Boat file download failed (HTTP ${status})`);
+      if (rateLimited !== undefined) {
+        expect(error).toBeInstanceOf(SandboxRateLimitError);
+        expect((error as SandboxRateLimitError).retryAfterMs).toBe(rateLimited);
+      } else {
+        expect(error).not.toBeInstanceOf(SandboxUnresponsiveError);
+        expect((error as Error).message).toBe(`Boat file download failed (HTTP ${status})`);
+      }
       expect(JSON.stringify(sink.events)).not.toContain("secret-body");
       expect(sink.events.filter((e) => e.message === "sandbox.download_retry")).toEqual([]);
       expect(sink.events.find((e) => e.message === "sandbox.download_failed")).toMatchObject({
@@ -3102,7 +3106,108 @@ describe("BoatSandboxProvider", () => {
     },
   );
 
+  it("does not retry TLS certificate verification failures on signed downloads", async () => {
+    const sink = createTestSink();
+    installLogger(createLogger({ service: "test", level: "debug", sinks: [sink] }));
+    const mintSpy = vi.spyOn(FakeBoatApi.prototype, "createDownloadUrl");
+    const { api, provider, computer } = await boat();
+    api.files(computer.id).set("/home/user/rakazo-home/large.bin", {
+      content: Buffer.alloc(BOAT_ARTIFACT_MAX_BYTES + 1),
+      executable: false,
+    });
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockRejectedValue(
+      Object.assign(new TypeError("fetch failed"), {
+        cause: Object.assign(new Error("certificate has expired"), { code: "CERT_HAS_EXPIRED" }),
+      }),
+    );
+
+    const error = await provider
+      .readFile(computer, "large.bin", context)
+      .catch((failure: unknown) => failure);
+    expect(error).toBeInstanceOf(SandboxUnresponsiveError);
+    expect(mintSpy).toHaveBeenCalledTimes(1);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(sink.events.filter((e) => e.message === "sandbox.download_retry")).toEqual([]);
+    expect(sink.events.find((e) => e.message === "sandbox.download_failed")).toMatchObject({
+      attempts: 1,
+      host: "downloads.on.boat.dev",
+      reason: "transport",
+      code: "CERT_HAS_EXPIRED",
+    });
+  });
+
+  it("logs a terminal failure if URL minting fails after a retryable download error", async () => {
+    const sink = createTestSink();
+    installLogger(createLogger({ service: "test", level: "debug", sinks: [sink] }));
+    const origMint = FakeBoatApi.prototype.createDownloadUrl;
+    let mints = 0;
+    vi.spyOn(FakeBoatApi.prototype, "createDownloadUrl").mockImplementation(async function (
+      this: FakeBoatApi,
+      ...args
+    ) {
+      mints += 1;
+      if (mints === 2) throw boatError(404, "not_found", "File vanished");
+      return origMint.apply(this, args);
+    });
+    const { api, provider, computer } = await boat();
+    api.files(computer.id).set("/home/user/rakazo-home/large.bin", {
+      content: Buffer.alloc(BOAT_ARTIFACT_MAX_BYTES + 1),
+      executable: false,
+    });
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(null, { status: 503 }));
+
+    await expect(provider.readFile(computer, "large.bin", context)).rejects.toThrow(
+      /File vanished/,
+    );
+    expect(sink.events.filter((e) => e.message === "sandbox.download_retry")).toHaveLength(1);
+    expect(sink.events.find((e) => e.message === "sandbox.download_failed")).toMatchObject({
+      attempts: 2,
+      phase: "sign",
+      host: "downloads.on.boat.dev",
+      reason: "http",
+      status: 404,
+    });
+    expect(JSON.stringify(sink.events)).not.toContain("File vanished");
+    expect(JSON.stringify(sink.events)).not.toContain("large.bin");
+  });
+
+  it("does not log a download failure when a consumer cancels a pending body read", async () => {
+    const sink = createTestSink();
+    installLogger(createLogger({ service: "test", level: "debug", sinks: [sink] }));
+    const { api, provider, computer } = await boat();
+    api.files(computer.id).set("/home/user/rakazo-home/large.bin", {
+      content: Buffer.alloc(BOAT_ARTIFACT_MAX_BYTES + 1),
+      executable: false,
+    });
+    const pendingChunk = deferred<void>();
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(
+        new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(new Uint8Array(BOAT_ARTIFACT_MAX_BYTES + 20));
+          },
+          async pull(controller) {
+            await pendingChunk.promise;
+            controller.close();
+          },
+          cancel() {
+            pendingChunk.resolve();
+          },
+        }),
+      ),
+    );
+
+    await expect(
+      provider.readFile(computer, "large.bin", context, {
+        maxBytes: BOAT_ARTIFACT_MAX_BYTES + 10,
+      }),
+    ).rejects.toBeInstanceOf(SandboxFileTooLargeError);
+    expect(sink.events.filter((e) => e.message === "sandbox.download_failed")).toEqual([]);
+  });
+
   it("reports a workspace archive whose connection drops mid-download as unresponsive", async () => {
+    const sink = createTestSink();
+    installLogger(createLogger({ service: "test", level: "debug", sinks: [sink] }));
     const { api, provider, computer } = await boat();
     await provider.prepare(computer, context);
     api.files(computer.id).set("/home/user/rakazo-home/kept.txt", {
@@ -3117,7 +3222,11 @@ describe("BoatSandboxProvider", () => {
       const body = new ReadableStream<Uint8Array>({
         start(controller) {
           if (value) controller.enqueue(value.subarray(0, 8));
-          controller.error(new TypeError("terminated", { cause: new Error("other side closed") }));
+          controller.error(
+            new TypeError("terminated", {
+              cause: Object.assign(new Error("other side closed"), { code: "ECONNRESET" }),
+            }),
+          );
         },
       });
       return new Response(body);
@@ -3127,6 +3236,14 @@ describe("BoatSandboxProvider", () => {
     expect(error).toBeInstanceOf(SandboxUnresponsiveError);
     expect((error as Error).message).toBe("Boat file download failed");
     expect(archivesLeft(api, computer)).toEqual([]);
+    expect(sink.events.find((e) => e.message === "sandbox.download_failed")).toMatchObject({
+      provider: "boat",
+      "sandbox.id": computer.id,
+      phase: "body",
+      host: "downloads.on.boat.dev",
+      reason: "transport",
+      code: "ECONNRESET",
+    });
   });
 
   it("reports a download that outlives its time limit as unresponsive", async () => {
