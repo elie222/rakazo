@@ -93,6 +93,10 @@ describePostgres("agent home storage records (PostgreSQL)", () => {
         state: "stopped",
       },
     });
+    const records = new PrismaAgentHomeRecords(db.prisma, memoryRing());
+    await records.withCacheLock(homeKey, async () => {
+      expect(await withHomeEvictionLock(db.pool, homeKey, async () => "detached")).toBeUndefined();
+    });
     await withHomeEvictionLock(db.pool, homeKey, async (current) => {
       expect(current?.state).toBe("stopped");
       await runAsSystem("check home eviction exclusion", async () => {
@@ -211,6 +215,13 @@ describePostgres("agent home storage records (PostgreSQL)", () => {
         select: { homeStorageRevision: true, homeRevision: true, restorePending: true },
       }),
     ).toEqual({ homeStorageRevision: "rev-1", homeRevision: "rev-1", restorePending: true });
+    // A cached writer that started on the same revision before the restore has lost its claim.
+    expect(
+      await records.advance(homeKey, storageId, "rev-1", "stale", {
+        restoreId: null,
+        writeProposal: async () => "stale",
+      }),
+    ).toBe(false);
     // A prune right after never drops the restored revision, however old it is.
     expect(await records.prune(homeKey, storageId, savedAt("rev-5"))).toEqual([]);
 

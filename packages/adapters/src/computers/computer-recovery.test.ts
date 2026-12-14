@@ -114,6 +114,7 @@ async function fixture(provider: "fake" | "desktop" = "fake") {
 function objectHome(root: string, revision: string | null = null) {
   const stored: StoredHome = {
     storageId: "home",
+    restoreId: null,
     revision,
     key: { id: "key", spaceId: "space", version: 1, key: randomBytes(32) },
   };
@@ -141,6 +142,7 @@ function objectHome(root: string, revision: string | null = null) {
       kind: "desktop",
       state: "stopped",
       storedRevision: stored.revision,
+      restoreId: stored.restoreId,
     }),
   };
   const host = (dir: string) => new ObjectAgentHomeStore(path.join(root, dir), storage, records);

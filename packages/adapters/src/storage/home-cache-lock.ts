@@ -1,7 +1,7 @@
 import type { SandboxProvider } from "@rakazo/adapter-kit";
 import { deadlineSignal } from "@rakazo/core";
-import type { Pool } from "@rakazo/db";
-import { runAsSystem } from "@rakazo/db";
+import type { Pool, PrismaClient } from "@rakazo/db";
+import { Prisma, runAsSystem } from "@rakazo/db";
 import { sandboxKindCapabilities } from "../computers/sandbox/sandbox-kind-capabilities.js";
 
 export interface HomeCacheState {
@@ -12,6 +12,7 @@ export interface HomeCacheState {
   kind: string;
   state: string;
   storedRevision: string | null;
+  restoreId: string | null;
   updatedAt: Date;
 }
 
@@ -27,6 +28,7 @@ export function sameComputer(
 ) {
   return (
     current?.id === before?.id &&
+    current?.restoreId === before?.restoreId &&
     current?.storedRevision === before?.storedRevision &&
     current?.kind === before?.kind &&
     current?.state === before?.state &&
@@ -60,6 +62,47 @@ export async function canDetachHome(
   );
 }
 
+export async function homeCacheState(homeKey: string, db: Pick<PrismaClient, "computer">) {
+  const row = await runAsSystem("check whether a cached home can be removed", () =>
+    db.computer.findUnique({
+      where: { homeKey },
+      select: {
+        id: true,
+        spaceId: true,
+        userId: true,
+        providerRef: true,
+        updatedAt: true,
+        kind: true,
+        state: true,
+        homeStorageId: true,
+        homeStorageKey: true,
+        homeStorageRevision: true,
+        homeRestoreId: true,
+      },
+    }),
+  );
+  return row
+    ? {
+        id: row.id,
+        restoreId: row.homeRestoreId,
+        spaceId: row.spaceId,
+        userId: row.userId,
+        providerRef: row.providerRef,
+        updatedAt: row.updatedAt,
+        kind: row.kind,
+        state: row.state,
+        storedRevision: row.homeStorageId && row.homeStorageKey ? row.homeStorageRevision : null,
+      }
+    : undefined;
+}
+
+export function homeCacheLock(homeKey: string, mode: "wait" | "try") {
+  const key = Prisma.sql`hashtext('home-cache'), hashtext(${homeKey})`;
+  return mode === "wait"
+    ? Prisma.sql`SELECT pg_advisory_xact_lock(${key})`
+    : Prisma.sql`SELECT pg_try_advisory_xact_lock(${key}) AS acquired`;
+}
+
 /**
  * Keep the transaction open through the filesystem rename, without Prisma's interactive
  * transaction deadline. The row lock fences boot claims, including remote disk hydration.
@@ -76,11 +119,15 @@ export function withHomeEvictionLock<T>(
     try {
       await client.query("BEGIN");
       await client.query("SET LOCAL idle_in_transaction_session_timeout = 0");
-      await client.query("SELECT pg_advisory_xact_lock(hashtext('home-cache'), hashtext($1))", [
-        homeKey,
-      ]);
+      const lock = homeCacheLock(homeKey, "try");
+      const resultLock = await client.query<{ acquired: boolean }>(lock.text, lock.values);
+      if (!resultLock.rows[0]?.acquired) {
+        await client.query("ROLLBACK");
+        destroy = false;
+        return;
+      }
       const { rows } = await client.query<HomeCacheState>(
-        `SELECT id, "spaceId", "userId", kind, state, "providerRef", "updatedAt" AT TIME ZONE 'UTC' AS "updatedAt",
+        `SELECT id, "spaceId", "userId", kind, state, "providerRef", "homeRestoreId" AS "restoreId", "updatedAt" AT TIME ZONE 'UTC' AS "updatedAt",
           CASE WHEN "homeStorageId" IS NOT NULL AND "homeStorageKey" IS NOT NULL THEN "homeStorageRevision" END AS "storedRevision"
          FROM computers WHERE "homeKey" = $1 FOR UPDATE NOWAIT`,
         [homeKey],

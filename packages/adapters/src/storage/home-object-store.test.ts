@@ -60,6 +60,7 @@ interface ComputerRow {
   homeStorageId: string | null;
   homeStorageKey: string | null;
   homeStorageRevision: string | null;
+  homeRestoreId: string | null;
   kind: string;
   updatedAt: Date;
   state?: string;
@@ -222,6 +223,7 @@ async function setup(homeKeys = ["bot-1"], readLease?: (fence: number) => boolea
     homeStorageId: null,
     homeStorageKey: null,
     homeStorageRevision: null,
+    homeRestoreId: null,
     kind: "boat",
     updatedAt: new Date(0),
     state: "stopped",
@@ -917,13 +919,35 @@ describe("ObjectAgentHomeStore", () => {
     );
   });
 
+  it("recovers a file edit after upload fails before publication and cleanup runs", async () => {
+    const { store, storage, root, records, otherHost } = await setup();
+    await store.commit("bot-1", await staged({ file: "original" }), context);
+    vi.spyOn(storage, "put").mockRejectedValueOnce(new Error("offline"));
+    await expect(store.writeFile("bot-1", "file", "edited", context)).rejects.toThrow("offline");
+    const restarted = new ObjectAgentHomeStore(root, storage, records);
+    expect(await restarted.evictIdleCaches(Date.now() + 2 * 60 * 60_000)).toBe(0);
+    await restarted.hydrate("bot-1");
+    expect(await (await otherHost()).readFile("bot-1", "file", context)).toBe("edited");
+  });
+
   it.each([true, false])(
     "honors a restored base after a cached save (sweep: %s)",
     async (sweep) => {
-      const { store, otherHost, rows } = await setup();
+      const { store, otherHost, rows, versions } = await setup();
       const base = await store.commit("bot-1", await staged({ file: "original" }), context);
       await store.writeFile("bot-1", "file", "changed", context);
-      await (await otherHost()).restoreVersion("bot-1", base);
+      const other = await otherHost();
+      const proposal = rows[0]!.homeStorageRevision;
+      // Yesterday's first version stays restorable while the next save is pruned.
+      const yesterday = new Date(Date.now() - 24 * 60 * 60_000);
+      yesterday.setUTCHours(12, 0, 0, 0);
+      versions[0]!.savedAt = yesterday;
+      versions[1]!.savedAt = new Date(yesterday.getTime() + 1000);
+      for (const content of ["second", "third"]) {
+        await other.commit("bot-1", await staged({ file: content }), context);
+      }
+      expect(versions.some((v) => v.revision === proposal)).toBe(false);
+      await other.restoreVersion("bot-1", base);
       if (sweep) expect(await store.evictIdleCaches(Date.now() + 2 * 60 * 60_000)).toBe(1);
       expect(await store.readFile("bot-1", "file", context)).toBe("original");
       expect(rows[0]!.homeStorageRevision).toBe(base);

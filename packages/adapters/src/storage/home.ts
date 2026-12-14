@@ -237,20 +237,22 @@ export class LocalAgentHomeStore implements AgentHomeStore {
     content: string,
     _context: AdapterContext,
   ): Promise<void> {
-    await this.withBotWrite(botId, async () => {
-      await this.recoverInterruptedCommit(botId);
-      const full = await containedWritePath(this.botDir(botId), filePath);
-      const handle = await open(
-        full,
-        constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | constants.O_NOFOLLOW,
-        0o666,
-      );
-      try {
-        await handle.writeFile(content, "utf8");
-      } finally {
-        await handle.close();
-      }
-    });
+    await this.withBotWrite(botId, () => this.writeLocalFile(botId, filePath, content));
+  }
+
+  protected async writeLocalFile(botId: string, filePath: string, content: string) {
+    await this.recoverInterruptedCommit(botId);
+    const full = await containedWritePath(this.botDir(botId), filePath);
+    const handle = await open(
+      full,
+      constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | constants.O_NOFOLLOW,
+      0o666,
+    );
+    try {
+      await handle.writeFile(content, "utf8");
+    } finally {
+      await handle.close();
+    }
   }
 
   async list(botId: string, dirPath: string, _context: AdapterContext) {

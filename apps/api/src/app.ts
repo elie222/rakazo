@@ -959,6 +959,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
         // Abort boot waits before draining jobs, so stop() never waits out waitForComputerReady,
         // and end run claims at once while ordinary requests still finish.
         shutdown.abort();
+        const stoppingHomeCleanup = stopHomeCleanup();
         // Aborted runs and live phone calls hand themselves back while realtime is still open.
         const runsStopped = Promise.all([runs?.stop(), phoneCalls.drain()]);
         // The next release polls for chat messages now; replies from turns still running send.
@@ -970,7 +971,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
         await userDeviceHub?.close();
         await oauthLogins.abortAll();
         await stopReferralEmails?.();
-        const cacheCleanup = await stopHomeCleanup();
+        const cacheCleanup = await stoppingHomeCleanup;
         await stopOrganizationDeletions();
         await reconciler?.stop();
         await oauthTokenUpgrade;
