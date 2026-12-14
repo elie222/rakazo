@@ -1,5 +1,6 @@
 import type { Api, Message, Model } from "@earendil-works/pi-ai";
 import type { AgentRunRequest } from "@rakazo/adapter-kit";
+import { locationSecrets } from "@rakazo/core";
 import { describe, expect, it } from "vitest";
 import { createRuntimeContextPolicy } from "../../runtime/context/runtime-context.js";
 import { toolResultRecoveryNotice } from "../../runtime/context/tool-result-recovery.prompt.js";
@@ -43,6 +44,23 @@ describe("turn checkpoint", () => {
         { provider: "fixture", id: "first" },
       ).messages,
     ).toEqual(checkpoint.messages);
+  });
+  it("drops signed reasoning on the same model after location redaction", () => {
+    const turn = structuredClone(checkpoint);
+    const message = turn.messages[1]!;
+    if (message.role !== "assistant") throw new Error("expected an assistant message");
+    message.content.unshift(
+      { type: "thinking", thinking: "Near 45.5", thinkingSignature: "signed-position" },
+      { type: "thinking", thinking: "Near 45.5", thinkingSignature: "reasoning_content" },
+    );
+    const blob = serializeTurnCheckpoint(turn, locationSecrets("45.500"));
+    const restored = restoreTurnCheckpoint(blob, { provider: "fixture", id: "first" });
+    expect(restored.messages[1]).toMatchObject({
+      content: [
+        { type: "thinking", thinking: "Near [redacted]", thinkingSignature: "reasoning_content" },
+        { type: "toolCall", id: "pending" },
+      ],
+    });
   });
   it("strips thinking when the model changes", () => {
     const restored = restoreTurnCheckpoint(serializeTurnCheckpoint(checkpoint), {

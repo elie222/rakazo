@@ -61,8 +61,11 @@ export function serializeTurnCheckpoint(
   checkpoint: TurnCheckpoint,
   coordinates?: string[],
 ): string {
-  const messages = checkpoint.messages.map(withoutSavedToolEvidence);
-  if (!coordinates?.length) return JSON.stringify({ ...checkpoint, messages });
+  const sanitized = checkpoint.messages.map(withoutSavedToolEvidence);
+  if (!coordinates?.length) return JSON.stringify({ ...checkpoint, messages: sanitized });
+
+  // Redaction can change both a signed block and the conversation prefix it authenticates.
+  const messages = withoutThinkingFrom(sanitized, 0);
 
   // A redacted argument is evidence of a past call, never input to execute on resume.
   for (const call of unresolvedTurnCheckpointCalls(messages)) {
