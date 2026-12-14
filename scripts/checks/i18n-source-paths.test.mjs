@@ -85,7 +85,7 @@ test("explicit message IDs resolve to English text before catalog sync", async (
   for (const catalog of catalogs) {
     for (const filename of catalog.sourcePaths) {
       const source = readFileSync(filename, "utf8");
-      if (!source.includes("/* i18n */") && !source.includes("id:")) continue;
+      if (!/\/\* i18n \*\/|\bid\s*[:=]/.test(source)) continue;
       const messages = [];
       await extractFromFileWithBabel(
         filename,
