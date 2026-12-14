@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { deferred } from "@rakazo/core/test-async";
 import {
   bootstrapUserSpace,
   createDb,
@@ -346,4 +347,102 @@ describe.skipIf(!databaseUrl)("host computer allow in this space", () => {
     );
     expect(await gate(paired)).toBe("allow");
   });
+
+  it("host-new-grant-epoch-not-backdated-by-lock-wait", async () => {
+    await pause();
+    await saveHost("docker");
+    await saveHost("this-mac");
+    const previousModel = (await readHost()).defaultModelId;
+    const release = deferred<void>();
+    const held = deferred<string>();
+    let holder: Promise<unknown> = Promise.resolve();
+    let granting: Promise<unknown> = Promise.resolve();
+    try {
+      holder = runAsSystem("hold the host row", () =>
+        prisma.$transaction(
+          async (tx) => {
+            await tx.deploymentSettings.update({
+              where: { id: "default" },
+              data: { defaultModelId: `lock-${randomUUID()}` },
+            });
+            const rows = await tx.$queryRaw<Array<{ xactId: string }>>`
+              SELECT pg_current_xact_id()::text AS "xactId"
+            `;
+            held.resolve(rows[0]?.xactId ?? "");
+            await release.promise;
+          },
+          { timeout: 20_000 },
+        ),
+      );
+      holder.catch(() => undefined);
+      const xactId = await Promise.race([
+        held.promise,
+        holder.then(() => {
+          throw new Error("the host row lock was released before the fresh grant waited");
+        }),
+      ]);
+      granting = runAsSystem("locally authorized computer host choice", () =>
+        saveComputerHostChoice(prisma, { computerHost: "this-mac", newGrant: true }),
+      );
+      granting.catch(() => undefined);
+      const deadline = Date.now() + 4_000;
+      for (;;) {
+        const rows = await runAsSystem(
+          "see the fresh grant waiting",
+          () =>
+            prisma.$queryRaw<Array<{ waiting: number }>>`
+              SELECT count(*)::int AS waiting
+              FROM pg_locks
+              WHERE locktype = 'transactionid'
+                AND NOT granted
+                AND transactionid::text = ${xactId}
+            `,
+        );
+        if (Number(rows[0]?.waiting) > 0) break;
+        if (Date.now() >= deadline) throw new Error("fresh grant never waited on the host row");
+        await pause();
+      }
+      const clock = await runAsSystem(
+        "clock while the fresh grant waits",
+        () =>
+          prisma.$queryRaw<Array<{ recordedAt: Date }>>`SELECT clock_timestamp() AS "recordedAt"`,
+      );
+      const recordedAt = clock[0]?.recordedAt;
+      if (!recordedAt) throw new Error("the database clock did not answer");
+      const duringWait = new Date(recordedAt);
+      await runAsSystem("record an allow while the fresh grant waits", () =>
+        prisma.externalEffect.create({
+          data: {
+            spaceId: run.spaceId,
+            runId: run.id,
+            kind: "user_computer_observe",
+            idempotencyKey: randomUUID(),
+            status: "completed",
+            request: { app: "Notepad" },
+            createdAt: duringWait,
+          },
+        }),
+      );
+      await pause();
+      release.resolve();
+      await granting;
+      await holder;
+      const after = await readHost();
+      if (!after.computerHostEnabledAt) {
+        throw new Error("fresh grant did not record when it turned on");
+      }
+      expect(after.computerHost).toBe("this-mac");
+      expect(await gate()).toBe("ask");
+      expect(after.computerHostEnabledAt.getTime()).toBeGreaterThan(duringWait.getTime());
+    } finally {
+      release.resolve();
+      await Promise.allSettled([holder, granting]);
+      await runAsSystem("restore the model the lock write changed", () =>
+        prisma.deploymentSettings.update({
+          where: { id: "default" },
+          data: { defaultModelId: previousModel },
+        }),
+      );
+    }
+  }, 20_000);
 });
