@@ -2080,6 +2080,32 @@ describe("the local cache of object-backed homes", () => {
     expect(await readFile(path.join(store.pathFor("bot-1"), "a.txt"), "utf8")).toBe("a");
   });
 
+  it("evicts later downloads before waiting for a failed import to upload", async () => {
+    const { store, storage } = await setup(["edit", "idle"]);
+    await store.commit("idle", await staged({ file: "saved" }), context);
+    await store.hydrate("idle");
+    const put = storage.put.bind(storage);
+    const started = deferred();
+    const resume = deferred();
+    vi.spyOn(storage, "put")
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockImplementationOnce(async (...args) => {
+        started.resolve();
+        await resume.promise;
+        await put(...args);
+      });
+    await expect(store.writeFile("edit", "file", "pending", context)).rejects.toThrow("offline");
+    const sweep = store.evictIdleCaches(Date.now() + 2 * 60 * 60_000);
+    try {
+      await started.promise;
+      expect(await store.localHomes()).toEqual(["edit"]);
+    } finally {
+      resume.resolve();
+      await sweep;
+    }
+    expect(await sweep).toBe(2);
+  });
+
   it("sweeps other homes while a checkpoint holds the local write lock", async () => {
     const { store, storage, root } = await setup(["busy", "idle"]);
     for (const key of ["busy", "idle"]) {

@@ -11,7 +11,7 @@ import type {
   WorkspaceExportLimits,
 } from "@rakazo/adapter-kit";
 import { WorkspaceTooLargeError } from "@rakazo/adapter-kit";
-import { retry } from "@rakazo/core";
+import { retry, settleWithTimeout } from "@rakazo/core";
 import { ContentDecryptionError, LeaseLostError, openArtifact, sealArtifact } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { sandboxKindCapabilities } from "../computers/sandbox/sandbox-kind-capabilities.js";
@@ -99,6 +99,7 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
   // A corrected edit gets a new revision immediately. Retry unchanged bytes daily
   // in case the files were corrected outside the import path.
   private readonly oversizedEdits = new Map<string, number>();
+  private recoveringEdits?: Promise<void>;
 
   constructor(
     root: string,
@@ -313,7 +314,7 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
    */
   async evictCache(
     botId: string,
-    options: HomeCacheOptions & { idleBefore?: number } = {},
+    options: HomeCacheOptions & { idleBefore?: number; pendingEdits?: string[] } = {},
   ): Promise<boolean> {
     const { idleBefore, signal, pool } = options;
     const idle = async () => {
@@ -345,6 +346,10 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
         !marker
       )
         return false;
+      if (options.pendingEdits) {
+        options.pendingEdits.push(botId);
+        return false;
+      }
       const stored = await this.records.load(botId);
       if (
         stored?.storageId !== proposal.storageId ||
@@ -420,15 +425,27 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
     const idleMs = disk && disk.bavail < disk.blocks / 4 ? 3 * READER_HEARTBEAT_MS : IDLE_CACHE_MS;
     await this.removeRejectedHomes(now - idleMs, signal);
     let evicted = 0;
-    for (const botId of homes) {
-      if (signal?.aborted) break;
-      if (
-        await bestEffort(
-          "evict idle home cache",
-          this.evictCache(botId, { ...options, idleBefore: now - idleMs }),
+    const sweep = async (keys: string[], pendingEdits?: string[]) => {
+      for (const botId of keys) {
+        if (signal?.aborted) break;
+        if (
+          await bestEffort(
+            "evict idle home cache",
+            this.evictCache(botId, { ...options, idleBefore: now - idleMs, pendingEdits }),
+          )
         )
-      )
-        evicted += 1;
+          evicted += 1;
+      }
+    };
+    // Reclaim downloads first. Recheck each pending home from scratch before
+    // recovery and let the next scheduled sweep run even if storage stalls.
+    const pending: string[] = [];
+    await sweep(homes, pending);
+    if (pending.length && !signal?.aborted && !this.recoveringEdits) {
+      this.recoveringEdits = sweep(pending).finally(() => {
+        this.recoveringEdits = undefined;
+      });
+      await settleWithTimeout(this.recoveringEdits, 30_000);
     }
     return evicted;
   }
