@@ -55,8 +55,7 @@ describe("organization changes", () => {
     const publish = vi.spyOn(fanout, "publish").mockReturnValue(gate.promise);
     const done = vi.fn();
     const delivery = publishOrganizationChange(prisma, fanout as never, "org", [], {
-      includeGuests: true,
-      waitForPublish: true,
+      mediaAllowance: true,
     }).then(done);
     await flush();
     expect(findMany).toHaveBeenCalledWith(

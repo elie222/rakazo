@@ -93,6 +93,16 @@ describe("hosted media pricing", () => {
   it("counts videos still running against the balance", async () => {
     const busy = prisma({ billing: true, status: "active", pendingMicros: 980_000 });
     expect(await priceMediaGeneration(busy, provider, "space", "image")).toHaveProperty("error");
+    const mediaGeneration = {
+      ...provider,
+      capabilities: { images: true, video: false, offline: false },
+    };
+    expect(
+      await imageGenerationAvailable(
+        { prisma: busy, mediaGeneration, secretStore: { load: vi.fn() } },
+        { userId: "member", spaceId: "space" },
+      ),
+    ).toBe(true);
   });
 
   it("counts a running video once its charge is written", async () => {

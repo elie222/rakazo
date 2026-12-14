@@ -86,7 +86,6 @@ export async function generateMediaFromTool(options: {
     },
   ) => Promise<{ artifactId: string; block: MessageBlock }>;
   publish: (block: MessageBlock, jobId: string, artifactId: string) => Promise<unknown>;
-  onAllowanceChange?: (organizationId: string) => Promise<void>;
   /** Commits with a video's provider failure, so whatever follows it cannot be lost. */
   onSettled?: (tx: Prisma.TransactionClient, status: "failed") => Promise<void>;
   /** Prices a new submission, or refuses it; without one nothing is charged. */
@@ -222,21 +221,16 @@ export async function generateMediaFromTool(options: {
       }
     }
     const saved = savedJob.parse(reservation.result);
-    const charge = savedMediaCharge(reservation);
-    const allowanceChanged = () => charge && options.onAllowanceChange?.(charge.organizationId);
-    // The attachment has already committed the charge, including when resuming a checkpoint.
-    const publish = async (block: MessageBlock, artifactId: string) => {
-      await allowanceChanged();
-      await options.publish(block, reservation.id, artifactId);
-    };
     if (saved.artifactId) {
       const artifact = await prisma.artifact.findFirst({
         where: { id: saved.artifactId, spaceId: run.spaceId, userId: run.userId, botId: run.botId },
       });
       if (!artifact) return { error: "Generated attachment is unavailable." };
-      await publish(messageBlockForArtifact(artifact), artifact.id);
+      await options.publish(messageBlockForArtifact(artifact), reservation.id, artifact.id);
       return { status: "completed", artifactId: artifact.id };
     }
+    // Read before the provider is asked, so a request that cannot be read discards no output.
+    const charge = savedMediaCharge(reservation);
     if (video && typeof args.jobId === "string") {
       const claim = await prisma.externalEffect.updateMany({
         where: {
@@ -257,7 +251,6 @@ export async function generateMediaFromTool(options: {
             };
       polling = true;
     }
-    if (!video) await allowanceChanged();
     let output: MediaVideoJob | { status: "completed"; output: GeneratedMedia };
     try {
       output = video
@@ -278,10 +271,7 @@ export async function generateMediaFromTool(options: {
           where: { id: reservation.id, status: "media_polling" },
           data: { status: "media_pending" },
         });
-      if (!video) {
-        await failImage(prisma, reservation.id);
-        await allowanceChanged();
-      }
+      if (!video) await failImage(prisma, reservation.id);
       throw error;
     }
     if (video && "id" in output) {
@@ -306,8 +296,6 @@ export async function generateMediaFromTool(options: {
       };
       if (output.status === "failed" && options.onSettled) await prisma.$transaction(settle);
       else await settle(prisma);
-      if (output.status === "failed" || (!polling && output.status !== "completed"))
-        await allowanceChanged();
     }
     if (output.status !== "completed")
       return {
@@ -366,13 +354,10 @@ export async function generateMediaFromTool(options: {
           where: { id: reservation.id, status: "media_polling", result: { equals: fetched } },
           data: { status: "media_pending" },
         });
-      if (!video) {
-        await failImage(prisma, reservation.id);
-        await allowanceChanged();
-      }
+      if (!video) await failImage(prisma, reservation.id);
       throw error;
     }
-    await publish(attached.block, attached.artifactId);
+    await options.publish(attached.block, reservation.id, attached.artifactId);
     return { status: "completed", artifactId: attached.artifactId };
   } catch (error) {
     context.signal.throwIfAborted();

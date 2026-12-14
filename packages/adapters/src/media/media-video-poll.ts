@@ -4,17 +4,13 @@ import type { MediaJobStatus } from "@rakazo/core";
 import { mediaJobStatusSources } from "@rakazo/core";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import { chargeMedia } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+import { bestEffort, getLogger } from "@rakazo/logging";
 import { persistMessageInTransaction } from "../runs/assembly/run-messages.js";
 import { wakeRun } from "../runs/wakeups/wake-run.js";
 import { mediaVideoWakePrompt } from "../runs/wakeups/wakes.prompt.js";
 import { attachWorkspaceFileToThread } from "../storage/thread-artifacts.js";
 import type { StoredMediaCharge } from "./media-generation-tools.js";
-import {
-  generateMediaFromTool,
-  MEDIA_JOB_KIND,
-  savedMediaCharge,
-} from "./media-generation-tools.js";
+import { generateMediaFromTool, MEDIA_JOB_KIND } from "./media-generation-tools.js";
 import type { MediaSourceDeps } from "./media-sources.js";
 import { mediaVideoProviderForSource, readMediaJobSource } from "./media-sources.js";
 import type { OwnKeyMediaSpend } from "./media-spend.js";
@@ -63,7 +59,7 @@ type Settled = "completed" | "failed";
 
 /** Attach a finished video to the run's chat and post it, once, with the job's completion. */
 export function mediaDelivery(
-  deps: Pick<MediaVideoDeps, "prisma" | "events" | "maxUploadSizeBytes"> & {
+  deps: Pick<MediaVideoDeps, "prisma" | "events" | "jobs" | "maxUploadSizeBytes"> & {
     artifacts: ArtifactStore;
   },
   run: MediaRun,
@@ -78,8 +74,7 @@ export function mediaDelivery(
   },
 ) {
   return {
-    onAllowanceChange: deps.events.publishMediaAllowanceChange,
-    attach: (
+    attach: async (
       output: { bytes: Uint8Array },
       fileName: string,
       job: {
@@ -88,8 +83,9 @@ export function mediaDelivery(
         charge?: StoredMediaCharge;
         spend?: OwnKeyMediaSpend;
       },
-    ) =>
-      attachWorkspaceFileToThread(
+    ) => {
+      const replaceKey = `media.allowance:${job.id}`;
+      const attached = await attachWorkspaceFileToThread(
         {
           prisma: deps.prisma,
           artifacts: deps.artifacts,
@@ -118,11 +114,30 @@ export function mediaDelivery(
               },
             });
             if (!checkpointed.count) throw new Error("Media attachment was already checkpointed");
-            if (job.charge) await chargeMedia(tx, { ...job.charge, source: `media:${job.id}` });
+            if (job.charge) {
+              await chargeMedia(tx, { ...job.charge, source: `media:${job.id}` });
+              await deps.jobs.enqueueIn(tx, {
+                name: "media.allowance",
+                payload: { organizationId: job.charge.organizationId },
+                replaceKey,
+                availableAt: new Date(Date.now() + 60_000),
+              });
+            }
             if (job.spend) await recordOwnKeyMediaSpend(tx, run, job.id, job.spend);
           },
         },
-      ),
+      );
+      // Deliver the attachment immediately. The committed job covers an interrupted signal.
+      if (job.charge && deps.events.publishMediaAllowanceChange) {
+        void bestEffort(
+          "refresh the media allowance",
+          deps.events
+            .publishMediaAllowanceChange(job.charge.organizationId)
+            .then(() => deps.jobs.cancel(replaceKey)),
+        );
+      }
+      return attached;
+    },
     publish: async (
       block: Parameters<typeof persistMessageInTransaction>[3][number],
       jobId: string,
@@ -219,10 +234,6 @@ export async function pollMediaVideo(deps: MediaVideoDeps, payload: { jobId: str
     },
   });
   if (!job) return;
-  const releaseAllowance = async () => {
-    const charge = savedMediaCharge(job);
-    if (charge) await deps.events.publishMediaAllowanceChange?.(charge.organizationId);
-  };
   const { thread, ...run } = job.run;
   const source = readMediaJobSource(job);
   const provider = source && (await mediaVideoProviderForSource(deps, run.userId, source));
@@ -240,11 +251,10 @@ export async function pollMediaVideo(deps: MediaVideoDeps, payload: { jobId: str
     (threadGeneration === undefined && expired) ||
     !(await recipientRemains(deps.prisma, run, threadGeneration))
   ) {
-    const failed = await deps.prisma.externalEffect.updateMany({
+    await deps.prisma.externalEffect.updateMany({
       where: { id: job.id, status: { in: PENDING_STATUSES } },
       data: { status: "media_failed" },
     });
-    if (failed.count) await releaseAllowance();
     return;
   }
   let wakeRunId: string | null = null;
@@ -257,8 +267,8 @@ export async function pollMediaVideo(deps: MediaVideoDeps, payload: { jobId: str
     wakeRunId = await queueWake(tx, job.id, run, status === "completed");
   };
   // Only a released or abandoned claim is taken, so a check still in flight decides instead.
-  const fail = async () => {
-    const closed = await deps.prisma.$transaction(async (tx) => {
+  const fail = () =>
+    deps.prisma.$transaction(async (tx) => {
       const failed = await tx.externalEffect.updateMany({
         where: {
           id: job.id,
@@ -275,9 +285,6 @@ export async function pollMediaVideo(deps: MediaVideoDeps, payload: { jobId: str
       if (failed.count) await onSettled(tx, "failed");
       return failed.count > 0;
     });
-    if (closed) await releaseAllowance();
-    return closed;
-  };
   if (!source || !provider || lost) {
     if (!(await fail())) await scheduleMediaPoll(deps.jobs, job.id, job.createdAt);
     if (wakeRunId) await wakeRun(deps.jobs, wakeRunId);

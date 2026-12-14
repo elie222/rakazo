@@ -36,7 +36,6 @@ function setup() {
     block: { kind: "image", artifactId: "artifact", name: "generated.png" },
   });
   const publish = vi.fn();
-  const onAllowanceChange = vi.fn(async (_organizationId: string) => {});
   const options = {
     name: "generate_image" as const,
     args: { prompt: "draw" } as Record<string, unknown>,
@@ -51,7 +50,6 @@ function setup() {
     run,
     attach,
     publish,
-    onAllowanceChange,
   };
   return { options, externalEffect, provider, attach, publish, row };
 }
@@ -312,26 +310,6 @@ describe("bot media tools", () => {
     });
     expect(poll).not.toHaveBeenCalled();
   });
-  it("refreshes the shared allowance when a video reserves credit and then fails", async () => {
-    const { options, externalEffect, provider, row } = setup();
-    const charge = { organizationId: "org", micros: 40000 };
-    externalEffect.create.mockResolvedValue({
-      ...row,
-      request: { charge },
-      result: { provider: "fake" },
-    });
-    const video = { ...options, name: "generate_video" as const };
-    await generateMediaFromTool({ ...video, price: async () => ({ charge }) });
-    expect(options.onAllowanceChange).toHaveBeenCalledWith("org");
-    options.onAllowanceChange.mockClear();
-    externalEffect.findFirst.mockResolvedValue({ ...row, request: { charge } });
-    vi.spyOn(provider, "pollVideo").mockResolvedValue({ id: "remote-job", status: "failed" });
-    expect(await generateMediaFromTool({ ...video, args: { jobId: row.id } })).toMatchObject({
-      status: "failed",
-    });
-    expect(options.onAllowanceChange).toHaveBeenCalledWith("org");
-  });
-
   it("resumes a saved job and posts completed video once", async () => {
     const { options, externalEffect, row, provider, publish, attach } = setup();
     externalEffect.findFirst.mockResolvedValue(row);
@@ -360,7 +338,6 @@ describe("bot media tools", () => {
       const { options, externalEffect, row, provider, attach, publish } = setup();
       externalEffect.findFirst.mockResolvedValue({
         ...row,
-        request: { charge: { organizationId: "org", micros: 40000 } },
         result: { ...row.result, artifactId: "artifact" },
       });
       const artifact = {
@@ -395,8 +372,6 @@ describe("bot media tools", () => {
         row.id,
         artifact.id,
       );
-      expect(options.onAllowanceChange).toHaveBeenCalledWith("org");
-      expect(options.onAllowanceChange).toHaveBeenCalledBefore(publish);
     },
   );
   it("never submits or reserves new work in recovery-only mode", async () => {

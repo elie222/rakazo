@@ -305,11 +305,10 @@ export function createThreadEvents(
         followOrganizationChanges(realtime, userId, signal),
     }),
     publishSpaceChange: (spaceId, kind) => publishSpaceChange(realtime, spaceId, kind),
-    // A Space guest shares its media allowance. Finish the signal before the media job closes.
+    // A Space guest shares its media allowance. The charge schedules its own retry.
     publishMediaAllowanceChange: (organizationId) =>
       publishOrganizationChange(prisma, realtime, organizationId, [], {
-        includeGuests: true,
-        waitForPublish: true,
+        mediaAllowance: true,
       }),
     publishOrganizationChange: (organizationId, alsoUserIds) =>
       publishOrganizationChange(prisma, realtime, organizationId, alsoUserIds),
