@@ -5,6 +5,7 @@ import { act, createElement } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { inboxHeaderPaddingTop } from "../../components/inbox/inbox-styles";
 import { PickChatPane } from "../../components/inbox/pick-chat-pane";
 import { resetI18nForTests } from "../i18n/i18n";
 import { useInboxHeader } from "./use-inbox-header";
@@ -39,6 +40,7 @@ const { styled } = vi.hoisted(() => ({
 }));
 
 vi.mock("react-native", () => ({
+  Platform: { OS: "ios" },
   StyleSheet: { create: <T,>(styles: T) => styles },
   Text: styled("span"),
   View: styled("div"),
@@ -173,4 +175,12 @@ it("offers to show the hidden chat list from the empty pane", () => {
   act(() => root.render(<PickChatPane />));
   expect(container.querySelector('[aria-label="Show chats"]')).not.toBeNull();
   home.inboxShown = true;
+});
+
+it("aligns the embedded iOS sidebar header with the native navigation bar", () => {
+  expect(inboxHeaderPaddingTop(24, true, true)).toBe(26);
+  expect(inboxHeaderPaddingTop(59, true, true)).toBe(26);
+  expect(inboxHeaderPaddingTop(0, true, true)).toBe(2);
+  expect(inboxHeaderPaddingTop(24, true, false)).toBe(32);
+  expect(inboxHeaderPaddingTop(24, false, true)).toBe(32);
 });

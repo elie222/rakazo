@@ -1,14 +1,14 @@
 import { useLingui } from "@lingui/react/macro";
 import { useNavigation } from "expo-router";
 import { useLayoutEffect } from "react";
-import { Text, View } from "react-native";
+import { Platform, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useContentBottomInset } from "../../lib/layout/content-bottom-inset";
 import { useSplitView } from "../../lib/layout/split-view";
 import { useThemedStyles } from "../../lib/native/native";
 import { GlassSurface } from "../native/glass-surface";
 import { ShowChatsButton } from "../thread/header/chat-route-header";
-import { createInboxStyles } from "./inbox-styles";
+import { createInboxStyles, inboxHeaderPaddingTop } from "./inbox-styles";
 
 /** The index route on a split window, where the chat list sits beside this pane. */
 export function PickChatPane() {
@@ -40,7 +40,11 @@ export function PickChatPane() {
           shape="circle"
           style={[
             styles.headerCircle,
-            { position: "absolute", top: insets.top + 8, left: 16 + insets.left },
+            {
+              position: "absolute",
+              top: inboxHeaderPaddingTop(insets.top, true, Platform.OS === "ios"),
+              left: 16 + insets.left,
+            },
           ]}
           fallbackStyle={styles.headerFill}
         >
