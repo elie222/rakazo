@@ -13,13 +13,9 @@ import {
   THREAD_LOCK_TRANSACTION_OPTIONS,
   touchGroupUpdatedAt,
 } from "@rakazo/db";
+import { enqueueRunsNeedingContinue, sendRunClientNonce } from "./send-receipt.js";
 import type { ThreadTarget } from "./thread-target.js";
-import {
-  cancelSupersededQueuedRuns,
-  enqueueRunsNeedingContinue,
-  lockAndLoadGroupMembers,
-  sendRunClientNonce,
-} from "./thread-target.js";
+import { cancelSupersededQueuedRuns, lockAndLoadGroupMembers } from "./thread-target.js";
 
 const REACTION_TURN_COOLDOWN_MS = 30_000;
 
