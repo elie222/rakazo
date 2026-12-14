@@ -155,7 +155,7 @@ function parsedModelIds(value: unknown): string[] | undefined {
 
 function parsedModelThinkingLevels(value: unknown): Record<string, ThinkingLevel[]> | undefined {
   if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
-  const result: Record<string, ThinkingLevel[]> = {};
+  const result: Record<string, ThinkingLevel[]> = Object.create(null);
   for (const [rawId, rawLevels] of Object.entries(value as Record<string, unknown>)) {
     const id = rawId.trim();
     if (!id || !Array.isArray(rawLevels)) continue;

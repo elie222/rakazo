@@ -220,9 +220,10 @@ export function buildModelConnectPlaintext(
     const cliThinkingLevels =
       options?.cliModelThinkingLevels !== undefined
         ? Object.fromEntries(
-            Object.entries(options.cliModelThinkingLevels).filter(
-              ([id]) => !enabledModelIds || enabledModelIds.includes(id),
-            ),
+            Object.entries({
+              ...cliPrevious?.modelThinkingLevels,
+              ...options.cliModelThinkingLevels,
+            }).filter(([id]) => !enabledModelIds || enabledModelIds.includes(id)),
           )
         : cliPrevious?.modelThinkingLevels;
     return serializeModelSecret({

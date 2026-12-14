@@ -188,11 +188,6 @@ export function modelSettingsDefaults(
   return { contextWindow: entry?.contextWindow, maxTokens: entry?.maxTokens };
 }
 
-/**
- * The settings a model on this connection runs with: its own, else the values that were saved
- * for the whole connection before models had their own. Image input and thinking fall back to
- * what the model does by default; limits stay empty so a form saves only the ones someone set.
- */
 function ownModelThinkingLevels(
   credential: Pick<ModelCredential, "modelThinkingLevels"> | undefined,
   modelId: string | null | undefined,
@@ -202,6 +197,11 @@ function ownModelThinkingLevels(
   return credential.modelThinkingLevels[modelId];
 }
 
+/**
+ * The settings a model on this connection runs with: its own, else the values that were saved
+ * for the whole connection before models had their own. Image input and thinking fall back to
+ * what the model does by default; limits stay empty so a form saves only the ones someone set.
+ */
 export function credentialModelSettings(
   credential: SettingsCredential,
   modelId: string,
