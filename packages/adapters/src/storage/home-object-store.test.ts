@@ -257,6 +257,39 @@ async function exported(store: LocalAgentHomeStore, homeKey: string) {
 }
 
 describe("ObjectAgentHomeStore", () => {
+  it("closes a cancelled export download and preserves the prior cache", async () => {
+    const { store, storage, otherHost } = await setup();
+    await store.commit("bot-1", await staged({ "notes.txt": "previous" }), context);
+    const reader = await otherHost();
+    await reader.hydrate("bot-1");
+    await store.commit("bot-1", await staged({ "notes.txt": "x".repeat(300000) }), context);
+    const controller = new AbortController();
+    let closed = false;
+    let consumed = 0;
+    const get = storage.get.bind(storage);
+    storage.get = async function* (key, signal?: AbortSignal) {
+      expect(signal).toBe(controller.signal);
+      try {
+        for await (const chunk of get(key)) {
+          consumed += chunk.length;
+          if (consumed >= 80000) controller.abort();
+          yield chunk;
+        }
+      } finally {
+        closed = true;
+      }
+    };
+    const files = reader.exportHome("bot-1", { ...context, signal: controller.signal });
+    await expect(files.next()).rejects.toMatchObject({ name: "AbortError" });
+    expect(closed).toBe(true);
+    expect(consumed).toBeLessThan(300000);
+    const home = reader.pathFor("bot-1");
+    expect(await readFile(path.join(home, "notes.txt"), "utf8")).toBe("previous");
+    expect(
+      (await readdir(path.dirname(home))).filter((name) => name.includes(".staging-")),
+    ).toEqual([]);
+  });
+
   it("stores each revision as one encrypted object under an opaque key", async () => {
     const { store, storage, rows } = await setup(["bot-named-ada"]);
     const revision = await store.commit(

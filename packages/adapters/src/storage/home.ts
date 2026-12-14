@@ -179,11 +179,15 @@ export class LocalAgentHomeStore implements AgentHomeStore {
 
   async *exportHome(
     botId: string,
-    _context: AdapterContext,
-    { directory = "", ...options }: HomeExportOptions = {},
+    { signal }: AdapterContext,
+    options: HomeExportOptions = {},
   ): AsyncIterable<PortableFile> {
+    const directory = options.directory ?? "";
+    signal.throwIfAborted();
     await this.waitForBotWrite(botId);
+    signal.throwIfAborted();
     await this.recoverInterruptedCommit(botId);
+    signal.throwIfAborted();
     const dir = this.botDir(botId);
     // Resolve the configured store first so a linked home cannot redefine containment.
     const storeRoot = await resolveExportPath(this.root);
@@ -193,7 +197,7 @@ export class LocalAgentHomeStore implements AgentHomeStore {
     const expected = safeJoin(home, directory);
     const root = await resolveExportPath(expected);
     if (root !== expected) return;
-    yield* walkFiles(root, root, options);
+    yield* walkFiles(root, root, options, signal);
   }
 
   async readFile(
@@ -601,6 +605,7 @@ async function readTraversalFile(
   root: string,
   full: string,
   { skipHidden, maxFileBytes }: HomeExportOptions,
+  signal: AbortSignal,
 ) {
   const handle = await open(
     full,
@@ -615,10 +620,14 @@ async function readTraversalFile(
     const opened = await fileHandlePath(handle.fd);
     assertContained(root, opened);
     if (skipHidden && isHiddenTopEntry(root, opened)) throw new Error("Home entry is hidden");
-    if (maxFileBytes === undefined) return { content: await handle.readFile(), mode: info.mode };
+    signal.throwIfAborted();
+    if (maxFileBytes === undefined)
+      return { content: await handle.readFile({ signal }), mode: info.mode };
     if (info.size > maxFileBytes) return { exceededBytes: info.size };
     // The end offset is inclusive. Read at most one byte beyond the limit to detect growth.
-    const content = await buffer(handle.createReadStream({ end: maxFileBytes, autoClose: false }));
+    const content = await buffer(
+      handle.createReadStream({ end: maxFileBytes, autoClose: false, signal }),
+    );
     return content.length > maxFileBytes
       ? { exceededBytes: content.length }
       : { content, mode: info.mode };
@@ -724,15 +733,18 @@ async function* walkFiles(
   root: string,
   current: string,
   options: HomeExportOptions,
+  signal: AbortSignal,
   outputPath = "",
   visited = new Set<string>(),
 ): AsyncGenerator<PortableFile> {
+  signal.throwIfAborted();
   const { skipHidden = false } = options;
   const resolvedCurrent = await exportTarget(root, current, skipHidden);
   if (!resolvedCurrent || visited.has(resolvedCurrent)) return;
   visited.add(resolvedCurrent);
   const entries = await readdir(resolvedCurrent, { withFileTypes: true });
   for (const entry of entries) {
+    signal.throwIfAborted();
     const portablePath = path.posix.join(outputPath, entry.name);
     if (skipHidden && portablePath.startsWith(".")) continue;
     const full = await exportTarget(root, path.join(resolvedCurrent, entry.name), skipHidden);
@@ -741,9 +753,10 @@ async function* walkFiles(
     if (shouldSkipPortableWorkspaceFile(portablePath, info.isDirectory())) continue;
     if (info.isDirectory()) {
       if (await isTaggedCacheDirectory(full)) continue;
-      yield* walkFiles(root, full, options, portablePath, visited);
+      yield* walkFiles(root, full, options, signal, portablePath, visited);
     } else if (info.isFile()) {
-      const file = await readTraversalFile(root, full, options);
+      const file = await readTraversalFile(root, full, options, signal);
+      signal.throwIfAborted();
       if (file.exceededBytes !== undefined) {
         options.onOversizedFile?.(file.exceededBytes);
         continue;

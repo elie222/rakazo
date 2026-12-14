@@ -27,7 +27,11 @@ import {
   replaceComputer,
 } from "./computer-lifecycle.js";
 import { sandboxKindCapabilities } from "./sandbox/sandbox-kind-capabilities.js";
-import { endTeachingWithLease, revokeScreenControl } from "./screens/computer-control.js";
+import {
+  endTeachingWithLease,
+  revokeOnResume,
+  revokeScreenControl,
+} from "./screens/computer-control.js";
 
 type Deps = Parameters<typeof replaceComputer>[0];
 type QueueDeps = Pick<Deps, "prisma" | "jobs"> &
@@ -145,7 +149,9 @@ export async function queueComputerUpdate(
     }
     const idleTakeover = computer.controlHolder === "user" && computer.controlBotId === botId;
     // Holder "none" plus a lease means a provider revoke failed and control may remain.
-    if (computer.controlLeaseId && !idleTakeover) throw busy("screen_control", observed);
+    const retained = action === "recover" && revokeOnResume(computer);
+    if (computer.controlLeaseId && !idleTakeover && !retained)
+      throw busy("screen_control", observed);
 
     let handback: IdleTakeoverHandback | null = null;
     if (idleTakeover) {
@@ -208,7 +214,7 @@ export async function queueComputerUpdate(
         maintenanceId: null,
         state: { notIn: ["booting", "suspending"] },
         controlHolder: { not: "user" },
-        controlLeaseId: revokeLeaseId,
+        controlLeaseId: retained ? computer.controlLeaseId : revokeLeaseId,
         executionLeases: { none: { expiresAt: { gt: new Date() } } },
         ...(computer.scope === "member"
           ? { memberBot: { id: botId, archivedAt: null, computerSwitching: false } }

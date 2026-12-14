@@ -1,6 +1,8 @@
-import { Cron, CronDate } from "croner";
+import { CronDate } from "croner";
 import { validTimezoneOrUtc } from "../primitives/time.js";
 import {
+  cronRunsAfter,
+  InvalidRecurringCronError,
   isOneShotRoutineCrons,
   nextDayIntervalDate,
   unevenInterval,
@@ -91,20 +93,27 @@ export function calendarOccurrences(
   const seenInstants = new Set<number>();
 
   for (const expr of crons) {
-    let job: Cron;
+    let runAfter: (from: Date) => Date;
     try {
-      job = new Cron(expr, { timezone });
-    } catch {
-      continue;
+      // The scheduler's own rule, so a run a clock change moves shows when it happens.
+      runAfter = cronRunsAfter(expr, timezone);
+    } catch (error) {
+      if (error instanceof InvalidRecurringCronError) continue;
+      throw error;
     }
     // Start 1ms before `effectiveFrom` so an occurrence landing exactly on it is included.
     let cursor = new Date(effectiveFromMs - 1);
     while (dates.length < cap) {
-      const next =
-        interval && anchor
-          ? nextDayIntervalDate(interval.n, anchor, cursor, timezone)
-          : job.nextRun(cursor);
-      if (!next) break;
+      let next: Date;
+      try {
+        next =
+          interval && anchor
+            ? nextDayIntervalDate(interval.n, anchor, cursor, timezone)
+            : runAfter(cursor);
+      } catch (error) {
+        if (error instanceof InvalidRecurringCronError) break;
+        throw error;
+      }
       const ms = next.getTime();
       if (ms >= limitMs) break;
       if (ms >= effectiveFromMs && !seenInstants.has(ms)) {

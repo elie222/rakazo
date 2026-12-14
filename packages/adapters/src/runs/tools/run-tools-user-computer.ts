@@ -4,7 +4,6 @@ import type { ApprovalMode } from "@rakazo/core";
 import { redactSecrets } from "@rakazo/core";
 import { sandboxCommandTimeoutMs } from "@rakazo/core/node/sandbox-command";
 import { bestEffort, getLogger } from "@rakazo/logging";
-import { z } from "zod";
 import { internalAgentToolResult } from "../../approvals/approval-effect.js";
 import type { HostComputerEnvironment } from "../../computers/host/host-computer-protocol.js";
 import { nativeShellCommandArgv } from "../../computers/host/native-shell.js";
@@ -28,7 +27,11 @@ import type {
   HostScreenActResult,
   HostScreenObservation,
 } from "../../computers/screens/host-screen.js";
-import { HOST_SCREEN_MAX_ACTIONS, hostScreenAction } from "../../computers/screens/host-screen.js";
+import {
+  hostScreenMethods,
+  screenTargetError,
+  windowsScreenActionError,
+} from "../../computers/screens/host-screen.js";
 import { USE_TOOL } from "../../tools/builtin.tool-definition.js";
 import type { RunContext } from "../assembly/run-context.js";
 import { isRunTaintedBeyondOwnComputer } from "../assembly/run-context.js";
@@ -176,9 +179,12 @@ async function connectedUserComputer(ctx: RunContext, computerId?: string) {
 function userComputerMismatch(
   name: string,
   device: { platform?: string; screenOnly?: boolean },
+  actions?: readonly HostScreenAction[],
 ): string | undefined {
-  if (USER_COMPUTER_SCREEN_TOOLS.has(name))
-    return hasScreenControl(device.platform) ? undefined : NO_SCREEN_CONTROL;
+  if (USER_COMPUTER_SCREEN_TOOLS.has(name)) {
+    if (!hasScreenControl(device.platform)) return NO_SCREEN_CONTROL;
+    return device.platform === "win32" && actions ? windowsScreenActionError(actions) : undefined;
+  }
   return device.screenOnly ? SCREEN_ONLY : undefined;
 }
 
@@ -190,15 +196,24 @@ export async function userComputerCallRefusal(
   ctx: RunContext,
   name: string,
   args: Record<string, unknown>,
-): Promise<string | undefined> {
+): Promise<
+  | { reason: "user_computer_invalid_arguments" | "user_computer_unsupported"; message: string }
+  | undefined
+> {
+  const actions = name === USER_COMPUTER_ACT_TOOL ? parseScreenActions(args.actions) : undefined;
+  if (typeof actions === "string")
+    return { reason: "user_computer_invalid_arguments", message: actions };
+  if (USER_COMPUTER_SCREEN_TOOLS.has(name) && !userComputerAppName(args.app))
+    return { reason: "user_computer_invalid_arguments", message: INVALID_APP };
   const target = requestedComputer(args);
-  if (target.error) return undefined;
+  if (target.error) return { reason: "user_computer_invalid_arguments", message: target.error };
   const connected = await connectedUserComputer(ctx, target.computerId);
-  return connected && !("error" in connected)
-    ? userComputerMismatch(name, connected.device)
-    : undefined;
+  if (!connected || "error" in connected) return undefined;
+  const mismatch = userComputerMismatch(name, connected.device, actions);
+  return mismatch ? { reason: "user_computer_unsupported", message: mismatch } : undefined;
 }
 
+const INVALID_APP = "app must name an app on the user's computer.";
 const LOOKUP_FAILED = "Could not reach the user's computer just now. Try again shortly.";
 
 const TARGET_UNAVAILABLE =
@@ -209,10 +224,16 @@ const NO_SCREEN_CONTROL =
   "That computer has no screen control. Use user_computer_list and pass the computerId of a Mac or Windows computer.";
 
 function requestedComputer(args: Record<string, unknown>): { computerId?: string; error?: string } {
-  if (args.computerId === undefined) return {};
-  if (typeof args.computerId !== "string" || !args.computerId.trim() || args.computerId.length > 64)
-    return { error: "computerId must be a non-empty computer id from user_computer_list." };
-  return { computerId: args.computerId };
+  const { computerId } = args;
+  if (computerId === undefined) return {};
+  if (
+    typeof computerId !== "string" ||
+    !computerId ||
+    computerId.length > 64 ||
+    computerId !== computerId.trim()
+  )
+    return { error: "computerId must match an id from user_computer_list exactly." };
+  return { computerId };
 }
 
 /**
@@ -334,8 +355,6 @@ export async function userComputerShell(ctx: RunContext, call: ToolCall) {
   }
 }
 
-const screenActions = z.array(hostScreenAction).min(1).max(HOST_SCREEN_MAX_ACTIONS);
-
 export function userComputerObserve(ctx: RunContext, call: ToolCall) {
   const query = typeof call.args.query === "string" ? call.args.query.trim() : "";
   return userComputerScreen(ctx, call, {
@@ -345,17 +364,21 @@ export function userComputerObserve(ctx: RunContext, call: ToolCall) {
   });
 }
 
+function parseScreenActions(value: unknown): HostScreenAction[] | string {
+  const actions = hostScreenMethods.screenAct.actions.safeParse(value);
+  if (actions.success) return screenTargetError(actions.data) ?? actions.data;
+  const issue = actions.error.issues[0];
+  const where = issue?.path.length ? `actions.${issue.path.join(".")}: ` : "actions: ";
+  return `${where}${issue?.message ?? "invalid"}`;
+}
+
 export function userComputerAct(ctx: RunContext, call: ToolCall) {
-  const actions = screenActions.safeParse(call.args.actions);
-  if (!actions.success) {
-    const issue = actions.error.issues[0];
-    const where = issue?.path.length ? `actions.${issue.path.join(".")}: ` : "actions: ";
-    return call.finish({ error: `${where}${issue?.message ?? "invalid"}` });
-  }
+  const actions = parseScreenActions(call.args.actions);
+  if (typeof actions === "string") return call.finish({ error: actions });
   return userComputerScreen(ctx, call, {
     method: "screenAct",
     app: userComputerAppName(call.args.app),
-    actions: actions.data,
+    actions,
   });
 }
 
@@ -365,7 +388,7 @@ type ScreenRequest =
 
 /** The device gets the app name the approval card showed, never the raw argument. */
 async function userComputerScreen(ctx: RunContext, call: ToolCall, request: ScreenRequest) {
-  if (!request.app) return call.finish({ error: "app must name an app on the user's computer." });
+  if (!request.app) return call.finish({ error: INVALID_APP });
   const target = requestedComputer(call.args);
   if (target.error) return call.finish({ error: target.error });
   const connected = await connectedUserComputer(ctx, target.computerId);
@@ -374,7 +397,11 @@ async function userComputerScreen(ctx: RunContext, call: ToolCall, request: Scre
       error: target.computerId ? TARGET_UNAVAILABLE : USER_COMPUTER_UNAVAILABLE,
     });
   if ("error" in connected) return call.finish(connected);
-  const mismatch = userComputerMismatch(call.name, connected.device);
+  const mismatch = userComputerMismatch(
+    call.name,
+    connected.device,
+    request.method === "screenAct" ? request.actions : undefined,
+  );
   if (mismatch) return call.finish({ error: mismatch });
   const { owner, devices } = connected;
   const { deviceId } = connected.device;

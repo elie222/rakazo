@@ -289,8 +289,16 @@ async function withMobileResponse<T>(
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(new Error("Request timed out")), RPC_TIMEOUT_MS);
   try {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    const originalHeaders =
+      init.headers ??
+      (typeof input === "string" || input instanceof URL ? undefined : input.headers);
+    const headers =
+      new URL(url).origin === new URL(apiBase).origin
+        ? { ...headerRecord(originalHeaders), ...clientBuild.headers() }
+        : init.headers;
     const response = await withAbort(
-      fetchServer(input, { ...init, signal: controller.signal }, apiBase),
+      fetchServer(input, { ...init, headers, signal: controller.signal }, apiBase),
       controller.signal,
       "Request timed out",
     ).catch((error: unknown) => {

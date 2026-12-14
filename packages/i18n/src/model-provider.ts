@@ -41,3 +41,11 @@ export function modelApiKeyAdvice(): string {
     message: "Use a dedicated API key and set a spending limit with your provider if available.",
   });
 }
+
+export function cliSelfHostSetupAdvice(): string {
+  return i18n._({
+    id: "Self-hosting setup: install the CLI on the computer running Rakazo, run this command to sign in, then select Verify.",
+    message:
+      "Self-hosting setup: install the CLI on the computer running Rakazo, run this command to sign in, then select Verify.",
+  });
+}

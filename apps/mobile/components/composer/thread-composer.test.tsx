@@ -1229,16 +1229,19 @@ describe("thread composer isolation", () => {
     expect(field().value).toBe("");
   });
 
-  it("keeps the saved draft when a later save fails", () => {
+  it("keeps the saved copy on disk and restores the latest edits when a save fails", () => {
     type("Saved");
     render({ threadKey: "bot-2" });
     render();
+    const saved = new Map(files);
     disk.full = true;
     type("Saved and more");
     render({ threadKey: "bot-2" });
     disk.full = false;
     render();
-    expect(field().value).toBe("Saved");
+    expect(saved.size).toBeGreaterThan(0);
+    for (const [path, contents] of saved) expect(files.get(path)).toBe(contents);
+    expect(field().value).toBe("Saved and more");
   });
 
   it("keeps the new draft when replacing the saved one is interrupted", () => {

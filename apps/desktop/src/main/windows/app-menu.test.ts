@@ -3,7 +3,7 @@ import type { BrowserWindow, MenuItemConstructorOptions } from "electron";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { desktop } from "../desktop-state.js";
 import { destroySetupWindow } from "../setup/setup-window.js";
-import { applicationMenuInstaller, installUpdate } from "./app-menu.js";
+import { applicationMenuInstaller, followUpdateState, installUpdate } from "./app-menu.js";
 import { pageAppDeepLink, parseDeepLink } from "./deep-link.js";
 import { openClosedPageServer, switchToListedServer } from "./server-switch.js";
 
@@ -291,4 +291,25 @@ it("waits for a pending stack stop before installing an update", async () => {
   stopped.resolve();
   await installing;
   expect(install).toHaveBeenCalledOnce();
+});
+
+it("clears the download progress from a window that stops being the app window", () => {
+  let publish = (_state: { phase: string; percent: number | null }) => {};
+  desktop.desktopUpdater = {
+    state: () => ({ phase: "idle" }),
+    subscribe: (listener: typeof publish) => {
+      publish = listener;
+      return () => {};
+    },
+  } as unknown as typeof desktop.desktopUpdater;
+  const progressWindow = () => ({ isDestroyed: () => false, setProgressBar: vi.fn() });
+  const first = progressWindow();
+  const second = progressWindow();
+  followUpdateState(() => {});
+  desktop.mainWindow = first as unknown as BrowserWindow;
+  publish({ phase: "downloading", percent: 40 });
+  desktop.mainWindow = second as unknown as BrowserWindow;
+  publish({ phase: "downloading", percent: 60 });
+  expect(first.setProgressBar).toHaveBeenLastCalledWith(-1);
+  expect(second.setProgressBar).toHaveBeenLastCalledWith(0.6);
 });

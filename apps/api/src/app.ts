@@ -92,7 +92,7 @@ import {
   installLogger,
   SERVICE_NAMES,
 } from "@rakazo/logging";
-import { requestLogging } from "@rakazo/logging/hono";
+import { logRouteMiss, requestLogging } from "@rakazo/logging/hono";
 import { MarkdownMemoryStore } from "@rakazo/memory";
 import { Hono } from "hono";
 import { cors } from "hono/cors";
@@ -170,6 +170,7 @@ import { organizationLoginBrowser } from "./spaces/organization-login-browser.js
 import type { SpaceDeletionDeps } from "./spaces/space-deletion.js";
 import { afterSpaceDeparture } from "./spaces/space-departure.js";
 import { cspReportRoutes } from "./telemetry/csp-report.js";
+import { desktopSsoRoutes } from "./telemetry/desktop-sso.js";
 import { monitoringRoutes } from "./telemetry/monitoring.js";
 import { mountWebhookHttpRoutes } from "./webhooks/webhook.js";
 
@@ -403,10 +404,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
   const modelCreditsEnabled = billing?.modelCreditsEnabled ?? false;
   await prisma.deploymentSettings.upsert({
     where: { id: "default" },
-    create: {
-      id: "default",
-      modelCreditsEnabled,
-    },
+    create: { id: "default", modelCreditsEnabled },
     update: { modelCreditsEnabled },
   });
   const connectors = createConnectorRuntime(
@@ -747,6 +745,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     modelConnectionCheck: env.agentRuntime === "pi" ? verifyModelServesAgents : undefined,
     artifacts,
     email,
+    botEmail,
     onEmailError,
     dataDir: env.dataDir,
     billing,
@@ -759,9 +758,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
   const app = new Hono();
   app.onError(handleHttpError);
   const inFlight = trackInFlightRequests();
-  app.use("*", inFlight.middleware);
-  app.use("*", requestLogging(logger));
-  app.use("*", clientSurfaceLogging());
+  app.use("*", inFlight.middleware, requestLogging(logger), clientSurfaceLogging());
   app.use("*", clientIpMiddleware(clientIp, env.clientIpHeader));
   app.use(
     "*",
@@ -799,7 +796,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
       async (request) => (await readSession(request))?.user.id,
     ),
   );
-  app.route("/", cspReportRoutes(requestClientIp));
+  app.route("/", cspReportRoutes(requestClientIp)).route("/", desktopSsoRoutes(analytics));
   app.route(
     "/",
     pluginSubmissionRoutes({
@@ -942,6 +939,8 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
       databaseProbe(prisma),
     ),
   );
+  const phoneHandlers = phoneCalls.serve(app, deviceUpgrade, sessionActor);
+  app.use("*", logRouteMiss);
 
   let stopped: Promise<void> | undefined;
   return {
@@ -959,7 +958,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     warmPluginMarketplace: () => pluginMarketplace.warm(),
     awaitIdle: inMemoryJobs ? () => inMemoryJobs.awaitIdle() : undefined,
     backgroundFailures: inMemoryJobs ? () => inMemoryJobs.failureCounts() : undefined,
-    ...phoneCalls.serve(app, deviceUpgrade),
+    ...phoneHandlers,
     stop: (options = {}) => {
       if (!options.letRunsFinish) runDrain.end();
       stopped ??= (async () => {

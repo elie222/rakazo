@@ -10,6 +10,11 @@
       "development": "./src/index.ts",
       "default": "./src/index.ts"
     },
+    "./illustrated-avatar": {
+      "types": "./src/avatars/illustrated-avatar.ts",
+      "development": "./src/avatars/illustrated-avatar.ts",
+      "default": "./src/avatars/illustrated-avatar.ts"
+    },
     "./user-device-client": {
       "types": "./src/devices/user-device-client.ts",
       "development": "./src/devices/user-device-client.ts",
