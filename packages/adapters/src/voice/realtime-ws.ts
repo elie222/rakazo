@@ -1,12 +1,18 @@
+import { Readable } from "node:stream";
 import type {
   AdapterContext,
   RealtimeAudioFormat,
   RealtimeVoiceEvent,
   RealtimeVoiceSession,
 } from "@rakazo/adapter-kit";
-import { getLogger } from "@rakazo/logging";
+import { bestEffort, getLogger } from "@rakazo/logging";
 import WebSocket from "ws";
-import { VoiceProviderUnavailableError, voiceRequestError } from "./voice-http.js";
+import {
+  readVoiceJson,
+  VoiceProviderUnavailableError,
+  voiceAccountIssue,
+  voiceRequestError,
+} from "./voice-http.js";
 
 const OPEN_TIMEOUT_MS = 15_000;
 const CLOSE_TIMEOUT_MS = 5_000;
@@ -124,11 +130,22 @@ export function openRealtimeSocket<T>(
     };
     session = createSession(handle);
 
-    ws.on("unexpected-response", (req, res) => {
-      lastError = `handshake ${res.statusCode ?? 0}`;
+    ws.on("unexpected-response", async (req, res) => {
+      const status = res.statusCode ?? 0;
+      lastError = `handshake ${status}`;
+      // Keep the handshake deadline while reading. Only the classification leaves this handler.
+      const body =
+        status === 429
+          ? await bestEffort(
+              "read a voice upgrade refusal",
+              readVoiceJson(new Response(Readable.toWeb(res) as ReadableStream<Uint8Array>)),
+            )
+          : null;
+      const outOfCredit = voiceAccountIssue(status, body) === "VOICE_OUT_OF_CREDIT";
       clearTimeout(openTimer);
-      reject(realtimeUpgradeError(res.statusCode ?? 0, config.providerName));
-      res.resume();
+      for (const signal of signals) signal.removeEventListener("abort", onAbort);
+      reject(realtimeUpgradeError(outOfCredit ? 402 : status, config.providerName));
+      res.destroy();
       req.destroy();
     });
 
@@ -169,12 +186,17 @@ interface ServerEvent {
   error?: { type?: string; code?: string | number };
   response?: {
     status?: string;
+    status_details?: { error?: ServerEvent["error"] };
     output?: { type?: string; call_id?: string; name?: string; arguments?: string }[];
   };
 }
 
 /** Only explicit fatal errors end an established session. Never forward provider text. */
-function realtimeError(provider: string, reason: string | number | undefined): Error | undefined {
+function realtimeError(
+  provider: string,
+  reason: string | number | undefined,
+  reply = false,
+): Error | undefined {
   switch (reason) {
     case 401:
     case 403:
@@ -191,6 +213,7 @@ function realtimeError(provider: string, reason: string | number | undefined): E
     case "insufficient_credits":
       return voiceRequestError(402, provider, "starting a call", null);
     case "server_error":
+      return reply ? undefined : new VoiceProviderUnavailableError();
     case "session_expired":
     case "session_limit_exceeded":
       return new VoiceProviderUnavailableError();
@@ -267,7 +290,15 @@ export function openOpenAiStyleRealtimeSession(
           }
           case "response.done":
             if (event.response?.status === "failed") {
-              handle.fail(new VoiceProviderUnavailableError());
+              const { type, code } = event.response.status_details?.error ?? {};
+              log.warn(`${config.providerName} realtime reply failed`, {
+                errorType: type,
+                errorCode: code,
+              });
+              const failure =
+                realtimeError(config.providerName, code, true) ??
+                realtimeError(config.providerName, type, true);
+              if (failure) handle.fail(failure);
               return;
             }
             for (const item of event.response?.output ?? []) {

@@ -64,6 +64,53 @@ postgres("phone calls (PostgreSQL)", () => {
     },
   );
 
+  it.each(["purchase", "notification", "dial"])(
+    "handles a run stopped during %s",
+    async (stage) => {
+      const run = await seed();
+      const { calls, telephony, events } = service();
+      const stop = async () => {
+        await fixture(() =>
+          db.prisma.run.update({ where: { id: run.id }, data: { status: "cancelled" } }),
+        );
+      };
+      const numbers = telephony.numbers.size;
+      const before = telephony.calls.size;
+      if (stage === "purchase") {
+        const buy = telephony.buyNumber.bind(telephony);
+        vi.spyOn(telephony, "buyNumber").mockImplementationOnce(async (input) => {
+          const bought = await buy(input);
+          await stop();
+          return bought;
+        });
+      } else if (stage === "notification") {
+        vi.spyOn(events, "notify").mockImplementationOnce(stop);
+      } else {
+        const dial = telephony.placeCall.bind(telephony);
+        vi.spyOn(telephony, "placeCall").mockImplementationOnce(async (input) => {
+          const placed = await dial(input);
+          await stop();
+          return placed;
+        });
+      }
+      await expect(place(calls, run)).resolves.toHaveProperty("error");
+      expect(telephony.calls.size).toBe(before + (stage === "dial" ? 1 : 0));
+      if (stage === "purchase") {
+        expect(telephony.numbers.size).toBe(numbers);
+        expect(
+          await fixture(() => db.prisma.phoneLine.count({ where: { userId: run.userId } })),
+        ).toBe(0);
+      } else {
+        const call = await fixture(() =>
+          db.prisma.phoneCall.findFirstOrThrow({ where: { userId: run.userId } }),
+        );
+        expect(call.status).toBe("ended");
+        if (stage === "dial")
+          expect(telephony.calls.get(call.externalId!)?.status).toBe("completed");
+      }
+    },
+  );
+
   it("places one call per approved request and buys the line on the first call only", async () => {
     const run = await seed();
     const { calls, telephony } = service();

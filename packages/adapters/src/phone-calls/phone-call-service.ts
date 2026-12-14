@@ -347,7 +347,10 @@ export class PhoneCallService {
     );
     let placed: { externalId: string };
     try {
-      signal.throwIfAborted();
+      if (!(await this.activeRun(run, lease)) || signal.aborted) {
+        await this.finish(callId, { reason: "ended_by_user", wake: false });
+        return { error: "The call is no longer active." };
+      }
       placed = await this.deps.telephony.placeCall(
         {
           from: line.number,
@@ -373,6 +376,10 @@ export class PhoneCallService {
       );
       throw error;
     });
+    if (!(await this.activeRun(run, lease)) || signal.aborted) {
+      await this.end(run, callId);
+      return { error: "The call is no longer active." };
+    }
     return { ok: true, callId, status: "dialing" };
   }
 
@@ -384,6 +391,29 @@ export class PhoneCallService {
     const today = await client.phoneCall.count({ where: { userId, createdAt: { gt: since } } });
     if (today < this.deps.limits.dailyCalls) return undefined;
     return { error: `You can place at most ${this.deps.limits.dailyCalls} calls a day.` };
+  }
+
+  private activeRun(
+    run: PlaceCallRun,
+    lease: ReturnType<typeof runLeaseFor>,
+    client: Pick<PrismaClient, "run"> = this.deps.prisma,
+  ) {
+    return runAsSystem("verify the run still owns the call", () =>
+      client.run.findFirst({
+        where: {
+          id: run.id,
+          status: "running",
+          ...(lease
+            ? {
+                leaseOwner: lease.owner,
+                leaseFence: lease.fence,
+                leaseExpiresAt: { gt: new Date() },
+              }
+            : {}),
+        },
+        select: { id: true },
+      }),
+    );
   }
 
   /** The user's line, bought on their first call. */
@@ -403,22 +433,7 @@ export class PhoneCallService {
     if (lines >= this.deps.limits.maxNumbers) {
       return { error: "This deployment has no phone numbers left to give out." };
     }
-    const active = await runAsSystem("verify the run still owns the number purchase", () =>
-      this.deps.prisma.run.findFirst({
-        where: {
-          id: run.id,
-          status: "running",
-          ...(lease
-            ? {
-                leaseOwner: lease.owner,
-                leaseFence: lease.fence,
-                leaseExpiresAt: { gt: new Date() },
-              }
-            : {}),
-        },
-        select: { id: true },
-      }),
-    );
+    const active = await this.activeRun(run, lease);
     if (!active) return { error: "The call is no longer active." };
     signal.throwIfAborted();
     const bought = await this.deps.telephony
@@ -428,32 +443,43 @@ export class PhoneCallService {
         return undefined;
       });
     if (!bought) return { error: "A phone number could not be set up. Try again later." };
-    try {
-      return await runAsSystem("record a user's phone line", () =>
-        this.deps.prisma.phoneLine.create({
-          data: {
-            spaceId: run.spaceId,
-            userId: run.userId,
-            provider: this.deps.providerId,
-            externalId: bought.externalId,
-            number: bought.number,
-          },
-          select: { id: true, number: true },
-        }),
-      );
-    } catch (error) {
-      // Another call bought one first: keep theirs and give this number back.
-      const raced = await runAsSystem("find a user's phone line", () =>
-        this.deps.prisma.phoneLine.findUnique({ where, select: { id: true, number: true } }),
-      );
-      await this.deps.telephony
+    const release = () =>
+      this.deps.telephony
         .releaseNumber(bought.externalId, AbortSignal.timeout(30_000))
         .catch((releaseError: unknown) =>
           getLogger().error("phone_call.release_failed", { error: releaseError }),
         );
+    try {
+      const line = await runAsSystem("record a user's phone line", () =>
+        this.deps.prisma.$transaction(async (tx) => {
+          await tx.$queryRaw`SELECT id FROM runs WHERE id = ${run.id} FOR SHARE`;
+          if (!(await this.activeRun(run, lease, tx)) || signal.aborted) return null;
+          const saved = await tx.phoneLine.create({
+            data: {
+              spaceId: run.spaceId,
+              userId: run.userId,
+              provider: this.deps.providerId,
+              externalId: bought.externalId,
+              number: bought.number,
+            },
+            select: { id: true, number: true },
+          });
+          signal.throwIfAborted();
+          return saved;
+        }),
+      );
+      if (line) return line;
+    } catch (error) {
+      // Another call bought one first: keep theirs and give this number back.
+      await release();
+      const raced = await runAsSystem("find a user's phone line", () =>
+        this.deps.prisma.phoneLine.findUnique({ where, select: { id: true, number: true } }),
+      );
       if (raced) return raced;
       throw error;
     }
+    await release();
+    return { error: "The call is no longer active." };
   }
 
   /**

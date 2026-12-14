@@ -22,7 +22,7 @@ describe("OpenAI realtime session", () => {
   let wss: WebSocketServer;
   let url: string;
   let upgrades: IncomingMessage[];
-  let rejectUpgrade: boolean;
+  let rejectUpgrade: string | undefined;
   let setupError: string | number | undefined;
   let sockets: WebSocket[];
   let received: Record<string, unknown>[];
@@ -33,14 +33,14 @@ describe("OpenAI realtime session", () => {
     sockets = [];
     received = [];
     events = [];
-    rejectUpgrade = false;
+    rejectUpgrade = undefined;
     setupError = undefined;
     http = createServer();
     wss = new WebSocketServer({ noServer: true });
     http.on("upgrade", (request, socket, head) => {
       upgrades.push(request);
       if (rejectUpgrade) {
-        socket.end("HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\n\r\n");
+        socket.end(rejectUpgrade);
         return;
       }
       wss.handleUpgrade(request, socket, head, (ws) => {
@@ -225,6 +225,43 @@ describe("OpenAI realtime session", () => {
     },
   );
 
+  it("skips a failed reply's tools and accepts the next turn until credit runs out", async () => {
+    await open();
+    const server = sockets[0]!;
+    const failReply = (code: string) =>
+      server.send(
+        JSON.stringify({
+          type: "response.done",
+          response: {
+            status: "failed",
+            status_details: { error: { code } },
+            output: [{ type: "function_call", call_id: "partial", name: "end_call" }],
+          },
+        }),
+      );
+    failReply("server_error");
+    failReply("rate_limit_exceeded");
+    server.send(JSON.stringify({ type: "response.output_audio.delta", delta: "AAEC" }));
+    failReply("insufficient_quota");
+    await until(() => events.some((event) => event.type === "closed"));
+    expect(events).toEqual([
+      { type: "audio", payload: "AAEC" },
+      { type: "closed", error: expect.stringContaining("credit") },
+    ]);
+  });
+
+  it.each([
+    ["insufficient_quota", "refused"],
+    ["rate_limit_exceeded", "rate_limited"],
+  ])("classifies a 429 upgrade with %s", async (code, refusal) => {
+    const body = JSON.stringify({ error: { code, message: "private details" } });
+    rejectUpgrade = `HTTP/1.1 429 Too Many Requests\r\nContent-Length: ${body.length}\r\n\r\n${body}`;
+    const failure = await open().catch((error: unknown) => error);
+    expect(realtimeUpgradeRefusal(failure)).toBe(refusal);
+    expect(failure).toMatchObject({ message: expect.not.stringContaining("private details") });
+    if (refusal === "refused") expect(failure).toMatchObject({ code: "VOICE_OUT_OF_CREDIT" });
+  });
+
   it("allows a reply race but closes a stalled session on response failure", async () => {
     const session = await open();
     const server = sockets[0]!;
@@ -257,7 +294,7 @@ describe("OpenAI realtime session", () => {
   });
 
   it("fails to open when the key is refused", async () => {
-    rejectUpgrade = true;
+    rejectUpgrade = "HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\n\r\n";
     const failure = await open().catch((error: unknown) => error);
     expect(failure).toMatchObject({ code: "VOICE_KEY_REJECTED" });
     expect(realtimeUpgradeRefusal(failure)).toBe("refused");

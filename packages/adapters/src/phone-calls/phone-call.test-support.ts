@@ -104,10 +104,11 @@ export function phoneCallFixture() {
     } = {},
   ) {
     const jobs = fakeJobs();
+    const events = createThreadEvents(prismaOf());
     const calls = new PhoneCallService({
       prisma: prismaOf(),
       checkVoice: options.checkVoice ?? (async () => {}),
-      events: createThreadEvents(prismaOf()),
+      events,
       jobs,
       realtime: options.realtime,
       telephony,
@@ -115,7 +116,7 @@ export function phoneCallFixture() {
       publicOrigin: "http://127.0.0.1:3110",
       limits: { maxNumbers: 10, dailyCalls: 10, maxCallMinutes: 5, ...options.limits },
     });
-    return { calls, telephony, jobs };
+    return { calls, telephony, jobs, events };
   }
 
   // Agent run tools run in the executor's system context.

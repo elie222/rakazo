@@ -281,6 +281,7 @@ export class PhoneCallBridge {
     const atMs = () => Math.max(0, Date.now() - startedAt);
     let onHold = call.status === "on_hold";
     let ended = false;
+    let voiceFailed = false;
     let deliveredUserLines = earlier.filter((line) => line.speaker === "user").length;
     let handingOver = false;
     const done = new AbortController();
@@ -317,8 +318,10 @@ export class PhoneCallBridge {
           );
           return;
         case "closed":
-          if (event.error)
+          if (event.error && !done.signal.aborted && !ended && !handingOver) {
+            voiceFailed = true;
             getLogger().warn("phone_call.session_closed", { callId: call.id, error: event.error });
+          }
           stop();
           return;
       }
@@ -492,6 +495,15 @@ export class PhoneCallBridge {
       if (warning) clearTimeout(warning);
       clearInterval(sweep);
       this.live.delete(call.id);
+      if (voiceFailed) {
+        await bestEffort(
+          "record a voice connection failure",
+          service.finish(call.id, {
+            reason: "failed",
+            outcome: "The voice connection failed during the call.",
+          }),
+        );
+      }
       await bestEffort("stop listening for call messages", unsubscribe?.());
       await Promise.allSettled(toolCalls);
       await bestEffort("close the call agent", session.close());
