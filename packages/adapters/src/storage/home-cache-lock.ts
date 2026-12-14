@@ -11,7 +11,7 @@ export interface HomeCacheState {
   providerRef: string | null;
   kind: string;
   state: string;
-  stored: boolean;
+  storedRevision: string | null;
   updatedAt: Date;
 }
 
@@ -19,6 +19,19 @@ export interface HomeCacheOptions {
   pool?: Pool;
   sandbox?: Pick<SandboxProvider, "hasMountedHome">;
   signal?: AbortSignal;
+}
+
+export function sameComputer(
+  before: HomeCacheState | undefined,
+  current: HomeCacheState | undefined,
+) {
+  return (
+    current?.id === before?.id &&
+    current?.kind === before?.kind &&
+    current?.state === before?.state &&
+    current?.providerRef === before?.providerRef &&
+    current?.updatedAt.getTime() === before?.updatedAt.getTime()
+  );
 }
 
 /** Probe optional mounts outside the lock. A changed lifecycle stamp invalidates the result. */
@@ -30,11 +43,11 @@ export async function canDetachHome(
   if (row.state === "booting") return false;
   const mount = sandboxKindCapabilities(row.kind).serverHomeMount;
   if (mount !== "optional") return mount === "never";
-  if (!row.providerRef || !sandbox?.hasMountedHome) return false;
+  if (!sandbox?.hasMountedHome) return false;
   const operationId = "home-cache-cleanup";
   return (
     (await sandbox.hasMountedHome(
-      { id: row.id, botId: homeKey, providerRef: row.providerRef, kind: row.kind },
+      { id: row.id, botId: homeKey, providerRef: row.providerRef ?? "", kind: row.kind },
       {
         operationId,
         traceId: operationId,
@@ -67,7 +80,7 @@ export function withHomeEvictionLock<T>(
       ]);
       const { rows } = await client.query<HomeCacheState>(
         `SELECT id, "spaceId", "userId", kind, state, "providerRef", "updatedAt" AT TIME ZONE 'UTC' AS "updatedAt",
-          ("homeStorageId" IS NOT NULL AND "homeStorageKey" IS NOT NULL AND "homeStorageRevision" IS NOT NULL) AS stored
+          CASE WHEN "homeStorageId" IS NOT NULL AND "homeStorageKey" IS NOT NULL THEN "homeStorageRevision" END AS "storedRevision"
          FROM computers WHERE "homeKey" = $1 FOR UPDATE NOWAIT`,
         [homeKey],
       );

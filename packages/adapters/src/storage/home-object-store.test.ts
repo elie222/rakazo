@@ -705,6 +705,7 @@ describe("ObjectAgentHomeStore", () => {
       expect(await readFile(recent, "utf8")).toBe("after the lost reply");
       unavailable = false;
       records.advance = advance;
+      if (!committed) expect(await restarted.evictIdleCaches(Date.now() + 2 * 60 * 60_000)).toBe(0);
       // An uncommitted upload may already have been swept before recovery.
       await store.sweep(Date.now() + 2 * 24 * 60 * 60_000);
 
@@ -1574,6 +1575,8 @@ describe("the local cache of object-backed homes", () => {
         return false;
       }),
     ).toBe(0);
+    row.providerRef = null;
+    expect(await sweep(async () => true)).toBe(0);
     expect(await sweep(async () => false)).toBe(1);
   });
 

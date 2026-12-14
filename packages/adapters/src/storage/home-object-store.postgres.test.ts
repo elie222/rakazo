@@ -77,7 +77,7 @@ describePostgres("agent home storage records (PostgreSQL)", () => {
     expect(current).toMatchObject({
       kind: "fake",
       state: "suspended",
-      stored: true,
+      storedRevision: "rev-1",
     });
   });
 

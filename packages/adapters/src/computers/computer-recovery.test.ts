@@ -140,7 +140,7 @@ function objectHome(root: string, revision: string | null = null) {
       updatedAt: new Date(0),
       kind: "desktop",
       state: "stopped",
-      stored: true,
+      storedRevision: stored.revision,
     }),
   };
   const host = (dir: string) => new ObjectAgentHomeStore(path.join(root, dir), storage, records);

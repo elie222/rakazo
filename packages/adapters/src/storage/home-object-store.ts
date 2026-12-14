@@ -39,7 +39,7 @@ import {
   unpackHome,
 } from "./home-archive.js";
 import type { HomeCacheOptions, HomeCacheState } from "./home-cache-lock.js";
-import { canDetachHome, withHomeEvictionLock } from "./home-cache-lock.js";
+import { canDetachHome, sameComputer, withHomeEvictionLock } from "./home-cache-lock.js";
 import { PrismaRemoteDiskHomeRecords, RemoteDiskAgentHomeStore } from "./home-remote-disk.js";
 import type { HomeVersion, HomeVersions } from "./home-versions.js";
 import {
@@ -120,6 +120,19 @@ export class HomeSaveConflictError extends Error {
     super("Agent home was saved elsewhere at the same time");
     this.name = "HomeSaveConflictError";
   }
+}
+
+function cacheProposal(local: string | undefined) {
+  if (!local?.startsWith("{")) return;
+  const pending = JSON.parse(local) as Record<string, unknown>;
+  if (
+    pending.version !== 1 ||
+    typeof pending.storageId !== "string" ||
+    typeof pending.revision !== "string" ||
+    !(pending.base === null || typeof pending.base === "string")
+  )
+    throw new HomeSaveConflictError();
+  return { storageId: pending.storageId, revision: pending.revision, base: pending.base };
 }
 
 /**
@@ -316,15 +329,11 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
     const before = await this.records.cacheState(botId);
     if (before && !(await canDetachHome(botId, before, options))) return false;
     const detach = async (current: HomeCacheState | undefined) => {
-      if (
-        current?.id !== before?.id ||
-        current?.kind !== before?.kind ||
-        current?.state !== before?.state ||
-        current?.providerRef !== before?.providerRef ||
-        current?.updatedAt.getTime() !== before?.updatedAt.getTime()
-      )
-        return;
-      if (!current?.stored && !(await this.isDownloaded(botId))) return;
+      if (!sameComputer(before, current)) return;
+      if (!current?.storedRevision && !(await this.isDownloaded(botId))) return;
+      // At the proposal's base, hydration still needs these bytes to retry a rolled-back save.
+      const proposal = cacheProposal(await this.localRevision(botId));
+      if (proposal && proposal.base === current?.storedRevision) return;
       if (await idle()) return this.detachIdleCache(botId);
     };
     const remove = await this.withBotWrite(botId, () =>
@@ -370,12 +379,12 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
    */
   async hydrate(botId: string, { keepLiveCache = false } = {}): Promise<void> {
     await this.withBotWrite(botId, async () => {
-      // A reader either refreshes the idle cutoff before eviction or sees the detached copy gone.
-      await this.records.withCacheLock(botId, () => this.touchRevision(botId));
       // A running computer's mounted copy can be newer than any save, so it is never replaced.
       // A folder whose revision was forgotten is not that copy, even once something recreates it.
       if (keepLiveCache && (await this.localRevision(botId)) && (await this.hasCache(botId)))
         return;
+      // A reader either refreshes the idle cutoff before eviction or sees the detached copy gone.
+      await this.records.withCacheLock(botId, () => this.touchRevision(botId));
       const { stored, local, fromStorage } = await this.loadCacheRevision(botId);
       if (!stored?.revision) {
         if (fromStorage && !(await this.isLiveCache(botId))) await this.removeCopy(botId);
@@ -407,16 +416,8 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
     // its UPDATE, even when another process saves while the database read is in flight.
     const stored = await this.records.load(botId);
     const local = await this.localRevision(botId);
-    if (!local?.startsWith("{"))
-      return { stored, local, fromStorage: await this.isDownloaded(botId) };
-    const pending = JSON.parse(local) as Record<string, unknown>;
-    if (
-      pending.version !== 1 ||
-      typeof pending.storageId !== "string" ||
-      typeof pending.revision !== "string" ||
-      !(pending.base === null || typeof pending.base === "string")
-    )
-      throw new HomeSaveConflictError();
+    const pending = cacheProposal(local);
+    if (!pending) return { stored, local, fromStorage: await this.isDownloaded(botId) };
     // A published proposal means the copy is, or was, stored.
     const fromStorage = true;
     if (!(await this.hasCache(botId))) return { stored, local: undefined, fromStorage };
@@ -857,7 +858,7 @@ export class PrismaAgentHomeRecords implements AgentHomeRecords {
           updatedAt: row.updatedAt,
           kind: row.kind,
           state: row.state,
-          stored: Boolean(row.homeStorageId && row.homeStorageKey && row.homeStorageRevision),
+          storedRevision: row.homeStorageId && row.homeStorageKey ? row.homeStorageRevision : null,
         }
       : undefined;
   }

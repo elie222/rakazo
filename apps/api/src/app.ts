@@ -970,7 +970,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
         await userDeviceHub?.close();
         await oauthLogins.abortAll();
         await stopReferralEmails?.();
-        await stopHomeCleanup();
+        const cacheCleanup = await stopHomeCleanup();
         await stopOrganizationDeletions();
         await reconciler?.stop();
         await oauthTokenUpgrade;
@@ -981,7 +981,9 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
         await botEmail?.drain?.();
         await email?.drain?.();
         await closeServerFoundation(foundation, { jobs, connectors });
-        await bestEffort("close database pool", created.pool?.end());
+        // A stalled rename must keep its database lock, but cannot hold up the rest of shutdown.
+        const closingPool = bestEffort("close database pool", created.pool?.end());
+        if (cacheCleanup === "done") await closingPool;
         await bestEffort("close job database pool", ownedJobPool?.end());
         await analytics?.flush();
         await logger.flush({ timeoutMs: 2_000 });

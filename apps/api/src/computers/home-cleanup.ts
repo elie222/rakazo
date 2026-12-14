@@ -24,9 +24,7 @@ export function startHomeCleanup(
   );
 
   // A recursive removal already in progress cannot be cancelled.
-  const stopHomeCache = async () => {
-    await settleWithTimeout(stopSweep(), 5000);
-  };
+  const stopHomeCache = () => settleWithTimeout(stopSweep(), 5000);
 
   // Hosts without billing still clear local caches but keep every saved home.
   const remoteDiskHome = home instanceof RemoteDiskAgentHomeStore ? home : undefined;
@@ -38,6 +36,7 @@ export function startHomeCleanup(
     onError,
   );
   return async () => {
-    await Promise.all([stopHomeCache(), stopRetention()]);
+    const [result] = await Promise.all([stopHomeCache(), stopRetention()]);
+    return result;
   };
 }
