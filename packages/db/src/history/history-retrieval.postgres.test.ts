@@ -49,6 +49,7 @@ postgres("history retrieval (PostgreSQL)", () => {
         UNIQUE ("messageId", "botId"));
       CREATE TEMP TABLE runs (id text PRIMARY KEY, "spaceId" text, "userId" text, "threadId" text, "botId" text,
         "sourceMessageId" text, status text, "createdAt" timestamptz, "completedAt" timestamptz, trigger text DEFAULT 'webhook', "delegatedFromRunId" text, "clientNonce" text);
+      CREATE TEMP TABLE cloud_agents (id text PRIMARY KEY, "spaceId" text, "userId" text, "threadId" text, "botId" text, "messageId" text);
       CREATE TEMP TABLE external_effects (id text PRIMARY KEY, "spaceId" text, "runId" text, kind text, request jsonb);
       CREATE TEMP TABLE artifacts (id text PRIMARY KEY, "spaceId" text, "userId" text, "botId" text, "groupId" text,
         "runId" text, name text, "mimeType" text, size integer, "createdAt" timestamptz);
@@ -192,6 +193,15 @@ postgres("history retrieval (PostgreSQL)", () => {
         ('helper-reply','split-chat',12,'bot','result',NULL,'2026-01-01','[{"kind":"text","text":"splitprobe"}]');
     `);
     expect.soft(ids(await readHistory(prisma, target, { messageId: "helper-reply" }))).toEqual([]);
+    await pool.query(`
+      INSERT INTO cloud_agents VALUES ('agent','synthetic-space','synthetic-user','split-chat','synthetic-bot','queued-reply');
+      INSERT INTO runs VALUES
+        ('other-turn','synthetic-space','synthetic-user','other-chat','other-bot',NULL,'done',now(),now(),'user',NULL,NULL),
+        ('cloud-return','synthetic-space','synthetic-user','split-chat','synthetic-bot',NULL,'done',now(),now(),'cloud_agent','other-turn','cloud-agent-wake-run:agent:1');
+      INSERT INTO messages VALUES
+        ('cloud-reply','split-chat',13,'bot','cloud-return',NULL,'2026-01-01','[{"kind":"text","text":"splitprobe"}]');
+    `);
+    expect.soft(ids(await readHistory(prisma, target, { messageId: "cloud-reply" }))).toEqual([]);
     const afterCompletion = await loadRunHistory(
       prisma,
       { ...scope, id: "wake", threadId: target.threadId },
@@ -202,7 +212,15 @@ postgres("history retrieval (PostgreSQL)", () => {
     );
     expect.soft(afterCompletion.inboundDelivery?.sources.sort()).toEqual(["new-event", "sibling"]);
     expect.soft(afterCompletion.messages.find((m) => m.id === "own")?.siblingDelivery).toBe(true);
-    for (const id of ["result", "legacy", "wake", "cloud_agent", "purchase", "phone_call"]) {
+    for (const id of [
+      "result",
+      "legacy",
+      "wake",
+      "cloud_agent",
+      "cloud-return",
+      "purchase",
+      "phone_call",
+    ]) {
       expect.soft(await completionHistoryOrigin(prisma, { ...target, id })).toMatchObject({
         id: "assigned",
         sourceMessageId: "new-event",
@@ -211,6 +229,11 @@ postgres("history retrieval (PostgreSQL)", () => {
         await completionHistoryOrigin(prisma, { ...target, id, userId: "different" }),
       ).toBeUndefined();
     }
+    await pool.query(`UPDATE runs SET "userId" = 'different' WHERE id = 'other-turn'`);
+    expect(
+      await completionHistoryOrigin(prisma, { ...target, id: "cloud-return" }),
+    ).toBeUndefined();
+    await pool.query(`UPDATE runs SET "userId" = 'synthetic-user' WHERE id = 'other-turn'`);
     expect.soft(ids(await readHistory(prisma, target, { messageId: "video-reply" }))).toEqual([]);
     const files = async (messageId: string) =>
       (await readHistory(prisma, target, { messageId, textOffset: 0 })).runs.flatMap((run) =>
@@ -227,7 +250,14 @@ postgres("history retrieval (PostgreSQL)", () => {
       undefined,
       { includeToolHistory: false, inboundSource: { runId: "mine", messageId: "own" } },
     );
-    for (const id of ["queued-reply", "legacy-reply", "video-reply", "job-reply", "helper-reply"])
+    for (const id of [
+      "queued-reply",
+      "legacy-reply",
+      "video-reply",
+      "job-reply",
+      "helper-reply",
+      "cloud-reply",
+    ])
       expect(replay.messages.find((m) => m.id === id)?.siblingDelivery).toBe(true);
   });
 
