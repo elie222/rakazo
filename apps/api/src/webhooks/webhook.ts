@@ -10,6 +10,7 @@ import { mountGithubWebhookRoute } from "./github-webhook.js";
 import type { WebhookDeps, WebhookSecretCache } from "./webhook-inbound.js";
 import {
   deliverWebhookEvent,
+  ignoredDelivery,
   inboundRoutineOwnerWhere,
   loadWebhookTarget,
   parseWebhookPayload,
@@ -81,7 +82,7 @@ export function mountWebhookHttpRoutes(app: Hono, deps: WebhookDeps) {
     }
     // A paused Space drops deliveries: accepted, so the sender does not retry them later.
     if (await spacePaused(deps.prisma, target.bot.spaceId)) {
-      return c.json({ ok: true, ignored: true });
+      return ignoredDelivery(c, "paused");
     }
     const raw = new TextDecoder().decode(bytes);
 
@@ -107,7 +108,7 @@ export function mountWebhookHttpRoutes(app: Hono, deps: WebhookDeps) {
       orderBy: { updatedAt: "desc" },
     });
     if (candidates.length === 0) {
-      return c.json({ ok: true, ignored: true });
+      return ignoredDelivery(c, "no-routines");
     }
 
     const contentType = c.req.header("content-type");
@@ -120,7 +121,7 @@ export function mountWebhookHttpRoutes(app: Hono, deps: WebhookDeps) {
       INBOUND_ROUTINE_MAX,
     );
     if (webhookRoutines.length === 0) {
-      return c.json({ ok: true, ignored: true });
+      return ignoredDelivery(c, "no-match");
     }
     const eventPrompt = formatWebhookPrompt(payload);
 

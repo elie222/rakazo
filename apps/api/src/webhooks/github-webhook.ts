@@ -10,6 +10,7 @@ import { githubEventMetadataPrompt } from "../messaging/inbound-delivery.prompt.
 import type { WebhookDeps, WebhookSecretCache } from "./webhook-inbound.js";
 import {
   deliverWebhookEvent,
+  ignoredDelivery,
   inboundRoutineOwnerWhere,
   loadWebhookTarget,
   parseWebhookPayload,
@@ -259,7 +260,7 @@ export function mountGithubWebhookRoute(
     }
     // A paused Space drops deliveries: accepted, so the sender does not retry them later.
     if (await spacePaused(deps.prisma, target.bot.spaceId)) {
-      return c.json({ ok: true, ignored: true });
+      return ignoredDelivery(c, "paused");
     }
 
     const candidates = await deps.prisma.routine.findMany({
@@ -284,7 +285,7 @@ export function mountGithubWebhookRoute(
       orderBy: { updatedAt: "desc" },
     });
     if (candidates.length === 0) {
-      return c.json({ ok: true, ignored: true });
+      return ignoredDelivery(c, "no-routines");
     }
 
     const contentType = c.req.header("content-type");
@@ -306,7 +307,7 @@ export function mountGithubWebhookRoute(
       INBOUND_ROUTINE_MAX,
     );
     if (githubRoutines.length === 0) {
-      return c.json({ ok: true, ignored: true });
+      return ignoredDelivery(c, "no-match");
     }
     const eventPrompt = formatGithubEventPrompt(githubEvent, payload);
 

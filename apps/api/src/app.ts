@@ -172,6 +172,7 @@ import { cspReportRoutes } from "./telemetry/csp-report.js";
 import { desktopSsoRoutes } from "./telemetry/desktop-sso.js";
 import { monitoringRoutes } from "./telemetry/monitoring.js";
 import { mountWebhookHttpRoutes } from "./webhooks/webhook.js";
+import { IGNORED_DELIVERY_HEADER } from "./webhooks/webhook-inbound.js";
 
 // A stop that hands runs back is allowed 30 seconds before the process is killed.
 const REQUEST_DRAIN_MS = 20_000;
@@ -764,7 +765,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
         return isTrustedOrigin(origin, env) ? origin : "";
       },
       credentials: true,
-      exposeHeaders: [SERVER_BUILD_HEADER, "x-voice-id"],
+      exposeHeaders: [SERVER_BUILD_HEADER, "x-voice-id", IGNORED_DELIVERY_HEADER],
     }),
   );
   const { readSession, sendRenewedCookies, requestSession, sessionActor } = requestSessions({
