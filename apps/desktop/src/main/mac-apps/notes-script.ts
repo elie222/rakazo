@@ -1,3 +1,5 @@
+import { SCRIPT_TEXT } from "./mac-helper.js";
+
 /**
  * Runs in `osascript -l JavaScript` through `runMacHelper`, so it answers as the Swift helper does:
  * the command as an argument, the input as JSON on stdin, and one JSON line back. Nothing a bot
@@ -23,7 +25,7 @@ function run(argv) {
 function answer(command, input) {
   const Notes = Application("Notes");
   // Notes titles a note with its whole first line.
-  const short = (text) => text.slice(0, 500);
+  ${SCRIPT_TEXT}
   const summary = (note) => ({
     id: note.id(),
     title: short(note.name()),
@@ -46,28 +48,21 @@ function answer(command, input) {
       const found = Notes.notes.whose({
         _or: [{ name: { _contains: query } }, { plaintext: { _contains: query } }],
       });
-      // One Apple event per property for every match, rather than several per note.
-      const locked = found.passwordProtected();
-      const ids = found.id();
-      const names = found.name();
-      const folders = found.container.name();
-      const dates = found.modificationDate();
-      const visible = ids.flatMap((id, i) =>
-        locked[i]
-          ? []
-          : [
-              {
-                id,
-                title: short(names[i]),
-                folder: short(folders[i]),
-                modifiedAt: dates[i].toISOString(),
-              },
-            ],
-      );
-      return {
-        notes: visible.slice(0, input.limit),
-        truncated: visible.length > input.limit,
-      };
+      // Sync can reorder the live query between Apple events. Reopen each match by ID.
+      const notes = [];
+      for (const id of found.id()) {
+        try {
+          const note = Notes.notes.byId(id);
+          if (note.passwordProtected() !== false) continue;
+          const item = summary(note);
+          if (item.id !== id || note.passwordProtected() !== false) continue;
+          if (notes.length === input.limit) return { notes, truncated: true };
+          notes.push(item);
+        } catch (error) {
+          if (error.errorNumber !== -1728) throw error;
+        }
+      }
+      return { notes, truncated: false };
     }
     case "read_note": {
       const note = Notes.notes.byId(input.noteId);
@@ -78,13 +73,13 @@ function answer(command, input) {
       const text = note.plaintext();
       return {
         ...current,
-        text: text.slice(0, input.max),
+        text: clip(text, input.max),
         truncated: text.length > input.max,
       };
     }
     case "create_note": {
-      const lines = input.text.split(/\\r?\\n/).map((line) => "<div>" + (escape(line) || "<br>") + "</div>");
-      const body = "<div><h1>" + escape(input.title) + "</h1></div>" + lines.join("");
+      const body = "<div><h1>" + escape(input.title) + "</h1></div><pre><span>" +
+        escape(input.text) + "</span></pre>";
       const note = Notes.make({
         new: "note",
         at: Notes.defaultAccount.defaultFolder,

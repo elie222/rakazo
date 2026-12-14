@@ -282,15 +282,37 @@ describe.skipIf(!url)("native device execution", () => {
     );
     const settled = Promise.allSettled([result]);
     try {
-      await vi.waitFor(
+      const pending = await vi.waitFor(
         async () => {
           const rows = await runAsTenant(origin, () =>
             pendingNativeCalendar(db.prisma, origin, identity.botId),
           );
-          expect(rows.map((row) => row.operation)).toContainEqual(notes);
+          const row = rows.find((row) => row.runId === mac.id);
+          expect(row?.operation).toEqual(notes);
+          return row!;
         },
         { timeout: 8_000 },
       );
+      const target = { id: pending.id, runId: mac.id, threadId: identity.threadId };
+      const item = {
+        id: "note",
+        title: "💬".slice(0, 1),
+        folder: "Notes",
+        modifiedAt: new Date().toISOString(),
+      };
+      await runAsTenant(origin, async () => {
+        expect(await claimNativeCalendar(db.prisma, origin, target)).toBeTruthy();
+        expect(
+          await finishNativeCalendar(deps, origin, target, {
+            status: "ok",
+            data: { notes: [item] },
+          }),
+        ).toBe(true);
+      });
+      await expect(result).resolves.toMatchObject({
+        status: "ok",
+        data: { notes: [{ ...item, title: "\uFFFD" }] },
+      });
     } finally {
       signal.abort();
       await settled;

@@ -20,7 +20,7 @@ import {
   NotesResults,
   nativeDeviceApp,
 } from "@rakazo/contracts";
-import { deadlineSignal } from "@rakazo/core";
+import { deadlineSignal, sanitizeJsonValue } from "@rakazo/core";
 import type { SealedBoxKey } from "@rakazo/core/node/sealed-box";
 import { createSealedBoxKey, sealTo } from "@rakazo/core/node/sealed-box";
 import type { NativeCalendarRequest, PrismaClient, RunLease, ThreadEvents } from "@rakazo/db";
@@ -223,10 +223,14 @@ export async function finishNativeCalendar(
   const where = { ...requestWhere(session, request), status: "claimed" };
   const row = await deps.prisma.nativeCalendarRequest.findFirst({ where });
   if (!row || !sameAttempt(row, request.attemptId)) return false;
+  const operation = requestDto(row, request.threadId).operation;
+  if (response.status === "uncertain" && !NATIVE_DEVICE_WRITES.has(operation.action))
+    response = { status: "unavailable" };
   let sealed: string | undefined;
   if (response.status === "ok") {
-    const operation = requestDto(row, request.threadId).operation;
-    const parsed = NativeDeviceResults[operation.action].safeParse(response.data);
+    const parsed = NativeDeviceResults[operation.action].safeParse(
+      sanitizeJsonValue(response.data),
+    );
     if (!parsed.success || !matchesNativeTarget(operation, parsed.data)) return false;
     response = { status: "ok", data: parsed.data };
     if (operation.action === "get_current_location")

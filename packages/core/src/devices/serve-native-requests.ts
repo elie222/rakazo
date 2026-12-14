@@ -1,5 +1,4 @@
 import type { CalendarResponse, NativeCalendarRequest } from "@rakazo/contracts";
-import { NATIVE_DEVICE_WRITES } from "@rakazo/contracts";
 import { newClientId } from "../primitives/client-id.js";
 import { retry } from "../primitives/retry.js";
 
@@ -42,9 +41,8 @@ export async function serveNativeRequests(client: {
         response = await prepared.perform();
       } catch (error) {
         client.failed(error);
-        response = {
-          status: NATIVE_DEVICE_WRITES.has(request.operation.action) ? "uncertain" : "unavailable",
-        };
+        // The device lost the outcome. Only the server knows how to settle this operation.
+        response = { status: "uncertain" };
       }
     }
     await retry(() => client.report({ ...ids, response }), { attempts: 2 });

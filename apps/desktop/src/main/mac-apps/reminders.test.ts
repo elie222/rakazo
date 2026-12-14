@@ -53,6 +53,23 @@ describe("remindersHandler", () => {
     );
   });
 
+  it("binds completion to the title seen before an edit", async () => {
+    const ctx = context();
+    const prepared = await remindersHandler.prepare(complete(), ctx);
+    if (!("perform" in prepared)) throw new Error("expected approved completion");
+    ctx.helper.mockImplementation(async (_command, ...args: unknown[]) =>
+      (args[0] as { title: string }).title === "Changed task"
+        ? { ok: true, data: "milk" }
+        : { ok: false, error: "target" },
+    );
+    expect(await prepared.perform()).toEqual({ status: "unavailable" });
+    expect(ctx.helper).toHaveBeenLastCalledWith("complete-reminder", {
+      target: errands,
+      id: "milk",
+      title: "Buy milk",
+    });
+  });
+
   it("asks nothing for a reminder that is not in the chosen list", async () => {
     const ctx = context({ reminder: { ok: false, error: "identifier" } });
     expect(await run(complete("bread"), ctx)).toEqual({ status: "unavailable" });

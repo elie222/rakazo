@@ -98,3 +98,51 @@ describe("notes handler", () => {
     expect(await prepared.perform()).toEqual({ status: "ok", data: { ...note, text: "Milk" } });
   });
 });
+
+it("reads search summaries by ID and drops locked, newly locked and removed notes", () => {
+  const ids = ["deleted", "locked", "changing", "visible"];
+  let checks = 0;
+  const answer = vm.runInNewContext(`${NOTES_SCRIPT}\nanswer`, {
+    ObjC: { import: () => {} },
+    Application: () => ({
+      notes: {
+        whose: () => ({ id: () => ids }),
+        byId: (id: string) => ({
+          id: () => id,
+          passwordProtected: () => {
+            if (id === "deleted") throw Object.assign(new Error("gone"), { errorNumber: -1728 });
+            return id === "locked" || (id === "changing" && ++checks > 1);
+          },
+          name: () => "a".repeat(499).concat("💬"),
+          container: () => ({ name: () => "Folder" }),
+          modificationDate: () => new Date(note.modifiedAt),
+        }),
+      },
+    }),
+  });
+  expect(answer("search_notes", { query: "a", limit: 5 }).notes).toEqual([
+    { id: "visible", title: "a".repeat(499), folder: "Folder", modifiedAt: note.modifiedAt },
+  ]);
+});
+
+it("preserves indentation and escapes markup in the HTML sent to Notes", () => {
+  let body = "";
+  const answer = vm.runInNewContext(`${NOTES_SCRIPT}\nanswer`, {
+    ObjC: { import: () => {} },
+    Application: () => ({
+      defaultAccount: { defaultFolder: {} },
+      make: ({ withProperties }: { withProperties: { body: string } }) => {
+        body = withProperties.body;
+        return {
+          id: () => note.id,
+          name: () => note.title,
+          container: () => ({ name: () => note.folder }),
+          modificationDate: () => new Date(note.modifiedAt),
+        };
+      },
+    }),
+  });
+  answer("create_note", { title: "A & B", text: "  a  b\n\n\t<x>" });
+  expect(body).toContain("A &amp; B");
+  expect(body).toContain("<pre><span>  a  b\n\n\t&lt;x&gt;</span></pre>");
+});

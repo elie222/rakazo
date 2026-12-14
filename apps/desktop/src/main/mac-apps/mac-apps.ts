@@ -45,7 +45,7 @@ export const UNAVAILABLE = { status: "unavailable" } as const;
 /** The result contract's limit for names and titles; the Mac's own can run longer. */
 const LABEL_MAX = 512;
 export const cut = (value: unknown) =>
-  typeof value === "string" ? value.slice(0, LABEL_MAX) : value;
+  typeof value === "string" ? value.slice(0, LABEL_MAX).replace(/[\uD800-\uDBFF]$/, "") : value;
 
 /** How a confirmation names a calendar or list: its name, then its account on the next line. */
 export const accountLabel = ({ name, accountName }: { name: string; accountName: string }) =>

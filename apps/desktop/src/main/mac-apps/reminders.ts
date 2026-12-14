@@ -101,8 +101,9 @@ export const remindersHandler: MacAppHandler = {
     const { reminderId } = operation.input;
     const found = await helper("reminder", { target, id: reminderId });
     if (!found.ok) return helperFailure(found);
-    const reminder = ReminderInfo.safeParse(withCut(found.data, "title"));
-    if (!reminder.success || reminder.data.id !== reminderId) return UNAVAILABLE;
+    const reminder = ReminderInfo.safeParse(found.data);
+    if (!reminder.success || reminder.data.id !== reminderId || !reminder.data.title.trim())
+      return UNAVAILABLE;
     if (
       !(await confirm({
         title: t("Complete reminder?"),
@@ -113,7 +114,11 @@ export const remindersHandler: MacAppHandler = {
       return { status: "cancelled" };
     return {
       perform: async () => {
-        const done = await helper("complete-reminder", { target, id: reminderId });
+        const done = await helper("complete-reminder", {
+          target,
+          id: reminderId,
+          title: reminder.data.title,
+        });
         if (!done.ok) return helperFailure(done, true);
         return done.data === reminderId
           ? ok({ id: reminderId, list: target })

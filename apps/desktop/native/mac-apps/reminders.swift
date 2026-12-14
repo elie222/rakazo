@@ -5,7 +5,7 @@
 //   reminders           {target}: incomplete reminders in that list, at most 101
 //   reminder            {target, id}: one reminder in that list
 //   create-reminder     {target, title, notes?, due?}: the new reminder's identifier
-//   complete-reminder   {target, id}: the completed reminder's identifier
+//   complete-reminder   {target, id, title}: the completed reminder's identifier
 
 import EventKit
 import Foundation
@@ -65,6 +65,8 @@ enum RemindersApp {
     },
     "complete-reminder": { input in
       let reminder = try reminder(input, writable: true)
+      let approvedTitle: String = try field(input, "title")
+      guard reminder.title == approvedTitle else { throw HelperError.target }
       if !reminder.isCompleted {
         reminder.isCompleted = true
         try store.save(reminder, commit: true)

@@ -177,3 +177,31 @@ describe("mail handler", () => {
     expect(await prepared.perform()).toEqual({ status: "uncertain" });
   });
 });
+
+it("sorts a single Mail selection and clips a read before a split emoji", () => {
+  function item(id: number) {
+    return {
+      id: () => id,
+      messageId: () => String(id),
+      mailbox: () => ({ account: () => ({ name: () => "Work", id: () => "primary" }) }),
+      dateReceived: () => new Date(id * 1000),
+      sender: () => message.from,
+      subject: () => message.subject,
+      content: () => "a💬",
+      toRecipients: { address: () => [] },
+      ccRecipients: { address: () => [] },
+    };
+  }
+  const found = vi.fn(() => [item(1), item(2)]);
+  const answer = vm.runInNewContext(`${MAIL_SCRIPT}\nanswer`, {
+    ObjC: { import: () => {} },
+    Application: () => ({ inbox: { messages: { whose: () => found } } }),
+  });
+  const result = answer("search_mac_mail", { query: "plan", limit: 1 });
+  expect(found).toHaveBeenCalledTimes(1);
+  expect(result.messages[0].messageId).toBe("2");
+  expect(answer("read_mac_mail", { localId: 2, accountId: "primary", max: 2 })).toMatchObject({
+    text: "a",
+    truncated: true,
+  });
+});

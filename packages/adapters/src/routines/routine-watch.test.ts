@@ -2100,28 +2100,24 @@ describe("watch tool guard", () => {
     return { deps, routine, execute };
   }
 
-  it("resolves a saved name only to a unique installed read and keeps its old approval rules", async () => {
-    const installed = (id: string) => ({
-      name: `installed__${id}__read_note`,
+  it("does not rebind a missing watched source to another install with the same operation", async () => {
+    const { deps, routine, execute } = setupTool({ name: "read_note" }, {});
+    const replacement = {
+      name: "installed__other__read_note",
       readOnly: true,
       description: "Read",
       inputSchema: {},
-      route: { connectorId: "installed", resourceId: id, toolName: "query_readNote" },
-    });
-    const rules: unknown[] = [];
-    const { deps, routine, execute } = setupTool({ name: "read_note" }, {}, rules);
-    const discover = vi.mocked(deps.connector!.discoverTools);
-    discover.mockResolvedValue([installed("one")]);
+      route: { connectorId: "installed", resourceId: "other", toolName: "query_readNote" },
+    };
+    vi.mocked(deps.connector!.discoverTools).mockResolvedValue([replacement]);
+    await expect(checkRoutineWatch(deps, routine)).rejects.toThrow(/No connected integration/);
+    expect(execute).not.toHaveBeenCalled();
+    routine.watch.tool = replacement.name;
     await checkRoutineWatch(deps, routine);
     expect(execute).toHaveBeenCalledWith(
-      expect.objectContaining({ tool: installed("one").name, route: installed("one").route }),
+      expect.objectContaining({ tool: replacement.name, route: replacement.route }),
       expect.anything(),
     );
-    rules.push({ effect: "require_approval", matchKind: "tool", matchValue: "read_note" });
-    await expect(checkRoutineWatch(deps, routine)).rejects.toThrow(/approval/);
-    discover.mockResolvedValue([installed("one"), installed("two")]);
-    await expect(checkRoutineWatch(deps, routine)).rejects.toThrow(/No connected integration/);
-    expect(execute).toHaveBeenCalledTimes(1);
   });
 
   it("refuses a tool that changes things, without calling it", async () => {

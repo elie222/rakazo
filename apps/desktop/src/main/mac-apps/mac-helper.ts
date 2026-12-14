@@ -9,6 +9,15 @@ const MAX_ANSWER_BYTES = 4 * 1024 * 1024;
 export const MAC_HELPER_TIMEOUT_MS = 90_000;
 const FAILED: MacHelperAnswer = { ok: false, error: "failed" };
 
+// JXA runs outside Electron. Clip to the contract's UTF-16 budget without half a pair.
+export const SCRIPT_TEXT = `
+  const clip = (text, limit) => {
+    const end = text.charCodeAt(limit - 1);
+    return text.slice(0, end >= 0xd800 && end <= 0xdbff ? limit - 1 : limit);
+  };
+  const short = (value) => clip(String(value || ""), 500);
+`;
+
 /**
  * Spawns a fixed JavaScript for Automation script in place of the helper, for an app with no
  * framework API. The script answers as the helper does, so `runMacHelper` runs it too.

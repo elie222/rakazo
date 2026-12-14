@@ -2,10 +2,8 @@ import { MacMessagesChat, MacMessagesOperation, MacMessagesResults } from "@raka
 import { t } from "../i18n.js";
 import { reportDesktopError } from "../system/monitoring.js";
 import type { MacAppContext, MacAppHandler } from "./mac-apps.js";
-import { helperFailure, oneLine, UNAVAILABLE } from "./mac-apps.js";
+import { cut, helperFailure, oneLine, UNAVAILABLE } from "./mac-apps.js";
 
-const LABEL_MAX = 512;
-const cut = (value: unknown) => (typeof value === "string" ? value.slice(0, LABEL_MAX) : value);
 type Fields = Record<string, unknown> | null | undefined;
 
 /** Names only the action: the answer holds the person's texts and contacts. */

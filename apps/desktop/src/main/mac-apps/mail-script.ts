@@ -1,3 +1,5 @@
+import { SCRIPT_TEXT } from "./mac-helper.js";
+
 /**
  * Runs in `osascript -l JavaScript` through `runMacHelper`, so it answers as the Swift helper does:
  * the command as an argument, the input as JSON on stdin, and one JSON line back. Nothing a bot
@@ -24,7 +26,7 @@ function answer(command, input) {
   const Mail = Application("Mail");
   const box = input.mailbox === "sent" ? "sent" : "inbox";
   const mailbox = () => (box === "sent" ? Mail.sentMailbox : Mail.inbox);
-  const short = (value) => String(value || "").slice(0, 500);
+  ${SCRIPT_TEXT}
   const row = (messageId, account, from, subject, date) =>
     messageId && messageId.length <= 998 && date
       ? {
@@ -74,27 +76,12 @@ function answer(command, input) {
       const found = mailbox().messages.whose({
         _or: [{ subject: { _contains: query } }, { sender: { _contains: query } }],
       });
-      // Dates for every match in one Apple event pick the newest across accounts; only those
-      // are read in full.
-      const dates = found.dateReceived();
-      const newest = dates
-        .map((date, i) => ({ date, i }))
+      // Keep each date with its message reference, even when sync reorders the mailbox.
+      const newest = found()
+        .map((message) => ({ message, date: message.dateReceived() }))
         .filter(({ date }) => date)
         .sort((a, b) => b.date - a.date);
-      const messages = found();
-      const rows = newest
-        .slice(0, input.limit)
-        .map(({ i }) => messages[i])
-        .map((message) =>
-          row(
-            message.messageId(),
-            message.mailbox().account().name(),
-            message.sender(),
-            message.subject(),
-            message.dateReceived(),
-          ),
-        )
-        .filter(Boolean);
+      const rows = newest.slice(0, input.limit).map(({ message }) => summary(message));
       return { messages: rows, truncated: newest.length > input.limit };
     }
     case "read_mac_mail": {
@@ -106,7 +93,7 @@ function answer(command, input) {
         ...summary(message),
         to: to.slice(0, 100),
         cc: cc.slice(0, 100),
-        text: text.slice(0, input.max),
+        text: clip(text, input.max),
         truncated: text.length > input.max || to.length > 100 || cc.length > 100,
       };
     }
