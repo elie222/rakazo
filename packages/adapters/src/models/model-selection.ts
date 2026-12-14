@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { SecretStore } from "@rakazo/adapter-kit";
 import { SecretStoreUnavailableError } from "@rakazo/adapter-kit";
 import type { Actor, ModelSettings } from "@rakazo/contracts";
@@ -979,9 +980,25 @@ export async function validateBotModelChange(
         deps.codexCatalog,
       ));
     const isPersonalCli = connectablePersonalCli(provider) !== undefined;
+    const reads: CatalogReads = new Map();
     if (isPersonalCli) {
-      if (hasOwnerCliProfiles(provider))
-        validatedCli = { userId: input.userId, id: credential.id, secretId: credential.secretId };
+      if (hasOwnerCliProfiles(provider)) {
+        const snapshot = await loadStoredModelSecret(
+          deps.prisma,
+          deps.secretStore,
+          input.userId,
+          credential.secretId,
+          reads,
+        );
+        if (snapshot.status !== "loaded")
+          return { ok: false, error: PINNED_PROVIDER_NOT_CONNECTED };
+        validatedCli = {
+          userId: input.userId,
+          id: credential.id,
+          secretId: credential.secretId,
+          catalogHash: createHash("sha256").update(snapshot.ciphertext).digest("hex"),
+        };
+      }
       try {
         await assertPersonalCliAvailable(
           provider,
@@ -997,13 +1014,14 @@ export async function validateBotModelChange(
       }
     }
     if (provider === OPENAI_COMPATIBLE_PROVIDER_ID || isPersonalCli) {
-      const error = await validateConnectedModelChoice(
+      const error = await validateSelectedModelChoice(
         deps.prisma,
         deps.secretStore,
         scope,
         provider,
         model,
-        { credentialId },
+        credential,
+        { credentialId, reads },
       );
       if (error) return { ok: false, error };
     } else if (!inCatalog && credential.defaultModel !== model) {

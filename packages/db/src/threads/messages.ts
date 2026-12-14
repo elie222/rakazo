@@ -222,7 +222,7 @@ export async function loadRunHistory(
      * already knows this run will not replay earlier tool calls. Defaults to `true`.
      */
     includeToolHistory?: boolean;
-    inboundSource?: { runId: string; messageId: string };
+    inboundSource?: { runId: string; messageId: string; finalized?: boolean };
   },
 ) {
   const includeToolHistory = options?.includeToolHistory ?? true;
@@ -307,7 +307,7 @@ export async function loadRunHistory(
     const sources = new Map(queued.map(({ message }) => [message.id, message.clientNonce]));
     // Finalization removes the steering rows. Follow-ups still need every
     // delivery in the batch, including inputs outside the replay window.
-    if (inbound.runId !== run.id) {
+    if (inbound.finalized || inbound.runId !== run.id) {
       const linked = await prisma.$queryRaw<Array<{ id: string; clientNonce: string | null }>>`
         SELECT linked.id, linked."clientNonce" FROM messages linked
         WHERE linked."threadId" = ${run.threadId} AND linked."authorUserId" IS NULL

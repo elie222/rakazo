@@ -618,6 +618,12 @@ export async function resolveRunCapabilities(
   const graphicalToolsAllowed = graphical && acceptsImages && !heldForTakeover;
   const pageBrowserAllowed = graphical && browser.describe().capabilities.page && !heldForTakeover;
   const disabledBuiltinTools = disabledBuiltinToolSet(bot.disabledBuiltinTools);
+  // Only this turn is isolated. Keep the bot's saved tool settings intact.
+  if (parts.records.firstSiblingSeq != null) {
+    disabledBuiltinTools.add("remember");
+    disabledBuiltinTools.add("read_memory_archive");
+    disabledBuiltinTools.add("delete_shared_memory");
+  }
   const replyMode = runReplyMode(run.trigger, bot.replyMode, disabledBuiltinTools);
   const emailName = deps.inboundEmailDomain
     ? await deps.prisma.botEmailAddress.findUnique({
@@ -860,8 +866,8 @@ export async function selectRunTools(
       voiceCall,
       // Every member already got a message that names nobody, so a handoff only repeats it.
       disabledBuiltinTools: groupReplyOptional
-        ? [...(bot.disabledBuiltinTools ?? []), "handoff_to_bot"]
-        : bot.disabledBuiltinTools,
+        ? [...disabledBuiltinTools, "handoff_to_bot"]
+        : [...disabledBuiltinTools],
       fleetManagement: bot.fleetManagement,
       createBotsAllowed: await mayCreateBots(deps.prisma, run),
       hasTeammates: teammates.length > 0,

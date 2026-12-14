@@ -684,8 +684,8 @@ async function runAcpTurn(
     const stopped =
       !profileFailure && (error instanceof TurnAborted || (signal.aborted && !violation));
     // Only a clean stop after the agent heard the prompt can keep the chat's session.
-    // On a monitor failure the session's record of sent context may be ahead of the CLI.
-    if (ownsChatSession && sentPrompt && (!stopped || !promptHeard)) {
+    // turnText advances cached history before authorization can fail, even without a write.
+    if (cachedSession && (!stopped || !promptHeard)) {
       forgetSession(key);
       droppedSession = true;
     }

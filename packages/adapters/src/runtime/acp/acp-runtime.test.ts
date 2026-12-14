@@ -718,6 +718,30 @@ describe("acpAgentRuntime", () => {
     }
   });
 
+  it("drops unsent context when authorization fails before prompt dispatch", async () => {
+    let starts = 0;
+    const runtime = acpAgentRuntime(fallback, descriptor(), {
+      ownerAgent: async () => ({
+        descriptor: descriptor(),
+        start: async (open) => {
+          if (++starts === 3) throw new Error("authorization timed out");
+          return open();
+        },
+      }),
+    });
+    const threadId = randomUUID();
+    const model = {
+      ...request().model,
+      cliProfile: { ownerId: "user", profileId: "profile", secretId: "fixture" },
+    };
+    const failed = await collect(runtime, request({ threadId, model }));
+    expect(failed.error).toMatchObject({ message: "authorization timed out" });
+    expect(requests("session/new")).toHaveLength(1);
+    expect(requests("session/prompt")).toHaveLength(0);
+    expect((await collect(runtime, request({ threadId, model }))).error).toBeUndefined();
+    expect(requests("session/new")).toHaveLength(2);
+  });
+
   it("starts the chat over after its profile monitor fails during a prompt", async () => {
     let monitor: AbortController | undefined;
     const runtime = acpAgentRuntime(fallback, descriptor(), {

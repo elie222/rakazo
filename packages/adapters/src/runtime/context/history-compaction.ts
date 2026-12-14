@@ -271,7 +271,7 @@ export async function compactHistory(
         undefined,
         {
           includeToolHistory: false,
-          inboundSource: { runId: source.id, messageId: source.sourceMessageId },
+          inboundSource: { runId: source.id, messageId: source.sourceMessageId, finalized: true },
         },
       );
       if (firstSiblingSeq !== undefined) return;

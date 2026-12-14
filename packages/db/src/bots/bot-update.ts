@@ -8,7 +8,12 @@ import { appendEventInTransaction, THREAD_LOCK_TRANSACTION_OPTIONS } from "../th
 import { writeBotInstructions } from "./bot-instructions.js";
 import { assertBotIdleForModeSwitch, assertCanChangeLockedBot } from "./member-threads.js";
 
-export type ValidatedCliConnection = { userId: string; id: string; secretId: string };
+export type ValidatedCliConnection = {
+  userId: string;
+  id: string;
+  secretId: string;
+  catalogHash: string;
+};
 
 type AppendEvent = typeof appendEventInTransaction;
 
@@ -76,7 +81,13 @@ export async function commitBotUpdate(
       // so that it retries that read, without changing the connection's preference order.
       const matched = await tx.$executeRaw`UPDATE user_model_credentials SET "secretId" = "secretId"
         WHERE id = ${checked.id} AND "userId" = ${checked.userId} AND "secretId" = ${checked.secretId}`;
-      if (!matched) throw new ClientError("CONFLICT", "Model credentials changed; retry.");
+      // Refresh replaces the catalog in place. Lock the validated version through the bot write.
+      const catalog = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM secrets
+        WHERE id = ${checked.secretId} AND "userId" = ${checked.userId} AND "spaceId" IS NULL
+          AND encode(sha256(convert_to(ciphertext, 'UTF8')), 'hex') = ${checked.catalogHash}
+        FOR SHARE`;
+      if (!matched || !catalog.length)
+        throw new ClientError("CONFLICT", "Model credentials changed; retry.");
     }
     const provider = options.data.modelProvider;
     if (provider === null || typeof provider === "string")

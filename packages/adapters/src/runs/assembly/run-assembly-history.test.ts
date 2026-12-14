@@ -164,7 +164,7 @@ describe("routine history alongside chat", () => {
 });
 
 it.each([undefined, 2])(
-  "isolates scratchpad notes at sibling sequence %s",
+  "isolates stored memory and scratchpad notes at sibling sequence %s",
   async (firstSiblingSeq) => {
     const note = {
       id: "item",
@@ -178,11 +178,16 @@ it.each([undefined, 2])(
       steeringMessage: { findMany: async () => [] },
       scratchpadItem: { findMany: async () => [note], count: async () => 0 },
     };
-    const { scratchpadContext } = await loadTurnContext(
+    const { scratchpadContext, memoryDocuments } = await loadTurnContext(
       {
         run: { trigger: "webhook", botId: "bot", spaceId: "space" },
         runId: "run",
-        deps: { prisma, memory: { read: async () => ({ documents: [] }) } },
+        deps: {
+          prisma,
+          memory: {
+            read: async () => ({ documents: [{ path: "memory.md", content: note.notes }] }),
+          },
+        },
       } as unknown as Parameters<typeof loadTurnContext>[0],
       {
         records: {
@@ -196,6 +201,7 @@ it.each([undefined, 2])(
         thread: { compactedHistory: { history: [] }, threadContext: {} },
       } as unknown as Parameters<typeof loadTurnContext>[1],
     );
+    expect(memoryDocuments).toHaveLength(firstSiblingSeq == null ? 2 : 0);
     if (firstSiblingSeq == null) expect(scratchpadContext).toContain(note.notes);
     else expect(scratchpadContext).toBe("");
   },

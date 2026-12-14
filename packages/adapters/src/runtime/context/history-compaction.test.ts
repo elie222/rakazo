@@ -754,6 +754,14 @@ describe("compactHistory", () => {
       findFirst: async () => ({ id: "sibling" }),
     });
 
+    if (cursor === 0) {
+      // Finalization cleared steering. Only the earlier linked input was split.
+      Object.assign(harness.prisma.message, { findFirst: async () => null });
+      harness.prisma.$queryRaw.mockResolvedValueOnce([
+        { id: "earlier", clientNonce: "delivery-group:other:2" },
+        { id: "first", clientNonce: "webhook:event" },
+      ] as never);
+    }
     await compactHistory(harness.deps, "thread-1", "user-1", "source");
     expect(harness.runtime.run).not.toHaveBeenCalled();
     expect(harness.saveMemory).not.toHaveBeenCalled();

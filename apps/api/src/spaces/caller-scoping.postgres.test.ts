@@ -159,6 +159,15 @@ describePostgres("caller and tenant scoping (PostgreSQL)", () => {
             where: { id: login.id },
             data: { secretId: original.id },
           });
+          await system.secret.update({
+            where: { id: original.id },
+            data: { ciphertext: replacement.ciphertext },
+          });
+          await expect(save()).rejects.toMatchObject({ code: "CONFLICT" });
+          await system.secret.update({
+            where: { id: original.id },
+            data: { ciphertext: original.ciphertext },
+          });
           await save();
           expect(
             (await system.userModelCredential.findUniqueOrThrow({ where: { id: login.id } }))
