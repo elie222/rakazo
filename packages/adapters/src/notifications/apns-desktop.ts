@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { NotificationMessage } from "@rakazo/adapter-kit";
+import { chatAlertNeedsAttention } from "@rakazo/contracts";
 import type { ApnsTransport, ApnsVoipConfig } from "../calls/apns-voip.js";
 import { ApnsClient } from "../calls/apns-voip.js";
 import { capped, expoPushData } from "./expo-push.js";
@@ -10,6 +11,7 @@ export interface DesktopPushProvider {
     token: string,
     message: NotificationMessage,
     spaceId: string,
+    sound?: boolean,
   ): Promise<"sent" | "invalid" | "failed">;
 }
 
@@ -31,9 +33,9 @@ export class ApnsDesktopProvider implements DesktopPushProvider {
     token: string,
     message: NotificationMessage,
     spaceId: string,
+    sound = false,
   ): Promise<"sent" | "invalid" | "failed"> {
-    const urgent =
-      message.kind === "help" || message.kind === "takeover" || message.kind === "failure";
+    const urgent = chatAlertNeedsAttention(message.kind);
     const result = await this.client.send(
       token,
       {
@@ -49,7 +51,7 @@ export class ApnsDesktopProvider implements DesktopPushProvider {
               title: capped(message.title, MAX_TITLE_CHARS),
               body: capped(message.body, MAX_BODY_CHARS),
             },
-            sound: "default",
+            ...(sound ? { sound: "default" } : {}),
             "thread-id": message.groupId ?? message.threadId,
             ...(message.badge === undefined ? {} : { badge: message.badge }),
           },

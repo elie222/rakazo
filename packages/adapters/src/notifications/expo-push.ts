@@ -331,21 +331,26 @@ export class ExpoPushProvider implements NotificationProvider {
    * device took the push, so a retry never repeats it on a device that already has it.
    */
   async deliver(message: NotificationMessage, context: AdapterContext): Promise<ExpoPushDelivery> {
-    const desktop = await this.deliverDesktop(message, context);
     const registrations = await this.deliverableTokens(context.userId);
     const urgent = chatAlertNeedsAttention(message.kind);
     const sound =
       urgent &&
-      registrations.length > 0 &&
+      (registrations.length > 0 || Boolean(this.desktop)) &&
       (await bestEffort(
         "read notification sound preference",
         this.notificationSounds?.(context.userId),
       )) === true;
-    const results = await Promise.allSettled(
-      registrations.map((registration) =>
-        this.deliverTo(registration, message, context, urgent, sound),
+    const [desktop, results] = await Promise.all([
+      this.deliverDesktop(message, context, sound).catch((error) => {
+        getLogger().error("desktop push delivery failed", { error });
+        return "failed" as const;
+      }),
+      Promise.allSettled(
+        registrations.map((registration) =>
+          this.deliverTo(registration, message, context, urgent, sound),
+        ),
       ),
-    );
+    ]);
     // A desktop app that took the alert counts like any phone that did.
     const delivered =
       desktop === "sent" ||
@@ -437,13 +442,14 @@ export class ExpoPushProvider implements NotificationProvider {
   private async deliverDesktop(
     message: NotificationMessage,
     context: AdapterContext,
+    sound: boolean,
   ): Promise<"sent" | "failed" | "none"> {
     const desktop = this.desktop;
     if (!desktop) return "none";
     const targets = (await this.tokens.desktopTargets?.(context.userId, context.spaceId)) ?? [];
     const results = await Promise.all(
       targets.map(async (target) => {
-        const result = await desktop.send(target.token, message, context.spaceId);
+        const result = await desktop.send(target.token, message, context.spaceId, sound);
         if (result === "invalid") await this.tokens.removeDesktop?.(context.userId, target.id);
         return result;
       }),

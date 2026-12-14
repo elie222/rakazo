@@ -26,7 +26,7 @@ describe("APNs desktop alerts", () => {
   it("sends an alert to the desktop app's topic with the chat to open", async () => {
     const transport = vi.fn<ApnsTransport>().mockResolvedValue({ status: 200 });
     const push = new ApnsDesktopProvider(config, transport);
-    expect(await push.send("fake-device-token", message, "space-1")).toBe("sent");
+    expect(await push.send("fake-device-token", message, "space-1", true)).toBe("sent");
     const [origin, headers, body] = transport.mock.calls[0]!;
     expect(origin).toBe("https://api.push.apple.com");
     expect(headers).toMatchObject({
@@ -60,6 +60,7 @@ describe("APNs desktop alerts", () => {
       "space-1",
     );
     const [, headers, body] = transport.mock.calls[0]!;
+    expect(JSON.parse(body).aps).not.toHaveProperty("sound");
     expect(headers["apns-priority"]).toBe("5");
     expect(JSON.parse(body).aps["thread-id"]).toBe("group-1");
   });

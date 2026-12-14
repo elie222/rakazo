@@ -165,7 +165,7 @@ and offline unit tests cannot validate APNs delivery or operating-system push th
 
 ## Desktop notifications while the app is closed
 
-The desktop app shows your server's alerts while it is running, even with its window closed.
+The desktop app shows alerts while its chat page is loaded. Closing the last Mac window keeps that page loaded for 15 minutes by default.
 On macOS it can also get them after you quit it, through APNs. It signs with the same team key
 as [iOS VoIP ringing](#mobile-incoming-calls) (`APNS_VOIP_KEY_ID`, `APNS_VOIP_TEAM_ID`,
 `APNS_VOIP_PRIVATE_KEY`), so the desktop app must belong to that team, with Push Notifications

@@ -1108,8 +1108,43 @@ describe("desktop push", () => {
     const push = new ExpoPushProvider(tokens, { desktop });
     await expect(push.hasPushRecipient("user-1")).resolves.toBe(true);
     await expect(push.deliver(message, notifyContext)).resolves.toBe("delivered");
-    expect(desktop.send).toHaveBeenCalledWith("a".repeat(64), message, "w");
+    expect(desktop.send).toHaveBeenCalledWith("a".repeat(64), message, "w", false);
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it.each([true, false])(
+    "honors the sound setting on a Mac without a phone (%s)",
+    async (enabled) => {
+      const tokens = new MemoryPushTokenStore();
+      await tokens.saveDesktop("user-1", "a".repeat(64), "session-1");
+      const desktop = desktopSender();
+      const push = new ExpoPushProvider(tokens, {
+        desktop,
+        notificationSounds: async () => enabled,
+      });
+      const question = { ...message, kind: "help" as const };
+      await push.deliver(question, notifyContext);
+      expect(desktop.send).toHaveBeenCalledWith("a".repeat(64), question, "w", enabled);
+    },
+  );
+
+  it("starts phone delivery while the Mac push is still pending", async () => {
+    const tokens = new MemoryPushTokenStore();
+    await tokens.save("user-1", "ExponentPushToken[test]");
+    await tokens.saveDesktop("user-1", "a".repeat(64), "session-1");
+    const phone = deferred();
+    vi.stubGlobal("fetch", async () => {
+      phone.resolve();
+      return jsonResponse({ data: { status: "ok", id: "ticket" } });
+    });
+    const desktop = {
+      send: async () => {
+        await phone.promise;
+        return "failed" as const;
+      },
+    };
+    const push = new ExpoPushProvider(tokens, { desktop });
+    await expect(push.deliver(message, notifyContext)).resolves.toBe("delivered");
   });
 
   it("skips an app showing this Space's alerts itself, but not another Space's", async () => {
