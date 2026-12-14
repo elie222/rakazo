@@ -106,6 +106,7 @@ export const ipcChannels = {
   "desktop.device.state": appPage<Desktop["device"]["state"]>(null),
   "desktop.locale.set": appPage<Desktop["locale"]["set"]>(undefined),
   "desktop.mcpBrowser.cancel": appPage<NonNullable<Desktop["mcpBrowser"]["cancel"]>>(undefined),
+  "desktop.macApps.cancel": appPage<Desktop["macApps"]["cancel"]>(undefined),
   "desktop.macApps.perform": appPage<Desktop["macApps"]["perform"]>({ status: "unavailable" }),
   "desktop.macApps.prepare": appPage<Desktop["macApps"]["prepare"]>({ status: "unavailable" }),
   "desktop.mcpBrowser.clear": appPage<Desktop["mcpBrowser"]["clear"]>(REJECTS),

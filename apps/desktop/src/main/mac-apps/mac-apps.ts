@@ -78,6 +78,12 @@ export function helperFailure(
  */
 export function createMacApps(deps: {
   handlers: Record<string, MacAppHandler>;
+  verifyClaim: (
+    page: IpcCaller,
+    request: unknown,
+    ticket: string,
+    signal: AbortSignal,
+  ) => Promise<boolean>;
   helper: (kind: string, command: string, input: unknown) => Promise<MacHelperAnswer>;
   confirm: (
     sender: WebContents,
@@ -88,12 +94,26 @@ export function createMacApps(deps: {
   stillFromApp: (event: IpcCaller) => boolean;
   report: (error: unknown) => void;
 }) {
+  const pending = new Map<string, { page: IpcCaller; controller: AbortController }>();
   const tickets = new Map<
     string,
-    { page: IpcCaller; perform: () => Promise<RakazoDesktopMacAppResponse>; expiresAt: number }
+    {
+      page: IpcCaller;
+      request: unknown;
+      signal: AbortSignal;
+      perform: () => Promise<RakazoDesktopMacAppResponse>;
+      expiresAt: number;
+    }
   >();
 
   return {
+    cancel(event: IpcCaller, id: unknown) {
+      if (typeof id !== "string") return;
+      const entry = pending.get(id);
+      if (entry?.page.sender === event.sender && entry.page.senderFrame === event.senderFrame)
+        entry.controller.abort();
+    },
+
     async prepare(
       event: IpcCaller,
       request: unknown,
@@ -109,7 +129,13 @@ export function createMacApps(deps: {
         return UNAVAILABLE;
       const duration = Math.min(remainingMs, NATIVE_CALENDAR_WINDOW_MS);
       const expiresAt = Date.now() + duration;
-      const signal = AbortSignal.timeout(duration);
+      const { id } = request as { id?: unknown };
+      const controller = new AbortController();
+      const signal = AbortSignal.any([AbortSignal.timeout(duration), controller.signal]);
+      if (typeof id === "string") {
+        if (pending.has(id)) return UNAVAILABLE;
+        pending.set(id, { page: event, controller });
+      }
       let prepared: MacAppPrepared;
       let unavailable = false;
       try {
@@ -119,7 +145,7 @@ export function createMacApps(deps: {
             const pages = reviewPages(prompt.detail);
             for (const [index, detail] of pages.entries()) {
               const answer =
-                Date.now() < expiresAt && deps.stillFromApp(event)
+                !signal.aborted && Date.now() < expiresAt && deps.stillFromApp(event)
                   ? await deps.confirm(
                       event.sender,
                       {
@@ -146,6 +172,8 @@ export function createMacApps(deps: {
       } catch (error) {
         deps.report(error);
         return UNAVAILABLE;
+      } finally {
+        if (typeof id === "string") pending.delete(id);
       }
       if (!("perform" in prepared)) return prepared;
       if (signal.aborted || Date.now() >= expiresAt || !deps.stillFromApp(event))
@@ -154,6 +182,8 @@ export function createMacApps(deps: {
       signal.addEventListener("abort", () => tickets.delete(ticket));
       tickets.set(ticket, {
         page: event,
+        request,
+        signal,
         perform: prepared.perform,
         expiresAt,
       });
@@ -170,6 +200,15 @@ export function createMacApps(deps: {
         !deps.stillFromApp(entry.page) ||
         entry.expiresAt <= Date.now()
       )
+        return UNAVAILABLE;
+      try {
+        if (!(await deps.verifyClaim(event, entry.request, ticket as string, entry.signal)))
+          return UNAVAILABLE;
+      } catch (error) {
+        deps.report(error);
+        return UNAVAILABLE;
+      }
+      if (entry.signal.aborted || Date.now() >= entry.expiresAt || !deps.stillFromApp(entry.page))
         return UNAVAILABLE;
       try {
         return await entry.perform();

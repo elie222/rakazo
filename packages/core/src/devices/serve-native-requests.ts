@@ -6,7 +6,7 @@ type Claim = Pick<NativeCalendarRequest, "id" | "runId" | "threadId"> & {
   deviceKey: string;
   attemptId: string;
 };
-type Prepared = CalendarResponse | { perform: () => Promise<CalendarResponse> };
+type Prepared = CalendarResponse | { attemptId?: string; perform: () => Promise<CalendarResponse> };
 
 /** Confirm once before claiming. Only transport calls may be retried, never a device action. */
 export async function serveNativeRequests(client: {
@@ -23,7 +23,6 @@ export async function serveNativeRequests(client: {
     const live = () => client.current() && performance.now() - readAt < request.remainingMs;
     if (!live()) continue;
     const { id, runId, threadId } = request;
-    const ids = { id, runId, threadId, deviceKey: client.deviceKey, attemptId: newClientId() };
     const remainingMs = Math.floor(request.remainingMs - (performance.now() - readAt));
     if (remainingMs <= 0) continue;
     const prepared = await client
@@ -33,6 +32,8 @@ export async function serveNativeRequests(client: {
         return { status: "unavailable" as const };
       });
     if (!prepared || !live()) continue;
+    const attemptId = ("attemptId" in prepared && prepared.attemptId) || newClientId();
+    const ids = { id, runId, threadId, deviceKey: client.deviceKey, attemptId };
     const started = performance.now();
     const claim = await retry(() => client.claim(ids), { attempts: 2, retryable: live });
     if (!claim) continue;

@@ -2,6 +2,7 @@ import type { NativeCalendarRequest, RakazoDesktopMacAppRequest } from "@rakazo/
 import { isCalendarOperation, isReminderOperation, nativeDeviceApp } from "@rakazo/contracts";
 import { serveNativeRequests } from "@rakazo/core";
 import type { RpcClient } from "../query/rpc";
+import { selectedSpaceId } from "../query/rpc";
 import { desktopBridge } from "./desktop";
 
 /**
@@ -32,12 +33,26 @@ export async function serveMacApps(
     current,
     pending: () => rpc.threads.nativeCalendarPending({ botId, deviceKey: key }, { signal }),
     prepare: async (request) => {
-      const prepared = await macApps.prepare({
-        ...macAppRequest(request),
-        remainingMs: request.remainingMs,
-      });
-      if ("ticket" in prepared) return { perform: () => macApps.perform(prepared.ticket) };
-      return prepared;
+      const cancel = () => {
+        void macApps.cancel(request.id).catch(failed);
+      };
+      signal.addEventListener("abort", cancel, { once: true });
+      try {
+        const prepared = await macApps.prepare({
+          id: request.id,
+          runId: request.runId,
+          threadId: request.threadId,
+          deviceKey: key,
+          spaceId: selectedSpaceId(),
+          ...macAppRequest(request),
+          remainingMs: request.remainingMs,
+        });
+        if ("ticket" in prepared)
+          return { attemptId: prepared.ticket, perform: () => macApps.perform(prepared.ticket) };
+        return prepared;
+      } finally {
+        signal.removeEventListener("abort", cancel);
+      }
     },
     claim: (ids) => rpc.threads.nativeCalendarClaim(ids, { signal }),
     report: (input) => rpc.threads.nativeCalendarResult(input),

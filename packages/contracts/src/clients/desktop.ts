@@ -244,8 +244,16 @@ export interface RakazoDesktop {
      * request once, from this page only; anything else is the answer to report.
      */
     prepare: (
-      request: RakazoDesktopMacAppRequest & { remainingMs: number },
+      request: RakazoDesktopMacAppRequest & {
+        remainingMs: number;
+        id: string;
+        runId: string;
+        threadId: string;
+        deviceKey: string;
+        spaceId: string | null;
+      },
     ) => Promise<{ ticket: string } | RakazoDesktopMacAppFailure>;
+    cancel: (id: string) => Promise<void>;
     perform: (ticket: string) => Promise<RakazoDesktopMacAppResponse>;
   };
   /** Optional for compatibility with older desktop releases. */

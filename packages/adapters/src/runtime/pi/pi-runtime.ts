@@ -125,7 +125,7 @@ import {
   toolCallBudgetWarningFor,
   WRAP_UP_STOPPED_NOTE,
 } from "./tools/pi-runtime-tools.js";
-import { withPiTelemetry } from "./usage/pi-telemetry.js";
+import { omitRunContent, withPiTelemetry } from "./usage/pi-telemetry.js";
 import { observedPiStream } from "./usage/pi-usage.js";
 
 const MAX_REJECTED_REQUESTS = 5;
@@ -420,7 +420,7 @@ export class PiAgentRuntime implements AgentRuntime {
         let piSession: PiSessionHandle | undefined;
         // Never write an unscoped transcript. Production requests carry userId;
         // callers without an authenticated context simply skip optional recording.
-        if (this.sessionRecorder && context?.userId) {
+        if (this.sessionRecorder && context?.userId && !omitRunContent(request)) {
           try {
             piSession = await this.sessionRecorder.start({
               runId: request.runId,

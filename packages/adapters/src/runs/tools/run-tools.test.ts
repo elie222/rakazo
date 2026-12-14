@@ -9,6 +9,7 @@ import {
   catalogEntries,
   resolveCatalogCall,
 } from "../../tools/lazy-tool-catalog.js";
+import { searchRunTools } from "./run-tool-search.js";
 
 const audited = vi.hoisted(() => [] as { tool: string; outcome: string; metadata: unknown }[]);
 vi.mock("./run-tool-gate.js", async (importOriginal) => ({
@@ -135,6 +136,14 @@ describe("dispatchTool audit outcomes", () => {
     });
     expect(gateToolCall).not.toHaveBeenCalled();
     expect(audited).toEqual([]);
+  });
+
+  it("stops discovery before any catalog sees one-time coordinates", async () => {
+    const ctx = dispatchContext(false);
+    Object.assign(ctx.state, { locationSecrets: locationSecrets("45.500") });
+    expect(await searchRunTools(ctx as never, { query: "near 45.5N", limit: 3 })).toEqual({
+      hits: [],
+    });
   });
 
   it("still sends a place-name search to the provider after location sharing", async () => {

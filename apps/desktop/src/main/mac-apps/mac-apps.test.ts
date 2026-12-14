@@ -4,11 +4,13 @@ import type { IpcCaller } from "../ipc/ipc.js";
 import type { MacAppHandler } from "./mac-apps.js";
 import { createMacApps, reviewPages } from "./mac-apps.js";
 import { createNotesHandler } from "./notes.js";
+import { verifyMacClaim } from "./verify-claim.js";
 
 const caller = (sender = {} as WebContents) => ({ sender, senderFrame: null }) as IpcCaller;
 
 function bridge(handler: MacAppHandler, stillFromApp = () => true) {
   return createMacApps({
+    verifyClaim: async () => true,
     handlers: { calendar: handler },
     helper: vi.fn(),
     confirm: vi.fn(),
@@ -90,6 +92,7 @@ it("shows the complete note before offering Add and distinguishes focus loss fro
   const operation = { action: "create_note", input: { title: "Club", text } };
   const pages: Array<{ detail: string; action: string }> = [];
   const mac = createMacApps({
+    verifyClaim: async () => true,
     handlers: { notes: createNotesHandler(async () => ({ ok: true, data: true })) },
     helper: vi.fn(),
     stillFromApp: () => true,
@@ -119,6 +122,7 @@ it("uses the remaining request time to dismiss an unanswered sheet", async () =>
   const timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValue(deadline.signal);
   try {
     const mac = createMacApps({
+      verifyClaim: async () => true,
       handlers: { notes: createNotesHandler(async () => ({ ok: true, data: true })) },
       helper: vi.fn(),
       stillFromApp: () => true,
@@ -138,4 +142,73 @@ it("uses the remaining request time to dismiss an unanswered sheet", async () =>
   } finally {
     timeout.mockRestore();
   }
+});
+
+it("requires the server to return the exact operation approved on the Mac", async () => {
+  const request = {
+    id: "id",
+    runId: "run",
+    threadId: "thread",
+    remainingMs: 5000,
+    deviceKey: "mac-v1:00000000-0000-4000-8000-000000000000",
+    operation: { action: "create_note", input: { title: "Club", text: "Meeting" } },
+  };
+  const verify = (json: unknown) =>
+    verifyMacClaim(
+      "https://app.example/chat",
+      request,
+      "attempt",
+      new AbortController().signal,
+      async () => Response.json({ json }),
+    );
+  expect(await verify(null)).toBe(false);
+  expect(
+    await verify({
+      ...request,
+      operation: { action: "create_note", input: { title: "Club", text: "Changed" } },
+    }),
+  ).toBe(false);
+  expect(await verify({ ...request, remainingMs: 0 })).toBe(false);
+  expect(await verify(request)).toBe(true);
+});
+
+it("refuses a locally confirmed action when the server denies the claim", async () => {
+  const { handler, perform } = performs();
+  const page = caller();
+  const mac = createMacApps({
+    handlers: { calendar: handler },
+    verifyClaim: async () => false,
+    helper: vi.fn(),
+    confirm: vi.fn(),
+    stillFromApp: () => true,
+    report: vi.fn(),
+  });
+  const prepared = await mac.prepare(page, { kind: "calendar", operation: {} });
+  if (!("ticket" in prepared)) throw new Error("expected a ticket");
+  expect(await mac.perform(page, prepared.ticket)).toEqual({ status: "unavailable" });
+  expect(perform).not.toHaveBeenCalled();
+});
+
+it("dismisses the active sheet when its chat closes", async () => {
+  const page = caller();
+  const mac = createMacApps({
+    handlers: { notes: createNotesHandler(async () => ({ ok: true, data: true })) },
+    verifyClaim: async () => true,
+    helper: vi.fn(),
+    stillFromApp: () => true,
+    report: vi.fn(),
+    confirm: async (_, _prompt, signal) => {
+      mac.cancel(caller(), "id");
+      expect(signal.aborted).toBe(false);
+      mac.cancel(page, "id");
+      return true;
+    },
+  });
+  expect(
+    await mac.prepare(page, {
+      kind: "notes",
+      id: "id",
+      operation: { action: "create_note", input: { title: "Club", text: "Meeting" } },
+    }),
+  ).toEqual({ status: "unavailable" });
 });

@@ -3,6 +3,11 @@ import type { SpanAttributes, TelemetryContext, TelemetrySpan } from "@earendil-
 import type { AgentRunRequest } from "@rakazo/adapter-kit";
 
 const current = new AsyncLocalStorage<{ span: TelemetryContext; omitContent: boolean }>();
+// A one-time position can recur in later model prompts, answers and tool arguments.
+export function omitRunContent(request: { tools?: readonly { name: string }[] }) {
+  return request.tools?.some((tool) => tool.name === "get_current_location") ?? false;
+}
+
 let exporter: Promise<{ context: TelemetryContext; shutdown(): Promise<void> }> | undefined;
 
 /** Disabled deployments never load or initialize the OTel SDK. */
@@ -23,8 +28,7 @@ export async function withPiTelemetry<T>(
     // Invalid optional observability configuration must not fail a run or log headers.
     return work();
   }
-  // A one-time position can recur in later model prompts, answers and tool arguments.
-  const omitContent = request.tools?.some((tool) => tool.name === "get_current_location") ?? false;
+  const omitContent = omitRunContent(request);
   return telemetry.startSpan(
     {
       name: "rakazo.agent.run",
