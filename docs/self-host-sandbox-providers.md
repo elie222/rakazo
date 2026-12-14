@@ -544,7 +544,7 @@ Set `SANDBOX_PROVIDER` to exactly one of:
 | `boat`         | `BOAT_API_KEY`                                   | Optional `BOAT_API_URL` (see `.env.example`)                                                                                                                                                                                                              |
 | `boxd`         | `BOXD_API_KEY`                                   | Optional `BOXD_ORG` to create computers in a boxd organization                                                                                                                                                                                            |
 | `instabox`     | `INSTABOX_API_KEY`                               | Computers start in the key's organization; see [instabox computers](#instabox-computers)                                                                                                                                                                  |
-| `zipbox`       | `ZIPBOX_API_KEY`                                 | One box per bot, under a name it keeps; see [Zipbox computers](#zipbox-computers)                                                                                                                                                                         |
+| `zipbox`       | `ZIPBOX_API_KEY`                                 | One box per computer home, under a name it keeps; see [Zipbox computers](#zipbox-computers)                                                                                                                                                               |
 | `createos`     | `CREATEOS_SANDBOX_API_KEY`                       | Optional `CREATEOS_SANDBOX_BASE_URL`, `CREATEOS_SANDBOX_SHAPE`, `CREATEOS_SANDBOX_ROOTFS`                                                                                                                                                                 |
 | `digitalocean` | `DIGITALOCEAN_TOKEN`                             | DigitalOcean Harness Runtime sandboxes; see [DigitalOcean computers](#digitalocean-computers)                                                                                                                                                             |
 | `railway`      | `RAILWAY_API_TOKEN` and `RAILWAY_ENVIRONMENT_ID` | Optional `RAILWAY_SANDBOX_REGION`; `RAILWAY_MAX_WORKSPACE_FILE_BYTES` (default 64 MiB) caps each workspace file Rakazo reads or saves. Railway supplies the environment ID when Rakazo runs there; see the [Railway template](../infra/railway/README.md) |
@@ -728,11 +728,13 @@ restarts it, so its running programs end. A running computer keeps its size.
 
 ### Zipbox computers
 
-Zipbox computers are ZipOS boxes; the first start installs the desktop tools and Chrome. Each
-bot gets one box, named `rakazo-` and a hash of the bot's id, and keeps that name. A Zipbox
-account holds 250 box names for good, deleted boxes' names included, so a later computer for
-the same bot comes back under its name rather than using up another; the account's names cap
-how many bots can have a Zipbox computer.
+Zipbox computers are ZipOS boxes, which already have Google Chrome; the first start installs the
+desktop tools. Each computer home gets one box, named `rakazo-` and a hash of the home, and
+keeps that name: a Team Computer has one name for all its bots, and a Private Computer has its
+own. A Zipbox account holds 250 box names for good, deleted boxes' names included, so a later
+computer for the same home comes back under its name rather than using up another, and a
+computer given a new home takes a new name. The account's names cap how many computers it can
+hold.
 
 The desktop is served at a public HTTPS preview address of the box; every screen and terminal
 still needs its own token, which the desktop gateway checks. Stopping a computer pauses its

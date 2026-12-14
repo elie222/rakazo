@@ -226,13 +226,14 @@ describeZipbox("live Zipbox canary", () => {
     const sandbox = await createSandboxProvider("zipbox", {
       zipboxApiKey: process.env.ZIPBOX_API_KEY,
     });
-    const ctx = {
+    const base = {
       operationId: "zipbox-canary",
       traceId: "zipbox-canary",
       spaceId: "zipbox-canary",
       userId: "zipbox-canary",
-      signal: new AbortController().signal,
     };
+    // A stalled step aborts before the test's own timeout, so the box is still deleted below.
+    const ctx = { ...base, signal: AbortSignal.timeout(780_000) };
     const run = async (argv: string[]) => {
       let stdout = "";
       for await (const event of sandbox.execute(computer, { argv }, ctx)) {
@@ -266,7 +267,7 @@ describeZipbox("live Zipbox canary", () => {
         new TextDecoder().decode(await sandbox.readFile(computer, "notes/canary.txt", ctx)),
       ).toBe("preserved");
     } finally {
-      await sandbox.destroy(computer, ctx);
+      await sandbox.destroy(computer, { ...base, signal: new AbortController().signal });
     }
   }, 900_000);
 });

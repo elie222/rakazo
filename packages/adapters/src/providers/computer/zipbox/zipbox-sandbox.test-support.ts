@@ -1,5 +1,5 @@
 import type { UnreferencedMachineRecords } from "@rakazo/adapter-kit";
-import type { ZipboxErrorCode } from "@zipbox/sdk";
+import type { ExecEvent, ZipboxErrorCode } from "@zipbox/sdk";
 import { ZipboxError } from "@zipbox/sdk";
 import { parse } from "shell-quote";
 import { fakeWorkspaceArchive } from "../../../computers/sandbox/remote-desktop-sandbox.test-support.js";
@@ -8,13 +8,7 @@ import {
   desktopCommandResponder,
   simpleCommand,
 } from "../../../computers/screens/linux-desktop.test-support.js";
-import type {
-  ZipboxApi,
-  ZipboxBox,
-  ZipboxRunOptions,
-  ZipboxRunResult,
-  ZipboxTier,
-} from "./zipbox-sandbox.js";
+import type { ZipboxApi, ZipboxBox, ZipboxExecOptions, ZipboxTier } from "./zipbox-sandbox.js";
 import { ZipboxSandboxProvider } from "./zipbox-sandbox.js";
 
 interface EmulatedBox {
@@ -35,8 +29,9 @@ function zipboxError(code: ZipboxErrorCode, message: string, status: number) {
  * In-memory Zipbox SDK: box lifecycle by name, foreground commands, files, published ports, and
  * the SDK's own error, so the real adapter's translation runs offline. Like Zipbox, a create
  * under a name the account already uses returns that box, a write needs its directory to exist,
- * and a paused box refuses box calls. Its shell understands only what the adapter sends: desktop
- * runtime scripts, mkdir, find, stat, chmod, `env`, `echo`, and `printenv`.
+ * a paused box refuses box calls, and one write carries at most `maxWriteBytes`. Its shell
+ * understands only what the adapter sends: desktop runtime scripts, mkdir, find, stat, chmod,
+ * joining file parts, `env`, `echo`, and `printenv`.
  */
 export class ZipboxEmulator implements ZipboxApi {
   readonly boxes = new Map<string, EmulatedBox>();
@@ -48,6 +43,10 @@ export class ZipboxEmulator implements ZipboxApi {
   hangs: (command: string) => boolean = () => false;
   /** Commands matching this exit 1. */
   fails: (command: string) => boolean = () => false;
+  /** Extra stdout a command prints before its own, as chunks. */
+  prints: (command: string) => string[] = () => [];
+  /** Largest file one write carries. */
+  maxWriteBytes = 250 * 1024 * 1024;
   /** Upcoming calls that the API refuses with 429. */
   rateLimited = 0;
   /** Commands killed by id. */
@@ -57,9 +56,10 @@ export class ZipboxEmulator implements ZipboxApi {
   private readonly running = new Map<string, () => void>();
   private sequence = 0;
 
-  async create(name: string, tier: ZipboxTier): Promise<ZipboxBox> {
+  async create(name: string, tier: ZipboxTier) {
     this.request(`create ${name} ${tier}`);
-    for (const [id, box] of this.boxes) if (box.name === name) return this.box(id);
+    for (const [id, box] of this.boxes)
+      if (box.name === name) return { box: this.box(id), created: false };
     const id = `sbx_${++this.sequence}`;
     this.boxes.set(id, {
       name,
@@ -70,7 +70,7 @@ export class ZipboxEmulator implements ZipboxApi {
       published: new Set(),
       respond: desktopCommandResponder(),
     });
-    return this.box(id);
+    return { box: this.box(id), created: true };
   }
 
   async get(id: string) {
@@ -93,8 +93,9 @@ export class ZipboxEmulator implements ZipboxApi {
     for (const stop of this.running.values()) stop();
   }
 
-  async delete(id: string) {
+  async delete(id: string, signal?: AbortSignal) {
     this.request(`delete ${id}`);
+    signal?.throwIfAborted();
     this.require(id);
     this.boxes.delete(id);
   }
@@ -102,7 +103,8 @@ export class ZipboxEmulator implements ZipboxApi {
   box(id: string): ZipboxBox {
     return {
       id,
-      run: (command, options) => this.run(id, command, options),
+      maxWriteBytes: this.maxWriteBytes,
+      exec: (command, options) => this.exec(id, command, options),
       kill: async (commandId) => {
         this.request(`kill ${commandId}`);
         const failure = this.killError;
@@ -125,6 +127,8 @@ export class ZipboxEmulator implements ZipboxApi {
         const box = this.awake(id);
         const parent = path.slice(0, path.lastIndexOf("/")) || "/";
         if (!box.dirs.has(parent)) throw zipboxError("not_found", `${parent} not found`, 404);
+        if (data.byteLength > this.maxWriteBytes)
+          throw zipboxError("invalid_request", "body is too large", 413);
         box.files.set(path, { content: new Uint8Array(data), mode: 0o644 });
       },
       publish: async (port) => {
@@ -158,50 +162,68 @@ export class ZipboxEmulator implements ZipboxApi {
     return box;
   }
 
-  private async run(
+  private async *exec(
     id: string,
     command: string,
-    options: ZipboxRunOptions,
-  ): Promise<ZipboxRunResult> {
+    options: ZipboxExecOptions,
+  ): AsyncGenerator<ExecEvent> {
     this.request(`run ${id}`);
     const box = this.awake(id);
     this.commands.push(command);
     const commandId = `cmd_${++this.sequence}`;
-    options.onStart(commandId);
-    if (!this.hangs(command)) return this.shell(box, command, options.env ?? {});
-    let killed = false;
+    yield { type: "start", cursor: "0", id: commandId };
+    for (const data of this.prints(command)) yield { type: "stdout", cursor: "0", data };
+    if (!this.hangs(command)) {
+      const { exitCode, stdout, stderr } = this.shell(box, command, options.env ?? {});
+      if (stdout) yield { type: "stdout", cursor: "0", data: stdout };
+      if (stderr) yield { type: "stderr", cursor: "0", data: stderr };
+      yield { type: "exit", cursor: "0", state: "exited", exitCode, signal: null, timedOut: false };
+      return;
+    }
     const ended = await new Promise<"deadline" | "abort" | "killed">((resolve) => {
       const timer = setTimeout(() => resolve("deadline"), options.timeoutMs ?? 60_000);
       const end = (reason: "abort" | "killed") => () => {
         clearTimeout(timer);
         resolve(reason);
       };
-      this.running.set(commandId, () => {
-        killed = true;
-        end("killed")();
-      });
+      this.running.set(commandId, end("killed"));
       options.signal?.addEventListener("abort", end("abort"), { once: true });
     });
     // The box ends a foreground command whose stream disconnected, a moment later.
-    if (ended === "abort") {
-      throw options.signal?.reason;
-    }
+    if (ended === "abort") throw options.signal?.reason;
     this.running.delete(commandId);
-    if (ended === "deadline") return { stdout: "", stderr: "", exitCode: 137, timedOut: true };
-    return { stdout: "", stderr: "", exitCode: killed ? 137 : 0, timedOut: false };
+    yield {
+      type: "exit",
+      cursor: "0",
+      state: "exited",
+      exitCode: 137,
+      signal: "KILL",
+      timedOut: ended === "deadline",
+    };
   }
 
-  private shell(box: EmulatedBox, command: string, env: Record<string, string>): ZipboxRunResult {
-    const ok = (stdout = "") => ({ exitCode: 0, stdout, stderr: "", timedOut: false });
-    if (this.fails(command))
-      return { exitCode: 1, stdout: "", stderr: "permission denied\n", timedOut: false };
+  private shell(
+    box: EmulatedBox,
+    command: string,
+    env: Record<string, string>,
+  ): { exitCode: number; stdout: string; stderr: string } {
+    const ok = (stdout = "") => ({ exitCode: 0, stdout, stderr: "" });
+    if (this.fails(command)) return { exitCode: 1, stdout: "", stderr: "permission denied\n" };
     const removal = command.match(/^rm -f -- '([^']+)'/);
     if (removal) {
       box.files.delete(removal[1]!);
       return ok();
     }
     const desktop = box.respond(command) ?? fakeWorkspaceArchive(command, box.files);
-    if (desktop) return { ...desktop, timedOut: false };
+    if (desktop) return desktop;
+    const join = command.match(/^cat -- (.+) > ('[^']+') && rm -f -- /);
+    if (join) {
+      const parts = parse(join[1]!).filter((token): token is string => typeof token === "string");
+      const content = Buffer.concat(parts.map((part) => box.files.get(part)!.content));
+      for (const part of parts) box.files.delete(part);
+      box.files.set(String(parse(join[2]!)[0]), { content: new Uint8Array(content), mode: 0o644 });
+      return ok();
+    }
     const parsed = parse(command, (name) => env[name] ?? "");
     const argv = parsed.filter((token): token is string => typeof token === "string");
     if (argv[0] === "bash" && argv[1] === "-c" && argv[2]?.startsWith("rm -f -- "))
@@ -221,15 +243,14 @@ export class ZipboxEmulator implements ZipboxApi {
     }
     if (argv[0] === "stat") {
       const file = box.files.get(argv.at(-1)!);
-      if (!file)
-        return { exitCode: 1, stdout: "", stderr: "stat: No such file\n", timedOut: false };
+      if (!file) return { exitCode: 1, stdout: "", stderr: "stat: No such file\n" };
       return ok(`${file.content.byteLength} ${file.mode.toString(8)}\n`);
     }
     if (argv[0] === "find") return ok(listing(box, argv[1]!));
     // Scripts with shell operators are setup the emulator has no state for.
     if (argv.length !== parsed.length || argv[0] === "bash") return ok();
     const { exitCode = 0, stdout = "" } = simpleCommand(argv, env);
-    return { exitCode, stdout, stderr: "", timedOut: false };
+    return { exitCode, stdout, stderr: "" };
   }
 }
 

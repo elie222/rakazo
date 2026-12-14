@@ -124,6 +124,38 @@ describe("Zipbox computer backend", () => {
     expect(emulator.boxes.size).toBe(0);
   });
 
+  it("leaves a box it did not create when its setup fails", async () => {
+    const emulator = new ZipboxEmulator();
+    const { box } = await emulator.create(zipboxBoxName("bot"), "m");
+    emulator.fails = (command) => command === "mkdir -p /home/user";
+    await expect(emulatedZipbox(emulator).provider().provision(request, ctx)).rejects.toThrow(
+      "permission denied",
+    );
+    expect(emulator.boxes.has(box.id)).toBe(true);
+  });
+
+  it("keeps a bounded part of a verbose command's output", async () => {
+    const { emulator, provider, computer } = await started();
+    emulator.prints = (command) =>
+      command.includes("verbose") ? Array.from({ length: 3 }, () => "x".repeat(600_000)) : [];
+    let stdout = "";
+    for await (const event of provider.execute(computer, { argv: ["echo", "verbose"] }, ctx))
+      if (event.type === "stdout") stdout += event.data;
+    expect(stdout).toHaveLength(1024 * 1024);
+  });
+
+  it("writes a file larger than one transfer in parts and joins them", async () => {
+    const emulator = new ZipboxEmulator();
+    emulator.maxWriteBytes = 4;
+    const { provider, computer } = await started(emulator);
+    const content = new TextEncoder().encode("ten bytes!");
+    await provider.writeFile(computer, { path: "big/file.bin", content }, ctx);
+    expect(await provider.readFile(computer, "big/file.bin", ctx)).toEqual(content);
+    expect(
+      [...emulator.boxes.get(computer.id)!.files.keys()].some((path) => path.includes("part")),
+    ).toBe(false);
+  });
+
   it("ends a command at its deadline with exit 124", async () => {
     const { emulator, provider, computer } = await started();
     emulator.hangs = (command) => command.includes("infinity");
