@@ -197,7 +197,16 @@ describePostgres("Space policies (PostgreSQL)", () => {
     expect(await system.bot.count({ where: { spaceId } })).toBe(0);
     const first = await create(owner);
     expect(first.status).toBe(200);
-    expect((await create(owner)).json.id).toBe(first.json.id);
+    media.capabilities.images = false;
+    try {
+      expect((await create(owner)).json.id).toBe(first.json.id);
+      expect((await create(member)).status).toBe(400);
+      expect(
+        (await call(owner, "botAvatars/createDesigner", { requestId: randomUUID() })).status,
+      ).toBe(400);
+    } finally {
+      media.capabilities.images = true;
+    }
     expect(await system.bot.count({ where: { spaceId } })).toBe(1);
     expect(media.generateImage).not.toHaveBeenCalled();
   });

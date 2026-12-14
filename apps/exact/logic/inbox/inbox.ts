@@ -56,6 +56,7 @@ const QUIET = {
   meetings: 0,
   meetingCalendar: 0,
   organizations: 0,
+  capabilities: 0,
   preferences: 0,
   memory: 0,
   pages: 0,
@@ -76,6 +77,7 @@ function isSpaceChange(kind: unknown): kind is SpaceChange {
     kind === "meetings" ||
     kind === "meetingCalendar" ||
     kind === "organizations" ||
+    kind === "capabilities" ||
     kind === "preferences" ||
     kind === "memory" ||
     kind === "pages" ||
@@ -346,6 +348,7 @@ export const inboxSources: Pick<Sources, "inbox" | "inboxSignals" | "chooseSpace
             organizations: signals.organizations + Number(opening),
             routines: signals.routines + Number(opening),
             runs: signals.runs + Number(opening),
+            capabilities: signals.capabilities + Number(opening),
             preferences: signals.preferences + Number(opening),
             memory: signals.memory + Number(opening),
             messagePins: signals.messagePins + Number(opening),

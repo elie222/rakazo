@@ -31,11 +31,23 @@ export function botAvatarRoutes(ctx: RouterContext) {
       }),
       // No intro run: the person's own first message, already in its composer, starts it.
       createDesigner: authed.botAvatars.createDesigner.handler(async ({ context, input }) => {
+        const spawnKey = input && `avatar-designer:${context.actor.userId}:${input.requestId}`;
+        if (spawnKey) {
+          const existing = await deps.prisma.bot.findUnique({
+            where: {
+              spaceId_spawnKey: { spaceId: context.actor.spaceId, spawnKey },
+              userId: context.actor.userId,
+              archivedAt: null,
+            },
+            select: { id: true },
+          });
+          if (existing) return repos.getBotView(context.actor, existing.id);
+        }
         if (!(await imageGenerationAvailable(sources, context.actor))) {
           throw new ImageGenerationUnavailableError();
         }
         return repos.createBot(context.actor, {
-          spawnKey: input && `avatar-designer:${context.actor.userId}:${input.requestId}`,
+          spawnKey,
           name: AVATAR_DESIGNER_NAME,
           description: "",
           instructions: "",
