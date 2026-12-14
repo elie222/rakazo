@@ -11,7 +11,7 @@ import { formatForcedSkillPrompt } from "./agent-skill.prompt.js";
 const FRONTMATTER_FENCE = /^\s*---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/;
 const MAX_FRONTMATTER_DEPTH = 32;
 
-export type SkillSource = "user" | "builtin" | "plugin";
+export type SkillSource = "user" | "builtin" | "plugin" | "instance";
 
 export type ParsedSkillMd = {
   name: string;
@@ -63,7 +63,7 @@ const ROUTINE_SKILL_MENTION = new RegExp(
 );
 
 export function isSkillReadOnly(source: SkillSource): boolean {
-  return source === "builtin" || source === "plugin";
+  return source === "builtin" || source === "plugin" || source === "instance";
 }
 
 /** Requires YAML frontmatter with `name` and `description`; extra keys are kept in `frontmatter`. */

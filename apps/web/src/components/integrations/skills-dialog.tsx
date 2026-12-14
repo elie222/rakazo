@@ -30,6 +30,7 @@ import { AgentSkills } from "../../pages/space/KnowledgeSection";
 import { OverlayDialog } from "../OverlayDialog";
 import type { PluginSelection } from "./plugin-marketplace";
 import { PluginDetail, PluginRow, pluginSelection } from "./plugin-marketplace";
+import { SkillImport } from "./SkillImport";
 
 const NO_ENTRIES: PluginMarketplaceEntry[] = [];
 const NO_SERVERS: never[] = [];
@@ -51,7 +52,7 @@ export function SkillsDialog({
   const [query, setQuery] = useState("");
   const [directoryTerm, setDirectoryTerm] = useState("");
   const [selection, setSelection] = useState<PluginSelection | null>(null);
-  const [importing, setImporting] = useState(false);
+  const [importing, setImporting] = useState<"plugin" | "skills" | null>(null);
   const [gitSource, setGitSource] = useState("");
   const [createRequest, setCreateRequest] = useState(0);
   const catalog = useQuery({
@@ -120,13 +121,28 @@ export function SkillsDialog({
           onChanged={refresh}
         />
       );
+    if (importing === "skills")
+      return (
+        <div className="max-w-xl space-y-6">
+          <div className="flex items-center gap-2">
+            {back(() => setImporting(null))}
+            <SectionHeading as="h2" variant="heading">
+              <Trans>Import skills</Trans>
+            </SectionHeading>
+          </div>
+          <SkillImport
+            action={t`Add skill`}
+            save={(rpc, content) => rpc.agentSkills.create({ content })}
+          />
+        </div>
+      );
     if (importing)
       return (
         <div data-testid="skills-git-import" className="max-w-xl space-y-6">
           <div className="flex items-center gap-2">
-            {back(() => setImporting(false))}
+            {back(() => setImporting(null))}
             <SectionHeading as="h2" variant="heading">
-              <Trans>From GitHub</Trans>
+              <Trans>GitHub plugin</Trans>
             </SectionHeading>
           </div>
           <form
@@ -405,8 +421,11 @@ export function SkillsDialog({
               <DropdownMenuItem onClick={() => setCreateRequest((count) => count + 1)}>
                 {onCreateWithChat ? <Trans>Write manually</Trans> : <Trans>New skill</Trans>}
               </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => setImporting(true)}>
-                <Trans>From GitHub</Trans>
+              <DropdownMenuItem onClick={() => setImporting("skills")}>
+                <Trans>Import skills</Trans>
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => setImporting("plugin")}>
+                <Trans>GitHub plugin</Trans>
               </DropdownMenuItem>
               {onOpenTemplates ? (
                 <>

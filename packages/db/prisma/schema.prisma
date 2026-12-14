@@ -80,6 +80,7 @@ model User {
   /// emails then follow the language of the browser that asked for them.
   locale                      String?
   labs                        String[]                     @default([])
+  skillStores                 String[]                     @default([])
   hiddenBuiltinSkills         String[]                     @default([])
   marketingEmailOptOutAt      DateTime?
   modelConnectStarts          Int                          @default(0)
@@ -1152,6 +1153,17 @@ model SpaceInvite {
 
   @@index([spaceId, createdAt])
   @@map("space_invites")
+}
+
+model InstanceSkill {
+  id          String   @id @default(cuid())
+  name        String
+  nameKey     String   @unique
+  description String
+  content     String
+  createdAt   DateTime @default(now())
+
+  @@map("instance_skills")
 }
 
 model DeploymentSettings {

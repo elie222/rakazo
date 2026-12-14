@@ -19,12 +19,52 @@ Open the account menu (your avatar at the bottom of the sidebar) and choose **Sk
 Skills you add are available to all your bots. Choose **New skill** to write one yourself: a name,
 a short description of when to use it, and the steps.
 
-You can add a skill catalog or one skill folder from GitHub: choose **From GitHub**, paste the
-repository or folder URL, then **Preview** and **Add**. Adding a catalog installs all supported
-skills in one action.
+## Import skills
 
-> [!NOTE]
-> Skills added from GitHub or a plugin are instructions only. Any scripts they include are not run.
+Choose **Add** → **Import skills** on web or desktop, or **Import skills** on mobile.
+Choose **Upload ZIP** for a local archive, or enter an HTTPS source and choose **Preview**.
+
+- GitHub and GitLab.com accept a project URL or a folder link such as
+  `https://gitlab.com/group/team/project/-/tree/main/skills`. For self-managed GitLab,
+  use the HTTPS clone URL ending in `.git` or a `/-/tree/` link. Folder links use
+  single-segment branches or tags.
+- For private sources, enter a read-only access token in **Access token**. Use GitHub
+  Contents read permission, GitLab `read_api`, or a bearer token for a trusted store.
+  Check the destination before sending a token. Rakazo clears it after the request.
+- **Save store** remembers a URL in your account. Choose the saved URL to load its latest
+  catalog, or **Forget store** to remove it. URLs must be free of credentials, query
+  parameters and fragments. The server must be publicly reachable over HTTPS on port 443.
+  For an internal server, download the ZIP locally and upload it instead.
+
+A store can serve a ZIP with one or more `SKILL.md` files or a JSON catalog like this one.
+
+```json
+{
+  "skills": [
+    {
+      "content": "---\nname: Daily brief\ndescription: Summarize today's work\n---\nList decisions and open questions."
+    }
+  ]
+}
+```
+
+Review each skill's full text and choose **Add skill**. This saves an editable copy.
+The source can contain up to 100 skills and 2 MiB of instructions, with up to 100,000
+characters per skill. The download or upload limit is 8 MiB for the whole archive,
+including when selecting a folder. Imports read only `SKILL.md`. Scripts, companion
+files and plugin integrations are excluded. Use **GitHub plugin** for the existing
+public GitHub plugin and bulk catalog installer.
+
+## Share skills across a server
+
+In **Admin** → **Shared skills**, preview a source as above. Review the instructions for
+private information before choosing **Publish for everyone**. All current and future
+accounts can read and use the published copy. They cannot see the admin's saved stores
+or access token. Personal, organization and plugin skills with the same name take
+precedence. Built-in names are reserved.
+
+Open a published skill and choose **Unpublish** to withdraw it for everyone. Publish
+a new copy to change its instructions. Saved copies and prior chat messages are independent.
 
 ## Bots save skills too
 

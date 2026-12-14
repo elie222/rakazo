@@ -40,3 +40,5 @@ export function useListSearch<T>(items: readonly T[], options: ListSearchOptions
   const [query, setQuery] = useState("");
   return { query, setQuery, ...listSearch(items, query, options) };
 }
+
+export { useSkillImport } from "./use-skill-import.js";

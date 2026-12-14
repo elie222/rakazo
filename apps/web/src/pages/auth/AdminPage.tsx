@@ -72,6 +72,13 @@ export function AdminPage() {
                     className="text-muted-foreground rtl:rotate-180"
                   />
                 </Link>
+                <Link to="/admin/skills" className={linkClass}>
+                  <Trans>Shared skills</Trans>
+                  <ChevronRight
+                    aria-hidden="true"
+                    className="text-muted-foreground rtl:rotate-180"
+                  />
+                </Link>
                 <Link to="/admin/templates" className={linkClass}>
                   <Trans>Shared bots</Trans>
                   <ChevronRight

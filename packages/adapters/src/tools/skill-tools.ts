@@ -1,3 +1,4 @@
+import type { AgentSkill } from "@rakazo/contracts";
 import type { SkillRecord, SkillSource } from "@rakazo/core";
 import {
   buildSkillMd,
@@ -80,6 +81,45 @@ export function builtinAgentSkillRecords(
   );
 }
 
+export async function instanceSkills(
+  db: Pick<Prisma.TransactionClient, "instanceSkill">,
+  includeContent = true,
+): Promise<AgentSkill[]> {
+  const rows = await db.instanceSkill.findMany({
+    select: { id: true, name: true, description: true, content: includeContent, createdAt: true },
+    orderBy: { name: "asc" },
+  });
+  return rows.map(({ id, name, description, content, createdAt }) => ({
+    id: `instance:${id}`,
+    name,
+    description,
+    content: content ?? "",
+    createdAt: createdAt.toISOString(),
+    updatedAt: createdAt.toISOString(),
+    source: "instance",
+    readOnly: true,
+  }));
+}
+
+export async function defaultSkillRecords(
+  db: Partial<Pick<Prisma.TransactionClient, "instanceSkill" | "user">>,
+  userId: string,
+  includeContent = true,
+): Promise<AgentSkill[]> {
+  const [hidden, shared] = await Promise.all([
+    hiddenBuiltinSkillNames(db, userId),
+    db.instanceSkill ? instanceSkills({ instanceSkill: db.instanceSkill }, includeContent) : [],
+  ]);
+  return mergeBuiltinSkills<AgentSkill>(
+    shared,
+    builtinAgentSkillRecords(hidden).map((skill) => ({
+      ...skill,
+      createdAt: new Date(0).toISOString(),
+      updatedAt: new Date(0).toISOString(),
+    })),
+  );
+}
+
 export async function hiddenBuiltinSkillNames(
   prisma: Partial<Pick<PrismaClient, "user">>,
   userId: string,
@@ -113,7 +153,7 @@ function rejectInvalidSkillFields(name: string, description: string): string | u
 /** Repairs references in the same transaction as the skill rename. */
 export async function renameSkillInRoutines(
   db: Pick<Prisma.TransactionClient, "agentSkill" | "routine"> &
-    Partial<Pick<Prisma.TransactionClient, "user">>,
+    Partial<Pick<Prisma.TransactionClient, "user" | "instanceSkill">>,
   scope: { organizationId: string } | { userId: string; spaceIds: string[] | null },
   skillId: string,
   from: string,
@@ -146,9 +186,8 @@ export async function renameSkillInRoutines(
     }
     if (!rows.some((row) => row.id === skillId)) continue;
 
-    const hidden = await hiddenBuiltinSkillNames(db, routine.userId);
-    const builtins = builtinAgentSkillRecords(hidden);
-    const before = mergeBuiltinSkills(
+    const builtins = await defaultSkillRecords(db, routine.userId, false);
+    const before = mergeBuiltinSkills<SkillKey>(
       builtins,
       rows.map((row) => (row.id === skillId ? { ...row, name: from } : row)),
     );
@@ -160,7 +199,7 @@ export async function renameSkillInRoutines(
     const prompt = renameRoutineSkillMentions(routine.prompt, renames);
     if (prompt === routine.prompt) continue;
 
-    const after = mergeBuiltinSkills(builtins, rows);
+    const after = mergeBuiltinSkills<SkillKey>(builtins, rows);
     const mentions = (text: string, skills: SkillKey[]) =>
       routineSkillMentionSequence(
         text,
@@ -215,15 +254,15 @@ async function listVisibleSkillRecords(
   prisma: PrismaClient,
   owner: SkillOwner,
 ): Promise<Array<SkillRecord & { id: string }>> {
-  const [rows, hidden] = await Promise.all([
+  const [rows, defaults] = await Promise.all([
     prisma.agentSkill.findMany({
       ...(await visibleSkillListQuery(prisma, owner)),
       // Reference files are read one at a time through skill_read, never with the catalog.
       omit: { files: true },
     }),
-    hiddenBuiltinSkillNames(prisma, owner.userId),
+    defaultSkillRecords(prisma, owner.userId),
   ]);
-  return mergeBuiltinSkills(builtinAgentSkillRecords(hidden), rows.map(toRecord));
+  return mergeBuiltinSkills<SkillRecord & { id: string }>(defaults, rows.map(toRecord));
 }
 
 export async function listAgentSkillRecords(prisma: PrismaClient, owner: SkillOwner) {
@@ -294,18 +333,15 @@ export async function skillReadFromTool(
   owner: SkillOwner,
   input: { name?: string; skillId?: string; file?: string },
 ): Promise<Record<string, unknown>> {
-  const [keys, hidden] = await Promise.all([
+  const [keys, defaults] = await Promise.all([
     prisma.agentSkill.findMany({
       ...(await visibleSkillListQuery(prisma, owner)),
       select: { id: true, name: true },
     }),
-    hiddenBuiltinSkillNames(prisma, owner.userId),
+    defaultSkillRecords(prisma, owner.userId),
   ]);
   // Builtins already have a document. Stored entries have only a name and ID here.
-  const catalog = mergeBuiltinSkills<SkillKey | (SkillRecord & { id: string })>(
-    builtinAgentSkillRecords(hidden),
-    keys,
-  );
+  const catalog = mergeBuiltinSkills<SkillKey | (SkillRecord & { id: string })>(defaults, keys);
   const key = matchSkill(catalog, input);
   if (!key) return { error: "Skill not found." };
 

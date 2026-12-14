@@ -1,7 +1,7 @@
 import { oc } from "@orpc/contract";
 import * as z from "zod";
 import { SpaceAvailabilitySchema } from "../account/space-availability.js";
-import { Id } from "../ids.js";
+import { hasNoNulByte, Id } from "../ids.js";
 import { botId } from "../rpc/inputs.js";
 import {
   AccountItemSchema,
@@ -9,6 +9,8 @@ import {
   AgentSkillSchema,
   AvailabilityKindSchema,
   CreateAgentSkillInput,
+  SkillPreview,
+  SkillSourceInput,
   UpdateAgentSkillInput,
 } from "./agent-skills.js";
 import {
@@ -48,6 +50,16 @@ export const skillsRpc = {
   },
   /** Skills: reusable how-to recipes (not taught/demo skills). */
   agentSkills: {
+    preview: oc.input(SkillSourceInput).output(z.array(SkillPreview)),
+    stores: oc.output(z.array(z.string())),
+    setStore: oc
+      .input(z.object({ url: z.string().trim().min(1).max(2048), saved: z.boolean() }))
+      .output(z.array(z.string())),
+    shared: oc.output(z.array(AgentSkillSchema)),
+    publish: oc
+      .input(z.object({ content: z.string().min(1).max(100_000).refine(hasNoNulByte) }))
+      .output(z.object({ ok: z.literal(true) })),
+    unpublish: oc.input(z.object({ skillId: Id })).output(z.object({ ok: z.literal(true) })),
     list: oc.output(z.array(AgentSkillCatalogEntrySchema)),
     get: oc
       .input(

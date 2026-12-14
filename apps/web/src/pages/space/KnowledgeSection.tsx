@@ -313,13 +313,19 @@ function MemoryDocumentList({
 }
 
 function SkillSourceBadge({ source }: { source: AgentSkillCatalogEntry["source"] }) {
-  if (source !== "builtin" && source !== "plugin") return null;
+  if (source === "user") return null;
   return (
     <Badge
       variant="secondary"
       className="rounded-full px-1.5 py-0 text-caption font-normal text-muted-foreground"
     >
-      {source === "builtin" ? <Trans>Built-in</Trans> : <Trans>Plugin</Trans>}
+      {source === "instance" ? (
+        <Trans>Shared</Trans>
+      ) : source === "builtin" ? (
+        <Trans>Built-in</Trans>
+      ) : (
+        <Trans>Plugin</Trans>
+      )}
     </Badge>
   );
 }

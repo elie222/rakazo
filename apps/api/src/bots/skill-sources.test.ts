@@ -1,0 +1,102 @@
+import { previewSkillSource, skillStoreUrl } from "@rakazo/adapters";
+import { buildSkillMd } from "@rakazo/core";
+import { strToU8, zipSync } from "fflate";
+import { expect, it, vi } from "vitest";
+
+const content = buildSkillMd({
+  name: "brief",
+  description: "Summarize a report",
+  body: "List the decisions.",
+});
+const zip = zipSync({
+  "repo-abc/skills/brief/SKILL.md": strToU8(content),
+  "repo-abc/skills/brief/script.sh": strToU8("ignored"),
+  "repo-abc/other/SKILL.md": strToU8(content.replace("brief", "other")),
+});
+const response = (body: Uint8Array) => ({
+  body,
+  contentType: null,
+  status: 200,
+  url: "https://example.org",
+});
+
+it.each([
+  [
+    "https://github.com/team/guide/tree/main/skills",
+    "https://api.github.com/repos/team/guide/zipball/main",
+    1,
+  ],
+  [
+    "https://gitlab.com/group/sub/guide/-/tree/main/skills",
+    "https://gitlab.com/api/v4/projects/group%2Fsub%2Fguide/repository/archive.zip?sha=main",
+    0,
+  ],
+  [
+    "https://git.example.org/group/guide/-/tree/release/skills",
+    "https://git.example.org/api/v4/projects/group%2Fguide/repository/archive.zip?sha=release",
+    0,
+  ],
+] as const)("previews only the requested folder in %s", async (url, endpoint, maxRedirects) => {
+  const fetchBytes = vi.fn(async () => response(zip));
+  const skills = await previewSkillSource({ url, token: "test-token" }, undefined, fetchBytes);
+  expect(skills).toEqual([{ name: "brief", description: "Summarize a report", content }]);
+  expect(fetchBytes).toHaveBeenCalledWith(
+    endpoint,
+    expect.objectContaining({
+      headers: expect.objectContaining({ authorization: "Bearer test-token" }),
+      maxRedirects,
+      allowedPorts: [443],
+    }),
+  );
+});
+
+it("reads a private store without following links from the catalog", async () => {
+  const fetchBytes = vi.fn(async () =>
+    response(strToU8(JSON.stringify({ skills: [{ content, url: "https://example.net" }] }))),
+  );
+  const skills = await previewSkillSource(
+    { url: "https://example.org/store", token: "example-token" },
+    undefined,
+    fetchBytes,
+  );
+  expect(skills[0]?.content).toBe(content);
+  expect(fetchBytes).toHaveBeenCalledTimes(1);
+});
+
+it("imports only skill documents and rejects invalid paths and duplicate names", async () => {
+  const preview = (bytes: Uint8Array) =>
+    previewSkillSource({ archive: Buffer.from(bytes).toString("base64") });
+  expect((await preview(zip)).map((s) => s.name)).toEqual(["brief", "other"]);
+  await expect(preview(zipSync({ "../SKILL.md": strToU8(content) }))).rejects.toThrow();
+  await expect(
+    preview(zipSync({ "SKILL.md": strToU8(content), "a/SKILL.md": strToU8(content) })),
+  ).rejects.toThrow("Duplicate");
+  await expect(
+    preview(zipSync({ "SKILL.md": strToU8(content + "a".repeat(400001)) })),
+  ).rejects.toThrow();
+});
+
+it("rejects a catalog that echoes a private token into a skill", async () => {
+  const token = "fixture-echo";
+  await expect(
+    previewSkillSource({ url: "https://example.org/store", token }, undefined, async () =>
+      response(strToU8(JSON.stringify({ skills: [{ content: content + token }] }))),
+    ),
+  ).rejects.toThrow("Remove credentials");
+});
+
+it("keeps credentials out of bookmarks and source errors", async () => {
+  for (const url of [
+    "https://127.0.0.1/store",
+    "http://example.org",
+    "https://user:pass@example.org",
+    "https://example.org/?token=test",
+    "https://example.org/#secret",
+  ])
+    expect(() => skillStoreUrl(url)).toThrow();
+  await expect(
+    previewSkillSource({ url: "https://example.org", token: "test-token" }, undefined, async () => {
+      throw new Error("test-token");
+    }),
+  ).rejects.toThrow(/^Could not read the skill source\./);
+});

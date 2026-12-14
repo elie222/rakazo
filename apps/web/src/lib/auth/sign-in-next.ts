@@ -48,6 +48,7 @@ export function signInNext(next: string | null): string | null {
     next === "/admin" ||
     next === "/admin/plugins" ||
     next === "/admin/templates" ||
+    next === "/admin/skills" ||
     next === "/admin/access" ||
     next === "/admin/defaults" ||
     // The model-connection email opens the connect step.

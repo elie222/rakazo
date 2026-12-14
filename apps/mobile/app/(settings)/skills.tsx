@@ -13,6 +13,7 @@ import { useState } from "react";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { BotTemplateIcon } from "../../components/bots/bot-template-icon";
 import { PluginIcon } from "../../components/integrations/plugin-icon";
+import { SkillImport } from "../../components/integrations/skill-import";
 import { SkillSymbol } from "../../components/integrations/skill-symbol";
 import { NativeActionButton } from "../../components/native/native-action-button";
 import { SettingsScreen } from "../../components/settings/settings-screen";
@@ -46,6 +47,7 @@ export default function SkillsScreen() {
   const [query, setQuery] = useState("");
   const [directoryTerm, setDirectoryTerm] = useState("");
   const [importing, setImporting] = useState(false);
+  const [plugin, setPlugin] = useState(false);
   const [gitUrl, setGitUrl] = useState("");
   const directorySearch = skillDirectoryQuery(query, directoryTerm);
   const directory = useScreenQuery(
@@ -69,7 +71,7 @@ export default function SkillsScreen() {
 
   useScreenHeader({
     action: {
-      label: t`From GitHub`,
+      label: importing ? t`Done` : t`Import skills`,
       prominence: "secondary",
       onPress: () => setImporting((open) => !open),
     },
@@ -90,9 +92,15 @@ export default function SkillsScreen() {
     return installedPluginParams(install, entries);
   }
 
+  if (importing)
+    return (
+      <SettingsScreen contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+        <SkillImport />
+      </SettingsScreen>
+    );
   return (
     <SettingsScreen contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-      {importing ? (
+      {plugin ? (
         <View testID="plugin-git-import" style={styles.card}>
           <TextInput
             value={gitUrl}
@@ -178,7 +186,11 @@ export default function SkillsScreen() {
               </Text>
               {skill.organization || skill.description ? (
                 <Text numberOfLines={1} style={styles.secondary}>
-                  {skill.organization ? t`Organization` : skill.description}
+                  {skill.source === "instance"
+                    ? t`Shared`
+                    : skill.organization
+                      ? t`Organization`
+                      : skill.description}
                 </Text>
               ) : null}
             </View>
@@ -194,6 +206,11 @@ export default function SkillsScreen() {
           <Chevron />
         </Pressable>
       </View>
+      <NativeActionButton
+        label={plugin ? t`Cancel` : t`GitHub plugin`}
+        prominence="secondary"
+        onPress={() => setPlugin((open) => !open)}
+      />
       <Pressable
         testID="open-bot-templates"
         accessibilityRole="button"
