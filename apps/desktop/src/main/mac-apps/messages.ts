@@ -2,7 +2,7 @@ import { MacMessagesChat, MacMessagesOperation, MacMessagesResults } from "@raka
 import { t } from "../i18n.js";
 import { reportDesktopError } from "../system/monitoring.js";
 import type { MacAppContext, MacAppHandler } from "./mac-apps.js";
-import { helperFailure, UNAVAILABLE } from "./mac-apps.js";
+import { helperFailure, oneLine, UNAVAILABLE } from "./mac-apps.js";
 
 const LABEL_MAX = 512;
 const cut = (value: unknown) => (typeof value === "string" ? value.slice(0, LABEL_MAX) : value);
@@ -31,9 +31,6 @@ async function chat(
   });
   return parsed.success && parsed.data.id === id ? parsed.data : unreadable(action);
 }
-
-/** Any member can rename a group, so its name may not add lines or reorder the confirmation. */
-const oneLine = (text: string) => text.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+/gu, " ").trim();
 
 function chatLabel(chat: MacMessagesChat) {
   const name = oneLine(chat.name);

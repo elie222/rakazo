@@ -2,7 +2,7 @@ import { MAIL_TEXT_MAX, MailOperation, MailResults } from "@rakazo/contracts";
 import { t } from "../i18n.js";
 import { reportDesktopError } from "../system/monitoring.js";
 import type { MacAppHandler } from "./mac-apps.js";
-import { helperFailure } from "./mac-apps.js";
+import { helperFailure, oneLine, UNAVAILABLE } from "./mac-apps.js";
 import type { MacHelperAnswer } from "./mac-helper.js";
 import { macScript, runMacHelper } from "./mac-helper.js";
 import { MAIL_SCRIPT } from "./mail-script.js";
@@ -42,8 +42,6 @@ function result<Action extends keyof typeof MailResults>(
   return write ? UNCERTAIN : ({ status: "unavailable" } as const);
 }
 
-const line = (value: unknown) => (typeof value === "string" ? value : "");
-
 /**
  * The Mac's Mail app, reached by scripting it. Every request is confirmed on the Mac first, and a
  * draft only opens for the person to send: nothing here sends mail.
@@ -64,12 +62,18 @@ export function createMailHandler(run: RunMailScript): MacAppHandler {
           string,
           unknown
         >;
-        if (!Number.isSafeInteger(localId) || !line(accountId) || !line(account))
-          return { status: "unavailable" };
+        const accountName = oneLine(account);
+        if (
+          !Number.isSafeInteger(localId) ||
+          typeof accountId !== "string" ||
+          !accountId ||
+          !accountName
+        )
+          return UNAVAILABLE;
         if (
           !(await confirm({
             title: t("Read email?"),
-            detail: [line(account), line(subject), line(from)].filter(Boolean).join("\n"),
+            detail: [accountName, oneLine(subject), oneLine(from)].filter(Boolean).join("\n"),
             action: t("Allow"),
           }))
         )

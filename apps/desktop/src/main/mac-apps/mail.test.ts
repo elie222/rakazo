@@ -55,6 +55,36 @@ describe("mail handler", () => {
     });
   });
 
+  it("keeps incoming headers on their own lines and reads no content after cancellation", async () => {
+    const { handler, context, run } = setup(
+      {
+        summary: {
+          ok: true,
+          data: {
+            account: "Work\u2028Mail",
+            accountId: "primary",
+            localId: 1,
+            subject: "Book\r\nclub\u202e",
+            from: "Sam\u2029Example\u2066<sam@example.test>\u2069",
+          },
+        },
+      },
+      false,
+    );
+    expect(
+      await handler.prepare(
+        { action: "read_mac_mail", input: { messageId: message.messageId } },
+        context,
+      ),
+    ).toEqual({ status: "cancelled" });
+    expect(context.confirm).toHaveBeenCalledWith(
+      expect.objectContaining({
+        detail: "Work Mail\nBook club\nSam Example <sam@example.test>",
+      }),
+    );
+    expect(run).not.toHaveBeenCalledWith(expect.objectContaining({ action: "read_mac_mail" }));
+  });
+
   it("does not switch to another copy of the same message after confirmation", async () => {
     const content = vi.fn(() => "Private");
     function copy(localId: number, accountId: string) {

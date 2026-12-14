@@ -10,6 +10,10 @@ import { t } from "../i18n.js";
 import type { IpcCaller } from "../ipc/ipc.js";
 import type { MacHelperAnswer } from "./mac-helper.js";
 
+/** An outside label must not add lines or reorder the native confirmation. */
+export const oneLine = (text: unknown) =>
+  typeof text === "string" ? text.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+/gu, " ").trim() : "";
+
 type MacAppPrompt = { title: string; detail: string; action: string };
 
 /** What a handler may use. Both reach only the app and window the request came for. */
