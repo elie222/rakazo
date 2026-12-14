@@ -12,7 +12,8 @@ import type {
   AgentRuntime,
   AgentRuntimeEvent,
 } from "@rakazo/adapter-kit";
-import { abortableDelay, pollUntil } from "@rakazo/core";
+import { DEFAULT_THINKING_LEVEL } from "@rakazo/contracts";
+import { abortableDelay, clampCatalogThinkingLevel, pollUntil } from "@rakazo/core";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { isTerminatingReplyResult, terminatingReplyText } from "../../approvals/approval-effect.js";
 import { cliEnv, privateFolder } from "../../cli-models/cli-process.js";
@@ -35,6 +36,11 @@ import { fallbackSystemPrompt } from "../runtime.prompt.js";
 import type { AcpAgentDescriptor } from "./acp-agent.js";
 import type { AcpConnection } from "./acp-connection.js";
 import { AcpRequestError, startAcpAgent } from "./acp-connection.js";
+import {
+  extractAcpThinkingLevels,
+  findAcpConfigOption,
+  flattenAcpOptionValues,
+} from "./acp-probe.js";
 import type { AgentSession } from "./acp-sessions.js";
 import {
   claimSession,
@@ -509,7 +515,21 @@ async function runAcpTurn(
       createdSession = true;
     }
     const activeSessionId = sessionId!;
-    await selectModel(agent, activeSessionId, opened, request.model.id, descriptor, step);
+    const configOptions = await selectModel(
+      agent,
+      activeSessionId,
+      opened,
+      request.model.id,
+      descriptor,
+      step,
+    );
+    await selectThinkingLevel(
+      agent,
+      activeSessionId,
+      configOptions,
+      request.model.thinkingLevel,
+      step,
+    );
 
     const fresh = !session;
     const current: AgentSession = session ?? {
@@ -783,35 +803,50 @@ async function selectModel(
   modelId: string,
   descriptor: AcpAgentDescriptor,
   step: <T>(work: Promise<T>) => Promise<T>,
-): Promise<void> {
-  const options = Array.isArray(opened?.configOptions) ? (opened.configOptions as Update[]) : [];
-  const choice = options.find((option) => option.category === "model" || option.id === "model");
+): Promise<unknown> {
+  const choice = findAcpConfigOption(opened?.configOptions, "model");
   // Running on whatever the CLI defaults to would spend the plan on a model nobody chose.
   if (!choice) throw new Error(`${descriptor.label} offers no model choice for its sessions.`);
-  if (choice.currentValue === modelId) return;
-  const values = flattenValues(choice.options);
+  if (choice.currentValue === modelId) return opened?.configOptions;
+  const values = flattenAcpOptionValues(choice.options);
   if (values.length && !values.includes(modelId)) {
     throw new Error(
       `${descriptor.label} on this server has no model "${modelId}". Set PI_DEFAULT_MODEL to one of: ${values.slice(0, 20).join(", ")}${values.length > 20 ? `, and ${values.length - 20} more the CLI lists` : ""}.`,
     );
   }
-  await step(
-    agent.request("session/set_config_option", {
+  const updated = await step(
+    agent.request<Update>("session/set_config_option", {
       sessionId,
       configId: choice.id,
       value: modelId,
     }),
   );
+  return Array.isArray(updated?.configOptions) ? updated.configOptions : opened?.configOptions;
 }
 
-function flattenValues(options: unknown): string[] {
-  if (!Array.isArray(options)) return [];
-  return options.flatMap((option: Update) =>
-    Array.isArray(option?.options)
-      ? flattenValues(option.options)
-      : typeof option?.value === "string"
-        ? [option.value]
-        : [],
+/** Sets the session's thinking effort when the CLI exposes a `thought_level` config option. */
+async function selectThinkingLevel(
+  agent: AcpConnection,
+  sessionId: string,
+  configOptions: unknown,
+  thinkingLevel: AgentRunRequest["model"]["thinkingLevel"],
+  step: <T>(work: Promise<T>) => Promise<T>,
+): Promise<void> {
+  const choice = findAcpConfigOption(configOptions, "thought_level");
+  if (!choice || typeof choice.id !== "string") return;
+  const values = extractAcpThinkingLevels(configOptions);
+  if (values.length === 0) return;
+  const requested = thinkingLevel ?? DEFAULT_THINKING_LEVEL;
+  const target = values.includes(requested)
+    ? requested
+    : clampCatalogThinkingLevel(requested, values);
+  if (!target || choice.currentValue === target) return;
+  await step(
+    agent.request("session/set_config_option", {
+      sessionId,
+      configId: choice.id,
+      value: target,
+    }),
   );
 }
 

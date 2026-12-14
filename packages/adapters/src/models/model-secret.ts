@@ -110,6 +110,8 @@ export type StoredModelSecret =
       kind: "cli";
       maxTokens?: number;
       enabledModelIds?: string[];
+      /** Thinking levels each offered model supports, as last probed from the CLI. */
+      modelThinkingLevels?: Record<string, ThinkingLevel[]>;
     } & StoredModelLimits &
       StoredModelSettings);
 
@@ -148,6 +150,25 @@ function parsedModelIds(value: unknown): string[] | undefined {
         (modelId): modelId is string => typeof modelId === "string" && modelId.trim().length > 0,
       )
     : undefined;
+}
+
+function parsedModelThinkingLevels(value: unknown): Record<string, ThinkingLevel[]> | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  const result: Record<string, ThinkingLevel[]> = {};
+  for (const [rawId, rawLevels] of Object.entries(value as Record<string, unknown>)) {
+    const id = rawId.trim();
+    if (!id || !Array.isArray(rawLevels)) continue;
+    const levels: ThinkingLevel[] = [];
+    const seen = new Set<ThinkingLevel>();
+    for (const raw of rawLevels) {
+      const parsed = ThinkingLevelSchema.safeParse(raw);
+      if (!parsed.success || seen.has(parsed.data)) continue;
+      seen.add(parsed.data);
+      levels.push(parsed.data);
+    }
+    if (levels.length > 0) result[id] = levels;
+  }
+  return Object.keys(result).length > 0 ? result : undefined;
 }
 
 export function parseModelSecret(plaintext: string): StoredModelSecret {
@@ -233,10 +254,12 @@ export function parseModelSecret(plaintext: string): StoredModelSecret {
   if (parsed.kind === "cli") {
     const maxTokens = parsedMaxTokens(parsed.maxTokens);
     const enabledModelIds = parsedModelIds(parsed.enabledModelIds);
+    const modelThinkingLevels = parsedModelThinkingLevels(parsed.modelThinkingLevels);
     return {
       kind: "cli",
       ...(maxTokens !== undefined ? { maxTokens } : {}),
       ...(enabledModelIds ? { enabledModelIds } : {}),
+      ...(modelThinkingLevels ? { modelThinkingLevels } : {}),
       ...modelLimits(parsed),
       ...parsedModelSettings(parsed.models),
     };
@@ -289,10 +312,12 @@ export function serializeModelSecret(secret: StoredModelSecret): string {
     });
   }
   if (secret.kind === "cli") {
+    const modelThinkingLevels = parsedModelThinkingLevels(secret.modelThinkingLevels);
     return JSON.stringify({
       kind: "cli",
       ...(secret.maxTokens !== undefined ? { maxTokens: secret.maxTokens } : {}),
       ...(secret.enabledModelIds !== undefined ? { enabledModelIds: secret.enabledModelIds } : {}),
+      ...(modelThinkingLevels ? { modelThinkingLevels } : {}),
       ...modelLimits(secret as unknown as Record<string, unknown>),
       ...serializedModelSettings(secret),
     });
