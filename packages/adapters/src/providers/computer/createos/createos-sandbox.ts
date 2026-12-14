@@ -18,12 +18,7 @@ import type {
   UnreferencedMachineRecords,
 } from "@rakazo/adapter-kit";
 import { SandboxFileTooLargeError, SandboxUnavailableError } from "@rakazo/adapter-kit";
-import {
-  deadlineSignal,
-  ResponseTooLargeError,
-  readErrorTextWithin,
-  readResponseWithin,
-} from "@rakazo/core";
+import { ResponseTooLargeError } from "@rakazo/core";
 import {
   browserProfilePathForScreen,
   DEFAULT_DESKTOP_ENV,
@@ -61,6 +56,13 @@ import {
   observationSnapshot,
 } from "../../../computers/screens/linux-desktop.js";
 import { shouldSkipPortableWorkspaceFile } from "../../../storage/workspace-save-policy.js";
+import {
+  MAX_CREATEOS_SUCCESS_RESPONSE_BYTES,
+  parseCreateOSFailure,
+  readCreateOSBody,
+  readCreateOSErrorBody,
+  readCreateOSJson,
+} from "./createos-response.js";
 
 const CREATEOS_WORKSPACE = "/home/desktop/rakazo-home";
 const CREATEOS_BROWSER_PROFILES = `${CREATEOS_WORKSPACE}/.browser-profiles`;
@@ -87,11 +89,6 @@ const DEFAULT_CREATEOS_BASE_URL = "https://api.sb.createos.sh";
 const CREATEOS_INGRESS_ZONE = "sb.createos.sh";
 const DEFAULT_CREATEOS_SHAPE = "s-2vcpu-2gb";
 const DEFAULT_CREATEOS_ROOTFS = "desktop:1";
-export const MAX_CREATEOS_ERROR_RESPONSE_BYTES = 8 * 1024;
-export const MAX_CREATEOS_SUCCESS_RESPONSE_BYTES = 16 * 1024 * 1024;
-const MAX_ERROR_BODY_CHARS = 2_000;
-const CREATEOS_ERROR_RESPONSE_TIMEOUT_MS = 1_000;
-const CREATEOS_SUCCESS_RESPONSE_TIMEOUT_MS = 30_000;
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 /** Statuses CreateOS moves out of on its own. */
 const TRANSITIONAL_CREATEOS_STATUSES = new Set(["creating", "pausing", "resuming", "forking"]);
@@ -1650,66 +1647,11 @@ function createosAutoPauseSeconds(): number | undefined {
   return seconds <= MAX_CREATEOS_AUTO_PAUSE_SECONDS ? seconds : undefined;
 }
 
-/**
- * CreateOS fails with a JSend envelope: `{"status":"fail","data":{...}}` for client errors,
- * where `data.code` is stable, and `{"status":"error","message":...}` for server faults.
- */
-function parseCreateOSFailure(text: string): { detail: string; code?: string } {
-  let envelope: unknown;
-  try {
-    envelope = JSON.parse(text);
-  } catch {
-    return { detail: text.trim() };
-  }
-  const { status, data, message } = (envelope ?? {}) as {
-    status?: unknown;
-    data?: unknown;
-    message?: unknown;
-  };
-  if (status === "error") return { detail: typeof message === "string" ? message : "" };
-  if (status !== "fail") return { detail: "" };
-  if (typeof data === "string") return { detail: data };
-  if (!data || typeof data !== "object") return { detail: "" };
-  const code = (data as { code?: unknown }).code;
-  return {
-    detail: Object.entries(data)
-      .map(([key, value]) => `${key}: ${typeof value === "string" ? value : JSON.stringify(value)}`)
-      .join(", "),
-    ...(typeof code === "string" && code ? { code } : {}),
-  };
-}
-
 function assertSecureCreateOSBaseUrl(baseUrl: string): void {
   const { protocol, hostname } = new URL(baseUrl);
   if (protocol === "https:") return;
   if (protocol === "http:" && LOOPBACK_HOSTS.has(hostname)) return;
   throw new Error("CreateOS base URL must use https unless it points at loopback");
-}
-
-async function readCreateOSJson<T>(response: Response, signal: AbortSignal): Promise<T> {
-  const bytes = await readCreateOSBody(response, MAX_CREATEOS_SUCCESS_RESPONSE_BYTES, signal);
-  return JSON.parse(new TextDecoder().decode(bytes)) as T;
-}
-
-function readCreateOSBody(
-  response: Response,
-  maxBytes: number,
-  signal: AbortSignal,
-): Promise<Uint8Array> {
-  return readResponseWithin(response, {
-    maxBytes,
-    tooLargeMessage: `CreateOS response exceeds ${maxBytes} bytes`,
-    signal: deadlineSignal(CREATEOS_SUCCESS_RESPONSE_TIMEOUT_MS, signal),
-  });
-}
-
-async function readCreateOSErrorBody(response: Response, signal: AbortSignal): Promise<string> {
-  const text = await readErrorTextWithin(response, {
-    maxBytes: MAX_CREATEOS_ERROR_RESPONSE_BYTES,
-    timeoutMs: CREATEOS_ERROR_RESPONSE_TIMEOUT_MS,
-    signal,
-  });
-  return text.slice(0, MAX_ERROR_BODY_CHARS);
 }
 
 /** Once request() has ruled out a stopped sandbox, a 404 means a screen or file inside it is missing. */
