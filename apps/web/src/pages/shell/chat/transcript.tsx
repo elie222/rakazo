@@ -59,8 +59,7 @@ import { projectPageCards } from "../../../lib/pages/page-cards";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
 import { useEventListener } from "../../../lib/use-event-listener";
 import type { ImportSetupTarget } from "../bots/import-setup-card";
-import { inPointExchange, PointPanelContext } from "../point-ask/point-panel-context";
-import { PointWorking } from "../point-ask/point-working";
+import { PointPanelContext } from "../point-ask/point-panel-context";
 import { isEditableTarget } from "../shell-shortcuts";
 import { TimeSeparator, UnreadDivider } from "./chat-context";
 import type { GalleryImage } from "./image-gallery";
@@ -327,7 +326,6 @@ export const Transcript = memo(function Transcript({
     (message) => !exchanges.lineOf.has(message.id) || exchanges.lines.has(message.id),
   );
   const pointPanel = use(PointPanelContext);
-  const pointSince = pointPanel?.since ?? null;
   const separatorIds = pointPanel ? new Set<string>() : timeSeparatorIds(shownMessages);
   const unreadDividerId = pointPanel
     ? null
@@ -344,7 +342,7 @@ export const Transcript = memo(function Transcript({
   const exchangeItems = pointPanel
     ? items.filter((item) =>
         (item.kind === "voiceChat" ? item.messages : [item.message]).some((message) =>
-          inPointExchange(message, pointSince),
+          pointPanel.inExchange(message, pointPanel.since),
         ),
       )
     : items;
@@ -915,15 +913,7 @@ export const Transcript = memo(function Transcript({
             (message) => message.id.startsWith("progress:") && liveMessageComposing(message.blocks),
           ) ? (
             pointPanel ? (
-              <PointWorking
-                bots={workingBots}
-                activity={activityLine}
-                worked={messages.some(
-                  (message) =>
-                    message.id.startsWith("progress:") &&
-                    message.blocks.some((block) => block.kind === "steps"),
-                )}
-              />
+              <pointPanel.Working bots={workingBots} activity={activityLine} messages={messages} />
             ) : (
               <ActiveBotGlyph bots={workingBots} label={workingLabel} />
             )

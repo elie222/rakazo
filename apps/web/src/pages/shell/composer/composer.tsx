@@ -762,7 +762,7 @@ const ComposerBody = memo(function Composer({
         }}
         className={`grid content-end items-center rounded-[26px] border pe-2.5 ps-3 transition-colors data-[expanded=true]:rounded-[18px] [&_button:disabled]:pointer-events-auto ${
           point === "pill"
-            ? "border-transparent bg-transparent not-data-[expanded=true]:gap-x-2.5! not-data-[expanded=true]:py-[7px]!"
+            ? "point-pill border-transparent bg-transparent"
             : `border-border focus-within:border-input ${docked ? "bg-card" : point ? "bg-popover" : "bg-background dark:bg-card"}`
         } ${grid.bar}`}
       >

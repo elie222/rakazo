@@ -1,11 +1,7 @@
 import type { PointSourceInput, PointSourceRole } from "@rakazo/contracts";
 import { POINT_SOURCE_MAX } from "@rakazo/contracts";
-import {
-  looksLikeCredential,
-  PointSourceRefusedError,
-  pointSourceBlocks,
-  sliceWellFormed,
-} from "@rakazo/core";
+import { PointSourceRefusedError, pointSourceBlocks, sliceWellFormed } from "@rakazo/core";
+import { looksLikeCredential } from "@rakazo/core/credentials";
 import type { Point, Rect } from "./point-geometry.js";
 import { clipTo, contains } from "./point-geometry.js";
 

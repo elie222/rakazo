@@ -1,4 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
+import type { ThreadMessage } from "@rakazo/contracts";
 import type { GroupAvatarMember } from "@rakazo/ui-web";
 import { GroupAvatar } from "@rakazo/ui-web";
 
@@ -15,13 +16,17 @@ export function pointPhrase(
 export function PointWorking({
   bots,
   activity,
-  worked,
+  messages,
 }: {
   bots: GroupAvatarMember[];
   activity: string | undefined;
-  worked: boolean;
+  messages: readonly Pick<ThreadMessage, "id" | "blocks">[];
 }) {
   const { t } = useLingui();
+  const worked = messages.some(
+    (message) =>
+      message.id.startsWith("progress:") && message.blocks.some((block) => block.kind === "steps"),
+  );
   if (!activity && !worked)
     return (
       <div role="status" data-testid="point-working" className="flex min-h-10 items-center px-1">

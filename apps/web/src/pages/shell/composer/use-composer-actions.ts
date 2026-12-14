@@ -62,7 +62,6 @@ import { clearActiveThreadRuns, threadRunError } from "../../../lib/query/thread
 import { errorText } from "../../../lib/query/user-error";
 import { takeFocusPrompt } from "../bots/create-bot-in-space";
 import type { PendingAttachment } from "../chat/chat-shared";
-import { pointSendInput } from "../point-ask/point-ask-send";
 import type { usePointAsk } from "../point-ask/use-point-ask";
 import type { useShellNavigation } from "../use-shell-navigation";
 
@@ -511,12 +510,9 @@ export function useComposerActions({
       // a re-pick of the same message still carries the armed one; a reply picked
       // after this point is for the next message.
       const { target: replyAtSend, quotes: quotesAtSend } = armedReply.current;
-      const pointAtSend =
-        pointAsk?.state.phase === "composing" || pointAsk?.state.sources.length
-          ? pointAsk.state
-          : null;
-      if (pointAsk && pointAsk.state.phase !== "panel" && !pointAtSend) return false;
-      const pointPicks = pointAtSend?.sources.length ? pointAtSend : null;
+      const pointSend = pointAsk ? pointAsk.send() : null;
+      if (pointSend === false) return false;
+      const pointPicks = pointSend?.picks ? pointSend : null;
       const originThreadKey = initialGroupTarget ?? initialBotTarget;
       const attachments = attachmentsForThread(
         pendingAttachments,
@@ -541,26 +537,20 @@ export function useComposerActions({
         botsRef.current.find((bot) => bot.id === botTarget)?.threadId,
       );
       const stillCurrent = () =>
-        !pointAtSend ||
+        !pointSend ||
         (originStillOpen() &&
-          pointAsk?.isCurrent(pointAtSend) === true &&
-          botTarget === pointAtSend.botId &&
-          !groupTarget &&
-          Boolean(expectedThreadId) &&
-          botsRef.current.some(
-            (bot) => bot.id === botTarget && !bot.archivedAt && bot.threadId === expectedThreadId,
+          pointSend.current(
+            groupTarget ? undefined : botTarget,
+            expectedThreadId,
+            botsRef.current,
           ));
-      if (pointPicks && sharedSpace !== false && pointAsk?.active?.conversationMode !== "private") {
-        setSendError(t`Things picked on screen can only be sent to your own chat with a bot.`);
-        return false;
-      }
-      const crops = pointPicks?.sources.filter((pick) => pick.crop).length ?? 0;
-      if (!stillCurrent()) {
-        setSendError(t`Things picked on screen can only be sent to one bot.`);
-        return false;
-      }
-      if (crops && attachments.length + crops > attachmentMaxCount(bootstrapMe)) {
-        setSendError(t`Too many attachments. Remove one and try again.`);
+      const refusal = pointSend?.refusal(
+        sharedSpace,
+        stillCurrent(),
+        attachmentMaxCount(bootstrapMe) - attachments.length,
+      );
+      if (refusal) {
+        setSendError(refusal);
         return false;
       }
       if (
@@ -705,7 +695,7 @@ export function useComposerActions({
         }
         const pointSources =
           pointPicks && botTarget && expectedThreadId
-            ? await pointSendInput(pointPicks, botTarget, expectedThreadId, spaceId, stillCurrent, {
+            ? await pointPicks.input(botTarget, expectedThreadId, spaceId, stillCurrent, {
                 upload: uploadArtifactFile,
                 remove: (input) => rpc.artifacts.remove(input),
               })
@@ -743,7 +733,7 @@ export function useComposerActions({
           }
         }
         accepted = true;
-        if (pointAtSend && pointAsk && sent) pointAsk.sent(pointAtSend, sent.seq);
+        if (pointSend && sent) pointSend.sent(sent.seq);
         settlePendingSend(sent?.seq);
         if (sent && botTarget && activeBotId.current === botTarget) {
           updateSnapshot((current) =>

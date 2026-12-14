@@ -16,6 +16,7 @@ import type { PageSession } from "../../../lib/pages/pages";
 import { createPageSession } from "../../../lib/pages/pages";
 import { createQueryRoot } from "../../../lib/query/query-root.test-support";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
+import { loadPointAskUi } from "../point-ask/point-ask-lazy";
 import { usePointAsk } from "../point-ask/use-point-ask";
 import { useComposerActions } from "./use-composer-actions";
 
@@ -841,7 +842,7 @@ describe("in the Point and Ask window", () => {
     },
   ] as const;
 
-  function mountPointAsk(shared = false) {
+  async function mountPointAsk(shared = false) {
     me = { userId: "user-1", spaceId: "space-1" } as Me;
     botsRef.current = [
       {
@@ -863,6 +864,7 @@ describe("in the Point and Ask window", () => {
     act(() => root.unmount());
     root = createQueryRoot(document.createElement("div"));
     act(() => root.render(<Harness extras={{ sharedSpace: shared }} />));
+    await act(async () => void (await loadPointAskUi()));
     return bridge;
   }
 
@@ -871,7 +873,7 @@ describe("in the Point and Ask window", () => {
   });
 
   it("sends each pick as its own source, the crop as an attachment of the same send", async () => {
-    const bridge = mountPointAsk();
+    const bridge = await mountPointAsk();
     await flush();
     vi.mocked(uploadArtifactFile).mockResolvedValue({ id: "artifact-crop" });
     rpc.threads.send.mockResolvedValue({ runId: "run-1", taskId: "task-1" });
@@ -901,7 +903,7 @@ describe("in the Point and Ask window", () => {
   });
 
   it("shows the panel exchange only in the chat it was sent to", async () => {
-    mountPointAsk();
+    await mountPointAsk();
     await flush();
     vi.mocked(uploadArtifactFile).mockResolvedValue({ id: "artifact-crop" });
     rpc.threads.send.mockResolvedValue({ runId: "run-1", taskId: "task-1", seq: 7 });
@@ -914,7 +916,7 @@ describe("in the Point and Ask window", () => {
   });
 
   it("blocks a shared chat before uploading anything", async () => {
-    mountPointAsk(true);
+    await mountPointAsk(true);
     await flush();
     vi.mocked(uploadArtifactFile).mockResolvedValue({ id: "crop" });
     await act(async () => {
@@ -925,7 +927,7 @@ describe("in the Point and Ask window", () => {
   });
 
   it("does not upload picks when the bot changes before send", async () => {
-    mountPointAsk();
+    await mountPointAsk();
     await flush();
     switchChat("bot-2");
     await act(async () => {
@@ -936,7 +938,7 @@ describe("in the Point and Ask window", () => {
   });
 
   it.each(["chat", "user"])("does not send after the %s changes during upload", async (change) => {
-    const bridge = mountPointAsk();
+    const bridge = await mountPointAsk();
     await flush();
     const upload = deferred<{ id: string }>();
     vi.mocked(uploadArtifactFile).mockReturnValue(upload.promise);
@@ -959,7 +961,7 @@ describe("in the Point and Ask window", () => {
   });
 
   it("keeps the picks on a failed send and reuses the crop's upload on retry", async () => {
-    const bridge = mountPointAsk();
+    const bridge = await mountPointAsk();
     await flush();
     vi.mocked(uploadArtifactFile).mockResolvedValue({ id: "artifact-crop" });
     rpc.threads.send.mockRejectedValueOnce(new Error("offline"));

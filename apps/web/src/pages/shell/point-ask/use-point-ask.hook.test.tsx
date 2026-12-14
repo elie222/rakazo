@@ -4,9 +4,16 @@ import type { Bot, Me, RakazoDesktopPointAskState } from "@rakazo/contracts";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
+import { loadPointAskUi } from "./point-ask-lazy";
 import { usePointAsk } from "./use-point-ask";
 
-it("catches up with a pick whose push it missed when its window is shown", async () => {
+const chunk = await vi.hoisted(async () => (await import("@rakazo/core/test-async")).deferred());
+vi.mock("./point-ask-chunk", async (original) => {
+  await chunk.promise;
+  return original();
+});
+
+it("gives the desktop its owner and bots before the panel chunk loads, then catches up with a missed pick", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   let current: RakazoDesktopPointAskState | null = null;
   const listeners = new Set<(state: RakazoDesktopPointAskState) => void>();
@@ -24,7 +31,7 @@ it("catches up with a pick whose push it missed when its window is shown", async
   });
   window.rakazoDesktop = (globalThis as { rakazoDesktop?: Window["rakazoDesktop"] }).rakazoDesktop;
   const bots = [
-    { id: "a", name: "A", color: "", conversationMode: "private", updatedAt: "2026-12-01" },
+    { id: "a", name: "A", color: "#123456", conversationMode: "private", updatedAt: "2026-12-01" },
   ] as unknown as Bot[];
   const me = { userId: "u", spaceId: "s" } as Me;
   let seen: ReturnType<typeof usePointAsk> = null;
@@ -44,7 +51,15 @@ it("catches up with a pick whose push it missed when its window is shown", async
     });
   try {
     await act(async () => root.render(<Probe />));
-    expect(setBots).toHaveBeenCalledWith(expect.anything(), "a", '["u","s"]');
+    expect(seen!.Column).toBeUndefined();
+    expect(setBots).toHaveBeenCalledWith(
+      [{ id: "a", name: "A", color: "#123456" }],
+      "a",
+      '["u","s"]',
+    );
+    chunk.resolve();
+    await act(async () => void (await loadPointAskUi()));
+    expect(seen!.Column).toBeDefined();
     await push({ session: 3, phase: "picking", botId: "a", sources: [] });
     await act(async () => root.render(<Probe />));
     current = {

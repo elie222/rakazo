@@ -7,7 +7,6 @@ import type {
   ThreadSnapshot,
 } from "@rakazo/contracts";
 import { chatThreadKey, messageAuthorName, shownBotThreadId } from "@rakazo/core";
-import { BotAvatar } from "@rakazo/ui-web";
 import type { ComponentProps } from "react";
 import { useEffect } from "react";
 import { forwardComposerOffers } from "../../../lib/composer/composer-draft";
@@ -102,6 +101,7 @@ export function ChatComposerArea({
       bot: t`Bot`,
     });
   const replyTargetName = replyTarget ? authorOf(replyTarget) : undefined;
+  const pointProps = point?.composerProps?.(point.state, point.active, active, inGroup);
   return (
     // Let messages continue behind the composer's rounded top corners.
     <div className={point ? "relative" : "pointer-events-none relative z-30 -mt-7"}>
@@ -113,20 +113,7 @@ export function ChatComposerArea({
       <Composer
         key={draftKey}
         draftKey={point ? "" : draftKey}
-        pickKeys={point?.state.sources.map((pick) => pick.key).join()}
-        point={point ? (point.state.phase === "panel" ? "panel" : "pill") : undefined}
-        leading={
-          point && point.state.phase !== "panel" && active ? (
-            <span className="flex size-[26px] overflow-hidden rounded-full">
-              <BotAvatar
-                avatarSet={active.avatarSet}
-                color={active.color}
-                identity={active.id}
-                size={26}
-              />
-            </span>
-          ) : undefined
-        }
+        {...pointProps}
         enterToSend={enterToSend}
         sendColors={sendColors}
         modelPicker={
@@ -143,17 +130,7 @@ export function ChatComposerArea({
         }
         activeName={inGroup ? (activeGroup?.name ?? activeSnapshot?.groupName) : active?.name}
         running={running}
-        disabled={
-          recordingSkill ||
-          Boolean(
-            point &&
-              point.state.phase !== "panel" &&
-              (point.state.phase !== "composing" ||
-                !point.active ||
-                point.active.id !== point.state.botId ||
-                inGroup),
-          )
-        }
+        disabled={recordingSkill || pointProps?.disabled}
         pendingAttachments={composer.activePendingAttachments}
         attachmentNotice={composer.attachmentNotice}
         sendError={composer.sendError}

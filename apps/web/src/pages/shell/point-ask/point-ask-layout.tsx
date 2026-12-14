@@ -15,11 +15,44 @@ import { AppWindow, Ellipsis, X } from "lucide-react";
 import type { ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";
 import { desktopBridge } from "../../../lib/platform/desktop";
+import type { ChatTarget } from "../../../lib/query/query";
 import { useEventListener } from "../../../lib/use-event-listener";
+import { MessagePinsProvider } from "../chat/message-pins";
+import { FileDropZoneContext } from "../composer/use-composer-file-drop";
 import { isEditableTarget } from "../shell-shortcuts";
 import { PointPanelContext } from "./point-panel-context";
+import { pointPanelParts } from "./point-panel-parts";
 import type { PointAsk } from "./use-point-ask";
 import "./point-ask.css";
+
+export function PointAskColumn({
+  pointAsk,
+  pinTarget,
+  onJump,
+  children,
+  composer,
+}: {
+  pointAsk: PointAsk;
+  pinTarget?: ChatTarget;
+  onJump?: (messageId: string) => void;
+  children: ReactNode;
+  composer: ReactNode;
+}) {
+  const [dropZone, setDropZone] = useState<HTMLElement | null>(null);
+  return (
+    <main ref={setDropZone} className="visible fixed inset-0 z-50 flex flex-col bg-transparent">
+      <PointAskLayout
+        pointAsk={pointAsk}
+        transcript={
+          <MessagePinsProvider target={pinTarget} onJump={onJump}>
+            {children}
+          </MessagePinsProvider>
+        }
+        composer={<FileDropZoneContext value={dropZone}>{composer}</FileDropZoneContext>}
+      />
+    </main>
+  );
+}
 
 export function PointAskLayout({
   pointAsk,
@@ -37,11 +70,7 @@ export function PointAskLayout({
   const [closing, setClosing] = useState(false);
   const inset = pointAskFrameInset(desktopBridge()?.platform ?? "");
   const framed = inset > 0;
-  const lift =
-    framed &&
-    "shadow-[0_12px_32px_-8px_rgb(0_0_0/0.28),0_2px_6px_rgb(0_0_0/0.06),inset_0_0_0_0.5px_var(--glass-stroke)]";
-  const muted =
-    "[&_[data-slot=button].border-border]:border-transparent [&_[data-slot=button].border-border]:bg-muted";
+  const edge = framed ? "point-lift" : "point-edge";
 
   useEffect(() => {
     document.documentElement.classList.add("point-ask");
@@ -108,9 +137,9 @@ export function PointAskLayout({
         <div
           ref={contentRef}
           className={cn(
-            "w-full overflow-hidden rounded-[24px] bg-popover text-popover-foreground shadow-[inset_0_0_0_0.5px_var(--glass-stroke)]",
-            lift,
-            muted,
+            "w-full overflow-hidden rounded-[24px] bg-popover text-popover-foreground",
+            edge,
+            "point-muted",
           )}
         >
           {composer}
@@ -122,20 +151,20 @@ export function PointAskLayout({
   const openInApp = active ? () => void bridge.openInApp(active.id) : null;
 
   return (
-    <PointPanelContext value={{ icons: pointAsk.icons, since: pointAsk.since }}>
+    <PointPanelContext value={{ icons: pointAsk.icons, since: pointAsk.since, ...pointPanelParts }}>
       <div className="h-full" style={{ padding: inset }}>
         <div
           className={cn(
-            "point-panel-open flex h-full flex-col overflow-hidden rounded-[30px] bg-background text-foreground shadow-[inset_0_0_0_0.5px_var(--glass-stroke)] transition-opacity duration-300 motion-reduce:transition-none",
-            lift,
+            "point-panel-open flex h-full flex-col overflow-hidden bg-background text-foreground transition-opacity duration-300 motion-reduce:transition-none",
+            edge,
             closing && "opacity-0",
           )}
         >
-          <header className="app-drag grid shrink-0 grid-cols-[1fr_auto_1fr] items-center px-3 pt-3 pb-1">
+          <header className="point-header app-drag grid shrink-0 items-center px-3 pt-3 pb-1">
             <Button
               variant="secondary"
               size="icon-lg"
-              className="app-no-drag justify-self-start rounded-full"
+              className="app-no-drag rounded-full"
               aria-label={t`Close`}
               onClick={close}
             >
@@ -204,7 +233,7 @@ export function PointAskLayout({
             </DropdownMenu>
           </header>
           <div className="relative flex min-h-0 flex-1 flex-col">{transcript}</div>
-          <div className={muted}>{composer}</div>
+          <div className="point-muted">{composer}</div>
         </div>
       </div>
     </PointPanelContext>

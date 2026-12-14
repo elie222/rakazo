@@ -8,6 +8,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { rpc } from "../../../lib/query/rpc";
 import { PointPanelContext } from "../point-ask/point-panel-context";
+import { pointPanelParts } from "../point-ask/point-panel-parts";
 import { MessageView } from "./message-view";
 
 const skills = vi.hoisted(() => ({
@@ -101,7 +102,9 @@ function renderView(
   act(() =>
     root.render(
       panel ? (
-        <PointPanelContext value={{ icons: new Map(), since: null }}>{view}</PointPanelContext>
+        <PointPanelContext value={{ icons: new Map(), since: null, ...pointPanelParts }}>
+          {view}
+        </PointPanelContext>
       ) : (
         view
       ),

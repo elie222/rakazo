@@ -6,6 +6,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { rpc } from "../../../lib/query/rpc";
 import { PointPanelContext } from "../point-ask/point-panel-context";
+import { pointPanelParts } from "../point-ask/point-panel-parts";
 import { Transcript } from "./transcript";
 
 const messageRenders = vi.hoisted(() => new Map<string, number>());
@@ -303,7 +304,7 @@ it("shows only the pointed exchange in the point panel, the bot alone first and 
   const show = (live?: MessageBlock[]) =>
     act(() =>
       root.render(
-        <PointPanelContext value={{ icons: new Map(), since: 5 }}>
+        <PointPanelContext value={{ icons: new Map(), since: 5, ...pointPanelParts }}>
           <Host
             messages={[
               at("old", 3),
