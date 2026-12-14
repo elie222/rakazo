@@ -28,12 +28,18 @@ export function timezoneOptions(
   offsets?: readonly TimeZoneOffset[],
 ): { value: string; label: string }[] {
   const known = new Map(offsets?.map((entry) => [entry.zone, entry.offsetMinutes]));
+  const served = [...known.keys()];
+  const usable = served.filter(usableHere);
+  // A browser too old for one of the server's names still offers the name it knows the zone by.
   const zones = new Set<string>(
-    offsets
-      ? [...known.keys()].filter(usableHere)
-      : typeof Intl.supportedValuesOf === "function"
-        ? Intl.supportedValuesOf("timeZone")
-        : [],
+    offsets && usable.length === served.length
+      ? usable
+      : [
+          ...usable,
+          ...(typeof Intl.supportedValuesOf === "function"
+            ? Intl.supportedValuesOf("timeZone")
+            : []),
+        ],
   );
   zones.add("UTC");
   if (current) zones.add(current);
