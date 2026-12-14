@@ -3146,7 +3146,7 @@ describe("BoatSandboxProvider", () => {
       ...args
     ) {
       mints += 1;
-      if (mints === 2) throw boatError(404, "not_found", "File vanished");
+      if (mints >= 2) throw boatError(503, "unavailable", "Upstream down");
       return origMint.apply(this, args);
     });
     const { api, provider, computer } = await boat();
@@ -3156,8 +3156,8 @@ describe("BoatSandboxProvider", () => {
     });
     vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(null, { status: 503 }));
 
-    await expect(provider.readFile(computer, "large.bin", context)).rejects.toThrow(
-      /File vanished/,
+    await expect(provider.readFile(computer, "large.bin", context)).rejects.toBeInstanceOf(
+      SandboxUnresponsiveError,
     );
     expect(sink.events.filter((e) => e.message === "sandbox.download_retry")).toHaveLength(1);
     expect(sink.events.find((e) => e.message === "sandbox.download_failed")).toMatchObject({
@@ -3165,9 +3165,9 @@ describe("BoatSandboxProvider", () => {
       phase: "sign",
       host: "downloads.on.boat.dev",
       reason: "http",
-      status: 404,
+      status: 503,
     });
-    expect(JSON.stringify(sink.events)).not.toContain("File vanished");
+    expect(JSON.stringify(sink.events)).not.toContain("Upstream down");
     expect(JSON.stringify(sink.events)).not.toContain("large.bin");
   });
 

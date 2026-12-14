@@ -1591,14 +1591,15 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
         });
         throw downloadFailure(signal, timeout);
       }
+      const status = boatApiStatus(error);
       getLogger().warn("sandbox.download_failed", {
         provider: "boat",
         "sandbox.id": sandbox.id,
         attempts,
         phase: "sign",
         ...(lastHost ? { host: lastHost } : {}),
-        reason: error instanceof BoatApiError ? "http" : "sign",
-        ...(error instanceof BoatApiError ? { status: error.response.status } : {}),
+        reason: status !== undefined ? "http" : "sign",
+        ...(status !== undefined ? { status } : {}),
       });
       throw error;
     }
@@ -2023,6 +2024,17 @@ function downloadRetryDelayMs(attempt: number, error: unknown): number {
 }
 
 const SAFE_TRANSPORT_CODE = /^[A-Z0-9_]{2,40}$/;
+
+function boatApiStatus(error: unknown): number | undefined {
+  const seen = new Set<unknown>();
+  let current: unknown = error;
+  while (current && typeof current === "object" && !seen.has(current)) {
+    seen.add(current);
+    if (current instanceof BoatApiError) return current.response.status;
+    current = "cause" in current ? current.cause : undefined;
+  }
+  return undefined;
+}
 
 /** Extracts a short OS/undici transport code without exposing raw error messages or signed URLs. */
 function safeTransportCode(error: unknown): string | undefined {
