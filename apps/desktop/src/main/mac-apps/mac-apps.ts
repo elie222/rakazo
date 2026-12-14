@@ -18,7 +18,7 @@ export const oneLine = (text: unknown) =>
 export function previewField(value = "") {
   return value.replace(/\r\n|[\\↵\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, (char) => {
     if (char === "\u200c" || char === "\u200d") return char;
-    if (char === "\n" || char === "\r\n") return " ↵ ";
+    if (/[\r\n\p{Zl}\p{Zp}]/u.test(char)) return " ↵ ";
     return `\\u{${char.codePointAt(0)!.toString(16)}}`;
   });
 }
