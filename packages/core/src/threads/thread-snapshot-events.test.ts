@@ -1882,12 +1882,7 @@ describe("thread event reduction from sparse live events", () => {
     });
 
     expect(next?.cursor).toBe(9);
-    expect(next?.run).toMatchObject({
-      id: "peer-run",
-      botId: "bot-2",
-      status: "running",
-      error: null,
-    });
+    expect(next?.run).toEqual(initial.activeRuns?.[0]);
     expect(next?.activeRuns).toMatchObject([
       { id: "waiting-run", botId: "bot-1", status: "waiting_input" },
       { id: "peer-run", botId: "bot-2", status: "running", error: null },
@@ -2187,12 +2182,7 @@ describe("thread event reduction from sparse live events", () => {
       botId: "bot-1",
     });
     expect(restarted?.cursor).toBe(10);
-    expect(restarted?.run).toMatchObject({
-      id: "failed-run",
-      botId: "bot-1",
-      status: "running",
-      error: null,
-    });
+    expect(restarted?.run).toEqual(initial.activeRuns?.[0]);
     expect(restarted?.activeRuns).toMatchObject([
       { id: "waiting-run", botId: "bot-2", status: "waiting_input" },
       { id: "peer-run", botId: "bot-3", status: "running", error: null },
@@ -2309,7 +2299,7 @@ describe("thread event reduction from sparse live events", () => {
       runId: "run-waiting",
       payload: { userId: "owner" },
     });
-    expect(next?.run).toBe(initial.run);
+    expect(next?.run).toMatchObject({ id: "run-waiting", userId: "owner" });
     expect(next?.activeRuns).toEqual([
       initial.run,
       { id: "run-waiting", status: "waiting_input", userId: "owner" },
@@ -2478,6 +2468,26 @@ describe("thread event reduction from sparse live events", () => {
     expect(next?.run).toEqual({ id: runB.id, status: "failed", error: "member exploded" });
     expect(next?.messages).toEqual([]);
   });
+
+  it.each(["run.completed", "run.cancelled"])(
+    "clears a group failure when a sibling ends with %s",
+    (type) => {
+      const activeRuns = [
+        { id: "a", status: "running" },
+        { id: "b", status: "running" },
+      ];
+      const group = { ...liveSnapshot(), groupId: "group", run: activeRuns[0]!, activeRuns };
+      const failed = reduceThreadSnapshot(group, {
+        type: "run.failed",
+        runId: "a",
+        payload: { error: "failed" },
+      });
+      expect(failed?.run.status).toBe("failed");
+      const next = reduceThreadSnapshot(failed, { type, runId: "b" });
+      expect(next?.run).toBeNull();
+      expect(next?.activeRuns).toEqual([]);
+    },
+  );
 
   it("keeps retry eligibility when the failure arrives live", () => {
     const run = { id: "run-a", status: "running" };
