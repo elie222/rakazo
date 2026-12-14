@@ -92,6 +92,12 @@ postgres("phone calls (PostgreSQL)", () => {
           await stop();
           return placed;
         });
+        // The provider reports the call over while the hang-up is still in flight.
+        const hangUp = telephony.hangUp.bind(telephony);
+        vi.spyOn(telephony, "hangUp").mockImplementationOnce(async (externalId) => {
+          await calls.observe({ externalId, status: "completed" });
+          return hangUp(externalId);
+        });
       }
       await expect(place(calls, run)).resolves.toHaveProperty("error");
       expect(telephony.calls.size).toBe(before + (stage === "dial" ? 1 : 0));
@@ -105,6 +111,8 @@ postgres("phone calls (PostgreSQL)", () => {
           db.prisma.phoneCall.findFirstOrThrow({ where: { userId: run.userId } }),
         );
         expect(call.status).toBe("ended");
+        // The stop ended the work, so no follow-up run reports on the call.
+        expect(await wakes(run)).toHaveLength(0);
         if (stage === "dial")
           expect(telephony.calls.get(call.externalId!)?.status).toBe("completed");
       }

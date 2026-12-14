@@ -382,7 +382,12 @@ export class PhoneCallService {
       // hangs it up without a wake: the stop already ended the work it would report to.
       if (!owned && (await this.runTakenOver(run)))
         return { error: "The call is no longer active." };
-      await this.end(run, callId, { wake: false });
+      // Settled before the hang-up, so the provider's completion finds it over and wakes nobody.
+      await this.finish(callId, { reason: "ended_by_user", wake: false });
+      await bestEffort(
+        "hang up a stopped run's call",
+        this.deps.telephony.hangUp(placed.externalId, AbortSignal.timeout(15_000)),
+      );
       return { error: "The call is no longer active." };
     }
     return { ok: true, callId, status: "dialing" };
@@ -758,11 +763,7 @@ export class PhoneCallService {
   }
 
   /** The user hangs up a call from its card. */
-  async end(
-    actor: PhoneCallActor,
-    callId: string,
-    options: { wake?: boolean } = {},
-  ): Promise<void> {
+  async end(actor: PhoneCallActor, callId: string): Promise<void> {
     const call = await runAsSystem("find the user's call", () =>
       this.deps.prisma.phoneCall.updateMany({
         where: {
@@ -798,7 +799,7 @@ export class PhoneCallService {
         });
     }
     // The provider's completed status settles it too; this covers a call that never dialed.
-    await this.finish(callId, { reason: "ended_by_user", wake: options.wake });
+    await this.finish(callId, { reason: "ended_by_user" });
   }
 
   async transcript(actor: PhoneCallActor, callId: string): Promise<PhoneCallTranscript> {
