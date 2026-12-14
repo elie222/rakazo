@@ -405,7 +405,7 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
         }),
       ));
     const idleMs = disk && disk.bavail < disk.blocks / 4 ? 3 * READER_HEARTBEAT_MS : IDLE_CACHE_MS;
-    await this.removeRejectedImports(now - idleMs, signal);
+    await this.removeRejectedHomes(now - idleMs, signal);
     let evicted = 0;
     for (const botId of homes) {
       if (signal?.aborted) break;
@@ -428,7 +428,7 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
    */
   async hydrate(
     botId: string,
-    { keepLiveCache = false, signal }: { keepLiveCache?: boolean; signal?: AbortSignal } = {},
+    { mount, signal }: { mount?: "fresh" | "reconnect"; signal?: AbortSignal } = {},
   ): Promise<void> {
     await this.withBotWrite(botId, () =>
       retry(
@@ -436,7 +436,11 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
           signal?.throwIfAborted();
           // A running computer's mounted copy can be newer than any save, so it is never replaced.
           // A folder whose revision was forgotten is not that copy, even once something recreates it.
-          if (keepLiveCache && (await this.localRevision(botId)) && (await this.hasCache(botId)))
+          if (
+            mount === "reconnect" &&
+            (await this.localRevision(botId)) &&
+            (await this.hasCache(botId))
+          )
             return;
           // A reader either refreshes the idle cutoff before eviction or sees the detached copy gone.
           const marker = await this.records.withCacheLock(botId, async () => {
@@ -444,7 +448,7 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
             return this.localRevision(botId);
           });
           const { stored, local, fromStorage, recoveredMarker, keepRejected } =
-            await this.loadCacheRevision(botId, "read", signal);
+            await this.loadCacheRevision(botId, mount === "fresh" ? "boot" : "read", signal);
           signal?.throwIfAborted();
           const publish = (install: () => Promise<void>) =>
             this.records.withCacheLock(botId, async (state) => {
@@ -501,7 +505,7 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
    */
   private async loadCacheRevision(
     botId: string,
-    mode: "read" | "save" = "read",
+    mode: "read" | "save" | "boot",
     signal?: AbortSignal,
   ) {
     // Read in this order: a newly stored revision must see the proposal published before
@@ -515,7 +519,7 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
     botId: string,
     stored: StoredHome | undefined,
     local: string | undefined,
-    mode: "read" | "save",
+    mode: "read" | "save" | "boot",
     signal?: AbortSignal,
   ) {
     const pending = cacheProposal(local);
@@ -527,6 +531,15 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
     // A reconnect to a live mount already returned before reaching this point.
     if (stored?.storageId === pending.storageId && (pending.restoreId ?? null) !== stored.restoreId)
       return { stored, local: undefined, fromStorage };
+    // A rejected checkpoint can describe live files on a reconnect, but it
+    // cannot stand in for a saved revision when provisioning a new mount.
+    if (
+      mode === "boot" &&
+      pending.checkpoint &&
+      stored?.revision &&
+      stored.revision !== pending.revision
+    )
+      return { stored, local: undefined, fromStorage, keepRejected: true };
     if (
       stored?.storageId !== pending.storageId ||
       (stored.revision !== pending.revision && stored.revision !== pending.base)

@@ -307,16 +307,16 @@ export class RemoteDiskAgentHomeStore extends LocalAgentHomeStore {
   async hydrate(
     homeKey: string,
     context: AdapterContext,
-    options?: { keepLiveCache?: boolean },
+    options?: { mount?: "fresh" | "reconnect" },
   ): Promise<void> {
     await this.withBotWrite(homeKey, async () => {
       const hasCache = await directoryExists(this.pathFor(homeKey));
-      if (options?.keepLiveCache && hasCache) return;
+      if (options?.mount === "reconnect" && hasCache) return;
       const record = await this.loadDisk(homeKey);
       if (!record) {
         if (this.migrationSource && "hydrate" in this.migrationSource) {
           const hydrator = this.migrationSource as {
-            hydrate?: (key: string, opts?: { keepLiveCache?: boolean }) => Promise<void>;
+            hydrate?: (key: string, opts?: { mount?: "fresh" | "reconnect" }) => Promise<void>;
           };
           await hydrator.hydrate?.(homeKey, options);
         }

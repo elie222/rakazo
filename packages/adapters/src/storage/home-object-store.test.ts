@@ -427,7 +427,7 @@ describe("ObjectAgentHomeStore", () => {
     expect([...storage.objects.keys()].sort()).toEqual(keptObjects(versions));
 
     // A reconnecting computer's live cache is kept only while it is there.
-    await store.hydrate("bot-1", { keepLiveCache: true });
+    await store.hydrate("bot-1", { mount: "reconnect" });
     expect(await readFile(path.join(store.pathFor("bot-1"), "a.txt"), "utf8")).toBe("stored");
   });
 
@@ -515,6 +515,12 @@ describe("ObjectAgentHomeStore", () => {
     expect(await store.readFile("bot-1", "file", context)).toBe("local");
     expect(rows[0]!.homeStorageRevision).toBe(base);
     expect(await (await otherHost()).readFile("bot-1", "file", context)).toBe("saved");
+    const file = path.join(store.pathFor("bot-1"), "file");
+    await store.hydrate("bot-1", { mount: "reconnect" });
+    expect(await readFile(file, "utf8")).toBe("local");
+    await store.hydrate("bot-1", { mount: "fresh" });
+    expect(await readFile(file, "utf8")).toBe("saved");
+    expect(rows[0]!.homeStorageRevision).toBe(base);
   });
 
   it("rejects an expired checkpoint before it can publish its uploaded revision or cache marker", async () => {
@@ -1130,7 +1136,7 @@ describe("ObjectAgentHomeStore", () => {
     vi.spyOn(storage, "put").mockRejectedValueOnce(new Error("offline"));
     await expect(store.writeFile("bot-1", "file", "pending", context)).rejects.toThrow("offline");
     await store.restoreVersion("bot-1", first);
-    await store.hydrate("bot-1", { keepLiveCache: true });
+    await store.hydrate("bot-1", { mount: "reconnect" });
     expect(await readFile(path.join(store.pathFor("bot-1"), "file"), "utf8")).toBe("pending");
     await store.hydrate("bot-1");
     expect(await readFile(path.join(store.pathFor("bot-1"), "file"), "utf8")).toBe("restored");

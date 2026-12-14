@@ -125,7 +125,7 @@ export class LocalAgentHomeStore implements AgentHomeStore {
         await removeTree(previous);
         const backup = keepRejected ? await rejectedHomePath(parent, botId) : previous;
         if (await pathExists(dest)) await rename(dest, backup);
-        // Once an oversized edit is set aside, its marker must never describe
+        // Once a rejected home is set aside, its marker must never describe
         // the incoming checkpoint, even if writing the new metadata fails.
         let setAside = false;
         try {
@@ -494,8 +494,8 @@ export class LocalAgentHomeStore implements AgentHomeStore {
     return path.join(this.root, "home-revisions", `${path.basename(this.botDir(botId))}.txt`);
   }
 
-  /** Oversized rejected imports cannot go into version history. Bound their local lifetime. */
-  protected async removeRejectedImports(before: number, signal?: AbortSignal) {
+  /** Bound the local lifetime of rejected imports and unpublished checkpoints. */
+  protected async removeRejectedHomes(before: number, signal?: AbortSignal) {
     const rejected = await staleEntries(
       path.join(this.root, "homes"),
       (name) => /^\.recovery-[a-f0-9]{64}-[a-zA-Z0-9]{6}$/.test(name),
@@ -503,7 +503,7 @@ export class LocalAgentHomeStore implements AgentHomeStore {
     );
     for (const entry of rejected) {
       if (signal?.aborted) return;
-      await bestEffort("remove expired rejected import", removeTree(entry));
+      await bestEffort("remove expired rejected home", removeTree(entry));
     }
   }
 
