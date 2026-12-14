@@ -69,7 +69,9 @@ export async function resumeRoutinesAfterRestore(
     // Under the row lock, so the schedule is computed from the routine as it stands, and with
     // its wakeup in the same transaction, so a routine is never on without one.
     const resume = async (tx: Prisma.TransactionClient) => {
-      await tx.$queryRaw`SELECT id FROM routines WHERE id = ${id} FOR UPDATE`;
+      // Serialize inherited model checks with bot edits even on group restore.
+      await tx.$queryRaw`SELECT r.id FROM routines r JOIN bots b ON b.id = r."botId"
+        WHERE r.id = ${id} FOR UPDATE OF r, b`;
       const routine = await tx.routine.findFirst({
         where: { ...marked, id },
         select: {

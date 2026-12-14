@@ -119,12 +119,12 @@ export function cliModelRuntime(
                     AND c.provider = ${descriptor.id} AND c."secretId" = ${profile.secretId}
                     AND u."deactivatedAt" IS NULL FOR SHARE OF c, u`;
                 if (!current) throw new ClientError("FORBIDDEN", "Connect your CLI account again.");
-                // Membership may have ended while the profile was being mounted.
+                // Membership or archive state may change during CLI initialization.
                 const [member] = await tx.$queryRaw<Array<{ userId: string }>>`SELECT sm."userId"
                   FROM space_members sm JOIN bots b ON b."spaceId" = sm."spaceId"
-                  WHERE b.id = ${request.botId} AND sm."userId" = ${profile.ownerId}
+                  WHERE b.id = ${request.botId} AND b."archivedAt" IS NULL AND sm."userId" = ${profile.ownerId}
                     AND (${auxiliary?.spaceId ?? null}::text IS NULL OR sm."spaceId" = ${auxiliary?.spaceId ?? null})
-                  FOR SHARE OF sm`;
+                  FOR SHARE OF sm, b`;
                 if (!member) throw new ClientError("FORBIDDEN", "Connect your CLI account again.");
                 // A ticket can close or change hands during CLI initialization.
                 if (ticketRun && !(await ownerAssignedTicket(tx, ticketRun, true)))

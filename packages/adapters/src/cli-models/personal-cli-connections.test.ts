@@ -367,8 +367,10 @@ describe("cliModelRuntime", () => {
     executeTool: vi.fn(),
   });
 
-  it.skipIf(process.platform !== "linux").each(["summary", "turn", "ticket"])(
-    "checks personal plan authorization at launch and prompt dispatch for a %s",
+  it
+    .skipIf(process.platform !== "linux")
+    .each(["summary", "turn", "ticket", "archive", "archived summary"])(
+    "checks personal plan authorization at launch and prompt dispatch for %s",
     async (kind) => {
       const root = await mkdtemp(join(tmpdir(), "summary-cli-"));
       const start = vi.spyOn(acp, "startAcpAgent").mockImplementation(() => {
@@ -383,8 +385,15 @@ describe("cliModelRuntime", () => {
         let member = false;
         let closed = false;
         const ticket = { findFirst: async () => ({ status: closed ? "done" : "todo" }) };
-        const lookup = async (query: TemplateStringsArray) =>
-          query.join("").includes("space_members") && !member ? [] : [{ id: "connection" }];
+        let archived = false;
+        const lookup = async (query: TemplateStringsArray) => {
+          const sql = query.join("");
+          if (sql.includes("space_members")) {
+            expect(sql).toContain("FOR SHARE OF sm, b");
+            if (!member || (archived && sql.includes('b."archivedAt" IS NULL'))) return [];
+          }
+          return [{ id: "connection" }];
+        };
         Object.assign(prisma, {
           userModelCredential: { findFirst: async () => ({ id: "connection" }) },
           thread: { findFirst: async () => ({ id: "thread-1" }) },
@@ -413,7 +422,7 @@ describe("cliModelRuntime", () => {
         const request = sampleRequest(ANTIGRAVITY_CLI_PROVIDER_ID);
         request.model.connectionId = "connection";
         request.model.cliProfile = { ownerId: "member", profileId: "fixture", secretId: "sealed" };
-        if (kind === "summary") {
+        if (kind === "summary" || kind === "archived summary") {
           request.auxiliaryResource = {
             kind: "compaction",
             spaceId: "space",
@@ -436,6 +445,7 @@ describe("cliModelRuntime", () => {
             calls.push(method);
             if (method === "session/new") {
               if (kind === "ticket") closed = true;
+              else if (kind === "archive" || kind === "archived summary") archived = true;
               else member = false;
             }
             return {

@@ -46,7 +46,7 @@ function fixture(rows: Row[], archivedBots: string[] = []) {
     row.resumeOnRestore === where.resumeOnRestore &&
     !archivedBots.includes(row.botId) &&
     (where.id === undefined || row.id === where.id);
-  const lock = vi.fn(async () => []);
+  const lock = vi.fn(async (_query: TemplateStringsArray) => []);
   const tx = {
     $queryRaw: lock,
     routine: {
@@ -96,7 +96,7 @@ describe("resumeRoutinesAfterRestore", () => {
         bot: { modelProvider: null },
       };
       const timer = routine("timer");
-      const { deps, tx, enqueueIn } = fixture([inbound, timer]);
+      const { deps, tx, lock, enqueueIn } = fixture([inbound, timer]);
       Object.assign(tx, {
         spacePolicy: { findUnique: async () => null },
         spaceMember: { findUnique: async () => null },
@@ -109,6 +109,8 @@ describe("resumeRoutinesAfterRestore", () => {
       });
       try {
         await resumeRoutinesAfterRestore(deps, "user-1", ["bot-1"]);
+        expect(lock).toHaveBeenCalledBefore(tx.routine.findFirst);
+        expect(lock.mock.calls[0]?.[0].join("")).toMatch(/JOIN bots b .*FOR UPDATE OF r, b/s);
         expect(inbound).toMatchObject({ active: false, resumeOnRestore: false, nextRunAt: null });
         expect(timer.active).toBe(true);
         expect(enqueueIn).toHaveBeenCalledOnce();
