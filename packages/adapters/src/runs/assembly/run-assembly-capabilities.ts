@@ -1,6 +1,6 @@
 import type { AgentRunRequest } from "@rakazo/adapter-kit";
 import type { MessageBlock } from "@rakazo/contracts";
-import { APP_USAGE_TODAY, disabledBuiltinToolSet } from "@rakazo/contracts";
+import { APP_USAGE_TODAY } from "@rakazo/contracts";
 import {
   BACKGROUND_HELPER_TRIGGER,
   chatAppConnectNote,
@@ -83,6 +83,7 @@ import { APPROVED_EFFECT_REPLAY_ORDER } from "../lifecycle/run-effects.js";
 import { createRunWorkspaceCheckpoint, failRunBeforeTurn } from "../lifecycle/run-lifecycle.js";
 import {
   BUILTIN_AGENT_TOOL_NAMES,
+  disabledToolsForTurn,
   dispatchToolName,
   offersAgentConnectionTools,
   selectBuiltinToolsForRun,
@@ -608,13 +609,10 @@ export async function resolveRunCapabilities(
     Boolean(computerModel || savedComputerMode);
   const graphicalToolsAllowed = graphical && acceptsImages && !heldForTakeover;
   const pageBrowserAllowed = graphical && browser.describe().capabilities.page && !heldForTakeover;
-  const disabledBuiltinTools = disabledBuiltinToolSet(bot.disabledBuiltinTools);
-  // Only this turn is isolated. Keep the bot's saved tool settings intact.
-  if (parts.records.firstSiblingSeq != null) {
-    disabledBuiltinTools.add("remember");
-    disabledBuiltinTools.add("read_memory_archive");
-    disabledBuiltinTools.add("delete_shared_memory");
-  }
+  const disabledBuiltinTools = disabledToolsForTurn(
+    bot.disabledBuiltinTools,
+    parts.records.firstSiblingSeq != null,
+  );
   const replyMode = runReplyMode(run.trigger, bot.replyMode, disabledBuiltinTools);
   const emailName = deps.inboundEmailDomain
     ? await deps.prisma.botEmailAddress.findUnique({

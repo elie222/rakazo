@@ -56,6 +56,7 @@ const NO_FORM: Form = {
   title: "",
   providerKey: "",
   credentialId: "",
+  canRefreshModels: false,
   compatible: false,
   presetUrls: [],
   baseUrl: "",
@@ -219,6 +220,7 @@ export const connectionSources: Pick<
   | "compatibleModels"
   | "validateModelHeaders"
   | "probeModels"
+  | "refreshConnectionModels"
   | "connectModel"
   | "beginModelSignIn"
   | "finishModelSignIn"
@@ -256,6 +258,7 @@ export const connectionSources: Pick<
         : (preset?.name ?? providerDisplayName(selected ?? { provider })),
       providerKey: key,
       credentialId: credential?.id ?? "",
+      canRefreshModels: credential?.canRefreshModels === true,
       compatible,
       presetUrls: compatible
         ? compatibleEndpointPresets(catalog).map((entry) => entry.baseUrl)
@@ -395,6 +398,25 @@ export const connectionSources: Pick<
         ),
       };
     }
+  },
+
+  refreshConnectionModels: async ([credentialId], store) => {
+    let notice = "";
+    const result = await reply(async () => {
+      const credentials = await rpc(store, "models/credentials", undefined);
+      const credential = credentials.find((entry) => entry.id === credentialId);
+      if (!credential?.canRefreshModels) throw new Refusal("This connection is gone.");
+      const { affectedNames } = await rpc(
+        store,
+        "models/refreshCliModels",
+        { provider: credential.provider, credentialId, scope: SCOPE },
+        { timeout: CONNECT_TIMEOUT_MS },
+      );
+      notice = affectedNames.length
+        ? `Choose another model for ${affectedNames.join(", ")}.`
+        : "Saved.";
+    });
+    return { ...result, notice };
   },
 
   connectModel: async (

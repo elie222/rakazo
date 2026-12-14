@@ -3,6 +3,7 @@ import { agentConnectionTools } from "../../tools/builtin.tool-definition.js";
 import {
   BUILTIN_AGENT_TOOL_NAMES,
   COMPUTER_TOOL_NAMES,
+  disabledToolsForTurn,
   selectBuiltinToolsForRun,
   unavailableBuiltinToolReasons,
 } from "./run-tool-selection.js";
@@ -155,6 +156,33 @@ describe("unavailableBuiltinToolReasons", () => {
 });
 
 describe("selectBuiltinToolsForRun", () => {
+  it("keeps shared notes out of split webhooks without changing ordinary turns", () => {
+    const saved = ["remember"];
+    const offered = (split: boolean) =>
+      selectBuiltinToolsForRun({
+        graphicalToolsAllowed: false,
+        pageBrowserAllowed: false,
+        groupId: null,
+        trigger: "webhook",
+        semanticMemoryEnabled: false,
+        messagingChannelRun: false,
+        disabledBuiltinTools: [...disabledToolsForTurn(saved, split)],
+      }).map((tool) => tool.name);
+    const notes = [
+      "task_catalog",
+      "scratchpad_list",
+      "scratchpad_add",
+      "scratchpad_update",
+      "scratchpad_complete",
+      "scratchpad_remove",
+    ];
+    const isolated = offered(true);
+    for (const name of notes) expect(isolated).not.toContain(name);
+    expect(offered(false)).toEqual(expect.arrayContaining(notes));
+    expect(isolated).not.toContain("remember");
+    expect(saved).toEqual(["remember"]);
+  });
+
   const shellFor = (graphicalToolsAllowed: boolean, pageBrowserAllowed: boolean) =>
     selectBuiltinToolsForRun({
       graphicalToolsAllowed,

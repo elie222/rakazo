@@ -84,6 +84,7 @@ shape ConnectionForm
   title: string
   providerKey: string
   credentialId: string
+  canRefreshModels: bool
   compatible: bool
   presetUrls: string[]
   baseUrl: string
@@ -113,6 +114,10 @@ shape ConnectionForm
   modelId: string
   models: Choice[]
   ownModels: ConnectionModelRow[]
+
+shape ModelRefresh
+  error: string
+  notice: string
 
 shape ConnectionModelRow
   key: string
