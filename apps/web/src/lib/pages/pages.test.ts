@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { createPageSession, readPageSource } from "./pages";
+import { askPageBot, createPageSession, readPageSource } from "./pages";
 
 const card = {
   id: "m1",
@@ -78,5 +78,22 @@ describe("reading a live page source", () => {
       error: "rate_limited",
     });
     expect(await readPageSource(failing("SOMETHING_ELSE"), page, "a")).toEqual({ error: "failed" });
+  });
+
+  it("skips consent and ask RPCs when askPageBot receives an already-aborted signal", async () => {
+    const status = vi.fn();
+    const ask = vi.fn();
+    const rpc = { aiConsent: { status }, pages: { ask } } as never;
+
+    const answer = await askPageBot(
+      rpc,
+      { id: "p1", botId: "b1", groupId: null },
+      "hello",
+      AbortSignal.abort(),
+    );
+
+    expect(answer).toBeNull();
+    expect(status).not.toHaveBeenCalled();
+    expect(ask).not.toHaveBeenCalled();
   });
 });

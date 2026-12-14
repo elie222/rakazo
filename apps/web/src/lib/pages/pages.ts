@@ -304,17 +304,18 @@ export async function askPageBot(
   signal?: AbortSignal,
 ): Promise<string | null> {
   const chat = pageAskChat(page);
-  if (!chat) return null;
+  if (!chat || signal?.aborted) return null;
   const answer = await bestEffort(
     "page ask",
     (async () => {
       await ensureAiDataConsent({
         uses: ASK_USES,
-        status: () => rpc.aiConsent.status({ ...chat, uses: ASK_USES }),
+        status: () => rpc.aiConsent.status({ ...chat, uses: ASK_USES }, { signal }),
         // A page that closes takes its unanswered prompt with it.
         prompt: (recipient, privacyUrl) => promptDataConsent(recipient, privacyUrl, signal),
-        allow: (input) => rpc.aiConsent.allow(input),
+        allow: (input) => rpc.aiConsent.allow(input, { signal }),
       });
+      if (signal?.aborted) return null;
       const events = await rpc.pages.ask(
         { pageId: page.id, text, clientNonce: newClientId() },
         { signal },
