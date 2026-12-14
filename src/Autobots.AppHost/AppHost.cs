@@ -1,3 +1,5 @@
+using Autobots.AppHost;
+
 var builder = DistributedApplication.CreateBuilder(args);
 
 // One setting points the stack at another Postgres; otherwise a container keeps the data.
@@ -36,6 +38,8 @@ builder.AddDotnetProject("web", "../Autobots.Web/Autobots.Web.csproj", NoLaunchP
     .WithExternalHttpEndpoints()
     .WithKestrelUrl()
     .WithHttpHealthCheck("/health", endpointName: "http");
+
+builder.AddSandboxes();
 
 builder.Build().Run();
 
