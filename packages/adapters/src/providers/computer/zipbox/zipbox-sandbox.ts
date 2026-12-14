@@ -1,9 +1,10 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type { UnreferencedMachine, UnreferencedMachineRecords } from "@rakazo/adapter-kit";
 import { SandboxRateLimitError } from "@rakazo/adapter-kit";
 import type { ComputerSize } from "@rakazo/contracts";
 import { ComputerSizeSchema } from "@rakazo/contracts";
 import { withAbort } from "@rakazo/core";
+import { bestEffort } from "@rakazo/logging";
 import type { ExecEvent, Sandbox } from "@zipbox/sdk";
 import type {
   CommandResult,
@@ -16,10 +17,7 @@ import {
   RemoteDesktopSandboxProvider,
   remoteEntryInfo,
 } from "../../../computers/sandbox/remote-desktop-sandbox.js";
-import {
-  deleteUnreferencedMachine,
-  recordUnreferencedMachine,
-} from "../../../computers/sandbox/sandbox-cleanup.js";
+import { recordUnreferencedMachine } from "../../../computers/sandbox/sandbox-cleanup.js";
 import {
   isSandboxNotFoundError,
   pauseAfterUnsafeCommand,
@@ -36,8 +34,8 @@ const SCREEN_PORT = 6100;
 const FILE_CONCURRENCY = 8;
 /** The shared desktop runtime keeps its files under /home/user. A box's whole disk persists. */
 const MAKE_HOME = "mkdir -p /home/user";
-/** Characters of each output stream a command result keeps; the rest of a stream is dropped. */
-const MAX_OUTPUT_CHARS = 1024 * 1024;
+/** Output one command may return; past it the command fails rather than hold more in memory. */
+const MAX_OUTPUT_CHARS = 32 * 1024 * 1024;
 
 export type ZipboxTier = "m" | "l" | "xl";
 /** The Zipbox tier with each computer size's memory; Zipbox gives those tiers 4, 6 and 12 vCPUs. */
@@ -67,11 +65,8 @@ export interface ZipboxBox {
 
 /** The Zipbox SDK calls the adapter makes; tests pass an in-memory stand-in. */
 export interface ZipboxApi {
-  /**
-   * Creates the box with this name, or returns the account's box that already has it;
-   * `created` says which.
-   */
-  create(name: string, tier: ZipboxTier): Promise<{ box: ZipboxBox; created: boolean }>;
+  /** Creates the box with this name, or returns the account's box that already has it. */
+  create(name: string, tier: ZipboxTier): Promise<ZipboxBox>;
   get(id: string): Promise<{ status: string | null; tier: string | null }>;
   /** A handle on a box, without a network call. */
   box(id: string): ZipboxBox;
@@ -88,11 +83,7 @@ async function nativeZipboxApi(apiKey: string): Promise<ZipboxApi> {
   const { Zipbox } = await import("@zipbox/sdk");
   const zipbox = new Zipbox({ apiKey });
   return {
-    create: async (name, tier) => {
-      // A live box already holding the name comes back from the create as it is.
-      const existed = (await zipbox.sandboxes.list()).some((box) => box.name === name);
-      return { box: zipboxBox(await zipbox.sandboxes.create({ name, tier })), created: !existed };
-    },
+    create: async (name, tier) => zipboxBox(await zipbox.sandboxes.create({ name, tier })),
     get: async (id) => {
       const sandbox = await zipbox.sandboxes.get(id);
       return { status: sandbox.status, tier: sandbox.tier };
@@ -203,22 +194,21 @@ function zipboxSdk(
     // The shared adapter names the computer's home key `botId`.
     create: async (_template, options, size) => {
       const homeKey = options.metadata.botId;
-      let made: Awaited<ReturnType<ZipboxApi["create"]>>;
+      let box: ZipboxBox;
       try {
-        made = await (await api()).create(zipboxBoxName(homeKey), TIERS[size ?? "standard"]);
+        box = await (await api()).create(zipboxBoxName(homeKey), TIERS[size ?? "standard"]);
       } catch (error) {
         throw translate(error);
       }
-      const { box } = made;
-      // A box this create did not make may be another start's, so it is never deleted here.
-      if (!made.created) return openDesktop(box, status, safetyPause(box.id));
-      const created = { provider: "zipbox", machineId: box.id, homeKey };
-      await recordUnreferencedMachine(machines, created);
+      // The record deletes the box later unless a computer stores it by then.
+      await recordUnreferencedMachine(machines, { provider: "zipbox", machineId: box.id, homeKey });
       try {
         return await openDesktop(box, status, safetyPause(box.id));
       } catch (error) {
-        // Nothing has the new computer's reference yet, so nothing else would delete it.
-        await deleteUnreferencedMachine(machines, created, (signal) => remove(box.id, signal));
+        // The create returns the box another start under the same name may be using, so a failed
+        // setup pauses it rather than deleting it: that start resumes it, and so does this home's
+        // next start.
+        await bestEffort("pause a Zipbox box whose setup failed", (await api()).pause(box.id));
         throw error;
       }
     },
@@ -347,16 +337,19 @@ async function openDesktop(
             files.slice(index, index + FILE_CONCURRENCY).map(async (file) => {
               const data = new Uint8Array(file.data);
               if (data.byteLength <= box.maxWriteBytes) return write(file.path, data);
-              // A file larger than one write goes in parts beside it, joined on the box.
+              // A larger file goes in parts, joined beside it and then moved into place, so a
+              // failed join leaves the file as it was.
+              const upload = `rakazo-upload-${randomUUID()}`;
               const parts: string[] = [];
               for (let start = 0; start < data.byteLength; start += box.maxWriteBytes) {
-                const part = `${file.path}.rakazo-part-${parts.length}`;
+                const part = `/tmp/${upload}.${parts.length}`;
                 await write(part, data.subarray(start, start + box.maxWriteBytes));
                 parts.push(shellQuote(part));
               }
+              const joining = shellQuote(`${parentOf(file.path)}/.${upload}`);
               const joined = await runCommand(
                 box,
-                `cat -- ${parts.join(" ")} > ${shellQuote(file.path)} && rm -f -- ${parts.join(" ")}`,
+                `{ cat -- ${parts.join(" ")} > ${joining} && mv -f -- ${joining} ${shellQuote(file.path)}; }; status=$?; rm -f -- ${parts.join(" ")} ${joining}; exit "$status"`,
                 { signal: options.signal },
                 pause,
               );
@@ -399,9 +392,12 @@ async function runCommand(
       ...(signal && { signal }),
     })) {
       if (event.type === "start") commandId = event.id;
-      else if (event.type === "stdout") stdout = kept(stdout, event.data);
-      else if (event.type === "stderr") stderr = kept(stderr, event.data);
-      else if (event.type === "exit") {
+      else if (event.type === "stdout") stdout += event.data;
+      else if (event.type === "stderr") stderr += event.data;
+      if (stdout.length + stderr.length > MAX_OUTPUT_CHARS)
+        // Leaving the stream disconnects it, which ends the command.
+        throw new Error(`Zipbox command output is larger than ${MAX_OUTPUT_CHARS} characters`);
+      if (event.type === "exit") {
         if (event.timedOut) return timedOut(timeoutMs);
         if (event.exitCode === null) throw new Error("Zipbox could not tell how the command ended");
         return { exitCode: event.exitCode, stdout, stderr };
@@ -431,13 +427,6 @@ async function stopCommand(box: ZipboxBox, commandId: string, pause: () => Promi
 function timedOut(timeoutMs: number | undefined): CommandResult {
   const message = `command timed out after ${timeoutMs ?? 60_000} ms\n`;
   return { exitCode: 124, stdout: "", stderr: message, error: message };
-}
-
-/** Output past the cap is dropped, so a verbose command cannot hold unbounded memory here. */
-function kept(output: string, data: string): string {
-  return output.length >= MAX_OUTPUT_CHARS
-    ? output
-    : output + data.slice(0, MAX_OUTPUT_CHARS - output.length);
 }
 
 function parentOf(path: string): string {

@@ -3,6 +3,7 @@ import {
   isSandboxGoneError,
   SandboxPausedError,
 } from "../../../computers/sandbox/sandbox-errors.js";
+import { MachineRecords } from "../../../computers/sandbox/sandbox-test-support.js";
 import { zipboxBoxName } from "./zipbox-sandbox.js";
 import { emulatedZipbox, ZipboxEmulator } from "./zipbox-sandbox.test-support.js";
 
@@ -115,45 +116,44 @@ describe("Zipbox computer backend", () => {
     );
   });
 
-  it("deletes a new box whose setup failed", async () => {
+  it("pauses a box whose setup failed and records it, never deleting a box another start may use", async () => {
     const emulator = new ZipboxEmulator();
+    const records = new MachineRecords();
     emulator.fails = (command) => command === "mkdir -p /home/user";
-    await expect(emulatedZipbox(emulator).provider().provision(request, ctx)).rejects.toThrow(
-      "permission denied",
-    );
-    expect(emulator.boxes.size).toBe(0);
+    await expect(
+      emulatedZipbox(emulator, records).provider().provision(request, ctx),
+    ).rejects.toThrow("permission denied");
+    const [id, box] = [...emulator.boxes][0]!;
+    expect(box.status).toBe("paused");
+    expect([...records.due.keys()]).toEqual([id]);
+    emulator.fails = () => false;
+    const next = await emulatedZipbox(emulator, records).provider().provision(request, ctx);
+    expect(next.id).toBe(id);
   });
 
-  it("leaves a box it did not create when its setup fails", async () => {
-    const emulator = new ZipboxEmulator();
-    const { box } = await emulator.create(zipboxBoxName("bot"), "m");
-    emulator.fails = (command) => command === "mkdir -p /home/user";
-    await expect(emulatedZipbox(emulator).provider().provision(request, ctx)).rejects.toThrow(
-      "permission denied",
-    );
-    expect(emulator.boxes.has(box.id)).toBe(true);
-  });
-
-  it("keeps a bounded part of a verbose command's output", async () => {
+  it("fails a command whose output is too large to hold, rather than cutting it", async () => {
     const { emulator, provider, computer } = await started();
+    const mebibyte = "x".repeat(1024 * 1024);
     emulator.prints = (command) =>
-      command.includes("verbose") ? Array.from({ length: 3 }, () => "x".repeat(600_000)) : [];
-    let stdout = "";
-    for await (const event of provider.execute(computer, { argv: ["echo", "verbose"] }, ctx))
-      if (event.type === "stdout") stdout += event.data;
-    expect(stdout).toHaveLength(1024 * 1024);
+      command.includes("verbose") ? Array.from({ length: 33 }, () => mebibyte) : [];
+    const events = async () => {
+      for await (const _ of provider.execute(computer, { argv: ["echo", "verbose"] }, ctx));
+    };
+    await expect(events()).rejects.toThrow("output is larger than");
   });
 
-  it("writes a file larger than one transfer in parts and joins them", async () => {
+  it("writes a file larger than one transfer in parts, leaving its neighbors alone", async () => {
     const emulator = new ZipboxEmulator();
     emulator.maxWriteBytes = 4;
     const { provider, computer } = await started(emulator);
     const content = new TextEncoder().encode("ten bytes!");
+    const { files } = emulator.boxes.get(computer.id)!;
+    const neighbor = "/home/user/rakazo-home/big/file.bin.rakazo-part-0";
+    files.set(neighbor, { content: new Uint8Array([1]), mode: 0o644 });
     await provider.writeFile(computer, { path: "big/file.bin", content }, ctx);
     expect(await provider.readFile(computer, "big/file.bin", ctx)).toEqual(content);
-    expect(
-      [...emulator.boxes.get(computer.id)!.files.keys()].some((path) => path.includes("part")),
-    ).toBe(false);
+    expect(files.get(neighbor)!.content).toEqual(new Uint8Array([1]));
+    expect([...files.keys()].some((path) => path.includes("rakazo-upload"))).toBe(false);
   });
 
   it("ends a command at its deadline with exit 124", async () => {

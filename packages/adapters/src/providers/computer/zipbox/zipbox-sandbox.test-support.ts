@@ -56,10 +56,14 @@ export class ZipboxEmulator implements ZipboxApi {
   private readonly running = new Map<string, () => void>();
   private sequence = 0;
 
-  async create(name: string, tier: ZipboxTier) {
+  async create(name: string, tier: ZipboxTier): Promise<ZipboxBox> {
     this.request(`create ${name} ${tier}`);
-    for (const [id, box] of this.boxes)
-      if (box.name === name) return { box: this.box(id), created: false };
+    // Like Zipbox, a create under a name the account holds returns that box, resumed.
+    for (const [id, box] of this.boxes) {
+      if (box.name !== name) continue;
+      box.status = "running";
+      return this.box(id);
+    }
     const id = `sbx_${++this.sequence}`;
     this.boxes.set(id, {
       name,
@@ -70,7 +74,7 @@ export class ZipboxEmulator implements ZipboxApi {
       published: new Set(),
       respond: desktopCommandResponder(),
     });
-    return { box: this.box(id), created: true };
+    return this.box(id);
   }
 
   async get(id: string) {
@@ -216,7 +220,7 @@ export class ZipboxEmulator implements ZipboxApi {
     }
     const desktop = box.respond(command) ?? fakeWorkspaceArchive(command, box.files);
     if (desktop) return desktop;
-    const join = command.match(/^cat -- (.+) > ('[^']+') && rm -f -- /);
+    const join = command.match(/^\{ cat -- (.+) > '[^']+' && mv -f -- '[^']+' ('[^']+'); \}/);
     if (join) {
       const parts = parse(join[1]!).filter((token): token is string => typeof token === "string");
       const content = Buffer.concat(parts.map((part) => box.files.get(part)!.content));
