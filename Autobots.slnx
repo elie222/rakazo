@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Autobots.Api/Autobots.Api.csproj" />
+    <Project Path="src/Autobots.AppHost/Autobots.AppHost.csproj" />
+    <Project Path="src/Autobots.ServiceDefaults/Autobots.ServiceDefaults.csproj" />
+    <Project Path="src/Autobots.Web/Autobots.Web.csproj" />
+    <Project Path="src/Autobots.Worker/Autobots.Worker.csproj" />
+  </Folder>
+</Solution>

@@ -42,3 +42,13 @@ Rules a check cannot hold. `pnpm checks`, `pnpm lint`, typecheck and the PR meta
 - After opening a PR, follow `.agents/skills/pr-watch/SKILL.md` until CI and review bots finish. Before fixing a bot finding, decide whether the code belongs; refute wrong findings with evidence instead of adding guards, and fix real ones in one push.
 - When reviewing a PR, judge it against this file and recommend removing code that does not belong.
 - New convention that can be checked mechanically: add a check under `scripts/checks/` (see its README) instead of prose here.
+
+## .NET (`cs-port`)
+
+The .NET port lives in `src/` and `tests/` (`Autobots.slnx`). The TypeScript tree stays as reference until it is removed. The same principles apply:
+
+- Clients never poll. Work starts at once in the process that has it. Side effects are idempotent.
+- A refusal the caller caused is a domain error extending `ClientException`. Let it propagate.
+- Model-facing text lives in `*.Prompt.cs`.
+- Tests are offline and deterministic. Call code directly instead of mocking.
+- Before you push, run `dotnet build`, `dotnet format --verify-no-changes` and `dotnet test`. CI runs the same steps on pull requests to `cs-port`.

@@ -55,3 +55,8 @@ apps/web/public/computer-screen/sdk/
 .claude/settings.local.json
 notes/
 plans/
+
+# .NET
+bin/
+obj/
+*.user
