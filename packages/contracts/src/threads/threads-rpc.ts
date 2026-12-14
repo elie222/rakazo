@@ -20,10 +20,11 @@ import {
   ExternalConversationPolicySchema,
   UpdateExternalConversationPolicyInput,
 } from "./external-conversations.js";
+import { MAX_PRODUCTS } from "./message-blocks.js";
 import { MessageReactionSchema } from "./reactions.js";
 import { SEARCH_QUERY_MAX_LENGTH, SearchQueryOutputSchema } from "./search.js";
 import { ChatAlertSchema, ThreadMessagePageSchema, ThreadSnapshotSchema } from "./thread.js";
-import { PinnedMessageSchema } from "./thread-message.js";
+import { CartItemSchema, PinnedMessageSchema } from "./thread-message.js";
 import {
   threadSendInput,
   threadSendOutput,
@@ -127,6 +128,40 @@ export const threadsRpc = {
     pins: oc.input(threadTarget).output(z.array(PinnedMessageSchema)),
     setPin: oc
       .input(threadTarget.safeExtend({ messageId: Id, pinned: z.boolean() }))
+      .output(z.object({ ok: z.literal(true) })),
+    cart: oc.input(threadTarget).output(z.array(CartItemSchema)),
+    setCartItem: oc
+      .input(
+        threadTarget.safeExtend({
+          messageId: Id,
+          index: z
+            .number()
+            .int()
+            .min(0)
+            .max(MAX_PRODUCTS - 1),
+          inCart: z.boolean(),
+        }),
+      )
+      .output(z.object({ ok: z.literal(true) })),
+    clearCart: oc
+      .input(
+        threadTarget.safeExtend({
+          /** Only these items, the ones a checkout handed off; omitted empties the cart. */
+          only: z
+            .array(
+              z.object({
+                messageId: Id,
+                index: z
+                  .number()
+                  .int()
+                  .min(0)
+                  .max(MAX_PRODUCTS - 1),
+              }),
+            )
+            .max(50)
+            .optional(),
+        }),
+      )
       .output(z.object({ ok: z.literal(true) })),
     react: oc
       .input(

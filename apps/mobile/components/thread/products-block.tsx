@@ -7,7 +7,7 @@ import {
   useLinkFavicon,
   useNativeLinkConfirm,
 } from "@rakazo/chat-ui/native";
-import type { ProductItem } from "@rakazo/contracts";
+import type { MessageBlock, ProductItem } from "@rakazo/contracts";
 import {
   productBuyTarget,
   productLinkHref,
@@ -37,6 +37,7 @@ import { useMobileTokens } from "../../lib/native/native";
 import { useThreadReadOnly } from "../../lib/thread/thread-read-only";
 import { NativeActionButton } from "../native/native-action-button";
 import type { MessageActionProps } from "./message-bubble";
+import { useThreadCartItems } from "./thread-cart";
 
 const CARD_GAP = 12;
 const CARD_MAX_WIDTH = 280;
@@ -46,14 +47,22 @@ export function ProductsBlockView({
   items,
   actionProps,
   target,
+  cart: { messageId, before },
 }: {
   items: readonly ProductItem[];
   actionProps: MessageActionProps;
   /** The chat whose composer an item's purchase or a sold-out item's restock watch is offered to. */
   target: { botId: string } | { groupId: string };
+  /** The message, and its blocks before these: cart positions count the product items before. */
+  cart: { messageId: string; before: readonly MessageBlock[] };
 }) {
   const { t } = useLingui();
   const readOnly = useThreadReadOnly();
+  const cartItems = useThreadCartItems();
+  const offset = before.reduce(
+    (total, block) => total + (block.kind === "products" ? block.items.length : 0),
+    0,
+  );
   const onBuy = readOnly
     ? undefined
     : (item: ProductItem) => {
@@ -112,6 +121,11 @@ export function ProductsBlockView({
             loads={loads}
             onFail={(src) => setFailed((current) => new Set(current).add(src))}
             onBuy={onBuy}
+            inCart={cartItems ? cartItems.has(messageId, offset + index) : undefined}
+            onCart={
+              cartItems?.set &&
+              ((inCart) => cartItems.set?.({ messageId, index: offset + index, inCart }))
+            }
           />
         ))}
       </ScrollView>
@@ -140,6 +154,8 @@ function ProductCard({
   loads,
   onFail,
   onBuy,
+  inCart,
+  onCart,
 }: {
   item: ProductItem;
   width: number;
@@ -149,6 +165,9 @@ function ProductCard({
   loads: (src: string) => boolean;
   onFail: (src: string) => void;
   onBuy?: (item: ProductItem) => void;
+  /** Absent where the chat has no cart. */
+  inCart?: boolean;
+  onCart?: (inCart: boolean) => void;
 }) {
   const { t } = useLingui();
   const open = useNativeLinkConfirm();
@@ -230,14 +249,29 @@ function ProductCard({
         />
       ) : (
         buy && (
-          <NativeActionButton
-            label={t`Buy`}
-            accessibilityLabel={t`Buy ${ph({ title: item.title })}`}
-            prominence="secondary"
-            size="compact"
-            onPress={() => buy(item)}
-            style={styles.action}
-          />
+          <View style={styles.actions}>
+            <NativeActionButton
+              label={t`Buy`}
+              accessibilityLabel={t`Buy ${ph({ title: item.title })}`}
+              prominence="secondary"
+              size="compact"
+              onPress={() => buy(item)}
+            />
+            {inCart !== undefined && (
+              <NativeActionButton
+                label={inCart ? t`In cart` : t`Add to cart`}
+                accessibilityLabel={
+                  inCart
+                    ? t`Remove ${ph({ title: item.title })} from cart`
+                    : t`Add ${ph({ title: item.title })} to cart`
+                }
+                prominence="secondary"
+                size="compact"
+                disabled={!onCart}
+                onPress={() => onCart?.(!inCart)}
+              />
+            )}
+          </View>
         )
       )}
       {notify && (
@@ -361,6 +395,13 @@ const styles = StyleSheet.create({
   card: { borderRadius: 24, borderWidth: StyleSheet.hairlineWidth, overflow: "hidden" },
   link: { flexGrow: 1 },
   action: { alignSelf: "flex-start", marginHorizontal: 16, marginBottom: 16 },
+  actions: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 8,
+    marginHorizontal: 16,
+    marginBottom: 16,
+  },
   photo: { alignItems: "center", justifyContent: "center", padding: 12 },
   photoImage: { width: "100%", height: "100%" },
   badge: {

@@ -557,6 +557,12 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["threads/exportMarkdown", { botId: "missing-bot" }],
       ["threads/pins", { botId: "missing-bot" }],
       ["threads/setPin", { botId: "missing-bot", messageId: "missing-message", pinned: true }],
+      ["threads/cart", { botId: "missing-bot" }],
+      [
+        "threads/setCartItem",
+        { botId: "missing-bot", messageId: "missing-message", index: 0, inCart: true },
+      ],
+      ["threads/clearCart", { botId: "missing-bot" }],
       ["threads/subscribe", { botId: "missing-bot", cursor: -1 }],
       ["threads/send", { botId: "missing-bot", text: "Nope" }],
       [
@@ -1108,6 +1114,12 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["threads/exportMarkdown", { botId: ownerBot.id }],
       ["threads/pins", { botId: ownerBot.id }],
       ["threads/setPin", { botId: ownerBot.id, messageId: "missing-message", pinned: true }],
+      ["threads/cart", { botId: ownerBot.id }],
+      [
+        "threads/setCartItem",
+        { botId: ownerBot.id, messageId: "missing-message", index: 0, inCart: true },
+      ],
+      ["threads/clearCart", { botId: ownerBot.id }],
       ["threads/subscribe", { botId: ownerBot.id, cursor: -1 }],
       ["threads/send", { botId: ownerBot.id, text: "intruder message" }],
       ["threads/send", { botId: ownerBot.id, artifactIds: [ownerArtifact.id] }],

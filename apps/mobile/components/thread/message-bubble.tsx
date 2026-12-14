@@ -181,6 +181,7 @@ function MessageBubbleBody(props: ComponentProps<typeof MessageBubbleContent>) {
           items={first.items}
           actionProps={props.actionProps}
           target={target}
+          cart={{ messageId: message.id, before: pieces.slice(0, index).flat() }}
         />
       );
     if (first.kind === "app")

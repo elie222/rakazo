@@ -1,6 +1,6 @@
 import { t } from "@lingui/core/macro";
 import type { ImperativeRouter, NativeStackNavigationOptions } from "expo-router";
-import { Pressable, View } from "react-native";
+import { Pressable, Text, View } from "react-native";
 import { iosAtLeast } from "../../../lib/native/native-controls";
 import type { BotProfileAction } from "../../bots/bot-actions-menu";
 import { BotProfileMenu, botActionsMenuItem } from "../../bots/bot-actions-menu";
@@ -44,6 +44,7 @@ export function threadHeaderRight({
   onInvite,
   onShowPins,
   menu,
+  cart,
   restore,
 }: {
   inGroup: boolean;
@@ -53,6 +54,7 @@ export function threadHeaderRight({
   onInvite?: () => void;
   onShowPins?: () => void;
   menu?: readonly BotProfileAction[];
+  cart?: { count: number; onPress: () => void };
   restore?: { onPress: () => void; pending?: boolean };
 }): NativeStackNavigationOptions {
   const onChatAction = readOnly ? undefined : inGroup ? onGroupSettings : onInvite;
@@ -73,7 +75,16 @@ export function threadHeaderRight({
           onPress: onShowPins,
         } as const)
       : null;
-  const actions = [chatAction, pinsAction].filter((action) => action !== null);
+  const cartAction = cart
+    ? ({
+        title: t`Cart (${cart.count})`,
+        ios: "cart",
+        android: "cart-outline",
+        onPress: cart.onPress,
+        badge: String(cart.count),
+      } as const)
+    : null;
+  const actions = [chatAction, pinsAction, cartAction].filter((action) => action !== null);
   const restoreOptions = restore
     ? trailingHeaderOptions(t`Restore`, restore.onPress, restore.pending)
     : undefined;
@@ -88,28 +99,33 @@ export function threadHeaderRight({
           // Listed from the trailing edge, so the "…" menu sits rightmost.
           ...(menu?.length ? [botActionsMenuItem(menu, menuLabel)] : []),
           ...actions.map(
-            ({ title, ios, onPress }) =>
+            (action) =>
               ({
                 type: "button",
-                label: title,
-                accessibilityLabel: title,
-                icon: { type: "sfSymbol", name: ios },
-                onPress,
+                label: action.title,
+                accessibilityLabel: action.title,
+                icon: { type: "sfSymbol", name: action.ios },
+                onPress: action.onPress,
+                ...("badge" in action ? { badge: { value: action.badge } } : {}),
               }) as const,
           ),
         ]
       : undefined,
     headerRight: () => (
       <View style={{ flexDirection: "row", alignItems: "center", gap: 16 }}>
-        {actions.toReversed().map(({ title, ios, android, onPress }) => (
+        {actions.toReversed().map((action) => (
           <Pressable
-            key={ios}
+            key={action.ios}
             accessibilityRole="button"
-            accessibilityLabel={title}
+            accessibilityLabel={action.title}
             hitSlop={8}
-            onPress={onPress}
+            onPress={action.onPress}
+            style={{ flexDirection: "row", alignItems: "center", gap: 4 }}
           >
-            <NativeSymbol ios={ios} android={android} size={21} color={color} />
+            <NativeSymbol ios={action.ios} android={action.android} size={21} color={color} />
+            {"badge" in action ? (
+              <Text style={{ color, fontVariant: ["tabular-nums"] }}>{action.badge}</Text>
+            ) : null}
           </Pressable>
         ))}
         {menu?.length ? <BotProfileMenu actions={menu} label={menuLabel} color={color} /> : null}

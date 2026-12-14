@@ -47,6 +47,7 @@ import {
 } from "../routines/routines.js";
 import { exportChat } from "../threads/chat-export.js";
 import { assertShownThread } from "../threads/chat-moved.js";
+import { clearThreadCart, listThreadCart, setThreadCartItem } from "../threads/thread-cart.js";
 import { skipThreadImage } from "../threads/thread-images.js";
 import { purgeClearedThreadMemory } from "../threads/thread-memory.js";
 import {
@@ -246,6 +247,22 @@ export function threadsRoutes(ctx: RouterContext) {
       setPin: authed.threads.setPin.handler(async ({ context, input }) => {
         const { threadId } = await resolveThreadTarget(deps.prisma, context.actor, input);
         await setMessagePin(deps.prisma, threadId, input.messageId, input.pinned);
+        return { ok: true };
+      }),
+      cart: authed.threads.cart.handler(async ({ context, input }) => {
+        const { threadId } = await resolveThreadTarget(deps.prisma, context.actor, input, {
+          includeArchived: true,
+        });
+        return listThreadCart(deps.prisma, threadId);
+      }),
+      setCartItem: authed.threads.setCartItem.handler(async ({ context, input }) => {
+        const { threadId } = await resolveThreadTarget(deps.prisma, context.actor, input);
+        await setThreadCartItem(deps.prisma, threadId, input);
+        return { ok: true };
+      }),
+      clearCart: authed.threads.clearCart.handler(async ({ context, input }) => {
+        const { threadId } = await resolveThreadTarget(deps.prisma, context.actor, input);
+        await clearThreadCart(deps.prisma, threadId, input.only);
         return { ok: true };
       }),
       messages: authed.threads.messages.handler(async ({ context, input }) => {
