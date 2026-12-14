@@ -287,7 +287,10 @@ printf '%s\n' \
 Then move the failed active tree to a separate path for diagnosis, move that attempt's
 `$RESTORE/previous` tree back to `$APPDATA` and recreate the application containers. If the
 first directory move failed, the old tree is still at `$APPDATA`. Inspect both paths before
-moving anything. Switching the tree alone does not roll back the database.
+moving anything. Switching the tree alone does not roll back the database. The rejected
+database stays as `rakazo_restore`, and so does one left by a refused swap. Once you no longer
+need it, drop it the way the next command drops the old one, with `:"restore"` in place of
+`:"previous"`.
 
 Once the restored application checks out, drop the old database to free its disk space:
 
