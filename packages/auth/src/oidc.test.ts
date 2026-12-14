@@ -25,6 +25,8 @@ const jwk = { ...publicKey.export({ format: "jwk" }), kid: "test-key", alg: "RS2
 let auth: Auth;
 let discoveryDown: boolean;
 let discoveryCalls: string[];
+/** Hides the default keys so a sign-in can only succeed through the configured document. */
+let scopedKeysOnly: boolean;
 let activeIssuer = issuer;
 let sequence: number;
 let cookies: string;
@@ -257,6 +259,7 @@ beforeEach(() => {
   };
   discoveryDown = false;
   discoveryCalls = [];
+  scopedKeysOnly = false;
   activeIssuer = issuer;
   sequence = 0;
   cookies = "";
@@ -289,7 +292,7 @@ beforeEach(() => {
       }
       if (url.pathname === "/client/jwks") return json({ keys: [jwk] });
       if (url.pathname === "/userinfo") return json(userInfoClaims);
-      if (url.pathname === "/jwks") return json({ keys: [jwk] });
+      if (url.pathname === "/jwks") return json({ keys: scopedKeysOnly ? [] : [jwk] });
       if (url.pathname === "/token") {
         const body = new URLSearchParams(String(init?.body));
         const code = body.get("code")!;
@@ -386,7 +389,7 @@ describe("oidcEmailVerified", () => {
 });
 
 describe("OIDC callbacks", () => {
-  it("loads discovery from the configured URL when the provider scopes its keys", async () => {
+  it("verifies the ID token with keys from the configured discovery document", async () => {
     const scoped = "/client/.well-known/openid-configuration";
     setup({
       oidc: {
@@ -399,6 +402,8 @@ describe("OIDC callbacks", () => {
         discoveryUrl: `${issuer}${scoped}`,
       },
     });
+    // The default key set is empty, so only the configured document's keys can sign this in.
+    scopedKeysOnly = true;
     expect((await request(await start())).headers.get("location")).toBe(`${origin}/app`);
     expect(discoveryCalls.length).toBeGreaterThan(0);
     expect(discoveryCalls.every((path) => path === scoped)).toBe(true);
