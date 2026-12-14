@@ -91,18 +91,21 @@ describe("mail handler", () => {
       const { handler, context, run } = setup({
         search_mac_mail: { ok: true, data: { messages: [] } },
       });
+      const query = "Plan\nSent\u202eX";
       const prepared = await handler.prepare(
-        { action: "search_mac_mail", input: { mailbox, query: "Plan" } },
+        { action: "search_mac_mail", input: { mailbox, query } },
         context,
       );
       expect(context.confirm).toHaveBeenCalledWith(
-        expect.objectContaining({ detail: mailbox === "sent" ? "Sent\nPlan" : "Inbox\nPlan" }),
+        expect.objectContaining({
+          detail: `${mailbox === "sent" ? "Sent" : "Inbox"}\nPlan ↵ Sent\\u{202e}X`,
+        }),
       );
       if (!("perform" in prepared)) throw new Error("expected a search");
       await prepared.perform();
       expect(run).toHaveBeenCalledWith({
         action: "search_mac_mail",
-        input: expect.objectContaining({ mailbox }),
+        input: expect.objectContaining({ mailbox, query }),
       });
     },
   );

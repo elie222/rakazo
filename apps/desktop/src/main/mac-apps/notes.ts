@@ -2,7 +2,7 @@ import { NOTE_TEXT_MAX, NoteSummary, NotesOperation, NotesResults } from "@rakaz
 import { t } from "../i18n.js";
 import { reportDesktopError } from "../system/monitoring.js";
 import type { MacAppHandler } from "./mac-apps.js";
-import { helperFailure, oneLine, UNAVAILABLE } from "./mac-apps.js";
+import { helperFailure, oneLine, previewField, UNAVAILABLE } from "./mac-apps.js";
 import type { MacHelperAnswer } from "./mac-helper.js";
 import { macScript, runMacHelper } from "./mac-helper.js";
 import { NOTES_SCRIPT } from "./notes-script.js";
@@ -87,7 +87,7 @@ export function createNotesHandler(run: RunNotesScript): MacAppHandler {
         if (
           !(await confirm({
             title: t("Search notes?"),
-            detail: operation.input.query,
+            detail: previewField(operation.input.query),
             action: t("Allow"),
           }))
         )
@@ -106,7 +106,7 @@ export function createNotesHandler(run: RunNotesScript): MacAppHandler {
       if (
         !(await confirm({
           title: t("Add note?"),
-          detail: [title, text].filter(Boolean).join("\n\n"),
+          detail: [previewField(title), previewField(text)].filter(Boolean).join("\n\n"),
           action: t("Add"),
         }))
       )

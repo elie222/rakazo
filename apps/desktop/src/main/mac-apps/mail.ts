@@ -2,7 +2,7 @@ import { MAIL_TEXT_MAX, MailOperation, MailResults } from "@rakazo/contracts";
 import { t } from "../i18n.js";
 import { reportDesktopError } from "../system/monitoring.js";
 import type { MacAppHandler } from "./mac-apps.js";
-import { helperFailure, oneLine, UNAVAILABLE } from "./mac-apps.js";
+import { helperFailure, oneLine, previewField, UNAVAILABLE } from "./mac-apps.js";
 import type { MacHelperAnswer } from "./mac-helper.js";
 import { macScript, runMacHelper } from "./mac-helper.js";
 import { MAIL_SCRIPT } from "./mail-script.js";
@@ -105,7 +105,7 @@ export function createMailHandler(run: RunMailScript): MacAppHandler {
         if (
           !(await confirm({
             title: t("Search Mail?"),
-            detail: [mailboxLabel(search.mailbox), search.query].join("\n"),
+            detail: [mailboxLabel(search.mailbox), previewField(search.query)].join("\n"),
             action: t("Allow"),
           }))
         )
@@ -126,7 +126,9 @@ export function createMailHandler(run: RunMailScript): MacAppHandler {
       if (
         !(await confirm({
           title: t("Create email draft?"),
-          detail: [recipients, subject, text].filter(Boolean).join("\n\n"),
+          detail: [recipients, previewField(subject), previewField(text)]
+            .filter(Boolean)
+            .join("\n\n"),
           action: t("Create"),
         }))
       )

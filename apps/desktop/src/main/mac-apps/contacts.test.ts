@@ -22,6 +22,16 @@ async function run(operation: unknown, ctx: MacAppContext) {
 }
 
 describe("contactsHandler", () => {
+  it("shows controls visibly and searches the original contact query", async () => {
+    const query = "Ada\r\nWork\u202e123";
+    const ctx = context({ search: { ok: true, data: [] } });
+    await run({ action: "search_contacts", input: { query } }, ctx);
+    expect(ctx.confirm).toHaveBeenCalledWith(
+      expect.objectContaining({ detail: "Ada ↵ Work\\u{202e}123" }),
+    );
+    expect(ctx.helper).toHaveBeenCalledWith("search", expect.objectContaining({ query }));
+  });
+
   it("reports a refused permission as denied before asking the person", async () => {
     const ctx = context({ access: { ok: false, error: "denied" } });
     expect(await run(search, ctx)).toEqual({ status: "denied" });

@@ -33,6 +33,21 @@ describe("notes handler", () => {
     expect(context.confirm).not.toHaveBeenCalled();
   });
 
+  it("keeps the Notes search in one row without changing the query", async () => {
+    const query = "Team\u2028Folder\u2066X";
+    const { handler, context, run } = setup({ search_notes: { ok: true, data: { notes: [] } } });
+    const prepared = await handler.prepare({ action: "search_notes", input: { query } }, context);
+    expect(context.confirm).toHaveBeenCalledWith(
+      expect.objectContaining({ detail: "Team ↵ Folder\\u{2066}X" }),
+    );
+    if (!("perform" in prepared)) throw new Error("expected a search");
+    await prepared.perform();
+    expect(run).toHaveBeenCalledWith({
+      action: "search_notes",
+      input: expect.objectContaining({ query }),
+    });
+  });
+
   it("writes nothing when the person cancels", async () => {
     const { handler, context, run } = setup({}, false);
     expect(await handler.prepare(create, context)).toEqual({ status: "cancelled" });
