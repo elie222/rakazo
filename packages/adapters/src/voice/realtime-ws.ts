@@ -14,9 +14,27 @@ const MAX_MESSAGE_BYTES = 4 * 1024 * 1024;
 /** Drop audio writes if the provider socket already has > 1 MiB queued to bound memory/CPU. */
 const MAX_BUFFERED_BYTES = 1024 * 1024;
 
+const upgradeRefusal = Symbol("upgradeRefusal");
+type UpgradeRefusal = "rate_limited" | "refused";
+
+/** A rate limit refuses the upgrade too, but the caller can retry without changing settings. */
+export function realtimeUpgradeError(status: number, provider: string): Error {
+  const error = voiceRequestError(status, provider, "starting a call", null);
+  if (status < 400 || status >= 500 || status === 408) return error;
+  const refusal: UpgradeRefusal = status === 429 ? "rate_limited" : "refused";
+  return Object.assign(error, { [upgradeRefusal]: refusal });
+}
+
+export function realtimeUpgradeRefusal(error: unknown): UpgradeRefusal | undefined {
+  return error instanceof Error && upgradeRefusal in error
+    ? (error[upgradeRefusal] as UpgradeRefusal)
+    : undefined;
+}
+
 interface RealtimeSocketHandle {
   /** Sends a JSON frame; drops `dropIfBackedUp` audio frames when outbound backpressure is high. */
   send(payload: Record<string, unknown>, options?: { dropIfBackedUp?: boolean }): void;
+  readonly opened: boolean;
   markOpened(): void;
   fail(error: Error): void;
   close(): Promise<void>;
@@ -78,6 +96,9 @@ export function openRealtimeSocket<T>(
         if (options?.dropIfBackedUp && ws.bufferedAmount > MAX_BUFFERED_BYTES) return;
         ws.send(JSON.stringify(payload));
       },
+      get opened() {
+        return opened;
+      },
       markOpened: () => {
         if (!opened) {
           opened = true;
@@ -106,7 +127,7 @@ export function openRealtimeSocket<T>(
     ws.on("unexpected-response", (req, res) => {
       lastError = `handshake ${res.statusCode ?? 0}`;
       clearTimeout(openTimer);
-      reject(voiceRequestError(res.statusCode ?? 0, config.providerName, "starting a call", null));
+      reject(realtimeUpgradeError(res.statusCode ?? 0, config.providerName));
       res.resume();
       req.destroy();
     });
@@ -152,9 +173,11 @@ interface ServerEvent {
   };
 }
 
-/** Classify only explicit account refusals. Provider text may contain private details. */
-function realtimeError(provider: string, reason: string): Error {
+/** Only explicit fatal errors end an established session. Never forward provider text. */
+function realtimeError(provider: string, reason: string | number | undefined): Error | undefined {
   switch (reason) {
+    case 401:
+    case 403:
     case "401":
     case "403":
     case "invalid_api_key":
@@ -162,12 +185,17 @@ function realtimeError(provider: string, reason: string): Error {
     case "permission_denied":
     case "insufficient_permissions":
       return voiceRequestError(403, provider, "starting a call", null);
+    case 402:
     case "402":
     case "insufficient_quota":
     case "insufficient_credits":
       return voiceRequestError(402, provider, "starting a call", null);
-    default:
+    case "server_error":
+    case "session_expired":
+    case "session_limit_exceeded":
       return new VoiceProviderUnavailableError();
+    default:
+      return undefined;
   }
 }
 
@@ -254,15 +282,12 @@ export function openOpenAiStyleRealtimeSession(
             return;
           case "error": {
             const { type, code } = event.error ?? {};
-            // The current reply can still finish when a second create or a late cancel races it.
-            const reason = String(code ?? type);
-            if (
-              reason === "conversation_already_has_active_response" ||
-              reason === "response_cancel_not_active"
-            )
-              return;
             log.warn(`${config.providerName} realtime error`, { errorType: type, errorCode: code });
-            handle.fail(realtimeError(config.providerName, reason));
+            // A rejected item (for example after interruption) need not end an active session.
+            const failure =
+              realtimeError(config.providerName, code) ?? realtimeError(config.providerName, type);
+            if (failure || !handle.opened)
+              handle.fail(failure ?? new VoiceProviderUnavailableError());
             return;
           }
         }

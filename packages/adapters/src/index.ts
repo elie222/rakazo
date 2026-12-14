@@ -411,6 +411,7 @@ export { isLazyCatalogControlRoute } from "./tools/lazy-tool-catalog.js";
 export * from "./tools/schedule-tools.js";
 export * from "./tools/skill-tools.js";
 export * from "./voice/credential-consent.js";
+export { realtimeUpgradeError, realtimeUpgradeRefusal } from "./voice/realtime-ws.js";
 export * from "./voice/voice-factory.js";
 export { VoiceProviderRefusedError, VoiceProviderUnavailableError } from "./voice/voice-http.js";
 export * from "./voice/voice-model-connection.js";

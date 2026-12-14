@@ -1,4 +1,5 @@
 import { VoiceAccountError } from "@rakazo/adapter-kit";
+import { realtimeUpgradeError } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
 import { asSystem, createDb, runAsTenant } from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -94,28 +95,32 @@ suite("hosted speech dispatch (PostgreSQL, offline adapter)", () => {
     await db.prisma.$disconnect();
     await db.pool.end();
   });
-  it("releases refused live calls for fallback speech but retains uncertain starts", async () => {
-    const tenant = { userId: "fake-live-user", spaceId: "fake-live-space" } as Actor;
-    await plannedSpace(tenant.spaceId);
-    await runAsTenant(tenant, async () => {
-      const start = (error: Error) =>
-        openDeploymentSession(
-          db.prisma,
-          tenant,
-          "scripted",
-          { ...price, unit: "seconds", maxRequestMicros: 3_000_000 },
-          async () => {
-            throw error;
-          },
-        );
-      const refusal = new VoiceAccountError("VOICE_KEY_REJECTED", "Forbidden");
-      await expect(start(refusal)).rejects.toBe(refusal);
-      expect((await effectiveVoiceStatus(deps, tenant)).transcribe).toBe(true);
-      const timeout = new Error("Timed out");
-      await expect(start(timeout)).rejects.toBe(timeout);
-      expect((await effectiveVoiceStatus(deps, tenant)).transcribe).toBe(false);
-    });
-  });
+  it.each([
+    ["rejected-key", realtimeUpgradeError(403, "Test"), true],
+    ["rate-limit", realtimeUpgradeError(429, "Test"), true],
+    ["timeout", realtimeUpgradeError(408, "Test"), false],
+    ["after-upgrade", new VoiceAccountError("VOICE_KEY_REJECTED", "Forbidden"), false],
+  ] as const)(
+    "releases the live reservation only for a refused upgrade (%s)",
+    async (name, error, released) => {
+      const tenant = { userId: `fake-live-${name}`, spaceId: `fake-live-space-${name}` } as Actor;
+      await plannedSpace(tenant.spaceId);
+      await runAsTenant(tenant, async () => {
+        await expect(
+          openDeploymentSession(
+            db.prisma,
+            tenant,
+            "scripted",
+            { ...price, unit: "seconds", maxRequestMicros: 3_000_000 },
+            async () => {
+              throw error;
+            },
+          ),
+        ).rejects.toBe(error);
+        expect((await effectiveVoiceStatus(deps, tenant)).transcribe).toBe(released);
+      });
+    },
+  );
   it.each(["synthesize", "transcribe"] as const)(
     "admits an affordable %s even when the other operation exceeds the remaining allowance",
     async (operation) => {

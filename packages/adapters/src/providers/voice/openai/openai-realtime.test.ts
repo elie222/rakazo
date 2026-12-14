@@ -6,6 +6,7 @@ import type { AdapterContext, RealtimeVoiceEvent } from "@rakazo/adapter-kit";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { WebSocket } from "ws";
 import { WebSocketServer } from "ws";
+import { realtimeUpgradeRefusal } from "../../../voice/realtime-ws.js";
 import { OPENAI_REALTIME_MODEL, openOpenAIRealtimeSession } from "./openai-realtime.js";
 
 const context = {
@@ -211,6 +212,7 @@ describe("OpenAI realtime session", () => {
     [403, "VOICE_KEY_REJECTED"],
     ["insufficient_quota", "VOICE_OUT_OF_CREDIT"],
     ["server_error", "SERVICE_UNAVAILABLE"],
+    ["invalid_request_error", "SERVICE_UNAVAILABLE"],
   ] as const)(
     "classifies a %s frame before setup without exposing provider text",
     async (code, expected) => {
@@ -234,6 +236,12 @@ describe("OpenAI realtime session", () => {
         error: { code: "conversation_already_has_active_response" },
       }),
     );
+    server.send(
+      JSON.stringify({
+        type: "error",
+        error: { type: "invalid_request_error", code: "item_not_found" },
+      }),
+    );
     server.send(JSON.stringify({ type: "response.output_audio.delta", delta: "AAEC" }));
     server.send(
       JSON.stringify({
@@ -250,7 +258,9 @@ describe("OpenAI realtime session", () => {
 
   it("fails to open when the key is refused", async () => {
     rejectUpgrade = true;
-    await expect(open()).rejects.toMatchObject({ code: "VOICE_KEY_REJECTED" });
+    const failure = await open().catch((error: unknown) => error);
+    expect(failure).toMatchObject({ code: "VOICE_KEY_REJECTED" });
+    expect(realtimeUpgradeRefusal(failure)).toBe("refused");
     expect(events).toEqual([]);
   });
 });

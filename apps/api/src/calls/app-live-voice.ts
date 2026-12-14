@@ -6,8 +6,7 @@ import type {
   RealtimeVoiceSession,
   RealtimeVoiceSessionRequest,
 } from "@rakazo/adapter-kit";
-import { VoiceAccountError } from "@rakazo/adapter-kit";
-import { LiveVoiceBridge, VoiceProviderRefusedError } from "@rakazo/adapters";
+import { LiveVoiceBridge, realtimeUpgradeRefusal } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 import type { PrismaClient, SpeechPrice, ThreadEvents } from "@rakazo/db";
@@ -40,14 +39,7 @@ export async function openDeploymentSession(
   try {
     return { session: await open(), speechCostId };
   } catch (error) {
-    // Only a refused upgrade proves no session started. Keep ambiguous failures reserved.
-    if (
-      error instanceof VoiceAccountError ||
-      (error instanceof VoiceProviderRefusedError &&
-        error.status >= 400 &&
-        error.status < 500 &&
-        error.status !== 408)
-    ) {
+    if (realtimeUpgradeRefusal(error)) {
       await bestEffort(
         "live-voice.settle-refused",
         settleSpeech(prisma, speechCostId, {

@@ -5,6 +5,7 @@ import type { PrismaClient } from "@rakazo/db";
 import { findDefaultVoiceCredential, runAsTenant } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { hasCredentialVoiceConsent } from "../voice/credential-consent.js";
+import { realtimeUpgradeRefusal } from "../voice/realtime-ws.js";
 import { VoiceProviderRefusedError, VoiceProviderUnavailableError } from "../voice/voice-http.js";
 import { resolveVoiceKey } from "../voice/voice-model-connection.js";
 import { knownVoiceProvider } from "../voice/voice-providers.js";
@@ -20,7 +21,7 @@ export function phoneVoiceFailure(error: unknown): string {
       ? "Add credit to the voice provider account before calling."
       : "Check the voice connection and its realtime access before calling.";
   }
-  if (error instanceof VoiceProviderRefusedError && error.status !== 429 && error.status !== 408)
+  if (realtimeUpgradeRefusal(error) === "refused")
     return "The voice provider refused the call. Check its realtime settings.";
   if (
     error instanceof VoiceProviderUnavailableError ||
