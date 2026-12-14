@@ -1,5 +1,4 @@
-import type { CalendarOperation } from "@rakazo/contracts";
-import { CalendarResults } from "@rakazo/contracts";
+import { CalendarOperation, CalendarResults } from "@rakazo/contracts";
 import { offsetDateTime } from "@rakazo/core";
 import { calendarOffsetRefusal } from "./personal-calendar.tool-definition.js";
 
@@ -69,4 +68,12 @@ export function calendarOffsetError(operation: CalendarOperation): string | unde
   if (operation.action === "create_reminder" && operation.input.due)
     return offsetError("due.at", operation.input.due.at, operation.input.due.timeZone);
   return undefined;
+}
+
+/** Why a calendar write would be refused by its handler, known before the owner is asked to approve it. */
+export function calendarWriteRefusal(name: string, args: unknown): string | undefined {
+  if (name !== "create_calendar_event" && name !== "create_reminder") return undefined;
+  const operation = CalendarOperation.safeParse({ action: name, input: args });
+  if (!operation.success) return operation.error.issues[0]?.message ?? "Invalid calendar request.";
+  return calendarOffsetError(operation.data);
 }

@@ -1,6 +1,10 @@
 import { CalendarOperation } from "@rakazo/contracts";
 import { expect, test } from "vitest";
-import { calendarOffsetError, calendarTimesIn } from "./calendar-local-times.js";
+import {
+  calendarOffsetError,
+  calendarTimesIn,
+  calendarWriteRefusal,
+} from "./calendar-local-times.js";
 
 const calendar = { source: "connected", accountId: "account", calendarId: "work" };
 
@@ -115,4 +119,21 @@ test("a calendar write is refused when its offset is not the zone's at that time
     );
   expect(reminder("2024-01-15T15:00:00+10:30")).toBeUndefined();
   expect(reminder("2024-01-15T15:00:00+09:30")).toContain("due.at is written with offset +09:30");
+});
+
+test("a calendar write the handler would refuse is known before approval", () => {
+  const event = (start: string, end: string) => ({
+    calendar,
+    event: { title: "Review", timing: { allDay: false, start, end, timeZone: "America/New_York" } },
+  });
+  const write = (start: string, end: string) =>
+    calendarWriteRefusal("create_calendar_event", event(start, end));
+  expect(write("2024-01-15T10:00:00-05:00", "2024-01-15T10:30:00-05:00")).toBeUndefined();
+  expect(write("2024-01-15T10:00:00-05:00", "2024-01-15T10:30:00-04:00")).toContain(
+    "The end must follow the start",
+  );
+  expect(write("2024-01-15T10:00:00-04:00", "2024-01-15T11:00:00-04:00")).toContain(
+    "start is written with offset -04:00",
+  );
+  expect(calendarWriteRefusal("list_calendar_events", {})).toBeUndefined();
 });
