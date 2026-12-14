@@ -1,4 +1,9 @@
-import { BotAvatarSetSchema, isBotAvatarValue, resolveBotAvatarSet } from "@rakazo/contracts";
+import {
+  BotAvatarSetSchema,
+  canCreateAvatarDesigner,
+  isBotAvatarValue,
+  resolveBotAvatarSet,
+} from "@rakazo/contracts";
 import {
   avatarEyeRects,
   avatarIdentitySeed,
@@ -27,6 +32,7 @@ import {
   shippedBotAvatarShapePath,
   wardrobeChoices,
 } from "@rakazo/core/avatar-art";
+import { newClientId } from "@rakazo/core/call-client";
 import { avatarMessage } from "@rakazo/i18n/avatar-messages";
 import { avatarSetRequest } from "@rakazo/i18n/avatar-set-request";
 import type { Result, Sources } from "../../app.contract.d.ts";
@@ -176,27 +182,31 @@ export const avatarSources: Pick<
       })),
     ],
   }),
-  botAvatarRequest: async ([spaceId], store) => {
-    const { available } = await rpc(store, "botAvatars/generation", undefined, {
+  botAvatarRequest: async ([spaceId, designer], store) => {
+    const generation = await rpc(store, "botAvatars/generation", undefined, {
       space: spaceId || undefined,
     });
-    return available ? avatarRequest : "";
+    return (designer ? canCreateAvatarDesigner(generation) : generation.available)
+      ? avatarRequest
+      : "";
   },
-  createAvatarDesigner: async ([space, retryId], store, storage) => {
+  createAvatarDesigner: async ([space, retryId, retryKey], store, storage) => {
+    let requestId = retryKey;
     let id = "";
     const { error } = await reply(async () => {
       const base = serverBase(store);
       const token = store.get(KEPT.token);
       if (!space || !token) return;
+      requestId ||= newClientId();
       const createdId =
         retryId ||
-        (await rpc(store, "botAvatars/createDesigner", undefined, { base, token, space })).id;
+        (await rpc(store, "botAvatars/createDesigner", { requestId }, { base, token, space })).id;
       const isCurrent = () => store.get(KEPT.token) === token && serverBase(store) === base;
       if (!isCurrent()) return;
       id = createdId;
       await keepNewBotDraft(storage, id, avatarSetRequest.message, isCurrent);
     });
-    return { id, error };
+    return { id, requestId, error };
   },
   saveBotAppearance: (
     [

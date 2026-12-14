@@ -1,3 +1,4 @@
+import { useLingui } from "@lingui/react/macro";
 import type { BotAvatarSet } from "@rakazo/contracts";
 import { avatarPackSamples } from "@rakazo/core/illustrated-avatar";
 import { avatarPackOptions } from "@rakazo/i18n/avatar-label";
@@ -12,22 +13,25 @@ export function AvatarPackPicker({
   value,
   disabled = false,
   onChange,
+  onCustom,
 }: {
   label: string;
   value?: BotAvatarSet;
   disabled?: boolean;
+  onCustom?: () => void;
   onChange: (set: BotAvatarSet) => void;
 }) {
+  const { t } = useLingui();
   const tokens = useMobileTokens();
   const sample = avatarPackSamples[0]!;
   const packs = avatarPackOptions(value, onChange);
   return (
     <MenuPickerMenu
       label={label}
-      choices={packs.choices}
+      choices={onCustom ? [...packs.choices, { key: "custom", label: t`Custom…` }] : packs.choices}
       value={packs.value}
       disabled={disabled}
-      onChange={packs.select}
+      onChange={(key) => (key === "custom" ? onCustom?.() : packs.select(key))}
     >
       <View style={{ flexDirection: "row", gap: 6, alignItems: "center", paddingVertical: 8 }}>
         <Text style={{ flex: 1, fontSize: 16, color: tokens.foreground }}>{label}</Text>
