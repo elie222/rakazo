@@ -1075,6 +1075,57 @@ describe("ObjectAgentHomeStore", () => {
     expect(await readFile(path.join(store.pathFor("bot-1"), "file"), "utf8")).toBe("edited");
   });
 
+  it("rehydrates before installing an import if another host detached its cache", async () => {
+    const { store, storage, records, root, otherHost } = await setup();
+    await store.commit("bot-1", await staged({ kept: "original" }), context);
+    const other = new ObjectAgentHomeStore(root, storage, records);
+    const stage = store.createStaging.bind(store);
+    vi.spyOn(store, "createStaging").mockImplementationOnce(async (...args) => {
+      const staged = await stage(...args);
+      await other.remove("bot-1");
+      return staged;
+    });
+    await store.writeFile("bot-1", "new", "imported", context);
+    expect(await exported(await otherHost(), "bot-1")).toEqual({
+      kept: "original",
+      new: "imported",
+    });
+  });
+
+  it("stages imports beside the home when the scratch path is unavailable and refuses directories", async () => {
+    const { store, root, otherHost } = await setup();
+    await writeFile(path.join(root, "staging"), "not a directory");
+    await store.writeFile("bot-1", "dir/file", "original", context);
+    await expect(store.writeFile("bot-1", "dir", "replacement", context)).rejects.toMatchObject({
+      kind: "BAD_REQUEST",
+    });
+    expect(await exported(await otherHost(), "bot-1")).toEqual({ "dir/file": "original" });
+  });
+
+  it("opens a newer checkpoint and temporarily retains an oversized conflicting import", async () => {
+    const { root, storage, records, otherHost } = await setup();
+    const store = new ObjectAgentHomeStore(root, storage, records, undefined, {
+      maxBytes: 8,
+      maxFiles: 10,
+    });
+    await expect(store.writeFile("bot-1", "file", "too large", context)).rejects.toThrow(
+      WorkspaceTooLargeError,
+    );
+    const worker = await otherHost();
+    await worker.commit("bot-1", await staged({ file: "new" }), context);
+    expect(await exported(store, "bot-1")).toEqual({ file: "new" });
+    const homes = path.join(root, "homes");
+    const rejected = (await readdir(homes)).find((name) => name.startsWith(".recovery-"))!;
+    expect(await readFile(path.join(homes, rejected, "bot-1/file"), "utf8")).toBe("too large");
+    await store.writeFile("bot-1", "file", "fits", context);
+    expect(await worker.readFile("bot-1", "file", context)).toBe("fits");
+    const later = Date.now() + 20 * 60_000;
+    await store.evictIdleCaches(later, { space: { blocks: 100, bavail: 50 } });
+    expect(await readdir(homes)).toContain(rejected);
+    await store.evictIdleCaches(later, { space: { blocks: 100, bavail: 10 } });
+    expect(await readdir(homes)).not.toContain(rejected);
+  });
+
   it("keeps the original file and revision when staging a replacement fails", async () => {
     const { root, store } = await setup();
     await store.commit("bot-1", await staged({ file: "original" }), context);

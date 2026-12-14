@@ -10,6 +10,7 @@ import type {
   PortableFile,
   WorkspaceExportLimits,
 } from "@rakazo/adapter-kit";
+import { WorkspaceTooLargeError } from "@rakazo/adapter-kit";
 import { retry } from "@rakazo/core";
 import { ContentDecryptionError, LeaseLostError, openArtifact, sealArtifact } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
@@ -166,7 +167,14 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
     content: string,
     _context: AdapterContext,
   ) {
-    await this.reading(botId, () => this.saveCache(botId, undefined, { filePath, content }));
+    await retry(
+      () => this.reading(botId, () => this.saveCache(botId, undefined, { filePath, content })),
+      {
+        attempts: 3,
+        delayMs: 0,
+        retryable: (error) => error instanceof StaleHomeCacheError,
+      },
+    );
   }
 
   /**
@@ -235,12 +243,18 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
   private saveCache(botId: string, checkpoint?: MountedHomeCheckpoint, edit?: FileEdit) {
     return this.withBotWrite(botId, async () => {
       checkpoint?.lease.signal.throwIfAborted();
+      const marker = edit ? await this.localRevision(botId) : undefined;
       const { stored, local } = await this.loadCacheRevision(botId, checkpoint);
       const base = stored?.revision ?? null;
       if (base && (local !== base || !(await this.hasCache(botId))))
         throw new StaleHomeCacheError();
       return (
-        await this.upload(botId, { base, checkpoint, edit, restoreId: stored?.restoreId ?? null })
+        await this.upload(botId, {
+          base,
+          checkpoint,
+          edit: edit && { ...edit, marker },
+          restoreId: stored?.restoreId ?? null,
+        })
       ).revision;
     });
   }
@@ -310,10 +324,17 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
   ): Promise<number> {
     const { space, signal } = options;
     const homes = await this.localHomes();
-    if (!homes.length) return 0;
     const disk =
-      space ?? (await bestEffort("check free space for home cache cleanup", statfs(this.root)));
+      space ??
+      (await bestEffort(
+        "check free space for home cache cleanup",
+        statfs(path.join(this.root, "homes")).catch((error: unknown) => {
+          if ((error as NodeJS.ErrnoException)?.code !== "ENOENT") throw error;
+          return undefined;
+        }),
+      ));
     const idleMs = disk && disk.bavail < disk.blocks / 4 ? 3 * READER_HEARTBEAT_MS : IDLE_CACHE_MS;
+    await this.removeRejectedImports(now - idleMs, signal);
     let evicted = 0;
     for (const botId of homes) {
       if (signal?.aborted) break;
@@ -351,7 +372,7 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
             await this.touchRevision(botId);
             return this.localRevision(botId);
           });
-          const { stored, local, fromStorage, recoveredMarker } =
+          const { stored, local, fromStorage, recoveredMarker, keepRejected } =
             await this.loadCacheRevision(botId);
           signal?.throwIfAborted();
           const publish = (install: () => Promise<void>) =>
@@ -391,7 +412,7 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
             },
             (install) =>
               publish(async () => {
-                await install();
+                await install(keepRejected);
                 await this.markDownloaded(botId);
                 await super.writeRevision(botId, revision);
               }),
@@ -434,7 +455,11 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
           base: stored.revision,
           restoreId: stored.restoreId,
           conflict: { marker: local, storageId: stored.storageId },
+        }).catch((error: unknown) => {
+          if (error instanceof WorkspaceTooLargeError) return undefined;
+          throw error;
         });
+        if (!recovered) return { stored, local: undefined, fromStorage, keepRejected: true };
         // A failed download can now retry without creating another recovery version.
         await this.records.withCacheLock(botId, async () => {
           if ((await this.localRevision(botId)) !== local) throw new StaleHomeCacheError();
@@ -498,7 +523,7 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
     options: {
       base?: string | null;
       restoreId?: string | null;
-      edit?: FileEdit;
+      edit?: FileEdit & { marker: string | undefined };
       conflict?: { marker: string; storageId: string };
       verify?: boolean;
       source?: string;
@@ -526,14 +551,18 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
     // Until the retry commits, its proposal must still protect the original edit.
     const editing = !!options.edit || cacheProposal(marker)?.edit;
     const proposal = JSON.stringify(editing ? { ...save, edit: true } : save);
-    if (options.edit) {
+    const edit = options.edit;
+    if (edit) {
       if (base !== stored.revision) throw new HomeSaveConflictError();
-      await this.stageHomeEdit(botId, options.edit, (install) =>
+      await this.stageHomeEdit(botId, edit, (install) =>
         this.records.withCacheLock(botId, async (state) => {
           const current = await state();
           if (current?.storedRevision !== base || current.restoreId !== restoreId)
             throw new HomeSaveConflictError();
           const previous = await this.localRevision(botId);
+          // Another process may have detached the validated copy during staging.
+          if (previous !== edit.marker || (base && (!previous || !(await this.hasCache(botId)))))
+            throw new StaleHomeCacheError();
           await this.writeRevision(botId, proposal);
           try {
             await install();

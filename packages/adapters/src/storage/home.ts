@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { constants, createWriteStream } from "node:fs";
 import {
   access,
@@ -31,7 +31,7 @@ import type {
 } from "@rakazo/adapter-kit";
 import { SandboxFileTooLargeError } from "@rakazo/adapter-kit";
 import { bestEffort } from "@rakazo/logging";
-import { fileHandlePath, renameIntoDirectory } from "./file-handle-path.js";
+import { fileHandlePath, InvalidHomeFileError, renameIntoDirectory } from "./file-handle-path.js";
 import {
   isTaggedCacheDirectory,
   shouldSkipPortableWorkspaceFile,
@@ -103,7 +103,8 @@ export class LocalAgentHomeStore implements AgentHomeStore {
   protected async replaceHome(
     botId: string,
     fill: (staging: string) => Promise<void>,
-    publish: (install: () => Promise<void>) => Promise<void> = (install) => install(),
+    publish: (install: (keepRejected?: boolean) => Promise<void>) => Promise<void> = (install) =>
+      install(),
   ) {
     await this.recoverInterruptedCommit(botId);
     const dest = this.botDir(botId);
@@ -115,19 +116,22 @@ export class LocalAgentHomeStore implements AgentHomeStore {
     const stopHeartbeat = keepFresh(staging);
     try {
       await fill(staging);
-      await publish(async () => {
+      await publish(async (keepRejected) => {
         await removeTree(previous);
-        if (await pathExists(dest)) await rename(dest, previous);
+        const backup = keepRejected
+          ? path.join(await mkdtemp(path.join(parent, recoveryPrefix(botId))), botId)
+          : previous;
+        if (await pathExists(dest)) await rename(dest, backup);
         try {
           await rename(staging, dest);
         } catch (error) {
-          if (!(await pathExists(dest)) && (await pathExists(previous))) {
-            await rename(previous, dest).catch(() => undefined);
+          if (!(await pathExists(dest)) && (await pathExists(backup))) {
+            await rename(backup, dest).catch(() => undefined);
           }
           throw error;
         }
         // Delete the old tree outside the shared lock. The staging name is now free.
-        await moveIfPresent(previous, staging);
+        if (!keepRejected) await moveIfPresent(previous, staging);
       });
     } finally {
       stopHeartbeat();
@@ -139,7 +143,9 @@ export class LocalAgentHomeStore implements AgentHomeStore {
    * A new directory on the data volume for a computer's files on their way into the store.
    * It is touched while in use; call `remove` when done.
    */
-  async createStaging(): Promise<StagingDirectory> {
+  async createStaging(purpose: "export" | "edit" = "export"): Promise<StagingDirectory> {
+    if (purpose === "edit")
+      return createStagingDirectory(path.join(this.root, "homes"), ".staging-");
     return createStagingDirectory(path.join(this.root, "staging"));
   }
 
@@ -272,14 +278,25 @@ export class LocalAgentHomeStore implements AgentHomeStore {
     edit: { filePath: string; content: string },
     publish: (install: () => Promise<void>) => Promise<void>,
   ) {
-    const staging = await this.createStaging();
+    const staging = await this.createStaging("edit");
     const staged = path.join(staging.path, "edit");
     try {
       await writeFile(staged, edit.content, { flag: "wx" });
       await publish(async () => {
         await this.recoverInterruptedCommit(botId);
         const root = this.botDir(botId);
+        if (
+          !edit.filePath ||
+          edit.filePath.includes("\0") ||
+          path.resolve(root, edit.filePath) === path.resolve(root)
+        )
+          throw new InvalidHomeFileError();
         const full = await containedWritePath(root, edit.filePath);
+        const target = await lstat(full).catch((error: unknown) => {
+          if (!isMissing(error)) throw error;
+          return undefined;
+        });
+        if (target && !target.isFile()) throw new InvalidHomeFileError();
         const parent = await open(
           path.dirname(full),
           constants.O_RDONLY | (constants.O_DIRECTORY ?? 0) | (constants.O_NOFOLLOW ?? 0),
@@ -298,7 +315,7 @@ export class LocalAgentHomeStore implements AgentHomeStore {
             try {
               assertContained(resolvedRoot, await fileHandlePath(existing.fd));
               const info = await existing.stat();
-              if (!info.isFile()) throw new Error("Home entry is not a regular file");
+              if (!info.isFile()) throw new InvalidHomeFileError();
               const { uid, gid, mode } = info;
               const replacement = await stat(staged);
               if (uid !== replacement.uid || gid !== replacement.gid) await chown(staged, uid, gid);
@@ -357,7 +374,16 @@ export class LocalAgentHomeStore implements AgentHomeStore {
 
   /** Deletes this host's copy of a home, an interrupted save's previous copy and its revision. */
   async remove(botId: string): Promise<void> {
-    await this.withBotWrite(botId, () => this.removeCopy(botId));
+    await this.withBotWrite(botId, async () => {
+      await this.removeCopy(botId);
+      const prefix = recoveryPrefix(botId);
+      for (const entry of await staleEntries(
+        path.join(this.root, "homes"),
+        (name) => name.startsWith(prefix),
+        Infinity,
+      ))
+        await removeTree(entry);
+    });
   }
 
   /** `remove` for callers that already hold the bot's write lock. */
@@ -448,6 +474,19 @@ export class LocalAgentHomeStore implements AgentHomeStore {
 
   private revisionFile(botId: string) {
     return path.join(this.root, "home-revisions", `${path.basename(this.botDir(botId))}.txt`);
+  }
+
+  /** Oversized rejected imports cannot go into version history. Bound their local lifetime. */
+  protected async removeRejectedImports(before: number, signal?: AbortSignal) {
+    const rejected = await staleEntries(
+      path.join(this.root, "homes"),
+      (name) => /^\.recovery-[a-f0-9]{64}-[a-zA-Z0-9]{6}$/.test(name),
+      before,
+    );
+    for (const entry of rejected) {
+      if (signal?.aborted) return;
+      await bestEffort("remove expired rejected import", removeTree(entry));
+    }
   }
 
   /** Home keys with a directory in the local cache, for cleanup and migration. */
@@ -785,9 +824,12 @@ export interface StagingDirectory {
 }
 
 /** A private directory under `parent` that stays fresh until removed. */
-export async function createStagingDirectory(parent = tmpdir()): Promise<StagingDirectory> {
+export async function createStagingDirectory(
+  parent = tmpdir(),
+  prefix: typeof STAGING_PREFIX | ".staging-" = STAGING_PREFIX,
+): Promise<StagingDirectory> {
   await mkdir(parent, { recursive: true, mode: 0o700 });
-  const directory = await mkdtemp(path.join(parent, STAGING_PREFIX));
+  const directory = await mkdtemp(path.join(parent, prefix));
   const stopHeartbeat = keepFresh(directory);
   return {
     path: directory,
@@ -805,6 +847,10 @@ function keepFresh(directory: string) {
   }, STAGING_HEARTBEAT_MS);
   timer.unref();
   return () => clearInterval(timer);
+}
+
+function recoveryPrefix(botId: string) {
+  return `.recovery-${createHash("sha256").update(botId).digest("hex")}-`;
 }
 
 function isStagingName(name: string) {

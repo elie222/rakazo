@@ -1,5 +1,6 @@
 import { readlink, rename } from "node:fs/promises";
 import path from "node:path";
+import { ClientError } from "@rakazo/core";
 import type { LibraryHandle } from "koffi";
 import koffi from "koffi";
 import {
@@ -36,12 +37,18 @@ export async function fileHandlePath(fd: number): Promise<string> {
   throw new Error("Cannot securely read home files on this platform");
 }
 
+export class InvalidHomeFileError extends ClientError {
+  constructor() {
+    super("BAD_REQUEST", "Choose a regular file inside the workspace.");
+  }
+}
+
 let renameAt: KoffiFunction | undefined;
 
 /** Install into the held directory even when its original name has been replaced. */
 export async function renameIntoDirectory(staged: string, parentFd: number, name: string) {
   if (!name || name === "." || name === ".." || path.basename(name) !== name || name.includes("\0"))
-    throw new Error("Invalid home filename");
+    throw new InvalidHomeFileError();
   if (process.platform === "linux") return rename(staged, `/proc/self/fd/${parentFd}/${name}`);
   if (process.platform === "win32") return renameIntoDirectoryWin32(staged, parentFd, name);
   if (process.platform !== "darwin")
