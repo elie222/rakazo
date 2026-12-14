@@ -19,6 +19,7 @@ import {
   accountDeactivated,
   assertBotChatOpen,
   canViewBot,
+  expireStuckRun,
   isPrivateBot,
   isUniqueViolation,
   SpaceDeletionInProgressError,
@@ -292,6 +293,7 @@ export async function wakeRoutine(deps: ExecutorDeps, routineId: string, schedul
     const routinePrompt =
       expandSkillReferencesInPrompt(current.prompt, skillRecords) +
       (watchTick?.run ? watchTick.note : "");
+    let superseded: Awaited<ReturnType<typeof expireStuckRun>> = null;
     if (timerNonce) {
       const pending = await findPendingRoutineTick(tx, {
         routineId: routine.id,
@@ -304,7 +306,8 @@ export async function wakeRoutine(deps: ExecutorDeps, routineId: string, schedul
       });
       if (pending) return { ...pending, coalesced: true };
       // Check after coalescing: a queued tick can be claimed while the lookup tries to reuse it.
-      // It still owns this timer's work until it finishes or its question is answered and resumed.
+      // It still owns this timer's work until it finishes. A question nobody answered by the next
+      // occurrence would otherwise hold the timer forever, so that occurrence ends it and runs.
       const activeTick = await tx.run.findFirst({
         where: {
           routineId: routine.id,
@@ -315,9 +318,18 @@ export async function wakeRoutine(deps: ExecutorDeps, routineId: string, schedul
           status: { in: [...ACTIVE_RUN_STATUSES] },
           clientNonce: { startsWith: routineTimerNonce(routine.id, "") },
         },
-        select: { id: true },
+        select: { id: true, status: true, updatedAt: true },
       });
-      if (activeTick) return "skipped" as const;
+      if (activeTick?.status === "waiting_input") {
+        superseded = await expireStuckRun(tx, {
+          runId: activeTick.id,
+          threadId: thread.id,
+          status: "waiting_input",
+          updatedAt: activeTick.updatedAt,
+          now: new Date(),
+        });
+        if (!superseded) return "skipped" as const;
+      } else if (activeTick) return "skipped" as const;
       // An edit racing an earlier tick can rewind the schedule onto an occurrence that already ran.
       const fired = await tx.run.findUnique({
         where: { spaceId_clientNonce: { spaceId: routine.spaceId, clientNonce: timerNonce } },
@@ -351,7 +363,7 @@ export async function wakeRoutine(deps: ExecutorDeps, routineId: string, schedul
         ...routineRunModelPin(current),
       },
     });
-    return { ...run, coalesced: false };
+    return { ...run, coalesced: false, superseded };
   };
   const claimed = await deps.prisma.$transaction(
     claim,
@@ -372,6 +384,13 @@ export async function wakeRoutine(deps: ExecutorDeps, routineId: string, schedul
   if ("cancelledEvents" in claimed && claimed.cancelledEvents) {
     for (const event of claimed.cancelledEvents) {
       await deps.events.notify(event.threadId, event.seq);
+    }
+  }
+  if ("superseded" in claimed && claimed.superseded) {
+    await deps.events.notify(thread.id, claimed.superseded.seq);
+    await deps.events.publishSpaceChange?.(routine.spaceId, "runs");
+    if (claimed.superseded.continuationRunId) {
+      await wakeRun(deps.jobs, claimed.superseded.continuationRunId);
     }
   }
   // Enqueue continuation first so a thread-signal failure cannot strand the run.

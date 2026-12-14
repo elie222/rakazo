@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { BackgroundJob } from "@rakazo/adapter-kit";
-import { ONCE_ROUTINE_CRON } from "@rakazo/core";
+import { ONCE_ROUTINE_CRON, stuckWorkStatusMessage } from "@rakazo/core";
 import { deferred } from "@rakazo/core/test-async";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import {
@@ -414,5 +414,39 @@ describePostgres("routine timer coalescing (PostgreSQL)", () => {
     } finally {
       clock.mockRestore();
     }
+  });
+  it("ends an earlier tick's unanswered question so the next occurrence runs", async () => {
+    const { routine, create } = await fixture();
+    const dueAt = new Date(Date.now() - 1_000);
+    const waiting = await system.$transaction((tx) =>
+      create(tx, routineTimerNonce(routine.id, "earlier")),
+    );
+    await system.run.update({ where: { id: waiting.id }, data: { status: "waiting_input" } });
+    await system.routine.update({ where: { id: routine.id }, data: { nextRunAt: dueAt } });
+    const executor = createRunExecutor({
+      prisma: system,
+      jobs: { enqueue: async () => undefined, cancel: async () => undefined },
+      events: {
+        append: (input: Parameters<typeof appendEvent>[1]) => appendEvent(system, input),
+        notify: async () => undefined,
+      },
+    } as unknown as Parameters<typeof createRunExecutor>[0]);
+
+    await executor.wakeRoutine(routine.id, dueAt.toISOString());
+
+    expect(await system.run.findUnique({ where: { id: waiting.id } })).toMatchObject({
+      status: "cancelled",
+      error: stuckWorkStatusMessage("waiting_input"),
+    });
+    expect(
+      await system.run.findUnique({
+        where: {
+          spaceId_clientNonce: {
+            spaceId: identity.spaceId,
+            clientNonce: routineTimerNonce(routine.id, dueAt.toISOString()),
+          },
+        },
+      }),
+    ).toMatchObject({ status: "queued" });
   });
 });

@@ -115,7 +115,7 @@ describe("recurring routine catch-up", () => {
         status: { in: ["queued", "leased", "running", "waiting_input", "waiting_takeover"] },
         clientNonce: { startsWith: "routine-timer:routine-1:" },
       },
-      select: { id: true },
+      select: { id: true, status: true, updatedAt: true },
     });
     expect(tx.run.create).not.toHaveBeenCalled();
     expect(append).not.toHaveBeenCalled();
