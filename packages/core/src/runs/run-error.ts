@@ -465,7 +465,7 @@ export function normalizeRunError(
     };
   }
   const parsed = readProviderError(trimmed);
-  const { record, payload, message, status } = parsed;
+  const { record, payload, message, status, refused } = parsed;
   const limit = providerRequestLimit(parsed);
   if (limit !== undefined) {
     return {
@@ -480,9 +480,6 @@ export function normalizeRunError(
   const malformedToolCall =
     isMalformedToolCallArguments(message) ||
     (message !== trimmed && isMalformedToolCallArguments(trimmed));
-  const refused =
-    payload.code === "data_inspection_failed" ||
-    [trimmed, message].some((text) => MODEL_REFUSAL.test(text) || FILTERED_STOP_REASON.test(text));
   // Output diagnostics can quote generated text that mentions a timeout or a quota.
   if (
     trimmed === MODEL_OUTPUT_LIMIT_ERROR ||
@@ -745,6 +742,7 @@ export function providerRejection(details: string) {
 }
 
 function providerRequestLimit({
+  refused,
   status,
   message,
   payload,
@@ -762,6 +760,9 @@ function providerRequestLimit({
     .flatMap(({ code, type }) => [code, type])
     .filter((value): value is string => typeof value === "string");
   if (codes.some((value) => EXPLICIT_SIZE_REFUSAL.test(value))) return "context";
+
+  // Refusal explanations can quote size-related words without reporting a size limit.
+  if (refused) return undefined;
 
   const messages = [message, raw, ...diagnostics.map((item) => item.message)].filter(
     (value): value is string => typeof value === "string",
@@ -807,7 +808,12 @@ function readProviderError(trimmed: string) {
       .find((value) => Number.isInteger(value) && value >= 100 && value <= 599) ??
     // Bedrock names its modeled exception instead of reporting the HTTP status.
     (/^AccessDeniedException\b/.test(trimmed) ? 403 : undefined);
-  return { record, payload, message, status };
+  const refused =
+    payload.code === "data_inspection_failed" ||
+    [trimmed, message.trim()].some(
+      (text) => MODEL_REFUSAL.test(text) || FILTERED_STOP_REASON.test(text),
+    );
+  return { record, payload, message, status, refused };
 }
 
 /** Provider JSON can be deeper than the serializer's stack. Keep the rest of the diagnosis. */

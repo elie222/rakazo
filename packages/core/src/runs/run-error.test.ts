@@ -553,6 +553,7 @@ describe("normalizeRunError", () => {
       "Provider stopped with: sensitive",
       "Provider stopped with: IMAGE_PROHIBITED_CONTENT",
       "Provider finish_reason: content_filter",
+      '{"error":{"message":"Provider finish_reason: content_filter "}}',
       '403: {"error":{"message":"This content was flagged for possible cybersecurity risk."}}',
     ])("identifies a refusal without recommending a retry: %s", (details) => {
       const error = normalizeRunError(details);

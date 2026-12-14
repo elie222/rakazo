@@ -271,11 +271,15 @@ describe("runFailureError", () => {
   });
 
   it.each([
-    { code: "data_inspection_failed", message: "Request blocked" },
+    { code: "data_inspection_failed", message: "Request blocked. Quoted text: context window " },
     { message: "This content was flagged for possible cybersecurity risk." },
   ])("preserves a wrapped refusal beyond the display limit: %j", (reason) => {
     const error = `400: ${JSON.stringify({
-      error: { detail: "x".repeat(400), ...reason, message: reason.message + "y".repeat(400) },
+      error: {
+        detail: "x".repeat(400),
+        ...reason,
+        message: `${reason.message}${"y".repeat(400)} quota`,
+      },
     })}`;
     const displayed = runFailureError({ type: "run.failed", payload: { error } });
     expect(displayed!.length).toBeLessThanOrEqual(301);
