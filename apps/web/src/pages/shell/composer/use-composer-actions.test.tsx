@@ -442,6 +442,23 @@ it("opens a mentioned group without running anything", async () => {
   expect(rpc.threads.send).not.toHaveBeenCalled();
 });
 
+it("holds a group's own sends while a send rerouted to it is out", async () => {
+  const team = { kind: "group" as const, id: "group-2", name: "Team" };
+  const response = deferred<{ runId: string }>();
+  rpc.threads.send.mockReturnValueOnce(response.promise);
+  act(() => void latest.sendMessage("@Team hi all", [team], "nonce-1"));
+  await flush();
+  activeGroupId.current = "group-2";
+  let accepted!: boolean;
+  await act(async () => {
+    accepted = await latest.sendMessage("Next", [], "nonce-2");
+  });
+  expect(accepted).toBe(false);
+  expect(rpc.threads.send).toHaveBeenCalledTimes(1);
+  response.resolve({ runId: "run-1" });
+  await flush();
+});
+
 it.each(["bot-2", "bot-1"])(
   "keeps the selected chat %s when a group send finishes late",
   async (selectedChat) => {
