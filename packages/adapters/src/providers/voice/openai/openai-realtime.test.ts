@@ -200,7 +200,7 @@ describe("OpenAI realtime session", () => {
 
   it("fails to open when the key is refused", async () => {
     rejectUpgrade = true;
-    await expect(open()).rejects.toThrow();
+    await expect(open()).rejects.toMatchObject({ code: "VOICE_KEY_REJECTED" });
     expect(events).toEqual([]);
   });
 });

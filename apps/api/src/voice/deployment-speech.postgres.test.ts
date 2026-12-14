@@ -1,6 +1,8 @@
+import { VoiceAccountError } from "@rakazo/adapter-kit";
 import type { Actor } from "@rakazo/contracts";
 import { asSystem, createDb, runAsTenant } from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { openDeploymentSession } from "../calls/app-live-voice.js";
 import type { VoiceDeps } from "../calls/voice.js";
 import { effectiveVoiceStatus, synthesizeVoice, transcribeVoice } from "../calls/voice.js";
 import { deploymentVoiceFromEnv } from "./deployment-config.js";
@@ -91,6 +93,28 @@ suite("hosted speech dispatch (PostgreSQL, offline adapter)", () => {
     else await system.deploymentSettings.delete({ where: { id: "default" } });
     await db.prisma.$disconnect();
     await db.pool.end();
+  });
+  it("releases refused live calls for fallback speech but retains uncertain starts", async () => {
+    const tenant = { userId: "fake-live-user", spaceId: "fake-live-space" } as Actor;
+    await plannedSpace(tenant.spaceId);
+    await runAsTenant(tenant, async () => {
+      const start = (error: Error) =>
+        openDeploymentSession(
+          db.prisma,
+          tenant,
+          "scripted",
+          { ...price, unit: "seconds", maxRequestMicros: 3_000_000 },
+          async () => {
+            throw error;
+          },
+        );
+      const refusal = new VoiceAccountError("VOICE_KEY_REJECTED", "Forbidden");
+      await expect(start(refusal)).rejects.toBe(refusal);
+      expect((await effectiveVoiceStatus(deps, tenant)).transcribe).toBe(true);
+      const timeout = new Error("Timed out");
+      await expect(start(timeout)).rejects.toBe(timeout);
+      expect((await effectiveVoiceStatus(deps, tenant)).transcribe).toBe(false);
+    });
   });
   it.each(["synthesize", "transcribe"] as const)(
     "admits an affordable %s even when the other operation exceeds the remaining allowance",
