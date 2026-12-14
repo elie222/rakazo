@@ -270,6 +270,22 @@ describe("runFailureError", () => {
     expect(long?.endsWith("…")).toBe(true);
   });
 
+  it.each([
+    { code: "data_inspection_failed", message: "Request blocked" },
+    { message: "This content was flagged for possible cybersecurity risk." },
+  ])("preserves a wrapped refusal beyond the display limit: %j", (reason) => {
+    const error = `400: ${JSON.stringify({ error: { detail: "x".repeat(400), ...reason } })}`;
+    const displayed = runFailureError({ type: "run.failed", payload: { error } });
+    expect(displayed!.length).toBeLessThanOrEqual(301);
+    const result = normalizeRunError(displayed!);
+    expect(result).toMatchObject({
+      summary: "The model provider declined this request.",
+      status: 400,
+      recovery: "model",
+    });
+    expect(result.retryMayHelp).toBeUndefined();
+  });
+
   it("preserves paused endpoint recovery when a provider body is too long to display", () => {
     const error = `409: ${JSON.stringify({
       detail: "x".repeat(400),

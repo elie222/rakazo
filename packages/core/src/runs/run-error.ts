@@ -355,6 +355,8 @@ export function normalizeRunError(
   summary: string;
   details: string;
   recovery?: RunErrorRecovery;
+  /** Preserve a refusal when the provider response is too long to display. */
+  refused?: true;
   /** The answer was garbled or empty, which the same model often gets right the second time. */
   retryMayHelp?: true;
   resetAt?: number;
@@ -490,6 +492,7 @@ export function normalizeRunError(
     refused
   ) {
     return {
+      ...(refused ? { refused: true as const } : {}),
       summary: refused
         ? translate("The model provider declined this request.")
         : translate("The model returned an unusable response. Try again."),
