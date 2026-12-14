@@ -243,6 +243,7 @@ function SplitFrame({ children }: { children: ReactNode }) {
         >
           <Animated.View style={paneContentStyle}>
             <InboxPane
+              visible={showsInbox}
               onSelectSpace={(spaceId) => {
                 if (closesSplitPane(pathname, paneSpace.current, spaceId)) {
                   router.dismissTo("/");

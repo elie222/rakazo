@@ -21,13 +21,13 @@ const HEADER_BUTTON_SIZE = 44;
 const HEADER_PADDING_BOTTOM = 10;
 // Beside a chat on iOS, native navigation bar controls centre in the 48pt bar below the status
 // bar, so 44pt glass buttons sit 2pt below it (matching the chat title capsule and bar buttons).
-const EMBEDDED_IOS_BAR_OFFSET = 2;
+export const IOS_NAV_BAR_BUTTON_OFFSET = 2;
 
 export function inboxHeaderPaddingTop(insetsTop: number, embedded: boolean, isIos: boolean) {
   // The window's expanded status area can extend over the chat without occupying the
   // sidebar, so beside a chat the inset counts no more than the status bar's height.
   return embedded && isIos
-    ? Math.min(insetsTop, STATUS_BAR_HEIGHT) + EMBEDDED_IOS_BAR_OFFSET
+    ? Math.min(insetsTop, STATUS_BAR_HEIGHT) + IOS_NAV_BAR_BUTTON_OFFSET
     : Math.max(insetsTop, 20) + 8;
 }
 

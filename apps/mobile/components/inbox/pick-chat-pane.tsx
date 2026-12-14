@@ -8,7 +8,11 @@ import { useSplitView } from "../../lib/layout/split-view";
 import { useThemedStyles } from "../../lib/native/native";
 import { GlassSurface } from "../native/glass-surface";
 import { ShowChatsButton } from "../thread/header/chat-route-header";
-import { createInboxStyles, inboxHeaderPaddingTop } from "./inbox-styles";
+import {
+  createInboxStyles,
+  IOS_NAV_BAR_BUTTON_OFFSET,
+  inboxHeaderPaddingTop,
+} from "./inbox-styles";
 
 /** The index route on a split window, where the chat list sits beside this pane. */
 export function PickChatPane() {
@@ -42,7 +46,10 @@ export function PickChatPane() {
             styles.headerCircle,
             {
               position: "absolute",
-              top: inboxHeaderPaddingTop(insets.top, true, Platform.OS === "ios"),
+              top:
+                Platform.OS === "ios"
+                  ? insets.top + IOS_NAV_BAR_BUTTON_OFFSET
+                  : inboxHeaderPaddingTop(insets.top, false, false),
               left: 16 + insets.left,
             },
           ]}
