@@ -198,12 +198,20 @@ export function installDiagnosticLogCapture(): void {
 
   window.addEventListener("unhandledrejection", (event) => {
     const reason = event.reason;
-    const msg =
-      reason instanceof Error
-        ? `${reason.name}: ${reason.message}`
-        : typeof reason === "string"
-          ? reason
+    let msg: string;
+    if (reason instanceof Error) {
+      msg = `${reason.name}: ${reason.message}`;
+    } else if (typeof reason === "string" && reason.trim()) {
+      msg = reason;
+    } else if (reason !== undefined && reason !== null) {
+      const formatted = formatConsoleArgs([reason]).trim();
+      msg =
+        formatted && formatted !== "{}"
+          ? `Unhandled rejection: ${formatted}`
           : "Unhandled promise rejection";
+    } else {
+      msg = "Unhandled promise rejection";
+    }
     recordDiagnosticIssue({ level: "error", source: "unhandledrejection", msg });
   });
 

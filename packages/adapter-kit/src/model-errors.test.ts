@@ -503,4 +503,12 @@ describe("postfixed credential failures", () => {
       }),
     ).toBe(false);
   });
+
+  it("treats temporary 'service is busy' messages with upsell #billing links as transient", () => {
+    const err = new Error(
+      "The service is busy right now. Please try again in a moment. Passes from $1 raise your limits and add priority retries: https://example.test/dashboard#billing",
+    );
+    expect(isRetryableProviderUnavailable(err)).toBe(true);
+    expect(isTransientModelError(err)).toBe(true);
+  });
 });
