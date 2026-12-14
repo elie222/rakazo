@@ -279,15 +279,18 @@ export class LocalAgentHomeStore implements AgentHomeStore {
       await publish(async () => {
         await this.recoverInterruptedCommit(botId);
         const full = await containedWritePath(this.botDir(botId), edit.filePath);
-        const existing = await open(full, constants.O_WRONLY | constants.O_NOFOLLOW).catch(
-          (error: unknown) => {
-            if (!isMissing(error)) throw error;
-            return undefined;
-          },
-        );
+        const existing = await open(
+          full,
+          constants.O_WRONLY | constants.O_NOFOLLOW | (constants.O_NONBLOCK ?? 0),
+        ).catch((error: unknown) => {
+          if (!isMissing(error)) throw error;
+          return undefined;
+        });
         if (existing) {
           try {
-            const { uid, gid, mode } = await existing.stat();
+            const info = await existing.stat();
+            if (!info.isFile()) throw new Error("Home entry is not a regular file");
+            const { uid, gid, mode } = info;
             const replacement = await stat(staged);
             if (uid !== replacement.uid || gid !== replacement.gid) await chown(staged, uid, gid);
             await chmod(staged, mode & 0o777);
@@ -433,6 +436,23 @@ export class LocalAgentHomeStore implements AgentHomeStore {
 
   private revisionFile(botId: string) {
     return path.join(this.root, "home-revisions", `${path.basename(this.botDir(botId))}.txt`);
+  }
+
+  /** Home keys with a directory in the local cache, for cleanup and migration. */
+  async localHomes(): Promise<string[]> {
+    const entries = await readdir(path.join(this.root, "homes"), { withFileTypes: true }).catch(
+      (error: unknown) => {
+        if (!isMissing(error)) throw error;
+        return [];
+      },
+    );
+    return entries
+      .filter(
+        (entry) =>
+          entry.isDirectory() && !entry.name.startsWith(".") && !entry.name.endsWith(".previous"),
+      )
+      .map((entry) => entry.name)
+      .sort();
   }
 
   protected async recoverInterruptedCommit(botId: string) {

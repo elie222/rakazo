@@ -1,3 +1,4 @@
+import type { Hash } from "node:crypto";
 import { constants } from "node:fs";
 import type { FileHandle } from "node:fs/promises";
 import { lstat, mkdir, open, readdir, realpath } from "node:fs/promises";
@@ -394,5 +395,17 @@ class ByteReader {
 
   async atEnd(): Promise<boolean> {
     return !(await this.fill());
+  }
+}
+
+export async function* hashHomeArchive<T extends Uint8Array>(
+  source: AsyncIterable<T>,
+  hash: Hash,
+  signal?: AbortSignal,
+): AsyncGenerator<T> {
+  for await (const chunk of source) {
+    signal?.throwIfAborted();
+    hash.update(chunk);
+    yield chunk;
   }
 }

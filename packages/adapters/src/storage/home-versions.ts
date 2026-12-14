@@ -62,8 +62,9 @@ export async function proposalSuperseded(
   restoreId: string | null,
 ) {
   if ((proposal.restoreId ?? null) !== restoreId) return true;
-  // Old markers predate restore IDs. Kept versions can still prove those saves committed.
-  if (proposal.restoreId !== undefined) return false;
+  // A lost reply may leave an edit unconfirmed. Kept versions can prove it was
+  // saved, just as they can for old markers that predate restore IDs.
+  if (proposal.restoreId !== undefined && !proposal.edit) return false;
   const history = await records.versions(botId);
   return (
     history?.storageId === proposal.storageId &&

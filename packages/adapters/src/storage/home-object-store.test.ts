@@ -1035,6 +1035,25 @@ describe("ObjectAgentHomeStore", () => {
     expect(await (await otherHost()).readFile("bot-1", "file", context)).toBe("second");
   });
 
+  it("keeps an unpublished edit when a separate host saves a different archive", async () => {
+    const { store, storage, otherHost, root, records } = await setup();
+    const worker = await otherHost();
+    await store.commit("bot-1", await staged({ file: "original" }), context);
+    const put = storage.put.bind(storage);
+    vi.spyOn(storage, "put").mockImplementationOnce(async (...args) => {
+      await put(...args);
+      await worker.commit("bot-1", await staged({ file: "checkpoint" }), context);
+    });
+    await expect(store.writeFile("bot-1", "file", "edited", context)).rejects.toThrow(
+      HomeSaveConflictError,
+    );
+    const restarted = new ObjectAgentHomeStore(root, storage, records);
+    expect(await restarted.evictIdleCaches(Date.now() + 2 * 60 * 60_000)).toBe(0);
+    await expect(restarted.hydrate("bot-1")).rejects.toThrow(HomeSaveConflictError);
+    expect(await readFile(path.join(store.pathFor("bot-1"), "file"), "utf8")).toBe("edited");
+    expect(await worker.readFile("bot-1", "file", context)).toBe("checkpoint");
+  });
+
   it("keeps the original file and revision when staging a replacement fails", async () => {
     const { root, store } = await setup();
     await store.commit("bot-1", await staged({ file: "original" }), context);
@@ -1083,9 +1102,9 @@ describe("ObjectAgentHomeStore", () => {
     expect(await (await otherHost()).readFile("bot-1", "file", context)).toBe("edited");
   });
 
-  it.each([true, false])(
-    "honors a restored base after a cached save (sweep: %s)",
-    async (sweep) => {
+  it.each(["sweep", "read", "no restore"])(
+    "accepts a newer save or restored base after pruning a confirmed edit (%s)",
+    async (action) => {
       const { store, otherHost, rows, versions } = await setup();
       const base = await store.commit("bot-1", await staged({ file: "original" }), context);
       await store.writeFile("bot-1", "file", "changed", context);
@@ -1100,8 +1119,13 @@ describe("ObjectAgentHomeStore", () => {
         await other.commit("bot-1", await staged({ file: content }), context);
       }
       expect(versions.some((v) => v.revision === proposal)).toBe(false);
+      if (action === "no restore") {
+        expect(await store.readFile("bot-1", "file", context)).toBe("third");
+        return;
+      }
       await other.restoreVersion("bot-1", base);
-      if (sweep) expect(await store.evictIdleCaches(Date.now() + 2 * 60 * 60_000)).toBe(1);
+      if (action === "sweep")
+        expect(await store.evictIdleCaches(Date.now() + 2 * 60 * 60_000)).toBe(1);
       expect(await store.readFile("bot-1", "file", context)).toBe("original");
       expect(rows[0]!.homeStorageRevision).toBe(base);
     },
@@ -1352,6 +1376,29 @@ describe("ObjectAgentHomeStore", () => {
       expect(await exported(await otherHost(), "team")).toEqual({ kept: "edited" });
     },
   );
+
+  it("checks the marker under the shared lock before rolling back a folder deletion", async () => {
+    const { store, storage, root, records } = await setup(["team"]);
+    await store.commit("team", await staged({ "bots/gone/file": "old" }), context);
+    const other = new ObjectAgentHomeStore(root, storage, records);
+    const lock = records.withCacheLock.bind(records);
+    vi.spyOn(storage, "put")
+      .mockImplementationOnce(async () => {
+        records.withCacheLock = async (key, work) => {
+          records.withCacheLock = lock;
+          await expect(other.writeFile("team", "notes", "edited", context)).rejects.toThrow(
+            "offline",
+          );
+          return lock(key, work);
+        };
+        throw new Error("folder save failed");
+      })
+      .mockRejectedValueOnce(new Error("offline"));
+    await expect(store.removeFolders("team", "bots", ["gone"])).rejects.toThrow(
+      "folder save failed",
+    );
+    expect(await store.readFile("team", "notes", context)).toBe("edited");
+  });
 
   it("leaves the folders to a retry when the stored copy cannot be saved", async () => {
     const { store, storage, otherHost } = await setup(["team-1"]);
