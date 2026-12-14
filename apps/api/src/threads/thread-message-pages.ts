@@ -144,15 +144,15 @@ export async function loadWaitingAskMessages(
   );
 }
 
-export async function loadAllMessages(
+export async function* exportMessagePages(
   prisma: PrismaClient,
   threadId: string,
   pageSize: number,
-  { includePeerRuns = true }: { includePeerRuns?: boolean } = {},
-): Promise<ThreadMessage[]> {
-  const pages: ThreadMessage[][] = [];
+  { includePeerRuns, signal }: { includePeerRuns: boolean; signal?: AbortSignal },
+): AsyncGenerator<ThreadMessage[]> {
   let before: number | undefined;
   do {
+    signal?.throwIfAborted();
     const page = await loadMessagePage(
       prisma,
       threadId,
@@ -161,10 +161,10 @@ export async function loadAllMessages(
       undefined,
       includePeerRuns,
     );
-    pages.push(page.messages);
+    signal?.throwIfAborted();
+    yield page.messages;
     before = page.olderCursor ?? undefined;
   } while (before !== undefined);
-  return pages.reverse().flat();
 }
 
 export async function withoutPeerRunMessages<

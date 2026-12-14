@@ -2,7 +2,7 @@ import type { PrismaClient } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import {
   createThreadRunClassifier,
-  loadAllMessages,
+  exportMessagePages,
   loadMessagePage,
   shouldForwardBackgroundThreadEvent,
   shouldForwardPeerThreadEvent,
@@ -1015,10 +1015,23 @@ describe("thread message pages", () => {
       .mockResolvedValueOnce([row(0)]);
     const prisma = { message: { findMany } } as unknown as PrismaClient;
 
-    const messages = await loadAllMessages(prisma, "thread-1", 2);
+    const pages = [];
+    for await (const page of exportMessagePages(prisma, "thread-1", 2, { includePeerRuns: true }))
+      pages.push(page);
+    const messages = pages.reverse().flat();
 
     expect(messages.map((message) => message.seq)).toEqual([0, 1, 2, 3, 4]);
     expect(findMany.mock.calls.map(([query]) => query.where.seq?.lt)).toEqual([undefined, 3, 1]);
+  });
+
+  it("stops reading history when the export is cancelled", async () => {
+    const signal = AbortSignal.abort();
+    const findMany = vi.fn();
+    const prisma = { message: { findMany } } as unknown as PrismaClient;
+    await expect(
+      exportMessagePages(prisma, "thread-1", 2, { includePeerRuns: true, signal }).next(),
+    ).rejects.toBe(signal.reason);
+    expect(findMany).not.toHaveBeenCalled();
   });
 
   it("derives callId from a call client nonce and leaves plain messages without one", async () => {

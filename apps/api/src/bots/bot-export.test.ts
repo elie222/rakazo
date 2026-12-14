@@ -7,7 +7,7 @@ import { unzipSync } from "fflate";
 import { Hono } from "hono";
 import { describe, expect, it, vi } from "vitest";
 import { handleHttpError } from "../rpc-errors.js";
-import { mountBotsExportRoute } from "./bot-export.js";
+import { exportBotManifest, mountBotsExportRoute } from "./bot-export.js";
 
 const actor: Actor = {
   userId: "user-1",
@@ -121,6 +121,20 @@ describe("exporting several bots", () => {
       422,
       { error: "Too large to export", code: "not_exported", tooLarge: ["Juniper"] },
     ]);
+  });
+
+  it("stops before reading history when individually small files exceed the budget together", async () => {
+    const prisma = botDb();
+    const home = homeOf(["one", "two"].map((path) => ({ path, content: "x".repeat(80) })));
+    await expect(
+      exportBotManifest(
+        { prisma: prisma as unknown as PrismaClient, home },
+        actor,
+        juniper as Parameters<typeof exportBotManifest>[2],
+        { maxBytes: 160 },
+      ),
+    ).rejects.toThrow("Too large to export");
+    expect(prisma.message.findMany).not.toHaveBeenCalled();
   });
 
   it("names a bot whose workspace holds a file too large to export", async () => {
