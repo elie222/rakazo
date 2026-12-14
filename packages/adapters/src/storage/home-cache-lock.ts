@@ -62,38 +62,36 @@ export async function canDetachHome(
   );
 }
 
+const cacheFields = {
+  id: true,
+  spaceId: true,
+  userId: true,
+  providerRef: true,
+  updatedAt: true,
+  kind: true,
+  state: true,
+  homeStorageId: true,
+  homeStorageKey: true,
+  homeStorageRevision: true,
+  homeRestoreId: true,
+} as const;
+
+type CacheRow = Prisma.ComputerGetPayload<{ select: typeof cacheFields }>;
+
+function cacheState(row: CacheRow | null | undefined): HomeCacheState | undefined {
+  if (!row) return;
+  const { homeStorageId, homeStorageKey, homeStorageRevision, homeRestoreId, ...computer } = row;
+  return {
+    ...computer,
+    restoreId: homeRestoreId,
+    storedRevision: homeStorageId && homeStorageKey ? homeStorageRevision : null,
+  };
+}
+
 export async function homeCacheState(homeKey: string, db: Pick<PrismaClient, "computer">) {
-  const row = await runAsSystem("check whether a cached home can be removed", () =>
-    db.computer.findUnique({
-      where: { homeKey },
-      select: {
-        id: true,
-        spaceId: true,
-        userId: true,
-        providerRef: true,
-        updatedAt: true,
-        kind: true,
-        state: true,
-        homeStorageId: true,
-        homeStorageKey: true,
-        homeStorageRevision: true,
-        homeRestoreId: true,
-      },
-    }),
+  return runAsSystem("check whether a cached home can be removed", async () =>
+    cacheState(await db.computer.findUnique({ where: { homeKey }, select: cacheFields })),
   );
-  return row
-    ? {
-        id: row.id,
-        restoreId: row.homeRestoreId,
-        spaceId: row.spaceId,
-        userId: row.userId,
-        providerRef: row.providerRef,
-        updatedAt: row.updatedAt,
-        kind: row.kind,
-        state: row.state,
-        storedRevision: row.homeStorageId && row.homeStorageKey ? row.homeStorageRevision : null,
-      }
-    : undefined;
 }
 
 export function homeCacheLock(homeKey: string, mode: "wait" | "try") {
@@ -103,9 +101,11 @@ export function homeCacheLock(homeKey: string, mode: "wait" | "try") {
     : Prisma.sql`SELECT pg_try_advisory_xact_lock(${key}) AS acquired`;
 }
 
-const CACHE_STATE = `SELECT id, "spaceId", "userId", kind, state, "providerRef", "homeRestoreId" AS "restoreId", "updatedAt" AT TIME ZONE 'UTC' AS "updatedAt",
-  CASE WHEN "homeStorageId" IS NOT NULL AND "homeStorageKey" IS NOT NULL THEN "homeStorageRevision" END AS "storedRevision"
-  FROM computers WHERE "homeKey" = $1`;
+// pg needs the same fields as Prisma, with the timestamp interpreted as UTC.
+const columns = Object.keys(cacheFields).map((field) =>
+  field === "updatedAt" ? `"updatedAt" AT TIME ZONE 'UTC' AS "updatedAt"` : `"${field}"`,
+);
+const CACHE_STATE = `SELECT ${columns.join(", ")} FROM computers WHERE "homeKey" = $1`;
 
 /** A transaction deadline cannot cancel a filesystem operation that is already in flight. */
 function cacheTransaction<T>(pool: Pool, work: (client: PoolClient) => Promise<T>) {
@@ -133,7 +133,9 @@ export function withHomeCacheLock<T>(
   return cacheTransaction(pool, async (client) => {
     const lock = homeCacheLock(homeKey, "wait");
     await client.query(lock.text, lock.values);
-    return work(async () => (await client.query<HomeCacheState>(CACHE_STATE, [homeKey])).rows[0]);
+    return work(async () =>
+      cacheState((await client.query<CacheRow>(CACHE_STATE, [homeKey])).rows[0]),
+    );
   });
 }
 
@@ -148,12 +150,12 @@ export function withHomeEvictionLock<T>(
     const resultLock = await client.query<{ acquired: boolean }>(lock.text, lock.values);
     if (!resultLock.rows[0]?.acquired) return;
     const locked = await client
-      .query<HomeCacheState>(`${CACHE_STATE} FOR UPDATE NOWAIT`, [homeKey])
+      .query<CacheRow>(`${CACHE_STATE} FOR UPDATE NOWAIT`, [homeKey])
       .catch((error: unknown) => {
         // COMMIT rolls back an aborted transaction. Keep the connection for the next user.
         if ((error as { code?: string })?.code === "55P03") return undefined;
         throw error;
       });
-    if (locked) return work(locked.rows[0]);
+    if (locked) return work(cacheState(locked.rows[0]));
   });
 }

@@ -228,9 +228,9 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
     const unsavedEdit = pending?.edit && pending.base === stored;
     const removed = await super.removeFolders(botId, parent, names);
     if (!removed) {
-      if (!unsavedEdit || !stored) return false;
-      // A pending edit may include a failed deletion. Check the saved paths
-      // before making an unrelated edit (possibly over the save limit) block cleanup.
+      if (!stored || before === stored) return false;
+      // A concurrent save may have packed the folder before we removed it, even
+      // when its proposal has since committed. Check the archive before reporting success.
       const targets = new Set(names.map((name) => path.posix.join(parent, name)));
       let present = false;
       await checkHomeArchive(this.download(home, stored), this.limits, (entry) => {
@@ -319,6 +319,7 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
       if (!current?.storedRevision && !(await this.isDownloaded(botId))) return;
       if ((await idle()) && !signal?.aborted) return this.detachIdleCache(botId, signal);
     };
+    if (this.isWriting(botId)) return false;
     const remove = await this.withBotWrite(botId, () =>
       pool
         ? withHomeEvictionLock(pool, botId, detach)
@@ -571,11 +572,16 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
       await discard();
       signal.throwIfAborted();
     }
-    if (options.verify)
-      await this.verify(stored, revision, digest.digest("hex")).catch(async (error) => {
+    const expected = digest.digest("hex");
+    if (options.verify) {
+      try {
+        if ((await this.archiveDigest(stored, revision)) !== expected)
+          throw new Error("Stored home does not match what was uploaded");
+      } catch (error) {
         await discard();
         throw error;
-      });
+      }
+    }
     // Only a confirmed refusal discards the upload. An error may hide a committed update, so
     // that object is left for the sweep, which keeps whatever revision the home points at.
     const advanced = await this.records
@@ -605,6 +611,18 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
       });
     if (!advanced) {
       await discard();
+      // Another process may have recovered this edit and published the same archive.
+      if (options.edit) {
+        const winner = await this.records.load(botId);
+        if (
+          winner?.revision &&
+          winner.revision !== base &&
+          winner.storageId === stored.storageId &&
+          winner.restoreId === restoreId &&
+          (await this.archiveDigest(winner, winner.revision)) === expected
+        )
+          return { revision: winner.revision };
+      }
       throw new HomeSaveConflictError();
     }
     await bestEffort("home version pruning", this.pruneVersions(botId, stored.storageId));
@@ -735,11 +753,10 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
     });
   }
 
-  private async verify(stored: StoredHome, revision: string, expected: string) {
+  private async archiveDigest(stored: StoredHome, revision: string) {
     const digest = createHash("sha256");
     await checkHomeArchive(tap(this.download(stored, revision), digest), this.limits);
-    if (digest.digest("hex") !== expected)
-      throw new Error("Stored home does not match what was uploaded");
+    return digest.digest("hex");
   }
 }
 

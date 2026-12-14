@@ -441,6 +441,10 @@ export class LocalAgentHomeStore implements AgentHomeStore {
     if (!(await pathExists(dest)) && (await pathExists(previous))) await rename(previous, dest);
   }
 
+  protected isWriting(botId: string) {
+    return this.botWrites.has(botId);
+  }
+
   protected async withBotWrite<T>(botId: string, work: () => Promise<T>): Promise<T> {
     const previous = this.botWrites.get(botId) ?? Promise.resolve();
     let release: () => void = () => undefined;

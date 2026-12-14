@@ -966,6 +966,26 @@ describe("ObjectAgentHomeStore", () => {
     expect(await (await otherHost()).readFile("bot-1", "file", context)).toBe("fits");
   });
 
+  it.each([true, false])(
+    "accepts a competing save only for identical imported files (same: %s)",
+    async (same) => {
+      const { root, storage, records, store, otherHost } = await setup();
+      const worker = new ObjectAgentHomeStore(root, storage, records);
+      const put = storage.put.bind(storage);
+      vi.spyOn(storage, "put").mockImplementationOnce(async (...args) => {
+        await put(...args);
+        if (!same) await writeFile(path.join(store.pathFor("bot-1"), "file"), "different");
+        await worker.revise("bot-1");
+      });
+      const edit = store.writeFile("bot-1", "file", "edited", context);
+      if (same) await edit;
+      else await expect(edit).rejects.toThrow(HomeSaveConflictError);
+      expect(await (await otherHost()).readFile("bot-1", "file", context)).toBe(
+        same ? "edited" : "different",
+      );
+    },
+  );
+
   it("reads a shared edit during its upload without competing for publication", async () => {
     const { root, storage, records, store } = await setup();
     await store.commit("bot-1", await staged({ file: "original" }), context);
@@ -1290,6 +1310,19 @@ describe("ObjectAgentHomeStore", () => {
     await expect(store.removeFolders("team-1", "bots", ["gone"])).rejects.toThrow(
       "The cached home is older than its stored revision",
     );
+  });
+
+  it("retries deletion when a concurrent save packed the folder before removal", async () => {
+    const { root, store, storage, otherHost } = await setup(["team"]);
+    await store.commit("team", await staged({ "bots/gone/file": "old" }), context);
+    const put = storage.put.bind(storage);
+    vi.spyOn(storage, "put").mockImplementationOnce(async (...args) => {
+      await put(...args);
+      await new LocalAgentHomeStore(root).removeFolders("team", "bots", ["gone"]);
+    });
+    await store.writeFile("team", "kept", "edited", context);
+    await store.removeFolders("team", "bots", ["gone"]);
+    expect(await exported(await otherHost(), "team")).toEqual({ kept: "edited" });
   });
 
   it("skips absent folders when an unrelated pending edit exceeds the save limit", async () => {
@@ -1749,6 +1782,21 @@ describe("the local cache of object-backed homes", () => {
     }
     expect(await new Sweeper(root, storage, records).evictIdleCaches()).toBe(0);
     expect(await readFile(path.join(store.pathFor("bot-1"), "a.txt"), "utf8")).toBe("a");
+  });
+
+  it("sweeps other homes while a checkpoint holds the local write lock", async () => {
+    const { store, storage, root } = await setup(["busy", "idle"]);
+    for (const key of ["busy", "idle"]) {
+      await store.commit(key, await staged({ file: key }), context);
+      await store.hydrate(key);
+    }
+    const put = storage.put.bind(storage);
+    vi.spyOn(storage, "put").mockImplementationOnce(async (...args) => {
+      await put(...args);
+      expect(await store.evictIdleCaches(Date.now() + 2 * 60 * 60_000)).toBe(1);
+      expect(await entries(path.join(root, "homes"))).toEqual(["busy"]);
+    });
+    await store.revise("busy");
   });
 
   it("reclaims both sides of a completed swap but leaves a possible pod mount alone", async () => {
