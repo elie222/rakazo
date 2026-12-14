@@ -31,9 +31,11 @@ test("bot style stays available when bootstrap omits the saved preference", asyn
   await original.click();
   await expect(picker).toHaveText("Original");
   await picker.click();
+  await expect(original).toHaveAttribute("aria-pressed", "true");
   await captureScreenshot(page, testInfo, "bot-style-original");
   await page.unroute("**/rpc/bootstrap");
   await page.reload();
   await openUserSettings(page);
-  await expect(picker).toHaveText("Original");
+  await picker.click();
+  await expect(original).toHaveAttribute("aria-pressed", "true");
 });
