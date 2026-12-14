@@ -60,11 +60,15 @@ function firstText(content: unknown): string {
 }
 
 describe("recovering shortened connector results", () => {
-  it.each(["read_note", "read_mac_mail"])(
+  it.each(["read_note", "read_mac_mail", "read_mac_messages"])(
     "pages through a long %s without a second device read",
     async (name) => {
       const text = `${"a".repeat(15_000)}final paragraph`;
-      const execute = vi.fn(async () => ({ untrusted: true, data: { text } }));
+      const data =
+        name === "read_mac_messages"
+          ? { messages: text.match(/.{1,3000}/g)!.map((part) => ({ text: part })) }
+          : { text };
+      const execute = vi.fn(async () => ({ untrusted: true, data }));
       const host = hostFor(execute);
       host.request.tools = [
         { name, description: "Read", inputSchema: { type: "object", properties: {} } },

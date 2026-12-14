@@ -69,16 +69,23 @@ enum ContactsApp {
         }
       }
     }
-    let phoneCharacters = CharacterSet(charactersIn: "0123456789 +-().")
-    let digits = String(query.filter(\.isNumber))
+    let phoneCharacters = CharacterSet.decimalDigits.union(CharacterSet(charactersIn: " +-()."))
+    let digits = phoneDigits(query)
     guard digits.count >= 3, query.unicodeScalars.allSatisfy(phoneCharacters.contains) else {
       return nil
     }
     return { contact in
       contact.phoneNumbers.contains {
-        String($0.value.stringValue.filter(\.isNumber)).contains(digits)
+        phoneDigits($0.value.stringValue).contains(digits)
       }
     }
+  }
+
+  static func phoneDigits(_ text: String) -> String {
+    text.unicodeScalars.compactMap { scalar in
+      guard scalar.properties.numericType == .decimal else { return nil }
+      return Character(scalar).wholeNumberValue.map(String.init)
+    }.joined()
   }
 
   /// Fields are cut to the length the app accepts, so one long field never hides the whole card.
