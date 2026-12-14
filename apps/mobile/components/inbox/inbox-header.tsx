@@ -17,10 +17,25 @@ import { NativeSymbol } from "../native/native-symbol";
 import { CREATE_MENU_GAP, createInboxStyles } from "./inbox-styles";
 
 const STATUS_BAR_HEIGHT = 24;
+const HEADER_BUTTON_SIZE = 44;
+const HEADER_PADDING_BOTTOM = 10;
+
+function headerPaddingTop(insetsTop: number, embedded: boolean) {
+  // The window's expanded status area can extend over the chat without occupying the
+  // sidebar, so beside a chat the inset counts no more than the status bar's height.
+  return embedded && Platform.OS === "ios"
+    ? Math.min(insetsTop, STATUS_BAR_HEIGHT) + 8
+    : Math.max(insetsTop, 20) + 8;
+}
+
+/** Total height of the floating inbox header from the top edge of the screen. */
+export function inboxHeaderHeight(insetsTop: number, embedded: boolean) {
+  return headerPaddingTop(insetsTop, embedded) + HEADER_BUTTON_SIZE + HEADER_PADDING_BOTTOM;
+}
 
 /**
  * The inbox's own header where it has no native bar: beside a chat in split view, and before
- * iOS 26. Its controls sit on Liquid Glass wherever that exists.
+ * iOS 26. Its controls float over the list on Liquid Glass wherever that exists.
  */
 export function InboxHeader({
   initials,
@@ -48,15 +63,11 @@ export function InboxHeader({
   const { foldActive } = useSplitView();
   return (
     <View
+      pointerEvents="box-none"
       style={[
         styles.header,
         {
-          // The window's expanded status area can extend over the chat without occupying the
-          // sidebar, so beside a chat the inset counts no more than the status bar's height.
-          paddingTop:
-            embedded && Platform.OS === "ios"
-              ? Math.min(insets.top, STATUS_BAR_HEIGHT) + 8
-              : Math.max(insets.top, 20) + 8,
+          paddingTop: headerPaddingTop(insets.top, embedded),
           paddingLeft: 16 + columnInsets.left,
           paddingRight: 16 + columnInsets.right,
         },
@@ -83,7 +94,7 @@ export function InboxHeader({
           </HeaderButton>
         </GlassSurface>
       )}
-      <View style={styles.headerActions}>
+      <View pointerEvents="box-none" style={styles.headerActions}>
         {workspaceApps.length > 0 ? (
           <GlassSurface
             shape="circle"

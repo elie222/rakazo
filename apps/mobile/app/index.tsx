@@ -31,8 +31,8 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { BotOrganizeModal } from "../components/inbox/bot-organize-modal";
 import { ActivitySection } from "../components/inbox/inbox-activity";
 import { InboxErrorState } from "../components/inbox/inbox-error-state";
-import { InboxFooter } from "../components/inbox/inbox-footer";
-import { InboxHeader } from "../components/inbox/inbox-header";
+import { InboxFooter, inboxFooterRoom } from "../components/inbox/inbox-footer";
+import { InboxHeader, inboxHeaderHeight } from "../components/inbox/inbox-header";
 import {
   InboxListFooter,
   InboxNewBot,
@@ -40,7 +40,7 @@ import {
   useInboxRenderItem,
 } from "../components/inbox/inbox-render-item";
 import { CompactRowsContext, SelectedChatContext } from "../components/inbox/inbox-rows";
-import { createInboxStyles } from "../components/inbox/inbox-styles";
+import { createInboxStyles, inboxListPadding } from "../components/inbox/inbox-styles";
 import { INBOX_TOOLBAR_ROOM, InboxToolbar } from "../components/inbox/inbox-toolbar";
 import { NativeInboxList } from "../components/inbox/native-inbox-list";
 import {
@@ -467,6 +467,12 @@ function Home({ embedded, onSelectSpace, onShareSelect }: InboxPaneProps & { emb
   // The list beside a chat and the share picker have no navigation bar of their own.
   const nativeHeader = iosAtLeast(26) && !embedded && !onShareSelect;
   const showToolbar = nativeHeader && ready && hasSession;
+  const topBarRoom = nativeHeader || onShareSelect ? 0 : inboxHeaderHeight(insets.top, embedded);
+  const bottomBarRoom = showToolbar
+    ? INBOX_TOOLBAR_ROOM
+    : embedded && !onShareSelect
+      ? inboxFooterRoom(insets.bottom)
+      : 0;
   const topBarInset = useTopBarInset();
   const listRef = useRef<FlatList<InboxItem>>(null);
   const jumpSignals = useSyncExternalStore(
@@ -493,9 +499,9 @@ function Home({ embedded, onSelectSpace, onShareSelect }: InboxPaneProps & { emb
     signals: jumpSignals,
     keys: jumpKeys,
     listRef,
-    // The Liquid Glass header floats over the list; the older header sits above it.
-    topInset: nativeHeader ? topBarInset : 0,
-    bottomInset: contentBottomInset,
+    topInset: nativeHeader ? topBarInset : topBarRoom,
+    bottomInset: contentBottomInset + bottomBarRoom,
+    restingOffset: nativeHeader ? -topBarInset : 0,
   });
   const router = useRouter();
   const pathname = usePathname();
@@ -877,24 +883,12 @@ function Home({ embedded, onSelectSpace, onShareSelect }: InboxPaneProps & { emb
       archivedCount={onShareSelect ? 0 : archivedCount}
     />
   );
-  const refreshInbox = async () => {
-    await Promise.all([refreshBots(), loadActivity(), checklist.refresh()]);
-  };
+  const refreshInbox = () =>
+    Promise.all([refreshBots(), loadActivity(), checklist.refresh()]).then(() => undefined);
 
   return (
     <View style={styles.screen}>
       {showToolbar ? <InboxToolbar /> : null}
-      {nativeHeader || onShareSelect ? null : (
-        <InboxHeader
-          embedded={embedded}
-          initials={initials}
-          activityMode={activityMode}
-          toggleActivityMode={toggleActivityMode}
-          runCreateAction={runCreateAction}
-          columnInsets={columnInsets}
-          workspaceApps={workspaceApps}
-        />
-      )}
 
       <SelectedChatContext.Provider value={embedded ? selectedChatId : null}>
         <CompactRowsContext.Provider value={compactRows}>
@@ -921,7 +915,8 @@ function Home({ embedded, onSelectSpace, onShareSelect }: InboxPaneProps & { emb
                   onRefresh={refreshInbox}
                   signals={jumpSignals}
                   showJumpPills={!onShareSelect && !refreshing && !inboxHasNoChats(rows)}
-                  bottomBar={showToolbar ? INBOX_TOOLBAR_ROOM : 0}
+                  topBar={topBarRoom}
+                  bottomBar={bottomBarRoom}
                 />
               ) : (
                 <FlatList<InboxItem>
@@ -938,15 +933,14 @@ function Home({ embedded, onSelectSpace, onShareSelect }: InboxPaneProps & { emb
                   indicatorStyle={appearance === "dark" ? "white" : "black"}
                   contentContainerStyle={[
                     styles.list,
-                    { paddingLeft: columnInsets.left, paddingRight: columnInsets.right },
+                    inboxListPadding(columnInsets, topBarRoom, bottomBarRoom),
                   ]}
                   contentInsetAdjustmentBehavior="automatic"
                   refreshControl={
                     <RefreshControl
                       refreshing={refreshing}
-                      onRefresh={() => {
-                        void refreshInbox();
-                      }}
+                      onRefresh={() => void refreshInbox()}
+                      progressViewOffset={topBarRoom}
                       tintColor={native.secondaryLabel}
                       colors={[tokens.mutedForeground]}
                       progressBackgroundColor={tokens.muted}
@@ -965,6 +959,17 @@ function Home({ embedded, onSelectSpace, onShareSelect }: InboxPaneProps & { emb
           </View>
         </CompactRowsContext.Provider>
       </SelectedChatContext.Provider>
+      {nativeHeader || onShareSelect ? null : (
+        <InboxHeader
+          embedded={embedded}
+          initials={initials}
+          activityMode={activityMode}
+          toggleActivityMode={toggleActivityMode}
+          runCreateAction={runCreateAction}
+          columnInsets={columnInsets}
+          workspaceApps={workspaceApps}
+        />
+      )}
       {/* Keep Settings available even if the account details haven't loaded. */}
       {embedded && !onShareSelect ? <InboxFooter columnInsets={columnInsets} /> : null}
       {organizeChat && organizeTarget ? (
